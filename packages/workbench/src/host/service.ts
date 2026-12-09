@@ -4540,13 +4540,9 @@ export class DesktopHostService {
         return {
           workspaceRoot,
           modelRef: secondaryModel.profile.ref,
-          ...(secondaryModel.profile.effortSemantics === "output"
-            ? secondaryModel.profile.effort !== undefined
-              ? { effort: secondaryModel.profile.effort }
-              : {}
-            : secondaryModel.profile.reasoningEffort
-              ? { reasoningEffort: secondaryModel.profile.reasoningEffort }
-              : {}),
+          ...(secondaryModel.profile.effort !== undefined
+            ? { effort: secondaryModel.profile.effort }
+            : {}),
         };
       },
       onAutomationCreated: () => {

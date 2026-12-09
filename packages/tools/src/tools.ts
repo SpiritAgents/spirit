@@ -191,7 +191,7 @@ import type { ApprovalLevel } from "@spiritagent/permissions/approval-level";
 export interface HostAutomationCreateDefaults {
   workspaceRoot: string;
   modelRef: ModelRef;
-  reasoningEffort?: EffortToken;
+  effort?: EffortToken;
 }
 
 export interface NodeHostToolServiceOptions {
@@ -2166,7 +2166,7 @@ export class NodeHostToolService<
       trigger: await this.resolveAutomationTrigger(request.trigger),
       workspaceRoot: defaults.workspaceRoot,
       modelRef: defaults.modelRef,
-      ...(defaults.reasoningEffort ? { reasoningEffort: defaults.reasoningEffort } : {}),
+      ...(defaults.effort !== undefined ? { effort: defaults.effort } : {}),
       approvalLevel: request.approval_level,
       enabled: true,
     });

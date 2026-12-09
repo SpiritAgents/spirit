@@ -138,9 +138,7 @@ export function AutomationSettingsPanel({
     );
     setWorkspaceRoot(definition.workspaceRoot);
     setModelRef(definition.modelRef ?? emptyModelRef());
-    setEffort(
-      (definition.effort ?? definition.reasoningEffort) as ModelEffortSelection | undefined,
-    );
+    setEffort(definition.effort);
     setApprovalLevel(definition.approvalLevel);
   }, [automationId, definition, snapshot?.userHomeDirectory]);
 
@@ -172,12 +170,9 @@ export function AutomationSettingsPanel({
     if (modelChanged) {
       next.modelRef = modelRef;
     }
-    const savedEffort = (definition.effort ?? definition.reasoningEffort) as
-      | ModelEffortSelection
-      | undefined;
+    const savedEffort = definition.effort;
     if ((modelChanged || effort !== savedEffort) && selectedModel && effort !== undefined) {
-      next.effort = effort as DesktopUpdateAutomationRequest["effort"];
-      next.reasoningEffort = effort;
+      next.effort = effort;
     }
     if (approvalLevel !== definition.approvalLevel) {
       next.approvalLevel = approvalLevel;
@@ -274,7 +269,14 @@ export function AutomationSettingsPanel({
                   activeEffort={effort}
                   disabled={disabled}
                   onModelSelect={(ref) => {
+                    if (modelRefsEqual(ref, modelRef)) {
+                      return;
+                    }
                     setModelRef(ref);
+                    if (modelRefsEqual(ref, definition.modelRef)) {
+                      setEffort(definition.effort);
+                      return;
+                    }
                     const profile = pickerModels.find((model) => modelRefsEqual(model.ref, ref));
                     setEffort(profile ? configuredModelEffort(profile) : undefined);
                   }}

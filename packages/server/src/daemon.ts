@@ -5,6 +5,7 @@ import { PRODUCT_BUILD_ID } from "@spiritagent/product";
 import { domainErrorPayload } from "@spiritagent/api/errors";
 
 import { configureLlmClientVersion } from "@spiritagent/agent-core";
+import { normalizeEffortToken, type EffortToken } from "@spiritagent/provider";
 import { isSessionId } from "@spiritagent/sessions";
 
 import { loadOrCreateToken, readCurrentToken, tokenEquals } from "./auth-token.js";
@@ -629,6 +630,15 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
         }
         const approvalLevel = params["approvalLevel"];
         const modelRef = params["modelRef"];
+        const effortRaw = params["effort"];
+        let effort: EffortToken | undefined;
+        if (effortRaw !== undefined) {
+          const normalizedEffort = normalizeEffortToken(effortRaw);
+          if (!normalizedEffort) {
+            throw new Error("invalid effort");
+          }
+          effort = normalizedEffort;
+        }
         const agentMode = params["agentMode"];
         const title = params["title"];
         const sessionKind = readSessionKind(params);
@@ -711,6 +721,7 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
           typeof (modelRef as Record<string, unknown>)["name"] === "string"
             ? { modelRef: modelRef as never }
             : {}),
+          ...(effort !== undefined ? { effort } : {}),
           ...(agentMode === "plan" || agentMode === "ask" || agentMode === "debug"
             ? { agentMode }
             : {}),

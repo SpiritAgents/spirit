@@ -27,6 +27,7 @@ import type {
   RuntimePresentationState,
 } from "../runtime-presentation.js";
 import type { ModelRef } from "@spiritagent/config";
+import type { EffortToken } from "@spiritagent/provider";
 import type { HostDreamScope, HostDreamSourceSessionRef } from "@spiritagent/automations/dreams";
 import type { StoredSessionOrigin, TimelineTurnsUpdate } from "@spiritagent/api/stored-sessions";
 import { isSessionId } from "../session-id.js";
@@ -69,6 +70,8 @@ interface RemoteDesktopRuntimeInput {
   sessionId: string;
   workspaceRoot: string;
   modelRef: ModelRef;
+  /** Per-session effort override (e.g., from an automation definition). */
+  effort?: EffortToken;
   agentMode: "agent" | "plan" | "ask" | "debug";
   archive: ChatArchive;
   approvalLevel: "default" | "bypass-approval";
@@ -346,6 +349,7 @@ export async function openRemoteDesktopRuntime(
     sessionId: input.sessionId,
     workspaceRoot: input.workspaceRoot,
     modelRef: input.modelRef,
+    ...(input.effort !== undefined ? { effort: input.effort } : {}),
     agentMode: input.agentMode,
     approvalLevel: input.approvalLevel,
     ...(input.title?.trim() ? { title: input.title.trim() } : {}),

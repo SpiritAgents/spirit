@@ -1585,7 +1585,6 @@ export interface DesktopAutomationDefinition {
   trigger: import("./lib/automation-trigger.js").DesktopAutomationTrigger;
   workspaceRoot: string;
   modelRef: ModelRef;
-  reasoningEffort?: DesktopModelReasoningEffort;
   effort?: EffortToken;
   approvalLevel: ApprovalLevel;
   enabled: boolean;
@@ -1606,7 +1605,6 @@ export interface DesktopCreateAutomationRequest {
   trigger: import("./lib/automation-trigger.js").DesktopAutomationTrigger;
   workspaceRoot: string;
   modelRef: ModelRef;
-  reasoningEffort?: DesktopModelReasoningEffort;
   effort?: EffortToken;
   approvalLevel: ApprovalLevel;
   enabled?: boolean;
@@ -1618,7 +1616,6 @@ export interface DesktopUpdateAutomationRequest {
   trigger?: import("./lib/automation-trigger.js").DesktopAutomationTrigger;
   workspaceRoot?: string;
   modelRef?: ModelRef;
-  reasoningEffort?: DesktopModelReasoningEffort;
   effort?: EffortToken;
   approvalLevel?: ApprovalLevel;
   enabled?: boolean;

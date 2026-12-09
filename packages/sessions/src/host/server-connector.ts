@@ -28,6 +28,10 @@ export function configureServerConnector(next: ServerConnector): void {
   connector = next;
 }
 
+export function resetServerConnectorForTests(): void {
+  connector = undefined;
+}
+
 export function requireServerConnector(): ServerConnector {
   if (!connector) {
     throw new Error("The Workbench server connector has not been configured.");

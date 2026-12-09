@@ -254,12 +254,7 @@ export function CreateAutomationDialog({
                   trigger,
                   workspaceRoot: resolvedWorkspaceRoot,
                   modelRef,
-                  ...(effort !== undefined
-                    ? {
-                        effort: effort as DesktopCreateAutomationRequest["effort"],
-                        reasoningEffort: effort,
-                      }
-                    : {}),
+                  ...(effort !== undefined ? { effort } : {}),
                   approvalLevel,
                 });
                 onOpenChange(false);

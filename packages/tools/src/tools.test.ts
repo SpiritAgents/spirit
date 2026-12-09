@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 
 import { NodeHostToolService, type HostToolExecutionOutput } from "./tools.js";
+import { createHostAutomationStore } from "@spiritagent/automations";
 import { APPROVAL_FILE_PREVIEW_MAX_BYTES } from "@spiritagent/permissions/approval-file-preview";
 import { SPIRIT_CONFIG_SCHEMA_VERSION } from "@spiritagent/config";
 import { configFilePath } from "@spiritagent/config/credentials";
@@ -1062,6 +1063,7 @@ test("create_automation writes automation file when defaults are provided", asyn
         getAutomationCreateDefaults: () => ({
           workspaceRoot,
           modelRef: { providerId: "openai", name: "test-model" },
+          effort: "high",
         }),
         onAutomationCreated: (definition) => {
           createdId = definition.id;
@@ -1092,6 +1094,8 @@ test("create_automation writes automation file when defaults are provided", asyn
     assert.equal(parsedAutomation.action, "create_automation");
     assert.equal(parsedAutomation.id, createdId);
     assert.ok(createdId);
+    const reloaded = await createHostAutomationStore(spiritDataDir).get(createdId);
+    assert.equal(reloaded?.definition.effort, "high");
   } finally {
     await rm(workspaceRoot, { recursive: true, force: true });
   }

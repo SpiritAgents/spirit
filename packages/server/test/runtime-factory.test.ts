@@ -1,6 +1,7 @@
+import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "vitest";
@@ -13,6 +14,7 @@ import { DaemonExtensionRuntime } from "../src/extension-runtime.js";
 import { createExtensionMcpExtraConfigs } from "../src/mcp-registry.js";
 import { DaemonProviderRuntime } from "../src/provider-runtime.js";
 import { createServerRuntime } from "../src/runtime-factory.js";
+import { SessionManager } from "../src/session-manager.js";
 
 function installFakeProviderExtension(root: string): {
   emptyBuiltInRoot: string;
@@ -697,6 +699,260 @@ test("user mcp.json server sharing a provider extension MCP name does not inject
     await sharedMcpService.dispose();
     await providerRuntime.dispose();
     await extensionRuntime.dispose();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("createServerRuntime applies per-session effort override to resolveKnobs and chat turns", async () => {
+  const root = mkdtempSync(join(tmpdir(), "sp-eff-"));
+  const workspaceRoot = join(root, "workspace");
+  const spiritDataDir = join(root, "data");
+  const captureFilePath = join(root, "captured-knobs.jsonl");
+  let extensionRuntime: DaemonExtensionRuntime | undefined;
+  let providerRuntime: DaemonProviderRuntime | undefined;
+  let lowRuntime: Awaited<ReturnType<typeof createServerRuntime>> | undefined;
+  let defaultRuntime: Awaited<ReturnType<typeof createServerRuntime>> | undefined;
+  let inheritedRuntime: Awaited<ReturnType<typeof createServerRuntime>> | undefined;
+  let sessionManager: SessionManager | undefined;
+  try {
+    mkdirSync(workspaceRoot, { recursive: true });
+    mkdirSync(spiritDataDir, { recursive: true });
+
+    const { emptyBuiltInRoot, extDir } = installFakeProviderExtension(root);
+    const extManifestPath = join(extDir, ".spirit", "extension.json");
+    const extManifest = JSON.parse(readFileSync(extManifestPath, "utf8")) as {
+      manifest: { contributes: { providers: Array<{ capabilities: string[] }> } };
+    };
+    extManifest.manifest.contributes.providers[0]!.capabilities = ["chat", "jsonSchema"];
+    writeFileSync(extManifestPath, JSON.stringify(extManifest));
+    writeFileSync(
+      join(extDir, "index.mjs"),
+      `import { appendFileSync } from "node:fs";
+export function activate() {
+  return {
+    providers: {
+      studio: {
+        async createInstance() {
+          return {
+            chat: {
+              async *streamTurn(request) {
+                appendFileSync(
+                  ${JSON.stringify(captureFilePath)},
+                  JSON.stringify({ purpose: request.purpose, knobs: request.knobs }) + "\\n",
+                );
+                yield { type: "text-delta", delta: "ok" };
+                yield {
+                  type: "finish",
+                  result: {
+                    assistant: {
+                      role: "assistant",
+                      content: [{ type: "text", text: "ok" }],
+                    },
+                    usage: { inputTokens: 1, outputTokens: 1 },
+                  },
+                };
+              },
+            },
+            jsonSchema: {
+              async generate(req) {
+                if (req.schemaName === "worktree_names") {
+                  return {
+                    value: {
+                      worktreeName: "spirit-wt-effort",
+                      branchName: "spirit/wt-effort",
+                    },
+                  };
+                }
+                return { value: { title: "Effort Test Session" } };
+              },
+            },
+          };
+        },
+      },
+    },
+  };
+}
+`,
+    );
+
+    writeFileSync(
+      join(spiritDataDir, "config.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        providers: [
+          {
+            id: "studio",
+            extensionId: "built-in/studio-provider",
+            provider: "studio",
+            config: {},
+            credentials: { apiKey: { value: "studio-key" } },
+            models: [
+              {
+                name: "studio-chat-1",
+                effort: "high",
+                thinkingEnabled: false,
+                profile: {
+                  capabilities: ["languageModel"],
+                  effort: { values: ["low", "medium", "high"], default: "medium" },
+                  thinking: {
+                    switchable: true,
+                    defaultState: "off",
+                    blockedEfforts: ["high"],
+                  },
+                },
+              },
+            ],
+          },
+        ],
+        activeModel: { providerId: "studio", name: "studio-chat-1" },
+      }),
+    );
+
+    setKeyringStoreForTests({
+      getPassword: () => undefined,
+      setPassword: () => {},
+      deletePassword: () => {},
+    });
+
+    extensionRuntime = new DaemonExtensionRuntime({
+      spiritDataDir,
+      builtInRegistryRoot: emptyBuiltInRoot,
+    });
+    await extensionRuntime.manager.installPreparedDirectory({ preparedDirectoryPath: extDir });
+    providerRuntime = new DaemonProviderRuntime({
+      spiritDataDir,
+      extensionRuntime,
+    });
+
+    const drainTurn = async (
+      runtime: Awaited<ReturnType<typeof createServerRuntime>>,
+      purpose: "agent" | "utility",
+    ): Promise<void> => {
+      for await (const chunk of runtime.transportConfig.chat.streamTurn({
+        purpose,
+        model: { name: "studio-chat-1", profile: runtime.transportConfig.profile },
+        knobs: runtime.transportConfig.resolveKnobs(),
+        system: [],
+        messages: [{ role: "user", content: [{ type: "text", text: "hello" }] }],
+        tools: [],
+        signal: new AbortController().signal,
+      })) {
+        void chunk;
+      }
+    };
+
+    lowRuntime = await createServerRuntime({
+      workspaceRoot,
+      spiritDataDir,
+      sessionId: randomUUID(),
+      hostKind: "desktop",
+      approvalLevel: "default",
+      modelRef: { providerId: "studio", name: "studio-chat-1" },
+      effort: "low",
+      extensionRuntime,
+      providerRuntime,
+      onEvent: () => {},
+    });
+    assert.deepEqual(lowRuntime.transportConfig.resolveKnobs(), {
+      effort: "low",
+      thinking: false,
+    });
+    await drainTurn(lowRuntime, "agent");
+    await drainTurn(lowRuntime, "utility");
+
+    defaultRuntime = await createServerRuntime({
+      workspaceRoot,
+      spiritDataDir,
+      sessionId: randomUUID(),
+      hostKind: "desktop",
+      approvalLevel: "default",
+      modelRef: { providerId: "studio", name: "studio-chat-1" },
+      effort: "default",
+      extensionRuntime,
+      providerRuntime,
+      onEvent: () => {},
+    });
+    assert.deepEqual(defaultRuntime.transportConfig.resolveKnobs(), {
+      thinking: false,
+    });
+    await drainTurn(defaultRuntime, "agent");
+
+    inheritedRuntime = await createServerRuntime({
+      workspaceRoot,
+      spiritDataDir,
+      sessionId: randomUUID(),
+      hostKind: "desktop",
+      approvalLevel: "default",
+      modelRef: { providerId: "studio", name: "studio-chat-1" },
+      extensionRuntime,
+      providerRuntime,
+      onEvent: () => {},
+    });
+    assert.deepEqual(inheritedRuntime.transportConfig.resolveKnobs(), {
+      effort: "high",
+      thinking: true,
+    });
+    await drainTurn(inheritedRuntime, "agent");
+
+    // SessionManager preserves per-session effort across worktree workspace reconfiguration
+    // and clears it on explicit replaceConfig.
+    execFileSync("git", ["init", "-q"], { cwd: workspaceRoot });
+    execFileSync("git", ["config", "user.email", "test@example.invalid"], { cwd: workspaceRoot });
+    execFileSync("git", ["config", "user.name", "Test User"], { cwd: workspaceRoot });
+    writeFileSync(join(workspaceRoot, "README.md"), "hello\n");
+    execFileSync("git", ["add", "README.md"], { cwd: workspaceRoot });
+    execFileSync("git", ["commit", "-q", "-m", "init"], { cwd: workspaceRoot });
+
+    let turnDone: (() => void) | undefined;
+    sessionManager = new SessionManager(spiritDataDir, {
+      broadcastRuntimeEvent: () => {},
+      broadcastTurnFinished: () => {
+        turnDone?.();
+      },
+      broadcastSnapshot: () => {},
+      broadcastTrustRequest: () => {},
+      broadcastFileChange: () => {},
+      extensionRuntime,
+      providerRuntime,
+    });
+    const managed = await sessionManager.createSession({
+      workspaceRoot,
+      hostKind: "desktop",
+      modelRef: { providerId: "studio", name: "studio-chat-1" },
+      effort: "low",
+    });
+    await sessionManager.setSessionWorktree(managed.sessionId, { task: "worktree-effort" });
+    await new Promise<void>((resolve) => {
+      turnDone = resolve;
+      void sessionManager!.submitUserTurn(managed.sessionId, { text: "after worktree" });
+    });
+    await sessionManager.replaceConfig(managed.sessionId);
+    await new Promise<void>((resolve) => {
+      turnDone = resolve;
+      void sessionManager!.submitUserTurn(managed.sessionId, { text: "after replaceConfig" });
+    });
+
+    const captured = readFileSync(captureFilePath, "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as { purpose: string; knobs: Record<string, unknown> });
+
+    assert.deepEqual(captured, [
+      { purpose: "agent", knobs: { effort: "low", thinking: false } },
+      { purpose: "utility", knobs: { thinking: false } },
+      { purpose: "agent", knobs: { thinking: false } },
+      { purpose: "agent", knobs: { effort: "high", thinking: true } },
+      { purpose: "agent", knobs: { effort: "low", thinking: false } },
+      { purpose: "agent", knobs: { effort: "high", thinking: true } },
+    ]);
+  } finally {
+    setKeyringStoreForTests(undefined);
+    await sessionManager?.shutdown();
+    await lowRuntime?.dispose();
+    await defaultRuntime?.dispose();
+    await inheritedRuntime?.dispose();
+    await providerRuntime?.dispose();
+    await extensionRuntime?.dispose();
     rmSync(root, { recursive: true, force: true });
   }
 });

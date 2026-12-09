@@ -67,15 +67,20 @@ function resolveModelPickerDetailTooltipWidthClass(
   activeItem: unknown,
   models: readonly ModelPickerItem[],
   catalogDetailByModelName: Map<string, ModelCatalogEntry>,
+  activeModelRef: ModelRef,
+  activeEffort: ModelEffortSelection | undefined,
 ): string {
   const hoveredModel = activeItem as ModelPickerItem | null;
   if (!hoveredModel) {
     return "w-max";
   }
-  const model =
+  const model = applyActiveEffortOverride(
     models.find((entry) =>
       modelRefsEqual(modelPickerItemRef(entry), modelPickerItemRef(hoveredModel)),
-    ) ?? hoveredModel;
+    ) ?? hoveredModel,
+    activeModelRef,
+    activeEffort,
+  );
   const catalogEntry = catalogDetailByModelName.get(modelCatalogScopeEntryKey(model));
   return modelPickerInspectorNeedsWideLayout(model, catalogEntry) ? "w-80" : "w-max";
 }
@@ -182,6 +187,28 @@ export type ModelPickerMenuProps = {
   triggerClassName?: string;
   menuContentClassName?: string;
 };
+
+function applyActiveEffortOverride(
+  model: ModelPickerModelProfile,
+  activeModelRef: ModelRef,
+  activeEffort: ModelEffortSelection | undefined,
+): ModelPickerModelProfile {
+  if (
+    activeEffort === undefined ||
+    !modelRefsEqual(modelPickerItemRef(model), activeModelRef) ||
+    selectedModelEffort(model) === activeEffort
+  ) {
+    return model;
+  }
+  const { knobsErrorField, knobsError, ...rest } = model;
+  return {
+    ...rest,
+    ...(knobsErrorField && knobsErrorField !== "effort"
+      ? { knobsErrorField, ...(knobsError !== undefined ? { knobsError } : {}) }
+      : {}),
+    effort: activeEffort,
+  };
+}
 
 export function ModelPickerMenu({
   models,
@@ -320,8 +347,11 @@ export function ModelPickerMenu({
   const activeCatalogEntry = activeModelProfile
     ? catalogDetailByModelName.get(modelCatalogScopeEntryKey(activeModelProfile))
     : undefined;
-  const activeOutOfRange = activeModelProfile
-    ? hasOutOfRangeKnobSelection(activeModelProfile, activeCatalogEntry)
+  const effectiveActiveModelProfile = activeModelProfile
+    ? applyActiveEffortOverride(activeModelProfile, activeModelRef, activeEffort)
+    : undefined;
+  const activeOutOfRange = effectiveActiveModelProfile
+    ? hasOutOfRangeKnobSelection(effectiveActiveModelProfile, activeCatalogEntry)
     : false;
 
   return (
@@ -368,11 +398,14 @@ export function ModelPickerMenu({
                       strokeWidth={1.75}
                     />
                   ) : null}
-                  {activeModelProfile ? (
+                  {effectiveActiveModelProfile ? (
                     <ModelPickerTriggerLabel
-                      name={modelDisplayTitleFromMap(activeModelProfile, displayTitleByModelName)}
-                      effort={activeEffort ?? selectedModelEffort(activeModelProfile)}
-                      model={activeModelProfile}
+                      name={modelDisplayTitleFromMap(
+                        effectiveActiveModelProfile,
+                        displayTitleByModelName,
+                      )}
+                      effort={activeEffort ?? selectedModelEffort(effectiveActiveModelProfile)}
+                      model={effectiveActiveModelProfile}
                       lastInputTokens={lastInputTokens}
                       catalogEntry={activeCatalogEntry}
                     />
@@ -412,16 +445,21 @@ export function ModelPickerMenu({
                       const catalogEntry = catalogDetailByModelName.get(
                         modelCatalogScopeEntryKey(model),
                       );
+                      const effectiveModel = applyActiveEffortOverride(
+                        model,
+                        activeModelRef,
+                        activeEffort,
+                      );
                       return (
                         <ModelPickerRow
                           key={`${group.providerId}:${modelRefKey(modelRef)}`}
-                          model={model}
+                          model={effectiveModel}
                           displayTitle={displayTitle}
                           isActive={modelRefsEqual(
                             activeModelProfile ? modelPickerItemRef(activeModelProfile) : undefined,
                             modelRef,
                           )}
-                          outOfRange={hasOutOfRangeKnobSelection(model, catalogEntry)}
+                          outOfRange={hasOutOfRangeKnobSelection(effectiveModel, catalogEntry)}
                           delistedLabel={labels.delisted}
                           onSelectModel={handleSelectModel}
                         />
@@ -442,6 +480,8 @@ export function ModelPickerMenu({
                 activeItem,
                 models,
                 catalogDetailByModelName,
+                activeModelRef,
+                activeEffort,
               )
             }
           >
@@ -450,10 +490,13 @@ export function ModelPickerMenu({
               if (!hoveredModel) {
                 return null;
               }
-              const model =
+              const model = applyActiveEffortOverride(
                 models.find((entry) =>
                   modelRefsEqual(modelPickerItemRef(entry), modelPickerItemRef(hoveredModel)),
-                ) ?? hoveredModel;
+                ) ?? hoveredModel,
+                activeModelRef,
+                activeEffort,
+              );
               const group = filteredModelGroups.find((entry) =>
                 entry.items.some((item) =>
                   modelRefsEqual(modelPickerItemRef(item), modelPickerItemRef(model)),
