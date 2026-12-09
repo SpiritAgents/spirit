@@ -115,12 +115,11 @@ import {
   normalizeAgentsAttribution,
   resolveAgentsWebFetchExposure,
 } from "@spiritagent/config/credentials";
-import type {
-  ExtensionSpiritConfigFile,
-  ProviderModelIntentEntry,
-} from "@spiritagent/config/provider-config";
+import type { ExtensionSpiritConfigFile } from "@spiritagent/config/provider-config";
 import {
   resolveEffectiveKnobs,
+  type EffortToken,
+  type ModelKnobSelection,
   type ProviderAssetRef,
   type ProviderChatCapability,
   type ProviderMessage,
@@ -173,6 +172,8 @@ export interface ServerRuntimeOptions {
   requireConfiguredModel?: boolean;
   taskOwner?: BackgroundTaskOwner;
   modelRef?: ModelRef;
+  /** Per-session effort override (e.g., from an automation definition); overrides the model's config.json effort. */
+  effort?: EffortToken;
   /** Shared per-workspace MCP service (daemon registry); defaults to a fresh one. */
   mcpService?: McpService;
   /** Shared persistent Daemon extension runtime; falls back to a session-owned instance in standalone tests. */
@@ -526,7 +527,7 @@ interface ExtensionProviderSessionBinding {
   modelName: string;
   defaultDisplayName: string;
   profile: ResolvedModelProfile | undefined;
-  selection: ProviderModelIntentEntry;
+  selection: ModelKnobSelection;
   webFetchEnabled: boolean;
 }
 
@@ -663,6 +664,21 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
           unconfiguredReason = unconfiguredError.message;
         } else {
           const defaultDisplayName = inspected.contribution?.defaultDisplayName ?? inspected.id;
+          const selection: ModelKnobSelection = {
+            ...(inspectedModel.selection.effort !== undefined
+              ? { effort: inspectedModel.selection.effort }
+              : {}),
+            ...(inspectedModel.selection.thinkingEnabled !== undefined
+              ? { thinkingEnabled: inspectedModel.selection.thinkingEnabled }
+              : {}),
+            ...(inspectedModel.selection.serviceTier !== undefined
+              ? { serviceTier: inspectedModel.selection.serviceTier }
+              : {}),
+            ...(inspectedModel.selection.mode !== undefined
+              ? { mode: inspectedModel.selection.mode }
+              : {}),
+            ...(options.effort !== undefined ? { effort: options.effort } : {}),
+          };
           extensionBinding = {
             config: extConfig,
             extensionId: inspected.extensionId,
@@ -671,7 +687,7 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
             modelName: inspectedModel.name,
             defaultDisplayName,
             profile: inspectedModel.profile,
-            selection: inspectedModel.selection,
+            selection,
             webFetchEnabled,
           };
           hostPromptProviderId = defaultDisplayName;
@@ -779,7 +795,11 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
                 : {}),
               ...(req.promptCacheKey !== undefined ? { promptCacheKey: req.promptCacheKey } : {}),
               ...(latestInputTokens !== undefined ? { lastInputTokens: latestInputTokens } : {}),
-              ...(req.purpose === "utility" ? { knobsOverride: {} } : {}),
+              ...(req.purpose === "utility"
+                ? { knobsOverride: {} }
+                : options.effort !== undefined
+                  ? { knobsOverride: extensionBinding.selection }
+                  : {}),
               signal: req.signal,
             });
             return (async function* () {

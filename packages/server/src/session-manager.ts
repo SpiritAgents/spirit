@@ -33,7 +33,11 @@ import {
   resolveSessionTitleModelRef,
   SESSION_TITLE_JSON_SCHEMA,
 } from "@spiritagent/sessions";
-import { isJsonObject, type ProviderUserContentPart } from "@spiritagent/provider";
+import {
+  isJsonObject,
+  type EffortToken,
+  type ProviderUserContentPart,
+} from "@spiritagent/provider";
 import { listResolvedSubagentModelSelectors } from "@spiritagent/provider-host";
 import type { SessionRewindResult, TimelineTurnsUpdate } from "@spiritagent/api/stored-sessions";
 import { DomainError } from "@spiritagent/api/errors";
@@ -265,6 +269,7 @@ export interface CreateSessionParams {
   worktreeBranch?: string;
   approvalLevel?: ApprovalLevel;
   modelRef?: ModelRef;
+  effort?: EffortToken;
   agentMode?: AgentMode;
   sessionKind?: ServerSessionKind;
   /** Where the session came from; stored when the session is created. */
@@ -556,6 +561,7 @@ export class SessionManager {
       ...(params.worktreeBranch ? { worktreeBranch: params.worktreeBranch } : {}),
       taskOwner: await (this.taskOwner ??= createBackgroundTaskOwner(this.spiritDataDir)),
       ...(params.modelRef ? { modelRef: params.modelRef } : {}),
+      ...(params.effort !== undefined ? { effort: params.effort } : {}),
       ...(params.sessionKind === "dream-collector"
         ? {
             providerRuntime: this.providerRuntime,
@@ -708,6 +714,9 @@ export class SessionManager {
           },
           ...(inheritedModel && !isEmptyModelRef(inheritedModel)
             ? { modelRef: inheritedModel }
+            : {}),
+          ...(!selectedModel && parent.createParams.effort !== undefined
+            ? { effort: parent.createParams.effort }
             : {}),
           ...(parent.createParams.agentMode ? { agentMode: parent.createParams.agentMode } : {}),
           approvalLevel: parent.info.approvalLevel,
@@ -974,6 +983,7 @@ export class SessionManager {
       sessionId: current.sessionId,
       agentMode: current.agentModeSnapshot(),
       ...(session.createParams.modelRef ? { modelRef: session.createParams.modelRef } : {}),
+      ...(session.createParams.effort !== undefined ? { effort: session.createParams.effort } : {}),
       mcpService: this.mcpRegistry.forWorkspace(workspaceRoot, {
         enableMcpApps: supportsMcpAppsForHostKind(session.createParams.hostKind),
       }),
@@ -2490,6 +2500,7 @@ export class SessionManager {
       } else {
         delete session.createParams.modelRef;
       }
+      delete session.createParams.effort;
       const old = session.runtimeResult;
       const mode = session.createParams.agentMode ?? old.agentModeSnapshot();
       await old.runSessionEnd("switch");
