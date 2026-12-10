@@ -9,34 +9,29 @@ import type {
   DesktopMarketplaceSource,
   DesktopHookListItem,
   DesktopGitSnapshot,
+  DesktopLspSnapshot,
   DesktopMcpServerListItem,
   DesktopExtensionSkillSlashItem,
   WorkspaceContentInvalidation,
   DesktopSnapshot,
   McpStatusSnapshot,
 } from "@spiritagent/api/types";
-import type { ProviderEntry } from "@spiritagent/config";
-
-import { flattenProviders } from "@spiritagent/sessions/host/model-config-access";
 import {
-  normalizeAgentsConfig,
-  normalizeWorkspaceBinding,
+  resolveDesktopHomeDirectory,
   type DesktopConfigFile,
   type HostMetadataSummary,
 } from "@spiritagent/sessions/host/storage";
-import { parseTranslucencyPreference } from "@spiritagent/sessions/lib/translucency";
-import {
-  buildAvailableWorkspaces,
-  buildWebHostSnapshot,
-} from "@spiritagent/sessions/host/service-utils";
-import { resolveDesktopHomeDirectory } from "@spiritagent/sessions/host/storage";
-import type { DesktopLspSnapshot } from "@spiritagent/api/types";
 
-function isSettingsInstructionScope<T extends { source: { scope: string } }>(
-  entry: T,
-): entry is T & { source: { scope: "workspace" | "user" } } {
-  return entry.source.scope === "workspace" || entry.source.scope === "user";
-}
+import {
+  dedupeActivePaneSessions,
+  memoizeDreamsSlice,
+  memoizeMarketplaceCatalogs,
+  memoizeShallowArray,
+  memoizeShallowObject,
+  memoizeStringArray,
+  projectConfigSlices,
+  projectMetadataSlices,
+} from "./snapshot-slices.js";
 
 export interface BuildDesktopSnapshotInput {
   sessionListRevision: number;
@@ -73,143 +68,66 @@ export interface BuildDesktopSnapshotInput {
   pendingExtensionHostRequests?: DesktopSnapshot["pendingExtensionHostRequests"];
 }
 
-/** Renderer-facing provider entries: credential channels never cross the IPC boundary. */
-function snapshotProviders(config: DesktopConfigFile): DesktopSnapshot["config"]["providers"] {
-  return config.providers.map((provider) => {
-    const entry: Partial<ProviderEntry> = {
-      ...provider,
-      models: provider.models.map((model) => ({ ...model })),
-    };
-    delete entry.credentials;
-    return entry as DesktopSnapshot["config"]["providers"][number];
-  });
-}
-
 export function buildDesktopSnapshot(input: BuildDesktopSnapshotInput): DesktopSnapshot {
-  const flattenedModels = flattenProviders(input.config);
-  const agents = normalizeAgentsConfig(input.config.agents);
+  const {
+    workspaceBinding,
+    availableWorkspaces,
+    configSlice,
+    remoteControl,
+    dreamsSettings,
+    codeCompletion,
+    attribution,
+    webToolExposure,
+  } = projectConfigSlices(input.config, input.workspaceRoot, input.activeApiKeyConfigured);
+
+  const { rules, skills, rulesList, skillsList } = projectMetadataSlices(
+    input.metadata,
+    workspaceBinding,
+  );
+  const marketplaceWarnings = memoizeStringArray(input.marketplaceWarnings);
+  const paneSessions = dedupeActivePaneSessions(input.paneSessions, input.activeSession?.sessionId);
 
   return {
     sessionListRevision: input.sessionListRevision,
     ...(input.mcpAppSandboxUrl ? { mcpAppSandboxUrl: input.mcpAppSandboxUrl } : {}),
     workspaceRoot: input.workspaceRoot,
     userHomeDirectory: resolveDesktopHomeDirectory(),
-    workspaceBinding: normalizeWorkspaceBinding(input.config.workspaceBinding),
-    availableWorkspaces: buildAvailableWorkspaces(
-      input.workspaceRoot,
-      input.config.recentWorkspaces,
-      normalizeWorkspaceBinding(input.config.workspaceBinding),
-    ),
-    git: { ...input.git },
+    workspaceBinding,
+    availableWorkspaces,
+    git: memoizeShallowObject(input.git),
     ...(input.workspaceContentInvalidation
-      ? { workspaceContentInvalidation: { ...input.workspaceContentInvalidation } }
+      ? { workspaceContentInvalidation: memoizeShallowObject(input.workspaceContentInvalidation) }
       : {}),
-    dreams: {
-      settings: {
-        enabled: input.config.dreams.enabled === true,
-        debugMode: input.config.dreams.debugMode === true,
-      },
-      collector: { ...input.dreamCollectorStatus },
-    },
+    dreams: memoizeDreamsSlice(dreamsSettings, input.dreamCollectorStatus),
     runtimeReady: input.runtimeReady,
     ...(input.runtimeError ? { runtimeError: input.runtimeError } : {}),
-    config: {
-      providers: snapshotProviders(input.config),
-      models: flattenedModels,
-      activeModel: input.config.activeModel,
-      ...(input.config.imageGenerationModel
-        ? { imageGenerationModel: input.config.imageGenerationModel }
-        : {}),
-      ...(input.config.videoGenerationModel
-        ? { videoGenerationModel: input.config.videoGenerationModel }
-        : {}),
-      ...(input.config.secondaryLanguageModel
-        ? { secondaryLanguageModel: input.config.secondaryLanguageModel }
-        : {}),
-      ...(input.config.uiLocale ? { uiLocale: input.config.uiLocale } : {}),
-      activeApiKeyConfigured: input.activeApiKeyConfigured,
-      translucency: parseTranslucencyPreference(input.config.translucency),
-      systemNotifications: input.config.systemNotifications !== false,
-      trayIcon: input.config.trayIcon !== false,
-      onboardingCompleted: input.config.onboardingCompleted === true,
-      agentMode: input.config.agentMode ?? "agent",
-    },
-    remoteControl: buildWebHostSnapshot(input.config.webHost),
-    rules: {
-      discovered: input.metadata.rules.discovered,
-      enabled: input.metadata.rules.enabled,
-    },
-    skills: {
-      discovered: input.metadata.skills.discovered,
-      enabled: input.metadata.skills.enabled,
-    },
-    rulesList: input.metadata.rules.entries
-      .filter(isSettingsInstructionScope)
-      .filter((entry) => entry.exists)
-      .filter(
-        (entry) =>
-          normalizeWorkspaceBinding(input.config.workspaceBinding) !== "none" ||
-          entry.source.scope === "user",
-      )
-      .map((entry) => ({
-        id: entry.source.id,
-        shortLabel: entry.source.shortLabel,
-        rootKind: entry.source.rootKind,
-        enabled: entry.enabled,
-        ...(entry.preview ? { previewExcerpt: entry.preview.excerpt } : {}),
-      })),
-    skillsList: input.metadata.skills.entries
-      .filter(isSettingsInstructionScope)
-      .filter(
-        (entry) =>
-          normalizeWorkspaceBinding(input.config.workspaceBinding) !== "none" ||
-          entry.source.scope === "user",
-      )
-      .map((entry) => ({
-        id: entry.source.id,
-        name: entry.source.name,
-        description: entry.source.description,
-        shortLabel: entry.source.shortLabel,
-        rootKind: entry.source.rootKind,
-        enabled: entry.enabled,
-        path: entry.source.path,
-      })),
-    extensionSkills: (input.extensionSkills ?? []).map((skill) => ({ ...skill })),
-    extensionsList: input.extensionsList.map((item) => ({ ...item })),
-    marketplaceSources: (input.marketplaceSources ?? []).map((item) => ({ ...item })),
-    marketplaceCatalogs: Object.fromEntries(
-      Object.entries(input.marketplaceCatalogs ?? {}).map(([sourceId, items]) => [
-        sourceId,
-        items.map((item) => ({ ...item })),
-      ]),
-    ),
-    marketplaceCatalogAll: (input.marketplaceCatalogAll ?? []).map((item) => ({ ...item })),
-    ...(input.marketplaceWarnings?.length
-      ? { marketplaceWarnings: [...input.marketplaceWarnings] }
-      : {}),
-    extensionCss: input.extensionCss.map((entry) => ({ ...entry })),
+    config: configSlice,
+    remoteControl,
+    rules,
+    skills,
+    rulesList,
+    skillsList,
+    extensionSkills: memoizeShallowArray(input.extensionSkills),
+    extensionsList: memoizeShallowArray(input.extensionsList),
+    marketplaceSources: memoizeShallowArray(input.marketplaceSources),
+    marketplaceCatalogs: memoizeMarketplaceCatalogs(input.marketplaceCatalogs),
+    marketplaceCatalogAll: memoizeShallowArray(input.marketplaceCatalogAll),
+    ...(marketplaceWarnings ? { marketplaceWarnings } : {}),
+    extensionCss: memoizeShallowArray(input.extensionCss),
     ...(input.extensionsLoading ? { extensionsLoading: true } : {}),
-    plan: { ...input.plan },
+    plan: memoizeShallowObject(input.plan),
     mcpStatus: input.mcpStatus,
     mcpServers: input.mcpServers,
     hooksList: input.hooksList,
     lsp: input.lsp,
-    codeCompletion: {
-      userEnabled: agents.codeCompletion.enabled,
-    },
-    attribution: {
-      commitEnabled: agents.attribution.commit.enabled,
-      prEnabled: agents.attribution.pr.enabled,
-    },
-    webToolExposure: {
-      providerToolsEnabled: agents.providerTools.enabled,
-      webFetchEnabled: agents.webFetch.enabled,
-    },
+    codeCompletion,
+    attribution,
+    webToolExposure,
     conversation: input.conversation,
-    ...(input.paneSessions ? { paneSessions: input.paneSessions } : {}),
-    ...(input.activeSession ? { activeSession: { ...input.activeSession } } : {}),
+    ...(paneSessions ? { paneSessions } : {}),
+    ...(input.activeSession ? { activeSession: memoizeShallowObject(input.activeSession) } : {}),
     ...(input.subagentViewer ? { subagentViewer: input.subagentViewer } : {}),
-    automationsList: input.automationsList.map((item) => ({ ...item })),
+    automationsList: memoizeShallowArray(input.automationsList),
     ...(input.pendingWorkspaceCapabilityTrust
       ? { pendingWorkspaceCapabilityTrust: input.pendingWorkspaceCapabilityTrust }
       : {}),

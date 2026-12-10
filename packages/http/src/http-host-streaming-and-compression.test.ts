@@ -240,7 +240,12 @@ describe("createDesktopHttpHost delta streaming and response compression", () =>
       assert.equal(received[1]?.fromIndex, 1);
       const tailMessages = received[1]?.tailMessages;
       assert.equal(Array.isArray(tailMessages), true);
-      assert.equal((tailMessages as unknown[]).length, 1);
+      assert.equal((tailMessages as unknown[]).length, 0);
+      assert.deepEqual(received[1]?.tailAppend, {
+        index: 1,
+        messageId: "m-2",
+        contentDelta: " + token",
+      });
     } finally {
       req?.destroy();
     }

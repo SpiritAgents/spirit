@@ -119,6 +119,9 @@ export class DesktopMessageTimeline {
   private toMessagesCache:
     | { revision: number; messages: ConversationMessageSnapshot[] }
     | undefined;
+  /** Per-turn projection caches preserving structural sharing across streaming ticks for settled turns. */
+  private turnMessagesCache = new WeakMap<DesktopTimelineTurn, ConversationMessageSnapshot[]>();
+  private turnSnapshotCache = new WeakMap<DesktopTimelineTurn, DesktopTimelineTurnSnapshot>();
   private turnErrorRetryRowId: string | undefined;
 
   constructor(private readonly options: DesktopMessageTimelineOptions) {}
@@ -145,20 +148,28 @@ export class DesktopMessageTimeline {
   }
 
   snapshot(): DesktopTimelineTurnSnapshot[] {
-    return this.turns.map((turn) => ({
-      turnId: turn.turnId,
-      createdOrder: turn.createdOrder,
-      ...(turn.completedAt ? { completedAt: turn.completedAt } : {}),
-      ...(turn.userRow ? { userRow: cloneRow(turn.userRow) } : {}),
-      segments: this.orderedSegments(turn).map((segment) => ({
-        segmentId: segment.segmentId,
-        turnId: segment.turnId,
-        kind: segment.kind,
-        status: segment.status,
-        createdOrder: segment.createdOrder,
-        rows: this.orderedSegmentRows(segment).map(cloneRow),
-      })),
-    }));
+    return this.turns.map((turn) => {
+      const cached = this.turnSnapshotCache.get(turn);
+      if (cached) {
+        return cached;
+      }
+      const next: DesktopTimelineTurnSnapshot = {
+        turnId: turn.turnId,
+        createdOrder: turn.createdOrder,
+        ...(turn.completedAt ? { completedAt: turn.completedAt } : {}),
+        ...(turn.userRow ? { userRow: cloneRow(turn.userRow) } : {}),
+        segments: this.orderedSegments(turn).map((segment) => ({
+          segmentId: segment.segmentId,
+          turnId: segment.turnId,
+          kind: segment.kind,
+          status: segment.status,
+          createdOrder: segment.createdOrder,
+          rows: this.orderedSegmentRows(segment).map(cloneRow),
+        })),
+      };
+      this.turnSnapshotCache.set(turn, next);
+      return next;
+    });
   }
 
   /** Current structural revision; bumped by every public mutator. */
@@ -166,9 +177,26 @@ export class DesktopMessageTimeline {
     return this.revisionCounter;
   }
 
-  /** Must be called at the start of any new mutator, otherwise the toMessages cache returns a stale projection. */
+  /** Must be called at the start of any mutator that can affect arbitrary turns. */
   private markMutated(): void {
     this.revisionCounter += 1;
+    this.turnMessagesCache = new WeakMap();
+    this.turnSnapshotCache = new WeakMap();
+  }
+
+  /** Invalidates only the specified turn's cached projections so settled turns preserve object identity. */
+  private markTurnMutated(turn: DesktopTimelineTurn | undefined): void {
+    if (!turn) {
+      this.markMutated();
+      return;
+    }
+    this.revisionCounter += 1;
+    this.turnMessagesCache.delete(turn);
+    this.turnSnapshotCache.delete(turn);
+  }
+
+  private turnById(turnId: number): DesktopTimelineTurn | undefined {
+    return this.turns.find((candidate) => candidate.turnId === turnId);
   }
 
   toMessages(): ConversationMessageSnapshot[] {
@@ -178,13 +206,21 @@ export class DesktopMessageTimeline {
     }
     const messages: ConversationMessageSnapshot[] = [];
     for (const turn of this.orderedTurns()) {
-      if (turn.userRow) {
-        messages.push(rowToMessage(turn.userRow));
-      }
-      for (const segment of this.orderedSegments(turn)) {
-        for (const row of this.orderedSegmentRows(segment)) {
-          messages.push(rowToMessage(row, turn.completedAt));
+      let turnMessages = this.turnMessagesCache.get(turn);
+      if (!turnMessages) {
+        turnMessages = [];
+        if (turn.userRow) {
+          turnMessages.push(rowToMessage(turn.userRow));
         }
+        for (const segment of this.orderedSegments(turn)) {
+          for (const row of this.orderedSegmentRows(segment)) {
+            turnMessages.push(rowToMessage(row, turn.completedAt));
+          }
+        }
+        this.turnMessagesCache.set(turn, turnMessages);
+      }
+      for (const message of turnMessages) {
+        messages.push(message);
       }
     }
     this.toMessagesCache = { revision: this.revisionCounter, messages };
@@ -200,8 +236,8 @@ export class DesktopMessageTimeline {
       chipNavigateMeta?: ComposerChipNavigateMeta[];
     } = {},
   ): ConversationMessageSnapshot {
-    this.markMutated();
     this.clearContinuationMarkers();
+    this.revisionCounter += 1;
     const turn: DesktopTimelineTurn = {
       turnId: this.nextTurnId++,
       createdOrder: this.nextCreatedOrder++,
@@ -226,12 +262,12 @@ export class DesktopMessageTimeline {
   }
 
   beginAssistantSegment(kind: DesktopTimelineSegmentKind = "initial"): ConversationMessageSnapshot {
-    this.markMutated();
     const prior = this.activeSegment();
     if (prior?.status === "streaming") {
       this.completeActiveAssistantSegment();
     }
     const turn = this.ensureActiveTurn();
+    this.markTurnMutated(turn);
     if (kind === "continuation") {
       delete turn.completedAt;
     }
@@ -243,21 +279,25 @@ export class DesktopMessageTimeline {
   }
 
   setAssistantTextContent(messageId: number, content: string): boolean {
-    this.markMutated();
-    for (const row of this.allRows()) {
-      if (row.messageId !== messageId || row.kind !== "assistant-text") {
-        continue;
+    for (const turn of this.turns) {
+      for (const segment of turn.segments) {
+        for (const row of segment.rows) {
+          if (row.messageId !== messageId || row.kind !== "assistant-text") {
+            continue;
+          }
+          row.content = content;
+          row.pending = false;
+          this.markTurnMutated(turn);
+          return true;
+        }
       }
-      row.content = content;
-      row.pending = false;
-      return true;
     }
     return false;
   }
 
   appendAssistantTextChunk(chunk: string): ConversationMessageSnapshot {
-    this.markMutated();
     const segment = this.ensureActiveSegment();
+    this.markTurnMutated(this.turnById(segment.turnId));
     const hasTools = segmentHasToolRows(segment);
     if (hasTools) {
       const existingAfterToolsText = segment.rows.some(
@@ -281,8 +321,8 @@ export class DesktopMessageTimeline {
   }
 
   replaceAssistantText(text: string): ConversationMessageSnapshot {
-    this.markMutated();
     const segment = this.ensureActiveSegment();
+    this.markTurnMutated(this.turnById(segment.turnId));
     const row = segmentHasToolRows(segment)
       ? this.ensureStreamingAssistantTextRowAfterTools(segment)
       : this.ensureActiveAssistantTextRow("text");
@@ -295,8 +335,8 @@ export class DesktopMessageTimeline {
     kind: "thinking" | "compacting",
     text: string,
   ): ConversationMessageSnapshot {
-    this.markMutated();
     const segment = this.ensureActiveSegment();
+    this.markTurnMutated(this.turnById(segment.turnId));
     const row = this.ensureActiveAssistantTextRow("aux");
     const normalized = text.trim();
     const aux = {
@@ -492,9 +532,9 @@ export class DesktopMessageTimeline {
   }
 
   upsertToolMessage(toolCallId: string, tool: ToolBlockSnapshot): ConversationMessageSnapshot {
-    this.markMutated();
     const existing = this.findToolRow(toolCallId);
     if (existing) {
+      this.markTurnMutated(this.turnById(existing.turnId));
       // The parent link is fixed when the row is created; later lifecycle snapshots (approval,
       // completion) are rebuilt from runtime events that do not repeat it.
       const parentToolCallId = existing.tool?.parentToolCallId;
@@ -518,6 +558,7 @@ export class DesktopMessageTimeline {
     if (normalizedTool.parentToolCallId) {
       const childRow = this.insertChildToolRow(normalizedTool.parentToolCallId, normalizedTool);
       if (childRow) {
+        this.markTurnMutated(this.turnById(childRow.turnId));
         return rowToMessage(childRow);
       }
     }
@@ -528,6 +569,7 @@ export class DesktopMessageTimeline {
       this.createSegment(this.ensureActiveTurn(), "initial");
     }
     const segment = this.ensureActiveSegment();
+    this.markTurnMutated(this.turnById(segment.turnId));
     const activeText = this.activeAssistantTextRow(segment);
     if (activeText?.content.trim()) {
       activeText.pending = false;
@@ -931,7 +973,7 @@ export class DesktopMessageTimeline {
     if (!turn || !trimmed) {
       return;
     }
-    this.markMutated();
+    this.markTurnMutated(turn);
     turn.completedAt = trimmed;
   }
 
@@ -979,20 +1021,48 @@ export class DesktopMessageTimeline {
   }
 
   clearContinuationMarkers(): void {
-    this.markMutated();
-    for (const row of this.allRows()) {
-      delete row.canContinue;
+    let anyChanged = false;
+    for (const turn of this.turns) {
+      let turnChanged = false;
+      if (turn.userRow?.canContinue) {
+        delete turn.userRow.canContinue;
+        turnChanged = true;
+      }
+      for (const segment of turn.segments) {
+        for (const row of segment.rows) {
+          if (row.canContinue) {
+            delete row.canContinue;
+            turnChanged = true;
+          }
+        }
+      }
+      if (turnChanged) {
+        anyChanged = true;
+        this.turnMessagesCache.delete(turn);
+        this.turnSnapshotCache.delete(turn);
+      }
+    }
+    if (anyChanged) {
+      this.revisionCounter += 1;
     }
   }
 
   markRowContinuable(messageId: number): boolean {
     this.clearContinuationMarkers();
-    const row = this.allRows().find((candidate) => candidate.messageId === messageId);
-    if (!row || !isRenderableAssistantRow(row)) {
-      return false;
+    for (const turn of this.turns) {
+      for (const row of this.rowsForTurn(turn)) {
+        if (row.messageId !== messageId) {
+          continue;
+        }
+        if (!isRenderableAssistantRow(row)) {
+          return false;
+        }
+        row.canContinue = true;
+        this.markTurnMutated(turn);
+        return true;
+      }
     }
-    row.canContinue = true;
-    return true;
+    return false;
   }
 
   markLatestRenderableAssistantRowContinuableInActiveTurn():
@@ -1032,6 +1102,7 @@ export class DesktopMessageTimeline {
       return undefined;
     }
     row.canContinue = true;
+    this.markTurnMutated(this.turnById(row.turnId));
     return rowToMessage(row);
   }
 

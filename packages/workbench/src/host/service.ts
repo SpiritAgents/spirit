@@ -316,7 +316,6 @@ import {
   setPanePendingGitBranchCommand,
   setPaneWorkLocationCommand,
   checkoutPaneGitBranchCommand,
-  resolvePaneWorkspaceProjection,
   ensureVisiblePaneScopedGitSnapshots,
   prefetchScopedGitBeforeGlobalWorkspaceChange,
   type PaneWorkspaceHostContext,
@@ -333,7 +332,6 @@ import {
 import {
   needsHostActiveModelSync,
   resolveEffectivePaneActiveModel,
-  resolvePaneModelProjection,
 } from "@spiritagent/sessions/host/active-model-sync";
 import { resolveModelProfile } from "@spiritagent/sessions/host/model-config-access";
 import {
@@ -529,6 +527,11 @@ import {
 } from "@spiritagent/sessions/host/workspace-root-sync";
 import { DesktopConversationSnapshotView } from "@spiritagent/sessions/host/conversation-snapshot";
 import { buildDesktopSnapshot } from "./snapshot.js";
+import {
+  buildPaneSessionsSnapshot as buildPaneSessionsSnapshotHelper,
+  type PaneSessionSliceCacheEntry,
+} from "./pane-sessions-snapshot.js";
+import { projectExtensionSkills } from "./snapshot-slices.js";
 import {
   gitWorkingTreeFingerprint,
   nextWorkspaceContentInvalidation,
@@ -945,10 +948,15 @@ export class DesktopHostService {
   >();
   private lspSnapshot = defaultDesktopLspSnapshot();
   private visiblePaneSessionIds: string[] = [];
-  private readonly paneSessionSliceCache = new Map<
-    string,
-    { signature: string; slice: PaneSessionSlice }
-  >();
+  private readonly paneSessionSliceCache = new Map<string, PaneSessionSliceCacheEntry>();
+  private cachedClientGitSnapshot:
+    | {
+        sourceGit: DesktopGitSnapshot;
+        selectedBranch: string | undefined;
+        workLocation: WorkLocationKind;
+        snapshot: DesktopGitSnapshot;
+      }
+    | undefined;
   private pendingWorkspaceCapabilityTrust: WorkspaceCapabilityTrustRequest | undefined;
   private pendingExtensionUi: DesktopPendingExtensionUi | undefined;
   private pendingExtensionUiWaiter:
@@ -4555,11 +4563,27 @@ export class DesktopHostService {
     const state = this.requireState();
     const bundle = this.activeBundle();
     const selectedBranch = bundle.pendingGitBranch ?? state.git.branch;
-    return {
+    const cached = this.cachedClientGitSnapshot;
+    if (
+      cached &&
+      cached.sourceGit === state.git &&
+      cached.selectedBranch === selectedBranch &&
+      cached.workLocation === bundle.workLocation
+    ) {
+      return cached.snapshot;
+    }
+    const snapshot: DesktopGitSnapshot = {
       ...state.git,
       ...(selectedBranch ? { selectedBranch } : {}),
       workLocation: bundle.workLocation,
     };
+    this.cachedClientGitSnapshot = {
+      sourceGit: state.git,
+      selectedBranch,
+      workLocation: bundle.workLocation,
+      snapshot,
+    };
+    return snapshot;
   }
 
   private async refreshGitState(options: { resetRevision?: boolean } = {}): Promise<void> {
@@ -5451,12 +5475,7 @@ export class DesktopHostService {
         ? { marketplaceWarnings: state.marketplaceWarnings }
         : {}),
       extensionCss: state.extensionCss,
-      extensionSkills: state.extensionInstructionContributions.skills.map((skill) => ({
-        id: skill.id,
-        name: skill.name,
-        description: skill.description,
-        path: skill.path,
-      })),
+      extensionSkills: projectExtensionSkills(state.extensionInstructionContributions.skills),
       ...(this.extensionWarmup.extensionsLoading ? { extensionsLoading: true } : {}),
       dreamCollectorStatus: this.dreamCollectorStatus,
       runtimeReady: activeRuntime !== undefined || activeBundle.activeSession?.kind === "ephemeral",
@@ -5515,7 +5534,7 @@ export class DesktopHostService {
             return subagentViewer ? { subagentViewer } : {};
           })()
         : {}),
-      automationsList: this.automationsListCache.map((item) => ({ ...item })),
+      automationsList: this.automationsListCache,
       ...(() => {
         const paneSessions = this.buildPaneSessionsSnapshot(activeBundle);
         return paneSessions ? { paneSessions } : {};
@@ -5533,110 +5552,15 @@ export class DesktopHostService {
   private buildPaneSessionsSnapshot(
     activeBundle: SessionBundle,
   ): Record<string, PaneSessionSlice> | undefined {
-    if (this.visiblePaneSessionIds.length === 0) {
-      return undefined;
-    }
-
-    const paneSessions: Record<string, PaneSessionSlice> = {};
-
-    for (const sessionId of this.visiblePaneSessionIds) {
-      const bundle = this.sessionRegistry.get(sessionId);
-      if (!bundle) {
-        continue;
-      }
-
-      const isForegroundActive = bundle === activeBundle;
-      const orchestration = this.orchestrationFor(bundle);
-      const bundleRuntime = isForegroundActive ? this.runtime : bundle.runtime;
-      const pendingApproval = bundleRuntime?.currentPendingApproval();
-      const pendingQuestions = bundleRuntime?.currentPendingQuestions();
-      const pendingAux = bundleRuntime?.pendingAuxState();
-
-      if (isForegroundActive && pendingAux) {
-        syncLivePendingAuxSnapshot({
-          pendingAux,
-          activeBundle: bundle,
-        });
-      }
-
-      const conversationView = orchestration.conversationSnapshotView;
-      const paneWorkspace = resolvePaneWorkspaceProjection({
-        bundle,
-        state: this.requireState(),
-        isForegroundActive,
-      });
-      const paneModel = resolvePaneModelProjection({
-        bundle,
-        state: this.requireState(),
-        isForegroundActive,
-      });
-      const sliceSignature = [
-        sessionId,
-        isForegroundActive ? 1 : 0,
-        bundle.conversationRevision,
-        bundle.messageTimeline.toMessages().length,
-        isSessionBundleBusy(bundle) ? 1 : 0,
-        bundle.draft ? 1 : 0,
-        bundle.activeSession?.displayName ?? "",
-        pendingApproval?.toolCallId ?? "",
-        pendingApproval?.requestId ?? "",
-        pendingQuestions?.requestId ?? "",
-        pendingQuestions ? JSON.stringify(pendingQuestions.request) : "",
-        bundleRuntime?.pendingUserTurn() ?? "",
-        bundleRuntime?.pendingImagePaths()?.length ?? 0,
-        paneWorkspace?.workspaceRoot ?? "",
-        paneWorkspace?.workspaceBinding ?? "",
-        paneWorkspace?.git?.revision ?? 0,
-        paneWorkspace?.git?.selectedBranch ?? paneWorkspace?.git?.branch ?? "",
-        bundle.approvalLevel,
-        paneModel?.activeModel
-          ? modelRefKey(paneModel.activeModel)
-          : modelRefKey(resolveEffectivePaneActiveModel(bundle, this.requireState())),
-      ].join("\0");
-      const cached = this.paneSessionSliceCache.get(sessionId);
-      // During a streaming turn the messageTimeline content changes while the revision/msgCount signature often stays the same; disable the cache while busy (19a224c6 regression).
-      if (!isSessionBundleBusy(bundle) && cached?.signature === sliceSignature) {
-        paneSessions[sessionId] = cached.slice;
-        continue;
-      }
-
-      const slice = buildPaneSessionSlice({
-        bundle,
-        conversationSnapshotView: conversationView,
-        livePendingAux: pendingAux,
-        isForegroundActive,
-        ...(paneWorkspace ? { paneWorkspace } : {}),
-        ...(paneModel ? { paneModel } : {}),
-        ...(pendingApproval
-          ? {
-              pendingApproval: {
-                requestId: pendingApproval.requestId,
-                toolName: pendingApproval.toolName,
-                request: pendingApproval.request as DesktopToolRequest,
-                prompt: pendingApproval.prompt,
-                rememberTarget: pendingApproval.rememberTarget,
-                subagentSessionId: pendingApproval.subagentSessionId,
-              },
-            }
-          : {}),
-        ...(pendingQuestions ? { pendingQuestions } : {}),
-        pendingImagePaths: [...(bundleRuntime?.pendingImagePaths() ?? [])],
-        pendingMcpResources: [...(bundleRuntime?.pendingMcpResources() ?? [])],
-        ...(bundleRuntime?.pendingUserTurn()
-          ? { pendingUserTurn: bundleRuntime.pendingUserTurn() }
-          : {}),
-      });
-      this.paneSessionSliceCache.set(sessionId, { signature: sliceSignature, slice });
-      paneSessions[sessionId] = slice;
-    }
-
-    for (const key of this.paneSessionSliceCache.keys()) {
-      if (!paneSessions[key]) {
-        this.paneSessionSliceCache.delete(key);
-      }
-    }
-
-    return Object.keys(paneSessions).length > 0 ? paneSessions : undefined;
+    return buildPaneSessionsSnapshotHelper({
+      visiblePaneSessionIds: this.visiblePaneSessionIds,
+      activeBundle,
+      state: this.requireState(),
+      getBundle: (sessionId) => this.sessionRegistry.get(sessionId),
+      conversationSnapshotViewFor: (bundle) =>
+        this.orchestrationFor(bundle).conversationSnapshotView,
+      cache: this.paneSessionSliceCache,
+    });
   }
 
   private findEphemeralSession(sessionId: string): EphemeralSessionRecord | undefined {

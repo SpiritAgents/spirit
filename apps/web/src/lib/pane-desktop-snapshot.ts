@@ -50,7 +50,7 @@ export function resolvePaneDesktopSnapshot(
   if (!pane) {
     // The host has not reported this pane's session yet: show it empty rather than project
     // the foreground conversation onto it.
-    if (snapshot.paneSessions && Object.keys(snapshot.paneSessions).length > 0) {
+    if (snapshot.paneSessions) {
       return {
         ...snapshot,
         activeSession: { sessionId, displayName: "", kind: "stored", readOnly: false },
