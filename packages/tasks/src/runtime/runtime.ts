@@ -98,8 +98,7 @@ export class TaskRunCoordinator {
     for (const entry of this.runningByInstanceKey.values()) {
       if (entry.handle?.terminalId === terminalId) {
         entry.abandoned = true;
-        this.runningByInstanceKey.delete(entry.instanceKey);
-        this.instances.release(entry.instanceKey);
+        this.releaseRunningEntry(entry);
       }
     }
   }
@@ -256,6 +255,10 @@ export class TaskRunCoordinator {
   }
 
   private releaseRunningEntry(entry: RunningEntry): void {
+    // A closed terminal can finish after a new run has claimed the same instance key.
+    if (this.runningByInstanceKey.get(entry.instanceKey) !== entry) {
+      return;
+    }
     this.runningByInstanceKey.delete(entry.instanceKey);
     this.instances.release(entry.instanceKey);
   }

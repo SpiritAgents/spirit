@@ -457,6 +457,26 @@ test("a dependency launch failure releases both reservations so the task can be 
   assert.equal((await retry).status, "completed");
 });
 
+test("a closed terminal's delayed exit leaves the new instance running", async () => {
+  const task = makeTask("build");
+  const { host, coordinator } = setup([task]);
+  const first = coordinator.run(task);
+  await tick();
+  coordinator.onTerminalClosed("term-1");
+  const second = coordinator.run(task);
+  await tick();
+  assert.equal(host.started[1]?.instanceKey, host.started[0]?.instanceKey);
+
+  host.resolveExit("term-1", 0);
+  await first;
+  const activeAfterOldExit = coordinator.activeInstanceCount(task.key);
+  await coordinator.terminateInstance(task.key);
+  host.resolveExit("term-2", 0);
+  await second;
+  assert.equal(activeAfterOldExit, 1);
+  assert.deepEqual(host.terminated, ["term-2"]);
+});
+
 test("overLimit skip returns the skipped outcome without prompting or starting", async () => {
   const task = makeTask("build");
   const { host, coordinator } = setup([task]);
