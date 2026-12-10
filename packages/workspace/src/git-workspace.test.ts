@@ -16,6 +16,7 @@ import {
   mergeSpiritBranchToMain,
   parseGitShortBranchLine,
   pushGitBranch,
+  readGitWorkingTreeChanges,
   readGitWorkspaceSnapshot,
   readWorktreeContext,
   resolveDefaultBranch,
@@ -262,5 +263,32 @@ test("readGitWorkingTreeLineDelta counts tracked edits and untracked files", asy
     assert.deepEqual(untrackedSnapshot.workingTreeLineDelta, { added: 2, removed: 0 });
   } finally {
     await rm(repoRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  }
+});
+
+test("Git change paths and line counts preserve filenames from porcelain output", async () => {
+  const repoRoot = await mkdtemp(join(tmpdir(), "spirit-git-change-paths-"));
+  try {
+    await runGit(repoRoot, ["init"]);
+    await runGit(repoRoot, ["config", "core.quotePath", "true"]);
+    await runGit(repoRoot, ["config", "user.email", "test@example.com"]);
+    await runGit(repoRoot, ["config", "user.name", "Spirit Test"]);
+    await writeFile(join(repoRoot, "old name.txt"), "before\n");
+    await runGit(repoRoot, ["add", "old name.txt"]);
+    await runGit(repoRoot, ["commit", "-m", "init"]);
+    await runGit(repoRoot, ["mv", "old name.txt", "renamed file.txt"]);
+    await writeFile(join(repoRoot, "新文件.txt"), "one\ntwo\n");
+
+    const { changes } = await readGitWorkingTreeChanges(repoRoot);
+    assert.equal(changes.find((change) => change.code === "??")?.path, "新文件.txt");
+    const rename = changes.find((change) => change.code === "R");
+    assert.equal(rename?.path, "renamed file.txt");
+    assert.equal(rename?.previousPath, "old name.txt");
+    assert.deepEqual((await readGitWorkspaceSnapshot(repoRoot)).workingTreeLineDelta, {
+      added: 2,
+      removed: 0,
+    });
+  } finally {
+    await rm(repoRoot, { recursive: true, force: true });
   }
 });

@@ -23,7 +23,7 @@ async function runGit(cwd: string, args: string[]): Promise<void> {
 
 test("parseGitStatusPorcelain parses modified and untracked paths", () => {
   const changes = parseGitStatusPorcelain(
-    [" M src/a.ts", "?? new.txt", "R  old.ts -> new.ts"].join("\n"),
+    [" M src/a.ts", "?? new.txt", "R  new.ts", "old.ts", ""].join("\0"),
   );
 
   assert.equal(changes.length, 3);

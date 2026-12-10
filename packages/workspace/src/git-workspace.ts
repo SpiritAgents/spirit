@@ -309,62 +309,28 @@ export interface GitWorkingTreeSnapshot {
   changes: GitWorkingTreeChange[];
 }
 
+/** Parses `git status --porcelain=v1 -z` without unquoting or trimming paths. */
 export function parseGitStatusPorcelain(stdout: string): GitWorkingTreeChange[] {
   const changes: GitWorkingTreeChange[] = [];
-  for (const rawLine of stdout.split(/\r?\n/u)) {
-    const line = rawLine.trimEnd();
-    if (!line) {
+  const records = stdout.split("\0");
+  for (let index = 0; index < records.length; index += 1) {
+    const record = records[index]!;
+    if (record.length < 4) {
       continue;
     }
 
-    if (line.startsWith("??")) {
-      const path = line.slice(3).trim();
-      if (path) {
-        changes.push({
-          path,
-          indexStatus: "?",
-          worktreeStatus: "?",
-          code: "??",
-        });
-      }
-      continue;
-    }
-
-    if (line.length < 4) {
-      continue;
-    }
-
-    const indexStatus = line[0] ?? " ";
-    const worktreeStatus = line[1] ?? " ";
-    const pathPart = line.slice(3).trim();
-    if (!pathPart) {
-      continue;
-    }
-
-    const renameArrow = " -> ";
-    const arrowIndex = pathPart.indexOf(renameArrow);
-    const previousPath = arrowIndex >= 0 ? pathPart.slice(0, arrowIndex).trim() : undefined;
-    const path =
-      arrowIndex >= 0 ? pathPart.slice(arrowIndex + renameArrow.length).trim() : pathPart;
-
-    if (!path) {
-      continue;
-    }
-
-    const code =
-      indexStatus !== " " && worktreeStatus !== " "
-        ? `${indexStatus}${worktreeStatus}`
-        : indexStatus !== " "
-          ? indexStatus
-          : worktreeStatus !== " "
-            ? worktreeStatus
-            : " ";
+    const indexStatus = record[0]!;
+    const worktreeStatus = record[1]!;
+    const path = record.slice(3);
+    // In -z mode a rename or copy lists the destination before the source.
+    const statuses = record.slice(0, 2);
+    const previousPath = /[RC]/u.test(statuses) ? records[++index] : undefined;
 
     changes.push({
       path,
       indexStatus,
       worktreeStatus,
-      code: code.trim() === "" ? " " : code,
+      code: statuses.trim() || " ",
       ...(previousPath ? { previousPath } : {}),
     });
   }
@@ -379,7 +345,7 @@ export async function readGitWorkingTreeChanges(repoRoot: string): Promise<GitWo
   try {
     const [{ stdout: repoFlag }, { stdout: statusOutput }] = await Promise.all([
       runGit(repoRoot, ["rev-parse", "--is-inside-work-tree"]),
-      runGit(repoRoot, ["status", "--porcelain", "--untracked-files=all"]),
+      runGit(repoRoot, ["status", "--porcelain=v1", "-z", "--untracked-files=all"]),
     ]);
 
     if (repoFlag.trim() !== "true") {
@@ -525,7 +491,7 @@ export async function readGitWorkspaceSnapshot(repoRoot: string): Promise<GitWor
       hasCommit,
     ] = await Promise.all([
       runGit(repoRoot, ["rev-parse", "--is-inside-work-tree"]),
-      runGit(repoRoot, ["status", "--porcelain", "--untracked-files=all"]),
+      runGit(repoRoot, ["status", "--porcelain=v1", "-z", "--untracked-files=all"]),
       runGit(repoRoot, ["status", "-sb"]),
       readBranchName(repoRoot),
       listGitBranches(repoRoot),
