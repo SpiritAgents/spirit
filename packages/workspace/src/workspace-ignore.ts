@@ -195,6 +195,17 @@ async function readIgnoreMatchers(
 ): Promise<IgnoreMatcherEntry[]> {
   const matchers: IgnoreMatcherEntry[] = [];
 
+  if (!currentDirRelPath) {
+    // Repository-local excludes have lower precedence than .gitignore rules.
+    const excludeMatcher = await readIgnoreMatcher(
+      resolve(workspaceRoot, ".git", "info", "exclude"),
+      "",
+    );
+    if (excludeMatcher) {
+      matchers.push(excludeMatcher);
+    }
+  }
+
   for (const ignoreFileName of IGNORE_FILE_NAMES) {
     const ignoreFileAbsolutePath = currentDirRelPath
       ? resolve(workspaceRoot, ...currentDirRelPath.split("/"), ignoreFileName)
@@ -202,16 +213,6 @@ async function readIgnoreMatchers(
     const matcher = await readIgnoreMatcher(ignoreFileAbsolutePath, currentDirRelPath);
     if (matcher) {
       matchers.push(matcher);
-    }
-  }
-
-  if (!currentDirRelPath) {
-    const excludeMatcher = await readIgnoreMatcher(
-      resolve(workspaceRoot, ".git", "info", "exclude"),
-      "",
-    );
-    if (excludeMatcher) {
-      matchers.push(excludeMatcher);
     }
   }
 

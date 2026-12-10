@@ -140,3 +140,23 @@ test("in-process Explorer ignore flags reflect rules added, edited, and deleted 
     );
   });
 });
+
+test("in-process Explorer gives .gitignore precedence over .git/info/exclude", async () => {
+  await withTempWorkspace(async (root) => {
+    await initGitRepo(root);
+    await writeFile(join(root, ".git", "info", "exclude"), "*.log\n");
+    await writeFile(join(root, ".gitignore"), "!keep.log\n");
+    await writeFile(join(root, "keep.log"), "");
+    await writeFile(join(root, "other.log"), "");
+    const entries = [
+      { name: "keep.log", kind: "file" },
+      { name: "other.log", kind: "file" },
+    ] as const;
+    const gitFlags = await resolveWorkspaceExplorerIgnoreFlags(root, "", entries);
+    assert.deepEqual(gitFlags, [false, true]);
+    assert.deepEqual(
+      await resolveWorkspaceExplorerIgnoreFlags(root, "", entries, { preferInProcess: true }),
+      gitFlags,
+    );
+  });
+});
