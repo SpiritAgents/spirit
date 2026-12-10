@@ -1181,6 +1181,56 @@ func conversationThreadHeaderInfoResolution() throws {
             bundle: enBundle
         ) == ConversationThreadHeaderInfo(title: "Build header pill", workspace: "No Workspace")
     )
+
+    // Active session AI-generated display name takes precedence over initial prompt once ready
+    #expect(
+        ConversationThreadHeaderInfo.resolve(
+            items: sampleItems,
+            selectedThread: nil,
+            activeSessionDisplayName: "Header Pill Layout",
+            fallbackWorkspaceName: "Spirit",
+            bundle: enBundle
+        ) == ConversationThreadHeaderInfo(title: "Header Pill Layout", workspace: "Spirit")
+    )
+}
+
+@Test("ConversationWorkspaceBarState shows workspace label only on empty focused threads")
+func conversationWorkspaceBarStateResolution() throws {
+    let enBundlePath = try #require(Bundle.main.path(forResource: "en", ofType: "lproj"))
+    let enBundle = try #require(Bundle(path: enBundlePath))
+
+    #expect(
+        ConversationWorkspaceBarState.resolveLabel(
+            isThreadEmpty: true,
+            isComposerFocused: true,
+            workspaceName: "spirit",
+            bundle: enBundle
+        ) == "spirit"
+    )
+    #expect(
+        ConversationWorkspaceBarState.resolveLabel(
+            isThreadEmpty: true,
+            isComposerFocused: true,
+            workspaceName: nil,
+            bundle: enBundle
+        ) == "No Workspace"
+    )
+    #expect(
+        ConversationWorkspaceBarState.resolveLabel(
+            isThreadEmpty: true,
+            isComposerFocused: false,
+            workspaceName: "spirit",
+            bundle: enBundle
+        ) == nil
+    )
+    #expect(
+        ConversationWorkspaceBarState.resolveLabel(
+            isThreadEmpty: false,
+            isComposerFocused: true,
+            workspaceName: "spirit",
+            bundle: enBundle
+        ) == nil
+    )
 }
 
 @Test("DeviceStore persists devices and tokens, updates existing origin, switches selection, and removes devices")

@@ -178,8 +178,8 @@ struct ConversationView: View {
                         Spacer(minLength: 0)
                     }
                     .animation(
-                        .spring(response: 0.32, dampingFraction: 0.86),
-                        value: threadHeaderInfo != nil
+                        .spring(response: 0.34, dampingFraction: 0.86),
+                        value: threadHeaderInfo
                     )
 
                     Color.clear
@@ -230,6 +230,8 @@ struct ConversationView: View {
                             text: $composerText,
                             modelName: modelPickerStore.selectedModelName,
                             isStreaming: isCurrentThreadStreaming,
+                            isEmptyThread: currentItems.isEmpty,
+                            workspaceName: remoteController.currentWorkspaceName,
                             focusTrigger: composerFocusTrigger,
                             onAdd: {
                                 dismissKeyboard()

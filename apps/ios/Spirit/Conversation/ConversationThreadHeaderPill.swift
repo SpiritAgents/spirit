@@ -65,22 +65,34 @@ struct ConversationThreadHeaderPill: View {
 
     var body: some View {
         VStack(spacing: 1) {
-            Text(info.title)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.primary)
-                .lineLimit(1)
-                .truncationMode(.tail)
+            ZStack {
+                Text(info.title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .id(info.title)
+                    .transition(.blurReplace)
+            }
+            .animation(.easeInOut(duration: 0.34), value: info.title)
 
-            Text(info.workspace)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .truncationMode(.middle)
+            ZStack {
+                Text(info.workspace)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .id(info.workspace)
+                    .transition(.blurReplace)
+            }
+            .animation(.easeInOut(duration: 0.28), value: info.workspace)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 5)
         .frame(minHeight: 44)
+        .clipShape(.capsule)
         .glassEffect(.regular, in: .capsule)
+        .animation(.spring(response: 0.34, dampingFraction: 0.86), value: info)
         .accessibilityElement(children: .combine)
     }
 }
