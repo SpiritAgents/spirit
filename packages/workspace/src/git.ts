@@ -77,6 +77,44 @@ function renderGitError(error: unknown): string {
 
 export type WorkspaceGitSnapshotRead = Omit<DesktopGitSnapshot, "revision">;
 
+/** Compares two workspace git snapshots ignoring the monotonic `revision` counter. */
+export function workspaceGitSnapshotsEqual(
+  left: Pick<DesktopGitSnapshot, keyof WorkspaceGitSnapshotRead>,
+  right: WorkspaceGitSnapshotRead,
+): boolean {
+  if (
+    left.isRepository !== right.isRepository ||
+    left.hasChanges !== right.hasChanges ||
+    left.branch !== right.branch ||
+    left.selectedBranch !== right.selectedBranch ||
+    left.upstreamRemote !== right.upstreamRemote ||
+    left.upstreamBranch !== right.upstreamBranch ||
+    left.aheadCount !== right.aheadCount ||
+    left.behindCount !== right.behindCount ||
+    left.pushRemote !== right.pushRemote ||
+    left.needsPush !== right.needsPush ||
+    left.isWorktreeSession !== right.isWorktreeSession ||
+    left.primaryRepoRoot !== right.primaryRepoRoot ||
+    left.worktreeName !== right.worktreeName ||
+    left.worktreeBranch !== right.worktreeBranch ||
+    left.defaultBranch !== right.defaultBranch ||
+    left.workLocation !== right.workLocation ||
+    left.workingTreeLineDelta?.added !== right.workingTreeLineDelta?.added ||
+    left.workingTreeLineDelta?.removed !== right.workingTreeLineDelta?.removed
+  ) {
+    return false;
+  }
+  if (left.branches.length !== right.branches.length) {
+    return false;
+  }
+  for (let i = 0; i < left.branches.length; i += 1) {
+    if (left.branches[i] !== right.branches[i]) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function applyGitRevision(
   snapshot: WorkspaceGitSnapshotRead,
   previousRevision: number,
@@ -92,7 +130,19 @@ export async function readWorkspaceGitSnapshot(
   workspaceRoot: string,
 ): Promise<WorkspaceGitSnapshotRead> {
   const snapshot = await readGitWorkspaceSnapshot(workspaceRoot);
-  const worktreeContext = await readWorktreeContext(workspaceRoot);
+  if (!snapshot.isRepository) {
+    return {
+      isRepository: false,
+      hasChanges: false,
+      branches: [],
+      aheadCount: 0,
+      behindCount: 0,
+      needsPush: false,
+    };
+  }
+  const worktreeContext = await readWorktreeContext(workspaceRoot, {
+    knownBranch: snapshot.branch ?? null,
+  });
   const defaultBranch =
     worktreeContext.isWorktree && worktreeContext.repoRoot
       ? await resolveDefaultBranch(worktreeContext.repoRoot).catch(() => undefined)

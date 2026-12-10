@@ -30,12 +30,11 @@ const SHELL_TOOL_XTERM_LINE_HEIGHT = 1.625;
 /** max-h-96 */
 const SHELL_TOOL_XTERM_MAX_HEIGHT_PX = 384;
 const SHELL_TOOL_XTERM_MIN_HEIGHT_PX = 96;
-const SHELL_TOOL_XTERM_SCROLLBACK = 50_000;
+const SHELL_TOOL_XTERM_SCROLLBACK = 5_000;
 /**
- * Display buffer cap (characters): roughly on the order of scrollback × column width, avoiding a
- * full re-scan on every streaming chunk and unbounded string retention.
- * The host-side stdout collection is separately capped at 8MiB; the streaming chunk path can be
- * longer, so the UI keeps only the tail.
+ * Initial/reset display buffer cap (characters): prevents huge pre-existing output from being
+ * dumped wholesale into xterm on first mount or replacement; subsequent streaming appends write
+ * incrementally while xterm's scrollback cap bounds memory naturally.
  */
 const SHELL_TOOL_XTERM_DISPLAY_MAX_CHARS = 512 * 1024;
 
@@ -61,7 +60,7 @@ function clampHeightPx(height: number): number {
   );
 }
 
-/** Keeps only the tail display window, preventing long output from growing unbounded on the React/xterm path. */
+/** Keeps only the tail display window for initial mount or full reset writes. */
 function takeDisplayTail(text: string): string {
   if (text.length <= SHELL_TOOL_XTERM_DISPLAY_MAX_CHARS) {
     return text;
@@ -112,12 +111,45 @@ export function ShellToolXtermOutput({
   const [termInstance, setTermInstance] = useState<Terminal | null>(null);
   const fitRef = useRef<FitAddon | null>(null);
   const quoteActions = useMessageQuoteActions();
-  /** Display window already written to the terminal (may be the tail of the full text). */
-  const writtenDisplayRef = useRef<string>("");
+  /** Last raw `text` written to xterm; comparing before `takeDisplayTail` enables exact incremental appends above 512 KB. */
+  const writtenRawTextRef = useRef("");
   const followTailRef = useRef(followTail);
   const stickToBottomRef = useRef(true);
   const writeGenerationRef = useRef(0);
   const prevFollowTailRef = useRef(followTail);
+  const fitRafRef = useRef<number | null>(null);
+  const pendingScrollAfterFitRef = useRef(false);
+
+  const flushScheduledFit = useCallback((): void => {
+    fitRafRef.current = null;
+    const host = hostRef.current;
+    const fitAddon = fitRef.current;
+    const term = termRef.current;
+    if (!host || !fitAddon || !term || !host.isConnected) {
+      pendingScrollAfterFitRef.current = false;
+      return;
+    }
+    fitAddon.fit();
+    if (pendingScrollAfterFitRef.current) {
+      pendingScrollAfterFitRef.current = false;
+      if (followTailRef.current && stickToBottomRef.current) {
+        term.scrollToBottom();
+      }
+    }
+  }, []);
+
+  const scheduleFit = useCallback(
+    (scrollAfterFit = false): void => {
+      if (scrollAfterFit) {
+        pendingScrollAfterFitRef.current = true;
+      }
+      if (fitRafRef.current !== null) {
+        return;
+      }
+      fitRafRef.current = requestAnimationFrame(flushScheduledFit);
+    },
+    [flushScheduledFit],
+  );
 
   useLayoutEffect(() => {
     followTailRef.current = followTail;
@@ -154,7 +186,7 @@ export function ShellToolXtermOutput({
     termRef.current = term;
     setTermInstance(term);
     fitRef.current = fitAddon;
-    writtenDisplayRef.current = "";
+    writtenRawTextRef.current = "";
     stickToBottomRef.current = true;
 
     const applyTheme = (): void => {
@@ -170,7 +202,7 @@ export function ShellToolXtermOutput({
       if (!host.isConnected) {
         return;
       }
-      fitAddon.fit();
+      scheduleFit(false);
     });
     resizeObserver.observe(host);
 
@@ -217,6 +249,11 @@ export function ShellToolXtermOutput({
 
     return () => {
       writeGenerationRef.current += 1;
+      if (fitRafRef.current !== null) {
+        cancelAnimationFrame(fitRafRef.current);
+        fitRafRef.current = null;
+      }
+      pendingScrollAfterFitRef.current = false;
       host.removeEventListener("wheel", onWheel);
       unregisterEditCommand();
       selectionDisposable.dispose();
@@ -226,10 +263,10 @@ export function ShellToolXtermOutput({
       fitRef.current = null;
       termRef.current = null;
       setTermInstance(null);
-      writtenDisplayRef.current = "";
+      writtenRawTextRef.current = "";
       term.dispose();
     };
-  }, []);
+  }, [scheduleFit]);
 
   useEffect(() => {
     const term = termRef.current;
@@ -245,9 +282,9 @@ export function ShellToolXtermOutput({
       }
     };
 
-    const nextDisplay = takeDisplayTail(text);
-    const previousDisplay = writtenDisplayRef.current;
-    if (nextDisplay === previousDisplay) {
+    const previousText = writtenRawTextRef.current;
+
+    if (text === previousText) {
       maybeScrollToBottom();
       return;
     }
@@ -261,13 +298,15 @@ export function ShellToolXtermOutput({
         return;
       }
       host.style.height = `${measureContentHeightPx(term)}px`;
-      fitAddon.fit();
-      maybeScrollToBottom();
+      scheduleFit(true);
     };
 
-    const appendDelta = nextDisplay.startsWith(previousDisplay) && previousDisplay.length > 0;
-    if (appendDelta) {
-      const deltaRaw = nextDisplay.slice(previousDisplay.length);
+    if (
+      previousText.length > 0 &&
+      text.length > previousText.length &&
+      text.startsWith(previousText)
+    ) {
+      const deltaRaw = text.slice(previousText.length);
       const deltaWrite = stripAnsiSgrSequences(deltaRaw);
       // write is async: below the cap, raise the height by the delta to avoid full re-estimation.
       if (!atMaxHeight && deltaWrite.length > 0) {
@@ -276,26 +315,33 @@ export function ShellToolXtermOutput({
         host.style.height = `${clampHeightPx(
           currentHeight + estimateHeightDeltaPx(deltaWrite, term.cols),
         )}px`;
-        fitAddon.fit();
+        scheduleFit(false);
       }
-      term.write(deltaWrite, afterWrite);
+      if (deltaWrite.length > 0) {
+        term.write(deltaWrite, afterWrite);
+      } else {
+        afterWrite();
+      }
     } else {
-      const writeText = stripAnsiSgrSequences(nextDisplay);
+      const writeText = stripAnsiSgrSequences(takeDisplayTail(text));
       if (!atMaxHeight) {
         host.style.height = `${clampHeightPx(
           estimateHeightDeltaPx(writeText, term.cols) || SHELL_TOOL_XTERM_MIN_HEIGHT_PX,
         )}px`;
-        fitAddon.fit();
+        scheduleFit(false);
       }
-      term.reset();
+      if (previousText.length > 0) {
+        term.reset();
+      }
       if (writeText.length > 0) {
         term.write(writeText, afterWrite);
       } else {
         afterWrite();
       }
     }
-    writtenDisplayRef.current = nextDisplay;
-  }, [text]);
+
+    writtenRawTextRef.current = text;
+  }, [scheduleFit, text]);
 
   const quoteMenuEnabled = Boolean(quoteActions?.onMessageQuoteAddToThread);
   const {

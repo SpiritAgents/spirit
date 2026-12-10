@@ -291,6 +291,10 @@ export default function App() {
     snapshot?.workspaceRoot,
   ]);
 
+  const handleBeginSideChat = useCallback(() => {
+    beginSideChatRef.current?.();
+  }, []);
+
   const composer = useComposerController({
     runtime,
     snapshot,
@@ -308,9 +312,8 @@ export default function App() {
     handleNewThread,
     setActiveSurface: surfaceNav.setActiveSurface,
     setLastNonSettingsSurface: surfaceNav.setLastNonSettingsSurface,
-    onBeginSideChat: () => {
-      beginSideChatRef.current?.();
-    },
+    subscribeComposerDraft: false,
+    onBeginSideChat: handleBeginSideChat,
   });
 
   useMessageRewind({
@@ -610,10 +613,9 @@ export default function App() {
                               sandboxUrl={snapshot?.mcpAppSandboxUrl}
                               runtime={runtime}
                               conversationSurfaceVisible={conversationSurfaceActive}
-                              onEnsureConversationSurface={() => {
-                                surfaceNav.setLastNonSettingsSurface("conversation");
-                                surfaceNav.setActiveSurface("conversation");
-                              }}
+                              onEnsureConversationSurface={
+                                surfaceNav.handleEnsureConversationSurface
+                              }
                             >
                               <FocusedPaneComposerProvider>
                                 <ConversationSplitProvider
@@ -626,10 +628,9 @@ export default function App() {
                                     handleMoveBackgroundShortcutTargetChange
                                   }
                                   registerBeginSideChat={registerBeginSideChat}
-                                  onEnsureConversationSurface={() => {
-                                    surfaceNav.setLastNonSettingsSurface("conversation");
-                                    surfaceNav.setActiveSurface("conversation");
-                                  }}
+                                  onEnsureConversationSurface={
+                                    surfaceNav.handleEnsureConversationSurface
+                                  }
                                 >
                                   <ConversationSessionFocusComposerBridge
                                     sessionId={conversation.sessionId}
@@ -653,17 +654,8 @@ export default function App() {
                                       onNewThread={handleNewThread}
                                       onNewThreadInWorkspace={handleNewThreadInWorkspace}
                                       onSelectSession={handleSelectSession}
-                                      onOpenMarketplace={() => {
-                                        surfaceNav.threadSidebarChromeApiRef.current?.openSidebar();
-                                        surfaceNav.setLastNonSettingsSurface("marketplace");
-                                        surfaceNav.setActiveSurface("marketplace");
-                                      }}
-                                      onOpenAutomations={() => {
-                                        surfaceNav.threadSidebarChromeApiRef.current?.openSidebar();
-                                        surfaceNav.setLastNonSettingsSurface("automations");
-                                        surfaceNav.setSelectedAutomationId(null);
-                                        surfaceNav.setActiveSurface("automations");
-                                      }}
+                                      onOpenMarketplace={surfaceNav.handleOpenMarketplace}
+                                      onOpenAutomations={surfaceNav.handleOpenAutomations}
                                       onOpenSettings={surfaceNav.handleOpenSettings}
                                       onBackToSessions={surfaceNav.handleCloseSettings}
                                       marketplaceActive={surfaceNav.marketplaceMode}
@@ -671,30 +663,19 @@ export default function App() {
                                       settingsTab={surfaceNav.settingsTab}
                                       extensionSettingsId={surfaceNav.extensionSettingsId}
                                       extensionSettingsItems={surfaceNav.extensionSettingsItems}
-                                      onSettingsTabChange={(tab) => {
-                                        surfaceNav.setExtensionSettingsId(null);
-                                        surfaceNav.setSettingsTab(tab);
-                                      }}
-                                      onExtensionSettingsChange={(id) =>
-                                        surfaceNav.setExtensionSettingsId(id)
+                                      onSettingsTabChange={surfaceNav.handleSettingsTabChange}
+                                      onExtensionSettingsChange={
+                                        surfaceNav.handleExtensionSettingsChange
                                       }
                                       translucency={useTranslucency}
                                       newThreadBusy={newThreadBusy}
                                       deleteSessionBusy={sessionMutationBusy}
-                                      onDeleteSession={(sessionId) =>
-                                        runtime.deleteSession(sessionId)
-                                      }
+                                      onDeleteSession={runtime.deleteSession}
                                       renameSessionBusy={sessionMutationBusy}
-                                      onRenameSession={(sessionId, displayName) =>
-                                        runtime.renameSession(sessionId, displayName)
-                                      }
-                                      onTogglePinSession={(sessionId, pinned) =>
-                                        runtime.setSessionPinned(sessionId, pinned)
-                                      }
+                                      onRenameSession={runtime.renameSession}
+                                      onTogglePinSession={runtime.setSessionPinned}
                                       removeWorkspaceBusy={sessionMutationBusy}
-                                      onRemoveWorkspace={(workspacePath) =>
-                                        runtime.removeWorkspace(workspacePath)
-                                      }
+                                      onRemoveWorkspace={runtime.removeWorkspace}
                                       unseenCompletedSessionIds={runtime.unseenCompletedSessionIds}
                                     />
                                   </ThreadSidebarShell>

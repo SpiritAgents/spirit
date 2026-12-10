@@ -2,10 +2,12 @@ import { createHash } from "node:crypto";
 
 import type { TimelineTurnsUpdate } from "@spiritagent/api/stored-sessions";
 
+import type { ConversationMessageSnapshot } from "../types.js";
 import {
   normalizeTimelineSnapshotForPersistence,
   type PersistedDesktopTimelineTurnSnapshot,
 } from "./chat-schema.js";
+import type { DesktopTimelineTurnSnapshot } from "./message-timeline.js";
 import type { PersistedSessionState, SessionBundle } from "./session-bundle.js";
 import { buildSessionClientState, serializeSubagentTimelinesFromMessages } from "./sessions.js";
 import { updateDaemonSession } from "./daemon-sessions.js";
@@ -25,8 +27,147 @@ export interface TimelinePushTarget {
   ): void;
 }
 
-function turnFingerprint(turn: unknown): string {
+const MAX_SNAPSHOT_NODES = 4096;
+
+type IdentitySnapshotNode =
+  | { kind: "primitive"; value: string | number | boolean | null | undefined }
+  | { kind: "array"; items: IdentitySnapshotNode[] }
+  | { kind: "object"; keys: string[]; values: IdentitySnapshotNode[] };
+
+interface CachedTurnFingerprint {
+  fingerprint: string;
+  snapshot: IdentitySnapshotNode;
+}
+
+interface CachedNormalizedTurn {
+  snapshot: IdentitySnapshotNode;
+  normalized: PersistedDesktopTimelineTurnSnapshot | null;
+}
+
+interface CachedSubagentTimeline {
+  snapshot: IdentitySnapshotNode;
+  turns: PersistedDesktopTimelineTurnSnapshot[];
+}
+
+const turnFingerprintCache = new WeakMap<object, CachedTurnFingerprint>();
+const bundleNormalizedTurnCache = new WeakMap<SessionBundle, Map<number, CachedNormalizedTurn>>();
+const subagentTimelineCache = new WeakMap<ConversationMessageSnapshot[], CachedSubagentTimeline>();
+
+function captureIdentitySnapshot(
+  value: unknown,
+  budget: { remaining: number },
+): IdentitySnapshotNode | null {
+  if (
+    value === null ||
+    value === undefined ||
+    typeof value === "string" ||
+    typeof value === "number" ||
+    typeof value === "boolean"
+  ) {
+    return { kind: "primitive", value };
+  }
+  if (typeof value !== "object") {
+    return null;
+  }
+  if (budget.remaining <= 0) {
+    return null;
+  }
+  budget.remaining -= 1;
+  if (Array.isArray(value)) {
+    if (Object.getPrototypeOf(value) !== Array.prototype || "toJSON" in value) {
+      return null;
+    }
+    const items: IdentitySnapshotNode[] = [];
+    for (let index = 0; index < value.length; index += 1) {
+      const child = captureIdentitySnapshot(value[index], budget);
+      if (!child) {
+        return null;
+      }
+      items.push(child);
+    }
+    return { kind: "array", items };
+  }
+  const proto: unknown = Object.getPrototypeOf(value);
+  if ((proto !== Object.prototype && proto !== null) || "toJSON" in value) {
+    return null;
+  }
+  const record = value as Record<string, unknown>;
+  const keys = Object.keys(record);
+  const values: IdentitySnapshotNode[] = [];
+  for (let index = 0; index < keys.length; index += 1) {
+    const child = captureIdentitySnapshot(record[keys[index]!], budget);
+    if (!child) {
+      return null;
+    }
+    values.push(child);
+  }
+  return { kind: "object", keys, values };
+}
+
+function matchesIdentitySnapshot(value: unknown, node: IdentitySnapshotNode): boolean {
+  if (node.kind === "primitive") {
+    return Object.is(value, node.value);
+  }
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+  if (node.kind === "array") {
+    if (
+      !Array.isArray(value) ||
+      value.length !== node.items.length ||
+      Object.getPrototypeOf(value) !== Array.prototype ||
+      "toJSON" in value
+    ) {
+      return false;
+    }
+    for (let index = 0; index < node.items.length; index += 1) {
+      if (!matchesIdentitySnapshot(value[index], node.items[index]!)) {
+        return false;
+      }
+    }
+    return true;
+  }
+  if (Array.isArray(value)) {
+    return false;
+  }
+  const proto: unknown = Object.getPrototypeOf(value);
+  if ((proto !== Object.prototype && proto !== null) || "toJSON" in value) {
+    return false;
+  }
+  const record = value as Record<string, unknown>;
+  const keys = Object.keys(record);
+  if (keys.length !== node.keys.length) {
+    return false;
+  }
+  for (let index = 0; index < keys.length; index += 1) {
+    const key = keys[index]!;
+    if (key !== node.keys[index] || !matchesIdentitySnapshot(record[key], node.values[index]!)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function hashTurnPayload(turn: unknown): string {
   return createHash("sha256").update(JSON.stringify(turn), "utf8").digest("base64url").slice(0, 22);
+}
+
+function turnFingerprint(turn: unknown): string {
+  if (typeof turn === "object" && turn !== null) {
+    const cached = turnFingerprintCache.get(turn);
+    if (cached && matchesIdentitySnapshot(turn, cached.snapshot)) {
+      return cached.fingerprint;
+    }
+    const fingerprint = hashTurnPayload(turn);
+    const snapshot = captureIdentitySnapshot(turn, { remaining: MAX_SNAPSHOT_NODES });
+    if (snapshot) {
+      turnFingerprintCache.set(turn, { fingerprint, snapshot });
+    } else {
+      turnFingerprintCache.delete(turn);
+    }
+    return fingerprint;
+  }
+  return hashTurnPayload(turn);
 }
 
 /** The turns that differ from what is stored, or nothing when the timeline is unchanged. */
@@ -34,14 +175,82 @@ function changedTurns(
   turns: readonly unknown[],
   stored: readonly string[] | undefined,
 ): { update: TimelineTurnsUpdate; fingerprints: string[] } | undefined {
-  const fingerprints = turns.map(turnFingerprint);
-  const changed = turns.flatMap((turn, position) =>
-    stored?.[position] === fingerprints[position] ? [] : [{ position, turn }],
-  );
+  const fingerprints: string[] = [];
+  const changed: Array<{ position: number; turn: unknown }> = [];
+  for (let position = 0; position < turns.length; position += 1) {
+    const turn = turns[position];
+    const fingerprint = turnFingerprint(turn);
+    fingerprints.push(fingerprint);
+    if (stored?.[position] !== fingerprint) {
+      changed.push({ position, turn });
+    }
+  }
   if (stored && changed.length === 0 && stored.length === turns.length) {
     return undefined;
   }
   return { update: { turnCount: turns.length, turns: changed }, fingerprints };
+}
+
+function normalizeTimelineCached(
+  bundle: SessionBundle,
+  snapshot: readonly DesktopTimelineTurnSnapshot[],
+): PersistedDesktopTimelineTurnSnapshot[] {
+  const previousByTurnId = bundleNormalizedTurnCache.get(bundle);
+  const nextByTurnId = new Map<number, CachedNormalizedTurn>();
+  const result: PersistedDesktopTimelineTurnSnapshot[] = [];
+  for (const turn of snapshot) {
+    const cached = previousByTurnId?.get(turn.turnId);
+    if (cached && matchesIdentitySnapshot(turn, cached.snapshot)) {
+      nextByTurnId.set(turn.turnId, cached);
+      if (cached.normalized !== null) {
+        result.push(cached.normalized);
+      }
+      continue;
+    }
+    const normalized = normalizeTimelineSnapshotForPersistence([turn])[0] ?? null;
+    const identity = captureIdentitySnapshot(turn, { remaining: MAX_SNAPSHOT_NODES });
+    if (identity) {
+      nextByTurnId.set(turn.turnId, { snapshot: identity, normalized });
+    }
+    if (normalized !== null) {
+      result.push(normalized);
+    }
+  }
+  bundleNormalizedTurnCache.set(bundle, nextByTurnId);
+  return result;
+}
+
+function serializeSubagentTimelinesCached(
+  record: Map<string, ConversationMessageSnapshot[]>,
+): Record<string, PersistedDesktopTimelineTurnSnapshot[]> {
+  if (record.size === 0) {
+    return {};
+  }
+  const serialized: Record<string, PersistedDesktopTimelineTurnSnapshot[]> = {};
+  for (const [sessionId, messages] of record.entries()) {
+    if (messages.length === 0) {
+      continue;
+    }
+    const cached = subagentTimelineCache.get(messages);
+    if (cached && matchesIdentitySnapshot(messages, cached.snapshot)) {
+      if (cached.turns.length > 0) {
+        serialized[sessionId] = cached.turns;
+      }
+      continue;
+    }
+    const single = new Map<string, ConversationMessageSnapshot[]>([[sessionId, messages]]);
+    const turns = serializeSubagentTimelinesFromMessages(single)?.[sessionId] ?? [];
+    const identity = captureIdentitySnapshot(messages, { remaining: MAX_SNAPSHOT_NODES });
+    if (identity) {
+      subagentTimelineCache.set(messages, { snapshot: identity, turns });
+    } else {
+      subagentTimelineCache.delete(messages);
+    }
+    if (turns.length > 0) {
+      serialized[sessionId] = turns;
+    }
+  }
+  return serialized;
 }
 
 function persistedTimelines(bundle: SessionBundle): {
@@ -49,9 +258,8 @@ function persistedTimelines(bundle: SessionBundle): {
   subagentTimelines: Record<string, PersistedDesktopTimelineTurnSnapshot[]>;
 } {
   return {
-    timeline: normalizeTimelineSnapshotForPersistence(bundle.messageTimeline.snapshot()),
-    subagentTimelines:
-      serializeSubagentTimelinesFromMessages(bundle.subagentDesktopMessagesBySessionId) ?? {},
+    timeline: normalizeTimelineCached(bundle, bundle.messageTimeline.snapshot()),
+    subagentTimelines: serializeSubagentTimelinesCached(bundle.subagentDesktopMessagesBySessionId),
   };
 }
 

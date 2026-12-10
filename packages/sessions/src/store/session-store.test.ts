@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 
 import type { ChatArchive } from "@spiritagent/agent-core";
 import type { HostRecordedFileChange } from "@spiritagent/workspace";
@@ -517,4 +517,85 @@ it("exports everything stored for a session", async () => {
   expect(exported.timeline?.turns).toEqual([{ turnId: 1 }]);
   expect(exported.todos).toHaveLength(1);
   expect(exported.rewind).toEqual({ checkpoints: [], fileChanges: [] });
+});
+
+it("avoids re-stringifying unchanged history entries on incremental append while detecting in-place mutations", async () => {
+  const { dataDir, store } = await fixture();
+  const id = newSession(store);
+  const sharedEntries = Array.from({ length: 50 }, (_, index) =>
+    user(`entry-${index}:${"a".repeat(4_000)}`),
+  );
+
+  store.saveArchive(id, { messages: [], assistantAux: [], llmHistory: sharedEntries });
+  expect(count(dataDir, "history_entries")).toBe(50);
+
+  // Append 1 new entry while reusing the 50 settled entry objects: only the new entry is serialized.
+  const stringifySpy = vi.spyOn(JSON, "stringify");
+  try {
+    const appended = user("entry-50:new");
+    store.saveArchive(id, {
+      messages: [],
+      assistantAux: [],
+      llmHistory: [...sharedEntries, appended],
+    });
+    expect(stringifySpy).toHaveBeenCalledTimes(1);
+    expect(stringifySpy).toHaveBeenCalledWith(appended);
+  } finally {
+    stringifySpy.mockRestore();
+  }
+  expect(count(dataDir, "history_entries")).toBe(51);
+
+  // In-place mutation of an already-cached nested content text part must be detected and persisted.
+  const target = sharedEntries[10]!;
+  if (Array.isArray(target.content) && target.content[0]?.type === "text") {
+    target.content[0].text = "mutated-in-place";
+  }
+  store.saveArchive(id, { messages: [], assistantAux: [], llmHistory: sharedEntries });
+  expect(historyTexts(store.readArchive(id))[10]).toBe("mutated-in-place");
+  expect(count(dataDir, "history_entries")).toBe(50);
+
+  // In-place array push on an already-cached entry must also be detected and persisted.
+  if (Array.isArray(target.content)) {
+    target.content.push({ type: "text", text: "extra-part" });
+  }
+  store.saveArchive(id, { messages: [], assistantAux: [], llmHistory: sharedEntries });
+  const restoredTarget = store.readArchive(id).llmHistory[10]!;
+  expect(Array.isArray(restoredTarget.content) ? restoredTarget.content.length : 0).toBe(2);
+
+  // Divergence from the start and rewind/truncation stay identical to uncached behavior.
+  const compacted = [user("compacted-summary"), sharedEntries[49]!];
+  store.saveArchive(id, { messages: [], assistantAux: [], llmHistory: compacted });
+  expect(historyTexts(store.readArchive(id))).toEqual([
+    "compacted-summary",
+    `entry-49:${"a".repeat(4_000)}`,
+  ]);
+  expect(count(dataDir, "history_entries")).toBe(2);
+
+  store.saveArchive(id, { messages: [], assistantAux: [], llmHistory: [compacted[0]!] });
+  expect(historyTexts(store.readArchive(id))).toEqual(["compacted-summary"]);
+  expect(count(dataDir, "history_entries")).toBe(1);
+});
+
+it("avoids re-stringifying unchanged turns in replaceTimeline while detecting in-place mutations", async () => {
+  const { store } = await fixture();
+  const id = newSession(store);
+  const turns = Array.from({ length: 20 }, (_, index) => ({
+    turnId: index + 1,
+    content: `turn-${index}:${"b".repeat(2_000)}`,
+  }));
+  store.replaceTimeline(id, turns, { presentationSequence: 1 });
+
+  const stringifySpy = vi.spyOn(JSON, "stringify");
+  try {
+    const appended = { turnId: 21, content: "latest" };
+    store.replaceTimeline(id, [...turns, appended], { presentationSequence: 2 });
+    expect(stringifySpy).toHaveBeenCalledTimes(1);
+    expect(stringifySpy).toHaveBeenCalledWith(appended);
+  } finally {
+    stringifySpy.mockRestore();
+  }
+
+  turns[5]!.content = "mutated-turn";
+  store.replaceTimeline(id, turns, { presentationSequence: 3 });
+  expect((store.readTimeline(id)?.turns[5] as { content?: string })?.content).toBe("mutated-turn");
 });

@@ -1357,7 +1357,25 @@ export interface DesktopSnapshot {
   pendingExtensionHostRequests?: DesktopPendingExtensionHostRequest[];
 }
 
-/** Tail-replacement delta for one conversation message list (foreground or a split-pane projection). */
+/** Append-only streaming chunk delta for the final message in a conversation. */
+export interface ConversationTailMessageAppend {
+  /** Index of the tail message being updated (must equal `totalCount - 1`). */
+  index: number;
+  /** Expected message ID at `index`; rejects mismatched base state. */
+  messageId: number | string;
+  /** Suffix appended to `message.content`. */
+  contentDelta?: string;
+  /** Suffix appended to `message.aux.thinking`. */
+  thinkingDelta?: string;
+  /** Suffix appended to `message.tool.outputExcerpt`. */
+  toolOutputDelta?: string;
+  /** Optional scalar state changes on the tail message. */
+  pending?: boolean;
+  turnCompletedAt?: string;
+  canContinue?: boolean;
+}
+
+/** Tail-replacement or tail-append delta for one conversation message list (foreground or a split-pane projection). */
 export interface ConversationMessagesDelta {
   /** Revision the receiver must currently hold for this conversation; guards against missed pushes. */
   baseRevision: number;
@@ -1365,16 +1383,18 @@ export interface ConversationMessagesDelta {
   /** All conversation fields except messages/revision, sent wholesale (small). */
   conversationHead: Omit<ConversationSnapshot, "messages" | "revision">;
   fromIndex: number;
-  /** Replacement messages covering [fromIndex, totalCount). */
+  /** Replacement messages covering [fromIndex, totalCount); empty when `tailAppend` is used. */
   tailMessages: ConversationMessageSnapshot[];
+  /** Optional append-only delta for the final message when only streaming text grew. */
+  tailAppend?: ConversationTailMessageAppend;
   totalCount: number;
 }
 
 /**
- * Incremental live update for the Electron push channel: carries the conversation head
- * wholesale plus only the changed message tail, so a streaming push costs O(delta) instead
- * of structured-cloning the entire transcript on every emit. Messages before `fromIndex`
- * are unchanged and keep their object identity on the receiver (renderer memo stays effective).
+ * Incremental live update for the Electron/HTTP push channel: carries the conversation head
+ * wholesale plus only the changed message tail (or append-only streaming chunk), so a streaming
+ * push costs O(delta) instead of cloning the entire transcript on every emit. Messages before
+ * `fromIndex` are unchanged and keep their object identity on the receiver (renderer memo stays effective).
  */
 export interface DesktopConversationDelta {
   kind: "conversation-delta";
@@ -1386,15 +1406,23 @@ export interface DesktopConversationDelta {
   /** All conversation fields except messages/revision, sent wholesale (small). */
   conversationHead: Omit<ConversationSnapshot, "messages" | "revision">;
   fromIndex: number;
-  /** Replacement messages covering [fromIndex, totalCount). */
+  /** Replacement messages covering [fromIndex, totalCount); empty when `tailAppend` is used. */
   tailMessages: ConversationMessageSnapshot[];
+  /** Optional append-only delta for the final message when only streaming text grew. */
+  tailAppend?: ConversationTailMessageAppend;
   totalCount: number;
   /**
    * Changed split-pane projections (keyed by session ID), each applied with the same
-   * tail-replacement rules. Panes whose slices did not change are omitted; opening/closing a
+   * tail-replacement/append rules. Panes whose slices did not change are omitted; opening/closing a
    * pane or changing a pane's non-conversation fields forces a full push instead.
    */
   paneDeltas?: Record<string, ConversationMessagesDelta>;
+  /** Optional updated sessionListRevision piggybacked without forcing a full snapshot push. */
+  sessionListRevision?: number;
+  /** Optional updated git snapshot piggybacked without forcing a full snapshot push. */
+  git?: DesktopGitSnapshot;
+  /** Optional updated workspace content invalidation piggybacked without forcing a full push. */
+  workspaceContentInvalidation?: WorkspaceContentInvalidation;
 }
 
 /** Push payload on the desktop live-update channel: either a full snapshot or a conversation delta. */

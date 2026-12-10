@@ -1,5 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import type { SetStateAction } from "react";
 import { applyConversationDelta } from "@/lib/live-update";
+import { createComposerDraftStore, type ComposerDraftStore } from "@/hooks/composer-draft-store";
+import { settingsFormStateEqual } from "@/hooks/desktop-runtime-settings";
 import { runTaskByKey } from "@/lib/task-run-service";
 import { resolvePaneCanSend } from "@/lib/pane-conversation-controls";
 import i18n, { getStoredLanguagePreference, registerLocaleSwitchParticipant } from "@/lib/i18n";
@@ -41,11 +44,7 @@ import {
 } from "@spiritagent/ui/composer";
 import { isCompactSlashComposerRequest, isExportSessionSlashInput } from "@spiritagent/ui/composer";
 import type { DesktopAgentMode } from "@spiritagent/ui/composer";
-import {
-  normalizeComposerPlain,
-  segmentsToPlainText,
-  type RichSegment,
-} from "@spiritagent/ui/composer";
+import type { RichSegment } from "@spiritagent/ui/composer";
 import { emptySegments, syncSegmentsFromExternalValue } from "@spiritagent/ui/composer";
 import { isAgentModeChipKind } from "@spiritagent/ui/composer";
 import { buildPostSendComposerSegments } from "@spiritagent/ui/composer";
@@ -376,10 +375,16 @@ export function useDesktopRuntime() {
   const [webViewingSessionId, setWebViewingSessionId] = useState("");
   const [runtimeError, setRuntimeError] = useState("");
   const [webHostPairingRequired, setWebHostPairingRequired] = useState(false);
-  const [composerSegments, setComposerSegments] = useState<RichSegment[]>(() => emptySegments());
-  const composer = useMemo(
-    () => normalizeComposerPlain(segmentsToPlainText(composerSegments)),
-    [composerSegments],
+  const [composerDraftStore] = useState<ComposerDraftStore>(() => createComposerDraftStore());
+  const setComposerSegments = useCallback(
+    (next: SetStateAction<RichSegment[]>) => {
+      composerDraftStore.setSegments(next);
+    },
+    [composerDraftStore],
+  );
+  const getComposerSegments = useCallback(
+    () => composerDraftStore.getSegments(),
+    [composerDraftStore],
   );
   const [approvalGuidance, setApprovalGuidance] = useState("");
   const [questionError, setQuestionError] = useState("");
@@ -417,6 +422,7 @@ export function useDesktopRuntime() {
   const [paneSendBusySessionId, setPaneSendBusySessionId] = useState<string | null>(null);
   const [layoutNavigationPending, setLayoutNavigationPendingState] = useState(false);
   const [sessions, setSessions] = useState<SessionListItem[]>([]);
+  const sessionsRef = useRef<SessionListItem[]>(sessions);
   const [taskMenuItems, setTaskMenuItems] = useState<DesktopTaskMenuItem[]>([]);
   const [unseenCompletedSessionIds, setUnseenCompletedSessionIds] = useState<ReadonlySet<string>>(
     () => new Set(),
@@ -440,6 +446,7 @@ export function useDesktopRuntime() {
   const settingsRef = useRef(settings);
   const snapshotRef = useRef<DesktopSnapshot | null>(null);
   const webViewingSessionIdRef = useRef("");
+  const webEventStreamHealthyRef = useRef(false);
 
   const syncWebViewingSessionId = useCallback((sessionId: string | undefined) => {
     const trimmed = sessionId?.trim();
@@ -511,7 +518,7 @@ export function useDesktopRuntime() {
         composerSegments: segments,
       });
     },
-    [sessionUiKey],
+    [sessionUiKey, setComposerSegments],
   );
 
   const stashSessionUi = useCallback(
@@ -524,8 +531,9 @@ export function useDesktopRuntime() {
       if (!key) {
         return;
       }
+      const currentComposerSegments = composerDraftStore.getSegments();
       const state: SessionUiState = {
-        composerSegments,
+        composerSegments: currentComposerSegments,
         questionDrafts,
         localFilePaths: pathsFromComposerAttachments(composerLocalFileAttachments),
         agentModeChipDismissed,
@@ -538,8 +546,8 @@ export function useDesktopRuntime() {
     },
     [
       agentModeChipDismissed,
+      composerDraftStore,
       composerLocalFileAttachments,
-      composerSegments,
       questionDrafts,
       sessionUiKey,
     ],
@@ -581,7 +589,7 @@ export function useDesktopRuntime() {
       setAgentModeChipDismissed(false);
       setQuestionError("");
     },
-    [sessionUiKey],
+    [sessionUiKey, setComposerSegments],
   );
 
   const applyComposerSeed = useCallback(
@@ -615,12 +623,15 @@ export function useDesktopRuntime() {
         });
       }
     },
-    [sessionUiKey],
+    [sessionUiKey, setComposerSegments],
   );
 
-  const setComposerFromPlain = useCallback((text: string) => {
-    setComposerSegments(syncSegmentsFromExternalValue(emptySegments(), text));
-  }, []);
+  const setComposerFromPlain = useCallback(
+    (text: string) => {
+      setComposerSegments(syncSegmentsFromExternalValue(emptySegments(), text));
+    },
+    [setComposerSegments],
+  );
 
   useEffect(() => {
     agentModeChipDismissedRef.current = agentModeChipDismissed;
@@ -637,6 +648,10 @@ export function useDesktopRuntime() {
   useEffect(() => {
     paneWorkspaceBusySessionIdRef.current = paneWorkspaceBusySessionId;
   }, [paneWorkspaceBusySessionId]);
+
+  useEffect(() => {
+    sessionsRef.current = sessions;
+  }, [sessions]);
 
   useEffect(() => {
     snapshotRef.current = snapshot;
@@ -657,26 +672,42 @@ export function useDesktopRuntime() {
       return;
     }
 
-    const timeout = window.setTimeout(() => {
-      const localFilePaths = pathsFromComposerAttachments(composerLocalFileAttachments);
-      sessionUiCacheRef.current.set(key, {
-        composerSegments,
-        questionDrafts,
-        localFilePaths,
-        agentModeChipDismissed,
-      });
-      persistSessionUiDraft(key, {
-        localFilePaths,
-        composerSegments,
-      });
-    }, COMPOSER_DRAFT_PERSIST_DEBOUNCE_MS);
+    let timeout: number | undefined;
+    const schedulePersist = () => {
+      if (timeout !== undefined) {
+        window.clearTimeout(timeout);
+      }
+      timeout = window.setTimeout(() => {
+        timeout = undefined;
+        const currentSegments = composerDraftStore.getSegments();
+        const localFilePaths = pathsFromComposerAttachments(composerLocalFileAttachments);
+        sessionUiCacheRef.current.set(key, {
+          composerSegments: currentSegments,
+          questionDrafts,
+          localFilePaths,
+          agentModeChipDismissed,
+        });
+        persistSessionUiDraft(key, {
+          localFilePaths,
+          composerSegments: currentSegments,
+        });
+      }, COMPOSER_DRAFT_PERSIST_DEBOUNCE_MS);
+    };
 
-    return () => window.clearTimeout(timeout);
+    schedulePersist();
+    const unsubscribeDraft = composerDraftStore.subscribe(schedulePersist);
+
+    return () => {
+      unsubscribeDraft();
+      if (timeout !== undefined) {
+        window.clearTimeout(timeout);
+      }
+    };
   }, [
     agentModeChipDismissed,
     busyAction,
+    composerDraftStore,
     composerLocalFileAttachments,
-    composerSegments,
     questionDrafts,
     sessionUiKey,
     snapshot?.activeSession?.readOnly,
@@ -803,7 +834,7 @@ export function useDesktopRuntime() {
           }
         }
 
-        return {
+        const nextSettings: SettingsFormState = {
           activeModel: effectiveNext.config.activeModel,
           imageGenerationModel: effectiveNext.config.imageGenerationModel,
           videoGenerationModel: effectiveNext.config.videoGenerationModel,
@@ -827,6 +858,7 @@ export function useDesktopRuntime() {
           prAttributionEnabled: next.attribution.prEnabled,
           webFetchEnabled: next.webToolExposure.webFetchEnabled,
         };
+        return settingsFormStateEqual(current, nextSettings) ? current : nextSettings;
       });
     },
     [api?.kind, webViewingSessionId],
@@ -1501,12 +1533,50 @@ export function useDesktopRuntime() {
     }
   }
 
+  const subscribeWebEventStreamHealth = useCallback(
+    (onStoreChange: () => void) => {
+      if (!api || !isRemoteWebHostClient(api.kind) || !api.subscribeEventStreamHealth) {
+        webEventStreamHealthyRef.current = false;
+        return () => {};
+      }
+      return api.subscribeEventStreamHealth((healthy) => {
+        if (webEventStreamHealthyRef.current !== healthy) {
+          webEventStreamHealthyRef.current = healthy;
+          onStoreChange();
+        }
+      });
+    },
+    [api],
+  );
+  const getWebEventStreamHealthy = useCallback(
+    () =>
+      Boolean(
+        api &&
+        isRemoteWebHostClient(api.kind) &&
+        api.subscribeEventStreamHealth &&
+        webEventStreamHealthyRef.current,
+      ),
+    [api],
+  );
+  const webEventStreamHealthy = useSyncExternalStore(
+    subscribeWebEventStreamHealth,
+    getWebEventStreamHealthy,
+    () => false,
+  );
+
   /**
-   * Remote Web clients only: poll for snapshots at a fixed interval while busy (turn advancement is driven by the host pump; poll no longer drives the runtime).
+   * Remote Web clients only: fallback poll loop while busy when the `/api/events` stream is
+   * disconnected/unhealthy. While the event stream is healthy, live updates arrive directly as
+   * deltas without redundant polling.
    * Under Electron, streaming updates all go through host-throttled pushes (subscribeDreamUpdates), with no poll loop.
    */
   useEffect(() => {
-    if (!api || !isRemoteWebHostClient(api.kind) || snapshot?.conversation.isBusy !== true) {
+    if (
+      !api ||
+      !isRemoteWebHostClient(api.kind) ||
+      snapshot?.conversation.isBusy !== true ||
+      webEventStreamHealthy
+    ) {
       return;
     }
 
@@ -1551,7 +1621,7 @@ export function useDesktopRuntime() {
     return () => {
       cancelled = true;
     };
-  }, [api, applySessionList, applySnapshot, snapshot?.conversation.isBusy]);
+  }, [api, applySessionList, applySnapshot, snapshot?.conversation.isBusy, webEventStreamHealthy]);
 
   useEffect(() => {
     if (!api?.subscribeDreamUpdates) {
@@ -1765,7 +1835,7 @@ export function useDesktopRuntime() {
       inFlight = true;
       try {
         const next = await api.refreshGitSnapshot();
-        if (!cancelled) {
+        if (!cancelled && next) {
           applySnapshot(next);
         }
       } catch {
@@ -2842,7 +2912,7 @@ export function useDesktopRuntime() {
   );
 
   const sendMessage = useCallback(
-    async (request: SubmitUserTurnRequest = { text: composer }) => {
+    async (request: SubmitUserTurnRequest = { text: composerDraftStore.getPlainText() }) => {
       if (!api) {
         return false;
       }
@@ -2993,8 +3063,8 @@ export function useDesktopRuntime() {
     [
       api,
       applySnapshot,
+      composerDraftStore,
       resetComposerAfterSend,
-      composer,
       refreshSessions,
       snapshot,
       syncWebViewingSessionId,
@@ -3959,7 +4029,7 @@ export function useDesktopRuntime() {
         return;
       }
       const normalizedTarget = workspacePath.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
-      const workspaceSessions = sessions.filter((s) => {
+      const workspaceSessions = sessionsRef.current.filter((s) => {
         const rawRoot = (s.workspaceRoot ?? "").trim();
         if (!rawRoot) {
           return false;
@@ -3987,7 +4057,7 @@ export function useDesktopRuntime() {
         setBusyAction("");
       }
     },
-    [acknowledgeSessionAttention, api, applySnapshot, refreshSessions, restoreSessionUi, sessions],
+    [acknowledgeSessionAttention, api, applySnapshot, refreshSessions, restoreSessionUi],
   );
 
   const listWorkspaceFileReferenceSuggestions = useCallback(
@@ -4237,8 +4307,14 @@ export function useDesktopRuntime() {
     layoutNavigationPending,
     setLayoutNavigationPending,
     agentModeChipDismissed,
-    composer,
-    composerSegments,
+    composerDraftStore,
+    getComposerSegments,
+    get composer() {
+      return composerDraftStore.getPlainText();
+    },
+    get composerSegments() {
+      return composerDraftStore.getSegments();
+    },
     composerLocalFileAttachments,
     setComposerSegments,
     setComposerFromPlain,

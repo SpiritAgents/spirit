@@ -2,6 +2,7 @@ import { Copy } from "@spiritagent/icons/copy";
 import { Check } from "@spiritagent/icons/check";
 import { LoaderCircle } from "@spiritagent/icons/loader-circle";
 import {
+  memo,
   useCallback,
   useEffect,
   useMemo,
@@ -11,7 +12,7 @@ import {
   type MouseEvent,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { useVirtualizer } from "@tanstack/react-virtual";
+import { useVirtualizer, type VirtualItem } from "@tanstack/react-virtual";
 
 import { GitCommit } from "lucide-react";
 
@@ -225,225 +226,251 @@ function mergeParentRowIndex(
   return undefined;
 }
 
-function CommitGraphGutter({
+const CommitGraphLaneSvg = memo(function CommitGraphLaneSvg({
   rows,
   graphWidth,
 }: {
   rows: GitCommitGraphRow[];
   graphWidth: number;
 }) {
-  const rowTop = rowTopY;
-  const rowCenter = (i: number): number => rowTop(i) + ROW_HEIGHT_PX / 2;
-  const rowBottom = (i: number): number => rowTop(i) + ROW_HEIGHT_PX;
   const height = rows.length * ROW_HEIGHT_PX;
-  const builder = new LanePathBuilder();
 
-  const pushVertical = (lane: number, x: number, y1: number, y2: number): void => {
-    builder.appendVertical(lane, x, y1, y2);
-  };
+  const { verticals, curves } = useMemo(() => {
+    const rowTop = rowTopY;
+    const rowCenter = (i: number): number => rowTop(i) + ROW_HEIGHT_PX / 2;
+    const rowBottom = (i: number): number => rowTop(i) + ROW_HEIGHT_PX;
+    const builder = new LanePathBuilder();
 
-  for (let rowIndex = 0; rowIndex < rows.length; rowIndex += 1) {
-    const row = rows[rowIndex]!;
-    const yTop = rowTop(rowIndex);
-    const yCenter = rowCenter(rowIndex);
-    const yBottom = rowBottom(rowIndex);
-    const nextRow = rows[rowIndex + 1];
-    const prevRow = rows[rowIndex - 1];
-    const mergeLanes = new Set(row.mergeLanes);
+    const pushVertical = (lane: number, x: number, y1: number, y2: number): void => {
+      builder.appendVertical(lane, x, y1, y2);
+    };
 
-    const branchFromParentBelow = Boolean(nextRow && nextRow.lane !== row.lane);
-    const parentLaneIsMergeParent = Boolean(
-      nextRow && row.mergeLanes.length > 0 && row.mergeLanes.includes(nextRow.lane),
-    );
-    // Suppress the branch→main rejoin curve only when the next row is a merge whose
-    // merge parent on THIS lane is actually this row (that connection is drawn by the
-    // merge block). For back-to-back merges this row may share the lane without being
-    // the merge parent, in which case the rejoin curve must still be drawn.
-    const isMergeParentOfNext = Boolean(
-      nextRow &&
-      nextRow.mergeLanes.includes(row.lane) &&
-      mergeParentRowIndex(rowIndex + 1, row.lane, rows) === rowIndex,
-    );
-    const branchFromChildAbove = Boolean(prevRow && prevRow.lane !== row.lane);
-    const childRowIsMerge = Boolean(prevRow && prevRow.mergeLanes.length > 0);
-    /**
-     * Mainline commit right after a branch block: the rejoin curve is emitted by the
-     * branch row's `branchFromParentBelow` block below, so suppress the child-above curve here
-     * to avoid a duplicate (and the historical row-14 back-connection).
-     */
-    const mainRejoinFromBranch = Boolean(row.lane === 0 && prevRow && prevRow.lane > 0);
+    for (let rowIndex = 0; rowIndex < rows.length; rowIndex += 1) {
+      const row = rows[rowIndex]!;
+      const yTop = rowTop(rowIndex);
+      const yCenter = rowCenter(rowIndex);
+      const yBottom = rowBottom(rowIndex);
+      const nextRow = rows[rowIndex + 1];
+      const prevRow = rows[rowIndex - 1];
+      const mergeLanes = new Set(row.mergeLanes);
 
-    if (branchFromChildAbove && prevRow && !childRowIsMerge && !mainRejoinFromBranch) {
-      const d = curveBetweenCommits(
-        laneCenterX(row.lane),
-        yCenter,
-        laneCenterX(prevRow.lane),
-        rowCenter(rowIndex - 1),
+      const branchFromParentBelow = Boolean(nextRow && nextRow.lane !== row.lane);
+      const parentLaneIsMergeParent = Boolean(
+        nextRow && row.mergeLanes.length > 0 && row.mergeLanes.includes(nextRow.lane),
       );
-      if (d) {
-        builder.appendCurve(d);
-      }
-    }
-
-    // Branch row → rounded curve into the mainline commit node directly below (lane 0).
-    const parentOnMainBelow = Boolean(nextRow && nextRow.lane === 0);
-    if (
-      branchFromParentBelow &&
-      nextRow &&
-      parentOnMainBelow &&
-      row.mergeLanes.length === 0 &&
-      !parentLaneIsMergeParent &&
-      !isMergeParentOfNext
-    ) {
-      const d = curveBetweenCommits(
-        laneCenterX(nextRow.lane),
-        rowCenter(rowIndex + 1),
-        laneCenterX(row.lane),
-        yCenter,
+      // Suppress the branch→main rejoin curve only when the next row is a merge whose
+      // merge parent on THIS lane is actually this row (that connection is drawn by the
+      // merge block). For back-to-back merges this row may share the lane without being
+      // the merge parent, in which case the rejoin curve must still be drawn.
+      const isMergeParentOfNext = Boolean(
+        nextRow &&
+        nextRow.mergeLanes.includes(row.lane) &&
+        mergeParentRowIndex(rowIndex + 1, row.lane, rows) === rowIndex,
       );
-      if (d) {
-        builder.appendCurve(d);
-      }
-    }
+      const branchFromChildAbove = Boolean(prevRow && prevRow.lane !== row.lane);
+      const childRowIsMerge = Boolean(prevRow && prevRow.mergeLanes.length > 0);
+      /**
+       * Mainline commit right after a branch block: the rejoin curve is emitted by the
+       * branch row's `branchFromParentBelow` block below, so suppress the child-above curve here
+       * to avoid a duplicate (and the historical row-14 back-connection).
+       */
+      const mainRejoinFromBranch = Boolean(row.lane === 0 && prevRow && prevRow.lane > 0);
 
-    for (const lane of activeLanesForRow(row)) {
-      const x = laneCenterX(lane);
-      const isCommitLane = lane === row.lane;
-      const isMergeLane = mergeLanes.has(lane);
-      const fromAbove = laneContinuesAbove(rowIndex, lane, rows);
-      const toBelow = laneContinuesBelow(rowIndex, lane, rows);
-
-      if (isMergeLane) {
-        const xCommit = laneCenterX(row.lane);
-        const parentIdx = mergeParentRowIndex(rowIndex, lane, rows);
-
-        if (parentIdx !== undefined) {
-          const parentRow = rows[parentIdx]!;
-          const xParent = laneCenterX(parentRow.lane);
-          const mergeToParent = curveBetweenCommits(
-            xCommit,
-            yCenter,
-            xParent,
-            rowCenter(parentIdx),
-          );
-          if (mergeToParent) {
-            builder.appendCurve(mergeToParent);
-          }
-        } else {
-          const entry = curveBetweenCommits(x, yTop, xCommit, yCenter);
-          if (entry) {
-            builder.appendCurve(entry);
-          }
-          if (toBelow) {
-            pushVertical(lane, x, yCenter, yBottom);
-          }
+      if (branchFromChildAbove && prevRow && !childRowIsMerge && !mainRejoinFromBranch) {
+        const d = curveBetweenCommits(
+          laneCenterX(row.lane),
+          yCenter,
+          laneCenterX(prevRow.lane),
+          rowCenter(rowIndex - 1),
+        );
+        if (d) {
+          builder.appendCurve(d);
         }
-        continue;
       }
 
-      if (isCommitLane) {
-        // Connected from above by a merge curve (not a straight line) → no upward stub.
-        const connectedFromAboveByCurve = Boolean(
+      // Branch row → rounded curve into the mainline commit node directly below (lane 0).
+      const parentOnMainBelow = Boolean(nextRow && nextRow.lane === 0);
+      if (
+        branchFromParentBelow &&
+        nextRow &&
+        parentOnMainBelow &&
+        row.mergeLanes.length === 0 &&
+        !parentLaneIsMergeParent &&
+        !isMergeParentOfNext
+      ) {
+        const d = curveBetweenCommits(
+          laneCenterX(nextRow.lane),
+          rowCenter(rowIndex + 1),
+          laneCenterX(row.lane),
+          yCenter,
+        );
+        if (d) {
+          builder.appendCurve(d);
+        }
+      }
+
+      for (const lane of activeLanesForRow(row)) {
+        const x = laneCenterX(lane);
+        const isCommitLane = lane === row.lane;
+        const isMergeLane = mergeLanes.has(lane);
+        const fromAbove = laneContinuesAbove(rowIndex, lane, rows);
+        const toBelow = laneContinuesBelow(rowIndex, lane, rows);
+
+        if (isMergeLane) {
+          const xCommit = laneCenterX(row.lane);
+          const parentIdx = mergeParentRowIndex(rowIndex, lane, rows);
+
+          if (parentIdx !== undefined) {
+            const parentRow = rows[parentIdx]!;
+            const xParent = laneCenterX(parentRow.lane);
+            const mergeToParent = curveBetweenCommits(
+              xCommit,
+              yCenter,
+              xParent,
+              rowCenter(parentIdx),
+            );
+            if (mergeToParent) {
+              builder.appendCurve(mergeToParent);
+            }
+          } else {
+            const entry = curveBetweenCommits(x, yTop, xCommit, yCenter);
+            if (entry) {
+              builder.appendCurve(entry);
+            }
+            if (toBelow) {
+              pushVertical(lane, x, yCenter, yBottom);
+            }
+          }
+          continue;
+        }
+
+        if (isCommitLane) {
+          // Connected from above by a merge curve (not a straight line) → no upward stub.
+          const connectedFromAboveByCurve = Boolean(
+            prevRow &&
+            prevRow.mergeLanes.includes(lane) &&
+            mergeParentRowIndex(rowIndex - 1, lane, rows) === rowIndex,
+          );
+          // Parent sits on the trunk below → connected downward by a rejoin curve.
+          const rejoinsMainBelow = Boolean(nextRow && nextRow.lane === 0 && row.lane > 0);
+          const drawAbove = fromAbove && !connectedFromAboveByCurve;
+          const drawBelow = toBelow && !rejoinsMainBelow;
+          const topY = drawAbove ? yTop : yCenter;
+          const bottomY = drawBelow ? yBottom : yCenter;
+          if (drawAbove || drawBelow) {
+            pushVertical(lane, x, topY, bottomY);
+          }
+          continue;
+        }
+
+        const mergedIntoFromAbove = Boolean(
           prevRow &&
           prevRow.mergeLanes.includes(lane) &&
           mergeParentRowIndex(rowIndex - 1, lane, rows) === rowIndex,
         );
-        // Parent sits on the trunk below → connected downward by a rejoin curve.
-        const rejoinsMainBelow = Boolean(nextRow && nextRow.lane === 0 && row.lane > 0);
-        const drawAbove = fromAbove && !connectedFromAboveByCurve;
-        const drawBelow = toBelow && !rejoinsMainBelow;
-        const topY = drawAbove ? yTop : yCenter;
-        const bottomY = drawBelow ? yBottom : yCenter;
-        if (drawAbove || drawBelow) {
-          pushVertical(lane, x, topY, bottomY);
-        }
-        continue;
-      }
 
-      const mergedIntoFromAbove = Boolean(
-        prevRow &&
-        prevRow.mergeLanes.includes(lane) &&
-        mergeParentRowIndex(rowIndex - 1, lane, rows) === rowIndex,
-      );
+        // Passing lane: stop at row center only when a branch/merge curve leaves this lane on this row.
+        const parentOnLaneBranches = Boolean(nextRow && nextRow.lane === lane && row.lane !== lane);
+        const childAboveBranchesFromLane = Boolean(prevRow && fromAbove && prevRow.lane !== lane);
 
-      // Passing lane: stop at row center only when a branch/merge curve leaves this lane on this row.
-      const parentOnLaneBranches = Boolean(nextRow && nextRow.lane === lane && row.lane !== lane);
-      const childAboveBranchesFromLane = Boolean(prevRow && fromAbove && prevRow.lane !== lane);
-
-      if (fromAbove && toBelow && mergedIntoFromAbove) {
-        pushVertical(lane, x, yTop, yCenter);
-      } else if (fromAbove && toBelow) {
-        pushVertical(lane, x, yTop, yBottom);
-      } else {
-        let yStart = yTop;
-        let yEnd = toBelow ? yBottom : yCenter;
-        if (childAboveBranchesFromLane) {
-          yEnd = yCenter;
+        if (fromAbove && toBelow && mergedIntoFromAbove) {
+          pushVertical(lane, x, yTop, yCenter);
+        } else if (fromAbove && toBelow) {
+          pushVertical(lane, x, yTop, yBottom);
+        } else {
+          let yStart = yTop;
+          let yEnd = toBelow ? yBottom : yCenter;
+          if (childAboveBranchesFromLane) {
+            yEnd = yCenter;
+          }
+          if (parentOnLaneBranches) {
+            yStart = yCenter;
+          }
+          pushVertical(lane, x, yStart, yEnd);
         }
-        if (parentOnLaneBranches) {
-          yStart = yCenter;
-        }
-        pushVertical(lane, x, yStart, yEnd);
       }
     }
-  }
 
-  const { verticals, curves } = builder.toPathLists();
+    return builder.toPathLists();
+  }, [rows]);
+
+  return (
+    <svg
+      width={graphWidth}
+      height={height}
+      className="pointer-events-none absolute left-0 top-0 shrink-0"
+      aria-hidden
+    >
+      <g className="text-border/40">
+        {verticals.map((d, index) =>
+          d ? (
+            <path
+              key={`v-${index}`}
+              d={d}
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={1}
+              strokeLinecap="butt"
+              strokeLinejoin="round"
+            />
+          ) : null,
+        )}
+        {curves.map((d, index) =>
+          d ? (
+            <path
+              key={`c-${index}`}
+              d={d}
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={1}
+              strokeLinecap="butt"
+              strokeLinejoin="round"
+            />
+          ) : null,
+        )}
+      </g>
+    </svg>
+  );
+});
+
+function CommitGraphGutter({
+  rows,
+  graphWidth,
+  virtualItems,
+}: {
+  rows: GitCommitGraphRow[];
+  graphWidth: number;
+  virtualItems: readonly VirtualItem[];
+}) {
+  const rowCenter = (i: number): number => rowTopY(i) + ROW_HEIGHT_PX / 2;
+  const height = rows.length * ROW_HEIGHT_PX;
 
   return (
     <>
-      <svg
-        width={graphWidth}
-        height={height}
-        className="pointer-events-none absolute left-0 top-0 shrink-0"
-        aria-hidden
-      >
-        <g className="text-border/40">
-          {verticals.map((d, index) =>
-            d ? (
-              <path
-                key={`v-${index}`}
-                d={d}
-                fill="none"
-                stroke="currentColor"
-                strokeWidth={1}
-                strokeLinecap="butt"
-                strokeLinejoin="round"
-              />
-            ) : null,
-          )}
-          {curves.map((d, index) =>
-            d ? (
-              <path
-                key={`c-${index}`}
-                d={d}
-                fill="none"
-                stroke="currentColor"
-                strokeWidth={1}
-                strokeLinecap="butt"
-                strokeLinejoin="round"
-              />
-            ) : null,
-          )}
-        </g>
-      </svg>
+      <CommitGraphLaneSvg rows={rows} graphWidth={graphWidth} />
       <div
         className="pointer-events-none absolute left-0 top-0"
         style={{ width: graphWidth, height }}
         aria-hidden
       >
-        {rows.map((row, rowIndex) => (
-          <div
-            key={row.commit.oid}
-            className="absolute z-10 -translate-x-1/2 -translate-y-1/2"
-            style={{
-              left: laneCenterX(row.lane),
-              top: rowCenter(rowIndex),
-            }}
-          >
-            <TimelineNode icon={GitCommit} size="compact" />
-          </div>
-        ))}
+        {virtualItems.map((virtualItem) => {
+          const row = rows[virtualItem.index];
+          if (!row) {
+            return null;
+          }
+          return (
+            <div
+              key={row.commit.oid}
+              className="absolute z-10 -translate-x-1/2 -translate-y-1/2"
+              style={{
+                left: laneCenterX(row.lane),
+                top: rowCenter(virtualItem.index),
+              }}
+            >
+              <TimelineNode icon={GitCommit} size="compact" />
+            </div>
+          );
+        })}
       </div>
     </>
   );
@@ -684,13 +711,14 @@ export function GitCommitGraph({
   }
 
   const showLoadMoreFooter = hasMore || loadingMore;
+  const virtualItems = virtualizer.getVirtualItems();
 
   const graphBody = (
     <div
       className="relative min-w-0 pr-1"
       onContextMenuCapture={onAddCommitToThread ? handleCommitContextMenuCapture : undefined}
     >
-      <CommitGraphGutter rows={rows} graphWidth={graphWidth} />
+      <CommitGraphGutter rows={rows} graphWidth={graphWidth} virtualItems={virtualItems} />
       <Tooltip<GitCommitGraphRow> getItemId={(row) => row.commit.oid}>
         <Tooltip.Zone className="relative">
           <RovingFocusGroup
@@ -702,7 +730,7 @@ export function GitCommitGraph({
             onBlurCapture={onVirtualRovingBlur}
           >
             <div className="relative w-full" style={{ height: `${virtualizer.getTotalSize()}px` }}>
-              {virtualizer.getVirtualItems().map((virtualItem) => {
+              {virtualItems.map((virtualItem) => {
                 const row = rows[virtualItem.index]!;
                 const rowIndex = virtualItem.index;
                 return (

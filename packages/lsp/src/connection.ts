@@ -4,6 +4,8 @@ import { pathToFileURL } from "node:url";
 
 import type { LspDiagnostic } from "@spiritagent/agent-core";
 
+import { DEFAULT_LSP_INITIALIZE_TIMEOUT_MS } from "./config.js";
+import { LspTimeoutError } from "./errors.js";
 import { isWindowsPlatform } from "./windows-path.js";
 import { normalizeLspFileUri } from "./paths.js";
 import {
@@ -13,6 +15,8 @@ import {
   type MessageConnection,
 } from "vscode-jsonrpc/node.js";
 import type { InitializeParams, InitializeResult } from "vscode-languageserver-protocol";
+
+const SHUTDOWN_REQUEST_TIMEOUT_MS = 2_000;
 
 /** On Windows, .cmd/.bat requires shell:true, otherwise spawn throws EINVAL synchronously. */
 export function buildLanguageServerSpawnOptions(command: string, cwd: string): SpawnOptions {
@@ -29,9 +33,22 @@ export function buildLanguageServerSpawnOptions(command: string, cwd: string): S
 
 function waitForChildSpawn(child: ReturnType<typeof spawn>): Promise<void> {
   return new Promise((resolve, reject) => {
-    child.once("error", reject);
-    child.once("spawn", () => resolve());
+    const onError = (error: Error) => {
+      child.off("spawn", onSpawn);
+      reject(error);
+    };
+    const onSpawn = () => {
+      child.off("error", onError);
+      resolve();
+    };
+    child.once("error", onError);
+    child.once("spawn", onSpawn);
   });
+}
+
+export interface LspConnectionExitInfo {
+  code: number | null;
+  signal: NodeJS.Signals | null;
 }
 
 export interface LspConnectionOptions {
@@ -40,6 +57,8 @@ export interface LspConnectionOptions {
   cwd: string;
   workspaceRoot: string;
   onDiagnostics: (uri: string, diagnostics: LspDiagnostic[]) => void;
+  onExit?: (info: LspConnectionExitInfo) => void;
+  initializeTimeoutMs?: number;
 }
 
 export class LspConnection {
@@ -51,8 +70,9 @@ export class LspConnection {
     if (this.startPromise) {
       return this.startPromise;
     }
-    this.startPromise = this.startInternal(options);
-    return this.startPromise;
+    const pending = this.startInternal(options, () => pending);
+    this.startPromise = pending;
+    return pending;
   }
 
   get connection(): MessageConnection | undefined {
@@ -67,21 +87,56 @@ export class LspConnection {
     this.startPromise = undefined;
 
     if (connection) {
+      let shutdownTimer: ReturnType<typeof setTimeout> | undefined;
       try {
-        await connection.sendRequest("shutdown");
+        const shutdownRequest = connection.sendRequest("shutdown");
+        void shutdownRequest.catch(() => undefined);
+        await Promise.race([
+          shutdownRequest,
+          new Promise<void>((resolve) => {
+            shutdownTimer = setTimeout(resolve, SHUTDOWN_REQUEST_TIMEOUT_MS);
+          }),
+        ]);
         connection.sendNotification("exit");
       } catch {
         // best effort
+      } finally {
+        if (shutdownTimer) {
+          clearTimeout(shutdownTimer);
+        }
       }
       connection.dispose();
     }
 
-    if (child && child.exitCode === null) {
+    if (child && child.exitCode === null && child.signalCode === null) {
       child.kill();
     }
   }
 
-  private async startInternal(options: LspConnectionOptions): Promise<void> {
+  private cleanupAfterStartupFailure(
+    child: ReturnType<typeof spawn>,
+    connection: MessageConnection | undefined,
+    pendingStart: Promise<void>,
+  ): void {
+    if (this.processStore === child) {
+      this.processStore = undefined;
+    }
+    if (connection && this.connectionStore === connection) {
+      this.connectionStore = undefined;
+    }
+    if (this.startPromise === pendingStart) {
+      this.startPromise = undefined;
+    }
+    connection?.dispose();
+    if (child.exitCode === null && child.signalCode === null) {
+      child.kill();
+    }
+  }
+
+  private async startInternal(
+    options: LspConnectionOptions,
+    getPendingStart: () => Promise<void>,
+  ): Promise<void> {
     const spawnOptions = buildLanguageServerSpawnOptions(options.command, options.cwd);
     const child = spawn(options.command, options.args, spawnOptions);
     this.processStore = child;
@@ -93,16 +148,65 @@ export class LspConnection {
       }
     });
 
-    await waitForChildSpawn(child);
+    try {
+      await waitForChildSpawn(child);
+    } catch (error) {
+      this.cleanupAfterStartupFailure(child, undefined, getPendingStart());
+      throw error;
+    }
+
+    if (this.processStore !== child) {
+      this.cleanupAfterStartupFailure(child, undefined, getPendingStart());
+      throw new Error("Language server connection was shut down during startup");
+    }
 
     if (!child.stdout || !child.stdin) {
+      this.cleanupAfterStartupFailure(child, undefined, getPendingStart());
       throw new Error("Language server child process is missing stdio pipes");
     }
+
     const connection = createMessageConnection(
       new StreamMessageReader(child.stdout),
       new StreamMessageWriter(child.stdin),
     );
     this.connectionStore = connection;
+
+    let rejectOnEarlyExit: ((error: Error) => void) | undefined;
+    const earlyExitPromise = new Promise<never>((_resolve, reject) => {
+      rejectOnEarlyExit = reject;
+    });
+    // Prevent unhandled rejection if exit happens after initialize settles.
+    void earlyExitPromise.catch(() => undefined);
+
+    let initialized = false;
+    const handleEarlyOrUnexpectedExit = (code: number | null, signal: NodeJS.Signals | null) => {
+      if (this.processStore !== child) {
+        return;
+      }
+      const activeConnection = this.connectionStore;
+      this.connectionStore = undefined;
+      this.processStore = undefined;
+      this.startPromise = undefined;
+
+      if (!initialized) {
+        const reason = signal ? `signal ${signal}` : `code ${String(code)}`;
+        rejectOnEarlyExit?.(
+          new Error(`Language server exited unexpectedly during initialize (${reason})`),
+        );
+      }
+      activeConnection?.dispose();
+      options.onExit?.({ code, signal });
+    };
+
+    if (child.exitCode !== null || child.signalCode !== null) {
+      handleEarlyOrUnexpectedExit(child.exitCode, child.signalCode);
+      const reason = child.signalCode
+        ? `signal ${child.signalCode}`
+        : `code ${String(child.exitCode)}`;
+      throw new Error(`Language server exited unexpectedly during initialize (${reason})`);
+    }
+
+    child.once("exit", handleEarlyOrUnexpectedExit);
 
     connection.onNotification("textDocument/publishDiagnostics", (params) => {
       if (!params || typeof params !== "object") {
@@ -144,10 +248,45 @@ export class LspConnection {
       ],
     };
 
-    const result = await connection.sendRequest<InitializeResult>("initialize", initializeParams);
+    const initializeTimeoutMs = options.initializeTimeoutMs ?? DEFAULT_LSP_INITIALIZE_TIMEOUT_MS;
+    const initializeRequest = connection.sendRequest<InitializeResult>(
+      "initialize",
+      initializeParams,
+    );
+    // Avoid unhandled rejection if connection is disposed after a timeout or early exit.
+    void initializeRequest.catch(() => undefined);
+
+    let initializeTimer: ReturnType<typeof setTimeout> | undefined;
+    const timeoutPromise = new Promise<never>((_resolve, reject) => {
+      initializeTimer = setTimeout(() => {
+        reject(new LspTimeoutError("Timed out waiting for language server initialize response."));
+      }, initializeTimeoutMs);
+    });
+    void timeoutPromise.catch(() => undefined);
+
+    let result: InitializeResult;
+    try {
+      result = await Promise.race([initializeRequest, timeoutPromise, earlyExitPromise]);
+    } catch (error) {
+      this.cleanupAfterStartupFailure(child, connection, getPendingStart());
+      throw error;
+    } finally {
+      if (initializeTimer) {
+        clearTimeout(initializeTimer);
+      }
+    }
+
+    if (this.processStore !== child || this.connectionStore !== connection) {
+      this.cleanupAfterStartupFailure(child, connection, getPendingStart());
+      throw new Error("Language server connection was shut down during startup");
+    }
+
     if (!result) {
+      this.cleanupAfterStartupFailure(child, connection, getPendingStart());
       throw new Error("Language server initialize returned empty result");
     }
+
+    initialized = true;
     connection.sendNotification("initialized");
   }
 }

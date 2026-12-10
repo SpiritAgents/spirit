@@ -180,7 +180,7 @@ export interface HostApi {
   checkoutGitBranch(request: CheckoutGitBranchRequest): Promise<DesktopSnapshot>;
   mergeWorktreeToMain(): Promise<DesktopSnapshot>;
   pushGitBranch(): Promise<DesktopSnapshot>;
-  refreshGitSnapshot(): Promise<DesktopSnapshot>;
+  refreshGitSnapshot(): Promise<DesktopSnapshot | null>;
   readGitWorkingTree(): Promise<GitWorkingTreeSnapshot>;
   readGitHistory(request?: ReadGitHistoryRequest): Promise<GitHistorySnapshot>;
   readGitCommitMessage(request: ReadGitCommitMessageRequest): Promise<GitCommitMessageSnapshot>;
@@ -219,6 +219,8 @@ export interface HostApi {
     callback: (update: DesktopLiveUpdate) => void,
     onError?: (error: unknown) => void,
   ): () => void;
+  /** Optional stream connectivity indicator for remote hosts; enables fallback polling only while disconnected. */
+  subscribeEventStreamHealth?(callback: (healthy: boolean) => void): () => void;
   subscribeAutomationsUpdates?(callback: (snapshot: DesktopSnapshot) => void): () => void;
   listTaskMenuItems(): Promise<DesktopTaskMenuItem[]>;
   resolveTaskForRun(key: string): Promise<DesktopResolveTaskForRunResult>;

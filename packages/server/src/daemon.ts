@@ -169,6 +169,7 @@ const SESSION_METHODS = new Set([
 
 import {
   acceptUpgrade,
+  encodeTextFrame,
   isWebSocketUpgrade,
   rejectUpgrade,
   type WebSocketConnection,
@@ -261,6 +262,7 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
   const startedAt = new Date().toISOString();
   const connections = new Set<WebSocketConnection>();
   const clientStates = new Map<WebSocketConnection, ClientState>();
+  const sessionSubscribers = new Map<string, Set<WebSocketConnection>>();
   let closed = false;
   let idleExitTimer: ReturnType<typeof setTimeout> | undefined;
   let closeDaemon: () => Promise<void> = async () => {};
@@ -319,6 +321,13 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
     const attached = state?.attachedSessionIds;
     if (attached && attached.size > 0) {
       for (const sessionId of attached) {
+        const subscribers = sessionSubscribers.get(sessionId);
+        if (subscribers) {
+          subscribers.delete(conn);
+          if (subscribers.size === 0) {
+            sessionSubscribers.delete(sessionId);
+          }
+        }
         void sessionManager.detachSession(resolveClientId(state), sessionId);
       }
       attached.clear();
@@ -429,10 +438,23 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
       state.attachedSessionIds = new Set();
     }
     state.attachedSessionIds.add(sessionId);
+    let subscribers = sessionSubscribers.get(sessionId);
+    if (!subscribers) {
+      subscribers = new Set();
+      sessionSubscribers.set(sessionId, subscribers);
+    }
+    subscribers.add(conn);
   };
 
   const untrackAttachment = (conn: WebSocketConnection, sessionId: string): void => {
     clientStates.get(conn)?.attachedSessionIds?.delete(sessionId);
+    const subscribers = sessionSubscribers.get(sessionId);
+    if (subscribers) {
+      subscribers.delete(conn);
+      if (subscribers.size === 0) {
+        sessionSubscribers.delete(sessionId);
+      }
+    }
   };
 
   const requireAttachedToSession = (
@@ -444,22 +466,36 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
     }
   };
 
-  const broadcast = (method: string, params: unknown): void => {
-    const frame = JSON.stringify(notification(method, params));
+  const broadcastAll = (method: string, params: unknown): void => {
+    if (connections.size === 0) {
+      return;
+    }
+    const frame = encodeTextFrame(JSON.stringify(notification(method, params)));
     for (const conn of connections) {
-      conn.send(frame);
+      conn.sendEncodedFrame(frame);
+    }
+  };
+
+  const broadcastToSession = (sessionId: string, method: string, params: unknown): void => {
+    const subscribers = sessionSubscribers.get(sessionId);
+    if (!subscribers || subscribers.size === 0) {
+      return;
+    }
+    const frame = encodeTextFrame(JSON.stringify(notification(method, params)));
+    for (const conn of subscribers) {
+      conn.sendEncodedFrame(frame);
     }
   };
 
   const sessionManager = new SessionManager(dataDir, {
     broadcastRuntimeEvent: (sessionId, event, presentationSequence) => {
-      broadcast(RUNTIME_EVENT, { sessionId, event, presentationSequence });
+      broadcastToSession(sessionId, RUNTIME_EVENT, { sessionId, event, presentationSequence });
     },
     broadcastSubagentEvents: (sessionId, drains) => {
-      broadcast(SESSION_SUBAGENT_EVENTS, { sessionId, drains });
+      broadcastToSession(sessionId, SESSION_SUBAGENT_EVENTS, { sessionId, drains });
     },
     broadcastUserTurnSubmitted: (sessionId, turn, presentationSequence) => {
-      broadcast(SESSION_USER_TURN_SUBMITTED, {
+      broadcastToSession(sessionId, SESSION_USER_TURN_SUBMITTED, {
         sessionId,
         text: turn.text,
         presentationSequence,
@@ -470,7 +506,7 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
       });
     },
     broadcastTurnFinished: (sessionId, stopReason, result, clientTurnId) => {
-      broadcast(SESSION_TURN_FINISHED, {
+      broadcastToSession(sessionId, SESSION_TURN_FINISHED, {
         sessionId,
         stopReason,
         ...(result ? { result } : {}),
@@ -478,22 +514,22 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
       });
     },
     broadcastSnapshot: (sessionId, snapshot) => {
-      broadcast(SESSION_SNAPSHOT, { sessionId, snapshot });
+      broadcastToSession(sessionId, SESSION_SNAPSHOT, { sessionId, snapshot });
     },
     broadcastTrustRequest: (sessionId, requestId, request) => {
-      broadcast(WORKSPACE_TRUST_REQUESTED, { sessionId, requestId, request });
+      broadcastToSession(sessionId, WORKSPACE_TRUST_REQUESTED, { sessionId, requestId, request });
     },
     broadcastExtensionUiRequested: (sessionId, request) => {
-      broadcast(SESSION_EXTENSION_UI_REQUESTED, { sessionId, ...request });
+      broadcastToSession(sessionId, SESSION_EXTENSION_UI_REQUESTED, { sessionId, ...request });
     },
     broadcastFileChange: (sessionId, change) => {
-      broadcast(SESSION_FILE_CHANGED, { sessionId, change });
+      broadcastToSession(sessionId, SESSION_FILE_CHANGED, { sessionId, change });
     },
     broadcastDesktopTimelineUpdated: (sessionId, revision) => {
-      broadcast(SESSION_DESKTOP_TIMELINE_UPDATED, { sessionId, revision });
+      broadcastToSession(sessionId, SESSION_DESKTOP_TIMELINE_UPDATED, { sessionId, revision });
     },
     broadcastTitleUpdated: (sessionId, title) => {
-      broadcast(SESSION_TITLE_UPDATED, { sessionId, title });
+      broadcastToSession(sessionId, SESSION_TITLE_UPDATED, { sessionId, title });
     },
     extensionRuntime,
     providerRuntime,
@@ -537,7 +573,7 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
   const hostService = new HostService(
     dataDir,
     sessionManager,
-    (method, params) => broadcast(method, params),
+    (method, params) => broadcastAll(method, params),
     { extensionRuntime, extensionHostBridge },
   );
   await hostService.initializeRemoteControl();
@@ -1294,6 +1330,7 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
     }
     connections.clear();
     clientStates.clear();
+    sessionSubscribers.clear();
     await new Promise<void>((resolve) => {
       httpServer.close(() => resolve());
       httpServer.closeAllConnections();

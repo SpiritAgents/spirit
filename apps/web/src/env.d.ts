@@ -147,7 +147,7 @@ declare global {
     ): Promise<DesktopSnapshot>;
     mergeWorktreeToMain(): Promise<DesktopSnapshot>;
     pushGitBranch(): Promise<DesktopSnapshot>;
-    refreshGitSnapshot(): Promise<DesktopSnapshot>;
+    refreshGitSnapshot(): Promise<DesktopSnapshot | null>;
     abortConversation(
       request?: import("./types.js").AbortConversationRequest,
     ): Promise<DesktopSnapshot>;

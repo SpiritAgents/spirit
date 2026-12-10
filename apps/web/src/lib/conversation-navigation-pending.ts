@@ -45,8 +45,8 @@ export function resolvePaneContentStatus(input: {
     return "pending-placeholder";
   }
   const paneSessions = snapshot.paneSessions;
-  if (!paneSessions || Object.keys(paneSessions).length === 0) {
-    // No per-pane slices: every pane projects the foreground snapshot.
+  if (!paneSessions) {
+    // No per-pane slices (single-pane mode): every pane projects the foreground snapshot.
     return "ready";
   }
   const activeSessionId = snapshot.activeSession?.sessionId;

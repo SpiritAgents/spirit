@@ -30,3 +30,16 @@ test("resolvePaneContentStatus projects the foreground snapshot when no pane sli
   const snapshot = snapshotOf({ activeSessionId: "session-b" });
   assert.equal(resolvePaneContentStatus({ paneSessionId: "session-a", snapshot }), "ready");
 });
+
+test("resolvePaneContentStatus keeps pending-placeholder when split-pane mode has empty deduped paneSessions", () => {
+  // Split-pane mode after omitting the active session from paneSessions while the second pane is still loading.
+  const snapshot = snapshotOf({
+    activeSessionId: "session-a",
+    paneSessions: {},
+  });
+  assert.equal(resolvePaneContentStatus({ paneSessionId: "session-a", snapshot }), "ready");
+  assert.equal(
+    resolvePaneContentStatus({ paneSessionId: "session-b", snapshot }),
+    "pending-placeholder",
+  );
+});

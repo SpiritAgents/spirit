@@ -557,10 +557,14 @@ export async function statHostTextFileCommand(
 
 export async function refreshGitSnapshotCommand(
   ctx: HostWorkspaceGitCommandContext,
-): Promise<DesktopSnapshot> {
+): Promise<DesktopSnapshot | null> {
+  const previousGit = ctx.hasState() ? ctx.requireState().git : undefined;
   await ctx.runCoalescedGitRefresh();
   if (!ctx.hasState()) {
     throw new Error(i18n.t("error.hostNotReady"));
+  }
+  if (previousGit && ctx.requireState().git === previousGit) {
+    return null;
   }
   return ctx.buildSnapshot();
 }

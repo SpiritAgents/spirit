@@ -1,31 +1,38 @@
 import { readFile } from "node:fs/promises";
 
+import type { MessageConnection } from "vscode-jsonrpc/node.js";
+
 import { DEFAULT_LSP_TIMING, type LspTimingConfig } from "./config.js";
 import { LspConnection } from "./connection.js";
 import { LspDocumentStore } from "./document-store.js";
 import { LspDisabledError, LspTimeoutError } from "./errors.js";
 import type { LspDiagnostic, LspFileChangeNotification } from "@spiritagent/agent-core";
-import { fileUriForResolvedPath, normalizeLspFileUri, relativePathFromWorkspace } from "./paths.js";
+import { fileUriForResolvedPath, normalizeLspFileUri } from "./paths.js";
 import type { LspProviderId } from "./providers.js";
 import type { ResolvedLanguageServerCommand } from "./resolve-server.js";
+
+export const DEFAULT_LSP_MAX_OPEN_DOCUMENTS = 64;
 
 export interface LspProviderSessionOptions {
   providerId: LspProviderId;
   workspaceRoot: string;
   timing?: LspTimingConfig;
+  maxOpenDocuments?: number;
   supportsPath: (resolvedPath: string) => boolean;
 }
+
+type DiagnosticWaiter = (diagnostics: LspDiagnostic[], immediate?: boolean) => void;
 
 export class LspProviderSession {
   private readonly documentStore = new LspDocumentStore();
   private readonly diagnosticsByUri = new Map<string, LspDiagnostic[]>();
-  private readonly diagnosticWaiters = new Map<
-    string,
-    Set<(diagnostics: LspDiagnostic[]) => void>
-  >();
+  private readonly diagnosticsGenerationByUri = new Map<string, number>();
+  private readonly diagnosticWaiters = new Map<string, Set<DiagnosticWaiter>>();
   private readonly debounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly pendingSync = new Map<string, LspFileChangeNotification>();
+  private readonly maxOpenDocuments: number;
 
+  private contentMutationGeneration = 0;
   private enabledStore = false;
   private serverCommand: ResolvedLanguageServerCommand | undefined;
   private connection: LspConnection | undefined;
@@ -33,8 +40,10 @@ export class LspProviderSession {
 
   constructor(
     private readonly options: LspProviderSessionOptions,
-    private readonly timing: LspTimingConfig = DEFAULT_LSP_TIMING,
-  ) {}
+    private readonly timing: LspTimingConfig = options.timing ?? DEFAULT_LSP_TIMING,
+  ) {
+    this.maxOpenDocuments = Math.max(1, options.maxOpenDocuments ?? DEFAULT_LSP_MAX_OPEN_DOCUMENTS);
+  }
 
   get providerId(): LspProviderId {
     return this.options.providerId;
@@ -99,9 +108,42 @@ export class LspProviderSession {
       throw new LspDisabledError();
     }
     const uri = fileUriForResolvedPath(resolvedPath);
-    this.diagnosticsByUri.delete(uri);
-    await this.flushDebounce(uri);
-    await this.openOrSyncDocument(resolvedPath);
+    const canonicalUri = normalizeLspFileUri(uri);
+    // Flush all pending debounced file edits first so cross-file dependency updates are visible
+    // to the language server before querying diagnostics for `resolvedPath`.
+    let flushedOwnChange = false;
+    const pendingUris = Array.from(this.pendingSync.keys());
+    for (const pendingUri of pendingUris) {
+      const changed = await this.flushDebounce(pendingUri);
+      if (changed && pendingUri === uri) {
+        flushedOwnChange = true;
+      }
+    }
+    const syncedDiskChange = await this.openOrSyncDocument(resolvedPath);
+    if (!flushedOwnChange && !syncedDiskChange) {
+      const cached = this.diagnosticsByUri.get(canonicalUri);
+      const publishedGen = this.diagnosticsGenerationByUri.get(canonicalUri);
+      if (cached !== undefined && publishedGen === this.contentMutationGeneration) {
+        return [...cached];
+      }
+      // Another workspace file mutated since `canonicalUri`'s diagnostics were last published:
+      // discard the stale cached result and nudge the server to republish for this document.
+      if (cached !== undefined) {
+        this.diagnosticsByUri.delete(canonicalUri);
+        this.diagnosticsGenerationByUri.delete(canonicalUri);
+        const connection = this.connection?.connection;
+        const existing = this.documentStore.get(uri);
+        if (connection && existing) {
+          const refreshed = this.documentStore.replaceText(uri, existing.text);
+          if (refreshed) {
+            connection.sendNotification("textDocument/didChange", {
+              textDocument: { uri, version: refreshed.version },
+              contentChanges: [{ text: refreshed.text }],
+            });
+          }
+        }
+      }
+    }
     return this.waitForDiagnostics(uri, waitMs, {
       settleQuietMs: this.timing.syncDebounceMs,
     });
@@ -118,13 +160,21 @@ export class LspProviderSession {
     }
     this.debounceTimers.clear();
     this.pendingSync.clear();
-    this.diagnosticWaiters.clear();
+    for (const [uri, waiters] of this.diagnosticWaiters) {
+      this.diagnosticWaiters.delete(uri);
+      for (const notify of waiters) {
+        notify([], true);
+      }
+    }
     this.diagnosticsByUri.clear();
-    await this.connection?.shutdown();
+    this.diagnosticsGenerationByUri.clear();
+    this.documentStore.clear();
+    const connection = this.connection;
     this.connection = undefined;
     this.startPromise = undefined;
     this.enabledStore = false;
     this.serverCommand = undefined;
+    await connection?.shutdown();
   }
 
   private scheduleDebouncedSync(uri: string): void {
@@ -134,31 +184,35 @@ export class LspProviderSession {
     }
     const timer = setTimeout(() => {
       this.debounceTimers.delete(uri);
-      void this.flushDebouncedSync(uri);
+      void this.flushDebouncedSync(uri).catch(() => undefined);
     }, this.timing.syncDebounceMs);
     this.debounceTimers.set(uri, timer);
   }
 
-  private async flushDebouncedSync(uri: string): Promise<void> {
+  private async flushDebouncedSync(uri: string): Promise<boolean> {
     const notification = this.pendingSync.get(uri);
     if (!notification) {
-      return;
+      return false;
     }
     this.pendingSync.delete(uri);
     const text = notification.after.content ?? "";
     await this.ensureStarted();
     const connection = this.connection?.connection;
     if (!connection) {
-      return;
+      return false;
     }
 
     const existing = this.documentStore.get(uri);
+    const canonicalUri = normalizeLspFileUri(uri);
     if (!existing) {
       const opened = this.documentStore.open({
         workspaceRoot: this.options.workspaceRoot,
         resolvedPath: notification.resolvedPath,
         text,
       });
+      this.contentMutationGeneration += 1;
+      this.diagnosticsByUri.delete(canonicalUri);
+      this.diagnosticsGenerationByUri.delete(canonicalUri);
       connection.sendNotification("textDocument/didOpen", {
         textDocument: {
           uri: opened.uri,
@@ -167,26 +221,50 @@ export class LspProviderSession {
           text: opened.text,
         },
       });
-      return;
+      this.evictOverflowDocuments(connection);
+      return true;
+    }
+
+    if (existing.text === text) {
+      this.documentStore.touch(uri);
+      return false;
     }
 
     const updated = this.documentStore.replaceText(uri, text);
     if (!updated) {
-      return;
+      return false;
     }
+    this.contentMutationGeneration += 1;
+    this.diagnosticsByUri.delete(canonicalUri);
+    this.diagnosticsGenerationByUri.delete(canonicalUri);
     connection.sendNotification("textDocument/didChange", {
       textDocument: { uri, version: updated.version },
       contentChanges: [{ text }],
     });
+    return true;
   }
 
-  private async flushDebounce(uri: string): Promise<void> {
+  private evictOverflowDocuments(connection: MessageConnection): void {
+    const evictedUris = this.documentStore.evictLeastRecentlyUsed(this.maxOpenDocuments);
+    for (const evictedUri of evictedUris) {
+      connection.sendNotification("textDocument/didClose", {
+        textDocument: { uri: evictedUri },
+      });
+      const canonicalEvictedUri = normalizeLspFileUri(evictedUri);
+      this.diagnosticsByUri.delete(canonicalEvictedUri);
+      this.diagnosticsGenerationByUri.delete(canonicalEvictedUri);
+      this.clearDebounce(evictedUri);
+      this.pendingSync.delete(evictedUri);
+    }
+  }
+
+  private async flushDebounce(uri: string): Promise<boolean> {
     const timer = this.debounceTimers.get(uri);
     if (timer) {
       clearTimeout(timer);
       this.debounceTimers.delete(uri);
     }
-    await this.flushDebouncedSync(uri);
+    return this.flushDebouncedSync(uri);
   }
 
   private clearDebounce(uri: string): void {
@@ -213,45 +291,116 @@ export class LspProviderSession {
         args: command.args,
         cwd: this.options.workspaceRoot,
         workspaceRoot: this.options.workspaceRoot,
+        ...(this.timing.initializeTimeoutMs !== undefined
+          ? { initializeTimeoutMs: this.timing.initializeTimeoutMs }
+          : {}),
         onDiagnostics: (uri, diagnostics) => {
           this.handlePublishedDiagnostics(uri, diagnostics);
         },
+        onExit: () => {
+          this.handleConnectionExit(connection);
+        },
       })
       .catch((error) => {
-        this.startPromise = undefined;
-        this.connection = undefined;
+        if (this.connection === connection) {
+          this.startPromise = undefined;
+          this.connection = undefined;
+        }
         throw error;
       });
     return this.startPromise;
   }
 
-  private async openOrSyncDocument(resolvedPath: string): Promise<void> {
+  private handleConnectionExit(connection: LspConnection): void {
+    if (this.connection !== connection) {
+      return;
+    }
+    this.connection = undefined;
+    this.startPromise = undefined;
+    this.documentStore.clear();
+    this.diagnosticsByUri.clear();
+    this.diagnosticsGenerationByUri.clear();
+    for (const [uri, waiters] of this.diagnosticWaiters) {
+      this.diagnosticWaiters.delete(uri);
+      for (const notify of waiters) {
+        notify([], true);
+      }
+    }
+  }
+
+  private async openOrSyncDocument(resolvedPath: string): Promise<boolean> {
+    if (!this.supportsPath(resolvedPath)) {
+      return false;
+    }
     const text = await readFile(resolvedPath, "utf8");
-    await this.syncFileChange({
-      kind: "edit_file",
-      path: relativePathFromWorkspace(this.options.workspaceRoot, resolvedPath),
-      resolvedPath,
-      before: { exists: true, content: text },
-      after: { exists: true, content: text },
+    const uri = fileUriForResolvedPath(resolvedPath);
+    const canonicalUri = normalizeLspFileUri(uri);
+    await this.ensureStarted();
+    const connection = this.connection?.connection;
+    if (!connection) {
+      return false;
+    }
+
+    const existing = this.documentStore.get(uri);
+    if (!existing) {
+      // Read-only open to inspect diagnostics: does not bump `contentMutationGeneration`.
+      const opened = this.documentStore.open({
+        workspaceRoot: this.options.workspaceRoot,
+        resolvedPath,
+        text,
+      });
+      this.diagnosticsByUri.delete(canonicalUri);
+      this.diagnosticsGenerationByUri.delete(canonicalUri);
+      connection.sendNotification("textDocument/didOpen", {
+        textDocument: {
+          uri: opened.uri,
+          languageId: opened.languageId,
+          version: opened.version,
+          text: opened.text,
+        },
+      });
+      this.evictOverflowDocuments(connection);
+      return true;
+    }
+
+    if (existing.text === text) {
+      this.documentStore.touch(uri);
+      return false;
+    }
+
+    const updated = this.documentStore.replaceText(uri, text);
+    if (!updated) {
+      return false;
+    }
+    this.contentMutationGeneration += 1;
+    this.diagnosticsByUri.delete(canonicalUri);
+    this.diagnosticsGenerationByUri.delete(canonicalUri);
+    connection.sendNotification("textDocument/didChange", {
+      textDocument: { uri, version: updated.version },
+      contentChanges: [{ text }],
     });
-    await this.flushDebounce(fileUriForResolvedPath(resolvedPath));
+    return true;
   }
 
   private async closeDocument(uri: string): Promise<void> {
     const connection = this.connection?.connection;
+    const canonicalUri = normalizeLspFileUri(uri);
     if (connection && this.documentStore.has(uri)) {
       connection.sendNotification("textDocument/didClose", {
         textDocument: { uri },
       });
     }
+    this.contentMutationGeneration += 1;
     this.documentStore.close(uri);
-    this.diagnosticsByUri.delete(uri);
-    this.diagnosticWaiters.delete(uri);
+    this.diagnosticsByUri.delete(canonicalUri);
+    this.diagnosticsGenerationByUri.delete(canonicalUri);
+    this.diagnosticWaiters.delete(canonicalUri);
   }
 
   private handlePublishedDiagnostics(uri: string, diagnostics: LspDiagnostic[]): void {
     const canonicalUri = normalizeLspFileUri(uri);
     this.diagnosticsByUri.set(canonicalUri, diagnostics);
+    this.diagnosticsGenerationByUri.set(canonicalUri, this.contentMutationGeneration);
     const waiters = this.diagnosticWaiters.get(canonicalUri);
     if (!waiters) {
       return;
@@ -282,7 +431,7 @@ export class LspProviderSession {
           reject(new LspTimeoutError());
         }, waitMs);
 
-        const resolveWithDiagnostics = (diagnostics: LspDiagnostic[]) => {
+        const resolveWithDiagnostics: DiagnosticWaiter = (diagnostics) => {
           clearTimeout(timeout);
           const waiters = this.diagnosticWaiters.get(canonicalUri);
           waiters?.delete(resolveWithDiagnostics);
@@ -327,7 +476,11 @@ export class LspProviderSession {
         resolve([...(this.diagnosticsByUri.get(canonicalUri) ?? [])]);
       };
 
-      const onPublish = (_diagnostics: LspDiagnostic[]) => {
+      const onPublish: DiagnosticWaiter = (_diagnostics, immediate) => {
+        if (immediate) {
+          finish();
+          return;
+        }
         if (settleTimer) {
           clearTimeout(settleTimer);
         }

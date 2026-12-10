@@ -5,9 +5,21 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { isIP, type AddressInfo } from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  brotliCompressSync,
+  constants as zlibConstants,
+  createGzip,
+  gzipSync,
+  type Gzip,
+} from "node:zlib";
 
 import type { HostCommandName } from "@spiritagent/api/commands";
-import type { ResolvedExtensionUiAsset } from "@spiritagent/api/types";
+import { diffLiveSnapshots } from "@spiritagent/api/live-update";
+import type {
+  DesktopConversationDelta,
+  DesktopSnapshot,
+  ResolvedExtensionUiAsset,
+} from "@spiritagent/api/types";
 import {
   assertResolvedViewFilePathReal,
   buildExtensionPageCsp,
@@ -303,6 +315,7 @@ export function createDesktopHttpRequestHandler({
 }) {
   const grantRegistry =
     providedGrantRegistry ?? new ExtensionUiGrantRegistry(extensionUiGrantTtlMs);
+  const sharedDeltaCache: SharedEventDeltaCache = {};
   if (!providedGrantRegistry) {
     subscribeDesktopWebHostDeviceRevocation((event) => {
       if (event.kind === "device") {
@@ -384,6 +397,7 @@ export function createDesktopHttpRequestHandler({
           subscribeWorkspaceToolTabsUpdates,
           subscribeExtensionTabEvents,
           sandboxUrl,
+          sharedDeltaCache,
         });
         return;
       }
@@ -429,6 +443,7 @@ async function handleApiRequest({
   subscribeWorkspaceToolTabsUpdates,
   subscribeExtensionTabEvents,
   sandboxUrl,
+  sharedDeltaCache,
 }: {
   request: IncomingMessage;
   response: ServerResponse;
@@ -441,6 +456,7 @@ async function handleApiRequest({
   subscribeWorkspaceToolTabsUpdates?: DesktopWorkspaceToolTabsUpdateSubscriber;
   subscribeExtensionTabEvents?: DesktopExtensionTabEventSubscriber;
   sandboxUrl?: string;
+  sharedDeltaCache: SharedEventDeltaCache;
 }): Promise<void> {
   const access = await authorizeDeviceRequest(request, auth);
   if (access.code !== "OK") {
@@ -469,6 +485,8 @@ async function handleApiRequest({
     let unsubscribeTabEvents = () => {};
     let reportedConnected = false;
 
+    let gzipStream: Gzip | undefined;
+
     const closeStream = () => {
       if (closed) {
         return;
@@ -478,6 +496,9 @@ async function handleApiRequest({
       unsubscribe();
       unsubscribeToolTabs();
       unsubscribeTabEvents();
+      if (gzipStream && !gzipStream.destroyed) {
+        gzipStream.destroy();
+      }
       if (reportedConnected) {
         reportedConnected = false;
         void auth
@@ -520,19 +541,75 @@ async function handleApiRequest({
       reportedConnected = true;
     }
 
-    response.writeHead(200, {
+    const useGzipStream = acceptsEncoding(request, "gzip");
+    const streamHeaders: Record<string, string> = {
       "Content-Type": "application/x-ndjson; charset=utf-8",
       "Cache-Control": "no-cache, no-transform",
       Connection: "keep-alive",
-    });
-    response.write("\n");
-    const writeStreamEvent = (payload: unknown) => {
-      if (!closed && !response.destroyed && !response.writableEnded) {
-        response.write(`${JSON.stringify(payload)}\n`);
+      ...(useGzipStream ? { "Content-Encoding": "gzip", Vary: "Accept-Encoding" } : {}),
+    };
+    response.writeHead(200, streamHeaders);
+    if (useGzipStream) {
+      gzipStream = createGzip({ level: 6 });
+      gzipStream.on("error", () => {
+        forceCloseResponse();
+      });
+      gzipStream.pipe(response);
+      gzipStream.write("\n");
+      gzipStream.flush(zlibConstants.Z_SYNC_FLUSH);
+    } else {
+      response.write("\n");
+    }
+
+    const writeRawLine = (line: string) => {
+      if (closed || response.destroyed || response.writableEnded) {
+        return;
+      }
+      if (gzipStream) {
+        if (!gzipStream.destroyed && !gzipStream.writableEnded) {
+          gzipStream.write(line);
+          gzipStream.flush(zlibConstants.Z_SYNC_FLUSH);
+        }
+      } else {
+        response.write(line);
       }
     };
+    const writeStreamEvent = (payload: unknown) => {
+      writeRawLine(`${JSON.stringify(payload)}\n`);
+    };
+
+    let lastSentSnapshot: DesktopSnapshot | undefined;
+    let eventSeq = 0;
+
     unsubscribe = subscribeHostUpdates((snapshot) => {
-      writeStreamEvent(withHttpSandboxUrl(snapshot, sandboxUrl));
+      if (!isDesktopSnapshotLike(snapshot)) {
+        writeStreamEvent(withHttpSandboxUrl(snapshot, sandboxUrl));
+        return;
+      }
+      const nextSeq = (eventSeq += 1);
+      if (lastSentSnapshot) {
+        let delta: DesktopConversationDelta | undefined;
+        if (sharedDeltaCache.prev === lastSentSnapshot && sharedDeltaCache.next === snapshot) {
+          delta = sharedDeltaCache.delta;
+        } else {
+          delta = diffLiveSnapshots(lastSentSnapshot, snapshot);
+          sharedDeltaCache.prev = lastSentSnapshot;
+          sharedDeltaCache.next = snapshot;
+          sharedDeltaCache.delta = delta;
+        }
+        lastSentSnapshot = snapshot;
+        if (delta) {
+          writeStreamEvent({ ...delta, seq: nextSeq });
+          return;
+        }
+      } else {
+        lastSentSnapshot = snapshot;
+      }
+      writeStreamEvent({
+        kind: "full",
+        seq: nextSeq,
+        snapshot: withHttpSandboxUrl(snapshot, sandboxUrl),
+      });
     });
     if (subscribeWorkspaceToolTabsUpdates) {
       unsubscribeToolTabs = subscribeWorkspaceToolTabsUpdates((windowId, snapshot) => {
@@ -2087,13 +2164,13 @@ async function serveStaticRequest(
     return;
   }
 
-  if (await writeFileIfExists(response, requestedPath)) {
+  if (await writeFileIfExists(request, response, requestedPath)) {
     return;
   }
 
   if (options.spaFallback !== false) {
     const indexPath = path.join(root, "index.html");
-    if (await writeFileIfExists(response, indexPath)) {
+    if (await writeFileIfExists(request, response, indexPath)) {
       return;
     }
   }
@@ -2101,17 +2178,27 @@ async function serveStaticRequest(
   writeJson(request, response, 404, { error: `Unknown route: ${request.method} ${pathname}` });
 }
 
-async function writeFileIfExists(response: ServerResponse, filePath: string): Promise<boolean> {
+async function writeFileIfExists(
+  request: IncomingMessage,
+  response: ServerResponse,
+  filePath: string,
+): Promise<boolean> {
   try {
     const info = await stat(filePath);
     if (!info.isFile()) {
       return false;
     }
     const body = await readFile(filePath);
-    response.writeHead(200, {
-      "Content-Type": contentTypeForPath(filePath),
-    });
-    response.end(body);
+    const contentType = contentTypeForPath(filePath);
+    if (isCompressibleContentType(contentType)) {
+      writeCompressedResponse(request, response, 200, contentType, body);
+    } else {
+      response.writeHead(200, {
+        "Content-Type": contentType,
+        "Content-Length": String(body.length),
+      });
+      response.end(body);
+    }
     return true;
   } catch {
     return false;
@@ -2250,6 +2337,131 @@ function parseAutomationRoute(
   };
 }
 
+const MIN_COMPRESS_BYTES = 1024;
+
+interface SharedEventDeltaCache {
+  prev?: DesktopSnapshot;
+  next?: DesktopSnapshot;
+  delta?: DesktopConversationDelta;
+}
+
+function isDesktopSnapshotLike(value: unknown): value is DesktopSnapshot {
+  return (
+    isJsonObject(value) &&
+    typeof value.sessionListRevision === "number" &&
+    isJsonObject(value.conversation) &&
+    Array.isArray(value.conversation.messages)
+  );
+}
+
+function parseAcceptEncodingQ(request: IncomingMessage, encoding: string): number {
+  const header = request.headers["accept-encoding"];
+  const raw = Array.isArray(header) ? header.join(",") : header;
+  if (!raw) {
+    return 0;
+  }
+  const target = encoding.toLowerCase();
+  let matchedQ: number | undefined;
+  let wildcardQ: number | undefined;
+  for (const part of raw.split(",")) {
+    const [rawName, ...params] = part.trim().split(";");
+    const name = rawName?.trim().toLowerCase();
+    if (!name) {
+      continue;
+    }
+    let q = 1;
+    for (const param of params) {
+      const [k, v] = param.trim().split("=");
+      if (k?.trim().toLowerCase() === "q" && v !== undefined) {
+        const parsed = Number.parseFloat(v.trim());
+        q = Number.isFinite(parsed) ? parsed : 0;
+      }
+    }
+    if (name === target) {
+      matchedQ = q;
+    } else if (name === "*") {
+      wildcardQ = q;
+    }
+  }
+  return matchedQ ?? wildcardQ ?? 0;
+}
+
+function acceptsEncoding(request: IncomingMessage, encoding: "br" | "gzip"): boolean {
+  return parseAcceptEncodingQ(request, encoding) > 0;
+}
+
+function negotiateContentEncoding(request: IncomingMessage): "br" | "gzip" | undefined {
+  const brQ = parseAcceptEncodingQ(request, "br");
+  const gzipQ = parseAcceptEncodingQ(request, "gzip");
+  if (brQ <= 0 && gzipQ <= 0) {
+    return undefined;
+  }
+  return brQ >= gzipQ ? "br" : "gzip";
+}
+
+function isCompressibleContentType(contentType: string): boolean {
+  return (
+    contentType.startsWith("text/") ||
+    contentType.startsWith("application/json") ||
+    contentType.startsWith("image/svg+xml")
+  );
+}
+
+function appendVaryHeader(response: ServerResponse, token: string): void {
+  const existing = response.getHeader("Vary");
+  if (!existing) {
+    response.setHeader("Vary", token);
+    return;
+  }
+  const existingStr = Array.isArray(existing) ? existing.join(", ") : String(existing);
+  const parts = existingStr
+    .split(",")
+    .map((part) => part.trim().toLowerCase())
+    .filter(Boolean);
+  if (!parts.includes(token.toLowerCase())) {
+    response.setHeader("Vary", `${existingStr}, ${token}`);
+  }
+}
+
+function writeCompressedResponse(
+  request: IncomingMessage,
+  response: ServerResponse,
+  statusCode: number,
+  contentType: string,
+  raw: Buffer,
+): void {
+  const encoding = raw.length >= MIN_COMPRESS_BYTES ? negotiateContentEncoding(request) : undefined;
+  if (encoding === "br") {
+    const compressed = brotliCompressSync(raw, {
+      params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 4 },
+    });
+    appendVaryHeader(response, "Accept-Encoding");
+    response.writeHead(statusCode, {
+      "Content-Type": contentType,
+      "Content-Encoding": "br",
+      "Content-Length": String(compressed.length),
+    });
+    response.end(compressed);
+    return;
+  }
+  if (encoding === "gzip") {
+    const compressed = gzipSync(raw, { level: 6 });
+    appendVaryHeader(response, "Accept-Encoding");
+    response.writeHead(statusCode, {
+      "Content-Type": contentType,
+      "Content-Encoding": "gzip",
+      "Content-Length": String(compressed.length),
+    });
+    response.end(compressed);
+    return;
+  }
+  response.writeHead(statusCode, {
+    "Content-Type": contentType,
+    "Content-Length": String(raw.length),
+  });
+  response.end(raw);
+}
+
 function writeJson(
   request: IncomingMessage,
   response: ServerResponse,
@@ -2257,10 +2469,8 @@ function writeJson(
   payload: unknown,
 ): void {
   writeCors(request, response);
-  response.writeHead(statusCode, {
-    "Content-Type": "application/json; charset=utf-8",
-  });
-  response.end(JSON.stringify(payload === undefined ? null : payload));
+  const raw = Buffer.from(JSON.stringify(payload === undefined ? null : payload), "utf8");
+  writeCompressedResponse(request, response, statusCode, "application/json; charset=utf-8", raw);
 }
 
 function resolveWebWindowId(value: unknown): string {

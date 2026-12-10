@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useLayoutEffect, useMemo, useRef } from "react";
 
 import type { BrowserElementAttachment } from "@spiritagent/ui/composer";
 import type { FileSnippetAttachment } from "@spiritagent/ui/composer";
@@ -17,53 +17,59 @@ export type FocusedPaneComposerInsertHandlers = {
   handleMessageQuoteAddToThread: (attachment: MessageQuoteAttachment) => void;
 };
 
-/** Stable proxies: read focused pane handlers via getter at call time (no Provider re-render on register). */
+/**
+ * Stable proxies: read focused pane handlers (or latest fallback) via refs at call time so
+ * memoized dock subtrees do not re-render when fallback controller closures change.
+ */
 export function useFocusedPaneComposerInsertCallbacks(
   getFocusedInsert: () => FocusedPaneComposerInsertHandlers | null,
   fallback: FocusedPaneComposerInsertHandlers,
 ): FocusedPaneComposerInsertHandlers {
+  const getFocusedInsertRef = useRef(getFocusedInsert);
+  const fallbackRef = useRef(fallback);
+  useLayoutEffect(() => {
+    getFocusedInsertRef.current = getFocusedInsert;
+    fallbackRef.current = fallback;
+  });
+
   return useMemo(
     () => ({
       handleBrowserElementPicked: (attachment) =>
-        (getFocusedInsert()?.handleBrowserElementPicked ?? fallback.handleBrowserElementPicked)(
-          attachment,
-        ),
+        (
+          getFocusedInsertRef.current()?.handleBrowserElementPicked ??
+          fallbackRef.current.handleBrowserElementPicked
+        )(attachment),
       handlePrDiffAddToThread: (attachment) =>
-        (getFocusedInsert()?.handlePrDiffAddToThread ?? fallback.handlePrDiffAddToThread)(
-          attachment,
-        ),
+        (
+          getFocusedInsertRef.current()?.handlePrDiffAddToThread ??
+          fallbackRef.current.handlePrDiffAddToThread
+        )(attachment),
       handleGitCommitAddToThread: (attachment) =>
-        (getFocusedInsert()?.handleGitCommitAddToThread ?? fallback.handleGitCommitAddToThread)(
-          attachment,
-        ),
+        (
+          getFocusedInsertRef.current()?.handleGitCommitAddToThread ??
+          fallbackRef.current.handleGitCommitAddToThread
+        )(attachment),
       handleTerminalAddToThread: (attachment) =>
-        (getFocusedInsert()?.handleTerminalAddToThread ?? fallback.handleTerminalAddToThread)(
-          attachment,
-        ),
+        (
+          getFocusedInsertRef.current()?.handleTerminalAddToThread ??
+          fallbackRef.current.handleTerminalAddToThread
+        )(attachment),
       handleFileSnippetAddToThread: (attachment) =>
-        (getFocusedInsert()?.handleFileSnippetAddToThread ?? fallback.handleFileSnippetAddToThread)(
-          attachment,
-        ),
+        (
+          getFocusedInsertRef.current()?.handleFileSnippetAddToThread ??
+          fallbackRef.current.handleFileSnippetAddToThread
+        )(attachment),
       handleWorkspaceFileAddToThread: (relativePath, sourceTabId) =>
         (
-          getFocusedInsert()?.handleWorkspaceFileAddToThread ??
-          fallback.handleWorkspaceFileAddToThread
+          getFocusedInsertRef.current()?.handleWorkspaceFileAddToThread ??
+          fallbackRef.current.handleWorkspaceFileAddToThread
         )(relativePath, sourceTabId),
       handleMessageQuoteAddToThread: (attachment) =>
         (
-          getFocusedInsert()?.handleMessageQuoteAddToThread ??
-          fallback.handleMessageQuoteAddToThread
+          getFocusedInsertRef.current()?.handleMessageQuoteAddToThread ??
+          fallbackRef.current.handleMessageQuoteAddToThread
         )(attachment),
     }),
-    [
-      fallback.handleBrowserElementPicked,
-      fallback.handleFileSnippetAddToThread,
-      fallback.handleGitCommitAddToThread,
-      fallback.handleMessageQuoteAddToThread,
-      fallback.handlePrDiffAddToThread,
-      fallback.handleTerminalAddToThread,
-      fallback.handleWorkspaceFileAddToThread,
-      getFocusedInsert,
-    ],
+    [],
   );
 }

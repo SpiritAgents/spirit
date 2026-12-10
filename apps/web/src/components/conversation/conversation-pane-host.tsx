@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect } from "react";
 
 import { ConversationView } from "@/components/conversation/conversation-view";
 import { ComposerChipNavigateProvider } from "@/contexts/composer-chip-navigate-context";
@@ -77,7 +77,7 @@ export type ConversationPaneHostProps = {
   language: string;
 };
 
-export function ConversationPaneHost({
+export const ConversationPaneHost = memo(function ConversationPaneHost({
   sessionId,
   paneId,
   isFocused,
@@ -322,4 +322,4 @@ export function ConversationPaneHost({
       />
     </ComposerChipNavigateProvider>
   );
-}
+});

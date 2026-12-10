@@ -24,6 +24,7 @@ import {
   isMessageHiddenByProcessGroup,
   type ConversationRenderItem,
 } from "@/lib/conversation-process-groups";
+import { PROCESS_TOOL_CATEGORY_ORDER } from "@/lib/process-tool-category";
 import {
   isAssistantReasoningLive,
   shouldCollapseThinkingDuringToolPreview,
@@ -49,7 +50,7 @@ import type {
 } from "@/types";
 import type { MoveBackgroundShortcutTarget } from "@/lib/move-background-shortcut";
 import type { PointerEvent, ReactNode, RefObject } from "react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   AsyncBlockScrollAnchorProvider,
@@ -80,6 +81,276 @@ const EMPTY_REWIND_LOCAL_FILE_ATTACHMENTS: readonly ComposerLocalFileAttachmentV
 const EMPTY_ACTIVE_MODEL: ModelRef = { providerId: "", name: "" };
 const sharedAsyncBlockHeightCache = createAsyncBlockHeightCache(400);
 const ASYNC_BLOCK_RESIZE_COMPENSATION_WINDOW_MS = 350;
+const NOOP_COPY = () => false;
+const NOOP_FORK = () => {};
+
+type ProcessGroupRenderItem = Extract<ConversationRenderItem, { kind: "process-group" }>;
+
+type ProcessGroupRowProps = {
+  renderItem: ProcessGroupRenderItem;
+  messages: readonly ConversationMessageSnapshot[];
+  pendingAuxState: PendingAssistantAux | undefined;
+  assistantTurnStart: number | null;
+  turnActionsHoverRevealed: boolean;
+  showProcessGroupContinue: boolean;
+  turnContinue: TurnContinuePresentation | undefined;
+  continueBusy: boolean;
+  manualOpen: boolean | undefined;
+  playSealAnimation: boolean;
+  moveBackgroundShortcutEligible: boolean;
+  workspaceRoot: string;
+  readLocalImagePreviewDataUrl: DesktopRuntime["readLocalImagePreviewDataUrl"];
+  readLocalVideoPreviewUrl: DesktopRuntime["readLocalVideoPreviewUrl"];
+  readManagedImagePreviewDataUrl: DesktopRuntime["readManagedImagePreviewDataUrl"];
+  readManagedVideoPreviewUrl: DesktopRuntime["readManagedVideoPreviewUrl"];
+  saveLocalImageAs: DesktopRuntime["saveLocalImageAs"];
+  onOpenSubagentViewer: ((toolCallId: string) => void) | undefined;
+  onOpenReadFile: ((target: EditorFileTarget) => void) | undefined;
+  onOpenPlan: (() => void) | undefined;
+  onAbortShell: (toolCallId: string) => void;
+  onMoveToBackground: (toolCallId: string) => void;
+  onProcessGroupManualOpenChange: (groupId: string, open: boolean) => void;
+  onContinueMessage: (message: ConversationMessageSnapshot) => void;
+  onAssistantTurnPointerEnter: (turnStartIndex: number) => void;
+  onAssistantTurnPointerLeave: (
+    event: PointerEvent<HTMLDivElement>,
+    turnStartIndex: number,
+  ) => void;
+};
+
+const ProcessGroupRow = memo(function ProcessGroupRow({
+  renderItem,
+  messages,
+  pendingAuxState,
+  assistantTurnStart,
+  turnActionsHoverRevealed,
+  showProcessGroupContinue,
+  turnContinue,
+  continueBusy,
+  manualOpen,
+  playSealAnimation,
+  moveBackgroundShortcutEligible,
+  workspaceRoot,
+  readLocalImagePreviewDataUrl,
+  readLocalVideoPreviewUrl,
+  readManagedImagePreviewDataUrl,
+  readManagedVideoPreviewUrl,
+  saveLocalImageAs,
+  onOpenSubagentViewer,
+  onOpenReadFile,
+  onOpenPlan,
+  onAbortShell,
+  onMoveToBackground,
+  onProcessGroupManualOpenChange,
+  onContinueMessage,
+  onAssistantTurnPointerEnter,
+  onAssistantTurnPointerLeave,
+}: ProcessGroupRowProps) {
+  const handleManualOpenChange = useCallback(
+    (open: boolean) => {
+      onProcessGroupManualOpenChange(renderItem.groupId, open);
+    },
+    [onProcessGroupManualOpenChange, renderItem.groupId],
+  );
+
+  const handlePointerEnter = useCallback(() => {
+    if (assistantTurnStart !== null) {
+      onAssistantTurnPointerEnter(assistantTurnStart);
+    }
+  }, [assistantTurnStart, onAssistantTurnPointerEnter]);
+
+  const handlePointerLeave = useCallback(
+    (event: PointerEvent<HTMLDivElement>) => {
+      if (assistantTurnStart !== null) {
+        onAssistantTurnPointerLeave(event, assistantTurnStart);
+      }
+    },
+    [assistantTurnStart, onAssistantTurnPointerLeave],
+  );
+
+  const renderToolBlock = useCallback(
+    (message: ConversationMessageSnapshot) => (
+      <ToolCallCollapsible
+        tool={message.tool!}
+        workspaceRoot={workspaceRoot}
+        readLocalImagePreviewDataUrl={readLocalImagePreviewDataUrl}
+        readLocalVideoPreviewUrl={readLocalVideoPreviewUrl}
+        readManagedVideoPreviewUrl={readManagedVideoPreviewUrl}
+        saveLocalImageAs={saveLocalImageAs}
+        onOpenSubagentViewer={onOpenSubagentViewer}
+        onOpenReadFile={onOpenReadFile}
+        onOpenPlan={onOpenPlan}
+        onAbortShell={onAbortShell}
+      />
+    ),
+    [
+      onAbortShell,
+      onOpenPlan,
+      onOpenReadFile,
+      onOpenSubagentViewer,
+      readLocalImagePreviewDataUrl,
+      readLocalVideoPreviewUrl,
+      readManagedVideoPreviewUrl,
+      saveLocalImageAs,
+      workspaceRoot,
+    ],
+  );
+
+  return (
+    <div
+      id={renderItem.groupId}
+      data-spirit-surface="message-row"
+      data-spirit-message-role="assistant"
+      data-spirit-message-pending={renderItem.running ? "true" : "false"}
+      data-spirit-fork-turn-start={assistantTurnStart ?? undefined}
+      onPointerEnter={assistantTurnStart === null ? undefined : handlePointerEnter}
+      onPointerLeave={assistantTurnStart === null ? undefined : handlePointerLeave}
+      className="scroll-mt-4 flex w-full justify-start"
+    >
+      <div data-spirit-surface="message-assistant" className="min-w-0 w-full space-y-2">
+        <ProcessCardCollapsible
+          groupId={renderItem.groupId}
+          messageIndices={renderItem.messageIndices}
+          elidedMessageIndices={renderItem.elidedMessageIndices}
+          messages={messages}
+          toolCounts={renderItem.toolCounts}
+          pendingAuxState={pendingAuxState}
+          running={renderItem.running}
+          failed={renderItem.failed}
+          awaitsUser={renderItem.awaitsUser}
+          activeExecuteToolCallId={renderItem.activeExecuteToolCallId}
+          onMoveToBackground={onMoveToBackground}
+          moveBackgroundShortcutEligible={moveBackgroundShortcutEligible}
+          playSealAnimation={playSealAnimation}
+          manualOpen={manualOpen}
+          onManualOpenChange={handleManualOpenChange}
+          renderToolBlock={renderToolBlock}
+          readManagedImagePreviewDataUrl={readManagedImagePreviewDataUrl}
+          readManagedVideoPreviewUrl={readManagedVideoPreviewUrl}
+          readLocalImagePreviewDataUrl={readLocalImagePreviewDataUrl}
+          readLocalVideoPreviewUrl={readLocalVideoPreviewUrl}
+          localImageBaseDir={workspaceRoot}
+          localImageAllowedRootDir={workspaceRoot}
+        />
+        {showProcessGroupContinue && turnContinue ? (
+          <MessageTurnActions
+            showCopy={false}
+            onCopy={NOOP_COPY}
+            showFork={false}
+            forkBusy={false}
+            forkEnabled={false}
+            onFork={NOOP_FORK}
+            showContinueButton
+            continueTarget={turnContinue.continuableMessage}
+            continueBusy={continueBusy}
+            onContinue={onContinueMessage}
+            turnActionsAlwaysVisible={false}
+            turnActionsHoverRevealed={turnActionsHoverRevealed}
+            completedAt={turnContinue.continuableMessage.turnCompletedAt}
+          />
+        ) : null}
+      </div>
+    </div>
+  );
+}, areProcessGroupRowPropsEqual);
+
+function areNumberArraysEqual(
+  prev: readonly number[] | undefined,
+  next: readonly number[] | undefined,
+): boolean {
+  if (prev === next) {
+    return true;
+  }
+  if (!prev || !next || prev.length !== next.length) {
+    return false;
+  }
+  for (let i = 0; i < prev.length; i += 1) {
+    if (prev[i] !== next[i]) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function areProcessGroupRenderItemsEqual(
+  prev: ProcessGroupRenderItem,
+  next: ProcessGroupRenderItem,
+): boolean {
+  if (prev === next) {
+    return true;
+  }
+  if (
+    prev.groupId !== next.groupId ||
+    prev.sealed !== next.sealed ||
+    prev.running !== next.running ||
+    prev.failed !== next.failed ||
+    prev.awaitsUser !== next.awaitsUser ||
+    prev.activeExecuteToolCallId !== next.activeExecuteToolCallId ||
+    !areNumberArraysEqual(prev.messageIndices, next.messageIndices) ||
+    !areNumberArraysEqual(prev.elidedMessageIndices, next.elidedMessageIndices)
+  ) {
+    return false;
+  }
+  if (prev.toolCounts !== next.toolCounts) {
+    for (const category of PROCESS_TOOL_CATEGORY_ORDER) {
+      if (prev.toolCounts[category] !== next.toolCounts[category]) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+function areProcessGroupRowPropsEqual(
+  prev: ProcessGroupRowProps,
+  next: ProcessGroupRowProps,
+): boolean {
+  if (
+    !areProcessGroupRenderItemsEqual(prev.renderItem, next.renderItem) ||
+    prev.pendingAuxState !== next.pendingAuxState ||
+    prev.assistantTurnStart !== next.assistantTurnStart ||
+    prev.turnActionsHoverRevealed !== next.turnActionsHoverRevealed ||
+    prev.showProcessGroupContinue !== next.showProcessGroupContinue ||
+    prev.turnContinue !== next.turnContinue ||
+    prev.continueBusy !== next.continueBusy ||
+    prev.manualOpen !== next.manualOpen ||
+    prev.playSealAnimation !== next.playSealAnimation ||
+    prev.moveBackgroundShortcutEligible !== next.moveBackgroundShortcutEligible ||
+    prev.workspaceRoot !== next.workspaceRoot ||
+    prev.readLocalImagePreviewDataUrl !== next.readLocalImagePreviewDataUrl ||
+    prev.readLocalVideoPreviewUrl !== next.readLocalVideoPreviewUrl ||
+    prev.readManagedImagePreviewDataUrl !== next.readManagedImagePreviewDataUrl ||
+    prev.readManagedVideoPreviewUrl !== next.readManagedVideoPreviewUrl ||
+    prev.saveLocalImageAs !== next.saveLocalImageAs ||
+    prev.onOpenSubagentViewer !== next.onOpenSubagentViewer ||
+    prev.onOpenReadFile !== next.onOpenReadFile ||
+    prev.onOpenPlan !== next.onOpenPlan ||
+    prev.onAbortShell !== next.onAbortShell ||
+    prev.onMoveToBackground !== next.onMoveToBackground ||
+    prev.onProcessGroupManualOpenChange !== next.onProcessGroupManualOpenChange ||
+    prev.onContinueMessage !== next.onContinueMessage ||
+    prev.onAssistantTurnPointerEnter !== next.onAssistantTurnPointerEnter ||
+    prev.onAssistantTurnPointerLeave !== next.onAssistantTurnPointerLeave
+  ) {
+    return false;
+  }
+  if (prev.messages === next.messages) {
+    return true;
+  }
+  for (const idx of next.renderItem.messageIndices) {
+    if (prev.messages[idx] !== next.messages[idx]) {
+      return false;
+    }
+  }
+  if (next.renderItem.elidedMessageIndices) {
+    for (const idx of next.renderItem.elidedMessageIndices) {
+      if (prev.messages[idx] !== next.messages[idx]) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
 
 export type ConversationListProps = {
   messages: readonly ConversationMessageSnapshot[];
@@ -626,83 +897,34 @@ export function ConversationList({
         moveBackgroundShortcutTarget.toolCallId === activeExecuteToolCallId &&
         (moveBackgroundShortcutTarget.sessionId ?? "") === sessionId;
       return (
-        <div
-          id={renderItem.groupId}
-          data-spirit-surface="message-row"
-          data-spirit-message-role="assistant"
-          data-spirit-message-pending={renderItem.running ? "true" : "false"}
-          data-spirit-fork-turn-start={assistantTurnStart ?? undefined}
-          onPointerEnter={
-            assistantTurnStart === null
-              ? undefined
-              : () => handleAssistantTurnPointerEnter(assistantTurnStart)
-          }
-          onPointerLeave={
-            assistantTurnStart === null
-              ? undefined
-              : (event) => handleAssistantTurnPointerLeave(event, assistantTurnStart)
-          }
-          className="scroll-mt-4 flex w-full justify-start"
-        >
-          <div data-spirit-surface="message-assistant" className="min-w-0 w-full space-y-2">
-            <ProcessCardCollapsible
-              groupId={renderItem.groupId}
-              messageIndices={renderItem.messageIndices}
-              elidedMessageIndices={renderItem.elidedMessageIndices}
-              messages={messages}
-              toolCounts={renderItem.toolCounts}
-              pendingAuxState={conversationPendingAuxState}
-              running={renderItem.running}
-              failed={renderItem.failed}
-              awaitsUser={renderItem.awaitsUser}
-              activeExecuteToolCallId={activeExecuteToolCallId}
-              onMoveToBackground={handleMoveToBackground}
-              moveBackgroundShortcutEligible={moveBackgroundShortcutEligibleForGroup}
-              playSealAnimation={shouldPlayProcessSealAnimation(renderItem.groupId)}
-              manualOpen={processGroupManualOpen[processGroupManualOpenKey(renderItem.groupId)]}
-              onManualOpenChange={(open) => {
-                onProcessGroupManualOpenChange(renderItem.groupId, open);
-              }}
-              renderToolBlock={(message) => (
-                <ToolCallCollapsible
-                  tool={message.tool!}
-                  workspaceRoot={workspaceRoot}
-                  readLocalImagePreviewDataUrl={runtime.readLocalImagePreviewDataUrl}
-                  readLocalVideoPreviewUrl={runtime.readLocalVideoPreviewUrl}
-                  readManagedVideoPreviewUrl={runtime.readManagedVideoPreviewUrl}
-                  saveLocalImageAs={runtime.saveLocalImageAs}
-                  onOpenSubagentViewer={onOpenSubagentViewer}
-                  onOpenReadFile={onOpenReadFile}
-                  onOpenPlan={onOpenPlan}
-                  onAbortShell={handleAbortShell}
-                />
-              )}
-              readManagedImagePreviewDataUrl={runtime.readManagedImagePreviewDataUrl}
-              readManagedVideoPreviewUrl={runtime.readManagedVideoPreviewUrl}
-              readLocalImagePreviewDataUrl={runtime.readLocalImagePreviewDataUrl}
-              readLocalVideoPreviewUrl={runtime.readLocalVideoPreviewUrl}
-              localImageBaseDir={workspaceRoot}
-              localImageAllowedRootDir={workspaceRoot}
-            />
-            {showProcessGroupContinue && turnContinue ? (
-              <MessageTurnActions
-                showCopy={false}
-                onCopy={() => false}
-                showFork={false}
-                forkBusy={false}
-                forkEnabled={false}
-                onFork={() => {}}
-                showContinueButton
-                continueTarget={turnContinue.continuableMessage}
-                continueBusy={continueBusy}
-                onContinue={handleContinueMessage}
-                turnActionsAlwaysVisible={false}
-                turnActionsHoverRevealed={turnActionsHoverRevealed}
-                completedAt={turnContinue.continuableMessage.turnCompletedAt}
-              />
-            ) : null}
-          </div>
-        </div>
+        <ProcessGroupRow
+          renderItem={renderItem}
+          messages={messages}
+          pendingAuxState={renderItem.running ? conversationPendingAuxState : undefined}
+          assistantTurnStart={assistantTurnStart}
+          turnActionsHoverRevealed={turnActionsHoverRevealed}
+          showProcessGroupContinue={showProcessGroupContinue}
+          turnContinue={showProcessGroupContinue ? turnContinue : undefined}
+          continueBusy={continueBusy}
+          manualOpen={processGroupManualOpen[processGroupManualOpenKey(renderItem.groupId)]}
+          playSealAnimation={shouldPlayProcessSealAnimation(renderItem.groupId)}
+          moveBackgroundShortcutEligible={moveBackgroundShortcutEligibleForGroup}
+          workspaceRoot={workspaceRoot}
+          readLocalImagePreviewDataUrl={runtime.readLocalImagePreviewDataUrl}
+          readLocalVideoPreviewUrl={runtime.readLocalVideoPreviewUrl}
+          readManagedImagePreviewDataUrl={runtime.readManagedImagePreviewDataUrl}
+          readManagedVideoPreviewUrl={runtime.readManagedVideoPreviewUrl}
+          saveLocalImageAs={runtime.saveLocalImageAs}
+          onOpenSubagentViewer={onOpenSubagentViewer}
+          onOpenReadFile={onOpenReadFile}
+          onOpenPlan={onOpenPlan}
+          onAbortShell={handleAbortShell}
+          onMoveToBackground={handleMoveToBackground}
+          onProcessGroupManualOpenChange={onProcessGroupManualOpenChange}
+          onContinueMessage={handleContinueMessage}
+          onAssistantTurnPointerEnter={handleAssistantTurnPointerEnter}
+          onAssistantTurnPointerLeave={handleAssistantTurnPointerLeave}
+        />
       );
     }
 

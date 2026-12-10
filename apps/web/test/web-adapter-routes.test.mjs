@@ -277,4 +277,136 @@ describe("createWebHostApi automation, extension settings, and requestId request
       ],
     );
   });
+
+  test("applies streamed /api/events full and delta updates directly without polling /api/poll", async () => {
+    const pollCalls = [];
+    const encoder = new TextEncoder();
+    let streamController;
+    const stream = new ReadableStream({
+      start(controller) {
+        streamController = controller;
+      },
+    });
+
+    vi.stubGlobal("window", {
+      location: { href: "http://127.0.0.1:18800/" },
+      history: { state: null, replaceState() {} },
+    });
+    vi.stubGlobal("localStorage", {
+      getItem: () => "test-token",
+      setItem() {},
+      removeItem() {},
+    });
+    vi.stubGlobal("fetch", async (url, init = {}) => {
+      if (String(url).endsWith("/api/events")) {
+        return new Response(stream, {
+          status: 200,
+          headers: { "Content-Type": "application/x-ndjson" },
+        });
+      }
+      if (String(url).endsWith("/api/poll")) {
+        pollCalls.push(init.body);
+        return new Response(
+          JSON.stringify({
+            sessionListRevision: 1,
+            activeSession: { sessionId: "sess-1" },
+            conversation: { revision: 99, messages: [] },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+
+    const api = createWebHostApi();
+    const healthStates = [];
+    const unsubHealth = api.subscribeEventStreamHealth?.((healthy) => healthStates.push(healthy));
+    const updates = [];
+    const unsubUpdates = api.subscribeDreamUpdates((update) => updates.push(update));
+
+    await new Promise((r) => setTimeout(r, 20));
+    streamController.enqueue(
+      encoder.encode(
+        `${JSON.stringify({
+          kind: "full",
+          seq: 1,
+          snapshot: {
+            sessionListRevision: 1,
+            activeSession: { sessionId: "sess-1" },
+            conversation: {
+              revision: 1,
+              messages: [{ id: "m1", role: "assistant", content: "hi" }],
+            },
+          },
+        })}\n`,
+      ),
+    );
+    streamController.enqueue(
+      encoder.encode(
+        `${JSON.stringify({
+          kind: "conversation-delta",
+          seq: 2,
+          sessionId: "sess-1",
+          baseRevision: 1,
+          revision: 2,
+          conversationHead: {},
+          fromIndex: 0,
+          tailMessages: [{ id: "m1", role: "assistant", content: "hi there" }],
+          totalCount: 1,
+        })}\n`,
+      ),
+    );
+
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(updates.length, 2);
+    assert.equal(updates[0].kind, "full");
+    assert.equal(updates[1].kind, "conversation-delta");
+    assert.equal(pollCalls.length, 0);
+    assert.equal(healthStates.at(-1), true);
+
+    // Sequence gap (seq 5 after seq 2) triggers a single coalesced resync via /api/poll
+    streamController.enqueue(
+      encoder.encode(
+        `${JSON.stringify({
+          kind: "conversation-delta",
+          seq: 5,
+          sessionId: "sess-1",
+          baseRevision: 4,
+          revision: 5,
+          conversationHead: {},
+          fromIndex: 0,
+          tailMessages: [],
+          totalCount: 1,
+        })}\n`,
+      ),
+    );
+    await new Promise((r) => setTimeout(r, 40));
+    assert.equal(pollCalls.length, 1);
+
+    // Viewing sess-1: receiving a conversation-delta for a different sessionId triggers resync
+    // instead of silently dropping updates for the viewed session.
+    streamController.enqueue(
+      encoder.encode(
+        `${JSON.stringify({
+          kind: "conversation-delta",
+          seq: 6,
+          sessionId: "sess-other",
+          baseRevision: 10,
+          revision: 11,
+          conversationHead: {},
+          fromIndex: 0,
+          tailMessages: [{ id: "m11", role: "assistant", content: "other" }],
+          totalCount: 1,
+        })}\n`,
+      ),
+    );
+    await new Promise((r) => setTimeout(r, 40));
+    assert.equal(pollCalls.length, 2);
+
+    unsubUpdates();
+    unsubHealth?.();
+  });
 });

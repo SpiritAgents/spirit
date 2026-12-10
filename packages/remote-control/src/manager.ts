@@ -1,5 +1,5 @@
 import { randomUUID, timingSafeEqual } from "node:crypto";
-import { readFile, rm } from "node:fs/promises";
+import { readFile, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { createConfigStore, type ConfigStore } from "@spiritagent/config";
 import { writeFileAtomic } from "@spiritagent/config/atomic-file";
@@ -39,6 +39,15 @@ export type RemoteControlAccessResult =
 
 export class RemoteControlManager {
   private readonly store: ConfigStore;
+  private readonly configPath: string;
+  /** In-memory cache of webHost config keyed by config.json stat signature (mtimeMs:size:ino). */
+  private cachedConfig: RemoteControlConfig | undefined;
+  private cachedConfigStatKey: string | undefined;
+  private cachedDeviceTokens:
+    | ReadonlyArray<{ device: RemoteControlDeviceRecord; hashBuffer: Buffer }>
+    | undefined;
+  /** Monotonic counter bumped around writes so concurrent reads never cache stale snapshots. */
+  private cacheGeneration = 0;
   /** Live /api/events streams reported by remote HTTP host processes: instanceId -> deviceId -> connectionIds. */
   private readonly remoteDeviceConnections = new Map<string, Map<string, Set<string>>>();
   /** Synchronously tracks revoked device IDs to prevent in-flight reportDeviceConnection races. */
@@ -48,6 +57,7 @@ export class RemoteControlManager {
 
   constructor(private readonly options: RemoteControlManagerOptions) {
     this.store = createConfigStore({ dataDir: options.dataDir });
+    this.configPath = join(options.dataDir, "config.json");
   }
 
   async initialize(): Promise<void> {
@@ -127,11 +137,15 @@ export class RemoteControlManager {
     metadata: Omit<RemoteControlRequestMetadata, "requestedAt"> & { recordConnection?: boolean },
   ): Promise<RemoteControlAccessResult> {
     const tokenHash = hashRemoteControlToken(token);
+    const tokenHashBuffer = Buffer.from(tokenHash, "hex");
     const { recordConnection: _recordConnection, ...auditMetadata } = metadata;
     const state = await this.read();
-    const device = state.devices.find((candidate) =>
-      safeTokenHashEquals(tokenHash, candidate.tokenHash),
-    );
+    const cachedTokens = this.getCachedDeviceTokens(state);
+    const device = cachedTokens.find(
+      (candidate) =>
+        tokenHashBuffer.length === candidate.hashBuffer.length &&
+        timingSafeEqual(tokenHashBuffer, candidate.hashBuffer),
+    )?.device;
     if (device) {
       if (metadata.recordConnection) {
         await this.update((current) => ({
@@ -439,14 +453,80 @@ export class RemoteControlManager {
     }
   }
 
+  private async readConfigStatKey(): Promise<string> {
+    try {
+      const info = await stat(this.configPath);
+      return `${info.mtimeMs}:${info.size}:${info.ino}`;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+        return "ENOENT";
+      }
+      return "";
+    }
+  }
+
+  private setCachedConfig(config: RemoteControlConfig, statKey: string): void {
+    this.cachedConfig = config;
+    this.cachedConfigStatKey = statKey;
+    this.cachedDeviceTokens = config.devices.map((device) => ({
+      device,
+      hashBuffer: Buffer.from(device.tokenHash, "hex"),
+    }));
+  }
+
+  private getCachedDeviceTokens(
+    config: RemoteControlConfig,
+  ): ReadonlyArray<{ device: RemoteControlDeviceRecord; hashBuffer: Buffer }> {
+    if (this.cachedConfig === config && this.cachedDeviceTokens) {
+      return this.cachedDeviceTokens;
+    }
+    const tokens = config.devices.map((device) => ({
+      device,
+      hashBuffer: Buffer.from(device.tokenHash, "hex"),
+    }));
+    if (this.cachedConfig === config) {
+      this.cachedDeviceTokens = tokens;
+    }
+    return tokens;
+  }
+
+  private invalidateCache(): void {
+    this.cacheGeneration += 1;
+    this.cachedConfig = undefined;
+    this.cachedConfigStatKey = undefined;
+    this.cachedDeviceTokens = undefined;
+  }
+
   private async read(): Promise<RemoteControlConfig> {
-    return this.store.readSection("webHost", normalizeRemoteControlConfig);
+    const preGeneration = this.cacheGeneration;
+    const preStatKey = await this.readConfigStatKey();
+    if (
+      preStatKey &&
+      this.cachedConfig &&
+      this.cachedConfigStatKey === preStatKey &&
+      this.cacheGeneration === preGeneration
+    ) {
+      return this.cachedConfig;
+    }
+    const config = await this.store.readSection("webHost", normalizeRemoteControlConfig);
+    const postStatKey = await this.readConfigStatKey();
+    if (
+      preStatKey &&
+      postStatKey &&
+      preStatKey === postStatKey &&
+      this.cacheGeneration === preGeneration
+    ) {
+      this.setCachedConfig(config, postStatKey);
+    }
+    return config;
   }
 
   private async update(
     mutate: (current: RemoteControlConfig) => RemoteControlConfig,
   ): Promise<RemoteControlState> {
+    this.invalidateCache();
     const next = await this.store.updateSection("webHost", normalizeRemoteControlConfig, mutate);
+    this.invalidateCache();
     const state = await this.projectWithHostAvailability(next);
     this.options.onStateChanged?.(state);
     return state;
