@@ -27,7 +27,9 @@ const model: ModelPickerModelProfile = {
   name: "Reasoning Model",
   providerId: "test-provider",
   ref: { providerId: "test-provider", name: "Reasoning Model" },
-  supportedReasoningEfforts: ["low", "high"],
+  profile: {
+    effort: { values: ["low", "high"] },
+  },
 };
 
 const identityT = ((key: string) => key) as unknown as TFunction;

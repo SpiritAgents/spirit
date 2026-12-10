@@ -775,7 +775,6 @@ export default function App() {
                                             pickerModels={runtime.pickerModels}
                                             pickerProviders={runtime.pickerProviders}
                                             pickerProviderCatalog={runtime.pickerProviderCatalog}
-                                            pickerCatalogHints={runtime.pickerCatalogHints}
                                             onBack={() => {
                                               surfaceNav.setSelectedAutomationId(null);
                                               surfaceNav.setActiveSurface("automations");
@@ -837,7 +836,6 @@ export default function App() {
                                           pickerModels={runtime.pickerModels}
                                           pickerProviders={runtime.pickerProviders}
                                           pickerProviderCatalog={runtime.pickerProviderCatalog}
-                                          pickerCatalogHints={runtime.pickerCatalogHints}
                                           disabled={
                                             !runtime.apiReady || runtime.busyAction === "automation"
                                           }

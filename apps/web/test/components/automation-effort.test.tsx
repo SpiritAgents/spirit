@@ -70,7 +70,6 @@ const snapshot = {
     activeModel: modelRef,
     providers: [],
     models: [],
-    modelCatalogHints: [],
   },
   conversation: {
     approvalLevel: "default",

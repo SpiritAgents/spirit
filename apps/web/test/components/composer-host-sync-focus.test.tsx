@@ -19,7 +19,9 @@ const model: ModelPickerModelProfile = {
   name: "Reasoning Model",
   providerId: "test-provider",
   ref: { providerId: "test-provider", name: "Reasoning Model" },
-  supportedReasoningEfforts: ["low", "high"],
+  profile: {
+    effort: { values: ["low", "high"] },
+  },
 };
 
 let selectionRect = new DOMRect();
@@ -49,7 +51,7 @@ function Fixture({
           busy={false}
           onSubmit={() => {}}
           onModelSelect={() => {}}
-          onModelReasoningEffortSelect={() => {}}
+          onModelEffortSelect={() => {}}
           onAgentModeChange={() => {}}
         />
       </UiTestProviders>

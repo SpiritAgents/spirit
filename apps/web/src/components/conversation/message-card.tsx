@@ -39,7 +39,6 @@ import type { EditorFileTarget } from "@/lib/workspace-editor-navigation";
 import { canForkMessage, canShowForkMessage } from "@/lib/fork-eligibility";
 import type { ConversationMessageSnapshot, ModelRef, PendingAssistantAux } from "@/types";
 import type {
-  ModelCatalogHint,
   ModelEffortSelection,
   ModelPickerModelProfile,
   ModelServiceTier,
@@ -65,7 +64,6 @@ function MessageCardImpl({
   rewindRichInputRef,
   canPickLocalFile,
   models,
-  catalogHints,
   providers,
   providerCatalog,
   activeModel,
@@ -152,7 +150,6 @@ function MessageCardImpl({
   rewindRichInputRef: RefObject<ComposerRichInputHandle | null>;
   canPickLocalFile: boolean;
   models: readonly ModelPickerModelProfile[];
-  catalogHints?: readonly ModelCatalogHint[];
   providers?: readonly ProviderEntryMeta[];
   providerCatalog?: readonly ProviderPickerCatalogRow[];
   activeModel: ModelRef;
@@ -292,7 +289,6 @@ function MessageCardImpl({
             onSubmit={onRewindSubmit}
             placeholder={t("app.typeMessage")}
             models={models}
-            catalogHints={catalogHints}
             providers={providers}
             providerCatalog={providerCatalog}
             activeModel={activeModel}

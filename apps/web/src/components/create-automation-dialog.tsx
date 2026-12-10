@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ApprovalLevelMenu } from "@/components/approval-level-menu";
@@ -13,7 +13,6 @@ import {
   emptyModelRef,
   isEmptyModelRef,
   modelRefsEqual,
-  type ModelCatalogHint,
   type ModelEffortSelection,
   type ModelPickerModelProfile,
   type ProviderEntryMeta,
@@ -33,11 +32,6 @@ import {
   isValidDesktopAutomationTrigger,
   type DesktopAutomationTrigger,
 } from "@/lib/automation-trigger";
-import {
-  buildNeutralPickerModels,
-  toNeutralCatalogHints,
-  toProviderEntryMetas,
-} from "@/lib/provider-model-profiles";
 import type {
   ApprovalLevel,
   DesktopCreateAutomationRequest,
@@ -55,7 +49,6 @@ type CreateAutomationDialogProps = {
   pickerModels?: readonly ModelPickerModelProfile[];
   pickerProviders?: readonly ProviderEntryMeta[];
   pickerProviderCatalog?: readonly ProviderPickerCatalogRow[];
-  pickerCatalogHints?: readonly ModelCatalogHint[];
   disabled?: boolean;
 
   onSubmit(request: DesktopCreateAutomationRequest): void | Promise<void>;
@@ -63,14 +56,16 @@ type CreateAutomationDialogProps = {
   triggerRuntime: AutomationTriggerRuntime;
 };
 
+const EMPTY_PICKER_MODELS: readonly ModelPickerModelProfile[] = [];
+const EMPTY_PICKER_PROVIDERS: readonly ProviderEntryMeta[] = [];
+
 export function CreateAutomationDialog({
   open,
   onOpenChange,
   snapshot,
-  pickerModels: pickerModelsProp,
-  pickerProviders: pickerProvidersProp,
+  pickerModels = EMPTY_PICKER_MODELS,
+  pickerProviders = EMPTY_PICKER_PROVIDERS,
   pickerProviderCatalog,
-  pickerCatalogHints: pickerCatalogHintsProp,
   disabled,
 
   onSubmit,
@@ -86,27 +81,6 @@ export function CreateAutomationDialog({
   const [modelRef, setModelRef] = useState<ModelRef>(emptyModelRef());
   const [effort, setEffort] = useState<ModelEffortSelection | undefined>();
   const [approvalLevel, setApprovalLevel] = useState<ApprovalLevel>("default");
-
-  const snapshotModels = snapshot?.config.models;
-  const snapshotProviders = snapshot?.config.providers;
-  const snapshotModelCatalogHints = snapshot?.config.modelCatalogHints;
-
-  const fallbackPickerModels = useMemo(
-    () => (pickerModelsProp ? [] : buildNeutralPickerModels(undefined, snapshotModels)),
-    [pickerModelsProp, snapshotModels],
-  );
-  const fallbackPickerProviders = useMemo(
-    () =>
-      pickerProvidersProp ? [] : toProviderEntryMetas(undefined, snapshotProviders, undefined),
-    [pickerProvidersProp, snapshotProviders],
-  );
-  const fallbackPickerCatalogHints = useMemo(
-    () => (pickerCatalogHintsProp ? [] : toNeutralCatalogHints(snapshotModelCatalogHints)),
-    [pickerCatalogHintsProp, snapshotModelCatalogHints],
-  );
-  const pickerModels = pickerModelsProp ?? fallbackPickerModels;
-  const pickerProviders = pickerProvidersProp ?? fallbackPickerProviders;
-  const pickerCatalogHints = pickerCatalogHintsProp ?? fallbackPickerCatalogHints;
 
   const initializedForOpenRef = useRef(false);
 
@@ -205,7 +179,6 @@ export function CreateAutomationDialog({
                 />
                 <ModelPickerMenu
                   models={pickerModels}
-                  catalogHints={pickerCatalogHints}
                   providers={pickerProviders}
                   providerCatalog={pickerProviderCatalog}
                   activeModelRef={modelRef}

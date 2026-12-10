@@ -910,7 +910,6 @@ export function WorkspaceToolsFloatingComposer({
                   agentModeChipPlaceholder={composerDock.composerAgentModeChipPlaceholder}
                   localFileAttachments={composerDock.composerLocalFileAttachments}
                   models={runtime.pickerModels}
-                  catalogHints={runtime.pickerCatalogHints}
                   providers={runtime.pickerProviders}
                   providerCatalog={runtime.pickerProviderCatalog}
                   activeModel={snapshot?.config.activeModel ?? runtime.settings.activeModel}

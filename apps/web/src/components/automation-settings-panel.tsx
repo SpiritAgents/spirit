@@ -13,7 +13,6 @@ import {
   emptyModelRef,
   isEmptyModelRef,
   modelRefsEqual,
-  type ModelCatalogHint,
   type ModelEffortSelection,
   type ModelPickerModelProfile,
   type ProviderEntryMeta,
@@ -26,11 +25,6 @@ import {
   type DesktopAutomationTrigger,
 } from "@/lib/automation-trigger";
 import { FONT_WEIGHT_MEDIUM } from "@/lib/desktop-typography";
-import {
-  buildNeutralPickerModels,
-  toNeutralCatalogHints,
-  toProviderEntryMetas,
-} from "@/lib/provider-model-profiles";
 import { cn } from "@/lib/utils";
 import type {
   ApprovalLevel,
@@ -49,7 +43,6 @@ type AutomationSettingsPanelProps = {
   pickerModels?: readonly ModelPickerModelProfile[];
   pickerProviders?: readonly ProviderEntryMeta[];
   pickerProviderCatalog?: readonly ProviderPickerCatalogRow[];
-  pickerCatalogHints?: readonly ModelCatalogHint[];
   disabled?: boolean;
 
   onSave(patch: DesktopUpdateAutomationRequest): void | Promise<void>;
@@ -65,14 +58,16 @@ const automationSettingsCardClassName = cn(
   "rounded-lg border border-border/40 bg-background/60 p-4",
 );
 
+const EMPTY_PICKER_MODELS: readonly ModelPickerModelProfile[] = [];
+const EMPTY_PICKER_PROVIDERS: readonly ProviderEntryMeta[] = [];
+
 export function AutomationSettingsPanel({
   automationId,
   definition,
   snapshot,
-  pickerModels: pickerModelsProp,
-  pickerProviders: pickerProvidersProp,
+  pickerModels = EMPTY_PICKER_MODELS,
+  pickerProviders = EMPTY_PICKER_PROVIDERS,
   pickerProviderCatalog,
-  pickerCatalogHints: pickerCatalogHintsProp,
   disabled,
 
   onSave,
@@ -89,27 +84,6 @@ export function AutomationSettingsPanel({
   const [modelRef, setModelRef] = useState<ModelRef>(emptyModelRef());
   const [effort, setEffort] = useState<ModelEffortSelection | undefined>();
   const [approvalLevel, setApprovalLevel] = useState<ApprovalLevel>("default");
-
-  const snapshotModels = snapshot?.config.models;
-  const snapshotProviders = snapshot?.config.providers;
-  const snapshotModelCatalogHints = snapshot?.config.modelCatalogHints;
-
-  const fallbackPickerModels = useMemo(
-    () => (pickerModelsProp ? [] : buildNeutralPickerModels(undefined, snapshotModels)),
-    [pickerModelsProp, snapshotModels],
-  );
-  const fallbackPickerProviders = useMemo(
-    () =>
-      pickerProvidersProp ? [] : toProviderEntryMetas(undefined, snapshotProviders, undefined),
-    [pickerProvidersProp, snapshotProviders],
-  );
-  const fallbackPickerCatalogHints = useMemo(
-    () => (pickerCatalogHintsProp ? [] : toNeutralCatalogHints(snapshotModelCatalogHints)),
-    [pickerCatalogHintsProp, snapshotModelCatalogHints],
-  );
-  const pickerModels = pickerModelsProp ?? fallbackPickerModels;
-  const pickerProviders = pickerProvidersProp ?? fallbackPickerProviders;
-  const pickerCatalogHints = pickerCatalogHintsProp ?? fallbackPickerCatalogHints;
 
   useEffect(() => {
     if (initializedForAutomationIdRef.current !== automationId) {
@@ -262,7 +236,6 @@ export function AutomationSettingsPanel({
                 />
                 <ModelPickerMenu
                   models={pickerModels}
-                  catalogHints={pickerCatalogHints}
                   providers={pickerProviders}
                   providerCatalog={pickerProviderCatalog}
                   activeModelRef={modelRef}

@@ -283,7 +283,6 @@ describe("WorkspaceToolsFloatingComposer", () => {
       const runtime = {
         hostKind: "electron",
         pickerModels: [modelAlpha],
-        pickerCatalogHints: [],
         pickerProviders: [{ id: "test-provider", name: "Test Provider" }],
         pickerProviderCatalog: [],
         settings: { activeModel: modelAlpha.ref, agentMode: "agent" },
@@ -584,7 +583,6 @@ describe("WorkspaceToolsFloatingComposer", () => {
       const runtime = {
         hostKind: "electron",
         pickerModels: [modelAlpha],
-        pickerCatalogHints: [],
         pickerProviders: [{ id: "test-provider", name: "Test Provider" }],
         pickerProviderCatalog: [],
         settings: { activeModel: modelAlpha.ref, agentMode: "agent" },

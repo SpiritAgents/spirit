@@ -301,3 +301,55 @@ test("model rows stay free of inline status badges and surface delisted and unkn
     document.elementFromPoint = originalElementFromPoint;
   }
 });
+
+test("empty providerInstances renders the empty state instead of resurrecting stale snapshot.config.providers", () => {
+  const snapshot = {
+    config: {
+      providers: [
+        {
+          id: "stale-provider",
+          extensionId: "built-in/stale",
+          provider: "stale",
+          label: "Stale Provider",
+          models: [{ name: "stale-model" }],
+        },
+      ],
+      models: [
+        {
+          providerId: "stale-provider",
+          ref: { providerId: "stale-provider", name: "stale-model" },
+          name: "stale-model",
+          apiBase: "",
+        },
+      ],
+      activeModel: { providerId: "", name: "" },
+    },
+  } as unknown as DesktopSnapshot;
+
+  render(
+    <UiTestProviders>
+      <TooltipProvider>
+        <ModelsSettingsPanel
+          settings={{}}
+          snapshot={snapshot}
+          providerCatalog={[]}
+          providerInstances={[]}
+          modelsBusy={false}
+          modelsPreviewBusy={false}
+          onSavePatch={vi.fn()}
+          onProviderConnect={vi.fn()}
+          onProviderDisconnect={vi.fn()}
+          onProviderModelsRefresh={vi.fn()}
+          onProviderModelsAdd={vi.fn()}
+          onProviderAuthBegin={vi.fn()}
+          onProviderAuthPoll={vi.fn()}
+          onProviderAuthCancel={vi.fn()}
+          onOpenExternalUrl={vi.fn()}
+        />
+      </TooltipProvider>
+    </UiTestProviders>,
+  );
+
+  expect(screen.queryByText("Stale Provider")).toBeNull();
+  expect(screen.queryByText("stale-model")).toBeNull();
+});

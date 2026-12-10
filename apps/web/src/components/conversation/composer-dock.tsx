@@ -654,7 +654,6 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
                 agentModeChipPlaceholder={composerAgentModeChipPlaceholder}
                 localFileAttachments={composerLocalFileAttachments}
                 models={runtime.pickerModels}
-                catalogHints={runtime.pickerCatalogHints}
                 providers={runtime.pickerProviders}
                 providerCatalog={runtime.pickerProviderCatalog}
                 activeModel={snapshot?.config.activeModel ?? runtime.settings.activeModel}

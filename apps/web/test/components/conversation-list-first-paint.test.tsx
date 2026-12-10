@@ -61,7 +61,6 @@ const listProps = {
   messageRewindComposerEnabled: false,
   rewindRichInputRef: { current: null },
   models: [],
-  catalogHints: undefined,
   activeModel: { providerId: "test", name: "test-model" },
   agentMode: "agent",
   onOpenSubagentViewer: undefined,

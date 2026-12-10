@@ -15,7 +15,6 @@ import {
 } from "@spiritagent/ui/model-picker";
 import {
   buildNeutralPickerModels,
-  toNeutralCatalogHints,
   toProviderEntryMetas,
   toProviderPickerCatalogRows,
 } from "@/lib/provider-model-profiles";
@@ -1050,8 +1049,21 @@ export function useDesktopRuntime() {
       try {
         const locale = request?.locale ?? i18n.resolvedLanguage ?? i18n.language;
         const next = await api.bootstrap({ ...request, locale });
+        const fetchSeq = ++providerFetchSeqRef.current;
+        const [catalogResult, instancesResult] = await Promise.all([
+          api.providerListCatalog?.({ locale }).catch(() => null) ?? Promise.resolve(null),
+          api.providerListInstances?.({ locale }).catch(() => null) ?? Promise.resolve(null),
+        ]);
         if (isRemoteWebHostClient(api.kind)) {
           syncWebViewingSessionId(next.activeSession?.sessionId);
+        }
+        if (fetchSeq === providerFetchSeqRef.current) {
+          if (catalogResult?.items) {
+            setProviderCatalog(catalogResult.items);
+          }
+          if (instancesResult?.instances) {
+            setProviderInstances(instancesResult.instances);
+          }
         }
         applySnapshot(next);
         restoreSessionUi(next);
@@ -1868,7 +1880,7 @@ export function useDesktopRuntime() {
     const models = (snapshot?.config.models ?? [])
       .map(
         (model) =>
-          `${model.providerId}/${model.name}:${model.effort ?? model.reasoningEffort ?? ""}:${model.reasoningMode ?? ""}:${model.thinkingEnabled ?? ""}:${model.serviceTier ?? ""}`,
+          `${model.providerId}/${model.name}:${model.effort ?? ""}:${model.reasoningMode ?? ""}:${model.thinkingEnabled ?? ""}:${model.serviceTier ?? ""}`,
       )
       .join("|");
     return `${providers}#${models}`;
@@ -2648,20 +2660,16 @@ export function useDesktopRuntime() {
   }, [api, bootstrap, saveSettingsPatch, snapshot]);
 
   const pickerModels = useMemo(
-    () => buildNeutralPickerModels(providerInstances, snapshot?.config.models),
-    [providerInstances, snapshot?.config.models],
+    () => buildNeutralPickerModels(providerInstances),
+    [providerInstances],
   );
   const pickerProviders = useMemo(
-    () => toProviderEntryMetas(providerInstances, snapshot?.config.providers, providerCatalog),
-    [providerCatalog, providerInstances, snapshot?.config.providers],
+    () => toProviderEntryMetas(providerInstances, providerCatalog),
+    [providerCatalog, providerInstances],
   );
   const pickerProviderCatalog = useMemo(
     () => toProviderPickerCatalogRows(providerCatalog),
     [providerCatalog],
-  );
-  const pickerCatalogHints = useMemo(
-    () => toNeutralCatalogHints(snapshot?.config.modelCatalogHints),
-    [snapshot?.config.modelCatalogHints],
   );
 
   const updateModelKnob = useCallback(
@@ -2680,98 +2688,52 @@ export function useDesktopRuntime() {
 
       const inspectedInstance = providerInstances.find((inst) => inst.id === modelRef.providerId);
       const inspectedModel = inspectedInstance?.models.find((m) => m.name === modelRef.name);
-      if (inspectedInstance && inspectedModel && api.providerModelsUpdate) {
-        try {
-          const nextSelection = { ...inspectedModel.selection };
-          if ("effort" in patch) {
-            if (patch.effort === undefined || patch.effort === "default") {
-              delete nextSelection.effort;
-            } else {
-              nextSelection.effort = patch.effort;
-            }
-          }
-          if ("mode" in patch) {
-            if (patch.mode === undefined) {
-              delete nextSelection.mode;
-            } else {
-              nextSelection.mode = patch.mode;
-            }
-          }
-          if ("thinkingEnabled" in patch) {
-            if (patch.thinkingEnabled === undefined) {
-              delete nextSelection.thinkingEnabled;
-            } else {
-              nextSelection.thinkingEnabled = patch.thinkingEnabled;
-            }
-          }
-          if ("serviceTier" in patch) {
-            if (patch.serviceTier === null || patch.serviceTier === undefined) {
-              delete nextSelection.serviceTier;
-            } else {
-              nextSelection.serviceTier = patch.serviceTier;
-            }
-          }
-          await api.providerModelsUpdate({
-            instanceId: inspectedInstance.id,
-            model: nextSelection,
-          });
-          await refreshProviders();
-          const nextSnap = await api.poll().catch(() => null);
-          if (nextSnap) {
-            applySnapshot(nextSnap);
-          }
-          setRuntimeError("");
-          return true;
-        } catch (error) {
-          setRuntimeError(describeError(error));
-          return false;
-        }
-      }
-
-      const model = snapshot.config.models.find((item) => modelRefsEqual(item.ref, modelRef));
-      if (!model) {
+      if (!inspectedInstance || !inspectedModel || !api.providerModelsUpdate) {
         return false;
       }
 
-      const previousSettings = settingsRef.current;
-      const next = {
-        ...previousSettings,
-        activeModel: modelRef,
-        apiBase: model.apiBase,
-      };
-      settingsRef.current = next;
-      setSettings(next);
-
       try {
-        const res = await api.updateConfig({
-          ...updateConfigFromSettingsForm(next, {
-            enabled: next.webHostEnabled,
-            host: next.webHostHost,
-            port: next.webHostPort,
-          }),
-          ...(patch.effort !== undefined
-            ? {
-                effort: patch.effort as UpdateConfigRequest["effort"],
-                reasoningEffort: patch.effort,
-              }
-            : {}),
-          ...(patch.mode !== undefined
-            ? { reasoningMode: patch.mode as UpdateConfigRequest["reasoningMode"] }
-            : {}),
-          ...(patch.thinkingEnabled !== undefined
-            ? { thinkingEnabled: patch.thinkingEnabled }
-            : {}),
-          ...(patch.serviceTier !== undefined
-            ? { serviceTier: patch.serviceTier as UpdateConfigRequest["serviceTier"] }
-            : {}),
+        const nextSelection = { ...inspectedModel.selection };
+        if ("effort" in patch) {
+          if (patch.effort === undefined || patch.effort === "default") {
+            delete nextSelection.effort;
+          } else {
+            nextSelection.effort = patch.effort;
+          }
+        }
+        if ("mode" in patch) {
+          if (patch.mode === undefined) {
+            delete nextSelection.mode;
+          } else {
+            nextSelection.mode = patch.mode;
+          }
+        }
+        if ("thinkingEnabled" in patch) {
+          if (patch.thinkingEnabled === undefined) {
+            delete nextSelection.thinkingEnabled;
+          } else {
+            nextSelection.thinkingEnabled = patch.thinkingEnabled;
+          }
+        }
+        if ("serviceTier" in patch) {
+          if (patch.serviceTier === null || patch.serviceTier === undefined) {
+            delete nextSelection.serviceTier;
+          } else {
+            nextSelection.serviceTier = patch.serviceTier;
+          }
+        }
+        await api.providerModelsUpdate({
+          instanceId: inspectedInstance.id,
+          model: nextSelection,
         });
-        applySnapshot(res);
+        await refreshProviders();
+        const nextSnap = await api.poll().catch(() => null);
+        if (nextSnap) {
+          applySnapshot(nextSnap);
+        }
         setRuntimeError("");
-        setSettings((current) => ({ ...current, apiKey: "" }));
         return true;
       } catch (error) {
-        settingsRef.current = previousSettings;
-        setSettings(previousSettings);
         setRuntimeError(describeError(error));
         return false;
       }
@@ -4312,7 +4274,6 @@ export function useDesktopRuntime() {
     pickerModels,
     pickerProviders,
     pickerProviderCatalog,
-    pickerCatalogHints,
     summary,
     webHostPairingRequired,
     approvalGuidance,

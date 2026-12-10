@@ -6,14 +6,11 @@ import { useTranslation } from "react-i18next";
 
 import {
   ModelCatalogDetailPanel,
-  buildModelCatalogDetailMap,
   buildModelCatalogDisplayTitleMap,
   isModelProfileUnknown,
   modelCatalogHasDetailBody,
-  modelCatalogScopeEntryKey,
   modelDisplayTitleFromMap,
   modelRefsEqual,
-  type ModelCatalogEntry,
   type ModelRef,
 } from "@spiritagent/ui/model-picker";
 import {
@@ -72,11 +69,7 @@ import {
 } from "@/lib/desktop-typography";
 import { desktopModelPickerRuntime } from "@/lib/model-picker-runtime";
 import { runAfterRadixOverlayClose } from "@/lib/overlay-motion";
-import {
-  buildNeutralPickerModels,
-  contributionSelectionKey,
-  toNeutralCatalogHints,
-} from "@/lib/provider-model-profiles";
+import { buildNeutralPickerModels, contributionSelectionKey } from "@/lib/provider-model-profiles";
 import { cn } from "@/lib/utils";
 import type {
   ProviderContributionSummaryDto,
@@ -117,18 +110,16 @@ type ProviderCardItem = {
 
 function modelHasSettingsHoverDetail(
   model: SettingsModelProfile,
-  catalogEntry: ModelCatalogEntry | undefined,
   secondaryLanguageModel: ModelRef | undefined,
 ): boolean {
   return (
     (secondaryLanguageModel !== undefined &&
       modelRefsEqual(settingsModelRef(model), secondaryLanguageModel)) ||
-    catalogEntry !== undefined ||
     model.profile !== undefined ||
     model.delisted === true ||
-    isModelProfileUnknown(model, catalogEntry) ||
+    isModelProfileUnknown(model) ||
     (model.capabilities !== undefined && model.capabilities.length > 0) ||
-    modelCatalogHasDetailBody({ model, catalogEntry })
+    modelCatalogHasDetailBody({ model })
   );
 }
 
@@ -217,15 +208,15 @@ export function ModelsSettingsPanel({
 
   const allModels = useMemo<SettingsModelProfile[]>(
     () =>
-      buildNeutralPickerModels(providerInstances, snapshot?.config.models, {
+      buildNeutralPickerModels(providerInstances, {
         includeUnavailable: true,
       }),
-    [providerInstances, snapshot?.config.models],
+    [providerInstances],
   );
 
-  const providerCards = useMemo<ProviderCardItem[]>(() => {
-    if (providerInstances.length > 0) {
-      return providerInstances.map((instance: ProviderInspectedInstanceDto) => {
+  const providerCards = useMemo<ProviderCardItem[]>(
+    () =>
+      providerInstances.map((instance: ProviderInspectedInstanceDto) => {
         const contribution =
           instance.contribution ??
           catalogByExtensionAndProvider.get(`${instance.extensionId}::${instance.provider}`) ??
@@ -244,31 +235,9 @@ export function ModelsSettingsPanel({
           ...(contribution ? { contribution } : {}),
           models: instanceModels,
         };
-      });
-    }
-
-    const legacyProviders = snapshot?.config.providers ?? [];
-    return legacyProviders.map((entry) => {
-      const contribution = catalogByProviderId.get(entry.id);
-      const displayLabel = entry.label?.trim() || contribution?.displayName || entry.id;
-      const entryModels = allModels.filter((model) => model.providerId === entry.id);
-      return {
-        id: entry.id,
-        displayLabel,
-        ...(contribution?.iconDataUrl ? { iconDataUrl: contribution.iconDataUrl } : {}),
-        iconMonochrome: contribution?.iconMonochrome ?? false,
-        status: "ready",
-        ...(contribution ? { contribution } : {}),
-        models: entryModels,
-      };
-    });
-  }, [
-    allModels,
-    catalogByExtensionAndProvider,
-    catalogByProviderId,
-    providerInstances,
-    snapshot?.config.providers,
-  ]);
+      }),
+    [allModels, catalogByExtensionAndProvider, catalogByProviderId, providerInstances],
+  );
 
   const activeModel = resolveEffectiveModelRef(settings.activeModel, snapshot?.config.activeModel);
   const imageGenerationModel =
@@ -335,18 +304,9 @@ export function ModelsSettingsPanel({
           modelRefsEqual(modelDefaultsDialogRef, videoGenerationModel)) ||
       modelDefaultAssignments.secondaryLanguageModel !== isModelDefaultsDialogModelSecondary);
 
-  const neutralCatalogHints = useMemo(
-    () => toNeutralCatalogHints(snapshot?.config.modelCatalogHints),
-    [snapshot?.config.modelCatalogHints],
-  );
-  const catalogDetailByModelName = useMemo(
-    () => buildModelCatalogDetailMap(allModels, neutralCatalogHints),
-    [allModels, neutralCatalogHints],
-  );
   const displayTitleByModelName = useMemo(
-    () =>
-      buildModelCatalogDisplayTitleMap(desktopModelPickerRuntime, allModels, neutralCatalogHints),
-    [allModels, neutralCatalogHints],
+    () => buildModelCatalogDisplayTitleMap(desktopModelPickerRuntime, allModels, undefined),
+    [allModels],
   );
 
   const openProviderPicker = () => {
@@ -386,19 +346,6 @@ export function ModelsSettingsPanel({
         instanceId: existingInstance.id,
         config: providerConfigById.get(existingInstance.id),
         ...(existingInstance.label ? { label: existingInstance.label } : {}),
-      });
-      return;
-    }
-    const existingCard = providerCards.find(
-      (card) =>
-        card.contribution &&
-        contributionSelectionKey(card.contribution) === contributionSelectionKey(contribution),
-    );
-    if (existingCard) {
-      startConnect(contribution, {
-        instanceId: existingCard.id,
-        config: providerConfigById.get(existingCard.id),
-        label: existingCard.displayLabel,
       });
       return;
     }
@@ -737,11 +684,7 @@ export function ModelsSettingsPanel({
                     ) : null}
                   </div>
                 ) : card.models.some((model) =>
-                    modelHasSettingsHoverDetail(
-                      model,
-                      catalogDetailByModelName.get(modelCatalogScopeEntryKey(model)),
-                      secondaryLanguageModel,
-                    ),
+                    modelHasSettingsHoverDetail(model, secondaryLanguageModel),
                   ) ? (
                   <Tooltip<SettingsModelProfile>
                     getItemId={(model) => modelRefKey(settingsModelRef(model))}
@@ -767,7 +710,6 @@ export function ModelsSettingsPanel({
                           );
                           const hasHoverDetail = modelHasSettingsHoverDetail(
                             model,
-                            catalogDetailByModelName.get(modelCatalogScopeEntryKey(model)),
                             secondaryLanguageModel,
                           );
                           if (!hasHoverDetail) {
@@ -805,21 +747,12 @@ export function ModelsSettingsPanel({
                     >
                       {(activeRow) => {
                         const row = activeRow as SettingsModelProfile | null;
-                        if (!row) {
-                          return null;
-                        }
-                        const catalogEntry = catalogDetailByModelName.get(
-                          modelCatalogScopeEntryKey(row),
-                        );
-                        if (
-                          !modelHasSettingsHoverDetail(row, catalogEntry, secondaryLanguageModel)
-                        ) {
+                        if (!row || !modelHasSettingsHoverDetail(row, secondaryLanguageModel)) {
                           return null;
                         }
                         return (
                           <ModelCatalogDetailPanel
                             model={row}
-                            catalogEntry={catalogEntry}
                             providerLabel={card.displayLabel}
                             additionalBadges={
                               secondaryLanguageModel !== undefined &&

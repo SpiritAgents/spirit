@@ -944,7 +944,6 @@ export function ConversationView({
                           messageRewindComposerEnabled={list.messageRewindComposerEnabled}
                           rewindRichInputRef={list.rewindRichInputRef}
                           models={list.runtime.pickerModels}
-                          catalogHints={list.runtime.pickerCatalogHints}
                           providers={list.runtime.pickerProviders}
                           providerCatalog={list.runtime.pickerProviderCatalog}
                           activeModel={

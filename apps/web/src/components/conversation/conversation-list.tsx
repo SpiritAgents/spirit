@@ -115,7 +115,6 @@ export type ConversationListProps = {
   messageRewindComposerEnabled: boolean;
   rewindRichInputRef: RefObject<ComposerRichInputHandle | null>;
   models: readonly import("@spiritagent/ui/model-picker").ModelPickerModelProfile[];
-  catalogHints: readonly import("@spiritagent/ui/model-picker").ModelCatalogHint[] | undefined;
   providers?: readonly import("@spiritagent/ui/model-picker").ProviderEntryMeta[];
   providerCatalog?: readonly import("@spiritagent/ui/model-picker").ProviderPickerCatalogRow[];
   activeModel: ModelRef;
@@ -166,7 +165,6 @@ export function ConversationList({
   messageRewindComposerEnabled,
   rewindRichInputRef,
   models,
-  catalogHints,
   providers,
   providerCatalog,
   activeModel,
@@ -776,7 +774,6 @@ export function ConversationList({
         canPickLocalFile={runtime.hostKind === "electron"}
         rewindBusy={runtime.busyAction === "rewind"}
         models={rewindSelected ? models : EMPTY_MODELS}
-        catalogHints={rewindSelected ? catalogHints : undefined}
         providers={rewindSelected ? providers : undefined}
         providerCatalog={rewindSelected ? providerCatalog : undefined}
         activeModel={rewindSelected ? activeModel : EMPTY_ACTIVE_MODEL}

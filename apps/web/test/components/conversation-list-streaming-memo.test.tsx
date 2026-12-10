@@ -144,7 +144,6 @@ function createStableHarness() {
       messageRewindComposerEnabled: true,
       rewindRichInputRef,
       models: [],
-      catalogHints: undefined,
       providerCatalog: [],
       activeModel: { providerId: "test", name: "model-a" } satisfies ModelRef,
       agentMode: "agent",
@@ -190,13 +189,12 @@ test("streaming deltas do not invalidate memo(MessageCard) on unchanged historic
 
   for (let delta = 1; delta <= 5; delta += 1) {
     // Pass fresh JSON-parsed config objects on every poll snapshot (models, providerCatalog,
-    // catalogHints, activeModel) to mirror real IPC polling.
+    // activeModel) to mirror real IPC polling.
     rerender(
       <ScrollArea>
         <ConversationList
           {...buildProps([...history, { ...initialTail, content: `Streaming ${delta}` }], {
             models: [],
-            catalogHints: [],
             providerCatalog: [],
             activeModel: { providerId: "test", name: "model-a" },
           })}

@@ -6,7 +6,6 @@ import { AutomationHistoryTable } from "@/components/automation-history-table";
 import { AutomationSettingsPanel } from "@/components/automation-settings-panel";
 import type { AutomationTriggerRuntime } from "@/components/automation-trigger-menu";
 import type {
-  ModelCatalogHint,
   ModelPickerModelProfile,
   ProviderEntryMeta,
   ProviderPickerCatalogRow,
@@ -30,7 +29,6 @@ type AutomationDetailViewProps = {
   pickerModels?: readonly ModelPickerModelProfile[];
   pickerProviders?: readonly ProviderEntryMeta[];
   pickerProviderCatalog?: readonly ProviderPickerCatalogRow[];
-  pickerCatalogHints?: readonly ModelCatalogHint[];
   onBack(): void;
   onOpenSession(sessionId: string): void;
   getAutomation(automationId: string): Promise<DesktopAutomationDetail | undefined>;
@@ -104,7 +102,6 @@ export function AutomationDetailView({
   pickerModels,
   pickerProviders,
   pickerProviderCatalog,
-  pickerCatalogHints,
   onBack,
   onOpenSession,
   getAutomation,
@@ -205,7 +202,6 @@ export function AutomationDetailView({
                 pickerModels={pickerModels}
                 pickerProviders={pickerProviders}
                 pickerProviderCatalog={pickerProviderCatalog}
-                pickerCatalogHints={pickerCatalogHints}
                 disabled={settingsDisabled}
 
                 onAddWorkspace={onAddWorkspace}
