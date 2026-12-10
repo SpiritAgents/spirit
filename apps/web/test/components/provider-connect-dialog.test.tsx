@@ -11,8 +11,10 @@ if (typeof globalThis.ResizeObserver === "undefined") {
 import "./setup";
 
 import { StrictMode } from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, expect, test, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+
+import i18n from "@/lib/i18n";
 
 const { openExtensionViewMock } = vi.hoisted(() => ({
   openExtensionViewMock: vi.fn(),
@@ -30,6 +32,13 @@ import type { ProviderContributionSummaryDto } from "@/types";
 
 beforeEach(() => {
   openExtensionViewMock.mockReset();
+});
+
+afterEach(async () => {
+  cleanup();
+  if (i18n.language !== "en-US") {
+    await i18n.changeLanguage("en-US");
+  }
 });
 
 function makeContribution(
@@ -701,4 +710,111 @@ test("manual model form validates Context length with a positive-integer error",
 
   expect(screen.getByRole("alert").textContent).toBe("Context length must be a positive integer.");
   expect(props.onProviderModelsAdd).not.toHaveBeenCalled();
+});
+
+test("open-url without custom message renders localized waiting copy in non-English locales", async () => {
+  await i18n.changeLanguage("zh-Hans-CN");
+  const onProviderAuthBegin = vi.fn().mockResolvedValue({
+    sessionId: "auth-zh-wait",
+    instanceId: "oauth-inst",
+    status: "running",
+    step: {
+      type: "open-url",
+      url: "https://auth.example/authorize?state=zh",
+      requiresLoopback: false,
+    },
+  });
+  const onProviderAuthPoll = vi.fn().mockReturnValue(new Promise(() => {}));
+
+  const contribution = makeContribution({
+    providerId: "oauth-provider",
+    displayName: "OAuth Cloud",
+    connectForm: { fields: [] },
+    authorization: "oauth",
+  });
+
+  renderDialog(contribution, { onProviderAuthBegin, onProviderAuthPoll });
+
+  await waitFor(() => expect(screen.getByRole("button", { name: "打开授权页面" })).toBeTruthy());
+  expect(screen.getByText("正在等待授权…")).toBeTruthy();
+});
+
+test("localizes neutral authorization error codes and falls back to raw message for unknown codes", async () => {
+  await i18n.changeLanguage("zh-Hans-CN");
+
+  const cases: Array<{ code?: string; message: string; expected: string }> = [
+    {
+      code: "timeout",
+      message: "Raw English timeout",
+      expected: "授权已超时，请重试。",
+    },
+    {
+      code: "cancelled",
+      message: "Raw English cancelled",
+      expected: "授权已取消。",
+    },
+    {
+      code: "access_denied",
+      message: "Raw English declined",
+      expected: "授权已被拒绝。",
+    },
+    {
+      code: "scope_not_authorized",
+      message: "Raw English scope error",
+      expected: "未授予所需权限，请重新登录并允许访问。",
+    },
+    {
+      code: "invalid_client",
+      message: "Raw English client error",
+      expected: "无法验证客户端注册信息，请重新尝试连接。",
+    },
+    {
+      code: "loopback_unavailable",
+      message: "Raw English loopback error",
+      expected: "远程访问时无法使用本地回环回调授权。请在本机连接或改用其他认证方式。",
+    },
+    {
+      code: "custom_unknown_code",
+      message: "Upstream diagnostic detail.",
+      expected: "Upstream diagnostic detail.",
+    },
+  ];
+
+  const contribution = makeContribution({
+    providerId: "oauth-provider",
+    displayName: "OAuth Cloud",
+    connectForm: { fields: [] },
+    authorization: "oauth",
+  });
+
+  for (const testCase of cases) {
+    const onProviderAuthBegin = vi.fn().mockResolvedValue({
+      sessionId: `auth-${testCase.code ?? "none"}`,
+      instanceId: "oauth-inst",
+      status: "failed",
+      step: {
+        type: "failed",
+        ...(testCase.code ? { code: testCase.code } : {}),
+        message: testCase.message,
+      },
+    });
+
+    const { unmount } = render(
+      <ProviderConnectDialog
+        contribution={contribution}
+        open={true}
+        onOpenChange={vi.fn()}
+        onProviderConnect={vi.fn()}
+        onProviderModelsRefresh={vi.fn()}
+        onProviderModelsAdd={vi.fn()}
+        onProviderAuthBegin={onProviderAuthBegin}
+        onProviderAuthPoll={vi.fn()}
+        onProviderAuthCancel={vi.fn().mockResolvedValue({ ok: true })}
+        onOpenExternalUrl={vi.fn().mockResolvedValue(undefined)}
+      />,
+    );
+
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe(testCase.expected));
+    unmount();
+  }
 });

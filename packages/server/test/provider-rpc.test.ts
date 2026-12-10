@@ -183,6 +183,22 @@ export function activate() {
             };
             return;
           }
+          if (ctx.config?.flow === "failed") {
+            yield {
+              type: "failed",
+              code: "  scope_not_authorized  ",
+              message: "Upstream scope rejected.",
+            };
+            return;
+          }
+          if (ctx.config?.flow === "failed-blank-code") {
+            yield {
+              type: "failed",
+              code: "   ",
+              message: "Upstream error without code.",
+            };
+            return;
+          }
           if (ctx.config?.flow === "hang") {
             yield {
               type: "device-code",
@@ -488,6 +504,39 @@ describe("daemon provider.* RPC suite", () => {
       "plaintext secrets must never cross RPC",
     );
     assert.deepEqual(authPoll.configPatch, { endpoint: "https://studio.invalid/v2" });
+
+    // 4b. provider.auth.begin forwards trimmed neutral code on failed steps and omits blank codes.
+    const failedAuth = await client.call<{
+      status: string;
+      step?: { type: string; code?: string; message?: string };
+    }>(PROVIDER_AUTH_BEGIN, {
+      extensionId: "built-in/studio-provider",
+      providerId: "studio",
+      config: { flow: "failed" },
+      loopbackAvailable: false,
+    });
+    assert.equal(failedAuth.status, "failed");
+    assert.deepEqual(failedAuth.step, {
+      type: "failed",
+      code: "scope_not_authorized",
+      message: "Upstream scope rejected.",
+    });
+
+    const failedBlankCodeAuth = await client.call<{
+      status: string;
+      step?: Record<string, unknown>;
+    }>(PROVIDER_AUTH_BEGIN, {
+      extensionId: "built-in/studio-provider",
+      providerId: "studio",
+      config: { flow: "failed-blank-code" },
+      loopbackAvailable: false,
+    });
+    assert.equal(failedBlankCodeAuth.status, "failed");
+    assert.deepEqual(failedBlankCodeAuth.step, {
+      type: "failed",
+      message: "Upstream error without code.",
+    });
+    assert.equal("code" in (failedBlankCodeAuth.step ?? {}), false);
 
     // 5. provider.auth.cancel aborts a running auth session cleanly.
     const hangBegin = await client.call<{ sessionId: string }>(PROVIDER_AUTH_BEGIN, {

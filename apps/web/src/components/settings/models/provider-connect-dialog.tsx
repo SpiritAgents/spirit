@@ -74,6 +74,30 @@ type ConnectDialogError =
 
 type ConnectAuthStepState = ProviderAuthorizationStepDto | { type: "failed"; messageKey: string };
 
+const PROVIDER_AUTH_ERROR_KEY_BY_CODE: Readonly<Record<string, string>> = {
+  timeout: "settings.providerAuthErrorTimeout",
+  cancelled: "settings.providerAuthErrorCancelled",
+  access_denied: "settings.providerAuthErrorDenied",
+  scope_not_authorized: "settings.providerAuthErrorScopeNotAuthorized",
+  invalid_client: "settings.providerAuthErrorInvalidClient",
+  loopback_unavailable: "settings.providerAuthLoopbackUnavailable",
+};
+
+function resolveAuthFailedMessage(
+  step: Extract<ConnectAuthStepState, { type: "failed" }>,
+  t: (key: string) => string,
+): string {
+  if ("messageKey" in step) {
+    return t(step.messageKey);
+  }
+  const normalizedCode = step.code?.trim();
+  const mappedKey = normalizedCode ? PROVIDER_AUTH_ERROR_KEY_BY_CODE[normalizedCode] : undefined;
+  if (mappedKey) {
+    return t(mappedKey);
+  }
+  return step.message.trim() || t("settings.providerAuthFailed");
+}
+
 export type ProviderConnectDialogProps = {
   /** Provider contribution summary from Daemon `provider.listCatalog` (zero vendor branches). */
   contribution: ProviderContributionSummaryDto;
@@ -481,7 +505,13 @@ export function ProviderConnectDialog({
             authSessionIdRef.current = null;
             setAuthRunning(false);
             if (current.step?.type === "failed") {
-              setAuthStep({ type: "failed", message: current.step.message });
+              setAuthStep({
+                type: "failed",
+                message: current.step.message,
+                ...(current.step.code ? { code: current.step.code } : {}),
+              });
+            } else if (current.status === "cancelled") {
+              setAuthStep({ type: "failed", messageKey: "settings.providerAuthErrorCancelled" });
             } else {
               setAuthStep({ type: "failed", messageKey: "settings.providerAuthFailed" });
             }
@@ -1099,7 +1129,7 @@ export function ProviderConnectDialog({
                 </div>
               ) : authStep?.type === "failed" ? (
                 <p role="alert" className="text-xs leading-5 text-destructive">
-                  {"messageKey" in authStep ? t(authStep.messageKey) : authStep.message}
+                  {resolveAuthFailedMessage(authStep, t)}
                 </p>
               ) : (
                 <div className="flex items-center gap-2 text-muted-foreground">

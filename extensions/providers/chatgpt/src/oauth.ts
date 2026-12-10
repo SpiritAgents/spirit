@@ -334,13 +334,21 @@ export async function listenForChatGptAuthorizationCallback(input: {
       else reject(outcome.error);
     };
 
-    const abort = () =>
+    const abort = () => {
+      const reason = input.signal.reason;
+      const isTimeout = reason instanceof Error && reason.name === "TimeoutError";
       finish({
         ok: false,
-        error: new ChatGptOAuthError("ChatGPT authorization was cancelled.", {
-          code: "cancelled",
-        }),
+        error: new ChatGptOAuthError(
+          isTimeout
+            ? "ChatGPT authorization timed out. Try again."
+            : "ChatGPT authorization was cancelled.",
+          {
+            code: isTimeout ? "timeout" : "cancelled",
+          },
+        ),
       });
+    };
     forceClose = abort;
     input.signal.addEventListener("abort", abort, { once: true });
     if (input.signal.aborted) {
@@ -1127,6 +1135,47 @@ export function createChatGptCredentialManager(options: {
   };
 }
 
+function normalizeAuthorizationErrorCode(code: string): string {
+  if (code === "chatpass_v2_scope_not_authorized") {
+    return "scope_not_authorized";
+  }
+  return code;
+}
+
+function resolveAuthorizationFailure(
+  error: unknown,
+  signals: { timedOut: boolean; cancelled: boolean },
+): { code: string; message: string } {
+  if (signals.timedOut && !signals.cancelled) {
+    return {
+      code: "timeout",
+      message: "ChatGPT authorization timed out. Try again.",
+    };
+  }
+  if (signals.cancelled) {
+    return {
+      code: "cancelled",
+      message: "ChatGPT authorization was cancelled.",
+    };
+  }
+  if (error instanceof ChatGptOAuthError && error.code) {
+    return {
+      code: normalizeAuthorizationErrorCode(error.code),
+      message: error.message,
+    };
+  }
+  if (error instanceof Error && error.name === "TimeoutError") {
+    return {
+      code: "timeout",
+      message: "ChatGPT authorization timed out. Try again.",
+    };
+  }
+  return {
+    code: "authorization_failed",
+    message: error instanceof Error ? error.message : String(error),
+  };
+}
+
 /**
  * Headless provider-instance OAuth generator for `ProviderImplementation.authorize(ctx)`.
  * Yields `open-url` with `requiresLoopback: true`, waits for the loopback callback, verifies
@@ -1134,6 +1183,7 @@ export function createChatGptCredentialManager(options: {
  */
 export async function* runChatGptAuthorization(
   ctx: ProviderAuthorizationContext,
+  options?: { timeoutMs?: number },
 ): AsyncIterable<AuthorizationStep> {
   if (!ctx.loopbackAvailable) {
     yield {
@@ -1150,7 +1200,9 @@ export async function* runChatGptAuthorization(
   const extAgentHostId =
     existing?.extAgentHostId ?? (await getOrCreateChatGptExtAgentHostId(ctx.dataDir));
 
-  const timeoutSignal = AbortSignal.timeout(CHATGPT_OAUTH_AUTHORIZATION_TIMEOUT_MS);
+  const timeoutSignal = AbortSignal.timeout(
+    options?.timeoutMs ?? CHATGPT_OAUTH_AUTHORIZATION_TIMEOUT_MS,
+  );
   const combinedSignal = AbortSignal.any([ctx.signal, timeoutSignal]);
 
   let listener:
@@ -1167,6 +1219,9 @@ export async function* runChatGptAuthorization(
       ...(existing?.clientId ? { expectedClientId: existing.clientId } : {}),
       signal: combinedSignal,
     });
+    // Mark listener.result as handled before yielding `open-url` so an early callback error,
+    // timeout, or abort while the generator is paused never triggers Node's unhandledRejection.
+    listener.result.catch(() => undefined);
 
     const url = buildChatGptAuthorizationUrl({
       redirectUri: listener.redirectUri,
@@ -1183,7 +1238,6 @@ export async function* runChatGptAuthorization(
       type: "open-url",
       url,
       requiresLoopback: true,
-      message: "Finish signing in to ChatGPT in your browser.",
     };
 
     const callback = await listener.result;
@@ -1238,10 +1292,14 @@ export async function* runChatGptAuthorization(
     };
   } catch (error) {
     listener?.close();
+    const failure = resolveAuthorizationFailure(error, {
+      timedOut: timeoutSignal.aborted,
+      cancelled: ctx.signal.aborted,
+    });
     yield {
       type: "failed",
-      code: error instanceof ChatGptOAuthError && error.code ? error.code : "authorization_failed",
-      message: error instanceof Error ? error.message : String(error),
+      code: failure.code,
+      message: failure.message,
     };
   }
 }

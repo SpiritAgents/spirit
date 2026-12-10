@@ -15,7 +15,11 @@ import type {
 } from "@spiritagent/provider";
 
 import { activate, CHATGPT_PROVIDER_ID } from "./extension.js";
-import { CHATGPT_PLAN_USAGE_SCOPE, setChatGptOAuthEndpointsForTests } from "./oauth.js";
+import {
+  CHATGPT_PLAN_USAGE_SCOPE,
+  runChatGptAuthorization,
+  setChatGptOAuthEndpointsForTests,
+} from "./oauth.js";
 import { patchStatelessStreamingResponsesBody } from "./stateless-streaming-fetch.js";
 
 function signRs256Jwt(
@@ -267,6 +271,7 @@ describe("chatgpt provider extension", () => {
       steps.push(step);
       if (step.type === "open-url") {
         assert.equal(step.requiresLoopback, true);
+        assert.equal(step.message, undefined);
         const parsed = new URL(step.url);
         lastNonce = parsed.searchParams.get("nonce") ?? "";
         const redirectUri = parsed.searchParams.get("redirect_uri")!;
@@ -343,6 +348,152 @@ describe("chatgpt provider extension", () => {
       /already used/i,
     );
     assert.equal(credStore.store.oauth, undefined);
+  });
+
+  it("emits neutral failure codes for timeout, cancellation, access denial, and missing plan scope", async () => {
+    const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+    const jwk = {
+      ...(publicKey.export({ format: "jwk" }) as Record<string, unknown>),
+      kid: "k-scope",
+      use: "sig",
+    };
+
+    let lastNonce = "";
+    let authOrigin = "";
+
+    const server = createServer(async (req, res) => {
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(Buffer.from(chunk));
+
+      if (req.url === "/.well-known/jwks.json") {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ keys: [jwk] }));
+        return;
+      }
+
+      if (req.url === "/oauth/token" && req.method === "POST") {
+        const idToken = signRs256Jwt(
+          {
+            iss: authOrigin,
+            aud: "issued-client-scope",
+            sub: "user-sub-scope",
+            email: "scope@example.com",
+            nonce: lastNonce,
+            exp: Math.floor(Date.now() / 1000) + 3600,
+          },
+          privateKey,
+          "k-scope",
+        );
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(
+          JSON.stringify({
+            access_token: "at-no-plan",
+            refresh_token: "rt-no-plan",
+            id_token: idToken,
+            expires_in: 3600,
+            scope: "openid email offline_access",
+          }),
+        );
+        return;
+      }
+
+      res.writeHead(404);
+      res.end();
+    });
+    servers.push(server);
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as AddressInfo;
+    authOrigin = `http://127.0.0.1:${port}`;
+    setChatGptOAuthEndpointsForTests({
+      issuer: authOrigin,
+      authorizationUrl: `${authOrigin}/authorize`,
+      tokenUrl: `${authOrigin}/oauth/token`,
+      jwksUrl: `${authOrigin}/.well-known/jwks.json`,
+      resource: `${authOrigin}/v1`,
+    });
+
+    const dataDir = await mkdtemp(join(tmpdir(), "spirit-chatgpt-errcodes-"));
+    tempDirs.push(dataDir);
+    const makeCtx = (signal: AbortSignal): ProviderAuthorizationContext => ({
+      instanceId: "chatgpt",
+      config: {},
+      credentials: createCredStore().accessor,
+      fetch: globalThis.fetch,
+      log: { debug() {}, info() {}, warn() {}, error() {} },
+      loopbackAvailable: true,
+      dataDir,
+      signal,
+    });
+
+    // 1. Missing plan usage scope normalizes chatpass_v2_scope_not_authorized -> scope_not_authorized.
+    const scopeSteps: AuthorizationStep[] = [];
+    for await (const step of runChatGptAuthorization(makeCtx(new AbortController().signal))) {
+      scopeSteps.push(step);
+      if (step.type === "open-url") {
+        assert.equal(step.message, undefined);
+        const parsed = new URL(step.url);
+        lastNonce = parsed.searchParams.get("nonce") ?? "";
+        const redirectUri = parsed.searchParams.get("redirect_uri")!;
+        const state = parsed.searchParams.get("state")!;
+        const cbRes = await fetch(
+          `${redirectUri}?code=code-noscope&state=${encodeURIComponent(state)}&client_id=issued-client-scope`,
+        );
+        assert.equal(cbRes.status, 200);
+      }
+    }
+    const scopeFailed = scopeSteps.at(-1);
+    assert.equal(scopeFailed?.type, "failed");
+    if (scopeFailed?.type === "failed") {
+      assert.equal(scopeFailed.code, "scope_not_authorized");
+    }
+
+    // 2. Callback access_denied yields code: "access_denied".
+    const deniedSteps: AuthorizationStep[] = [];
+    for await (const step of runChatGptAuthorization(makeCtx(new AbortController().signal))) {
+      deniedSteps.push(step);
+      if (step.type === "open-url") {
+        const parsed = new URL(step.url);
+        const redirectUri = parsed.searchParams.get("redirect_uri")!;
+        const state = parsed.searchParams.get("state")!;
+        const cbRes = await fetch(
+          `${redirectUri}?error=access_denied&state=${encodeURIComponent(state)}`,
+        );
+        assert.equal(cbRes.status, 400);
+      }
+    }
+    const deniedFailed = deniedSteps.at(-1);
+    assert.equal(deniedFailed?.type, "failed");
+    if (deniedFailed?.type === "failed") {
+      assert.equal(deniedFailed.code, "access_denied");
+    }
+
+    // 3. Timeout yields code: "timeout".
+    const timeoutSteps: AuthorizationStep[] = [];
+    for await (const step of runChatGptAuthorization(makeCtx(new AbortController().signal), {
+      timeoutMs: 25,
+    })) {
+      timeoutSteps.push(step);
+    }
+    const timeoutFailed = timeoutSteps.at(-1);
+    assert.equal(timeoutFailed?.type, "failed");
+    if (timeoutFailed?.type === "failed") {
+      assert.equal(timeoutFailed.code, "timeout");
+    }
+
+    // 4. Caller abort yields code: "cancelled".
+    const abortController = new AbortController();
+    const cancelSteps: AuthorizationStep[] = [];
+    for await (const step of runChatGptAuthorization(makeCtx(abortController.signal))) {
+      cancelSteps.push(step);
+      if (step.type === "open-url") {
+        abortController.abort();
+      }
+    }
+    const cancelFailed = cancelSteps.at(-1);
+    assert.equal(cancelFailed?.type, "failed");
+    if (cancelFailed?.type === "failed") {
+      assert.equal(cancelFailed.code, "cancelled");
+    }
   });
 
   it("patches stateless-streaming Responses bodies and streams jsonSchema without max_output_tokens", async () => {

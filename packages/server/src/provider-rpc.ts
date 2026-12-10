@@ -218,6 +218,14 @@ function sanitizeAuthorizationStep(
       ...(step.configPatch !== undefined ? { configPatch: structuredClone(step.configPatch) } : {}),
     };
   }
+  if (step.type === "failed") {
+    const code = typeof step.code === "string" && step.code.trim() ? step.code.trim() : undefined;
+    return {
+      type: "failed",
+      message: step.message,
+      ...(code !== undefined ? { code } : {}),
+    };
+  }
   return structuredClone(step);
 }
 
