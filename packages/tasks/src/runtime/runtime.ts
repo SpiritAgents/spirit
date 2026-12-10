@@ -49,10 +49,11 @@ export interface TaskRunCoordinatorOptions {
   resolveByLabel: (label: string) => ResolvedTask | undefined;
 }
 
+type DependencyFailure = Extract<TaskRunOutcome, { status: "aborted" | "error" }>;
+type CompletedTaskRun = Extract<TaskRunOutcome, { status: "completed" }>;
 type DependencyResult =
   | { status: "finished"; exitCode: number; taskKey: string }
-  | { status: "aborted"; exitCode: number; failedTaskKey: string }
-  | { status: "error"; message: string };
+  | DependencyFailure;
 
 interface RunningEntry {
   task: ResolvedTask;
@@ -75,13 +76,7 @@ export class TaskRunCoordinator {
     if ("outcome" in acquired) {
       return acquired.outcome;
     }
-    const entry = this.createRunningEntry(task, acquired.instanceKey);
-    const dependencyFailure = await this.runDependencies(task);
-    if (dependencyFailure !== undefined) {
-      this.finishBeforeStart(entry, dependencyFailure);
-      return dependencyFailure;
-    }
-    return this.startAndAwait(task, entry);
+    return this.runAcquiredTask(task, acquired.instanceKey);
   }
 
   async terminateInstance(instanceKey: string): Promise<void> {
@@ -145,13 +140,7 @@ export class TaskRunCoordinator {
     }
   }
 
-  private async runDependencies(
-    task: ResolvedTask,
-  ): Promise<
-    | { status: "aborted"; exitCode: number; failedTaskKey: string }
-    | { status: "error"; message: string }
-    | undefined
-  > {
+  private async runDependencies(task: ResolvedTask): Promise<DependencyFailure | undefined> {
     if (task.dependsOn.length === 0) {
       return undefined;
     }
@@ -195,49 +184,47 @@ export class TaskRunCoordinator {
       // Unreachable: the caller checked activeCount synchronously before this acquire.
       return { status: "error", message: `Could not start an instance of "${task.label}".` };
     }
-    const entry = this.createRunningEntry(task, acquired.instanceKey);
-    const dependencyFailure = await this.runDependencies(task);
-    if (dependencyFailure !== undefined) {
-      this.finishBeforeStart(entry, dependencyFailure);
-      return dependencyFailure;
+    const outcome = await this.runAcquiredTask(task, acquired.instanceKey);
+    if (outcome.status === "completed") {
+      return { status: "finished", exitCode: outcome.exitCode, taskKey: task.key };
     }
-    const outcome = await this.startAndAwait(task, entry);
-    return { status: "finished", exitCode: outcome.exitCode, taskKey: task.key };
+    return outcome;
   }
 
-  private async startAndAwait(
+  private async runAcquiredTask(
     task: ResolvedTask,
-    entry: RunningEntry,
-  ): Promise<{
-    status: "completed";
-    exitCode: number;
-    exitIntent: TaskExitIntent;
-    terminalId: string;
-  }> {
-    const terminal = this.pool.claim(task.key, task.presentation.panel);
-    const invocation = buildTaskInvocation(task, this.options.defaultShell);
-    const handle = await this.options.host.startProcess({
-      task,
-      instanceKey: entry.instanceKey,
-      invocation,
-      launchIntent: computeLaunchIntent(task.presentation),
-      terminal,
-    });
-    entry.handle = handle;
-    const exitCode = await this.options.host.waitForExit(handle);
-    this.runningByInstanceKey.delete(entry.instanceKey);
-    this.instances.release(entry.instanceKey);
-    const exitIntent = computeExitIntent(task.presentation, exitCode, task.isBackground);
-    if (!entry.abandoned) {
-      // The host owns closing the tab; the coordinator only keeps the pool consistent.
-      if (exitIntent.closeTab) {
-        this.pool.remove(handle.terminalId);
-      } else {
+    instanceKey: string,
+  ): Promise<CompletedTaskRun | DependencyFailure> {
+    const entry = this.createRunningEntry(task, instanceKey);
+    let exitCode = 1;
+    try {
+      const failure = await this.runDependencies(task);
+      if (failure !== undefined) {
+        exitCode = failure.status === "aborted" ? failure.exitCode : 1;
+        return failure;
+      }
+
+      const terminal = this.pool.claim(task.key, task.presentation.panel);
+      const invocation = buildTaskInvocation(task, this.options.defaultShell);
+      const handle = await this.options.host.startProcess({
+        task,
+        instanceKey,
+        invocation,
+        launchIntent: computeLaunchIntent(task.presentation),
+        terminal,
+      });
+      entry.handle = handle;
+      exitCode = await this.options.host.waitForExit(handle);
+      const exitIntent = computeExitIntent(task.presentation, exitCode, task.isBackground);
+      // The host owns closing the tab. Only offer live tabs for reuse.
+      if (!entry.abandoned && !exitIntent.closeTab) {
         this.pool.offerIdle(task.key, handle.terminalId);
       }
+      return { status: "completed", exitCode, exitIntent, terminalId: handle.terminalId };
+    } finally {
+      this.releaseRunningEntry(entry);
+      entry.settle(exitCode);
     }
-    entry.settle(exitCode);
-    return { status: "completed", exitCode, exitIntent, terminalId: handle.terminalId };
   }
 
   private async awaitActiveInstances(taskKey: string): Promise<number> {
@@ -268,22 +255,13 @@ export class TaskRunCoordinator {
     return entry;
   }
 
-  private finishBeforeStart(
-    entry: RunningEntry,
-    failure: { status: "aborted"; exitCode: number } | { status: "error" },
-  ): void {
+  private releaseRunningEntry(entry: RunningEntry): void {
     this.runningByInstanceKey.delete(entry.instanceKey);
     this.instances.release(entry.instanceKey);
-    entry.settle(failure.status === "aborted" ? failure.exitCode : 1);
   }
 }
 
-function dependencyFailure(
-  result: DependencyResult,
-):
-  | { status: "aborted"; exitCode: number; failedTaskKey: string }
-  | { status: "error"; message: string }
-  | undefined {
+function dependencyFailure(result: DependencyResult): DependencyFailure | undefined {
   if (result.status === "error" || result.status === "aborted") {
     return result;
   }

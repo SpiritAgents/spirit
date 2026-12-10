@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "vitest";
+import { test, vi } from "vitest";
 
 import type { ResolvedTask } from "../public.js";
 import type { ActiveTaskInstance } from "./instances.js";
@@ -433,6 +433,28 @@ test("onTerminalClosed releases the instance and skips the idle offer without le
   assert.deepEqual(host.started[1]!.terminal, { create: true });
   host.resolveExit("term-2", 0);
   await next;
+});
+
+test("a dependency launch failure releases both reservations so the task can be retried", async () => {
+  const dependency = makeTask("prepare");
+  const task = makeTask("build", { dependsOn: [dependency.label] });
+  const { host, coordinator } = setup([task, dependency]);
+  vi.spyOn(host, "startProcess").mockRejectedValueOnce(new Error("terminal unavailable"));
+
+  await assert.rejects(coordinator.run(task), /terminal unavailable/);
+  assert.deepEqual(
+    [coordinator.activeInstanceCount(task.key), coordinator.activeInstanceCount(dependency.key)],
+    [0, 0],
+  );
+
+  const retry = coordinator.run(task);
+  await tick();
+  assert.equal(host.started[0]?.task.key, dependency.key);
+  host.resolveExit("term-1", 0);
+  await tick();
+  assert.equal(host.started[1]?.task.key, task.key);
+  host.resolveExit("term-2", 0);
+  assert.equal((await retry).status, "completed");
 });
 
 test("overLimit skip returns the skipped outcome without prompting or starting", async () => {
