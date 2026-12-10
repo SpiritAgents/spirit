@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { BundledLanguage, TokensResult } from "shiki";
 import {
   CodeBlockContainer,
@@ -51,6 +51,14 @@ function resolveHighlightLanguage(
   }
   return null;
 }
+
+const HighlightedCodeBody = memo(function HighlightedCodeBody({
+  result,
+}: {
+  result: TokensResult;
+}) {
+  return renderHighlightedCodeBody(result);
+});
 
 export function SpiritMessageCodeBlock({
   code,
@@ -166,7 +174,7 @@ export function SpiritMessageCodeBlock({
   return (
     <CodeBlockContainer isIncomplete={isIncomplete} language={language}>
       <ScrollArea scrollbars="horizontal" overscroll="contain" className="w-full">
-        {renderHighlightedCodeBody(displayResult)}
+        <HighlightedCodeBody result={displayResult} />
       </ScrollArea>
     </CodeBlockContainer>
   );

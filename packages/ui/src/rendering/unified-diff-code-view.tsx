@@ -1,8 +1,16 @@
+import { memo, useEffect, useMemo, useRef, useState } from "react";
+
 import type { DiffDisplayLine } from "./diff-display-lines.js";
 import { renderHighlightedCodeLines } from "./spirit-message-code-highlight.js";
 import { cn } from "../cn.js";
 
 import type { DiffLineHighlightTokens } from "./diff-line-highlight.js";
+
+const VIRTUALIZE_LINE_THRESHOLD = 100;
+const DEFAULT_DIFF_LINE_HEIGHT_PX = 18;
+const FALLBACK_VIEWPORT_HEIGHT_PX = 420;
+const VIRTUAL_OVERSCAN_LINES = 20;
+const EMPTY_HIGHLIGHT_TOKENS: DiffLineHighlightTokens = [];
 
 export type UnifiedDiffCodeViewProps = {
   lines: DiffDisplayLine[];
@@ -36,6 +44,202 @@ function isHighlightedReviewLine(
   return line.newLineNumber === highlightNewLine;
 }
 
+function findVerticalScrollContainer(element: HTMLElement | null): HTMLElement | null {
+  if (!element) {
+    return null;
+  }
+  const radixViewport = element.closest("[data-radix-scroll-area-viewport]");
+  if (radixViewport instanceof HTMLElement) {
+    return radixViewport;
+  }
+  let current = element.parentElement;
+  while (current && current !== document.body && current !== document.documentElement) {
+    const overflowY = window.getComputedStyle(current).overflowY;
+    if (overflowY === "auto" || overflowY === "scroll" || overflowY === "overlay") {
+      return current;
+    }
+    current = current.parentElement;
+  }
+  return null;
+}
+
+function computeInitialVisibleRange(lineCount: number): { start: number; end: number } {
+  const windowSize =
+    Math.ceil(FALLBACK_VIEWPORT_HEIGHT_PX / DEFAULT_DIFF_LINE_HEIGHT_PX) +
+    VIRTUAL_OVERSCAN_LINES * 2;
+  return { start: 0, end: Math.min(lineCount, windowSize) };
+}
+
+type UnifiedDiffLineRowProps = {
+  line: DiffDisplayLine;
+  highlighted: DiffLineHighlightTokens;
+  gutter: "none" | "unified";
+  isHighlightedTarget: boolean;
+};
+
+const UnifiedDiffLineRow = memo(function UnifiedDiffLineRow({
+  line,
+  highlighted,
+  gutter,
+  isHighlightedTarget,
+}: UnifiedDiffLineRowProps) {
+  const gutterLabel = gutter === "unified" ? unifiedGutterLabel(line) : null;
+  const tokenResult = useMemo(() => ({ tokens: [highlighted] }), [highlighted]);
+
+  return (
+    <div
+      className={cn(
+        "unified-diff-line",
+        line.kind === "insert" && "unified-diff-line-insert",
+        line.kind === "delete" && "unified-diff-line-delete",
+        line.kind === "normal" && "unified-diff-line-normal",
+        isHighlightedTarget && "review-diff-target-line",
+      )}
+    >
+      {gutter === "unified" ? (
+        <span className="unified-diff-gutter">{gutterLabel ?? ""}</span>
+      ) : null}
+      <code className="unified-diff-code">{renderHighlightedCodeLines(tokenResult)}</code>
+    </div>
+  );
+});
+
+function VirtualizedUnifiedDiffCodeView({
+  lines,
+  highlightedLines,
+  gutter,
+  highlightNewLine,
+  surface,
+  className,
+}: Required<Pick<UnifiedDiffCodeViewProps, "lines" | "highlightedLines" | "gutter" | "surface">> & {
+  highlightNewLine: number | null;
+  className?: string;
+}) {
+  const rootRef = useRef<HTMLDivElement>(null);
+  const [rowHeightPx, setRowHeightPx] = useState(DEFAULT_DIFF_LINE_HEIGHT_PX);
+  const rowHeightRef = useRef(DEFAULT_DIFF_LINE_HEIGHT_PX);
+  const [visibleRange, setVisibleRange] = useState(() => computeInitialVisibleRange(lines.length));
+
+  useEffect(() => {
+    const rootEl = rootRef.current;
+    if (!rootEl) {
+      return undefined;
+    }
+
+    const scrollContainer = findVerticalScrollContainer(rootEl);
+    let rafId: number | null = null;
+
+    const updateVisibleRange = (): void => {
+      rafId = null;
+      const firstRow = rootEl.querySelector(".unified-diff-line");
+      if (firstRow instanceof HTMLElement) {
+        const measuredHeight = firstRow.getBoundingClientRect().height || firstRow.offsetHeight;
+        if (measuredHeight > 0 && Math.abs(measuredHeight - rowHeightRef.current) >= 0.5) {
+          rowHeightRef.current = measuredHeight;
+          setRowHeightPx(measuredHeight);
+        }
+      }
+
+      const rowHeight = rowHeightRef.current;
+      let relativeScrollTop = 0;
+      let viewportHeight = FALLBACK_VIEWPORT_HEIGHT_PX;
+
+      if (scrollContainer) {
+        const rootRect = rootEl.getBoundingClientRect();
+        const scrollRect = scrollContainer.getBoundingClientRect();
+        const hasLayoutRects = scrollRect.height > 0 || rootRect.height > 0;
+        relativeScrollTop = hasLayoutRects
+          ? Math.max(0, scrollRect.top - rootRect.top)
+          : Math.max(0, scrollContainer.scrollTop);
+        viewportHeight =
+          scrollContainer.clientHeight > 0
+            ? scrollContainer.clientHeight
+            : FALLBACK_VIEWPORT_HEIGHT_PX;
+      }
+
+      const firstVisible = Math.floor(relativeScrollTop / rowHeight);
+      const visibleCount = Math.ceil(viewportHeight / rowHeight);
+      const nextStart = Math.max(0, firstVisible - VIRTUAL_OVERSCAN_LINES);
+      const nextEnd = Math.min(lines.length, firstVisible + visibleCount + VIRTUAL_OVERSCAN_LINES);
+
+      setVisibleRange((prev) =>
+        prev.start === nextStart && prev.end === nextEnd
+          ? prev
+          : { start: nextStart, end: nextEnd },
+      );
+    };
+
+    const scheduleUpdate = (): void => {
+      if (rafId !== null) {
+        return;
+      }
+      rafId = requestAnimationFrame(updateVisibleRange);
+    };
+
+    updateVisibleRange();
+
+    scrollContainer?.addEventListener("scroll", scheduleUpdate, { passive: true });
+    let resizeObserver: ResizeObserver | null = null;
+    if (scrollContainer && typeof ResizeObserver !== "undefined") {
+      resizeObserver = new ResizeObserver(scheduleUpdate);
+      resizeObserver.observe(scrollContainer);
+    }
+
+    return () => {
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+      }
+      scrollContainer?.removeEventListener("scroll", scheduleUpdate);
+      resizeObserver?.disconnect();
+    };
+  }, [lines.length]);
+
+  const start = Math.min(visibleRange.start, Math.max(0, lines.length - 1));
+  const end = Math.min(lines.length, Math.max(start, visibleRange.end));
+  const topSpacerHeight = start * rowHeightPx;
+  const bottomSpacerHeight = (lines.length - end) * rowHeightPx;
+
+  return (
+    <div
+      ref={rootRef}
+      data-diff-virtualized="true"
+      className={cn(
+        "tool-call-diff unified-diff-root min-w-0",
+        gutter === "unified" && "tool-call-diff--single-gutter",
+        surface === "card" && "tool-call-diff--card-surface",
+        className,
+      )}
+    >
+      {topSpacerHeight > 0 ? (
+        <div
+          aria-hidden
+          data-diff-virtual-spacer="top"
+          style={{ height: `${topSpacerHeight}px` }}
+        />
+      ) : null}
+      {lines.slice(start, end).map((line, offset) => {
+        const index = start + offset;
+        return (
+          <UnifiedDiffLineRow
+            key={`${line.kind}-${line.oldLineNumber ?? "o"}-${line.newLineNumber ?? "n"}-${index}`}
+            line={line}
+            highlighted={highlightedLines[index] ?? EMPTY_HIGHLIGHT_TOKENS}
+            gutter={gutter}
+            isHighlightedTarget={isHighlightedReviewLine(line, highlightNewLine)}
+          />
+        );
+      })}
+      {bottomSpacerHeight > 0 ? (
+        <div
+          aria-hidden
+          data-diff-virtual-spacer="bottom"
+          style={{ height: `${bottomSpacerHeight}px` }}
+        />
+      ) : null}
+    </div>
+  );
+}
+
 export function UnifiedDiffCodeView({
   lines,
   highlightedLines,
@@ -44,6 +248,19 @@ export function UnifiedDiffCodeView({
   surface = "default",
   className,
 }: UnifiedDiffCodeViewProps) {
+  if (lines.length > VIRTUALIZE_LINE_THRESHOLD) {
+    return (
+      <VirtualizedUnifiedDiffCodeView
+        lines={lines}
+        highlightedLines={highlightedLines}
+        gutter={gutter}
+        highlightNewLine={highlightNewLine}
+        surface={surface}
+        className={className}
+      />
+    );
+  }
+
   return (
     <div
       className={cn(
@@ -53,30 +270,15 @@ export function UnifiedDiffCodeView({
         className,
       )}
     >
-      {lines.map((line, index) => {
-        const gutterLabel = gutter === "unified" ? unifiedGutterLabel(line) : null;
-        const highlighted = highlightedLines[index] ?? [];
-
-        return (
-          <div
-            key={`${line.kind}-${line.oldLineNumber ?? "o"}-${line.newLineNumber ?? "n"}-${index}`}
-            className={cn(
-              "unified-diff-line",
-              line.kind === "insert" && "unified-diff-line-insert",
-              line.kind === "delete" && "unified-diff-line-delete",
-              line.kind === "normal" && "unified-diff-line-normal",
-              isHighlightedReviewLine(line, highlightNewLine) && "review-diff-target-line",
-            )}
-          >
-            {gutter === "unified" ? (
-              <span className="unified-diff-gutter">{gutterLabel ?? ""}</span>
-            ) : null}
-            <code className="unified-diff-code">
-              {renderHighlightedCodeLines({ tokens: [highlighted] })}
-            </code>
-          </div>
-        );
-      })}
+      {lines.map((line, index) => (
+        <UnifiedDiffLineRow
+          key={`${line.kind}-${line.oldLineNumber ?? "o"}-${line.newLineNumber ?? "n"}-${index}`}
+          line={line}
+          highlighted={highlightedLines[index] ?? EMPTY_HIGHLIGHT_TOKENS}
+          gutter={gutter}
+          isHighlightedTarget={isHighlightedReviewLine(line, highlightNewLine)}
+        />
+      ))}
     </div>
   );
 }

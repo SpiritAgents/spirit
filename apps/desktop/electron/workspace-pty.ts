@@ -12,6 +12,14 @@ import {
 
 const require = createRequire(import.meta.url);
 
+const PTY_OUTPUT_FLUSH_INTERVAL_MS = 12;
+const PTY_OUTPUT_FLUSH_MAX_CHARS = 64 * 1024;
+const PTY_BACKPRESSURE_HIGH_WATERMARK_CHARS = 256 * 1024;
+const PTY_PROCESS_TITLE_MIN_INTERVAL_MS = 2_000;
+const PTY_PROCESS_TITLE_ACTIVITY_DEBOUNCE_MS = 250;
+
+type PtySpawner = Pick<typeof import("node-pty"), "spawn">;
+
 type PtySession = {
   webContentsId: number;
   kill: () => void;
@@ -64,6 +72,11 @@ function loadPtyModule(): typeof import("node-pty") {
 
 export class WorkspacePtyManager {
   private readonly sessions = new Map<string, PtySession>();
+  private readonly loadPty: () => PtySpawner;
+
+  constructor(options?: { loadPty?: () => PtySpawner }) {
+    this.loadPty = options?.loadPty ?? loadPtyModule;
+  }
 
   createSession(
     webContents: WebContents,
@@ -82,7 +95,7 @@ export class WorkspacePtyManager {
     let shellFile = "";
     try {
       const cwd = resolveValidatedCwd(request.cwd);
-      const mod = loadPtyModule();
+      const mod = this.loadPty();
       let file: string;
       let args: string[];
       if (request.file !== undefined) {
@@ -131,16 +144,123 @@ export class WorkspacePtyManager {
     const id = randomUUID();
     const wcId = webContents.id;
 
-    const forward = (data: string): void => {
-      if (!webContents.isDestroyed()) {
-        webContents.send("desktop:pty-data", { id, data });
+    let pendingChunks: string[] = [];
+    let pendingChars = 0;
+    let flushTimer: ReturnType<typeof setTimeout> | null = null;
+    let flushImmediate = false;
+    let paused = false;
+    let disposed = false;
+
+    const clearFlushTimer = (): void => {
+      if (flushTimer !== null) {
+        clearTimeout(flushTimer);
+        flushTimer = null;
+        flushImmediate = false;
       }
     };
 
-    pty.onData(forward);
+    const resumeIfPaused = (): void => {
+      if (!paused || disposed) {
+        return;
+      }
+      paused = false;
+      try {
+        pty.resume();
+      } catch {
+        /* ignore */
+      }
+    };
 
-    let lastProcessTitle = formatPtyProcessTitle(pty.process);
+    const drainAllOutputSync = (): void => {
+      clearFlushTimer();
+      if (pendingChars === 0) {
+        resumeIfPaused();
+        return;
+      }
+      const merged = pendingChunks.length === 1 ? pendingChunks[0]! : pendingChunks.join("");
+      pendingChunks = [];
+      pendingChars = 0;
+      if (!webContents.isDestroyed() && merged.length > 0) {
+        webContents.send("desktop:pty-data", { id, data: merged });
+      }
+      resumeIfPaused();
+    };
+
+    const flushOutputTick = (): void => {
+      flushTimer = null;
+      flushImmediate = false;
+      if (disposed || pendingChars === 0 || webContents.isDestroyed()) {
+        pendingChunks = [];
+        pendingChars = 0;
+        resumeIfPaused();
+        return;
+      }
+
+      const merged = pendingChunks.length === 1 ? pendingChunks[0]! : pendingChunks.join("");
+      if (merged.length <= PTY_OUTPUT_FLUSH_MAX_CHARS) {
+        pendingChunks = [];
+        pendingChars = 0;
+        webContents.send("desktop:pty-data", { id, data: merged });
+        resumeIfPaused();
+        return;
+      }
+
+      let splitAt = PTY_OUTPUT_FLUSH_MAX_CHARS;
+      const lastCode = merged.charCodeAt(splitAt - 1);
+      if (lastCode >= 0xd800 && lastCode <= 0xdbff) {
+        splitAt -= 1;
+      }
+      const head = merged.slice(0, splitAt);
+      const tail = merged.slice(splitAt);
+      pendingChunks = [tail];
+      pendingChars = tail.length;
+      webContents.send("desktop:pty-data", { id, data: head });
+      flushImmediate = true;
+      flushTimer = setTimeout(flushOutputTick, 0);
+    };
+
+    const scheduleFlush = (immediate: boolean): void => {
+      if (disposed) {
+        return;
+      }
+      if (immediate) {
+        if (flushTimer !== null && flushImmediate) {
+          return;
+        }
+        clearFlushTimer();
+        flushImmediate = true;
+        flushTimer = setTimeout(flushOutputTick, 0);
+        return;
+      }
+      if (flushTimer !== null) {
+        return;
+      }
+      flushImmediate = false;
+      flushTimer = setTimeout(flushOutputTick, PTY_OUTPUT_FLUSH_INTERVAL_MS);
+    };
+
+    let lastProcessTitle = "";
+    try {
+      lastProcessTitle = formatPtyProcessTitle(pty.process);
+    } catch {
+      /* ignore */
+    }
+    let lastProcessTitleCheckAt = Date.now();
+    let processTitleTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const clearProcessTitleTimer = (): void => {
+      if (processTitleTimer !== null) {
+        clearTimeout(processTitleTimer);
+        processTitleTimer = null;
+      }
+    };
+
     const emitProcessTitle = (): void => {
+      processTitleTimer = null;
+      if (disposed || webContents.isDestroyed()) {
+        return;
+      }
+      lastProcessTitleCheckAt = Date.now();
       let raw = "";
       try {
         raw = pty.process;
@@ -152,16 +272,46 @@ export class WorkspacePtyManager {
         return;
       }
       lastProcessTitle = title;
-      if (!webContents.isDestroyed()) {
-        webContents.send("desktop:pty-process-title", { id, title });
-      }
+      webContents.send("desktop:pty-process-title", { id, title });
     };
 
-    emitProcessTitle();
-    const processPollTimer = setInterval(emitProcessTitle, 500);
+    const scheduleProcessTitleCheck = (): void => {
+      if (disposed || processTitleTimer !== null || webContents.isDestroyed()) {
+        return;
+      }
+      const elapsed = Date.now() - lastProcessTitleCheckAt;
+      const delay = Math.max(
+        PTY_PROCESS_TITLE_ACTIVITY_DEBOUNCE_MS,
+        PTY_PROCESS_TITLE_MIN_INTERVAL_MS - elapsed,
+      );
+      processTitleTimer = setTimeout(emitProcessTitle, delay);
+    };
+
+    const forward = (data: string): void => {
+      if (disposed || !data || webContents.isDestroyed()) {
+        return;
+      }
+      pendingChunks.push(data);
+      pendingChars += data.length;
+      if (!paused && pendingChars >= PTY_BACKPRESSURE_HIGH_WATERMARK_CHARS) {
+        paused = true;
+        try {
+          pty.pause();
+        } catch {
+          /* ignore */
+        }
+      }
+      scheduleFlush(pendingChars >= PTY_OUTPUT_FLUSH_MAX_CHARS);
+      scheduleProcessTitleCheck();
+    };
+
+    pty.onData(forward);
 
     pty.onExit(({ exitCode, signal }) => {
-      clearInterval(processPollTimer);
+      drainAllOutputSync();
+      disposed = true;
+      clearFlushTimer();
+      clearProcessTitleTimer();
       this.sessions.delete(id);
       if (!webContents.isDestroyed()) {
         webContents.send("desktop:pty-exit", { id, exitCode, signal });
@@ -171,7 +321,13 @@ export class WorkspacePtyManager {
     this.sessions.set(id, {
       webContentsId: wcId,
       kill: () => {
-        clearInterval(processPollTimer);
+        drainAllOutputSync();
+        disposed = true;
+        clearFlushTimer();
+        clearProcessTitleTimer();
+        pendingChunks = [];
+        pendingChars = 0;
+        paused = false;
         try {
           pty.kill();
         } catch {
@@ -191,6 +347,7 @@ export class WorkspacePtyManager {
       write: (data: string) => {
         try {
           pty.write(data);
+          scheduleProcessTitleCheck();
         } catch {
           /* ignore */
         }

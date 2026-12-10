@@ -19,22 +19,107 @@ export function plainDiffLineTokens(lines: DiffDisplayLine[]): DiffLineHighlight
   return lines.map((line) => plainTokensForLine(line.content));
 }
 
-function highlightDiffLine(
-  content: string,
+function highlightCodeBatch(
+  batchLines: readonly DiffDisplayLine[],
   language: BundledLanguage,
-): Promise<DiffLineHighlightTokens> {
+): Promise<DiffLineHighlightTokens[]> {
+  if (batchLines.length === 0) {
+    return Promise.resolve([]);
+  }
+  const code = batchLines
+    .map((line) =>
+      line.content.includes("\n") ? line.content.replace(/\r?\n/g, " ") : line.content,
+    )
+    .join("\n");
+
   return new Promise((resolve) => {
+    let settled = false;
+    const finish = (highlighted: TokensResult) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      resolve(
+        batchLines.map(
+          (line, index) => highlighted.tokens[index] ?? plainTokensForLine(line.content),
+        ),
+      );
+    };
+
     const syncResult = spiritShikiCodePlugin.highlight(
-      { code: content, language, themes: DIFF_HIGHLIGHT_THEMES },
+      { code, language, themes: DIFF_HIGHLIGHT_THEMES },
       (highlighted) => {
-        resolve((highlighted as TokensResult).tokens[0] ?? plainTokensForLine(content));
+        finish(highlighted as TokensResult);
       },
     );
 
     if (syncResult) {
-      resolve((syncResult as TokensResult).tokens[0] ?? plainTokensForLine(content));
+      finish(syncResult as TokensResult);
     }
   });
+}
+
+/**
+ * Highlights all lines in a diff using at most 2 batched Shiki calls:
+ * - 1 call when the diff contains only context+insertions or only context+deletions.
+ * - 2 parallel calls (old side: delete+normal, new side: insert+normal) when both exist,
+ *   preserving multiline grammar state on each side without invoking Shiki per line.
+ */
+export async function highlightDiffLines(
+  lines: readonly DiffDisplayLine[],
+  language: BundledLanguage,
+): Promise<DiffLineHighlightTokens[]> {
+  if (lines.length === 0) {
+    return [];
+  }
+
+  let hasDelete = false;
+  let hasInsert = false;
+  for (const line of lines) {
+    if (line.kind === "delete") {
+      hasDelete = true;
+    } else if (line.kind === "insert") {
+      hasInsert = true;
+    }
+    if (hasDelete && hasInsert) {
+      break;
+    }
+  }
+
+  if (!hasDelete || !hasInsert) {
+    return highlightCodeBatch(lines, language);
+  }
+
+  const oldIndices: number[] = [];
+  const oldLines: DiffDisplayLine[] = [];
+  const newIndices: number[] = [];
+  const newLines: DiffDisplayLine[] = [];
+
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index]!;
+    if (line.kind === "delete" || line.kind === "normal") {
+      oldIndices.push(index);
+      oldLines.push(line);
+    }
+    if (line.kind === "insert" || line.kind === "normal") {
+      newIndices.push(index);
+      newLines.push(line);
+    }
+  }
+
+  const [oldTokens, newTokens] = await Promise.all([
+    highlightCodeBatch(oldLines, language),
+    highlightCodeBatch(newLines, language),
+  ]);
+
+  const output = Array.from<DiffLineHighlightTokens>({ length: lines.length });
+  for (let i = 0; i < oldIndices.length; i += 1) {
+    output[oldIndices[i]!] = oldTokens[i] ?? plainTokensForLine(oldLines[i]!.content);
+  }
+  for (let i = 0; i < newIndices.length; i += 1) {
+    output[newIndices[i]!] = newTokens[i] ?? plainTokensForLine(newLines[i]!.content);
+  }
+  return output;
 }
 
 export function useDiffLineHighlight(
@@ -44,23 +129,22 @@ export function useDiffLineHighlight(
   const plainTokens = useMemo(() => plainDiffLineTokens(lines), [lines]);
   const [highlighted, setHighlighted] = useState<{
     input: DiffDisplayLine[];
+    language: BundledLanguage;
     tokens: DiffLineHighlightTokens[];
   } | null>(null);
   const shikiLanguage = useMemo(() => shikiLanguageForMonacoId(languageId), [languageId]);
 
   useEffect(() => {
-    if (!shikiLanguage) {
+    if (!shikiLanguage || lines.length === 0) {
       return undefined;
     }
 
     let cancelled = false;
 
     void (async () => {
-      const results = await Promise.all(
-        lines.map((line) => highlightDiffLine(line.content, shikiLanguage)),
-      );
+      const results = await highlightDiffLines(lines, shikiLanguage);
       if (!cancelled) {
-        setHighlighted({ input: lines, tokens: results });
+        setHighlighted({ input: lines, language: shikiLanguage, tokens: results });
       }
     })();
 
@@ -69,5 +153,7 @@ export function useDiffLineHighlight(
     };
   }, [lines, shikiLanguage]);
 
-  return highlighted?.input === lines ? highlighted.tokens : plainTokens;
+  return highlighted?.input === lines && highlighted.language === shikiLanguage
+    ? highlighted.tokens
+    : plainTokens;
 }

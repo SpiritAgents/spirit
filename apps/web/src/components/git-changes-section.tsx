@@ -1,7 +1,7 @@
 import { LoaderCircle } from "@spiritagent/icons/loader-circle";
-import type { CSSProperties } from "react";
-import { useRef } from "react";
+import { memo, useCallback, useMemo, useRef, type ComponentRef, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
+import { useVirtualizer } from "@tanstack/react-virtual";
 
 import { GitChangesActions } from "@/components/git-changes-actions";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -10,12 +10,17 @@ import {
   gitChangeStatusClassName,
   gitChangeStatusTitle,
 } from "@/lib/git-change-status-display";
+import { scrollAreaViewport } from "@/lib/scroll-area-viewport";
 import { useWorkspaceToolsShellHorizontalDivider } from "@/lib/use-workspace-tools-shell-horizontal-divider";
 import { DESKTOP_SHELL_SECTION_HEADER_MIN_HEIGHT_CLASS } from "@/lib/desktop-chrome";
 import { GIT_CHANGES_HEADER_SHELL_DIVIDER_ATTR } from "@/lib/workspace-tools-panel-edge";
 import { WorkspaceFileIcon } from "@/components/workspace-file-icon";
 import { cn } from "@/lib/utils";
-import { RovingFocusGroup, RovingFocusItem } from "@/components/ui/roving-focus-group";
+import {
+  RovingFocusGroup,
+  RovingFocusItem,
+  useVirtualRovingFocus,
+} from "@/components/ui/roving-focus-group";
 import type {
   DesktopGitSnapshot,
   GitWorkingTreeChange,
@@ -52,49 +57,139 @@ function splitChangePath(path: string): { fileName: string; dirLabel: string } {
   };
 }
 
-function ChangeRow({
+const GIT_CHANGES_VIRTUALIZE_THRESHOLD = 50;
+const GIT_CHANGE_ROW_ESTIMATE_PX = 26;
+
+const ChangeRow = memo(function ChangeRow({
   change,
   onOpen,
+  asListItem = true,
 }: {
   change: GitWorkingTreeChange;
   onOpen?: (relativePath: string) => void;
+  asListItem?: boolean;
 }) {
   const { fileName, dirLabel } = splitChangePath(change.path);
   const statusLabel = formatGitChangeStatusLabel(change.code);
   const clickable = Boolean(onOpen);
 
-  return (
-    <li className="min-w-0">
-      <RovingFocusItem asChild tabStopId={`${change.code}:${change.path}`} focusable={clickable}>
-        <button
-          type="button"
-          disabled={!clickable}
+  const button = (
+    <RovingFocusItem asChild tabStopId={`${change.code}:${change.path}`} focusable={clickable}>
+      <button
+        type="button"
+        disabled={!clickable}
+        className={cn(
+          "flex w-full min-w-0 items-center gap-1.5 px-2 py-1 text-left text-xs",
+          clickable && "cursor-pointer hover:bg-canvas-hover",
+        )}
+        title={change.path}
+        onClick={() => onOpen?.(change.path)}
+      >
+        <WorkspaceFileIcon name={fileName} />
+        <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
+          <span className="shrink-0 truncate text-foreground/90">{fileName}</span>
+          {dirLabel ? (
+            <span className="min-w-0 truncate text-[10px] text-muted-foreground">{dirLabel}</span>
+          ) : null}
+        </div>
+        <span
           className={cn(
-            "flex w-full min-w-0 items-center gap-1.5 px-2 py-1 text-left text-xs",
-            clickable && "cursor-pointer hover:bg-canvas-hover",
+            "ml-1 shrink-0 text-[10px] font-normal tabular-nums",
+            gitChangeStatusClassName(change.code),
           )}
-          title={change.path}
-          onClick={() => onOpen?.(change.path)}
+          title={gitChangeStatusTitle(change.code)}
         >
-          <WorkspaceFileIcon name={fileName} />
-          <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
-            <span className="shrink-0 truncate text-foreground/90">{fileName}</span>
-            {dirLabel ? (
-              <span className="min-w-0 truncate text-[10px] text-muted-foreground">{dirLabel}</span>
-            ) : null}
-          </div>
-          <span
-            className={cn(
-              "ml-1 shrink-0 text-[10px] font-normal tabular-nums",
-              gitChangeStatusClassName(change.code),
-            )}
-            title={gitChangeStatusTitle(change.code)}
-          >
-            {statusLabel}
-          </span>
-        </button>
-      </RovingFocusItem>
-    </li>
+          {statusLabel}
+        </span>
+      </button>
+    </RovingFocusItem>
+  );
+
+  if (!asListItem) {
+    return button;
+  }
+
+  return <li className="min-w-0">{button}</li>;
+});
+
+function VirtualizedGitChangesList({
+  changes,
+  onOpenChangedFile,
+}: {
+  changes: GitWorkingTreeChange[];
+  onOpenChangedFile?: (relativePath: string) => void;
+}) {
+  const scrollAreaRef = useRef<ComponentRef<typeof ScrollArea>>(null);
+  const rovingContainerRef = useRef<HTMLDivElement | null>(null);
+
+  // oxlint-disable-next-line react/incompatible-library -- TanStack Virtual returns functions that React Compiler cannot safely memoize.
+  const virtualizer = useVirtualizer({
+    count: changes.length,
+    getScrollElement: () => scrollAreaViewport(scrollAreaRef.current),
+    estimateSize: () => GIT_CHANGE_ROW_ESTIMATE_PX,
+    overscan: 12,
+    initialRect: { width: 320, height: 320 },
+    getItemKey: (index) => {
+      const change = changes[index];
+      return change ? `${change.code}:${change.path}` : index;
+    },
+  });
+
+  const rovingItemIds = useMemo(
+    () => changes.map((change) => `${change.code}:${change.path}`),
+    [changes],
+  );
+  const scrollToRovingIndex = useCallback(
+    (index: number) => virtualizer.scrollToIndex(index, { align: "center" }),
+    [virtualizer],
+  );
+  const {
+    onKeyDownCapture: onVirtualRovingKeyDown,
+    onFocusCapture: onVirtualRovingFocus,
+    onBlurCapture: onVirtualRovingBlur,
+  } = useVirtualRovingFocus({
+    containerRef: rovingContainerRef,
+    itemIds: rovingItemIds,
+    scrollToIndex: scrollToRovingIndex,
+  });
+
+  return (
+    <ScrollArea ref={scrollAreaRef} overscroll="contain" className="h-full min-h-0">
+      <RovingFocusGroup
+        asChild
+        ref={rovingContainerRef}
+        orientation="vertical"
+        onKeyDownCapture={onVirtualRovingKeyDown}
+        onFocusCapture={onVirtualRovingFocus}
+        onBlurCapture={onVirtualRovingBlur}
+      >
+        <div
+          role="list"
+          data-git-changes-virtualized="true"
+          className="relative w-full py-1"
+          style={{ height: `${virtualizer.getTotalSize() + 8}px` }}
+        >
+          {virtualizer.getVirtualItems().map((virtualItem) => {
+            const change = changes[virtualItem.index];
+            if (!change) {
+              return null;
+            }
+            return (
+              <div
+                key={`${change.code}:${change.path}`}
+                role="listitem"
+                ref={virtualizer.measureElement}
+                data-index={virtualItem.index}
+                className="absolute left-0 top-1 w-full min-w-0"
+                style={{ transform: `translateY(${virtualItem.start}px)` }}
+              >
+                <ChangeRow change={change} onOpen={onOpenChangedFile} asListItem={false} />
+              </div>
+            );
+          })}
+        </div>
+      </RovingFocusGroup>
+    </ScrollArea>
   );
 }
 
@@ -180,19 +275,23 @@ export function GitChangesSection({
           <p className="p-3 text-xs text-muted-foreground">{t("workspace.git.noChanges")}</p>
         ) : null}
         {!loading && isRepository && !error && changes.length > 0 ? (
-          <ScrollArea overscroll="contain" className="h-full min-h-0">
-            <RovingFocusGroup asChild orientation="vertical">
-              <ul className="py-1">
-                {changes.map((change) => (
-                  <ChangeRow
-                    key={`${change.code}:${change.path}`}
-                    change={change}
-                    onOpen={onOpenChangedFile}
-                  />
-                ))}
-              </ul>
-            </RovingFocusGroup>
-          </ScrollArea>
+          changes.length > GIT_CHANGES_VIRTUALIZE_THRESHOLD ? (
+            <VirtualizedGitChangesList changes={changes} onOpenChangedFile={onOpenChangedFile} />
+          ) : (
+            <ScrollArea overscroll="contain" className="h-full min-h-0">
+              <RovingFocusGroup asChild orientation="vertical">
+                <ul className="py-1">
+                  {changes.map((change) => (
+                    <ChangeRow
+                      key={`${change.code}:${change.path}`}
+                      change={change}
+                      onOpen={onOpenChangedFile}
+                    />
+                  ))}
+                </ul>
+              </RovingFocusGroup>
+            </ScrollArea>
+          )
         ) : null}
       </div>
     </section>
