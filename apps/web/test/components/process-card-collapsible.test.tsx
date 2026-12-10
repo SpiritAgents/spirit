@@ -310,3 +310,37 @@ test("changing groupId resets approval auto-open state to the new group's awaits
   view.rerender(renderCard("group-b", true));
   expect(screen.getByRole("button", { expanded: true })).toBeTruthy();
 });
+
+test("process group summaries use locale-native separators, summaryWithMore templates, and CJK interpolation spacing", async () => {
+  const messages: ConversationMessageSnapshot[] = [
+    { id: 1, role: "user", content: "Run many tools", pending: false },
+    toolMessage(2, { toolName: "read_file", toolCallId: "t1", headline: "Read a" }),
+    toolMessage(3, { toolName: "grep", toolCallId: "t2", headline: "Search b" }),
+    toolMessage(4, { toolName: "shell", toolCallId: "t3", headline: "Run c" }),
+    toolMessage(5, { toolName: "create_file", toolCallId: "t4", headline: "Create d" }),
+    toolMessage(6, { toolName: "edit_file", toolCallId: "t5", headline: "Edit e" }),
+    { id: 7, role: "assistant", content: "Done.", pending: false },
+  ];
+
+  await i18n.changeLanguage("zh-Hans-CN");
+  const zhView = renderMergedGroup(messages);
+  expect(screen.getByText("2 次探索、1 次运行、1 次创建等")).toBeTruthy();
+
+  await act(async () => {
+    await i18n.changeLanguage("ja");
+  });
+  zhView.rerender(messages);
+  expect(screen.getByText("2 件探索、1 回実行、1 件作成など")).toBeTruthy();
+
+  await act(async () => {
+    await i18n.changeLanguage("de");
+  });
+  zhView.rerender(messages);
+  expect(screen.getByText("2 Erkundet, 1 Ausgeführt, 1 Erstellt und mehr")).toBeTruthy();
+
+  await act(async () => {
+    await i18n.changeLanguage("en-US");
+  });
+  zhView.rerender(messages);
+  expect(screen.getByText("2 Explored, 1 Ran, 1 Created, and more")).toBeTruthy();
+});

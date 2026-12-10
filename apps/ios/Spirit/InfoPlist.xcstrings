@@ -1,0 +1,138 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "NSCameraUsageDescription" : {
+      "comment" : "System camera permission prompt explaining QR pairing code scanning and photo capture.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spirit verwendet die Kamera, um Kopplungs-QR-Codes für die Fernsteuerung zu scannen und Fotos aufzunehmen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spirit uses the camera to scan Remote Control pairing QR codes and take photos."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spirit usa la cámara para escanear códigos QR de vinculación del control remoto y tomar fotos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spirit utilise la caméra pour scanner les codes QR d’appairage du contrôle à distance et prendre des photos."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spiritはリモートコントロールのペアリング用QRコードのスキャンや写真の撮影にカメラを使用します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spirit는 원격 제어 페어링 QR 코드를 스캔하거나 사진을 촬영하기 위해 카메라를 사용합니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Spirit usa a câmera para escanear códigos QR de pareamento do controle remoto e tirar fotos."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spirit использует камеру для сканирования QR-кодов привязки удалённого управления и съёмки фото."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spirit需要使用相机扫描远程控制配对二维码或拍摄照片。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spirit需要使用相機掃描遠端控制配對行動條碼或拍攝照片。"
+          }
+        }
+      }
+    },
+    "NSLocalNetworkUsageDescription" : {
+      "comment" : "System local network permission prompt explaining connection to the Spirit desktop host.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spirit verbindet sich über das lokale Netzwerk mit deinem Spirit-Desktop-Host."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spirit connects to your Spirit desktop host over the local network."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spirit se conecta a tu host de escritorio de Spirit a través de la red local."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spirit se connecte à votre hôte de bureau Spirit sur le réseau local."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spiritはローカルネットワーク経由でコンピューター上のSpiritホストに接続します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spirit는 로컬 네트워크를 통해 컴퓨터의 Spirit 호스트에 연결합니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Spirit se conecta ao host de computador do Spirit pela rede local."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spirit подключается к вашему хосту Spirit на компьютере по локальной сети."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spirit通过本地网络连接到您电脑上的Spirit宿主。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spirit透過區域網路連線至您電腦上的Spirit主機。"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

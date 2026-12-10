@@ -53,7 +53,7 @@ export function formatProcessSummary(
   const summary = labels.join(t("process.separator"));
 
   if (activeCategories.length > maxVisibleCategories) {
-    return `${summary}${t("process.separator")}${t("process.andMore")}`;
+    return t("process.summaryWithMore", { summary });
   }
 
   return summary;
