@@ -314,14 +314,9 @@
     "providerAuthRetry": "Tentar novamente",
     "providerAuthLoopbackUnavailable": "A autorização por loopback do navegador não está disponível no acesso remoto. Conecte-se a partir do host local ou use outro método de autenticação.",
     "providerFieldRequired": "{{field}} é obrigatório.",
-    "providerSelectModels": "Selecionar modelos",
     "providerAddManualModel": "Adicionar modelo manualmente",
     "providerOutputLimit": "Máx. de tokens de saída",
-    "providerNoModelsSelected": "Selecione pelo menos um modelo para continuar.",
-    "providerLoadingModels": "Carregando modelos…",
-    "providerSelectAllModels": "Selecionar tudo",
-    "providerClearModels": "Limpar seleção",
-    "providerModelsSelectedCount": "{{count}} selecionado(s)"
+    "providerLoadingModels": "Carregando modelos…"
   },
   "threadSidebar": {
     "currentWorkspace": "Workspace Atual",

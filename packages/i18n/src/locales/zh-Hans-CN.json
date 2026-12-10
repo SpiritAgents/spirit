@@ -320,14 +320,9 @@
     "providerAuthRetry": "重试",
     "providerAuthLoopbackUnavailable": "远程访问时无法使用本地回环回调授权。请在本机连接或改用其他认证方式。",
     "providerFieldRequired": "请填写「{{field}}」。",
-    "providerSelectModels": "选择模型",
     "providerAddManualModel": "手动添加模型",
     "providerOutputLimit": "最大输出 Token",
-    "providerNoModelsSelected": "请至少选择一个模型。",
-    "providerLoadingModels": "正在加载模型…",
-    "providerSelectAllModels": "全选",
-    "providerClearModels": "清空选择",
-    "providerModelsSelectedCount": "已选{{count}}项"
+    "providerLoadingModels": "正在加载模型…"
   },
   "threadSidebar": {
     "currentWorkspace": "当前工作区",

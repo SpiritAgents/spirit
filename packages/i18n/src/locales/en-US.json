@@ -340,14 +340,9 @@
     "providerAuthRetry": "Try Again",
     "providerAuthLoopbackUnavailable": "Browser loopback authorization is unavailable when accessed remotely. Connect from the local host or use another authentication method.",
     "providerFieldRequired": "{{field}} is required.",
-    "providerSelectModels": "Select Models",
     "providerAddManualModel": "Add Model Manually",
     "providerOutputLimit": "Max Output Tokens",
-    "providerNoModelsSelected": "Select at least one model to continue.",
-    "providerLoadingModels": "Loading models…",
-    "providerSelectAllModels": "Select All",
-    "providerClearModels": "Clear Selection",
-    "providerModelsSelectedCount": "{{count}} selected"
+    "providerLoadingModels": "Loading models…"
   },
   "threadSidebar": {
     "currentWorkspace": "Current Workspace",

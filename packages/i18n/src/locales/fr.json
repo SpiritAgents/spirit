@@ -314,14 +314,9 @@
     "providerAuthRetry": "Réessayer",
     "providerAuthLoopbackUnavailable": "L’autorisation par boucle locale du navigateur est indisponible en accès distant. Connectez-vous en local ou utilisez une autre méthode d’authentification.",
     "providerFieldRequired": "{{field}} est obligatoire.",
-    "providerSelectModels": "Sélectionner des modèles",
     "providerAddManualModel": "Ajouter un modèle manuellement",
     "providerOutputLimit": "Jetons de sortie max.",
-    "providerNoModelsSelected": "Sélectionnez au moins un modèle pour continuer.",
-    "providerLoadingModels": "Chargement des modèles…",
-    "providerSelectAllModels": "Tout sélectionner",
-    "providerClearModels": "Effacer la sélection",
-    "providerModelsSelectedCount": "{{count}} sélectionné(s)"
+    "providerLoadingModels": "Chargement des modèles…"
   },
   "threadSidebar": {
     "currentWorkspace": "Espace de travail actuel",

@@ -211,12 +211,8 @@ test("renders minimalist connect form for all 7 declarative field kinds and visi
     primeCatalog: false,
   });
 
-  // Advances to catalog model selection
+  // Automatically refreshes and adds all catalog models, then closes without a model picker popup
   await waitFor(() => expect(props.onProviderModelsRefresh).toHaveBeenCalledTimes(1));
-  expect(screen.getByText("Model Alpha")).toBeTruthy();
-  expect(screen.getByText("Model Beta")).toBeTruthy();
-
-  fireEvent.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() => expect(props.onProviderModelsAdd).toHaveBeenCalledTimes(1));
   expect(props.onProviderModelsAdd).toHaveBeenCalledWith({
     instanceId: "test-provider",
@@ -224,6 +220,7 @@ test("renders minimalist connect form for all 7 declarative field kinds and visi
     setActiveModel: true,
   });
   expect(props.onOpenChange).toHaveBeenCalledWith(false);
+  expect(screen.queryByText("Model Alpha")).toBeNull();
 });
 
 test("auto-launches headless provider-instance auth and handles open-url, device-code, and completed", async () => {
@@ -293,7 +290,7 @@ test("auto-launches headless provider-instance auth and handles open-url, device
   expect(screen.getByRole("button", { name: "Copy Code" })).toBeTruthy();
   expect(screen.getByRole("button", { name: "Open Authorization Page" })).toBeTruthy();
 
-  // Step 3: completed persists the instance and loads models
+  // Step 3: completed persists the instance, adds all catalog models directly, and closes
   resolvePoll2({
     sessionId: "auth-1",
     instanceId: "oauth-inst",
@@ -314,7 +311,14 @@ test("auto-launches headless provider-instance auth and handles open-url, device
     primeCatalog: false,
   });
   await waitFor(() => expect(props.onProviderModelsRefresh).toHaveBeenCalledTimes(1));
-  expect(screen.getByText("Model Alpha")).toBeTruthy();
+  await waitFor(() => expect(props.onProviderModelsAdd).toHaveBeenCalledTimes(1));
+  expect(props.onProviderModelsAdd).toHaveBeenCalledWith({
+    instanceId: "test-provider",
+    models: [{ name: "model-alpha" }, { name: "model-beta" }],
+    setActiveModel: true,
+  });
+  expect(props.onOpenChange).toHaveBeenCalledWith(false);
+  expect(screen.queryByText("Model Alpha")).toBeNull();
 });
 
 test("failed headless auth displays error message and allows retry", async () => {
@@ -384,6 +388,13 @@ test("setupView opens extension view host and persists returned config and crede
     primeCatalog: false,
   });
   await waitFor(() => expect(props.onProviderModelsRefresh).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(props.onProviderModelsAdd).toHaveBeenCalledTimes(1));
+  expect(props.onProviderModelsAdd).toHaveBeenCalledWith({
+    instanceId: "test-provider",
+    models: [{ name: "model-alpha" }, { name: "model-beta" }],
+    setActiveModel: true,
+  });
+  expect(props.onOpenChange).toHaveBeenCalledWith(false);
 });
 
 test("manual-only provider supports entering a model with context and output limits", async () => {
@@ -501,7 +512,13 @@ test("autoStartAuth completes cleanly under React StrictMode double-mount withou
   );
 
   await waitFor(() => expect(props.onProviderConnect).toHaveBeenCalledTimes(1));
-  await waitFor(() => expect(screen.getByText("Strict Model")).toBeTruthy());
+  await waitFor(() => expect(props.onProviderModelsAdd).toHaveBeenCalledTimes(1));
+  expect(props.onProviderModelsAdd).toHaveBeenCalledWith({
+    instanceId: "oauth-strict",
+    models: [{ name: "strict-model" }],
+    setActiveModel: true,
+  });
+  expect(props.onOpenChange).toHaveBeenCalledWith(false);
   expect(props.onProviderAuthCancel).toHaveBeenCalledWith({ sessionId: "auth-strict-1" });
 });
 
@@ -562,13 +579,80 @@ test("setupView completes cleanly under React StrictMode and renders progress/er
   await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Connection refused"));
   expect(screen.queryByRole("button", { name: "Connect Provider" })).toBeNull();
 
-  // Clicking Try Again re-launches setupView and succeeds.
+  // Clicking Try Again re-launches setupView and succeeds, auto-adding catalog models and closing.
   fireEvent.click(screen.getByRole("button", { name: "Try Again" }));
   await waitFor(() => expect(onProviderConnect).toHaveBeenCalledTimes(2));
-  await waitFor(() => expect(screen.getByText("Setup Model")).toBeTruthy());
+  await waitFor(() => expect(props.onProviderModelsAdd).toHaveBeenCalledTimes(1));
+  expect(props.onProviderModelsAdd).toHaveBeenCalledWith({
+    instanceId: "setup-strict",
+    models: [{ name: "setup-model" }],
+    setActiveModel: true,
+  });
+  expect(props.onOpenChange).toHaveBeenCalledWith(false);
 });
 
-test("catalog fetch failure in models phase shows error-only Retry button and recovers on retry", async () => {
+test("catalog fetch failure after OAuth retries model sync without restarting auth", async () => {
+  const onProviderAuthBegin = vi.fn().mockResolvedValue({
+    sessionId: "auth-retry-sync",
+    instanceId: "oauth-inst",
+    status: "completed",
+    step: { type: "completed" },
+  });
+  const onProviderModelsRefresh = vi
+    .fn()
+    .mockRejectedValueOnce(new Error("Upstream 503"))
+    .mockResolvedValueOnce({
+      models: [{ name: "recovered-model", displayName: "Recovered Model" }],
+      refreshedAtUnixMs: 2000,
+    });
+
+  const contribution = makeContribution({
+    providerId: "oauth-provider",
+    displayName: "OAuth Cloud",
+    connectForm: { fields: [] },
+    authorization: { id: "oauth", scope: "provider-instance" },
+    models: { catalog: true, manual: false },
+  });
+  const props = renderDialog(contribution, {
+    onProviderAuthBegin,
+    onProviderConnect: vi.fn().mockResolvedValue({ instance: { id: "oauth-inst" } }),
+    onProviderModelsRefresh,
+  });
+
+  await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Upstream 503"));
+  const retryButton = screen.getByRole("button", { name: "Try Again" });
+  fireEvent.click(retryButton);
+
+  await waitFor(() => expect(props.onProviderModelsAdd).toHaveBeenCalledTimes(1));
+  expect(onProviderAuthBegin).toHaveBeenCalledTimes(1);
+  expect(props.onProviderModelsAdd).toHaveBeenCalledWith({
+    instanceId: "oauth-inst",
+    models: [{ name: "recovered-model" }],
+    setActiveModel: true,
+  });
+  expect(props.onOpenChange).toHaveBeenCalledWith(false);
+});
+
+test("hybrid catalog+manual provider falls back directly to manual model entry when catalog refresh fails", async () => {
+  const onProviderModelsRefresh = vi
+    .fn()
+    .mockRejectedValueOnce(new Error("Bearer mode cannot list models."));
+
+  const contribution = makeContribution({
+    displayName: "Hybrid Cloud",
+    models: { catalog: true, manual: true },
+  });
+  const props = renderDialog(contribution, { onProviderModelsRefresh });
+
+  fireEvent.change(screen.getByLabelText("API Key"), { target: { value: "sk-key" } });
+  fireEvent.click(screen.getByRole("button", { name: "Connect Provider" }));
+
+  await waitFor(() => expect(screen.getByLabelText("Model Name")).toBeTruthy());
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(props.onProviderModelsAdd).not.toHaveBeenCalled();
+});
+
+test("catalog fetch failure after connectForm submit keeps the form open and reuses instanceId on retry", async () => {
   const onProviderModelsRefresh = vi
     .fn()
     .mockRejectedValueOnce(new Error("Upstream 503"))
@@ -580,18 +664,25 @@ test("catalog fetch failure in models phase shows error-only Retry button and re
   const contribution = makeContribution({
     models: { catalog: true, manual: false },
   });
-  renderDialog(contribution, { onProviderModelsRefresh });
+  const props = renderDialog(contribution, { onProviderModelsRefresh });
 
   fireEvent.change(screen.getByLabelText("API Key"), { target: { value: "sk-key" } });
   fireEvent.click(screen.getByRole("button", { name: "Connect Provider" }));
 
   await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Upstream 503"));
-  const retryButton = screen.getByRole("button", { name: "Retry" });
-  expect(retryButton).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Connect Provider" }));
 
-  fireEvent.click(retryButton);
-  await waitFor(() => expect(screen.getByText("Recovered Model")).toBeTruthy());
-  expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+  await waitFor(() => expect(props.onProviderModelsAdd).toHaveBeenCalledTimes(1));
+  expect(props.onProviderConnect).toHaveBeenNthCalledWith(
+    2,
+    expect.objectContaining({ instanceId: "test-provider" }),
+  );
+  expect(props.onProviderModelsAdd).toHaveBeenCalledWith({
+    instanceId: "test-provider",
+    models: [{ name: "recovered-model" }],
+    setActiveModel: true,
+  });
+  expect(props.onOpenChange).toHaveBeenCalledWith(false);
 });
 
 test("manual model form validates Max Output Tokens with a dedicated output-limit error", async () => {

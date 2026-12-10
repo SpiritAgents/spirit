@@ -314,14 +314,9 @@
     "providerAuthRetry": "Erneut versuchen",
     "providerAuthLoopbackUnavailable": "Die Browser-Loopback-Autorisierung ist bei Fernzugriff nicht verfügbar. Verbinde dich lokal oder verwende eine andere Authentifizierungsmethode.",
     "providerFieldRequired": "{{field}} ist erforderlich.",
-    "providerSelectModels": "Modelle auswählen",
     "providerAddManualModel": "Modell manuell hinzufügen",
     "providerOutputLimit": "Max. Ausgabe-Token",
-    "providerNoModelsSelected": "Wähle mindestens ein Modell aus, um fortzufahren.",
-    "providerLoadingModels": "Modelle werden geladen…",
-    "providerSelectAllModels": "Alle auswählen",
-    "providerClearModels": "Auswahl aufheben",
-    "providerModelsSelectedCount": "{{count}} ausgewählt"
+    "providerLoadingModels": "Modelle werden geladen…"
   },
   "threadSidebar": {
     "currentWorkspace": "Aktueller Workspace",

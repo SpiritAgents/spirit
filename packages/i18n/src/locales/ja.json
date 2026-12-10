@@ -314,14 +314,9 @@
     "providerAuthRetry": "再試行",
     "providerAuthLoopbackUnavailable": "リモートアクセス時はブラウザのループバック認証を利用できません。ローカルホストから接続するか、別の認証方法を使用してください。",
     "providerFieldRequired": "{{field}}は必須です。",
-    "providerSelectModels": "モデルを選択",
     "providerAddManualModel": "モデルを手動で追加",
     "providerOutputLimit": "最大出力トークン",
-    "providerNoModelsSelected": "続行するにはモデルを 1 つ以上選択してください。",
-    "providerLoadingModels": "モデルを読み込んでいます…",
-    "providerSelectAllModels": "すべて選択",
-    "providerClearModels": "選択を解除",
-    "providerModelsSelectedCount": "{{count}}件選択"
+    "providerLoadingModels": "モデルを読み込んでいます…"
   },
   "threadSidebar": {
     "currentWorkspace": "現在のワークスペース",

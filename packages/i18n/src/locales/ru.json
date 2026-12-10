@@ -320,14 +320,9 @@
     "providerAuthRetry": "Повторить",
     "providerAuthLoopbackUnavailable": "Авторизация через локальный loopback браузера недоступна при удалённом доступе. Подключитесь с локального хоста или используйте другой способ аутентификации.",
     "providerFieldRequired": "Поле «{{field}}» обязательно.",
-    "providerSelectModels": "Выбрать модели",
     "providerAddManualModel": "Добавить модель вручную",
     "providerOutputLimit": "Макс. токенов вывода",
-    "providerNoModelsSelected": "Выберите хотя бы одну модель, чтобы продолжить.",
-    "providerLoadingModels": "Загрузка моделей…",
-    "providerSelectAllModels": "Выбрать все",
-    "providerClearModels": "Снять выбор",
-    "providerModelsSelectedCount": "Выбрано: {{count}}"
+    "providerLoadingModels": "Загрузка моделей…"
   },
   "threadSidebar": {
     "currentWorkspace": "Текущее рабочее пространство",

@@ -1,5 +1,4 @@
 import { LoaderCircle } from "@spiritagent/icons/loader-circle";
-import { Search } from "@spiritagent/icons/search";
 import { Check, Copy, ExternalLink, RotateCw } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -11,7 +10,6 @@ import {
   type ManualModelCapability,
 } from "@/components/settings/models/model-defaults";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import { DesktopFormInput } from "@/components/ui/desktop-form-field";
 import {
   Dialog,
@@ -42,7 +40,6 @@ import {
   resolveConnectFormText,
   type ConnectFormFieldDto,
 } from "@/lib/provider-model-profiles";
-import { cn } from "@/lib/utils";
 import type {
   ProviderAuthBeginRequest,
   ProviderAuthBeginResponse,
@@ -58,8 +55,6 @@ import type {
   ProviderModelsRefreshRequest,
   ProviderModelsRefreshResponse,
 } from "@/types";
-
-type CatalogModelProfile = ProviderModelsRefreshResponse["models"][number];
 
 type SetupViewResult = {
   dismissed?: boolean;
@@ -127,7 +122,8 @@ function isJsonRecord(value: unknown): value is Record<string, unknown> {
  * - `setupView` → opens extension iframe view via `ExtensionViewHost` (Desktop & Web Host)
  * - `authorization` (`provider-instance`) without required pre-fields → launches headless auth immediately
  * - `connectForm` → renders all 7 declarative field kinds with `visibleWhen`
- * - After connect / auth → loads catalog models (`provider.models.refresh`) and/or allows manual model entry
+ * - After connect / auth → automatically syncs and adds all catalog models, or opens manual entry
+ *   when the provider requires manual model configuration
  */
 export function ProviderConnectDialog({
   contribution,
@@ -160,7 +156,7 @@ export function ProviderConnectDialog({
     !hasRequiredPreConnectFields(contribution, initialValues),
   );
   const initialPhase: ConnectPhase =
-    initialPhaseProp === "models" && existingInstanceId
+    initialPhaseProp === "models" && existingInstanceId && contribution.models.manual
       ? "models"
       : contribution.setupView
         ? "setup-view"
@@ -175,6 +171,9 @@ export function ProviderConnectDialog({
   );
   const [errorState, setErrorState] = useState<ConnectDialogError | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [syncingModels, setSyncingModels] = useState(false);
+  const connectedInSessionRef = useRef<string | null>(null);
+  const dialogRunRef = useRef(0);
 
   const errorMessage = useMemo(() => {
     if (!errorState) {
@@ -213,19 +212,7 @@ export function ProviderConnectDialog({
   const setupViewSignalRef = useRef<{ cancelled: boolean } | null>(null);
   const autoAuthLaunchedRef = useRef(false);
 
-  // Model selection state
-  const [catalogModels, setCatalogModels] = useState<CatalogModelProfile[]>([]);
-  const [catalogLoading, setCatalogLoading] = useState(
-    initialPhase === "models" && !contribution.models.manual && contribution.models.catalog,
-  );
-  const [catalogLoadFailed, setCatalogLoadFailed] = useState(false);
-  const [catalogSearch, setCatalogSearch] = useState("");
-  const [selectedModelNames, setSelectedModelNames] = useState<Set<string>>(() => new Set());
-  const [manualMode, setManualMode] = useState(
-    initialPhase === "models"
-      ? contribution.models.manual
-      : !contribution.models.catalog && contribution.models.manual,
-  );
+  // Manual model entry state
   const [manualModelName, setManualModelName] = useState("");
   const [manualCapabilities, setManualCapabilities] = useState<ManualModelCapability[]>(
     defaultCustomModelCapabilities,
@@ -246,42 +233,78 @@ export function ProviderConnectDialog({
 
   const cancelRunningAuth = useCallback(() => {
     authAttemptRef.current += 1;
+    dialogRunRef.current += 1;
     const sessionId = authSessionIdRef.current;
     authSessionIdRef.current = null;
     setAuthRunning(false);
+    setSyncingModels(false);
     if (sessionId) {
       void onProviderAuthCancel({ sessionId }).catch(() => undefined);
     }
   }, [onProviderAuthCancel]);
 
-  const loadModelsForInstance = useCallback(
-    async (instanceId: string) => {
+  const syncModelsAfterConnect = useCallback(
+    async (instanceId: string, isCancelled: () => boolean) => {
       setConnectedInstanceId(instanceId);
-      setPhase("models");
       setErrorState(null);
-      setCatalogLoadFailed(false);
       if (!contribution.models.catalog) {
-        setManualMode(true);
+        setSyncingModels(false);
+        if (contribution.models.manual) {
+          setPhase("models");
+        } else {
+          onOpenChange(false);
+        }
         return;
       }
-      setManualMode(false);
-      setCatalogLoading(true);
+
+      setSyncingModels(true);
       try {
         const refreshed = await onProviderModelsRefresh({ instanceId, force: true });
-        setCatalogModels(refreshed.models);
-        setSelectedModelNames(new Set(refreshed.models.map((model) => model.name)));
-      } catch (error) {
-        setCatalogModels([]);
-        setCatalogLoadFailed(true);
-        setRawError(error instanceof Error ? error.message : String(error));
-        if (contribution.models.manual) {
-          setManualMode(true);
+        if (isCancelled()) {
+          return;
         }
+        if (refreshed.models.length > 0) {
+          await onProviderModelsAdd({
+            instanceId,
+            models: refreshed.models.map((model) => ({ name: model.name })),
+            setActiveModel: true,
+          });
+          if (isCancelled()) {
+            return;
+          }
+          onConnected?.(instanceId);
+          onOpenChange(false);
+          return;
+        }
+        if (contribution.models.manual) {
+          setPhase("models");
+          return;
+        }
+        onOpenChange(false);
+      } catch (error) {
+        if (isCancelled()) {
+          return;
+        }
+        if (contribution.models.manual) {
+          setPhase("models");
+          return;
+        }
+        setRawError(error instanceof Error ? error.message : String(error));
       } finally {
-        setCatalogLoading(false);
+        if (!isCancelled()) {
+          setSyncingModels(false);
+        }
       }
     },
-    [contribution.models.catalog, contribution.models.manual, onProviderModelsRefresh, setRawError],
+    [
+      contribution.models.catalog,
+      contribution.models.manual,
+      onConnected,
+      onOpenChange,
+      onProviderModelsAdd,
+      onProviderModelsRefresh,
+      setRawError,
+    ],
   );
 
   const buildPayloadFromForm = useCallback((): {
@@ -422,6 +445,7 @@ export function ProviderConnectDialog({
           if (current.status === "completed" || current.step?.type === "completed") {
             authSessionIdRef.current = null;
             setAuthRunning(false);
+            setSyncingModels(true);
             mergedConfig = {
               ...mergedConfig,
               ...current.configPatch,
@@ -441,12 +465,12 @@ export function ProviderConnectDialog({
             if (authAttemptRef.current !== attempt) {
               return;
             }
+            connectedInSessionRef.current = connected.instance.id;
             onConnected?.(connected.instance.id);
-            if (contribution.models.catalog || contribution.models.manual) {
-              await loadModelsForInstance(connected.instance.id);
-            } else {
-              onOpenChange(false);
-            }
+            await syncModelsAfterConnect(
+              connected.instance.id,
+              () => authAttemptRef.current !== attempt,
+            );
             return;
           }
 
@@ -479,6 +503,7 @@ export function ProviderConnectDialog({
         }
         authSessionIdRef.current = null;
         setAuthRunning(false);
+        setSyncingModels(false);
         const message = error instanceof Error ? error.message : String(error);
         const isLoopbackError = /loopback/i.test(message);
         setAuthStep(
@@ -491,19 +516,16 @@ export function ProviderConnectDialog({
     [
       cancelRunningAuth,
       contribution.extensionId,
-      contribution.models.catalog,
-      contribution.models.manual,
       contribution.providerId,
       existingInstanceId,
       existingLabel,
-      loadModelsForInstance,
       onConnected,
-      onOpenChange,
       onProviderAuthBegin,
       onProviderAuthCancel,
       onProviderAuthPoll,
       onProviderConnect,
       openExternal,
+      syncModelsAfterConnect,
     ],
   );
 
@@ -547,9 +569,10 @@ export function ProviderConnectDialog({
         if (signal.cancelled) {
           return;
         }
+        connectedInSessionRef.current = connected.instance.id;
         onConnected?.(connected.instance.id);
-        if (!result.models?.length && (contribution.models.catalog || contribution.models.manual)) {
-          await loadModelsForInstance(connected.instance.id);
+        if (!result.models?.length) {
+          await syncModelsAfterConnect(connected.instance.id, () => signal.cancelled);
         } else {
           onOpenChange(false);
         }
@@ -565,17 +588,15 @@ export function ProviderConnectDialog({
     },
     [
       contribution.extensionId,
-      contribution.models.catalog,
-      contribution.models.manual,
       contribution.providerId,
       contribution.setupView,
       existingConfig,
       existingInstanceId,
-      loadModelsForInstance,
       onConnected,
       onOpenChange,
       onProviderConnect,
       setRawError,
+      syncModelsAfterConnect,
     ],
   );
 
@@ -612,54 +633,6 @@ export function ProviderConnectDialog({
     };
   }, [autoStartAuth, open, phase, startHeadlessAuth]);
 
-  // Load catalog automatically if opened directly in `"models"` phase for a catalog-only provider
-  useEffect(() => {
-    if (
-      !open ||
-      initialPhaseProp !== "models" ||
-      !existingInstanceId ||
-      contribution.models.manual ||
-      !contribution.models.catalog
-    ) {
-      return;
-    }
-    let cancelled = false;
-    void onProviderModelsRefresh({ instanceId: existingInstanceId, force: true })
-      .then((refreshed) => {
-        if (cancelled) {
-          return;
-        }
-        setCatalogModels(refreshed.models);
-        setSelectedModelNames(new Set(refreshed.models.map((model) => model.name)));
-        setCatalogLoadFailed(false);
-        setErrorState(null);
-      })
-      .catch((error) => {
-        if (cancelled) {
-          return;
-        }
-        setCatalogModels([]);
-        setCatalogLoadFailed(true);
-        setRawError(error instanceof Error ? error.message : String(error));
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setCatalogLoading(false);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    contribution.models.catalog,
-    contribution.models.manual,
-    existingInstanceId,
-    initialPhaseProp,
-    onProviderModelsRefresh,
-    open,
-    setRawError,
-  ]);
-
   // Cancel any in-flight auth session when dialog closes or unmounts
   useEffect(() => {
     if (!open) {
@@ -667,6 +640,7 @@ export function ProviderConnectDialog({
         setupViewSignalRef.current.cancelled = true;
       }
       authAttemptRef.current += 1;
+      dialogRunRef.current += 1;
       const sessionId = authSessionIdRef.current;
       authSessionIdRef.current = null;
       if (sessionId) {
@@ -681,6 +655,7 @@ export function ProviderConnectDialog({
         setupViewSignalRef.current.cancelled = true;
       }
       authAttemptRef.current += 1;
+      dialogRunRef.current += 1;
       const sessionId = authSessionIdRef.current;
       authSessionIdRef.current = null;
       if (sessionId) {
@@ -703,12 +678,15 @@ export function ProviderConnectDialog({
       return;
     }
 
+    const runId = ++dialogRunRef.current;
+    const isCancelled = () => dialogRunRef.current !== runId;
     setSubmitting(true);
     try {
+      const targetInstanceId = existingInstanceId ?? connectedInSessionRef.current ?? undefined;
       const connected = await onProviderConnect({
         extensionId: contribution.extensionId,
         providerId: contribution.providerId,
-        ...(existingInstanceId ? { instanceId: existingInstanceId } : {}),
+        ...(targetInstanceId ? { instanceId: targetInstanceId } : {}),
         ...(existingLabel?.trim() ? { label: existingLabel.trim() } : {}),
         ...(Object.keys(config).length > 0
           ? { config: config as ProviderConnectRequest["config"] }
@@ -716,46 +694,20 @@ export function ProviderConnectDialog({
         ...(Object.keys(credentials).length > 0 ? { credentials } : {}),
         primeCatalog: false,
       });
-      onConnected?.(connected.instance.id);
-      if (contribution.models.catalog || contribution.models.manual) {
-        await loadModelsForInstance(connected.instance.id);
-      } else {
-        onOpenChange(false);
-      }
-    } catch (error) {
-      setRawError(error instanceof Error ? error.message : String(error));
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleSaveCatalogModels = async () => {
-    if (!connectedInstanceId) {
-      return;
-    }
-    const chosen = catalogModels.filter((model) => selectedModelNames.has(model.name));
-    if (chosen.length === 0) {
-      if (catalogModels.length === 0) {
-        onOpenChange(false);
+      if (isCancelled()) {
         return;
       }
-      setErrorState({ kind: "i18n", key: "settings.providerNoModelsSelected" });
-      return;
-    }
-    setSubmitting(true);
-    setErrorState(null);
-    try {
-      await onProviderModelsAdd({
-        instanceId: connectedInstanceId,
-        models: chosen.map((model) => ({ name: model.name })),
-        setActiveModel: true,
-      });
-      onConnected?.(connectedInstanceId);
-      onOpenChange(false);
+      connectedInSessionRef.current = connected.instance.id;
+      onConnected?.(connected.instance.id);
+      await syncModelsAfterConnect(connected.instance.id, isCancelled);
     } catch (error) {
-      setRawError(error instanceof Error ? error.message : String(error));
+      if (!isCancelled()) {
+        setRawError(error instanceof Error ? error.message : String(error));
+      }
     } finally {
-      setSubmitting(false);
+      if (!isCancelled()) {
+        setSubmitting(false);
+      }
     }
   };
 
@@ -815,18 +767,7 @@ export function ProviderConnectDialog({
     [contribution.connectForm.fields, formValues],
   );
 
-  const filteredCatalogModels = useMemo(() => {
-    const query = catalogSearch.trim().toLowerCase();
-    if (!query) {
-      return catalogModels;
-    }
-    return catalogModels.filter((model) => {
-      const display = (model.displayName ?? model.name).toLowerCase();
-      return display.includes(query) || model.name.toLowerCase().includes(query);
-    });
-  }, [catalogModels, catalogSearch]);
-
-  const isBusy = busy || submitting;
+  const isBusy = busy || submitting || syncingModels;
   const canSubmitForm = useMemo(
     () => buildPayloadFromForm().validationError === undefined,
     [buildPayloadFromForm],
@@ -949,9 +890,15 @@ export function ProviderConnectDialog({
   });
 
   // While the extension's custom setupView dialog is open in ExtensionViewHost, avoid stacking an
-  // empty modal underneath it. Once setupView returns and connect is submitting or fails, show this
-  // dialog for progress and error recovery.
-  if (phase === "setup-view" && contribution.setupView && !submitting && !errorMessage) {
+  // empty modal underneath it. Once setupView returns and connect/sync is running or fails, show
+  // this dialog for progress and error recovery.
+  if (
+    phase === "setup-view" &&
+    contribution.setupView &&
+    !submitting &&
+    !syncingModels &&
+    !errorMessage
+  ) {
     return null;
   }
 
@@ -973,10 +920,14 @@ export function ProviderConnectDialog({
         {phase === "setup-view" ? (
           <>
             <div className="space-y-4 py-2 text-sm">
-              {submitting ? (
+              {submitting || syncingModels ? (
                 <div className="flex items-center gap-2 text-muted-foreground">
                   <LoaderCircle className="size-4 animate-spin" strokeWidth={1.75} />
-                  <span>{`${t("common.loading")}…`}</span>
+                  <span>
+                    {syncingModels
+                      ? t("settings.providerLoadingModels")
+                      : `${t("common.loading")}…`}
+                  </span>
                 </div>
               ) : null}
               {errorMessage ? (
@@ -991,17 +942,26 @@ export function ProviderConnectDialog({
                   type="button"
                   variant="outline"
                   size="sm"
-                  disabled={submitting}
+                  disabled={submitting || syncingModels}
                   onClick={() => onOpenChange(false)}
                 >
                   {t("common.cancel")}
                 </Button>
-                {errorMessage && !submitting ? (
+                {errorMessage && !submitting && !syncingModels ? (
                   <Button
                     type="button"
                     size="sm"
                     onClick={() => {
                       setErrorState(null);
+                      const existingConnectedId = connectedInSessionRef.current;
+                      if (existingConnectedId) {
+                        const runId = ++dialogRunRef.current;
+                        void syncModelsAfterConnect(
+                          existingConnectedId,
+                          () => dialogRunRef.current !== runId,
+                        );
+                        return;
+                      }
                       if (setupViewSignalRef.current) {
                         setupViewSignalRef.current.cancelled = true;
                       }
@@ -1065,7 +1025,12 @@ export function ProviderConnectDialog({
         {phase === "auth" ? (
           <>
             <div className="space-y-4 py-2 text-sm">
-              {authStep?.type === "open-url" ? (
+              {syncingModels ? (
+                <div className="flex items-center gap-2 text-muted-foreground">
+                  <LoaderCircle className="size-4 animate-spin" strokeWidth={1.75} />
+                  <span>{t("settings.providerLoadingModels")}</span>
+                </div>
+              ) : authStep?.type === "open-url" ? (
                 <div className="space-y-3">
                   <div className="flex items-center gap-2 text-muted-foreground">
                     <LoaderCircle className="size-4 shrink-0 animate-spin" strokeWidth={1.75} />
@@ -1169,11 +1134,20 @@ export function ProviderConnectDialog({
                 >
                   {t("common.cancel")}
                 </Button>
-                {authStep?.type === "failed" || errorMessage ? (
+                {!syncingModels && (authStep?.type === "failed" || errorMessage) ? (
                   <Button
                     type="button"
                     size="sm"
                     onClick={() => {
+                      const existingConnectedId = connectedInSessionRef.current;
+                      if (existingConnectedId) {
+                        const runId = ++dialogRunRef.current;
+                        void syncModelsAfterConnect(
+                          existingConnectedId,
+                          () => dialogRunRef.current !== runId,
+                        );
+                        return;
+                      }
                       const { config } = buildPayloadFromForm();
                       void startHeadlessAuth(config);
                     }}
@@ -1190,185 +1164,61 @@ export function ProviderConnectDialog({
         {phase === "models" ? (
           <>
             <div className="grid gap-3 py-1">
-              {contribution.models.catalog && contribution.models.manual ? (
-                <div className="flex items-center gap-2">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={!manualMode ? "secondary" : "ghost"}
-                    onClick={() => setManualMode(false)}
-                  >
-                    {t("settings.providerSelectModels")}
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={manualMode ? "secondary" : "ghost"}
-                    onClick={() => setManualMode(true)}
-                  >
-                    {t("settings.providerAddManualModel")}
-                  </Button>
+              <div className="grid gap-3">
+                <div className="grid gap-1.5">
+                  <Label htmlFor="connect-manual-model-name">{t("settings.modelName")}</Label>
+                  <DesktopFormInput
+                    id="connect-manual-model-name"
+                    value={manualModelName}
+                    disabled={isBusy}
+                    placeholder={t("settings.modelNameExample")}
+                    autoComplete="off"
+                    onChange={(event) => setManualModelName(event.target.value)}
+                  />
                 </div>
-              ) : null}
-
-              {!manualMode && contribution.models.catalog ? (
-                catalogLoading ? (
-                  <div className="flex items-center justify-center gap-2 py-8 text-sm text-muted-foreground">
-                    <LoaderCircle className="size-4 animate-spin" strokeWidth={1.75} />
-                    <span>{t("settings.providerLoadingModels")}</span>
-                  </div>
-                ) : catalogLoadFailed ? null : catalogModels.length === 0 ? (
-                  <p className="py-4 text-xs leading-5 text-muted-foreground">
-                    {t("settings.providerCatalogEmpty")}
-                  </p>
-                ) : (
-                  <>
-                    <div className="relative">
-                      <Search
-                        className="pointer-events-none absolute left-3 top-1/2 z-10 size-3.5 -translate-y-1/2 text-muted-foreground"
-                        aria-hidden
-                        strokeWidth={1.75}
-                      />
-                      <DesktopFormInput
-                        value={catalogSearch}
-                        onChange={(event) => setCatalogSearch(event.target.value)}
-                        placeholder={t("app.searchModels")}
-                        autoComplete="off"
-                        className="pl-9 pr-3.5"
-                      />
-                    </div>
-                    <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-                      <span>
-                        {t("settings.providerModelsSelectedCount", {
-                          count: selectedModelNames.size,
-                        })}
-                      </span>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          className="hover:text-foreground"
-                          onClick={() =>
-                            setSelectedModelNames(new Set(catalogModels.map((m) => m.name)))
-                          }
-                        >
-                          {t("settings.providerSelectAllModels")}
-                        </button>
-                        <button
-                          type="button"
-                          className="hover:text-foreground"
-                          onClick={() => setSelectedModelNames(new Set())}
-                        >
-                          {t("settings.providerClearModels")}
-                        </button>
-                      </div>
-                    </div>
-                    <ScrollArea
-                      overscroll="contain"
-                      className="h-[min(18rem,calc(100dvh-20rem))]"
-                      type="hover"
-                    >
-                      <div className="space-y-1 pr-2">
-                        {filteredCatalogModels.map((model) => {
-                          const checked = selectedModelNames.has(model.name);
-                          const id = `connect-model-${model.name}`;
-                          return (
-                            <label
-                              key={model.name}
-                              htmlFor={id}
-                              className={cn(
-                                "flex cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-2 text-sm hover:bg-overlay-hover",
-                                checked && "bg-muted/40",
-                              )}
-                            >
-                              <Checkbox
-                                id={id}
-                                checked={checked}
-                                onCheckedChange={(nextChecked) => {
-                                  setSelectedModelNames((prev) => {
-                                    const next = new Set(prev);
-                                    if (nextChecked === true) {
-                                      next.add(model.name);
-                                    } else {
-                                      next.delete(model.name);
-                                    }
-                                    return next;
-                                  });
-                                }}
-                              />
-                              <span className="min-w-0 flex-1 truncate">
-                                <span className="block truncate text-foreground">
-                                  {model.displayName || model.name}
-                                </span>
-                                {model.displayName && model.displayName !== model.name ? (
-                                  <span className="block truncate text-xs text-muted-foreground">
-                                    {model.name}
-                                  </span>
-                                ) : null}
-                              </span>
-                            </label>
-                          );
-                        })}
-                      </div>
-                    </ScrollArea>
-                  </>
-                )
-              ) : (
-                <div className="grid gap-3">
+                <div className="grid gap-1.5">
+                  <Label>{t("settings.modelCapabilities")}</Label>
+                  <ModelCapabilitiesCombobox
+                    value={manualCapabilities}
+                    disabled={isBusy}
+                    onChange={setManualCapabilities}
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-3">
                   <div className="grid gap-1.5">
-                    <Label htmlFor="connect-manual-model-name">{t("settings.modelName")}</Label>
+                    <Label htmlFor="connect-manual-context-length">
+                      {t("settings.contextLength")}
+                    </Label>
                     <DesktopFormInput
-                      id="connect-manual-model-name"
-                      value={manualModelName}
+                      id="connect-manual-context-length"
+                      type="number"
+                      min={1}
+                      step={1}
+                      value={manualContextLength}
                       disabled={isBusy}
-                      placeholder={t("settings.modelNameExample")}
+                      placeholder={t("settings.optional")}
                       autoComplete="off"
-                      onChange={(event) => setManualModelName(event.target.value)}
+                      onChange={(event) => setManualContextLength(event.target.value)}
                     />
                   </div>
                   <div className="grid gap-1.5">
-                    <Label>{t("settings.modelCapabilities")}</Label>
-                    <ModelCapabilitiesCombobox
-                      value={manualCapabilities}
+                    <Label htmlFor="connect-manual-output-limit">
+                      {t("settings.providerOutputLimit")}
+                    </Label>
+                    <DesktopFormInput
+                      id="connect-manual-output-limit"
+                      type="number"
+                      min={1}
+                      step={1}
+                      value={manualOutputLimit}
                       disabled={isBusy}
-                      onChange={setManualCapabilities}
+                      placeholder={t("settings.optional")}
+                      autoComplete="off"
+                      onChange={(event) => setManualOutputLimit(event.target.value)}
                     />
                   </div>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="grid gap-1.5">
-                      <Label htmlFor="connect-manual-context-length">
-                        {t("settings.contextLength")}
-                      </Label>
-                      <DesktopFormInput
-                        id="connect-manual-context-length"
-                        type="number"
-                        min={1}
-                        step={1}
-                        value={manualContextLength}
-                        disabled={isBusy}
-                        placeholder={t("settings.optional")}
-                        autoComplete="off"
-                        onChange={(event) => setManualContextLength(event.target.value)}
-                      />
-                    </div>
-                    <div className="grid gap-1.5">
-                      <Label htmlFor="connect-manual-output-limit">
-                        {t("settings.providerOutputLimit")}
-                      </Label>
-                      <DesktopFormInput
-                        id="connect-manual-output-limit"
-                        type="number"
-                        min={1}
-                        step={1}
-                        value={manualOutputLimit}
-                        disabled={isBusy}
-                        placeholder={t("settings.optional")}
-                        autoComplete="off"
-                        onChange={(event) => setManualOutputLimit(event.target.value)}
-                      />
-                    </div>
-                  </div>
                 </div>
-              )}
+              </div>
 
               {errorMessage ? (
                 <p role="alert" className="text-xs leading-5 text-destructive">
@@ -1387,35 +1237,19 @@ export function ProviderConnectDialog({
                 >
                   {t("common.cancel")}
                 </Button>
-                {!manualMode && catalogLoadFailed && errorMessage && connectedInstanceId ? (
-                  <Button
-                    type="button"
-                    size="sm"
-                    disabled={isBusy || catalogLoading}
-                    onClick={() => {
-                      void loadModelsForInstance(connectedInstanceId);
-                    }}
-                  >
-                    <RotateCw className="size-3.5" aria-hidden strokeWidth={1.75} />
-                    {t("common.retry")}
-                  </Button>
-                ) : (
-                  <Button
-                    type="button"
-                    size="sm"
-                    disabled={isBusy || catalogLoading}
-                    onClick={() => {
-                      void (manualMode ? handleSaveManualModel() : handleSaveCatalogModels());
-                    }}
-                  >
-                    {isBusy ? (
-                      <LoaderCircle className="size-4 animate-spin" strokeWidth={1.75} />
-                    ) : null}
-                    {!manualMode && catalogModels.length === 0
-                      ? t("common.done")
-                      : t("common.save")}
-                  </Button>
-                )}
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={isBusy}
+                  onClick={() => {
+                    void handleSaveManualModel();
+                  }}
+                >
+                  {isBusy ? (
+                    <LoaderCircle className="size-4 animate-spin" strokeWidth={1.75} />
+                  ) : null}
+                  {t("common.save")}
+                </Button>
               </DialogFooterActions>
             </DialogFooter>
           </>

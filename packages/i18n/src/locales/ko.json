@@ -314,14 +314,9 @@
     "providerAuthRetry": "다시 시도",
     "providerAuthLoopbackUnavailable": "원격 접속에서는 브라우저 루프백 인증을 사용할 수 없습니다. 로컬 호스트에서 연결하거나 다른 인증 방법을 사용하세요.",
     "providerFieldRequired": "{{field}} 항목은 필수입니다.",
-    "providerSelectModels": "모델 선택",
     "providerAddManualModel": "모델 직접 추가",
     "providerOutputLimit": "최대 출력 토큰",
-    "providerNoModelsSelected": "계속하려면 모델을 하나 이상 선택하세요.",
-    "providerLoadingModels": "모델을 불러오는 중…",
-    "providerSelectAllModels": "모두 선택",
-    "providerClearModels": "선택 해제",
-    "providerModelsSelectedCount": "{{count}}개 선택됨"
+    "providerLoadingModels": "모델을 불러오는 중…"
   },
   "threadSidebar": {
     "currentWorkspace": "현재 작업공간",

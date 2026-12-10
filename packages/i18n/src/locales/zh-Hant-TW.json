@@ -314,14 +314,9 @@
     "providerAuthRetry": "重試",
     "providerAuthLoopbackUnavailable": "遠端存取時無法使用本機迴路回呼授權。請於本機連線或改用其他驗證方式。",
     "providerFieldRequired": "請填寫「{{field}}」。",
-    "providerSelectModels": "選擇模型",
     "providerAddManualModel": "手動新增模型",
     "providerOutputLimit": "最大輸出 Token",
-    "providerNoModelsSelected": "請至少選擇一個模型。",
-    "providerLoadingModels": "正在載入模型…",
-    "providerSelectAllModels": "全選",
-    "providerClearModels": "清除選取",
-    "providerModelsSelectedCount": "已選取{{count}}項"
+    "providerLoadingModels": "正在載入模型…"
   },
   "threadSidebar": {
     "currentWorkspace": "目前工作區",
