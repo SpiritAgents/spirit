@@ -14,6 +14,7 @@ import type {
   WorkspaceContentInvalidation,
   DesktopSnapshot,
   McpStatusSnapshot,
+  PaneSessionSlice,
 } from "@spiritagent/api/types";
 import { modelRefKey, type ProviderEntry } from "@spiritagent/config";
 
@@ -221,5 +222,40 @@ export function buildDesktopSnapshot(input: BuildDesktopSnapshotInput): DesktopS
     ...(input.pendingExtensionHostRequests?.length
       ? { pendingExtensionHostRequests: input.pendingExtensionHostRequests }
       : {}),
+  };
+}
+
+/**
+ * Projects a host snapshot onto an isolated/background session slice (used by remote HTTP
+ * clients so their viewed session's conversation, workspace, and active model stay independent
+ * of Desktop's foreground session).
+ */
+export function projectDesktopSnapshotForPaneSlice(
+  base: DesktopSnapshot,
+  slice: PaneSessionSlice,
+  fallbackActiveSession?: ActiveSessionSnapshot,
+): DesktopSnapshot {
+  const {
+    conversation: _foregroundConversation,
+    activeSession: _foregroundActiveSession,
+    ...sharedSnapshot
+  } = base;
+  const projectedActiveSession =
+    slice.activeSession ?? (fallbackActiveSession ? { ...fallbackActiveSession } : undefined);
+  const projectedConfig = slice.activeModel
+    ? {
+        ...sharedSnapshot.config,
+        activeModel: { ...slice.activeModel },
+      }
+    : sharedSnapshot.config;
+
+  return {
+    ...sharedSnapshot,
+    ...(slice.workspaceRoot !== undefined ? { workspaceRoot: slice.workspaceRoot } : {}),
+    ...(slice.workspaceBinding !== undefined ? { workspaceBinding: slice.workspaceBinding } : {}),
+    ...(slice.git ? { git: slice.git } : {}),
+    config: projectedConfig,
+    conversation: slice.conversation,
+    ...(projectedActiveSession ? { activeSession: projectedActiveSession } : {}),
   };
 }

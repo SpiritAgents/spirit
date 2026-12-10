@@ -529,7 +529,7 @@ import {
   resolveEffectiveWorkspaceRoot,
 } from "@spiritagent/sessions/host/workspace-root-sync";
 import { DesktopConversationSnapshotView } from "@spiritagent/sessions/host/conversation-snapshot";
-import { buildDesktopSnapshot } from "./snapshot.js";
+import { buildDesktopSnapshot, projectDesktopSnapshotForPaneSlice } from "./snapshot.js";
 import {
   gitWorkingTreeFingerprint,
   nextWorkspaceContentInvalidation,
@@ -5328,16 +5328,29 @@ export class DesktopHostService {
 
   private buildSnapshotProjectedForBundle(bundle: SessionBundle): DesktopSnapshot {
     const base = this.buildSnapshot();
+    const state = this.requireState();
     const orchestration = this.orchestrationFor(bundle);
     const bundleRuntime = bundle.runtime;
     const pendingApproval = bundleRuntime?.currentPendingApproval();
     const pendingQuestions = bundleRuntime?.currentPendingQuestions();
     const pendingAux = bundleRuntime?.pendingAuxState();
+    const paneWorkspace = resolvePaneWorkspaceProjection({
+      bundle,
+      state,
+      isForegroundActive: false,
+    });
+    const paneModel = resolvePaneModelProjection({
+      bundle,
+      state,
+      isForegroundActive: false,
+    });
     const slice = buildPaneSessionSlice({
       bundle,
       conversationSnapshotView: orchestration.conversationSnapshotView,
       livePendingAux: pendingAux,
       isForegroundActive: false,
+      ...(paneWorkspace ? { paneWorkspace } : {}),
+      ...(paneModel ? { paneModel } : {}),
       ...(pendingApproval
         ? {
             pendingApproval: {
@@ -5357,18 +5370,7 @@ export class DesktopHostService {
         ? { pendingUserTurn: bundleRuntime.pendingUserTurn() }
         : {}),
     });
-    const {
-      conversation: _foregroundConversation,
-      activeSession: _foregroundActiveSession,
-      ...sharedSnapshot
-    } = base;
-    const projectedActiveSession =
-      slice.activeSession ?? (bundle.activeSession ? { ...bundle.activeSession } : undefined);
-    return {
-      ...sharedSnapshot,
-      conversation: slice.conversation,
-      ...(projectedActiveSession ? { activeSession: projectedActiveSession } : {}),
-    };
+    return projectDesktopSnapshotForPaneSlice(base, slice, bundle.activeSession);
   }
 
   private listMcpServersCached(
