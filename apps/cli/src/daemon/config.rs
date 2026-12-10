@@ -1,17 +1,65 @@
 use anyhow::{Result, anyhow};
 use serde_json::{Value, json};
-use std::{path::Path, time::Duration};
+use std::{
+    path::{Path, PathBuf},
+    sync::{Mutex, OnceLock},
+    time::Duration,
+};
 
 use crate::model_registry::{AppConfig, ModelRef};
 
 use super::{
-    client::{DaemonClient, validate_product_build},
-    resolve::{ensure_daemon, is_loopback_host},
+    client::{DaemonClient, DaemonRpcError, validate_product_build},
+    resolve::{ensure_daemon, is_loopback_host, resolve_server_data_dir},
 };
 
-/// Calls a management RPC without creating a session. Used during bootstrap,
-/// before a full DaemonRuntime exists.
-pub(crate) fn call_config_rpc(workspace_root: &Path, method: &str, params: Value) -> Result<Value> {
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct PooledClientKey {
+    data_dir: PathBuf,
+    workspace_root: PathBuf,
+}
+
+struct PooledConfigClient {
+    key: PooledClientKey,
+    client: DaemonClient,
+}
+
+static CONFIG_RPC_POOL: OnceLock<Mutex<Option<PooledConfigClient>>> = OnceLock::new();
+
+fn config_rpc_pool() -> &'static Mutex<Option<PooledConfigClient>> {
+    CONFIG_RPC_POOL.get_or_init(|| Mutex::new(None))
+}
+
+fn current_pool_key(workspace_root: &Path) -> PooledClientKey {
+    PooledClientKey {
+        data_dir: resolve_server_data_dir(),
+        workspace_root: workspace_root.to_path_buf(),
+    }
+}
+
+/// Returns true only for read-only management RPCs that are safe to retry on a
+/// fresh WebSocket connection after a mid-flight transport error.
+pub(crate) fn is_idempotent_config_rpc(method: &str) -> bool {
+    method.starts_with("host.list")
+        || matches!(
+            method,
+            "host.getConfig"
+                | "host.validateConfig"
+                | "host.loadCliMetadata"
+                | "host.loadPlanMetadata"
+                | "host.gitStatus"
+                | "host.gitWorktrees"
+                | "session.listStored"
+                | "session.loadStored"
+                | "session.exportStored"
+                | "provider.listCatalog"
+                | "provider.listInstances"
+                | "provider.models.list"
+                | "remote.getState"
+        )
+}
+
+fn connect_config_client(workspace_root: &Path) -> Result<DaemonClient> {
     let (instance, token) = ensure_daemon(workspace_root)?;
     if !is_loopback_host(&instance.host) {
         return Err(anyhow!("daemon host must be loopback: {}", instance.host));
@@ -21,22 +69,79 @@ pub(crate) fn call_config_rpc(workspace_root: &Path, method: &str, params: Value
         .next_notification(Duration::from_secs(5))?
         .ok_or_else(|| anyhow!("daemon handshake timed out: server.connected not received"))?;
     if hello.get("method").and_then(Value::as_str) != Some("server.connected") {
+        client.close();
         return Err(anyhow!(
             "daemon handshake failed: first frame was not server.connected"
         ));
     }
-    validate_product_build(&client.call("server.health", json!({}))?)?;
-    client.call(
-        "server.initialize",
-        json!({
-            "clientKind": "cli",
-            "clientId": format!("cli-config-{}", std::process::id()),
-            "workspaceRoot": workspace_root.to_string_lossy(),
-        }),
-    )?;
+    validate_product_build(&client.call("server.health", json!({}))?)
+        .inspect_err(|_| client.close())?;
+    client
+        .call(
+            "server.initialize",
+            json!({
+                "clientKind": "cli",
+                "clientId": format!("cli-config-{}", std::process::id()),
+                "workspaceRoot": workspace_root.to_string_lossy(),
+            }),
+        )
+        .inspect_err(|_| client.close())?;
+    Ok(client)
+}
+
+/// Calls a management RPC without creating a session, reusing a persistent
+/// per-workspace WebSocket connection across calls. Already-closed sockets are
+/// discarded before sending, and mid-flight transport errors retry only known
+/// idempotent read RPCs.
+pub(crate) fn call_config_rpc(workspace_root: &Path, method: &str, params: Value) -> Result<Value> {
+    let key = current_pool_key(workspace_root);
+    let mut guard = config_rpc_pool()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+
+    if let Some(existing) = guard.as_ref()
+        && (existing.key != key || existing.client.is_closed())
+        && let Some(mut stale) = guard.take()
+    {
+        stale.client.close();
+    }
+
+    if let Some(existing) = guard.as_mut() {
+        match existing.client.call(method, params.clone()) {
+            Ok(value) => return Ok(value),
+            Err(err) if err.downcast_ref::<DaemonRpcError>().is_some() => {
+                // Domain or JSON-RPC application error: socket is healthy.
+                return Err(err);
+            }
+            Err(err) => {
+                // Transport dropped mid-flight; discard stale socket and only retry
+                // known idempotent read RPCs so mutating RPCs are never double-run.
+                if let Some(mut stale) = guard.take() {
+                    stale.client.close();
+                }
+                if !is_idempotent_config_rpc(method) {
+                    return Err(err);
+                }
+            }
+        }
+    }
+
+    let mut client = connect_config_client(workspace_root)?;
     let result = client.call(method, params);
-    client.close();
-    result
+    match result {
+        Ok(value) => {
+            *guard = Some(PooledConfigClient { key, client });
+            Ok(value)
+        }
+        Err(err) => {
+            if err.downcast_ref::<DaemonRpcError>().is_some() {
+                *guard = Some(PooledConfigClient { key, client });
+            } else {
+                client.close();
+            }
+            Err(err)
+        }
+    }
 }
 
 /// Best-effort local browser open for `open-url` headless authorization steps.
@@ -129,7 +234,7 @@ pub(crate) fn transport_config_will_change(stored_config: &AppConfig, config: &A
 
 #[cfg(test)]
 mod tests {
-    use super::transport_config_will_change;
+    use super::{is_idempotent_config_rpc, transport_config_will_change};
     use crate::model_registry::{AppConfig, ModelEntry, ModelRef, ProviderEntry};
     use serde_json::{Map, json};
 
@@ -197,5 +302,48 @@ mod tests {
         assert!(transport_config_will_change(&stored, &next));
 
         assert!(!transport_config_will_change(&stored, &stored.clone()));
+    }
+
+    #[test]
+    fn idempotent_config_rpc_allows_reads_and_blocks_mutations() {
+        for method in [
+            "host.getConfig",
+            "host.validateConfig",
+            "host.loadCliMetadata",
+            "host.loadPlanMetadata",
+            "host.listAutomations",
+            "host.listWorkspaceTasks",
+            "host.listExtensions",
+            "host.gitStatus",
+            "host.gitWorktrees",
+            "session.listStored",
+            "session.loadStored",
+            "session.exportStored",
+            "provider.listCatalog",
+            "provider.listInstances",
+            "provider.models.list",
+            "remote.getState",
+        ] {
+            assert!(
+                is_idempotent_config_rpc(method),
+                "expected read-only RPC {method} to be retryable"
+            );
+        }
+
+        for method in [
+            "host.replaceConfig",
+            "host.toggleAutomation",
+            "host.runAutomation",
+            "host.runWorkspaceTask",
+            "host.writeSkillState",
+            "provider.auth.poll",
+            "provider.connect",
+            "session.importStored",
+        ] {
+            assert!(
+                !is_idempotent_config_rpc(method),
+                "expected mutating RPC {method} not to be retried blindly"
+            );
+        }
     }
 }

@@ -1041,7 +1041,7 @@ impl TuiShell {
                 };
                 if updated.active_model != target {
                     updated.active_model = target;
-                    if let Err(err) = self.config_store.save(&updated) {
+                    if let Err(err) = self.runtime.save_config_to_daemon(&updated) {
                         self.push_agent_message(
                             t!("tui.model_picker.switch_saved_fail", err = err).into_owned(),
                         );

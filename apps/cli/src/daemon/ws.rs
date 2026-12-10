@@ -7,12 +7,13 @@
 
 use anyhow::{Context, Result, anyhow, bail};
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 
 const WS_GUID: &str = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 const MAX_FRAME_PAYLOAD: usize = 64 * 1024 * 1024;
 const MAX_HANDSHAKE_BYTES: usize = 16 * 1024;
+const WS_READ_BUFFER_CAPACITY: usize = 16 * 1024;
 
 /// SHA-1 (RFC 3174) — needed only for the Sec-WebSocket-Accept handshake.
 /// The `sha2` crate has no SHA-1 and adding crates is not an option here.
@@ -94,146 +95,103 @@ pub(crate) enum WsReadEvent {
     Closed,
 }
 
-pub(crate) struct WsStream {
-    stream: TcpStream,
-    fragment_opcode: Option<u8>,
-    fragments: Vec<u8>,
+/// Reads an HTTP header block terminated by `\r\n\r\n` from a buffered stream without
+/// consuming any bytes beyond the header terminator.
+fn read_http_handshake_buffered<R: BufRead>(reader: &mut R) -> Result<Vec<u8>> {
+    let mut raw = Vec::with_capacity(512);
+    loop {
+        let line_start = raw.len();
+        let read = reader.read_until(b'\n', &mut raw)?;
+        if read == 0 {
+            bail!("unexpected EOF during ws handshake");
+        }
+        if raw.len() > MAX_HANDSHAKE_BYTES {
+            bail!("ws handshake response too large");
+        }
+        if raw.ends_with(b"\r\n\r\n") || &raw[line_start..] == b"\r\n" {
+            break;
+        }
+    }
+    Ok(raw)
 }
 
-impl WsStream {
-    pub(crate) fn try_clone(&self) -> Result<Self> {
-        Ok(Self {
-            stream: self.stream.try_clone().context("clone ws socket")?,
-            fragment_opcode: None,
-            fragments: Vec::new(),
-        })
+fn write_masked_frame(stream: &mut TcpStream, opcode: u8, payload: &[u8], fin: bool) -> Result<()> {
+    let mask: [u8; 4] = uuid::Uuid::new_v4().as_bytes()[..4]
+        .try_into()
+        .map_err(|_| anyhow!("mask slice"))?;
+    let mut frame = Vec::with_capacity(payload.len() + 14);
+    frame.push(if fin { 0x80 } else { 0x00 } | opcode);
+    let len = payload.len();
+    if len < 126 {
+        frame.push(0x80 | len as u8);
+    } else if len <= 0xffff {
+        frame.push(0x80 | 126);
+        frame.extend_from_slice(&(len as u16).to_be_bytes());
+    } else {
+        frame.push(0x80 | 127);
+        frame.extend_from_slice(&(len as u64).to_be_bytes());
     }
+    frame.extend_from_slice(&mask);
+    frame.extend(payload.iter().enumerate().map(|(i, b)| b ^ mask[i % 4]));
+    stream.write_all(&frame)?;
+    Ok(())
+}
 
-    /// Performs the HTTP upgrade handshake. `auth_token`, when set, is sent
-    /// as `Authorization: Bearer` instead of a query parameter.
-    pub(crate) fn connect(
-        host: &str,
-        port: u16,
-        path: &str,
-        auth_token: Option<&str>,
-    ) -> Result<Self> {
-        let mut stream =
-            TcpStream::connect((host, port)).with_context(|| format!("connect {host}:{port}"))?;
-        stream.set_nodelay(true).ok();
+pub(crate) struct WsWriter {
+    stream: TcpStream,
+}
 
-        let sec_key = BASE64.encode(uuid::Uuid::new_v4().as_bytes());
-        let auth_header = auth_token
-            .map(|token| format!("Authorization: Bearer {token}\r\n"))
-            .unwrap_or_default();
-        let request = format!(
-            "GET {path} HTTP/1.1\r\n\
-             Host: {host}:{port}\r\n\
-             {auth_header}\
-             Upgrade: websocket\r\n\
-             Connection: Upgrade\r\n\
-             Sec-WebSocket-Key: {sec_key}\r\n\
-             Sec-WebSocket-Version: 13\r\n\
-             \r\n"
-        );
-        stream.write_all(request.as_bytes())?;
-
-        let mut raw = Vec::new();
-        let mut byte = [0u8; 1];
-        while !raw.ends_with(b"\r\n\r\n") {
-            stream.read_exact(&mut byte)?;
-            raw.push(byte[0]);
-            if raw.len() > MAX_HANDSHAKE_BYTES {
-                bail!("ws handshake response too large");
-            }
-        }
-        let response = String::from_utf8_lossy(&raw);
-        let status_line = response.lines().next().unwrap_or_default();
-        if !status_line.contains(" 101") {
-            bail!("ws handshake rejected: {status_line}");
-        }
-        let expected_accept = BASE64.encode(sha1_digest(format!("{sec_key}{WS_GUID}").as_bytes()));
-        let accept = response.lines().find_map(|line| {
-            let (name, value) = line.split_once(':')?;
-            if name.trim().eq_ignore_ascii_case("sec-websocket-accept") {
-                Some(value.trim().to_string())
-            } else {
-                None
-            }
-        });
-        if accept.as_deref() != Some(expected_accept.as_str()) {
-            bail!("ws handshake accept-key mismatch");
-        }
-        Ok(Self {
-            stream,
-            fragment_opcode: None,
-            fragments: Vec::new(),
-        })
-    }
-
+impl WsWriter {
     pub(crate) fn send_text(&mut self, text: &str) -> Result<()> {
-        self.write_frame(OPCODE_TEXT, text.as_bytes(), true)
+        write_masked_frame(&mut self.stream, OPCODE_TEXT, text.as_bytes(), true)
     }
 
     pub(crate) fn send_pong(&mut self, payload: &[u8]) -> Result<()> {
-        self.write_frame(OPCODE_PONG, payload, true)
+        write_masked_frame(&mut self.stream, OPCODE_PONG, payload, true)
     }
 
     pub(crate) fn send_close(&mut self) -> Result<()> {
         let mut payload = Vec::with_capacity(2);
         payload.extend_from_slice(&1000u16.to_be_bytes());
-        self.write_frame(OPCODE_CLOSE, &payload, true)
+        write_masked_frame(&mut self.stream, OPCODE_CLOSE, &payload, true)
     }
+}
 
-    fn write_frame(&mut self, opcode: u8, payload: &[u8], fin: bool) -> Result<()> {
-        let mask: [u8; 4] = uuid::Uuid::new_v4().as_bytes()[..4]
-            .try_into()
-            .map_err(|_| anyhow!("mask slice"))?;
-        let mut frame = Vec::with_capacity(payload.len() + 14);
-        frame.push(if fin { 0x80 } else { 0x00 } | opcode);
-        let len = payload.len();
-        if len < 126 {
-            frame.push(0x80 | len as u8);
-        } else if len <= 0xffff {
-            frame.push(0x80 | 126);
-            frame.extend_from_slice(&(len as u16).to_be_bytes());
-        } else {
-            frame.push(0x80 | 127);
-            frame.extend_from_slice(&(len as u64).to_be_bytes());
-        }
-        frame.extend_from_slice(&mask);
-        frame.extend(payload.iter().enumerate().map(|(i, b)| b ^ mask[i % 4]));
-        self.stream.write_all(&frame)?;
-        Ok(())
-    }
+pub(crate) struct WsReader {
+    reader: BufReader<TcpStream>,
+    fragment_opcode: Option<u8>,
+    fragments: Vec<u8>,
+}
 
-    fn read_exact_vec(&mut self, len: usize) -> Result<Vec<u8>> {
-        let mut buf = vec![0u8; len];
-        self.stream.read_exact(&mut buf)?;
-        Ok(buf)
-    }
-
-    fn read_frame(&mut self) -> Result<WsFrame> {
-        let header = self.read_exact_vec(2)?;
+impl WsReader {
+    fn read_frame_from<R: Read>(reader: &mut R) -> Result<WsFrame> {
+        let mut header = [0u8; 2];
+        reader.read_exact(&mut header)?;
         let fin = header[0] & 0x80 != 0;
         let opcode = header[0] & 0x0f;
         let masked = header[1] & 0x80 != 0;
         let mut length = (header[1] & 0x7f) as u64;
         if length == 126 {
-            let ext = self.read_exact_vec(2)?;
-            length = u16::from_be_bytes([ext[0], ext[1]]) as u64;
+            let mut ext = [0u8; 2];
+            reader.read_exact(&mut ext)?;
+            length = u16::from_be_bytes(ext) as u64;
         } else if length == 127 {
-            let ext = self.read_exact_vec(8)?;
-            length = u64::from_be_bytes(ext.try_into().map_err(|_| anyhow!("len64"))?);
+            let mut ext = [0u8; 8];
+            reader.read_exact(&mut ext)?;
+            length = u64::from_be_bytes(ext);
         }
         if length > MAX_FRAME_PAYLOAD as u64 {
             bail!("ws frame too large: {length}");
         }
         let mask = if masked {
-            Some(self.read_exact_vec(4)?)
+            let mut m = [0u8; 4];
+            reader.read_exact(&mut m)?;
+            Some(m)
         } else {
             None
         };
-        let mut payload = self.read_exact_vec(length as usize)?;
+        let mut payload = vec![0u8; length as usize];
+        reader.read_exact(&mut payload)?;
         if let Some(mask) = mask {
             for (i, byte) in payload.iter_mut().enumerate() {
                 *byte ^= mask[i % 4];
@@ -244,6 +202,10 @@ impl WsStream {
             opcode,
             payload,
         })
+    }
+
+    fn read_frame(&mut self) -> Result<WsFrame> {
+        Self::read_frame_from(&mut self.reader)
     }
 
     /// Reads one complete message or control event, reassembling fragments
@@ -294,6 +256,95 @@ impl WsStream {
         } else {
             Ok(WsReadEvent::Binary)
         }
+    }
+}
+
+pub(crate) struct WsStream {
+    reader: WsReader,
+}
+
+impl WsStream {
+    /// Splits this connection into an independent writer and buffered reader,
+    /// preserving any bytes already buffered immediately after the HTTP upgrade.
+    pub(crate) fn into_split(self) -> Result<(WsWriter, WsReader)> {
+        let stream = self
+            .reader
+            .reader
+            .get_ref()
+            .try_clone()
+            .context("clone ws socket")?;
+        Ok((WsWriter { stream }, self.reader))
+    }
+
+    /// Performs the HTTP upgrade handshake using buffered reads. `auth_token`, when
+    /// set, is sent as `Authorization: Bearer` instead of a query parameter.
+    pub(crate) fn connect(
+        host: &str,
+        port: u16,
+        path: &str,
+        auth_token: Option<&str>,
+    ) -> Result<Self> {
+        let mut stream =
+            TcpStream::connect((host, port)).with_context(|| format!("connect {host}:{port}"))?;
+        stream.set_nodelay(true).ok();
+
+        let sec_key = BASE64.encode(uuid::Uuid::new_v4().as_bytes());
+        let auth_header = auth_token
+            .map(|token| format!("Authorization: Bearer {token}\r\n"))
+            .unwrap_or_default();
+        let request = format!(
+            "GET {path} HTTP/1.1\r\n\
+             Host: {host}:{port}\r\n\
+             {auth_header}\
+             Upgrade: websocket\r\n\
+             Connection: Upgrade\r\n\
+             Sec-WebSocket-Key: {sec_key}\r\n\
+             Sec-WebSocket-Version: 13\r\n\
+             \r\n"
+        );
+        stream.write_all(request.as_bytes())?;
+
+        let mut buffered = BufReader::with_capacity(WS_READ_BUFFER_CAPACITY, stream);
+        let raw = read_http_handshake_buffered(&mut buffered)?;
+        let response = String::from_utf8_lossy(&raw);
+        let status_line = response.lines().next().unwrap_or_default();
+        if !status_line.contains(" 101") {
+            bail!("ws handshake rejected: {status_line}");
+        }
+        let expected_accept = BASE64.encode(sha1_digest(format!("{sec_key}{WS_GUID}").as_bytes()));
+        let accept = response.lines().find_map(|line| {
+            let (name, value) = line.split_once(':')?;
+            if name.trim().eq_ignore_ascii_case("sec-websocket-accept") {
+                Some(value.trim().to_string())
+            } else {
+                None
+            }
+        });
+        if accept.as_deref() != Some(expected_accept.as_str()) {
+            bail!("ws handshake accept-key mismatch");
+        }
+        Ok(Self {
+            reader: WsReader {
+                reader: buffered,
+                fragment_opcode: None,
+                fragments: Vec::new(),
+            },
+        })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn send_text(&mut self, text: &str) -> Result<()> {
+        write_masked_frame(
+            self.reader.reader.get_mut(),
+            OPCODE_TEXT,
+            text.as_bytes(),
+            true,
+        )
+    }
+
+    #[cfg(test)]
+    pub(crate) fn read_event(&mut self) -> Result<WsReadEvent> {
+        self.reader.read_event()
     }
 }
 
@@ -359,12 +410,7 @@ pub(super) mod test_support {
     }
 
     pub(crate) fn read_client_frame(stream: &mut TcpStream) -> Result<WsFrame> {
-        let mut ws = WsStream {
-            stream: stream.try_clone()?,
-            fragment_opcode: None,
-            fragments: Vec::new(),
-        };
-        ws.read_frame()
+        WsReader::read_frame_from(stream)
     }
 
     pub(crate) const SERVER_OPCODE_TEXT: u8 = OPCODE_TEXT;
@@ -394,28 +440,81 @@ mod tests {
 
     #[test]
     fn masked_text_frame_round_trips_through_parser() {
-        // Encode with the client writer, decode on the accepted server socket.
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
         let client_socket = TcpStream::connect(addr).unwrap();
         let (server_socket, _) = listener.accept().unwrap();
 
         let mut client = WsStream {
-            stream: client_socket,
-            fragment_opcode: None,
-            fragments: Vec::new(),
+            reader: WsReader {
+                reader: BufReader::new(client_socket),
+                fragment_opcode: None,
+                fragments: Vec::new(),
+            },
         };
         client.send_text("hello").unwrap();
 
-        let mut server = WsStream {
-            stream: server_socket,
+        let mut server = WsReader {
+            reader: BufReader::new(server_socket),
             fragment_opcode: None,
             fragments: Vec::new(),
         };
-        // Server side reads a masked client frame via read_frame.
         let frame = server.read_frame().unwrap();
         assert_eq!(frame.opcode, OPCODE_TEXT);
         assert_eq!(frame.payload, b"hello");
+    }
+
+    #[test]
+    fn buffered_upgrade_preserves_pipelined_first_frame_across_split() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+
+        let server = std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            let mut raw = Vec::new();
+            let mut byte = [0u8; 1];
+            while !raw.ends_with(b"\r\n\r\n") {
+                socket.read_exact(&mut byte).unwrap();
+                raw.push(byte[0]);
+            }
+            let req = String::from_utf8_lossy(&raw);
+            let key = req
+                .lines()
+                .find_map(|line| {
+                    let (name, value) = line.split_once(':')?;
+                    if name.trim().eq_ignore_ascii_case("sec-websocket-key") {
+                        Some(value.trim().to_string())
+                    } else {
+                        None
+                    }
+                })
+                .unwrap();
+            let accept = BASE64.encode(sha1_digest(format!("{key}{WS_GUID}").as_bytes()));
+            // Write HTTP 101 response AND the first WS frame in a single write_all call
+            // so the client's BufReader receives both in one read().
+            let mut combined = format!(
+                "HTTP/1.1 101 Switching Protocols\r\n\
+                 Upgrade: websocket\r\n\
+                 Connection: Upgrade\r\n\
+                 Sec-WebSocket-Accept: {accept}\r\n\
+                 \r\n"
+            )
+            .into_bytes();
+            let payload = b"{\"method\":\"server.connected\"}";
+            combined.push(0x80 | OPCODE_TEXT);
+            combined.push(payload.len() as u8);
+            combined.extend_from_slice(payload);
+            socket.write_all(&combined).unwrap();
+        });
+
+        let ws = WsStream::connect("127.0.0.1", port, "/", Some("tok")).unwrap();
+        let (mut writer, mut reader) = ws.into_split().unwrap();
+        assert_eq!(
+            reader.read_event().unwrap(),
+            WsReadEvent::Text("{\"method\":\"server.connected\"}".to_string())
+        );
+        let _ = writer.send_close();
+        server.join().unwrap();
     }
 
     #[test]
@@ -434,9 +533,11 @@ mod tests {
             .unwrap();
 
         let mut client = WsStream {
-            stream: client_socket,
-            fragment_opcode: None,
-            fragments: Vec::new(),
+            reader: WsReader {
+                reader: BufReader::new(client_socket),
+                fragment_opcode: None,
+                fragments: Vec::new(),
+            },
         };
 
         assert_eq!(

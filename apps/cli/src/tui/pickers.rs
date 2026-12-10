@@ -404,7 +404,7 @@ impl TuiShell {
 
         let mut config = self.runtime.config().clone();
         config.active_model = selected.clone();
-        if let Err(err) = self.config_store.save(&config) {
+        if let Err(err) = self.runtime.save_config_to_daemon(&config) {
             self.messages.push(ThreadMessage {
                 role: MessageRole::Agent,
                 content: t!("tui.model_picker.switch_saved_fail", err = err).into_owned(),
@@ -704,7 +704,7 @@ impl TuiShell {
         };
         let mut config = self.runtime.config().clone();
         config.tui = normalized.clone();
-        if let Err(err) = self.config_store.save(&config) {
+        if let Err(err) = self.runtime.save_config_to_daemon(&config) {
             self.push_agent_message(t!("tui.tui.save_failed", err = err).into_owned());
             return;
         }
@@ -722,7 +722,7 @@ impl TuiShell {
     }
 
     pub(super) fn open_thread_picker(&mut self) {
-        match self.chat_repository.list() {
+        match self.runtime.list_stored_sessions() {
             Ok(files) => {
                 if files.is_empty() {
                     self.messages.push(ThreadMessage {

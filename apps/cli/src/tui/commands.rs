@@ -91,7 +91,7 @@ impl TuiShell {
                     return;
                 }
                 config.active_model = model_ref;
-                match self.config_store.save(&config) {
+                match self.runtime.save_config_to_daemon(&config) {
                     Ok(()) => {
                         let refreshed = self.runtime.reload_config_from_daemon().unwrap_or(config);
                         self.runtime.replace_config(refreshed);

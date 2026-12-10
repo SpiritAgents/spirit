@@ -20,7 +20,8 @@ use crate::{
     plan::PlanMetadata,
     ports::{
         AssistantAuxArchiveEntry, ChatArchive, McpStatusSnapshot, OpenSessionOutcome,
-        SubagentSessionArchiveEntry, SubagentSessionSummary, ThreadSessionListItem,
+        StoredSessionDocument, SubagentSessionArchiveEntry, SubagentSessionSummary,
+        ThreadSessionListItem,
     },
     rewind::{ConversationMessageSnapshot, RewindRestoreOutcome, TurnRewindTarget},
     session::SessionModel,
@@ -93,6 +94,18 @@ impl RuntimeHandle {
 
     pub fn reload_config_from_daemon(&mut self) -> Result<AppConfig> {
         self.backend.reload_config_from_daemon()
+    }
+
+    pub fn save_config_to_daemon(&mut self, config: &AppConfig) -> Result<()> {
+        self.backend.save_config_to_daemon(config)
+    }
+
+    pub fn list_stored_sessions(&mut self) -> Result<Vec<ThreadSessionListItem>> {
+        self.backend.list_stored_sessions()
+    }
+
+    pub fn load_stored_session(&mut self, session_id: &str) -> Result<StoredSessionDocument> {
+        self.backend.load_stored_session(session_id)
     }
 
     pub fn provider_list_catalog(

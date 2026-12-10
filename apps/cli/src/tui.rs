@@ -11,7 +11,7 @@ use std::{
 };
 
 use crate::{
-    adapters::{DefaultAppPaths, JsonChatRepository, JsonConfigStore},
+    adapters::{DefaultAppPaths, JsonConfigStore},
     ask_questions::AskQuestionsResult,
     host_protocol::{
         CliExtensionCliUiHookEntry, CliExtensionEntry, CliExtensionSkillSlashEntry,
@@ -23,8 +23,8 @@ use crate::{
     move_background::{MoveBackgroundHintState, first_moveable_background_tool_call_id},
     plan::PlanMetadata,
     ports::{
-        AppPaths, AssistantAuxArchiveEntry, ChatRepository, ConfigStore, OpenSessionOutcome,
-        SessionLookup, SubagentSessionArchiveEntry, SubagentSessionSummary, ThreadSessionListItem,
+        AppPaths, AssistantAuxArchiveEntry, ConfigStore, OpenSessionOutcome, SessionLookup,
+        SubagentSessionArchiveEntry, SubagentSessionSummary, ThreadSessionListItem,
         find_session_by_id_or_title,
     },
     rewind::{self, ConversationMessageSnapshot, MessageIds, PersistedRow, TurnRewindTarget},
@@ -131,8 +131,6 @@ pub struct TuiShell {
     todo_items: Vec<rewind::HostTodoRecord>,
     should_quit: bool,
     runtime: RuntimeHandle,
-    config_store: Box<dyn ConfigStore>,
-    chat_repository: Box<dyn ChatRepository>,
     app_paths: Arc<dyn AppPaths>,
     plan_metadata: PlanMetadata,
     rule_entries: Vec<RuleEntry>,
@@ -164,8 +162,7 @@ impl TuiShell {
 
     fn create(inline_mode: bool) -> Result<Self> {
         let app_paths: Arc<dyn AppPaths> = Arc::new(DefaultAppPaths::new());
-        let config_store: Box<dyn ConfigStore> = Box::new(JsonConfigStore);
-        let chat_repository: Box<dyn ChatRepository> = Box::new(JsonChatRepository);
+        let config_store = JsonConfigStore;
         let config_path = app_paths.config_file();
         let config = config_store.load().with_context(|| {
             t!("tui.config.read_failed", path = config_path.display()).into_owned()
@@ -247,8 +244,6 @@ impl TuiShell {
             todo_items: Vec::new(),
             should_quit: false,
             runtime,
-            config_store,
-            chat_repository,
             app_paths,
             plan_metadata,
             rule_entries,
@@ -683,7 +678,7 @@ impl TuiShell {
         let locale_name = locale::language_display_name(&normalized);
         let mut config = self.runtime.config().clone();
         config.ui_locale = Some(normalized);
-        match self.config_store.save(&config) {
+        match self.runtime.save_config_to_daemon(&config) {
             Ok(()) => {
                 let updated = self.runtime.reload_config_from_daemon().unwrap_or(config);
                 locale::apply_ui_locale(&updated);
@@ -739,7 +734,7 @@ impl TuiShell {
     /// Opens the session a `/session load` argument refers to: a session id,
     /// an unambiguous id prefix, or an exact title.
     fn load_session_by_reference(&mut self, reference: &str) {
-        let sessions = match self.chat_repository.list() {
+        let sessions = match self.runtime.list_stored_sessions() {
             Ok(sessions) => sessions,
             Err(err) => {
                 self.push_session_notice(
@@ -776,7 +771,7 @@ impl TuiShell {
 
     fn load_stored_session(&mut self, session_id: &str) {
         self.push_pending_timeline();
-        let document = match self.chat_repository.load(session_id) {
+        let document = match self.runtime.load_stored_session(session_id) {
             Ok(document) => document,
             Err(err) => {
                 let message = if crate::daemon::domain_error_code(&err) == Some("session_not_found")

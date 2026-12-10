@@ -84,9 +84,12 @@ pub(crate) struct DaemonClient {
     writer_tx: Sender<WsOutbound>,
     rx: Receiver<Result<Value>>,
     has_pending_frames: Arc<AtomicBool>,
+    closed: Arc<AtomicBool>,
     next_id: u64,
     /// Server-initiated notifications buffered while waiting for responses.
     notifications: VecDeque<Value>,
+    /// Reader/writer transport error observed while draining ready frames after an RPC response.
+    pending_error: Option<anyhow::Error>,
     /// Responses for in-flight requests received while polling or awaiting another request.
     responses: HashMap<u64, Result<Value>>,
     /// In-flight request ids whose eventual response should be dropped rather than buffered.
@@ -98,14 +101,17 @@ impl DaemonClient {
         if !is_loopback_host(host) {
             return Err(anyhow!("daemon host must be loopback: {host}"));
         }
-        let mut writer_stream = WsStream::connect(host, port, "/", Some(token))?;
-        let mut reader = writer_stream.try_clone()?;
+        let ws = WsStream::connect(host, port, "/", Some(token))?;
+        let (mut writer_stream, mut reader) = ws.into_split()?;
 
         let (tx, rx) = mpsc::channel::<Result<Value>>();
         let (writer_tx, writer_rx) = mpsc::channel::<WsOutbound>();
         let has_pending_frames = Arc::new(AtomicBool::new(false));
+        let closed = Arc::new(AtomicBool::new(false));
         let wake_for_writer = Arc::clone(&has_pending_frames);
         let wake_for_reader = Arc::clone(&has_pending_frames);
+        let closed_for_writer = Arc::clone(&closed);
+        let closed_for_reader = Arc::clone(&closed);
 
         // Dedicated single-owner writer thread serializes all outbound WebSocket
         // frames while keeping the reader thread non-blocking on PING replies.
@@ -123,8 +129,8 @@ impl DaemonClient {
                     }
                     WsOutbound::Pong(payload) => {
                         if let Err(err) = writer_stream.send_pong(&payload) {
-                            wake_for_writer.store(true, Ordering::Release);
                             let _ = tx_for_writer.send(Err(err));
+                            wake_for_writer.store(true, Ordering::SeqCst);
                             break;
                         }
                     }
@@ -134,6 +140,7 @@ impl DaemonClient {
                     }
                 }
             }
+            closed_for_writer.store(true, Ordering::SeqCst);
         });
 
         let writer_tx_for_reader = writer_tx.clone();
@@ -143,8 +150,9 @@ impl DaemonClient {
                     Ok(WsReadEvent::Text(text)) => {
                         let parsed = serde_json::from_str::<Value>(&text)
                             .with_context(|| "parse daemon JSON-RPC frame");
-                        wake_for_reader.store(true, Ordering::Release);
-                        if tx.send(parsed).is_err() {
+                        let sent = tx.send(parsed).is_ok();
+                        wake_for_reader.store(true, Ordering::SeqCst);
+                        if !sent {
                             break;
                         }
                     }
@@ -154,32 +162,35 @@ impl DaemonClient {
                             .send(WsOutbound::Pong(payload))
                             .is_err()
                         {
-                            wake_for_reader.store(true, Ordering::Release);
                             let _ = tx.send(Err(anyhow!("daemon writer thread ended")));
+                            wake_for_reader.store(true, Ordering::SeqCst);
                             break;
                         }
                     }
                     Ok(WsReadEvent::Closed) => {
                         let _ = writer_tx_for_reader.send(WsOutbound::Close);
-                        wake_for_reader.store(true, Ordering::Release);
                         let _ = tx.send(Err(anyhow!("daemon closed the connection")));
+                        wake_for_reader.store(true, Ordering::SeqCst);
                         break;
                     }
                     Err(err) => {
-                        wake_for_reader.store(true, Ordering::Release);
                         let _ = tx.send(Err(err));
+                        wake_for_reader.store(true, Ordering::SeqCst);
                         break;
                     }
                 }
             }
+            closed_for_reader.store(true, Ordering::SeqCst);
         });
 
         Ok(Self {
             writer_tx,
             rx,
             has_pending_frames,
+            closed,
             next_id: 1,
             notifications: VecDeque::new(),
+            pending_error: None,
             responses: HashMap::new(),
             discarded_response_ids: HashSet::new(),
         })
@@ -228,6 +239,9 @@ impl DaemonClient {
     }
 
     pub(crate) fn call(&mut self, method: &str, params: Value) -> Result<Value> {
+        if let Some(err) = self.pending_error.take() {
+            return Err(err);
+        }
         let id = self.send_request(method, params)?;
         if let Some(response) = self.responses.remove(&id) {
             return response;
@@ -241,6 +255,7 @@ impl DaemonClient {
             if let Some(response_id) = message.get("id").and_then(Value::as_u64) {
                 let parsed = Self::parse_rpc_response(&message);
                 if response_id == id {
+                    self.drain_ready_frames();
                     return parsed;
                 }
                 if !self.discarded_response_ids.remove(&response_id) {
@@ -253,9 +268,44 @@ impl DaemonClient {
         }
     }
 
+    /// Clears the wake flag and moves any already-queued frames from `rx` into
+    /// `notifications`/`responses`/`pending_error` so a completed synchronous `call()`
+    /// does not leave `has_pending_frames()` stuck true when no frames remain.
+    fn drain_ready_frames(&mut self) {
+        loop {
+            self.has_pending_frames.store(false, Ordering::SeqCst);
+            match self.rx.try_recv() {
+                Ok(Ok(message)) => {
+                    if let Some(response_id) = message.get("id").and_then(Value::as_u64) {
+                        if !self.discarded_response_ids.remove(&response_id) {
+                            self.responses
+                                .insert(response_id, Self::parse_rpc_response(&message));
+                        }
+                    } else if message.get("method").is_some() {
+                        self.notifications.push_back(message);
+                    }
+                }
+                Ok(Err(err)) => {
+                    if self.pending_error.is_none() {
+                        self.pending_error = Some(err);
+                    }
+                    break;
+                }
+                Err(mpsc::TryRecvError::Empty) | Err(mpsc::TryRecvError::Disconnected) => break,
+            }
+        }
+    }
+
     /// Returns true when the reader thread has delivered frames or notifications are buffered.
     pub(crate) fn has_pending_frames(&self) -> bool {
-        !self.notifications.is_empty() || self.has_pending_frames.load(Ordering::Acquire)
+        !self.notifications.is_empty()
+            || self.pending_error.is_some()
+            || self.has_pending_frames.load(Ordering::SeqCst)
+    }
+
+    /// Returns true once `close()` was called or either background I/O thread has exited.
+    pub(crate) fn is_closed(&self) -> bool {
+        self.closed.load(Ordering::SeqCst)
     }
 
     /// Blocks for the next server notification, with a timeout so callers can
@@ -264,6 +314,9 @@ impl DaemonClient {
     pub(crate) fn next_notification(&mut self, timeout: Duration) -> Result<Option<Value>> {
         if let Some(value) = self.notifications.pop_front() {
             return Ok(Some(value));
+        }
+        if let Some(err) = self.pending_error.take() {
+            return Err(err);
         }
         let mut wait = timeout;
         loop {
@@ -309,6 +362,7 @@ impl DaemonClient {
     }
 
     pub(crate) fn close(&mut self) {
+        self.closed.store(true, Ordering::SeqCst);
         let _ = self.writer_tx.send(WsOutbound::Close);
     }
 }
@@ -447,5 +501,108 @@ mod tests {
         let (text_frames, pong_frames) = server_handle.join().unwrap();
         assert_eq!(text_frames, REQUEST_COUNT);
         assert!(pong_frames > 0, "expected at least one synchronized PONG");
+    }
+
+    #[test]
+    fn is_closed_tracks_local_close_and_peer_disconnect() {
+        use super::super::ws::test_support::{accept_ws_handshake, read_client_frame};
+        use std::net::TcpListener;
+
+        // Case 1: explicit local close sets is_closed immediately.
+        let listener1 = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port1 = listener1.local_addr().unwrap().port();
+        let server1 = thread::spawn(move || {
+            let (mut socket, _) = listener1.accept().unwrap();
+            accept_ws_handshake(&mut socket).unwrap();
+            let _ = read_client_frame(&mut socket);
+        });
+        let mut client1 = DaemonClient::connect("127.0.0.1", port1, "token").unwrap();
+        assert!(!client1.is_closed());
+        client1.close();
+        assert!(client1.is_closed());
+        server1.join().unwrap();
+
+        // Case 2: peer disconnect sets is_closed once the reader thread observes EOF.
+        let listener2 = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port2 = listener2.local_addr().unwrap().port();
+        let server2 = thread::spawn(move || {
+            let (mut socket, _) = listener2.accept().unwrap();
+            accept_ws_handshake(&mut socket).unwrap();
+            drop(socket);
+        });
+        let client2 = DaemonClient::connect("127.0.0.1", port2, "token").unwrap();
+        server2.join().unwrap();
+        for _ in 0..40 {
+            if client2.is_closed() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        assert!(
+            client2.is_closed(),
+            "expected is_closed() to become true after peer disconnect"
+        );
+    }
+
+    #[test]
+    fn call_clears_pending_frames_when_idle_and_preserves_trailing_notifications() {
+        use super::super::ws::test_support::{
+            SERVER_OPCODE_CLOSE, SERVER_OPCODE_TEXT, accept_ws_handshake, read_client_frame,
+            write_server_frame,
+        };
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            accept_ws_handshake(&mut socket).unwrap();
+            loop {
+                let frame = read_client_frame(&mut socket).unwrap();
+                if frame.opcode == SERVER_OPCODE_CLOSE {
+                    break;
+                }
+                let req: Value = serde_json::from_slice(&frame.payload).unwrap();
+                let id = req["id"].as_u64().unwrap();
+                let resp =
+                    json!({ "jsonrpc": "2.0", "id": id, "result": { "ok": true } }).to_string();
+                write_server_frame(&mut socket, SERVER_OPCODE_TEXT, resp.as_bytes(), true).unwrap();
+                if req["method"] == "with_note" {
+                    let note = json!({
+                        "jsonrpc": "2.0",
+                        "method": "runtime.event",
+                        "params": { "seq": 1 }
+                    })
+                    .to_string();
+                    write_server_frame(&mut socket, SERVER_OPCODE_TEXT, note.as_bytes(), true)
+                        .unwrap();
+                }
+            }
+        });
+
+        let mut client = DaemonClient::connect("127.0.0.1", port, "token").unwrap();
+        let _ = client.call("plain", json!({})).unwrap();
+        assert!(
+            !client.has_pending_frames(),
+            "a plain RPC response must not leave has_pending_frames() stuck true"
+        );
+
+        let _ = client.call("with_note", json!({})).unwrap();
+        let mut received_note = None;
+        for _ in 0..40 {
+            if client.has_pending_frames() {
+                received_note = client.next_notification(Duration::ZERO).unwrap();
+                if received_note.is_some() {
+                    break;
+                }
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(
+            received_note.and_then(|v| v["method"].as_str().map(str::to_string)),
+            Some("runtime.event".to_string())
+        );
+        client.close();
+        server.join().unwrap();
     }
 }

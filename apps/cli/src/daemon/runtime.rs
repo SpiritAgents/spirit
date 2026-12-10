@@ -6,11 +6,12 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
     collections::{HashSet, VecDeque},
-    path::PathBuf,
-    time::Duration,
+    path::{Path, PathBuf},
+    time::{Duration, Instant},
 };
 
 use crate::{
+    adapters::stored_session_document,
     chat_archive::chat_archive_to_bridge_json,
     host_protocol::{
         BridgeChatArchive, BridgeExportState, BridgeManualToolCommandStartResult,
@@ -26,8 +27,8 @@ use crate::{
     plan::{self, PlanMetadata, bootstrap_plan_metadata},
     ports::{
         ArchivedLlmMessage, AssistantAuxArchiveEntry, ChatArchive, McpStatusSnapshot,
-        OpenSessionOutcome, SubagentSessionArchiveEntry, SubagentSessionSummary,
-        ThreadSessionListItem, normalize_approval_level,
+        OpenSessionOutcome, StoredSessionDocument, SubagentSessionArchiveEntry,
+        SubagentSessionSummary, ThreadSessionListItem, normalize_approval_level,
     },
     rewind::{self, ConversationMessageSnapshot, RewindRestoreOutcome, TurnRewindTarget},
     runtime_sync::RuntimeSyncState,
@@ -38,12 +39,14 @@ use crate::{
     view::{PendingAssistantAux, PendingSubagentApprovalView, ThreadMessage},
 };
 
-use super::client::{DaemonClient, validate_product_build};
+use super::client::{DaemonClient, DaemonRpcError, validate_product_build};
 use super::config::transport_config_will_change;
 use super::resolve::{ensure_daemon, is_loopback_host};
 
 /// Buffer window for draining daemon notifications without blocking.
 const NOTIFICATION_DRAIN_TIMEOUT: Duration = Duration::from_millis(5);
+const INITIAL_RECONNECT_BACKOFF: Duration = Duration::from_millis(250);
+const MAX_RECONNECT_BACKOFF: Duration = Duration::from_secs(5);
 
 /// `session.rewind` result. The daemon has already restored the files and the
 /// live runtime when it answers; the client only rebuilds its view from this.
@@ -92,6 +95,8 @@ pub(crate) struct DaemonRuntime {
     pub(crate) plan_metadata: PlanMetadata,
     pub(crate) active_plan_path: Option<PathBuf>,
     daemon_failed: bool,
+    last_reconnect_attempt: Option<Instant>,
+    reconnect_backoff: Duration,
     interactive_workspace_trust: bool,
     pending_workspace_trust_requests: VecDeque<PendingWorkspaceCapabilityTrustRequest>,
     pending_session_start_rpc_id: Option<u64>,
@@ -137,8 +142,8 @@ impl DaemonRuntime {
         Self::connect(AppConfig::default(), workspace_root)
     }
 
-    fn connect(config: AppConfig, workspace_root: PathBuf) -> Result<Self> {
-        let (instance, token) = ensure_daemon(&workspace_root)?;
+    fn connect_daemon_client(workspace_root: &Path) -> Result<DaemonClient> {
+        let (instance, token) = ensure_daemon(workspace_root)?;
         if !is_loopback_host(&instance.host) {
             return Err(anyhow!("daemon host must be loopback: {}", instance.host));
         }
@@ -149,6 +154,7 @@ impl DaemonRuntime {
             .next_notification(Duration::from_secs(5))?
             .ok_or_else(|| anyhow!("daemon handshake timed out: server.connected not received"))?;
         if hello.get("method").and_then(Value::as_str) != Some("server.connected") {
+            client.close();
             return Err(anyhow!(
                 "daemon handshake failed: first frame was not server.connected"
             ));
@@ -161,6 +167,7 @@ impl DaemonRuntime {
             .and_then(Value::as_str)
             .unwrap_or("");
         if health_instance_id != instance.instance_id {
+            client.close();
             return Err(anyhow!(
                 "daemon health instanceId does not match registry: expected {}, got {}",
                 instance.instance_id,
@@ -168,14 +175,22 @@ impl DaemonRuntime {
             ));
         }
 
-        client.call(
-            "server.initialize",
-            json!({
-                "clientKind": "cli",
-                "clientId": format!("cli-{}", std::process::id()),
-                "workspaceRoot": workspace_root.to_string_lossy(),
-            }),
-        )?;
+        client
+            .call(
+                "server.initialize",
+                json!({
+                    "clientKind": "cli",
+                    "clientId": format!("cli-{}", std::process::id()),
+                    "workspaceRoot": workspace_root.to_string_lossy(),
+                }),
+            )
+            .inspect_err(|_| client.close())?;
+
+        Ok(client)
+    }
+
+    fn connect(config: AppConfig, workspace_root: PathBuf) -> Result<Self> {
+        let client = Self::connect_daemon_client(&workspace_root)?;
 
         Ok(Self {
             client,
@@ -189,6 +204,8 @@ impl DaemonRuntime {
             plan_metadata: bootstrap_plan_metadata(),
             active_plan_path: None,
             daemon_failed: false,
+            last_reconnect_attempt: None,
+            reconnect_backoff: INITIAL_RECONNECT_BACKOFF,
             interactive_workspace_trust: false,
             pending_workspace_trust_requests: VecDeque::new(),
             pending_session_start_rpc_id: None,
@@ -202,6 +219,175 @@ impl DaemonRuntime {
             session_has_turn: false,
             manual_tool_command_pending: false,
         })
+    }
+
+    fn next_reconnect_backoff(current: Duration) -> Duration {
+        current
+            .checked_mul(2)
+            .unwrap_or(MAX_RECONNECT_BACKOFF)
+            .min(MAX_RECONNECT_BACKOFF)
+    }
+
+    fn reconnect_with_client(&mut self, new_client: DaemonClient) -> Result<()> {
+        let previous_session_id = self.session_id.take();
+        let saved_timeline = if self.timeline.is_pending() {
+            Some((
+                std::mem::take(&mut self.timeline),
+                self.timeline_revision,
+                self.drives_turns,
+                self.session_has_turn,
+                self.presentation_sequence,
+            ))
+        } else {
+            None
+        };
+        let mut old = std::mem::replace(&mut self.client, new_client);
+        old.close();
+        self.daemon_failed = false;
+        self.pending_session_start_rpc_id = None;
+        self.manual_tool_command_pending = false;
+
+        if let Some(previous_id) = previous_session_id {
+            if let Err(err) = self.apply_llm_client_version_from_build() {
+                if let Some((timeline, rev, drives, has_turn, seq)) = saved_timeline {
+                    self.timeline = timeline;
+                    self.timeline_revision = rev;
+                    self.drives_turns = drives;
+                    self.session_has_turn = has_turn;
+                    self.presentation_sequence = seq;
+                }
+                self.session_id = Some(previous_id);
+                self.daemon_failed = true;
+                return Err(err);
+            }
+            let workspace_root = self.session_workspace_root.to_string_lossy().to_string();
+            let mut reattached_same_session = true;
+            let reattach = self.switch_session(json!({
+                "sessionId": previous_id,
+                "workspaceRoot": workspace_root,
+            }));
+            if let Err(err) = reattach {
+                if super::domain_error_code(&err) == Some("session_not_found") {
+                    reattached_same_session = false;
+                    if let Err(fresh_err) =
+                        self.switch_session(json!({ "workspaceRoot": workspace_root }))
+                    {
+                        if let Some((timeline, rev, drives, has_turn, seq)) = saved_timeline {
+                            self.timeline = timeline;
+                            self.timeline_revision = rev;
+                            self.drives_turns = drives;
+                            self.session_has_turn = has_turn;
+                            self.presentation_sequence = seq;
+                        }
+                        self.session_id = Some(previous_id);
+                        self.daemon_failed = true;
+                        return Err(fresh_err);
+                    }
+                } else {
+                    if let Some((timeline, rev, drives, has_turn, seq)) = saved_timeline {
+                        self.timeline = timeline;
+                        self.timeline_revision = rev;
+                        self.drives_turns = drives;
+                        self.session_has_turn = has_turn;
+                        self.presentation_sequence = seq;
+                    }
+                    self.session_id = Some(previous_id);
+                    self.daemon_failed = true;
+                    return Err(err);
+                }
+            }
+            if reattached_same_session
+                && let Some((
+                    mut timeline,
+                    timeline_revision,
+                    drives_turns,
+                    session_has_turn,
+                    presentation_sequence,
+                )) = saved_timeline
+            {
+                // Preserve any client-driven turns that had not been pushed before
+                // disconnect so the next UI tick flushes them instead of letting a
+                // resync overwrite the local view with an older daemon snapshot.
+                timeline.mark_due();
+                self.timeline = timeline;
+                self.timeline_revision = timeline_revision;
+                self.drives_turns = drives_turns;
+                self.session_has_turn = session_has_turn;
+                self.presentation_sequence = presentation_sequence;
+                self.sync.desktop_timeline_resync_pending = false;
+            } else {
+                self.sync.desktop_timeline_resync_pending = true;
+            }
+        }
+        self.last_reconnect_attempt = None;
+        self.reconnect_backoff = INITIAL_RECONNECT_BACKOFF;
+        logging::log_event(&format!(
+            "[daemon-runtime] reconnected session={}",
+            self.session_id.as_deref().unwrap_or("<host-only>")
+        ));
+        Ok(())
+    }
+
+    /// Attempts to reconnect to a running (or freshly spawned) daemon when the
+    /// connection is in a failed state. When `force` is false, honors exponential backoff.
+    pub(crate) fn try_reconnect(&mut self, force: bool) -> Result<()> {
+        if !self.daemon_failed {
+            return Ok(());
+        }
+        let now = Instant::now();
+        if !force
+            && let Some(last) = self.last_reconnect_attempt
+            && now.duration_since(last) < self.reconnect_backoff
+        {
+            return Err(anyhow!("daemon reconnect cooling down"));
+        }
+        self.last_reconnect_attempt = Some(now);
+        match Self::connect_daemon_client(&self.workspace_root) {
+            Ok(client) => match self.reconnect_with_client(client) {
+                Ok(()) => Ok(()),
+                Err(err) => {
+                    self.reconnect_backoff = Self::next_reconnect_backoff(self.reconnect_backoff);
+                    Err(err)
+                }
+            },
+            Err(err) => {
+                self.reconnect_backoff = Self::next_reconnect_backoff(self.reconnect_backoff);
+                Err(err)
+            }
+        }
+    }
+
+    /// Calls a host-level or stored-session RPC directly over the active daemon
+    /// WebSocket without injecting the current `self.session_id`.
+    pub(crate) fn call_host_rpc(&mut self, method: &str, params: Value) -> Result<Value> {
+        if self.daemon_failed {
+            self.try_reconnect(true)?;
+        }
+        match self.client.call(method, params) {
+            Ok(value) => Ok(value),
+            Err(err) => {
+                if err.downcast_ref::<DaemonRpcError>().is_none() {
+                    self.daemon_failed = true;
+                }
+                Err(err)
+            }
+        }
+    }
+
+    pub fn save_config_to_daemon(&mut self, config: &AppConfig) -> Result<()> {
+        let payload = config.serialize_non_provider_config()?;
+        self.call_host_rpc("host.replaceConfig", json!({ "config": payload }))?;
+        Ok(())
+    }
+
+    pub fn list_stored_sessions(&mut self) -> Result<Vec<ThreadSessionListItem>> {
+        let value = self.call_host_rpc("session.listStored", json!({}))?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    pub fn load_stored_session(&mut self, session_id: &str) -> Result<StoredSessionDocument> {
+        let value = self.call_host_rpc("session.loadStored", json!({ "sessionId": session_id }))?;
+        stored_session_document(value)
     }
 
     /// Creates or opens a daemon session and attaches to it. The previously
@@ -311,6 +497,9 @@ impl DaemonRuntime {
         session: &ThreadSessionListItem,
         rewindable_message_ids: &[usize],
     ) -> Result<OpenSessionOutcome> {
+        if self.daemon_failed {
+            self.try_reconnect(true)?;
+        }
         let already_attached = self.session_id.as_deref() == Some(session.session_id.as_str());
         // A stored session can only be opened in the workspace it was stored with.
         let created = self.switch_session(json!({
@@ -493,7 +682,7 @@ impl DaemonRuntime {
 
     pub(crate) fn call_daemon(&mut self, method: &str, params: Option<Value>) -> Result<Value> {
         if self.daemon_failed {
-            return Err(anyhow!("daemon connection is already in a failed state."));
+            self.try_reconnect(true)?;
         }
 
         let mut params = params.unwrap_or(Value::Null);
@@ -508,9 +697,15 @@ impl DaemonRuntime {
                 params = json!({ "sessionId": session_id });
             }
         }
-        self.client
-            .call(method, params)
-            .map_err(Self::classify_daemon_rpc_error)
+        match self.client.call(method, params) {
+            Ok(value) => Ok(value),
+            Err(err) => {
+                if err.downcast_ref::<DaemonRpcError>().is_none() {
+                    self.daemon_failed = true;
+                }
+                Err(Self::classify_daemon_rpc_error(err))
+            }
+        }
     }
 
     pub(crate) fn take_remote_control_confirmation(&mut self) -> Option<Value> {
@@ -771,16 +966,19 @@ impl DaemonRuntime {
         !self.daemon_failed
             && (self.client.has_pending_frames()
                 || !self.sync.events.is_empty()
-                || !self.pending_workspace_trust_requests.is_empty()
-                || self.remote_control_confirmation.is_some()
-                || self.manual_tool_command_pending)
+                || self.remote_control_confirmation.is_some())
+    }
+
+    pub fn has_pending_manual_tool_command(&self) -> bool {
+        !self.daemon_failed && self.manual_tool_command_pending
     }
 
     /// The daemon pumps server-side; the client-side loop only drains pushes
-    /// and picks up completed manual tool results.
+    /// and picks up completed manual tool results. When the daemon connection
+    /// dropped, retries reconnecting with exponential backoff.
     pub fn poll(&mut self) -> bool {
         if self.daemon_failed {
-            return false;
+            return self.try_reconnect(false).is_ok();
         }
         let mut changed = self.pump_notifications();
         if self.manual_tool_command_pending {
@@ -834,11 +1032,6 @@ impl DaemonRuntime {
     }
 
     pub fn continue_assistant_completion(&mut self) -> Result<()> {
-        if self.daemon_failed {
-            return Err(anyhow!(
-                "daemon is no longer available; cannot continue completing the reply"
-            ));
-        }
         self.call_daemon("session.continueAssistantCompletion", None)?;
         self.sync.is_busy_cache = true;
         self.mark_local_turn();
@@ -847,9 +1040,7 @@ impl DaemonRuntime {
 
     fn send_session_start_request(&mut self, source: &str) -> Result<u64> {
         if self.daemon_failed {
-            return Err(anyhow!(
-                "daemon is no longer available; cannot run sessionStart"
-            ));
+            self.try_reconnect(true)?;
         }
         let session_id = self
             .session_id
@@ -895,6 +1086,9 @@ impl DaemonRuntime {
     /// Starts a fresh daemon session. The previous one stays in the session
     /// store, so it can be reopened later.
     pub fn start_new_session(&mut self) -> Result<()> {
+        if self.daemon_failed {
+            self.try_reconnect(true)?;
+        }
         let loop_enabled = self.sync.session.loop_enabled();
         let agent_mode = self.plan_metadata.agent_mode().to_string();
         let mut params = json!({
@@ -967,9 +1161,6 @@ impl DaemonRuntime {
     }
 
     pub(crate) fn apply_web_tool_exposure_to_daemon(&mut self) -> Result<()> {
-        if self.daemon_failed {
-            return Err(anyhow!("daemon is already in a failed state."));
-        }
         let web_fetch_enabled = crate::model_registry::resolve_cli_web_fetch_enabled(&self.config);
         self.call_daemon(
             "session.setWebToolExposure",
@@ -1016,9 +1207,6 @@ impl DaemonRuntime {
         if !self.plan_metadata.path.as_os_str().is_empty() {
             self.active_plan_path = Some(self.plan_metadata.path.clone());
         }
-        if self.daemon_failed {
-            return;
-        }
         if let Err(err) = self.call_daemon(
             "session.reloadHostMetadata",
             Some(json!({
@@ -1030,11 +1218,6 @@ impl DaemonRuntime {
     }
 
     pub fn activate_skill(&mut self, skill: ActiveSkillPayload) -> Result<()> {
-        if self.daemon_failed {
-            return Err(anyhow!(
-                "daemon is no longer available; cannot activate skill"
-            ));
-        }
         self.call_daemon("session.activateSkill", Some(json!({ "skill": skill })))?;
         Ok(())
     }
@@ -1363,9 +1546,6 @@ impl DaemonRuntime {
         mut params: Value,
         rewind: Option<TurnRewindTarget>,
     ) -> Result<()> {
-        if self.daemon_failed {
-            return Err(anyhow!("daemon is already in a failed state."));
-        }
         if let Some(rewind) = rewind {
             params["rewind"] = serde_json::to_value(rewind)?;
         }
@@ -1401,9 +1581,6 @@ impl DaemonRuntime {
     }
 
     pub fn compact_history(&mut self) {
-        if self.daemon_failed {
-            return;
-        }
         match self.call_daemon("session.compactHistory", None) {
             Ok(_) => {
                 self.sync.is_busy_cache = true;
@@ -1519,9 +1696,6 @@ impl DaemonRuntime {
     }
 
     pub fn set_loop_enabled(&mut self, enabled: bool) -> Result<()> {
-        if self.daemon_failed {
-            return Err(anyhow!("daemon is already in a failed state."));
-        }
         self.call_daemon(
             "session.setLoopEnabled",
             Some(json!({ "enabled": enabled })),
@@ -1535,9 +1709,6 @@ impl DaemonRuntime {
     }
 
     pub fn set_approval_level(&mut self, approval_level: &str) -> Result<()> {
-        if self.daemon_failed {
-            return Err(anyhow!("daemon is already in a failed state."));
-        }
         let normalized = normalize_approval_level(approval_level);
         self.call_daemon(
             "session.setApprovalLevel",
@@ -1556,7 +1727,8 @@ impl DaemonRuntime {
             return;
         }
         let decision = approval_decision_from_input(message);
-        let method = match self.sync.pending_approval_kind {
+        let approval_kind = self.sync.pending_approval_kind;
+        let method = match approval_kind {
             Some(crate::runtime_sync::PendingApprovalKind::Manual) => {
                 "session.continuePendingManualToolApproval"
             }
@@ -1568,11 +1740,18 @@ impl DaemonRuntime {
             .current_pending_approval
             .as_ref()
             .and_then(|pending| pending.request_id.clone());
-        if let Err(err) = self.call_daemon(
+        match self.call_daemon(
             method,
             Some(json!({ "decision": decision, "requestId": request_id })),
         ) {
-            self.handle_daemon_error(err);
+            Ok(value) => {
+                if approval_kind == Some(crate::runtime_sync::PendingApprovalKind::Manual)
+                    && let Err(err) = self.handle_manual_tool_command_bridge_response(&value)
+                {
+                    self.handle_daemon_error(err);
+                }
+            }
+            Err(err) => self.handle_daemon_error(err),
         }
     }
 
@@ -1595,9 +1774,6 @@ impl DaemonRuntime {
     }
 
     pub fn execute_manual_tool_command(&mut self, message: &str) {
-        if self.daemon_failed {
-            return;
-        }
         let value = match self.call_daemon(
             "session.startManualToolCommand",
             Some(json!({ "message": message })),
@@ -2243,9 +2419,6 @@ impl DaemonRuntime {
     // ------------------------------------------------------------- images
 
     pub fn add_pending_image(&mut self, path: String) {
-        if self.daemon_failed {
-            return;
-        }
         if let Err(err) = self.call_daemon("session.addPendingImage", Some(json!({ "path": path })))
         {
             self.handle_daemon_error(err);
@@ -2257,9 +2430,6 @@ impl DaemonRuntime {
     }
 
     pub fn clear_pending_images(&mut self) -> usize {
-        if self.daemon_failed {
-            return 0;
-        }
         let cleared = match self.call_daemon("session.clearPendingImages", None) {
             Ok(value) => value.get("cleared").and_then(Value::as_u64).unwrap_or(0) as usize,
             Err(err) => {
@@ -2356,6 +2526,8 @@ mod tests {
             plan_metadata: bootstrap_plan_metadata(),
             active_plan_path: None,
             daemon_failed: false,
+            last_reconnect_attempt: None,
+            reconnect_backoff: INITIAL_RECONNECT_BACKOFF,
             interactive_workspace_trust: false,
             pending_workspace_trust_requests: VecDeque::new(),
             pending_session_start_rpc_id: None,
@@ -2732,5 +2904,371 @@ mod tests {
         assert_eq!(recorded[1].1["locale"], "zh-Hans-CN");
         assert_eq!(recorded[2].1["locale"], "ja");
         assert_eq!(recorded[3].1["webFetchEnabled"], true);
+    }
+
+    #[test]
+    fn reconnect_with_client_recovers_from_failed_state_and_reattaches_session() {
+        let listener1 = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port1 = listener1.local_addr().unwrap().port();
+        let server1 = thread::spawn(move || {
+            let (mut socket, _) = listener1.accept().unwrap();
+            accept_ws_handshake(&mut socket).unwrap();
+            // Immediately drop connection to simulate daemon crash / socket loss.
+            drop(socket);
+        });
+
+        let client1 = DaemonClient::connect("127.0.0.1", port1, "token").unwrap();
+        let mut runtime = test_runtime_over_client(client1, "sess-recover");
+        // Attempt an RPC on the dead socket -> transitions into daemon_failed.
+        let err = runtime.call_host_rpc("host.getConfig", json!({}));
+        assert!(err.is_err());
+        assert!(runtime.daemon_failed);
+        server1.join().unwrap();
+
+        // Bring up a fresh mock daemon listener and reconnect.
+        let listener2 = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port2 = listener2.local_addr().unwrap().port();
+        let server2 = thread::spawn(move || {
+            let (mut socket, _) = listener2.accept().unwrap();
+            accept_ws_handshake(&mut socket).unwrap();
+            let mut methods = Vec::new();
+            loop {
+                let frame = read_client_frame(&mut socket).unwrap();
+                if frame.opcode == SERVER_OPCODE_CLOSE {
+                    break;
+                }
+                let req: Value = serde_json::from_slice(&frame.payload).unwrap();
+                let id = req["id"].as_u64().unwrap();
+                let method = req["method"].as_str().unwrap_or("").to_string();
+                methods.push((method.clone(), req["params"].clone()));
+                let result = match method.as_str() {
+                    "server.setLlmClientVersion" => json!({ "ok": true }),
+                    "session.create" => {
+                        json!({ "sessionId": "sess-recover", "workspaceRoot": "/workspace" })
+                    }
+                    "session.attach" => json!({ "snapshot": minimal_snapshot_json() }),
+                    "session.listStored" => json!([]),
+                    other => panic!("unexpected RPC method: {other}"),
+                };
+                let resp = json!({ "jsonrpc": "2.0", "id": id, "result": result }).to_string();
+                write_server_frame(&mut socket, SERVER_OPCODE_TEXT, resp.as_bytes(), true).unwrap();
+            }
+            methods
+        });
+
+        let client2 = DaemonClient::connect("127.0.0.1", port2, "token").unwrap();
+        runtime
+            .reconnect_with_client(client2)
+            .expect("reconnect should succeed");
+        assert!(!runtime.daemon_failed);
+        assert_eq!(runtime.session_id.as_deref(), Some("sess-recover"));
+        assert!(runtime.sync.desktop_timeline_resync_pending);
+        assert!(runtime.list_stored_sessions().unwrap().is_empty());
+        runtime.client.close();
+
+        let methods = server2.join().unwrap();
+        let names: Vec<&str> = methods.iter().map(|(m, _)| m.as_str()).collect();
+        assert_eq!(
+            names,
+            vec![
+                "server.setLlmClientVersion",
+                "session.create",
+                "session.attach",
+                "session.listStored"
+            ]
+        );
+        assert_eq!(methods[1].1["sessionId"], "sess-recover");
+    }
+
+    #[test]
+    fn call_host_rpc_preserves_target_session_id_for_load_stored() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            accept_ws_handshake(&mut socket).unwrap();
+            let frame = read_client_frame(&mut socket).unwrap();
+            let req: Value = serde_json::from_slice(&frame.payload).unwrap();
+            let id = req["id"].as_u64().unwrap();
+            let requested_sid = req["params"]["sessionId"].as_str().unwrap().to_string();
+            let resp = json!({ "jsonrpc": "2.0", "id": id, "result": { "ok": true } }).to_string();
+            write_server_frame(&mut socket, SERVER_OPCODE_TEXT, resp.as_bytes(), true).unwrap();
+            let _ = read_client_frame(&mut socket);
+            requested_sid
+        });
+
+        let client = DaemonClient::connect("127.0.0.1", port, "token").unwrap();
+        let mut runtime = test_runtime_over_client(client, "active-session-id");
+        let _ = runtime
+            .call_host_rpc(
+                "session.loadStored",
+                json!({ "sessionId": "other-stored-session" }),
+            )
+            .unwrap();
+        runtime.client.close();
+
+        assert_eq!(server.join().unwrap(), "other-stored-session");
+    }
+
+    #[test]
+    fn reconnect_backoff_doubles_and_caps_at_max() {
+        let mut backoff = INITIAL_RECONNECT_BACKOFF;
+        assert_eq!(backoff, Duration::from_millis(250));
+        backoff = DaemonRuntime::next_reconnect_backoff(backoff);
+        assert_eq!(backoff, Duration::from_millis(500));
+        backoff = DaemonRuntime::next_reconnect_backoff(backoff);
+        assert_eq!(backoff, Duration::from_secs(1));
+        backoff = DaemonRuntime::next_reconnect_backoff(backoff);
+        assert_eq!(backoff, Duration::from_secs(2));
+        backoff = DaemonRuntime::next_reconnect_backoff(backoff);
+        assert_eq!(backoff, Duration::from_secs(4));
+        backoff = DaemonRuntime::next_reconnect_backoff(backoff);
+        assert_eq!(backoff, MAX_RECONNECT_BACKOFF);
+        assert_eq!(
+            DaemonRuntime::next_reconnect_backoff(backoff),
+            MAX_RECONNECT_BACKOFF
+        );
+    }
+
+    #[test]
+    fn manual_tool_command_pending_and_queued_trust_do_not_trigger_has_pending_activity() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            accept_ws_handshake(&mut socket).unwrap();
+            let _ = read_client_frame(&mut socket);
+        });
+
+        let client = DaemonClient::connect("127.0.0.1", port, "token").unwrap();
+        let mut runtime = test_runtime_over_client(client, "sess-activity");
+        assert!(!runtime.has_pending_activity());
+        assert!(!runtime.has_pending_manual_tool_command());
+
+        runtime.manual_tool_command_pending = true;
+        assert!(
+            !runtime.has_pending_activity(),
+            "manual_tool_command_pending must not starve TUI input via has_pending_activity()"
+        );
+        assert!(runtime.has_pending_manual_tool_command());
+
+        runtime.pending_workspace_trust_requests.push_back(
+            PendingWorkspaceCapabilityTrustRequest {
+                request_id: "trust-queued".to_string(),
+                request: WorkspaceCapabilityTrustRequest {
+                    workspace_root: "/workspace".to_string(),
+                    content_hash: "hash".to_string(),
+                    hash_changed: false,
+                    hooks: Vec::new(),
+                },
+            },
+        );
+        assert!(
+            !runtime.has_pending_activity(),
+            "queued workspace trust requests must not spin has_pending_activity()"
+        );
+
+        runtime.client.close();
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn continue_pending_manual_tool_approval_clears_pending_and_emits_result() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            accept_ws_handshake(&mut socket).unwrap();
+
+            let mut methods = Vec::new();
+            loop {
+                let frame = read_client_frame(&mut socket).unwrap();
+                if frame.opcode == SERVER_OPCODE_CLOSE {
+                    break;
+                }
+                let req: Value = serde_json::from_slice(&frame.payload).unwrap();
+                let id = req["id"].as_u64().unwrap();
+                let method = req["method"].as_str().unwrap_or("").to_string();
+                methods.push(method.clone());
+
+                let result = match method.as_str() {
+                    "session.startManualToolCommand" => json!({
+                        "result": {
+                            "kind": "requires-approval",
+                            "approval": {
+                                "requestId": "req-manual-1",
+                                "toolName": "bash",
+                                "request": { "command": "echo hi" },
+                                "prompt": { "kind": "hook", "message": "Run echo hi?" }
+                            }
+                        },
+                        "snapshot": minimal_snapshot_json()
+                    }),
+                    "session.continuePendingManualToolApproval" => json!({
+                        "result": {
+                            "kind": "denied",
+                            "request": { "command": "echo hi" },
+                            "toolName": "bash",
+                            "message": "Manual tool call was denied."
+                        },
+                        "snapshot": minimal_snapshot_json()
+                    }),
+                    other => panic!("unexpected RPC method: {other}"),
+                };
+                let resp = json!({ "jsonrpc": "2.0", "id": id, "result": result }).to_string();
+                write_server_frame(&mut socket, SERVER_OPCODE_TEXT, resp.as_bytes(), true).unwrap();
+            }
+            methods
+        });
+
+        let client = DaemonClient::connect("127.0.0.1", port, "token").unwrap();
+        let mut runtime = test_runtime_over_client(client, "sess-manual");
+
+        runtime.execute_manual_tool_command("!echo hi");
+        assert!(runtime.has_pending_manual_tool_command());
+        assert!(!runtime.has_pending_activity());
+
+        runtime.sync.pending_approval_kind = Some(crate::runtime_sync::PendingApprovalKind::Manual);
+        runtime.sync.current_pending_approval = Some(crate::host_protocol::BridgePendingApproval {
+            request_id: Some("req-manual-1".to_string()),
+            prompt: crate::host_protocol::BridgeToolApprovalPrompt::Hook {
+                message: Some("Run echo hi?".to_string()),
+            },
+            request: json!({ "command": "echo hi" }),
+            remember_target: None,
+            tool_call_id: None,
+            tool_name: "bash".to_string(),
+            subagent_session_id: None,
+            subagent_title: None,
+        });
+
+        runtime.respond_to_pending_tool_approval("n");
+        assert!(
+            !runtime.has_pending_manual_tool_command(),
+            "denying manual tool approval must clear manual_tool_command_pending"
+        );
+        let events = runtime.drain_events();
+        assert!(
+            events.iter().any(|event| matches!(
+                event,
+                RuntimeEvent::PushMessage(msg) if msg.content.contains("Manual tool call was denied.")
+            )),
+            "expected denied manual tool result message to be emitted"
+        );
+
+        runtime.client.close();
+        assert_eq!(
+            server.join().unwrap(),
+            vec![
+                "session.startManualToolCommand",
+                "session.continuePendingManualToolApproval"
+            ]
+        );
+    }
+
+    #[test]
+    fn reconnect_with_client_preserves_failed_state_and_backoff_on_reattach_error() {
+        let listener1 = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port1 = listener1.local_addr().unwrap().port();
+        let server1 = thread::spawn(move || {
+            let (mut socket, _) = listener1.accept().unwrap();
+            accept_ws_handshake(&mut socket).unwrap();
+            let _ = read_client_frame(&mut socket);
+        });
+
+        let client1 = DaemonClient::connect("127.0.0.1", port1, "token").unwrap();
+        let mut runtime = test_runtime_over_client(client1, "sess-backoff");
+        let attempt_time = Instant::now();
+        runtime.daemon_failed = true;
+        runtime.last_reconnect_attempt = Some(attempt_time);
+        runtime.reconnect_backoff = Duration::from_secs(2);
+
+        // Mock a reconnect target whose WebSocket handshake succeeds but drops before re-attach completes.
+        let listener2 = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port2 = listener2.local_addr().unwrap().port();
+        let server2 = thread::spawn(move || {
+            let (mut socket, _) = listener2.accept().unwrap();
+            accept_ws_handshake(&mut socket).unwrap();
+            let frame = read_client_frame(&mut socket).unwrap();
+            let req: Value = serde_json::from_slice(&frame.payload).unwrap();
+            assert_eq!(req["method"], "server.setLlmClientVersion");
+            // Drop socket mid-reattach to force post-handshake failure.
+            drop(socket);
+        });
+
+        let client2 = DaemonClient::connect("127.0.0.1", port2, "token").unwrap();
+        let err = runtime.reconnect_with_client(client2);
+        assert!(err.is_err());
+        assert!(runtime.daemon_failed);
+        assert_eq!(runtime.session_id.as_deref(), Some("sess-backoff"));
+        assert_eq!(runtime.last_reconnect_attempt, Some(attempt_time));
+        assert_eq!(runtime.reconnect_backoff, Duration::from_secs(2));
+
+        runtime.client.close();
+        server1.join().unwrap();
+        server2.join().unwrap();
+    }
+
+    #[test]
+    fn reconnect_with_client_preserves_unpushed_timeline_instead_of_clobbering_with_resync() {
+        let listener1 = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port1 = listener1.local_addr().unwrap().port();
+        let server1 = thread::spawn(move || {
+            let (mut socket, _) = listener1.accept().unwrap();
+            accept_ws_handshake(&mut socket).unwrap();
+            drop(socket);
+        });
+
+        let client1 = DaemonClient::connect("127.0.0.1", port1, "token").unwrap();
+        let mut runtime = test_runtime_over_client(client1, "sess-unpushed");
+        runtime.drives_turns = true;
+        runtime.session_has_turn = true;
+        runtime.timeline_revision = 4;
+        runtime.presentation_sequence = 12;
+        runtime.timeline.mark_due();
+        assert!(runtime.timeline.is_pending());
+
+        let listener2 = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port2 = listener2.local_addr().unwrap().port();
+        let server2 = thread::spawn(move || {
+            let (mut socket, _) = listener2.accept().unwrap();
+            accept_ws_handshake(&mut socket).unwrap();
+            loop {
+                let frame = read_client_frame(&mut socket).unwrap();
+                if frame.opcode == SERVER_OPCODE_CLOSE {
+                    break;
+                }
+                let req: Value = serde_json::from_slice(&frame.payload).unwrap();
+                let id = req["id"].as_u64().unwrap();
+                let method = req["method"].as_str().unwrap_or("");
+                let result = match method {
+                    "server.setLlmClientVersion" => json!({ "ok": true }),
+                    "session.create" => {
+                        json!({ "sessionId": "sess-unpushed", "workspaceRoot": "/workspace" })
+                    }
+                    "session.attach" => json!({ "snapshot": minimal_snapshot_json() }),
+                    other => panic!("unexpected RPC method: {other}"),
+                };
+                let resp = json!({ "jsonrpc": "2.0", "id": id, "result": result }).to_string();
+                write_server_frame(&mut socket, SERVER_OPCODE_TEXT, resp.as_bytes(), true).unwrap();
+            }
+        });
+
+        let client2 = DaemonClient::connect("127.0.0.1", port2, "token").unwrap();
+        runtime
+            .reconnect_with_client(client2)
+            .expect("reconnect should succeed");
+
+        assert!(runtime.timeline_push_due());
+        assert!(runtime.timeline_push_pending());
+        assert!(runtime.drives_turns);
+        assert!(runtime.session_has_turn);
+        assert_eq!(runtime.timeline_revision, 4);
+        assert_eq!(runtime.presentation_sequence, 12);
+        assert!(!runtime.desktop_timeline_resync_pending());
+
+        runtime.client.close();
+        server1.join().unwrap();
+        server2.join().unwrap();
     }
 }
