@@ -806,17 +806,8 @@ fn process_event_batch(
                 }
             }
             Event::Paste(text) => {
-                if shell.is_model_list_overlay_active()
-                    || shell.is_language_picker_active()
-                    || shell.is_approval_picker_active()
-                    || shell.is_tui_picker_active()
-                    || shell.is_mode_picker_active()
-                    || shell.is_thread_picker_active()
-                    || shell.is_rewind_picker_active()
-                    || shell.is_fork_picker_active()
-                    || shell.is_subagent_picker_active()
+                if shell.has_active_overlay()
                     || shell.is_subagent_view_active()
-                    || shell.is_image_picker_active()
                     || shell.is_marketplace_view_active()
                 {
                     continue;
@@ -845,17 +836,8 @@ fn process_event_batch(
                     PasteKeyHandling::Passthrough => {}
                 }
 
-                if !shell.is_model_list_overlay_active()
-                    && !shell.is_language_picker_active()
-                    && !shell.is_approval_picker_active()
-                    && !shell.is_tui_picker_active()
-                    && !shell.is_mode_picker_active()
-                    && !shell.is_thread_picker_active()
-                    && !shell.is_rewind_picker_active()
-                    && !shell.is_fork_picker_active()
-                    && !shell.is_subagent_picker_active()
+                if !shell.has_active_overlay()
                     && !shell.is_subagent_view_active()
-                    && !shell.is_image_picker_active()
                     && !shell.is_marketplace_view_active()
                     && !shell.is_bottom_form_active()
                     && pending_text.is_empty()
@@ -868,17 +850,8 @@ fn process_event_batch(
                     continue;
                 }
 
-                if !shell.is_model_list_overlay_active()
-                    && !shell.is_language_picker_active()
-                    && !shell.is_approval_picker_active()
-                    && !shell.is_tui_picker_active()
-                    && !shell.is_mode_picker_active()
-                    && !shell.is_thread_picker_active()
-                    && !shell.is_rewind_picker_active()
-                    && !shell.is_fork_picker_active()
-                    && !shell.is_subagent_picker_active()
+                if !shell.has_active_overlay()
                     && !shell.is_subagent_view_active()
-                    && !shell.is_image_picker_active()
                     && !shell.is_marketplace_view_active()
                     && let Some(ch) = batched_text_char(&key)
                 {
@@ -1703,17 +1676,7 @@ impl PasteReplayTracker {
 }
 
 fn paste_target(shell: &TuiShell) -> Option<PasteTarget> {
-    if shell.is_model_list_overlay_active()
-        || shell.is_language_picker_active()
-        || shell.is_approval_picker_active()
-        || shell.is_tui_picker_active()
-        || shell.is_mode_picker_active()
-        || shell.is_thread_picker_active()
-        || shell.is_rewind_picker_active()
-        || shell.is_fork_picker_active()
-        || shell.is_image_picker_active()
-        || shell.is_marketplace_view_active()
-    {
+    if shell.has_active_overlay() || shell.is_marketplace_view_active() {
         None
     } else if shell.is_bottom_form_active() {
         Some(if shell.bottom_form_preserves_newline() {

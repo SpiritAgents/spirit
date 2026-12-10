@@ -572,15 +572,8 @@ impl TuiShell {
 
     pub fn open_marketplace_view(&mut self, query: Option<&str>) {
         self.forms.active = None;
-        self.model_picker_active = false;
-        self.language_picker_active = false;
-        self.approval_picker_active = false;
-        self.tui_picker_active = false;
-        self.mode_picker_active = false;
-        self.thread_picker_active = false;
-        self.subagent.picker_active = false;
+        self.close_active_overlay();
         self.close_subagent_view();
-        self.image_picker_active = false;
         self.marketplace.open = true;
         self.marketplace.step_stack = vec![MarketplaceFlowStep::CatalogPicker];
         // Every entry into the marketplace lands on the All pseudo source.

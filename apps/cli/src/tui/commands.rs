@@ -367,8 +367,7 @@ impl TuiShell {
         }
         self.reset_primary_picker_overlay();
         self.clear_conversation_selection();
-        self.rewind_picker_index = targets.len().saturating_sub(1);
-        self.enter_rewind_picker_mode();
+        self.enter_rewind_picker_mode(targets.len().saturating_sub(1));
         self.scroll_history_to_bottom();
     }
 
@@ -379,38 +378,34 @@ impl TuiShell {
 
     pub fn select_next_rewind_target(&mut self) {
         let targets = self.rewind_targets();
-        let total = targets.len();
-        if total == 0 {
+        let Some((prev, next)) = self.overlay.step_rewind(targets.len(), true) else {
             return;
-        }
-        let current_message_id = targets[self.rewind_picker_index.min(total.saturating_sub(1))].1;
-        self.rewind_picker_index = (self.rewind_picker_index + 1) % total;
-        let next_message_id = targets[self.rewind_picker_index].1;
+        };
+        let current_message_id = targets[prev].1;
+        let next_message_id = targets[next].1;
         self.conversation
             .anchor_rewind_message_to_current_row(current_message_id, next_message_id);
     }
 
     pub fn select_prev_rewind_target(&mut self) {
         let targets = self.rewind_targets();
-        let total = targets.len();
-        if total == 0 {
+        let Some((prev, next)) = self.overlay.step_rewind(targets.len(), false) else {
             return;
-        }
-        let current_message_id = targets[self.rewind_picker_index.min(total.saturating_sub(1))].1;
-        if self.rewind_picker_index == 0 {
-            self.rewind_picker_index = total - 1;
-        } else {
-            self.rewind_picker_index -= 1;
-        }
-        let next_message_id = targets[self.rewind_picker_index].1;
+        };
+        let current_message_id = targets[prev].1;
+        let next_message_id = targets[next].1;
         self.conversation
             .anchor_rewind_message_to_current_row(current_message_id, next_message_id);
     }
 
     pub fn confirm_rewind_picker(&mut self) {
+        let Some(selected_index) = self.overlay.rewind_index() else {
+            self.cancel_rewind_picker();
+            return;
+        };
         let Some((message_id, _preview)) = self
             .rewind_targets()
-            .get(self.rewind_picker_index)
+            .get(selected_index)
             .map(|(_, message_id, preview)| (*message_id, preview.clone()))
         else {
             self.cancel_rewind_picker();
@@ -424,7 +419,7 @@ impl TuiShell {
     }
 
     pub fn is_rewind_picker_active(&self) -> bool {
-        self.rewind_picker_active
+        self.overlay.is_rewind()
     }
 
     pub(super) fn rewind_targets(&self) -> Vec<(usize, usize, String)> {
@@ -473,8 +468,7 @@ impl TuiShell {
         }
         self.reset_primary_picker_overlay();
         self.clear_conversation_selection();
-        self.fork_picker_index = targets.len().saturating_sub(1);
-        self.enter_fork_picker_mode();
+        self.enter_fork_picker_mode(targets.len().saturating_sub(1));
         self.scroll_history_to_bottom();
     }
 
@@ -485,38 +479,34 @@ impl TuiShell {
 
     pub fn select_next_fork_target(&mut self) {
         let targets = self.fork_targets();
-        let total = targets.len();
-        if total == 0 {
+        let Some((prev, next)) = self.overlay.step_fork(targets.len(), true) else {
             return;
-        }
-        let current_message_id = targets[self.fork_picker_index.min(total.saturating_sub(1))].1;
-        self.fork_picker_index = (self.fork_picker_index + 1) % total;
-        let next_message_id = targets[self.fork_picker_index].1;
+        };
+        let current_message_id = targets[prev].1;
+        let next_message_id = targets[next].1;
         self.conversation
             .anchor_rewind_message_to_current_row(current_message_id, next_message_id);
     }
 
     pub fn select_prev_fork_target(&mut self) {
         let targets = self.fork_targets();
-        let total = targets.len();
-        if total == 0 {
+        let Some((prev, next)) = self.overlay.step_fork(targets.len(), false) else {
             return;
-        }
-        let current_message_id = targets[self.fork_picker_index.min(total.saturating_sub(1))].1;
-        if self.fork_picker_index == 0 {
-            self.fork_picker_index = total - 1;
-        } else {
-            self.fork_picker_index -= 1;
-        }
-        let next_message_id = targets[self.fork_picker_index].1;
+        };
+        let current_message_id = targets[prev].1;
+        let next_message_id = targets[next].1;
         self.conversation
             .anchor_rewind_message_to_current_row(current_message_id, next_message_id);
     }
 
     pub fn confirm_fork_picker(&mut self) {
+        let Some(selected_index) = self.overlay.fork_index() else {
+            self.cancel_fork_picker();
+            return;
+        };
         let Some((message_id, _preview)) = self
             .fork_targets()
-            .get(self.fork_picker_index)
+            .get(selected_index)
             .map(|(_, message_id, preview)| (*message_id, preview.clone()))
         else {
             self.cancel_fork_picker();
@@ -530,7 +520,7 @@ impl TuiShell {
     }
 
     pub fn is_fork_picker_active(&self) -> bool {
-        self.fork_picker_active
+        self.overlay.is_fork()
     }
 
     pub(super) fn fork_targets(&self) -> Vec<(usize, usize, String)> {

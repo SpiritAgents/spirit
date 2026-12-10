@@ -133,108 +133,81 @@ pub(crate) fn mode_picker_index(current: MainInputMode) -> usize {
 
 impl TuiShell {
     pub fn cancel_model_picker(&mut self) {
-        self.model_picker_active = false;
+        if self.overlay.is_model() {
+            self.close_active_overlay();
+        }
     }
 
     pub fn cancel_language_picker(&mut self) {
-        self.language_picker_active = false;
+        if self.overlay.is_language() {
+            self.close_active_overlay();
+        }
     }
 
     pub fn cancel_approval_picker(&mut self) {
-        self.approval_picker_active = false;
+        if self.overlay.is_approval() {
+            self.close_active_overlay();
+        }
     }
 
     pub fn cancel_tui_picker(&mut self) {
-        self.tui_picker_active = false;
+        if self.overlay.is_tui_mode() {
+            self.close_active_overlay();
+        }
     }
 
     pub fn cancel_mode_picker(&mut self) {
-        self.mode_picker_active = false;
+        if self.overlay.is_mode() {
+            self.close_active_overlay();
+        }
     }
 
     pub fn select_next_model(&mut self) {
-        let total = self.model_picker_items.len();
-        if total == 0 {
-            return;
-        }
-        self.model_picker_index = (self.model_picker_index + 1) % total;
+        self.overlay.step_model(true);
     }
 
     pub fn select_next_language(&mut self) {
-        let locales = locale::supported_ui_locales();
-        if locales.is_empty() {
-            return;
-        }
-        self.language_picker_index = (self.language_picker_index + 1) % locales.len();
+        self.overlay
+            .step_language(locale::supported_ui_locales().len(), true);
     }
 
     pub fn select_next_approval_level(&mut self) {
-        self.approval_picker_index =
-            (self.approval_picker_index + 1) % APPROVAL_LEVEL_OPTIONS.len();
+        self.overlay
+            .step_approval(APPROVAL_LEVEL_OPTIONS.len(), true);
     }
 
     pub fn select_next_tui_mode(&mut self) {
-        self.tui_picker_index = (self.tui_picker_index + 1) % TUI_MODE_OPTIONS.len();
+        self.overlay.step_tui_mode(TUI_MODE_OPTIONS.len(), true);
     }
 
     pub fn select_next_mode(&mut self) {
-        self.mode_picker_index = (self.mode_picker_index + 1) % MainInputMode::ALL.len();
+        self.overlay.step_mode(MainInputMode::ALL.len(), true);
     }
 
     pub fn select_prev_model(&mut self) {
-        let total = self.model_picker_items.len();
-        if total == 0 {
-            return;
-        }
-        if self.model_picker_index == 0 {
-            self.model_picker_index = total - 1;
-        } else {
-            self.model_picker_index -= 1;
-        }
+        self.overlay.step_model(false);
     }
 
     pub fn select_prev_language(&mut self) {
-        let locales = locale::supported_ui_locales();
-        if locales.is_empty() {
-            return;
-        }
-        if self.language_picker_index == 0 {
-            self.language_picker_index = locales.len() - 1;
-        } else {
-            self.language_picker_index -= 1;
-        }
+        self.overlay
+            .step_language(locale::supported_ui_locales().len(), false);
     }
 
     pub fn select_prev_approval_level(&mut self) {
-        if self.approval_picker_index == 0 {
-            self.approval_picker_index = APPROVAL_LEVEL_OPTIONS.len() - 1;
-        } else {
-            self.approval_picker_index -= 1;
-        }
+        self.overlay
+            .step_approval(APPROVAL_LEVEL_OPTIONS.len(), false);
     }
 
     pub fn select_prev_tui_mode(&mut self) {
-        if self.tui_picker_index == 0 {
-            self.tui_picker_index = TUI_MODE_OPTIONS.len() - 1;
-        } else {
-            self.tui_picker_index -= 1;
-        }
+        self.overlay.step_tui_mode(TUI_MODE_OPTIONS.len(), false);
     }
 
     pub fn select_prev_mode(&mut self) {
-        if self.mode_picker_index == 0 {
-            self.mode_picker_index = MainInputMode::ALL.len() - 1;
-        } else {
-            self.mode_picker_index -= 1;
-        }
+        self.overlay.step_mode(MainInputMode::ALL.len(), false);
     }
 
     pub fn cycle_selected_model_effort(&mut self, forward: bool) {
-        let Some(item) = self
-            .model_picker_items
-            .get(self.model_picker_index)
-            .cloned()
-        else {
+        let Some(item) = self.overlay.selected_model_item().cloned() else {
             return;
         };
         if item.supported_efforts.is_empty() {
@@ -263,11 +236,7 @@ impl TuiShell {
     }
 
     pub fn toggle_selected_model_thinking(&mut self) {
-        let Some(item) = self
-            .model_picker_items
-            .get(self.model_picker_index)
-            .cloned()
-        else {
+        let Some(item) = self.overlay.selected_model_item().cloned() else {
             return;
         };
         if !item.thinking_switchable {
@@ -281,11 +250,7 @@ impl TuiShell {
     }
 
     pub fn cycle_selected_model_service_tier(&mut self) {
-        let Some(item) = self
-            .model_picker_items
-            .get(self.model_picker_index)
-            .cloned()
-        else {
+        let Some(item) = self.overlay.selected_model_item().cloned() else {
             return;
         };
         if item.supported_service_tiers.is_empty() {
@@ -301,11 +266,7 @@ impl TuiShell {
     }
 
     pub fn cycle_selected_model_mode(&mut self) {
-        let Some(item) = self
-            .model_picker_items
-            .get(self.model_picker_index)
-            .cloned()
-        else {
+        let Some(item) = self.overlay.selected_model_item().cloned() else {
             return;
         };
         if item.supported_modes.is_empty() {
@@ -357,7 +318,8 @@ impl TuiShell {
                     self.apply_runtime_events();
                 }
                 if let Ok(resp) = self.runtime.provider_list_instances(None) {
-                    self.model_picker_items = model_picker_items_from_instances(&resp.instances);
+                    self.overlay
+                        .update_model_items(model_picker_items_from_instances(&resp.instances));
                 }
                 self.push_agent_message(
                     t!(
@@ -376,12 +338,8 @@ impl TuiShell {
     }
 
     pub fn confirm_model_picker(&mut self) {
-        let Some(item) = self
-            .model_picker_items
-            .get(self.model_picker_index)
-            .cloned()
-        else {
-            self.model_picker_active = false;
+        let Some(item) = self.overlay.selected_model_item().cloned() else {
+            self.cancel_model_picker();
             return;
         };
         if item.instance_status == "unavailable" {
@@ -394,7 +352,7 @@ impl TuiShell {
                 )
                 .into_owned(),
             );
-            self.model_picker_active = false;
+            self.cancel_model_picker();
             return;
         }
         let selected = ModelRef {
@@ -420,26 +378,26 @@ impl TuiShell {
                 tool_block: None,
             });
         }
-        self.model_picker_active = false;
+        self.cancel_model_picker();
     }
 
     pub fn confirm_language_picker(&mut self) {
         let locales = locale::supported_ui_locales();
-        let Some(selected) = locales.get(self.language_picker_index).copied() else {
-            self.language_picker_active = false;
+        let Some(selected) = locales.get(self.overlay.language_index()).copied() else {
+            self.cancel_language_picker();
             return;
         };
 
         self.switch_ui_locale(selected);
-        self.language_picker_active = false;
+        self.cancel_language_picker();
     }
 
     pub fn confirm_approval_picker(&mut self) {
         let Some(selected) = APPROVAL_LEVEL_OPTIONS
-            .get(self.approval_picker_index)
+            .get(self.overlay.approval_index())
             .copied()
         else {
-            self.approval_picker_active = false;
+            self.cancel_approval_picker();
             return;
         };
 
@@ -453,111 +411,91 @@ impl TuiShell {
             ),
             Err(err) => self.push_agent_message(t!("tui.approval.failed", err = err).into_owned()),
         }
-        self.approval_picker_active = false;
+        self.cancel_approval_picker();
     }
 
     pub fn confirm_tui_picker(&mut self) {
-        let Some(selected) = TUI_MODE_OPTIONS.get(self.tui_picker_index).copied() else {
-            self.tui_picker_active = false;
+        let Some(selected) = TUI_MODE_OPTIONS.get(self.overlay.tui_mode_index()).copied() else {
+            self.cancel_tui_picker();
             return;
         };
 
         self.persist_tui_mode(selected);
-        self.tui_picker_active = false;
+        self.cancel_tui_picker();
     }
 
     pub fn confirm_mode_picker(&mut self) {
-        let Some(selected) = MainInputMode::ALL.get(self.mode_picker_index).copied() else {
-            self.mode_picker_active = false;
+        let Some(selected) = MainInputMode::ALL.get(self.overlay.mode_index()).copied() else {
+            self.cancel_mode_picker();
             return;
         };
 
         self.switch_input_mode_with_feedback(selected);
-        self.mode_picker_active = false;
+        self.cancel_mode_picker();
     }
 
     pub fn cancel_thread_picker(&mut self) {
-        self.thread_picker_active = false;
+        if self.overlay.is_thread() {
+            self.close_active_overlay();
+        }
     }
 
     pub fn open_subagent_picker(&mut self) {
-        self.subagent.picker_active = true;
-        self.subagent.picker_index = 0;
+        self.set_active_overlay(ActiveOverlay::Subagent { index: 0 });
     }
 
     pub fn cancel_subagent_picker(&mut self) {
-        self.subagent.picker_active = false;
+        if self.overlay.is_subagent() {
+            self.close_active_overlay();
+        }
     }
 
     pub fn select_next_subagent(&mut self) {
         let total = self.runtime.subagent_sessions().len();
-        if total == 0 {
-            return;
-        }
-        self.subagent.picker_index = (self.subagent.picker_index + 1) % total;
+        self.overlay.step_subagent(total, true);
     }
 
     pub fn select_prev_subagent(&mut self) {
         let total = self.runtime.subagent_sessions().len();
-        if total == 0 {
-            return;
-        }
-        if self.subagent.picker_index == 0 {
-            self.subagent.picker_index = total - 1;
-        } else {
-            self.subagent.picker_index -= 1;
-        }
+        self.overlay.step_subagent(total, false);
     }
 
     pub fn confirm_subagent_picker(&mut self) {
         let Some(summary) = self
             .runtime
             .subagent_sessions()
-            .get(self.subagent.picker_index)
+            .get(self.overlay.subagent_index())
             .cloned()
         else {
-            self.subagent.picker_active = false;
+            self.cancel_subagent_picker();
             return;
         };
 
-        self.subagent.picker_active = false;
+        self.cancel_subagent_picker();
         self.open_subagent_view(&summary.session_id);
     }
 
     pub fn select_next_thread(&mut self) {
-        if self.thread_picker_sessions.is_empty() {
-            return;
-        }
-        self.thread_picker_index =
-            (self.thread_picker_index + 1) % self.thread_picker_sessions.len();
+        self.overlay.step_thread(true);
     }
 
     pub fn select_prev_thread(&mut self) {
-        if self.thread_picker_sessions.is_empty() {
-            return;
-        }
-        if self.thread_picker_index == 0 {
-            self.thread_picker_index = self.thread_picker_sessions.len() - 1;
-        } else {
-            self.thread_picker_index -= 1;
-        }
+        self.overlay.step_thread(false);
     }
 
     pub fn confirm_thread_picker(&mut self) {
-        let Some(selected) = self
-            .thread_picker_sessions
-            .get(self.thread_picker_index)
-            .cloned()
-        else {
-            self.thread_picker_active = false;
+        let Some(selected) = self.overlay.selected_thread().cloned() else {
+            self.cancel_thread_picker();
             return;
         };
-        self.thread_picker_active = false;
+        self.cancel_thread_picker();
         self.load_stored_session(&selected.session_id);
     }
 
     pub fn cancel_image_picker(&mut self) {
-        self.image_picker_active = false;
+        if self.overlay.is_image() {
+            self.close_active_overlay();
+        }
     }
 
     pub fn add_pending_image_with_feedback(&mut self, path: std::path::PathBuf) {
@@ -583,34 +521,20 @@ impl TuiShell {
     }
 
     pub fn select_next_image(&mut self) {
-        if self.image_picker_files.is_empty() {
-            return;
-        }
-        self.image_picker_index = (self.image_picker_index + 1) % self.image_picker_files.len();
+        self.overlay.step_image(true);
     }
 
     pub fn select_prev_image(&mut self) {
-        if self.image_picker_files.is_empty() {
-            return;
-        }
-        if self.image_picker_index == 0 {
-            self.image_picker_index = self.image_picker_files.len() - 1;
-        } else {
-            self.image_picker_index -= 1;
-        }
+        self.overlay.step_image(false);
     }
 
     pub fn confirm_image_picker(&mut self) {
-        let Some(selected) = self
-            .image_picker_files
-            .get(self.image_picker_index)
-            .cloned()
-        else {
-            self.image_picker_active = false;
+        let Some(selected) = self.overlay.selected_image().map(str::to_string) else {
+            self.cancel_image_picker();
             return;
         };
 
-        self.image_picker_active = false;
+        self.cancel_image_picker();
         self.runtime.add_pending_image(selected.clone());
         self.messages.push(ThreadMessage {
             role: MessageRole::Agent,
@@ -626,15 +550,7 @@ impl TuiShell {
 
     pub(super) fn reset_primary_picker_overlay(&mut self) {
         self.cancel_pending_provider_auth();
-        self.exit_rewind_picker_mode();
-        self.exit_fork_picker_mode();
-        self.model_picker_active = false;
-        self.language_picker_active = false;
-        self.approval_picker_active = false;
-        self.tui_picker_active = false;
-        self.mode_picker_active = false;
-        self.thread_picker_active = false;
-        self.image_picker_active = false;
+        self.close_active_overlay();
         self.forms.active = None;
         self.set_input(String::new());
         self.refresh_suggestions();
@@ -657,44 +573,43 @@ impl TuiShell {
             return;
         }
 
-        self.model_picker_index = items
+        let index = items
             .iter()
             .position(|item| {
                 item.provider_id == self.runtime.config().active_model.provider_id
                     && item.name == self.runtime.config().active_model.name
             })
             .unwrap_or(0);
-        self.model_picker_items = items;
         self.reset_primary_picker_overlay();
-        self.model_picker_active = true;
+        self.set_active_overlay(ActiveOverlay::Model { index, items });
     }
 
     pub(super) fn open_language_picker(&mut self) {
         let current = locale::normalize_ui_locale(rust_i18n::locale().as_ref());
-        self.language_picker_index = locale::supported_ui_locales()
+        let index = locale::supported_ui_locales()
             .iter()
             .position(|candidate| *candidate == current)
             .unwrap_or(0);
         self.reset_primary_picker_overlay();
-        self.language_picker_active = true;
+        self.set_active_overlay(ActiveOverlay::Language { index });
     }
 
     pub(super) fn open_approval_picker(&mut self) {
-        self.approval_picker_index = approval_level_picker_index(self.runtime.approval_level());
+        let index = approval_level_picker_index(self.runtime.approval_level());
         self.reset_primary_picker_overlay();
-        self.approval_picker_active = true;
+        self.set_active_overlay(ActiveOverlay::Approval { index });
     }
 
     pub(super) fn open_tui_picker(&mut self) {
-        self.tui_picker_index = tui_mode_picker_index(self.current_tui_mode());
+        let index = tui_mode_picker_index(self.current_tui_mode());
         self.reset_primary_picker_overlay();
-        self.tui_picker_active = true;
+        self.set_active_overlay(ActiveOverlay::TuiMode { index });
     }
 
     pub(super) fn open_mode_picker(&mut self) {
-        self.mode_picker_index = mode_picker_index(self.input_mode());
+        let index = mode_picker_index(self.input_mode());
         self.reset_primary_picker_overlay();
-        self.mode_picker_active = true;
+        self.set_active_overlay(ActiveOverlay::Mode { index });
     }
 
     pub(super) fn persist_tui_mode(&mut self, mode: &str) {
@@ -732,10 +647,11 @@ impl TuiShell {
                     });
                     return;
                 }
-                self.thread_picker_sessions = files;
-                self.thread_picker_index = 0;
                 self.reset_primary_picker_overlay();
-                self.thread_picker_active = true;
+                self.set_active_overlay(ActiveOverlay::Thread {
+                    index: 0,
+                    sessions: files,
+                });
             }
             Err(err) => {
                 self.messages.push(ThreadMessage {
@@ -758,10 +674,8 @@ impl TuiShell {
                     });
                     return;
                 }
-                self.image_picker_files = files;
-                self.image_picker_index = 0;
                 self.reset_primary_picker_overlay();
-                self.image_picker_active = true;
+                self.set_active_overlay(ActiveOverlay::Image { index: 0, files });
             }
             Err(err) => {
                 self.messages.push(ThreadMessage {

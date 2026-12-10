@@ -2,8 +2,6 @@ use super::*;
 
 #[derive(Default)]
 pub(crate) struct SubagentUiState {
-    pub(crate) picker_active: bool,
-    pub(crate) picker_index: usize,
     pub(crate) view: Option<SubagentSessionDetailView>,
     pub(crate) history_offset_from_bottom: usize,
     pub(crate) approval_input: String,
@@ -94,7 +92,7 @@ impl TuiShell {
     }
 
     pub fn is_subagent_picker_active(&self) -> bool {
-        self.subagent.picker_active
+        self.overlay.is_subagent()
     }
 
     pub fn is_subagent_view_active(&self) -> bool {

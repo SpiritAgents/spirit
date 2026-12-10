@@ -24,8 +24,7 @@ use crate::{
     plan::PlanMetadata,
     ports::{
         AppPaths, AssistantAuxArchiveEntry, ConfigStore, OpenSessionOutcome, SessionLookup,
-        SubagentSessionArchiveEntry, SubagentSessionSummary, ThreadSessionListItem,
-        find_session_by_id_or_title,
+        SubagentSessionArchiveEntry, SubagentSessionSummary, find_session_by_id_or_title,
     },
     rewind::{self, ConversationMessageSnapshot, MessageIds, PersistedRow, TurnRewindTarget},
     rules::RuleEntry,
@@ -58,6 +57,7 @@ mod inline;
 mod input;
 mod marketplace;
 mod mcp_actions;
+mod overlay;
 mod pickers;
 mod projection;
 mod runtime_events;
@@ -74,6 +74,7 @@ pub use terminal_guard::TerminalGuard;
 use conversation::ConversationUiState;
 use forms::BottomFormUiState;
 use input::InputState;
+use overlay::ActiveOverlay;
 use subagent::SubagentUiState;
 
 const VIEW_MODEL_MESSAGE_LIMIT: usize = 180;
@@ -97,31 +98,10 @@ pub struct TuiShell {
     last_completed_assistant_msg_index: Option<usize>,
     last_mcp_status_revision: u64,
     slash: slash::SlashState,
-    rewind_picker_active: bool,
-    rewind_picker_index: usize,
-    rewind_aux_details_before_picker: Option<bool>,
-    fork_picker_active: bool,
-    fork_picker_index: usize,
     session_display_name: Option<String>,
     session_title_source: Option<String>,
-    model_picker_active: bool,
-    model_picker_index: usize,
-    model_picker_items: Vec<crate::view::ModelPickerItemView>,
-    language_picker_active: bool,
-    language_picker_index: usize,
-    approval_picker_active: bool,
-    approval_picker_index: usize,
-    tui_picker_active: bool,
-    tui_picker_index: usize,
-    mode_picker_active: bool,
-    mode_picker_index: usize,
-    thread_picker_active: bool,
-    thread_picker_index: usize,
-    thread_picker_sessions: Vec<ThreadSessionListItem>,
+    overlay: ActiveOverlay,
     subagent: SubagentUiState,
-    image_picker_active: bool,
-    image_picker_index: usize,
-    image_picker_files: Vec<String>,
     marketplace: marketplace::MarketplaceState,
     forms: BottomFormUiState,
     conversation: ConversationUiState,
@@ -210,31 +190,10 @@ impl TuiShell {
             last_completed_assistant_msg_index: None,
             last_mcp_status_revision: initial_mcp_status.revision,
             slash: slash::SlashState::new(),
-            rewind_picker_active: false,
-            rewind_picker_index: 0,
-            rewind_aux_details_before_picker: None,
-            fork_picker_active: false,
-            fork_picker_index: 0,
             session_display_name: None,
             session_title_source: None,
-            model_picker_active: false,
-            model_picker_index: 0,
-            model_picker_items: Vec::new(),
-            language_picker_active: false,
-            language_picker_index: 0,
-            approval_picker_active: false,
-            approval_picker_index: 0,
-            tui_picker_active: false,
-            tui_picker_index: 0,
-            mode_picker_active: false,
-            mode_picker_index: 0,
-            thread_picker_active: false,
-            thread_picker_index: 0,
-            thread_picker_sessions: vec![],
+            overlay: ActiveOverlay::None,
             subagent: SubagentUiState::default(),
-            image_picker_active: false,
-            image_picker_index: 0,
-            image_picker_files: vec![],
             marketplace: marketplace::MarketplaceState::default(),
             forms: BottomFormUiState::default(),
             conversation: ConversationUiState::default(),
@@ -566,7 +525,6 @@ impl TuiShell {
         self.session_notices.clear();
         self.persisted_standalone_pending_aux = None;
         self.persisted_standalone_pending_aux_anchor = None;
-        self.subagent.picker_active = false;
         self.close_subagent_view();
         self.session_display_name = None;
         self.session_title_source = None;
@@ -595,22 +553,7 @@ impl TuiShell {
         self.show_aux_details = !self.show_aux_details;
     }
 
-    pub(super) fn enter_rewind_picker_mode(&mut self) {
-        if self.rewind_picker_active {
-            return;
-        }
-
-        self.rewind_aux_details_before_picker = Some(self.show_aux_details);
-        if should_toggle_aux_details_on_enter_rewind_picker(self.show_aux_details) {
-            self.toggle_aux_details();
-        }
-        self.rewind_picker_active = true;
-    }
-
-    pub(super) fn exit_rewind_picker_mode(&mut self) {
-        self.rewind_picker_active = false;
-        self.rewind_picker_index = 0;
-        let previous_show_aux_details = self.rewind_aux_details_before_picker.take();
+    pub(super) fn restore_rewind_aux_details(&mut self, previous_show_aux_details: Option<bool>) {
         if should_toggle_aux_details_on_exit_rewind_picker(
             self.show_aux_details,
             previous_show_aux_details,
@@ -619,50 +562,87 @@ impl TuiShell {
         }
     }
 
-    pub(super) fn enter_fork_picker_mode(&mut self) {
-        if self.fork_picker_active {
+    pub(super) fn close_active_overlay(&mut self) {
+        let previous = self.overlay.close();
+        self.restore_rewind_aux_details(previous);
+    }
+
+    pub(super) fn set_active_overlay(&mut self, next: ActiveOverlay) {
+        let previous = self.overlay.replace(next);
+        self.restore_rewind_aux_details(previous);
+    }
+
+    pub(super) fn enter_rewind_picker_mode(&mut self, initial_index: usize) {
+        if self.overlay.is_rewind() {
             return;
         }
-        self.exit_rewind_picker_mode();
-        self.fork_picker_active = true;
+        self.close_active_overlay();
+        let saved_show_aux_details = self.show_aux_details;
+        if should_toggle_aux_details_on_enter_rewind_picker(self.show_aux_details) {
+            self.toggle_aux_details();
+        }
+        self.overlay = ActiveOverlay::Rewind {
+            index: initial_index,
+            aux_details_before_picker: Some(saved_show_aux_details),
+        };
+    }
+
+    pub(super) fn exit_rewind_picker_mode(&mut self) {
+        if self.overlay.is_rewind() {
+            self.close_active_overlay();
+        }
+    }
+
+    pub(super) fn enter_fork_picker_mode(&mut self, initial_index: usize) {
+        if self.overlay.is_fork() {
+            return;
+        }
+        self.set_active_overlay(ActiveOverlay::Fork {
+            index: initial_index,
+        });
     }
 
     pub(super) fn exit_fork_picker_mode(&mut self) {
-        self.fork_picker_active = false;
-        self.fork_picker_index = 0;
+        if self.overlay.is_fork() {
+            self.close_active_overlay();
+        }
+    }
+
+    pub fn has_active_overlay(&self) -> bool {
+        self.overlay.is_active()
     }
 
     pub fn is_model_picker_active(&self) -> bool {
-        self.model_picker_active
+        self.overlay.is_model()
     }
 
     /// Any full-screen model list overlay (switching the current model).
     pub fn is_model_list_overlay_active(&self) -> bool {
-        self.model_picker_active
+        self.overlay.is_model()
     }
 
     pub fn is_language_picker_active(&self) -> bool {
-        self.language_picker_active
+        self.overlay.is_language()
     }
 
     pub fn is_approval_picker_active(&self) -> bool {
-        self.approval_picker_active
+        self.overlay.is_approval()
     }
 
     pub fn is_tui_picker_active(&self) -> bool {
-        self.tui_picker_active
+        self.overlay.is_tui_mode()
     }
 
     pub fn is_mode_picker_active(&self) -> bool {
-        self.mode_picker_active
+        self.overlay.is_mode()
     }
 
     pub fn is_thread_picker_active(&self) -> bool {
-        self.thread_picker_active
+        self.overlay.is_thread()
     }
 
     pub fn is_image_picker_active(&self) -> bool {
-        self.image_picker_active
+        self.overlay.is_image()
     }
 
     pub fn is_marketplace_view_active(&self) -> bool {
@@ -706,8 +686,7 @@ impl TuiShell {
     }
 
     fn reset_loaded_session_ui_state(&mut self) {
-        self.exit_rewind_picker_mode();
-        self.subagent.picker_active = false;
+        self.close_active_overlay();
         self.close_subagent_view();
         self.assistant_aux_by_message.clear();
         self.persisted_standalone_pending_aux = None;
@@ -1070,9 +1049,7 @@ impl TuiShell {
         self.last_completed_assistant_msg_index = None;
         self.last_turn_can_continue = false;
         self.clear_input_history();
-        self.exit_rewind_picker_mode();
-        self.exit_fork_picker_mode();
-        self.subagent.picker_active = false;
+        self.close_active_overlay();
         self.close_subagent_view();
     }
 
