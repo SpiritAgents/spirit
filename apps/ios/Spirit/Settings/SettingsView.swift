@@ -18,6 +18,7 @@ struct SettingsView: View {
     }
 
     @Environment(\.dismiss) private var dismiss
+    let deviceStore: DeviceStore
     @State private var searchText = ""
 
     private let sections: [DemoSection] = [
@@ -48,6 +49,10 @@ struct SettingsView: View {
         ),
     ]
 
+    private var isSearching: Bool {
+        !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     private var filteredSections: [DemoSection] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return sections }
@@ -64,6 +69,16 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             List {
+                if !isSearching, let selectedDevice = deviceStore.selectedDevice {
+                    Section {
+                        NavigationLink {
+                            DevicesSettingsView(store: deviceStore)
+                        } label: {
+                            SettingsDeviceCardRow(device: selectedDevice)
+                        }
+                    }
+                }
+
                 ForEach(filteredSections) { section in
                     Section {
                         ForEach(section.items) { item in
@@ -117,6 +132,40 @@ struct SettingsView: View {
                 .navigationTitle(item.localizedTitle)
                 .navigationBarTitleDisplayMode(.inline)
         }
+    }
+}
+
+private struct SettingsDeviceCardRow: View {
+    let device: ManagedDevice
+
+    var body: some View {
+        HStack(spacing: 14) {
+            ZStack {
+                Circle()
+                    .fill(Color(.tertiarySystemFill))
+                Image(systemName: device.kind.systemImage)
+                    .font(.system(size: 23, weight: .medium))
+                    .foregroundStyle(.primary)
+            }
+            .frame(width: 56, height: 56)
+            .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(device.name)
+                    .font(.title3.weight(.medium))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+
+                Text(String(localized: device.status.titleKey))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 3)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -187,11 +236,11 @@ private struct GeneralSettingsView: View {
 }
 
 #Preview("Light") {
-    SettingsView()
+    SettingsView(deviceStore: DeviceStore.previewSample())
         .preferredColorScheme(.light)
 }
 
 #Preview("Dark") {
-    SettingsView()
+    SettingsView(deviceStore: DeviceStore.previewSample())
         .preferredColorScheme(.dark)
 }

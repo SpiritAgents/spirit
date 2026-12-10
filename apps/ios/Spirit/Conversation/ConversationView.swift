@@ -7,6 +7,7 @@ struct ConversationView: View {
     @State private var threadStore = ThreadListStore.previewSample()
     @State private var conversationStore = ConversationStore.previewSample()
     @State private var modelPickerStore = ModelPickerStore.previewSample()
+    @State private var deviceStore = DeviceStore.previewSample()
     @State private var scrollController = ConversationScrollController()
     @State private var scrollPosition = ScrollPosition(edge: .top)
     @State private var isSidebarOpen = false
@@ -250,7 +251,7 @@ struct ConversationView: View {
             }
         }
         .sheet(isPresented: $isShowingSettings) {
-            SettingsView()
+            SettingsView(deviceStore: deviceStore)
         }
         .sheet(isPresented: $isShowingModelPicker) {
             ModelPickerSheetView(store: modelPickerStore)
