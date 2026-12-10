@@ -130,15 +130,23 @@ export function useAppSurfaceNavigation({
     newThreadBusy,
   });
 
+  const runtimeBusyAction = runtime.busyAction;
+  const runtimeResetSession = runtime.resetSession;
+  const runtimeSwitchWorkspaceRoot = runtime.switchWorkspaceRoot;
+  const runtimeOpenSession = runtime.openSession;
+  const snapshotActiveSessionId = snapshot?.activeSession?.sessionId;
+  const snapshotWorkspaceBinding = snapshot?.workspaceBinding;
+  const snapshotWorkspaceRoot = snapshot?.workspaceRoot;
+
   const handleNewThread = useCallback(() => {
-    if (runtime.busyAction === "reset") {
+    if (runtimeBusyAction === "reset") {
       return;
     }
     updateSessionNavTarget(null);
     setLastNonSettingsSurface("conversation");
     setActiveSurface("conversation");
-    void runtime.resetSession();
-  }, [runtime, updateSessionNavTarget]);
+    void runtimeResetSession();
+  }, [runtimeBusyAction, runtimeResetSession, updateSessionNavTarget]);
 
   const handleNewThreadInWorkspace = useCallback(
     async (workspaceRoot: string) => {
@@ -151,22 +159,28 @@ export function useAppSurfaceNavigation({
       setLastNonSettingsSurface("conversation");
       setActiveSurface("conversation");
 
-      const currentRoot = snapshot?.workspaceRoot?.trim() ?? "";
+      const currentRoot = snapshotWorkspaceRoot?.trim() ?? "";
       const needsSwitch =
-        snapshot?.workspaceBinding !== "project" ||
+        snapshotWorkspaceBinding !== "project" ||
         !currentRoot ||
         !sameWorkspacePath(currentRoot, trimmed);
 
       if (needsSwitch) {
-        const switched = await runtime.switchWorkspaceRoot(trimmed);
+        const switched = await runtimeSwitchWorkspaceRoot(trimmed);
         if (!switched) {
           return;
         }
       }
 
-      await runtime.resetSession();
+      await runtimeResetSession();
     },
-    [runtime, snapshot?.workspaceBinding, snapshot?.workspaceRoot, updateSessionNavTarget],
+    [
+      runtimeResetSession,
+      runtimeSwitchWorkspaceRoot,
+      snapshotWorkspaceBinding,
+      snapshotWorkspaceRoot,
+      updateSessionNavTarget,
+    ],
   );
 
   const beginSessionNavigation = useCallback(
@@ -176,15 +190,14 @@ export function useAppSurfaceNavigation({
       // would also fulfill the intent at birth (navPending is false from the
       // start), which used to eat the intent before openSession resolved and
       // leave the page stuck.
-      const activeSessionId = snapshot?.activeSession?.sessionId;
-      if (activeSessionId && activeSessionId === sessionId) {
+      if (snapshotActiveSessionId && snapshotActiveSessionId === sessionId) {
         setLastNonSettingsSurface("conversation");
         setActiveSurface("conversation");
         return;
       }
       const intent: PendingSessionNav = { sessionId, fromSurface: activeSurfaceRef.current };
       updateSessionNavTarget(intent);
-      void runtime.openSession(sessionId).then((opened) => {
+      void runtimeOpenSession(sessionId).then((opened) => {
         if (sessionNavTargetRef.current !== intent) {
           return; // superseded by a newer navigation intent, which owns the outcome
         }
@@ -202,7 +215,7 @@ export function useAppSurfaceNavigation({
         updateSessionNavTarget(null);
       });
     },
-    [runtime, snapshot, updateSessionNavTarget],
+    [runtimeOpenSession, snapshotActiveSessionId, updateSessionNavTarget],
   );
 
   const handlePrefillComposerSkillChip = useCallback(
@@ -221,7 +234,7 @@ export function useAppSurfaceNavigation({
     setLastNonSettingsSurface("conversation");
     setActiveSurface("conversation");
     const seed = t("automations.generateComposerSeed");
-    const resetOk = await runtime.resetSession({ composerSeed: seed });
+    const resetOk = await runtimeResetSession({ composerSeed: seed });
     if (!resetOk) {
       return;
     }
@@ -230,7 +243,7 @@ export function useAppSurfaceNavigation({
     queueMicrotask(() => {
       composerApi?.focusComposer();
     });
-  }, [composerAutomationApiRef, runtime, t, updateSessionNavTarget]);
+  }, [composerAutomationApiRef, runtimeResetSession, t, updateSessionNavTarget]);
 
   const handleOpenSettings = useCallback(() => {
     threadSidebarChromeApiRef.current?.openSidebar();
@@ -253,6 +266,33 @@ export function useAppSurfaceNavigation({
     }
     setActiveSurface(lastNonSettingsSurface);
   }, [lastNonSettingsSurface]);
+
+  const handleEnsureConversationSurface = useCallback(() => {
+    setLastNonSettingsSurface("conversation");
+    setActiveSurface("conversation");
+  }, []);
+
+  const handleOpenMarketplace = useCallback(() => {
+    threadSidebarChromeApiRef.current?.openSidebar();
+    setLastNonSettingsSurface("marketplace");
+    setActiveSurface("marketplace");
+  }, []);
+
+  const handleOpenAutomations = useCallback(() => {
+    threadSidebarChromeApiRef.current?.openSidebar();
+    setLastNonSettingsSurface("automations");
+    setSelectedAutomationId(null);
+    setActiveSurface("automations");
+  }, []);
+
+  const handleSettingsTabChange = useCallback((tab: SettingsSidebarTab) => {
+    setExtensionSettingsId(null);
+    setSettingsTab(tab);
+  }, []);
+
+  const handleExtensionSettingsChange = useCallback((id: string | null) => {
+    setExtensionSettingsId(id);
+  }, []);
 
   const extensionSettingsItems = useMemo(
     () =>
@@ -294,6 +334,11 @@ export function useAppSurfaceNavigation({
     handlePrefillComposerSkillChip,
     handleOpenSettings,
     handleCloseSettings,
+    handleEnsureConversationSurface,
+    handleOpenMarketplace,
+    handleOpenAutomations,
+    handleSettingsTabChange,
+    handleExtensionSettingsChange,
     extensionSettingsItems,
   };
 }

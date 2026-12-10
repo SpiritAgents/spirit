@@ -1,3 +1,5 @@
+import { memo, useCallback, useLayoutEffect, useRef } from "react";
+
 import { WorkspaceToolsDock } from "@/components/workspace-tools-panel";
 import { useConversationSplit } from "@/contexts/conversation-split-context";
 import {
@@ -17,6 +19,9 @@ type ConversationViewState = ReturnType<typeof useConversationViewState>;
 type ComposerController = ReturnType<typeof useComposerController>;
 type WorkspaceToolsController = ReturnType<typeof useWorkspaceToolsController>;
 
+const EMPTY_EXTENSIONS_LIST: DesktopSnapshot["extensionsList"] = [];
+const EMPTY_PLAN: DesktopSnapshot["plan"] = { path: "", exists: false };
+
 export type ConversationWorkspaceToolsDockProps = {
   useTranslucency: boolean;
   snapshot: DesktopSnapshot | null;
@@ -27,7 +32,7 @@ export type ConversationWorkspaceToolsDockProps = {
 };
 
 /** App-level workspace tools panel; spans the full conversation split area (not a single pane). */
-export function ConversationWorkspaceToolsDock({
+export const ConversationWorkspaceToolsDock = memo(function ConversationWorkspaceToolsDock({
   useTranslucency,
   snapshot,
   runtime,
@@ -48,6 +53,18 @@ export function ConversationWorkspaceToolsDock({
     handleMessageQuoteAddToThread: composer.handleMessageQuoteAddToThread,
   });
 
+  const handleComposerAgentModeChangeRef = useRef(composer.handleComposerAgentModeChange);
+  const submitStartImplementingRef = useRef(runtime.submitStartImplementing);
+  useLayoutEffect(() => {
+    handleComposerAgentModeChangeRef.current = composer.handleComposerAgentModeChange;
+    submitStartImplementingRef.current = runtime.submitStartImplementing;
+  });
+
+  const handleStartImplementing = useCallback(() => {
+    handleComposerAgentModeChangeRef.current("agent");
+    void submitStartImplementingRef.current();
+  }, []);
+
   // Settled full screen: the wrapper (the conversation row's direct flex item) takes the full row
   // width so the shell's 100% resolves against a definite containing block and the conversation
   // column is squeezed to 0. Mid-flight the wrapper stays content-sized to track the shell's
@@ -62,7 +79,7 @@ export function ConversationWorkspaceToolsDock({
         useTranslucency={useTranslucency}
         workspaceRoot={snapshot?.workspaceRoot ?? ""}
         sessionKey={snapshot?.activeSession?.sessionId ?? ""}
-        extensionsList={snapshot?.extensionsList ?? []}
+        extensionsList={snapshot?.extensionsList ?? EMPTY_EXTENSIONS_LIST}
         onExtensionTabRequest={runtime.invokeExtensionTabRequest}
         onExtensionTabChrome={runtime.setExtensionTabChrome}
         subscribeExtensionTabEvents={runtime.subscribeExtensionTabEvents}
@@ -76,11 +93,8 @@ export function ConversationWorkspaceToolsDock({
         readManagedImagePreviewDataUrl={runtime.readManagedImagePreviewDataUrl}
         readLocalImagePreviewDataUrl={runtime.readLocalImagePreviewDataUrl}
         readLocalVideoPreviewUrl={runtime.readLocalVideoPreviewUrl}
-        plan={snapshot?.plan ?? { path: "", exists: false }}
-        onStartImplementing={() => {
-          composer.handleComposerAgentModeChange("agent");
-          void runtime.submitStartImplementing();
-        }}
+        plan={snapshot?.plan ?? EMPTY_PLAN}
+        onStartImplementing={handleStartImplementing}
         startImplementingDisabled={
           conversation.startImplementingDisabled || !snapshot?.plan?.exists
         }
@@ -96,7 +110,6 @@ export function ConversationWorkspaceToolsDock({
         fileRevealLine={workspaceTools.workspaceFileRevealLine}
         fileRevealColumn={workspaceTools.workspaceFileRevealColumn}
         searchWorkspaceContent={runtime.searchWorkspaceContent}
-
         onOpenWorkspaceFile={workspaceTools.openWorkspaceFile}
         onOpenWorkspaceFileInNewTab={workspaceTools.openWorkspaceFileInNewTab}
         tabs={workspaceTools.workspaceToolTabs}
@@ -110,7 +123,6 @@ export function ConversationWorkspaceToolsDock({
         onWorkspaceFileAddToThread={composerInsert.handleWorkspaceFileAddToThread}
         onGitCommitAddToThread={composerInsert.handleGitCommitAddToThread}
         browserTabEnabled={workspaceTools.browserTabEnabled}
-
         codeCompletionEnabled={snapshot?.codeCompletion?.userEnabled !== false}
         widthRatio={workspaceTools.workspaceToolsWidthRatio}
         onWidthRatioChange={workspaceTools.setWorkspaceToolsWidthRatio}
@@ -124,4 +136,4 @@ export function ConversationWorkspaceToolsDock({
       />
     </div>
   );
-}
+});

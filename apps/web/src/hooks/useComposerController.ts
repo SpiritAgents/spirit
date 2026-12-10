@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -9,6 +10,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
 import type { TFunction } from "i18next";
+import { useComposerDraftSegments } from "@/hooks/composer-draft-store";
 
 import {
   codeUnitIndexToCharCount,
@@ -118,6 +120,8 @@ export type UseComposerControllerOptions = {
   setLastNonSettingsSurface: (surface: "conversation" | "marketplace" | "automations") => void;
   /** When set, composer state is isolated per pane and sends target this session. */
   paneSessionId?: string;
+  /** When false (root App controller), skip subscribing to live keystrokes in the shared draft store. */
+  subscribeComposerDraft?: boolean;
   onBeginSideChat?: () => void;
 };
 
@@ -139,6 +143,7 @@ export function useComposerController({
   setActiveSurface,
   setLastNonSettingsSurface,
   paneSessionId,
+  subscribeComposerDraft = true,
   onBeginSideChat,
 }: UseComposerControllerOptions) {
   const isPaneIsolated = Boolean(paneSessionId?.trim());
@@ -196,7 +201,28 @@ export function useComposerController({
     }
   }
 
-  const composerSegments = isPaneIsolated ? paneComposerSegments : runtime.composerSegments;
+  const sharedComposerSegments = useComposerDraftSegments(
+    runtime.composerDraftStore,
+    subscribeComposerDraft && !isPaneIsolated,
+  );
+  const composerSegments = isPaneIsolated
+    ? paneComposerSegments
+    : runtime.composerDraftStore
+      ? subscribeComposerDraft
+        ? sharedComposerSegments
+        : runtime.composerDraftStore.getSegments()
+      : runtime.composerSegments;
+  const paneComposerSegmentsRef = useRef(paneComposerSegments);
+  useLayoutEffect(() => {
+    paneComposerSegmentsRef.current = paneComposerSegments;
+  }, [paneComposerSegments]);
+  const getLiveComposerSegments = useCallback(
+    () =>
+      isPaneIsolated
+        ? paneComposerSegmentsRef.current
+        : (runtime.composerDraftStore?.getSegments() ?? runtime.composerSegments),
+    [isPaneIsolated, runtime.composerDraftStore, runtime.composerSegments],
+  );
   const setComposerSegments = isPaneIsolated
     ? setPaneComposerSegments
     : runtime.setComposerSegments;
@@ -989,10 +1015,12 @@ export function useComposerController({
       if (richInput) {
         richInput.insertPlainTextAtCaret(text);
       } else {
+        const liveSegments = getLiveComposerSegments();
+        const liveText = normalizeComposerPlain(segmentsToPlainText(liveSegments));
         const selectionStart = composerCursorCodeUnits;
         const selectionEnd = selectionStart;
-        const nextPlain = `${composerText.slice(0, selectionStart)}${text}${composerText.slice(selectionEnd)}`;
-        setComposerSegments(syncSegmentsFromExternalValue(composerSegments, nextPlain));
+        const nextPlain = `${liveText.slice(0, selectionStart)}${text}${liveText.slice(selectionEnd)}`;
+        setComposerSegments(syncSegmentsFromExternalValue(liveSegments, nextPlain));
         setComposerCursorCodeUnits(selectionStart + text.length);
       }
       setSlashSelectedIndex(-1);
@@ -1004,7 +1032,7 @@ export function useComposerController({
         composerRichInputRef.current?.focus();
       });
     },
-    [composerCursorCodeUnits, composerSegments, composerText, setComposerSegments],
+    [composerCursorCodeUnits, getLiveComposerSegments, setComposerSegments],
   );
 
   const insertMentionTrigger = useCallback(() => {
@@ -1185,14 +1213,15 @@ export function useComposerController({
 
   const composerGit = snapshot?.git;
   const submitComposerMessage = useCallback(() => {
-    const fullText = segmentsToMessageText(composerSegments);
+    const liveSegments = getLiveComposerSegments();
+    const fullText = segmentsToMessageText(liveSegments);
     const trimmed = fullText.trim();
     if (trimmed === FORK_SLASH_ALIAS) {
       applyForkSlash();
       return;
     }
-    const chipMetadata = extractComposerChipMetadata(composerSegments);
-    const chipNavigateMeta = extractChipNavigateMeta(composerSegments);
+    const chipMetadata = extractComposerChipMetadata(liveSegments);
+    const chipNavigateMeta = extractChipNavigateMeta(liveSegments);
     const payload = {
       text: fullText,
       ...(composerLocalFileAttachments.length > 0
@@ -1226,7 +1255,7 @@ export function useComposerController({
   }, [
     applyForkSlash,
     composerLocalFileAttachments,
-    composerSegments,
+    getLiveComposerSegments,
     isEmptySession,
     resetComposerAfterSend,
     runtime,
