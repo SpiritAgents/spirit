@@ -410,7 +410,7 @@ export function createWebHostApi(): HostApi {
       return post<DesktopSnapshot>(baseUrl, "/api/git/push");
     },
     refreshGitSnapshot() {
-      return post<DesktopSnapshot>(baseUrl, "/api/git/refresh-snapshot", {});
+      return post<DesktopSnapshot | null>(baseUrl, "/api/git/refresh-snapshot", {});
     },
     readGitWorkingTree() {
       return post<GitWorkingTreeSnapshot>(baseUrl, "/api/git/working-tree", {});

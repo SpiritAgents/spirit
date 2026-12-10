@@ -554,6 +554,7 @@ import {
   applyGitRevision,
   readPrimaryRepoRoot,
   readWorkspaceGitSnapshot,
+  workspaceGitSnapshotsEqual,
 } from "@spiritagent/sessions/host/git";
 import { buildSubagentViewerSnapshot } from "@spiritagent/sessions/host/subagent-viewer";
 import {
@@ -4593,6 +4594,9 @@ export class DesktopHostService {
     }
     const previousFingerprint = gitWorkingTreeFingerprint(state.git);
     const snapshot = await readWorkspaceGitSnapshot(state.workspaceRoot);
+    if (!options.resetRevision && workspaceGitSnapshotsEqual(state.git, snapshot)) {
+      return;
+    }
     state.git = applyGitRevision(snapshot, state.git.revision ?? 0, {
       reset: options.resetRevision === true,
     });
@@ -4664,7 +4668,7 @@ export class DesktopHostService {
     return this.gitRefreshInFlight;
   }
 
-  async refreshGitSnapshot(): Promise<DesktopSnapshot> {
+  async refreshGitSnapshot(): Promise<DesktopSnapshot | null> {
     return refreshGitSnapshotCommand(this.workspaceGitCommandContext());
   }
 

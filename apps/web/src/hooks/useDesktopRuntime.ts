@@ -1835,7 +1835,7 @@ export function useDesktopRuntime() {
       inFlight = true;
       try {
         const next = await api.refreshGitSnapshot();
-        if (!cancelled) {
+        if (!cancelled && next) {
           applySnapshot(next);
         }
       } catch {

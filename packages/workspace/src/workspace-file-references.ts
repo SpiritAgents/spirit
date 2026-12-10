@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { readFile, realpath, stat } from "node:fs/promises";
+import { open, realpath, stat, type FileHandle } from "node:fs/promises";
 import { isAbsolute, relative, resolve } from "node:path";
 import { promisify } from "node:util";
 
@@ -27,6 +27,9 @@ import {
 } from "./document-file-support.js";
 
 const DEFAULT_IGNORED_DIRECTORY_NAMES = new Set([".git", "target", "node_modules", "bin", "obj"]);
+const WORKSPACE_FILE_PATH_COLLATOR = new Intl.Collator();
+export const WORKSPACE_FILE_INDEX_CACHE_MAX_ENTRIES = 16;
+const ATTACHMENT_HEADER_SNIFF_BYTES = 8 * 1024;
 
 interface WorkspaceFileIndexCacheEntry {
   promise: Promise<string[]>;
@@ -34,6 +37,27 @@ interface WorkspaceFileIndexCacheEntry {
 }
 
 const workspaceFileIndexCache = new Map<string, WorkspaceFileIndexCacheEntry>();
+
+function touchWorkspaceFileIndexCacheEntry(
+  root: string,
+  entry: WorkspaceFileIndexCacheEntry,
+): WorkspaceFileIndexCacheEntry {
+  workspaceFileIndexCache.delete(root);
+  workspaceFileIndexCache.set(root, entry);
+  return entry;
+}
+
+function setWorkspaceFileIndexCacheEntry(root: string, entry: WorkspaceFileIndexCacheEntry): void {
+  workspaceFileIndexCache.delete(root);
+  workspaceFileIndexCache.set(root, entry);
+  while (workspaceFileIndexCache.size > WORKSPACE_FILE_INDEX_CACHE_MAX_ENTRIES) {
+    const oldestKey = workspaceFileIndexCache.keys().next().value;
+    if (oldestKey === undefined) {
+      break;
+    }
+    workspaceFileIndexCache.delete(oldestKey);
+  }
+}
 
 export interface WorkspaceFileReferenceTextAttachment {
   kind: "text";
@@ -150,6 +174,7 @@ export async function getWorkspaceFileReferenceIndexSnapshot(
     return { ready: false, files: [] };
   }
 
+  touchWorkspaceFileIndexCacheEntry(root, entry);
   return {
     ready: true,
     files: [...entry.files],
@@ -176,13 +201,17 @@ async function cachedWorkspaceFileReferenceIndex(
 ): Promise<string[] | undefined> {
   const root = await canonicalWorkspaceRoot(workspaceRoot);
   const entry = workspaceFileIndexCache.get(root);
-  return entry?.files ? [...entry.files] : undefined;
+  if (!entry?.files) {
+    return undefined;
+  }
+  touchWorkspaceFileIndexCacheEntry(root, entry);
+  return [...entry.files];
 }
 
 function ensureWorkspaceFileReferenceIndexCacheEntry(root: string): WorkspaceFileIndexCacheEntry {
   const cached = workspaceFileIndexCache.get(root);
   if (cached) {
-    return cached;
+    return touchWorkspaceFileIndexCacheEntry(root, cached);
   }
 
   const entry: WorkspaceFileIndexCacheEntry = {
@@ -190,16 +219,18 @@ function ensureWorkspaceFileReferenceIndexCacheEntry(root: string): WorkspaceFil
   };
   const pending = collectWorkspaceFileReferenceIndexUncached(root)
     .then((files) => {
-      files.sort((left, right) => left.localeCompare(right));
+      files.sort(WORKSPACE_FILE_PATH_COLLATOR.compare);
       entry.files = files;
       return files;
     })
     .catch((error) => {
-      workspaceFileIndexCache.delete(root);
+      if (workspaceFileIndexCache.get(root) === entry) {
+        workspaceFileIndexCache.delete(root);
+      }
       throw error;
     });
   entry.promise = pending;
-  workspaceFileIndexCache.set(root, entry);
+  setWorkspaceFileIndexCacheEntry(root, entry);
   return entry;
 }
 
@@ -237,6 +268,29 @@ export async function localFileAttachmentFromPath(
   return localFileAttachmentFromAbsolutePath(absolutePath, normalizedPath, options);
 }
 
+async function readHandleRange(
+  handle: FileHandle,
+  buffer: Buffer,
+  bufferOffset: number,
+  length: number,
+  filePosition: number,
+): Promise<number> {
+  let totalRead = 0;
+  while (totalRead < length) {
+    const { bytesRead } = await handle.read(
+      buffer,
+      bufferOffset + totalRead,
+      length - totalRead,
+      filePosition + totalRead,
+    );
+    if (bytesRead === 0) {
+      break;
+    }
+    totalRead += bytesRead;
+  }
+  return totalRead;
+}
+
 async function localFileAttachmentFromAbsolutePath(
   absolutePath: string,
   attachmentPath: string,
@@ -247,77 +301,122 @@ async function localFileAttachmentFromAbsolutePath(
     throw new Error(`Not a referenceable file: ${attachmentPath}`);
   }
 
-  const bytes = await readFile(absolutePath);
-  const image = detectSupportedImageFile(absolutePath, bytes);
-  if (image) {
+  const handle = await open(absolutePath, "r");
+  try {
+    const headerLength = Math.min(metadata.size, ATTACHMENT_HEADER_SNIFF_BYTES);
+    const headerBuffer = headerLength > 0 ? Buffer.allocUnsafe(headerLength) : Buffer.alloc(0);
+    const headerBytesRead =
+      headerLength > 0 ? await readHandleRange(handle, headerBuffer, 0, headerLength, 0) : 0;
+    const header = headerBuffer.subarray(0, headerBytesRead);
+
+    const image = detectSupportedImageFile(absolutePath, header);
+    if (image) {
+      return {
+        kind: "image",
+        path: attachmentPath,
+        attachedAtUnixMs: Date.now(),
+      };
+    }
+
+    if (hasSupportedImageExtension(absolutePath)) {
+      throw new Error(`Image file validation failed: ${attachmentPath}`);
+    }
+
+    const video = detectSupportedVideoFile(absolutePath, header);
+    if (video) {
+      return {
+        kind: "video",
+        path: attachmentPath,
+        attachedAtUnixMs: Date.now(),
+      };
+    }
+
+    if (hasSupportedVideoExtension(absolutePath)) {
+      throw new Error(`Video file validation failed: ${attachmentPath}`);
+    }
+
+    const audio = detectSupportedAudioFile(absolutePath, header);
+    if (audio) {
+      return {
+        kind: "audio",
+        path: attachmentPath,
+        attachedAtUnixMs: Date.now(),
+      };
+    }
+
+    if (hasSupportedAudioExtension(absolutePath)) {
+      throw new Error(`Audio file validation failed: ${attachmentPath}`);
+    }
+
+    const document = detectSupportedDocumentFile(absolutePath, header);
+    if (document) {
+      return {
+        kind: "document",
+        path: attachmentPath,
+        attachedAtUnixMs: Date.now(),
+      };
+    }
+
+    if (hasSupportedDocumentExtension(absolutePath)) {
+      throw new Error(`Document file validation failed: ${attachmentPath}`);
+    }
+
+    if (header.includes(0)) {
+      throw new Error(`Referencing binary files is not supported yet: ${attachmentPath}`);
+    }
+
+    const maxContentBytes = Math.max(0, options.maxContentBytes ?? CONTEXT_INJECTION_MAX_BYTES);
+    const targetBytes = Math.min(metadata.size, maxContentBytes);
+    // When truncating, read one extra lookahead byte so `sliceUtf8Head` can tell whether
+    // `bytes[maxContentBytes]` is a UTF-8 continuation byte and back off cleanly instead of
+    // splitting a multi-byte character.
+    const readBytes =
+      metadata.size > maxContentBytes ? Math.min(metadata.size, maxContentBytes + 1) : targetBytes;
+
+    let bytes: Buffer;
+    let totalBytes: number;
+    let truncated: boolean;
+
+    if (readBytes <= header.length) {
+      bytes = header;
+      totalBytes = header.length < headerLength ? header.length : metadata.size;
+      truncated = totalBytes > maxContentBytes;
+    } else {
+      const fullBuffer = Buffer.allocUnsafe(readBytes);
+      header.copy(fullBuffer, 0);
+      const remainingRead = await readHandleRange(
+        handle,
+        fullBuffer,
+        header.length,
+        readBytes - header.length,
+        header.length,
+      );
+      const tailSlice = fullBuffer.subarray(header.length, header.length + remainingRead);
+      if (tailSlice.includes(0)) {
+        throw new Error(`Referencing binary files is not supported yet: ${attachmentPath}`);
+      }
+      const totalRead = header.length + remainingRead;
+      bytes = fullBuffer.subarray(0, totalRead);
+      const hitEofEarly = totalRead < readBytes;
+      totalBytes = hitEofEarly ? totalRead : metadata.size;
+      truncated = totalRead > maxContentBytes || (!hitEofEarly && metadata.size > maxContentBytes);
+    }
+
+    const content = truncated
+      ? `${decodeUtf8(sliceUtf8Head(bytes, maxContentBytes))}\n\n...<file content truncated>`
+      : bytes.subarray(0, Math.min(bytes.length, targetBytes)).toString("utf8");
+
     return {
-      kind: "image",
+      kind: "text",
       path: attachmentPath,
+      totalBytes,
+      truncated,
       attachedAtUnixMs: Date.now(),
+      content,
     };
+  } finally {
+    await handle.close();
   }
-
-  if (hasSupportedImageExtension(absolutePath)) {
-    throw new Error(`Image file validation failed: ${attachmentPath}`);
-  }
-
-  const video = detectSupportedVideoFile(absolutePath, bytes);
-  if (video) {
-    return {
-      kind: "video",
-      path: attachmentPath,
-      attachedAtUnixMs: Date.now(),
-    };
-  }
-
-  if (hasSupportedVideoExtension(absolutePath)) {
-    throw new Error(`Video file validation failed: ${attachmentPath}`);
-  }
-
-  const audio = detectSupportedAudioFile(absolutePath, bytes);
-  if (audio) {
-    return {
-      kind: "audio",
-      path: attachmentPath,
-      attachedAtUnixMs: Date.now(),
-    };
-  }
-
-  if (hasSupportedAudioExtension(absolutePath)) {
-    throw new Error(`Audio file validation failed: ${attachmentPath}`);
-  }
-
-  const document = detectSupportedDocumentFile(absolutePath, bytes);
-  if (document) {
-    return {
-      kind: "document",
-      path: attachmentPath,
-      attachedAtUnixMs: Date.now(),
-    };
-  }
-
-  if (hasSupportedDocumentExtension(absolutePath)) {
-    throw new Error(`Document file validation failed: ${attachmentPath}`);
-  }
-
-  if (bytes.includes(0)) {
-    throw new Error(`Referencing binary files is not supported yet: ${attachmentPath}`);
-  }
-
-  const maxContentBytes = options.maxContentBytes ?? CONTEXT_INJECTION_MAX_BYTES;
-  const truncated = bytes.length > maxContentBytes;
-  const content = truncated
-    ? `${decodeUtf8(sliceUtf8Head(bytes, maxContentBytes))}\n\n...<file content truncated>`
-    : bytes.toString("utf8");
-
-  return {
-    kind: "text",
-    path: attachmentPath,
-    totalBytes: bytes.length,
-    truncated,
-    attachedAtUnixMs: Date.now(),
-    content,
-  };
 }
 
 async function collectWorkspaceFileReferenceIndexUncached(

@@ -180,7 +180,7 @@ export interface HostApi {
   checkoutGitBranch(request: CheckoutGitBranchRequest): Promise<DesktopSnapshot>;
   mergeWorktreeToMain(): Promise<DesktopSnapshot>;
   pushGitBranch(): Promise<DesktopSnapshot>;
-  refreshGitSnapshot(): Promise<DesktopSnapshot>;
+  refreshGitSnapshot(): Promise<DesktopSnapshot | null>;
   readGitWorkingTree(): Promise<GitWorkingTreeSnapshot>;
   readGitHistory(request?: ReadGitHistoryRequest): Promise<GitHistorySnapshot>;
   readGitCommitMessage(request: ReadGitCommitMessageRequest): Promise<GitCommitMessageSnapshot>;
