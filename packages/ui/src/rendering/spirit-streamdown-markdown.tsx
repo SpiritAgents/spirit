@@ -22,7 +22,6 @@ import {
   type MarkdownSize,
   type MarkdownTone,
 } from "./markdown-message-components.js";
-import { createSpiritMermaidPlugin } from "./markdown-mermaid-theme.js";
 import { createSpiritRemarkPluginsForStreamdown } from "./markdown-remark-plugins.js";
 import { streamdownRehypePlugins } from "./markdown-streamdown-plugins.js";
 import { streamdownUrlTransform } from "./markdown-url-transform.js";
@@ -149,9 +148,8 @@ export function SpiritStreamdownMarkdown({
     () => ({
       code: spiritStreamdownCodePlugin,
       math: streamdownMathPlugin,
-      mermaid: createSpiritMermaidPlugin(resolvedDark),
     }),
-    [resolvedDark],
+    [],
   );
 
   const remarkPlugins = useMemo(

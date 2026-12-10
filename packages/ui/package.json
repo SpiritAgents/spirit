@@ -244,6 +244,8 @@
   "devDependencies": {
     "@lexical/headless": "0.53.0",
     "@lexical/react": "0.53.0",
+    "@shikijs/langs": "3.23.0",
+    "@shikijs/themes": "3.23.0",
     "@spiritagent/icons": "workspace:*",
     "@spiritagent/product": "workspace:*",
     "@streamdown/code": "1.1.1",
@@ -278,6 +280,8 @@
     "@lexical/headless": ">=0.46.0",
     "@lexical/react": ">=0.46.0",
     "@radix-ui/react-scroll-area": ">=1.2.0",
+    "@shikijs/langs": ">=3.23.0",
+    "@shikijs/themes": ">=3.23.0",
     "@spiritagent/icons": ">=1.0.0-alpha.0",
     "@spiritagent/product": ">=1.0.0-alpha.0",
     "@streamdown/code": ">=1.1.1",
@@ -324,6 +328,12 @@
       "optional": true
     },
     "shiki": {
+      "optional": true
+    },
+    "@shikijs/langs": {
+      "optional": true
+    },
+    "@shikijs/themes": {
       "optional": true
     },
     "diff": {

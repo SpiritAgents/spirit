@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vitest";
 
-import { resources } from "./resources.js";
+import { resources } from "./all-resources.js";
 
 const REQUIRED_PROVIDER_AUTH_KEYS = [
   "providerAuthWaiting",

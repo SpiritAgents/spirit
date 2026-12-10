@@ -4,7 +4,8 @@ import "./lib/renderer-error-reporting";
 import { StrictMode, useMemo } from "react";
 import { createRoot } from "react-dom/client";
 
-import "./lib/i18n";
+import { ensureInitialLocaleLoaded, getStoredLanguage } from "./lib/i18n";
+import { FALLBACK_LANGUAGE } from "@spiritagent/i18n/ui-locale";
 import App from "./App";
 import { RendererErrorBoundary } from "./components/renderer-error-boundary";
 import { UiPortalProvider } from "@spiritagent/ui/portal";
@@ -80,8 +81,20 @@ function WorkbenchRoot() {
   );
 }
 
-createRoot(rootElement).render(
-  <RendererErrorBoundary>
-    <WorkbenchRoot />
-  </RendererErrorBoundary>,
-);
+function renderApp() {
+  createRoot(rootElement!).render(
+    <RendererErrorBoundary>
+      <WorkbenchRoot />
+    </RendererErrorBoundary>,
+  );
+}
+
+if (getStoredLanguage() === FALLBACK_LANGUAGE) {
+  renderApp();
+} else {
+  void ensureInitialLocaleLoaded()
+    .catch((error: unknown) => {
+      console.error("[i18n] Failed to load initial locale:", error);
+    })
+    .then(renderApp);
+}

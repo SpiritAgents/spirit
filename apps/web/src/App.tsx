@@ -1,14 +1,20 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 
 import { ThreadSidebarChromeProvider } from "@/contexts/thread-sidebar-chrome-context";
 import { useWorkspaceToolsChromeActions } from "@/contexts/workspace-tools-chrome-context";
-import { ActionPickerDialog } from "@/components/action-picker-dialog";
 import { ExtensionMessageBoxHost } from "@/components/extension-message-box-host";
 import { ExtensionViewHost } from "@/components/extension-view-host";
 import { ExtensionUiGrantProvider } from "@/contexts/extension-ui-grant-context";
-import { AutomationDetailView } from "@/components/automation-detail-view";
-import { AutomationsView } from "@/components/automations-view";
 import { ConversationPaneHost } from "@/components/conversation/conversation-pane-host";
 import { ConversationSplitRoot } from "@/components/conversation/conversation-split-root";
 import { ConversationWorkspaceToolsDock } from "@/components/conversation/conversation-workspace-tools-dock";
@@ -16,20 +22,50 @@ import { ConversationSplitProvider } from "@/contexts/conversation-split-context
 import { FocusedPaneComposerProvider } from "@/contexts/focused-pane-composer-context";
 import { McpAppWorkspaceTabBridgeProvider } from "@/contexts/mcp-app-workspace-tab-bridge";
 import { McpAppGlobalHostProvider } from "@/components/mcp-app/mcp-app-pane-host";
-import { CreateAutomationDialog } from "@/components/create-automation-dialog";
 import type { AutomationTriggerRuntime } from "@/components/automation-trigger-menu";
 import { DesktopTitleBar } from "@/components/desktop-title-bar";
 import { DesktopLayoutChromeBar } from "@/components/layout/desktop-layout-chrome-bar";
 import { LaunchSplash } from "@/components/launch-splash";
-import { OnboardingWizard } from "@/components/onboarding/onboarding-wizard";
-import { MarketplaceView } from "@/components/marketplace-view";
 import { ThreadSidebar } from "@/components/thread-sidebar";
 import { ThreadSidebarShell } from "@/components/thread-sidebar-shell";
-import { SettingsView } from "@/components/settings-view";
 import { TaskInstanceLimitDialog } from "@/components/task-instance-limit-dialog";
+
+const SettingsView = lazy(() =>
+  import("@/components/settings-view").then((mod) => ({ default: mod.SettingsView })),
+);
+const MarketplaceView = lazy(() =>
+  import("@/components/marketplace-view").then((mod) => ({ default: mod.MarketplaceView })),
+);
+const AutomationsView = lazy(() =>
+  import("@/components/automations-view").then((mod) => ({ default: mod.AutomationsView })),
+);
+const AutomationDetailView = lazy(() =>
+  import("@/components/automation-detail-view").then((mod) => ({
+    default: mod.AutomationDetailView,
+  })),
+);
+const CreateAutomationDialog = lazy(() =>
+  import("@/components/create-automation-dialog").then((mod) => ({
+    default: mod.CreateAutomationDialog,
+  })),
+);
+const OnboardingWizard = lazy(() =>
+  import("@/components/onboarding/onboarding-wizard").then((mod) => ({
+    default: mod.OnboardingWizard,
+  })),
+);
+const ActionPickerDialog = lazy(() =>
+  import("@/components/action-picker-dialog").then((mod) => ({
+    default: mod.ActionPickerDialog,
+  })),
+);
+const WorkspaceFilePickerDialog = lazy(() =>
+  import("@/components/workspace-file-picker-dialog").then((mod) => ({
+    default: mod.WorkspaceFilePickerDialog,
+  })),
+);
 import { WebHostPairingGate } from "@/components/web-host-pairing-gate";
 import { WorkspaceCapabilityTrustDialog } from "@/components/workspace-capability-trust-dialog";
-import { WorkspaceFilePickerDialog } from "@/components/workspace-file-picker-dialog";
 import { WorkspaceMarkdownLinkProvider } from "@/components/workspace-markdown-link-context";
 import { WorkspaceFileIcon } from "@/components/workspace-file-icon";
 import { desktopComposerLabels } from "@/lib/ui-labels";
@@ -91,6 +127,15 @@ import {
   resolveOnboardingVisible,
 } from "@/lib/onboarding";
 import { cn } from "@/lib/utils";
+
+/** Mounts a lazy dialog on its first open and keeps it mounted so Radix exit animations play cleanly. */
+function useLatchedOpen(open: boolean): boolean {
+  const [mounted, setMounted] = useState(open);
+  if (open && !mounted) {
+    setMounted(true);
+  }
+  return mounted;
+}
 
 export default function App() {
   const { t, i18n } = useTranslation();
@@ -393,12 +438,19 @@ export default function App() {
     applyUiLayoutScale(uiLayoutScale.scale);
   }, [uiLayoutScale.scale]);
 
+  const createAutomationDialogMounted = useLatchedOpen(surfaceNav.createAutomationDialogOpen);
+  const actionPickerMounted = useLatchedOpen(composer.actionPickerOpen);
+  const filePickerMounted = useLatchedOpen(composer.filePickerOpen);
+
   useLayoutEffect(() => {
     if (launchSplashActive && !pairingGateBlocksLaunchSplash) {
       return;
     }
+    if (onboardingVisible && onboardingPhase === "gone") {
+      return;
+    }
     window.spiritDesktop?.notifyLaunchSplashReady?.();
-  }, [launchSplashActive, pairingGateBlocksLaunchSplash]);
+  }, [launchSplashActive, onboardingPhase, onboardingVisible, pairingGateBlocksLaunchSplash]);
 
   const handleWorkspaceMarkdownLinkClick = useCallback(
     (href: string) => {
@@ -506,23 +558,27 @@ export default function App() {
                         useTranslucency={useTranslucency}
                         onPhaseChange={setLaunchSplashPhase}
                       />
-                      <OnboardingWizard
-                        active={onboardingVisible}
-                        useTranslucency={useTranslucency}
-                        settings={runtime.settings}
-                        onSavePatch={runtime.saveSettingsPatch}
-                        providerCatalog={runtime.providerCatalog}
-                        modelsBusy={runtime.busyAction === "models"}
-                        onProviderConnect={runtime.providerConnect}
-                        onProviderModelsRefresh={runtime.providerModelsRefresh}
-                        onProviderModelsAdd={runtime.providerModelsAdd}
-                        onProviderAuthBegin={runtime.providerAuthBegin}
-                        onProviderAuthPoll={runtime.providerAuthPoll}
-                        onProviderAuthCancel={runtime.providerAuthCancel}
-                        onOpenExternalUrl={runtime.openExternalUrl}
-                        onDone={handleOnboardingDone}
-                        onPhaseChange={setOnboardingPhase}
-                      />
+                      {onboardingOverlayUp ? (
+                        <Suspense fallback={null}>
+                          <OnboardingWizard
+                            active={onboardingVisible}
+                            useTranslucency={useTranslucency}
+                            settings={runtime.settings}
+                            onSavePatch={runtime.saveSettingsPatch}
+                            providerCatalog={runtime.providerCatalog}
+                            modelsBusy={runtime.busyAction === "models"}
+                            onProviderConnect={runtime.providerConnect}
+                            onProviderModelsRefresh={runtime.providerModelsRefresh}
+                            onProviderModelsAdd={runtime.providerModelsAdd}
+                            onProviderAuthBegin={runtime.providerAuthBegin}
+                            onProviderAuthPoll={runtime.providerAuthPoll}
+                            onProviderAuthCancel={runtime.providerAuthCancel}
+                            onOpenExternalUrl={runtime.openExternalUrl}
+                            onDone={handleOnboardingDone}
+                            onPhaseChange={setOnboardingPhase}
+                          />
+                        </Suspense>
+                      ) : null}
                       <div
                         data-spirit-surface="app-body"
                         inert={shellUnderlayHidden}
@@ -655,104 +711,114 @@ export default function App() {
                                         useTranslucency={useTranslucency}
                                         showWorkspaceToggle={false}
                                       />
-                                      <SettingsView
-                                        useTranslucency={useTranslucency}
-                                        tab={surfaceNav.settingsTab}
-                                        extensionSettingsId={surfaceNav.extensionSettingsId}
-                                        font={font}
-                                        onFontChange={setFont}
-                                        clickablePointerCursor={clickablePointerCursor}
-                                        onClickablePointerCursorChange={setClickablePointerCursor}
-                                        fontSmoothing={fontSmoothing}
-                                        onFontSmoothingChange={setFontSmoothing}
-                                        settings={runtime.settings}
-                                        snapshot={snapshot}
-                                        providerCatalog={runtime.providerCatalog}
-                                        providerInstances={runtime.providerInstances}
-                                        apiReady={runtime.apiReady}
-                                        busyAction={runtime.busyAction}
-                                        modelsBusy={runtime.busyAction === "models"}
-                                        modelsPreviewBusy={runtime.busyAction === "modelsPreview"}
-                                        mcpsBusy={runtime.busyAction === "mcps"}
-                                        hooksBusy={runtime.busyAction === "hooks"}
-                                        skillsBusy={runtime.busyAction === "skills"}
-                                        rulesBusy={runtime.busyAction === "rules"}
-                                        extensionsBusy={
-                                          runtime.busyAction === "extensions" ||
-                                          runtime.busyAction === "extensionsImport"
-                                        }
-                                        isElectronShell={isElectronShell}
-                                        onSavePatch={runtime.saveSettingsPatch}
-                                        onPairRemoteControl={runtime.pairRemoteControl}
-                                        onApproveRemoteControlPairing={
-                                          runtime.approveRemoteControlPairing
-                                        }
-                                        onRejectRemoteControlPairing={
-                                          runtime.rejectRemoteControlPairing
-                                        }
-                                        onCancelRemoteControlPairing={
-                                          runtime.cancelRemoteControlPairing
-                                        }
-                                        onRevokeRemoteControlDevice={
-                                          runtime.revokeRemoteControlDevice
-                                        }
-                                        onProviderConnect={runtime.providerConnect}
-                                        onProviderDisconnect={runtime.providerDisconnect}
-                                        onProviderModelsRefresh={runtime.providerModelsRefresh}
-                                        onProviderModelsAdd={runtime.providerModelsAdd}
-                                        onProviderAuthBegin={runtime.providerAuthBegin}
-                                        onProviderAuthPoll={runtime.providerAuthPoll}
-                                        onProviderAuthCancel={runtime.providerAuthCancel}
-                                        onOpenExternalUrl={runtime.openExternalUrl}
-                                        onAddMcpServer={runtime.addMcpServer}
-                                        onUpdateExtensionSettings={runtime.updateExtensionSettings}
-                                        onDeleteMcpServer={runtime.deleteMcpServer}
-                                        onSaveHookEntry={runtime.saveHookEntry}
-                                        onDeleteHookEntry={runtime.deleteHookEntry}
-                                        onInspectMcpServer={runtime.inspectMcpServer}
-                                        onCreateSkill={runtime.createSkill}
-                                        onCreateRule={runtime.createRule}
-                                        onStartCompactionUiDemo={() => {
-                                          longConversationListDemo.stop();
-                                          approvalPreviewDemo.stop();
-                                          toolCardPreviewDemo.stop();
-                                          surfaceNav.setActiveSurface("conversation");
-                                          compactionDemo.start();
-                                        }}
-                                        onStartLongConversationListDemo={() => {
-                                          compactionDemo.stop();
-                                          approvalPreviewDemo.stop();
-                                          toolCardPreviewDemo.stop();
-                                          surfaceNav.setActiveSurface("conversation");
-                                          longConversationListDemo.start();
-                                        }}
-                                        onStartApprovalPreviewDemo={() => {
-                                          compactionDemo.stop();
-                                          longConversationListDemo.stop();
-                                          toolCardPreviewDemo.stop();
-                                          surfaceNav.setActiveSurface("conversation");
-                                          approvalPreviewDemo.start();
-                                        }}
-                                        onStartToolCardPreviewDemo={() => {
-                                          compactionDemo.stop();
-                                          longConversationListDemo.stop();
-                                          approvalPreviewDemo.stop();
-                                          surfaceNav.setActiveSurface("conversation");
-                                          toolCardPreviewDemo.start();
-                                        }}
-                                        onDeleteSkill={runtime.deleteSkill}
-                                        onDeleteRule={runtime.deleteRule}
-                                        onListDreamsOverview={runtime.listDreamsOverview}
-                                        onGenerateSkillNavigate={() => {
-                                          surfaceNav.handlePrefillComposerSkillChip("create-skill");
-                                        }}
-                                        onGenerateRuleNavigate={() => {
-                                          surfaceNav.handlePrefillComposerSkillChip("create-rule");
-                                        }}
-                                        onGenerateHookNavigate={() => {
-                                          surfaceNav.handlePrefillComposerSkillChip("create-hook");
-                                        }}
-                                      />
+                                      <Suspense fallback={null}>
+                                        <SettingsView
+                                          useTranslucency={useTranslucency}
+                                          tab={surfaceNav.settingsTab}
+                                          extensionSettingsId={surfaceNav.extensionSettingsId}
+                                          font={font}
+                                          onFontChange={setFont}
+                                          clickablePointerCursor={clickablePointerCursor}
+                                          onClickablePointerCursorChange={setClickablePointerCursor}
+                                          fontSmoothing={fontSmoothing}
+                                          onFontSmoothingChange={setFontSmoothing}
+                                          settings={runtime.settings}
+                                          snapshot={snapshot}
+                                          providerCatalog={runtime.providerCatalog}
+                                          providerInstances={runtime.providerInstances}
+                                          apiReady={runtime.apiReady}
+                                          busyAction={runtime.busyAction}
+                                          modelsBusy={runtime.busyAction === "models"}
+                                          modelsPreviewBusy={runtime.busyAction === "modelsPreview"}
+                                          mcpsBusy={runtime.busyAction === "mcps"}
+                                          hooksBusy={runtime.busyAction === "hooks"}
+                                          skillsBusy={runtime.busyAction === "skills"}
+                                          rulesBusy={runtime.busyAction === "rules"}
+                                          extensionsBusy={
+                                            runtime.busyAction === "extensions" ||
+                                            runtime.busyAction === "extensionsImport"
+                                          }
+                                          isElectronShell={isElectronShell}
+                                          onSavePatch={runtime.saveSettingsPatch}
+                                          onPairRemoteControl={runtime.pairRemoteControl}
+                                          onApproveRemoteControlPairing={
+                                            runtime.approveRemoteControlPairing
+                                          }
+                                          onRejectRemoteControlPairing={
+                                            runtime.rejectRemoteControlPairing
+                                          }
+                                          onCancelRemoteControlPairing={
+                                            runtime.cancelRemoteControlPairing
+                                          }
+                                          onRevokeRemoteControlDevice={
+                                            runtime.revokeRemoteControlDevice
+                                          }
+                                          onProviderConnect={runtime.providerConnect}
+                                          onProviderDisconnect={runtime.providerDisconnect}
+                                          onProviderModelsRefresh={runtime.providerModelsRefresh}
+                                          onProviderModelsAdd={runtime.providerModelsAdd}
+                                          onProviderAuthBegin={runtime.providerAuthBegin}
+                                          onProviderAuthPoll={runtime.providerAuthPoll}
+                                          onProviderAuthCancel={runtime.providerAuthCancel}
+                                          onOpenExternalUrl={runtime.openExternalUrl}
+                                          onAddMcpServer={runtime.addMcpServer}
+                                          onUpdateExtensionSettings={
+                                            runtime.updateExtensionSettings
+                                          }
+                                          onDeleteMcpServer={runtime.deleteMcpServer}
+                                          onSaveHookEntry={runtime.saveHookEntry}
+                                          onDeleteHookEntry={runtime.deleteHookEntry}
+                                          onInspectMcpServer={runtime.inspectMcpServer}
+                                          onCreateSkill={runtime.createSkill}
+                                          onCreateRule={runtime.createRule}
+                                          onStartCompactionUiDemo={() => {
+                                            longConversationListDemo.stop();
+                                            approvalPreviewDemo.stop();
+                                            toolCardPreviewDemo.stop();
+                                            surfaceNav.setActiveSurface("conversation");
+                                            compactionDemo.start();
+                                          }}
+                                          onStartLongConversationListDemo={() => {
+                                            compactionDemo.stop();
+                                            approvalPreviewDemo.stop();
+                                            toolCardPreviewDemo.stop();
+                                            surfaceNav.setActiveSurface("conversation");
+                                            longConversationListDemo.start();
+                                          }}
+                                          onStartApprovalPreviewDemo={() => {
+                                            compactionDemo.stop();
+                                            longConversationListDemo.stop();
+                                            toolCardPreviewDemo.stop();
+                                            surfaceNav.setActiveSurface("conversation");
+                                            approvalPreviewDemo.start();
+                                          }}
+                                          onStartToolCardPreviewDemo={() => {
+                                            compactionDemo.stop();
+                                            longConversationListDemo.stop();
+                                            approvalPreviewDemo.stop();
+                                            surfaceNav.setActiveSurface("conversation");
+                                            toolCardPreviewDemo.start();
+                                          }}
+                                          onDeleteSkill={runtime.deleteSkill}
+                                          onDeleteRule={runtime.deleteRule}
+                                          onListDreamsOverview={runtime.listDreamsOverview}
+                                          onGenerateSkillNavigate={() => {
+                                            surfaceNav.handlePrefillComposerSkillChip(
+                                              "create-skill",
+                                            );
+                                          }}
+                                          onGenerateRuleNavigate={() => {
+                                            surfaceNav.handlePrefillComposerSkillChip(
+                                              "create-rule",
+                                            );
+                                          }}
+                                          onGenerateHookNavigate={() => {
+                                            surfaceNav.handlePrefillComposerSkillChip(
+                                              "create-hook",
+                                            );
+                                          }}
+                                        />
+                                      </Suspense>
                                     </div>
                                   ) : surfaceNav.automationsMode ? (
                                     <div
@@ -767,91 +833,102 @@ export default function App() {
                                         showWorkspaceToggle={false}
                                       />
                                       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-                                        {surfaceNav.automationDetailMode &&
-                                        surfaceNav.selectedAutomationId ? (
-                                          <AutomationDetailView
-                                            automationId={surfaceNav.selectedAutomationId}
-                                            snapshot={snapshot}
-                                            pickerModels={runtime.pickerModels}
-                                            pickerProviders={runtime.pickerProviders}
-                                            pickerProviderCatalog={runtime.pickerProviderCatalog}
-                                            onBack={() => {
-                                              surfaceNav.setSelectedAutomationId(null);
-                                              surfaceNav.setActiveSurface("automations");
-                                            }}
-                                            onOpenSession={(sessionId) => {
-                                              surfaceNav.beginSessionNavigation(sessionId);
-                                            }}
-                                            getAutomation={runtime.getAutomation}
-                                            updateAutomation={(id, patch) =>
-                                              void runtime.updateAutomation(id, patch)
-                                            }
-                                            settingsDisabled={
-                                              !runtime.apiReady ||
-                                              runtime.busyAction === "automation"
-                                            }
-
-                                            triggerRuntime={automationTriggerRuntime}
-                                            onAddWorkspace={() =>
-                                              void runtime
-                                                .pickWorkspaceDirectory?.()
-                                                .then((path) => {
-                                                  if (path) {
-                                                    void runtime.rememberWorkspaceRoot(path);
-                                                  }
-                                                })
-                                            }
-                                          />
-                                        ) : (
-                                          <AutomationsView
-                                            snapshot={snapshot}
-                                            apiReady={runtime.apiReady}
-                                            busyAction={runtime.busyAction}
-
-                                            onGenerateAutomation={() =>
-                                              void surfaceNav.handleGenerateAutomation()
-                                            }
-                                            onCreateAutomation={() =>
-                                              surfaceNav.setCreateAutomationDialogOpen(true)
-                                            }
-                                            onOpenAutomation={(automationId) => {
-                                              surfaceNav.setSelectedAutomationId(automationId);
-                                              surfaceNav.setActiveSurface("automation-detail");
-                                            }}
-                                            onDeleteAutomation={async (automationId) => {
-                                              await runtime.deleteAutomation(automationId);
-                                              if (
-                                                surfaceNav.selectedAutomationId === automationId
-                                              ) {
+                                        <Suspense fallback={null}>
+                                          {surfaceNav.automationDetailMode &&
+                                          surfaceNav.selectedAutomationId ? (
+                                            <AutomationDetailView
+                                              automationId={surfaceNav.selectedAutomationId}
+                                              snapshot={snapshot}
+                                              pickerModels={runtime.pickerModels}
+                                              pickerProviders={runtime.pickerProviders}
+                                              pickerProviderCatalog={runtime.pickerProviderCatalog}
+                                              onBack={() => {
                                                 surfaceNav.setSelectedAutomationId(null);
                                                 surfaceNav.setActiveSurface("automations");
+                                              }}
+                                              onOpenSession={(sessionId) => {
+                                                surfaceNav.beginSessionNavigation(sessionId);
+                                              }}
+                                              getAutomation={runtime.getAutomation}
+                                              updateAutomation={(id, patch) =>
+                                                void runtime.updateAutomation(id, patch)
                                               }
-                                            }}
-                                          />
-                                        )}
-                                        <CreateAutomationDialog
-                                          open={surfaceNav.createAutomationDialogOpen}
-                                          onOpenChange={surfaceNav.setCreateAutomationDialogOpen}
-                                          snapshot={snapshot}
-                                          pickerModels={runtime.pickerModels}
-                                          pickerProviders={runtime.pickerProviders}
-                                          pickerProviderCatalog={runtime.pickerProviderCatalog}
-                                          disabled={
-                                            !runtime.apiReady || runtime.busyAction === "automation"
-                                          }
+                                              settingsDisabled={
+                                                !runtime.apiReady ||
+                                                runtime.busyAction === "automation"
+                                              }
 
-                                          triggerRuntime={automationTriggerRuntime}
-                                          onSubmit={(request) =>
-                                            void runtime.createAutomation(request)
-                                          }
-                                          onAddWorkspace={() =>
-                                            void runtime.pickWorkspaceDirectory?.().then((path) => {
-                                              if (path) {
-                                                void runtime.rememberWorkspaceRoot(path);
+                                              triggerRuntime={automationTriggerRuntime}
+                                              onAddWorkspace={() =>
+                                                void runtime
+                                                  .pickWorkspaceDirectory?.()
+                                                  .then((path) => {
+                                                    if (path) {
+                                                      void runtime.rememberWorkspaceRoot(path);
+                                                    }
+                                                  })
                                               }
-                                            })
-                                          }
-                                        />
+                                            />
+                                          ) : (
+                                            <AutomationsView
+                                              snapshot={snapshot}
+                                              apiReady={runtime.apiReady}
+                                              busyAction={runtime.busyAction}
+
+                                              onGenerateAutomation={() =>
+                                                void surfaceNav.handleGenerateAutomation()
+                                              }
+                                              onCreateAutomation={() =>
+                                                surfaceNav.setCreateAutomationDialogOpen(true)
+                                              }
+                                              onOpenAutomation={(automationId) => {
+                                                surfaceNav.setSelectedAutomationId(automationId);
+                                                surfaceNav.setActiveSurface("automation-detail");
+                                              }}
+                                              onDeleteAutomation={async (automationId) => {
+                                                await runtime.deleteAutomation(automationId);
+                                                if (
+                                                  surfaceNav.selectedAutomationId === automationId
+                                                ) {
+                                                  surfaceNav.setSelectedAutomationId(null);
+                                                  surfaceNav.setActiveSurface("automations");
+                                                }
+                                              }}
+                                            />
+                                          )}
+                                        </Suspense>
+                                        <Suspense fallback={null}>
+                                          {createAutomationDialogMounted ? (
+                                            <CreateAutomationDialog
+                                              open={surfaceNav.createAutomationDialogOpen}
+                                              onOpenChange={
+                                                surfaceNav.setCreateAutomationDialogOpen
+                                              }
+                                              snapshot={snapshot}
+                                              pickerModels={runtime.pickerModels}
+                                              pickerProviders={runtime.pickerProviders}
+                                              pickerProviderCatalog={runtime.pickerProviderCatalog}
+                                              disabled={
+                                                !runtime.apiReady ||
+                                                runtime.busyAction === "automation"
+                                              }
+
+                                              triggerRuntime={automationTriggerRuntime}
+                                              onSubmit={(request) =>
+                                                void runtime.createAutomation(request)
+                                              }
+                                              onAddWorkspace={() =>
+                                                void runtime
+                                                  .pickWorkspaceDirectory?.()
+                                                  .then((path) => {
+                                                    if (path) {
+                                                      void runtime.rememberWorkspaceRoot(path);
+                                                    }
+                                                  })
+                                              }
+                                            />
+                                          ) : null}
+                                        </Suspense>
                                       </div>
                                     </div>
                                   ) : surfaceNav.marketplaceMode ? (
@@ -866,36 +943,42 @@ export default function App() {
                                         useTranslucency={useTranslucency}
                                         showWorkspaceToggle={false}
                                       />
-                                      <MarketplaceView
-                                        revealRequest={surfaceNav.marketplaceReveal}
-                                        useTranslucency={useContentTranslucency}
-                                        snapshot={snapshot}
-                                        providerCatalog={runtime.providerCatalog}
-                                        extensionsBusy={
-                                          runtime.busyAction === "extensions" ||
-                                          runtime.busyAction === "extensionsImport"
-                                        }
-                                        extensionsInstalling={
-                                          runtime.busyAction === "extensionsImport"
-                                        }
-                                        onImportExtension={runtime.importExtension}
-                                        onInstallMarketplaceExtension={
-                                          runtime.installMarketplaceExtension
-                                        }
-                                        onUpdateExtension={runtime.updateExtension}
-                                        onAddMarketplaceSource={runtime.addMarketplaceSource}
-                                        onRemoveMarketplaceSource={runtime.removeMarketplaceSource}
-                                        onPickMarketplaceDirectory={runtime.pickWorkspaceDirectory}
-                                        onDeleteExtension={runtime.deleteExtension}
-                                        onSetExtensionEnabled={runtime.setExtensionEnabled}
-                                        onInvokeExtensionAction={runtime.invokeExtensionAction}
-                                        supportsExtensionActions={true}
-                                        onGenerateExtensionNavigate={() => {
-                                          surfaceNav.handlePrefillComposerSkillChip(
-                                            "create-extension",
-                                          );
-                                        }}
-                                      />
+                                      <Suspense fallback={null}>
+                                        <MarketplaceView
+                                          revealRequest={surfaceNav.marketplaceReveal}
+                                          useTranslucency={useContentTranslucency}
+                                          snapshot={snapshot}
+                                          providerCatalog={runtime.providerCatalog}
+                                          extensionsBusy={
+                                            runtime.busyAction === "extensions" ||
+                                            runtime.busyAction === "extensionsImport"
+                                          }
+                                          extensionsInstalling={
+                                            runtime.busyAction === "extensionsImport"
+                                          }
+                                          onImportExtension={runtime.importExtension}
+                                          onInstallMarketplaceExtension={
+                                            runtime.installMarketplaceExtension
+                                          }
+                                          onUpdateExtension={runtime.updateExtension}
+                                          onAddMarketplaceSource={runtime.addMarketplaceSource}
+                                          onRemoveMarketplaceSource={
+                                            runtime.removeMarketplaceSource
+                                          }
+                                          onPickMarketplaceDirectory={
+                                            runtime.pickWorkspaceDirectory
+                                          }
+                                          onDeleteExtension={runtime.deleteExtension}
+                                          onSetExtensionEnabled={runtime.setExtensionEnabled}
+                                          onInvokeExtensionAction={runtime.invokeExtensionAction}
+                                          supportsExtensionActions={true}
+                                          onGenerateExtensionNavigate={() => {
+                                            surfaceNav.handlePrefillComposerSkillChip(
+                                              "create-extension",
+                                            );
+                                          }}
+                                        />
+                                      </Suspense>
                                     </div>
                                   ) : null}
 
@@ -1010,49 +1093,57 @@ export default function App() {
                         onReply={runtime.replyExtensionHostRequest}
                       />
 
-                      <ActionPickerDialog
-                        open={composer.actionPickerOpen}
-                        onOpenChange={composer.setActionPickerOpen}
-                        onSelect={composer.runActionPaletteItem}
-                        onSavePatch={runtime.saveSettingsPatch}
-                        taskItems={runtime.taskMenuItems}
-                        onRunTask={(key) => void runTaskByKey(key)}
-                        isItemDisabled={composer.isActionPaletteItemDisabled}
-                        shouldIncludeItem={composer.filterActionPaletteItem}
-                      />
+                      <Suspense fallback={null}>
+                        {actionPickerMounted ? (
+                          <ActionPickerDialog
+                            open={composer.actionPickerOpen}
+                            onOpenChange={composer.setActionPickerOpen}
+                            onSelect={composer.runActionPaletteItem}
+                            onSavePatch={runtime.saveSettingsPatch}
+                            taskItems={runtime.taskMenuItems}
+                            onRunTask={(key) => void runTaskByKey(key)}
+                            isItemDisabled={composer.isActionPaletteItemDisabled}
+                            shouldIncludeItem={composer.filterActionPaletteItem}
+                          />
+                        ) : null}
+                      </Suspense>
 
                       <TaskInstanceLimitDialog />
 
-                      <WorkspaceFilePickerDialog
-                        open={composer.filePickerOpen}
-                        onOpenChange={composer.setFilePickerOpen}
-                        workspaceRoot={snapshot?.workspaceRoot ?? ""}
-                        workspaceBinding={snapshot?.workspaceBinding ?? "project"}
-                        recentFiles={composer.recentFilePool.fileDisplayPaths}
-                        onValidateRecentFiles={composer.recentFilePool.validateEntries}
-                        onOpenPlan={() => workspaceTools.openWorkspacePlan()}
-                        onOpenWorkspaceFile={(relativePath) => {
-                          if (isWorkspaceReferenceDirectoryPath(relativePath)) {
-                            workspaceTools.revealWorkspaceDirectory(
-                              normalizeWorkspaceReferenceDirectoryPath(relativePath),
-                            );
-                            return;
-                          }
-                          workspaceTools.openWorkspaceFile(relativePath, {
-                            viewMode: isMarkdownPath(relativePath) ? "preview" : "edit",
-                          });
-                        }}
-                        onOpenExternalFile={(absolutePath) => {
-                          workspaceTools.openEditorFile({
-                            scope: "external",
-                            absolutePath,
-                            viewMode: isMarkdownPath(absolutePath) ? "preview" : "edit",
-                          });
-                        }}
-                        statHostTextFile={runtime.statHostTextFile}
-                        indexReady={composer.workspaceFileIndex.ready}
-                        searchWorkspaceFiles={composer.workspaceFileIndex.searchFilesOnly}
-                      />
+                      <Suspense fallback={null}>
+                        {filePickerMounted ? (
+                          <WorkspaceFilePickerDialog
+                            open={composer.filePickerOpen}
+                            onOpenChange={composer.setFilePickerOpen}
+                            workspaceRoot={snapshot?.workspaceRoot ?? ""}
+                            workspaceBinding={snapshot?.workspaceBinding ?? "project"}
+                            recentFiles={composer.recentFilePool.fileDisplayPaths}
+                            onValidateRecentFiles={composer.recentFilePool.validateEntries}
+                            onOpenPlan={() => workspaceTools.openWorkspacePlan()}
+                            onOpenWorkspaceFile={(relativePath) => {
+                              if (isWorkspaceReferenceDirectoryPath(relativePath)) {
+                                workspaceTools.revealWorkspaceDirectory(
+                                  normalizeWorkspaceReferenceDirectoryPath(relativePath),
+                                );
+                                return;
+                              }
+                              workspaceTools.openWorkspaceFile(relativePath, {
+                                viewMode: isMarkdownPath(relativePath) ? "preview" : "edit",
+                              });
+                            }}
+                            onOpenExternalFile={(absolutePath) => {
+                              workspaceTools.openEditorFile({
+                                scope: "external",
+                                absolutePath,
+                                viewMode: isMarkdownPath(absolutePath) ? "preview" : "edit",
+                              });
+                            }}
+                            statHostTextFile={runtime.statHostTextFile}
+                            indexReady={composer.workspaceFileIndex.ready}
+                            searchWorkspaceFiles={composer.workspaceFileIndex.searchFilesOnly}
+                          />
+                        ) : null}
+                      </Suspense>
 
                       <WorkspaceCapabilityTrustDialog
                         // The prompt must not preempt the launch overlay: while the splash/OOBE

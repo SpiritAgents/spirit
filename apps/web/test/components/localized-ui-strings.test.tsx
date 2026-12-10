@@ -5,14 +5,14 @@ import "./setup";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { File, ListTodo } from "lucide-react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { resources } from "@spiritagent/i18n/resources";
+import { resources } from "@spiritagent/i18n/all-resources";
 import { buildComposerLabels } from "@spiritagent/ui/composer";
 import { resolveWorkspaceFilesTabIcon } from "@/lib/workspace-explorer-icon";
 
 import { SkillsSettingsPanel } from "@/components/settings/panels/skills-settings-panel";
 import { WorkspaceFilePickerDialog } from "@/components/workspace-file-picker-dialog";
 import { buildAtReferenceMenuItems } from "@/lib/composer-at-reference-demo";
-import i18n, { changeLanguage } from "@/lib/i18n";
+import i18n, { changeLanguage, ensureLocaleLoaded } from "@/lib/i18n";
 
 const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
 
@@ -57,7 +57,8 @@ test("resolveWorkspaceFilesTabIcon uses explicit isPlan flag instead of English 
   expect(resolveWorkspaceFilesTabIcon(undefined)).toBeUndefined();
 });
 
-test("buildComposerLabels resolves workspacePlanChip from workspace.plan", () => {
+test("buildComposerLabels resolves workspacePlanChip from workspace.plan", async () => {
+  await Promise.all([ensureLocaleLoaded("ja"), ensureLocaleLoaded("zh-Hant-TW")]);
   const jaLabels = buildComposerLabels((key) => i18n.getFixedT("ja")(key));
   expect(jaLabels.workspacePlanChip).toBe("計画");
 

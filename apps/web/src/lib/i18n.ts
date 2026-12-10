@@ -1,10 +1,10 @@
-import i18n from "i18next";
+import i18n, { type BackendModule } from "i18next";
 import { flushSync } from "react-dom";
 import { initReactI18next } from "react-i18next";
 import { product } from "@spiritagent/product";
 
 import { cjkSpacingPlugin } from "@spiritagent/i18n/cjk-interpolation";
-import { resources } from "@spiritagent/i18n/resources";
+import { defaultResources, loadLocaleResource } from "@spiritagent/i18n/resources";
 import {
   FALLBACK_LANGUAGE,
   isLanguagePreference,
@@ -132,6 +132,30 @@ function runInAtomicBatch(work: () => void): void {
   }
 }
 
+const lazyLocaleBackend: BackendModule = {
+  type: "backend",
+  init() {},
+  read(language, _namespace, callback) {
+    if (!isValidLanguage(language)) {
+      callback(null, false);
+      return;
+    }
+    loadLocaleResource(language)
+      .then((data) => callback(null, data))
+      .catch((error) => callback(error as Error, false));
+  },
+};
+
+export async function ensureLocaleLoaded(locale: ValidLanguage): Promise<void> {
+  if (i18n.hasResourceBundle(locale, "translation")) {
+    return;
+  }
+  const data = await loadLocaleResource(locale);
+  if (!i18n.hasResourceBundle(locale, "translation")) {
+    i18n.addResourceBundle(locale, "translation", data, true, true);
+  }
+}
+
 async function coordinateLanguageSwitch(
   preference: LanguagePreference,
   persistPreference: boolean,
@@ -142,20 +166,35 @@ async function coordinateLanguageSwitch(
   const localeChanging = currentResolved !== resolved;
 
   const prepared: LocaleSwitchPrepareResult[] = [];
-  if (localeChanging && switchParticipants.size > 0) {
-    const settled = await Promise.all(
-      [...switchParticipants].map(async (participant) => {
-        try {
-          return await participant.prepare(resolved, preference);
-        } catch {
-          return undefined;
-        }
+  if (localeChanging) {
+    let localeLoadError: unknown = null;
+    const [, settled] = await Promise.all([
+      ensureLocaleLoaded(resolved).catch((error: unknown) => {
+        localeLoadError = error;
       }),
-    );
+      switchParticipants.size > 0
+        ? Promise.all(
+            [...switchParticipants].map(async (participant) => {
+              try {
+                return await participant.prepare(resolved, preference);
+              } catch {
+                return undefined;
+              }
+            }),
+          )
+        : Promise.resolve([]),
+    ]);
     for (const item of settled) {
       if (item) {
         prepared.push(item);
       }
+    }
+    if (localeLoadError !== null) {
+      console.error(`[i18n] Failed to load locale "${resolved}":`, localeLoadError);
+      for (const item of prepared) {
+        item.cancel?.();
+      }
+      return false;
     }
   }
 
@@ -218,11 +257,13 @@ export async function changeLanguage(lang: string): Promise<boolean> {
 const initialLanguage = getStoredLanguage();
 setDocumentLanguage(initialLanguage);
 
-i18n
+const initialInitPromise = i18n
+  .use(lazyLocaleBackend)
   .use(initReactI18next)
   .use(cjkSpacingPlugin)
   .init({
-    resources,
+    resources: defaultResources,
+    partialBundledLanguages: true,
     lng: initialLanguage,
     fallbackLng: FALLBACK_LANGUAGE,
     interpolation: {
@@ -230,6 +271,13 @@ i18n
       defaultVariables: { product },
     },
   });
+
+export function ensureInitialLocaleLoaded(): Promise<void> {
+  if (i18n.hasResourceBundle(initialLanguage, "translation")) {
+    return Promise.resolve();
+  }
+  return initialInitPromise.then(() => ensureLocaleLoaded(initialLanguage));
+}
 
 if (import.meta.hot) {
   import.meta.hot.on(

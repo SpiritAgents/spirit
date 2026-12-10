@@ -16,12 +16,37 @@ export function renderProductHtml(html: string): string {
     .replaceAll("{{productBuildId}}", () => PRODUCT_BUILD_ID);
 }
 
+const webRoot = import.meta.dirname;
+
 export function localeFromSourceFile(file: string): string | undefined {
-  const localesRoot = path.resolve(__dirname, "../../packages/i18n/src/locales");
+  const localesRoot = path.resolve(webRoot, "../../packages/i18n/src/locales");
   const relative = path.relative(localesRoot, file);
   if (relative.startsWith("..") || path.isAbsolute(relative)) return undefined;
   if (!/^[^/\\]+\.json$/u.test(relative)) return undefined;
   return path.basename(relative, ".json");
+}
+
+/**
+ * Strip legacy .woff and .ttf KaTeX @font-face fallbacks so Vite emits only .woff2
+ * (universal in Electron/Chromium and modern browsers), saving ~816 KB and 40 asset files.
+ */
+export function katexWoff2Only(): Plugin {
+  return {
+    name: "spirit-katex-woff2-only",
+    enforce: "pre",
+    transform(code, id) {
+      if (!/[\\/]katex[\\/].*\.css(?:\?.*)?$/u.test(id)) {
+        return null;
+      }
+      return {
+        code: code.replace(
+          /,url\([^)]+\.woff\)\s*format\(["']woff["']\),url\([^)]+\.ttf\)\s*format\(["']truetype["']\)/gu,
+          "",
+        ),
+        map: null,
+      };
+    },
+  };
 }
 
 /** Locale edits update i18next in place instead of reloading React or Electron. */
@@ -72,7 +97,7 @@ export function workspaceSourceAliases() {
     "remote-control",
   ]) {
     const workspaceDir = pkgName === "github" ? "extensions" : "packages";
-    const pkgRoot = path.resolve(__dirname, "../..", workspaceDir, pkgName);
+    const pkgRoot = path.resolve(webRoot, "../..", workspaceDir, pkgName);
     const pkgJson = JSON.parse(fs.readFileSync(path.join(pkgRoot, "package.json"), "utf8"));
     for (const [subpath, target] of Object.entries(pkgJson.exports ?? {})) {
       const file = typeof target === "string" ? target : (target as { default?: string }).default;
@@ -107,6 +132,7 @@ export default defineConfig(({ command }) => ({
   base: "./",
   plugins: [
     { name: "product-html", transformIndexHtml: renderProductHtml },
+    katexWoff2Only(),
     i18nHotReload(),
     react(),
     tailwindcss(),
@@ -114,8 +140,63 @@ export default defineConfig(({ command }) => ({
   resolve: {
     alias: [
       ...(command === "serve" ? workspaceSourceAliases() : []),
-      { find: "@", replacement: path.resolve(__dirname, "./src") },
+      { find: "@", replacement: path.resolve(webRoot, "./src") },
     ],
+  },
+  build: {
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            {
+              name: "vendor-react",
+              test: /[\\/]node_modules[\\/](?:react|react-dom|scheduler)[\\/]/,
+              priority: 30,
+            },
+            {
+              name: "vendor-lexical",
+              test: /[\\/]node_modules[\\/](?:lexical|@lexical)[\\/]/,
+              priority: 25,
+            },
+            {
+              name: "vendor-markdown",
+              test: /[\\/]node_modules[\\/](?:streamdown|@streamdown[\\/]math|katex|remark-|rehype-|unified|micromark|mdast-|hast-|unist-)/,
+              priority: 20,
+            },
+            {
+              name: "vendor-radix",
+              test: /[\\/]node_modules[\\/](?:radix-ui|@radix-ui|@floating-ui|cmdk)[\\/]/,
+              priority: 15,
+            },
+            {
+              name: "vendor-i18n",
+              test: /[\\/]node_modules[\\/](?:i18next|react-i18next)[\\/]/,
+              priority: 15,
+            },
+            {
+              name: "vendor-mcp",
+              test: /[\\/]node_modules[\\/](?:@modelcontextprotocol|zod)[\\/]/,
+              priority: 15,
+            },
+            {
+              name: "vendor-shiki-core",
+              test: /[\\/]node_modules[\\/](?:shiki|@shikijs[\\/](?:core|engine-javascript|vscode-textmate|primitive|types))[\\/]/,
+              priority: 15,
+            },
+            {
+              name: "vendor-mermaid",
+              test: /[\\/]node_modules[\\/](?:mermaid|@mermaid-js|@streamdown[\\/]mermaid|cytoscape|dagre|elkjs|khroma|d3-|chevrotain|langium|marked|dompurify)/,
+              priority: 18,
+            },
+            {
+              name: "monaco-basic-languages",
+              test: /[\\/]node_modules[\\/]monaco-editor[\\/]esm[\\/]vs[\\/]basic-languages[\\/]/,
+              priority: 16,
+            },
+          ],
+        },
+      },
+    },
   },
   server: {
     host: "127.0.0.1",

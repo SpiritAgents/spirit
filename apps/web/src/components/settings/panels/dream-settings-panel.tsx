@@ -1,7 +1,9 @@
-import { useEffect, useState } from "react";
+import { Suspense, lazy, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { DreamGraphCard } from "@/components/dream-graph-card";
+const DreamGraphCard = lazy(() =>
+  import("@/components/dream-graph-card").then((mod) => ({ default: mod.DreamGraphCard })),
+);
 import { formatSettingsTime } from "@/components/settings/formatters";
 import { SettingsRow } from "@/components/settings/settings-row";
 import type { SettingsViewProps } from "@/components/settings/types";
@@ -84,16 +86,18 @@ export function DreamSettingsPanel({
 
   return (
     <div className="space-y-6">
-      <DreamGraphCard
-        items={dreamItems}
-        loading={dreamsLoading}
-        appearance={appearance}
-        workspaceRoot={snapshot?.workspaceRoot}
-        gitBranch={snapshot?.git.branch}
-        collectorState={collector?.state ?? "disabled"}
-        dreamEnabled={settings.dreamEnabled}
-        debugMode={settings.dreamDebugMode}
-      />
+      <Suspense fallback={null}>
+        <DreamGraphCard
+          items={dreamItems}
+          loading={dreamsLoading}
+          appearance={appearance}
+          workspaceRoot={snapshot?.workspaceRoot}
+          gitBranch={snapshot?.git.branch}
+          collectorState={collector?.state ?? "disabled"}
+          dreamEnabled={settings.dreamEnabled}
+          debugMode={settings.dreamDebugMode}
+        />
+      </Suspense>
 
       <div
         className={cn(

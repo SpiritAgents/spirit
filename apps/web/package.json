@@ -33,6 +33,7 @@
     "@modelcontextprotocol/client": "2.4.0",
     "@modelcontextprotocol/ext-apps": "2.1.0",
     "@radix-ui/react-scroll-area": "1.2.18",
+    "@shikijs/langs": "3.23.0",
     "@shikijs/monaco": "3.23.0",
     "@shikijs/themes": "3.23.0",
     "@spiritagent/agent-core": "workspace:*",
