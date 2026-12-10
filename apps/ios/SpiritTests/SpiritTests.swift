@@ -85,6 +85,10 @@ func appStringsLocalizedForAllSupportedLocales() throws {
         "sidebar.new_thread",
         "sidebar.tool_cards_showcase",
         "settings.title",
+        "settings.device.offline",
+        "settings.device.online",
+        "settings.devices.connect",
+        "settings.devices.title",
         "settings.general",
         "settings.general.language",
         "settings.appearance",
@@ -1194,4 +1198,23 @@ func conversationThreadHeaderInfoResolution() throws {
             bundle: enBundle
         ) == ConversationThreadHeaderInfo(title: "Build header pill", workspace: "No Workspace")
     )
+}
+
+
+@Test("DeviceStore tracks single-device selection, switches active device, and ignores unknown IDs")
+@MainActor
+func deviceStoreSelectionAndFallback() {
+    let alpha = ManagedDevice(name: "Host Alpha", kind: .laptop, status: .online)
+    let beta = ManagedDevice(name: "Host Beta", kind: .desktop, status: .offline)
+    let store = DeviceStore(devices: [alpha, beta])
+
+    #expect(store.selectedDevice == alpha)
+    #expect(store.selectedDeviceID == alpha.id)
+
+    store.selectDevice(beta.id)
+    #expect(store.selectedDevice == beta)
+    #expect(store.selectedDeviceID == beta.id)
+
+    store.selectDevice(UUID())
+    #expect(store.selectedDevice == beta)
 }
