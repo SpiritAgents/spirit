@@ -160,9 +160,17 @@ export function codeCompletionOperationToInlineItemAtCursor(
     ) {
       return undefined;
     }
-    return {
-      ...buildInsertInlineRange(ctx.cursorLine, ctx.cursorColumn, ctx.lineText, insertText),
+    const range = buildInsertInlineRange(
+      ctx.cursorLine,
+      ctx.cursorColumn,
+      ctx.lineText,
       insertText,
+    );
+    // A multiline insert replaces through the end of the line in Monaco.
+    const replacedSuffix = ctx.lineText.slice(range.startColumn - 1, range.endColumn - 1);
+    return {
+      ...range,
+      insertText: insertText + replacedSuffix,
     };
   }
 
