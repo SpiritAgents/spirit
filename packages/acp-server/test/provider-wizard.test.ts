@@ -62,7 +62,9 @@ interface ScriptedStep {
   kind: "input" | "password" | "select" | "checkbox" | "confirm";
   match?: RegExp;
   rejectInputs?: unknown[];
-  answer: unknown;
+  rejectWith?: Error;
+  expectedDefault?: string;
+  answer?: unknown;
   assertChoices?: (
     choices: ReadonlyArray<{ name: string; value: string; checked?: boolean }>,
   ) => void;
@@ -90,6 +92,9 @@ function createScriptedPrompts(steps: ScriptedStep[]): {
   const prompts: SetupPromptAdapter = {
     async input(options) {
       const step = next("input", options.message);
+      if (step.rejectWith) {
+        throw step.rejectWith;
+      }
       if (step.rejectInputs) {
         assert.ok(options.validate, `Expected validate callback on input "${options.message}".`);
         for (const bad of step.rejectInputs) {
@@ -113,6 +118,9 @@ function createScriptedPrompts(steps: ScriptedStep[]): {
     },
     async password(options) {
       const step = next("password", options.message);
+      if (step.rejectWith) {
+        throw step.rejectWith;
+      }
       if (step.rejectInputs) {
         assert.ok(options.validate, `Expected validate callback on password "${options.message}".`);
         for (const bad of step.rejectInputs) {
@@ -140,7 +148,17 @@ function createScriptedPrompts(steps: ScriptedStep[]): {
       default?: T;
     }) {
       const step = next("select", options.message);
+      if (step.rejectWith) {
+        throw step.rejectWith;
+      }
       step.assertChoices?.(options.choices);
+      if (step.expectedDefault !== undefined) {
+        assert.equal(
+          options.default,
+          step.expectedDefault,
+          `Expected default "${step.expectedDefault}" for "${options.message}".`,
+        );
+      }
       const answer = String(step.answer) as T;
       assert.ok(
         options.choices.some((choice) => choice.value === answer),
@@ -154,6 +172,9 @@ function createScriptedPrompts(steps: ScriptedStep[]): {
       validate?: (choices: ReadonlyArray<{ value: T }>) => boolean | string;
     }) {
       const step = next("checkbox", options.message);
+      if (step.rejectWith) {
+        throw step.rejectWith;
+      }
       step.assertChoices?.(options.choices);
       const answers = (step.answer as string[]).map((v) => v as T);
       if (options.validate) {
@@ -167,6 +188,9 @@ function createScriptedPrompts(steps: ScriptedStep[]): {
     },
     async confirm(options) {
       const step = next("confirm", options.message);
+      if (step.rejectWith) {
+        throw step.rejectWith;
+      }
       return Boolean(step.answer);
     },
   };
@@ -260,7 +284,7 @@ describe("ACP provider-wizard pure field helpers", () => {
 });
 
 describe("ACP runInteractiveProviderSetup over Daemon RPC", () => {
-  it("drives connectForm visibleWhen, env hints, OAuth open-url + device-code, catalog & manual models, and rollback", async () => {
+  it("drives connectForm visibleWhen, env hints, OAuth open-url + device-code, and auto-includes all catalog models without redundant confirmations", async () => {
     const oauthContribution: ProviderContributionSummaryDto = {
       extensionId: "built-in/synth-oauth",
       providerId: "synth-oauth",
@@ -391,8 +415,190 @@ describe("ACP runInteractiveProviderSetup over Daemon RPC", () => {
             return {
               instanceId: "synth-oauth",
               models: [
+                {
+                  name: "img-gen-1",
+                  displayName: "Image Gen One",
+                  capabilities: ["imageGeneration"],
+                },
                 { name: "cat-1", displayName: "Catalog One", capabilities: ["languageModel"] },
+                { name: "cat-2", displayName: "Catalog Two", capabilities: ["languageModel"] },
               ],
+            } satisfies ProviderModelsRefreshResponse as Result;
+          default:
+            throw new Error(`Unexpected RPC: ${method}`);
+        }
+      },
+    };
+
+    const openedUrls: string[] = [];
+    const lines: string[] = [];
+    const scripted = createScriptedPrompts([
+      { kind: "select", match: /Select provider/, answer: "built-in/synth-oauth\0synth-oauth" },
+      { kind: "select", match: /Mode/, answer: "enterprise" },
+      { kind: "input", match: /Enterprise Endpoint/, answer: "https://ent.example.invalid/v1" },
+      { kind: "select", match: /API Key source/, answer: "env" },
+      { kind: "input", match: /Environment variable/, answer: "MY_CUSTOM_KEY" },
+      {
+        kind: "select",
+        match: /Select active model/,
+        expectedDefault: "cat-1",
+        answer: "cat-2",
+        assertChoices: (choices) => {
+          assert.deepEqual(
+            choices.map((c) => c.value),
+            ["img-gen-1", "cat-1", "cat-2"],
+          );
+        },
+      },
+    ]);
+
+    const result = await runInteractiveProviderSetup({
+      rpc,
+      prompts: scripted.prompts,
+      openBrowser: (url) => {
+        openedUrls.push(url);
+        return true;
+      },
+      writeLine: (line) => lines.push(line),
+    });
+
+    scripted.assertExhausted();
+    assert.deepEqual(openedUrls, ["https://auth.example.invalid/login"]);
+    assert.ok(lines.some((line) => line.includes("ABCD-1234")));
+    assert.ok(lines.some((line) => line.includes("dev@example.invalid")));
+    assert.ok(lines.some((line) => line.includes("Discovered 3 models")));
+    assert.deepEqual(result.activeModel, { providerId: "synth-oauth", name: "cat-2" });
+    assert.equal(
+      calls.some((c) => c.method === PROVIDER_MODELS_DESCRIBE),
+      false,
+    );
+
+    const finalConnect = calls.filter((c) => c.method === PROVIDER_CONNECT).at(-1)!
+      .params as ProviderConnectRequest;
+    assert.equal(finalConnect.config?.["tenantId"], "t-1");
+    assert.deepEqual(finalConnect.credentialChannels, { apiKey: { env: "MY_CUSTOM_KEY" } });
+    assert.deepEqual(finalConnect.models, [
+      { name: "img-gen-1" },
+      { name: "cat-1" },
+      { name: "cat-2" },
+    ]);
+  });
+
+  it("auto-selects a single discovered catalog model without prompting for model selection or confirmation", async () => {
+    const contribution: ProviderContributionSummaryDto = {
+      extensionId: "built-in/synth-single",
+      providerId: "synth-single",
+      displayName: "Synth Single",
+      defaultDisplayName: "Synth Single",
+      iconMonochrome: false,
+      featured: false,
+      capabilities: ["chat", "catalog"],
+      models: { catalog: true, manual: true },
+      credentialSlots: [],
+      connectForm: { fields: [] },
+      catalogTtlMs: 60_000,
+    };
+
+    const calls: Array<{ method: string; params: unknown }> = [];
+    const rpc: ProviderSetupRpcCaller = {
+      async call<Result>(method: string, params?: unknown): Promise<Result> {
+        calls.push({ method, params });
+        switch (method) {
+          case PROVIDER_LIST_CATALOG:
+            return { items: [contribution] } as Result;
+          case PROVIDER_CONNECT: {
+            const req = params as ProviderConnectRequest;
+            return {
+              instance: {
+                id: req.instanceId ?? "synth-single",
+                extensionId: req.extensionId,
+                provider: req.providerId,
+                config: req.config ?? {},
+                models: req.models ?? [],
+              },
+              ...(req.setActiveModel && typeof req.setActiveModel === "object"
+                ? { activeModel: req.setActiveModel }
+                : {}),
+            } satisfies ProviderConnectResponse as Result;
+          }
+          case PROVIDER_MODELS_LIST:
+            return {
+              instanceId: "synth-single",
+              models: [],
+              catalogModels: [
+                { name: "solo-1", displayName: "Solo Model", capabilities: ["languageModel"] },
+              ],
+            } satisfies ProviderModelsListResponse as Result;
+          default:
+            throw new Error(`Unexpected RPC: ${method}`);
+        }
+      },
+    };
+
+    const scripted = createScriptedPrompts([
+      { kind: "select", match: /Select provider/, answer: "built-in/synth-single\0synth-single" },
+    ]);
+
+    const result = await runInteractiveProviderSetup({
+      rpc,
+      prompts: scripted.prompts,
+      writeLine: () => {},
+    });
+
+    scripted.assertExhausted();
+    assert.deepEqual(result.activeModel, { providerId: "synth-single", name: "solo-1" });
+    const finalConnect = calls.filter((c) => c.method === PROVIDER_CONNECT).at(-1)!
+      .params as ProviderConnectRequest;
+    assert.deepEqual(finalConnect.models, [{ name: "solo-1" }]);
+  });
+
+  it("falls back to manual model entry with describeModel hints when catalog returns no models", async () => {
+    const contribution: ProviderContributionSummaryDto = {
+      extensionId: "built-in/synth-empty-catalog",
+      providerId: "synth-empty-catalog",
+      displayName: "Synth Empty Catalog",
+      defaultDisplayName: "Synth Empty Catalog",
+      iconMonochrome: false,
+      featured: false,
+      capabilities: ["chat", "catalog"],
+      models: { catalog: true, manual: true },
+      credentialSlots: [],
+      connectForm: { fields: [] },
+      catalogTtlMs: 60_000,
+    };
+
+    const calls: Array<{ method: string; params: unknown }> = [];
+    const rpc: ProviderSetupRpcCaller = {
+      async call<Result>(method: string, params?: unknown): Promise<Result> {
+        calls.push({ method, params });
+        switch (method) {
+          case PROVIDER_LIST_CATALOG:
+            return { items: [contribution] } as Result;
+          case PROVIDER_CONNECT: {
+            const req = params as ProviderConnectRequest;
+            return {
+              instance: {
+                id: req.instanceId ?? "synth-empty-catalog",
+                extensionId: req.extensionId,
+                provider: req.providerId,
+                config: req.config ?? {},
+                models: req.models ?? [],
+              },
+              ...(req.setActiveModel && typeof req.setActiveModel === "object"
+                ? { activeModel: req.setActiveModel }
+                : {}),
+            } satisfies ProviderConnectResponse as Result;
+          }
+          case PROVIDER_MODELS_LIST:
+            return {
+              instanceId: "synth-empty-catalog",
+              models: [],
+              catalogModels: [],
+            } satisfies ProviderModelsListResponse as Result;
+          case PROVIDER_MODELS_REFRESH:
+            return {
+              instanceId: "synth-empty-catalog",
+              models: [],
             } satisfies ProviderModelsRefreshResponse as Result;
           case PROVIDER_MODELS_DESCRIBE: {
             const req = params as ProviderModelsDescribeRequest;
@@ -411,16 +617,13 @@ describe("ACP runInteractiveProviderSetup over Daemon RPC", () => {
       },
     };
 
-    const openedUrls: string[] = [];
     const lines: string[] = [];
     const scripted = createScriptedPrompts([
-      { kind: "select", match: /Select provider/, answer: "built-in/synth-oauth\0synth-oauth" },
-      { kind: "select", match: /Mode/, answer: "enterprise" },
-      { kind: "input", match: /Enterprise Endpoint/, answer: "https://ent.example.invalid/v1" },
-      { kind: "select", match: /API Key source/, answer: "env" },
-      { kind: "input", match: /Environment variable/, answer: "MY_CUSTOM_KEY" },
-      { kind: "checkbox", match: /Select models/, answer: ["cat-1"] },
-      { kind: "confirm", match: /Add a manual model/, answer: true },
+      {
+        kind: "select",
+        match: /Select provider/,
+        answer: "built-in/synth-empty-catalog\0synth-empty-catalog",
+      },
       { kind: "input", match: /Model ID/, answer: "manual-1" },
       {
         kind: "checkbox",
@@ -430,38 +633,45 @@ describe("ACP runInteractiveProviderSetup over Daemon RPC", () => {
           assert.equal(choices.find((c) => c.value === "image")?.checked, true);
         },
       },
+      { kind: "confirm", match: /Add another model/, answer: true },
+      { kind: "input", match: /Model ID/, answer: "manual-2" },
+      {
+        kind: "checkbox",
+        match: /Capabilities for manual-2/,
+        answer: ["languageModel"],
+      },
       { kind: "confirm", match: /Add another model/, answer: false },
-      { kind: "select", match: /Select active model/, answer: "manual-1" },
-      { kind: "confirm", match: /Save manual-1/, answer: true },
+      {
+        kind: "select",
+        match: /Select active model/,
+        expectedDefault: "manual-1",
+        answer: "manual-2",
+      },
     ]);
 
     const result = await runInteractiveProviderSetup({
       rpc,
       prompts: scripted.prompts,
-      openBrowser: (url) => {
-        openedUrls.push(url);
-        return true;
-      },
       writeLine: (line) => lines.push(line),
     });
 
     scripted.assertExhausted();
-    assert.deepEqual(openedUrls, ["https://auth.example.invalid/login"]);
-    assert.ok(lines.some((line) => line.includes("ABCD-1234")));
-    assert.ok(lines.some((line) => line.includes("dev@example.invalid")));
-    assert.deepEqual(result.activeModel, { providerId: "synth-oauth", name: "manual-1" });
+    assert.ok(lines.some((line) => line.includes("returned no models; enter a model ID manually")));
+    assert.deepEqual(result.activeModel, { providerId: "synth-empty-catalog", name: "manual-2" });
 
     const finalConnect = calls.filter((c) => c.method === PROVIDER_CONNECT).at(-1)!
       .params as ProviderConnectRequest;
-    assert.equal(finalConnect.config?.["tenantId"], "t-1");
-    assert.deepEqual(finalConnect.credentialChannels, { apiKey: { env: "MY_CUSTOM_KEY" } });
     assert.equal(
       finalConnect.models?.find((m) => m.name === "manual-1")?.profile?.contextLength,
       64_000,
     );
+    assert.deepEqual(
+      finalConnect.models?.map((m) => m.name),
+      ["manual-1", "manual-2"],
+    );
   });
 
-  it("rolls back persisted instance via provider.disconnect when user cancels final confirmation", async () => {
+  it("rolls back persisted instance via provider.disconnect when setup is cancelled after connect", async () => {
     const contribution: ProviderContributionSummaryDto = {
       extensionId: "built-in/custom",
       providerId: "custom",
@@ -517,10 +727,11 @@ describe("ACP runInteractiveProviderSetup over Daemon RPC", () => {
 
     const scripted = createScriptedPrompts([
       { kind: "select", match: /Select provider/, answer: "built-in/custom\0custom" },
-      { kind: "input", match: /Model ID/, answer: "my-model" },
-      { kind: "checkbox", match: /Capabilities/, answer: ["languageModel"] },
-      { kind: "confirm", match: /Add another model/, answer: false },
-      { kind: "confirm", match: /Save my-model/, answer: false },
+      {
+        kind: "input",
+        match: /Model ID/,
+        rejectWith: new Error("Setup cancelled."),
+      },
     ]);
 
     await assert.rejects(
@@ -557,7 +768,6 @@ describe("ACP runInteractiveProviderSetup over Daemon RPC", () => {
       { kind: "input", match: /Model ID/, answer: "e2e-model" },
       { kind: "checkbox", match: /Capabilities/, answer: ["languageModel"] },
       { kind: "confirm", match: /Add another model/, answer: false },
-      { kind: "confirm", match: /Save e2e-model/, answer: true },
     ]);
 
     const result = await runProviderSetup({

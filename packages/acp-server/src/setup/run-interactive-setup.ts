@@ -617,42 +617,21 @@ async function promptModelSelection(params: {
   const catalogByName = new Map(catalogModels.map((model) => [model.name, model]));
 
   if (contribution.models.catalog && catalogModels.length > 0) {
-    const picked = await prompts.checkbox<string>({
-      message: "Select models",
-      choices: catalogModels.map((model) => ({
-        name:
-          model.displayName && model.displayName !== model.name
-            ? `${model.name} — ${model.displayName}`
-            : model.name,
-        value: model.name,
-      })),
-      ...(contribution.models.manual
-        ? {}
-        : {
-            validate: (choices) => (choices.length > 0 ? true : "Select at least one model."),
-          }),
-    });
-    for (const modelName of picked) {
-      if (!selectedNames.has(modelName)) {
-        selectedNames.add(modelName);
-        selectedModels.push({ name: modelName });
+    for (const model of catalogModels) {
+      if (!selectedNames.has(model.name)) {
+        selectedNames.add(model.name);
+        selectedModels.push({ name: model.name });
       }
     }
-  } else if (contribution.models.catalog && catalogModels.length === 0) {
     writeLine(
-      `[acp-server] Model catalog for ${contribution.displayName} returned no models; enter a model ID manually.`,
+      `Discovered ${selectedModels.length} ${selectedModels.length === 1 ? "model" : "models"} from ${contribution.displayName}.`,
     );
-  }
-
-  const shouldPromptManual =
-    selectedModels.length === 0 ||
-    (contribution.models.manual &&
-      (await prompts.confirm({
-        message: "Add a manual model?",
-        default: false,
-      })));
-
-  if (shouldPromptManual) {
+  } else {
+    if (contribution.models.catalog) {
+      writeLine(
+        `[acp-server] Model catalog for ${contribution.displayName} returned no models; enter a model ID manually.`,
+      );
+    }
     const manualModels = await promptManualModels({
       prompts,
       ...(describeModel !== undefined ? { describeModel } : {}),
@@ -816,7 +795,7 @@ export async function runInteractiveProviderSetup(
     }
 
     const describeModel =
-      contribution.models.manual || catalogModels.length === 0
+      !contribution.models.catalog || catalogModels.length === 0
         ? async (modelName: string): Promise<ModelProfile | undefined> => {
             const response = await rpc.call<ProviderModelsDescribeResponse>(
               PROVIDER_MODELS_DESCRIBE,
@@ -836,14 +815,6 @@ export async function runInteractiveProviderSetup(
       writeLine,
       ...(describeModel !== undefined ? { describeModel } : {}),
     });
-
-    const confirmed = await prompts.confirm({
-      message: `Save ${activeModelName} (${contribution.displayName}) as the active model?`,
-      default: true,
-    });
-    if (!confirmed) {
-      throw new Error("Setup cancelled.");
-    }
 
     const activeModel: ModelRef = { providerId: instanceId, name: activeModelName };
     const finalConnectRequest: ProviderConnectRequest = {
