@@ -1,7 +1,4 @@
 @preconcurrency import AVFoundation
-#if DEBUG && targetEnvironment(simulator)
-import notify
-#endif
 import SwiftUI
 import UIKit
 
@@ -60,6 +57,9 @@ struct PairingScannerView: View {
         .task {
             await resolveCameraPermissionIfNeeded()
         }
+        .onAppear {
+            hasHandledMatch = false
+        }
         .onChange(of: scenePhase) { _, newPhase in
             guard newPhase == .active else { return }
             let status = AVCaptureDevice.authorizationStatus(for: .video)
@@ -72,15 +72,6 @@ struct PairingScannerView: View {
             invalidNoticeTask?.cancel()
             invalidNoticeTask = nil
         }
-        #if DEBUG && targetEnvironment(simulator)
-        .task(id: gateState) {
-            guard gateState == .scanning else { return }
-            let stream = SimulatorPairingScanNotifier.notifications()
-            for await payload in stream {
-                handleScannedPayload(payload)
-            }
-        }
-        #endif
     }
 
     private var scannerContent: some View {
@@ -468,30 +459,6 @@ private struct QRCodeCameraPreview: UIViewRepresentable {
         }
     }
 }
-
-#if DEBUG && targetEnvironment(simulator)
-private enum SimulatorPairingScanNotifier {
-    static let notificationName = "dev.spirit.ios.debug.simulatePairingScan"
-    static let samplePayload = "http://MacBook-Air.local:7788/?token=ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef0123456789_"
-
-    static func notifications() -> AsyncStream<String> {
-        AsyncStream { continuation in
-            var token: Int32 = 0
-            let status = notify_register_dispatch(notificationName, &token, .main) { _ in
-                continuation.yield(samplePayload)
-            }
-            if status != NOTIFY_STATUS_OK {
-                continuation.finish()
-                return
-            }
-            let registeredToken = token
-            continuation.onTermination = { _ in
-                notify_cancel(registeredToken)
-            }
-        }
-    }
-}
-#endif
 
 #Preview("Scanner") {
     NavigationStack {

@@ -31,6 +31,9 @@ func appStringsLocalizedForAllSupportedLocales() throws {
         "pairing.camera_permission.open_settings",
         "pairing.camera_permission.title",
         "pairing.continue",
+        "pairing.enter_link_manually",
+        "pairing.error.rejected",
+        "pairing.error.unreachable",
         "pairing.instructions.cli_intro",
         "pairing.instructions.client_cli",
         "pairing.instructions.client_desktop",
@@ -39,9 +42,18 @@ func appStringsLocalizedForAllSupportedLocales() throws {
         "pairing.instructions.desktop_pair",
         "pairing.instructions.desktop_remote_control",
         "pairing.instructions.title",
+        "pairing.manual.connect",
+        "pairing.manual.placeholder",
+        "pairing.manual.subtitle",
+        "pairing.manual.title",
+        "pairing.retry",
         "pairing.scan_pairing_code",
         "pairing.scanner.hint",
         "pairing.scanner.invalid_code",
+        "pairing.status.connecting",
+        "pairing.status.failed",
+        "pairing.status.waiting_approval",
+        "pairing.status.waiting_approval_hint",
         "conversation.toggle_sidebar",
         "conversation.thinking_active",
         "conversation.thinking_idle",
@@ -99,8 +111,10 @@ func appStringsLocalizedForAllSupportedLocales() throws {
         "sidebar.new_thread",
         "sidebar.tool_cards_showcase",
         "settings.title",
+        "settings.device.connecting",
         "settings.device.offline",
         "settings.device.online",
+        "settings.device.unauthorized",
         "settings.devices.connect",
         "settings.devices.title",
         "settings.general",
@@ -1214,12 +1228,23 @@ func conversationThreadHeaderInfoResolution() throws {
     )
 }
 
-@Test("DeviceStore tracks single-device selection, switches active device, and ignores unknown IDs")
+@Test("DeviceStore persists devices and tokens, updates existing origin, switches selection, and removes devices")
 @MainActor
 func deviceStoreSelectionAndFallback() throws {
-    let alpha = ManagedDevice(name: "Host Alpha", kind: .laptop, status: .online)
-    let beta = ManagedDevice(name: "Host Beta", kind: .desktop, status: .offline)
-    let store = DeviceStore(devices: [alpha, beta])
+    let credentials = InMemoryDeviceCredentialStore()
+    let alpha = ManagedDevice(
+        name: "Host Alpha",
+        origin: URL(string: "http://host-alpha.local:7788/"),
+        kind: .laptop,
+        status: .online
+    )
+    let beta = ManagedDevice(
+        name: "Host Beta",
+        origin: URL(string: "http://host-beta.local:7788/"),
+        kind: .desktop,
+        status: .offline
+    )
+    let store = DeviceStore(devices: [alpha, beta], credentialStore: credentials)
 
     #expect(store.selectedDevice == alpha)
     #expect(store.selectedDeviceID == alpha.id)
@@ -1231,23 +1256,39 @@ func deviceStoreSelectionAndFallback() throws {
     store.selectDevice(UUID())
     #expect(store.selectedDevice == beta)
 
-    // Adding a device from a parsed pairing code strips `.local`, deduplicates names, and selects it
-    let validToken = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef0123456789_"
-    let firstCode = try #require(SpiritPairingCodeParser.parse("http://Host-Gamma.local:7788/?token=\(validToken)"))
-    let addedFirst = store.addDevice(from: firstCode)
+    // Saving a device from a parsed pairing code strips `.local`, persists token, and selects it
+    let token1 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef0123456789_"
+    let token2 = "zyxwvutsrqponmlkjihgfedcba9876543210_-ABCDE"
+    let firstCode = try #require(SpiritPairingCodeParser.parse("http://Host-Gamma.local:7788/?token=\(token1)"))
+    let addedFirst = try store.savePairedDevice(from: firstCode)
     #expect(addedFirst.name == "Host Gamma")
     #expect(store.selectedDevice == addedFirst)
     #expect(store.devices.count == 3)
+    #expect(store.token(for: addedFirst.id) == token1)
 
-    let addedDuplicate = store.addDevice(from: firstCode)
-    #expect(addedDuplicate.name == "Host Gamma (2)")
-    #expect(store.selectedDevice == addedDuplicate)
-    #expect(store.devices.count == 4)
+    // Re-pairing the same origin updates its token in place instead of creating a duplicate
+    let repairedCode = try #require(SpiritPairingCodeParser.parse("http://Host-Gamma.local:7788/?token=\(token2)"))
+    let updated = try store.savePairedDevice(from: repairedCode)
+    #expect(updated.id == addedFirst.id)
+    #expect(store.devices.count == 3)
+    #expect(store.token(for: updated.id) == token2)
 
-    let ipCode = try #require(SpiritPairingCodeParser.parse("http://127.0.0.1:7788/?token=\(validToken)"))
-    let addedIP = store.addDevice(from: ipCode)
+    let ipCode = try #require(SpiritPairingCodeParser.parse("http://127.0.0.1:7788/?token=\(token1)"))
+    let addedIP = try store.savePairedDevice(from: ipCode)
     #expect(addedIP.name == "127.0.0.1")
     #expect(store.selectedDevice == addedIP)
+
+    // Reloading a fresh DeviceStore restores persisted registry and tokens
+    let reloaded = DeviceStore(credentialStore: credentials)
+    #expect(reloaded.devices.count == 4)
+    #expect(reloaded.selectedDeviceID == addedIP.id)
+    #expect(reloaded.token(for: addedIP.id) == token1)
+
+    // Removing the selected device deletes its token and falls back to remaining devices
+    reloaded.removeDevice(addedIP.id)
+    #expect(reloaded.devices.count == 3)
+    #expect(reloaded.token(for: addedIP.id) == nil)
+    #expect(reloaded.selectedDevice != nil)
 }
 
 @Test("SpiritPairingCodeParser validates real Spirit Remote Control pairing URLs and rejects malformed payloads")

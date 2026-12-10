@@ -558,3 +558,79 @@ func remoteSnapshotMapperCoverage() throws {
     #expect(groups[1].providerName == "Fallback Hub")
     #expect(groups[1].models.map(\.id) == ["inst-fallback::fb-1"])
 }
+
+// MARK: - RemoteHostController Pairing & Health Tests
+
+@Test("RemoteHostController polls 403 approval-required until approved, persists device, and probes health")
+@MainActor
+func remoteHostControllerPairingApprovalAndHealth() async throws {
+    let suiteID = UUID().uuidString
+    defer { RemoteMockURLProtocol.unregister(id: suiteID) }
+
+    final class Counter: @unchecked Sendable {
+        private let lock = NSLock()
+        var bootstrapCalls = 0
+        func nextBootstrap() -> Int {
+            lock.withLock {
+                bootstrapCalls += 1
+                return bootstrapCalls
+            }
+        }
+    }
+    let counter = Counter()
+
+    RemoteMockURLProtocol.register(id: suiteID) { request in
+        let url = try #require(request.url)
+        switch url.path {
+        case "/api/bootstrap":
+            let call = counter.nextBootstrap()
+            if call <= 2 {
+                let resp = HTTPURLResponse(url: url, statusCode: 403, httpVersion: nil, headerFields: nil)!
+                return (resp, Data(#"{"code":"DEVICE_APPROVAL_REQUIRED","pairingId":"pair-99"}"#.utf8))
+            }
+            let resp = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (resp, minimalSnapshotJSON(sessionID: "sess-paired", displayName: "Paired Thread"))
+        case "/api/health":
+            let resp = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (resp, Data(#"{"ok":true}"#.utf8))
+        case "/api/events":
+            let resp = HTTPURLResponse(
+                url: url,
+                statusCode: 200,
+                httpVersion: nil,
+                headerFields: ["Content-Type": "application/x-ndjson"]
+            )!
+            return (resp, Data("\n".utf8))
+        default:
+            let resp = HTTPURLResponse(url: url, statusCode: 404, httpVersion: nil, headerFields: nil)!
+            return (resp, Data())
+        }
+    }
+
+    let session = RemoteMockURLProtocol.makeSession(id: suiteID)
+    let client = SpiritRemoteClient(session: session, streamSession: session)
+    let credentials = InMemoryDeviceCredentialStore()
+    let store = DeviceStore(credentialStore: credentials)
+    let controller = RemoteHostController(
+        client: client,
+        deviceStore: store,
+        approvalPollInterval: .milliseconds(10),
+        reconnectDelay: .seconds(60)
+    )
+    defer { controller.disconnectActiveDevice() }
+
+    let token = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef0123456789_"
+    let code = try #require(SpiritPairingCodeParser.parse("http://127.0.0.1:7788/?token=\(token)"))
+
+    let paired = await controller.startPairing(with: code)
+    let device = try #require(paired)
+    #expect(device.name == "127.0.0.1")
+    #expect(store.devices.count == 1)
+    #expect(store.token(for: device.id) == token)
+    #expect(controller.pairingState == .idle)
+    #expect(controller.latestSnapshot?.activeSession?.sessionId == "sess-paired")
+
+    await controller.probeAllDevicesHealth()
+    #expect(store.selectedDevice?.status == .online)
+}
+

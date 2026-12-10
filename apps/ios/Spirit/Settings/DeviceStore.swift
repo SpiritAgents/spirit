@@ -21,6 +21,8 @@ enum DeviceKind: String, Sendable, Equatable, CaseIterable {
 enum DeviceConnectionStatus: String, Sendable, Equatable {
     case online
     case offline
+    case connecting
+    case unauthorized
 
     var titleKey: String.LocalizationValue {
         switch self {
@@ -28,24 +30,31 @@ enum DeviceConnectionStatus: String, Sendable, Equatable {
             "settings.device.online"
         case .offline:
             "settings.device.offline"
+        case .connecting:
+            "settings.device.connecting"
+        case .unauthorized:
+            "settings.device.unauthorized"
         }
     }
 }
 
 struct ManagedDevice: Identifiable, Equatable, Sendable {
     let id: UUID
-    let name: String
+    var name: String
+    let origin: URL?
     let kind: DeviceKind
-    let status: DeviceConnectionStatus
+    var status: DeviceConnectionStatus
 
     init(
         id: UUID = UUID(),
         name: String,
-        kind: DeviceKind,
-        status: DeviceConnectionStatus = .online
+        origin: URL? = nil,
+        kind: DeviceKind = .laptop,
+        status: DeviceConnectionStatus = .offline
     ) {
         self.id = id
         self.name = name
+        self.origin = origin
         self.kind = kind
         self.status = status
     }
@@ -54,16 +63,49 @@ struct ManagedDevice: Identifiable, Equatable, Sendable {
 @Observable
 @MainActor
 final class DeviceStore {
-    var devices: [ManagedDevice]
+    private(set) var devices: [ManagedDevice]
     var selectedDeviceID: UUID?
 
-    init(devices: [ManagedDevice], selectedDeviceID: UUID? = nil) {
+    @ObservationIgnored private let credentialStore: DeviceCredentialStoring
+
+    init(credentialStore: DeviceCredentialStoring = KeychainDeviceCredentialStore()) {
+        self.credentialStore = credentialStore
+        let registry = credentialStore.loadRegistry()
+        self.devices = registry.devices.map { record in
+            let hasToken = credentialStore.loadToken(for: record.id) != nil
+            return ManagedDevice(
+                id: record.id,
+                name: record.name,
+                origin: record.origin,
+                kind: DeviceKind(rawValue: record.kindRawValue) ?? .laptop,
+                status: hasToken ? .offline : .unauthorized
+            )
+        }
+        if let savedID = registry.selectedDeviceID,
+           self.devices.contains(where: { $0.id == savedID })
+        {
+            self.selectedDeviceID = savedID
+        } else {
+            self.selectedDeviceID = self.devices.first?.id
+        }
+    }
+
+    init(
+        devices: [ManagedDevice],
+        selectedDeviceID: UUID? = nil,
+        credentialStore: DeviceCredentialStoring = InMemoryDeviceCredentialStore()
+    ) {
+        self.credentialStore = credentialStore
         self.devices = devices
         if let selectedDeviceID, devices.contains(where: { $0.id == selectedDeviceID }) {
             self.selectedDeviceID = selectedDeviceID
         } else {
             self.selectedDeviceID = devices.first?.id
         }
+    }
+
+    var hasPairedDevices: Bool {
+        !devices.isEmpty
     }
 
     var selectedDevice: ManagedDevice? {
@@ -75,20 +117,83 @@ final class DeviceStore {
         return devices.first
     }
 
+    func token(for deviceID: UUID) -> String? {
+        credentialStore.loadToken(for: deviceID)
+    }
+
     func selectDevice(_ id: UUID) {
         guard devices.contains(where: { $0.id == id }) else { return }
         selectedDeviceID = id
+        persistRegistry()
+    }
+
+    func setStatus(_ status: DeviceConnectionStatus, for deviceID: UUID) {
+        guard let index = devices.firstIndex(where: { $0.id == deviceID }) else { return }
+        if devices[index].status != status {
+            devices[index].status = status
+        }
     }
 
     @discardableResult
-    func addDevice(from pairingCode: SpiritPairingCode) -> ManagedDevice {
+    func savePairedDevice(from pairingCode: SpiritPairingCode) throws -> ManagedDevice {
+        let normalizedOrigin = Self.normalizedOriginString(pairingCode.origin)
+        if let existingIndex = devices.firstIndex(where: {
+            $0.origin.map(Self.normalizedOriginString) == normalizedOrigin
+        }) {
+            let existingID = devices[existingIndex].id
+            try credentialStore.saveToken(pairingCode.token, for: existingID)
+            devices[existingIndex].status = .online
+            selectedDeviceID = existingID
+            persistRegistry()
+            return devices[existingIndex]
+        }
+
         let baseName = Self.displayName(for: pairingCode.origin)
         let existingNames = Set(devices.map(\.name))
         let uniqueName = Self.uniqueDisplayName(startingWith: baseName, existingNames: existingNames)
-        let device = ManagedDevice(name: uniqueName, kind: .laptop, status: .online)
+        let device = ManagedDevice(
+            name: uniqueName,
+            origin: pairingCode.origin,
+            kind: .laptop,
+            status: .online
+        )
+        try credentialStore.saveToken(pairingCode.token, for: device.id)
         devices.append(device)
         selectedDeviceID = device.id
+        persistRegistry()
         return device
+    }
+
+    func removeDevice(_ id: UUID) {
+        guard devices.contains(where: { $0.id == id }) else { return }
+        credentialStore.deleteToken(for: id)
+        devices.removeAll { $0.id == id }
+        if selectedDeviceID == id {
+            selectedDeviceID = devices.first?.id
+        }
+        persistRegistry()
+    }
+
+    private func persistRegistry() {
+        let records = devices.map { device in
+            PersistedDeviceRecord(
+                id: device.id,
+                name: device.name,
+                originURLString: device.origin?.absoluteString ?? "",
+                kindRawValue: device.kind.rawValue
+            )
+        }
+        try? credentialStore.saveRegistry(
+            PersistedDeviceRegistry(devices: records, selectedDeviceID: selectedDeviceID)
+        )
+    }
+
+    private static func normalizedOriginString(_ url: URL) -> String {
+        var normalized = url.absoluteString.lowercased()
+        while normalized.hasSuffix("/") {
+            normalized.removeLast()
+        }
+        return normalized
     }
 
     private static func displayName(for origin: URL) -> String {
@@ -116,27 +221,5 @@ final class DeviceStore {
             suffix += 1
         }
         return "\(baseName) (\(suffix))"
-    }
-
-    static func previewSample() -> DeviceStore {
-        let primary = ManagedDevice(
-            id: UUID(uuidString: "11111111-1111-1111-1111-111111111101")!,
-            name: "MacBook Pro",
-            kind: .laptop,
-            status: .online
-        )
-        let studio = ManagedDevice(
-            id: UUID(uuidString: "11111111-1111-1111-1111-111111111102")!,
-            name: "Mac Studio",
-            kind: .desktop,
-            status: .online
-        )
-        let mini = ManagedDevice(
-            id: UUID(uuidString: "11111111-1111-1111-1111-111111111103")!,
-            name: "Mac mini",
-            kind: .macMini,
-            status: .online
-        )
-        return DeviceStore(devices: [primary, studio, mini], selectedDeviceID: primary.id)
     }
 }
