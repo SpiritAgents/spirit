@@ -7,14 +7,102 @@ use ratatui::{
     style::{Color, Modifier, Style},
     text::Span,
 };
-use std::{cell::RefCell, collections::HashMap};
+use std::{
+    cell::RefCell,
+    collections::{HashMap, hash_map::DefaultHasher},
+    hash::{Hash, Hasher},
+    sync::Arc,
+};
 use unicode_width::UnicodeWidthStr;
 
 use super::theme::conversation_body_text_style;
 
+const MARKDOWN_CACHE_CAPACITY: usize = 1024;
+const MARKDOWN_CACHE_EVICT_TARGET: usize = 768;
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+struct MarkdownCacheKey {
+    text_hash: u64,
+    text: String,
+    fg: Option<Color>,
+    add_modifier: Modifier,
+}
+
+impl MarkdownCacheKey {
+    fn new(text: &str, body_style: Style) -> Self {
+        let mut hasher = DefaultHasher::new();
+        text.hash(&mut hasher);
+        Self {
+            text_hash: hasher.finish(),
+            text: text.to_string(),
+            fg: body_style.fg,
+            add_modifier: body_style.add_modifier,
+        }
+    }
+}
+
+type CachedMarkdownLines = Arc<Vec<Vec<Span<'static>>>>;
+
+struct MarkdownLruCache {
+    entries: HashMap<MarkdownCacheKey, (u64, CachedMarkdownLines)>,
+    clock: u64,
+    #[cfg(test)]
+    parse_count: usize,
+}
+
+impl MarkdownLruCache {
+    fn new() -> Self {
+        Self {
+            entries: HashMap::with_capacity(256),
+            clock: 0,
+            #[cfg(test)]
+            parse_count: 0,
+        }
+    }
+
+    fn next_tick(&mut self) -> u64 {
+        self.clock = self.clock.wrapping_add(1);
+        self.clock
+    }
+
+    fn get(&mut self, key: &MarkdownCacheKey) -> Option<Arc<Vec<Vec<Span<'static>>>>> {
+        let tick = self.next_tick();
+        if let Some((last_used, value)) = self.entries.get_mut(key) {
+            *last_used = tick;
+            return Some(Arc::clone(value));
+        }
+        None
+    }
+
+    fn insert(&mut self, key: MarkdownCacheKey, value: Arc<Vec<Vec<Span<'static>>>>) {
+        if self.entries.len() >= MARKDOWN_CACHE_CAPACITY {
+            self.evict_lru();
+        }
+        let tick = self.next_tick();
+        self.entries.insert(key, (tick, value));
+    }
+
+    /// Evicts the least-recently-used 25% of entries without clearing hot blocks.
+    fn evict_lru(&mut self) {
+        if self.entries.len() <= MARKDOWN_CACHE_EVICT_TARGET {
+            return;
+        }
+        let mut timestamps: Vec<u64> = self.entries.values().map(|(ts, _)| *ts).collect();
+        let remove_count = self
+            .entries
+            .len()
+            .saturating_sub(MARKDOWN_CACHE_EVICT_TARGET);
+        if remove_count == 0 || remove_count >= timestamps.len() {
+            return;
+        }
+        let (_, threshold, _) = timestamps.select_nth_unstable(remove_count);
+        let cutoff = *threshold;
+        self.entries.retain(|_, (ts, _)| *ts > cutoff);
+    }
+}
+
 thread_local! {
-    static MARKDOWN_CACHE: RefCell<HashMap<String, Vec<Vec<Span<'static>>>>> =
-        RefCell::new(HashMap::new());
+    static MARKDOWN_CACHE: RefCell<MarkdownLruCache> = RefCell::new(MarkdownLruCache::new());
 }
 
 pub(in crate::ui) fn markdown_lines(text: &str) -> Vec<Vec<Span<'static>>> {
@@ -25,33 +113,186 @@ pub(in crate::ui) fn markdown_lines_with_style(
     text: &str,
     body_style: Style,
 ) -> Vec<Vec<Span<'static>>> {
-    let cache_key = markdown_cache_key(text, body_style);
+    if text.is_empty() {
+        return vec![vec![]];
+    }
+
+    // Documents containing link reference definitions (e.g. `[id]: https://...`) have cross-block
+    // resolution semantics; cache them whole rather than splitting into blocks.
+    if contains_link_reference_definition(text) {
+        return parse_or_get_cached_block(text, body_style).as_ref().clone();
+    }
+
+    let blocks = split_markdown_blocks(text);
+    if blocks.len() <= 1 {
+        let slice = blocks.first().copied().unwrap_or(text);
+        return parse_or_get_cached_block(slice, body_style)
+            .as_ref()
+            .clone();
+    }
+
+    let mut out = Vec::new();
+    for block in blocks {
+        let rendered = parse_or_get_cached_block(block, body_style);
+        // An empty single-line sentinel from a whitespace-only block shouldn't add spurious rows.
+        if rendered.len() == 1 && rendered[0].is_empty() {
+            continue;
+        }
+        out.extend(rendered.iter().cloned());
+    }
+    if out.is_empty() { vec![vec![]] } else { out }
+}
+
+fn parse_or_get_cached_block(text: &str, body_style: Style) -> Arc<Vec<Vec<Span<'static>>>> {
+    let key = MarkdownCacheKey::new(text, body_style);
     MARKDOWN_CACHE.with(|cache| {
         let mut cache = cache.borrow_mut();
-        if let Some(hit) = cache.get(&cache_key) {
-            return hit.clone();
+        if let Some(hit) = cache.get(&key) {
+            return hit;
         }
 
-        let arena = Arena::new();
-        let root = parse_document(&arena, text, &markdown_options());
-
-        let mut builder = MdBuilder::new();
-        render_markdown_node(root, &mut builder, body_style, 0, false);
-        let parsed = builder.into_lines();
-
-        if cache.len() > 512 {
-            cache.clear();
+        let parsed = Arc::new(parse_markdown_uncached(text, body_style));
+        #[cfg(test)]
+        {
+            cache.parse_count += 1;
         }
-        cache.insert(cache_key, parsed.clone());
+        cache.insert(key, Arc::clone(&parsed));
         parsed
     })
 }
 
-fn markdown_cache_key(text: &str, body_style: Style) -> String {
-    format!(
-        "{text}\u{1f}fg={:?};mod={:?}",
-        body_style.fg, body_style.add_modifier
-    )
+fn parse_markdown_uncached(text: &str, body_style: Style) -> Vec<Vec<Span<'static>>> {
+    let arena = Arena::new();
+    let root = parse_document(&arena, text, &markdown_options());
+
+    let mut builder = MdBuilder::new();
+    render_markdown_node(root, &mut builder, body_style, 0, false);
+    builder.into_lines()
+}
+
+fn contains_link_reference_definition(text: &str) -> bool {
+    for line in text.lines() {
+        let trimmed = line.trim_start();
+        if let Some(rest) = trimmed.strip_prefix('[')
+            && let Some(close_idx) = rest.find("]:")
+            && close_idx > 0
+            && !rest[..close_idx].contains('[')
+        {
+            return true;
+        }
+    }
+    false
+}
+
+fn fence_marker(line: &str) -> Option<(u8, usize)> {
+    let trimmed = line.trim_start();
+    let leading_spaces = line.len().saturating_sub(trimmed.len());
+    if leading_spaces > 3 {
+        return None;
+    }
+    let first = *trimmed.as_bytes().first()?;
+    if first != b'`' && first != b'~' {
+        return None;
+    }
+    let count = trimmed.bytes().take_while(|&b| b == first).count();
+    if count < 3 {
+        return None;
+    }
+    Some((first, count))
+}
+
+fn is_closing_fence(line: &str, open_char: u8, open_len: usize) -> bool {
+    let trimmed = line.trim_start();
+    let leading_spaces = line.len().saturating_sub(trimmed.len());
+    if leading_spaces > 3 {
+        return false;
+    }
+    let count = trimmed.bytes().take_while(|&b| b == open_char).count();
+    count >= open_len && trimmed[count..].trim().is_empty()
+}
+
+fn is_ordered_list_item(line: &str) -> bool {
+    let trimmed = line.trim_start();
+    let digits = trimmed.bytes().take_while(|b| b.is_ascii_digit()).count();
+    if digits == 0 || digits > 9 {
+        return false;
+    }
+    let after = &trimmed.as_bytes()[digits..];
+    matches!(after.first(), Some(b'.' | b')'))
+        && after
+            .get(1)
+            .is_none_or(|b| *b == b' ' || *b == b'\t' || *b == b'\r' || *b == b'\n')
+}
+
+fn is_indented_continuation(line: &str) -> bool {
+    line.starts_with("  ") || line.starts_with('\t')
+}
+
+/// Splits Markdown text into independent top-level blocks separated by blank lines outside
+/// fenced code blocks, preserving loose ordered lists and indented continuations within a block.
+fn split_markdown_blocks(text: &str) -> Vec<&str> {
+    let mut blocks = Vec::new();
+    let mut block_start: Option<usize> = None;
+    let mut block_end: usize = 0;
+    let mut active_fence: Option<(u8, usize)> = None;
+    let mut block_has_ordered_list = false;
+    let mut saw_blank_since_content = false;
+
+    let mut offset = 0usize;
+    for raw_line in text.split_inclusive('\n') {
+        let line_len = raw_line.len();
+        let line = raw_line.trim_end_matches(['\r', '\n']);
+
+        if let Some((fence_char, fence_len)) = active_fence {
+            block_end = offset + line_len;
+            if is_closing_fence(line, fence_char, fence_len) {
+                active_fence = None;
+            }
+            offset += line_len;
+            continue;
+        }
+
+        if line.trim().is_empty() {
+            if block_start.is_some() {
+                saw_blank_since_content = true;
+            }
+            offset += line_len;
+            continue;
+        }
+
+        if saw_blank_since_content {
+            let keep_in_same_block = (block_has_ordered_list && is_ordered_list_item(line))
+                || is_indented_continuation(line);
+            if !keep_in_same_block {
+                if let Some(start) = block_start.take() {
+                    blocks.push(&text[start..block_end]);
+                }
+                block_has_ordered_list = false;
+            }
+            saw_blank_since_content = false;
+        }
+
+        if block_start.is_none() {
+            block_start = Some(offset);
+        }
+        if is_ordered_list_item(line) {
+            block_has_ordered_list = true;
+        }
+        if let Some((fence_char, fence_len)) = fence_marker(line) {
+            let after_fence = &line.trim_start()[fence_len..];
+            // CommonMark: backtick info strings cannot contain backticks.
+            if fence_char != b'`' || !after_fence.contains('`') {
+                active_fence = Some((fence_char, fence_len));
+            }
+        }
+        block_end = offset + line_len;
+        offset += line_len;
+    }
+
+    if let Some(start) = block_start {
+        blocks.push(&text[start..block_end]);
+    }
+    blocks
 }
 
 fn markdown_options() -> Options<'static> {
@@ -369,7 +610,10 @@ impl MdBuilder {
 
 #[cfg(test)]
 mod markdown_table_tests {
-    use super::markdown_lines;
+    use super::{
+        MARKDOWN_CACHE, MARKDOWN_CACHE_CAPACITY, conversation_body_text_style, markdown_lines,
+        markdown_lines_with_style, parse_markdown_uncached, split_markdown_blocks,
+    };
 
     #[test]
     fn pipe_rows_without_separator_stay_plain_text() {
@@ -387,5 +631,100 @@ mod markdown_table_tests {
             !rendered.iter().any(|line| line.contains('┌')),
             "rows without GFM separator should not become bordered tables: {rendered:?}"
         );
+    }
+
+    #[test]
+    fn block_cached_render_matches_whole_document_parse() {
+        let doc = "# Title\n\n\
+First **bold** paragraph with `inline` code.\n\n\
+```rust\nfn main() {\n\n    println!(\"blank inside fence\");\n}\n```\n\n\
+1. First ordered item\n\n\
+2. Second ordered item\n\n\
+- Bullet A\n\
+- Bullet B\n\n\
+| Col 1 | Col 2 |\n\
+| --- | --- |\n\
+| A | B |\n\n\
+Final paragraph with [link](https://example.com) and ~~strike~~.";
+
+        let style = conversation_body_text_style();
+        let expected = parse_markdown_uncached(doc, style);
+        let actual = markdown_lines_with_style(doc, style);
+        assert_eq!(actual, expected);
+    }
+
+    #[test]
+    fn reference_links_match_whole_document_parse() {
+        let doc = "See [docs][ref-1] for details.\n\n[ref-1]: https://example.com/docs";
+        let style = conversation_body_text_style();
+        assert_eq!(
+            markdown_lines_with_style(doc, style),
+            parse_markdown_uncached(doc, style)
+        );
+    }
+
+    #[test]
+    fn streaming_tail_reuses_settled_blocks_without_reparsing() {
+        MARKDOWN_CACHE.with(|c| {
+            let mut cache = c.borrow_mut();
+            cache.entries.clear();
+            cache.parse_count = 0;
+        });
+
+        let style = conversation_body_text_style();
+        let settled = "# Heading\n\nFirst settled paragraph.\n\n```rust\nlet x = 1;\n```\n\n";
+        let first = format!("{settled}Streaming token 1");
+        let _ = markdown_lines_with_style(&first, style);
+        let after_first = MARKDOWN_CACHE.with(|c| c.borrow().parse_count);
+        assert_eq!(after_first, 4, "3 settled blocks + 1 tail block");
+
+        for i in 2..=10 {
+            let next = format!("{settled}Streaming token 1..{i}");
+            let _ = markdown_lines_with_style(&next, style);
+        }
+        let after_stream = MARKDOWN_CACHE.with(|c| c.borrow().parse_count);
+        assert_eq!(
+            after_stream,
+            after_first + 9,
+            "only the active tail block should be parsed per streaming delta"
+        );
+    }
+
+    #[test]
+    fn lru_eviction_preserves_hot_entries_instead_of_clearing_all() {
+        MARKDOWN_CACHE.with(|c| {
+            let mut cache = c.borrow_mut();
+            cache.entries.clear();
+            cache.parse_count = 0;
+        });
+        let style = conversation_body_text_style();
+        let hot = "hot paragraph reused often";
+        let _ = markdown_lines_with_style(hot, style);
+
+        for i in 0..(MARKDOWN_CACHE_CAPACITY + 10) {
+            if i % 100 == 0 {
+                // Keep `hot` recently accessed.
+                let _ = markdown_lines_with_style(hot, style);
+            }
+            let _ = markdown_lines_with_style(&format!("cold block {i}"), style);
+        }
+
+        let before_recheck = MARKDOWN_CACHE.with(|c| c.borrow().parse_count);
+        let _ = markdown_lines_with_style(hot, style);
+        let after_recheck = MARKDOWN_CACHE.with(|c| c.borrow().parse_count);
+        assert_eq!(
+            before_recheck, after_recheck,
+            "hot entry should survive LRU eviction"
+        );
+        let len = MARKDOWN_CACHE.with(|c| c.borrow().entries.len());
+        assert!(len > 500 && len <= MARKDOWN_CACHE_CAPACITY);
+    }
+
+    #[test]
+    fn split_markdown_blocks_keeps_blank_lines_inside_fences() {
+        let doc = "Intro\n\n```\nline 1\n\nline 2\n```\n\nOutro";
+        let blocks = split_markdown_blocks(doc);
+        assert_eq!(blocks.len(), 3);
+        assert!(blocks[1].contains("line 1\n\nline 2"));
     }
 }

@@ -72,7 +72,7 @@ pub(in crate::ui) fn draw_inline_picker(
     frame.render_widget(picker_widget, inline_picker_area(area));
 }
 
-pub(in crate::ui) fn suggestions_use_inline_picker(app: &TuiViewModel) -> bool {
+pub(in crate::ui) fn suggestions_use_inline_picker(app: &TuiViewModel<'_>) -> bool {
     matches!(
         app.input_suggestion_kind,
         Some(InputSuggestionKind::Slash | InputSuggestionKind::FileReference)
@@ -84,7 +84,7 @@ fn inline_suggestion_detail_line(detail: String) -> String {
 }
 
 pub(in crate::ui) fn build_suggestion_lines(
-    app: &TuiViewModel,
+    app: &TuiViewModel<'_>,
     max_items: usize,
     max_width: usize,
 ) -> Vec<Line<'static>> {
@@ -211,7 +211,7 @@ pub(in crate::ui) fn build_suggestion_lines(
 }
 
 pub(in crate::ui) fn build_file_reference_suggestion_lines(
-    app: &TuiViewModel,
+    app: &TuiViewModel<'_>,
     max_items: usize,
     default_style: Style,
     selected_style: Style,
@@ -244,7 +244,7 @@ pub(in crate::ui) fn build_file_reference_suggestion_lines(
     lines
 }
 
-pub(in crate::ui) fn input_suggestion_title(app: &TuiViewModel) -> String {
+pub(in crate::ui) fn input_suggestion_title(app: &TuiViewModel<'_>) -> String {
     match app.input_suggestion_kind {
         Some(InputSuggestionKind::Slash) => t!("ui.suggestion.title.slash").into_owned(),
         Some(InputSuggestionKind::FileReference) => {
@@ -447,7 +447,7 @@ pub(in crate::ui) fn suggestion_usage_lines(suggestion: &InputSuggestion) -> Vec
 }
 
 pub(in crate::ui) fn build_model_picker_lines(
-    app: &TuiViewModel,
+    app: &TuiViewModel<'_>,
     max_items: usize,
 ) -> Vec<Line<'static>> {
     let models = &app.model_picker_items;
@@ -524,7 +524,7 @@ pub(in crate::ui) fn build_model_picker_lines(
 }
 
 pub(in crate::ui) fn build_thread_picker_lines(
-    app: &TuiViewModel,
+    app: &TuiViewModel<'_>,
     max_items: usize,
 ) -> Vec<Line<'static>> {
     if app.thread_picker_sessions.is_empty() {
@@ -566,7 +566,7 @@ pub(in crate::ui) fn build_thread_picker_lines(
 }
 
 pub(in crate::ui) fn build_subagent_picker_lines(
-    app: &TuiViewModel,
+    app: &TuiViewModel<'_>,
     max_items: usize,
 ) -> Vec<Line<'static>> {
     if app.subagent_sessions.is_empty() {
@@ -634,7 +634,7 @@ pub(crate) fn input_mode_label(mode: crate::view::MainInputMode) -> String {
 }
 
 pub(in crate::ui) fn build_approval_picker_lines(
-    app: &TuiViewModel,
+    app: &TuiViewModel<'_>,
     max_items: usize,
 ) -> Vec<Line<'static>> {
     const OPTIONS: [&str; 2] = ["default", "bypass-approval"];
@@ -658,7 +658,7 @@ pub(in crate::ui) fn build_approval_picker_lines(
 }
 
 pub(in crate::ui) fn build_tui_picker_lines(
-    app: &TuiViewModel,
+    app: &TuiViewModel<'_>,
     max_items: usize,
 ) -> Vec<Line<'static>> {
     const OPTIONS: [&str; 2] = [
@@ -683,7 +683,7 @@ pub(in crate::ui) fn build_tui_picker_lines(
 }
 
 pub(in crate::ui) fn build_mode_picker_lines(
-    app: &TuiViewModel,
+    app: &TuiViewModel<'_>,
     max_items: usize,
 ) -> Vec<Line<'static>> {
     let options = crate::view::MainInputMode::ALL;
@@ -712,7 +712,7 @@ pub(in crate::ui) fn build_mode_picker_lines(
 }
 
 pub(in crate::ui) fn build_language_picker_lines(
-    app: &TuiViewModel,
+    app: &TuiViewModel<'_>,
     max_items: usize,
 ) -> Vec<Line<'static>> {
     let locales = crate::locale::supported_ui_locales();
@@ -745,7 +745,7 @@ pub(in crate::ui) fn build_language_picker_lines(
 }
 
 pub(in crate::ui) fn build_image_picker_lines(
-    app: &TuiViewModel,
+    app: &TuiViewModel<'_>,
     max_items: usize,
 ) -> Vec<Line<'static>> {
     if app.image_picker_files.is_empty() {

@@ -15,10 +15,12 @@ use spirit::{
     McpCommand, ModelAddCommand, ModelCommand, PermissionCommand, SessionCommand, TuiShell,
     bootstrap_config, handle_config_cli, handle_extension_cli, handle_hooks_cli, handle_mcp_cli,
     handle_model_cli, handle_permissions_cli, handle_session_cli, logging, print_skills_stub,
-    resolve_session_tui_mode, run_headless_prompt, run_serve, tui, ui,
+    resolve_session_tui_mode, run_headless_prompt, run_serve, tui,
 };
 
 const MAX_EVENT_BATCH_PER_TICK: usize = 2048;
+const ACTIVE_POLL_INTERVAL: Duration = Duration::from_millis(16);
+const IDLE_POLL_INTERVAL: Duration = Duration::from_millis(50);
 const IMPLICIT_PASTE_MAX_GAP: Duration = Duration::from_millis(180);
 const EXPLICIT_PASTE_REPLAY_MAX_GAP: Duration = Duration::from_millis(750);
 const MAX_RECENT_BURST_CHARS: usize = 4096;
@@ -577,7 +579,7 @@ fn apply_session_tui_switch(
     }
     if viewport.inline {
         // Push uncommitted live lines into the system scrollback before erasing the chrome, so the conversation does not live only in the viewport about to be cleared.
-        shell.sync_inline_scrollback(terminal)?;
+        let _ = shell.sync_inline_scrollback(terminal)?;
     }
     guard.teardown_viewport(terminal, viewport.inline, viewport.last_viewport)?;
     *terminal = guard.create_viewport_terminal(next_inline)?;
@@ -632,51 +634,75 @@ fn run_shell(
         guard.enable_mouse_capture(terminal.backend_mut())?;
     }
 
+    let mut dirty = true;
+
     while !shell.should_quit() && !guard.termination_requested() {
         if let Some(next) = shell.take_pending_tui_mode() {
             apply_session_tui_switch(terminal, guard, shell, &mut viewport, &next)?;
+            dirty = true;
         }
-        shell.poll_runtime();
-        shell.handle_stream_stall_timeout();
-        shell.tick();
-        if viewport.inline {
-            if let Ok(size) = terminal.size() {
-                let needed = shell.inline_needed_viewport_height(size.width, size.height);
-                let origin_y = if viewport.last_viewport.height > 0 {
-                    viewport.last_viewport.y
-                } else {
-                    crossterm::cursor::position().map(|(_, y)| y).unwrap_or(0)
-                };
-                let width_shrunk =
-                    viewport.last_viewport.width > 0 && size.width < viewport.last_viewport.width;
-                if width_shrunk {
-                    terminal.recreate_inline_at_row(origin_y, needed)?;
-                    viewport.height = needed;
-                } else if needed != viewport.height {
-                    terminal.set_inline_height(origin_y, viewport.height, needed)?;
-                    viewport.height = needed;
+        if shell.poll_runtime() {
+            dirty = true;
+        }
+        if shell.handle_stream_stall_timeout() {
+            dirty = true;
+        }
+        if shell.tick() {
+            dirty = true;
+        }
+
+        if dirty {
+            if viewport.inline {
+                if let Ok(size) = terminal.size() {
+                    let needed = shell.inline_needed_viewport_height(size.width, size.height);
+                    let target_height = tui::next_inline_viewport_height(
+                        viewport.height,
+                        needed,
+                        size.height,
+                        shell.is_pending_response_active(),
+                    );
+                    let origin_y = if viewport.last_viewport.height > 0 {
+                        viewport.last_viewport.y
+                    } else {
+                        crossterm::cursor::position().map(|(_, y)| y).unwrap_or(0)
+                    };
+                    let width_shrunk = viewport.last_viewport.width > 0
+                        && size.width < viewport.last_viewport.width;
+                    if width_shrunk {
+                        terminal.recreate_inline_at_row(origin_y, target_height)?;
+                        viewport.height = target_height;
+                    } else if target_height != viewport.height {
+                        terminal.set_inline_height(origin_y, viewport.height, target_height)?;
+                        viewport.height = target_height;
+                    }
                 }
             }
-        }
-        shell.sync_inline_scrollback(terminal)?;
-        let completed = terminal.draw(|frame| {
-            shell.sync_remote_control_confirmation();
-            let app = shell.view_model();
-            let feedback = ui::draw_ui(frame, &app, shell.ui_runtime_state_mut());
-            if let Some(bottom) = feedback.inline_content_bottom {
-                viewport.last_content_bottom = bottom;
+            let scrollback_committed = shell.sync_inline_scrollback(terminal)?;
+            let completed = terminal.draw(|frame| {
+                let feedback = shell.draw(frame);
+                if let Some(bottom) = feedback.inline_content_bottom {
+                    viewport.last_content_bottom = bottom;
+                }
+                shell.apply_render_feedback(feedback);
+            })?;
+            if viewport.inline {
+                viewport.last_viewport = completed.buffer.area;
             }
-            shell.apply_render_feedback(feedback);
-        })?;
-        if viewport.inline {
-            viewport.last_viewport = completed.buffer.area;
+            dirty = scrollback_committed;
         }
 
         if guard.termination_requested() {
             break;
         }
 
-        let has_event = match event::poll(Duration::from_millis(100)) {
+        let poll_timeout = if shell.has_pending_runtime_activity() || dirty {
+            Duration::ZERO
+        } else if shell.needs_active_polling() {
+            ACTIVE_POLL_INTERVAL
+        } else {
+            IDLE_POLL_INTERVAL
+        };
+        let has_event = match event::poll(poll_timeout) {
             Ok(ready) => ready,
             Err(err) if err.kind() == io::ErrorKind::Interrupted => {
                 if guard.termination_requested() {
@@ -715,6 +741,7 @@ fn run_shell(
         }
 
         process_event_batch(shell, events, &mut paste_tracker);
+        dirty = true;
     }
 
     if viewport.inline {
@@ -1225,8 +1252,7 @@ fn process_key_event(
         return;
     }
 
-    let suggestion_mode =
-        shell.is_input_suggestion_active() && !shell.view_model().slash_suggestions.is_empty();
+    let suggestion_mode = shell.is_input_suggestion_active() && shell.has_slash_suggestions();
     let should_insert_newline =
         matches!(key.code, KeyCode::Enter) && enter_should_insert_newline(key.modifiers);
     maybe_log_key_event(&key, should_insert_newline);
@@ -1307,8 +1333,7 @@ fn process_key_event(
         KeyCode::Enter if suggestion_mode => shell.apply_selected_suggestion(),
         KeyCode::Enter
             if shell.is_file_reference_mode_active()
-                && (shell.view_model().input_suggestion_loading
-                    || !shell.view_model().slash_suggestions.is_empty()) =>
+                && (shell.is_input_suggestion_loading() || shell.has_slash_suggestions()) =>
         {
             shell.confirm_selected_file_reference();
         }
@@ -1822,7 +1847,7 @@ fn maybe_log_event_batch(shell: &TuiShell, events: &[Event]) {
         char_keys,
         enter_keys,
         paste_events,
-        shell.view_model().pending_response_active,
+        shell.is_pending_response_active(),
         shell.is_bottom_form_active()
     ));
 }

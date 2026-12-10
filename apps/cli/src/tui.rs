@@ -7,7 +7,7 @@ use std::{
     path::Path,
     process::Command,
     sync::Arc,
-    time::{Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use crate::{
@@ -65,7 +65,10 @@ mod subagent;
 mod terminal_guard;
 mod workspace_trust;
 
-pub use inline::{INLINE_BOOTSTRAP_HEIGHT, InlineBackend, InlineRecreate, leave_inline_prompt};
+pub use inline::{
+    INLINE_BOOTSTRAP_HEIGHT, InlineBackend, InlineRecreate, leave_inline_prompt,
+    next_inline_viewport_height,
+};
 pub use terminal_guard::TerminalGuard;
 
 use conversation::ConversationUiState;
@@ -87,7 +90,10 @@ pub struct TuiShell {
     show_aux_details: bool,
     pending_assistant_msg_index: Option<usize>,
     thinking_spinner_index: u8,
+    last_spinner_tick: Instant,
     move_background_hint: MoveBackgroundHintState,
+    last_move_bg_hint_visible: bool,
+    last_plan_metadata_poll: Instant,
     last_completed_assistant_msg_index: Option<usize>,
     last_mcp_status_revision: u64,
     slash: slash::SlashState,
@@ -200,7 +206,10 @@ impl TuiShell {
             show_aux_details: true,
             pending_assistant_msg_index: None,
             thinking_spinner_index: 0,
+            last_spinner_tick: Instant::now(),
             move_background_hint: MoveBackgroundHintState::default(),
+            last_move_bg_hint_visible: false,
+            last_plan_metadata_poll: Instant::now(),
             last_completed_assistant_msg_index: None,
             last_mcp_status_revision: initial_mcp_status.revision,
             slash: slash::SlashState::new(),
@@ -402,40 +411,103 @@ impl TuiShell {
         }
     }
 
-    pub fn poll_runtime(&mut self) {
-        self.runtime.poll();
-        self.apply_runtime_events();
-        self.poll_pending_provider_auth();
-        self.sync_workspace_capability_trust_prompt();
-        self.sync_mcp_status();
-        self.refresh_active_subagent_view();
-        self.refresh_plan_metadata_from_disk();
+    pub fn has_pending_runtime_activity(&self) -> bool {
+        self.runtime.has_pending_activity()
+    }
+
+    pub fn needs_active_polling(&self) -> bool {
+        self.runtime.is_busy()
+            || self.runtime.has_pending_manual_tool_command()
+            || self.file_reference_index_loading
+            || self.has_pending_provider_auth()
+            || self.subagent.view.is_some()
+            || self.interrupt_escape_armed_at.is_some()
+    }
+
+    pub fn poll_runtime(&mut self) -> bool {
+        let mut changed = self.runtime.poll();
+        if self.apply_runtime_events() {
+            changed = true;
+        }
+        if self.poll_pending_provider_auth() {
+            changed = true;
+        }
+        if self.sync_workspace_capability_trust_prompt() {
+            changed = true;
+        }
+        if self.sync_mcp_status() {
+            changed = true;
+        }
+        if self.sync_remote_control_confirmation() {
+            changed = true;
+        }
+        if self.subagent.view.is_some()
+            && (changed || self.runtime.is_busy())
+            && self.refresh_active_subagent_view()
+        {
+            changed = true;
+        }
+        let should_poll_plan = changed
+            || (self.agent_mode() == "plan"
+                && self.last_plan_metadata_poll.elapsed() >= Duration::from_secs(1));
+        if should_poll_plan {
+            self.last_plan_metadata_poll = Instant::now();
+            if self.refresh_plan_metadata_from_disk() {
+                changed = true;
+            }
+        }
         if self.file_reference_index_loading && self.current_file_reference_query().is_some() {
             self.refresh_suggestions();
+            changed = true;
         }
-        if !self.can_interrupt_current_turn() {
+        if !self.can_interrupt_current_turn() && self.interrupt_escape_armed_at.is_some() {
             self.clear_interrupt_escape_arm();
+            changed = true;
         }
+        changed
     }
 
-    pub fn handle_stream_stall_timeout(&mut self) {
-        self.runtime.handle_stream_stall_timeout();
-        self.apply_runtime_events();
-        self.sync_workspace_capability_trust_prompt();
-        self.sync_mcp_status();
-        if !self.can_interrupt_current_turn() {
-            self.clear_interrupt_escape_arm();
+    pub fn handle_stream_stall_timeout(&mut self) -> bool {
+        if !self.runtime.is_busy() && !self.runtime.has_pending_activity() {
+            return false;
         }
+        let mut changed = self.runtime.handle_stream_stall_timeout();
+        if self.apply_runtime_events() {
+            changed = true;
+        }
+        if self.sync_workspace_capability_trust_prompt() {
+            changed = true;
+        }
+        if self.sync_mcp_status() {
+            changed = true;
+        }
+        if !self.can_interrupt_current_turn() && self.interrupt_escape_armed_at.is_some() {
+            self.clear_interrupt_escape_arm();
+            changed = true;
+        }
+        changed
     }
 
-    pub fn tick(&mut self) {
-        self.move_background_hint
-            .sync(&self.messages, Instant::now());
+    pub fn tick(&mut self) -> bool {
+        let now = Instant::now();
+        let mut changed = false;
+        self.move_background_hint.sync(&self.messages, now);
+        let hint_visible = self.move_background_hint.visible(now);
+        if hint_visible != self.last_move_bg_hint_visible {
+            self.last_move_bg_hint_visible = hint_visible;
+            changed = true;
+        }
         if self.runtime.is_busy() {
-            self.thinking_spinner_index = (self.thinking_spinner_index + 1) % 4;
-        } else {
+            if now.duration_since(self.last_spinner_tick) >= Duration::from_millis(100) {
+                self.last_spinner_tick = now;
+                self.thinking_spinner_index = (self.thinking_spinner_index + 1) % 4;
+                changed = true;
+            }
+        } else if self.thinking_spinner_index != 0 {
             self.thinking_spinner_index = 0;
+            changed = true;
         }
+        changed
     }
 
     pub fn should_quit(&self) -> bool {
@@ -764,12 +836,19 @@ impl TuiShell {
         }
     }
 
-    fn apply_runtime_events(&mut self) {
-        runtime_events::apply_runtime_events(self);
-        self.apply_pending_generated_session_title();
-        self.refresh_todo_items();
+    fn apply_runtime_events(&mut self) -> bool {
+        let mut changed = runtime_events::apply_runtime_events(self);
+        if self.apply_pending_generated_session_title() {
+            changed = true;
+        }
+        if changed {
+            self.refresh_todo_items();
+        }
         self.push_timeline_if_due();
-        self.maybe_resync_live_desktop_timeline();
+        if self.maybe_resync_live_desktop_timeline() {
+            changed = true;
+        }
+        changed
     }
 
     /// Stores this client's turns in the session timeline once a turn it
@@ -801,16 +880,18 @@ impl TuiShell {
         }
     }
 
-    fn apply_pending_generated_session_title(&mut self) {
+    fn apply_pending_generated_session_title(&mut self) -> bool {
         let Some(title) = self.runtime.take_pending_session_title() else {
-            return;
+            return false;
         };
         if let Some((display_name, source)) =
             apply_generated_session_title_if_allowed(self.session_title_source.as_deref(), &title)
         {
             self.session_display_name = Some(display_name);
             self.session_title_source = Some(source);
+            return true;
         }
+        false
     }
 
     fn push_session_notice(&mut self, content: String) {
@@ -829,12 +910,12 @@ impl TuiShell {
     /// desktop host. Full-snapshot resync, applied only while idle so in-flight
     /// streaming state (pending message indices, approval cards) is never
     /// clobbered mid-turn; the flag persists until it can be applied.
-    fn maybe_resync_live_desktop_timeline(&mut self) {
+    fn maybe_resync_live_desktop_timeline(&mut self) -> bool {
         if !self.runtime.desktop_timeline_resync_pending() {
-            return;
+            return false;
         }
         if self.runtime.is_busy() {
-            return;
+            return false;
         }
         match self.runtime.fetch_live_desktop_timeline() {
             Ok(Some(snapshots)) => {
@@ -846,15 +927,18 @@ impl TuiShell {
                 self.last_turn_can_continue = can_continue;
                 self.scroll_history_to_bottom();
                 logging::log_event("[tui-timeline] applied live desktop timeline resync");
+                true
             }
             Ok(None) => {
                 self.runtime.clear_desktop_timeline_resync_pending();
+                false
             }
             Err(err) => {
                 self.runtime.clear_desktop_timeline_resync_pending();
                 logging::log_event(&format!(
                     "[tui-timeline] live timeline resync failed: {err:#}"
                 ));
+                false
             }
         }
     }
@@ -1119,16 +1203,17 @@ impl TuiShell {
         self.scroll_history_to_bottom();
     }
 
-    fn refresh_plan_metadata_from_disk(&mut self) {
+    fn refresh_plan_metadata_from_disk(&mut self) -> bool {
         let Ok(next) = self.runtime.load_plan_metadata(self.agent_mode()) else {
-            return;
+            return false;
         };
         if next == self.plan_metadata {
-            return;
+            return false;
         }
 
         self.plan_metadata = next.clone();
         self.runtime.replace_plan_metadata(next);
+        true
     }
 
     fn push_plan_metadata_snapshot(&mut self) {

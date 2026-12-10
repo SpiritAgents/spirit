@@ -56,7 +56,7 @@ pub(in crate::ui) fn deemphasize_pending_style(style: Style, bottom_form_open: b
     }
 }
 
-pub(in crate::ui) fn build_footer_line(app: &TuiViewModel, width: usize) -> Line<'static> {
+pub(in crate::ui) fn build_footer_line(app: &TuiViewModel<'_>, width: usize) -> Line<'static> {
     let footer_style = subtle_aux_text_style();
     let mode_label = match app.input_mode {
         MainInputMode::Agent => t!("ui.footer.mode.agent"),
@@ -186,7 +186,7 @@ pub(in crate::ui) fn build_footer_line(app: &TuiViewModel, width: usize) -> Line
     ])
 }
 
-fn todo_strip_line_count(app: &TuiViewModel) -> usize {
+fn todo_strip_line_count(app: &TuiViewModel<'_>) -> usize {
     match &app.todo_strip {
         None => 0,
         Some(strip) if strip.expanded => strip.items.len().saturating_add(1),
@@ -194,7 +194,7 @@ fn todo_strip_line_count(app: &TuiViewModel) -> usize {
     }
 }
 
-pub(in crate::ui) fn input_block_height(app: &TuiViewModel, max_width: usize) -> u16 {
+pub(in crate::ui) fn input_block_height(app: &TuiViewModel<'_>, max_width: usize) -> u16 {
     let content_lines = todo_strip_line_count(app)
         .saturating_add(pending_input_header_line_count(app))
         .saturating_add(input_visual_line_count(&app.input, max_width))
@@ -202,7 +202,7 @@ pub(in crate::ui) fn input_block_height(app: &TuiViewModel, max_width: usize) ->
     content_lines.saturating_add(2) as u16
 }
 
-pub(in crate::ui) fn input_cursor_position(app: &TuiViewModel, max_width: usize) -> (u16, u16) {
+pub(in crate::ui) fn input_cursor_position(app: &TuiViewModel<'_>, max_width: usize) -> (u16, u16) {
     let prefix: String = app.input.chars().take(app.input_cursor).collect();
     let (row, col) = wrapped_text_cursor_position(&prefix, max_width);
     (
@@ -214,7 +214,7 @@ pub(in crate::ui) fn input_cursor_position(app: &TuiViewModel, max_width: usize)
 }
 
 pub(in crate::ui) fn build_input_lines(
-    app: &TuiViewModel,
+    app: &TuiViewModel<'_>,
     max_width: usize,
     bottom_form_open: bool,
 ) -> Vec<Line<'static>> {
@@ -326,7 +326,7 @@ pub(in crate::ui) fn build_input_lines(
     lines
 }
 
-pub(in crate::ui) fn pending_input_header_line_count(app: &TuiViewModel) -> usize {
+pub(in crate::ui) fn pending_input_header_line_count(app: &TuiViewModel<'_>) -> usize {
     let mut lines = 0;
     if app.pending_subagent_approval.is_some() {
         lines += 2;
@@ -341,7 +341,7 @@ pub(in crate::ui) fn pending_input_header_line_count(app: &TuiViewModel) -> usiz
 }
 
 pub(in crate::ui) fn maybe_log_input_cursor_diagnostics(
-    app: &TuiViewModel,
+    app: &TuiViewModel<'_>,
     max_width: usize,
     input_cursor_row: u16,
     input_cursor_col: u16,

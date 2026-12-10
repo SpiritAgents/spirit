@@ -363,11 +363,19 @@ impl RuntimeHandle {
         self.backend.pending_aux_state()
     }
 
-    pub fn poll(&mut self) {
+    pub fn has_pending_activity(&self) -> bool {
+        self.backend.has_pending_activity()
+    }
+
+    pub fn has_pending_manual_tool_command(&self) -> bool {
+        self.backend.has_pending_manual_tool_command()
+    }
+
+    pub fn poll(&mut self) -> bool {
         self.backend.poll()
     }
 
-    pub fn handle_stream_stall_timeout(&mut self) {
+    pub fn handle_stream_stall_timeout(&mut self) -> bool {
         self.backend.handle_stream_stall_timeout()
     }
 

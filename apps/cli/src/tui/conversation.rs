@@ -1,7 +1,9 @@
+use std::sync::Arc;
+
 use super::TuiShell;
 use crate::{
-    conversation_select::{CellPointer, normalize_selection, selection_plain_text},
-    ui::{ConversationMessageRenderRange, UiRenderFeedback},
+    conversation_select::{CellPointer, normalize_selection},
+    ui::{ConversationMessageRenderRange, PlainHistoryRows, UiRenderFeedback},
     view::ConversationPanelHit,
 };
 
@@ -12,16 +14,16 @@ pub(crate) struct ConversationUiState {
     pub(crate) sel_head: Option<(usize, usize)>,
     dragging: bool,
     panel_hit: Option<ConversationPanelHit>,
-    plain_rows: Vec<String>,
-    message_ranges: Vec<ConversationMessageRenderRange>,
+    plain_rows: PlainHistoryRows,
+    message_ranges: Arc<Vec<ConversationMessageRenderRange>>,
 }
 
 impl ConversationUiState {
     pub(crate) fn note_panel(
         &mut self,
         hit: ConversationPanelHit,
-        plain_rows: Vec<String>,
-        message_ranges: Vec<ConversationMessageRenderRange>,
+        plain_rows: PlainHistoryRows,
+        message_ranges: Arc<Vec<ConversationMessageRenderRange>>,
     ) {
         self.panel_hit = Some(hit);
         self.plain_rows = plain_rows;
@@ -117,7 +119,7 @@ impl ConversationUiState {
             col: b.1,
         };
         let norm = normalize_selection(a, b);
-        let text = selection_plain_text(&self.plain_rows, norm);
+        let text = self.plain_rows.selection_plain_text(norm);
         if text.is_empty() {
             return Ok(());
         }
@@ -150,8 +152,8 @@ impl TuiShell {
     pub fn note_conversation_panel(
         &mut self,
         hit: ConversationPanelHit,
-        plain_rows: Vec<String>,
-        message_ranges: Vec<ConversationMessageRenderRange>,
+        plain_rows: PlainHistoryRows,
+        message_ranges: Arc<Vec<ConversationMessageRenderRange>>,
     ) {
         self.conversation
             .note_panel(hit, plain_rows, message_ranges);
@@ -222,7 +224,11 @@ impl TuiShell {
 #[cfg(test)]
 mod tests {
     use super::ConversationUiState;
-    use crate::{ui::ConversationMessageRenderRange, view::ConversationPanelHit};
+    use crate::{
+        ui::{ConversationMessageRenderRange, PlainHistoryRows},
+        view::ConversationPanelHit,
+    };
+    use std::sync::Arc;
 
     #[test]
     fn rewind_anchor_preserves_selected_row_across_large_message_gaps() {
@@ -239,8 +245,8 @@ mod tests {
                 scroll: 20,
                 total_lines: 100,
             },
-            Vec::new(),
-            vec![
+            PlainHistoryRows::default(),
+            Arc::new(vec![
                 ConversationMessageRenderRange {
                     message_id: 2,
                     start_line: 25,
@@ -251,7 +257,7 @@ mod tests {
                     start_line: 60,
                     end_line: 60,
                 },
-            ],
+            ]),
         );
 
         state.anchor_rewind_message_to_current_row(2, 4);

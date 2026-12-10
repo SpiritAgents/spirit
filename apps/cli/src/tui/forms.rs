@@ -433,12 +433,12 @@ impl TuiShell {
         }
     }
 
-    pub fn sync_remote_control_confirmation(&mut self) {
+    pub fn sync_remote_control_confirmation(&mut self) -> bool {
         let Some(request) = self.runtime.take_remote_control_confirmation() else {
-            return;
+            return false;
         };
         let Some(form) = self.forms.active.as_mut() else {
-            return;
+            return false;
         };
         let matches_pairing = matches!(
             &form.kind,
@@ -447,7 +447,9 @@ impl TuiShell {
         );
         if matches_pairing {
             crate::shell::bottom_form::remote_pair_form_apply_request(form, &request);
+            return true;
         }
+        false
     }
 
     fn save_remote_pair_form(&mut self) {
@@ -827,20 +829,24 @@ impl TuiShell {
         }
     }
 
-    pub(crate) fn poll_pending_provider_auth(&mut self) {
+    pub(crate) fn has_pending_provider_auth(&self) -> bool {
+        self.forms.pending_provider_auth.is_some()
+    }
+
+    pub(crate) fn poll_pending_provider_auth(&mut self) -> bool {
         let result = match self.forms.pending_provider_auth.as_ref() {
             Some(pending) => match pending.rx.try_recv() {
                 Ok(res) => res,
-                Err(mpsc::TryRecvError::Empty) => return,
+                Err(mpsc::TryRecvError::Empty) => return false,
                 Err(mpsc::TryRecvError::Disconnected) => {
                     Err("authorization poll ended unexpectedly".to_string())
                 }
             },
-            None => return,
+            None => return false,
         };
 
         let Some(mut pending) = self.forms.pending_provider_auth.take() else {
-            return;
+            return false;
         };
 
         match result {
@@ -890,6 +896,7 @@ impl TuiShell {
                 self.push_agent_message(t!("tui.model_add.auth_failed", err = err).into_owned());
             }
         }
+        true
     }
 
     pub(crate) fn cancel_pending_provider_auth(&mut self) {

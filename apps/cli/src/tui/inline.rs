@@ -167,6 +167,35 @@ fn recreate_inline_terminal_at(
     Ok(())
 }
 
+/// Stabilizes inline viewport height changes: clamps both heights to `1..=rows` and suppresses
+/// transient downward shrinks while a response is actively streaming so ratatui does not
+/// destructively reconstruct the `Terminal` on momentary 1-frame dips.
+pub fn next_inline_viewport_height(
+    current_height: u16,
+    needed_height: u16,
+    rows: u16,
+    pending_response_active: bool,
+) -> u16 {
+    let max_h = rows.max(1);
+    let current = current_height.max(1).min(max_h);
+    let needed = needed_height.max(1).min(max_h);
+    if pending_response_active && needed < current {
+        current
+    } else {
+        needed
+    }
+}
+
+fn inline_viewport_resize_target(old_height: u16, new_height: u16, rows: u16) -> Option<u16> {
+    let max_rows = rows.max(1);
+    let clamped_new = new_height.max(1).min(max_rows);
+    if clamped_new == old_height {
+        None
+    } else {
+        Some(clamped_new)
+    }
+}
+
 /// The `n` in ratatui `Viewport::Inline(n)` only takes effect at construction, so growing the
 /// height requires a fresh Terminal. When there is enough space, suppress append and skip the
 /// clear (grow in place). When growth at the bottom edge forces a newline, let `with_options`
@@ -179,9 +208,13 @@ fn set_inline_viewport_height(
     new_height: u16,
 ) -> Result<()> {
     let (_, rows) = crossterm::terminal::size().map_err(|err| anyhow!("{err}"))?;
+    let max_rows = rows.max(1);
+    let old_clamped = old_height.max(1).min(max_rows);
+    let Some(new_height) = inline_viewport_resize_target(old_height, new_height, rows) else {
+        return Ok(());
+    };
     let y = at_y.min(rows.saturating_sub(1));
-    let new_height = new_height.max(1).min(rows.max(1));
-    let scrolled = new_height > old_height && !should_suppress_inline_append(y, rows, new_height);
+    let scrolled = new_height > old_clamped && !should_suppress_inline_append(y, rows, new_height);
     execute!(io::stdout(), Hide, MoveTo(0, y)).map_err(|err| anyhow!("{err}"))?;
     let mut backend = InlineBackend::new();
     backend.set_suppress_append_lines(!scrolled);
@@ -325,36 +358,55 @@ impl TuiShell {
         }
     }
 
-    pub fn inline_needed_viewport_height(&self, term_width: u16, term_rows: u16) -> u16 {
-        crate::ui::inline_needed_viewport_height(&self.view_model(), term_width, term_rows)
+    pub fn inline_needed_viewport_height(&mut self, term_width: u16, term_rows: u16) -> u16 {
+        let mut ui_state =
+            std::mem::replace(&mut self.ui_runtime_state, UiRuntimeState::placeholder());
+        let height = {
+            let app = self.view_model();
+            crate::ui::inline_needed_viewport_height(&app, term_width, term_rows, &mut ui_state)
+        };
+        self.ui_runtime_state = ui_state;
+        height
     }
 
     pub fn sync_inline_scrollback<B: Backend + io::Write>(
         &mut self,
         terminal: &mut Terminal<B>,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         if !self.inline_mode {
-            return Ok(());
+            return Ok(false);
         }
-        let app = self.view_model();
         let width = terminal
             .size()
             .map_err(|err| anyhow!("{err}"))?
             .width
             .max(1);
-        let lines = crate::ui::inline_history_visual_lines(&app, width);
-        let busy = app.pending_response_active;
-        let total = lines.len();
+        let mut ui_state =
+            std::mem::replace(&mut self.ui_runtime_state, UiRuntimeState::placeholder());
+        let (total, busy) = {
+            let app = self.view_model();
+            let busy = app.pending_response_active;
+            let (total, _) =
+                crate::ui::inline_history_visual_lines_range(&app, width, &mut ui_state, None);
+            (total, busy)
+        };
         if total < self.inline_scrollback.committed_count() {
+            self.ui_runtime_state = ui_state;
             self.inline_scrollback.mark_committed(total);
-            return Ok(());
+            return Ok(true);
         }
         let Some(range) = self.inline_scrollback.uncommitted_range(total, busy) else {
-            return Ok(());
+            self.ui_runtime_state = ui_state;
+            return Ok(false);
         };
-        insert_scrollback_lines(terminal, lines[range].to_vec())?;
+        let (_, uncommitted_lines) = {
+            let app = self.view_model();
+            crate::ui::inline_history_visual_lines_range(&app, width, &mut ui_state, Some(range))
+        };
+        self.ui_runtime_state = ui_state;
+        insert_scrollback_lines(terminal, uncommitted_lines)?;
         self.inline_scrollback.mark_committed(total);
-        Ok(())
+        Ok(true)
     }
 }
 
@@ -407,7 +459,8 @@ fn clear_wide_char_continuation_cells(buf: &mut Buffer) {
 #[cfg(test)]
 mod tests {
     use super::{
-        InlineLeaveAction, InlineScrollback, inline_leave_action, should_suppress_inline_append,
+        InlineLeaveAction, InlineScrollback, inline_leave_action, inline_viewport_resize_target,
+        next_inline_viewport_height, should_suppress_inline_append,
     };
 
     #[test]
@@ -457,5 +510,30 @@ mod tests {
             inline_leave_action(60, 59),
             InlineLeaveAction::ScrollLastRow
         );
+    }
+
+    #[test]
+    fn inline_viewport_height_avoids_mid_stream_shrink_churn() {
+        // Growing during streaming is immediate.
+        assert_eq!(next_inline_viewport_height(6, 12, 40, true), 12);
+        // Transient dip during streaming holds current height instead of reconstructing Terminal.
+        assert_eq!(next_inline_viewport_height(12, 8, 40, true), 12);
+        // Once idle, shrinks smoothly to needed height.
+        assert_eq!(next_inline_viewport_height(12, 8, 40, false), 8);
+        // Always clamps to terminal rows.
+        assert_eq!(next_inline_viewport_height(50, 60, 40, true), 40);
+    }
+
+    #[test]
+    fn inline_viewport_resize_reconstructs_when_terminal_shrinks_below_old_height() {
+        // Shrinking terminal from 40 -> 20 rows while Viewport::Inline(30) is active must still
+        // reconstruct Terminal with Viewport::Inline(20), even though old_clamped == new_height.
+        assert_eq!(inline_viewport_resize_target(30, 20, 20), Some(20));
+        // Unchanged unclamped height is a no-op.
+        assert_eq!(inline_viewport_resize_target(20, 20, 20), None);
+        assert_eq!(inline_viewport_resize_target(20, 20, 40), None);
+        // Growing or shrinking within terminal rows returns the clamped target.
+        assert_eq!(inline_viewport_resize_target(12, 8, 40), Some(8));
+        assert_eq!(inline_viewport_resize_target(8, 50, 25), Some(25));
     }
 }

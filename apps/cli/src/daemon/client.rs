@@ -6,7 +6,11 @@ use anyhow::{Context, Result, anyhow};
 use serde_json::{Value, json};
 use std::{
     collections::{HashMap, HashSet, VecDeque},
-    sync::mpsc::{self, Receiver, Sender},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc::{self, Receiver, Sender},
+    },
     thread,
     time::Duration,
 };
@@ -79,6 +83,7 @@ enum WsOutbound {
 pub(crate) struct DaemonClient {
     writer_tx: Sender<WsOutbound>,
     rx: Receiver<Result<Value>>,
+    has_pending_frames: Arc<AtomicBool>,
     next_id: u64,
     /// Server-initiated notifications buffered while waiting for responses.
     notifications: VecDeque<Value>,
@@ -98,6 +103,9 @@ impl DaemonClient {
 
         let (tx, rx) = mpsc::channel::<Result<Value>>();
         let (writer_tx, writer_rx) = mpsc::channel::<WsOutbound>();
+        let has_pending_frames = Arc::new(AtomicBool::new(false));
+        let wake_for_writer = Arc::clone(&has_pending_frames);
+        let wake_for_reader = Arc::clone(&has_pending_frames);
 
         // Dedicated single-owner writer thread serializes all outbound WebSocket
         // frames while keeping the reader thread non-blocking on PING replies.
@@ -115,6 +123,7 @@ impl DaemonClient {
                     }
                     WsOutbound::Pong(payload) => {
                         if let Err(err) = writer_stream.send_pong(&payload) {
+                            wake_for_writer.store(true, Ordering::Release);
                             let _ = tx_for_writer.send(Err(err));
                             break;
                         }
@@ -134,6 +143,7 @@ impl DaemonClient {
                     Ok(WsReadEvent::Text(text)) => {
                         let parsed = serde_json::from_str::<Value>(&text)
                             .with_context(|| "parse daemon JSON-RPC frame");
+                        wake_for_reader.store(true, Ordering::Release);
                         if tx.send(parsed).is_err() {
                             break;
                         }
@@ -144,16 +154,19 @@ impl DaemonClient {
                             .send(WsOutbound::Pong(payload))
                             .is_err()
                         {
+                            wake_for_reader.store(true, Ordering::Release);
                             let _ = tx.send(Err(anyhow!("daemon writer thread ended")));
                             break;
                         }
                     }
                     Ok(WsReadEvent::Closed) => {
                         let _ = writer_tx_for_reader.send(WsOutbound::Close);
+                        wake_for_reader.store(true, Ordering::Release);
                         let _ = tx.send(Err(anyhow!("daemon closed the connection")));
                         break;
                     }
                     Err(err) => {
+                        wake_for_reader.store(true, Ordering::Release);
                         let _ = tx.send(Err(err));
                         break;
                     }
@@ -164,6 +177,7 @@ impl DaemonClient {
         Ok(Self {
             writer_tx,
             rx,
+            has_pending_frames,
             next_id: 1,
             notifications: VecDeque::new(),
             responses: HashMap::new(),
@@ -239,6 +253,11 @@ impl DaemonClient {
         }
     }
 
+    /// Returns true when the reader thread has delivered frames or notifications are buffered.
+    pub(crate) fn has_pending_frames(&self) -> bool {
+        !self.notifications.is_empty() || self.has_pending_frames.load(Ordering::Acquire)
+    }
+
     /// Blocks for the next server notification, with a timeout so callers can
     /// re-check deadlines. Also buffers any in-flight RPC responses encountered
     /// while reading. Returns None on timeout.
@@ -248,7 +267,21 @@ impl DaemonClient {
         }
         let mut wait = timeout;
         loop {
-            match self.rx.recv_timeout(wait) {
+            if wait.is_zero() {
+                self.has_pending_frames.store(false, Ordering::SeqCst);
+            }
+            let recv_result = if wait.is_zero() {
+                match self.rx.try_recv() {
+                    Ok(msg) => Ok(msg),
+                    Err(mpsc::TryRecvError::Empty) => Err(mpsc::RecvTimeoutError::Timeout),
+                    Err(mpsc::TryRecvError::Disconnected) => {
+                        Err(mpsc::RecvTimeoutError::Disconnected)
+                    }
+                }
+            } else {
+                self.rx.recv_timeout(wait)
+            };
+            match recv_result {
                 Ok(message) => {
                     let message = message?;
                     if let Some(response_id) = message.get("id").and_then(Value::as_u64) {
@@ -264,8 +297,11 @@ impl DaemonClient {
                     }
                     wait = Duration::ZERO;
                 }
-                Err(mpsc::RecvTimeoutError::Timeout) => return Ok(None),
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    return Ok(None);
+                }
                 Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    self.has_pending_frames.store(false, Ordering::SeqCst);
                     return Err(anyhow!("daemon reader thread ended"));
                 }
             }

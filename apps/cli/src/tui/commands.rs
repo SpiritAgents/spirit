@@ -1527,7 +1527,9 @@ impl TuiShell {
                 .runtime
                 .execute_mcp_tool(server, tool, non_empty_opt(args_json))
             {
-                Ok(()) => self.apply_runtime_events(),
+                Ok(()) => {
+                    let _ = self.apply_runtime_events();
+                }
                 Err(err) => self.messages.push(ThreadMessage {
                     role: MessageRole::Agent,
                     content: t!("tui.mcp.tool_call_failed", err = err).into_owned(),

@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use image::ImageReader;
 use ratatui::{
@@ -22,6 +23,7 @@ mod subagent;
 mod text;
 mod theme;
 
+pub use conversation::PlainHistoryRows;
 pub(crate) use pickers::{approval_level_label, input_mode_label, tui_mode_label};
 
 use conversation::*;
@@ -73,8 +75,8 @@ pub struct ConversationMessageRenderRange {
 #[derive(Clone, Debug)]
 pub struct ConversationPanelRenderFeedback {
     pub hit: ConversationPanelHit,
-    pub plain_rows: Vec<String>,
-    pub message_ranges: Vec<ConversationMessageRenderRange>,
+    pub plain_rows: PlainHistoryRows,
+    pub message_ranges: Arc<Vec<ConversationMessageRenderRange>>,
     pub history_offset_from_bottom: usize,
 }
 
@@ -175,12 +177,14 @@ fn load_cached_rendered_image(path: &str, picker: &Picker) -> CachedRenderedImag
 
 pub struct UiRuntimeState {
     image_render: ImageRenderState,
+    conversation_cache: ConversationRenderCache,
 }
 
 impl Default for UiRuntimeState {
     fn default() -> Self {
         Self {
             image_render: ImageRenderState::halfblocks(),
+            conversation_cache: ConversationRenderCache::default(),
         }
     }
 }
@@ -189,7 +193,12 @@ impl UiRuntimeState {
     pub fn from_terminal_query() -> Self {
         Self {
             image_render: ImageRenderState::from_terminal_query(),
+            conversation_cache: ConversationRenderCache::default(),
         }
+    }
+
+    pub(crate) fn placeholder() -> Self {
+        Self::default()
     }
 
     pub fn image_render_mut(&mut self) -> &mut ImageRenderState {
@@ -199,14 +208,14 @@ impl UiRuntimeState {
 
 pub fn draw_ui(
     frame: &mut ratatui::Frame<'_>,
-    app: &TuiViewModel,
+    app: &TuiViewModel<'_>,
     runtime: &mut UiRuntimeState,
 ) -> UiRenderFeedback {
     if app.inline_mode {
         return draw_inline_ui(frame, app, runtime);
     }
     let mut feedback = UiRenderFeedback::default();
-    set_active_cli_ui_hooks(app.cli_ui_hooks.clone());
+    set_active_cli_ui_hooks(app.cli_ui_hooks.to_vec());
     let show_model_picker = app.model_picker_active;
     let show_language_picker = app.language_picker_active;
     let show_approval_picker = app.approval_picker_active;
@@ -312,34 +321,20 @@ pub fn draw_ui(
         })
         .split(content_area);
 
-    let history_render =
-        build_history_render_result(app, chunks[0].width.saturating_sub(1) as usize);
-    let history_image_blocks = history_render.image_blocks.clone();
-    let history_message_ranges = history_render.message_ranges.clone();
-    let history_lines = history_render.lines;
     // The conversation area has no border; content and hit area fill chunks[0].
     let inner_x = chunks[0].x;
     let inner_y = chunks[0].y;
     let inner_w = chunks[0].width.max(1);
     let inner_h = chunks[0].height.max(1);
     let history_view_height = inner_h as usize;
-    let w = inner_w.max(1) as u16;
-    let history_lines_for_images = history_lines.clone();
-    let logical_line_visual_offsets = build_visual_row_offsets(&history_lines_for_images, w);
-    // WordWrapper wrapping is authoritative, to avoid scroll misalignment when Paragraph::line_count and custom wrapping disagree at certain widths/CJK.
-    let (flat_measure, _) = flatten_wrapped_history(history_lines.clone(), w, None);
-    let total_visual_lines = flat_measure.len();
+    let w = inner_w.max(1);
+    let wrapped = build_wrapped_history_cached(app, w, &mut runtime.conversation_cache);
+    let total_visual_lines = wrapped.total_visual_lines;
     let norm = conversation_norm_for_paint(app, total_visual_lines);
-    let (flat, plain) = flatten_wrapped_history(history_lines, w, norm);
-    debug_assert_eq!(flat.len(), total_visual_lines);
-    let max_scroll = flat.len().saturating_sub(history_view_height);
+    let max_scroll = total_visual_lines.saturating_sub(history_view_height);
     let offset_bottom = app.history_offset_from_bottom.min(max_scroll);
     let history_scroll = max_scroll.saturating_sub(offset_bottom);
-    let visible: Vec<Line<'static>> = flat
-        .into_iter()
-        .skip(history_scroll)
-        .take(history_view_height)
-        .collect();
+    let visible = wrapped.slice_visual_lines(history_scroll, history_view_height, norm);
     let history_empty = visible.is_empty();
     let history = Paragraph::new(visible);
     frame.render_widget(history, chunks[0]);
@@ -351,8 +346,7 @@ pub fn draw_ui(
         chunks[0],
         history_scroll,
         history_view_height,
-        &history_image_blocks,
-        &logical_line_visual_offsets,
+        &wrapped.image_blocks,
         runtime,
     );
     feedback.conversation_panel = Some(ConversationPanelRenderFeedback {
@@ -364,8 +358,8 @@ pub fn draw_ui(
             scroll: history_scroll,
             total_lines: total_visual_lines,
         },
-        plain_rows: plain,
-        message_ranges: history_message_ranges,
+        plain_rows: wrapped.plain_rows(),
+        message_ranges: Arc::clone(&wrapped.message_ranges),
         history_offset_from_bottom: offset_bottom,
     });
 
@@ -427,9 +421,21 @@ pub fn draw_ui(
     feedback
 }
 
-pub(crate) fn inline_history_visual_lines(app: &TuiViewModel, width: u16) -> Vec<Line<'static>> {
-    let history_render = build_history_render_result(app, width.saturating_sub(1) as usize);
-    flatten_wrapped_history(history_render.lines, width.max(1), None).0
+pub(crate) fn inline_history_visual_lines_range(
+    app: &TuiViewModel<'_>,
+    width: u16,
+    runtime: &mut UiRuntimeState,
+    range: Option<std::ops::Range<usize>>,
+) -> (usize, Vec<Line<'static>>) {
+    set_active_cli_ui_hooks(app.cli_ui_hooks.to_vec());
+    let wrapped = build_wrapped_history_cached(app, width.max(1), &mut runtime.conversation_cache);
+    clear_active_cli_ui_hooks();
+    let total = wrapped.total_visual_lines;
+    let lines = match range {
+        Some(r) => wrapped.slice_visual_lines(r.start, r.len(), None),
+        None => Vec::new(),
+    };
+    (total, lines)
 }
 
 struct InlineChromeLayout {
@@ -466,7 +472,7 @@ struct InlineSurfaceFlags {
     show_suggestions: bool,
 }
 
-fn inline_surface_flags(app: &TuiViewModel) -> InlineSurfaceFlags {
+fn inline_surface_flags(app: &TuiViewModel<'_>) -> InlineSurfaceFlags {
     let show_model_picker = app.model_picker_active;
     let show_language_picker = app.language_picker_active;
     let show_approval_picker = app.approval_picker_active;
@@ -519,21 +525,28 @@ fn inline_surface_flags(app: &TuiViewModel) -> InlineSurfaceFlags {
     }
 }
 
-fn inline_history_picker_active(app: &TuiViewModel) -> bool {
+fn inline_history_picker_active(app: &TuiViewModel<'_>) -> bool {
     app.rewind_picker.is_some() || app.fork_picker.is_some()
 }
 
-fn inline_uncommitted_live_count(app: &TuiViewModel, width: u16) -> u16 {
-    let live_lines = inline_history_visual_lines(app, width.max(1));
+fn inline_uncommitted_live_count(
+    app: &TuiViewModel<'_>,
+    width: u16,
+    runtime: &mut UiRuntimeState,
+) -> u16 {
+    set_active_cli_ui_hooks(app.cli_ui_hooks.to_vec());
+    let wrapped = build_wrapped_history_cached(app, width.max(1), &mut runtime.conversation_cache);
+    clear_active_cli_ui_hooks();
+    let total = wrapped.total_visual_lines;
     if inline_history_picker_active(app) {
-        return live_lines.len() as u16;
+        return total.min(u16::MAX as usize) as u16;
     }
-    let committed = app.committed_history_lines.min(live_lines.len());
-    live_lines.len().saturating_sub(committed) as u16
+    let committed = app.committed_history_lines.min(total);
+    total.saturating_sub(committed).min(u16::MAX as usize) as u16
 }
 
 fn inline_shows_empty_state(
-    app: &TuiViewModel,
+    app: &TuiViewModel<'_>,
     live_count: u16,
     flags: &InlineSurfaceFlags,
 ) -> bool {
@@ -548,7 +561,7 @@ fn inline_shows_empty_state(
 }
 
 fn measure_inline_chrome(
-    app: &TuiViewModel,
+    app: &TuiViewModel<'_>,
     width: u16,
     viewport_h: u16,
     live_count: u16,
@@ -617,15 +630,16 @@ fn measure_inline_chrome(
 /// The inline viewport height is determined by the current inline layout (input box + gap + footer + visible live/overlay),
 /// capped at the terminal row count. Do not pre-compensate with a fixed 24 rows.
 pub(crate) fn inline_needed_viewport_height(
-    app: &TuiViewModel,
+    app: &TuiViewModel<'_>,
     term_width: u16,
     term_rows: u16,
+    runtime: &mut UiRuntimeState,
 ) -> u16 {
     if app.subagent_view.is_some() {
         return term_rows.max(1);
     }
     let flags = inline_surface_flags(app);
-    let live_count = inline_uncommitted_live_count(app, term_width);
+    let live_count = inline_uncommitted_live_count(app, term_width, runtime);
     measure_inline_chrome(app, term_width, term_rows, live_count, &flags)
         .total()
         .max(1)
@@ -634,26 +648,30 @@ pub(crate) fn inline_needed_viewport_height(
 
 fn draw_inline_ui(
     frame: &mut ratatui::Frame<'_>,
-    app: &TuiViewModel,
-    _runtime: &mut UiRuntimeState,
+    app: &TuiViewModel<'_>,
+    runtime: &mut UiRuntimeState,
 ) -> UiRenderFeedback {
     let mut feedback = UiRenderFeedback::default();
-    set_active_cli_ui_hooks(app.cli_ui_hooks.clone());
+    set_active_cli_ui_hooks(app.cli_ui_hooks.to_vec());
     let flags = inline_surface_flags(app);
     let area = frame.area();
     let history_picker = inline_history_picker_active(app);
-    let (live, picker_meta) = if history_picker {
-        let history_render =
-            build_history_render_result(app, area.width.saturating_sub(1) as usize);
-        let ranges = history_render.message_ranges.clone();
-        let (flat, plain) = flatten_wrapped_history(history_render.lines, area.width.max(1), None);
-        (flat, Some((plain, ranges)))
+    let wrapped =
+        build_wrapped_history_cached(app, area.width.max(1), &mut runtime.conversation_cache);
+    let total_lines = wrapped.total_visual_lines;
+    let committed = if history_picker {
+        0
     } else {
-        let live_lines = inline_history_visual_lines(app, area.width.max(1));
-        let committed = app.committed_history_lines.min(live_lines.len());
-        (live_lines.into_iter().skip(committed).collect(), None)
+        app.committed_history_lines.min(total_lines)
     };
-    let layout = measure_inline_chrome(app, area.width, area.height, live.len() as u16, &flags);
+    let live_len = total_lines.saturating_sub(committed);
+    let layout = measure_inline_chrome(
+        app,
+        area.width,
+        area.height,
+        live_len.min(u16::MAX as usize) as u16,
+        &flags,
+    );
     let InlineChromeLayout {
         input_height,
         overlay_h,
@@ -684,39 +702,35 @@ fn draw_inline_ui(
     let mut idx = 0;
     if live_h > 0 {
         let live_area = chunks[idx];
-        if inline_shows_empty_state(app, live.len() as u16, &flags) {
+        if inline_shows_empty_state(app, live_len.min(u16::MAX as usize) as u16, &flags) {
             render_empty_state_glyph(frame, live_area);
         } else {
             let live_visible = if history_picker {
-                let max_scroll = live.len().saturating_sub(live_h as usize);
+                let max_scroll = total_lines.saturating_sub(live_h as usize);
                 let offset_bottom = app.history_offset_from_bottom.min(max_scroll);
                 let history_scroll = max_scroll.saturating_sub(offset_bottom);
-                let visible: Vec<Line<'static>> = live
-                    .iter()
-                    .skip(history_scroll)
-                    .take(live_h as usize)
-                    .cloned()
-                    .collect();
-                if let Some((plain, message_ranges)) = picker_meta {
-                    feedback.conversation_panel = Some(ConversationPanelRenderFeedback {
-                        hit: ConversationPanelHit {
-                            x: live_area.x,
-                            y: live_area.y,
-                            w: live_area.width.max(1),
-                            h: live_area.height.max(1),
-                            scroll: history_scroll,
-                            total_lines: live.len(),
-                        },
-                        plain_rows: plain,
-                        message_ranges,
-                        history_offset_from_bottom: offset_bottom,
-                    });
-                }
+                let visible = wrapped.slice_visual_lines(history_scroll, live_h as usize, None);
+                feedback.conversation_panel = Some(ConversationPanelRenderFeedback {
+                    hit: ConversationPanelHit {
+                        x: live_area.x,
+                        y: live_area.y,
+                        w: live_area.width.max(1),
+                        h: live_area.height.max(1),
+                        scroll: history_scroll,
+                        total_lines,
+                    },
+                    plain_rows: wrapped.plain_rows(),
+                    message_ranges: Arc::clone(&wrapped.message_ranges),
+                    history_offset_from_bottom: offset_bottom,
+                });
                 visible
-            } else if live.len() as u16 > live_h {
-                live[live.len().saturating_sub(live_h as usize)..].to_vec()
             } else {
-                live
+                let start = if live_len > live_h as usize {
+                    total_lines.saturating_sub(live_h as usize)
+                } else {
+                    committed
+                };
+                wrapped.slice_visual_lines(start, live_h as usize, None)
             };
             frame.render_widget(Paragraph::new(live_visible), live_area);
         }
@@ -810,7 +824,7 @@ struct AuxOverlayFlags {
 
 fn draw_input_block(
     frame: &mut ratatui::Frame<'_>,
-    app: &TuiViewModel,
+    app: &TuiViewModel<'_>,
     area: Rect,
     show_bottom_form: bool,
 ) {
@@ -838,7 +852,7 @@ fn draw_input_block(
     frame.render_widget(input, area);
 }
 
-fn set_main_input_cursor(frame: &mut ratatui::Frame<'_>, app: &TuiViewModel, input_area: Rect) {
+fn set_main_input_cursor(frame: &mut ratatui::Frame<'_>, app: &TuiViewModel<'_>, input_area: Rect) {
     let (input_cursor_row, input_cursor_col) =
         input_cursor_position(app, input_area.width.saturating_sub(2) as usize);
     let max_cursor_offset = input_area.width.saturating_sub(3) as usize;
@@ -850,7 +864,7 @@ fn set_main_input_cursor(frame: &mut ratatui::Frame<'_>, app: &TuiViewModel, inp
 
 fn draw_aux_overlay(
     frame: &mut ratatui::Frame<'_>,
-    app: &TuiViewModel,
+    app: &TuiViewModel<'_>,
     input_area: Rect,
     overlay: Option<Rect>,
     flags: &AuxOverlayFlags,
@@ -948,14 +962,10 @@ fn render_history_tool_images(
     history_scroll: usize,
     history_view_height: usize,
     image_blocks: &[HistoryImageRenderBlock],
-    logical_line_visual_offsets: &[usize],
     runtime: &mut UiRuntimeState,
 ) {
     for block in image_blocks {
-        let visual_top = logical_line_visual_offsets
-            .get(block.logical_top_line)
-            .copied()
-            .unwrap_or_else(|| logical_line_visual_offsets.last().copied().unwrap_or(0));
+        let visual_top = block.visual_top_line;
         let visual_bottom = visual_top.saturating_add(block.reserved_rows as usize);
         let view_bottom = history_scroll.saturating_add(history_view_height);
         if visual_top < history_scroll || visual_bottom > view_bottom {
@@ -981,23 +991,6 @@ fn render_history_tool_images(
             .image_render_mut()
             .render_path_in_area(frame, &block.path, render_area);
     }
-}
-
-fn build_visual_row_offsets(logical_lines: &[Line<'static>], wrap_width: u16) -> Vec<usize> {
-    let mut offsets = Vec::with_capacity(logical_lines.len() + 1);
-    let mut total = 0usize;
-
-    for line in logical_lines {
-        offsets.push(total);
-        total = total.saturating_add(
-            flatten_wrapped_history(vec![line.clone()], wrap_width, None)
-                .0
-                .len(),
-        );
-    }
-
-    offsets.push(total);
-    offsets
 }
 
 #[cfg(test)]

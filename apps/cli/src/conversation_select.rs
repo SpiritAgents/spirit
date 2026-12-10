@@ -56,14 +56,27 @@ impl NormRange {
     }
 }
 
+fn push_coalesced_span(spans: &mut Vec<Span<'static>>, text: &str, style: Style) {
+    if text.is_empty() {
+        return;
+    }
+    if let Some(last) = spans.last_mut()
+        && last.style == style
+    {
+        last.content.to_mut().push_str(text);
+        return;
+    }
+    spans.push(Span::styled(text.to_string(), style));
+}
+
 fn grapheme_line_to_owned(
     line: &[StyledGrapheme<'_>],
     prefix: Option<&HangingIndent>,
     row: usize,
     sel: Option<NormRange>,
 ) -> (Line<'static>, String) {
-    let mut spans: Vec<Span<'static>> = Vec::new();
-    let mut plain = String::new();
+    let mut spans: Vec<Span<'static>> = Vec::with_capacity(8);
+    let mut plain = String::with_capacity(line.len().saturating_add(8));
     let mut col = 0usize;
 
     if let Some(prefix) = prefix {
@@ -74,7 +87,7 @@ fn grapheme_line_to_owned(
             } else {
                 segment.style
             };
-            spans.push(Span::styled(segment.text.clone(), st));
+            push_coalesced_span(&mut spans, &segment.text, st);
             plain.push_str(&segment.plain);
             col += segment.width;
         }
@@ -88,7 +101,7 @@ fn grapheme_line_to_owned(
         } else {
             g.style
         };
-        spans.push(Span::styled(g.symbol.to_string(), st));
+        push_coalesced_span(&mut spans, g.symbol, st);
         if g.symbol == "\u{00a0}" {
             plain.push(' ');
         } else {
@@ -181,17 +194,44 @@ fn build_hanging_indent(line: &[StyledGrapheme<'_>]) -> HangingIndent {
     indent
 }
 
-/// Same pipeline as `Paragraph::wrap(Wrap { trim: false })`: wraps into viewport rows by width.
-pub fn flatten_wrapped_history(
-    logical_lines: Vec<Line<'static>>,
+/// Applies `Modifier::REVERSED` selection highlight in place only on rows covered by `sel`.
+pub fn apply_selection_to_wrapped_lines(lines: &mut [Line<'static>], sel: NormRange) {
+    if lines.is_empty() {
+        return;
+    }
+    let start = sel.line_start.min(lines.len().saturating_sub(1));
+    let end = sel.line_end.min(lines.len().saturating_sub(1));
+    for (row, line) in lines.iter_mut().enumerate().take(end + 1).skip(start) {
+        let mut spans: Vec<Span<'static>> = Vec::with_capacity(line.spans.len().saturating_add(2));
+        let mut col = 0usize;
+        for g in line.styled_graphemes(Style::default()) {
+            let w = g.symbol.width();
+            let rev = sel.covers_grapheme(row, col, w);
+            let st = if rev {
+                g.style.add_modifier(Modifier::REVERSED)
+            } else {
+                g.style
+            };
+            push_coalesced_span(&mut spans, g.symbol, st);
+            col += w;
+        }
+        *line = Line::from(spans);
+    }
+}
+
+/// Wraps all logical lines in a single pass, returning wrapped lines, plain rows, and the
+/// starting visual row index for each logical line.
+pub fn flatten_wrapped_history_with_offsets(
+    logical_lines: &[Line<'static>],
     width: u16,
-    sel: Option<NormRange>,
-) -> (Vec<Line<'static>>, Vec<String>) {
-    let mut out_lines = Vec::new();
-    let mut plain_rows = Vec::new();
+) -> (Vec<Line<'static>>, Vec<String>, Vec<usize>) {
+    let mut out_lines = Vec::with_capacity(logical_lines.len());
+    let mut plain_rows = Vec::with_capacity(logical_lines.len());
+    let mut offsets = Vec::with_capacity(logical_lines.len());
     let mut row = 0usize;
 
     for line in logical_lines {
+        offsets.push(row);
         let graphemes = line.styled_graphemes(Style::default()).collect::<Vec<_>>();
         let indent = build_hanging_indent(&graphemes);
         let mut composer = WordWrapper::new(std::iter::once(graphemes.into_iter()), width, false);
@@ -199,9 +239,9 @@ pub fn flatten_wrapped_history(
 
         while let Some(wl) = composer.next_line() {
             let (display_line, line_plain) = if visual_index == 0 {
-                grapheme_line_to_owned(wl.line, None, row, sel)
+                grapheme_line_to_owned(wl.line, None, row, None)
             } else {
-                grapheme_line_to_owned(wl.line, Some(&indent), row, sel)
+                grapheme_line_to_owned(wl.line, Some(&indent), row, None)
             };
 
             plain_rows.push(line_plain);
@@ -211,10 +251,24 @@ pub fn flatten_wrapped_history(
         }
     }
 
+    (out_lines, plain_rows, offsets)
+}
+
+/// Same pipeline as `Paragraph::wrap(Wrap { trim: false })`: wraps into viewport rows by width.
+pub fn flatten_wrapped_history(
+    logical_lines: Vec<Line<'static>>,
+    width: u16,
+    sel: Option<NormRange>,
+) -> (Vec<Line<'static>>, Vec<String>) {
+    let (mut out_lines, plain_rows, _) =
+        flatten_wrapped_history_with_offsets(&logical_lines, width);
+    if let Some(sel) = sel {
+        apply_selection_to_wrapped_lines(&mut out_lines, sel);
+    }
     (out_lines, plain_rows)
 }
 
-fn slice_row_by_display_cols(row: &str, start: usize, end_excl: usize) -> String {
+pub(crate) fn slice_row_by_display_cols(row: &str, start: usize, end_excl: usize) -> String {
     let mut out = String::new();
     let mut col = 0usize;
     for ch in row.chars() {

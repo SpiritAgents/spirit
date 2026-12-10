@@ -110,6 +110,8 @@ pub(crate) struct DaemonRuntime {
     /// The attached session is known to have received a turn. Until then it
     /// may be a draft the daemon should drop when this client leaves it.
     session_has_turn: bool,
+    /// Tracks whether a manual tool command is pending approval or running in the background.
+    manual_tool_command_pending: bool,
 }
 
 impl DaemonRuntime {
@@ -198,6 +200,7 @@ impl DaemonRuntime {
             timeline_revision: 0,
             drives_turns: false,
             session_has_turn: false,
+            manual_tool_command_pending: false,
         })
     }
 
@@ -246,6 +249,7 @@ impl DaemonRuntime {
         self.timeline_revision = 0;
         self.drives_turns = false;
         self.session_has_turn = false;
+        self.manual_tool_command_pending = false;
         self.pending_workspace_trust_requests.clear();
         if let Some(rpc_id) = self.pending_session_start_rpc_id.take() {
             self.client.discard_response(rpc_id);
@@ -561,26 +565,34 @@ impl DaemonRuntime {
 
     /// Drains every buffered daemon notification into the sync projection.
     /// Called from `poll` / `drain_events` — the TUI's existing 50ms loop.
-    fn pump_notifications(&mut self) {
+    fn pump_notifications(&mut self) -> bool {
+        let mut received = false;
         loop {
-            match self.client.next_notification(NOTIFICATION_DRAIN_TIMEOUT) {
-                Ok(Some(message)) => self.handle_notification(message),
+            match self.client.next_notification(Duration::ZERO) {
+                Ok(Some(message)) => {
+                    received = true;
+                    self.handle_notification(message);
+                }
                 Ok(None) => break,
                 Err(err) => {
+                    received = true;
                     self.handle_daemon_error(err);
                     break;
                 }
             }
         }
-        self.poll_pending_session_start();
+        if self.poll_pending_session_start() {
+            received = true;
+        }
+        received
     }
 
-    fn poll_pending_session_start(&mut self) {
+    fn poll_pending_session_start(&mut self) -> bool {
         let Some(rpc_id) = self.pending_session_start_rpc_id else {
-            return;
+            return false;
         };
         let Some(result) = self.client.try_take_response(rpc_id) else {
-            return;
+            return false;
         };
         self.pending_session_start_rpc_id = None;
         match result {
@@ -593,6 +605,7 @@ impl DaemonRuntime {
                 self.handle_daemon_error(Self::classify_daemon_rpc_error(err));
             }
         }
+        true
     }
 
     fn handle_notification(&mut self, message: Value) {
@@ -752,28 +765,53 @@ impl DaemonRuntime {
         Ok(())
     }
 
+    /// Returns true if the daemon reader thread has pushed unread frames or there are queued
+    /// events awaiting UI drain.
+    pub fn has_pending_activity(&self) -> bool {
+        !self.daemon_failed
+            && (self.client.has_pending_frames()
+                || !self.sync.events.is_empty()
+                || !self.pending_workspace_trust_requests.is_empty()
+                || self.remote_control_confirmation.is_some()
+                || self.manual_tool_command_pending)
+    }
+
     /// The daemon pumps server-side; the client-side loop only drains pushes
     /// and picks up completed manual tool results.
-    pub fn poll(&mut self) {
+    pub fn poll(&mut self) -> bool {
         if self.daemon_failed {
-            return;
+            return false;
         }
-        self.pump_notifications();
-        if let Err(err) = self.consume_completed_manual_tool_command_result() {
-            self.handle_daemon_error(err);
+        let mut changed = self.pump_notifications();
+        if self.manual_tool_command_pending {
+            match self.consume_completed_manual_tool_command_result() {
+                Ok(consumed) => {
+                    if consumed {
+                        changed = true;
+                    }
+                }
+                Err(err) => {
+                    changed = true;
+                    self.handle_daemon_error(err);
+                }
+            }
         }
+        changed
     }
 
     pub fn drain_events(&mut self) -> Vec<RuntimeEvent> {
         if !self.daemon_failed {
-            self.pump_notifications();
+            let _ = self.pump_notifications();
         }
         self.sync.events.drain(..).collect()
     }
 
-    pub fn handle_stream_stall_timeout(&mut self) {
+    pub fn handle_stream_stall_timeout(&mut self) -> bool {
+        if self.daemon_failed {
+            return false;
+        }
         // Stream stall detection runs inside the daemon's session pump.
-        self.pump_notifications();
+        self.pump_notifications()
     }
 
     // ------------------------------------------------------------ lifecycle
@@ -1575,15 +1613,20 @@ impl DaemonRuntime {
         }
     }
 
-    pub(crate) fn consume_completed_manual_tool_command_result(&mut self) -> Result<()> {
+    pub(crate) fn consume_completed_manual_tool_command_result(&mut self) -> Result<bool> {
         let value = self.call_daemon("session.takeCompletedManualToolCommandResult", None)?;
         if value.is_null() {
-            return Ok(());
+            return Ok(false);
         }
         let result: BridgeManualToolCommandStartResult = serde_json::from_value(value)?;
+        self.manual_tool_command_pending = matches!(
+            result,
+            BridgeManualToolCommandStartResult::StartedBackground { .. }
+                | BridgeManualToolCommandStartResult::RequiresApproval { .. }
+        );
         self.sync.handle_manual_tool_command_result(result);
         self.mark_local_turn();
-        Ok(())
+        Ok(true)
     }
 
     pub(crate) fn handle_manual_tool_command_bridge_response(
@@ -1599,6 +1642,11 @@ impl DaemonRuntime {
             }
         };
         let result: BridgeManualToolCommandStartResult = serde_json::from_value(result_value)?;
+        self.manual_tool_command_pending = matches!(
+            result,
+            BridgeManualToolCommandStartResult::StartedBackground { .. }
+                | BridgeManualToolCommandStartResult::RequiresApproval { .. }
+        );
         self.sync.handle_manual_tool_command_result(result);
         self.mark_local_turn();
         Ok(())
@@ -2319,6 +2367,7 @@ mod tests {
             timeline_revision: 0,
             drives_turns: false,
             session_has_turn: false,
+            manual_tool_command_pending: false,
         }
     }
 

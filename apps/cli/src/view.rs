@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
@@ -438,29 +439,29 @@ pub struct ModelPickerItemView {
 }
 
 #[derive(Clone, Debug)]
-pub struct TuiViewModel {
-    pub input: String,
+pub struct TuiViewModel<'a> {
+    pub input: Cow<'a, str>,
     pub input_cursor: usize,
     pub input_mode: MainInputMode,
     pub shell_mode_active: bool,
-    pub pending_image_paths: Vec<String>,
-    pub pending_mcp_resources: Vec<PendingMcpResource>,
+    pub pending_image_paths: Cow<'a, [String]>,
+    pub pending_mcp_resources: Cow<'a, [PendingMcpResource]>,
     pub loop_enabled: bool,
-    pub approval_level: String,
+    pub approval_level: Cow<'a, str>,
     pub history_truncated_before: usize,
-    pub messages: Vec<ThreadMessage>,
-    pub assistant_aux_by_message: HashMap<usize, AssistantAuxData>,
-    pub config: AppConfig,
+    pub messages: Cow<'a, [ThreadMessage]>,
+    pub assistant_aux_by_message: Cow<'a, HashMap<usize, AssistantAuxData>>,
+    pub config: Cow<'a, AppConfig>,
     pub show_aux_details: bool,
     pub input_suggestion_kind: Option<InputSuggestionKind>,
     pub input_suggestion_loading: bool,
-    pub slash_suggestions: Vec<InputSuggestion>,
+    pub slash_suggestions: Cow<'a, [InputSuggestion]>,
     pub selected_suggestion: usize,
     pub rewind_picker: Option<RewindPickerView>,
     pub fork_picker: Option<ForkPickerView>,
     pub model_picker_active: bool,
     pub model_picker_index: usize,
-    pub model_picker_items: Vec<ModelPickerItemView>,
+    pub model_picker_items: Cow<'a, [ModelPickerItemView]>,
     pub language_picker_active: bool,
     pub language_picker_index: usize,
     pub approval_picker_active: bool,
@@ -471,28 +472,28 @@ pub struct TuiViewModel {
     pub mode_picker_index: usize,
     pub thread_picker_active: bool,
     pub thread_picker_index: usize,
-    pub thread_picker_sessions: Vec<crate::ports::ThreadSessionListItem>,
+    pub thread_picker_sessions: Cow<'a, [crate::ports::ThreadSessionListItem]>,
     pub subagent_picker_active: bool,
     pub subagent_picker_index: usize,
     pub subagent_sessions: Vec<SubagentSessionSummaryView>,
-    pub subagent_view: Option<SubagentSessionDetailView>,
+    pub subagent_view: Option<Cow<'a, SubagentSessionDetailView>>,
     pub subagent_history_offset_from_bottom: usize,
     pub pending_subagent_approval: Option<PendingSubagentApprovalView>,
     pub subagent_approval_input: Option<SubagentApprovalInputView>,
     pub image_picker_active: bool,
     pub image_picker_index: usize,
-    pub image_picker_files: Vec<String>,
+    pub image_picker_files: Cow<'a, [String]>,
     pub marketplace_view: Option<MarketplaceViewModel>,
-    pub bottom_form: Option<BottomFormView>,
+    pub bottom_form: Option<Cow<'a, BottomFormView>>,
     pub history_offset_from_bottom: usize,
     pub pending_response_active: bool,
     pub move_background_hint_visible: bool,
     pub pending_assistant_msg_index: Option<usize>,
     pub pending_aux: Option<PendingAssistantAux>,
     pub thinking_spinner_index: u8,
-    pub persisted_standalone_pending_aux: Option<PendingAssistantAux>,
+    pub persisted_standalone_pending_aux: Option<Cow<'a, PendingAssistantAux>>,
     pub persisted_standalone_pending_aux_anchor: Option<usize>,
-    pub cli_ui_hooks: Vec<CliUiHookView>,
+    pub cli_ui_hooks: Cow<'a, [CliUiHookView]>,
     pub todo_strip: Option<TodoStripView>,
     /// Conversation selection: global line number after wrapping + display column (consistent with WordWrapper).
     pub conversation_sel_anchor: Option<(usize, usize)>,
@@ -502,7 +503,7 @@ pub struct TuiViewModel {
     pub committed_history_lines: usize,
 }
 
-impl TuiViewModel {
+impl<'a> TuiViewModel<'a> {
     pub fn assistant_aux_for_message(&self, message_index: usize) -> Option<&AssistantAuxData> {
         self.assistant_aux_by_message.get(&message_index)
     }
