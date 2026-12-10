@@ -352,7 +352,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Config/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Spirit;
-				INFOPLIST_KEY_NSCameraUsageDescription = "Spirit uses the camera to scan Remote Control pairing QR codes.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Spirit uses the camera to scan Remote Control pairing QR codes and take photos.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Spirit connects to your Spirit desktop host over the local network.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
@@ -386,7 +386,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Config/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Spirit;
-				INFOPLIST_KEY_NSCameraUsageDescription = "Spirit uses the camera to scan Remote Control pairing QR codes.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Spirit uses the camera to scan Remote Control pairing QR codes and take photos.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Spirit connects to your Spirit desktop host over the local network.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;

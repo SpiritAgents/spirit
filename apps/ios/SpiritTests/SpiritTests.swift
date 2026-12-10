@@ -1267,3 +1267,45 @@ func cameraPermissionGateStateMapping() {
     #expect(CameraPermissionGateState.initial(for: .denied) == .permissionDenied)
     #expect(CameraPermissionGateState.initial(for: .restricted) == .permissionDenied)
 }
+
+@Test("InfoPlist permission usage descriptions are localized for all 10 Spirit locales")
+func infoPlistUsageDescriptionsLocalizedForAllSupportedLocales() throws {
+    let expectedLocalizations = [
+        "en",
+        "zh-Hans",
+        "zh-Hant",
+        "ja",
+        "ko",
+        "de",
+        "fr",
+        "es",
+        "pt-BR",
+        "ru",
+    ]
+    let keys = [
+        "NSCameraUsageDescription",
+        "NSLocalNetworkUsageDescription",
+    ]
+    let unspacedCjkLocales: Set<String> = ["zh-Hans", "zh-Hant", "ja"]
+    let cjkBoundaryPattern = #"(?:[\p{Han}\p{Hiragana}\p{Katakana}][ \t]+(?:%(?:\d+\$)?[-+#0]*(?:\d+)?(?:\.\d+)?(?:hh?|ll?|q|L|z|t|j)?[@a-zA-Z]|[\p{Latin}\p{N}])|(?:%(?:\d+\$)?[-+#0]*(?:\d+)?(?:\.\d+)?(?:hh?|ll?|q|L|z|t|j)?[@a-zA-Z]|[\p{Latin}\p{N}])[ \t]+[\p{Han}\p{Hiragana}\p{Katakana}])"#
+    let cjkBoundaryRegex = try NSRegularExpression(pattern: cjkBoundaryPattern)
+
+    for localization in expectedLocalizations {
+        let path = try #require(
+            Bundle.main.path(forResource: localization, ofType: "lproj"),
+            "Missing .lproj bundle for \(localization)"
+        )
+        let bundle = try #require(Bundle(path: path))
+        for key in keys {
+            let value = bundle.localizedString(forKey: key, value: "__MISSING__", table: "InfoPlist")
+            #expect(value != "__MISSING__" && value != key, "Missing InfoPlist translation for \(key) in \(localization)")
+            if unspacedCjkLocales.contains(localization) {
+                let range = NSRange(value.startIndex..<value.endIndex, in: value)
+                #expect(
+                    cjkBoundaryRegex.firstMatch(in: value, range: range) == nil,
+                    "Unexpected manual ASCII space at CJK boundary for \(key) in \(localization): \(value)"
+                )
+            }
+        }
+    }
+}
