@@ -255,7 +255,6 @@
     "modelNameExample": "예: my-model",
     "contextLength": "컨텍스트 길이",
     "contextLengthInvalid": "컨텍스트 길이는 양의 정수여야 합니다.",
-    "outputLimitInvalid": "최대 출력 토큰은 양의 정수여야 합니다.",
     "extensionSettingsDescription": "확장 {{id}}의 설정입니다.",
     "noExtensionSettings": "이 확장은 독립적인 설정 페이지를 선언했지만 아직 설정이나 비밀 슬롯을 선언하지 않았습니다.",
     "dreamDescription": "백그라운드에서 현재 워크스페이스 및 브랜치의 최근 스레드 동향을 요약합니다.",
@@ -314,7 +313,6 @@
     "providerAuthLoopbackUnavailable": "원격 접속에서는 브라우저 루프백 인증을 사용할 수 없습니다. 로컬 호스트에서 연결하거나 다른 인증 방법을 사용하세요.",
     "providerFieldRequired": "{{field}} 항목은 필수입니다.",
     "providerAddManualModel": "모델 직접 추가",
-    "providerOutputLimit": "최대 출력 토큰",
     "providerLoadingModels": "모델을 불러오는 중…"
   },
   "threadSidebar": {

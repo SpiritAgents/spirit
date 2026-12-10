@@ -255,7 +255,6 @@
     "modelNameExample": "z. B. mein-modell",
     "contextLength": "Kontextlänge",
     "contextLengthInvalid": "Die Kontextlänge muss eine positive ganze Zahl sein.",
-    "outputLimitInvalid": "Die max. Ausgabe-Token müssen eine positive ganze Zahl sein.",
     "extensionSettingsDescription": "Einstellungen für die Erweiterung {{id}}.",
     "noExtensionSettings": "Diese Erweiterung hat eine eigene Einstellungsseite deklariert, aber noch keine Einstellungen oder geheimen Slots deklariert.",
     "dreamDescription": "Fasst aktuelle Thread-Trends für den aktuellen Arbeitsbereich und Branch im Hintergrund zusammen.",
@@ -314,7 +313,6 @@
     "providerAuthLoopbackUnavailable": "Die Browser-Loopback-Autorisierung ist bei Fernzugriff nicht verfügbar. Verbinde dich lokal oder verwende eine andere Authentifizierungsmethode.",
     "providerFieldRequired": "{{field}} ist erforderlich.",
     "providerAddManualModel": "Modell manuell hinzufügen",
-    "providerOutputLimit": "Max. Ausgabe-Token",
     "providerLoadingModels": "Modelle werden geladen…"
   },
   "threadSidebar": {

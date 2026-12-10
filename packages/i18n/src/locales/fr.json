@@ -255,7 +255,6 @@
     "modelNameExample": "ex. mon-modèle",
     "contextLength": "Longueur du contexte",
     "contextLengthInvalid": "La longueur du contexte doit être un entier positif.",
-    "outputLimitInvalid": "Le nombre max. de jetons de sortie doit être un entier positif.",
     "extensionSettingsDescription": "Paramètres pour l'extension {{id}}.",
     "noExtensionSettings": "Cette extension a déclaré une page de paramètres indépendante, mais n'a encore déclaré aucun paramètre ou emplacement secret.",
     "dreamDescription": "Résumez en arrière-plan les tendances récentes des fils pour l'espace de travail et la branche actuels.",
@@ -314,7 +313,6 @@
     "providerAuthLoopbackUnavailable": "L’autorisation par boucle locale du navigateur est indisponible en accès distant. Connectez-vous en local ou utilisez une autre méthode d’authentification.",
     "providerFieldRequired": "{{field}} est obligatoire.",
     "providerAddManualModel": "Ajouter un modèle manuellement",
-    "providerOutputLimit": "Jetons de sortie max.",
     "providerLoadingModels": "Chargement des modèles…"
   },
   "threadSidebar": {

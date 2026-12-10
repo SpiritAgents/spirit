@@ -255,7 +255,6 @@
     "modelNameExample": "例如 my-model",
     "contextLength": "上下文長度",
     "contextLengthInvalid": "上下文長度必須為正整數。",
-    "outputLimitInvalid": "最大輸出 Token 必須為正整數。",
     "extensionSettingsDescription": "下列擴充功能的設定：{{id}}。",
     "noExtensionSettings": "此擴充功能已宣告獨立的設定頁面，但尚未宣告任何設定或密碼欄位。",
     "dreamDescription": "在背景中總結目前工作區與分支的近期執行緒趨勢。",
@@ -314,7 +313,6 @@
     "providerAuthLoopbackUnavailable": "遠端存取時無法使用本機迴路回呼授權。請於本機連線或改用其他驗證方式。",
     "providerFieldRequired": "請填寫「{{field}}」。",
     "providerAddManualModel": "手動新增模型",
-    "providerOutputLimit": "最大輸出 Token",
     "providerLoadingModels": "正在載入模型…"
   },
   "threadSidebar": {

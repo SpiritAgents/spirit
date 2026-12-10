@@ -218,7 +218,6 @@ export function ProviderConnectDialog({
     defaultCustomModelCapabilities,
   );
   const [manualContextLength, setManualContextLength] = useState("");
-  const [manualOutputLimit, setManualOutputLimit] = useState("");
 
   const openExternal = useCallback(
     (url: string) => {
@@ -725,11 +724,6 @@ export function ProviderConnectDialog({
       setErrorState({ kind: "i18n", key: "settings.contextLengthInvalid" });
       return;
     }
-    const outputLimit = parseOptionalPositiveInt(manualOutputLimit);
-    if (Number.isNaN(outputLimit)) {
-      setErrorState({ kind: "i18n", key: "settings.outputLimitInvalid" });
-      return;
-    }
 
     const capabilities = normalizeModelCapabilitySelection(manualCapabilities);
 
@@ -744,7 +738,6 @@ export function ProviderConnectDialog({
             profile: {
               capabilities: capabilities.length > 0 ? capabilities : ["languageModel"],
               ...(contextLength !== undefined ? { contextLength } : {}),
-              ...(outputLimit !== undefined ? { outputLimit } : {}),
             },
           },
         ],
@@ -1184,39 +1177,21 @@ export function ProviderConnectDialog({
                     onChange={setManualCapabilities}
                   />
                 </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="grid gap-1.5">
-                    <Label htmlFor="connect-manual-context-length">
-                      {t("settings.contextLength")}
-                    </Label>
-                    <DesktopFormInput
-                      id="connect-manual-context-length"
-                      type="number"
-                      min={1}
-                      step={1}
-                      value={manualContextLength}
-                      disabled={isBusy}
-                      placeholder={t("settings.optional")}
-                      autoComplete="off"
-                      onChange={(event) => setManualContextLength(event.target.value)}
-                    />
-                  </div>
-                  <div className="grid gap-1.5">
-                    <Label htmlFor="connect-manual-output-limit">
-                      {t("settings.providerOutputLimit")}
-                    </Label>
-                    <DesktopFormInput
-                      id="connect-manual-output-limit"
-                      type="number"
-                      min={1}
-                      step={1}
-                      value={manualOutputLimit}
-                      disabled={isBusy}
-                      placeholder={t("settings.optional")}
-                      autoComplete="off"
-                      onChange={(event) => setManualOutputLimit(event.target.value)}
-                    />
-                  </div>
+                <div className="grid gap-1.5">
+                  <Label htmlFor="connect-manual-context-length">
+                    {t("settings.contextLength")}
+                  </Label>
+                  <DesktopFormInput
+                    id="connect-manual-context-length"
+                    type="number"
+                    min={1}
+                    step={1}
+                    value={manualContextLength}
+                    disabled={isBusy}
+                    placeholder={t("settings.optional")}
+                    autoComplete="off"
+                    onChange={(event) => setManualContextLength(event.target.value)}
+                  />
                 </div>
               </div>
 

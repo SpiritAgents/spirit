@@ -255,7 +255,6 @@
     "modelNameExample": "p. ej., mi-modelo",
     "contextLength": "Longitud de contexto",
     "contextLengthInvalid": "La longitud de contexto debe ser un número entero positivo.",
-    "outputLimitInvalid": "Los tokens de salida máx. deben ser un número entero positivo.",
     "extensionSettingsDescription": "Ajustes para la extensión {{id}}.",
     "noExtensionSettings": "Esta extensión ha declarado una página de ajustes independiente, pero aún no ha declarado ningún ajuste o slot secreto.",
     "dreamDescription": "Resume las tendencias recientes de los hilos para el workspace y la rama actual en segundo plano.",
@@ -314,7 +313,6 @@
     "providerAuthLoopbackUnavailable": "La autorización mediante loopback del navegador no está disponible en acceso remoto. Conéctate desde el equipo local o usa otro método de autenticación.",
     "providerFieldRequired": "{{field}} es obligatorio.",
     "providerAddManualModel": "Añadir modelo manualmente",
-    "providerOutputLimit": "Tokens de salida máx.",
     "providerLoadingModels": "Cargando modelos…"
   },
   "threadSidebar": {

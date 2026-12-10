@@ -397,7 +397,7 @@ test("setupView opens extension view host and persists returned config and crede
   expect(props.onOpenChange).toHaveBeenCalledWith(false);
 });
 
-test("manual-only provider supports entering a model with context and output limits", async () => {
+test("manual-only provider supports entering a model with optional context length", async () => {
   const contribution = makeContribution({
     displayName: "Manual Endpoint",
     connectForm: {
@@ -426,9 +426,9 @@ test("manual-only provider supports entering a model with context and output lim
   await waitFor(() => expect(props.onProviderConnect).toHaveBeenCalledTimes(1));
   expect(props.onProviderModelsRefresh).not.toHaveBeenCalled();
 
+  expect(screen.queryByLabelText("Max Output Tokens")).toBeNull();
   fireEvent.change(screen.getByLabelText("Model Name"), { target: { value: "local-7b" } });
   fireEvent.change(screen.getByLabelText("Context length"), { target: { value: "32768" } });
-  fireEvent.change(screen.getByLabelText("Max Output Tokens"), { target: { value: "4096" } });
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
   await waitFor(() => expect(props.onProviderModelsAdd).toHaveBeenCalledTimes(1));
@@ -440,7 +440,6 @@ test("manual-only provider supports entering a model with context and output lim
         profile: {
           capabilities: ["languageModel", "image"],
           contextLength: 32768,
-          outputLimit: 4096,
         },
       },
     ],
@@ -685,21 +684,21 @@ test("catalog fetch failure after connectForm submit keeps the form open and reu
   expect(props.onOpenChange).toHaveBeenCalledWith(false);
 });
 
-test("manual model form validates Max Output Tokens with a dedicated output-limit error", async () => {
+test("manual model form validates Context length with a positive-integer error", async () => {
   const contribution = makeContribution({
     connectForm: { fields: [] },
     models: { catalog: false, manual: true },
   });
-  renderDialog(contribution, {
+  const props = renderDialog(contribution, {
     existingInstanceId: "manual-inst",
     initialPhase: "models",
   });
 
+  expect(screen.queryByLabelText("Max Output Tokens")).toBeNull();
   fireEvent.change(screen.getByLabelText("Model Name"), { target: { value: "custom-model" } });
-  fireEvent.change(screen.getByLabelText("Max Output Tokens"), { target: { value: "0" } });
+  fireEvent.change(screen.getByLabelText("Context length"), { target: { value: "0" } });
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
-  expect(screen.getByRole("alert").textContent).toBe(
-    "Max output tokens must be a positive integer.",
-  );
+  expect(screen.getByRole("alert").textContent).toBe("Context length must be a positive integer.");
+  expect(props.onProviderModelsAdd).not.toHaveBeenCalled();
 });

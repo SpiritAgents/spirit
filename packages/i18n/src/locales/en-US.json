@@ -281,7 +281,6 @@
     "modelNameExample": "e.g. my-model",
     "contextLength": "Context length",
     "contextLengthInvalid": "Context length must be a positive integer.",
-    "outputLimitInvalid": "Max output tokens must be a positive integer.",
     "extensionSettingsDescription": "Settings for extension {{id}}.",
     "noExtensionSettings": "This extension has declared an independent settings page, but has not yet declared any settings or secret slots.",
     "dreamDescription": "Summarize recent thread trends for the current workspace and branch in the background.",
@@ -340,7 +339,6 @@
     "providerAuthLoopbackUnavailable": "Browser loopback authorization is unavailable when accessed remotely. Connect from the local host or use another authentication method.",
     "providerFieldRequired": "{{field}} is required.",
     "providerAddManualModel": "Add Model Manually",
-    "providerOutputLimit": "Max Output Tokens",
     "providerLoadingModels": "Loading models…"
   },
   "threadSidebar": {

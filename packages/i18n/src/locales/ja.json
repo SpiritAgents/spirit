@@ -255,7 +255,6 @@
     "modelNameExample": "例: my-model",
     "contextLength": "コンテキスト長",
     "contextLengthInvalid": "コンテキスト長は正の整数でなければなりません。",
-    "outputLimitInvalid": "最大出力トークンは正の整数でなければなりません。",
     "extensionSettingsDescription": "拡張機能{{id}}の設定。",
     "noExtensionSettings": "この拡張機能は独立した設定ページを宣言していますが、まだ設定やシークレットスロットを宣言していません。",
     "dreamDescription": "バックグラウンドで現在のワークスペースとブランチの最近のスレッドトレンドを要約します。",
@@ -314,7 +313,6 @@
     "providerAuthLoopbackUnavailable": "リモートアクセス時はブラウザのループバック認証を利用できません。ローカルホストから接続するか、別の認証方法を使用してください。",
     "providerFieldRequired": "{{field}}は必須です。",
     "providerAddManualModel": "モデルを手動で追加",
-    "providerOutputLimit": "最大出力トークン",
     "providerLoadingModels": "モデルを読み込んでいます…"
   },
   "threadSidebar": {

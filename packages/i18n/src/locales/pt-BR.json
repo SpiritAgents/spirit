@@ -255,7 +255,6 @@
     "modelNameExample": "ex.: meu-modelo",
     "contextLength": "Tamanho do contexto",
     "contextLengthInvalid": "O tamanho do contexto deve ser um número inteiro positivo.",
-    "outputLimitInvalid": "O máx. de tokens de saída deve ser um número inteiro positivo.",
     "extensionSettingsDescription": "Configurações para extensão {{id}}.",
     "noExtensionSettings": "Esta extensão declarou uma página de configurações independente, mas ainda não declarou nenhuma configuração ou slot de segredo.",
     "dreamDescription": "Resume as tendências recentes da thread para o workspace e branch atuais em segundo plano.",
@@ -314,7 +313,6 @@
     "providerAuthLoopbackUnavailable": "A autorização por loopback do navegador não está disponível no acesso remoto. Conecte-se a partir do host local ou use outro método de autenticação.",
     "providerFieldRequired": "{{field}} é obrigatório.",
     "providerAddManualModel": "Adicionar modelo manualmente",
-    "providerOutputLimit": "Máx. de tokens de saída",
     "providerLoadingModels": "Carregando modelos…"
   },
   "threadSidebar": {

@@ -261,7 +261,6 @@
     "modelNameExample": "例如 my-model",
     "contextLength": "上下文长度",
     "contextLengthInvalid": "上下文长度必须是正整数。",
-    "outputLimitInvalid": "最大输出 Token 必须是正整数。",
     "extensionSettingsDescription": "扩展{{id}}的设置。",
     "noExtensionSettings": "此扩展已声明独立设置页，但尚未声明设置项或 secret slot。",
     "dreamDescription": "后台汇总当前工作区与分支的近期线程动向。",
@@ -320,7 +319,6 @@
     "providerAuthLoopbackUnavailable": "远程访问时无法使用本地回环回调授权。请在本机连接或改用其他认证方式。",
     "providerFieldRequired": "请填写「{{field}}」。",
     "providerAddManualModel": "手动添加模型",
-    "providerOutputLimit": "最大输出 Token",
     "providerLoadingModels": "正在加载模型…"
   },
   "threadSidebar": {

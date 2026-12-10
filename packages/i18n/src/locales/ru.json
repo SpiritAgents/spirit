@@ -261,7 +261,6 @@
     "modelNameExample": "например, my-model",
     "contextLength": "Длина контекста",
     "contextLengthInvalid": "Длина контекста должна быть положительным целым числом.",
-    "outputLimitInvalid": "Макс. токенов вывода должно быть положительным целым числом.",
     "extensionSettingsDescription": "Настройки расширения {{id}}.",
     "noExtensionSettings": "Это расширение объявило независимую страницу настроек, но ещё не объявило никаких настроек или секретов.",
     "dreamDescription": "Фоновое обобщение недавних трендов тредов для текущего рабочего пространства и ветки.",
@@ -320,7 +319,6 @@
     "providerAuthLoopbackUnavailable": "Авторизация через локальный loopback браузера недоступна при удалённом доступе. Подключитесь с локального хоста или используйте другой способ аутентификации.",
     "providerFieldRequired": "Поле «{{field}}» обязательно.",
     "providerAddManualModel": "Добавить модель вручную",
-    "providerOutputLimit": "Макс. токенов вывода",
     "providerLoadingModels": "Загрузка моделей…"
   },
   "threadSidebar": {
