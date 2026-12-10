@@ -11,8 +11,8 @@
  *   matches the bare string with that suffix removed. `"git *"` matches both
  *   `git` and `git status`, while the pattern `git` matches only `git`.
  * - Case-sensitive on purpose: rule authors see exactly what a pattern
- *   matches. (Path matching lowercases both sides on win32 before calling
- *   into this; see evaluate.ts.)
+ *   matches. (Path matching lowercases both sides on win32 and darwin before
+ *   calling into this; see evaluate.ts.)
  */
 
 export function matchPermissionPattern(pattern: string, value: string): boolean {

@@ -4,13 +4,23 @@
  * against the permission rules on its own.
  *
  * Covered:
- * - Single quotes, double quotes and backslash escapes; operators like `&&`
- *   or `|` inside quotes are NOT separators.
+ * - Single quotes, double quotes, ANSI-C `$'...'` quotes, localized `$"..."`
+ *   quotes, and backslash escapes (including `\<newline>` line continuations);
+ *   operators like `&&` or `|` inside quotes are NOT separators.
  * - Top-level separators: `&&`, `||`, `;`, `|`, `|&`, a single `&`, newline,
  *   and `(` / `)` (subshell / command groups).
- * - Command substitution: the content of `$(...)` and backticks is extracted
- *   as ADDITIONAL segments (recursively, so nested substitutions work). This
- *   blocks bypasses like `echo $(rm -rf ~)`.
+ * - Redirection operators (`>`, `>>`, `>|`, `&>`, `&>>`, `<>`, `>&`, `<&`,
+ *   `<`, `<<<`) are lexed as part of the current segment so `&` and `|` inside
+ *   redirections (such as `2>&1`, `>&2`, `>&-`, `&>`, `>|`, `<&0`) are NOT
+ *   treated as command separators.
+ * - Heredocs (`<<EOF`, `<<'EOF'`, `<<"EOF"`, `<<\EOF`, `<<-EOF`) and
+ *   herestrings (`<<<`): quoted heredoc bodies are literal data; unquoted
+ *   heredoc bodies are not split as commands, but `$(...)` and backtick
+ *   substitutions inside them are extracted and recursively evaluated.
+ *   Unclosed heredocs fail parse.
+ * - Command substitution (`$(...)` and backticks) and process substitution
+ *   (`<(...)` and `>(...)`): inner content is extracted as ADDITIONAL segments
+ *   recursively.
  * - `#` starts a comment when it begins a word (start of input, or after
  *   whitespace / a separator), matching POSIX shells.
  * - `$(( ... ))` arithmetic expansion yields no segment of its own, so plain
@@ -19,26 +29,37 @@
  *   starts arithmetic when its inner group closes with `))`; otherwise it is
  *   a `$(` substitution whose body starts with a subshell, e.g. `$((cmd) )`.
  *
- * Not covered: PowerShell / cmd-specific syntax (`;` is the only statement
- * separator there and IS covered, but e.g. `$( )` means something else in
- * PowerShell). `&&`, `;`, `|` and `&` are common operators across all three
- * shells, which is what matters for a conservative permission check: the
- * lexer errs on the side of producing MORE segments, never fewer, and any
- * parse failure is reported so the caller can fall back to asking.
+ * Any parse failure is reported as `{ ok: false }` so callers fail safe to
+ * asking.
  */
 
 export type ShellSplitResult = { ok: true; segments: string[] } | { ok: false };
 
+interface PendingHeredoc {
+  delimiter: string;
+  quoted: boolean;
+  stripTabs: boolean;
+}
+
+const MAX_SPLIT_DEPTH = 16;
+
 export function splitShellCommandLine(command: string): ShellSplitResult {
+  return splitShellCommandLineDepth(command, 0);
+}
+
+function splitShellCommandLineDepth(command: string, depth: number): ShellSplitResult {
+  if (depth > MAX_SPLIT_DEPTH) {
+    return { ok: false };
+  }
   const segments: string[] = [];
   const substitutions: string[] = [];
-  if (!scanTopLevel(command, segments, substitutions)) {
+  if (!scanTopLevel(command, segments, substitutions, depth)) {
     return { ok: false };
   }
   // Each substitution's own simple commands are additional segments; nested
   // substitutions are unrolled by the recursion.
   for (const substitution of substitutions) {
-    const inner = splitShellCommandLine(substitution);
+    const inner = splitShellCommandLineDepth(substitution, depth + 1);
     if (!inner.ok) {
       return { ok: false };
     }
@@ -47,14 +68,29 @@ export function splitShellCommandLine(command: string): ShellSplitResult {
   return { ok: true, segments };
 }
 
+function isLineContinuation(input: string, index: number): boolean {
+  return (
+    input[index] === "\\" &&
+    (input[index + 1] === "\n" || (input[index + 1] === "\r" && input[index + 2] === "\n"))
+  );
+}
+
 /**
  * Scans `input` at top level, pushing trimmed simple commands into `segments`
- * and raw `$(...)` / backtick contents into `substitutions`. Returns false on
- * unclosed quotes, substitutions or subshell parens.
+ * and raw `$(...)`, backtick, `<(...)`, `>(...)`, and unquoted heredoc
+ * substitution contents into `substitutions`. Returns false on unclosed
+ * quotes, heredocs, substitutions or subshell parens.
  */
-function scanTopLevel(input: string, segments: string[], substitutions: string[]): boolean {
+function scanTopLevel(
+  input: string,
+  segments: string[],
+  substitutions: string[],
+  depth: number,
+): boolean {
   let current = "";
   let parenDepth = 0;
+  const pendingHeredocs: PendingHeredoc[] = [];
+  const memo = new Map<string, number>();
 
   const pushCurrent = (): void => {
     const trimmed = current.trim();
@@ -72,6 +108,11 @@ function scanTopLevel(input: string, segments: string[], substitutions: string[]
       if (i + 1 >= input.length) {
         return false; // dangling escape
       }
+      if (input[i + 1] === "\r" && input[i + 2] === "\n") {
+        current += input.slice(i, i + 3);
+        i += 3;
+        continue;
+      }
       current += input.slice(i, i + 2);
       i += 2;
       continue;
@@ -86,7 +127,7 @@ function scanTopLevel(input: string, segments: string[], substitutions: string[]
       continue;
     }
     if (ch === '"') {
-      const end = skipDoubleQuoted(input, i, substitutions);
+      const end = skipDoubleQuoted(input, i, substitutions, depth + 1, memo);
       if (end === -1) {
         return false; // unclosed double quote
       }
@@ -94,19 +135,52 @@ function scanTopLevel(input: string, segments: string[], substitutions: string[]
       i = end;
       continue;
     }
+    if (ch === "$") {
+      if (isLineContinuation(input, i + 1)) {
+        return false; // line continuation could join `$\<nl>'`, `$\<nl>(`, `$\<nl>{`
+      }
+      const next = input[i + 1];
+      if (next === "'") {
+        const end = skipAnsiCQuoted(input, i);
+        if (end === -1) {
+          return false; // unclosed $'...'
+        }
+        current += input.slice(i, end);
+        i = end;
+        continue;
+      }
+      if (next === '"') {
+        const end = skipDoubleQuoted(input, i + 1, substitutions, depth + 1, memo);
+        if (end === -1) {
+          return false; // unclosed $"..."
+        }
+        current += input.slice(i, end);
+        i = end;
+        continue;
+      }
+      if (next === "(") {
+        const end = skipDollarParen(input, i, substitutions, depth + 1, memo);
+        if (end === -1) {
+          return false; // unclosed $(...)
+        }
+        current += input.slice(i, end);
+        i = end;
+        continue;
+      }
+      if (next === "{") {
+        const end = skipParameterExpansion(input, i, substitutions, false, depth + 1, memo);
+        if (end === -1) {
+          return false; // unclosed or unsafe ${...}
+        }
+        current += input.slice(i, end);
+        i = end;
+        continue;
+      }
+    }
     if (ch === "`") {
-      const end = skipBacktick(input, i, substitutions);
+      const end = skipBacktick(input, i, substitutions, false);
       if (end === -1) {
         return false; // unclosed backtick
-      }
-      current += input.slice(i, end);
-      i = end;
-      continue;
-    }
-    if (ch === "$" && input[i + 1] === "(") {
-      const end = skipDollarParen(input, i, substitutions);
-      if (end === -1) {
-        return false; // unclosed $(...)
       }
       current += input.slice(i, end);
       i = end;
@@ -120,22 +194,138 @@ function scanTopLevel(input: string, segments: string[], substitutions: string[]
       if (newline === -1) {
         break;
       }
-      i = newline + 1;
+      // Leave `i` at `\n` so any pending heredocs queued earlier on this line
+      // are consumed right after the newline.
+      i = newline;
+      continue;
+    }
+
+    // Handle newline (and consume any queued heredoc bodies).
+    if (ch === "\n") {
+      pushCurrent();
+      i += 1;
+      if (pendingHeredocs.length > 0) {
+        const afterHeredocs = consumePendingHeredocs(
+          input,
+          i,
+          pendingHeredocs,
+          substitutions,
+          depth + 1,
+        );
+        if (afterHeredocs === -1) {
+          return false;
+        }
+        pendingHeredocs.length = 0;
+        i = afterHeredocs;
+      }
+      continue;
+    }
+
+    if ((ch === "<" || ch === ">") && isLineContinuation(input, i + 1)) {
+      return false; // line continuation could split `<<`, `<(`, `>(`, `>>`
+    }
+
+    // Process substitutions `<(...)` and `>(...)`.
+    if ((ch === "<" || ch === ">") && input[i + 1] === "(") {
+      const end = findMatchingParenInternal(input, i + 1, false, true, depth + 1, memo);
+      if (end === -1) {
+        return false;
+      }
+      substitutions.push(input.slice(i + 2, end - 1));
+      current += input.slice(i, end);
+      i = end;
+      continue;
+    }
+
+    // Redirection operators — lexed before single `&`/`|` separators so
+    // `2>&1`, `>&2`, `>&-`, `&>`, `&>>`, `>|`, `<&0`, `<>`, `<<<`, `<<`
+    // never split segments.
+    const three = input.slice(i, i + 3);
+    if (three === "<<<" || three === "&>>") {
+      current += three;
+      i += 3;
+      continue;
+    }
+    if (three === "<<-" || input.slice(i, i + 2) === "<<") {
+      const stripTabs = three === "<<-";
+      const opLen = stripTabs ? 3 : 2;
+      if (!stripTabs && isLineContinuation(input, i + 2)) {
+        return false; // line continuation could join `<<\<nl><` into `<<<` or `<<\<nl>-` into `<<-`
+      }
+      const parsed = parseHeredocDelimiter(input, i + opLen);
+      if (!parsed) {
+        return false;
+      }
+      current += input.slice(i, parsed.end);
+      pendingHeredocs.push({
+        delimiter: parsed.delimiter,
+        quoted: parsed.quoted,
+        stripTabs,
+      });
+      i = parsed.end;
       continue;
     }
 
     const two = input.slice(i, i + 2);
+    if (
+      two === ">>" ||
+      two === ">|" ||
+      two === ">&" ||
+      two === "<&" ||
+      two === "<>" ||
+      two === "&>"
+    ) {
+      current += two;
+      i += 2;
+      continue;
+    }
+
     if (two === "&&" || two === "||" || two === "|&") {
       pushCurrent();
       i += 2;
       continue;
     }
-    if (ch === ";" || ch === "|" || ch === "&" || ch === "\n") {
+    if (ch === ";" || ch === "|" || ch === "&") {
       pushCurrent();
       i += 1;
       continue;
     }
     if (ch === "(") {
+      if (isLineContinuation(input, i + 1)) {
+        return false; // line continuation could join `(\<nl>(` into `((`
+      }
+      // Arithmetic command `(( ... ))`: extract substitutions the same way as
+      // `$(( ... ))` when the inner group closes with `))`.
+      if (input[i + 1] === "(") {
+        const arithOuterEnd = findMatchingParenInternal(input, i, false, false, depth + 1, memo);
+        if (arithOuterEnd !== -1) {
+          const arithInnerEnd = findMatchingParenInternal(
+            input,
+            i + 1,
+            false,
+            false,
+            depth + 1,
+            memo,
+          );
+          if (arithInnerEnd === arithOuterEnd - 1) {
+            if (
+              findMatchingParenInternal(input, i, true, false, depth + 1, memo) !== arithOuterEnd ||
+              findMatchingParenInternal(input, i + 1, true, false, depth + 1, memo) !==
+                arithInnerEnd
+            ) {
+              return false;
+            }
+            if (
+              !collectSubstitutions(input.slice(i + 2, arithInnerEnd - 1), substitutions, depth + 1)
+            ) {
+              return false;
+            }
+            current += input.slice(i, arithOuterEnd);
+            i = arithOuterEnd;
+            continue;
+          }
+        }
+      }
       pushCurrent();
       parenDepth += 1;
       i += 1;
@@ -155,23 +345,387 @@ function scanTopLevel(input: string, segments: string[], substitutions: string[]
     i += 1;
   }
 
-  if (parenDepth !== 0) {
-    return false; // unclosed ( subshell
+  if (parenDepth !== 0 || pendingHeredocs.length > 0) {
+    return false; // unclosed ( subshell or unclosed heredoc
   }
   pushCurrent();
   return true;
 }
 
 /**
+ * Skips an ANSI-C single-quoted region `$'...'` starting at `start` (the `$`).
+ * Honors backslash escapes (`\'`, `\\`, etc.). Returns the index just past
+ * the closing `'`, or -1 if unclosed.
+ */
+export function skipAnsiCQuoted(input: string, start: number): number {
+  let i = start + 2; // skip `$'`
+  while (i < input.length) {
+    const ch = input[i]!;
+    if (ch === "\\") {
+      if (i + 1 >= input.length) {
+        return -1;
+      }
+      i += 2;
+      continue;
+    }
+    if (ch === "'") {
+      return i + 1;
+    }
+    i += 1;
+  }
+  return -1;
+}
+
+/**
+ * Parses a heredoc delimiter word starting at `start` (just after `<<` or `<<-`).
+ * Returns the delimiter string, whether any part of it was quoted/escaped, and
+ * the index just past the delimiter word, or undefined on invalid syntax.
+ */
+function parseHeredocDelimiter(
+  input: string,
+  start: number,
+): { delimiter: string; quoted: boolean; end: number } | undefined {
+  let i = start;
+  while (i < input.length && (input[i] === " " || input[i] === "\t")) {
+    i += 1;
+  }
+  if (i >= input.length) {
+    return undefined;
+  }
+
+  let delimiter = "";
+  let quoted = false;
+  let hasToken = false;
+
+  while (i < input.length) {
+    const ch = input[i]!;
+    if (ch === "\r") {
+      return undefined; // fail safe on CR in heredoc delimiter line (literal on Unix shells)
+    }
+    if (
+      ch === " " ||
+      ch === "\t" ||
+      ch === "\n" ||
+      ch === ";" ||
+      ch === "&" ||
+      ch === "|" ||
+      ch === "(" ||
+      ch === ")" ||
+      ch === "<" ||
+      ch === ">"
+    ) {
+      break;
+    }
+    if (ch === "#" && !hasToken) {
+      break;
+    }
+    if (ch === "'") {
+      quoted = true;
+      hasToken = true;
+      const close = input.indexOf("'", i + 1);
+      if (close === -1) {
+        return undefined;
+      }
+      delimiter += input.slice(i + 1, close);
+      i = close + 1;
+      continue;
+    }
+    if (ch === '"') {
+      quoted = true;
+      hasToken = true;
+      i += 1;
+      let closed = false;
+      while (i < input.length) {
+        const inner = input[i]!;
+        if (inner === "\\") {
+          if (i + 1 >= input.length) {
+            return undefined;
+          }
+          const escaped = input[i + 1]!;
+          if (escaped === "\n") {
+            i += 2;
+            continue;
+          }
+          if (escaped === "\r") {
+            return undefined;
+          }
+          if (escaped === '"' || escaped === "\\" || escaped === "$" || escaped === "`") {
+            delimiter += escaped;
+          } else {
+            delimiter += `\\${escaped}`;
+          }
+          i += 2;
+          continue;
+        }
+        if (inner === '"') {
+          i += 1;
+          closed = true;
+          break;
+        }
+        delimiter += inner;
+        i += 1;
+      }
+      if (!closed) {
+        return undefined;
+      }
+      continue;
+    }
+    if (ch === "\\") {
+      if (i + 1 >= input.length) {
+        return undefined;
+      }
+      if (input[i + 1] === "\n") {
+        // Line continuation `\<nl>` is stripped before delimiter tokenization
+        // and does not quote the heredoc delimiter.
+        i += 2;
+        continue;
+      }
+      if (input[i + 1] === "\r") {
+        return undefined;
+      }
+      quoted = true;
+      hasToken = true;
+      delimiter += input[i + 1]!;
+      i += 2;
+      continue;
+    }
+    // Fail safe on bash/zsh/POSIX divergent constructs inside a heredoc delimiter.
+    if (
+      ch === "`" ||
+      (ch === "$" && (input[i + 1] === "'" || input[i + 1] === '"' || input[i + 1] === "("))
+    ) {
+      return undefined;
+    }
+    hasToken = true;
+    delimiter += ch;
+    i += 1;
+  }
+
+  if (!hasToken || delimiter.includes("\r")) {
+    return undefined;
+  }
+  return { delimiter, quoted, end: i };
+}
+
+/**
+ * Consumes all pending heredoc bodies starting at `start` (just after `\n`).
+ * For unquoted heredocs, extracts command substitutions (`$(...)` and backticks)
+ * into `substitutions` when `substitutions` is provided. Returns the index
+ * after the last closing delimiter line, or -1 if any heredoc is unclosed or
+ * an unquoted body fails substitution scanning.
+ */
+function consumePendingHeredocs(
+  input: string,
+  start: number,
+  pending: readonly PendingHeredoc[],
+  substitutions: string[] | undefined,
+  depth: number,
+): number {
+  let i = start;
+  for (const spec of pending) {
+    let body = "";
+    let closed = false;
+    while (i <= input.length) {
+      if (i === input.length) {
+        break;
+      }
+      const lineEnd = input.indexOf("\n", i);
+      const rawLine = lineEnd === -1 ? input.slice(i) : input.slice(i, lineEnd);
+      // Compare without stripping `\r`: Unix shells treat `\r` as literal so
+      // `EOF\r` does NOT close `<<'EOF'`. Fail safe if a `\r`-suffixed line
+      // would match the delimiter once stripped.
+      const candidate = spec.stripTabs ? rawLine.replace(/^\t+/u, "") : rawLine;
+      if (candidate === spec.delimiter) {
+        i = lineEnd === -1 ? input.length : lineEnd + 1;
+        closed = true;
+        break;
+      }
+      if (rawLine.endsWith("\r")) {
+        const stripped = rawLine.slice(0, -1);
+        const strippedCandidate = spec.stripTabs ? stripped.replace(/^\t+/u, "") : stripped;
+        if (strippedCandidate === spec.delimiter) {
+          return -1;
+        }
+      }
+      if (!spec.quoted && substitutions !== undefined) {
+        body += `${rawLine}\n`;
+      }
+      if (lineEnd === -1) {
+        break;
+      }
+      i = lineEnd + 1;
+    }
+    if (!closed) {
+      return -1;
+    }
+    if (!spec.quoted && substitutions !== undefined) {
+      if (!scanUnquotedHeredocBody(body, substitutions, depth)) {
+        return -1;
+      }
+    }
+  }
+  return i;
+}
+
+/**
+ * Scans an unquoted heredoc body for `$(...)`, `${...}`, and backtick
+ * substitutions. Quotes inside an unquoted heredoc body are literal characters,
+ * so substitutions inside `'...'` or `"..."` still execute and are extracted.
+ * Escaped substitutions (`\$(...)`, `` \` ``) and line continuations (`\<nl>`)
+ * fail safe (return false).
+ */
+function scanUnquotedHeredocBody(body: string, substitutions: string[], depth: number): boolean {
+  if (depth > MAX_SPLIT_DEPTH) {
+    return false;
+  }
+  const memo = new Map<string, number>();
+  let i = 0;
+  while (i < body.length) {
+    const ch = body[i]!;
+    if (ch === "\\") {
+      if (i + 1 >= body.length) {
+        return false;
+      }
+      const next = body[i + 1]!;
+      if (next === "\n" || (next === "\r" && body[i + 2] === "\n")) {
+        return false; // line continuation could join `$\<nl>(` into `$(`
+      }
+      if (next === "`") {
+        return false; // fail safe on escaped backtick
+      }
+      if (next === "$" && (body[i + 2] === "(" || body[i + 2] === "{")) {
+        return false; // fail safe on `\$(...)` or `\${...}`
+      }
+      if (next === "\\") {
+        // `\\` produces a literal `\`, so `\\$(cmd)` still executes `$(cmd)`.
+        i += 2;
+        continue;
+      }
+      i += 2;
+      continue;
+    }
+    if (ch === "`") {
+      const end = skipBacktick(body, i, substitutions, false);
+      if (end === -1) {
+        return false;
+      }
+      i = end;
+      continue;
+    }
+    if (ch === "$") {
+      if (body[i + 1] === "(") {
+        const end = skipDollarParen(body, i, substitutions, depth + 1, memo);
+        if (end === -1) {
+          return false;
+        }
+        i = end;
+        continue;
+      }
+      if (body[i + 1] === "{") {
+        const end = skipParameterExpansion(body, i, substitutions, false, depth + 1, memo);
+        if (end === -1) {
+          return false;
+        }
+        i = end;
+        continue;
+      }
+    }
+    i += 1;
+  }
+  return true;
+}
+
+/**
+ * Skips a parameter expansion `${...}` starting at `start` (the `$`).
+ * Extracts embedded `$(...)` and backtick substitutions when `substitutions`
+ * is provided, handles nested `${...}`, and fails closed (-1) on array
+ * subscripts (`[`), backslashes, or nested quotes (`'`, `"`) inside `${...}`
+ * where bash/zsh quote-nesting and subscript evaluation rules diverge.
+ */
+function skipParameterExpansion(
+  input: string,
+  start: number,
+  substitutions: string[] | undefined,
+  inDoubleQuotes: boolean,
+  depth: number,
+  memo: Map<string, number>,
+): number {
+  if (depth > MAX_SPLIT_DEPTH) {
+    return -1;
+  }
+  let i = start + 2; // skip `${`
+  while (i < input.length) {
+    const ch = input[i]!;
+    if (ch === "}") {
+      return i + 1;
+    }
+    if (ch === "[" || ch === "\\" || ch === "'" || ch === '"') {
+      return -1;
+    }
+    if (ch === "`") {
+      const end = skipBacktick(input, i, substitutions, inDoubleQuotes);
+      if (end === -1) {
+        return -1;
+      }
+      i = end;
+      continue;
+    }
+    if (ch === "$") {
+      if (input[i + 1] === "(") {
+        const end =
+          substitutions !== undefined
+            ? skipDollarParen(input, i, substitutions, depth + 1, memo)
+            : skipDollarParenSpan(input, i, depth + 1, memo);
+        if (end === -1) {
+          return -1;
+        }
+        i = end;
+        continue;
+      }
+      if (input[i + 1] === "{") {
+        const end = skipParameterExpansion(
+          input,
+          i,
+          substitutions,
+          inDoubleQuotes,
+          depth + 1,
+          memo,
+        );
+        if (end === -1) {
+          return -1;
+        }
+        i = end;
+        continue;
+      }
+    }
+    i += 1;
+  }
+  return -1;
+}
+
+/**
  * Skips a double-quoted region starting at `start` (the opening quote).
  * Returns the index just past the closing quote, or -1 if unclosed.
- * Command substitutions inside the quotes are still extracted.
+ * Command substitutions inside the quotes are extracted when `substitutions`
+ * is provided.
  */
-function skipDoubleQuoted(input: string, start: number, substitutions: string[]): number {
+function skipDoubleQuoted(
+  input: string,
+  start: number,
+  substitutions: string[] | undefined,
+  depth: number,
+  memo: Map<string, number>,
+): number {
+  if (depth > MAX_SPLIT_DEPTH) {
+    return -1;
+  }
   let i = start + 1;
   while (i < input.length) {
     const ch = input[i]!;
     if (ch === "\\") {
+      if (i + 1 >= input.length) {
+        return -1;
+      }
       i += 2;
       continue;
     }
@@ -179,20 +733,36 @@ function skipDoubleQuoted(input: string, start: number, substitutions: string[])
       return i + 1;
     }
     if (ch === "`") {
-      const end = skipBacktick(input, i, substitutions);
+      const end = skipBacktick(input, i, substitutions, true);
       if (end === -1) {
         return -1;
       }
       i = end;
       continue;
     }
-    if (ch === "$" && input[i + 1] === "(") {
-      const end = skipDollarParen(input, i, substitutions);
-      if (end === -1) {
-        return -1;
+    if (ch === "$") {
+      if (isLineContinuation(input, i + 1)) {
+        return -1; // line continuation could join `$\<nl>(` or `$\<nl>{`
       }
-      i = end;
-      continue;
+      if (input[i + 1] === "(") {
+        const end =
+          substitutions !== undefined
+            ? skipDollarParen(input, i, substitutions, depth + 1, memo)
+            : skipDollarParenSpan(input, i, depth + 1, memo);
+        if (end === -1) {
+          return -1;
+        }
+        i = end;
+        continue;
+      }
+      if (input[i + 1] === "{") {
+        const end = skipParameterExpansion(input, i, substitutions, true, depth + 1, memo);
+        if (end === -1) {
+          return -1;
+        }
+        i = end;
+        continue;
+      }
     }
     i += 1;
   }
@@ -200,26 +770,93 @@ function skipDoubleQuoted(input: string, start: number, substitutions: string[])
 }
 
 /**
- * Skips a backtick substitution starting at `start`. POSIX backticks cannot
- * nest (a nested one would have to be escaped), so the next unescaped
- * backtick closes it. Returns the index just past the closing backtick, or
- * -1 if unclosed.
+ * Skips a backtick substitution starting at `start`. Unescapes POSIX backtick
+ * escapes (`\$`, `` \` ``, `\\`, and `\"` when inside double quotes) so nested
+ * backtick substitutions like `` `echo \`cmd\`` `` are extracted on recursion.
+ * Returns the index just past the closing backtick, or -1 if unclosed.
  */
-function skipBacktick(input: string, start: number, substitutions: string[]): number {
+function skipBacktick(
+  input: string,
+  start: number,
+  substitutions: string[] | undefined,
+  inDoubleQuotes: boolean,
+): number {
   let i = start + 1;
+  let unescaped = "";
   while (i < input.length) {
     const ch = input[i]!;
     if (ch === "\\") {
+      if (i + 1 >= input.length) {
+        return -1;
+      }
+      const next = input[i + 1]!;
+      if (substitutions !== undefined) {
+        if (next === "$" || next === "`" || next === "\\" || (inDoubleQuotes && next === '"')) {
+          unescaped += next;
+        } else {
+          unescaped += `\\${next}`;
+        }
+      }
       i += 2;
       continue;
     }
     if (ch === "`") {
-      substitutions.push(input.slice(start + 1, i));
+      if (substitutions !== undefined) {
+        substitutions.push(unescaped);
+      }
       return i + 1;
+    }
+    if (substitutions !== undefined) {
+      unescaped += ch;
     }
     i += 1;
   }
   return -1;
+}
+
+/**
+ * Finds the end of a `$(...)` or `$(( ... ))` span starting at `start` (the `$`)
+ * without extracting substitutions. Used when skipping over double-quoted
+ * regions inside `findMatchingParen` and when tokenizing simple commands.
+ */
+export function findDollarParenEnd(input: string, start: number): number {
+  return skipDollarParenSpan(input, start, 0, new Map());
+}
+
+function skipDollarParenSpan(
+  input: string,
+  start: number,
+  depth: number,
+  memo: Map<string, number>,
+): number {
+  if (depth > MAX_SPLIT_DEPTH) {
+    return -1;
+  }
+  const openParen = start + 1;
+  if (input[openParen + 1] === "(") {
+    const arithOuterEnd = findMatchingParenInternal(
+      input,
+      openParen,
+      false,
+      false,
+      depth + 1,
+      memo,
+    );
+    if (arithOuterEnd !== -1) {
+      const arithInnerEnd = findMatchingParenInternal(
+        input,
+        openParen + 1,
+        false,
+        false,
+        depth + 1,
+        memo,
+      );
+      if (arithInnerEnd === arithOuterEnd - 1) {
+        return arithOuterEnd;
+      }
+    }
+  }
+  return findMatchingParenInternal(input, openParen, false, true, depth + 1, memo);
 }
 
 /**
@@ -228,9 +865,71 @@ function skipBacktick(input: string, start: number, substitutions: string[]): nu
  * pushed to `substitutions`. For `$(( ... ))` arithmetic, only the command
  * substitutions inside the expression are pushed.
  */
-function skipDollarParen(input: string, start: number, substitutions: string[]): number {
+function skipDollarParen(
+  input: string,
+  start: number,
+  substitutions: string[],
+  depth: number,
+  memo: Map<string, number>,
+): number {
+  if (depth > MAX_SPLIT_DEPTH) {
+    return -1;
+  }
   const openParen = start + 1;
-  const end = findMatchingParen(input, openParen);
+  if (input[openParen + 1] === "(") {
+    // Probe arithmetic `$(( ... ))` with heredoc/comment scanning disabled so
+    // multiline bitwise shifts like `$(( 1 << 2\n))` and `$(( 1 #$(cmd) ))`
+    // parse cleanly.
+    const arithOuterEnd = findMatchingParenInternal(
+      input,
+      openParen,
+      false,
+      false,
+      depth + 1,
+      memo,
+    );
+    const arithIgnoreOuterEnd = findMatchingParenInternal(
+      input,
+      openParen,
+      true,
+      false,
+      depth + 1,
+      memo,
+    );
+    if (arithOuterEnd !== -1 && arithOuterEnd === arithIgnoreOuterEnd) {
+      const arithInnerEnd = findMatchingParenInternal(
+        input,
+        openParen + 1,
+        false,
+        false,
+        depth + 1,
+        memo,
+      );
+      const arithIgnoreInnerEnd = findMatchingParenInternal(
+        input,
+        openParen + 1,
+        true,
+        false,
+        depth + 1,
+        memo,
+      );
+      if (
+        arithInnerEnd !== -1 &&
+        arithInnerEnd === arithIgnoreInnerEnd &&
+        arithInnerEnd === arithOuterEnd - 1
+      ) {
+        return collectSubstitutions(
+          input.slice(openParen + 2, arithInnerEnd - 1),
+          substitutions,
+          depth + 1,
+        )
+          ? arithOuterEnd
+          : -1;
+      }
+    }
+  }
+
+  const end = findMatchingParenInternal(input, openParen, false, true, depth + 1, memo);
   if (end === -1) {
     return -1;
   }
@@ -238,19 +937,15 @@ function skipDollarParen(input: string, start: number, substitutions: string[]):
     // zsh treats quotes as literal characters inside `$((`, while bash honors
     // them. Fail safe if quote-aware and quote-ignoring paren matching disagree
     // on where either the outer `$(` or the inner `(` closes.
-    if (findMatchingParen(input, openParen, true) !== end) {
+    if (findMatchingParenInternal(input, openParen, true, false, depth + 1, memo) !== end) {
       return -1;
     }
-    // bash and zsh parse `$((` as arithmetic only when the inner group closes
-    // with `))`; otherwise it is `$(` followed by a subshell, e.g. `$((cmd) )`.
-    const innerEnd = findMatchingParen(input, openParen + 1);
-    if (innerEnd === -1 || findMatchingParen(input, openParen + 1, true) !== innerEnd) {
+    const innerEnd = findMatchingParenInternal(input, openParen + 1, false, true, depth + 1, memo);
+    if (
+      innerEnd === -1 ||
+      findMatchingParenInternal(input, openParen + 1, true, false, depth + 1, memo) !== innerEnd
+    ) {
       return -1;
-    }
-    if (innerEnd === end - 1) {
-      return collectSubstitutions(input.slice(openParen + 2, innerEnd - 1), substitutions)
-        ? end
-        : -1;
     }
   }
   substitutions.push(input.slice(openParen + 1, end - 1));
@@ -266,7 +961,11 @@ function skipDollarParen(input: string, start: number, substitutions: string[]):
  * re-expanding array subscripts, so `\$`, `` \` ``, `\\\$`, and `$\<nl>(` can
  * execute commands) or on an unclosed substitution or backtick.
  */
-function collectSubstitutions(body: string, substitutions: string[]): boolean {
+function collectSubstitutions(body: string, substitutions: string[], depth: number): boolean {
+  if (depth > MAX_SPLIT_DEPTH) {
+    return false;
+  }
+  const memo = new Map<string, number>();
   let i = 0;
   while (i < body.length) {
     const ch = body[i]!;
@@ -275,7 +974,9 @@ function collectSubstitutions(body: string, substitutions: string[]): boolean {
     }
     if (ch === "`" || (ch === "$" && body[i + 1] === "(")) {
       const end =
-        ch === "`" ? skipBacktick(body, i, substitutions) : skipDollarParen(body, i, substitutions);
+        ch === "`"
+          ? skipBacktick(body, i, substitutions, false)
+          : skipDollarParen(body, i, substitutions, depth + 1, memo);
       if (end === -1) {
         return false;
       }
@@ -288,19 +989,73 @@ function collectSubstitutions(body: string, substitutions: string[]): boolean {
 }
 
 /**
- * Finds the `)` matching the `(` at `openParen`, honoring escapes and
- * backticks so parens inside them do not miscount. When `ignoreQuotes` is
- * false (the default), single and double quotes are also honored; when true,
- * quotes are treated as literal characters (matching zsh inside `$(( ... ))`)
- * except inside nested non-arithmetic `$(...)` substitutions. Returns the
- * index just past the match, or -1 if unbalanced.
+ * Finds the `)` matching the `(` at `openParen`, honoring escapes, backticks,
+ * quotes (`'...'`, `"..."`, `$'...'`, `$"..."`), comments, and heredocs so
+ * parens or quotes inside them do not miscount. When `ignoreQuotes` is false
+ * (the default), quotes, comments, and heredocs are honored; when true, quotes
+ * are treated as literal characters (matching zsh inside `$(( ... ))`) except
+ * inside nested non-arithmetic `$(...)` substitutions. Returns the index just
+ * past the match, or -1 if unbalanced.
  */
-function findMatchingParen(input: string, openParen: number, ignoreQuotes = false): number {
-  let depth = 0;
+export function findMatchingParen(input: string, openParen: number, ignoreQuotes = false): number {
+  return findMatchingParenInternal(input, openParen, ignoreQuotes, true, 0, new Map());
+}
+
+function findMatchingParenInternal(
+  input: string,
+  openParen: number,
+  ignoreQuotes: boolean,
+  allowHeredocs: boolean,
+  depth: number,
+  memo: Map<string, number>,
+): number {
+  if (depth > MAX_SPLIT_DEPTH) {
+    return -1;
+  }
+  const memoKey = `${openParen}:${ignoreQuotes ? 1 : 0}:${allowHeredocs ? 1 : 0}`;
+  const cached = memo.get(memoKey);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const result = computeMatchingParen(input, openParen, ignoreQuotes, allowHeredocs, depth, memo);
+  memo.set(memoKey, result);
+  return result;
+}
+
+function isCommentStartInParen(input: string, index: number, openParen: number): boolean {
+  if (index === openParen + 1) {
+    return true;
+  }
+  const prev = input[index - 1]!;
+  return (
+    prev === " " ||
+    prev === "\t" ||
+    prev === "\n" ||
+    prev === "\r" ||
+    prev === ";" ||
+    prev === "&" ||
+    prev === "|" ||
+    prev === "("
+  );
+}
+
+function computeMatchingParen(
+  input: string,
+  openParen: number,
+  ignoreQuotes: boolean,
+  allowHeredocs: boolean,
+  depth: number,
+  memo: Map<string, number>,
+): number {
+  let parenDepth = 0;
   let i = openParen;
+  const pendingHeredocs: PendingHeredoc[] = [];
   while (i < input.length) {
     const ch = input[i]!;
     if (ch === "\\") {
+      if (i + 1 >= input.length) {
+        return -1;
+      }
       i += 2;
       continue;
     }
@@ -315,34 +1070,127 @@ function findMatchingParen(input: string, openParen: number, ignoreQuotes = fals
     if (!ignoreQuotes && ch === '"') {
       // Quoted parens do not count; substitutions inside the quotes are
       // re-extracted when the captured content is scanned recursively.
-      const end = skipDoubleQuoted(input, i, []);
+      const end = skipDoubleQuoted(input, i, undefined, depth + 1, memo);
       if (end === -1) {
         return -1;
       }
       i = end;
       continue;
+    }
+    if (ch === "$") {
+      if (isLineContinuation(input, i + 1)) {
+        return -1;
+      }
+      if (!ignoreQuotes) {
+        if (input[i + 1] === "'") {
+          const end = skipAnsiCQuoted(input, i);
+          if (end === -1) {
+            return -1;
+          }
+          i = end;
+          continue;
+        }
+        if (input[i + 1] === '"') {
+          const end = skipDoubleQuoted(input, i + 1, undefined, depth + 1, memo);
+          if (end === -1) {
+            return -1;
+          }
+          i = end;
+          continue;
+        }
+        if (input[i + 1] === "{") {
+          const end = skipParameterExpansion(input, i, undefined, false, depth + 1, memo);
+          if (end === -1) {
+            return -1;
+          }
+          i = end;
+          continue;
+        }
+      } else if (input[i + 1] === "(" && input[i + 2] !== "(") {
+        const end = findMatchingParenInternal(input, i + 1, false, true, depth + 1, memo);
+        if (end === -1) {
+          return -1;
+        }
+        i = end;
+        continue;
+      }
     }
     if (ch === "`") {
-      const end = skipBacktick(input, i, []);
+      const end = skipBacktick(input, i, undefined, false);
       if (end === -1) {
         return -1;
       }
       i = end;
       continue;
     }
-    if (ignoreQuotes && ch === "$" && input[i + 1] === "(" && input[i + 2] !== "(") {
-      const end = findMatchingParen(input, i + 1, false);
-      if (end === -1) {
+    if (
+      !ignoreQuotes &&
+      allowHeredocs &&
+      ch === "#" &&
+      isCommentStartInParen(input, i, openParen)
+    ) {
+      const newline = input.indexOf("\n", i);
+      if (newline === -1) {
+        return -1; // comment runs to EOF without closing `)`
+      }
+      // Leave `i` at `\n` so any pending heredocs queued earlier on this line
+      // are consumed right after the newline.
+      i = newline;
+      continue;
+    }
+    if (!ignoreQuotes && (ch === "<" || ch === ">") && isLineContinuation(input, i + 1)) {
+      return -1;
+    }
+    if (!ignoreQuotes && allowHeredocs && ch === "<" && input[i + 1] === "<") {
+      if (input[i + 2] === "<") {
+        i += 3;
+        continue;
+      }
+      const stripTabs = input[i + 2] === "-";
+      const opLen = stripTabs ? 3 : 2;
+      if (!stripTabs && isLineContinuation(input, i + 2)) {
         return -1;
       }
-      i = end;
+      const parsed = parseHeredocDelimiter(input, i + opLen);
+      if (parsed) {
+        pendingHeredocs.push({
+          delimiter: parsed.delimiter,
+          quoted: parsed.quoted,
+          stripTabs,
+        });
+        i = parsed.end;
+        continue;
+      }
+      // If `<<` is not followed by a valid heredoc delimiter (e.g. bitwise
+      // shift `$(( a << (1 + 2) ))`), let normal scanning continue; any real
+      // heredoc syntax error will still be caught when the substitution body
+      // is recursively scanned by `scanTopLevel`.
+      i += opLen;
+      continue;
+    }
+    if (!ignoreQuotes && allowHeredocs && ch === "\n" && pendingHeredocs.length > 0) {
+      const afterHeredocs = consumePendingHeredocs(
+        input,
+        i + 1,
+        pendingHeredocs,
+        undefined,
+        depth + 1,
+      );
+      if (afterHeredocs === -1) {
+        return -1;
+      }
+      pendingHeredocs.length = 0;
+      i = afterHeredocs;
       continue;
     }
     if (ch === "(") {
-      depth += 1;
+      if (isLineContinuation(input, i + 1)) {
+        return -1;
+      }
+      parenDepth += 1;
     } else if (ch === ")") {
-      depth -= 1;
-      if (depth === 0) {
+      parenDepth -= 1;
+      if (parenDepth === 0) {
         return i + 1;
       }
     }
