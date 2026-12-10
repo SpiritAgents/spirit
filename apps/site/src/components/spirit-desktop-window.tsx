@@ -43,9 +43,8 @@ import {
   useThreadSidebarChrome,
 } from "@/contexts/thread-sidebar-chrome-context";
 import { DesktopPreviewDensityProvider } from "@/contexts/desktop-preview-density-context";
+import type { ModelCatalogHint, ModelPickerModelProfile } from "@spiritagent/ui/model-picker";
 import type {
-  DesktopModelCatalogHint,
-  ModelProfileSnapshot,
   PlanSnapshot,
   SessionListItem,
   WorkspaceExplorerEntry,
@@ -88,33 +87,27 @@ type WorkspacePreviewState = {
 const SITE_WORKSPACE_ROOT = "D:\\spiritagent.app";
 const DESKTOP_WORKSPACE_ROOT = "D:\\spiritagent.app\\SPIRIT\\desktop";
 
-const MOCK_MODELS: ModelProfileSnapshot[] = [
+const MOCK_MODELS: ModelPickerModelProfile[] = [
   {
     name: "GPT 5.5",
-    apiBase: "https://api.openai.com/v1",
-    provider: "openai",
     providerId: "openai",
     ref: { providerId: "openai", name: "GPT 5.5" },
   },
   {
     name: "DeepSeek V4 Pro",
-    apiBase: "https://api.deepseek.com/v1",
-    provider: "deepseek",
     providerId: "deepseek",
     ref: { providerId: "deepseek", name: "DeepSeek V4 Pro" },
   },
 ];
 
-const MOCK_MODEL_CATALOG_HINTS: DesktopModelCatalogHint[] = [
+const MOCK_MODEL_CATALOG_HINTS: ModelCatalogHint[] = [
   {
     providerId: "openai",
-    apiBase: "https://api.openai.com/v1",
     modelIds: ["GPT 5.5"],
     fetchedAtUnixMs: 1_775_500_000_000,
   },
   {
     providerId: "deepseek",
-    apiBase: "https://api.deepseek.com/v1",
     modelIds: ["DeepSeek V4 Pro"],
     fetchedAtUnixMs: 1_775_500_000_000,
   },
@@ -991,10 +984,7 @@ function SpiritDesktopWindowBody({
                       >
                         <div className="flex min-h-full flex-col justify-center">
                           <div className="mx-auto w-full max-w-2xl px-4 py-8 sm:px-6">
-                            <DesktopModelsPreview
-                              activeModel={activeModel}
-                              dialogContainer={windowRootElement}
-                            />
+                            <DesktopModelsPreview dialogContainer={windowRootElement} />
                           </div>
                         </div>
                       </ScrollArea>

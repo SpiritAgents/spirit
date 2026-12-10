@@ -70,31 +70,17 @@ type DesktopDesignDemoCopy = {
 };
 
 type DesktopModelsCopy = {
-  customProvider: string;
   heading: string;
   connectProvider: string;
-  current: string;
-  cannotDeleteCurrent: string;
-  deleteAction: string;
-  deleteDialogTitle(modelName: string): string;
-  deleteDialogDescription(modelName: string): string;
+  disconnectProvider: string;
+  disconnectDialogTitle(provider: string): string;
+  disconnectDialogDescription: string;
   cancel: string;
   providerDialogTitle: string;
-  providerDialogDescription: string;
   searchPlaceholder: string;
   noMatches: string;
-  addModeLabel: string;
-  addModeAria: string;
-  addSingle: string;
-  addAll: string;
-  modelNameLabel: string;
-  modelNamePlaceholder: string;
-  endpointLabel: string;
-  optionalPlaceholder: string;
   apiKeyLabel: string;
   apiKeyPlaceholder: string;
-  connecting: string;
-  customConnectionTitle: string;
   connectNamedProviderTitle(provider: string): string;
 };
 

@@ -68,7 +68,6 @@ const MESSAGE_PATHS: Record<string, string> = {
   "settings.capabilityVideoGenerationLabel": "desktop.models.heading",
   "app.modelPickerReasoningEffort": "desktop.models.heading",
   "app.modelPickerEffort": "desktop.models.heading",
-  "composer.removeAttachment": "desktop.models.deleteAction",
   "workspace.files": "desktop.tools.filesTab",
   "workspace.terminal": "desktop.tools.terminalTab",
   "workspace.gitTab": "desktop.tools.gitTab",

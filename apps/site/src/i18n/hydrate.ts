@@ -12,10 +12,9 @@ type JsonMessages = Omit<Messages, "common" | "footer" | "desktop"> & {
   desktop: Omit<Messages["desktop"], "models" | "commit" | "shell" | "previews"> & {
     models: Omit<
       Messages["desktop"]["models"],
-      "deleteDialogTitle" | "deleteDialogDescription" | "connectNamedProviderTitle"
+      "disconnectDialogTitle" | "connectNamedProviderTitle"
     > & {
-      deleteDialogTitle: string;
-      deleteDialogDescription: string;
+      disconnectDialogTitle: string;
       connectNamedProviderTitle: string;
     };
     commit: Omit<Messages["desktop"]["commit"], "currentBranch"> & {
@@ -61,10 +60,8 @@ export function hydrateMessages(raw: unknown): Messages {
       ...json.desktop,
       models: {
         ...json.desktop.models,
-        deleteDialogTitle: (modelName) =>
-          fill(json.desktop.models.deleteDialogTitle, { modelName }),
-        deleteDialogDescription: (modelName) =>
-          fill(json.desktop.models.deleteDialogDescription, { modelName }),
+        disconnectDialogTitle: (provider) =>
+          fill(json.desktop.models.disconnectDialogTitle, { provider }),
         connectNamedProviderTitle: (provider) =>
           fill(json.desktop.models.connectNamedProviderTitle, { provider }),
       },

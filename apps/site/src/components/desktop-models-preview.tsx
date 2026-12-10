@@ -1,37 +1,39 @@
+import { LoaderCircle } from "@spiritagent/icons/loader-circle";
 import { Search } from "@spiritagent/icons/search";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Sparkles } from "lucide-react";
 import {
   DESKTOP_SETTINGS_CARD_SURFACE,
+  DESKTOP_SETTINGS_INSET_DIVIDER,
   DESKTOP_SETTINGS_INSET_DIVIDERS,
 } from "@spiritagent/ui/chrome";
-import { FONT_WEIGHT_MEDIUM, FONT_WEIGHT_NORMAL } from "@/lib/typography";
+import { Sparkles } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { Badge } from "@/components/ui/badge";
+import { NoTranslate } from "@/components/no-translate";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   WindowDialog,
   WindowDialogContent,
   WindowDialogDescription,
+  WindowDialogFooter,
   WindowDialogHeader,
   WindowDialogTitle,
 } from "@/components/ui/window-dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { NoTranslate } from "@/components/no-translate";
 import { useI18n } from "@/i18n/provider";
+import { FONT_WEIGHT_MEDIUM, FONT_WEIGHT_NORMAL } from "@/lib/typography";
 import { cn } from "@/lib/utils";
-import type { DesktopModelProvider } from "@/types/spirit-desktop";
-
-type PreviewModelItem = {
-  name: string;
-  apiBase: string;
-};
 
 type ProviderRow = {
-  id: DesktopModelProvider;
+  id: string;
   label: string;
+};
+
+type PreviewProviderCard = {
+  id: string;
+  displayLabel: string;
+  models: string[];
 };
 
 type DemoStep =
@@ -51,18 +53,20 @@ const PROVIDER_PICKER_ROWS: ProviderRow[] = [
   { id: "openrouter", label: "OpenRouter" },
 ];
 
-const PREVIEW_MODELS: PreviewModelItem[] = [
+const PREVIEW_PROVIDER_CARDS: PreviewProviderCard[] = [
   {
-    name: "GPT 5.5",
-    apiBase: "https://api.openai.com/v1",
+    id: "openai",
+    displayLabel: "OpenAI",
+    models: ["GPT 5.5"],
   },
   {
-    name: "DeepSeek V4 Pro",
-    apiBase: "https://api.deepseek.com/v1",
+    id: "deepseek",
+    displayLabel: "DeepSeek",
+    models: ["DeepSeek V4 Pro"],
   },
 ];
 
-const DEMO_PROVIDER_ID = "openai";
+const DEMO_PROVIDER = PROVIDER_PICKER_ROWS[0]!;
 const DEMO_API_KEY_MASK = "************************";
 const DEMO_START_DELAY_MS = 1100;
 const DEMO_RESTART_DELAY_MS = 2600;
@@ -75,20 +79,11 @@ const DEMO_SUBMIT_PAUSE_MS = 650;
 const DEMO_CLOSE_PAUSE_MS = 560;
 
 export function DesktopModelsPreview({
-  activeModel = PREVIEW_MODELS[0]?.name ?? "",
   dialogContainer,
 }: {
-  activeModel?: string;
   dialogContainer?: HTMLElement | null;
 }) {
   const { messages } = useI18n();
-  const providerPickerRows = useMemo(
-    () => [
-      ...PROVIDER_PICKER_ROWS,
-      { id: "custom" as DesktopModelProvider, label: messages.desktop.models.customProvider },
-    ],
-    [messages.desktop.models.customProvider],
-  );
   const rootRef = useRef<HTMLDivElement | null>(null);
   const timeoutsRef = useRef<number[]>([]);
   const resumeTimeoutRef = useRef<number | null>(null);
@@ -96,23 +91,22 @@ export function DesktopModelsPreview({
   const startDemoCycleRef = useRef<(() => void) | null>(null);
   const [demoStep, setDemoStep] = useState<DemoStep>("idle");
   const [demoTypingValue, setDemoTypingValue] = useState("");
-  const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
+  const [disconnectTarget, setDisconnectTarget] = useState<PreviewProviderCard | null>(null);
   const [providerDialogOpen, setProviderDialogOpen] = useState(false);
   const [providerQuery, setProviderQuery] = useState("");
   const [connectDialogOpen, setConnectDialogOpen] = useState(false);
-  const [selectedProvider, setSelectedProvider] = useState<string | null>(null);
-  const [customConnectMode, setCustomConnectMode] = useState<"single" | "bulk">("bulk");
-  const [connectName, setConnectName] = useState("");
-  const [connectApiBase, setConnectApiBase] = useState("");
+  const [selectedProvider, setSelectedProvider] = useState<ProviderRow | null>(null);
   const [connectApiKey, setConnectApiKey] = useState("");
 
   const filteredProviders = useMemo(() => {
     const query = providerQuery.trim().toLowerCase();
     if (!query) {
-      return providerPickerRows;
+      return PROVIDER_PICKER_ROWS;
     }
-    return providerPickerRows.filter((row) => row.label.toLowerCase().includes(query));
-  }, [providerPickerRows, providerQuery]);
+    return PROVIDER_PICKER_ROWS.filter(
+      (row) => row.label.toLowerCase().includes(query) || row.id.toLowerCase().includes(query),
+    );
+  }, [providerQuery]);
 
   const openProviderPicker = () => {
     setProviderQuery("");
@@ -121,17 +115,13 @@ export function DesktopModelsPreview({
 
   const resetConnectWizard = useCallback(() => {
     setSelectedProvider(null);
-    setCustomConnectMode("bulk");
-    setConnectName("");
-    setConnectApiBase("");
     setConnectApiKey("");
     setDemoTypingValue("");
     setDemoStep("idle");
   }, []);
 
-  const startConnect = useCallback((providerId: string) => {
-    setSelectedProvider(providerId);
-    setConnectApiBase(providerId === "custom" ? "" : resolveConnectApiBase(providerId));
+  const startConnect = useCallback((provider: ProviderRow) => {
+    setSelectedProvider(provider);
     setConnectApiKey("");
     setProviderDialogOpen(false);
     setConnectDialogOpen(true);
@@ -167,16 +157,28 @@ export function DesktopModelsPreview({
         setProviderDialogOpen(false);
         setConnectDialogOpen(false);
         setProviderQuery("");
-        setDeleteTarget(null);
+        setDisconnectTarget(null);
         setSelectedProvider(null);
         setConnectApiKey("");
-        setConnectApiBase("");
-        setConnectName("");
-        setCustomConnectMode("bulk");
       }
     },
     [clearDemoTimers, clearResumeTimer],
   );
+
+  const pauseDemoForUserInteraction = useCallback(() => {
+    stopDemo(false);
+    clearResumeTimer();
+    resumeTimeoutRef.current = window.setTimeout(() => {
+      interruptedRef.current = false;
+      resetConnectWizard();
+      setProviderQuery("");
+      setProviderDialogOpen(false);
+      setConnectDialogOpen(false);
+      setDisconnectTarget(null);
+      setDemoStep("idle");
+      startDemoCycleRef.current?.();
+    }, DEMO_RESUME_AFTER_IDLE_MS);
+  }, [clearResumeTimer, resetConnectWizard, stopDemo]);
 
   useEffect(() => {
     const node = rootRef.current;
@@ -188,18 +190,7 @@ export function DesktopModelsPreview({
       if (!event.isTrusted) {
         return;
       }
-      stopDemo(false);
-      clearResumeTimer();
-      resumeTimeoutRef.current = window.setTimeout(() => {
-        interruptedRef.current = false;
-        resetConnectWizard();
-        setProviderQuery("");
-        setProviderDialogOpen(false);
-        setConnectDialogOpen(false);
-        setDeleteTarget(null);
-        setDemoStep("idle");
-        startDemoCycleRef.current?.();
-      }, DEMO_RESUME_AFTER_IDLE_MS);
+      pauseDemoForUserInteraction();
     };
 
     node.addEventListener("pointerdown", handlePointerDown, true);
@@ -207,7 +198,7 @@ export function DesktopModelsPreview({
       node.removeEventListener("pointerdown", handlePointerDown, true);
       clearResumeTimer();
     };
-  }, [clearResumeTimer, resetConnectWizard, stopDemo]);
+  }, [clearResumeTimer, pauseDemoForUserInteraction]);
 
   useEffect(() => {
     interruptedRef.current = false;
@@ -221,7 +212,7 @@ export function DesktopModelsPreview({
       setProviderQuery("");
       setProviderDialogOpen(false);
       setConnectDialogOpen(false);
-      setDeleteTarget(null);
+      setDisconnectTarget(null);
 
       scheduleDemo(() => {
         if (interruptedRef.current) {
@@ -243,7 +234,7 @@ export function DesktopModelsPreview({
           if (interruptedRef.current) {
             return;
           }
-          startConnect(DEMO_PROVIDER_ID);
+          startConnect(DEMO_PROVIDER);
           setDemoStep("connect-open");
         },
         DEMO_PICKER_OPEN_MS + DEMO_PROVIDER_SELECT_MS + 180,
@@ -347,75 +338,95 @@ export function DesktopModelsPreview({
         </Button>
       </div>
 
-      <div className={cn(DESKTOP_SETTINGS_CARD_SURFACE, DESKTOP_SETTINGS_INSET_DIVIDERS)}>
-        {PREVIEW_MODELS.map((model) => {
-          const isActive = model.name === activeModel;
-          return (
+      <div className="space-y-3">
+        {PREVIEW_PROVIDER_CARDS.map((card) => (
+          <div key={card.id} className={cn(DESKTOP_SETTINGS_CARD_SURFACE, "overflow-hidden")}>
             <div
-              key={model.name}
-              className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-5"
+              className={cn(
+                DESKTOP_SETTINGS_INSET_DIVIDER,
+                "flex items-center justify-between gap-3 px-4 py-3 sm:px-5",
+              )}
             >
-              <div className="min-w-0 flex-1 space-y-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className={`text-sm ${FONT_WEIGHT_NORMAL} text-foreground`}>
-                    <NoTranslate>{model.name}</NoTranslate>
-                  </span>
-                  {isActive ? (
-                    <Badge variant="secondary" className="text-muted-foreground">
-                      {messages.desktop.models.current}
-                    </Badge>
-                  ) : null}
-                </div>
-                <p className="truncate text-xs text-muted-foreground" title={model.apiBase}>
-                  {model.apiBase}
-                </p>
+              <div className="flex min-w-0 items-center gap-2">
+                <Sparkles
+                  aria-hidden
+                  className="size-4 shrink-0 text-muted-foreground"
+                  strokeWidth={1.75}
+                />
+                <span className={`text-sm ${FONT_WEIGHT_NORMAL} text-foreground`}>
+                  <NoTranslate>{card.displayLabel}</NoTranslate>
+                </span>
               </div>
               <Button
                 type="button"
-                variant="destructive"
+                variant="secondary"
                 size="sm"
-                className="shrink-0 self-start sm:self-center"
-                disabled={isActive}
-                title={isActive ? messages.desktop.models.cannotDeleteCurrent : undefined}
-                onClick={() => setDeleteTarget(model.name)}
+                className="shrink-0"
+                onClick={() => setDisconnectTarget(card)}
               >
-                {messages.desktop.models.deleteAction}
+                {messages.desktop.models.disconnectProvider}
               </Button>
             </div>
-          );
-        })}
+
+            <div className={DESKTOP_SETTINGS_INSET_DIVIDERS}>
+              {card.models.map((modelName) => (
+                <div
+                  key={modelName}
+                  className="flex w-full flex-col gap-2 px-4 py-3 text-left sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-5"
+                >
+                  <div className="min-w-0 flex-1">
+                    <span className={`text-sm ${FONT_WEIGHT_NORMAL} text-foreground`}>
+                      <NoTranslate>{modelName}</NoTranslate>
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        ))}
       </div>
 
       <WindowDialog
-        open={deleteTarget !== null}
+        open={disconnectTarget !== null}
         onOpenChange={(open) => {
           if (!open) {
-            setDeleteTarget(null);
+            setDisconnectTarget(null);
           }
         }}
       >
         <WindowDialogContent className="sm:max-w-md" container={dialogContainer}>
           <WindowDialogHeader>
             <WindowDialogTitle>
-              {messages.desktop.models.deleteDialogTitle(deleteTarget ?? "")}
+              {messages.desktop.models.disconnectDialogTitle(disconnectTarget?.displayLabel ?? "")}
             </WindowDialogTitle>
             <WindowDialogDescription>
-              {messages.desktop.models.deleteDialogDescription(deleteTarget ?? "")}
+              {messages.desktop.models.disconnectDialogDescription}
             </WindowDialogDescription>
           </WindowDialogHeader>
-          <div className="flex flex-col-reverse justify-end gap-2 pt-2 sm:flex-row">
-            <Button type="button" variant="outline" size="sm" onClick={() => setDeleteTarget(null)}>
+          <WindowDialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                pauseDemoForUserInteraction();
+                setDisconnectTarget(null);
+              }}
+            >
               {messages.desktop.models.cancel}
             </Button>
             <Button
               type="button"
               variant="destructive"
               size="sm"
-              onClick={() => setDeleteTarget(null)}
+              onClick={() => {
+                pauseDemoForUserInteraction();
+                setDisconnectTarget(null);
+              }}
             >
-              {messages.desktop.models.deleteAction}
+              {messages.desktop.models.disconnectProvider}
             </Button>
-          </div>
+          </WindowDialogFooter>
         </WindowDialogContent>
       </WindowDialog>
 
@@ -428,14 +439,15 @@ export function DesktopModelsPreview({
           }
         }}
       >
-        <WindowDialogContent className="sm:max-w-xl" container={dialogContainer}>
+        <WindowDialogContent
+          className="sm:max-w-xl"
+          container={dialogContainer}
+          hasDescription={false}
+        >
           <WindowDialogHeader>
             <WindowDialogTitle aria-label={messages.desktop.models.providerDialogTitle}>
               {messages.desktop.models.connectProvider}
             </WindowDialogTitle>
-            <WindowDialogDescription>
-              {messages.desktop.models.providerDialogDescription}
-            </WindowDialogDescription>
           </WindowDialogHeader>
           <div className="grid gap-3 py-1">
             <div className="relative">
@@ -446,7 +458,10 @@ export function DesktopModelsPreview({
               />
               <Input
                 value={providerQuery}
-                onChange={(event) => setProviderQuery(event.target.value)}
+                onChange={(event) => {
+                  pauseDemoForUserInteraction();
+                  setProviderQuery(event.target.value);
+                }}
                 placeholder={messages.desktop.models.searchPlaceholder}
                 autoComplete="off"
                 className="pl-9 pr-3.5"
@@ -465,11 +480,14 @@ export function DesktopModelsPreview({
                       type="button"
                       className={cn(
                         "flex w-full items-center gap-2.5 rounded-md px-3 py-2.5 text-left text-sm transition-colors hover:bg-muted/60",
-                        row.id === DEMO_PROVIDER_ID &&
+                        row.id === DEMO_PROVIDER.id &&
                           isDemoProviderHighlighted &&
                           "bg-muted/60 text-foreground",
                       )}
-                      onClick={() => startConnect(row.id)}
+                      onClick={() => {
+                        pauseDemoForUserInteraction();
+                        startConnect(row);
+                      }}
                     >
                       <Sparkles
                         aria-hidden
@@ -477,7 +495,7 @@ export function DesktopModelsPreview({
                         strokeWidth={1.75}
                       />
                       <span className="min-w-0 flex-1 truncate">
-                        {row.id === "custom" ? row.label : <NoTranslate>{row.label}</NoTranslate>}
+                        <NoTranslate>{row.label}</NoTranslate>
                       </span>
                     </button>
                   ))
@@ -504,174 +522,67 @@ export function DesktopModelsPreview({
         >
           <WindowDialogHeader>
             <WindowDialogTitle>
-              {selectedProvider !== null && selectedProvider !== "custom" ? (
+              {selectedProvider !== null ? (
                 <NoTranslate>
-                  {connectDialogTitle(selectedProvider, messages.desktop.models)}
+                  {messages.desktop.models.connectNamedProviderTitle(selectedProvider.label)}
                 </NoTranslate>
               ) : (
-                connectDialogTitle(selectedProvider, messages.desktop.models)
+                messages.desktop.models.connectProvider
               )}
             </WindowDialogTitle>
           </WindowDialogHeader>
 
-          <div className="grid gap-3 py-1">
-            {selectedProvider === "custom" ? (
-              <div className="grid gap-2">
-                <Label>{messages.desktop.models.addModeLabel}</Label>
-                <div
-                  role="tablist"
-                  aria-label={messages.desktop.models.addModeAria}
-                  className="inline-flex h-9 shrink-0 rounded-lg border border-border/40 bg-muted/30 p-0.5"
-                >
-                  {(["single", "bulk"] as const).map((value) => (
-                    <button
-                      key={value}
-                      type="button"
-                      role="tab"
-                      aria-selected={customConnectMode === value}
-                      className={cn(
-                        `rounded-md px-2.5 text-xs ${FONT_WEIGHT_NORMAL} transition-colors`,
-                        customConnectMode === value
-                          ? "bg-background text-foreground shadow-sm"
-                          : "text-muted-foreground hover:text-foreground",
-                      )}
-                      onClick={() => setCustomConnectMode(value)}
-                    >
-                      {value === "single"
-                        ? messages.desktop.models.addSingle
-                        : messages.desktop.models.addAll}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ) : null}
-            {selectedProvider === "custom" && customConnectMode === "single" ? (
-              <div className="grid gap-2">
-                <Label htmlFor="connect-model-name">{messages.desktop.models.modelNameLabel}</Label>
-                <Input
-                  id="connect-model-name"
-                  value={connectName}
-                  onChange={(event) => setConnectName(event.target.value)}
-                  placeholder={messages.desktop.models.modelNamePlaceholder}
-                  autoComplete="off"
-                />
-              </div>
-            ) : null}
-            {selectedProvider === "custom" ? (
-              <div className="grid gap-2">
-                <Label htmlFor="connect-api-base">{messages.desktop.models.endpointLabel}</Label>
-                <Input
-                  id="connect-api-base"
-                  value={connectApiBase}
-                  onChange={(event) => setConnectApiBase(event.target.value)}
-                  placeholder={messages.desktop.models.optionalPlaceholder}
-                  autoComplete="off"
-                />
-              </div>
-            ) : null}
-            <div className="grid gap-2">
+          <div className="grid gap-1.5 py-1">
+            <div className="flex items-center gap-0.5">
               <Label htmlFor="connect-api-key">{messages.desktop.models.apiKeyLabel}</Label>
-              <Input
-                id="connect-api-key"
-                type={demoStep === "typing" || demoStep === "submitting" ? "text" : "password"}
-                value={displayedConnectApiKey}
-                onChange={(event) => setConnectApiKey(event.target.value)}
-                placeholder={messages.desktop.models.apiKeyPlaceholder}
-                autoComplete="off"
-              />
+              <span aria-hidden="true" className="text-xs text-muted-foreground">
+                *
+              </span>
             </div>
-            <div className="flex flex-col-reverse justify-end gap-2 pt-2 sm:flex-row sm:justify-between">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => setConnectDialogOpen(false)}
-              >
-                {messages.desktop.models.cancel}
-              </Button>
-              <div className="flex flex-col-reverse gap-2 sm:flex-row">
-                {selectedProvider === "custom" && customConnectMode === "single" ? (
-                  <Button
-                    type="button"
-                    size="sm"
-                    disabled={!connectName.trim() || !connectApiKey.trim()}
-                    onClick={() => setConnectDialogOpen(false)}
-                  >
-                    {messages.desktop.models.connectProvider}
-                  </Button>
-                ) : null}
-                {selectedProvider === "custom" && customConnectMode === "bulk" ? (
-                  <Button
-                    type="button"
-                    size="sm"
-                    disabled={!displayedConnectApiKey.trim()}
-                    onClick={() => setConnectDialogOpen(false)}
-                  >
-                    {demoConnectButtonBusy
-                      ? messages.desktop.models.connecting
-                      : messages.desktop.models.connectProvider}
-                  </Button>
-                ) : null}
-                {selectedProvider !== null && selectedProvider !== "custom" ? (
-                  <Button
-                    type="button"
-                    size="sm"
-                    disabled={!displayedConnectApiKey.trim()}
-                    onClick={() => setConnectDialogOpen(false)}
-                  >
-                    {demoConnectButtonBusy
-                      ? messages.desktop.models.connecting
-                      : messages.desktop.models.connectProvider}
-                  </Button>
-                ) : null}
-              </div>
-            </div>
+            <Input
+              id="connect-api-key"
+              type={demoStep === "typing" || demoStep === "submitting" ? "text" : "password"}
+              value={displayedConnectApiKey}
+              disabled={demoConnectButtonBusy}
+              onChange={(event) => {
+                pauseDemoForUserInteraction();
+                setConnectApiKey(event.target.value);
+              }}
+              placeholder={messages.desktop.models.apiKeyPlaceholder}
+              autoComplete="off"
+            />
           </div>
+
+          <WindowDialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={demoConnectButtonBusy}
+              onClick={() => {
+                pauseDemoForUserInteraction();
+                setConnectDialogOpen(false);
+              }}
+            >
+              {messages.desktop.models.cancel}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={demoConnectButtonBusy || !displayedConnectApiKey.trim()}
+              onClick={() => {
+                pauseDemoForUserInteraction();
+                setConnectDialogOpen(false);
+              }}
+            >
+              {demoConnectButtonBusy ? (
+                <LoaderCircle aria-hidden className="size-4 animate-spin" strokeWidth={1.75} />
+              ) : null}
+              {messages.desktop.models.connectProvider}
+            </Button>
+          </WindowDialogFooter>
         </WindowDialogContent>
       </WindowDialog>
     </div>
   );
-}
-
-function resolveConnectApiBase(providerId: string): string {
-  switch (providerId) {
-    case "openai":
-      return "https://api.openai.com/v1";
-    case "anthropic":
-      return "https://api.anthropic.com/v1";
-    case "google":
-      return "https://generativelanguage.googleapis.com/v1beta";
-    case "vercel-ai-gateway":
-      return "https://ai-gateway.vercel.sh/v1";
-    case "deepseek":
-      return "https://api.deepseek.com/v1";
-    case "openrouter":
-      return "https://openrouter.ai/api/v1";
-    default:
-      return "";
-  }
-}
-
-function connectDialogTitle(
-  selectedProvider: string | null,
-  copy: ReturnType<typeof useI18n>["messages"]["desktop"]["models"],
-): string {
-  switch (selectedProvider) {
-    case "custom":
-      return copy.customConnectionTitle;
-    case "openai":
-      return copy.connectNamedProviderTitle("OpenAI");
-    case "anthropic":
-      return copy.connectNamedProviderTitle("Anthropic");
-    case "google":
-      return copy.connectNamedProviderTitle("Google");
-    case "vercel-ai-gateway":
-      return copy.connectNamedProviderTitle("Vercel AI Gateway");
-    case "deepseek":
-      return copy.connectNamedProviderTitle("DeepSeek");
-    case "openrouter":
-      return copy.connectNamedProviderTitle("OpenRouter");
-    default:
-      return copy.connectProvider;
-  }
 }

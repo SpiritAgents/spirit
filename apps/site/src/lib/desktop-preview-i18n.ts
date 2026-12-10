@@ -66,7 +66,7 @@ const defaultMessages = {
       terminalTab: "Terminal",
       gitTab: "Git",
     },
-    models: { heading: "Models", connectProvider: "Connect provider", deleteAction: "Delete" },
+    models: { heading: "Models", connectProvider: "Connect Provider" },
   },
 } as never;
 
