@@ -428,15 +428,18 @@ function sumGitWorkingTreeLineDelta(
 
 async function countTextFileLines(absolutePath: string): Promise<number> {
   try {
-    const content = await readFile(absolutePath, "utf8");
-    if (content.length === 0) {
+    const content = await readFile(absolutePath);
+    // Git's default binary detection checks the first 8,000 bytes for NUL.
+    if (content.length === 0 || content.subarray(0, 8_000).includes(0)) {
       return 0;
     }
-    const lines = content.split(/\r?\n/u);
-    if (lines.length > 0 && lines[lines.length - 1] === "") {
-      lines.pop();
+    let lines = content.at(-1) === 10 ? 0 : 1;
+    for (const byte of content) {
+      if (byte === 10) {
+        lines += 1;
+      }
     }
-    return lines.length;
+    return lines;
   } catch {
     return 0;
   }

@@ -292,3 +292,19 @@ test("Git change paths and line counts preserve filenames from porcelain output"
     await rm(repoRoot, { recursive: true, force: true });
   }
 });
+
+test("Git line totals exclude binary files before they are staged", async () => {
+  const repoRoot = await mkdtemp(join(tmpdir(), "spirit-git-binary-lines-"));
+  try {
+    await runGit(repoRoot, ["init"]);
+    await writeFile(join(repoRoot, "binary.dat"), Buffer.from([0, 10, 255, 10]));
+    await writeFile(join(repoRoot, "text.txt"), "one\n");
+    const untracked = await readGitWorkspaceSnapshot(repoRoot);
+    await runGit(repoRoot, ["add", "binary.dat"]);
+    const staged = await readGitWorkspaceSnapshot(repoRoot);
+    assert.deepEqual(staged.workingTreeLineDelta, { added: 1, removed: 0 });
+    assert.deepEqual(untracked.workingTreeLineDelta, staged.workingTreeLineDelta);
+  } finally {
+    await rm(repoRoot, { recursive: true, force: true });
+  }
+});
