@@ -71,3 +71,35 @@ struct PairingView: View {
     PairingView()
         .preferredColorScheme(.dark)
 }
+
+struct PairingConnectSheetView: View {
+    var onCompletePairing: (SpiritPairingCode) -> Void = { _ in }
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var isShowingScanner = false
+
+    var body: some View {
+        NavigationStack {
+            PairingInstructionsView(
+                onScanPairingCode: {
+                    isShowingScanner = true
+                }
+            )
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(role: .close) {
+                        dismiss()
+                    }
+                }
+            }
+            .navigationDestination(isPresented: $isShowingScanner) {
+                PairingScannerView(
+                    onPairingSucceeded: { code in
+                        onCompletePairing(code)
+                        dismiss()
+                    }
+                )
+            }
+        }
+    }
+}

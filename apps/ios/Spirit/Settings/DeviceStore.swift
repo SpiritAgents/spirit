@@ -80,6 +80,44 @@ final class DeviceStore {
         selectedDeviceID = id
     }
 
+    @discardableResult
+    func addDevice(from pairingCode: SpiritPairingCode) -> ManagedDevice {
+        let baseName = Self.displayName(for: pairingCode.origin)
+        let existingNames = Set(devices.map(\.name))
+        let uniqueName = Self.uniqueDisplayName(startingWith: baseName, existingNames: existingNames)
+        let device = ManagedDevice(name: uniqueName, kind: .laptop, status: .online)
+        devices.append(device)
+        selectedDeviceID = device.id
+        return device
+    }
+
+    private static func displayName(for origin: URL) -> String {
+        guard let rawHost = origin.host?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !rawHost.isEmpty
+        else {
+            return "Spirit Host"
+        }
+
+        if rawHost.lowercased().hasSuffix(".local") {
+            let trimmed = String(rawHost.dropLast(".local".count))
+                .replacingOccurrences(of: "-", with: " ")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty {
+                return trimmed
+            }
+        }
+        return rawHost
+    }
+
+    private static func uniqueDisplayName(startingWith baseName: String, existingNames: Set<String>) -> String {
+        guard existingNames.contains(baseName) else { return baseName }
+        var suffix = 2
+        while existingNames.contains("\(baseName) (\(suffix))") {
+            suffix += 1
+        }
+        return "\(baseName) (\(suffix))"
+    }
+
     static func previewSample() -> DeviceStore {
         let primary = ManagedDevice(
             id: UUID(uuidString: "11111111-1111-1111-1111-111111111101")!,

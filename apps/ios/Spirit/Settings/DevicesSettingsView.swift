@@ -3,6 +3,8 @@ import SwiftUI
 struct DevicesSettingsView: View {
     let store: DeviceStore
 
+    @State private var isShowingConnectSheet = false
+
     var body: some View {
         List {
             Section("settings.devices.title") {
@@ -44,13 +46,22 @@ struct DevicesSettingsView: View {
                     .accessibilityAddTraits(isSelected ? .isSelected : [])
                 }
 
-                Button("settings.devices.connect") {}
+                Button("settings.devices.connect") {
+                    isShowingConnectSheet = true
+                }
             }
         }
         .listStyle(.insetGrouped)
         .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
         .navigationTitle("settings.devices.title")
         .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $isShowingConnectSheet) {
+            PairingConnectSheetView(
+                onCompletePairing: { code in
+                    store.addDevice(from: code)
+                }
+            )
+        }
     }
 }
 

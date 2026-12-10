@@ -1216,7 +1216,7 @@ func conversationThreadHeaderInfoResolution() throws {
 
 @Test("DeviceStore tracks single-device selection, switches active device, and ignores unknown IDs")
 @MainActor
-func deviceStoreSelectionAndFallback() {
+func deviceStoreSelectionAndFallback() throws {
     let alpha = ManagedDevice(name: "Host Alpha", kind: .laptop, status: .online)
     let beta = ManagedDevice(name: "Host Beta", kind: .desktop, status: .offline)
     let store = DeviceStore(devices: [alpha, beta])
@@ -1230,6 +1230,24 @@ func deviceStoreSelectionAndFallback() {
 
     store.selectDevice(UUID())
     #expect(store.selectedDevice == beta)
+
+    // Adding a device from a parsed pairing code strips `.local`, deduplicates names, and selects it
+    let validToken = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef0123456789_"
+    let firstCode = try #require(SpiritPairingCodeParser.parse("http://Host-Gamma.local:7788/?token=\(validToken)"))
+    let addedFirst = store.addDevice(from: firstCode)
+    #expect(addedFirst.name == "Host Gamma")
+    #expect(store.selectedDevice == addedFirst)
+    #expect(store.devices.count == 3)
+
+    let addedDuplicate = store.addDevice(from: firstCode)
+    #expect(addedDuplicate.name == "Host Gamma (2)")
+    #expect(store.selectedDevice == addedDuplicate)
+    #expect(store.devices.count == 4)
+
+    let ipCode = try #require(SpiritPairingCodeParser.parse("http://127.0.0.1:7788/?token=\(validToken)"))
+    let addedIP = store.addDevice(from: ipCode)
+    #expect(addedIP.name == "127.0.0.1")
+    #expect(store.selectedDevice == addedIP)
 }
 
 @Test("SpiritPairingCodeParser validates real Spirit Remote Control pairing URLs and rejects malformed payloads")
