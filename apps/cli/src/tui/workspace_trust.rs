@@ -16,15 +16,15 @@ impl TuiShell {
 
     /// Promotes the next queued workspace capability trust request into the
     /// active bottom form so the outer event loop renders and drives it safely.
-    pub(super) fn sync_workspace_capability_trust_prompt(&mut self) {
+    pub(super) fn sync_workspace_capability_trust_prompt(&mut self) -> bool {
         if matches!(
             self.forms.active.as_ref().map(|form| &form.kind),
             Some(BottomFormKind::WorkspaceCapabilityTrust { .. })
         ) {
-            return;
+            return false;
         }
         let Some(pending) = self.runtime.take_pending_workspace_trust_request() else {
-            return;
+            return false;
         };
         if self.forms.suspended.is_none() {
             self.forms.suspended = self.forms.active.take();
@@ -33,6 +33,7 @@ impl TuiShell {
             pending.request_id,
             &pending.request,
         ));
+        true
     }
 
     pub(super) fn complete_workspace_trust_form(

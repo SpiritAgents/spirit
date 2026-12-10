@@ -175,12 +175,6 @@ pub fn resolve_session_tui_mode(options: &GlobalCliOptions, config: &AppConfig) 
         .unwrap_or_else(|| crate::ports::normalize_tui_mode(&config.tui))
 }
 
-pub fn print_skills_stub() {
-    println!("{}", t!("cli.skills.header"));
-    println!("{}", t!("cli.skills.file"));
-    println!("{}", t!("cli.skills.shell"));
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

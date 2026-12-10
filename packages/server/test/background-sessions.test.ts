@@ -610,6 +610,7 @@ it("restores interrupted work and its UI timeline without invoking the model or 
   expect(manager.getDesktopTimeline(first.sessionId)).toEqual({
     revision: 1,
     timeline: [{ id: "existing-turn" }],
+    projectedMessages: [],
   });
   await manager.replaceConfig(first.sessionId);
   expect(JSON.stringify(await manager.exportState(first.sessionId))).toContain(

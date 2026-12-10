@@ -3007,6 +3007,7 @@ dependencies = [
  "icu_experimental",
  "icu_locale",
  "image",
+ "libc",
  "ratatui",
  "ratatui-image",
  "rust-i18n",

@@ -1092,6 +1092,7 @@ export interface GitWorktreeEntry {
   path: string;
   branch?: string;
   head?: string;
+  isBare?: boolean;
 }
 
 export interface WorktreeContext {
@@ -1225,6 +1226,10 @@ function parseGitWorktreeListLine(line: string): GitWorktreeEntry | undefined {
     return { path: path.resolve(line.slice("worktree ".length)) };
   }
 
+  if (line === "bare") {
+    return { path: "", isBare: true };
+  }
+
   const branchMatch = line.match(/^branch refs\/heads\/(.+)$/u);
   if (branchMatch?.[1]) {
     return { path: "", branch: branchMatch[1] };
@@ -1263,6 +1268,9 @@ export async function listGitWorktrees(repoRoot: string): Promise<GitWorktreeEnt
     }
     if (parsed.head) {
       current.head = parsed.head;
+    }
+    if (parsed.isBare) {
+      current.isBare = true;
     }
   }
 

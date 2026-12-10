@@ -96,10 +96,10 @@ impl TuiShell {
             .unwrap_or(false)
     }
 
-    pub(super) fn sync_mcp_status(&mut self) {
+    pub(super) fn sync_mcp_status(&mut self) -> bool {
         let snapshot = self.runtime.mcp_status_snapshot();
         if snapshot.revision == self.last_mcp_status_revision {
-            return;
+            return false;
         }
         logging::log_event(&format!(
             "[mcp] snapshot revision={} prev_revision={} state={:?} configured={} loaded={} cached_tools={} last_error={}",
@@ -113,6 +113,7 @@ impl TuiShell {
         ));
         self.last_mcp_status_revision = snapshot.revision;
         self.refresh_prompt_slash_commands(&snapshot);
+        true
     }
 
     pub(super) fn refresh_prompt_slash_commands(&mut self, snapshot: &McpStatusSnapshot) {

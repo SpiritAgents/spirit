@@ -433,12 +433,12 @@ impl TuiShell {
         }
     }
 
-    pub fn sync_remote_control_confirmation(&mut self) {
+    pub fn sync_remote_control_confirmation(&mut self) -> bool {
         let Some(request) = self.runtime.take_remote_control_confirmation() else {
-            return;
+            return false;
         };
         let Some(form) = self.forms.active.as_mut() else {
-            return;
+            return false;
         };
         let matches_pairing = matches!(
             &form.kind,
@@ -447,7 +447,9 @@ impl TuiShell {
         );
         if matches_pairing {
             crate::shell::bottom_form::remote_pair_form_apply_request(form, &request);
+            return true;
         }
+        false
     }
 
     fn save_remote_pair_form(&mut self) {
@@ -827,20 +829,24 @@ impl TuiShell {
         }
     }
 
-    pub(crate) fn poll_pending_provider_auth(&mut self) {
+    pub(crate) fn has_pending_provider_auth(&self) -> bool {
+        self.forms.pending_provider_auth.is_some()
+    }
+
+    pub(crate) fn poll_pending_provider_auth(&mut self) -> bool {
         let result = match self.forms.pending_provider_auth.as_ref() {
             Some(pending) => match pending.rx.try_recv() {
                 Ok(res) => res,
-                Err(mpsc::TryRecvError::Empty) => return,
+                Err(mpsc::TryRecvError::Empty) => return false,
                 Err(mpsc::TryRecvError::Disconnected) => {
                     Err("authorization poll ended unexpectedly".to_string())
                 }
             },
-            None => return,
+            None => return false,
         };
 
         let Some(mut pending) = self.forms.pending_provider_auth.take() else {
-            return;
+            return false;
         };
 
         match result {
@@ -890,6 +896,7 @@ impl TuiShell {
                 self.push_agent_message(t!("tui.model_add.auth_failed", err = err).into_owned());
             }
         }
+        true
     }
 
     pub(crate) fn cancel_pending_provider_auth(&mut self) {
@@ -1034,7 +1041,7 @@ impl TuiShell {
                 };
                 if updated.active_model != target {
                     updated.active_model = target;
-                    if let Err(err) = self.config_store.save(&updated) {
+                    if let Err(err) = self.runtime.save_config_to_daemon(&updated) {
                         self.push_agent_message(
                             t!("tui.model_picker.switch_saved_fail", err = err).into_owned(),
                         );
@@ -1078,21 +1085,19 @@ impl TuiShell {
         }
     }
 
+    fn open_bottom_form(&mut self, form: crate::view::BottomFormView) {
+        self.close_active_overlay();
+        self.forms.active = Some(form);
+        self.set_input(String::new());
+        self.refresh_suggestions();
+    }
+
     pub(super) fn open_hook_add_form(&mut self) {
         self.cancel_pending_provider_auth();
         let workspace_root = self.app_paths.workspace_root();
         let workspace_scope_available =
             workspace_hooks_scope_available(&workspace_root, self.workspace_binding.as_str());
-        self.forms.active = Some(bottom_form::new_hook_add_form(workspace_scope_available));
-        self.model_picker_active = false;
-        self.language_picker_active = false;
-        self.approval_picker_active = false;
-        self.tui_picker_active = false;
-        self.mode_picker_active = false;
-        self.thread_picker_active = false;
-        self.image_picker_active = false;
-        self.set_input(String::new());
-        self.refresh_suggestions();
+        self.open_bottom_form(bottom_form::new_hook_add_form(workspace_scope_available));
         self.messages.push(ThreadMessage {
             role: MessageRole::Agent,
             content: t!("tui.hooks.add_opened").into_owned(),
@@ -1102,16 +1107,7 @@ impl TuiShell {
 
     pub(super) fn open_mcp_add_form(&mut self) {
         self.cancel_pending_provider_auth();
-        self.forms.active = Some(bottom_form::new_mcp_add_form());
-        self.model_picker_active = false;
-        self.language_picker_active = false;
-        self.approval_picker_active = false;
-        self.tui_picker_active = false;
-        self.mode_picker_active = false;
-        self.thread_picker_active = false;
-        self.image_picker_active = false;
-        self.set_input(String::new());
-        self.refresh_suggestions();
+        self.open_bottom_form(bottom_form::new_mcp_add_form());
     }
 
     pub(super) fn open_model_add_form(&mut self) -> bool {
@@ -1127,16 +1123,7 @@ impl TuiShell {
             return false;
         }
         self.cancel_pending_provider_auth();
-        self.forms.active = Some(bottom_form::new_model_add_form(catalog));
-        self.model_picker_active = false;
-        self.language_picker_active = false;
-        self.approval_picker_active = false;
-        self.tui_picker_active = false;
-        self.mode_picker_active = false;
-        self.thread_picker_active = false;
-        self.image_picker_active = false;
-        self.set_input(String::new());
-        self.refresh_suggestions();
+        self.open_bottom_form(bottom_form::new_model_add_form(catalog));
         true
     }
 
@@ -1147,21 +1134,12 @@ impl TuiShell {
         tool_name: String,
         questions: crate::ask_questions::AskQuestionsRequest,
     ) {
-        self.forms.active = Some(ask_questions::new_form(
+        self.open_bottom_form(ask_questions::new_form(
             request_id,
             tool_call_id,
             tool_name,
             questions,
         ));
-        self.model_picker_active = false;
-        self.language_picker_active = false;
-        self.approval_picker_active = false;
-        self.tui_picker_active = false;
-        self.mode_picker_active = false;
-        self.thread_picker_active = false;
-        self.image_picker_active = false;
-        self.set_input(String::new());
-        self.refresh_suggestions();
         self.scroll_history_to_bottom();
     }
 
@@ -1221,59 +1199,23 @@ impl TuiShell {
         prompt: &McpDiscoveredPrompt,
         initial_user_message: Option<&str>,
     ) {
-        self.forms.active = Some(bottom_form::new_mcp_prompt_form(
+        self.open_bottom_form(bottom_form::new_mcp_prompt_form(
             server,
             prompt,
             initial_user_message,
         ));
-        self.model_picker_active = false;
-        self.language_picker_active = false;
-        self.approval_picker_active = false;
-        self.tui_picker_active = false;
-        self.mode_picker_active = false;
-        self.thread_picker_active = false;
-        self.image_picker_active = false;
-        self.set_input(String::new());
-        self.refresh_suggestions();
     }
 
     pub fn open_rules_form(&mut self) {
-        self.forms.active = Some(bottom_form::new_rules_form(&self.rule_entries));
-        self.model_picker_active = false;
-        self.language_picker_active = false;
-        self.approval_picker_active = false;
-        self.tui_picker_active = false;
-        self.mode_picker_active = false;
-        self.thread_picker_active = false;
-        self.image_picker_active = false;
-        self.set_input(String::new());
-        self.refresh_suggestions();
+        self.open_bottom_form(bottom_form::new_rules_form(&self.rule_entries));
     }
 
     pub fn open_skills_form(&mut self) {
-        self.forms.active = Some(bottom_form::new_skills_form(&self.skill_entries));
-        self.model_picker_active = false;
-        self.language_picker_active = false;
-        self.approval_picker_active = false;
-        self.tui_picker_active = false;
-        self.mode_picker_active = false;
-        self.thread_picker_active = false;
-        self.image_picker_active = false;
-        self.set_input(String::new());
-        self.refresh_suggestions();
+        self.open_bottom_form(bottom_form::new_skills_form(&self.skill_entries));
     }
 
     pub fn open_extensions_form(&mut self) {
-        self.forms.active = Some(bottom_form::new_extensions_form(&self.extension_entries));
-        self.model_picker_active = false;
-        self.language_picker_active = false;
-        self.approval_picker_active = false;
-        self.tui_picker_active = false;
-        self.mode_picker_active = false;
-        self.thread_picker_active = false;
-        self.image_picker_active = false;
-        self.set_input(String::new());
-        self.refresh_suggestions();
+        self.open_bottom_form(bottom_form::new_extensions_form(&self.extension_entries));
     }
 
     fn apply_prompt_bottom_form(&mut self) {

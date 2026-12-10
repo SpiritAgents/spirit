@@ -20,7 +20,8 @@ use crate::{
     plan::PlanMetadata,
     ports::{
         AssistantAuxArchiveEntry, ChatArchive, McpStatusSnapshot, OpenSessionOutcome,
-        SubagentSessionArchiveEntry, SubagentSessionSummary, ThreadSessionListItem,
+        StoredSessionDocument, SubagentSessionArchiveEntry, SubagentSessionSummary,
+        ThreadSessionListItem,
     },
     rewind::{ConversationMessageSnapshot, RewindRestoreOutcome, TurnRewindTarget},
     session::SessionModel,
@@ -46,6 +47,11 @@ impl RuntimeHandle {
         Ok(Self {
             backend: DaemonRuntime::new(config, workspace_root)?,
         })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn from_test_runtime(backend: DaemonRuntime) -> Self {
+        Self { backend }
     }
 
     pub fn config(&self) -> &AppConfig {
@@ -93,6 +99,18 @@ impl RuntimeHandle {
 
     pub fn reload_config_from_daemon(&mut self) -> Result<AppConfig> {
         self.backend.reload_config_from_daemon()
+    }
+
+    pub fn save_config_to_daemon(&mut self, config: &AppConfig) -> Result<()> {
+        self.backend.save_config_to_daemon(config)
+    }
+
+    pub fn list_stored_sessions(&mut self) -> Result<Vec<ThreadSessionListItem>> {
+        self.backend.list_stored_sessions()
+    }
+
+    pub fn load_stored_session(&mut self, session_id: &str) -> Result<StoredSessionDocument> {
+        self.backend.load_stored_session(session_id)
     }
 
     pub fn provider_list_catalog(
@@ -363,11 +381,19 @@ impl RuntimeHandle {
         self.backend.pending_aux_state()
     }
 
-    pub fn poll(&mut self) {
+    pub fn has_pending_activity(&self) -> bool {
+        self.backend.has_pending_activity()
+    }
+
+    pub fn has_pending_manual_tool_command(&self) -> bool {
+        self.backend.has_pending_manual_tool_command()
+    }
+
+    pub fn poll(&mut self) -> bool {
         self.backend.poll()
     }
 
-    pub fn handle_stream_stall_timeout(&mut self) {
+    pub fn handle_stream_stall_timeout(&mut self) -> bool {
         self.backend.handle_stream_stall_timeout()
     }
 
@@ -405,6 +431,10 @@ impl RuntimeHandle {
 
     pub fn list_mcp_servers(&mut self) -> Result<Vec<ManagedMcpServer>> {
         self.backend.list_mcp_servers()
+    }
+
+    pub fn call_host_rpc(&mut self, method: &str, params: Value) -> Result<Value> {
+        self.backend.call_host_rpc(method, params)
     }
 
     pub fn list_hook_entries(&mut self) -> Result<Vec<crate::hooks_types::HookListItem>> {

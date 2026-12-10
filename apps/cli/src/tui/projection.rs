@@ -1,20 +1,16 @@
+use std::borrow::Cow;
+
 use super::*;
 use crate::view::{ForkPickerView, RewindPickerView, TodoStripItemView, TodoStripView};
 
 impl TuiShell {
-    pub fn view_model(&self) -> TuiViewModel {
-        let history_truncated_before = if self.rewind_picker_active || self.fork_picker_active {
+    pub fn view_model(&self) -> TuiViewModel<'_> {
+        let history_truncated_before = if self.overlay.is_rewind() || self.overlay.is_fork() {
             0
         } else {
             self.messages.len().saturating_sub(VIEW_MODEL_MESSAGE_LIMIT)
         };
-        let visible_messages = self.messages[history_truncated_before..].to_vec();
-        let assistant_aux_by_message = self
-            .assistant_aux_by_message
-            .iter()
-            .filter(|(index, _)| **index >= history_truncated_before)
-            .map(|(index, value)| (*index, value.clone()))
-            .collect();
+        let visible_messages = &self.messages[history_truncated_before..];
         let subagent_sessions = self
             .runtime
             .subagent_sessions()
@@ -46,60 +42,63 @@ impl TuiShell {
         };
 
         TuiViewModel {
-            input: self.input.value.clone(),
+            input: Cow::Borrowed(self.input.value.as_str()),
             input_cursor: self.input.cursor,
             input_mode: self.input.mode,
             shell_mode_active: self.input.shell_mode_active,
-            pending_image_paths: self.runtime.session().pending_image_paths().to_vec(),
-            pending_mcp_resources: self.runtime.session().pending_mcp_resources().to_vec(),
+            pending_image_paths: Cow::Borrowed(self.runtime.session().pending_image_paths()),
+            pending_mcp_resources: Cow::Borrowed(self.runtime.session().pending_mcp_resources()),
             loop_enabled: self.runtime.loop_enabled(),
-            approval_level: self.runtime.approval_level().to_string(),
+            approval_level: Cow::Borrowed(self.runtime.approval_level()),
             history_truncated_before,
-            messages: visible_messages,
-            assistant_aux_by_message,
-            config: self.runtime.config().clone(),
+            messages: Cow::Borrowed(visible_messages),
+            assistant_aux_by_message: Cow::Borrowed(&self.assistant_aux_by_message),
+            config: Cow::Borrowed(self.runtime.config()),
             show_aux_details: self.show_aux_details,
             input_suggestion_kind: self.current_input_suggestion_kind(),
             input_suggestion_loading: self.file_reference_index_loading,
-            slash_suggestions: self.slash.suggestions.clone(),
+            slash_suggestions: Cow::Borrowed(&self.slash.suggestions),
             selected_suggestion: self.slash.selected_suggestion,
             rewind_picker,
             fork_picker,
-            model_picker_active: self.model_picker_active,
-            model_picker_index: self.model_picker_index,
-            model_picker_items: self.model_picker_items.clone(),
-            language_picker_active: self.language_picker_active,
-            language_picker_index: self.language_picker_index,
-            approval_picker_active: self.approval_picker_active,
-            approval_picker_index: self.approval_picker_index,
-            tui_picker_active: self.tui_picker_active,
-            tui_picker_index: self.tui_picker_index,
-            mode_picker_active: self.mode_picker_active,
-            mode_picker_index: self.mode_picker_index,
-            thread_picker_active: self.thread_picker_active,
-            thread_picker_index: self.thread_picker_index,
-            thread_picker_sessions: self.thread_picker_sessions.clone(),
-            subagent_picker_active: self.subagent.picker_active,
-            subagent_picker_index: self.subagent.picker_index,
+            model_picker_active: self.overlay.is_model(),
+            model_picker_index: self.overlay.model_index(),
+            model_picker_items: Cow::Borrowed(self.overlay.model_items()),
+            language_picker_active: self.overlay.is_language(),
+            language_picker_index: self.overlay.language_index(),
+            approval_picker_active: self.overlay.is_approval(),
+            approval_picker_index: self.overlay.approval_index(),
+            tui_picker_active: self.overlay.is_tui_mode(),
+            tui_picker_index: self.overlay.tui_mode_index(),
+            mode_picker_active: self.overlay.is_mode(),
+            mode_picker_index: self.overlay.mode_index(),
+            thread_picker_active: self.overlay.is_thread(),
+            thread_picker_index: self.overlay.thread_index(),
+            thread_picker_sessions: Cow::Borrowed(self.overlay.thread_sessions()),
+            subagent_picker_active: self.overlay.is_subagent(),
+            subagent_picker_index: self.overlay.subagent_index(),
             subagent_sessions,
-            subagent_view: self.subagent.view.clone(),
+            subagent_view: self.subagent.view.as_ref().map(Cow::Borrowed),
             subagent_history_offset_from_bottom: self.subagent.history_offset_from_bottom,
             pending_subagent_approval: self.runtime.pending_subagent_approval(),
             subagent_approval_input: self.subagent_approval_input_view(),
-            image_picker_active: self.image_picker_active,
-            image_picker_index: self.image_picker_index,
-            image_picker_files: self.image_picker_files.clone(),
+            image_picker_active: self.overlay.is_image(),
+            image_picker_index: self.overlay.image_index(),
+            image_picker_files: Cow::Borrowed(self.overlay.image_files()),
             marketplace_view: self.build_marketplace_view_model(),
-            bottom_form: self.forms.active.clone(),
+            bottom_form: self.forms.active.as_ref().map(Cow::Borrowed),
             history_offset_from_bottom: self.conversation.history_offset_from_bottom,
             pending_response_active: self.runtime.is_busy(),
             move_background_hint_visible: self.move_background_hint.visible(Instant::now()),
             pending_assistant_msg_index: self.pending_assistant_msg_index,
             pending_aux: self.runtime.pending_aux_state(),
             thinking_spinner_index: self.thinking_spinner_index,
-            persisted_standalone_pending_aux: self.persisted_standalone_pending_aux.clone(),
+            persisted_standalone_pending_aux: self
+                .persisted_standalone_pending_aux
+                .as_ref()
+                .map(Cow::Borrowed),
             persisted_standalone_pending_aux_anchor: self.persisted_standalone_pending_aux_anchor,
-            cli_ui_hooks: self.cli_ui_hooks.clone(),
+            cli_ui_hooks: Cow::Borrowed(&self.cli_ui_hooks),
             todo_strip,
             conversation_sel_anchor: self.conversation.sel_anchor,
             conversation_sel_head: self.conversation.sel_head,
@@ -108,10 +107,32 @@ impl TuiShell {
         }
     }
 
+    pub fn draw(&mut self, frame: &mut ratatui::Frame<'_>) -> crate::ui::UiRenderFeedback {
+        self.sync_remote_control_confirmation();
+        let mut ui_state =
+            std::mem::replace(&mut self.ui_runtime_state, UiRuntimeState::placeholder());
+        let feedback = {
+            let app = self.view_model();
+            crate::ui::draw_ui(frame, &app, &mut ui_state)
+        };
+        self.ui_runtime_state = ui_state;
+        feedback
+    }
+
+    pub fn has_slash_suggestions(&self) -> bool {
+        !self.slash.suggestions.is_empty()
+    }
+
+    pub fn is_input_suggestion_loading(&self) -> bool {
+        self.file_reference_index_loading
+    }
+
+    pub fn is_pending_response_active(&self) -> bool {
+        self.runtime.is_busy()
+    }
+
     fn rewind_picker_view(&self) -> Option<RewindPickerView> {
-        if !self.rewind_picker_active {
-            return None;
-        }
+        let selected_index = self.overlay.rewind_index()?;
 
         let selectable_message_ids = self
             .rewind_targets()
@@ -123,17 +144,14 @@ impl TuiShell {
         }
 
         Some(RewindPickerView {
-            selected_message_id: selectable_message_ids[self
-                .rewind_picker_index
-                .min(selectable_message_ids.len().saturating_sub(1))],
+            selected_message_id: selectable_message_ids
+                [selected_index.min(selectable_message_ids.len().saturating_sub(1))],
             selectable_message_ids,
         })
     }
 
     fn fork_picker_view(&self) -> Option<ForkPickerView> {
-        if !self.fork_picker_active {
-            return None;
-        }
+        let selected_index = self.overlay.fork_index()?;
 
         let selectable_message_ids = self
             .fork_targets()
@@ -145,9 +163,8 @@ impl TuiShell {
         }
 
         Some(ForkPickerView {
-            selected_message_id: selectable_message_ids[self
-                .fork_picker_index
-                .min(selectable_message_ids.len().saturating_sub(1))],
+            selected_message_id: selectable_message_ids
+                [selected_index.min(selectable_message_ids.len().saturating_sub(1))],
             selectable_message_ids,
         })
     }

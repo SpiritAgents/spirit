@@ -3,8 +3,10 @@ use crate::host_runtime::{
     apply_finish_task_notice, remove_aux_for_removed_message, upsert_tool_message,
 };
 
-pub(super) fn apply_runtime_events(shell: &mut TuiShell) {
-    for event in shell.runtime.drain_events() {
+pub(super) fn apply_runtime_events(shell: &mut TuiShell) -> bool {
+    let events = shell.runtime.drain_events();
+    let had_events = !events.is_empty();
+    for event in events {
         match event {
             RuntimeEvent::PushMessage(msg) => shell.messages.push(msg),
             RuntimeEvent::UpsertToolMessage { message, insert } => {
@@ -150,4 +152,5 @@ pub(super) fn apply_runtime_events(shell: &mut TuiShell) {
 
     shell.sync_persisted_standalone_pending_aux();
     shell.sync_subagent_approval_input_state();
+    had_events
 }

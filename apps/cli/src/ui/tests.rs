@@ -1,5 +1,6 @@
 use super::*;
 use crate::{model_registry::AppConfig, view::MainInputMode};
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 fn render_text_lines(lines: Vec<Line<'static>>) -> Vec<String> {
@@ -14,30 +15,30 @@ fn render_text_lines(lines: Vec<Line<'static>>) -> Vec<String> {
         .collect()
 }
 
-fn build_view_model(message: ThreadMessage) -> TuiViewModel {
+fn build_view_model(message: ThreadMessage) -> TuiViewModel<'static> {
     TuiViewModel {
-        input: String::new(),
+        input: Cow::Owned(String::new()),
         input_cursor: 0,
         input_mode: MainInputMode::Agent,
         shell_mode_active: false,
-        pending_image_paths: vec![],
-        pending_mcp_resources: vec![],
+        pending_image_paths: Cow::Owned(vec![]),
+        pending_mcp_resources: Cow::Owned(vec![]),
         loop_enabled: false,
-        approval_level: "default".to_string(),
+        approval_level: Cow::Borrowed("default"),
         history_truncated_before: 0,
-        messages: vec![message],
-        assistant_aux_by_message: HashMap::new(),
-        config: AppConfig::default(),
+        messages: Cow::Owned(vec![message]),
+        assistant_aux_by_message: Cow::Owned(HashMap::new()),
+        config: Cow::Owned(AppConfig::default()),
         show_aux_details: true,
         input_suggestion_kind: None,
         input_suggestion_loading: false,
-        slash_suggestions: vec![],
+        slash_suggestions: Cow::Owned(vec![]),
         selected_suggestion: 0,
         rewind_picker: None,
         fork_picker: None,
         model_picker_active: false,
         model_picker_index: 0,
-        model_picker_items: vec![],
+        model_picker_items: Cow::Owned(vec![]),
         language_picker_active: false,
         language_picker_index: 0,
         approval_picker_active: false,
@@ -48,7 +49,7 @@ fn build_view_model(message: ThreadMessage) -> TuiViewModel {
         mode_picker_index: 0,
         thread_picker_active: false,
         thread_picker_index: 0,
-        thread_picker_sessions: vec![],
+        thread_picker_sessions: Cow::Owned(vec![]),
         subagent_picker_active: false,
         subagent_picker_index: 0,
         subagent_sessions: vec![],
@@ -58,7 +59,7 @@ fn build_view_model(message: ThreadMessage) -> TuiViewModel {
         subagent_approval_input: None,
         image_picker_active: false,
         image_picker_index: 0,
-        image_picker_files: vec![],
+        image_picker_files: Cow::Owned(vec![]),
         marketplace_view: None,
         bottom_form: None,
         history_offset_from_bottom: 0,
@@ -69,7 +70,7 @@ fn build_view_model(message: ThreadMessage) -> TuiViewModel {
         thinking_spinner_index: 0,
         persisted_standalone_pending_aux: None,
         persisted_standalone_pending_aux_anchor: None,
-        cli_ui_hooks: vec![],
+        cli_ui_hooks: Cow::Owned(vec![]),
         todo_strip: None,
         conversation_sel_anchor: None,
         conversation_sel_head: None,
@@ -81,7 +82,7 @@ fn build_view_model(message: ThreadMessage) -> TuiViewModel {
 #[test]
 fn input_cursor_matches_wrapped_render_for_exact_width_line_before_newline() {
     let mut app = build_view_model(ThreadMessage::new(MessageRole::Agent, "welcome"));
-    app.input = "你好你好\nA".to_string();
+    app.input = Cow::Borrowed("你好你好\nA");
     app.input_cursor = app.input.chars().count();
 
     let lines = render_text_lines(build_input_lines(&app, 8, false));
@@ -94,7 +95,7 @@ fn input_cursor_matches_wrapped_render_for_exact_width_line_before_newline() {
 #[test]
 fn input_cursor_moves_to_trailing_empty_row_when_last_line_fills_width() {
     let mut app = build_view_model(ThreadMessage::new(MessageRole::Agent, "welcome"));
-    app.input = "你好你好".to_string();
+    app.input = Cow::Borrowed("你好你好");
     app.input_cursor = app.input.chars().count();
 
     let lines = render_text_lines(build_input_lines(&app, 8, false));
@@ -180,12 +181,12 @@ fn late_inner_tool_card_appends_but_renders_under_its_execute() {
         String::new(),
         tool_block("exec-1", None, "execute"),
     ));
-    app.messages.push(ThreadMessage::new(
+    app.messages.to_mut().push(ThreadMessage::new(
         MessageRole::Agent,
         "Later assistant reply".to_string(),
     ));
     crate::host_runtime::upsert_tool_message(
-        &mut app.messages,
+        app.messages.to_mut(),
         ThreadMessage::with_tool_block(
             MessageRole::Agent,
             String::new(),
@@ -314,5 +315,68 @@ fn shell_tool_cards_render_parsed_multiline_output_without_raw_json() {
             .iter()
             .all(|line| !line.contains("\"terminal\"") && !line.contains("\"workspace\"")),
         "raw ShellToolResult JSON leaked into succeeded card: {ok_lines:#?}"
+    );
+}
+
+#[test]
+fn conversation_render_cache_reuses_settled_messages_while_tail_streams() {
+    let mut app = build_view_model(ThreadMessage::new(MessageRole::User, "Question 1"));
+    app.messages
+        .to_mut()
+        .push(ThreadMessage::new(MessageRole::Agent, "Settled answer 1"));
+    app.messages
+        .to_mut()
+        .push(ThreadMessage::new(MessageRole::User, "Question 2"));
+    app.messages
+        .to_mut()
+        .push(ThreadMessage::new(MessageRole::Agent, "Streaming"));
+    app.pending_response_active = true;
+    app.pending_assistant_msg_index = Some(3);
+
+    let mut cache = ConversationRenderCache::default();
+    let first = build_wrapped_history_cached(&app, 80, &mut cache);
+    assert_eq!(
+        cache.settled_block_builds, 3,
+        "initial render builds 3 settled blocks"
+    );
+    assert!(first.total_visual_lines >= 4);
+
+    for step in 1..=5 {
+        app.messages.to_mut()[3]
+            .content
+            .push_str(&format!(" delta-{step}"));
+        let updated = build_wrapped_history_cached(&app, 80, &mut cache);
+        assert!(updated.total_visual_lines >= first.total_visual_lines);
+    }
+
+    assert_eq!(
+        cache.settled_block_builds, 3,
+        "settled messages must not be rebuilt during streaming tail updates"
+    );
+}
+
+#[test]
+fn plain_history_rows_selection_matches_direct_flatten() {
+    let mut app = build_view_model(ThreadMessage::new(MessageRole::User, "Hello world"));
+    app.messages.to_mut().push(ThreadMessage::new(
+        MessageRole::Agent,
+        "Second message with **bold** text",
+    ));
+    let mut cache = ConversationRenderCache::default();
+    let cached = build_wrapped_history_cached(&app, 40, &mut cache);
+    let logical = build_history_render_result(&app, 39).lines;
+    let (_, direct_plain) = flatten_wrapped_history(logical, 40, None);
+    let plain_rows = cached.plain_rows();
+    assert_eq!(plain_rows.len(), direct_plain.len());
+    let sel = normalize_selection(
+        CellPointer { line: 0, col: 2 },
+        CellPointer {
+            line: direct_plain.len().saturating_sub(1),
+            col: 8,
+        },
+    );
+    assert_eq!(
+        plain_rows.selection_plain_text(sel),
+        crate::conversation_select::selection_plain_text(&direct_plain, sel)
     );
 }

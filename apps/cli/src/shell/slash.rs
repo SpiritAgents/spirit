@@ -56,6 +56,9 @@ const DEFAULT_SLASH_COMMANDS: &[&str] = &[
     "/rule",
     "/skill",
     "/extension",
+    "/automation",
+    "/task",
+    "/git",
     "/log",
     "/language",
     "/approval",
@@ -89,6 +92,9 @@ const RESERVED_SLASH_COMMANDS: &[&str] = &[
     "/rule",
     "/skill",
     "/extension",
+    "/automation",
+    "/task",
+    "/git",
     "/log",
     "/language",
     "/approval",
@@ -159,7 +165,8 @@ fn command_suggestion(command: &str) -> InputSuggestion {
 fn command_replacement(command: &str) -> String {
     match command {
         "/model" | "/session" | "/rewind" | "/fork" | "/subagent" | "/image" | "/mcp" | "/hook"
-        | "/log" | "/language" | "/approval" | "/remote" | "/tui" | "/mode" | "/extension" => {
+        | "/automation" | "/task" | "/git" | "/log" | "/language" | "/approval" | "/remote"
+        | "/tui" | "/mode" | "/extension" => {
             format!("{} ", command)
         }
         _ => command.to_string(),
@@ -237,6 +244,18 @@ fn contextual_suggestions(shell: &mut TuiShell, query: &str) -> Vec<InputSuggest
 
     if query == "/extension" || query.starts_with("/extension ") {
         return vec![primary_help_suggestion("/extension", query)];
+    }
+
+    if query == "/automation" || query.starts_with("/automation ") {
+        return vec![primary_help_suggestion("/automation", query)];
+    }
+
+    if query == "/task" || query.starts_with("/task ") {
+        return vec![primary_help_suggestion("/task", query)];
+    }
+
+    if query == "/git" || query.starts_with("/git ") {
+        return vec![primary_help_suggestion("/git", query)];
     }
 
     if query == "/log" || query.starts_with("/log ") {
@@ -442,6 +461,9 @@ pub(crate) fn help_text(has_active_plan: bool, can_continue_last_turn: bool) -> 
         "- /rule".to_string(),
         "- /skill".to_string(),
         "- /extension [marketplace|list|import <zip>|remove <id>]".to_string(),
+        "- /automation [list|run <id|title>|toggle <id|title> [on|off]]".to_string(),
+        "- /task [list|run <key|label>]".to_string(),
+        "- /git [status|worktrees]".to_string(),
         t!("tui.help.skill_usage").into_owned(),
         t!("tui.help.log_variants").into_owned(),
         format!("- /language [{}]", locale::available_ui_locales_csv()),
@@ -471,6 +493,9 @@ pub(crate) fn help_text(has_active_plan: bool, can_continue_last_turn: bool) -> 
         t!("tui.help.skills").into_owned(),
         t!("tui.help.extensions").into_owned(),
         t!("tui.help.marketplace").into_owned(),
+        t!("tui.help.automation").into_owned(),
+        t!("tui.help.task").into_owned(),
+        t!("tui.help.git").into_owned(),
         t!("tui.help.skill_alias").into_owned(),
         t!("tui.help.mcp_server_optional").into_owned(),
         t!("tui.help.log").into_owned(),
@@ -523,6 +548,9 @@ pub(crate) fn handle_command(shell: &mut TuiShell, message: &str) {
         "/rule" => shell.handle_rules_slash(&parts[1..]),
         "/skill" => shell.handle_skills_slash(&parts[1..]),
         "/extension" => shell.handle_extensions_slash(message),
+        "/automation" => shell.handle_automation_slash(&parts[1..]),
+        "/task" => shell.handle_task_slash(&parts[1..]),
+        "/git" => shell.handle_git_slash(&parts[1..]),
         "/log" => shell.handle_log_slash(&parts[1..]),
         "/language" => shell.handle_language_slash(&parts[1..]),
         "/approval" => shell.handle_approval_slash(&parts[1..]),

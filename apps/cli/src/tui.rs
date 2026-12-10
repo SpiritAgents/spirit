@@ -7,11 +7,11 @@ use std::{
     path::Path,
     process::Command,
     sync::Arc,
-    time::{Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use crate::{
-    adapters::{DefaultAppPaths, JsonChatRepository, JsonConfigStore},
+    adapters::{DefaultAppPaths, JsonConfigStore},
     ask_questions::AskQuestionsResult,
     host_protocol::{
         CliExtensionCliUiHookEntry, CliExtensionEntry, CliExtensionSkillSlashEntry,
@@ -23,9 +23,8 @@ use crate::{
     move_background::{MoveBackgroundHintState, first_moveable_background_tool_call_id},
     plan::PlanMetadata,
     ports::{
-        AppPaths, AssistantAuxArchiveEntry, ChatRepository, ConfigStore, OpenSessionOutcome,
-        SessionLookup, SubagentSessionArchiveEntry, SubagentSessionSummary, ThreadSessionListItem,
-        find_session_by_id_or_title,
+        AppPaths, AssistantAuxArchiveEntry, ConfigStore, OpenSessionOutcome, SessionLookup,
+        SubagentSessionArchiveEntry, SubagentSessionSummary, find_session_by_id_or_title,
     },
     rewind::{self, ConversationMessageSnapshot, MessageIds, PersistedRow, TurnRewindTarget},
     rules::RuleEntry,
@@ -58,6 +57,7 @@ mod inline;
 mod input;
 mod marketplace;
 mod mcp_actions;
+mod overlay;
 mod pickers;
 mod projection;
 mod runtime_events;
@@ -65,12 +65,16 @@ mod subagent;
 mod terminal_guard;
 mod workspace_trust;
 
-pub use inline::{INLINE_BOOTSTRAP_HEIGHT, InlineBackend, InlineRecreate, leave_inline_prompt};
+pub use inline::{
+    INLINE_BOOTSTRAP_HEIGHT, InlineBackend, InlineRecreate, leave_inline_prompt,
+    next_inline_viewport_height,
+};
 pub use terminal_guard::TerminalGuard;
 
 use conversation::ConversationUiState;
 use forms::BottomFormUiState;
 use input::InputState;
+use overlay::ActiveOverlay;
 use subagent::SubagentUiState;
 
 const VIEW_MODEL_MESSAGE_LIMIT: usize = 180;
@@ -87,35 +91,17 @@ pub struct TuiShell {
     show_aux_details: bool,
     pending_assistant_msg_index: Option<usize>,
     thinking_spinner_index: u8,
+    last_spinner_tick: Instant,
     move_background_hint: MoveBackgroundHintState,
+    last_move_bg_hint_visible: bool,
+    last_plan_metadata_poll: Instant,
     last_completed_assistant_msg_index: Option<usize>,
     last_mcp_status_revision: u64,
     slash: slash::SlashState,
-    rewind_picker_active: bool,
-    rewind_picker_index: usize,
-    rewind_aux_details_before_picker: Option<bool>,
-    fork_picker_active: bool,
-    fork_picker_index: usize,
     session_display_name: Option<String>,
     session_title_source: Option<String>,
-    model_picker_active: bool,
-    model_picker_index: usize,
-    model_picker_items: Vec<crate::view::ModelPickerItemView>,
-    language_picker_active: bool,
-    language_picker_index: usize,
-    approval_picker_active: bool,
-    approval_picker_index: usize,
-    tui_picker_active: bool,
-    tui_picker_index: usize,
-    mode_picker_active: bool,
-    mode_picker_index: usize,
-    thread_picker_active: bool,
-    thread_picker_index: usize,
-    thread_picker_sessions: Vec<ThreadSessionListItem>,
+    overlay: ActiveOverlay,
     subagent: SubagentUiState,
-    image_picker_active: bool,
-    image_picker_index: usize,
-    image_picker_files: Vec<String>,
     marketplace: marketplace::MarketplaceState,
     forms: BottomFormUiState,
     conversation: ConversationUiState,
@@ -125,8 +111,6 @@ pub struct TuiShell {
     todo_items: Vec<rewind::HostTodoRecord>,
     should_quit: bool,
     runtime: RuntimeHandle,
-    config_store: Box<dyn ConfigStore>,
-    chat_repository: Box<dyn ChatRepository>,
     app_paths: Arc<dyn AppPaths>,
     plan_metadata: PlanMetadata,
     rule_entries: Vec<RuleEntry>,
@@ -156,10 +140,64 @@ impl TuiShell {
         Self::create(inline)
     }
 
+    #[cfg(test)]
+    pub(crate) fn test_over_client(
+        client: crate::daemon::client::DaemonClient,
+        session_id: &str,
+    ) -> Self {
+        let runtime = RuntimeHandle::from_test_runtime(
+            crate::daemon::runtime::DaemonRuntime::test_over_client(client, session_id),
+        );
+        Self {
+            input: InputState::new(),
+            messages: Vec::new(),
+            message_ids: MessageIds::default(),
+            assistant_aux_by_message: HashMap::new(),
+            persisted_standalone_pending_aux: None,
+            persisted_standalone_pending_aux_anchor: None,
+            show_aux_details: true,
+            pending_assistant_msg_index: None,
+            thinking_spinner_index: 0,
+            last_spinner_tick: Instant::now(),
+            move_background_hint: MoveBackgroundHintState::default(),
+            last_move_bg_hint_visible: false,
+            last_plan_metadata_poll: Instant::now(),
+            last_completed_assistant_msg_index: None,
+            last_mcp_status_revision: 0,
+            slash: slash::SlashState::new(),
+            session_display_name: None,
+            session_title_source: None,
+            overlay: ActiveOverlay::None,
+            subagent: SubagentUiState::default(),
+            marketplace: marketplace::MarketplaceState::default(),
+            forms: BottomFormUiState::default(),
+            conversation: ConversationUiState::default(),
+            interrupt_escape_armed_at: None,
+            last_turn_can_continue: false,
+            todo_strip_expanded: false,
+            todo_items: Vec::new(),
+            should_quit: false,
+            runtime,
+            app_paths: Arc::new(DefaultAppPaths::new()),
+            plan_metadata: crate::plan::bootstrap_plan_metadata(),
+            rule_entries: Vec::new(),
+            skill_entries: Vec::new(),
+            extension_skill_entries: Vec::new(),
+            extension_entries: Vec::new(),
+            cli_ui_hooks: Vec::new(),
+            ui_runtime_state: UiRuntimeState::placeholder(),
+            workspace_binding: "project".to_string(),
+            file_reference_index_loading: false,
+            session_notices: Vec::new(),
+            inline_mode: false,
+            inline_scrollback: inline::InlineScrollback::new(),
+            pending_tui_mode: None,
+        }
+    }
+
     fn create(inline_mode: bool) -> Result<Self> {
         let app_paths: Arc<dyn AppPaths> = Arc::new(DefaultAppPaths::new());
-        let config_store: Box<dyn ConfigStore> = Box::new(JsonConfigStore);
-        let chat_repository: Box<dyn ChatRepository> = Box::new(JsonChatRepository);
+        let config_store = JsonConfigStore;
         let config_path = app_paths.config_file();
         let config = config_store.load().with_context(|| {
             t!("tui.config.read_failed", path = config_path.display()).into_owned()
@@ -200,35 +238,17 @@ impl TuiShell {
             show_aux_details: true,
             pending_assistant_msg_index: None,
             thinking_spinner_index: 0,
+            last_spinner_tick: Instant::now(),
             move_background_hint: MoveBackgroundHintState::default(),
+            last_move_bg_hint_visible: false,
+            last_plan_metadata_poll: Instant::now(),
             last_completed_assistant_msg_index: None,
             last_mcp_status_revision: initial_mcp_status.revision,
             slash: slash::SlashState::new(),
-            rewind_picker_active: false,
-            rewind_picker_index: 0,
-            rewind_aux_details_before_picker: None,
-            fork_picker_active: false,
-            fork_picker_index: 0,
             session_display_name: None,
             session_title_source: None,
-            model_picker_active: false,
-            model_picker_index: 0,
-            model_picker_items: Vec::new(),
-            language_picker_active: false,
-            language_picker_index: 0,
-            approval_picker_active: false,
-            approval_picker_index: 0,
-            tui_picker_active: false,
-            tui_picker_index: 0,
-            mode_picker_active: false,
-            mode_picker_index: 0,
-            thread_picker_active: false,
-            thread_picker_index: 0,
-            thread_picker_sessions: vec![],
+            overlay: ActiveOverlay::None,
             subagent: SubagentUiState::default(),
-            image_picker_active: false,
-            image_picker_index: 0,
-            image_picker_files: vec![],
             marketplace: marketplace::MarketplaceState::default(),
             forms: BottomFormUiState::default(),
             conversation: ConversationUiState::default(),
@@ -238,8 +258,6 @@ impl TuiShell {
             todo_items: Vec::new(),
             should_quit: false,
             runtime,
-            config_store,
-            chat_repository,
             app_paths,
             plan_metadata,
             rule_entries,
@@ -402,40 +420,103 @@ impl TuiShell {
         }
     }
 
-    pub fn poll_runtime(&mut self) {
-        self.runtime.poll();
-        self.apply_runtime_events();
-        self.poll_pending_provider_auth();
-        self.sync_workspace_capability_trust_prompt();
-        self.sync_mcp_status();
-        self.refresh_active_subagent_view();
-        self.refresh_plan_metadata_from_disk();
+    pub fn has_pending_runtime_activity(&self) -> bool {
+        self.runtime.has_pending_activity()
+    }
+
+    pub fn needs_active_polling(&self) -> bool {
+        self.runtime.is_busy()
+            || self.runtime.has_pending_manual_tool_command()
+            || self.file_reference_index_loading
+            || self.has_pending_provider_auth()
+            || self.subagent.view.is_some()
+            || self.interrupt_escape_armed_at.is_some()
+    }
+
+    pub fn poll_runtime(&mut self) -> bool {
+        let mut changed = self.runtime.poll();
+        if self.apply_runtime_events() {
+            changed = true;
+        }
+        if self.poll_pending_provider_auth() {
+            changed = true;
+        }
+        if self.sync_workspace_capability_trust_prompt() {
+            changed = true;
+        }
+        if self.sync_mcp_status() {
+            changed = true;
+        }
+        if self.sync_remote_control_confirmation() {
+            changed = true;
+        }
+        if self.subagent.view.is_some()
+            && (changed || self.runtime.is_busy())
+            && self.refresh_active_subagent_view()
+        {
+            changed = true;
+        }
+        let should_poll_plan = changed
+            || (self.agent_mode() == "plan"
+                && self.last_plan_metadata_poll.elapsed() >= Duration::from_secs(1));
+        if should_poll_plan {
+            self.last_plan_metadata_poll = Instant::now();
+            if self.refresh_plan_metadata_from_disk() {
+                changed = true;
+            }
+        }
         if self.file_reference_index_loading && self.current_file_reference_query().is_some() {
             self.refresh_suggestions();
+            changed = true;
         }
-        if !self.can_interrupt_current_turn() {
+        if !self.can_interrupt_current_turn() && self.interrupt_escape_armed_at.is_some() {
             self.clear_interrupt_escape_arm();
+            changed = true;
         }
+        changed
     }
 
-    pub fn handle_stream_stall_timeout(&mut self) {
-        self.runtime.handle_stream_stall_timeout();
-        self.apply_runtime_events();
-        self.sync_workspace_capability_trust_prompt();
-        self.sync_mcp_status();
-        if !self.can_interrupt_current_turn() {
-            self.clear_interrupt_escape_arm();
+    pub fn handle_stream_stall_timeout(&mut self) -> bool {
+        if !self.runtime.is_busy() && !self.runtime.has_pending_activity() {
+            return false;
         }
+        let mut changed = self.runtime.handle_stream_stall_timeout();
+        if self.apply_runtime_events() {
+            changed = true;
+        }
+        if self.sync_workspace_capability_trust_prompt() {
+            changed = true;
+        }
+        if self.sync_mcp_status() {
+            changed = true;
+        }
+        if !self.can_interrupt_current_turn() && self.interrupt_escape_armed_at.is_some() {
+            self.clear_interrupt_escape_arm();
+            changed = true;
+        }
+        changed
     }
 
-    pub fn tick(&mut self) {
-        self.move_background_hint
-            .sync(&self.messages, Instant::now());
+    pub fn tick(&mut self) -> bool {
+        let now = Instant::now();
+        let mut changed = false;
+        self.move_background_hint.sync(&self.messages, now);
+        let hint_visible = self.move_background_hint.visible(now);
+        if hint_visible != self.last_move_bg_hint_visible {
+            self.last_move_bg_hint_visible = hint_visible;
+            changed = true;
+        }
         if self.runtime.is_busy() {
-            self.thinking_spinner_index = (self.thinking_spinner_index + 1) % 4;
-        } else {
+            if now.duration_since(self.last_spinner_tick) >= Duration::from_millis(100) {
+                self.last_spinner_tick = now;
+                self.thinking_spinner_index = (self.thinking_spinner_index + 1) % 4;
+                changed = true;
+            }
+        } else if self.thinking_spinner_index != 0 {
             self.thinking_spinner_index = 0;
+            changed = true;
         }
+        changed
     }
 
     pub fn should_quit(&self) -> bool {
@@ -499,7 +580,6 @@ impl TuiShell {
         self.session_notices.clear();
         self.persisted_standalone_pending_aux = None;
         self.persisted_standalone_pending_aux_anchor = None;
-        self.subagent.picker_active = false;
         self.close_subagent_view();
         self.session_display_name = None;
         self.session_title_source = None;
@@ -528,22 +608,7 @@ impl TuiShell {
         self.show_aux_details = !self.show_aux_details;
     }
 
-    pub(super) fn enter_rewind_picker_mode(&mut self) {
-        if self.rewind_picker_active {
-            return;
-        }
-
-        self.rewind_aux_details_before_picker = Some(self.show_aux_details);
-        if should_toggle_aux_details_on_enter_rewind_picker(self.show_aux_details) {
-            self.toggle_aux_details();
-        }
-        self.rewind_picker_active = true;
-    }
-
-    pub(super) fn exit_rewind_picker_mode(&mut self) {
-        self.rewind_picker_active = false;
-        self.rewind_picker_index = 0;
-        let previous_show_aux_details = self.rewind_aux_details_before_picker.take();
+    pub(super) fn restore_rewind_aux_details(&mut self, previous_show_aux_details: Option<bool>) {
         if should_toggle_aux_details_on_exit_rewind_picker(
             self.show_aux_details,
             previous_show_aux_details,
@@ -552,50 +617,87 @@ impl TuiShell {
         }
     }
 
-    pub(super) fn enter_fork_picker_mode(&mut self) {
-        if self.fork_picker_active {
+    pub(super) fn close_active_overlay(&mut self) {
+        let previous = self.overlay.close();
+        self.restore_rewind_aux_details(previous);
+    }
+
+    pub(super) fn set_active_overlay(&mut self, next: ActiveOverlay) {
+        let previous = self.overlay.replace(next);
+        self.restore_rewind_aux_details(previous);
+    }
+
+    pub(super) fn enter_rewind_picker_mode(&mut self, initial_index: usize) {
+        if self.overlay.is_rewind() {
             return;
         }
-        self.exit_rewind_picker_mode();
-        self.fork_picker_active = true;
+        self.close_active_overlay();
+        let saved_show_aux_details = self.show_aux_details;
+        if should_toggle_aux_details_on_enter_rewind_picker(self.show_aux_details) {
+            self.toggle_aux_details();
+        }
+        self.overlay = ActiveOverlay::Rewind {
+            index: initial_index,
+            aux_details_before_picker: Some(saved_show_aux_details),
+        };
+    }
+
+    pub(super) fn exit_rewind_picker_mode(&mut self) {
+        if self.overlay.is_rewind() {
+            self.close_active_overlay();
+        }
+    }
+
+    pub(super) fn enter_fork_picker_mode(&mut self, initial_index: usize) {
+        if self.overlay.is_fork() {
+            return;
+        }
+        self.set_active_overlay(ActiveOverlay::Fork {
+            index: initial_index,
+        });
     }
 
     pub(super) fn exit_fork_picker_mode(&mut self) {
-        self.fork_picker_active = false;
-        self.fork_picker_index = 0;
+        if self.overlay.is_fork() {
+            self.close_active_overlay();
+        }
+    }
+
+    pub fn has_active_overlay(&self) -> bool {
+        self.overlay.is_active()
     }
 
     pub fn is_model_picker_active(&self) -> bool {
-        self.model_picker_active
+        self.overlay.is_model()
     }
 
     /// Any full-screen model list overlay (switching the current model).
     pub fn is_model_list_overlay_active(&self) -> bool {
-        self.model_picker_active
+        self.overlay.is_model()
     }
 
     pub fn is_language_picker_active(&self) -> bool {
-        self.language_picker_active
+        self.overlay.is_language()
     }
 
     pub fn is_approval_picker_active(&self) -> bool {
-        self.approval_picker_active
+        self.overlay.is_approval()
     }
 
     pub fn is_tui_picker_active(&self) -> bool {
-        self.tui_picker_active
+        self.overlay.is_tui_mode()
     }
 
     pub fn is_mode_picker_active(&self) -> bool {
-        self.mode_picker_active
+        self.overlay.is_mode()
     }
 
     pub fn is_thread_picker_active(&self) -> bool {
-        self.thread_picker_active
+        self.overlay.is_thread()
     }
 
     pub fn is_image_picker_active(&self) -> bool {
-        self.image_picker_active
+        self.overlay.is_image()
     }
 
     pub fn is_marketplace_view_active(&self) -> bool {
@@ -611,7 +713,7 @@ impl TuiShell {
         let locale_name = locale::language_display_name(&normalized);
         let mut config = self.runtime.config().clone();
         config.ui_locale = Some(normalized);
-        match self.config_store.save(&config) {
+        match self.runtime.save_config_to_daemon(&config) {
             Ok(()) => {
                 let updated = self.runtime.reload_config_from_daemon().unwrap_or(config);
                 locale::apply_ui_locale(&updated);
@@ -639,8 +741,7 @@ impl TuiShell {
     }
 
     fn reset_loaded_session_ui_state(&mut self) {
-        self.exit_rewind_picker_mode();
-        self.subagent.picker_active = false;
+        self.close_active_overlay();
         self.close_subagent_view();
         self.assistant_aux_by_message.clear();
         self.persisted_standalone_pending_aux = None;
@@ -667,7 +768,7 @@ impl TuiShell {
     /// Opens the session a `/session load` argument refers to: a session id,
     /// an unambiguous id prefix, or an exact title.
     fn load_session_by_reference(&mut self, reference: &str) {
-        let sessions = match self.chat_repository.list() {
+        let sessions = match self.runtime.list_stored_sessions() {
             Ok(sessions) => sessions,
             Err(err) => {
                 self.push_session_notice(
@@ -704,7 +805,7 @@ impl TuiShell {
 
     fn load_stored_session(&mut self, session_id: &str) {
         self.push_pending_timeline();
-        let document = match self.chat_repository.load(session_id) {
+        let document = match self.runtime.load_stored_session(session_id) {
             Ok(document) => document,
             Err(err) => {
                 let message = if crate::daemon::domain_error_code(&err) == Some("session_not_found")
@@ -764,12 +865,19 @@ impl TuiShell {
         }
     }
 
-    fn apply_runtime_events(&mut self) {
-        runtime_events::apply_runtime_events(self);
-        self.apply_pending_generated_session_title();
-        self.refresh_todo_items();
+    fn apply_runtime_events(&mut self) -> bool {
+        let mut changed = runtime_events::apply_runtime_events(self);
+        if self.apply_pending_generated_session_title() {
+            changed = true;
+        }
+        if changed {
+            self.refresh_todo_items();
+        }
         self.push_timeline_if_due();
-        self.maybe_resync_live_desktop_timeline();
+        if self.maybe_resync_live_desktop_timeline() {
+            changed = true;
+        }
+        changed
     }
 
     /// Stores this client's turns in the session timeline once a turn it
@@ -801,16 +909,18 @@ impl TuiShell {
         }
     }
 
-    fn apply_pending_generated_session_title(&mut self) {
+    fn apply_pending_generated_session_title(&mut self) -> bool {
         let Some(title) = self.runtime.take_pending_session_title() else {
-            return;
+            return false;
         };
         if let Some((display_name, source)) =
             apply_generated_session_title_if_allowed(self.session_title_source.as_deref(), &title)
         {
             self.session_display_name = Some(display_name);
             self.session_title_source = Some(source);
+            return true;
         }
+        false
     }
 
     fn push_session_notice(&mut self, content: String) {
@@ -829,12 +939,12 @@ impl TuiShell {
     /// desktop host. Full-snapshot resync, applied only while idle so in-flight
     /// streaming state (pending message indices, approval cards) is never
     /// clobbered mid-turn; the flag persists until it can be applied.
-    fn maybe_resync_live_desktop_timeline(&mut self) {
+    fn maybe_resync_live_desktop_timeline(&mut self) -> bool {
         if !self.runtime.desktop_timeline_resync_pending() {
-            return;
+            return false;
         }
         if self.runtime.is_busy() {
-            return;
+            return false;
         }
         match self.runtime.fetch_live_desktop_timeline() {
             Ok(Some(snapshots)) => {
@@ -846,15 +956,18 @@ impl TuiShell {
                 self.last_turn_can_continue = can_continue;
                 self.scroll_history_to_bottom();
                 logging::log_event("[tui-timeline] applied live desktop timeline resync");
+                true
             }
             Ok(None) => {
                 self.runtime.clear_desktop_timeline_resync_pending();
+                false
             }
             Err(err) => {
                 self.runtime.clear_desktop_timeline_resync_pending();
                 logging::log_event(&format!(
                     "[tui-timeline] live timeline resync failed: {err:#}"
                 ));
+                false
             }
         }
     }
@@ -991,9 +1104,7 @@ impl TuiShell {
         self.last_completed_assistant_msg_index = None;
         self.last_turn_can_continue = false;
         self.clear_input_history();
-        self.exit_rewind_picker_mode();
-        self.exit_fork_picker_mode();
-        self.subagent.picker_active = false;
+        self.close_active_overlay();
         self.close_subagent_view();
     }
 
@@ -1119,16 +1230,17 @@ impl TuiShell {
         self.scroll_history_to_bottom();
     }
 
-    fn refresh_plan_metadata_from_disk(&mut self) {
+    fn refresh_plan_metadata_from_disk(&mut self) -> bool {
         let Ok(next) = self.runtime.load_plan_metadata(self.agent_mode()) else {
-            return;
+            return false;
         };
         if next == self.plan_metadata {
-            return;
+            return false;
         }
 
         self.plan_metadata = next.clone();
         self.runtime.replace_plan_metadata(next);
+        true
     }
 
     fn push_plan_metadata_snapshot(&mut self) {

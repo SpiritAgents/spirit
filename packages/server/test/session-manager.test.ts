@@ -325,6 +325,7 @@ describe("SessionManager", () => {
       assert.deepEqual(manager.getDesktopTimeline(created.sessionId), {
         revision: 0,
         timeline: [],
+        projectedMessages: [],
       });
       const plainArchive = manager.exportArchive(created.sessionId, [], []) as Record<
         string,
@@ -353,6 +354,7 @@ describe("SessionManager", () => {
       assert.deepEqual(manager.getDesktopTimeline(created.sessionId), {
         revision: 1,
         timeline: timelineV1,
+        projectedMessages: [],
       });
 
       const timelineV2 = [

@@ -17,28 +17,71 @@ use crate::daemon::entry::{resolve_node_path, resolve_server_entry};
 use crate::mcp::spirit_data_dir;
 
 const SPAWN_TIMEOUT: Duration = Duration::from_secs(15);
-const SPAWN_POLL_INTERVAL: Duration = Duration::from_millis(100);
+const INITIAL_SPAWN_POLL_INTERVAL: Duration = Duration::from_millis(10);
+const MAX_SPAWN_POLL_INTERVAL: Duration = Duration::from_millis(100);
 const CONNECT_PROBE_TIMEOUT: Duration = Duration::from_millis(300);
 
 pub(crate) fn is_loopback_host(host: &str) -> bool {
     matches!(host, "127.0.0.1" | "localhost" | "::1")
 }
 
+/// Fast exponential backoff while waiting for a freshly spawned daemon to bind:
+/// `10ms -> 25ms -> 50ms -> 100ms` (capped).
+fn next_spawn_poll_interval(current: Duration) -> Duration {
+    match current.as_millis() {
+        0..=10 => Duration::from_millis(25),
+        11..=25 => Duration::from_millis(50),
+        _ => MAX_SPAWN_POLL_INTERVAL,
+    }
+}
+
 #[cfg(unix)]
-fn is_process_alive(pid: u32) -> bool {
+pub(crate) fn is_process_alive(pid: u32) -> bool {
     if pid == 0 {
         return false;
     }
-    use std::process::Command;
-    Command::new("kill")
-        .args(["-0", &pid.to_string()])
-        .status()
-        .map(|status| status.success())
-        .unwrap_or(false)
+    // Reject values that would wrap to negative pid_t (which signals process groups).
+    let Ok(raw_pid) = libc::pid_t::try_from(pid) else {
+        return false;
+    };
+    // SAFETY: `kill(pid, 0)` performs only an existence/permission check without delivering a signal.
+    let rc = unsafe { libc::kill(raw_pid, 0) };
+    if rc == 0 {
+        return true;
+    }
+    matches!(
+        std::io::Error::last_os_error().raw_os_error(),
+        Some(libc::EPERM)
+    )
 }
 
-#[cfg(not(unix))]
-fn is_process_alive(pid: u32) -> bool {
+#[cfg(windows)]
+pub(crate) fn is_process_alive(pid: u32) -> bool {
+    use windows_sys::Win32::Foundation::{CloseHandle, ERROR_ACCESS_DENIED, GetLastError};
+    use windows_sys::Win32::System::Threading::{
+        GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+
+    const STILL_ACTIVE: u32 = 259;
+
+    if pid == 0 {
+        return false;
+    }
+    // SAFETY: Win32 OpenProcess/GetExitCodeProcess/CloseHandle on a numeric PID.
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if handle.is_null() {
+            return GetLastError() == ERROR_ACCESS_DENIED;
+        }
+        let mut exit_code: u32 = 0;
+        let ok = GetExitCodeProcess(handle, &mut exit_code);
+        CloseHandle(handle);
+        ok != 0 && exit_code == STILL_ACTIVE
+    }
+}
+
+#[cfg(not(any(unix, windows)))]
+pub(crate) fn is_process_alive(pid: u32) -> bool {
     pid != 0
 }
 
@@ -117,15 +160,19 @@ pub(crate) fn read_server_token(data_dir: &Path) -> Result<String> {
     Ok(token)
 }
 
-/// Attaches to a running daemon or spawns one (`node entry.js serve`,
-/// detached, stderr → `{dataDir}/server/daemon.log`).
-pub(crate) fn ensure_daemon(workspace_root: &Path) -> Result<(DaemonInstance, String)> {
-    let data_dir = std::env::var("SPIRIT_SERVER_DATA_DIR")
+pub(crate) fn resolve_server_data_dir() -> PathBuf {
+    std::env::var("SPIRIT_SERVER_DATA_DIR")
         .ok()
         .map(|value| value.trim().to_owned())
         .filter(|value| !value.is_empty())
         .map(PathBuf::from)
-        .unwrap_or_else(spirit_data_dir);
+        .unwrap_or_else(spirit_data_dir)
+}
+
+/// Attaches to a running daemon or spawns one (`node entry.js serve`,
+/// detached, stderr → `{dataDir}/server/daemon.log`).
+pub(crate) fn ensure_daemon(workspace_root: &Path) -> Result<(DaemonInstance, String)> {
+    let data_dir = resolve_server_data_dir();
     if let Some(instance) = find_live_instance(&data_dir) {
         return Ok((instance, read_server_token(&data_dir)?));
     }
@@ -165,6 +212,7 @@ pub(crate) fn ensure_daemon(workspace_root: &Path) -> Result<(DaemonInstance, St
     drop(child);
 
     let deadline = Instant::now() + SPAWN_TIMEOUT;
+    let mut poll_interval = INITIAL_SPAWN_POLL_INTERVAL;
     loop {
         if let Some(instance) = read_instances(&data_dir)
             .into_iter()
@@ -181,6 +229,36 @@ pub(crate) fn ensure_daemon(workspace_root: &Path) -> Result<(DaemonInstance, St
                 log_dir.join("daemon.log").display()
             ));
         }
-        thread::sleep(SPAWN_POLL_INTERVAL);
+        thread::sleep(poll_interval);
+        poll_interval = next_spawn_poll_interval(poll_interval);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        INITIAL_SPAWN_POLL_INTERVAL, MAX_SPAWN_POLL_INTERVAL, is_process_alive,
+        next_spawn_poll_interval,
+    };
+    use std::time::Duration;
+
+    #[test]
+    fn is_process_alive_detects_current_process_and_rejects_zero() {
+        assert!(is_process_alive(std::process::id()));
+        assert!(!is_process_alive(0));
+        assert!(!is_process_alive(u32::MAX));
+    }
+
+    #[test]
+    fn spawn_poll_interval_uses_fast_exponential_backoff() {
+        let p0 = INITIAL_SPAWN_POLL_INTERVAL;
+        assert_eq!(p0, Duration::from_millis(10));
+        let p1 = next_spawn_poll_interval(p0);
+        assert_eq!(p1, Duration::from_millis(25));
+        let p2 = next_spawn_poll_interval(p1);
+        assert_eq!(p2, Duration::from_millis(50));
+        let p3 = next_spawn_poll_interval(p2);
+        assert_eq!(p3, MAX_SPAWN_POLL_INTERVAL);
+        assert_eq!(next_spawn_poll_interval(p3), MAX_SPAWN_POLL_INTERVAL);
     }
 }

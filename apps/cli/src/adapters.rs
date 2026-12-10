@@ -1,4 +1,4 @@
-use anyhow::{Result, anyhow};
+use anyhow::Result;
 use serde::Deserialize;
 use std::{env, path::PathBuf};
 
@@ -102,6 +102,8 @@ struct StoredSessionConversation {
     #[serde(default)]
     desktop_message_timeline: Vec<PersistedTimelineTurn>,
     #[serde(default)]
+    projected_messages: Option<Vec<crate::rewind::ConversationMessageSnapshot>>,
+    #[serde(default)]
     rewindable_message_ids: Vec<usize>,
 }
 
@@ -109,13 +111,10 @@ struct StoredSessionConversation {
 pub(crate) fn stored_session_document(stored: serde_json::Value) -> Result<StoredSessionDocument> {
     let session = ThreadSessionListItem::deserialize(&stored)?;
     let conversation: StoredSessionConversation = serde_json::from_value(stored)?;
-    let desktop_messages = crate::thread_timeline::conversation_from_stored_session(
+    let desktop_messages = crate::thread_timeline::resolve_projected_messages(
+        conversation.projected_messages,
         Some(conversation.desktop_message_timeline.as_slice()),
-        &[],
-        &conversation.llm_history,
-        &[],
-    )
-    .map_err(|err| anyhow!(err))?;
+    );
     let (messages, assistant_aux) =
         crate::thread_timeline::derive_archive_projection(&desktop_messages);
     Ok(StoredSessionDocument {
@@ -190,9 +189,13 @@ mod tests {
     }
 
     #[test]
-    fn stored_session_document_falls_back_to_model_history_without_a_timeline() {
-        let document =
-            stored_session_document(stored_session(json!([]))).expect("stored session parses");
+    fn stored_session_document_prefers_daemon_projected_messages() {
+        let mut payload = stored_session(json!([]));
+        payload["projectedMessages"] = json!([
+            { "id": 1, "role": "user", "content": "Imported request.", "pending": false },
+            { "id": 2, "role": "assistant", "content": "Imported answer.", "pending": false }
+        ]);
+        let document = stored_session_document(payload).expect("stored session parses");
 
         assert_eq!(
             document.archive.messages,

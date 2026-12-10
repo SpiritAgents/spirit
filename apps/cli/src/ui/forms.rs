@@ -1691,3 +1691,253 @@ pub(in crate::ui) fn bottom_form_field_style(is_selected: bool) -> Style {
         subtle_aux_text_style()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::view::{
+        BottomFormFieldEditorView, BottomFormFieldView, BottomFormKind, BottomFormView,
+    };
+    use ratatui::{Terminal, backend::TestBackend};
+
+    fn render_buffer_text(terminal: &Terminal<TestBackend>) -> String {
+        let buf = terminal.backend().buffer();
+        let mut lines = Vec::new();
+        for y in 0..buf.area.height {
+            let mut row = String::new();
+            for x in 0..buf.area.width {
+                row.push_str(buf[(x, y)].symbol());
+            }
+            lines.push(row.trim_end().to_string());
+        }
+        lines.join("\n")
+    }
+
+    fn sample_multi_field_form(selected_field: usize) -> BottomFormView {
+        BottomFormView {
+            kind: BottomFormKind::McpAdd,
+            title: "Add MCP Server".to_string(),
+            fields: vec![
+                BottomFormFieldView {
+                    label: "Server Name".to_string(),
+                    help: "Unique identifier".to_string(),
+                    editor: BottomFormFieldEditorView::Text {
+                        value: "demo-server".to_string(),
+                        cursor: 4,
+                        placeholder: "my-server".to_string(),
+                        disabled: false,
+                    },
+                },
+                BottomFormFieldView {
+                    label: "Transport".to_string(),
+                    help: String::new(),
+                    editor: BottomFormFieldEditorView::Choice {
+                        options: vec!["stdio".to_string(), "http".to_string(), "sse".to_string()],
+                        selected: 1,
+                    },
+                },
+                BottomFormFieldView {
+                    label: "Enabled".to_string(),
+                    help: "Start automatically".to_string(),
+                    editor: BottomFormFieldEditorView::Checkbox {
+                        id: "enabled".to_string(),
+                        checked: true,
+                        disabled: false,
+                        path: None,
+                    },
+                },
+            ],
+            selected_field,
+            footer_hint: "Enter to save · Esc to cancel".to_string(),
+            scroll_offset: 0,
+        }
+    }
+
+    #[test]
+    fn width_helpers_clamp_safely_on_narrow_panels() {
+        assert_eq!(bottom_form_content_width(0), 1);
+        assert_eq!(bottom_form_content_width(4), 1);
+        assert_eq!(bottom_form_content_width(40), 34);
+        assert_eq!(bottom_form_text_inner_width(0), 1);
+        assert_eq!(bottom_form_text_inner_width(40), 32);
+    }
+
+    #[test]
+    fn display_height_respects_ratio_cap_and_three_row_minimum() {
+        let form = sample_multi_field_form(0);
+        let full = bottom_form_block_height(&form, 60);
+        assert!(full > 10);
+
+        // On a short terminal, display height caps at 3/5 of panel height (or available rows).
+        let capped = bottom_form_display_height(&form, 60, 20, 4);
+        assert!(capped <= 12);
+        assert!(capped >= 3);
+
+        // Even on an ultra-tiny viewport, minimum display height is 3.
+        assert_eq!(bottom_form_display_height(&form, 60, 4, 3), 3);
+    }
+
+    #[test]
+    fn choice_field_handles_empty_options_and_scrolls_selected_option_into_view() {
+        let mut terminal = Terminal::new(TestBackend::new(30, 5)).unwrap();
+        let mut empty_cursor = None;
+        terminal
+            .draw(|frame| {
+                empty_cursor = draw_bottom_form_choice_field(
+                    frame,
+                    Rect::new(0, 0, 30, 3),
+                    "Mode",
+                    &[],
+                    0,
+                    true,
+                );
+            })
+            .unwrap();
+        assert_eq!(empty_cursor, None);
+
+        let options = vec![
+            "alpha-option".to_string(),
+            "beta-option".to_string(),
+            "gamma-selected".to_string(),
+        ];
+        let mut selected_cursor = None;
+        terminal
+            .draw(|frame| {
+                selected_cursor = draw_bottom_form_choice_field(
+                    frame,
+                    Rect::new(0, 0, 30, 3),
+                    "Pick",
+                    &options,
+                    2,
+                    true,
+                );
+            })
+            .unwrap();
+        assert!(selected_cursor.is_some());
+        let rendered = render_buffer_text(&terminal);
+        assert!(rendered.contains("gamma-selected"));
+    }
+
+    #[test]
+    fn checkbox_field_renders_state_and_suppresses_cursor_when_disabled() {
+        let mut terminal = Terminal::new(TestBackend::new(40, 5)).unwrap();
+        let mut enabled_cursor = None;
+        terminal
+            .draw(|frame| {
+                enabled_cursor = draw_bottom_form_checkbox_field(
+                    frame,
+                    Rect::new(0, 0, 40, 4),
+                    "Enable Feature",
+                    "Turns on extra diagnostics",
+                    true,
+                    false,
+                    true,
+                );
+            })
+            .unwrap();
+        assert!(enabled_cursor.is_some());
+        let text = render_buffer_text(&terminal);
+        assert!(text.contains("[x] Enable Feature"));
+        assert!(text.contains("Turns on extra diagnostics"));
+
+        let mut disabled_cursor = None;
+        terminal
+            .draw(|frame| {
+                disabled_cursor = draw_bottom_form_checkbox_field(
+                    frame,
+                    Rect::new(0, 0, 40, 4),
+                    "Locked Option",
+                    "",
+                    false,
+                    true,
+                    true,
+                );
+            })
+            .unwrap();
+        assert_eq!(disabled_cursor, None);
+        assert!(render_buffer_text(&terminal).contains("[ ] Locked Option"));
+    }
+
+    #[test]
+    fn draw_bottom_form_renders_title_fields_footer_and_cursor() {
+        rust_i18n::set_locale("en-US");
+        let form = sample_multi_field_form(0);
+        let mut terminal = Terminal::new(TestBackend::new(64, 24)).unwrap();
+        let mut result = BottomFormRenderResult {
+            cursor: None,
+            scroll_offset: None,
+        };
+        terminal
+            .draw(|frame| {
+                result = draw_bottom_form(frame, Rect::new(0, 0, 64, 24), &form);
+            })
+            .unwrap();
+        assert!(result.cursor.is_some());
+        let text = render_buffer_text(&terminal);
+        assert!(text.contains("Add MCP Server"));
+        assert!(text.contains("demo-server"));
+        assert!(text.contains("Enter to save"));
+    }
+
+    #[test]
+    fn draw_bottom_form_rules_kind_computes_scroll_offset_for_bottom_selection() {
+        rust_i18n::set_locale("en-US");
+        let fields = (0..12)
+            .map(|idx| BottomFormFieldView {
+                label: format!("Rule {idx}"),
+                help: format!("Rule help {idx}"),
+                editor: BottomFormFieldEditorView::Checkbox {
+                    id: format!("rule-{idx}"),
+                    checked: idx % 2 == 0,
+                    disabled: false,
+                    path: Some(format!("/repo/.spirit/rules/r{idx}.md")),
+                },
+            })
+            .collect();
+        let form = BottomFormView {
+            kind: BottomFormKind::Rules,
+            title: "Rules".to_string(),
+            fields,
+            selected_field: 11,
+            footer_hint: "Space toggle · Enter save".to_string(),
+            scroll_offset: 0,
+        };
+        let mut terminal = Terminal::new(TestBackend::new(60, 12)).unwrap();
+        let mut result = BottomFormRenderResult {
+            cursor: None,
+            scroll_offset: None,
+        };
+        terminal
+            .draw(|frame| {
+                result = draw_bottom_form(frame, Rect::new(0, 0, 60, 12), &form);
+            })
+            .unwrap();
+        assert!(result.scroll_offset.unwrap_or(0) > 0);
+        assert!(render_buffer_text(&terminal).contains("Rule 11"));
+    }
+
+    #[test]
+    fn field_outer_height_accounts_for_section_and_multiline_text_wrapping() {
+        let section = BottomFormFieldView {
+            label: String::new(),
+            help: String::new(),
+            editor: BottomFormFieldEditorView::Section {
+                text: "Section Heading".to_string(),
+            },
+        };
+        assert_eq!(bottom_form_field_outer_height(&section, 40, 38), 1);
+
+        let wrapped_text = BottomFormFieldView {
+            label: "Bio".to_string(),
+            help: "Short note".to_string(),
+            editor: BottomFormFieldEditorView::Text {
+                value: "line one\nline two\nline three".to_string(),
+                cursor: 0,
+                placeholder: String::new(),
+                disabled: false,
+            },
+        };
+        // label (1) + bordered 3-line body (5) + help (1) = 7
+        assert_eq!(bottom_form_field_outer_height(&wrapped_text, 40, 38), 7);
+    }
+}

@@ -2,8 +2,6 @@ use super::*;
 
 #[derive(Default)]
 pub(crate) struct SubagentUiState {
-    pub(crate) picker_active: bool,
-    pub(crate) picker_index: usize,
     pub(crate) view: Option<SubagentSessionDetailView>,
     pub(crate) history_offset_from_bottom: usize,
     pub(crate) approval_input: String,
@@ -94,7 +92,7 @@ impl TuiShell {
     }
 
     pub fn is_subagent_picker_active(&self) -> bool {
-        self.subagent.picker_active
+        self.overlay.is_subagent()
     }
 
     pub fn is_subagent_view_active(&self) -> bool {
@@ -276,14 +274,14 @@ impl TuiShell {
         }
     }
 
-    pub(super) fn refresh_active_subagent_view(&mut self) {
+    pub(super) fn refresh_active_subagent_view(&mut self) -> bool {
         let Some(session_id) = self
             .subagent
             .view
             .as_ref()
             .map(|view| view.summary.session_id.clone())
         else {
-            return;
+            return false;
         };
 
         match self.runtime.subagent_session_archive(&session_id) {
@@ -320,6 +318,7 @@ impl TuiShell {
                 self.close_subagent_view();
             }
         }
+        true
     }
 
     fn active_view_pending_subagent_approval(&self) -> Option<PendingSubagentApprovalView> {

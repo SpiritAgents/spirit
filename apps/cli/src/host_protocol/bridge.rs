@@ -105,6 +105,9 @@ pub(crate) struct BridgeChatArchive {
     /// Presentation sequence the stored timeline reflects.
     #[serde(default)]
     pub(crate) desktop_presentation_sequence: Option<u64>,
+    /// Canonical conversation messages projected by the daemon.
+    #[serde(default)]
+    pub(crate) projected_messages: Option<Vec<crate::rewind::ConversationMessageSnapshot>>,
 }
 
 /// `session.getDesktopTimeline` result (null when the session has none).
@@ -113,6 +116,9 @@ pub(crate) struct BridgeChatArchive {
 pub(crate) struct BridgeDesktopTimelineResult {
     pub(crate) revision: u64,
     pub(crate) timeline: Vec<crate::thread_timeline::PersistedTimelineTurn>,
+    /// Canonical conversation messages projected by the daemon from `timeline`.
+    #[serde(default)]
+    pub(crate) projected_messages: Option<Vec<crate::rewind::ConversationMessageSnapshot>>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

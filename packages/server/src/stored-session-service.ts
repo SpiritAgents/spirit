@@ -14,6 +14,7 @@ import {
   buildTruncatedChatArchiveForFork,
   truncateMessagesThroughIndex,
 } from "@spiritagent/sessions/host/fork-session";
+import { projectConversationMessagesFromSession } from "@spiritagent/sessions/host/timeline-projection";
 import {
   openSessionStore,
   type SessionStore,
@@ -83,6 +84,11 @@ function loadDocument(
     subagentSessions: archive.subagentSessions ?? [],
     desktopMessageTimeline: timeline?.turns ?? [],
     desktopMessageTimelineRevision: timeline?.revision ?? 0,
+    projectedMessages: projectConversationMessagesFromSession({
+      timeline: timeline?.turns,
+      llmHistory: archive.llmHistory,
+      taskNotifications: archive.backgroundTaskNotifications,
+    }),
     subagentDesktopTimelines: store.readSubagentTimelines(sessionId),
     rewindableMessageIds: store.listRewindCheckpoints(sessionId).map((entry) => entry.messageId),
     ...(session.clientState ? { clientState: session.clientState } : {}),

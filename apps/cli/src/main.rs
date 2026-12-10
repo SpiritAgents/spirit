@@ -11,14 +11,17 @@ use std::{
 
 use spirit::tui::{InlineRecreate, TerminalGuard};
 use spirit::{
-    ConfigCommand, ExtensionCommand, ExtensionMarketplaceCommand, GlobalCliOptions, HookCommand,
-    McpCommand, ModelAddCommand, ModelCommand, PermissionCommand, SessionCommand, TuiShell,
-    bootstrap_config, handle_config_cli, handle_extension_cli, handle_hooks_cli, handle_mcp_cli,
-    handle_model_cli, handle_permissions_cli, handle_session_cli, logging, print_skills_stub,
-    resolve_session_tui_mode, run_headless_prompt, run_serve, tui, ui,
+    AutomationCommand, ConfigCommand, ExtensionCommand, ExtensionMarketplaceCommand, GitCommand,
+    GlobalCliOptions, HookCommand, McpCommand, ModelAddCommand, ModelCommand, PermissionCommand,
+    SessionCommand, SkillCommand, TaskCommand, TuiShell, bootstrap_config, handle_automation_cli,
+    handle_config_cli, handle_extension_cli, handle_git_cli, handle_hooks_cli, handle_mcp_cli,
+    handle_model_cli, handle_permissions_cli, handle_session_cli, handle_skill_cli,
+    handle_task_cli, logging, resolve_session_tui_mode, run_headless_prompt, run_serve, tui,
 };
 
 const MAX_EVENT_BATCH_PER_TICK: usize = 2048;
+const ACTIVE_POLL_INTERVAL: Duration = Duration::from_millis(16);
+const IDLE_POLL_INTERVAL: Duration = Duration::from_millis(50);
 const IMPLICIT_PASTE_MAX_GAP: Duration = Duration::from_millis(180);
 const EXPLICIT_PASTE_REPLAY_MAX_GAP: Duration = Duration::from_millis(750);
 const MAX_RECENT_BURST_CHARS: usize = 4096;
@@ -72,7 +75,26 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
-    Skill,
+    /// Manage workspace, user, and extension skills
+    Skill {
+        #[command(subcommand)]
+        action: Option<SkillAction>,
+    },
+    /// Manage and trigger automations
+    Automation {
+        #[command(subcommand)]
+        action: AutomationAction,
+    },
+    /// List and execute workspace tasks
+    Task {
+        #[command(subcommand)]
+        action: TaskAction,
+    },
+    /// Inspect Git status and worktrees
+    Git {
+        #[command(subcommand)]
+        action: GitAction,
+    },
     Interactive,
     /// Run the shared server daemon in the foreground (WebSocket backend for hosts)
     Serve,
@@ -108,6 +130,70 @@ enum Commands {
     Session {
         #[command(subcommand)]
         action: SessionAction,
+    },
+}
+
+#[derive(Subcommand)]
+enum SkillAction {
+    List {
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
+    Enable {
+        #[arg(value_name = "name")]
+        name: String,
+    },
+    Disable {
+        #[arg(value_name = "name")]
+        name: String,
+    },
+    Show {
+        #[arg(value_name = "name")]
+        name: String,
+    },
+}
+
+#[derive(Subcommand)]
+enum AutomationAction {
+    List {
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
+    Run {
+        #[arg(value_name = "id")]
+        id: String,
+    },
+    Toggle {
+        #[arg(value_name = "id")]
+        id: String,
+        #[arg(long, conflicts_with = "disable")]
+        enable: bool,
+        #[arg(long, conflicts_with = "enable")]
+        disable: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum TaskAction {
+    List {
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
+    Run {
+        #[arg(value_name = "task")]
+        task: String,
+    },
+}
+
+#[derive(Subcommand)]
+enum GitAction {
+    Status {
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
+    Worktrees {
+        #[arg(long, default_value_t = false)]
+        json: bool,
     },
 }
 
@@ -379,7 +465,12 @@ fn main() -> Result<()> {
     }
 
     match cli.command {
-        Some(Commands::Skill) => print_skills_stub(),
+        Some(Commands::Skill { action }) => handle_skill_cli(into_skill_command(action))?,
+        Some(Commands::Automation { action }) => {
+            handle_automation_cli(into_automation_command(action))?
+        }
+        Some(Commands::Task { action }) => handle_task_cli(into_task_command(action))?,
+        Some(Commands::Git { action }) => handle_git_cli(into_git_command(action))?,
         Some(Commands::Serve) => run_serve()?,
         Some(Commands::Interactive) | None => run_interactive(&options, &config)?,
         Some(Commands::Model { action }) => handle_model_cli(into_model_command(*action))?,
@@ -528,6 +619,51 @@ fn into_permission_command(action: PermissionAction) -> PermissionCommand {
     }
 }
 
+fn into_skill_command(action: Option<SkillAction>) -> SkillCommand {
+    match action {
+        None => SkillCommand::List { json: false },
+        Some(SkillAction::List { json }) => SkillCommand::List { json },
+        Some(SkillAction::Enable { name }) => SkillCommand::Enable { name },
+        Some(SkillAction::Disable { name }) => SkillCommand::Disable { name },
+        Some(SkillAction::Show { name }) => SkillCommand::Show { name },
+    }
+}
+
+fn into_automation_command(action: AutomationAction) -> AutomationCommand {
+    match action {
+        AutomationAction::List { json } => AutomationCommand::List { json },
+        AutomationAction::Run { id } => AutomationCommand::Run { id },
+        AutomationAction::Toggle {
+            id,
+            enable,
+            disable,
+        } => AutomationCommand::Toggle {
+            id,
+            enabled: if enable {
+                Some(true)
+            } else if disable {
+                Some(false)
+            } else {
+                None
+            },
+        },
+    }
+}
+
+fn into_task_command(action: TaskAction) -> TaskCommand {
+    match action {
+        TaskAction::List { json } => TaskCommand::List { json },
+        TaskAction::Run { task } => TaskCommand::Run { task },
+    }
+}
+
+fn into_git_command(action: GitAction) -> GitCommand {
+    match action {
+        GitAction::Status { json } => GitCommand::Status { json },
+        GitAction::Worktrees { json } => GitCommand::Worktrees { json },
+    }
+}
+
 fn into_session_command(action: SessionAction) -> SessionCommand {
     match action {
         SessionAction::List { json } => SessionCommand::List { json },
@@ -577,7 +713,7 @@ fn apply_session_tui_switch(
     }
     if viewport.inline {
         // Push uncommitted live lines into the system scrollback before erasing the chrome, so the conversation does not live only in the viewport about to be cleared.
-        shell.sync_inline_scrollback(terminal)?;
+        let _ = shell.sync_inline_scrollback(terminal)?;
     }
     guard.teardown_viewport(terminal, viewport.inline, viewport.last_viewport)?;
     *terminal = guard.create_viewport_terminal(next_inline)?;
@@ -632,51 +768,75 @@ fn run_shell(
         guard.enable_mouse_capture(terminal.backend_mut())?;
     }
 
+    let mut dirty = true;
+
     while !shell.should_quit() && !guard.termination_requested() {
         if let Some(next) = shell.take_pending_tui_mode() {
             apply_session_tui_switch(terminal, guard, shell, &mut viewport, &next)?;
+            dirty = true;
         }
-        shell.poll_runtime();
-        shell.handle_stream_stall_timeout();
-        shell.tick();
-        if viewport.inline {
-            if let Ok(size) = terminal.size() {
-                let needed = shell.inline_needed_viewport_height(size.width, size.height);
-                let origin_y = if viewport.last_viewport.height > 0 {
-                    viewport.last_viewport.y
-                } else {
-                    crossterm::cursor::position().map(|(_, y)| y).unwrap_or(0)
-                };
-                let width_shrunk =
-                    viewport.last_viewport.width > 0 && size.width < viewport.last_viewport.width;
-                if width_shrunk {
-                    terminal.recreate_inline_at_row(origin_y, needed)?;
-                    viewport.height = needed;
-                } else if needed != viewport.height {
-                    terminal.set_inline_height(origin_y, viewport.height, needed)?;
-                    viewport.height = needed;
+        if shell.poll_runtime() {
+            dirty = true;
+        }
+        if shell.handle_stream_stall_timeout() {
+            dirty = true;
+        }
+        if shell.tick() {
+            dirty = true;
+        }
+
+        if dirty {
+            if viewport.inline {
+                if let Ok(size) = terminal.size() {
+                    let needed = shell.inline_needed_viewport_height(size.width, size.height);
+                    let target_height = tui::next_inline_viewport_height(
+                        viewport.height,
+                        needed,
+                        size.height,
+                        shell.is_pending_response_active(),
+                    );
+                    let origin_y = if viewport.last_viewport.height > 0 {
+                        viewport.last_viewport.y
+                    } else {
+                        crossterm::cursor::position().map(|(_, y)| y).unwrap_or(0)
+                    };
+                    let width_shrunk = viewport.last_viewport.width > 0
+                        && size.width < viewport.last_viewport.width;
+                    if width_shrunk {
+                        terminal.recreate_inline_at_row(origin_y, target_height)?;
+                        viewport.height = target_height;
+                    } else if target_height != viewport.height {
+                        terminal.set_inline_height(origin_y, viewport.height, target_height)?;
+                        viewport.height = target_height;
+                    }
                 }
             }
-        }
-        shell.sync_inline_scrollback(terminal)?;
-        let completed = terminal.draw(|frame| {
-            shell.sync_remote_control_confirmation();
-            let app = shell.view_model();
-            let feedback = ui::draw_ui(frame, &app, shell.ui_runtime_state_mut());
-            if let Some(bottom) = feedback.inline_content_bottom {
-                viewport.last_content_bottom = bottom;
+            let scrollback_committed = shell.sync_inline_scrollback(terminal)?;
+            let completed = terminal.draw(|frame| {
+                let feedback = shell.draw(frame);
+                if let Some(bottom) = feedback.inline_content_bottom {
+                    viewport.last_content_bottom = bottom;
+                }
+                shell.apply_render_feedback(feedback);
+            })?;
+            if viewport.inline {
+                viewport.last_viewport = completed.buffer.area;
             }
-            shell.apply_render_feedback(feedback);
-        })?;
-        if viewport.inline {
-            viewport.last_viewport = completed.buffer.area;
+            dirty = scrollback_committed;
         }
 
         if guard.termination_requested() {
             break;
         }
 
-        let has_event = match event::poll(Duration::from_millis(100)) {
+        let poll_timeout = if shell.has_pending_runtime_activity() || dirty {
+            Duration::ZERO
+        } else if shell.needs_active_polling() {
+            ACTIVE_POLL_INTERVAL
+        } else {
+            IDLE_POLL_INTERVAL
+        };
+        let has_event = match event::poll(poll_timeout) {
             Ok(ready) => ready,
             Err(err) if err.kind() == io::ErrorKind::Interrupted => {
                 if guard.termination_requested() {
@@ -715,6 +875,7 @@ fn run_shell(
         }
 
         process_event_batch(shell, events, &mut paste_tracker);
+        dirty = true;
     }
 
     if viewport.inline {
@@ -779,17 +940,8 @@ fn process_event_batch(
                 }
             }
             Event::Paste(text) => {
-                if shell.is_model_list_overlay_active()
-                    || shell.is_language_picker_active()
-                    || shell.is_approval_picker_active()
-                    || shell.is_tui_picker_active()
-                    || shell.is_mode_picker_active()
-                    || shell.is_thread_picker_active()
-                    || shell.is_rewind_picker_active()
-                    || shell.is_fork_picker_active()
-                    || shell.is_subagent_picker_active()
+                if shell.has_active_overlay()
                     || shell.is_subagent_view_active()
-                    || shell.is_image_picker_active()
                     || shell.is_marketplace_view_active()
                 {
                     continue;
@@ -818,17 +970,8 @@ fn process_event_batch(
                     PasteKeyHandling::Passthrough => {}
                 }
 
-                if !shell.is_model_list_overlay_active()
-                    && !shell.is_language_picker_active()
-                    && !shell.is_approval_picker_active()
-                    && !shell.is_tui_picker_active()
-                    && !shell.is_mode_picker_active()
-                    && !shell.is_thread_picker_active()
-                    && !shell.is_rewind_picker_active()
-                    && !shell.is_fork_picker_active()
-                    && !shell.is_subagent_picker_active()
+                if !shell.has_active_overlay()
                     && !shell.is_subagent_view_active()
-                    && !shell.is_image_picker_active()
                     && !shell.is_marketplace_view_active()
                     && !shell.is_bottom_form_active()
                     && pending_text.is_empty()
@@ -841,17 +984,8 @@ fn process_event_batch(
                     continue;
                 }
 
-                if !shell.is_model_list_overlay_active()
-                    && !shell.is_language_picker_active()
-                    && !shell.is_approval_picker_active()
-                    && !shell.is_tui_picker_active()
-                    && !shell.is_mode_picker_active()
-                    && !shell.is_thread_picker_active()
-                    && !shell.is_rewind_picker_active()
-                    && !shell.is_fork_picker_active()
-                    && !shell.is_subagent_picker_active()
+                if !shell.has_active_overlay()
                     && !shell.is_subagent_view_active()
-                    && !shell.is_image_picker_active()
                     && !shell.is_marketplace_view_active()
                     && let Some(ch) = batched_text_char(&key)
                 {
@@ -1225,8 +1359,7 @@ fn process_key_event(
         return;
     }
 
-    let suggestion_mode =
-        shell.is_input_suggestion_active() && !shell.view_model().slash_suggestions.is_empty();
+    let suggestion_mode = shell.is_input_suggestion_active() && shell.has_slash_suggestions();
     let should_insert_newline =
         matches!(key.code, KeyCode::Enter) && enter_should_insert_newline(key.modifiers);
     maybe_log_key_event(&key, should_insert_newline);
@@ -1307,8 +1440,7 @@ fn process_key_event(
         KeyCode::Enter if suggestion_mode => shell.apply_selected_suggestion(),
         KeyCode::Enter
             if shell.is_file_reference_mode_active()
-                && (shell.view_model().input_suggestion_loading
-                    || !shell.view_model().slash_suggestions.is_empty()) =>
+                && (shell.is_input_suggestion_loading() || shell.has_slash_suggestions()) =>
         {
             shell.confirm_selected_file_reference();
         }
@@ -1678,17 +1810,7 @@ impl PasteReplayTracker {
 }
 
 fn paste_target(shell: &TuiShell) -> Option<PasteTarget> {
-    if shell.is_model_list_overlay_active()
-        || shell.is_language_picker_active()
-        || shell.is_approval_picker_active()
-        || shell.is_tui_picker_active()
-        || shell.is_mode_picker_active()
-        || shell.is_thread_picker_active()
-        || shell.is_rewind_picker_active()
-        || shell.is_fork_picker_active()
-        || shell.is_image_picker_active()
-        || shell.is_marketplace_view_active()
-    {
+    if shell.has_active_overlay() || shell.is_marketplace_view_active() {
         None
     } else if shell.is_bottom_form_active() {
         Some(if shell.bottom_form_preserves_newline() {
@@ -1822,7 +1944,7 @@ fn maybe_log_event_batch(shell: &TuiShell, events: &[Event]) {
         char_keys,
         enter_keys,
         paste_events,
-        shell.view_model().pending_response_active,
+        shell.is_pending_response_active(),
         shell.is_bottom_form_active()
     ));
 }
@@ -2219,5 +2341,51 @@ mod tests {
             ),
             PasteKeyHandling::Suppress
         );
+    }
+
+    #[test]
+    fn parity_cli_subcommands_parse_cleanly() {
+        let bare_skill = Cli::try_parse_from(["spirit", "skill"]).unwrap();
+        assert!(matches!(
+            bare_skill.command,
+            Some(Commands::Skill { action: None })
+        ));
+
+        let enable_skill = Cli::try_parse_from(["spirit", "skill", "enable", "review"]).unwrap();
+        assert!(matches!(
+            enable_skill.command,
+            Some(Commands::Skill {
+                action: Some(SkillAction::Enable { ref name })
+            }) if name == "review"
+        ));
+
+        let auto_toggle =
+            Cli::try_parse_from(["spirit", "automation", "toggle", "auto_1", "--disable"]).unwrap();
+        assert!(matches!(
+            auto_toggle.command,
+            Some(Commands::Automation {
+                action: AutomationAction::Toggle {
+                    ref id,
+                    enable: false,
+                    disable: true
+                }
+            }) if id == "auto_1"
+        ));
+
+        let task_run = Cli::try_parse_from(["spirit", "task", "run", "Build"]).unwrap();
+        assert!(matches!(
+            task_run.command,
+            Some(Commands::Task {
+                action: TaskAction::Run { ref task }
+            }) if task == "Build"
+        ));
+
+        let git_wt = Cli::try_parse_from(["spirit", "git", "worktrees", "--json"]).unwrap();
+        assert!(matches!(
+            git_wt.command,
+            Some(Commands::Git {
+                action: GitAction::Worktrees { json: true }
+            })
+        ));
     }
 }
