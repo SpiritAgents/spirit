@@ -39,6 +39,7 @@ import {
   type RuntimeEvent,
   type ActiveMcpProviderContext,
   type AgentMode,
+  type ChatArchive,
 } from "@spiritagent/agent-core";
 import {
   appendLlmToolResultMessage,
@@ -357,6 +358,30 @@ export async function createServerRuntime(
         error: error instanceof Error ? error.message : String(error),
         ...(taskId ? { taskId } : {}),
       });
+    let activeNestedAgentsTracker:
+      | AgentRuntimeOptions<
+          ServerRuntimeTransportConfig,
+          LlmToolAgentState,
+          JsonValue
+        >["nestedAgentsTracker"]
+      | undefined;
+    const buildArchiveForPersistence = (): ChatArchive => {
+      const notifications = result.runtime.backgroundTaskNotifications();
+      const nestedAgentsSeen = activeNestedAgentsTracker?.snapshotState();
+      return {
+        messages: [],
+        assistantAux: [],
+        ...(notifications.length > 0 ? { backgroundTaskNotifications: notifications } : {}),
+        // Reuse live settled LlmMessage references instead of deep-cloning via toArchive()
+        // so SessionStore.writeHistory can hit its per-entry hash cache in O(delta).
+        llmHistory: [...result.runtime.history()],
+        subagentSessions: [...result.runtime.childSessionArchives()],
+        loopEnabled: result.runtime.loopEnabled(),
+        ...(nestedAgentsSeen && Object.keys(nestedAgentsSeen).length > 0
+          ? { nestedAgentsSeen }
+          : {}),
+      };
+    };
     const persist = async (state: { initialized?: boolean } = {}): Promise<void> => {
       initialized ||= state.initialized === true || result.runtime.history().length > 0;
       const activePlanPath = result.activePlanPathSnapshot();
@@ -374,7 +399,7 @@ export async function createServerRuntime(
         ...(result.worktreeBranch ? { worktreeBranch: result.worktreeBranch } : {}),
         ...(activePlanPath ? { activePlanPath } : {}),
         initialized,
-        archive: result.runtime.toArchive([], []),
+        archive: buildArchiveForPersistence(),
         presentation: presentation.snapshot(),
       });
     };
@@ -431,6 +456,7 @@ export async function createServerRuntime(
     const worktreePath = options.worktreePath ?? saved?.worktreePath;
     const worktreeBranch = options.worktreeBranch ?? saved?.worktreeBranch;
     const bind = (environment: PreparedServerRuntime): ServerRuntimeResult => {
+      activeNestedAgentsTracker = environment.runtimeOptions.nestedAgentsTracker;
       const bindings = environment.bind(runtime);
       executors.add(bindings.toolExecutor);
       result = {
