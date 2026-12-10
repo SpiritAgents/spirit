@@ -133,6 +133,7 @@ struct ToolCallItem: Identifiable, Equatable, Sendable {
     var phase: ToolCallPhase
     var runningHeadlineKey: String
     var finishedHeadlineKey: String
+    var headlineOverride: String?
     var detail: String?
     var resultDetailKey: String?
     var resultDetailText: String?
@@ -153,6 +154,7 @@ struct ToolCallItem: Identifiable, Equatable, Sendable {
         phase: ToolCallPhase = .succeeded,
         runningHeadlineKey: String,
         finishedHeadlineKey: String,
+        headlineOverride: String? = nil,
         detail: String? = nil,
         resultDetailKey: String? = nil,
         resultDetailText: String? = nil,
@@ -172,6 +174,7 @@ struct ToolCallItem: Identifiable, Equatable, Sendable {
         self.phase = phase
         self.runningHeadlineKey = runningHeadlineKey
         self.finishedHeadlineKey = finishedHeadlineKey
+        self.headlineOverride = headlineOverride
         self.detail = detail
         self.resultDetailKey = resultDetailKey
         self.resultDetailText = resultDetailText
@@ -197,10 +200,12 @@ struct AssistantMessageItem: Identifiable, Equatable, Sendable {
     let id: UUID
     var markdown: String
     var isStreaming: Bool
+    var isError: Bool
 
-    init(id: UUID = UUID(), markdown: String, isStreaming: Bool = false) {
+    init(id: UUID = UUID(), markdown: String, isStreaming: Bool = false, isError: Bool = false) {
         self.id = id
         self.markdown = markdown
         self.isStreaming = isStreaming
+        self.isError = isError
     }
 }

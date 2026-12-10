@@ -47,8 +47,11 @@ enum RemoteSnapshotMapper {
         if !normalizedHome.isEmpty && normalizedRoot == normalizedHome {
             return nil
         }
-        let name = (normalizedRoot as NSString).lastPathComponent
-        return name.isEmpty || name == "/" ? normalizedRoot : name
+        let lastComponent = normalizedRoot
+            .split(whereSeparator: { $0 == "/" || $0 == "\\" })
+            .last
+            .map(String.init)
+        return (lastComponent?.isEmpty == false ? lastComponent! : normalizedRoot)
     }
 
     static func mapSessions(
@@ -137,7 +140,8 @@ enum RemoteSnapshotMapper {
                         AssistantMessageItem(
                             id: stableUUID(namespace: "assistant", key: "\(message.id)"),
                             markdown: message.content,
-                            isStreaming: message.pending
+                            isStreaming: message.pending,
+                            isError: message.aux?.turnError == true
                         )
                     )
                 )
@@ -183,6 +187,8 @@ enum RemoteSnapshotMapper {
         let body = mapToolBody(tool)
         let detail = tool.headlineDetail?.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanDetail = (detail?.isEmpty == false ? detail : nil) ?? tool.providerToolLabel
+        let trimmedHeadline = tool.headline.trimmingCharacters(in: .whitespacesAndNewlines)
+        let headlineOverride: String? = (!keys.isKnown && !trimmedHeadline.isEmpty) ? trimmedHeadline : nil
 
         return ToolCallItem(
             id: stableID,
@@ -192,6 +198,7 @@ enum RemoteSnapshotMapper {
             phase: phase,
             runningHeadlineKey: keys.running,
             finishedHeadlineKey: keys.finished,
+            headlineOverride: headlineOverride,
             detail: cleanDetail,
             resultDetailKey: phase == .failed ? "tool.failed" : nil,
             resultDetailText: nil,
@@ -206,36 +213,36 @@ enum RemoteSnapshotMapper {
         )
     }
 
-    private static func headlineKeys(for toolName: String) -> (running: String, finished: String) {
+    private static func headlineKeys(for toolName: String) -> (running: String, finished: String, isKnown: Bool) {
         switch toolName {
         case "read_file":
-            return ("tool.read_running", "tool.read_succeeded")
+            return ("tool.read_running", "tool.read_succeeded", true)
         case "create_file", "create_plan":
-            return ("tool.create_running", "tool.create_succeeded")
+            return ("tool.create_running", "tool.create_succeeded", true)
         case "edit_file", "apply_patch":
-            return ("tool.edit_running", "tool.edit_succeeded")
+            return ("tool.edit_running", "tool.edit_succeeded", true)
         case "delete_file":
-            return ("tool.delete_running", "tool.delete_succeeded")
+            return ("tool.delete_running", "tool.delete_succeeded", true)
         case "grep":
-            return ("tool.search_running", "tool.search_succeeded")
+            return ("tool.search_running", "tool.search_succeeded", true)
         case "glob":
-            return ("tool.match_running", "tool.match_succeeded")
+            return ("tool.match_running", "tool.match_succeeded", true)
         case "ls":
-            return ("tool.ls_running", "tool.ls_succeeded")
+            return ("tool.ls_running", "tool.ls_succeeded", true)
         case "shell":
-            return ("tool.run_shell_running", "tool.run_shell_succeeded")
+            return ("tool.run_shell_running", "tool.run_shell_succeeded", true)
         case "execute":
-            return ("tool.execute_running", "tool.execute_succeeded")
+            return ("tool.execute_running", "tool.execute_succeeded", true)
         case "ask_questions":
-            return ("tool.ask_questions_running", "tool.ask_questions_succeeded")
-        case "lsp_diagnostics", "diagnostics":
-            return ("tool.diagnostics_running", "tool.diagnostics_succeeded")
+            return ("tool.ask_questions_running", "tool.ask_questions_succeeded", true)
+        case "get_diagnostics", "lsp_diagnostics", "diagnostics":
+            return ("tool.diagnostics_running", "tool.diagnostics_succeeded", true)
         case "web_fetch":
-            return ("tool.fetch_running", "tool.fetch_succeeded")
+            return ("tool.fetch_running", "tool.fetch_succeeded", true)
         case "dream_read":
-            return ("tool.dream_read_running", "tool.dream_read_succeeded")
+            return ("tool.dream_read_running", "tool.dream_read_succeeded", true)
         default:
-            return ("tool.lazy_call_running", "tool.lazy_call_succeeded")
+            return ("tool.lazy_call_running", "tool.lazy_call_succeeded", false)
         }
     }
 
@@ -287,7 +294,7 @@ enum RemoteSnapshotMapper {
             }
             return .textOutput(input: tool.argsExcerpt, output: outputText)
 
-        case "lsp_diagnostics", "diagnostics":
+        case "get_diagnostics", "lsp_diagnostics", "diagnostics":
             return .diagnostics(output: outputText)
 
         case "tool_call":
@@ -414,6 +421,9 @@ enum RemoteSnapshotMapper {
     static func mapPendingApproval(_ snapshot: RemotePendingToolApprovalSnapshot) -> PendingApprovalRequest {
         let stableKey = snapshot.requestId ?? "\(snapshot.toolName)::\(snapshot.prompt)"
         let stableID = stableUUID(namespace: "approval", key: stableKey)
+        let trimmedToolName = snapshot.toolName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedPrompt = snapshot.prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        let hasHookMessage = !(snapshot.hookMessage?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
 
         let body: ApprovalPreviewBody
         if let shell = snapshot.shellCommand, !shell.isEmpty {
@@ -441,15 +451,18 @@ enum RemoteSnapshotMapper {
         } else if let levelRaw = snapshot.automationApprovalLevel {
             let level: AutomationApprovalLevel = levelRaw == "bypass-approval" ? .bypassApproval : .default
             body = .automation(overview: snapshot.prompt, level: level)
+        } else if !trimmedPrompt.isEmpty && !hasHookMessage {
+            body = .plainText(trimmedPrompt)
         } else {
             body = .none
         }
 
-        let title = snapshot.prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = trimmedToolName.isEmpty ? trimmedPrompt : trimmedToolName
         return PendingApprovalRequest(
             id: stableID,
+            requestID: snapshot.requestId,
             toolName: snapshot.toolName,
-            title: title.isEmpty ? snapshot.toolName : title,
+            title: title,
             body: body,
             autoReviewBlockReason: nil,
             hookMessage: snapshot.hookMessage,
@@ -464,6 +477,8 @@ enum RemoteSnapshotMapper {
         let stableID = stableUUID(namespace: "questions", key: stableKey)
         return PendingQuestionsRequest(
             id: stableID,
+            requestID: snapshot.requestId,
+            toolCallID: snapshot.toolCallId,
             title: snapshot.request.title ?? "",
             questions: snapshot.request.questions.map { q in
                 PendingQuestionItem(
@@ -500,6 +515,8 @@ enum RemoteSnapshotMapper {
                     let ref = RemoteModelRef(providerId: instance.id, name: model.name)
                     return ModelOption(
                         id: ref.compositeID,
+                        providerID: instance.id,
+                        modelName: model.name,
                         name: name,
                         providerName: providerTitle
                     )
@@ -534,6 +551,8 @@ enum RemoteSnapshotMapper {
             }
             let option = ModelOption(
                 id: model.ref.compositeID,
+                providerID: model.providerId,
+                modelName: model.name,
                 name: model.name,
                 providerName: providerTitle
             )

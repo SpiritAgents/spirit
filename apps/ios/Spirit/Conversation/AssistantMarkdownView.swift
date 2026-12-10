@@ -196,6 +196,7 @@ struct AssistantMarkdownView: View {
     enum Tone {
         case primary
         case muted
+        case error
     }
 
     let markdown: String
@@ -203,11 +204,15 @@ struct AssistantMarkdownView: View {
     var tone: Tone = .primary
 
     private var bodyFont: Font {
-        tone == .primary ? .body : .subheadline
+        tone == .muted ? .subheadline : .body
     }
 
     private var bodyColor: Color {
-        tone == .primary ? .primary : .secondary
+        switch tone {
+        case .primary: .primary
+        case .muted: .secondary
+        case .error: Color.red.opacity(0.9)
+        }
     }
 
     var body: some View {
@@ -216,7 +221,7 @@ struct AssistantMarkdownView: View {
             blocks: blocks,
             bodyFont: bodyFont,
             bodyColor: bodyColor,
-            blockSpacing: tone == .primary ? 12 : 8,
+            blockSpacing: tone == .muted ? 8 : 12,
             isStreaming: isStreaming
         )
         .frame(maxWidth: .infinity, alignment: .leading)

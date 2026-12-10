@@ -2,31 +2,37 @@ import Foundation
 import Observation
 
 struct ThreadItem: Identifiable, Hashable, Sendable {
-    let id: UUID
+    let id: String
     var title: String
+    var workspaceRoot: String?
     var workspaceName: String?
     var modifiedAt: Date
     var pinnedAt: Date?
-    var isAlwaysPinned: Bool
+    var isBusy: Bool
+    var isBlocked: Bool
 
     var isPinned: Bool {
-        isAlwaysPinned || pinnedAt != nil
+        pinnedAt != nil
     }
 
     init(
-        id: UUID = UUID(),
+        id: String = UUID().uuidString,
         title: String,
+        workspaceRoot: String? = nil,
         workspaceName: String? = nil,
         modifiedAt: Date = .now,
         pinnedAt: Date? = nil,
-        isAlwaysPinned: Bool = false
+        isBusy: Bool = false,
+        isBlocked: Bool = false
     ) {
         self.id = id
         self.title = title
+        self.workspaceRoot = workspaceRoot
         self.workspaceName = workspaceName
         self.modifiedAt = modifiedAt
         self.pinnedAt = pinnedAt
-        self.isAlwaysPinned = isAlwaysPinned
+        self.isBusy = isBusy
+        self.isBlocked = isBlocked
     }
 }
 
@@ -51,9 +57,6 @@ final class ThreadListStore {
         threads
             .filter(\.isPinned)
             .sorted { lhs, rhs in
-                if lhs.isAlwaysPinned != rhs.isAlwaysPinned {
-                    return lhs.isAlwaysPinned
-                }
                 let lhsPinned = lhs.pinnedAt ?? .distantPast
                 let rhsPinned = rhs.pinnedAt ?? .distantPast
                 if lhsPinned != rhsPinned {
@@ -73,7 +76,10 @@ final class ThreadListStore {
                 continue
             }
 
-            let key = rawWorkspace.lowercased()
+            let key = (thread.workspaceRoot?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
+                .flatMap { $0.isEmpty ? nil : $0 }
+                ?? rawWorkspace.lowercased()
+
             if var existing = grouped[key] {
                 existing.threads.append(thread)
                 if thread.modifiedAt > existing.latestModified {
@@ -112,14 +118,27 @@ final class ThreadListStore {
         return threads.first { $0.id == selectedThreadID }
     }
 
-    func selectThread(_ id: ThreadItem.ID) {
+    func applyRemoteSessions(_ sessions: [MappedRemoteSession]) {
+        threads = sessions.map { session in
+            ThreadItem(
+                id: session.id,
+                title: session.title,
+                workspaceRoot: session.workspaceRoot,
+                workspaceName: session.workspaceName,
+                modifiedAt: session.modifiedAt,
+                pinnedAt: session.pinnedAt,
+                isBusy: session.isBusy,
+                isBlocked: session.isBlocked
+            )
+        }
+    }
+
+    func selectThread(_ id: ThreadItem.ID?) {
         selectedThreadID = id
     }
 
     func togglePin(threadID: ThreadItem.ID, now: Date = .now) {
-        guard let index = threads.firstIndex(where: { $0.id == threadID }),
-              !threads[index].isAlwaysPinned
-        else {
+        guard let index = threads.firstIndex(where: { $0.id == threadID }) else {
             return
         }
         threads[index].pinnedAt = threads[index].isPinned ? nil : now
@@ -136,54 +155,14 @@ final class ThreadListStore {
     }
 
     func deleteThread(threadID: ThreadItem.ID) {
-        guard let target = threads.first(where: { $0.id == threadID }),
-              !target.isAlwaysPinned
-        else {
-            return
-        }
         threads.removeAll { $0.id == threadID }
         if selectedThreadID == threadID {
             selectedThreadID = nil
         }
     }
 
-    static func previewSample() -> ThreadListStore {
-        let now = Date()
-        func minutesAgo(_ minutes: Double) -> Date {
-            now.addingTimeInterval(-minutes * 60)
-        }
-
-        let showcaseThread = ThreadItem(
-            id: ConversationStore.showcaseThreadID,
-            title: String(localized: "sidebar.tool_cards_showcase"),
-            workspaceName: "Spirit",
-            modifiedAt: now,
-            pinnedAt: now,
-            isAlwaysPinned: true
-        )
-
-        let items: [ThreadItem] = [
-            showcaseThread,
-            ThreadItem(title: "iOS Remote Control", workspaceName: "Spirit", modifiedAt: minutesAgo(3)),
-            ThreadItem(title: "Code Mode Implementation", workspaceName: "Spirit", modifiedAt: minutesAgo(18)),
-            ThreadItem(title: "Liquid Glass Composer Polish", workspaceName: "Spirit", modifiedAt: minutesAgo(42)),
-            ThreadItem(title: "Sidebar Drawer Gesture Physics", workspaceName: "Spirit", modifiedAt: minutesAgo(95)),
-            ThreadItem(title: "BCP 47 Locale Migration", workspaceName: "Spirit", modifiedAt: minutesAgo(160)),
-            ThreadItem(title: "Session Persistence Architecture", workspaceName: "Spirit", modifiedAt: minutesAgo(280)),
-            ThreadItem(title: "Extension Host Lifecycle Audit", workspaceName: "Spirit", modifiedAt: minutesAgo(410)),
-            ThreadItem(title: "Landing Page Copy Review", workspaceName: "Spirit Site", modifiedAt: minutesAgo(55)),
-            ThreadItem(title: "Release Notes Drafting", workspaceName: "Spirit Site", modifiedAt: minutesAgo(190)),
-            ThreadItem(title: "Docs Search Indexing", workspaceName: "Spirit Site", modifiedAt: minutesAgo(520)),
-            ThreadItem(title: "Monochrome Color Tokens", workspaceName: "Design System", modifiedAt: minutesAgo(125)),
-            ThreadItem(title: "Icon Stroke Width Audit", workspaceName: "Design System", modifiedAt: minutesAgo(340)),
-            ThreadItem(title: "Dynamic Type Spacing Check", workspaceName: "Design System", modifiedAt: minutesAgo(610)),
-            ThreadItem(title: "Quick Swift Concurrency Notes", workspaceName: nil, modifiedAt: minutesAgo(25)),
-            ThreadItem(title: "Keyboard Avoidance Checklist", workspaceName: nil, modifiedAt: minutesAgo(140)),
-            ThreadItem(title: "Weekly Reading Summary", workspaceName: nil, modifiedAt: minutesAgo(380)),
-            ThreadItem(title: "API Contract Scratchpad", workspaceName: nil, modifiedAt: minutesAgo(740)),
-            ThreadItem(title: "Weekend Travel Packing List", workspaceName: nil, modifiedAt: minutesAgo(1200)),
-        ]
-
-        return ThreadListStore(threads: items, selectedThreadID: nil)
+    func clear() {
+        threads = []
+        selectedThreadID = nil
     }
 }

@@ -5,6 +5,9 @@ struct SidebarView: View {
     var onSelectThread: (ThreadItem.ID) -> Void = { _ in }
     var onNewThread: () -> Void = {}
     var onOpenSettings: () -> Void = {}
+    var onTogglePin: (ThreadItem.ID, Bool) -> Void = { _, _ in }
+    var onRenameThread: (ThreadItem.ID, String) -> Void = { _, _ in }
+    var onDeleteThread: (ThreadItem.ID) -> Void = { _ in }
 
     @State private var isPinnedExpanded = true
     @State private var collapsedWorkspaceIDs: Set<String> = []
@@ -186,17 +189,17 @@ struct SidebarView: View {
         .buttonStyle(.plain)
         .contentShape(.contextMenuPreview, rowShape)
         .contextMenu {
-            if !thread.isAlwaysPinned {
-                Button {
-                    withAnimation(Self.listAnimation) {
-                        store.togglePin(threadID: thread.id)
-                    }
-                } label: {
-                    Label(
-                        thread.isPinned ? "sidebar.unpin_thread" : "sidebar.pin_thread",
-                        systemImage: thread.isPinned ? "pin.slash" : "pin"
-                    )
+            Button {
+                let targetPinned = !thread.isPinned
+                withAnimation(Self.listAnimation) {
+                    store.togglePin(threadID: thread.id)
                 }
+                onTogglePin(thread.id, targetPinned)
+            } label: {
+                Label(
+                    thread.isPinned ? "sidebar.unpin_thread" : "sidebar.pin_thread",
+                    systemImage: thread.isPinned ? "pin.slash" : "pin"
+                )
             }
 
             Button {
@@ -206,16 +209,15 @@ struct SidebarView: View {
                 Label("sidebar.rename_thread", systemImage: "pencil")
             }
 
-            if !thread.isAlwaysPinned {
-                Divider()
+            Divider()
 
-                Button(role: .destructive) {
-                    withAnimation(Self.listAnimation) {
-                        store.deleteThread(threadID: thread.id)
-                    }
-                } label: {
-                    Label("common.delete", systemImage: "trash")
+            Button(role: .destructive) {
+                withAnimation(Self.listAnimation) {
+                    store.deleteThread(threadID: thread.id)
                 }
+                onDeleteThread(thread.id)
+            } label: {
+                Label("common.delete", systemImage: "trash")
             }
         }
     }
@@ -235,19 +237,39 @@ struct SidebarView: View {
 
     private func commitRename() {
         guard let target = renamingThread else { return }
-        store.renameThread(threadID: target.id, to: renameDraft)
+        let trimmed = renameDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            renamingThread = nil
+            return
+        }
+        store.renameThread(threadID: target.id, to: trimmed)
+        onRenameThread(target.id, trimmed)
         renamingThread = nil
     }
 }
 
 #Preview("Light") {
-    SidebarView(store: .previewSample())
-        .frame(width: 310)
-        .preferredColorScheme(.light)
+    SidebarView(
+        store: ThreadListStore(
+            threads: [
+                ThreadItem(title: "Project Setup", workspaceName: "Spirit"),
+                ThreadItem(title: "Quick Notes", workspaceName: nil),
+            ]
+        )
+    )
+    .frame(width: 310)
+    .preferredColorScheme(.light)
 }
 
 #Preview("Dark") {
-    SidebarView(store: .previewSample())
-        .frame(width: 310)
-        .preferredColorScheme(.dark)
+    SidebarView(
+        store: ThreadListStore(
+            threads: [
+                ThreadItem(title: "Project Setup", workspaceName: "Spirit"),
+                ThreadItem(title: "Quick Notes", workspaceName: nil),
+            ]
+        )
+    )
+    .frame(width: 310)
+    .preferredColorScheme(.dark)
 }

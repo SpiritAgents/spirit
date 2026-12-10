@@ -7,13 +7,19 @@ struct ConversationThreadHeaderInfo: Equatable, Sendable {
     static func resolve(
         items: [ConversationItem],
         selectedThread: ThreadItem?,
+        activeSessionDisplayName: String? = nil,
+        fallbackWorkspaceName: String? = nil,
         bundle: Bundle = .main
     ) -> ConversationThreadHeaderInfo? {
         guard !items.isEmpty else { return nil }
 
         let title: String
-        if let selectedTitle = selectedThread?.title.trimmingCharacters(in: .whitespacesAndNewlines),
-           !selectedTitle.isEmpty
+        if let activeTitle = activeSessionDisplayName?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !activeTitle.isEmpty
+        {
+            title = activeTitle
+        } else if let selectedTitle = selectedThread?.title.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !selectedTitle.isEmpty
         {
             title = selectedTitle
         } else if let firstPrompt = firstUserPromptTitle(in: items) {
@@ -27,6 +33,10 @@ struct ConversationThreadHeaderInfo: Equatable, Sendable {
            !rawWorkspace.isEmpty
         {
             workspace = rawWorkspace
+        } else if let fallback = fallbackWorkspaceName?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !fallback.isEmpty
+        {
+            workspace = fallback
         } else {
             workspace = bundle.localizedString(forKey: "sidebar.no_workspace", value: nil, table: nil)
         }

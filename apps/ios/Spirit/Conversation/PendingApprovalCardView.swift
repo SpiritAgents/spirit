@@ -40,6 +40,10 @@ struct PendingApprovalCardView: View {
         .padding(.horizontal, 16)
         .padding(.top, 8)
         .padding(.bottom, 8)
+        .onChange(of: request.id) { _, _ in
+            guidanceText = ""
+            isGuidanceFocused = false
+        }
     }
 
     // MARK: - Header & Reason Notes
@@ -486,18 +490,12 @@ private struct CappedHeightLayout: Layout {
     VStack {
         Spacer()
         PendingApprovalCardView(
-            request: ApprovalDemoKind.shell.buildRequest(),
-            onDecision: { _ in }
-        )
-    }
-    .background(Color(.systemBackground).ignoresSafeArea())
-}
-
-#Preview("Read File Approval") {
-    VStack {
-        Spacer()
-        PendingApprovalCardView(
-            request: ApprovalDemoKind.readFile.buildRequest(),
+            request: PendingApprovalRequest(
+                toolName: "shell",
+                title: "Preview README",
+                body: .shellCommand("cat README.md | head -50"),
+                canAlwaysAllow: true
+            ),
             onDecision: { _ in }
         )
     }
@@ -508,7 +506,20 @@ private struct CappedHeightLayout: Layout {
     VStack {
         Spacer()
         PendingApprovalCardView(
-            request: ApprovalDemoKind.editFile.buildRequest(),
+            request: PendingApprovalRequest(
+                toolName: "edit_file",
+                title: "Edit file",
+                body: .fileDiffs([
+                    ApprovalFileDiffPreview(
+                        relativePath: "src/index.ts",
+                        lines: [
+                            DiffLine(kind: .removed, text: "-export const version = 1;"),
+                            DiffLine(kind: .added, text: "+export const version = 2;"),
+                        ]
+                    ),
+                ]),
+                canAlwaysAllow: false
+            ),
             onDecision: { _ in }
         )
     }

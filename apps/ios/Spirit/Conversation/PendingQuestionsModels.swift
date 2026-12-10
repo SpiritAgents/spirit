@@ -21,89 +21,23 @@ struct PendingQuestionItem: Identifiable, Equatable, Sendable {
 
 struct PendingQuestionsRequest: Identifiable, Equatable, Sendable {
     let id: UUID
+    let requestID: String?
+    let toolCallID: String
     let title: String
     let questions: [PendingQuestionItem]
 
-    init(id: UUID = UUID(), title: String, questions: [PendingQuestionItem]) {
+    init(
+        id: UUID = UUID(),
+        requestID: String? = nil,
+        toolCallID: String = "",
+        title: String,
+        questions: [PendingQuestionItem]
+    ) {
         self.id = id
+        self.requestID = requestID
+        self.toolCallID = toolCallID
         self.title = title
         self.questions = questions
-    }
-
-    /// Demo trigger: matches only the keyword `"question"` (case-insensitive).
-    static func matchesDemoKeyword(in rawText: String) -> Bool {
-        let normalized = rawText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !normalized.isEmpty else { return false }
-        return normalized.contains("question")
-    }
-
-    static func demoSample() -> PendingQuestionsRequest {
-        PendingQuestionsRequest(
-            title: "Conversation Setup",
-            questions: [
-                PendingQuestionItem(
-                    id: "demo-timeline-density",
-                    title: "How should the mobile conversation timeline feel?",
-                    allowMultiple: false,
-                    options: [
-                        QuestionOptionItem(
-                            id: "cozy",
-                            label: "Cozy",
-                            summary: "Balanced spacing with smooth blur-fade card transitions."
-                        ),
-                        QuestionOptionItem(
-                            id: "compact",
-                            label: "Compact",
-                            summary: "Tighter vertical rhythm so more messages fit on screen."
-                        ),
-                        QuestionOptionItem(
-                            id: "focused",
-                            label: "Focused",
-                            summary: "Keep tool details tucked away until explicitly expanded."
-                        ),
-                    ]
-                ),
-                PendingQuestionItem(
-                    id: "demo-priority-surfaces",
-                    title: "Which interactive surfaces should we prioritize next?",
-                    allowMultiple: true,
-                    options: [
-                        QuestionOptionItem(
-                            id: "approvals",
-                            label: "Approval Cards",
-                            summary: "Shell, file diff, and MCP approval workflows."
-                        ),
-                        QuestionOptionItem(
-                            id: "questions",
-                            label: "Question Forms",
-                            summary: "Multi-page single-select and multi-select prompts."
-                        ),
-                        QuestionOptionItem(
-                            id: "todos",
-                            label: "TODO Timeline",
-                            summary: "Live task checklist synced with the agent turn."
-                        ),
-                    ]
-                ),
-                PendingQuestionItem(
-                    id: "demo-summary-style",
-                    title: "Should finished answers collapse into a summary card?",
-                    allowMultiple: false,
-                    options: [
-                        QuestionOptionItem(
-                            id: "collapse",
-                            label: "Yes, collapse cleanly",
-                            summary: "Show question count and expand inline on tap."
-                        ),
-                        QuestionOptionItem(
-                            id: "expanded",
-                            label: "Keep expanded",
-                            summary: "Display every selected answer directly in the stream."
-                        ),
-                    ]
-                ),
-            ]
-        )
     }
 }
 
@@ -203,17 +137,18 @@ struct QuestionFormState: Equatable, Sendable {
         return true
     }
 
-    func buildAnswerGroups() -> [AskQuestionAnswerGroup] {
+    func buildRemoteAnswers() -> [RemoteAskQuestionsAnswerPayload] {
         request.questions.map { question in
             let current = draft(for: question.id)
-            var answers: [String] = []
-            for option in question.options where current.selectedOptionIDs.contains(option.id) {
-                answers.append(option.label)
-            }
-            if !current.trimmedCustomText.isEmpty {
-                answers.append(current.trimmedCustomText)
-            }
-            return AskQuestionAnswerGroup(question: question.title, answers: answers)
+            let selectedIDs = question.options
+                .filter { current.selectedOptionIDs.contains($0.id) }
+                .map(\.id)
+            let custom = current.trimmedCustomText
+            return RemoteAskQuestionsAnswerPayload(
+                questionId: question.id,
+                selectedOptionIds: selectedIDs,
+                customText: custom.isEmpty ? nil : custom
+            )
         }
     }
 }

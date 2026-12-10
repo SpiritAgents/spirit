@@ -3,12 +3,11 @@ import UIKit
 
 struct ConversationView: View {
     let remoteController: RemoteHostController
+    var onSettingsPresented: () -> Void = {}
+    var onSettingsDismissed: () -> Void = {}
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
-    @State private var threadStore = ThreadListStore.previewSample()
-    @State private var conversationStore = ConversationStore.previewSample()
-    @State private var modelPickerStore = ModelPickerStore.previewSample()
     @State private var scrollController = ConversationScrollController()
     @State private var scrollPosition = ScrollPosition(edge: .top)
     @State private var isSidebarOpen = false
@@ -21,19 +20,37 @@ struct ConversationView: View {
 
     private static let scrollContentCoordinateSpace = "conversation-scroll-content"
 
+    private var threadStore: ThreadListStore {
+        remoteController.threadStore
+    }
+
+    private var conversationStore: ConversationStore {
+        remoteController.conversationStore
+    }
+
+    private var modelPickerStore: ModelPickerStore {
+        remoteController.modelPickerStore
+    }
+
+    private var activeSessionID: String? {
+        remoteController.viewingSessionID ?? threadStore.selectedThreadID
+    }
+
     private var currentItems: [ConversationItem] {
-        conversationStore.items(for: threadStore.selectedThreadID)
+        conversationStore.items(for: activeSessionID)
     }
 
     private var threadHeaderInfo: ConversationThreadHeaderInfo? {
         ConversationThreadHeaderInfo.resolve(
             items: currentItems,
-            selectedThread: threadStore.selectedThread
+            selectedThread: threadStore.selectedThread,
+            activeSessionDisplayName: remoteController.isActiveSessionDraft ? nil : remoteController.activeSessionDisplayName,
+            fallbackWorkspaceName: remoteController.currentWorkspaceName
         )
     }
 
     private var currentScopeKey: String {
-        threadStore.selectedThreadID?.uuidString ?? "draft"
+        activeSessionID ?? "draft"
     }
 
     private var renderItems: [ConversationRenderItem] {
@@ -41,15 +58,15 @@ struct ConversationView: View {
     }
 
     private var isCurrentThreadStreaming: Bool {
-        conversationStore.isStreaming(for: threadStore.selectedThreadID)
+        conversationStore.isStreaming(for: activeSessionID)
     }
 
     private var activePendingApproval: PendingApprovalRequest? {
-        conversationStore.pendingApproval(for: threadStore.selectedThreadID)
+        conversationStore.pendingApproval(for: activeSessionID)
     }
 
     private var activePendingQuestions: PendingQuestionsRequest? {
-        conversationStore.pendingQuestions(for: threadStore.selectedThreadID)
+        conversationStore.pendingQuestions(for: activeSessionID)
     }
 
     private var bottomBarStateID: String {
@@ -66,7 +83,8 @@ struct ConversationView: View {
         SidebarDrawerContainer(isOpen: $isSidebarOpen) {
             SidebarView(
                 store: threadStore,
-                onSelectThread: { _ in
+                onSelectThread: { sessionID in
+                    remoteController.openThread(sessionID)
                     if horizontalSizeClass == .compact {
                         withAnimation(.spring(response: 0.34, dampingFraction: 0.88, blendDuration: 0)) {
                             isSidebarOpen = false
@@ -74,8 +92,7 @@ struct ConversationView: View {
                     }
                 },
                 onNewThread: {
-                    threadStore.selectedThreadID = nil
-                    conversationStore.clearDraft()
+                    remoteController.startNewThread()
                     scrollController.resetForThreadChange()
                     if horizontalSizeClass == .compact {
                         withAnimation(.spring(response: 0.34, dampingFraction: 0.88, blendDuration: 0)) {
@@ -85,6 +102,16 @@ struct ConversationView: View {
                 },
                 onOpenSettings: {
                     isShowingSettings = true
+                    onSettingsPresented()
+                },
+                onTogglePin: { sessionID, pinned in
+                    remoteController.togglePin(sessionID: sessionID, pinned: pinned)
+                },
+                onRenameThread: { sessionID, newTitle in
+                    remoteController.renameThread(sessionID: sessionID, to: newTitle)
+                },
+                onDeleteThread: { sessionID in
+                    remoteController.deleteThread(sessionID: sessionID)
                 }
             )
         } content: {
@@ -171,7 +198,7 @@ struct ConversationView: View {
                             request: pendingApproval,
                             onDecision: { decision in
                                 dismissKeyboard()
-                                conversationStore.resolveApproval(decision, in: threadStore.selectedThreadID)
+                                remoteController.resolveApproval(decision)
                             }
                         )
                         .transition(
@@ -183,13 +210,13 @@ struct ConversationView: View {
                     } else if let pendingQuestions = activePendingQuestions {
                         PendingQuestionsCardView(
                             request: pendingQuestions,
-                            onSubmit: { answerGroups in
+                            onSubmit: { answers in
                                 dismissKeyboard()
-                                conversationStore.submitQuestions(answerGroups, in: threadStore.selectedThreadID)
+                                remoteController.submitQuestions(answers)
                             },
                             onSkip: {
                                 dismissKeyboard()
-                                conversationStore.skipQuestions(in: threadStore.selectedThreadID)
+                                remoteController.skipQuestions()
                             }
                         )
                         .transition(
@@ -211,16 +238,19 @@ struct ConversationView: View {
                             onSelectModel: {
                                 dismissKeyboard()
                                 isShowingModelPicker = true
+                                Task {
+                                    await remoteController.refreshModelCatalog()
+                                }
                             },
                             onSend: {
                                 let outgoing = composerText
-                                composerText = ""
-                                if let sentID = conversationStore.sendMessage(outgoing, in: threadStore.selectedThreadID) {
+                                if let sentID = remoteController.sendMessage(outgoing) {
+                                    composerText = ""
                                     scrollController.beginSend(userMessageID: sentID)
                                 }
                             },
                             onAbort: {
-                                conversationStore.abortStreaming(in: threadStore.selectedThreadID)
+                                remoteController.abortCurrentTurn()
                             }
                         )
                         .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -238,8 +268,10 @@ struct ConversationView: View {
                 }
                 scrollController.updateStreaming(isCurrentThreadStreaming)
             }
-            .onChange(of: threadStore.selectedThreadID) { _, _ in
-                scrollController.resetForThreadChange()
+            .onChange(of: activeSessionID) { oldID, _ in
+                if !(oldID == nil && scrollController.pendingSendUserMessageID != nil) {
+                    scrollController.resetForThreadChange()
+                }
                 scrollController.updateStreaming(isCurrentThreadStreaming)
             }
             .onChange(of: isCurrentThreadStreaming) { _, streaming in
@@ -251,11 +283,16 @@ struct ConversationView: View {
                 }
             }
         }
-        .sheet(isPresented: $isShowingSettings) {
+        .sheet(isPresented: $isShowingSettings, onDismiss: onSettingsDismissed) {
             SettingsView(remoteController: remoteController)
         }
         .sheet(isPresented: $isShowingModelPicker) {
-            ModelPickerSheetView(store: modelPickerStore)
+            ModelPickerSheetView(
+                store: modelPickerStore,
+                onSelectModel: { option in
+                    remoteController.selectModel(option)
+                }
+            )
         }
         .sheet(isPresented: $isShowingAttachSheet, onDismiss: focusComposerIfRequestedAfterAttach) {
             AttachContextSheetView(
@@ -321,7 +358,7 @@ struct ConversationView: View {
             AssistantMarkdownView(
                 markdown: assistant.markdown,
                 isStreaming: assistant.isStreaming,
-                tone: .primary
+                tone: assistant.isError ? .error : .primary
             )
         }
     }
