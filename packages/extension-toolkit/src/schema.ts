@@ -133,6 +133,8 @@ export interface MarketplaceExtensionEntry extends ExtensionLocalization {
   featured?: boolean;
   /** Built-in registry curation: seed this entry on first launch. */
   defaultInstalled?: boolean;
+  /** Optional precomputed SHA-256 digest over bundled entry metadata, icon, and files. */
+  contentHash?: string;
   manifest: MarketplaceExtensionManifest;
 }
 
@@ -708,12 +710,14 @@ function parseEntry(value: unknown, index: number): MarketplaceExtensionEntry {
 
   const featured = optionalBoolean(value.featured, `${fieldName}.featured`);
   const defaultInstalled = optionalBoolean(value.defaultInstalled, `${fieldName}.defaultInstalled`);
+  const contentHash = optionalString(value.contentHash, `${fieldName}.contentHash`);
 
   return {
     ...core,
     source,
     ...(featured !== undefined ? { featured } : {}),
     ...(defaultInstalled !== undefined ? { defaultInstalled } : {}),
+    ...(contentHash !== undefined ? { contentHash } : {}),
   };
 }
 

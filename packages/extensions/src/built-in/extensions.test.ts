@@ -15,6 +15,7 @@ import { collectEnabledExtensionInstructionContributions } from "../extension-co
 import { createHostExtensionManager, installPreparedExtensionDirectory } from "../extensions.js";
 import { loadBuiltInState } from "./state.js";
 import {
+  computeBuiltInEntryContentHash,
   ensureBuiltInExtensions,
   installBuiltInExtension,
   listMarketplaceCatalog,
@@ -414,6 +415,149 @@ test("ensureBuiltInExtensions recopies installed built-ins when version or conte
   } finally {
     await rm(spiritDataDir, { recursive: true, force: true });
     await rm(registry.root, { recursive: true, force: true });
+  }
+});
+
+test("ensureBuiltInExtensions honors precomputed contentHash fast-path and reinstalls on hash mismatch", async () => {
+  const spiritDataDir = await mkdtemp(join(tmpdir(), "spirit-built-in-precomputed-"));
+  const registryRoot = await mkdtemp(join(tmpdir(), "spirit-built-in-precomputed-reg-"));
+  try {
+    const writePrecomputedRegistry = async (contentHash: string, marker: string) => {
+      const index = {
+        schemaVersion: 1,
+        name: "built-in",
+        displayName: "Built-in",
+        extensions: [
+          {
+            name: "fast-fixture",
+            version: "1.0.0",
+            source: "./extensions/fast-fixture",
+            ...localizedTestFields("Fast Fixture", "Precomputed hash fixture."),
+            defaultInstalled: true,
+            contentHash,
+            manifest: { supportedHosts: ["desktop"] },
+          },
+        ],
+      };
+      await mkdir(join(registryRoot, ".spirit"), { recursive: true });
+      await writeFile(
+        join(registryRoot, ".spirit", "marketplace.json"),
+        `${JSON.stringify(index, null, 2)}\n`,
+        "utf8",
+      );
+      const extDir = join(registryRoot, "extensions", "fast-fixture");
+      await mkdir(extDir, { recursive: true });
+      await writeFile(
+        join(extDir, "package.json"),
+        `${JSON.stringify({ name: "fast-fixture", version: "1.0.0" }, null, 2)}\n`,
+        "utf8",
+      );
+      await writeFile(join(extDir, "MARKER.txt"), marker, "utf8");
+    };
+
+    const manager = createHostExtensionManager({ spiritDataDir, hostKind: "desktop" });
+    await writePrecomputedRegistry("hash-v1", "payload-v1");
+    const initial = await ensureBuiltInExtensions({
+      spiritDataDir,
+      hostKind: "desktop",
+      manager,
+      registryRoot,
+    });
+    assert.deepEqual(
+      initial.map((item) => item.id),
+      ["built-in/fast-fixture"],
+    );
+    const firstInstalledAt = (await manager.list())[0]?.installedAtUnixMs;
+    assert.ok(firstInstalledAt);
+
+    // Mutate disk file WITHOUT changing precomputed contentHash: fast-path trusts manifest hash
+    // and skips re-hashing/recopying from disk.
+    await writeFile(join(registryRoot, "extensions", "fast-fixture", "MARKER.txt"), "disk-only");
+    const skipped = await ensureBuiltInExtensions({
+      spiritDataDir,
+      hostKind: "desktop",
+      manager,
+      registryRoot,
+    });
+    assert.deepEqual(skipped, []);
+    const afterSkip = (await manager.list())[0];
+    assert.equal(afterSkip?.installedAtUnixMs, firstInstalledAt);
+    assert.equal(
+      await readFile(join(afterSkip!.directoryPath, "MARKER.txt"), "utf8"),
+      "payload-v1",
+    );
+
+    // Updating the precomputed contentHash triggers reinstall and refreshes the payload.
+    await writePrecomputedRegistry("hash-v2", "payload-v2");
+    const refreshed = await ensureBuiltInExtensions({
+      spiritDataDir,
+      hostKind: "desktop",
+      manager,
+      registryRoot,
+    });
+    assert.deepEqual(
+      refreshed.map((item) => item.id),
+      ["built-in/fast-fixture"],
+    );
+    const afterRefresh = (await manager.list())[0];
+    assert.equal(afterRefresh?.contentHash, "hash-v2");
+    assert.equal(
+      await readFile(join(afterRefresh!.directoryPath, "MARKER.txt"), "utf8"),
+      "payload-v2",
+    );
+  } finally {
+    await rm(spiritDataDir, { recursive: true, force: true });
+    await rm(registryRoot, { recursive: true, force: true });
+  }
+});
+
+test("shipped built-in registry has precomputed contentHashes matching live hashes and synced shared runtime", async () => {
+  const spiritDataDir = await mkdtemp(join(tmpdir(), "spirit-built-in-shared-"));
+  try {
+    const index = await readBuiltInMarketplaceIndex();
+    for (const entry of index.extensions) {
+      assert.ok(
+        typeof entry.contentHash === "string" && entry.contentHash.length === 64,
+        `${entry.name} should have a 64-char sha256 contentHash`,
+      );
+      const computed = await computeBuiltInEntryContentHash(entry);
+      assert.equal(
+        entry.contentHash,
+        computed,
+        `${entry.name} precomputed contentHash must match computeBuiltInEntryContentHash`,
+      );
+    }
+
+    const optInEntry = index.extensions.find((entry) => entry.defaultInstalled === false);
+    assert.ok(optInEntry, "expected at least one non-defaultInstalled built-in extension");
+
+    const manager = createHostExtensionManager({ spiritDataDir, hostKind: "desktop" });
+    await Promise.all([
+      ensureBuiltInExtensions({ spiritDataDir, hostKind: "desktop", manager }),
+      installBuiltInExtension({
+        spiritDataDir,
+        hostKind: "desktop",
+        extensionId: `built-in/${optInEntry.name}`,
+      }),
+    ]);
+
+    const sharedRuntimeHashPath = join(
+      spiritDataDir,
+      "extensions",
+      "built-in",
+      ".shared",
+      ".content-hash",
+    );
+    assert.equal(existsSync(sharedRuntimeHashPath), true);
+
+    // .shared must not appear as an installed extension in manager.list().
+    const installed = await manager.list();
+    assert.equal(
+      installed.some((item) => item.id.includes(".shared")),
+      false,
+    );
+  } finally {
+    await rm(spiritDataDir, { recursive: true, force: true });
   }
 });
 

@@ -15,6 +15,8 @@ export function WorkspacePrMarkdown({
       tone="muted"
       size="compact"
       allowHtml
+      enableMermaid={false}
+      enableMath={false}
       resolvedDark={context.theme.htmlClassName.split(/\s+/).includes("dark")}
       className={className}
     />

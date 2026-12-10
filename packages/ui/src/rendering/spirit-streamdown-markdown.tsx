@@ -58,6 +58,8 @@ export type SpiritStreamdownMarkdownProps = {
   isAnimating?: boolean;
   animated?: ComponentProps<typeof Streamdown>["animated"];
   linkComponent?: ComponentType<MarkdownLinkComponentProps>;
+  enableMermaid?: boolean;
+  enableMath?: boolean;
 };
 
 function createStreamingLatch(initialStreaming: boolean) {
@@ -105,6 +107,8 @@ export function SpiritStreamdownMarkdown({
   isAnimating = false,
   animated = false,
   linkComponent,
+  enableMermaid = true,
+  enableMath = true,
 }: SpiritStreamdownMarkdownProps) {
   const onMarkdownLinkClick = useWorkspaceMarkdownLinkClick();
 
@@ -147,9 +151,9 @@ export function SpiritStreamdownMarkdown({
   const streamdownPlugins = useMemo(
     () => ({
       code: spiritStreamdownCodePlugin,
-      math: streamdownMathPlugin,
+      ...(enableMath ? { math: streamdownMathPlugin } : {}),
     }),
-    [],
+    [enableMath],
   );
 
   const remarkPlugins = useMemo(
@@ -181,10 +185,12 @@ export function SpiritStreamdownMarkdown({
         spiritStreamdownCodePlugin,
         inlineCode,
         resolvedDark,
+        enableMermaid,
       ),
     };
   }, [
     allowHtml,
+    enableMermaid,
     localImageAllowedRootDir,
     localImageBaseDir,
     onMarkdownLinkClick,

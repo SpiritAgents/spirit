@@ -6,7 +6,7 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "build": "node ../../../scripts/clean-package-dist.mjs && tsc -p tsconfig.build.json && vite build --config vite.backend.config.ts && node scripts/emit-extension.mjs",
+    "build": "node ../../../scripts/clean-package-dist.mjs && tsc -p tsconfig.build.json && vite build --config ../../../scripts/extensions/provider-backend.vite.config.mjs && node ../../../scripts/extensions/emit-provider-extension.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run --passWithNoTests"
   },

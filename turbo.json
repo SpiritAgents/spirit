@@ -4,7 +4,8 @@
     "product.json",
     "packages/product/schema.ts",
     "packages/product/scripts/generate.mjs",
-    "scripts/product/generate-content.mjs"
+    "scripts/product/generate-content.mjs",
+    "scripts/extensions/**"
   ],
   "globalEnv": ["SPIRIT_PRODUCT_QUALITY"],
   "tasks": {
