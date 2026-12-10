@@ -23,7 +23,7 @@
 /* Begin PBXFileReference section */
 		A10000000000000000000004 /* Spirit.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Spirit.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A10000000000000000000005 /* SpiritTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SpiritTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
-		A10000000000000000000008 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Config/Info.plist; sourceTree = "<group>"; };
+		A10000000000000000000008 /* Config/Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Config/Info.plist; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -63,7 +63,7 @@
 			children = (
 				A10000000000000000000006 /* Spirit */,
 				A10000000000000000000007 /* SpiritTests */,
-				A10000000000000000000008 /* Info.plist */,
+				A10000000000000000000008 /* Config/Info.plist */,
 				A10000000000000000000003 /* Products */,
 			);
 			sourceTree = "<group>";
