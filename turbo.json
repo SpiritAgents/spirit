@@ -11,8 +11,7 @@
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
-      "outputs": ["dist/**", "dist-electron/**", ".next/**", ".source/**"],
-      "env": ["SITE_URL", "VERCEL_ENV", "VERCEL_URL"]
+      "outputs": ["dist/**", "dist-electron/**", ".next/**", ".source/**"]
     },
     "@spiritagent/icons#build": {
       "dependsOn": ["^build"],

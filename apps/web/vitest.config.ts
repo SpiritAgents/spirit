@@ -15,7 +15,9 @@ export default defineConfig({
     environment: "node",
     server: {
       deps: {
-        inline: [/@spiritagent\//],
+        // Inline only browser/UI packages that ship CSS/JSX/React entry points or need Vite resolution;
+        // Node-native workspace packages load directly from compiled dist/ without per-worker re-transform.
+        inline: [/^@spiritagent\/(?:ui|icons|brand|i18n)/],
       },
     },
     // Redirect the Spirit data dir into per-test-file temp dirs (swept by the
