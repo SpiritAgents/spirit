@@ -1639,6 +1639,125 @@ impl TuiShell {
         }
         true
     }
+
+    pub(crate) fn handle_automation_slash(&mut self, args: &[&str]) {
+        match args {
+            [] | ["list"] => match self
+                .runtime
+                .call_host_rpc("host.listAutomations", serde_json::json!({}))
+            {
+                Ok(raw) => match serde_json::from_value(raw) {
+                    Ok(parsed) => {
+                        self.push_agent_message(crate::parity_cli::format_automations_list(&parsed))
+                    }
+                    Err(err) => self.push_agent_message(err.to_string()),
+                },
+                Err(err) => self.push_agent_message(err.to_string()),
+            },
+            ["run", rest @ ..] if !rest.is_empty() => {
+                let selector = rest.join(" ");
+                match self
+                    .runtime
+                    .call_host_rpc("host.runAutomation", serde_json::json!({ "id": selector }))
+                {
+                    Ok(raw) => match serde_json::from_value(raw) {
+                        Ok(parsed) => self.push_agent_message(
+                            crate::parity_cli::format_automation_run_started(&parsed),
+                        ),
+                        Err(err) => self.push_agent_message(err.to_string()),
+                    },
+                    Err(err) => self.push_agent_message(err.to_string()),
+                }
+            }
+            ["toggle", rest @ ..] if !rest.is_empty() => {
+                let (selector_parts, explicit_enabled) = match rest.last().copied() {
+                    Some("on") | Some("enable") if rest.len() >= 2 => {
+                        (&rest[..rest.len() - 1], Some(true))
+                    }
+                    Some("off") | Some("disable") if rest.len() >= 2 => {
+                        (&rest[..rest.len() - 1], Some(false))
+                    }
+                    _ => (rest, None),
+                };
+                let mut params = serde_json::json!({ "id": selector_parts.join(" ") });
+                if let Some(flag) = explicit_enabled {
+                    params["enabled"] = serde_json::Value::Bool(flag);
+                }
+                match self.runtime.call_host_rpc("host.toggleAutomation", params) {
+                    Ok(raw) => match serde_json::from_value(raw) {
+                        Ok(parsed) => self.push_agent_message(
+                            crate::parity_cli::format_automation_toggled(&parsed),
+                        ),
+                        Err(err) => self.push_agent_message(err.to_string()),
+                    },
+                    Err(err) => self.push_agent_message(err.to_string()),
+                }
+            }
+            _ => self.push_agent_message(t!("cli.automation.usage").into_owned()),
+        }
+    }
+
+    pub(crate) fn handle_task_slash(&mut self, args: &[&str]) {
+        match args {
+            [] | ["list"] => match self
+                .runtime
+                .call_host_rpc("host.listWorkspaceTasks", serde_json::json!({}))
+            {
+                Ok(raw) => match serde_json::from_value(raw) {
+                    Ok(parsed) => {
+                        self.push_agent_message(crate::parity_cli::format_tasks_list(&parsed))
+                    }
+                    Err(err) => self.push_agent_message(err.to_string()),
+                },
+                Err(err) => self.push_agent_message(err.to_string()),
+            },
+            ["run", rest @ ..] if !rest.is_empty() => {
+                let task = rest.join(" ");
+                match self
+                    .runtime
+                    .call_host_rpc("host.runWorkspaceTask", serde_json::json!({ "task": task }))
+                {
+                    Ok(raw) => match serde_json::from_value(raw) {
+                        Ok(parsed) => self
+                            .push_agent_message(crate::parity_cli::format_task_run_result(&parsed)),
+                        Err(err) => self.push_agent_message(err.to_string()),
+                    },
+                    Err(err) => self.push_agent_message(err.to_string()),
+                }
+            }
+            _ => self.push_agent_message(t!("cli.task.usage").into_owned()),
+        }
+    }
+
+    pub(crate) fn handle_git_slash(&mut self, args: &[&str]) {
+        match args {
+            [] | ["status"] => match self
+                .runtime
+                .call_host_rpc("host.gitStatus", serde_json::json!({}))
+            {
+                Ok(raw) => match serde_json::from_value(raw) {
+                    Ok(parsed) => {
+                        self.push_agent_message(crate::parity_cli::format_git_status(&parsed))
+                    }
+                    Err(err) => self.push_agent_message(err.to_string()),
+                },
+                Err(err) => self.push_agent_message(err.to_string()),
+            },
+            ["worktrees"] => match self
+                .runtime
+                .call_host_rpc("host.gitWorktrees", serde_json::json!({}))
+            {
+                Ok(raw) => match serde_json::from_value(raw) {
+                    Ok(parsed) => {
+                        self.push_agent_message(crate::parity_cli::format_git_worktrees(&parsed))
+                    }
+                    Err(err) => self.push_agent_message(err.to_string()),
+                },
+                Err(err) => self.push_agent_message(err.to_string()),
+            },
+            _ => self.push_agent_message(t!("cli.git.usage").into_owned()),
+        }
+    }
 }
 
 fn split_first_token(input: &str) -> Option<(&str, &str)> {

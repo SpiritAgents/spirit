@@ -11,11 +11,12 @@ use std::{
 
 use spirit::tui::{InlineRecreate, TerminalGuard};
 use spirit::{
-    ConfigCommand, ExtensionCommand, ExtensionMarketplaceCommand, GlobalCliOptions, HookCommand,
-    McpCommand, ModelAddCommand, ModelCommand, PermissionCommand, SessionCommand, TuiShell,
-    bootstrap_config, handle_config_cli, handle_extension_cli, handle_hooks_cli, handle_mcp_cli,
-    handle_model_cli, handle_permissions_cli, handle_session_cli, logging, print_skills_stub,
-    resolve_session_tui_mode, run_headless_prompt, run_serve, tui,
+    AutomationCommand, ConfigCommand, ExtensionCommand, ExtensionMarketplaceCommand, GitCommand,
+    GlobalCliOptions, HookCommand, McpCommand, ModelAddCommand, ModelCommand, PermissionCommand,
+    SessionCommand, SkillCommand, TaskCommand, TuiShell, bootstrap_config, handle_automation_cli,
+    handle_config_cli, handle_extension_cli, handle_git_cli, handle_hooks_cli, handle_mcp_cli,
+    handle_model_cli, handle_permissions_cli, handle_session_cli, handle_skill_cli,
+    handle_task_cli, logging, resolve_session_tui_mode, run_headless_prompt, run_serve, tui,
 };
 
 const MAX_EVENT_BATCH_PER_TICK: usize = 2048;
@@ -74,7 +75,26 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
-    Skill,
+    /// Manage workspace, user, and extension skills
+    Skill {
+        #[command(subcommand)]
+        action: Option<SkillAction>,
+    },
+    /// Manage and trigger automations
+    Automation {
+        #[command(subcommand)]
+        action: AutomationAction,
+    },
+    /// List and execute workspace tasks
+    Task {
+        #[command(subcommand)]
+        action: TaskAction,
+    },
+    /// Inspect Git status and worktrees
+    Git {
+        #[command(subcommand)]
+        action: GitAction,
+    },
     Interactive,
     /// Run the shared server daemon in the foreground (WebSocket backend for hosts)
     Serve,
@@ -110,6 +130,70 @@ enum Commands {
     Session {
         #[command(subcommand)]
         action: SessionAction,
+    },
+}
+
+#[derive(Subcommand)]
+enum SkillAction {
+    List {
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
+    Enable {
+        #[arg(value_name = "name")]
+        name: String,
+    },
+    Disable {
+        #[arg(value_name = "name")]
+        name: String,
+    },
+    Show {
+        #[arg(value_name = "name")]
+        name: String,
+    },
+}
+
+#[derive(Subcommand)]
+enum AutomationAction {
+    List {
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
+    Run {
+        #[arg(value_name = "id")]
+        id: String,
+    },
+    Toggle {
+        #[arg(value_name = "id")]
+        id: String,
+        #[arg(long, conflicts_with = "disable")]
+        enable: bool,
+        #[arg(long, conflicts_with = "enable")]
+        disable: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum TaskAction {
+    List {
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
+    Run {
+        #[arg(value_name = "task")]
+        task: String,
+    },
+}
+
+#[derive(Subcommand)]
+enum GitAction {
+    Status {
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
+    Worktrees {
+        #[arg(long, default_value_t = false)]
+        json: bool,
     },
 }
 
@@ -381,7 +465,12 @@ fn main() -> Result<()> {
     }
 
     match cli.command {
-        Some(Commands::Skill) => print_skills_stub(),
+        Some(Commands::Skill { action }) => handle_skill_cli(into_skill_command(action))?,
+        Some(Commands::Automation { action }) => {
+            handle_automation_cli(into_automation_command(action))?
+        }
+        Some(Commands::Task { action }) => handle_task_cli(into_task_command(action))?,
+        Some(Commands::Git { action }) => handle_git_cli(into_git_command(action))?,
         Some(Commands::Serve) => run_serve()?,
         Some(Commands::Interactive) | None => run_interactive(&options, &config)?,
         Some(Commands::Model { action }) => handle_model_cli(into_model_command(*action))?,
@@ -527,6 +616,51 @@ fn into_permission_command(action: PermissionAction) -> PermissionCommand {
         PermissionAction::Check { shell, read_file } => {
             PermissionCommand::Check { shell, read_file }
         }
+    }
+}
+
+fn into_skill_command(action: Option<SkillAction>) -> SkillCommand {
+    match action {
+        None => SkillCommand::List { json: false },
+        Some(SkillAction::List { json }) => SkillCommand::List { json },
+        Some(SkillAction::Enable { name }) => SkillCommand::Enable { name },
+        Some(SkillAction::Disable { name }) => SkillCommand::Disable { name },
+        Some(SkillAction::Show { name }) => SkillCommand::Show { name },
+    }
+}
+
+fn into_automation_command(action: AutomationAction) -> AutomationCommand {
+    match action {
+        AutomationAction::List { json } => AutomationCommand::List { json },
+        AutomationAction::Run { id } => AutomationCommand::Run { id },
+        AutomationAction::Toggle {
+            id,
+            enable,
+            disable,
+        } => AutomationCommand::Toggle {
+            id,
+            enabled: if enable {
+                Some(true)
+            } else if disable {
+                Some(false)
+            } else {
+                None
+            },
+        },
+    }
+}
+
+fn into_task_command(action: TaskAction) -> TaskCommand {
+    match action {
+        TaskAction::List { json } => TaskCommand::List { json },
+        TaskAction::Run { task } => TaskCommand::Run { task },
+    }
+}
+
+fn into_git_command(action: GitAction) -> GitCommand {
+    match action {
+        GitAction::Status { json } => GitCommand::Status { json },
+        GitAction::Worktrees { json } => GitCommand::Worktrees { json },
     }
 }
 
@@ -2207,5 +2341,51 @@ mod tests {
             ),
             PasteKeyHandling::Suppress
         );
+    }
+
+    #[test]
+    fn parity_cli_subcommands_parse_cleanly() {
+        let bare_skill = Cli::try_parse_from(["spirit", "skill"]).unwrap();
+        assert!(matches!(
+            bare_skill.command,
+            Some(Commands::Skill { action: None })
+        ));
+
+        let enable_skill = Cli::try_parse_from(["spirit", "skill", "enable", "review"]).unwrap();
+        assert!(matches!(
+            enable_skill.command,
+            Some(Commands::Skill {
+                action: Some(SkillAction::Enable { ref name })
+            }) if name == "review"
+        ));
+
+        let auto_toggle =
+            Cli::try_parse_from(["spirit", "automation", "toggle", "auto_1", "--disable"]).unwrap();
+        assert!(matches!(
+            auto_toggle.command,
+            Some(Commands::Automation {
+                action: AutomationAction::Toggle {
+                    ref id,
+                    enable: false,
+                    disable: true
+                }
+            }) if id == "auto_1"
+        ));
+
+        let task_run = Cli::try_parse_from(["spirit", "task", "run", "Build"]).unwrap();
+        assert!(matches!(
+            task_run.command,
+            Some(Commands::Task {
+                action: TaskAction::Run { ref task }
+            }) if task == "Build"
+        ));
+
+        let git_wt = Cli::try_parse_from(["spirit", "git", "worktrees", "--json"]).unwrap();
+        assert!(matches!(
+            git_wt.command,
+            Some(Commands::Git {
+                action: GitAction::Worktrees { json: true }
+            })
+        ));
     }
 }

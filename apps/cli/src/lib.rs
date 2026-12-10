@@ -22,6 +22,7 @@ pub mod mcp_types;
 pub mod model_registry;
 #[cfg(feature = "tui")]
 mod move_background;
+pub mod parity_cli;
 pub mod permissions;
 pub mod permissions_types;
 pub mod plan;
@@ -60,11 +61,13 @@ pub use cli::{
     handle_config_cli, handle_extension_cli, handle_hooks_cli, handle_mcp_cli, handle_model_cli,
     handle_permissions_cli, handle_session_cli,
 };
-pub use cli_bootstrap::{
-    GlobalCliOptions, bootstrap_config, print_skills_stub, resolve_session_tui_mode,
-};
+pub use cli_bootstrap::{GlobalCliOptions, bootstrap_config, resolve_session_tui_mode};
 #[cfg(feature = "tui")]
 pub use headless::run_headless_prompt;
+pub use parity_cli::{
+    AutomationCommand, GitCommand, SkillCommand, TaskCommand, handle_automation_cli,
+    handle_git_cli, handle_skill_cli, handle_task_cli,
+};
 pub use serve::run_serve;
 #[cfg(feature = "tui")]
 pub use tui::TuiShell;

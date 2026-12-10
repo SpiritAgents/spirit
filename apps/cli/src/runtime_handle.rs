@@ -428,6 +428,10 @@ impl RuntimeHandle {
         self.backend.list_mcp_servers()
     }
 
+    pub fn call_host_rpc(&mut self, method: &str, params: Value) -> Result<Value> {
+        self.backend.call_host_rpc(method, params)
+    }
+
     pub fn list_hook_entries(&mut self) -> Result<Vec<crate::hooks_types::HookListItem>> {
         self.backend.list_hook_entries(None)
     }

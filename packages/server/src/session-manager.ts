@@ -88,6 +88,26 @@ import {
 
 export type TurnStopReason = "completed" | "failed" | "cancelled";
 
+export type SessionLifecycleEvent =
+  | {
+      kind: "turn-finished";
+      stopReason: TurnStopReason;
+      result?: ServerTurnResult;
+    }
+  | {
+      kind: "approval-requested";
+      requestId?: string;
+    }
+  | {
+      kind: "questions-requested";
+      requestId?: string;
+    }
+  | {
+      kind: "closed";
+    };
+
+export type SessionLifecycleListener = (event: SessionLifecycleEvent) => void;
+
 export type ServerTurnResult =
   | {
       kind: "completed";
@@ -455,7 +475,43 @@ export class SessionManager {
   /** Extension-hosted MCP servers running directly in Daemon's single HostExtensionManager. */
   readonly extensionMcpHub = new ExtensionMcpHub();
   private readonly mcpAccessGrantsBySession = new Map<string, McpAccessGrants>();
+  private readonly sessionLifecycleListeners = new Map<string, Set<SessionLifecycleListener>>();
   private extensionsReadyPromise: Promise<void> | undefined;
+
+  watchSessionLifecycle(sessionId: string, listener: SessionLifecycleListener): () => void {
+    let listeners = this.sessionLifecycleListeners.get(sessionId);
+    if (!listeners) {
+      listeners = new Set();
+      this.sessionLifecycleListeners.set(sessionId, listeners);
+    }
+    listeners.add(listener);
+    return () => {
+      const current = this.sessionLifecycleListeners.get(sessionId);
+      if (!current) {
+        return;
+      }
+      current.delete(listener);
+      if (current.size === 0) {
+        this.sessionLifecycleListeners.delete(sessionId);
+      }
+    };
+  }
+
+  private emitSessionLifecycle(sessionId: string, event: SessionLifecycleEvent): void {
+    const listeners = this.sessionLifecycleListeners.get(sessionId);
+    if (!listeners || listeners.size === 0) {
+      return;
+    }
+    for (const listener of Array.from(listeners)) {
+      try {
+        listener(event);
+      } catch (error) {
+        this.callbacks.log?.(
+          `session ${sessionId}: lifecycle listener error: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    }
+  }
 
   /** Seeds built-ins and registers extension-hosted MCP targets once; coalesces concurrent callers. */
   ensureExtensionsReady(): Promise<void> {
@@ -1222,6 +1278,17 @@ export class SessionManager {
         this.callbacks.broadcastSnapshot(sessionId, this.snapshotForSession(session));
       }
     }
+    if (event.kind === "approval-requested") {
+      this.emitSessionLifecycle(sessionId, {
+        kind: "approval-requested",
+        ...(event.approval.requestId ? { requestId: event.approval.requestId } : {}),
+      });
+    } else if (event.kind === "questions-requested") {
+      this.emitSessionLifecycle(sessionId, {
+        kind: "questions-requested",
+        ...(event.questions.requestId ? { requestId: event.questions.requestId } : {}),
+      });
+    }
   }
 
   // ------------------------------------------------------------------ pump
@@ -1628,6 +1695,7 @@ export class SessionManager {
         projectedMessages: projectConversationMessagesFromSession({
           timeline: restored.timeline.turns,
           llmHistory: restored.archive.llmHistory,
+          taskNotifications: restored.archive.backgroundTaskNotifications,
         }),
         todos: restored.todos,
         rewindableMessageIds: restored.checkpoints.map((entry) => entry.messageId),
@@ -1788,6 +1856,11 @@ export class SessionManager {
     await session.runtimeResult.persist();
     this.callbacks.broadcastTurnFinished(session.info.sessionId, stopReason, result, clientTurnId);
     this.callbacks.broadcastSnapshot(session.info.sessionId, this.snapshotForSession(session));
+    this.emitSessionLifecycle(session.info.sessionId, {
+      kind: "turn-finished",
+      stopReason,
+      ...(result ? { result } : {}),
+    });
     this.settleAgentTurnWaiters(session.info.sessionId, {
       text:
         result?.kind === "completed"
@@ -1843,6 +1916,10 @@ export class SessionManager {
     session.info.isBusy = false;
     this.callbacks.broadcastTurnFinished(sessionId, "cancelled", undefined, clientTurnId);
     this.callbacks.broadcastSnapshot(sessionId, this.snapshotForSession(session));
+    this.emitSessionLifecycle(sessionId, {
+      kind: "turn-finished",
+      stopReason: "cancelled",
+    });
     void this.serializeSession(session, async () => {
       await session.runtimeResult.persist();
       await this.drainQueue(session);
@@ -2768,7 +2845,13 @@ export class SessionManager {
 
   private denyUnattendedInputs(session: ServerSession): void {
     const { sessionId } = session.info;
-    if (session.closing || this.unattendedInputs.has(sessionId)) return;
+    if (
+      session.closing ||
+      this.unattendedInputs.has(sessionId) ||
+      (session.info.sessionKind === "automation" && this.sessionLifecycleListeners.has(sessionId))
+    ) {
+      return;
+    }
     this.unattendedInputs.add(sessionId);
     void (async () => {
       const { runtime } = session.runtimeResult;
@@ -2840,6 +2923,8 @@ export class SessionManager {
     await this.serializeSession(session, () => session.runtimeResult.dispose(), true);
     this.nativeSubagentSummaries.delete(sessionId);
     this.sessions.delete(sessionId);
+    this.emitSessionLifecycle(sessionId, { kind: "closed" });
+    this.sessionLifecycleListeners.delete(sessionId);
   }
 
   /** Aborts every session; called on daemon shutdown. */
@@ -2857,6 +2942,10 @@ export class SessionManager {
       disposals.push(this.serializeSession(session, () => session.runtimeResult.dispose(), true));
     }
     this.sessions.clear();
+    for (const sessionId of Array.from(this.sessionLifecycleListeners.keys())) {
+      this.emitSessionLifecycle(sessionId, { kind: "closed" });
+    }
+    this.sessionLifecycleListeners.clear();
     this.attachments.clear();
     for (const [requestId, pending] of this.pendingTrustRequests) {
       this.pendingTrustRequests.delete(requestId);
