@@ -29,11 +29,6 @@
         "label": "API Key",
         "description": "Optional secret token sent with requests.",
         "placeholder": "Enter API key"
-      },
-      "headersJson": {
-        "label": "Custom Headers (JSON)",
-        "description": "Optional JSON object of additional HTTP headers.",
-        "placeholder": "{\"X-Custom-Header\": \"value\"}"
       }
     }
   }

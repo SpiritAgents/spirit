@@ -29,11 +29,6 @@
         "label": "API-ключ",
         "description": "Необязательный секретный токен для запросов.",
         "placeholder": "Введите API-ключ"
-      },
-      "headersJson": {
-        "label": "Пользовательские Заголовки (JSON)",
-        "description": "Необязательный JSON-объект с дополнительными HTTP-заголовками.",
-        "placeholder": "{\"X-Custom-Header\": \"value\"}"
       }
     }
   }

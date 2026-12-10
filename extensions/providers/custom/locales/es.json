@@ -29,11 +29,6 @@
         "label": "Clave API",
         "description": "Token secreto opcional enviado con las solicitudes.",
         "placeholder": "Introduce la clave API"
-      },
-      "headersJson": {
-        "label": "Encabezados Personalizados (JSON)",
-        "description": "Objeto JSON opcional con encabezados HTTP adicionales.",
-        "placeholder": "{\"X-Custom-Header\": \"value\"}"
       }
     }
   }

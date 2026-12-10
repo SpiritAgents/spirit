@@ -16,6 +16,7 @@
         "description": "選擇連線至 Amazon Bedrock 的驗證方式。",
         "options": {
           "iam": "IAM 存取金鑰",
+          "profile": "AWS 設定檔",
           "bearer": "Bearer API 權杖"
         }
       },
@@ -33,6 +34,11 @@
         "label": "私密存取金鑰",
         "description": "用於 SigV4 簽章的 IAM Secret Access Key。",
         "placeholder": "輸入私密存取金鑰"
+      },
+      "awsProfile": {
+        "label": "AWS 設定檔",
+        "description": "共用 AWS 憑證檔案中的選用設定檔名稱（預設使用 AWS_PROFILE 或 default）。",
+        "placeholder": "default"
       },
       "bearerToken": {
         "label": "Bearer 權杖",

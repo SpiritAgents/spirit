@@ -29,11 +29,6 @@
         "label": "Clé API",
         "description": "Jeton secret facultatif envoyé avec les requêtes.",
         "placeholder": "Saisissez la clé API"
-      },
-      "headersJson": {
-        "label": "En-têtes Personnalisés (JSON)",
-        "description": "Objet JSON facultatif d'en-têtes HTTP supplémentaires.",
-        "placeholder": "{\"X-Custom-Header\": \"value\"}"
       }
     }
   }

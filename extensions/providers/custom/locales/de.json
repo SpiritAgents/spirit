@@ -29,11 +29,6 @@
         "label": "API-Schlüssel",
         "description": "Optionales geheimes Token für Anfragen.",
         "placeholder": "API-Schlüssel eingeben"
-      },
-      "headersJson": {
-        "label": "Benutzerdefinierte Header (JSON)",
-        "description": "Optionales JSON-Objekt mit zusätzlichen HTTP-Headern.",
-        "placeholder": "{\"X-Custom-Header\": \"value\"}"
       }
     }
   }

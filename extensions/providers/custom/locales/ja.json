@@ -29,11 +29,6 @@
         "label": "API キー",
         "description": "リクエストに添付する任意のシークレットトークン。",
         "placeholder": "API キーを入力"
-      },
-      "headersJson": {
-        "label": "カスタムヘッダー（JSON）",
-        "description": "追加の HTTP ヘッダーを指定する任意の JSON オブジェクト。",
-        "placeholder": "{\"X-Custom-Header\": \"value\"}"
       }
     }
   }

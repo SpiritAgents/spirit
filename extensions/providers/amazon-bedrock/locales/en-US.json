@@ -16,6 +16,7 @@
         "description": "Choose how to authenticate requests to Amazon Bedrock.",
         "options": {
           "iam": "IAM Access Keys",
+          "profile": "AWS Profile",
           "bearer": "Bearer API Token"
         }
       },
@@ -33,6 +34,11 @@
         "label": "Secret Access Key",
         "description": "IAM secret access key for SigV4 signing.",
         "placeholder": "Enter secret access key"
+      },
+      "awsProfile": {
+        "label": "AWS Profile",
+        "description": "Optional profile name from your shared AWS credentials file (defaults to AWS_PROFILE or default).",
+        "placeholder": "default"
       },
       "bearerToken": {
         "label": "Bearer Token",

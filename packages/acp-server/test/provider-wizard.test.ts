@@ -764,7 +764,6 @@ describe("ACP runInteractiveProviderSetup over Daemon RPC", () => {
       { kind: "select", match: /Protocol/i, answer: "chat-completions" },
       { kind: "input", match: /Base URL/i, answer: "https://fixture.invalid/v1" },
       { kind: "password", match: /API Key/i, answer: "secret-e2e-key" },
-      { kind: "input", match: /Custom Headers/i, answer: "" },
       { kind: "input", match: /Model ID/, answer: "e2e-model" },
       { kind: "checkbox", match: /Capabilities/, answer: ["languageModel"] },
       { kind: "confirm", match: /Add another model/, answer: false },

@@ -16,6 +16,7 @@
         "description": "Amazon Bedrock への認証方式を選択します。",
         "options": {
           "iam": "IAM アクセスキー",
+          "profile": "AWS プロファイル",
           "bearer": "Bearer API トークン"
         }
       },
@@ -33,6 +34,11 @@
         "label": "シークレットアクセスキー",
         "description": "SigV4 署名用の IAM シークレットアクセスキー。",
         "placeholder": "シークレットアクセスキーを入力"
+      },
+      "awsProfile": {
+        "label": "AWS プロファイル",
+        "description": "共有 AWS 認証情報ファイルのプロファイル名（任意、既定は AWS_PROFILE または default）。",
+        "placeholder": "default"
       },
       "bearerToken": {
         "label": "Bearer トークン",

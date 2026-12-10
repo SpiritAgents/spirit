@@ -29,11 +29,6 @@
         "label": "API 金鑰",
         "description": "隨請求傳送的選用金鑰。",
         "placeholder": "輸入 API 金鑰"
-      },
-      "headersJson": {
-        "label": "自訂標頭（JSON）",
-        "description": "選用的額外 HTTP 標頭 JSON 物件。",
-        "placeholder": "{\"X-Custom-Header\": \"value\"}"
       }
     }
   }

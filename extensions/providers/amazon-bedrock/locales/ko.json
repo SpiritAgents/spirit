@@ -16,6 +16,7 @@
         "description": "Amazon Bedrock 요청 인증 방식을 선택하세요.",
         "options": {
           "iam": "IAM 액세스 키",
+          "profile": "AWS 프로필",
           "bearer": "Bearer API 토큰"
         }
       },
@@ -33,6 +34,11 @@
         "label": "비밀 액세스 키",
         "description": "SigV4 서명용 IAM 비밀 액세스 키입니다.",
         "placeholder": "비밀 액세스 키 입력"
+      },
+      "awsProfile": {
+        "label": "AWS 프로필",
+        "description": "공유 AWS 자격 증명 파일의 프로필 이름입니다(선택 사항, 기본값은 AWS_PROFILE 또는 default).",
+        "placeholder": "default"
       },
       "bearerToken": {
         "label": "Bearer 토큰",

@@ -77,8 +77,8 @@
             "properties": {
               "authMode": {
                 "type": "string",
-                "enum": ["iam", "bearer", "profile"],
-                "default": "bearer"
+                "enum": ["iam", "profile", "bearer"],
+                "default": "iam"
               },
               "awsRegion": {
                 "type": "string",
@@ -109,18 +109,24 @@
                   "message": "provider.fields.authMode.description"
                 },
                 "required": true,
-                "default": "bearer",
+                "default": "iam",
                 "options": [
-                  {
-                    "value": "bearer",
-                    "label": {
-                      "message": "provider.fields.authMode.options.bearer"
-                    }
-                  },
                   {
                     "value": "iam",
                     "label": {
                       "message": "provider.fields.authMode.options.iam"
+                    }
+                  },
+                  {
+                    "value": "profile",
+                    "label": {
+                      "message": "provider.fields.authMode.options.profile"
+                    }
+                  },
+                  {
+                    "value": "bearer",
+                    "label": {
+                      "message": "provider.fields.authMode.options.bearer"
                     }
                   }
                 ]
@@ -140,26 +146,6 @@
                 },
                 "required": true,
                 "default": "us-east-1"
-              },
-              {
-                "key": "bearerToken",
-                "kind": "secret",
-                "target": "credential",
-                "label": {
-                  "message": "provider.fields.bearerToken.label"
-                },
-                "description": {
-                  "message": "provider.fields.bearerToken.description"
-                },
-                "placeholder": {
-                  "message": "provider.fields.bearerToken.placeholder"
-                },
-                "required": true,
-                "envHint": "AWS_BEARER_TOKEN_BEDROCK",
-                "visibleWhen": {
-                  "field": "authMode",
-                  "equals": "bearer"
-                }
               },
               {
                 "key": "accessKeyId",
@@ -199,6 +185,45 @@
                 "visibleWhen": {
                   "field": "authMode",
                   "equals": "iam"
+                }
+              },
+              {
+                "key": "awsProfile",
+                "kind": "string",
+                "target": "config",
+                "label": {
+                  "message": "provider.fields.awsProfile.label"
+                },
+                "description": {
+                  "message": "provider.fields.awsProfile.description"
+                },
+                "placeholder": {
+                  "message": "provider.fields.awsProfile.placeholder"
+                },
+                "required": false,
+                "visibleWhen": {
+                  "field": "authMode",
+                  "equals": "profile"
+                }
+              },
+              {
+                "key": "bearerToken",
+                "kind": "secret",
+                "target": "credential",
+                "label": {
+                  "message": "provider.fields.bearerToken.label"
+                },
+                "description": {
+                  "message": "provider.fields.bearerToken.description"
+                },
+                "placeholder": {
+                  "message": "provider.fields.bearerToken.placeholder"
+                },
+                "required": true,
+                "envHint": "AWS_BEARER_TOKEN_BEDROCK",
+                "visibleWhen": {
+                  "field": "authMode",
+                  "equals": "bearer"
                 }
               }
             ]

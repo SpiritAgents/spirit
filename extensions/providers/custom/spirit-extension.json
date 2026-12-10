@@ -140,21 +140,6 @@
                   "message": "provider.fields.apiKey.placeholder"
                 },
                 "required": false
-              },
-              {
-                "key": "headersJson",
-                "kind": "text",
-                "target": "config",
-                "label": {
-                  "message": "provider.fields.headersJson.label"
-                },
-                "description": {
-                  "message": "provider.fields.headersJson.description"
-                },
-                "placeholder": {
-                  "message": "provider.fields.headersJson.placeholder"
-                },
-                "required": false
               }
             ]
           }

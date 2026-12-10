@@ -29,11 +29,6 @@
         "label": "API 키",
         "description": "요청과 함께 전송되는 선택적 인증 토큰입니다.",
         "placeholder": "API 키 입력"
-      },
-      "headersJson": {
-        "label": "사용자 지정 헤더(JSON)",
-        "description": "추가 HTTP 헤더를 지정하는 선택적 JSON 객체입니다.",
-        "placeholder": "{\"X-Custom-Header\": \"value\"}"
       }
     }
   }

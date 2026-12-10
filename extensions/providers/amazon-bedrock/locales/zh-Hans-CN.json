@@ -16,6 +16,7 @@
         "description": "选择访问 Amazon Bedrock 的认证方式。",
         "options": {
           "iam": "IAM 访问密钥",
+          "profile": "AWS 配置文件",
           "bearer": "Bearer API 令牌"
         }
       },
@@ -33,6 +34,11 @@
         "label": "私有访问密钥",
         "description": "用于 SigV4 签名的 IAM Secret Access Key。",
         "placeholder": "输入私有访问密钥"
+      },
+      "awsProfile": {
+        "label": "AWS 配置文件",
+        "description": "共享 AWS 凭据文件中的可选配置文件名（默认使用 AWS_PROFILE 或 default）。",
+        "placeholder": "default"
       },
       "bearerToken": {
         "label": "Bearer 令牌",

@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
 import { createServer, type RequestListener } from "node:http";
 import type { AddressInfo } from "node:net";
+import path from "node:path";
 import { BedrockClient } from "@aws-sdk/client-bedrock";
 import { afterEach, describe, it, vi } from "vitest";
 
@@ -14,7 +16,12 @@ import {
   classifyBedrockError,
 } from "./bedrock-stream.js";
 import { parseBedrockFoundationModelSummaries } from "./catalog.js";
-import { activate, AMAZON_BEDROCK_PROVIDER_ID, isBedrockMantleOpenAiModel } from "./extension.js";
+import {
+  activate,
+  AMAZON_BEDROCK_PROVIDER_ID,
+  isBedrockMantleOpenAiModel,
+  readBedrockProviderConfig,
+} from "./extension.js";
 import { generateBedrockSigV4BearerToken } from "./mantle.js";
 
 /** Standard IEEE 802.3 CRC32 used by AWS EventStream binary frames. */
@@ -497,5 +504,90 @@ describe("amazon-bedrock provider extension", () => {
       },
     ]);
     assert.equal(parsed[0]?.name, "amazon.nova-lite-v1:0");
+  });
+
+  it("defaults authMode to iam and keeps connectForm, configSchema, and locales consistent", () => {
+    assert.deepEqual(readBedrockProviderConfig({}), {
+      authMode: "iam",
+      awsRegion: "us-east-1",
+    });
+    assert.deepEqual(
+      readBedrockProviderConfig({
+        authMode: "profile",
+        awsRegion: "US-WEST-2",
+        awsProfile: " dev ",
+      }),
+      {
+        authMode: "profile",
+        awsRegion: "us-west-2",
+        awsProfile: "dev",
+      },
+    );
+
+    const extRoot = path.resolve(import.meta.dirname, "..");
+    const manifest = JSON.parse(
+      readFileSync(path.join(extRoot, "spirit-extension.json"), "utf8"),
+    ) as {
+      manifest: {
+        contributes: {
+          providers: Array<{
+            configSchema: {
+              properties: {
+                authMode: { enum: string[]; default: string };
+                awsProfile: { type: string };
+              };
+            };
+            connectForm: {
+              fields: Array<{
+                key: string;
+                default?: string;
+                required?: boolean;
+                options?: Array<{ value: string }>;
+                visibleWhen?: { field: string; equals?: string };
+              }>;
+            };
+          }>;
+        };
+      };
+    };
+
+    const provider = manifest.manifest.contributes.providers[0]!;
+    assert.equal(provider.configSchema.properties.authMode.default, "iam");
+    assert.deepEqual(provider.configSchema.properties.authMode.enum, ["iam", "profile", "bearer"]);
+
+    const authField = provider.connectForm.fields.find((field) => field.key === "authMode");
+    assert.equal(authField?.default, "iam");
+    assert.deepEqual(
+      authField?.options?.map((opt) => opt.value),
+      ["iam", "profile", "bearer"],
+    );
+
+    const profileField = provider.connectForm.fields.find((field) => field.key === "awsProfile");
+    assert.equal(profileField?.required, false);
+    assert.deepEqual(profileField?.visibleWhen, { field: "authMode", equals: "profile" });
+
+    const localesDir = path.join(extRoot, "locales");
+    const localeFiles = readdirSync(localesDir).filter((file) => file.endsWith(".json"));
+    assert.equal(localeFiles.length, 10);
+    for (const file of localeFiles) {
+      const locale = JSON.parse(readFileSync(path.join(localesDir, file), "utf8")) as {
+        provider: {
+          fields: {
+            authMode: { options: Record<string, string> };
+            awsProfile?: { label?: string; description?: string; placeholder?: string };
+          };
+        };
+      };
+      assert.ok(locale.provider.fields.authMode.options.profile, `${file} missing profile option`);
+      assert.ok(locale.provider.fields.awsProfile?.label, `${file} missing awsProfile.label`);
+      assert.ok(
+        locale.provider.fields.awsProfile?.description,
+        `${file} missing awsProfile.description`,
+      );
+      assert.ok(
+        locale.provider.fields.awsProfile?.placeholder,
+        `${file} missing awsProfile.placeholder`,
+      );
+    }
   });
 });

@@ -35,7 +35,7 @@ export interface BedrockProviderConfig {
 export function readBedrockProviderConfig(config: JsonObject): BedrockProviderConfig {
   const rawMode = config.authMode;
   const authMode: BedrockAuthMode =
-    rawMode === "bearer" || rawMode === "profile" || rawMode === "iam" ? rawMode : "bearer";
+    rawMode === "bearer" || rawMode === "profile" || rawMode === "iam" ? rawMode : "iam";
   const awsRegion = normalizeAwsRegion(
     typeof config.awsRegion === "string" ? config.awsRegion : undefined,
   );

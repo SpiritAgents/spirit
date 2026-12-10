@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
 import { createServer, type RequestListener } from "node:http";
 import type { AddressInfo } from "node:net";
+import path from "node:path";
 import { afterEach, describe, it } from "vitest";
 
 import type { ProviderInstanceContext, ProviderStreamEvent } from "@spiritagent/provider";
@@ -156,5 +158,41 @@ describe("custom provider extension", () => {
 
     assert.throws(() => parseCustomHeadersJson("{not-json}"), /valid JSON/);
     assert.throws(() => parseCustomHeadersJson('["array"]'), /must be an object/);
+  });
+
+  it("omits headersJson from connectForm while keeping configSchema support and synced locales", () => {
+    const extRoot = path.resolve(import.meta.dirname, "..");
+    const manifest = JSON.parse(
+      readFileSync(path.join(extRoot, "spirit-extension.json"), "utf8"),
+    ) as {
+      manifest: {
+        contributes: {
+          providers: Array<{
+            configSchema: { properties: Record<string, unknown> };
+            connectForm: { fields: Array<{ key: string }> };
+          }>;
+        };
+      };
+    };
+    const provider = manifest.manifest.contributes.providers[0]!;
+    assert.deepEqual(
+      provider.connectForm.fields.map((field) => field.key),
+      ["protocol", "baseUrl", "apiKey"],
+    );
+    assert.ok("headersJson" in provider.configSchema.properties);
+
+    const localesDir = path.join(extRoot, "locales");
+    const localeFiles = readdirSync(localesDir).filter((file) => file.endsWith(".json"));
+    assert.equal(localeFiles.length, 10);
+    for (const file of localeFiles) {
+      const locale = JSON.parse(readFileSync(path.join(localesDir, file), "utf8")) as {
+        provider: { fields: Record<string, unknown> };
+      };
+      assert.equal(
+        "headersJson" in locale.provider.fields,
+        false,
+        `${file} has unused headersJson`,
+      );
+    }
   });
 });
