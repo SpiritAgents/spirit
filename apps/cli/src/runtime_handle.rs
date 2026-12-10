@@ -49,6 +49,11 @@ impl RuntimeHandle {
         })
     }
 
+    #[cfg(test)]
+    pub(crate) fn from_test_runtime(backend: DaemonRuntime) -> Self {
+        Self { backend }
+    }
+
     pub fn config(&self) -> &AppConfig {
         self.backend.config()
     }

@@ -140,6 +140,61 @@ impl TuiShell {
         Self::create(inline)
     }
 
+    #[cfg(test)]
+    pub(crate) fn test_over_client(
+        client: crate::daemon::client::DaemonClient,
+        session_id: &str,
+    ) -> Self {
+        let runtime = RuntimeHandle::from_test_runtime(
+            crate::daemon::runtime::DaemonRuntime::test_over_client(client, session_id),
+        );
+        Self {
+            input: InputState::new(),
+            messages: Vec::new(),
+            message_ids: MessageIds::default(),
+            assistant_aux_by_message: HashMap::new(),
+            persisted_standalone_pending_aux: None,
+            persisted_standalone_pending_aux_anchor: None,
+            show_aux_details: true,
+            pending_assistant_msg_index: None,
+            thinking_spinner_index: 0,
+            last_spinner_tick: Instant::now(),
+            move_background_hint: MoveBackgroundHintState::default(),
+            last_move_bg_hint_visible: false,
+            last_plan_metadata_poll: Instant::now(),
+            last_completed_assistant_msg_index: None,
+            last_mcp_status_revision: 0,
+            slash: slash::SlashState::new(),
+            session_display_name: None,
+            session_title_source: None,
+            overlay: ActiveOverlay::None,
+            subagent: SubagentUiState::default(),
+            marketplace: marketplace::MarketplaceState::default(),
+            forms: BottomFormUiState::default(),
+            conversation: ConversationUiState::default(),
+            interrupt_escape_armed_at: None,
+            last_turn_can_continue: false,
+            todo_strip_expanded: false,
+            todo_items: Vec::new(),
+            should_quit: false,
+            runtime,
+            app_paths: Arc::new(DefaultAppPaths::new()),
+            plan_metadata: crate::plan::bootstrap_plan_metadata(),
+            rule_entries: Vec::new(),
+            skill_entries: Vec::new(),
+            extension_skill_entries: Vec::new(),
+            extension_entries: Vec::new(),
+            cli_ui_hooks: Vec::new(),
+            ui_runtime_state: UiRuntimeState::placeholder(),
+            workspace_binding: "project".to_string(),
+            file_reference_index_loading: false,
+            session_notices: Vec::new(),
+            inline_mode: false,
+            inline_scrollback: inline::InlineScrollback::new(),
+            pending_tui_mode: None,
+        }
+    }
+
     fn create(inline_mode: bool) -> Result<Self> {
         let app_paths: Arc<dyn AppPaths> = Arc::new(DefaultAppPaths::new());
         let config_store = JsonConfigStore;

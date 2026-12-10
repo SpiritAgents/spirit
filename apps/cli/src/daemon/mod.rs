@@ -1,10 +1,19 @@
+#[cfg(test)]
+pub(crate) mod client;
+#[cfg(not(test))]
 mod client;
 pub(crate) mod config;
 pub(crate) mod entry;
 pub(crate) mod params;
 pub(crate) mod paths;
 mod resolve;
+#[cfg(test)]
+pub(crate) mod runtime;
+#[cfg(not(test))]
 mod runtime;
+#[cfg(test)]
+pub(crate) mod ws;
+#[cfg(not(test))]
 mod ws;
 
 pub use client::domain_error_code;

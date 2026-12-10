@@ -367,6 +367,12 @@ impl DaemonClient {
     }
 }
 
+impl Drop for DaemonClient {
+    fn drop(&mut self) {
+        self.close();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

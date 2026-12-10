@@ -361,9 +361,17 @@ impl DaemonRuntime {
 
     /// Calls a host-level or stored-session RPC directly over the active daemon
     /// WebSocket without injecting the current `self.session_id`.
-    pub(crate) fn call_host_rpc(&mut self, method: &str, params: Value) -> Result<Value> {
+    pub(crate) fn call_host_rpc(&mut self, method: &str, mut params: Value) -> Result<Value> {
         if self.daemon_failed {
             self.try_reconnect(true)?;
+        }
+        if let Some(obj) = params.as_object_mut()
+            && !obj.contains_key("workspaceRoot")
+        {
+            obj.insert(
+                "workspaceRoot".to_string(),
+                Value::String(self.workspace_root.to_string_lossy().into_owned()),
+            );
         }
         match self.client.call(method, params) {
             Ok(value) => Ok(value),
@@ -2492,19 +2500,10 @@ fn chat_archive_from_bridge(archive: BridgeChatArchive) -> ChatArchive {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::daemon::ws::test_support::{
-        SERVER_OPCODE_CLOSE, SERVER_OPCODE_TEXT, accept_ws_handshake, read_client_frame,
-        write_server_frame,
-    };
-    use serde_json::json;
-    use std::net::TcpListener;
-    use std::thread;
-
-    fn test_runtime_over_client(client: DaemonClient, session_id: &str) -> DaemonRuntime {
+impl DaemonRuntime {
+    pub(crate) fn test_over_client(client: DaemonClient, session_id: &str) -> Self {
         let workspace = PathBuf::from("/workspace");
-        DaemonRuntime {
+        Self {
             client,
             session_id: Some(session_id.to_string()),
             config: AppConfig::default(),
@@ -2531,6 +2530,22 @@ mod tests {
             session_has_turn: false,
             manual_tool_command_pending: false,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::daemon::ws::test_support::{
+        SERVER_OPCODE_CLOSE, SERVER_OPCODE_TEXT, accept_ws_handshake, read_client_frame,
+        write_server_frame,
+    };
+    use serde_json::json;
+    use std::net::TcpListener;
+    use std::thread;
+
+    fn test_runtime_over_client(client: DaemonClient, session_id: &str) -> DaemonRuntime {
+        DaemonRuntime::test_over_client(client, session_id)
     }
 
     fn minimal_snapshot_json() -> Value {
@@ -3018,6 +3033,308 @@ mod tests {
             DaemonRuntime::next_reconnect_backoff(backoff),
             MAX_RECONNECT_BACKOFF
         );
+    }
+
+    #[test]
+    fn runtime_event_notifications_set_wake_flag_and_deliver_text_deltas() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            accept_ws_handshake(&mut socket).unwrap();
+
+            for note in [
+                json!({
+                    "jsonrpc": "2.0",
+                    "method": "runtime.event",
+                    "params": {
+                        "sessionId": "sess-stream",
+                        "event": { "kind": "assistant-chunk", "text": "Hello " }
+                    }
+                }),
+                json!({
+                    "jsonrpc": "2.0",
+                    "method": "runtime.event",
+                    "params": {
+                        "sessionId": "sess-stream",
+                        "event": { "kind": "assistant-chunk", "text": "world!" }
+                    }
+                }),
+                json!({
+                    "jsonrpc": "2.0",
+                    "method": "runtime.event",
+                    "params": {
+                        "sessionId": "other-session",
+                        "event": { "kind": "assistant-chunk", "text": "ignored" }
+                    }
+                }),
+            ] {
+                let text = note.to_string();
+                write_server_frame(&mut socket, SERVER_OPCODE_TEXT, text.as_bytes(), true).unwrap();
+            }
+            let _ = read_client_frame(&mut socket);
+        });
+
+        let client = DaemonClient::connect("127.0.0.1", port, "token").unwrap();
+        let mut runtime = test_runtime_over_client(client, "sess-stream");
+
+        let mut received = String::new();
+        for _ in 0..40 {
+            if runtime.has_pending_activity() {
+                runtime.poll();
+                for event in runtime.drain_events() {
+                    if let RuntimeEvent::AssistantChunk(delta) = event {
+                        received.push_str(&delta);
+                    }
+                }
+                if received == "Hello world!" {
+                    break;
+                }
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+
+        assert_eq!(received, "Hello world!");
+        runtime.client.close();
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn snapshot_notification_syncs_busy_mode_approval_and_loop_state() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            accept_ws_handshake(&mut socket).unwrap();
+
+            let mut snap = minimal_snapshot_json();
+            snap["isBusy"] = json!(true);
+            snap["loopEnabled"] = json!(true);
+            snap["approvalLevel"] = json!("bypass-approval");
+            snap["agentMode"] = json!("plan");
+            snap["pendingImagePaths"] = json!(["/tmp/a.png"]);
+            let note = json!({
+                "jsonrpc": "2.0",
+                "method": "session.snapshot",
+                "params": {
+                    "sessionId": "sess-snap",
+                    "snapshot": snap
+                }
+            })
+            .to_string();
+            write_server_frame(&mut socket, SERVER_OPCODE_TEXT, note.as_bytes(), true).unwrap();
+            let _ = read_client_frame(&mut socket);
+        });
+
+        let client = DaemonClient::connect("127.0.0.1", port, "token").unwrap();
+        let mut runtime = test_runtime_over_client(client, "sess-snap");
+        for _ in 0..40 {
+            runtime.poll();
+            if runtime.is_busy() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        assert!(runtime.is_busy());
+        assert!(runtime.loop_enabled());
+        assert_eq!(runtime.approval_level(), "bypass-approval");
+        assert_eq!(runtime.session().pending_image_paths(), &["/tmp/a.png"]);
+        runtime.client.close();
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn remote_confirmation_notification_is_captured_and_cleared_once() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            accept_ws_handshake(&mut socket).unwrap();
+
+            let note = json!({
+                "jsonrpc": "2.0",
+                "method": "remote.confirmationRequested",
+                "params": {
+                    "pairingId": "pair-42",
+                    "deviceName": "Laptop"
+                }
+            })
+            .to_string();
+            write_server_frame(&mut socket, SERVER_OPCODE_TEXT, note.as_bytes(), true).unwrap();
+            let _ = read_client_frame(&mut socket);
+        });
+
+        let client = DaemonClient::connect("127.0.0.1", port, "token").unwrap();
+        let mut runtime = test_runtime_over_client(client, "sess-remote");
+        let mut captured = None;
+        for _ in 0..40 {
+            runtime.poll();
+            if let Some(value) = runtime.take_remote_control_confirmation() {
+                captured = Some(value);
+                break;
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        let captured = captured.expect("confirmation notification should arrive");
+        assert_eq!(captured["pairingId"], "pair-42");
+        assert!(runtime.take_remote_control_confirmation().is_none());
+        runtime.client.close();
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn desktop_timeline_updated_notification_marks_resync_when_revision_advances() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            accept_ws_handshake(&mut socket).unwrap();
+
+            let note = json!({
+                "jsonrpc": "2.0",
+                "method": "session.desktopTimelineUpdated",
+                "params": {
+                    "sessionId": "sess-tl",
+                    "revision": 7
+                }
+            })
+            .to_string();
+            write_server_frame(&mut socket, SERVER_OPCODE_TEXT, note.as_bytes(), true).unwrap();
+            let _ = read_client_frame(&mut socket);
+        });
+
+        let client = DaemonClient::connect("127.0.0.1", port, "token").unwrap();
+        let mut runtime = test_runtime_over_client(client, "sess-tl");
+        assert!(!runtime.desktop_timeline_resync_pending());
+        for _ in 0..40 {
+            runtime.poll();
+            if runtime.desktop_timeline_resync_pending() {
+                assert_eq!(runtime.timeline_revision, 0);
+                runtime.client.close();
+                server.join().unwrap();
+                return;
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        panic!("desktopTimelineUpdated notification was not observed");
+    }
+
+    #[test]
+    fn save_config_and_load_stored_session_reuse_active_daemon_connection() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            accept_ws_handshake(&mut socket).unwrap();
+            let mut seen = Vec::new();
+            loop {
+                let frame = read_client_frame(&mut socket).unwrap();
+                if frame.opcode == SERVER_OPCODE_CLOSE {
+                    break;
+                }
+                let req: Value = serde_json::from_slice(&frame.payload).unwrap();
+                let id = req["id"].as_u64().unwrap();
+                let method = req["method"].as_str().unwrap_or("").to_string();
+                seen.push(method.clone());
+                let result = match method.as_str() {
+                    "host.replaceConfig" => json!({ "ok": true }),
+                    "session.loadStored" => json!({
+                        "sessionId": "stored-1",
+                        "displayName": "Saved Thread",
+                        "titleSource": "manual",
+                        "workspaceRoot": "/workspace",
+                        "modifiedAtUnixMs": 1_700_000_000_000u64,
+                        "llmHistory": [],
+                        "projectedMessages": [
+                            { "id": 1, "role": "user", "content": "hi", "pending": false }
+                        ],
+                        "desktopMessageTimeline": [],
+                        "desktopMessageTimelineRevision": 2
+                    }),
+                    other => panic!("unexpected RPC method: {other}"),
+                };
+                let resp = json!({ "jsonrpc": "2.0", "id": id, "result": result }).to_string();
+                write_server_frame(&mut socket, SERVER_OPCODE_TEXT, resp.as_bytes(), true).unwrap();
+            }
+            seen
+        });
+
+        let client = DaemonClient::connect("127.0.0.1", port, "token").unwrap();
+        let mut runtime = test_runtime_over_client(client, "sess-reuse");
+        runtime
+            .save_config_to_daemon(&AppConfig::default())
+            .unwrap();
+        let loaded = runtime.load_stored_session("stored-1").unwrap();
+        assert_eq!(loaded.session.session_id, "stored-1");
+        assert_eq!(loaded.session.display_name, "Saved Thread");
+        assert_eq!(loaded.archive.messages.len(), 1);
+        assert_eq!(loaded.archive.messages[0].1, "hi");
+        assert_eq!(
+            loaded
+                .archive
+                .desktop_messages
+                .as_ref()
+                .map(|m| m[0].content.as_str()),
+            Some("hi")
+        );
+        runtime.client.close();
+
+        assert_eq!(
+            server.join().unwrap(),
+            vec!["host.replaceConfig", "session.loadStored"]
+        );
+    }
+
+    #[test]
+    fn poll_when_idle_issues_zero_rpcs_over_websocket() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            accept_ws_handshake(&mut socket).unwrap();
+            let frame = read_client_frame(&mut socket).unwrap();
+            frame.opcode
+        });
+
+        let client = DaemonClient::connect("127.0.0.1", port, "token").unwrap();
+        let mut runtime = test_runtime_over_client(client, "sess-idle");
+        for _ in 0..10 {
+            runtime.poll();
+        }
+        assert!(!runtime.has_pending_activity());
+        runtime.client.close();
+        assert_eq!(server.join().unwrap(), SERVER_OPCODE_CLOSE);
+    }
+
+    #[test]
+    fn call_host_rpc_injects_workspace_root_without_overwriting_explicit_one() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            accept_ws_handshake(&mut socket).unwrap();
+            let mut roots = Vec::new();
+            for _ in 0..2 {
+                let frame = read_client_frame(&mut socket).unwrap();
+                let req: Value = serde_json::from_slice(&frame.payload).unwrap();
+                roots.push(req["params"]["workspaceRoot"].as_str().unwrap().to_string());
+                let resp = json!({ "jsonrpc": "2.0", "id": req["id"], "result": { "ok": true } })
+                    .to_string();
+                write_server_frame(&mut socket, SERVER_OPCODE_TEXT, resp.as_bytes(), true).unwrap();
+            }
+            let _ = read_client_frame(&mut socket);
+            roots
+        });
+
+        let client = DaemonClient::connect("127.0.0.1", port, "token").unwrap();
+        let mut runtime = test_runtime_over_client(client, "sess-wsroot");
+        runtime.call_host_rpc("host.gitStatus", json!({})).unwrap();
+        runtime
+            .call_host_rpc("host.gitStatus", json!({ "workspaceRoot": "/custom/repo" }))
+            .unwrap();
+        runtime.client.close();
+
+        assert_eq!(server.join().unwrap(), vec!["/workspace", "/custom/repo"]);
     }
 
     #[test]

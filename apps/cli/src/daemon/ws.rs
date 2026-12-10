@@ -349,7 +349,7 @@ impl WsStream {
 }
 
 #[cfg(test)]
-pub(super) mod test_support {
+pub(crate) mod test_support {
     use super::*;
 
     pub(crate) fn accept_ws_handshake(stream: &mut TcpStream) -> Result<()> {

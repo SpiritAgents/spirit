@@ -618,3 +618,361 @@ fn marketplace_source_tab_label(source: &CliMarketplaceSource) -> String {
     }
     source.display_name.clone()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::daemon::{
+        client::DaemonClient,
+        ws::test_support::{
+            SERVER_OPCODE_CLOSE, SERVER_OPCODE_TEXT, accept_ws_handshake, read_client_frame,
+            write_server_frame,
+        },
+    };
+    use crate::host_protocol::CliExtensionAuthor;
+    use serde_json::{Value, json};
+    use std::net::TcpListener;
+    use std::thread;
+
+    fn sample_source(id: &str, display_name: &str, internal: bool) -> CliMarketplaceSource {
+        CliMarketplaceSource {
+            id: id.to_string(),
+            name: id.to_string(),
+            display_name: display_name.to_string(),
+            kind: if internal { "internal" } else { "git" }.to_string(),
+            locator: String::new(),
+            git_ref: None,
+            added_at_unix_ms: 0,
+            internal,
+        }
+    }
+
+    fn sample_catalog_entry(
+        source_id: &str,
+        name: &str,
+        installed: bool,
+        update_available: bool,
+    ) -> CliMarketplaceCatalogEntry {
+        CliMarketplaceCatalogEntry {
+            id: format!("{source_id}/{name}"),
+            source_id: source_id.to_string(),
+            source_name: source_id.to_string(),
+            name: name.to_string(),
+            display_name: format!("{name} Display"),
+            description: format!("Helper plugin for {name}"),
+            version: "1.0.0".to_string(),
+            author: Some(CliExtensionAuthor {
+                name: "Spirit".to_string(),
+                email: None,
+                url: None,
+            }),
+            category: Some("tools".to_string()),
+            keywords: Some(vec!["productivity".to_string(), name.to_string()]),
+            homepage: None,
+            featured: None,
+            icon_url: None,
+            supported_hosts: vec!["cli".to_string()],
+            activation_events: None,
+            requested_capabilities: None,
+            contributes: None,
+            installed,
+            enabled: installed.then_some(true),
+            installed_version: installed.then(|| "0.9.0".to_string()),
+            update_available,
+        }
+    }
+
+    fn spawn_marketplace_shell<F>(
+        handler: F,
+    ) -> (TuiShell, thread::JoinHandle<Vec<(String, Value)>>)
+    where
+        F: Fn(&str, &Value) -> Value + Send + 'static,
+    {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            accept_ws_handshake(&mut socket).unwrap();
+            let mut calls = Vec::new();
+            loop {
+                let Ok(frame) = read_client_frame(&mut socket) else {
+                    break;
+                };
+                if frame.opcode == SERVER_OPCODE_CLOSE {
+                    break;
+                }
+                let req: Value = serde_json::from_slice(&frame.payload).unwrap();
+                let id = req["id"].as_u64().unwrap();
+                let method = req["method"].as_str().unwrap_or("").to_string();
+                let params = req["params"].clone();
+                calls.push((method.clone(), params.clone()));
+                let result = handler(&method, &params);
+                let resp = json!({ "jsonrpc": "2.0", "id": id, "result": result }).to_string();
+                write_server_frame(&mut socket, SERVER_OPCODE_TEXT, resp.as_bytes(), true).unwrap();
+            }
+            calls
+        });
+        let client = DaemonClient::connect("127.0.0.1", port, "token").unwrap();
+        (TuiShell::test_over_client(client, "sess-mkt-test"), server)
+    }
+
+    #[test]
+    fn visible_marketplace_sources_hides_empty_internal_tabs_but_keeps_user_sources() {
+        let sources = vec![
+            sample_source("built-in", "Built-in", true),
+            sample_source("personal", "Personal", true),
+            sample_source("team-reg", "Team Registry", false),
+        ];
+
+        let only_user = visible_marketplace_sources(sources.clone(), true, true);
+        let ids: Vec<&str> = only_user.iter().map(|s| s.id.as_str()).collect();
+        assert_eq!(ids, vec!["team-reg"]);
+
+        let built_in_and_user = visible_marketplace_sources(sources, false, true);
+        let ids: Vec<&str> = built_in_and_user.iter().map(|s| s.id.as_str()).collect();
+        assert_eq!(ids, vec!["built-in", "team-reg"]);
+    }
+
+    #[test]
+    fn marketplace_state_close_clears_transient_flow_fields() {
+        let mut state = MarketplaceState {
+            open: true,
+            step_stack: vec![
+                MarketplaceFlowStep::CatalogPicker,
+                MarketplaceFlowStep::DetailActions,
+            ],
+            current_extension_id: Some("built-in/alpha".to_string()),
+            install_guard: Some("built-in/alpha".to_string()),
+            error: Some("network error".to_string()),
+            ..MarketplaceState::default()
+        };
+        state.close();
+        assert!(!state.open);
+        assert!(state.step_stack.is_empty());
+        assert!(state.current_extension_id.is_none());
+        assert!(state.install_guard.is_none());
+        assert!(state.error.is_none());
+    }
+
+    #[test]
+    fn filter_and_selection_wrap_and_clamp_cleanly() {
+        let (mut shell, server) = spawn_marketplace_shell(|_, _| json!({}));
+        shell.marketplace.open = true;
+        shell.marketplace.step_stack = vec![MarketplaceFlowStep::CatalogPicker];
+        shell.marketplace.catalog = vec![
+            sample_catalog_entry("built-in", "alpha", false, false),
+            sample_catalog_entry("built-in", "beta", true, true),
+            sample_catalog_entry("custom", "gamma", true, false),
+        ];
+
+        // Wrap backward from 0 -> 2, then forward 2 -> 0.
+        shell.marketplace_move_selection_prev();
+        assert_eq!(shell.marketplace.catalog_selected_index, 2);
+        shell.marketplace_move_selection_next();
+        assert_eq!(shell.marketplace.catalog_selected_index, 0);
+
+        // Typing a filter narrows matches and clamps out-of-bounds selection.
+        shell.marketplace.catalog_selected_index = 2;
+        for ch in "beta".chars() {
+            shell.marketplace_insert_filter_char(ch);
+        }
+        assert_eq!(shell.marketplace.catalog_selected_index, 0);
+        assert_eq!(
+            shell
+                .marketplace_selected_catalog_item()
+                .map(|item| item.name.as_str()),
+            Some("beta")
+        );
+
+        // Newlines in filter input are ignored.
+        shell.marketplace_insert_filter_char('\n');
+        assert_eq!(shell.marketplace.catalog_filter, "beta");
+
+        shell.marketplace_backspace_filter();
+        assert_eq!(shell.marketplace.catalog_filter, "bet");
+        shell.marketplace_clear_filter();
+        assert!(shell.marketplace.catalog_filter.is_empty());
+
+        drop(shell);
+        assert!(server.join().unwrap().is_empty());
+    }
+
+    #[test]
+    fn detail_actions_match_install_and_update_state_and_go_back_unwinds_stack() {
+        rust_i18n::set_locale("en-US");
+        let (mut shell, server) = spawn_marketplace_shell(|_, _| json!({}));
+        shell.marketplace.open = true;
+        shell.marketplace.step_stack = vec![MarketplaceFlowStep::CatalogPicker];
+        shell.marketplace.catalog = vec![
+            sample_catalog_entry("built-in", "uninstalled", false, false),
+            sample_catalog_entry("built-in", "updatable", true, true),
+            sample_catalog_entry("built-in", "current", true, false),
+        ];
+
+        // Uninstalled -> Install action
+        shell.marketplace.catalog_selected_index = 0;
+        assert_eq!(shell.marketplace_detail_action_items().len(), 1);
+        assert!(shell.marketplace_detail_action_items()[0].contains("Install"));
+
+        // Installed + update_available -> Update action
+        shell.marketplace.catalog_selected_index = 1;
+        assert_eq!(shell.marketplace_detail_action_items().len(), 1);
+        assert!(shell.marketplace_detail_action_items()[0].contains("Update"));
+
+        // Installed + up-to-date -> No actions
+        shell.marketplace.catalog_selected_index = 2;
+        assert!(shell.marketplace_detail_action_items().is_empty());
+
+        // Enter detail view then go back -> CatalogPicker -> closed
+        shell
+            .marketplace
+            .step_stack
+            .push(MarketplaceFlowStep::DetailActions);
+        assert!(!shell.marketplace_filter_accepts_input());
+        shell.marketplace_go_back();
+        assert_eq!(
+            shell.marketplace_current_step(),
+            Some(MarketplaceFlowStep::CatalogPicker)
+        );
+        assert!(shell.marketplace_filter_accepts_input());
+        shell.marketplace_go_back();
+        assert!(!shell.is_marketplace_view_active());
+
+        drop(shell);
+        assert!(server.join().unwrap().is_empty());
+    }
+
+    #[test]
+    fn refresh_marketplace_catalog_pins_all_tab_and_switches_sources_via_rpc() {
+        rust_i18n::set_locale("en-US");
+        let (mut shell, server) = spawn_marketplace_shell(|method, params| match method {
+            "host.listMarketplaceSources" => json!([
+                {
+                    "id": "built-in",
+                    "name": "built-in",
+                    "displayName": "Built-in",
+                    "kind": "internal",
+                    "locator": "",
+                    "addedAtUnixMs": 0,
+                    "internal": true
+                },
+                {
+                    "id": "personal",
+                    "name": "personal",
+                    "displayName": "Personal",
+                    "kind": "internal",
+                    "locator": "",
+                    "addedAtUnixMs": 0,
+                    "internal": true
+                },
+                {
+                    "id": "community",
+                    "name": "community",
+                    "displayName": "Community",
+                    "kind": "git",
+                    "locator": "https://example.invalid/catalog",
+                    "addedAtUnixMs": 1,
+                    "internal": false
+                }
+            ]),
+            "host.listMarketplaceCatalog" => {
+                let source = params["sourceId"].as_str().unwrap_or("all");
+                if source == "all" {
+                    json!({
+                        "items": [{
+                            "id": "built-in/helper",
+                            "sourceId": "built-in",
+                            "sourceName": "Built-in",
+                            "name": "helper",
+                            "displayName": "Helper",
+                            "description": "Built-in helper",
+                            "version": "1.0.0",
+                            "installed": false,
+                            "updateAvailable": false,
+                            "builtIn": true
+                        }]
+                    })
+                } else {
+                    json!({
+                        "items": [{
+                            "id": format!("{source}/ext"),
+                            "sourceId": source,
+                            "sourceName": source,
+                            "name": "ext",
+                            "displayName": "Source Ext",
+                            "description": "Scoped entry",
+                            "version": "2.0.0",
+                            "installed": false,
+                            "updateAvailable": false,
+                            "builtIn": false
+                        }]
+                    })
+                }
+            }
+            other => panic!("unexpected RPC: {other}"),
+        });
+
+        shell.open_marketplace_view(None);
+        assert!(shell.is_marketplace_view_active());
+        // "personal" had no entries so it is hidden; "all" is pinned first ahead of "built-in" and "community".
+        let source_ids: Vec<&str> = shell
+            .marketplace
+            .sources
+            .iter()
+            .map(|s| s.id.as_str())
+            .collect();
+        assert_eq!(source_ids, vec!["all", "built-in", "community"]);
+        assert_eq!(shell.marketplace.catalog.len(), 1);
+        assert_eq!(shell.marketplace.catalog[0].id, "built-in/helper");
+
+        // Switch right to "built-in" triggers a scoped catalog fetch.
+        shell.marketplace_switch_source(1);
+        assert_eq!(shell.marketplace.active_source_index, 1);
+        assert_eq!(shell.marketplace.catalog[0].id, "built-in/ext");
+
+        drop(shell);
+        let calls = server.join().unwrap();
+        assert_eq!(calls[0].0, "host.listMarketplaceSources");
+        assert_eq!(calls[1].0, "host.listMarketplaceCatalog");
+        assert_eq!(calls[1].1["sourceId"], "all");
+        assert_eq!(calls[2].0, "host.listMarketplaceCatalog");
+        assert_eq!(calls[2].1["sourceId"], "built-in");
+    }
+
+    #[test]
+    fn refresh_marketplace_catalog_hides_source_bar_when_all_internal_sources_are_empty() {
+        rust_i18n::set_locale("en-US");
+        let (mut shell, server) = spawn_marketplace_shell(|method, _| match method {
+            "host.listMarketplaceSources" => json!([
+                {
+                    "id": "built-in",
+                    "name": "built-in",
+                    "displayName": "Built-in",
+                    "kind": "internal",
+                    "locator": "",
+                    "addedAtUnixMs": 0,
+                    "internal": true
+                }
+            ]),
+            "host.listMarketplaceCatalog" => json!({ "items": [] }),
+            other => panic!("unexpected RPC: {other}"),
+        });
+
+        shell.refresh_marketplace_catalog().unwrap();
+        assert!(shell.marketplace.sources.is_empty());
+        assert!(shell.marketplace.catalog.is_empty());
+
+        drop(shell);
+        let calls = server.join().unwrap();
+        assert_eq!(calls.len(), 2);
+    }
+
+    #[test]
+    fn source_tab_labels_localize_internal_ids_and_preserve_custom_names() {
+        rust_i18n::set_locale("en-US");
+        let all = all_marketplace_source();
+        let custom = sample_source("acme", "Acme Plugins", false);
+        assert!(!marketplace_source_tab_label(&all).is_empty());
+        assert_eq!(marketplace_source_tab_label(&custom), "Acme Plugins");
+    }
+}
