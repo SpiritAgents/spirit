@@ -18,12 +18,6 @@ interface IgnoreMatcherEntry {
   matcher: Ignore;
 }
 
-const ignoreMatcherCache = new Map<string, IgnoreMatcherEntry[]>();
-
-function ignoreMatcherCacheKey(workspaceRoot: string, dirRelPath: string): string {
-  return `${workspaceRoot}\0${dirRelPath}`;
-}
-
 function joinWorkspaceRelativePath(parentRelPath: string, name: string): string {
   const normalizedParent = parentRelPath.replace(/\\/gu, "/").trim();
   if (!normalizedParent) {
@@ -160,14 +154,11 @@ async function resolveViaIgnoreLibrary(
   parentRelPath: string,
   entries: readonly WorkspaceExplorerIgnoreEntry[],
 ): Promise<boolean[]> {
-  const flags: boolean[] = [];
-  for (const entry of entries) {
+  const matchers = await cachedIgnoreMatchersForRelativeDir(workspaceRoot, parentRelPath);
+  return entries.map((entry) => {
     const relativePath = joinWorkspaceRelativePath(parentRelPath, entry.name);
-    const parentDirRelPath = parentRelPath.replace(/\\/gu, "/").trim();
-    const matchers = await cachedIgnoreMatchersForRelativeDir(workspaceRoot, parentDirRelPath);
-    flags.push(shouldIgnoreWorkspacePath(relativePath, entry.kind === "dir", matchers));
-  }
-  return flags;
+    return shouldIgnoreWorkspacePath(relativePath, entry.kind === "dir", matchers);
+  });
 }
 
 export async function cachedIgnoreMatchersForRelativeDir(
@@ -176,12 +167,7 @@ export async function cachedIgnoreMatchersForRelativeDir(
   cache?: Map<string, IgnoreMatcherEntry[]>,
 ): Promise<IgnoreMatcherEntry[]> {
   const normalizedDirRelPath = dirRelPath.replace(/\\/gu, "/").trim();
-  const cacheKey = cache
-    ? normalizedDirRelPath
-    : ignoreMatcherCacheKey(workspaceRoot, normalizedDirRelPath);
-
-  const targetCache = cache ?? ignoreMatcherCache;
-  const cached = targetCache.get(cacheKey);
+  const cached = cache?.get(normalizedDirRelPath);
   if (cached) {
     return cached;
   }
@@ -199,7 +185,7 @@ export async function cachedIgnoreMatchersForRelativeDir(
     }
   }
 
-  targetCache.set(cacheKey, matchers);
+  cache?.set(normalizedDirRelPath, matchers);
   return matchers;
 }
 

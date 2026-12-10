@@ -107,3 +107,36 @@ test("resolveWorkspaceExplorerIgnoreFlags preferInProcess matches gitignore rule
     assert.deepEqual(flags, [true, true, false]);
   });
 });
+
+test("in-process Explorer ignore flags reflect rules added, edited, and deleted after listing", async () => {
+  await withTempWorkspace(async (root) => {
+    const list = () =>
+      resolveWorkspaceExplorerIgnoreFlags(
+        root,
+        "",
+        [
+          { name: "first.log", kind: "file" },
+          { name: "second.log", kind: "file" },
+        ],
+        { preferInProcess: true },
+      );
+    const ignorePath = join(root, ".gitignore");
+    const before = await list();
+    await writeFile(ignorePath, "first.log\n");
+    const added = await list();
+    await writeFile(ignorePath, "second.log\n");
+    const edited = await list();
+    await rm(ignorePath);
+    const deleted = await list();
+
+    assert.deepEqual(
+      [before, added, edited, deleted],
+      [
+        [false, false],
+        [true, false],
+        [false, true],
+        [false, false],
+      ],
+    );
+  });
+});
