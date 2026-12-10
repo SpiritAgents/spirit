@@ -74,6 +74,10 @@
     "./well-known-casing": {
       "types": "./dist/well-known-casing.d.ts",
       "default": "./dist/well-known-casing.js"
+    },
+    "./live-update": {
+      "types": "./dist/live-update.d.ts",
+      "default": "./dist/live-update.js"
     }
   },
   "scripts": {

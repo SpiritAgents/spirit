@@ -219,6 +219,8 @@ export interface HostApi {
     callback: (update: DesktopLiveUpdate) => void,
     onError?: (error: unknown) => void,
   ): () => void;
+  /** Optional stream connectivity indicator for remote hosts; enables fallback polling only while disconnected. */
+  subscribeEventStreamHealth?(callback: (healthy: boolean) => void): () => void;
   subscribeAutomationsUpdates?(callback: (snapshot: DesktopSnapshot) => void): () => void;
   listTaskMenuItems(): Promise<DesktopTaskMenuItem[]>;
   resolveTaskForRun(key: string): Promise<DesktopResolveTaskForRunResult>;

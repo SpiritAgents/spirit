@@ -130,7 +130,19 @@ export function createWebHostApi(): HostApi {
   const extensionTabEventListeners = new Set<
     (event: import("../types").DesktopExtensionTabEvent) => void
   >();
+  const streamHealthListeners = new Set<(healthy: boolean) => void>();
+  let eventStreamHealthy = false;
   let eventStreamController: AbortController | undefined;
+
+  const setEventStreamHealthy = (healthy: boolean) => {
+    if (eventStreamHealthy === healthy) {
+      return;
+    }
+    eventStreamHealthy = healthy;
+    for (const listener of streamHealthListeners) {
+      listener(healthy);
+    }
+  };
 
   const ensureEventStream = () => {
     if (eventStreamController) {
@@ -141,12 +153,13 @@ export function createWebHostApi(): HostApi {
     void consumeEventStream(
       baseUrl,
       {
-        onSnapshot: (snapshot) => {
+        onLiveUpdate: (update) => {
           for (const entry of dreamListeners) {
-            entry.callback({ kind: "full", snapshot });
+            entry.callback(update);
           }
         },
         hasSnapshotListeners: () => dreamListeners.size > 0,
+        onStreamHealthChange: setEventStreamHealthy,
         onWorkspaceToolTabs: (windowId, snapshot) => {
           if (windowId && windowId !== "web") {
             return;
@@ -181,6 +194,7 @@ export function createWebHostApi(): HostApi {
     ) {
       eventStreamController?.abort();
       eventStreamController = undefined;
+      setEventStreamHealthy(false);
     }
   };
 
@@ -515,6 +529,13 @@ export function createWebHostApi(): HostApi {
       return () => {
         dreamListeners.delete(entry);
         stopEventStreamIfUnused();
+      };
+    },
+    subscribeEventStreamHealth(callback) {
+      streamHealthListeners.add(callback);
+      callback(eventStreamHealthy);
+      return () => {
+        streamHealthListeners.delete(callback);
       };
     },
     replyPendingApproval(request) {
@@ -875,8 +896,9 @@ function consumeWebHostQueryToken(): void {
 async function consumeEventStream(
   baseUrl: string,
   handlers: {
-    onSnapshot: (snapshot: DesktopSnapshot) => void;
+    onLiveUpdate: (update: import("../types").DesktopLiveUpdate) => void;
     hasSnapshotListeners: () => boolean;
+    onStreamHealthChange: (healthy: boolean) => void;
     onWorkspaceToolTabs: (
       windowId: string | undefined,
       snapshot: import("../types").DesktopWorkspaceToolsSnapshot,
@@ -887,6 +909,84 @@ async function consumeEventStream(
   signal: AbortSignal,
 ): Promise<void> {
   let retryDelayMs = 250;
+  let hasConnectedBefore = false;
+
+  // Single-flight coalesced full resync: used only on sequence gap, reconnect, or when the
+  // remote client's isolated viewing session differs from the host's broadcast session.
+  let resyncInFlight = false;
+  let resyncPending = false;
+  let awaitingResync = false;
+  let lastAppliedSessionId = "";
+  let lastAppliedConversationRevision = -1;
+  const recordAppliedState = (sessionId: string | undefined, revision: number | undefined) => {
+    if (typeof sessionId === "string" && sessionId.trim().length > 0) {
+      lastAppliedSessionId = sessionId.trim();
+    }
+    if (typeof revision === "number") {
+      lastAppliedConversationRevision = revision;
+    }
+  };
+  const scheduleFullResync = (markOutOfSync = false) => {
+    if (signal.aborted || !handlers.hasSnapshotListeners()) {
+      return;
+    }
+    if (markOutOfSync) {
+      awaitingResync = true;
+    }
+    if (resyncInFlight) {
+      resyncPending = true;
+      return;
+    }
+    resyncInFlight = true;
+    void (async () => {
+      let consecutiveErrors = 0;
+      try {
+        do {
+          resyncPending = false;
+          if (signal.aborted || !handlers.hasSnapshotListeners()) {
+            return;
+          }
+          try {
+            const snapshot = await post<DesktopSnapshot>(
+              baseUrl,
+              "/api/poll",
+              withWebViewingSessionId({}),
+            );
+            consecutiveErrors = 0;
+            if (signal.aborted) {
+              return;
+            }
+            const snapSessionId = snapshot.activeSession?.sessionId?.trim() || "";
+            const snapRevision = snapshot.conversation?.revision;
+            const isStaleComparedToStream =
+              !awaitingResync &&
+              snapSessionId.length > 0 &&
+              snapSessionId === lastAppliedSessionId &&
+              typeof snapRevision === "number" &&
+              snapRevision < lastAppliedConversationRevision;
+            if (!isStaleComparedToStream) {
+              awaitingResync = false;
+              rememberWebViewingSession(snapshot);
+              recordAppliedState(snapSessionId, snapRevision);
+              handlers.onLiveUpdate({ kind: "full", snapshot });
+            }
+          } catch (error) {
+            consecutiveErrors += 1;
+            if (!signal.aborted && isResponseErrorWithStatus(error, 401)) {
+              handlers.onError?.(error);
+              return;
+            }
+            if (consecutiveErrors >= 2) {
+              return;
+            }
+          }
+        } while (resyncPending && !signal.aborted);
+      } finally {
+        resyncInFlight = false;
+      }
+    })();
+  };
+
   while (!signal.aborted) {
     try {
       const response = await fetch(`${baseUrl}/api/events`, {
@@ -901,7 +1001,13 @@ async function consumeEventStream(
       }
       const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
       let buffered = "";
+      let lastEventSeq: number | undefined;
       retryDelayMs = 250;
+      handlers.onStreamHealthChange(true);
+      if (hasConnectedBefore) {
+        scheduleFullResync(true);
+      }
+      hasConnectedBefore = true;
       try {
         while (!signal.aborted) {
           const { value, done } = await reader.read();
@@ -917,14 +1023,17 @@ async function consumeEventStream(
               continue;
             }
             const parsed = JSON.parse(trimmed) as Record<string, unknown> | null;
-            if (parsed && parsed.kind === "workspace-tool-tabs" && parsed.snapshot) {
+            if (!parsed) {
+              continue;
+            }
+            if (parsed.kind === "workspace-tool-tabs" && parsed.snapshot) {
               handlers.onWorkspaceToolTabs(
                 typeof parsed.windowId === "string" ? parsed.windowId : undefined,
                 parsed.snapshot as import("../types").DesktopWorkspaceToolsSnapshot,
               );
               continue;
             }
-            if (parsed && parsed.kind === "extension-tab-event" && parsed.event) {
+            if (parsed.kind === "extension-tab-event" && parsed.event) {
               handlers.onExtensionTabEvent(
                 parsed.event as import("../types").DesktopExtensionTabEvent,
               );
@@ -933,20 +1042,66 @@ async function consumeEventStream(
             if (!handlers.hasSnapshotListeners()) {
               continue;
             }
-            const snapshot = await post<DesktopSnapshot>(
-              baseUrl,
-              "/api/poll",
-              withWebViewingSessionId({}),
-            );
-            rememberWebViewingSession(snapshot);
-            handlers.onSnapshot(snapshot);
+
+            const seq = typeof parsed.seq === "number" ? parsed.seq : undefined;
+            const hasSeqGap =
+              seq !== undefined && lastEventSeq !== undefined && seq !== lastEventSeq + 1;
+            if (seq !== undefined) {
+              lastEventSeq = seq;
+            }
+            if (hasSeqGap) {
+              scheduleFullResync(true);
+              continue;
+            }
+
+            if (parsed.kind === "conversation-delta") {
+              if (awaitingResync) {
+                continue;
+              }
+              const delta = parsed as unknown as import("../types").DesktopConversationDelta;
+              const viewingId = webViewingSessionId.trim();
+              if (!viewingId || delta.sessionId === viewingId) {
+                recordAppliedState(delta.sessionId, delta.revision);
+                handlers.onLiveUpdate(delta);
+              } else {
+                scheduleFullResync();
+              }
+              continue;
+            }
+
+            const snapshot =
+              parsed.kind === "full" &&
+              typeof parsed.snapshot === "object" &&
+              parsed.snapshot !== null
+                ? (parsed.snapshot as DesktopSnapshot)
+                : typeof parsed.sessionListRevision === "number"
+                  ? (parsed as unknown as DesktopSnapshot)
+                  : undefined;
+
+            if (snapshot) {
+              const viewingId = webViewingSessionId.trim();
+              const snapSessionId = snapshot.activeSession?.sessionId?.trim() || "";
+              if (!viewingId || !snapSessionId || snapSessionId === viewingId) {
+                awaitingResync = false;
+                rememberWebViewingSession(snapshot);
+                recordAppliedState(snapSessionId, snapshot.conversation?.revision);
+                handlers.onLiveUpdate({ kind: "full", snapshot });
+              } else {
+                scheduleFullResync();
+              }
+              continue;
+            }
+
+            scheduleFullResync(true);
           }
         }
       } finally {
+        handlers.onStreamHealthChange(false);
         await reader.cancel().catch(() => undefined);
         reader.releaseLock();
       }
     } catch (error) {
+      handlers.onStreamHealthChange(false);
       if (signal.aborted) {
         return;
       }

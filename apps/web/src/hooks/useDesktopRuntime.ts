@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { applyConversationDelta } from "@/lib/live-update";
 import { runTaskByKey } from "@/lib/task-run-service";
 import { resolvePaneCanSend } from "@/lib/pane-conversation-controls";
@@ -440,6 +440,7 @@ export function useDesktopRuntime() {
   const settingsRef = useRef(settings);
   const snapshotRef = useRef<DesktopSnapshot | null>(null);
   const webViewingSessionIdRef = useRef("");
+  const webEventStreamHealthyRef = useRef(false);
 
   const syncWebViewingSessionId = useCallback((sessionId: string | undefined) => {
     const trimmed = sessionId?.trim();
@@ -1501,12 +1502,50 @@ export function useDesktopRuntime() {
     }
   }
 
+  const subscribeWebEventStreamHealth = useCallback(
+    (onStoreChange: () => void) => {
+      if (!api || !isRemoteWebHostClient(api.kind) || !api.subscribeEventStreamHealth) {
+        webEventStreamHealthyRef.current = false;
+        return () => {};
+      }
+      return api.subscribeEventStreamHealth((healthy) => {
+        if (webEventStreamHealthyRef.current !== healthy) {
+          webEventStreamHealthyRef.current = healthy;
+          onStoreChange();
+        }
+      });
+    },
+    [api],
+  );
+  const getWebEventStreamHealthy = useCallback(
+    () =>
+      Boolean(
+        api &&
+        isRemoteWebHostClient(api.kind) &&
+        api.subscribeEventStreamHealth &&
+        webEventStreamHealthyRef.current,
+      ),
+    [api],
+  );
+  const webEventStreamHealthy = useSyncExternalStore(
+    subscribeWebEventStreamHealth,
+    getWebEventStreamHealthy,
+    () => false,
+  );
+
   /**
-   * Remote Web clients only: poll for snapshots at a fixed interval while busy (turn advancement is driven by the host pump; poll no longer drives the runtime).
+   * Remote Web clients only: fallback poll loop while busy when the `/api/events` stream is
+   * disconnected/unhealthy. While the event stream is healthy, live updates arrive directly as
+   * deltas without redundant polling.
    * Under Electron, streaming updates all go through host-throttled pushes (subscribeDreamUpdates), with no poll loop.
    */
   useEffect(() => {
-    if (!api || !isRemoteWebHostClient(api.kind) || snapshot?.conversation.isBusy !== true) {
+    if (
+      !api ||
+      !isRemoteWebHostClient(api.kind) ||
+      snapshot?.conversation.isBusy !== true ||
+      webEventStreamHealthy
+    ) {
       return;
     }
 
@@ -1551,7 +1590,7 @@ export function useDesktopRuntime() {
     return () => {
       cancelled = true;
     };
-  }, [api, applySessionList, applySnapshot, snapshot?.conversation.isBusy]);
+  }, [api, applySessionList, applySnapshot, snapshot?.conversation.isBusy, webEventStreamHealthy]);
 
   useEffect(() => {
     if (!api?.subscribeDreamUpdates) {

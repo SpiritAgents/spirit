@@ -143,3 +143,102 @@ test("a stale lease becoming available again emits one recovery update", async (
     await rm(dataDir, { recursive: true, force: true });
   }
 });
+
+test("RemoteControlManager caches webHost config across requestAccess calls and invalidates on revoke", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "spirit-remote-control-cache-"));
+  try {
+    const manager = new RemoteControlManager({ dataDir });
+    await manager.initialize();
+    await manager.enable();
+    await manager.registerHost("workbench-cache-test", process.pid, "127.0.0.1", 7788);
+    const enrollment = await manager.pair({
+      ownerClientId: "owner-1",
+      origin: "http://127.0.0.1:7788",
+    });
+    await manager.requestAccess(enrollment.token, { userAgent: "Test", ip: "127.0.0.1" });
+    const approved = await manager.approvePairing(enrollment.pairingId, "owner-1");
+    const deviceId = approved.devices[0]?.id;
+    assert.ok(deviceId);
+
+    // Count underlying ConfigStore disk reads during repeated requestAccess checks.
+    const internalStore = (
+      manager as unknown as { store: { readSection: (...args: unknown[]) => Promise<unknown> } }
+    ).store;
+    const origReadSection = internalStore.readSection.bind(internalStore);
+    let diskReads = 0;
+    internalStore.readSection = async (...args: unknown[]) => {
+      diskReads += 1;
+      return origReadSection(...args);
+    };
+
+    for (let i = 0; i < 25; i += 1) {
+      const result = await manager.requestAccess(enrollment.token, { ip: "127.0.0.1" });
+      assert.equal(result.code, "OK");
+    }
+    // First call after write populates the verified cache; the remaining 24 hit memory.
+    assert.equal(diskReads, 1);
+
+    // Revoking must immediately invalidate the cached token.
+    await manager.revokeDevice(deviceId);
+    const afterRevoke = await manager.requestAccess(enrollment.token, { ip: "127.0.0.1" });
+    assert.equal(afterRevoke.code, "TOKEN_REQUIRED");
+  } finally {
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("RemoteControlManager does not repopulate stale cache when read races with revokeDevice", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "spirit-remote-control-race-"));
+  try {
+    const manager = new RemoteControlManager({ dataDir });
+    await manager.initialize();
+    await manager.enable();
+    await manager.registerHost("workbench-race-test", process.pid, "127.0.0.1", 7788);
+    const enrollment = await manager.pair({
+      ownerClientId: "owner-1",
+      origin: "http://127.0.0.1:7788",
+    });
+    await manager.requestAccess(enrollment.token, { userAgent: "Test", ip: "127.0.0.1" });
+    const approved = await manager.approvePairing(enrollment.pairingId, "owner-1");
+    const deviceId = approved.devices[0]?.id;
+    assert.ok(deviceId);
+
+    const internalStore = (
+      manager as unknown as { store: { readSection: (...args: unknown[]) => Promise<unknown> } }
+    ).store;
+    const origReadSection = internalStore.readSection.bind(internalStore);
+    let releaseFirstRead!: () => void;
+    let firstReadStarted!: () => void;
+    const firstReadStartedPromise = new Promise<void>((resolve) => {
+      firstReadStarted = resolve;
+    });
+    const firstReadGate = new Promise<void>((resolve) => {
+      releaseFirstRead = resolve;
+    });
+    let intercepted = false;
+    internalStore.readSection = async (...args: unknown[]) => {
+      const value = await origReadSection(...args);
+      if (!intercepted) {
+        intercepted = true;
+        firstReadStarted();
+        await firstReadGate;
+      }
+      return value;
+    };
+
+    // Start a cold requestAccess that reads pre-revoke config, pause before it caches.
+    const inFlightAccess = manager.requestAccess(enrollment.token, { ip: "127.0.0.1" });
+    await firstReadStartedPromise;
+
+    // Revoke the device while the earlier read is in flight.
+    await manager.revokeDevice(deviceId);
+    releaseFirstRead();
+    await inFlightAccess;
+
+    // Subsequent access must NOT observe the stale pre-revoke cache.
+    const afterRace = await manager.requestAccess(enrollment.token, { ip: "127.0.0.1" });
+    assert.equal(afterRace.code, "TOKEN_REQUIRED");
+  } finally {
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
