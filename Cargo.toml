@@ -6,3 +6,4 @@ resolver = "2"
 strip = true
 lto = "thin"
 codegen-units = 1
+panic = "abort"
