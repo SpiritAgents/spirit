@@ -3,6 +3,7 @@ import type { ModelRef } from "@spiritagent/config";
 
 import type { ApprovalLevel } from "./approval-level.js";
 import type { HostTodoRecord } from "./tools.js";
+import type { ConversationMessageSnapshot } from "./types.js";
 import type { WorkLocationKind } from "./work-location.js";
 
 export type StoredSessionKind =
@@ -52,6 +53,8 @@ export interface StoredSessionDocument extends StoredSessionListItem {
   subagentSessions: NonNullable<ChatArchive["subagentSessions"]>;
   desktopMessageTimeline: unknown[];
   desktopMessageTimelineRevision: number;
+  /** Canonical conversation messages projected by the daemon from the timeline or LLM history. */
+  projectedMessages?: ConversationMessageSnapshot[];
   subagentDesktopTimelines: Record<string, unknown[]>;
   /** Messages the session can be rewound to. */
   rewindableMessageIds: number[];
@@ -92,6 +95,8 @@ export interface SessionRewindResult {
   archive: ChatArchive;
   desktopMessageTimeline: unknown[];
   desktopMessageTimelineRevision: number;
+  /** Canonical conversation messages projected by the daemon after rewinding. */
+  projectedMessages?: ConversationMessageSnapshot[];
   todos: HostTodoRecord[];
   /** Messages that still have a checkpoint after the rewind. */
   rewindableMessageIds: number[];

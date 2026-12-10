@@ -57,6 +57,8 @@ struct SessionRewindResult {
     desktop_message_timeline: Vec<PersistedTimelineTurn>,
     desktop_message_timeline_revision: u64,
     #[serde(default)]
+    projected_messages: Option<Vec<ConversationMessageSnapshot>>,
+    #[serde(default)]
     todos: Vec<rewind::HostTodoRecord>,
     #[serde(default)]
     rewindable_message_ids: Vec<usize>,
@@ -562,7 +564,10 @@ impl DaemonRuntime {
         }
         let result: crate::host_protocol::BridgeDesktopTimelineResult =
             serde_json::from_value(value)?;
-        let snapshots = thread_timeline::hydrate_desktop_messages_from_timeline(&result.timeline);
+        let snapshots = thread_timeline::resolve_projected_messages(
+            result.projected_messages,
+            Some(&result.timeline),
+        );
         self.rebase_timeline(&result.timeline, &snapshots, result.revision);
         if snapshots.is_empty() {
             return Ok(None);
@@ -1638,13 +1643,10 @@ impl DaemonRuntime {
         )?)?;
         self.rewindable_message_ids = result.rewindable_message_ids.iter().copied().collect();
         self.sync.subagent_message_cache.clear();
-        let messages = thread_timeline::conversation_from_stored_session(
+        let messages = thread_timeline::resolve_projected_messages(
+            result.projected_messages,
             Some(&result.desktop_message_timeline),
-            &[],
-            &result.archive.llm_history,
-            &[],
-        )
-        .map_err(anyhow::Error::msg)?;
+        );
         self.rebase_timeline(
             &result.desktop_message_timeline,
             &messages,
@@ -2276,22 +2278,10 @@ impl DaemonRuntime {
             .presentation_sequence
             .max(self.exported_presentation_sequence)
             .max(bridge_archive.desktop_presentation_sequence.unwrap_or(0));
-        // The stored timeline plus the presentation events it does not reflect
-        // yet; a session without a usable timeline is projected from its history.
-        let presentation_entries = bridge_archive
-            .presentation
-            .as_ref()
-            .and_then(|journal| journal.get("entries"))
-            .and_then(Value::as_array)
-            .map(Vec::as_slice)
-            .unwrap_or_default();
-        let desktop_messages = thread_timeline::conversation_from_stored_session(
+        let desktop_messages = thread_timeline::resolve_projected_messages(
+            bridge_archive.projected_messages.take(),
             bridge_archive.desktop_message_timeline.as_deref(),
-            presentation_entries,
-            &bridge_archive.llm_history,
-            &bridge_archive.background_task_notifications,
-        )
-        .map_err(anyhow::Error::msg)?;
+        );
         let stored = StoredTimeline {
             turns: bridge_archive
                 .desktop_message_timeline

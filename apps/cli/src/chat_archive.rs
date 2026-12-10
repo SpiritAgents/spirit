@@ -36,17 +36,7 @@ pub(crate) fn archived_llm_message_to_json(message: &ArchivedLlmMessage) -> Valu
 }
 
 pub(crate) fn chat_archive_to_bridge_json(archive: &crate::ports::ChatArchive) -> Value {
-    let snapshots = archive.desktop_messages.clone().unwrap_or_else(|| {
-        let projection =
-            crate::thread_timeline::project_live_thread_from_llm_history(&archive.llm_history);
-        crate::rewind::conversation_snapshots(
-            &projection.messages,
-            &projection.assistant_aux_by_message,
-            None,
-        )
-    });
-    json!({
-        "desktopMessageTimeline": crate::thread_timeline::build_persisted_timeline(&snapshots),
+    let mut payload = json!({
         "messages": archive.messages.iter().map(|(role, content)| {
             json!({
                 "role": role,
@@ -81,7 +71,17 @@ pub(crate) fn chat_archive_to_bridge_json(archive: &crate::ports::ChatArchive) -
                 "llmHistory": entry.llm_history.iter().map(archived_llm_message_to_json).collect::<Vec<_>>(),
             })
         }).collect::<Vec<_>>(),
-    })
+    });
+    if let Some(snapshots) = archive.desktop_messages.as_deref()
+        && let Some(object) = payload.as_object_mut()
+    {
+        object.insert(
+            "desktopMessageTimeline".to_string(),
+            serde_json::to_value(crate::thread_timeline::build_persisted_timeline(snapshots))
+                .unwrap_or(Value::Null),
+        );
+    }
+    payload
 }
 
 #[cfg(test)]
@@ -112,16 +112,17 @@ mod tests {
     }
 
     #[test]
-    fn bridge_import_builds_a_baseline_for_history_only_archives() {
+    fn bridge_import_defers_history_only_projection_to_daemon() {
         let archive: crate::ports::ChatArchive = serde_json::from_value(json!({
             "messages": [], "assistantAux": [],
             "llmHistory": [{ "role": "user", "content": "Imported request." }]
         }))
         .unwrap();
         let serialized = chat_archive_to_bridge_json(&archive);
-        let timeline: Vec<crate::thread_timeline::PersistedTimelineTurn> =
-            serde_json::from_value(serialized["desktopMessageTimeline"].clone()).unwrap();
-        let messages = crate::thread_timeline::hydrate_desktop_messages_from_timeline(&timeline);
-        assert_eq!(messages[0].content, "Imported request.");
+        assert!(serialized.get("desktopMessageTimeline").is_none());
+        assert_eq!(
+            serialized["llmHistory"][0]["content"][0]["text"],
+            "Imported request."
+        );
     }
 }

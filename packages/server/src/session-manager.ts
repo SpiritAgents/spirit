@@ -33,6 +33,7 @@ import {
   resolveSessionTitleModelRef,
   SESSION_TITLE_JSON_SCHEMA,
 } from "@spiritagent/sessions";
+import { projectConversationMessagesFromSession } from "@spiritagent/sessions/host/timeline-projection";
 import {
   isJsonObject,
   type EffortToken,
@@ -1624,6 +1625,10 @@ export class SessionManager {
         archive: restored.archive,
         desktopMessageTimeline: restored.timeline.turns,
         desktopMessageTimelineRevision: restored.timeline.revision,
+        projectedMessages: projectConversationMessagesFromSession({
+          timeline: restored.timeline.turns,
+          llmHistory: restored.archive.llmHistory,
+        }),
         todos: restored.todos,
         rewindableMessageIds: restored.checkpoints.map((entry) => entry.messageId),
         restored: files.restored,
@@ -2011,11 +2016,24 @@ export class SessionManager {
 
   exportArchive(sessionId: string, messages: unknown, assistantAux: unknown): unknown {
     const session = this.requireSession(sessionId);
-    const archive = {
-      ...session.runtimeResult.runtime.toArchive(messages as never, assistantAux as never),
-      presentation: session.runtimeResult.presentation.snapshot(),
-    };
+    const presentation = session.runtimeResult.presentation.snapshot();
+    const rawArchive = session.runtimeResult.runtime.toArchive(
+      messages as never,
+      assistantAux as never,
+    );
     const stored = this.store.readTimeline(sessionId);
+    const projectedMessages = projectConversationMessagesFromSession({
+      timeline: stored?.turns,
+      presentationEntries: presentation.entries,
+      llmHistory: rawArchive.llmHistory,
+      taskNotifications: (rawArchive as { backgroundTaskNotifications?: unknown[] })
+        .backgroundTaskNotifications,
+    });
+    const archive = {
+      ...rawArchive,
+      presentation,
+      projectedMessages,
+    };
     if (!stored) {
       return archive;
     }
@@ -2116,13 +2134,21 @@ export class SessionManager {
     return collected;
   }
 
-  getDesktopTimeline(sessionId: string): { revision: number; timeline: unknown[] } | null {
+  getDesktopTimeline(sessionId: string): {
+    revision: number;
+    timeline: unknown[];
+    projectedMessages: unknown[];
+  } | null {
     this.requireSession(sessionId);
     const stored = this.store.readTimeline(sessionId);
     if (!stored) {
       return null;
     }
-    return { revision: stored.revision, timeline: stored.turns };
+    return {
+      revision: stored.revision,
+      timeline: stored.turns,
+      projectedMessages: projectConversationMessagesFromSession({ timeline: stored.turns }),
+    };
   }
 
   async exportState(sessionId: string): Promise<unknown> {
