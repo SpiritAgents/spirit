@@ -1,10 +1,29 @@
 import SwiftUI
 import UIKit
 
+enum ConversationWorkspaceBarState {
+    static func resolveLabel(
+        isThreadEmpty: Bool,
+        isComposerFocused: Bool,
+        workspaceName: String?,
+        bundle: Bundle = .main
+    ) -> String? {
+        guard isThreadEmpty, isComposerFocused else { return nil }
+        if let trimmed = workspaceName?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !trimmed.isEmpty
+        {
+            return trimmed
+        }
+        return bundle.localizedString(forKey: "sidebar.no_workspace", value: nil, table: nil)
+    }
+}
+
 struct ConversationComposerView: View {
     @Binding var text: String
-    var modelName: String = "Gemini 4 Neon"
+    var modelName: String = ""
     var isStreaming: Bool = false
+    var isEmptyThread: Bool = false
+    var workspaceName: String? = nil
     var focusTrigger: Int = 0
     var onAdd: () -> Void = {}
     var onSelectModel: () -> Void = {}
@@ -17,30 +36,62 @@ struct ConversationComposerView: View {
         isInputFocused || !text.isEmpty
     }
 
+    private var focusedWorkspaceLabel: String? {
+        ConversationWorkspaceBarState.resolveLabel(
+            isThreadEmpty: isEmptyThread,
+            isComposerFocused: isInputFocused,
+            workspaceName: workspaceName
+        )
+    }
+
     private static var morphAnimation: Animation {
         .spring(response: 0.34, dampingFraction: 0.86, blendDuration: 0)
     }
 
     var body: some View {
-        InteractiveGlassContainer(maximumCornerRadius: 24) {
-            ComposerContentView(
-                text: $text,
-                modelName: modelName,
-                isStreaming: isStreaming,
-                focusTrigger: focusTrigger,
-                isExpanded: isExpanded,
-                onFocusChange: { focused in
-                    withAnimation(Self.morphAnimation) {
-                        isInputFocused = focused
-                    }
-                },
-                onAdd: onAdd,
-                onSelectModel: onSelectModel,
-                onSend: onSend,
-                onAbort: onAbort
-            )
+        VStack(alignment: .leading, spacing: 6) {
+            if let focusedWorkspaceLabel {
+                HStack(spacing: 6) {
+                    Image(systemName: "laptopcomputer")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+
+                    Text(focusedWorkspaceLabel)
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 2)
+                .allowsHitTesting(false)
+                .transition(.blurReplace.combined(with: .move(edge: .bottom)))
+            }
+
+            InteractiveGlassContainer(maximumCornerRadius: 24) {
+                ComposerContentView(
+                    text: $text,
+                    modelName: modelName,
+                    isStreaming: isStreaming,
+                    focusTrigger: focusTrigger,
+                    isExpanded: isExpanded,
+                    onFocusChange: { focused in
+                        withAnimation(Self.morphAnimation) {
+                            isInputFocused = focused
+                        }
+                    },
+                    onAdd: onAdd,
+                    onSelectModel: onSelectModel,
+                    onSend: onSend,
+                    onAbort: onAbort
+                )
+            }
         }
         .animation(Self.morphAnimation, value: isExpanded)
+        .animation(Self.morphAnimation, value: focusedWorkspaceLabel)
         .padding(.horizontal, 16)
         .padding(.top, 8)
         .padding(.bottom, 8)
