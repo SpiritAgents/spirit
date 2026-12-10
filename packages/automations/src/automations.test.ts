@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "vitest";
+import { test, vi } from "vitest";
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -136,6 +136,25 @@ test("shouldFireNow respects schedule and last fired bucket", () => {
   const topOfHour = Date.parse("2026-06-08T09:00:00");
   assert.equal(shouldFireNow(hourly, undefined, topOfHour), true);
   assert.equal(shouldFireNow(hourly, topOfHour, topOfHour + 5 * 60_000), false);
+});
+
+test("daily and weekly due times use the target day's local clock across a DST gap", () => {
+  vi.stubEnv("TZ", "America/New_York");
+  try {
+    const beforeGap = Date.parse("2026-03-08T01:45:00-05:00");
+    const afterGap = Date.parse("2026-03-08T03:45:00-04:00");
+    const daily = { kind: "daily" as const, hour: 2, minute: 30 };
+    const weekly = { kind: "weekly" as const, weekday: 6 as const, hour: 2, minute: 30 };
+    const saturday = Date.parse("2026-03-07T02:30:00-05:00");
+    assert.equal(
+      new Date(mostRecentDueAt(daily, beforeGap)).toISOString(),
+      new Date(saturday).toISOString(),
+    );
+    assert.equal(mostRecentDueAt(weekly, afterGap), saturday);
+    assert.equal(mostRecentDueAt(daily, afterGap), Date.parse("2026-03-08T03:30:00-04:00"));
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });
 
 test("shouldFireNow catches up missed slots after sleep or clock jump", () => {

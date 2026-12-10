@@ -278,25 +278,25 @@ function defaultScheduleFormatLabels(): ScheduleFormatLabels {
 
 /** The most recent due time (<= nowMs). Computed in local time; DST is handled by Date semantics. */
 export function mostRecentDueAt(schedule: HostAutomationTimeSchedule, nowMs: number): number {
-  const candidate = new Date(nowMs);
-  candidate.setSeconds(0, 0);
+  const now = new Date(nowMs);
   if (schedule.kind === "hourly") {
-    candidate.setMinutes(0);
-    return candidate.getTime();
+    return now.setMinutes(0, 0, 0);
   }
-  candidate.setHours(schedule.hour, schedule.minute, 0, 0);
-  if (schedule.kind === "daily") {
-    if (candidate.getTime() > nowMs) {
-      candidate.setDate(candidate.getDate() - 1);
-    }
-    return candidate.getTime();
-  }
-  const dayDelta = (candidate.getDay() - schedule.weekday + 7) % 7;
-  candidate.setDate(candidate.getDate() - dayDelta);
-  if (candidate.getTime() > nowMs) {
-    candidate.setDate(candidate.getDate() - 7);
-  }
-  return candidate.getTime();
+
+  const daysSinceScheduledDay =
+    schedule.kind === "daily" ? 0 : (now.getDay() - schedule.weekday + 7) % 7;
+  const daysBetweenRuns = schedule.kind === "daily" ? 1 : 7;
+  // Set the date and wall-clock time together so a DST gap affects only its own date.
+  const dueAt = (daysAgo: number): number =>
+    new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate() - daysAgo,
+      schedule.hour,
+      schedule.minute,
+    ).getTime();
+  const candidate = dueAt(daysSinceScheduledDay);
+  return candidate > nowMs ? dueAt(daysSinceScheduledDay + daysBetweenRuns) : candidate;
 }
 
 /**
