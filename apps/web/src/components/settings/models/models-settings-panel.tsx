@@ -14,6 +14,7 @@ import {
   modelDisplayTitleFromMap,
   modelRefsEqual,
   type ModelCatalogEntry,
+  type ModelRef,
 } from "@spiritagent/ui/model-picker";
 import {
   type ModelDefaultAssignments,
@@ -117,10 +118,16 @@ type ProviderCardItem = {
 function modelHasSettingsHoverDetail(
   model: SettingsModelProfile,
   catalogEntry: ModelCatalogEntry | undefined,
+  secondaryLanguageModel: ModelRef | undefined,
 ): boolean {
   return (
+    (secondaryLanguageModel !== undefined &&
+      modelRefsEqual(settingsModelRef(model), secondaryLanguageModel)) ||
     catalogEntry !== undefined ||
     model.profile !== undefined ||
+    model.delisted === true ||
+    isModelProfileUnknown(model, catalogEntry) ||
+    (model.capabilities !== undefined && model.capabilities.length > 0) ||
     modelCatalogHasDetailBody({ model, catalogEntry })
   );
 }
@@ -610,30 +617,6 @@ export function ModelsSettingsPanel({
     openModelDefaultsDialog(model);
   };
 
-  const renderModelStatusBadges = (model: SettingsModelProfile) => {
-    const unknown = isModelProfileUnknown(model);
-    if (!model.delisted && !unknown) {
-      return undefined;
-    }
-    return (
-      <>
-        {model.delisted ? (
-          <Badge
-            variant="outline"
-            className="border-amber-500/40 text-[10px] text-amber-600 dark:text-amber-400"
-          >
-            {t("settings.modelDelisted")}
-          </Badge>
-        ) : null}
-        {unknown ? (
-          <Badge variant="outline" className="text-[10px] text-muted-foreground">
-            {t("settings.unknownCapabilities")}
-          </Badge>
-        ) : null}
-      </>
-    );
-  };
-
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -754,6 +737,7 @@ export function ModelsSettingsPanel({
                     modelHasSettingsHoverDetail(
                       model,
                       catalogDetailByModelName.get(modelCatalogScopeEntryKey(model)),
+                      secondaryLanguageModel,
                     ),
                   ) ? (
                   <Tooltip<SettingsModelProfile>
@@ -778,10 +762,10 @@ export function ModelsSettingsPanel({
                             model,
                             displayTitleByModelName,
                           );
-                          const badges = renderModelStatusBadges(model);
                           const hasHoverDetail = modelHasSettingsHoverDetail(
                             model,
                             catalogDetailByModelName.get(modelCatalogScopeEntryKey(model)),
+                            secondaryLanguageModel,
                           );
                           if (!hasHoverDetail) {
                             return (
@@ -790,7 +774,6 @@ export function ModelsSettingsPanel({
                                 model={model}
                                 displayTitle={displayTitle}
                                 defaultActionLabel={defaultActionLabel}
-                                badges={badges}
                                 disabled={rowDisabled}
                                 onDefaultAction={() => handleModelDefaultAction(model)}
                               />
@@ -802,7 +785,6 @@ export function ModelsSettingsPanel({
                               model={model}
                               displayTitle={displayTitle}
                               defaultActionLabel={defaultActionLabel}
-                              badges={badges}
                               disabled={rowDisabled}
                               onDefaultAction={() => handleModelDefaultAction(model)}
                             />
@@ -826,7 +808,9 @@ export function ModelsSettingsPanel({
                         const catalogEntry = catalogDetailByModelName.get(
                           modelCatalogScopeEntryKey(row),
                         );
-                        if (!modelHasSettingsHoverDetail(row, catalogEntry)) {
+                        if (
+                          !modelHasSettingsHoverDetail(row, catalogEntry, secondaryLanguageModel)
+                        ) {
                           return null;
                         }
                         return (
@@ -873,7 +857,6 @@ export function ModelsSettingsPanel({
                             model={model}
                             displayTitle={displayTitle}
                             defaultActionLabel={defaultActionLabel}
-                            badges={renderModelStatusBadges(model)}
                             disabled={modelsBusy || modelsPreviewBusy}
                             onDefaultAction={() => handleModelDefaultAction(model)}
                           />

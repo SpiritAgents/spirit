@@ -1,5 +1,3 @@
-import type { ReactNode } from "react";
-
 import { TooltipItem, useTooltipTriggerProps } from "@/components/ui/tooltip";
 import { RovingFocusItem } from "@/components/ui/roving-focus-group";
 import { modelSettingsRowAriaLabel } from "@spiritagent/ui/model-picker";
@@ -12,7 +10,6 @@ export function ModelSettingsRowButton({
   model,
   displayTitle,
   defaultActionLabel,
-  badges,
   disabled,
   isHighlighted = false,
   showNativeTitle = true,
@@ -22,7 +19,6 @@ export function ModelSettingsRowButton({
   model: SettingsModelProfile;
   displayTitle: string;
   defaultActionLabel: string;
-  badges?: ReactNode;
   disabled: boolean;
   isHighlighted?: boolean;
   /** Suppresses the browser title when Tooltip details exist, so it does not cover the detail overlay. */
@@ -49,9 +45,6 @@ export function ModelSettingsRowButton({
         <div className="min-w-0 flex-1">
           <span className={DESKTOP_LIST_ITEM_PRIMARY_CLASS}>{displayTitle}</span>
         </div>
-        {badges ? (
-          <div className="flex shrink-0 flex-wrap items-center gap-1.5">{badges}</div>
-        ) : null}
       </button>
     </RovingFocusItem>
   );
@@ -61,14 +54,12 @@ export function ModelSettingsRowWithHover({
   model,
   displayTitle,
   defaultActionLabel,
-  badges,
   disabled,
   onDefaultAction,
 }: {
   model: SettingsModelProfile;
   displayTitle: string;
   defaultActionLabel: string;
-  badges?: ReactNode;
   disabled: boolean;
   onDefaultAction: () => void;
 }) {
@@ -80,7 +71,6 @@ export function ModelSettingsRowWithHover({
         model={model}
         displayTitle={displayTitle}
         defaultActionLabel={defaultActionLabel}
-        badges={badges}
         disabled={disabled}
         isHighlighted={isHighlighted}
         showNativeTitle={false}
