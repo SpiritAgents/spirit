@@ -97,10 +97,16 @@ import {
 import { buildShellToolResult, serializeShellToolResult } from "@spiritagent/agent-core";
 import {
   convertFetchedPageToToolText,
+  fetchValidatedWebResponse,
+  readResponseBodyWithLimit,
   WEB_FETCH_ACCEPT_HEADER,
+  WEB_FETCH_MAX_IMAGE_BYTES,
+  WEB_FETCH_MAX_TEXT_BYTES,
   WEB_FETCH_TIMEOUT_MS,
   WEB_FETCH_USER_AGENT,
+  type WebFetchDnsLookup,
 } from "./web-fetch/index.js";
+export type { WebFetchDnsLookup };
 import { normalizeMimeType } from "./web-fetch/resolve-url.js";
 
 /** Safety cap on UTF-8 bytes returned by a single `read_file` call (stays well under the 4 MiB sandbox boundary). */
@@ -210,6 +216,10 @@ export interface NodeHostToolServiceOptions {
   onAutomationCreated?: (definition: HostAutomationDefinition) => void;
   /** Full tool list exposed to the model (builtin + MCP). Used for unknown-tool errors. */
   availableToolDefinitions?: () => JsonValue;
+  /** Optional DNS lookup override for `web_fetch` target validation. */
+  webFetchLookup?: WebFetchDnsLookup;
+  /** Optional HTTP transport override for `web_fetch` (primarily for offline unit tests). */
+  webFetchImpl?: typeof fetch;
 }
 
 export function createNoopMcpAdapter(): HostMcpAdapter {
@@ -275,6 +285,8 @@ export class NodeHostToolService<
   private readonly activeShellKills = new Map<string, () => void>();
   private availableToolDefinitions: (() => JsonValue) | undefined;
   private readonly restrictFilesystemToWorkspace: boolean;
+  private readonly webFetchLookup: WebFetchDnsLookup | undefined;
+  private readonly webFetchImpl: typeof fetch | undefined;
 
   constructor(
     private readonly context: InstructionDiscoveryContext,
@@ -298,6 +310,8 @@ export class NodeHostToolService<
     this.validateAutomationTrigger = options.validateAutomationTrigger;
     this.onAutomationCreated = options.onAutomationCreated;
     this.availableToolDefinitions = options.availableToolDefinitions;
+    this.webFetchLookup = options.webFetchLookup;
+    this.webFetchImpl = options.webFetchImpl;
   }
 
   private readonly getModelCompatibilityProfile:
@@ -2057,31 +2071,36 @@ export class NodeHostToolService<
   }
 
   private async executeWebFetch(url: string): Promise<HostToolExecutionOutput> {
-    const parsedUrl = parseWebFetchUrl(url);
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), WEB_FETCH_TIMEOUT_MS);
     try {
-      const response = await fetch(parsedUrl, {
-        redirect: "follow",
+      const { response, initialUrl, finalUrl } = await fetchValidatedWebResponse(url, {
         signal: controller.signal,
         headers: {
           "User-Agent": WEB_FETCH_USER_AGENT,
           Accept: WEB_FETCH_ACCEPT_HEADER,
           "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
         },
+        ...(this.webFetchLookup !== undefined ? { lookup: this.webFetchLookup } : {}),
+        ...(this.webFetchImpl !== undefined ? { fetchImpl: this.webFetchImpl } : {}),
       });
       const status = response.status;
-      const finalUrl = response.url || parsedUrl;
       const contentType = response.headers.get("content-type") ?? "unknown";
       const imageExtension = inferSupportedImageExtensionFromWebResponse(finalUrl, contentType);
       const normalizedMimeType = normalizeMimeType(contentType);
 
       if (imageExtension || normalizedMimeType.startsWith("image/")) {
         if (!imageExtension) {
+          void response.body?.cancel().catch(() => {});
           throw new Error(`Unsupported image response from web fetch: ${contentType}`);
         }
 
-        const bytes = Buffer.from(await response.arrayBuffer());
+        const imageBytes = await readResponseBodyWithLimit(
+          response,
+          WEB_FETCH_MAX_IMAGE_BYTES,
+          controller,
+        );
+        const bytes = Buffer.from(imageBytes.buffer, imageBytes.byteOffset, imageBytes.byteLength);
         const image = detectSupportedImageFile(`web-fetch${imageExtension}`, bytes);
         if (!image) {
           throw new Error(`Web image validation failed: ${finalUrl}`);
@@ -2089,17 +2108,22 @@ export class NodeHostToolService<
 
         const cachedImagePath = await this.persistWebFetchedImage(bytes, imageExtension);
         return this.createImageToolOutput(cachedImagePath, cachedImagePath, image.mimeType, {
-          url: parsedUrl,
+          url: initialUrl,
           finalUrl,
           status,
           contentType,
         });
       }
 
-      const raw = await response.text();
+      const bodyBytes = await readResponseBodyWithLimit(
+        response,
+        WEB_FETCH_MAX_TEXT_BYTES,
+        controller,
+      );
+      const raw = new TextDecoder().decode(bodyBytes);
       return createHostToolTextOutput(
         convertFetchedPageToToolText({
-          url: parsedUrl,
+          url: initialUrl,
           finalUrl,
           status,
           contentType,
@@ -2741,21 +2765,6 @@ function countSubstringOccurrences(haystack: string, needle: string): number {
     pos = idx + needle.length;
   }
   return count;
-}
-
-function parseWebFetchUrl(url: string): string {
-  let parsed: URL;
-  try {
-    parsed = new URL(url.trim());
-  } catch {
-    throw new Error(`Invalid URL: ${url}`);
-  }
-  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-    throw new Error(
-      `web_fetch only supports http/https; got scheme: ${parsed.protocol.replace(":", "")}`,
-    );
-  }
-  return parsed.toString();
 }
 
 function inferSupportedImageExtensionFromWebResponse(

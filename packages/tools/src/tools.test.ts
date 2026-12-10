@@ -248,11 +248,9 @@ test("read_file returns image part for validated ico files", async () => {
 test("web_fetch returns image part for supported remote image responses", async () => {
   const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-host-tools-web-fetch-image-"));
   const spiritDataDir = join(workspaceRoot, ".spirit-data");
-  const originalFetch = globalThis.fetch;
 
   try {
     await mkdir(spiritDataDir, { recursive: true });
-    globalThis.fetch = createMockImageFetch();
 
     const service = new NodeHostToolService(
       { workspaceRoot, spiritDataDir },
@@ -261,6 +259,8 @@ test("web_fetch returns image part for supported remote image responses", async 
           hasExplicitCapabilities: true,
           capabilities: { imageInput: true },
         }),
+        webFetchLookup: async () => [{ address: "93.184.216.34", family: 4 }],
+        webFetchImpl: createMockImageFetch(),
       },
     );
 
@@ -282,7 +282,6 @@ test("web_fetch returns image part for supported remote image responses", async 
       true,
     );
   } finally {
-    globalThis.fetch = originalFetch;
     await rm(workspaceRoot, { recursive: true, force: true });
   }
 });
@@ -290,11 +289,9 @@ test("web_fetch returns image part for supported remote image responses", async 
 test("web_fetch returns blocked-image text without image part for remote image responses", async () => {
   const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-host-tools-web-fetch-blocked-"));
   const spiritDataDir = join(workspaceRoot, ".spirit-data");
-  const originalFetch = globalThis.fetch;
 
   try {
     await mkdir(spiritDataDir, { recursive: true });
-    globalThis.fetch = createMockImageFetch();
 
     const service = new NodeHostToolService(
       { workspaceRoot, spiritDataDir },
@@ -303,6 +300,8 @@ test("web_fetch returns blocked-image text without image part for remote image r
           hasExplicitCapabilities: true,
           capabilities: {},
         }),
+        webFetchLookup: async () => [{ address: "93.184.216.34", family: 4 }],
+        webFetchImpl: createMockImageFetch(),
       },
     );
 
@@ -317,7 +316,6 @@ test("web_fetch returns blocked-image text without image part for remote image r
       false,
     );
   } finally {
-    globalThis.fetch = originalFetch;
     await rm(workspaceRoot, { recursive: true, force: true });
   }
 });
