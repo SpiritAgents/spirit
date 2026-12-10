@@ -630,21 +630,25 @@ export class HostAutomationStore {
       return undefined;
     }
     const raw = await readFile(filePath, "utf8");
-    let parsed: Partial<HostAutomationFile>;
+    let parsed: unknown;
     try {
-      parsed = JSON.parse(raw) as Partial<HostAutomationFile>;
+      parsed = JSON.parse(raw);
     } catch {
       return undefined;
     }
-    const definition = normalizeAutomationDefinition(parsed.definition);
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      return undefined;
+    }
+    const record = parsed as Record<string, unknown>;
+    const definition = normalizeAutomationDefinition(record.definition);
     if (!definition) {
       return undefined;
     }
     return {
       version: 1,
       definition,
-      runs: Array.isArray(parsed.runs)
-        ? parsed.runs
+      runs: Array.isArray(record.runs)
+        ? record.runs
             .map((run) => normalizeAutomationRun(run))
             .filter((run): run is HostAutomationRun => run !== undefined)
         : [],

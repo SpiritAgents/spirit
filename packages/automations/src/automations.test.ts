@@ -1,16 +1,44 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import {
+  automationFilePath,
   createHostAutomationStore,
   formatTriggerLabel,
   mostRecentDueAt,
   normalizeAutomationTrigger,
   shouldFireNow,
 } from "./automations.js";
+
+test("a null automation file does not prevent other automations from loading", async () => {
+  const spiritDataDir = await mkdtemp(join(tmpdir(), "spirit-null-automation-"));
+  try {
+    const store = createHostAutomationStore(spiritDataDir);
+    const created = await store.create({
+      title: "Hourly check",
+      overview: "Check for updates",
+      trigger: { kind: "time", schedule: { kind: "hourly" } },
+      workspaceRoot: spiritDataDir,
+      modelRef: { providerId: "test", name: "model" },
+      approvalLevel: "default",
+    });
+    await writeFile(automationFilePath(spiritDataDir, "malformed"), "null");
+
+    assert.deepEqual(
+      (await store.listSummaries()).map((item) => item.id),
+      [created.id],
+    );
+    assert.deepEqual(
+      (await store.listEnabledDefinitions()).map((item) => item.id),
+      [created.id],
+    );
+  } finally {
+    await rm(spiritDataDir, { recursive: true, force: true });
+  }
+});
 
 test("automation store create list get update delete", async () => {
   const spiritDataDir = await mkdtemp(join(tmpdir(), "spirit-host-automations-"));
