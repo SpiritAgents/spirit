@@ -92,7 +92,6 @@
       "customProvider": "Personalizado",
       "heading": "Modelos",
       "connectProvider": "Conectar Provedor",
-      "savedKey": "Chave salva",
       "cannotDeleteCurrent": "Não é possível excluir o modelo atual",
       "deleteAction": "Excluir",
       "deleteDialogTitle": "Excluir \"{{modelName}}\"?",

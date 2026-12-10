@@ -223,7 +223,6 @@
     "connectNamedProviderTitle": "Connect {{provider}}",
     "modelsEmpty": "No Models",
     "modelsEmptyDescription": "Connect a provider to use models.",
-    "keySaved": "Key saved",
     "disconnectProvider": "Disconnect",
     "modelDetailPricingInput": "Input: {{value}} / M tokens",
     "modelDetailPricingOutput": "Output: {{value}} / M tokens",

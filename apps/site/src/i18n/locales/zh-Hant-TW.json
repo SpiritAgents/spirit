@@ -89,7 +89,6 @@
       "customProvider": "自訂",
       "heading": "模型",
       "connectProvider": "連接提供者",
-      "savedKey": "金鑰已儲存",
       "cannotDeleteCurrent": "無法刪除當前模型",
       "deleteAction": "刪除",
       "deleteDialogTitle": "刪除「{{modelName}}」？",

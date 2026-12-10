@@ -31,7 +31,6 @@ function modelContext(): HostModelCommandContext {
     isRuntimeBusy: () => false,
     refreshRuntime: async () => {},
     refreshActiveModelTransportConfig: async () => {},
-    refreshModelKeyPresence: async () => {},
     flushDeferredRuntimeRefreshIfIdle: async () => {},
     persistCurrentSessionIfNeeded: async () => {},
     clearActiveContextUsage: () => {},

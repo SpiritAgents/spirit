@@ -92,7 +92,6 @@
       "customProvider": "Personalizado",
       "heading": "Modelos",
       "connectProvider": "Conectar proveedor",
-      "savedKey": "Clave guardada",
       "cannotDeleteCurrent": "No se puede eliminar el modelo actual",
       "deleteAction": "Eliminar",
       "deleteDialogTitle": "¿Eliminar \"{{modelName}}\"?",

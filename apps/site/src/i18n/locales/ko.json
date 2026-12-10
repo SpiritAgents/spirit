@@ -89,7 +89,6 @@
       "customProvider": "사용자 정의",
       "heading": "모델",
       "connectProvider": "프로바이더 연결",
-      "savedKey": "키 저장됨",
       "cannotDeleteCurrent": "현재 모델은 삭제할 수 없습니다",
       "deleteAction": "삭제",
       "deleteDialogTitle": "\"{{modelName}}\"을(를) 삭제할까요?",

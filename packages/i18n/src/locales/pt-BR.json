@@ -215,7 +215,6 @@
     "connectNamedProviderTitle": "Conectar {{provider}}",
     "modelsEmpty": "Sem modelos",
     "modelsEmptyDescription": "Conecte um provedor para usar modelos.",
-    "keySaved": "Chave salva",
     "disconnectProvider": "Desconectar",
     "modelDetailPricingInput": "Entrada: {{value}} / M tokens",
     "modelDetailPricingOutput": "Saída: {{value}} / M tokens",

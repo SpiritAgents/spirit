@@ -188,7 +188,6 @@
       "heading": "Models",
       "connectProvider": "Connect Provider",
       "current": "Current",
-      "savedKey": "Key saved",
       "cannotDeleteCurrent": "Cannot delete current model",
       "deleteAction": "Delete",
       "deleteDialogTitle": "Delete \"{{modelName}}\"?",

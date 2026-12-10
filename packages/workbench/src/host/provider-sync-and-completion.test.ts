@@ -23,7 +23,7 @@ afterEach(async () => {
 });
 
 describe("DesktopHostService provider sync, profile cache, timeouts, and completion (#10.1, #10.5, #10.6, #10.7)", () => {
-  it("reloads state.config, refreshes runtime/presence, and emits snapshot after mutating provider.* RPCs (#10.1)", async () => {
+  it("reloads state.config, refreshes runtime, and emits snapshot after mutating provider.* RPCs (#10.1)", async () => {
     const dir = await mkdtemp(path.join(tmpdir(), "spirit-wb-provider-sync-"));
     tempDirs.push(dir);
     setSpiritDataDirOverride(dir);
@@ -33,7 +33,6 @@ describe("DesktopHostService provider sync, profile cache, timeouts, and complet
     const internal = service as unknown as {
       state: { workspaceRoot: string; workspaceBinding: "project"; config: DesktopConfigFile };
       callDaemonProviderRpc: (method: string, params?: unknown) => Promise<unknown>;
-      refreshModelKeyPresence: () => Promise<void>;
       refreshRuntime: (options?: { refreshDaemonConfig?: boolean }) => Promise<void>;
       emitLiveSnapshotUpdate: () => void;
       clearActiveBundleContextUsage: () => void;
@@ -49,10 +48,8 @@ describe("DesktopHostService provider sync, profile cache, timeouts, and complet
     internal.activeBundle = () => activeBundle;
     internal.clearActiveBundleContextUsage = () => {};
 
-    const presenceSpy = vi.fn(async () => {});
     const runtimeSpy = vi.fn(async () => {});
     const emitSpy = vi.fn();
-    internal.refreshModelKeyPresence = presenceSpy;
     internal.refreshRuntime = runtimeSpy;
     internal.emitLiveSnapshotUpdate = emitSpy;
 
@@ -101,7 +98,6 @@ describe("DesktopHostService provider sync, profile cache, timeouts, and complet
       providerId: "studio",
       name: "studio-pro",
     });
-    assert.equal(presenceSpy.mock.calls.length, 1);
     assert.equal(runtimeSpy.mock.calls.length, 1);
     assert.equal(emitSpy.mock.calls.length, 1);
   });

@@ -185,7 +185,6 @@
       "heading": "模型",
       "connectProvider": "连接提供商",
       "current": "当前",
-      "savedKey": "已存密钥",
       "cannotDeleteCurrent": "不能删除当前模型",
       "deleteAction": "删除",
       "deleteDialogTitle": "删除“{{modelName}}”？",

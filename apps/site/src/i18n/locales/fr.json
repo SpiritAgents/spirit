@@ -92,7 +92,6 @@
       "customProvider": "Personnalisé",
       "heading": "Modèles",
       "connectProvider": "Connecter un fournisseur",
-      "savedKey": "Clé enregistrée",
       "cannotDeleteCurrent": "Impossible de supprimer le modèle actuel",
       "deleteAction": "Supprimer",
       "deleteDialogTitle": "Supprimer « {{modelName}} » ?",

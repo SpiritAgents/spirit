@@ -10,7 +10,7 @@ import {
   parseTranslucencyPreference,
   type TranslucencyPreference,
 } from "../lib/translucency.js";
-import { getKeyringPassword, setKeyringPassword } from "./keyring-secret.js";
+import { setKeyringPassword } from "./keyring-secret.js";
 import { configureLlmClientVersion } from "@spiritagent/agent-core";
 import { createConfigStore } from "@spiritagent/config";
 import {
@@ -45,8 +45,7 @@ import { resolveSpiritDataDir } from "@spiritagent/config/data-paths";
 
 import { resolveDesktopAgentMode, type DesktopAgentMode } from "@spiritagent/ui/composer";
 
-import type { DesktopModelCapability, ModelProfileSnapshot } from "../types.js";
-import { buildModelSecretKeyPresence, type ModelKeyPresenceProfile } from "./provider-api-key.js";
+import type { DesktopModelCapability } from "../types.js";
 
 export const DEFAULT_DESKTOP_WEB_HOST = "127.0.0.1";
 export const DEFAULT_DESKTOP_WEB_PORT = 7788;
@@ -158,17 +157,6 @@ export function configFilePath(): string {
   return path.join(spiritDataDir(), CONFIG_FILE_NAME);
 }
 
-/** Internal keyring slot read: `provider::{instanceId}::{slot}`. */
-function readProviderSlotFromKeyring(providerId: string, slot: string): string | undefined {
-  const value = getKeyringPassword(KEYRING_SERVICE, providerInternalSlotAccount(providerId, slot));
-  const trimmed = value?.trim();
-  return trimmed || undefined;
-}
-
-export function readProviderKeyFromKeyring(providerId: string): string | undefined {
-  return readProviderSlotFromKeyring(providerId, "apiKey");
-}
-
 export function discoverWorkspaceRoot(start = process.cwd()): string {
   if (process.env.SPIRIT_WORKSPACE_ROOT?.trim()) {
     return path.resolve(process.env.SPIRIT_WORKSPACE_ROOT.trim());
@@ -216,49 +204,6 @@ export async function saveConfig(config: DesktopConfigFile): Promise<void> {
       preserveSections: ["webHost", "providers"],
     },
   );
-}
-
-/** Keychain-internal credential slot read for presence display (excludes declared env/keyring channels). */
-function hasProviderSecretInKeyring(provider: ProviderEntry): boolean {
-  if (readProviderKeyFromKeyring(provider.id)) {
-    return true;
-  }
-  const declaredSlots = Object.keys(provider.credentials ?? {});
-  for (const slot of declaredSlots) {
-    if (readProviderSlotFromKeyring(provider.id, slot)) {
-      return true;
-    }
-  }
-  return false;
-}
-
-function toModelKeyPresenceProfile(model: ModelProfileSnapshot): ModelKeyPresenceProfile {
-  const providerId = model.providerId.trim() || model.ref.providerId.trim();
-  if (!providerId) {
-    throw new Error(`model profile "${model.name}" is missing providerId`);
-  }
-  return { providerId, name: model.name };
-}
-
-/** Whether each model's provider entry has credentials in the keychain (excluding env vars and declared external channels). */
-export async function modelSecretKeyPresence(
-  input: Pick<DesktopConfigFile, "providers"> | ModelKeyPresenceProfile[] | ModelProfileSnapshot[],
-): Promise<Record<string, boolean>> {
-  const profiles = Array.isArray(input)
-    ? input.map((profile) => ("apiBase" in profile ? toModelKeyPresenceProfile(profile) : profile))
-    : input.providers.flatMap((provider) =>
-        provider.models.map((model) => ({ providerId: provider.id, name: model.name })),
-      );
-  const providerById = new Map(
-    Array.isArray(input) ? [] : input.providers.map((provider) => [provider.id, provider] as const),
-  );
-  return buildModelSecretKeyPresence(profiles, (providerId) => {
-    const provider = providerById.get(providerId);
-    if (provider) {
-      return hasProviderSecretInKeyring(provider);
-    }
-    return readProviderKeyFromKeyring(providerId) !== undefined;
-  });
 }
 
 export async function saveApiKeyForProvider(providerId: string, apiKey: string): Promise<void> {

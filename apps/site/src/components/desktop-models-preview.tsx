@@ -27,7 +27,6 @@ import type { DesktopModelProvider } from "@/types/spirit-desktop";
 type PreviewModelItem = {
   name: string;
   apiBase: string;
-  keyConfigured?: boolean;
 };
 
 type ProviderRow = {
@@ -56,12 +55,10 @@ const PREVIEW_MODELS: PreviewModelItem[] = [
   {
     name: "GPT 5.5",
     apiBase: "https://api.openai.com/v1",
-    keyConfigured: true,
   },
   {
     name: "DeepSeek V4 Pro",
     apiBase: "https://api.deepseek.com/v1",
-    keyConfigured: true,
   },
 ];
 
@@ -366,11 +363,6 @@ export function DesktopModelsPreview({
                   {isActive ? (
                     <Badge variant="secondary" className="text-muted-foreground">
                       {messages.desktop.models.current}
-                    </Badge>
-                  ) : null}
-                  {model.keyConfigured ? (
-                    <Badge variant="secondary" className="text-muted-foreground">
-                      {messages.desktop.models.savedKey}
                     </Badge>
                   ) : null}
                 </div>

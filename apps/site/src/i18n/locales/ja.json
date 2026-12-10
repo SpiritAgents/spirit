@@ -92,7 +92,6 @@
       "customProvider": "カスタム",
       "heading": "モデル",
       "connectProvider": "プロバイダーを接続",
-      "savedKey": "キーを保存しました",
       "cannotDeleteCurrent": "現在のモデルは削除できません",
       "deleteAction": "削除",
       "deleteDialogTitle": "「{{modelName}}」を削除しますか？",

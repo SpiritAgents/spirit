@@ -433,7 +433,6 @@ import {
 } from "@spiritagent/sessions/lib/context-usage";
 import {
   loadHostMetadata,
-  modelSecretKeyPresence,
   createDesktopExtensionStateStore,
   loadConfig,
   saveConfig,
@@ -850,7 +849,6 @@ export class DesktopHostService {
   private initialized = false;
   private lastRuntimeError = "";
   private activeApiKeyConfigured = false;
-  private modelKeyPresence: Record<string, boolean> = {};
   private readonly providerModelProfilesByRef = new Map<
     string,
     { contextLength?: number; capabilities?: readonly string[] }
@@ -1037,7 +1035,6 @@ export class DesktopHostService {
       isRuntimeBusy: () => this.runtime?.isBusy() === true,
       refreshRuntime: () => this.refreshRuntime(),
       refreshActiveModelTransportConfig: () => this.refreshActiveModelTransportConfig(),
-      refreshModelKeyPresence: () => this.refreshModelKeyPresence(),
       flushDeferredRuntimeRefreshIfIdle: () => this.flushDeferredRuntimeRefreshIfIdle(),
       persistCurrentSessionIfNeeded: () => this.persistCurrentSessionIfNeeded(),
       clearActiveContextUsage: () => this.clearActiveBundleContextUsage(),
@@ -1925,7 +1922,6 @@ export class DesktopHostService {
       const nextConfig = await loadConfig();
       state.config = nextConfig;
       this.invalidateProviderProfileCache();
-      await this.refreshModelKeyPresence();
       const activeModelChanged = !modelRefsEqual(prevActiveModel, nextConfig.activeModel);
       if (activeModelChanged) {
         this.clearActiveBundleContextUsage();
@@ -5225,15 +5221,6 @@ export class DesktopHostService {
     this.lastRuntimeError = "";
   }
 
-  private async refreshModelKeyPresence(): Promise<void> {
-    const state = this.state;
-    if (!state) {
-      this.modelKeyPresence = {};
-      return;
-    }
-    this.modelKeyPresence = await modelSecretKeyPresence(state.config);
-  }
-
   private clearActiveBundleContextUsage(): void {
     const bundle = this.sessionRegistry.getActive();
     if (!bundle) {
@@ -5474,7 +5461,6 @@ export class DesktopHostService {
       dreamCollectorStatus: this.dreamCollectorStatus,
       runtimeReady: activeRuntime !== undefined || activeBundle.activeSession?.kind === "ephemeral",
       runtimeError: this.lastRuntimeError,
-      modelKeyPresence: this.modelKeyPresence,
       activeApiKeyConfigured: this.activeApiKeyConfigured,
       mcpStatus:
         this.activeBundle().toolExecutor?.mcpStatusSnapshot() ??

@@ -1728,8 +1728,6 @@ export interface ModelProfileSnapshot {
   imageApi?: string;
   /** Declared video API shape name from the provider entry (`videoApi`); feeds generation sub-configs. */
   videoApi?: string;
-  /** Host snapshot: whether this model's provider entry has credentials in the system keychain (excludes environment variables). */
-  keyConfigured?: boolean;
 }
 
 export interface DiscoverySummary {

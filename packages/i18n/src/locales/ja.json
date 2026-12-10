@@ -215,7 +215,6 @@
     "connectNamedProviderTitle": "{{provider}}に接続",
     "modelsEmpty": "モデルなし",
     "modelsEmptyDescription": "プロバイダーを接続してモデルを使用します。",
-    "keySaved": "キーを保存しました",
     "disconnectProvider": "接続を解除",
     "modelDetailPricingInput": "入力: {{value}} / M トークン",
     "modelDetailPricingOutput": "出力: {{value}} / M トークン",

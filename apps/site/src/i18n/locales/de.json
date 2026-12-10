@@ -92,7 +92,6 @@
       "customProvider": "Benutzerdefiniert",
       "heading": "Modelle",
       "connectProvider": "Anbieter verbinden",
-      "savedKey": "Schlüssel gespeichert",
       "cannotDeleteCurrent": "Das aktuelle Modell kann nicht gelöscht werden",
       "deleteAction": "Löschen",
       "deleteDialogTitle": "„{{modelName}}“ löschen?",

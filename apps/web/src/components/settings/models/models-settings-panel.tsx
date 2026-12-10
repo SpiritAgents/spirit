@@ -112,7 +112,6 @@ type ProviderCardItem = {
   unavailableDetail?: string;
   contribution?: ProviderContributionSummaryDto;
   models: SettingsModelProfile[];
-  hasKey: boolean;
 };
 
 function modelHasSettingsHoverDetail(
@@ -209,20 +208,13 @@ export function ModelsSettingsPanel({
     [providerCatalog],
   );
 
-  const allModels = useMemo<SettingsModelProfile[]>(() => {
-    const keyPresence = new Map(
-      (snapshot?.config.models ?? []).map((model) => [
-        modelRefKey(model.ref),
-        Boolean(model.keyConfigured),
-      ]),
-    );
-    return buildNeutralPickerModels(providerInstances, snapshot?.config.models, {
-      includeUnavailable: true,
-    }).map((model) => ({
-      ...model,
-      keyConfigured: keyPresence.get(modelRefKey(model.ref)) ?? false,
-    }));
-  }, [providerInstances, snapshot?.config.models]);
+  const allModels = useMemo<SettingsModelProfile[]>(
+    () =>
+      buildNeutralPickerModels(providerInstances, snapshot?.config.models, {
+        includeUnavailable: true,
+      }),
+    [providerInstances, snapshot?.config.models],
+  );
 
   const providerCards = useMemo<ProviderCardItem[]>(() => {
     if (providerInstances.length > 0) {
@@ -244,7 +236,6 @@ export function ModelsSettingsPanel({
           ...(instance.unavailableDetail ? { unavailableDetail: instance.unavailableDetail } : {}),
           ...(contribution ? { contribution } : {}),
           models: instanceModels,
-          hasKey: instanceModels.some((model) => model.keyConfigured),
         };
       });
     }
@@ -262,7 +253,6 @@ export function ModelsSettingsPanel({
         status: "ready",
         ...(contribution ? { contribution } : {}),
         models: entryModels,
-        hasKey: entryModels.some((model) => model.keyConfigured),
       };
     });
   }, [
@@ -690,10 +680,6 @@ export function ModelsSettingsPanel({
                       >
                         <AlertTriangle className="size-3" aria-hidden strokeWidth={1.75} />
                         {t("settings.providerUnavailable")}
-                      </Badge>
-                    ) : card.hasKey ? (
-                      <Badge variant="secondary" className="text-muted-foreground shrink-0">
-                        {t("settings.keySaved")}
                       </Badge>
                     ) : null}
                   </div>

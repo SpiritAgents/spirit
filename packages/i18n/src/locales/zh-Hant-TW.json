@@ -215,7 +215,6 @@
     "connectNamedProviderTitle": "連接{{provider}}",
     "modelsEmpty": "無模型",
     "modelsEmptyDescription": "連接提供商以使用模型。",
-    "keySaved": "金鑰已儲存",
     "disconnectProvider": "中斷連接",
     "modelDetailPricingInput": "輸入：{{value}} / M tokens",
     "modelDetailPricingOutput": "輸出：{{value}} / M tokens",

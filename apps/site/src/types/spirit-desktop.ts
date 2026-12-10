@@ -55,7 +55,6 @@ export interface ModelProfileSnapshot {
   providerId: string;
   ref: { providerId: string; name: string };
   transportKind?: DesktopTransportKind;
-  keyConfigured?: boolean;
   reasoningEffort?: DesktopModelReasoningEffort;
   supportedReasoningEfforts?: DesktopModelReasoningEffort[];
   effortSemantics?: "output";

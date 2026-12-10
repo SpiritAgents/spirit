@@ -221,7 +221,6 @@
     "connectNamedProviderTitle": "Подключить {{provider}}",
     "modelsEmpty": "Нет моделей",
     "modelsEmptyDescription": "Подключите провайдера, чтобы использовать модели.",
-    "keySaved": "Ключ сохранён",
     "disconnectProvider": "Отключить",
     "modelDetailPricingInput": "Ввод: {{value}} / M токенов",
     "modelDetailPricingOutput": "Вывод: {{value}} / M токенов",

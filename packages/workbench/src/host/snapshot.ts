@@ -15,7 +15,7 @@ import type {
   DesktopSnapshot,
   McpStatusSnapshot,
 } from "@spiritagent/api/types";
-import { modelRefKey, type ProviderEntry } from "@spiritagent/config";
+import type { ProviderEntry } from "@spiritagent/config";
 
 import { flattenProviders } from "@spiritagent/sessions/host/model-config-access";
 import {
@@ -58,7 +58,6 @@ export interface BuildDesktopSnapshotInput {
   dreamCollectorStatus: DesktopDreamCollectorSnapshot;
   runtimeReady: boolean;
   runtimeError?: string;
-  modelKeyPresence: Record<string, boolean>;
   activeApiKeyConfigured: boolean;
   mcpStatus: McpStatusSnapshot;
   mcpServers: DesktopMcpServerListItem[];
@@ -116,10 +115,7 @@ export function buildDesktopSnapshot(input: BuildDesktopSnapshotInput): DesktopS
     ...(input.runtimeError ? { runtimeError: input.runtimeError } : {}),
     config: {
       providers: snapshotProviders(input.config),
-      models: flattenedModels.map((model) => ({
-        ...model,
-        keyConfigured: input.modelKeyPresence[modelRefKey(model.ref)] ?? false,
-      })),
+      models: flattenedModels,
       activeModel: input.config.activeModel,
       ...(input.config.imageGenerationModel
         ? { imageGenerationModel: input.config.imageGenerationModel }

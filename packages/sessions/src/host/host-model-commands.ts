@@ -54,7 +54,6 @@ export interface HostModelCommandContext {
   isRuntimeBusy(): boolean;
   refreshRuntime(): Promise<void>;
   refreshActiveModelTransportConfig(): Promise<void>;
-  refreshModelKeyPresence(): Promise<void>;
   flushDeferredRuntimeRefreshIfIdle(): Promise<void>;
   persistCurrentSessionIfNeeded(): Promise<void>;
   clearActiveContextUsage(): void;

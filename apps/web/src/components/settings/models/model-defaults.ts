@@ -14,9 +14,7 @@ export type ManualModelCapability = Exclude<DesktopModelCapability, "document">;
 
 export const defaultCustomModelCapabilities: ManualModelCapability[] = ["languageModel", "image"];
 
-export type SettingsModelProfile = ModelPickerModelProfile & {
-  keyConfigured?: boolean;
-};
+export type SettingsModelProfile = ModelPickerModelProfile;
 
 export type ModelDefaultAssignments = {
   activeModel: boolean;

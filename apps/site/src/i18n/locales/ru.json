@@ -89,7 +89,6 @@
       "customProvider": "Пользовательский",
       "heading": "Модели",
       "connectProvider": "Подключить провайдера",
-      "savedKey": "Ключ сохранён",
       "cannotDeleteCurrent": "Нельзя удалить текущую модель",
       "deleteAction": "Удалить",
       "deleteDialogTitle": "Удалить «{{modelName}}»?",

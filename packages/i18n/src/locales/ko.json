@@ -215,7 +215,6 @@
     "connectNamedProviderTitle": "{{provider}} 연결",
     "modelsEmpty": "모델 없음",
     "modelsEmptyDescription": "모델을 사용하려면 공급자를 연결하세요.",
-    "keySaved": "키 저장됨",
     "disconnectProvider": "연결 해제",
     "modelDetailPricingInput": "입력: {{value}} / 백만 토큰",
     "modelDetailPricingOutput": "출력: {{value}} / 백만 토큰",

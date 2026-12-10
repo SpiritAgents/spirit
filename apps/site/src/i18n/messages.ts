@@ -74,7 +74,6 @@ type DesktopModelsCopy = {
   heading: string;
   connectProvider: string;
   current: string;
-  savedKey: string;
   cannotDeleteCurrent: string;
   deleteAction: string;
   deleteDialogTitle(modelName: string): string;
