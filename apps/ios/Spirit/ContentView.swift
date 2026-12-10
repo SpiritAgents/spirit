@@ -21,7 +21,7 @@ struct ContentView: View {
             }
             .fullScreenCover(isPresented: $isShowingPairing) {
                 PairingView(
-                    onSkip: {
+                    onCompletePairing: { _ in
                         allowPairingTransition = true
                         isShowingPairing = false
                     }

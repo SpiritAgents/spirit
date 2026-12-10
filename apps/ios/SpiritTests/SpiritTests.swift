@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import SpiritCore
 import SwiftUI
@@ -26,8 +27,21 @@ func appStringsLocalizedForAllSupportedLocales() throws {
         "common.ok",
         "common.save",
         "common.search",
+        "pairing.camera_permission.message",
+        "pairing.camera_permission.open_settings",
+        "pairing.camera_permission.title",
+        "pairing.continue",
+        "pairing.instructions.cli_intro",
+        "pairing.instructions.client_cli",
+        "pairing.instructions.client_desktop",
+        "pairing.instructions.client_picker",
+        "pairing.instructions.desktop_intro",
+        "pairing.instructions.desktop_pair",
+        "pairing.instructions.desktop_remote_control",
+        "pairing.instructions.title",
         "pairing.scan_pairing_code",
-        "pairing.skip",
+        "pairing.scanner.hint",
+        "pairing.scanner.invalid_code",
         "conversation.toggle_sidebar",
         "conversation.thinking_active",
         "conversation.thinking_idle",
@@ -1200,7 +1214,6 @@ func conversationThreadHeaderInfoResolution() throws {
     )
 }
 
-
 @Test("DeviceStore tracks single-device selection, switches active device, and ignores unknown IDs")
 @MainActor
 func deviceStoreSelectionAndFallback() {
@@ -1217,4 +1230,40 @@ func deviceStoreSelectionAndFallback() {
 
     store.selectDevice(UUID())
     #expect(store.selectedDevice == beta)
+}
+
+@Test("SpiritPairingCodeParser validates real Spirit Remote Control pairing URLs and rejects malformed payloads")
+func spiritPairingCodeParserValidation() {
+    let validToken = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef0123456789_"
+    #expect(validToken.count == 43)
+
+    let httpLocal = SpiritPairingCodeParser.parse("http://127.0.0.1:7788/?token=\(validToken)")
+    #expect(httpLocal?.origin.absoluteString == "http://127.0.0.1:7788/")
+    #expect(httpLocal?.token == validToken)
+
+    let httpsHost = SpiritPairingCodeParser.parse("  HTTPS://host.example.test/?token=\(validToken)\n")
+    #expect(httpsHost?.origin.absoluteString == "https://host.example.test/")
+    #expect(httpsHost?.token == validToken)
+
+    let noTrailingSlash = SpiritPairingCodeParser.parse("https://host.example.test?token=\(validToken)")
+    #expect(noTrailingSlash?.origin.absoluteString == "https://host.example.test/")
+
+    // Reject wrong lengths, invalid base64url chars, non-root paths, extra params, fragments, or credentials
+    #expect(SpiritPairingCodeParser.parse("http://127.0.0.1:7788/?token=short") == nil)
+    #expect(SpiritPairingCodeParser.parse("http://127.0.0.1:7788/?token=\(validToken)x") == nil)
+    #expect(SpiritPairingCodeParser.parse("http://127.0.0.1:7788/?token=\(String(repeating: "+", count: 43))") == nil)
+    #expect(SpiritPairingCodeParser.parse("http://127.0.0.1:7788/api?token=\(validToken)") == nil)
+    #expect(SpiritPairingCodeParser.parse("http://127.0.0.1:7788/?token=\(validToken)&extra=1") == nil)
+    #expect(SpiritPairingCodeParser.parse("http://127.0.0.1:7788/?token=\(validToken)#frag") == nil)
+    #expect(SpiritPairingCodeParser.parse("http://user:pass@127.0.0.1:7788/?token=\(validToken)") == nil)
+    #expect(SpiritPairingCodeParser.parse("ftp://127.0.0.1:7788/?token=\(validToken)") == nil)
+    #expect(SpiritPairingCodeParser.parse("not a url") == nil)
+}
+
+@Test("CameraPermissionGateState maps AVAuthorizationStatus directly without transient mismatch")
+func cameraPermissionGateStateMapping() {
+    #expect(CameraPermissionGateState.initial(for: .authorized) == .scanning)
+    #expect(CameraPermissionGateState.initial(for: .notDetermined) == .requestingPermission)
+    #expect(CameraPermissionGateState.initial(for: .denied) == .permissionDenied)
+    #expect(CameraPermissionGateState.initial(for: .restricted) == .permissionDenied)
 }
