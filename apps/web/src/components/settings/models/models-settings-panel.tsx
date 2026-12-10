@@ -667,7 +667,10 @@ export function ModelsSettingsPanel({
                     ) : null}
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
-                    {card.status === "ready" && card.contribution?.models.manual ? (
+                    {card.status === "ready" &&
+                    card.contribution?.models.manual &&
+                    (!card.contribution.models.catalog ||
+                      !card.models.some((model) => model.profileSource === "catalog")) ? (
                       <Button
                         type="button"
                         variant="secondary"

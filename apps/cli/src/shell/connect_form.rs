@@ -26,9 +26,9 @@ use crate::{
 pub(crate) struct ModelAddFormPlan<'a> {
     pub effective_values: Map<String, Value>,
     pub visible_fields: Vec<&'a ConnectFormField>,
-    pub has_mode_choice: bool,
     pub bulk: bool,
     pub manual_single: bool,
+    pub supports_manual: bool,
     pub has_authorization: bool,
 }
 
@@ -36,7 +36,6 @@ impl<'a> ModelAddFormPlan<'a> {
     pub(crate) fn resolve(
         contribution: &'a ProviderContributionSummary,
         stored_values: &HashMap<String, Value>,
-        add_mode_bulk: bool,
     ) -> Self {
         let mut effective_values = Map::new();
         let mut visible_fields = Vec::new();
@@ -58,21 +57,17 @@ impl<'a> ModelAddFormPlan<'a> {
             visible_fields.push(field);
         }
 
-        let has_mode_choice = contribution.models.catalog && contribution.models.manual;
-        let bulk = if has_mode_choice {
-            add_mode_bulk
-        } else {
-            contribution.models.catalog
-        };
-        let manual_single = !bulk;
+        let bulk = contribution.models.catalog;
+        let supports_manual = contribution.models.manual;
+        let manual_single = !bulk && supports_manual;
         let has_authorization = contribution.authorization.is_some();
 
         Self {
             effective_values,
             visible_fields,
-            has_mode_choice,
             bulk,
             manual_single,
+            supports_manual,
             has_authorization,
         }
     }
@@ -85,11 +80,20 @@ pub(crate) struct ParsedModelAddForm {
     pub provider_id: String,
     pub display_name: String,
     pub has_authorization: bool,
-    pub supports_catalog: bool,
+    pub supports_manual: bool,
     pub bulk: bool,
     pub config: Map<String, Value>,
     pub credentials: BTreeMap<String, String>,
     pub model_name: Option<String>,
+    pub context_length: Option<u64>,
+}
+
+/// Parsed payload from the follow-up manual model form (`ModelAddManual`) opened when a
+/// hybrid provider's catalog refresh fails or returns no models.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ParsedManualModelAdd {
+    pub instance_id: String,
+    pub model_name: String,
     pub context_length: Option<u64>,
 }
 
@@ -190,9 +194,9 @@ fn initial_values_for_contribution(
 }
 
 pub(crate) fn new_model_add_form(catalog: Vec<ProviderContributionSummary>) -> BottomFormView {
-    let (initial_values, initial_bulk) = catalog
+    let initial_values = catalog
         .first()
-        .map(|first| (initial_values_for_contribution(first), first.models.catalog))
+        .map(initial_values_for_contribution)
         .unwrap_or_default();
 
     let mut form = BottomFormView {
@@ -200,7 +204,6 @@ pub(crate) fn new_model_add_form(catalog: Vec<ProviderContributionSummary>) -> B
             catalog,
             provider_index: 0,
             values: initial_values,
-            add_mode_bulk: initial_bulk,
             manual_model_name: String::new(),
             manual_context_length: String::new(),
             bindings: Vec::new(),
@@ -215,12 +218,38 @@ pub(crate) fn new_model_add_form(catalog: Vec<ProviderContributionSummary>) -> B
     form
 }
 
+pub(crate) fn new_manual_model_add_form(
+    instance_id: String,
+    provider_display_name: &str,
+) -> BottomFormView {
+    BottomFormView {
+        kind: BottomFormKind::ModelAddManual { instance_id },
+        title: format!("{} · {}", t!("form.model.title"), provider_display_name),
+        fields: vec![
+            build_text_field(
+                t!("form.model.field.model_name.label").into_owned(),
+                String::new(),
+                t!("form.model.field.model_name.placeholder").into_owned(),
+                String::new(),
+            ),
+            build_text_field(
+                t!("form.model.field.context_length.label").into_owned(),
+                t!("form.model.field.context_length.help").into_owned(),
+                t!("form.model.field.context_length.placeholder").into_owned(),
+                String::new(),
+            ),
+        ],
+        selected_field: 0,
+        scroll_offset: 0,
+        footer_hint: t!("form.model.footer_hint").into_owned(),
+    }
+}
+
 fn capture_current_editors_into_state(form: &mut BottomFormView) -> bool {
     let BottomFormKind::ModelAdd {
         catalog,
         provider_index,
         values,
-        add_mode_bulk,
         manual_model_name,
         manual_context_length,
         bindings,
@@ -242,11 +271,6 @@ fn capture_current_editors_into_state(form: &mut BottomFormView) -> bool {
                         *provider_index = clamped;
                         provider_changed = true;
                     }
-                }
-            }
-            ModelAddFieldBinding::AddMode => {
-                if let BottomFormFieldEditorView::Choice { selected, .. } = &field.editor {
-                    *add_mode_bulk = *selected == 1;
                 }
             }
             ModelAddFieldBinding::ConnectField { key, kind, .. } => {
@@ -291,7 +315,6 @@ fn capture_current_editors_into_state(form: &mut BottomFormView) -> bool {
 
     if provider_changed && let Some(contribution) = catalog.get(*provider_index) {
         *values = initial_values_for_contribution(contribution);
-        *add_mode_bulk = contribution.models.catalog;
     }
 
     provider_changed
@@ -305,7 +328,6 @@ fn rebuild_model_add_fields(
         catalog,
         provider_index,
         values,
-        add_mode_bulk,
         manual_model_name,
         manual_context_length,
         bindings,
@@ -330,7 +352,7 @@ fn rebuild_model_add_fields(
     let clamped_provider = (*provider_index).min(catalog.len() - 1);
     *provider_index = clamped_provider;
     let contribution = &catalog[clamped_provider];
-    let plan = ModelAddFormPlan::resolve(contribution, values, *add_mode_bulk);
+    let plan = ModelAddFormPlan::resolve(contribution, values);
 
     let mut next_fields = Vec::new();
     let mut next_bindings = Vec::new();
@@ -348,21 +370,7 @@ fn rebuild_model_add_fields(
     ));
     next_bindings.push(ModelAddFieldBinding::ProviderSelect);
 
-    // 2. Optional add mode choice when contribution supports both catalog and manual models
-    if plan.has_mode_choice {
-        next_fields.push(build_choice_field(
-            t!("form.model.field.mode.label").into_owned(),
-            String::new(),
-            vec![
-                t!("form.model.mode.single").into_owned(),
-                t!("form.model.mode.bulk").into_owned(),
-            ],
-            usize::from(plan.bulk),
-        ));
-        next_bindings.push(ModelAddFieldBinding::AddMode);
-    }
-
-    // 3. Headless authorization notice when the contribution declares `authorization`
+    // 2. Headless authorization notice when the contribution declares `authorization`
     if plan.has_authorization {
         next_fields.push(BottomFormFieldView {
             label: String::new(),
@@ -374,7 +382,7 @@ fn rebuild_model_add_fields(
         next_bindings.push(ModelAddFieldBinding::AuthNotice);
     }
 
-    // 4. Dynamic connectForm fields filtered by `visibleWhen`
+    // 3. Dynamic connectForm fields filtered by `visibleWhen`
     for field in &plan.visible_fields {
         let help = format_field_help(field);
         let placeholder = field.placeholder.clone().unwrap_or_default();
@@ -426,7 +434,7 @@ fn rebuild_model_add_fields(
         });
     }
 
-    // 5. Manual model name + context length when adding a single manual model
+    // 4. Manual model name + context length for manual-only providers
     if plan.manual_single {
         next_fields.push(build_text_field(
             t!("form.model.field.model_name.label").into_owned(),
@@ -505,10 +513,9 @@ pub(crate) fn sync_model_add_text_edit(form: &mut BottomFormView) {
             catalog,
             provider_index,
             values,
-            add_mode_bulk,
             ..
         } => catalog.get(*provider_index).is_some_and(|contribution| {
-            let plan = ModelAddFormPlan::resolve(contribution, values, *add_mode_bulk);
+            let plan = ModelAddFormPlan::resolve(contribution, values);
             let next_keys = plan
                 .visible_fields
                 .iter()
@@ -552,6 +559,17 @@ pub(crate) fn model_add_selected_field_preserves_newline(form: &BottomFormView) 
     )
 }
 
+fn parse_manual_model_name(raw: &str) -> Result<String, String> {
+    let name = raw.trim().to_string();
+    if name.is_empty() {
+        return Err(t!("form.model.validation.name_empty").into_owned());
+    }
+    if name.chars().any(char::is_whitespace) {
+        return Err(t!("form.model.validation.name_whitespace").into_owned());
+    }
+    Ok(name)
+}
+
 fn parse_context_length(raw: &str) -> Result<Option<u64>, String> {
     let raw = raw.trim();
     if raw.is_empty() {
@@ -592,7 +610,6 @@ pub(crate) fn parse_model_add_connection(
         catalog,
         provider_index,
         values,
-        add_mode_bulk,
         manual_model_name,
         manual_context_length,
         ..
@@ -605,7 +622,7 @@ pub(crate) fn parse_model_add_connection(
         return Err(t!("form.model.validation.provider_invalid").into_owned());
     };
 
-    let plan = ModelAddFormPlan::resolve(contribution, values, *add_mode_bulk);
+    let plan = ModelAddFormPlan::resolve(contribution, values);
     let mut config = Map::new();
     let mut credentials = BTreeMap::new();
 
@@ -705,14 +722,7 @@ pub(crate) fn parse_model_add_connection(
     }
 
     let model_name = if plan.manual_single {
-        let name = manual_model_name.trim().to_string();
-        if name.is_empty() {
-            return Err(t!("form.model.validation.name_empty").into_owned());
-        }
-        if name.chars().any(char::is_whitespace) {
-            return Err(t!("form.model.validation.name_whitespace").into_owned());
-        }
-        Some(name)
+        Some(parse_manual_model_name(manual_model_name)?)
     } else {
         None
     };
@@ -728,10 +738,35 @@ pub(crate) fn parse_model_add_connection(
         provider_id: contribution.provider_id.clone(),
         display_name: contribution.display_name.clone(),
         has_authorization: plan.has_authorization,
-        supports_catalog: contribution.models.catalog,
+        supports_manual: plan.supports_manual,
         bulk: plan.bulk,
         config,
         credentials,
+        model_name,
+        context_length,
+    })
+}
+
+pub(crate) fn parse_manual_model_add(
+    form: &BottomFormView,
+) -> std::result::Result<ParsedManualModelAdd, String> {
+    let BottomFormKind::ModelAddManual { instance_id } = &form.kind else {
+        return Err(t!("form.model.validation.invalid_form_kind").into_owned());
+    };
+    let raw_name = match form.fields.first().map(|f| &f.editor) {
+        Some(BottomFormFieldEditorView::Text { value, .. }) => value.as_str(),
+        _ => "",
+    };
+    let raw_ctx = match form.fields.get(1).map(|f| &f.editor) {
+        Some(BottomFormFieldEditorView::Text { value, .. }) => value.as_str(),
+        _ => "",
+    };
+
+    let model_name = parse_manual_model_name(raw_name)?;
+    let context_length = parse_context_length(raw_ctx)?;
+
+    Ok(ParsedManualModelAdd {
+        instance_id: instance_id.clone(),
         model_name,
         context_length,
     })
@@ -1207,7 +1242,7 @@ mod tests {
 
         let mut stored = HashMap::new();
         stored.insert("billingPlan".to_string(), json!("standard"));
-        let standard_plan = ModelAddFormPlan::resolve(&chained, &stored, true);
+        let standard_plan = ModelAddFormPlan::resolve(&chained, &stored);
         let standard_keys = standard_plan
             .visible_fields
             .iter()
@@ -1218,7 +1253,7 @@ mod tests {
         stored.insert("billingPlan".to_string(), json!("token-plan"));
         stored.insert("site".to_string(), json!("cn-beijing"));
         stored.insert("workspaceId".to_string(), json!("ws-123"));
-        let token_plan = ModelAddFormPlan::resolve(&chained, &stored, true);
+        let token_plan = ModelAddFormPlan::resolve(&chained, &stored);
         let token_keys = token_plan
             .visible_fields
             .iter()
@@ -1237,5 +1272,95 @@ mod tests {
         assert_eq!(parsed.config.get("billingPlan"), Some(&json!("token-plan")));
         assert!(!parsed.config.contains_key("site"));
         assert!(!parsed.config.contains_key("workspaceId"));
+    }
+
+    #[test]
+    fn hybrid_provider_omits_add_mode_and_manual_fields_from_connect_form() {
+        rust_i18n::set_locale("en-US");
+        let hybrid = ProviderContributionSummary {
+            extension_id: "built-in/sample-hybrid".to_string(),
+            provider_id: "sample-hybrid".to_string(),
+            display_name: "Sample Hybrid".to_string(),
+            default_display_name: "Sample Hybrid".to_string(),
+            icon_data_url: None,
+            icon_monochrome: false,
+            featured: false,
+            capabilities: vec!["chat".to_string(), "catalog".to_string()],
+            models: ProviderModelsSupport {
+                catalog: true,
+                manual: true,
+            },
+            credential_slots: Vec::new(),
+            config_schema: None,
+            connect_form: ConnectFormDefinition {
+                fields: vec![ConnectFormField {
+                    key: "region".to_string(),
+                    kind: ConnectFormFieldKind::String,
+                    target: ConnectFormFieldTarget::Config,
+                    label: "Region".to_string(),
+                    description: None,
+                    placeholder: None,
+                    required: true,
+                    default: Some(json!("us-east-1")),
+                    options: Vec::new(),
+                    help_url: None,
+                    visible_when: None,
+                    env_hint: None,
+                }],
+            },
+            authorization: None,
+            setup_view: None,
+            catalog_ttl_ms: None,
+        };
+
+        let form = new_model_add_form(vec![hybrid]);
+        let labels = field_labels(&form);
+        assert_eq!(
+            labels,
+            vec![
+                t!("form.model.field.provider.label").into_owned(),
+                "Region".to_string(),
+            ]
+        );
+        assert!(!labels.contains(&t!("form.model.field.mode.label").into_owned()));
+        assert!(!labels.contains(&t!("form.model.field.model_name.label").into_owned()));
+
+        let parsed = parse_model_add_connection(&form).expect("parse hybrid provider");
+        assert!(parsed.bulk);
+        assert!(parsed.supports_manual);
+        assert_eq!(parsed.model_name, None);
+        assert_eq!(parsed.context_length, None);
+        assert_eq!(parsed.config.get("region"), Some(&json!("us-east-1")));
+    }
+
+    #[test]
+    fn manual_model_add_followup_form_parses_and_validates() {
+        rust_i18n::set_locale("en-US");
+        let mut form = new_manual_model_add_form("sample-hybrid".to_string(), "Sample Hybrid");
+        assert_eq!(
+            field_labels(&form),
+            vec![
+                t!("form.model.field.model_name.label").into_owned(),
+                t!("form.model.field.context_length.label").into_owned(),
+            ]
+        );
+
+        let empty_err = parse_manual_model_add(&form).expect_err("empty model name fails");
+        assert!(empty_err.contains("empty"), "got: {empty_err}");
+
+        form.selected_field = 0;
+        insert_text(&mut form, "hybrid-model-1");
+        form.selected_field = 1;
+        insert_text(&mut form, "131072");
+
+        let parsed = parse_manual_model_add(&form).expect("parse follow-up manual model");
+        assert_eq!(
+            parsed,
+            ParsedManualModelAdd {
+                instance_id: "sample-hybrid".to_string(),
+                model_name: "hybrid-model-1".to_string(),
+                context_length: Some(131072),
+            }
+        );
     }
 }

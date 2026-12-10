@@ -112,7 +112,6 @@ pub struct McpPromptArgumentBinding {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ModelAddFieldBinding {
     ProviderSelect,
-    AddMode,
     ConnectField {
         key: String,
         kind: ConnectFormFieldKind,
@@ -130,10 +129,12 @@ pub enum BottomFormKind {
         catalog: Vec<ProviderContributionSummary>,
         provider_index: usize,
         values: HashMap<String, serde_json::Value>,
-        add_mode_bulk: bool,
         manual_model_name: String,
         manual_context_length: String,
         bindings: Vec<ModelAddFieldBinding>,
+    },
+    ModelAddManual {
+        instance_id: String,
     },
     ProviderAuth {
         session_id: String,

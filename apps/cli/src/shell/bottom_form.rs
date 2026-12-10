@@ -286,10 +286,10 @@ pub(crate) fn new_hook_add_form(workspace_scope_available: bool) -> BottomFormVi
 }
 
 pub(crate) use super::connect_form::{
-    ParsedModelAddForm, model_add_form_enter_toggles_checkbox,
-    model_add_selected_field_preserves_newline, new_model_add_form, new_provider_auth_form,
-    parse_model_add_connection, provider_auth_form_apply_step, sync_model_add_form_fields,
-    sync_model_add_text_edit,
+    ParsedManualModelAdd, ParsedModelAddForm, model_add_form_enter_toggles_checkbox,
+    model_add_selected_field_preserves_newline, new_manual_model_add_form, new_model_add_form,
+    new_provider_auth_form, parse_manual_model_add, parse_model_add_connection,
+    provider_auth_form_apply_step, sync_model_add_form_fields, sync_model_add_text_edit,
 };
 
 pub(crate) fn new_rules_form(entries: &[RuleEntry]) -> BottomFormView {
@@ -1230,6 +1230,7 @@ fn normalize_inserted_text(form: &BottomFormView, text: &str) -> String {
         | BottomFormKind::AskQuestions { .. }
         | BottomFormKind::WorkspaceCapabilityTrust { .. }
         | BottomFormKind::ModelAdd { .. }
+        | BottomFormKind::ModelAddManual { .. }
         | BottomFormKind::ProviderAuth { .. }
         | BottomFormKind::Rules
         | BottomFormKind::Skills
