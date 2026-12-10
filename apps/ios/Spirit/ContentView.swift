@@ -4,7 +4,11 @@ import SwiftUI
 struct ContentView: View {
     @AppStorage(AppAppearance.storageKey) private var appearanceRawValue = AppAppearance.system.rawValue
 
+    #if DEBUG
+    @State private var isShowingPairing = !ProcessInfo.processInfo.arguments.contains("--skip-pairing")
+    #else
     @State private var isShowingPairing = true
+    #endif
     @State private var allowPairingTransition = false
 
     private var appearance: AppAppearance {
