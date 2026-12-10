@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Testing
 @testable import Spirit
 
@@ -49,6 +50,9 @@ private final class RemoteMockURLProtocol: URLProtocol, @unchecked Sendable {
         request
     }
 
+    private let stateLock = NSLock()
+    private var isStopped = false
+
     override func startLoading() {
         let suiteID = request.value(forHTTPHeaderField: "X-Mock-Suite") ?? ""
         guard let handler = Self.registry.handler(for: suiteID) else {
@@ -56,19 +60,36 @@ private final class RemoteMockURLProtocol: URLProtocol, @unchecked Sendable {
             return
         }
 
-        do {
-            let (response, data) = try handler(request)
-            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-            if !data.isEmpty {
-                client?.urlProtocol(self, didLoad: data)
+        var capturedRequest = request
+        if capturedRequest.httpBody == nil && capturedRequest.httpBodyStream != nil {
+            capturedRequest.httpBody = requestBodyData(capturedRequest)
+        }
+        let immutableRequest = capturedRequest
+
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self else { return }
+            do {
+                let (response, data) = try handler(immutableRequest)
+                guard !self.checkStopped() else { return }
+                self.client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+                if !data.isEmpty {
+                    self.client?.urlProtocol(self, didLoad: data)
+                }
+                self.client?.urlProtocolDidFinishLoading(self)
+            } catch {
+                guard !self.checkStopped() else { return }
+                self.client?.urlProtocol(self, didFailWithError: error)
             }
-            client?.urlProtocolDidFinishLoading(self)
-        } catch {
-            client?.urlProtocol(self, didFailWithError: error)
         }
     }
 
-    override func stopLoading() {}
+    override func stopLoading() {
+        stateLock.withLock { isStopped = true }
+    }
+
+    private func checkStopped() -> Bool {
+        stateLock.withLock { isStopped }
+    }
 }
 
 private func requestBodyData(_ request: URLRequest) -> Data {
@@ -317,12 +338,13 @@ func remoteClientEventStreamParsing() async throws {
     var received: [String] = []
     for try await event in client.openEventStream(origin: origin, token: "tok") {
         switch event {
+        case .connected: received.append("connected")
         case .snapshotInvalidated: received.append("snapshot")
         case .nonSnapshotEvent: received.append("nonSnapshot")
         }
     }
 
-    #expect(received == ["snapshot", "nonSnapshot", "nonSnapshot", "snapshot"])
+    #expect(received == ["connected", "snapshot", "nonSnapshot", "nonSnapshot", "snapshot"])
 }
 
 // MARK: - Credential Store Tests
@@ -375,6 +397,36 @@ func remoteSnapshotMapperCoverage() throws {
             workspaceBinding: "none"
         ) == nil
     )
+    #expect(
+        RemoteSnapshotMapper.workspaceDisplayName(
+            workspaceRoot: #"C:\Users\dev\spirit\"#,
+            userHomeDirectory: #"C:\Users\dev"#,
+            workspaceBinding: "project"
+        ) == "spirit"
+    )
+    #expect(
+        RemoteSnapshotMapper.workspaceDisplayName(
+            workspaceRoot: #"C:\Users\dev\"#,
+            userHomeDirectory: #"C:\Users\dev"#,
+            workspaceBinding: "project"
+        ) == nil
+    )
+
+    // Diagnostics tool mapping ("get_diagnostics")
+    let diagnosticsTool = RemoteSnapshotMapper.mapToolCall(
+        RemoteToolBlockSnapshot(
+            toolCallId: "tc-diag",
+            toolName: "get_diagnostics",
+            phase: "succeeded",
+            headline: "Checked diagnostics",
+            outputExcerpt: "src/app.ts:10: error TS1005"
+        ),
+        messageID: 42
+    )
+    #expect(diagnosticsTool.runningHeadlineKey == "tool.diagnostics_running")
+    #expect(diagnosticsTool.finishedHeadlineKey == "tool.diagnostics_succeeded")
+    #expect(diagnosticsTool.headlineOverride == nil)
+    #expect(diagnosticsTool.body == .diagnostics(output: "src/app.ts:10: error TS1005"))
 
     // 2. Conversation mapping: avoids duplicating live thinking when pending message already has aux.thinking
     let convWithLiveMessageThinking = RemoteConversationSnapshot(
@@ -478,16 +530,52 @@ func remoteSnapshotMapperCoverage() throws {
     let approval = RemoteSnapshotMapper.mapPendingApproval(
         RemotePendingToolApprovalSnapshot(
             requestId: "ap-1",
-            toolName: "shell",
+            toolName: "Run Shell Command",
             prompt: "Run status check",
             shellCommand: "git status",
             hasRememberTarget: true
         )
     )
-    #expect(approval.toolName == "shell")
-    #expect(approval.title == "Run status check")
+    #expect(approval.toolName == "Run Shell Command")
+    #expect(approval.title == "Run Shell Command")
     #expect(approval.body == .shellCommand("git status"))
     #expect(approval.canAlwaysAllow == true)
+
+    let plainTextApproval = RemoteSnapshotMapper.mapPendingApproval(
+        RemotePendingToolApprovalSnapshot(
+            requestId: "ap-2",
+            toolName: "Network Request",
+            prompt: "  Allow accessing local endpoint  ",
+            hookMessage: nil,
+            hasRememberTarget: false
+        )
+    )
+    #expect(plainTextApproval.title == "Network Request")
+    #expect(plainTextApproval.body == .plainText("Allow accessing local endpoint"))
+
+    let hookApproval = RemoteSnapshotMapper.mapPendingApproval(
+        RemotePendingToolApprovalSnapshot(
+            requestId: "ap-3",
+            toolName: "Custom Action",
+            prompt: "Fallback prompt",
+            hookMessage: "Blocked by local hook policy",
+            hasRememberTarget: false
+        )
+    )
+    #expect(hookApproval.title == "Custom Action")
+    #expect(hookApproval.body == .none)
+
+    let emptyToolNameApproval = RemoteSnapshotMapper.mapPendingApproval(
+        RemotePendingToolApprovalSnapshot(
+            requestId: "ap-4",
+            toolName: "   ",
+            prompt: "Confirm operation",
+            hookMessage: nil,
+            hasRememberTarget: false
+        )
+    )
+    #expect(emptyToolNameApproval.title == "Confirm operation")
+    #expect(emptyToolNameApproval.body == .plainText("Confirm operation"))
 
     let questions = RemoteSnapshotMapper.mapPendingQuestions(
         RemotePendingQuestionsSnapshot(
@@ -633,4 +721,868 @@ func remoteHostControllerPairingApprovalAndHealth() async throws {
     await controller.probeAllDevicesHealth()
     #expect(store.selectedDevice?.status == .online)
 }
+
+@Test("RemoteHostController isolates viewing session from Desktop foreground snapshots and syncs turns, approvals, questions, and models")
+@MainActor
+func remoteHostControllerSessionIsolationAndCommands() async throws {
+    let suiteID = UUID().uuidString
+    defer { RemoteMockURLProtocol.unregister(id: suiteID) }
+
+    final class StateBox: @unchecked Sendable {
+        private let lock = NSLock()
+        var polledSessionIDs: [String?] = []
+        var switchedModels: [String] = []
+        var approvalDecisions: [String] = []
+        func recordPoll(_ id: String?) { lock.withLock { polledSessionIDs.append(id) } }
+        func recordModel(_ name: String) { lock.withLock { switchedModels.append(name) } }
+        func recordApproval(_ kind: String) { lock.withLock { approvalDecisions.append(kind) } }
+    }
+    let state = StateBox()
+
+    RemoteMockURLProtocol.register(id: suiteID) { request in
+        let url = try #require(request.url)
+        let rawBody = requestBodyData(request)
+        let body = rawBody.isEmpty ? nil : (try? JSONSerialization.jsonObject(with: rawBody) as? [String: Any])
+        let resp = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+
+        switch url.path {
+        case "/api/bootstrap":
+            return (resp, minimalSnapshotJSON(sessionID: "ios-sess", displayName: "iOS Thread"))
+        case "/api/sessions":
+            return (
+                resp,
+                Data(#"[{"sessionId":"ios-sess","displayName":"iOS Thread","modifiedAtUnixMs":1700000000000,"workspaceRoot":"/Users/dev/project-alpha"}]"#.utf8)
+            )
+        case "/api/providers/instances":
+            return (
+                resp,
+                Data(#"{"instances":[{"id":"prov-a","provider":"alpha","label":"Provider Alpha","enabled":true,"status":"ready","models":[{"name":"core-1"},{"name":"core-2"}]}]}"#.utf8)
+            )
+        case "/api/approval":
+            if let decision = body?["decision"] as? [String: Any], let kind = decision["kind"] as? String {
+                state.recordApproval(kind)
+            }
+            // Simulate server returning Desktop's foreground session instead of iOS's viewed session
+            return (resp, minimalSnapshotJSON(sessionID: "desktop-sess", displayName: "Desktop Thread"))
+        case "/api/sessions/split/model":
+            if let ref = body?["modelRef"] as? [String: Any], let name = ref["name"] as? String {
+                state.recordModel(name)
+            }
+            return (resp, minimalSnapshotJSON(sessionID: "desktop-sess", displayName: "Desktop Thread"))
+        case "/api/poll":
+            let requestedID = body?["sessionId"] as? String
+            state.recordPoll(requestedID)
+            return (resp, minimalSnapshotJSON(sessionID: requestedID ?? "ios-sess", displayName: "iOS Thread"))
+        case "/api/events":
+            let eventResp = HTTPURLResponse(
+                url: url,
+                statusCode: 200,
+                httpVersion: nil,
+                headerFields: ["Content-Type": "application/x-ndjson"]
+            )!
+            return (eventResp, Data("\n".utf8))
+        default:
+            return (resp, minimalSnapshotJSON(sessionID: "ios-sess", displayName: "iOS Thread"))
+        }
+    }
+
+    let session = RemoteMockURLProtocol.makeSession(id: suiteID)
+    let client = SpiritRemoteClient(session: session, streamSession: session)
+    let credentials = InMemoryDeviceCredentialStore()
+    let store = DeviceStore(credentialStore: credentials)
+    let controller = RemoteHostController(
+        client: client,
+        deviceStore: store,
+        approvalPollInterval: .milliseconds(10),
+        reconnectDelay: .seconds(60),
+        busyPollInterval: .milliseconds(50)
+    )
+    defer { controller.disconnectActiveDevice() }
+
+    let token = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef0123456789_"
+    let code = try #require(SpiritPairingCodeParser.parse("http://127.0.0.1:7788/?token=\(token)"))
+    _ = await controller.startPairing(with: code)
+
+    // Wait for initial sessions & inspected provider model catalog hydration
+    for _ in 0..<80 where controller.threadStore.threads.isEmpty || (controller.modelPickerStore.groups.first?.models.count ?? 0) < 2 {
+        try await Task.sleep(for: .milliseconds(25))
+    }
+
+    #expect(controller.viewingSessionID == "ios-sess")
+    #expect(controller.threadStore.threads.count == 1)
+    #expect(controller.modelPickerStore.groups.first?.models.count == 2)
+
+    // Resolving approval must NOT hijack iOS viewingSessionID to desktop-sess, and must poll ios-sess
+    controller.resolveApproval(.alwaysAllow)
+    controller.selectModel(
+        ModelOption(id: "prov-a::core-2", providerID: "prov-a", modelName: "core-2", name: "core-2", providerName: "Provider Alpha")
+    )
+
+    for _ in 0..<80 where state.polledSessionIDs.isEmpty || state.switchedModels.isEmpty || state.approvalDecisions.isEmpty {
+        try await Task.sleep(for: .milliseconds(25))
+    }
+
+    #expect(controller.viewingSessionID == "ios-sess")
+    #expect(state.approvalDecisions == ["allow"])
+    #expect(state.switchedModels == ["core-2"])
+    #expect(state.polledSessionIDs.contains("ios-sess"))
+}
+
+// MARK: - REM-1 Missing Session Recovery Tests
+
+@Test("REM-1: poll mismatch recovers evicted session with a single openSession and never loops")
+@MainActor
+func remoteHostControllerRecoversEvictedSessionWithoutLoop() async throws {
+    let suiteID = UUID().uuidString
+    defer { RemoteMockURLProtocol.unregister(id: suiteID) }
+
+    final class Box: @unchecked Sendable {
+        private let lock = NSLock()
+        var pollCount = 0
+        var openCount = 0
+        var resetCount = 0
+        var reopened = false
+        func recordPoll() -> Bool {
+            lock.withLock {
+                pollCount += 1
+                return reopened
+            }
+        }
+        func recordOpen() {
+            lock.withLock {
+                openCount += 1
+                reopened = true
+            }
+        }
+        func recordReset() { lock.withLock { resetCount += 1 } }
+        func snapshot() -> (poll: Int, open: Int, reset: Int) {
+            lock.withLock { (pollCount, openCount, resetCount) }
+        }
+    }
+    let box = Box()
+
+    RemoteMockURLProtocol.register(id: suiteID) { request in
+        let url = try #require(request.url)
+        let resp = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+        switch url.path {
+        case "/api/bootstrap":
+            return (resp, minimalSnapshotJSON(sessionID: "ios-evicted", displayName: "Evicted Thread"))
+        case "/api/poll":
+            let isReopened = box.recordPoll()
+            if isReopened {
+                return (resp, minimalSnapshotJSON(sessionID: "ios-evicted", displayName: "Evicted Thread"))
+            }
+            return (resp, minimalSnapshotJSON(sessionID: "desktop-fg", displayName: "Desktop Foreground"))
+        case "/api/sessions/open":
+            box.recordOpen()
+            return (resp, minimalSnapshotJSON(sessionID: "ios-evicted", displayName: "Evicted Thread", revision: 2))
+        case "/api/reset":
+            box.recordReset()
+            return (resp, minimalSnapshotJSON(sessionID: "fresh-sess", displayName: "Fresh Thread"))
+        case "/api/sessions":
+            return (resp, Data("[]".utf8))
+        case "/api/providers/instances":
+            return (resp, Data(#"{"instances":[]}"#.utf8))
+        case "/api/events":
+            return (resp, Data("\n".utf8))
+        default:
+            return (resp, minimalSnapshotJSON())
+        }
+    }
+
+    let session = RemoteMockURLProtocol.makeSession(id: suiteID)
+    let client = SpiritRemoteClient(session: session, streamSession: session)
+    let credentials = InMemoryDeviceCredentialStore()
+    let store = DeviceStore(credentialStore: credentials)
+    let controller = RemoteHostController(
+        client: client,
+        deviceStore: store,
+        approvalPollInterval: .milliseconds(10),
+        reconnectDelay: .seconds(60)
+    )
+    defer { controller.disconnectActiveDevice() }
+
+    let token = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef0123456789_"
+    let code = try #require(SpiritPairingCodeParser.parse("http://127.0.0.1:7788/?token=\(token)"))
+    _ = await controller.startPairing(with: code)
+    #expect(controller.viewingSessionID == "ios-evicted")
+
+    await controller.pollCurrentSession()
+    try await Task.sleep(for: .milliseconds(80))
+
+    let counts = box.snapshot()
+    #expect(counts.poll == 1)
+    #expect(counts.open == 1)
+    #expect(counts.reset == 0)
+    #expect(controller.viewingSessionID == "ios-evicted")
+    #expect(controller.latestSnapshot?.conversation.revision == 2)
+}
+
+@Test("REM-1: poll mismatch falls back to startNewThread when session is permanently absent without looping")
+@MainActor
+func remoteHostControllerFallsBackToNewThreadWhenSessionDeleted() async throws {
+    let suiteID = UUID().uuidString
+    defer { RemoteMockURLProtocol.unregister(id: suiteID) }
+
+    final class Box: @unchecked Sendable {
+        private let lock = NSLock()
+        var pollCount = 0
+        var openCount = 0
+        var resetCount = 0
+        func recordPoll() { lock.withLock { pollCount += 1 } }
+        func recordOpen() { lock.withLock { openCount += 1 } }
+        func recordReset() { lock.withLock { resetCount += 1 } }
+        func snapshot() -> (poll: Int, open: Int, reset: Int) {
+            lock.withLock { (pollCount, openCount, resetCount) }
+        }
+    }
+    let box = Box()
+
+    RemoteMockURLProtocol.register(id: suiteID) { request in
+        let url = try #require(request.url)
+        let ok = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+        switch url.path {
+        case "/api/bootstrap":
+            return (ok, minimalSnapshotJSON(sessionID: "deleted-sess", displayName: "Gone Thread"))
+        case "/api/poll":
+            box.recordPoll()
+            return (ok, minimalSnapshotJSON(sessionID: "desktop-fg", displayName: "Desktop Foreground"))
+        case "/api/sessions/open":
+            box.recordOpen()
+            let notFound = HTTPURLResponse(url: url, statusCode: 404, httpVersion: nil, headerFields: nil)!
+            return (notFound, Data(#"{"error":"Session not found"}"#.utf8))
+        case "/api/reset":
+            box.recordReset()
+            return (ok, minimalSnapshotJSON(sessionID: "fresh-sess", displayName: "Fresh Thread"))
+        case "/api/sessions":
+            return (ok, Data("[]".utf8))
+        case "/api/providers/instances":
+            return (ok, Data(#"{"instances":[]}"#.utf8))
+        case "/api/events":
+            return (ok, Data("\n".utf8))
+        default:
+            return (ok, minimalSnapshotJSON())
+        }
+    }
+
+    let session = RemoteMockURLProtocol.makeSession(id: suiteID)
+    let client = SpiritRemoteClient(session: session, streamSession: session)
+    let credentials = InMemoryDeviceCredentialStore()
+    let store = DeviceStore(credentialStore: credentials)
+    let controller = RemoteHostController(
+        client: client,
+        deviceStore: store,
+        approvalPollInterval: .milliseconds(10),
+        reconnectDelay: .seconds(60)
+    )
+    defer { controller.disconnectActiveDevice() }
+
+    let token = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef0123456789_"
+    let code = try #require(SpiritPairingCodeParser.parse("http://127.0.0.1:7788/?token=\(token)"))
+    _ = await controller.startPairing(with: code)
+    #expect(controller.viewingSessionID == "deleted-sess")
+
+    await controller.pollCurrentSession()
+    for _ in 0..<80 where controller.viewingSessionID != "fresh-sess" {
+        try await Task.sleep(for: .milliseconds(20))
+    }
+    try await Task.sleep(for: .milliseconds(80))
+
+    let counts = box.snapshot()
+    #expect(counts.poll == 1)
+    #expect(counts.open == 1)
+    #expect(counts.reset == 1)
+    #expect(controller.viewingSessionID == "fresh-sess")
+}
+
+// MARK: - REM-4 ScenePhase Resume & Connection Lifecycle Tests
+
+@Test("REM-4: background to active resumes event stream and catch-up sync without re-bootstrapping")
+@MainActor
+func remoteHostControllerScenePhaseResumePreservesSession() async throws {
+    let suiteID = UUID().uuidString
+    defer { RemoteMockURLProtocol.unregister(id: suiteID) }
+
+    final class Box: @unchecked Sendable {
+        private let lock = NSLock()
+        var bootstrapCount = 0
+        var eventsCount = 0
+        var pollCount = 0
+        var sessionsCount = 0
+        func incBootstrap() { lock.withLock { bootstrapCount += 1 } }
+        func incEvents() { lock.withLock { eventsCount += 1 } }
+        func incPoll() { lock.withLock { pollCount += 1 } }
+        func incSessions() { lock.withLock { sessionsCount += 1 } }
+        func snapshot() -> (bootstrap: Int, events: Int, poll: Int, sessions: Int) {
+            lock.withLock { (bootstrapCount, eventsCount, pollCount, sessionsCount) }
+        }
+    }
+    let box = Box()
+
+    RemoteMockURLProtocol.register(id: suiteID) { request in
+        let url = try #require(request.url)
+        let ok = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+        switch url.path {
+        case "/api/bootstrap":
+            box.incBootstrap()
+            return (ok, minimalSnapshotJSON(sessionID: "sess-initial", displayName: "Initial"))
+        case "/api/sessions/open":
+            return (ok, minimalSnapshotJSON(sessionID: "sess-selected", displayName: "Selected"))
+        case "/api/events":
+            box.incEvents()
+            return (ok, Data("\n".utf8))
+        case "/api/poll":
+            box.incPoll()
+            let raw = requestBodyData(request)
+            let body = try? JSONSerialization.jsonObject(with: raw) as? [String: Any]
+            let requested = body?["sessionId"] as? String ?? "sess-selected"
+            return (ok, minimalSnapshotJSON(sessionID: requested, displayName: "Selected", revision: 7))
+        case "/api/sessions":
+            box.incSessions()
+            return (ok, Data("[]".utf8))
+        case "/api/providers/instances":
+            return (ok, Data(#"{"instances":[]}"#.utf8))
+        default:
+            return (ok, minimalSnapshotJSON())
+        }
+    }
+
+    let origin = try #require(URL(string: "http://127.0.0.1:7788/"))
+    let deviceID = UUID()
+    let credentials = InMemoryDeviceCredentialStore()
+    try credentials.saveToken("tok", for: deviceID)
+    let store = DeviceStore(
+        devices: [ManagedDevice(id: deviceID, name: "Host Alpha", origin: origin, status: .offline)],
+        selectedDeviceID: deviceID,
+        credentialStore: credentials
+    )
+    let session = RemoteMockURLProtocol.makeSession(id: suiteID)
+    let client = SpiritRemoteClient(session: session, streamSession: session)
+    let controller = RemoteHostController(
+        client: client,
+        deviceStore: store,
+        approvalPollInterval: .milliseconds(10),
+        reconnectDelay: .seconds(60)
+    )
+    defer { controller.disconnectActiveDevice() }
+
+    controller.connectActiveDeviceIfNeeded()
+    for _ in 0..<80 where controller.latestSnapshot == nil || box.snapshot().events < 1 || box.snapshot().sessions < 1 {
+        try await Task.sleep(for: .milliseconds(20))
+    }
+    #expect(box.snapshot().bootstrap == 1)
+
+    controller.openThread("sess-selected")
+    for _ in 0..<80 where controller.latestSnapshot?.activeSession?.sessionId != "sess-selected" {
+        try await Task.sleep(for: .milliseconds(20))
+    }
+
+    let beforeResume = box.snapshot()
+    controller.handleScenePhaseChange(.background)
+    controller.handleScenePhaseChange(.active)
+
+    for _ in 0..<80 where box.snapshot().events <= beforeResume.events || box.snapshot().poll <= beforeResume.poll {
+        try await Task.sleep(for: .milliseconds(20))
+    }
+
+    let afterResume = box.snapshot()
+    #expect(afterResume.bootstrap == 1)
+    #expect(afterResume.events > beforeResume.events)
+    #expect(afterResume.poll > beforeResume.poll)
+    #expect(afterResume.sessions > beforeResume.sessions)
+    #expect(controller.viewingSessionID == "sess-selected")
+}
+
+// MARK: - REM-5 Cancellation Handling Tests
+
+@Test("REM-5: SpiritRemoteClient maps URLError.cancelled to CancellationError and probeAllDevicesHealth preserves status on cancel")
+@MainActor
+func remoteClientAndHealthProbeCancellation() async throws {
+    let suiteID = UUID().uuidString
+    defer { RemoteMockURLProtocol.unregister(id: suiteID) }
+
+    final class ProbeGate: @unchecked Sendable {
+        private let lock = NSLock()
+        private let semaphore = DispatchSemaphore(value: 0)
+        private var started = false
+        func markStartedAndWait() {
+            lock.withLock { started = true }
+            _ = semaphore.wait(timeout: .now() + 2)
+        }
+        func hasStarted() -> Bool { lock.withLock { started } }
+        func release() { semaphore.signal() }
+    }
+    let gate = ProbeGate()
+    defer { gate.release() }
+
+    RemoteMockURLProtocol.register(id: suiteID) { request in
+        let url = try #require(request.url)
+        switch url.path {
+        case "/api/bootstrap":
+            throw URLError(.cancelled)
+        case "/api/events":
+            throw URLError(.cancelled)
+        case "/api/health":
+            gate.markStartedAndWait()
+            let ok = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (ok, Data(#"{"ok":true}"#.utf8))
+        default:
+            throw URLError(.cancelled)
+        }
+    }
+
+    let origin = try #require(URL(string: "http://127.0.0.1:7788/"))
+    let session = RemoteMockURLProtocol.makeSession(id: suiteID)
+    let client = SpiritRemoteClient(session: session, streamSession: session)
+
+    do {
+        _ = try await client.bootstrap(origin: origin, token: "tok")
+        Issue.record("Expected CancellationError from cancelled bootstrap")
+    } catch is CancellationError {
+        // Expected
+    } catch {
+        Issue.record("Expected CancellationError, got \(error)")
+    }
+
+    var streamEvents: [SpiritRemoteStreamEvent] = []
+    for try await event in client.openEventStream(origin: origin, token: "tok") {
+        streamEvents.append(event)
+    }
+    #expect(streamEvents.isEmpty)
+
+    let deviceID = UUID()
+    let credentials = InMemoryDeviceCredentialStore()
+    try credentials.saveToken("tok", for: deviceID)
+    let store = DeviceStore(
+        devices: [ManagedDevice(id: deviceID, name: "Host Alpha", origin: origin, status: .online)],
+        selectedDeviceID: deviceID,
+        credentialStore: credentials
+    )
+    let controller = RemoteHostController(client: client, deviceStore: store)
+    defer { controller.disconnectActiveDevice() }
+
+    let probeTask = Task {
+        await controller.probeAllDevicesHealth()
+    }
+    for _ in 0..<80 where !gate.hasStarted() {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    probeTask.cancel()
+    await probeTask.value
+
+    #expect(store.selectedDevice?.status == .online)
+}
+
+// MARK: - REM-6 Navigation Generation & Active Poll Cancellation Tests
+
+@Test("REM-6: stale startNewThread and deleteThread completions do not hijack newer navigation")
+@MainActor
+func remoteHostControllerNavigationGenerationGuards() async throws {
+    let suiteID = UUID().uuidString
+    defer { RemoteMockURLProtocol.unregister(id: suiteID) }
+
+    final class RequestGate: @unchecked Sendable {
+        private let lock = NSLock()
+        private let semaphore = DispatchSemaphore(value: 0)
+        private var entered = false
+        func enterAndWait() {
+            lock.withLock { entered = true }
+            _ = semaphore.wait(timeout: .now() + 2)
+        }
+        func hasEntered() -> Bool { lock.withLock { entered } }
+        func release() { semaphore.signal() }
+    }
+    let resetGate = RequestGate()
+    let deleteGate = RequestGate()
+
+    final class Box: @unchecked Sendable {
+        private let lock = NSLock()
+        var resetCalls = 0
+        func incReset() { lock.withLock { resetCalls += 1 } }
+        func snapshotReset() -> Int { lock.withLock { resetCalls } }
+    }
+    let box = Box()
+
+    RemoteMockURLProtocol.register(id: suiteID) { request in
+        let url = try #require(request.url)
+        let ok = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+        switch url.path {
+        case "/api/bootstrap":
+            return (ok, minimalSnapshotJSON(sessionID: "sess-a", displayName: "Thread A"))
+        case "/api/reset":
+            box.incReset()
+            resetGate.enterAndWait()
+            return (ok, minimalSnapshotJSON(sessionID: "stale-draft", displayName: "Stale Draft"))
+        case "/api/sessions/open":
+            let raw = requestBodyData(request)
+            let body = try? JSONSerialization.jsonObject(with: raw) as? [String: Any]
+            let requested = body?["sessionId"] as? String ?? "sess-b"
+            return (ok, minimalSnapshotJSON(sessionID: requested, displayName: "Thread B"))
+        case "/api/sessions/delete":
+            deleteGate.enterAndWait()
+            return (ok, minimalSnapshotJSON(sessionID: "desktop-fg", displayName: "Desktop"))
+        case "/api/sessions":
+            return (ok, Data("[]".utf8))
+        case "/api/providers/instances":
+            return (ok, Data(#"{"instances":[]}"#.utf8))
+        case "/api/events":
+            return (ok, Data("\n".utf8))
+        default:
+            return (ok, minimalSnapshotJSON())
+        }
+    }
+    defer {
+        resetGate.release()
+        deleteGate.release()
+    }
+
+    let session = RemoteMockURLProtocol.makeSession(id: suiteID)
+    let client = SpiritRemoteClient(session: session, streamSession: session)
+    let credentials = InMemoryDeviceCredentialStore()
+    let store = DeviceStore(credentialStore: credentials)
+    let controller = RemoteHostController(
+        client: client,
+        deviceStore: store,
+        approvalPollInterval: .milliseconds(10),
+        reconnectDelay: .seconds(60)
+    )
+    defer { controller.disconnectActiveDevice() }
+
+    let token = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef0123456789_"
+    let code = try #require(SpiritPairingCodeParser.parse("http://127.0.0.1:7788/?token=\(token)"))
+    _ = await controller.startPairing(with: code)
+    #expect(controller.viewingSessionID == "sess-a")
+
+    // Start reset (slow), then immediately switch to sess-b before reset returns.
+    controller.startNewThread()
+    #expect(controller.viewingSessionID == nil)
+    for _ in 0..<80 where !resetGate.hasEntered() {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+
+    controller.openThread("sess-b")
+    for _ in 0..<80 where controller.latestSnapshot?.activeSession?.sessionId != "sess-b" {
+        try await Task.sleep(for: .milliseconds(20))
+    }
+
+    // Release slow reset — must NOT overwrite sess-b.
+    resetGate.release()
+    try await Task.sleep(for: .milliseconds(80))
+    #expect(controller.viewingSessionID == "sess-b")
+    #expect(controller.latestSnapshot?.activeSession?.sessionId == "sess-b")
+
+    // Delete sess-b (slow), switch to sess-c before delete returns — must NOT call resetSession again.
+    let resetsBeforeDelete = box.snapshotReset()
+    controller.deleteThread(sessionID: "sess-b")
+    for _ in 0..<80 where !deleteGate.hasEntered() {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    controller.openThread("sess-c")
+    for _ in 0..<80 where controller.latestSnapshot?.activeSession?.sessionId != "sess-c" {
+        try await Task.sleep(for: .milliseconds(20))
+    }
+    deleteGate.release()
+    try await Task.sleep(for: .milliseconds(80))
+
+    #expect(controller.viewingSessionID == "sess-c")
+    #expect(box.snapshotReset() == resetsBeforeDelete)
+}
+
+// MARK: - REM-7 Event Stream Connection Status & Reconnect Catch-Up Tests
+
+@Test("REM-7: event stream keeps offline status while unreachable and triggers catch-up on connected recovery")
+@MainActor
+func remoteHostControllerEventStreamConnectedRecovery() async throws {
+    let suiteID = UUID().uuidString
+    defer { RemoteMockURLProtocol.unregister(id: suiteID) }
+
+    final class Box: @unchecked Sendable {
+        private let lock = NSLock()
+        var allowEvents = false
+        var eventAttempts = 0
+        var pollCount = 0
+        var sessionsCount = 0
+        func nextEventAttempt() -> (attempt: Int, allowed: Bool) {
+            lock.withLock {
+                eventAttempts += 1
+                return (eventAttempts, allowEvents)
+            }
+        }
+        func setAllowEvents(_ allow: Bool) { lock.withLock { allowEvents = allow } }
+        func incPoll() { lock.withLock { pollCount += 1 } }
+        func incSessions() { lock.withLock { sessionsCount += 1 } }
+        func snapshot() -> (events: Int, poll: Int, sessions: Int) {
+            lock.withLock { (eventAttempts, pollCount, sessionsCount) }
+        }
+    }
+    let box = Box()
+
+    RemoteMockURLProtocol.register(id: suiteID) { request in
+        let url = try #require(request.url)
+        let ok = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+        switch url.path {
+        case "/api/bootstrap":
+            return (ok, minimalSnapshotJSON(sessionID: "sess-1", displayName: "Thread 1"))
+        case "/api/events":
+            let state = box.nextEventAttempt()
+            if !state.allowed {
+                throw URLError(.cannotConnectToHost)
+            }
+            return (ok, Data("\n".utf8))
+        case "/api/poll":
+            box.incPoll()
+            return (ok, minimalSnapshotJSON(sessionID: "sess-1", displayName: "Thread 1", revision: 9))
+        case "/api/sessions":
+            box.incSessions()
+            return (ok, Data("[]".utf8))
+        case "/api/providers/instances":
+            return (ok, Data(#"{"instances":[]}"#.utf8))
+        default:
+            return (ok, minimalSnapshotJSON())
+        }
+    }
+
+    let session = RemoteMockURLProtocol.makeSession(id: suiteID)
+    let client = SpiritRemoteClient(session: session, streamSession: session)
+    let credentials = InMemoryDeviceCredentialStore()
+    let store = DeviceStore(credentialStore: credentials)
+    let controller = RemoteHostController(
+        client: client,
+        deviceStore: store,
+        approvalPollInterval: .milliseconds(10),
+        reconnectDelay: .milliseconds(30)
+    )
+    defer { controller.disconnectActiveDevice() }
+
+    let token = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef0123456789_"
+    let code = try #require(SpiritPairingCodeParser.parse("http://127.0.0.1:7788/?token=\(token)"))
+    _ = await controller.startPairing(with: code)
+
+    // Wait for at least two failed /api/events attempts — device must stay offline without flapping online.
+    for _ in 0..<80 where box.snapshot().events < 2 {
+        try await Task.sleep(for: .milliseconds(15))
+    }
+    #expect(store.selectedDevice?.status == .offline)
+    let pollsWhileOffline = box.snapshot().poll
+    let sessionsBeforeRecovery = box.snapshot().sessions
+
+    // Allow /api/events to return HTTP 200; `.connected` must transition status online and run catch-up sync.
+    box.setAllowEvents(true)
+    for _ in 0..<80 where box.snapshot().poll <= pollsWhileOffline || box.snapshot().sessions <= sessionsBeforeRecovery {
+        try await Task.sleep(for: .milliseconds(20))
+    }
+
+    #expect(box.snapshot().poll > pollsWhileOffline)
+    #expect(box.snapshot().sessions > sessionsBeforeRecovery)
+    #expect(controller.latestSnapshot?.conversation.revision == 9)
+}
+
+// MARK: - UI-3, UI-4, UI-8 ConversationStore & Optimistic Rollback Tests
+
+@Test("UI-3 & UI-8: submitUserTurn failure rolls back optimistic bubble and draft send resets draft storage")
+@MainActor
+func remoteHostControllerOptimisticRollbackAndDraftReset() async throws {
+    let suiteID = UUID().uuidString
+    defer { RemoteMockURLProtocol.unregister(id: suiteID) }
+
+    final class Box: @unchecked Sendable {
+        private let lock = NSLock()
+        var failSubmit = true
+        func shouldFail() -> Bool { lock.withLock { failSubmit } }
+        func setFail(_ value: Bool) { lock.withLock { failSubmit = value } }
+    }
+    let box = Box()
+
+    RemoteMockURLProtocol.register(id: suiteID) { request in
+        let url = try #require(request.url)
+        let ok = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+        switch url.path {
+        case "/api/bootstrap":
+            return (ok, minimalSnapshotJSON(sessionID: "sess-1", displayName: "Thread 1"))
+        case "/api/submit":
+            if box.shouldFail() {
+                throw URLError(.cannotConnectToHost)
+            }
+            let payload = """
+            {
+              "sessionListRevision": 4,
+              "workspaceRoot": "/Users/dev/project-alpha",
+              "userHomeDirectory": "/Users/dev",
+              "workspaceBinding": "project",
+              "runtimeReady": true,
+              "config": {
+                "providers": [],
+                "models": [],
+                "activeModel": { "providerId": "prov-a", "name": "core-1" }
+              },
+              "conversation": {
+                "revision": 2,
+                "messages": [
+                  { "id": 10, "role": "user", "content": "Hello from draft", "pending": false }
+                ],
+                "isBusy": true
+              },
+              "activeSession": {
+                "sessionId": "sess-from-draft",
+                "displayName": "Draft Thread"
+              }
+            }
+            """
+            return (ok, Data(payload.utf8))
+        case "/api/sessions":
+            return (ok, Data("[]".utf8))
+        case "/api/providers/instances":
+            return (ok, Data(#"{"instances":[]}"#.utf8))
+        case "/api/events":
+            return (ok, Data("\n".utf8))
+        default:
+            return (ok, minimalSnapshotJSON())
+        }
+    }
+
+    let session = RemoteMockURLProtocol.makeSession(id: suiteID)
+    let client = SpiritRemoteClient(session: session, streamSession: session)
+    let credentials = InMemoryDeviceCredentialStore()
+    let store = DeviceStore(credentialStore: credentials)
+    let controller = RemoteHostController(
+        client: client,
+        deviceStore: store,
+        approvalPollInterval: .milliseconds(10),
+        reconnectDelay: .seconds(60)
+    )
+    defer { controller.disconnectActiveDevice() }
+
+    let token = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef0123456789_"
+    let code = try #require(SpiritPairingCodeParser.parse("http://127.0.0.1:7788/?token=\(token)"))
+    _ = await controller.startPairing(with: code)
+
+    // Failing submit rolls back optimistic bubble and restores non-busy state.
+    let failedID = controller.sendMessage("Unsent prompt")
+    #expect(failedID != nil)
+    #expect(controller.conversationStore.items(for: "sess-1").count == 1)
+    #expect(controller.conversationStore.isStreaming(for: "sess-1") == true)
+
+    for _ in 0..<80 where !controller.conversationStore.items(for: "sess-1").isEmpty {
+        try await Task.sleep(for: .milliseconds(20))
+    }
+    #expect(controller.conversationStore.items(for: "sess-1").isEmpty)
+    #expect(controller.conversationStore.isStreaming(for: "sess-1") == false)
+
+    // Rollback preserves busy state when live server snapshot is busy.
+    let busySnapshot = RemoteDesktopSnapshot(
+        sessionListRevision: 1,
+        workspaceRoot: "/Users/dev/project-alpha",
+        userHomeDirectory: "/Users/dev",
+        workspaceBinding: "project",
+        runtimeReady: true,
+        runtimeError: nil,
+        config: RemoteConfigSnapshot(),
+        conversation: RemoteConversationSnapshot(
+            revision: 1,
+            messages: [],
+            pendingAuxState: nil,
+            pendingToolApproval: nil,
+            pendingQuestions: nil,
+            isBusy: true
+        ),
+        activeSession: RemoteActiveSessionSnapshot(
+            sessionId: "sess-busy",
+            displayName: "Busy",
+            kind: nil,
+            readOnly: nil,
+            draft: nil,
+            sideChat: nil
+        )
+    )
+    controller.conversationStore.applySnapshot(busySnapshot)
+    let busyOptID = try #require(controller.conversationStore.appendOptimisticUserMessage("Queued", in: "sess-busy"))
+    controller.conversationStore.rollbackOptimisticUserMessage(id: busyOptID, in: "sess-busy")
+    #expect(controller.conversationStore.items(for: "sess-busy").isEmpty)
+    #expect(controller.conversationStore.isStreaming(for: "sess-busy") == true)
+
+    // UI-8: sending while viewingSessionID == nil resets draft key and migrates optimistic UUID to resolvedSessionID.
+    controller.startNewThread()
+    box.setFail(false)
+    let draftSentID = try #require(controller.sendMessage("Hello from draft"))
+    for _ in 0..<80 where controller.viewingSessionID != "sess-from-draft" {
+        try await Task.sleep(for: .milliseconds(20))
+    }
+
+    #expect(controller.conversationStore.items(for: nil).isEmpty)
+    #expect(controller.conversationStore.isStreaming(for: nil) == false)
+    let resolvedItems = controller.conversationStore.items(for: "sess-from-draft")
+    #expect(resolvedItems.count == 1)
+    #expect(resolvedItems.first?.id == draftSentID)
+}
+
+@Test("UI-4: optimistic user message does not falsely bind to older historical message with identical text")
+@MainActor
+func conversationStoreReconcilesRepeatedPromptByMinServerID() throws {
+    let store = ConversationStore()
+
+    func makeSnapshot(messages: [RemoteConversationMessageSnapshot], isBusy: Bool) -> RemoteDesktopSnapshot {
+        RemoteDesktopSnapshot(
+            sessionListRevision: 1,
+            workspaceRoot: "/Users/dev/project-alpha",
+            userHomeDirectory: "/Users/dev",
+            workspaceBinding: "project",
+            runtimeReady: true,
+            runtimeError: nil,
+            config: RemoteConfigSnapshot(),
+            conversation: RemoteConversationSnapshot(
+                revision: messages.count,
+                messages: messages,
+                pendingAuxState: nil,
+                pendingToolApproval: nil,
+                pendingQuestions: nil,
+                isBusy: isBusy
+            ),
+            activeSession: RemoteActiveSessionSnapshot(
+                sessionId: "sess-repeat",
+                displayName: "Repeat Test",
+                kind: nil,
+                readOnly: nil,
+                draft: nil,
+                sideChat: nil
+            )
+        )
+    }
+
+    // Historical conversation already contains user message id=5 with text "continue".
+    let initial = makeSnapshot(
+        messages: [
+            RemoteConversationMessageSnapshot(id: 5, role: "user", content: "continue", tool: nil, aux: nil, pending: false, queued: false),
+            RemoteConversationMessageSnapshot(id: 6, role: "assistant", content: "Done first pass", tool: nil, aux: nil, pending: false, queued: false),
+        ],
+        isBusy: false
+    )
+    store.applySnapshot(initial)
+    let oldUserUUID = try #require(store.items(for: "sess-repeat").first?.id)
+
+    // User sends "continue" again; intermediate snapshot arrives before submit lands on server.
+    let newOptimisticID = try #require(store.appendOptimisticUserMessage("continue", in: "sess-repeat"))
+    store.applySnapshot(initial)
+
+    let duringRace = store.items(for: "sess-repeat")
+    #expect(duringRace.count == 3)
+    #expect(duringRace[0].id == oldUserUUID)
+    #expect(duringRace[2].id == newOptimisticID)
+
+    // Server confirms the new message with id=7; optimistic UUID must bind to id=7, leaving id=5 untouched.
+    let confirmed = makeSnapshot(
+        messages: [
+            RemoteConversationMessageSnapshot(id: 5, role: "user", content: "continue", tool: nil, aux: nil, pending: false, queued: false),
+            RemoteConversationMessageSnapshot(id: 6, role: "assistant", content: "Done first pass", tool: nil, aux: nil, pending: false, queued: false),
+            RemoteConversationMessageSnapshot(id: 7, role: "user", content: "continue", tool: nil, aux: nil, pending: false, queued: false),
+        ],
+        isBusy: true
+    )
+    store.applySnapshot(confirmed)
+
+    let afterConfirm = store.items(for: "sess-repeat")
+    #expect(afterConfirm.count == 3)
+    #expect(afterConfirm[0].id == oldUserUUID)
+    #expect(afterConfirm[2].id == newOptimisticID)
+}
+
 

@@ -64,7 +64,7 @@ struct ToolCallCardView: View {
 
     @ViewBuilder
     private var summaryText: some View {
-        let headline = String(localized: String.LocalizationValue(tool.activeHeadlineKey))
+        let headline = tool.headlineOverride ?? String(localized: String.LocalizationValue(tool.activeHeadlineKey))
         let resultText = tool.resultDetailKey.map { String(localized: String.LocalizationValue($0)) } ?? tool.resultDetailText
 
         if tool.phase == .running {

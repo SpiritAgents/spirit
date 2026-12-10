@@ -70,19 +70,7 @@ func appStringsLocalizedForAllSupportedLocales() throws {
         "approval.guidance_placeholder",
         "approval.send_guidance",
         "approval.level.default",
-        "approval.level.auto",
         "approval.level.bypass",
-        "approval.title.read_file",
-        "approval.title.read_file_outside_workspace",
-        "approval.title.create_file",
-        "approval.title.edit_file",
-        "approval.title.delete_file",
-        "approval.title.apply_patch",
-        "approval.title.create_plan",
-        "approval.title.list_directory",
-        "approval.title.fetch_web_page",
-        "approval.title.use_resource",
-        "approval.title.create_automation_daily",
         "questions.eyebrow",
         "questions.previous",
         "questions.next",
@@ -109,7 +97,6 @@ func appStringsLocalizedForAllSupportedLocales() throws {
         "sidebar.rename_thread",
         "sidebar.no_workspace",
         "sidebar.new_thread",
-        "sidebar.tool_cards_showcase",
         "settings.title",
         "settings.device.connecting",
         "settings.device.offline",
@@ -157,7 +144,6 @@ func appStringsLocalizedForAllSupportedLocales() throws {
         "tool.ask_questions_no_selection",
         "tool.diagnostics_running",
         "tool.diagnostics_succeeded",
-        "tool.diagnostics_no_issues",
         "tool.lazy_call_running",
         "tool.lazy_call_succeeded",
         "tool.fetch_running",
@@ -290,47 +276,70 @@ func markdownBlockParserCoverage() {
     }
 }
 
-@Test("ConversationStore provides pinned showcase thread with unified Process Group, standalone background Execute, and Ask Questions")
+@Test("ConversationStore preserves optimistic user bubble IDs across snapshot confirmation and clears pending cards")
 @MainActor
-func conversationStoreShowcaseAndSend() {
-    let threadStore = ThreadListStore.previewSample()
-    #expect(threadStore.pinnedThreads.first?.id == ConversationStore.showcaseThreadID)
-    #expect(threadStore.pinnedThreads.first?.isAlwaysPinned == true)
+func conversationStoreSnapshotAndOptimisticIdentity() throws {
+    let store = ConversationStore()
+    let sessionID = "sess-alpha"
 
-    // Always-pinned showcase cannot be unpinned or deleted
-    threadStore.togglePin(threadID: ConversationStore.showcaseThreadID)
-    threadStore.deleteThread(threadID: ConversationStore.showcaseThreadID)
-    #expect(threadStore.pinnedThreads.contains(where: { $0.id == ConversationStore.showcaseThreadID }))
+    let optimisticID = try #require(store.appendOptimisticUserMessage("Hello Spirit", in: sessionID))
+    #expect(store.isStreaming(for: sessionID) == true)
+    #expect(store.items(for: sessionID).count == 1)
 
-    let conversationStore = ConversationStore.previewSample()
-    let showcase = conversationStore.items(for: ConversationStore.showcaseThreadID)
-    let rendered = ConversationProcessGrouper.buildRenderItems(
-        from: showcase,
-        scopeKey: ConversationStore.showcaseThreadID.uuidString
+    let confirmedSnapshot = RemoteDesktopSnapshot(
+        sessionListRevision: 1,
+        workspaceRoot: "/Users/dev/project",
+        userHomeDirectory: "/Users/dev",
+        workspaceBinding: "project",
+        runtimeReady: true,
+        runtimeError: nil,
+        config: RemoteConfigSnapshot(),
+        conversation: RemoteConversationSnapshot(
+            revision: 2,
+            messages: [
+                RemoteConversationMessageSnapshot(
+                    id: 101,
+                    role: "user",
+                    content: "Hello Spirit",
+                    tool: nil,
+                    aux: nil,
+                    pending: false,
+                    queued: false
+                ),
+                RemoteConversationMessageSnapshot(
+                    id: 102,
+                    role: "assistant",
+                    content: "Hi there!",
+                    tool: nil,
+                    aux: nil,
+                    pending: false,
+                    queued: false
+                ),
+            ],
+            pendingAuxState: nil,
+            pendingToolApproval: nil,
+            pendingQuestions: nil,
+            isBusy: false
+        ),
+        activeSession: RemoteActiveSessionSnapshot(
+            sessionId: sessionID,
+            displayName: "Hello Spirit",
+            kind: nil,
+            readOnly: nil,
+            draft: false,
+            sideChat: nil
+        )
     )
 
-    // Turn 1 collapses foreground execute + thoughts + regular tools into a sealed Process Group
-    #expect(rendered.contains(where: {
-        if case .processGroup(let group) = $0 {
-            return group.sealed && group.toolCounts[.explore] > 0 && !group.elidedItemIndices.isEmpty
-        }
-        return false
-    }))
-
-    // Turn 2 keeps backgrounded execute standalone with its flat child tools
-    #expect(rendered.contains(where: {
-        if case .standaloneExecute(_, _, let children) = $0 {
-            return children.count == 2
-        }
-        return false
-    }))
-
-    #expect(showcase.contains(where: {
-        if case .toolCall(let tool) = $0, case .askQuestions(let groups) = tool.body {
-            return !groups.isEmpty
-        }
-        return false
-    }))
+    store.applySnapshot(confirmedSnapshot)
+    let items = store.items(for: sessionID)
+    #expect(items.count == 2)
+    #expect(store.isStreaming(for: sessionID) == false)
+    if case .userMessage(let userMsg) = items[0] {
+        #expect(userMsg.id == optimisticID)
+    } else {
+        Issue.record("Expected first item to be userMessage with preserved optimistic UUID")
+    }
 }
 
 @Test("ConversationProcessGrouper mirrors Spirit Web foreground merging, elision, standalone executes, and summary counts")
@@ -800,95 +809,24 @@ func modelPickerStoreFilteringAndSelection() {
     store.selectModel("alpha/fast")
     #expect(store.selectedModelID == "alpha/fast")
     #expect(store.selectedModelName == "Alpha Fast")
-}
 
-@Test("ConversationStore.abortStreaming cancels in-flight streaming and settles active items")
-@MainActor
-func conversationStoreAbortStreamingSettlesItems() async throws {
-    let store = ConversationStore()
-    let threadID = UUID()
+    // Missing selectedModelID prefers fallbackActiveModelName even when catalog groups are non-empty
+    store.applyCatalog(
+        groups: groups,
+        activeModelID: "gamma/archived",
+        fallbackName: "Gamma Archived"
+    )
+    #expect(store.selectedModelName == "Gamma Archived")
 
-    let sentID = store.sendMessage("Test prompt", in: threadID)
-    #expect(sentID != nil)
-    #expect(store.isStreaming(for: threadID) == true)
+    // Missing selectedModelID with empty fallback falls back to first catalog model
+    let fallbackStore = ModelPickerStore(groups: groups, selectedModelID: "gamma/archived")
+    #expect(fallbackStore.selectedModelName == "Alpha Fast")
 
-    // Allow the demo turn to enter live thought streaming
-    for _ in 0..<40 where store.items(for: threadID).count < 2 {
-        try await Task.sleep(for: .milliseconds(50))
-    }
-    #expect(store.items(for: threadID).count >= 2)
-
-    store.abortStreaming(in: threadID)
-    #expect(store.isStreaming(for: threadID) == false)
-
-    let countAfterAbort = store.items(for: threadID).count
-    for item in store.items(for: threadID) {
-        switch item {
-        case .thought(let thought):
-            #expect(thought.isLive == false)
-        case .toolCall(let tool):
-            #expect(tool.phase != .running)
-        case .assistantMessage(let message):
-            #expect(message.isStreaming == false)
-        case .userMessage:
-            break
-        }
-    }
-
-    // Confirm cancelled task does not append further items
-    try await Task.sleep(for: .milliseconds(350))
-    #expect(store.items(for: threadID).count == countAfterAbort)
-}
-
-@Test("ApprovalDemoKind matches every Spirit Web approval variant and ConversationStore resolves decisions")
-@MainActor
-func approvalDemoKeywordMatchingAndResolution() async throws {
-    // Specificity checks: multi-word keywords win over shorter prefixes
-    #expect(ApprovalDemoKind.match(in: "hook shell") == .hookShell)
-    #expect(ApprovalDemoKind.match(in: "compound shell heredoc") == .compoundShell)
-    #expect(ApprovalDemoKind.match(in: "shell") == .shell)
-    #expect(ApprovalDemoKind.match(in: "hook read") == .hookReadFile)
-    #expect(ApprovalDemoKind.match(in: "读取文件") == .readFile)
-    #expect(ApprovalDemoKind.match(in: "ls") == .listDirectory)
-    #expect(ApprovalDemoKind.match(in: "create file") == .createFile)
-    #expect(ApprovalDemoKind.match(in: "编辑") == .editFile)
-    #expect(ApprovalDemoKind.match(in: "删除") == .deleteFile)
-    #expect(ApprovalDemoKind.match(in: "补丁") == .applyPatch)
-    #expect(ApprovalDemoKind.match(in: "计划") == .createPlan)
-    #expect(ApprovalDemoKind.match(in: "自动化") == .createAutomation)
-    #expect(ApprovalDemoKind.match(in: "fetch") == .webFetch)
-    #expect(ApprovalDemoKind.match(in: "mcp access") == .mcpAccess)
-    #expect(ApprovalDemoKind.match(in: "mcp") == .mcpToolCall)
-    #expect(ApprovalDemoKind.match(in: "hello normal chat") == nil)
-
-    // Verify every case builds a well-formed request
-    for kind in ApprovalDemoKind.allCases {
-        let req = kind.buildRequest()
-        #expect(!req.title.isEmpty)
-        #expect(!req.toolName.isEmpty)
-    }
-
-    // End-to-end store trigger + guidance resolution
-    let store = ConversationStore()
-    let threadID = UUID()
-    store.sendMessage("read", in: threadID)
-    for _ in 0..<40 where store.pendingApproval(for: threadID) == nil {
-        try await Task.sleep(for: .milliseconds(50))
-    }
-
-    let pending = try #require(store.pendingApproval(for: threadID))
-    #expect(pending.toolName == "read_file")
-    #expect(pending.canAlwaysAllow == true)
-    #expect(store.isStreaming(for: threadID) == false)
-
-    store.resolveApproval(.guidance("Read only the first 5 lines"), in: threadID)
-    #expect(store.pendingApproval(for: threadID) == nil)
-    #expect(store.items(for: threadID).contains(where: {
-        if case .userMessage(let msg) = $0 {
-            return msg.text == "Read only the first 5 lines"
-        }
-        return false
-    }))
+    // Empty catalog falls back to fallbackActiveModelName, or empty string when unset
+    let emptyCatalogStore = ModelPickerStore()
+    #expect(emptyCatalogStore.selectedModelName == "")
+    emptyCatalogStore.applyActiveModel(id: "gamma/archived", fallbackName: "Gamma Archived")
+    #expect(emptyCatalogStore.selectedModelName == "Gamma Archived")
 }
 
 @Test("PendingApprovalCardView hugs single-line shell command and stays onscreen inside safeAreaBar")
@@ -934,7 +872,14 @@ func pendingApprovalCardHugsSingleLineShellCommandOnSimulator() async throws {
             }
             .onAppear {
                 probe.showApproval = { show in
-                    pending = show ? ApprovalDemoKind.shell.buildRequest() : nil
+                    pending = show
+                        ? PendingApprovalRequest(
+                            toolName: "shell",
+                            title: "Preview the top of the README",
+                            body: .shellCommand("cat README.md | head -50"),
+                            canAlwaysAllow: true
+                        )
+                        : nil
                 }
             }
         }
@@ -959,7 +904,7 @@ func pendingApprovalCardHugsSingleLineShellCommandOnSimulator() async throws {
     let windowHeight = window.bounds.height
     let bottomSafeInset = window.safeAreaInsets.bottom
 
-    // 1. Card must hug the 1-line shell command with 3 stacked action buttons (~335–385pt, NOT inflated > 460pt)
+    // 1. Card must hug the 1-line shell command with 3 stacked action buttons (~260–405pt)
     #expect(
         probe.cardFrame.height > 260 && probe.cardFrame.height < 405,
         "Expected compact card height hugging 1-line command inside safeAreaBar, got frame=\(probe.cardFrame)"
@@ -973,14 +918,43 @@ func pendingApprovalCardHugsSingleLineShellCommandOnSimulator() async throws {
     window.isHidden = true
 }
 
-@Test("QuestionFormState handles single-select, multi-select, custom answers, pagination, and store flow")
-@MainActor
-func pendingQuestionsFormAndStoreFlow() async throws {
-    #expect(PendingQuestionsRequest.matchesDemoKeyword(in: "question") == true)
-    #expect(PendingQuestionsRequest.matchesDemoKeyword(in: "Question please") == true)
-    #expect(PendingQuestionsRequest.matchesDemoKeyword(in: "shell") == false)
+@Test("QuestionFormState handles single-select, multi-select, custom answers, pagination, and remote payload assembly")
+func pendingQuestionsFormAndPayloadAssembly() {
+    let request = PendingQuestionsRequest(
+        requestID: "qr-1",
+        toolCallID: "tc-1",
+        title: "Setup",
+        questions: [
+            PendingQuestionItem(
+                id: "q-density",
+                title: "Choose density",
+                allowMultiple: false,
+                options: [
+                    QuestionOptionItem(id: "cozy", label: "Cozy", summary: "Balanced"),
+                    QuestionOptionItem(id: "compact", label: "Compact", summary: "Tighter"),
+                ]
+            ),
+            PendingQuestionItem(
+                id: "q-surfaces",
+                title: "Choose surfaces",
+                allowMultiple: true,
+                options: [
+                    QuestionOptionItem(id: "approvals", label: "Approvals"),
+                    QuestionOptionItem(id: "questions", label: "Questions"),
+                ]
+            ),
+            PendingQuestionItem(
+                id: "q-summary",
+                title: "Collapse summary?",
+                allowMultiple: false,
+                options: [
+                    QuestionOptionItem(id: "yes", label: "Yes"),
+                    QuestionOptionItem(id: "no", label: "No"),
+                ]
+            ),
+        ]
+    )
 
-    let request = PendingQuestionsRequest.demoSample()
     var state = QuestionFormState(request: request)
     #expect(state.currentIndex == 0)
     #expect(state.canGoPrevious == false)
@@ -988,8 +962,8 @@ func pendingQuestionsFormAndStoreFlow() async throws {
     #expect(state.isLastQuestion == false)
 
     // Page 1: single-select replaces previous choice
-    state.selectSingleOption("cozy", in: request.questions[0].id)
-    state.selectSingleOption("compact", in: request.questions[0].id)
+    state.selectSingleOption("cozy", in: "q-density")
+    state.selectSingleOption("compact", in: "q-density")
     #expect(state.isOptionSelected("cozy", in: request.questions[0]) == false)
     #expect(state.isOptionSelected("compact", in: request.questions[0]) == true)
 
@@ -997,15 +971,15 @@ func pendingQuestionsFormAndStoreFlow() async throws {
     #expect(state.goToNext() == true)
     #expect(state.direction == .forward)
     #expect(state.currentIndex == 1)
-    state.toggleMultiOption("approvals", in: request.questions[1].id)
-    state.toggleMultiOption("questions", in: request.questions[1].id)
-    state.setCustomText("Keyboard shortcuts", in: request.questions[1].id)
+    state.toggleMultiOption("approvals", in: "q-surfaces")
+    state.toggleMultiOption("questions", in: "q-surfaces")
+    state.setCustomText("Keyboard shortcuts", in: "q-surfaces")
     #expect(state.isOptionSelected("approvals", in: request.questions[1]) == true)
     #expect(state.isOptionSelected("questions", in: request.questions[1]) == true)
-    #expect(state.draft(for: request.questions[1].id).hasCustomAnswer == true)
+    #expect(state.draft(for: "q-surfaces").hasCustomAnswer == true)
 
     // Toggle off one multi-select option
-    state.toggleMultiOption("approvals", in: request.questions[1].id)
+    state.toggleMultiOption("approvals", in: "q-surfaces")
     #expect(state.isOptionSelected("approvals", in: request.questions[1]) == false)
 
     // Move forward to final page and backward again
@@ -1015,30 +989,11 @@ func pendingQuestionsFormAndStoreFlow() async throws {
     #expect(state.direction == .backward)
     #expect(state.currentIndex == 1)
 
-    let groups = state.buildAnswerGroups()
-    #expect(groups.count == 3)
-    #expect(groups[0].answers == ["Compact"])
-    #expect(groups[1].answers == ["Question Forms", "Keyboard shortcuts"])
-
-    // End-to-end ConversationStore trigger + submit
-    let store = ConversationStore()
-    let threadID = UUID()
-    store.sendMessage("question", in: threadID)
-    for _ in 0..<40 where store.pendingQuestions(for: threadID) == nil {
-        try await Task.sleep(for: .milliseconds(50))
-    }
-
-    #expect(store.pendingQuestions(for: threadID) != nil)
-    #expect(store.isStreaming(for: threadID) == false)
-
-    store.submitQuestions(groups, in: threadID)
-    #expect(store.pendingQuestions(for: threadID) == nil)
-    #expect(store.items(for: threadID).contains(where: {
-        if case .toolCall(let tool) = $0, case .askQuestions(let recorded) = tool.body {
-            return recorded == groups
-        }
-        return false
-    }))
+    let remoteAnswers = state.buildRemoteAnswers()
+    #expect(remoteAnswers.count == 3)
+    #expect(remoteAnswers[0] == RemoteAskQuestionsAnswerPayload(questionId: "q-density", selectedOptionIds: ["compact"], customText: nil))
+    #expect(remoteAnswers[1] == RemoteAskQuestionsAnswerPayload(questionId: "q-surfaces", selectedOptionIds: ["questions"], customText: "Keyboard shortcuts"))
+    #expect(remoteAnswers[2] == RemoteAskQuestionsAnswerPayload(questionId: "q-summary", selectedOptionIds: [], customText: nil))
 }
 
 @Test("AppAppearance maps system, light, and dark to expected SwiftUI and UIKit styles")

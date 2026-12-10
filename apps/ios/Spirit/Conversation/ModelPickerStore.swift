@@ -3,8 +3,24 @@ import Observation
 
 struct ModelOption: Identifiable, Hashable, Sendable {
     let id: String
+    let providerID: String
+    let modelName: String
     let name: String
     let providerName: String
+
+    init(
+        id: String,
+        providerID: String = "",
+        modelName: String? = nil,
+        name: String,
+        providerName: String
+    ) {
+        self.id = id
+        self.providerID = providerID
+        self.modelName = modelName ?? name
+        self.name = name
+        self.providerName = providerName
+    }
 }
 
 struct ModelProviderGroup: Identifiable, Hashable, Sendable {
@@ -16,29 +32,70 @@ struct ModelProviderGroup: Identifiable, Hashable, Sendable {
 @Observable
 @MainActor
 final class ModelPickerStore {
-    let groups: [ModelProviderGroup]
+    private(set) var groups: [ModelProviderGroup]
     private(set) var selectedModelID: ModelOption.ID
+    private(set) var fallbackActiveModelName: String = ""
 
-    init(groups: [ModelProviderGroup], selectedModelID: ModelOption.ID) {
+    init(groups: [ModelProviderGroup] = [], selectedModelID: ModelOption.ID = "") {
         self.groups = groups
         self.selectedModelID = selectedModelID
     }
 
-    var selectedModel: ModelOption? {
+    private var exactSelectedModel: ModelOption? {
+        guard !selectedModelID.isEmpty else { return nil }
         for group in groups {
             if let match = group.models.first(where: { $0.id == selectedModelID }) {
                 return match
             }
         }
-        return groups.first?.models.first
+        return nil
+    }
+
+    var selectedModel: ModelOption? {
+        exactSelectedModel ?? groups.first?.models.first
     }
 
     var selectedModelName: String {
-        selectedModel?.name ?? ""
+        if let exact = exactSelectedModel {
+            return exact.name
+        }
+        if !fallbackActiveModelName.isEmpty {
+            return fallbackActiveModelName
+        }
+        return groups.first?.models.first?.name ?? ""
     }
 
     func selectModel(_ id: ModelOption.ID) {
         selectedModelID = id
+    }
+
+    func applyCatalog(
+        groups: [ModelProviderGroup],
+        activeModelID: String? = nil,
+        fallbackName: String? = nil
+    ) {
+        self.groups = groups
+        if let activeModelID, !activeModelID.isEmpty {
+            self.selectedModelID = activeModelID
+        }
+        if let fallbackName, !fallbackName.isEmpty {
+            self.fallbackActiveModelName = fallbackName
+        }
+    }
+
+    func applyActiveModel(id: String, fallbackName: String) {
+        if !id.isEmpty {
+            selectedModelID = id
+        }
+        if !fallbackName.isEmpty {
+            fallbackActiveModelName = fallbackName
+        }
+    }
+
+    func clear() {
+        groups = []
+        selectedModelID = ""
+        fallbackActiveModelName = ""
     }
 
     func filteredGroups(matching rawQuery: String) -> [ModelProviderGroup] {
@@ -57,53 +114,5 @@ final class ModelPickerStore {
                 models: models
             )
         }
-    }
-
-    static func previewSample() -> ModelPickerStore {
-        let groups: [ModelProviderGroup] = [
-            ModelProviderGroup(
-                id: "anthropic",
-                providerName: "Anthropic",
-                models: [
-                    ModelOption(
-                        id: "anthropic/claude-fable-5.2",
-                        name: "Claude Fable 5.2",
-                        providerName: "Anthropic"
-                    ),
-                    ModelOption(
-                        id: "anthropic/claude-opus-5.5",
-                        name: "Claude Opus 5.5",
-                        providerName: "Anthropic"
-                    ),
-                ]
-            ),
-            ModelProviderGroup(
-                id: "google",
-                providerName: "Google",
-                models: [
-                    ModelOption(
-                        id: "google/gemini-4-neon",
-                        name: "Gemini 4 Neon",
-                        providerName: "Google"
-                    ),
-                ]
-            ),
-            ModelProviderGroup(
-                id: "openai",
-                providerName: "OpenAI",
-                models: [
-                    ModelOption(
-                        id: "openai/gpt-6.2-astra",
-                        name: "GPT-6.2 Astra",
-                        providerName: "OpenAI"
-                    ),
-                ]
-            ),
-        ]
-
-        return ModelPickerStore(
-            groups: groups,
-            selectedModelID: "google/gemini-4-neon"
-        )
     }
 }

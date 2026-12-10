@@ -14,32 +14,70 @@ enum PairingAttemptState: Equatable, Sendable {
 final class RemoteHostController {
     let client: SpiritRemoteClient
     let deviceStore: DeviceStore
+    let threadStore: ThreadListStore
+    let conversationStore: ConversationStore
+    let modelPickerStore: ModelPickerStore
 
     private(set) var pairingState: PairingAttemptState = .idle
     private(set) var latestSnapshot: RemoteDesktopSnapshot?
+    private(set) var viewingSessionID: String?
+    private(set) var activeSessionDisplayName: String?
+    private(set) var isActiveSessionDraft: Bool = false
+    private(set) var currentWorkspaceName: String?
 
     @ObservationIgnored private var pairingTask: Task<ManagedDevice?, Never>?
+    @ObservationIgnored private var pairingTaskToken: UInt64 = 0
     @ObservationIgnored private var connectionTask: Task<Void, Never>?
+    @ObservationIgnored private var connectionTaskToken: UInt64 = 0
     @ObservationIgnored private var eventStreamTask: Task<Void, Never>?
+    @ObservationIgnored private var eventStreamTaskToken: UInt64 = 0
+    @ObservationIgnored private var busyPollTask: Task<Void, Never>?
+    @ObservationIgnored private var busyPollTaskToken: UInt64 = 0
+    @ObservationIgnored private var activePollTask: Task<Void, Never>?
+    @ObservationIgnored private var activePollToken: UInt64 = 0
     @ObservationIgnored private var activeConnectionDeviceID: UUID?
-
+    @ObservationIgnored private var navigationGeneration: UInt64 = 0
+    @ObservationIgnored private var isResettingThread = false
+    @ObservationIgnored private var attemptedMissingSessionRecoveryIDs: Set<String> = []
+    @ObservationIgnored private var lastSessionListRevision: Int?
+    @ObservationIgnored private var cachedProviderInstances: [RemoteProviderInspectedInstance]?
+    @ObservationIgnored private var needsFollowUpPoll = false
     @ObservationIgnored private let approvalPollInterval: Duration
     @ObservationIgnored private let reconnectDelay: Duration
+    @ObservationIgnored private let busyPollInterval: Duration
 
     init(
         client: SpiritRemoteClient = SpiritRemoteClient(),
         deviceStore: DeviceStore? = nil,
+        threadStore: ThreadListStore? = nil,
+        conversationStore: ConversationStore? = nil,
+        modelPickerStore: ModelPickerStore? = nil,
         approvalPollInterval: Duration = .seconds(1),
-        reconnectDelay: Duration = .seconds(2)
+        reconnectDelay: Duration = .seconds(2),
+        busyPollInterval: Duration = .milliseconds(150)
     ) {
         self.client = client
         self.deviceStore = deviceStore ?? DeviceStore()
+        self.threadStore = threadStore ?? ThreadListStore()
+        self.conversationStore = conversationStore ?? ConversationStore()
+        self.modelPickerStore = modelPickerStore ?? ModelPickerStore()
         self.approvalPollInterval = approvalPollInterval
         self.reconnectDelay = reconnectDelay
+        self.busyPollInterval = busyPollInterval
     }
 
     var currentLocaleIdentifier: String {
         Bundle.main.preferredLocalizations.first ?? Locale.current.identifier
+    }
+
+    private var activeCredentials: (deviceID: UUID, origin: URL, token: String)? {
+        guard let device = deviceStore.selectedDevice,
+              let origin = device.origin,
+              let token = deviceStore.token(for: device.id)
+        else {
+            return nil
+        }
+        return (device.id, origin, token)
     }
 
     // MARK: - Pairing Handshake
@@ -47,28 +85,32 @@ final class RemoteHostController {
     @discardableResult
     func startPairing(with code: SpiritPairingCode) async -> ManagedDevice? {
         pairingTask?.cancel()
+        pairingTaskToken &+= 1
+        let taskToken = pairingTaskToken
         pairingState = .connecting
 
         let task = Task<ManagedDevice?, Never> { [weak self] in
             guard let self else { return nil }
-            return await self.runPairingLoop(with: code)
+            defer {
+                if self.pairingTaskToken == taskToken {
+                    self.pairingTask = nil
+                }
+            }
+            return await self.runPairingLoop(with: code, taskToken: taskToken)
         }
         pairingTask = task
-        let result = await task.value
-        if pairingTask == task {
-            pairingTask = nil
-        }
-        return result
+        return await task.value
     }
 
     func cancelPairing() {
+        pairingTaskToken &+= 1
         pairingTask?.cancel()
         pairingTask = nil
         pairingState = .idle
     }
 
-    private func runPairingLoop(with code: SpiritPairingCode) async -> ManagedDevice? {
-        while !Task.isCancelled {
+    private func runPairingLoop(with code: SpiritPairingCode, taskToken: UInt64) async -> ManagedDevice? {
+        while !Task.isCancelled, pairingTaskToken == taskToken {
             do {
                 let snapshot = try await client.bootstrap(
                     origin: code.origin,
@@ -76,24 +118,34 @@ final class RemoteHostController {
                     locale: currentLocaleIdentifier,
                     isolateSession: true
                 )
-                guard !Task.isCancelled else { return nil }
+                guard !Task.isCancelled, pairingTaskToken == taskToken else { return nil }
 
                 let device = try deviceStore.savePairedDevice(from: code)
-                latestSnapshot = snapshot
                 pairingState = .idle
-                startEventStream(for: device.id, origin: code.origin, token: code.token)
+                cancelConnectionTask()
+                cancelEventStream()
+                cancelBusyPolling()
+                cancelActivePoll()
+                resetRemoteViewState()
+                activeConnectionDeviceID = device.id
+                applyBootstrappedSnapshot(snapshot, for: device.id, origin: code.origin, token: code.token)
                 return device
             } catch is CancellationError {
-                pairingState = .idle
+                if pairingTaskToken == taskToken {
+                    pairingState = .idle
+                }
                 return nil
             } catch let error as SpiritRemoteError {
+                guard pairingTaskToken == taskToken else { return nil }
                 switch error {
                 case .approvalRequired(let pairingID):
                     pairingState = .waitingApproval(pairingID: pairingID)
                     do {
                         try await Task.sleep(for: approvalPollInterval)
                     } catch {
-                        pairingState = .idle
+                        if pairingTaskToken == taskToken {
+                            pairingState = .idle
+                        }
                         return nil
                     }
                 case .unauthorized:
@@ -102,19 +154,20 @@ final class RemoteHostController {
                 case .httpError(_, _, let message):
                     pairingState = .failed(message: message)
                     return nil
-                case .networkError:
-                    pairingState = .failed(message: String(localized: "pairing.error.unreachable"))
-                    return nil
-                case .invalidResponse:
+                case .networkError, .invalidResponse:
                     pairingState = .failed(message: String(localized: "pairing.error.unreachable"))
                     return nil
                 }
             } catch {
-                pairingState = .failed(message: error.localizedDescription)
+                if pairingTaskToken == taskToken {
+                    pairingState = .failed(message: error.localizedDescription)
+                }
                 return nil
             }
         }
-        pairingState = .idle
+        if pairingTaskToken == taskToken {
+            pairingState = .idle
+        }
         return nil
     }
 
@@ -138,7 +191,10 @@ final class RemoteHostController {
         guard deviceStore.devices.contains(where: { $0.id == deviceID }) else { return }
         let changed = deviceStore.selectedDeviceID != deviceID
         deviceStore.selectDevice(deviceID)
-        if changed || deviceStore.selectedDevice?.status != .online {
+        if changed {
+            resetRemoteViewState()
+            connect(deviceID: deviceID)
+        } else if deviceStore.selectedDevice?.status != .online {
             connect(deviceID: deviceID)
         }
     }
@@ -157,10 +213,31 @@ final class RemoteHostController {
     func handleScenePhaseChange(_ phase: ScenePhase) {
         switch phase {
         case .active:
-            connectActiveDeviceIfNeeded()
+            guard let device = deviceStore.selectedDevice else {
+                disconnectActiveDevice()
+                return
+            }
+            if activeConnectionDeviceID == device.id,
+               latestSnapshot != nil,
+               device.status != .unauthorized
+            {
+                if eventStreamTask == nil,
+                   let origin = device.origin,
+                   let token = deviceStore.token(for: device.id)
+                {
+                    startEventStream(for: device.id, origin: origin, token: token)
+                }
+                Task { [weak self] in
+                    guard let self else { return }
+                    await self.requestCoalescedPoll()
+                    await self.refreshSessions()
+                }
+            } else {
+                connectActiveDeviceIfNeeded()
+            }
         case .background:
-            eventStreamTask?.cancel()
-            eventStreamTask = nil
+            cancelEventStream()
+            cancelBusyPolling()
         default:
             break
         }
@@ -171,45 +248,94 @@ final class RemoteHostController {
             (device.id, device.origin, deviceStore.token(for: device.id))
         }
 
-        await withTaskGroup(of: (UUID, DeviceConnectionStatus).self) { group in
+        await withTaskGroup(of: (UUID, DeviceConnectionStatus?).self) { group in
             for target in targets {
                 group.addTask { [client] in
+                    guard !Task.isCancelled else { return (target.id, nil) }
                     guard let origin = target.origin, let token = target.token else {
                         return (target.id, .unauthorized)
                     }
                     do {
                         let ok = try await client.checkHealth(origin: origin, token: token)
+                        guard !Task.isCancelled else { return (target.id, nil) }
                         return (target.id, ok ? .online : .offline)
+                    } catch is CancellationError {
+                        return (target.id, nil)
                     } catch let error as SpiritRemoteError {
+                        guard !Task.isCancelled else { return (target.id, nil) }
                         if case .unauthorized = error {
                             return (target.id, .unauthorized)
                         }
                         return (target.id, .offline)
                     } catch {
+                        guard !Task.isCancelled else { return (target.id, nil) }
                         return (target.id, .offline)
                     }
                 }
             }
 
             for await (deviceID, status) in group {
+                guard !Task.isCancelled, let status else { continue }
                 deviceStore.setStatus(status, for: deviceID)
             }
         }
     }
 
     func disconnectActiveDevice() {
+        cancelConnectionTask()
+        cancelEventStream()
+        cancelBusyPolling()
+        cancelActivePoll()
+        activeConnectionDeviceID = nil
+        resetRemoteViewState()
+    }
+
+    private func resetRemoteViewState() {
+        navigationGeneration &+= 1
+        isResettingThread = false
+        attemptedMissingSessionRecoveryIDs.removeAll()
+        latestSnapshot = nil
+        viewingSessionID = nil
+        activeSessionDisplayName = nil
+        isActiveSessionDraft = false
+        currentWorkspaceName = nil
+        lastSessionListRevision = nil
+        cachedProviderInstances = nil
+        threadStore.clear()
+        conversationStore.clearAll()
+        modelPickerStore.clear()
+    }
+
+    private func cancelConnectionTask() {
+        connectionTaskToken &+= 1
         connectionTask?.cancel()
         connectionTask = nil
+    }
+
+    private func cancelEventStream() {
+        eventStreamTaskToken &+= 1
         eventStreamTask?.cancel()
         eventStreamTask = nil
-        activeConnectionDeviceID = nil
-        latestSnapshot = nil
+    }
+
+    private func cancelBusyPolling() {
+        busyPollTaskToken &+= 1
+        busyPollTask?.cancel()
+        busyPollTask = nil
+    }
+
+    private func cancelActivePoll() {
+        activePollToken &+= 1
+        needsFollowUpPoll = false
+        activePollTask?.cancel()
+        activePollTask = nil
     }
 
     private func connect(deviceID: UUID) {
-        connectionTask?.cancel()
-        eventStreamTask?.cancel()
-        eventStreamTask = nil
+        cancelConnectionTask()
+        cancelEventStream()
+        cancelBusyPolling()
+        cancelActivePoll()
         activeConnectionDeviceID = deviceID
 
         guard let device = deviceStore.devices.first(where: { $0.id == deviceID }),
@@ -221,8 +347,14 @@ final class RemoteHostController {
         }
 
         deviceStore.setStatus(.connecting, for: deviceID)
+        let taskToken = connectionTaskToken
         connectionTask = Task { [weak self] in
             guard let self else { return }
+            defer {
+                if self.connectionTaskToken == taskToken {
+                    self.connectionTask = nil
+                }
+            }
             do {
                 let snapshot = try await self.client.bootstrap(
                     origin: origin,
@@ -230,41 +362,95 @@ final class RemoteHostController {
                     locale: self.currentLocaleIdentifier,
                     isolateSession: true
                 )
-                guard !Task.isCancelled, self.activeConnectionDeviceID == deviceID else { return }
-                self.latestSnapshot = snapshot
-                self.deviceStore.setStatus(.online, for: deviceID)
-                self.startEventStream(for: deviceID, origin: origin, token: token)
+                guard !Task.isCancelled,
+                      self.connectionTaskToken == taskToken,
+                      self.activeConnectionDeviceID == deviceID
+                else { return }
+                self.applyBootstrappedSnapshot(snapshot, for: deviceID, origin: origin, token: token)
             } catch is CancellationError {
                 return
             } catch let error as SpiritRemoteError {
-                guard self.activeConnectionDeviceID == deviceID else { return }
+                guard self.connectionTaskToken == taskToken,
+                      self.activeConnectionDeviceID == deviceID
+                else { return }
                 if case .unauthorized = error {
                     self.deviceStore.setStatus(.unauthorized, for: deviceID)
                 } else {
                     self.deviceStore.setStatus(.offline, for: deviceID)
                 }
             } catch {
-                guard self.activeConnectionDeviceID == deviceID else { return }
+                guard self.connectionTaskToken == taskToken,
+                      self.activeConnectionDeviceID == deviceID
+                else { return }
                 self.deviceStore.setStatus(.offline, for: deviceID)
             }
         }
     }
 
+    private func applyBootstrappedSnapshot(
+        _ snapshot: RemoteDesktopSnapshot,
+        for deviceID: UUID,
+        origin: URL,
+        token: String
+    ) {
+        navigationGeneration &+= 1
+        isResettingThread = false
+        attemptedMissingSessionRecoveryIDs.removeAll()
+        viewingSessionID = snapshot.activeSession?.sessionId
+        threadStore.selectThread(viewingSessionID)
+        deviceStore.setStatus(.online, for: deviceID)
+        applySnapshot(snapshot, expectedSessionID: viewingSessionID)
+        startEventStream(for: deviceID, origin: origin, token: token)
+        Task { [weak self] in
+            guard let self else { return }
+            await self.refreshSessions()
+            await self.refreshModelCatalog()
+        }
+    }
+
+    // MARK: - Event Stream & Coalesced Polling
+
     private func startEventStream(for deviceID: UUID, origin: URL, token: String) {
-        eventStreamTask?.cancel()
+        cancelEventStream()
+        let taskToken = eventStreamTaskToken
         activeConnectionDeviceID = deviceID
         eventStreamTask = Task { [weak self] in
             guard let self else { return }
-            while !Task.isCancelled, self.activeConnectionDeviceID == deviceID {
+            defer {
+                if self.eventStreamTaskToken == taskToken {
+                    self.eventStreamTask = nil
+                }
+            }
+            while !Task.isCancelled,
+                  self.eventStreamTaskToken == taskToken,
+                  self.activeConnectionDeviceID == deviceID
+            {
                 do {
-                    self.deviceStore.setStatus(.online, for: deviceID)
-                    for try await _ in self.client.openEventStream(origin: origin, token: token) {
-                        if Task.isCancelled || self.activeConnectionDeviceID != deviceID {
+                    for try await event in self.client.openEventStream(origin: origin, token: token) {
+                        if Task.isCancelled
+                            || self.eventStreamTaskToken != taskToken
+                            || self.activeConnectionDeviceID != deviceID
+                        {
                             return
                         }
+                        switch event {
+                        case .connected:
+                            let wasOffline = self.deviceStore.devices.first(where: { $0.id == deviceID })?.status == .offline
+                            self.deviceStore.setStatus(.online, for: deviceID)
+                            if wasOffline {
+                                await self.requestCoalescedPoll()
+                                await self.refreshSessions()
+                            }
+                        case .snapshotInvalidated:
+                            await self.requestCoalescedPoll()
+                        case .nonSnapshotEvent:
+                            break
+                        }
                     }
-                    // Stream ended cleanly (server closed); try reconnecting.
-                    if Task.isCancelled || self.activeConnectionDeviceID != deviceID {
+                    if Task.isCancelled
+                        || self.eventStreamTaskToken != taskToken
+                        || self.activeConnectionDeviceID != deviceID
+                    {
                         return
                     }
                     self.deviceStore.setStatus(.offline, for: deviceID)
@@ -272,7 +458,9 @@ final class RemoteHostController {
                 } catch is CancellationError {
                     return
                 } catch let error as SpiritRemoteError {
-                    guard self.activeConnectionDeviceID == deviceID else { return }
+                    guard self.eventStreamTaskToken == taskToken,
+                          self.activeConnectionDeviceID == deviceID
+                    else { return }
                     if case .unauthorized = error {
                         self.deviceStore.setStatus(.unauthorized, for: deviceID)
                         return
@@ -280,11 +468,683 @@ final class RemoteHostController {
                     self.deviceStore.setStatus(.offline, for: deviceID)
                     try? await Task.sleep(for: self.reconnectDelay)
                 } catch {
-                    guard self.activeConnectionDeviceID == deviceID else { return }
+                    guard self.eventStreamTaskToken == taskToken,
+                          self.activeConnectionDeviceID == deviceID
+                    else { return }
                     self.deviceStore.setStatus(.offline, for: deviceID)
                     try? await Task.sleep(for: self.reconnectDelay)
                 }
             }
+        }
+    }
+
+    private func requestCoalescedPoll() async {
+        if activePollTask != nil {
+            needsFollowUpPoll = true
+            return
+        }
+        activePollToken &+= 1
+        let token = activePollToken
+        let task = Task { [weak self] in
+            guard let self else { return }
+            defer {
+                if self.activePollToken == token {
+                    self.activePollTask = nil
+                    self.needsFollowUpPoll = false
+                }
+            }
+            repeat {
+                self.needsFollowUpPoll = false
+                await self.pollCurrentSession()
+            } while self.needsFollowUpPoll
+                && !Task.isCancelled
+                && self.activePollToken == token
+        }
+        activePollTask = task
+        await task.value
+    }
+
+    func pollCurrentSession() async {
+        guard let creds = activeCredentials, !isResettingThread else { return }
+        let targetSessionID = viewingSessionID
+        let generation = navigationGeneration
+        do {
+            let snapshot = try await client.poll(
+                origin: creds.origin,
+                token: creds.token,
+                sessionID: targetSessionID
+            )
+            guard !Task.isCancelled,
+                  activeConnectionDeviceID == creds.deviceID,
+                  navigationGeneration == generation,
+                  viewingSessionID == targetSessionID
+            else { return }
+
+            if let targetSessionID,
+               !targetSessionID.isEmpty,
+               snapshot.activeSession?.sessionId != targetSessionID
+            {
+                noteSessionListRevisionIfChanged(snapshot.sessionListRevision)
+                await recoverMissingViewingSession(
+                    targetSessionID,
+                    creds: creds,
+                    expectedGeneration: generation
+                )
+                return
+            }
+
+            if let targetSessionID {
+                attemptedMissingSessionRecoveryIDs.remove(targetSessionID)
+            }
+            applySnapshot(snapshot, expectedSessionID: viewingSessionID)
+        } catch is CancellationError {
+            return
+        } catch let error as SpiritRemoteError {
+            guard activeConnectionDeviceID == creds.deviceID else { return }
+            handleRemoteCommandError(error, deviceID: creds.deviceID)
+        } catch {
+            // Transient poll failures are recovered on the next event or poll tick.
+        }
+    }
+
+    private func recoverMissingViewingSession(
+        _ missingSessionID: String,
+        creds: (deviceID: UUID, origin: URL, token: String),
+        expectedGeneration: UInt64
+    ) async {
+        guard !attemptedMissingSessionRecoveryIDs.contains(missingSessionID) else { return }
+        attemptedMissingSessionRecoveryIDs.insert(missingSessionID)
+
+        do {
+            let reopened = try await client.openSession(
+                origin: creds.origin,
+                token: creds.token,
+                sessionID: missingSessionID
+            )
+            guard !Task.isCancelled,
+                  activeConnectionDeviceID == creds.deviceID,
+                  navigationGeneration == expectedGeneration,
+                  viewingSessionID == missingSessionID
+            else { return }
+
+            if reopened.activeSession?.sessionId == missingSessionID {
+                applySnapshot(reopened, expectedSessionID: missingSessionID)
+            } else {
+                startNewThread()
+            }
+        } catch is CancellationError {
+            return
+        } catch let error as SpiritRemoteError {
+            guard activeConnectionDeviceID == creds.deviceID else { return }
+            switch error {
+            case .unauthorized, .networkError:
+                handleRemoteCommandError(error, deviceID: creds.deviceID)
+            case .httpError, .approvalRequired, .invalidResponse:
+                guard navigationGeneration == expectedGeneration,
+                      viewingSessionID == missingSessionID
+                else { return }
+                startNewThread()
+            }
+        } catch {
+            guard activeConnectionDeviceID == creds.deviceID,
+                  navigationGeneration == expectedGeneration,
+                  viewingSessionID == missingSessionID
+            else { return }
+            startNewThread()
+        }
+    }
+
+    private func updateBusyPolling(isBusy: Bool) {
+        if isBusy {
+            guard busyPollTask == nil else { return }
+            busyPollTaskToken &+= 1
+            let taskToken = busyPollTaskToken
+            busyPollTask = Task { [weak self] in
+                guard let self else { return }
+                defer {
+                    if self.busyPollTaskToken == taskToken {
+                        self.busyPollTask = nil
+                    }
+                }
+                while !Task.isCancelled, self.busyPollTaskToken == taskToken {
+                    try? await Task.sleep(for: self.busyPollInterval)
+                    guard !Task.isCancelled, self.busyPollTaskToken == taskToken else { break }
+                    await self.requestCoalescedPoll()
+                    if self.latestSnapshot?.conversation.isBusy != true {
+                        break
+                    }
+                }
+            }
+        } else {
+            cancelBusyPolling()
+        }
+    }
+
+    // MARK: - Snapshot Application
+
+    private func noteSessionListRevisionIfChanged(_ revision: Int) {
+        if lastSessionListRevision != revision {
+            lastSessionListRevision = revision
+            Task { [weak self] in
+                await self?.refreshSessions()
+            }
+        }
+    }
+
+    private func applySnapshot(_ snapshot: RemoteDesktopSnapshot, expectedSessionID: String?) {
+        let responseSessionID = snapshot.activeSession?.sessionId
+
+        // Always notice session list updates even if the snapshot was for Desktop's foreground.
+        noteSessionListRevisionIfChanged(snapshot.sessionListRevision)
+
+        // Guard against endpoints that return Desktop's foreground snapshot instead of iOS's
+        // isolated viewing session.
+        if let expectedSessionID,
+           !expectedSessionID.isEmpty,
+           let responseSessionID,
+           responseSessionID != expectedSessionID
+        {
+            return
+        }
+
+        if let responseSessionID, !responseSessionID.isEmpty {
+            viewingSessionID = responseSessionID
+            if threadStore.selectedThreadID != responseSessionID {
+                threadStore.selectThread(responseSessionID)
+            }
+        }
+
+        latestSnapshot = snapshot
+        activeSessionDisplayName = snapshot.activeSession?.displayName
+        isActiveSessionDraft = snapshot.activeSession?.draft == true
+        currentWorkspaceName = RemoteSnapshotMapper.workspaceDisplayName(
+            workspaceRoot: snapshot.workspaceRoot,
+            userHomeDirectory: snapshot.userHomeDirectory,
+            workspaceBinding: snapshot.workspaceBinding
+        )
+
+        conversationStore.applySnapshot(snapshot)
+
+        let activeModelRef = snapshot.config.activeModel
+        if cachedProviderInstances == nil {
+            let fallbackGroups = RemoteSnapshotMapper.mapModelGroups(
+                instances: nil,
+                snapshotModels: snapshot.config.models,
+                snapshotProviders: snapshot.config.providers
+            )
+            modelPickerStore.applyCatalog(
+                groups: fallbackGroups,
+                activeModelID: activeModelRef.compositeID,
+                fallbackName: activeModelRef.name
+            )
+        } else {
+            modelPickerStore.applyActiveModel(
+                id: activeModelRef.compositeID,
+                fallbackName: activeModelRef.name
+            )
+        }
+
+        updateBusyPolling(isBusy: snapshot.conversation.isBusy)
+    }
+
+    // MARK: - Sessions & Models Queries
+
+    func refreshSessions() async {
+        guard let creds = activeCredentials else { return }
+        do {
+            let items = try await client.listSessions(origin: creds.origin, token: creds.token)
+            guard !Task.isCancelled, activeConnectionDeviceID == creds.deviceID else { return }
+            let mapped = RemoteSnapshotMapper.mapSessions(
+                items,
+                userHomeDirectory: latestSnapshot?.userHomeDirectory
+            )
+            threadStore.applyRemoteSessions(mapped)
+        } catch is CancellationError {
+            return
+        } catch let error as SpiritRemoteError {
+            guard activeConnectionDeviceID == creds.deviceID else { return }
+            handleRemoteCommandError(error, deviceID: creds.deviceID)
+        } catch {}
+    }
+
+    func refreshModelCatalog() async {
+        guard let creds = activeCredentials else { return }
+        do {
+            let response = try await client.listProviderInstances(
+                origin: creds.origin,
+                token: creds.token,
+                locale: currentLocaleIdentifier
+            )
+            guard !Task.isCancelled, activeConnectionDeviceID == creds.deviceID else { return }
+            cachedProviderInstances = response.instances
+            let groups = RemoteSnapshotMapper.mapModelGroups(
+                instances: response.instances,
+                snapshotModels: latestSnapshot?.config.models ?? [],
+                snapshotProviders: latestSnapshot?.config.providers ?? []
+            )
+            let activeRef = latestSnapshot?.config.activeModel ?? response.activeModel
+            modelPickerStore.applyCatalog(
+                groups: groups,
+                activeModelID: activeRef?.compositeID,
+                fallbackName: activeRef?.name
+            )
+        } catch is CancellationError {
+            return
+        } catch let error as SpiritRemoteError {
+            guard activeConnectionDeviceID == creds.deviceID else { return }
+            handleRemoteCommandError(error, deviceID: creds.deviceID)
+        } catch {}
+    }
+
+    // MARK: - Thread Commands
+
+    func openThread(_ sessionID: String) {
+        guard let creds = activeCredentials else { return }
+        navigationGeneration &+= 1
+        let generation = navigationGeneration
+        isResettingThread = false
+        attemptedMissingSessionRecoveryIDs.remove(sessionID)
+        viewingSessionID = sessionID
+        threadStore.selectThread(sessionID)
+        cancelBusyPolling()
+
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                let snapshot = try await self.client.openSession(
+                    origin: creds.origin,
+                    token: creds.token,
+                    sessionID: sessionID
+                )
+                guard self.activeConnectionDeviceID == creds.deviceID,
+                      self.navigationGeneration == generation,
+                      self.viewingSessionID == sessionID
+                else { return }
+                self.applySnapshot(snapshot, expectedSessionID: sessionID)
+            } catch is CancellationError {
+                return
+            } catch let error as SpiritRemoteError {
+                guard self.activeConnectionDeviceID == creds.deviceID else { return }
+                self.handleRemoteCommandError(error, deviceID: creds.deviceID)
+            } catch {}
+        }
+    }
+
+    func startNewThread() {
+        guard let creds = activeCredentials else { return }
+        navigationGeneration &+= 1
+        let generation = navigationGeneration
+        isResettingThread = true
+        viewingSessionID = nil
+        activeSessionDisplayName = nil
+        isActiveSessionDraft = true
+        threadStore.selectThread(nil)
+        cancelBusyPolling()
+
+        Task { [weak self] in
+            guard let self else { return }
+            defer {
+                if self.navigationGeneration == generation {
+                    self.isResettingThread = false
+                }
+            }
+            do {
+                let snapshot = try await self.client.resetSession(
+                    origin: creds.origin,
+                    token: creds.token
+                )
+                guard self.activeConnectionDeviceID == creds.deviceID,
+                      self.navigationGeneration == generation
+                else { return }
+                let newSessionID = snapshot.activeSession?.sessionId
+                self.viewingSessionID = newSessionID
+                self.threadStore.selectThread(newSessionID)
+                self.applySnapshot(snapshot, expectedSessionID: newSessionID)
+                await self.refreshSessions()
+            } catch is CancellationError {
+                return
+            } catch let error as SpiritRemoteError {
+                guard self.activeConnectionDeviceID == creds.deviceID else { return }
+                self.handleRemoteCommandError(error, deviceID: creds.deviceID)
+            } catch {}
+        }
+    }
+
+    func togglePin(sessionID: String, pinned: Bool) {
+        guard let creds = activeCredentials else { return }
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                _ = try await self.client.setSessionPinned(
+                    origin: creds.origin,
+                    token: creds.token,
+                    sessionID: sessionID,
+                    pinned: pinned
+                )
+                guard self.activeConnectionDeviceID == creds.deviceID else { return }
+                await self.refreshSessions()
+            } catch is CancellationError {
+                return
+            } catch let error as SpiritRemoteError {
+                guard self.activeConnectionDeviceID == creds.deviceID else { return }
+                self.handleRemoteCommandError(error, deviceID: creds.deviceID)
+                await self.refreshSessions()
+            } catch {
+                guard self.activeConnectionDeviceID == creds.deviceID else { return }
+                await self.refreshSessions()
+            }
+        }
+    }
+
+    func renameThread(sessionID: String, to newTitle: String) {
+        let trimmed = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let creds = activeCredentials else { return }
+        if sessionID == viewingSessionID {
+            activeSessionDisplayName = trimmed
+        }
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                _ = try await self.client.renameSession(
+                    origin: creds.origin,
+                    token: creds.token,
+                    sessionID: sessionID,
+                    displayName: trimmed
+                )
+                guard self.activeConnectionDeviceID == creds.deviceID else { return }
+                await self.refreshSessions()
+                if self.viewingSessionID == sessionID {
+                    await self.requestCoalescedPoll()
+                }
+            } catch is CancellationError {
+                return
+            } catch let error as SpiritRemoteError {
+                guard self.activeConnectionDeviceID == creds.deviceID else { return }
+                self.handleRemoteCommandError(error, deviceID: creds.deviceID)
+                await self.refreshSessions()
+            } catch {
+                guard self.activeConnectionDeviceID == creds.deviceID else { return }
+                await self.refreshSessions()
+            }
+        }
+    }
+
+    func deleteThread(sessionID: String) {
+        guard let creds = activeCredentials else { return }
+        let generation = navigationGeneration
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                _ = try await self.client.deleteSession(
+                    origin: creds.origin,
+                    token: creds.token,
+                    sessionID: sessionID
+                )
+                guard self.activeConnectionDeviceID == creds.deviceID else { return }
+                self.conversationStore.resetSession(sessionID)
+                if self.viewingSessionID == sessionID,
+                   self.navigationGeneration == generation
+                {
+                    self.startNewThread()
+                } else {
+                    await self.refreshSessions()
+                }
+            } catch is CancellationError {
+                return
+            } catch let error as SpiritRemoteError {
+                guard self.activeConnectionDeviceID == creds.deviceID else { return }
+                self.handleRemoteCommandError(error, deviceID: creds.deviceID)
+                await self.refreshSessions()
+            } catch {
+                guard self.activeConnectionDeviceID == creds.deviceID else { return }
+                await self.refreshSessions()
+            }
+        }
+    }
+
+    // MARK: - Conversation Commands
+
+    @discardableResult
+    func sendMessage(_ rawText: String) -> UUID? {
+        let trimmed = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let creds = activeCredentials else { return nil }
+
+        let targetSessionID = viewingSessionID
+        if targetSessionID == nil {
+            navigationGeneration &+= 1
+            isResettingThread = false
+        }
+        let generation = navigationGeneration
+        guard let optimisticID = conversationStore.appendOptimisticUserMessage(trimmed, in: targetSessionID) else {
+            return nil
+        }
+
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                let snapshot = try await self.client.submitUserTurn(
+                    origin: creds.origin,
+                    token: creds.token,
+                    text: trimmed,
+                    sessionID: targetSessionID
+                )
+                guard self.activeConnectionDeviceID == creds.deviceID else { return }
+                let resolvedSessionID = snapshot.activeSession?.sessionId ?? targetSessionID
+                if targetSessionID != resolvedSessionID {
+                    if let resolvedSessionID {
+                        self.conversationStore.migratePendingOptimisticBubbles(
+                            from: targetSessionID,
+                            to: resolvedSessionID
+                        )
+                    } else {
+                        self.conversationStore.resetSession(targetSessionID)
+                    }
+                }
+                if self.navigationGeneration == generation,
+                   self.viewingSessionID == targetSessionID
+                {
+                    self.viewingSessionID = resolvedSessionID
+                    self.threadStore.selectThread(resolvedSessionID)
+                    self.applySnapshot(snapshot, expectedSessionID: resolvedSessionID)
+                } else {
+                    self.conversationStore.applySnapshot(snapshot)
+                }
+                await self.refreshSessions()
+            } catch is CancellationError {
+                if self.activeConnectionDeviceID == creds.deviceID {
+                    self.conversationStore.rollbackOptimisticUserMessage(id: optimisticID, in: targetSessionID)
+                }
+                return
+            } catch let error as SpiritRemoteError {
+                guard self.activeConnectionDeviceID == creds.deviceID else { return }
+                self.conversationStore.rollbackOptimisticUserMessage(id: optimisticID, in: targetSessionID)
+                self.handleRemoteCommandError(error, deviceID: creds.deviceID)
+                if case .unauthorized = error {
+                    return
+                }
+                if case .networkError = error {
+                    return
+                }
+                if self.navigationGeneration == generation,
+                   self.viewingSessionID == targetSessionID
+                {
+                    await self.requestCoalescedPoll()
+                }
+            } catch {
+                guard self.activeConnectionDeviceID == creds.deviceID else { return }
+                self.conversationStore.rollbackOptimisticUserMessage(id: optimisticID, in: targetSessionID)
+                if self.navigationGeneration == generation,
+                   self.viewingSessionID == targetSessionID
+                {
+                    await self.requestCoalescedPoll()
+                }
+            }
+        }
+        return optimisticID
+    }
+
+    func abortCurrentTurn() {
+        guard let creds = activeCredentials else { return }
+        let targetSessionID = viewingSessionID
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                _ = try await self.client.abortConversation(
+                    origin: creds.origin,
+                    token: creds.token,
+                    sessionID: targetSessionID
+                )
+                guard self.activeConnectionDeviceID == creds.deviceID else { return }
+                await self.requestCoalescedPoll()
+            } catch is CancellationError {
+                return
+            } catch let error as SpiritRemoteError {
+                guard self.activeConnectionDeviceID == creds.deviceID else { return }
+                self.handleRemoteCommandError(error, deviceID: creds.deviceID)
+            } catch {}
+        }
+    }
+
+    func resolveApproval(_ decision: ApprovalDecision) {
+        guard let creds = activeCredentials else { return }
+        let targetSessionID = viewingSessionID
+        let requestID = conversationStore.pendingApproval(for: targetSessionID)?.requestID
+        let payload: RemoteApprovalDecisionPayload = switch decision {
+        case .allow: .allow(rememberConfig: false)
+        case .alwaysAllow: .allow(rememberConfig: true)
+        case .deny: .deny()
+        case .guidance(let message): .guidance(message)
+        }
+        conversationStore.clearPendingApproval(for: targetSessionID)
+
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                _ = try await self.client.replyPendingApproval(
+                    origin: creds.origin,
+                    token: creds.token,
+                    requestID: requestID,
+                    sessionID: targetSessionID,
+                    decision: payload
+                )
+                guard self.activeConnectionDeviceID == creds.deviceID else { return }
+                await self.requestCoalescedPoll()
+            } catch is CancellationError {
+                return
+            } catch let error as SpiritRemoteError {
+                guard self.activeConnectionDeviceID == creds.deviceID else { return }
+                self.handleRemoteCommandError(error, deviceID: creds.deviceID)
+                await self.requestCoalescedPoll()
+            } catch {
+                guard self.activeConnectionDeviceID == creds.deviceID else { return }
+                await self.requestCoalescedPoll()
+            }
+        }
+    }
+
+    func submitQuestions(_ answers: [RemoteAskQuestionsAnswerPayload]) {
+        guard let creds = activeCredentials else { return }
+        let targetSessionID = viewingSessionID
+        let requestID = conversationStore.pendingQuestions(for: targetSessionID)?.requestID
+        conversationStore.clearPendingQuestions(for: targetSessionID)
+
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                _ = try await self.client.replyPendingQuestions(
+                    origin: creds.origin,
+                    token: creds.token,
+                    requestID: requestID,
+                    sessionID: targetSessionID,
+                    result: .answered(answers)
+                )
+                guard self.activeConnectionDeviceID == creds.deviceID else { return }
+                await self.requestCoalescedPoll()
+            } catch is CancellationError {
+                return
+            } catch let error as SpiritRemoteError {
+                guard self.activeConnectionDeviceID == creds.deviceID else { return }
+                self.handleRemoteCommandError(error, deviceID: creds.deviceID)
+                await self.requestCoalescedPoll()
+            } catch {
+                guard self.activeConnectionDeviceID == creds.deviceID else { return }
+                await self.requestCoalescedPoll()
+            }
+        }
+    }
+
+    func skipQuestions() {
+        guard let creds = activeCredentials else { return }
+        let targetSessionID = viewingSessionID
+        let requestID = conversationStore.pendingQuestions(for: targetSessionID)?.requestID
+        conversationStore.clearPendingQuestions(for: targetSessionID)
+
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                _ = try await self.client.replyPendingQuestions(
+                    origin: creds.origin,
+                    token: creds.token,
+                    requestID: requestID,
+                    sessionID: targetSessionID,
+                    result: .skipped()
+                )
+                guard self.activeConnectionDeviceID == creds.deviceID else { return }
+                await self.requestCoalescedPoll()
+            } catch is CancellationError {
+                return
+            } catch let error as SpiritRemoteError {
+                guard self.activeConnectionDeviceID == creds.deviceID else { return }
+                self.handleRemoteCommandError(error, deviceID: creds.deviceID)
+                await self.requestCoalescedPoll()
+            } catch {
+                guard self.activeConnectionDeviceID == creds.deviceID else { return }
+                await self.requestCoalescedPoll()
+            }
+        }
+    }
+
+    func selectModel(_ option: ModelOption) {
+        guard let creds = activeCredentials,
+              let targetSessionID = viewingSessionID,
+              !targetSessionID.isEmpty
+        else { return }
+        modelPickerStore.selectModel(option.id)
+
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                _ = try await self.client.switchSessionModel(
+                    origin: creds.origin,
+                    token: creds.token,
+                    sessionID: targetSessionID,
+                    modelRef: RemoteModelRef(providerId: option.providerID, name: option.modelName)
+                )
+                guard self.activeConnectionDeviceID == creds.deviceID else { return }
+                await self.requestCoalescedPoll()
+            } catch is CancellationError {
+                return
+            } catch let error as SpiritRemoteError {
+                guard self.activeConnectionDeviceID == creds.deviceID else { return }
+                self.handleRemoteCommandError(error, deviceID: creds.deviceID)
+                await self.requestCoalescedPoll()
+            } catch {
+                guard self.activeConnectionDeviceID == creds.deviceID else { return }
+                await self.requestCoalescedPoll()
+            }
+        }
+    }
+
+    // MARK: - Error Handling
+
+    private func handleRemoteCommandError(_ error: SpiritRemoteError, deviceID: UUID) {
+        switch error {
+        case .unauthorized:
+            deviceStore.setStatus(.unauthorized, for: deviceID)
+        case .networkError:
+            deviceStore.setStatus(.offline, for: deviceID)
+        case .httpError, .approvalRequired, .invalidResponse:
+            break
         }
     }
 }

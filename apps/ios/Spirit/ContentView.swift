@@ -7,12 +7,14 @@ struct ContentView: View {
 
     @State private var remoteController: RemoteHostController
     @State private var isShowingPairing: Bool
-    @State private var allowPairingTransition = false
+    @State private var allowPairingTransition: Bool
+    @State private var isSettingsSheetPresented = false
 
     init() {
         let controller = RemoteHostController()
         _remoteController = State(initialValue: controller)
         _isShowingPairing = State(initialValue: !controller.deviceStore.hasPairedDevices)
+        _allowPairingTransition = State(initialValue: controller.deviceStore.hasPairedDevices)
     }
 
     private var appearance: AppAppearance {
@@ -20,7 +22,16 @@ struct ContentView: View {
     }
 
     var body: some View {
-        ConversationView(remoteController: remoteController)
+        ConversationView(
+            remoteController: remoteController,
+            onSettingsPresented: {
+                isSettingsSheetPresented = true
+            },
+            onSettingsDismissed: {
+                isSettingsSheetPresented = false
+                presentPairingIfUnpaired()
+            }
+        )
             .onAppear {
                 appearance.applyToConnectedWindows()
                 if remoteController.deviceStore.hasPairedDevices {
@@ -34,13 +45,8 @@ struct ContentView: View {
                 remoteController.handleScenePhaseChange(newPhase)
             }
             .onChange(of: remoteController.deviceStore.hasPairedDevices) { _, hasDevices in
-                if !hasDevices {
-                    Task {
-                        try? await Task.sleep(for: .milliseconds(350))
-                        guard !remoteController.deviceStore.hasPairedDevices else { return }
-                        allowPairingTransition = true
-                        isShowingPairing = true
-                    }
+                if !hasDevices, !isSettingsSheetPresented {
+                    presentPairingIfUnpaired()
                 }
             }
             .fullScreenCover(isPresented: $isShowingPairing) {
@@ -57,6 +63,12 @@ struct ContentView: View {
                     transaction.disablesAnimations = true
                 }
             }
+    }
+
+    private func presentPairingIfUnpaired() {
+        guard !remoteController.deviceStore.hasPairedDevices else { return }
+        allowPairingTransition = true
+        isShowingPairing = true
     }
 }
 

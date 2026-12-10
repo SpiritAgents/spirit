@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ModelPickerSheetView: View {
     @Bindable var store: ModelPickerStore
+    var onSelectModel: (ModelOption) -> Void = { _ in }
     @Environment(\.dismiss) private var dismiss
 
     @State private var searchText = ""
@@ -26,7 +27,7 @@ struct ModelPickerSheetView: View {
         .scrollDismissesKeyboard(.interactively)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .overlay {
-            if filteredGroups.isEmpty {
+            if filteredGroups.isEmpty, !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 ContentUnavailableView.search(text: searchText)
             }
         }
@@ -70,6 +71,7 @@ struct ModelPickerSheetView: View {
 
         return Button {
             store.selectModel(model.id)
+            onSelectModel(model)
             dismiss()
         } label: {
             HStack(spacing: 12) {
@@ -144,7 +146,18 @@ struct ModelPickerSheetView: View {
 
 #Preview("Light") {
     @Previewable @State var isPresented = true
-    @Previewable @State var store = ModelPickerStore.previewSample()
+    @Previewable @State var store = ModelPickerStore(
+        groups: [
+            ModelProviderGroup(
+                id: "alpha",
+                providerName: "Provider Alpha",
+                models: [
+                    ModelOption(id: "alpha::core-1", providerID: "alpha", modelName: "core-1", name: "Core 1", providerName: "Provider Alpha"),
+                ]
+            ),
+        ],
+        selectedModelID: "alpha::core-1"
+    )
     Color(.systemBackground)
         .ignoresSafeArea()
         .sheet(isPresented: $isPresented) {
@@ -155,7 +168,18 @@ struct ModelPickerSheetView: View {
 
 #Preview("Dark") {
     @Previewable @State var isPresented = true
-    @Previewable @State var store = ModelPickerStore.previewSample()
+    @Previewable @State var store = ModelPickerStore(
+        groups: [
+            ModelProviderGroup(
+                id: "alpha",
+                providerName: "Provider Alpha",
+                models: [
+                    ModelOption(id: "alpha::core-1", providerID: "alpha", modelName: "core-1", name: "Core 1", providerName: "Provider Alpha"),
+                ]
+            ),
+        ],
+        selectedModelID: "alpha::core-1"
+    )
     Color(.systemBackground)
         .ignoresSafeArea()
         .sheet(isPresented: $isPresented) {

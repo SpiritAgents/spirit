@@ -11,7 +11,8 @@ enum SpiritRemoteError: Error, Equatable, Sendable {
     case invalidResponse
 }
 
-enum SpiritRemoteStreamEvent: Sendable {
+enum SpiritRemoteStreamEvent: Equatable, Sendable {
+    case connected
     case snapshotInvalidated
     case nonSnapshotEvent
 }
@@ -316,6 +317,12 @@ final class SpiritRemoteClient: Sendable {
                         return
                     }
 
+                    if Task.isCancelled {
+                        continuation.finish()
+                        return
+                    }
+                    continuation.yield(.connected)
+
                     for try await line in bytes.lines {
                         if Task.isCancelled { break }
                         let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -331,12 +338,14 @@ final class SpiritRemoteClient: Sendable {
                         }
                     }
                     continuation.finish()
-                } catch is CancellationError {
-                    continuation.finish()
-                } catch let remoteError as SpiritRemoteError {
-                    continuation.finish(throwing: remoteError)
                 } catch {
-                    continuation.finish(throwing: SpiritRemoteError.networkError(error.localizedDescription))
+                    if Task.isCancelled || Self.isCancellationError(error) {
+                        continuation.finish()
+                    } else if let remoteError = error as? SpiritRemoteError {
+                        continuation.finish(throwing: remoteError)
+                    } else {
+                        continuation.finish(throwing: SpiritRemoteError.networkError(error.localizedDescription))
+                    }
                 }
             }
             continuation.onTermination = { _ in
@@ -386,14 +395,23 @@ final class SpiritRemoteClient: Sendable {
     }
 
     private func execute<T: Decodable>(_ request: URLRequest) async throws -> T {
+        if Task.isCancelled {
+            throw CancellationError()
+        }
+
         let data: Data
         let response: URLResponse
         do {
             (data, response) = try await session.data(for: request)
-        } catch is CancellationError {
-            throw CancellationError()
         } catch {
+            if Task.isCancelled || Self.isCancellationError(error) {
+                throw CancellationError()
+            }
             throw SpiritRemoteError.networkError(error.localizedDescription)
+        }
+
+        if Task.isCancelled {
+            throw CancellationError()
         }
 
         guard let httpResponse = response as? HTTPURLResponse else {
@@ -408,6 +426,17 @@ final class SpiritRemoteClient: Sendable {
         } catch {
             throw SpiritRemoteError.invalidResponse
         }
+    }
+
+    private static func isCancellationError(_ error: Error) -> Bool {
+        if error is CancellationError {
+            return true
+        }
+        if let urlError = error as? URLError, urlError.code == .cancelled {
+            return true
+        }
+        let nsError = error as NSError
+        return nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled
     }
 
     private static func decodeError(statusCode: Int, data: Data) -> SpiritRemoteError {

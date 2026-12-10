@@ -2,7 +2,7 @@ import SwiftUI
 
 struct PendingQuestionsCardView: View {
     let request: PendingQuestionsRequest
-    var onSubmit: ([AskQuestionAnswerGroup]) -> Void
+    var onSubmit: ([RemoteAskQuestionsAnswerPayload]) -> Void
     var onSkip: () -> Void
 
     @State private var formState: QuestionFormState
@@ -11,7 +11,7 @@ struct PendingQuestionsCardView: View {
 
     init(
         request: PendingQuestionsRequest,
-        onSubmit: @escaping ([AskQuestionAnswerGroup]) -> Void,
+        onSubmit: @escaping ([RemoteAskQuestionsAnswerPayload]) -> Void,
         onSkip: @escaping () -> Void
     ) {
         self.request = request
@@ -260,7 +260,7 @@ struct PendingQuestionsCardView: View {
         isCustomFocused = false
 
         if formState.isLastQuestion {
-            onSubmit(formState.buildAnswerGroups())
+            onSubmit(formState.buildRemoteAnswers())
         } else {
             navigateForward()
         }
@@ -338,7 +338,20 @@ private struct QuestionCheckCircle: View {
     VStack {
         Spacer()
         PendingQuestionsCardView(
-            request: PendingQuestionsRequest.demoSample(),
+            request: PendingQuestionsRequest(
+                title: "Setup",
+                questions: [
+                    PendingQuestionItem(
+                        id: "q1",
+                        title: "Choose an option",
+                        allowMultiple: false,
+                        options: [
+                            QuestionOptionItem(id: "opt-a", label: "Option A", summary: "First choice"),
+                            QuestionOptionItem(id: "opt-b", label: "Option B", summary: "Second choice"),
+                        ]
+                    ),
+                ]
+            ),
             onSubmit: { _ in },
             onSkip: {}
         )
