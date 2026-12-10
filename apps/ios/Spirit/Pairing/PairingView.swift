@@ -1,10 +1,37 @@
 import SwiftUI
 
+private enum PairingRoute: Hashable {
+    case instructions
+    case scanner
+}
+
 struct PairingView: View {
-    var onPairWithQRCode: () -> Void = {}
-    var onSkip: () -> Void = {}
+    var onCompletePairing: (SpiritPairingCode) -> Void = { _ in }
+
+    @State private var navigationPath: [PairingRoute] = []
 
     var body: some View {
+        NavigationStack(path: $navigationPath) {
+            welcomeContent
+                .toolbar(.hidden, for: .navigationBar)
+                .navigationDestination(for: PairingRoute.self) { route in
+                    switch route {
+                    case .instructions:
+                        PairingInstructionsView(
+                            onScanPairingCode: {
+                                navigationPath.append(.scanner)
+                            }
+                        )
+                    case .scanner:
+                        PairingScannerView(
+                            onPairingSucceeded: onCompletePairing
+                        )
+                    }
+                }
+        }
+    }
+
+    private var welcomeContent: some View {
         GeometryReader { proxy in
             VStack(spacing: 0) {
                 Spacer(minLength: 24)
@@ -13,28 +40,18 @@ struct PairingView: View {
 
                 Spacer(minLength: 32)
 
-                VStack(spacing: 8) {
-                    Button(action: onPairWithQRCode) {
-                        Label("pairing.scan_pairing_code", systemImage: "qrcode.viewfinder")
-                            .font(.body.weight(.semibold))
-                            .foregroundStyle(.primaryForeground)
-                            .multilineTextAlignment(.center)
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .buttonBorderShape(.capsule)
-                    .controlSize(.large)
-
-                    Button(action: onSkip) {
-                        Text("pairing.skip")
-                            .font(.body.weight(.medium))
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.borderless)
+                Button {
+                    navigationPath.append(.instructions)
+                } label: {
+                    Text("pairing.continue")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(.primaryForeground)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity)
                 }
+                .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.capsule)
+                .controlSize(.large)
                 .frame(maxWidth: 420)
                 .padding(.bottom, max(20, proxy.size.height * 0.04))
             }
