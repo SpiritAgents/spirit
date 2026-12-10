@@ -2,7 +2,7 @@ import path from "node:path";
 
 import type { HostRecordedFileChange } from "@spiritagent/workspace";
 
-import { resolveDesktopAgentMode } from "@spiritagent/ui/composer";
+import { resolveDesktopAgentMode } from "@spiritagent/ui/composer/agent-mode";
 import type { DesktopGitSnapshot, PlanSnapshot } from "../types.js";
 import type { SessionBundle } from "./session-bundle.js";
 import {

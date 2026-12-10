@@ -34,9 +34,25 @@
       "types": "./dist/composer/index.d.ts",
       "default": "./dist/composer/index.js"
     },
+    "./composer/agent-mode": {
+      "types": "./dist/composer/agent-mode.d.ts",
+      "default": "./dist/composer/agent-mode.js"
+    },
+    "./composer/session-reference-wire-text": {
+      "types": "./dist/composer/session-reference-wire-text.d.ts",
+      "default": "./dist/composer/session-reference-wire-text.js"
+    },
     "./model-picker": {
       "types": "./dist/model-picker/index.d.ts",
       "default": "./dist/model-picker/index.js"
+    },
+    "./model-picker/model-ref": {
+      "types": "./dist/model-picker/model-ref.d.ts",
+      "default": "./dist/model-picker/model-ref.js"
+    },
+    "./model-picker/model-context-length": {
+      "types": "./dist/model-picker/model-context-length.d.ts",
+      "default": "./dist/model-picker/model-context-length.js"
     },
     "./resize-cursor": {
       "types": "./dist/resize-cursor.d.ts",

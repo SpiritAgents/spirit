@@ -43,7 +43,10 @@ import {
 } from "@spiritagent/instructions";
 import { resolveSpiritDataDir } from "@spiritagent/config/data-paths";
 
-import { resolveDesktopAgentMode, type DesktopAgentMode } from "@spiritagent/ui/composer";
+import {
+  resolveDesktopAgentMode,
+  type DesktopAgentMode,
+} from "@spiritagent/ui/composer/agent-mode";
 
 import type { DesktopModelCapability } from "../types.js";
 

@@ -6,7 +6,7 @@ import { sessionFilesRoot } from "@spiritagent/config/data-paths";
 import {
   scanSessionReferenceWireBlocks,
   sessionReferenceContextText,
-} from "@spiritagent/ui/composer";
+} from "@spiritagent/ui/composer/session-reference-wire-text";
 import { spiritDataDir } from "./storage.js";
 
 const TRANSCRIPT_UNAVAILABLE_BODY = "[session transcript unavailable: file missing or unreadable]";

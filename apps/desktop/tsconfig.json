@@ -5,9 +5,7 @@
     "module": "ESNext",
     "moduleResolution": "Bundler",
     "paths": {
-      "@/*": ["./src/*"],
-      "shiki": ["./node_modules/shiki"],
-      "shiki/*": ["./node_modules/shiki/*"]
+      "@/*": ["./src/*"]
     },
     "strict": true,
     "jsx": "react-jsx",

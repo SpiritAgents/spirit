@@ -1,5 +1,5 @@
 import type { ModelRef } from "../types.js";
-import { isEmptyModelRef, modelRefsEqual } from "@spiritagent/ui/model-picker";
+import { isEmptyModelRef, modelRefsEqual } from "@spiritagent/ui/model-picker/model-ref";
 
 export type DirectMediaTool = "generate_image" | "generate_video";
 

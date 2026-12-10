@@ -18,7 +18,7 @@ import {
   lineDeltaForDeleteFilePath,
 } from "@spiritagent/sessions/host/delete-file-line-delta";
 import i18n from "@spiritagent/i18n/host";
-import { resolveDesktopAgentMode } from "@spiritagent/ui/composer";
+import { resolveDesktopAgentMode } from "@spiritagent/ui/composer/agent-mode";
 import {
   buildBasicInfoSystemMessage,
   buildDreamsSystemMessage,

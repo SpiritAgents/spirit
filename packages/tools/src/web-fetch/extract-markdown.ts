@@ -1,8 +1,55 @@
 import { Readability } from "@mozilla/readability";
-import { JSDOM } from "jsdom";
+import { parseHTML } from "linkedom";
 import TurndownService from "turndown";
 import { gfm } from "turndown-plugin-gfm";
 import { looksLikeHtml, normalizeMimeType, resolveAbsoluteUrl } from "./resolve-url.js";
+
+const EMPTY_HTML_SKELETON = "<!DOCTYPE html><html><head></head><body></body></html>";
+
+function resolveDocumentBaseUrl(document: Document, fallbackUrl: string): string {
+  const baseHref = document.querySelector("base[href]")?.getAttribute("href")?.trim();
+  if (!baseHref) {
+    return fallbackUrl;
+  }
+  return resolveAbsoluteUrl(baseHref, fallbackUrl) ?? fallbackUrl;
+}
+
+function parseHtmlDocument(html: string, url: string): Document {
+  const parseSafe = (source: string): Document => parseHTML(source).document as unknown as Document;
+
+  let document = html.trim().length === 0 ? parseSafe(EMPTY_HTML_SKELETON) : parseSafe(html);
+
+  if (!document.documentElement || document.documentElement.tagName !== "HTML") {
+    const wrapped =
+      document.documentElement?.tagName === "BODY"
+        ? `<!DOCTYPE html><html><head></head>${html}</html>`
+        : `<!DOCTYPE html><html><head></head><body>${html}</body></html>`;
+    document = parseSafe(wrapped);
+    if (!document.documentElement || document.documentElement.tagName !== "HTML") {
+      document = parseSafe(EMPTY_HTML_SKELETON);
+    }
+  }
+
+  const root = document.documentElement;
+  const hasDirectBody = Array.from(root.children).some((child) => child.tagName === "BODY");
+  if (!hasDirectBody) {
+    const body = document.createElement("body");
+    for (const node of Array.from(root.childNodes)) {
+      if (node.nodeType === 1 && (node as Element).tagName === "HEAD") {
+        continue;
+      }
+      body.appendChild(node);
+    }
+    root.appendChild(body);
+  }
+
+  const baseURI = resolveDocumentBaseUrl(document, url);
+  Object.defineProperties(document, {
+    baseURI: { value: baseURI, configurable: true },
+    documentURI: { value: url, configurable: true },
+  });
+  return document;
+}
 
 export type WebPageExtraction = "readability" | "fallback_full_page" | "passthrough";
 
@@ -163,8 +210,8 @@ export function extractWebContent(
   }
 
   if (mime.includes("html") || looksLikeHtml(raw)) {
-    const dom = new JSDOM(raw, { url: finalUrl });
-    return extractFromHtmlDocument(dom.window.document, finalUrl);
+    const document = parseHtmlDocument(raw, finalUrl);
+    return extractFromHtmlDocument(document, document.baseURI || finalUrl);
   }
 
   return {
@@ -177,13 +224,14 @@ export function collectLinksFromHtml(
   html: string,
   baseUrl: string,
 ): Array<{ text: string; url: string }> {
-  const dom = new JSDOM(html, { url: baseUrl });
+  const document = parseHtmlDocument(html, baseUrl);
+  const effectiveBaseUrl = document.baseURI || baseUrl;
   const links: Array<{ text: string; url: string }> = [];
   const seen = new Set<string>();
 
-  for (const anchor of dom.window.document.querySelectorAll("a[href]")) {
+  for (const anchor of document.querySelectorAll("a[href]")) {
     const href = anchor.getAttribute("href") ?? "";
-    const absolute = resolveAbsoluteUrl(href, baseUrl);
+    const absolute = resolveAbsoluteUrl(href, effectiveBaseUrl);
     if (!absolute || seen.has(absolute)) {
       continue;
     }
