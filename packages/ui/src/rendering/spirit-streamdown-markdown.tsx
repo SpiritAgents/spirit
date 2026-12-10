@@ -22,7 +22,6 @@ import {
   type MarkdownSize,
   type MarkdownTone,
 } from "./markdown-message-components.js";
-import { createSpiritMermaidPlugin } from "./markdown-mermaid-theme.js";
 import { createSpiritRemarkPluginsForStreamdown } from "./markdown-remark-plugins.js";
 import { streamdownRehypePlugins } from "./markdown-streamdown-plugins.js";
 import { streamdownUrlTransform } from "./markdown-url-transform.js";
@@ -59,6 +58,8 @@ export type SpiritStreamdownMarkdownProps = {
   isAnimating?: boolean;
   animated?: ComponentProps<typeof Streamdown>["animated"];
   linkComponent?: ComponentType<MarkdownLinkComponentProps>;
+  enableMermaid?: boolean;
+  enableMath?: boolean;
 };
 
 function createStreamingLatch(initialStreaming: boolean) {
@@ -106,6 +107,8 @@ export function SpiritStreamdownMarkdown({
   isAnimating = false,
   animated = false,
   linkComponent,
+  enableMermaid = true,
+  enableMath = true,
 }: SpiritStreamdownMarkdownProps) {
   const onMarkdownLinkClick = useWorkspaceMarkdownLinkClick();
 
@@ -148,10 +151,9 @@ export function SpiritStreamdownMarkdown({
   const streamdownPlugins = useMemo(
     () => ({
       code: spiritStreamdownCodePlugin,
-      math: streamdownMathPlugin,
-      mermaid: createSpiritMermaidPlugin(resolvedDark),
+      ...(enableMath ? { math: streamdownMathPlugin } : {}),
     }),
-    [resolvedDark],
+    [enableMath],
   );
 
   const remarkPlugins = useMemo(
@@ -183,10 +185,12 @@ export function SpiritStreamdownMarkdown({
         spiritStreamdownCodePlugin,
         inlineCode,
         resolvedDark,
+        enableMermaid,
       ),
     };
   }, [
     allowHtml,
+    enableMermaid,
     localImageAllowedRootDir,
     localImageBaseDir,
     onMarkdownLinkClick,

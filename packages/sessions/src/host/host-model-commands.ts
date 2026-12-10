@@ -8,7 +8,7 @@ import {
   type ProviderEntry,
 } from "@spiritagent/config";
 import { normalizeEffortToken } from "@spiritagent/provider";
-import { resolveDesktopAgentMode } from "@spiritagent/ui/composer";
+import { resolveDesktopAgentMode } from "@spiritagent/ui/composer/agent-mode";
 
 import i18n from "../lib/i18n-host.js";
 import { parseTranslucencyPreference } from "../lib/translucency.js";

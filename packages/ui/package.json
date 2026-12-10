@@ -34,9 +34,25 @@
       "types": "./dist/composer/index.d.ts",
       "default": "./dist/composer/index.js"
     },
+    "./composer/agent-mode": {
+      "types": "./dist/composer/agent-mode.d.ts",
+      "default": "./dist/composer/agent-mode.js"
+    },
+    "./composer/session-reference-wire-text": {
+      "types": "./dist/composer/session-reference-wire-text.d.ts",
+      "default": "./dist/composer/session-reference-wire-text.js"
+    },
     "./model-picker": {
       "types": "./dist/model-picker/index.d.ts",
       "default": "./dist/model-picker/index.js"
+    },
+    "./model-picker/model-ref": {
+      "types": "./dist/model-picker/model-ref.d.ts",
+      "default": "./dist/model-picker/model-ref.js"
+    },
+    "./model-picker/model-context-length": {
+      "types": "./dist/model-picker/model-context-length.d.ts",
+      "default": "./dist/model-picker/model-context-length.js"
     },
     "./resize-cursor": {
       "types": "./dist/resize-cursor.d.ts",
@@ -228,6 +244,8 @@
   "devDependencies": {
     "@lexical/headless": "0.53.0",
     "@lexical/react": "0.53.0",
+    "@shikijs/langs": "3.23.0",
+    "@shikijs/themes": "3.23.0",
     "@spiritagent/icons": "workspace:*",
     "@spiritagent/product": "workspace:*",
     "@streamdown/code": "1.1.1",
@@ -262,6 +280,8 @@
     "@lexical/headless": ">=0.46.0",
     "@lexical/react": ">=0.46.0",
     "@radix-ui/react-scroll-area": ">=1.2.0",
+    "@shikijs/langs": ">=3.23.0",
+    "@shikijs/themes": ">=3.23.0",
     "@spiritagent/icons": ">=1.0.0-alpha.0",
     "@spiritagent/product": ">=1.0.0-alpha.0",
     "@streamdown/code": ">=1.1.1",
@@ -308,6 +328,12 @@
       "optional": true
     },
     "shiki": {
+      "optional": true
+    },
+    "@shikijs/langs": {
+      "optional": true
+    },
+    "@shikijs/themes": {
       "optional": true
     },
     "diff": {

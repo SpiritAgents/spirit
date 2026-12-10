@@ -1,6 +1,6 @@
 import { ChevronRight } from "@spiritagent/icons/chevron-right";
 import { Square } from "@spiritagent/icons/square";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { Suspense, lazy, useEffect, useMemo, useState, type ReactNode } from "react";
 import { DelayToolDuration } from "./delay-tool-duration";
 
 import { Command, SquareArrowOutUpRight } from "lucide-react";
@@ -22,7 +22,11 @@ import {
   TOOL_CARD_EXPAND_CHEVRON_CLASS,
   TOOL_CARD_HEADER_BUTTON_CLASS,
 } from "@/components/tool-call/tool-call-chrome";
-import { ShellToolXtermOutput } from "@/components/shell-tool-xterm-output";
+const ShellToolXtermOutput = lazy(() =>
+  import("@/components/shell-tool-xterm-output").then((mod) => ({
+    default: mod.ShellToolXtermOutput,
+  })),
+);
 import { useToolCallDiffHost } from "@/components/tool-call-diff-host-context";
 import { useCollapsibleChildMount } from "@/hooks/use-collapsible-child-mount";
 import { TodoItemsList } from "@/components/composer-todo-card";
@@ -633,7 +637,9 @@ function ShellToolExpandedBody({
             {shellOutput ? (
               <div className={commandLine ? "mt-2" : undefined}>
                 {shellOutput.text.length > 0 ? (
-                  <ShellToolXtermOutput text={shellOutput.text} followTail={followTail} />
+                  <Suspense fallback={null}>
+                    <ShellToolXtermOutput text={shellOutput.text} followTail={followTail} />
+                  </Suspense>
                 ) : (
                   <p className="text-muted-foreground/70">{t("tool.shellOutputEmpty")}</p>
                 )}

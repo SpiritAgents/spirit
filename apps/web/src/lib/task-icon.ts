@@ -1,7 +1,98 @@
 import type { ComponentType } from "react";
 
-import { iconNames } from "lucide-react/dynamic";
 import * as spiritIcons from "@spiritagent/icons";
+import {
+  Activity,
+  Archive,
+  BarChart2,
+  Bell,
+  Book,
+  BookOpen,
+  Box,
+  Brush,
+  Bug,
+  Calendar,
+  Check,
+  CircleCheck,
+  CirclePlay,
+  CircleX,
+  Clipboard,
+  Clock,
+  Cloud,
+  Code,
+  Code2,
+  Cog,
+  Compass,
+  Copy,
+  Cpu,
+  Database,
+  Download,
+  ExternalLink,
+  Eye,
+  FileCode,
+  FileText,
+  Filter,
+  Flame,
+  FlaskConical,
+  Folder,
+  FolderOpen,
+  Gauge,
+  GitBranch,
+  GitCommitHorizontal,
+  GitPullRequest,
+  Globe,
+  Hammer,
+  HardDrive,
+  Heart,
+  Home,
+  Info,
+  Key,
+  Laptop,
+  Layers,
+  Link,
+  List,
+  Loader,
+  Lock,
+  Mail,
+  Minus,
+  Monitor,
+  Moon,
+  Package,
+  Pencil,
+  Play,
+  Plus,
+  Printer,
+  Puzzle,
+  Radio,
+  RefreshCw,
+  Rocket,
+  Rss,
+  Save,
+  Scissors,
+  Search,
+  Send,
+  Server,
+  Settings,
+  Share2,
+  Shield,
+  SlidersHorizontal,
+  Sparkles,
+  Square,
+  Star,
+  Sun,
+  Tag,
+  Tags,
+  Terminal,
+  TestTube,
+  ThumbsUp,
+  Trash2,
+  TriangleAlert,
+  Upload,
+  WandSparkles,
+  Workflow,
+  Wrench,
+  Zap,
+} from "lucide-react";
 
 export type TaskIconComponent = ComponentType<{
   className?: string;
@@ -9,16 +100,118 @@ export type TaskIconComponent = ComponentType<{
 }>;
 
 /**
- * Pure icon resolution (no rendering): Spirit Icons first, then Lucide by kebab name.
- * Tasks that declare no `icon.id` (or an unresolvable one) get no icon at all. The row
- * component renders spirit components directly and lucide matches through DynamicIcon.
+ * Curated static registry of Lucide task icons (by kebab-case id + common aliases).
+ * Avoids importing `lucide-react/dynamic`, which otherwise emits 1,700+ tiny icon chunks.
+ */
+const TASK_LUCIDE_ICONS: Readonly<Record<string, TaskIconComponent>> = {
+  activity: Activity,
+  "alert-triangle": TriangleAlert,
+  archive: Archive,
+  "bar-chart-2": BarChart2,
+  bell: Bell,
+  book: Book,
+  "book-open": BookOpen,
+  box: Box,
+  brush: Brush,
+  bug: Bug,
+  calendar: Calendar,
+  check: Check,
+  "check-circle": CircleCheck,
+  "circle-check": CircleCheck,
+  "circle-play": CirclePlay,
+  "circle-x": CircleX,
+  clipboard: Clipboard,
+  clock: Clock,
+  cloud: Cloud,
+  code: Code,
+  "code-2": Code2,
+  cog: Cog,
+  compass: Compass,
+  copy: Copy,
+  cpu: Cpu,
+  database: Database,
+  download: Download,
+  edit: Pencil,
+  "external-link": ExternalLink,
+  eye: Eye,
+  "file-code": FileCode,
+  "file-text": FileText,
+  filter: Filter,
+  flame: Flame,
+  "flask-conical": FlaskConical,
+  folder: Folder,
+  "folder-open": FolderOpen,
+  gauge: Gauge,
+  "git-branch": GitBranch,
+  "git-commit": GitCommitHorizontal,
+  "git-commit-horizontal": GitCommitHorizontal,
+  "git-pull-request": GitPullRequest,
+  globe: Globe,
+  hammer: Hammer,
+  "hard-drive": HardDrive,
+  heart: Heart,
+  home: Home,
+  info: Info,
+  key: Key,
+  laptop: Laptop,
+  layers: Layers,
+  link: Link,
+  list: List,
+  loader: Loader,
+  lock: Lock,
+  mail: Mail,
+  minus: Minus,
+  monitor: Monitor,
+  moon: Moon,
+  package: Package,
+  pencil: Pencil,
+  play: Play,
+  "play-circle": CirclePlay,
+  plus: Plus,
+  printer: Printer,
+  puzzle: Puzzle,
+  radio: Radio,
+  "refresh-cw": RefreshCw,
+  rocket: Rocket,
+  rss: Rss,
+  save: Save,
+  scissors: Scissors,
+  search: Search,
+  send: Send,
+  server: Server,
+  settings: Settings,
+  "share-2": Share2,
+  shield: Shield,
+  sliders: SlidersHorizontal,
+  "sliders-horizontal": SlidersHorizontal,
+  sparkles: Sparkles,
+  square: Square,
+  star: Star,
+  sun: Sun,
+  tag: Tag,
+  tags: Tags,
+  terminal: Terminal,
+  "test-tube": TestTube,
+  "thumbs-up": ThumbsUp,
+  "trash-2": Trash2,
+  "triangle-alert": TriangleAlert,
+  upload: Upload,
+  "wand-2": WandSparkles,
+  "wand-sparkles": WandSparkles,
+  workflow: Workflow,
+  wrench: Wrench,
+  "x-circle": CircleX,
+  zap: Zap,
+};
+
+/**
+ * Pure icon resolution (no rendering): Spirit Icons first, then the curated Lucide registry by
+ * kebab name. Tasks that declare no `icon.id` (or an unresolvable one) get no icon at all.
  */
 export type TaskIconResolution =
   | { kind: "spirit"; component: TaskIconComponent }
-  | { kind: "lucide"; name: string }
+  | { kind: "lucide"; name: string; component: TaskIconComponent }
   | { kind: "none" };
-
-const lucideIconNames: readonly string[] = iconNames;
 
 function toPascalCase(id: string): string {
   return id
@@ -42,13 +235,19 @@ function isIconComponent(value: unknown): value is TaskIconComponent {
 export function resolveTaskIcon(iconId?: string): TaskIconResolution {
   const trimmed = iconId?.trim() ?? "";
   if (trimmed) {
-    const spirit = (spiritIcons as Record<string, unknown>)[toPascalCase(trimmed)];
+    const pascal = toPascalCase(trimmed);
+    const spirit = Object.hasOwn(spiritIcons, pascal)
+      ? (spiritIcons as Record<string, unknown>)[pascal]
+      : undefined;
     if (isIconComponent(spirit)) {
       return { kind: "spirit", component: spirit };
     }
     const kebab = toKebabCase(trimmed);
-    if (lucideIconNames.includes(kebab)) {
-      return { kind: "lucide", name: kebab };
+    const lucideComponent = Object.hasOwn(TASK_LUCIDE_ICONS, kebab)
+      ? TASK_LUCIDE_ICONS[kebab]
+      : undefined;
+    if (lucideComponent) {
+      return { kind: "lucide", name: kebab, component: lucideComponent };
     }
   }
   return { kind: "none" };

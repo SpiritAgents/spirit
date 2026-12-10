@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -58,6 +58,8 @@ export function builtInMarketplaceSourceRecord(
   };
 }
 
+const builtInIndexCache = new Map<string, { raw: string; index: MarketplaceIndex }>();
+
 export async function readBuiltInMarketplaceIndex(
   registryRoot?: string,
 ): Promise<MarketplaceIndex> {
@@ -66,7 +68,14 @@ export async function readBuiltInMarketplaceIndex(
     MARKETPLACE_SPIRIT_DIR_NAME,
     MARKETPLACE_INDEX_FILE_NAME,
   );
-  return parseMarketplaceIndexText(await readFile(indexPath, "utf8"));
+  const raw = await readFile(indexPath, "utf8");
+  const cached = builtInIndexCache.get(indexPath);
+  if (cached && cached.raw === raw) {
+    return cached.index;
+  }
+  const index = parseMarketplaceIndexText(raw);
+  builtInIndexCache.set(indexPath, { raw, index });
+  return index;
 }
 
 function builtInRegistryRoot(registryRoot?: string): MarketplaceRegistryRoot {
@@ -119,19 +128,23 @@ export interface InstallBuiltInExtensionRequest {
  */
 let ensureBuiltInQueue: Promise<unknown> = Promise.resolve();
 
-export async function ensureBuiltInExtensions(
-  request: EnsureBuiltInExtensionsRequest,
-): Promise<readonly HostInstalledExtension[]> {
+function withBuiltInEnsureLock<T>(spiritDataDir: string, action: () => Promise<T>): Promise<T> {
   const run = ensureBuiltInQueue.then(async () => {
-    const release = await acquireBuiltInEnsureLock(builtInEnsureLockDir(request.spiritDataDir));
+    const release = await acquireBuiltInEnsureLock(builtInEnsureLockDir(spiritDataDir));
     try {
-      return await ensureBuiltInExtensionsInner(request);
+      return await action();
     } finally {
       await release();
     }
   });
   ensureBuiltInQueue = run.catch(() => undefined);
   return run;
+}
+
+export async function ensureBuiltInExtensions(
+  request: EnsureBuiltInExtensionsRequest,
+): Promise<readonly HostInstalledExtension[]> {
+  return withBuiltInEnsureLock(request.spiritDataDir, () => ensureBuiltInExtensionsInner(request));
 }
 
 const BUILT_IN_ENSURE_LOCK_RETRY_MS = 25;
@@ -194,6 +207,105 @@ function isProcessAlive(pid: number): boolean {
   }
 }
 
+const BUILT_IN_SHARED_DIR_NAME = ".shared";
+const BUILT_IN_SHARED_HASH_FILE = ".content-hash";
+const WINDOWS_TRANSIENT_RENAME_CODES = new Set(["EPERM", "EBUSY", "EACCES"]);
+
+async function renameWithWindowsRetry(from: string, to: string): Promise<void> {
+  const maxAttempts = process.platform === "win32" ? 5 : 1;
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      await rename(from, to);
+      return;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException)?.code;
+      if (attempt >= maxAttempts || !code || !WINDOWS_TRANSIENT_RENAME_CODES.has(code)) {
+        throw error;
+      }
+      await new Promise((resolve) => setTimeout(resolve, attempt * 25));
+    }
+  }
+}
+
+async function readTrimmedFileIfExists(filePath: string): Promise<string | undefined> {
+  try {
+    return (await readFile(filePath, "utf8")).trim() || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Sync the deduplicated built-in shared runtime (`extensions/.shared/`) into
+ * `<spiritDataDir>/extensions/built-in/.shared/` when its `.content-hash` changed.
+ * Callers must hold `withBuiltInEnsureLock(spiritDataDir)` so concurrent ensures
+ * and installs never race over the shared runtime directory.
+ */
+async function syncBuiltInSharedRuntimeInner(
+  spiritDataDir: string,
+  registryRoot?: string,
+): Promise<void> {
+  const root = registryRoot ?? resolveBuiltInRegistryRoot();
+  const sourceSharedDir = path.join(root, "extensions", BUILT_IN_SHARED_DIR_NAME);
+  if (!existsSync(sourceSharedDir)) {
+    return;
+  }
+  const paths = resolveExtensionPaths({ spiritDataDir });
+  const builtInDestDir = path.join(paths.extensionsDir, BUILT_IN_MARKETPLACE_SOURCE_ID);
+  const targetSharedDir = path.join(builtInDestDir, BUILT_IN_SHARED_DIR_NAME);
+  const sourceHash = await readTrimmedFileIfExists(
+    path.join(sourceSharedDir, BUILT_IN_SHARED_HASH_FILE),
+  );
+  if (sourceHash) {
+    const installedHash = await readTrimmedFileIfExists(
+      path.join(targetSharedDir, BUILT_IN_SHARED_HASH_FILE),
+    );
+    if (installedHash === sourceHash) {
+      return;
+    }
+  }
+  await mkdir(builtInDestDir, { recursive: true });
+  const stagingRoot = await mkdtemp(path.join(builtInDestDir, ".shared-staging-"));
+  const stagedSharedDir = path.join(stagingRoot, BUILT_IN_SHARED_DIR_NAME);
+  const backupDir = path.join(
+    builtInDestDir,
+    `.shared-backup-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+  );
+  const hadExisting = existsSync(targetSharedDir);
+  let renamedExisting = false;
+  let movedIntoPlace = false;
+  let swapApplied = false;
+
+  try {
+    await cp(sourceSharedDir, stagedSharedDir, { recursive: true });
+    if (hadExisting) {
+      await renameWithWindowsRetry(targetSharedDir, backupDir);
+      renamedExisting = true;
+    }
+    await renameWithWindowsRetry(stagedSharedDir, targetSharedDir);
+    movedIntoPlace = true;
+    swapApplied = true;
+  } catch (error) {
+    if (renamedExisting) {
+      if (movedIntoPlace) {
+        await rm(targetSharedDir, { recursive: true, force: true });
+      }
+      if (existsSync(backupDir)) {
+        await renameWithWindowsRetry(backupDir, targetSharedDir);
+        renamedExisting = false;
+      }
+    } else if (!hadExisting) {
+      await rm(targetSharedDir, { recursive: true, force: true });
+    }
+    throw error;
+  } finally {
+    await rm(stagingRoot, { recursive: true, force: true });
+    if (swapApplied && renamedExisting && existsSync(backupDir)) {
+      await rm(backupDir, { recursive: true, force: true });
+    }
+  }
+}
+
 /** Deterministic SHA-256 fingerprint over bundled directory files + entry metadata/icon. */
 export async function computeBuiltInEntryContentHash(
   entry: MarketplaceExtensionEntry,
@@ -201,9 +313,10 @@ export async function computeBuiltInEntryContentHash(
 ): Promise<string> {
   const root = registryRoot ?? resolveBuiltInRegistryRoot();
   const contentDir = builtInEntryContentDir(entry, root);
+  const { contentHash: _ignoredContentHash, ...entryWithoutHash } = entry;
   const hash = createHash("sha256");
   hash.update("entry\0");
-  hash.update(JSON.stringify(entry));
+  hash.update(JSON.stringify(entryWithoutHash));
   hash.update("\0");
   if (entry.icon) {
     const iconPath = path.join(root, ...entry.icon.split("/"));
@@ -222,6 +335,21 @@ export async function computeBuiltInEntryContentHash(
     hash.update("\0");
   }
   return hash.digest("hex");
+}
+
+/**
+ * Use the build-time precomputed `entry.contentHash` when present to avoid reading
+ * and hashing all built-in extension files from disk on startup; fall back to live
+ * directory hashing for registries without precomputed hashes.
+ */
+async function resolveBuiltInEntryContentHash(
+  entry: MarketplaceExtensionEntry,
+  registryRoot?: string,
+): Promise<string> {
+  if (entry.contentHash && entry.contentHash.trim().length > 0) {
+    return entry.contentHash.trim();
+  }
+  return computeBuiltInEntryContentHash(entry, registryRoot);
 }
 
 async function collectRelativeFilePaths(rootDir: string, prefix = ""): Promise<string[]> {
@@ -261,6 +389,7 @@ async function ensureBuiltInExtensionsInner(
   const installedDirectoryNames = await listInstalledBuiltInDirectoryNames(spiritDataDir);
 
   const index = await readBuiltInMarketplaceIndex(request.registryRoot);
+  await syncBuiltInSharedRuntimeInner(spiritDataDir, request.registryRoot);
   const source = builtInMarketplaceSourceRecord(index, request.registryRoot);
   const registryRoot = builtInRegistryRoot(request.registryRoot);
   const seeded: HostInstalledExtension[] = [];
@@ -269,7 +398,7 @@ async function ensureBuiltInExtensionsInner(
     const id = composeExtensionId(source.id, entry.name);
     const installedItem = installedById.get(id);
     if (installedItem || installedDirectoryNames.has(entry.name)) {
-      const contentHash = await computeBuiltInEntryContentHash(entry, request.registryRoot);
+      const contentHash = await resolveBuiltInEntryContentHash(entry, request.registryRoot);
       if (
         installedItem &&
         installedItem.manifest.version === entry.version &&
@@ -288,7 +417,7 @@ async function ensureBuiltInExtensionsInner(
     if (entry.defaultInstalled === false || removed.has(id.toLowerCase())) {
       continue;
     }
-    const contentHash = await computeBuiltInEntryContentHash(entry, request.registryRoot);
+    const contentHash = await resolveBuiltInEntryContentHash(entry, request.registryRoot);
     seeded.push(
       await installMarketplaceExtensionEntry(
         { spiritDataDir, ...(request.hostKind ? { hostKind: request.hostKind } : {}) },
@@ -306,7 +435,11 @@ async function listInstalledBuiltInDirectoryNames(spiritDataDir: string): Promis
     const entries = await readdir(path.join(paths.extensionsDir, BUILT_IN_MARKETPLACE_SOURCE_ID), {
       withFileTypes: true,
     });
-    return new Set(entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name));
+    return new Set(
+      entries
+        .filter((entry) => entry.isDirectory() && !entry.name.startsWith("."))
+        .map((entry) => entry.name),
+    );
   } catch {
     return new Set();
   }
@@ -387,7 +520,10 @@ export async function installBuiltInExtension(
     throw new Error(`Unknown built-in extension: ${extensionId}`);
   }
 
-  const contentHash = await computeBuiltInEntryContentHash(entry, request.registryRoot);
+  await withBuiltInEnsureLock(request.spiritDataDir, () =>
+    syncBuiltInSharedRuntimeInner(request.spiritDataDir, request.registryRoot),
+  );
+  const contentHash = await resolveBuiltInEntryContentHash(entry, request.registryRoot);
   return installMarketplaceExtensionEntry(
     {
       spiritDataDir: request.spiritDataDir,

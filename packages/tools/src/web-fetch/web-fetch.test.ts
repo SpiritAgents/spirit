@@ -84,6 +84,63 @@ test("extractWebContent falls back to full page when readability finds no articl
   assert.equal(extracted.title, "Fallback Page");
 });
 
+test("extractWebContent handles HTML fragments and empty HTML documents safely", () => {
+  const fragment = `<div><p>Hello <a href="/world">world</a></p></div>`;
+  const extractedFragment = extractWebContent(fragment, "text/html", "https://example.com/docs");
+  assert.match(extractedFragment.markdown, /\[world\]\(https:\/\/example\.com\/world\)/u);
+
+  const empty = extractWebContent("", "text/html", "https://example.com/empty");
+  assert.equal(empty.extraction, "fallback_full_page");
+  assert.equal(empty.markdown, "");
+
+  const fragmentLinks = collectLinksFromHtml(fragment, "https://example.com/docs");
+  assert.deepEqual(fragmentLinks, [{ text: "world", url: "https://example.com/world" }]);
+});
+
+test("extractWebContent handles HTML5 omitted tags, doctype-only inputs, and base href", () => {
+  const doctypeNoHtml = extractWebContent(
+    `<!DOCTYPE html><p>Hello <a href="/a">link</a></p>`,
+    "text/html",
+    "https://example.com/docs/page",
+  );
+  assert.match(doctypeNoHtml.markdown, /\[link\]\(https:\/\/example\.com\/a\)/u);
+
+  const htmlNoBody = extractWebContent(
+    `<html><head><title>NoBody</title></head><p>Hello world</p></html>`,
+    "text/html",
+    "https://example.com/docs/page",
+  );
+  assert.equal(htmlNoBody.title, "NoBody");
+  assert.match(htmlNoBody.markdown, /Hello world/u);
+
+  const bodyOnly = extractWebContent(
+    `<body><p>Body only content</p></body>`,
+    "text/html",
+    "https://example.com/docs/page",
+  );
+  assert.match(bodyOnly.markdown, /Body only content/u);
+
+  const commentWithHtml = extractWebContent(
+    `<!-- <html> --><p>After comment</p>`,
+    "text/html",
+    "https://example.com/docs/page",
+  );
+  assert.match(commentWithHtml.markdown, /After comment/u);
+
+  for (const minimal of ["<!DOCTYPE html>", "<!DOCTYPE html><!-- comment -->", "<!-- <body> -->"]) {
+    const result = extractWebContent(minimal, "text/html", "https://example.com/minimal");
+    assert.equal(result.extraction, "fallback_full_page");
+    assert.equal(result.markdown, "");
+  }
+
+  const withBase = `<!DOCTYPE html><html><head><base href="https://cdn.example.com/v2/"></head><body><p><a href="guide">Guide</a></p></body></html>`;
+  const extractedBase = extractWebContent(withBase, "text/html", "https://example.com/index.html");
+  assert.match(extractedBase.markdown, /\[Guide\]\(https:\/\/cdn\.example\.com\/v2\/guide\)/u);
+  assert.deepEqual(collectLinksFromHtml(withBase, "https://example.com/index.html"), [
+    { text: "Guide", url: "https://cdn.example.com/v2/guide" },
+  ]);
+});
+
 test("truncateMarkdownAtHeadingBoundary cuts at heading lines", () => {
   const markdown = "# One\n\nBody one.\n\n## Two\n\nBody two.\n\n## Three\n\nBody three.";
   const result = truncateMarkdownAtHeadingBoundary(markdown, 40);

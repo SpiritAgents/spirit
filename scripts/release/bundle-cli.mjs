@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { cp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import crossSpawn from 'cross-spawn';
 import path from 'node:path';
@@ -221,6 +221,50 @@ async function ensureNodeRuntime(targetInfo) {
   return { root: extractedRoot, version };
 }
 
+/**
+ * Copy only the Node.js runtime executable (plus its LICENSE and any top-level
+ * platform shared libraries) instead of the entire SDK distribution (`include/`,
+ * `lib/node_modules/npm`, `corepack`, `share/man`), saving ~140+ MB and 5,000+ files.
+ */
+export async function copyMinimalNodeRuntime(sourceRoot, destRoot, nodePlatform) {
+  await mkdir(destRoot, { recursive: true });
+  if (nodePlatform === 'win') {
+    await cp(path.join(sourceRoot, 'node.exe'), path.join(destRoot, 'node.exe'), {
+      dereference: true,
+    });
+    for (const entry of await readdir(sourceRoot, { withFileTypes: true })) {
+      if (entry.isFile() && entry.name.toLowerCase().endsWith('.dll')) {
+        await cp(path.join(sourceRoot, entry.name), path.join(destRoot, entry.name), {
+          dereference: true,
+        });
+      }
+    }
+  } else {
+    await mkdir(path.join(destRoot, 'bin'), { recursive: true });
+    await cp(path.join(sourceRoot, 'bin', 'node'), path.join(destRoot, 'bin', 'node'), {
+      dereference: true,
+    });
+    const libDir = path.join(sourceRoot, 'lib');
+    if (await pathExists(libDir)) {
+      for (const entry of await readdir(libDir, { withFileTypes: true })) {
+        if (
+          (entry.isFile() || entry.isSymbolicLink()) &&
+          /\.(?:dylib|so(?:\.\d+)*)$/u.test(entry.name)
+        ) {
+          await mkdir(path.join(destRoot, 'lib'), { recursive: true });
+          await cp(path.join(libDir, entry.name), path.join(destRoot, 'lib', entry.name), {
+            dereference: true,
+          });
+        }
+      }
+    }
+  }
+  const licensePath = path.join(sourceRoot, 'LICENSE');
+  if (await pathExists(licensePath)) {
+    await cp(licensePath, path.join(destRoot, 'LICENSE'), { dereference: true });
+  }
+}
+
 async function main() {
   const target = readArg('--target') ?? process.env.SPIRIT_RELEASE_TARGET ?? detectHostTarget();
   const targetInfo = targetMap[target];
@@ -268,10 +312,7 @@ async function main() {
   await mkdir(path.join(bundleRoot, 'bin'), { recursive: true });
 
   await cp(binaryPath, path.join(bundleRoot, 'bin', targetInfo.binaryName), { dereference: true });
-  await cp(runtime.root, path.join(bundleRoot, 'node'), {
-    recursive: true,
-    verbatimSymlinks: true,
-  });
+  await copyMinimalNodeRuntime(runtime.root, path.join(bundleRoot, 'node'), targetInfo.nodePlatform);
   const workbenchRoot = path.join(bundleRoot, 'packages', 'workbench');
   await deployProductionPackage({
     packageName: '@spiritagent/workbench',
@@ -340,7 +381,9 @@ async function main() {
   console.log(`Created ${archivePath}`);
 }
 
-main().catch((error) => {
-  console.error(error);
-  process.exit(1);
-});
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((error) => {
+    console.error(error);
+    process.exit(1);
+  });
+}

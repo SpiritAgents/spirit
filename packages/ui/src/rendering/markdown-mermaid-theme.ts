@@ -1,4 +1,3 @@
-import { createMermaidPlugin } from "@streamdown/mermaid";
 import type { MermaidConfig } from "mermaid";
 
 const MERMAID_FONT_FAMILY = "system-ui, sans-serif";
@@ -73,7 +72,8 @@ export function getSpiritMermaidConfig(resolvedDark: boolean): MermaidConfig {
   };
 }
 
-export function createSpiritMermaidPlugin(resolvedDark: boolean) {
+export async function loadSpiritMermaidPlugin(resolvedDark: boolean) {
+  const { createMermaidPlugin } = await import("@streamdown/mermaid");
   return createMermaidPlugin({
     config: getSpiritMermaidConfig(resolvedDark),
   });

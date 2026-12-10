@@ -47,23 +47,13 @@ jobs:
             ${{ runner.os }}-turbo-v1-
 
       - name: Build TypeScript packages, Desktop, and site
-        run: |
-          if [ "$GITHUB_REF" = "refs/heads/main" ]; then
-            pnpm turbo run build --summarize
-          else
-            pnpm turbo run build
-          fi
+        run: pnpm turbo run build --summarize
 
       - name: Run boundary checks and non-Vitest package tests
         run: pnpm run test:checks
 
       - name: Typecheck TypeScript packages (includes test files)
-        run: |
-          if [ "$GITHUB_REF" = "refs/heads/main" ]; then
-            pnpm turbo run typecheck --summarize
-          else
-            pnpm turbo run typecheck
-          fi
+        run: pnpm turbo run typecheck --summarize
 
       - name: Lint TypeScript (Oxlint)
         run: pnpm exec oxlint --deny-warnings packages extensions apps/desktop apps/site apps/web
@@ -72,11 +62,11 @@ jobs:
         run: pnpm exec oxfmt --check packages extensions apps/desktop apps/site apps/web
 
       - name: Prune Turbo cache
-        if: github.ref == 'refs/heads/main' && steps.turbo-cache.outputs.cache-hit != 'true'
+        if: steps.turbo-cache.outputs.cache-hit != 'true'
         run: node scripts/ci/prune-turbo-cache.mjs
 
       - name: Save Turbo cache
-        if: github.ref == 'refs/heads/main' && steps.turbo-cache.outputs.cache-hit != 'true'
+        if: steps.turbo-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: .turbo/cache
@@ -84,6 +74,7 @@ jobs:
 
   typescript-test-packages:
     name: TypeScript Tests (Packages)
+    needs: [typescript-build]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -119,6 +110,7 @@ jobs:
 
   typescript-test-web:
     name: TypeScript Tests (Web)
+    needs: [typescript-build]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout

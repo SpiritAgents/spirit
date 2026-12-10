@@ -3,6 +3,8 @@ import { Globe } from "@spiritagent/icons/globe";
 import { Plus } from "@spiritagent/icons/plus";
 import { resizeCursor, useDragResizeCursor } from "@spiritagent/ui/resize-cursor";
 import {
+  Suspense,
+  lazy,
   memo,
   useCallback,
   useMemo,
@@ -32,12 +34,25 @@ import {
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { RovingFocusGroup } from "@/components/ui/roving-focus-group";
-import { WorkspaceFilesTab } from "@/components/workspace-files-tab";
-import { WorkspaceGitTab } from "@/components/workspace-git-tab";
-
-import { WorkspaceTerminalTab } from "@/components/workspace-terminal-tab";
-import { WorkspaceTaskTerminalTab } from "@/components/workspace-task-terminal-tab";
 import { WorkspaceToolTabChip } from "@/components/workspace-tool-tab-chip";
+
+const WorkspaceGitTab = lazy(() =>
+  import("@/components/workspace-git-tab").then((mod) => ({ default: mod.WorkspaceGitTab })),
+);
+
+const WorkspaceFilesTab = lazy(() =>
+  import("@/components/workspace-files-tab").then((mod) => ({ default: mod.WorkspaceFilesTab })),
+);
+const WorkspaceTerminalTab = lazy(() =>
+  import("@/components/workspace-terminal-tab").then((mod) => ({
+    default: mod.WorkspaceTerminalTab,
+  })),
+);
+const WorkspaceTaskTerminalTab = lazy(() =>
+  import("@/components/workspace-task-terminal-tab").then((mod) => ({
+    default: mod.WorkspaceTaskTerminalTab,
+  })),
+);
 import { WorkspaceToolsFloatingComposer } from "@/components/workspace-tools-floating-composer";
 import { ExtensionTabHost } from "@/components/extension-tab-host";
 import { ExtensionTabIcon } from "@/components/extension-tab-icon";
@@ -1207,109 +1222,119 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
             >
               {isWorkspaceToolTabKind(item, "files") ? (
                 <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden pt-0">
-                  <WorkspaceFilesTab
-                    workspaceRoot={workspaceRoot}
-                    plan={plan}
-                    listExplorerChildren={listExplorerChildren}
-                    gitRevision={gitSnapshot?.revision}
-                    workspaceContentInvalidation={workspaceContentInvalidation}
-                    readWorkspaceTextFile={readWorkspaceTextFile}
-                    writeWorkspaceTextFile={writeWorkspaceTextFile}
-                    readHostTextFile={readHostTextFile}
-                    writeHostTextFile={writeHostTextFile}
-                    readManagedImagePreviewDataUrl={readManagedImagePreviewDataUrl}
-                    readLocalImagePreviewDataUrl={readLocalImagePreviewDataUrl}
-                    readLocalVideoPreviewUrl={readLocalVideoPreviewUrl}
-                    onStartImplementing={onStartImplementing}
-                    startImplementingDisabled={startImplementingDisabled}
-                    autoRevealPlanNonce={planRevealEnabled ? autoRevealPlanNonce : 0}
-                    planRevealEnabled={planRevealEnabled}
-                    autoRevealFileNonce={
-                      fileRevealEnabled ? autoRevealFileNonce : restoredFileRevealEnabled ? 1 : 0
-                    }
-                    fileRevealEnabled={fileRevealEnabled || restoredFileRevealEnabled}
-                    fileRevealPath={fileRevealEnabled ? fileRevealPath : item.filesWorkspacePath}
-                    fileRevealAbsolutePath={fileRevealAbsolutePath}
-                    fileRevealScope={fileRevealScope}
-                    fileRevealViewMode={fileRevealEnabled ? fileRevealViewMode : item.filesViewMode}
-                    fileRevealDirectoryOnly={fileRevealDirectoryOnly}
-                    fileRevealLine={fileRevealEnabled ? fileRevealLine : null}
-                    fileRevealColumn={fileRevealEnabled ? fileRevealColumn : null}
-                    searchWorkspaceContent={searchWorkspaceContent}
-                    onTitleChange={(title) => handleTabTitleChange(item.id, title)}
-                    onDirtyChange={(dirty) => handleTabDirtyChange(item.id, dirty)}
-                    onOpenWorkspaceFile={onOpenWorkspaceFile}
-                    onOpenWorkspaceFileInNewTab={onOpenWorkspaceFileInNewTab}
-                    onFilesWorkspacePathChange={(path) =>
-                      handleTabFilesWorkspacePathChange(item.id, path)
-                    }
-                    onFilesPlanChange={(isPlan) => handleTabFilesPlanChange(item.id, isPlan)}
-                    onFilesViewModeChange={(viewMode) =>
-                      handleTabFilesViewModeChange(item.id, viewMode)
-                    }
-                    onFileSnippetAddToThread={
-                      onFileSnippetAddToThread
-                        ? (attachment) =>
-                            onFileSnippetAddToThread({ ...attachment, sourceTabId: item.id })
-                        : undefined
-                    }
-                    onWorkspaceFileAddToThread={
-                      onWorkspaceFileAddToThread
-                        ? (relativePath) => onWorkspaceFileAddToThread(relativePath, item.id)
-                        : undefined
-                    }
-                    useTranslucency={useTranslucency}
-                    codeCompletionEnabled={codeCompletionEnabled}
-                  />
+                  <Suspense fallback={null}>
+                    <WorkspaceFilesTab
+                      workspaceRoot={workspaceRoot}
+                      plan={plan}
+                      listExplorerChildren={listExplorerChildren}
+                      gitRevision={gitSnapshot?.revision}
+                      workspaceContentInvalidation={workspaceContentInvalidation}
+                      readWorkspaceTextFile={readWorkspaceTextFile}
+                      writeWorkspaceTextFile={writeWorkspaceTextFile}
+                      readHostTextFile={readHostTextFile}
+                      writeHostTextFile={writeHostTextFile}
+                      readManagedImagePreviewDataUrl={readManagedImagePreviewDataUrl}
+                      readLocalImagePreviewDataUrl={readLocalImagePreviewDataUrl}
+                      readLocalVideoPreviewUrl={readLocalVideoPreviewUrl}
+                      onStartImplementing={onStartImplementing}
+                      startImplementingDisabled={startImplementingDisabled}
+                      autoRevealPlanNonce={planRevealEnabled ? autoRevealPlanNonce : 0}
+                      planRevealEnabled={planRevealEnabled}
+                      autoRevealFileNonce={
+                        fileRevealEnabled ? autoRevealFileNonce : restoredFileRevealEnabled ? 1 : 0
+                      }
+                      fileRevealEnabled={fileRevealEnabled || restoredFileRevealEnabled}
+                      fileRevealPath={fileRevealEnabled ? fileRevealPath : item.filesWorkspacePath}
+                      fileRevealAbsolutePath={fileRevealAbsolutePath}
+                      fileRevealScope={fileRevealScope}
+                      fileRevealViewMode={
+                        fileRevealEnabled ? fileRevealViewMode : item.filesViewMode
+                      }
+                      fileRevealDirectoryOnly={fileRevealDirectoryOnly}
+                      fileRevealLine={fileRevealEnabled ? fileRevealLine : null}
+                      fileRevealColumn={fileRevealEnabled ? fileRevealColumn : null}
+                      searchWorkspaceContent={searchWorkspaceContent}
+                      onTitleChange={(title) => handleTabTitleChange(item.id, title)}
+                      onDirtyChange={(dirty) => handleTabDirtyChange(item.id, dirty)}
+                      onOpenWorkspaceFile={onOpenWorkspaceFile}
+                      onOpenWorkspaceFileInNewTab={onOpenWorkspaceFileInNewTab}
+                      onFilesWorkspacePathChange={(path) =>
+                        handleTabFilesWorkspacePathChange(item.id, path)
+                      }
+                      onFilesPlanChange={(isPlan) => handleTabFilesPlanChange(item.id, isPlan)}
+                      onFilesViewModeChange={(viewMode) =>
+                        handleTabFilesViewModeChange(item.id, viewMode)
+                      }
+                      onFileSnippetAddToThread={
+                        onFileSnippetAddToThread
+                          ? (attachment) =>
+                              onFileSnippetAddToThread({ ...attachment, sourceTabId: item.id })
+                          : undefined
+                      }
+                      onWorkspaceFileAddToThread={
+                        onWorkspaceFileAddToThread
+                          ? (relativePath) => onWorkspaceFileAddToThread(relativePath, item.id)
+                          : undefined
+                      }
+                      useTranslucency={useTranslucency}
+                      codeCompletionEnabled={codeCompletionEnabled}
+                    />
+                  </Suspense>
                 </div>
               ) : isWorkspaceToolTabKind(item, "terminal") ? (
                 mountedTerminalTabIds.has(item.id) ? (
                   <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-                    <WorkspaceTerminalTab
-                      workspaceRoot={workspaceRoot}
-                      useTranslucency={useTranslucency}
-                      onTitleChange={(title) => handleTabTitleChange(item.id, title)}
-                      terminalDisplayName={workspaceTerminalChipDisplayName(item, tabs, t)}
-                      onTerminalAddToThread={
-                        onTerminalAddToThread
-                          ? (attachment) =>
-                              onTerminalAddToThread({ ...attachment, sourceTabId: item.id })
-                          : undefined
-                      }
-                      suspendTerminalResize={isResizing}
-                    />
+                    <Suspense fallback={null}>
+                      <WorkspaceTerminalTab
+                        workspaceRoot={workspaceRoot}
+                        useTranslucency={useTranslucency}
+                        onTitleChange={(title) => handleTabTitleChange(item.id, title)}
+                        terminalDisplayName={workspaceTerminalChipDisplayName(item, tabs, t)}
+                        onTerminalAddToThread={
+                          onTerminalAddToThread
+                            ? (attachment) =>
+                                onTerminalAddToThread({ ...attachment, sourceTabId: item.id })
+                            : undefined
+                        }
+                        suspendTerminalResize={isResizing}
+                      />
+                    </Suspense>
                   </div>
                 ) : null
               ) : isWorkspaceToolTabKind(item, "task") ? (
                 mountedTerminalTabIds.has(item.id) ? (
                   <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-                    <WorkspaceTaskTerminalTab
-                      tabId={item.id}
-                      taskKey={item.taskKey ?? ""}
-                      useTranslucency={useTranslucency}
-                      onTitleChange={(title) => handleTabTitleChange(item.id, title)}
-                      suspendTerminalResize={isResizing}
-                    />
+                    <Suspense fallback={null}>
+                      <WorkspaceTaskTerminalTab
+                        tabId={item.id}
+                        taskKey={item.taskKey ?? ""}
+                        useTranslucency={useTranslucency}
+                        onTitleChange={(title) => handleTabTitleChange(item.id, title)}
+                        suspendTerminalResize={isResizing}
+                      />
+                    </Suspense>
                   </div>
                 ) : null
               ) : (
                 <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-                  <WorkspaceGitTab
-                    gitSnapshot={gitSnapshot}
-                    isActive={selected}
-                    gitChipBusy={gitChipBusy}
-                    readGitWorkingTree={readGitWorkingTree}
-                    readGitHistory={readGitHistory}
-                    readGitCommitMessage={readGitCommitMessage}
-                    submitGitChip={submitGitChip}
-                    onGitCommitAddToThread={
-                      onGitCommitAddToThread
-                        ? (attachment) =>
-                            onGitCommitAddToThread({ ...attachment, sourceTabId: item.id })
-                        : undefined
-                    }
-                    onOpenChangedFile={onOpenWorkspaceFile}
-                  />
+                  <Suspense fallback={null}>
+                    <WorkspaceGitTab
+                      gitSnapshot={gitSnapshot}
+                      isActive={selected}
+                      gitChipBusy={gitChipBusy}
+                      readGitWorkingTree={readGitWorkingTree}
+                      readGitHistory={readGitHistory}
+                      readGitCommitMessage={readGitCommitMessage}
+                      submitGitChip={submitGitChip}
+                      onGitCommitAddToThread={
+                        onGitCommitAddToThread
+                          ? (attachment) =>
+                              onGitCommitAddToThread({ ...attachment, sourceTabId: item.id })
+                          : undefined
+                      }
+                      onOpenChangedFile={onOpenWorkspaceFile}
+                    />
+                  </Suspense>
                 </div>
               )}
             </div>

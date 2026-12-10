@@ -43,6 +43,7 @@ export function createSpiritStreamdownCodeComponent(
   codePlugin: CodeHighlighterPlugin,
   inlineCode: ComponentType<StreamdownCodeProps>,
   resolvedDark: boolean,
+  enableMermaid = true,
 ): ComponentType<StreamdownCodeProps> {
   return function SpiritStreamdownCode(props: StreamdownCodeProps) {
     const isIncomplete = useIsCodeFenceIncomplete();
@@ -54,7 +55,7 @@ export function createSpiritStreamdownCodeComponent(
     const language = extractFenceLanguage(props.className);
     const code = extractFenceCode(props.children);
 
-    if (language === "mermaid") {
+    if (enableMermaid && language === "mermaid") {
       return (
         <MarkdownMermaidBlock
           code={code}

@@ -1,4 +1,4 @@
-import { resources } from "@spiritagent/i18n/resources";
+import { defaultResources } from "@spiritagent/i18n/resources";
 import {
   LANGUAGE_PREFERENCE_OPTIONS,
   LOCALE_LABEL_KEYS,
@@ -7,7 +7,7 @@ import {
 import { STATIC_SLASH_COMMANDS, type SkillSlashSuggestion } from "@spiritagent/ui/composer";
 import type { AppearancePreference } from "@/lib/appearance";
 
-const en = resources["en-US"].translation;
+const en = defaultResources["en-US"].translation;
 
 export type ActionPaletteTranslate = (key: string) => string;
 

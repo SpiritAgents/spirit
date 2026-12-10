@@ -3,7 +3,6 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -15,7 +14,7 @@ import { useTranslation } from "react-i18next";
 
 import { Spinner } from "../spinner.js";
 import { useAsyncBlockScrollAnchor } from "./async-block-height.js";
-import { createSpiritMermaidPlugin } from "./markdown-mermaid-theme.js";
+import { loadSpiritMermaidPlugin } from "./markdown-mermaid-theme.js";
 import { cn } from "../cn.js";
 
 const DEFAULT_MERMAID_PLACEHOLDER_HEIGHT_PX = 200;
@@ -251,7 +250,6 @@ export function SpiritMermaidChart({
   className?: string;
   eager?: boolean;
 }) {
-  const plugin = useMemo(() => createSpiritMermaidPlugin(resolvedDark), [resolvedDark]);
   const scrollAnchor = useAsyncBlockScrollAnchor();
   const chartId = useId().replace(/:/g, "");
   const renderSeqRef = useRef(0);
@@ -307,6 +305,7 @@ export function SpiritMermaidChart({
     let cancelled = false;
     void (async () => {
       try {
+        const plugin = await loadSpiritMermaidPlugin(resolvedDark);
         const mermaid = plugin.getMermaid(mermaidConfig);
         // Unique per invocation: mermaid.render reuses its temp DOM by id, so overlapping
         // renders of one chart (e.g. a config change mid-flight) must not share an id.
@@ -340,7 +339,7 @@ export function SpiritMermaidChart({
     chart,
     chartId,
     mermaidConfig,
-    plugin,
+    resolvedDark,
     retryKey,
     scrollAnchor,
     shouldRender,

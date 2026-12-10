@@ -1,4 +1,5 @@
-import { constants as fsConstants } from "node:fs";
+import { createHash } from "node:crypto";
+import { constants as fsConstants, existsSync } from "node:fs";
 import { access, cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -6,7 +7,9 @@ import { product } from "@spiritagent/product";
 import {
   buildMarketplaceEntryFromDump,
   parseExtensionDumpText,
+  parseMarketplaceIndexText,
 } from "@spiritagent/extension-toolkit";
+import { buildBuiltInProviderRuntime } from "../../../scripts/extensions/build-provider-runtime.mjs";
 
 const hostRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const extensionProjectsRoot = path.resolve(hostRoot, "../../extensions");
@@ -108,8 +111,56 @@ for (const [offset, curation] of template.extensions.entries()) {
   });
 }
 
+async function collectRelativeFilePaths(rootDir, prefix = "") {
+  if (!existsSync(rootDir)) {
+    return [];
+  }
+  const dirPath = prefix ? path.join(rootDir, ...prefix.split("/")) : rootDir;
+  const entries = await readdir(dirPath, { withFileTypes: true });
+  entries.sort((left, right) => left.name.localeCompare(right.name, "en"));
+  const files = [];
+  for (const entry of entries) {
+    const relative = prefix ? `${prefix}/${entry.name}` : entry.name;
+    if (entry.isDirectory()) {
+      files.push(...(await collectRelativeFilePaths(rootDir, relative)));
+    } else if (entry.isFile()) {
+      files.push(relative);
+    }
+  }
+  return files;
+}
+
+/** Keep identical to computeBuiltInEntryContentHash in src/built-in/extensions.ts. */
+async function computeEntryContentHash(entry, registryRoot) {
+  const relative = typeof entry.source === "string" ? entry.source : `extensions/${entry.name}`;
+  const contentDir = path.join(registryRoot, ...relative.split("/"));
+  const hash = createHash("sha256");
+  hash.update("entry\0");
+  hash.update(JSON.stringify(entry));
+  hash.update("\0");
+  if (entry.icon) {
+    const iconPath = path.join(registryRoot, ...entry.icon.split("/"));
+    if (existsSync(iconPath)) {
+      hash.update("icon\0");
+      hash.update(await readFile(iconPath));
+      hash.update("\0");
+    }
+  }
+  const files = await collectRelativeFilePaths(contentDir);
+  for (const relativePath of files) {
+    hash.update("file\0");
+    hash.update(relativePath);
+    hash.update("\0");
+    hash.update(await readFile(path.join(contentDir, ...relativePath.split("/"))));
+    hash.update("\0");
+  }
+  return hash.digest("hex");
+}
+
 const extensionsRoot = path.join(builtInRoot, "extensions");
 await rm(extensionsRoot, { recursive: true, force: true });
+
+await buildBuiltInProviderRuntime({ outDir: path.join(extensionsRoot, ".shared") });
 
 for (const { name, sourceDir } of resolvedTargets) {
   const dest = path.join(extensionsRoot, name);
@@ -117,6 +168,19 @@ for (const { name, sourceDir } of resolvedTargets) {
   await cp(sourceDir, dest, { recursive: true });
 }
 
+const normalizedIndex = parseMarketplaceIndexText(
+  JSON.stringify({ ...template, extensions: entries }),
+);
+const entriesWithHashes = await Promise.all(
+  entries.map(async (entry, index) => ({
+    ...entry,
+    contentHash: await computeEntryContentHash(normalizedIndex.extensions[index], builtInRoot),
+  })),
+);
+
 const indexPath = path.join(builtInRoot, product.workspaceDataFolderName, "marketplace.json");
 await mkdir(path.dirname(indexPath), { recursive: true });
-await writeFile(indexPath, `${JSON.stringify({ ...template, extensions: entries }, null, 2)}\n`);
+await writeFile(
+  indexPath,
+  `${JSON.stringify({ ...template, extensions: entriesWithHashes }, null, 2)}\n`,
+);

@@ -1,7 +1,6 @@
 import { Compose } from "@spiritagent/icons/compose";
 import { ChevronRight } from "@spiritagent/icons/chevron-right";
 import { Languages, Palette, Terminal } from "lucide-react";
-import { DynamicIcon, type IconName } from "lucide-react/dynamic";
 import { useTranslation } from "react-i18next";
 
 import { DESKTOP_COMMAND_PALETTE_ITEM_TONE } from "@/lib/desktop-chrome";
@@ -56,17 +55,7 @@ const taskOptionIconClass = cn(
 );
 
 function TaskOptionIcon({ resolution }: { resolution: TaskIconResolution }) {
-  if (resolution.kind === "lucide") {
-    return (
-      <DynamicIcon
-        name={resolution.name as IconName}
-        className={taskOptionIconClass}
-        aria-hidden
-        strokeWidth={1.75}
-      />
-    );
-  }
-  if (resolution.kind === "spirit") {
+  if (resolution.kind === "lucide" || resolution.kind === "spirit") {
     const Icon = resolution.component;
     return <Icon className={taskOptionIconClass} aria-hidden strokeWidth={1.75} />;
   }
