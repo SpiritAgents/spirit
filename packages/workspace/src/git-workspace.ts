@@ -671,35 +671,29 @@ export async function resolveDefaultBranch(repoRoot: string): Promise<string> {
 }
 
 function parseGitWorktreeListLine(line: string): GitWorktreeEntry | undefined {
-  const trimmed = line.trim();
-  if (!trimmed) {
-    return undefined;
+  if (line.startsWith("worktree ")) {
+    return { path: path.resolve(line.slice("worktree ".length)) };
   }
 
-  const pathMatch = trimmed.match(/^worktree\s+(.+)$/u);
-  if (pathMatch?.[1]) {
-    return { path: path.resolve(pathMatch[1].trim()) };
-  }
-
-  const branchMatch = trimmed.match(/^branch\s+refs\/heads\/(.+)$/u);
+  const branchMatch = line.match(/^branch refs\/heads\/(.+)$/u);
   if (branchMatch?.[1]) {
-    return { path: "", branch: branchMatch[1].trim() };
+    return { path: "", branch: branchMatch[1] };
   }
 
-  const headMatch = trimmed.match(/^HEAD\s+([0-9a-f]+)$/iu);
+  const headMatch = line.match(/^HEAD ([0-9a-f]+)$/iu);
   if (headMatch?.[1]) {
-    return { path: "", head: headMatch[1].trim() };
+    return { path: "", head: headMatch[1] };
   }
 
   return undefined;
 }
 
 export async function listGitWorktrees(repoRoot: string): Promise<GitWorktreeEntry[]> {
-  const { stdout } = await runGit(repoRoot, ["worktree", "list", "--porcelain"]);
+  const { stdout } = await runGit(repoRoot, ["worktree", "list", "--porcelain", "-z"]);
   const entries: GitWorktreeEntry[] = [];
   let current: GitWorktreeEntry | undefined;
 
-  for (const line of stdout.split(/\r?\n/u)) {
+  for (const line of stdout.split("\0")) {
     const parsed = parseGitWorktreeListLine(line);
     if (!parsed) {
       continue;

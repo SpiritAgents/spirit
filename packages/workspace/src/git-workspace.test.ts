@@ -308,3 +308,20 @@ test("Git line totals exclude binary files before they are staged", async () => 
     await rm(repoRoot, { recursive: true, force: true });
   }
 });
+
+test.skipIf(process.platform === "win32")("Git worktree paths retain trailing spaces", async () => {
+  const root = await mkdtemp(join(tmpdir(), "spirit-git-worktree-path-"));
+  try {
+    const repoRoot = join(root, "repo");
+    const worktreePath = join(root, "linked ");
+    await runGit(root, ["init", repoRoot]);
+    await runGit(repoRoot, ["config", "user.email", "test@example.com"]);
+    await runGit(repoRoot, ["config", "user.name", "Spirit Test"]);
+    await runGit(repoRoot, ["commit", "--allow-empty", "-m", "init"]);
+    await runGit(repoRoot, ["worktree", "add", "-b", "linked", worktreePath]);
+    const worktree = (await listGitWorktrees(repoRoot)).find((entry) => entry.branch === "linked");
+    assert.equal(worktree?.path, await realpath(worktreePath));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
