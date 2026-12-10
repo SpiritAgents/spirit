@@ -2,7 +2,7 @@ import Foundation
 
 /// Parsed Spirit Remote Control pairing payload matching `buildRemoteControlUrl(origin, token)`
 /// and `createRemoteControlToken()` in `packages/remote-control/src/devices.ts`.
-struct SpiritPairingCode: Equatable, Sendable {
+struct SpiritPairingCode: Equatable, Hashable, Sendable {
     let origin: URL
     let token: String
 }

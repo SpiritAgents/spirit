@@ -18,8 +18,12 @@ struct SettingsView: View {
     }
 
     @Environment(\.dismiss) private var dismiss
-    let deviceStore: DeviceStore
+    let remoteController: RemoteHostController
     @State private var searchText = ""
+
+    private var deviceStore: DeviceStore {
+        remoteController.deviceStore
+    }
 
     private let sections: [DemoSection] = [
         DemoSection(
@@ -72,7 +76,7 @@ struct SettingsView: View {
                 if !isSearching, let selectedDevice = deviceStore.selectedDevice {
                     Section {
                         NavigationLink {
-                            DevicesSettingsView(store: deviceStore)
+                            DevicesSettingsView(controller: remoteController)
                         } label: {
                             SettingsDeviceCardRow(device: selectedDevice)
                         }
@@ -115,6 +119,11 @@ struct SettingsView: View {
                 }
 
                 DefaultToolbarItem(kind: .search, placement: .bottomBar)
+            }
+            .onChange(of: remoteController.deviceStore.hasPairedDevices) { _, hasDevices in
+                if !hasDevices {
+                    dismiss()
+                }
             }
         }
     }
@@ -236,11 +245,25 @@ private struct GeneralSettingsView: View {
 }
 
 #Preview("Light") {
-    SettingsView(deviceStore: DeviceStore.previewSample())
-        .preferredColorScheme(.light)
+    SettingsView(
+        remoteController: RemoteHostController(
+            deviceStore: DeviceStore(
+                devices: [ManagedDevice(name: "Host Alpha", kind: .laptop, status: .online)],
+                credentialStore: InMemoryDeviceCredentialStore()
+            )
+        )
+    )
+    .preferredColorScheme(.light)
 }
 
 #Preview("Dark") {
-    SettingsView(deviceStore: DeviceStore.previewSample())
-        .preferredColorScheme(.dark)
+    SettingsView(
+        remoteController: RemoteHostController(
+            deviceStore: DeviceStore(
+                devices: [ManagedDevice(name: "Host Alpha", kind: .laptop, status: .online)],
+                credentialStore: InMemoryDeviceCredentialStore()
+            )
+        )
+    )
+    .preferredColorScheme(.dark)
 }

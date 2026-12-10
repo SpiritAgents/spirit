@@ -1,9 +1,13 @@
 import SwiftUI
 
 struct DevicesSettingsView: View {
-    let store: DeviceStore
+    let controller: RemoteHostController
 
     @State private var isShowingConnectSheet = false
+
+    private var store: DeviceStore {
+        controller.deviceStore
+    }
 
     var body: some View {
         List {
@@ -11,7 +15,7 @@ struct DevicesSettingsView: View {
                 ForEach(store.devices) { device in
                     let isSelected = store.selectedDevice?.id == device.id
                     Button {
-                        store.selectDevice(device.id)
+                        controller.selectDevice(device.id)
                     } label: {
                         HStack(spacing: 12) {
                             Image(systemName: device.kind.systemImage)
@@ -44,6 +48,13 @@ struct DevicesSettingsView: View {
                         .contentShape(Rectangle())
                     }
                     .accessibilityAddTraits(isSelected ? .isSelected : [])
+                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                        Button(role: .destructive) {
+                            controller.removeDevice(device.id)
+                        } label: {
+                            Label("common.delete", systemImage: "trash")
+                        }
+                    }
                 }
 
                 Button("settings.devices.connect") {
@@ -55,26 +66,45 @@ struct DevicesSettingsView: View {
         .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
         .navigationTitle("settings.devices.title")
         .navigationBarTitleDisplayMode(.inline)
+        .task {
+            await controller.probeAllDevicesHealth()
+        }
         .sheet(isPresented: $isShowingConnectSheet) {
-            PairingConnectSheetView(
-                onCompletePairing: { code in
-                    store.addDevice(from: code)
-                }
-            )
+            PairingConnectSheetView(controller: controller)
         }
     }
 }
 
 #Preview("Light") {
     NavigationStack {
-        DevicesSettingsView(store: DeviceStore.previewSample())
+        DevicesSettingsView(
+            controller: RemoteHostController(
+                deviceStore: DeviceStore(
+                    devices: [
+                        ManagedDevice(name: "Host Alpha", kind: .laptop, status: .online),
+                        ManagedDevice(name: "Host Beta", kind: .desktop, status: .offline),
+                    ],
+                    credentialStore: InMemoryDeviceCredentialStore()
+                )
+            )
+        )
     }
     .preferredColorScheme(.light)
 }
 
 #Preview("Dark") {
     NavigationStack {
-        DevicesSettingsView(store: DeviceStore.previewSample())
+        DevicesSettingsView(
+            controller: RemoteHostController(
+                deviceStore: DeviceStore(
+                    devices: [
+                        ManagedDevice(name: "Host Alpha", kind: .laptop, status: .online),
+                        ManagedDevice(name: "Host Beta", kind: .desktop, status: .offline),
+                    ],
+                    credentialStore: InMemoryDeviceCredentialStore()
+                )
+            )
+        )
     }
     .preferredColorScheme(.dark)
 }

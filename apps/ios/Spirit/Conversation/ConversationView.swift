@@ -2,12 +2,13 @@ import SwiftUI
 import UIKit
 
 struct ConversationView: View {
+    let remoteController: RemoteHostController
+
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     @State private var threadStore = ThreadListStore.previewSample()
     @State private var conversationStore = ConversationStore.previewSample()
     @State private var modelPickerStore = ModelPickerStore.previewSample()
-    @State private var deviceStore = DeviceStore.previewSample()
     @State private var scrollController = ConversationScrollController()
     @State private var scrollPosition = ScrollPosition(edge: .top)
     @State private var isSidebarOpen = false
@@ -251,7 +252,7 @@ struct ConversationView: View {
             }
         }
         .sheet(isPresented: $isShowingSettings) {
-            SettingsView(deviceStore: deviceStore)
+            SettingsView(remoteController: remoteController)
         }
         .sheet(isPresented: $isShowingModelPicker) {
             ModelPickerSheetView(store: modelPickerStore)
@@ -416,11 +417,19 @@ private struct ScrollCompensationSpacer: View {
 }
 
 #Preview("Light") {
-    ConversationView()
-        .preferredColorScheme(.light)
+    ConversationView(
+        remoteController: RemoteHostController(
+            deviceStore: DeviceStore(devices: [], credentialStore: InMemoryDeviceCredentialStore())
+        )
+    )
+    .preferredColorScheme(.light)
 }
 
 #Preview("Dark") {
-    ConversationView()
-        .preferredColorScheme(.dark)
+    ConversationView(
+        remoteController: RemoteHostController(
+            deviceStore: DeviceStore(devices: [], credentialStore: InMemoryDeviceCredentialStore())
+        )
+    )
+    .preferredColorScheme(.dark)
 }

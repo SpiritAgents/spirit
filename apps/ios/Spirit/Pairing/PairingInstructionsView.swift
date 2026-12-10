@@ -9,6 +9,7 @@ enum PairingHostClient: String, CaseIterable, Identifiable {
 
 struct PairingInstructionsView: View {
     var onScanPairingCode: () -> Void = {}
+    var onEnterLinkManually: () -> Void = {}
 
     @State private var selectedClient: PairingHostClient = .desktop
 
@@ -51,16 +52,28 @@ struct PairingInstructionsView: View {
 
                 Spacer(minLength: 32)
 
-                Button(action: onScanPairingCode) {
-                    Text("pairing.scan_pairing_code")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(.primaryForeground)
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: .infinity)
+                VStack(spacing: 12) {
+                    Button(action: onScanPairingCode) {
+                        Text("pairing.scan_pairing_code")
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(.primaryForeground)
+                            .multilineTextAlignment(.center)
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .buttonBorderShape(.capsule)
+                    .controlSize(.large)
+
+                    Button(action: onEnterLinkManually) {
+                        Text("pairing.enter_link_manually")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 6)
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.borderedProminent)
-                .buttonBorderShape(.capsule)
-                .controlSize(.large)
                 .frame(maxWidth: 420)
                 .padding(.bottom, max(20, proxy.size.height * 0.04))
             }
