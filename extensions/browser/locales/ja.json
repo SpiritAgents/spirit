@@ -34,6 +34,7 @@
     "forward": "進む",
     "reload": "再読み込み",
     "pickerToggle": "要素選択 / 矩形選択",
-    "resizeDevtoolsWidth": "DevTools 幅のリサイズ"
+    "resizeDevtoolsWidth": "DevTools 幅のリサイズ",
+    "dismissError": "エラーを閉じる"
   }
 }
