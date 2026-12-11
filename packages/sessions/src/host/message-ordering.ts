@@ -27,7 +27,7 @@ import { grepToolHeadlineDetail } from "../lib/grep-tool-display.js";
 import {
   formatLazyToolCallDetail,
   type McpToolDisplayTitles,
-} from "../lib/lazy-tool-call-display.js";
+} from "@spiritagent/api/lib/lazy-tool-call-display";
 import { phaseToVerbContext } from "../lib/tool-verb-context.js";
 import { boundToolOutputExcerpt } from "./tool-output-excerpt.js";
 import {

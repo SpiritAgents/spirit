@@ -26,7 +26,7 @@ import {
   serializeFileToolDiffArgumentsJson,
 } from "../lib/file-tool-diff-source.js";
 import i18n from "@spiritagent/i18n/host";
-import { buildApprovalPromptView } from "../lib/approval-prompt.js";
+import { buildApprovalPromptView } from "@spiritagent/api/lib/approval-prompt";
 import {
   diagnosticsPathsHeadlineDetail,
   parseDiagnosticsPathsFromRequest,

@@ -1,7 +1,7 @@
 import type { JsonValue, ToolApprovalPrompt, ToolApprovalRequest } from "@spiritagent/agent-core";
-import { formatDesktopAutomationTimeOfDay } from "@spiritagent/api/lib/automation-schedule";
-import type { DesktopAutomationTrigger } from "@spiritagent/api/lib/automation-trigger";
-import { isValidDesktopAutomationTrigger } from "@spiritagent/api/lib/automation-trigger";
+import { formatDesktopAutomationTimeOfDay } from "./automation-schedule.js";
+import type { DesktopAutomationTrigger } from "./automation-trigger.js";
+import { isValidDesktopAutomationTrigger } from "./automation-trigger.js";
 import { formatLazyToolCallDetail } from "./lazy-tool-call-display.js";
 
 export type ApprovalPromptTranslate = (key: string, options?: Record<string, unknown>) => string;

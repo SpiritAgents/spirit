@@ -40,6 +40,8 @@ const SAFE_SUBPATHS = new Map([
       "lib/automation-schedule",
       "lib/automation-trigger",
       "lib/markdown-plain-text",
+      "lib/approval-prompt",
+      "lib/lazy-tool-call-display",
     ]),
   ],
   ["@spiritagent/instructions", new Set(["skill-paths"])],
