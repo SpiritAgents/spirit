@@ -6,6 +6,7 @@ import type {
   JsonValue,
   LlmMessage,
   LlmMessageContent,
+  LlmProviderToolContentPart,
   LlmTokenUsage,
   LlmStreamEvent,
   LlmTransport,
@@ -662,6 +663,7 @@ export interface PendingStreamingRound<State, ToolRequest> {
   streamState: State;
   turn: RuntimeTurnContext<ToolRequest>;
   rawEvents: LlmStreamEvent[];
+  completedProviderTools: Map<string, LlmProviderToolContentPart>;
   earlyToolExecutions: Map<string, PendingEarlyToolExecution<ToolRequest>>;
   completion: ToolAgentRoundCompletion<State> | undefined;
   completionHandled: boolean;

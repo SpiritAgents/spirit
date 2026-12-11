@@ -61,7 +61,10 @@ export interface LlmProviderToolContentPart extends JsonObject {
   type: "provider-tool";
   id: string;
   name: string;
+  label?: string;
   status: "done" | "error";
+  input?: JsonValue;
+  output?: JsonValue;
 }
 
 export type LlmContentPart =
@@ -333,6 +336,44 @@ export function cloneLlmMessageContent(content: readonly LlmContentPart[]): LlmM
 
     return { type: "image", path: part.path };
   });
+}
+
+export function extractStoredProviderToolParts(value: unknown): LlmProviderToolContentPart[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  const parts: LlmProviderToolContentPart[] = [];
+  for (const item of value) {
+    if (typeof item !== "object" || item === null || Array.isArray(item)) {
+      continue;
+    }
+    const record = item as Record<string, unknown>;
+    if (
+      record.type !== "provider-tool" ||
+      typeof record.id !== "string" ||
+      record.id.length === 0 ||
+      typeof record.name !== "string" ||
+      record.name.length === 0 ||
+      (record.status !== "done" && record.status !== "error")
+    ) {
+      continue;
+    }
+    const part: LlmProviderToolContentPart = {
+      type: "provider-tool",
+      id: record.id,
+      name: record.name,
+      status: record.status,
+      ...(typeof record.label === "string" && record.label.length > 0
+        ? { label: record.label }
+        : {}),
+      ...(record.input !== undefined ? { input: cloneJsonValue(record.input as JsonValue) } : {}),
+      ...(record.output !== undefined
+        ? { output: cloneJsonValue(record.output as JsonValue) }
+        : {}),
+    };
+    parts.push(part);
+  }
+  return parts;
 }
 
 export function llmMessageTextContent(content: readonly LlmContentPart[]): string {

@@ -13,7 +13,10 @@ import type {
   ProviderUserContentPart,
   ResolvedModelProfile,
 } from "@spiritagent/provider";
-import { isJsonObject as isProviderJsonObject } from "@spiritagent/provider";
+import {
+  compactProviderToolValue,
+  isJsonObject as isProviderJsonObject,
+} from "@spiritagent/provider";
 
 import {
   includesCompactSummaryBlock,
@@ -26,6 +29,7 @@ import type {
   JsonValue,
   LlmContentPart,
   LlmMessage,
+  LlmProviderToolContentPart,
   LlmStreamEvent,
   LlmTokenUsage,
   LlmToolCall,
@@ -34,7 +38,11 @@ import type {
   ToolAgentRoundCompletion,
   ToolCallRequest,
 } from "./ports.js";
-import { cloneLlmMessageContent, llmMessageTextContent } from "./ports.js";
+import {
+  cloneLlmMessageContent,
+  extractStoredProviderToolParts,
+  llmMessageTextContent,
+} from "./ports.js";
 import {
   buildCompactHistoryPromptMessages,
   isJsonObject,
@@ -224,7 +232,10 @@ export function llmMessagesToProviderMessages(
             type: "provider-tool",
             id: part.id,
             name: part.name,
+            ...(part.label !== undefined ? { label: part.label } : {}),
             status: part.status,
+            ...(part.input !== undefined ? { input: part.input } : {}),
+            ...(part.output !== undefined ? { output: part.output } : {}),
           });
         }
       }
@@ -327,11 +338,16 @@ export function providerAssistantToLlmMessage(
     } else if (part.type === "reasoning") {
       content.push({ type: "reasoning", text: part.text });
     } else if (part.type === "provider-tool") {
+      const compactedInput = compactProviderToolValue(part.input);
+      const compactedOutput = compactProviderToolValue(part.output);
       content.push({
         type: "provider-tool",
         id: part.id,
         name: part.name,
+        ...(part.label !== undefined && part.label.length > 0 ? { label: part.label } : {}),
         status: part.status,
+        ...(compactedInput !== undefined ? { input: compactedInput } : {}),
+        ...(compactedOutput !== undefined ? { output: compactedOutput } : {}),
       });
     }
   }
@@ -519,6 +535,21 @@ function stateMessagesToNeutral(state: ToolAgentState): {
     ) {
       content = [{ type: "reasoning", text: entry.reasoning }, ...content];
     }
+    if (role === "assistant" && !content.some((part) => part.type === "provider-tool")) {
+      const providerTools = extractStoredProviderToolParts(entry.providerTools);
+      if (providerTools.length > 0) {
+        const firstNonReasoningIndex = content.findIndex((part) => part.type !== "reasoning");
+        if (firstNonReasoningIndex >= 0) {
+          content = [
+            ...content.slice(0, firstNonReasoningIndex),
+            ...providerTools,
+            ...content.slice(firstNonReasoningIndex),
+          ];
+        } else {
+          content = [...content, ...providerTools];
+        }
+      }
+    }
 
     const toolCallId =
       typeof entry.toolCallId === "string"
@@ -638,6 +669,9 @@ export class ProviderContractLlmTransport implements LlmTransport<
               )
               .map((part) => part.text)
               .join("");
+            const providerTools = llmAssistant.content.filter(
+              (part): part is LlmProviderToolContentPart => part.type === "provider-tool",
+            );
             const nextState: ToolAgentState = {
               messages: [
                 ...state.messages,
@@ -645,6 +679,7 @@ export class ProviderContractLlmTransport implements LlmTransport<
                   role: "assistant",
                   content: assistantText,
                   ...(reasoningText ? { reasoning: reasoningText } : {}),
+                  ...(providerTools.length > 0 ? { providerTools } : {}),
                   ...(llmAssistant.toolCalls
                     ? {
                         tool_calls: llmAssistant.toolCalls.map((c) => ({

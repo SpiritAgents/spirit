@@ -6,10 +6,12 @@ import {
   cloneLlmProviderState,
   cloneLlmMessageContent,
   createLlmMessageContentFromText,
+  extractStoredProviderToolParts,
   llmMessageTextContent,
   type JsonObject,
   type JsonValue,
   type LlmMessage,
+  type LlmProviderToolContentPart,
   type AgentMode,
   type ToolCallRequest,
   normalizeAgentMode,
@@ -465,7 +467,7 @@ export function extractLastAssistantText(state: ToolAgentState): string | undefi
   for (let index = state.messages.length - 1; index >= 0; index -= 1) {
     const message = state.messages[index];
     if (!isJsonObject(message) || message.role !== "assistant") {
-      continue;
+      break;
     }
     if (typeof message.content === "string" && message.content.trim()) {
       return message.content;
@@ -482,6 +484,30 @@ export function extractLastAssistantText(state: ToolAgentState): string | undefi
   }
 
   return undefined;
+}
+
+function collectPrecedingEmptyAssistantProviderTools(
+  messages: readonly JsonValue[],
+  beforeIndex: number,
+  target: Map<string, LlmProviderToolContentPart>,
+): void {
+  const preceding: JsonObject[] = [];
+  for (let index = beforeIndex - 1; index >= 0; index -= 1) {
+    const entry = messages[index];
+    if (
+      !isJsonObject(entry) ||
+      entry.role !== "assistant" ||
+      (Array.isArray(entry.tool_calls) && entry.tool_calls.length > 0)
+    ) {
+      break;
+    }
+    preceding.push(entry);
+  }
+  for (let index = preceding.length - 1; index >= 0; index -= 1) {
+    for (const part of extractStoredProviderToolParts(preceding[index]!.providerTools)) {
+      target.set(part.id, part);
+    }
+  }
 }
 
 export function assistantToolCallMessageFromState(
@@ -513,12 +539,18 @@ export function assistantToolCallMessageFromState(
       typeof message.reasoning === "string" && message.reasoning.length > 0
         ? message.reasoning
         : undefined;
+    const providerToolsById = new Map<string, LlmProviderToolContentPart>();
+    collectPrecedingEmptyAssistantProviderTools(state.messages, index, providerToolsById);
+    for (const part of extractStoredProviderToolParts(message.providerTools)) {
+      providerToolsById.set(part.id, part);
+    }
     return {
       role: "assistant",
-      content:
-        reasoning !== undefined
-          ? [{ type: "reasoning", text: reasoning }, ...baseContent]
-          : baseContent,
+      content: [
+        ...(reasoning !== undefined ? [{ type: "reasoning" as const, text: reasoning }] : []),
+        ...providerToolsById.values(),
+        ...baseContent,
+      ],
       toolCalls,
       ...(providerState !== undefined ? { providerState } : {}),
     };
@@ -531,33 +563,50 @@ export function finalAssistantHistoryMessageFromState(
   state: ToolAgentState,
   assistantText: string,
 ): LlmMessage {
+  const trailingAssistants: JsonObject[] = [];
   for (let index = state.messages.length - 1; index >= 0; index -= 1) {
     const message = state.messages[index];
-    if (!isJsonObject(message) || message.role !== "assistant") {
-      continue;
+    if (
+      !isJsonObject(message) ||
+      message.role !== "assistant" ||
+      (Array.isArray(message.tool_calls) && message.tool_calls.length > 0)
+    ) {
+      break;
     }
+    trailingAssistants.push(message);
+  }
 
-    const providerState = isJsonObject(message.providerState)
-      ? cloneLlmProviderState(message.providerState)
-      : undefined;
-    const baseContent = createLlmMessageContentFromText(assistantText);
-    const reasoning =
-      typeof message.reasoning === "string" && message.reasoning.length > 0
-        ? message.reasoning
-        : undefined;
+  const finalAssistant = trailingAssistants[0];
+  if (!finalAssistant) {
     return {
       role: "assistant",
-      content:
-        reasoning !== undefined
-          ? [{ type: "reasoning", text: reasoning }, ...baseContent]
-          : baseContent,
-      ...(providerState !== undefined ? { providerState } : {}),
+      content: createLlmMessageContentFromText(assistantText),
     };
+  }
+
+  const providerState = isJsonObject(finalAssistant.providerState)
+    ? cloneLlmProviderState(finalAssistant.providerState)
+    : undefined;
+  const baseContent = createLlmMessageContentFromText(assistantText);
+  const reasoning =
+    typeof finalAssistant.reasoning === "string" && finalAssistant.reasoning.length > 0
+      ? finalAssistant.reasoning
+      : undefined;
+  const providerToolsById = new Map<string, LlmProviderToolContentPart>();
+  for (let index = trailingAssistants.length - 1; index >= 0; index -= 1) {
+    for (const part of extractStoredProviderToolParts(trailingAssistants[index]!.providerTools)) {
+      providerToolsById.set(part.id, part);
+    }
   }
 
   return {
     role: "assistant",
-    content: createLlmMessageContentFromText(assistantText),
+    content: [
+      ...(reasoning !== undefined ? [{ type: "reasoning" as const, text: reasoning }] : []),
+      ...providerToolsById.values(),
+      ...baseContent,
+    ],
+    ...(providerState !== undefined ? { providerState } : {}),
   };
 }
 

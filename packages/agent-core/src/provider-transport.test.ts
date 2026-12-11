@@ -9,6 +9,11 @@ import {
   ProviderContractLlmTransport,
   type ProviderRuntimeConfig,
 } from "./provider-transport.js";
+import {
+  assistantToolCallMessageFromState,
+  finalAssistantHistoryMessageFromState,
+} from "./tool-agent.js";
+import { llmHistoryToStateMessages } from "./tool-agent-helpers.js";
 
 describe("ProviderContractLlmTransport and neutral history", () => {
   it("isolates producer-scoped providerState by instanceId across turns", () => {
@@ -283,5 +288,182 @@ describe("ProviderContractLlmTransport and neutral history", () => {
       ),
     ).rejects.toThrow(/empty summary/i);
     expect(untouchedHistory).toHaveLength(1);
+  });
+
+  it("persists compacted provider-tool records across turns, local tool rounds, and compaction", async () => {
+    const observedRequests: ProviderTurnRequest[] = [];
+    let turnNumber = 0;
+    const chat: ProviderChatCapability = {
+      async *streamTurn(request) {
+        observedRequests.push(request);
+        turnNumber += 1;
+        if (turnNumber === 1) {
+          yield {
+            type: "finish",
+            result: {
+              assistant: {
+                role: "assistant",
+                content: [
+                  {
+                    type: "provider-tool",
+                    id: "ws_1",
+                    name: "web_search",
+                    label: "Web Search",
+                    status: "done",
+                    input: {},
+                    output: {
+                      action: { type: "search", query: "workspace spec" },
+                      sources: [{ type: "url", url: "https://docs.example.test/spec" }],
+                      encrypted_content: "opaque-secret",
+                    },
+                  },
+                  { type: "text", text: "Checked the spec." },
+                ],
+              },
+              providerState: {
+                producer: { instanceId: "inst-1", model: "demo-1" },
+                data: { responseId: "resp_1" },
+              },
+              usage: { inputTokens: 50, outputTokens: 15 },
+              finishReason: "stop",
+            },
+          };
+          return;
+        }
+        if (turnNumber === 2) {
+          yield {
+            type: "finish",
+            result: {
+              assistant: {
+                role: "assistant",
+                content: [
+                  {
+                    type: "provider-tool",
+                    id: "ws_2",
+                    name: "web_search",
+                    status: "done",
+                    input: { query: "follow-up spec" },
+                  },
+                ],
+                toolCalls: [
+                  {
+                    id: "call_1",
+                    name: "read_file",
+                    arguments: { path: "README.md" },
+                    rawArguments: '{"path":"README.md"}',
+                  },
+                ],
+              },
+              usage: { inputTokens: 80, outputTokens: 20 },
+              finishReason: "tool-calls",
+            },
+          };
+          return;
+        }
+        yield { type: "text-delta", delta: "Compacted summary with tool history." };
+        yield {
+          type: "finish",
+          result: {
+            assistant: {
+              role: "assistant",
+              content: [{ type: "text", text: "Compacted summary with tool history." }],
+            },
+            usage: { inputTokens: 40, outputTokens: 10 },
+            finishReason: "stop",
+          },
+        };
+      },
+    };
+
+    const transport = new ProviderContractLlmTransport();
+    const config: ProviderRuntimeConfig = {
+      instanceId: "inst-1",
+      model: "demo-1",
+      providerDisplayName: "Demo Provider",
+      profile: { name: "demo-1", capabilities: ["languageModel"], source: "catalog" },
+      resolveKnobs: () => ({}),
+      chat,
+    };
+
+    // Turn 1: final response with provider-tool
+    const turn1 = await transport.startToolAgentRound(
+      config,
+      { messages: [{ role: "user", content: "what is the spec?" }], steps: 0 },
+      [],
+    );
+    expect(turn1.kind).toBe("success");
+    if (turn1.kind !== "success") return;
+
+    const persistedTurn1 = finalAssistantHistoryMessageFromState(
+      turn1.result.state,
+      "Checked the spec.",
+    );
+    expect(persistedTurn1.content).toEqual([
+      {
+        type: "provider-tool",
+        id: "ws_1",
+        name: "web_search",
+        label: "Web Search",
+        status: "done",
+        output: {
+          action: { type: "search", query: "workspace spec" },
+          sources: [{ type: "url", url: "https://docs.example.test/spec" }],
+        },
+      },
+      { type: "text", text: "Checked the spec." },
+    ]);
+
+    // Turn 2: reload from persisted LlmMessage history into ToolAgentState and verify replay
+    const history: LlmMessage[] = [
+      { role: "user", content: [{ type: "text", text: "what is the spec?" }] },
+      persistedTurn1,
+      { role: "user", content: [{ type: "text", text: "did you call web_search?" }] },
+    ];
+    const turn2 = await transport.startToolAgentRound(
+      config,
+      { messages: llmHistoryToStateMessages(history), steps: 0 },
+      [],
+    );
+    expect(turn2.kind).toBe("success");
+    if (turn2.kind !== "success") return;
+
+    const turn2Assistant = observedRequests[1]?.messages.find((m) => m.role === "assistant");
+    expect(turn2Assistant?.role === "assistant" && turn2Assistant.content).toEqual([
+      {
+        type: "provider-tool",
+        id: "ws_1",
+        name: "web_search",
+        label: "Web Search",
+        status: "done",
+        output: {
+          action: { type: "search", query: "workspace spec" },
+          sources: [{ type: "url", url: "https://docs.example.test/spec" }],
+        },
+      },
+      { type: "text", text: "Checked the spec." },
+    ]);
+
+    // Turn 2 also returned a provider-tool + local tool-call; verify persistence preserves both
+    const persistedToolRound = assistantToolCallMessageFromState(turn2.result.state, [
+      { id: "call_1", name: "read_file", argumentsJson: '{"path":"README.md"}' },
+    ]);
+    expect(persistedToolRound?.content).toEqual([
+      {
+        type: "provider-tool",
+        id: "ws_2",
+        name: "web_search",
+        status: "done",
+        input: { query: "follow-up spec" },
+      },
+    ]);
+
+    // Compaction also receives the persisted provider-tool records
+    const compactHistory: LlmMessage[] = [...history];
+    await compactHistoryWithProviderChat(config, compactHistory);
+    const compactAssistant = observedRequests[2]?.messages.find((m) => m.role === "assistant");
+    expect(
+      compactAssistant?.role === "assistant" &&
+        compactAssistant.content.some((p) => p.type === "provider-tool" && p.id === "ws_1"),
+    ).toBe(true);
   });
 });
