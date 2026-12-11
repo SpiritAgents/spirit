@@ -4,7 +4,7 @@ import { test } from "vitest";
 import {
   isBinaryTextFileBuffer,
   workspaceTextFileResultFromBuffer,
-} from "../../../../packages/sessions/dist/host/workspace-files.js";
+} from "../../../../packages/workspace/dist/workspace-files.js";
 
 const GIF_HEADER = Buffer.from("GIF89a", "ascii");
 

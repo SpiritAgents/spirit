@@ -3,7 +3,7 @@ import path from "node:path";
 import type { ToolApprovalPrompt, ToolApprovalRequest } from "@spiritagent/agent-core";
 import { formatTitleFromId } from "@spiritagent/api/display-title";
 import { WELL_KNOWN_CASING_OVERRIDES } from "@spiritagent/api/well-known-casing";
-import i18n from "@spiritagent/sessions/lib/i18n-host";
+import i18n from "@spiritagent/i18n/host";
 
 /** Languages whose sentences lowercase a leading common word; German capitalizes nouns and CJK has no case. */
 const LOWERCASE_EMBEDDED_PHRASE_LANGUAGES = new Set(["en", "es", "fr", "pt", "ru"]);

@@ -2333,10 +2333,16 @@ importers:
       '@spiritagent/remote-control':
         specifier: workspace:*
         version: link:../remote-control
-      '@spiritagent/ui':
-        specifier: workspace:*
-        version: link:../ui
+      remark-parse:
+        specifier: 11.0.0
+        version: 11.0.0(supports-color@8.1.1)
+      unified:
+        specifier: 11.0.5
+        version: 11.0.5
     devDependencies:
+      '@types/mdast':
+        specifier: 4.0.4
+        version: 4.0.4
       '@types/node':
         specifier: 26.6.6
         version: 26.6.6
@@ -2731,9 +2737,6 @@ importers:
       '@spiritagent/remote-control':
         specifier: workspace:*
         version: link:../remote-control
-      '@spiritagent/sessions':
-        specifier: workspace:*
-        version: link:../sessions
     devDependencies:
       '@types/node':
         specifier: 26.6.6
@@ -3083,9 +3086,6 @@ importers:
       '@spiritagent/i18n':
         specifier: workspace:*
         version: link:../i18n
-      '@spiritagent/icons':
-        specifier: workspace:*
-        version: link:../icons
       '@spiritagent/instructions':
         specifier: workspace:*
         version: link:../instructions
@@ -3116,18 +3116,9 @@ importers:
       '@spiritagent/tools':
         specifier: workspace:*
         version: link:../tools
-      '@spiritagent/ui':
-        specifier: workspace:*
-        version: link:../ui
       '@spiritagent/workspace':
         specifier: workspace:*
         version: link:../workspace
-      remark-parse:
-        specifier: 11.0.0
-        version: 11.0.0(supports-color@8.1.1)
-      unified:
-        specifier: 11.0.5
-        version: 11.0.5
     devDependencies:
       '@types/node':
         specifier: 26.6.6
@@ -3243,6 +3234,9 @@ importers:
       '@shikijs/themes':
         specifier: 3.23.0
         version: 3.23.0
+      '@spiritagent/api':
+        specifier: workspace:*
+        version: link:../api
       '@spiritagent/icons':
         specifier: workspace:*
         version: link:../icons
@@ -3384,9 +3378,6 @@ importers:
       '@spiritagent/tasks':
         specifier: workspace:*
         version: link:../tasks
-      '@spiritagent/ui':
-        specifier: workspace:*
-        version: link:../ui
       '@spiritagent/web':
         specifier: workspace:*
         version: link:../../apps/web

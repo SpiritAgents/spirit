@@ -5,13 +5,16 @@ import path from "node:path";
 import { afterEach, describe, it, vi } from "vitest";
 
 import { SPIRIT_CONFIG_SCHEMA_VERSION } from "@spiritagent/config";
+import type { SessionBundle } from "@spiritagent/sessions/host/session-bundle";
 import {
   loadConfig,
   setSpiritDataDirOverride,
   type DesktopConfigFile,
 } from "@spiritagent/sessions/host/storage";
 
-import { DesktopHostService } from "./service.js";
+import { ExtensionUiTabsController } from "./service/extension-ui-tabs-controller.js";
+import { ProvidersConfigController } from "./service/providers-config-controller.js";
+import type { HostState, WorkbenchServiceContext } from "./service/service-context.js";
 
 const tempDirs: string[] = [];
 afterEach(async () => {
@@ -22,6 +25,45 @@ afterEach(async () => {
   }
 });
 
+function createProviderTestContext(input: {
+  workspaceRoot: string;
+  config: DesktopConfigFile;
+  activeBundle?: Partial<SessionBundle>;
+  refreshRuntime?: (options?: { refreshDaemonConfig?: boolean }) => Promise<void>;
+  emitLiveSnapshotUpdate?: () => void;
+}) {
+  const state = {
+    workspaceRoot: input.workspaceRoot,
+    workspaceBinding: "project" as const,
+    config: input.config,
+  } as HostState;
+  const activeBundle = {
+    id: "b1",
+    deferredRuntimeRefreshWhileBusy: false,
+    ...input.activeBundle,
+  } as SessionBundle;
+
+  const ctx = {
+    sessionRegistry: {
+      getActive: () => activeBundle,
+      activeSessionId: () => activeBundle.id,
+    },
+    state: () => state,
+    requireState: () => state,
+    activeBundle: () => activeBundle,
+    isActiveRuntimeBusy: () => false,
+    setActiveApiKeyConfigured: () => {},
+    runSerialized: async <T>(work: () => Promise<T>) => work(),
+    runtime: {
+      refreshRuntime: input.refreshRuntime ?? (async () => {}),
+      refreshActiveModelTransportConfig: async () => {},
+      emitLiveSnapshotUpdate: input.emitLiveSnapshotUpdate ?? (() => {}),
+    },
+  } as unknown as WorkbenchServiceContext;
+
+  return { ctx, state, activeBundle };
+}
+
 describe("DesktopHostService provider sync, profile cache, timeouts, and completion (#10.1, #10.5, #10.6, #10.7)", () => {
   it("reloads state.config, refreshes runtime, and emits snapshot after mutating provider.* RPCs (#10.1)", async () => {
     const dir = await mkdtemp(path.join(tmpdir(), "spirit-wb-provider-sync-"));
@@ -29,31 +71,17 @@ describe("DesktopHostService provider sync, profile cache, timeouts, and complet
     setSpiritDataDirOverride(dir);
 
     const initialConfig = await loadConfig();
-    const service = new DesktopHostService();
-    const internal = service as unknown as {
-      state: { workspaceRoot: string; workspaceBinding: "project"; config: DesktopConfigFile };
-      callDaemonProviderRpc: (method: string, params?: unknown) => Promise<unknown>;
-      refreshRuntime: (options?: { refreshDaemonConfig?: boolean }) => Promise<void>;
-      emitLiveSnapshotUpdate: () => void;
-      clearActiveBundleContextUsage: () => void;
-      activeBundle: () => { activeModel?: unknown; deferredRuntimeRefreshWhileBusy: boolean };
-    };
-
-    const activeBundle = { deferredRuntimeRefreshWhileBusy: false };
-    internal.state = {
-      workspaceRoot: dir,
-      workspaceBinding: "project",
-      config: initialConfig,
-    };
-    internal.activeBundle = () => activeBundle;
-    internal.clearActiveBundleContextUsage = () => {};
-
     const runtimeSpy = vi.fn(async () => {});
     const emitSpy = vi.fn();
-    internal.refreshRuntime = runtimeSpy;
-    internal.emitLiveSnapshotUpdate = emitSpy;
+    const { ctx, state } = createProviderTestContext({
+      workspaceRoot: dir,
+      config: initialConfig,
+      refreshRuntime: runtimeSpy,
+      emitLiveSnapshotUpdate: emitSpy,
+    });
 
-    internal.callDaemonProviderRpc = async (method: string) => {
+    const controller = new ProvidersConfigController(ctx);
+    vi.spyOn(controller, "callDaemonProviderRpc").mockImplementation(async (method: string) => {
       if (method === "provider.connect") {
         await writeFile(
           path.join(dir, "config.json"),
@@ -83,18 +111,18 @@ describe("DesktopHostService provider sync, profile cache, timeouts, and complet
         };
       }
       throw new Error(`Unexpected RPC: ${method}`);
-    };
+    });
 
-    await service.providerConnect({
+    await controller.providerConnect({
       extensionId: "built-in/custom",
       providerId: "custom",
       models: [{ name: "studio-pro" }],
       setActiveModel: true,
     });
 
-    assert.equal(internal.state.config.providers.length, 1);
-    assert.equal(internal.state.config.providers[0]?.id, "studio");
-    assert.deepEqual(internal.state.config.activeModel, {
+    assert.equal(state.config.providers.length, 1);
+    assert.equal(state.config.providers[0]?.id, "studio");
+    assert.deepEqual(state.config.activeModel, {
       providerId: "studio",
       name: "studio-pro",
     });
@@ -126,22 +154,14 @@ describe("DesktopHostService provider sync, profile cache, timeouts, and complet
     ];
     config.activeModel = { providerId: "provider-b", name: "shared-model" };
 
-    const service = new DesktopHostService();
-    const internal = service as unknown as {
-      state: { workspaceRoot: string; workspaceBinding: "project"; config: DesktopConfigFile };
-      callDaemonProviderRpc: (method: string, params?: unknown) => Promise<unknown>;
-      emitLiveSnapshotUpdate: () => void;
-      applyContextUsageCatalogRefresh: (input: {
-        bundle: { id: string; contextUsage?: { contextLength: number; percent: number } };
-        usage: { inputTokens: number };
-        activeModel: { providerId?: string; name: string; apiBase: string };
-      }) => Promise<void>;
-    };
-    internal.state = { workspaceRoot: dir, workspaceBinding: "project", config };
-    internal.emitLiveSnapshotUpdate = () => {};
+    const { ctx, activeBundle } = createProviderTestContext({
+      workspaceRoot: dir,
+      config,
+    });
+    const controller = new ProvidersConfigController(ctx);
 
     const rpcCalls: Array<{ method: string; params: unknown }> = [];
-    internal.callDaemonProviderRpc = async (method, params) => {
+    vi.spyOn(controller, "callDaemonProviderRpc").mockImplementation(async (method, params) => {
       rpcCalls.push({ method, params });
       if (method === "provider.models.list") {
         return {
@@ -159,18 +179,15 @@ describe("DesktopHostService provider sync, profile cache, timeouts, and complet
         };
       }
       throw new Error(`Unexpected RPC: ${method}`);
-    };
+    });
 
-    const bundle: { id: string; contextUsage?: { contextLength: number; percent: number } } = {
-      id: "b1",
-    };
-    await internal.applyContextUsageCatalogRefresh({
-      bundle,
+    await controller.applyContextUsageCatalogRefresh({
+      bundle: activeBundle,
       usage: { inputTokens: 50_000 },
       activeModel: { providerId: "provider-b", name: "shared-model", apiBase: "" },
     });
-    await internal.applyContextUsageCatalogRefresh({
-      bundle,
+    await controller.applyContextUsageCatalogRefresh({
+      bundle: activeBundle,
       usage: { inputTokens: 60_000 },
       activeModel: { providerId: "provider-b", name: "shared-model", apiBase: "" },
     });
@@ -179,7 +196,7 @@ describe("DesktopHostService provider sync, profile cache, timeouts, and complet
     assert.equal(rpcCalls.length, 1);
     assert.equal(rpcCalls[0]?.method, "provider.models.list");
     assert.deepEqual(rpcCalls[0]?.params, { instanceId: "provider-b" });
-    assert.equal(bundle.contextUsage?.contextLength, 200_000);
+    assert.equal(activeBundle.contextUsage?.contextLength, 200_000);
   });
 
   it("forwards recent edits from journal and aborts in-flight code completion via RPC (#10.7)", async () => {
@@ -190,14 +207,10 @@ describe("DesktopHostService provider sync, profile cache, timeouts, and complet
     const config = await loadConfig();
     config.agents.codeCompletion.enabled = true;
 
-    const service = new DesktopHostService();
-    const internal = service as unknown as {
-      state: { workspaceRoot: string; workspaceBinding: "project"; config: DesktopConfigFile };
-      callDaemonProviderRpc: (method: string, params?: unknown) => Promise<unknown>;
-    };
-    internal.state = { workspaceRoot: dir, workspaceBinding: "project", config };
+    const { ctx } = createProviderTestContext({ workspaceRoot: dir, config });
+    const controller = new ProvidersConfigController(ctx);
 
-    await service.recordCodeCompletionFileState({
+    await controller.recordCodeCompletionFileState({
       relativePath: "src/main.ts",
       baselineText: "const a = 1;\n",
       currentText: "const a = 2;\n",
@@ -205,7 +218,7 @@ describe("DesktopHostService provider sync, profile cache, timeouts, and complet
 
     const rpcCalls: Array<{ method: string; params: Record<string, unknown> }> = [];
     let releaseRequest!: (val: unknown) => void;
-    internal.callDaemonProviderRpc = async (method, params) => {
+    vi.spyOn(controller, "callDaemonProviderRpc").mockImplementation(async (method, params) => {
       rpcCalls.push({ method, params: (params ?? {}) as Record<string, unknown> });
       if (method === "provider.codeCompletion.request") {
         return new Promise((resolve) => {
@@ -213,9 +226,9 @@ describe("DesktopHostService provider sync, profile cache, timeouts, and complet
         });
       }
       return { aborted: true };
-    };
+    });
 
-    const reqPromise = service.requestCodeCompletion({
+    const reqPromise = controller.requestCodeCompletion({
       relativePath: "src/main.ts",
       languageId: "typescript",
       documentText: "const a = 2;\n",
@@ -228,7 +241,7 @@ describe("DesktopHostService provider sync, profile cache, timeouts, and complet
     assert.match(String(reqCall.params["recentEditsText"] ?? ""), /const a = 2/);
     assert.equal(typeof reqCall.params["requestId"], "string");
 
-    await service.abortCodeCompletion();
+    await controller.abortCodeCompletion();
     const abortCall = rpcCalls.find((call) => call.method === "provider.codeCompletion.abort");
     assert.ok(abortCall);
     assert.equal(abortCall.params["requestId"], reqCall.params["requestId"]);
@@ -238,25 +251,24 @@ describe("DesktopHostService provider sync, profile cache, timeouts, and complet
   });
 
   it("enforces timeout on non-interactive enqueueExtensionHostRequest (#10.6)", async () => {
-    const service = new DesktopHostService();
-    const internal = service as unknown as {
-      emitLiveSnapshotUpdate: () => void;
-      pendingExtensionHostRequests: unknown[];
-      enqueueExtensionHostRequest: (
-        request: { kind: "openExternal"; url: string },
-        options?: { timeoutMs?: number },
-      ) => Promise<unknown>;
-    };
-    internal.emitLiveSnapshotUpdate = () => {};
+    const ctx = {
+      runtime: {
+        emitLiveSnapshotUpdate: () => {},
+      },
+    } as unknown as WorkbenchServiceContext;
+    const controller = new ExtensionUiTabsController(ctx, {
+      resolveExtensionViewFile: async () => null,
+      enableWebExtensionHostCapabilities: () => {},
+    });
 
     await assert.rejects(
       () =>
-        internal.enqueueExtensionHostRequest(
+        controller.enqueueExtensionHostRequest(
           { kind: "openExternal", url: "https://example.test/" },
           { timeoutMs: 25 },
         ),
       /timed out/,
     );
-    assert.equal(internal.pendingExtensionHostRequests.length, 0);
+    assert.equal(controller.pendingExtensionHostRequests().length, 0);
   });
 });

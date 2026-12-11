@@ -18,7 +18,7 @@
   "scripts": {
     "build": "node ../../scripts/clean-package-dist.mjs && tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run --passWithNoTests"
+    "test": "vitest run"
   },
   "dependencies": {
     "@spiritagent/agent-core": "workspace:*",
@@ -38,7 +38,6 @@
     "@spiritagent/server": "workspace:*",
     "@spiritagent/sessions": "workspace:*",
     "@spiritagent/tasks": "workspace:*",
-    "@spiritagent/ui": "workspace:*",
     "@spiritagent/web": "workspace:*",
     "@spiritagent/workspace": "workspace:*"
   },

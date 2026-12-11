@@ -9,6 +9,7 @@ import {
   spiritDataDir,
 } from "@spiritagent/sessions/host/storage";
 import type { DesktopHttpHost } from "@spiritagent/http/http-host";
+import { AsyncSerialQueue } from "./host/serial-queue.js";
 
 export async function runWorkbench({
   allowDisabled = false,
@@ -54,7 +55,7 @@ export async function runWorkbench({
   const instanceId = `workbench-${process.pid}-${randomUUID()}`;
   const initialEndpoint = resolveDesktopWebHostFromEnv();
   let webHost: DesktopHttpHost | undefined;
-  let syncTail = Promise.resolve();
+  const syncQueue = new AsyncSerialQueue();
   let stopping = false;
 
   function webDistPath(): string {
@@ -166,25 +167,25 @@ export async function runWorkbench({
           new Set(remoteState.devices.map((device) => device.id)),
         );
       }
-      syncTail = syncTail.then(async () => {
-        if (stopping) return;
-        const config = await loadConfig();
-        if (!config.webHost.enabled) {
-          if (allowDisabled) {
-            await stop();
+      return syncQueue
+        .enqueue(async () => {
+          if (stopping) return;
+          const config = await loadConfig();
+          if (!config.webHost.enabled) {
+            if (allowDisabled) {
+              await stop();
+            } else {
+              await shutdown();
+              process.exit(0);
+            }
           } else {
-            await shutdown();
-            process.exit(0);
+            await start(config.webHost.host, config.webHost.port);
           }
-        } else {
-          await start(config.webHost.host, config.webHost.port);
-        }
-        await refreshDesktopRemoteControlConfig();
-      });
-      syncTail = syncTail.catch((error) => {
-        if (!stopping) console.warn("[workbench] failed to synchronize Remote Control", error);
-      });
-      return syncTail;
+          await refreshDesktopRemoteControlConfig();
+        })
+        .catch((error) => {
+          if (!stopping) console.warn("[workbench] failed to synchronize Remote Control", error);
+        });
     },
     onConfirmationRequested: () => refreshDesktopRemoteControlConfig(),
   });

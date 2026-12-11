@@ -134,8 +134,8 @@ async function withHostService(run) {
   };
   vi.spyOn(service["sessionRegistry"], "activeSessionId").mockReturnValue(bundle.id);
   vi.spyOn(service["sessionRegistry"], "getActive").mockReturnValue(bundle);
-  service["syncPlanStateForBundle"] = async () => {};
-  service["refreshTodoSnapshotForBundle"] = async () => {};
+  service["controllers"].runtime.syncPlanStateForBundle = async () => {};
+  service["controllers"].runtime.refreshTodoSnapshotForBundle = async () => {};
   daemon.archive = {
     messages: [],
     assistantAux: [],
@@ -160,7 +160,7 @@ test("remote control snapshots refresh the shared config before publishing", asy
       (current) => ({ ...current, hasCompletedPairing: true }),
     );
     const emit = vi.fn();
-    service["emitLiveSnapshotUpdate"] = emit;
+    service["controllers"].runtime.emitLiveSnapshotUpdate = emit;
 
     await service.refreshRemoteControlConfig();
 
@@ -175,7 +175,7 @@ test("runtime refresh failures log the original error and context while preservi
     daemon.failure = error;
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
 
-    await service["refreshRuntimeForBundle"](bundle);
+    await service["controllers"].runtime.refreshRuntimeForBundle(bundle);
 
     assert.equal(log.mock.calls.length, 1);
     const [label, details] = log.mock.calls[0];
@@ -188,7 +188,6 @@ test("runtime refresh failures log the original error and context while preservi
     assert.equal(JSON.stringify(details).includes("test-only-key"), false);
     assert.equal(service["lastRuntimeError"], error.message);
     assert.equal(service["activeApiKeyConfigured"], false);
-    assert.equal(service["runtime"], undefined);
     assert.equal(bundle.runtime, undefined);
   });
 });
@@ -214,7 +213,7 @@ function timelineWithUser(text) {
 
 function setLocalTimeline(service, bundle, timeline) {
   bundle.messages = timelinePersistedSnapshotToMessages(timeline);
-  bundle.messageTimeline = service["createMessageTimelineFromMessages"](
+  bundle.messageTimeline = service["controllers"].runtime.createMessageTimelineFromMessages(
     bundle.messages,
     hydrateTimelineSnapshotFromPersistence(timeline),
   );
@@ -223,7 +222,7 @@ function setLocalTimeline(service, bundle, timeline) {
 
 test("a fresh empty daemon timeline initializes the runtime and permits the first user turn", async () => {
   await withHostService(async ({ service, bundle, config }) => {
-    await service["refreshRuntimeForBundle"](bundle);
+    await service["controllers"].runtime.refreshRuntimeForBundle(bundle);
 
     assert.equal(service["lastRuntimeError"], "");
     assert.ok(bundle.runtime);
@@ -258,7 +257,7 @@ test("an empty authoritative baseline clears stale local rows before replaying o
       ],
     };
 
-    await service["refreshRuntimeForBundle"](bundle);
+    await service["controllers"].runtime.refreshRuntimeForBundle(bundle);
 
     assert.equal(service["lastRuntimeError"], "");
     assert.ok(bundle.runtime);
@@ -278,7 +277,7 @@ test("an empty reset baseline clears the prior conversation and resets message n
   await withHostService(async ({ service, bundle }) => {
     setLocalTimeline(service, bundle, timelineWithUser("Prior conversation."));
 
-    await service["refreshRuntimeForBundle"](bundle);
+    await service["controllers"].runtime.refreshRuntimeForBundle(bundle);
 
     assert.equal(service["lastRuntimeError"], "");
     assert.ok(bundle.runtime);
@@ -293,7 +292,7 @@ test("invalid non-empty daemon timelines remain errors and detach the failed run
     daemon.archive.desktopMessageTimeline = timelineWithUser("");
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
 
-    await service["refreshRuntimeForBundle"](bundle);
+    await service["controllers"].runtime.refreshRuntimeForBundle(bundle);
 
     assert.match(service["lastRuntimeError"], /user rows require content/);
     assert.equal(log.mock.calls.length, 1);

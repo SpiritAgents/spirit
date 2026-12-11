@@ -5,7 +5,7 @@ import { DesktopMessageTimeline } from "../../../../packages/sessions/dist/host/
 import { buildVisibleMessageSnapshots } from "../../../../packages/sessions/dist/host/message-snapshots.js";
 import { DesktopRuntimeEventOrchestrator } from "../../../../packages/sessions/dist/host/runtime-event-orchestrator.js";
 import { shouldShowAssistantThinkingCollapsible } from "../../../../packages/sessions/dist/lib/conversation-thinking-ui.js";
-import i18n from "../../../../packages/sessions/dist/lib/i18n-host.js";
+import i18n from "../../../../packages/i18n/dist/host.js";
 
 function createHarness(options = {}) {
   let nextTimelineMessageId = 1;

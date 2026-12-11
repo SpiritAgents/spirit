@@ -1,9 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
-import {
-  RemoteDesktopRuntime,
-  resolveRemoteUserSessionTarget,
-} from "../../../../packages/sessions/dist/host/remote-runtime.js";
+import { RemoteDesktopRuntime } from "../../../../packages/sessions/dist/host/remote-runtime.js";
 import { replyPendingApprovalCommand } from "../../../../packages/sessions/dist/host/session-turn-orchestrator.js";
 import { DesktopMessageTimeline } from "../../../../packages/sessions/dist/host/message-timeline.js";
 
@@ -362,7 +359,7 @@ test("native session archives refresh independently and retain their latest summ
   await runtime.ensureChildSessionArchivesFresh();
   assert.equal(runtime.childSessionArchives()[0]?.summary.sessionId, sessionId);
   assert.equal(runtime.drainEvents().length, 0);
-  assert.equal(await resolveRemoteUserSessionTarget(runtime, "delegate-native"), undefined);
+  assert.equal(await runtime.resolveUserSessionTarget("delegate-native"), undefined);
   listedSessions = [
     {
       sessionId,
@@ -370,7 +367,7 @@ test("native session archives refresh independently and retain their latest summ
       workspaceRoot: "/workspace",
     },
   ];
-  assert.equal(await resolveRemoteUserSessionTarget(runtime, "delegate-native"), sessionId);
+  assert.equal(await runtime.resolveUserSessionTarget("delegate-native"), sessionId);
   listedSessions = [];
 
   nativeArchive.llmHistory.push({ role: "assistant", content: "Native reply" });

@@ -1,6 +1,6 @@
 import { modelRefsEqual } from "@spiritagent/ui/model-picker";
 import type { ModelRef } from "@/types";
-import type { TranslucencyPreference } from "@spiritagent/sessions/lib/translucency";
+import type { TranslucencyPreference } from "@spiritagent/api/lib/translucency";
 import type { DesktopAgentMode } from "@spiritagent/ui/composer";
 
 export interface ComparableSettingsFormState {

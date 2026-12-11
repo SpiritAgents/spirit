@@ -8,7 +8,7 @@ import {
   buildShardedKeyringPrimary,
   parseShardedKeyringPrimary,
   splitKeyringPassword,
-} from "../../../../packages/sessions/dist/host/keyring-secret.js";
+} from "../../../../packages/config/dist/keyring-secret.js";
 
 function utf16LeByteLength(value) {
   return Buffer.byteLength(value, "utf16le");
