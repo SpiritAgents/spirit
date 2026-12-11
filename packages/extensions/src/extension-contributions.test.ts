@@ -134,7 +134,7 @@ test("collector loads declared instruction contributions from enabled extensions
       },
     });
     await installPreparedExtensionDirectory(
-      { spiritDataDir, hostKind: "desktop" },
+      { spiritDataDir },
       { preparedDirectoryPath: declaredDir },
     );
 
@@ -155,13 +155,12 @@ Ignored.
       },
     });
     await installPreparedExtensionDirectory(
-      { spiritDataDir, hostKind: "desktop" },
+      { spiritDataDir },
       { preparedDirectoryPath: undeclaredDir },
     );
 
     const manager = createHostExtensionManager({
       spiritDataDir,
-      hostKind: "desktop",
     });
     const listed = await manager.list();
     const collected = await collectEnabledExtensionInstructionContributions(listed);
@@ -251,11 +250,11 @@ test("collector rewrites relative stdio entry scripts to absolute paths", async 
       },
     });
     await installPreparedExtensionDirectory(
-      { spiritDataDir, hostKind: "desktop" },
+      { spiritDataDir },
       { preparedDirectoryPath: declaredDir },
     );
 
-    const manager = createHostExtensionManager({ spiritDataDir, hostKind: "desktop" });
+    const manager = createHostExtensionManager({ spiritDataDir });
     const listed = await manager.list();
     const collected = await collectEnabledExtensionInstructionContributions(listed);
     const bundled = collected.mcp.servers.bundled;
@@ -313,18 +312,14 @@ Second.
 `,
       },
     });
+    await installPreparedExtensionDirectory({ spiritDataDir }, { preparedDirectoryPath: firstDir });
     await installPreparedExtensionDirectory(
-      { spiritDataDir, hostKind: "desktop" },
-      { preparedDirectoryPath: firstDir },
-    );
-    await installPreparedExtensionDirectory(
-      { spiritDataDir, hostKind: "desktop" },
+      { spiritDataDir },
       { preparedDirectoryPath: secondDir },
     );
 
     const manager = createHostExtensionManager({
       spiritDataDir,
-      hostKind: "desktop",
     });
     const collected = await collectEnabledExtensionInstructionContributions(await manager.list());
     const shared = collected.mcp.servers.shared;
@@ -378,10 +373,10 @@ test("collector resolves declared MCP secrets and isolates missing credentials",
       },
     });
     await installPreparedExtensionDirectory(
-      { spiritDataDir, hostKind: "desktop" },
+      { spiritDataDir },
       { preparedDirectoryPath: packageDir },
     );
-    const manager = createHostExtensionManager({ spiritDataDir, hostKind: "desktop" });
+    const manager = createHostExtensionManager({ spiritDataDir });
     const logs: string[] = [];
     const collected = await collectEnabledExtensionInstructionContributions(
       await manager.list(),
@@ -437,10 +432,10 @@ test("collector omits optional MCP secret headers when absent and injects them w
       },
     });
     await installPreparedExtensionDirectory(
-      { spiritDataDir, hostKind: "desktop" },
+      { spiritDataDir },
       { preparedDirectoryPath: packageDir },
     );
-    const manager = createHostExtensionManager({ spiritDataDir, hostKind: "desktop" });
+    const manager = createHostExtensionManager({ spiritDataDir });
     const listed = await manager.list();
 
     const withoutSecret = await collectEnabledExtensionInstructionContributions(listed, undefined, {

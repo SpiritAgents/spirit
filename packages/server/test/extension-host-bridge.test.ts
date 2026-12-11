@@ -4,8 +4,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { installPreparedExtensionDirectory } from "@spiritagent/extensions";
-import type { ExtensionStateStore } from "@spiritagent/extensions/storage";
+import {
+  installPreparedExtensionDirectory,
+  type ExtensionStateStore,
+} from "@spiritagent/extensions";
 import {
   ALL_EXTENSION_HOST_CAPABILITIES,
   ExtensionHostBridgeClient,

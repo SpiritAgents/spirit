@@ -633,7 +633,6 @@ export class DesktopHostService {
   private readonly extensionStateStore = createDesktopExtensionStateStore(
     {
       spiritDataDir: spiritDataDir(),
-      hostKind: "desktop",
     },
     (extensionId) => {
       if (!this.state) return;

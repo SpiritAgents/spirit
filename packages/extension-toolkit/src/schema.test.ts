@@ -2,10 +2,17 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import {
+  EXTENSION_HOST_KINDS,
+  MARKETPLACE_HOST_KINDS,
   assertMarketplaceExtensionName,
   parseExtensionDump,
+  parseHookContributionPresentations,
   parseMarketplaceIndex,
+  parseMcpContributionPresentations,
   parseNpmPackageSpecifier,
+  parseRuleContributionPresentation,
+  parseSkillContributionPresentations,
+  parseSupportedHosts,
   resolveMarketplaceExtensionSource,
 } from "./schema.js";
 
@@ -335,5 +342,148 @@ test("parseExtensionDump validates the install-record schema", () => {
         manifest: { supportedHosts: ["cli"] },
       }),
     /sourceId must be a non-empty string/,
+  );
+});
+
+test("parseSupportedHosts trims, deduplicates preserving order, and rejects invalid inputs", () => {
+  assert.equal(MARKETPLACE_HOST_KINDS, EXTENSION_HOST_KINDS);
+  assert.deepEqual(parseSupportedHosts([" desktop ", "cli", "desktop"], "supportedHosts"), [
+    "desktop",
+    "cli",
+  ]);
+  for (const invalid of [undefined, null, "cli", [], ["web"], [42], [""]]) {
+    assert.throws(
+      () => parseSupportedHosts(invalid, "manifest.supportedHosts"),
+      /manifest\.supportedHosts/,
+    );
+  }
+});
+
+test("shared contribution presentation validators support default and custom text parsers", () => {
+  const plainText = (value: unknown, fieldName: string): string => {
+    if (typeof value !== "string" || !value.trim()) {
+      throw new Error(`${fieldName} must be a non-empty string.`);
+    }
+    return value.trim();
+  };
+
+  assert.deepEqual(
+    parseMcpContributionPresentations(
+      [
+        {
+          name: "demo",
+          displayName: { message: "mcp.demo.displayName" },
+          transport: "http",
+          requiresProviderInstance: "demo-provider",
+        },
+      ],
+      "contributes.mcp",
+    ),
+    [
+      {
+        name: "demo",
+        displayName: { message: "mcp.demo.displayName" },
+        transport: "http",
+        requiresProviderInstance: "demo-provider",
+      },
+    ],
+  );
+  assert.deepEqual(
+    parseMcpContributionPresentations(
+      [{ name: "demo", displayName: "Demo MCP", transport: "stdio" }],
+      "contributes.mcp",
+      plainText,
+    ),
+    [{ name: "demo", displayName: "Demo MCP", transport: "stdio" }],
+  );
+  assert.throws(
+    () => parseMcpContributionPresentations("bad", "contributes.mcp"),
+    /contributes\.mcp must be an array\./,
+  );
+  assert.throws(
+    () =>
+      parseMcpContributionPresentations(
+        [{ name: "demo", displayName: { message: "a" }, transport: "sse" }],
+        "contributes.mcp",
+      ),
+    /transport must be "stdio", "http", or "extension"/,
+  );
+
+  assert.deepEqual(
+    parseHookContributionPresentations(
+      [{ event: "sessionStart", displayName: { message: "hooks.start" } }],
+      "contributes.hooks",
+    ),
+    [{ event: "sessionStart", displayName: { message: "hooks.start" } }],
+  );
+  assert.deepEqual(
+    parseHookContributionPresentations(
+      [{ event: "sessionStart", displayName: "Session Start" }],
+      "contributes.hooks",
+      plainText,
+    ),
+    [{ event: "sessionStart", displayName: "Session Start" }],
+  );
+  assert.throws(
+    () => parseHookContributionPresentations({}, "contributes.hooks"),
+    /contributes\.hooks must be an array\./,
+  );
+
+  assert.deepEqual(
+    parseSkillContributionPresentations(
+      [
+        {
+          name: "demo-skill",
+          displayName: { message: "skills.demo.title" },
+          summary: { message: "skills.demo.summary" },
+        },
+      ],
+      "contributes.skills",
+    ),
+    [
+      {
+        name: "demo-skill",
+        displayName: { message: "skills.demo.title" },
+        summary: { message: "skills.demo.summary" },
+      },
+    ],
+  );
+  assert.deepEqual(
+    parseSkillContributionPresentations(
+      [{ name: "demo-skill", displayName: "Demo Skill", summary: "Helps with demos." }],
+      "contributes.skills",
+      plainText,
+    ),
+    [{ name: "demo-skill", displayName: "Demo Skill", summary: "Helps with demos." }],
+  );
+  assert.throws(
+    () => parseSkillContributionPresentations(null, "contributes.skills"),
+    /contributes\.skills must be an array\./,
+  );
+
+  assert.deepEqual(
+    parseRuleContributionPresentation(
+      {
+        displayName: { message: "rules.title" },
+        summary: { message: "rules.summary" },
+      },
+      "contributes.rules",
+    ),
+    {
+      displayName: { message: "rules.title" },
+      summary: { message: "rules.summary" },
+    },
+  );
+  assert.deepEqual(
+    parseRuleContributionPresentation(
+      { displayName: "Demo Rules", summary: "Rules summary." },
+      "contributes.rules",
+      plainText,
+    ),
+    { displayName: "Demo Rules", summary: "Rules summary." },
+  );
+  assert.throws(
+    () => parseRuleContributionPresentation([], "contributes.rules"),
+    /contributes\.rules must be an object\./,
   );
 });

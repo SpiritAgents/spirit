@@ -138,10 +138,10 @@ import type { HostDreamScope, HostDreamSourceSessionRef } from "@spiritagent/aut
 import {
   collectEnabledExtensionInstructionContributions,
   extensionExposesModelContext,
+  type ExtensionStateStore,
   type HostExtensionManager,
   type HostInstalledExtension,
 } from "@spiritagent/extensions";
-import type { ExtensionStateStore } from "@spiritagent/extensions/storage";
 
 import { ExtensionHostBridge } from "./extension-host-bridge.js";
 import { DaemonExtensionRuntime } from "./extension-runtime.js";

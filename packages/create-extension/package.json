@@ -33,12 +33,9 @@
     "prepublishOnly": "pnpm run build && node ../../scripts/publish/assert-no-workspace-deps.mjs"
   },
   "dependencies": {
-    "@inquirer/prompts": "7.10.1",
-    "@spiritagent/extension-toolkit": "workspace:*",
-    "@spiritagent/product": "workspace:*"
+    "@spiritagent/extension-toolkit": "workspace:*"
   },
   "devDependencies": {
-    "@spiritagent/extension-toolkit": "workspace:*",
     "@types/node": "26.6.6",
     "typescript": "7.0.2",
     "vitest": "^5.1.0"

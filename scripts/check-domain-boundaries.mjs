@@ -93,12 +93,7 @@ const visited = new Set();
 function visit(name, trail) {
   if (visiting.has(name)) {
     const cycle = [...trail.slice(trail.indexOf(name)), name].join(" -> ");
-    if (
-      !cycle.includes("@spiritagent/create-extension") ||
-      !cycle.includes("@spiritagent/extension-toolkit")
-    ) {
-      errors.push(`dependency cycle: ${cycle}`);
-    }
+    errors.push(`dependency cycle: ${cycle}`);
     return;
   }
   if (visited.has(name)) return;

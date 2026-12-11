@@ -35,7 +35,7 @@ import {
   createKeyringExtensionStateStore,
   type ExtensionManagementContext,
   type ExtensionStateStore,
-} from "@spiritagent/extensions/storage";
+} from "@spiritagent/extensions";
 import { providerInternalSlotAccount } from "@spiritagent/config/credentials";
 import {
   loadHostInstructionMetadata,
@@ -222,7 +222,6 @@ export async function saveApiKeyForProvider(providerId: string, apiKey: string):
 export function createDesktopExtensionStateStore(
   context: ExtensionManagementContext = {
     spiritDataDir: spiritDataDir(),
-    hostKind: "desktop",
   },
   onSecretsChanged?: (extensionId: string) => void,
 ): ExtensionStateStore {

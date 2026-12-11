@@ -84,7 +84,7 @@ test("installPreparedDirectory derives installSource from the dump sourceId and 
     );
 
     const installed = await installPreparedExtensionDirectory(
-      { spiritDataDir, hostKind: "desktop" },
+      { spiritDataDir },
       {
         preparedDirectoryPath: packageDir,
       },
@@ -92,7 +92,7 @@ test("installPreparedDirectory derives installSource from the dump sourceId and 
     assert.equal(installed.id, "built-in/extension-built-in-source-demo");
     assert.equal(installed.installSource, "built-in");
 
-    const manager = createHostExtensionManager({ spiritDataDir, hostKind: "desktop" });
+    const manager = createHostExtensionManager({ spiritDataDir });
     const listed = await manager.list();
     const match = listed.find((item) => item.id === installed.id);
     assert.ok(match);

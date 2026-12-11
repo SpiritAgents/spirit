@@ -9,8 +9,8 @@ import { McpService } from "@spiritagent/agent-core";
 import {
   createHostExtensionManager,
   installPreparedExtensionDirectory,
+  type ExtensionStateStore,
 } from "@spiritagent/extensions";
-import type { ExtensionStateStore } from "@spiritagent/extensions/storage";
 import { createExtensionMcpExtraConfigs } from "../src/mcp-registry.js";
 
 async function writeSecretMcpPackage(packageDir: string): Promise<void> {
@@ -167,7 +167,7 @@ test("daemon MCP contributions resolve fresh secrets and call HTTP tools without
       }),
     );
     const installed = await installPreparedExtensionDirectory(
-      { spiritDataDir, hostKind: "desktop" },
+      { spiritDataDir },
       { preparedDirectoryPath: packageDir },
     );
     secrets.set(`${installed.id}::credentials`, JSON.stringify({ accessToken: privateToken }));

@@ -451,7 +451,17 @@ test("requiresProviderInstance gates both hosted MCP targets and instruction con
     assert.deepEqual(Object.keys(contribConfigured.mcp.servers).sort(), ["open", "search"]);
 
     // createMcpServer forwards providerInstances accessor to the factory
-    const accessor = { listInstances: () => ["inst-1"] };
+    const accessor = {
+      async listInstances() {
+        return [{ instanceId: "inst-1", provider: "demo-provider", config: {} }];
+      },
+      async getInstanceConfig() {
+        return {};
+      },
+      async getCredential() {
+        return undefined;
+      },
+    };
     const created = (await manager.createMcpServer({
       extensionId: installed.id,
       server: "search",

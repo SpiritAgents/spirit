@@ -77,7 +77,7 @@ async function fixture(): Promise<{
     spiritDataDir,
     registryA,
     registryB,
-    context: { spiritDataDir, hostKind: "desktop" },
+    context: { spiritDataDir },
   };
 }
 
@@ -219,7 +219,6 @@ test("built-in and personal installs have no manual update semantics", async () 
     const manager = createHostExtensionManager(context);
     await ensureBuiltInExtensions({
       spiritDataDir,
-      hostKind: "desktop",
       manager,
       registryRoot: registryA,
     });

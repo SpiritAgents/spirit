@@ -16,10 +16,6 @@
       "types": "./dist/extension-ui-protocol.d.ts",
       "default": "./dist/extension-ui-protocol.js"
     },
-    "./*": {
-      "types": "./dist/*.d.ts",
-      "default": "./dist/*.js"
-    },
     "./package.json": "./package.json"
   },
   "scripts": {

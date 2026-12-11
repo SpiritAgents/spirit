@@ -10,6 +10,7 @@ import {
   setKeyringPassword,
 } from "@spiritagent/config/keyring-secret";
 import { loadToggleState, saveToggleState } from "@spiritagent/config/toggle-state";
+import { EXTENSION_HOST_KINDS, type ExtensionHostKind } from "@spiritagent/extension-toolkit";
 
 export { loadToggleState, saveToggleState };
 
@@ -17,9 +18,9 @@ export const EXTENSIONS_DIR_NAME = "extensions";
 export const EXTENSIONS_INDEX_FILE_NAME = "extensions.json";
 export const EXTENSIONS_STATE_FILE_NAME = "extensions-state.json";
 export const EXTENSION_STATE_DIR_NAME = "extension-state";
-export const SUPPORTED_EXTENSION_HOST_KINDS = ["desktop", "cli"] as const;
+export const SUPPORTED_EXTENSION_HOST_KINDS = EXTENSION_HOST_KINDS;
 
-export type ExtensionHostKind = (typeof SUPPORTED_EXTENSION_HOST_KINDS)[number];
+export type { ExtensionHostKind };
 export type ExtensionSettingValue = string | number | boolean | null;
 
 export interface ExtensionStateStore {
@@ -44,11 +45,11 @@ function extensionSecretAccount(extensionId: string, key: string): string {
 
 export interface ExtensionManagementContext {
   spiritDataDir: string;
-  /** Optional legacy host hint; storage is unified under `<spiritDataDir>/extensions/`. */
-  hostKind?: ExtensionHostKind;
   stateStore?: ExtensionStateStore;
   /** Current UI locale; a callback keeps long-lived managers reactive to language changes. */
   locale?: string | (() => string);
+  /** Optional diagnostic logger for corrupt installed manifests and lifecycle errors. */
+  logger?: Pick<Console, "error" | "log">;
 }
 
 export interface ExtensionPaths {

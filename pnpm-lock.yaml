@@ -2434,15 +2434,9 @@ importers:
 
   packages/create-extension:
     dependencies:
-      '@inquirer/prompts':
-        specifier: 7.10.1
-        version: 7.10.1(@types/node@26.6.6)
       '@spiritagent/extension-toolkit':
         specifier: workspace:*
         version: link:../extension-toolkit
-      '@spiritagent/product':
-        specifier: workspace:*
-        version: link:../product
     devDependencies:
       '@types/node':
         specifier: 26.6.6
@@ -2488,12 +2482,12 @@ importers:
 
   packages/extension-toolkit:
     dependencies:
+      '@inquirer/prompts':
+        specifier: 7.10.1
+        version: 7.10.1(@types/node@26.6.6)
       '@spiritagent/agent-core':
         specifier: workspace:*
         version: link:../agent-core
-      '@spiritagent/create-extension':
-        specifier: workspace:*
-        version: link:../create-extension
       '@spiritagent/product':
         specifier: workspace:*
         version: link:../product

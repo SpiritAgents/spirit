@@ -39,7 +39,7 @@ function zipDump(version: string): Record<string, unknown> {
 test("ZIP import writes the Personal registry, refreshes its index, and installs from it", async () => {
   const spiritDataDir = await mkdtemp(path.join(tmpdir(), "spirit-zip-personal-"));
   try {
-    const context: MarketplaceHostContext = { spiritDataDir, hostKind: "desktop" };
+    const context: MarketplaceHostContext = { spiritDataDir };
     const { importExtensionArchive } = await import("../extensions.js");
     const installed = await importExtensionArchive(context, {
       archiveBase64: makeZip(zipDump("1.0.0"), { "icon.svg": ICON_SVG, "note.txt": "hello" }),
@@ -109,7 +109,7 @@ test("ZIP import writes the Personal registry, refreshes its index, and installs
 test("uninstalling a ZIP-imported extension removes its Personal registry record", async () => {
   const spiritDataDir = await mkdtemp(path.join(tmpdir(), "spirit-zip-personal-remove-"));
   try {
-    const context: MarketplaceHostContext = { spiritDataDir, hostKind: "desktop" };
+    const context: MarketplaceHostContext = { spiritDataDir };
     const { importExtensionArchive } = await import("../extensions.js");
     const manager = createHostExtensionManager(context);
     const installed = await importExtensionArchive(context, {
@@ -143,7 +143,7 @@ test("uninstalling a ZIP-imported extension removes its Personal registry record
 test("ZIP import rejects archives without a dump", async () => {
   const spiritDataDir = await mkdtemp(path.join(tmpdir(), "spirit-zip-invalid-"));
   try {
-    const context: MarketplaceHostContext = { spiritDataDir, hostKind: "desktop" };
+    const context: MarketplaceHostContext = { spiritDataDir };
     const { importExtensionArchive } = await import("../extensions.js");
     const noDump = Buffer.from(zipSync({ "index.js": new TextEncoder().encode("x") })).toString(
       "base64",
