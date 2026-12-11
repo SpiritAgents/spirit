@@ -4,9 +4,8 @@ import type { RuntimeSubagentSessionSummary } from "@spiritagent/agent-core";
 import type { ServerRuntimeResult } from "./runtime-factory.js";
 
 /**
- * Projects a session runtime into the bridge-compatible snapshot shape.
- * Same fields as the legacy host bridge's `buildSnapshot` — clients written
- * against the sidecar protocol read this unchanged.
+ * Projects a session runtime into the daemon runtime snapshot shape consumed by
+ * CLI, Desktop, Web, and ACP clients.
  */
 export function buildServerSnapshot(
   runtimeResult: ServerRuntimeResult,

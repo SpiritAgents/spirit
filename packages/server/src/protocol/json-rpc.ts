@@ -41,7 +41,17 @@ export interface JsonRpcErrorResponse {
 export const JSON_RPC_PARSE_ERROR = -32700;
 export const JSON_RPC_INVALID_REQUEST = -32600;
 export const JSON_RPC_METHOD_NOT_FOUND = -32601;
+export const JSON_RPC_INVALID_PARAMS = -32602;
 export const JSON_RPC_INTERNAL_ERROR = -32603;
+
+export class JsonRpcInvalidParamsError extends Error {
+  readonly code = JSON_RPC_INVALID_PARAMS;
+
+  constructor(message: string) {
+    super(message);
+    this.name = "JsonRpcInvalidParamsError";
+  }
+}
 
 export function isJsonRpcRequest(value: unknown): value is JsonRpcRequest {
   if (typeof value !== "object" || value === null) {

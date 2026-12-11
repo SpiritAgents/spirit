@@ -412,6 +412,25 @@ test("marketplace source RPCs add, list, catalog, detail, install, update, remov
         [`${added.id}/extension-alpha`, `${added.id}/extension-beta`],
       );
 
+      // merged catalog with omitted sourceId always returns { items } (no legacy array branch)
+      const omittedSourceCatalog = (await service.handle("host.listMarketplaceCatalog", {})) as {
+        items: Array<{ id: string; name: string }>;
+      };
+      assert.equal(Array.isArray(omittedSourceCatalog), false);
+      assert.ok(Array.isArray(omittedSourceCatalog.items));
+      assert.ok(
+        omittedSourceCatalog.items.some((item) => item.id === `${added.id}/extension-alpha`),
+      );
+
+      // merged catalog with explicit "all" sourceId returns the same { items } shape
+      const allSourceCatalog = (await service.handle("host.listMarketplaceCatalog", {
+        sourceId: "all",
+      })) as {
+        items: Array<{ id: string; name: string }>;
+      };
+      assert.ok(Array.isArray(allSourceCatalog.items));
+      assert.ok(allSourceCatalog.items.some((item) => item.id === `${added.id}/extension-beta`));
+
       // install
       const installed = (await service.handle("host.installMarketplaceExtension", {
         hostKind: "desktop",
