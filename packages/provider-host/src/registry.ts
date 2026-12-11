@@ -34,6 +34,8 @@ import {
   type ProviderImplementation,
   type ProviderInstance,
   type ProviderInstanceContext,
+  type ProviderInstancesAccessor,
+  type ProviderInstanceSummary,
   type ProviderJsonSchemaRequest,
   type ProviderJsonSchemaResult,
   type ProviderLogger,
@@ -53,6 +55,11 @@ import {
   parseCatalogTtlMs,
   type ProviderContributionSummary,
 } from "./catalog.js";
+import {
+  resolveProviderContribution,
+  resolveProviderContributionFromExtension,
+  tryResolveProviderContribution,
+} from "./contribution.js";
 import {
   ProviderCapabilityUnsupportedError,
   ProviderInstanceUnavailableError,
@@ -82,6 +89,16 @@ const DEFAULT_ASSETS_ACCESSOR: ProviderAssetsAccessor = {
   },
 };
 
+/**
+ * Minimal host API surface forwarded to `HostExtensionManager.activateProvider`.
+ * Mirrors the bindable host contract consumed by `@spiritagent/extensions` so host proxies
+ * (such as the daemon's unbound host adapter) pass cleanly without `unknown`.
+ */
+export interface ProviderExtensionHost {
+  readonly boundExtensionId?: string;
+  forExtension?(extensionId: string): ProviderExtensionHost;
+}
+
 export interface ProviderHostRegistryOptions {
   spiritDataDir: string;
   extensionManager: HostExtensionManager;
@@ -89,7 +106,7 @@ export interface ProviderHostRegistryOptions {
   assets?: ProviderAssetsAccessor;
   log?: ProviderLogger;
   now?: () => number;
-  extensionHost?: unknown;
+  extensionHost?: ProviderExtensionHost;
   keyringStore?: KeyringStore;
   env?: NodeJS.ProcessEnv;
 }
@@ -182,18 +199,10 @@ export interface RefreshCatalogOptions {
   throwOnError?: boolean;
 }
 
-export interface ExtensionProviderInstanceSummary {
-  instanceId: string;
-  provider: string;
-  label?: string;
-  config: JsonObject;
-}
+export type ExtensionProviderInstanceSummary = ProviderInstanceSummary;
 
 /** Scoped provider instance accessor passed to an extension's hosted MCP server factories. */
-export interface ExtensionProviderInstancesAccessor {
-  listInstances(providerId?: string): Promise<ExtensionProviderInstanceSummary[]>;
-  getInstanceConfig(instanceId: string): Promise<JsonObject | undefined>;
-  getCredential(instanceId: string, slot: string): Promise<string | undefined>;
+export interface ExtensionProviderInstancesAccessor extends ProviderInstancesAccessor {
   updateCredential(
     instanceId: string,
     slot: string,
@@ -337,7 +346,7 @@ export class ProviderHostRegistry {
   readonly assets: ProviderAssetsAccessor;
   readonly log: ProviderLogger;
   readonly now: () => number;
-  readonly extensionHost: unknown;
+  readonly extensionHost: ProviderExtensionHost;
   readonly keyringStoreOverride: KeyringStore | undefined;
   readonly envOverride: NodeJS.ProcessEnv | undefined;
 
@@ -395,10 +404,13 @@ export class ProviderHostRegistry {
     const results: InspectedProviderInstance[] = [];
     for (const entry of config.providers) {
       const enabled = entry.enabled !== false;
-      const ext = installedById.get(entry.extensionId);
-      const contribution = ext?.manifest.contributes?.providers?.find(
-        (item) => item.id === entry.provider,
+      const resolution = resolveProviderContributionFromExtension(
+        installedById.get(entry.extensionId),
+        entry.extensionId,
+        entry.provider,
       );
+      const ext = resolution.extension;
+      const contribution = resolution.contribution;
 
       let contributionSummary: ProviderContributionSummary | undefined;
       if (ext && contribution) {
@@ -422,25 +434,17 @@ export class ProviderHostRegistry {
       if (!enabled) {
         status = "unavailable";
         unavailableReason = "instance-disabled";
-      } else if (!ext) {
+      } else if (!resolution.ok) {
         status = "unavailable";
-        unavailableReason = "extension-missing";
-        unavailableDetail = `Extension "${entry.extensionId}" is not installed.`;
-      } else if (!ext.enabled) {
-        status = "unavailable";
-        unavailableReason = "extension-disabled";
-        unavailableDetail = `Extension "${entry.extensionId}" is disabled.`;
-      } else if (!contribution) {
-        status = "unavailable";
-        unavailableReason = "contribution-missing";
-        unavailableDetail = `Extension "${entry.extensionId}" does not contribute provider "${entry.provider}".`;
+        unavailableReason = resolution.reason;
+        unavailableDetail = resolution.detail;
       } else {
         const failure = this.activationFailures.get(entry.id);
         const configHash = computeInstanceConfigHash(entry);
         if (
           failure &&
           failure.configHash === configHash &&
-          failure.installedAtUnixMs === ext.installedAtUnixMs
+          failure.installedAtUnixMs === resolution.extension.installedAtUnixMs
         ) {
           status = "unavailable";
           unavailableReason = failure.reason;
@@ -535,32 +539,14 @@ export class ProviderHostRegistry {
       throw new ProviderInstanceUnavailableError(instanceId, "instance-disabled");
     }
 
-    const ext = await this.extensionManager.get(entry.extensionId);
-    if (!ext) {
-      throw new ProviderInstanceUnavailableError(
+    const { extension: ext, contribution } = await resolveProviderContribution(
+      this.extensionManager,
+      {
+        extensionId: entry.extensionId,
+        providerId: entry.provider,
         instanceId,
-        "extension-missing",
-        `Extension "${entry.extensionId}" is not installed.`,
-      );
-    }
-    if (!ext.enabled) {
-      throw new ProviderInstanceUnavailableError(
-        instanceId,
-        "extension-disabled",
-        `Extension "${entry.extensionId}" is disabled.`,
-      );
-    }
-
-    const contribution = ext.manifest.contributes?.providers?.find(
-      (candidate) => candidate.id === entry.provider,
+      },
     );
-    if (!contribution) {
-      throw new ProviderInstanceUnavailableError(
-        instanceId,
-        "contribution-missing",
-        `Extension "${entry.extensionId}" does not contribute provider "${entry.provider}".`,
-      );
-    }
 
     const schemaErrors = validateProviderConfigAgainstSchema(
       contribution.configSchema,
@@ -1031,13 +1017,14 @@ export class ProviderHostRegistry {
       return undefined;
     }
 
-    const ext = await this.extensionManager.get(entry.extensionId);
-    const contribution = ext?.enabled
-      ? ext.manifest.contributes?.providers?.find((candidate) => candidate.id === entry.provider)
-      : undefined;
-    if (!ext || !contribution || !contribution.models.catalog) {
+    const resolution = await tryResolveProviderContribution(this.extensionManager, {
+      extensionId: entry.extensionId,
+      providerId: entry.provider,
+    });
+    if (!resolution.ok || !resolution.contribution.models.catalog) {
       return undefined;
     }
+    const { contribution } = resolution;
 
     const fingerprint = this.computeInstanceCredentialFingerprint(entry, contribution);
     const existing = await this.archive.read(instanceId, fingerprint);
@@ -1138,16 +1125,14 @@ export class ProviderHostRegistry {
     extensionId: string,
     providerId: string,
   ): Promise<boolean> {
-    const ext = await this.extensionManager.get(extensionId);
-    if (!ext || !ext.enabled) {
+    const resolution = await tryResolveProviderContribution(this.extensionManager, {
+      extensionId,
+      providerId,
+    });
+    if (!resolution.ok) {
       return false;
     }
-    const contribution = ext.manifest.contributes?.providers?.find(
-      (candidate) => candidate.id === providerId,
-    );
-    if (!contribution) {
-      return false;
-    }
+    const { contribution } = resolution;
 
     const requiredSlots = contribution.credentialSlots.filter((slot) => slot.required !== false);
     for (const entry of config.providers) {
@@ -1206,15 +1191,13 @@ export class ProviderHostRegistry {
           `Provider instance "${instanceId}" is not available to extension "${extensionId}".`,
         );
       }
-      const contribution = ext.manifest.contributes?.providers?.find(
-        (candidate) => candidate.id === entry.provider,
-      );
-      if (!contribution) {
+      const resolution = resolveProviderContributionFromExtension(ext, extensionId, entry.provider);
+      if (!resolution.ok) {
         throw new Error(
           `Contribution "${entry.provider}" is missing on extension "${extensionId}".`,
         );
       }
-      return { entry, contribution };
+      return { entry, contribution: resolution.contribution };
     };
 
     return {

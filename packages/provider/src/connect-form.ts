@@ -122,6 +122,77 @@ export type AuthorizationStep =
       code?: string;
     };
 
+/**
+ * Canonical emptiness predicate shared by `connectForm` submission validation and `configSchema`
+ * required-field validation: `undefined`, `null`, and whitespace-only strings are treated as empty.
+ */
+export function isEmptyProviderConfigValue(value: unknown): boolean {
+  return (
+    value === undefined ||
+    value === null ||
+    (typeof value === "string" && value.trim().length === 0)
+  );
+}
+
+/** Validates a single required config field using the canonical emptiness rule. */
+export function validateRequiredProviderConfigField(
+  key: string,
+  value: unknown,
+): string | undefined {
+  return isEmptyProviderConfigValue(value) ? `Missing required config field "${key}".` : undefined;
+}
+
+/**
+ * Seeds a visibility-evaluation map with any undeclared config keys (keys present in `config`
+ * that are not declared in `fields`), so both default injection and form validation evaluate
+ * `visibleWhen` chains identically.
+ */
+export function seedConnectFormVisibleValues(
+  fields: readonly Pick<ConnectFormField, "key">[],
+  config: Readonly<Record<string, unknown>>,
+): Record<string, unknown> {
+  const declaredKeys = new Set(fields.map((field) => field.key));
+  const visibleValues: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(config)) {
+    if (!declaredKeys.has(key) && value !== undefined) {
+      visibleValues[key] = value;
+    }
+  }
+  return visibleValues;
+}
+
+/**
+ * Evaluates `connectForm` fields in declaration order, injecting declared `default` values only
+ * for visible `target === "config"` fields whose value is currently `undefined`.
+ */
+export function applyConnectFormDefaults(
+  connectForm: {
+    readonly fields: readonly Pick<
+      ConnectFormField,
+      "key" | "target" | "default" | "visibleWhen"
+    >[];
+  },
+  inputConfig: JsonObject,
+): JsonObject {
+  const config: JsonObject = structuredClone(inputConfig);
+  const visibleValues = seedConnectFormVisibleValues(connectForm.fields, config);
+
+  for (const field of connectForm.fields) {
+    if (!isConnectFormFieldVisible(field, visibleValues)) {
+      continue;
+    }
+    if (field.target === "config") {
+      if (config[field.key] === undefined && field.default !== undefined) {
+        config[field.key] = field.default;
+      }
+      if (config[field.key] !== undefined) {
+        visibleValues[field.key] = config[field.key];
+      }
+    }
+  }
+  return config;
+}
+
 /** Evaluates a `visibleWhen` condition against the current form values map. */
 export function isConnectFormFieldVisible(
   field: Pick<ConnectFormField, "visibleWhen">,
@@ -154,9 +225,9 @@ export function validateProviderConfigAgainstSchema(
   const properties = schema.properties ?? {};
 
   for (const requiredKey of schema.required ?? []) {
-    const value = config[requiredKey];
-    if (value === undefined || value === null || value === "") {
-      errors.push(`Missing required config field "${requiredKey}".`);
+    const missingError = validateRequiredProviderConfigField(requiredKey, config[requiredKey]);
+    if (missingError !== undefined) {
+      errors.push(missingError);
     }
   }
 

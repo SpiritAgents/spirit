@@ -9,6 +9,10 @@ import type {
   ProviderTurnRequest,
 } from "../contract.js";
 import { lookupModelKnowledge } from "../model-knowledge/records.js";
+import type {
+  ModelKnowledgeThinkingConfig,
+  ModelKnowledgeThinkingSwitchBranch,
+} from "../model-knowledge/types.js";
 import type { JsonObject, JsonValue, ProviderAssistantMessage } from "../types.js";
 import { isJsonObject } from "../types.js";
 import {
@@ -192,78 +196,24 @@ function extractStoredAnthropicReasoningParts(
   return parts.length > 0 ? parts : undefined;
 }
 
-function readThinkingFromKnowledgeBranch(branch: unknown): Record<string, unknown> | undefined {
-  if (typeof branch !== "object" || branch === null || Array.isArray(branch)) {
+function readThinkingFromKnowledgeBranch(
+  branch: "omit" | ModelKnowledgeThinkingSwitchBranch | undefined,
+): ModelKnowledgeThinkingConfig | undefined {
+  if (!branch || branch === "omit" || !branch.thinking) {
     return undefined;
   }
-  const rec = branch as Record<string, unknown>;
-  const providerOptions =
-    typeof rec.providerOptions === "object" &&
-    rec.providerOptions !== null &&
-    !Array.isArray(rec.providerOptions)
-      ? (rec.providerOptions as Record<string, unknown>)
-      : undefined;
-  if (providerOptions) {
-    const anthropic = providerOptions.anthropic;
-    if (
-      typeof anthropic === "object" &&
-      anthropic !== null &&
-      !Array.isArray(anthropic) &&
-      typeof (anthropic as Record<string, unknown>).thinking === "object" &&
-      (anthropic as Record<string, unknown>).thinking !== null
-    ) {
-      return {
-        ...((anthropic as Record<string, unknown>).thinking as Record<string, unknown>),
-      };
-    }
-    for (const nsVal of Object.values(providerOptions)) {
-      if (
-        typeof nsVal === "object" &&
-        nsVal !== null &&
-        !Array.isArray(nsVal) &&
-        typeof (nsVal as Record<string, unknown>).thinking === "object" &&
-        (nsVal as Record<string, unknown>).thinking !== null
-      ) {
-        return {
-          ...((nsVal as Record<string, unknown>).thinking as Record<string, unknown>),
-        };
-      }
-    }
-  }
-  const body =
-    typeof rec.body === "object" && rec.body !== null && !Array.isArray(rec.body)
-      ? (rec.body as Record<string, unknown>)
-      : undefined;
-  if (
-    body &&
-    typeof body.thinking === "object" &&
-    body.thinking !== null &&
-    !Array.isArray(body.thinking)
-  ) {
-    const rawThinking = body.thinking as Record<string, unknown>;
-    const normalized: Record<string, unknown> = { ...rawThinking };
-    if (typeof normalized.budget_tokens === "number" && normalized.budgetTokens === undefined) {
-      normalized.budgetTokens = normalized.budget_tokens;
-      delete normalized.budget_tokens;
-    }
-    return normalized;
-  }
-  return undefined;
+  return { ...branch.thinking };
 }
 
 function clampBudgetedThinking(
-  thinking: Record<string, unknown>,
+  thinking: ModelKnowledgeThinkingConfig,
   overrideBudget: number | undefined,
   maxOutputTokens: number | undefined,
-): Record<string, unknown> | undefined {
+): ModelKnowledgeThinkingConfig | undefined {
   if (thinking.type !== "enabled") {
     return thinking;
   }
-  let budget =
-    overrideBudget ??
-    (typeof thinking.budgetTokens === "number"
-      ? thinking.budgetTokens
-      : DEFAULT_THINKING_BUDGET_TOKENS);
+  let budget = overrideBudget ?? thinking.budgetTokens ?? DEFAULT_THINKING_BUDGET_TOKENS;
   if (maxOutputTokens !== undefined) {
     if (maxOutputTokens <= 1) {
       return undefined;
@@ -292,20 +242,10 @@ export function resolveMessagesThinkingOption(
   }
 
   const knowledge = lookupModelKnowledge(request.model.name);
-  const thinkingSwitch =
-    typeof knowledge?.thinkingSwitch === "object" && knowledge.thinkingSwitch !== null
-      ? (knowledge.thinkingSwitch as Record<string, unknown>)
-      : undefined;
-  const thinkingCapabilities =
-    typeof knowledge?.thinkingCapabilities === "object" && knowledge.thinkingCapabilities !== null
-      ? (knowledge.thinkingCapabilities as Record<string, unknown>)
-      : undefined;
-  const types =
-    typeof thinkingCapabilities?.types === "object" && thinkingCapabilities.types !== null
-      ? (thinkingCapabilities.types as Record<string, unknown>)
-      : undefined;
+  const thinkingSwitch = knowledge?.thinkingSwitch;
+  const types = knowledge?.thinkingCapabilities?.types;
 
-  const resolveOffThinking = (): Record<string, unknown> | undefined => {
+  const resolveOffThinking = (): ModelKnowledgeThinkingConfig | undefined => {
     if (thinkingSwitch?.off === "omit") {
       return undefined;
     }
@@ -314,7 +254,7 @@ export function resolveMessagesThinkingOption(
       return branchThinking;
     }
     if (types?.disabled === false) {
-      if (types?.betweenTools === true) {
+      if (types.betweenTools === true) {
         return { type: "between_tools" };
       }
       return undefined;
@@ -335,7 +275,7 @@ export function resolveMessagesThinkingOption(
         request.maxOutputTokens,
       );
     }
-    if (types?.adaptive === true && types?.enabled === false) {
+    if (types?.adaptive === true && types.enabled === false) {
       return { type: "adaptive" };
     }
     return clampBudgetedThinking(

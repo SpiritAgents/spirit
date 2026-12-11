@@ -41,6 +41,46 @@ function nonBlank(value: string | undefined): string | undefined {
 }
 
 /**
+ * Resolves explicit credential channel sources (`value` -> `env` -> external `keyring`)
+ * without probing any internal per-instance keyring slot.
+ */
+export function resolveProviderCredentialChannel(
+  channel?: ProviderCredentialChannel,
+  options: ResolveProviderCredentialSlotOptions = {},
+): string | undefined {
+  if (!channel) {
+    return undefined;
+  }
+  const env = options.env ?? process.env;
+  const store = options.store ?? keyringStore();
+
+  if (channel.value !== undefined) {
+    const direct = nonBlank(channel.value);
+    if (direct !== undefined) {
+      return direct;
+    }
+  }
+
+  if (channel.env !== undefined) {
+    const fromEnv = nonBlank(env[channel.env]);
+    if (fromEnv !== undefined) {
+      return fromEnv;
+    }
+  }
+
+  if (channel.keyring !== undefined) {
+    const fromExternal = nonBlank(
+      store.getPassword(channel.keyring.service, channel.keyring.account),
+    );
+    if (fromExternal !== undefined) {
+      return fromExternal;
+    }
+  }
+
+  return undefined;
+}
+
+/**
  * Resolves one provider credential slot in the canonical order:
  * `value` -> `env` -> `keyring` (external) -> internal keyring `provider::{instanceId}::{slot}`.
  * Blank/whitespace-only values fall through to the next channel.
@@ -51,32 +91,12 @@ export function resolveProviderCredentialSlot(
   channel?: ProviderCredentialChannel,
   options: ResolveProviderCredentialSlotOptions = {},
 ): string | undefined {
-  const env = options.env ?? process.env;
+  const fromChannel = resolveProviderCredentialChannel(channel, options);
+  if (fromChannel !== undefined) {
+    return fromChannel;
+  }
+
   const store = options.store ?? keyringStore();
-
-  if (channel?.value !== undefined) {
-    const direct = nonBlank(channel.value);
-    if (direct !== undefined) {
-      return direct;
-    }
-  }
-
-  if (channel?.env !== undefined) {
-    const fromEnv = nonBlank(env[channel.env]);
-    if (fromEnv !== undefined) {
-      return fromEnv;
-    }
-  }
-
-  if (channel?.keyring !== undefined) {
-    const fromExternal = nonBlank(
-      store.getPassword(channel.keyring.service, channel.keyring.account),
-    );
-    if (fromExternal !== undefined) {
-      return fromExternal;
-    }
-  }
-
   return nonBlank(
     store.getPassword(PROVIDER_KEYRING_SERVICE, providerUnifiedSlotAccount(instanceId, slot)),
   );

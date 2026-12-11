@@ -20,9 +20,21 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./helpers": {
+      "types": "./dist/helpers.d.ts",
+      "default": "./dist/helpers.js"
+    },
+    "./mcp": {
+      "types": "./dist/mcp.d.ts",
+      "default": "./dist/mcp.js"
+    },
     "./model-knowledge": {
       "types": "./dist/model-knowledge/index.d.ts",
       "default": "./dist/model-knowledge/index.js"
+    },
+    "./presets/stream-bridge": {
+      "types": "./dist/presets/stream-bridge.d.ts",
+      "default": "./dist/presets/stream-bridge.js"
     },
     "./presets/chat-completions": {
       "types": "./dist/presets/chat-completions.d.ts",
@@ -39,6 +51,14 @@
     "./presets/openai-images": {
       "types": "./dist/presets/openai-images.d.ts",
       "default": "./dist/presets/openai-images.js"
+    },
+    "./presets/ark": {
+      "types": "./dist/presets/ark.d.ts",
+      "default": "./dist/presets/ark.js"
+    },
+    "./presets/moonshot-files": {
+      "types": "./dist/presets/moonshot-files.d.ts",
+      "default": "./dist/presets/moonshot-files.js"
     },
     "./package.json": "./package.json"
   },

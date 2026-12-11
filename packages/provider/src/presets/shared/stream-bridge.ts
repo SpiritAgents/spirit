@@ -13,15 +13,16 @@ import type {
   ProviderInstanceContext,
   ProviderJsonSchemaRequest,
   ProviderJsonSchemaResult,
+  ProviderStreamEvent,
   ProviderTurnRequest,
   ProviderTurnResult,
-  ProviderStreamEvent,
 } from "../../contract.js";
 import { ProviderContractError } from "../../error.js";
 import type {
   JsonObject,
   JsonValue,
   ProviderAssistantContentPart,
+  ProviderError,
   ProviderFinishReason,
   ProviderStateEnvelope,
   ProviderToolCall,
@@ -33,7 +34,8 @@ import { isJsonObject } from "../../types.js";
 import { classifyPresetError } from "./error-classify.js";
 import { providerMessagesToAiSdkMessages } from "./messages.js";
 
-function toJsonValue(value: unknown): JsonValue {
+/** Coerces an arbitrary runtime value into a serializable `JsonValue`. */
+export function toJsonValue(value: unknown): JsonValue {
   if (
     value === null ||
     typeof value === "string" ||
@@ -57,12 +59,14 @@ function toJsonValue(value: unknown): JsonValue {
   return String(value);
 }
 
-function toJsonObject(value: unknown): JsonObject {
+/** Coerces an arbitrary runtime value into a `JsonObject`, falling back to `{}`. */
+export function toJsonObject(value: unknown): JsonObject {
   const converted = toJsonValue(value);
   return isJsonObject(converted) ? converted : {};
 }
 
-function normalizeFinishReason(reason: unknown): ProviderFinishReason {
+/** Normalizes an AI SDK finish reason into the neutral `ProviderFinishReason` union. */
+export function normalizeFinishReason(reason: unknown): ProviderFinishReason {
   switch (reason) {
     case "stop":
     case "tool-calls":
@@ -75,6 +79,7 @@ function normalizeFinishReason(reason: unknown): ProviderFinishReason {
   }
 }
 
+/** Normalizes AI SDK v5/v7 usage records into `ProviderUsage`. */
 export function normalizeAiSdkUsage(usage: unknown): ProviderUsage {
   if (typeof usage !== "object" || usage === null) {
     return { inputTokens: 0, outputTokens: 0 };
@@ -152,6 +157,14 @@ export function buildAiSdkTools(
   return Object.keys(result).length > 0 ? result : undefined;
 }
 
+export interface ExtractProviderStateInput {
+  response: unknown;
+  providerMetadata: unknown;
+  reasoning?: unknown;
+  /** Per-host-tool-call `providerMetadata` captured from `tool-call` stream parts. */
+  toolCallMetadata: ReadonlyMap<string, unknown>;
+}
+
 export interface StreamAiSdkTurnOptions {
   ctx: ProviderInstanceContext;
   request: ProviderTurnRequest;
@@ -162,26 +175,440 @@ export interface StreamAiSdkTurnOptions {
   providerOptions?: Record<string, Record<string, unknown>>;
   headers?: Record<string, string>;
   nonRetryableCodes?: ReadonlySet<string>;
+  defaultErrorMessage?: string;
   isProviderBuiltinToolName?: (toolName: string) => boolean;
   providerBuiltinToolLabel?: (toolName: string) => string;
-  extractProviderState?: (input: {
+  extractProviderState?: (input: ExtractProviderStateInput) => JsonObject | undefined;
+}
+
+interface StreamTurnState {
+  textBuffer: string;
+  reasoningBuffer: string;
+  toolPreviewBuffers: Map<string, { toolName: string; argsJson: string }>;
+  toolCalls: ProviderToolCall[];
+  toolCallMetadata: Map<string, unknown>;
+  seenToolCallIds: Set<string>;
+  providerToolParts: Map<string, ProviderToolPart>;
+  latestUsage: ProviderUsage;
+  finishReason: ProviderFinishReason;
+  lastProviderMetadata: unknown;
+  lastResponse: unknown;
+}
+
+interface StreamPartContext {
+  hostToolNames: ReadonlySet<string>;
+  signal: AbortSignal;
+  nonRetryableCodes?: ReadonlySet<string>;
+  defaultErrorMessage?: string;
+  isProviderBuiltinToolName?: (toolName: string) => boolean;
+  providerBuiltinToolLabel?: (toolName: string) => string;
+}
+
+interface StreamPartOutcome {
+  event?: ProviderStreamEvent;
+  terminate?: true;
+}
+
+function createStreamTurnState(): StreamTurnState {
+  return {
+    textBuffer: "",
+    reasoningBuffer: "",
+    toolPreviewBuffers: new Map(),
+    toolCalls: [],
+    toolCallMetadata: new Map(),
+    seenToolCallIds: new Set(),
+    providerToolParts: new Map(),
+    latestUsage: { inputTokens: 0, outputTokens: 0 },
+    finishReason: "stop",
+    lastProviderMetadata: undefined,
+    lastResponse: undefined,
+  };
+}
+
+function readStreamTextDelta(part: Record<string, unknown>): string {
+  if (typeof part.text === "string") {
+    return part.text;
+  }
+  if (typeof part.textDelta === "string") {
+    return part.textDelta;
+  }
+  return "";
+}
+
+function buildAbortError(reason: unknown): ProviderError {
+  const message =
+    reason instanceof Error && reason.message.trim().length > 0
+      ? reason.message.trim()
+      : typeof reason === "string" && reason.trim().length > 0
+        ? reason.trim()
+        : "Request aborted.";
+  return {
+    kind: "aborted",
+    retryable: false,
+    message,
+  };
+}
+
+function classifyTurnError(error: unknown, ctx: StreamPartContext): ProviderError {
+  return classifyPresetError(error, {
+    ...(ctx.nonRetryableCodes ? { nonRetryableCodes: ctx.nonRetryableCodes } : {}),
+    ...(ctx.defaultErrorMessage ? { defaultMessage: ctx.defaultErrorMessage } : {}),
+    aborted: ctx.signal.aborted,
+  });
+}
+
+function handleToolInputStart(
+  part: Record<string, unknown>,
+  state: StreamTurnState,
+  ctx: StreamPartContext,
+): StreamPartOutcome {
+  const id = String(part.id ?? part.toolCallId ?? "");
+  const toolName = String(part.toolName ?? "");
+  if (!id || !toolName) {
+    return {};
+  }
+  const isBuiltin =
+    !ctx.hostToolNames.has(toolName) && (ctx.isProviderBuiltinToolName?.(toolName) ?? false);
+  if (isBuiltin) {
+    const label = ctx.providerBuiltinToolLabel?.(toolName);
+    return {
+      event: {
+        type: "provider-tool",
+        id,
+        name: toolName,
+        ...(label ? { label } : {}),
+        phase: "start",
+      },
+    };
+  }
+  state.toolPreviewBuffers.set(id, { toolName, argsJson: "" });
+  return {
+    event: {
+      type: "tool-call-preview",
+      toolCallId: id,
+      toolName,
+      argumentsJson: "",
+      done: false,
+    },
+  };
+}
+
+function handleToolInputDelta(
+  part: Record<string, unknown>,
+  state: StreamTurnState,
+): StreamPartOutcome {
+  const id = String(part.id ?? part.toolCallId ?? "");
+  const delta = String(part.delta ?? part.argsTextDelta ?? "");
+  const existing = state.toolPreviewBuffers.get(id);
+  if (!existing || delta.length === 0) {
+    return {};
+  }
+  existing.argsJson += delta;
+  return {
+    event: {
+      type: "tool-call-preview",
+      toolCallId: id,
+      toolName: existing.toolName,
+      argumentsJson: existing.argsJson,
+      done: false,
+    },
+  };
+}
+
+function handleToolInputEnd(
+  part: Record<string, unknown>,
+  state: StreamTurnState,
+): StreamPartOutcome {
+  const id = String(part.id ?? part.toolCallId ?? "");
+  const existing = state.toolPreviewBuffers.get(id);
+  if (!existing) {
+    return {};
+  }
+  return {
+    event: {
+      type: "tool-call-preview",
+      toolCallId: id,
+      toolName: existing.toolName,
+      argumentsJson: existing.argsJson,
+      done: true,
+    },
+  };
+}
+
+function handleToolCallPart(
+  part: Record<string, unknown>,
+  state: StreamTurnState,
+  ctx: StreamPartContext,
+): StreamPartOutcome {
+  const toolCallId = String(part.toolCallId ?? "");
+  const toolName = String(part.toolName ?? "");
+  if (!toolCallId || !toolName) {
+    return {};
+  }
+  const args = toJsonObject(part.input ?? part.args);
+  const isBuiltin =
+    !ctx.hostToolNames.has(toolName) &&
+    (part.providerExecuted === true || (ctx.isProviderBuiltinToolName?.(toolName) ?? false));
+  if (isBuiltin) {
+    const label = ctx.providerBuiltinToolLabel?.(toolName);
+    state.providerToolParts.set(toolCallId, {
+      type: "provider-tool",
+      id: toolCallId,
+      name: toolName,
+      ...(label ? { label } : {}),
+      status: "done",
+      input: args,
+    });
+    return {
+      event: {
+        type: "provider-tool",
+        id: toolCallId,
+        name: toolName,
+        ...(label ? { label } : {}),
+        phase: "start",
+        input: args,
+      },
+    };
+  }
+  if (!state.seenToolCallIds.has(toolCallId)) {
+    state.seenToolCallIds.add(toolCallId);
+    if (part.providerMetadata !== undefined) {
+      state.toolCallMetadata.set(toolCallId, part.providerMetadata);
+    }
+    const rawArgs = state.toolPreviewBuffers.get(toolCallId)?.argsJson;
+    state.toolCalls.push({
+      id: toolCallId,
+      name: toolName,
+      arguments: args,
+      ...(rawArgs !== undefined ? { rawArguments: rawArgs } : {}),
+    });
+  }
+  return {};
+}
+
+function handleToolResultPart(
+  part: Record<string, unknown>,
+  state: StreamTurnState,
+  ctx: StreamPartContext,
+): StreamPartOutcome {
+  const toolCallId = String(part.toolCallId ?? "");
+  const toolName = String(part.toolName ?? "");
+  if (!toolCallId || !toolName || ctx.hostToolNames.has(toolName)) {
+    return {};
+  }
+  const label = ctx.providerBuiltinToolLabel?.(toolName);
+  const output = toJsonValue(part.output ?? part.result);
+  const prev = state.providerToolParts.get(toolCallId);
+  const merged: ProviderToolPart = {
+    type: "provider-tool",
+    id: toolCallId,
+    name: toolName,
+    ...(label ? { label } : {}),
+    status: "done",
+    ...(prev?.input !== undefined ? { input: prev.input } : {}),
+    output,
+    expandable: true,
+  };
+  state.providerToolParts.set(toolCallId, merged);
+  return {
+    event: {
+      type: "provider-tool",
+      id: toolCallId,
+      name: toolName,
+      ...(label ? { label } : {}),
+      phase: "done",
+      ...(prev?.input !== undefined ? { input: prev.input } : {}),
+      output,
+      expandable: true,
+    },
+  };
+}
+
+function handleToolErrorPart(
+  part: Record<string, unknown>,
+  state: StreamTurnState,
+  ctx: StreamPartContext,
+): StreamPartOutcome {
+  const toolCallId = String(part.toolCallId ?? "");
+  const toolName = String(part.toolName ?? "");
+  if (!toolCallId || !toolName || ctx.hostToolNames.has(toolName)) {
+    return {};
+  }
+  const label = ctx.providerBuiltinToolLabel?.(toolName);
+  const errOutput = toJsonValue(part.error ?? "Provider tool failed");
+  state.providerToolParts.set(toolCallId, {
+    type: "provider-tool",
+    id: toolCallId,
+    name: toolName,
+    ...(label ? { label } : {}),
+    status: "error",
+    output: errOutput,
+  });
+  return {
+    event: {
+      type: "provider-tool",
+      id: toolCallId,
+      name: toolName,
+      ...(label ? { label } : {}),
+      phase: "error",
+      output: errOutput,
+    },
+  };
+}
+
+function processStreamPart(
+  rawPart: unknown,
+  state: StreamTurnState,
+  ctx: StreamPartContext,
+): StreamPartOutcome {
+  const part = rawPart as Record<string, unknown>;
+  const partType = typeof part.type === "string" ? part.type : "";
+
+  switch (partType) {
+    case "text-delta": {
+      const delta = readStreamTextDelta(part);
+      if (delta.length === 0) return {};
+      state.textBuffer += delta;
+      return { event: { type: "text-delta", delta } };
+    }
+    case "reasoning-delta": {
+      const delta = readStreamTextDelta(part);
+      if (delta.length === 0) return {};
+      state.reasoningBuffer += delta;
+      return { event: { type: "reasoning-delta", delta } };
+    }
+    case "tool-input-start":
+      return handleToolInputStart(part, state, ctx);
+    case "tool-input-delta":
+      return handleToolInputDelta(part, state);
+    case "tool-input-end":
+      return handleToolInputEnd(part, state);
+    case "tool-call":
+      return handleToolCallPart(part, state, ctx);
+    case "tool-result":
+      return handleToolResultPart(part, state, ctx);
+    case "tool-error":
+      return handleToolErrorPart(part, state, ctx);
+    case "finish-step": {
+      if (part.providerMetadata !== undefined) {
+        state.lastProviderMetadata = part.providerMetadata;
+      }
+      if (part.response !== undefined) {
+        state.lastResponse = part.response;
+      }
+      if (part.usage) {
+        state.latestUsage = normalizeAiSdkUsage(part.usage);
+        return { event: { type: "usage", usage: state.latestUsage } };
+      }
+      return {};
+    }
+    case "finish": {
+      state.finishReason = normalizeFinishReason(part.finishReason);
+      if (part.totalUsage || part.usage) {
+        state.latestUsage = normalizeAiSdkUsage(part.totalUsage ?? part.usage);
+        return { event: { type: "usage", usage: state.latestUsage } };
+      }
+      return {};
+    }
+    case "abort":
+      return {
+        event: { type: "error", error: buildAbortError(part.reason) },
+        terminate: true,
+      };
+    case "error":
+      return {
+        event: { type: "error", error: classifyTurnError(part.error, ctx) },
+        terminate: true,
+      };
+    default:
+      return {};
+  }
+}
+
+function assembleTurnResult(
+  state: StreamTurnState,
+  options: StreamAiSdkTurnOptions,
+  finals: {
     response: unknown;
     providerMetadata: unknown;
-    reasoning?: unknown;
-  }) => JsonObject | undefined;
+    reasoning: unknown;
+  },
+): ProviderTurnResult {
+  const content: ProviderAssistantContentPart[] = [];
+  if (state.reasoningBuffer.length > 0) {
+    content.push({ type: "reasoning", text: state.reasoningBuffer });
+  }
+  for (const toolPart of state.providerToolParts.values()) {
+    content.push(toolPart);
+  }
+  if (state.textBuffer.length > 0) {
+    content.push({ type: "text", text: state.textBuffer });
+  }
+  for (const call of state.toolCalls) {
+    content.push({
+      type: "tool-call",
+      toolCallId: call.id,
+      toolName: call.name,
+      arguments: call.arguments,
+      ...(call.rawArguments !== undefined ? { rawArguments: call.rawArguments } : {}),
+    });
+  }
+
+  const extractedData = options.extractProviderState?.({
+    response: finals.response ?? state.lastResponse,
+    providerMetadata: finals.providerMetadata ?? state.lastProviderMetadata,
+    reasoning: finals.reasoning,
+    toolCallMetadata: state.toolCallMetadata,
+  });
+  const providerState: ProviderStateEnvelope | undefined =
+    extractedData && Object.keys(extractedData).length > 0
+      ? {
+          producer: {
+            instanceId: options.ctx.instanceId,
+            model: options.request.model.name,
+          },
+          data: extractedData,
+        }
+      : undefined;
+
+  return {
+    assistant: {
+      role: "assistant",
+      content,
+      ...(state.toolCalls.length > 0 ? { toolCalls: state.toolCalls } : {}),
+      ...(providerState ? { providerState } : {}),
+    },
+    ...(providerState ? { providerState } : {}),
+    usage: state.latestUsage,
+    finishReason:
+      state.toolCalls.length > 0 && state.finishReason === "stop"
+        ? "tool-calls"
+        : state.finishReason,
+  };
 }
 
 /**
- * Single unified AI SDK v7 `streamText` -> `ProviderStreamEvent` bridge shared by all standard
- * protocol presets (`chat-completions`, `responses`, `messages`). Handles AI SDK v5/v7
- * `tool-input-start` / `tool-input-delta` streaming previews, reasoning deltas, in-band provider
- * tools, usage events, deduplicated tool calls, and classified errors.
+ * Single unified AI SDK v7 `streamText` -> `ProviderStreamEvent` bridge shared by standard
+ * protocol presets and provider extensions. Handles AI SDK v5/v7 `tool-input-start` /
+ * `tool-input-delta` streaming previews, reasoning deltas, in-band provider tools, usage events,
+ * deduplicated tool calls, producer-scoped state extraction, and classified errors.
  */
 export async function* streamAiSdkTurn(
   options: StreamAiSdkTurnOptions,
 ): AsyncIterable<ProviderStreamEvent> {
   const { ctx, request } = options;
-  const hostToolNames = new Set(request.tools.map((t) => t.name));
+  const partCtx: StreamPartContext = {
+    hostToolNames: new Set(request.tools.map((t) => t.name)),
+    signal: request.signal,
+    ...(options.nonRetryableCodes ? { nonRetryableCodes: options.nonRetryableCodes } : {}),
+    ...(options.defaultErrorMessage ? { defaultErrorMessage: options.defaultErrorMessage } : {}),
+    ...(options.isProviderBuiltinToolName
+      ? { isProviderBuiltinToolName: options.isProviderBuiltinToolName }
+      : {}),
+    ...(options.providerBuiltinToolLabel
+      ? { providerBuiltinToolLabel: options.providerBuiltinToolLabel }
+      : {}),
+  };
 
   let messages: ModelMessage[];
   try {
@@ -193,13 +620,7 @@ export async function* streamAiSdkTurn(
         assets: ctx.assets,
       }));
   } catch (error) {
-    yield {
-      type: "error",
-      error: classifyPresetError(error, {
-        ...(options.nonRetryableCodes ? { nonRetryableCodes: options.nonRetryableCodes } : {}),
-        aborted: request.signal.aborted,
-      }),
-    };
+    yield { type: "error", error: classifyTurnError(error, partCtx) };
     return;
   }
 
@@ -211,16 +632,7 @@ export async function* streamAiSdkTurn(
       : undefined,
   );
 
-  let textBuffer = "";
-  let reasoningBuffer = "";
-  const toolPreviewBuffers = new Map<string, { toolName: string; argsJson: string }>();
-  const toolCalls: ProviderToolCall[] = [];
-  const seenToolCallIds = new Set<string>();
-  const providerToolParts = new Map<string, ProviderToolPart>();
-  let latestUsage: ProviderUsage = { inputTokens: 0, outputTokens: 0 };
-  let finishReason: ProviderFinishReason = "stop";
-  let lastProviderMetadata: unknown;
-  let lastResponse: unknown;
+  const state = createStreamTurnState();
 
   try {
     const streamResult = streamText({
@@ -243,339 +655,63 @@ export async function* streamAiSdkTurn(
     });
 
     for await (const rawPart of streamResult.fullStream) {
-      const part = rawPart as Record<string, unknown>;
-      const partType = typeof part.type === "string" ? part.type : "";
-
-      switch (partType) {
-        case "text-delta": {
-          const delta =
-            typeof part.text === "string"
-              ? part.text
-              : typeof part.textDelta === "string"
-                ? part.textDelta
-                : "";
-          if (delta.length > 0) {
-            textBuffer += delta;
-            yield { type: "text-delta", delta };
-          }
-          break;
-        }
-        case "reasoning-delta": {
-          const delta =
-            typeof part.text === "string"
-              ? part.text
-              : typeof part.textDelta === "string"
-                ? part.textDelta
-                : "";
-          if (delta.length > 0) {
-            reasoningBuffer += delta;
-            yield { type: "reasoning-delta", delta };
-          }
-          break;
-        }
-        case "tool-input-start": {
-          const id = String(part.id ?? part.toolCallId ?? "");
-          const toolName = String(part.toolName ?? "");
-          if (!id || !toolName) break;
-          const isBuiltin =
-            !hostToolNames.has(toolName) &&
-            (options.isProviderBuiltinToolName?.(toolName) ?? false);
-          if (isBuiltin) {
-            const label = options.providerBuiltinToolLabel?.(toolName);
-            yield {
-              type: "provider-tool",
-              id,
-              name: toolName,
-              ...(label ? { label } : {}),
-              phase: "start",
-            };
-          } else {
-            toolPreviewBuffers.set(id, { toolName, argsJson: "" });
-            yield {
-              type: "tool-call-preview",
-              toolCallId: id,
-              toolName,
-              argumentsJson: "",
-              done: false,
-            };
-          }
-          break;
-        }
-        case "tool-input-delta": {
-          const id = String(part.id ?? part.toolCallId ?? "");
-          const delta = String(part.delta ?? part.argsTextDelta ?? "");
-          const existing = toolPreviewBuffers.get(id);
-          if (existing && delta.length > 0) {
-            existing.argsJson += delta;
-            yield {
-              type: "tool-call-preview",
-              toolCallId: id,
-              toolName: existing.toolName,
-              argumentsJson: existing.argsJson,
-              done: false,
-            };
-          }
-          break;
-        }
-        case "tool-input-end": {
-          const id = String(part.id ?? part.toolCallId ?? "");
-          const existing = toolPreviewBuffers.get(id);
-          if (existing) {
-            yield {
-              type: "tool-call-preview",
-              toolCallId: id,
-              toolName: existing.toolName,
-              argumentsJson: existing.argsJson,
-              done: true,
-            };
-          }
-          break;
-        }
-        case "tool-call": {
-          const toolCallId = String(part.toolCallId ?? "");
-          const toolName = String(part.toolName ?? "");
-          if (!toolCallId || !toolName) break;
-          const args = toJsonObject(part.input ?? part.args);
-          const isBuiltin =
-            !hostToolNames.has(toolName) &&
-            (part.providerExecuted === true ||
-              (options.isProviderBuiltinToolName?.(toolName) ?? false));
-          if (isBuiltin) {
-            const label = options.providerBuiltinToolLabel?.(toolName);
-            providerToolParts.set(toolCallId, {
-              type: "provider-tool",
-              id: toolCallId,
-              name: toolName,
-              ...(label ? { label } : {}),
-              status: "done",
-              input: args,
-            });
-            yield {
-              type: "provider-tool",
-              id: toolCallId,
-              name: toolName,
-              ...(label ? { label } : {}),
-              phase: "start",
-              input: args,
-            };
-          } else if (!seenToolCallIds.has(toolCallId)) {
-            seenToolCallIds.add(toolCallId);
-            const rawArgs = toolPreviewBuffers.get(toolCallId)?.argsJson;
-            toolCalls.push({
-              id: toolCallId,
-              name: toolName,
-              arguments: args,
-              ...(rawArgs !== undefined ? { rawArguments: rawArgs } : {}),
-            });
-          }
-          break;
-        }
-        case "tool-result": {
-          const toolCallId = String(part.toolCallId ?? "");
-          const toolName = String(part.toolName ?? "");
-          if (!toolCallId || !toolName) break;
-          if (!hostToolNames.has(toolName)) {
-            const label = options.providerBuiltinToolLabel?.(toolName);
-            const output = toJsonValue(part.output ?? part.result);
-            const prev = providerToolParts.get(toolCallId);
-            const merged: ProviderToolPart = {
-              type: "provider-tool",
-              id: toolCallId,
-              name: toolName,
-              ...(label ? { label } : {}),
-              status: "done",
-              ...(prev?.input !== undefined ? { input: prev.input } : {}),
-              output,
-              expandable: true,
-            };
-            providerToolParts.set(toolCallId, merged);
-            yield {
-              type: "provider-tool",
-              id: toolCallId,
-              name: toolName,
-              ...(label ? { label } : {}),
-              phase: "done",
-              ...(prev?.input !== undefined ? { input: prev.input } : {}),
-              output,
-              expandable: true,
-            };
-          }
-          break;
-        }
-        case "tool-error": {
-          const toolCallId = String(part.toolCallId ?? "");
-          const toolName = String(part.toolName ?? "");
-          if (!toolCallId || !toolName) break;
-          if (!hostToolNames.has(toolName)) {
-            const label = options.providerBuiltinToolLabel?.(toolName);
-            const errOutput = toJsonValue(part.error ?? "Provider tool failed");
-            providerToolParts.set(toolCallId, {
-              type: "provider-tool",
-              id: toolCallId,
-              name: toolName,
-              ...(label ? { label } : {}),
-              status: "error",
-              output: errOutput,
-            });
-            yield {
-              type: "provider-tool",
-              id: toolCallId,
-              name: toolName,
-              ...(label ? { label } : {}),
-              phase: "error",
-              output: errOutput,
-            };
-          }
-          break;
-        }
-        case "finish-step": {
-          if (part.usage) {
-            latestUsage = normalizeAiSdkUsage(part.usage);
-            yield { type: "usage", usage: latestUsage };
-          }
-          if (part.providerMetadata !== undefined) {
-            lastProviderMetadata = part.providerMetadata;
-          }
-          if (part.response !== undefined) {
-            lastResponse = part.response;
-          }
-          break;
-        }
-        case "finish": {
-          finishReason = normalizeFinishReason(part.finishReason);
-          if (part.totalUsage || part.usage) {
-            latestUsage = normalizeAiSdkUsage(part.totalUsage ?? part.usage);
-            yield { type: "usage", usage: latestUsage };
-          }
-          break;
-        }
-        case "abort": {
-          const reason =
-            typeof part.reason === "string" && part.reason.trim().length > 0
-              ? part.reason.trim()
-              : "Request aborted.";
-          yield {
-            type: "error",
-            error: {
-              kind: "aborted",
-              retryable: false,
-              message: reason,
-            },
-          };
-          return;
-        }
-        case "error": {
-          const classified = classifyPresetError(part.error, {
-            ...(options.nonRetryableCodes ? { nonRetryableCodes: options.nonRetryableCodes } : {}),
-            aborted: request.signal.aborted,
-          });
-          yield { type: "error", error: classified };
-          return;
-        }
+      const outcome = processStreamPart(rawPart, state, partCtx);
+      if (outcome.event !== undefined) {
+        yield outcome.event;
+      }
+      if (outcome.terminate) {
+        return;
       }
     }
 
     if (request.signal.aborted) {
-      const abortReason = request.signal.reason;
-      const message =
-        abortReason instanceof Error && abortReason.message.trim().length > 0
-          ? abortReason.message.trim()
-          : typeof abortReason === "string" && abortReason.trim().length > 0
-            ? abortReason.trim()
-            : "Request aborted.";
-      yield {
-        type: "error",
-        error: {
-          kind: "aborted",
-          retryable: false,
-          message,
-        },
-      };
+      yield { type: "error", error: buildAbortError(request.signal.reason) };
       return;
     }
 
     const [finalResponse, finalMetadata, finalReasoning] = await Promise.all([
-      Promise.resolve(streamResult.response).catch(() => lastResponse),
-      Promise.resolve(streamResult.providerMetadata).catch(() => lastProviderMetadata),
+      Promise.resolve(streamResult.response).catch(() => state.lastResponse),
+      Promise.resolve(streamResult.providerMetadata).catch(() => state.lastProviderMetadata),
       Promise.resolve(streamResult.reasoning).catch(() => undefined),
     ]);
 
-    const content: ProviderAssistantContentPart[] = [];
-    if (reasoningBuffer.length > 0) {
-      content.push({ type: "reasoning", text: reasoningBuffer });
-    }
-    for (const toolPart of providerToolParts.values()) {
-      content.push(toolPart);
-    }
-    if (textBuffer.length > 0) {
-      content.push({ type: "text", text: textBuffer });
-    }
-    for (const call of toolCalls) {
-      content.push({
-        type: "tool-call",
-        toolCallId: call.id,
-        toolName: call.name,
-        arguments: call.arguments,
-        ...(call.rawArguments !== undefined ? { rawArguments: call.rawArguments } : {}),
-      });
-    }
-
-    const extractedData = options.extractProviderState?.({
-      response: finalResponse ?? lastResponse,
-      providerMetadata: finalMetadata ?? lastProviderMetadata,
-      reasoning: finalReasoning,
-    });
-    const providerState: ProviderStateEnvelope | undefined =
-      extractedData && Object.keys(extractedData).length > 0
-        ? {
-            producer: {
-              instanceId: ctx.instanceId,
-              model: request.model.name,
-            },
-            data: extractedData,
-          }
-        : undefined;
-
-    const result: ProviderTurnResult = {
-      assistant: {
-        role: "assistant",
-        content,
-        ...(toolCalls.length > 0 ? { toolCalls } : {}),
-        ...(providerState ? { providerState } : {}),
-      },
-      ...(providerState ? { providerState } : {}),
-      usage: latestUsage,
-      finishReason: toolCalls.length > 0 && finishReason === "stop" ? "tool-calls" : finishReason,
-    };
-
-    yield { type: "finish", result };
-  } catch (error) {
     yield {
-      type: "error",
-      error: classifyPresetError(error, {
-        ...(options.nonRetryableCodes ? { nonRetryableCodes: options.nonRetryableCodes } : {}),
-        aborted: request.signal.aborted,
+      type: "finish",
+      result: assembleTurnResult(state, options, {
+        response: finalResponse,
+        providerMetadata: finalMetadata,
+        reasoning: finalReasoning,
       }),
     };
+  } catch (error) {
+    yield { type: "error", error: classifyTurnError(error, partCtx) };
   }
 }
 
-/** Shared JSON-Schema structured generation helper using AI SDK v7 `generateText` + `Output.object`. */
-export async function generateAiSdkJsonSchema(options: {
+export interface GenerateAiSdkJsonSchemaOptions {
   ctx: ProviderInstanceContext;
   request: ProviderJsonSchemaRequest;
   model: LanguageModel;
+  messages?: ModelMessage[];
   providerOptions?: Record<string, Record<string, unknown>>;
   headers?: Record<string, string>;
   nonRetryableCodes?: ReadonlySet<string>;
-}): Promise<ProviderJsonSchemaResult> {
+  defaultErrorMessage?: string;
+}
+
+/** Shared JSON-Schema structured generation helper using AI SDK v7 `generateText` + `Output.object`. */
+export async function generateAiSdkJsonSchema(
+  options: GenerateAiSdkJsonSchemaOptions,
+): Promise<ProviderJsonSchemaResult> {
   const { ctx, request } = options;
   try {
-    const messages = await providerMessagesToAiSdkMessages({
-      ...(request.system ? { system: request.system } : {}),
-      messages: request.messages,
-      assets: ctx.assets,
-    });
+    const messages =
+      options.messages ??
+      (await providerMessagesToAiSdkMessages({
+        ...(request.system ? { system: request.system } : {}),
+        messages: request.messages,
+        assets: ctx.assets,
+      }));
 
     const response = await generateText({
       model: options.model,
@@ -607,6 +743,68 @@ export async function generateAiSdkJsonSchema(options: {
     throw new ProviderContractError(
       classifyPresetError(error, {
         ...(options.nonRetryableCodes ? { nonRetryableCodes: options.nonRetryableCodes } : {}),
+        ...(options.defaultErrorMessage ? { defaultMessage: options.defaultErrorMessage } : {}),
+        aborted: request.signal.aborted,
+      }),
+      { cause: error },
+    );
+  }
+}
+
+export interface StreamAiSdkJsonSchemaOptions extends GenerateAiSdkJsonSchemaOptions {
+  /** Omit `maxOutputTokens` even when set on `request` (e.g. endpoints rejecting `max_output_tokens`). */
+  omitMaxOutputTokens?: boolean;
+}
+
+/**
+ * Streaming JSON-Schema structured generation helper using AI SDK v7 `streamText` + `Output.object`,
+ * for streaming-only endpoints (such as OAuth Responses) that cannot call `generateText`.
+ */
+export async function streamAiSdkJsonSchema(
+  options: StreamAiSdkJsonSchemaOptions,
+): Promise<ProviderJsonSchemaResult> {
+  const { ctx, request } = options;
+  try {
+    const messages =
+      options.messages ??
+      (await providerMessagesToAiSdkMessages({
+        ...(request.system ? { system: request.system } : {}),
+        messages: request.messages,
+        assets: ctx.assets,
+      }));
+
+    const streamed = streamText({
+      model: options.model,
+      messages,
+      allowSystemInMessages: true,
+      output: Output.object({
+        name: request.schemaName,
+        schema: jsonSchema(request.schema as Parameters<typeof jsonSchema>[0]),
+      }),
+      ...(!options.omitMaxOutputTokens && request.maxOutputTokens !== undefined
+        ? { maxOutputTokens: request.maxOutputTokens }
+        : {}),
+      ...(options.headers ? { headers: options.headers } : {}),
+      ...(options.providerOptions
+        ? {
+            providerOptions: options.providerOptions as NonNullable<
+              Parameters<typeof streamText>[0]["providerOptions"]
+            >,
+          }
+        : {}),
+      abortSignal: request.signal,
+    });
+
+    const [output, usage] = await Promise.all([streamed.output, streamed.usage]);
+    return {
+      value: toJsonValue(output),
+      usage: normalizeAiSdkUsage(usage),
+    };
+  } catch (error) {
+    throw new ProviderContractError(
+      classifyPresetError(error, {
+        ...(options.nonRetryableCodes ? { nonRetryableCodes: options.nonRetryableCodes } : {}),
+        ...(options.defaultErrorMessage ? { defaultMessage: options.defaultErrorMessage } : {}),
         aborted: request.signal.aborted,
       }),
       { cause: error },

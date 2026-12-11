@@ -14,6 +14,7 @@ import type { ProviderAssetsAccessor, ProviderLogger } from "@spiritagent/provid
 import {
   ProviderAuthorizationOrchestrator,
   ProviderHostRegistry,
+  type ProviderExtensionHost,
 } from "@spiritagent/provider-host";
 import {
   GENERATED_IMAGES_DIR,
@@ -301,7 +302,7 @@ export interface DaemonProviderRuntimeOptions {
   fetch?: typeof globalThis.fetch;
   assets?: ProviderAssetsAccessor;
   log?: (message: string) => void;
-  extensionHost?: unknown;
+  extensionHost?: ProviderExtensionHost;
   keyringStore?: KeyringStore;
   env?: NodeJS.ProcessEnv;
 }

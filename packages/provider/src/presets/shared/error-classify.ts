@@ -141,16 +141,19 @@ function extractDetail(error: ErrorLike): ProviderErrorDetail | undefined {
   };
 }
 
+export interface ClassifyPresetErrorOptions {
+  nonRetryableCodes?: ReadonlySet<string>;
+  aborted?: boolean;
+  defaultMessage?: string;
+}
+
 /**
  * Classifies an arbitrary thrown error from an AI SDK or fetch call into a serializable
  * `ProviderError` for the contract boundary.
  */
 export function classifyPresetError(
   raw: unknown,
-  options?: {
-    nonRetryableCodes?: ReadonlySet<string>;
-    aborted?: boolean;
-  },
+  options?: ClassifyPresetErrorOptions,
 ): ProviderError {
   if (isProviderContractError(raw)) {
     return raw.providerError;
@@ -188,7 +191,7 @@ export function classifyPresetError(
       ? errorObj.message.trim()
       : typeof outer.message === "string" && outer.message.trim()
         ? outer.message.trim()
-        : "Provider request failed.";
+        : (options?.defaultMessage ?? "Provider request failed.");
   const message =
     bodyMessage && !rawMessage.includes(bodyMessage) ? `${rawMessage}: ${bodyMessage}` : rawMessage;
 
