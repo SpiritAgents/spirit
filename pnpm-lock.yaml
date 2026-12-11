@@ -2700,6 +2700,9 @@ importers:
       '@spiritagent/config':
         specifier: workspace:*
         version: link:../config
+      '@spiritagent/process':
+        specifier: workspace:*
+        version: link:../process
     devDependencies:
       '@types/node':
         specifier: 26.6.6
@@ -3147,9 +3150,6 @@ importers:
       '@spiritagent/config':
         specifier: workspace:*
         version: link:../config
-      '@spiritagent/hooks':
-        specifier: workspace:*
-        version: link:../hooks
     devDependencies:
       '@types/node':
         specifier: 26.6.6

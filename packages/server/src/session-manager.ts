@@ -77,7 +77,8 @@ import { collectHostedMcpServerTargets } from "@spiritagent/extensions";
 import { ExtensionHostBridge } from "./extension-host-bridge.js";
 import { ExtensionMcpHub } from "./extension-mcp-hub.js";
 import { DaemonExtensionRuntime } from "./extension-runtime.js";
-import { McpRegistry, createExtensionMcpExtraConfigs } from "./mcp-registry.js";
+import { WorkspaceMcpServiceCache } from "@spiritagent/mcp/workspace-service-cache";
+import { createExtensionMcpExtraConfigs } from "./mcp-registry.js";
 import { DaemonProviderRuntime } from "./provider-runtime.js";
 import { generateWorktreeNamesWithProvider } from "./provider-rpc.js";
 import { buildServerSnapshot } from "./snapshot-projector.js";
@@ -413,7 +414,7 @@ export class SessionManager {
   private readonly store: SessionStore;
   private taskOwner: Promise<BackgroundTaskOwner> | undefined;
   /** Shared per-workspace MCP services (also serve host.mcp* management RPCs). */
-  readonly mcpRegistry: McpRegistry;
+  readonly mcpRegistry: WorkspaceMcpServiceCache;
   private readonly creatingBySessionId = new Map<string, Promise<ServerSessionInfo>>();
   private readonly agentTurnWaiters = new Map<
     string,
@@ -461,7 +462,7 @@ export class SessionManager {
       });
     this.extensionHostBridge =
       callbacks.extensionHostBridge ?? new ExtensionHostBridge(callbacks.log);
-    this.mcpRegistry = new McpRegistry(
+    this.mcpRegistry = new WorkspaceMcpServiceCache(
       spiritDataDir,
       createExtensionMcpExtraConfigs({
         manager: this.extensionRuntime.manager,

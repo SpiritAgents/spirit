@@ -6,14 +6,16 @@ import { test } from "vitest";
 
 import {
   applyWorkspaceCapabilityTrustDecision,
+  clearWorkspaceCapabilityTrustSessionForTests,
+  loadWorkspaceCapabilityTrustStore,
   persistPermanentWorkspaceCapabilityTrust,
   workspaceCapabilityTrustPath,
-  clearWorkspaceCapabilityTrustSessionForTests,
+} from "@spiritagent/config/workspace-trust";
+import {
   computeWorkspaceHooksContentHash,
   evaluateWorkspaceHooksTrustGate,
   filterDefinitionsByWorkspaceTrust,
   listWorkspaceHookTrustEntries,
-  loadWorkspaceCapabilityTrustStore,
 } from "./trust.js";
 import { createHookRunner } from "./service.js";
 import type { LoadedHooksConfig } from "./loader.js";
@@ -408,7 +410,7 @@ test("concurrent persists from both capability kinds survive each other", async 
       ],
     );
     assert.deepEqual(
-      store.tasks?.map((entry) => [entry.workspaceRoot, entry.contentHash]),
+      store.tasks.map((entry) => [entry.workspaceRoot, entry.contentHash]),
       [
         ["/repo-b", "t1"],
         ["/repo-a", "t2"],
@@ -426,7 +428,7 @@ test("a corrupted tmp leftover from a crashed write does not break load", async 
     await writeFile(`${workspaceCapabilityTrustPath(dataDir)}.tmp`, "{not json", "utf8");
     const store = await loadWorkspaceCapabilityTrustStore(dataDir);
     assert.deepEqual(
-      store.tasks?.map((entry) => entry.contentHash),
+      store.tasks.map((entry) => entry.contentHash),
       ["t1"],
     );
 
@@ -434,7 +436,7 @@ test("a corrupted tmp leftover from a crashed write does not break load", async 
     await persistPermanentWorkspaceCapabilityTrust(dataDir, "tasks", "/repo", "t2");
     const reloaded = await loadWorkspaceCapabilityTrustStore(dataDir);
     assert.deepEqual(
-      reloaded.tasks?.map((entry) => entry.contentHash),
+      reloaded.tasks.map((entry) => entry.contentHash),
       ["t2"],
     );
   } finally {

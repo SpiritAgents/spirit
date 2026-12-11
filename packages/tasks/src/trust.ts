@@ -1,13 +1,11 @@
 import { createHash } from "node:crypto";
 
+import type { WorkspaceTaskTrustListEntry } from "@spiritagent/api/workspace-trust";
 import {
   applyWorkspaceCapabilityTrustDecision,
-  findPermanentWorkspaceCapabilityTrust,
-  hasSessionCapabilityAllow,
-  hasSessionCapabilityDeny,
+  evaluateWorkspaceCapabilityTrustGate,
   type WorkspaceCapabilityTrustDecision,
-  type WorkspaceTaskTrustListEntry,
-} from "@spiritagent/hooks/trust";
+} from "@spiritagent/config/workspace-trust";
 import { normalizeTaskFile, type LoadedTaskFile, type NormalizedTask } from "./schema.js";
 
 const WORKSPACE_CONTROLLED_KINDS = new Set<LoadedTaskFile["sourceKind"]>([
@@ -98,35 +96,27 @@ export async function evaluateWorkspaceTasksTrustGate(options: {
   workspaceRoot: string | undefined;
   files: LoadedTaskFile[];
 }): Promise<WorkspaceTasksTrustGateResult> {
-  const workspaceRoot = options.workspaceRoot?.trim();
   const files = options.files.filter((file) => WORKSPACE_CONTROLLED_KINDS.has(file.sourceKind));
-  if (!workspaceRoot || files.length === 0) {
+  const contentHash = files.length > 0 ? computeWorkspaceTasksContentHash(files) : undefined;
+  const gate = await evaluateWorkspaceCapabilityTrustGate({
+    spiritDataDir: options.spiritDataDir,
+    kind: "tasks",
+    workspaceRoot: options.workspaceRoot,
+    contentHash,
+    items: () => listWorkspaceTaskTrustEntries(files),
+  });
+  if (gate.status === "none") {
     return { status: "noWorkspaceFiles" };
   }
-  const contentHash = computeWorkspaceTasksContentHash(files);
-  const permanent = await findPermanentWorkspaceCapabilityTrust(
-    options.spiritDataDir,
-    "tasks",
-    workspaceRoot,
-  );
-  const hashChanged = Boolean(permanent && permanent.contentHash !== contentHash);
-
-  if (permanent && permanent.contentHash === contentHash) {
-    return { status: "allow", contentHash, hashChanged: false };
+  if (gate.status === "needsPrompt") {
+    return {
+      status: "needsPrompt",
+      tasks: {
+        contentHash: gate.contentHash,
+        hashChanged: gate.hashChanged,
+        items: gate.items,
+      },
+    };
   }
-  if (hasSessionCapabilityAllow("tasks", workspaceRoot, contentHash)) {
-    return { status: "allow", contentHash, hashChanged };
-  }
-  if (hasSessionCapabilityDeny("tasks", workspaceRoot, contentHash)) {
-    return { status: "denied" };
-  }
-
-  return {
-    status: "needsPrompt",
-    tasks: {
-      contentHash,
-      hashChanged,
-      items: listWorkspaceTaskTrustEntries(files),
-    },
-  };
+  return gate;
 }

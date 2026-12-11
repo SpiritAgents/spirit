@@ -7,7 +7,7 @@ import { test } from "vitest";
 import {
   clearWorkspaceCapabilityTrustSessionForTests,
   persistPermanentWorkspaceCapabilityTrust,
-} from "@spiritagent/hooks";
+} from "@spiritagent/config/workspace-trust";
 import { loadTaskFiles, computeWorkspaceTasksContentHash } from "@spiritagent/tasks";
 import { setSpiritDataDirOverride } from "../../../../packages/sessions/dist/host/storage.js";
 

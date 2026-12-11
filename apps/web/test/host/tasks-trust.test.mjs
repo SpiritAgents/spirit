@@ -8,7 +8,7 @@ import { applyWorkspaceTasksTrustDecision } from "@spiritagent/tasks/trust";
 import {
   clearWorkspaceCapabilityTrustSessionForTests,
   loadWorkspaceCapabilityTrustStore,
-} from "@spiritagent/hooks";
+} from "@spiritagent/config/workspace-trust";
 import {
   createTaskRunResolver,
   evaluateAndFilterTaskFiles,

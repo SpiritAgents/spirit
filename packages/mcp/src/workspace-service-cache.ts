@@ -8,7 +8,8 @@ import type {
 
 import { createHostMcpService } from "./mcp-config-source.js";
 
-export class McpRegistry {
+/** Per-workspace cache of host `McpService` instances (distinct from agent-core's server status store). */
+export class WorkspaceMcpServiceCache {
   private readonly cache = new Map<string, McpService>();
 
   constructor(

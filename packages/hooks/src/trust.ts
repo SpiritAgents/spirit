@@ -6,47 +6,14 @@ import {
   resolveHookCommandPath,
   type ResolvedHookDefinition,
 } from "@spiritagent/agent-core";
-import {
-  applyWorkspaceCapabilityTrustDecision,
-  canonicalizeWorkspaceRoot,
-  clearWorkspaceCapabilityTrustSessionForTests,
-  findPermanentWorkspaceCapabilityTrust,
-  hasSessionCapabilityAllow,
-  hasSessionCapabilityDeny,
-  loadWorkspaceCapabilityTrustStore,
-  persistPermanentWorkspaceCapabilityTrust,
-  saveWorkspaceCapabilityTrustStore,
-  WORKSPACE_CAPABILITY_TRUST_VERSION,
-  workspaceCapabilityTrustPath,
-  type WorkspaceCapabilityTrustRecord,
-} from "@spiritagent/config/workspace-trust";
-
-import type { LoadedHooksConfig } from "./loader.js";
 import type {
   WorkspaceCapabilityTrustDecision,
   WorkspaceCapabilityTrustRequest,
   WorkspaceHookTrustListEntry,
 } from "@spiritagent/api/workspace-trust";
+import { evaluateWorkspaceCapabilityTrustGate } from "@spiritagent/config/workspace-trust";
 
-export type {
-  WorkspaceCapabilityTrustDecision,
-  WorkspaceTaskTrustListEntry,
-} from "@spiritagent/api/workspace-trust";
-
-export {
-  applyWorkspaceCapabilityTrustDecision,
-  canonicalizeWorkspaceRoot,
-  clearWorkspaceCapabilityTrustSessionForTests,
-  findPermanentWorkspaceCapabilityTrust,
-  hasSessionCapabilityAllow,
-  hasSessionCapabilityDeny,
-  loadWorkspaceCapabilityTrustStore,
-  persistPermanentWorkspaceCapabilityTrust,
-  saveWorkspaceCapabilityTrustStore,
-  WORKSPACE_CAPABILITY_TRUST_VERSION,
-  workspaceCapabilityTrustPath,
-  type WorkspaceCapabilityTrustRecord,
-};
+import type { LoadedHooksConfig } from "./loader.js";
 
 export type RequestWorkspaceCapabilityTrust = (
   request: WorkspaceCapabilityTrustRequest,
@@ -111,17 +78,6 @@ export function computeWorkspaceHooksContentHash(loaded: LoadedHooksConfig): str
   return hash.digest("hex");
 }
 
-export async function findPermanentWorkspaceHooksTrust(
-  spiritDataDir: string,
-  workspaceRoot: string,
-): Promise<WorkspaceCapabilityTrustRecord | undefined> {
-  return findPermanentWorkspaceCapabilityTrust(spiritDataDir, "hooks", workspaceRoot);
-}
-
-export function hasSessionWorkspaceHooksAllow(workspaceRoot: string, contentHash: string): boolean {
-  return hasSessionCapabilityAllow("hooks", workspaceRoot, contentHash);
-}
-
 export type WorkspaceHooksTrustGateResult =
   | { status: "noWorkspaceHooks" }
   | { status: "allow"; contentHash: string; hashChanged: boolean }
@@ -136,38 +92,32 @@ export async function evaluateWorkspaceHooksTrustGate(options: {
   workspaceRoot: string | undefined;
   loaded: LoadedHooksConfig;
 }): Promise<WorkspaceHooksTrustGateResult> {
-  const workspaceRoot = options.workspaceRoot?.trim();
-  if (!workspaceRoot || !options.loaded.workspaceConfigDir) {
+  if (!options.loaded.workspaceConfigDir) {
     return { status: "noWorkspaceHooks" };
   }
   const contentHash = computeWorkspaceHooksContentHash(options.loaded);
-  if (!contentHash) {
+  const gate = await evaluateWorkspaceCapabilityTrustGate({
+    spiritDataDir: options.spiritDataDir,
+    kind: "hooks",
+    workspaceRoot: options.workspaceRoot,
+    contentHash,
+    items: () => listWorkspaceHookTrustEntries(options.loaded),
+  });
+  if (gate.status === "none") {
     return { status: "noWorkspaceHooks" };
   }
-
-  const hooks = listWorkspaceHookTrustEntries(options.loaded);
-  const permanent = await findPermanentWorkspaceHooksTrust(options.spiritDataDir, workspaceRoot);
-  const hashChanged = Boolean(permanent && permanent.contentHash !== contentHash);
-
-  if (permanent && permanent.contentHash === contentHash) {
-    return { status: "allow", contentHash, hashChanged: false };
+  if (gate.status === "needsPrompt") {
+    return {
+      status: "needsPrompt",
+      request: {
+        workspaceRoot: gate.workspaceRoot,
+        contentHash: gate.contentHash,
+        hashChanged: gate.hashChanged,
+        hooks: gate.items,
+      },
+    };
   }
-  if (hasSessionWorkspaceHooksAllow(workspaceRoot, contentHash)) {
-    return { status: "allow", contentHash, hashChanged };
-  }
-  if (hasSessionCapabilityDeny("hooks", workspaceRoot, contentHash)) {
-    return { status: "denied" };
-  }
-
-  return {
-    status: "needsPrompt",
-    request: {
-      workspaceRoot: canonicalizeWorkspaceRoot(workspaceRoot),
-      contentHash,
-      hashChanged,
-      hooks,
-    },
-  };
+  return gate;
 }
 
 export function filterDefinitionsByWorkspaceTrust(

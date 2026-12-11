@@ -55,7 +55,7 @@ import { type ApprovalLevel } from "@spiritagent/api/approval-level";
 import { normalizeApprovalLevel } from "@spiritagent/permissions/approval-level";
 import { normalizeWorkLocationKind } from "@spiritagent/workspace/git-workspace";
 import { applyWorkspaceTasksTrustDecision } from "@spiritagent/tasks/trust";
-import { canonicalizeWorkspaceRoot } from "@spiritagent/hooks";
+import { canonicalizeWorkspaceRoot } from "@spiritagent/config/workspace-trust";
 import { type WorkLocationKind } from "@spiritagent/api/work-location";
 import {
   type WorkspaceCapabilityTrustDecision,

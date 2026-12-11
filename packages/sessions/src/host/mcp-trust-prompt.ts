@@ -1,4 +1,4 @@
-import { canonicalizeWorkspaceRoot } from "@spiritagent/hooks";
+import { canonicalizeWorkspaceRoot } from "@spiritagent/config/workspace-trust";
 import {
   type WorkspaceCapabilityTrustDecision,
   type WorkspaceCapabilityTrustRequest,

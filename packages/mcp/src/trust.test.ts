@@ -9,7 +9,7 @@ import {
   clearWorkspaceCapabilityTrustSessionForTests,
   loadWorkspaceCapabilityTrustStore,
 } from "@spiritagent/config/workspace-trust";
-import { McpRegistry } from "./registry.js";
+import { WorkspaceMcpServiceCache } from "./workspace-service-cache.js";
 import {
   applyWorkspaceMcpTrustDecision,
   computeWorkspaceMcpContentHash,
@@ -40,9 +40,9 @@ test("untrusted workspace .spirit/mcp.json does not spawn stdio servers; trust +
   });
   await writeFile(configPath, configText, "utf8");
 
-  const registry = new McpRegistry(dataDir);
+  const serviceCache = new WorkspaceMcpServiceCache(dataDir);
   try {
-    // Untrusted: gate requests prompt and McpRegistry never spawns the workspace command.
+    // Untrusted: gate requests prompt and WorkspaceMcpServiceCache never spawns the workspace command.
     const firstGate = await evaluateWorkspaceMcpTrustGate({
       spiritDataDir: dataDir,
       workspaceRoot,
@@ -52,7 +52,7 @@ test("untrusted workspace .spirit/mcp.json does not spawn stdio servers; trust +
     assert.equal(firstGate.mcp.items[0]?.name, "local_tool");
     assert.equal(firstGate.mcp.items[0]?.transport, "stdio");
 
-    const svc = registry.forWorkspace(workspaceRoot);
+    const svc = serviceCache.forWorkspace(workspaceRoot);
     await svc.ensureToolingCache().catch(() => {});
     await new Promise((r) => setTimeout(r, 250));
     assert.equal(existsSync(markerPath), false);
@@ -88,8 +88,8 @@ test("untrusted workspace .spirit/mcp.json does not spawn stdio servers; trust +
       decision: "alwaysTrust",
     });
     const store = await loadWorkspaceCapabilityTrustStore(dataDir);
-    assert.equal(store.mcp?.length, 1);
-    assert.equal(store.mcp?.[0]?.contentHash, modifiedGate.mcp.contentHash);
+    assert.equal(store.mcp.length, 1);
+    assert.equal(store.mcp[0]?.contentHash, modifiedGate.mcp.contentHash);
 
     const trustedGate = await evaluateWorkspaceMcpTrustGate({
       spiritDataDir: dataDir,
@@ -98,12 +98,12 @@ test("untrusted workspace .spirit/mcp.json does not spawn stdio servers; trust +
     assert.equal(trustedGate.status, "allow");
     assert.equal(trustedGate.hashChanged, false);
 
-    await registry.refreshAllConfigs();
+    await serviceCache.refreshAllConfigs();
     await svc.ensureToolingCache().catch(() => {});
     await new Promise((r) => setTimeout(r, 300));
     assert.equal(existsSync(markerPath), true);
   } finally {
-    await registry.disposeAll();
+    await serviceCache.disposeAll();
     clearWorkspaceCapabilityTrustSessionForTests();
     await rm(root, { recursive: true, force: true });
   }

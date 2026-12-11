@@ -9,10 +9,9 @@ import {
 import { mcpWorkspaceConfigPath } from "@spiritagent/config/data-paths";
 import {
   applyWorkspaceCapabilityTrustDecision,
-  findPermanentWorkspaceCapabilityTrust,
+  evaluateWorkspaceCapabilityTrustGate,
   findPermanentWorkspaceCapabilityTrustSync,
   hasSessionCapabilityAllow,
-  hasSessionCapabilityDeny,
   type WorkspaceCapabilityTrustDecision,
 } from "@spiritagent/config/workspace-trust";
 
@@ -200,30 +199,25 @@ export async function evaluateWorkspaceMcpTrustGate(options: {
     return { status: "noWorkspaceServers" };
   }
 
-  const contentHash = computeWorkspaceMcpContentHash(rawText);
-  const permanent = await findPermanentWorkspaceCapabilityTrust(
-    options.spiritDataDir,
-    "mcp",
+  const gate = await evaluateWorkspaceCapabilityTrustGate({
+    spiritDataDir: options.spiritDataDir,
+    kind: "mcp",
     workspaceRoot,
-  );
-  const hashChanged = Boolean(permanent && permanent.contentHash !== contentHash);
-
-  if (permanent && permanent.contentHash === contentHash) {
-    return { status: "allow", contentHash, hashChanged: false };
+    contentHash: computeWorkspaceMcpContentHash(rawText),
+    items,
+  });
+  if (gate.status === "none") {
+    return { status: "noWorkspaceServers" };
   }
-  if (hasSessionCapabilityAllow("mcp", workspaceRoot, contentHash)) {
-    return { status: "allow", contentHash, hashChanged };
+  if (gate.status === "needsPrompt") {
+    return {
+      status: "needsPrompt",
+      mcp: {
+        contentHash: gate.contentHash,
+        hashChanged: gate.hashChanged,
+        items: gate.items,
+      },
+    };
   }
-  if (hasSessionCapabilityDeny("mcp", workspaceRoot, contentHash)) {
-    return { status: "denied" };
-  }
-
-  return {
-    status: "needsPrompt",
-    mcp: {
-      contentHash,
-      hashChanged,
-      items,
-    },
-  };
+  return gate;
 }

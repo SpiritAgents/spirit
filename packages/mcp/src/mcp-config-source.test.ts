@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, test } from "vitest";
 import { createHostMcpService, createMcpConfigSource } from "./mcp-config-source.js";
-import { McpRegistry } from "./registry.js";
+import { WorkspaceMcpServiceCache } from "./workspace-service-cache.js";
 import { applyWorkspaceMcpTrustDecision, computeWorkspaceMcpContentHash } from "./trust.js";
 import { mcpUserConfigPath, mcpWorkspaceConfigPath } from "@spiritagent/config/data-paths";
 import { clearWorkspaceCapabilityTrustSessionForTests } from "@spiritagent/config/workspace-trust";
@@ -69,7 +69,7 @@ test("MCP reads the injected daemon root and gates workspace configuration behin
   }
 });
 
-test("McpRegistry.refreshAllConfigs skips forced background refresh when resolved config is unchanged", async () => {
+test("WorkspaceMcpServiceCache.refreshAllConfigs skips forced background refresh when resolved config is unchanged", async () => {
   const http = await import("node:http");
   const root = await mkdtemp(path.join(tmpdir(), "product-mcp-registry-"));
   let listToolsCalls = 0;
@@ -135,7 +135,7 @@ test("McpRegistry.refreshAllConfigs skips forced background refresh when resolve
   const address = server.address();
   assert.ok(address && typeof address === "object");
 
-  const registry = new McpRegistry(path.join(root, "data"), () => ({
+  const serviceCache = new WorkspaceMcpServiceCache(path.join(root, "data"), () => ({
     servers: {
       reg_test: {
         transport: { type: "http", url: `http://127.0.0.1:${address.port}/mcp` },
@@ -146,16 +146,16 @@ test("McpRegistry.refreshAllConfigs skips forced background refresh when resolve
   try {
     const workspaceRoot = path.join(root, "workspace");
     await mkdir(workspaceRoot, { recursive: true });
-    const service = registry.forWorkspace(workspaceRoot, { enableMcpApps: true });
+    const service = serviceCache.forWorkspace(workspaceRoot, { enableMcpApps: true });
     await service.waitForInitialToolingCache(5_000);
     assert.equal(listToolsCalls, 1);
 
     // Unchanged extension/disk config must not trigger redundant server re-discovery.
-    await registry.refreshAllConfigs();
+    await serviceCache.refreshAllConfigs();
     await new Promise((resolve) => setTimeout(resolve, 100));
     assert.equal(listToolsCalls, 1);
   } finally {
-    await registry.disposeAll();
+    await serviceCache.disposeAll();
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await rm(root, { recursive: true, force: true });
   }
