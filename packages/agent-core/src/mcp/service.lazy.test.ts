@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 
-import { McpRegistry } from "./registry.js";
+import { McpServerStatusStore } from "./status-store.js";
 import type { McpToolIndexEntry, ResolvedMcpServerConfig } from "./types.js";
 
 test("McpService catalog snapshot truncates tool metadata at 128 entries", async () => {
@@ -17,8 +17,8 @@ test("McpService catalog snapshot truncates tool metadata at 128 entries", async
     });
   }
 
-  const registry = new McpRegistry();
-  registry.replaceConfig({
+  const statusStore = new McpServerStatusStore();
+  statusStore.replaceConfig({
     servers: {
       demo: {
         enabled: true,
@@ -26,7 +26,7 @@ test("McpService catalog snapshot truncates tool metadata at 128 entries", async
       },
     },
   });
-  registry.setServerState("demo", "ready", { cachedTools: 130 });
+  statusStore.setServerState("demo", "ready", { cachedTools: 130 });
 
   const resolved: Record<string, ResolvedMcpServerConfig> = {
     demo: {
@@ -38,7 +38,7 @@ test("McpService catalog snapshot truncates tool metadata at 128 entries", async
     },
   };
 
-  const snapshot = buildMcpToolCatalogSnapshotForTest(indexEntries, registry, resolved);
+  const snapshot = buildMcpToolCatalogSnapshotForTest(indexEntries, statusStore, resolved);
   assert.equal(snapshot.totalToolCount, 130);
   assert.equal(snapshot.truncated, true);
   assert.equal(snapshot.servers[0]?.tools.length, 128);
@@ -75,8 +75,5 @@ test("McpService toolDefinitionsJson returns fetch_mcp_resource when resource in
 
   const definitions = service.toolDefinitionsJson();
   assert.equal(definitions.length, 1);
-  assert.equal(
-    (definitions[0] as { function?: { name?: string } }).function?.name,
-    FETCH_MCP_RESOURCE_TOOL_NAME,
-  );
+  assert.equal(definitions[0]?.name, FETCH_MCP_RESOURCE_TOOL_NAME);
 });

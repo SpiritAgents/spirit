@@ -1,3 +1,5 @@
+import { describeError } from "./errors.js";
+import { isJsonObject } from "./json-guards.js";
 import {
   cloneLlmMessageContent,
   cloneLlmProviderState,
@@ -5,12 +7,7 @@ import {
   llmMessageTextContent,
   type LlmMessage,
 } from "./ports.js";
-import {
-  buildContextRetryExcerpt,
-  cloneJsonValue,
-  isJsonObject,
-  type ToolAgentState,
-} from "./tool-agent.js";
+import { buildContextRetryExcerpt, cloneJsonValue, type ToolAgentState } from "./tool-agent.js";
 
 export type PersistToolOutputArchiveInput = {
   sessionId?: string;
@@ -26,6 +23,7 @@ export type PersistToolOutputArchiveFn = (
 export type PrepareToolOutputTruncationOptions = {
   sessionId?: string;
   persistArchive?: PersistToolOutputArchiveFn;
+  onArchiveError?: (error: unknown) => void;
 };
 
 async function truncateToolMessageContent(
@@ -44,8 +42,12 @@ async function truncateToolMessageContent(
         ...(options.toolCallId !== undefined ? { toolCallId: options.toolCallId } : {}),
         ...(options.messageIndex !== undefined ? { messageIndex: options.messageIndex } : {}),
       });
-    } catch {
-      // Best-effort archive persist; truncation still proceeds without a path hint.
+    } catch (error) {
+      if (options.onArchiveError) {
+        options.onArchiveError(error);
+      } else {
+        console.warn(`[agent-core] Failed to persist tool output archive: ${describeError(error)}`);
+      }
     }
   }
 
@@ -57,11 +59,13 @@ export async function prepareToolOutputForAppend(input: {
   sessionId?: string;
   toolCallId?: string;
   persistArchive?: PersistToolOutputArchiveFn;
+  onArchiveError?: (error: unknown) => void;
 }): Promise<string> {
   const replacement = await truncateToolMessageContent(input.content, {
     ...(input.sessionId !== undefined ? { sessionId: input.sessionId } : {}),
     ...(input.toolCallId !== undefined ? { toolCallId: input.toolCallId } : {}),
     ...(input.persistArchive !== undefined ? { persistArchive: input.persistArchive } : {}),
+    ...(input.onArchiveError !== undefined ? { onArchiveError: input.onArchiveError } : {}),
   });
   return replacement ?? input.content;
 }

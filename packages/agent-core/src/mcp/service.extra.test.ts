@@ -119,3 +119,75 @@ test("user and workspace configs overlay extraConfigs of the same server name", 
     rmSync(dataDir, { recursive: true, force: true });
   }
 });
+
+test("listServers logs and surfaces refresh failures instead of silently returning stale servers", async () => {
+  const workspaceRoot = mkdtempSync(join(tmpdir(), "spirit-mcp-list-fail-ws-"));
+  const warnings: Array<{ message: string; data?: Record<string, unknown> }> = [];
+  let shouldFail = false;
+
+  try {
+    const service = new McpService(workspaceRoot, true, {
+      configSource: {
+        scopeKey: workspaceRoot,
+        read: () => {
+          if (shouldFail) {
+            throw new Error("Failed to parse MCP config: unexpected token");
+          }
+          return {
+            user: {
+              servers: {
+                demo: {
+                  transport: { type: "stdio", command: "node" },
+                },
+              },
+            },
+            workspace: { servers: {} },
+          };
+        },
+      },
+      logger: {
+        warn(message, data) {
+          warnings.push({ message, ...(data ? { data } : {}) });
+        },
+      },
+    });
+
+    const initial = await service.listServers();
+    assert.equal(initial.length, 1);
+
+    shouldFail = true;
+    await assert.rejects(() => service.listServers(), /Failed to parse MCP config/);
+    assert.equal(warnings.length, 1);
+    assert.equal(warnings[0]?.message, "[mcp-service] listServers.refreshConfigFailed");
+    assert.equal(warnings[0]?.data?.cachedServerCount, 1);
+    assert.match(String(warnings[0]?.data?.error), /Failed to parse MCP config/);
+    assert.equal(service.statusSnapshot().state, "error");
+  } finally {
+    rmSync(workspaceRoot, { recursive: true, force: true });
+  }
+});
+
+test("extraConfigs failure warns via injected logger without breaking config refresh", async () => {
+  const workspaceRoot = mkdtempSync(join(tmpdir(), "spirit-mcp-extra-warn-ws-"));
+  const warnings: Array<{ message: string; data?: Record<string, unknown> }> = [];
+
+  try {
+    const service = new McpService(workspaceRoot, false, {
+      extraConfigs: () => {
+        throw new Error("extension hub unavailable");
+      },
+      logger: {
+        warn(message, data) {
+          warnings.push({ message, ...(data ? { data } : {}) });
+        },
+      },
+    });
+
+    await service.refreshConfig();
+    assert.equal(warnings.length, 1);
+    assert.equal(warnings[0]?.message, "[mcp-service] extraConfigs.failed");
+    assert.equal(warnings[0]?.data?.error, "extension hub unavailable");
+  } finally {
+    rmSync(workspaceRoot, { recursive: true, force: true });
+  }
+});

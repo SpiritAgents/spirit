@@ -1,4 +1,8 @@
-import type { JsonValue, LspDiagnostic, LspReadyProviderSummary } from "@spiritagent/agent-core";
+import type {
+  LspDiagnostic,
+  LspReadyProviderSummary,
+  ToolDefinition,
+} from "@spiritagent/agent-core";
 
 import { DEFAULT_LSP_TIMING, type LspTimingConfig } from "./config.js";
 import { LspOrchestrator } from "./orchestrator.js";
@@ -52,7 +56,7 @@ export class LspService {
     this.orchestrator.resetProbe();
   }
 
-  toolDefinitionsJson(): JsonValue[] {
+  toolDefinitionsJson(): ToolDefinition[] {
     return [];
   }
 

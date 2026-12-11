@@ -1,6 +1,10 @@
+import type { ToolDefinition } from "./tool-definition.js";
+
+export type { ToolDefinition } from "./tool-definition.js";
+
 export type AgentMode = "agent" | "plan" | "ask" | "debug";
 
-export function normalizeAgentMode(input?: { agentMode?: unknown; planMode?: boolean }): AgentMode {
+export function normalizeAgentMode(input?: { agentMode?: unknown }): AgentMode {
   if (
     input?.agentMode === "agent" ||
     input?.agentMode === "plan" ||
@@ -9,7 +13,7 @@ export function normalizeAgentMode(input?: { agentMode?: unknown; planMode?: boo
   ) {
     return input.agentMode;
   }
-  return input?.planMode === true ? "plan" : "agent";
+  return "agent";
 }
 
 export type JsonPrimitive = string | number | boolean | null;
@@ -85,21 +89,19 @@ export interface LlmMessage {
   providerState?: JsonObject;
 }
 
-export interface LegacyLlmMessageArchiveEntry {
-  role: ChatRole;
-  content: string;
-  imagePaths?: string[];
-  toolCallId?: string;
-  toolCalls?: LlmToolCall[];
-  providerState?: JsonObject;
-}
-
 export interface StoredLlmMessageArchiveEntry {
   role: ChatRole;
   content: LlmMessageContent;
   toolCallId?: string;
   toolCalls?: LlmToolCall[];
   providerState?: JsonObject;
+}
+
+export function createTextLlmMessage(role: ChatRole, text: string): LlmMessage {
+  return {
+    role,
+    content: createLlmMessageContentFromText(text),
+  };
 }
 
 function cloneLlmToolCalls(toolCalls: readonly LlmToolCall[]): LlmToolCall[] {
@@ -420,51 +422,15 @@ export function llmMessageHasMedia(content: readonly LlmContentPart[]): boolean 
   );
 }
 
-export function normalizeStoredLlmMessage(
-  message: StoredLlmMessageArchiveEntry | LegacyLlmMessageArchiveEntry,
-): LlmMessage {
-  const toolCallId =
-    "toolCallId" in message && typeof message.toolCallId === "string"
-      ? message.toolCallId
-      : "tool_call_id" in message && typeof message.tool_call_id === "string"
-        ? message.tool_call_id
-        : undefined;
-  const toolCalls =
-    "toolCalls" in message && Array.isArray(message.toolCalls)
-      ? cloneLlmToolCalls(message.toolCalls)
-      : "tool_calls" in message && Array.isArray(message.tool_calls)
-        ? cloneLlmToolCalls(message.tool_calls)
-        : undefined;
-  const providerState =
-    "providerState" in message &&
-    typeof message.providerState === "object" &&
-    message.providerState !== null
-      ? cloneLlmProviderState(message.providerState)
-      : "provider_state" in message &&
-          typeof message.provider_state === "object" &&
-          message.provider_state !== null
-        ? cloneLlmProviderState(message.provider_state as JsonObject)
-        : undefined;
-
-  if (Array.isArray(message.content)) {
-    return {
-      role: message.role,
-      content: cloneLlmMessageContent(message.content),
-      ...(toolCallId !== undefined ? { toolCallId } : {}),
-      ...(toolCalls !== undefined ? { toolCalls } : {}),
-      ...(providerState !== undefined ? { providerState } : {}),
-    };
-  }
-
+export function normalizeStoredLlmMessage(message: StoredLlmMessageArchiveEntry): LlmMessage {
   return {
     role: message.role,
-    content: createLlmMessageContentFromTextAndImages(
-      message.content,
-      "imagePaths" in message ? (message.imagePaths ?? []) : [],
-    ),
-    ...(toolCallId !== undefined ? { toolCallId } : {}),
-    ...(toolCalls !== undefined ? { toolCalls } : {}),
-    ...(providerState !== undefined ? { providerState } : {}),
+    content: cloneLlmMessageContent(message.content),
+    ...(message.toolCallId !== undefined ? { toolCallId: message.toolCallId } : {}),
+    ...(message.toolCalls !== undefined ? { toolCalls: cloneLlmToolCalls(message.toolCalls) } : {}),
+    ...(message.providerState !== undefined
+      ? { providerState: cloneLlmProviderState(message.providerState) }
+      : {}),
   };
 }
 
@@ -500,14 +466,14 @@ export interface SubagentSessionSummary {
 export interface SubagentSessionArchiveEntry {
   summary: SubagentSessionSummary;
   backgroundTaskNotifications?: import("./background-tasks.js").BackgroundTaskNotification[];
-  llmHistory: Array<StoredLlmMessageArchiveEntry | LegacyLlmMessageArchiveEntry>;
+  llmHistory: StoredLlmMessageArchiveEntry[];
 }
 
 export interface ChatArchive {
   backgroundTaskNotifications?: import("./background-tasks.js").BackgroundTaskNotification[];
   messages: Array<{ role: "user" | "assistant"; content: string }>;
   assistantAux: AssistantAuxArchiveEntry[];
-  llmHistory: Array<StoredLlmMessageArchiveEntry | LegacyLlmMessageArchiveEntry>;
+  llmHistory: StoredLlmMessageArchiveEntry[];
   subagentSessions?: SubagentSessionArchiveEntry[];
   loopEnabled?: boolean;
   approvalLevel?: "default" | "bypass-approval";
@@ -803,7 +769,7 @@ export interface ToolExecutor<
   McpPrompt = unknown,
   McpInspection = unknown,
 > {
-  toolDefinitionsJson(): JsonValue;
+  toolDefinitionsJson(): readonly ToolDefinition[];
   /** Live descriptors for all tools callable inside `execute` (non-lazy + lazy). */
   codeModeToolDescriptors?(): readonly import("@spiritagent/code-mode").CodeModeToolDescriptor[];
   /** Parse an inner tool call made inside `execute`, including tools hidden from top-level `tools[]`. */
@@ -852,12 +818,12 @@ export interface LlmTransport<Config, State = JsonValue> {
   startToolAgentRound(
     config: Config,
     state: State,
-    tools: JsonValue,
+    tools: readonly ToolDefinition[],
   ): Promise<ToolAgentRoundCompletion<State>>;
   startToolAgentRoundStreaming?(
     config: Config,
     state: State,
-    tools: JsonValue,
+    tools: readonly ToolDefinition[],
   ): Promise<StartedToolAgentRound<State>>;
   compactHistoryManual(
     config: Config,

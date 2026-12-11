@@ -10,7 +10,7 @@ import {
   parseHooksConfigFile,
   resolveHookCommandPath,
   resolveMergedHookDefinitions,
-} from "@spiritagent/agent-core";
+} from "./index.js";
 
 test("parseHooksConfigFile accepts valid config", () => {
   const parsed = parseHooksConfigFile({

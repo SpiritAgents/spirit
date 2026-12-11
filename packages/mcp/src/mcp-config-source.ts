@@ -76,7 +76,7 @@ export function createHostMcpService(
   includeWorkspace = true,
   options: Pick<
     McpServiceOptions,
-    "extraConfigs" | "enableMcpApps" | "idleTimeoutMs" | "extensionTransports"
+    "extraConfigs" | "enableMcpApps" | "idleTimeoutMs" | "extensionTransports" | "logger"
   > = {},
 ): McpService {
   return new McpService(workspaceRoot, includeWorkspace, {

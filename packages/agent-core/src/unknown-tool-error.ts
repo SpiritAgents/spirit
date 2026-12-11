@@ -1,34 +1,12 @@
-import type { JsonValue } from "./ports.js";
+import type { ToolDefinition } from "./tool-definition.js";
 
 const UNKNOWN_TOOL_PREFIX = "Unknown tool:";
 
-function isJsonObject(value: JsonValue): value is Record<string, JsonValue> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-export function toolDefinitionNameFromJson(value: JsonValue): string | undefined {
-  if (!isJsonObject(value)) {
-    return undefined;
-  }
-
-  const candidateFunction = value["function"];
-  if (candidateFunction === undefined || !isJsonObject(candidateFunction)) {
-    return undefined;
-  }
-
-  return typeof candidateFunction.name === "string" ? candidateFunction.name : undefined;
-}
-
-export function toolNamesFromDefinitions(definitions: JsonValue): string[] {
-  if (!Array.isArray(definitions)) {
-    return [];
-  }
-
+export function toolNamesFromDefinitions(definitions: readonly ToolDefinition[]): string[] {
   const names = new Set<string>();
   for (const definition of definitions) {
-    const name = toolDefinitionNameFromJson(definition);
-    if (name) {
-      names.add(name);
+    if (definition.name) {
+      names.add(definition.name);
     }
   }
   return [...names].sort((left, right) => left.localeCompare(right));

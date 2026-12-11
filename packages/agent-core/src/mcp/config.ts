@@ -1,3 +1,4 @@
+import { isRecord } from "../json-guards.js";
 import { McpConfigError } from "./errors.js";
 import type {
   McpCapabilityToggles,
@@ -349,19 +350,15 @@ function parseTransportConfigForConfig(
 }
 
 function asRecord(value: unknown, errorMessage: string): Record<string, unknown> {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+  if (!isRecord(value)) {
     throw new McpConfigError(errorMessage);
   }
 
-  return value as Record<string, unknown>;
+  return value;
 }
 
 function asRecordOrUndefined(value: unknown): Record<string, unknown> | undefined {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    return undefined;
-  }
-
-  return value as Record<string, unknown>;
+  return isRecord(value) ? value : undefined;
 }
 
 function firstDefined(record: Record<string, unknown>, keys: string[]): unknown {

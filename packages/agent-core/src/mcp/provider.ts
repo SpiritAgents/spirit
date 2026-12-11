@@ -20,6 +20,8 @@
  *   `_meta["spirit/provider"] = { instanceId }` so multi-instance providers resolve the
  *   active instance's credentials and endpoint.
  */
+import { isRecord } from "../json-guards.js";
+
 export const SPIRIT_PROVIDER_KEY = "spirit/provider";
 
 export interface McpProviderScope {
@@ -39,10 +41,6 @@ export interface ActiveMcpProviderContext {
   providerId: string;
   /** Configured provider instance id of the active session. */
   instanceId?: string;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function nonEmptyString(value: unknown): string | undefined {

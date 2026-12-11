@@ -1,4 +1,4 @@
-import type { JsonObject, JsonValue } from "../ports.js";
+import { createToolDefinition, type ToolDefinition } from "../tool-definition.js";
 import { GET_DIAGNOSTICS_TOOL_NAME } from "./constants.js";
 
 export interface LspReadyProviderSummary {
@@ -41,12 +41,12 @@ function buildPathsParameterDescription(providers: readonly LspReadyProviderSumm
 
 export function buildLspHostToolDefinitions(
   readyProviders: readonly LspReadyProviderSummary[] = [],
-): JsonValue[] {
+): ToolDefinition[] {
   const description = buildDescription(readyProviders);
   const pathsDescription = buildPathsParameterDescription(readyProviders);
 
   return [
-    functionTool(GET_DIAGNOSTICS_TOOL_NAME, description, {
+    createToolDefinition(GET_DIAGNOSTICS_TOOL_NAME, description, {
       type: "object",
       properties: {
         paths: {
@@ -60,15 +60,4 @@ export function buildLspHostToolDefinitions(
       additionalProperties: false,
     }),
   ];
-}
-
-function functionTool(name: string, description: string, parameters: JsonObject): JsonValue {
-  return {
-    type: "function",
-    function: {
-      name,
-      description,
-      parameters,
-    },
-  };
 }

@@ -59,8 +59,9 @@ test("prepareToolOutputForAppend persists and truncates large tool output on app
   assert.ok(prepared.length < longToolOutput.length);
 });
 
-test("prepareToolOutputTruncationForHistory still truncates when archive persist fails", async () => {
+test("prepareToolOutputTruncationForHistory still truncates and reports error when archive persist fails", async () => {
   const longToolOutput = "y".repeat(40_000);
+  const archiveErrors: unknown[] = [];
   const prepared = await prepareToolOutputTruncationForHistory(
     [
       {
@@ -73,10 +74,15 @@ test("prepareToolOutputTruncationForHistory still truncates when archive persist
       persistArchive: async () => {
         throw new Error("disk full");
       },
+      onArchiveError: (error) => {
+        archiveErrors.push(error);
+      },
     },
   );
 
   assert.equal(prepared.changed, true);
+  assert.equal(archiveErrors.length, 1);
+  assert.match((archiveErrors[0] as Error).message, /disk full/u);
   const toolMessage = prepared.history[0];
   assert.ok(toolMessage);
   const toolText = llmMessageTextContent(toolMessage.content);

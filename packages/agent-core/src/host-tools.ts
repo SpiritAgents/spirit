@@ -2,13 +2,14 @@ import { APPLY_PATCH_HOST_TOOL_NAME } from "./apply-patch-eligibility.js";
 import { product } from "@spiritagent/product";
 import { LLM_CONTEXT_TAGS, wrapLlmContextBlock } from "./llm-context-block.js";
 import { USE_SAME_LANGUAGE_AS_USER_MESSAGE_RULE } from "./user-message-language.js";
+import { isJsonObject } from "./json-guards.js";
 import {
   DEFAULT_IMAGE_GENERATION_SIZE,
   DEFAULT_VIDEO_GENERATION_DURATION,
   type JsonObject,
-  type JsonValue,
   type AgentMode,
 } from "./ports.js";
+import { createToolDefinition, type ToolDefinition } from "./tool-definition.js";
 import { throwUnknownToolError, toolNamesFromDefinitions } from "./unknown-tool-error.js";
 
 export { toolNamesFromDefinitions } from "./unknown-tool-error.js";
@@ -61,17 +62,6 @@ export function isPlanAgentMode(agentMode: AgentMode): boolean {
   return agentMode === "plan";
 }
 
-export function readHostFunctionToolName(definition: JsonValue): string | undefined {
-  if (typeof definition !== "object" || definition === null || Array.isArray(definition)) {
-    return undefined;
-  }
-  const fn = definition.function;
-  if (typeof fn !== "object" || fn === null || Array.isArray(fn)) {
-    return undefined;
-  }
-  return typeof fn.name === "string" ? fn.name : undefined;
-}
-
 /**
  * Host-contributed, tool-targeted description hint (e.g. a host UI rendering
  * capability such as Desktop Mermaid). The host owns the fact; agent-core owns
@@ -86,16 +76,16 @@ export interface HostToolDescriptionHint {
 }
 
 /**
- * Appends host-contributed description hints to matching function tool
- * definitions. Matched definitions are copied; unmatched ones pass through by
- * reference. Hints matching no tool (or no such parameter) are ignored.
+ * Appends host-contributed description hints to matching tool definitions.
+ * Matched definitions are copied; unmatched ones pass through by reference.
+ * Hints matching no tool (or no such parameter) are ignored.
  */
 export function applyHostToolDescriptionHints(
-  definitions: JsonValue,
+  definitions: readonly ToolDefinition[],
   hints: readonly HostToolDescriptionHint[],
-): JsonValue {
-  if (!Array.isArray(definitions) || hints.length === 0) {
-    return definitions;
+): ToolDefinition[] {
+  if (hints.length === 0) {
+    return [...definitions];
   }
   return definitions.map((definition) => {
     let result = definition;
@@ -107,79 +97,69 @@ export function applyHostToolDescriptionHints(
 }
 
 function applyHostToolDescriptionHint(
-  definition: JsonValue,
+  definition: ToolDefinition,
   hint: HostToolDescriptionHint,
-): JsonValue {
-  if (readHostFunctionToolName(definition) !== hint.toolName) {
+): ToolDefinition {
+  if (definition.name !== hint.toolName) {
     return definition;
   }
   const text = hint.text.trim();
   if (!text) {
     return definition;
   }
-  const fn = (definition as JsonObject).function as JsonObject;
   if (hint.parameterName) {
-    const parameters = fn.parameters;
-    if (typeof parameters !== "object" || parameters === null || Array.isArray(parameters)) {
+    const properties = definition.inputSchema.properties;
+    if (!isJsonObject(properties)) {
       return definition;
     }
-    const properties = (parameters as JsonObject).properties;
-    if (typeof properties !== "object" || properties === null || Array.isArray(properties)) {
+    const property = properties[hint.parameterName];
+    if (!isJsonObject(property)) {
       return definition;
     }
-    const property = (properties as JsonObject)[hint.parameterName];
-    if (typeof property !== "object" || property === null || Array.isArray(property)) {
-      return definition;
-    }
-    const description = (property as JsonObject).description;
+    const description = property.description;
     if (typeof description !== "string" || !description.trim()) {
       return definition;
     }
     return {
-      ...(definition as JsonObject),
-      function: {
-        ...fn,
-        parameters: {
-          ...(parameters as JsonObject),
-          properties: {
-            ...(properties as JsonObject),
-            [hint.parameterName]: {
-              ...(property as JsonObject),
-              description: `${description}\n\n${text}`,
-            },
+      ...definition,
+      inputSchema: {
+        ...definition.inputSchema,
+        properties: {
+          ...properties,
+          [hint.parameterName]: {
+            ...property,
+            description: `${description}\n\n${text}`,
           },
         },
       },
     };
   }
-  const description = fn.description;
-  if (typeof description !== "string" || !description.trim()) {
+  if (!definition.description.trim()) {
     return definition;
   }
   return {
-    ...(definition as JsonObject),
-    function: { ...fn, description: `${description}\n\n${text}` },
+    ...definition,
+    description: `${definition.description}\n\n${text}`,
   };
 }
 
 export function filterHostToolDefinitionsForAgentMode(
-  definitions: JsonValue,
+  definitions: readonly ToolDefinition[],
   agentMode: AgentMode,
-): JsonValue {
-  if (!isAskAgentMode(agentMode) || !Array.isArray(definitions)) {
-    return definitions;
+): ToolDefinition[] {
+  if (!isAskAgentMode(agentMode)) {
+    return [...definitions];
   }
-  return definitions.filter((definition) => {
-    const name = readHostFunctionToolName(definition);
-    return name === undefined || !ASK_MODE_EXCLUDED_HOST_TOOL_NAMES.has(name);
-  });
+  return definitions.filter(
+    (definition) => !ASK_MODE_EXCLUDED_HOST_TOOL_NAMES.has(definition.name),
+  );
 }
 
 /** Reject edit-class host tools in Ask mode (model may still call them from prior turns). */
 export function assertAgentModeAllowsHostTool(
   toolName: string,
   agentMode: AgentMode,
-  availableToolDefinitions: JsonValue,
+  availableToolDefinitions: readonly ToolDefinition[],
 ): void {
   const trimmed = toolName.trim();
   if (isAskAgentMode(agentMode) && ASK_MODE_EXCLUDED_HOST_TOOL_NAMES.has(trimmed)) {
@@ -191,14 +171,14 @@ export function assertAgentModeAllowsHostTool(
 export function assertFinishTaskToolAllowed(
   toolName: string,
   loopEnabled: boolean,
-  availableToolDefinitions: JsonValue,
+  availableToolDefinitions: readonly ToolDefinition[],
 ): void {
   if (toolName.trim() === FINISH_TASK_TOOL_NAME && !loopEnabled) {
     throwUnknownToolError(toolName, toolNamesFromDefinitions(availableToolDefinitions));
   }
 }
 
-export function buildFinishTaskHostToolDefinitions(): JsonValue[] {
+export function buildFinishTaskHostToolDefinitions(): ToolDefinition[] {
   return [
     functionTool(
       "finish_task",
@@ -218,7 +198,7 @@ export function buildFinishTaskHostToolDefinitions(): JsonValue[] {
   ];
 }
 
-export function buildBackgroundTaskToolDefinitions(): JsonValue[] {
+export function buildBackgroundTaskToolDefinitions(): ToolDefinition[] {
   return [
     functionTool(
       "delay",
@@ -258,7 +238,7 @@ export function buildBackgroundTaskToolDefinitions(): JsonValue[] {
 
 export function buildBuiltinHostToolDefinitions(
   environment: BuiltinHostToolDefinitionEnvironment,
-): JsonValue[] {
+): ToolDefinition[] {
   return [
     ...(environment.backgroundTasksEnabled ? buildBackgroundTaskToolDefinitions() : []),
     functionTool("shell", buildShellToolDescription(environment.shellDisplayName), {
@@ -652,44 +632,33 @@ export function buildBuiltinHostToolDefinitions(
 
 /** Append the current host-owned language-model catalog to the core-owned subagent contract. */
 export function applySubagentLanguageModelSelectors(
-  definitions: JsonValue,
+  definitions: readonly ToolDefinition[],
   selectors: readonly string[],
-): JsonValue {
-  if (!Array.isArray(definitions) || selectors.length === 0) {
-    return definitions;
+): ToolDefinition[] {
+  if (selectors.length === 0) {
+    return [...definitions];
   }
   return definitions.map((definition) => {
-    if (readHostFunctionToolName(definition) !== "subagent") {
+    if (definition.name !== "subagent") {
       return definition;
     }
-    const fn = (definition as JsonObject).function as JsonObject;
-    const parameters = fn.parameters;
-    if (typeof parameters !== "object" || parameters === null || Array.isArray(parameters)) {
+    const properties = definition.inputSchema.properties;
+    if (!isJsonObject(properties)) {
       return definition;
     }
-    const properties = (parameters as JsonObject).properties;
-    if (typeof properties !== "object" || properties === null || Array.isArray(properties)) {
-      return definition;
-    }
-    const model = (properties as JsonObject).model;
-    if (typeof model !== "object" || model === null || Array.isArray(model)) {
-      return definition;
-    }
-    if (typeof (model as JsonObject).description !== "string") {
+    const model = properties.model;
+    if (!isJsonObject(model) || typeof model.description !== "string") {
       return definition;
     }
     return {
-      ...(definition as JsonObject),
-      function: {
-        ...fn,
-        parameters: {
-          ...parameters,
-          properties: {
-            ...properties,
-            model: {
-              ...model,
-              enum: [...selectors],
-            },
+      ...definition,
+      inputSchema: {
+        ...definition.inputSchema,
+        properties: {
+          ...properties,
+          model: {
+            ...model,
+            enum: [...selectors],
           },
         },
       },
@@ -716,7 +685,7 @@ export function filterContributedToolDefinitionsForAgentMode(
   });
 }
 
-export function buildDreamHostToolDefinitions(): JsonValue[] {
+export function buildDreamHostToolDefinitions(): ToolDefinition[] {
   return [
     functionTool(
       "dream_list",
@@ -837,7 +806,7 @@ export function buildDreamHostToolDefinitions(): JsonValue[] {
   ];
 }
 
-export function buildTodoHostToolDefinitions(): JsonValue[] {
+export function buildTodoHostToolDefinitions(): ToolDefinition[] {
   const todoItemSchema: JsonObject = {
     type: "object",
     properties: {
@@ -897,7 +866,7 @@ export function buildTodoHostToolDefinitions(): JsonValue[] {
 
 export function buildPlanModeHostToolDefinitions(
   editTool: "edit_file" | "apply_patch" = "edit_file",
-): JsonValue[] {
+): ToolDefinition[] {
   return [
     functionTool(
       "create_plan",
@@ -946,13 +915,6 @@ function buildShellToolDescription(shellDisplayName: string): string {
   return `Execute a shell command in the workspace directory using the current shell: ${shellDisplayName}.`;
 }
 
-function functionTool(name: string, description: string, parameters: JsonObject): JsonValue {
-  return {
-    type: "function",
-    function: {
-      name,
-      description,
-      parameters,
-    },
-  };
+function functionTool(name: string, description: string, parameters: JsonObject): ToolDefinition {
+  return createToolDefinition(name, description, parameters);
 }

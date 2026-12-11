@@ -6,7 +6,7 @@ import {
   buildMcpToolCatalogSnapshot,
   MCP_CATALOG_RESOURCE_LIMIT,
 } from "./catalog-snapshot.js";
-import { McpRegistry } from "./registry.js";
+import { McpServerStatusStore } from "./status-store.js";
 import type { ResolvedMcpServerConfig } from "./types.js";
 
 test("aggregateListedResourcesForServer merges mimeTypes by uri", () => {
@@ -20,8 +20,8 @@ test("aggregateListedResourcesForServer merges mimeTypes by uri", () => {
 });
 
 test("buildMcpToolCatalogSnapshot truncates resources independently", () => {
-  const registry = new McpRegistry();
-  registry.replaceConfig({
+  const statusStore = new McpServerStatusStore();
+  statusStore.replaceConfig({
     servers: {
       demo: {
         enabled: true,
@@ -29,7 +29,7 @@ test("buildMcpToolCatalogSnapshot truncates resources independently", () => {
       },
     },
   });
-  registry.setServerState("demo", "ready", { cachedTools: 0 });
+  statusStore.setServerState("demo", "ready", { cachedTools: 0 });
 
   const resolved: Record<string, ResolvedMcpServerConfig> = {
     demo: {
@@ -47,15 +47,15 @@ test("buildMcpToolCatalogSnapshot truncates resources independently", () => {
     name: `r${index}`,
   }));
 
-  const snapshot = buildMcpToolCatalogSnapshot([], resourceEntries, registry, resolved);
+  const snapshot = buildMcpToolCatalogSnapshot([], resourceEntries, statusStore, resolved);
   assert.equal(snapshot.resourcesTruncated, true);
   assert.equal(snapshot.totalResourceCount, MCP_CATALOG_RESOURCE_LIMIT + 2);
   assert.equal(snapshot.servers[0]?.resources.length, MCP_CATALOG_RESOURCE_LIMIT);
 });
 
 test("buildMcpToolCatalogSnapshot includes servers with resources only", () => {
-  const registry = new McpRegistry();
-  registry.replaceConfig({
+  const statusStore = new McpServerStatusStore();
+  statusStore.replaceConfig({
     servers: {
       docs: {
         enabled: true,
@@ -63,7 +63,7 @@ test("buildMcpToolCatalogSnapshot includes servers with resources only", () => {
       },
     },
   });
-  registry.setServerState("docs", "ready", { cachedTools: 0 });
+  statusStore.setServerState("docs", "ready", { cachedTools: 0 });
 
   const resolved: Record<string, ResolvedMcpServerConfig> = {
     docs: {
@@ -78,7 +78,7 @@ test("buildMcpToolCatalogSnapshot includes servers with resources only", () => {
   const snapshot = buildMcpToolCatalogSnapshot(
     [],
     [{ server: "docs", uri: "mcp://readme", name: "readme", mimeTypes: ["text/markdown"] }],
-    registry,
+    statusStore,
     resolved,
   );
 

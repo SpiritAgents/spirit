@@ -7,7 +7,8 @@ import type {
   McpServerStatus,
 } from "./types.js";
 
-export class McpRegistry {
+/** Tracks per-server runtime state, cached tool counts, errors, and monotonic revisions. */
+export class McpServerStatusStore {
   private readonly serverStore = new Map<string, McpServerStatus>();
   private revisionStore = 0;
   private stateStore: McpRegistryRuntimeState = "idle";

@@ -15,6 +15,8 @@
  * answers `{ subject }`, the short text shown in the approval ("Allow Spirit to use {subject}?"),
  * or an error when the resource does not exist.
  */
+import { isRecord } from "../json-guards.js";
+
 export const SPIRIT_ACCESS_KEY = "spirit/access";
 export const SPIRIT_ACCESS_RESOLVE_METHOD = "spirit/access/resolve";
 
@@ -30,10 +32,6 @@ export interface McpToolAccess {
   /** The call creates a resource; approved per call. */
   creates?: boolean;
   paths: McpToolAccessPath[];
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function nonEmptyString(value: unknown): string | undefined {

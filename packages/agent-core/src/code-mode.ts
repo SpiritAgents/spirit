@@ -11,8 +11,10 @@ import {
   type BackgroundOptions,
 } from "./background-tasks.js";
 import { EXECUTE_TOOL_NAME } from "./code-mode-config.js";
+import { isRecord } from "./json-guards.js";
 import type { McpToolIndexEntry } from "./mcp/types.js";
-import type { JsonObject, JsonValue } from "./ports.js";
+import type { JsonObject } from "./ports.js";
+import { createToolDefinition, type ToolDefinition } from "./tool-definition.js";
 import type { BuiltInLazyToolIndexEntry } from "./tool-gateway/types.js";
 
 export interface ExecuteToolRequest {
@@ -415,7 +417,7 @@ const BUILTIN_TOOL_OUTPUT_SCHEMAS: Record<string, Record<string, unknown>> = {
 };
 
 export function buildCodeModeToolDescriptors(input: {
-  nonLazyFunctionDefinitions: readonly JsonValue[];
+  nonLazyFunctionDefinitions: readonly ToolDefinition[];
   outputSchemas?: ReadonlyMap<string, Record<string, unknown>>;
   mcpToolIndex?: readonly McpToolIndexEntry[];
   builtInLazyTools?: readonly BuiltInLazyToolIndexEntry[];
@@ -426,27 +428,27 @@ export function buildCodeModeToolDescriptors(input: {
   const reservedRootKeys = new Set<string>();
 
   for (const definition of input.nonLazyFunctionDefinitions) {
-    const extracted = extractOpenAiFunctionTool(definition);
-    if (!extracted) continue;
-    if (EXCLUDED_FROM_CODE_MODE_SANDBOX.has(extracted.name)) continue;
-    if (seenCanonical.has(extracted.name)) continue;
-    seenCanonical.add(extracted.name);
+    const toolName = definition.name.trim();
+    if (!toolName) continue;
+    if (EXCLUDED_FROM_CODE_MODE_SANDBOX.has(toolName)) continue;
+    if (seenCanonical.has(toolName)) continue;
+    seenCanonical.add(toolName);
 
     const { jsPath, toolIdent, rawAlias } = allocateUniqueToolJsPath(
       undefined,
-      extracted.name,
+      toolName,
       usedPaths,
     );
     reservedRootKeys.add(toolIdent);
     const outputSchema =
-      input.outputSchemas?.get(extracted.name) ?? BUILTIN_TOOL_OUTPUT_SCHEMAS[extracted.name];
+      input.outputSchemas?.get(toolName) ?? BUILTIN_TOOL_OUTPUT_SCHEMAS[toolName];
     descriptors.push({
-      canonicalName: extracted.name,
-      toolName: extracted.name,
+      canonicalName: toolName,
+      toolName,
       jsPath,
       ...(rawAlias ? { rawAlias } : {}),
-      description: extracted.description,
-      inputSchema: extracted.parameters,
+      description: definition.description,
+      inputSchema: definition.inputSchema,
       ...(outputSchema ? { outputSchema } : {}),
       lazy: false,
     });
@@ -512,7 +514,7 @@ export function buildExecuteHostToolDefinition(options: {
   nonLazyTools: readonly CodeModeToolDescriptor[];
   hasLazyTools: boolean;
   backgroundTasksEnabled?: boolean;
-}): JsonObject {
+}): ToolDefinition {
   const properties: JsonObject = {
     code: {
       type: "string",
@@ -525,39 +527,19 @@ export function buildExecuteHostToolDefinition(options: {
       : {}),
   };
 
-  return {
-    type: "function",
-    function: {
-      name: EXECUTE_TOOL_NAME,
-      description: buildExecuteToolDescription(options.nonLazyTools, {
-        hasLazyTools: options.hasLazyTools,
-        includeBackgroundHint: options.backgroundTasksEnabled === true,
-      }),
-      parameters: {
-        type: "object",
-        properties,
-        required: ["code"],
-        additionalProperties: false,
-      },
+  return createToolDefinition(
+    EXECUTE_TOOL_NAME,
+    buildExecuteToolDescription(options.nonLazyTools, {
+      hasLazyTools: options.hasLazyTools,
+      includeBackgroundHint: options.backgroundTasksEnabled === true,
+    }),
+    {
+      type: "object",
+      properties,
+      required: ["code"],
+      additionalProperties: false,
     },
-  };
-}
-
-function extractOpenAiFunctionTool(
-  definition: JsonValue,
-): { name: string; description: string; parameters: Record<string, unknown> } | undefined {
-  if (!isRecord(definition) || !isRecord(definition.function)) {
-    return undefined;
-  }
-  const fn = definition.function;
-  if (typeof fn.name !== "string" || !fn.name.trim()) {
-    return undefined;
-  }
-  return {
-    name: fn.name.trim(),
-    description: typeof fn.description === "string" ? fn.description : "",
-    parameters: isRecord(fn.parameters) ? fn.parameters : { type: "object", properties: {} },
-  };
+  );
 }
 
 function toCodeModeAnnotations(
@@ -573,8 +555,4 @@ function toCodeModeAnnotations(
       : {}),
   };
   return Object.keys(result).length > 0 ? result : undefined;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

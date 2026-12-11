@@ -34,35 +34,26 @@ import { FETCH_MCP_RESOURCE_TOOL_NAME } from "./tool-gateway/fetch-mcp-resource.
 import { buildLspHostToolDefinitions } from "./lsp/tool-definitions.js";
 import { APPLY_PATCH_HOST_TOOL_NAME } from "./apply-patch-eligibility.js";
 
-function toolNames(definitions: JsonValue): string[] {
-  if (!Array.isArray(definitions)) return [];
-  return definitions
-    .map((entry) => {
-      if (typeof entry !== "object" || entry === null || Array.isArray(entry)) return undefined;
-      const fn = entry.function;
-      if (typeof fn !== "object" || fn === null || Array.isArray(fn)) return undefined;
-      return typeof fn.name === "string" ? fn.name : undefined;
-    })
-    .filter((name): name is string => Boolean(name));
+import type { ToolDefinition } from "./tool-definition.js";
+
+function toolNames(definitions: readonly ToolDefinition[]): string[] {
+  return definitions.map((entry) => entry.name).filter((name) => name.length > 0);
 }
 
-function findDefinition(definitions: JsonValue, name: string): Record<string, unknown> | undefined {
-  if (!Array.isArray(definitions)) return undefined;
-  for (const entry of definitions) {
-    if (typeof entry !== "object" || entry === null || Array.isArray(entry)) continue;
-    const fn = entry.function;
-    if (typeof fn === "object" && fn !== null && !Array.isArray(fn) && fn.name === name) {
-      return fn as Record<string, unknown>;
-    }
-  }
-  return undefined;
+function findDefinition(
+  definitions: readonly ToolDefinition[],
+  name: string,
+): ToolDefinition | undefined {
+  return definitions.find((entry) => entry.name === name);
 }
 
-function findDefinitionProperties(definitions: JsonValue, name: string): Record<string, unknown> {
+function findDefinitionProperties(
+  definitions: readonly ToolDefinition[],
+  name: string,
+): Record<string, unknown> {
   const def = findDefinition(definitions, name);
   assert.ok(def, `expected definition for ${name}`);
-  const params = def.parameters as Record<string, unknown>;
-  return params.properties as Record<string, unknown>;
+  return def.inputSchema.properties as Record<string, unknown>;
 }
 
 function makeStubLocalService(): LocalHostToolService {
@@ -628,12 +619,9 @@ describe("Pure Code Mode surface and runtime integration", () => {
     const builtinCollidingDescriptors = buildCodeModeToolDescriptors({
       nonLazyFunctionDefinitions: [
         {
-          type: "function",
-          function: {
-            name: "shell",
-            description: "Built-in shell",
-            parameters: { type: "object", properties: {} },
-          },
+          name: "shell",
+          description: "Built-in shell",
+          inputSchema: { type: "object", properties: {} },
         },
       ],
       mcpToolIndex: [

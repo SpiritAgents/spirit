@@ -1,6 +1,7 @@
 import { realpathSync } from "node:fs";
 import { isAbsolute, relative, resolve } from "node:path";
 
+import { isRecord } from "../json-guards.js";
 import { HookConfigError } from "./errors.js";
 import {
   DEFAULT_HOOK_TIMEOUT_SECONDS,
@@ -17,10 +18,6 @@ export { HOOKS_CONFIG_FILE_NAME };
 
 export function emptyHooksConfigFile(): HooksConfigFile {
   return { version: HOOK_CONFIG_VERSION, hooks: {} };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function parseHookDefinition(raw: unknown, label: string): HookDefinition {
