@@ -39,7 +39,7 @@ use crate::{
     view::{PendingAssistantAux, PendingSubagentApprovalView, ThreadMessage},
 };
 
-use super::client::{DaemonClient, DaemonRpcError, validate_product_build};
+use super::client::{DaemonClient, RpcFailure, is_transport_failure, validate_product_build};
 use super::config::transport_config_will_change;
 use super::resolve::{ensure_daemon, is_loopback_host};
 
@@ -73,6 +73,16 @@ struct SessionRewindResult {
 struct RewoundArchive {
     #[serde(default)]
     llm_history: Vec<ArchivedLlmMessage>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RpcScope {
+    /// Injects `sessionId` for `session.*` methods (fails if host-only).
+    Session,
+    /// Injects `workspaceRoot` into object params if absent, never injects `sessionId`.
+    Host,
+    /// Sends params verbatim without injecting `sessionId` or `workspaceRoot`.
+    Direct,
 }
 
 /// The stored timeline a live archive export came with.
@@ -361,27 +371,8 @@ impl DaemonRuntime {
 
     /// Calls a host-level or stored-session RPC directly over the active daemon
     /// WebSocket without injecting the current `self.session_id`.
-    pub(crate) fn call_host_rpc(&mut self, method: &str, mut params: Value) -> Result<Value> {
-        if self.daemon_failed {
-            self.try_reconnect(true)?;
-        }
-        if let Some(obj) = params.as_object_mut()
-            && !obj.contains_key("workspaceRoot")
-        {
-            obj.insert(
-                "workspaceRoot".to_string(),
-                Value::String(self.workspace_root.to_string_lossy().into_owned()),
-            );
-        }
-        match self.client.call(method, params) {
-            Ok(value) => Ok(value),
-            Err(err) => {
-                if err.downcast_ref::<DaemonRpcError>().is_none() {
-                    self.daemon_failed = true;
-                }
-                Err(err)
-            }
-        }
+    pub(crate) fn call_host_rpc(&mut self, method: &str, params: Value) -> Result<Value> {
+        self.call_rpc(RpcScope::Host, method, params)
     }
 
     pub fn save_config_to_daemon(&mut self, config: &AppConfig) -> Result<()> {
@@ -405,9 +396,12 @@ impl DaemonRuntime {
     /// failure leaves the current session usable.
     fn switch_session(&mut self, params: Value) -> Result<Value> {
         if self.daemon_failed {
-            return Err(anyhow!("daemon connection is already in a failed state."));
+            return Err(RpcFailure::Transport(anyhow!(
+                "daemon connection is already in a failed state."
+            ))
+            .into());
         }
-        let created = self.client.call("session.create", params)?;
+        let created = self.call_raw_checked("session.create", params)?;
         let session_id = created
             .get("sessionId")
             .and_then(Value::as_str)
@@ -416,9 +410,8 @@ impl DaemonRuntime {
         if self.session_id.as_deref() == Some(session_id.as_str()) {
             return Ok(created);
         }
-        let attached = self
-            .client
-            .call("session.attach", json!({ "sessionId": session_id }))?;
+        let attached =
+            self.call_raw_checked("session.attach", json!({ "sessionId": session_id }))?;
         let snapshot = serde_json::from_value::<BridgeRuntimeSnapshot>(
             attached.get("snapshot").cloned().unwrap_or(Value::Null),
         )?;
@@ -645,19 +638,23 @@ impl DaemonRuntime {
     /// timeline was last loaded or pushed. The push stays pending when the
     /// daemon rejects it.
     pub fn push_desktop_timeline(&mut self, timeline: &[PersistedTimelineTurn]) -> Result<()> {
+        if self.daemon_failed {
+            self.try_reconnect(true).map_err(RpcFailure::Transport)?;
+        }
         let session_id = self
             .session_id
             .clone()
             .ok_or_else(|| anyhow!("current connection has no session (host-only)"))?;
         let presentation_sequence = self.presentation_sequence;
         let client = &mut self.client;
+        let daemon_failed = &mut self.daemon_failed;
         let pushed = self.timeline.push(timeline, |push| {
             let turns = push
                 .turns
                 .iter()
                 .map(|(position, turn)| json!({ "position": position, "turn": turn }))
                 .collect::<Vec<_>>();
-            let result = client.call(
+            let result = match client.call(
                 "session.pushDesktopTimeline",
                 json!({
                     "sessionId": session_id,
@@ -665,7 +662,15 @@ impl DaemonRuntime {
                     "turnCount": push.turn_count,
                     "turns": turns,
                 }),
-            )?;
+            ) {
+                Ok(value) => value,
+                Err(failure) => {
+                    if failure.is_transport() {
+                        *daemon_failed = true;
+                    }
+                    return Err(failure.into());
+                }
+            };
             logging::log_event(&format!(
                 "[daemon-runtime] pushed desktop timeline turns={} changed={}",
                 push.turn_count,
@@ -681,44 +686,58 @@ impl DaemonRuntime {
 
     // ------------------------------------------------------------ transport
 
-    fn classify_daemon_rpc_error(err: anyhow::Error) -> anyhow::Error {
-        let message = err.to_string();
-        if message.contains("daemon reader thread ended")
-            || message.contains("daemon writer thread ended")
-            || message.contains("daemon closed the connection")
-            || message.contains("daemon writer poisoned")
-        {
-            return err;
+    fn call_raw_checked(&mut self, method: &str, params: Value) -> Result<Value> {
+        match self.client.call(method, params) {
+            Ok(value) => Ok(value),
+            Err(failure) => {
+                if failure.is_transport() {
+                    self.daemon_failed = true;
+                }
+                Err(failure.into())
+            }
         }
-        anyhow!("runtime-error: {}", message)
+    }
+
+    pub(crate) fn call_rpc(
+        &mut self,
+        scope: RpcScope,
+        method: &str,
+        mut params: Value,
+    ) -> Result<Value> {
+        if self.daemon_failed {
+            self.try_reconnect(true).map_err(RpcFailure::Transport)?;
+        }
+        match scope {
+            RpcScope::Session => {
+                if method.starts_with("session.") {
+                    let session_id = self
+                        .session_id
+                        .as_deref()
+                        .ok_or_else(|| anyhow!("current connection has no session (host-only)"))?;
+                    if let Value::Object(ref mut map) = params {
+                        map.insert("sessionId".to_string(), json!(session_id));
+                    } else {
+                        params = json!({ "sessionId": session_id });
+                    }
+                }
+            }
+            RpcScope::Host => {
+                if let Some(obj) = params.as_object_mut()
+                    && !obj.contains_key("workspaceRoot")
+                {
+                    obj.insert(
+                        "workspaceRoot".to_string(),
+                        Value::String(self.workspace_root.to_string_lossy().into_owned()),
+                    );
+                }
+            }
+            RpcScope::Direct => {}
+        }
+        self.call_raw_checked(method, params)
     }
 
     pub(crate) fn call_daemon(&mut self, method: &str, params: Option<Value>) -> Result<Value> {
-        if self.daemon_failed {
-            self.try_reconnect(true)?;
-        }
-
-        let mut params = params.unwrap_or(Value::Null);
-        if method.starts_with("session.") {
-            let session_id = self
-                .session_id
-                .as_deref()
-                .ok_or_else(|| anyhow!("current connection has no session (host-only)"))?;
-            if let Value::Object(ref mut map) = params {
-                map.insert("sessionId".to_string(), json!(session_id));
-            } else {
-                params = json!({ "sessionId": session_id });
-            }
-        }
-        match self.client.call(method, params) {
-            Ok(value) => Ok(value),
-            Err(err) => {
-                if err.downcast_ref::<DaemonRpcError>().is_none() {
-                    self.daemon_failed = true;
-                }
-                Err(Self::classify_daemon_rpc_error(err))
-            }
-        }
+        self.call_rpc(RpcScope::Session, method, params.unwrap_or(Value::Null))
     }
 
     pub(crate) fn take_remote_control_confirmation(&mut self) -> Option<Value> {
@@ -726,11 +745,8 @@ impl DaemonRuntime {
     }
 
     pub(crate) fn handle_daemon_error(&mut self, err: anyhow::Error) {
-        let mut summary = err.to_string();
-        let fatal = !summary.starts_with("runtime-error: ");
-        if let Some(stripped) = summary.strip_prefix("runtime-error: ") {
-            summary = stripped.to_string();
-        }
+        let fatal = is_transport_failure(&err);
+        let summary = err.to_string();
         if fatal {
             self.daemon_failed = true;
         }
@@ -782,9 +798,9 @@ impl DaemonRuntime {
                     self.handle_notification(message);
                 }
                 Ok(None) => break,
-                Err(err) => {
+                Err(failure) => {
                     received = true;
-                    self.handle_daemon_error(err);
+                    self.handle_daemon_error(failure.into());
                     break;
                 }
             }
@@ -809,8 +825,8 @@ impl DaemonRuntime {
                     self.handle_daemon_error(err);
                 }
             }
-            Err(err) => {
-                self.handle_daemon_error(Self::classify_daemon_rpc_error(err));
+            Err(failure) => {
+                self.handle_daemon_error(failure.into());
             }
         }
         true
@@ -1053,16 +1069,24 @@ impl DaemonRuntime {
 
     fn send_session_start_request(&mut self, source: &str) -> Result<u64> {
         if self.daemon_failed {
-            self.try_reconnect(true)?;
+            self.try_reconnect(true).map_err(RpcFailure::Transport)?;
         }
         let session_id = self
             .session_id
             .as_deref()
             .ok_or_else(|| anyhow!("current connection has no session (host-only)"))?;
-        self.client.send_request(
+        match self.client.send_request(
             "session.runSessionStart",
             json!({ "sessionId": session_id, "source": source }),
-        )
+        ) {
+            Ok(id) => Ok(id),
+            Err(failure) => {
+                if failure.is_transport() {
+                    self.daemon_failed = true;
+                }
+                Err(failure.into())
+            }
+        }
     }
 
     /// Starts `session.runSessionStart` asynchronously so the outer TUI event loop
@@ -1088,9 +1112,9 @@ impl DaemonRuntime {
             match self.client.next_notification(NOTIFICATION_DRAIN_TIMEOUT) {
                 Ok(Some(message)) => self.handle_notification(message),
                 Ok(None) => {}
-                Err(err) => {
+                Err(failure) => {
                     self.daemon_failed = true;
-                    return Err(err);
+                    return Err(failure.into());
                 }
             }
         }
@@ -1198,15 +1222,17 @@ impl DaemonRuntime {
     }
 
     pub fn reload_config_from_daemon(&mut self) -> Result<AppConfig> {
-        let value = self.client.call("host.getConfig", json!({}))?;
+        let value = self.call_rpc(RpcScope::Direct, "host.getConfig", json!({}))?;
         Ok(serde_json::from_value(value)?)
     }
 
     pub fn set_llm_client_version(&mut self, client_version: &str) -> Result<()> {
         if self.daemon_failed {
-            return Err(anyhow!("daemon is already in a failed state."));
+            return Err(
+                RpcFailure::Transport(anyhow!("daemon is already in a failed state.")).into(),
+            );
         }
-        self.client.call(
+        self.call_raw_checked(
             "server.setLlmClientVersion",
             json!({ "clientVersion": client_version }),
         )?;
@@ -1239,10 +1265,10 @@ impl DaemonRuntime {
         &mut self,
         skill: &crate::skills::SkillEntry,
     ) -> Result<ActiveSkillPayload> {
-        let value = self.client.call(
+        let value = self.call_rpc(
+            RpcScope::Host,
             "host.resolveActiveSkill",
             json!({
-                "workspaceRoot": self.workspace_root.to_string_lossy(),
                 "skill": {
                     "id": skill.source.id,
                     "name": skill.source.name,
@@ -1260,10 +1286,10 @@ impl DaemonRuntime {
     }
 
     pub fn load_cli_host_metadata(&mut self, agent_mode: &str) -> Result<CliHostMetadataSnapshot> {
-        let value = self.client.call(
+        let value = self.call_rpc(
+            RpcScope::Host,
             "host.loadCliMetadata",
             json!({
-                "workspaceRoot": self.workspace_root.to_string_lossy(),
                 "agentMode": agent_mode,
                 "activePlanPath": self.active_plan_path.as_ref().map(|path| path.display().to_string()),
             }),
@@ -1274,10 +1300,10 @@ impl DaemonRuntime {
     }
 
     pub fn load_plan_metadata(&mut self, agent_mode: &str) -> Result<PlanMetadata> {
-        let value = self.client.call(
+        let value = self.call_rpc(
+            RpcScope::Host,
             "host.loadPlanMetadata",
             json!({
-                "workspaceRoot": self.workspace_root.to_string_lossy(),
                 "agentMode": agent_mode,
                 "activePlanPath": self.active_plan_path.as_ref().map(|path| path.display().to_string()),
             }),
@@ -1290,10 +1316,10 @@ impl DaemonRuntime {
         input: &str,
         cursor_chars: usize,
     ) -> Result<(Vec<String>, bool)> {
-        let value = self.client.call(
+        let value = self.call_rpc(
+            RpcScope::Host,
             "host.listWorkspaceFileReferenceSuggestions",
             json!({
-                "workspaceRoot": self.workspace_root.to_string_lossy(),
                 "input": input,
                 "cursorChars": cursor_chars,
             }),
@@ -1309,9 +1335,10 @@ impl DaemonRuntime {
     }
 
     pub fn prime_workspace_file_reference_index(&mut self) -> Result<()> {
-        self.client.call(
+        self.call_rpc(
+            RpcScope::Host,
             "host.primeWorkspaceFileReferenceIndex",
-            json!({ "workspaceRoot": self.workspace_root.to_string_lossy() }),
+            json!({}),
         )?;
         Ok(())
     }
@@ -1320,10 +1347,10 @@ impl DaemonRuntime {
         &mut self,
         enabled_overrides: std::collections::BTreeMap<String, bool>,
     ) -> Result<PathBuf> {
-        let value = self.client.call(
+        let value = self.call_rpc(
+            RpcScope::Host,
             "host.writeRuleState",
             json!({
-                "workspaceRoot": self.workspace_root.to_string_lossy(),
                 "enabledOverrides": enabled_overrides,
             }),
         )?;
@@ -1337,10 +1364,10 @@ impl DaemonRuntime {
         &mut self,
         enabled_overrides: std::collections::BTreeMap<String, bool>,
     ) -> Result<PathBuf> {
-        let value = self.client.call(
+        let value = self.call_rpc(
+            RpcScope::Host,
             "host.writeSkillState",
             json!({
-                "workspaceRoot": self.workspace_root.to_string_lossy(),
                 "enabledOverrides": enabled_overrides,
             }),
         )?;
@@ -1363,14 +1390,11 @@ impl DaemonRuntime {
         &mut self,
         workspace_root: Option<&str>,
     ) -> Result<crate::hooks_types::HooksValidationReport> {
-        let value = self.client.call(
-            "host.validateHooks",
-            json!({
-                "workspaceRoot": workspace_root
-                    .map(str::to_string)
-                    .unwrap_or_else(|| self.workspace_root.to_string_lossy().into_owned()),
-            }),
-        )?;
+        let params = match workspace_root {
+            Some(root) => json!({ "workspaceRoot": root }),
+            None => json!({}),
+        };
+        let value = self.call_rpc(RpcScope::Host, "host.validateHooks", params)?;
         Ok(serde_json::from_value(value)?)
     }
 
@@ -1378,14 +1402,11 @@ impl DaemonRuntime {
         &mut self,
         workspace_root: Option<&str>,
     ) -> Result<Vec<crate::hooks_types::HookListItem>> {
-        let value = self.client.call(
-            "host.listHookEntries",
-            json!({
-                "workspaceRoot": workspace_root
-                    .map(str::to_string)
-                    .unwrap_or_else(|| self.workspace_root.to_string_lossy().into_owned()),
-            }),
-        )?;
+        let params = match workspace_root {
+            Some(root) => json!({ "workspaceRoot": root }),
+            None => json!({}),
+        };
+        let value = self.call_rpc(RpcScope::Host, "host.listHookEntries", params)?;
         Ok(serde_json::from_value(value)?)
     }
 
@@ -1395,7 +1416,6 @@ impl DaemonRuntime {
         request: &crate::hooks_types::SaveHookEntryRequest,
     ) -> Result<()> {
         let mut params = json!({
-            "workspaceRoot": self.workspace_root.to_string_lossy(),
             "request": request,
         });
         if let Some(obj) = params.as_object_mut()
@@ -1403,7 +1423,7 @@ impl DaemonRuntime {
         {
             obj.insert("workspaceBinding".to_string(), json!(binding));
         }
-        self.client.call("host.saveHookEntry", params)?;
+        self.call_rpc(RpcScope::Host, "host.saveHookEntry", params)?;
         Ok(())
     }
 
@@ -1413,16 +1433,14 @@ impl DaemonRuntime {
         value: &str,
         workspace_root: Option<&str>,
     ) -> Result<crate::permissions_types::PermissionCheckResult> {
-        let response = self.client.call(
-            "host.checkPermission",
-            json!({
-                "domain": domain,
-                "value": value,
-                "workspaceRoot": workspace_root
-                    .map(str::to_string)
-                    .unwrap_or_else(|| self.workspace_root.to_string_lossy().into_owned()),
-            }),
-        )?;
+        let mut params = json!({
+            "domain": domain,
+            "value": value,
+        });
+        if let Some(root) = workspace_root {
+            params["workspaceRoot"] = json!(root);
+        }
+        let response = self.call_rpc(RpcScope::Host, "host.checkPermission", params)?;
         Ok(serde_json::from_value(response)?)
     }
 
@@ -1432,7 +1450,7 @@ impl DaemonRuntime {
         let params = crate::daemon::params::compact_json(json!({
             "locale": self.current_locale(),
         }));
-        let value = self.client.call("host.listExtensions", params)?;
+        let value = self.call_rpc(RpcScope::Direct, "host.listExtensions", params)?;
         Ok(serde_json::from_value(value)?)
     }
 
@@ -1442,7 +1460,8 @@ impl DaemonRuntime {
         file_name: Option<&str>,
     ) -> Result<CliExtensionEntry> {
         use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64_STANDARD};
-        let value = self.client.call(
+        let value = self.call_rpc(
+            RpcScope::Direct,
             "host.importExtension",
             crate::daemon::params::compact_json(json!({
                 "archiveBase64": BASE64_STANDARD.encode(archive_bytes),
@@ -1453,13 +1472,17 @@ impl DaemonRuntime {
     }
 
     pub fn delete_extension(&mut self, id: &str) -> Result<()> {
-        self.client
-            .call("host.deleteExtension", json!({ "id": id }))?;
+        self.call_rpc(
+            RpcScope::Direct,
+            "host.deleteExtension",
+            json!({ "id": id }),
+        )?;
         Ok(())
     }
 
     pub fn set_extension_enabled(&mut self, id: &str, enabled: bool) -> Result<()> {
-        self.client.call(
+        self.call_rpc(
+            RpcScope::Direct,
             "host.setExtensionEnabled",
             json!({ "id": id, "enabled": enabled }),
         )?;
@@ -1470,7 +1493,7 @@ impl DaemonRuntime {
         let params = crate::daemon::params::compact_json(json!({
             "locale": self.current_locale(),
         }));
-        let value = self.client.call("host.listMarketplaceSources", params)?;
+        let value = self.call_rpc(RpcScope::Direct, "host.listMarketplaceSources", params)?;
         Ok(serde_json::from_value(value)?)
     }
 
@@ -1479,7 +1502,8 @@ impl DaemonRuntime {
         locator: &str,
         git_ref: Option<&str>,
     ) -> Result<CliMarketplaceSource> {
-        let value = self.client.call(
+        let value = self.call_rpc(
+            RpcScope::Direct,
             "host.addMarketplaceSource",
             json!({ "locator": locator, "ref": git_ref }),
         )?;
@@ -1487,9 +1511,11 @@ impl DaemonRuntime {
     }
 
     pub fn remove_marketplace_source(&mut self, name: &str) -> Result<CliMarketplaceSource> {
-        let value = self
-            .client
-            .call("host.removeMarketplaceSource", json!({ "name": name }))?;
+        let value = self.call_rpc(
+            RpcScope::Direct,
+            "host.removeMarketplaceSource",
+            json!({ "name": name }),
+        )?;
         Ok(serde_json::from_value(value)?)
     }
 
@@ -1501,7 +1527,7 @@ impl DaemonRuntime {
             "sourceId": source_id,
             "locale": self.current_locale(),
         }));
-        let value = self.client.call("host.listMarketplaceCatalog", params)?;
+        let value = self.call_rpc(RpcScope::Direct, "host.listMarketplaceCatalog", params)?;
         Ok(serde_json::from_value(value)?)
     }
 
@@ -1515,9 +1541,7 @@ impl DaemonRuntime {
             "marketplace": marketplace,
             "locale": self.current_locale(),
         }));
-        let value = self
-            .client
-            .call("host.installMarketplaceExtension", params)?;
+        let value = self.call_rpc(RpcScope::Direct, "host.installMarketplaceExtension", params)?;
         Ok(serde_json::from_value(value)?)
     }
 
@@ -1526,7 +1550,7 @@ impl DaemonRuntime {
             "id": id,
             "locale": self.current_locale(),
         }));
-        let value = self.client.call("host.updateExtension", params)?;
+        let value = self.call_rpc(RpcScope::Direct, "host.updateExtension", params)?;
         Ok(serde_json::from_value(value)?)
     }
 
@@ -1618,9 +1642,11 @@ impl DaemonRuntime {
             .session_id
             .clone()
             .ok_or_else(|| anyhow!("current connection has no session (host-only)"))?;
-        let value = self
-            .client
-            .call("host.listSessionTodos", json!({ "sessionId": session_id }))?;
+        let value = self.call_rpc(
+            RpcScope::Direct,
+            "host.listSessionTodos",
+            json!({ "sessionId": session_id }),
+        )?;
         let parsed: HostTodoListResponse = serde_json::from_value(value)?;
         Ok(parsed.todos)
     }
@@ -1630,7 +1656,8 @@ impl DaemonRuntime {
             .session_id
             .clone()
             .ok_or_else(|| anyhow!("current connection has no session (host-only)"))?;
-        self.client.call(
+        self.call_rpc(
+            RpcScope::Direct,
             "host.replaceSessionTodos",
             json!({ "sessionId": session_id, "records": records }),
         )?;
@@ -1641,14 +1668,9 @@ impl DaemonRuntime {
     /// restores the changed files, the live runtime, the stored timeline and
     /// the todos itself.
     pub fn rewind_message(&mut self, message_id: usize) -> Result<RewindRestoreOutcome> {
-        let session_id = self
-            .session_id
-            .clone()
-            .ok_or_else(|| anyhow!("current connection has no session (host-only)"))?;
-        let result: SessionRewindResult = serde_json::from_value(self.client.call(
-            "session.rewind",
-            json!({ "sessionId": session_id, "messageId": message_id }),
-        )?)?;
+        let result: SessionRewindResult = serde_json::from_value(
+            self.call_daemon("session.rewind", Some(json!({ "messageId": message_id })))?,
+        )?;
         self.rewindable_message_ids = result.rewindable_message_ids.iter().copied().collect();
         self.sync.subagent_message_cache.clear();
         let messages = thread_timeline::resolve_projected_messages(
@@ -1848,10 +1870,10 @@ impl DaemonRuntime {
             );
         }
         // Host-only connections use the workspace-scoped shared MCP service.
-        self.client.call(
+        self.call_rpc(
+            RpcScope::Host,
             "host.mcp",
             json!({
-                "workspaceRoot": self.workspace_root.to_string_lossy(),
                 "action": action,
                 "params": params,
             }),
@@ -2039,7 +2061,7 @@ impl DaemonRuntime {
     ) -> Result<crate::host_protocol::ProviderListCatalogResponse> {
         let effective_locale = locale.map(str::to_string).or_else(|| self.current_locale());
         let params = crate::daemon::params::compact_json(json!({ "locale": effective_locale }));
-        let value = self.client.call("provider.listCatalog", params)?;
+        let value = self.call_rpc(RpcScope::Direct, "provider.listCatalog", params)?;
         Ok(serde_json::from_value(value)?)
     }
 
@@ -2049,7 +2071,7 @@ impl DaemonRuntime {
     ) -> Result<crate::host_protocol::ProviderListInstancesResponse> {
         let effective_locale = locale.map(str::to_string).or_else(|| self.current_locale());
         let params = crate::daemon::params::compact_json(json!({ "locale": effective_locale }));
-        let value = self.client.call("provider.listInstances", params)?;
+        let value = self.call_rpc(RpcScope::Direct, "provider.listInstances", params)?;
         Ok(serde_json::from_value(value)?)
     }
 
@@ -2057,9 +2079,11 @@ impl DaemonRuntime {
         &mut self,
         request: &crate::host_protocol::ProviderConnectRequest,
     ) -> Result<crate::host_protocol::ProviderConnectResponse> {
-        let value = self
-            .client
-            .call("provider.connect", serde_json::to_value(request)?)?;
+        let value = self.call_rpc(
+            RpcScope::Direct,
+            "provider.connect",
+            serde_json::to_value(request)?,
+        )?;
         Ok(serde_json::from_value(value)?)
     }
 
@@ -2067,9 +2091,11 @@ impl DaemonRuntime {
         &mut self,
         request: &crate::host_protocol::ProviderUpdateInstanceRequest,
     ) -> Result<crate::host_protocol::ProviderUpdateInstanceResponse> {
-        let value = self
-            .client
-            .call("provider.updateInstance", serde_json::to_value(request)?)?;
+        let value = self.call_rpc(
+            RpcScope::Direct,
+            "provider.updateInstance",
+            serde_json::to_value(request)?,
+        )?;
         Ok(serde_json::from_value(value)?)
     }
 
@@ -2077,9 +2103,11 @@ impl DaemonRuntime {
         &mut self,
         instance_id: &str,
     ) -> Result<crate::host_protocol::ProviderModelsListResponse> {
-        let value = self
-            .client
-            .call("provider.models.list", json!({ "instanceId": instance_id }))?;
+        let value = self.call_rpc(
+            RpcScope::Direct,
+            "provider.models.list",
+            json!({ "instanceId": instance_id }),
+        )?;
         Ok(serde_json::from_value(value)?)
     }
 
@@ -2088,7 +2116,8 @@ impl DaemonRuntime {
         instance_id: &str,
         force: bool,
     ) -> Result<crate::host_protocol::ProviderModelsRefreshResponse> {
-        let value = self.client.call(
+        let value = self.call_rpc(
+            RpcScope::Direct,
             "provider.models.refresh",
             json!({ "instanceId": instance_id, "force": force }),
         )?;
@@ -2099,9 +2128,11 @@ impl DaemonRuntime {
         &mut self,
         request: &crate::host_protocol::ProviderModelsAddRequest,
     ) -> Result<crate::host_protocol::ProviderModelsAddResponse> {
-        let value = self
-            .client
-            .call("provider.models.add", serde_json::to_value(request)?)?;
+        let value = self.call_rpc(
+            RpcScope::Direct,
+            "provider.models.add",
+            serde_json::to_value(request)?,
+        )?;
         Ok(serde_json::from_value(value)?)
     }
 
@@ -2110,7 +2141,8 @@ impl DaemonRuntime {
         instance_id: &str,
         model_name: &str,
     ) -> Result<crate::host_protocol::ProviderModelsRemoveResponse> {
-        let value = self.client.call(
+        let value = self.call_rpc(
+            RpcScope::Direct,
             "provider.models.remove",
             json!({ "instanceId": instance_id, "modelName": model_name }),
         )?;
@@ -2121,9 +2153,11 @@ impl DaemonRuntime {
         &mut self,
         request: &crate::host_protocol::ProviderModelsUpdateRequest,
     ) -> Result<crate::host_protocol::ProviderModelsUpdateResponse> {
-        let value = self
-            .client
-            .call("provider.models.update", serde_json::to_value(request)?)?;
+        let value = self.call_rpc(
+            RpcScope::Direct,
+            "provider.models.update",
+            serde_json::to_value(request)?,
+        )?;
         Ok(serde_json::from_value(value)?)
     }
 
@@ -2131,9 +2165,11 @@ impl DaemonRuntime {
         &mut self,
         request: &crate::host_protocol::ProviderAuthBeginRequest,
     ) -> Result<crate::host_protocol::ProviderAuthBeginResponse> {
-        let value = self
-            .client
-            .call("provider.auth.begin", serde_json::to_value(request)?)?;
+        let value = self.call_rpc(
+            RpcScope::Direct,
+            "provider.auth.begin",
+            serde_json::to_value(request)?,
+        )?;
         Ok(serde_json::from_value(value)?)
     }
 
@@ -2141,9 +2177,11 @@ impl DaemonRuntime {
         &mut self,
         request: &crate::host_protocol::ProviderAuthPollRequest,
     ) -> Result<crate::host_protocol::ProviderAuthPollResponse> {
-        let value = self
-            .client
-            .call("provider.auth.poll", serde_json::to_value(request)?)?;
+        let value = self.call_rpc(
+            RpcScope::Direct,
+            "provider.auth.poll",
+            serde_json::to_value(request)?,
+        )?;
         Ok(serde_json::from_value(value)?)
     }
 
@@ -2151,9 +2189,11 @@ impl DaemonRuntime {
         &mut self,
         session_id: &str,
     ) -> Result<crate::host_protocol::ProviderAuthCancelResponse> {
-        let value = self
-            .client
-            .call("provider.auth.cancel", json!({ "sessionId": session_id }))?;
+        let value = self.call_rpc(
+            RpcScope::Direct,
+            "provider.auth.cancel",
+            json!({ "sessionId": session_id }),
+        )?;
         Ok(serde_json::from_value(value)?)
     }
 
@@ -2164,7 +2204,8 @@ impl DaemonRuntime {
         desktop_messages: &[ConversationMessageSnapshot],
         anchor_index: usize,
     ) -> Result<ChatArchive> {
-        let response = self.client.call(
+        let response = self.call_rpc(
+            RpcScope::Direct,
             "session.fork",
             json!({
                 "archive": chat_archive_to_bridge_json(archive),
@@ -2192,7 +2233,8 @@ impl DaemonRuntime {
             .as_object_mut()
             .and_then(|fields| fields.remove("desktopMessageTimeline"))
             .unwrap_or_else(|| json!([]));
-        let value = self.client.call(
+        let value = self.call_rpc(
+            RpcScope::Direct,
             "session.importStored",
             json!({
                 "workspaceRoot": self.session_workspace_root.to_string_lossy(),
@@ -3577,5 +3619,113 @@ mod tests {
         runtime.client.close();
         server1.join().unwrap();
         server2.join().unwrap();
+    }
+
+    #[test]
+    fn call_daemon_preserves_domain_error_code_and_keeps_connection_healthy() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            accept_ws_handshake(&mut socket).unwrap();
+            let frame = read_client_frame(&mut socket).unwrap();
+            let req: Value = serde_json::from_slice(&frame.payload).unwrap();
+            let resp = json!({
+                "jsonrpc": "2.0",
+                "id": req["id"],
+                "error": {
+                    "code": -32000,
+                    "message": "Rewind checkpoint missing",
+                    "data": {
+                        "domainError": {
+                            "code": "rewind_checkpoint_missing",
+                            "message": "Rewind checkpoint missing"
+                        }
+                    }
+                }
+            })
+            .to_string();
+            write_server_frame(&mut socket, SERVER_OPCODE_TEXT, resp.as_bytes(), true).unwrap();
+            let _ = read_client_frame(&mut socket);
+        });
+
+        let client = DaemonClient::connect("127.0.0.1", port, "token").unwrap();
+        let mut runtime = test_runtime_over_client(client, "sess-domain-err");
+        let err = runtime
+            .call_daemon("session.rewind", Some(json!({ "messageId": 7 })))
+            .unwrap_err();
+        assert_eq!(
+            crate::daemon::domain_error_code(&err),
+            Some("rewind_checkpoint_missing")
+        );
+        assert!(!is_transport_failure(&err));
+        assert!(!runtime.daemon_failed);
+        assert_eq!(err.to_string(), "Rewind checkpoint missing");
+
+        runtime.handle_daemon_error(err);
+        assert!(!runtime.daemon_failed);
+        let events = runtime.drain_events();
+        assert!(events.iter().any(|event| matches!(
+            event,
+            RuntimeEvent::PushMessage(msg)
+                if msg.content == "daemon execution failed: Rewind checkpoint missing"
+        )));
+
+        runtime.client.close();
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn call_daemon_transport_error_marks_daemon_failed_and_reports_fatal() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            accept_ws_handshake(&mut socket).unwrap();
+            drop(socket);
+        });
+
+        let client = DaemonClient::connect("127.0.0.1", port, "token").unwrap();
+        let mut runtime = test_runtime_over_client(client, "sess-transport-err");
+        let err = runtime.call_daemon("session.poll", None).unwrap_err();
+        assert!(is_transport_failure(&err));
+        assert_eq!(crate::daemon::domain_error_code(&err), None);
+        assert!(runtime.daemon_failed);
+
+        runtime.daemon_failed = false;
+        runtime.handle_daemon_error(err);
+        assert!(runtime.daemon_failed);
+        let events = runtime.drain_events();
+        assert!(events.iter().any(|event| matches!(
+            event,
+            RuntimeEvent::PushMessage(msg) if msg.content.starts_with("daemon connection failed: ")
+        )));
+
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn handle_daemon_error_treats_local_non_transport_errors_as_non_fatal() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            accept_ws_handshake(&mut socket).unwrap();
+            let _ = read_client_frame(&mut socket);
+        });
+
+        let client = DaemonClient::connect("127.0.0.1", port, "token").unwrap();
+        let mut runtime = test_runtime_over_client(client, "sess-local-err");
+        runtime.handle_daemon_error(anyhow!("unexpected JSON response shape"));
+        assert!(!runtime.daemon_failed);
+        let events = runtime.drain_events();
+        assert!(events.iter().any(|event| matches!(
+            event,
+            RuntimeEvent::PushMessage(msg)
+                if msg.content == "daemon execution failed: unexpected JSON response shape"
+        )));
+
+        runtime.client.close();
+        server.join().unwrap();
     }
 }

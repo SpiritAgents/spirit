@@ -9,7 +9,7 @@ use std::{
 use crate::model_registry::{AppConfig, ModelRef};
 
 use super::{
-    client::{DaemonClient, DaemonRpcError, validate_product_build},
+    client::{DaemonClient, RpcFailure, validate_product_build},
     resolve::{ensure_daemon, is_loopback_host, resolve_server_data_dir},
 };
 
@@ -109,18 +109,18 @@ pub(crate) fn call_config_rpc(workspace_root: &Path, method: &str, params: Value
     if let Some(existing) = guard.as_mut() {
         match existing.client.call(method, params.clone()) {
             Ok(value) => return Ok(value),
-            Err(err) if err.downcast_ref::<DaemonRpcError>().is_some() => {
+            Err(failure @ RpcFailure::Domain(_)) => {
                 // Domain or JSON-RPC application error: socket is healthy.
-                return Err(err);
+                return Err(failure.into());
             }
-            Err(err) => {
+            Err(failure @ RpcFailure::Transport(_)) => {
                 // Transport dropped mid-flight; discard stale socket and only retry
                 // known idempotent read RPCs so mutating RPCs are never double-run.
                 if let Some(mut stale) = guard.take() {
                     stale.client.close();
                 }
                 if !is_idempotent_config_rpc(method) {
-                    return Err(err);
+                    return Err(failure.into());
                 }
             }
         }
@@ -133,13 +133,13 @@ pub(crate) fn call_config_rpc(workspace_root: &Path, method: &str, params: Value
             *guard = Some(PooledConfigClient { key, client });
             Ok(value)
         }
-        Err(err) => {
-            if err.downcast_ref::<DaemonRpcError>().is_some() {
+        Err(failure) => {
+            if failure.is_domain() {
                 *guard = Some(PooledConfigClient { key, client });
             } else {
                 client.close();
             }
-            Err(err)
+            Err(failure.into())
         }
     }
 }

@@ -16,6 +16,6 @@ pub(crate) mod ws;
 #[cfg(not(test))]
 mod ws;
 
-pub use client::domain_error_code;
+pub use client::{DaemonRpcError, RpcFailure, domain_error_code, is_transport_failure};
 pub(crate) use resolve::is_process_alive;
 pub(crate) use runtime::DaemonRuntime;
