@@ -1,5 +1,7 @@
 export * from "./schema.js";
 export * from "./store.js";
+export * from "./agents-config.js";
+export * from "./permission-config.js";
 export * from "./atomic-file.js";
 export * from "./write-lock.js";
 export * from "./keyring-secret.js";

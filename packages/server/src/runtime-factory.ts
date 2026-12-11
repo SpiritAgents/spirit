@@ -111,11 +111,12 @@ import {
   planMetadataSnapshot,
   overlayExtensionRulesAndSkills,
 } from "@spiritagent/instructions";
-import { isEmptyModelRef, type ModelRef } from "@spiritagent/config";
 import {
+  isEmptyModelRef,
   normalizeAgentsAttribution,
   resolveAgentsWebFetchExposure,
-} from "@spiritagent/config/credentials";
+  type ModelRef,
+} from "@spiritagent/config";
 import type { ExtensionSpiritConfigFile } from "@spiritagent/config/provider-config";
 import {
   resolveEffectiveKnobs,

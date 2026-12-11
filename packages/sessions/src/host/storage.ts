@@ -41,7 +41,10 @@ import {
   loadHostInstructionMetadata,
   type HostInstructionMetadataSummary,
 } from "@spiritagent/instructions";
-import { resolveSpiritDataDir } from "@spiritagent/config/data-paths";
+import {
+  configFilePath as spiritConfigFilePath,
+  resolveSpiritDataDir,
+} from "@spiritagent/config/data-paths";
 
 import {
   resolveDesktopAgentMode,
@@ -52,7 +55,6 @@ import type { DesktopModelCapability } from "../types.js";
 
 export const DEFAULT_DESKTOP_WEB_HOST = "127.0.0.1";
 export const DEFAULT_DESKTOP_WEB_PORT = 7788;
-const CONFIG_FILE_NAME = "config.json";
 const MAX_RECENT_WORKSPACES = 20;
 
 export type DesktopWorkspaceBinding = "project" | "none";
@@ -157,7 +159,7 @@ export function spiritDataDir(): string {
 }
 
 export function configFilePath(): string {
-  return path.join(spiritDataDir(), CONFIG_FILE_NAME);
+  return spiritConfigFilePath(spiritDataDir());
 }
 
 export function discoverWorkspaceRoot(start = process.cwd()): string {

@@ -3,6 +3,7 @@ import { mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
 
 import { writeJsonAtomic } from "@spiritagent/config/atomic-file";
+import { configFilePath } from "@spiritagent/config/data-paths";
 import {
   isEmptyModelRef,
   SPIRIT_CONFIG_SCHEMA_VERSION,
@@ -34,8 +35,6 @@ import {
 import { ProviderInstanceUnavailableError, ProviderLoopbackUnavailableError } from "./errors.js";
 import { assertSafeInstanceId, type ProviderModelArchiveRecord } from "./profile-archive.js";
 import type { ProviderHostRegistry } from "./registry.js";
-
-const CONFIG_FILE_NAME = "config.json";
 
 const ROLE_REF_KEYS = [
   "activeModel",
@@ -84,7 +83,7 @@ export function allocateInstanceId(
 export async function readExtensionSpiritConfig(
   spiritDataDir: string,
 ): Promise<ExtensionSpiritConfigFile> {
-  const filePath = path.join(spiritDataDir, CONFIG_FILE_NAME);
+  const filePath = configFilePath(spiritDataDir);
   try {
     const raw = JSON.parse(await readFile(filePath, "utf8")) as unknown;
     return validateExtensionProviderConfigShell(raw);
@@ -106,7 +105,7 @@ async function updateExtensionSpiritConfigLocked<T>(
     result: T;
   },
 ): Promise<{ config: ExtensionSpiritConfigFile; result: T }> {
-  const filePath = path.join(spiritDataDir, CONFIG_FILE_NAME);
+  const filePath = configFilePath(spiritDataDir);
   return withSpiritConfigWriteLock(spiritDataDir, async () => {
     const current = await readExtensionSpiritConfig(spiritDataDir);
     const { next, result } = mutate(current);

@@ -33,6 +33,12 @@ export function resolveWorkspaceDataDir(workspaceRoot: string): string {
   return path.join(workspaceRoot, product.workspaceDataFolderName);
 }
 
+export const SPIRIT_CONFIG_FILE_NAME = "config.json";
+
+export function configFilePath(spiritDataDir: string): string {
+  return path.join(spiritDataDir, SPIRIT_CONFIG_FILE_NAME);
+}
+
 export const SESSIONS_DATABASE_FILE_NAME = "sessions.db";
 export const SESSION_FILES_DIR_NAME = "sessions";
 export const SESSION_BLOBS_DIR_NAME = "blobs";

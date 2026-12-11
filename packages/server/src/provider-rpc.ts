@@ -1,5 +1,4 @@
 import { readFile } from "node:fs/promises";
-import path from "node:path";
 
 import { buildSpiritCoreHostPrompt } from "@spiritagent/agent-core";
 import type {
@@ -13,7 +12,12 @@ import {
   CODE_COMPLETION_SCHEMA_NAME,
   validateCodeCompletionOutput,
 } from "@spiritagent/code-completion";
-import { isEmptyModelRef, SPIRIT_CONFIG_SCHEMA_VERSION, type ModelRef } from "@spiritagent/config";
+import {
+  configFilePath,
+  isEmptyModelRef,
+  SPIRIT_CONFIG_SCHEMA_VERSION,
+  type ModelRef,
+} from "@spiritagent/config";
 import { writeJsonAtomic } from "@spiritagent/config/atomic-file";
 import {
   validateExtensionProviderConfigShell,
@@ -67,8 +71,6 @@ import {
   PROVIDER_WORKTREE_GENERATE_NAMES,
 } from "./protocol/methods.js";
 import type { DaemonProviderRuntime } from "./provider-runtime.js";
-
-const CONFIG_FILE_NAME = "config.json";
 
 const WORKTREE_NAMES_JSON_SCHEMA: JsonObject = {
   type: "object",
@@ -248,7 +250,7 @@ function extractRoleRefs(config: ExtensionSpiritConfigFile): {
 async function readExtensionConfigForWrite(
   spiritDataDir: string,
 ): Promise<ExtensionSpiritConfigFile> {
-  const filePath = path.join(spiritDataDir, CONFIG_FILE_NAME);
+  const filePath = configFilePath(spiritDataDir);
   try {
     const raw = JSON.parse(await readFile(filePath, "utf8")) as unknown;
     return validateExtensionProviderConfigShell(raw);
@@ -430,7 +432,7 @@ export async function handleProviderRpc(
         : [];
       const setActiveModel = params["setActiveModel"] as ModelRef | boolean | undefined;
 
-      const filePath = path.join(providerRuntime.spiritDataDir, CONFIG_FILE_NAME);
+      const filePath = configFilePath(providerRuntime.spiritDataDir);
       const { instance, added } = await withSpiritConfigWriteLock(
         providerRuntime.spiritDataDir,
         async () => {
@@ -508,7 +510,7 @@ export async function handleProviderRpc(
         throw new Error("missing model.name");
       }
 
-      const filePath = path.join(providerRuntime.spiritDataDir, CONFIG_FILE_NAME);
+      const filePath = configFilePath(providerRuntime.spiritDataDir);
       const { instance, model } = await withSpiritConfigWriteLock(
         providerRuntime.spiritDataDir,
         async () => {

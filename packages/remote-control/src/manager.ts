@@ -1,7 +1,7 @@
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { readFile, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { createConfigStore, type ConfigStore } from "@spiritagent/config";
+import { configFilePath, createConfigStore, type ConfigStore } from "@spiritagent/config";
 import { writeFileAtomic } from "@spiritagent/config/atomic-file";
 
 import { normalizeRemoteControlConfig } from "./config.js";
@@ -57,7 +57,7 @@ export class RemoteControlManager {
 
   constructor(private readonly options: RemoteControlManagerOptions) {
     this.store = createConfigStore({ dataDir: options.dataDir });
-    this.configPath = join(options.dataDir, "config.json");
+    this.configPath = configFilePath(options.dataDir);
   }
 
   async initialize(): Promise<void> {

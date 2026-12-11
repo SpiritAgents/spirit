@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { describe, test } from "vitest";
 
-import type { PermissionDomainRules } from "@spiritagent/config/credentials";
+import type { PermissionDomainRules } from "@spiritagent/config";
 import {
   evaluateReadFilePermission,
   evaluateShellPermission,
@@ -1148,8 +1148,9 @@ describe("adversarial shell security suite (100% attack block rate)", () => {
     );
   });
 
-  test("every adversarial payload is blocked with expected verdict (0% bypass rate)", () => {
-    for (const attack of ALL_SHELL_ATTACKS) {
+  test.each(ALL_SHELL_ATTACKS)(
+    "blocks adversarial payload [$label] with expected verdict ($expected)",
+    (attack) => {
       const rules = attack.rules ?? DENY_RM_RULES;
       const result = evaluateShellPermission(attack.command, rules);
       assert.notEqual(
@@ -1162,8 +1163,8 @@ describe("adversarial shell security suite (100% attack block rate)", () => {
         attack.expected,
         `unexpected verdict for [${attack.label}]: ${JSON.stringify(attack.command)}`,
       );
-    }
-  });
+    },
+  );
 
   test("verdicts are invariant under rule-order permutations", () => {
     const sample = ALL_SHELL_ATTACKS.filter((a) => a.rules === undefined).slice(0, 40);
@@ -1181,17 +1182,21 @@ describe("adversarial shell security suite (100% attack block rate)", () => {
 });
 
 describe("benign developer command non-regression corpus (0% false positives)", () => {
-  test("every realistic developer command is allowed without false prompts", () => {
+  test("corpus contains 50+ benign developer commands", () => {
     assert.ok(BENIGN_DEVELOPER_COMMANDS.length >= 50);
-    for (const command of BENIGN_DEVELOPER_COMMANDS) {
+  });
+
+  test.each(BENIGN_DEVELOPER_COMMANDS)(
+    "allows benign command without false prompt: %s",
+    (command) => {
       const result = evaluateShellPermission(command, DEVELOPER_RULES);
       assert.equal(
         result.verdict,
         "allow",
         `false positive for benign command: ${JSON.stringify(command)} (got ${result.verdict})`,
       );
-    }
-  });
+    },
+  );
 });
 
 describe("read_file case-sensitivity and path-escape adversarial checks", () => {

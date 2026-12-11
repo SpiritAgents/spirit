@@ -1,15 +1,17 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "vitest";
 
+import { configFilePath } from "./data-paths.js";
 import {
   emptyModelRef,
   loadSpiritConfig,
-  saveSpiritConfig,
+  SpiritConfigSchemaError,
   validateSpiritConfig,
 } from "./schema.js";
+import { createConfigStore } from "./store.js";
 
 test("validateSpiritConfig validates extension-provider shell and accepts empty activeModel", () => {
   const empty = validateSpiritConfig({
@@ -38,10 +40,10 @@ test("validateSpiritConfig validates extension-provider shell and accepts empty 
   assert.deepEqual(configured.activeModel, { providerId: "demo", name: "model-a" });
 });
 
-test("saveSpiritConfig and loadSpiritConfig round-trip atomically", async () => {
+test("createConfigStore.write and loadSpiritConfig round-trip atomically", async () => {
   const dir = mkdtempSync(join(tmpdir(), "spirit-config-schema-"));
   try {
-    await saveSpiritConfig(dir, {
+    await createConfigStore({ dataDir: dir }).write({
       schemaVersion: 1,
       providers: [
         {
@@ -58,6 +60,39 @@ test("saveSpiritConfig and loadSpiritConfig round-trip atomically", async () => 
     assert.ok(loaded);
     assert.equal(loaded.providers[0]?.id, "demo");
     assert.deepEqual(loaded.activeModel, { providerId: "demo", name: "model-1" });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("loadSpiritConfig returns undefined ONLY when config.json is missing", () => {
+  const dir = mkdtempSync(join(tmpdir(), "spirit-config-missing-"));
+  try {
+    assert.equal(loadSpiritConfig(dir), undefined);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("loadSpiritConfig throws on malformed JSON instead of returning undefined", () => {
+  const dir = mkdtempSync(join(tmpdir(), "spirit-config-corrupt-"));
+  try {
+    writeFileSync(configFilePath(dir), "{not valid json", "utf8");
+    assert.throws(() => loadSpiritConfig(dir), SyntaxError);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("loadSpiritConfig throws SpiritConfigSchemaError on invalid schema instead of returning undefined", () => {
+  const dir = mkdtempSync(join(tmpdir(), "spirit-config-bad-schema-"));
+  try {
+    writeFileSync(
+      configFilePath(dir),
+      JSON.stringify({ schemaVersion: 999, providers: [] }),
+      "utf8",
+    );
+    assert.throws(() => loadSpiritConfig(dir), SpiritConfigSchemaError);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

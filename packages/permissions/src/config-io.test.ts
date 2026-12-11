@@ -4,8 +4,11 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "vitest";
 
-import { SPIRIT_CONFIG_SCHEMA_VERSION } from "@spiritagent/config";
-import { configFilePath } from "@spiritagent/config/credentials";
+import {
+  configFilePath,
+  SPIRIT_CONFIG_SCHEMA_VERSION,
+  SpiritConfigSchemaError,
+} from "@spiritagent/config";
 import {
   createPermissionConfigLoader,
   loadPermissionConfig,
@@ -223,6 +226,65 @@ test("savePermissionRule replaces a garbage permission field instead of merging 
     await savePermissionRule(dir, "shell", "ls *", "allow");
     const raw = JSON.parse(await readFile(configFilePath(dir), "utf8")) as Record<string, unknown>;
     assert.deepEqual(raw["permission"], { shell: { "ls *": "allow" } });
+  });
+});
+
+test("savePermissionRule fails cleanly and preserves disk contents when config.json has malformed JSON", async () => {
+  await withTempDir(async (dir) => {
+    const malformed =
+      '{\n  "schemaVersion": 1,\n  "providers": [{ "id": "user-provider" }],\n  "activeModel": { "providerId": "user-provider" }\n';
+    await writeFile(configFilePath(dir), malformed, "utf8");
+
+    await assert.rejects(
+      () => savePermissionRule(dir, "shell", "git status", "allow"),
+      SyntaxError,
+    );
+
+    const onDisk = await readFile(configFilePath(dir), "utf8");
+    assert.equal(onDisk, malformed);
+    assert.deepEqual(await readdir(dir), ["config.json"]);
+  });
+});
+
+test("savePermissionRule fails cleanly and preserves disk contents when config.json fails schema validation", async () => {
+  await withTempDir(async (dir) => {
+    const invalidSchema = `${JSON.stringify(
+      {
+        schemaVersion: 999,
+        providers: [{ id: "user-provider" }],
+        activeModel: { providerId: "user-provider", name: "m" },
+      },
+      null,
+      2,
+    )}\n`;
+    await writeFile(configFilePath(dir), invalidSchema, "utf8");
+
+    await assert.rejects(
+      () => savePermissionRule(dir, "shell", "git status", "allow"),
+      SpiritConfigSchemaError,
+    );
+
+    const onDisk = await readFile(configFilePath(dir), "utf8");
+    assert.equal(onDisk, invalidSchema);
+    assert.deepEqual(await readdir(dir), ["config.json"]);
+  });
+});
+
+test("loadPermissionConfig throws instead of silently returning empty rules when config.json is corrupt", async () => {
+  await withTempDir(async (dir) => {
+    await writeFile(configFilePath(dir), "{ not valid json", "utf8");
+    assert.throws(() => loadPermissionConfig(dir), SyntaxError);
+
+    await writeFile(
+      configFilePath(dir),
+      JSON.stringify({
+        schemaVersion: 999,
+        providers: [],
+        activeModel: { providerId: "", name: "" },
+      }),
+      "utf8",
+    );
+    assert.throws(() => loadPermissionConfig(dir), SpiritConfigSchemaError);
   });
 });
 

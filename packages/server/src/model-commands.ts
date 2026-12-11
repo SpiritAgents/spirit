@@ -1,5 +1,4 @@
 import { readFile } from "node:fs/promises";
-import path from "node:path";
 
 import type { DesktopSnapshot } from "@spiritagent/api/types";
 import { writeJsonAtomic } from "@spiritagent/config/atomic-file";
@@ -16,6 +15,7 @@ import {
 } from "@spiritagent/sessions/host/storage";
 import {
   assertSpiritConfigSchemaVersion,
+  configFilePath,
   SPIRIT_CONFIG_SCHEMA_VERSION,
   validateSpiritConfig,
 } from "@spiritagent/config";
@@ -56,7 +56,7 @@ export async function executeHostModelCommand(
 async function readRawConfigRecord(
   spiritDataDir: string,
 ): Promise<Record<string, unknown> | undefined> {
-  const filePath = path.join(spiritDataDir, "config.json");
+  const filePath = configFilePath(spiritDataDir);
   try {
     const raw = JSON.parse(await readFile(filePath, "utf8")) as unknown;
     return typeof raw === "object" && raw !== null && !Array.isArray(raw)
@@ -93,7 +93,7 @@ async function executeHostModelCommandInScope(
     if (typeof incoming !== "object" || incoming === null || Array.isArray(incoming)) {
       throw new Error("config must be a JSON object");
     }
-    const filePath = path.join(spiritDataDir, "config.json");
+    const filePath = configFilePath(spiritDataDir);
     const saved = await withSpiritConfigWriteLock(spiritDataDir, async () => {
       const current = (await readRawConfigRecord(spiritDataDir)) ?? {
         schemaVersion: SPIRIT_CONFIG_SCHEMA_VERSION,
@@ -150,7 +150,7 @@ async function createInitializedModelContext(
     activeModel: config.activeModel,
   });
   context.updateProviderModel = async (instanceId, updatedModel) => {
-    const filePath = path.join(spiritDataDir, "config.json");
+    const filePath = configFilePath(spiritDataDir);
     await withSpiritConfigWriteLock(spiritDataDir, async () => {
       const current = await readRawConfigRecord(spiritDataDir);
       if (!current || !Array.isArray(current["providers"])) {

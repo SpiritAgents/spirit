@@ -1,14 +1,12 @@
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
 
-import { writeJsonAtomic } from "./atomic-file.js";
+import { configFilePath } from "./data-paths.js";
 import {
   validateExtensionProviderConfigShell,
   type ExtensionSpiritConfigFile,
   type ProviderInstanceConfigEntry,
   type ProviderModelIntentEntry,
 } from "./provider-config.js";
-import { withSpiritConfigWriteLock } from "./write-lock.js";
 
 export const SPIRIT_CONFIG_SCHEMA_VERSION = 1 as const;
 
@@ -134,34 +132,22 @@ export function validateSpiritConfig(raw: unknown): SpiritConfigFile {
   return validateExtensionProviderConfigShell(raw);
 }
 
-const CONFIG_FILE_NAME = "config.json";
-
+/**
+ * Synchronously loads and validates `config.json`.
+ * Returns `undefined` ONLY when the file does not exist (`ENOENT`); parse, schema, and
+ * other filesystem errors throw so callers never mistake a corrupt config for an absent one.
+ */
 export function loadSpiritConfig(spiritDataDir: string): SpiritConfigFile | undefined {
-  const filePath = join(spiritDataDir, CONFIG_FILE_NAME);
-  if (!existsSync(filePath)) {
-    return undefined;
-  }
+  const filePath = configFilePath(spiritDataDir);
+  let rawText: string;
   try {
-    const parsed: unknown = JSON.parse(readFileSync(filePath, "utf8"));
-    return validateSpiritConfig(parsed);
-  } catch {
-    return undefined;
+    rawText = readFileSync(filePath, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return undefined;
+    }
+    throw error;
   }
-}
-
-export async function saveSpiritConfig(
-  spiritDataDir: string,
-  config: SpiritConfigFile,
-): Promise<void> {
-  await withSpiritConfigWriteLock(spiritDataDir, async () => {
-    const latest = loadSpiritConfig(spiritDataDir);
-    const filePath = join(spiritDataDir, CONFIG_FILE_NAME);
-    const payload: SpiritConfigFile = {
-      ...config,
-      ...(latest && "webHost" in latest ? { webHost: latest["webHost"] } : {}),
-      schemaVersion: SPIRIT_CONFIG_SCHEMA_VERSION,
-    };
-    validateSpiritConfig(payload);
-    await writeJsonAtomic(filePath, payload);
-  });
+  const parsed: unknown = JSON.parse(rawText);
+  return validateSpiritConfig(parsed);
 }

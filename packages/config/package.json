@@ -16,6 +16,10 @@
       "types": "./dist/schema.d.ts",
       "default": "./dist/schema.js"
     },
+    "./store": {
+      "types": "./dist/store.d.ts",
+      "default": "./dist/store.js"
+    },
     "./atomic-file": {
       "types": "./dist/atomic-file.d.ts",
       "default": "./dist/atomic-file.js"

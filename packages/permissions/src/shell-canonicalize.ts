@@ -24,8 +24,11 @@
 
 import {
   findArithmeticCommandEnd,
+  findBacktickEnd,
   findDollarParenEnd,
   findMatchingParen,
+  findParameterExpansionEnd,
+  MAX_SHELL_PARSE_DEPTH,
   skipAnsiCQuoted,
 } from "./shell-split.js";
 
@@ -65,9 +68,10 @@ export interface SegmentAnalysis {
   forceNoAllow: boolean;
 }
 
-interface TokenizeResult {
+export interface TokenizeSimpleCommandResult {
   ok: boolean;
   words: ParsedWord[];
+  redirectionTargets: ParsedWord[];
   hasUnsafeOutputRedirection: boolean;
   hasSuspiciousEscape: boolean;
 }
@@ -75,7 +79,6 @@ interface TokenizeResult {
 const SAFE_OUTPUT_TARGETS = new Set(["/dev/null", "/dev/stdout", "/dev/stderr"]);
 const SUDO_SHELL_ENV_ASSIGNMENT_RE = /^[^\s=;&|<>()]+=/u;
 const DIGITS_RE = /^[0-9]+$/u;
-const MAX_UNWRAP_DEPTH = 16;
 
 const SHELL_INTERPRETERS = new Set(["sh", "bash", "zsh", "dash", "ksh", "ash"]);
 const POSIX_SUBSHELL_INTERPRETERS = new Set(["sh", "dash", "ash"]);
@@ -294,7 +297,7 @@ export function analyzeSimpleCommand(
   let isFirstStage = true;
 
   while (cursor < words.length) {
-    if (depth >= MAX_UNWRAP_DEPTH) {
+    if (depth >= MAX_SHELL_PARSE_DEPTH) {
       forceNoAllow = true;
       break;
     }
@@ -1407,8 +1410,9 @@ function extractFindExecTargets(stageWords: readonly ParsedWord[]): {
  * decodes quotes/escapes (including ANSI-C `$'...'`), and detects unsafe output
  * redirections.
  */
-function tokenizeSimpleCommand(segment: string): TokenizeResult {
+export function tokenizeSimpleCommand(segment: string): TokenizeSimpleCommandResult {
   const words: ParsedWord[] = [];
+  const redirectionTargets: ParsedWord[] = [];
   let hasUnsafeOutputRedirection = false;
   let hasSuspiciousEscape = false;
 
@@ -1451,6 +1455,7 @@ function tokenizeSimpleCommand(segment: string): TokenizeResult {
         return {
           ok: false,
           words: [],
+          redirectionTargets: [],
           hasUnsafeOutputRedirection: true,
           hasSuspiciousEscape: true,
         };
@@ -1461,6 +1466,9 @@ function tokenizeSimpleCommand(segment: string): TokenizeResult {
       if (redir.hasSuspiciousEscape) {
         hasSuspiciousEscape = true;
       }
+      if (redir.fileTarget) {
+        redirectionTargets.push(redir.fileTarget);
+      }
       i = redir.nextIndex;
       continue;
     }
@@ -1470,6 +1478,7 @@ function tokenizeSimpleCommand(segment: string): TokenizeResult {
       return {
         ok: false,
         words: [],
+        redirectionTargets: [],
         hasUnsafeOutputRedirection: true,
         hasSuspiciousEscape: true,
       };
@@ -1483,7 +1492,7 @@ function tokenizeSimpleCommand(segment: string): TokenizeResult {
     i = wordResult.nextIndex;
   }
 
-  return { ok: true, words, hasUnsafeOutputRedirection, hasSuspiciousEscape };
+  return { ok: true, words, redirectionTargets, hasUnsafeOutputRedirection, hasSuspiciousEscape };
 }
 
 interface RedirReadResult {
@@ -1491,6 +1500,7 @@ interface RedirReadResult {
   nextIndex: number;
   unsafeOutput: boolean;
   hasSuspiciousEscape: boolean;
+  fileTarget?: ParsedWord;
 }
 
 function tryReadRedirection(segment: string, start: number): RedirReadResult | undefined {
@@ -1566,7 +1576,27 @@ function tryReadRedirection(segment: string, start: number): RedirReadResult | u
   }
 
   const unsafeOutput = isUnsafeOutputRedirection(op, hasFdPrefix, target);
-  return { ok: true, nextIndex: i, unsafeOutput, hasSuspiciousEscape };
+  const fileTarget = isFilePathRedirectionTarget(op, target) ? target : undefined;
+  return {
+    ok: true,
+    nextIndex: i,
+    unsafeOutput,
+    hasSuspiciousEscape,
+    ...(fileTarget ? { fileTarget } : {}),
+  };
+}
+
+function isFilePathRedirectionTarget(op: string, target: ParsedWord | undefined): boolean {
+  if (!target) {
+    return false;
+  }
+  if (op === "<<" || op === "<<-" || op === "<<<" || op === "<&") {
+    return false;
+  }
+  if (op === ">&") {
+    return !(!target.isDynamic && (DIGITS_RE.test(target.value) || target.value === "-"));
+  }
+  return true;
 }
 
 function isUnsafeOutputRedirection(
@@ -1725,13 +1755,13 @@ function readWord(segment: string, start: number): WordReadResult {
         continue;
       }
       if (next === "{") {
-        const param = readParameterExpansion(segment, i, 0);
-        if (!param.ok) {
+        const end = findParameterExpansionEnd(segment, i);
+        if (end === -1) {
           return { ok: false, nextIndex: i, hasSuspiciousEscape: true };
         }
         isDynamic = true;
-        value += segment.slice(i, param.nextIndex);
-        i = param.nextIndex;
+        value += segment.slice(i, end);
+        i = end;
         continue;
       }
       if (next !== undefined && isDollarExpansionChar(next)) {
@@ -1744,7 +1774,7 @@ function readWord(segment: string, start: number): WordReadResult {
 
     // Backtick substitution.
     if (ch === "`") {
-      const end = skipBacktickSpan(segment, i);
+      const end = findBacktickEnd(segment, i);
       if (end === -1) {
         return { ok: false, nextIndex: i, hasSuspiciousEscape: true };
       }
@@ -1816,54 +1846,6 @@ function readWord(segment: string, start: number): WordReadResult {
   };
 }
 
-function readParameterExpansion(
-  segment: string,
-  start: number,
-  depth: number,
-): { ok: boolean; nextIndex: number } {
-  if (depth > MAX_UNWRAP_DEPTH) {
-    return { ok: false, nextIndex: start };
-  }
-  let i = start + 2; // skip `${`
-  while (i < segment.length) {
-    const ch = segment[i]!;
-    if (ch === "}") {
-      return { ok: true, nextIndex: i + 1 };
-    }
-    if (ch === "[" || ch === "\\" || ch === "'" || ch === '"') {
-      return { ok: false, nextIndex: i };
-    }
-    if (ch === "`") {
-      const end = skipBacktickSpan(segment, i);
-      if (end === -1) {
-        return { ok: false, nextIndex: i };
-      }
-      i = end;
-      continue;
-    }
-    if (ch === "$") {
-      if (segment[i + 1] === "(") {
-        const end = findDollarParenEnd(segment, i);
-        if (end === -1) {
-          return { ok: false, nextIndex: i };
-        }
-        i = end;
-        continue;
-      }
-      if (segment[i + 1] === "{") {
-        const inner = readParameterExpansion(segment, i, depth + 1);
-        if (!inner.ok) {
-          return { ok: false, nextIndex: i };
-        }
-        i = inner.nextIndex;
-        continue;
-      }
-    }
-    i += 1;
-  }
-  return { ok: false, nextIndex: i };
-}
-
 function decodeDoubleQuoted(
   segment: string,
   openQuote: number,
@@ -1899,7 +1881,7 @@ function decodeDoubleQuoted(
       return { ok: true, value, isDynamic, nextIndex: i + 1 };
     }
     if (ch === "`") {
-      const end = skipBacktickSpan(segment, i);
+      const end = findBacktickEnd(segment, i);
       if (end === -1) {
         return { ok: false, value: "", isDynamic: true, nextIndex: i };
       }
@@ -1921,13 +1903,13 @@ function decodeDoubleQuoted(
         continue;
       }
       if (next === "{") {
-        const param = readParameterExpansion(segment, i, 0);
-        if (!param.ok) {
+        const end = findParameterExpansionEnd(segment, i);
+        if (end === -1) {
           return { ok: false, value: "", isDynamic: true, nextIndex: i };
         }
         isDynamic = true;
-        value += segment.slice(i, param.nextIndex);
-        i = param.nextIndex;
+        value += segment.slice(i, end);
+        i = end;
         continue;
       }
       if (next !== undefined && isDollarExpansionChar(next)) {
@@ -2084,25 +2066,6 @@ function readHexDigits(str: string, start: number, maxLen: number): string {
     end += 1;
   }
   return str.slice(start, end);
-}
-
-function skipBacktickSpan(segment: string, start: number): number {
-  let i = start + 1;
-  while (i < segment.length) {
-    const ch = segment[i]!;
-    if (ch === "\\") {
-      if (i + 1 >= segment.length) {
-        return -1;
-      }
-      i += 2;
-      continue;
-    }
-    if (ch === "`") {
-      return i + 1;
-    }
-    i += 1;
-  }
-  return -1;
 }
 
 /**

@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
-import { join } from "node:path";
 
 import { writeJsonAtomic } from "./atomic-file.js";
+import { configFilePath } from "./data-paths.js";
 import {
   emptyModelRef,
   SPIRIT_CONFIG_SCHEMA_VERSION,
@@ -26,25 +26,25 @@ export interface ConfigStore {
 }
 
 export function createConfigStore(options: { dataDir: string }): ConfigStore {
-  const path = join(options.dataDir, "config.json");
+  const filePath = configFilePath(options.dataDir);
   const read = async (): Promise<SpiritConfigFile> => {
+    let rawText: string;
     try {
-      const raw = JSON.parse(await readFile(path, "utf8")) as Record<string, unknown>;
-      validateSpiritConfig(raw);
-      return raw as SpiritConfigFile;
+      rawText = await readFile(filePath, "utf8");
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return emptyConfig();
       throw error;
     }
+    return validateSpiritConfig(JSON.parse(rawText));
   };
   const update = async (
     mutate: (current: SpiritConfigFile) => SpiritConfigFile,
   ): Promise<SpiritConfigFile> =>
     withSpiritConfigWriteLock(options.dataDir, async () => {
       const updated = mutate(await read());
-      validateSpiritConfig(updated);
-      await writeJsonAtomic(path, updated);
-      return updated;
+      const validated = validateSpiritConfig(updated);
+      await writeJsonAtomic(filePath, validated);
+      return validated;
     });
   const updateSection = async <T>(
     section: string,
