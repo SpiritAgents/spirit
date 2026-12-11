@@ -15,7 +15,7 @@ import type {
 async function resolveAssetOrUrl(
   assets: ProviderAssetsAccessor,
   input: { asset?: ProviderAssetRef; url?: string; mimeType?: string },
-): Promise<{ data: Uint8Array | URL; mediaType: string }> {
+): Promise<{ data: Uint8Array | URL; mediaType?: string }> {
   if (input.asset) {
     const loaded = await assets.read(input.asset);
     return {
@@ -26,7 +26,7 @@ async function resolveAssetOrUrl(
   if (input.url) {
     return {
       data: new URL(input.url),
-      mediaType: input.mimeType ?? "application/octet-stream",
+      ...(input.mimeType ? { mediaType: input.mimeType } : {}),
     };
   }
   throw new Error("Media part is missing both asset reference and URL.");
@@ -52,7 +52,7 @@ async function convertUserPart(
       return {
         type: "image",
         image: resolved.data,
-        mediaType: resolved.mediaType,
+        ...(resolved.mediaType ? { mediaType: resolved.mediaType } : {}),
       };
     }
     case "audio":
@@ -67,7 +67,7 @@ async function convertUserPart(
       return {
         type: "file",
         data: resolved.data,
-        mediaType: resolved.mediaType,
+        mediaType: resolved.mediaType ?? "application/octet-stream",
         ...(filename ? { filename } : {}),
       };
     }

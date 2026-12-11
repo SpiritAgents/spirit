@@ -623,4 +623,125 @@ describe("amazon-bedrock provider extension", () => {
       },
     ]);
   });
+
+  it("extracts Bedrock reasoning signature providerState and cache token usage via shared stream bridge", async () => {
+    const { baseUrl } = await startServer(async (req, res) => {
+      for await (const chunk of req) {
+        void chunk;
+      }
+      if (req.url?.includes("/converse-stream") && req.method === "POST") {
+        res.writeHead(200, { "content-type": "application/vnd.amazon.eventstream" });
+        const frames = [
+          encodeAwsEventStreamFrame("messageStart", { role: "assistant" }),
+          encodeAwsEventStreamFrame("contentBlockDelta", {
+            contentBlockIndex: 0,
+            delta: { reasoningContent: { text: "Checking state." } },
+          }),
+          encodeAwsEventStreamFrame("contentBlockDelta", {
+            contentBlockIndex: 0,
+            delta: { reasoningContent: { signature: "sig-bedrock-1" } },
+          }),
+          encodeAwsEventStreamFrame("contentBlockStop", { contentBlockIndex: 0 }),
+          encodeAwsEventStreamFrame("contentBlockDelta", {
+            contentBlockIndex: 1,
+            delta: { text: "Done." },
+          }),
+          encodeAwsEventStreamFrame("contentBlockStop", { contentBlockIndex: 1 }),
+          encodeAwsEventStreamFrame("messageStop", { stopReason: "end_turn" }),
+          encodeAwsEventStreamFrame("metadata", {
+            usage: {
+              inputTokens: 100,
+              outputTokens: 25,
+              totalTokens: 125,
+              cacheReadInputTokens: 60,
+              cacheWriteInputTokens: 20,
+            },
+          }),
+        ];
+        res.end(Buffer.concat(frames));
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+
+    const instance = await activate().providers[AMAZON_BEDROCK_PROVIDER_ID].createInstance(
+      createTestContext(
+        { authMode: "bearer", awsRegion: "us-east-1", baseUrl },
+        { bearerToken: "br-token-sig" },
+      ),
+    );
+
+    const events: ProviderStreamEvent[] = [];
+    for await (const event of instance.chat!.streamTurn({
+      purpose: "agent",
+      model: { name: "anthropic.claude-sonnet-4-5-20250929-v1:0", profile: undefined },
+      knobs: { effort: "low" },
+      system: ["Be brief."],
+      messages: [{ role: "user", content: [{ type: "text", text: "Hi" }] }],
+      tools: [],
+      signal: new AbortController().signal,
+    })) {
+      events.push(event);
+    }
+
+    const finish = events.find((e) => e.type === "finish");
+    assert.ok(finish && finish.type === "finish");
+    assert.equal(finish.result.usage.cacheReadTokens, 60);
+    assert.equal(finish.result.usage.cacheWriteTokens, 20);
+    assert.equal(finish.result.usage.outputTokens, 25);
+    assert.deepEqual(finish.result.providerState?.producer, {
+      instanceId: "amazon-bedrock",
+      model: "anthropic.claude-sonnet-4-5-20250929-v1:0",
+    });
+    const reasoningParts = finish.result.providerState?.data.reasoningParts as
+      | Array<{
+          type: string;
+          text: string;
+          providerOptions?: { bedrock?: { signature?: string } };
+        }>
+      | undefined;
+    assert.equal(reasoningParts?.[0]?.text, "Checking state.");
+    assert.equal(reasoningParts?.[0]?.providerOptions?.bedrock?.signature, "sig-bedrock-1");
+  });
+
+  it("classifies AWS capital-Message HTTP 400 stream errors as context-overflow with upstream message", async () => {
+    const { baseUrl } = await startServer(async (req, res) => {
+      for await (const chunk of req) {
+        void chunk;
+      }
+      res.writeHead(400, { "content-type": "application/json" });
+      res.end(
+        JSON.stringify({
+          Message: "Input is too long for requested model.",
+        }),
+      );
+    });
+
+    const instance = await activate().providers[AMAZON_BEDROCK_PROVIDER_ID].createInstance(
+      createTestContext(
+        { authMode: "bearer", awsRegion: "us-east-1", baseUrl },
+        { bearerToken: "br-token-overflow" },
+      ),
+    );
+
+    const events: ProviderStreamEvent[] = [];
+    for await (const event of instance.chat!.streamTurn({
+      purpose: "agent",
+      model: { name: "anthropic.claude-sonnet-4-5-20250929-v1:0", profile: undefined },
+      knobs: {},
+      system: [],
+      messages: [{ role: "user", content: [{ type: "text", text: "Hello" }] }],
+      tools: [],
+      signal: new AbortController().signal,
+    })) {
+      events.push(event);
+    }
+
+    const errorEvent = events.find((e) => e.type === "error");
+    assert.ok(errorEvent && errorEvent.type === "error");
+    assert.equal(errorEvent.error.kind, "context-overflow");
+    assert.equal(errorEvent.error.retryable, false);
+    assert.match(errorEvent.error.message, /Input is too long for requested model/u);
+  });
 });

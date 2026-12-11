@@ -1,4 +1,5 @@
 import { isJsonObject, type JsonObject, type JsonValue } from "@spiritagent/provider";
+import { readNonEmptyString } from "@spiritagent/provider/helpers";
 
 /**
  * Top-level Responses API fields rejected by the stateless streaming-only ChatGPT OAuth Responses
@@ -54,7 +55,7 @@ export function patchStatelessStreamingResponsesBody(
   patched.store = false;
   patched.stream = true;
 
-  const serviceTier = options?.serviceTier?.trim();
+  const serviceTier = readNonEmptyString(options?.serviceTier);
   if (serviceTier) {
     patched.service_tier = serviceTier;
   }

@@ -1,12 +1,10 @@
 /** Google Vertex AI endpoint derivation (no SDK dependencies). */
 
+import { readNonEmptyString, stripTrailingSlashes } from "@spiritagent/provider/helpers";
+
 export const DEFAULT_VERTEX_LOCATION = "us-central1";
 export const DEFAULT_VERTEX_EXPRESS_BASE_URL =
   "https://aiplatform.googleapis.com/v1/publishers/google";
-
-function trimTrailingSlashes(value: string): string {
-  return value.trim().replace(/\/+$/u, "");
-}
 
 export function normalizeVertexLocation(location: string): string {
   return location.trim().toLowerCase();
@@ -37,15 +35,16 @@ export function vertexPublisherModelsListUrl(
   pageToken?: string,
   baseUrlOverride?: string,
 ): string {
-  const base = trimTrailingSlashes(
-    baseUrlOverride?.trim() || vertexApiBaseFromProjectAndLocation(project, location),
+  const base = stripTrailingSlashes(
+    readNonEmptyString(baseUrlOverride) ?? vertexApiBaseFromProjectAndLocation(project, location),
   );
   const url = new URL(
     base.endsWith("/publishers/google") ? `${base}/models` : `${base}/publishers/google/models`,
   );
   url.searchParams.set("pageSize", "100");
-  if (pageToken && pageToken.trim().length > 0) {
-    url.searchParams.set("pageToken", pageToken.trim());
+  const normalizedPageToken = readNonEmptyString(pageToken);
+  if (normalizedPageToken) {
+    url.searchParams.set("pageToken", normalizedPageToken);
   }
   return url.toString();
 }

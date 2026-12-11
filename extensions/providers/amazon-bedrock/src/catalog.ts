@@ -10,6 +10,7 @@ import {
   type ModelCapability,
   type ModelProfile,
 } from "@spiritagent/provider";
+import { asRecord, readFiniteNumber, readNonEmptyString } from "@spiritagent/provider/helpers";
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
 
 import type { BedrockAuthMode } from "./endpoints.js";
@@ -41,20 +42,14 @@ export function parseBedrockFoundationModelSummaries(
       continue;
     }
 
-    const id = summary.modelId!.trim();
-    if (seen.has(id)) {
+    const id = readNonEmptyString(summary.modelId);
+    if (!id || seen.has(id)) {
       continue;
     }
     seen.add(id);
 
-    const displayName =
-      typeof summary.modelName === "string" && summary.modelName.trim().length > 0
-        ? summary.modelName.trim()
-        : id;
-    const description =
-      typeof summary.providerName === "string" && summary.providerName.trim().length > 0
-        ? summary.providerName.trim()
-        : undefined;
+    const displayName = readNonEmptyString(summary.modelName) ?? id;
+    const description = readNonEmptyString(summary.providerName);
     const inputModalities: readonly string[] = summary.inputModalities ?? [];
     const capabilities: ModelCapability[] = ["languageModel"];
     if (inputModalities.includes("IMAGE")) {
@@ -143,10 +138,8 @@ export async function listBedrockFoundationModels(
     if (error instanceof ProviderContractError) {
       throw error;
     }
-    const status =
-      typeof error === "object" && error !== null
-        ? (error as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode
-        : undefined;
+    const metadata = asRecord(asRecord(error)?.$metadata);
+    const status = readFiniteNumber(metadata?.httpStatusCode);
     const isAuth = status === 401 || status === 403;
     throw new ProviderContractError(
       {

@@ -12,6 +12,7 @@ const CONTEXT_OVERFLOW_PATTERNS: readonly RegExp[] = [
   /\breduce\s+the\s+length\s+of\s+the\s+messages\b/i,
   /\bprompt\s+(?:is\s+)?too\s+long\b/i,
   /\binput\s+(?:is\s+)?too\s+long\b/i,
+  /\bexceed(?:s|ed)?\s+(?:the\s+)?(?:model'?s?\s+)?(?:maximum\s+)?(?:context|input\s+tokens?|tokens?)\b/i,
   /\bexceed(?:s|ed)?\s+(?:the\s+)?(?:model'?s?\s+)?maximum\s+number\s+of\s+tokens\b/i,
   /\btoo\s+many\s+(?:input\s+|prompt\s+)?tokens\b/i,
   /\b(?:input|prompt)\s+token(?:s|\s+count)?\b.*\bexceed(?:s|ed)?\b/i,
@@ -63,12 +64,21 @@ function tryParseJsonObject(value: unknown): Record<string, unknown> | undefined
   if (isJsonObject(value)) {
     return value;
   }
+  if (Array.isArray(value) && value.length > 0 && isJsonObject(value[0])) {
+    return value[0];
+  }
   if (typeof value !== "string") {
     return undefined;
   }
   try {
     const parsed: unknown = JSON.parse(value);
-    return isJsonObject(parsed) ? parsed : undefined;
+    if (isJsonObject(parsed)) {
+      return parsed;
+    }
+    if (Array.isArray(parsed) && parsed.length > 0 && isJsonObject(parsed[0])) {
+      return parsed[0];
+    }
+    return undefined;
   } catch {
     return undefined;
   }
@@ -79,13 +89,22 @@ function extractMessageFromBody(body: Record<string, unknown> | undefined): stri
     return undefined;
   }
   const nestedError = body.error;
-  if (isJsonObject(nestedError) && typeof nestedError.message === "string") {
-    const trimmed = nestedError.message.trim();
+  if (isJsonObject(nestedError)) {
+    for (const candidate of [nestedError.message, nestedError.Message]) {
+      if (typeof candidate === "string") {
+        const trimmed = candidate.trim();
+        if (trimmed) return trimmed;
+      }
+    }
+  } else if (typeof nestedError === "string") {
+    const trimmed = nestedError.trim();
     if (trimmed) return trimmed;
   }
-  if (typeof body.message === "string") {
-    const trimmed = body.message.trim();
-    if (trimmed) return trimmed;
+  for (const candidate of [body.message, body.Message]) {
+    if (typeof candidate === "string") {
+      const trimmed = candidate.trim();
+      if (trimmed) return trimmed;
+    }
   }
   return undefined;
 }
@@ -185,7 +204,11 @@ export function classifyPresetError(
 
   const detail = extractDetail(errorObj);
   const body = tryParseJsonObject(errorObj.responseBody) ?? tryParseJsonObject(errorObj.data);
-  const bodyMessage = extractMessageFromBody(body);
+  const plainResponseBody =
+    body === undefined && typeof errorObj.responseBody === "string"
+      ? errorObj.responseBody.trim() || undefined
+      : undefined;
+  const bodyMessage = extractMessageFromBody(body) ?? plainResponseBody;
   const rawMessage =
     typeof errorObj.message === "string" && errorObj.message.trim()
       ? errorObj.message.trim()

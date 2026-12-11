@@ -1,11 +1,16 @@
 import { GoogleAuth } from "google-auth-library";
 
 import {
-  classifyHttpStatus,
   ProviderContractError,
   type ModelCapability,
   type ModelProfile,
 } from "@spiritagent/provider";
+import {
+  asRecord,
+  fetchProviderJson,
+  readNonEmptyString,
+  readPositiveInteger,
+} from "@spiritagent/provider/helpers";
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
 
 import {
@@ -25,28 +30,20 @@ export interface ListVertexCatalogOptions {
   getAccessToken?: () => Promise<string>;
 }
 
-function readOptionalTrimmedString(value: unknown): string | undefined {
-  return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
-}
-
 function vertexModelIdFromPublisherName(name: string): string | undefined {
   const trimmed = name.trim();
   const marker = "/models/";
   const index = trimmed.lastIndexOf(marker);
   if (index >= 0) {
-    const id = trimmed.slice(index + marker.length).trim();
-    return id.length > 0 ? id : undefined;
+    return readNonEmptyString(trimmed.slice(index + marker.length));
   }
-  return trimmed.length > 0 ? trimmed : undefined;
+  return readNonEmptyString(trimmed);
 }
 
 /** Parses a Vertex `publisherModels` list response and enriches entries with model knowledge. */
 export function parseVertexCatalogPayload(body: unknown): ModelProfile[] {
-  if (typeof body !== "object" || body === null) {
-    return [];
-  }
-
-  const publisherModels = (body as { publisherModels?: unknown }).publisherModels;
+  const root = asRecord(body);
+  const publisherModels = root?.publisherModels;
   if (!Array.isArray(publisherModels)) {
     return [];
   }
@@ -54,11 +51,11 @@ export function parseVertexCatalogPayload(body: unknown): ModelProfile[] {
   const seen = new Set<string>();
   const profiles: ModelProfile[] = [];
   for (const entry of publisherModels) {
-    if (typeof entry !== "object" || entry === null) {
+    const record = asRecord(entry);
+    if (!record) {
       continue;
     }
-    const record = entry as Record<string, unknown>;
-    const name = readOptionalTrimmedString(record.name);
+    const name = readNonEmptyString(record.name);
     if (!name) {
       continue;
     }
@@ -69,20 +66,10 @@ export function parseVertexCatalogPayload(body: unknown): ModelProfile[] {
     }
     seen.add(id);
 
-    const displayName = readOptionalTrimmedString(record.displayName);
-    const description = readOptionalTrimmedString(record.description);
-    const contextLength =
-      typeof record.inputTokenLimit === "number" &&
-      Number.isFinite(record.inputTokenLimit) &&
-      record.inputTokenLimit > 0
-        ? Math.floor(record.inputTokenLimit)
-        : undefined;
-    const outputLimit =
-      typeof record.outputTokenLimit === "number" &&
-      Number.isFinite(record.outputTokenLimit) &&
-      record.outputTokenLimit > 0
-        ? Math.floor(record.outputTokenLimit)
-        : undefined;
+    const displayName = readNonEmptyString(record.displayName);
+    const description = readNonEmptyString(record.description);
+    const contextLength = readPositiveInteger(record.inputTokenLimit);
+    const outputLimit = readPositiveInteger(record.outputTokenLimit);
 
     const fallbackCaps: ModelCapability[] = ["languageModel"];
     const known = describeModelFromKnowledge(id, fallbackCaps);
@@ -149,75 +136,6 @@ async function resolveVertexAccessToken(options: {
   }
 }
 
-async function fetchVertexModelsPage(
-  url: string,
-  accessToken: string,
-  fetchFn: typeof globalThis.fetch,
-  signal: AbortSignal,
-): Promise<unknown> {
-  let response: Response;
-  try {
-    response = await fetchFn(url, {
-      method: "GET",
-      headers: {
-        Accept: "application/json",
-        Authorization: `Bearer ${accessToken}`,
-      },
-      signal,
-    });
-  } catch (error) {
-    throw new ProviderContractError(
-      {
-        kind: signal.aborted ? "aborted" : "network",
-        retryable: !signal.aborted,
-        message: `Failed to reach Google Vertex models endpoint: ${error instanceof Error ? error.message : String(error)}`,
-      },
-      { cause: error },
-    );
-  }
-
-  const text = await response.text().catch(() => "");
-  let json: unknown = {};
-  if (text.trim().length > 0) {
-    try {
-      json = JSON.parse(text) as unknown;
-    } catch {
-      throw new ProviderContractError({
-        kind: response.ok ? "unknown" : classifyHttpStatus(response.status).kind,
-        retryable: !response.ok && classifyHttpStatus(response.status).retryable,
-        message: `Failed to list Vertex models (HTTP ${String(response.status)}): invalid JSON response.`,
-        detail: { status: response.status },
-      });
-    }
-  }
-
-  if (!response.ok) {
-    const errObj =
-      typeof json === "object" && json !== null ? (json as Record<string, unknown>) : undefined;
-    const error = errObj?.error;
-    const errMsg =
-      typeof error === "string"
-        ? error
-        : typeof error === "object" &&
-            error !== null &&
-            typeof (error as { message?: unknown }).message === "string"
-          ? (error as { message: string }).message
-          : undefined;
-    const { kind, retryable } = classifyHttpStatus(response.status);
-    throw new ProviderContractError({
-      kind,
-      retryable,
-      message:
-        errMsg && errMsg.trim().length > 0
-          ? `Failed to list Vertex models (HTTP ${String(response.status)}): ${errMsg.trim()}`
-          : `Failed to list Vertex models (HTTP ${String(response.status)}).`,
-      detail: { status: response.status },
-    });
-  }
-
-  return json;
-}
-
 export async function listVertexPublisherModels(
   options: ListVertexCatalogOptions,
 ): Promise<ModelProfile[]> {
@@ -250,13 +168,18 @@ export async function listVertexPublisherModels(
 
   do {
     const url = vertexPublisherModelsListUrl(project, location, pageToken, options.baseUrl);
-    const json = await fetchVertexModelsPage(url, accessToken, options.fetch, options.signal);
+    const json = await fetchProviderJson({
+      fetch: options.fetch,
+      url,
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+      },
+      signal: options.signal,
+      label: "Google Vertex models request",
+    });
     allProfiles.push(...parseVertexCatalogPayload(json));
 
-    pageToken =
-      typeof json === "object" && json !== null && "nextPageToken" in json
-        ? readOptionalTrimmedString((json as { nextPageToken?: unknown }).nextPageToken)
-        : undefined;
+    pageToken = readNonEmptyString(asRecord(json)?.nextPageToken);
   } while (pageToken);
 
   const seen = new Set<string>();

@@ -1,20 +1,11 @@
 import { createOpenAI } from "@ai-sdk/openai";
-import {
-  jsonSchema as aiJsonSchema,
-  Output,
-  streamText,
-  type ModelMessage,
-  type ToolSet,
-} from "ai";
+import type { ToolSet } from "ai";
 
 import {
-  classifyHttpStatus,
-  isJsonObject,
+  isProviderContractError,
   normalizeEffortToken,
   ProviderContractError,
   type EffortToken,
-  type JsonObject,
-  type JsonValue,
   type ModelCapability,
   type ModelProfile,
   type ModelServiceTierProfile,
@@ -23,11 +14,23 @@ import {
   type ProviderInstance,
   type ProviderInstanceContext,
   type ProviderJsonSchemaCapability,
-  type ProviderJsonSchemaRequest,
   type ProviderMessage,
-  type ProviderUsage,
 } from "@spiritagent/provider";
+import {
+  asRecord,
+  fetchProviderJson,
+  readBoolean,
+  readFiniteNumber,
+  readNonEmptyString,
+  readPositiveInteger,
+  readStringArray,
+  stripTrailingSlashes,
+} from "@spiritagent/provider/helpers";
 import { createResponsesPreset } from "@spiritagent/provider/presets/responses";
+import {
+  classifyPresetError,
+  streamAiSdkJsonSchema,
+} from "@spiritagent/provider/presets/stream-bridge";
 
 import {
   createChatGptCredentialManager,
@@ -45,24 +48,13 @@ const CHATGPT_NON_RETRYABLE_CODES: ReadonlySet<string> = new Set([
 ]);
 const RUNTIME_META_PRIME_RETRY_COOLDOWN_MS = 60_000;
 
-function readPositiveInt(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isFinite(value) && value > 0
-    ? Math.floor(value)
-    : undefined;
-}
-
 function readEfforts(value: unknown): EffortToken[] | undefined {
   if (!Array.isArray(value)) {
     return undefined;
   }
   const efforts: EffortToken[] = [];
   for (const item of value) {
-    const raw =
-      typeof item === "string"
-        ? item
-        : item && typeof item === "object"
-          ? (item as { effort?: unknown }).effort
-          : undefined;
+    const raw = typeof item === "string" ? item : asRecord(item)?.effort;
     const token = normalizeEffortToken(raw);
     if (token && token !== "default" && !efforts.includes(token)) {
       efforts.push(token);
@@ -71,23 +63,9 @@ function readEfforts(value: unknown): EffortToken[] | undefined {
   return efforts.length > 0 ? efforts : undefined;
 }
 
-function readLowerStringArray(value: unknown): string[] | undefined {
-  if (!Array.isArray(value)) {
-    return undefined;
-  }
-  const items = value
-    .filter((entry): entry is string => typeof entry === "string" && entry.trim().length > 0)
-    .map((entry) => entry.trim().toLowerCase());
-  return items.length > 0 ? items : undefined;
-}
-
 interface ChatGptModelRuntimeMeta {
   supportsReasoningSummaries: boolean;
   supportsSearchTool: boolean;
-}
-
-function readTrimmedString(value: unknown): string | undefined {
-  return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
 }
 
 function readServiceTiers(value: unknown): ModelServiceTierProfile[] | undefined {
@@ -97,17 +75,17 @@ function readServiceTiers(value: unknown): ModelServiceTierProfile[] | undefined
   const seen = new Set<string>();
   const tiers: ModelServiceTierProfile[] = [];
   for (const raw of value) {
-    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    const item = asRecord(raw);
+    if (!item) {
       continue;
     }
-    const item = raw as Record<string, unknown>;
-    const id = readTrimmedString(item.id);
+    const id = readNonEmptyString(item.id);
     if (!id || seen.has(id)) {
       continue;
     }
     seen.add(id);
-    const displayName = readTrimmedString(item.name);
-    const description = readTrimmedString(item.description);
+    const displayName = readNonEmptyString(item.name);
+    const description = readNonEmptyString(item.description);
     tiers.push({
       id,
       ...(displayName ? { displayName } : {}),
@@ -122,10 +100,10 @@ function parseChatGptCatalogWithMetadata(payload: unknown): {
   runtimeMeta: Map<string, ChatGptModelRuntimeMeta>;
 } {
   const runtimeMeta = new Map<string, ChatGptModelRuntimeMeta>();
-  if (typeof payload !== "object" || payload === null) {
+  const record = asRecord(payload);
+  if (!record) {
     return { profiles: [], runtimeMeta };
   }
-  const record = payload as Record<string, unknown>;
 
   if (!Array.isArray(record.models)) {
     const data = record.data;
@@ -135,8 +113,7 @@ function parseChatGptCatalogWithMetadata(payload: unknown): {
     const seen = new Set<string>();
     const out: ModelProfile[] = [];
     for (const item of data) {
-      if (typeof item !== "object" || item === null) continue;
-      const id = readTrimmedString((item as { id?: unknown }).id);
+      const id = readNonEmptyString(asRecord(item)?.id);
       if (!id || seen.has(id)) continue;
       seen.add(id);
       out.push({ name: id, capabilities: ["languageModel"] });
@@ -152,14 +129,14 @@ function parseChatGptCatalogWithMetadata(payload: unknown): {
   }> = [];
 
   for (const [order, raw] of record.models.entries()) {
-    if (typeof raw !== "object" || raw === null) {
+    const item = asRecord(raw);
+    if (!item) {
       continue;
     }
-    const item = raw as Record<string, unknown>;
     if (item.supported_in_api === false) {
       continue;
     }
-    const slug = readTrimmedString(item.slug) ?? readTrimmedString(item.id);
+    const slug = readNonEmptyString(item.slug) ?? readNonEmptyString(item.id);
     if (!slug) {
       continue;
     }
@@ -184,10 +161,10 @@ function parseChatGptCatalogWithMetadata(payload: unknown): {
     }
     seen.add(slug);
 
-    const displayName = readTrimmedString(item.display_name);
-    const description = readTrimmedString(item.description);
-    const contextLength = readPositiveInt(item.context_window);
-    const inputModalities = readLowerStringArray(item.input_modalities);
+    const displayName = readNonEmptyString(item.display_name);
+    const description = readNonEmptyString(item.description);
+    const contextLength = readPositiveInteger(item.context_window);
+    const inputModalities = readStringArray(item.input_modalities, { lowercase: true });
     const supportedEfforts = readEfforts(item.supported_reasoning_levels);
     const parsedDefaultEffort = normalizeEffortToken(item.default_reasoning_level);
     const defaultEffort =
@@ -196,7 +173,7 @@ function parseChatGptCatalogWithMetadata(payload: unknown): {
       supportedEfforts?.includes(parsedDefaultEffort)
         ? parsedDefaultEffort
         : undefined;
-    const applyPatch = readTrimmedString(item.apply_patch_tool_type) !== undefined;
+    const applyPatch = readNonEmptyString(item.apply_patch_tool_type) !== undefined;
     const serviceTiers = readServiceTiers(item.service_tiers);
 
     const capabilities: ModelCapability[] = ["languageModel"];
@@ -210,10 +187,7 @@ function parseChatGptCatalogWithMetadata(payload: unknown): {
       capabilities.push("video");
     }
 
-    const priority =
-      typeof item.priority === "number" && Number.isFinite(item.priority)
-        ? item.priority
-        : undefined;
+    const priority = readFiniteNumber(item.priority);
 
     const profile: ModelProfile = {
       name: slug,
@@ -301,179 +275,34 @@ function createAuthRetryFetch(
   }) as typeof globalThis.fetch;
 }
 
-function toJsonValue(value: unknown): JsonValue {
-  if (
-    value === null ||
-    typeof value === "string" ||
-    typeof value === "number" ||
-    typeof value === "boolean"
-  ) {
-    return value;
-  }
-  if (Array.isArray(value)) {
-    return value.map((item) => toJsonValue(item));
-  }
-  if (typeof value === "object") {
-    const out: JsonObject = {};
-    for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
-      if (entry !== undefined) {
-        out[key] = toJsonValue(entry);
-      }
-    }
-    return out;
-  }
-  return String(value);
-}
-
-function normalizeUsage(usage: unknown): ProviderUsage {
-  if (typeof usage !== "object" || usage === null) {
-    return { inputTokens: 0, outputTokens: 0 };
-  }
-  const rec = usage as Record<string, unknown>;
-  const inputTokens =
-    typeof rec.inputTokens === "number" && Number.isFinite(rec.inputTokens) ? rec.inputTokens : 0;
-  const outputTokens =
-    typeof rec.outputTokens === "number" && Number.isFinite(rec.outputTokens)
-      ? rec.outputTokens
-      : 0;
-  const inputDetails = isJsonObject(rec.inputTokenDetails as JsonValue | undefined)
-    ? (rec.inputTokenDetails as Record<string, unknown>)
-    : undefined;
-  const outputDetails = isJsonObject(rec.outputTokenDetails as JsonValue | undefined)
-    ? (rec.outputTokenDetails as Record<string, unknown>)
-    : undefined;
-  const reasoningTokens =
-    typeof outputDetails?.reasoningTokens === "number" ? outputDetails.reasoningTokens : undefined;
-  const cacheReadTokens =
-    typeof inputDetails?.cacheReadTokens === "number" ? inputDetails.cacheReadTokens : undefined;
-  const cacheWriteTokens =
-    typeof inputDetails?.cacheWriteTokens === "number" ? inputDetails.cacheWriteTokens : undefined;
-  return {
-    inputTokens,
-    outputTokens,
-    ...(reasoningTokens !== undefined ? { reasoningTokens } : {}),
-    ...(cacheReadTokens !== undefined ? { cacheReadTokens } : {}),
-    ...(cacheWriteTokens !== undefined ? { cacheWriteTokens } : {}),
-  };
-}
-
-async function buildJsonSchemaMessages(
-  ctx: ProviderInstanceContext,
-  request: ProviderJsonSchemaRequest,
-): Promise<ModelMessage[]> {
-  const out: ModelMessage[] = [];
-  const systemText = (request.system ?? [])
-    .map((section) => section.trim())
-    .filter((section) => section.length > 0)
-    .join("\n\n");
-  if (systemText.length > 0) {
-    out.push({ role: "system", content: systemText });
-  }
-
-  for (const msg of request.messages as readonly ProviderMessage[]) {
-    if (msg.role === "system") {
-      if (msg.content.trim().length > 0) {
-        out.push({ role: "system", content: msg.content });
-      }
-      continue;
-    }
-    if (msg.role === "user") {
-      const parts = await Promise.all(
-        msg.content.map(async (part) => {
-          if (part.type === "text") {
-            return { type: "text" as const, text: part.text };
-          }
-          if (part.type === "image") {
-            if (part.asset) {
-              const loaded = await ctx.assets.read(part.asset);
-              return {
-                type: "image" as const,
-                image: loaded.bytes,
-                mediaType: part.mimeType ?? loaded.mimeType,
-              };
-            }
-            if (part.url) {
-              return {
-                type: "image" as const,
-                image: new URL(part.url),
-                ...(part.mimeType ? { mediaType: part.mimeType } : {}),
-              };
-            }
-          }
-          if (part.asset) {
-            const loaded = await ctx.assets.read(part.asset);
-            return {
-              type: "file" as const,
-              data: loaded.bytes,
-              mediaType: part.mimeType ?? loaded.mimeType,
-            };
-          }
-          return { type: "text" as const, text: "" };
-        }),
-      );
-      out.push({
-        role: "user",
-        content: parts.length > 0 ? parts : [{ type: "text", text: "" }],
-      });
+/**
+ * Structured-output requests send no `tools` array, so strip `tool` turns and non-text assistant
+ * parts (`tool-call`, `reasoning`, `provider-tool`) that the ChatGPT Responses endpoint rejects.
+ */
+function sanitizeChatGptJsonSchemaMessages(
+  messages: readonly ProviderMessage[],
+): ProviderMessage[] {
+  const out: ProviderMessage[] = [];
+  for (const msg of messages) {
+    if (msg.role === "tool") {
       continue;
     }
     if (msg.role === "assistant") {
-      const text = msg.content
-        .filter((part): part is Extract<typeof part, { type: "text" }> => part.type === "text")
-        .map((part) => part.text)
-        .join("");
-      out.push({ role: "assistant", content: text });
+      out.push({
+        role: "assistant",
+        content: msg.content.filter((part) => part.type === "text"),
+      });
+      continue;
     }
+    out.push(msg);
   }
   return out;
 }
 
-function classifyStreamingJsonSchemaError(error: unknown, aborted: boolean): ProviderContractError {
-  if (error instanceof ProviderContractError) {
-    return error;
-  }
-  if (aborted) {
-    return new ProviderContractError(
-      {
-        kind: "aborted",
-        retryable: false,
-        message: error instanceof Error && error.message ? error.message : "Request aborted.",
-      },
-      { cause: error },
-    );
-  }
-  const status =
-    typeof error === "object" && error !== null && "statusCode" in error
-      ? Number((error as { statusCode?: unknown }).statusCode)
-      : undefined;
-  const message = error instanceof Error ? error.message : String(error);
-  if (typeof status === "number" && Number.isFinite(status) && status >= 400) {
-    const { kind, retryable } = classifyHttpStatus(status);
-    return new ProviderContractError(
-      {
-        kind,
-        retryable,
-        message,
-        detail: { status },
-      },
-      { cause: error },
-    );
-  }
-  return new ProviderContractError(
-    {
-      kind: "unknown",
-      retryable: false,
-      message,
-    },
-    { cause: error },
-  );
-}
-
 function createChatGptInstance(ctx: ProviderInstanceContext): ProviderInstance {
   const endpoints = resolveChatGptOAuthEndpoints();
-  const baseUrl = endpoints.resource.replace(/\/+$/u, "");
-  const webSearchEnabled =
-    typeof ctx.config.webSearchEnabled === "boolean" ? ctx.config.webSearchEnabled : true;
+  const baseUrl = stripTrailingSlashes(endpoints.resource);
+  const webSearchEnabled = readBoolean(ctx.config.webSearchEnabled) ?? true;
 
   const credentialManager = createChatGptCredentialManager({
     instanceId: ctx.instanceId,
@@ -550,97 +379,75 @@ function createChatGptInstance(ctx: ProviderInstanceContext): ProviderInstance {
   });
 
   // The ChatGPT OAuth Responses endpoint is strictly streaming-only and rejects `max_output_tokens`,
-  // so structured JSON generation runs via `streamText(..., { output: Output.object(...) })`
-  // omitting `maxOutputTokens`.
+  // so structured JSON generation runs via the shared streaming JSON-Schema bridge omitting `maxOutputTokens`.
   const streamingJsonSchema: ProviderJsonSchemaCapability = {
     async generate(request) {
+      let apiKey: string;
       try {
-        const apiKey = await credentialManager.getAccessToken();
-        const client = createOpenAI({
-          baseURL: baseUrl,
-          apiKey,
-          fetch: createStatelessStreamingResponsesFetch(
-            authRetryFetch,
-            request.knobs?.serviceTier !== undefined
-              ? { serviceTier: request.knobs.serviceTier }
-              : undefined,
-          ),
-        });
-        const messages = await buildJsonSchemaMessages(ctx, request);
-        const openaiOpts: Record<string, unknown> = {
-          store: false,
-          systemMessageMode: "developer",
-          // Structured JSON calls never surface reasoning summaries; passing null (not undefined)
-          // prevents @ai-sdk/openai from defaulting reasoning.summary to "detailed".
-          reasoningSummary: null,
-        };
-        if (request.purpose === "code-completion") {
-          if (request.model.profile?.effort?.values?.includes("none") === true) {
-            openaiOpts.reasoningEffort = "none";
-          }
-        } else if (request.knobs?.effort !== undefined) {
-          openaiOpts.reasoningEffort = request.knobs.effort;
-        }
-
-        const streamed = streamText({
-          model: client.responses(request.model.name),
-          messages,
-          allowSystemInMessages: true,
-          output: Output.object({
-            name: request.schemaName,
-            schema: aiJsonSchema(request.schema as Parameters<typeof aiJsonSchema>[0]),
-          }),
-          providerOptions: {
-            openai: openaiOpts,
-          } as NonNullable<Parameters<typeof streamText>[0]["providerOptions"]>,
-          abortSignal: request.signal,
-        });
-
-        const [output, usage] = await Promise.all([streamed.output, streamed.usage]);
-        return {
-          value: toJsonValue(output),
-          usage: normalizeUsage(usage),
-        };
+        apiKey = await credentialManager.getAccessToken();
       } catch (error) {
-        throw classifyStreamingJsonSchemaError(error, request.signal.aborted);
+        if (isProviderContractError(error)) {
+          throw error;
+        }
+        throw new ProviderContractError(
+          classifyPresetError(error, {
+            nonRetryableCodes: CHATGPT_NON_RETRYABLE_CODES,
+            aborted: request.signal.aborted,
+          }),
+          { cause: error },
+        );
       }
+
+      const client = createOpenAI({
+        baseURL: baseUrl,
+        apiKey,
+        fetch: createStatelessStreamingResponsesFetch(
+          authRetryFetch,
+          request.knobs?.serviceTier !== undefined
+            ? { serviceTier: request.knobs.serviceTier }
+            : undefined,
+        ),
+      });
+      const openaiOpts: Record<string, unknown> = {
+        store: false,
+        systemMessageMode: "developer",
+        // Structured JSON calls never surface reasoning summaries; passing null (not undefined)
+        // prevents @ai-sdk/openai from defaulting reasoning.summary to "detailed".
+        reasoningSummary: null,
+      };
+      if (request.purpose === "code-completion") {
+        if (request.model.profile?.effort?.values?.includes("none") === true) {
+          openaiOpts.reasoningEffort = "none";
+        }
+      } else if (request.knobs?.effort !== undefined) {
+        openaiOpts.reasoningEffort = request.knobs.effort;
+      }
+
+      return streamAiSdkJsonSchema({
+        ctx,
+        request: {
+          ...request,
+          messages: sanitizeChatGptJsonSchemaMessages(request.messages),
+        },
+        model: client.responses(request.model.name),
+        omitMaxOutputTokens: true,
+        providerOptions: { openai: openaiOpts },
+        nonRetryableCodes: CHATGPT_NON_RETRYABLE_CODES,
+      });
     },
   };
 
   async function fetchModelsPayload(signal: AbortSignal): Promise<unknown> {
     const token = await credentialManager.getAccessToken();
-    let response: Response;
-    try {
-      response = await authRetryFetch(`${baseUrl}/models`, {
-        method: "GET",
-        headers: {
-          Accept: "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        signal,
-      });
-    } catch (error) {
-      throw new ProviderContractError(
-        {
-          kind: signal.aborted ? "aborted" : "network",
-          retryable: !signal.aborted,
-          message: `Failed to reach ChatGPT models endpoint: ${error instanceof Error ? error.message : String(error)}`,
-        },
-        { cause: error },
-      );
-    }
-
-    if (!response.ok) {
-      const body = await response.text().catch(() => "");
-      const { kind, retryable } = classifyHttpStatus(response.status);
-      throw new ProviderContractError({
-        kind,
-        retryable,
-        message: body.trim() || `ChatGPT models request failed with HTTP ${response.status}.`,
-        detail: { status: response.status },
-      });
-    }
-    return response.json();
+    return fetchProviderJson({
+      fetch: authRetryFetch,
+      url: `${baseUrl}/models`,
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+      signal,
+      label: "ChatGPT models request",
+    });
   }
 
   async function fetchAndRecordCatalog(signal: AbortSignal): Promise<ModelProfile[]> {

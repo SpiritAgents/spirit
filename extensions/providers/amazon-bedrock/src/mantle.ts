@@ -2,6 +2,11 @@ import { createHash, createHmac } from "node:crypto";
 import { fromIni } from "@aws-sdk/credential-providers";
 
 import { ProviderContractError, type ProviderInstanceContext } from "@spiritagent/provider";
+import {
+  readNonEmptyString,
+  requireCredential,
+  stripTrailingSlashes,
+} from "@spiritagent/provider/helpers";
 
 import { normalizeAwsRegion, type BedrockAuthMode } from "./endpoints.js";
 
@@ -25,7 +30,8 @@ export function bedrockMantleApiBaseFromRegion(region: string): string {
  * (such as a local proxy or test server) is configured, appends `/openai/v1` unless already present.
  */
 export function resolveBedrockMantleBaseUrl(region: string, configuredBaseUrl?: string): string {
-  const trimmed = configuredBaseUrl?.trim().replace(/\/+$/u, "");
+  const raw = readNonEmptyString(configuredBaseUrl);
+  const trimmed = raw ? stripTrailingSlashes(raw) : undefined;
   if (!trimmed) {
     return bedrockMantleApiBaseFromRegion(region);
   }
@@ -144,15 +150,11 @@ export function createBedrockMantleTokenResolver(
 
   return async () => {
     if (options.authMode === "bearer") {
-      const bearerToken = (await ctx.credentials.get("bearerToken"))?.trim();
-      if (!bearerToken) {
-        throw new ProviderContractError({
-          kind: "auth",
-          retryable: false,
-          message: "Amazon Bedrock Bearer token is not configured.",
-        });
-      }
-      return bearerToken;
+      return requireCredential(
+        ctx,
+        "bearerToken",
+        "Amazon Bedrock Bearer token is not configured.",
+      );
     }
 
     let accessKeyId: string | undefined;

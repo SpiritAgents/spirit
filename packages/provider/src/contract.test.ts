@@ -317,4 +317,52 @@ describe("@spiritagent/provider contract helpers", () => {
     expect(overflowRetry.kind).toBe("context-overflow");
     expect(overflowRetry.retryable).toBe(false);
   });
+
+  it("extracts array-wrapped JSON, capital-Message, and plain-text responseBody payloads", () => {
+    const arrayWrapped = classifyPresetError({
+      statusCode: 400,
+      message: "Bad Request",
+      responseBody: JSON.stringify([
+        {
+          error: {
+            code: 400,
+            message:
+              "The input token count (2000000) exceeds the maximum number of tokens allowed.",
+          },
+        },
+      ]),
+    });
+    expect(arrayWrapped.kind).toBe("context-overflow");
+    expect(arrayWrapped.retryable).toBe(false);
+    expect(arrayWrapped.message).toContain("exceeds the maximum number of tokens allowed");
+
+    const capitalMessage = classifyPresetError({
+      statusCode: 400,
+      message: "Bad Request",
+      responseBody: JSON.stringify({
+        Message: "Input is too long for requested model.",
+      }),
+    });
+    expect(capitalMessage.kind).toBe("context-overflow");
+    expect(capitalMessage.retryable).toBe(false);
+    expect(capitalMessage.message).toContain("Input is too long for requested model.");
+
+    const plainText = classifyPresetError({
+      statusCode: 400,
+      message: "Bad Request",
+      responseBody: "prompt is too long: 150000 tokens",
+    });
+    expect(plainText.kind).toBe("context-overflow");
+    expect(plainText.retryable).toBe(false);
+    expect(plainText.message).toContain("prompt is too long: 150000 tokens");
+
+    expect(
+      classifyPresetError(
+        new Error("ValidationException: Input exceeds the model's maximum token limit."),
+      ).kind,
+    ).toBe("context-overflow");
+    expect(classifyPresetError(new Error("Prompt exceeds the context.")).kind).toBe(
+      "context-overflow",
+    );
+  });
 });

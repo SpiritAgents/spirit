@@ -18,6 +18,12 @@ import {
   type ProviderAuthorizationContext,
   type ProviderCredentialsAccessor,
 } from "@spiritagent/provider";
+import {
+  asRecord,
+  readBoolean,
+  readNonEmptyString,
+  stripTrailingSlashes,
+} from "@spiritagent/provider/helpers";
 
 export const CHATGPT_OAUTH_ISSUER = "https://auth.openai.com";
 export const CHATGPT_OAUTH_AUTHORIZATION_URL = "https://auth.openai.com/api/accounts/authorize";
@@ -451,22 +457,18 @@ function readTokenEndpointError(
   payload: unknown,
   status: number,
 ): { code?: string; message: string } {
-  if (payload && typeof payload === "object") {
-    const record = payload as Record<string, unknown>;
-    const nested =
-      record.error && typeof record.error === "object"
-        ? (record.error as Record<string, unknown>)
-        : undefined;
+  const record = asRecord(payload);
+  if (record) {
+    const nested = asRecord(record.error);
     const code =
-      (typeof nested?.code === "string" && nested.code.trim()) ||
-      (typeof record.error === "string" && record.error.trim()) ||
-      (typeof record.code === "string" && record.code.trim()) ||
-      undefined;
+      readNonEmptyString(nested?.code) ??
+      readNonEmptyString(record.error) ??
+      readNonEmptyString(record.code);
     const message =
-      (typeof nested?.message === "string" && nested.message.trim()) ||
-      (typeof record.error_description === "string" && record.error_description.trim()) ||
-      (typeof record.message === "string" && record.message.trim()) ||
-      code ||
+      readNonEmptyString(nested?.message) ??
+      readNonEmptyString(record.error_description) ??
+      readNonEmptyString(record.message) ??
+      code ??
       `ChatGPT token request failed (HTTP ${status}).`;
     return { ...(code ? { code } : {}), message };
   }
@@ -669,10 +671,7 @@ function verifyJwtSignatureWithJwk(
 
 function decodeBase64UrlJson(segment: string): Record<string, unknown> | undefined {
   try {
-    const parsed = JSON.parse(Buffer.from(segment, "base64url").toString("utf8")) as unknown;
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-      ? (parsed as Record<string, unknown>)
-      : undefined;
+    return asRecord(JSON.parse(Buffer.from(segment, "base64url").toString("utf8")));
   } catch {
     return undefined;
   }
@@ -744,8 +743,8 @@ export async function verifyChatGptIdToken(input: {
     });
   }
 
-  const issuer = typeof claims.iss === "string" ? claims.iss.replace(/\/+$/u, "") : "";
-  const expectedIssuer = endpoints.issuer.replace(/\/+$/u, "");
+  const issuer = typeof claims.iss === "string" ? stripTrailingSlashes(claims.iss) : "";
+  const expectedIssuer = stripTrailingSlashes(endpoints.issuer);
   if (issuer !== expectedIssuer) {
     throw new ChatGptOAuthError("ChatGPT ID token issuer mismatch.", { code: "invalid_id_token" });
   }
@@ -774,21 +773,13 @@ export async function verifyChatGptIdToken(input: {
     });
   }
 
-  const email =
-    typeof claims.email === "string" && claims.email.trim() ? claims.email.trim() : undefined;
-  const emailVerified =
-    typeof claims.email_verified === "boolean" ? claims.email_verified : undefined;
-  const name =
-    typeof claims.name === "string" && claims.name.trim() ? claims.name.trim() : undefined;
-  const authClaim =
-    claims["https://api.openai.com/auth"] &&
-    typeof claims["https://api.openai.com/auth"] === "object"
-      ? (claims["https://api.openai.com/auth"] as Record<string, unknown>)
-      : undefined;
+  const email = readNonEmptyString(claims.email);
+  const emailVerified = readBoolean(claims.email_verified);
+  const name = readNonEmptyString(claims.name);
+  const authClaim = asRecord(claims["https://api.openai.com/auth"]);
   const workspaceId =
-    (typeof authClaim?.chatgpt_account_id === "string" && authClaim.chatgpt_account_id.trim()) ||
-    (typeof claims.chatgpt_account_id === "string" && claims.chatgpt_account_id.trim()) ||
-    undefined;
+    readNonEmptyString(authClaim?.chatgpt_account_id) ??
+    readNonEmptyString(claims.chatgpt_account_id);
 
   return {
     subject,
@@ -878,50 +869,41 @@ export function parseStoredChatGptCredentials(
     return undefined;
   }
   try {
-    const parsed = JSON.parse(raw) as unknown;
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    const record = asRecord(JSON.parse(raw));
+    if (!record) {
       return undefined;
     }
-    const record = parsed as Record<string, unknown>;
     if (
-      typeof record.clientId !== "string" ||
-      !record.clientId.trim() ||
-      typeof record.extAgentHostId !== "string" ||
-      !record.extAgentHostId.trim() ||
-      typeof record.accessToken !== "string" ||
-      !record.accessToken.trim() ||
-      typeof record.refreshToken !== "string" ||
-      !record.refreshToken.trim() ||
+      !readNonEmptyString(record.clientId) ||
+      !readNonEmptyString(record.extAgentHostId) ||
+      !readNonEmptyString(record.accessToken) ||
+      !readNonEmptyString(record.refreshToken) ||
       !isPositiveFiniteNumber(record.accessTokenExpiresAt) ||
       !isPositiveFiniteNumber(record.refreshTokenExpiresAt) ||
-      typeof record.subject !== "string" ||
-      !record.subject.trim()
+      !readNonEmptyString(record.subject)
     ) {
       return undefined;
     }
     const scopes = Array.isArray(record.scopes)
       ? record.scopes.filter((item): item is string => typeof item === "string")
       : [];
+    const idToken = readNonEmptyString(record.idToken);
+    const email = readNonEmptyString(record.email);
+    const workspaceId = readNonEmptyString(record.workspaceId);
     return {
-      clientId: record.clientId,
-      extAgentHostId: record.extAgentHostId,
-      accessToken: record.accessToken,
-      refreshToken: record.refreshToken,
+      clientId: record.clientId as string,
+      extAgentHostId: record.extAgentHostId as string,
+      accessToken: record.accessToken as string,
+      refreshToken: record.refreshToken as string,
       accessTokenExpiresAt: record.accessTokenExpiresAt,
       refreshTokenExpiresAt: record.refreshTokenExpiresAt,
       ...(isPositiveFiniteNumber(record.earliestRefreshAt)
         ? { earliestRefreshAt: record.earliestRefreshAt }
         : {}),
-      ...(typeof record.idToken === "string" && record.idToken.trim()
-        ? { idToken: record.idToken.trim() }
-        : {}),
-      subject: record.subject,
-      ...(typeof record.email === "string" && record.email.trim()
-        ? { email: record.email.trim() }
-        : {}),
-      ...(typeof record.workspaceId === "string" && record.workspaceId.trim()
-        ? { workspaceId: record.workspaceId.trim() }
-        : {}),
+      ...(idToken ? { idToken } : {}),
+      subject: record.subject as string,
+      ...(email ? { email } : {}),
+      ...(workspaceId ? { workspaceId } : {}),
       scopes,
       savedAt: isPositiveFiniteNumber(record.savedAt) ? record.savedAt : Date.now(),
     };

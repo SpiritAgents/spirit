@@ -239,4 +239,32 @@ describe("@spiritagent/provider/presets/stream-bridge", () => {
     expect(jsonResult.value).toEqual({ ok: true });
     expect(capturedJsonCall?.maxOutputTokens).toBeUndefined();
   });
+
+  it("omits mediaType for URL image parts without mimeType while keeping octet-stream fallback for URL video parts", async () => {
+    const ctx = createTestContext();
+    const converted = await providerMessagesToAiSdkMessages({
+      messages: [
+        {
+          role: "user",
+          content: [
+            { type: "image", url: "https://example.com/photo.png" },
+            { type: "video", url: "https://example.com/clip.mp4" },
+          ],
+        },
+      ],
+      assets: ctx.assets,
+    });
+
+    const userContent = (converted[0] as { content: Array<Record<string, unknown>> }).content;
+    expect(userContent[0]).toEqual({
+      type: "image",
+      image: new URL("https://example.com/photo.png"),
+    });
+    expect("mediaType" in (userContent[0] ?? {})).toBe(false);
+    expect(userContent[1]).toEqual({
+      type: "file",
+      data: new URL("https://example.com/clip.mp4"),
+      mediaType: "application/octet-stream",
+    });
+  });
 });
