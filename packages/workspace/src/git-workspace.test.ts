@@ -7,15 +7,18 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 
 import {
+  checkoutWorkspaceGitBranch,
+  mergeWorktreeBranchToMain,
+  pushWorkspaceGitBranch,
+} from "./git.js";
+import { GitCommandError, runGit as runGitRunner } from "./git-runner.js";
+import {
   addGitWorktree,
   buildWorktreeRootPath,
-  checkoutGitBranch,
   isGitCheckoutBlockedError,
-  listGitBranches,
   listGitWorktrees,
-  mergeSpiritBranchToMain,
-  parseGitShortBranchLine,
-  pushGitBranch,
+  parseGitCommonDirContent,
+  parseGitDirFileContent,
   readGitWorkingTreeChanges,
   readGitWorkspaceSnapshot,
   readWorktreeContext,
@@ -30,7 +33,7 @@ async function runGit(cwd: string, args: string[]): Promise<void> {
   await execFileAsync("git", args, { cwd, windowsHide: true });
 }
 
-test("listGitBranches and checkoutGitBranch work in a temp repository", async () => {
+test("readGitWorkspaceSnapshot and checkoutWorkspaceGitBranch work in a temp repository", async () => {
   const repoRoot = await mkdtemp(join(tmpdir(), "spirit-domain-git-"));
 
   try {
@@ -52,16 +55,12 @@ test("listGitBranches and checkoutGitBranch work in a temp repository", async ()
     await runGit(repoRoot, ["branch", "feature-a"]);
     await runGit(repoRoot, ["checkout", "-b", "feature-b"]);
 
-    const branches = await listGitBranches(repoRoot);
-    assert.deepEqual(branches, ["feature-b", "feature-a", defaultBranch]);
-
     const snapshotBefore = await readGitWorkspaceSnapshot(repoRoot);
     assert.equal(snapshotBefore.isRepository, true);
     assert.equal(snapshotBefore.branch, "feature-b");
-    assert.deepEqual(snapshotBefore.branches, branches);
+    assert.deepEqual(snapshotBefore.branches, ["feature-b", "feature-a", defaultBranch]);
 
-    await checkoutGitBranch(repoRoot, "feature-a");
-    const snapshotAfter = await readGitWorkspaceSnapshot(repoRoot);
+    const snapshotAfter = await checkoutWorkspaceGitBranch(repoRoot, "feature-a");
     assert.equal(snapshotAfter.branch, "feature-a");
     assert.equal(snapshotAfter.branches[0], "feature-a");
   } finally {
@@ -69,7 +68,7 @@ test("listGitBranches and checkoutGitBranch work in a temp repository", async ()
   }
 });
 
-test("checkoutGitBranch throws GitCheckoutBlockedError when local changes block checkout", async () => {
+test("checkoutWorkspaceGitBranch throws GitCheckoutBlockedError when local changes block checkout", async () => {
   const repoRoot = await mkdtemp(join(tmpdir(), "spirit-domain-git-blocked-"));
 
   try {
@@ -96,12 +95,13 @@ test("checkoutGitBranch throws GitCheckoutBlockedError when local changes block 
     await writeFile(join(repoRoot, "README.md"), "v1-local\n");
 
     await assert.rejects(
-      () => checkoutGitBranch(repoRoot, "other"),
+      () => checkoutWorkspaceGitBranch(repoRoot, "other"),
       (error: unknown) => isGitCheckoutBlockedError(error),
     );
 
-    await checkoutGitBranch(repoRoot, "other", { discardLocalChanges: true });
-    const snapshot = await readGitWorkspaceSnapshot(repoRoot);
+    const snapshot = await checkoutWorkspaceGitBranch(repoRoot, "other", {
+      discardLocalChanges: true,
+    });
     assert.equal(snapshot.branch, "other");
     const readme = await readFile(join(repoRoot, "README.md"), "utf8");
     assert.equal(readme.replace(/\r\n/g, "\n"), "v2\n");
@@ -110,23 +110,36 @@ test("checkoutGitBranch throws GitCheckoutBlockedError when local changes block 
   }
 });
 
-test("parseGitShortBranchLine parses upstream and ahead/behind counts", () => {
-  assert.deepEqual(parseGitShortBranchLine("## main...origin/main [ahead 2, behind 1]"), {
-    localBranch: "main",
-    upstreamRemote: "origin",
-    upstreamBranch: "main",
-    aheadCount: 2,
-    behindCount: 1,
-  });
-  assert.deepEqual(parseGitShortBranchLine("## feature"), {
-    localBranch: "feature",
-    aheadCount: 0,
-    behindCount: 0,
-  });
-  assert.equal(parseGitShortBranchLine(" M file.txt"), null);
+test("parseGitDirFileContent and parseGitCommonDirContent resolve worktree pointers", () => {
+  assert.equal(
+    parseGitDirFileContent("gitdir: ../.git/worktrees/spirit-feat\n", "/repo.worktrees/feat"),
+    "/repo.worktrees/.git/worktrees/spirit-feat",
+  );
+  assert.equal(parseGitDirFileContent("not-a-gitdir", "/repo"), undefined);
+  assert.equal(
+    parseGitCommonDirContent("../..\n", "/repo/.git/worktrees/spirit-feat"),
+    "/repo/.git",
+  );
+  assert.equal(parseGitCommonDirContent("   \n", "/repo/.git/worktrees/spirit-feat"), undefined);
 });
 
-test("pushGitBranch runs git push -u after local commit without upstream", async () => {
+test("runGit throws structured GitCommandError on command failure", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "spirit-domain-git-err-"));
+  try {
+    await assert.rejects(
+      () => runGitRunner(dir, ["rev-parse", "--is-inside-work-tree"]),
+      (error: unknown) =>
+        error instanceof GitCommandError &&
+        error.command === "rev-parse --is-inside-work-tree" &&
+        error.detail.length > 0 &&
+        error.message.includes(error.detail),
+    );
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("pushWorkspaceGitBranch runs git push -u after local commit without upstream", async () => {
   const repoRoot = await mkdtemp(join(tmpdir(), "spirit-domain-push-"));
 
   try {
@@ -146,7 +159,7 @@ test("pushGitBranch runs git push -u after local commit without upstream", async
     assert.equal(snapshotWithRemote.needsPush, true);
     assert.equal(snapshotWithRemote.pushRemote, "origin");
 
-    await pushGitBranch(repoRoot);
+    await pushWorkspaceGitBranch(repoRoot);
     const afterPush = await readGitWorkspaceSnapshot(repoRoot);
     assert.equal(afterPush.needsPush, false);
     assert.equal(afterPush.upstreamRemote, "origin");
@@ -156,17 +169,31 @@ test("pushGitBranch runs git push -u after local commit without upstream", async
 });
 
 test.skipIf(process.platform !== "win32")(
-  "resolveWorkspaceGroupingRoot maps linked worktrees to primary repo",
+  "resolveWorkspaceGroupingRoot maps linked worktrees and preserves drive roots on Windows",
   () => {
     assert.equal(
       resolveWorkspaceGroupingRoot("D:\\Spirit.worktrees\\spirit-hello-test"),
       "D:\\Spirit",
     );
     assert.equal(resolveWorkspaceGroupingRoot("D:\\Spirit"), "D:\\Spirit");
+    assert.equal(resolveWorkspaceGroupingRoot("C:\\"), "C:\\");
+    assert.equal(resolveWorkspaceGroupingRoot("C:/"), "C:\\");
   },
 );
 
-test("addGitWorktree, readWorktreeContext, and mergeSpiritBranchToMain work in a temp repository", async () => {
+test.skipIf(process.platform === "win32")(
+  "resolveWorkspaceGroupingRoot maps linked worktrees and preserves POSIX root",
+  () => {
+    assert.equal(
+      resolveWorkspaceGroupingRoot("/Users/dev/spirit.worktrees/spirit-hello-test"),
+      "/Users/dev/spirit",
+    );
+    assert.equal(resolveWorkspaceGroupingRoot("/Users/dev/spirit"), "/Users/dev/spirit");
+    assert.equal(resolveWorkspaceGroupingRoot("/"), "/");
+  },
+);
+
+test("addGitWorktree, readWorktreeContext, and mergeWorktreeBranchToMain work in a temp repository", async () => {
   const repoRoot = await mkdtemp(join(tmpdir(), "spirit-domain-worktree-"));
   const worktreeName = "spirit-test-feature";
   const branchName = "spirit/test-feature";
@@ -220,7 +247,7 @@ test("addGitWorktree, readWorktreeContext, and mergeSpiritBranchToMain work in a
     const resolvedDefaultBranch = await resolveDefaultBranch(repoRoot);
     assert.equal(resolvedDefaultBranch, defaultBranch);
 
-    await mergeSpiritBranchToMain(repoRoot, branchName);
+    await mergeWorktreeBranchToMain(repoRoot, branchName);
     const mergedReadme = await readFile(join(repoRoot, "feature.txt"), "utf8");
     assert.equal(mergedReadme.replace(/\r\n/g, "\n"), "feature\n");
     assert.equal((await readGitWorkspaceSnapshot(repoRoot)).branch, defaultBranch);
