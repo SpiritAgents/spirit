@@ -548,4 +548,24 @@ describe("@spiritagent/code-mode", () => {
     );
     assert.match(truncatedResult.formattedText, /=== keep ===\nok/u);
   });
+
+  test("reports persistOutputArchive failures instead of silently swallowing them", async () => {
+    const archiveErrors: unknown[] = [];
+    const result = await executeCodeMode({
+      code: `return { keep: "ok", huge: "Z".repeat(9000) };`,
+      tools: sampleTools(),
+      maxOutputBytes: 1500,
+      persistOutputArchive: async () => {
+        throw new Error("disk full");
+      },
+      onArchiveError: (error) => {
+        archiveErrors.push(error);
+      },
+      invokeTool: async () => ({ ok: true, value: "unused" }),
+    });
+    assert.equal(result.ok, true);
+    assert.equal(result.truncated, true);
+    assert.equal(archiveErrors.length, 1);
+    assert.match((archiveErrors[0] as Error).message, /disk full/u);
+  });
 });

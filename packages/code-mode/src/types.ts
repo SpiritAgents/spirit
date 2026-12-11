@@ -117,6 +117,8 @@ export interface CodeModeExecuteOptions {
    * occurs. Returned path is embedded in the truncation notice for targeted `tools.read_file` reads.
    */
   persistOutputArchive?: (fullText: string) => Promise<string | undefined>;
+  /** Optional callback invoked when `persistOutputArchive` fails instead of silently dropping the error. */
+  onArchiveError?: (error: unknown) => void;
   /** Maximum number of tool calls per execution. Default: 200. */
   maxToolCalls?: number;
   /** Maximum captured console log entries. Default: 200. */
