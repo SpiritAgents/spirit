@@ -1,5 +1,7 @@
 pub(crate) mod bridge;
 pub mod cli_public;
+#[cfg(test)]
+mod contract_tests;
 pub mod provider;
 
 pub(crate) use bridge::{

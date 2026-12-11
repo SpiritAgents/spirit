@@ -103,27 +103,6 @@ pub(crate) fn next_optional_cycle_value(
     }
 }
 
-pub(crate) const APPROVAL_LEVEL_OPTIONS: [&str; 2] = ["default", "bypass-approval"];
-pub(crate) const TUI_MODE_OPTIONS: [&str; 2] = [
-    crate::ports::TUI_MODE_INLINE,
-    crate::ports::TUI_MODE_FULLSCREEN,
-];
-
-pub(crate) fn tui_mode_picker_index(current: &str) -> usize {
-    if crate::ports::normalize_tui_mode(current) == crate::ports::TUI_MODE_FULLSCREEN {
-        1
-    } else {
-        0
-    }
-}
-
-pub(crate) fn approval_level_picker_index(current: &str) -> usize {
-    match crate::ports::normalize_approval_level(current).as_str() {
-        "bypass-approval" => 1,
-        _ => 0,
-    }
-}
-
 pub(crate) fn mode_picker_index(current: MainInputMode) -> usize {
     MainInputMode::ALL
         .iter()
@@ -172,12 +151,11 @@ impl TuiShell {
     }
 
     pub fn select_next_approval_level(&mut self) {
-        self.overlay
-            .step_approval(APPROVAL_LEVEL_OPTIONS.len(), true);
+        self.overlay.step_approval(ApprovalLevel::ALL.len(), true);
     }
 
     pub fn select_next_tui_mode(&mut self) {
-        self.overlay.step_tui_mode(TUI_MODE_OPTIONS.len(), true);
+        self.overlay.step_tui_mode(TuiMode::ALL.len(), true);
     }
 
     pub fn select_next_mode(&mut self) {
@@ -194,12 +172,11 @@ impl TuiShell {
     }
 
     pub fn select_prev_approval_level(&mut self) {
-        self.overlay
-            .step_approval(APPROVAL_LEVEL_OPTIONS.len(), false);
+        self.overlay.step_approval(ApprovalLevel::ALL.len(), false);
     }
 
     pub fn select_prev_tui_mode(&mut self) {
-        self.overlay.step_tui_mode(TUI_MODE_OPTIONS.len(), false);
+        self.overlay.step_tui_mode(TuiMode::ALL.len(), false);
     }
 
     pub fn select_prev_mode(&mut self) {
@@ -313,10 +290,7 @@ impl TuiShell {
         };
         match self.runtime.provider_models_update(&request) {
             Ok(_) => {
-                if let Ok(updated) = self.runtime.reload_config_from_daemon() {
-                    self.runtime.replace_config(updated);
-                    self.apply_runtime_events();
-                }
+                self.sync_runtime_config_from_daemon();
                 if let Ok(resp) = self.runtime.provider_list_instances(None) {
                     self.overlay
                         .update_model_items(model_picker_items_from_instances(&resp.instances));
@@ -360,17 +334,15 @@ impl TuiShell {
             name: item.name.clone(),
         };
 
-        let mut config = self.runtime.config().clone();
-        config.active_model = selected.clone();
-        if let Err(err) = self.runtime.save_config_to_daemon(&config) {
+        if let Err(err) = self.runtime.update_config_in_daemon(|config| {
+            config.active_model = selected.clone();
+        }) {
             self.messages.push(ThreadMessage {
                 role: MessageRole::Agent,
                 content: t!("tui.model_picker.switch_saved_fail", err = err).into_owned(),
                 tool_block: None,
             });
         } else {
-            let refreshed = self.runtime.reload_config_from_daemon().unwrap_or(config);
-            self.runtime.replace_config(refreshed);
             self.apply_runtime_events();
             self.messages.push(ThreadMessage {
                 role: MessageRole::Agent,
@@ -393,7 +365,7 @@ impl TuiShell {
     }
 
     pub fn confirm_approval_picker(&mut self) {
-        let Some(selected) = APPROVAL_LEVEL_OPTIONS
+        let Some(selected) = ApprovalLevel::ALL
             .get(self.overlay.approval_index())
             .copied()
         else {
@@ -415,7 +387,7 @@ impl TuiShell {
     }
 
     pub fn confirm_tui_picker(&mut self) {
-        let Some(selected) = TUI_MODE_OPTIONS.get(self.overlay.tui_mode_index()).copied() else {
+        let Some(selected) = TuiMode::ALL.get(self.overlay.tui_mode_index()).copied() else {
             self.cancel_tui_picker();
             return;
         };
@@ -595,13 +567,13 @@ impl TuiShell {
     }
 
     pub(super) fn open_approval_picker(&mut self) {
-        let index = approval_level_picker_index(self.runtime.approval_level());
+        let index = self.runtime.approval_level().picker_index();
         self.reset_primary_picker_overlay();
         self.set_active_overlay(ActiveOverlay::Approval { index });
     }
 
     pub(super) fn open_tui_picker(&mut self) {
-        let index = tui_mode_picker_index(self.current_tui_mode());
+        let index = self.current_tui_mode().picker_index();
         self.reset_primary_picker_overlay();
         self.set_active_overlay(ActiveOverlay::TuiMode { index });
     }
@@ -612,27 +584,19 @@ impl TuiShell {
         self.set_active_overlay(ActiveOverlay::Mode { index });
     }
 
-    pub(super) fn persist_tui_mode(&mut self, mode: &str) {
-        let Some(normalized) = crate::ports::parse_tui_mode_strict(mode) else {
-            self.push_agent_message(t!("tui.tui.usage").into_owned());
-            return;
-        };
-        let mut config = self.runtime.config().clone();
-        config.tui = normalized.clone();
-        if let Err(err) = self.runtime.save_config_to_daemon(&config) {
+    pub(super) fn persist_tui_mode(&mut self, mode: TuiMode) {
+        if let Err(err) = self.runtime.update_config_in_daemon(|config| {
+            config.tui = mode;
+        }) {
             self.push_agent_message(t!("tui.tui.save_failed", err = err).into_owned());
             return;
         }
-        self.runtime.store_config(config);
-        if self.current_tui_mode() != normalized {
-            self.pending_tui_mode = Some(normalized.clone());
+        self.apply_runtime_events();
+        if self.current_tui_mode() != mode {
+            self.pending_tui_mode = Some(mode);
         }
         self.push_agent_message(
-            t!(
-                "tui.tui.changed",
-                mode = crate::ui::tui_mode_label(&normalized)
-            )
-            .into_owned(),
+            t!("tui.tui.changed", mode = crate::ui::tui_mode_label(mode)).into_owned(),
         );
     }
 

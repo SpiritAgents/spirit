@@ -1,0 +1,387 @@
+use anyhow::{Result, anyhow};
+use serde_json::{Value, json};
+use std::time::Duration;
+
+use crate::{
+    host_protocol::{
+        BridgeRuntimeEvent, BridgeRuntimeSnapshot, PendingWorkspaceCapabilityTrustRequest,
+        WorkspaceCapabilityTrustDecision, WorkspaceCapabilityTrustRequest,
+    },
+    host_runtime::RuntimeEvent,
+    logging,
+    view::ThreadMessage,
+};
+
+use super::{DaemonRuntime, RpcScope};
+use crate::daemon::client::is_transport_failure;
+
+impl DaemonRuntime {
+    /// Calls a host-level or stored-session RPC directly over the active daemon
+    /// WebSocket without injecting the current `self.session_id`.
+    pub(crate) fn call_host_rpc(&mut self, method: &str, params: Value) -> Result<Value> {
+        self.call_rpc(RpcScope::Host, method, params)
+    }
+
+    pub(super) fn call_raw_checked(&mut self, method: &str, params: Value) -> Result<Value> {
+        match self.client.call(method, params) {
+            Ok(value) => Ok(value),
+            Err(failure) => {
+                if failure.is_transport() {
+                    self.daemon_failed = true;
+                }
+                Err(failure.into())
+            }
+        }
+    }
+
+    pub(crate) fn call_rpc(
+        &mut self,
+        scope: RpcScope,
+        method: &str,
+        mut params: Value,
+    ) -> Result<Value> {
+        if self.daemon_failed {
+            self.try_reconnect(true)?;
+        }
+        match scope {
+            RpcScope::Session => {
+                if method.starts_with("session.") {
+                    let session_id = self
+                        .session_id
+                        .as_deref()
+                        .ok_or_else(|| anyhow!("current connection has no session (host-only)"))?;
+                    if let Value::Object(ref mut map) = params {
+                        map.insert("sessionId".to_string(), json!(session_id));
+                    } else {
+                        params = json!({ "sessionId": session_id });
+                    }
+                }
+            }
+            RpcScope::Host => {
+                if let Some(obj) = params.as_object_mut()
+                    && !obj.contains_key("workspaceRoot")
+                {
+                    obj.insert(
+                        "workspaceRoot".to_string(),
+                        Value::String(self.workspace_root.to_string_lossy().into_owned()),
+                    );
+                }
+            }
+            RpcScope::Direct => {}
+        }
+        self.call_raw_checked(method, params)
+    }
+
+    pub(crate) fn call_daemon(&mut self, method: &str, params: Option<Value>) -> Result<Value> {
+        self.call_rpc(RpcScope::Session, method, params.unwrap_or(Value::Null))
+    }
+
+    pub(crate) fn take_remote_control_confirmation(&mut self) -> Option<Value> {
+        self.remote_control_confirmation.take()
+    }
+
+    pub(crate) fn handle_daemon_error(&mut self, err: anyhow::Error) {
+        let fatal = is_transport_failure(&err);
+        let summary = err.to_string();
+        if fatal {
+            self.daemon_failed = true;
+        }
+        logging::log_event(&format!(
+            "[daemon-runtime] {}: {}",
+            if fatal {
+                "fatal error"
+            } else {
+                "runtime error"
+            },
+            summary
+        ));
+        let had_inflight_response =
+            self.sync.is_busy_cache || self.sync.pending_aux_state.is_some();
+        let had_pending_output = self.sync.pending_assistant_has_output;
+        self.sync.is_busy_cache = false;
+        self.sync.pending_aux_state = None;
+        self.sync.pending_approval_kind = None;
+        self.sync.pending_assistant_has_output = false;
+        if had_inflight_response {
+            self.sync.events.push_back(if had_pending_output {
+                RuntimeEvent::AssistantResponseCompleted
+            } else {
+                RuntimeEvent::RemovePendingAssistant
+            });
+        }
+        self.sync
+            .events
+            .push_back(RuntimeEvent::PushMessage(ThreadMessage::new(
+                crate::view::MessageRole::Agent,
+                if fatal {
+                    format!("daemon connection failed: {}", summary)
+                } else {
+                    format!("daemon execution failed: {}", summary)
+                },
+            )));
+    }
+
+    // ------------------------------------------------- notification intake
+
+    /// Drains every buffered daemon notification into the sync projection.
+    /// Called from `poll` / `drain_events` — the TUI's existing 50ms loop.
+    pub(super) fn pump_notifications(&mut self) -> bool {
+        let mut received = false;
+        loop {
+            match self.client.next_notification(Duration::ZERO) {
+                Ok(Some(message)) => {
+                    received = true;
+                    self.handle_notification(message);
+                }
+                Ok(None) => break,
+                Err(failure) => {
+                    received = true;
+                    self.handle_daemon_error(failure.into());
+                    break;
+                }
+            }
+        }
+        if self.poll_pending_session_start() {
+            received = true;
+        }
+        received
+    }
+
+    fn poll_pending_session_start(&mut self) -> bool {
+        let Some(rpc_id) = self.pending_session_start_rpc_id else {
+            return false;
+        };
+        let Some(result) = self.client.try_take_response(rpc_id) else {
+            return false;
+        };
+        self.pending_session_start_rpc_id = None;
+        match result {
+            Ok(_) => {
+                if let Err(err) = self.sync_snapshot_remote() {
+                    self.handle_daemon_error(err);
+                }
+            }
+            Err(failure) => {
+                self.handle_daemon_error(failure.into());
+            }
+        }
+        true
+    }
+
+    pub(super) fn handle_notification(&mut self, message: Value) {
+        let method = message.get("method").and_then(Value::as_str).unwrap_or("");
+        let params = message.get("params").cloned().unwrap_or(Value::Null);
+        let for_this_session =
+            params.get("sessionId").and_then(Value::as_str) == self.session_id.as_deref();
+        if for_this_session
+            && matches!(method, "runtime.event" | "session.userTurnSubmitted")
+            && let Some(sequence) = params.get("presentationSequence").and_then(Value::as_u64)
+        {
+            self.presentation_sequence = self.presentation_sequence.max(sequence);
+            if sequence <= self.recovered_presentation_sequence {
+                return;
+            }
+        }
+
+        match method {
+            "remote.confirmationRequested" => {
+                self.remote_control_confirmation = Some(params);
+            }
+            "runtime.event" if for_this_session => {
+                let event_value = params.get("event").cloned().unwrap_or(Value::Null);
+                let raw_kind = event_value
+                    .get("kind")
+                    .and_then(Value::as_str)
+                    .map(str::to_string);
+                match serde_json::from_value::<BridgeRuntimeEvent>(event_value) {
+                    Ok(BridgeRuntimeEvent::Unknown) => logging::log_event(&format!(
+                        "[daemon-runtime] unrecognized runtime.event kind={}",
+                        raw_kind.as_deref().unwrap_or("<missing>")
+                    )),
+                    Ok(event) => self.sync.apply_bridge_events(vec![event]),
+                    Err(err) => logging::log_event(&format!(
+                        "[daemon-runtime] failed to parse runtime.event: {err}"
+                    )),
+                }
+            }
+            "session.snapshot" if for_this_session => {
+                match serde_json::from_value::<BridgeRuntimeSnapshot>(
+                    params.get("snapshot").cloned().unwrap_or(Value::Null),
+                ) {
+                    Ok(snapshot) => self.sync.apply_snapshot(snapshot),
+                    Err(err) => logging::log_event(&format!(
+                        "[daemon-runtime] failed to parse session.snapshot: {err}"
+                    )),
+                }
+            }
+            "session.turnFinished" if for_this_session => {
+                // Terminal state is also reflected in the pushed snapshot; a
+                // turnFinished without a fresh snapshot still forces a resync.
+                if let Err(err) = self.sync_snapshot_remote() {
+                    self.handle_daemon_error(err);
+                }
+            }
+            "session.desktopTimelineUpdated" if for_this_session => {
+                // This client's own pushes and rewinds are already reflected in
+                // its view; only another client's update needs a resync, which
+                // the TUI applies once idle (full snapshot pull).
+                let revision = params.get("revision").and_then(Value::as_u64);
+                if revision.is_none_or(|revision| revision > self.timeline_revision) {
+                    self.sync.desktop_timeline_resync_pending = true;
+                }
+            }
+            "session.fileChanged" if for_this_session => {
+                self.track_plan_file_change(params.get("change").unwrap_or(&Value::Null));
+            }
+            "workspace.trustRequested" if for_this_session => {
+                self.handle_trust_request(&params);
+            }
+            "session.titleUpdated" if for_this_session => {
+                let title = params
+                    .get("title")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                    .map(str::to_string);
+                if let Some(title) = title {
+                    self.sync.pending_session_title = Some(title);
+                }
+            }
+            "session.userTurnSubmitted" if for_this_session => {
+                let text = params
+                    .get("text")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string();
+                if let Some(client_turn_id) = params.get("clientTurnId").and_then(Value::as_str)
+                    && self.pending_local_client_turn_ids.remove(client_turn_id)
+                {
+                    return;
+                }
+                self.drives_turns = false;
+                self.session_has_turn = true;
+                self.sync.push_remote_user_turn(text);
+            }
+            "session.subagentEvents" if for_this_session => {
+                if let Some(drains) = params.get("drains").and_then(Value::as_array) {
+                    for drain in drains {
+                        let child_session_id = drain
+                            .get("sessionId")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default();
+                        if child_session_id.is_empty() {
+                            continue;
+                        }
+                        match serde_json::from_value::<Vec<BridgeRuntimeEvent>>(
+                            drain.get("events").cloned().unwrap_or(Value::Null),
+                        ) {
+                            Ok(events) => self
+                                .sync
+                                .apply_subagent_bridge_events(child_session_id, events),
+                            Err(err) => logging::log_event(&format!(
+                                "[daemon-runtime] failed to parse session.subagentEvents: {err}"
+                            )),
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+        // Turns the daemon starts on its own after a turn of this client (loop
+        // iterations, background task notifications) are this client's to store.
+        if for_this_session && self.drives_turns && self.sync.is_busy_cache {
+            self.timeline.mark_due();
+        }
+    }
+
+    fn handle_trust_request(&mut self, params: &Value) {
+        let request_id = params
+            .get("requestId")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        if request_id.is_empty() {
+            return;
+        }
+        let request: WorkspaceCapabilityTrustRequest =
+            match serde_json::from_value(params.get("request").cloned().unwrap_or(Value::Null)) {
+                Ok(request) => request,
+                Err(err) => {
+                    logging::log_event(&format!(
+                        "[daemon-runtime] failed to parse workspace.trustRequested: {err}"
+                    ));
+                    return;
+                }
+            };
+        if self.interactive_workspace_trust {
+            self.pending_workspace_trust_requests.push_back(
+                PendingWorkspaceCapabilityTrustRequest {
+                    request_id,
+                    request,
+                },
+            );
+            return;
+        }
+        logging::log_event("[workspace-trust] no interactive prompter registered; denying");
+        self.reply_workspace_capability_trust(&request_id, WorkspaceCapabilityTrustDecision::Deny);
+    }
+
+    pub(super) fn sync_snapshot_remote(&mut self) -> Result<()> {
+        let value = self.call_daemon("session.poll", None)?;
+        let snapshot = value.get("snapshot").cloned().unwrap_or(Value::Null);
+        self.sync.apply_snapshot(serde_json::from_value(snapshot)?);
+        Ok(())
+    }
+
+    /// Returns true if the daemon reader thread has pushed unread frames or there are queued
+    /// events awaiting UI drain.
+    pub fn has_pending_activity(&self) -> bool {
+        !self.daemon_failed
+            && (self.client.has_pending_frames()
+                || !self.sync.events.is_empty()
+                || self.remote_control_confirmation.is_some())
+    }
+
+    pub fn has_pending_manual_tool_command(&self) -> bool {
+        !self.daemon_failed && self.manual_tool_command_pending
+    }
+
+    /// The daemon pumps server-side; the client-side loop only drains pushes
+    /// and picks up completed manual tool results. When the daemon connection
+    /// dropped, retries reconnecting with exponential backoff.
+    pub fn poll(&mut self) -> bool {
+        if self.daemon_failed {
+            return self.try_reconnect(false).is_ok();
+        }
+        let mut changed = self.pump_notifications();
+        if self.manual_tool_command_pending {
+            match self.consume_completed_manual_tool_command_result() {
+                Ok(consumed) => {
+                    if consumed {
+                        changed = true;
+                    }
+                }
+                Err(err) => {
+                    changed = true;
+                    self.handle_daemon_error(err);
+                }
+            }
+        }
+        changed
+    }
+
+    pub fn drain_events(&mut self) -> Vec<RuntimeEvent> {
+        if !self.daemon_failed {
+            let _ = self.pump_notifications();
+        }
+        self.sync.events.drain(..).collect()
+    }
+
+    pub fn handle_stream_stall_timeout(&mut self) -> bool {
+        if self.daemon_failed {
+            return false;
+        }
+        // Stream stall detection runs inside the daemon's session pump.
+        self.pump_notifications()
+    }
+}

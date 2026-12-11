@@ -49,7 +49,7 @@ impl TuiShell {
             pending_image_paths: Cow::Borrowed(self.runtime.session().pending_image_paths()),
             pending_mcp_resources: Cow::Borrowed(self.runtime.session().pending_mcp_resources()),
             loop_enabled: self.runtime.loop_enabled(),
-            approval_level: Cow::Borrowed(self.runtime.approval_level()),
+            approval_level: self.runtime.approval_level(),
             history_truncated_before,
             messages: Cow::Borrowed(visible_messages),
             assistant_aux_by_message: Cow::Borrowed(&self.assistant_aux_by_message),

@@ -276,6 +276,11 @@ impl RuntimeSyncState {
                 BridgeRuntimeEvent::ToolExecutionUiUpdated {} => {}
                 // TODO(cli): project tool-execution-output-chunk into TUI shell tool cards.
                 BridgeRuntimeEvent::ToolExecutionOutputChunk { .. } => {}
+                BridgeRuntimeEvent::Unknown => {
+                    crate::logging::log_event(
+                        "[runtime-sync] ignored unrecognized BridgeRuntimeEvent variant (protocol drift)",
+                    );
+                }
                 BridgeRuntimeEvent::ToolExecutionFinished { execution } => {
                     if execution.tool_name == "execute"
                         && let Some(task) = execution
@@ -464,11 +469,11 @@ impl RuntimeSyncState {
                         .subagent_message_cache
                         .entry(session_id.to_string())
                         .or_default();
-                    if let Some(last) = cache.last_mut() {
-                        if matches!(last.role, MessageRole::Agent) {
-                            last.content.push_str(&text);
-                            continue;
-                        }
+                    if let Some(last) = cache.last_mut()
+                        && matches!(last.role, MessageRole::Agent)
+                    {
+                        last.content.push_str(&text);
+                        continue;
                     }
                     cache.push(ThreadMessage::new(MessageRole::Agent, text));
                 }
@@ -477,13 +482,18 @@ impl RuntimeSyncState {
                         .subagent_message_cache
                         .entry(session_id.to_string())
                         .or_default();
-                    if let Some(last) = cache.last_mut() {
-                        if matches!(last.role, MessageRole::Agent) {
-                            last.content = text;
-                            continue;
-                        }
+                    if let Some(last) = cache.last_mut()
+                        && matches!(last.role, MessageRole::Agent)
+                    {
+                        last.content = text;
+                        continue;
                     }
                     cache.push(ThreadMessage::new(MessageRole::Agent, text));
+                }
+                BridgeRuntimeEvent::Unknown => {
+                    crate::logging::log_event(&format!(
+                        "[runtime-sync] ignored unrecognized subagent BridgeRuntimeEvent variant session={session_id}"
+                    ));
                 }
                 _ => {}
             }
@@ -494,8 +504,7 @@ impl RuntimeSyncState {
         self.session.clear_pending_images();
         self.session.clear_pending_mcp_resources();
         self.session.set_loop_enabled(snapshot.loop_enabled);
-        self.session
-            .set_approval_level(snapshot.approval_level.as_str());
+        self.session.set_approval_level(snapshot.approval_level);
         for path in snapshot.pending_image_paths {
             self.session.add_pending_image(path);
         }

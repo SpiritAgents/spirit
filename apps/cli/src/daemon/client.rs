@@ -35,7 +35,7 @@ pub(super) fn validate_product_build(health: &Value) -> Result<()> {
 /// A JSON-RPC error answered by the daemon. `domain_code` is the stable code of
 /// `error.data.domainError` when the failure is a domain error.
 #[derive(Debug)]
-pub(crate) struct DaemonRpcError {
+pub struct DaemonRpcError {
     pub(crate) message: String,
     pub(crate) domain_code: Option<String>,
 }
@@ -49,7 +49,7 @@ impl std::fmt::Display for DaemonRpcError {
 impl std::error::Error for DaemonRpcError {}
 
 impl DaemonRpcError {
-    fn from_response(error: &Value) -> Self {
+    pub(crate) fn from_response(error: &Value) -> Self {
         Self {
             message: error
                 .get("message")
@@ -66,9 +66,64 @@ impl DaemonRpcError {
     }
 }
 
+/// Typed classification of a daemon RPC failure.
+///
+/// - `Domain`: the daemon answered with a JSON-RPC error; the WebSocket transport is still healthy.
+/// - `Transport`: the connection broke, timed out, or failed I/O; the caller must reconnect.
+#[derive(Debug)]
+pub enum RpcFailure {
+    Domain(DaemonRpcError),
+    Transport(anyhow::Error),
+}
+
+impl RpcFailure {
+    pub fn is_transport(&self) -> bool {
+        matches!(self, Self::Transport(_))
+    }
+
+    pub fn is_domain(&self) -> bool {
+        matches!(self, Self::Domain(_))
+    }
+
+    pub fn domain_code(&self) -> Option<&str> {
+        match self {
+            Self::Domain(err) => err.domain_code.as_deref(),
+            Self::Transport(_) => None,
+        }
+    }
+}
+
+impl std::fmt::Display for RpcFailure {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Domain(err) => std::fmt::Display::fmt(err, formatter),
+            Self::Transport(err) => std::fmt::Display::fmt(err, formatter),
+        }
+    }
+}
+
+impl std::error::Error for RpcFailure {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Domain(err) => Some(err),
+            Self::Transport(err) => Some(err.as_ref()),
+        }
+    }
+}
+
 /// The stable domain error code of a daemon RPC failure, if it has one.
 pub fn domain_error_code(err: &anyhow::Error) -> Option<&str> {
+    if let Some(failure) = err.downcast_ref::<RpcFailure>() {
+        return failure.domain_code();
+    }
     err.downcast_ref::<DaemonRpcError>()?.domain_code.as_deref()
+}
+
+/// Returns true when an error represents a fatal daemon transport failure rather
+/// than a daemon JSON-RPC domain/application error or local parse error.
+pub fn is_transport_failure(err: &anyhow::Error) -> bool {
+    err.downcast_ref::<RpcFailure>()
+        .is_some_and(RpcFailure::is_transport)
 }
 
 enum WsOutbound {
@@ -91,7 +146,7 @@ pub(crate) struct DaemonClient {
     /// Reader/writer transport error observed while draining ready frames after an RPC response.
     pending_error: Option<anyhow::Error>,
     /// Responses for in-flight requests received while polling or awaiting another request.
-    responses: HashMap<u64, Result<Value>>,
+    responses: HashMap<u64, std::result::Result<Value, RpcFailure>>,
     /// In-flight request ids whose eventual response should be dropped rather than buffered.
     discarded_response_ids: HashSet<u64>,
 }
@@ -204,7 +259,11 @@ impl DaemonClient {
     }
 
     /// Sends a JSON-RPC request without waiting for its response, returning the assigned request id.
-    pub(crate) fn send_request(&mut self, method: &str, params: Value) -> Result<u64> {
+    pub(crate) fn send_request(
+        &mut self,
+        method: &str,
+        params: Value,
+    ) -> std::result::Result<u64, RpcFailure> {
         let id = self.next_id;
         self.next_id += 1;
         let request = json!({
@@ -219,28 +278,36 @@ impl DaemonClient {
                 payload: request.to_string(),
                 ack: ack_tx,
             })
-            .map_err(|_| anyhow!("daemon writer thread ended"))?;
+            .map_err(|_| RpcFailure::Transport(anyhow!("daemon writer thread ended")))?;
         ack_rx
             .recv()
-            .map_err(|_| anyhow!("daemon writer thread ended"))??;
+            .map_err(|_| RpcFailure::Transport(anyhow!("daemon writer thread ended")))?
+            .map_err(RpcFailure::Transport)?;
         Ok(id)
     }
 
     /// Removes a buffered response for a previously issued `send_request` id, if already received.
-    pub(crate) fn try_take_response(&mut self, id: u64) -> Option<Result<Value>> {
+    pub(crate) fn try_take_response(
+        &mut self,
+        id: u64,
+    ) -> Option<std::result::Result<Value, RpcFailure>> {
         self.responses.remove(&id)
     }
 
-    fn parse_rpc_response(message: &Value) -> Result<Value> {
+    fn parse_rpc_response(message: &Value) -> std::result::Result<Value, RpcFailure> {
         if let Some(error) = message.get("error") {
-            return Err(DaemonRpcError::from_response(error).into());
+            return Err(RpcFailure::Domain(DaemonRpcError::from_response(error)));
         }
         Ok(message.get("result").cloned().unwrap_or(Value::Null))
     }
 
-    pub(crate) fn call(&mut self, method: &str, params: Value) -> Result<Value> {
+    pub(crate) fn call(
+        &mut self,
+        method: &str,
+        params: Value,
+    ) -> std::result::Result<Value, RpcFailure> {
         if let Some(err) = self.pending_error.take() {
-            return Err(err);
+            return Err(RpcFailure::Transport(err));
         }
         let id = self.send_request(method, params)?;
         if let Some(response) = self.responses.remove(&id) {
@@ -251,7 +318,8 @@ impl DaemonClient {
             let message = self
                 .rx
                 .recv()
-                .map_err(|_| anyhow!("daemon reader thread ended"))??;
+                .map_err(|_| RpcFailure::Transport(anyhow!("daemon reader thread ended")))?
+                .map_err(RpcFailure::Transport)?;
             if let Some(response_id) = message.get("id").and_then(Value::as_u64) {
                 let parsed = Self::parse_rpc_response(&message);
                 if response_id == id {
@@ -311,12 +379,15 @@ impl DaemonClient {
     /// Blocks for the next server notification, with a timeout so callers can
     /// re-check deadlines. Also buffers any in-flight RPC responses encountered
     /// while reading. Returns None on timeout.
-    pub(crate) fn next_notification(&mut self, timeout: Duration) -> Result<Option<Value>> {
+    pub(crate) fn next_notification(
+        &mut self,
+        timeout: Duration,
+    ) -> std::result::Result<Option<Value>, RpcFailure> {
         if let Some(value) = self.notifications.pop_front() {
             return Ok(Some(value));
         }
         if let Some(err) = self.pending_error.take() {
-            return Err(err);
+            return Err(RpcFailure::Transport(err));
         }
         let mut wait = timeout;
         loop {
@@ -336,7 +407,7 @@ impl DaemonClient {
             };
             match recv_result {
                 Ok(message) => {
-                    let message = message?;
+                    let message = message.map_err(RpcFailure::Transport)?;
                     if let Some(response_id) = message.get("id").and_then(Value::as_u64) {
                         if !self.discarded_response_ids.remove(&response_id) {
                             self.responses
@@ -355,7 +426,7 @@ impl DaemonClient {
                 }
                 Err(mpsc::RecvTimeoutError::Disconnected) => {
                     self.has_pending_frames.store(false, Ordering::SeqCst);
-                    return Err(anyhow!("daemon reader thread ended"));
+                    return Err(RpcFailure::Transport(anyhow!("daemon reader thread ended")));
                 }
             }
         }
@@ -397,20 +468,34 @@ mod tests {
     }
 
     #[test]
-    fn rpc_errors_keep_the_domain_error_code() {
-        let domain: anyhow::Error = DaemonRpcError::from_response(&json!({
+    fn rpc_errors_keep_the_domain_error_code_and_classify_transport_separately() {
+        let domain_failure = RpcFailure::Domain(DaemonRpcError::from_response(&json!({
             "code": -32000,
             "message": "Stored session not found: missing",
             "data": { "domainError": { "code": "session_not_found", "message": "Stored session not found: missing" } },
-        }))
-        .into();
+        })));
+        assert!(domain_failure.is_domain());
+        assert!(!domain_failure.is_transport());
+        let domain: anyhow::Error = domain_failure.into();
         assert_eq!(domain_error_code(&domain), Some("session_not_found"));
+        assert!(!is_transport_failure(&domain));
         assert_eq!(domain.to_string(), "Stored session not found: missing");
 
-        let system: anyhow::Error =
-            DaemonRpcError::from_response(&json!({ "code": -32000, "message": "boom" })).into();
+        let system: anyhow::Error = RpcFailure::Domain(DaemonRpcError::from_response(
+            &json!({ "code": -32000, "message": "boom" }),
+        ))
+        .into();
         assert_eq!(domain_error_code(&system), None);
-        assert_eq!(domain_error_code(&anyhow!("not an RPC error")), None);
+        assert!(!is_transport_failure(&system));
+
+        let transport: anyhow::Error =
+            RpcFailure::Transport(anyhow!("connection reset by peer")).into();
+        assert_eq!(domain_error_code(&transport), None);
+        assert!(is_transport_failure(&transport));
+
+        let local = anyhow!("not an RPC error");
+        assert_eq!(domain_error_code(&local), None);
+        assert!(!is_transport_failure(&local));
     }
 
     #[test]

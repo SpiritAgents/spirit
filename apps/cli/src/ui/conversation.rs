@@ -86,11 +86,6 @@ pub(in crate::ui) fn render_empty_state_glyph(frame: &mut ratatui::Frame<'_>, ar
     frame.render_widget(Paragraph::new(lines), target);
 }
 
-#[cfg(test)]
-pub(in crate::ui) struct HistoryRenderResult {
-    pub(in crate::ui) lines: Vec<Line<'static>>,
-}
-
 #[derive(Clone, Debug)]
 pub(in crate::ui) struct HistoryImageRenderBlock {
     pub(in crate::ui) path: String,
@@ -765,47 +760,6 @@ pub(in crate::ui) fn build_wrapped_history_cached(
     assembled
 }
 
-#[cfg(test)]
-struct RenderedHistoryBlock {
-    lines: Vec<Line<'static>>,
-    tool_call_id: Option<String>,
-    parent_tool_call_id: Option<String>,
-}
-
-/// Inner tool cards arrive in event order, so a backgrounded execute's inner calls can land after
-/// later messages; move each one directly after its parent execute and earlier siblings.
-#[cfg(test)]
-fn group_inner_blocks_under_parent(blocks: Vec<RenderedHistoryBlock>) -> Vec<RenderedHistoryBlock> {
-    let mut grouped: Vec<RenderedHistoryBlock> = Vec::with_capacity(blocks.len());
-    for block in blocks {
-        let insert_at = block.parent_tool_call_id.as_deref().and_then(|parent| {
-            let parent_idx = grouped
-                .iter()
-                .rposition(|entry| entry.tool_call_id.as_deref() == Some(parent))?;
-            let mut idx = parent_idx + 1;
-            while idx < grouped.len() && grouped[idx].parent_tool_call_id.as_deref() == Some(parent)
-            {
-                idx += 1;
-            }
-            Some(idx)
-        });
-        match insert_at {
-            Some(idx) => grouped.insert(idx, block),
-            None => grouped.push(block),
-        }
-    }
-    grouped
-}
-
-#[cfg(test)]
-fn shares_execute_group(prev: &RenderedHistoryBlock, next: &RenderedHistoryBlock) -> bool {
-    let Some(next_parent) = next.parent_tool_call_id.as_deref() else {
-        return false;
-    };
-    prev.tool_call_id.as_deref() == Some(next_parent)
-        || prev.parent_tool_call_id.as_deref() == Some(next_parent)
-}
-
 pub(in crate::ui) fn conversation_norm_for_paint(
     app: &TuiViewModel<'_>,
     total_lines: usize,
@@ -823,131 +777,6 @@ pub(in crate::ui) fn conversation_norm_for_paint(
         col: b.1,
     };
     Some(normalize_selection(a, b))
-}
-
-#[cfg(test)]
-pub(in crate::ui) fn build_history_lines(
-    app: &TuiViewModel<'_>,
-    max_width: usize,
-) -> Vec<Line<'static>> {
-    build_history_render_result(app, max_width).lines
-}
-
-#[cfg(test)]
-pub(in crate::ui) fn build_history_render_result(
-    app: &TuiViewModel<'_>,
-    max_width: usize,
-) -> HistoryRenderResult {
-    let (visible_messages, skipped, start_index) = visible_messages(app);
-    let effective_standalone_pending_aux = effective_standalone_pending_aux(app);
-    let render_standalone_pending_aux =
-        should_render_standalone_pending_aux(app, start_index, visible_messages.len());
-    let standalone_insert_before = standalone_pending_aux_insert_before_message_index(
-        app,
-        start_index,
-        visible_messages.len(),
-    );
-    let standalone_block = if render_standalone_pending_aux {
-        effective_standalone_pending_aux.map(|pending_aux| {
-            let animate = app
-                .pending_aux
-                .as_ref()
-                .is_some_and(|live| std::ptr::eq(live, pending_aux));
-            render_standalone_pending_aux_lines(
-                pending_aux,
-                app.show_aux_details,
-                app.thinking_spinner_index,
-                animate,
-            )
-        })
-    } else {
-        None
-    };
-    let mut rendered_blocks: Vec<RenderedHistoryBlock> = Vec::new();
-    let mut inserted_standalone_block = false;
-
-    let mut lines = Vec::new();
-
-    if skipped > 0 {
-        lines.push(Line::from(vec![
-            Span::styled("… ", Style::default().fg(Color::DarkGray)),
-            Span::styled(
-                t!("ui.history.skipped_messages", count = skipped).into_owned(),
-                Style::default()
-                    .fg(Color::DarkGray)
-                    .add_modifier(Modifier::ITALIC),
-            ),
-        ]));
-    }
-
-    for (idx, msg) in visible_messages.iter().enumerate() {
-        let global_idx = start_index + idx;
-        if should_hide_pending_assistant_placeholder(
-            app,
-            msg,
-            idx,
-            global_idx,
-            visible_messages.len(),
-        ) {
-            continue;
-        }
-        if !inserted_standalone_block
-            && standalone_insert_before == Some(global_idx)
-            && standalone_block.is_some()
-        {
-            rendered_blocks.push(RenderedHistoryBlock {
-                lines: standalone_block.clone().unwrap_or_default(),
-                tool_call_id: None,
-                parent_tool_call_id: None,
-            });
-            inserted_standalone_block = true;
-        }
-        let mut rendered = render_message_lines(app, msg, global_idx);
-        if !app.inline_mode
-            && let Some(tool) = msg.tool_block.as_ref()
-            && let Some(image_block) = pending_image_block_for_tool(tool, max_width)
-        {
-            let nested = tool.parent_tool_call_id.is_some();
-            rendered.extend(render_tool_image_placeholder_lines(
-                image_block.reserved_rows,
-                nested,
-            ));
-        }
-        if !rendered.is_empty() {
-            rendered_blocks.push(RenderedHistoryBlock {
-                lines: rendered,
-                tool_call_id: msg
-                    .tool_block
-                    .as_ref()
-                    .and_then(|tool| tool.tool_call_id.clone()),
-                parent_tool_call_id: msg
-                    .tool_block
-                    .as_ref()
-                    .and_then(|tool| tool.parent_tool_call_id.clone()),
-            });
-        }
-    }
-
-    if !inserted_standalone_block && let Some(standalone_block) = standalone_block {
-        rendered_blocks.push(RenderedHistoryBlock {
-            lines: standalone_block,
-            tool_call_id: None,
-            parent_tool_call_id: None,
-        });
-    }
-    let mut rendered_blocks = group_inner_blocks_under_parent(rendered_blocks);
-
-    let rendered_count = rendered_blocks.len();
-    for idx in 0..rendered_count {
-        let same_group_with_next = idx + 1 < rendered_count
-            && shares_execute_group(&rendered_blocks[idx], &rendered_blocks[idx + 1]);
-        lines.extend(std::mem::take(&mut rendered_blocks[idx].lines));
-        if idx + 1 < rendered_count && !same_group_with_next {
-            lines.push(Line::from(""));
-        }
-    }
-
-    HistoryRenderResult { lines }
 }
 
 fn pending_image_block_for_tool(

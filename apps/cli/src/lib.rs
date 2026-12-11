@@ -4,31 +4,27 @@ mod background_task_display;
 pub mod chat_archive;
 pub mod cli;
 pub mod cli_bootstrap;
-#[cfg(feature = "tui")]
 pub mod conversation_select;
 pub mod daemon;
 pub mod fork;
-#[cfg(feature = "tui")]
 pub mod headless;
 pub mod hooks;
 pub mod hooks_types;
 pub mod host_protocol;
 pub mod host_runtime;
-#[cfg(feature = "tui")]
 pub mod locale;
 pub mod logging;
 pub mod mcp;
 pub mod mcp_types;
 pub mod model_registry;
-#[cfg(feature = "tui")]
 mod move_background;
+pub mod os_open;
 pub mod parity_cli;
 pub mod permissions;
 pub mod permissions_types;
 pub mod plan;
 pub mod ports;
 pub mod product;
-#[cfg(feature = "tui")]
 pub mod relative_time;
 pub mod remote;
 pub mod rewind;
@@ -38,21 +34,16 @@ pub mod runtime_sync;
 pub mod serve;
 pub mod session;
 pub mod session_cli;
-#[cfg(feature = "tui")]
 pub mod shell;
 pub mod skills;
 pub mod subagent_display;
 pub mod thread_timeline;
 pub mod tool_ui;
-#[cfg(feature = "tui")]
 pub mod tui;
-#[cfg(feature = "tui")]
 pub mod ui;
 pub mod view;
-#[cfg(feature = "tui")]
 mod word_wrap;
 
-#[cfg(feature = "tui")]
 rust_i18n::i18n!("target/i18n", fallback = "en-US");
 
 pub use cli::{
@@ -62,12 +53,10 @@ pub use cli::{
     handle_permissions_cli, handle_session_cli,
 };
 pub use cli_bootstrap::{GlobalCliOptions, bootstrap_config, resolve_session_tui_mode};
-#[cfg(feature = "tui")]
 pub use headless::run_headless_prompt;
 pub use parity_cli::{
     AutomationCommand, GitCommand, SkillCommand, TaskCommand, handle_automation_cli,
     handle_git_cli, handle_skill_cli, handle_task_cli,
 };
 pub use serve::run_serve;
-#[cfg(feature = "tui")]
 pub use tui::TuiShell;

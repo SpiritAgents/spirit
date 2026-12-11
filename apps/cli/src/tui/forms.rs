@@ -54,8 +54,11 @@ pub(crate) fn build_manual_model_intent(
     }
 }
 
-fn workspace_hooks_scope_available(workspace_root: &Path, workspace_binding: &str) -> bool {
-    if workspace_binding == "none" {
+fn workspace_hooks_scope_available(
+    workspace_root: &Path,
+    workspace_binding: WorkspaceBinding,
+) -> bool {
+    if workspace_binding == WorkspaceBinding::None {
         return false;
     }
     workspace_root
@@ -531,7 +534,7 @@ impl TuiShell {
             match bottom_form::to_hook_save_request(form) {
                 Ok(request) => match self
                     .runtime
-                    .save_hook_entry(Some(self.workspace_binding.as_str()), &request)
+                    .save_hook_entry(Some(self.workspace_binding), &request)
                 {
                     Ok(()) => {
                         self.messages.push(ThreadMessage {
@@ -772,7 +775,7 @@ impl TuiShell {
 
     fn handle_provider_auth_step_side_effects(&self, step: &ProviderAuthorizationStep) {
         if let ProviderAuthorizationStep::OpenUrl { url, .. } = step {
-            let _ = crate::daemon::config::open_url_in_os(url);
+            let _ = crate::os_open::open_url_in_os(url);
         }
     }
 
@@ -964,10 +967,7 @@ impl TuiShell {
                 match classify_catalog_connect_result(catalog_result, parsed.supports_manual) {
                     CatalogConnectOutcome::BulkAdd(models) => models,
                     CatalogConnectOutcome::PromptManual => {
-                        if let Ok(updated) = self.runtime.reload_config_from_daemon() {
-                            self.runtime.replace_config(updated);
-                            self.apply_runtime_events();
-                        }
+                        self.sync_runtime_config_from_daemon();
                         self.forms.active = Some(bottom_form::new_manual_model_add_form(
                             connected.instance.id,
                             &parsed.display_name,
@@ -1012,10 +1012,7 @@ impl TuiShell {
                     return;
                 }
             };
-            if let Ok(updated) = self.runtime.reload_config_from_daemon() {
-                self.runtime.replace_config(updated);
-                self.apply_runtime_events();
-            }
+            self.sync_runtime_config_from_daemon();
             if add_resp.added.is_empty() {
                 self.push_agent_message(t!("tui.model_add.all_duplicates").into_owned());
             } else {
@@ -1030,27 +1027,31 @@ impl TuiShell {
             }
         } else {
             let name = parsed.model_name.as_deref().unwrap_or("");
-            let mut updated = self
-                .runtime
-                .reload_config_from_daemon()
-                .unwrap_or_else(|_| self.runtime.config().clone());
+            let updated = match self.runtime.sync_config_from_daemon() {
+                Ok(config) => config,
+                Err(err) => {
+                    self.push_agent_message(
+                        t!("tui.model_picker.switch_saved_fail", err = err).into_owned(),
+                    );
+                    return;
+                }
+            };
             if !name.is_empty() {
                 let target = crate::model_registry::ModelRef {
                     provider_id: connected.instance.id.clone(),
                     name: name.to_string(),
                 };
-                if updated.active_model != target {
-                    updated.active_model = target;
-                    if let Err(err) = self.runtime.save_config_to_daemon(&updated) {
-                        self.push_agent_message(
-                            t!("tui.model_picker.switch_saved_fail", err = err).into_owned(),
-                        );
-                        return;
-                    }
-                    updated = self.runtime.reload_config_from_daemon().unwrap_or(updated);
+                if updated.active_model != target
+                    && let Err(err) = self.runtime.update_config_in_daemon(|cfg| {
+                        cfg.active_model = target;
+                    })
+                {
+                    self.push_agent_message(
+                        t!("tui.model_picker.switch_saved_fail", err = err).into_owned(),
+                    );
+                    return;
                 }
             }
-            self.runtime.replace_config(updated);
             self.apply_runtime_events();
             self.push_agent_message(t!("tui.model_add.saved", name = name).into_owned());
         }
@@ -1072,10 +1073,7 @@ impl TuiShell {
                 return;
             }
         };
-        if let Ok(updated) = self.runtime.reload_config_from_daemon() {
-            self.runtime.replace_config(updated);
-            self.apply_runtime_events();
-        }
+        self.sync_runtime_config_from_daemon();
         if add_resp.added.is_empty() {
             self.push_agent_message(t!("tui.model_add.all_duplicates").into_owned());
         } else {
@@ -1096,7 +1094,7 @@ impl TuiShell {
         self.cancel_pending_provider_auth();
         let workspace_root = self.app_paths.workspace_root();
         let workspace_scope_available =
-            workspace_hooks_scope_available(&workspace_root, self.workspace_binding.as_str());
+            workspace_hooks_scope_available(&workspace_root, self.workspace_binding);
         self.open_bottom_form(bottom_form::new_hook_add_form(workspace_scope_available));
         self.messages.push(ThreadMessage {
             role: MessageRole::Agent,

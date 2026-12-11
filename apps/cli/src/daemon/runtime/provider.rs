@@ -1,0 +1,261 @@
+use anyhow::Result;
+use serde_json::json;
+
+use crate::host_protocol::{
+    CliExtensionEntry, CliMarketplaceActionResult, CliMarketplaceCatalogResponse,
+    CliMarketplaceSource,
+};
+
+use super::{DaemonRuntime, RpcScope};
+
+impl DaemonRuntime {
+    pub fn list_extensions(&mut self) -> Result<Vec<CliExtensionEntry>> {
+        let params = crate::daemon::params::compact_json(json!({
+            "locale": self.current_locale(),
+        }));
+        let value = self.call_rpc(RpcScope::Direct, "host.listExtensions", params)?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    pub fn import_extension_archive(
+        &mut self,
+        archive_bytes: &[u8],
+        file_name: Option<&str>,
+    ) -> Result<CliExtensionEntry> {
+        use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64_STANDARD};
+        let value = self.call_rpc(
+            RpcScope::Direct,
+            "host.importExtension",
+            crate::daemon::params::compact_json(json!({
+                "archiveBase64": BASE64_STANDARD.encode(archive_bytes),
+                "fileName": file_name,
+            })),
+        )?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    pub fn delete_extension(&mut self, id: &str) -> Result<()> {
+        self.call_rpc(
+            RpcScope::Direct,
+            "host.deleteExtension",
+            json!({ "id": id }),
+        )?;
+        Ok(())
+    }
+
+    pub fn set_extension_enabled(&mut self, id: &str, enabled: bool) -> Result<()> {
+        self.call_rpc(
+            RpcScope::Direct,
+            "host.setExtensionEnabled",
+            json!({ "id": id, "enabled": enabled }),
+        )?;
+        Ok(())
+    }
+
+    pub fn list_marketplace_sources(&mut self) -> Result<Vec<CliMarketplaceSource>> {
+        let params = crate::daemon::params::compact_json(json!({
+            "locale": self.current_locale(),
+        }));
+        let value = self.call_rpc(RpcScope::Direct, "host.listMarketplaceSources", params)?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    pub fn add_marketplace_source(
+        &mut self,
+        locator: &str,
+        git_ref: Option<&str>,
+    ) -> Result<CliMarketplaceSource> {
+        let value = self.call_rpc(
+            RpcScope::Direct,
+            "host.addMarketplaceSource",
+            json!({ "locator": locator, "ref": git_ref }),
+        )?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    pub fn remove_marketplace_source(&mut self, name: &str) -> Result<CliMarketplaceSource> {
+        let value = self.call_rpc(
+            RpcScope::Direct,
+            "host.removeMarketplaceSource",
+            json!({ "name": name }),
+        )?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    pub fn list_marketplace_catalog(
+        &mut self,
+        source_id: &str,
+    ) -> Result<CliMarketplaceCatalogResponse> {
+        let params = crate::daemon::params::compact_json(json!({
+            "sourceId": source_id,
+            "locale": self.current_locale(),
+        }));
+        let value = self.call_rpc(RpcScope::Direct, "host.listMarketplaceCatalog", params)?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    pub fn install_marketplace_extension(
+        &mut self,
+        name: &str,
+        marketplace: Option<&str>,
+    ) -> Result<CliMarketplaceActionResult> {
+        let params = crate::daemon::params::compact_json(json!({
+            "name": name,
+            "marketplace": marketplace,
+            "locale": self.current_locale(),
+        }));
+        let value = self.call_rpc(RpcScope::Direct, "host.installMarketplaceExtension", params)?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    pub fn update_extension(&mut self, id: &str) -> Result<CliMarketplaceActionResult> {
+        let params = crate::daemon::params::compact_json(json!({
+            "id": id,
+            "locale": self.current_locale(),
+        }));
+        let value = self.call_rpc(RpcScope::Direct, "host.updateExtension", params)?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    pub fn provider_list_catalog(
+        &mut self,
+        locale: Option<&str>,
+    ) -> Result<crate::host_protocol::ProviderListCatalogResponse> {
+        let effective_locale = locale.map(str::to_string).or_else(|| self.current_locale());
+        let params = crate::daemon::params::compact_json(json!({ "locale": effective_locale }));
+        let value = self.call_rpc(RpcScope::Direct, "provider.listCatalog", params)?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    pub fn provider_list_instances(
+        &mut self,
+        locale: Option<&str>,
+    ) -> Result<crate::host_protocol::ProviderListInstancesResponse> {
+        let effective_locale = locale.map(str::to_string).or_else(|| self.current_locale());
+        let params = crate::daemon::params::compact_json(json!({ "locale": effective_locale }));
+        let value = self.call_rpc(RpcScope::Direct, "provider.listInstances", params)?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    pub fn provider_connect(
+        &mut self,
+        request: &crate::host_protocol::ProviderConnectRequest,
+    ) -> Result<crate::host_protocol::ProviderConnectResponse> {
+        let value = self.call_rpc(
+            RpcScope::Direct,
+            "provider.connect",
+            serde_json::to_value(request)?,
+        )?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    pub fn provider_update_instance(
+        &mut self,
+        request: &crate::host_protocol::ProviderUpdateInstanceRequest,
+    ) -> Result<crate::host_protocol::ProviderUpdateInstanceResponse> {
+        let value = self.call_rpc(
+            RpcScope::Direct,
+            "provider.updateInstance",
+            serde_json::to_value(request)?,
+        )?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    pub fn provider_models_list(
+        &mut self,
+        instance_id: &str,
+    ) -> Result<crate::host_protocol::ProviderModelsListResponse> {
+        let value = self.call_rpc(
+            RpcScope::Direct,
+            "provider.models.list",
+            json!({ "instanceId": instance_id }),
+        )?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    pub fn provider_models_refresh(
+        &mut self,
+        instance_id: &str,
+        force: bool,
+    ) -> Result<crate::host_protocol::ProviderModelsRefreshResponse> {
+        let value = self.call_rpc(
+            RpcScope::Direct,
+            "provider.models.refresh",
+            json!({ "instanceId": instance_id, "force": force }),
+        )?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    pub fn provider_models_add(
+        &mut self,
+        request: &crate::host_protocol::ProviderModelsAddRequest,
+    ) -> Result<crate::host_protocol::ProviderModelsAddResponse> {
+        let value = self.call_rpc(
+            RpcScope::Direct,
+            "provider.models.add",
+            serde_json::to_value(request)?,
+        )?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    pub fn provider_models_remove(
+        &mut self,
+        instance_id: &str,
+        model_name: &str,
+    ) -> Result<crate::host_protocol::ProviderModelsRemoveResponse> {
+        let value = self.call_rpc(
+            RpcScope::Direct,
+            "provider.models.remove",
+            json!({ "instanceId": instance_id, "modelName": model_name }),
+        )?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    pub fn provider_models_update(
+        &mut self,
+        request: &crate::host_protocol::ProviderModelsUpdateRequest,
+    ) -> Result<crate::host_protocol::ProviderModelsUpdateResponse> {
+        let value = self.call_rpc(
+            RpcScope::Direct,
+            "provider.models.update",
+            serde_json::to_value(request)?,
+        )?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    pub fn provider_auth_begin(
+        &mut self,
+        request: &crate::host_protocol::ProviderAuthBeginRequest,
+    ) -> Result<crate::host_protocol::ProviderAuthBeginResponse> {
+        let value = self.call_rpc(
+            RpcScope::Direct,
+            "provider.auth.begin",
+            serde_json::to_value(request)?,
+        )?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    pub fn provider_auth_poll(
+        &mut self,
+        request: &crate::host_protocol::ProviderAuthPollRequest,
+    ) -> Result<crate::host_protocol::ProviderAuthPollResponse> {
+        let value = self.call_rpc(
+            RpcScope::Direct,
+            "provider.auth.poll",
+            serde_json::to_value(request)?,
+        )?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    pub fn provider_auth_cancel(
+        &mut self,
+        session_id: &str,
+    ) -> Result<crate::host_protocol::ProviderAuthCancelResponse> {
+        let value = self.call_rpc(
+            RpcScope::Direct,
+            "provider.auth.cancel",
+            json!({ "sessionId": session_id }),
+        )?;
+        Ok(serde_json::from_value(value)?)
+    }
+}

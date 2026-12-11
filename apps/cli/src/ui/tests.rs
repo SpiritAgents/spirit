@@ -24,7 +24,7 @@ fn build_view_model(message: ThreadMessage) -> TuiViewModel<'static> {
         pending_image_paths: Cow::Owned(vec![]),
         pending_mcp_resources: Cow::Owned(vec![]),
         loop_enabled: false,
-        approval_level: Cow::Borrowed("default"),
+        approval_level: crate::ports::ApprovalLevel::Default,
         history_truncated_before: 0,
         messages: Cow::Owned(vec![message]),
         assistant_aux_by_message: Cow::Owned(HashMap::new()),
@@ -159,6 +159,12 @@ fn embedded_thinking_renders_in_aux_details_without_raw_tags() {
     assert!(lines.iter().all(|line| !line.contains("</think>")));
 }
 
+fn render_cached_history_lines(app: &TuiViewModel<'_>, width: u16) -> Vec<String> {
+    let mut cache = ConversationRenderCache::default();
+    let cached = build_wrapped_history_cached(app, width, &mut cache);
+    render_text_lines(cached.slice_visual_lines(0, cached.total_visual_lines, None))
+}
+
 #[test]
 fn late_inner_tool_card_appends_but_renders_under_its_execute() {
     let tool_block = |tool_call_id: &str, parent: Option<&str>, tool_name: &str| ToolUiBlock {
@@ -199,7 +205,7 @@ fn late_inner_tool_card_appends_but_renders_under_its_execute() {
         app.messages[1].content, "Later assistant reply",
         "inner card must not shift later message indices"
     );
-    let lines = render_text_lines(build_history_lines(&app, 80));
+    let lines = render_cached_history_lines(&app, 80);
     let inner_row = lines
         .iter()
         .position(|line| line.starts_with("  │ [tool] read_file"))
@@ -243,7 +249,7 @@ fn shell_tool_cards_render_parsed_multiline_output_without_raw_json() {
         failed_block,
     ));
     // Failed cards auto-expand even when show_aux_details is false.
-    let failed_lines = render_text_lines(build_history_lines(&failed_app, 100));
+    let failed_lines = render_cached_history_lines(&failed_app, 100);
     assert!(
         failed_lines
             .iter()
@@ -301,7 +307,7 @@ fn shell_tool_cards_render_parsed_multiline_output_without_raw_json() {
         ok_block,
     ));
     ok_app.show_aux_details = true;
-    let ok_lines = render_text_lines(build_history_lines(&ok_app, 100));
+    let ok_lines = render_cached_history_lines(&ok_app, 100);
     assert!(
         ok_lines.iter().any(|line| line.trim_end().ends_with("one")),
         "missing first succeeded output line: {ok_lines:#?}"
@@ -356,7 +362,7 @@ fn conversation_render_cache_reuses_settled_messages_while_tail_streams() {
 }
 
 #[test]
-fn plain_history_rows_selection_matches_direct_flatten() {
+fn plain_history_rows_selection_matches_visual_lines() {
     let mut app = build_view_model(ThreadMessage::new(MessageRole::User, "Hello world"));
     app.messages.to_mut().push(ThreadMessage::new(
         MessageRole::Agent,
@@ -364,19 +370,22 @@ fn plain_history_rows_selection_matches_direct_flatten() {
     ));
     let mut cache = ConversationRenderCache::default();
     let cached = build_wrapped_history_cached(&app, 40, &mut cache);
-    let logical = build_history_render_result(&app, 39).lines;
-    let (_, direct_plain) = flatten_wrapped_history(logical, 40, None);
+    let rendered_plain =
+        render_text_lines(cached.slice_visual_lines(0, cached.total_visual_lines, None));
     let plain_rows = cached.plain_rows();
-    assert_eq!(plain_rows.len(), direct_plain.len());
+    assert_eq!(plain_rows.len(), rendered_plain.len());
+    for (idx, expected) in rendered_plain.iter().enumerate() {
+        assert_eq!(plain_rows.get_row(idx), Some(expected.as_str()));
+    }
     let sel = normalize_selection(
         CellPointer { line: 0, col: 2 },
         CellPointer {
-            line: direct_plain.len().saturating_sub(1),
+            line: rendered_plain.len().saturating_sub(1),
             col: 8,
         },
     );
     assert_eq!(
         plain_rows.selection_plain_text(sel),
-        crate::conversation_select::selection_plain_text(&direct_plain, sel)
+        crate::conversation_select::selection_plain_text(&rendered_plain, sel)
     );
 }

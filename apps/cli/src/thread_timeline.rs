@@ -56,6 +56,9 @@ pub struct PersistedTimelineTurn {
 }
 
 /// Normalizes daemon-projected conversation messages for CLI terminal rendering.
+///
+/// The daemon (`@spiritagent/server`) always owns timeline hydration and returns
+/// canonical `projectedMessages`; when omitted on an empty session, returns empty.
 pub fn normalize_projected_messages(
     mut messages: Vec<ConversationMessageSnapshot>,
 ) -> Vec<ConversationMessageSnapshot> {
@@ -66,21 +69,6 @@ pub fn normalize_projected_messages(
         message.aux = sanitize_aux(message.aux.as_ref());
     }
     messages
-}
-
-/// Resolves conversation messages from a daemon response: prefers canonical
-/// `projectedMessages` from `@spiritagent/server`, falling back to minimal row
-/// extraction from raw timeline turns only when `projectedMessages` is absent.
-pub fn resolve_projected_messages(
-    projected_messages: Option<Vec<ConversationMessageSnapshot>>,
-    fallback_timeline: Option<&[PersistedTimelineTurn]>,
-) -> Vec<ConversationMessageSnapshot> {
-    if let Some(projected) = projected_messages {
-        return normalize_projected_messages(projected);
-    }
-    fallback_timeline
-        .map(hydrate_desktop_messages_from_timeline)
-        .unwrap_or_default()
 }
 
 pub fn normalize_desktop_messages_for_persistence(
@@ -277,92 +265,6 @@ fn row_from_assistant_message(
     })
 }
 
-pub fn hydrate_desktop_messages_from_timeline(
-    timeline: &[PersistedTimelineTurn],
-) -> Vec<ConversationMessageSnapshot> {
-    let mut messages = Vec::new();
-    for turn in timeline {
-        if let Some(user_row) = turn.user_row.as_ref()
-            && let Some(message) = row_to_message(user_row)
-        {
-            messages.push(message);
-        }
-        for segment in &turn.segments {
-            for row in &segment.rows {
-                if let Some(message) = row_to_message(row) {
-                    messages.push(message);
-                }
-            }
-        }
-    }
-    messages
-}
-
-fn row_to_message(row: &PersistedTimelineRow) -> Option<ConversationMessageSnapshot> {
-    if row.pending {
-        return None;
-    }
-    match row.kind.as_str() {
-        "user" => {
-            let content = row.content.as_deref()?.trim();
-            if content.is_empty() {
-                return None;
-            }
-            Some(ConversationMessageSnapshot {
-                id: row.message_id,
-                role: ConversationMessageRole::User,
-                content: content.to_string(),
-                tool: None,
-                aux: None,
-                pending: false,
-            })
-        }
-        "assistant-text" => {
-            let aux = sanitize_aux(row.aux.as_ref());
-            let content = row.content.as_deref().unwrap_or("").trim();
-            if content.is_empty()
-                && aux
-                    .as_ref()
-                    .and_then(|value| value.finish_task_notice.as_deref())
-                    .is_none()
-            {
-                return None;
-            }
-            Some(ConversationMessageSnapshot {
-                id: row.message_id,
-                role: ConversationMessageRole::Assistant,
-                content: content.to_string(),
-                tool: None,
-                aux,
-                pending: false,
-            })
-        }
-        "assistant-thinking" | "assistant-compaction" => Some(ConversationMessageSnapshot {
-            id: row.message_id,
-            role: ConversationMessageRole::Assistant,
-            content: String::new(),
-            tool: None,
-            aux: sanitize_aux(row.aux.as_ref()),
-            pending: false,
-        }),
-        "tool" => {
-            let mut tool = row.tool.clone();
-            if let Some(tool) = tool.as_mut() {
-                normalize_shell_tool_snapshot(tool);
-            }
-            Some(ConversationMessageSnapshot {
-                id: row.message_id,
-                role: ConversationMessageRole::Assistant,
-                content: String::new(),
-                tool,
-                aux: None,
-                pending: false,
-            })
-        }
-        _ => None,
-    }
-}
-
 pub fn derive_archive_projection(
     messages: &[ConversationMessageSnapshot],
 ) -> (
@@ -397,16 +299,15 @@ pub fn derive_archive_projection(
     (archive_messages, assistant_aux)
 }
 
-/// Re-projects a view restored from stored turns so incremental push diffs
-/// match this client's canonical serialized representation.
-pub(crate) fn reproject_stored_timeline(
-    stored: &[PersistedTimelineTurn],
+/// Re-projects a daemon-projected conversation view into this client's canonical
+/// serialized turn representation so incremental push diffs align with the view.
+pub(crate) fn reproject_view_timeline(
+    view: &[ConversationMessageSnapshot],
 ) -> Vec<PersistedTimelineTurn> {
-    let stored_view = hydrate_desktop_messages_from_timeline(stored);
-    let (messages, assistant_aux_by_message) = crate::rewind::restore_conversation(&stored_view);
+    let (messages, assistant_aux_by_message) = crate::rewind::restore_conversation(view);
     let mut snapshots =
         crate::rewind::conversation_snapshots(&messages, &assistant_aux_by_message, None);
-    crate::rewind::MessageIds::from_snapshots(&stored_view).apply(&mut snapshots);
+    crate::rewind::MessageIds::from_snapshots(view).apply(&mut snapshots);
     build_persisted_timeline(&snapshots)
 }
 
@@ -580,7 +481,7 @@ mod tests {
     }
 
     #[test]
-    fn resolve_projected_messages_prefers_daemon_projection_and_normalizes_shell_cards() {
+    fn normalize_projected_messages_normalizes_shell_cards() {
         let projected = vec![
             snapshot(1, ConversationMessageRole::User, "Run echo"),
             ConversationMessageSnapshot {
@@ -610,14 +511,14 @@ mod tests {
             },
         ];
 
-        let resolved = resolve_projected_messages(Some(projected), None);
+        let resolved = normalize_projected_messages(projected);
         assert_eq!(resolved.len(), 2);
         let tool = resolved[1].tool.as_ref().expect("tool block");
         assert_eq!(tool.output_excerpt.as_deref(), Some("hi\n"));
     }
 
     #[test]
-    fn build_persisted_timeline_roundtrips_tool_and_aux_metadata() {
+    fn build_persisted_timeline_preserves_tool_and_aux_metadata() {
         let messages = vec![
             snapshot(1, ConversationMessageRole::User, "hello"),
             ConversationMessageSnapshot {
@@ -656,13 +557,21 @@ mod tests {
         ];
 
         let timeline = build_persisted_timeline(&messages);
-        let hydrated = hydrate_desktop_messages_from_timeline(&timeline);
-        assert_eq!(hydrated.len(), 3);
-        let tool = hydrated[1].tool.as_ref().expect("tool");
+        assert_eq!(timeline.len(), 1);
+        assert_eq!(
+            timeline[0]
+                .user_row
+                .as_ref()
+                .and_then(|row| row.content.as_deref()),
+            Some("hello")
+        );
+        let rows = &timeline[0].segments[0].rows;
+        assert_eq!(rows.len(), 2);
+        let tool = rows[0].tool.as_ref().expect("tool");
         assert_eq!(tool.parent_tool_call_id.as_deref(), Some("exec-1"));
         assert_eq!(tool.provider_tool_label.as_deref(), Some("Reader"));
         assert_eq!(
-            hydrated[2]
+            rows[1]
                 .aux
                 .as_ref()
                 .and_then(|a| a.finish_task_notice.as_deref()),
@@ -759,9 +668,11 @@ mod tests {
         ];
 
         let timeline = build_persisted_timeline(&messages);
-        let hydrated = hydrate_desktop_messages_from_timeline(&timeline);
-        assert_eq!(hydrated.len(), 2);
-        let aux = hydrated[1].aux.as_ref().expect("aux preserved");
+        assert_eq!(timeline.len(), 1);
+        let aux = timeline[0].segments[0].rows[0]
+            .aux
+            .as_ref()
+            .expect("aux preserved");
         assert_eq!(aux.thinking.as_deref(), Some("final verification"));
         assert_eq!(aux.compaction.as_deref(), Some("compacted summary"));
         assert_eq!(aux.finish_task_notice.as_deref(), Some("All checks passed"));

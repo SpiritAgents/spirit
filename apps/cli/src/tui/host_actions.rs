@@ -4,7 +4,7 @@ impl TuiShell {
     pub(super) fn open_cli_log_file(&self) -> Result<std::path::PathBuf> {
         let path = self.ensure_cli_log_file()?;
         logging::log_event(&format!("[cli-log] open path={}", path.display()));
-        open_path_in_os(&path)?;
+        crate::os_open::open_path_in_os(&path)?;
         Ok(path)
     }
 
@@ -77,41 +77,4 @@ impl TuiShell {
             .with_context(|| t!("tui.log.write_failed", path = path.display()).into_owned())?;
         Ok(path)
     }
-}
-
-fn open_path_in_os(path: &Path) -> Result<()> {
-    #[cfg(target_os = "windows")]
-    {
-        Command::new("explorer.exe")
-            .arg(path.as_os_str())
-            .spawn()
-            .with_context(|| {
-                t!("tui.log.system_open_failed", path = path.display()).into_owned()
-            })?;
-        return Ok(());
-    }
-
-    #[cfg(target_os = "macos")]
-    {
-        Command::new("open").arg(path).spawn().with_context(|| {
-            t!("tui.log.system_open_failed", path = path.display()).into_owned()
-        })?;
-        return Ok(());
-    }
-
-    #[cfg(all(unix, not(target_os = "macos")))]
-    {
-        Command::new("xdg-open")
-            .arg(path)
-            .spawn()
-            .with_context(|| {
-                t!("tui.log.system_open_failed", path = path.display()).into_owned()
-            })?;
-        return Ok(());
-    }
-
-    #[allow(unreachable_code)]
-    Err(anyhow::anyhow!(
-        t!("tui.platform.open_log_unsupported", path = path.display()).into_owned()
-    ))
 }

@@ -61,15 +61,6 @@ pub(crate) fn resolve_server_entry(workspace_root: &Path) -> Result<PathBuf> {
         if candidate.exists() {
             return Ok(candidate);
         }
-        let legacy = root
-            .join("packages")
-            .join("server")
-            .join("dist")
-            .join("src")
-            .join("entry.js");
-        if legacy.exists() {
-            return Ok(legacy);
-        }
     }
 
     let from_crate = PathBuf::from(env!("CARGO_MANIFEST_DIR"))

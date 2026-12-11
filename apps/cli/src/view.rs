@@ -447,7 +447,7 @@ pub struct TuiViewModel<'a> {
     pub pending_image_paths: Cow<'a, [String]>,
     pub pending_mcp_resources: Cow<'a, [PendingMcpResource]>,
     pub loop_enabled: bool,
-    pub approval_level: Cow<'a, str>,
+    pub approval_level: crate::ports::ApprovalLevel,
     pub history_truncated_before: usize,
     pub messages: Cow<'a, [ThreadMessage]>,
     pub assistant_aux_by_message: Cow<'a, HashMap<usize, AssistantAuxData>>,

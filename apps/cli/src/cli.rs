@@ -1,4 +1,5 @@
 use anyhow::{Context, Result, anyhow};
+use clap::{Args, Subcommand};
 use rust_i18n::t;
 use serde_json::{Map, Number, Value};
 use std::collections::BTreeMap;
@@ -7,7 +8,7 @@ use std::io::{self, Write};
 use std::{env, path::PathBuf};
 
 use crate::{
-    adapters::{DefaultAppPaths, JsonConfigStore},
+    adapters::{DaemonConfigStore, DefaultAppPaths},
     daemon::DaemonRuntime,
     host_protocol::{
         ConnectFormFieldKind, ConnectFormFieldTarget, EFFORT_TOKENS, ProviderAuthBeginRequest,
@@ -21,51 +22,82 @@ use crate::{
     ports::{AppPaths, ConfigStore},
 };
 
+#[derive(Args)]
 pub struct ModelAddCommand {
+    #[arg(value_name = "name")]
     pub name: String,
     /// Provider contribution ID, `extensionId::providerId`, or existing instance ID.
+    #[arg(long, value_name = "provider")]
     pub provider: Option<String>,
-    /// Repeatable generic `--option key=value` settings for `connectForm`.
+    /// Provider connectForm option as key=value (repeatable; do not pass secrets here).
+    #[arg(long = "option", value_name = "key=value")]
     pub options: Vec<String>,
-    /// Repeatable `--credential-env slot=ENV_VAR` channel bindings (no plaintext secrets in flags).
+    /// Bind a credential slot to an environment variable as slot=ENV_VAR (repeatable).
+    #[arg(long = "credential-env", value_name = "slot=ENV_VAR")]
     pub credential_envs: Vec<String>,
-    /// Unified effort token (`default | none | minimal | low | medium | high | xhigh | max`).
+    /// Unified effort token: default, none, minimal, low, medium, high, xhigh, max.
+    #[arg(long, value_name = "token")]
     pub effort: Option<String>,
+    #[arg(long = "capability", value_name = "capability", value_parser = ["languageModel", "image", "audio", "video", "imageGeneration", "videoGeneration"])]
     pub capabilities: Vec<String>,
+    #[arg(long, value_name = "context_length")]
     pub context_length: Option<u64>,
 }
 
+#[derive(Subcommand)]
 pub enum ModelCommand {
     List,
     Add(Box<ModelAddCommand>),
-    Remove { name: String },
-    Use { name: String },
+    Remove {
+        #[arg(value_name = "name")]
+        name: String,
+    },
+    Use {
+        #[arg(value_name = "name")]
+        name: String,
+    },
     Current,
 }
 
+#[derive(Subcommand)]
 pub enum ConfigCommand {
     Show,
-    SetBase { url: String },
-    SetImageModel { name: String },
+    SetBase {
+        #[arg(value_name = "url")]
+        url: String,
+    },
+    SetImageModel {
+        #[arg(value_name = "name")]
+        name: String,
+    },
     ClearImageModel,
-    SetVideoModel { name: String },
+    SetVideoModel {
+        #[arg(value_name = "name")]
+        name: String,
+    },
     ClearVideoModel,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Subcommand)]
 pub enum RemoteCommand {
     Enable {
+        #[arg(long)]
         host: Option<String>,
+        #[arg(long)]
         port: Option<u16>,
     },
     Disable,
     Status,
     Config {
+        #[arg(long)]
         host: Option<String>,
+        #[arg(long)]
         port: Option<u16>,
     },
     Pair {
+        #[arg(long)]
         name: Option<String>,
+        #[arg(long)]
         origin: Option<String>,
     },
     List,
@@ -78,42 +110,58 @@ pub enum RemoteCommand {
     },
 }
 
+#[derive(Subcommand)]
 pub enum McpCommand {
     List,
     Show,
     Init {
+        #[arg(long, default_value_t = false)]
         force: bool,
     },
     Enable {
+        #[arg(value_name = "name")]
         name: String,
     },
     Disable {
+        #[arg(value_name = "name")]
         name: String,
     },
     Inspect {
+        #[arg(value_name = "name")]
         name: String,
     },
     Tools {
+        #[arg(value_name = "name")]
         name: String,
     },
     CallTool {
+        #[arg(value_name = "name")]
         name: String,
+        #[arg(value_name = "tool")]
         tool: String,
+        #[arg(long, value_name = "args_json")]
         args_json: Option<String>,
     },
     Resources {
+        #[arg(value_name = "name")]
         name: String,
     },
     Prompts {
+        #[arg(value_name = "name")]
         name: String,
     },
     ReadResource {
+        #[arg(value_name = "name")]
         name: String,
+        #[arg(value_name = "uri")]
         uri: String,
     },
     GetPrompt {
+        #[arg(value_name = "name")]
         name: String,
+        #[arg(value_name = "prompt")]
         prompt: String,
+        #[arg(long, value_name = "args_json")]
         args_json: Option<String>,
     },
 }
@@ -136,33 +184,52 @@ pub fn handle_session_cli(action: SessionCommand) -> Result<()> {
     crate::session_cli::handle_session_cli(action)
 }
 
+#[derive(Subcommand)]
 pub enum ExtensionCommand {
     List,
     Import {
+        #[arg(value_name = "archive")]
         archive: String,
     },
     Remove {
+        #[arg(value_name = "id")]
         id: String,
     },
+    /// Install an extension from a configured marketplace
     Install {
+        #[arg(value_name = "name")]
         name: String,
+        /// Marketplace source name when multiple sources provide the same extension
+        #[arg(long, value_name = "marketplace")]
         marketplace: Option<String>,
     },
+    /// Update an installed extension from its recorded marketplace source
     Update {
+        #[arg(value_name = "name")]
         name: String,
     },
+    /// Manage extension marketplaces
     Marketplace {
+        #[command(subcommand)]
         action: ExtensionMarketplaceCommand,
     },
 }
 
+#[derive(Subcommand)]
 pub enum ExtensionMarketplaceCommand {
+    /// Add a marketplace from a local directory, a git repository, or an HTTP index URL
     Add {
+        #[arg(value_name = "url|path")]
         locator: String,
+        /// Git ref (tag, branch, or commit); defaults to the remote default branch
+        #[arg(long, value_name = "ref")]
         git_ref: Option<String>,
     },
+    /// List configured marketplaces
     List,
+    /// Remove a marketplace by name
     Remove {
+        #[arg(value_name = "name")]
         name: String,
     },
 }
@@ -344,7 +411,7 @@ fn run_cli_headless_authorization(
                         println!("{msg}");
                     }
                     println!("{}", t!("cli.model.auth.open_url", url = url));
-                    let _ = crate::daemon::config::open_url_in_os(url);
+                    let _ = crate::os_open::open_url_in_os(url);
                 }
                 ProviderAuthorizationStep::DeviceCode {
                     verification_url,
@@ -421,7 +488,7 @@ fn find_catalog_contribution<'a>(
 }
 
 pub fn handle_model_cli(action: ModelCommand) -> Result<()> {
-    let config_store = JsonConfigStore;
+    let config_store = DaemonConfigStore;
     let workspace_root = env::current_dir()?;
 
     match action {
@@ -662,7 +729,7 @@ pub fn handle_model_cli(action: ModelCommand) -> Result<()> {
 }
 
 pub fn handle_config_cli(action: ConfigCommand) -> Result<()> {
-    let config_store = JsonConfigStore;
+    let config_store = DaemonConfigStore;
     let app_paths = DefaultAppPaths::new();
     let workspace_root = env::current_dir()?;
     let mut cfg = config_store.load()?;
@@ -1384,19 +1451,19 @@ mod tests {
     #[test]
     fn build_set_base_config_writes_base_url_and_rejects_providers_without_base_url() {
         let with_base_url = ProviderInspectedInstance {
-            id: "openai".to_string(),
-            extension_id: "built-in/openai".to_string(),
-            provider: "openai".to_string(),
-            label: Some("OpenAI".to_string()),
+            id: "acme".to_string(),
+            extension_id: "built-in/acme".to_string(),
+            provider: "acme".to_string(),
+            label: Some("Acme".to_string()),
             enabled: true,
             status: "ready".to_string(),
             unavailable_reason: None,
             unavailable_detail: None,
             contribution: Some(ProviderContributionSummary {
-                extension_id: "built-in/openai".to_string(),
-                provider_id: "openai".to_string(),
-                display_name: "OpenAI".to_string(),
-                default_display_name: "OpenAI".to_string(),
+                extension_id: "built-in/acme".to_string(),
+                provider_id: "acme".to_string(),
+                display_name: "Acme".to_string(),
+                default_display_name: "Acme".to_string(),
                 icon_data_url: None,
                 icon_monochrome: false,
                 featured: false,
@@ -1435,7 +1502,7 @@ mod tests {
         assert_eq!(updated.get("webSearchEnabled"), Some(&json!(true)));
 
         let without_base_url = ProviderInspectedInstance {
-            id: "vertex".to_string(),
+            id: "cloud-catalog".to_string(),
             contribution: Some(ProviderContributionSummary {
                 config_schema: Some(json!({
                     "type": "object",
@@ -1449,5 +1516,95 @@ mod tests {
         let err = build_set_base_config(None, &without_base_url, "https://proxy.example.invalid")
             .expect_err("provider without baseUrl must fail");
         assert!(err.to_string().contains("baseUrl"), "got: {err}");
+    }
+
+    #[test]
+    fn parse_credential_env_option_validates_slot_and_env_var() {
+        rust_i18n::set_locale("en-US");
+        assert_eq!(
+            parse_credential_env_option("apiKey=ACME_API_KEY").unwrap(),
+            ("apiKey".to_string(), "ACME_API_KEY".to_string())
+        );
+        assert!(parse_credential_env_option("missing_equals").is_err());
+        assert!(parse_credential_env_option("=VALUE").is_err());
+        assert!(parse_credential_env_option("slot=").is_err());
+    }
+
+    #[test]
+    fn resolve_installed_extension_id_handles_exact_suffix_missing_and_ambiguous() {
+        rust_i18n::set_locale("en-US");
+        let make_entry = |id: &str| crate::host_protocol::CliExtensionEntry {
+            id: id.to_string(),
+            display_name: id.to_string(),
+            version: "1.0.0".to_string(),
+            enabled: true,
+            description: None,
+            author: None,
+            main: None,
+            supported_hosts: Vec::new(),
+            activation_events: None,
+            requested_capabilities: None,
+            contributes: None,
+            instruction_contributions: None,
+            settings_schema: None,
+            secret_slots: None,
+            archive_file_name: None,
+            installed_at_unix_ms: 0,
+            installed: true,
+            install_source: None,
+        };
+        let entries = vec![
+            make_entry("official/helper"),
+            make_entry("community/helper"),
+            make_entry("official/unique-ext"),
+        ];
+
+        assert_eq!(
+            resolve_installed_extension_id(&entries, "official/helper").unwrap(),
+            "official/helper"
+        );
+        assert_eq!(
+            resolve_installed_extension_id(&entries, "unique-ext").unwrap(),
+            "official/unique-ext"
+        );
+        assert!(resolve_installed_extension_id(&entries, "helper").is_err());
+        assert!(resolve_installed_extension_id(&entries, "nonexistent").is_err());
+    }
+
+    #[test]
+    fn persist_connected_active_model_updates_only_when_target_differs() {
+        use std::sync::{Arc, Mutex};
+
+        struct MemoryStore {
+            config: Arc<Mutex<AppConfig>>,
+            saves: Arc<Mutex<usize>>,
+        }
+
+        impl ConfigStore for MemoryStore {
+            fn load(&self) -> Result<AppConfig> {
+                Ok(self.config.lock().unwrap().clone())
+            }
+
+            fn save(&self, config: &AppConfig) -> Result<()> {
+                *self.config.lock().unwrap() = config.clone();
+                *self.saves.lock().unwrap() += 1;
+                Ok(())
+            }
+        }
+
+        let store = MemoryStore {
+            config: Arc::new(Mutex::new(AppConfig::default())),
+            saves: Arc::new(Mutex::new(0)),
+        };
+
+        let updated = persist_connected_active_model(&store, "acme", "acme-1").unwrap();
+        assert_eq!(updated.active_model.provider_id, "acme");
+        assert_eq!(updated.active_model.name, "acme-1");
+        assert_eq!(*store.saves.lock().unwrap(), 1);
+
+        // Calling again with the already-active model does not re-save.
+        let unchanged = persist_connected_active_model(&store, "acme", "acme-1").unwrap();
+        assert_eq!(unchanged.active_model.name, "acme-1");
+        assert_eq!(*store.saves.lock().unwrap(), 1);
     }
 }

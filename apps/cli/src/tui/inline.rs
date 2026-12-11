@@ -335,15 +335,15 @@ impl TuiShell {
         self.inline_mode
     }
 
-    pub fn current_tui_mode(&self) -> &'static str {
+    pub fn current_tui_mode(&self) -> crate::ports::TuiMode {
         if self.inline_mode {
-            crate::ports::TUI_MODE_INLINE
+            crate::ports::TuiMode::Inline
         } else {
-            crate::ports::TUI_MODE_FULLSCREEN
+            crate::ports::TuiMode::Fullscreen
         }
     }
 
-    pub fn take_pending_tui_mode(&mut self) -> Option<String> {
+    pub fn take_pending_tui_mode(&mut self) -> Option<crate::ports::TuiMode> {
         self.pending_tui_mode.take()
     }
 

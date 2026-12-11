@@ -1,6 +1,7 @@
 use anyhow::{Result, anyhow};
+use clap::Subcommand;
 use rust_i18n::t;
-use serde_json::json;
+use serde_json::{Value, json};
 use std::path::Path;
 
 use crate::{
@@ -9,9 +10,23 @@ use crate::{
     ports::{AppPaths, SessionLookup, ThreadSessionListItem, find_session_by_id},
 };
 
+#[derive(Subcommand)]
 pub enum SessionCommand {
-    List { json: bool },
-    Export { id: String },
+    /// List stored sessions, most recently active first
+    List {
+        /// Print the session list as JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Export a stored session (pass `--json` for full structured JSON)
+    Export {
+        /// Session id, or an unambiguous prefix of it
+        #[arg(value_name = "id")]
+        id: String,
+        /// Print the complete stored session payload as JSON
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 /// Every stored session kind, so that the id of any stored session resolves.
@@ -40,7 +55,7 @@ pub fn handle_session_cli(action: SessionCommand) -> Result<()> {
                 println!("{}", session_list_line(session));
             }
         }
-        SessionCommand::Export { id } => {
+        SessionCommand::Export { id, json } => {
             let session_id = resolve_session_id(&workspace_root, &id)?;
             let exported = call_config_rpc(
                 &workspace_root,
@@ -54,7 +69,11 @@ pub fn handle_session_cli(action: SessionCommand) -> Result<()> {
                     err
                 }
             })?;
-            println!("{}", serde_json::to_string_pretty(&exported)?);
+            if json {
+                println!("{}", serde_json::to_string_pretty(&exported)?);
+            } else {
+                println!("{}", format_exported_session(&exported));
+            }
         }
     }
     Ok(())
@@ -128,9 +147,55 @@ fn format_utc_timestamp(unix_seconds: i64) -> String {
     )
 }
 
+fn format_exported_session(exported: &Value) -> String {
+    let id = exported
+        .pointer("/session/id")
+        .and_then(Value::as_str)
+        .unwrap_or("unknown");
+    let title = exported
+        .pointer("/session/title")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let workspace = exported
+        .pointer("/session/workspaceRoot")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let mut lines = vec![format!("Session: {id}")];
+    if !title.is_empty() {
+        lines.push(format!("Title: {title}"));
+    }
+    if !workspace.is_empty() {
+        lines.push(format!("Workspace: {workspace}"));
+    }
+    if let Some(messages) = exported
+        .pointer("/archive/llmHistory")
+        .and_then(Value::as_array)
+    {
+        for msg in messages {
+            let role = msg.get("role").and_then(Value::as_str).unwrap_or("unknown");
+            let text = msg
+                .get("content")
+                .and_then(Value::as_array)
+                .map(|parts| {
+                    parts
+                        .iter()
+                        .filter_map(|part| part.get("text").and_then(Value::as_str))
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                })
+                .unwrap_or_default();
+            if !text.trim().is_empty() {
+                lines.push(format!("[{role}] {text}"));
+            }
+        }
+    }
+    lines.join("\n")
+}
+
 #[cfg(test)]
 mod tests {
-    use super::format_utc_timestamp;
+    use super::{format_exported_session, format_utc_timestamp};
+    use serde_json::json;
 
     #[test]
     fn utc_timestamps_format_as_civil_dates() {
@@ -138,5 +203,28 @@ mod tests {
         assert_eq!(format_utc_timestamp(1_700_000_000), "2023-11-14 22:13 UTC");
         assert_eq!(format_utc_timestamp(951_782_400), "2000-02-29 00:00 UTC");
         assert_eq!(format_utc_timestamp(-1), "1969-12-31 23:59 UTC");
+    }
+
+    #[test]
+    fn format_exported_session_renders_header_and_messages() {
+        let exported = json!({
+            "session": {
+                "id": "sess-1",
+                "title": "Demo Session",
+                "workspaceRoot": "/repo"
+            },
+            "archive": {
+                "llmHistory": [
+                    { "role": "user", "content": [{ "type": "text", "text": "Hello" }] },
+                    { "role": "assistant", "content": [{ "type": "text", "text": "Hi there" }] }
+                ]
+            }
+        });
+        let text = format_exported_session(&exported);
+        assert!(text.contains("Session: sess-1"));
+        assert!(text.contains("Title: Demo Session"));
+        assert!(text.contains("Workspace: /repo"));
+        assert!(text.contains("[user] Hello"));
+        assert!(text.contains("[assistant] Hi there"));
     }
 }

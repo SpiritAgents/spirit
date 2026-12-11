@@ -9,7 +9,7 @@ use std::{
 use crate::model_registry::{AppConfig, ModelRef};
 
 use super::{
-    client::{DaemonClient, DaemonRpcError, validate_product_build},
+    client::{DaemonClient, RpcFailure, validate_product_build},
     resolve::{ensure_daemon, is_loopback_host, resolve_server_data_dir},
 };
 
@@ -109,18 +109,18 @@ pub(crate) fn call_config_rpc(workspace_root: &Path, method: &str, params: Value
     if let Some(existing) = guard.as_mut() {
         match existing.client.call(method, params.clone()) {
             Ok(value) => return Ok(value),
-            Err(err) if err.downcast_ref::<DaemonRpcError>().is_some() => {
+            Err(failure @ RpcFailure::Domain(_)) => {
                 // Domain or JSON-RPC application error: socket is healthy.
-                return Err(err);
+                return Err(failure.into());
             }
-            Err(err) => {
+            Err(failure @ RpcFailure::Transport(_)) => {
                 // Transport dropped mid-flight; discard stale socket and only retry
                 // known idempotent read RPCs so mutating RPCs are never double-run.
                 if let Some(mut stale) = guard.take() {
                     stale.client.close();
                 }
                 if !is_idempotent_config_rpc(method) {
-                    return Err(err);
+                    return Err(failure.into());
                 }
             }
         }
@@ -133,48 +133,15 @@ pub(crate) fn call_config_rpc(workspace_root: &Path, method: &str, params: Value
             *guard = Some(PooledConfigClient { key, client });
             Ok(value)
         }
-        Err(err) => {
-            if err.downcast_ref::<DaemonRpcError>().is_some() {
+        Err(failure) => {
+            if failure.is_domain() {
                 *guard = Some(PooledConfigClient { key, client });
             } else {
                 client.close();
             }
-            Err(err)
+            Err(failure.into())
         }
     }
-}
-
-/// Best-effort local browser open for `open-url` headless authorization steps.
-pub(crate) fn open_url_in_os(url: &str) -> Result<()> {
-    let trimmed = url.trim();
-    if !(trimmed.starts_with("https://") || trimmed.starts_with("http://")) {
-        return Err(anyhow!("unsupported authorization URL scheme"));
-    }
-
-    #[cfg(target_os = "windows")]
-    {
-        std::process::Command::new("cmd")
-            .args(["/C", "start", "", trimmed])
-            .spawn()?;
-        return Ok(());
-    }
-
-    #[cfg(target_os = "macos")]
-    {
-        std::process::Command::new("open").arg(trimmed).spawn()?;
-        return Ok(());
-    }
-
-    #[cfg(all(unix, not(target_os = "macos")))]
-    {
-        std::process::Command::new("xdg-open")
-            .arg(trimmed)
-            .spawn()?;
-        return Ok(());
-    }
-
-    #[allow(unreachable_code)]
-    Err(anyhow!("opening URLs is not supported on this platform"))
 }
 
 fn resolved_entry_signature(config: &AppConfig, model_ref: Option<&ModelRef>) -> Option<Value> {
@@ -267,7 +234,7 @@ mod tests {
         let stored = base_config();
         let mut next = stored.clone();
         next.ui_locale = Some("zh-Hans-CN".to_string());
-        next.tui = "fullscreen".to_string();
+        next.tui = crate::ports::TuiMode::Fullscreen;
         next.extra.insert("theme".to_string(), json!("dark"));
 
         assert!(!transport_config_will_change(&stored, &next));

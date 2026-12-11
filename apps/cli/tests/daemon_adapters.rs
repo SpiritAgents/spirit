@@ -1,7 +1,7 @@
 #[cfg(unix)]
 mod daemon {
     use spirit::{
-        adapters::{JsonChatRepository, JsonConfigStore},
+        adapters::{DaemonChatRepository, DaemonConfigStore},
         daemon::domain_error_code,
         ports::{
             ArchivedLlmMessage, ChatArchive, ChatRepository, ConfigStore, OpenSessionOutcome,
@@ -63,7 +63,7 @@ mod daemon {
                 })
                 .collect(),
             loop_enabled: false,
-            approval_level: "default".to_string(),
+            approval_level: spirit::ports::ApprovalLevel::Default,
             subagent_sessions: Vec::new(),
             desktop_messages: Some(conversation_snapshots(view, &Default::default(), None)),
         }
@@ -91,7 +91,7 @@ mod daemon {
     }
 
     /// Whether the session store still holds a session with this id.
-    fn is_stored(repository: &JsonChatRepository, session_id: &str) -> bool {
+    fn is_stored(repository: &DaemonChatRepository, session_id: &str) -> bool {
         match repository.load(session_id) {
             Ok(_) => true,
             Err(err) => {
@@ -137,10 +137,12 @@ mod daemon {
             std::env::set_var("SPIRIT_SERVER_DATA_DIR", &root);
         }
 
-        let config = JsonConfigStore.load().expect("load config through daemon");
+        let config = DaemonConfigStore
+            .load()
+            .expect("load config through daemon");
         assert_eq!(config.schema_version, 1);
 
-        let repository = JsonChatRepository;
+        let repository = DaemonChatRepository;
         let mut runtime =
             RuntimeHandle::new(config, workspace.clone()).expect("open a daemon session");
         // The session this client just opened has no turn yet: it is stored

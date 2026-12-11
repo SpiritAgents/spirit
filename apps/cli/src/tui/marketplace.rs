@@ -348,15 +348,14 @@ impl TuiShell {
     }
 
     fn marketplace_selected_catalog_item_or_current(&self) -> Option<&CliMarketplaceCatalogEntry> {
-        if let Some(current_id) = self.marketplace.current_extension_id.as_deref() {
-            if let Some(item) = self
+        if let Some(current_id) = self.marketplace.current_extension_id.as_deref()
+            && let Some(item) = self
                 .marketplace
                 .catalog
                 .iter()
                 .find(|item| item.id == current_id)
-            {
-                return Some(item);
-            }
+        {
+            return Some(item);
         }
         self.marketplace_selected_catalog_item()
     }

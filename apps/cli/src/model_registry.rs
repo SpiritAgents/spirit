@@ -1,4 +1,7 @@
-use crate::mcp::spirit_data_dir;
+use crate::{
+    mcp::spirit_data_dir,
+    ports::{TuiMode, deserialize_tui_mode_or_default},
+};
 use anyhow::{Result, anyhow};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -199,8 +202,8 @@ pub struct AppConfig {
     pub secondary_language_model: Option<ModelRef>,
     #[serde(rename = "uiLocale", default, skip_serializing_if = "Option::is_none")]
     pub ui_locale: Option<String>,
-    #[serde(default = "default_tui_mode")]
-    pub tui: String,
+    #[serde(default, deserialize_with = "deserialize_tui_mode_or_default")]
+    pub tui: TuiMode,
     #[serde(default)]
     pub agents: AgentsConfig,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -213,10 +216,6 @@ fn default_schema_version() -> u64 {
     SPIRIT_CONFIG_SCHEMA_VERSION
 }
 
-fn default_tui_mode() -> String {
-    crate::ports::TUI_MODE_INLINE.to_string()
-}
-
 impl Default for AppConfig {
     fn default() -> Self {
         Self {
@@ -227,7 +226,7 @@ impl Default for AppConfig {
             video_generation_model: None,
             secondary_language_model: None,
             ui_locale: None,
-            tui: default_tui_mode(),
+            tui: TuiMode::default(),
             agents: AgentsConfig::default(),
             permission: None,
             extra: Map::new(),

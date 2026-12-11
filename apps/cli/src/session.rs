@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+use crate::ports::ApprovalLevel;
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PendingMcpResource {
@@ -17,22 +19,12 @@ impl PendingMcpResource {
     }
 }
 
+#[derive(Default)]
 pub struct SessionModel {
     pending_image_paths: Vec<String>,
     pending_mcp_resources: Vec<PendingMcpResource>,
     loop_enabled: bool,
-    approval_level: String,
-}
-
-impl Default for SessionModel {
-    fn default() -> Self {
-        Self {
-            pending_image_paths: Vec::new(),
-            pending_mcp_resources: Vec::new(),
-            loop_enabled: false,
-            approval_level: "default".to_string(),
-        }
-    }
+    approval_level: ApprovalLevel,
 }
 
 impl SessionModel {
@@ -56,12 +48,12 @@ impl SessionModel {
         self.loop_enabled = enabled;
     }
 
-    pub fn approval_level(&self) -> &str {
-        &self.approval_level
+    pub fn approval_level(&self) -> ApprovalLevel {
+        self.approval_level
     }
 
-    pub fn set_approval_level(&mut self, approval_level: &str) {
-        self.approval_level = crate::ports::normalize_approval_level(approval_level);
+    pub fn set_approval_level(&mut self, approval_level: ApprovalLevel) {
+        self.approval_level = approval_level;
     }
 
     pub fn add_pending_image(&mut self, path: String) {

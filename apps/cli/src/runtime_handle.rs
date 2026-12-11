@@ -62,8 +62,15 @@ impl RuntimeHandle {
         self.backend.replace_config(config)
     }
 
-    pub fn store_config(&mut self, config: AppConfig) {
-        self.backend.store_config(config)
+    pub fn update_config_in_daemon(
+        &mut self,
+        mutate: impl FnOnce(&mut AppConfig),
+    ) -> Result<AppConfig> {
+        self.backend.update_config_in_daemon(mutate)
+    }
+
+    pub fn sync_config_from_daemon(&mut self) -> Result<AppConfig> {
+        self.backend.sync_config_from_daemon()
     }
 
     pub fn call_remote_control(&mut self, method: &str, params: Value) -> Result<Value> {
@@ -353,11 +360,14 @@ impl RuntimeHandle {
         self.backend.set_loop_enabled(enabled)
     }
 
-    pub fn approval_level(&self) -> &str {
+    pub fn approval_level(&self) -> crate::ports::ApprovalLevel {
         self.backend.approval_level()
     }
 
-    pub fn set_approval_level(&mut self, approval_level: &str) -> Result<()> {
+    pub fn set_approval_level(
+        &mut self,
+        approval_level: crate::ports::ApprovalLevel,
+    ) -> Result<()> {
         self.backend.set_approval_level(approval_level)
     }
 
@@ -443,7 +453,7 @@ impl RuntimeHandle {
 
     pub fn save_hook_entry(
         &mut self,
-        workspace_binding: Option<&str>,
+        workspace_binding: Option<crate::ports::WorkspaceBinding>,
         request: &crate::hooks_types::SaveHookEntryRequest,
     ) -> Result<()> {
         self.backend.save_hook_entry(workspace_binding, request)

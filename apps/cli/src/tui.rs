@@ -5,13 +5,12 @@ use std::{
     env, fs,
     fs::OpenOptions,
     path::Path,
-    process::Command,
     sync::Arc,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use crate::{
-    adapters::{DefaultAppPaths, JsonConfigStore},
+    adapters::{DaemonConfigStore, DefaultAppPaths},
     ask_questions::AskQuestionsResult,
     host_protocol::{
         CliExtensionCliUiHookEntry, CliExtensionEntry, CliExtensionSkillSlashEntry,
@@ -23,8 +22,9 @@ use crate::{
     move_background::{MoveBackgroundHintState, first_moveable_background_tool_call_id},
     plan::PlanMetadata,
     ports::{
-        AppPaths, AssistantAuxArchiveEntry, ConfigStore, OpenSessionOutcome, SessionLookup,
-        SubagentSessionArchiveEntry, SubagentSessionSummary, find_session_by_id_or_title,
+        AppPaths, ApprovalLevel, AssistantAuxArchiveEntry, ConfigStore, OpenSessionOutcome,
+        SessionLookup, SubagentSessionArchiveEntry, SubagentSessionSummary, TuiMode,
+        WorkspaceBinding, find_session_by_id_or_title,
     },
     rewind::{self, ConversationMessageSnapshot, MessageIds, PersistedRow, TurnRewindTarget},
     rules::RuleEntry,
@@ -47,6 +47,7 @@ use crate::{
     },
 };
 
+pub mod clipboard;
 mod commands;
 mod conversation;
 mod forms;
@@ -58,6 +59,7 @@ mod input;
 mod marketplace;
 mod mcp_actions;
 mod overlay;
+pub mod paste_replay;
 mod pickers;
 mod projection;
 mod runtime_events;
@@ -120,7 +122,7 @@ pub struct TuiShell {
     cli_ui_hooks: Vec<CliUiHookView>,
     ui_runtime_state: UiRuntimeState,
     /// Mirrors Desktop `workspaceBinding`; CLI defaults to project.
-    workspace_binding: String,
+    workspace_binding: WorkspaceBinding,
     file_reference_index_loading: bool,
     /// Session lifecycle notices (load/fork confirmations); re-appended after a
     /// live desktop timeline resync rebuilds the conversation and never stored
@@ -128,12 +130,12 @@ pub struct TuiShell {
     session_notices: Vec<ThreadMessage>,
     inline_mode: bool,
     inline_scrollback: inline::InlineScrollback,
-    pending_tui_mode: Option<String>,
+    pending_tui_mode: Option<TuiMode>,
 }
 
 impl TuiShell {
-    pub fn apply_cli_approval_level(&mut self, raw: &str) -> Result<()> {
-        crate::cli_bootstrap::apply_approval_level(&mut self.runtime, raw)
+    pub fn apply_cli_approval_level(&mut self, level: ApprovalLevel) -> Result<()> {
+        crate::cli_bootstrap::apply_approval_level(&mut self.runtime, level)
     }
 
     pub fn new_with_mode(inline: bool) -> Result<Self> {
@@ -186,7 +188,7 @@ impl TuiShell {
             extension_entries: Vec::new(),
             cli_ui_hooks: Vec::new(),
             ui_runtime_state: UiRuntimeState::placeholder(),
-            workspace_binding: "project".to_string(),
+            workspace_binding: WorkspaceBinding::Project,
             file_reference_index_loading: false,
             session_notices: Vec::new(),
             inline_mode: false,
@@ -196,8 +198,9 @@ impl TuiShell {
     }
 
     fn create(inline_mode: bool) -> Result<Self> {
+        clipboard::cleanup_stale_clipboard_images();
         let app_paths: Arc<dyn AppPaths> = Arc::new(DefaultAppPaths::new());
-        let config_store = JsonConfigStore;
+        let config_store = DaemonConfigStore;
         let config_path = app_paths.config_file();
         let config = config_store.load().with_context(|| {
             t!("tui.config.read_failed", path = config_path.display()).into_owned()
@@ -271,7 +274,7 @@ impl TuiShell {
             } else {
                 UiRuntimeState::from_terminal_query()
             },
-            workspace_binding: "project".to_string(),
+            workspace_binding: WorkspaceBinding::Project,
             file_reference_index_loading: false,
             session_notices: Vec::new(),
             inline_mode,
@@ -711,13 +714,12 @@ impl TuiShell {
     fn switch_ui_locale(&mut self, locale_code: &str) {
         let normalized = locale::normalize_ui_locale(locale_code);
         let locale_name = locale::language_display_name(&normalized);
-        let mut config = self.runtime.config().clone();
-        config.ui_locale = Some(normalized);
-        match self.runtime.save_config_to_daemon(&config) {
-            Ok(()) => {
-                let updated = self.runtime.reload_config_from_daemon().unwrap_or(config);
+        match self.runtime.update_config_in_daemon(|config| {
+            config.ui_locale = Some(normalized);
+        }) {
+            Ok(updated) => {
                 locale::apply_ui_locale(&updated);
-                self.runtime.replace_config(updated);
+                self.apply_runtime_events();
                 self.messages.push(ThreadMessage {
                     role: MessageRole::Agent,
                     content: t!("tui.language.switch_success", locale_name = locale_name)
@@ -736,6 +738,18 @@ impl TuiShell {
                     .into_owned(),
                     tool_block: None,
                 });
+            }
+        }
+    }
+
+    pub(super) fn sync_runtime_config_from_daemon(&mut self) {
+        match self.runtime.sync_config_from_daemon() {
+            Ok(_) => {
+                let _ = self.apply_runtime_events();
+            }
+            Err(err) => {
+                logging::log_event(&format!("[config] reload from daemon failed: {err:#}"));
+                self.push_agent_message(err.to_string());
             }
         }
     }
@@ -1578,9 +1592,7 @@ mod tests {
     use crate::rewind::{
         self, ConversationMessageRole, ConversationMessageSnapshot, MessageIds, PersistedRow,
     };
-    use crate::thread_timeline::{
-        build_persisted_timeline, hydrate_desktop_messages_from_timeline,
-    };
+    use crate::thread_timeline::build_persisted_timeline;
     use crate::view::{MessageRole, ThreadMessage};
 
     fn stored_message(
@@ -1655,18 +1667,11 @@ mod tests {
             vec![(3, PersistedRow { index: 2, id: 3 })]
         );
 
-        // After a reload the stored row still answers to that id.
-        let reloaded = hydrate_desktop_messages_from_timeline(&timeline);
-        let (reloaded_messages, _) = rewind::restore_conversation(&reloaded);
-        let reloaded_rows = rewind::persisted_rows(
-            &reloaded_messages,
-            &[],
-            &MessageIds::from_snapshots(&reloaded),
-        );
-        assert_eq!(
-            rewindable_user_rows(&reloaded_messages, &reloaded_rows, checkpointed),
-            vec![(2, PersistedRow { index: 2, id: 3 })]
-        );
+        // The persisted timeline records the checkpointed message id on the second turn's user row.
+        assert_eq!(timeline.len(), 2);
+        let reloaded_user_row = timeline[1].user_row.as_ref().expect("second turn user row");
+        assert_eq!(reloaded_user_row.message_id, target.message_id);
+        assert_eq!(reloaded_user_row.content.as_deref(), Some("Second"));
     }
 
     #[test]

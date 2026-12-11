@@ -40,14 +40,12 @@ impl WorkspaceCapabilityTrustDecision {
     }
 }
 
+use crate::ports::{ApprovalLevel, deserialize_approval_level_or_default};
+
 #[derive(Clone, Debug)]
 pub struct PendingWorkspaceCapabilityTrustRequest {
     pub request_id: String,
     pub request: WorkspaceCapabilityTrustRequest,
-}
-
-fn default_bridge_approval_level() -> String {
-    "default".to_string()
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -67,8 +65,8 @@ pub(crate) struct BridgeRuntimeSnapshot {
     pub(crate) is_busy: bool,
     #[serde(default)]
     pub(crate) loop_enabled: bool,
-    #[serde(default = "default_bridge_approval_level")]
-    pub(crate) approval_level: String,
+    #[serde(default, deserialize_with = "deserialize_approval_level_or_default")]
+    pub(crate) approval_level: ApprovalLevel,
     pub(crate) background_tool_status: Option<String>,
 }
 
@@ -92,8 +90,8 @@ pub(crate) struct BridgeChatArchive {
     pub(crate) llm_history: Vec<ArchivedLlmMessage>,
     #[serde(default)]
     pub(crate) loop_enabled: bool,
-    #[serde(default = "default_bridge_approval_level")]
-    pub(crate) approval_level: String,
+    #[serde(default, deserialize_with = "deserialize_approval_level_or_default")]
+    pub(crate) approval_level: ApprovalLevel,
     #[serde(default)]
     pub(crate) subagent_sessions: Vec<BridgeSubagentSessionArchiveEntry>,
     /// Daemon-stored timeline of the session; absent when no client has pushed
@@ -258,6 +256,8 @@ pub(crate) enum BridgeToolApprovalRequest {
         #[serde(rename = "toolTitle", default, skip_serializing_if = "Option::is_none")]
         tool_title: Option<String>,
     },
+    #[serde(other)]
+    Unknown,
 }
 
 /// Approval prompt surfaced to the TUI: a structured tool request, or free-form
@@ -272,6 +272,8 @@ pub(crate) enum BridgeToolApprovalPrompt {
         #[serde(default)]
         message: Option<String>,
     },
+    #[serde(other)]
+    Unknown,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -482,4 +484,6 @@ pub(crate) enum BridgeRuntimeEvent {
     },
     #[serde(rename = "context-usage-updated")]
     ContextUsageUpdated { usage: BridgeLlmTokenUsage },
+    #[serde(other)]
+    Unknown,
 }

@@ -7,11 +7,10 @@ use crate::{
     logging,
     model_registry::{AppConfig, config_file_path},
     ports::{
-        AppPaths, ArchivedLlmMessage, ChatArchive, ChatRepository, ConfigStore,
+        AppPaths, ApprovalLevel, ArchivedLlmMessage, ChatArchive, ChatRepository, ConfigStore,
         StoredSessionDocument, SubagentSessionArchiveEntry, ThreadSessionListItem,
-        normalize_approval_level,
+        deserialize_approval_level_or_default,
     },
-    thread_timeline::PersistedTimelineTurn,
 };
 
 pub struct DefaultAppPaths {
@@ -46,9 +45,9 @@ impl AppPaths for DefaultAppPaths {
     }
 }
 
-pub struct JsonConfigStore;
+pub struct DaemonConfigStore;
 
-impl ConfigStore for JsonConfigStore {
+impl ConfigStore for DaemonConfigStore {
     fn load(&self) -> Result<AppConfig> {
         let workspace_root = env::current_dir()?;
         let value = call_config_rpc(&workspace_root, "host.getConfig", serde_json::json!({}))?;
@@ -67,9 +66,9 @@ impl ConfigStore for JsonConfigStore {
     }
 }
 
-pub struct JsonChatRepository;
+pub struct DaemonChatRepository;
 
-impl ChatRepository for JsonChatRepository {
+impl ChatRepository for DaemonChatRepository {
     fn list(&self) -> Result<Vec<ThreadSessionListItem>> {
         let workspace_root = env::current_dir()?;
         let value = call_config_rpc(&workspace_root, "session.listStored", serde_json::json!({}))?;
@@ -92,15 +91,13 @@ impl ChatRepository for JsonChatRepository {
 struct StoredSessionConversation {
     #[serde(default)]
     session_title_source: Option<String>,
-    #[serde(default)]
-    approval_level: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_approval_level_or_default")]
+    approval_level: ApprovalLevel,
     #[serde(default)]
     loop_enabled: bool,
     llm_history: Vec<ArchivedLlmMessage>,
     #[serde(default)]
     subagent_sessions: Vec<SubagentSessionArchiveEntry>,
-    #[serde(default)]
-    desktop_message_timeline: Vec<PersistedTimelineTurn>,
     #[serde(default)]
     projected_messages: Option<Vec<crate::rewind::ConversationMessageSnapshot>>,
     #[serde(default)]
@@ -111,9 +108,8 @@ struct StoredSessionConversation {
 pub(crate) fn stored_session_document(stored: serde_json::Value) -> Result<StoredSessionDocument> {
     let session = ThreadSessionListItem::deserialize(&stored)?;
     let conversation: StoredSessionConversation = serde_json::from_value(stored)?;
-    let desktop_messages = crate::thread_timeline::resolve_projected_messages(
-        conversation.projected_messages,
-        Some(conversation.desktop_message_timeline.as_slice()),
+    let desktop_messages = crate::thread_timeline::normalize_projected_messages(
+        conversation.projected_messages.unwrap_or_default(),
     );
     let (messages, assistant_aux) =
         crate::thread_timeline::derive_archive_projection(&desktop_messages);
@@ -125,9 +121,7 @@ pub(crate) fn stored_session_document(stored: serde_json::Value) -> Result<Store
             assistant_aux,
             llm_history: conversation.llm_history,
             loop_enabled: conversation.loop_enabled,
-            approval_level: normalize_approval_level(
-                conversation.approval_level.as_deref().unwrap_or("default"),
-            ),
+            approval_level: conversation.approval_level,
             subagent_sessions: conversation.subagent_sessions,
             desktop_messages: Some(desktop_messages),
         },
@@ -163,17 +157,9 @@ mod tests {
     }
 
     #[test]
-    fn stored_session_document_builds_the_view_from_the_stored_timeline() {
-        let document = stored_session_document(stored_session(json!([{
-            "turnId": 1,
-            "createdOrder": 0,
-            "userRow": {
-                "rowId": "row-1", "messageId": 1, "turnId": 1, "kind": "user",
-                "createdOrder": 0, "content": "Shown request.", "pending": false
-            },
-            "segments": []
-        }])))
-        .expect("stored session parses");
+    fn stored_session_document_handles_omitted_projected_messages_cleanly() {
+        let document = stored_session_document(stored_session(json!([])))
+            .expect("stored session parses without projectedMessages");
 
         assert_eq!(
             document.session.session_id,
@@ -181,10 +167,7 @@ mod tests {
         );
         assert_eq!(document.title_source.as_deref(), Some("seed"));
         assert_eq!(document.rewindable_message_ids, vec![1]);
-        assert_eq!(
-            document.archive.messages,
-            vec![("user".to_string(), "Shown request.".to_string())]
-        );
+        assert!(document.archive.messages.is_empty());
         assert_eq!(document.archive.llm_history.len(), 2);
     }
 
