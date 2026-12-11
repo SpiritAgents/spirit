@@ -1,8 +1,5 @@
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
+import { runGit } from "./git-runner.js";
 
-const execFileAsync = promisify(execFile);
-const GIT_MAX_BUFFER = 4 * 1024 * 1024;
 const FIELD_SEP = "\x1f";
 export const GIT_HISTORY_PAGE_SIZE = 200;
 const DEFAULT_MAX_COMMITS = GIT_HISTORY_PAGE_SIZE;
@@ -44,39 +41,6 @@ export interface ReadGitCommitHistoryOptions {
   maxCount?: number;
   /** Number of commits to skip in `git log` (same ordering as `--topo-order`). */
   skip?: number;
-}
-
-function renderGitError(error: unknown): string {
-  if (typeof error !== "object" || error === null) {
-    return String(error);
-  }
-  const stdout =
-    typeof (error as { stdout?: unknown }).stdout === "string"
-      ? (error as { stdout: string }).stdout.trim()
-      : "";
-  const stderr =
-    typeof (error as { stderr?: unknown }).stderr === "string"
-      ? (error as { stderr: string }).stderr.trim()
-      : "";
-  const message = error instanceof Error ? error.message.trim() : String(error);
-  return stderr || stdout || message;
-}
-
-async function runGit(
-  workspaceRoot: string,
-  args: string[],
-): Promise<{ stdout: string; stderr: string }> {
-  try {
-    const result = await execFileAsync("git", args, {
-      cwd: workspaceRoot,
-      windowsHide: true,
-      maxBuffer: GIT_MAX_BUFFER,
-    });
-    return { stdout: result.stdout, stderr: result.stderr };
-  } catch (error) {
-    const message = renderGitError(error);
-    throw new Error(`git ${args.join(" ")} failed: ${message}`, { cause: error });
-  }
 }
 
 export function parseGitLogDecorations(decorations: string): string[] {

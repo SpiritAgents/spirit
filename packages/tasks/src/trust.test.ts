@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "vitest";
@@ -8,9 +8,9 @@ import {
   clearWorkspaceCapabilityTrustSessionForTests,
   loadWorkspaceCapabilityTrustStore,
   persistPermanentWorkspaceCapabilityTrust,
-  saveWorkspaceCapabilityTrustStore,
   WORKSPACE_CAPABILITY_TRUST_VERSION,
-} from "@spiritagent/hooks/trust";
+  workspaceCapabilityTrustPath,
+} from "@spiritagent/config/workspace-trust";
 import type { LoadedTaskFile, TaskFileSourceKind } from "./schema.js";
 import {
   applyWorkspaceTasksTrustDecision,
@@ -52,7 +52,7 @@ test("trust store keeps hooks and tasks records independent", async () => {
       ["hooks-hash"],
     );
     assert.deepEqual(
-      store.tasks?.map((entry) => entry.contentHash),
+      store.tasks.map((entry) => entry.contentHash),
       ["tasks-hash"],
     );
 
@@ -64,7 +64,7 @@ test("trust store keeps hooks and tasks records independent", async () => {
       ["hooks-hash"],
     );
     assert.deepEqual(
-      reloaded.tasks?.map((entry) => entry.contentHash),
+      reloaded.tasks.map((entry) => entry.contentHash),
       ["tasks-hash-2"],
     );
   });
@@ -72,17 +72,21 @@ test("trust store keeps hooks and tasks records independent", async () => {
 
 test("a legacy store file without tasks loads with an empty tasks array", async () => {
   await withDataDir(async (dataDir) => {
-    await saveWorkspaceCapabilityTrustStore(dataDir, {
-      version: WORKSPACE_CAPABILITY_TRUST_VERSION,
-      hooks: [
-        {
-          workspaceRoot: ROOT,
-          contentHash: "hooks-hash",
-          decision: "allow",
-          decidedAt: "2026-01-01T00:00:00.000Z",
-        },
-      ],
-    });
+    await writeFile(
+      workspaceCapabilityTrustPath(dataDir),
+      JSON.stringify({
+        version: WORKSPACE_CAPABILITY_TRUST_VERSION,
+        hooks: [
+          {
+            workspaceRoot: ROOT,
+            contentHash: "hooks-hash",
+            decision: "allow",
+            decidedAt: "2026-01-01T00:00:00.000Z",
+          },
+        ],
+      }),
+      "utf8",
+    );
     const store = await loadWorkspaceCapabilityTrustStore(dataDir);
     assert.equal(store.hooks.length, 1);
     assert.deepEqual(store.tasks, []);

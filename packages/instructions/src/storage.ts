@@ -6,7 +6,6 @@ import { product } from "@spiritagent/product";
 import { SKILLS_DIR_NAME } from "./skill-paths.js";
 
 export { SKILL_FILE_NAME, SKILLS_DIR_NAME } from "./skill-paths.js";
-export { loadToggleState, type HostToggleState } from "@spiritagent/config/toggle-state";
 
 export const SPIRIT_DIR_NAME = product.workspaceDataFolderName;
 export const AGENTS_DIR_NAME = ".agents";
@@ -14,12 +13,12 @@ export const USER_RULE_FILE_NAME = "AGENTS.md";
 export const WORKSPACE_RULE_FILE_NAME = "AGENTS.md";
 export const WORKSPACE_SPIRIT_RULE_FILE_NAME = path.join(SPIRIT_DIR_NAME, WORKSPACE_RULE_FILE_NAME);
 export const WORKSPACE_SPIRIT_SKILLS_DIR = path.join(SPIRIT_DIR_NAME, SKILLS_DIR_NAME);
-export const WORKSPACE_AGENTS_SKILLS_DIR = path.join(AGENTS_DIR_NAME, SKILLS_DIR_NAME);
-export const PLANS_DIR_NAME = "plans";
-export const RULES_STATE_FILE_NAME = "rules-state.json";
-export const SKILLS_STATE_FILE_NAME = "skills-state.json";
+const WORKSPACE_AGENTS_SKILLS_DIR = path.join(AGENTS_DIR_NAME, SKILLS_DIR_NAME);
+const PLANS_DIR_NAME = "plans";
+const RULES_STATE_FILE_NAME = "rules-state.json";
+const SKILLS_STATE_FILE_NAME = "skills-state.json";
 
-export function resolveUserAgentsDir(): string {
+function resolveUserAgentsDir(): string {
   return path.join(homedir(), AGENTS_DIR_NAME);
 }
 

@@ -41,14 +41,14 @@ interface PendingHeredoc {
   stripTabs: boolean;
 }
 
-const MAX_SPLIT_DEPTH = 16;
+export const MAX_SHELL_PARSE_DEPTH = 16;
 
 export function splitShellCommandLine(command: string): ShellSplitResult {
   return splitShellCommandLineDepth(command, 0);
 }
 
 function splitShellCommandLineDepth(command: string, depth: number): ShellSplitResult {
-  if (depth > MAX_SPLIT_DEPTH) {
+  if (depth > MAX_SHELL_PARSE_DEPTH) {
     return { ok: false };
   }
   const segments: string[] = [];
@@ -557,7 +557,7 @@ function consumePendingHeredocs(
  * fail safe (return false).
  */
 function scanUnquotedHeredocBody(body: string, substitutions: string[], depth: number): boolean {
-  if (depth > MAX_SPLIT_DEPTH) {
+  if (depth > MAX_SHELL_PARSE_DEPTH) {
     return false;
   }
   const memo = new Map<string, number>();
@@ -632,7 +632,7 @@ function skipParameterExpansion(
   depth: number,
   memo: Map<string, number>,
 ): number {
-  if (depth > MAX_SPLIT_DEPTH) {
+  if (depth > MAX_SHELL_PARSE_DEPTH) {
     return -1;
   }
   let i = start + 2; // skip `${`
@@ -698,7 +698,7 @@ function skipDoubleQuoted(
   depth: number,
   memo: Map<string, number>,
 ): number {
-  if (depth > MAX_SPLIT_DEPTH) {
+  if (depth > MAX_SHELL_PARSE_DEPTH) {
     return -1;
   }
   let i = start + 1;
@@ -797,6 +797,24 @@ function skipBacktick(
 }
 
 /**
+ * Finds the end of a `${...}` parameter expansion span starting at `start` (the `$`)
+ * without extracting substitutions. Shares the exact scanning rules and depth limit
+ * with `splitShellCommandLine`.
+ */
+export function findParameterExpansionEnd(input: string, start: number): number {
+  return skipParameterExpansion(input, start, undefined, false, 0, new Map());
+}
+
+/**
+ * Finds the end of a backtick `` `...` `` substitution span starting at `start`
+ * without extracting substitutions. Shares the exact scanning rules with
+ * `splitShellCommandLine`.
+ */
+export function findBacktickEnd(input: string, start: number): number {
+  return skipBacktick(input, start, undefined, false);
+}
+
+/**
  * Finds the end of a `$(...)` or `$(( ... ))` span starting at `start` (the `$`)
  * without extracting substitutions. Used when skipping over double-quoted
  * regions inside `findMatchingParen` and when tokenizing simple commands.
@@ -811,7 +829,7 @@ function skipDollarParenSpan(
   depth: number,
   memo: Map<string, number>,
 ): number {
-  if (depth > MAX_SPLIT_DEPTH) {
+  if (depth > MAX_SHELL_PARSE_DEPTH) {
     return -1;
   }
   const openParen = start + 1;
@@ -854,7 +872,7 @@ function skipDollarParen(
   depth: number,
   memo: Map<string, number>,
 ): number {
-  if (depth > MAX_SPLIT_DEPTH) {
+  if (depth > MAX_SHELL_PARSE_DEPTH) {
     return -1;
   }
   const openParen = start + 1;
@@ -944,7 +962,7 @@ function skipDollarParen(
  * execute commands) or on an unclosed substitution or backtick.
  */
 function collectSubstitutions(body: string, substitutions: string[], depth: number): boolean {
-  if (depth > MAX_SPLIT_DEPTH) {
+  if (depth > MAX_SHELL_PARSE_DEPTH) {
     return false;
   }
   const memo = new Map<string, number>();
@@ -1033,7 +1051,7 @@ function findMatchingParenInternal(
   depth: number,
   memo: Map<string, number>,
 ): number {
-  if (depth > MAX_SPLIT_DEPTH) {
+  if (depth > MAX_SHELL_PARSE_DEPTH) {
     return -1;
   }
   const memoKey = `${openParen}:${ignoreQuotes ? 1 : 0}:${allowHeredocs ? 1 : 0}`;

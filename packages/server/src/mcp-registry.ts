@@ -7,8 +7,6 @@ import type { ExtensionStateStore } from "@spiritagent/extensions/storage";
 
 import type { DaemonProviderRuntime } from "./provider-runtime.js";
 
-export { McpRegistry } from "@spiritagent/mcp/registry";
-
 export interface ExtensionMcpSource {
   manager: Pick<HostExtensionManager, "list">;
   stateStore?: Pick<ExtensionStateStore, "loadSecret">;

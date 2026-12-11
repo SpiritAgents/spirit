@@ -1,4 +1,4 @@
-import type { SpiritConfigFile } from "../config.js";
+import type { SpiritConfigFile } from "./schema.js";
 
 export interface AgentsWebFetchExposure {
   webFetchEnabled: boolean;

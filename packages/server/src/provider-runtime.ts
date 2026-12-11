@@ -3,7 +3,7 @@ import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { getLlmFetch } from "@spiritagent/agent-core";
-import { SPIRIT_CONFIG_SCHEMA_VERSION } from "@spiritagent/config";
+import { configFilePath, SPIRIT_CONFIG_SCHEMA_VERSION } from "@spiritagent/config";
 import type { KeyringStore } from "@spiritagent/config/credentials";
 import {
   validateExtensionProviderConfigShell,
@@ -24,7 +24,6 @@ import {
 
 import type { DaemonExtensionRuntime } from "./extension-runtime.js";
 
-const CONFIG_FILE_NAME = "config.json";
 export const GENERATED_ASSETS_DIR_NAME = "generated-assets";
 const ATTACHMENTS_DIR_NAME = "attachments";
 const CLIPBOARD_PASTE_DIR_NAME = "clipboard-paste";
@@ -344,7 +343,7 @@ export class DaemonProviderRuntime {
 
   /** Reads `config.json` and classifies it as missing or validated extension-provider format. */
   async readConfig(): Promise<SpiritConfigReadResult> {
-    const filePath = path.join(this.spiritDataDir, CONFIG_FILE_NAME);
+    const filePath = configFilePath(this.spiritDataDir);
     let rawText: string;
     try {
       rawText = await readFile(filePath, "utf8");

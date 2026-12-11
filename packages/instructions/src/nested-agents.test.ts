@@ -169,7 +169,11 @@ test("glob and grep discover from both static prefixes and matched file paths", 
     const globNotifications = await tracker.discoverForToolCall({
       toolName: "glob",
       request: { name: "glob", pattern: "**/*.ts" },
-      rawOutput: "[glob]\npattern: **/*.ts\nmatches: 1\n\npackages/b/src/foo.ts\n",
+      rawOutput: JSON.stringify({
+        pattern: "**/*.ts",
+        matches: ["packages/b/src/foo.ts"],
+        count: 1,
+      }),
       failed: false,
     });
     assert.deepEqual(globNotifications, [{ path: path.resolve(pkgBAgents), reason: "new" }]);
@@ -177,7 +181,15 @@ test("glob and grep discover from both static prefixes and matched file paths", 
     const grepNotifications = await tracker.discoverForToolCall({
       toolName: "grep",
       request: { name: "grep", pattern: "const", glob: "packages/a/**/*.ts" },
-      rawOutput: "packages/c/src/bar.ts:1:export const c = 2;\n",
+      rawOutput: JSON.stringify({
+        mode: "content",
+        matches: [
+          { file: "packages/c/src/bar.ts", line: 1, text: "export const c = 2;", kind: "match" },
+        ],
+        totalMatches: 1,
+        offset: 0,
+        truncated: false,
+      }),
       failed: false,
     });
     assert.deepEqual(
@@ -185,8 +197,8 @@ test("glob and grep discover from both static prefixes and matched file paths", 
       new Set([path.resolve(pkgAAgents), path.resolve(pkgCAgents)]),
     );
 
-    // Hyphenated paths with digits (e.g. `lib-2-utils/issue-123-fix.ts`) must not be truncated
-    // by `-<digits>-` or `-` matching, and sibling matches must precede shared parent AGENTS.md.
+    // Hyphenated paths with digits (e.g. `lib-2-utils/issue-123-fix.ts`) and sibling matches
+    // must preserve full paths and precede shared parent AGENTS.md.
     const sharedParentAgents = path.join(workspaceRoot, "packages", "AGENTS.md");
     const hyphenAgents = path.join(workspaceRoot, "packages", "lib-2-utils", "AGENTS.md");
     const hyphenFile = path.join(workspaceRoot, "packages", "lib-2-utils", "issue-123-fix.ts");
@@ -203,10 +215,26 @@ test("glob and grep discover from both static prefixes and matched file paths", 
     const hyphenAndSibling = await tracker.discoverForToolCall({
       toolName: "grep",
       request: { name: "grep", pattern: "export" },
-      rawOutput: [
-        "packages/lib-2-utils/issue-123-fix.ts:1:export const h = 1;",
-        "packages/pkg-z/index.ts:1:export const z = 1;",
-      ].join("\n"),
+      rawOutput: JSON.stringify({
+        mode: "content",
+        matches: [
+          {
+            file: "packages/lib-2-utils/issue-123-fix.ts",
+            line: 1,
+            text: "export const h = 1;",
+            kind: "match",
+          },
+          {
+            file: "packages/pkg-z/index.ts",
+            line: 1,
+            text: "export const z = 1;",
+            kind: "match",
+          },
+        ],
+        totalMatches: 2,
+        offset: 0,
+        truncated: false,
+      }),
       failed: false,
     });
     assert.deepEqual(hyphenAndSibling, [
@@ -358,6 +386,48 @@ test("shell command extractor tracks cd, flags, external paths, and avoids false
       workspaceRoot,
     );
     assert.deepEqual(fromScriptCmd, [path.resolve(path.dirname(projectScript))]);
+
+    // File redirections discover target directories while unparseable shell commands return [].
+    const fromRedir = await extractDirectoriesFromShellCommand(
+      "echo ok >packages/cli/src/out.txt 2>&1",
+      workspaceRoot,
+    );
+    assert.deepEqual(fromRedir, [path.resolve(pkgSubDir)]);
+
+    // Redirections on a `cd` segment are opened in the pre-`cd` directory, not the destination.
+    const rootLogsDir = path.join(workspaceRoot, "logs");
+    const pkgLogsDir = path.join(pkgDir, "logs");
+    await mkdir(rootLogsDir, { recursive: true });
+    await mkdir(pkgLogsDir, { recursive: true });
+    const fromCdWithRedir = await extractDirectoriesFromShellCommand(
+      "cd packages/cli > logs/out.txt",
+      workspaceRoot,
+    );
+    assert.deepEqual(fromCdWithRedir, [path.resolve(pkgDir), path.resolve(rootLogsDir)]);
+
+    // If a `cd` target cannot be statically tracked (dynamic variable or `cd -`), drop tracked cwd
+    // so later relative paths do not falsely resolve against the stale directory, while absolute
+    // paths still resolve.
+    const rootSrcDir = path.join(workspaceRoot, "src");
+    await mkdir(rootSrcDir, { recursive: true });
+    await writeFile(path.join(rootSrcDir, "main.ts"), "export {};\n");
+    const fromDynamicCd = await extractDirectoriesFromShellCommand(
+      `cd "$TARGET_DIR" && cat src/main.ts && cat ${path.join(externalDir, "note.txt")}`,
+      workspaceRoot,
+    );
+    assert.deepEqual(fromDynamicCd, [path.resolve(externalDir)]);
+
+    const fromCdDash = await extractDirectoriesFromShellCommand(
+      `cd packages/cli && cd - && cat src/main.ts && cat ${path.join(externalDir, "note.txt")}`,
+      workspaceRoot,
+    );
+    assert.deepEqual(fromCdDash, [path.resolve(pkgDir), path.resolve(externalDir)]);
+
+    const fromMalformed = await extractDirectoriesFromShellCommand(
+      'cat "packages/cli/src/main.ts',
+      workspaceRoot,
+    );
+    assert.deepEqual(fromMalformed, []);
 
     const tracker = createNestedAgentsTracker({ workspaceRoot, spiritDataDir: dataDir });
 

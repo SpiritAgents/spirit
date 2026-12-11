@@ -65,3 +65,20 @@ test("create_automation validates contributed triggers for approval and persiste
     await rm(spiritDataDir, { recursive: true, force: true });
   }
 });
+
+test("create_automation error reflects Desktop and Web workbench hosts when defaults are missing", async () => {
+  const spiritDataDir = await mkdtemp(join(tmpdir(), "spirit-create-automation-tool-"));
+  try {
+    const service = new NodeHostToolService({ workspaceRoot: spiritDataDir, spiritDataDir });
+    const request = await service.requestFromFunctionCall(
+      "create_automation",
+      JSON.stringify({
+        overview: "Daily summary",
+        trigger: { kind: "time", schedule: { kind: "hourly" } },
+      }),
+    );
+    await assert.rejects(() => service.execute(request), /Desktop and Web workbench hosts/u);
+  } finally {
+    await rm(spiritDataDir, { recursive: true, force: true });
+  }
+});

@@ -1,3 +1,4 @@
+import type { SpiritIconComponent } from "@spiritagent/icons";
 import { Compose } from "@spiritagent/icons/compose";
 import { Gear } from "@spiritagent/icons/gear";
 import { Pencil } from "@spiritagent/icons/pencil";
@@ -1162,7 +1163,7 @@ function WorkspaceListNav({
 const settingsPrimaryTabs: Array<{
   id: SettingsSidebarTab;
   labelKey: string;
-  icon: LucideIcon;
+  icon: LucideIcon | SpiritIconComponent;
 }> = [
   {
     id: "general",

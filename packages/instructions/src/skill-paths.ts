@@ -67,38 +67,25 @@ export function parseSkillNameFromMarkdown(raw: string): string | undefined {
   return undefined;
 }
 
-/** Line prefix from host read_file tool output: `     1 | content` */
-const READ_FILE_TOOL_OUTPUT_LINE = /^\s*\d+\s*\|\s?(.*)$/u;
-
-function stripReadFileToolOutputWrapper(output: string): string | undefined {
+function extractReadFileToolContent(output: string): string | undefined {
   const trimmed = output.trim();
-  if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
-    try {
-      const parsed: unknown = JSON.parse(trimmed);
-      if (
-        typeof parsed === "object" &&
-        parsed !== null &&
-        !Array.isArray(parsed) &&
-        typeof (parsed as Record<string, unknown>).content === "string"
-      ) {
-        return (parsed as Record<string, unknown>).content as string;
-      }
-    } catch {
-      // Fall through to legacy wrapper parser.
-    }
-  }
-  if (!output.trimStart().startsWith("[read]")) {
+  if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) {
     return undefined;
   }
-
-  const bodyLines: string[] = [];
-  for (const line of output.split(/\r?\n/u)) {
-    const match = READ_FILE_TOOL_OUTPUT_LINE.exec(line);
-    if (match) {
-      bodyLines.push(match[1] ?? "");
+  try {
+    const parsed: unknown = JSON.parse(trimmed);
+    if (
+      typeof parsed === "object" &&
+      parsed !== null &&
+      !Array.isArray(parsed) &&
+      typeof (parsed as Record<string, unknown>).content === "string"
+    ) {
+      return (parsed as Record<string, unknown>).content as string;
     }
+  } catch {
+    return undefined;
   }
-  return bodyLines.length > 0 ? bodyLines.join("\n") : undefined;
+  return undefined;
 }
 
 function readFileSkillDisplayName(skillMarkdownContent?: string): string | undefined {
@@ -109,9 +96,9 @@ function readFileSkillDisplayName(skillMarkdownContent?: string): string | undef
   if (fromRaw) {
     return fromRaw;
   }
-  const stripped = stripReadFileToolOutputWrapper(skillMarkdownContent);
-  if (stripped) {
-    return parseSkillNameFromMarkdown(stripped);
+  const extracted = extractReadFileToolContent(skillMarkdownContent);
+  if (extracted) {
+    return parseSkillNameFromMarkdown(extracted);
   }
   return undefined;
 }

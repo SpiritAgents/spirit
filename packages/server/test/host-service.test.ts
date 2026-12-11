@@ -5,8 +5,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "vitest";
 
-import { SPIRIT_CONFIG_SCHEMA_VERSION } from "@spiritagent/config";
-import { configFilePath } from "@spiritagent/config/credentials";
+import { configFilePath, SPIRIT_CONFIG_SCHEMA_VERSION } from "@spiritagent/config";
 import { installPreparedExtensionDirectory } from "@spiritagent/extensions";
 import { openSessionStore } from "@spiritagent/sessions/store/session-store";
 

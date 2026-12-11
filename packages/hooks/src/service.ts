@@ -14,10 +14,11 @@ import {
   isPreHookEvent,
 } from "@spiritagent/agent-core";
 
+import { applyWorkspaceCapabilityTrustDecision } from "@spiritagent/config/workspace-trust";
+
 import { runCommandHook } from "./command-runner.js";
 import { listHookDefinitionsForInput, loadHooksConfig, type LoadedHooksConfig } from "./loader.js";
 import {
-  applyWorkspaceCapabilityTrustDecision,
   computeWorkspaceHooksContentHash,
   evaluateWorkspaceHooksTrustGate,
   filterDefinitionsByWorkspaceTrust,

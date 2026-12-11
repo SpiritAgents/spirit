@@ -42,7 +42,6 @@ import { execFile } from "node:child_process";
 import {
   addGitWorktree,
   buildWorktreeRootPath,
-  clearGitMetadataCache,
   MAX_UNTRACKED_LINE_COUNT_BYTES,
   parseGitStatusPorcelainV2,
   readGitWorkspaceSnapshot,
@@ -57,7 +56,6 @@ async function runSetupGit(cwd: string, args: string[]): Promise<void> {
 
 beforeEach(() => {
   recordedGitCalls.length = 0;
-  clearGitMetadataCache();
 });
 
 test("parseGitStatusPorcelainV2 parses branch headers, initial/detached states, renames, unmerged, and untracked paths", () => {
@@ -243,14 +241,15 @@ test("warm readWorkspaceGitSnapshot in a linked worktree spawns only 1 git subpr
     assert.equal(warmWorktree.defaultBranch, initial.branch);
     assert.equal(recordedGitCalls.length, 1);
 
-    // Clearing the cache by linked worktree path must resolve `.git` file `gitdir:` and evict it.
-    clearGitMetadataCache(worktreePath);
+    // Creating a branch in the primary repo invalidates the linked worktree's shared refs cache.
+    await runSetupGit(repoRoot, ["branch", "feat/shared-ref"]);
     recordedGitCalls.length = 0;
-    const afterClear = await readWorkspaceGitSnapshot(worktreePath);
-    assert.equal(afterClear.isWorktreeSession, true);
+    const afterBranch = await readWorkspaceGitSnapshot(worktreePath);
+    assert.equal(afterBranch.isWorktreeSession, true);
+    assert.equal(afterBranch.branches.includes("feat/shared-ref"), true);
     assert.ok(
       recordedGitCalls.some((args) => args[0] === "for-each-ref"),
-      "Expected linked worktree cache entry to be evicted by clearGitMetadataCache(worktreePath)",
+      "Expected linked worktree branch cache to invalidate via shared commondir refs",
     );
   } finally {
     await rm(`${repoRoot}.worktrees`, {

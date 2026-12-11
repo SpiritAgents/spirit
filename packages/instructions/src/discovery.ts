@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 
 import { normalizeAgentMode, type AgentMode } from "@spiritagent/agent-core";
+import { loadToggleState, type HostToggleState } from "@spiritagent/config/toggle-state";
 import { product } from "@spiritagent/product";
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
@@ -21,10 +22,8 @@ import {
   USER_RULE_FILE_NAME,
   WORKSPACE_RULE_FILE_NAME,
   WORKSPACE_SPIRIT_RULE_FILE_NAME,
-  loadToggleState,
   resolveInstructionPaths,
   stablePathId,
-  type HostToggleState,
   type InstructionDiscoveryContext,
 } from "./storage.js";
 
@@ -117,8 +116,6 @@ export interface HostPlanMetadata {
   path: string;
   exists: boolean;
   agentMode: AgentMode;
-  /** @deprecated Use agentMode === 'plan'. */
-  planMode: boolean;
 }
 
 export interface HostInstructionMetadataSummary {
@@ -129,8 +126,6 @@ export interface HostInstructionMetadataSummary {
 
 export interface LoadHostInstructionMetadataOptions {
   agentMode?: AgentMode;
-  /** @deprecated Use agentMode. */
-  planMode?: boolean;
   useApplyPatchFileTools?: boolean;
   activePlanPath?: string;
   log?: (message: string) => void;
@@ -154,10 +149,16 @@ export async function loadHostInstructionMetadata(
   return {
     rules,
     skills,
-    planMetadata: planMetadataSnapshot(context, normalizeAgentMode(options), {
-      useApplyPatchFileTools: options.useApplyPatchFileTools === true,
-      ...(options.activePlanPath?.trim() ? { activePlanPath: options.activePlanPath.trim() } : {}),
-    }),
+    planMetadata: planMetadataSnapshot(
+      context,
+      normalizeAgentMode({ agentMode: options.agentMode }),
+      {
+        useApplyPatchFileTools: options.useApplyPatchFileTools === true,
+        ...(options.activePlanPath?.trim()
+          ? { activePlanPath: options.activePlanPath.trim() }
+          : {}),
+      },
+    ),
   };
 }
 
@@ -350,17 +351,14 @@ export interface PlanMetadataSnapshotOptions {
 
 export function planMetadataSnapshot(
   _context: InstructionDiscoveryContext,
-  agentModeInput: AgentMode | boolean,
+  agentMode: AgentMode,
   options?: PlanMetadataSnapshotOptions,
 ): HostPlanMetadata {
-  const agentMode =
-    typeof agentModeInput === "boolean" ? (agentModeInput ? "plan" : "agent") : agentModeInput;
   const activePath = options?.activePlanPath?.trim() ?? "";
   return {
     path: activePath,
     exists: activePath.length > 0 && existsSync(activePath),
     agentMode,
-    planMode: agentMode === "plan",
   };
 }
 

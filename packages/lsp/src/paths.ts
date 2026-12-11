@@ -1,55 +1,16 @@
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { isLspSupportedExtension } from "@spiritagent/agent-core";
 import type { LspFileChangeNotification, LspFileSnapshot } from "@spiritagent/agent-core";
 import { LspPathError } from "./errors.js";
-import { routeLspProviderForPath } from "./providers.js";
+import { languageIdForLspExtension, routeLspProviderForPath } from "./providers.js";
 
 export function isLspSupportedPath(filePath: string): boolean {
-  const extension = path.extname(filePath).toLowerCase();
-  return isLspSupportedExtension(extension) && routeLspProviderForPath(filePath) !== undefined;
+  return routeLspProviderForPath(filePath) !== undefined;
 }
 
 export function languageIdForExtension(relativePath: string): string {
-  const extension = path.extname(relativePath).toLowerCase();
-  switch (extension) {
-    case ".tsx":
-      return "typescriptreact";
-    case ".ts":
-    case ".mts":
-    case ".cts":
-      return "typescript";
-    case ".jsx":
-      return "javascriptreact";
-    case ".js":
-    case ".mjs":
-    case ".cjs":
-      return "javascript";
-    case ".py":
-    case ".pyi":
-      return "python";
-    case ".go":
-      return "go";
-    case ".rs":
-      return "rust";
-    case ".c":
-    case ".h":
-      return "c";
-    case ".cpp":
-    case ".cc":
-    case ".cxx":
-    case ".hpp":
-    case ".hh":
-    case ".hxx":
-      return "cpp";
-    case ".java":
-      return "java";
-    case ".cs":
-      return "csharp";
-    default:
-      return "plaintext";
-  }
+  return languageIdForLspExtension(path.extname(relativePath));
 }
 
 export function resolveWorkspaceFilePath(workspaceRoot: string, inputPath: string): string {
@@ -62,7 +23,12 @@ export function resolveWorkspaceFilePath(workspaceRoot: string, inputPath: strin
     : path.resolve(workspaceRoot, trimmed);
   const normalizedRoot = path.resolve(workspaceRoot);
   const relative = path.relative(normalizedRoot, absolute);
-  if (relative.startsWith("..") || path.isAbsolute(relative)) {
+  if (
+    relative === ".." ||
+    relative.startsWith("../") ||
+    relative.startsWith("..\\") ||
+    path.isAbsolute(relative)
+  ) {
     throw new LspPathError(`path must stay within the workspace: ${inputPath}`);
   }
   return absolute;

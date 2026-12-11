@@ -2700,6 +2700,9 @@ importers:
       '@spiritagent/config':
         specifier: workspace:*
         version: link:../config
+      '@spiritagent/process':
+        specifier: workspace:*
+        version: link:../process
     devDependencies:
       '@types/node':
         specifier: 26.6.6
@@ -2818,6 +2821,9 @@ importers:
       '@spiritagent/api':
         specifier: workspace:*
         version: link:../api
+      '@spiritagent/process':
+        specifier: workspace:*
+        version: link:../process
       vscode-jsonrpc:
         specifier: 8.2.1
         version: 8.2.1
@@ -3144,9 +3150,6 @@ importers:
       '@spiritagent/config':
         specifier: workspace:*
         version: link:../config
-      '@spiritagent/hooks':
-        specifier: workspace:*
-        version: link:../hooks
     devDependencies:
       '@types/node':
         specifier: 26.6.6

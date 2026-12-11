@@ -189,7 +189,7 @@ try {
     activeModel: { providerId: "", name: "" },
     fixture: product.quality,
   };
-  await host.saveSpiritConfig(dataDir, config);
+  await host.createConfigStore({ dataDir }).write(config);
   assert.equal(host.loadSpiritConfig(dataDir).fixture, product.quality);
   const desktopStorage = await load("packages/sessions/dist/host/storage.js");
   assert.equal(desktopStorage.spiritDataDir(), dataDir);

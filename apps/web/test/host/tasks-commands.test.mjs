@@ -5,7 +5,7 @@ import path from "node:path";
 import { test } from "vitest";
 
 import { applyWorkspaceTasksTrustDecision } from "@spiritagent/tasks/trust";
-import { clearWorkspaceCapabilityTrustSessionForTests } from "@spiritagent/hooks";
+import { clearWorkspaceCapabilityTrustSessionForTests } from "@spiritagent/config/workspace-trust";
 import {
   createTaskRunResolver,
   evaluateAndFilterTaskFiles,

@@ -13,7 +13,8 @@
  */
 import path from "node:path";
 
-import type { PermissionDomainRules, PermissionRuleAction } from "@spiritagent/config/credentials";
+import type { PermissionDomainRules, PermissionRuleAction } from "@spiritagent/config";
+import { isRelativePathEscape } from "@spiritagent/workspace/path-containment";
 import { isAbsolutePathPattern } from "./config-io.js";
 import { matchPermissionPattern } from "./matcher.js";
 import { analyzeSimpleCommand, type CanonicalStage } from "./shell-canonicalize.js";
@@ -308,15 +309,6 @@ export function matchReadFilePattern(
     return false; // escapes the workspace: relative patterns never match
   }
   return matchPermissionPattern(pathMatchKey(pattern, caseInsensitive), relative);
-}
-
-function isRelativePathEscape(relative: string): boolean {
-  return (
-    relative === ".." ||
-    relative.startsWith("../") ||
-    relative.startsWith("..\\") ||
-    path.isAbsolute(relative)
-  );
 }
 
 function pathMatchKey(value: string, caseInsensitive: boolean): string {

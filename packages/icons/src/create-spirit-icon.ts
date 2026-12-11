@@ -4,10 +4,10 @@ import { defaultAttributes } from "./default-attributes.js";
 
 export type SpiritIconNode = Array<[tag: string, attrs: Record<string, string | number>]>;
 
-export type SpiritIconProps = Omit<SVGProps<SVGSVGElement>, "color" | "ref"> & {
+export type SpiritIconProps = Omit<SVGProps<SVGSVGElement>, "color" | "ref" | "strokeWidth"> & {
   size?: number | string;
   color?: string;
-  strokeWidth?: number | string;
+  strokeWidth: number | string;
 };
 
 function hasA11yProp(props: SVGProps<SVGSVGElement>): boolean {
@@ -29,7 +29,7 @@ function mergeClassNames(...classes: Array<string | undefined>): string | undefi
 
 export function createSpiritIcon(name: string, iconNode: SpiritIconNode) {
   const Component = forwardRef<SVGSVGElement, SpiritIconProps>(
-    ({ size = 24, color = "currentColor", strokeWidth = 2, className, children, ...rest }, ref) => {
+    ({ size = 24, color = "currentColor", strokeWidth, className, children, ...rest }, ref) => {
       const childNodes: ReactNode[] = iconNode.map(([tag, attrs], index) =>
         createElement(tag, { key: attrs.key ?? index, ...attrs }),
       );

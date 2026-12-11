@@ -1,11 +1,15 @@
-import { execFile } from "node:child_process";
-import { readFileSync, realpathSync, statSync, type Dirent } from "node:fs";
+import type { Dirent } from "node:fs";
 import { mkdir, open, readdir, readFile, realpath, stat } from "node:fs/promises";
 import path from "node:path";
-import { promisify } from "node:util";
 
-const execFileAsync = promisify(execFile);
-const GIT_MAX_BUFFER = 4 * 1024 * 1024;
+import type { WorkLocationKind } from "@spiritagent/api/types";
+
+import { runGit } from "./git-runner.js";
+import {
+  normalizeWorkspacePathForMatch,
+  resolveWorkspaceGroupingRoot as resolveBrowserWorkspaceGroupingRoot,
+} from "./grouping.js";
+
 const BINARY_SNIFF_BYTES = 8_000;
 const LINE_COUNT_CHUNK_BYTES = 64 * 1024;
 const LINE_COUNT_CONCURRENCY = 8;
@@ -13,8 +17,6 @@ export const MAX_UNTRACKED_LINE_COUNT_BYTES = 1024 * 1024;
 const GIT_METADATA_CACHE_MAX_REPOS = 64;
 const MAX_REFS_HEADS_DIRS = 256;
 const BASE_SENSITIVITY_COLLATOR = new Intl.Collator(undefined, { sensitivity: "base" });
-
-import type { WorkLocationKind } from "@spiritagent/api/types";
 
 export interface GitCheckoutOptions {
   discardLocalChanges?: boolean;
@@ -38,73 +40,6 @@ export interface GitWorkspaceSnapshot {
 export interface GitWorkingTreeLineDelta {
   added: number;
   removed: number;
-}
-
-/** Parsed from the first line of `git status -sb` (`## …`). */
-export interface ParsedGitStatusBranchLine {
-  localBranch?: string;
-  upstreamRemote?: string;
-  upstreamBranch?: string;
-  aheadCount: number;
-  behindCount: number;
-}
-
-export function parseGitShortBranchLine(line: string): ParsedGitStatusBranchLine | null {
-  const trimmed = line.trim();
-  if (!trimmed.startsWith("## ")) {
-    return null;
-  }
-
-  let branchPart = trimmed.slice(3).trim();
-  let bracketPart = "";
-  const bracketStart = branchPart.indexOf(" [");
-  if (bracketStart >= 0) {
-    bracketPart = branchPart.slice(bracketStart + 2);
-    if (bracketPart.endsWith("]")) {
-      bracketPart = bracketPart.slice(0, -1);
-    }
-    branchPart = branchPart.slice(0, bracketStart).trim();
-  }
-
-  let localBranch: string | undefined;
-  let upstreamRemote: string | undefined;
-  let upstreamBranch: string | undefined;
-  const ellipsis = branchPart.indexOf("...");
-  if (ellipsis >= 0) {
-    localBranch = branchPart.slice(0, ellipsis) || undefined;
-    const upstream = branchPart.slice(ellipsis + 3);
-    const slash = upstream.indexOf("/");
-    if (slash >= 0) {
-      upstreamRemote = upstream.slice(0, slash) || undefined;
-      upstreamBranch = upstream.slice(slash + 1) || undefined;
-    }
-  } else {
-    localBranch = branchPart || undefined;
-  }
-
-  let aheadCount = 0;
-  let behindCount = 0;
-  for (const segment of bracketPart
-    .split(",")
-    .map((part) => part.trim())
-    .filter(Boolean)) {
-    const aheadMatch = /^ahead (\d+)$/u.exec(segment);
-    const behindMatch = /^behind (\d+)$/u.exec(segment);
-    if (aheadMatch) {
-      aheadCount = Number(aheadMatch[1]);
-    }
-    if (behindMatch) {
-      behindCount = Number(behindMatch[1]);
-    }
-  }
-
-  return {
-    ...(localBranch ? { localBranch } : {}),
-    ...(upstreamRemote ? { upstreamRemote } : {}),
-    ...(upstreamBranch ? { upstreamBranch } : {}),
-    aheadCount,
-    behindCount,
-  };
 }
 
 export function resolveGitPushRemote(
@@ -140,23 +75,6 @@ export interface PushGitBranchOptions {
   branch?: string;
 }
 
-function renderGitError(error: unknown): string {
-  if (typeof error !== "object" || error === null) {
-    return String(error);
-  }
-
-  const stdout =
-    typeof (error as { stdout?: unknown }).stdout === "string"
-      ? (error as { stdout: string }).stdout.trim()
-      : "";
-  const stderr =
-    typeof (error as { stderr?: unknown }).stderr === "string"
-      ? (error as { stderr: string }).stderr.trim()
-      : "";
-  const message = error instanceof Error ? error.message.trim() : String(error);
-  return stderr || stdout || message;
-}
-
 export function isGitCheckoutBlockedByLocalChanges(message: string): boolean {
   return (
     /local changes to the following files would be overwritten by checkout/i.test(message) ||
@@ -180,26 +98,6 @@ export function isGitCheckoutBlockedError(error: unknown): error is GitCheckoutB
       error !== null &&
       (error as { code?: unknown }).code === "GIT_CHECKOUT_LOCAL_CHANGES")
   );
-}
-
-async function runGit(
-  workspaceRoot: string,
-  args: string[],
-): Promise<{ stdout: string; stderr: string }> {
-  try {
-    const result = await execFileAsync("git", args, {
-      cwd: workspaceRoot,
-      windowsHide: true,
-      maxBuffer: GIT_MAX_BUFFER,
-    });
-    return {
-      stdout: result.stdout,
-      stderr: result.stderr,
-    };
-  } catch (error) {
-    const message = renderGitError(error);
-    throw new Error(`git ${args.join(" ")} failed: ${message}`, { cause: error });
-  }
 }
 
 export async function readBranchName(workspaceRoot: string): Promise<string | undefined> {
@@ -282,61 +180,6 @@ interface CachedGitMetadataEntry {
 
 const gitMetadataCache = new Map<string, CachedGitMetadataEntry>();
 
-export function clearGitMetadataCache(repoPath?: string): void {
-  if (!repoPath) {
-    gitMetadataCache.clear();
-    return;
-  }
-  const resolved = path.resolve(repoPath);
-  const addTarget = (targets: Set<string>, candidate: string): void => {
-    const abs = path.resolve(candidate);
-    targets.add(abs);
-    try {
-      targets.add(realpathSync(abs));
-    } catch {
-      // Path may not exist yet or was already deleted.
-    }
-  };
-  const targets = new Set<string>();
-  addTarget(targets, resolved);
-  const dotGitPath = path.join(resolved, ".git");
-  addTarget(targets, dotGitPath);
-  try {
-    if (statSync(dotGitPath).isFile()) {
-      const firstLine = readFileSync(dotGitPath, "utf8").split(/\r?\n/u, 1)[0] ?? "";
-      if (firstLine.startsWith("gitdir:")) {
-        const rawGitDir = firstLine.slice("gitdir:".length).replace(/^[ \t]+/u, "");
-        if (rawGitDir) {
-          const resolvedGitDir = path.resolve(resolved, rawGitDir);
-          addTarget(targets, resolvedGitDir);
-          try {
-            const commonLine =
-              readFileSync(path.join(resolvedGitDir, "commondir"), "utf8").split(/\r?\n/u, 1)[0] ??
-              "";
-            const rawCommonDir = commonLine.replace(/^[ \t]+/u, "");
-            if (rawCommonDir) {
-              const resolvedCommonDir = path.resolve(resolvedGitDir, rawCommonDir);
-              addTarget(targets, resolvedCommonDir);
-              if (path.basename(resolvedCommonDir).toLowerCase() === ".git") {
-                addTarget(targets, path.dirname(resolvedCommonDir));
-              }
-            }
-          } catch {
-            // Submodule or non-worktree gitdir file without commondir.
-          }
-        }
-      }
-    }
-  } catch {
-    // `.git` missing or unreadable.
-  }
-  for (const [key, entry] of gitMetadataCache) {
-    if (targets.has(key) || targets.has(entry.primaryRepoRoot)) {
-      gitMetadataCache.delete(key);
-    }
-  }
-}
-
 function getOrCreateGitMetadataCacheEntry(gitDirInfo: GitDirInfo): CachedGitMetadataEntry {
   const cacheKey = gitDirInfo.gitDir;
   const existing = gitMetadataCache.get(cacheKey);
@@ -377,6 +220,27 @@ async function statFingerprint(targetPath: string): Promise<string> {
   }
 }
 
+export function parseGitDirFileContent(content: string, baseDir: string): string | undefined {
+  const firstLine = content.split(/\r?\n/u, 1)[0] ?? "";
+  if (!firstLine.startsWith("gitdir:")) {
+    return undefined;
+  }
+  const rawGitDir = firstLine.slice("gitdir:".length).replace(/^[ \t]+/u, "");
+  if (!rawGitDir) {
+    return undefined;
+  }
+  return path.resolve(baseDir, rawGitDir);
+}
+
+export function parseGitCommonDirContent(content: string, gitDir: string): string | undefined {
+  const firstLine = content.split(/\r?\n/u, 1)[0] ?? "";
+  const rawCommonDir = firstLine.replace(/^[ \t]+/u, "");
+  if (!rawCommonDir) {
+    return undefined;
+  }
+  return path.resolve(gitDir, rawCommonDir);
+}
+
 async function resolveGitDirInfo(workspaceRoot: string): Promise<GitDirInfo | undefined> {
   let currentDir = path.resolve(workspaceRoot);
 
@@ -394,24 +258,17 @@ async function resolveGitDirInfo(workspaceRoot: string): Promise<GitDirInfo | un
       }
       if (info.isFile()) {
         const content = await readFile(dotGitPath, "utf8");
-        const firstLine = content.split(/\r?\n/u, 1)[0] ?? "";
-        if (!firstLine.startsWith("gitdir:")) {
+        const resolvedGitDir = parseGitDirFileContent(content, currentDir);
+        if (!resolvedGitDir) {
           return undefined;
         }
-        const rawGitDir = firstLine.slice("gitdir:".length).replace(/^[ \t]+/u, "");
-        if (!rawGitDir) {
-          return undefined;
-        }
-        const gitDir = await canonicalPath(path.resolve(currentDir, rawGitDir));
+        const gitDir = await canonicalPath(resolvedGitDir);
         let commonDir = gitDir;
         try {
           const commonDirContent = await readFile(path.join(gitDir, "commondir"), "utf8");
-          const rawCommonDir = (commonDirContent.split(/\r?\n/u, 1)[0] ?? "").replace(
-            /^[ \t]+/u,
-            "",
-          );
-          if (rawCommonDir) {
-            commonDir = await canonicalPath(path.resolve(gitDir, rawCommonDir));
+          const resolvedCommonDir = parseGitCommonDirContent(commonDirContent, gitDir);
+          if (resolvedCommonDir) {
+            commonDir = await canonicalPath(resolvedCommonDir);
           }
         } catch {
           // Non-worktree gitdir files (e.g. submodules) have no commondir file.
@@ -552,40 +409,6 @@ async function readCachedGitRemotes(
   return remotes;
 }
 
-export async function listGitBranches(workspaceRoot: string): Promise<string[]> {
-  const [currentBranch, gitDirInfo] = await Promise.all([
-    readBranchName(workspaceRoot),
-    resolveGitDirInfo(workspaceRoot),
-  ]);
-  const branches = await readCachedLocalBranchRefs(workspaceRoot, gitDirInfo);
-  return sortBranches(branches, currentBranch);
-}
-
-export async function checkoutGitBranch(
-  workspaceRoot: string,
-  branch: string,
-  options: GitCheckoutOptions = {},
-): Promise<void> {
-  const normalized = branch.trim();
-  if (!normalized) {
-    throw new Error("Branch name cannot be empty.");
-  }
-
-  const args = options.discardLocalChanges
-    ? ["checkout", "-f", normalized]
-    : ["checkout", normalized];
-
-  try {
-    await runGit(workspaceRoot, args);
-  } catch (error) {
-    const message = renderGitError(error);
-    if (!options.discardLocalChanges && isGitCheckoutBlockedByLocalChanges(message)) {
-      throw new GitCheckoutBlockedError(message);
-    }
-    throw new Error(`git ${args.join(" ")} failed: ${message}`, { cause: error });
-  }
-}
-
 export interface GitWorkingTreeChange {
   path: string;
   indexStatus: string;
@@ -598,36 +421,6 @@ export interface GitWorkingTreeChange {
 export interface GitWorkingTreeSnapshot {
   isRepository: boolean;
   changes: GitWorkingTreeChange[];
-}
-
-/** Parses `git status --porcelain=v1 -z` without unquoting or trimming paths. */
-export function parseGitStatusPorcelain(stdout: string): GitWorkingTreeChange[] {
-  const changes: GitWorkingTreeChange[] = [];
-  const records = stdout.split("\0");
-  for (let index = 0; index < records.length; index += 1) {
-    const record = records[index]!;
-    if (record.length < 4) {
-      continue;
-    }
-
-    const indexStatus = record[0]!;
-    const worktreeStatus = record[1]!;
-    const path = record.slice(3);
-    // In -z mode a rename or copy lists the destination before the source.
-    const statuses = record.slice(0, 2);
-    const previousPath = /[RC]/u.test(statuses) ? records[++index] : undefined;
-
-    changes.push({
-      path,
-      indexStatus,
-      worktreeStatus,
-      code: statuses.trim() || " ",
-      ...(previousPath ? { previousPath } : {}),
-    });
-  }
-
-  changes.sort((left, right) => BASE_SENSITIVITY_COLLATOR.compare(left.path, right.path));
-  return changes;
 }
 
 export interface ParsedGitStatusPorcelainV2 {
@@ -977,8 +770,8 @@ export async function readGitWorkingTreeLineDelta(
 
   const untrackedPaths =
     options.untrackedPaths ??
-    parseGitStatusPorcelain(options.statusOutput)
-      .filter((change) => change.code === "??")
+    parseGitStatusPorcelainV2(options.statusOutput)
+      .changes.filter((change) => change.code === "??")
       .map((change) => change.path);
 
   delta.added += await sumUntrackedFileLines(repoRoot, untrackedPaths);
@@ -1059,28 +852,6 @@ export async function readGitWorkspaceSnapshot(repoRoot: string): Promise<GitWor
   }
 }
 
-export async function pushGitBranch(
-  workspaceRoot: string,
-  options: PushGitBranchOptions = {},
-): Promise<void> {
-  const snapshot = await readGitWorkspaceSnapshot(workspaceRoot);
-  if (!snapshot.isRepository) {
-    throw new Error("Not a git repository");
-  }
-
-  const branch = options.branch?.trim() || snapshot.branch;
-  if (!branch) {
-    throw new Error("No branch to push");
-  }
-
-  const remote = options.remote?.trim() || snapshot.pushRemote;
-  if (!remote) {
-    throw new Error("No git remote configured");
-  }
-
-  await runGit(workspaceRoot, ["push", "-u", remote, branch]);
-}
-
 export function normalizeWorkLocationKind(value: unknown): WorkLocationKind {
   return value === "worktree" ? "worktree" : "local";
 }
@@ -1131,12 +902,11 @@ export function buildWorktreeRootPath(repoRoot: string, worktreeName: string): s
 /** Map a linked worktree path back to its primary repository root for UI grouping. */
 export function resolveWorkspaceGroupingRoot(workspaceRoot: string): string {
   const normalized = path.resolve(workspaceRoot);
-  const asPosix = normalized.replace(/\\/g, "/");
-  const match = asPosix.match(/^(.+)\.worktrees\/[^/]+$/u);
-  if (match?.[1]) {
-    return path.resolve(match[1]);
+  const grouped = resolveBrowserWorkspaceGroupingRoot(normalized);
+  if (grouped === normalizeWorkspacePathForMatch(normalized)) {
+    return normalized;
   }
-  return normalized;
+  return path.resolve(grouped);
 }
 
 export async function resolvePrimaryRepoRoot(workspaceRoot: string): Promise<string> {
@@ -1365,42 +1135,4 @@ export function isGitMergeConflictError(message: string): boolean {
     /Automatic merge failed/i.test(message) ||
     /CONFLICT/i.test(message)
   );
-}
-
-export async function mergeSpiritBranchToMain(repoRoot: string, branchName: string): Promise<void> {
-  const normalizedBranch = branchName.trim();
-  if (!normalizedBranch) {
-    throw new Error("Branch name cannot be empty.");
-  }
-  if (!isSpiritBranchName(normalizedBranch)) {
-    throw new Error(`Branch name must match spirit/... format: ${normalizedBranch}`);
-  }
-
-  const snapshot = await readGitWorkspaceSnapshot(repoRoot);
-  if (!snapshot.isRepository) {
-    throw new Error("Primary repository is not a Git repository.");
-  }
-  if (snapshot.hasChanges) {
-    throw new Error("Primary repository has uncommitted changes. Commit or stash before merging.");
-  }
-
-  const defaultBranch = await resolveDefaultBranch(repoRoot);
-  if (snapshot.branch !== defaultBranch) {
-    await checkoutGitBranch(repoRoot, defaultBranch);
-  }
-
-  try {
-    await runGit(repoRoot, ["merge", "--no-edit", normalizedBranch]);
-  } catch (error) {
-    const message = renderGitError(error);
-    if (isGitMergeConflictError(message)) {
-      try {
-        await runGit(repoRoot, ["merge", "--abort"]);
-      } catch {
-        // best effort
-      }
-      throw new Error(`Merge failed due to conflicts: ${message}`, { cause: error });
-    }
-    throw new Error(`git merge ${normalizedBranch} failed: ${message}`, { cause: error });
-  }
 }

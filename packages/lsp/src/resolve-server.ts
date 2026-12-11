@@ -6,9 +6,10 @@ import { promisify } from "node:util";
 import {
   buildWindowsCommandCandidates,
   isWindowsPlatform,
+  resolveWindowsExecutableCandidate,
   splitWindowsPathEntries,
   splitWindowsPathExtEntries,
-} from "./windows-path.js";
+} from "@spiritagent/process/windows-path";
 
 const execFileAsync = promisify(execFile);
 
@@ -22,19 +23,15 @@ export async function preferWindowsSpawnableCommand(
   command: string,
   platform: NodeJS.Platform = process.platform,
 ): Promise<string> {
-  if (!isWindowsPlatform(platform) || /\.[^\\/]+$/i.test(command)) {
+  if (!isWindowsPlatform(platform)) {
     return command;
   }
-  for (const extension of [".cmd", ".exe", ".bat"]) {
-    const candidate = `${command}${extension}`;
-    try {
-      await access(candidate, constants.F_OK);
-      return candidate;
-    } catch {
-      // try next extension
-    }
-  }
-  return command;
+  return (
+    (await resolveWindowsExecutableCandidate(command, {
+      platform,
+      extensions: [".cmd", ".exe", ".bat"],
+    })) ?? command
+  );
 }
 
 async function resolveCommandViaWindowsWhere(

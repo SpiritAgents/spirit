@@ -13,27 +13,13 @@ import {
   orderCommitsForGraph,
   readGitCommitHistory,
 } from "./git-log-graph.js";
-import { parseGitStatusPorcelain, readGitWorkingTreeChanges } from "./git-workspace.js";
+import { readGitWorkingTreeChanges } from "./git-workspace.js";
 
 const execFileAsync = promisify(execFile);
 
 async function runGit(cwd: string, args: string[]): Promise<void> {
   await execFileAsync("git", args, { cwd, windowsHide: true });
 }
-
-test("parseGitStatusPorcelain parses modified and untracked paths", () => {
-  const changes = parseGitStatusPorcelain(
-    [" M src/a.ts", "?? new.txt", "R  new.ts", "old.ts", ""].join("\0"),
-  );
-
-  assert.equal(changes.length, 3);
-  const untracked = changes.find((change) => change.path === "new.txt");
-  const renamed = changes.find((change) => change.path === "new.ts");
-  const modified = changes.find((change) => change.path === "src/a.ts");
-  assert.equal(untracked?.code, "??");
-  assert.equal(renamed?.previousPath, "old.ts");
-  assert.equal(modified?.code, "M");
-});
 
 test("orderCommitsForGraph lists merge branch before first-parent continuation", () => {
   const commits = [

@@ -26,12 +26,14 @@
   "dependencies": {
     "@spiritagent/agent-core": "workspace:*",
     "@spiritagent/api": "workspace:*",
-    "@spiritagent/config": "workspace:*"
+    "@spiritagent/config": "workspace:*",
+    "@spiritagent/process": "workspace:*"
   },
   "devDependencies": {
     "@spiritagent/agent-core": "workspace:*",
     "@spiritagent/api": "workspace:*",
     "@spiritagent/config": "workspace:*",
+    "@spiritagent/process": "workspace:*",
     "@types/node": "26.6.6",
     "typescript": "7.0.2",
     "vitest": "^5.1.0"

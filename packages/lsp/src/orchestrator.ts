@@ -11,7 +11,6 @@ import {
   resolveWorkspaceFilePath,
 } from "./paths.js";
 import { LspProviderSession } from "./provider-session.js";
-import { buildJdtlsServerCommand } from "./resolve-server-jdtls.js";
 import {
   discoverLspProvider,
   LSP_PROVIDERS,
@@ -75,8 +74,8 @@ export class LspOrchestrator {
       LSP_PROVIDERS.map(async (provider) => {
         const session = this.sessionForProvider(provider.id);
         const ready = await session.probe(async () => {
-          if (provider.id === "jdtls") {
-            return buildJdtlsServerCommand(this.workspaceRootStore);
+          if (provider.resolveForWorkspace) {
+            return provider.resolveForWorkspace(this.workspaceRootStore);
           }
           const discovery = await discoverLspProvider(provider.id, process.env, process.platform, {
             lightweight: true,
@@ -86,10 +85,8 @@ export class LspOrchestrator {
           }
           return { command: discovery.command, args: discovery.args ?? [] };
         });
-        if (!ready && provider.id === "rust-analyzer") {
-          console.error(
-            "[lsp] rust-analyzer is unavailable; run `rustup component add rust-analyzer`",
-          );
+        if (!ready && provider.unavailableMessage) {
+          console.error(provider.unavailableMessage);
         }
       }),
     );

@@ -1,8 +1,9 @@
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { writeJsonAtomic } from "./atomic-file.js";
+import { withFileWriteLock } from "./write-lock.js";
 
 export type WorkspaceCapabilityKind = "hooks" | "tasks" | "mcp";
 export type WorkspaceCapabilityTrustDecision = "allowOnce" | "deny" | "alwaysTrust";
@@ -20,17 +21,31 @@ export interface WorkspaceCapabilityTrustRecord {
 export interface WorkspaceCapabilityTrustStoreFile {
   version: typeof WORKSPACE_CAPABILITY_TRUST_VERSION;
   hooks: WorkspaceCapabilityTrustRecord[];
-  /** Optional on disk: files written before the tasks capability have no `tasks` key. */
-  tasks?: WorkspaceCapabilityTrustRecord[];
-  /** Optional on disk: files written before the mcp capability have no `mcp` key. */
-  mcp?: WorkspaceCapabilityTrustRecord[];
+  tasks: WorkspaceCapabilityTrustRecord[];
+  mcp: WorkspaceCapabilityTrustRecord[];
 }
+
+export type WorkspaceCapabilityTrustGateResult<TItem> =
+  | { status: "none" }
+  | { status: "allow"; contentHash: string; hashChanged: boolean }
+  | { status: "denied" }
+  | {
+      status: "needsPrompt";
+      workspaceRoot: string;
+      contentHash: string;
+      hashChanged: boolean;
+      items: TItem[];
+    };
 
 const sessionAllow = new Map<string, string>();
 const sessionDeny = new Map<string, string>();
 
 export function workspaceCapabilityTrustPath(spiritDataDir: string): string {
   return join(spiritDataDir, WORKSPACE_CAPABILITY_TRUST_FILE);
+}
+
+export function workspaceCapabilityTrustLockPath(spiritDataDir: string): string {
+  return `${workspaceCapabilityTrustPath(spiritDataDir)}.lock`;
 }
 
 export function canonicalizeWorkspaceRoot(workspaceRoot: string): string {
@@ -66,16 +81,6 @@ function normalizeTrustRecords(value: unknown): WorkspaceCapabilityTrustRecord[]
     : [];
 }
 
-function parseWorkspaceCapabilityTrustStore(raw: string): WorkspaceCapabilityTrustStoreFile {
-  const parsed = JSON.parse(raw) as Partial<WorkspaceCapabilityTrustStoreFile>;
-  return {
-    version: WORKSPACE_CAPABILITY_TRUST_VERSION,
-    hooks: normalizeTrustRecords(parsed.hooks),
-    tasks: normalizeTrustRecords(parsed.tasks),
-    mcp: normalizeTrustRecords(parsed.mcp),
-  };
-}
-
 function emptyStore(): WorkspaceCapabilityTrustStoreFile {
   return {
     version: WORKSPACE_CAPABILITY_TRUST_VERSION,
@@ -85,15 +90,27 @@ function emptyStore(): WorkspaceCapabilityTrustStoreFile {
   };
 }
 
+function parseWorkspaceCapabilityTrustStore(raw: string): WorkspaceCapabilityTrustStoreFile {
+  try {
+    const parsed = JSON.parse(raw) as Partial<WorkspaceCapabilityTrustStoreFile>;
+    return {
+      version: WORKSPACE_CAPABILITY_TRUST_VERSION,
+      hooks: normalizeTrustRecords(parsed.hooks),
+      tasks: normalizeTrustRecords(parsed.tasks),
+      mcp: normalizeTrustRecords(parsed.mcp),
+    };
+  } catch {
+    return emptyStore();
+  }
+}
+
 export function loadWorkspaceCapabilityTrustStoreSync(
   spiritDataDir: string,
 ): WorkspaceCapabilityTrustStoreFile {
-  const filePath = workspaceCapabilityTrustPath(spiritDataDir);
-  if (!existsSync(filePath)) {
-    return emptyStore();
-  }
   try {
-    return parseWorkspaceCapabilityTrustStore(readFileSync(filePath, "utf8"));
+    return parseWorkspaceCapabilityTrustStore(
+      readFileSync(workspaceCapabilityTrustPath(spiritDataDir), "utf8"),
+    );
   } catch {
     return emptyStore();
   }
@@ -102,12 +119,10 @@ export function loadWorkspaceCapabilityTrustStoreSync(
 export async function loadWorkspaceCapabilityTrustStore(
   spiritDataDir: string,
 ): Promise<WorkspaceCapabilityTrustStoreFile> {
-  const filePath = workspaceCapabilityTrustPath(spiritDataDir);
-  if (!existsSync(filePath)) {
-    return emptyStore();
-  }
   try {
-    return parseWorkspaceCapabilityTrustStore(await readFile(filePath, "utf8"));
+    return parseWorkspaceCapabilityTrustStore(
+      await readFile(workspaceCapabilityTrustPath(spiritDataDir), "utf8"),
+    );
   } catch {
     return emptyStore();
   }
@@ -120,46 +135,13 @@ export async function saveWorkspaceCapabilityTrustStore(
   await writeJsonAtomic(workspaceCapabilityTrustPath(spiritDataDir), store);
 }
 
-function recordsForKind(
+function findPermanentRecord(
   store: WorkspaceCapabilityTrustStoreFile,
   kind: WorkspaceCapabilityKind,
-): WorkspaceCapabilityTrustRecord[] {
-  if (kind === "hooks") {
-    return store.hooks;
-  }
-  if (kind === "tasks") {
-    return store.tasks ?? [];
-  }
-  return store.mcp ?? [];
-}
-
-function withKindRecords(
-  store: WorkspaceCapabilityTrustStoreFile,
-  kind: WorkspaceCapabilityKind,
-  records: WorkspaceCapabilityTrustRecord[],
-): WorkspaceCapabilityTrustStoreFile {
-  if (kind === "hooks") {
-    return {
-      version: store.version,
-      hooks: records,
-      tasks: store.tasks ?? [],
-      mcp: store.mcp ?? [],
-    };
-  }
-  if (kind === "tasks") {
-    return {
-      version: store.version,
-      hooks: store.hooks,
-      tasks: records,
-      mcp: store.mcp ?? [],
-    };
-  }
-  return {
-    version: store.version,
-    hooks: store.hooks,
-    tasks: store.tasks ?? [],
-    mcp: records,
-  };
+  workspaceRoot: string,
+): WorkspaceCapabilityTrustRecord | undefined {
+  const root = canonicalizeWorkspaceRoot(workspaceRoot);
+  return store[kind].find((entry) => canonicalizeWorkspaceRoot(entry.workspaceRoot) === root);
 }
 
 export function findPermanentWorkspaceCapabilityTrustSync(
@@ -167,10 +149,10 @@ export function findPermanentWorkspaceCapabilityTrustSync(
   kind: WorkspaceCapabilityKind,
   workspaceRoot: string,
 ): WorkspaceCapabilityTrustRecord | undefined {
-  const root = canonicalizeWorkspaceRoot(workspaceRoot);
-  const store = loadWorkspaceCapabilityTrustStoreSync(spiritDataDir);
-  return recordsForKind(store, kind).find(
-    (entry) => canonicalizeWorkspaceRoot(entry.workspaceRoot) === root,
+  return findPermanentRecord(
+    loadWorkspaceCapabilityTrustStoreSync(spiritDataDir),
+    kind,
+    workspaceRoot,
   );
 }
 
@@ -179,10 +161,10 @@ export async function findPermanentWorkspaceCapabilityTrust(
   kind: WorkspaceCapabilityKind,
   workspaceRoot: string,
 ): Promise<WorkspaceCapabilityTrustRecord | undefined> {
-  const root = canonicalizeWorkspaceRoot(workspaceRoot);
-  const store = await loadWorkspaceCapabilityTrustStore(spiritDataDir);
-  return recordsForKind(store, kind).find(
-    (entry) => canonicalizeWorkspaceRoot(entry.workspaceRoot) === root,
+  return findPermanentRecord(
+    await loadWorkspaceCapabilityTrustStore(spiritDataDir),
+    kind,
+    workspaceRoot,
   );
 }
 
@@ -193,19 +175,24 @@ export async function persistPermanentWorkspaceCapabilityTrust(
   contentHash: string,
 ): Promise<void> {
   const root = canonicalizeWorkspaceRoot(workspaceRoot);
-  // Merge-on-write: load fresh so concurrent writers for other capabilities or roots survive.
-  const store = await loadWorkspaceCapabilityTrustStore(spiritDataDir);
-  const next: WorkspaceCapabilityTrustRecord = {
-    workspaceRoot: root,
-    contentHash,
-    decision: "allow",
-    decidedAt: new Date().toISOString(),
-  };
-  const records = recordsForKind(store, kind).filter(
-    (entry) => canonicalizeWorkspaceRoot(entry.workspaceRoot) !== root,
-  );
-  records.push(next);
-  await saveWorkspaceCapabilityTrustStore(spiritDataDir, withKindRecords(store, kind, records));
+  await withFileWriteLock(workspaceCapabilityTrustLockPath(spiritDataDir), async () => {
+    // Merge-on-write under cross-process lock so concurrent writers for other capabilities or roots survive.
+    const store = await loadWorkspaceCapabilityTrustStore(spiritDataDir);
+    const next: WorkspaceCapabilityTrustRecord = {
+      workspaceRoot: root,
+      contentHash,
+      decision: "allow",
+      decidedAt: new Date().toISOString(),
+    };
+    const records = store[kind].filter(
+      (entry) => canonicalizeWorkspaceRoot(entry.workspaceRoot) !== root,
+    );
+    records.push(next);
+    await saveWorkspaceCapabilityTrustStore(spiritDataDir, {
+      ...store,
+      [kind]: records,
+    });
+  });
 }
 
 export function rememberSessionCapabilityAllow(
@@ -238,6 +225,46 @@ export function hasSessionCapabilityDeny(
   contentHash: string,
 ): boolean {
   return sessionDeny.get(sessionKey(kind, workspaceRoot)) === contentHash;
+}
+
+export async function evaluateWorkspaceCapabilityTrustGate<TItem>(options: {
+  spiritDataDir: string;
+  kind: WorkspaceCapabilityKind;
+  workspaceRoot: string | undefined;
+  contentHash: string | undefined;
+  items: readonly TItem[] | (() => TItem[]);
+}): Promise<WorkspaceCapabilityTrustGateResult<TItem>> {
+  const workspaceRoot = options.workspaceRoot?.trim();
+  if (!workspaceRoot || !options.contentHash) {
+    return { status: "none" };
+  }
+
+  const contentHash = options.contentHash;
+  const permanent = await findPermanentWorkspaceCapabilityTrust(
+    options.spiritDataDir,
+    options.kind,
+    workspaceRoot,
+  );
+  const hashChanged = Boolean(permanent && permanent.contentHash !== contentHash);
+
+  if (permanent && permanent.contentHash === contentHash) {
+    return { status: "allow", contentHash, hashChanged: false };
+  }
+  if (hasSessionCapabilityAllow(options.kind, workspaceRoot, contentHash)) {
+    return { status: "allow", contentHash, hashChanged };
+  }
+  if (hasSessionCapabilityDeny(options.kind, workspaceRoot, contentHash)) {
+    return { status: "denied" };
+  }
+
+  const items = typeof options.items === "function" ? options.items() : [...options.items];
+  return {
+    status: "needsPrompt",
+    workspaceRoot: canonicalizeWorkspaceRoot(workspaceRoot),
+    contentHash,
+    hashChanged,
+    items,
+  };
 }
 
 export async function applyWorkspaceCapabilityTrustDecision(options: {

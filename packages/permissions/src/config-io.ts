@@ -9,16 +9,14 @@
 import { statSync } from "node:fs";
 import { homedir } from "node:os";
 
-import { emptyModelRef, SPIRIT_CONFIG_SCHEMA_VERSION } from "@spiritagent/config";
-import { writeJsonAtomic } from "@spiritagent/config/atomic-file";
-import { configFilePath, loadSpiritConfig } from "@spiritagent/config/credentials";
-import { withSpiritConfigWriteLock } from "@spiritagent/config/write-lock";
-import type { SpiritConfigFile } from "@spiritagent/config";
-import type {
-  PermissionConfig,
-  PermissionDomainRules,
-  PermissionRuleAction,
-} from "@spiritagent/config/credentials";
+import {
+  configFilePath,
+  createConfigStore,
+  loadSpiritConfig,
+  type PermissionConfig,
+  type PermissionDomainRules,
+  type PermissionRuleAction,
+} from "@spiritagent/config";
 
 export interface PermissionConfigLoadResult {
   config: PermissionConfig;
@@ -175,7 +173,8 @@ export function createPermissionConfigLoader(
 /**
  * Sets one rule (`permission[domain][pattern] = action`) in `config.json`,
  * preserving every other config field untouched, and writes it atomically
- * so a crash mid-write cannot leave a truncated config.
+ * through `ConfigStore.updateSection`. Fails cleanly without modifying disk
+ * when an existing `config.json` is malformed or fails schema validation.
  */
 export async function savePermissionRule(
   spiritDataDir: string,
@@ -183,34 +182,24 @@ export async function savePermissionRule(
   pattern: string,
   action: PermissionRuleAction,
 ): Promise<void> {
-  return withSpiritConfigWriteLock(spiritDataDir, async () => {
-    const existing = loadSpiritConfig(spiritDataDir);
-    const config: SpiritConfigFile = existing ?? {
-      schemaVersion: SPIRIT_CONFIG_SCHEMA_VERSION,
-      providers: [],
-      activeModel: emptyModelRef(),
-    };
-
-    // Invalid pre-existing `permission` / domain data is replaced rather than
-    // merged; load-time validation would drop it anyway.
-    const rawPermission: unknown = config["permission"];
-    const permission: Record<string, unknown> = isPlainRecord(rawPermission)
-      ? { ...rawPermission }
-      : {};
-    const rawDomainRules: unknown = permission[domain];
-    const domainRules: Record<string, unknown> = isPlainRecord(rawDomainRules)
-      ? { ...rawDomainRules }
-      : {};
-    domainRules[pattern] = action;
-    permission[domain] = domainRules;
-
-    const next: SpiritConfigFile = {
-      ...config,
-      permission: permission as unknown as PermissionConfig,
-    };
-
-    await writeJsonAtomic(configFilePath(spiritDataDir), next);
-  });
+  const store = createConfigStore({ dataDir: spiritDataDir });
+  await store.updateSection<Record<string, unknown>>(
+    "permission",
+    // Invalid pre-existing `permission` data is replaced rather than merged;
+    // load-time validation would drop it anyway.
+    (rawPermission) => (isPlainRecord(rawPermission) ? { ...rawPermission } : {}),
+    (permission) => {
+      const rawDomainRules: unknown = permission[domain];
+      const domainRules: Record<string, unknown> = isPlainRecord(rawDomainRules)
+        ? { ...rawDomainRules }
+        : {};
+      domainRules[pattern] = action;
+      return {
+        ...permission,
+        [domain]: domainRules,
+      };
+    },
+  );
 }
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {

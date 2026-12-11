@@ -8,7 +8,7 @@ import {
   canonicalizeWorkspaceRoot,
   clearWorkspaceCapabilityTrustSessionForTests,
   loadWorkspaceCapabilityTrustStore,
-} from "@spiritagent/hooks";
+} from "@spiritagent/config/workspace-trust";
 import { setSpiritDataDirOverride } from "../../../../packages/sessions/dist/host/storage.js";
 
 // The trust integration drives a real DesktopHostService with a hand-set workspaceRoot;

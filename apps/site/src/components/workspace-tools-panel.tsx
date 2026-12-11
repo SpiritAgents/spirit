@@ -1,3 +1,4 @@
+import type { SpiritIconComponent } from "@spiritagent/icons";
 import { Globe } from "@spiritagent/icons/globe";
 import { resizeCursor, useDragResizeCursor } from "@spiritagent/ui/resize-cursor";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -67,7 +68,10 @@ const LEGACY_TAB_ITEMS: Array<{
 
 const DESIGN_TAB_META: Record<
   WorkspaceToolTabKind,
-  { labelKey: "filesTab" | "terminalTab" | "gitTab" | "browserTab"; icon: typeof FileText }
+  {
+    labelKey: "filesTab" | "terminalTab" | "gitTab" | "browserTab";
+    icon: typeof FileText | SpiritIconComponent;
+  }
 > = {
   files: { labelKey: "filesTab", icon: FileText },
   terminal: { labelKey: "terminalTab", icon: Terminal },
