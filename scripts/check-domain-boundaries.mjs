@@ -1,13 +1,18 @@
-import { execFileSync } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import { builtinModules } from "node:module";
 import path from "node:path";
 
 const root = process.cwd();
-const retiredDirectory = ["host", "internal"].join("-");
-const retiredPackage = `@spiritagent/${retiredDirectory}`;
 const packages = new Map();
 const errors = [];
+
+const UI_FREE_DOMAIN_PACKAGES = new Set([
+  "@spiritagent/api",
+  "@spiritagent/sessions",
+  "@spiritagent/workbench",
+]);
+const FORBIDDEN_UI_PACKAGES = ["@spiritagent/ui", "@spiritagent/icons"];
 
 const BROWSER_ONLY_PACKAGES = new Set([
   "@spiritagent/brand",
@@ -55,7 +60,9 @@ for (const info of discoverPackageRoots()) {
   packages.set(manifest.name, {
     ...info,
     dependencies: new Set(
-      Object.keys(manifest.dependencies ?? {}).concat(Object.keys(manifest.devDependencies ?? {})),
+      Object.keys(manifest.dependencies ?? {})
+        .concat(Object.keys(manifest.devDependencies ?? {}))
+        .concat(Object.keys(manifest.peerDependencies ?? {})),
     ),
   });
 }
@@ -68,8 +75,8 @@ for (const { dependencies } of packages.values()) {
 
 for (const [name, { collection, dependencies }] of packages) {
   for (const dependency of dependencies) {
-    if (dependency === retiredPackage) {
-      errors.push(`${name} still depends on the retired host package`);
+    if (UI_FREE_DOMAIN_PACKAGES.has(name) && FORBIDDEN_UI_PACKAGES.includes(dependency)) {
+      errors.push(`${name} must not depend on ${dependency}`);
     }
     if (
       name === "@spiritagent/server" &&
@@ -165,8 +172,13 @@ for (const [name, { directory, pkgRoot }] of packages) {
     const relative = path.relative(root, file).replaceAll(path.sep, "/");
     const source = fs.readFileSync(file, "utf8");
     for (const { specifier, typeOnly } of importsOf(source)) {
-      if (specifier === retiredPackage || specifier.startsWith(`${retiredPackage}/`)) {
-        errors.push(`${relative}: import from the retired host package`);
+      if (
+        UI_FREE_DOMAIN_PACKAGES.has(name) &&
+        FORBIDDEN_UI_PACKAGES.some(
+          (dependency) => specifier === dependency || specifier.startsWith(`${dependency}/`),
+        )
+      ) {
+        errors.push(`${relative}: ${name} must not import ${specifier}`);
       }
       const internalDependency = specifier.startsWith("@spiritagent/")
         ? specifier.split("/").slice(0, 2).join("/")
@@ -240,14 +252,61 @@ for (const directory of ["apps/desktop/electron", "apps/desktop/src"]) {
   }
 }
 
-try {
-  const matches = execFileSync("git", ["grep", "-n", retiredDirectory, "--", ":!pnpm-lock.yaml"], {
-    cwd: root,
-    encoding: "utf8",
-  });
-  errors.push(`retired host package references remain:\n${matches.trim()}`);
-} catch (error) {
-  if (error.status !== 1) throw error;
+const DUPLICATE_CHECK_DIRS = [
+  "packages/api/src",
+  "packages/sessions/src",
+  "packages/workbench/src",
+  "packages/http/src",
+  "packages/server/src",
+  "packages/ui/src",
+  "apps/web/src",
+  "apps/desktop/src",
+  "apps/desktop/electron",
+  "apps/site/src",
+];
+const DUPLICATE_SKIP_DIRS = new Set(["dist", "dist-electron", "node_modules"]);
+const DUPLICATE_MIN_LINES = 30;
+
+function nonTestTypeScriptFiles(directory) {
+  if (!fs.existsSync(directory)) return [];
+  const files = [];
+  for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+    const target = path.join(directory, entry.name);
+    if (entry.isDirectory()) {
+      if (DUPLICATE_SKIP_DIRS.has(entry.name)) continue;
+      files.push(...nonTestTypeScriptFiles(target));
+      continue;
+    }
+    if (
+      entry.isFile() &&
+      /\.tsx?$/u.test(entry.name) &&
+      !/\.d\.ts$/u.test(entry.name) &&
+      !/\.(test|spec)\.tsx?$/u.test(entry.name)
+    ) {
+      files.push(target);
+    }
+  }
+  return files;
+}
+
+const filesBySha256 = new Map();
+for (const relativeDir of DUPLICATE_CHECK_DIRS) {
+  for (const file of nonTestTypeScriptFiles(path.join(root, relativeDir))) {
+    const source = fs.readFileSync(file, "utf8");
+    const normalized = source.replaceAll("\r\n", "\n");
+    if (normalized.split("\n").length <= DUPLICATE_MIN_LINES) continue;
+    const digest = crypto.createHash("sha256").update(normalized, "utf8").digest("hex");
+    const relative = path.relative(root, file).replaceAll(path.sep, "/");
+    const group = filesBySha256.get(digest) ?? [];
+    group.push(relative);
+    filesBySha256.set(digest, group);
+  }
+}
+
+for (const group of filesBySha256.values()) {
+  if (group.length < 2) continue;
+  group.sort();
+  errors.push(`byte-identical duplicate files (>${DUPLICATE_MIN_LINES} LOC): ${group.join(", ")}`);
 }
 
 if (errors.length > 0) {
