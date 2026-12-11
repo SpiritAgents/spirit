@@ -11,7 +11,7 @@ import {
   fileContentPreviewForApprovalRequest,
   fileDiffPreviewsForApprovalRequest,
 } from "@/lib/approval-file-previews";
-import { buildApprovalPromptView } from "@/lib/approval-prompt";
+import { buildApprovalPromptView } from "@spiritagent/api/lib/approval-prompt";
 import { resolveAskQuestionsAnswerGroups } from "@/lib/ask-questions-display";
 import {
   buildApprovalPreviewDemoQuestions,

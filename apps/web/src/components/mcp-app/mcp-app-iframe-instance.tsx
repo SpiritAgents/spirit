@@ -41,7 +41,7 @@ import {
   formatMcpAppServerLabel,
   formatMcpAppTabTitle,
 } from "@/lib/mcp-apps/pane-state";
-import { mcpDisplayName } from "@/lib/lazy-tool-call-display";
+import { mcpDisplayName } from "@spiritagent/api/lib/lazy-tool-call-display";
 import {
   movePipRect,
   pipResizeEdgeCursor,

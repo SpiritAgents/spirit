@@ -5,7 +5,7 @@ import {
   DEMO_PATCH_MULTI_HUNK_ORIGINAL,
   DEMO_PATCH_MULTI_HUNK_PATH,
 } from "@/lib/approval-preview-demo";
-import { formatLazyToolCallDetail } from "@/lib/lazy-tool-call-display";
+import { formatLazyToolCallDetail } from "@spiritagent/api/lib/lazy-tool-call-display";
 import type { ToolBlockSnapshot } from "@spiritagent/api/types";
 
 /**

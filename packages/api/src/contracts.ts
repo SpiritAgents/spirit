@@ -136,5 +136,5 @@ export type HostCommandName =
   | "removeQueuedUserTurn"
   | "setSubagentViewerTarget";
 
-/** Host tool request aligned with `ToolRequest` in `apps/cli/src/tool_runtime.rs`. */
+/** Host tool request (defined in `./tools.js`) parameterized with `AskQuestionsQuestionSpec`, carried in daemon bridge payloads (`apps/cli/src/host_protocol/bridge.rs`). */
 export type DesktopToolRequest = HostToolRequest<AskQuestionsQuestionSpec>;

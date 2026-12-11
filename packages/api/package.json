@@ -110,6 +110,14 @@
     "./lib/markdown-plain-text": {
       "types": "./dist/lib/markdown-plain-text.d.ts",
       "default": "./dist/lib/markdown-plain-text.js"
+    },
+    "./lib/approval-prompt": {
+      "types": "./dist/lib/approval-prompt.d.ts",
+      "default": "./dist/lib/approval-prompt.js"
+    },
+    "./lib/lazy-tool-call-display": {
+      "types": "./dist/lib/lazy-tool-call-display.d.ts",
+      "default": "./dist/lib/lazy-tool-call-display.js"
     }
   },
   "scripts": {

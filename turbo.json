@@ -1,6 +1,7 @@
 {
   "$schema": "https://turbo.build/schema.json",
   "globalDependencies": [
+    "tsconfig.base.json",
     "product.json",
     "packages/product/schema.ts",
     "packages/product/scripts/generate.mjs",

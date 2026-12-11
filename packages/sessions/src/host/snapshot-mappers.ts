@@ -10,7 +10,7 @@ import {
   fileContentPreviewForApprovalRequest,
   fileDiffPreviewsForApprovalRequest,
 } from "../lib/approval-file-previews.js";
-import { buildApprovalPromptView } from "../lib/approval-prompt.js";
+import { buildApprovalPromptView } from "@spiritagent/api/lib/approval-prompt";
 import i18n from "@spiritagent/i18n/host";
 import { reasonForShellTool } from "./message-ordering.js";
 
