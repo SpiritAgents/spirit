@@ -1,9 +1,9 @@
 import type { McpExtraConfigProvider } from "@spiritagent/agent-core";
 import {
   collectEnabledExtensionInstructionContributions,
+  type ExtensionStateStore,
   type HostExtensionManager,
 } from "@spiritagent/extensions";
-import type { ExtensionStateStore } from "@spiritagent/extensions/storage";
 
 import type { DaemonProviderRuntime } from "./provider-runtime.js";
 

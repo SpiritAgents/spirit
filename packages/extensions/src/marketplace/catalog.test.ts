@@ -104,7 +104,7 @@ test("readMarketplaceCatalog merges every configured source", async () => {
   const spiritDataDir = await mkdtemp(path.join(tmpdir(), "spirit-catalog-all-data-"));
   const registryRoot = await mkdtemp(path.join(tmpdir(), "spirit-catalog-all-registry-"));
   try {
-    const context: MarketplaceHostContext = { spiritDataDir, hostKind: "desktop" };
+    const context: MarketplaceHostContext = { spiritDataDir };
     await importPersonalExtension(context, "extension-personal", "Zebra Personal");
     await writeUserRegistry(registryRoot, "registry-user", "extension-user", "Alpha User");
     await addMarketplaceSource(context, registryRoot);
@@ -144,7 +144,7 @@ test("readMarketplaceCatalogForSource lists featured entries first", async () =>
   const spiritDataDir = await mkdtemp(path.join(tmpdir(), "spirit-catalog-featured-data-"));
   const registryRoot = await mkdtemp(path.join(tmpdir(), "spirit-catalog-featured-registry-"));
   try {
-    const context: MarketplaceHostContext = { spiritDataDir, hostKind: "desktop" };
+    const context: MarketplaceHostContext = { spiritDataDir };
     // Featured wins over display-name order.
     await writeUserRegistryEntries(registryRoot, "registry-user", [
       ["extension-alpha", "Alpha User"],
@@ -171,7 +171,7 @@ test("readMarketplaceCatalog skips a source that fails to read", async () => {
   const spiritDataDir = await mkdtemp(path.join(tmpdir(), "spirit-catalog-fail-data-"));
   const registryRoot = await mkdtemp(path.join(tmpdir(), "spirit-catalog-fail-registry-"));
   try {
-    const context: MarketplaceHostContext = { spiritDataDir, hostKind: "desktop" };
+    const context: MarketplaceHostContext = { spiritDataDir };
     await importPersonalExtension(context, "extension-personal");
     await writeUserRegistry(registryRoot, "registry-gone", "extension-gone");
     await addMarketplaceSource(context, registryRoot);

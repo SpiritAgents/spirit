@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { withExtensionSecretLock } from "../../dist/storage.js";
 
 const [spiritDataDir] = process.argv.slice(2);
-const context = { spiritDataDir, hostKind: "desktop" };
+const context = { spiritDataDir };
 const directory = join(spiritDataDir, "extensions", "extension-state");
 const lockPath = join(directory, "ext-cGVyc29uYWwvZGVtbw-Y3JlZGVudGlhbHM.lock");
 await mkdir(directory, { recursive: true });

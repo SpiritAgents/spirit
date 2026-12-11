@@ -100,7 +100,7 @@ async function installToggleDemoFixture(): Promise<ToggleDemoFixture> {
   );
 
   const installed = await installPreparedExtensionDirectory(
-    { spiritDataDir, hostKind: "desktop" },
+    { spiritDataDir },
     { preparedDirectoryPath: packageDir },
   );
   return { spiritDataDir, preparedRoot, extensionId: installed.id };
@@ -121,7 +121,6 @@ test("extensions are enabled by default and setEnabled persists per-host overrid
     assert.equal(fixture.extensionId, "personal/extension-toggle-demo");
     const manager = createHostExtensionManager({
       spiritDataDir: fixture.spiritDataDir,
-      hostKind: "desktop",
     });
 
     const initially = await manager.list();
@@ -158,7 +157,6 @@ test("disabled extensions contribute no prompts, events, or runs", async () => {
     (globalThis as Record<string, unknown>)[TOGGLE_EVENTS_GLOBAL] = 0;
     const manager = createHostExtensionManager({
       spiritDataDir: fixture.spiritDataDir,
-      hostKind: "desktop",
     });
     const host = {};
 
@@ -275,7 +273,7 @@ test("undeclared instruction files are ignored and declared files install", asyn
       },
     );
     const undeclared = await installPreparedExtensionDirectory(
-      { spiritDataDir, hostKind: "desktop" },
+      { spiritDataDir },
       { preparedDirectoryPath: undeclaredDir },
     );
     assert.equal(undeclared.manifest.contributes?.mcp, undefined);
@@ -303,7 +301,7 @@ test("undeclared instruction files are ignored and declared files install", asyn
       },
     );
     const declared = await installPreparedExtensionDirectory(
-      { spiritDataDir, hostKind: "desktop" },
+      { spiritDataDir },
       {
         preparedDirectoryPath: declaredDir,
         replaceExisting: true,
@@ -339,7 +337,7 @@ test("desktop views-only contributions parse and reject illegal view paths", asy
       },
     );
     const installed = await installPreparedExtensionDirectory(
-      { spiritDataDir, hostKind: "desktop" },
+      { spiritDataDir },
       { preparedDirectoryPath: viewsOnlyDir },
     );
     assert.deepEqual(installed.manifest.contributes?.ui, {
@@ -356,7 +354,7 @@ test("desktop views-only contributions parse and reject illegal view paths", asy
     await assert.rejects(
       () =>
         installPreparedExtensionDirectory(
-          { spiritDataDir, hostKind: "desktop" },
+          { spiritDataDir },
           { preparedDirectoryPath: sourcePathDir },
         ),
       /\.html page/,
@@ -377,7 +375,7 @@ test("desktop views-only contributions parse and reject illegal view paths", asy
     await assert.rejects(
       () =>
         installPreparedExtensionDirectory(
-          { spiritDataDir, hostKind: "desktop" },
+          { spiritDataDir },
           { preparedDirectoryPath: duplicateDir },
         ),
       /duplicate view id/,
@@ -428,7 +426,7 @@ export function onWebViewEvent(event) {
 `,
       },
     );
-    const manager = createHostExtensionManager({ spiritDataDir, hostKind: "desktop" });
+    const manager = createHostExtensionManager({ spiritDataDir });
     const installed = await manager.installPreparedDirectory({ preparedDirectoryPath: packageDir });
     await manager.dispatchWebViewEvent({
       event: {
@@ -494,7 +492,7 @@ test("extension-transport MCP servers are collected and created from the activat
 `,
       },
     );
-    const manager = createHostExtensionManager({ spiritDataDir, hostKind: "desktop" });
+    const manager = createHostExtensionManager({ spiritDataDir });
     const installed = await manager.installPreparedDirectory({ preparedDirectoryPath: packageDir });
     assert.deepEqual(collectHostedMcpServerTargets(await manager.list()), [
       { extensionId: installed.id, server: "notes" },

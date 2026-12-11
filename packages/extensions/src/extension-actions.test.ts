@@ -63,7 +63,7 @@ test("declared actions receive scoped host, params, settings, and secrets", asyn
     const packageDir = join(preparedRoot, "action-demo");
     await writeActionPackage(packageDir);
     const installed = await installPreparedExtensionDirectory(
-      { spiritDataDir, hostKind: "desktop" },
+      { spiritDataDir },
       { preparedDirectoryPath: packageDir },
     );
     const stateStore: ExtensionStateStore = {
@@ -83,7 +83,6 @@ test("declared actions receive scoped host, params, settings, and secrets", asyn
     };
     const manager = createHostExtensionManager({
       spiritDataDir,
-      hostKind: "desktop",
       stateStore,
     });
     const host = {
@@ -126,10 +125,7 @@ test("authorization declarations must reference declared secret slots", async ()
     });
     await assert.rejects(
       () =>
-        installPreparedExtensionDirectory(
-          { spiritDataDir, hostKind: "desktop" },
-          { preparedDirectoryPath: packageDir },
-        ),
+        installPreparedExtensionDirectory({ spiritDataDir }, { preparedDirectoryPath: packageDir }),
       /references an undeclared secret slot: missing/,
     );
   } finally {
@@ -146,7 +142,7 @@ test("authorization configuration reports only secret presence", async () => {
     const packageDir = join(preparedRoot, "action-demo");
     await writeActionPackage(packageDir);
     const installed = await installPreparedExtensionDirectory(
-      { spiritDataDir, hostKind: "desktop" },
+      { spiritDataDir },
       { preparedDirectoryPath: packageDir },
     );
     const stateStore: ExtensionStateStore = {
@@ -161,7 +157,7 @@ test("authorization configuration reports only secret presence", async () => {
         values.set(key, value);
       },
     };
-    const manager = createHostExtensionManager({ spiritDataDir, hostKind: "desktop", stateStore });
+    const manager = createHostExtensionManager({ spiritDataDir, stateStore });
     assert.deepEqual(await manager.getAuthorizationConfigurations(installed.id), { oauth: false });
     values.set("oauthAccessToken", "not-returned-by-the-api");
     assert.deepEqual(await manager.getAuthorizationConfigurations(installed.id), { oauth: true });
@@ -194,7 +190,6 @@ test("disabling an extension cancels its action and rejects late secret writes",
     );
     const manager = createHostExtensionManager({
       spiritDataDir: join(root, "data"),
-      hostKind: "desktop",
       stateStore: {
         async loadSettings() {
           return {};
@@ -246,7 +241,6 @@ test("concurrent callers share activation and removal cancels activation in flig
     );
     const manager = createHostExtensionManager({
       spiritDataDir: join(root, "data"),
-      hostKind: "desktop",
       stateStore: {
         async loadSettings() {
           return {};
@@ -316,7 +310,6 @@ test("page and link handlers receive scoped backend services and declared origin
     );
     const manager = createHostExtensionManager({
       spiritDataDir: join(root, "data"),
-      hostKind: "desktop",
     });
     const extension = await manager.installPreparedDirectory({ preparedDirectoryPath: packageDir });
     const opened: string[] = [];
@@ -431,7 +424,6 @@ test("link handlers accept http://* and https://* scheme wildcards", async () =>
     );
     const manager = createHostExtensionManager({
       spiritDataDir: join(root, "data"),
-      hostKind: "desktop",
     });
     const extension = await manager.installPreparedDirectory({ preparedDirectoryPath: packageDir });
     const opened: string[] = [];

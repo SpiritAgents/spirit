@@ -1,0 +1,1516 @@
+import { existsSync } from "node:fs";
+import { readdir, readFile } from "node:fs/promises";
+import path from "node:path";
+
+import { parseHooksConfigFile, parseMcpConfigFile, type JsonObject } from "@spiritagent/agent-core";
+import {
+  assertDeclaredInstructionContributionFiles as assertToolkitDeclaredInstructionContributionFiles,
+  EXTENSION_DUMP_FILE_NAME,
+  parseExtensionDumpText,
+  parseHookContributionPresentations,
+  parseLocalizableText,
+  parseMcpContributionPresentations,
+  parseRuleContributionPresentation,
+  parseSkillContributionPresentations,
+  parseSupportedHosts,
+  type MarketplaceExtensionDump,
+} from "@spiritagent/extension-toolkit";
+import { isSpiritIconName } from "@spiritagent/icons/names";
+import { SPIRIT_DIR_NAME } from "@spiritagent/instructions/storage";
+import {
+  CONNECT_FORM_FIELD_KINDS,
+  PROVIDER_MANIFEST_CAPABILITIES,
+  type ConnectFormVisibleWhen,
+  type JsonPrimitive,
+  type ProviderConfigSchema,
+  type ProviderCredentialSlotDeclaration,
+  type ProviderManifestCapability,
+} from "@spiritagent/provider";
+
+import { localizeExtensionText } from "../localization.js";
+import {
+  composeExtensionId,
+  SUPPORTED_HOST_EXTENSION_ACTIVATION_EVENTS,
+  SUPPORTED_HOST_EXTENSION_AUTHORIZATION_SCOPES,
+  SUPPORTED_HOST_EXTENSION_CLI_UI_SLOTS,
+  SUPPORTED_HOST_EXTENSION_CLI_UI_TOKEN_ROLES,
+  SUPPORTED_HOST_EXTENSION_CLI_UI_VARIANTS,
+  SUPPORTED_HOST_EXTENSION_DESKTOP_TAB_SCOPES,
+  SUPPORTED_HOST_EXTENSION_DESKTOP_VIEW_CHROMES,
+  SUPPORTED_HOST_EXTENSION_REQUESTED_CAPABILITIES,
+  SUPPORTED_HOST_EXTENSION_SETTING_TYPES,
+  type HostExtensionActivationEventName,
+  type HostExtensionAuthorizationDefinition,
+  type HostExtensionAutomationTriggerDefinition,
+  type HostExtensionCliContributionSet,
+  type HostExtensionCliUiHookDefinition,
+  type HostExtensionCliUiHookTokens,
+  type HostExtensionConnectForm,
+  type HostExtensionConnectFormField,
+  type HostExtensionConnectFormSelectOption,
+  type HostExtensionContributionSet,
+  type HostExtensionDesktopContributionSet,
+  type HostExtensionDesktopCssDefinition,
+  type HostExtensionDesktopLinkHandlerDefinition,
+  type HostExtensionDesktopSettingsPageDefinition,
+  type HostExtensionDesktopTabDefinition,
+  type HostExtensionDesktopTabIcon,
+  type HostExtensionDesktopViewDefinition,
+  type HostExtensionJsonSchema,
+  type HostExtensionManifest,
+  type HostExtensionProviderContribution,
+  type HostExtensionRequestedCapability,
+  type HostExtensionSettingDefaultValue,
+  type HostExtensionSettingDefinition,
+  type HostExtensionSettingOption,
+  type HostExtensionSettingType,
+} from "./types.js";
+
+const EXTENSION_FIELD_KEY_PATTERN = /^[a-z0-9]+(?:[._-][a-z0-9]+)*$/u;
+const EXTENSION_SECRET_SLOT_KEY_PATTERN = /^[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*$/u;
+const LINK_HANDLER_SCHEME_WILDCARDS = new Set(["http://*", "https://*"]);
+
+interface HostExtensionManifestParseOptions {
+  locale?: string;
+  readRelativeTextFile?: (relativePath: string, fieldName: string) => Promise<string>;
+  listRelativeChildDirectories?: (relativePath: string) => Promise<string[]>;
+}
+
+type ExtensionLocalizedField = (value: unknown, fieldName: string) => string;
+
+export function normalizeArchivePath(filePath: string): string {
+  return filePath.replace(/\\/gu, "/").replace(/^\.\//u, "");
+}
+
+export function assertSafeRelativePath(filePath: string, label: string): void {
+  const normalized = normalizeArchivePath(filePath);
+  if (!normalized || normalized.startsWith("/") || /^[A-Za-z]:/u.test(normalized)) {
+    throw new Error(`Extension ${label} must be a relative path.`);
+  }
+
+  const segments = normalized.split("/");
+  if (segments.some((segment) => !segment || segment === "." || segment === "..")) {
+    throw new Error(`Extension ${label} contains an illegal path segment.`);
+  }
+}
+
+export async function readPreparedExtensionManifestDirectory(
+  preparedDirectoryPath: string,
+): Promise<HostExtensionManifest> {
+  const dumpPath = path.join(preparedDirectoryPath, SPIRIT_DIR_NAME, EXTENSION_DUMP_FILE_NAME);
+  if (!existsSync(dumpPath)) {
+    throw new Error(
+      `The prepared extension directory is missing ${SPIRIT_DIR_NAME}/${EXTENSION_DUMP_FILE_NAME}.`,
+    );
+  }
+  return readInstalledExtensionDump(dumpPath, preparedDirectoryPath);
+}
+
+export async function readInstalledExtensionDump(
+  dumpPath: string,
+  directoryPath: string,
+  locale?: string,
+): Promise<HostExtensionManifest> {
+  const raw = await readFile(dumpPath, "utf8");
+  const dump = parseExtensionDumpText(raw);
+  return buildHostExtensionManifestFromDump(dump, directoryPath, { locale });
+}
+
+export async function readInstalledExtensionSecretState(
+  dumpPath: string,
+): Promise<{ id: string; secretSlots: string[] }> {
+  const parsed: unknown = JSON.parse(await readFile(dumpPath, "utf8"));
+  if (!isRecord(parsed)) {
+    throw new Error(`The installed extension dump must be an object: ${dumpPath}`);
+  }
+  const sourceId = stringField(parsed.sourceId, "extension.json.sourceId");
+  const name = stringField(parsed.name, "extension.json.name");
+  return {
+    id: composeExtensionId(sourceId, name),
+    secretSlots: optionalSecretSlotsField(
+      isRecord(parsed.manifest) ? parsed.manifest.secretSlots : undefined,
+      "extension.json.manifest.secretSlots",
+    ),
+  };
+}
+
+/**
+ * Deep-parse a validated extension dump into a runtime manifest, resolving
+ * declared contribution files and the pure-npm package.json `main` under
+ * `directoryPath` (the install dir, or a registry content dir for catalog
+ * display of not-yet-installed entries).
+ */
+export async function buildHostExtensionManifestFromDump(
+  dump: MarketplaceExtensionDump,
+  directoryPath?: string,
+  options: { locale?: string | undefined } = {},
+): Promise<HostExtensionManifest> {
+  const manifest = await parseExtensionManifestFields(
+    dump,
+    options.locale,
+    directoryPath
+      ? {
+          readRelativeTextFile: async (relativePath, fieldName) => {
+            const targetPath = path.join(
+              directoryPath,
+              ...normalizeArchivePath(relativePath).split("/"),
+            );
+            try {
+              return await readFile(targetPath, "utf8");
+            } catch {
+              throw new Error(
+                `The file referenced by extension ${fieldName} does not exist: ${relativePath}`,
+              );
+            }
+          },
+          listRelativeChildDirectories: async (relativePath) => {
+            const targetPath = path.join(
+              directoryPath,
+              ...normalizeArchivePath(relativePath).split("/"),
+            );
+            try {
+              const entries = await readdir(targetPath, { withFileTypes: true });
+              return entries
+                .filter((entry) => entry.isDirectory())
+                .map((entry) => entry.name)
+                .sort((left, right) => left.localeCompare(right));
+            } catch (error) {
+              const code = (error as NodeJS.ErrnoException).code;
+              if (code === "ENOENT" || code === "ENOTDIR") {
+                return [];
+              }
+              throw error;
+            }
+          },
+        }
+      : {},
+  );
+
+  // package.json is pure npm; only its `main` module entry is read here.
+  const main = directoryPath
+    ? await readPackageJsonMain(path.join(directoryPath, "package.json"))
+    : undefined;
+  return main ? { ...manifest, main } : manifest;
+}
+
+async function readPackageJsonMain(packageJsonPath: string): Promise<string | undefined> {
+  let raw: string;
+  try {
+    raw = await readFile(packageJsonPath, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return undefined;
+    }
+    throw error;
+  }
+  const parsed: unknown = JSON.parse(raw);
+  if (!isRecord(parsed)) {
+    return undefined;
+  }
+  const main = parsed.main;
+  if (typeof main !== "string" || !main.trim()) {
+    return undefined;
+  }
+  const trimmed = main.trim();
+  assertSafeRelativePath(trimmed, "main");
+  return trimmed;
+}
+
+/** Deep-parse the declaration fields of a validated extension dump. */
+async function parseExtensionManifestFields(
+  dump: MarketplaceExtensionDump,
+  locale: string | undefined,
+  options: HostExtensionManifestParseOptions = {},
+): Promise<HostExtensionManifest> {
+  const text = (value: unknown, fieldName: string): string =>
+    localizeExtensionText(dump, parseLocalizableText(value, fieldName), locale);
+  const activationEvents = optionalActivationEventsField(
+    dump.manifest.activationEvents,
+    "manifest.activationEvents",
+  );
+  const requestedCapabilities = optionalRequestedCapabilitiesField(
+    dump.manifest.requestedCapabilities,
+    "manifest.requestedCapabilities",
+  );
+  const contributes = await optionalContributionSetField(
+    dump.manifest.contributes,
+    options,
+    "manifest.contributes",
+    text,
+  );
+  const settingsSchema = optionalSettingsSchemaField(
+    dump.manifest.settingsSchema,
+    "manifest.settingsSchema",
+    text,
+  );
+  const secretSlots = optionalSecretSlotsField(dump.manifest.secretSlots, "manifest.secretSlots");
+  const supportedHosts = parseSupportedHosts(
+    dump.manifest.supportedHosts,
+    "manifest.supportedHosts",
+  );
+  const requiresExtensionSecretStorage = (contributes?.authorizations ?? []).some(
+    (auth) => (auth.scope ?? "extension") !== "provider-instance" || auth.secretSlots.length > 0,
+  );
+  if (requiresExtensionSecretStorage && !requestedCapabilities.includes("secret-storage")) {
+    throw new Error("Authorization contributions require the secret-storage capability.");
+  }
+  if (
+    (contributes?.automationTriggers?.length ?? 0) > 0 &&
+    !requestedCapabilities.includes("automation-triggers")
+  ) {
+    throw new Error("Automation trigger contributions require the automation-triggers capability.");
+  }
+  const hasProviderContribution = (contributes?.providers?.length ?? 0) > 0;
+  const hasProviderCapability = requestedCapabilities.includes("provider");
+  if (hasProviderContribution && !hasProviderCapability) {
+    throw new Error("Provider contributions require the provider capability.");
+  }
+  if (hasProviderCapability && !hasProviderContribution) {
+    throw new Error("The provider capability requires contributes.providers.");
+  }
+  if (
+    (hasProviderContribution || hasProviderCapability) &&
+    activationEvents.includes("onStartup")
+  ) {
+    throw new Error('Provider extensions must not declare "onStartup" in activationEvents.');
+  }
+  for (const authorization of contributes?.authorizations ?? []) {
+    for (const key of authorization.secretSlots) {
+      if (!secretSlots.includes(key)) {
+        throw new Error(
+          `Authorization ${authorization.id} references an undeclared secret slot: ${key}`,
+        );
+      }
+    }
+  }
+
+  for (const tab of contributes?.ui?.tabs ?? []) {
+    if (
+      tab.authorization &&
+      !contributes?.authorizations?.some((item) => item.id === tab.authorization)
+    )
+      throw new Error(`Tab ${tab.id} references an undeclared authorization.`);
+  }
+  for (const trigger of contributes?.automationTriggers ?? []) {
+    if (
+      trigger.authorization &&
+      !contributes?.authorizations?.some((entry) => entry.id === trigger.authorization)
+    ) {
+      throw new Error(
+        `Automation trigger ${trigger.id} references an unknown authorization: ${trigger.authorization}`,
+      );
+    }
+  }
+  for (const provider of contributes?.providers ?? []) {
+    if (provider.setupView) {
+      if (!provider.connectForm) {
+        throw new Error(`Provider ${provider.id} setupView requires connectForm to be declared.`);
+      }
+      if (!contributes?.ui?.views?.some((view) => view.id === provider.setupView)) {
+        throw new Error(
+          `Provider ${provider.id} setupView references an undeclared view: ${provider.setupView}`,
+        );
+      }
+    }
+    if (provider.authorization) {
+      const auth = contributes?.authorizations?.find(
+        (entry) => entry.id === provider.authorization,
+      );
+      if (!auth) {
+        throw new Error(
+          `Provider ${provider.id} references an undeclared authorization: ${provider.authorization}`,
+        );
+      }
+      if ((auth.scope ?? "extension") !== "provider-instance") {
+        throw new Error(
+          `Provider ${provider.id} authorization "${provider.authorization}" must declare scope "provider-instance".`,
+        );
+      }
+    }
+  }
+
+  // The declared-file check runs whenever the caller can read package files
+  // (install, ZIP import, local catalog display); remote catalog entries
+  // without local files are display-only and skip it.
+  if (options.readRelativeTextFile) {
+    await assertDeclaredInstructionContributionFiles(contributes, options, secretSlots);
+  }
+
+  return {
+    schemaVersion: dump.schemaVersion,
+    id: composeExtensionId(dump.sourceId, dump.name),
+    sourceId: dump.sourceId,
+    name: dump.name,
+    displayName: text(dump.displayName, "extension.json.displayName"),
+    ...(dump.icon ? { icon: dump.icon } : {}),
+    version: dump.version,
+    description: text(dump.description, "extension.json.description"),
+    ...(dump.author ? { author: dump.author } : {}),
+    ...(dump.category ? { category: dump.category } : {}),
+    ...(dump.keywords?.length
+      ? {
+          keywords: dump.keywords.map((entry, index) =>
+            text(entry, `extension.json.keywords[${index}]`),
+          ),
+        }
+      : {}),
+    ...(dump.homepage ? { homepage: dump.homepage } : {}),
+    supportedHosts,
+    ...(activationEvents.length > 0 ? { activationEvents } : {}),
+    ...(requestedCapabilities.length > 0 ? { requestedCapabilities } : {}),
+    ...(contributes ? { contributes } : {}),
+    ...(settingsSchema.length > 0 ? { settingsSchema } : {}),
+    ...(secretSlots.length > 0 ? { secretSlots } : {}),
+  };
+}
+
+function optionalActivationEventsField(
+  value: unknown,
+  fieldName: string,
+): HostExtensionActivationEventName[] {
+  if (value === undefined) {
+    return [];
+  }
+  if (!Array.isArray(value)) {
+    throw new Error(`Extension field ${fieldName} must be an array of strings.`);
+  }
+
+  const result: HostExtensionActivationEventName[] = [];
+  for (const entry of value) {
+    if (typeof entry !== "string") {
+      throw new Error(`Extension field ${fieldName} must be an array of strings.`);
+    }
+    const normalized = entry.trim() as HostExtensionActivationEventName;
+    if (!SUPPORTED_HOST_EXTENSION_ACTIVATION_EVENTS.includes(normalized)) {
+      throw new Error(`Extension field ${fieldName} has an invalid value: ${entry}`);
+    }
+    if (!result.includes(normalized)) {
+      result.push(normalized);
+    }
+  }
+
+  return result;
+}
+
+function optionalRequestedCapabilitiesField(
+  value: unknown,
+  fieldName: string,
+): HostExtensionRequestedCapability[] {
+  if (value === undefined) {
+    return [];
+  }
+  if (!Array.isArray(value)) {
+    throw new Error(`Extension field ${fieldName} must be an array of strings.`);
+  }
+
+  const result: HostExtensionRequestedCapability[] = [];
+  for (const entry of value) {
+    if (typeof entry !== "string") {
+      throw new Error(`Extension field ${fieldName} must be an array of strings.`);
+    }
+    const normalized = entry.trim() as HostExtensionRequestedCapability;
+    if (!SUPPORTED_HOST_EXTENSION_REQUESTED_CAPABILITIES.includes(normalized)) {
+      throw new Error(`Extension field ${fieldName} has an invalid value: ${entry}`);
+    }
+    if (!result.includes(normalized)) {
+      result.push(normalized);
+    }
+  }
+
+  return result;
+}
+
+async function optionalContributionSetField(
+  value: unknown,
+  options: HostExtensionManifestParseOptions,
+  fieldPrefix: string,
+  text: ExtensionLocalizedField,
+): Promise<HostExtensionContributionSet | undefined> {
+  if (value === undefined) {
+    return undefined;
+  }
+  if (!isRecord(value)) {
+    throw new Error(`Extension field ${fieldPrefix} must be an object.`);
+  }
+
+  const authorizations = optionalAuthorizationsField(
+    value.authorizations,
+    `${fieldPrefix}.authorizations`,
+    text,
+  );
+  const automationTriggers = optionalAutomationTriggersField(
+    value.automationTriggers,
+    `${fieldPrefix}.automationTriggers`,
+    text,
+  );
+  const ui = optionalDesktopContributionSetField(value.ui, `${fieldPrefix}.ui`, text);
+  const cli = await optionalCliContributionSetField(value.cli, options, `${fieldPrefix}.cli`);
+  const providers = optionalProvidersField(value.providers, `${fieldPrefix}.providers`, text);
+  const mcp =
+    value.mcp === undefined
+      ? []
+      : parseMcpContributionPresentations(value.mcp, `${fieldPrefix}.mcp`, text);
+  const hooks =
+    value.hooks === undefined
+      ? []
+      : parseHookContributionPresentations(value.hooks, `${fieldPrefix}.hooks`, text);
+  const skills =
+    value.skills === undefined
+      ? []
+      : parseSkillContributionPresentations(value.skills, `${fieldPrefix}.skills`, text);
+  const rules =
+    value.rules === undefined
+      ? undefined
+      : parseRuleContributionPresentation(value.rules, `${fieldPrefix}.rules`, text);
+  if (
+    authorizations.length === 0 &&
+    automationTriggers.length === 0 &&
+    !ui &&
+    !cli &&
+    providers.length === 0 &&
+    mcp.length === 0 &&
+    hooks.length === 0 &&
+    skills.length === 0 &&
+    !rules
+  ) {
+    return undefined;
+  }
+
+  return {
+    ...(authorizations.length > 0 ? { authorizations } : {}),
+    ...(automationTriggers.length > 0 ? { automationTriggers } : {}),
+    ...(ui ? { ui } : {}),
+    ...(cli ? { cli } : {}),
+    ...(providers.length > 0 ? { providers } : {}),
+    ...(mcp.length > 0 ? { mcp } : {}),
+    ...(hooks.length > 0 ? { hooks } : {}),
+    ...(skills.length > 0 ? { skills } : {}),
+    ...(rules ? { rules } : {}),
+  };
+}
+
+function optionalAutomationTriggersField(
+  value: unknown,
+  fieldPrefix: string,
+  text: ExtensionLocalizedField,
+): HostExtensionAutomationTriggerDefinition[] {
+  if (value === undefined) {
+    return [];
+  }
+  if (!Array.isArray(value)) {
+    throw new Error(`Extension field ${fieldPrefix} must be an array.`);
+  }
+  const triggers = value.map((entry, index) => {
+    const field = `${fieldPrefix}[${index}]`;
+    if (!isRecord(entry)) {
+      throw new Error(`Extension field ${field} must be an object.`);
+    }
+    const id = stringField(entry.id, `${field}.id`);
+    if (!EXTENSION_FIELD_KEY_PATTERN.test(id)) {
+      throw new Error(`Extension field ${field}.id is invalid.`);
+    }
+    const configuration = entry.configuration;
+    if (configuration !== undefined && configuration !== "menu") {
+      throw new Error(`Extension field ${field}.configuration must be "menu" when present.`);
+    }
+    const inputSchema = schemaField(entry.inputSchema, `${field}.inputSchema`) as JsonObject;
+    if (inputSchema.type !== "object") {
+      throw new Error(`Extension field ${field}.inputSchema.type must be "object".`);
+    }
+    assertNoSchemaReferences(inputSchema, `${field}.inputSchema`);
+    return {
+      id,
+      name: text(entry.name, `${field}.name`),
+      description: text(entry.description, `${field}.description`),
+      icon: parseDesktopTabIcon(entry.icon, `${field}.icon`),
+      ...(configuration === "menu" ? { configuration: "menu" as const } : {}),
+      inputSchema,
+      ...(entry.authorization === undefined
+        ? {}
+        : { authorization: stringField(entry.authorization, `${field}.authorization`) }),
+    };
+  });
+  if (new Set(triggers.map((entry) => entry.id)).size !== triggers.length) {
+    throw new Error(`Extension field ${fieldPrefix} must not contain duplicate ids.`);
+  }
+  return triggers;
+}
+
+function assertNoSchemaReferences(value: unknown, fieldName: string): void {
+  if (Array.isArray(value)) {
+    for (const [index, entry] of value.entries()) {
+      assertNoSchemaReferences(entry, `${fieldName}[${index}]`);
+    }
+    return;
+  }
+  if (!isRecord(value)) {
+    return;
+  }
+  for (const [key, entry] of Object.entries(value)) {
+    if (key === "$ref") {
+      throw new Error(`Extension field ${fieldName} must be self-contained and cannot use $ref.`);
+    }
+    assertNoSchemaReferences(entry, `${fieldName}.${key}`);
+  }
+}
+
+function optionalAuthorizationsField(
+  value: unknown,
+  fieldPrefix: string,
+  text: ExtensionLocalizedField,
+): HostExtensionAuthorizationDefinition[] {
+  if (value === undefined) {
+    return [];
+  }
+  if (!Array.isArray(value)) {
+    throw new Error(`Extension field ${fieldPrefix} must be an array.`);
+  }
+  const authorizations = value.map((entry, index) => {
+    const field = `${fieldPrefix}[${index}]`;
+    if (!isRecord(entry)) {
+      throw new Error(`Extension field ${field} must be an object.`);
+    }
+    const id = stringField(entry.id, `${field}.id`);
+    const action = stringField(entry.action, `${field}.action`);
+    if (!EXTENSION_FIELD_KEY_PATTERN.test(id) || !EXTENSION_FIELD_KEY_PATTERN.test(action)) {
+      throw new Error(`Extension field ${field} has an invalid id or action.`);
+    }
+    const scope = optionalEnumField(
+      entry.scope,
+      `${field}.scope`,
+      SUPPORTED_HOST_EXTENSION_AUTHORIZATION_SCOPES,
+    );
+    const secretSlots = optionalSecretSlotsField(entry.secretSlots, `${field}.secretSlots`);
+    if (scope !== "provider-instance" && secretSlots.length === 0) {
+      throw new Error(`Extension field ${field}.secretSlots must not be empty.`);
+    }
+    return {
+      id,
+      displayName: text(entry.displayName, `${field}.displayName`),
+      action,
+      secretSlots,
+      ...(scope ? { scope } : {}),
+    };
+  });
+  if (new Set(authorizations.map((entry) => entry.id)).size !== authorizations.length) {
+    throw new Error(`Extension field ${fieldPrefix} must not contain duplicate ids.`);
+  }
+  return authorizations;
+}
+
+function optionalProvidersField(
+  value: unknown,
+  fieldPrefix: string,
+  text: ExtensionLocalizedField,
+): HostExtensionProviderContribution[] {
+  if (value === undefined || value === null) {
+    return [];
+  }
+  if (!Array.isArray(value)) {
+    throw new Error(`Extension field ${fieldPrefix} must be an array.`);
+  }
+  const providers = value.map((entry, index) =>
+    parseProviderContribution(entry, `${fieldPrefix}[${index}]`, text),
+  );
+  if (new Set(providers.map((entry) => entry.id)).size !== providers.length) {
+    throw new Error(`Extension field ${fieldPrefix} must not contain duplicate ids.`);
+  }
+  return providers;
+}
+
+function parseProviderContribution(
+  value: unknown,
+  field: string,
+  text: ExtensionLocalizedField,
+): HostExtensionProviderContribution {
+  if (!isRecord(value)) {
+    throw new Error(`Extension field ${field} must be an object.`);
+  }
+  const id = stringField(value.id, `${field}.id`);
+  if (!EXTENSION_FIELD_KEY_PATTERN.test(id)) {
+    throw new Error(`Extension field ${field}.id is invalid: ${id}`);
+  }
+  const displayName = text(value.displayName, `${field}.displayName`);
+  const icon = parseProviderFileIcon(value.icon, `${field}.icon`);
+  if (value.featured !== undefined && typeof value.featured !== "boolean") {
+    throw new Error(`Extension field ${field}.featured must be a boolean.`);
+  }
+  const featured = value.featured;
+
+  if (!Array.isArray(value.capabilities) || value.capabilities.length === 0) {
+    throw new Error(`Extension field ${field}.capabilities must be a non-empty array.`);
+  }
+  const capabilities: ProviderManifestCapability[] = [];
+  for (const [capIndex, rawCap] of value.capabilities.entries()) {
+    const cap = enumField(
+      rawCap,
+      `${field}.capabilities[${capIndex}]`,
+      PROVIDER_MANIFEST_CAPABILITIES,
+    );
+    if (!capabilities.includes(cap)) {
+      capabilities.push(cap);
+    }
+  }
+
+  if (!isRecord(value.models)) {
+    throw new Error(`Extension field ${field}.models must be an object.`);
+  }
+  if (typeof value.models.catalog !== "boolean") {
+    throw new Error(`Extension field ${field}.models.catalog must be a boolean.`);
+  }
+  if (typeof value.models.manual !== "boolean") {
+    throw new Error(`Extension field ${field}.models.manual must be a boolean.`);
+  }
+  const models = { catalog: value.models.catalog, manual: value.models.manual };
+
+  const credentialSlots = parseProviderCredentialSlots(
+    value.credentialSlots,
+    `${field}.credentialSlots`,
+  );
+
+  let configSchema: ProviderConfigSchema | undefined;
+  if (value.configSchema !== undefined) {
+    const rawSchema = schemaField(value.configSchema, `${field}.configSchema`);
+    if (rawSchema.type !== "object") {
+      throw new Error(`Extension field ${field}.configSchema.type must be "object".`);
+    }
+    assertNoSchemaReferences(rawSchema, `${field}.configSchema`);
+    configSchema = rawSchema as unknown as ProviderConfigSchema;
+  }
+
+  const connectForm = parseProviderConnectForm(value.connectForm, `${field}.connectForm`, text);
+  const authorization = optionalStringField(value.authorization);
+  const setupView = optionalStringField(value.setupView);
+  const catalogTtl = parseCatalogTtlField(value.catalogTtl, `${field}.catalogTtl`);
+
+  return {
+    id,
+    displayName,
+    icon,
+    ...(featured !== undefined ? { featured } : {}),
+    capabilities,
+    models,
+    credentialSlots,
+    ...(configSchema ? { configSchema } : {}),
+    connectForm,
+    ...(authorization ? { authorization } : {}),
+    ...(setupView ? { setupView } : {}),
+    ...(catalogTtl !== undefined ? { catalogTtl } : {}),
+  };
+}
+
+function parseCatalogTtlField(value: unknown, field: string): string | number | undefined {
+  if (value === undefined || value === null) {
+    return undefined;
+  }
+  if (typeof value === "number") {
+    return optionalPositiveNumberField(value, field);
+  }
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    const match = /^(\d+(?:\.\d+)?)\s*(ms|s|m|h|d)$/iu.exec(trimmed);
+    if (match && Number(match[1]) > 0) {
+      return trimmed;
+    }
+    throw new Error(
+      `Extension field ${field} must be a positive duration string (e.g. "24h") or number.`,
+    );
+  }
+  throw new Error(
+    `Extension field ${field} must be a positive duration string (e.g. "24h") or number.`,
+  );
+}
+
+function parseProviderFileIcon(
+  value: unknown,
+  fieldPrefix: string,
+): { type: "file"; path: string; monochrome?: boolean } {
+  const icon = parseDesktopTabIcon(value, fieldPrefix);
+  if (icon.type !== "file") {
+    throw new Error(`Extension field ${fieldPrefix}.type must be "file".`);
+  }
+  return icon;
+}
+
+function parseProviderCredentialSlots(
+  value: unknown,
+  fieldPrefix: string,
+): ProviderCredentialSlotDeclaration[] {
+  if (value === undefined) {
+    return [];
+  }
+  if (!Array.isArray(value)) {
+    throw new Error(`Extension field ${fieldPrefix} must be an array.`);
+  }
+  const slots = value.map((entry, index) => {
+    const field = `${fieldPrefix}[${index}]`;
+    if (!isRecord(entry)) {
+      throw new Error(`Extension field ${field} must be an object.`);
+    }
+    const key = stringField(entry.key, `${field}.key`);
+    if (!EXTENSION_SECRET_SLOT_KEY_PATTERN.test(key)) {
+      throw new Error(`Invalid provider credential slot key: ${key}`);
+    }
+    const envHint = optionalStringField(entry.envHint);
+    if (entry.required !== undefined && typeof entry.required !== "boolean") {
+      throw new Error(`Extension field ${field}.required must be a boolean.`);
+    }
+    return {
+      key,
+      ...(envHint ? { envHint } : {}),
+      ...(entry.required !== undefined ? { required: entry.required } : {}),
+    };
+  });
+  if (new Set(slots.map((slot) => slot.key)).size !== slots.length) {
+    throw new Error(`Extension field ${fieldPrefix} must not contain duplicate slot keys.`);
+  }
+  return slots;
+}
+
+function isJsonPrimitive(value: unknown): value is JsonPrimitive {
+  return (
+    value === null ||
+    typeof value === "string" ||
+    typeof value === "boolean" ||
+    (typeof value === "number" && Number.isFinite(value))
+  );
+}
+
+function parseProviderConnectForm(
+  value: unknown,
+  fieldPrefix: string,
+  text: ExtensionLocalizedField,
+): HostExtensionConnectForm {
+  if (!isRecord(value) || !Array.isArray(value.fields)) {
+    throw new Error(`Extension field ${fieldPrefix} must be an object with a fields array.`);
+  }
+  const fields: HostExtensionConnectFormField[] = value.fields.map((entry, index) => {
+    const field = `${fieldPrefix}.fields[${index}]`;
+    if (!isRecord(entry)) {
+      throw new Error(`Extension field ${field} must be an object.`);
+    }
+    const key = stringField(entry.key, `${field}.key`);
+    if (!EXTENSION_SECRET_SLOT_KEY_PATTERN.test(key)) {
+      throw new Error(`Invalid connectForm field key: ${key}`);
+    }
+    const kind = enumField(entry.kind, `${field}.kind`, CONNECT_FORM_FIELD_KINDS);
+    const target = enumField(entry.target, `${field}.target`, ["config", "credential"] as const);
+    const label = text(entry.label, `${field}.label`);
+    const description =
+      entry.description === undefined ? undefined : text(entry.description, `${field}.description`);
+    const placeholder =
+      entry.placeholder === undefined ? undefined : text(entry.placeholder, `${field}.placeholder`);
+    if (entry.required !== undefined && typeof entry.required !== "boolean") {
+      throw new Error(`Extension field ${field}.required must be a boolean.`);
+    }
+    if (entry.default !== undefined && !isJsonPrimitive(entry.default)) {
+      throw new Error(`Extension field ${field}.default must be a JSON primitive.`);
+    }
+    let options: HostExtensionConnectFormSelectOption[] | undefined;
+    if (entry.options !== undefined) {
+      if (!Array.isArray(entry.options)) {
+        throw new Error(`Extension field ${field}.options must be an array.`);
+      }
+      options = entry.options.map((opt, optIndex) => {
+        const optField = `${field}.options[${optIndex}]`;
+        if (!isRecord(opt)) {
+          throw new Error(`Extension field ${optField} must be an object.`);
+        }
+        return {
+          value: stringField(opt.value, `${optField}.value`),
+          label: text(opt.label, `${optField}.label`),
+          ...(opt.description === undefined
+            ? {}
+            : { description: text(opt.description, `${optField}.description`) }),
+        };
+      });
+    }
+    const helpUrl = optionalStringField(entry.helpUrl);
+    const envHint = optionalStringField(entry.envHint);
+    let visibleWhen: ConnectFormVisibleWhen | undefined;
+    if (entry.visibleWhen !== undefined) {
+      if (!isRecord(entry.visibleWhen)) {
+        throw new Error(`Extension field ${field}.visibleWhen must be an object.`);
+      }
+      const refField = stringField(entry.visibleWhen.field, `${field}.visibleWhen.field`);
+      if (entry.visibleWhen.equals !== undefined && !isJsonPrimitive(entry.visibleWhen.equals)) {
+        throw new Error(`Extension field ${field}.visibleWhen.equals must be a JSON primitive.`);
+      }
+      if (
+        entry.visibleWhen.in !== undefined &&
+        (!Array.isArray(entry.visibleWhen.in) || !entry.visibleWhen.in.every(isJsonPrimitive))
+      ) {
+        throw new Error(
+          `Extension field ${field}.visibleWhen.in must be an array of JSON primitives.`,
+        );
+      }
+      visibleWhen = {
+        field: refField,
+        ...(entry.visibleWhen.equals !== undefined ? { equals: entry.visibleWhen.equals } : {}),
+        ...(entry.visibleWhen.in !== undefined
+          ? { in: entry.visibleWhen.in as JsonPrimitive[] }
+          : {}),
+      };
+    }
+    return {
+      key,
+      kind,
+      target,
+      label,
+      ...(description ? { description } : {}),
+      ...(placeholder ? { placeholder } : {}),
+      ...(entry.required !== undefined ? { required: entry.required } : {}),
+      ...(entry.default !== undefined ? { default: entry.default } : {}),
+      ...(options ? { options } : {}),
+      ...(helpUrl ? { helpUrl } : {}),
+      ...(visibleWhen ? { visibleWhen } : {}),
+      ...(envHint ? { envHint } : {}),
+    };
+  });
+  return { fields };
+}
+
+function optionalDesktopContributionSetField(
+  value: unknown,
+  fieldPrefix: string,
+  text: ExtensionLocalizedField,
+): HostExtensionDesktopContributionSet | undefined {
+  if (!isRecord(value)) {
+    return undefined;
+  }
+
+  const css = optionalDesktopCssDefinitionsField(value.css, `${fieldPrefix}.css`);
+  const settingsPage = optionalDesktopSettingsPageDefinitionField(
+    value.settingsPage,
+    `${fieldPrefix}.settingsPage`,
+    text,
+  );
+  const views = optionalDesktopViewDefinitionsField(value.views, `${fieldPrefix}.views`, text);
+  const tabs = optionalDesktopTabDefinitionsField(value.tabs, `${fieldPrefix}.tabs`, text);
+  const linkHandlers: HostExtensionDesktopLinkHandlerDefinition[] = Array.isArray(
+    value.linkHandlers,
+  )
+    ? value.linkHandlers.map((entry, index) => {
+        if (!isRecord(entry)) throw new Error("Invalid Desktop link handler.");
+        const id = stringField(entry.id, `${fieldPrefix}.linkHandlers[${index}].id`);
+        const tab = stringField(entry.tab, `${fieldPrefix}.linkHandlers[${index}].tab`);
+        if (!EXTENSION_FIELD_KEY_PATTERN.test(id) || !tabs.some((item) => item.id === tab))
+          throw new Error("Link handlers require a valid id and declared tab.");
+        if (!Array.isArray(entry.origins) || entry.origins.length === 0)
+          throw new Error("Link handlers require URL origins.");
+        const origins = entry.origins.map((originValue) => {
+          if (typeof originValue !== "string") throw new Error("Invalid link origin.");
+          if (LINK_HANDLER_SCHEME_WILDCARDS.has(originValue)) return originValue;
+          const url = new URL(originValue);
+          if (!["http:", "https:"].includes(url.protocol) || url.origin !== originValue)
+            throw new Error(
+              "Link origins must be exact HTTP(S) origins or http://* / https://* wildcards.",
+            );
+          return originValue;
+        });
+        return { id, tab, origins };
+      })
+    : [];
+  if (new Set(linkHandlers.map((item) => item.id)).size !== linkHandlers.length)
+    throw new Error("Duplicate link handler id.");
+  if (
+    css.length === 0 &&
+    !settingsPage &&
+    views.length === 0 &&
+    tabs.length === 0 &&
+    linkHandlers.length === 0
+  ) {
+    return undefined;
+  }
+
+  return {
+    ...(css.length > 0 ? { css } : {}),
+    ...(settingsPage ? { settingsPage } : {}),
+    ...(views.length > 0 ? { views } : {}),
+    ...(tabs.length > 0 ? { tabs } : {}),
+    ...(linkHandlers.length > 0 ? { linkHandlers } : {}),
+  };
+}
+
+function optionalDesktopCssDefinitionsField(
+  value: unknown,
+  fieldPrefix: string,
+): HostExtensionDesktopCssDefinition[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+
+  return value.map((entry, index) => parseDesktopCssDefinition(entry, index, fieldPrefix));
+}
+
+function optionalDesktopViewDefinitionsField(
+  value: unknown,
+  fieldPrefix: string,
+  text: ExtensionLocalizedField,
+): HostExtensionDesktopViewDefinition[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+
+  const views = value.map((entry, index) =>
+    parseDesktopViewDefinition(entry, index, fieldPrefix, text),
+  );
+  const seen = new Set<string>();
+  for (const view of views) {
+    if (seen.has(view.id)) {
+      throw new Error(`Extension field ${fieldPrefix} has a duplicate view id: ${view.id}`);
+    }
+    seen.add(view.id);
+  }
+  return views;
+}
+
+async function optionalCliContributionSetField(
+  value: unknown,
+  options: HostExtensionManifestParseOptions,
+  fieldPrefix: string,
+): Promise<HostExtensionCliContributionSet | undefined> {
+  if (!isRecord(value)) {
+    return undefined;
+  }
+
+  const hooks = await optionalCliUiHookDefinitionsField(
+    value.hooks,
+    options,
+    `${fieldPrefix}.hooks`,
+  );
+  if (hooks.length === 0) {
+    return undefined;
+  }
+
+  return { hooks };
+}
+
+async function optionalCliUiHookDefinitionsField(
+  value: unknown,
+  options: HostExtensionManifestParseOptions,
+  fieldPrefix: string,
+): Promise<HostExtensionCliUiHookDefinition[]> {
+  if (value === undefined || value === null) {
+    return [];
+  }
+
+  if (!isRecord(value)) {
+    throw new Error(
+      `Extension field ${fieldPrefix} must be an object that references an external resource file via path.`,
+    );
+  }
+
+  const hooksPath = stringField(value.path, `${fieldPrefix}.path`);
+  assertSafeRelativePath(hooksPath, `${fieldPrefix}.path`);
+  const readRelativeTextFile = options.readRelativeTextFile;
+  if (!readRelativeTextFile) {
+    throw new Error(`The current context cannot read extension ${fieldPrefix}.path: ${hooksPath}`);
+  }
+
+  const raw = await readRelativeTextFile(hooksPath, `${fieldPrefix}.path`);
+  return parseCliUiHookDocument(raw, hooksPath);
+}
+
+function parseCliUiHookDocument(
+  raw: string,
+  resourcePath: string,
+): HostExtensionCliUiHookDefinition[] {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error(`The extension CLI hooks resource is not valid JSON: ${resourcePath}`);
+  }
+
+  if (!isRecord(parsed) || !Array.isArray(parsed.hooks)) {
+    throw new Error(
+      `The extension CLI hooks resource must be an object of the form { "hooks": [...] }: ${resourcePath}`,
+    );
+  }
+
+  return parsed.hooks.map((entry, index) =>
+    parseCliUiHookDefinition(entry, index, `CLI hooks resource ${resourcePath}.hooks`),
+  );
+}
+
+function parseCliUiHookDefinition(
+  value: unknown,
+  index: number,
+  fieldPrefix = "contributes.cli.hooks",
+): HostExtensionCliUiHookDefinition {
+  if (!isRecord(value)) {
+    throw new Error(`Extension field ${fieldPrefix}[${index}] must be an object.`);
+  }
+
+  const slot = enumField(
+    value.slot,
+    `${fieldPrefix}[${index}].slot`,
+    SUPPORTED_HOST_EXTENSION_CLI_UI_SLOTS,
+  );
+  const variant = optionalEnumField(
+    value.variant,
+    `${fieldPrefix}[${index}].variant`,
+    SUPPORTED_HOST_EXTENSION_CLI_UI_VARIANTS,
+  );
+  const tokens = optionalCliUiHookTokensField(value.tokens, `${fieldPrefix}[${index}].tokens`);
+  const prefix = optionalStringField(value.prefix);
+  const suffix = optionalStringField(value.suffix);
+
+  return {
+    slot,
+    ...(variant ? { variant } : {}),
+    ...(tokens ? { tokens } : {}),
+    ...(prefix ? { prefix } : {}),
+    ...(suffix ? { suffix } : {}),
+  };
+}
+
+function optionalCliUiHookTokensField(
+  value: unknown,
+  fieldPrefix: string,
+): HostExtensionCliUiHookTokens | undefined {
+  if (!isRecord(value)) {
+    return undefined;
+  }
+
+  const foreground = optionalEnumField(
+    value.foreground,
+    `${fieldPrefix}.foreground`,
+    SUPPORTED_HOST_EXTENSION_CLI_UI_TOKEN_ROLES,
+  );
+  const border = optionalEnumField(
+    value.border,
+    `${fieldPrefix}.border`,
+    SUPPORTED_HOST_EXTENSION_CLI_UI_TOKEN_ROLES,
+  );
+  const accent = optionalEnumField(
+    value.accent,
+    `${fieldPrefix}.accent`,
+    SUPPORTED_HOST_EXTENSION_CLI_UI_TOKEN_ROLES,
+  );
+
+  if (!foreground && !border && !accent) {
+    return undefined;
+  }
+
+  return {
+    ...(foreground ? { foreground } : {}),
+    ...(border ? { border } : {}),
+    ...(accent ? { accent } : {}),
+  };
+}
+
+function optionalDesktopTabDefinitionsField(
+  value: unknown,
+  fieldPrefix: string,
+  text: ExtensionLocalizedField,
+): HostExtensionDesktopTabDefinition[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+
+  const tabs = value.map((entry, index) =>
+    parseDesktopTabDefinition(entry, index, fieldPrefix, text),
+  );
+  const seen = new Set<string>();
+  for (const tab of tabs) {
+    if (seen.has(tab.id)) {
+      throw new Error(`Extension field ${fieldPrefix} has a duplicate tab id: ${tab.id}`);
+    }
+    seen.add(tab.id);
+  }
+  return tabs;
+}
+
+function parseDesktopTabDefinition(
+  value: unknown,
+  index: number,
+  fieldPrefix: string,
+  text: ExtensionLocalizedField,
+): HostExtensionDesktopTabDefinition {
+  if (!isRecord(value)) {
+    throw new Error(`Extension field ${fieldPrefix}[${index}] must be an object.`);
+  }
+
+  const id = stringField(value.id, `${fieldPrefix}[${index}].id`);
+  if (!EXTENSION_FIELD_KEY_PATTERN.test(id)) {
+    throw new Error(`Invalid extension tab id: ${id}`);
+  }
+  const name = text(value.name, `${fieldPrefix}[${index}].name`);
+  const authorization = optionalStringField(value.authorization);
+  const tabPath = stringField(value.path, `${fieldPrefix}[${index}].path`);
+  assertSafeRelativePath(tabPath, `${fieldPrefix}[${index}].path`);
+  if (!tabPath.toLowerCase().endsWith(".html")) {
+    throw new Error(`Extension field ${fieldPrefix}[${index}].path must be an HTML page.`);
+  }
+  const icon = parseDesktopTabIcon(value.icon, `${fieldPrefix}[${index}].icon`);
+  const defaultScope = optionalEnumField(
+    value.defaultScope,
+    `${fieldPrefix}[${index}].defaultScope`,
+    SUPPORTED_HOST_EXTENSION_DESKTOP_TAB_SCOPES,
+  );
+
+  return {
+    id,
+    name,
+    path: tabPath,
+    icon,
+    ...(defaultScope ? { defaultScope } : {}),
+    ...(authorization ? { authorization } : {}),
+  };
+}
+
+function parseDesktopTabIcon(value: unknown, fieldPrefix: string): HostExtensionDesktopTabIcon {
+  if (!isRecord(value) || typeof value.type !== "string") {
+    throw new Error(`Extension field ${fieldPrefix} must be an icon descriptor.`);
+  }
+  if (value.type === "spirit") {
+    const name = stringField(value.name, `${fieldPrefix}.name`);
+    if (!isSpiritIconName(name)) {
+      throw new Error(`Unknown Spirit Icon name: ${name}`);
+    }
+    return { type: "spirit", name };
+  }
+  if (value.type === "file") {
+    if (value.monochrome !== undefined && typeof value.monochrome !== "boolean")
+      throw new Error("Icon monochrome must be a boolean.");
+    const iconPath = stringField(value.path, `${fieldPrefix}.path`);
+    assertSafeRelativePath(iconPath, `${fieldPrefix}.path`);
+    if (!/\.(?:svg|png|jpe?g|webp)$/iu.test(iconPath)) {
+      throw new Error(
+        `Extension field ${fieldPrefix}.path must reference an SVG, PNG, JPEG, or WebP icon.`,
+      );
+    }
+    return {
+      type: "file",
+      path: iconPath,
+      ...(value.monochrome === true ? { monochrome: true } : {}),
+    };
+  }
+  throw new Error(`Extension field ${fieldPrefix}.type must be "spirit" or "file".`);
+}
+
+function parseDesktopCssDefinition(
+  value: unknown,
+  index: number,
+  fieldPrefix: string,
+): HostExtensionDesktopCssDefinition {
+  if (!isRecord(value)) {
+    throw new Error(`Extension field ${fieldPrefix}[${index}] must be an object.`);
+  }
+
+  const cssPath = stringField(value.path, `${fieldPrefix}[${index}].path`);
+  assertSafeRelativePath(cssPath, `${fieldPrefix}[${index}].path`);
+  const media = optionalStringField(value.media);
+
+  return {
+    path: cssPath,
+    ...(media ? { media } : {}),
+  };
+}
+
+function parseDesktopViewDefinition(
+  value: unknown,
+  index: number,
+  fieldPrefix: string,
+  text: ExtensionLocalizedField,
+): HostExtensionDesktopViewDefinition {
+  if (!isRecord(value)) {
+    throw new Error(`Extension field ${fieldPrefix}[${index}] must be an object.`);
+  }
+
+  const id = stringField(value.id, `${fieldPrefix}[${index}].id`);
+  if (!EXTENSION_FIELD_KEY_PATTERN.test(id)) {
+    throw new Error(`Invalid extension view id: ${id}`);
+  }
+
+  const viewPath = stringField(value.path, `${fieldPrefix}[${index}].path`);
+  assertSafeRelativePath(viewPath, `${fieldPrefix}[${index}].path`);
+  if (!viewPath.endsWith(".html")) {
+    throw new Error(`Extension field ${fieldPrefix}[${index}].path must be an .html page.`);
+  }
+
+  const title =
+    value.title === undefined ? undefined : text(value.title, `${fieldPrefix}[${index}].title`);
+  const width = optionalPositiveNumberField(value.width, `${fieldPrefix}[${index}].width`);
+  const height = optionalPositiveNumberField(value.height, `${fieldPrefix}[${index}].height`);
+  const chrome = optionalEnumField(
+    value.chrome,
+    `${fieldPrefix}[${index}].chrome`,
+    SUPPORTED_HOST_EXTENSION_DESKTOP_VIEW_CHROMES,
+  );
+
+  return {
+    id,
+    path: viewPath,
+    ...(title ? { title } : {}),
+    ...(width === undefined ? {} : { width }),
+    ...(height === undefined ? {} : { height }),
+    ...(chrome ? { chrome } : {}),
+  };
+}
+
+function optionalPositiveNumberField(value: unknown, fieldName: string): number | undefined {
+  if (value === undefined || value === null) {
+    return undefined;
+  }
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
+    throw new Error(`Extension field ${fieldName} must be a positive number.`);
+  }
+  return value;
+}
+
+function optionalDesktopSettingsPageDefinitionField(
+  value: unknown,
+  fieldPrefix: string,
+  text: ExtensionLocalizedField,
+): HostExtensionDesktopSettingsPageDefinition | undefined {
+  if (value === undefined || value === null || value === false) {
+    return undefined;
+  }
+  if (value === true) {
+    return {};
+  }
+  if (!isRecord(value)) {
+    throw new Error(`Extension field ${fieldPrefix} must be a boolean or an object.`);
+  }
+
+  const title = value.title === undefined ? undefined : text(value.title, `${fieldPrefix}.title`);
+  return title ? { title } : {};
+}
+
+/**
+ * Declaration-vs-content check, owned by the marketplace toolkit (registry CI
+ * runs the same code). The host injects the agent-core MCP / hooks config
+ * parsers so both sides validate with identical semantics.
+ */
+async function assertDeclaredInstructionContributionFiles(
+  contributes: HostExtensionContributionSet | undefined,
+  options: HostExtensionManifestParseOptions,
+  secretSlots: readonly string[],
+): Promise<void> {
+  await assertToolkitDeclaredInstructionContributionFiles(contributes, {
+    ...(options.readRelativeTextFile ? { readRelativeTextFile: options.readRelativeTextFile } : {}),
+    ...(options.listRelativeChildDirectories
+      ? { listRelativeChildDirectories: options.listRelativeChildDirectories }
+      : {}),
+    validators: { parseMcpConfigFile, parseHooksConfigFile },
+    secretSlots,
+    fieldPrefix: "manifest.contributes",
+  });
+}
+
+function optionalSettingsSchemaField(
+  value: unknown,
+  fieldPrefix: string,
+  text: ExtensionLocalizedField,
+): HostExtensionSettingDefinition[] {
+  if (value === undefined) {
+    return [];
+  }
+  if (!Array.isArray(value)) {
+    throw new Error(`Extension field ${fieldPrefix} must be an array.`);
+  }
+
+  return value.map((entry, index) => parseSettingDefinition(entry, index, fieldPrefix, text));
+}
+
+function parseSettingDefinition(
+  value: unknown,
+  index: number,
+  fieldPrefix: string,
+  text: ExtensionLocalizedField,
+): HostExtensionSettingDefinition {
+  if (!isRecord(value)) {
+    throw new Error(`Extension field ${fieldPrefix}[${index}] must be an object.`);
+  }
+
+  const key = stringField(value.key, `${fieldPrefix}[${index}].key`);
+  if (!EXTENSION_FIELD_KEY_PATTERN.test(key)) {
+    throw new Error(`Invalid extension setting key: ${key}`);
+  }
+
+  const type = enumField(
+    value.type,
+    `${fieldPrefix}[${index}].type`,
+    SUPPORTED_HOST_EXTENSION_SETTING_TYPES,
+  );
+  const title = text(value.title, `${fieldPrefix}[${index}].title`);
+  const description =
+    value.description === undefined
+      ? undefined
+      : text(value.description, `${fieldPrefix}[${index}].description`);
+  const placeholder =
+    value.placeholder === undefined
+      ? undefined
+      : text(value.placeholder, `${fieldPrefix}[${index}].placeholder`);
+  const required = optionalBooleanField(value.required);
+  const defaultValue = optionalSettingDefaultValueField(
+    value.defaultValue,
+    `${fieldPrefix}[${index}].defaultValue`,
+    type,
+  );
+  const options = optionalSettingOptionsField(
+    value.options,
+    type,
+    `${fieldPrefix}[${index}].options`,
+    text,
+  );
+
+  return {
+    key,
+    type,
+    title,
+    ...(description ? { description } : {}),
+    ...(placeholder ? { placeholder } : {}),
+    ...(required !== undefined ? { required } : {}),
+    ...(defaultValue !== undefined ? { defaultValue } : {}),
+    ...(options.length > 0 ? { options } : {}),
+  };
+}
+
+function optionalSettingOptionsField(
+  value: unknown,
+  type: HostExtensionSettingType,
+  fieldName: string,
+  text: ExtensionLocalizedField,
+): HostExtensionSettingOption[] {
+  if (value === undefined || value === null) {
+    return [];
+  }
+  if (type !== "select") {
+    throw new Error(
+      `Only select-type settings may declare options: ${fieldName.replace(/\.options$/u, "")}`,
+    );
+  }
+  if (!Array.isArray(value)) {
+    throw new Error(`Extension field ${fieldName} must be an array.`);
+  }
+
+  return value.map((entry, optionIndex) => {
+    if (!isRecord(entry)) {
+      throw new Error(`Extension field ${fieldName}[${optionIndex}] must be an object.`);
+    }
+    const optionValue = stringField(entry.value, `${fieldName}[${optionIndex}].value`);
+    const label = text(entry.label, `${fieldName}[${optionIndex}].label`);
+    const description =
+      entry.description === undefined
+        ? undefined
+        : text(entry.description, `${fieldName}[${optionIndex}].description`);
+    return {
+      value: optionValue,
+      label,
+      ...(description ? { description } : {}),
+    };
+  });
+}
+
+function optionalSettingDefaultValueField(
+  value: unknown,
+  fieldName: string,
+  type: HostExtensionSettingType,
+): HostExtensionSettingDefaultValue | undefined {
+  if (value === undefined || value === null) {
+    return undefined;
+  }
+
+  switch (type) {
+    case "string":
+    case "select":
+      if (typeof value !== "string") {
+        throw new Error(`Extension field ${fieldName} must be a string.`);
+      }
+      return value;
+    case "boolean":
+      if (typeof value !== "boolean") {
+        throw new Error(`Extension field ${fieldName} must be a boolean.`);
+      }
+      return value;
+    case "number":
+      if (typeof value !== "number" || !Number.isFinite(value)) {
+        throw new Error(`Extension field ${fieldName} must be a number.`);
+      }
+      return value;
+  }
+}
+
+function optionalSecretSlotsField(value: unknown, fieldPrefix: string): string[] {
+  if (value === undefined) {
+    return [];
+  }
+  if (!Array.isArray(value)) {
+    throw new Error(`Extension field ${fieldPrefix} must be an array.`);
+  }
+
+  const slots = value.map((entry, index) => {
+    if (typeof entry !== "string") {
+      throw new Error(`Extension field ${fieldPrefix}[${index}] must be a string.`);
+    }
+    const key = entry.trim();
+    if (!EXTENSION_SECRET_SLOT_KEY_PATTERN.test(key)) {
+      throw new Error(`Invalid extension secret slot key: ${key}`);
+    }
+    return key;
+  });
+  if (new Set(slots).size !== slots.length) {
+    throw new Error(`Extension field ${fieldPrefix} must not contain duplicate slots.`);
+  }
+  return slots;
+}
+
+function stringField(value: unknown, fieldName: string): string {
+  if (typeof value !== "string" || value.trim().length === 0) {
+    throw new Error(`Extension field ${fieldName} must not be empty.`);
+  }
+  return value.trim();
+}
+
+function optionalStringField(value: unknown): string | undefined {
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+function optionalBooleanField(value: unknown): boolean | undefined {
+  return typeof value === "boolean" ? value : undefined;
+}
+
+function schemaField(value: unknown, fieldName: string): HostExtensionJsonSchema {
+  if (!isRecord(value)) {
+    throw new Error(`Extension field ${fieldName} must be an object.`);
+  }
+  return value;
+}
+
+function enumField<T extends readonly string[]>(
+  value: unknown,
+  fieldName: string,
+  allowedValues: T,
+): T[number] {
+  if (typeof value !== "string") {
+    throw new Error(`Extension field ${fieldName} must be a string.`);
+  }
+  const normalized = value.trim() as T[number];
+  if (!allowedValues.includes(normalized)) {
+    throw new Error(`Extension field ${fieldName} has an invalid value: ${value}`);
+  }
+  return normalized;
+}
+
+function optionalEnumField<T extends readonly string[]>(
+  value: unknown,
+  fieldName: string,
+  allowedValues: T,
+): T[number] | undefined {
+  if (value === undefined || value === null) {
+    return undefined;
+  }
+  return enumField(value, fieldName, allowedValues);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}

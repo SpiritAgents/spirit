@@ -63,7 +63,7 @@ async function fixture(
   const packageDir = join(preparedRoot, "secret-demo");
   await writePackage(packageDir, { secretSlots, main: "index.js" });
   const installed = await installPreparedExtensionDirectory(
-    { spiritDataDir, hostKind: "desktop" },
+    { spiritDataDir },
     { preparedDirectoryPath: packageDir },
   );
   return { spiritDataDir, preparedRoot, extensionId: installed.id, secrets: new Map() };
@@ -106,7 +106,6 @@ test("secret accessors are extension-private and preserve exact non-empty values
   try {
     const manager = createHostExtensionManager({
       spiritDataDir: current.spiritDataDir,
-      hostKind: "desktop",
       stateStore: stateStore(current),
     });
     await manager.run({ id: current.extensionId, host: {} });
@@ -145,7 +144,6 @@ test("an updater result is committed even if the extension is disabled while it 
   const current = await fixture();
   const context = {
     spiritDataDir: current.spiritDataDir,
-    hostKind: "desktop" as const,
     stateStore: stateStore(current),
   };
   try {
@@ -180,7 +178,6 @@ test("updates delete only secret slots removed by the new manifest", async () =>
   try {
     const context = {
       spiritDataDir: current.spiritDataDir,
-      hostKind: "desktop" as const,
       stateStore: stateStore(current),
     };
     const manager = createHostExtensionManager(context);
@@ -212,7 +209,6 @@ test("failed update secret cleanup restores the installed extension and can be r
   const current = await fixture(["oauthToken", "retiredToken"]);
   const context = {
     spiritDataDir: current.spiritDataDir,
-    hostKind: "desktop" as const,
     stateStore: stateStore(current),
   };
   try {
@@ -277,7 +273,6 @@ test("uninstall deletes secrets while disable preserves them", async () => {
   try {
     const manager = createHostExtensionManager({
       spiritDataDir: current.spiritDataDir,
-      hostKind: "desktop",
       stateStore: stateStore(current),
     });
     await manager.run({ id: current.extensionId, host: {} });
@@ -300,7 +295,6 @@ test("failed secret deletion aborts uninstall and can be retried", async () => {
   const current = await fixture();
   const context = {
     spiritDataDir: current.spiritDataDir,
-    hostKind: "desktop" as const,
     stateStore: stateStore(current),
   };
   try {

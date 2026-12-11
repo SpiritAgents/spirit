@@ -178,10 +178,7 @@ test("host.resolveActiveSkill resolves extension skills with base-name precedenc
         `---\nname: ${name}\ndescription: ${description}\n---\nUse ${description}.\n`,
       );
     }
-    await installPreparedExtensionDirectory(
-      { spiritDataDir, hostKind: "cli" },
-      { preparedDirectoryPath },
-    );
+    await installPreparedExtensionDirectory({ spiritDataDir }, { preparedDirectoryPath });
 
     const service = makeService(spiritDataDir);
     const metadata = (await service.handle("host.loadCliMetadata", {

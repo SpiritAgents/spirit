@@ -31,9 +31,8 @@ test("keyring extension state preserves the existing account format and settings
   const changed: string[] = [];
   keyring.values.clear();
   try {
-    const store = createKeyringExtensionStateStore(
-      { spiritDataDir, hostKind: "desktop" },
-      (extensionId) => changed.push(extensionId),
+    const store = createKeyringExtensionStateStore({ spiritDataDir }, (extensionId) =>
+      changed.push(extensionId),
     );
     await store.saveSettings?.("personal/demo", { ratio: 0.5 });
     assert.deepEqual(await store.loadSettings("personal/demo"), { ratio: 0.5 });
@@ -59,7 +58,7 @@ test("atomic Secret updates skip unchanged writes and serialize concurrent rotat
   const changed: string[] = [];
   keyring.values.clear();
   try {
-    const context = { spiritDataDir, hostKind: "desktop" as const };
+    const context = { spiritDataDir };
     const store = createAtomicExtensionStateStore(
       context,
       createKeyringExtensionStateStore(context, (extensionId) => changed.push(extensionId)),
@@ -133,7 +132,7 @@ test("the Secret lock serializes independent processes", async () => {
 test("releasing a Secret lock cannot remove another owner's replacement", async () => {
   const spiritDataDir = await mkdtemp(join(tmpdir(), "spirit-extension-lock-owner-"));
   try {
-    const context = { spiritDataDir, hostKind: "desktop" as const };
+    const context = { spiritDataDir };
     const lockPath = join(
       spiritDataDir,
       "extensions",
@@ -161,7 +160,7 @@ test("a peer process Secret write notifies the other state store", async () => {
   const spiritDataDir = await mkdtemp(join(tmpdir(), "spirit-extension-peer-secret-"));
   keyring.values.clear();
   try {
-    const context = { spiritDataDir, hostKind: "desktop" as const };
+    const context = { spiritDataDir };
     const first = createKeyringExtensionStateStore(context);
     let resolvePeer!: (extensionId: string) => void;
     const peerChanged = new Promise<string>((resolve) => {
@@ -186,9 +185,8 @@ test("a revision publish failure still runs the local Secret notification", asyn
   keyring.values.clear();
   try {
     const changed: string[] = [];
-    const store = createKeyringExtensionStateStore(
-      { spiritDataDir, hostKind: "desktop" },
-      (extensionId) => changed.push(extensionId),
+    const store = createKeyringExtensionStateStore({ spiritDataDir }, (extensionId) =>
+      changed.push(extensionId),
     );
     const revisionDirectory = join(
       spiritDataDir,

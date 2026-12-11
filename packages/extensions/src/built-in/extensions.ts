@@ -29,7 +29,7 @@ import {
   type MarketplaceRegistryRoot,
   type MarketplaceSourceRecord,
 } from "../marketplace/types.js";
-import { resolveExtensionPaths, type ExtensionHostKind } from "../storage.js";
+import { resolveExtensionPaths } from "../storage.js";
 import { loadBuiltInState } from "./state.js";
 
 /**
@@ -90,7 +90,6 @@ function builtInEntryContentDir(entry: MarketplaceExtensionEntry, registryRoot?:
 
 export interface EnsureBuiltInExtensionsRequest {
   spiritDataDir: string;
-  hostKind?: ExtensionHostKind;
   manager: Pick<HostExtensionManager, "list">;
   /** Test-only override for the built-in registry root. */
   registryRoot?: string;
@@ -98,7 +97,6 @@ export interface EnsureBuiltInExtensionsRequest {
 
 export interface ListMarketplaceCatalogRequest {
   spiritDataDir: string;
-  hostKind?: ExtensionHostKind;
   locale?: string;
   /** Test-only override for the built-in registry root. */
   registryRoot?: string;
@@ -106,7 +104,6 @@ export interface ListMarketplaceCatalogRequest {
 
 export interface InstallBuiltInExtensionRequest {
   spiritDataDir: string;
-  hostKind?: ExtensionHostKind;
   extensionId: string;
   /** Test-only override for the built-in registry root. */
   registryRoot?: string;
@@ -408,7 +405,7 @@ async function ensureBuiltInExtensionsInner(
       }
       seeded.push(
         await installMarketplaceExtensionEntry(
-          { spiritDataDir, ...(request.hostKind ? { hostKind: request.hostKind } : {}) },
+          { spiritDataDir },
           { source, registryRoot, entry, replaceExisting: true, contentHash },
         ),
       );
@@ -420,7 +417,7 @@ async function ensureBuiltInExtensionsInner(
     const contentHash = await resolveBuiltInEntryContentHash(entry, request.registryRoot);
     seeded.push(
       await installMarketplaceExtensionEntry(
-        { spiritDataDir, ...(request.hostKind ? { hostKind: request.hostKind } : {}) },
+        { spiritDataDir },
         { source, registryRoot, entry, contentHash },
       ),
     );
@@ -451,7 +448,6 @@ export async function listMarketplaceCatalog(
   const { spiritDataDir } = request;
   const installed = await listInstalledExtensions({
     spiritDataDir,
-    ...(request.hostKind ? { hostKind: request.hostKind } : {}),
     ...(request.locale ? { locale: request.locale } : {}),
   });
   const installedById = new Map(installed.map((item) => [item.id, item]));
@@ -525,10 +521,7 @@ export async function installBuiltInExtension(
   );
   const contentHash = await resolveBuiltInEntryContentHash(entry, request.registryRoot);
   return installMarketplaceExtensionEntry(
-    {
-      spiritDataDir: request.spiritDataDir,
-      ...(request.hostKind ? { hostKind: request.hostKind } : {}),
-    },
+    { spiritDataDir: request.spiritDataDir },
     { source, registryRoot: builtInRegistryRoot(request.registryRoot), entry, contentHash },
   );
 }

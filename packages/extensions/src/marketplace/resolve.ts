@@ -6,7 +6,6 @@ import {
   readBuiltInMarketplaceIndex,
 } from "../built-in/extensions.js";
 import { listInstalledExtensions, type HostInstalledExtension } from "../extensions.js";
-import type { ExtensionHostKind } from "../storage.js";
 import type { MarketplaceGitRunner } from "./git-source.js";
 import type { MarketplaceIndexFetch } from "./http-index-source.js";
 import { installMarketplaceExtensionEntry } from "./install.js";
@@ -23,7 +22,6 @@ import {
 /** Host-side context for marketplace reads and installs. */
 export interface MarketplaceHostContext {
   spiritDataDir: string;
-  hostKind?: ExtensionHostKind;
   locale?: string | (() => string);
   fetchImpl?: MarketplaceIndexFetch;
   gitRunner?: MarketplaceGitRunner;

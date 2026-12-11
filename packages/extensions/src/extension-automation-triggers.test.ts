@@ -107,7 +107,7 @@ async function installTrigger(options?: Parameters<typeof writeTriggerPackage>[1
   const packageDir = join(preparedRoot, "trigger-demo");
   await writeTriggerPackage(packageDir, options);
   const installed = await installPreparedExtensionDirectory(
-    { spiritDataDir, hostKind: "desktop" },
+    { spiritDataDir },
     { preparedDirectoryPath: packageDir },
   );
   return { spiritDataDir, preparedRoot, installed };
@@ -118,7 +118,6 @@ test("Automation trigger contributions register namespaced kinds and invoke thei
   try {
     const manager = createHostExtensionManager({
       spiritDataDir: current.spiritDataDir,
-      hostKind: "desktop",
       stateStore: stateStore(),
     });
     const [registered] = collectAutomationTriggerContributions(await manager.list());
@@ -176,7 +175,7 @@ test("Automation trigger declarations reject missing capabilities and unknown re
       await assert.rejects(
         () =>
           installPreparedExtensionDirectory(
-            { spiritDataDir, hostKind: "desktop" },
+            { spiritDataDir },
             { preparedDirectoryPath: packageDir },
           ),
         /automation-triggers capability|unknown authorization|self-contained/,

@@ -83,7 +83,7 @@ test("local source install copies content, dumps identity + declaration + source
     await writeLocalRegistry(registryRoot);
     const source = localSource(registryRoot);
     const installed = await installMarketplaceExtensionEntry(
-      { spiritDataDir, hostKind: "desktop" },
+      { spiritDataDir },
       {
         source,
         registryRoot: { kind: "path", path: registryRoot },
@@ -131,7 +131,7 @@ test("local source install copies content, dumps identity + declaration + source
     assert.equal(installed.manifest.main, "index.js");
     assert.equal(installed.manifest.displayName, "Demo");
 
-    const listed = await listInstalledExtensions({ spiritDataDir, hostKind: "desktop" });
+    const listed = await listInstalledExtensions({ spiritDataDir });
     assert.equal(listed.length, 1);
     assert.equal(listed[0]!.id, "test-source/extension-demo");
 
@@ -143,7 +143,7 @@ test("local source install copies content, dumps identity + declaration + source
     );
     await assert.rejects(
       installMarketplaceExtensionEntry(
-        { spiritDataDir, hostKind: "desktop" },
+        { spiritDataDir },
         {
           source,
           registryRoot: { kind: "path", path: registryRoot },
@@ -170,17 +170,17 @@ test("same-name extensions from two sources coexist", async () => {
     const sourceB = { ...localSource(registryB), id: "source-b", name: "registry-b" };
 
     const first = await installMarketplaceExtensionEntry(
-      { spiritDataDir, hostKind: "desktop" },
+      { spiritDataDir },
       { source: sourceA, registryRoot: { kind: "path", path: registryA }, entry: demoEntry() },
     );
     const second = await installMarketplaceExtensionEntry(
-      { spiritDataDir, hostKind: "desktop" },
+      { spiritDataDir },
       { source: sourceB, registryRoot: { kind: "path", path: registryB }, entry: demoEntry() },
     );
 
     assert.equal(first.id, "source-a/extension-demo");
     assert.equal(second.id, "source-b/extension-demo");
-    const listed = await listInstalledExtensions({ spiritDataDir, hostKind: "desktop" });
+    const listed = await listInstalledExtensions({ spiritDataDir });
     assert.deepEqual(listed.map((item) => item.id).sort(), [
       "source-a/extension-demo",
       "source-b/extension-demo",
@@ -189,7 +189,7 @@ test("same-name extensions from two sources coexist", async () => {
     // Reinstalling into the same source without replaceExisting fails.
     await assert.rejects(
       installMarketplaceExtensionEntry(
-        { spiritDataDir, hostKind: "desktop" },
+        { spiritDataDir },
         { source: sourceA, registryRoot: { kind: "path", path: registryA }, entry: demoEntry() },
       ),
       /already exists/,
@@ -291,7 +291,7 @@ test("npm source install fetches the packument, verifies SRI, and extracts packa
     };
     const { icon: _icon, ...entryWithoutIcon } = demoEntry();
     const installed = await installMarketplaceExtensionEntry(
-      { spiritDataDir, hostKind: "desktop", fetchImpl },
+      { spiritDataDir, fetchImpl },
       {
         source,
         registryRoot: { kind: "url", url: "https://example.com/" },
@@ -342,7 +342,7 @@ test("npm source install rejects SRI mismatch and missing dist fields", async ()
     });
     await assert.rejects(
       installMarketplaceExtensionEntry(
-        { spiritDataDir, hostKind: "desktop", fetchImpl: badSriFetch },
+        { spiritDataDir, fetchImpl: badSriFetch },
         { source, registryRoot: { kind: "url", url: "https://example.com/" }, entry },
       ),
       /integrity verification failed/,
@@ -355,7 +355,7 @@ test("npm source install rejects SRI mismatch and missing dist fields", async ()
     });
     await assert.rejects(
       installMarketplaceExtensionEntry(
-        { spiritDataDir, hostKind: "desktop", fetchImpl: noIntegrityFetch },
+        { spiritDataDir, fetchImpl: noIntegrityFetch },
         { source, registryRoot: { kind: "url", url: "https://example.com/" }, entry },
       ),
       /missing dist.integrity/,
@@ -368,7 +368,7 @@ test("npm source install rejects SRI mismatch and missing dist fields", async ()
     });
     await assert.rejects(
       installMarketplaceExtensionEntry(
-        { spiritDataDir, hostKind: "desktop", fetchImpl: noVersionFetch },
+        { spiritDataDir, fetchImpl: noVersionFetch },
         { source, registryRoot: { kind: "url", url: "https://example.com/" }, entry },
       ),
       /missing dist.tarball/,

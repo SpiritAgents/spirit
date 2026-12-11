@@ -156,13 +156,12 @@ test("Exa built-in artifact transitions Keyless -> OAuth -> Keyless against a lo
   assert.ok(address && typeof address === "object");
 
   const secretStore = new Map<string, string>();
-  const manager = createHostExtensionManager({ spiritDataDir, hostKind: "desktop" });
+  const manager = createHostExtensionManager({ spiritDataDir });
   let service: McpService | undefined;
 
   try {
     const installed = await installBuiltInExtension({
       spiritDataDir,
-      hostKind: "desktop",
       extensionId: "built-in/exa",
     });
     const mcpPath = join(installed.directoryPath, "mcp.json");
@@ -323,10 +322,9 @@ test("ensureBuiltInExtensions seeds defaultInstalled entries across hosts and sk
   const spiritDataDir = await mkdtemp(join(tmpdir(), "spirit-built-in-seed-"));
   const registry = await makeFixtureRegistry("1.0.0");
   try {
-    const manager = createHostExtensionManager({ spiritDataDir, hostKind: "desktop" });
+    const manager = createHostExtensionManager({ spiritDataDir });
     const seeded = await ensureBuiltInExtensions({
       spiritDataDir,
-      hostKind: "desktop",
       manager,
       registryRoot: registry.root,
     });
@@ -343,7 +341,6 @@ test("ensureBuiltInExtensions seeds defaultInstalled entries across hosts and sk
     await new Promise((resolve) => setTimeout(resolve, 10));
     const again = await ensureBuiltInExtensions({
       spiritDataDir,
-      hostKind: "desktop",
       manager,
       registryRoot: registry.root,
     });
@@ -359,7 +356,6 @@ test("ensureBuiltInExtensions seeds defaultInstalled entries across hosts and sk
     assert.ok(state.removedExtensionIds.includes("built-in/extension-fixture"));
     const afterRemoval = await ensureBuiltInExtensions({
       spiritDataDir,
-      hostKind: "desktop",
       manager,
       registryRoot: registry.root,
     });
@@ -374,10 +370,9 @@ test("ensureBuiltInExtensions recopies installed built-ins when version or conte
   const spiritDataDir = await mkdtemp(join(tmpdir(), "spirit-built-in-update-"));
   const registry = await makeFixtureRegistry("1.0.0");
   try {
-    const manager = createHostExtensionManager({ spiritDataDir, hostKind: "desktop" });
+    const manager = createHostExtensionManager({ spiritDataDir });
     await ensureBuiltInExtensions({
       spiritDataDir,
-      hostKind: "desktop",
       manager,
       registryRoot: registry.root,
     });
@@ -385,7 +380,6 @@ test("ensureBuiltInExtensions recopies installed built-ins when version or conte
     await registry.setVersion("1.1.0");
     const updated = await ensureBuiltInExtensions({
       spiritDataDir,
-      hostKind: "desktop",
       manager,
       registryRoot: registry.root,
     });
@@ -402,7 +396,6 @@ test("ensureBuiltInExtensions recopies installed built-ins when version or conte
     await writeFile(join(registry.root, "extensions/extension-fixture/VERSION.txt"), "1.1.0-hot\n");
     const sameVersion = await ensureBuiltInExtensions({
       spiritDataDir,
-      hostKind: "desktop",
       manager,
       registryRoot: registry.root,
     });
@@ -455,11 +448,10 @@ test("ensureBuiltInExtensions honors precomputed contentHash fast-path and reins
       await writeFile(join(extDir, "MARKER.txt"), marker, "utf8");
     };
 
-    const manager = createHostExtensionManager({ spiritDataDir, hostKind: "desktop" });
+    const manager = createHostExtensionManager({ spiritDataDir });
     await writePrecomputedRegistry("hash-v1", "payload-v1");
     const initial = await ensureBuiltInExtensions({
       spiritDataDir,
-      hostKind: "desktop",
       manager,
       registryRoot,
     });
@@ -475,7 +467,6 @@ test("ensureBuiltInExtensions honors precomputed contentHash fast-path and reins
     await writeFile(join(registryRoot, "extensions", "fast-fixture", "MARKER.txt"), "disk-only");
     const skipped = await ensureBuiltInExtensions({
       spiritDataDir,
-      hostKind: "desktop",
       manager,
       registryRoot,
     });
@@ -491,7 +482,6 @@ test("ensureBuiltInExtensions honors precomputed contentHash fast-path and reins
     await writePrecomputedRegistry("hash-v2", "payload-v2");
     const refreshed = await ensureBuiltInExtensions({
       spiritDataDir,
-      hostKind: "desktop",
       manager,
       registryRoot,
     });
@@ -531,12 +521,11 @@ test("shipped built-in registry has precomputed contentHashes matching live hash
     const optInEntry = index.extensions.find((entry) => entry.defaultInstalled === false);
     assert.ok(optInEntry, "expected at least one non-defaultInstalled built-in extension");
 
-    const manager = createHostExtensionManager({ spiritDataDir, hostKind: "desktop" });
+    const manager = createHostExtensionManager({ spiritDataDir });
     await Promise.all([
-      ensureBuiltInExtensions({ spiritDataDir, hostKind: "desktop", manager }),
+      ensureBuiltInExtensions({ spiritDataDir, manager }),
       installBuiltInExtension({
         spiritDataDir,
-        hostKind: "desktop",
         extensionId: `built-in/${optInEntry.name}`,
       }),
     ]);
@@ -567,7 +556,6 @@ test("listMarketplaceCatalog merges built-in entries with installed state", asyn
   try {
     const before = await listMarketplaceCatalog({
       spiritDataDir,
-      hostKind: "desktop",
       registryRoot: registry.root,
     });
     const names = before.map((item) => item.id).sort();
@@ -584,13 +572,11 @@ test("listMarketplaceCatalog merges built-in entries with installed state", asyn
 
     await installBuiltInExtension({
       spiritDataDir,
-      hostKind: "desktop",
       extensionId: "built-in/extension-fixture",
       registryRoot: registry.root,
     });
     const after = await listMarketplaceCatalog({
       spiritDataDir,
-      hostKind: "desktop",
       registryRoot: registry.root,
     });
     assert.equal(after.find((item) => item.id === "built-in/extension-fixture")?.installed, true);
@@ -606,10 +592,9 @@ test("marketplace catalog keeps installed personal extensions and drops them aft
   try {
     const manager = createHostExtensionManager({
       spiritDataDir,
-      hostKind: "desktop",
     });
 
-    await ensureBuiltInExtensions({ spiritDataDir, hostKind: "desktop", manager });
+    await ensureBuiltInExtensions({ spiritDataDir, manager });
 
     const packageDir = join(preparedRoot, "zip-ext");
     await mkdir(join(packageDir, ".spirit"), { recursive: true });
@@ -635,15 +620,15 @@ test("marketplace catalog keeps installed personal extensions and drops them aft
       "utf8",
     );
     const zipInstalled = await installPreparedExtensionDirectory(
-      { spiritDataDir, hostKind: "desktop" },
+      { spiritDataDir },
       { preparedDirectoryPath: packageDir },
     );
     assert.equal(zipInstalled.id, "personal/extension-catalog-zip-demo");
-    const withZip = await listMarketplaceCatalog({ spiritDataDir, hostKind: "desktop" });
+    const withZip = await listMarketplaceCatalog({ spiritDataDir });
     assert.equal(withZip.find((item) => item.id === zipInstalled.id)?.installed, true);
 
     await manager.remove(zipInstalled.id);
-    const withoutZip = await listMarketplaceCatalog({ spiritDataDir, hostKind: "desktop" });
+    const withoutZip = await listMarketplaceCatalog({ spiritDataDir });
     assert.equal(
       withoutZip.some((item) => item.id === zipInstalled.id),
       false,

@@ -1,14 +1,12 @@
 import {
   createHostExtensionManager,
+  createKeyringExtensionStateStore,
   ensureBuiltInExtensions,
   ensureBuiltInSkills,
   ensurePersonalMarketplace,
+  type ExtensionStateStore,
   type HostExtensionManager,
 } from "@spiritagent/extensions";
-import {
-  createKeyringExtensionStateStore,
-  type ExtensionStateStore,
-} from "@spiritagent/extensions/storage";
 
 export interface DaemonExtensionRuntimeOptions {
   spiritDataDir: string;
