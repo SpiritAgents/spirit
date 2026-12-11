@@ -147,8 +147,12 @@ function evaluateSegment(
   segment: string,
   rules: PermissionDomainRules,
   depth: number,
+  posixSubshell: boolean,
 ): SegmentResult {
-  const analysis = analyzeSimpleCommand(segment);
+  const analysis = analyzeSimpleCommand(
+    segment,
+    posixSubshell ? { posixSubshell: true } : undefined,
+  );
   if (!analysis.ok) {
     return { segment, verdict: "ask" };
   }
@@ -164,7 +168,14 @@ function evaluateSegment(
       subResults.push({ verdict: "ask" });
       continue;
     }
-    subResults.push(evaluateShellPermissionDepth(nested.script, rules, depth + 1));
+    subResults.push(
+      evaluateShellPermissionDepth(
+        nested.script,
+        rules,
+        depth + 1,
+        nested.posixSubshell ?? posixSubshell,
+      ),
+    );
   }
 
   const combined = combineSubResults(subResults, analysis.forceNoAllow);
@@ -189,13 +200,14 @@ export function evaluateShellPermission(
   command: string,
   rules: PermissionDomainRules,
 ): PermissionEvalResult {
-  return evaluateShellPermissionDepth(command, rules, 0);
+  return evaluateShellPermissionDepth(command, rules, 0, false);
 }
 
 function evaluateShellPermissionDepth(
   command: string,
   rules: PermissionDomainRules,
   depth: number,
+  posixSubshell: boolean,
 ): PermissionEvalResult {
   const split = splitShellCommandLine(command);
   if (!split.ok) {
@@ -208,7 +220,7 @@ function evaluateShellPermissionDepth(
   }
 
   const segments: SegmentResult[] = split.segments.map((segment) =>
-    evaluateSegment(segment, rules, depth),
+    evaluateSegment(segment, rules, depth, posixSubshell),
   );
 
   const denySegment = segments.find((s) => s.verdict === "deny");

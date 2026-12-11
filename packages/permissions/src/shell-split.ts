@@ -296,35 +296,17 @@ function scanTopLevel(
       }
       // Arithmetic command `(( ... ))`: extract substitutions the same way as
       // `$(( ... ))` when the inner group closes with `))`.
-      if (input[i + 1] === "(") {
-        const arithOuterEnd = findMatchingParenInternal(input, i, false, false, depth + 1, memo);
-        if (arithOuterEnd !== -1) {
-          const arithInnerEnd = findMatchingParenInternal(
-            input,
-            i + 1,
-            false,
-            false,
-            depth + 1,
-            memo,
-          );
-          if (arithInnerEnd === arithOuterEnd - 1) {
-            if (
-              findMatchingParenInternal(input, i, true, false, depth + 1, memo) !== arithOuterEnd ||
-              findMatchingParenInternal(input, i + 1, true, false, depth + 1, memo) !==
-                arithInnerEnd
-            ) {
-              return false;
-            }
-            if (
-              !collectSubstitutions(input.slice(i + 2, arithInnerEnd - 1), substitutions, depth + 1)
-            ) {
-              return false;
-            }
-            current += input.slice(i, arithOuterEnd);
-            i = arithOuterEnd;
-            continue;
-          }
+      const arith = probeArithmeticCommand(input, i, depth + 1, memo);
+      if (arith.kind === "desync") {
+        return false;
+      }
+      if (arith.kind === "match") {
+        if (!collectSubstitutions(input.slice(i + 2, arith.end - 2), substitutions, depth + 1)) {
+          return false;
         }
+        current += input.slice(i, arith.end);
+        i = arith.end;
+        continue;
       }
       pushCurrent();
       parenDepth += 1;
@@ -986,6 +968,48 @@ function collectSubstitutions(body: string, substitutions: string[], depth: numb
     i += 1;
   }
   return true;
+}
+
+type ArithmeticCommandProbe =
+  | { kind: "none" }
+  | { kind: "desync" }
+  | { kind: "match"; end: number };
+
+function probeArithmeticCommand(
+  input: string,
+  start: number,
+  depth: number,
+  memo: Map<string, number>,
+): ArithmeticCommandProbe {
+  if (input[start] !== "(" || input[start + 1] !== "(") {
+    return { kind: "none" };
+  }
+  const outerEnd = findMatchingParenInternal(input, start, false, false, depth, memo);
+  if (outerEnd === -1) {
+    return { kind: "none" };
+  }
+  const innerEnd = findMatchingParenInternal(input, start + 1, false, false, depth, memo);
+  if (innerEnd !== outerEnd - 1) {
+    return { kind: "none" };
+  }
+  if (
+    findMatchingParenInternal(input, start, true, false, depth, memo) !== outerEnd ||
+    findMatchingParenInternal(input, start + 1, true, false, depth, memo) !== innerEnd
+  ) {
+    return { kind: "desync" };
+  }
+  return { kind: "match", end: outerEnd };
+}
+
+/**
+ * Finds the end of a standalone arithmetic compound command `(( ... ))`
+ * starting at `start` (the first `(`). Returns the index just past the
+ * closing `))` when quote-aware and quote-ignoring matching agree (with
+ * heredoc/comment scanning disabled), or -1 otherwise.
+ */
+export function findArithmeticCommandEnd(input: string, start: number): number {
+  const probe = probeArithmeticCommand(input, start, 0, new Map());
+  return probe.kind === "match" ? probe.end : -1;
 }
 
 /**
