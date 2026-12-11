@@ -27,6 +27,10 @@
       "types": "./dist/desktop-ui.d.ts",
       "default": "./dist/desktop-ui.js"
     },
+    "./oauth-mcp": {
+      "types": "./dist/oauth-mcp.d.ts",
+      "default": "./dist/oauth-mcp.js"
+    },
     "./scaffold": {
       "types": "./dist/scaffold/index.d.ts",
       "default": "./dist/scaffold/index.js"
