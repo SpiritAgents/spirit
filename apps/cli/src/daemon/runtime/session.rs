@@ -356,15 +356,14 @@ impl DaemonRuntime {
             .presentation_sequence
             .max(self.exported_presentation_sequence)
             .max(bridge_archive.desktop_presentation_sequence.unwrap_or(0));
-        let desktop_messages = thread_timeline::resolve_projected_messages(
-            bridge_archive.projected_messages.take(),
-            bridge_archive.desktop_message_timeline.as_deref(),
+        let desktop_messages = thread_timeline::normalize_projected_messages(
+            bridge_archive.projected_messages.take().unwrap_or_default(),
         );
         let stored = StoredTimeline {
-            turns: bridge_archive
+            turn_count: bridge_archive
                 .desktop_message_timeline
-                .take()
-                .unwrap_or_default(),
+                .as_ref()
+                .map_or(0, Vec::len),
             revision: bridge_archive
                 .desktop_message_timeline_revision
                 .unwrap_or(0),

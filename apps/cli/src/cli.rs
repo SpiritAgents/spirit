@@ -8,7 +8,7 @@ use std::io::{self, Write};
 use std::{env, path::PathBuf};
 
 use crate::{
-    adapters::{DefaultAppPaths, JsonConfigStore},
+    adapters::{DaemonConfigStore, DefaultAppPaths},
     daemon::DaemonRuntime,
     host_protocol::{
         ConnectFormFieldKind, ConnectFormFieldTarget, EFFORT_TOKENS, ProviderAuthBeginRequest,
@@ -488,7 +488,7 @@ fn find_catalog_contribution<'a>(
 }
 
 pub fn handle_model_cli(action: ModelCommand) -> Result<()> {
-    let config_store = JsonConfigStore;
+    let config_store = DaemonConfigStore;
     let workspace_root = env::current_dir()?;
 
     match action {
@@ -729,7 +729,7 @@ pub fn handle_model_cli(action: ModelCommand) -> Result<()> {
 }
 
 pub fn handle_config_cli(action: ConfigCommand) -> Result<()> {
-    let config_store = JsonConfigStore;
+    let config_store = DaemonConfigStore;
     let app_paths = DefaultAppPaths::new();
     let workspace_root = env::current_dir()?;
     let mut cfg = config_store.load()?;
@@ -1451,19 +1451,19 @@ mod tests {
     #[test]
     fn build_set_base_config_writes_base_url_and_rejects_providers_without_base_url() {
         let with_base_url = ProviderInspectedInstance {
-            id: "openai".to_string(),
-            extension_id: "built-in/openai".to_string(),
-            provider: "openai".to_string(),
-            label: Some("OpenAI".to_string()),
+            id: "acme".to_string(),
+            extension_id: "built-in/acme".to_string(),
+            provider: "acme".to_string(),
+            label: Some("Acme".to_string()),
             enabled: true,
             status: "ready".to_string(),
             unavailable_reason: None,
             unavailable_detail: None,
             contribution: Some(ProviderContributionSummary {
-                extension_id: "built-in/openai".to_string(),
-                provider_id: "openai".to_string(),
-                display_name: "OpenAI".to_string(),
-                default_display_name: "OpenAI".to_string(),
+                extension_id: "built-in/acme".to_string(),
+                provider_id: "acme".to_string(),
+                display_name: "Acme".to_string(),
+                default_display_name: "Acme".to_string(),
                 icon_data_url: None,
                 icon_monochrome: false,
                 featured: false,
@@ -1502,7 +1502,7 @@ mod tests {
         assert_eq!(updated.get("webSearchEnabled"), Some(&json!(true)));
 
         let without_base_url = ProviderInspectedInstance {
-            id: "vertex".to_string(),
+            id: "cloud-catalog".to_string(),
             contribution: Some(ProviderContributionSummary {
                 config_schema: Some(json!({
                     "type": "object",
@@ -1516,5 +1516,95 @@ mod tests {
         let err = build_set_base_config(None, &without_base_url, "https://proxy.example.invalid")
             .expect_err("provider without baseUrl must fail");
         assert!(err.to_string().contains("baseUrl"), "got: {err}");
+    }
+
+    #[test]
+    fn parse_credential_env_option_validates_slot_and_env_var() {
+        rust_i18n::set_locale("en-US");
+        assert_eq!(
+            parse_credential_env_option("apiKey=ACME_API_KEY").unwrap(),
+            ("apiKey".to_string(), "ACME_API_KEY".to_string())
+        );
+        assert!(parse_credential_env_option("missing_equals").is_err());
+        assert!(parse_credential_env_option("=VALUE").is_err());
+        assert!(parse_credential_env_option("slot=").is_err());
+    }
+
+    #[test]
+    fn resolve_installed_extension_id_handles_exact_suffix_missing_and_ambiguous() {
+        rust_i18n::set_locale("en-US");
+        let make_entry = |id: &str| crate::host_protocol::CliExtensionEntry {
+            id: id.to_string(),
+            display_name: id.to_string(),
+            version: "1.0.0".to_string(),
+            enabled: true,
+            description: None,
+            author: None,
+            main: None,
+            supported_hosts: Vec::new(),
+            activation_events: None,
+            requested_capabilities: None,
+            contributes: None,
+            instruction_contributions: None,
+            settings_schema: None,
+            secret_slots: None,
+            archive_file_name: None,
+            installed_at_unix_ms: 0,
+            installed: true,
+            install_source: None,
+        };
+        let entries = vec![
+            make_entry("official/helper"),
+            make_entry("community/helper"),
+            make_entry("official/unique-ext"),
+        ];
+
+        assert_eq!(
+            resolve_installed_extension_id(&entries, "official/helper").unwrap(),
+            "official/helper"
+        );
+        assert_eq!(
+            resolve_installed_extension_id(&entries, "unique-ext").unwrap(),
+            "official/unique-ext"
+        );
+        assert!(resolve_installed_extension_id(&entries, "helper").is_err());
+        assert!(resolve_installed_extension_id(&entries, "nonexistent").is_err());
+    }
+
+    #[test]
+    fn persist_connected_active_model_updates_only_when_target_differs() {
+        use std::sync::{Arc, Mutex};
+
+        struct MemoryStore {
+            config: Arc<Mutex<AppConfig>>,
+            saves: Arc<Mutex<usize>>,
+        }
+
+        impl ConfigStore for MemoryStore {
+            fn load(&self) -> Result<AppConfig> {
+                Ok(self.config.lock().unwrap().clone())
+            }
+
+            fn save(&self, config: &AppConfig) -> Result<()> {
+                *self.config.lock().unwrap() = config.clone();
+                *self.saves.lock().unwrap() += 1;
+                Ok(())
+            }
+        }
+
+        let store = MemoryStore {
+            config: Arc::new(Mutex::new(AppConfig::default())),
+            saves: Arc::new(Mutex::new(0)),
+        };
+
+        let updated = persist_connected_active_model(&store, "acme", "acme-1").unwrap();
+        assert_eq!(updated.active_model.provider_id, "acme");
+        assert_eq!(updated.active_model.name, "acme-1");
+        assert_eq!(*store.saves.lock().unwrap(), 1);
+
+        // Calling again with the already-active model does not re-save.
+        let unchanged = persist_connected_active_model(&store, "acme", "acme-1").unwrap();
+        assert_eq!(unchanged.active_model.name, "acme-1");
+        assert_eq!(*store.saves.lock().unwrap(), 1);
     }
 }

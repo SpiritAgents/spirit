@@ -6,7 +6,7 @@ use std::{
 };
 
 use crate::{
-    adapters::{DefaultAppPaths, JsonConfigStore},
+    adapters::{DaemonConfigStore, DefaultAppPaths},
     cli_bootstrap::GlobalCliOptions,
     daemon::DaemonRuntime,
     host_runtime::RuntimeEvent,
@@ -30,7 +30,7 @@ pub fn run_headless_prompt(
 
     let app_paths = DefaultAppPaths::new();
     let workspace_root = app_paths.workspace_root();
-    let config = JsonConfigStore.load()?;
+    let config = DaemonConfigStore.load()?;
     let mut runtime = DaemonRuntime::new(config, workspace_root)?;
     let result = run_headless_session(&mut runtime, trimmed, options);
     // Also drops the session when the run failed before it submitted a turn.

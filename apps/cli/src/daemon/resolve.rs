@@ -88,14 +88,11 @@ pub(crate) fn is_process_alive(pid: u32) -> bool {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct DaemonInstance {
-    #[allow(dead_code)]
     pub(crate) instance_id: String,
     pub(crate) pid: u32,
     pub(crate) host: String,
     pub(crate) port: u16,
     pub(crate) started_at: String,
-    #[allow(dead_code)]
-    pub(crate) version: String,
 }
 
 fn instances_dir(data_dir: &Path) -> PathBuf {
@@ -116,10 +113,10 @@ fn read_instances(data_dir: &Path) -> Vec<DaemonInstance> {
         let Ok(raw) = fs::read_to_string(&path) else {
             continue;
         };
-        if let Ok(instance) = serde_json::from_str::<DaemonInstance>(&raw) {
-            if is_process_alive(instance.pid) {
-                instances.push(instance);
-            }
+        if let Ok(instance) = serde_json::from_str::<DaemonInstance>(&raw)
+            && is_process_alive(instance.pid)
+        {
+            instances.push(instance);
         }
     }
     instances.sort_by(|a, b| a.started_at.cmp(&b.started_at));
@@ -217,10 +214,9 @@ pub(crate) fn ensure_daemon(workspace_root: &Path) -> Result<(DaemonInstance, St
         if let Some(instance) = read_instances(&data_dir)
             .into_iter()
             .find(|instance| instance.pid == child_pid)
+            && probe(&instance)
         {
-            if probe(&instance) {
-                return Ok((instance, read_server_token(&data_dir)?));
-            }
+            return Ok((instance, read_server_token(&data_dir)?));
         }
         if Instant::now() > deadline {
             return Err(anyhow!(

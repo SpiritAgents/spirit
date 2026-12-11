@@ -1,5 +1,6 @@
 use anyhow::{Context, Result, anyhow};
 use clap::Parser;
+use rust_i18n::t;
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -21,9 +22,6 @@ use crate::{
 
 pub(crate) const DEFAULT_REMOTE_HOST: &str = "127.0.0.1";
 pub(crate) const DEFAULT_REMOTE_PORT: u16 = 7788;
-
-const REMOTE_SLASH_USAGE: &str =
-    "usage: /remote enable|disable|status|config|pair|list|rename|revoke";
 
 #[derive(Parser)]
 #[command(name = "/remote", no_binary_name = true)]
@@ -109,7 +107,7 @@ pub(crate) fn parse_remote_slash_args(args: &[&str]) -> Result<RemoteCommand> {
         }),
         ["revoke", ..] => Err(anyhow!("usage: /remote revoke <device_id>")),
         ["disable"] | ["status"] | ["list"] => parse_remote_via_clap(args),
-        _ => Err(anyhow!("{REMOTE_SLASH_USAGE}")),
+        _ => Err(anyhow!("{}", t!("tui.help.remote"))),
     }
 }
 
@@ -399,7 +397,7 @@ fn print_enrollment(enrollment: &Value) {
         println!("{qr}");
     }
     if let Some(url) = enrollment["url"].as_str() {
-        println!("Pairing URL: {url}");
+        println!("{}: {url}", t!("form.remote.url"));
     }
 }
 

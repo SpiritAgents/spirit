@@ -55,12 +55,12 @@ pub struct ArchivedLlmToolCall {
     pub arguments_json: String,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ArchivedLlmMessage {
     pub role: String,
     pub content: Vec<LlmContentPart>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_call_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_calls: Option<Vec<ArchivedLlmToolCall>>,
@@ -109,66 +109,6 @@ impl ArchivedLlmMessage {
                 LlmContentPart::Image { .. } => None,
             })
             .collect::<String>()
-    }
-}
-
-impl<'de> Deserialize<'de> for ArchivedLlmMessage {
-    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
-    where
-        D: Deserializer<'de>,
-    {
-        #[derive(Deserialize)]
-        #[serde(rename_all = "camelCase")]
-        struct CurrentArchivedLlmMessage {
-            role: String,
-            content: Vec<LlmContentPart>,
-            #[serde(default, alias = "tool_call_id")]
-            tool_call_id: Option<String>,
-            #[serde(default, alias = "toolCalls")]
-            tool_calls: Option<Vec<ArchivedLlmToolCall>>,
-            #[serde(default, alias = "providerState")]
-            provider_state: Option<Value>,
-        }
-
-        #[derive(Deserialize)]
-        #[serde(rename_all = "camelCase")]
-        struct LegacyArchivedLlmMessage {
-            role: String,
-            content: String,
-            #[serde(default)]
-            image_paths: Vec<String>,
-            #[serde(default, alias = "tool_call_id")]
-            tool_call_id: Option<String>,
-            #[serde(default, alias = "toolCalls")]
-            tool_calls: Option<Vec<ArchivedLlmToolCall>>,
-            #[serde(default, alias = "providerState")]
-            provider_state: Option<Value>,
-        }
-
-        #[derive(Deserialize)]
-        #[serde(untagged)]
-        enum ArchivedLlmMessageRepr {
-            Current(CurrentArchivedLlmMessage),
-            Legacy(LegacyArchivedLlmMessage),
-        }
-
-        match ArchivedLlmMessageRepr::deserialize(deserializer)? {
-            ArchivedLlmMessageRepr::Current(message) => Ok(Self {
-                role: message.role,
-                content: message.content,
-                tool_call_id: message.tool_call_id,
-                tool_calls: message.tool_calls,
-                provider_state: message.provider_state,
-            }),
-            ArchivedLlmMessageRepr::Legacy(message) => {
-                Ok(
-                    Self::from_text_and_images(message.role, message.content, message.image_paths)
-                        .with_tool_call_id(message.tool_call_id)
-                        .with_tool_calls(message.tool_calls)
-                        .with_provider_state(message.provider_state),
-                )
-            }
-        }
     }
 }
 

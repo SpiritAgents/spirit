@@ -92,7 +92,7 @@ mod tests {
     fn bridge_import_preserves_ui_before_compacted_model_history() {
         let mut archive: crate::ports::ChatArchive = serde_json::from_value(json!({
             "messages": [], "assistantAux": [],
-            "llmHistory": [{ "role": "assistant", "content": "Compacted context." }]
+            "llmHistory": [{ "role": "assistant", "content": [{ "type": "text", "text": "Compacted context." }] }]
         }))
         .unwrap();
         archive.desktop_messages = Some(crate::rewind::conversation_snapshots(
@@ -106,16 +106,21 @@ mod tests {
         let serialized = chat_archive_to_bridge_json(&archive);
         let timeline: Vec<crate::thread_timeline::PersistedTimelineTurn> =
             serde_json::from_value(serialized["desktopMessageTimeline"].clone()).unwrap();
-        let messages = crate::thread_timeline::hydrate_desktop_messages_from_timeline(&timeline);
-        assert_eq!(messages.len(), 1);
-        assert_eq!(messages[0].content, "Original request.");
+        assert_eq!(timeline.len(), 1);
+        assert_eq!(
+            timeline[0]
+                .user_row
+                .as_ref()
+                .and_then(|row| row.content.as_deref()),
+            Some("Original request.")
+        );
     }
 
     #[test]
     fn bridge_import_defers_history_only_projection_to_daemon() {
         let archive: crate::ports::ChatArchive = serde_json::from_value(json!({
             "messages": [], "assistantAux": [],
-            "llmHistory": [{ "role": "user", "content": "Imported request." }]
+            "llmHistory": [{ "role": "user", "content": [{ "type": "text", "text": "Imported request." }] }]
         }))
         .unwrap();
         let serialized = chat_archive_to_bridge_json(&archive);

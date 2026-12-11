@@ -2,7 +2,7 @@ use anyhow::{Result, anyhow};
 use rust_i18n::t;
 
 use crate::{
-    adapters::JsonConfigStore,
+    adapters::DaemonConfigStore,
     locale::{self, available_ui_locales_csv, parse_ui_locale},
     model_registry::AppConfig,
     ports::{ApprovalLevel, ConfigStore, TuiMode},
@@ -42,7 +42,7 @@ pub fn model_not_found_message(name: &str, config: &AppConfig) -> String {
 /// Load config, apply `--language` (persist), then `--model` (persist). Locale is set before
 /// any further CLI output. Does not touch approval (needs a live runtime).
 pub fn bootstrap_config(options: &GlobalCliOptions) -> Result<AppConfig> {
-    let config_store = JsonConfigStore;
+    let config_store = DaemonConfigStore;
     let mut config = config_store.load()?;
 
     // Apply locale from env/config first so unknown --language errors are localized.

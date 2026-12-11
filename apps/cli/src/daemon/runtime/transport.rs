@@ -189,7 +189,15 @@ impl DaemonRuntime {
             }
             "runtime.event" if for_this_session => {
                 let event_value = params.get("event").cloned().unwrap_or(Value::Null);
+                let raw_kind = event_value
+                    .get("kind")
+                    .and_then(Value::as_str)
+                    .map(str::to_string);
                 match serde_json::from_value::<BridgeRuntimeEvent>(event_value) {
+                    Ok(BridgeRuntimeEvent::Unknown) => logging::log_event(&format!(
+                        "[daemon-runtime] unrecognized runtime.event kind={}",
+                        raw_kind.as_deref().unwrap_or("<missing>")
+                    )),
                     Ok(event) => self.sync.apply_bridge_events(vec![event]),
                     Err(err) => logging::log_event(&format!(
                         "[daemon-runtime] failed to parse runtime.event: {err}"
@@ -245,10 +253,10 @@ impl DaemonRuntime {
                     .and_then(Value::as_str)
                     .unwrap_or_default()
                     .to_string();
-                if let Some(client_turn_id) = params.get("clientTurnId").and_then(Value::as_str) {
-                    if self.pending_local_client_turn_ids.remove(client_turn_id) {
-                        return;
-                    }
+                if let Some(client_turn_id) = params.get("clientTurnId").and_then(Value::as_str)
+                    && self.pending_local_client_turn_ids.remove(client_turn_id)
+                {
+                    return;
                 }
                 self.drives_turns = false;
                 self.session_has_turn = true;

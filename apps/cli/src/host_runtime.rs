@@ -302,6 +302,10 @@ pub(crate) fn approval_prompt_text(
             (None, body)
         }
         BridgeToolApprovalPrompt::Tool { request } => approval_request_text(request),
+        BridgeToolApprovalPrompt::Unknown => (
+            None,
+            t!("tui.tool.approval.hook_fallback", tool = tool_name).into_owned(),
+        ),
     }
 }
 
@@ -494,6 +498,10 @@ fn approval_request_text(request: &BridgeToolApprovalRequest) -> (Option<String>
             .join("\n");
             (None, body)
         }
+        BridgeToolApprovalRequest::Unknown => (
+            None,
+            t!("tui.tool.approval.hook_fallback", tool = "unknown").into_owned(),
+        ),
     }
 }
 
@@ -1668,5 +1676,106 @@ mod tests {
         let msg = super::format_tool_ui_message(&request, "shell", &raw_json);
         assert!(msg.contains("hello\nworld"), "got: {msg}");
         assert!(!msg.contains("\"terminal\""), "got: {msg}");
+    }
+
+    #[test]
+    fn approval_prompt_text_formats_tool_variants_and_unknown_fallbacks() {
+        rust_i18n::set_locale("en-US");
+
+        let (reason, shell_body) = super::approval_prompt_text(
+            &crate::host_protocol::BridgeToolApprovalPrompt::Tool {
+                request: crate::host_protocol::BridgeToolApprovalRequest::Shell {
+                    command: "cargo clippy".to_string(),
+                    reason: Some("  verify lints  ".to_string()),
+                    terminal: "zsh".to_string(),
+                },
+            },
+            "shell",
+        );
+        assert_eq!(reason.as_deref(), Some("verify lints"));
+        assert!(shell_body.contains("cargo clippy"));
+        assert!(shell_body.contains("zsh"));
+
+        let (patch_reason, patch_body) = super::approval_prompt_text(
+            &crate::host_protocol::BridgeToolApprovalPrompt::Tool {
+                request: crate::host_protocol::BridgeToolApprovalRequest::ApplyPatch {
+                    operation: "update".to_string(),
+                    path: "src/lib.rs".to_string(),
+                    diff_lines: Some(12),
+                },
+            },
+            "apply_patch",
+        );
+        assert!(patch_reason.is_none());
+        assert!(patch_body.contains("src/lib.rs"));
+        assert!(patch_body.contains("12"));
+
+        let (_, lazy_body) = super::approval_prompt_text(
+            &crate::host_protocol::BridgeToolApprovalPrompt::Tool {
+                request: crate::host_protocol::BridgeToolApprovalRequest::LazyToolCall {
+                    provider: "mcp".to_string(),
+                    server: "srv".to_string(),
+                    tool: "search".to_string(),
+                    arguments: Some(serde_json::json!({ "q": "spirit" })),
+                    server_title: Some("Workspace Search".to_string()),
+                    tool_title: Some("Query Index".to_string()),
+                },
+            },
+            "mcp",
+        );
+        assert!(lazy_body.contains("Workspace Search"));
+        assert!(lazy_body.contains("Query Index"));
+        assert!(lazy_body.contains("spirit"));
+
+        let (_, hook_fallback) = super::approval_prompt_text(
+            &crate::host_protocol::BridgeToolApprovalPrompt::Hook {
+                message: Some("   ".to_string()),
+            },
+            "custom_tool",
+        );
+        assert!(hook_fallback.contains("custom_tool"));
+
+        let (_, unknown_prompt) = super::approval_prompt_text(
+            &crate::host_protocol::BridgeToolApprovalPrompt::Unknown,
+            "future_tool",
+        );
+        assert!(unknown_prompt.contains("future_tool"));
+    }
+
+    #[test]
+    fn build_tool_result_block_handles_read_file_and_apply_patch_requests() {
+        rust_i18n::set_locale("en-US");
+        let read_req = super::ToolUiRequest::new(
+            "read_file",
+            serde_json::json!({ "path": "src/main.rs", "offset": 1, "limit": 20 }),
+        );
+        let read_block = super::build_tool_result_block(
+            &read_req,
+            "read_file",
+            Some("rf-1"),
+            "1: fn main() {}\n",
+        );
+        assert_eq!(read_block.phase, crate::view::ToolUiPhase::Succeeded);
+        assert_eq!(read_block.tool_call_id.as_deref(), Some("rf-1"));
+        assert!(
+            read_block.headline.contains("src/main.rs")
+                || read_block
+                    .detail_lines
+                    .iter()
+                    .any(|line| line.contains("src/main.rs"))
+        );
+
+        let patch_req = super::ToolUiRequest::new(
+            "apply_patch",
+            serde_json::json!({ "patch": "*** Begin Patch\n*** End Patch" }),
+        );
+        let patch_block = super::build_tool_result_block(
+            &patch_req,
+            "apply_patch",
+            Some("ap-1"),
+            "Updated src/lib.rs",
+        );
+        assert_eq!(patch_block.phase, crate::view::ToolUiPhase::Succeeded);
+        assert_eq!(patch_block.tool_call_id.as_deref(), Some("ap-1"));
     }
 }

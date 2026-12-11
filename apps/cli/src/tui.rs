@@ -10,7 +10,7 @@ use std::{
 };
 
 use crate::{
-    adapters::{DefaultAppPaths, JsonConfigStore},
+    adapters::{DaemonConfigStore, DefaultAppPaths},
     ask_questions::AskQuestionsResult,
     host_protocol::{
         CliExtensionCliUiHookEntry, CliExtensionEntry, CliExtensionSkillSlashEntry,
@@ -200,7 +200,7 @@ impl TuiShell {
     fn create(inline_mode: bool) -> Result<Self> {
         clipboard::cleanup_stale_clipboard_images();
         let app_paths: Arc<dyn AppPaths> = Arc::new(DefaultAppPaths::new());
-        let config_store = JsonConfigStore;
+        let config_store = DaemonConfigStore;
         let config_path = app_paths.config_file();
         let config = config_store.load().with_context(|| {
             t!("tui.config.read_failed", path = config_path.display()).into_owned()
@@ -1592,9 +1592,7 @@ mod tests {
     use crate::rewind::{
         self, ConversationMessageRole, ConversationMessageSnapshot, MessageIds, PersistedRow,
     };
-    use crate::thread_timeline::{
-        build_persisted_timeline, hydrate_desktop_messages_from_timeline,
-    };
+    use crate::thread_timeline::build_persisted_timeline;
     use crate::view::{MessageRole, ThreadMessage};
 
     fn stored_message(
@@ -1669,18 +1667,11 @@ mod tests {
             vec![(3, PersistedRow { index: 2, id: 3 })]
         );
 
-        // After a reload the stored row still answers to that id.
-        let reloaded = hydrate_desktop_messages_from_timeline(&timeline);
-        let (reloaded_messages, _) = rewind::restore_conversation(&reloaded);
-        let reloaded_rows = rewind::persisted_rows(
-            &reloaded_messages,
-            &[],
-            &MessageIds::from_snapshots(&reloaded),
-        );
-        assert_eq!(
-            rewindable_user_rows(&reloaded_messages, &reloaded_rows, checkpointed),
-            vec![(2, PersistedRow { index: 2, id: 3 })]
-        );
+        // The persisted timeline records the checkpointed message id on the second turn's user row.
+        assert_eq!(timeline.len(), 2);
+        let reloaded_user_row = timeline[1].user_row.as_ref().expect("second turn user row");
+        assert_eq!(reloaded_user_row.message_id, target.message_id);
+        assert_eq!(reloaded_user_row.content.as_deref(), Some("Second"));
     }
 
     #[test]

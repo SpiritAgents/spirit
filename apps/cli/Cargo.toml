@@ -2,40 +2,26 @@
 name = "spirit"
 version = "1.0.0-alpha.0"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.88"
 license = "MIT"
 
 [build-dependencies]
 sha2 = "0.10"
 
-[features]
-default = ["tui"]
-tui = [
-  "dep:ratatui",
-  "dep:crossterm",
-  "dep:comrak",
-  "dep:unicode-width",
-  "dep:arboard",
-  "dep:rust-i18n",
-  "dep:icu_experimental",
-  "dep:icu_locale",
-  "dep:fixed_decimal",
-]
-
 [dependencies]
 clap = { version = "4", features = ["derive"] }
 anyhow = "1"
-ratatui = { version = "0.30", optional = true }
-crossterm = { version = "0.28", optional = true }
+ratatui = "0.30"
+crossterm = "0.28"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-unicode-width = { version = "0.2", optional = true }
-comrak = { version = "0.36", optional = true }
-arboard = { version = "3", optional = true }
-rust-i18n = { version = "3", optional = true }
-icu_experimental = { version = "0.5", optional = true }
-icu_locale = { version = "2.2", optional = true }
-fixed_decimal = { version = "0.7", optional = true }
+unicode-width = "0.2"
+comrak = "0.36"
+arboard = "3"
+rust-i18n = "3"
+icu_experimental = "0.5"
+icu_locale = "2.2"
+fixed_decimal = "0.7"
 base64 = "0.22"
 uuid = { version = "1", features = ["v4"] }
 ratatui-image = { version = "11", default-features = false, features = [
@@ -65,4 +51,3 @@ windows-sys = { version = "0.59", features = [
 [[bin]]
 name = "spirit"
 path = "src/main.rs"
-required-features = ["tui"]

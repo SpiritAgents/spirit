@@ -57,16 +57,8 @@ pub(crate) fn open_url_in_os(url: &str) -> Result<()> {
 
 /// Opens a local file or directory with the OS default handler.
 pub(crate) fn open_path_in_os(path: &Path) -> Result<()> {
-    let open_failed = || {
-        #[cfg(feature = "tui")]
-        {
-            rust_i18n::t!("tui.log.system_open_failed", path = path.display()).into_owned()
-        }
-        #[cfg(not(feature = "tui"))]
-        {
-            format!("Failed to open path: {}", path.display())
-        }
-    };
+    let open_failed =
+        || rust_i18n::t!("tui.log.system_open_failed", path = path.display()).into_owned();
 
     #[cfg(target_os = "windows")]
     {
@@ -98,20 +90,9 @@ pub(crate) fn open_path_in_os(path: &Path) -> Result<()> {
     #[cfg(not(any(target_os = "windows", unix)))]
     {
         let _ = open_failed;
-        #[cfg(feature = "tui")]
-        {
-            Err(anyhow!(
-                rust_i18n::t!("tui.platform.open_log_unsupported", path = path.display())
-                    .into_owned()
-            ))
-        }
-        #[cfg(not(feature = "tui"))]
-        {
-            Err(anyhow!(
-                "opening paths is not supported on this platform: {}",
-                path.display()
-            ))
-        }
+        Err(anyhow!(
+            rust_i18n::t!("tui.platform.open_log_unsupported", path = path.display()).into_owned()
+        ))
     }
 }
 

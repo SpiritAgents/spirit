@@ -123,16 +123,9 @@ impl DaemonRuntime {
     }
 
     pub(crate) fn current_locale(&self) -> Option<String> {
-        #[cfg(feature = "tui")]
-        {
-            Some(crate::locale::normalize_ui_locale(
-                rust_i18n::locale().as_ref(),
-            ))
-        }
-        #[cfg(not(feature = "tui"))]
-        {
-            self.config.ui_locale.clone()
-        }
+        Some(crate::locale::normalize_ui_locale(
+            rust_i18n::locale().as_ref(),
+        ))
     }
 
     pub fn reload_config_from_daemon(&mut self) -> Result<AppConfig> {

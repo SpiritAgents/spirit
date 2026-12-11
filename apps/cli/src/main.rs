@@ -301,29 +301,29 @@ fn run_shell(
         }
 
         if dirty {
-            if viewport.inline {
-                if let Ok(size) = terminal.size() {
-                    let needed = shell.inline_needed_viewport_height(size.width, size.height);
-                    let target_height = tui::next_inline_viewport_height(
-                        viewport.height,
-                        needed,
-                        size.height,
-                        shell.is_pending_response_active(),
-                    );
-                    let origin_y = if viewport.last_viewport.height > 0 {
-                        viewport.last_viewport.y
-                    } else {
-                        crossterm::cursor::position().map(|(_, y)| y).unwrap_or(0)
-                    };
-                    let width_shrunk = viewport.last_viewport.width > 0
-                        && size.width < viewport.last_viewport.width;
-                    if width_shrunk {
-                        terminal.recreate_inline_at_row(origin_y, target_height)?;
-                        viewport.height = target_height;
-                    } else if target_height != viewport.height {
-                        terminal.set_inline_height(origin_y, viewport.height, target_height)?;
-                        viewport.height = target_height;
-                    }
+            if viewport.inline
+                && let Ok(size) = terminal.size()
+            {
+                let needed = shell.inline_needed_viewport_height(size.width, size.height);
+                let target_height = tui::next_inline_viewport_height(
+                    viewport.height,
+                    needed,
+                    size.height,
+                    shell.is_pending_response_active(),
+                );
+                let origin_y = if viewport.last_viewport.height > 0 {
+                    viewport.last_viewport.y
+                } else {
+                    crossterm::cursor::position().map(|(_, y)| y).unwrap_or(0)
+                };
+                let width_shrunk =
+                    viewport.last_viewport.width > 0 && size.width < viewport.last_viewport.width;
+                if width_shrunk {
+                    terminal.recreate_inline_at_row(origin_y, target_height)?;
+                    viewport.height = target_height;
+                } else if target_height != viewport.height {
+                    terminal.set_inline_height(origin_y, viewport.height, target_height)?;
+                    viewport.height = target_height;
                 }
             }
             let scrollback_committed = shell.sync_inline_scrollback(terminal)?;

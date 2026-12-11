@@ -1275,6 +1275,7 @@ impl TuiShell {
                     tool_block: None,
                 }),
                 Ok(tools) => {
+                    let count = tools.len();
                     let lines = tools
                         .into_iter()
                         .map(|tool| {
@@ -1287,7 +1288,11 @@ impl TuiShell {
                         .join("\n");
                     self.messages.push(ThreadMessage {
                         role: MessageRole::Agent,
-                        content: format!("MCP tools:\n{}", lines),
+                        content: format!(
+                            "{}\n{}",
+                            t!("cli.mcp.tools_header", count = count),
+                            lines
+                        ),
                         tool_block: None,
                     });
                 }
@@ -1320,6 +1325,7 @@ impl TuiShell {
                     tool_block: None,
                 }),
                 Ok(resources) => {
+                    let count = resources.len();
                     let lines = resources
                         .into_iter()
                         .map(|resource| format!("- {} ({})", resource.uri, resource.name))
@@ -1327,7 +1333,11 @@ impl TuiShell {
                         .join("\n");
                     self.messages.push(ThreadMessage {
                         role: MessageRole::Agent,
-                        content: format!("MCP resources:\n{}", lines),
+                        content: format!(
+                            "{}\n{}",
+                            t!("cli.mcp.resources_header", count = count),
+                            lines
+                        ),
                         tool_block: None,
                     });
                 }
@@ -1360,6 +1370,7 @@ impl TuiShell {
                     tool_block: None,
                 }),
                 Ok(prompts) => {
+                    let count = prompts.len();
                     let lines = prompts
                         .into_iter()
                         .map(|prompt| {
@@ -1372,7 +1383,11 @@ impl TuiShell {
                         .join("\n");
                     self.messages.push(ThreadMessage {
                         role: MessageRole::Agent,
-                        content: format!("MCP prompts:\n{}", lines),
+                        content: format!(
+                            "{}\n{}",
+                            t!("cli.mcp.prompts_header", count = count),
+                            lines
+                        ),
                         tool_block: None,
                     });
                 }

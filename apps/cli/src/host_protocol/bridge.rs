@@ -256,6 +256,8 @@ pub(crate) enum BridgeToolApprovalRequest {
         #[serde(rename = "toolTitle", default, skip_serializing_if = "Option::is_none")]
         tool_title: Option<String>,
     },
+    #[serde(other)]
+    Unknown,
 }
 
 /// Approval prompt surfaced to the TUI: a structured tool request, or free-form
@@ -270,6 +272,8 @@ pub(crate) enum BridgeToolApprovalPrompt {
         #[serde(default)]
         message: Option<String>,
     },
+    #[serde(other)]
+    Unknown,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -480,4 +484,6 @@ pub(crate) enum BridgeRuntimeEvent {
     },
     #[serde(rename = "context-usage-updated")]
     ContextUsageUpdated { usage: BridgeLlmTokenUsage },
+    #[serde(other)]
+    Unknown,
 }

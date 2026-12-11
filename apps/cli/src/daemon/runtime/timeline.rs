@@ -41,9 +41,9 @@ struct RewoundArchive {
     llm_history: Vec<ArchivedLlmMessage>,
 }
 
-/// The stored timeline a live archive export came with.
+/// The stored timeline metadata a live archive export came with.
 pub(super) struct StoredTimeline {
-    pub(super) turns: Vec<PersistedTimelineTurn>,
+    pub(super) turn_count: usize,
     pub(super) revision: u64,
 }
 
@@ -55,7 +55,7 @@ impl DaemonRuntime {
         self.recovered_presentation_sequence = self.exported_presentation_sequence;
         self.sync.events.clear();
         self.rebase_timeline(
-            &stored.turns,
+            stored.turn_count,
             archive.desktop_messages.as_deref().unwrap_or_default(),
             stored.revision,
         );
@@ -86,11 +86,10 @@ impl DaemonRuntime {
         }
         let result: crate::host_protocol::BridgeDesktopTimelineResult =
             serde_json::from_value(value)?;
-        let snapshots = thread_timeline::resolve_projected_messages(
-            result.projected_messages,
-            Some(&result.timeline),
+        let snapshots = thread_timeline::normalize_projected_messages(
+            result.projected_messages.unwrap_or_default(),
         );
-        self.rebase_timeline(&result.timeline, &snapshots, result.revision);
+        self.rebase_timeline(result.timeline.len(), &snapshots, result.revision);
         if snapshots.is_empty() {
             return Ok(None);
         }
@@ -104,19 +103,23 @@ impl DaemonRuntime {
 
     // ------------------------------------------------------ timeline pushes
 
-    /// Takes the stored timeline as what the daemon holds. `view` is the
-    /// conversation shown for it, used when the stored turns cannot be read.
+    /// Takes the daemon's projected conversation view as the baseline for
+    /// subsequent incremental timeline pushes.
     fn rebase_timeline(
         &mut self,
-        stored: &[PersistedTimelineTurn],
+        stored_turns: usize,
         view: &[ConversationMessageSnapshot],
         revision: u64,
     ) {
-        let mut projected = thread_timeline::reproject_stored_timeline(stored);
-        if projected.is_empty() && !stored.is_empty() {
-            projected = thread_timeline::build_persisted_timeline(view);
-        }
-        self.timeline = TimelinePushState::from_stored(stored.len(), &projected);
+        // When the daemon has no persisted timeline yet (for example, a history-only
+        // imported session whose view was synthesized from llm_history), leave the
+        // baseline empty so the next push persists the projected turns.
+        let projected = if stored_turns == 0 {
+            Vec::new()
+        } else {
+            thread_timeline::reproject_view_timeline(view)
+        };
+        self.timeline = TimelinePushState::from_stored(stored_turns, &projected);
         self.timeline_revision = revision;
     }
 
@@ -249,12 +252,11 @@ impl DaemonRuntime {
         )?;
         self.rewindable_message_ids = result.rewindable_message_ids.iter().copied().collect();
         self.sync.subagent_message_cache.clear();
-        let messages = thread_timeline::resolve_projected_messages(
-            result.projected_messages,
-            Some(&result.desktop_message_timeline),
+        let messages = thread_timeline::normalize_projected_messages(
+            result.projected_messages.unwrap_or_default(),
         );
         self.rebase_timeline(
-            &result.desktop_message_timeline,
+            result.desktop_message_timeline.len(),
             &messages,
             result.desktop_message_timeline_revision,
         );
