@@ -1,29 +1,375 @@
-export * from "./transcript.js";
-export * from "./transcript-sync.js";
-export * from "./compaction-ui-status.js";
-export * from "./ports.js";
-export * from "./background-tasks.js";
-export * from "./code-mode-config.js";
-export * from "./code-mode.js";
-export * from "./runtime/session-tasks.js";
-export * from "./context-budget.js";
-export * from "./runtime.js";
-export * from "./apply-patch-eligibility.js";
-export * from "./llm-tool-agent.js";
-export * from "./prompt-cache.js";
-export * from "./llm-fetch.js";
-export * from "./llm-retry.js";
-export * from "./provider-transport.js";
-export * from "./host-tools.js";
-export * from "./plan-user-turn.js";
-export * from "./user-message-language.js";
-export * from "./shell-tool-result.js";
-export * from "./nested-agents.js";
-export * from "./unknown-tool-error.js";
-export * from "./finish-task-preview.js";
-export * from "./tool-streaming-preview-gate.js";
-export * from "./mcp/index.js";
-export * from "./tool-gateway/index.js";
-export * from "./lsp/index.js";
-export * from "./code-completion/index.js";
-export * from "./hooks/index.js";
+export {
+  buildSessionTranscriptMessages,
+  serializeSessionTranscriptMessage,
+  type SessionTranscriptMessage,
+} from "./transcript.js";
+export { transcriptAppendStart } from "./transcript-sync.js";
+export {
+  isManualCompactionUiStatusText,
+  MANUAL_COMPACTION_SKIPPED_STATUS,
+} from "./compaction-ui-status.js";
+export {
+  cloneLlmMessageContent,
+  cloneLlmProviderState,
+  createLlmImageContentPart,
+  createLlmMessageContentFromText,
+  createLlmMessageContentFromTextAndImages,
+  createLlmTextContentPart,
+  createLlmVideoContentPart,
+  createTextLlmMessage,
+  createToolExecutionTextOutput,
+  DEFAULT_IMAGE_GENERATION_SIZE,
+  DEFAULT_VIDEO_GENERATION_DURATION,
+  llmMessageHasAudios,
+  llmMessageHasDocuments,
+  llmMessageHasImages,
+  llmMessageHasMedia,
+  llmMessageHasVideos,
+  llmMessageImagePaths,
+  llmMessageTextContent,
+  llmMessageVideoPaths,
+  normalizeAgentMode,
+  normalizeStoredLlmMessage,
+  type AgentMode,
+  type AskQuestionsOption,
+  type AskQuestionsQuestion,
+  type AskQuestionsRequest,
+  type AskQuestionsResult,
+  type AssistantAuxArchiveEntry,
+  type AuthorizationDecision,
+  type ChatArchive,
+  type ChatRole,
+  type CompactHistoryManualContext,
+  type GeneratedImageFile,
+  type GeneratedImageSaveRequest,
+  type GeneratedVideoFile,
+  type GeneratedVideoSaveRequest,
+  type ImageGenerationRequest,
+  type JsonObject,
+  type JsonPrimitive,
+  type JsonValue,
+  type LlmAudioContentPart,
+  type LlmContentPart,
+  type LlmDocumentContentPart,
+  type LlmImageContentPart,
+  type LlmMessage,
+  type LlmMessageContent,
+  type LlmProviderToolContentPart,
+  type LlmReasoningContentPart,
+  type LlmStreamEvent,
+  type LlmTextContentPart,
+  type LlmTokenUsage,
+  type LlmToolCall,
+  type LlmTransport,
+  type LlmVideoContentPart,
+  type McpStatusSnapshot,
+  type McpStatusState,
+  type PermissionMemoryTarget,
+  type StartedToolAgentRound,
+  type StoredLlmMessageArchiveEntry,
+  type SubagentRequest,
+  type SubagentSessionArchiveEntry,
+  type SubagentSessionOrigin,
+  type SubagentSessionStatus,
+  type SubagentSessionSummary,
+  type ToolAgentRoundCompletion,
+  type ToolAgentRoundResult,
+  type ToolAgentStep,
+  type ToolApprovalFileContentPreview,
+  type ToolApprovalFileDiffPreview,
+  type ToolApprovalPrompt,
+  type ToolApprovalRequest,
+  type ToolCallRequest,
+  type ToolDefinition,
+  type ToolExecutionFileChangeDiff,
+  type ToolExecutionHostUi,
+  type ToolExecutionMcpAppUi,
+  type ToolExecutionOutput,
+  type ToolExecutor,
+  type ToolRequestExecutionMetadata,
+  type VideoGenerationRequest,
+} from "./ports.js";
+export { createToolDefinition } from "./tool-definition.js";
+export {
+  parseRuntimeOwnedToolRequest,
+  type RuntimeOwnedToolRequest,
+} from "./runtime-tool-requests.js";
+export {
+  formatBackgroundTaskNotification,
+  isBackgroundTaskTerminal,
+  parseBackgroundOptions,
+  parseDelayRequest,
+  type BackgroundOptions,
+  type BackgroundTaskCreateInput,
+  type BackgroundTaskNotification,
+  type BackgroundTaskOutputPreview,
+  type BackgroundTaskRecord,
+  type BackgroundTaskStatus,
+  type BackgroundTaskStore,
+} from "./background-tasks.js";
+export { EXECUTE_TOOL_NAME } from "./code-mode-config.js";
+export {
+  buildCodeModeToolDescriptors,
+  buildExecuteHostToolDefinition,
+  DEFAULT_CODE_MODE_RESERVED_ROOT_KEYS,
+  isExecuteToolRequest,
+  parseCodeModeLazyCanonicalName,
+  parseExecuteToolRequest,
+  type ExecuteToolRequest,
+} from "./code-mode.js";
+export {
+  SessionTaskManager,
+  type SessionTaskContext,
+  type SessionTaskResult,
+  type TaskScope,
+} from "./runtime/session-tasks.js";
+export {
+  CONTEXT_INJECTION_MAX_BYTES,
+  decodeUtf8,
+  encodeUtf8,
+  sliceUtf8Head,
+  utf8ByteLength,
+} from "./context-budget.js";
+export {
+  AgentRuntime,
+  buildParentSubagentToolResultText,
+  buildSubagentUserTurn,
+  pendingWorkspaceFilesFromInput,
+  prependSubagentWorktreeMeta,
+  type AgentRuntimeOptions,
+  type PendingAssistantAux,
+  type PendingMcpResource,
+  type PendingWorkspaceFile,
+  type RuntimeApprovalDecision,
+  type RuntimeEvent,
+  type RuntimePendingApproval,
+  type RuntimePendingQuestions,
+  type RuntimeSubagentSessionArchiveEntry,
+  type RuntimeSubagentSessionSummary,
+  type RuntimeToolExecution,
+  type RuntimeTurnResult,
+  type SubagentSessionDelegate,
+  type SubagentSessionExecutionRequest,
+  type SubagentWorkspaceBootstrap,
+} from "./runtime.js";
+export {
+  APPLY_PATCH_HOST_TOOL_NAME,
+  buildApplyPatchToolDefinition,
+  filterStandardHostFileToolDefinitions,
+  shouldUseApplyPatchFileTools,
+  type ApplyPatchEligibilityInput,
+} from "./apply-patch-eligibility.js";
+export {
+  appendToolResultMessage,
+  appendUserMessage,
+  assistantToolCallMessageFromState,
+  buildAgentModeSystemMessage,
+  buildAttributionSystemMessage,
+  buildBasicInfoSystemMessage,
+  buildDreamsSystemMessage,
+  buildExtensionsSystemMessage,
+  buildLoopModeSystemMessage,
+  buildMcpCatalogSystemMessage,
+  buildRulesSystemMessage,
+  buildSkillsCatalogSystemMessage,
+  buildSpiritCoreHostPrompt,
+  buildToolAgentHostPrompt,
+  extractLastAssistantText,
+  finalAssistantHistoryMessageFromState,
+  mergeEnabledExtensionSystemPrompts,
+  truncateHistoryForCompaction,
+  truncateToolAgentStateForContextRetry,
+  type ToolAgentActiveSkill,
+  type ToolAgentActiveSkillResourceEntry,
+  type ToolAgentAttributionFlags,
+  type ToolAgentBasicInfo,
+  type ToolAgentEnabledRule,
+  type ToolAgentEnabledSkillCatalogEntry,
+  type ToolAgentExtensionSystemPrompt,
+  type ToolAgentHostInfo,
+  type ToolAgentHostKind,
+  type ToolAgentInstructionScope,
+  type ToolAgentMcpAppContext,
+  type ToolAgentPlanMetadata,
+  type ToolAgentState,
+  type ToolAgentSystemInfo,
+} from "./tool-agent.js";
+export {
+  appendUserLlmMessage,
+  continueToolAgentStateFromHistory,
+  llmHistoryToStateMessages,
+  llmMessageToStateMessage,
+  rebuildToolAgentStateAfterCompaction,
+  startToolAgentStateFromHistory,
+  type RebuildToolAgentStateAfterCompactionOptions,
+  type StartToolAgentStateOptions,
+  type ToolAgentHistoryStateOptions,
+} from "./tool-agent-helpers.js";
+export { deriveSessionPromptCacheKey } from "./prompt-cache.js";
+export {
+  configureLlmClientVersion,
+  getLlmFetch,
+  setLlmFetchTransportOverrideForTests,
+} from "./llm-fetch.js";
+export { runInLlmRetryObservationContext } from "./llm-retry.js";
+export {
+  compactHistoryWithProviderChat,
+  exportNeutralHistory,
+  filterProviderStateForInstance,
+  findCompactSummaryTextInHistory,
+  isProducerScopedProviderState,
+  llmMessagesToProviderMessages,
+  providerAssistantToLlmMessage,
+  ProviderContractLlmTransport,
+  type ProviderRuntimeConfig,
+} from "./provider-transport.js";
+export {
+  applyHostToolDescriptionHints,
+  applySubagentLanguageModelSelectors,
+  ASK_MODE_EXCLUDED_HOST_TOOL_NAMES,
+  assertAgentModeAllowsHostTool,
+  assertFinishTaskToolAllowed,
+  buildBackgroundTaskToolDefinitions,
+  buildBuiltinHostToolDefinitions,
+  buildDreamCollectorSystemMessage,
+  buildDreamHostToolDefinitions,
+  buildFinishTaskHostToolDefinitions,
+  buildPlanModeHostToolDefinitions,
+  buildTodoHostToolDefinitions,
+  filterContributedToolDefinitionsForAgentMode,
+  filterHostToolDefinitionsForAgentMode,
+  FINISH_TASK_TOOL_NAME,
+  isAskAgentMode,
+  isPlanAgentMode,
+  type BuiltinHostToolDefinitionEnvironment,
+  type ContributedHostToolDefinition,
+  type DreamHostToolName,
+  type HostToolDescriptionHint,
+} from "./host-tools.js";
+export { buildStartImplementingPrompt } from "./plan-user-turn.js";
+export { USE_SAME_LANGUAGE_AS_USER_MESSAGE_RULE } from "./user-message-language.js";
+export {
+  buildShellToolResult,
+  combineShellToolOutput,
+  parseShellToolResult,
+  serializeShellToolResult,
+  type ShellToolResult,
+} from "./shell-tool-result.js";
+export {
+  formatNestedAgentsReminder,
+  type NestedAgentsNotification,
+  type NestedAgentsToolCallInput,
+  type NestedAgentsTrackerPort,
+} from "./nested-agents.js";
+export {
+  throwUnknownToolError,
+  toolNamesFromDefinitions,
+  unknownToolErrorMessage,
+} from "./unknown-tool-error.js";
+export { finishTaskNoticeFromSummary } from "./finish-task-preview.js";
+export { previewRequestFromStreamingArguments } from "./tool-streaming-preview-gate.js";
+export {
+  DEFAULT_MCP_LOGGER,
+  findMcpServerNameConflict,
+  invalidateSharedUserMcpToolingCache,
+  MCP_CONFIG_FILE_NAME,
+  McpAccessGrants,
+  McpAppToolApprovalRequiredError,
+  McpConfigError,
+  mcpExtensionServerKey,
+  McpExtensionServerUnavailableError,
+  McpServerStatusStore,
+  McpService,
+  NOOP_MCP_LOGGER,
+  normalizeCapabilityToggles,
+  normalizeMcpServerConfig,
+  parseMcpConfigFile,
+  serializeManagedServerForRust,
+  serializeManagedServersForRust,
+  SPIRIT_PROVIDER_KEY,
+  type ActiveMcpProviderContext,
+  type McpAppResourcePayload,
+  type McpConfigFile,
+  type McpConfigSource,
+  type McpExtensionServerTarget,
+  type McpExtensionTransportProvider,
+  type McpExtraConfigProvider,
+  type McpLogger,
+  type McpServerConfig,
+  type McpServerStatus,
+  type McpServiceOptions,
+  type McpStdioTransportConfig,
+  type McpToolRequest,
+  type McpUiOpenRequest,
+  type McpUiOpenResult,
+  type McpUiOpener,
+  type RustManagedMcpServerWire,
+  type RustMcpTransportWire,
+  type ToolAgentMcpToolCatalogSnapshot,
+} from "./mcp/index.js";
+export {
+  authorizeLazyToolGatewayRequest,
+  createBuiltInLazyToolGatewayBackendWithCall,
+  createCompositeLazyToolGatewayBackend,
+  createMcpLazyToolGatewayBackend,
+  executeLazyToolGatewayCall,
+  lookupMcpToolCallTarget,
+  LAZY_BUILT_IN_SERVER_DESKTOP,
+  LAZY_TOOL_PROVIDER_BUILT_IN,
+  mergeLazyToolCatalogSnapshots,
+  parseBuiltInLazyToolCallArguments,
+  parseLazyToolGatewayArguments,
+  resolveMcpToolCallApprovalAnnotations,
+  TOOL_CALL_TOOL_NAME,
+  type BuiltInLazyToolIndexEntry,
+  type LazyToolGatewayToolRequest,
+} from "./tool-gateway/index.js";
+export {
+  APPEND_DIAGNOSTICS_AFTER_WRITES,
+  buildLspHostToolDefinitions,
+  buildLspWriteDiagnosticsUi,
+  executeGetDiagnostics,
+  formatDiagnosticsForLlm,
+  formatDiagnosticsSummaryBlock,
+  GET_DIAGNOSTICS_TOOL_NAME,
+  HOST_WRITE_TOOL_NAMES,
+  isLspDiagnosticsToolRequest,
+  isLspSupportedExtension,
+  LSP_SUPPORTED_EXTENSIONS,
+  type LspDiagnostic,
+  type LspFileChangeNotification,
+  type LspFileSnapshot,
+  type LspReadyProviderSummary,
+  type LspWriteDiagnosticsUi,
+} from "./lsp/index.js";
+export {
+  DEFAULT_HOOK_TIMEOUT_SECONDS,
+  emptyHookRunResult,
+  emptyHooksConfigFile,
+  HOOK_EVENT_NAMES,
+  HookConfigError,
+  hookMatcherTarget,
+  HOOKS_CONFIG_FILE_NAME,
+  isPreHookEvent,
+  mergePreEventHookPermission,
+  parseHooksConfigFile,
+  resolveHookCommandPath,
+  resolveMergedHookDefinitions,
+  runSessionEndHook,
+  runSessionStartHookAndApply,
+  serializeHookInput,
+  SubmitPromptHookDeniedError,
+  type HookCommandOutput,
+  type HookDefinition,
+  type HookEventName,
+  type HookExecutionRecord,
+  type HookInput,
+  type HookPermission,
+  type HookRunner,
+  type HookRunnerContext,
+  type HookRunResult,
+  type HooksConfigFile,
+  type ResolvedHookDefinition,
+  type SessionEndHookInput,
+  type SessionStartHookInput,
+} from "./hooks/index.js";

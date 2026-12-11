@@ -1,7 +1,7 @@
 import path from "node:path";
 
 import type {
-  LlmActiveSkill,
+  ToolAgentActiveSkill,
   PendingWorkspaceFile,
   RuntimeApprovalDecision,
   RuntimeEvent,
@@ -66,7 +66,7 @@ export interface SubmitUserTurnAfterInitializedOptions {
   startImplementing?: boolean;
   preserveRewindWarnings?: boolean;
   displayText?: string;
-  turnSkills?: LlmActiveSkill[];
+  turnSkills?: ToolAgentActiveSkill[];
   explicitWorkspaceFiles?: PendingWorkspaceFile[];
   /** Reuse message id from a queued turn when draining the queue. */
   preallocatedMessageId?: number;

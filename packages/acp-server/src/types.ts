@@ -1,4 +1,4 @@
-import type { AgentMode, LlmEnabledSkillCatalogEntry } from "@spiritagent/agent-core";
+import type { AgentMode, ToolAgentEnabledSkillCatalogEntry } from "@spiritagent/agent-core";
 
 /**
  * ACP Server runtime paths. LLM transport and sessions are hosted by Spirit Server.
@@ -18,7 +18,7 @@ export interface AcpSessionState {
   readonly workspaceRoot: string;
   currentMode: AgentMode;
   /** Skill catalog entries discovered at session open/load */
-  enabledSkillCatalog: LlmEnabledSkillCatalogEntry[];
+  enabledSkillCatalog: ToolAgentEnabledSkillCatalogEntry[];
 }
 
 /**

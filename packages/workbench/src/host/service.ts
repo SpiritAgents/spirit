@@ -30,13 +30,13 @@ import {
   buildToolAgentHostPrompt,
   exportNeutralHistory,
   type ChatArchive,
-  type LlmExtensionSystemPrompt,
+  type ToolAgentExtensionSystemPrompt,
   type McpService,
   type RuntimeApprovalDecision,
   type RuntimeEvent,
   type PendingWorkspaceFile,
   McpAppToolApprovalRequiredError,
-  type LlmActiveSkill,
+  type ToolAgentActiveSkill,
   type McpUiOpenRequest,
   type McpUiOpenResult,
 } from "@spiritagent/agent-core";
@@ -2789,12 +2789,12 @@ export class DesktopHostService {
 
   private async resolveTurnSkillsFromChipAliases(
     aliases: readonly string[] | undefined,
-  ): Promise<LlmActiveSkill[]> {
+  ): Promise<ToolAgentActiveSkill[]> {
     if (!Array.isArray(aliases) || aliases.length === 0) {
       return [];
     }
 
-    const turnSkills: LlmActiveSkill[] = [];
+    const turnSkills: ToolAgentActiveSkill[] = [];
     const seen = new Set<string>();
     for (const alias of aliases) {
       let skillName: string;
@@ -6021,8 +6021,8 @@ export class DesktopHostService {
     await this.workspaceToolTabs.reconcileExtensions(state.extensionsList);
   }
 
-  private async collectExtensionSystemPrompts(): Promise<LlmExtensionSystemPrompt[]> {
-    return this.callDaemonExtensionRpc<LlmExtensionSystemPrompt[]>(
+  private async collectExtensionSystemPrompts(): Promise<ToolAgentExtensionSystemPrompt[]> {
+    return this.callDaemonExtensionRpc<ToolAgentExtensionSystemPrompt[]>(
       "host.collectExtensionSystemPrompts",
       {},
     );
@@ -6503,7 +6503,7 @@ export class DesktopHostService {
   private requireEnabledSkillEntry(skillName: string): {
     source: {
       id: string;
-      scope: LlmActiveSkill["scope"];
+      scope: ToolAgentActiveSkill["scope"];
       name: string;
       description: string;
       path: string;

@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, it } from "vitest";
 
+import { createLlmMessageContentFromText } from "@spiritagent/agent-core";
 import { createHostAutomationStore } from "@spiritagent/automations";
 import { createSessionId } from "@spiritagent/sessions/session-id";
 import { openSessionStore } from "@spiritagent/sessions/store/session-store";
@@ -477,7 +478,7 @@ describe("HostService parity RPCs", () => {
     sessionStore.saveArchive(sessionId, {
       messages: [],
       assistantAux: [],
-      llmHistory: [{ role: "user", content: noticeContent }],
+      llmHistory: [{ role: "user", content: createLlmMessageContentFromText(noticeContent) }],
       backgroundTaskNotifications: [
         {
           task: {

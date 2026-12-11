@@ -1,4 +1,4 @@
-import type { LlmExtensionSystemPrompt } from "@spiritagent/agent-core";
+import type { ToolAgentExtensionSystemPrompt } from "@spiritagent/agent-core";
 import type { HostExtensionEvent } from "@spiritagent/extensions";
 
 export type ExtensionWarmupTrigger =
@@ -6,7 +6,7 @@ export type ExtensionWarmupTrigger =
   | { type: "session"; event: HostExtensionEvent };
 
 export interface ExtensionWarmupCallbacks {
-  collectSystemPrompts(): Promise<LlmExtensionSystemPrompt[]>;
+  collectSystemPrompts(): Promise<ToolAgentExtensionSystemPrompt[]>;
   refreshExtensionsListFull(): Promise<void>;
   dispatchEvent(event: HostExtensionEvent): Promise<void>;
   applyWarmupToRuntime(): Promise<void>;
@@ -17,7 +17,7 @@ export class ExtensionWarmupCoordinator {
   private generation = 0;
   private loadingCount = 0;
 
-  systemPromptsCache: LlmExtensionSystemPrompt[] = [];
+  systemPromptsCache: ToolAgentExtensionSystemPrompt[] = [];
   warmupReady = false;
 
   invalidate(): void {

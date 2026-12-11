@@ -1,4 +1,4 @@
-import { type LlmActiveSkill, type LlmToolAgentBasicInfo } from "@spiritagent/agent-core";
+import { type ToolAgentActiveSkill, type ToolAgentBasicInfo } from "@spiritagent/agent-core";
 import { resolveTranscriptSessionDir } from "../transcript.js";
 
 import { spiritDataDir } from "./storage.js";
@@ -11,7 +11,7 @@ export function buildDesktopRuntimeBasicInfo(
   toolExecutor: DesktopToolExecutor,
   gitBranch?: string,
   sessionId?: string,
-): LlmToolAgentBasicInfo {
+): ToolAgentBasicInfo {
   const shell = toolExecutor.toolDefinitionEnvironment();
   const normalizedGitBranch = gitBranch?.trim();
   const normalizedSessionId = sessionId?.trim();
@@ -28,7 +28,7 @@ export function buildDesktopRuntimeBasicInfo(
   };
 }
 
-export function cloneActiveSkills(skills: LlmActiveSkill[]): LlmActiveSkill[] {
+export function cloneActiveSkills(skills: ToolAgentActiveSkill[]): ToolAgentActiveSkill[] {
   return skills.map((skill) => ({
     ...skill,
     resources: skill.resources.map((resource) => ({ ...resource })),

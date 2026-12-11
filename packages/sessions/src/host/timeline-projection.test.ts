@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { createLlmMessageContentFromText } from "@spiritagent/agent-core";
 
 import {
   projectConversationMessagesFromSession,
@@ -38,7 +39,9 @@ describe("timeline-projection", () => {
 
     const projected = projectConversationMessagesFromSession({
       timeline: turns,
-      llmHistory: [{ role: "user", content: "Compacted context." }],
+      llmHistory: [
+        { role: "user", content: createLlmMessageContentFromText("Compacted context.") },
+      ],
     });
 
     expect(projected.map((m) => m.id)).toEqual([4, 7, 9]);
@@ -78,10 +81,10 @@ describe("timeline-projection", () => {
     const projected = projectConversationMessagesFromSession({
       timeline: [],
       llmHistory: [
-        { role: "user", content: "Run tests" },
+        { role: "user", content: createLlmMessageContentFromText("Run tests") },
         {
           role: "assistant",
-          content: "",
+          content: createLlmMessageContentFromText(""),
           toolCalls: [
             { id: "sh-1", name: "shell", argumentsJson: JSON.stringify({ command: "pnpm test" }) },
           ],
@@ -89,11 +92,13 @@ describe("timeline-projection", () => {
         {
           role: "tool",
           toolCallId: "sh-1",
-          content: JSON.stringify({ exitCode: 1, stderr: "test failed" }),
+          content: createLlmMessageContentFromText(
+            JSON.stringify({ exitCode: 1, stderr: "test failed" }),
+          ),
         },
         {
           role: "assistant",
-          content: "One test failed.",
+          content: createLlmMessageContentFromText("One test failed."),
           providerState: { thinking: "Analyze stderr" },
         },
       ],
@@ -118,10 +123,10 @@ describe("timeline-projection", () => {
         { kind: "runtime", event: { kind: "assistant-response-completed" }, sequence: 4 },
       ],
       llmHistory: [
-        { role: "user", content: "Turn 1" },
-        { role: "assistant", content: "Reply 1" },
-        { role: "user", content: "Turn 2" },
-        { role: "assistant", content: "Reply 2" },
+        { role: "user", content: createLlmMessageContentFromText("Turn 1") },
+        { role: "assistant", content: createLlmMessageContentFromText("Reply 1") },
+        { role: "user", content: createLlmMessageContentFromText("Turn 2") },
+        { role: "assistant", content: createLlmMessageContentFromText("Reply 2") },
       ],
     });
 
@@ -154,10 +159,10 @@ describe("timeline-projection", () => {
     const projected = projectConversationMessagesFromSession({
       timeline: [],
       llmHistory: [
-        { role: "user", content: "Run long command" },
+        { role: "user", content: createLlmMessageContentFromText("Run long command") },
         {
           role: "assistant",
-          content: "",
+          content: createLlmMessageContentFromText(""),
           toolCalls: [
             {
               id: "sh-kill",
@@ -169,7 +174,9 @@ describe("timeline-projection", () => {
         {
           role: "tool",
           toolCallId: "sh-kill",
-          content: JSON.stringify({ exitCode: null, stderr: "Terminated by signal" }),
+          content: createLlmMessageContentFromText(
+            JSON.stringify({ exitCode: null, stderr: "Terminated by signal" }),
+          ),
         },
       ],
     });
@@ -204,7 +211,7 @@ describe("timeline-projection", () => {
     const noticeContent = "Background task stopped.\ntask_id: bg-1";
     const fromHistory = projectConversationMessagesFromSession({
       timeline: [],
-      llmHistory: [{ role: "user", content: noticeContent }],
+      llmHistory: [{ role: "user", content: createLlmMessageContentFromText(noticeContent) }],
       taskNotifications: [
         {
           task: baseTask,

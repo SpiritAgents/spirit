@@ -6,8 +6,8 @@ import type {
   BackgroundTaskNotification,
   BackgroundTaskRecord,
   JsonValue,
-  LlmActiveSkill,
-  LlmEnabledSkillCatalogEntry,
+  ToolAgentActiveSkill,
+  ToolAgentEnabledSkillCatalogEntry,
   LlmMessage,
   RuntimeApprovalDecision,
   RuntimeEvent,
@@ -60,7 +60,7 @@ export interface SessionSummary {
   workspaceRoot: string;
   currentMode: AgentMode;
   modes: typeof AVAILABLE_MODES;
-  enabledSkillCatalog: LlmEnabledSkillCatalogEntry[];
+  enabledSkillCatalog: ToolAgentEnabledSkillCatalogEntry[];
 }
 
 export interface LoadedSessionState extends SessionSummary {
@@ -353,7 +353,7 @@ export class SessionManager {
     workspaceRoot: string,
     agentMode: AgentMode,
     client?: ServerRpcClient,
-  ): Promise<LlmEnabledSkillCatalogEntry[]> {
+  ): Promise<ToolAgentEnabledSkillCatalogEntry[]> {
     try {
       const metadata = client
         ? await client.call<DaemonCliMetadataSkillResponse>("host.loadCliMetadata", {
@@ -373,10 +373,10 @@ export class SessionManager {
 
   async resolveActiveSkill(
     sessionId: string,
-    entry: LlmEnabledSkillCatalogEntry,
-  ): Promise<LlmActiveSkill> {
+    entry: ToolAgentEnabledSkillCatalogEntry,
+  ): Promise<ToolAgentActiveSkill> {
     const session = this.requireSession(sessionId);
-    return this.daemon.call<LlmActiveSkill>("host.resolveActiveSkill", {
+    return this.daemon.call<ToolAgentActiveSkill>("host.resolveActiveSkill", {
       workspaceRoot: session.workspaceRoot,
       skill: {
         id: entry.id,
@@ -429,7 +429,7 @@ export class SessionManager {
     sessionId: string,
     text: string,
     images: string[],
-    skills: LlmActiveSkill[],
+    skills: ToolAgentActiveSkill[],
   ): Promise<StopReason> {
     const session = this.sessions.get(sessionId);
     if (!session || session.closing) {

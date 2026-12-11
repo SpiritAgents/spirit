@@ -37,8 +37,8 @@ import {
   type ScriptedToolRequest,
 } from "./harness.js";
 import { STREAM_STALL_TIMEOUT_MS } from "../../../../runtime/constants.js";
+import type { ToolDefinition } from "../../../../tool-definition.js";
 import type {
-  JsonValue,
   LlmTransport,
   StartedToolAgentRound,
   ToolAgentRoundCompletion,
@@ -926,7 +926,7 @@ class PreviewEarlyExecutionTransport implements LlmTransport<undefined, Scripted
   async startToolAgentRound(
     _config: undefined,
     _state: ScriptedState,
-    _tools: JsonValue,
+    _tools: readonly ToolDefinition[],
   ): Promise<ToolAgentRoundCompletion<ScriptedState>> {
     throw new Error("preview early execution smoke should use the streaming transport.");
   }
@@ -934,7 +934,7 @@ class PreviewEarlyExecutionTransport implements LlmTransport<undefined, Scripted
   async startToolAgentRoundStreaming(
     _config: undefined,
     state: ScriptedState,
-    _tools: JsonValue,
+    _tools: readonly ToolDefinition[],
   ): Promise<StartedToolAgentRound<ScriptedState>> {
     this.rounds += 1;
 
@@ -1066,7 +1066,7 @@ class AuthorizationFailureTransport implements LlmTransport<undefined, ScriptedS
   async startToolAgentRound(
     _config: undefined,
     state: ScriptedState,
-    _tools: JsonValue,
+    _tools: readonly ToolDefinition[],
   ): Promise<ToolAgentRoundCompletion<ScriptedState>> {
     this.rounds += 1;
 
@@ -1173,7 +1173,7 @@ class PreviewBackgroundTransport implements LlmTransport<undefined, ScriptedStat
   async startToolAgentRound(
     _config: undefined,
     _state: ScriptedState,
-    _tools: JsonValue,
+    _tools: readonly ToolDefinition[],
   ): Promise<ToolAgentRoundCompletion<ScriptedState>> {
     throw new Error("preview background smoke should use the streaming transport.");
   }
@@ -1181,7 +1181,7 @@ class PreviewBackgroundTransport implements LlmTransport<undefined, ScriptedStat
   async startToolAgentRoundStreaming(
     _config: undefined,
     state: ScriptedState,
-    _tools: JsonValue,
+    _tools: readonly ToolDefinition[],
   ): Promise<StartedToolAgentRound<ScriptedState>> {
     this.rounds += 1;
 

@@ -1,4 +1,4 @@
-import type { ChatArchive, LlmActiveSkill, RuntimeEvent } from "@spiritagent/agent-core";
+import type { ChatArchive, ToolAgentActiveSkill, RuntimeEvent } from "@spiritagent/agent-core";
 import type { StoredSessionKind } from "@spiritagent/api/stored-sessions";
 import type { DesktopToolRequest } from "./contracts.js";
 import type { ApprovalLevel } from "@spiritagent/api/approval-level";
@@ -70,7 +70,7 @@ export interface SessionBundle {
   rewindableMessageIds: Set<number>;
   rewindWarnings: FileRewindWarning[];
   messageIdCounter: number;
-  currentTurnSkills: LlmActiveSkill[];
+  currentTurnSkills: ToolAgentActiveSkill[];
   nextTimelineAssistantSegmentKind: DesktopTimelineSegmentKind;
   deferredRuntimeRefreshWhileBusy: boolean;
   /**

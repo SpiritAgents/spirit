@@ -5,7 +5,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, test } from "vitest";
 
-import { setLlmFetchTransportOverrideForTests } from "@spiritagent/agent-core";
+import {
+  createLlmMessageContentFromText,
+  setLlmFetchTransportOverrideForTests,
+} from "@spiritagent/agent-core";
 import { closeSessionStore, openSessionStore } from "@spiritagent/sessions/store/session-store";
 
 import { HostService } from "../src/host-service.js";
@@ -334,8 +337,8 @@ test("stored-session forks preserve every approval level and reject invalid anch
           ],
           assistantAux: [],
           llmHistory: [
-            { role: "user", content: "Question" },
-            { role: "assistant", content: "Answer" },
+            { role: "user", content: createLlmMessageContentFromText("Question") },
+            { role: "assistant", content: createLlmMessageContentFromText("Answer") },
           ],
           subagentSessions: [],
           loopEnabled: false,

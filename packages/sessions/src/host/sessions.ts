@@ -4,7 +4,10 @@ import type {
   StoredSessionKind,
   StoredSessionListItem,
 } from "@spiritagent/api/stored-sessions";
-import { isManualCompactionUiStatusText } from "@spiritagent/agent-core";
+import {
+  createLlmMessageContentFromText,
+  isManualCompactionUiStatusText,
+} from "@spiritagent/agent-core";
 import {
   hydrateTimelineSnapshotFromPersistence,
   normalizeTimelineSnapshotForPersistence,
@@ -259,8 +262,7 @@ export function buildLlmHistoryFallbackFromDesktopMessages(
     )
     .map((message) => ({
       role: message.role,
-      content: message.content,
-      imagePaths: [],
+      content: createLlmMessageContentFromText(message.content),
     }));
 
   return fallback;

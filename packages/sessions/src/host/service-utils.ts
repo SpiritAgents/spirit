@@ -175,59 +175,23 @@ export function currentApiBase(config: DesktopConfigFile): string {
 }
 
 export function cloneArchiveHistory(history: ChatArchive["llmHistory"]): ChatArchive["llmHistory"] {
-  return history.map((message) => {
-    if (Array.isArray(message.content)) {
-      return {
-        role: message.role,
-        content: cloneLlmMessageContent(message.content),
-        ...("toolCallId" in message && typeof message.toolCallId === "string"
-          ? { toolCallId: message.toolCallId }
-          : {}),
-        ...("toolCalls" in message && Array.isArray(message.toolCalls)
-          ? {
-              toolCalls: message.toolCalls.map((toolCall) => ({
-                id: toolCall.id,
-                name: toolCall.name,
-                argumentsJson: toolCall.argumentsJson,
-              })),
-            }
-          : {}),
-        ...("providerState" in message &&
-        typeof message.providerState === "object" &&
-        message.providerState !== null
-          ? { providerState: cloneLlmProviderState(message.providerState) }
-          : {}),
-      };
-    }
-
-    return {
-      role: message.role,
-      content: message.content,
-      imagePaths: [...(("imagePaths" in message ? message.imagePaths : []) ?? [])],
-      videoPaths: [
-        ...(("videoPaths" in message && Array.isArray(message.videoPaths)
-          ? message.videoPaths
-          : []) ?? []),
-      ],
-      ...("toolCallId" in message && typeof message.toolCallId === "string"
-        ? { toolCallId: message.toolCallId }
-        : {}),
-      ...("toolCalls" in message && Array.isArray(message.toolCalls)
-        ? {
-            toolCalls: message.toolCalls.map((toolCall) => ({
-              id: toolCall.id,
-              name: toolCall.name,
-              argumentsJson: toolCall.argumentsJson,
-            })),
-          }
-        : {}),
-      ...("providerState" in message &&
-      typeof message.providerState === "object" &&
-      message.providerState !== null
-        ? { providerState: cloneLlmProviderState(message.providerState) }
-        : {}),
-    };
-  });
+  return history.map((message) => ({
+    role: message.role,
+    content: cloneLlmMessageContent(message.content),
+    ...(typeof message.toolCallId === "string" ? { toolCallId: message.toolCallId } : {}),
+    ...(Array.isArray(message.toolCalls)
+      ? {
+          toolCalls: message.toolCalls.map((toolCall) => ({
+            id: toolCall.id,
+            name: toolCall.name,
+            argumentsJson: toolCall.argumentsJson,
+          })),
+        }
+      : {}),
+    ...(typeof message.providerState === "object" && message.providerState !== null
+      ? { providerState: cloneLlmProviderState(message.providerState) }
+      : {}),
+  }));
 }
 
 export function cloneArchiveSubagentSessions(

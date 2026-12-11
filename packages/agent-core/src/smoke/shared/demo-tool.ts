@@ -1,3 +1,4 @@
+import { isJsonObject } from "../../json-guards.js";
 import type {
   AuthorizationDecision,
   JsonValue,
@@ -7,6 +8,7 @@ import type {
   ToolExecutor,
 } from "../../ports.js";
 import { createToolExecutionTextOutput } from "../../ports.js";
+import { createToolDefinition, type ToolDefinition } from "../../tool-definition.js";
 
 export interface DemoToolRequest {
   name: string;
@@ -14,31 +16,28 @@ export interface DemoToolRequest {
   parsedArguments: JsonValue;
 }
 
-export function demoLookupToolDefinition(): JsonValue[] {
+export function demoLookupToolDefinition(): ToolDefinition[] {
   return [
-    {
-      type: "function",
-      function: {
-        name: "demo_lookup",
-        description: "Demo tool used to verify OpenAI-compatible tool-calling integration.",
-        parameters: {
-          type: "object",
-          properties: {
-            query: {
-              type: "string",
-              description: "Lookup query.",
-            },
+    createToolDefinition(
+      "demo_lookup",
+      "Demo tool used to verify OpenAI-compatible tool-calling integration.",
+      {
+        type: "object",
+        properties: {
+          query: {
+            type: "string",
+            description: "Lookup query.",
           },
-          required: ["query"],
-          additionalProperties: false,
         },
+        required: ["query"],
+        additionalProperties: false,
       },
-    },
+    ),
   ];
 }
 
 export class DemoToolExecutor implements ToolExecutor<DemoToolRequest> {
-  toolDefinitionsJson(): JsonValue {
+  toolDefinitionsJson(): ToolDefinition[] {
     return demoLookupToolDefinition();
   }
 
@@ -128,8 +127,4 @@ export class DemoToolExecutor implements ToolExecutor<DemoToolRequest> {
   async getMcpPrompt(_name: string, _prompt: string, _argsJson?: string): Promise<JsonValue> {
     throw new Error("DemoToolExecutor.getMcpPrompt is not implemented.");
   }
-}
-
-function isJsonObject(value: JsonValue): value is Record<string, JsonValue> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
