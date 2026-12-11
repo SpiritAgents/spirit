@@ -34,6 +34,8 @@ import { ModelPickerLabelsProvider, useModelPickerLabels } from "./labels.js";
 import { ModelPickerRuntimeProvider, useModelPickerRuntime } from "./runtime.js";
 import {
   declaredModeOptions,
+  declaredServiceTierDisplayLabel,
+  declaredServiceTierProfileById,
   effectiveDeclaredServiceTier,
   hasOutOfRangeKnobSelection,
   modelEffortTriggerLabel,
@@ -564,7 +566,12 @@ function ModelPickerTriggerLabel({
     secondaryLabels.push(effortLabel);
   }
   if (suffixTier !== undefined) {
-    secondaryLabels.push(labels.serviceTierValue(suffixTier));
+    const suffixTierProfile = declaredServiceTierProfileById(model, suffixTier, catalogEntry);
+    secondaryLabels.push(
+      suffixTierProfile
+        ? declaredServiceTierDisplayLabel(suffixTierProfile, labels.serviceTierValue)
+        : labels.serviceTierValue(suffixTier),
+    );
   }
 
   return (
