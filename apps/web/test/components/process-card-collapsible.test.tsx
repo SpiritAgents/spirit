@@ -140,6 +140,7 @@ test("live merged process group exposes a single Move to Background button bound
   renderMergedGroup(messages, onMoveToBackground);
 
   const moveButton = screen.getByRole("button", { name: "Move to Background" });
+  expect(moveButton.className).toContain("-my-1");
   fireEvent.click(moveButton);
   expect(onMoveToBackground).toHaveBeenCalledTimes(1);
   expect(onMoveToBackground).toHaveBeenCalledWith("exec-2");

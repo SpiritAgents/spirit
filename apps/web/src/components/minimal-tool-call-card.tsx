@@ -91,7 +91,9 @@ export function MoveToBackgroundButton({
           type="button"
           variant="ghost"
           size="icon-xs"
-          className={cn(TOOL_CARD_HEADER_BUTTON_CLASS, className)}
+          // Keep the 24px icon-xs hit target from inflating 13px single-line process headers
+          // (~19.5px) when this button mounts/unmounts as an execute call starts and finishes.
+          className={cn(TOOL_CARD_HEADER_BUTTON_CLASS, "-my-1", className)}
           aria-label={t("tool.moveToBackground")}
           onClick={(event) => {
             event.stopPropagation();
