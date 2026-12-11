@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
 use anyhow::Result;
+use clap::Subcommand;
 use rust_i18n::t;
 
 use crate::{
@@ -10,9 +11,16 @@ use crate::{
     ports::AppPaths,
 };
 
+#[derive(Subcommand)]
 pub enum HookCommand {
-    List { workspace: Option<PathBuf> },
-    Validate { workspace: Option<PathBuf> },
+    List {
+        #[arg(long, value_name = "path")]
+        workspace: Option<PathBuf>,
+    },
+    Validate {
+        #[arg(long, value_name = "path")]
+        workspace: Option<PathBuf>,
+    },
 }
 
 pub fn handle_hooks_cli(action: HookCommand) -> Result<()> {

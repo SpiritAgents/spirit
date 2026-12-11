@@ -59,6 +59,7 @@ mod input;
 mod marketplace;
 mod mcp_actions;
 mod overlay;
+pub mod paste_replay;
 mod pickers;
 mod projection;
 mod runtime_events;

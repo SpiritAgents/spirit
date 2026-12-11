@@ -1,7 +1,7 @@
 use anyhow::Result;
 use clap::{ArgAction, CommandFactory, Parser, Subcommand};
 use crossterm::event::{
-    self, Event, KeyCode, KeyEventKind, KeyModifiers, MouseButton, MouseEventKind,
+    self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEventKind,
 };
 use ratatui::Terminal;
 use std::{
@@ -10,22 +10,24 @@ use std::{
 };
 
 use spirit::ports::{ApprovalLevel, TuiMode};
+use spirit::tui::clipboard::{load_clipboard_image, load_clipboard_text, normalize_pasted_text};
+use spirit::tui::paste_replay::{
+    PasteKeyHandling, PasteReplayTracker, PasteTarget, maybe_log_event_batch,
+    next_paste_unit_in_batch, paste_target,
+};
 use spirit::tui::{InlineRecreate, TerminalGuard};
 use spirit::{
-    AutomationCommand, ConfigCommand, ExtensionCommand, ExtensionMarketplaceCommand, GitCommand,
-    GlobalCliOptions, HookCommand, McpCommand, ModelAddCommand, ModelCommand, PermissionCommand,
-    SessionCommand, SkillCommand, TaskCommand, TuiShell, bootstrap_config, handle_automation_cli,
-    handle_config_cli, handle_extension_cli, handle_git_cli, handle_hooks_cli, handle_mcp_cli,
-    handle_model_cli, handle_permissions_cli, handle_session_cli, handle_skill_cli,
-    handle_task_cli, logging, resolve_session_tui_mode, run_headless_prompt, run_serve, tui,
+    AutomationCommand, ConfigCommand, ExtensionCommand, GitCommand, GlobalCliOptions, HookCommand,
+    McpCommand, ModelCommand, PermissionCommand, RemoteCommand, SessionCommand, SkillCommand,
+    TaskCommand, TuiShell, bootstrap_config, handle_automation_cli, handle_config_cli,
+    handle_extension_cli, handle_git_cli, handle_hooks_cli, handle_mcp_cli, handle_model_cli,
+    handle_permissions_cli, handle_session_cli, handle_skill_cli, handle_task_cli, logging,
+    resolve_session_tui_mode, run_headless_prompt, run_serve, tui,
 };
 
 const MAX_EVENT_BATCH_PER_TICK: usize = 2048;
 const ACTIVE_POLL_INTERVAL: Duration = Duration::from_millis(16);
 const IDLE_POLL_INTERVAL: Duration = Duration::from_millis(50);
-const IMPLICIT_PASTE_MAX_GAP: Duration = Duration::from_millis(180);
-const EXPLICIT_PASTE_REPLAY_MAX_GAP: Duration = Duration::from_millis(750);
-const MAX_RECENT_BURST_CHARS: usize = 4096;
 
 #[cfg(target_os = "windows")]
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LSHIFT, VK_RSHIFT};
@@ -85,363 +87,58 @@ enum Commands {
     /// Manage workspace, user, and extension skills
     Skill {
         #[command(subcommand)]
-        action: Option<SkillAction>,
+        action: Option<SkillCommand>,
     },
     /// Manage and trigger automations
     Automation {
         #[command(subcommand)]
-        action: AutomationAction,
+        action: AutomationCommand,
     },
     /// List and execute workspace tasks
     Task {
         #[command(subcommand)]
-        action: TaskAction,
+        action: TaskCommand,
     },
     /// Inspect Git status and worktrees
     Git {
         #[command(subcommand)]
-        action: GitAction,
+        action: GitCommand,
     },
     Interactive,
     /// Run the shared server daemon in the foreground (WebSocket backend for hosts)
     Serve,
     Model {
         #[command(subcommand)]
-        action: Box<ModelAction>,
+        action: Box<ModelCommand>,
     },
     Config {
         #[command(subcommand)]
-        action: ConfigAction,
+        action: ConfigCommand,
     },
     Mcp {
         #[command(subcommand)]
-        action: McpAction,
+        action: McpCommand,
     },
     Extension {
         #[command(subcommand)]
-        action: ExtensionAction,
+        action: ExtensionCommand,
     },
     Hook {
         #[command(subcommand)]
-        action: HookAction,
+        action: HookCommand,
     },
     Remote {
         #[command(subcommand)]
-        action: RemoteAction,
+        action: RemoteCommand,
     },
     Permission {
         #[command(subcommand)]
-        action: PermissionAction,
+        action: PermissionCommand,
     },
     /// List and export stored sessions
     Session {
         #[command(subcommand)]
-        action: SessionAction,
-    },
-}
-
-#[derive(Subcommand)]
-enum SkillAction {
-    List {
-        #[arg(long, default_value_t = false)]
-        json: bool,
-    },
-    Enable {
-        #[arg(value_name = "name")]
-        name: String,
-    },
-    Disable {
-        #[arg(value_name = "name")]
-        name: String,
-    },
-    Show {
-        #[arg(value_name = "name")]
-        name: String,
-    },
-}
-
-#[derive(Subcommand)]
-enum AutomationAction {
-    List {
-        #[arg(long, default_value_t = false)]
-        json: bool,
-    },
-    Run {
-        #[arg(value_name = "id")]
-        id: String,
-    },
-    Toggle {
-        #[arg(value_name = "id")]
-        id: String,
-        #[arg(long, conflicts_with = "disable")]
-        enable: bool,
-        #[arg(long, conflicts_with = "enable")]
-        disable: bool,
-    },
-}
-
-#[derive(Subcommand)]
-enum TaskAction {
-    List {
-        #[arg(long, default_value_t = false)]
-        json: bool,
-    },
-    Run {
-        #[arg(value_name = "task")]
-        task: String,
-    },
-}
-
-#[derive(Subcommand)]
-enum GitAction {
-    Status {
-        #[arg(long, default_value_t = false)]
-        json: bool,
-    },
-    Worktrees {
-        #[arg(long, default_value_t = false)]
-        json: bool,
-    },
-}
-
-#[derive(Subcommand)]
-enum ModelAction {
-    List,
-    Add {
-        #[arg(value_name = "name")]
-        name: String,
-        /// Provider contribution ID, extensionId::providerId, or existing instance ID.
-        #[arg(long, value_name = "provider")]
-        provider: Option<String>,
-        /// Provider connectForm option as key=value (repeatable; do not pass secrets here).
-        #[arg(long = "option", value_name = "key=value")]
-        options: Vec<String>,
-        /// Bind a credential slot to an environment variable as slot=ENV_VAR (repeatable).
-        #[arg(long = "credential-env", value_name = "slot=ENV_VAR")]
-        credential_envs: Vec<String>,
-        /// Unified effort token: default, none, minimal, low, medium, high, xhigh, max.
-        #[arg(long, value_name = "token")]
-        effort: Option<String>,
-        #[arg(long = "capability", value_name = "capability", value_parser = ["languageModel", "image", "audio", "video", "imageGeneration", "videoGeneration"])]
-        capabilities: Vec<String>,
-        #[arg(long, value_name = "context_length")]
-        context_length: Option<u64>,
-    },
-    Remove {
-        #[arg(value_name = "name")]
-        name: String,
-    },
-    Use {
-        #[arg(value_name = "name")]
-        name: String,
-    },
-    Current,
-}
-
-#[derive(Subcommand)]
-enum ConfigAction {
-    Show,
-    SetBase {
-        #[arg(value_name = "url")]
-        url: String,
-    },
-    SetImageModel {
-        #[arg(value_name = "name")]
-        name: String,
-    },
-    ClearImageModel,
-    SetVideoModel {
-        #[arg(value_name = "name")]
-        name: String,
-    },
-    ClearVideoModel,
-}
-
-#[derive(Subcommand)]
-enum McpAction {
-    List,
-    Show,
-    Init {
-        #[arg(long, default_value_t = false)]
-        force: bool,
-    },
-    Enable {
-        #[arg(value_name = "name")]
-        name: String,
-    },
-    Disable {
-        #[arg(value_name = "name")]
-        name: String,
-    },
-    Inspect {
-        #[arg(value_name = "name")]
-        name: String,
-    },
-    Tools {
-        #[arg(value_name = "name")]
-        name: String,
-    },
-    CallTool {
-        #[arg(value_name = "name")]
-        name: String,
-        #[arg(value_name = "tool")]
-        tool: String,
-        #[arg(long, value_name = "args_json")]
-        args_json: Option<String>,
-    },
-    Resources {
-        #[arg(value_name = "name")]
-        name: String,
-    },
-    Prompts {
-        #[arg(value_name = "name")]
-        name: String,
-    },
-    ReadResource {
-        #[arg(value_name = "name")]
-        name: String,
-        #[arg(value_name = "uri")]
-        uri: String,
-    },
-    GetPrompt {
-        #[arg(value_name = "name")]
-        name: String,
-        #[arg(value_name = "prompt")]
-        prompt: String,
-        #[arg(long, value_name = "args_json")]
-        args_json: Option<String>,
-    },
-}
-
-#[derive(Subcommand)]
-enum HookAction {
-    List {
-        #[arg(long, value_name = "path")]
-        workspace: Option<std::path::PathBuf>,
-    },
-    Validate {
-        #[arg(long, value_name = "path")]
-        workspace: Option<std::path::PathBuf>,
-    },
-}
-
-#[derive(Subcommand)]
-enum PermissionAction {
-    /// Check a shell command or read_file path against the permission allowlist.
-    /// Rule evaluation runs daemon-side, so a reachable shared daemon is required.
-    Check {
-        /// Shell command to check
-        #[arg(
-            long,
-            value_name = "command",
-            conflicts_with = "read_file",
-            required_unless_present = "read_file"
-        )]
-        shell: Option<String>,
-        /// read_file path to check
-        #[arg(long, value_name = "path")]
-        read_file: Option<String>,
-    },
-}
-
-#[derive(Subcommand)]
-enum SessionAction {
-    /// List stored sessions, most recently active first
-    List {
-        /// Print the session list as JSON
-        #[arg(long)]
-        json: bool,
-    },
-    /// Print a complete stored session as JSON
-    Export {
-        /// Session id, or an unambiguous prefix of it
-        #[arg(value_name = "id")]
-        id: String,
-        /// Output format; JSON is the only one for now
-        #[arg(long, required = true)]
-        json: bool,
-    },
-}
-
-#[derive(Subcommand)]
-enum RemoteAction {
-    Enable {
-        #[arg(long)]
-        host: Option<String>,
-        #[arg(long)]
-        port: Option<u16>,
-    },
-    Disable,
-    Status,
-    Config {
-        #[arg(long)]
-        host: Option<String>,
-        #[arg(long)]
-        port: Option<u16>,
-    },
-    Pair {
-        #[arg(long)]
-        name: Option<String>,
-        #[arg(long)]
-        origin: Option<String>,
-    },
-    List,
-    Rename {
-        device_id: String,
-        name: String,
-    },
-    Revoke {
-        device_id: String,
-    },
-}
-
-#[derive(Subcommand)]
-enum ExtensionAction {
-    List,
-    Import {
-        #[arg(value_name = "archive")]
-        archive: String,
-    },
-    Remove {
-        #[arg(value_name = "id")]
-        id: String,
-    },
-    /// Install an extension from a configured marketplace
-    Install {
-        #[arg(value_name = "name")]
-        name: String,
-        /// Marketplace source name when multiple sources provide the same extension
-        #[arg(long, value_name = "marketplace")]
-        marketplace: Option<String>,
-    },
-    /// Update an installed extension from its recorded marketplace source
-    Update {
-        #[arg(value_name = "name")]
-        name: String,
-    },
-    /// Manage extension marketplaces
-    Marketplace {
-        #[command(subcommand)]
-        action: ExtensionMarketplaceAction,
-    },
-}
-
-#[derive(Subcommand)]
-enum ExtensionMarketplaceAction {
-    /// Add a marketplace from a local directory, a git repository, or an HTTP index URL
-    Add {
-        #[arg(value_name = "url|path")]
-        locator: String,
-        /// Git ref (tag, branch, or commit); defaults to the remote default branch
-        #[arg(long, value_name = "ref")]
-        git_ref: Option<String>,
-    },
-    /// List configured marketplaces
-    List,
-    /// Remove a marketplace by name
-    Remove {
-        #[arg(value_name = "name")]
-        name: String,
+        action: SessionCommand,
     },
 }
 
@@ -472,210 +169,25 @@ fn main() -> Result<()> {
     }
 
     match cli.command {
-        Some(Commands::Skill { action }) => handle_skill_cli(into_skill_command(action))?,
-        Some(Commands::Automation { action }) => {
-            handle_automation_cli(into_automation_command(action))?
+        Some(Commands::Skill { action }) => {
+            handle_skill_cli(action.unwrap_or(SkillCommand::List { json: false }))?
         }
-        Some(Commands::Task { action }) => handle_task_cli(into_task_command(action))?,
-        Some(Commands::Git { action }) => handle_git_cli(into_git_command(action))?,
+        Some(Commands::Automation { action }) => handle_automation_cli(action)?,
+        Some(Commands::Task { action }) => handle_task_cli(action)?,
+        Some(Commands::Git { action }) => handle_git_cli(action)?,
         Some(Commands::Serve) => run_serve()?,
         Some(Commands::Interactive) | None => run_interactive(&options, &config)?,
-        Some(Commands::Model { action }) => handle_model_cli(into_model_command(*action))?,
-        Some(Commands::Config { action }) => handle_config_cli(into_config_command(action))?,
-        Some(Commands::Mcp { action }) => handle_mcp_cli(into_mcp_command(action))?,
-        Some(Commands::Hook { action }) => handle_hooks_cli(into_hook_command(action))?,
-        Some(Commands::Remote { action }) => {
-            spirit::remote::handle_remote_cli(into_remote_command(action))?
-        }
-        Some(Commands::Permission { action }) => {
-            handle_permissions_cli(into_permission_command(action))?
-        }
-        Some(Commands::Session { action }) => handle_session_cli(into_session_command(action))?,
-        Some(Commands::Extension { action }) => {
-            handle_extension_cli(into_extension_command(action))?
-        }
+        Some(Commands::Model { action }) => handle_model_cli(*action)?,
+        Some(Commands::Config { action }) => handle_config_cli(action)?,
+        Some(Commands::Mcp { action }) => handle_mcp_cli(action)?,
+        Some(Commands::Hook { action }) => handle_hooks_cli(action)?,
+        Some(Commands::Remote { action }) => spirit::remote::handle_remote_cli(action)?,
+        Some(Commands::Permission { action }) => handle_permissions_cli(action)?,
+        Some(Commands::Session { action }) => handle_session_cli(action)?,
+        Some(Commands::Extension { action }) => handle_extension_cli(action)?,
     }
 
     Ok(())
-}
-
-fn into_remote_command(action: RemoteAction) -> spirit::RemoteCommand {
-    match action {
-        RemoteAction::Enable { host, port } => spirit::RemoteCommand::Enable { host, port },
-        RemoteAction::Disable => spirit::RemoteCommand::Disable,
-        RemoteAction::Status => spirit::RemoteCommand::Status,
-        RemoteAction::Config { host, port } => spirit::RemoteCommand::Config { host, port },
-        RemoteAction::Pair { name, origin } => spirit::RemoteCommand::Pair { name, origin },
-        RemoteAction::List => spirit::RemoteCommand::List,
-        RemoteAction::Rename { device_id, name } => {
-            spirit::RemoteCommand::Rename { device_id, name }
-        }
-        RemoteAction::Revoke { device_id } => spirit::RemoteCommand::Revoke { device_id },
-    }
-}
-
-fn into_model_command(action: ModelAction) -> ModelCommand {
-    match action {
-        ModelAction::List => ModelCommand::List,
-        ModelAction::Add {
-            name,
-            provider,
-            options,
-            credential_envs,
-            effort,
-            capabilities,
-            context_length,
-        } => ModelCommand::Add(Box::new(ModelAddCommand {
-            name,
-            provider,
-            options,
-            credential_envs,
-            effort,
-            capabilities,
-            context_length,
-        })),
-        ModelAction::Remove { name } => ModelCommand::Remove { name },
-        ModelAction::Use { name } => ModelCommand::Use { name },
-        ModelAction::Current => ModelCommand::Current,
-    }
-}
-
-fn into_config_command(action: ConfigAction) -> ConfigCommand {
-    match action {
-        ConfigAction::Show => ConfigCommand::Show,
-        ConfigAction::SetBase { url } => ConfigCommand::SetBase { url },
-        ConfigAction::SetImageModel { name } => ConfigCommand::SetImageModel { name },
-        ConfigAction::ClearImageModel => ConfigCommand::ClearImageModel,
-        ConfigAction::SetVideoModel { name } => ConfigCommand::SetVideoModel { name },
-        ConfigAction::ClearVideoModel => ConfigCommand::ClearVideoModel,
-    }
-}
-
-fn into_extension_command(action: ExtensionAction) -> ExtensionCommand {
-    match action {
-        ExtensionAction::List => ExtensionCommand::List,
-        ExtensionAction::Import { archive } => ExtensionCommand::Import { archive },
-        ExtensionAction::Remove { id } => ExtensionCommand::Remove { id },
-        ExtensionAction::Install { name, marketplace } => {
-            ExtensionCommand::Install { name, marketplace }
-        }
-        ExtensionAction::Update { name } => ExtensionCommand::Update { name },
-        ExtensionAction::Marketplace { action } => ExtensionCommand::Marketplace {
-            action: into_extension_marketplace_command(action),
-        },
-    }
-}
-
-fn into_extension_marketplace_command(
-    action: ExtensionMarketplaceAction,
-) -> ExtensionMarketplaceCommand {
-    match action {
-        ExtensionMarketplaceAction::Add { locator, git_ref } => {
-            ExtensionMarketplaceCommand::Add { locator, git_ref }
-        }
-        ExtensionMarketplaceAction::List => ExtensionMarketplaceCommand::List,
-        ExtensionMarketplaceAction::Remove { name } => ExtensionMarketplaceCommand::Remove { name },
-    }
-}
-
-fn into_mcp_command(action: McpAction) -> McpCommand {
-    match action {
-        McpAction::List => McpCommand::List,
-        McpAction::Show => McpCommand::Show,
-        McpAction::Init { force } => McpCommand::Init { force },
-        McpAction::Enable { name } => McpCommand::Enable { name },
-        McpAction::Disable { name } => McpCommand::Disable { name },
-        McpAction::Inspect { name } => McpCommand::Inspect { name },
-        McpAction::Tools { name } => McpCommand::Tools { name },
-        McpAction::CallTool {
-            name,
-            tool,
-            args_json,
-        } => McpCommand::CallTool {
-            name,
-            tool,
-            args_json,
-        },
-        McpAction::Resources { name } => McpCommand::Resources { name },
-        McpAction::Prompts { name } => McpCommand::Prompts { name },
-        McpAction::ReadResource { name, uri } => McpCommand::ReadResource { name, uri },
-        McpAction::GetPrompt {
-            name,
-            prompt,
-            args_json,
-        } => McpCommand::GetPrompt {
-            name,
-            prompt,
-            args_json,
-        },
-    }
-}
-
-fn into_hook_command(action: HookAction) -> HookCommand {
-    match action {
-        HookAction::List { workspace } => HookCommand::List { workspace },
-        HookAction::Validate { workspace } => HookCommand::Validate { workspace },
-    }
-}
-
-fn into_permission_command(action: PermissionAction) -> PermissionCommand {
-    match action {
-        PermissionAction::Check { shell, read_file } => {
-            PermissionCommand::Check { shell, read_file }
-        }
-    }
-}
-
-fn into_skill_command(action: Option<SkillAction>) -> SkillCommand {
-    match action {
-        None => SkillCommand::List { json: false },
-        Some(SkillAction::List { json }) => SkillCommand::List { json },
-        Some(SkillAction::Enable { name }) => SkillCommand::Enable { name },
-        Some(SkillAction::Disable { name }) => SkillCommand::Disable { name },
-        Some(SkillAction::Show { name }) => SkillCommand::Show { name },
-    }
-}
-
-fn into_automation_command(action: AutomationAction) -> AutomationCommand {
-    match action {
-        AutomationAction::List { json } => AutomationCommand::List { json },
-        AutomationAction::Run { id } => AutomationCommand::Run { id },
-        AutomationAction::Toggle {
-            id,
-            enable,
-            disable,
-        } => AutomationCommand::Toggle {
-            id,
-            enabled: if enable {
-                Some(true)
-            } else if disable {
-                Some(false)
-            } else {
-                None
-            },
-        },
-    }
-}
-
-fn into_task_command(action: TaskAction) -> TaskCommand {
-    match action {
-        TaskAction::List { json } => TaskCommand::List { json },
-        TaskAction::Run { task } => TaskCommand::Run { task },
-    }
-}
-
-fn into_git_command(action: GitAction) -> GitCommand {
-    match action {
-        GitAction::Status { json } => GitCommand::Status { json },
-        GitAction::Worktrees { json } => GitCommand::Worktrees { json },
-    }
-}
-
-fn into_session_command(action: SessionAction) -> SessionCommand {
-    match action {
-        SessionAction::List { json } => SessionCommand::List { json },
-        SessionAction::Export { id, json: _ } => SessionCommand::Export { id },
-    }
 }
 
 struct InlineViewportState {
@@ -910,37 +422,7 @@ fn process_event_batch(
                     continue;
                 }
                 flush_pending_text(shell, &mut pending_text);
-                match mouse.kind {
-                    MouseEventKind::ScrollUp => {
-                        if shell.is_subagent_view_active() {
-                            shell.scroll_subagent_view_up(3)
-                        } else if !shell.scroll_active_bottom_form_up(3) {
-                            shell.scroll_history_up(3)
-                        }
-                    }
-                    MouseEventKind::ScrollDown => {
-                        if shell.is_subagent_view_active() {
-                            shell.scroll_subagent_view_down(3)
-                        } else if !shell.scroll_active_bottom_form_down(3) {
-                            shell.scroll_history_down(3)
-                        }
-                    }
-                    MouseEventKind::Down(MouseButton::Left) => {
-                        shell.conversation_left_down(mouse.column, mouse.row);
-                    }
-                    MouseEventKind::Drag(MouseButton::Left) => {
-                        shell.conversation_left_drag(mouse.column, mouse.row);
-                    }
-                    MouseEventKind::Up(MouseButton::Left) => {
-                        shell.conversation_left_up();
-                    }
-                    MouseEventKind::Up(MouseButton::Right) => {
-                        if let Err(e) = shell.copy_conversation_selection() {
-                            logging::log_event(&format!("clipboard copy failed: {}", e));
-                        }
-                    }
-                    _ => {}
-                }
+                handle_mouse_event(shell, *mouse);
             }
             Event::Paste(text) => {
                 if shell.has_active_overlay()
@@ -1013,6 +495,40 @@ fn process_event_batch(
     }
 }
 
+fn handle_mouse_event(shell: &mut TuiShell, mouse: crossterm::event::MouseEvent) {
+    match mouse.kind {
+        MouseEventKind::ScrollUp => {
+            if shell.is_subagent_view_active() {
+                shell.scroll_subagent_view_up(3)
+            } else if !shell.scroll_active_bottom_form_up(3) {
+                shell.scroll_history_up(3)
+            }
+        }
+        MouseEventKind::ScrollDown => {
+            if shell.is_subagent_view_active() {
+                shell.scroll_subagent_view_down(3)
+            } else if !shell.scroll_active_bottom_form_down(3) {
+                shell.scroll_history_down(3)
+            }
+        }
+        MouseEventKind::Down(MouseButton::Left) => {
+            shell.conversation_left_down(mouse.column, mouse.row);
+        }
+        MouseEventKind::Drag(MouseButton::Left) => {
+            shell.conversation_left_drag(mouse.column, mouse.row);
+        }
+        MouseEventKind::Up(MouseButton::Left) => {
+            shell.conversation_left_up();
+        }
+        MouseEventKind::Up(MouseButton::Right) => {
+            if let Err(e) = shell.copy_conversation_selection() {
+                logging::log_event(&format!("clipboard copy failed: {}", e));
+            }
+        }
+        _ => {}
+    }
+}
+
 fn flush_pending_text(shell: &mut TuiShell, pending_text: &mut String) {
     if pending_text.is_empty() {
         return;
@@ -1028,7 +544,7 @@ fn flush_pending_text(shell: &mut TuiShell, pending_text: &mut String) {
     pending_text.clear();
 }
 
-fn batched_text_char(key: &crossterm::event::KeyEvent) -> Option<char> {
+fn batched_text_char(key: &KeyEvent) -> Option<char> {
     match key.code {
         KeyCode::Char(ch) if !key.modifiers.contains(KeyModifiers::CONTROL) => Some(ch),
         _ => None,
@@ -1037,331 +553,340 @@ fn batched_text_char(key: &crossterm::event::KeyEvent) -> Option<char> {
 
 fn process_key_event(
     shell: &mut TuiShell,
-    key: crossterm::event::KeyEvent,
+    key: KeyEvent,
     paste_tracker: &mut PasteReplayTracker,
     now: Instant,
 ) {
-    if shell.is_model_picker_active() {
-        match key.code {
-            KeyCode::Esc => shell.cancel_model_picker(),
-            KeyCode::Up => shell.select_prev_model(),
-            KeyCode::Down => shell.select_next_model(),
-            KeyCode::Left => shell.cycle_selected_model_effort(false),
-            KeyCode::Right => shell.cycle_selected_model_effort(true),
-            KeyCode::Char('t') if !key.modifiers.contains(KeyModifiers::CONTROL) => {
-                shell.toggle_selected_model_thinking();
-            }
-            KeyCode::Char('s') if !key.modifiers.contains(KeyModifiers::CONTROL) => {
-                shell.cycle_selected_model_service_tier();
-            }
-            KeyCode::Char('m') if !key.modifiers.contains(KeyModifiers::CONTROL) => {
-                shell.cycle_selected_model_mode();
-            }
-            KeyCode::Enter => shell.confirm_model_picker(),
-            KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                shell.request_quit();
-            }
-            _ => {}
-        }
+    if handle_overlay_key(shell, key) {
         return;
     }
-
-    if shell.is_language_picker_active() {
-        match key.code {
-            KeyCode::Esc => shell.cancel_language_picker(),
-            KeyCode::Up => shell.select_prev_language(),
-            KeyCode::Down => shell.select_next_language(),
-            KeyCode::Enter => shell.confirm_language_picker(),
-            KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                shell.request_quit();
-            }
-            _ => {}
-        }
-        return;
-    }
-
-    if shell.is_approval_picker_active() {
-        match key.code {
-            KeyCode::Esc => shell.cancel_approval_picker(),
-            KeyCode::Up => shell.select_prev_approval_level(),
-            KeyCode::Down => shell.select_next_approval_level(),
-            KeyCode::Enter => shell.confirm_approval_picker(),
-            KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                shell.request_quit();
-            }
-            _ => {}
-        }
-        return;
-    }
-
-    if shell.is_tui_picker_active() {
-        match key.code {
-            KeyCode::Esc => shell.cancel_tui_picker(),
-            KeyCode::Up => shell.select_prev_tui_mode(),
-            KeyCode::Down => shell.select_next_tui_mode(),
-            KeyCode::Enter => shell.confirm_tui_picker(),
-            KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                shell.request_quit();
-            }
-            _ => {}
-        }
-        return;
-    }
-
-    if shell.is_mode_picker_active() {
-        match key.code {
-            KeyCode::Esc => shell.cancel_mode_picker(),
-            KeyCode::Up => shell.select_prev_mode(),
-            KeyCode::Down => shell.select_next_mode(),
-            KeyCode::Enter => shell.confirm_mode_picker(),
-            KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                shell.request_quit();
-            }
-            _ => {}
-        }
-        return;
-    }
-
-    if shell.is_thread_picker_active() {
-        match key.code {
-            KeyCode::Esc => shell.cancel_thread_picker(),
-            KeyCode::Up => shell.select_prev_thread(),
-            KeyCode::Down => shell.select_next_thread(),
-            KeyCode::Enter => shell.confirm_thread_picker(),
-            KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                shell.request_quit();
-            }
-            _ => {}
-        }
-        return;
-    }
-
-    if shell.is_rewind_picker_active() {
-        match key.code {
-            KeyCode::Esc => shell.cancel_rewind_picker(),
-            KeyCode::Up => shell.select_prev_rewind_target(),
-            KeyCode::Down => shell.select_next_rewind_target(),
-            KeyCode::Enter => shell.confirm_rewind_picker(),
-            KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                shell.request_quit();
-            }
-            _ => {}
-        }
-        return;
-    }
-
-    if shell.is_fork_picker_active() {
-        match key.code {
-            KeyCode::Esc => shell.cancel_fork_picker(),
-            KeyCode::Up => shell.select_prev_fork_target(),
-            KeyCode::Down => shell.select_next_fork_target(),
-            KeyCode::Enter => shell.confirm_fork_picker(),
-            KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                shell.request_quit();
-            }
-            _ => {}
-        }
-        return;
-    }
-
-    if shell.is_subagent_picker_active() {
-        match key.code {
-            KeyCode::Esc => shell.cancel_subagent_picker(),
-            KeyCode::Up => shell.select_prev_subagent(),
-            KeyCode::Down => shell.select_next_subagent(),
-            KeyCode::Enter => shell.confirm_subagent_picker(),
-            KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                shell.request_quit();
-            }
-            _ => {}
-        }
-        return;
-    }
-
     if shell.is_subagent_view_active() {
-        match key.code {
-            KeyCode::Esc => {
-                if shell.is_subagent_approval_input_active() {
-                    shell.cancel_subagent_approval_input();
-                } else {
-                    shell.close_subagent_view();
-                }
-            }
-            KeyCode::Char('o') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                shell.toggle_aux_details()
-            }
-            KeyCode::Char(ch)
-                if ch.eq_ignore_ascii_case(&'v')
-                    && key.modifiers.contains(KeyModifiers::CONTROL)
-                    && shell.has_active_subagent_viewer_approval() =>
-            {
-                if let Err(e) = shell.paste_subagent_approval_from_clipboard() {
-                    logging::log_event(&format!("clipboard paste failed: {}", e));
-                }
-            }
-            KeyCode::Char(ch)
-                if !key.modifiers.contains(KeyModifiers::CONTROL)
-                    && shell.has_active_subagent_viewer_approval()
-                    && !shell.is_subagent_approval_input_active()
-                    && ch.eq_ignore_ascii_case(&'y') =>
-            {
-                shell.respond_to_active_subagent_approval("y")
-            }
-            KeyCode::Char(ch)
-                if !key.modifiers.contains(KeyModifiers::CONTROL)
-                    && shell.has_active_subagent_viewer_approval()
-                    && !shell.is_subagent_approval_input_active()
-                    && ch.eq_ignore_ascii_case(&'n') =>
-            {
-                shell.respond_to_active_subagent_approval("n")
-            }
-            KeyCode::Char(ch)
-                if !key.modifiers.contains(KeyModifiers::CONTROL)
-                    && shell.has_active_subagent_viewer_approval()
-                    && !shell.is_subagent_approval_input_active()
-                    && ch.eq_ignore_ascii_case(&'t') =>
-            {
-                shell.respond_to_active_subagent_approval("t")
-            }
-            KeyCode::Enter if shell.has_active_subagent_viewer_approval() => {
-                if shell.is_subagent_approval_input_active() {
-                    shell.submit_subagent_approval_input();
-                } else {
-                    shell.begin_subagent_approval_input();
-                }
-            }
-            KeyCode::Backspace if shell.is_subagent_approval_input_active() => {
-                shell.backspace_subagent_approval_input()
-            }
-            KeyCode::Delete if shell.is_subagent_approval_input_active() => {
-                shell.delete_subagent_approval_input()
-            }
-            KeyCode::Left if shell.is_subagent_approval_input_active() => {
-                shell.move_subagent_approval_cursor_left()
-            }
-            KeyCode::Right if shell.is_subagent_approval_input_active() => {
-                shell.move_subagent_approval_cursor_right()
-            }
-            KeyCode::Home if shell.is_subagent_approval_input_active() => {
-                shell.move_subagent_approval_cursor_home()
-            }
-            KeyCode::End if shell.is_subagent_approval_input_active() => {
-                shell.move_subagent_approval_cursor_end()
-            }
-            KeyCode::Char(ch)
-                if !key.modifiers.contains(KeyModifiers::CONTROL)
-                    && shell.is_subagent_approval_input_active() =>
-            {
-                shell.insert_subagent_approval_char(ch)
-            }
-            KeyCode::Up => shell.scroll_subagent_view_up(2),
-            KeyCode::Down => shell.scroll_subagent_view_down(2),
-            KeyCode::PageUp => shell.scroll_subagent_view_up(8),
-            KeyCode::PageDown => shell.scroll_subagent_view_down(8),
-            KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                shell.request_quit();
-            }
-            _ => {}
-        }
+        handle_subagent_view_key(shell, key);
         return;
     }
-
-    if shell.is_image_picker_active() {
-        match key.code {
-            KeyCode::Esc => shell.cancel_image_picker(),
-            KeyCode::Up => shell.select_prev_image(),
-            KeyCode::Down => shell.select_next_image(),
-            KeyCode::Enter => shell.confirm_image_picker(),
-            KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                shell.request_quit();
-            }
-            _ => {}
-        }
-        return;
-    }
-
     if shell.is_marketplace_view_active() {
-        match key.code {
-            KeyCode::Esc => shell.marketplace_go_back(),
-            KeyCode::Enter => shell.marketplace_submit_selection(),
-            KeyCode::Up => shell.marketplace_move_selection_prev(),
-            KeyCode::Down => shell.marketplace_move_selection_next(),
-            // The source bar switches sources directly; the list keeps focus.
-            KeyCode::Left => shell.marketplace_switch_source(-1),
-            KeyCode::Right => shell.marketplace_switch_source(1),
-            KeyCode::Char('r') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                if let Err(err) = shell.refresh_marketplace_catalog() {
-                    shell.push_agent_message(format!("{}", err));
-                }
-            }
-            KeyCode::Char('l')
-                if key.modifiers.contains(KeyModifiers::CONTROL)
-                    && shell.marketplace_filter_accepts_input() =>
-            {
-                shell.marketplace_clear_filter();
-            }
-            KeyCode::Backspace if shell.marketplace_filter_accepts_input() => {
-                shell.marketplace_backspace_filter()
-            }
-            KeyCode::Delete if shell.marketplace_filter_accepts_input() => {
-                shell.marketplace_backspace_filter()
-            }
-            KeyCode::Char(ch)
-                if !key.modifiers.contains(KeyModifiers::CONTROL)
-                    && !key.modifiers.contains(KeyModifiers::ALT)
-                    && shell.marketplace_filter_accepts_input() =>
-            {
-                shell.marketplace_insert_filter_char(ch);
-            }
-            KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                shell.request_quit();
-            }
-            _ => {}
-        }
+        handle_marketplace_key(shell, key);
         return;
     }
-
     if shell.is_bottom_form_active() {
-        match key.code {
-            KeyCode::Esc => shell.dismiss_bottom_form(),
-            KeyCode::Up => shell.select_prev_bottom_form_field(),
-            KeyCode::Down => shell.select_next_bottom_form_field(),
-            KeyCode::Left => shell.bottom_form_move_left(),
-            KeyCode::Right => shell.bottom_form_move_right(),
-            KeyCode::Home => shell.bottom_form_move_home(),
-            KeyCode::End => shell.bottom_form_move_end(),
-            KeyCode::Enter if enter_should_insert_newline(key.modifiers) => {
-                shell.bottom_form_insert_char('\n');
-            }
-            KeyCode::Enter => shell.activate_bottom_form(),
-            KeyCode::Char(ch)
-                if ch.eq_ignore_ascii_case(&'v')
-                    && key.modifiers.contains(KeyModifiers::CONTROL) =>
-            {
-                if let Err(e) = shell.paste_bottom_form_from_clipboard() {
-                    logging::log_event(&format!("clipboard paste failed: {}", e));
-                } else if let Some(text) = load_clipboard_text() {
-                    let target = if shell.bottom_form_preserves_newline() {
-                        PasteTarget::BottomFormMultiline
-                    } else {
-                        PasteTarget::BottomFormSingleLine
-                    };
-                    paste_tracker.prime_explicit_replay_suppression(&text, target, now);
-                }
-            }
-            KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                shell.request_quit();
-            }
-            KeyCode::Backspace => shell.bottom_form_backspace(),
-            KeyCode::Delete => shell.bottom_form_delete(),
-            KeyCode::Char(ch) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
-                shell.bottom_form_insert_char(ch)
-            }
-            _ => {}
-        }
+        handle_bottom_form_key(shell, key, paste_tracker, now);
         return;
     }
+    handle_main_input_key(shell, key, paste_tracker, now);
+}
 
+fn handle_simple_picker_key(
+    shell: &mut TuiShell,
+    key: KeyEvent,
+    cancel: fn(&mut TuiShell),
+    prev: fn(&mut TuiShell),
+    next: fn(&mut TuiShell),
+    confirm: fn(&mut TuiShell),
+) {
+    match key.code {
+        KeyCode::Esc => cancel(shell),
+        KeyCode::Up => prev(shell),
+        KeyCode::Down => next(shell),
+        KeyCode::Enter => confirm(shell),
+        KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => shell.request_quit(),
+        _ => {}
+    }
+}
+
+fn handle_overlay_key(shell: &mut TuiShell, key: KeyEvent) -> bool {
+    if shell.is_model_picker_active() {
+        handle_model_picker_key(shell, key);
+        return true;
+    }
+    if shell.is_language_picker_active() {
+        handle_simple_picker_key(
+            shell,
+            key,
+            TuiShell::cancel_language_picker,
+            TuiShell::select_prev_language,
+            TuiShell::select_next_language,
+            TuiShell::confirm_language_picker,
+        );
+        return true;
+    }
+    if shell.is_approval_picker_active() {
+        handle_simple_picker_key(
+            shell,
+            key,
+            TuiShell::cancel_approval_picker,
+            TuiShell::select_prev_approval_level,
+            TuiShell::select_next_approval_level,
+            TuiShell::confirm_approval_picker,
+        );
+        return true;
+    }
+    if shell.is_tui_picker_active() {
+        handle_simple_picker_key(
+            shell,
+            key,
+            TuiShell::cancel_tui_picker,
+            TuiShell::select_prev_tui_mode,
+            TuiShell::select_next_tui_mode,
+            TuiShell::confirm_tui_picker,
+        );
+        return true;
+    }
+    if shell.is_mode_picker_active() {
+        handle_simple_picker_key(
+            shell,
+            key,
+            TuiShell::cancel_mode_picker,
+            TuiShell::select_prev_mode,
+            TuiShell::select_next_mode,
+            TuiShell::confirm_mode_picker,
+        );
+        return true;
+    }
+    if shell.is_thread_picker_active() {
+        handle_simple_picker_key(
+            shell,
+            key,
+            TuiShell::cancel_thread_picker,
+            TuiShell::select_prev_thread,
+            TuiShell::select_next_thread,
+            TuiShell::confirm_thread_picker,
+        );
+        return true;
+    }
+    if shell.is_rewind_picker_active() {
+        handle_simple_picker_key(
+            shell,
+            key,
+            TuiShell::cancel_rewind_picker,
+            TuiShell::select_prev_rewind_target,
+            TuiShell::select_next_rewind_target,
+            TuiShell::confirm_rewind_picker,
+        );
+        return true;
+    }
+    if shell.is_fork_picker_active() {
+        handle_simple_picker_key(
+            shell,
+            key,
+            TuiShell::cancel_fork_picker,
+            TuiShell::select_prev_fork_target,
+            TuiShell::select_next_fork_target,
+            TuiShell::confirm_fork_picker,
+        );
+        return true;
+    }
+    if shell.is_subagent_picker_active() {
+        handle_simple_picker_key(
+            shell,
+            key,
+            TuiShell::cancel_subagent_picker,
+            TuiShell::select_prev_subagent,
+            TuiShell::select_next_subagent,
+            TuiShell::confirm_subagent_picker,
+        );
+        return true;
+    }
+    if shell.is_image_picker_active() {
+        handle_simple_picker_key(
+            shell,
+            key,
+            TuiShell::cancel_image_picker,
+            TuiShell::select_prev_image,
+            TuiShell::select_next_image,
+            TuiShell::confirm_image_picker,
+        );
+        return true;
+    }
+    false
+}
+
+fn handle_model_picker_key(shell: &mut TuiShell, key: KeyEvent) {
+    match key.code {
+        KeyCode::Esc => shell.cancel_model_picker(),
+        KeyCode::Up => shell.select_prev_model(),
+        KeyCode::Down => shell.select_next_model(),
+        KeyCode::Left => shell.cycle_selected_model_effort(false),
+        KeyCode::Right => shell.cycle_selected_model_effort(true),
+        KeyCode::Char('t') if !key.modifiers.contains(KeyModifiers::CONTROL) => {
+            shell.toggle_selected_model_thinking();
+        }
+        KeyCode::Char('s') if !key.modifiers.contains(KeyModifiers::CONTROL) => {
+            shell.cycle_selected_model_service_tier();
+        }
+        KeyCode::Char('m') if !key.modifiers.contains(KeyModifiers::CONTROL) => {
+            shell.cycle_selected_model_mode();
+        }
+        KeyCode::Enter => shell.confirm_model_picker(),
+        KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+            shell.request_quit();
+        }
+        _ => {}
+    }
+}
+
+fn handle_subagent_view_key(shell: &mut TuiShell, key: KeyEvent) {
+    match key.code {
+        KeyCode::Esc => {
+            if shell.is_subagent_approval_input_active() {
+                shell.cancel_subagent_approval_input();
+            } else {
+                shell.close_subagent_view();
+            }
+        }
+        KeyCode::Char('o') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+            shell.toggle_aux_details()
+        }
+        KeyCode::Char(ch)
+            if ch.eq_ignore_ascii_case(&'v')
+                && key.modifiers.contains(KeyModifiers::CONTROL)
+                && shell.has_active_subagent_viewer_approval() =>
+        {
+            if let Err(e) = shell.paste_subagent_approval_from_clipboard() {
+                logging::log_event(&format!("clipboard paste failed: {}", e));
+            }
+        }
+        KeyCode::Char(ch)
+            if !key.modifiers.contains(KeyModifiers::CONTROL)
+                && shell.has_active_subagent_viewer_approval()
+                && !shell.is_subagent_approval_input_active()
+                && matches!(ch.to_ascii_lowercase(), 'y' | 'n' | 't') =>
+        {
+            let response = match ch.to_ascii_lowercase() {
+                'y' => "y",
+                'n' => "n",
+                _ => "t",
+            };
+            shell.respond_to_active_subagent_approval(response);
+        }
+        KeyCode::Enter if shell.has_active_subagent_viewer_approval() => {
+            if shell.is_subagent_approval_input_active() {
+                shell.submit_subagent_approval_input();
+            } else {
+                shell.begin_subagent_approval_input();
+            }
+        }
+        KeyCode::Backspace if shell.is_subagent_approval_input_active() => {
+            shell.backspace_subagent_approval_input()
+        }
+        KeyCode::Delete if shell.is_subagent_approval_input_active() => {
+            shell.delete_subagent_approval_input()
+        }
+        KeyCode::Left if shell.is_subagent_approval_input_active() => {
+            shell.move_subagent_approval_cursor_left()
+        }
+        KeyCode::Right if shell.is_subagent_approval_input_active() => {
+            shell.move_subagent_approval_cursor_right()
+        }
+        KeyCode::Home if shell.is_subagent_approval_input_active() => {
+            shell.move_subagent_approval_cursor_home()
+        }
+        KeyCode::End if shell.is_subagent_approval_input_active() => {
+            shell.move_subagent_approval_cursor_end()
+        }
+        KeyCode::Char(ch)
+            if !key.modifiers.contains(KeyModifiers::CONTROL)
+                && shell.is_subagent_approval_input_active() =>
+        {
+            shell.insert_subagent_approval_char(ch)
+        }
+        KeyCode::Up => shell.scroll_subagent_view_up(2),
+        KeyCode::Down => shell.scroll_subagent_view_down(2),
+        KeyCode::PageUp => shell.scroll_subagent_view_up(8),
+        KeyCode::PageDown => shell.scroll_subagent_view_down(8),
+        KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+            shell.request_quit();
+        }
+        _ => {}
+    }
+}
+
+fn handle_marketplace_key(shell: &mut TuiShell, key: KeyEvent) {
+    match key.code {
+        KeyCode::Esc => shell.marketplace_go_back(),
+        KeyCode::Enter => shell.marketplace_submit_selection(),
+        KeyCode::Up => shell.marketplace_move_selection_prev(),
+        KeyCode::Down => shell.marketplace_move_selection_next(),
+        // The source bar switches sources directly; the list keeps focus.
+        KeyCode::Left => shell.marketplace_switch_source(-1),
+        KeyCode::Right => shell.marketplace_switch_source(1),
+        KeyCode::Char('r') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+            if let Err(err) = shell.refresh_marketplace_catalog() {
+                shell.push_agent_message(format!("{}", err));
+            }
+        }
+        KeyCode::Char('l')
+            if key.modifiers.contains(KeyModifiers::CONTROL)
+                && shell.marketplace_filter_accepts_input() =>
+        {
+            shell.marketplace_clear_filter();
+        }
+        KeyCode::Backspace | KeyCode::Delete if shell.marketplace_filter_accepts_input() => {
+            shell.marketplace_backspace_filter()
+        }
+        KeyCode::Char(ch)
+            if !key.modifiers.contains(KeyModifiers::CONTROL)
+                && !key.modifiers.contains(KeyModifiers::ALT)
+                && shell.marketplace_filter_accepts_input() =>
+        {
+            shell.marketplace_insert_filter_char(ch);
+        }
+        KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+            shell.request_quit();
+        }
+        _ => {}
+    }
+}
+
+fn handle_bottom_form_key(
+    shell: &mut TuiShell,
+    key: KeyEvent,
+    paste_tracker: &mut PasteReplayTracker,
+    now: Instant,
+) {
+    match key.code {
+        KeyCode::Esc => shell.dismiss_bottom_form(),
+        KeyCode::Up => shell.select_prev_bottom_form_field(),
+        KeyCode::Down => shell.select_next_bottom_form_field(),
+        KeyCode::Left => shell.bottom_form_move_left(),
+        KeyCode::Right => shell.bottom_form_move_right(),
+        KeyCode::Home => shell.bottom_form_move_home(),
+        KeyCode::End => shell.bottom_form_move_end(),
+        KeyCode::Enter if enter_should_insert_newline(key.modifiers) => {
+            shell.bottom_form_insert_char('\n');
+        }
+        KeyCode::Enter => shell.activate_bottom_form(),
+        KeyCode::Char(ch)
+            if ch.eq_ignore_ascii_case(&'v') && key.modifiers.contains(KeyModifiers::CONTROL) =>
+        {
+            if let Err(e) = shell.paste_bottom_form_from_clipboard() {
+                logging::log_event(&format!("clipboard paste failed: {}", e));
+            } else if let Some(text) = load_clipboard_text() {
+                let target = if shell.bottom_form_preserves_newline() {
+                    PasteTarget::BottomFormMultiline
+                } else {
+                    PasteTarget::BottomFormSingleLine
+                };
+                paste_tracker.prime_explicit_replay_suppression(&text, target, now);
+            }
+        }
+        KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+            shell.request_quit();
+        }
+        KeyCode::Backspace => shell.bottom_form_backspace(),
+        KeyCode::Delete => shell.bottom_form_delete(),
+        KeyCode::Char(ch) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
+            shell.bottom_form_insert_char(ch)
+        }
+        _ => {}
+    }
+}
+
+fn handle_main_input_key(
+    shell: &mut TuiShell,
+    key: KeyEvent,
+    paste_tracker: &mut PasteReplayTracker,
+    now: Instant,
+) {
     let suggestion_mode = shell.is_input_suggestion_active() && shell.has_slash_suggestions();
     let should_insert_newline =
         matches!(key.code, KeyCode::Enter) && enter_should_insert_newline(key.modifiers);
@@ -1389,7 +914,6 @@ fn process_key_event(
         KeyCode::Char(ch)
             if ch.eq_ignore_ascii_case(&'v') && key.modifiers.contains(KeyModifiers::CONTROL) =>
         {
-            // Try paste image first
             if let Some(image_path) = load_clipboard_image() {
                 shell.add_pending_image_with_feedback(image_path);
             } else if let Err(e) = shell.paste_from_clipboard() {
@@ -1413,10 +937,10 @@ fn process_key_event(
         KeyCode::Up if suggestion_mode => shell.select_prev_suggestion(),
         KeyCode::Down if suggestion_mode => shell.select_next_suggestion(),
         KeyCode::Up => {
-            shell.recall_previous_input();
+            let _ = shell.recall_previous_input();
         }
         KeyCode::Down => {
-            shell.recall_next_input();
+            let _ = shell.recall_next_input();
         }
         KeyCode::Tab if suggestion_mode => shell.apply_selected_suggestion(),
         KeyCode::PageUp if !shell.is_inline_mode() => shell.scroll_history_up(8),
@@ -1482,7 +1006,7 @@ fn enter_should_insert_newline(modifiers: KeyModifiers) -> bool {
         || modifiers.contains(KeyModifiers::ALT)
 }
 
-fn maybe_log_key_event(key: &crossterm::event::KeyEvent, should_insert_newline: bool) {
+fn maybe_log_key_event(key: &KeyEvent, should_insert_newline: bool) {
     if !matches!(key.code, KeyCode::Enter | KeyCode::Char('\\')) {
         return;
     }
@@ -1492,398 +1016,6 @@ fn maybe_log_key_event(key: &crossterm::event::KeyEvent, should_insert_newline: 
         key,
         shift_pressed_fallback(),
         should_insert_newline
-    ));
-}
-
-use spirit::tui::clipboard::{
-    load_clipboard_image, load_clipboard_text, load_multiline_clipboard_text, normalize_pasted_text,
-};
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum PasteTarget {
-    MainInput,
-    BottomFormSingleLine,
-    BottomFormMultiline,
-}
-
-impl PasteTarget {
-    fn newline_text(self) -> &'static str {
-        match self {
-            Self::MainInput => "\n",
-            Self::BottomFormSingleLine => " ",
-            Self::BottomFormMultiline => "\n",
-        }
-    }
-
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::MainInput => "main-input",
-            Self::BottomFormSingleLine => "bottom-form-single-line",
-            Self::BottomFormMultiline => "bottom-form-multiline",
-        }
-    }
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-enum PasteKeyHandling {
-    Passthrough,
-    InsertText(String),
-    Suppress,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum PasteTrackingMode {
-    ImplicitReplay,
-    ExplicitReplaySuppression,
-}
-
-#[derive(Debug)]
-struct PasteTrackingState {
-    mode: PasteTrackingMode,
-    source_text: Vec<char>,
-    cursor: usize,
-    first_seen_at: Instant,
-    last_seen_at: Instant,
-    target: PasteTarget,
-    logged: bool,
-}
-
-#[derive(Debug)]
-struct RecentBurst {
-    target: PasteTarget,
-    chars: Vec<char>,
-    first_seen_at: Instant,
-    last_seen_at: Instant,
-}
-
-#[derive(Debug, Default)]
-struct PasteReplayTracker {
-    state: Option<PasteTrackingState>,
-    recent_burst: Option<RecentBurst>,
-}
-
-impl PasteReplayTracker {
-    fn expire_if_idle(&mut self, now: Instant) {
-        if let Some(state) = self.state.as_ref() {
-            let max_gap = match state.mode {
-                PasteTrackingMode::ImplicitReplay => IMPLICIT_PASTE_MAX_GAP,
-                PasteTrackingMode::ExplicitReplaySuppression => EXPLICIT_PASTE_REPLAY_MAX_GAP,
-            };
-            if now.duration_since(state.last_seen_at) > max_gap {
-                self.state = None;
-            }
-        }
-        if let Some(burst) = self.recent_burst.as_ref()
-            && now.duration_since(burst.last_seen_at) > IMPLICIT_PASTE_MAX_GAP
-        {
-            self.recent_burst = None;
-        }
-    }
-
-    fn prime_explicit_replay_suppression(&mut self, text: &str, target: PasteTarget, now: Instant) {
-        self.recent_burst = None;
-        let normalized = normalize_pasted_text(text);
-        if normalized.is_empty() {
-            self.state = None;
-            return;
-        }
-
-        logging::log_event(&format!(
-            "[paste] primed explicit replay suppression chars={} lines={}",
-            normalized.chars().count(),
-            normalized.lines().count().max(1)
-        ));
-
-        self.state = Some(PasteTrackingState {
-            mode: PasteTrackingMode::ExplicitReplaySuppression,
-            source_text: normalized.chars().collect(),
-            cursor: 0,
-            first_seen_at: now,
-            last_seen_at: now,
-            target,
-            logged: false,
-        });
-    }
-
-    fn record_burst_char(&mut self, ch: char, target: PasteTarget, now: Instant) {
-        match self.recent_burst.as_mut() {
-            Some(burst)
-                if burst.target == target
-                    && now.duration_since(burst.last_seen_at) <= IMPLICIT_PASTE_MAX_GAP =>
-            {
-                if burst.chars.len() >= MAX_RECENT_BURST_CHARS {
-                    burst.chars.remove(0);
-                }
-                burst.chars.push(ch);
-                burst.last_seen_at = now;
-            }
-            _ => {
-                self.recent_burst = Some(RecentBurst {
-                    target,
-                    chars: vec![ch],
-                    first_seen_at: now,
-                    last_seen_at: now,
-                });
-            }
-        }
-    }
-
-    fn intercept_key(
-        &mut self,
-        key: &crossterm::event::KeyEvent,
-        target: Option<PasteTarget>,
-        now: Instant,
-        next_batch_unit: Option<char>,
-    ) -> PasteKeyHandling {
-        self.intercept_key_with(
-            key,
-            target,
-            now,
-            next_batch_unit,
-            load_multiline_clipboard_text,
-        )
-    }
-
-    fn intercept_key_with<F>(
-        &mut self,
-        key: &crossterm::event::KeyEvent,
-        target: Option<PasteTarget>,
-        now: Instant,
-        next_batch_unit: Option<char>,
-        load_multiline_clipboard: F,
-    ) -> PasteKeyHandling
-    where
-        F: FnOnce() -> Option<String>,
-    {
-        self.expire_if_idle(now);
-
-        let Some(unit) = key_to_paste_unit(key) else {
-            if matches!(key.code, KeyCode::Esc) {
-                self.state = None;
-            }
-            self.recent_burst = None;
-            return PasteKeyHandling::Passthrough;
-        };
-
-        if self.advance_existing_state(unit, target, now) {
-            self.recent_burst = None;
-            return self.resolve_existing_state(unit, now);
-        }
-
-        let Some(target) = target else {
-            self.recent_burst = None;
-            return PasteKeyHandling::Passthrough;
-        };
-
-        // Ordinary character keys never touch the OS clipboard; record them in a
-        // lightweight burst buffer and only probe the clipboard on Enter after a
-        // rapid multi-character burst or a short/blank first line followed in the
-        // same read batch by the next pasted key.
-        if unit != '\n' {
-            self.record_burst_char(unit, target, now);
-            return PasteKeyHandling::Passthrough;
-        }
-
-        let burst = self.recent_burst.take();
-        let rapid_multi_char_burst = burst.as_ref().is_some_and(|b| {
-            b.target == target
-                && b.chars.len() >= 2
-                && now.duration_since(b.first_seen_at) <= IMPLICIT_PASTE_MAX_GAP
-        });
-        let short_first_line_with_continuation = next_batch_unit.is_some()
-            && burst.as_ref().is_none_or(|b| {
-                b.target == target && now.duration_since(b.first_seen_at) <= IMPLICIT_PASTE_MAX_GAP
-            });
-        if !rapid_multi_char_burst && !short_first_line_with_continuation {
-            return PasteKeyHandling::Passthrough;
-        }
-
-        let Some(clipboard_text) = load_multiline_clipboard() else {
-            return PasteKeyHandling::Passthrough;
-        };
-        let normalized = normalize_pasted_text(&clipboard_text);
-        if !normalized.contains('\n') {
-            return PasteKeyHandling::Passthrough;
-        }
-        let clipboard_chars: Vec<char> = normalized.chars().collect();
-        let Some(first_newline_idx) = clipboard_chars.iter().position(|&c| c == '\n') else {
-            return PasteKeyHandling::Passthrough;
-        };
-        let first_line = &clipboard_chars[..first_newline_idx];
-        let burst_chars = burst.as_ref().map_or(&[][..], |b| b.chars.as_slice());
-        if !burst_chars.ends_with(first_line) {
-            return PasteKeyHandling::Passthrough;
-        }
-        if first_line.len() < 2
-            && (next_batch_unit.is_none()
-                || clipboard_chars.get(first_newline_idx + 1).copied() != next_batch_unit)
-        {
-            return PasteKeyHandling::Passthrough;
-        }
-
-        let first_seen_at = burst.as_ref().map_or(now, |b| b.first_seen_at);
-        let cursor_after_newline = first_newline_idx + 1;
-        logging::log_event(&format!(
-            "[paste] translated replayed newline target={} elapsed_ms={} matched_chars={}",
-            target.as_str(),
-            now.duration_since(first_seen_at).as_millis(),
-            first_line.len()
-        ));
-
-        if cursor_after_newline < clipboard_chars.len() {
-            self.state = Some(PasteTrackingState {
-                mode: PasteTrackingMode::ImplicitReplay,
-                source_text: clipboard_chars,
-                cursor: cursor_after_newline,
-                first_seen_at,
-                last_seen_at: now,
-                target,
-                logged: false,
-            });
-        }
-
-        PasteKeyHandling::InsertText(target.newline_text().to_string())
-    }
-
-    fn advance_existing_state(
-        &mut self,
-        unit: char,
-        target: Option<PasteTarget>,
-        now: Instant,
-    ) -> bool {
-        let Some(state) = self.state.as_mut() else {
-            return false;
-        };
-
-        if state.mode == PasteTrackingMode::ImplicitReplay && Some(state.target) != target {
-            self.state = None;
-            return false;
-        }
-
-        if state.source_text.get(state.cursor).copied() != Some(unit) {
-            self.state = None;
-            return false;
-        }
-
-        state.cursor += 1;
-        state.last_seen_at = now;
-        true
-    }
-
-    fn resolve_existing_state(&mut self, unit: char, now: Instant) -> PasteKeyHandling {
-        let Some(state) = self.state.as_mut() else {
-            return PasteKeyHandling::Passthrough;
-        };
-
-        let handling = match state.mode {
-            PasteTrackingMode::ExplicitReplaySuppression => {
-                if !state.logged {
-                    logging::log_event(
-                        "[paste] suppressed replayed key stream after explicit clipboard paste",
-                    );
-                    state.logged = true;
-                }
-                PasteKeyHandling::Suppress
-            }
-            PasteTrackingMode::ImplicitReplay => {
-                if unit == '\n' && now.duration_since(state.first_seen_at) <= IMPLICIT_PASTE_MAX_GAP
-                {
-                    logging::log_event(&format!(
-                        "[paste] translated replayed newline target={} elapsed_ms={} matched_chars={}",
-                        state.target.as_str(),
-                        now.duration_since(state.first_seen_at).as_millis(),
-                        state.cursor.saturating_sub(1)
-                    ));
-                    PasteKeyHandling::InsertText(state.target.newline_text().to_string())
-                } else if unit == '\n' {
-                    self.state = None;
-                    return PasteKeyHandling::Passthrough;
-                } else {
-                    PasteKeyHandling::InsertText(unit.to_string())
-                }
-            }
-        };
-
-        let should_clear = state.cursor >= state.source_text.len();
-        if should_clear {
-            self.state = None;
-        }
-        handling
-    }
-}
-
-fn paste_target(shell: &TuiShell) -> Option<PasteTarget> {
-    if shell.has_active_overlay() || shell.is_marketplace_view_active() {
-        None
-    } else if shell.is_bottom_form_active() {
-        Some(if shell.bottom_form_preserves_newline() {
-            PasteTarget::BottomFormMultiline
-        } else {
-            PasteTarget::BottomFormSingleLine
-        })
-    } else {
-        Some(PasteTarget::MainInput)
-    }
-}
-
-fn key_to_paste_unit(key: &crossterm::event::KeyEvent) -> Option<char> {
-    if key.modifiers.contains(KeyModifiers::CONTROL) {
-        return None;
-    }
-
-    match key.code {
-        KeyCode::Char(ch) => Some(ch),
-        KeyCode::Enter => Some('\n'),
-        _ => None,
-    }
-}
-
-fn next_paste_unit_in_batch(remaining: &[Event]) -> Option<char> {
-    remaining.iter().find_map(|evt| match evt {
-        Event::Key(key) if matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat) => {
-            key_to_paste_unit(key)
-        }
-        _ => None,
-    })
-}
-
-fn maybe_log_event_batch(shell: &TuiShell, events: &[Event]) {
-    let mut key_events = 0usize;
-    let mut char_keys = 0usize;
-    let mut enter_keys = 0usize;
-    let mut paste_events = 0usize;
-
-    for event in events {
-        match event {
-            Event::Paste(_) => paste_events += 1,
-            Event::Key(key) if matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat) => {
-                key_events += 1;
-                match key.code {
-                    KeyCode::Char(_) => char_keys += 1,
-                    KeyCode::Enter => enter_keys += 1,
-                    _ => {}
-                }
-            }
-            _ => {}
-        }
-    }
-
-    if paste_events == 0 && !(enter_keys > 0 && char_keys >= 4) {
-        return;
-    }
-
-    logging::log_event(&format!(
-        "[input-batch] target={} events={} keys={} chars={} enters={} paste_events={} busy={} bottom_form={}",
-        paste_target(shell)
-            .map(PasteTarget::as_str)
-            .unwrap_or("picker"),
-        events.len(),
-        key_events,
-        char_keys,
-        enter_keys,
-        paste_events,
-        shell.is_pending_response_active(),
-        shell.is_bottom_form_active()
     ));
 }
 
@@ -1903,7 +1035,6 @@ fn shift_pressed_fallback() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyEventState, KeyModifiers};
 
     #[test]
     fn prompt_trailing_absorbs_lookalike_flags() {
@@ -1928,366 +1059,6 @@ mod tests {
         assert!(Cli::try_parse_from(["spirit", "--tui", "unknown"]).is_err());
     }
 
-    fn key(code: KeyCode) -> KeyEvent {
-        KeyEvent {
-            code,
-            modifiers: KeyModifiers::NONE,
-            kind: KeyEventKind::Press,
-            state: KeyEventState::NONE,
-        }
-    }
-
-    fn ctrl_v() -> KeyEvent {
-        KeyEvent {
-            code: KeyCode::Char('v'),
-            modifiers: KeyModifiers::CONTROL,
-            kind: KeyEventKind::Press,
-            state: KeyEventState::NONE,
-        }
-    }
-
-    #[test]
-    fn ordinary_typing_never_reads_os_clipboard() {
-        let mut tracker = PasteReplayTracker::default();
-        let start = Instant::now();
-        let mut clipboard_reads = 0usize;
-
-        for (index, ch) in "Hello world, typing normally".chars().enumerate() {
-            let handling = tracker.intercept_key_with(
-                &key(KeyCode::Char(ch)),
-                Some(PasteTarget::MainInput),
-                start + Duration::from_millis(index as u64 * 40),
-                None,
-                || {
-                    clipboard_reads += 1;
-                    Some("Hello\nWorld".to_string())
-                },
-            );
-            assert_eq!(handling, PasteKeyHandling::Passthrough);
-        }
-        assert_eq!(clipboard_reads, 0);
-
-        // Pressing Enter after ordinary typing (> IMPLICIT_PASTE_MAX_GAP) also skips the clipboard.
-        let enter_handling = tracker.intercept_key_with(
-            &key(KeyCode::Enter),
-            Some(PasteTarget::MainInput),
-            start + Duration::from_millis(28 * 40 + 50),
-            None,
-            || {
-                clipboard_reads += 1;
-                Some("Hello\nWorld".to_string())
-            },
-        );
-        assert_eq!(enter_handling, PasteKeyHandling::Passthrough);
-        assert_eq!(clipboard_reads, 0);
-
-        // A standalone blank Enter or single-char confirmation + Enter without batch continuation
-        // also skips the clipboard.
-        assert_eq!(
-            tracker.intercept_key_with(
-                &key(KeyCode::Enter),
-                Some(PasteTarget::MainInput),
-                start + Duration::from_millis(2000),
-                None,
-                || {
-                    clipboard_reads += 1;
-                    Some("\nWorld".to_string())
-                },
-            ),
-            PasteKeyHandling::Passthrough
-        );
-        assert_eq!(
-            tracker.intercept_key_with(
-                &key(KeyCode::Char('y')),
-                Some(PasteTarget::MainInput),
-                start + Duration::from_millis(2500),
-                None,
-                || {
-                    clipboard_reads += 1;
-                    Some("y\nWorld".to_string())
-                },
-            ),
-            PasteKeyHandling::Passthrough
-        );
-        assert_eq!(
-            tracker.intercept_key_with(
-                &key(KeyCode::Enter),
-                Some(PasteTarget::MainInput),
-                start + Duration::from_millis(2505),
-                None,
-                || {
-                    clipboard_reads += 1;
-                    Some("y\nWorld".to_string())
-                },
-            ),
-            PasteKeyHandling::Passthrough
-        );
-        assert_eq!(clipboard_reads, 0);
-    }
-
-    #[test]
-    fn implicit_multiline_replay_handles_single_char_and_blank_first_lines_in_batch() {
-        let start = Instant::now();
-
-        // Single-character first line (e.g., JSON block starting with "{\n  \"a\": 1\n}").
-        let mut tracker = PasteReplayTracker::default();
-        let json_clipboard = "{\n  \"a\": 1\n}";
-        let mut clipboard_reads = 0usize;
-        assert_eq!(
-            tracker.intercept_key_with(
-                &key(KeyCode::Char('{')),
-                Some(PasteTarget::MainInput),
-                start,
-                Some('\n'),
-                || {
-                    clipboard_reads += 1;
-                    Some(json_clipboard.to_string())
-                }
-            ),
-            PasteKeyHandling::Passthrough
-        );
-        assert_eq!(clipboard_reads, 0);
-        assert_eq!(
-            tracker.intercept_key_with(
-                &key(KeyCode::Enter),
-                Some(PasteTarget::MainInput),
-                start + Duration::from_millis(2),
-                Some(' '),
-                || {
-                    clipboard_reads += 1;
-                    Some(json_clipboard.to_string())
-                }
-            ),
-            PasteKeyHandling::InsertText("\n".to_string())
-        );
-        assert_eq!(clipboard_reads, 1);
-
-        // Leading blank line ("\n\nline3") followed by continuation keys in the same batch.
-        let mut blank_tracker = PasteReplayTracker::default();
-        let blank_clipboard = "\n\nline3";
-        let mut blank_reads = 0usize;
-        assert_eq!(
-            blank_tracker.intercept_key_with(
-                &key(KeyCode::Enter),
-                Some(PasteTarget::MainInput),
-                start,
-                Some('\n'),
-                || {
-                    blank_reads += 1;
-                    Some(blank_clipboard.to_string())
-                }
-            ),
-            PasteKeyHandling::InsertText("\n".to_string())
-        );
-        assert_eq!(blank_reads, 1);
-        assert_eq!(
-            blank_tracker.intercept_key_with(
-                &key(KeyCode::Enter),
-                Some(PasteTarget::MainInput),
-                start + Duration::from_millis(2),
-                Some('l'),
-                || {
-                    blank_reads += 1;
-                    Some(blank_clipboard.to_string())
-                }
-            ),
-            PasteKeyHandling::InsertText("\n".to_string())
-        );
-        assert_eq!(blank_reads, 1);
-    }
-
-    #[test]
-    fn implicit_multiline_replay_inserts_newline_and_reads_clipboard_once() {
-        let mut tracker = PasteReplayTracker::default();
-        let clipboard = "Hello\nThis is a test\nbro";
-        let start = Instant::now();
-        let mut clipboard_reads = 0usize;
-
-        for (ch, offset) in [('H', 0), ('e', 5), ('l', 10), ('l', 15), ('o', 20)] {
-            assert_eq!(
-                tracker.intercept_key_with(
-                    &key(KeyCode::Char(ch)),
-                    Some(PasteTarget::MainInput),
-                    start + Duration::from_millis(offset),
-                    None,
-                    || {
-                        clipboard_reads += 1;
-                        Some(clipboard.to_string())
-                    }
-                ),
-                PasteKeyHandling::Passthrough
-            );
-        }
-        assert_eq!(clipboard_reads, 0);
-
-        assert_eq!(
-            tracker.intercept_key_with(
-                &key(KeyCode::Enter),
-                Some(PasteTarget::MainInput),
-                start + Duration::from_millis(25),
-                None,
-                || {
-                    clipboard_reads += 1;
-                    Some(clipboard.to_string())
-                }
-            ),
-            PasteKeyHandling::InsertText("\n".to_string())
-        );
-        assert_eq!(clipboard_reads, 1);
-
-        // Subsequent lines in the same paste stream reuse the cached state without re-reading the clipboard.
-        let mut offset = 30u64;
-        for ch in "This is a test".chars() {
-            assert_eq!(
-                tracker.intercept_key_with(
-                    &key(KeyCode::Char(ch)),
-                    Some(PasteTarget::MainInput),
-                    start + Duration::from_millis(offset),
-                    None,
-                    || {
-                        clipboard_reads += 1;
-                        Some(clipboard.to_string())
-                    }
-                ),
-                PasteKeyHandling::InsertText(ch.to_string())
-            );
-            offset += 2;
-        }
-        assert_eq!(
-            tracker.intercept_key_with(
-                &key(KeyCode::Enter),
-                Some(PasteTarget::MainInput),
-                start + Duration::from_millis(offset),
-                None,
-                || {
-                    clipboard_reads += 1;
-                    Some(clipboard.to_string())
-                }
-            ),
-            PasteKeyHandling::InsertText("\n".to_string())
-        );
-        assert_eq!(clipboard_reads, 1);
-    }
-
-    #[test]
-    fn implicit_multiline_replay_normalizes_newline_in_single_line_bottom_form() {
-        let mut tracker = PasteReplayTracker::default();
-        let clipboard = "Header\nBearer";
-        let start = Instant::now();
-        let mut clipboard_reads = 0usize;
-
-        for (index, ch) in ['H', 'e', 'a', 'd', 'e', 'r'].into_iter().enumerate() {
-            assert_eq!(
-                tracker.intercept_key_with(
-                    &key(KeyCode::Char(ch)),
-                    Some(PasteTarget::BottomFormSingleLine),
-                    start + Duration::from_millis(index as u64 * 5),
-                    None,
-                    || {
-                        clipboard_reads += 1;
-                        Some(clipboard.to_string())
-                    }
-                ),
-                PasteKeyHandling::Passthrough
-            );
-        }
-
-        assert_eq!(
-            tracker.intercept_key_with(
-                &key(KeyCode::Enter),
-                Some(PasteTarget::BottomFormSingleLine),
-                start + Duration::from_millis(35),
-                None,
-                || {
-                    clipboard_reads += 1;
-                    Some(clipboard.to_string())
-                }
-            ),
-            PasteKeyHandling::InsertText(" ".to_string())
-        );
-        assert_eq!(clipboard_reads, 1);
-    }
-
-    #[test]
-    fn implicit_multiline_replay_preserves_newline_in_multiline_bottom_form() {
-        let mut tracker = PasteReplayTracker::default();
-        let clipboard = "line1\nline2";
-        let start = Instant::now();
-        let mut clipboard_reads = 0usize;
-
-        for (index, ch) in ['l', 'i', 'n', 'e', '1'].into_iter().enumerate() {
-            assert_eq!(
-                tracker.intercept_key_with(
-                    &key(KeyCode::Char(ch)),
-                    Some(PasteTarget::BottomFormMultiline),
-                    start + Duration::from_millis(index as u64 * 5),
-                    None,
-                    || {
-                        clipboard_reads += 1;
-                        Some(clipboard.to_string())
-                    }
-                ),
-                PasteKeyHandling::Passthrough
-            );
-        }
-
-        assert_eq!(
-            tracker.intercept_key_with(
-                &key(KeyCode::Enter),
-                Some(PasteTarget::BottomFormMultiline),
-                start + Duration::from_millis(30),
-                None,
-                || {
-                    clipboard_reads += 1;
-                    Some(clipboard.to_string())
-                }
-            ),
-            PasteKeyHandling::InsertText("\n".to_string())
-        );
-        assert_eq!(clipboard_reads, 1);
-    }
-
-    #[test]
-    fn explicit_paste_suppresses_following_replay() {
-        let mut tracker = PasteReplayTracker::default();
-        let start = Instant::now();
-        tracker.prime_explicit_replay_suppression("Hello\nWorld", PasteTarget::MainInput, start);
-
-        assert_eq!(
-            tracker.intercept_key(&ctrl_v(), Some(PasteTarget::MainInput), start, None),
-            PasteKeyHandling::Passthrough
-        );
-        assert_eq!(
-            tracker.intercept_key(
-                &key(KeyCode::Char('H')),
-                Some(PasteTarget::MainInput),
-                start + Duration::from_millis(5),
-                None
-            ),
-            PasteKeyHandling::Suppress
-        );
-        for (index, ch) in ['e', 'l', 'l', 'o'].into_iter().enumerate() {
-            assert_eq!(
-                tracker.intercept_key(
-                    &key(KeyCode::Char(ch)),
-                    Some(PasteTarget::MainInput),
-                    start + Duration::from_millis(10 + index as u64 * 5),
-                    None
-                ),
-                PasteKeyHandling::Suppress
-            );
-        }
-        assert_eq!(
-            tracker.intercept_key(
-                &key(KeyCode::Enter),
-                Some(PasteTarget::MainInput),
-                start + Duration::from_millis(35),
-                None
-            ),
-            PasteKeyHandling::Suppress
-        );
-    }
-
     #[test]
     fn parity_cli_subcommands_parse_cleanly() {
         let bare_skill = Cli::try_parse_from(["spirit", "skill"]).unwrap();
@@ -2300,7 +1071,7 @@ mod tests {
         assert!(matches!(
             enable_skill.command,
             Some(Commands::Skill {
-                action: Some(SkillAction::Enable { ref name })
+                action: Some(SkillCommand::Enable { ref name })
             }) if name == "review"
         ));
 
@@ -2309,7 +1080,7 @@ mod tests {
         assert!(matches!(
             auto_toggle.command,
             Some(Commands::Automation {
-                action: AutomationAction::Toggle {
+                action: AutomationCommand::Toggle {
                     ref id,
                     enable: false,
                     disable: true
@@ -2321,7 +1092,7 @@ mod tests {
         assert!(matches!(
             task_run.command,
             Some(Commands::Task {
-                action: TaskAction::Run { ref task }
+                action: TaskCommand::Run { ref task }
             }) if task == "Build"
         ));
 
@@ -2329,8 +1100,25 @@ mod tests {
         assert!(matches!(
             git_wt.command,
             Some(Commands::Git {
-                action: GitAction::Worktrees { json: true }
+                action: GitCommand::Worktrees { json: true }
             })
+        ));
+
+        let export_plain = Cli::try_parse_from(["spirit", "session", "export", "abc"]).unwrap();
+        assert!(matches!(
+            export_plain.command,
+            Some(Commands::Session {
+                action: SessionCommand::Export { ref id, json: false }
+            }) if id == "abc"
+        ));
+
+        let export_json =
+            Cli::try_parse_from(["spirit", "session", "export", "abc", "--json"]).unwrap();
+        assert!(matches!(
+            export_json.command,
+            Some(Commands::Session {
+                action: SessionCommand::Export { ref id, json: true }
+            }) if id == "abc"
         ));
     }
 }

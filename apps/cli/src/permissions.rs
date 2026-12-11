@@ -1,4 +1,5 @@
 use anyhow::{Context, Result};
+use clap::Subcommand;
 use rust_i18n::t;
 
 use crate::{
@@ -6,9 +7,21 @@ use crate::{
     ports::AppPaths,
 };
 
+#[derive(Subcommand)]
 pub enum PermissionCommand {
+    /// Check a shell command or read_file path against the permission allowlist.
+    /// Rule evaluation runs daemon-side, so a reachable shared daemon is required.
     Check {
+        /// Shell command to check
+        #[arg(
+            long,
+            value_name = "command",
+            conflicts_with = "read_file",
+            required_unless_present = "read_file"
+        )]
         shell: Option<String>,
+        /// read_file path to check
+        #[arg(long, value_name = "path")]
         read_file: Option<String>,
     },
 }

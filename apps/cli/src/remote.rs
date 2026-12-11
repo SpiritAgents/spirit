@@ -1,4 +1,5 @@
 use anyhow::{Context, Result, anyhow};
+use clap::Parser;
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -17,6 +18,127 @@ use crate::{
     },
     mcp::spirit_data_dir,
 };
+
+pub(crate) const DEFAULT_REMOTE_HOST: &str = "127.0.0.1";
+pub(crate) const DEFAULT_REMOTE_PORT: u16 = 7788;
+
+const REMOTE_SLASH_USAGE: &str =
+    "usage: /remote enable|disable|status|config|pair|list|rename|revoke";
+
+#[derive(Parser)]
+#[command(name = "/remote", no_binary_name = true)]
+struct RemoteSlashCli {
+    #[command(subcommand)]
+    command: RemoteCommand,
+}
+
+fn parse_valid_port(raw: &str) -> Result<u16> {
+    let port = raw
+        .parse::<u16>()
+        .map_err(|_| anyhow!("invalid port `{raw}`: expected an integer between 1 and 65535"))?;
+    if port == 0 {
+        return Err(anyhow!(
+            "invalid port `{raw}`: expected an integer between 1 and 65535"
+        ));
+    }
+    Ok(port)
+}
+
+fn is_remote_pair_flag(arg: &str) -> bool {
+    matches!(arg, "--name" | "--origin" | "-h" | "--help")
+        || arg.starts_with("--name=")
+        || arg.starts_with("--origin=")
+}
+
+fn parse_remote_via_clap(args: &[&str]) -> Result<RemoteCommand> {
+    let parsed = RemoteSlashCli::try_parse_from(args)
+        .map_err(|err| anyhow!("{}", err.to_string().trim()))?;
+    if let RemoteCommand::Enable { port: Some(0), .. }
+    | RemoteCommand::Config { port: Some(0), .. } = parsed.command
+    {
+        return Err(anyhow!(
+            "invalid port `0`: expected an integer between 1 and 65535"
+        ));
+    }
+    Ok(parsed.command)
+}
+
+/// Parses `/remote` slash arguments using the same `RemoteCommand` enum as `spirit remote`,
+/// while also accepting slash positional shorthands (`host <h>`, `port <p>`, `<host> <port>`,
+/// `pair <name>`, `rename <id> <name words...>`). Invalid ports are rejected with an error.
+pub(crate) fn parse_remote_slash_args(args: &[&str]) -> Result<RemoteCommand> {
+    match args {
+        [] => Ok(RemoteCommand::Status),
+        ["enable", rest @ ..] => {
+            if rest.iter().any(|arg| arg.starts_with('-')) {
+                parse_remote_via_clap(args)
+            } else {
+                let (host, port) = parse_host_port_shorthand(rest)?;
+                Ok(RemoteCommand::Enable { host, port })
+            }
+        }
+        ["config", rest @ ..] => {
+            if rest.iter().any(|arg| arg.starts_with('-')) {
+                parse_remote_via_clap(args)
+            } else {
+                let (host, port) = parse_host_port_shorthand(rest)?;
+                Ok(RemoteCommand::Config { host, port })
+            }
+        }
+        ["pair"] => Ok(RemoteCommand::Pair {
+            name: None,
+            origin: None,
+        }),
+        ["pair", rest @ ..] => {
+            if rest.iter().any(|arg| is_remote_pair_flag(arg)) {
+                parse_remote_via_clap(args)
+            } else {
+                Ok(RemoteCommand::Pair {
+                    name: Some(rest.join(" ")),
+                    origin: None,
+                })
+            }
+        }
+        ["rename", device_id, name @ ..] if !name.is_empty() => Ok(RemoteCommand::Rename {
+            device_id: (*device_id).to_string(),
+            name: name.join(" "),
+        }),
+        ["rename", ..] => Err(anyhow!("usage: /remote rename <device_id> <name>")),
+        ["revoke", device_id] => Ok(RemoteCommand::Revoke {
+            device_id: (*device_id).to_string(),
+        }),
+        ["revoke", ..] => Err(anyhow!("usage: /remote revoke <device_id>")),
+        ["disable"] | ["status"] | ["list"] => parse_remote_via_clap(args),
+        _ => Err(anyhow!("{REMOTE_SLASH_USAGE}")),
+    }
+}
+
+fn parse_host_port_shorthand(args: &[&str]) -> Result<(Option<String>, Option<u16>)> {
+    match args {
+        [] => Ok((None, None)),
+        ["host", host] => Ok((Some((*host).to_string()), None)),
+        ["port", port] => Ok((None, Some(parse_valid_port(port)?))),
+        ["host", host, "port", port] | ["port", port, "host", host] => {
+            Ok((Some((*host).to_string()), Some(parse_valid_port(port)?)))
+        }
+        [host] => Ok((Some((*host).to_string()), None)),
+        [host, port] => Ok((Some((*host).to_string()), Some(parse_valid_port(port)?))),
+        _ => Err(anyhow!(
+            "usage: /remote enable|config [--host <host>] [--port <port>] | [host <host>] [port <port>] | [<host> <port>]"
+        )),
+    }
+}
+
+pub(crate) fn remote_configure_params(host: Option<&str>, port: Option<u16>) -> Value {
+    let mut params = json!({});
+    if let Some(host) = host {
+        params["host"] = json!(host);
+    }
+    if let Some(port) = port {
+        params["port"] = json!(port);
+    }
+    params
+}
 
 fn apply_workbench_data_dir(command: &mut Command, data_dir: &Path) {
     command
@@ -68,13 +190,12 @@ fn configure(runtime: &mut DaemonRuntime, host: Option<String>, port: Option<u16
     if host.is_none() && port.is_none() {
         return Ok(());
     }
-    let mut params = json!({});
-    if let Some(host) = host {
-        params["host"] = json!(host);
+    if port == Some(0) {
+        return Err(anyhow!(
+            "invalid port `0`: expected an integer between 1 and 65535"
+        ));
     }
-    if let Some(port) = port {
-        params["port"] = json!(port);
-    }
+    let params = remote_configure_params(host.as_deref(), port);
     call(runtime, "remote.configure", params)?;
     Ok(())
 }
@@ -96,21 +217,23 @@ pub(crate) fn enable_remote_control(runtime: &mut DaemonRuntime) -> Result<Value
     Ok(state)
 }
 
-fn print_state(state: &Value) {
-    println!(
+pub(crate) fn format_remote_state(state: &Value) -> String {
+    let mut lines = vec![format!(
         "Remote Control: {} ({}:{})",
         if state["enabled"].as_bool() == Some(true) {
             "enabled"
         } else {
             "disabled"
         },
-        state["host"].as_str().unwrap_or("127.0.0.1"),
-        state["port"].as_u64().unwrap_or(7788),
-    );
+        state["host"].as_str().unwrap_or(DEFAULT_REMOTE_HOST),
+        state["port"]
+            .as_u64()
+            .unwrap_or(u64::from(DEFAULT_REMOTE_PORT)),
+    )];
     let devices = state["devices"].as_array().cloned().unwrap_or_default();
-    println!("Devices: {}", devices.len());
+    lines.push(format!("Devices: {}", devices.len()));
     for device in devices {
-        println!(
+        lines.push(format!(
             "- {} | {} | created {} | last {} | IP {} | UA {}",
             device["id"].as_str().unwrap_or("unknown"),
             device["name"].as_str().unwrap_or("Unnamed Device"),
@@ -118,8 +241,13 @@ fn print_state(state: &Value) {
             device["lastConnectedAt"].as_str().unwrap_or("never"),
             device["lastIp"].as_str().unwrap_or("unknown"),
             device["lastUserAgent"].as_str().unwrap_or("unknown"),
-        );
+        ));
     }
+    lines.join("\n")
+}
+
+fn print_state(state: &Value) {
+    println!("{}", format_remote_state(state));
 }
 
 fn pair_interactive(
@@ -138,8 +266,10 @@ fn pair_interactive(
     let origin = origin.unwrap_or_else(|| {
         format!(
             "http://{}:{}",
-            state["host"].as_str().unwrap_or("127.0.0.1"),
-            state["port"].as_u64().unwrap_or(7788)
+            state["host"].as_str().unwrap_or(DEFAULT_REMOTE_HOST),
+            state["port"]
+                .as_u64()
+                .unwrap_or(u64::from(DEFAULT_REMOTE_PORT))
         )
     });
     let owner = format!("cli-{}", std::process::id());
@@ -220,11 +350,14 @@ pub(crate) fn ensure_remote_host(runtime: &mut DaemonRuntime) -> Result<()> {
         .arg("serve")
         .env(
             "SPIRIT_WEB_HOST",
-            state["host"].as_str().unwrap_or("127.0.0.1"),
+            state["host"].as_str().unwrap_or(DEFAULT_REMOTE_HOST),
         )
         .env(
             "SPIRIT_WEB_PORT",
-            state["port"].as_u64().unwrap_or(7788).to_string(),
+            state["port"]
+                .as_u64()
+                .unwrap_or(u64::from(DEFAULT_REMOTE_PORT))
+                .to_string(),
         )
         .stdin(Stdio::null())
         .stdout(Stdio::from(log_file))
@@ -267,5 +400,109 @@ fn print_enrollment(enrollment: &Value) {
     }
     if let Some(url) = enrollment["url"].as_str() {
         println!("Pairing URL: {url}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{DEFAULT_REMOTE_PORT, format_remote_state, parse_remote_slash_args};
+    use crate::RemoteCommand;
+    use serde_json::json;
+
+    #[test]
+    fn parse_remote_slash_args_supports_cli_flags_and_shorthands() {
+        assert_eq!(parse_remote_slash_args(&[]).unwrap(), RemoteCommand::Status);
+        assert_eq!(
+            parse_remote_slash_args(&["enable", "--host", "0.0.0.0", "--port", "9000"]).unwrap(),
+            RemoteCommand::Enable {
+                host: Some("0.0.0.0".to_string()),
+                port: Some(9000),
+            }
+        );
+        assert_eq!(
+            parse_remote_slash_args(&["config", "port", "8899"]).unwrap(),
+            RemoteCommand::Config {
+                host: None,
+                port: Some(8899),
+            }
+        );
+        assert_eq!(
+            parse_remote_slash_args(&["enable", "127.0.0.1", "8080"]).unwrap(),
+            RemoteCommand::Enable {
+                host: Some("127.0.0.1".to_string()),
+                port: Some(8080),
+            }
+        );
+        assert_eq!(
+            parse_remote_slash_args(&["rename", "dev-1", "My", "Laptop"]).unwrap(),
+            RemoteCommand::Rename {
+                device_id: "dev-1".to_string(),
+                name: "My Laptop".to_string(),
+            }
+        );
+        assert_eq!(
+            parse_remote_slash_args(&["rename", "dev-1", "Work", "-", "Laptop"]).unwrap(),
+            RemoteCommand::Rename {
+                device_id: "dev-1".to_string(),
+                name: "Work - Laptop".to_string(),
+            }
+        );
+        assert_eq!(
+            parse_remote_slash_args(&["pair", "-lab"]).unwrap(),
+            RemoteCommand::Pair {
+                name: Some("-lab".to_string()),
+                origin: None,
+            }
+        );
+        assert_eq!(
+            parse_remote_slash_args(&[
+                "pair",
+                "--name",
+                "Phone",
+                "--origin",
+                "https://example.test"
+            ])
+            .unwrap(),
+            RemoteCommand::Pair {
+                name: Some("Phone".to_string()),
+                origin: Some("https://example.test".to_string()),
+            }
+        );
+        assert_eq!(
+            parse_remote_slash_args(&["config", "host", "0.0.0.0", "port", "8899"]).unwrap(),
+            RemoteCommand::Config {
+                host: Some("0.0.0.0".to_string()),
+                port: Some(8899),
+            }
+        );
+        assert_eq!(
+            parse_remote_slash_args(&["enable", "port", "9000", "host", "127.0.0.1"]).unwrap(),
+            RemoteCommand::Enable {
+                host: Some("127.0.0.1".to_string()),
+                port: Some(9000),
+            }
+        );
+    }
+
+    #[test]
+    fn parse_remote_slash_args_rejects_invalid_and_zero_ports() {
+        let err = parse_remote_slash_args(&["config", "port", "not-a-port"]).unwrap_err();
+        assert!(err.to_string().contains("invalid port"));
+
+        let err = parse_remote_slash_args(&["enable", "127.0.0.1", "abc"]).unwrap_err();
+        assert!(err.to_string().contains("invalid port"));
+
+        let err = parse_remote_slash_args(&["config", "port", "0"]).unwrap_err();
+        assert!(err.to_string().contains("invalid port"));
+
+        let err = parse_remote_slash_args(&["config", "--port", "0"]).unwrap_err();
+        assert!(err.to_string().contains("invalid port"));
+    }
+
+    #[test]
+    fn format_remote_state_uses_shared_defaults() {
+        let formatted = format_remote_state(&json!({ "enabled": true, "devices": [] }));
+        assert!(formatted.contains(&format!("127.0.0.1:{DEFAULT_REMOTE_PORT}")));
+        assert!(formatted.contains("Devices: 0"));
     }
 }

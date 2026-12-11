@@ -1,4 +1,5 @@
 use anyhow::{Result, anyhow};
+use clap::Subcommand;
 use rust_i18n::t;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -12,27 +13,68 @@ use crate::{
     skills::{SkillEntry, SkillScope},
 };
 
+#[derive(Subcommand)]
 pub enum SkillCommand {
-    List { json: bool },
-    Enable { name: String },
-    Disable { name: String },
-    Show { name: String },
+    List {
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
+    Enable {
+        #[arg(value_name = "name")]
+        name: String,
+    },
+    Disable {
+        #[arg(value_name = "name")]
+        name: String,
+    },
+    Show {
+        #[arg(value_name = "name")]
+        name: String,
+    },
 }
 
+#[derive(Subcommand)]
 pub enum AutomationCommand {
-    List { json: bool },
-    Run { id: String },
-    Toggle { id: String, enabled: Option<bool> },
+    List {
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
+    Run {
+        #[arg(value_name = "id")]
+        id: String,
+    },
+    Toggle {
+        #[arg(value_name = "id")]
+        id: String,
+        #[arg(long, conflicts_with = "disable")]
+        enable: bool,
+        #[arg(long, conflicts_with = "enable")]
+        disable: bool,
+    },
 }
 
+#[derive(Subcommand)]
 pub enum TaskCommand {
-    List { json: bool },
-    Run { task: String },
+    List {
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
+    Run {
+        #[arg(value_name = "task")]
+        task: String,
+    },
 }
 
+#[derive(Subcommand)]
 pub enum GitCommand {
-    Status { json: bool },
-    Worktrees { json: bool },
+    Status {
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
+    Worktrees {
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -248,10 +290,16 @@ pub fn handle_automation_cli(action: AutomationCommand) -> Result<()> {
             let parsed: AutomationRunResponse = serde_json::from_value(raw)?;
             println!("{}", format_automation_run_started(&parsed));
         }
-        AutomationCommand::Toggle { id, enabled } => {
+        AutomationCommand::Toggle {
+            id,
+            enable,
+            disable,
+        } => {
             let mut params = json!({ "id": id.trim() });
-            if let Some(flag) = enabled {
-                params["enabled"] = Value::Bool(flag);
+            if enable {
+                params["enabled"] = Value::Bool(true);
+            } else if disable {
+                params["enabled"] = Value::Bool(false);
             }
             let raw = call_config_rpc(&workspace_root, "host.toggleAutomation", params)?;
             let parsed: AutomationToggleResponse = serde_json::from_value(raw)?;

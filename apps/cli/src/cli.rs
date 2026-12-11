@@ -1,4 +1,5 @@
 use anyhow::{Context, Result, anyhow};
+use clap::{Args, Subcommand};
 use rust_i18n::t;
 use serde_json::{Map, Number, Value};
 use std::collections::BTreeMap;
@@ -21,51 +22,82 @@ use crate::{
     ports::{AppPaths, ConfigStore},
 };
 
+#[derive(Args)]
 pub struct ModelAddCommand {
+    #[arg(value_name = "name")]
     pub name: String,
     /// Provider contribution ID, `extensionId::providerId`, or existing instance ID.
+    #[arg(long, value_name = "provider")]
     pub provider: Option<String>,
-    /// Repeatable generic `--option key=value` settings for `connectForm`.
+    /// Provider connectForm option as key=value (repeatable; do not pass secrets here).
+    #[arg(long = "option", value_name = "key=value")]
     pub options: Vec<String>,
-    /// Repeatable `--credential-env slot=ENV_VAR` channel bindings (no plaintext secrets in flags).
+    /// Bind a credential slot to an environment variable as slot=ENV_VAR (repeatable).
+    #[arg(long = "credential-env", value_name = "slot=ENV_VAR")]
     pub credential_envs: Vec<String>,
-    /// Unified effort token (`default | none | minimal | low | medium | high | xhigh | max`).
+    /// Unified effort token: default, none, minimal, low, medium, high, xhigh, max.
+    #[arg(long, value_name = "token")]
     pub effort: Option<String>,
+    #[arg(long = "capability", value_name = "capability", value_parser = ["languageModel", "image", "audio", "video", "imageGeneration", "videoGeneration"])]
     pub capabilities: Vec<String>,
+    #[arg(long, value_name = "context_length")]
     pub context_length: Option<u64>,
 }
 
+#[derive(Subcommand)]
 pub enum ModelCommand {
     List,
     Add(Box<ModelAddCommand>),
-    Remove { name: String },
-    Use { name: String },
+    Remove {
+        #[arg(value_name = "name")]
+        name: String,
+    },
+    Use {
+        #[arg(value_name = "name")]
+        name: String,
+    },
     Current,
 }
 
+#[derive(Subcommand)]
 pub enum ConfigCommand {
     Show,
-    SetBase { url: String },
-    SetImageModel { name: String },
+    SetBase {
+        #[arg(value_name = "url")]
+        url: String,
+    },
+    SetImageModel {
+        #[arg(value_name = "name")]
+        name: String,
+    },
     ClearImageModel,
-    SetVideoModel { name: String },
+    SetVideoModel {
+        #[arg(value_name = "name")]
+        name: String,
+    },
     ClearVideoModel,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Subcommand)]
 pub enum RemoteCommand {
     Enable {
+        #[arg(long)]
         host: Option<String>,
+        #[arg(long)]
         port: Option<u16>,
     },
     Disable,
     Status,
     Config {
+        #[arg(long)]
         host: Option<String>,
+        #[arg(long)]
         port: Option<u16>,
     },
     Pair {
+        #[arg(long)]
         name: Option<String>,
+        #[arg(long)]
         origin: Option<String>,
     },
     List,
@@ -78,42 +110,58 @@ pub enum RemoteCommand {
     },
 }
 
+#[derive(Subcommand)]
 pub enum McpCommand {
     List,
     Show,
     Init {
+        #[arg(long, default_value_t = false)]
         force: bool,
     },
     Enable {
+        #[arg(value_name = "name")]
         name: String,
     },
     Disable {
+        #[arg(value_name = "name")]
         name: String,
     },
     Inspect {
+        #[arg(value_name = "name")]
         name: String,
     },
     Tools {
+        #[arg(value_name = "name")]
         name: String,
     },
     CallTool {
+        #[arg(value_name = "name")]
         name: String,
+        #[arg(value_name = "tool")]
         tool: String,
+        #[arg(long, value_name = "args_json")]
         args_json: Option<String>,
     },
     Resources {
+        #[arg(value_name = "name")]
         name: String,
     },
     Prompts {
+        #[arg(value_name = "name")]
         name: String,
     },
     ReadResource {
+        #[arg(value_name = "name")]
         name: String,
+        #[arg(value_name = "uri")]
         uri: String,
     },
     GetPrompt {
+        #[arg(value_name = "name")]
         name: String,
+        #[arg(value_name = "prompt")]
         prompt: String,
+        #[arg(long, value_name = "args_json")]
         args_json: Option<String>,
     },
 }
@@ -136,33 +184,52 @@ pub fn handle_session_cli(action: SessionCommand) -> Result<()> {
     crate::session_cli::handle_session_cli(action)
 }
 
+#[derive(Subcommand)]
 pub enum ExtensionCommand {
     List,
     Import {
+        #[arg(value_name = "archive")]
         archive: String,
     },
     Remove {
+        #[arg(value_name = "id")]
         id: String,
     },
+    /// Install an extension from a configured marketplace
     Install {
+        #[arg(value_name = "name")]
         name: String,
+        /// Marketplace source name when multiple sources provide the same extension
+        #[arg(long, value_name = "marketplace")]
         marketplace: Option<String>,
     },
+    /// Update an installed extension from its recorded marketplace source
     Update {
+        #[arg(value_name = "name")]
         name: String,
     },
+    /// Manage extension marketplaces
     Marketplace {
+        #[command(subcommand)]
         action: ExtensionMarketplaceCommand,
     },
 }
 
+#[derive(Subcommand)]
 pub enum ExtensionMarketplaceCommand {
+    /// Add a marketplace from a local directory, a git repository, or an HTTP index URL
     Add {
+        #[arg(value_name = "url|path")]
         locator: String,
+        /// Git ref (tag, branch, or commit); defaults to the remote default branch
+        #[arg(long, value_name = "ref")]
         git_ref: Option<String>,
     },
+    /// List configured marketplaces
     List,
+    /// Remove a marketplace by name
     Remove {
+        #[arg(value_name = "name")]
         name: String,
     },
 }
