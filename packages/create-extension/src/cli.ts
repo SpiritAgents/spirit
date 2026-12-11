@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /**
- * create-extension bin (npm create @spiritagent/extension). All logic lives in
- * run-cli.ts so the extension-toolkit CLI can delegate to the same entry.
+ * create-extension bin (npm create @spiritagent/extension). Delegates directly
+ * to @spiritagent/extension-toolkit/scaffold.
  */
 
-import { runCreateExtensionCli } from "./run-cli.js";
+import { runCreateExtensionCli } from "@spiritagent/extension-toolkit/scaffold";
 
 process.exitCode = await runCreateExtensionCli(process.argv.slice(2));

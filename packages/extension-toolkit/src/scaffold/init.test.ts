@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, test } from "vitest";
 
-import { parseExtensionDumpText } from "@spiritagent/extension-toolkit";
+import { parseExtensionDumpText } from "../schema.js";
 
 import { initExtension, type InitExtensionOptions } from "./init.js";
 import { parseCapabilitiesFlag } from "./prompts.js";
@@ -12,7 +12,7 @@ import { parseCapabilitiesFlag } from "./prompts.js";
 const targetDirs: string[] = [];
 
 async function targetDir(): Promise<string> {
-  const dir = await mkdtemp(path.join(tmpdir(), "create-extension-test-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "extension-scaffold-test-"));
   targetDirs.push(dir);
   return path.join(dir, "my-ext");
 }

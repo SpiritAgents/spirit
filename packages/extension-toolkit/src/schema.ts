@@ -28,8 +28,15 @@ export const EXTENSION_DUMP_FILE_NAME = "extension.json";
 
 export const MARKETPLACE_EXTENSION_NAME_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u;
 
-export const MARKETPLACE_HOST_KINDS = ["cli", "desktop"] as const;
-export type MarketplaceHostKind = (typeof MARKETPLACE_HOST_KINDS)[number];
+export const EXTENSION_HOST_KINDS = ["cli", "desktop"] as const;
+export type ExtensionHostKind = (typeof EXTENSION_HOST_KINDS)[number];
+export const MARKETPLACE_HOST_KINDS = EXTENSION_HOST_KINDS;
+export type MarketplaceHostKind = ExtensionHostKind;
+
+export type SchemaTextParser<TText = LocalizableText> = (
+  value: unknown,
+  fieldName: string,
+) => TText;
 
 export const MARKETPLACE_CATEGORIES = [
   "development",
@@ -295,17 +302,7 @@ function parseManifest(value: unknown, fieldName: string): MarketplaceExtensionM
     throw new Error(`${fieldName} must be an object.`);
   }
 
-  if (!Array.isArray(value.supportedHosts) || value.supportedHosts.length === 0) {
-    throw new Error(`${fieldName}.supportedHosts must be a non-empty array.`);
-  }
-  const supportedHosts = value.supportedHosts.map((host, index) => {
-    if (typeof host !== "string" || !(MARKETPLACE_HOST_KINDS as readonly string[]).includes(host)) {
-      throw new Error(
-        `${fieldName}.supportedHosts[${index}] must be one of: ${MARKETPLACE_HOST_KINDS.join(", ")}.`,
-      );
-    }
-    return host as MarketplaceHostKind;
-  });
+  const supportedHosts = parseSupportedHosts(value.supportedHosts, `${fieldName}.supportedHosts`);
 
   const activationEvents = optionalStringArray(
     value.activationEvents,
@@ -325,11 +322,16 @@ function parseManifest(value: unknown, fieldName: string): MarketplaceExtensionM
       ...value.contributes,
       ...(value.contributes.mcp === undefined
         ? {}
-        : { mcp: parseMcpPresentations(value.contributes.mcp, `${fieldName}.contributes.mcp`) }),
+        : {
+            mcp: parseMcpContributionPresentations(
+              value.contributes.mcp,
+              `${fieldName}.contributes.mcp`,
+            ),
+          }),
       ...(value.contributes.hooks === undefined
         ? {}
         : {
-            hooks: parseHookPresentations(
+            hooks: parseHookContributionPresentations(
               value.contributes.hooks,
               `${fieldName}.contributes.hooks`,
             ),
@@ -337,7 +339,7 @@ function parseManifest(value: unknown, fieldName: string): MarketplaceExtensionM
       ...(value.contributes.skills === undefined
         ? {}
         : {
-            skills: parseSkillPresentations(
+            skills: parseSkillContributionPresentations(
               value.contributes.skills,
               `${fieldName}.contributes.skills`,
             ),
@@ -345,7 +347,10 @@ function parseManifest(value: unknown, fieldName: string): MarketplaceExtensionM
       ...(value.contributes.rules === undefined
         ? {}
         : {
-            rules: parseRulePresentation(value.contributes.rules, `${fieldName}.contributes.rules`),
+            rules: parseRuleContributionPresentation(
+              value.contributes.rules,
+              `${fieldName}.contributes.rules`,
+            ),
           }),
     };
   }
@@ -427,10 +432,37 @@ function assertDeclarationConsistency(
   }
 }
 
-function parseMcpPresentations(
+export function parseSupportedHosts(value: unknown, fieldName: string): ExtensionHostKind[] {
+  if (!Array.isArray(value) || value.length === 0) {
+    throw new Error(`${fieldName} must be a non-empty array.`);
+  }
+  const result: ExtensionHostKind[] = [];
+  for (const [index, host] of value.entries()) {
+    if (typeof host !== "string") {
+      throw new Error(`${fieldName}[${index}] must be one of: ${EXTENSION_HOST_KINDS.join(", ")}.`);
+    }
+    const trimmed = host.trim();
+    if (!(EXTENSION_HOST_KINDS as readonly string[]).includes(trimmed)) {
+      throw new Error(`${fieldName}[${index}] must be one of: ${EXTENSION_HOST_KINDS.join(", ")}.`);
+    }
+    const kind = trimmed as ExtensionHostKind;
+    if (!result.includes(kind)) {
+      result.push(kind);
+    }
+  }
+  return result;
+}
+
+export function parseMcpContributionPresentations<TText = LocalizableText>(
   value: unknown,
   fieldName: string,
-): MarketplaceMcpContributionPresentation[] {
+  parseText: SchemaTextParser<TText> = parseLocalizableText as SchemaTextParser<TText>,
+): Array<{
+  name: string;
+  displayName: TText;
+  transport: "stdio" | "http" | "extension";
+  requiresProviderInstance?: string;
+}> {
   if (!Array.isArray(value)) {
     throw new Error(`${fieldName} must be an array.`);
   }
@@ -449,17 +481,18 @@ function parseMcpPresentations(
     );
     return {
       name: requiredString(entry.name, `${field}.name`),
-      displayName: parseLocalizableText(entry.displayName, `${field}.displayName`),
+      displayName: parseText(entry.displayName, `${field}.displayName`),
       transport,
       ...(requiresProviderInstance ? { requiresProviderInstance } : {}),
     };
   });
 }
 
-function parseHookPresentations(
+export function parseHookContributionPresentations<TText = LocalizableText>(
   value: unknown,
   fieldName: string,
-): MarketplaceHookContributionPresentation[] {
+  parseText: SchemaTextParser<TText> = parseLocalizableText as SchemaTextParser<TText>,
+): Array<{ event: string; displayName: TText }> {
   if (!Array.isArray(value)) {
     throw new Error(`${fieldName} must be an array.`);
   }
@@ -470,15 +503,16 @@ function parseHookPresentations(
     }
     return {
       event: requiredString(entry.event, `${field}.event`),
-      displayName: parseLocalizableText(entry.displayName, `${field}.displayName`),
+      displayName: parseText(entry.displayName, `${field}.displayName`),
     };
   });
 }
 
-function parseSkillPresentations(
+export function parseSkillContributionPresentations<TText = LocalizableText>(
   value: unknown,
   fieldName: string,
-): MarketplaceSkillContributionPresentation[] {
+  parseText: SchemaTextParser<TText> = parseLocalizableText as SchemaTextParser<TText>,
+): Array<{ name: string; displayName: TText; summary: TText }> {
   if (!Array.isArray(value)) {
     throw new Error(`${fieldName} must be an array.`);
   }
@@ -489,22 +523,23 @@ function parseSkillPresentations(
     }
     return {
       name: requiredString(entry.name, `${field}.name`),
-      displayName: parseLocalizableText(entry.displayName, `${field}.displayName`),
-      summary: parseLocalizableText(entry.summary, `${field}.summary`),
+      displayName: parseText(entry.displayName, `${field}.displayName`),
+      summary: parseText(entry.summary, `${field}.summary`),
     };
   });
 }
 
-function parseRulePresentation(
+export function parseRuleContributionPresentation<TText = LocalizableText>(
   value: unknown,
   fieldName: string,
-): MarketplaceRuleContributionPresentation {
+  parseText: SchemaTextParser<TText> = parseLocalizableText as SchemaTextParser<TText>,
+): { displayName: TText; summary: TText } {
   if (!isRecord(value)) {
     throw new Error(`${fieldName} must be an object.`);
   }
   return {
-    displayName: parseLocalizableText(value.displayName, `${fieldName}.displayName`),
-    summary: parseLocalizableText(value.summary, `${fieldName}.summary`),
+    displayName: parseText(value.displayName, `${fieldName}.displayName`),
+    summary: parseText(value.summary, `${fieldName}.summary`),
   };
 }
 

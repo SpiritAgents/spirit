@@ -13,7 +13,7 @@ import { parseArgs } from "node:util";
 
 import { checkMarketplaceRegistry } from "./check-marketplace.js";
 import { checkExtensionPackage, type CheckFinding } from "./check-package.js";
-import { runInitCommand } from "./cli-init.js";
+import { runCreateExtensionCli } from "./scaffold/run-cli.js";
 import { packExtension } from "./pack.js";
 import { publishExtension } from "./publish.js";
 
@@ -56,10 +56,10 @@ function printFindings(findings: CheckFinding[]): number {
 
 async function main(): Promise<number> {
   const argv = process.argv.slice(2);
-  // init delegates raw args: create-extension owns its flags, and strict
+  // init delegates raw args: scaffold/run-cli owns its flags, and strict
   // parsing here would reject them.
   if (argv[0] === "init") {
-    return runInitCommand(argv.slice(1));
+    return runCreateExtensionCli(argv.slice(1));
   }
 
   const { values, positionals } = parseArgs({

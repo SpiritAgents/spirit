@@ -27,6 +27,10 @@
       "types": "./dist/desktop-ui.d.ts",
       "default": "./dist/desktop-ui.js"
     },
+    "./scaffold": {
+      "types": "./dist/scaffold/index.d.ts",
+      "default": "./dist/scaffold/index.js"
+    },
     "./test-localization": {
       "types": "./dist/test-localization.d.ts",
       "default": "./dist/test-localization.js"
@@ -42,15 +46,12 @@
     "prepublishOnly": "pnpm run build && node ../../scripts/publish/assert-no-workspace-deps.mjs"
   },
   "dependencies": {
+    "@inquirer/prompts": "7.10.1",
     "@spiritagent/agent-core": "workspace:*",
-    "@spiritagent/create-extension": "workspace:*",
     "@spiritagent/product": "workspace:*",
     "fflate": "0.8.3"
   },
   "devDependencies": {
-    "@spiritagent/agent-core": "workspace:*",
-    "@spiritagent/create-extension": "workspace:*",
-    "@spiritagent/product": "workspace:*",
     "@types/node": "26.6.6",
     "typescript": "7.0.2",
     "vitest": "^5.1.0"

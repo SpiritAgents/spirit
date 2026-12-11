@@ -4,7 +4,8 @@
  */
 
 import { checkbox, confirm, input } from "@inquirer/prompts";
-import { assertMarketplaceExtensionName } from "@spiritagent/extension-toolkit";
+
+import { assertMarketplaceExtensionName } from "../schema.js";
 
 import {
   CAPABILITY_DEFINITIONS,

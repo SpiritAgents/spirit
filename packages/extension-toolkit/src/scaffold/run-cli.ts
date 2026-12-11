@@ -1,6 +1,6 @@
 /**
- * The create-extension CLI logic as a callable entry: the bin (cli.ts) wraps
- * it, and the extension-toolkit CLI delegates its init subcommand here.
+ * The create-extension CLI logic as a callable entry: both the standalone
+ * create-extension bin and `extension-toolkit init` call this entry directly.
  */
 
 import path from "node:path";
@@ -17,7 +17,8 @@ Options:
   --description <text>     One-line description
   --capabilities <list>    Comma-separated capability ids: skills, rules, mcp,
                            hooks, desktop-css, desktop-settings-page,
-                           desktop-views, desktop-tabs, desktop-composer-attachments, system-prompt
+                           desktop-views, desktop-tabs, desktop-composer-attachments,
+                           authorization, automation-triggers, system-prompt
   -y, --yes                Skip the confirmation prompt
   -h, --help               Show this help
 

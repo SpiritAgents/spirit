@@ -1,21 +1,21 @@
 /**
  * init orchestration: scaffold an extension package directory from validated
- * options. Validation rules (name pattern, dump schema) come from
- * @spiritagent/extension-toolkit — this package never reimplements them.
+ * options. Validation rules (name pattern, dump schema) come from the toolkit's
+ * shared schema module so scaffolding and validation never drift.
  */
 
 import { chmod, mkdir, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 
+import type { ExtensionMessageCatalog } from "../localization.js";
 import {
   EXTENSION_DUMP_FILE_NAME,
   EXTENSION_DUMP_SCHEMA_VERSION,
   MARKETPLACE_SPIRIT_DIR_NAME,
   assertMarketplaceExtensionName,
-  type ExtensionMessageCatalog,
   type MarketplaceExtensionDump,
   type MarketplaceExtensionManifest,
-} from "@spiritagent/extension-toolkit";
+} from "../schema.js";
 
 import {
   buildMainModule,
