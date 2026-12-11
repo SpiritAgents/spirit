@@ -3,10 +3,11 @@ import { createServer, type RequestListener } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, it } from "vitest";
 
-import type {
-  ProviderAssetRef,
-  ProviderInstanceContext,
-  ProviderStreamEvent,
+import {
+  ProviderContractError,
+  type ProviderAssetRef,
+  type ProviderInstanceContext,
+  type ProviderStreamEvent,
 } from "@spiritagent/provider";
 
 import { createSiliconFlowInstance } from "./extension.js";
@@ -229,5 +230,64 @@ describe("siliconflow provider extension", () => {
     });
     assert.equal(vid.videos.length, 1);
     assert.equal(savedAssets.length, 2);
+  });
+
+  it("throws ProviderContractError on null image, video submit, or video status payloads", async () => {
+    let submitPayload: unknown = null;
+    const { baseUrl } = await startServer((req, res) => {
+      res.writeHead(200, { "content-type": "application/json" });
+      if (req.url === "/v1/images/generations" && req.method === "POST") {
+        res.end("null");
+        return;
+      }
+      if (req.url === "/v1/video/submit" && req.method === "POST") {
+        res.end(JSON.stringify(submitPayload));
+        return;
+      }
+      if (req.url === "/v1/video/status" && req.method === "POST") {
+        res.end("null");
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+
+    const instance = createSiliconFlowInstance(createTestContext({ site: "intl", baseUrl }), {
+      videoPollTiming: { initialDelayMs: 5, maxDelayMs: 10, timeoutMs: 2000 },
+    });
+
+    await assert.rejects(
+      () =>
+        instance.imageGeneration!.generate({
+          model: "Kwai-Kolors/Kolors",
+          prompt: "mountain",
+          signal: new AbortController().signal,
+        }),
+      (err: unknown) => err instanceof ProviderContractError && err.kind === "server",
+    );
+
+    await assert.rejects(
+      () =>
+        instance.videoGeneration!.generate({
+          model: "Wan-AI/Wan2.1-T2V-14B",
+          prompt: "ocean",
+          signal: new AbortController().signal,
+        }),
+      (err: unknown) => err instanceof ProviderContractError && err.kind === "server",
+    );
+
+    submitPayload = { requestId: "sf_null_poll" };
+    await assert.rejects(
+      () =>
+        instance.videoGeneration!.generate({
+          model: "Wan-AI/Wan2.1-T2V-14B",
+          prompt: "ocean",
+          signal: new AbortController().signal,
+        }),
+      (err: unknown) =>
+        err instanceof ProviderContractError &&
+        err.kind === "server" &&
+        /non-object payload/u.test(err.message),
+    );
   });
 });

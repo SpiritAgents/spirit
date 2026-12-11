@@ -3,7 +3,11 @@ import { createServer, type RequestListener } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, it } from "vitest";
 
-import type { ProviderInstanceContext, ProviderStreamEvent } from "@spiritagent/provider";
+import {
+  ProviderContractError,
+  type ProviderInstanceContext,
+  type ProviderStreamEvent,
+} from "@spiritagent/provider";
 
 import { activate, META_PROVIDER_ID } from "./extension.js";
 import { uploadMetaResponsesAsset } from "./file-upload.js";
@@ -235,5 +239,38 @@ describe("meta provider extension", () => {
       .flatMap((item) => (Array.isArray(item.content) ? item.content : []))
       .find((part) => part.type === "input_file");
     assert.deepEqual(inputFile, { type: "input_file", file_id: "file_meta_77" });
+  });
+
+  it("throws ProviderContractError on null image response or null image items", async () => {
+    let responsePayload: unknown = null;
+    const { baseUrl } = await startServer((_req, res) => {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify(responsePayload));
+    });
+
+    const instance = await activate().providers[META_PROVIDER_ID].createInstance(
+      createTestContext({ baseUrl }),
+    );
+
+    await assert.rejects(
+      () =>
+        instance.imageGeneration!.generate({
+          model: "muse-image-1.0",
+          prompt: "Test",
+          signal: new AbortController().signal,
+        }),
+      (err: unknown) => err instanceof ProviderContractError && err.kind === "server",
+    );
+
+    responsePayload = { data: [null] };
+    await assert.rejects(
+      () =>
+        instance.imageGeneration!.generate({
+          model: "muse-image-1.0",
+          prompt: "Test",
+          signal: new AbortController().signal,
+        }),
+      (err: unknown) => err instanceof ProviderContractError && err.kind === "server",
+    );
   });
 });

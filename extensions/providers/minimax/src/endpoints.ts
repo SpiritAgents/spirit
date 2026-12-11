@@ -1,4 +1,9 @@
 import type { JsonObject } from "@spiritagent/provider";
+import {
+  readBaseUrl,
+  readNonEmptyString,
+  stripTrailingSlashes,
+} from "@spiritagent/provider/helpers";
 
 export const MINIMAX_INTL_ANTHROPIC_BASE_URL = "https://api.minimax.io/anthropic/v1";
 export const MINIMAX_INTL_OPENAI_BASE_URL = "https://api.minimax.io/v1";
@@ -16,11 +21,7 @@ export function defaultMiniMaxBaseUrl(site: MiniMaxSite): string {
 }
 
 export function resolveMiniMaxBaseUrl(config: JsonObject): string {
-  const customBaseUrl = typeof config.baseUrl === "string" ? config.baseUrl.trim() : "";
-  if (customBaseUrl) {
-    return customBaseUrl.replace(/\/+$/u, "");
-  }
-  return defaultMiniMaxBaseUrl(readMiniMaxSite(config));
+  return readBaseUrl(config, defaultMiniMaxBaseUrl(readMiniMaxSite(config)));
 }
 
 /**
@@ -28,9 +29,9 @@ export function resolveMiniMaxBaseUrl(config: JsonObject): string {
  * chat runs over `/anthropic/v1`.
  */
 export function resolveMiniMaxOpenAiBaseUrl(config: JsonObject): string {
-  const customBaseUrl = typeof config.baseUrl === "string" ? config.baseUrl.trim() : "";
+  const customBaseUrl = readNonEmptyString(config.baseUrl);
   if (customBaseUrl) {
-    const trimmed = customBaseUrl.replace(/\/+$/u, "");
+    const trimmed = stripTrailingSlashes(customBaseUrl);
     const withoutAnthropic = trimmed.replace(/\/anthropic\/v1$/iu, "/v1");
     if (withoutAnthropic !== trimmed) {
       return withoutAnthropic;

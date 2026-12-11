@@ -8,6 +8,11 @@ import {
   type ProviderInstance,
   type ProviderInstanceContext,
 } from "@spiritagent/provider";
+import {
+  readNonEmptyString,
+  requireCredential,
+  stripTrailingSlashes,
+} from "@spiritagent/provider/helpers";
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
 
 import { listVertexPublisherModels } from "./catalog.js";
@@ -35,23 +40,17 @@ export function readVertexProviderConfig(config: JsonObject): VertexProviderConf
     rawMode === "adc" || rawMode === "express" || rawMode === "service-account"
       ? rawMode
       : "service-account";
-  const project =
-    typeof config.project === "string" && config.project.trim().length > 0
-      ? normalizeVertexProject(config.project)
-      : undefined;
-  const rawLocation =
-    typeof config.location === "string" && config.location.trim().length > 0
-      ? normalizeVertexLocation(config.location)
-      : DEFAULT_VERTEX_LOCATION;
-  const baseUrl =
-    typeof config.baseUrl === "string" && config.baseUrl.trim().length > 0
-      ? config.baseUrl.trim().replace(/\/+$/u, "")
-      : undefined;
+  const rawProject = readNonEmptyString(config.project);
+  const project = rawProject ? normalizeVertexProject(rawProject) : undefined;
+  const rawLocation = readNonEmptyString(config.location);
+  const location = rawLocation ? normalizeVertexLocation(rawLocation) : DEFAULT_VERTEX_LOCATION;
+  const rawBaseUrl = readNonEmptyString(config.baseUrl);
+  const baseUrl = rawBaseUrl ? stripTrailingSlashes(rawBaseUrl) : undefined;
 
   return {
     authMode,
     ...(project ? { project } : {}),
-    location: rawLocation,
+    location,
     ...(baseUrl ? { baseUrl } : {}),
   };
 }
@@ -64,8 +63,8 @@ async function resolveServiceAccountCredentials(
     ctx.credentials.get("privateKey"),
   ]);
 
-  const clientEmail = rawEmail?.trim();
-  const privateKey = rawPrivateKey?.trim();
+  const clientEmail = readNonEmptyString(rawEmail);
+  const privateKey = readNonEmptyString(rawPrivateKey);
 
   if (!clientEmail || !privateKey) {
     throw new ProviderContractError({
@@ -86,35 +85,28 @@ function createVertexInstance(ctx: ProviderInstanceContext): ProviderInstance {
   const parsed = readVertexProviderConfig(ctx.config);
 
   async function resolveLanguageModel(modelName: string): Promise<LanguageModel> {
+    let provider: ReturnType<typeof createVertex>;
+
     if (parsed.authMode === "express") {
-      const apiKey = (await ctx.credentials.get("apiKey"))?.trim();
-      if (!apiKey) {
-        throw new ProviderContractError({
-          kind: "auth",
-          retryable: false,
-          message: "Google Vertex AI Express API key is not configured.",
-        });
-      }
-      const provider = createVertex({
+      const apiKey = await requireCredential(
+        ctx,
+        "apiKey",
+        "Google Vertex AI Express API key is not configured.",
+      );
+      provider = createVertex({
         apiKey,
         baseURL: parsed.baseUrl ?? DEFAULT_VERTEX_EXPRESS_BASE_URL,
         fetch: ctx.fetch,
       });
-      // @ai-sdk/google-vertex 5.0.144 bundles a newer @ai-sdk/provider LanguageModelV4 finishReason union than ai@7.0.137.
-      return provider(modelName) as unknown as LanguageModel;
-    }
-
-    if (!parsed.project) {
+    } else if (!parsed.project) {
       throw new ProviderContractError({
         kind: "invalid-request",
         retryable: false,
         message: "Google Vertex AI requires a GCP project ID.",
       });
-    }
-
-    if (parsed.authMode === "service-account") {
+    } else if (parsed.authMode === "service-account") {
       const { clientEmail, privateKey } = await resolveServiceAccountCredentials(ctx);
-      const provider = createVertex({
+      provider = createVertex({
         project: parsed.project,
         location: parsed.location,
         ...(parsed.baseUrl ? { baseURL: parsed.baseUrl } : {}),
@@ -126,15 +118,17 @@ function createVertexInstance(ctx: ProviderInstanceContext): ProviderInstance {
         },
         fetch: ctx.fetch,
       });
-      return provider(modelName) as unknown as LanguageModel;
+    } else {
+      provider = createVertex({
+        project: parsed.project,
+        location: parsed.location,
+        ...(parsed.baseUrl ? { baseURL: parsed.baseUrl } : {}),
+        fetch: ctx.fetch,
+      });
     }
 
-    const provider = createVertex({
-      project: parsed.project,
-      location: parsed.location,
-      ...(parsed.baseUrl ? { baseURL: parsed.baseUrl } : {}),
-      fetch: ctx.fetch,
-    });
+    // @ai-sdk/google-vertex@5.0.144 bundles @ai-sdk/provider@4.0.39 (adding `"interrupted"` to
+    // LanguageModelV4 finishReason.unified), while ai@7.0.137 resolves @ai-sdk/provider@4.0.26.
     return provider(modelName) as unknown as LanguageModel;
   }
 
@@ -210,14 +204,11 @@ function createVertexInstance(ctx: ProviderInstanceContext): ProviderInstance {
     },
     async testConnection(signal: AbortSignal): Promise<void> {
       if (parsed.authMode === "express") {
-        const apiKey = (await ctx.credentials.get("apiKey"))?.trim();
-        if (!apiKey) {
-          throw new ProviderContractError({
-            kind: "auth",
-            retryable: false,
-            message: "Google Vertex AI Express API key is not configured.",
-          });
-        }
+        await requireCredential(
+          ctx,
+          "apiKey",
+          "Google Vertex AI Express API key is not configured.",
+        );
         return;
       }
       await listCatalog(signal);

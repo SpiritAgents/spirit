@@ -8,6 +8,11 @@ import {
   type ProviderInstance,
   type ProviderInstanceContext,
 } from "@spiritagent/provider";
+import {
+  readNonEmptyString,
+  requireCredential,
+  stripTrailingSlashes,
+} from "@spiritagent/provider/helpers";
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
 import { createResponsesPreset } from "@spiritagent/provider/presets/responses";
 
@@ -36,10 +41,8 @@ export function readAzureProviderConfig(config: JsonObject): AzureProviderConfig
     );
   }
 
-  const baseUrl =
-    typeof config.baseUrl === "string" && config.baseUrl.trim().length > 0
-      ? config.baseUrl.trim().replace(/\/+$/u, "")
-      : undefined;
+  const rawBaseUrl = readNonEmptyString(config.baseUrl);
+  const baseUrl = rawBaseUrl ? stripTrailingSlashes(rawBaseUrl) : undefined;
 
   return {
     resourceName,
@@ -51,17 +54,7 @@ function createAzureInstance(ctx: ProviderInstanceContext): ProviderInstance {
   const parsed = readAzureProviderConfig(ctx.config);
   const effectiveBaseUrl = parsed.baseUrl ?? azureApiBaseFromResourceName(parsed.resourceName);
 
-  const requireApiKey = async (): Promise<string> => {
-    const key = (await ctx.credentials.get("apiKey"))?.trim();
-    if (!key) {
-      throw new ProviderContractError({
-        kind: "auth",
-        retryable: false,
-        message: "Azure API key is not configured.",
-      });
-    }
-    return key;
-  };
+  const requireApiKey = () => requireCredential(ctx, "apiKey", "Azure API key is not configured.");
 
   const responses = createResponsesPreset(ctx, {
     baseUrl: effectiveBaseUrl,

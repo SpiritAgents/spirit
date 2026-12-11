@@ -1,12 +1,12 @@
 import {
   isJsonObject,
-  ProviderContractError,
   type JsonObject,
   type JsonValue,
   type ProviderImplementation,
   type ProviderInstance,
   type ProviderInstanceContext,
 } from "@spiritagent/provider";
+import { readBaseUrl, requireCredential } from "@spiritagent/provider/helpers";
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
 import { createChatCompletionsPreset } from "@spiritagent/provider/presets/chat-completions";
 
@@ -20,9 +20,7 @@ export interface MeituanProviderConfig {
 }
 
 export function readMeituanProviderConfig(config: JsonObject): MeituanProviderConfig {
-  const rawBaseUrl = typeof config.baseUrl === "string" ? config.baseUrl.trim() : "";
-  const baseUrl = (rawBaseUrl || DEFAULT_MEITUAN_OPENAI_BASE_URL).replace(/\/+$/u, "");
-  return { baseUrl };
+  return { baseUrl: readBaseUrl(config, DEFAULT_MEITUAN_OPENAI_BASE_URL) };
 }
 
 function wrapThinkingBodyFetch(
@@ -52,17 +50,8 @@ function wrapThinkingBodyFetch(
 function createMeituanInstance(ctx: ProviderInstanceContext): ProviderInstance {
   const parsed = readMeituanProviderConfig(ctx.config);
 
-  const requireApiKey = async (): Promise<string> => {
-    const key = (await ctx.credentials.get("apiKey"))?.trim();
-    if (!key) {
-      throw new ProviderContractError({
-        kind: "auth",
-        retryable: false,
-        message: "Meituan LongCat API key is not configured.",
-      });
-    }
-    return key;
-  };
+  const requireApiKey = (): Promise<string> =>
+    requireCredential(ctx, "apiKey", "Meituan LongCat API key is not configured.");
 
   const baseChatPreset = createChatCompletionsPreset(ctx, {
     name: "meituan",

@@ -1,16 +1,15 @@
 import {
-  classifyHttpStatus,
   ProviderContractError,
   type ProviderGeneratedMediaItem,
   type ProviderImageGenerationCapability,
   type ProviderInstanceContext,
 } from "@spiritagent/provider";
-
-interface MetaImageResultItem {
-  b64_json?: string;
-  url?: string;
-  revised_prompt?: string;
-}
+import {
+  asRecord,
+  fetchProviderJson,
+  readNonEmptyString,
+  stripTrailingSlashes,
+} from "@spiritagent/provider/helpers";
 
 const DEFAULT_META_IMAGE_SIZE = "1024x1024";
 
@@ -23,7 +22,7 @@ export function createMetaImageGeneration(
 ): ProviderImageGenerationCapability {
   return {
     async generate(request) {
-      const baseUrl = options.baseUrl.trim().replace(/\/+$/u, "");
+      const baseUrl = stripTrailingSlashes(options.baseUrl.trim());
       if (!baseUrl) {
         throw new ProviderContractError({
           kind: "invalid-request",
@@ -83,44 +82,21 @@ export function createMetaImageGeneration(
 
       const apiKey = await options.apiKey();
       // Muse Image rejects OpenAI's moderation field; it is deliberately never forwarded.
-      let response: Response;
-      try {
-        response = await ctx.fetch(`${baseUrl}/images/${editing ? "edits" : "generations"}`, {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${apiKey}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify(body),
-          signal: request.signal,
-        });
-      } catch (error) {
-        throw new ProviderContractError(
-          {
-            kind: request.signal.aborted ? "aborted" : "network",
-            retryable: !request.signal.aborted,
-            message: `Muse Image request failed: ${error instanceof Error ? error.message : String(error)}`,
-          },
-          { cause: error },
-        );
-      }
-
-      if (!response.ok) {
-        const errorBody = await response.text().catch(() => "");
-        const { kind, retryable } = classifyHttpStatus(response.status);
-        throw new ProviderContractError({
-          kind,
-          retryable,
-          message: `Muse Image request failed (${response.status}): ${errorBody.trim() || response.statusText}`,
-          detail: { status: response.status },
-        });
-      }
-
-      const payload = (await response.json()) as {
-        data?: MetaImageResultItem[];
-        output_format?: string;
-      };
-      if (!Array.isArray(payload.data) || payload.data.length === 0) {
+      const rawPayload = await fetchProviderJson({
+        fetch: ctx.fetch,
+        url: `${baseUrl}/images/${editing ? "edits" : "generations"}`,
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(body),
+        signal: request.signal,
+        label: "Muse Image request",
+      });
+      const payload = asRecord(rawPayload);
+      const data = payload?.data;
+      if (!Array.isArray(data) || data.length === 0) {
         throw new ProviderContractError({
           kind: "server",
           retryable: false,
@@ -128,21 +104,30 @@ export function createMetaImageGeneration(
         });
       }
 
+      const rawOutputFormat = payload?.output_format;
       const outputFormat =
-        payload.output_format === "webp" ||
-        payload.output_format === "png" ||
-        payload.output_format === "jpeg"
-          ? payload.output_format
+        rawOutputFormat === "webp" || rawOutputFormat === "png" || rawOutputFormat === "jpeg"
+          ? rawOutputFormat
           : (request.outputFormat ?? "webp");
       const mediaType = `image/${outputFormat === "jpg" ? "jpeg" : outputFormat}`;
 
       const images: ProviderGeneratedMediaItem[] = [];
-      for (const item of payload.data) {
+      for (const rawItem of data) {
+        const item = asRecord(rawItem);
+        if (!item) {
+          throw new ProviderContractError({
+            kind: "server",
+            retryable: false,
+            message: "Muse Image result had neither b64_json nor url.",
+          });
+        }
         let bytes: Uint8Array;
-        if (typeof item.b64_json === "string" && item.b64_json.trim().length > 0) {
-          bytes = new Uint8Array(Buffer.from(item.b64_json, "base64"));
-        } else if (typeof item.url === "string" && item.url.trim().length > 0) {
-          const downloadRes = await ctx.fetch(item.url.trim(), { signal: request.signal });
+        const b64 = readNonEmptyString(item.b64_json);
+        const imageUrl = readNonEmptyString(item.url);
+        if (b64) {
+          bytes = new Uint8Array(Buffer.from(b64, "base64"));
+        } else if (imageUrl) {
+          const downloadRes = await ctx.fetch(imageUrl, { signal: request.signal });
           if (!downloadRes.ok) {
             const errText = await downloadRes.text().catch(() => "");
             throw new ProviderContractError({
@@ -162,9 +147,10 @@ export function createMetaImageGeneration(
         }
 
         const asset = await ctx.assets.save(bytes, mediaType);
+        const revisedPrompt = readNonEmptyString(item.revised_prompt);
         images.push({
           asset,
-          ...(item.revised_prompt ? { revisedPrompt: item.revised_prompt } : {}),
+          ...(revisedPrompt ? { revisedPrompt } : {}),
         });
       }
 

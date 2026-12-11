@@ -1,9 +1,12 @@
+import { type ModelCapability, type ModelProfile } from "@spiritagent/provider";
 import {
-  classifyHttpStatus,
-  ProviderContractError,
-  type ModelCapability,
-  type ModelProfile,
-} from "@spiritagent/provider";
+  asRecord,
+  fetchProviderJson,
+  readNonEmptyString,
+  readNonNegativeNumber,
+  readPositiveInteger,
+  readStringArray,
+} from "@spiritagent/provider/helpers";
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
 
 export const DEFAULT_HUGGING_FACE_HUB_BASE_URL = "https://huggingface.co";
@@ -17,31 +20,14 @@ const HUGGING_FACE_HUB_MEDIA_PIPELINE_TAGS = [
 const HUGGING_FACE_IMAGE_PIPELINE_TAGS = new Set(["text-to-image"]);
 const HUGGING_FACE_VIDEO_PIPELINE_TAGS = new Set(["text-to-video", "image-to-video"]);
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function readOptionalTrimmedString(value: unknown): string | undefined {
-  return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
-}
-
-function readPositiveInteger(record: Record<string, unknown>, key: string): number | undefined {
-  const value = record[key];
-  if (typeof value === "number" && Number.isFinite(value) && value > 0) {
-    return Math.floor(value);
+function readNonNegativePrice(value: unknown): number | undefined {
+  const direct = readNonNegativeNumber(value);
+  if (direct !== undefined) {
+    return direct;
   }
-  return undefined;
-}
-
-function readPositiveNumber(value: unknown): number | undefined {
-  if (typeof value === "number" && Number.isFinite(value) && value >= 0) {
-    return value;
-  }
-  if (typeof value === "string" && value.trim().length > 0) {
-    const parsed = Number(value.trim());
-    if (Number.isFinite(parsed) && parsed >= 0) {
-      return parsed;
-    }
+  const text = readNonEmptyString(value);
+  if (text !== undefined) {
+    return readNonNegativeNumber(Number(text));
   }
   return undefined;
 }
@@ -56,16 +42,6 @@ export function resolveHuggingFaceDisplayNameFromId(modelId: string): string {
   return segment.trim();
 }
 
-function readHuggingFaceModalities(value: unknown): string[] {
-  if (!Array.isArray(value)) {
-    return [];
-  }
-  return value
-    .filter((item): item is string => typeof item === "string")
-    .map((item) => item.trim().toLowerCase())
-    .filter((item) => item.length > 0);
-}
-
 function pickHuggingFaceRouterProviderRecord(
   providers: unknown,
 ): Record<string, unknown> | undefined {
@@ -73,9 +49,11 @@ function pickHuggingFaceRouterProviderRecord(
     return undefined;
   }
 
-  const records = providers.filter(isRecord);
+  const records = providers
+    .map(asRecord)
+    .filter((entry): entry is Record<string, unknown> => entry !== undefined);
   const liveProviders = records.filter(
-    (item) => readOptionalTrimmedString(item.status)?.toLowerCase() === "live",
+    (item) => readNonEmptyString(item.status)?.toLowerCase() === "live",
   );
   const candidates = liveProviders.length > 0 ? liveProviders : records;
   if (candidates.length === 0) {
@@ -83,8 +61,8 @@ function pickHuggingFaceRouterProviderRecord(
   }
 
   return candidates.reduce((best, current) => {
-    const bestContext = readPositiveInteger(best, "context_length") ?? 0;
-    const currentContext = readPositiveInteger(current, "context_length") ?? 0;
+    const bestContext = readPositiveInteger(best.context_length) ?? 0;
+    const currentContext = readPositiveInteger(current.context_length) ?? 0;
     return currentContext > bestContext ? current : best;
   });
 }
@@ -92,12 +70,12 @@ function pickHuggingFaceRouterProviderRecord(
 function readHuggingFaceRouterPricing(
   providerRecord: Record<string, unknown>,
 ): Record<string, string> | undefined {
-  const pricing = isRecord(providerRecord.pricing) ? providerRecord.pricing : undefined;
+  const pricing = asRecord(providerRecord.pricing);
   if (!pricing) {
     return undefined;
   }
-  const inputPerMillion = readPositiveNumber(pricing.input);
-  const outputPerMillion = readPositiveNumber(pricing.output);
+  const inputPerMillion = readNonNegativePrice(pricing.input);
+  const outputPerMillion = readNonNegativePrice(pricing.output);
   const result: Record<string, string> = {};
   if (inputPerMillion !== undefined) {
     result.inputPerTokenUsd = String(inputPerMillion / 1_000_000);
@@ -109,26 +87,29 @@ function readHuggingFaceRouterPricing(
 }
 
 export function parseHuggingFaceRouterCatalogPayload(body: unknown): ModelProfile[] {
-  if (!isRecord(body) || !Array.isArray(body.data)) {
+  const data = asRecord(body)?.data;
+  if (!Array.isArray(data)) {
     return [];
   }
 
   const seen = new Set<string>();
   const profiles: ModelProfile[] = [];
-  for (const item of body.data) {
-    if (!isRecord(item)) {
+  for (const item of data) {
+    const record = asRecord(item);
+    if (!record) {
       continue;
     }
-    const id = readOptionalTrimmedString(item.id);
+    const id = readNonEmptyString(record.id);
     if (!id || seen.has(id)) {
       continue;
     }
     seen.add(id);
 
     const capabilities: ModelCapability[] = ["languageModel"];
-    const architecture = isRecord(item.architecture) ? item.architecture : undefined;
+    const architecture = asRecord(record.architecture);
     if (architecture) {
-      const inputModalities = readHuggingFaceModalities(architecture.input_modalities);
+      const inputModalities =
+        readStringArray(architecture.input_modalities, { lowercase: true }) ?? [];
       if (inputModalities.includes("image")) {
         capabilities.push("image");
       }
@@ -140,9 +121,9 @@ export function parseHuggingFaceRouterCatalogPayload(body: unknown): ModelProfil
       }
     }
 
-    const providerRecord = pickHuggingFaceRouterProviderRecord(item.providers);
+    const providerRecord = pickHuggingFaceRouterProviderRecord(record.providers);
     const contextLength = providerRecord
-      ? readPositiveInteger(providerRecord, "context_length")
+      ? readPositiveInteger(providerRecord.context_length)
       : undefined;
     const pricing = providerRecord ? readHuggingFaceRouterPricing(providerRecord) : undefined;
 
@@ -172,11 +153,12 @@ export function parseHuggingFaceHubMediaCatalogPayload(body: unknown): ModelProf
   const seen = new Set<string>();
   const profiles: ModelProfile[] = [];
   for (const item of body) {
-    if (!isRecord(item)) {
+    const record = asRecord(item);
+    if (!record) {
       continue;
     }
-    const id = readOptionalTrimmedString(item.id);
-    const pipelineTag = readOptionalTrimmedString(item.pipeline_tag)?.toLowerCase();
+    const id = readNonEmptyString(record.id);
+    const pipelineTag = readNonEmptyString(record.pipeline_tag)?.toLowerCase();
     if (!id || !pipelineTag || seen.has(id)) {
       continue;
     }
@@ -246,39 +228,13 @@ export async function fetchHuggingFaceRouterModelsPayload(options: {
   fetch: typeof globalThis.fetch;
   signal: AbortSignal;
 }): Promise<unknown> {
-  let response: Response;
-  try {
-    response = await options.fetch(`${options.baseUrl}/models`, {
-      method: "GET",
-      headers: {
-        Accept: "application/json",
-        Authorization: `Bearer ${options.apiKey}`,
-      },
-      signal: options.signal,
-    });
-  } catch (error) {
-    throw new ProviderContractError(
-      {
-        kind: options.signal.aborted ? "aborted" : "network",
-        retryable: !options.signal.aborted,
-        message: `Failed to reach Hugging Face models endpoint: ${error instanceof Error ? error.message : String(error)}`,
-      },
-      { cause: error },
-    );
-  }
-
-  if (!response.ok) {
-    const body = await response.text().catch(() => "");
-    const { kind, retryable } = classifyHttpStatus(response.status);
-    throw new ProviderContractError({
-      kind,
-      retryable,
-      message: body.trim() || `Hugging Face models request failed with HTTP ${response.status}.`,
-      detail: { status: response.status },
-    });
-  }
-
-  return response.json();
+  return fetchProviderJson({
+    fetch: options.fetch,
+    url: `${options.baseUrl}/models`,
+    headers: { Authorization: `Bearer ${options.apiKey}` },
+    signal: options.signal,
+    label: "Hugging Face models request",
+  });
 }
 
 async function listHubMediaModelsForPipelineTag(options: {

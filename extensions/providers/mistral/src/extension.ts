@@ -1,13 +1,19 @@
-import {
-  classifyHttpStatus,
-  ProviderContractError,
-  type JsonObject,
-  type ModelCapability,
-  type ModelProfile,
-  type ProviderImplementation,
-  type ProviderInstance,
-  type ProviderInstanceContext,
+import type {
+  JsonObject,
+  ModelCapability,
+  ModelProfile,
+  ProviderImplementation,
+  ProviderInstance,
+  ProviderInstanceContext,
 } from "@spiritagent/provider";
+import {
+  asRecord,
+  fetchProviderJson,
+  readBaseUrl,
+  readNonEmptyString,
+  readPositiveInteger,
+  requireCredential,
+} from "@spiritagent/provider/helpers";
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
 import { createChatCompletionsPreset } from "@spiritagent/provider/presets/chat-completions";
 
@@ -19,30 +25,9 @@ export interface MistralProviderConfig {
 }
 
 export function readMistralProviderConfig(config: JsonObject): MistralProviderConfig {
-  const rawBaseUrl = typeof config.baseUrl === "string" ? config.baseUrl.trim() : "";
   return {
-    baseUrl: (rawBaseUrl || DEFAULT_MISTRAL_BASE_URL).replace(/\/+$/u, ""),
+    baseUrl: readBaseUrl(config, DEFAULT_MISTRAL_BASE_URL),
   };
-}
-
-function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
-}
-
-function readOptionalString(value: unknown): string | undefined {
-  if (typeof value !== "string") {
-    return undefined;
-  }
-  const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : undefined;
-}
-
-function readPositiveInteger(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isFinite(value) && value > 0
-    ? Math.floor(value)
-    : undefined;
 }
 
 export function parseMistralCatalogPayload(payload: unknown): ModelProfile[] {
@@ -57,7 +42,7 @@ export function parseMistralCatalogPayload(payload: unknown): ModelProfile[] {
     if (!record) {
       continue;
     }
-    const id = readOptionalString(record.id);
+    const id = readNonEmptyString(record.id);
     if (!id || byId.has(id)) {
       continue;
     }
@@ -66,8 +51,8 @@ export function parseMistralCatalogPayload(payload: unknown): ModelProfile[] {
       continue;
     }
 
-    const displayName = readOptionalString(record.name);
-    const description = readOptionalString(record.description);
+    const displayName = readNonEmptyString(record.name);
+    const description = readNonEmptyString(record.description);
     const contextLength = readPositiveInteger(record.max_context_length);
     const capabilities: ModelCapability[] = ["languageModel"];
     if (caps.vision === true) {
@@ -95,17 +80,8 @@ export function parseMistralCatalogPayload(payload: unknown): ModelProfile[] {
 function createMistralInstance(ctx: ProviderInstanceContext): ProviderInstance {
   const { baseUrl } = readMistralProviderConfig(ctx.config);
 
-  const requireApiKey = async (): Promise<string> => {
-    const key = (await ctx.credentials.get("apiKey"))?.trim();
-    if (!key) {
-      throw new ProviderContractError({
-        kind: "auth",
-        retryable: false,
-        message: "Mistral API key is not configured.",
-      });
-    }
-    return key;
-  };
+  const requireApiKey = (): Promise<string> =>
+    requireCredential(ctx, "apiKey", "Mistral API key is not configured.");
 
   const preset = createChatCompletionsPreset(ctx, {
     name: "mistral",
@@ -115,38 +91,15 @@ function createMistralInstance(ctx: ProviderInstanceContext): ProviderInstance {
 
   async function fetchModelsPayload(signal: AbortSignal): Promise<unknown> {
     const apiKey = await requireApiKey();
-    let response: Response;
-    try {
-      response = await ctx.fetch(`${baseUrl}/models`, {
-        method: "GET",
-        headers: {
-          Accept: "application/json",
-          Authorization: `Bearer ${apiKey}`,
-        },
-        signal,
-      });
-    } catch (error) {
-      throw new ProviderContractError(
-        {
-          kind: signal.aborted ? "aborted" : "network",
-          retryable: !signal.aborted,
-          message: `Failed to reach Mistral models endpoint: ${error instanceof Error ? error.message : String(error)}`,
-        },
-        { cause: error },
-      );
-    }
-
-    if (!response.ok) {
-      const body = await response.text().catch(() => "");
-      const { kind, retryable } = classifyHttpStatus(response.status);
-      throw new ProviderContractError({
-        kind,
-        retryable,
-        message: body.trim() || `Mistral models request failed with HTTP ${response.status}.`,
-        detail: { status: response.status },
-      });
-    }
-    return response.json();
+    return fetchProviderJson({
+      fetch: ctx.fetch,
+      url: `${baseUrl}/models`,
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+      },
+      signal,
+      label: "Mistral models request",
+    });
   }
 
   return {

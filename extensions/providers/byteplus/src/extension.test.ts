@@ -9,7 +9,8 @@ import type {
   ProviderStreamEvent,
 } from "@spiritagent/provider";
 
-import { createArkVideoCapability } from "./ark-video.js";
+import { createArkVideoCapability } from "@spiritagent/provider/presets/ark";
+
 import { activate, BYTEPLUS_PROVIDER_ID } from "./extension.js";
 
 function createTestContext(

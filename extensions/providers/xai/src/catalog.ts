@@ -6,6 +6,13 @@ import {
   type ModelPricingProfile,
   type ModelProfile,
 } from "@spiritagent/provider";
+import {
+  asRecord,
+  readFiniteNumber,
+  readNonEmptyString,
+  readNonNegativeNumber,
+  readPositiveInteger,
+} from "@spiritagent/provider/helpers";
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
 
 /** SpaceXSI `/v1/models` integer prices are denominated in `1e-10 USD` ticks (`1e10` ticks = `$1`). */
@@ -23,28 +30,9 @@ const QUALITY_SORT_ORDER: Readonly<Record<string, number>> = {
 
 type XaiCatalogModelKind = "language" | "image-generation" | "video-generation";
 
-function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
-}
-
-function readOptionalTrimmedString(value: unknown): string | undefined {
-  return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
-}
-
-function readPositiveInteger(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isFinite(value) && value > 0
-    ? Math.floor(value)
-    : undefined;
-}
-
-function readNonNegativeFiniteNumber(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
-}
-
 function readPositiveFiniteNumber(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
+  const num = readFiniteNumber(value);
+  return num !== undefined && num > 0 ? num : undefined;
 }
 
 function formatUsdDecimal(value: number): string {
@@ -55,7 +43,7 @@ function formatUsdDecimal(value: number): string {
 }
 
 function readXaiTicksAsUsd(value: unknown): string | undefined {
-  const ticks = readNonNegativeFiniteNumber(value);
+  const ticks = readNonNegativeNumber(value);
   if (ticks === undefined) {
     return undefined;
   }
@@ -276,8 +264,8 @@ function readXaiImagePricing(record: Record<string, unknown>): ModelPricingProfi
     if (priceUsd === undefined) {
       continue;
     }
-    const rawQuality = readOptionalTrimmedString(tier.quality);
-    const rawResolution = readOptionalTrimmedString(tier.resolution);
+    const rawQuality = readNonEmptyString(tier.quality);
+    const rawResolution = readNonEmptyString(tier.resolution);
     const quality = rawQuality ? normalizePricingKeySegment(rawQuality) : undefined;
     const resolution = rawResolution ? normalizePricingKeySegment(rawResolution) : undefined;
     parsedTiers.push({
@@ -318,7 +306,7 @@ export function parseXaiCatalogModelEntry(item: unknown): ModelProfile | undefin
   if (!record) {
     return undefined;
   }
-  const id = readOptionalTrimmedString(record.id);
+  const id = readNonEmptyString(record.id);
   if (!id) {
     return undefined;
   }

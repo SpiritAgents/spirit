@@ -3,10 +3,11 @@ import { createServer, type RequestListener } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, it } from "vitest";
 
-import type {
-  ProviderAssetRef,
-  ProviderInstanceContext,
-  ProviderStreamEvent,
+import {
+  ProviderContractError,
+  type ProviderAssetRef,
+  type ProviderInstanceContext,
+  type ProviderStreamEvent,
 } from "@spiritagent/provider";
 
 import {
@@ -416,5 +417,53 @@ describe("openrouter provider extension", () => {
     assert.deepEqual(responsesBodies[1]?.include, ["reasoning.encrypted_content"]);
 
     assert.equal(parseOpenRouterCatalogPayload({ data: [] }).length, 0);
+  });
+
+  it("throws ProviderContractError on null video create or poll payloads", async () => {
+    let serverBaseUrl = "";
+    let createPayload: unknown = null;
+    const { baseUrl } = await startServer((req, res) => {
+      res.writeHead(200, { "content-type": "application/json" });
+      if (req.url === "/api/v1/videos" && req.method === "POST") {
+        res.end(JSON.stringify(createPayload));
+        return;
+      }
+      if (req.url === "/api/v1/videos/null_poll" && req.method === "GET") {
+        res.end("null");
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+    serverBaseUrl = baseUrl;
+
+    const instance = createOpenRouterInstance(
+      createTestContext({ protocol: "chat-completions", baseUrl }),
+      { videoPollTiming: { initialDelayMs: 5, maxDelayMs: 10, timeoutMs: 2000 } },
+    );
+
+    await assert.rejects(
+      () =>
+        instance.videoGeneration!.generate({
+          model: "google/veo-3",
+          prompt: "skyline",
+          signal: new AbortController().signal,
+        }),
+      (err: unknown) => err instanceof ProviderContractError && err.kind === "server",
+    );
+
+    createPayload = { polling_url: `${serverBaseUrl}/videos/null_poll` };
+    await assert.rejects(
+      () =>
+        instance.videoGeneration!.generate({
+          model: "google/veo-3",
+          prompt: "skyline",
+          signal: new AbortController().signal,
+        }),
+      (err: unknown) =>
+        err instanceof ProviderContractError &&
+        err.kind === "server" &&
+        /non-object payload/u.test(err.message),
+    );
   });
 });

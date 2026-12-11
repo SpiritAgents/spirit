@@ -1,8 +1,6 @@
 import { createAlibaba } from "@ai-sdk/alibaba";
 
 import {
-  classifyHttpStatus,
-  ProviderContractError,
   type JsonObject,
   type ModelCapability,
   type ModelProfile,
@@ -10,6 +8,13 @@ import {
   type ProviderInstance,
   type ProviderInstanceContext,
 } from "@spiritagent/provider";
+import {
+  asRecord,
+  fetchProviderJson,
+  readBoolean,
+  readNonEmptyString,
+  requireCredential,
+} from "@spiritagent/provider/helpers";
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
 import { createChatCompletionsPreset } from "@spiritagent/provider/presets/chat-completions";
 
@@ -24,9 +29,8 @@ export interface AlibabaToolFlags {
 
 export function readAlibabaToolFlags(config: JsonObject): AlibabaToolFlags {
   return {
-    webSearchEnabled: typeof config.webSearchEnabled === "boolean" ? config.webSearchEnabled : true,
-    codeInterpreterEnabled:
-      typeof config.codeInterpreterEnabled === "boolean" ? config.codeInterpreterEnabled : false,
+    webSearchEnabled: readBoolean(config.webSearchEnabled) ?? true,
+    codeInterpreterEnabled: readBoolean(config.codeInterpreterEnabled) ?? false,
   };
 }
 
@@ -257,10 +261,7 @@ export function createAlibabaBodyFlagsFetch(
 }
 
 export function parseAlibabaCatalogPayload(payload: unknown): ModelProfile[] {
-  if (typeof payload !== "object" || payload === null) {
-    return [];
-  }
-  const raw = (payload as { data?: unknown }).data;
+  const raw = asRecord(payload)?.data;
   if (!Array.isArray(raw)) {
     return [];
   }
@@ -268,14 +269,8 @@ export function parseAlibabaCatalogPayload(payload: unknown): ModelProfile[] {
   const seen = new Set<string>();
   const profiles: ModelProfile[] = [];
   for (const item of raw) {
-    if (typeof item !== "object" || item === null) {
-      continue;
-    }
-    const rawId = (item as { id?: unknown }).id;
-    if (typeof rawId !== "string") {
-      continue;
-    }
-    const id = rawId.trim();
+    const record = asRecord(item);
+    const id = readNonEmptyString(record?.id);
     if (!id || seen.has(id)) {
       continue;
     }
@@ -292,17 +287,8 @@ function createAlibabaInstance(ctx: ProviderInstanceContext): ProviderInstance {
   const baseUrl = resolveAlibabaBaseUrl(ctx.config);
   const flags = readAlibabaToolFlags(ctx.config);
 
-  const requireApiKey = async (): Promise<string> => {
-    const key = (await ctx.credentials.get("apiKey"))?.trim();
-    if (!key) {
-      throw new ProviderContractError({
-        kind: "auth",
-        retryable: false,
-        message: "Alibaba API key is not configured.",
-      });
-    }
-    return key;
-  };
+  const requireApiKey = () =>
+    requireCredential(ctx, "apiKey", "Alibaba API key is not configured.");
 
   const buildFacets = (fetchImpl: typeof globalThis.fetch) =>
     createChatCompletionsPreset(ctx, {
@@ -339,38 +325,13 @@ function createAlibabaInstance(ctx: ProviderInstanceContext): ProviderInstance {
 
   async function fetchModelsPayload(signal: AbortSignal): Promise<unknown> {
     const apiKey = await requireApiKey();
-    let response: Response;
-    try {
-      response = await ctx.fetch(`${baseUrl}/models`, {
-        method: "GET",
-        headers: {
-          Accept: "application/json",
-          Authorization: `Bearer ${apiKey}`,
-        },
-        signal,
-      });
-    } catch (error) {
-      throw new ProviderContractError(
-        {
-          kind: signal.aborted ? "aborted" : "network",
-          retryable: !signal.aborted,
-          message: `Failed to reach Alibaba models endpoint: ${error instanceof Error ? error.message : String(error)}`,
-        },
-        { cause: error },
-      );
-    }
-
-    if (!response.ok) {
-      const body = await response.text().catch(() => "");
-      const { kind, retryable } = classifyHttpStatus(response.status);
-      throw new ProviderContractError({
-        kind,
-        retryable,
-        message: body.trim() || `Alibaba models request failed with HTTP ${response.status}.`,
-        detail: { status: response.status },
-      });
-    }
-    return response.json();
+    return fetchProviderJson({
+      fetch: ctx.fetch,
+      url: `${baseUrl}/models`,
+      headers: { Authorization: `Bearer ${apiKey}` },
+      signal,
+      label: "Alibaba models request",
+    });
   }
 
   return {

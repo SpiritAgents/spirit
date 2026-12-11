@@ -1,12 +1,17 @@
 import { createHuggingFace } from "@ai-sdk/huggingface";
 
 import {
-  ProviderContractError,
   type JsonObject,
   type ProviderImplementation,
   type ProviderInstance,
   type ProviderInstanceContext,
 } from "@spiritagent/provider";
+import {
+  readBaseUrl,
+  readNonEmptyString,
+  requireCredential,
+  stripTrailingSlashes,
+} from "@spiritagent/provider/helpers";
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
 import { createResponsesPreset } from "@spiritagent/provider/presets/responses";
 
@@ -27,19 +32,13 @@ export interface HuggingFaceProviderConfig {
 }
 
 export function readHuggingFaceProviderConfig(config: JsonObject): HuggingFaceProviderConfig {
-  const rawBaseUrl = typeof config.baseUrl === "string" ? config.baseUrl.trim() : "";
-  const baseUrl = (rawBaseUrl || DEFAULT_HUGGING_FACE_BASE_URL).replace(/\/+$/u, "");
-  const explicitHub =
-    typeof config.hubBaseUrl === "string" && config.hubBaseUrl.trim().length > 0
-      ? config.hubBaseUrl.trim().replace(/\/+$/u, "")
-      : undefined;
+  const baseUrl = readBaseUrl(config, DEFAULT_HUGGING_FACE_BASE_URL);
+  const rawHub = readNonEmptyString(config.hubBaseUrl);
+  const explicitHub = rawHub ? stripTrailingSlashes(rawHub) : undefined;
   const hubBaseUrl =
     explicitHub ??
     (baseUrl === DEFAULT_HUGGING_FACE_BASE_URL ? DEFAULT_HUGGING_FACE_HUB_BASE_URL : undefined);
-  const inferenceProvider =
-    typeof config.inferenceProvider === "string" && config.inferenceProvider.trim().length > 0
-      ? config.inferenceProvider.trim()
-      : undefined;
+  const inferenceProvider = readNonEmptyString(config.inferenceProvider);
 
   return {
     baseUrl,
@@ -51,17 +50,8 @@ export function readHuggingFaceProviderConfig(config: JsonObject): HuggingFacePr
 function createHuggingFaceInstance(ctx: ProviderInstanceContext): ProviderInstance {
   const parsed = readHuggingFaceProviderConfig(ctx.config);
 
-  const requireApiKey = async (): Promise<string> => {
-    const key = (await ctx.credentials.get("apiKey"))?.trim();
-    if (!key) {
-      throw new ProviderContractError({
-        kind: "auth",
-        retryable: false,
-        message: "Hugging Face access token is not configured.",
-      });
-    }
-    return key;
-  };
+  const requireApiKey = () =>
+    requireCredential(ctx, "apiKey", "Hugging Face access token is not configured.");
 
   const responses = createResponsesPreset(ctx, {
     baseUrl: parsed.baseUrl,

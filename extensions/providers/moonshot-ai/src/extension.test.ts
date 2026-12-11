@@ -4,6 +4,7 @@ import type { AddressInfo } from "node:net";
 import { afterEach, describe, it } from "vitest";
 
 import type { ProviderInstanceContext, ProviderStreamEvent } from "@spiritagent/provider";
+import { uploadMoonshotAsset } from "@spiritagent/provider/presets/moonshot-files";
 
 import {
   activate,
@@ -11,7 +12,6 @@ import {
   moonshotSupportedReasoningEfforts,
   parseMoonshotCatalogPayload,
 } from "./extension.js";
-import { uploadMoonshotAsset } from "./file-upload.js";
 import {
   createMoonshotSearchMcpServer,
   executeMoonshotWebSearch,

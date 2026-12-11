@@ -2,8 +2,6 @@ import { createCerebras } from "@ai-sdk/cerebras";
 import type { LanguageModel } from "ai";
 
 import {
-  classifyHttpStatus,
-  ProviderContractError,
   type JsonObject,
   type ModelCapability,
   type ModelProfile,
@@ -12,6 +10,15 @@ import {
   type ProviderInstance,
   type ProviderInstanceContext,
 } from "@spiritagent/provider";
+import {
+  asRecord,
+  fetchProviderJson,
+  readBaseUrl,
+  readNonEmptyString,
+  readPositiveInteger,
+  requireCredential,
+  stripTrailingSlashes,
+} from "@spiritagent/provider/helpers";
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
 import { createChatCompletionsPreset } from "@spiritagent/provider/presets/chat-completions";
 
@@ -27,24 +34,9 @@ export interface CerebrasProviderConfig {
 }
 
 export function readCerebrasProviderConfig(config: JsonObject): CerebrasProviderConfig {
-  const rawBaseUrl = typeof config.baseUrl === "string" ? config.baseUrl.trim() : "";
   return {
-    baseUrl: (rawBaseUrl || DEFAULT_CEREBRAS_BASE_URL).replace(/\/+$/u, ""),
+    baseUrl: readBaseUrl(config, DEFAULT_CEREBRAS_BASE_URL),
   };
-}
-
-function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
-}
-
-function optionalString(value: unknown): string | undefined {
-  return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
-}
-
-function optionalPositiveInteger(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : undefined;
 }
 
 function modelRecords(payload: unknown): Record<string, unknown>[] {
@@ -60,7 +52,7 @@ function cerebrasThinkingProfile(id: string): ModelThinkingProfile {
 }
 
 export function cerebrasPublicModelsListUrl(baseUrl: string): string {
-  const normalized = baseUrl.replace(/\/+$/u, "");
+  const normalized = stripTrailingSlashes(baseUrl);
   const authenticatedUrl = new URL(`${normalized}/models`);
   authenticatedUrl.pathname = authenticatedUrl.pathname.replace(
     /(?:\/v1)?\/models$/u,
@@ -72,7 +64,7 @@ export function cerebrasPublicModelsListUrl(baseUrl: string): string {
 export function parseCerebrasCatalogPayload(payload: unknown): ModelProfile[] {
   const byId = new Map<string, ModelProfile>();
   for (const record of modelRecords(payload)) {
-    const id = optionalString(record.id);
+    const id = readNonEmptyString(record.id);
     if (!id || !SHARED_MODEL_IDS.has(id) || byId.has(id)) {
       continue;
     }
@@ -89,7 +81,7 @@ export function parseCerebrasCatalogPayload(payload: unknown): ModelProfile[] {
 export function parseCerebrasPublicCatalogPayload(payload: unknown): Map<string, ModelProfile> {
   const byId = new Map<string, ModelProfile>();
   for (const record of modelRecords(payload)) {
-    const id = optionalString(record.id);
+    const id = readNonEmptyString(record.id);
     if (!id || !SHARED_MODEL_IDS.has(id) || byId.has(id)) {
       continue;
     }
@@ -102,12 +94,12 @@ export function parseCerebrasPublicCatalogPayload(payload: unknown): Map<string,
       capabilities.push("image");
     }
 
-    const displayName = optionalString(record.name);
-    const description = optionalString(record.description);
-    const contextLength = optionalPositiveInteger(limits?.max_context_length);
-    const outputLimit = optionalPositiveInteger(limits?.max_completion_tokens);
-    const inputPerTokenUsd = optionalString(pricingRecord?.prompt);
-    const outputPerTokenUsd = optionalString(pricingRecord?.completion);
+    const displayName = readNonEmptyString(record.name);
+    const description = readNonEmptyString(record.description);
+    const contextLength = readPositiveInteger(limits?.max_context_length);
+    const outputLimit = readPositiveInteger(limits?.max_completion_tokens);
+    const inputPerTokenUsd = readNonEmptyString(pricingRecord?.prompt);
+    const outputPerTokenUsd = readNonEmptyString(pricingRecord?.completion);
     const pricing =
       inputPerTokenUsd !== undefined || outputPerTokenUsd !== undefined
         ? {
@@ -154,17 +146,8 @@ export function mergeCerebrasCatalogProfiles(
 function createCerebrasInstance(ctx: ProviderInstanceContext): ProviderInstance {
   const { baseUrl } = readCerebrasProviderConfig(ctx.config);
 
-  const requireApiKey = async (): Promise<string> => {
-    const key = (await ctx.credentials.get("apiKey"))?.trim();
-    if (!key) {
-      throw new ProviderContractError({
-        kind: "auth",
-        retryable: false,
-        message: "Cerebras API key is not configured.",
-      });
-    }
-    return key;
-  };
+  const requireApiKey = () =>
+    requireCredential(ctx, "apiKey", "Cerebras API key is not configured.");
 
   const preset = createChatCompletionsPreset(ctx, {
     name: "cerebras",
@@ -206,41 +189,18 @@ function createCerebrasInstance(ctx: ProviderInstanceContext): ProviderInstance 
     },
   });
 
-  async function fetchJson(
+  function fetchJson(
     url: string,
     apiKey: string | undefined,
     signal: AbortSignal,
   ): Promise<unknown> {
-    const headers: Record<string, string> = { Accept: "application/json" };
-    if (apiKey !== undefined) {
-      headers.Authorization = `Bearer ${apiKey}`;
-    }
-
-    let response: Response;
-    try {
-      response = await ctx.fetch(url, { method: "GET", headers, signal });
-    } catch (error) {
-      throw new ProviderContractError(
-        {
-          kind: signal.aborted ? "aborted" : "network",
-          retryable: !signal.aborted,
-          message: `Failed to reach Cerebras models endpoint: ${error instanceof Error ? error.message : String(error)}`,
-        },
-        { cause: error },
-      );
-    }
-
-    if (!response.ok) {
-      const body = await response.text().catch(() => "");
-      const { kind, retryable } = classifyHttpStatus(response.status);
-      throw new ProviderContractError({
-        kind,
-        retryable,
-        message: body.trim() || `Cerebras models request failed with HTTP ${response.status}.`,
-        detail: { status: response.status },
-      });
-    }
-    return response.json();
+    return fetchProviderJson({
+      fetch: ctx.fetch,
+      url,
+      ...(apiKey !== undefined ? { headers: { Authorization: `Bearer ${apiKey}` } } : {}),
+      signal,
+      label: "Cerebras models request",
+    });
   }
 
   return {

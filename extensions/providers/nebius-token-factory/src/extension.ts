@@ -1,13 +1,19 @@
-import {
-  classifyHttpStatus,
-  ProviderContractError,
-  type JsonObject,
-  type ModelCapability,
-  type ModelProfile,
-  type ProviderImplementation,
-  type ProviderInstance,
-  type ProviderInstanceContext,
+import type {
+  JsonObject,
+  ModelCapability,
+  ModelProfile,
+  ProviderImplementation,
+  ProviderInstance,
+  ProviderInstanceContext,
 } from "@spiritagent/provider";
+import {
+  asRecord,
+  fetchProviderJson,
+  readBaseUrl,
+  readNonEmptyString,
+  readPositiveInteger,
+  requireCredential,
+} from "@spiritagent/provider/helpers";
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
 import { createChatCompletionsPreset } from "@spiritagent/provider/presets/chat-completions";
 import { createResponsesPreset } from "@spiritagent/provider/presets/responses";
@@ -35,35 +41,14 @@ export interface NebiusProviderConfig {
 
 export function readNebiusProviderConfig(config: JsonObject): NebiusProviderConfig {
   const protocol = normalizeNebiusProtocol(config.protocol);
-  const rawBaseUrl = typeof config.baseUrl === "string" ? config.baseUrl.trim() : "";
   return {
     protocol,
-    baseUrl: (rawBaseUrl || DEFAULT_NEBIUS_BASE_URL).replace(/\/+$/u, ""),
+    baseUrl: readBaseUrl(config, DEFAULT_NEBIUS_BASE_URL),
   };
 }
 
-function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
-}
-
-function readString(value: unknown): string | undefined {
-  if (typeof value !== "string") {
-    return undefined;
-  }
-  const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : undefined;
-}
-
-function readPositiveInteger(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isFinite(value) && value > 0
-    ? Math.floor(value)
-    : undefined;
-}
-
 function readModalities(value: unknown): { inputs: Set<string>; outputs: Set<string> } | undefined {
-  const modality = readString(value)?.toLowerCase();
+  const modality = readNonEmptyString(value)?.toLowerCase();
   if (!modality) {
     return undefined;
   }
@@ -90,15 +75,15 @@ function readNebiusPricing(record: Record<string, unknown>): Record<string, unkn
   }
   const additionalPricing: Record<string, string> = {};
   for (const [key, value] of Object.entries(pricing)) {
-    const price = readString(value);
+    const price = readNonEmptyString(value);
     if (!COMMON_PRICING_FIELDS.has(key) && price) {
       additionalPricing[key] = price;
     }
   }
-  const inputPerTokenUsd = readString(pricing.prompt);
-  const outputPerTokenUsd = readString(pricing.completion);
-  const cachedInputPerTokenUsd = readString(pricing.input_cache_read);
-  const requestPerCallUsd = readString(pricing.request);
+  const inputPerTokenUsd = readNonEmptyString(pricing.prompt);
+  const outputPerTokenUsd = readNonEmptyString(pricing.completion);
+  const cachedInputPerTokenUsd = readNonEmptyString(pricing.input_cache_read);
+  const requestPerCallUsd = readNonEmptyString(pricing.request);
   const result: Record<string, unknown> = {
     ...(inputPerTokenUsd ? { inputPerTokenUsd } : {}),
     ...(outputPerTokenUsd ? { outputPerTokenUsd } : {}),
@@ -122,11 +107,11 @@ export function parseNebiusCatalogPayload(payload: unknown): ModelProfile[] {
   const byId = new Map<string, ModelProfile>();
   for (const item of data) {
     const record = asRecord(item);
-    const id = readString(record?.id);
+    const id = readNonEmptyString(record?.id);
     if (!record || !id || byId.has(id)) {
       continue;
     }
-    const status = readString(record.status)?.toLowerCase();
+    const status = readNonEmptyString(record.status)?.toLowerCase();
     if (status !== undefined && status !== "active") {
       continue;
     }
@@ -150,8 +135,8 @@ export function parseNebiusCatalogPayload(payload: unknown): ModelProfile[] {
       capabilities.push("video");
     }
 
-    const displayName = readString(record.name);
-    const description = readString(record.description);
+    const displayName = readNonEmptyString(record.name);
+    const description = readNonEmptyString(record.description);
     const contextLength = readPositiveInteger(record.context_length);
     const pricing = readNebiusPricing(record);
 
@@ -171,17 +156,8 @@ export function parseNebiusCatalogPayload(payload: unknown): ModelProfile[] {
 function createNebiusInstance(ctx: ProviderInstanceContext): ProviderInstance {
   const { protocol, baseUrl } = readNebiusProviderConfig(ctx.config);
 
-  const requireApiKey = async (): Promise<string> => {
-    const key = (await ctx.credentials.get("apiKey"))?.trim();
-    if (!key) {
-      throw new ProviderContractError({
-        kind: "auth",
-        retryable: false,
-        message: "Nebius Token Factory API key is not configured.",
-      });
-    }
-    return key;
-  };
+  const requireApiKey = (): Promise<string> =>
+    requireCredential(ctx, "apiKey", "Nebius Token Factory API key is not configured.");
 
   const facets =
     protocol === "responses"
@@ -198,39 +174,15 @@ function createNebiusInstance(ctx: ProviderInstanceContext): ProviderInstance {
 
   async function fetchModelsPayload(signal: AbortSignal): Promise<unknown> {
     const apiKey = await requireApiKey();
-    let response: Response;
-    try {
-      response = await ctx.fetch(`${baseUrl}/models?verbose=true`, {
-        method: "GET",
-        headers: {
-          Accept: "application/json",
-          Authorization: `Bearer ${apiKey}`,
-        },
-        signal,
-      });
-    } catch (error) {
-      throw new ProviderContractError(
-        {
-          kind: signal.aborted ? "aborted" : "network",
-          retryable: !signal.aborted,
-          message: `Failed to reach Nebius Token Factory models endpoint: ${error instanceof Error ? error.message : String(error)}`,
-        },
-        { cause: error },
-      );
-    }
-
-    if (!response.ok) {
-      const body = await response.text().catch(() => "");
-      const { kind, retryable } = classifyHttpStatus(response.status);
-      throw new ProviderContractError({
-        kind,
-        retryable,
-        message:
-          body.trim() || `Nebius Token Factory models request failed with HTTP ${response.status}.`,
-        detail: { status: response.status },
-      });
-    }
-    return response.json();
+    return fetchProviderJson({
+      fetch: ctx.fetch,
+      url: `${baseUrl}/models?verbose=true`,
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+      },
+      signal,
+      label: "Nebius Token Factory models request",
+    });
   }
 
   return {

@@ -1454,4 +1454,299 @@ describe("chatgpt provider extension", () => {
       Date.now = originalNow;
     }
   });
+
+  it("normalizes streaming jsonSchema usage details and enforces non-retryable ChatGPT error codes", async () => {
+    let requestCount = 0;
+    const server = createServer(async (req, res) => {
+      for await (const chunk of req) {
+        void chunk;
+      }
+      if (req.url === "/v1/models" && req.method === "GET") {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ models: [] }));
+        return;
+      }
+      if (req.url !== "/v1/responses" || req.method !== "POST") {
+        res.writeHead(404);
+        res.end();
+        return;
+      }
+      requestCount += 1;
+      if (requestCount >= 2) {
+        res.writeHead(429, {
+          "content-type": "application/json",
+          "retry-after-ms": "1",
+        });
+        res.end(
+          JSON.stringify({
+            error: {
+              code: "subscription_sharing_usage_limit_exceeded",
+              message: "Plan usage limit exceeded.",
+            },
+          }),
+        );
+        return;
+      }
+
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.write(
+        `event: response.created\ndata: ${JSON.stringify({
+          type: "response.created",
+          response: { id: "resp_js_usage", created_at: 1700000000, model: "gpt-5.4" },
+        })}\n\n`,
+      );
+      res.write(
+        `event: response.output_item.added\ndata: ${JSON.stringify({
+          type: "response.output_item.added",
+          output_index: 0,
+          item: { id: "m1", type: "message", role: "assistant", content: [] },
+        })}\n\n`,
+      );
+      res.write(
+        `event: response.output_text.delta\ndata: ${JSON.stringify({
+          type: "response.output_text.delta",
+          item_id: "m1",
+          output_index: 0,
+          content_index: 0,
+          delta: '{"summary":"ok"}',
+        })}\n\n`,
+      );
+      res.write(
+        `event: response.completed\ndata: ${JSON.stringify({
+          type: "response.completed",
+          response: {
+            id: "resp_js_usage",
+            status: "completed",
+            usage: {
+              input_tokens: 30,
+              input_tokens_details: { cached_tokens: 18 },
+              output_tokens: 12,
+              output_tokens_details: { reasoning_tokens: 4 },
+              total_tokens: 42,
+            },
+          },
+        })}\n\n`,
+      );
+      res.end();
+    });
+    servers.push(server);
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as AddressInfo;
+    const origin = `http://127.0.0.1:${port}`;
+    setChatGptOAuthEndpointsForTests({
+      issuer: origin,
+      authorizationUrl: `${origin}/authorize`,
+      tokenUrl: `${origin}/oauth/token`,
+      jwksUrl: `${origin}/.well-known/jwks.json`,
+      resource: `${origin}/v1`,
+    });
+
+    const credStore = createCredStore({
+      oauth: JSON.stringify({
+        clientId: "issued-client-1",
+        extAgentHostId: "host-1",
+        subject: "user-sub-1",
+        accessToken: "at-valid",
+        refreshToken: "rt-valid",
+        accessTokenExpiresAt: Date.now() + 3600_000,
+        refreshTokenExpiresAt: Date.now() + 86_400_000,
+      }),
+    });
+    const instance = await activate().providers[CHATGPT_PROVIDER_ID].createInstance({
+      instanceId: "chatgpt",
+      config: { webSearchEnabled: false },
+      credentials: credStore.accessor,
+      fetch: globalThis.fetch,
+      assets: {
+        async read() {
+          throw new Error("Unexpected read");
+        },
+        async save() {
+          throw new Error("Unexpected save");
+        },
+      },
+      log: { debug() {}, info() {}, warn() {}, error() {} },
+      signal: new AbortController().signal,
+    });
+
+    const schemaRequest = {
+      purpose: "agent" as const,
+      model: { name: "gpt-5.4", profile: undefined },
+      system: ["Return JSON."],
+      messages: [{ role: "user" as const, content: [{ type: "text" as const, text: "Check" }] }],
+      schemaName: "summary",
+      schema: {
+        type: "object",
+        properties: { summary: { type: "string" } },
+        required: ["summary"],
+        additionalProperties: false,
+      },
+      signal: new AbortController().signal,
+    };
+
+    const result = await instance.jsonSchema!.generate(schemaRequest);
+    assert.deepEqual(result.value, { summary: "ok" });
+    assert.ok(result.usage);
+    assert.equal(result.usage.inputTokens, 30);
+    assert.equal(result.usage.outputTokens, 12);
+    assert.equal(result.usage.cacheReadTokens, 18);
+    assert.equal(result.usage.reasoningTokens, 4);
+
+    const streamEvents: ProviderStreamEvent[] = [];
+    for await (const event of instance.chat!.streamTurn({
+      purpose: "agent",
+      model: { name: "gpt-5.4", profile: undefined },
+      knobs: { effort: "low" },
+      system: ["Be brief."],
+      messages: [{ role: "user", content: [{ type: "text", text: "Hi" }] }],
+      tools: [],
+      signal: new AbortController().signal,
+    })) {
+      streamEvents.push(event);
+    }
+    const errEvent = streamEvents.find((event) => event.type === "error");
+    assert.ok(errEvent && errEvent.type === "error");
+    assert.equal(errEvent.error.kind, "rate-limit");
+    assert.equal(errEvent.error.retryable, false);
+    assert.equal(errEvent.error.detail?.code, "subscription_sharing_usage_limit_exceeded");
+  });
+
+  it("strips tool turns and non-text assistant parts during structured JSON generation", async () => {
+    let capturedBody: Record<string, unknown> | undefined;
+    const server = createServer(async (req, res) => {
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(Buffer.from(chunk));
+      capturedBody = JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>;
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.write(
+        `event: response.created\ndata: ${JSON.stringify({
+          type: "response.created",
+          response: { id: "resp_json_2", created_at: 1700000000, model: "gpt-5.4" },
+        })}\n\n`,
+      );
+      res.write(
+        `event: response.output_item.added\ndata: ${JSON.stringify({
+          type: "response.output_item.added",
+          output_index: 0,
+          item: { id: "msg_json_2", type: "message", role: "assistant", content: [] },
+        })}\n\n`,
+      );
+      res.write(
+        `event: response.output_text.delta\ndata: ${JSON.stringify({
+          type: "response.output_text.delta",
+          item_id: "msg_json_2",
+          output_index: 0,
+          content_index: 0,
+          delta: JSON.stringify({ ok: true }),
+        })}\n\n`,
+      );
+      res.write(
+        `event: response.completed\ndata: ${JSON.stringify({
+          type: "response.completed",
+          response: {
+            id: "resp_json_2",
+            status: "completed",
+            usage: { input_tokens: 10, output_tokens: 5, total_tokens: 15 },
+          },
+        })}\n\n`,
+      );
+      res.end();
+    });
+    servers.push(server);
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as AddressInfo;
+    const origin = `http://127.0.0.1:${port}`;
+    setChatGptOAuthEndpointsForTests({
+      issuer: origin,
+      authorizationUrl: `${origin}/authorize`,
+      tokenUrl: `${origin}/oauth/token`,
+      jwksUrl: `${origin}/.well-known/jwks.json`,
+      resource: `${origin}/v1`,
+    });
+
+    const credStore = createCredStore({
+      oauth: JSON.stringify({
+        clientId: "issued-client-1",
+        extAgentHostId: "host-1",
+        subject: "user-sub-1",
+        accessToken: "at-valid",
+        refreshToken: "rt-valid",
+        accessTokenExpiresAt: Date.now() + 3600_000,
+        refreshTokenExpiresAt: Date.now() + 86_400_000,
+      }),
+    });
+    const instance = await activate().providers[CHATGPT_PROVIDER_ID].createInstance({
+      instanceId: "chatgpt",
+      config: { webSearchEnabled: false },
+      credentials: credStore.accessor,
+      fetch: globalThis.fetch,
+      assets: {
+        async read() {
+          throw new Error("Unexpected read");
+        },
+        async save() {
+          throw new Error("Unexpected save");
+        },
+      },
+      log: { debug() {}, info() {}, warn() {}, error() {} },
+      signal: new AbortController().signal,
+    });
+
+    const result = await instance.jsonSchema!.generate({
+      purpose: "utility",
+      model: { name: "gpt-5.4", profile: undefined },
+      system: ["Summarize."],
+      messages: [
+        { role: "user", content: [{ type: "text", text: "Check status" }] },
+        {
+          role: "assistant",
+          content: [
+            { type: "reasoning", text: "Need to inspect" },
+            { type: "text", text: "Checking now." },
+            {
+              type: "tool-call",
+              toolCallId: "call_1",
+              toolName: "read_file",
+              arguments: { path: "a.ts" },
+            },
+          ],
+          toolCalls: [{ id: "call_1", name: "read_file", arguments: { path: "a.ts" } }],
+        },
+        {
+          role: "tool",
+          content: [
+            {
+              type: "tool-result",
+              toolCallId: "call_1",
+              toolName: "read_file",
+              output: "file contents",
+            },
+          ],
+        },
+        { role: "user", content: [{ type: "text", text: "Return JSON." }] },
+      ],
+      schemaName: "status",
+      schema: {
+        type: "object",
+        properties: { ok: { type: "boolean" } },
+        required: ["ok"],
+        additionalProperties: false,
+      },
+      signal: new AbortController().signal,
+    });
+
+    assert.deepEqual(result.value, { ok: true });
+    const inputItems = (capturedBody?.input as Array<Record<string, unknown>>) ?? [];
+    assert.equal(
+      inputItems.some(
+        (item) =>
+          item.type === "function_call" ||
+          item.type === "function_call_output" ||
+          item.type === "reasoning",
+      ),
+      false,
+    );
+    const assistantItem = inputItems.find((item) => item.role === "assistant");
+    assert.ok(assistantItem);
+  });
 });

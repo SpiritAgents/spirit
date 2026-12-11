@@ -1,9 +1,7 @@
 import { createFireworks } from "@ai-sdk/fireworks";
 
 import {
-  classifyHttpStatus,
   isJsonObject,
-  ProviderContractError,
   type JsonValue,
   type ModelCapability,
   type ModelProfile,
@@ -13,6 +11,13 @@ import {
   type ProviderJsonSchemaRequest,
   type ProviderTurnRequest,
 } from "@spiritagent/provider";
+import {
+  asRecord,
+  fetchProviderJson,
+  readNonEmptyString,
+  readPositiveInteger,
+  requireCredential,
+} from "@spiritagent/provider/helpers";
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
 import { createMessagesPreset } from "@spiritagent/provider/presets/messages";
 import { createChatCompletionsPreset } from "@spiritagent/provider/presets/chat-completions";
@@ -67,28 +72,8 @@ export function fireworksModelsListUrl(baseUrl: string, pageToken?: string): str
   return url.toString();
 }
 
-function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
-}
-
-function readOptionalString(value: unknown): string | undefined {
-  if (typeof value !== "string") {
-    return undefined;
-  }
-  const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : undefined;
-}
-
-function readPositiveInteger(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isFinite(value) && value > 0
-    ? Math.floor(value)
-    : undefined;
-}
-
 function isFireworksChatModel(record: Record<string, unknown>): boolean {
-  const kind = readOptionalString(record.kind);
+  const kind = readNonEmptyString(record.kind);
   if (kind && FIREWORKS_NON_CHAT_KINDS.has(kind)) {
     return false;
   }
@@ -107,13 +92,13 @@ export function parseFireworksCatalogPayload(payload: unknown): ModelProfile[] {
     if (!model || !isFireworksChatModel(model)) {
       continue;
     }
-    const id = readOptionalString(model.name);
+    const id = readNonEmptyString(model.name);
     if (!id || byId.has(id)) {
       continue;
     }
 
-    const displayName = readOptionalString(model.displayName);
-    const description = readOptionalString(model.description);
+    const displayName = readNonEmptyString(model.displayName);
+    const description = readNonEmptyString(model.description);
     const contextLength = readPositiveInteger(model.contextLength);
     const capabilities: ModelCapability[] = ["languageModel"];
     if (model.supportsImageInput === true) {
@@ -141,17 +126,8 @@ export function parseFireworksCatalogPayload(payload: unknown): ModelProfile[] {
 function createFireworksInstance(ctx: ProviderInstanceContext): ProviderInstance {
   const { protocol, baseUrl } = resolveFireworksBaseUrl(ctx.config);
 
-  const requireApiKey = async (): Promise<string> => {
-    const key = (await ctx.credentials.get("apiKey"))?.trim();
-    if (!key) {
-      throw new ProviderContractError({
-        kind: "auth",
-        retryable: false,
-        message: "Fireworks AI API key is not configured.",
-      });
-    }
-    return key;
-  };
+  const requireApiKey = () =>
+    requireCredential(ctx, "apiKey", "Fireworks AI API key is not configured.");
 
   const makeChatCompletionsFacets = (rawReasoningEffort?: string) =>
     createChatCompletionsPreset(ctx, {
@@ -224,39 +200,13 @@ function createFireworksInstance(ctx: ProviderInstanceContext): ProviderInstance
 
   async function fetchModelsPage(signal: AbortSignal, pageToken?: string): Promise<unknown> {
     const apiKey = await requireApiKey();
-    const url = fireworksModelsListUrl(baseUrl, pageToken);
-    let response: Response;
-    try {
-      response = await ctx.fetch(url, {
-        method: "GET",
-        headers: {
-          Accept: "application/json",
-          Authorization: `Bearer ${apiKey}`,
-        },
-        signal,
-      });
-    } catch (error) {
-      throw new ProviderContractError(
-        {
-          kind: signal.aborted ? "aborted" : "network",
-          retryable: !signal.aborted,
-          message: `Failed to reach Fireworks AI models endpoint: ${error instanceof Error ? error.message : String(error)}`,
-        },
-        { cause: error },
-      );
-    }
-
-    if (!response.ok) {
-      const body = await response.text().catch(() => "");
-      const { kind, retryable } = classifyHttpStatus(response.status);
-      throw new ProviderContractError({
-        kind,
-        retryable,
-        message: body.trim() || `Fireworks AI models request failed with HTTP ${response.status}.`,
-        detail: { status: response.status },
-      });
-    }
-    return response.json();
+    return fetchProviderJson({
+      fetch: ctx.fetch,
+      url: fireworksModelsListUrl(baseUrl, pageToken),
+      headers: { Authorization: `Bearer ${apiKey}` },
+      signal,
+      label: "Fireworks AI models request",
+    });
   }
 
   return {
@@ -275,7 +225,7 @@ function createFireworksInstance(ctx: ProviderInstanceContext): ProviderInstance
               merged.set(profile.name, profile);
             }
           }
-          const next = readOptionalString(asRecord(payload)?.nextPageToken);
+          const next = readNonEmptyString(asRecord(payload)?.nextPageToken);
           if (next && !seenTokens.has(next)) {
             seenTokens.add(next);
             pageToken = next;

@@ -1,20 +1,14 @@
 import {
-  classifyHttpStatus,
   ProviderContractError,
   type ProviderInstanceContext,
   type ProviderVideoGenerationCapability,
 } from "@spiritagent/provider";
-
-interface OpenRouterVideoCreateResponse {
-  id?: string;
-  polling_url?: string;
-}
-
-interface OpenRouterVideoStatusResponse {
-  status?: string;
-  error?: string | { message?: string };
-  unsigned_urls?: string[];
-}
+import {
+  asRecord,
+  fetchProviderJson,
+  readNonEmptyString,
+  stripTrailingSlashes,
+} from "@spiritagent/provider/helpers";
 
 export interface VideoPollTiming {
   initialDelayMs?: number;
@@ -104,10 +98,12 @@ export function createOpenRouterVideoCapability(
   return {
     async generate(request) {
       const apiKey = await options.requireApiKey();
-      const baseUrl = options.baseUrl.replace(/\/+$/u, "");
+      const baseUrl = stripTrailingSlashes(options.baseUrl);
       const createUrl = `${baseUrl}/videos`;
 
-      const createResponse = await ctx.fetch(createUrl, {
+      const created = await fetchProviderJson({
+        fetch: ctx.fetch,
+        url: createUrl,
         method: "POST",
         headers: {
           Authorization: `Bearer ${apiKey}`,
@@ -121,22 +117,10 @@ export function createOpenRouterVideoCapability(
           ...(request.resolution ? { resolution: request.resolution } : {}),
         }),
         signal: request.signal,
+        label: "OpenRouter video task creation",
       });
 
-      if (!createResponse.ok) {
-        const body = await createResponse.text().catch(() => "");
-        const { kind, retryable } = classifyHttpStatus(createResponse.status);
-        throw new ProviderContractError({
-          kind,
-          retryable,
-          message:
-            body.trim() || `OpenRouter video task creation failed (${createResponse.status}).`,
-          detail: { status: createResponse.status },
-        });
-      }
-
-      const created = (await createResponse.json()) as OpenRouterVideoCreateResponse;
-      const pollingUrl = created.polling_url?.trim();
+      const pollingUrl = readNonEmptyString(asRecord(created)?.polling_url);
       if (!pollingUrl) {
         throw new ProviderContractError({
           kind: "server",
@@ -147,35 +131,36 @@ export function createOpenRouterVideoCapability(
 
       const completed = await pollUntil(
         async () => {
-          const statusResponse = await ctx.fetch(pollingUrl, {
+          const status = await fetchProviderJson({
+            fetch: ctx.fetch,
+            url: pollingUrl,
             headers: {
               Authorization: `Bearer ${apiKey}`,
             },
             signal: request.signal,
+            label: "OpenRouter video task polling",
           });
-          if (!statusResponse.ok) {
-            const body = await statusResponse.text().catch(() => "");
-            const { kind, retryable } = classifyHttpStatus(statusResponse.status);
-            throw new ProviderContractError({
-              kind,
-              retryable,
-              message:
-                body.trim() || `OpenRouter video task polling failed (${statusResponse.status}).`,
-              detail: { status: statusResponse.status },
-            });
-          }
-
-          const status = (await statusResponse.json()) as OpenRouterVideoStatusResponse;
-          const state = status.status?.toLowerCase();
-          if (state === "completed") {
-            return status;
-          }
-          if (state === "failed" || state === "error") {
-            const message = typeof status.error === "string" ? status.error : status.error?.message;
+          const statusRecord = asRecord(status);
+          if (!statusRecord) {
             throw new ProviderContractError({
               kind: "server",
               retryable: false,
-              message: message ?? `OpenRouter video task ended with status: ${status.status}`,
+              message: "OpenRouter video task polling returned a non-object payload.",
+            });
+          }
+          const rawState = readNonEmptyString(statusRecord.status);
+          const state = rawState?.toLowerCase();
+          if (state === "completed") {
+            return statusRecord;
+          }
+          if (state === "failed" || state === "error") {
+            const message =
+              readNonEmptyString(statusRecord.error) ??
+              readNonEmptyString(asRecord(statusRecord.error)?.message);
+            throw new ProviderContractError({
+              kind: "server",
+              retryable: false,
+              message: message ?? `OpenRouter video task ended with status: ${rawState}`,
             });
           }
           return undefined;
@@ -183,7 +168,10 @@ export function createOpenRouterVideoCapability(
         { ...options.pollTiming, signal: request.signal },
       );
 
-      const videoUrl = completed.unsigned_urls?.find((entry) => entry.trim().length > 0)?.trim();
+      const unsignedUrls = Array.isArray(completed.unsigned_urls) ? completed.unsigned_urls : [];
+      const videoUrl = unsignedUrls
+        .map((entry) => readNonEmptyString(entry))
+        .find((entry): entry is string => entry !== undefined);
       if (!videoUrl) {
         throw new ProviderContractError({
           kind: "server",

@@ -3,7 +3,11 @@ import { createServer, type RequestListener } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, it } from "vitest";
 
-import type { ProviderInstanceContext, ProviderStreamEvent } from "@spiritagent/provider";
+import {
+  ProviderContractError,
+  type ProviderInstanceContext,
+  type ProviderStreamEvent,
+} from "@spiritagent/provider";
 
 import { activate, STEPFUN_PROVIDER_ID } from "./extension.js";
 import { STEPFUN_FILE_UPLOAD_MAX_BYTES, uploadStepFunAsset } from "./file-upload.js";
@@ -331,5 +335,38 @@ describe("stepfun provider extension", () => {
     assert.deepEqual(out.structuredContent, {
       results: [{ title: "StepFun", url: "https://platform.stepfun.com" }],
     });
+  });
+
+  it("throws ProviderContractError on null image response or null image items", async () => {
+    let responsePayload: unknown = null;
+    const { baseUrl } = await startServer((_req, res) => {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify(responsePayload));
+    });
+
+    const instance = await activate().providers[STEPFUN_PROVIDER_ID].createInstance(
+      createTestContext({ baseUrl }),
+    );
+
+    await assert.rejects(
+      () =>
+        instance.imageGeneration!.generate({
+          model: "step-image-edit-2",
+          prompt: "Test",
+          signal: new AbortController().signal,
+        }),
+      (err: unknown) => err instanceof ProviderContractError && err.kind === "server",
+    );
+
+    responsePayload = { data: [null] };
+    await assert.rejects(
+      () =>
+        instance.imageGeneration!.generate({
+          model: "step-image-edit-2",
+          prompt: "Test",
+          signal: new AbortController().signal,
+        }),
+      (err: unknown) => err instanceof ProviderContractError && err.kind === "server",
+    );
   });
 });

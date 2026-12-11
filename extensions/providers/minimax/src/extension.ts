@@ -1,7 +1,6 @@
 import { createMiniMax } from "@ai-sdk/minimax";
 
 import {
-  classifyHttpStatus,
   ProviderContractError,
   type ModelCapability,
   type ModelProfile,
@@ -9,6 +8,13 @@ import {
   type ProviderInstance,
   type ProviderInstanceContext,
 } from "@spiritagent/provider";
+import {
+  asRecord,
+  fetchProviderJson,
+  readBoolean,
+  readNonEmptyString,
+  requireCredential,
+} from "@spiritagent/provider/helpers";
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
 import { createMessagesPreset } from "@spiritagent/provider/presets/messages";
 
@@ -35,10 +41,7 @@ export function isMiniMaxM3MultimodalModelId(modelId: string): boolean {
 }
 
 export function parseMiniMaxCatalogPayload(payload: unknown): ModelProfile[] {
-  if (typeof payload !== "object" || payload === null) {
-    return [];
-  }
-  const raw = (payload as { data?: unknown }).data;
+  const raw = asRecord(payload)?.data;
   if (!Array.isArray(raw)) {
     return [];
   }
@@ -46,14 +49,7 @@ export function parseMiniMaxCatalogPayload(payload: unknown): ModelProfile[] {
   const seen = new Set<string>();
   const profiles: ModelProfile[] = [];
   for (const item of raw) {
-    if (typeof item !== "object" || item === null) {
-      continue;
-    }
-    const rawId = (item as { id?: unknown }).id;
-    if (typeof rawId !== "string") {
-      continue;
-    }
-    const id = rawId.trim();
+    const id = readNonEmptyString(asRecord(item)?.id);
     if (!id || seen.has(id)) {
       continue;
     }
@@ -97,24 +93,24 @@ export function createMiniMaxWebSearchFetch(
       return baseFetch(input, init);
     }
 
-    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    const record = asRecord(parsed);
+    if (!record) {
       return baseFetch(input, init);
     }
 
-    const record = parsed as Record<string, unknown>;
     const isModelRequest = Array.isArray(record.messages) || Array.isArray(record.input);
     if (!isModelRequest) {
       return baseFetch(input, init);
     }
 
     const existingTools = Array.isArray(record.tools) ? [...record.tools] : [];
-    const alreadyPresent = existingTools.some(
-      (entry) =>
-        typeof entry === "object" &&
-        entry !== null &&
-        (entry as Record<string, unknown>).type === MINIMAX_WEB_SEARCH_TOOL.type &&
-        (entry as Record<string, unknown>).name === MINIMAX_WEB_SEARCH_TOOL.name,
-    );
+    const alreadyPresent = existingTools.some((entry) => {
+      const toolRecord = asRecord(entry);
+      return (
+        toolRecord?.type === MINIMAX_WEB_SEARCH_TOOL.type &&
+        toolRecord?.name === MINIMAX_WEB_SEARCH_TOOL.name
+      );
+    });
     if (!alreadyPresent) {
       existingTools.push(MINIMAX_WEB_SEARCH_TOOL);
     }
@@ -130,21 +126,11 @@ function createMiniMaxInstance(ctx: ProviderInstanceContext): ProviderInstance {
   const baseUrl = resolveMiniMaxBaseUrl(ctx.config);
   const openAiBaseUrl = resolveMiniMaxOpenAiBaseUrl(ctx.config);
   const uploadUrl = resolveMiniMaxFileUploadUrl(ctx.config);
-  const webSearchEnabled =
-    typeof ctx.config.webSearchEnabled === "boolean" ? ctx.config.webSearchEnabled : true;
+  const webSearchEnabled = readBoolean(ctx.config.webSearchEnabled) ?? true;
   const uploadCache = new Map<string, string>();
 
-  const requireApiKey = async (): Promise<string> => {
-    const key = (await ctx.credentials.get("apiKey"))?.trim();
-    if (!key) {
-      throw new ProviderContractError({
-        kind: "auth",
-        retryable: false,
-        message: "MiniMax API key is not configured.",
-      });
-    }
-    return key;
-  };
+  const requireApiKey = (): Promise<string> =>
+    requireCredential(ctx, "apiKey", "MiniMax API key is not configured.");
 
   const buildFacets = (fetchImpl: typeof globalThis.fetch) =>
     createMessagesPreset(ctx, {
@@ -172,38 +158,13 @@ function createMiniMaxInstance(ctx: ProviderInstanceContext): ProviderInstance {
 
   async function fetchModelsPayload(signal: AbortSignal): Promise<unknown> {
     const apiKey = await requireApiKey();
-    let response: Response;
-    try {
-      response = await ctx.fetch(`${openAiBaseUrl}/models`, {
-        method: "GET",
-        headers: {
-          Accept: "application/json",
-          Authorization: `Bearer ${apiKey}`,
-        },
-        signal,
-      });
-    } catch (error) {
-      throw new ProviderContractError(
-        {
-          kind: signal.aborted ? "aborted" : "network",
-          retryable: !signal.aborted,
-          message: `Failed to reach MiniMax models endpoint: ${error instanceof Error ? error.message : String(error)}`,
-        },
-        { cause: error },
-      );
-    }
-
-    if (!response.ok) {
-      const body = await response.text().catch(() => "");
-      const { kind, retryable } = classifyHttpStatus(response.status);
-      throw new ProviderContractError({
-        kind,
-        retryable,
-        message: body.trim() || `MiniMax models request failed with HTTP ${response.status}.`,
-        detail: { status: response.status },
-      });
-    }
-    return response.json();
+    return fetchProviderJson({
+      fetch: ctx.fetch,
+      url: `${openAiBaseUrl}/models`,
+      headers: { Authorization: `Bearer ${apiKey}` },
+      signal,
+      label: "MiniMax models request",
+    });
   }
 
   return {

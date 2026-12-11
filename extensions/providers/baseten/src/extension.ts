@@ -1,8 +1,6 @@
 import { createBaseten } from "@ai-sdk/baseten";
 
 import {
-  classifyHttpStatus,
-  ProviderContractError,
   type EffortToken,
   type JsonObject,
   type ModelCapability,
@@ -11,6 +9,15 @@ import {
   type ProviderInstance,
   type ProviderInstanceContext,
 } from "@spiritagent/provider";
+import {
+  asRecord,
+  fetchProviderJson,
+  readBaseUrl,
+  readNonEmptyString,
+  readPositiveInteger,
+  readStringArray,
+  requireCredential,
+} from "@spiritagent/provider/helpers";
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
 import { createChatCompletionsPreset } from "@spiritagent/provider/presets/chat-completions";
 
@@ -22,30 +29,9 @@ export interface BasetenProviderConfig {
 }
 
 export function readBasetenProviderConfig(config: JsonObject): BasetenProviderConfig {
-  const rawBaseUrl = typeof config.baseUrl === "string" ? config.baseUrl.trim() : "";
   return {
-    baseUrl: (rawBaseUrl || DEFAULT_BASETEN_BASE_URL).replace(/\/+$/u, ""),
+    baseUrl: readBaseUrl(config, DEFAULT_BASETEN_BASE_URL),
   };
-}
-
-function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
-}
-
-function readOptionalString(value: unknown): string | undefined {
-  if (typeof value !== "string") {
-    return undefined;
-  }
-  const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : undefined;
-}
-
-function readPositiveInteger(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isFinite(value) && value > 0
-    ? Math.floor(value)
-    : undefined;
 }
 
 function formatPerTokenUsd(value: number): string {
@@ -103,25 +89,15 @@ function readBasetenPricing(record: Record<string, unknown>): Record<string, str
 }
 
 function readBasetenSupportedFeatures(value: unknown): Set<string> {
-  const features = new Set<string>();
-  if (!Array.isArray(value)) {
-    return features;
-  }
-  for (const item of value) {
-    const text = readOptionalString(item)?.toLowerCase();
-    if (text) {
-      features.add(text);
-    }
-  }
-  return features;
+  return new Set(readStringArray(value, { lowercase: true }) ?? []);
 }
 
 function isBasetenChatModel(record: Record<string, unknown>): boolean {
-  const object = readOptionalString(record.object)?.toLowerCase();
+  const object = readNonEmptyString(record.object)?.toLowerCase();
   if (object && object !== "model") {
     return false;
   }
-  const type = readOptionalString(record.type)?.toLowerCase();
+  const type = readNonEmptyString(record.type)?.toLowerCase();
   if (type && type !== "chat") {
     return false;
   }
@@ -158,13 +134,13 @@ export function parseBasetenCatalogPayload(payload: unknown): ModelProfile[] {
     if (!record || !isBasetenChatModel(record)) {
       continue;
     }
-    const id = readOptionalString(record.id);
+    const id = readNonEmptyString(record.id);
     if (!id || byId.has(id)) {
       continue;
     }
 
-    const displayName = readOptionalString(record.name);
-    const description = readOptionalString(record.description);
+    const displayName = readNonEmptyString(record.name);
+    const description = readNonEmptyString(record.description);
     const contextLength = readPositiveInteger(record.context_length);
     const outputLimit = readPositiveInteger(record.max_completion_tokens);
     const features = readBasetenSupportedFeatures(record.supported_features);
@@ -198,17 +174,8 @@ export function parseBasetenCatalogPayload(payload: unknown): ModelProfile[] {
 function createBasetenInstance(ctx: ProviderInstanceContext): ProviderInstance {
   const { baseUrl } = readBasetenProviderConfig(ctx.config);
 
-  const requireApiKey = async (): Promise<string> => {
-    const key = (await ctx.credentials.get("apiKey"))?.trim();
-    if (!key) {
-      throw new ProviderContractError({
-        kind: "auth",
-        retryable: false,
-        message: "Baseten API key is not configured.",
-      });
-    }
-    return key;
-  };
+  const requireApiKey = () =>
+    requireCredential(ctx, "apiKey", "Baseten API key is not configured.");
 
   const preset = createChatCompletionsPreset(ctx, {
     name: "baseten",
@@ -224,38 +191,13 @@ function createBasetenInstance(ctx: ProviderInstanceContext): ProviderInstance {
 
   async function fetchModelsPayload(signal: AbortSignal): Promise<unknown> {
     const apiKey = await requireApiKey();
-    let response: Response;
-    try {
-      response = await ctx.fetch(`${baseUrl}/models`, {
-        method: "GET",
-        headers: {
-          Accept: "application/json",
-          Authorization: `Bearer ${apiKey}`,
-        },
-        signal,
-      });
-    } catch (error) {
-      throw new ProviderContractError(
-        {
-          kind: signal.aborted ? "aborted" : "network",
-          retryable: !signal.aborted,
-          message: `Failed to reach Baseten models endpoint: ${error instanceof Error ? error.message : String(error)}`,
-        },
-        { cause: error },
-      );
-    }
-
-    if (!response.ok) {
-      const body = await response.text().catch(() => "");
-      const { kind, retryable } = classifyHttpStatus(response.status);
-      throw new ProviderContractError({
-        kind,
-        retryable,
-        message: body.trim() || `Baseten models request failed with HTTP ${response.status}.`,
-        detail: { status: response.status },
-      });
-    }
-    return response.json();
+    return fetchProviderJson({
+      fetch: ctx.fetch,
+      url: `${baseUrl}/models`,
+      headers: { Authorization: `Bearer ${apiKey}` },
+      signal,
+      label: "Baseten models request",
+    });
   }
 
   return {

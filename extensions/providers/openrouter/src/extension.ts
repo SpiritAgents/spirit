@@ -1,8 +1,6 @@
 import {
-  classifyHttpStatus,
   isJsonObject,
   normalizeEffortToken,
-  ProviderContractError,
   type EffortToken,
   type JsonObject,
   type JsonValue,
@@ -14,6 +12,15 @@ import {
   type ProviderInstance,
   type ProviderInstanceContext,
 } from "@spiritagent/provider";
+import {
+  asRecord,
+  fetchProviderJson,
+  readBaseUrl,
+  readNonEmptyString,
+  readPositiveInteger,
+  readStringArray,
+  requireCredential,
+} from "@spiritagent/provider/helpers";
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
 import { createMessagesPreset } from "@spiritagent/provider/presets/messages";
 import { createChatCompletionsPreset } from "@spiritagent/provider/presets/chat-completions";
@@ -51,48 +58,20 @@ export function readOpenRouterProviderConfig(config: JsonObject): OpenRouterProv
   const protocol = normalizeOpenRouterProtocol(
     typeof config.protocol === "string" ? config.protocol : undefined,
   );
-  const rawBaseUrl = typeof config.baseUrl === "string" ? config.baseUrl.trim() : "";
-  const baseUrl = (rawBaseUrl || DEFAULT_OPENROUTER_BASE_URL).replace(/\/+$/u, "");
+  const baseUrl = readBaseUrl(config, DEFAULT_OPENROUTER_BASE_URL);
   return { protocol, baseUrl };
-}
-
-function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
-}
-
-function readOptionalTrimmedString(value: unknown): string | undefined {
-  return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
-}
-
-function readPositiveInteger(record: Record<string, unknown>, key: string): number | undefined {
-  const value = record[key];
-  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
-    return undefined;
-  }
-  return Math.floor(value);
-}
-
-function readStringModalities(value: unknown): string[] {
-  if (!Array.isArray(value)) {
-    return [];
-  }
-  return value
-    .filter((item): item is string => typeof item === "string" && item.trim().length > 0)
-    .map((item) => item.trim().toLowerCase());
 }
 
 function readOpenRouterOutputModalities(record: Record<string, unknown>): string[] {
   const arch = asRecord(record.architecture);
-  const fromArch = readStringModalities(arch?.output_modalities);
-  return fromArch.length > 0 ? fromArch : readStringModalities(record.output_modalities);
+  const fromArch = readStringArray(arch?.output_modalities, { lowercase: true });
+  return fromArch ?? readStringArray(record.output_modalities, { lowercase: true }) ?? [];
 }
 
 function readOpenRouterInputModalities(record: Record<string, unknown>): string[] {
   const arch = asRecord(record.architecture);
-  const fromArch = readStringModalities(arch?.input_modalities);
-  return fromArch.length > 0 ? fromArch : readStringModalities(record.input_modalities);
+  const fromArch = readStringArray(arch?.input_modalities, { lowercase: true });
+  return fromArch ?? readStringArray(record.input_modalities, { lowercase: true }) ?? [];
 }
 
 function readOpenRouterSupportedEfforts(
@@ -113,7 +92,7 @@ function readOpenRouterSupportedEfforts(
 }
 
 function readCanonicalSlugAuthor(value: unknown): string | undefined {
-  const slug = readOptionalTrimmedString(value);
+  const slug = readNonEmptyString(value);
   if (!slug) return undefined;
   const slashIndex = slug.indexOf("/");
   return slashIndex > 0 ? slug.slice(0, slashIndex).toLowerCase() : undefined;
@@ -147,11 +126,11 @@ function readOpenRouterPricing(record: Record<string, unknown>): ModelPricingPro
   if (!pricing) {
     return undefined;
   }
-  const inputPerTokenUsd = readOptionalTrimmedString(pricing.prompt);
-  const outputPerTokenUsd = readOptionalTrimmedString(pricing.completion);
-  const cachedInputPerTokenUsd = readOptionalTrimmedString(pricing.input_cache_read);
-  const imagePerUnitUsd = readOptionalTrimmedString(pricing.image);
-  const requestPerCallUsd = readOptionalTrimmedString(pricing.request);
+  const inputPerTokenUsd = readNonEmptyString(pricing.prompt);
+  const outputPerTokenUsd = readNonEmptyString(pricing.completion);
+  const cachedInputPerTokenUsd = readNonEmptyString(pricing.input_cache_read);
+  const imagePerUnitUsd = readNonEmptyString(pricing.image);
+  const requestPerCallUsd = readNonEmptyString(pricing.request);
   if (
     !inputPerTokenUsd &&
     !outputPerTokenUsd &&
@@ -171,10 +150,7 @@ function readOpenRouterPricing(record: Record<string, unknown>): ModelPricingPro
 }
 
 export function parseOpenRouterCatalogPayload(payload: unknown): ModelProfile[] {
-  if (typeof payload !== "object" || payload === null) {
-    return [];
-  }
-  const raw = (payload as { data?: unknown }).data;
+  const raw = asRecord(payload)?.data;
   if (!Array.isArray(raw)) {
     return [];
   }
@@ -183,7 +159,7 @@ export function parseOpenRouterCatalogPayload(payload: unknown): ModelProfile[] 
   const profiles: ModelProfile[] = [];
   for (const item of raw) {
     const record = asRecord(item);
-    const id = readOptionalTrimmedString(record?.id);
+    const id = readNonEmptyString(record?.id);
     if (!id || seen.has(id) || !record) {
       continue;
     }
@@ -210,9 +186,9 @@ export function parseOpenRouterCatalogPayload(payload: unknown): ModelProfile[] 
       if (inputModalities.includes("video")) capabilities.push("video");
     }
 
-    const displayName = readOptionalTrimmedString(record.name);
-    const description = readOptionalTrimmedString(record.description);
-    const contextLength = readPositiveInteger(record, "context_length");
+    const displayName = readNonEmptyString(record.name);
+    const description = readNonEmptyString(record.description);
+    const contextLength = readPositiveInteger(record.context_length);
     const pricing = readOpenRouterPricing(record);
     const known = describeModelFromKnowledge(id, capabilities);
     const mergedCapabilities =
@@ -281,17 +257,8 @@ export function createOpenRouterInstance(
 ): ProviderInstance {
   const parsed = readOpenRouterProviderConfig(ctx.config);
 
-  const requireApiKey = async (): Promise<string> => {
-    const key = (await ctx.credentials.get("apiKey"))?.trim();
-    if (!key) {
-      throw new ProviderContractError({
-        kind: "auth",
-        retryable: false,
-        message: "OpenRouter API key is not configured.",
-      });
-    }
-    return key;
-  };
+  const requireApiKey = (): Promise<string> =>
+    requireCredential(ctx, "apiKey", "OpenRouter API key is not configured.");
 
   const makeFacets = (customFetch?: typeof globalThis.fetch) => {
     const fetchFn = customFetch ?? ctx.fetch;
@@ -350,38 +317,15 @@ export function createOpenRouterInstance(
 
   async function fetchModelsPayload(signal: AbortSignal): Promise<unknown> {
     const apiKey = await requireApiKey();
-    let response: Response;
-    try {
-      response = await ctx.fetch(`${parsed.baseUrl}/models`, {
-        method: "GET",
-        headers: {
-          Accept: "application/json",
-          Authorization: `Bearer ${apiKey}`,
-        },
-        signal,
-      });
-    } catch (error) {
-      throw new ProviderContractError(
-        {
-          kind: signal.aborted ? "aborted" : "network",
-          retryable: !signal.aborted,
-          message: `Failed to reach OpenRouter models endpoint: ${error instanceof Error ? error.message : String(error)}`,
-        },
-        { cause: error },
-      );
-    }
-
-    if (!response.ok) {
-      const body = await response.text().catch(() => "");
-      const { kind, retryable } = classifyHttpStatus(response.status);
-      throw new ProviderContractError({
-        kind,
-        retryable,
-        message: body.trim() || `OpenRouter models request failed with HTTP ${response.status}.`,
-        detail: { status: response.status },
-      });
-    }
-    return response.json();
+    return fetchProviderJson({
+      fetch: ctx.fetch,
+      url: `${parsed.baseUrl}/models`,
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+      },
+      signal,
+      label: "OpenRouter models request",
+    });
   }
 
   return {

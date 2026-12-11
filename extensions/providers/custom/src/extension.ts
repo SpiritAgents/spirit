@@ -6,6 +6,7 @@ import {
   type ProviderInstance,
   type ProviderInstanceContext,
 } from "@spiritagent/provider";
+import { asRecord, readNonEmptyString, stripTrailingSlashes } from "@spiritagent/provider/helpers";
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
 import { createMessagesPreset } from "@spiritagent/provider/presets/messages";
 import { createChatCompletionsPreset } from "@spiritagent/provider/presets/chat-completions";
@@ -49,7 +50,8 @@ export function parseCustomHeadersJson(raw: unknown): Record<string, string> | u
       { cause: error },
     );
   }
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+  const record = asRecord(parsed);
+  if (!record) {
     throw new ProviderContractError({
       kind: "invalid-request",
       retryable: false,
@@ -57,7 +59,7 @@ export function parseCustomHeadersJson(raw: unknown): Record<string, string> | u
     });
   }
   const headers: Record<string, string> = {};
-  for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+  for (const [key, value] of Object.entries(record)) {
     if (typeof value !== "string") {
       throw new ProviderContractError({
         kind: "invalid-request",
@@ -80,7 +82,7 @@ export function readCustomProviderConfig(config: JsonObject): CustomProviderConf
       ? rawProtocol
       : "chat-completions";
 
-  const baseUrl = typeof config.baseUrl === "string" ? config.baseUrl.trim() : "";
+  const baseUrl = readNonEmptyString(config.baseUrl);
   if (!baseUrl) {
     throw new ProviderContractError({
       kind: "invalid-request",
@@ -112,18 +114,15 @@ export function readCustomProviderConfig(config: JsonObject): CustomProviderConf
   const headers = parseCustomHeadersJson(config.headersJson);
   return {
     protocol,
-    baseUrl: baseUrl.replace(/\/+$/u, ""),
+    baseUrl: stripTrailingSlashes(baseUrl),
     ...(headers ? { headers } : {}),
   };
 }
 
 function createCustomInstance(ctx: ProviderInstanceContext): ProviderInstance {
   const parsed = readCustomProviderConfig(ctx.config);
-  const resolveApiKey = async (): Promise<string | undefined> => {
-    const raw = await ctx.credentials.get("apiKey");
-    const trimmed = raw?.trim();
-    return trimmed && trimmed.length > 0 ? trimmed : undefined;
-  };
+  const resolveApiKey = async (): Promise<string | undefined> =>
+    readNonEmptyString(await ctx.credentials.get("apiKey"));
 
   const presetOptions = {
     baseUrl: parsed.baseUrl,

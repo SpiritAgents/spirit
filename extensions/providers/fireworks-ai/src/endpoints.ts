@@ -1,4 +1,5 @@
 import type { JsonObject } from "@spiritagent/provider";
+import { readBaseUrl } from "@spiritagent/provider/helpers";
 
 export const DEFAULT_FIREWORKS_BASE_URL = "https://api.fireworks.ai/inference/v1";
 export const DEFAULT_FIREWORKS_ANTHROPIC_BASE_URL = "https://api.fireworks.ai/inference";
@@ -27,7 +28,5 @@ export function resolveFireworksBaseUrl(config: JsonObject): {
   baseUrl: string;
 } {
   const protocol = normalizeFireworksProtocol(config.protocol);
-  const customBaseUrl = typeof config.baseUrl === "string" ? config.baseUrl.trim() : "";
-  const baseUrl = (customBaseUrl || defaultFireworksBaseUrl(protocol)).replace(/\/+$/u, "");
-  return { protocol, baseUrl };
+  return { protocol, baseUrl: readBaseUrl(config, defaultFireworksBaseUrl(protocol)) };
 }

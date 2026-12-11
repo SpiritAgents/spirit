@@ -9,6 +9,11 @@ import {
   type ProviderInstance,
   type ProviderInstanceContext,
 } from "@spiritagent/provider";
+import {
+  readNonEmptyString,
+  requireCredential,
+  stripTrailingSlashes,
+} from "@spiritagent/provider/helpers";
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
 import { createResponsesPreset } from "@spiritagent/provider/presets/responses";
 
@@ -36,17 +41,10 @@ export function readBedrockProviderConfig(config: JsonObject): BedrockProviderCo
   const rawMode = config.authMode;
   const authMode: BedrockAuthMode =
     rawMode === "bearer" || rawMode === "profile" || rawMode === "iam" ? rawMode : "iam";
-  const awsRegion = normalizeAwsRegion(
-    typeof config.awsRegion === "string" ? config.awsRegion : undefined,
-  );
-  const awsProfile =
-    typeof config.awsProfile === "string" && config.awsProfile.trim().length > 0
-      ? config.awsProfile.trim()
-      : undefined;
-  const baseUrl =
-    typeof config.baseUrl === "string" && config.baseUrl.trim().length > 0
-      ? config.baseUrl.trim().replace(/\/+$/u, "")
-      : undefined;
+  const awsRegion = normalizeAwsRegion(readNonEmptyString(config.awsRegion));
+  const awsProfile = readNonEmptyString(config.awsProfile);
+  const rawBaseUrl = readNonEmptyString(config.baseUrl);
+  const baseUrl = rawBaseUrl ? stripTrailingSlashes(rawBaseUrl) : undefined;
 
   return {
     authMode,
@@ -61,14 +59,11 @@ function createBedrockInstance(ctx: ProviderInstanceContext): ProviderInstance {
 
   async function resolveLanguageModel(modelName: string): Promise<LanguageModel> {
     if (parsed.authMode === "bearer") {
-      const bearerToken = (await ctx.credentials.get("bearerToken"))?.trim();
-      if (!bearerToken) {
-        throw new ProviderContractError({
-          kind: "auth",
-          retryable: false,
-          message: "Amazon Bedrock Bearer token is not configured.",
-        });
-      }
+      const bearerToken = await requireCredential(
+        ctx,
+        "bearerToken",
+        "Amazon Bedrock Bearer token is not configured.",
+      );
       const provider = createAmazonBedrock({
         region: parsed.awsRegion,
         apiKey: bearerToken,
@@ -94,8 +89,9 @@ function createBedrockInstance(ctx: ProviderInstanceContext): ProviderInstance {
       ctx.credentials.get("secretAccessKey"),
       ctx.credentials.get("sessionToken"),
     ]);
-    const trimmedKey = accessKeyId?.trim();
-    const trimmedSecret = secretAccessKey?.trim();
+    const trimmedKey = readNonEmptyString(accessKeyId);
+    const trimmedSecret = readNonEmptyString(secretAccessKey);
+    const trimmedSession = readNonEmptyString(sessionToken);
     if (!trimmedKey || !trimmedSecret) {
       throw new ProviderContractError({
         kind: "auth",
@@ -107,7 +103,7 @@ function createBedrockInstance(ctx: ProviderInstanceContext): ProviderInstance {
       region: parsed.awsRegion,
       accessKeyId: trimmedKey,
       secretAccessKey: trimmedSecret,
-      ...(sessionToken?.trim() ? { sessionToken: sessionToken.trim() } : {}),
+      ...(trimmedSession ? { sessionToken: trimmedSession } : {}),
       ...(parsed.baseUrl ? { baseURL: parsed.baseUrl } : {}),
       fetch: ctx.fetch,
     });
@@ -194,14 +190,11 @@ function createBedrockInstance(ctx: ProviderInstanceContext): ProviderInstance {
     },
     async testConnection(signal: AbortSignal): Promise<void> {
       if (parsed.authMode === "bearer") {
-        const token = (await ctx.credentials.get("bearerToken"))?.trim();
-        if (!token) {
-          throw new ProviderContractError({
-            kind: "auth",
-            retryable: false,
-            message: "Amazon Bedrock Bearer token is not configured.",
-          });
-        }
+        await requireCredential(
+          ctx,
+          "bearerToken",
+          "Amazon Bedrock Bearer token is not configured.",
+        );
         return;
       }
       await listCatalog(signal);
