@@ -1,22 +1,41 @@
 import { useEffect, useState } from "react";
+import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
-import type { LinearAuthorizationState } from "../extension.js";
-import { bridge, createPageI18n, subscribePageContext } from "./page-runtime.js";
+import i18next from "i18next";
+import {
+  createPageI18n,
+  getSpiritViewBridge,
+  subscribePageContext,
+  type OAuthAuthorizationState,
+} from "@spiritagent/extension-toolkit/desktop-ui";
+import { cjkSpacingPlugin, FALLBACK_LANGUAGE } from "@spiritagent/i18n";
+import { resources } from "../locales.js";
 import { LinearAuthorizationView } from "./components/linear-authorization-view.js";
 import "./style.css";
 
 async function start() {
-  const view = bridge.view;
+  const view = getSpiritViewBridge();
   const initial = await view.ready();
-  const i18n = await createPageI18n(initial.locale);
+  const i18n = await createPageI18n({
+    instance: i18next.createInstance(),
+    resources,
+    locale: initial.locale,
+    fallbackLocale: FALLBACK_LANGUAGE,
+    plugins: [cjkSpacingPlugin],
+  });
   function App() {
-    const [state, setState] = useState(initial.params as LinearAuthorizationState);
+    const [state, setState] = useState(initial.params as OAuthAuthorizationState);
     useEffect(
       () =>
-        subscribePageContext(view, i18n, (context) => {
-          setState(context.params as LinearAuthorizationState);
-        }),
+        subscribePageContext(
+          view,
+          i18n,
+          (context) => {
+            setState(context.params as OAuthAuthorizationState);
+          },
+          { flush: flushSync },
+        ),
       [],
     );
     useEffect(() => view.mounted(), []);
