@@ -2,8 +2,8 @@ import type {
   ConversationMessageSnapshot,
   MessageAuxSnapshot,
   ToolBlockSnapshot,
-} from "../types.js";
-import { spreadChipNavigateMeta } from "../lib/composer-chip-navigate-meta.js";
+} from "@spiritagent/api/types";
+import { spreadChipNavigateMeta } from "@spiritagent/api/lib/composer-chip-navigate-meta";
 import {
   DesktopMessageTimeline,
   type DesktopTimelineRowKind,

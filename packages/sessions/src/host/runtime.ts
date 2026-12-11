@@ -4,8 +4,6 @@ import { resolveTranscriptSessionDir } from "../transcript.js";
 import { spiritDataDir } from "./storage.js";
 import type { DesktopToolExecutor } from "./tool-executor.js";
 
-export type { RemoteDesktopRuntime as DesktopHostRuntime } from "./remote-runtime.js";
-
 export function buildDesktopRuntimeBasicInfo(
   workspaceRoot: string,
   toolExecutor: DesktopToolExecutor,

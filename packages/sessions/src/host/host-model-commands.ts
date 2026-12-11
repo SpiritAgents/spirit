@@ -8,11 +8,13 @@ import {
   type ProviderEntry,
 } from "@spiritagent/config";
 import { normalizeEffortToken } from "@spiritagent/provider";
-import { resolveDesktopAgentMode } from "@spiritagent/ui/composer/agent-mode";
-
-import i18n from "../lib/i18n-host.js";
-import { parseTranslucencyPreference } from "../lib/translucency.js";
-import type { DesktopSnapshot, DesktopWorkspaceBinding, UpdateConfigRequest } from "../types.js";
+import i18n from "@spiritagent/i18n/host";
+import { parseTranslucencyPreference } from "@spiritagent/api/lib/translucency";
+import type {
+  DesktopSnapshot,
+  DesktopWorkspaceBinding,
+  UpdateConfigRequest,
+} from "@spiritagent/api/types";
 import {
   modelSupportsImageGeneration,
   modelSupportsLanguageModel,
@@ -97,7 +99,7 @@ export async function updateConfigCommand(
     const prevActiveModel = state.config.activeModel;
     const prevImageGenerationModel = state.config.imageGenerationModel;
     const prevVideoGenerationModel = state.config.videoGenerationModel;
-    const prevAgentMode = resolveDesktopAgentMode(state.config);
+    const prevAgentMode = state.config.agentMode ?? "agent";
     const prevLspEnabled = state.config.agents.lsp.enabled;
     const prevWebFetchEnabled = state.config.agents.webFetch.enabled;
     const prevActiveModelProfile = resolveModelProfile(state.config, state.config.activeModel);
@@ -275,8 +277,6 @@ export async function updateConfigCommand(
     }
     if (request.agentMode !== undefined) {
       state.config.agentMode = request.agentMode;
-    } else if (request.planMode !== undefined) {
-      state.config.agentMode = request.planMode ? "plan" : "agent";
     }
     if (request.webHost !== undefined) {
       const current = state.config.webHost;
@@ -355,7 +355,7 @@ export async function updateConfigCommand(
       await saveApiKeyForProvider(activeEntry.provider.id, request.apiKey);
     }
 
-    const agentModeNow = resolveDesktopAgentMode(state.config);
+    const agentModeNow = state.config.agentMode ?? "agent";
     const lspEnabledChanged = state.config.agents.lsp.enabled !== prevLspEnabled;
     const webToolExposureChanged = state.config.agents.webFetch.enabled !== prevWebFetchEnabled;
     const modelChanged = !modelRefsEqual(state.config.activeModel, prevActiveModel);

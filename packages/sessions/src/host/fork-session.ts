@@ -1,6 +1,6 @@
 import type { ChatArchive, LlmMessage } from "@spiritagent/agent-core";
 
-import type { ConversationMessageSnapshot } from "../types.js";
+import type { ConversationMessageSnapshot } from "@spiritagent/api/types";
 import {
   buildArchiveAssistantAuxFromConversation,
   buildArchiveMessagesFromConversation,

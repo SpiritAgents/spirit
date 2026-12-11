@@ -2,10 +2,13 @@ import { resolveEffectivePaneActiveModel } from "./active-model-sync.js";
 
 import type { SessionEndHookInput, SessionStartHookInput } from "@spiritagent/agent-core";
 
-import { resolveDesktopAgentMode } from "@spiritagent/ui/composer/agent-mode";
-import i18n from "../lib/i18n-host.js";
-import type { ConversationMessageSnapshot, DesktopGitSnapshot, DesktopSnapshot } from "../types.js";
-import type { DesktopHostRuntime } from "./runtime.js";
+import i18n from "@spiritagent/i18n/host";
+import type {
+  ConversationMessageSnapshot,
+  DesktopGitSnapshot,
+  DesktopSnapshot,
+} from "@spiritagent/api/types";
+import type { RemoteDesktopRuntime } from "./remote-runtime.js";
 import type { SessionBundle } from "./session-bundle.js";
 import type { SessionRegistry } from "./session-registry.js";
 import type { DesktopConfigFile, DesktopWorkspaceBinding } from "./storage.js";
@@ -43,7 +46,7 @@ export interface SessionActivationContext {
   requireState(): ActivationState;
   isInitialized(): boolean;
   currentWorkspaceRoot(): string | undefined;
-  currentRuntime(): DesktopHostRuntime | undefined;
+  currentRuntime(): RemoteDesktopRuntime | undefined;
   sessionRegistry(): SessionRegistry;
   persistSessionBundle(bundle: SessionBundle): Promise<void>;
   /** Prepares a new empty session for use: tool executor and todo snapshot. */
@@ -240,7 +243,7 @@ async function registerSessionBundleForOpen(
 export async function openSessionBackgroundCommand(
   ctx: SessionActivationContext,
   sessionId: string,
-  options?: { clientHost?: import("../types.js").DesktopClientHost },
+  options?: { clientHost?: import("@spiritagent/api/types").DesktopClientHost },
 ): Promise<DesktopSnapshot> {
   return ctx.runSerialized(async () => {
     const bundle = await registerSessionBundleForOpen(ctx, sessionId);
@@ -256,7 +259,7 @@ export async function openSessionBackgroundCommand(
 /** Create a new empty session for remote web without changing host foreground activation. */
 export async function resetSessionBackgroundCommand(
   ctx: SessionActivationContext,
-  options?: { clientHost?: import("../types.js").DesktopClientHost },
+  options?: { clientHost?: import("@spiritagent/api/types").DesktopClientHost },
 ): Promise<DesktopSnapshot> {
   return ctx.runSerialized(async () => {
     await ctx.ensureInitialized(undefined, { fastPath: true });
@@ -283,7 +286,7 @@ export function runtimeActivationSignature(
     imageModel: state.config.imageGenerationModel ?? "",
     apiBase: currentApiBase(state.config),
     workspaceRoot: bundle.workspaceRoot || state.workspaceRoot,
-    agentMode: resolveDesktopAgentMode(state.config),
+    agentMode: state.config.agentMode ?? "agent",
     approvalLevel: bundle.approvalLevel,
     loopEnabled: bundle.loopEnabled,
   });

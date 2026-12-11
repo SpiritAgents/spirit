@@ -1,4 +1,4 @@
-import type { GitChipAction } from "../types.js";
+import type { GitChipAction } from "@spiritagent/api/types";
 
 export const GIT_CHIP_PROMPT_COMMIT = `## Goal
 

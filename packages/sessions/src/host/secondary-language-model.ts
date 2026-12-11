@@ -1,4 +1,4 @@
-import type { ModelRef } from "../types.js";
+import type { ModelRef } from "@spiritagent/api/types";
 import type { DesktopConfigFile } from "./storage.js";
 import {
   flattenProviders,

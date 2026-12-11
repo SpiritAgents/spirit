@@ -5,7 +5,7 @@ import {
   type ProviderEntry,
 } from "@spiritagent/config";
 
-import type { ModelProfileSnapshot } from "../types.js";
+import type { ModelProfileSnapshot } from "@spiritagent/api/types";
 import type { DesktopConfigFile } from "./storage.js";
 
 export type ResolvedModelProfile = ModelProfileSnapshot;

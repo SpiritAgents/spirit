@@ -19,13 +19,13 @@ import type {
   ProviderVideoGenerationResult,
 } from "@spiritagent/provider";
 
-import i18n from "../lib/i18n-host.js";
+import i18n from "@spiritagent/i18n/host";
 import {
   resolveComposerDirectMediaTool,
   type DirectMediaTool,
 } from "../lib/composer-direct-media.js";
 
-import type { DesktopToolRequest } from "./contracts.js";
+import type { DesktopToolRequest } from "@spiritagent/api/commands";
 import { deriveSessionTitleFallbackSeed } from "../session-title.js";
 import { DRAFT_SESSION_DISPLAY_NAME, type SessionBundle } from "./session-bundle.js";
 import { updateDaemonSession } from "./daemon-sessions.js";
@@ -34,7 +34,7 @@ import { isWorktreeBootstrapInFlight } from "./worktree-bootstrap-card.js";
 import { syncRuntimeHistoryFromBundleArchive } from "./conversation-continuation.js";
 import type { SessionTurnOrchestratorContext } from "./session-turn-orchestrator.js";
 import { spiritDataDir, type DesktopConfigFile } from "./storage.js";
-import type { ModelRef } from "../types.js";
+import type { ModelRef } from "@spiritagent/api/types";
 import { flattenProviders, resolveModelProfile } from "./model-config-access.js";
 
 export interface DirectMediaTurnInput {

@@ -2,7 +2,7 @@ import path from "node:path";
 
 import type { StoredSessionKind } from "@spiritagent/api/stored-sessions";
 
-import type { ConversationMessageSnapshot } from "../types.js";
+import type { ConversationMessageSnapshot } from "@spiritagent/api/types";
 import type { DesktopTimelineTurnSnapshot, DesktopMessageTimeline } from "./message-timeline.js";
 import {
   createEmptySessionBundle,

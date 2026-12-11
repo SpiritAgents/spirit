@@ -1,6 +1,6 @@
 import { modelRefsEqual } from "@spiritagent/config";
 
-import type { ModelRef } from "../types.js";
+import type { ModelRef } from "@spiritagent/api/types";
 import type { DesktopConfigFile } from "./storage.js";
 import { resolvePaneModelRef } from "./model-config-access.js";
 import type { SessionBundle } from "./session-bundle.js";

@@ -1,4 +1,4 @@
-import type { PendingAssistantAux } from "../types.js";
+import type { PendingAssistantAux } from "@spiritagent/api/types";
 import type { SessionBundle } from "./session-bundle.js";
 import { parsePendingSubagentStatusText } from "./message-ordering.js";
 

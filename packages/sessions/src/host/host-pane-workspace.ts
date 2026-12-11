@@ -1,7 +1,7 @@
 import path from "node:path";
 import { normalizeWorkLocationKind } from "@spiritagent/workspace/git-workspace";
 
-import i18n from "../lib/i18n-host.js";
+import i18n from "@spiritagent/i18n/host";
 import type {
   DesktopGitSnapshot,
   DesktopSnapshot,
@@ -9,8 +9,12 @@ import type {
   SetPaneWorkLocationRequest,
   CheckoutPaneGitBranchRequest,
   SwitchPaneWorkspaceRequest,
-} from "../types.js";
-import { applyGitRevision, checkoutWorkspaceGitBranch, readWorkspaceGitSnapshot } from "./git.js";
+} from "@spiritagent/api/types";
+import {
+  applyGitRevision,
+  checkoutWorkspaceGitBranch,
+  readWorkspaceGitSnapshot,
+} from "@spiritagent/workspace/git";
 import type { SessionBundle } from "./session-bundle.js";
 import type { SessionSplitHostContext } from "./session-split.js";
 import { isNoWorkspaceSessionRoot, sameWorkspaceRoot } from "./service-utils.js";
@@ -79,7 +83,7 @@ export async function ensureVisiblePaneScopedGitSnapshots(
 export async function prefetchScopedGitBeforeGlobalWorkspaceChange(
   ctx: Pick<PaneWorkspaceHostContext, "sessionRegistry" | "requireState" | "visiblePaneSessionIds">,
   nextWorkspaceRoot: string,
-  nextWorkspaceBinding: import("../types.js").DesktopWorkspaceBinding,
+  nextWorkspaceBinding: import("@spiritagent/api/types").DesktopWorkspaceBinding,
 ): Promise<void> {
   const state = ctx.requireState();
   const registry = ctx.sessionRegistry();
@@ -208,15 +212,15 @@ export function resolvePaneWorkspaceProjection(input: {
   bundle: SessionBundle;
   state: {
     workspaceRoot: string;
-    workspaceBinding: import("../types.js").DesktopWorkspaceBinding;
-    git: import("../types.js").DesktopGitSnapshot;
+    workspaceBinding: import("@spiritagent/api/types").DesktopWorkspaceBinding;
+    git: import("@spiritagent/api/types").DesktopGitSnapshot;
   };
   isForegroundActive: boolean;
 }):
   | {
       workspaceRoot: string;
-      workspaceBinding: import("../types.js").DesktopWorkspaceBinding;
-      git: import("../types.js").DesktopGitSnapshot;
+      workspaceBinding: import("@spiritagent/api/types").DesktopWorkspaceBinding;
+      git: import("@spiritagent/api/types").DesktopGitSnapshot;
     }
   | undefined {
   if (input.isForegroundActive) {
@@ -234,7 +238,7 @@ export function resolvePaneWorkspaceProjection(input: {
       ? input.state.git
       : undefined);
 
-  const git: import("../types.js").DesktopGitSnapshot = baseGit
+  const git: import("@spiritagent/api/types").DesktopGitSnapshot = baseGit
     ? {
         ...baseGit,
         workLocation: input.bundle.workLocation,

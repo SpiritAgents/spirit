@@ -3,9 +3,9 @@ import type {
   ConversationMessageSnapshot,
   MessageAuxSnapshot,
   ToolBlockSnapshot,
-} from "../types.js";
-import type { ComposerChipNavigateMeta } from "../lib/composer-chip-navigate-meta.js";
-import { spreadChipNavigateMeta } from "../lib/composer-chip-navigate-meta.js";
+} from "@spiritagent/api/types";
+import type { ComposerChipNavigateMeta } from "@spiritagent/api/lib/composer-chip-navigate-meta";
+import { spreadChipNavigateMeta } from "@spiritagent/api/lib/composer-chip-navigate-meta";
 import { formatTurnErrorRetryProgress } from "../lib/conversation-turn-error-ui.js";
 import {
   messageOrderDebugLevel,
@@ -1994,7 +1994,7 @@ export class DesktopMessageTimeline {
   }
 }
 
-export function isStableTimelineToolCallId(toolCallId: string): boolean {
+function isStableTimelineToolCallId(toolCallId: string): boolean {
   return !toolCallId.startsWith("pending:") && !toolCallId.startsWith("tool:");
 }
 

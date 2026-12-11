@@ -10,10 +10,10 @@ import type {
   ModelRef,
   PaneSessionSlice,
   PendingAssistantAux,
-} from "../types.js";
+} from "@spiritagent/api/types";
 import { mapPendingAuxState, mapPendingToolApproval } from "./snapshot-mappers.js";
 import { mapPendingQuestions } from "./service-utils.js";
-import type { DesktopToolRequest } from "./contracts.js";
+import type { DesktopToolRequest } from "@spiritagent/api/commands";
 
 export function buildPaneSessionSlice(input: {
   bundle: SessionBundle;
@@ -30,7 +30,7 @@ export function buildPaneSessionSlice(input: {
   };
   pendingQuestions?: import("@spiritagent/agent-core").RuntimePendingQuestions<DesktopToolRequest>;
   pendingImagePaths?: string[];
-  pendingMcpResources?: import("../types.js").PendingMcpResource[];
+  pendingMcpResources?: import("@spiritagent/api/types").PendingMcpResource[];
   pendingUserTurn?: string;
   paneWorkspace?: {
     workspaceRoot: string;

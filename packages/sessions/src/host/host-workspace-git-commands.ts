@@ -13,7 +13,7 @@ import {
 } from "@spiritagent/tools/ripgrep-search";
 import { type WorkLocationKind } from "@spiritagent/api/work-location";
 
-import i18n from "../lib/i18n-host.js";
+import i18n from "@spiritagent/i18n/host";
 import type {
   CheckoutGitBranchRequest,
   CommitChangesRequest,
@@ -37,7 +37,7 @@ import type {
   WriteWorkspaceTextFileRequest,
   WorkspaceContentSearchRequest,
   WorkspaceContentSearchResult,
-} from "../types.js";
+} from "@spiritagent/api/types";
 import {
   applyGitRevision,
   checkoutWorkspaceGitBranch,
@@ -47,7 +47,7 @@ import {
   readWorkspaceGitHistory,
   readWorkspaceGitCommitMessage,
   readWorkspaceGitWorkingTree,
-} from "./git.js";
+} from "@spiritagent/workspace/git";
 import {
   ephemeralSessionsToListItems,
   sessionListActivityFromBundle,
@@ -58,7 +58,7 @@ import {
   listWorkspaceExplorerChildren as listWorkspaceExplorerChildrenFromDisk,
   readWorkspaceTextFile as readWorkspaceTextFileFromDisk,
   writeWorkspaceTextFile as writeWorkspaceTextFileToDisk,
-} from "./workspace-files.js";
+} from "@spiritagent/workspace/workspace-files";
 import {
   createWorkspaceEntry as createWorkspaceEntryOnDisk,
   forceDeleteWorkspaceEntry as forceDeleteWorkspaceEntryOnDisk,
@@ -68,7 +68,7 @@ import {
   revealWorkspaceEntry as revealWorkspaceEntryOnDisk,
   trashWorkspaceEntry as trashWorkspaceEntryOnDisk,
   type WorkspaceEntryKind,
-} from "./workspace-file-operations.js";
+} from "@spiritagent/workspace/workspace-file-operations";
 import {
   mergeRecentWorkspaceRoots,
   removeRecentWorkspaceRoot,
@@ -403,7 +403,7 @@ export async function getWorkspaceFileReferenceIndexCommand(
 export async function readWorkspaceTextFileCommand(
   ctx: HostWorkspaceGitCommandContext,
   relativePath: string,
-  options?: import("../types.js").ReadWorkspaceTextFileOptions,
+  options?: import("@spiritagent/api/types").ReadWorkspaceTextFileOptions,
 ): Promise<WorkspaceReadTextFileResult> {
   await ctx.ensureInitialized(undefined, { fastPath: true });
   const state = ctx.requireState();
@@ -527,7 +527,7 @@ export async function readHostTextFileCommand(
   absolutePath: string,
 ): Promise<WorkspaceReadTextFileResult> {
   await ctx.ensureInitialized(undefined, { fastPath: true });
-  const { readHostTextFile } = await import("./host-text-file.js");
+  const { readHostTextFile } = await import("@spiritagent/workspace/host-text-file");
   return readHostTextFile(absolutePath, hostTextFileAccessOptionsForContext(ctx));
 }
 
@@ -537,7 +537,7 @@ export async function writeHostTextFileCommand(
 ): Promise<void> {
   return ctx.runSerialized(async () => {
     await ctx.ensureInitialized();
-    const { writeHostTextFile } = await import("./host-text-file.js");
+    const { writeHostTextFile } = await import("@spiritagent/workspace/host-text-file");
     await writeHostTextFile(
       request.absolutePath,
       request.text,
@@ -551,7 +551,7 @@ export async function statHostTextFileCommand(
   absolutePath: string,
 ): Promise<HostTextFileStatResult> {
   await ctx.ensureInitialized(undefined, { fastPath: true });
-  const { statHostTextFile } = await import("./host-text-file.js");
+  const { statHostTextFile } = await import("@spiritagent/workspace/host-text-file");
   return statHostTextFile(absolutePath, hostTextFileAccessOptionsForContext(ctx));
 }
 

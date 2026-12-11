@@ -1,9 +1,9 @@
 import type { PendingWorkspaceFile } from "@spiritagent/agent-core";
 import type { SubagentSessionStatus } from "@spiritagent/agent-core";
 
-import i18n from "../lib/i18n-host.js";
+import i18n from "@spiritagent/i18n/host";
 import { phaseToVerbContext } from "../lib/tool-verb-context.js";
-import type { ToolBlockSnapshot } from "../types.js";
+import type { ToolBlockSnapshot } from "@spiritagent/api/types";
 import type { DesktopMessageTimeline } from "./message-timeline.js";
 
 export const WORKTREE_BOOTSTRAP_TOOL_NAME = "worktree_bootstrap";

@@ -9,7 +9,7 @@ import type {
   DeleteHookEntryRequest,
   DesktopHookListItem,
   SaveHookEntryRequest,
-} from "../types.js";
+} from "@spiritagent/api/types";
 import { spiritDataDir } from "./storage.js";
 
 function hookCrudContext(workspaceRoot: string, workspaceBinding: "project" | "none") {

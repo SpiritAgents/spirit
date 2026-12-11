@@ -24,6 +24,7 @@ import {
   parseBuiltInLazyToolCallArguments,
   parseLazyToolGatewayArguments,
   type LazyToolGatewayToolRequest,
+  type LspDiagnosticsToolRequest,
   type BuiltInLazyToolIndexEntry,
   type McpToolRequest,
   type PermissionMemoryTarget,
@@ -31,8 +32,8 @@ import {
   type ToolApprovalRequest,
   type ToolExecutionOutput,
   ToolRequestExecutionMetadata,
-  isLspDiagnosticsToolRequest,
   executeGetDiagnostics,
+  GET_DIAGNOSTICS_TOOL_NAME,
 } from "@spiritagent/agent-core";
 import { LspService, appendLspDiagnosticsAfterWriteIfNeeded } from "@spiritagent/lsp";
 import {
@@ -65,10 +66,77 @@ import { type ApprovalLevel } from "@spiritagent/api/approval-level";
 import { NodeHostToolService, createNoopMcpAdapter } from "@spiritagent/tools";
 import { createHostMcpService } from "@spiritagent/mcp/mcp-config-source";
 
-import type { AskQuestionsQuestionSpec } from "../types.js";
+import type { AskQuestionsQuestionSpec } from "@spiritagent/api/types";
 import { spiritDataDir } from "./storage.js";
-import type { DesktopAgentMode } from "@spiritagent/ui/composer";
-import type { DesktopToolRequest } from "./contracts.js";
+import type { DesktopAgentMode } from "@spiritagent/api/composer";
+import type { DesktopToolRequest } from "@spiritagent/api/commands";
+
+export type FetchMcpResourceToolRequest = Parameters<
+  McpService["executeFetchMcpResourceToolRequest"]
+>[0];
+
+export type DesktopExecutableToolRequest =
+  | DesktopToolRequest
+  | FetchMcpResourceToolRequest
+  | LazyToolGatewayToolRequest
+  | McpToolRequest
+  | LspDiagnosticsToolRequest;
+
+export function isFetchMcpResourceRequest(
+  request: DesktopExecutableToolRequest,
+): request is FetchMcpResourceToolRequest {
+  return (
+    typeof request === "object" &&
+    request !== null &&
+    "kind" in request &&
+    request.kind === "fetchMcpResource" &&
+    typeof request.server === "string" &&
+    typeof request.uri === "string"
+  );
+}
+
+export function isLazyToolGatewayRequest(
+  request: DesktopExecutableToolRequest,
+): request is LazyToolGatewayToolRequest {
+  return (
+    typeof request === "object" &&
+    request !== null &&
+    "kind" in request &&
+    request.kind === "lazyToolGateway" &&
+    typeof request.name === "string" &&
+    typeof request.argumentsJson === "string"
+  );
+}
+
+export function isMcpDirectToolRequest(
+  request: DesktopExecutableToolRequest,
+): request is McpToolRequest {
+  return (
+    typeof request === "object" &&
+    request !== null &&
+    "kind" in request &&
+    request.kind === "mcpTool" &&
+    typeof request.name === "string" &&
+    typeof request.server === "string" &&
+    typeof request.displayName === "string" &&
+    typeof request.toolName === "string" &&
+    "arguments" in request
+  );
+}
+
+export function isLspDiagnosticsRequest(
+  request: DesktopExecutableToolRequest,
+): request is LspDiagnosticsToolRequest {
+  return (
+    typeof request === "object" &&
+    request !== null &&
+    "name" in request &&
+    request.name === GET_DIAGNOSTICS_TOOL_NAME &&
+    "paths" in request &&
+    Array.isArray(request.paths) &&
+    request.paths.some((entry: unknown) => typeof entry === "string" && entry.trim().length > 0)
+  );
+}
 
 type DesktopDreamToolMode = "read-only" | "collector";
 
@@ -189,18 +257,18 @@ export class DesktopToolExecutor {
     throw new Error("The current desktop host does not implement manual tool command parsing.");
   }
 
-  async authorize(request: DesktopToolRequest): Promise<AuthorizationDecision> {
-    if (this.mcp.isFetchMcpResourceToolRequest(request as JsonValue)) {
+  async authorize(request: DesktopExecutableToolRequest): Promise<AuthorizationDecision> {
+    if (isFetchMcpResourceRequest(request)) {
       return { kind: "allowed" };
     }
-    if (this.mcp.isLazyToolGatewayToolRequest(request as JsonValue)) {
-      return this.authorizeLazyToolGateway(request as unknown as LazyToolGatewayToolRequest);
+    if (isLazyToolGatewayRequest(request)) {
+      return this.authorizeLazyToolGateway(request);
     }
-    if (this.mcp.isToolRequest(request as JsonValue)) {
-      await this.mcp.authorizeToolRequest(request as unknown as McpToolRequest);
+    if (isMcpDirectToolRequest(request)) {
+      await this.mcp.authorizeToolRequest(request);
       return { kind: "allowed" };
     }
-    if (isLspDiagnosticsToolRequest(request as JsonValue)) {
+    if (isLspDiagnosticsRequest(request)) {
       return { kind: "allowed" };
     }
     this.assertAllowedDreamToolRequest(request);
@@ -211,17 +279,15 @@ export class DesktopToolExecutor {
    * Only built-in host tools carry approval descriptors; MCP / lazy-gateway / LSP requests have
    * no rich approval form and keep the hook message-only form.
    */
-  async describeApproval(request: DesktopToolRequest): Promise<ToolApprovalRequest | undefined> {
-    if (this.mcp.isFetchMcpResourceToolRequest(request as JsonValue)) {
-      return undefined;
-    }
-    if (this.mcp.isLazyToolGatewayToolRequest(request as JsonValue)) {
-      return undefined;
-    }
-    if (this.mcp.isToolRequest(request as JsonValue)) {
-      return undefined;
-    }
-    if (isLspDiagnosticsToolRequest(request as JsonValue)) {
+  async describeApproval(
+    request: DesktopExecutableToolRequest,
+  ): Promise<ToolApprovalRequest | undefined> {
+    if (
+      isFetchMcpResourceRequest(request) ||
+      isLazyToolGatewayRequest(request) ||
+      isMcpDirectToolRequest(request) ||
+      isLspDiagnosticsRequest(request)
+    ) {
       return undefined;
     }
     return this.tools.describeApproval(request);
@@ -234,44 +300,36 @@ export class DesktopToolExecutor {
     await this.tools.rememberApproval(target, scope);
   }
 
-  async execute(request: DesktopToolRequest): Promise<ToolExecutionOutput> {
-    if (this.mcp.isFetchMcpResourceToolRequest(request as JsonValue)) {
+  async execute(request: DesktopExecutableToolRequest): Promise<ToolExecutionOutput> {
+    if (isFetchMcpResourceRequest(request)) {
       return createToolExecutionTextOutput(
-        await this.mcp.executeFetchMcpResourceToolRequest(
-          request as unknown as {
-            kind: "fetchMcpResource";
-            server: string;
-            uri: string;
-          },
-        ),
+        await this.mcp.executeFetchMcpResourceToolRequest(request),
       );
     }
-    if (this.mcp.isLazyToolGatewayToolRequest(request as JsonValue)) {
+    if (isLazyToolGatewayRequest(request)) {
       return createToolExecutionTextOutput(
         await executeLazyToolGatewayCall(
-          (request as unknown as LazyToolGatewayToolRequest).name,
-          (request as unknown as LazyToolGatewayToolRequest).argumentsJson,
+          request.name,
+          request.argumentsJson,
           this.lazyToolGatewayBackend(),
         ),
       );
     }
-    if (this.mcp.isToolRequest(request as JsonValue)) {
+    if (isMcpDirectToolRequest(request)) {
       return createToolExecutionTextOutput(
         await this.mcp.executeToolRequest(
-          request as unknown as McpToolRequest,
+          request,
           this.mcpUiOpener ? { uiOpener: this.mcpUiOpener } : undefined,
         ),
       );
     }
-
-    const jsonRequest = request as JsonValue;
-    if (isLspDiagnosticsToolRequest(jsonRequest)) {
+    if (isLspDiagnosticsRequest(request)) {
       if (!this.lsp?.enabled) {
         throw new Error(
           "get_diagnostics is not available because no language server is installed for this workspace",
         );
       }
-      const result = await executeGetDiagnostics(this.lsp, jsonRequest.paths);
+      const result = await executeGetDiagnostics(this.lsp, request.paths);
       return createToolExecutionTextOutput(result);
     }
 
@@ -319,25 +377,33 @@ export class DesktopToolExecutor {
     return this.tools.attachRequestMetadata(request, metadata);
   }
 
-  shouldExecuteInBackground(request: DesktopToolRequest): boolean {
-    const jsonRequest = request as JsonValue;
-    if (this.mcp.isFetchMcpResourceToolRequest(jsonRequest)) {
+  shouldExecuteInBackground(request: DesktopExecutableToolRequest): boolean {
+    if (isFetchMcpResourceRequest(request)) {
       return true;
     }
-    if (this.mcp.isLazyToolGatewayToolRequest(jsonRequest)) {
-      return jsonRequest.name === TOOL_CALL_TOOL_NAME;
+    if (isLazyToolGatewayRequest(request)) {
+      return request.name === TOOL_CALL_TOOL_NAME;
     }
-    if (this.mcp.isToolRequest(jsonRequest)) {
+    if (isMcpDirectToolRequest(request)) {
       return true;
+    }
+    if (isLspDiagnosticsRequest(request)) {
+      return false;
     }
 
     return this.tools.shouldExecuteInBackground?.(request) ?? false;
   }
 
-  backgroundStatusText(request: DesktopToolRequest): string | undefined {
-    const jsonRequest = request as JsonValue;
-    if (this.mcp.isToolRequest(jsonRequest)) {
-      return this.mcp.backgroundStatusText(request as unknown as McpToolRequest);
+  backgroundStatusText(request: DesktopExecutableToolRequest): string | undefined {
+    if (isMcpDirectToolRequest(request)) {
+      return this.mcp.backgroundStatusText(request);
+    }
+    if (
+      isFetchMcpResourceRequest(request) ||
+      isLazyToolGatewayRequest(request) ||
+      isLspDiagnosticsRequest(request)
+    ) {
+      return undefined;
     }
 
     return this.tools.backgroundStatusText?.(request);

@@ -24,7 +24,7 @@ import {
   type TaskShellDefinition,
 } from "@spiritagent/tasks/runtime";
 
-import type { DesktopResolveTaskForRunResult, DesktopTaskMenuItem } from "../types.js";
+import type { DesktopResolveTaskForRunResult, DesktopTaskMenuItem } from "@spiritagent/api/types";
 import { spiritDataDir } from "./storage.js";
 
 export interface TasksCommandContext {

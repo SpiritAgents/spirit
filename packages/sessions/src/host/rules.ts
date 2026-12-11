@@ -5,8 +5,12 @@ import path from "node:path";
 import { discoverRuleEntries, type InstructionDiscoveryContext } from "@spiritagent/instructions";
 import { resolveInstructionPaths } from "@spiritagent/instructions/storage";
 
-import i18n from "../lib/i18n-host.js";
-import type { CreateRuleRequest, DeleteRuleRequest, DesktopSkillRootKind } from "../types.js";
+import i18n from "@spiritagent/i18n/host";
+import type {
+  CreateRuleRequest,
+  DeleteRuleRequest,
+  DesktopSkillRootKind,
+} from "@spiritagent/api/types";
 import { desktopInstructionPaths, parseSkillRootKind } from "./skills.js";
 import { spiritDataDir } from "./storage.js";
 

@@ -7,7 +7,7 @@ import type {
   DesktopWorkspaceExtensionToolTab,
   DesktopWorkspaceToolTab,
   DesktopWorkspaceToolsSnapshot,
-} from "../types.js";
+} from "@spiritagent/api/types";
 import {
   createInitialWorkspaceToolsState,
   createExtensionWorkspaceToolTab,

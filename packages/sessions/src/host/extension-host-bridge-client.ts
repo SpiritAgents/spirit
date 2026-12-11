@@ -5,7 +5,7 @@ import type {
   DesktopExtensionTabChromePatch,
   DesktopExtensionTabOpenRequest,
   DesktopExtensionWebViewCaptureRect,
-} from "../types.js";
+} from "@spiritagent/api/types";
 import type {
   DesktopExtensionHostAdapter,
   DesktopExtensionMessageBoxRequest,

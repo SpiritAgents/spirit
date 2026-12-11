@@ -6,9 +6,9 @@ import path from "node:path";
 import type { PendingWorkspaceFile } from "@spiritagent/agent-core";
 import { cloneActiveSkills } from "./runtime.js";
 
-import i18n from "../lib/i18n-host.js";
-import type { ConversationMessageSnapshot, DesktopSnapshot } from "../types.js";
-import { spreadChipNavigateMeta } from "../lib/composer-chip-navigate-meta.js";
+import i18n from "@spiritagent/i18n/host";
+import type { ConversationMessageSnapshot, DesktopSnapshot } from "@spiritagent/api/types";
+import { spreadChipNavigateMeta } from "@spiritagent/api/lib/composer-chip-navigate-meta";
 import { normalizeTimelineSnapshotForPersistence } from "./chat-schema.js";
 import { markSessionStarted, type SessionBundle } from "./session-bundle.js";
 import {

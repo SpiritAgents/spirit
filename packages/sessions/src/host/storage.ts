@@ -9,8 +9,8 @@ import {
   DEFAULT_TRANSLUCENCY,
   parseTranslucencyPreference,
   type TranslucencyPreference,
-} from "../lib/translucency.js";
-import { setKeyringPassword } from "./keyring-secret.js";
+} from "@spiritagent/api/lib/translucency";
+import { setKeyringPassword } from "@spiritagent/config/keyring-secret";
 import { configureLlmClientVersion } from "@spiritagent/agent-core";
 import { createConfigStore } from "@spiritagent/config";
 import {
@@ -46,12 +46,9 @@ import {
   resolveSpiritDataDir,
 } from "@spiritagent/config/data-paths";
 
-import {
-  resolveDesktopAgentMode,
-  type DesktopAgentMode,
-} from "@spiritagent/ui/composer/agent-mode";
+import { resolveDesktopAgentMode, type DesktopAgentMode } from "@spiritagent/api/composer";
 
-import type { DesktopModelCapability } from "../types.js";
+import type { DesktopModelCapability } from "@spiritagent/api/types";
 
 export const DEFAULT_DESKTOP_WEB_HOST = "127.0.0.1";
 export const DEFAULT_DESKTOP_WEB_PORT = 7788;
@@ -106,8 +103,6 @@ export interface DesktopConfigFile {
   /** Whether first-run onboarding (OOBE) has completed; treated as incomplete by default. */
   onboardingCompleted?: boolean;
   agentMode?: DesktopAgentMode;
-  /** @deprecated use agentMode. */
-  planMode?: boolean;
   webHost: DesktopWebHostConfigFile;
   dreams: DesktopDreamConfigFile;
   agents: DesktopAgentsConfigFile;
@@ -389,7 +384,7 @@ function normalizeConfig(raw: Partial<DesktopConfigFile>): DesktopConfigFile {
     systemNotifications: raw.systemNotifications !== false,
     trayIcon: raw.trayIcon !== false,
     onboardingCompleted: raw.onboardingCompleted === true,
-    agentMode: resolveDesktopAgentMode({ agentMode: raw.agentMode, planMode: raw.planMode }),
+    agentMode: resolveDesktopAgentMode({ agentMode: raw.agentMode }),
     webHost: normalizeWebHostConfig(raw.webHost),
     dreams,
     agents: normalizeAgentsConfig(raw.agents),

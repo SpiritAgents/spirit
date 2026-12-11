@@ -5,7 +5,7 @@ import type {
   FocusPaneSessionRequest,
   SyncSplitPaneSessionsRequest,
   SetVisiblePaneSessionsRequest,
-} from "../types.js";
+} from "@spiritagent/api/types";
 import {
   ensureStoredSessionBundleRegistered,
   finishSessionActivationCommand,

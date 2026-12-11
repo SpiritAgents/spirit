@@ -1,4 +1,4 @@
-import type { PendingAssistantAux } from "../types.js";
+import type { PendingAssistantAux } from "@spiritagent/api/types";
 
 /** Parent wrap-up after subagent — normal assistant body, not runtime status.
  * The CJK patterns intentionally match model-generated Chinese wrap-up text; models may

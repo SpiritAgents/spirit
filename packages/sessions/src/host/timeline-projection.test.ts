@@ -1,14 +1,27 @@
 import { describe, expect, it } from "vitest";
 import { createLlmMessageContentFromText } from "@spiritagent/agent-core";
+import type { ConversationMessageSnapshot } from "@spiritagent/api/types";
 
-import {
-  projectConversationMessagesFromSession,
-  projectMessagesToTimelineTurns,
-} from "./timeline-projection.js";
+import { normalizeTimelineSnapshotForPersistence } from "./chat-schema.js";
+import { DesktopMessageTimeline } from "./message-timeline.js";
+import { projectConversationMessagesFromSession } from "./timeline-projection.js";
+
+function persistedTimelineTurns(messages: ConversationMessageSnapshot[]) {
+  let nextMessageId = messages.reduce((max, msg) => Math.max(max, msg.id), 0) + 1;
+  const timeline = DesktopMessageTimeline.fromMessages(messages, {
+    allocateMessageId: () => nextMessageId++,
+    reserveMessageId: (messageId) => {
+      if (messageId >= nextMessageId) {
+        nextMessageId = messageId + 1;
+      }
+    },
+  });
+  return normalizeTimelineSnapshotForPersistence(timeline.snapshot());
+}
 
 describe("timeline-projection", () => {
   it("hydrates stored timeline messages while preserving message ids, tool metadata, and aux", () => {
-    const turns = projectMessagesToTimelineTurns([
+    const turns = persistedTimelineTurns([
       { id: 4, role: "user", content: "Inspect file", pending: false },
       {
         id: 7,
@@ -53,7 +66,7 @@ describe("timeline-projection", () => {
   });
 
   it("replays unacknowledged presentation entries after the stored timeline", () => {
-    const turns = projectMessagesToTimelineTurns([
+    const turns = persistedTimelineTurns([
       { id: 1, role: "user", content: "First", pending: false },
       { id: 2, role: "assistant", content: "Done.", pending: false },
     ]);

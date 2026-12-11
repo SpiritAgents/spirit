@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "vitest";
 
-import type { DesktopWorkspaceExtensionToolTab } from "../types.js";
+import type { DesktopWorkspaceExtensionToolTab } from "@spiritagent/api/types";
 import { WorkspaceToolTabsStore } from "./workspace-tool-tabs-store.js";
 
 async function fixture() {

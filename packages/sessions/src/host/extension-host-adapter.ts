@@ -2,8 +2,8 @@ import type {
   DesktopExtensionTabChromePatch,
   DesktopExtensionTabOpenRequest,
   DesktopWorkspaceExtensionToolTab,
-} from "../types.js";
-import i18n from "../lib/i18n-host.js";
+} from "@spiritagent/api/types";
+import i18n from "@spiritagent/i18n/host";
 import type { DesktopExtensionWebViews } from "./extension-web-view-contracts.js";
 
 export interface DesktopExtensionMessageBoxRequest {

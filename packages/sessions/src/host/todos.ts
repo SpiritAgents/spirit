@@ -1,6 +1,6 @@
 import type { HostTodoRecord } from "@spiritagent/api/tools";
 
-import type { DesktopTodoItem } from "../types.js";
+import type { DesktopTodoItem } from "@spiritagent/api/types";
 
 export function mapHostTodoToDesktopItem(record: HostTodoRecord): DesktopTodoItem {
   return {

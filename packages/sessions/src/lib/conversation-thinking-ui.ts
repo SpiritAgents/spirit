@@ -3,7 +3,7 @@ import {
   isLivePendingReasoningAux,
 } from "./subagent-display.js";
 import { toolCallPhaseShowsShimmer } from "./tool-call-shimmer.js";
-import type { ConversationMessageSnapshot, PendingAssistantAux } from "../types.js";
+import type { ConversationMessageSnapshot, PendingAssistantAux } from "@spiritagent/api/types";
 
 function isStandaloneThinkingMessage(message: ConversationMessageSnapshot | undefined): boolean {
   return Boolean(

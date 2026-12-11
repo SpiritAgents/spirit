@@ -1,11 +1,11 @@
-import type { DesktopSnapshot, SwitchPaneModelRequest } from "../types.js";
+import type { DesktopSnapshot, SwitchPaneModelRequest } from "@spiritagent/api/types";
 import type { SessionBundle } from "./session-bundle.js";
 import type { SessionSplitHostContext } from "./session-split.js";
 import { freezePaneActiveModelIfNeeded } from "./active-model-sync.js";
 import { modelExistsInProvider } from "@spiritagent/config";
 
 export interface PaneModelHostContext extends SessionSplitHostContext {
-  adoptActiveModelForForeground(modelRef: import("../types.js").ModelRef): Promise<void>;
+  adoptActiveModelForForeground(modelRef: import("@spiritagent/api/types").ModelRef): Promise<void>;
   refreshRuntimeForBundle(bundle: SessionBundle): Promise<void>;
   invalidatePaneSessionSliceCache(sessionId: string): void;
   invalidateAllPaneSessionSliceCache(): void;
