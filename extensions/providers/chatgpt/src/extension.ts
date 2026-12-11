@@ -17,6 +17,8 @@ import {
   type JsonValue,
   type ModelCapability,
   type ModelProfile,
+  type ModelServiceTierProfile,
+  type ProviderChatCapability,
   type ProviderImplementation,
   type ProviderInstance,
   type ProviderInstanceContext,
@@ -25,7 +27,6 @@ import {
   type ProviderMessage,
   type ProviderUsage,
 } from "@spiritagent/provider";
-import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
 import { createResponsesPreset } from "@spiritagent/provider/presets/responses";
 
 import {
@@ -42,6 +43,7 @@ export const CHATGPT_PROVIDER_ID = "chatgpt";
 const CHATGPT_NON_RETRYABLE_CODES: ReadonlySet<string> = new Set([
   "subscription_sharing_usage_limit_exceeded",
 ]);
+const RUNTIME_META_PRIME_RETRY_COOLDOWN_MS = 60_000;
 
 function readPositiveInt(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) && value > 0
@@ -79,114 +81,189 @@ function readLowerStringArray(value: unknown): string[] | undefined {
   return items.length > 0 ? items : undefined;
 }
 
-/**
- * Parses the Sign in with ChatGPT `GET /v1/models` catalog payload (`{ models: [...] }`),
- * filtering out items whose `visibility` is explicitly set to anything other than `"list"`,
- * preserving server ordering, and enriching with Spirit model knowledge. Falls back to standard
- * OpenAI `{ data: [{ id }] }` payloads.
- */
-export function parseChatGptCatalogPayload(payload: unknown): ModelProfile[] {
+interface ChatGptModelRuntimeMeta {
+  supportsReasoningSummaries: boolean;
+  supportsSearchTool: boolean;
+}
+
+function readTrimmedString(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
+}
+
+function readServiceTiers(value: unknown): ModelServiceTierProfile[] | undefined {
+  if (!Array.isArray(value)) {
+    return undefined;
+  }
+  const seen = new Set<string>();
+  const tiers: ModelServiceTierProfile[] = [];
+  for (const raw of value) {
+    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+      continue;
+    }
+    const item = raw as Record<string, unknown>;
+    const id = readTrimmedString(item.id);
+    if (!id || seen.has(id)) {
+      continue;
+    }
+    seen.add(id);
+    const displayName = readTrimmedString(item.name);
+    const description = readTrimmedString(item.description);
+    tiers.push({
+      id,
+      ...(displayName ? { displayName } : {}),
+      ...(description ? { description } : {}),
+    });
+  }
+  return tiers.length > 0 ? tiers : undefined;
+}
+
+function parseChatGptCatalogWithMetadata(payload: unknown): {
+  profiles: ModelProfile[];
+  runtimeMeta: Map<string, ChatGptModelRuntimeMeta>;
+} {
+  const runtimeMeta = new Map<string, ChatGptModelRuntimeMeta>();
   if (typeof payload !== "object" || payload === null) {
-    return [];
+    return { profiles: [], runtimeMeta };
   }
   const record = payload as Record<string, unknown>;
 
   if (!Array.isArray(record.models)) {
     const data = record.data;
     if (!Array.isArray(data)) {
-      return [];
+      return { profiles: [], runtimeMeta };
     }
     const seen = new Set<string>();
     const out: ModelProfile[] = [];
     for (const item of data) {
       if (typeof item !== "object" || item === null) continue;
-      const rawId = (item as { id?: unknown }).id;
-      if (typeof rawId !== "string" || !rawId.trim()) continue;
-      const id = rawId.trim();
-      if (seen.has(id)) continue;
+      const id = readTrimmedString((item as { id?: unknown }).id);
+      if (!id || seen.has(id)) continue;
       seen.add(id);
-      out.push(describeModelFromKnowledge(id) ?? { name: id, capabilities: ["languageModel"] });
+      out.push({ name: id, capabilities: ["languageModel"] });
     }
-    return out;
+    return { profiles: out, runtimeMeta };
   }
 
   const seen = new Set<string>();
-  const profiles: ModelProfile[] = [];
+  const entries: Array<{
+    profile: ModelProfile;
+    priority: number | undefined;
+    order: number;
+  }> = [];
 
-  for (const raw of record.models) {
+  for (const [order, raw] of record.models.entries()) {
     if (typeof raw !== "object" || raw === null) {
       continue;
     }
     const item = raw as Record<string, unknown>;
+    if (item.supported_in_api === false) {
+      continue;
+    }
+    const slug = readTrimmedString(item.slug) ?? readTrimmedString(item.id);
+    if (!slug) {
+      continue;
+    }
+
+    // Record runtime metadata before visibility filtering so previously configured hidden models
+    // still respect upstream reasoning-summary and web-search capability flags.
+    if (!runtimeMeta.has(slug)) {
+      runtimeMeta.set(slug, {
+        supportsReasoningSummaries:
+          item.supports_reasoning_summaries !== false &&
+          item.supports_reasoning_summary_parameter !== false,
+        supportsSearchTool: item.supports_search_tool !== false,
+      });
+    }
+
     const visibility = typeof item.visibility === "string" ? item.visibility.trim() : undefined;
     if (visibility !== undefined && visibility !== "list") {
       continue;
     }
-    const slug =
-      typeof item.slug === "string" && item.slug.trim()
-        ? item.slug.trim()
-        : typeof item.id === "string" && item.id.trim()
-          ? item.id.trim()
-          : undefined;
-    if (!slug || seen.has(slug)) {
+    if (seen.has(slug)) {
       continue;
     }
     seen.add(slug);
 
-    const displayName =
-      typeof item.display_name === "string" && item.display_name.trim()
-        ? item.display_name.trim()
-        : undefined;
-    const description =
-      typeof item.description === "string" && item.description.trim()
-        ? item.description.trim()
-        : undefined;
-    const contextLength =
-      readPositiveInt(item.context_window) ?? readPositiveInt(item.context_length);
-    const outputLimit =
-      readPositiveInt(item.max_output_tokens) ?? readPositiveInt(item.output_limit);
+    const displayName = readTrimmedString(item.display_name);
+    const description = readTrimmedString(item.description);
+    const contextLength = readPositiveInt(item.context_window);
     const inputModalities = readLowerStringArray(item.input_modalities);
     const supportedEfforts = readEfforts(item.supported_reasoning_levels);
-    const defaultEffort = normalizeEffortToken(item.default_reasoning_level);
-
-    const known = describeModelFromKnowledge(slug);
+    const parsedDefaultEffort = normalizeEffortToken(item.default_reasoning_level);
+    const defaultEffort =
+      parsedDefaultEffort &&
+      parsedDefaultEffort !== "default" &&
+      supportedEfforts?.includes(parsedDefaultEffort)
+        ? parsedDefaultEffort
+        : undefined;
+    const applyPatch = readTrimmedString(item.apply_patch_tool_type) !== undefined;
+    const serviceTiers = readServiceTiers(item.service_tiers);
 
     const capabilities: ModelCapability[] = ["languageModel"];
-    if (inputModalities?.includes("image") || known?.capabilities.includes("image")) {
+    if (inputModalities?.includes("image")) {
       capabilities.push("image");
     }
-    if (inputModalities?.includes("audio") || known?.capabilities.includes("audio")) {
+    if (inputModalities?.includes("audio")) {
       capabilities.push("audio");
     }
-    if (inputModalities?.includes("video") || known?.capabilities.includes("video")) {
+    if (inputModalities?.includes("video")) {
       capabilities.push("video");
     }
 
-    const effortValues = supportedEfforts ?? known?.effort?.values;
-    const mergedDefaultEffort =
-      defaultEffort && defaultEffort !== "default" ? defaultEffort : known?.effort?.default;
+    const priority =
+      typeof item.priority === "number" && Number.isFinite(item.priority)
+        ? item.priority
+        : undefined;
 
     const profile: ModelProfile = {
-      ...(known ?? { name: slug, capabilities }),
       name: slug,
       ...(displayName ? { displayName } : {}),
       ...(description ? { description } : {}),
-      capabilities: [...new Set<ModelCapability>(capabilities)],
+      capabilities,
       ...(contextLength !== undefined ? { contextLength } : {}),
-      ...(outputLimit !== undefined ? { outputLimit } : {}),
-      ...(effortValues && effortValues.length > 0
+      ...(supportedEfforts && supportedEfforts.length > 0
         ? {
             effort: {
-              values: effortValues,
-              ...(mergedDefaultEffort ? { default: mergedDefaultEffort } : {}),
+              values: supportedEfforts,
+              ...(defaultEffort ? { default: defaultEffort } : {}),
             },
           }
         : {}),
+      ...(serviceTiers ? { serviceTiers } : {}),
+      ...(applyPatch ? { applyPatch: true } : {}),
     };
-    profiles.push(profile);
+    entries.push({ profile, priority, order });
   }
 
-  return profiles;
+  entries.sort((left, right) => {
+    if (left.priority !== undefined && right.priority !== undefined) {
+      return left.priority !== right.priority
+        ? left.priority - right.priority
+        : left.order - right.order;
+    }
+    if (left.priority !== undefined) {
+      return -1;
+    }
+    if (right.priority !== undefined) {
+      return 1;
+    }
+    return left.order - right.order;
+  });
+
+  return {
+    profiles: entries.map((entry) => entry.profile),
+    runtimeMeta,
+  };
+}
+
+/**
+ * Parses the Sign in with ChatGPT `GET /v1/models` catalog payload (`{ models: [...] }`)
+ * strictly from upstream dynamic metadata without merging static model knowledge.
+ * Filters out non-`"list"` visibility and `supported_in_api: false` entries, sorts by
+ * ascending `priority`, and ignores non-canonical effort tokens (such as `"ultra"`).
+ */
+export function parseChatGptCatalogPayload(payload: unknown): ModelProfile[] {
+  return parseChatGptCatalogWithMetadata(payload).profiles;
 }
 
 function createAuthRetryFetch(
@@ -408,29 +485,55 @@ function createChatGptInstance(ctx: ProviderInstanceContext): ProviderInstance {
   const authRetryFetch = createAuthRetryFetch(ctx.fetch, (rejected) =>
     credentialManager.refreshAfterUnauthorized(rejected),
   );
-  const statelessStreamingFetch = createStatelessStreamingResponsesFetch(authRetryFetch);
 
   const toolClient = createOpenAI({
     baseURL: baseUrl,
     apiKey: "placeholder",
-    fetch: statelessStreamingFetch,
+    fetch: authRetryFetch,
   });
+
+  const modelRuntimeMeta = new Map<string, ChatGptModelRuntimeMeta>();
+  let runtimeMetaPrimed = false;
+  let nextPrimeAttemptAt = 0;
+  let primePromise: Promise<void> | undefined;
 
   const responses = createResponsesPreset(ctx, {
     baseUrl,
     apiKey: () => credentialManager.getAccessToken(),
-    fetch: statelessStreamingFetch,
+    fetch: authRetryFetch,
+    buildFetch: (request, baseFetch) =>
+      createStatelessStreamingResponsesFetch(
+        baseFetch,
+        request.knobs.serviceTier !== undefined
+          ? { serviceTier: request.knobs.serviceTier }
+          : undefined,
+      ),
     storedState: false,
     reasoningSummary: "auto",
     nonRetryableCodes: CHATGPT_NON_RETRYABLE_CODES,
-    buildProviderOptions: () => ({
-      openai: {
+    buildProviderOptions: (request) => {
+      const meta = modelRuntimeMeta.get(request.model.name);
+      const openai: Record<string, unknown> = {
         systemMessageMode: "developer",
+        // Service tiers are injected directly at the fetch boundary so @ai-sdk/openai neither
+        // rejects dynamic tier IDs nor drops tiers on nano/codex model slugs.
         serviceTier: undefined,
-      },
-    }),
+      };
+      if (meta?.supportsReasoningSummaries === false) {
+        // Passing null (not undefined) prevents @ai-sdk/openai from defaulting reasoning.summary to "detailed".
+        openai.reasoningSummary = null;
+      }
+      if (
+        request.purpose === "code-completion" &&
+        request.model.profile?.effort?.values?.includes("none") !== true
+      ) {
+        openai.reasoningEffort = undefined;
+      }
+      return { openai };
+    },
     buildExtraTools: (request): ToolSet | undefined => {
-      if (!webSearchEnabled || request.purpose !== "agent") {
+      const meta = modelRuntimeMeta.get(request.model.name);
+      if (!webSearchEnabled || request.purpose !== "agent" || meta?.supportsSearchTool === false) {
         return undefined;
       }
       return {
@@ -456,25 +559,27 @@ function createChatGptInstance(ctx: ProviderInstanceContext): ProviderInstance {
         const client = createOpenAI({
           baseURL: baseUrl,
           apiKey,
-          fetch: statelessStreamingFetch,
+          fetch: createStatelessStreamingResponsesFetch(
+            authRetryFetch,
+            request.knobs?.serviceTier !== undefined
+              ? { serviceTier: request.knobs.serviceTier }
+              : undefined,
+          ),
         });
         const messages = await buildJsonSchemaMessages(ctx, request);
         const openaiOpts: Record<string, unknown> = {
           store: false,
           systemMessageMode: "developer",
+          // Structured JSON calls never surface reasoning summaries; passing null (not undefined)
+          // prevents @ai-sdk/openai from defaulting reasoning.summary to "detailed".
+          reasoningSummary: null,
         };
         if (request.purpose === "code-completion") {
-          if (
-            request.model.profile === undefined ||
-            request.model.profile.effort?.values?.includes("none") === true
-          ) {
+          if (request.model.profile?.effort?.values?.includes("none") === true) {
             openaiOpts.reasoningEffort = "none";
           }
         } else if (request.knobs?.effort !== undefined) {
           openaiOpts.reasoningEffort = request.knobs.effort;
-        }
-        if (request.knobs?.mode === "standard" || request.knobs?.mode === "pro") {
-          openaiOpts.reasoningMode = request.knobs.mode;
         }
 
         const streamed = streamText({
@@ -538,20 +643,71 @@ function createChatGptInstance(ctx: ProviderInstanceContext): ProviderInstance {
     return response.json();
   }
 
+  async function fetchAndRecordCatalog(signal: AbortSignal): Promise<ModelProfile[]> {
+    const payload = await fetchModelsPayload(signal);
+    const { profiles, runtimeMeta } = parseChatGptCatalogWithMetadata(payload);
+    modelRuntimeMeta.clear();
+    for (const [slug, meta] of runtimeMeta) {
+      modelRuntimeMeta.set(slug, meta);
+    }
+    runtimeMetaPrimed = true;
+    return profiles;
+  }
+
+  async function ensureRuntimeMetaPrimed(signal: AbortSignal): Promise<void> {
+    if (runtimeMetaPrimed || signal.aborted) {
+      return;
+    }
+    if (!primePromise) {
+      if (Date.now() < nextPrimeAttemptAt) {
+        return;
+      }
+      const inFlight = fetchAndRecordCatalog(ctx.signal)
+        .then(() => undefined)
+        .catch(() => {
+          nextPrimeAttemptAt = Date.now() + RUNTIME_META_PRIME_RETRY_COOLDOWN_MS;
+        })
+        .finally(() => {
+          if (primePromise === inFlight) {
+            primePromise = undefined;
+          }
+        });
+      primePromise = inFlight;
+    }
+    const activePrime = primePromise;
+    await new Promise<void>((resolve) => {
+      if (signal.aborted) {
+        resolve();
+        return;
+      }
+      const onAbort = () => {
+        resolve();
+      };
+      signal.addEventListener("abort", onAbort, { once: true });
+      void activePrime.finally(() => {
+        signal.removeEventListener("abort", onAbort);
+        resolve();
+      });
+    });
+  }
+
+  const chat: ProviderChatCapability = {
+    async *streamTurn(request) {
+      await ensureRuntimeMetaPrimed(request.signal);
+      yield* responses.chat.streamTurn(request);
+    },
+  };
+
   return {
-    chat: responses.chat,
+    chat,
     jsonSchema: streamingJsonSchema,
     catalog: {
       async list(signal) {
-        const payload = await fetchModelsPayload(signal);
-        return parseChatGptCatalogPayload(payload);
+        return fetchAndRecordCatalog(signal);
       },
     },
-    describeModel(name: string) {
-      return describeModelFromKnowledge(name);
-    },
     async testConnection(signal: AbortSignal): Promise<void> {
-      await fetchModelsPayload(signal);
+      await fetchAndRecordCatalog(signal);
     },
   };
 }
