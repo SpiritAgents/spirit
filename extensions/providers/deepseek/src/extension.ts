@@ -1,7 +1,5 @@
 import {
-  classifyHttpStatus,
   isJsonObject,
-  ProviderContractError,
   type JsonValue,
   type ModelCapability,
   type ModelProfile,
@@ -11,17 +9,20 @@ import {
   type ProviderTurnRequest,
 } from "@spiritagent/provider";
 import {
+  asRecord,
+  fetchProviderJson,
+  readNonEmptyString,
+  requireCredential,
+} from "@spiritagent/provider/helpers";
+import type { ProviderInstancesAccessor } from "@spiritagent/provider/mcp";
+import {
   describeModelFromKnowledge,
   lookupModelKnowledge,
 } from "@spiritagent/provider/model-knowledge";
 import { createChatCompletionsPreset } from "@spiritagent/provider/presets/chat-completions";
 
 import { resolveDeepSeekBaseUrl } from "./endpoints.js";
-import {
-  createDeepSeekSearchMcpServer,
-  DEEPSEEK_SEARCH_MCP_SERVER_NAME,
-  type ProviderInstancesAccessor,
-} from "./mcp-search.js";
+import { createDeepSeekSearchMcpServer, DEEPSEEK_SEARCH_MCP_SERVER_NAME } from "./mcp-search.js";
 
 export const DEEPSEEK_PROVIDER_ID = "deepseek";
 
@@ -34,10 +35,7 @@ export function isDeepSeekV4VisionListedModelId(modelId: string): boolean {
 }
 
 export function parseDeepSeekCatalogPayload(payload: unknown): ModelProfile[] {
-  if (typeof payload !== "object" || payload === null) {
-    return [];
-  }
-  const raw = (payload as { data?: unknown }).data;
+  const raw = asRecord(payload)?.data;
   if (!Array.isArray(raw)) {
     return [];
   }
@@ -45,14 +43,7 @@ export function parseDeepSeekCatalogPayload(payload: unknown): ModelProfile[] {
   const seen = new Set<string>();
   const profiles: ModelProfile[] = [];
   for (const item of raw) {
-    if (typeof item !== "object" || item === null) {
-      continue;
-    }
-    const rawId = (item as { id?: unknown }).id;
-    if (typeof rawId !== "string") {
-      continue;
-    }
-    const id = rawId.trim();
+    const id = readNonEmptyString(asRecord(item)?.id);
     if (!id || seen.has(id)) {
       continue;
     }
@@ -139,17 +130,8 @@ function createDeepSeekThinkingBodyFetch(
 function createDeepSeekInstance(ctx: ProviderInstanceContext): ProviderInstance {
   const baseUrl = resolveDeepSeekBaseUrl(ctx.config);
 
-  const requireApiKey = async (): Promise<string> => {
-    const key = (await ctx.credentials.get("apiKey"))?.trim();
-    if (!key) {
-      throw new ProviderContractError({
-        kind: "auth",
-        retryable: false,
-        message: "DeepSeek API key is not configured.",
-      });
-    }
-    return key;
-  };
+  const requireApiKey = (): Promise<string> =>
+    requireCredential(ctx, "apiKey", "DeepSeek API key is not configured.");
 
   const makeChatFacets = (thinkingType?: DeepSeekThinkingWireType) =>
     createChatCompletionsPreset(ctx, {
@@ -185,38 +167,13 @@ function createDeepSeekInstance(ctx: ProviderInstanceContext): ProviderInstance 
 
   async function fetchModelsPayload(signal: AbortSignal): Promise<unknown> {
     const apiKey = await requireApiKey();
-    let response: Response;
-    try {
-      response = await ctx.fetch(`${baseUrl}/models`, {
-        method: "GET",
-        headers: {
-          Accept: "application/json",
-          Authorization: `Bearer ${apiKey}`,
-        },
-        signal,
-      });
-    } catch (error) {
-      throw new ProviderContractError(
-        {
-          kind: signal.aborted ? "aborted" : "network",
-          retryable: !signal.aborted,
-          message: `Failed to reach DeepSeek models endpoint: ${error instanceof Error ? error.message : String(error)}`,
-        },
-        { cause: error },
-      );
-    }
-
-    if (!response.ok) {
-      const body = await response.text().catch(() => "");
-      const { kind, retryable } = classifyHttpStatus(response.status);
-      throw new ProviderContractError({
-        kind,
-        retryable,
-        message: body.trim() || `DeepSeek models request failed with HTTP ${response.status}.`,
-        detail: { status: response.status },
-      });
-    }
-    return response.json();
+    return fetchProviderJson({
+      fetch: ctx.fetch,
+      url: `${baseUrl}/models`,
+      headers: { Authorization: `Bearer ${apiKey}` },
+      signal,
+      label: "DeepSeek models request",
+    });
   }
 
   return {

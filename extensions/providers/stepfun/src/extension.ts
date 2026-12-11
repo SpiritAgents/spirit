@@ -1,7 +1,6 @@
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 
 import {
-  classifyHttpStatus,
   ProviderContractError,
   type ModelCapability,
   type ModelProfile,
@@ -9,17 +8,20 @@ import {
   type ProviderInstance,
   type ProviderInstanceContext,
 } from "@spiritagent/provider";
+import {
+  asRecord,
+  fetchProviderJson,
+  readNonEmptyString,
+  requireCredential,
+} from "@spiritagent/provider/helpers";
+import type { ProviderInstancesAccessor } from "@spiritagent/provider/mcp";
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
 import { createChatCompletionsPreset } from "@spiritagent/provider/presets/chat-completions";
 
 import { resolveStepFunBaseUrl } from "./endpoints.js";
 import { rewriteStepFunVideoAssets } from "./file-upload.js";
 import { createStepFunImageGeneration } from "./image-generation.js";
-import {
-  createStepFunSearchMcpServer,
-  STEPFUN_SEARCH_MCP_SERVER_NAME,
-  type ProviderInstancesAccessor,
-} from "./mcp-search.js";
+import { createStepFunSearchMcpServer, STEPFUN_SEARCH_MCP_SERVER_NAME } from "./mcp-search.js";
 
 export const STEPFUN_PROVIDER_ID = "stepfun";
 
@@ -32,10 +34,7 @@ const STEPFUN_IMAGE_GENERATION_MODEL_IDS = new Set([
 const STEPFUN_VISION_MODEL_IDS = new Set(["step-3.7-flash", "step-1o-turbo-vision"]);
 
 export function parseStepFunCatalogPayload(payload: unknown): ModelProfile[] {
-  if (typeof payload !== "object" || payload === null) {
-    return [];
-  }
-  const raw = (payload as { data?: unknown }).data;
+  const raw = asRecord(payload)?.data;
   if (!Array.isArray(raw)) {
     return [];
   }
@@ -43,14 +42,7 @@ export function parseStepFunCatalogPayload(payload: unknown): ModelProfile[] {
   const seen = new Set<string>();
   const profiles: ModelProfile[] = [];
   for (const item of raw) {
-    if (typeof item !== "object" || item === null) {
-      continue;
-    }
-    const rawId = (item as { id?: unknown }).id;
-    if (typeof rawId !== "string") {
-      continue;
-    }
-    const id = rawId.trim();
+    const id = readNonEmptyString(asRecord(item)?.id);
     if (!id || seen.has(id)) {
       continue;
     }
@@ -81,17 +73,8 @@ function createStepFunInstance(ctx: ProviderInstanceContext): ProviderInstance {
   const uploadCache = new Map<string, string>();
   const uploadMimeTypeCache = new Map<string, string>();
 
-  const requireApiKey = async (): Promise<string> => {
-    const key = (await ctx.credentials.get("apiKey"))?.trim();
-    if (!key) {
-      throw new ProviderContractError({
-        kind: "auth",
-        retryable: false,
-        message: "StepFun API key is not configured.",
-      });
-    }
-    return key;
-  };
+  const requireApiKey = (): Promise<string> =>
+    requireCredential(ctx, "apiKey", "StepFun API key is not configured.");
 
   const facets = createChatCompletionsPreset(ctx, {
     name: "stepfun",
@@ -121,38 +104,13 @@ function createStepFunInstance(ctx: ProviderInstanceContext): ProviderInstance {
 
   async function fetchModelsPayload(signal: AbortSignal): Promise<unknown> {
     const apiKey = await requireApiKey();
-    let response: Response;
-    try {
-      response = await ctx.fetch(`${baseUrl}/models`, {
-        method: "GET",
-        headers: {
-          Accept: "application/json",
-          Authorization: `Bearer ${apiKey}`,
-        },
-        signal,
-      });
-    } catch (error) {
-      throw new ProviderContractError(
-        {
-          kind: signal.aborted ? "aborted" : "network",
-          retryable: !signal.aborted,
-          message: `Failed to reach StepFun models endpoint: ${error instanceof Error ? error.message : String(error)}`,
-        },
-        { cause: error },
-      );
-    }
-
-    if (!response.ok) {
-      const body = await response.text().catch(() => "");
-      const { kind, retryable } = classifyHttpStatus(response.status);
-      throw new ProviderContractError({
-        kind,
-        retryable,
-        message: body.trim() || `StepFun models request failed with HTTP ${response.status}.`,
-        detail: { status: response.status },
-      });
-    }
-    return response.json();
+    return fetchProviderJson({
+      fetch: ctx.fetch,
+      url: `${baseUrl}/models`,
+      headers: { Authorization: `Bearer ${apiKey}` },
+      signal,
+      label: "StepFun models request",
+    });
   }
 
   return {

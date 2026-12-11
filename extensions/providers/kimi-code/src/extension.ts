@@ -1,7 +1,6 @@
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 
 import {
-  classifyHttpStatus,
   normalizeEffortToken,
   ProviderContractError,
   type EffortToken,
@@ -11,29 +10,25 @@ import {
   type ProviderInstance,
   type ProviderInstanceContext,
 } from "@spiritagent/provider";
+import {
+  asRecord,
+  fetchProviderJson,
+  readNonEmptyString,
+  readPositiveInteger,
+  readStringArray,
+  requireCredential,
+} from "@spiritagent/provider/helpers";
+import type { ProviderInstancesAccessor } from "@spiritagent/provider/mcp";
 import { createChatCompletionsPreset } from "@spiritagent/provider/presets/chat-completions";
+import { rewriteMoonshotVideoAssets } from "@spiritagent/provider/presets/moonshot-files";
 
 import { resolveKimiCodeBaseUrl } from "./endpoints.js";
-import { rewriteKimiCodeVideoAssets } from "./file-upload.js";
-import {
-  createKimiCodeSearchMcpServer,
-  KIMI_CODE_SEARCH_MCP_SERVER_NAME,
-  type ProviderInstancesAccessor,
-} from "./mcp-search.js";
+import { createKimiCodeSearchMcpServer, KIMI_CODE_SEARCH_MCP_SERVER_NAME } from "./mcp-search.js";
 
 export const KIMI_CODE_PROVIDER_ID = "kimi-code";
 
-function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
-}
-
 export function parseKimiCodeCatalogPayload(payload: unknown): ModelProfile[] {
-  if (typeof payload !== "object" || payload === null) {
-    return [];
-  }
-  const raw = (payload as { data?: unknown }).data;
+  const raw = asRecord(payload)?.data;
   if (!Array.isArray(raw)) {
     return [];
   }
@@ -42,45 +37,28 @@ export function parseKimiCodeCatalogPayload(payload: unknown): ModelProfile[] {
   const profiles: ModelProfile[] = [];
   for (const item of raw) {
     const record = asRecord(item);
-    if (!record || typeof record.id !== "string") {
-      continue;
-    }
-    const id = record.id.trim();
-    if (!id || seen.has(id)) {
+    const id = readNonEmptyString(record?.id);
+    if (!record || !id || seen.has(id)) {
       continue;
     }
     seen.add(id);
 
     const capabilities: ModelCapability[] = ["languageModel"];
-    const modalitiesInput = asRecord(record.modalities)?.input;
-    if (Array.isArray(modalitiesInput)) {
-      const normalized = new Set(
-        modalitiesInput
-          .filter((entry): entry is string => typeof entry === "string")
-          .map((entry) => entry.trim().toLowerCase()),
-      );
-      if (normalized.has("image")) {
-        capabilities.push("image");
-      }
-      if (normalized.has("video")) {
-        capabilities.push("video");
-      }
+    const inputModalities = readStringArray(asRecord(record.modalities)?.input, {
+      lowercase: true,
+    });
+    if (inputModalities?.includes("image")) {
+      capabilities.push("image");
+    }
+    if (inputModalities?.includes("video")) {
+      capabilities.push("video");
     }
 
-    const displayName =
-      typeof record.display_name === "string" && record.display_name.trim().length > 0
-        ? record.display_name.trim()
-        : undefined;
-
-    const rawContext = asRecord(record.limit)?.context;
-    const contextLength =
-      typeof rawContext === "number" && Number.isFinite(rawContext) && rawContext > 0
-        ? Math.floor(rawContext)
-        : undefined;
+    const displayName = readNonEmptyString(record.display_name);
+    const contextLength = readPositiveInteger(asRecord(record.limit)?.context);
 
     const reasoning = asRecord(record.reasoning);
-    const reasoningType =
-      typeof reasoning?.type === "string" ? reasoning.type.trim().toLowerCase() : undefined;
+    const reasoningType = readNonEmptyString(reasoning?.type)?.toLowerCase();
 
     let effort: ModelProfile["effort"];
     const effortRecord = asRecord(reasoning?.effort);
@@ -125,17 +103,8 @@ function createKimiCodeInstance(ctx: ProviderInstanceContext): ProviderInstance 
   const uploadCache = new Map<string, string>();
   const uploadMimeCache = new Map<string, string>();
 
-  const requireApiKey = async (): Promise<string> => {
-    const key = (await ctx.credentials.get("apiKey"))?.trim();
-    if (!key) {
-      throw new ProviderContractError({
-        kind: "auth",
-        retryable: false,
-        message: "Kimi Code API key is not configured.",
-      });
-    }
-    return key;
-  };
+  const requireApiKey = (): Promise<string> =>
+    requireCredential(ctx, "apiKey", "Kimi Code API key is not configured.");
 
   const facets = createChatCompletionsPreset(ctx, {
     name: "kimi-code",
@@ -158,38 +127,13 @@ function createKimiCodeInstance(ctx: ProviderInstanceContext): ProviderInstance 
 
   async function fetchModelsPayload(signal: AbortSignal): Promise<unknown> {
     const apiKey = await requireApiKey();
-    let response: Response;
-    try {
-      response = await ctx.fetch(`${baseUrl}/models`, {
-        method: "GET",
-        headers: {
-          Accept: "application/json",
-          Authorization: `Bearer ${apiKey}`,
-        },
-        signal,
-      });
-    } catch (error) {
-      throw new ProviderContractError(
-        {
-          kind: signal.aborted ? "aborted" : "network",
-          retryable: !signal.aborted,
-          message: `Failed to reach Kimi Code models endpoint: ${error instanceof Error ? error.message : String(error)}`,
-        },
-        { cause: error },
-      );
-    }
-
-    if (!response.ok) {
-      const body = await response.text().catch(() => "");
-      const { kind, retryable } = classifyHttpStatus(response.status);
-      throw new ProviderContractError({
-        kind,
-        retryable,
-        message: body.trim() || `Kimi Code models request failed with HTTP ${response.status}.`,
-        detail: { status: response.status },
-      });
-    }
-    return response.json();
+    return fetchProviderJson({
+      fetch: ctx.fetch,
+      url: `${baseUrl}/models`,
+      headers: { Authorization: `Bearer ${apiKey}` },
+      signal,
+      label: "Kimi Code models request",
+    });
   }
 
   return {
@@ -205,14 +149,16 @@ function createKimiCodeInstance(ctx: ProviderInstanceContext): ProviderInstance 
         }
         try {
           const apiKey = await requireApiKey();
-          const rewrittenMessages = await rewriteKimiCodeVideoAssets(request.messages, {
+          const rewrittenMessages = await rewriteMoonshotVideoAssets(request.messages, {
             baseUrl,
             apiKey,
             fetch: ctx.fetch,
             assets: ctx.assets,
             signal: request.signal,
             cache: uploadCache,
-            mimeCache: uploadMimeCache,
+            mimeTypeCache: uploadMimeCache,
+            boundaryPrefix: "----spirit-kc-",
+            providerLabel: "Kimi Code",
           });
           yield* facets.chat.streamTurn({
             ...request,

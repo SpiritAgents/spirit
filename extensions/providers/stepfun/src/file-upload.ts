@@ -1,12 +1,18 @@
 import { randomBytes } from "node:crypto";
 
 import {
-  classifyHttpStatus,
   ProviderContractError,
   type ProviderAssetRef,
   type ProviderAssetsAccessor,
   type ProviderMessage,
 } from "@spiritagent/provider";
+import {
+  asRecord,
+  fetchProviderJson,
+  readFiniteNumber,
+  readNonEmptyString,
+  stripTrailingSlashes,
+} from "@spiritagent/provider/helpers";
 
 export const STEPFUN_FILE_UPLOAD_MAX_BYTES = 134_217_728;
 
@@ -66,7 +72,7 @@ export async function uploadStepFunAsset(
   purpose: string,
   options: StepFunFileUploadOptions,
 ): Promise<string> {
-  const endpoint = `${options.baseUrl.replace(/\/+$/u, "")}/files`;
+  const endpoint = `${stripTrailingSlashes(options.baseUrl)}/files`;
   const cacheKey = `${endpoint}\0${purpose}\0${assetRef.id}`;
   const cached = options.cache?.get(cacheKey);
   if (cached) {
@@ -95,61 +101,23 @@ export async function uploadStepFunAsset(
     purpose,
   });
 
-  let response: Response;
-  try {
-    response = await options.fetch(endpoint, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${options.apiKey.trim()}`,
-        "Content-Type": `multipart/form-data; boundary=${boundary}`,
-      },
-      body: Buffer.from(body),
-      signal: options.signal,
-    });
-  } catch (error) {
-    throw new ProviderContractError(
-      {
-        kind: options.signal.aborted ? "aborted" : "network",
-        retryable: !options.signal.aborted,
-        message: `StepFun file upload failed: ${error instanceof Error ? error.message : String(error)}`,
-      },
-      { cause: error },
-    );
-  }
+  const payload = await fetchProviderJson<unknown>({
+    fetch: options.fetch,
+    url: endpoint,
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${options.apiKey.trim()}`,
+      "Content-Type": `multipart/form-data; boundary=${boundary}`,
+    },
+    body: Buffer.from(body),
+    signal: options.signal,
+    label: "StepFun file upload",
+  });
 
-  if (!response.ok) {
-    const text = await response.text().catch(() => "");
-    const { kind, retryable } = classifyHttpStatus(response.status);
-    throw new ProviderContractError({
-      kind,
-      retryable,
-      message: text.trim() || `StepFun file upload failed with HTTP ${response.status}.`,
-      detail: { status: response.status },
-    });
-  }
-
-  let payload: unknown;
-  try {
-    payload = await response.json();
-  } catch (error) {
-    throw new ProviderContractError(
-      {
-        kind: "server",
-        retryable: true,
-        message: "StepFun file upload returned non-JSON response.",
-      },
-      { cause: error },
-    );
-  }
-
-  const rawId =
-    typeof payload === "object" && payload !== null ? (payload as { id?: unknown }).id : undefined;
+  const rawId = asRecord(payload)?.id;
   const fileId =
-    typeof rawId === "string" && rawId.trim().length > 0
-      ? rawId.trim()
-      : typeof rawId === "number" && Number.isFinite(rawId)
-        ? String(rawId)
-        : undefined;
+    readNonEmptyString(rawId) ??
+    (readFiniteNumber(rawId) !== undefined ? String(rawId) : undefined);
   if (!fileId) {
     throw new ProviderContractError({
       kind: "server",

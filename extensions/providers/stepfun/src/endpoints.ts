@@ -1,4 +1,5 @@
 import type { JsonObject } from "@spiritagent/provider";
+import { readBaseUrl } from "@spiritagent/provider/helpers";
 
 export const STEPFUN_INTL_OPENAI_BASE_URL = "https://api.stepfun.ai/v1";
 export const STEPFUN_CN_OPENAI_BASE_URL = "https://api.stepfun.com/v1";
@@ -23,9 +24,8 @@ export function defaultStepFunBaseUrl(billingPlan: StepFunBillingPlan, site: Ste
 }
 
 export function resolveStepFunBaseUrl(config: JsonObject): string {
-  const customBaseUrl = typeof config.baseUrl === "string" ? config.baseUrl.trim() : "";
-  if (customBaseUrl) {
-    return customBaseUrl.replace(/\/+$/u, "");
-  }
-  return defaultStepFunBaseUrl(readStepFunBillingPlan(config), readStepFunSite(config));
+  return readBaseUrl(
+    config,
+    defaultStepFunBaseUrl(readStepFunBillingPlan(config), readStepFunSite(config)),
+  );
 }
