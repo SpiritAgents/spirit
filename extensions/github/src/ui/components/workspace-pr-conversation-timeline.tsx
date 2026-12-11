@@ -1,5 +1,7 @@
-import type { LucideIcon } from "lucide-react";
-import { TimelineNode as PrConversationTimelineNode } from "@spiritagent/ui/rendering/timeline-node";
+import {
+  TimelineNode as PrConversationTimelineNode,
+  type TimelineNodeIcon,
+} from "@spiritagent/ui/rendering/timeline-node";
 import { Check } from "@spiritagent/icons/check";
 import { ChevronRight } from "@spiritagent/icons/chevron-right";
 import { useState } from "react";
@@ -184,7 +186,7 @@ function IssueCommentTimelineRow({ item }: { item: GitHubPullRequestConversation
   );
 }
 
-function reviewStateIcon(state: GitHubPullRequestReviewState): LucideIcon {
+function reviewStateIcon(state: GitHubPullRequestReviewState): TimelineNodeIcon {
   switch (state) {
     case "APPROVED":
       return Check;

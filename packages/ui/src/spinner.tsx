@@ -4,13 +4,17 @@ import type { ComponentProps } from "react";
 
 import { cn } from "./cn.js";
 
-export function Spinner({ className, ...props }: ComponentProps<typeof LoaderCircle>) {
+export type SpinnerProps = Omit<ComponentProps<typeof LoaderCircle>, "strokeWidth"> & {
+  strokeWidth?: ComponentProps<typeof LoaderCircle>["strokeWidth"];
+};
+
+export function Spinner({ className, strokeWidth = 1.75, ...props }: SpinnerProps) {
   return (
     <LoaderCircle
       data-slot="spinner"
       aria-hidden={props["aria-label"] ? undefined : true}
       className={cn("size-4 animate-spin", className)}
-      strokeWidth={1.75}
+      strokeWidth={strokeWidth}
       {...props}
     />
   );

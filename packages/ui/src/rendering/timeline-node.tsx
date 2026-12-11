@@ -1,12 +1,16 @@
+import type { SpiritIconComponent } from "@spiritagent/icons";
 import type { LucideIcon } from "lucide-react";
 import { cn } from "../cn.js";
+
+export type TimelineNodeIcon = LucideIcon | SpiritIconComponent;
+
 export function TimelineNode({
   icon: Icon,
   className,
   iconClassName,
   size = "default",
 }: {
-  icon: LucideIcon;
+  icon: TimelineNodeIcon;
   className?: string;
   iconClassName?: string;
   /** `compact` fits single-line `text-xs` rows (e.g. local git history). */
