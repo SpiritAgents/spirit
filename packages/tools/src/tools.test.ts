@@ -9,8 +9,7 @@ import { basename, dirname, join } from "node:path";
 import { NodeHostToolService, type HostToolExecutionOutput } from "./tools.js";
 import { createHostAutomationStore } from "@spiritagent/automations";
 import { APPROVAL_FILE_PREVIEW_MAX_BYTES } from "@spiritagent/permissions/approval-file-preview";
-import { SPIRIT_CONFIG_SCHEMA_VERSION } from "@spiritagent/config";
-import { configFilePath } from "@spiritagent/config/credentials";
+import { SPIRIT_CONFIG_SCHEMA_VERSION, configFilePath } from "@spiritagent/config";
 import { loadPermissionConfig } from "@spiritagent/permissions";
 
 const ONE_PIXEL_PNG_BASE64 =
@@ -1612,6 +1611,23 @@ test("authorize and write tools protect spiritDataDir config, trust, and state f
         content: "hello",
       }),
       { kind: "allowed" },
+    );
+  } finally {
+    await rm(workspaceRoot, { recursive: true, force: true });
+  }
+});
+
+test("parseCommand usage and unknown-subcommand help align with actual subcommands and arguments", async () => {
+  const workspaceRoot = await mkdtemp(join(tmpdir(), "spirit-tools-usage-"));
+  try {
+    const service = new NodeHostToolService({ workspaceRoot, spiritDataDir: workspaceRoot });
+    await assert.rejects(
+      () => service.parseCommand("/tool"),
+      /\/tool read <path> \[offset\] \[limit\]\n\/tool search <pattern>/u,
+    );
+    await assert.rejects(
+      () => service.parseCommand("/tool nope"),
+      /Available: shell \| web \| ls \| glob \| read \| search/u,
     );
   } finally {
     await rm(workspaceRoot, { recursive: true, force: true });

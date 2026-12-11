@@ -2818,6 +2818,9 @@ importers:
       '@spiritagent/api':
         specifier: workspace:*
         version: link:../api
+      '@spiritagent/process':
+        specifier: workspace:*
+        version: link:../process
       vscode-jsonrpc:
         specifier: 8.2.1
         version: 8.2.1

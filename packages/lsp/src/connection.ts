@@ -6,7 +6,7 @@ import type { LspDiagnostic } from "@spiritagent/agent-core";
 
 import { DEFAULT_LSP_INITIALIZE_TIMEOUT_MS } from "./config.js";
 import { LspTimeoutError } from "./errors.js";
-import { isWindowsPlatform } from "./windows-path.js";
+import { isWindowsPlatform } from "@spiritagent/process/windows-path";
 import { normalizeLspFileUri } from "./paths.js";
 import {
   createMessageConnection,

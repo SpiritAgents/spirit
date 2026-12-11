@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { product } from "@spiritagent/product";
-import { existsSync, lstatSync, readlinkSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { lstat, mkdir, readdir, readFile, realpath, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { detectOperatingSystemInfo, detectShellForTools } from "@spiritagent/process/environment";
@@ -56,11 +56,8 @@ import {
   type HostAutomationTrigger,
 } from "@spiritagent/automations";
 import type { EffortToken } from "@spiritagent/provider";
-import type { ModelRef } from "@spiritagent/config";
-import {
-  resolveInstructionPaths,
-  type InstructionDiscoveryContext,
-} from "@spiritagent/instructions/storage";
+import type { ModelRef, PermissionConfig } from "@spiritagent/config";
+import type { InstructionDiscoveryContext } from "@spiritagent/instructions/storage";
 import { isPathUnderPlansDir, resolvePlanFilePath } from "@spiritagent/instructions/plans";
 import {
   createHostDreamStore,
@@ -85,8 +82,15 @@ import {
   detectSupportedVideoFile,
   hasSupportedVideoExtension,
 } from "@spiritagent/workspace/video-file-support";
+import {
+  canonicalPathOrResolved,
+  canonicalizePath,
+  isInsideSpiritManagedUserArea,
+  isRelativePathEscape,
+  isWithinRoot,
+  pathHasPrefix,
+} from "@spiritagent/workspace/path-containment";
 import { filterWorkspaceFilePathsByIgnore } from "@spiritagent/workspace/workspace-ignore";
-import type { PermissionConfig } from "@spiritagent/config/credentials";
 import {
   createPermissionConfigLoader,
   evaluateReadFilePermission,
@@ -110,7 +114,7 @@ export type { WebFetchDnsLookup };
 import { normalizeMimeType } from "./web-fetch/resolve-url.js";
 
 /** Safety cap on UTF-8 bytes returned by a single `read_file` call (stays well under the 4 MiB sandbox boundary). */
-export const MAX_READ_FILE_BYTES_DEFAULT = 2 * 1024 * 1024;
+const MAX_READ_FILE_BYTES_DEFAULT = 2 * 1024 * 1024;
 const WEB_FETCH_IMAGE_CACHE_DIR = "tool-web-fetch-images";
 const WEB_FETCH_IMAGE_RETENTION_MS = 24 * 60 * 60 * 1000;
 const WEB_FETCH_IMAGE_CACHE_MAX_FILES = 128;
@@ -348,7 +352,7 @@ export class NodeHostToolService<
     const raw = message.startsWith("/tool") ? message.slice("/tool".length).trim() : "";
     if (!raw) {
       throw new Error(
-        "Usage:\n/tool shell <command>\n/tool web <url>\n/tool ls <absolute-dir>\n/tool glob <pattern>\n/tool read <path> [start] [end]\n/tool search <query>",
+        "Usage:\n/tool shell <command>\n/tool web <url>\n/tool ls <absolute-dir>\n/tool glob <pattern>\n/tool read <path> [offset] [limit]\n/tool search <pattern>",
       );
     }
 
@@ -412,7 +416,7 @@ export class NodeHostToolService<
       }
       default:
         throw new Error(
-          `Unknown /tool subcommand: ${subcommand}\nAvailable: shell | web | list | glob | read | search`,
+          `Unknown /tool subcommand: ${subcommand}\nAvailable: shell | web | ls | glob | read | search`,
         );
     }
   }
@@ -957,25 +961,6 @@ export class NodeHostToolService<
     };
   }
 
-  /**
-   * Comparison roots for read approvals: the descriptor path is realpath'd, so the workspace
-   * root must be too (macOS /var -> /private/var and similar symlinked roots never match
-   * otherwise). A missing root falls back to the unresolved path — display concerns must not
-   * kill the descriptor.
-   */
-  private readPathWorkspaceRoots(): string[] {
-    const roots = [path.resolve(this.workspaceRoot)];
-    try {
-      const resolvedRoot = realpathSync(this.workspaceRoot);
-      if (resolvedRoot !== roots[0]) {
-        roots.push(resolvedRoot);
-      }
-    } catch {
-      // Keep the unresolved root.
-    }
-    return roots;
-  }
-
   private async buildReadPathApprovalDescriptor(
     canonical: string,
     operation: "read_file" | "ls",
@@ -989,11 +974,12 @@ export class NodeHostToolService<
       fileContentPreview = undefined;
     }
     // Display path: workspace-relative when inside the workspace, else the global absolute path.
-    const withinRoot = this.readPathWorkspaceRoots().find((root) => isWithinRoot(canonical, root));
+    const workspaceRoot = this.canonicalWorkspaceRoot();
+    const isInsideWorkspace = isWithinRoot(canonical, workspaceRoot);
     let displayPath = canonical;
-    if (withinRoot !== undefined) {
-      const relative = path.relative(withinRoot, canonical).replace(/\\/g, "/");
-      if (relative) {
+    if (isInsideWorkspace) {
+      const relative = path.relative(workspaceRoot, canonical).replace(/\\/g, "/");
+      if (relative && !isRelativePathEscape(relative)) {
         displayPath = relative;
       }
     }
@@ -1001,7 +987,7 @@ export class NodeHostToolService<
       kind: "read_path",
       operation,
       path: displayPath,
-      workspaceExternal: withinRoot === undefined,
+      workspaceExternal: !isInsideWorkspace,
       ...(fileContentPreview
         ? { fileContentPreview: { path: displayPath, content: fileContentPreview.content } }
         : {}),
@@ -1449,9 +1435,7 @@ export class NodeHostToolService<
         ? path.resolve(trimmed)
         : path.resolve(this.workspaceRoot, trimmed);
       const canonicalTarget = canonicalPathOrResolved(resolvedTarget);
-      const canonicalWorkspace = canonicalPathOrResolved(this.workspaceRoot);
-      const relative = path.relative(canonicalWorkspace, canonicalTarget);
-      if (isRelativePathEscape(relative)) {
+      if (!isWithinRoot(canonicalTarget, this.workspaceRoot)) {
         return {
           kind: "denied",
           reason: `writes outside the workspace root are denied for "${inputPath}"`,
@@ -1508,8 +1492,8 @@ export class NodeHostToolService<
       ? path.resolve(trimmed)
       : path.resolve(this.workspaceRoot, trimmed);
     return classifyCanonicalSpiritDataWritePath(
-      canonicalWritePath(target),
-      canonicalWritePath(this.spiritDataDir),
+      canonicalizePath(target),
+      canonicalizePath(this.spiritDataDir),
     );
   }
 
@@ -1661,8 +1645,8 @@ export class NodeHostToolService<
       ? path.resolve(trimmed)
       : path.resolve(this.workspaceRoot, trimmed);
     const classification = classifyCanonicalSpiritDataWritePath(
-      canonicalWritePath(target),
-      canonicalWritePath(this.spiritDataDir),
+      canonicalizePath(target),
+      canonicalizePath(this.spiritDataDir),
     );
     if (classification === "session-storage") {
       throw new Error("Session storage is read-only and managed by the host.");
@@ -2181,7 +2165,7 @@ export class NodeHostToolService<
   ): Promise<string> {
     const defaults = this.getAutomationCreateDefaults?.();
     if (!defaults) {
-      throw new Error("create_automation is only available on the Desktop host.");
+      throw new Error("create_automation is only available in Desktop and Web workbench hosts.");
     }
     const store = createHostAutomationStore(this.spiritDataDir);
     const definition = await store.create({
@@ -3035,20 +3019,6 @@ function isJsonObject(value: HostJsonValue): value is HostJsonObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function isRelativePathEscape(relative: string): boolean {
-  return (
-    relative === ".." ||
-    relative.startsWith("../") ||
-    relative.startsWith("..\\") ||
-    path.isAbsolute(relative)
-  );
-}
-
-function isWithinRoot(candidate: string, root: string): boolean {
-  const relative = path.relative(root, candidate);
-  return relative === "" || !isRelativePathEscape(relative);
-}
-
 function classifyCanonicalSpiritDataWritePath(
   canonicalTarget: string,
   canonicalDataRoot: string,
@@ -3070,85 +3040,15 @@ function classifyCanonicalSpiritDataWritePath(
   return "spirit-data";
 }
 
-function canonicalWritePath(target: string, depth = 0): string {
-  const MAX_SYMLINK_HOPS = 40;
-  try {
-    return realpathSync(target);
-  } catch (error) {
-    if (!(error instanceof Error) || !("code" in error) || error.code !== "ENOENT") throw error;
-    // Follow dangling symlinks so links pointing to not-yet-created protected files still resolve
-    // to their true destination.
-    if (depth < MAX_SYMLINK_HOPS) {
-      try {
-        if (lstatSync(target).isSymbolicLink()) {
-          const linkTarget = readlinkSync(target);
-          return canonicalWritePath(path.resolve(path.dirname(target), linkTarget), depth + 1);
-        }
-      } catch {
-        // Not a symlink; canonicalize the parent directory below.
-      }
-    }
-    const parent = path.dirname(target);
-    if (parent === target) throw error;
-    return path.join(canonicalWritePath(parent, depth), path.basename(target));
-  }
-}
-
-function canonicalPathOrResolved(inputPath: string): string {
-  const resolved = path.resolve(inputPath);
-  try {
-    return canonicalWritePath(resolved);
-  } catch {
-    return resolved;
-  }
-}
-
 function isSpiritDataInternalReadPath(resolvedPath: string, spiritDataDir: string): boolean {
   // Part of the built-in no-rule read fallback (see isAllowedReadLocation): a session's
   // transcripts, task output and tool output archives, and files downloaded while Spirit drives
   // a Desktop web view, stay readable without a rule.
   const root = canonicalPathOrResolved(spiritDataDir);
   return (
-    pathHasPrefix(resolvedPath, sessionFilesRoot(root)) ||
-    pathHasPrefix(resolvedPath, webViewDownloadsRoot(root))
+    isWithinRoot(resolvedPath, sessionFilesRoot(root)) ||
+    isWithinRoot(resolvedPath, webViewDownloadsRoot(root))
   );
-}
-
-function isInsideSpiritManagedUserArea(
-  resolvedPath: string,
-  context: InstructionDiscoveryContext,
-): boolean {
-  // Built-in no-rule read fallback: user rules, plans and user skills.
-  const paths = resolveInstructionPaths({
-    workspaceRoot: context.workspaceRoot,
-    spiritDataDir: context.spiritDataDir,
-    userAgentsDir: context.userAgentsDir,
-  });
-  return [
-    paths.userRuleFile,
-    paths.userAgentsRuleFile,
-    paths.plansDir,
-    paths.userSkillsDir,
-    paths.userAgentsSkillsDir,
-  ]
-    .map((allowed) => canonicalPathOrResolved(allowed))
-    .some((allowed) => pathHasPrefix(resolvedPath, allowed));
-}
-
-function pathCompareKey(inputPath: string): string {
-  let normalized = path.resolve(inputPath).replace(/\\/gu, "/");
-  if (normalized.startsWith("//?/UNC/")) {
-    normalized = `//${normalized.slice("//?/UNC/".length)}`;
-  } else if (normalized.startsWith("//?/")) {
-    normalized = normalized.slice("//?/".length);
-  }
-  return normalized.replace(/\/+$/u, "");
-}
-
-function pathHasPrefix(candidate: string, prefix: string): boolean {
-  const c = pathCompareKey(candidate);
-  const p = pathCompareKey(prefix);
-  return c === p || c.startsWith(`${p}/`);
 }
 
 function tokenize(input: string): string[] {
