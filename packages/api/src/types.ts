@@ -19,7 +19,7 @@ import type {
 } from "@spiritagent/agent-core";
 import type { ToolExecutionFileChangeDiff } from "@spiritagent/agent-core";
 
-import type { DesktopAgentMode } from "@spiritagent/ui/composer";
+import type { ComposerLocalFileAttachmentView, DesktopAgentMode, RichSegment } from "./composer.js";
 import type { DesktopAutomationTrigger } from "./lib/automation-trigger.js";
 import type { TranslucencyPreference } from "./lib/translucency.js";
 
@@ -44,8 +44,6 @@ export type {
 };
 
 import type { ComposerChipNavigateMeta } from "./lib/composer-chip-navigate-meta.js";
-import type { RichSegment } from "@spiritagent/ui/composer";
-import type { ComposerLocalFileAttachmentView } from "@spiritagent/ui/composer";
 
 export type { ModelRef, ProviderEntry };
 
@@ -118,10 +116,8 @@ export interface UpdateConfigRequest {
   trayIcon?: boolean;
   /** Whether first-launch onboarding (OOBE) has completed; absent means no change to the saved value. */
   onboardingCompleted?: boolean;
-  /** Absent means no change to the run mode (Agent / Plan / Ask). */
+  /** Absent means no change to the run mode (Agent / Plan / Ask / Debug). */
   agentMode?: DesktopAgentMode;
-  /** @deprecated Use agentMode. */
-  planMode?: boolean;
   /** Absent means no change to the saved Desktop Web remote control config. */
   webHost?: DesktopWebHostConfigUpdate;
   /** Absent means no change to the saved dreams config. */
@@ -196,12 +192,17 @@ export interface DesktopDreamConfigUpdate {
   debugMode?: boolean;
 }
 
-export type DesktopTransportKind =
+export type KnownDesktopTransportKind =
   | "openai-compatible"
   | "open-responses"
   | "anthropic"
-  | "bedrock"
-  | string;
+  | "bedrock";
+
+/**
+ * Transport identifier surfaced on model profiles. Built-in presets are listed explicitly;
+ * provider extensions may supply custom transport identifiers without collapsing autocomplete.
+ */
+export type DesktopTransportKind = KnownDesktopTransportKind | (string & {});
 
 /** Unified model effort token. */
 export type DesktopModelReasoningEffort = EffortToken;
@@ -1882,6 +1883,10 @@ export interface ToolBlockSnapshot {
   headline: string;
   /** Muted secondary line shown after headline (e.g. shell command, grep query). */
   headlineDetail?: string;
+  /** Host-computed result status/error detail shown alongside headlineDetail on the tool card. */
+  resultDetail?: string;
+  /** Visual tone for `resultDetail` (`"default"` or `"failed"`). */
+  resultDetailTone?: "default" | "failed";
   /** create_file / create_plan / edit_file / delete_file: line +/- counts on tool card headline. */
   editLineDelta?: { added: number; removed: number };
   /** delete_file: the full text frozen before deletion, for the expanded Diff (the file no longer exists on disk after completion). */

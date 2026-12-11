@@ -78,12 +78,44 @@
     "./live-update": {
       "types": "./dist/live-update.d.ts",
       "default": "./dist/live-update.js"
+    },
+    "./composer": {
+      "types": "./dist/composer.d.ts",
+      "default": "./dist/composer.js"
+    },
+    "./model-ref": {
+      "types": "./dist/model-ref.d.ts",
+      "default": "./dist/model-ref.js"
+    },
+    "./desktop-bridge": {
+      "types": "./dist/desktop-bridge.d.ts",
+      "default": "./dist/desktop-bridge.js"
+    },
+    "./lib/translucency": {
+      "types": "./dist/lib/translucency.d.ts",
+      "default": "./dist/lib/translucency.js"
+    },
+    "./lib/composer-chip-navigate-meta": {
+      "types": "./dist/lib/composer-chip-navigate-meta.d.ts",
+      "default": "./dist/lib/composer-chip-navigate-meta.js"
+    },
+    "./lib/automation-schedule": {
+      "types": "./dist/lib/automation-schedule.d.ts",
+      "default": "./dist/lib/automation-schedule.js"
+    },
+    "./lib/automation-trigger": {
+      "types": "./dist/lib/automation-trigger.d.ts",
+      "default": "./dist/lib/automation-trigger.js"
+    },
+    "./lib/markdown-plain-text": {
+      "types": "./dist/lib/markdown-plain-text.d.ts",
+      "default": "./dist/lib/markdown-plain-text.js"
     }
   },
   "scripts": {
     "build": "node ../../scripts/clean-package-dist.mjs && tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run --passWithNoTests"
+    "test": "vitest run"
   },
   "dependencies": {
     "@spiritagent/agent-core": "workspace:*",
@@ -91,7 +123,8 @@
     "@spiritagent/config": "workspace:*",
     "@spiritagent/provider": "workspace:*",
     "@spiritagent/remote-control": "workspace:*",
-    "@spiritagent/ui": "workspace:*"
+    "remark-parse": "11.0.0",
+    "unified": "11.0.5"
   },
   "devDependencies": {
     "@spiritagent/agent-core": "workspace:*",
@@ -99,7 +132,7 @@
     "@spiritagent/config": "workspace:*",
     "@spiritagent/provider": "workspace:*",
     "@spiritagent/remote-control": "workspace:*",
-    "@spiritagent/ui": "workspace:*",
+    "@types/mdast": "4.0.4",
     "@types/node": "26.6.6",
     "typescript": "7.0.2",
     "vitest": "^5.1.0"

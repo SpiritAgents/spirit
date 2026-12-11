@@ -1,19 +1,6 @@
-export type PullRequestChipStatus = "open" | "merged" | "closed" | "draft";
+import type { PullRequestChipStatus } from "@spiritagent/api/composer";
 
-export interface PrDiffAttachment {
-  id: string;
-  prUrl: string;
-  filename: string;
-  /** Unified diff new-side line numbers (gutter); frozen at insert time. */
-  lineStart: number;
-  lineEnd: number;
-  /** Git diff-style snippet for the agent. */
-  diffText: string;
-  /** Frozen at insert time; drives chip colors only. */
-  status: PullRequestChipStatus;
-  /** Host-only: workspace tool tab that produced this chip. Never sent to the agent. */
-  sourceTabId?: string;
-}
+export type { PrDiffAttachment, PullRequestChipStatus } from "@spiritagent/api/composer";
 
 export function resolvePullRequestChipStatus(detail: {
   merged: boolean;

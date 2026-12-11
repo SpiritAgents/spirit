@@ -1,7 +1,9 @@
 /* Neutral structural types for the model picker family. Hosts pass their resolved model
  * profiles; no provider-specific wire shapes appear on this boundary. */
 
-export type ModelRef = { providerId: string; name: string };
+import type { ModelRef } from "@spiritagent/api/model-ref";
+
+export type { ModelRef };
 
 /** Canonical unified effort tokens (merges legacy reasoningEffort and output effort). */
 export const EFFORT_TOKENS = [

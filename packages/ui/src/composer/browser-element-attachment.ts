@@ -1,14 +1,6 @@
-const OUTER_HTML_MAX_BYTES = 4096;
+export type { BrowserElementAttachment } from "@spiritagent/api/composer";
 
-export interface BrowserElementAttachment {
-  id: string;
-  tagName: string;
-  outerHtml: string;
-  screenshotDataUrl: string;
-  pageUrl: string;
-  /** Workspace tool tab that produced this chip; the wire block names it as the tab ID. */
-  sourceTabId?: string;
-}
+const OUTER_HTML_MAX_BYTES = 4096;
 
 export function truncateOuterHtml(html: string): string {
   if (html.length <= OUTER_HTML_MAX_BYTES) return html;
