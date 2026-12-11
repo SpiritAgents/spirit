@@ -772,7 +772,7 @@ impl TuiShell {
 
     fn handle_provider_auth_step_side_effects(&self, step: &ProviderAuthorizationStep) {
         if let ProviderAuthorizationStep::OpenUrl { url, .. } = step {
-            let _ = crate::daemon::config::open_url_in_os(url);
+            let _ = crate::os_open::open_url_in_os(url);
         }
     }
 

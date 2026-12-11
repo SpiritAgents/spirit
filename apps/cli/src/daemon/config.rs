@@ -144,39 +144,6 @@ pub(crate) fn call_config_rpc(workspace_root: &Path, method: &str, params: Value
     }
 }
 
-/// Best-effort local browser open for `open-url` headless authorization steps.
-pub(crate) fn open_url_in_os(url: &str) -> Result<()> {
-    let trimmed = url.trim();
-    if !(trimmed.starts_with("https://") || trimmed.starts_with("http://")) {
-        return Err(anyhow!("unsupported authorization URL scheme"));
-    }
-
-    #[cfg(target_os = "windows")]
-    {
-        std::process::Command::new("cmd")
-            .args(["/C", "start", "", trimmed])
-            .spawn()?;
-        return Ok(());
-    }
-
-    #[cfg(target_os = "macos")]
-    {
-        std::process::Command::new("open").arg(trimmed).spawn()?;
-        return Ok(());
-    }
-
-    #[cfg(all(unix, not(target_os = "macos")))]
-    {
-        std::process::Command::new("xdg-open")
-            .arg(trimmed)
-            .spawn()?;
-        return Ok(());
-    }
-
-    #[allow(unreachable_code)]
-    Err(anyhow!("opening URLs is not supported on this platform"))
-}
-
 fn resolved_entry_signature(config: &AppConfig, model_ref: Option<&ModelRef>) -> Option<Value> {
     let model_ref = model_ref?;
     if model_ref.is_empty() {

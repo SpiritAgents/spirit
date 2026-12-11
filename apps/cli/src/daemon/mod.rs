@@ -17,4 +17,5 @@ pub(crate) mod ws;
 mod ws;
 
 pub use client::domain_error_code;
+pub(crate) use resolve::is_process_alive;
 pub(crate) use runtime::DaemonRuntime;

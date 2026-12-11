@@ -1492,9 +1492,9 @@ fn maybe_log_key_event(key: &crossterm::event::KeyEvent, should_insert_newline: 
     ));
 }
 
-fn normalize_pasted_text(text: &str) -> String {
-    text.replace("\r\n", "\n").replace('\r', "\n")
-}
+use spirit::tui::clipboard::{
+    load_clipboard_image, load_clipboard_text, load_multiline_clipboard_text, normalize_pasted_text,
+};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum PasteTarget {
@@ -1821,71 +1821,6 @@ fn paste_target(shell: &TuiShell) -> Option<PasteTarget> {
     } else {
         Some(PasteTarget::MainInput)
     }
-}
-
-fn load_clipboard_text() -> Option<String> {
-    let text = arboard::Clipboard::new().ok()?.get_text().ok()?;
-    let normalized = normalize_pasted_text(&text);
-    (!normalized.is_empty()).then_some(normalized)
-}
-
-fn load_clipboard_image() -> Option<std::path::PathBuf> {
-    use image::{ImageBuffer, Rgba};
-    use std::fs;
-    use std::time::{SystemTime, UNIX_EPOCH};
-
-    let mut clipboard = match arboard::Clipboard::new() {
-        Ok(c) => c,
-        Err(e) => {
-            logging::log_event(&format!("[clipboard] cannot access clipboard: {}", e));
-            return None;
-        }
-    };
-
-    let image = match clipboard.get_image() {
-        Ok(i) => i,
-        Err(_) => return None,
-    };
-
-    let temp_dir = std::env::temp_dir().join("spirit").join("clipboard-images");
-    if let Err(e) = fs::create_dir_all(&temp_dir) {
-        logging::log_event(&format!("[clipboard] cannot create temp directory: {}", e));
-        return None;
-    }
-
-    let timestamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .ok()?
-        .as_nanos();
-    let filename = format!("clipboard_{}.png", timestamp);
-    let path = temp_dir.join(filename);
-
-    let rgba: Vec<u8> = image
-        .bytes
-        .chunks_exact(4)
-        .flat_map(|bgra| [bgra[2], bgra[1], bgra[0], bgra[3]])
-        .collect();
-
-    let img =
-        match ImageBuffer::<Rgba<u8>, _>::from_vec(image.width as u32, image.height as u32, rgba) {
-            Some(i) => i,
-            None => {
-                logging::log_event("[clipboard] image format conversion failed");
-                return None;
-            }
-        };
-
-    if let Err(e) = img.save_with_format(&path, image::ImageFormat::Png) {
-        logging::log_event(&format!("[clipboard] cannot save image: {}", e));
-        return None;
-    }
-
-    Some(path)
-}
-
-fn load_multiline_clipboard_text() -> Option<String> {
-    let normalized = load_clipboard_text()?;
-    normalized.contains('\n').then_some(normalized)
 }
 
 fn key_to_paste_unit(key: &crossterm::event::KeyEvent) -> Option<char> {

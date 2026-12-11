@@ -22,6 +22,7 @@ pub mod mcp_types;
 pub mod model_registry;
 #[cfg(feature = "tui")]
 mod move_background;
+pub mod os_open;
 pub mod parity_cli;
 pub mod permissions;
 pub mod permissions_types;

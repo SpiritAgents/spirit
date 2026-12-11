@@ -344,7 +344,7 @@ fn run_cli_headless_authorization(
                         println!("{msg}");
                     }
                     println!("{}", t!("cli.model.auth.open_url", url = url));
-                    let _ = crate::daemon::config::open_url_in_os(url);
+                    let _ = crate::os_open::open_url_in_os(url);
                 }
                 ProviderAuthorizationStep::DeviceCode {
                     verification_url,

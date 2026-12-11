@@ -5,7 +5,6 @@ use std::{
     env, fs,
     fs::OpenOptions,
     path::Path,
-    process::Command,
     sync::Arc,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -47,6 +46,7 @@ use crate::{
     },
 };
 
+pub mod clipboard;
 mod commands;
 mod conversation;
 mod forms;
@@ -196,6 +196,7 @@ impl TuiShell {
     }
 
     fn create(inline_mode: bool) -> Result<Self> {
+        clipboard::cleanup_stale_clipboard_images();
         let app_paths: Arc<dyn AppPaths> = Arc::new(DefaultAppPaths::new());
         let config_store = JsonConfigStore;
         let config_path = app_paths.config_file();
