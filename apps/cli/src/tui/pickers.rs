@@ -290,10 +290,7 @@ impl TuiShell {
         };
         match self.runtime.provider_models_update(&request) {
             Ok(_) => {
-                if let Ok(updated) = self.runtime.reload_config_from_daemon() {
-                    self.runtime.replace_config(updated);
-                    self.apply_runtime_events();
-                }
+                self.sync_runtime_config_from_daemon();
                 if let Ok(resp) = self.runtime.provider_list_instances(None) {
                     self.overlay
                         .update_model_items(model_picker_items_from_instances(&resp.instances));
@@ -337,17 +334,15 @@ impl TuiShell {
             name: item.name.clone(),
         };
 
-        let mut config = self.runtime.config().clone();
-        config.active_model = selected.clone();
-        if let Err(err) = self.runtime.save_config_to_daemon(&config) {
+        if let Err(err) = self.runtime.update_config_in_daemon(|config| {
+            config.active_model = selected.clone();
+        }) {
             self.messages.push(ThreadMessage {
                 role: MessageRole::Agent,
                 content: t!("tui.model_picker.switch_saved_fail", err = err).into_owned(),
                 tool_block: None,
             });
         } else {
-            let refreshed = self.runtime.reload_config_from_daemon().unwrap_or(config);
-            self.runtime.replace_config(refreshed);
             self.apply_runtime_events();
             self.messages.push(ThreadMessage {
                 role: MessageRole::Agent,
@@ -590,13 +585,13 @@ impl TuiShell {
     }
 
     pub(super) fn persist_tui_mode(&mut self, mode: TuiMode) {
-        let mut config = self.runtime.config().clone();
-        config.tui = mode;
-        if let Err(err) = self.runtime.save_config_to_daemon(&config) {
+        if let Err(err) = self.runtime.update_config_in_daemon(|config| {
+            config.tui = mode;
+        }) {
             self.push_agent_message(t!("tui.tui.save_failed", err = err).into_owned());
             return;
         }
-        self.runtime.store_config(config);
+        self.apply_runtime_events();
         if self.current_tui_mode() != mode {
             self.pending_tui_mode = Some(mode);
         }

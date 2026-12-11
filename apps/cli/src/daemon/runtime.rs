@@ -1154,25 +1154,7 @@ impl DaemonRuntime {
         &self.sync.session
     }
 
-    pub fn validate_config_change(&mut self, config: &AppConfig) -> Result<()> {
-        if !transport_config_will_change(&self.config, config) {
-            return Ok(());
-        }
-        self.call_daemon("host.validateConfig", Some(json!({ "config": config })))
-            .map(|_| ())
-    }
-
-    pub fn replace_config(&mut self, config: AppConfig) {
-        if let Err(err) = self.validate_config_change(&config) {
-            self.sync
-                .events
-                .push_back(RuntimeEvent::PushMessage(ThreadMessage::new(
-                    crate::view::MessageRole::Agent,
-                    err.to_string(),
-                )));
-            return;
-        }
-        let transport_changed = transport_config_will_change(&self.config, &config);
+    fn apply_validated_config(&mut self, config: AppConfig, transport_changed: bool) {
         self.config = config;
         if let Err(err) = self.apply_web_tool_exposure_to_daemon() {
             self.handle_daemon_error(err);
@@ -1186,8 +1168,47 @@ impl DaemonRuntime {
         }
     }
 
-    pub fn store_config(&mut self, config: AppConfig) {
-        self.config = config;
+    pub fn replace_config(&mut self, config: AppConfig) {
+        let transport_changed = transport_config_will_change(&self.config, &config);
+        if transport_changed
+            && let Err(err) =
+                self.call_daemon("host.validateConfig", Some(json!({ "config": &config })))
+        {
+            self.sync
+                .events
+                .push_back(RuntimeEvent::PushMessage(ThreadMessage::new(
+                    crate::view::MessageRole::Agent,
+                    err.to_string(),
+                )));
+            return;
+        }
+        self.apply_validated_config(config, transport_changed);
+    }
+
+    /// Validates a non-provider config mutation before persisting it via `host.replaceConfig`,
+    /// reloads the canonical config from the daemon, and applies it to the live session.
+    pub fn update_config_in_daemon(
+        &mut self,
+        mutate: impl FnOnce(&mut AppConfig),
+    ) -> Result<AppConfig> {
+        let mut candidate = self.config.clone();
+        mutate(&mut candidate);
+        let transport_changed = transport_config_will_change(&self.config, &candidate);
+        if transport_changed {
+            self.call_daemon("host.validateConfig", Some(json!({ "config": &candidate })))?;
+        }
+        self.save_config_to_daemon(&candidate)?;
+        let refreshed = self.reload_config_from_daemon()?;
+        self.apply_validated_config(refreshed.clone(), transport_changed);
+        Ok(refreshed)
+    }
+
+    /// Reloads the canonical config from the daemon after a `provider.*` RPC mutation
+    /// and updates the live session without silently falling back to a stale local clone.
+    pub fn sync_config_from_daemon(&mut self) -> Result<AppConfig> {
+        let refreshed = self.reload_config_from_daemon()?;
+        self.replace_config(refreshed.clone());
+        Ok(refreshed)
     }
 
     pub(crate) fn apply_llm_client_version_from_build(&mut self) -> Result<()> {
@@ -3725,5 +3746,186 @@ mod tests {
 
         runtime.client.close();
         server.join().unwrap();
+    }
+
+    #[test]
+    fn update_config_in_daemon_validates_before_persisting_and_aborts_on_error() {
+        use crate::model_registry::{ModelEntry, ModelRef, ProviderEntry};
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = thread::spawn(move || -> Vec<String> {
+            let (mut socket, _) = listener.accept().unwrap();
+            accept_ws_handshake(&mut socket).unwrap();
+            let mut methods = Vec::new();
+            loop {
+                let frame = read_client_frame(&mut socket).unwrap();
+                if frame.opcode == SERVER_OPCODE_CLOSE {
+                    break;
+                }
+                let req: Value = serde_json::from_slice(&frame.payload).unwrap();
+                let id = req["id"].as_u64().unwrap();
+                let method = req["method"].as_str().unwrap_or("").to_string();
+                methods.push(method.clone());
+                let resp = match method.as_str() {
+                    "host.validateConfig" => json!({
+                        "jsonrpc": "2.0",
+                        "id": id,
+                        "error": { "code": -32000, "message": "invalid active model" }
+                    }),
+                    other => panic!("must not persist after validation failure; got {other}"),
+                }
+                .to_string();
+                write_server_frame(&mut socket, SERVER_OPCODE_TEXT, resp.as_bytes(), true).unwrap();
+            }
+            methods
+        });
+
+        let client = DaemonClient::connect("127.0.0.1", port, "token").unwrap();
+        let mut runtime = test_runtime_over_client(client, "sess-cfg-invalid");
+        runtime.config = AppConfig {
+            providers: vec![ProviderEntry {
+                id: "acme".to_string(),
+                models: vec![
+                    ModelEntry {
+                        name: "acme-1".to_string(),
+                        ..ModelEntry::default()
+                    },
+                    ModelEntry {
+                        name: "acme-2".to_string(),
+                        ..ModelEntry::default()
+                    },
+                ],
+                ..ProviderEntry::default()
+            }],
+            active_model: ModelRef {
+                provider_id: "acme".to_string(),
+                name: "acme-1".to_string(),
+            },
+            ..AppConfig::default()
+        };
+
+        let err = runtime
+            .update_config_in_daemon(|cfg| {
+                cfg.active_model.name = "acme-2".to_string();
+            })
+            .unwrap_err();
+        assert_eq!(err.to_string(), "invalid active model");
+        assert_eq!(runtime.config.active_model.name, "acme-1");
+
+        runtime.client.close();
+        assert_eq!(server.join().unwrap(), vec!["host.validateConfig"]);
+    }
+
+    #[test]
+    fn update_config_in_daemon_orders_validation_persist_reload_and_propagates_reload_failure() {
+        use crate::model_registry::{ModelEntry, ModelRef, ProviderEntry};
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = thread::spawn(move || -> Vec<String> {
+            let (mut socket, _) = listener.accept().unwrap();
+            accept_ws_handshake(&mut socket).unwrap();
+            let mut methods = Vec::new();
+            let mut get_count = 0usize;
+            loop {
+                let frame = read_client_frame(&mut socket).unwrap();
+                if frame.opcode == SERVER_OPCODE_CLOSE {
+                    break;
+                }
+                let req: Value = serde_json::from_slice(&frame.payload).unwrap();
+                let id = req["id"].as_u64().unwrap();
+                let method = req["method"].as_str().unwrap_or("").to_string();
+                methods.push(method.clone());
+                let resp = match method.as_str() {
+                    "host.validateConfig"
+                    | "host.replaceConfig"
+                    | "session.setWebToolExposure"
+                    | "session.replaceConfig" => {
+                        json!({ "jsonrpc": "2.0", "id": id, "result": { "ok": true } })
+                    }
+                    "host.getConfig" => {
+                        get_count += 1;
+                        if get_count == 1 {
+                            json!({
+                                "jsonrpc": "2.0",
+                                "id": id,
+                                "result": {
+                                    "schemaVersion": 1,
+                                    "providers": [{ "id": "acme", "models": [{ "name": "acme-1" }, { "name": "acme-2" }] }],
+                                    "activeModel": { "providerId": "acme", "name": "acme-2" },
+                                    "tui": "inline"
+                                }
+                            })
+                        } else {
+                            json!({
+                                "jsonrpc": "2.0",
+                                "id": id,
+                                "error": { "code": -32000, "message": "config reload failed" }
+                            })
+                        }
+                    }
+                    other => panic!("unexpected RPC method: {other}"),
+                }
+                .to_string();
+                write_server_frame(&mut socket, SERVER_OPCODE_TEXT, resp.as_bytes(), true).unwrap();
+            }
+            methods
+        });
+
+        let client = DaemonClient::connect("127.0.0.1", port, "token").unwrap();
+        let mut runtime = test_runtime_over_client(client, "sess-cfg-order");
+        runtime.config = AppConfig {
+            providers: vec![ProviderEntry {
+                id: "acme".to_string(),
+                models: vec![
+                    ModelEntry {
+                        name: "acme-1".to_string(),
+                        ..ModelEntry::default()
+                    },
+                    ModelEntry {
+                        name: "acme-2".to_string(),
+                        ..ModelEntry::default()
+                    },
+                ],
+                ..ProviderEntry::default()
+            }],
+            active_model: ModelRef {
+                provider_id: "acme".to_string(),
+                name: "acme-1".to_string(),
+            },
+            ..AppConfig::default()
+        };
+
+        let updated = runtime
+            .update_config_in_daemon(|cfg| {
+                cfg.active_model.name = "acme-2".to_string();
+            })
+            .expect("transport config update succeeds");
+        assert_eq!(updated.active_model.name, "acme-2");
+        assert_eq!(runtime.config.active_model.name, "acme-2");
+
+        // Non-transport edit skips host.validateConfig and propagates host.getConfig errors.
+        let reload_err = runtime
+            .update_config_in_daemon(|cfg| {
+                cfg.tui = crate::ports::TuiMode::Fullscreen;
+            })
+            .unwrap_err();
+        assert_eq!(reload_err.to_string(), "config reload failed");
+        assert_eq!(runtime.config.tui, crate::ports::TuiMode::Inline);
+
+        runtime.client.close();
+        assert_eq!(
+            server.join().unwrap(),
+            vec![
+                "host.validateConfig",
+                "host.replaceConfig",
+                "host.getConfig",
+                "session.setWebToolExposure",
+                "session.replaceConfig",
+                "host.replaceConfig",
+                "host.getConfig",
+            ]
+        );
     }
 }

@@ -70,7 +70,7 @@ impl TuiShell {
                 });
             }
             ["use", model] => {
-                let mut config = self.runtime.config().clone();
+                let config = self.runtime.config().clone();
                 let model_ref = match config.parse_model_ref_selector(model) {
                     Ok(model_ref) => model_ref,
                     Err(message) => {
@@ -90,11 +90,10 @@ impl TuiShell {
                     });
                     return;
                 }
-                config.active_model = model_ref;
-                match self.runtime.save_config_to_daemon(&config) {
-                    Ok(()) => {
-                        let refreshed = self.runtime.reload_config_from_daemon().unwrap_or(config);
-                        self.runtime.replace_config(refreshed);
+                match self.runtime.update_config_in_daemon(|cfg| {
+                    cfg.active_model = model_ref;
+                }) {
+                    Ok(_) => {
                         self.apply_runtime_events();
                         self.messages.push(ThreadMessage {
                             role: MessageRole::Agent,
@@ -201,10 +200,7 @@ impl TuiShell {
                     .provider_models_remove(&model_ref.provider_id, &model_ref.name)
                 {
                     Ok(_) => {
-                        if let Ok(updated) = self.runtime.reload_config_from_daemon() {
-                            self.runtime.replace_config(updated);
-                            self.apply_runtime_events();
-                        }
+                        self.sync_runtime_config_from_daemon();
                         self.messages.push(ThreadMessage {
                             role: MessageRole::Agent,
                             content: t!("tui.model.removed", model = model).into_owned(),
@@ -267,10 +263,7 @@ impl TuiShell {
         };
         match self.runtime.provider_models_update(&request) {
             Ok(_) => {
-                if let Ok(updated) = self.runtime.reload_config_from_daemon() {
-                    self.runtime.replace_config(updated);
-                    self.apply_runtime_events();
-                }
+                self.sync_runtime_config_from_daemon();
                 self.push_agent_message(
                     t!(
                         "tui.model_picker.knob_updated",

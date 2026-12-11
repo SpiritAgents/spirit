@@ -62,8 +62,15 @@ impl RuntimeHandle {
         self.backend.replace_config(config)
     }
 
-    pub fn store_config(&mut self, config: AppConfig) {
-        self.backend.store_config(config)
+    pub fn update_config_in_daemon(
+        &mut self,
+        mutate: impl FnOnce(&mut AppConfig),
+    ) -> Result<AppConfig> {
+        self.backend.update_config_in_daemon(mutate)
+    }
+
+    pub fn sync_config_from_daemon(&mut self) -> Result<AppConfig> {
+        self.backend.sync_config_from_daemon()
     }
 
     pub fn call_remote_control(&mut self, method: &str, params: Value) -> Result<Value> {

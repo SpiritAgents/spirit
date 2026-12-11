@@ -713,13 +713,12 @@ impl TuiShell {
     fn switch_ui_locale(&mut self, locale_code: &str) {
         let normalized = locale::normalize_ui_locale(locale_code);
         let locale_name = locale::language_display_name(&normalized);
-        let mut config = self.runtime.config().clone();
-        config.ui_locale = Some(normalized);
-        match self.runtime.save_config_to_daemon(&config) {
-            Ok(()) => {
-                let updated = self.runtime.reload_config_from_daemon().unwrap_or(config);
+        match self.runtime.update_config_in_daemon(|config| {
+            config.ui_locale = Some(normalized);
+        }) {
+            Ok(updated) => {
                 locale::apply_ui_locale(&updated);
-                self.runtime.replace_config(updated);
+                self.apply_runtime_events();
                 self.messages.push(ThreadMessage {
                     role: MessageRole::Agent,
                     content: t!("tui.language.switch_success", locale_name = locale_name)
@@ -738,6 +737,18 @@ impl TuiShell {
                     .into_owned(),
                     tool_block: None,
                 });
+            }
+        }
+    }
+
+    pub(super) fn sync_runtime_config_from_daemon(&mut self) {
+        match self.runtime.sync_config_from_daemon() {
+            Ok(_) => {
+                let _ = self.apply_runtime_events();
+            }
+            Err(err) => {
+                logging::log_event(&format!("[config] reload from daemon failed: {err:#}"));
+                self.push_agent_message(err.to_string());
             }
         }
     }
