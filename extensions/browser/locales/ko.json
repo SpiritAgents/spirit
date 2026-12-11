@@ -34,6 +34,7 @@
     "forward": "앞으로",
     "reload": "새로고침",
     "pickerToggle": "선택 / 영역 선택",
-    "resizeDevtoolsWidth": "DevTools 너비 조정"
+    "resizeDevtoolsWidth": "DevTools 너비 조정",
+    "dismissError": "오류 닫기"
   }
 }

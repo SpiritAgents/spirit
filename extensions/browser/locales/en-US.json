@@ -34,6 +34,7 @@
     "forward": "Forward",
     "reload": "Reload",
     "pickerToggle": "Pick / Marquee",
-    "resizeDevtoolsWidth": "Resize DevTools width"
+    "resizeDevtoolsWidth": "Resize DevTools width",
+    "dismissError": "Dismiss Error"
   }
 }

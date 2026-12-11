@@ -34,6 +34,7 @@
     "forward": "Vor",
     "reload": "Neu laden",
     "pickerToggle": "Auswählen / Markieren",
-    "resizeDevtoolsWidth": "DevTools-Breite anpassen"
+    "resizeDevtoolsWidth": "DevTools-Breite anpassen",
+    "dismissError": "Fehler schließen"
   }
 }

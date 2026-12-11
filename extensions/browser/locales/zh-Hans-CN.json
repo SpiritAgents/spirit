@@ -34,6 +34,7 @@
     "forward": "前进",
     "reload": "刷新",
     "pickerToggle": "选择 / 框选",
-    "resizeDevtoolsWidth": "调整 DevTools 宽度"
+    "resizeDevtoolsWidth": "调整 DevTools 宽度",
+    "dismissError": "关闭错误"
   }
 }

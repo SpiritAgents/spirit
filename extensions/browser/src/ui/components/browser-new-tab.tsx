@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { RefreshCw } from "lucide-react";
 import { Button } from "@spiritagent/ui/button";
@@ -6,6 +6,7 @@ import { cn } from "@spiritagent/ui/cn";
 import type { SpiritDesktopTabPageApi } from "@spiritagent/extension-toolkit/desktop-ui";
 import { toLocalHostUrl } from "../../browser-url.js";
 import type { LocalListeningEndpoint } from "../../local-listeners.js";
+import { warnBrowserError } from "../lib/browser-errors.js";
 
 export function BrowserNewTabPage({
   page,
@@ -17,6 +18,15 @@ export function BrowserNewTabPage({
   const { t } = useTranslation();
   const [endpoints, setEndpoints] = useState<LocalListeningEndpoint[]>([]);
   const [scanning, setScanning] = useState(true);
+  const [scanError, setScanError] = useState<string | null>(null);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const addEndpoint = useCallback((item: LocalListeningEndpoint) => {
     setEndpoints((prev) => {
@@ -35,6 +45,7 @@ export function BrowserNewTabPage({
         if (cancelled || !Array.isArray(items)) {
           return;
         }
+        setScanError(null);
         setEndpoints((prev) => {
           const merged = [...prev];
           for (const item of items as LocalListeningEndpoint[]) {
@@ -46,7 +57,12 @@ export function BrowserNewTabPage({
           return merged;
         });
       })
-      .catch(() => undefined)
+      .catch((error: unknown) => {
+        const message = warnBrowserError("list local listeners", error);
+        if (!cancelled) {
+          setScanError(message);
+        }
+      })
       .finally(() => {
         if (!cancelled) {
           setScanning(false);
@@ -69,11 +85,21 @@ export function BrowserNewTabPage({
 
   const handleRefresh = useCallback(() => {
     setEndpoints([]);
+    setScanError(null);
     setScanning(true);
     void page
       .request("scanLocalListeners")
-      .catch(() => undefined)
-      .finally(() => setScanning(false));
+      .catch((error: unknown) => {
+        const message = warnBrowserError("scan local listeners", error);
+        if (mountedRef.current) {
+          setScanError(message);
+        }
+      })
+      .finally(() => {
+        if (mountedRef.current) {
+          setScanning(false);
+        }
+      });
   }, [page]);
 
   return (
@@ -96,9 +122,14 @@ export function BrowserNewTabPage({
           {t("ui.refreshPorts")}
         </Button>
       </div>
+      {scanError ? (
+        <p role="alert" className="mb-2 text-xs text-destructive">
+          {scanError}
+        </p>
+      ) : null}
       {endpoints.length === 0 && scanning ? (
         <p className="text-muted-foreground">{t("ui.scanningPorts")}</p>
-      ) : endpoints.length === 0 ? (
+      ) : endpoints.length === 0 && !scanError ? (
         <p className="text-muted-foreground">{t("ui.noLocalPorts")}</p>
       ) : (
         <ul className="min-h-0 flex-1 space-y-1 overflow-y-auto">

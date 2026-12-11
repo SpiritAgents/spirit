@@ -34,6 +34,7 @@
     "forward": "Adelante",
     "reload": "Recargar",
     "pickerToggle": "Seleccionar / marquesina",
-    "resizeDevtoolsWidth": "Cambiar ancho de DevTools"
+    "resizeDevtoolsWidth": "Cambiar ancho de DevTools",
+    "dismissError": "Cerrar error"
   }
 }

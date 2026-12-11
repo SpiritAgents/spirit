@@ -351,6 +351,7 @@ test("corrupt credentials still open management so the user can explicitly disco
   for (const raw of [
     "malformed-private-value",
     JSON.stringify({ accessToken: 123, login: "fixture-account" }),
+    JSON.stringify({ accessToken: "missing-refresh-metadata", login: "fixture-account" }),
   ]) {
     const f = fixture();
     f.secrets.set(GITHUB_CREDENTIAL_SLOT, raw);

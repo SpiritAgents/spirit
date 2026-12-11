@@ -1,29 +1,47 @@
+import i18next from "i18next";
 import { useEffect, useState } from "react";
+import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
-import type { SpiritDesktopTabPageContext } from "@spiritagent/extension-toolkit/desktop-ui";
+import { cjkSpacingPlugin, FALLBACK_LANGUAGE } from "@spiritagent/i18n";
+import {
+  createPageI18n,
+  getSpiritTabBridge,
+  subscribePageContext,
+  type SpiritDesktopTabPageContext,
+} from "@spiritagent/extension-toolkit/desktop-ui";
+import { resources } from "../locales.js";
 import { BrowserTab } from "./components/browser-tab.js";
-import { bridge, createPageI18n, subscribePageContext } from "./page-runtime.js";
+import { warnBrowserError } from "./lib/browser-errors.js";
 import "./style.css";
 
 async function start() {
-  const page = bridge.tab;
-  const webViews = bridge.webViews;
+  const { tab: page, webViews } = getSpiritTabBridge();
+  if (!webViews) {
+    throw new Error("Spirit desktop webViews bridge (window.spirit.webViews) is not available.");
+  }
+  const resolvedWebViews = webViews;
   const initial = await page.ready();
-  const initialLayout = ((await page.request("getLayout").catch(() => ({}))) ?? {}) as Record<
-    string,
-    unknown
-  >;
+  const initialLayout = ((await page.request("getLayout").catch((error: unknown) => {
+    warnBrowserError("load layout preferences", error);
+    return {};
+  })) ?? {}) as Record<string, unknown>;
   const initialDevtoolsWidth =
     typeof initialLayout["devtools-width"] === "number"
       ? initialLayout["devtools-width"]
       : undefined;
-  const i18n = await createPageI18n(initial.locale);
+  const i18n = await createPageI18n({
+    instance: i18next.createInstance(),
+    resources,
+    locale: initial.locale,
+    fallbackLocale: FALLBACK_LANGUAGE,
+    plugins: [cjkSpacingPlugin],
+  });
 
   function App() {
     const [context, setContext] = useState<SpiritDesktopTabPageContext>(initial);
 
-    useEffect(() => subscribePageContext(page, i18n, setContext), []);
+    useEffect(() => subscribePageContext(page, i18n, setContext, { flush: flushSync }), []);
 
     useEffect(() => page.mounted(), []);
 
@@ -33,7 +51,7 @@ async function start() {
           context={context}
           initialDevtoolsWidth={initialDevtoolsWidth}
           page={page}
-          webViews={webViews}
+          webViews={resolvedWebViews}
         />
       </I18nextProvider>
     );
@@ -42,4 +60,10 @@ async function start() {
   createRoot(document.getElementById("root")!).render(<App />);
 }
 
-void start().catch((error) => bridge.tab.fail(error));
+void start().catch((error: unknown) => {
+  try {
+    getSpiritTabBridge().tab.fail(error);
+  } catch {
+    console.error("[browser] failed to start tab:", error);
+  }
+});

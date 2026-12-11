@@ -34,6 +34,7 @@
     "forward": "Вперёд",
     "reload": "Обновить",
     "pickerToggle": "Выбрать / рамка",
-    "resizeDevtoolsWidth": "Изменить ширину DevTools"
+    "resizeDevtoolsWidth": "Изменить ширину DevTools",
+    "dismissError": "Скрыть ошибку"
   }
 }

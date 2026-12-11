@@ -1,25 +1,32 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ExternalLink } from "lucide-react";
+import {
+  deriveOAuthAuthorizationViewModel,
+  type OAuthAuthorizationState,
+} from "@spiritagent/extension-toolkit/desktop-ui";
 import { Button } from "@spiritagent/ui/button";
 import { DialogFooter, DialogFooterActions } from "@spiritagent/ui/dialog";
 import { Spinner } from "@spiritagent/ui/spinner";
-import type { VercelAuthorizationState } from "../../extension.js";
+
 export function VercelAuthorizationView({
   state,
   close,
   openExternal,
 }: {
-  state: VercelAuthorizationState;
+  state: OAuthAuthorizationState;
   close(result?: unknown): void;
   openExternal(url: string): Promise<void>;
 }) {
   const { t } = useTranslation();
   const [externalError, setExternalError] = useState<string>();
+  const viewModel = deriveOAuthAuthorizationViewModel(state, externalError);
+  const waitingUrl = viewModel.phase === "waiting" ? viewModel.authorizationUrl : undefined;
+
   return (
     <div className="grid gap-4 p-4">
       <div className="flex min-h-[10rem] flex-col items-center justify-center py-2 text-center">
-        {state.phase === "waiting" ? (
+        {waitingUrl ? (
           <div className="flex flex-col items-center gap-4">
             <div className="flex items-center gap-2 text-sm text-foreground">
               <Spinner className="text-muted-foreground" />
@@ -32,33 +39,31 @@ export function VercelAuthorizationView({
               className="size-8"
               aria-label={t("vercel.openAuthorizationPage")}
               onClick={() => {
-                void openExternal(state.authorizationUrl).catch((error) =>
-                  setExternalError(String(error)),
-                );
+                void openExternal(waitingUrl).catch((error) => setExternalError(String(error)));
               }}
             >
               <ExternalLink className="size-4" aria-hidden strokeWidth={1.75} />
             </Button>
           </div>
-        ) : state.phase === "loading" ? (
+        ) : viewModel.phase === "loading" ? (
           <Spinner className="size-8 text-muted-foreground" />
-        ) : state.phase === "connected" ? (
+        ) : viewModel.phase === "connected" ? (
           <p className="text-sm">
-            {state.username
-              ? t("vercel.connectedAs", { username: state.username })
+            {viewModel.accountLabel
+              ? t("vercel.connectedAs", { username: viewModel.accountLabel })
               : t("vercel.connected")}
           </p>
         ) : null}
       </div>
-      {state.phase === "error" || externalError ? (
+      {viewModel.errorMessage ? (
         <p role="alert" className="text-center text-sm text-destructive">
-          {state.phase === "error" ? state.message : externalError}
+          {viewModel.errorMessage}
         </p>
       ) : null}
       {/* The page viewport is the dialog width, not the Desktop viewport. Keep the native desktop layout. */}
       <DialogFooter className="flex-row justify-end">
         <DialogFooterActions className="flex-row items-center justify-end">
-          {state.phase === "connected" || (state.phase === "error" && state.canDisconnect) ? (
+          {viewModel.canDisconnect ? (
             <Button
               type="button"
               variant="destructive"

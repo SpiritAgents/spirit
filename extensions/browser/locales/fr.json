@@ -34,6 +34,7 @@
     "forward": "Suivant",
     "reload": "Recharger",
     "pickerToggle": "Sélection / rectangle",
-    "resizeDevtoolsWidth": "Redimensionner la largeur des DevTools"
+    "resizeDevtoolsWidth": "Redimensionner la largeur des DevTools",
+    "dismissError": "Ignorer l'erreur"
   }
 }
