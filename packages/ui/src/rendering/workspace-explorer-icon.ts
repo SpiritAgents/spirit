@@ -13,6 +13,8 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
+import { workspaceFileBasename } from "./file-picker-path.js";
+
 type WorkspaceExplorerEntryKind = "file" | "dir";
 
 /** Picks an icon by extension / common file name (name-based heuristics, not a theme engine mapping). */
@@ -101,4 +103,11 @@ export function resolveWorkspaceFilesTabIcon(
     return undefined;
   }
   return workspaceExplorerIcon(title, "file");
+}
+
+export function workspaceExplorerIconForPath(
+  path: string,
+  kind: WorkspaceExplorerEntryKind = "file",
+): LucideIcon {
+  return workspaceExplorerIcon(workspaceFileBasename(path), kind);
 }

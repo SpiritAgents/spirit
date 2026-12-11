@@ -1,6 +1,6 @@
 import { useId } from "react";
 
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 
 const LOGO_PATH =
   "M0 0L141.409 69.4512L70.7825 78.2408C61.5778 79.3863 53.5378 85.016 49.3132 93.2737L16.8979 156.635L0 0Z";

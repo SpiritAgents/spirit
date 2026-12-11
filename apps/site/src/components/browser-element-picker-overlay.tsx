@@ -7,7 +7,7 @@ import {
   PICKER_OVERLAY_RING,
   PICKER_OVERLAY_TRANSITION_MS,
 } from "@/lib/browser-element-picker-styles";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 
 type BrowserElementPickerOverlayProps = {
   targetRects: Partial<Record<BrowserPickerTarget, DOMRect>>;

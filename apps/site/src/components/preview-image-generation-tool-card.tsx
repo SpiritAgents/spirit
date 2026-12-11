@@ -3,13 +3,13 @@ import { FONT_WEIGHT_NORMAL } from "@/lib/typography";
 
 import { Maximize2 } from "lucide-react";
 
-import { Button } from "@/components/ui/button";
+import { Button } from "@spiritagent/ui/button";
 import {
   IMAGE_PREVIEW_FLOATING_ACTION_BUTTON_CLASS,
   ImagePreviewDialog,
-} from "@/components/ui/image-preview-dialog";
+} from "@spiritagent/ui/image-preview-dialog";
 import { useI18n } from "@/i18n/provider";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 import type { ToolBlockSnapshot } from "@/types/spirit-desktop";
 
 const floatingActionCardRevealClass =

@@ -22,7 +22,7 @@ import {
 } from "@/lib/site-layout";
 import { getSiteNavMenus, SITE_NAV_MENU_KEYS, type SiteNavMenuKey } from "@/lib/site-nav-menus";
 import { SPIRIT_GITHUB_REPO_URL } from "@/lib/github-links";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 
 const GITHUB_REPO_URL = SPIRIT_GITHUB_REPO_URL;
 

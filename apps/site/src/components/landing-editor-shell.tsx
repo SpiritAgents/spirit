@@ -2,7 +2,7 @@ import { DesktopMacTrafficLights } from "@/components/desktop-mac-traffic-lights
 import { LandingEditorCodePane } from "@/components/landing-editor-code-pane";
 import { LandingEditorFileTree } from "@/components/landing-editor-file-tree";
 import { COMPLETION_DEMO_FILE_TREE } from "@/lib/landing-code-completion-demo-script";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 
 type LandingEditorShellProps = {
   active: boolean;

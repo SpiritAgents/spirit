@@ -5,7 +5,7 @@ import {
   BROWSER_ELEMENT_CHIP_ICON_CLASS,
 } from "@/lib/browser-element-chip-styles";
 import type { BrowserElementAttachment } from "@/lib/browser-element-attachment";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 
 type BrowserElementChipProps = {
   attachment: BrowserElementAttachment;

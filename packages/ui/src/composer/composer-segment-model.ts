@@ -187,259 +187,64 @@ export function extractComposerChipMetadata(segs: RichSegment[]): {
   return { referencedWorkspaceFilePaths, skillChipAliases };
 }
 
+type SeparatorSegmentClass = "text" | "inlineChip" | "block" | "quote" | "control";
+
+function classifySegmentForSeparator(kind: RichSegment["kind"]): SeparatorSegmentClass {
+  switch (kind) {
+    case "text":
+      return "text";
+    case "element":
+    case "prDiff":
+      return "block";
+    case "messageQuote":
+      return "quote";
+    case "loop":
+    case "plan":
+    case "ask":
+    case "debug":
+      return "control";
+    case "terminalSnippet":
+    case "fileSnippet":
+    case "gitCommit":
+    case "workspaceFile":
+    case "sessionReference":
+    case "skill":
+      return "inlineChip";
+  }
+}
+
+const NON_TEXT_SEPARATOR_TABLE: Record<
+  Exclude<SeparatorSegmentClass, "text">,
+  Record<Exclude<SeparatorSegmentClass, "text">, string>
+> = {
+  block: { block: "\n\n", inlineChip: "\n", quote: "\n", control: "\n\n" },
+  inlineChip: { block: "\n", inlineChip: "\n", quote: "\n", control: "\n\n" },
+  quote: { block: "\n", inlineChip: "\n", quote: "\n", control: "\n" },
+  control: { block: "\n\n", inlineChip: "\n\n", quote: "\n", control: "\n\n" },
+};
+
 /** Separator between serialized parts; avoids extra blank lines around inline chips. */
 export function messageSegmentSeparator(prev: RichSegment, next: RichSegment): string {
-  if (prev.kind === "text" && next.kind === "text") return "";
+  const prevClass = classifySegmentForSeparator(prev.kind);
+  const nextClass = classifySegmentForSeparator(next.kind);
 
-  if (prev.kind === "text" && next.kind === "element") {
-    const v = prev.value;
-    if (!v) return "\n";
-    if (v.endsWith("\n\n")) return "";
-    if (v.endsWith("\n")) return "\n";
-    return "\n";
+  if (prevClass === "text" && nextClass === "text") {
+    return "";
+  }
+  if (prevClass === "text") {
+    if (nextClass === "control") {
+      return "\n\n";
+    }
+    return prev.kind === "text" && prev.value.endsWith("\n\n") ? "" : "\n";
+  }
+  if (nextClass === "text") {
+    if (prevClass === "control") {
+      return "\n\n";
+    }
+    return next.kind === "text" && next.value ? "\n" : "";
   }
 
-  if (prev.kind === "text" && next.kind === "prDiff") {
-    const v = prev.value;
-    if (!v) return "\n";
-    if (v.endsWith("\n\n")) return "";
-    if (v.endsWith("\n")) return "\n";
-    return "\n";
-  }
-
-  if (prev.kind === "text" && next.kind === "terminalSnippet") {
-    const v = prev.value;
-    if (!v) return "\n";
-    if (v.endsWith("\n\n")) return "";
-    if (v.endsWith("\n")) return "\n";
-    return "\n";
-  }
-
-  if (prev.kind === "text" && next.kind === "fileSnippet") {
-    const v = prev.value;
-    if (!v) return "\n";
-    if (v.endsWith("\n\n")) return "";
-    if (v.endsWith("\n")) return "\n";
-    return "\n";
-  }
-
-  if (prev.kind === "text" && next.kind === "gitCommit") {
-    const v = prev.value;
-    if (!v) return "\n";
-    if (v.endsWith("\n\n")) return "";
-    if (v.endsWith("\n")) return "\n";
-    return "\n";
-  }
-
-  if (prev.kind === "element" && next.kind === "text") {
-    const v = next.value;
-    if (!v) return "";
-    if (v.startsWith("\n\n")) return "\n";
-    if (v.startsWith("\n")) return "\n";
-    return "\n";
-  }
-
-  if (prev.kind === "prDiff" && next.kind === "text") {
-    const v = next.value;
-    if (!v) return "";
-    if (v.startsWith("\n\n")) return "\n";
-    if (v.startsWith("\n")) return "\n";
-    return "\n";
-  }
-
-  if (prev.kind === "terminalSnippet" && next.kind === "text") {
-    const v = next.value;
-    if (!v) return "";
-    if (v.startsWith("\n\n")) return "\n";
-    if (v.startsWith("\n")) return "\n";
-    return "\n";
-  }
-
-  if (prev.kind === "fileSnippet" && next.kind === "text") {
-    const v = next.value;
-    if (!v) return "";
-    if (v.startsWith("\n\n")) return "\n";
-    if (v.startsWith("\n")) return "\n";
-    return "\n";
-  }
-
-  if (prev.kind === "text" && next.kind === "messageQuote") {
-    const v = prev.value;
-    if (!v) return "\n";
-    if (v.endsWith("\n\n")) return "";
-    if (v.endsWith("\n")) return "\n";
-    return "\n";
-  }
-
-  if (prev.kind === "messageQuote" && next.kind === "text") {
-    const v = next.value;
-    if (!v) return "";
-    if (v.startsWith("\n\n")) return "\n";
-    if (v.startsWith("\n")) return "\n";
-    return "\n";
-  }
-
-  if (prev.kind === "gitCommit" && next.kind === "text") {
-    const v = next.value;
-    if (!v) return "";
-    if (v.startsWith("\n\n")) return "\n";
-    if (v.startsWith("\n")) return "\n";
-    return "\n";
-  }
-
-  if (
-    (prev.kind === "terminalSnippet" &&
-      (next.kind === "element" ||
-        next.kind === "prDiff" ||
-        next.kind === "fileSnippet" ||
-        next.kind === "gitCommit")) ||
-    (next.kind === "terminalSnippet" &&
-      (prev.kind === "element" ||
-        prev.kind === "prDiff" ||
-        prev.kind === "fileSnippet" ||
-        prev.kind === "gitCommit")) ||
-    (prev.kind === "terminalSnippet" && next.kind === "terminalSnippet") ||
-    (prev.kind === "fileSnippet" &&
-      (next.kind === "element" ||
-        next.kind === "prDiff" ||
-        next.kind === "terminalSnippet" ||
-        next.kind === "gitCommit")) ||
-    (next.kind === "fileSnippet" &&
-      (prev.kind === "element" ||
-        prev.kind === "prDiff" ||
-        prev.kind === "terminalSnippet" ||
-        prev.kind === "gitCommit")) ||
-    (prev.kind === "fileSnippet" && next.kind === "fileSnippet") ||
-    (prev.kind === "gitCommit" &&
-      (next.kind === "element" ||
-        next.kind === "prDiff" ||
-        next.kind === "terminalSnippet" ||
-        next.kind === "fileSnippet")) ||
-    (next.kind === "gitCommit" &&
-      (prev.kind === "element" ||
-        prev.kind === "prDiff" ||
-        prev.kind === "terminalSnippet" ||
-        prev.kind === "fileSnippet")) ||
-    (prev.kind === "gitCommit" && next.kind === "gitCommit")
-  ) {
-    return "\n";
-  }
-
-  if (prev.kind === "text" && next.kind === "workspaceFile") {
-    const v = prev.value;
-    if (!v) return "\n";
-    if (v.endsWith("\n\n")) return "";
-    if (v.endsWith("\n")) return "\n";
-    return "\n";
-  }
-
-  if (prev.kind === "text" && next.kind === "sessionReference") {
-    const v = prev.value;
-    if (!v) return "\n";
-    if (v.endsWith("\n\n")) return "";
-    if (v.endsWith("\n")) return "\n";
-    return "\n";
-  }
-
-  if (prev.kind === "text" && next.kind === "skill") {
-    const v = prev.value;
-    if (!v) return "\n";
-    if (v.endsWith("\n\n")) return "";
-    if (v.endsWith("\n")) return "\n";
-    return "\n";
-  }
-
-  if (prev.kind === "workspaceFile" && next.kind === "text") {
-    const v = next.value;
-    if (!v) return "";
-    if (v.startsWith("\n\n")) return "\n";
-    if (v.startsWith("\n")) return "\n";
-    return "\n";
-  }
-
-  if (prev.kind === "sessionReference" && next.kind === "text") {
-    const v = next.value;
-    if (!v) return "";
-    if (v.startsWith("\n\n")) return "\n";
-    if (v.startsWith("\n")) return "\n";
-    return "\n";
-  }
-
-  if (prev.kind === "skill" && next.kind === "text") {
-    const v = next.value;
-    if (!v) return "";
-    if (v.startsWith("\n\n")) return "\n";
-    if (v.startsWith("\n")) return "\n";
-    return "\n";
-  }
-
-  if (
-    (prev.kind === "workspaceFile" &&
-      (next.kind === "workspaceFile" ||
-        next.kind === "sessionReference" ||
-        next.kind === "skill" ||
-        next.kind === "element" ||
-        next.kind === "prDiff" ||
-        next.kind === "terminalSnippet" ||
-        next.kind === "fileSnippet" ||
-        next.kind === "gitCommit")) ||
-    (next.kind === "workspaceFile" &&
-      (prev.kind === "workspaceFile" ||
-        prev.kind === "sessionReference" ||
-        prev.kind === "skill" ||
-        prev.kind === "element" ||
-        prev.kind === "prDiff" ||
-        prev.kind === "terminalSnippet" ||
-        prev.kind === "fileSnippet" ||
-        prev.kind === "gitCommit")) ||
-    (prev.kind === "sessionReference" &&
-      (next.kind === "workspaceFile" ||
-        next.kind === "sessionReference" ||
-        next.kind === "skill" ||
-        next.kind === "element" ||
-        next.kind === "prDiff" ||
-        next.kind === "terminalSnippet" ||
-        next.kind === "fileSnippet" ||
-        next.kind === "gitCommit")) ||
-    (next.kind === "sessionReference" &&
-      (prev.kind === "workspaceFile" ||
-        prev.kind === "sessionReference" ||
-        prev.kind === "skill" ||
-        prev.kind === "element" ||
-        prev.kind === "prDiff" ||
-        prev.kind === "terminalSnippet" ||
-        prev.kind === "fileSnippet" ||
-        prev.kind === "gitCommit")) ||
-    (prev.kind === "skill" &&
-      (next.kind === "workspaceFile" ||
-        next.kind === "sessionReference" ||
-        next.kind === "skill" ||
-        next.kind === "element" ||
-        next.kind === "prDiff" ||
-        next.kind === "terminalSnippet" ||
-        next.kind === "fileSnippet" ||
-        next.kind === "gitCommit")) ||
-    (next.kind === "skill" &&
-      (prev.kind === "workspaceFile" ||
-        prev.kind === "sessionReference" ||
-        prev.kind === "skill" ||
-        prev.kind === "element" ||
-        prev.kind === "prDiff" ||
-        prev.kind === "terminalSnippet" ||
-        prev.kind === "fileSnippet" ||
-        prev.kind === "gitCommit"))
-  ) {
-    return "\n";
-  }
-
-  if (
-    (prev.kind === "messageQuote" && next.kind !== "text") ||
-    (next.kind === "messageQuote" && prev.kind !== "text")
-  ) {
-    return "\n";
-  }
-
-  return "\n\n";
+  return NON_TEXT_SEPARATOR_TABLE[prevClass][nextClass];
 }
 
 export function segmentsToMessageText(segs: RichSegment[]): string {

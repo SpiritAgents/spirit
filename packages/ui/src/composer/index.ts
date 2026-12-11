@@ -11,7 +11,6 @@ export * from "./agent-mode.js";
 export * from "./chip-navigate-context.js";
 export * from "./workspace-file-icon-context.js";
 export * from "./composer-segment-model.js";
-export * from "./composer-segments.js";
 export * from "./composer-agent-mode-policy.js";
 export * from "./composer-agent-mode-segments.js";
 export * from "./composer-loop-segments.js";

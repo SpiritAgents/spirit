@@ -29,7 +29,7 @@ import {
   type WorkspaceToolTab,
   type WorkspaceToolTabKind,
 } from "@/lib/workspace-tool-tabs";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 import type { PlanSnapshot, WorkspaceExplorerListResult } from "@/types/spirit-desktop";
 
 export type WorkspaceToolsTab = "files" | "terminal" | "git";

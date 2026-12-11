@@ -1,5 +1,6 @@
-import { useLayoutEffect, useRef, type RefObject } from "react";
+import type { RefObject } from "react";
 
+import { useShellDivider } from "./use-shell-divider.js";
 import {
   getWorkspaceToolsShellDividerLeftPx,
   getWorkspaceToolsShellSplit,
@@ -14,9 +15,31 @@ type UseWorkspaceToolsShellHorizontalDividerOptions = {
   dividerAttr: string;
   /** Re-sync when these elements resize (e.g. sibling pane height changes). */
   watchRefs?: RefObject<HTMLElement | null>[];
+  /** Primitive invalidation key to re-sync when external layout state changes. */
+  layoutKey?: string | number;
 };
 
-const shellHorizontalDividerRefCounts = new Map<string, number>();
+const WORKSPACE_TOOLS_DIVIDER_CLASS = "pointer-events-none absolute right-0 z-20 h-px bg-border/40";
+
+function serializeLayoutDeps(deps: readonly unknown[]): string {
+  return deps
+    .map((dep) => {
+      if (dep === null) return "null";
+      if (dep === undefined) return "undefined";
+      if (typeof dep === "string" || typeof dep === "number" || typeof dep === "boolean") {
+        return `${typeof dep}:${String(dep)}`;
+      }
+      return String(dep);
+    })
+    .join("|");
+}
+
+function getWorkspaceToolsInsetBounds(shellSplit: HTMLElement) {
+  return {
+    leftPx: getWorkspaceToolsShellDividerLeftPx(shellSplit),
+    rightPx: 0,
+  };
+}
 
 /**
  * Draws one horizontal divider in the workspace tools shell layer, level with an edge of a
@@ -32,99 +55,28 @@ export function useWorkspaceToolsShellHorizontalDivider(
     edge = "bottom",
     dividerAttr,
     watchRefs = [],
+    layoutKey,
   }: UseWorkspaceToolsShellHorizontalDividerOptions,
   layoutDeps: readonly unknown[] = [],
 ) {
-  const syncRef = useRef<(() => void) | null>(null);
-  const watchRefsRef = useRef(watchRefs);
-  watchRefsRef.current = watchRefs;
+  const resolvedLayoutKey =
+    layoutKey !== undefined
+      ? layoutKey
+      : layoutDeps.length > 0
+        ? serializeLayoutDeps(layoutDeps)
+        : undefined;
 
-  useLayoutEffect(() => {
-    if (!enabled) {
-      syncRef.current = null;
-      return;
-    }
-
-    const shellSplit = getWorkspaceToolsShellSplit();
-    if (!shellSplit) {
-      syncRef.current = null;
-      return;
-    }
-
-    let shellDivider = shellSplit.querySelector<HTMLElement>(`[${dividerAttr}]`);
-    if (!shellDivider) {
-      shellDivider = document.createElement("div");
-      shellDivider.setAttribute(dividerAttr, "");
-      shellDivider.className = "pointer-events-none absolute right-0 z-20 h-px bg-border/40";
-      shellSplit.appendChild(shellDivider);
-    }
-
-    shellHorizontalDividerRefCounts.set(
-      dividerAttr,
-      (shellHorizontalDividerRefCounts.get(dividerAttr) ?? 0) + 1,
-    );
-
-    const sync = () => {
-      const anchor = anchorRef.current;
-      if (!anchor) {
-        shellDivider!.style.display = "none";
-        return;
-      }
-
-      if (anchor.getClientRects().length === 0) {
-        // When the anchor is not laid out (hidden tabpanel, Tailwind hidden, etc.), it must be hidden, otherwise the previous sync's display:block is kept
-        shellDivider!.style.display = "none";
-        return;
-      }
-
-      const shellRect = shellSplit.getBoundingClientRect();
-      const anchorRect = anchor.getBoundingClientRect();
-      const leftPx = getWorkspaceToolsShellDividerLeftPx(shellSplit);
-      const topPx =
-        edge === "bottom"
-          ? shellLocalLengthFromViewportDelta(anchorRect.bottom - shellRect.top - 1)
-          : shellLocalLengthFromViewportDelta(anchorRect.top - shellRect.top);
-
-      shellDivider!.style.display = "block";
-      shellDivider!.style.left = `${leftPx}px`;
-      shellDivider!.style.right = "0px";
-      shellDivider!.style.top = `${topPx}px`;
-    };
-
-    syncRef.current = sync;
-    sync();
-
-    const resizeObserver = new ResizeObserver(sync);
-    const anchor = anchorRef.current;
-    if (anchor) {
-      resizeObserver.observe(anchor);
-    }
-    resizeObserver.observe(shellSplit);
-    for (const watchRef of watchRefsRef.current) {
-      const node = watchRef.current;
-      if (node) {
-        resizeObserver.observe(node);
-      }
-    }
-    const onWindowResize = () => sync();
-    window.addEventListener("resize", onWindowResize);
-
-    return () => {
-      syncRef.current = null;
-      resizeObserver.disconnect();
-      window.removeEventListener("resize", onWindowResize);
-      const ownerCount = (shellHorizontalDividerRefCounts.get(dividerAttr) ?? 1) - 1;
-      if (ownerCount <= 0) {
-        shellHorizontalDividerRefCounts.delete(dividerAttr);
-        shellDivider!.style.display = "none";
-      } else {
-        shellHorizontalDividerRefCounts.set(dividerAttr, ownerCount);
-      }
-    };
-  }, [anchorRef, dividerAttr, edge, enabled]);
-
-  useLayoutEffect(() => {
-    syncRef.current?.();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- caller controls layout invalidation
-  }, layoutDeps);
+  useShellDivider(anchorRef, {
+    getShell: getWorkspaceToolsShellSplit,
+    dividerAttr,
+    orientation: "horizontal",
+    edge,
+    enabled,
+    className: WORKSPACE_TOOLS_DIVIDER_CLASS,
+    watchRefs,
+    getInsetBounds: getWorkspaceToolsInsetBounds,
+    localLengthFromViewportDelta: shellLocalLengthFromViewportDelta,
+    onUnmountBehavior: "hide",
+    layoutKey: resolvedLayoutKey,
+  });
 }

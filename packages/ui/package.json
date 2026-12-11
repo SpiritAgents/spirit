@@ -30,6 +30,14 @@
       "types": "./dist/chrome.d.ts",
       "default": "./dist/chrome.js"
     },
+    "./chrome/*": {
+      "types": "./dist/chrome/*.d.ts",
+      "default": "./dist/chrome/*.js"
+    },
+    "./workspace-grouping": {
+      "types": "./dist/workspace-grouping.d.ts",
+      "default": "./dist/workspace-grouping.js"
+    },
     "./composer": {
       "types": "./dist/composer/index.d.ts",
       "default": "./dist/composer/index.js"
@@ -239,6 +247,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
     "prepublishOnly": "pnpm run build && node ../../scripts/publish/assert-no-workspace-deps.mjs"
   },
   "devDependencies": {

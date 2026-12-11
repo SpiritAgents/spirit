@@ -6,7 +6,7 @@ import { usePathname } from "fumadocs-core/framework";
 import * as Base from "fumadocs-ui/components/sidebar/base";
 
 import { FONT_WEIGHT_NORMAL } from "@/lib/typography";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 
 const sidebarItemClass = cn(
   `flex items-center rounded-sm px-2 py-1.5 text-sm text-foreground ${FONT_WEIGHT_NORMAL}`,

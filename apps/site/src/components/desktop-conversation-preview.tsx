@@ -12,7 +12,7 @@ import {
   shouldCompactAfterPreviousMessage,
 } from "@/components/conversation/preview-presentation";
 import { EmptyStateWorkspaceSelector } from "@/components/empty-state-workspace-selector";
-import { ScrollArea } from "@/components/ui/scroll-area";
+import { ScrollArea } from "@spiritagent/ui/scroll-area";
 import type { Messages } from "@/i18n/messages";
 import { useI18n } from "@/i18n/provider";
 import {
@@ -67,7 +67,7 @@ import {
   isNestedDesktopPreview,
   useDesktopPreviewDensity,
 } from "@/contexts/desktop-preview-density-context";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 import type { ConversationMessageSnapshot } from "@/types/spirit-desktop";
 
 type AvailableWorkspace = {

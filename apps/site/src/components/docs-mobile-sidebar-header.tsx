@@ -22,7 +22,7 @@ import {
 import { getSiteNavMenus } from "@/lib/site-nav-menus";
 import { FONT_WEIGHT_NORMAL } from "@/lib/typography";
 import { useMediaQuery } from "@/lib/use-media-query";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 
 function subscribeToMegaRoot(callback: () => void): () => void {
   const observer = new MutationObserver(callback);

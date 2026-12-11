@@ -4,10 +4,10 @@ import { FitAddon } from "@xterm/addon-fit";
 import { Terminal, type ITheme } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 
-import { Button } from "@/components/ui/button";
+import { Button } from "@spiritagent/ui/button";
 import type { Messages } from "@/i18n/messages";
 import { useI18n } from "@/i18n/provider";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 
 export type WorkspaceTerminalTabProps = {
   workspaceRoot: string;

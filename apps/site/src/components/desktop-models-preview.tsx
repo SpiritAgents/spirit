@@ -9,10 +9,10 @@ import { Sparkles } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { NoTranslate } from "@/components/no-translate";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { ScrollArea } from "@/components/ui/scroll-area";
+import { Button } from "@spiritagent/ui/button";
+import { Input } from "@spiritagent/ui/input";
+import { Label } from "@spiritagent/ui/label";
+import { ScrollArea } from "@spiritagent/ui/scroll-area";
 import {
   WindowDialog,
   WindowDialogContent,
@@ -23,7 +23,7 @@ import {
 } from "@/components/ui/window-dialog";
 import { useI18n } from "@/i18n/provider";
 import { FONT_WEIGHT_MEDIUM, FONT_WEIGHT_NORMAL } from "@/lib/typography";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 
 type ProviderRow = {
   id: string;

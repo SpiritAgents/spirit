@@ -1,0 +1,188 @@
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type PointerEvent,
+  type ReactNode,
+} from "react";
+
+import { cn } from "../cn.js";
+import { resizeCursor, useDragResizeCursor } from "../resize-cursor.js";
+import {
+  DESKTOP_ALL_TRANSLUCENCY_SPLIT_LINE_CLASS,
+  DESKTOP_PANE_SPLIT_LINE_CLASS,
+  DESKTOP_SIDEBAR_ONLY_SPLIT_LINE_CLASS,
+  DESKTOP_TRANSLUCENCY_SIDEBAR_TINT_CLASS,
+  THREAD_SIDEBAR_MIN_WIDTH_PX,
+  computeThreadSidebarMaxWidthPx,
+  threadSidebarShellWidth,
+} from "./chrome-tokens.js";
+
+export type ThreadSidebarShellProps = {
+  open: boolean;
+  widthPx: number;
+  onWidthChange: (widthPx: number) => void;
+  onWidthCommit?: (widthPx: number) => void;
+  resizeAriaLabel: string;
+  minWidthPx?: number;
+  maxWidthPx?: number;
+  useTranslucency?: boolean;
+  /** All-mode content tint; when false with native material on, the split uses the stronger Sidebar-only line. */
+  useContentTranslucency?: boolean;
+  children: ReactNode;
+  className?: string;
+};
+
+export function ThreadSidebarShell({
+  open,
+  widthPx,
+  onWidthChange,
+  onWidthCommit,
+  resizeAriaLabel,
+  minWidthPx = THREAD_SIDEBAR_MIN_WIDTH_PX,
+  maxWidthPx: maxWidthPxProp,
+  useTranslucency = false,
+  useContentTranslucency = false,
+  children,
+  className,
+}: ThreadSidebarShellProps) {
+  const [isResizing, setIsResizing] = useState(false);
+  const dragRef = useRef<{ startX: number; startWidth: number } | null>(null);
+  const dragCursor = useDragResizeCursor();
+  const latestWidthPxRef = useRef(widthPx);
+  useLayoutEffect(() => {
+    latestWidthPxRef.current = widthPx;
+  }, [widthPx]);
+  const [viewportMaxWidthPx, setViewportMaxWidthPx] = useState(computeThreadSidebarMaxWidthPx);
+  const maxWidthPx = maxWidthPxProp ?? viewportMaxWidthPx;
+
+  useEffect(() => {
+    if (maxWidthPxProp !== undefined) {
+      return;
+    }
+    const onWindowResize = () => {
+      setViewportMaxWidthPx(computeThreadSidebarMaxWidthPx());
+    };
+    window.addEventListener("resize", onWindowResize);
+    return () => window.removeEventListener("resize", onWindowResize);
+  }, [maxWidthPxProp]);
+
+  if (!open && isResizing) {
+    setIsResizing(false);
+  }
+
+  const clampWidth = useCallback(
+    (value: number) => Math.min(maxWidthPx, Math.max(minWidthPx, value)),
+    [minWidthPx, maxWidthPx],
+  );
+
+  const onResizePointerDown = useCallback(
+    (event: PointerEvent<HTMLDivElement>) => {
+      event.preventDefault();
+      setIsResizing(true);
+      dragRef.current = { startX: event.clientX, startWidth: widthPx };
+      dragCursor.start(resizeCursor(widthPx, minWidthPx, maxWidthPx, "right"));
+      event.currentTarget.setPointerCapture(event.pointerId);
+    },
+    [dragCursor, maxWidthPx, minWidthPx, widthPx],
+  );
+
+  const onResizePointerMove = useCallback(
+    (event: PointerEvent<HTMLDivElement>) => {
+      const drag = dragRef.current;
+      if (!drag) {
+        return;
+      }
+      const delta = event.clientX - drag.startX;
+      const next = clampWidth(drag.startWidth + delta);
+      dragCursor.update(resizeCursor(next, minWidthPx, maxWidthPx, "right"));
+      latestWidthPxRef.current = next;
+      onWidthChange(next);
+    },
+    [clampWidth, dragCursor, maxWidthPx, minWidthPx, onWidthChange],
+  );
+
+  const endResize = useCallback(
+    (event: PointerEvent<HTMLDivElement>) => {
+      dragCursor.end();
+      setIsResizing(false);
+      if (dragRef.current) {
+        onWidthCommit?.(latestWidthPxRef.current);
+      }
+      dragRef.current = null;
+      try {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      } catch {
+        // already released
+      }
+    },
+    [dragCursor, onWidthCommit],
+  );
+
+  const shellWidth = threadSidebarShellWidth(open, widthPx);
+  const innerWidth = `${widthPx}px`;
+
+  return (
+    <div
+      data-spirit-surface="thread-sidebar-shell"
+      className={cn(
+        "relative flex h-full min-h-0 shrink-0 flex-row self-stretch overflow-hidden",
+        useTranslucency ? DESKTOP_TRANSLUCENCY_SIDEBAR_TINT_CLASS : "bg-chrome-background",
+        isResizing
+          ? "transition-none"
+          : "transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none motion-reduce:duration-0",
+        className,
+      )}
+      style={{ width: shellWidth }}
+    >
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label={resizeAriaLabel}
+        aria-hidden={!open}
+        className={cn(
+          "group absolute inset-y-0 right-0 z-10 w-1 touch-none select-none",
+          !open && "pointer-events-none",
+          "before:absolute before:inset-y-0 before:-right-1 before:w-3 before:content-['']",
+        )}
+        style={{ cursor: resizeCursor(widthPx, minWidthPx, maxWidthPx, "right") }}
+        onPointerDown={onResizePointerDown}
+        onPointerMove={onResizePointerMove}
+        onPointerUp={endResize}
+        onPointerCancel={endResize}
+      >
+        <div
+          data-spirit-edge="thread-sidebar-divider"
+          className={cn(
+            "pointer-events-none absolute inset-y-0 right-0 w-px",
+            useContentTranslucency
+              ? DESKTOP_ALL_TRANSLUCENCY_SPLIT_LINE_CLASS
+              : useTranslucency
+                ? DESKTOP_SIDEBAR_ONLY_SPLIT_LINE_CLASS
+                : DESKTOP_PANE_SPLIT_LINE_CLASS,
+          )}
+          aria-hidden
+        />
+      </div>
+      <div
+        className={cn(
+          "flex h-full min-h-0 shrink-0 flex-row self-stretch",
+          !open && "pointer-events-none select-none",
+        )}
+        style={{ width: innerWidth }}
+        aria-hidden={!open}
+        inert={!open}
+      >
+        <div
+          data-spirit-surface="thread-sidebar"
+          className="h-full min-w-0 shrink-0 overflow-hidden"
+          style={{ width: widthPx }}
+        >
+          {children}
+        </div>
+      </div>
+    </div>
+  );
+}

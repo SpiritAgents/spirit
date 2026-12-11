@@ -7,16 +7,19 @@ import { FolderPlus, MessageSquareText } from "lucide-react";
 import {
   FilteredOverlayMenu,
   FilteredOverlayMenuTrigger,
-} from "@/components/ui/filtered-overlay-menu";
-import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
+} from "@spiritagent/ui/filtered-overlay-menu";
+import { DropdownMenuItem } from "@spiritagent/ui/dropdown-menu";
 import {
   DESKTOP_OVERLAY_LIST_ACTION_ITEM,
   DESKTOP_OVERLAY_LIST_ITEM,
   DESKTOP_OVERLAY_LIST_ITEM_PRIMARY,
   instantHoverMotionClass,
 } from "@/lib/desktop-chrome";
-import { resolveWorkspaceSelectorLabel, sameWorkspacePath } from "@/lib/workspace-display-label";
-import { cn } from "@/lib/utils";
+import {
+  resolveWorkspaceSelectorLabel,
+  sameWorkspacePath,
+} from "@spiritagent/ui/chrome/workspace-display-label";
+import { cn } from "@spiritagent/ui/cn";
 import type { DesktopAvailableWorkspace, DesktopWorkspaceBinding } from "@/types/spirit-desktop";
 
 export type EmptyStateWorkspaceSelectorProps = {
