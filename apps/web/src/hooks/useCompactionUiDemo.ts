@@ -5,7 +5,7 @@ import {
   buildCompactionDemoPendingAux,
   type CompactionUiDemoPhase,
 } from "@/lib/compaction-ui-demo";
-import type { ConversationMessageSnapshot, PendingAssistantAux } from "@/types";
+import type { ConversationMessageSnapshot, PendingAssistantAux } from "@spiritagent/api/types";
 
 const SPINNER_MS = 180;
 const STREAM_TICK_MS = 45;

@@ -8,13 +8,13 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { AutomationSettingsPanel } from "@/components/automation-settings-panel";
 import { CreateAutomationDialog } from "@/components/create-automation-dialog";
-import { TooltipProvider } from "@/components/ui/tooltip";
+import { TooltipProvider } from "@spiritagent/ui/tooltip";
 import type {
   DesktopAutomationDefinition,
   DesktopCreateAutomationRequest,
   DesktopSnapshot,
   DesktopUpdateAutomationRequest,
-} from "@/types";
+} from "@spiritagent/api/types";
 import type { ModelPickerModelProfile } from "@spiritagent/ui/model-picker";
 import { UiTestProviders } from "./ui-test-providers";
 

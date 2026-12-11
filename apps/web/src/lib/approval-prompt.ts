@@ -1,7 +1,7 @@
 import type { JsonValue, ToolApprovalPrompt, ToolApprovalRequest } from "@spiritagent/agent-core";
-import { formatDesktopAutomationTimeOfDay } from "./automation-schedule.js";
-import type { DesktopAutomationTrigger } from "./automation-trigger.js";
-import { isValidDesktopAutomationTrigger } from "./automation-trigger.js";
+import { formatDesktopAutomationTimeOfDay } from "@spiritagent/api/lib/automation-schedule";
+import type { DesktopAutomationTrigger } from "@spiritagent/api/lib/automation-trigger";
+import { isValidDesktopAutomationTrigger } from "@spiritagent/api/lib/automation-trigger";
 import { formatLazyToolCallDetail } from "./lazy-tool-call-display.js";
 
 export type ApprovalPromptTranslate = (key: string, options?: Record<string, unknown>) => string;
@@ -86,14 +86,11 @@ function approvalViewTitle(
       return t("approval.title.useResource", { subject: request.subject });
     case "lazy_tool_call":
       // MCP titles read "{Server} {Tool}" from the advertised titles, else the ids in UI casing
-      // (well-known overrides keep `ai` → `AI`); the built-in and unknown-provider forms keep
-      // their localized generic titles.
+      // (well-known overrides keep `ai` → `AI`); non-MCP lazy tool calls use the generic title.
       if (request.provider === "mcp") {
         return formatLazyToolCallDetail("mcp", request.server, request.tool, request);
       }
-      return request.provider === "built-in"
-        ? t("approval.title.lazyBuiltInToolCall")
-        : t("approval.title.lazyToolCall");
+      return t("approval.title.lazyToolCall");
     default:
       return toolName;
   }
@@ -153,10 +150,8 @@ function approvalViewBody(request: ToolApprovalRequest, t: ApprovalPromptTransla
           ? t("approval.field.noArguments")
           : JSON.stringify(request.arguments, null, 2);
       return [
-        // Unknown providers keep their provider line since the title cannot carry it.
-        ...(request.provider !== "built-in" && request.provider !== "mcp"
-          ? [t("approval.field.provider", { provider: request.provider })]
-          : []),
+        // Non-MCP lazy tool calls emit provider, server, tool, and arguments lines since the generic title does not carry them.
+        t("approval.field.provider", { provider: request.provider }),
         t("approval.field.server", { server: request.server }),
         t("approval.field.tool", { tool: request.tool }),
         t("approval.field.arguments", { arguments: argsText }),

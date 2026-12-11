@@ -3,12 +3,14 @@ import { useTranslation } from "react-i18next";
 
 import "@xterm/xterm/css/xterm.css";
 
-import { Button } from "@/components/ui/button";
+import { getElectronShellBridge } from "@/adapters/electron";
+
+import { Button } from "@spiritagent/ui/button";
 import { WorkspaceTerminalContextMenu } from "@/components/workspace-terminal-context-menu";
 import { TerminalSelectionMenu } from "@/components/workspace-terminal-selection-menu";
 import { createWorkspaceTerminalSession } from "@/lib/workspace-xterm";
 import { desktopTranslucencyTerminalTintClass } from "@/lib/desktop-translucency-surface";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 import type { Terminal } from "@xterm/xterm";
 
 export type WorkspaceTerminalTabProps = {
@@ -38,8 +40,8 @@ export function WorkspaceTerminalTab({
   const containerRef = useRef<HTMLDivElement>(null);
   const sessionScheduleFitRef = useRef<(() => void) | null>(null);
   const [retryNonce, setRetryNonce] = useState(0);
-  const bridge = typeof window !== "undefined" ? window.spiritDesktop : undefined;
-  const canEmbed = Boolean(bridge?.ptyCreate);
+  const shell = getElectronShellBridge();
+  const canEmbed = Boolean(shell);
   const trimmed = workspaceRoot.trim();
   const terminalSessionKey = `${trimmed}\u0000${canEmbed}\u0000${retryNonce}`;
   const [terminalResult, setTerminalResult] = useState<{
@@ -66,8 +68,8 @@ export function WorkspaceTerminalTab({
   });
 
   useEffect(() => {
-    const b = typeof window !== "undefined" ? window.spiritDesktop : undefined;
-    if (!trimmed || !b?.ptyCreate || !b.ptySubscribe) {
+    const shellBridge = getElectronShellBridge();
+    if (!trimmed || !shellBridge) {
       return;
     }
 
@@ -79,7 +81,7 @@ export function WorkspaceTerminalTab({
     const session = createWorkspaceTerminalSession({
       container: el,
       cwd: trimmed,
-      bridge: b,
+      bridge: shellBridge,
       onTitleChange: (title) => onTitleChangeRef.current?.(title),
       onEmbedError: (message) => setEmbedErrorResult({ key: terminalSessionKey, message }),
       shellExitedMessage: (exitCode) => tRef.current("workspace.terminalExited", { exitCode }),
@@ -107,17 +109,17 @@ export function WorkspaceTerminalTab({
   }, [suspendTerminalResize]);
 
   const openExternal = (): void => {
-    if (!bridge?.openSystemTerminal || !trimmed) {
+    if (!shell || !trimmed) {
       return;
     }
-    void bridge.openSystemTerminal(trimmed);
+    void shell.openSystemTerminal(trimmed);
   };
 
   if (!trimmed) {
     return <p className="text-muted-foreground">{t("workspace.openWorkspaceToUse")}</p>;
   }
 
-  if (!canEmbed || !bridge?.openSystemTerminal) {
+  if (!canEmbed) {
     return <p className="text-muted-foreground">{t("workspace.terminalElectronOnly")}</p>;
   }
 

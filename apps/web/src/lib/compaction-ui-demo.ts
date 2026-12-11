@@ -1,5 +1,5 @@
 import i18n from "@/lib/i18n";
-import type { ConversationMessageSnapshot, PendingAssistantAux } from "../types.js";
+import type { ConversationMessageSnapshot, PendingAssistantAux } from "@spiritagent/api/types";
 
 /** Negative ids — UI-only demo, never persisted. */
 export const COMPACTION_UI_DEMO_MESSAGE_IDS = {

@@ -6,7 +6,7 @@ import {
   DEMO_PATCH_MULTI_HUNK_PATH,
 } from "@/lib/approval-preview-demo";
 import { formatLazyToolCallDetail } from "@/lib/lazy-tool-call-display";
-import type { ToolBlockSnapshot } from "@/types";
+import type { ToolBlockSnapshot } from "@spiritagent/api/types";
 
 /**
  * UI-only demo: one completed tool card per agent tool, mirroring the snapshots the host writes

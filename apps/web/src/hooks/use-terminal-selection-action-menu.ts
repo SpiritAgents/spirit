@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 
-import { attachKeyboardSelectionMenuSync } from "@/lib/contained-text-selection";
-import type { SelectionAnchorRect } from "@/hooks/use-text-selection-action-menu";
+import { attachKeyboardSelectionMenuSync } from "@spiritagent/ui/rendering/contained-text-selection";
+import type { SelectionAnchorRect } from "@spiritagent/ui/rendering/use-text-selection-action-menu";
 import type { Terminal } from "@xterm/xterm";
 
 type UseTerminalSelectionActionMenuOptions = {

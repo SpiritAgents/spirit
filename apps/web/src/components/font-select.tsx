@@ -3,11 +3,13 @@ import { LoaderCircle } from "@spiritagent/icons/loader-circle";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { getElectronShellBridge } from "@/adapters/electron";
+
+import { DropdownMenuItem } from "@spiritagent/ui/dropdown-menu";
 import {
   FilteredOverlayMenu,
   FilteredOverlayMenuTrigger,
-} from "@/components/ui/filtered-overlay-menu";
+} from "@spiritagent/ui/filtered-overlay-menu";
 import {
   DESKTOP_OVERLAY_LIST_ITEM_PRIMARY,
   DESKTOP_OVERLAY_LIST_ITEM_SELECTED,
@@ -19,7 +21,7 @@ import {
   toFontPreferenceStack,
   type FontPreference,
 } from "@/lib/font";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 
 /** Kept consistent with [`SelectTrigger`](./ui/select.tsx) / `DESKTOP_SELECT_TRIGGER` for visual alignment on the settings page. */
 const fontSelectTriggerClassName = DESKTOP_SELECT_TRIGGER;
@@ -225,8 +227,9 @@ export function FontSelect({
 }
 
 async function listAvailableFonts(): Promise<string[]> {
-  if (window.spiritDesktop) {
-    return window.spiritDesktop.listSystemFonts();
+  const shell = getElectronShellBridge();
+  if (shell) {
+    return shell.listSystemFonts();
   }
 
   const localFonts = await queryBrowserLocalFonts();

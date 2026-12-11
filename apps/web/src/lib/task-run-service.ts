@@ -25,7 +25,7 @@ import {
   closeWorkspaceToolTab,
   type WorkspaceToolTab,
 } from "@/lib/workspace-tool-tabs";
-import type { DesktopResolveTaskForRunResult } from "@/types";
+import type { DesktopResolveTaskForRunResult } from "@spiritagent/api/types";
 
 export type TaskRunServiceDeps = {
   resolveTaskForRun: (key: string) => Promise<DesktopResolveTaskForRunResult>;

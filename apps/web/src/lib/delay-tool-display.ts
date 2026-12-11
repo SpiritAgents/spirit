@@ -1,4 +1,5 @@
-import type { ToolBlockSnapshot } from "../types.js";
+import type { ToolBlockSnapshot } from "@spiritagent/api/types";
+import { parseToolArgsExcerpt } from "./tool-args-excerpt.js";
 
 type Unit = "day" | "hour" | "minute" | "second";
 type NativePart = { type: string; value: string; unit?: string };
@@ -96,23 +97,16 @@ export function durationText(seconds: number, locale: string): string {
 }
 
 export function delayArguments(tool: ToolBlockSnapshot): { seconds?: number; task_id?: string } {
-  try {
-    const args: unknown = JSON.parse(tool.argsExcerpt || "{}");
-    if (typeof args !== "object" || args === null) return {};
-    return {
-      ...("seconds" in args &&
-      typeof args.seconds === "number" &&
-      Number.isFinite(args.seconds) &&
-      args.seconds >= 0
-        ? { seconds: args.seconds }
-        : {}),
-      ...("task_id" in args && typeof args.task_id === "string" ? { task_id: args.task_id } : {}),
-    };
-  } catch (error) {
-    // Streaming argument previews can end in the middle of a JSON token.
-    if (error instanceof SyntaxError) return {};
-    throw error;
+  const args = parseToolArgsExcerpt(tool.argsExcerpt);
+  if (!args) {
+    return {};
   }
+  return {
+    ...(typeof args.seconds === "number" && Number.isFinite(args.seconds) && args.seconds >= 0
+      ? { seconds: args.seconds }
+      : {}),
+    ...(typeof args.task_id === "string" ? { task_id: args.task_id } : {}),
+  };
 }
 
 export function delayDisplaySeconds(tool: ToolBlockSnapshot, now = Date.now()): number | undefined {

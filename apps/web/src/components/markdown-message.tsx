@@ -1,12 +1,15 @@
 import { memo } from "react";
 
 import { SpiritStreamdownMarkdown } from "@/components/spirit-streamdown-markdown";
-import type { ReadManagedImagePreviewDataUrl } from "@/components/markdown-image";
+import type { ReadManagedImagePreviewDataUrl } from "@spiritagent/ui/rendering/markdown-image";
 import type {
   ReadLocalImagePreview,
   ReadLocalVideoPreview,
 } from "@/components/tool-call/tool-call-types";
-import type { MarkdownSize, MarkdownTone } from "@/lib/markdown-message-components";
+import type {
+  MarkdownSize,
+  MarkdownTone,
+} from "@spiritagent/ui/rendering/markdown-message-components";
 
 export const MarkdownMessage = memo(function MarkdownMessage({
   content,

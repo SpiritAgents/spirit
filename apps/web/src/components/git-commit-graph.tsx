@@ -16,25 +16,29 @@ import { useVirtualizer, type VirtualItem } from "@tanstack/react-virtual";
 
 import { GitCommit } from "lucide-react";
 
-import { Button } from "@/components/ui/button";
+import { Button } from "@spiritagent/ui/button";
 import {
   Tooltip,
   TooltipContent,
   TooltipItem,
   useTooltipTriggerProps,
-} from "@/components/ui/tooltip";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu";
+} from "@spiritagent/ui/tooltip";
+import { ScrollArea } from "@spiritagent/ui/scroll-area";
+import { ContextMenu, ContextMenuTrigger } from "@spiritagent/ui/context-menu";
 import { TimelineNode } from "@spiritagent/ui/rendering/timeline-node";
 import { WorkspaceGitCommitContextMenuContent } from "@/components/workspace-git-commit-context-menu";
 import { scrollAreaViewport } from "@/lib/scroll-area-viewport";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 import {
   RovingFocusGroup,
   RovingFocusItem,
   useVirtualRovingFocus,
-} from "@/components/ui/roving-focus-group";
-import type { GitCommitGraphRow, GitCommitRecord, GitHistorySnapshot } from "@/types";
+} from "@spiritagent/ui/roving-focus-group";
+import type {
+  GitCommitGraphRow,
+  GitCommitRecord,
+  GitHistorySnapshot,
+} from "@spiritagent/api/types";
 
 const ROW_HEIGHT_PX = 32;
 const LANE_WIDTH_PX = 16;

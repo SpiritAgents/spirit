@@ -1,7 +1,7 @@
 import { displayableCompactionText } from "@/lib/conversation-compaction-ui";
 import { lastUserMessageIndexBefore } from "@/lib/message-turn-actions-ui";
 import { formatToolCallSummaryPlainText } from "@/lib/tool-call-display";
-import type { ConversationMessageSnapshot } from "@/types";
+import type { ConversationMessageSnapshot } from "@spiritagent/api/types";
 
 export function assistantTurnMessageIndices(
   messages: readonly ConversationMessageSnapshot[],

@@ -1,9 +1,10 @@
 // Information section for the extension detail page: label / value rows
 // without a card surface; rows without data are omitted.
 
+import { getElectronShellBridge } from "@/adapters/electron";
 import { useTranslation } from "react-i18next";
 
-import type { DesktopMarketplaceCatalogEntry } from "@/types";
+import type { DesktopMarketplaceCatalogEntry } from "@spiritagent/api/types";
 
 /** Display text for a website link: strip the protocol scheme and trailing slashes. */
 function websiteDisplayText(url: string): string {
@@ -36,7 +37,14 @@ export function MarketplaceInformationSection({ item }: { item: DesktopMarketpla
       key: "website",
       label: t("marketplace.infoWebsite"),
       value: websiteDisplayText(websiteUrl),
-      onOpen: () => void window.spiritDesktop?.openUrl(websiteUrl),
+      onOpen: () => {
+        const shell = getElectronShellBridge();
+        if (shell) {
+          void shell.openUrl(websiteUrl);
+        } else {
+          window.open(websiteUrl, "_blank", "noopener,noreferrer");
+        }
+      },
     });
   }
   const email = item.author?.email?.trim();
@@ -45,7 +53,14 @@ export function MarketplaceInformationSection({ item }: { item: DesktopMarketpla
       key: "contact",
       label: t("marketplace.infoContact"),
       value: email,
-      onOpen: () => void window.spiritDesktop?.openEmailComposer(email),
+      onOpen: () => {
+        const shell = getElectronShellBridge();
+        if (shell) {
+          void shell.openEmailComposer(email);
+        } else {
+          window.open(`mailto:${email}`, "_blank", "noopener,noreferrer");
+        }
+      },
     });
   }
 

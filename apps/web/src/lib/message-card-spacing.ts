@@ -1,4 +1,4 @@
-import type { ConversationMessageSnapshot } from "../types.js";
+import type { ConversationMessageSnapshot } from "@spiritagent/api/types";
 import type { ConversationRenderItem } from "./conversation-process-groups.js";
 import { resolveMessageForRenderSpacing } from "./conversation-process-groups.js";
 import { isSubagentStatusSurfaceMessage } from "./subagent-display.js";

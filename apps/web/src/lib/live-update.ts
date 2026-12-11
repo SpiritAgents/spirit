@@ -6,7 +6,7 @@ import type {
   DesktopConversationDelta,
   DesktopSnapshot,
   PaneSessionSlice,
-} from "../types.js";
+} from "@spiritagent/api/types";
 
 function applyTailAppend(
   existing: ConversationMessageSnapshot,

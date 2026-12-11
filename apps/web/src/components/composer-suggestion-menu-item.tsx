@@ -1,11 +1,11 @@
 import type { ComponentProps, ReactNode } from "react";
 
-import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { DropdownMenuItem } from "@spiritagent/ui/dropdown-menu";
 import {
   DESKTOP_OVERLAY_LIST_ITEM,
   DESKTOP_OVERLAY_LIST_ITEM_SELECTED,
 } from "@/lib/desktop-chrome";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 
 type ComposerSuggestionMenuItemProps = {
   selected?: boolean;

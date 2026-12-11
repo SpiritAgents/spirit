@@ -2,20 +2,23 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { SettingsRow } from "@/components/settings/settings-row";
-import { Button } from "@/components/ui/button";
-import { DesktopFormInput } from "@/components/ui/desktop-form-field";
+import { Button } from "@spiritagent/ui/button";
+import { DesktopFormInput } from "@spiritagent/ui/desktop-form-field";
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from "@/components/ui/select";
-import { Switch } from "@/components/ui/switch";
-import type { DesktopExtensionListItem, UpdateExtensionSettingsRequest } from "@/types";
+} from "@spiritagent/ui/select";
+import { Switch } from "@spiritagent/ui/switch";
+import type {
+  DesktopExtensionListItem,
+  UpdateExtensionSettingsRequest,
+} from "@spiritagent/api/types";
 import { DESKTOP_SETTINGS_CARD_SURFACE } from "@/lib/desktop-chrome";
 import { DESKTOP_PAGE_TITLE_CLASS } from "@/lib/desktop-typography";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 
 export function ExtensionConfigurationPanel({
   item,

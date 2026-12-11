@@ -2,7 +2,7 @@ import type {
   DesktopExtensionDesktopTab,
   DesktopExtensionDesktopTabScope,
   DesktopExtensionListItem,
-} from "@/types";
+} from "@spiritagent/api/types";
 import type { WorkspaceExtensionToolTabScope } from "@/lib/workspace-tool-tabs";
 
 export interface ExtensionTabContribution {

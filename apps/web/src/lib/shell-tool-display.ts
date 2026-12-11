@@ -4,7 +4,8 @@ import {
 } from "@spiritagent/agent-core/shell-tool-result";
 
 import i18n from "@/lib/i18n";
-import type { ToolBlockSnapshot } from "@/types";
+import { parseToolArgsExcerpt } from "@/lib/tool-args-excerpt";
+import type { ToolBlockSnapshot } from "@spiritagent/api/types";
 
 export function parseShellToolResult(outputExcerpt: string | undefined): ShellToolResult | null {
   if (!outputExcerpt?.trim()) {
@@ -25,18 +26,11 @@ export function resolveShellToolExpandedCommand(
 export function parseShellToolCommand(
   tool: Pick<ToolBlockSnapshot, "argsExcerpt" | "detailLines">,
 ): string | undefined {
-  const excerpt = tool.argsExcerpt?.trim();
-  if (excerpt) {
-    try {
-      const parsed = JSON.parse(excerpt) as { command?: unknown };
-      if (typeof parsed.command === "string") {
-        const trimmed = parsed.command.trim();
-        if (trimmed) {
-          return trimmed;
-        }
-      }
-    } catch {
-      // argsExcerpt may be truncated or non-JSON during streaming
+  const parsed = parseToolArgsExcerpt(tool.argsExcerpt);
+  if (typeof parsed?.command === "string") {
+    const trimmed = parsed.command.trim();
+    if (trimmed) {
+      return trimmed;
     }
   }
 

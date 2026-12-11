@@ -1,5 +1,5 @@
 import type { ConversationRenderItem } from "./conversation-process-groups.js";
-import type { ConversationMessageSnapshot } from "../types.js";
+import type { ConversationMessageSnapshot } from "@spiritagent/api/types";
 
 export type TurnContinuePresentation = {
   continuableMessage: ConversationMessageSnapshot;

@@ -10,9 +10,9 @@ import {
   readCachedLocalFilePreviewDataUrl,
   rememberLocalFilePreviewDataUrl,
 } from "@spiritagent/ui/composer";
-import { isManagedGeneratedVideoRef } from "@/lib/managed-generated-asset";
-import { cn } from "@/lib/utils";
-import type { ToolBlockSnapshot } from "@/types";
+import { isManagedGeneratedVideoRef } from "@spiritagent/ui/rendering/managed-generated-asset";
+import { cn } from "@spiritagent/ui/cn";
+import type { ToolBlockSnapshot } from "@spiritagent/api/types";
 
 export function VideoGenerationToolCard({
   tool,

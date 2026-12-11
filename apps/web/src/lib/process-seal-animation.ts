@@ -1,7 +1,7 @@
 import { useLayoutEffect, useState } from "react";
 
 import type { ConversationRenderItem } from "@/lib/conversation-process-groups";
-import type { ConversationMessageSnapshot, PendingAssistantAux } from "@/types";
+import type { ConversationMessageSnapshot, PendingAssistantAux } from "@spiritagent/api/types";
 
 function processGroupIds(renderItems: readonly ConversationRenderItem[]): {
   allGroupIds: string[];

@@ -4,29 +4,29 @@ import { useTranslation } from "react-i18next";
 import { useVirtualizer } from "@tanstack/react-virtual";
 
 import { GitChangesActions } from "@/components/git-changes-actions";
-import { ScrollArea } from "@/components/ui/scroll-area";
+import { ScrollArea } from "@spiritagent/ui/scroll-area";
 import {
   formatGitChangeStatusLabel,
   gitChangeStatusClassName,
   gitChangeStatusTitle,
 } from "@/lib/git-change-status-display";
 import { scrollAreaViewport } from "@/lib/scroll-area-viewport";
-import { useWorkspaceToolsShellHorizontalDivider } from "@/lib/use-workspace-tools-shell-horizontal-divider";
+import { useWorkspaceToolsShellHorizontalDivider } from "@spiritagent/ui/rendering/use-workspace-tools-shell-horizontal-divider";
 import { DESKTOP_SHELL_SECTION_HEADER_MIN_HEIGHT_CLASS } from "@/lib/desktop-chrome";
-import { GIT_CHANGES_HEADER_SHELL_DIVIDER_ATTR } from "@/lib/workspace-tools-panel-edge";
-import { WorkspaceFileIcon } from "@/components/workspace-file-icon";
-import { cn } from "@/lib/utils";
+import { GIT_CHANGES_HEADER_SHELL_DIVIDER_ATTR } from "@spiritagent/ui/rendering/workspace-tools-panel-edge";
+import { WorkspaceFileIcon } from "@spiritagent/ui/rendering/workspace-file-icon";
+import { cn } from "@spiritagent/ui/cn";
 import {
   RovingFocusGroup,
   RovingFocusItem,
   useVirtualRovingFocus,
-} from "@/components/ui/roving-focus-group";
+} from "@spiritagent/ui/roving-focus-group";
 import type {
   DesktopGitSnapshot,
   GitWorkingTreeChange,
   GitWorkingTreeSnapshot,
   SubmitGitChipRequest,
-} from "@/types";
+} from "@spiritagent/api/types";
 
 export type GitChangesSectionProps = {
   gitSnapshot?: DesktopGitSnapshot;

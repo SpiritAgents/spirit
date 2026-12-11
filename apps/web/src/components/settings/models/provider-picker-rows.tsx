@@ -1,7 +1,7 @@
-import { RovingFocusItem } from "@/components/ui/roving-focus-group";
+import { RovingFocusItem } from "@spiritagent/ui/roving-focus-group";
 import { ProviderIcon } from "@/components/settings/models/provider-icon";
 import { contributionSelectionKey } from "@/lib/provider-model-profiles";
-import type { ProviderContributionSummaryDto } from "@/types";
+import type { ProviderContributionSummaryDto } from "@spiritagent/api/types";
 
 export type ProviderPickerRow = {
   /** Stable selection key (`<extensionId>::<providerId>`). */

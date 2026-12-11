@@ -5,18 +5,18 @@ import { useTranslation } from "react-i18next";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { CaseSensitive, Regex, WholeWord } from "lucide-react";
 
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { Button } from "@spiritagent/ui/button";
+import { Input } from "@spiritagent/ui/input";
+import { ScrollArea } from "@spiritagent/ui/scroll-area";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@spiritagent/ui/tooltip";
 import {
   DESKTOP_FORM_INPUT_INNER,
   DESKTOP_OVERLAY_LIST_FILTER_INPUT_SHELL,
   instantHoverMotionClass,
 } from "@/lib/desktop-chrome";
 import { scrollAreaViewport } from "@/lib/scroll-area-viewport";
-import { WorkspaceFileIcon } from "@/components/workspace-file-icon";
-import { resolveWorkspaceFilesTabIcon } from "@/lib/workspace-explorer-icon";
+import { WorkspaceFileIcon } from "@spiritagent/ui/rendering/workspace-file-icon";
+import { resolveWorkspaceFilesTabIcon } from "@spiritagent/ui/rendering/workspace-explorer-icon";
 import { normalizeWorkspaceEntryRel } from "@/lib/workspace-entry-path-sync";
 import {
   groupWorkspaceSearchMatches,
@@ -24,17 +24,17 @@ import {
   truncateSearchLinePreview,
 } from "@/lib/workspace-files-search";
 import type { EditorFileRevealLocation } from "@/lib/workspace-editor-navigation";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 import {
   RovingFocusGroup,
   RovingFocusItem,
   useVirtualRovingFocus,
-} from "@/components/ui/roving-focus-group";
+} from "@spiritagent/ui/roving-focus-group";
 import type {
   WorkspaceContentSearchMatch,
   WorkspaceContentSearchRequest,
   WorkspaceContentSearchResult,
-} from "@/types";
+} from "@spiritagent/api/types";
 
 function pathBasename(rel: string): string {
   const n = rel.replace(/\\/g, "/");

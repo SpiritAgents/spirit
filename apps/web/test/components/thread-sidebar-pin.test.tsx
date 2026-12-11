@@ -6,8 +6,8 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { ThreadSidebar } from "@/components/thread-sidebar";
-import { TooltipProvider } from "@/components/ui/tooltip";
-import type { SessionListItem } from "@/types";
+import { TooltipProvider } from "@spiritagent/ui/tooltip";
+import type { SessionListItem } from "@spiritagent/api/types";
 
 vi.mock("@/hooks/useHostApi", () => ({
   useHostApi: () => ({

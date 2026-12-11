@@ -7,7 +7,7 @@ import {
 import {
   assertResolvedViewFilePath,
   parseExtensionUiUrl,
-} from "../../../../apps/desktop/electron/extension-ui-protocol.ts";
+} from "@spiritagent/extensions/ui-protocol";
 const identity = {
   extensionId: "built-in/demo",
   contributionId: "authorize",

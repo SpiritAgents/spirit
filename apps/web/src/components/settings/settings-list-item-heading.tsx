@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 import { DESKTOP_LIST_ITEM_PRIMARY_CLASS } from "@/lib/desktop-typography";
-import { workspaceFileDirname } from "@/lib/file-picker-path";
+import { workspaceFileDirname } from "@spiritagent/ui/rendering/file-picker-path";
 
 export function SettingsListItemHeading({
   title,

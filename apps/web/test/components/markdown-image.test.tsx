@@ -7,8 +7,8 @@ import { act, render, waitFor } from "@testing-library/react";
 import { Streamdown } from "streamdown";
 import { expect, test, vi } from "vitest";
 
-import { MarkdownImageSource } from "@/components/markdown-image";
-import { createMarkdownMessageComponents } from "@/lib/markdown-message-components";
+import { MarkdownImageSource } from "@spiritagent/ui/rendering/markdown-image";
+import { createMarkdownMessageComponents } from "@spiritagent/ui/rendering/markdown-message-components";
 import { streamdownRehypePlugins } from "@spiritagent/ui/rendering/markdown-streamdown-plugins";
 import { streamdownUrlTransform } from "@spiritagent/ui/rendering/markdown-url-transform";
 

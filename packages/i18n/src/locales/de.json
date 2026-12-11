@@ -606,11 +606,6 @@
     "continue": "Fortfahren",
     "forkThread": "Thread abzweigen",
     "turnErrorRetrying": "Wiederholung {{attempt}}/{{maxAttempts}}",
-    "firstTimePairing": "Erstmaliges Koppeln",
-    "pairingDescription": "Geben Sie den auf der Desktop-Einstellungsseite angezeigten Kopplungscode ein.",
-    "pairingCode": "Kopplungscode",
-    "enterPairingCode": "Bitte geben Sie den Kopplungscode ein.",
-    "pairingFailed": "Kopplung fehlgeschlagen. Bitte überprüfen Sie den Kopplungscode.",
     "pair": "Koppeln",
     "sidebarAndTools": "Seitenleiste und Werkzeuge",
     "hideSidebar": "Seitenleiste einklappen",
@@ -660,7 +655,10 @@
     "discardAndSwitchConfirmTitle": "Änderungen verwerfen und zu „{{branch}}“ wechseln?",
     "discardAndSwitchConfirmDescription": "Es gibt uncommittete Änderungen. Nach dem Verwerfen gehen diese lokalen Modifikationen endgültig verloren.",
     "modelPickerMode": "Modus",
-    "modelPickerKnobOutOfRange": "Die aktuelle Auswahl wird von diesem Modell nicht unterstützt. Wähle eine gültige Option."
+    "modelPickerKnobOutOfRange": "Die aktuelle Auswahl wird von diesem Modell nicht unterstützt. Wähle eine gültige Option.",
+    "deviceAuthRequiredTitle": "Geräteautorisierung erforderlich",
+    "deviceAuthRequiredDescription": "Öffnen Sie den Kopplungslink oder scannen Sie den QR-Code in den Spirit Desktop-Einstellungen, um dieses Gerät zu autorisieren.",
+    "retryConnection": "Erneut versuchen"
   },
   "approval": {
     "title": {
@@ -678,7 +676,6 @@
       "editFile": "Datei bearbeiten",
       "deleteFile": "Datei löschen",
       "applyPatch": "Patch anwenden",
-      "lazyBuiltInToolCall": "Integrierter tool_call",
       "lazyToolCall": "tool_call",
       "useResource": "Darf {{product.name}} {{subject}} verwenden?"
     },
@@ -982,7 +979,6 @@
     "hostNotSupportPickWorkspace": "Der aktuelle Host unterstützt die Auswahl von Workspace-Verzeichnissen nicht.",
     "hostNotSupportPickFile": "Der aktuelle Host unterstützt die Auswahl lokaler Dateien nicht.",
     "hostNotSupportSaveImage": "Der aktuelle Host unterstützt das Speichern von Bildern nicht.",
-    "hostNotSupportWebPair": "Der aktuelle Host unterstützt Web-Pairing nicht.",
     "hostNotReady": "Host ist nicht bereit.",
     "attachmentsNotSupportedWithSlash": "Anhänge werden bei Slash-Befehlen noch nicht unterstützt.",
     "hostNotSupportExportSession": "Der aktuelle Host unterstützt /export-session nicht.",

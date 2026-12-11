@@ -1,4 +1,4 @@
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 
 /** Desktop font-weight semantic tokens; values match the Tailwind defaults (400 / 500) */
 export const FONT_WEIGHT_NORMAL = "font-normal";

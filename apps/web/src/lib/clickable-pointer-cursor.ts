@@ -1,4 +1,5 @@
 import { flushDesktopRendererStorage } from "./desktop-renderer-storage";
+import { readStorageItem, writeStorageItem } from "./safe-storage";
 
 export const CLICKABLE_POINTER_CURSOR_STORAGE_KEY = "spirit-desktop-clickable-pointer" as const;
 
@@ -13,10 +14,7 @@ export function defaultClickablePointerCursor(): boolean {
 }
 
 export function getStoredClickablePointerCursor(): boolean {
-  if (typeof localStorage === "undefined") {
-    return defaultClickablePointerCursor();
-  }
-  const stored = localStorage.getItem(CLICKABLE_POINTER_CURSOR_STORAGE_KEY);
+  const stored = readStorageItem(CLICKABLE_POINTER_CURSOR_STORAGE_KEY);
   if (stored === null) {
     return defaultClickablePointerCursor();
   }
@@ -24,10 +22,7 @@ export function getStoredClickablePointerCursor(): boolean {
 }
 
 export function setStoredClickablePointerCursor(enabled: boolean): void {
-  if (typeof localStorage === "undefined") {
-    return;
-  }
-  localStorage.setItem(CLICKABLE_POINTER_CURSOR_STORAGE_KEY, enabled ? "true" : "false");
+  writeStorageItem(CLICKABLE_POINTER_CURSOR_STORAGE_KEY, enabled ? "true" : "false");
   flushDesktopRendererStorage();
 }
 

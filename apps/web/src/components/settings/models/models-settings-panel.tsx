@@ -40,11 +40,11 @@ import {
   providerRowsFromCatalog,
 } from "@/components/settings/models/provider-picker-rows";
 import type { SettingsFormState, SettingsViewProps } from "@/components/settings/types";
-import { AlertDialog } from "@/components/ui/alert-dialog";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
-import { DesktopFormInput } from "@/components/ui/desktop-form-field";
+import { AlertDialog } from "@spiritagent/ui/alert-dialog";
+import { Badge } from "@spiritagent/ui/badge";
+import { Button } from "@spiritagent/ui/button";
+import { Checkbox } from "@spiritagent/ui/checkbox";
+import { DesktopFormInput } from "@spiritagent/ui/desktop-form-field";
 import {
   Dialog,
   DialogContent,
@@ -53,11 +53,11 @@ import {
   DialogFooterActions,
   DialogHeader,
   DialogTitle,
-} from "@/components/ui/dialog";
-import { EmptyCard } from "@/components/ui/empty";
-import { Label } from "@/components/ui/label";
-import { RovingFocusGroup } from "@/components/ui/roving-focus-group";
-import { Tooltip, TooltipContent } from "@/components/ui/tooltip";
+} from "@spiritagent/ui/dialog";
+import { EmptyCard } from "@spiritagent/ui/empty";
+import { Label } from "@spiritagent/ui/label";
+import { RovingFocusGroup } from "@spiritagent/ui/roving-focus-group";
+import { Tooltip, TooltipContent } from "@spiritagent/ui/tooltip";
 import {
   DESKTOP_SETTINGS_CARD_SURFACE,
   DESKTOP_SETTINGS_INSET_DIVIDER,
@@ -68,14 +68,14 @@ import {
   DESKTOP_PAGE_TITLE_CLASS,
 } from "@/lib/desktop-typography";
 import { desktopModelPickerRuntime } from "@/lib/model-picker-runtime";
-import { runAfterRadixOverlayClose } from "@/lib/overlay-motion";
+import { runAfterRadixOverlayClose } from "@spiritagent/ui/overlay-motion";
 import { buildNeutralPickerModels, contributionSelectionKey } from "@/lib/provider-model-profiles";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 import type {
   ProviderContributionSummaryDto,
   ProviderInspectedInstanceDto,
   ProviderUnavailableReasonDto,
-} from "@/types";
+} from "@spiritagent/api/types";
 
 function unavailableHintKey(reason: ProviderUnavailableReasonDto | undefined): string {
   switch (reason) {

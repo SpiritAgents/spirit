@@ -1,5 +1,5 @@
 import { WorkspaceSelectorMenu } from "@/components/workspace-selector-menu";
-import type { DesktopSnapshot } from "@/types";
+import type { DesktopSnapshot } from "@spiritagent/api/types";
 
 export type EmptyStateWorkspaceSelectorProps = {
   currentWorkspaceRoot: string;

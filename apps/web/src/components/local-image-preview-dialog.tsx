@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 
-import { ImagePreviewDialog } from "@/components/ui/image-preview-dialog";
+import { ImagePreviewDialog } from "@spiritagent/ui/image-preview-dialog";
 
 export function LocalImagePreviewDialog({
   open,

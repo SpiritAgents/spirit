@@ -1,5 +1,6 @@
 import { THREAD_SIDEBAR_MIN_WIDTH_PX, computeThreadSidebarMaxWidthPx } from "@/lib/desktop-chrome";
 import { flushDesktopRendererStorage } from "@/lib/desktop-renderer-storage";
+import { readStorageItem, writeStorageItem } from "@/lib/safe-storage";
 
 const THREAD_SIDEBAR_WIDTH_STORAGE_KEY = "spirit-desktop-session-sidebar-width-px";
 
@@ -8,30 +9,13 @@ function clampInt(value: number, min: number, max: number): number {
 }
 
 function readStoredPositiveInt(key: string, fallback: number, min: number, max: number): number {
-  try {
-    if (typeof localStorage === "undefined") {
-      return fallback;
-    }
-    const raw = localStorage.getItem(key);
-    const parsed = raw ? Number.parseInt(raw, 10) : Number.NaN;
-    if (Number.isFinite(parsed)) {
-      return clampInt(parsed, min, max);
-    }
-  } catch {
-    // ignore
-  }
-  return fallback;
+  const raw = readStorageItem(key);
+  const parsed = raw ? Number.parseInt(raw, 10) : Number.NaN;
+  return Number.isFinite(parsed) ? clampInt(parsed, min, max) : fallback;
 }
 
 function writeStoredPositiveInt(key: string, value: number): void {
-  try {
-    if (typeof localStorage === "undefined") {
-      return;
-    }
-    localStorage.setItem(key, String(Math.round(value)));
-  } catch {
-    // ignore
-  }
+  writeStorageItem(key, String(Math.round(value)));
 }
 
 export function readThreadSidebarWidthPx(): number {
@@ -52,7 +36,6 @@ export function writeThreadSidebarWidthPx(widthPx: number): void {
   );
 }
 
-const WORKSPACE_TOOLS_WIDTH_STORAGE_KEY = "spirit-desktop-workspace-tools-width-px";
 const WORKSPACE_TOOLS_WIDTH_RATIO_STORAGE_KEY = "spirit-desktop-workspace-tools-width-ratio";
 
 export const WORKSPACE_TOOLS_MIN_WIDTH_PX = 240;
@@ -78,74 +61,26 @@ function clampWorkspaceToolsWidthRatio(ratio: number, viewportWidthPx: number): 
 }
 
 function readStoredWorkspaceToolsWidthRatio(): number | null {
-  try {
-    if (typeof localStorage === "undefined") {
-      return null;
-    }
-    const raw = localStorage.getItem(WORKSPACE_TOOLS_WIDTH_RATIO_STORAGE_KEY);
-    const parsed = raw ? Number.parseFloat(raw) : Number.NaN;
-    if (Number.isFinite(parsed)) {
-      return Math.min(WORKSPACE_TOOLS_VIEWPORT_MAX_WIDTH_RATIO, Math.max(0, parsed));
-    }
-  } catch {
-    // ignore
+  const raw = readStorageItem(WORKSPACE_TOOLS_WIDTH_RATIO_STORAGE_KEY);
+  const parsed = raw ? Number.parseFloat(raw) : Number.NaN;
+  if (Number.isFinite(parsed)) {
+    return Math.min(WORKSPACE_TOOLS_VIEWPORT_MAX_WIDTH_RATIO, Math.max(0, parsed));
   }
   return null;
 }
 
-function writeStoredWorkspaceToolsWidthRatio(ratio: number, viewportWidthPx: number): void {
-  try {
-    if (typeof localStorage === "undefined") {
-      return;
-    }
-    localStorage.setItem(
-      WORKSPACE_TOOLS_WIDTH_RATIO_STORAGE_KEY,
-      String(clampWorkspaceToolsWidthRatio(ratio, viewportWidthPx)),
-    );
-  } catch {
-    // ignore
-  }
-}
-
-export function readWorkspaceToolsWidthRatio(
-  viewportWidthPx = typeof window !== "undefined" ? window.innerWidth : 1200,
-): number {
-  const storedRatio = readStoredWorkspaceToolsWidthRatio();
-  if (storedRatio !== null) {
-    return storedRatio;
-  }
-
-  try {
-    if (typeof localStorage === "undefined") {
-      return WORKSPACE_TOOLS_DEFAULT_WIDTH_RATIO;
-    }
-    const legacyRaw = localStorage.getItem(WORKSPACE_TOOLS_WIDTH_STORAGE_KEY);
-    if (legacyRaw === null) {
-      return WORKSPACE_TOOLS_DEFAULT_WIDTH_RATIO;
-    }
-    const legacyMax = computeWorkspaceToolsMaxWidthPx(viewportWidthPx);
-    const legacyPx = readStoredPositiveInt(
-      WORKSPACE_TOOLS_WIDTH_STORAGE_KEY,
-      WORKSPACE_TOOLS_DEFAULT_WIDTH_PX,
-      WORKSPACE_TOOLS_MIN_WIDTH_PX,
-      legacyMax,
-    );
-    const migratedRatio = clampWorkspaceToolsWidthRatio(
-      legacyPx / viewportWidthPx,
-      viewportWidthPx,
-    );
-    writeStoredWorkspaceToolsWidthRatio(migratedRatio, viewportWidthPx);
-    return migratedRatio;
-  } catch {
-    return WORKSPACE_TOOLS_DEFAULT_WIDTH_RATIO;
-  }
+export function readWorkspaceToolsWidthRatio(): number {
+  return readStoredWorkspaceToolsWidthRatio() ?? WORKSPACE_TOOLS_DEFAULT_WIDTH_RATIO;
 }
 
 export function writeWorkspaceToolsWidthRatio(
   ratio: number,
   viewportWidthPx = typeof window !== "undefined" ? window.innerWidth : 1200,
 ): void {
-  writeStoredWorkspaceToolsWidthRatio(ratio, viewportWidthPx);
+  writeStorageItem(
+    WORKSPACE_TOOLS_WIDTH_RATIO_STORAGE_KEY,
+    String(clampWorkspaceToolsWidthRatio(ratio, viewportWidthPx)),
+  );
 }
 
 export function workspaceToolsWidthExpression(
@@ -195,7 +130,6 @@ export function writeWorkspaceToolsFullScreenRestoreOpen(open: boolean): void {
 const WORKSPACE_FILES_TREE_WIDTH_STORAGE_KEY = "spirit-desktop-workspace-files-tree-width-px";
 
 export const WORKSPACE_FILES_TREE_MIN_WIDTH_PX = 120;
-/** Consistent with the previous `min(40%, 13rem)` cap */
 export const WORKSPACE_FILES_TREE_DEFAULT_WIDTH_PX = 208;
 const WORKSPACE_FILES_TREE_MAX_WIDTH_RATIO = 0.45;
 
@@ -239,7 +173,7 @@ const GIT_CHANGES_RATIO_LOOSE_MAX = 0.85;
 
 export const GIT_CHANGES_MIN_PX = 88;
 export const GIT_HISTORY_MIN_PX = 120;
-/** Git history header 的渲染高度（DESKTOP_SHELL_SECTION_HEADER_MIN_HEIGHT_CLASS = 40px），供分栏钳制计算使用 */
+/** Rendered height of the Git history section header (`DESKTOP_SHELL_SECTION_HEADER_MIN_HEIGHT_CLASS = 40px`) used for split clamping. */
 export const GIT_HISTORY_HEADER_PX = 40;
 export const GIT_SPLITTER_PX = 4;
 
@@ -269,30 +203,13 @@ export function clampGitChangesPaneRatio(ratio: number, containerHeightPx?: numb
 }
 
 function readStoredRatio(key: string, fallback: number, containerHeightPx?: number): number {
-  try {
-    if (typeof localStorage === "undefined") {
-      return fallback;
-    }
-    const raw = localStorage.getItem(key);
-    const parsed = raw ? Number.parseFloat(raw) : Number.NaN;
-    if (Number.isFinite(parsed)) {
-      return clampGitChangesPaneRatio(parsed, containerHeightPx);
-    }
-  } catch {
-    // ignore
-  }
-  return fallback;
+  const raw = readStorageItem(key);
+  const parsed = raw ? Number.parseFloat(raw) : Number.NaN;
+  return Number.isFinite(parsed) ? clampGitChangesPaneRatio(parsed, containerHeightPx) : fallback;
 }
 
 function writeStoredRatio(key: string, ratio: number, containerHeightPx?: number): void {
-  try {
-    if (typeof localStorage === "undefined") {
-      return;
-    }
-    localStorage.setItem(key, String(clampGitChangesPaneRatio(ratio, containerHeightPx)));
-  } catch {
-    // ignore
-  }
+  writeStorageItem(key, String(clampGitChangesPaneRatio(ratio, containerHeightPx)));
 }
 
 export function readGitChangesPaneRatio(containerHeightPx?: number): number {
@@ -339,14 +256,11 @@ function sanitizeWorkspaceSidebarExpandedById(value: unknown): WorkspaceSidebarE
 }
 
 export function readWorkspaceSidebarExpandedById(): WorkspaceSidebarExpandedById {
+  const raw = readStorageItem(WORKSPACE_SIDEBAR_EXPANDED_STORAGE_KEY);
+  if (!raw) {
+    return {};
+  }
   try {
-    if (typeof localStorage === "undefined") {
-      return {};
-    }
-    const raw = localStorage.getItem(WORKSPACE_SIDEBAR_EXPANDED_STORAGE_KEY);
-    if (!raw) {
-      return {};
-    }
     return sanitizeWorkspaceSidebarExpandedById(JSON.parse(raw));
   } catch {
     return {};
@@ -354,17 +268,10 @@ export function readWorkspaceSidebarExpandedById(): WorkspaceSidebarExpandedById
 }
 
 export function writeWorkspaceSidebarExpandedById(value: WorkspaceSidebarExpandedById): void {
-  try {
-    if (typeof localStorage === "undefined") {
-      return;
-    }
-    localStorage.setItem(
-      WORKSPACE_SIDEBAR_EXPANDED_STORAGE_KEY,
-      JSON.stringify(sanitizeWorkspaceSidebarExpandedById(value)),
-    );
-  } catch {
-    // ignore
-  }
+  writeStorageItem(
+    WORKSPACE_SIDEBAR_EXPANDED_STORAGE_KEY,
+    JSON.stringify(sanitizeWorkspaceSidebarExpandedById(value)),
+  );
 }
 
 const SIDEBAR_WORKSPACE_SECTION_EXPANDED_KEY = "spirit-desktop-sidebar-workspace-section-expanded";
@@ -373,32 +280,18 @@ const SIDEBAR_NO_WORKSPACE_SECTION_EXPANDED_KEY =
 const SIDEBAR_PINNED_SECTION_EXPANDED_KEY = "spirit-desktop-sidebar-pinned-section-expanded";
 
 function readStoredBoolean(key: string, fallback: boolean): boolean {
-  try {
-    if (typeof localStorage === "undefined") {
-      return fallback;
-    }
-    const raw = localStorage.getItem(key);
-    if (raw === "false") {
-      return false;
-    }
-    if (raw === "true") {
-      return true;
-    }
-  } catch {
-    // ignore
+  const raw = readStorageItem(key);
+  if (raw === "false") {
+    return false;
+  }
+  if (raw === "true") {
+    return true;
   }
   return fallback;
 }
 
 function writeStoredBoolean(key: string, value: boolean): void {
-  try {
-    if (typeof localStorage === "undefined") {
-      return;
-    }
-    localStorage.setItem(key, value ? "true" : "false");
-  } catch {
-    // ignore
-  }
+  writeStorageItem(key, value ? "true" : "false");
 }
 
 export function readSidebarWorkspaceSectionExpanded(): boolean {
@@ -452,14 +345,11 @@ function sanitizeWorkspaceSidebarGroupOrder(value: unknown): string[] {
 }
 
 export function readWorkspaceSidebarGroupOrder(): string[] {
+  const raw = readStorageItem(WORKSPACE_SIDEBAR_GROUP_ORDER_STORAGE_KEY);
+  if (!raw) {
+    return [];
+  }
   try {
-    if (typeof localStorage === "undefined") {
-      return [];
-    }
-    const raw = localStorage.getItem(WORKSPACE_SIDEBAR_GROUP_ORDER_STORAGE_KEY);
-    if (!raw) {
-      return [];
-    }
     return sanitizeWorkspaceSidebarGroupOrder(JSON.parse(raw));
   } catch {
     return [];
@@ -467,29 +357,8 @@ export function readWorkspaceSidebarGroupOrder(): string[] {
 }
 
 export function writeWorkspaceSidebarGroupOrder(ids: string[]): void {
-  try {
-    if (typeof localStorage === "undefined") {
-      return;
-    }
-    localStorage.setItem(
-      WORKSPACE_SIDEBAR_GROUP_ORDER_STORAGE_KEY,
-      JSON.stringify(sanitizeWorkspaceSidebarGroupOrder(ids)),
-    );
-  } catch {
-    // ignore
-  }
-}
-
-const CONVERSATION_SPLIT_LAYOUT_STORAGE_KEY = "spirit-desktop-conversation-split-layout-v1";
-
-/** @deprecated Global split layout; split state is session-scoped via session-split-binding. */
-export function clearConversationSplitLayoutJson(): void {
-  try {
-    if (typeof localStorage === "undefined") {
-      return;
-    }
-    localStorage.removeItem(CONVERSATION_SPLIT_LAYOUT_STORAGE_KEY);
-  } catch {
-    // ignore
-  }
+  writeStorageItem(
+    WORKSPACE_SIDEBAR_GROUP_ORDER_STORAGE_KEY,
+    JSON.stringify(sanitizeWorkspaceSidebarGroupOrder(ids)),
+  );
 }

@@ -1,6 +1,6 @@
-import { isMarkdownPath } from "@/lib/file-picker-path";
-import { isMarkdownLocalPathUrl } from "@/lib/markdown-local-url";
-import { resolveMarkdownLocalImageFilePath } from "@/lib/markdown-local-image-src";
+import { isMarkdownPath } from "@spiritagent/ui/rendering/file-picker-path";
+import { isMarkdownLocalPathUrl } from "@spiritagent/ui/rendering/markdown-local-url";
+import { resolveMarkdownLocalImageFilePath } from "@spiritagent/ui/rendering/markdown-local-image-src";
 import { tryResolveWorkspaceRelativePath } from "@/lib/read-file-tool-navigation";
 import type { WorkspaceEditorViewMode } from "@/lib/workspace-editor-navigation";
 

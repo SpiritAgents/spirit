@@ -13,10 +13,10 @@ import {
   AnimatedCollapse,
   AnimatedCollapseContent,
   AnimatedCollapseTrigger,
-} from "@/components/ui/animated-collapse";
+} from "@spiritagent/ui/animated-collapse";
 import { isGenericPendingThinkingStatusText } from "@/lib/subagent-display";
-import { cn } from "@/lib/utils";
-import type { ConversationMessageSnapshot } from "@/types";
+import { cn } from "@spiritagent/ui/cn";
+import type { ConversationMessageSnapshot } from "@spiritagent/api/types";
 
 type ReadManagedImagePreview = (reference: string) => Promise<string | null>;
 type ReadManagedVideoPreview = (reference: string) => Promise<string | null>;

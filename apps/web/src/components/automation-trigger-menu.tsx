@@ -1,12 +1,12 @@
 import { openExtensionDetails } from "@/lib/extension-navigation";
 import { ChevronDown } from "@spiritagent/icons/chevron-down";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Clock } from "lucide-react";
 import { TEXT_LINK_POPOVER_CLASS } from "@spiritagent/ui/link";
 
 import { ExtensionTabIcon } from "@/components/extension-tab-icon";
-import { needsCjkSpaceBetween } from "@/lib/cjk";
+import { needsCjkSpaceBetween } from "@spiritagent/ui/cjk";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -15,10 +15,10 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { Input } from "@/components/ui/input";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { ScrollArea } from "@/components/ui/scroll-area";
+} from "@spiritagent/ui/dropdown-menu";
+import { Input } from "@spiritagent/ui/input";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@spiritagent/ui/tooltip";
+import { ScrollArea } from "@spiritagent/ui/scroll-area";
 import {
   DESKTOP_GHOST_MENU_TRIGGER,
   DESKTOP_OVERLAY_LIST_CONTENT,
@@ -48,10 +48,10 @@ import type {
   ResolveAutomationTriggerMenuRequest,
   CancelAutomationTriggerMenuRequest,
   ValidateAutomationTriggerRequest,
-} from "@/types";
+} from "@spiritagent/api/types";
 import { AutomationTimeScheduleOptions } from "@/components/automation-schedule-menu";
 import { DESKTOP_MENU_TRIGGER_TEXT_CLASS } from "@/lib/desktop-typography";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 
 export type AutomationTriggerRuntime = {
   contributions: DesktopExtensionAutomationTrigger[];
@@ -272,6 +272,17 @@ function ContributedTriggerIcon({
   );
 }
 
+const EMPTY_TRIGGER_MENU_PAGE: DesktopAutomationTriggerMenuPage = { items: [] };
+
+type TriggerMenuPageState = {
+  key: string;
+  items: DesktopAutomationTriggerMenuItem[];
+  pageInfo: DesktopAutomationTriggerMenuPage;
+  loading: boolean;
+  loadingMore: boolean;
+  error: boolean;
+};
+
 function AutomationTriggerMenuPage({
   contribution,
   path,
@@ -288,71 +299,151 @@ function AutomationTriggerMenuPage({
   const { t } = useTranslation();
   const [query, setQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
-  const [items, setItems] = useState<DesktopAutomationTriggerMenuItem[]>([]);
-  const [pageInfo, setPageInfo] = useState<DesktopAutomationTriggerMenuPage>({ items: [] });
-  const [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [error, setError] = useState(false);
   const [sessionId] = useState(() => crypto.randomUUID());
   const generationRef = useRef(0);
   const nextPageRef = useRef(1);
   const sentinelRef = useRef<HTMLDivElement>(null);
   const pathKey = JSON.stringify(path);
+  const queryKey = `${contribution.kind}\u0000${pathKey}\u0000${debouncedQuery}`;
+  const [pageState, setPageState] = useState<TriggerMenuPageState>({
+    key: queryKey,
+    items: [],
+    pageInfo: EMPTY_TRIGGER_MENU_PAGE,
+    loading: true,
+    loadingMore: false,
+    error: false,
+  });
+
+  const isCurrentKey = pageState.key === queryKey;
+  const items = isCurrentKey ? pageState.items : [];
+  const pageInfo = isCurrentKey ? pageState.pageInfo : EMPTY_TRIGGER_MENU_PAGE;
+  const loading = isCurrentKey ? pageState.loading : true;
+  const loadingMore = isCurrentKey ? pageState.loadingMore : false;
+  const error = isCurrentKey ? pageState.error : false;
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedQuery(query.trim()), query.trim() ? 300 : 0);
     return () => window.clearTimeout(timer);
   }, [query]);
 
-  const load = async (page: number, append: boolean) => {
+  const applyResolvedPage = useCallback(
+    (
+      generation: number,
+      requestKey: string,
+      page: number,
+      append: boolean,
+      result: DesktopAutomationTriggerMenuPage,
+    ) => {
+      if (generation !== generationRef.current) return;
+      nextPageRef.current = page + 1;
+      setPageState((current) => ({
+        key: requestKey,
+        items:
+          append && current.key === requestKey ? [...current.items, ...result.items] : result.items,
+        pageInfo: result,
+        loading: false,
+        loadingMore: false,
+        error: false,
+      }));
+    },
+    [],
+  );
+
+  const applyFailedPage = useCallback((generation: number, requestKey: string, append: boolean) => {
+    if (generation !== generationRef.current) return;
+    setPageState((current) => ({
+      key: requestKey,
+      items: append && current.key === requestKey ? current.items : [],
+      pageInfo: append && current.key === requestKey ? current.pageInfo : EMPTY_TRIGGER_MENU_PAGE,
+      loading: false,
+      loadingMore: false,
+      error: true,
+    }));
+  }, []);
+
+  const resolveMenuPage = useEffectEvent(
+    (request: { kind: string; path: string[]; query: string }, page: number) =>
+      runtime.resolveMenu({
+        kind: request.kind,
+        sessionId,
+        path: request.path,
+        query: request.query,
+        page,
+      }),
+  );
+
+  const loadNextPage = useEffectEvent(() => {
     const generation = ++generationRef.current;
-    if (append) setLoadingMore(true);
-    else setLoading(true);
-    setError(false);
-    try {
-      const result = await runtime.resolveMenu({
+    const page = nextPageRef.current;
+    const requestKey = queryKey;
+    setPageState((current) => ({
+      ...current,
+      key: requestKey,
+      loadingMore: true,
+      error: false,
+    }));
+    void resolveMenuPage({ kind: contribution.kind, path, query: debouncedQuery }, page).then(
+      (result) => applyResolvedPage(generation, requestKey, page, true, result),
+      () => applyFailedPage(generation, requestKey, true),
+    );
+  });
+
+  const handleRetry = () => {
+    const generation = ++generationRef.current;
+    const requestKey = queryKey;
+    nextPageRef.current = 1;
+    setPageState({
+      key: requestKey,
+      items: [],
+      pageInfo: EMPTY_TRIGGER_MENU_PAGE,
+      loading: true,
+      loadingMore: false,
+      error: false,
+    });
+    void runtime
+      .resolveMenu({
         kind: contribution.kind,
         sessionId,
         path,
         query: debouncedQuery,
-        page,
-      });
-      if (generation !== generationRef.current) return;
-      setPageInfo(result);
-      nextPageRef.current = page + 1;
-      setItems((current) => (append ? [...current, ...result.items] : result.items));
-    } catch {
-      if (generation === generationRef.current) setError(true);
-    } finally {
-      if (generation === generationRef.current) {
-        setLoading(false);
-        setLoadingMore(false);
-      }
-    }
+        page: 1,
+      })
+      .then(
+        (result) => applyResolvedPage(generation, requestKey, 1, false, result),
+        () => applyFailedPage(generation, requestKey, false),
+      );
   };
 
   useEffect(() => {
-    setItems([]);
-    setPageInfo({ items: [] });
+    const parsedPath = JSON.parse(pathKey) as string[];
+    const generation = ++generationRef.current;
     nextPageRef.current = 1;
-    void load(1, false);
-    // load is intentionally scoped to the current path and debounced query.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [contribution.kind, pathKey, debouncedQuery]);
+    void resolveMenuPage(
+      { kind: contribution.kind, path: parsedPath, query: debouncedQuery },
+      1,
+    ).then(
+      (result) => applyResolvedPage(generation, queryKey, 1, false, result),
+      () => applyFailedPage(generation, queryKey, false),
+    );
+  }, [applyFailedPage, applyResolvedPage, contribution.kind, debouncedQuery, pathKey, queryKey]);
+
+  const cancelMenuOnUnmount = useEffectEvent(() => {
+    void runtime.cancelMenu({ sessionId });
+  });
 
   useEffect(() => {
     return () => {
       generationRef.current += 1;
-      void runtime.cancelMenu({ sessionId });
+      cancelMenuOnUnmount();
     };
-  }, [runtime.cancelMenu, sessionId]);
+  }, []);
 
   useEffect(() => {
     const sentinel = sentinelRef.current;
     if (!sentinel || !pageInfo.hasMore || loadingMore) return;
     const observer = new IntersectionObserver((entries) => {
       if (entries.some((entry) => entry.isIntersecting)) {
-        void load(nextPageRef.current, true);
+        loadNextPage();
       }
     });
     observer.observe(sentinel);
@@ -387,7 +478,7 @@ function AutomationTriggerMenuPage({
           ) : error ? (
             <div className="flex items-center justify-between gap-2 px-2 py-3 text-xs">
               <span className="text-destructive">{t("automations.trigger.triggerLoadFailed")}</span>
-              <button type="button" className="text-link" onClick={() => void load(1, false)}>
+              <button type="button" className="text-link" onClick={handleRetry}>
                 {t("common.retry")}
               </button>
             </div>

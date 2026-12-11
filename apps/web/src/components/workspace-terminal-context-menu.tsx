@@ -8,7 +8,7 @@ import {
   ContextMenuSectionItems,
   ContextMenuTrigger,
   type ContextMenuSectionItem,
-} from "@/components/ui/context-menu";
+} from "@spiritagent/ui/context-menu";
 import { copyTerminalSelection, pasteTerminalClipboard } from "@/lib/workspace-xterm";
 import type { Terminal } from "@xterm/xterm";
 

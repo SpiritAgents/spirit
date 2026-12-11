@@ -8,7 +8,7 @@ import { expect, test, vi } from "vitest";
 import { AgentLinkFavicon } from "@/components/agent-link-favicon";
 import { AgentInlineLink } from "@/components/agent-inline-link";
 import { AgentLinkPreviewProvider } from "@/components/agent-link-preview-context";
-import { TooltipProvider } from "@/components/ui/tooltip";
+import { TooltipProvider } from "@spiritagent/ui/tooltip";
 import {
   agentLinkIconCandidates,
   parseAgentLinkPreviewDocument,

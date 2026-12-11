@@ -10,8 +10,8 @@ import {
   ConversationList,
   type ConversationListProps,
 } from "@/components/conversation/conversation-list";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import type { ConversationMessageSnapshot } from "@/types";
+import { ScrollArea } from "@spiritagent/ui/scroll-area";
+import type { ConversationMessageSnapshot } from "@spiritagent/api/types";
 
 vi.mock("@/components/conversation/message-card", () => ({
   MessageCard: ({ message }: { message: ConversationMessageSnapshot }) => (

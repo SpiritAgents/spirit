@@ -7,7 +7,7 @@ import { File, ListTodo } from "lucide-react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { resources } from "@spiritagent/i18n/all-resources";
 import { buildComposerLabels } from "@spiritagent/ui/composer";
-import { resolveWorkspaceFilesTabIcon } from "@/lib/workspace-explorer-icon";
+import { resolveWorkspaceFilesTabIcon } from "@spiritagent/ui/rendering/workspace-explorer-icon";
 
 import { SkillsSettingsPanel } from "@/components/settings/panels/skills-settings-panel";
 import { WorkspaceFilePickerDialog } from "@/components/workspace-file-picker-dialog";

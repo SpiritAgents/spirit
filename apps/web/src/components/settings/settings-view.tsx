@@ -18,9 +18,9 @@ import { ModelsSettingsPanel } from "@/components/settings/models/models-setting
 import { settingsPageTitleKey } from "@/components/settings/constants";
 import type { SettingsViewProps } from "@/components/settings/types";
 import { useAppearance } from "@/hooks/useAppearance";
-import { Badge } from "@/components/ui/badge";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { cn } from "@/lib/utils";
+import { Badge } from "@spiritagent/ui/badge";
+import { ScrollArea } from "@spiritagent/ui/scroll-area";
+import { cn } from "@spiritagent/ui/cn";
 import { DESKTOP_PAGE_TITLE_CLASS } from "@/lib/desktop-typography";
 import {
   CONVERSATION_GUTTER_X,

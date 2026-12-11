@@ -8,7 +8,7 @@ import {
   type RefObject,
 } from "react";
 
-import type { ScrollArea } from "@/components/ui/scroll-area";
+import type { ScrollArea } from "@spiritagent/ui/scroll-area";
 import {
   isScrollNearBottom,
   scrollAreaAnimateChaseLiveBottom,
@@ -17,7 +17,7 @@ import {
   scrollAreaViewport,
   scrollDistanceFromBottom,
 } from "@/lib/scroll-area-viewport";
-import type { ConversationMessageSnapshot, PendingAssistantAux } from "@/types";
+import type { ConversationMessageSnapshot, PendingAssistantAux } from "@spiritagent/api/types";
 
 const STICK_TO_BOTTOM_THRESHOLD_PX = 48;
 /** Keep tail pinning active briefly after streaming ends so final markdown/process-group settlement stays pinned. */

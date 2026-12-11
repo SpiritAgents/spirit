@@ -1,4 +1,7 @@
-import type { DesktopMarketplaceCatalogEntry, DesktopMarketplaceSource } from "@/types";
+import type {
+  DesktopMarketplaceCatalogEntry,
+  DesktopMarketplaceSource,
+} from "@spiritagent/api/types";
 
 /**
  * Tab visibility for the marketplace source row. Internal-source tabs

@@ -2,7 +2,7 @@ import { LoaderCircle } from "@spiritagent/icons/loader-circle";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { Button } from "@/components/ui/button";
+import { Button } from "@spiritagent/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -11,9 +11,9 @@ import {
   DialogFooterActions,
   DialogHeader,
   DialogTitle,
-} from "@/components/ui/dialog";
-import { DesktopFormInput } from "@/components/ui/desktop-form-field";
-import { Label } from "@/components/ui/label";
+} from "@spiritagent/ui/dialog";
+import { DesktopFormInput } from "@spiritagent/ui/desktop-form-field";
+import { Label } from "@spiritagent/ui/label";
 
 /** Mirrors the host's deterministic git classification (for the conditional Git Ref field). */
 export function isGitMarketplaceLocator(input: string): boolean {

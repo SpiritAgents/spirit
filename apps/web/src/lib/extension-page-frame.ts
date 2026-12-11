@@ -1,5 +1,8 @@
 import { product } from "@spiritagent/product";
-import type { RequestExtensionUiGrantRequest, RequestExtensionUiGrantResponse } from "@/types";
+import type {
+  RequestExtensionUiGrantRequest,
+  RequestExtensionUiGrantResponse,
+} from "@spiritagent/api/types";
 
 export const SPIRIT_EXTENSION_UI_ORIGIN = `${product.urlProtocol}://extension-ui`;
 export const EXTENSION_PAGE_READY_REQUEST = "spirit-extension-page-ready-request";

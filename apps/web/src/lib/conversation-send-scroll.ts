@@ -1,6 +1,6 @@
 import type { ConversationRenderItem } from "@/lib/conversation-process-groups";
 import { prefersReducedMotion } from "@/lib/reduce-motion";
-import type { ConversationMessageSnapshot } from "@/types";
+import type { ConversationMessageSnapshot } from "@spiritagent/api/types";
 
 const MIN_SEND_TOP_DURATION_MS = 260;
 const MAX_SEND_TOP_DURATION_MS = 400;

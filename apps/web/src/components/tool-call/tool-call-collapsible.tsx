@@ -12,7 +12,7 @@ import type {
 import { VideoGenerationToolCard } from "@/components/tool-call/video-generation-tool-card";
 import { EXECUTE_TOOL_NAME, isBackgroundExecuteGroupTool } from "@/lib/execute-tool-group";
 import type { EditorFileTarget } from "@/lib/workspace-editor-navigation";
-import type { ToolBlockSnapshot } from "@/types";
+import type { ToolBlockSnapshot } from "@spiritagent/api/types";
 
 export function ToolCallCollapsible({
   tool,

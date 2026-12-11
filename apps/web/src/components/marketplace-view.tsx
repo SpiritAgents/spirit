@@ -21,8 +21,8 @@ import { MarketplaceCatalogSection } from "@/components/marketplace-catalog-sect
 import { MarketplaceDetailView } from "@/components/marketplace-detail-view";
 import { MarketplaceInstalledExtensionActions } from "@/components/marketplace-installed-extension-actions";
 import { MarketplaceSourceTab } from "@/components/marketplace-source-tab";
-import { AlertDialog } from "@/components/ui/alert-dialog";
-import { Button } from "@/components/ui/button";
+import { AlertDialog } from "@spiritagent/ui/alert-dialog";
+import { Button } from "@spiritagent/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -31,19 +31,22 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { EmptyCard } from "@/components/ui/empty";
-import { Input } from "@/components/ui/input";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { Toggle } from "@/components/ui/toggle";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+} from "@spiritagent/ui/dropdown-menu";
+import { EmptyCard } from "@spiritagent/ui/empty";
+import { Input } from "@spiritagent/ui/input";
+import { ScrollArea } from "@spiritagent/ui/scroll-area";
+import { Toggle } from "@spiritagent/ui/toggle";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@spiritagent/ui/tooltip";
 import {
   RovingFocusAction,
   RovingFocusGrid,
   RovingFocusGroup,
   RovingFocusItem,
-} from "@/components/ui/roving-focus-group";
-import { scrollAreaViewport, useStickyHeaderPinned } from "@/hooks/use-sticky-header-pinned";
+} from "@spiritagent/ui/roving-focus-group";
+import {
+  scrollAreaViewport,
+  useStickyHeaderPinned,
+} from "@spiritagent/ui/rendering/use-sticky-header-pinned";
 import {
   DESKTOP_FORM_INPUT_INNER,
   DESKTOP_OVERLAY_LIST_FILTER_INPUT_SHELL,
@@ -57,9 +60,9 @@ import { fileToBase64 } from "@/lib/file-to-base64";
 import { groupMarketplaceEntriesByCategory } from "@/lib/marketplace-category-sections";
 import { filterVisibleMarketplaceSources } from "@/lib/marketplace-source-visibility";
 import { topScrollFadeMaskStyle } from "@/lib/mask-styles";
-import { runAfterRadixOverlayClose } from "@/lib/overlay-motion";
-import { useScrollTopBandOcclusion } from "@/lib/scroll-top-band-occlusion";
-import { cn } from "@/lib/utils";
+import { runAfterRadixOverlayClose } from "@spiritagent/ui/overlay-motion";
+import { useScrollTopBandOcclusion } from "@spiritagent/ui/rendering/scroll-top-band-occlusion";
+import { cn } from "@spiritagent/ui/cn";
 import type {
   AddMarketplaceSourceRequest,
   DeleteExtensionRequest,
@@ -74,7 +77,7 @@ import type {
   RemoveMarketplaceSourceRequest,
   SetExtensionEnabledRequest,
   UpdateExtensionRequest,
-} from "@/types";
+} from "@spiritagent/api/types";
 
 /**
  * Move a DOM host element between slots without disconnecting it when already in the document,

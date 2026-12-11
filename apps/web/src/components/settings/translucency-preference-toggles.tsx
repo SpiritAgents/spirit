@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
 
-import { Toggle } from "@/components/ui/toggle";
-import { RovingFocusGroup, RovingFocusItem } from "@/components/ui/roving-focus-group";
+import { Toggle } from "@spiritagent/ui/toggle";
+import { RovingFocusGroup, RovingFocusItem } from "@spiritagent/ui/roving-focus-group";
 import { TRANSLUCENCY_PREFERENCES, type TranslucencyPreference } from "@/lib/translucency";
 
 const TRANSLUCENCY_OPTION_LABEL_KEYS = {

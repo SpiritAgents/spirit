@@ -28,7 +28,7 @@ import {
   ProviderConnectDialog,
   type ProviderConnectDialogProps,
 } from "@/components/settings/models/provider-connect-dialog";
-import type { ProviderContributionSummaryDto } from "@/types";
+import type { ProviderContributionSummaryDto } from "@spiritagent/api/types";
 
 beforeEach(() => {
   openExtensionViewMock.mockReset();

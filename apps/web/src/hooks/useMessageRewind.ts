@@ -11,7 +11,7 @@ import {
 import type { ComposerRichInputHandle } from "@spiritagent/ui/composer";
 import { segmentsToMessageText } from "@spiritagent/ui/composer";
 import { useLocalFileAttachmentPreviews } from "@/hooks/useLocalFileAttachmentPreviews";
-import type { useDesktopRuntime } from "@/hooks/useDesktopRuntime";
+import type { DesktopRuntime } from "@/hooks/useDesktopRuntime";
 import type { useSubagentViewer } from "@/hooks/useSubagentViewer";
 import { messageContentToRichSegments } from "@spiritagent/ui/composer";
 import { applyChipNavigateMeta, extractChipNavigateMeta } from "@/lib/composer-chip-navigate-meta";
@@ -27,9 +27,8 @@ import {
   resolveComposerDropAbsolutePaths,
   resolveComposerDropEffect,
 } from "@/lib/composer-file-drop";
-import type { ConversationMessageSnapshot, MessageRewindDraftState } from "@/types";
+import type { ConversationMessageSnapshot, MessageRewindDraftState } from "@spiritagent/api/types";
 
-type DesktopRuntime = ReturnType<typeof useDesktopRuntime>;
 type SubagentViewer = ReturnType<typeof useSubagentViewer>;
 
 export type UseMessageRewindOptions = {

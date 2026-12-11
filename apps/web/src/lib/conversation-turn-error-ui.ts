@@ -1,4 +1,5 @@
-import type { ConversationMessageSnapshot, TurnErrorDetailSnapshot } from "../types.js";
+import type { ConversationMessageSnapshot, TurnErrorDetailSnapshot } from "@spiritagent/api/types";
+import { openElectronExternalUrl } from "@/adapters/electron";
 import i18n from "./i18n";
 
 export const TURN_ERROR_RETRYING_I18N_KEY = "app.turnErrorRetrying";
@@ -70,13 +71,7 @@ export async function openTurnErrorExternalUrl(url: string): Promise<void> {
   if (typeof window === "undefined") {
     return;
   }
-  const desktopBridge = (
-    window as unknown as {
-      spiritDesktop?: { openExternalUrl?: (request: { url: string }) => Promise<void> };
-    }
-  ).spiritDesktop;
-  if (desktopBridge?.openExternalUrl) {
-    await desktopBridge.openExternalUrl({ url });
+  if (await openElectronExternalUrl(url)) {
     return;
   }
   window.open(url, "_blank", "noopener,noreferrer");

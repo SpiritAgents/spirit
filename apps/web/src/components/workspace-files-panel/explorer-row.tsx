@@ -1,0 +1,208 @@
+import { useLayoutEffect, useRef, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
+
+import type { WorkspaceExplorerContextTarget } from "@/components/workspace-file-context-menu";
+import { RovingFocusItem } from "@spiritagent/ui/roving-focus-group";
+import { cn } from "@spiritagent/ui/cn";
+
+import { EXPLORER_ROW_TRIGGER_CLASS, explorerRowPaddingLeft, focusRenameInput } from "./helpers";
+
+export const EXPLORER_ROW_LEADING_SPACER = (
+  <span className="inline-block w-4 shrink-0" aria-hidden />
+);
+
+export type ExplorerRowProps = {
+  target: WorkspaceExplorerContextTarget;
+  depth: number;
+  expanded?: boolean;
+  selected: boolean;
+  renaming: boolean;
+  renameValue: string;
+  renameError: string;
+  onRenameValueChange: (value: string) => void;
+  onRenameCommit: () => void;
+  onRenameCancel: () => void;
+  onClick: () => void;
+  leading: ReactNode;
+  icon: ReactNode;
+  dropHighlight?: boolean;
+  draggable?: boolean;
+  onDragStart?: (event: DragEvent<HTMLButtonElement>) => void;
+  onDragOver?: (event: DragEvent<HTMLElement>) => void;
+  onDragLeave?: (event: DragEvent<HTMLElement>) => void;
+  onDrop?: (event: DragEvent<HTMLElement>) => void;
+  onFocusRoot: () => void;
+  children?: ReactNode;
+  ignored?: boolean;
+  /** Display name when merging directory chains; defaults to `target.name`. */
+  label?: string;
+};
+
+export function ExplorerRow({
+  target,
+  depth,
+  expanded,
+  selected,
+  renaming,
+  renameValue,
+  renameError,
+  onRenameValueChange,
+  onRenameCommit,
+  onRenameCancel,
+  onClick,
+  leading,
+  icon,
+  dropHighlight = false,
+  draggable = false,
+  onDragStart,
+  onDragOver,
+  onDragLeave,
+  onDrop,
+  onFocusRoot,
+  children,
+  ignored = false,
+  label,
+}: ExplorerRowProps) {
+  const rowLabel = label ?? target.name;
+  const renameInputRef = useRef<HTMLInputElement>(null);
+  const skipBlurCommitRef = useRef(false);
+
+  useLayoutEffect(() => {
+    if (!renaming) {
+      return;
+    }
+    const frame = requestAnimationFrame(() => {
+      const input = renameInputRef.current;
+      if (!input) {
+        return;
+      }
+      focusRenameInput(input, target.name);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [renaming, target.name]);
+
+  const handleRenameKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      skipBlurCommitRef.current = true;
+      onRenameCommit();
+      return;
+    }
+    if (event.key === "Escape") {
+      event.preventDefault();
+      onRenameCancel();
+    }
+  };
+
+  const handleTreeItemKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    if (target.kind === "dir") {
+      if (event.key === "ArrowRight" && !expanded) {
+        onClick();
+        return;
+      }
+      if (event.key === "ArrowLeft" && expanded) {
+        onClick();
+        return;
+      }
+      if (event.key === "ArrowRight" && expanded) {
+        const listItem = event.currentTarget.closest("li");
+        const firstChild = Array.from(
+          listItem?.querySelectorAll<HTMLElement>("[data-roving-focus-item]") ?? [],
+        ).find((element) => element !== event.currentTarget);
+        firstChild?.focus();
+        return;
+      }
+    }
+    if (event.key === "ArrowLeft") {
+      const listItem = event.currentTarget.closest("li");
+      const parentListItem = listItem?.parentElement?.closest("li");
+      const parentTrigger = Array.from(parentListItem?.children ?? []).find((child) =>
+        child.hasAttribute("data-roving-focus-item"),
+      );
+      if (parentTrigger instanceof HTMLElement) {
+        parentTrigger.focus();
+      } else {
+        onFocusRoot();
+      }
+    }
+  };
+
+  const rowClassName = cn(
+    EXPLORER_ROW_TRIGGER_CLASS,
+    selected && "bg-canvas-hover",
+    dropHighlight && "bg-primary/15",
+  );
+  const labelClassName = cn("min-w-0 truncate", ignored && "text-foreground/60");
+  const paddingLeft = `${explorerRowPaddingLeft(depth)}px`;
+  const rowStyle = { paddingLeft };
+
+  const renameInput = (
+    <input
+      ref={renameInputRef}
+      type="text"
+      className="min-w-0 flex-1 rounded border border-border/60 bg-background px-1 py-0 text-xs outline-none focus:border-ring"
+      value={renameValue}
+      aria-invalid={renameError ? true : undefined}
+      onClick={(event) => event.stopPropagation()}
+      onChange={(event) => onRenameValueChange(event.target.value)}
+      onBlur={() => {
+        if (skipBlurCommitRef.current) {
+          skipBlurCommitRef.current = false;
+          return;
+        }
+        onRenameCommit();
+      }}
+      onKeyDown={handleRenameKeyDown}
+    />
+  );
+
+  const rowTrigger = renaming ? (
+    <div className={rowClassName} style={rowStyle} role="treeitem">
+      {leading}
+      {icon}
+      {renameInput}
+    </div>
+  ) : (
+    <RovingFocusItem asChild tabStopId={`entry:${target.relativePath}`} active={selected}>
+      <button
+        type="button"
+        role="treeitem"
+        draggable={draggable}
+        className={rowClassName}
+        style={rowStyle}
+        aria-current={selected ? "true" : undefined}
+        aria-expanded={target.kind === "dir" ? expanded : undefined}
+        data-explorer-context-path={target.relativePath}
+        data-explorer-context-kind={target.kind}
+        data-explorer-context-name={target.name}
+        {...(onDragOver ? { "data-explorer-folder-drop": target.relativePath } : {})}
+        onClick={onClick}
+        onKeyDown={handleTreeItemKeyDown}
+        onDragStart={onDragStart}
+        onDragOver={onDragOver}
+        onDragLeave={onDragLeave}
+        onDrop={onDrop}
+      >
+        {leading}
+        {icon}
+        <span className={labelClassName}>{rowLabel}</span>
+      </button>
+    </RovingFocusItem>
+  );
+
+  return (
+    <li className="min-w-0">
+      {rowTrigger}
+      {renaming && renameError ? (
+        <p className="py-0.5 pl-1 text-destructive/90" style={{ paddingLeft }}>
+          {renameError}
+        </p>
+      ) : null}
+      {children}
+    </li>
+  );
+}

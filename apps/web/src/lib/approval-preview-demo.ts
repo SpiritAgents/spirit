@@ -5,7 +5,7 @@ import type {
 } from "@spiritagent/agent-core";
 import { product } from "@spiritagent/product";
 
-import type { PendingQuestionsSnapshot } from "@/types";
+import type { PendingQuestionsSnapshot } from "@spiritagent/api/types";
 
 /**
  * UI-only demo: one structured approval per tool, mirroring the descriptors the executors

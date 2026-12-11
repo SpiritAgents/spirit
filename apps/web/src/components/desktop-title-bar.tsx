@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { useRef } from "react";
+import { getElectronShellBridge } from "@/adapters/electron";
 import { useEditCommandState } from "@/contexts/edit-command-state-context";
 import { useThreadSidebarChrome } from "@/contexts/thread-sidebar-chrome-context";
 import { editCommandDisabled, type EditCommand } from "@/lib/edit-command-state";
@@ -9,7 +10,7 @@ import { spiritAgentTitleBarIconSrc } from "@/lib/brand-icon";
 import { siteDocsUrl } from "@/lib/docs-links";
 import { threadSidebarShellWidth } from "@/lib/desktop-chrome";
 import { desktopTranslucencyTitleBarTintClass } from "@/lib/desktop-translucency-surface";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 import { isViteDev } from "@/lib/vite-dev";
 import {
   Menubar,
@@ -19,13 +20,14 @@ import {
   MenubarSeparator,
   MenubarShortcut,
   MenubarTrigger,
-} from "@/components/ui/menubar";
+} from "@spiritagent/ui/menubar";
 
 type DesktopTitleBarProps = {
   /** Native window material (Sidebar / All). */
   useTranslucency: boolean;
   /** All-mode main-content tint; when false with native material on, the trailing title-bar segment is solid. */
   useContentTranslucency?: boolean;
+  onNewThread: () => void;
   onZoomIn: () => void;
   onZoomOut: () => void;
   onZoomReset: () => void;
@@ -55,7 +57,7 @@ const TITLE_BAR_ICON_TRANSLUCENCY_PX = 24;
 const TITLE_BAR_MENUBAR_TRIGGER_CLASS = "px-2 py-1 text-[13px] text-chrome-label";
 
 function execWindowAction(action: string): void {
-  void window.spiritDesktop?.executeWindowAction(action);
+  void getElectronShellBridge()?.executeWindowAction(action);
 }
 
 const TITLE_BAR_EDIT_SHORTCUTS: Record<EditCommand, string> = {
@@ -153,12 +155,14 @@ function TitleBarAppIcon({ useTranslucency }: { useTranslucency: boolean }) {
 
 function TitleBarMenuCluster({
   useTranslucency,
+  onNewThread,
   onZoomIn,
   onZoomOut,
   onZoomReset,
   onOpenSettings,
 }: {
   useTranslucency: boolean;
+  onNewThread: () => void;
   onOpenSettings: () => void;
 } & TitleBarZoomMenuProps) {
   const { t, i18n } = useTranslation();
@@ -175,7 +179,7 @@ function TitleBarMenuCluster({
             {t("titleBar.file")}
           </MenubarTrigger>
           <MenubarContent>
-            <MenubarItem onSelect={() => void window.spiritDesktop?.resetSession()}>
+            <MenubarItem onSelect={onNewThread}>
               {t("titleBar.newThread")}
               <MenubarShortcut>Ctrl+N</MenubarShortcut>
             </MenubarItem>
@@ -264,8 +268,11 @@ function TitleBarMenuCluster({
             <MenubarItem
               onSelect={() => {
                 const url = siteDocsUrl(i18n.language, "");
-                if (window.spiritDesktop?.openUrl) {
-                  void window.spiritDesktop.openUrl(url);
+                const shell = getElectronShellBridge();
+                if (shell) {
+                  void shell.openUrl(url);
+                } else {
+                  window.open(url, "_blank", "noopener,noreferrer");
                 }
               }}
             >
@@ -288,6 +295,7 @@ function TitleBarMenuCluster({
 export function DesktopTitleBar({
   useTranslucency,
   useContentTranslucency = false,
+  onNewThread,
   onZoomIn,
   onZoomOut,
   onZoomReset,
@@ -339,6 +347,7 @@ export function DesktopTitleBar({
       >
         <TitleBarMenuCluster
           useTranslucency={useTranslucency}
+          onNewThread={onNewThread}
           onZoomIn={onZoomIn}
           onZoomOut={onZoomOut}
           onZoomReset={onZoomReset}

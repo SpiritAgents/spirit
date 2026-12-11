@@ -2,10 +2,10 @@ import type { ReactNode } from "react";
 import { GitBranch } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import { Tooltip, TooltipContent, useOptionalTooltipContext } from "@/components/ui/tooltip";
-import { resolveSessionWorkLocation } from "@/lib/workspace-grouping";
+import { Tooltip, TooltipContent, useOptionalTooltipContext } from "@spiritagent/ui/tooltip";
+import { resolveSessionWorkLocation } from "@spiritagent/ui/workspace-grouping";
 import { WORK_LOCATION_ICONS } from "@/components/work-location-menu";
-import type { SessionListItem } from "@/types";
+import type { SessionListItem } from "@spiritagent/api/types";
 
 export type SessionGitTooltipItem = {
   sessionId: string;

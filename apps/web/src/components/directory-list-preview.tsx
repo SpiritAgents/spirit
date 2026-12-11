@@ -1,9 +1,9 @@
 import { useMemo } from "react";
 
 import { DiffCodeScrollView } from "@/components/diff-code-scroll-view";
-import type { DiffDisplayLine } from "@/lib/diff-display-lines";
+import type { DiffDisplayLine } from "@spiritagent/ui/rendering/diff-display-lines";
 import { DESKTOP_CONTENT_TRANSLUCENT_FILL } from "@/lib/desktop-chrome";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 
 import "@/styles/tool-call-diff-view.css";
 

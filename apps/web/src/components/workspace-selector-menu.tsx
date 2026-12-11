@@ -3,18 +3,18 @@ import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { FolderPlus, MessageCircle } from "lucide-react";
 
-import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { DropdownMenuItem } from "@spiritagent/ui/dropdown-menu";
 import {
   FilteredOverlayMenu,
   FilteredOverlayMenuTrigger,
-} from "@/components/ui/filtered-overlay-menu";
+} from "@spiritagent/ui/filtered-overlay-menu";
 import {
   Tooltip,
   TooltipContent,
   TooltipItem,
   TooltipTrigger,
   useOptionalTooltipStableActions,
-} from "@/components/ui/tooltip";
+} from "@spiritagent/ui/tooltip";
 import {
   DESKTOP_GHOST_MENU_TRIGGER,
   DESKTOP_OVERLAY_LIST_ACTION_ITEM,
@@ -23,10 +23,13 @@ import {
   DESKTOP_OVERLAY_LIST_ITEM_SELECTED,
 } from "@/lib/desktop-chrome";
 import { useTruncatedElement } from "@/hooks/use-truncated-element";
-import { resolveWorkspaceSelectorLabel, sameWorkspacePath } from "@/lib/workspace-display-label";
-import type { DesktopSnapshot } from "@/types";
+import {
+  resolveWorkspaceSelectorLabel,
+  sameWorkspacePath,
+} from "@spiritagent/ui/chrome/workspace-display-label";
+import type { DesktopSnapshot } from "@spiritagent/api/types";
 import { DESKTOP_MENU_TRIGGER_TEXT_CLASS } from "@/lib/desktop-typography";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 
 export type WorkspaceSelectorMenuProps = {
   currentWorkspaceRoot: string;

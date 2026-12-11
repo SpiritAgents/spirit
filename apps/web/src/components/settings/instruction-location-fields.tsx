@@ -1,10 +1,10 @@
 import { useTranslation } from "react-i18next";
 
-import { RovingFocusGroup, RovingFocusItem } from "@/components/ui/roving-focus-group";
-import { Label } from "@/components/ui/label";
+import { RovingFocusGroup, RovingFocusItem } from "@spiritagent/ui/roving-focus-group";
+import { Label } from "@spiritagent/ui/label";
 import { DESKTOP_EDITOR_TAB_CLASS } from "@/lib/desktop-typography";
-import { cn } from "@/lib/utils";
-import type { DesktopSkillRootKind } from "@/types";
+import { cn } from "@spiritagent/ui/cn";
+import type { DesktopSkillRootKind } from "@spiritagent/api/types";
 
 type InstructionScope = "workspace" | "user";
 type InstructionType = "spirit" | "generic";

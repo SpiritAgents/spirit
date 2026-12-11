@@ -4,7 +4,10 @@ import lightPlus from "@shikijs/themes/light-plus";
 import type { ThemeRegistrationResolved } from "@shikijs/types";
 import * as monaco from "monaco-editor";
 
-import { SPIRIT_MONACO_SHIKI_DARK, SPIRIT_MONACO_SHIKI_LIGHT } from "@/lib/spirit-shiki-themes";
+import {
+  SPIRIT_MONACO_SHIKI_DARK,
+  SPIRIT_MONACO_SHIKI_LIGHT,
+} from "@spiritagent/ui/rendering/spirit-shiki-themes";
 import { isMonacoShikiReady } from "@/lib/monaco-shiki-state";
 
 const FALLBACK_DARK_BG = "#000000";

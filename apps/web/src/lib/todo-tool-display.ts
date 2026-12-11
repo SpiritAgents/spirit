@@ -1,3 +1,5 @@
+import { parseToolArgsExcerpt } from "./tool-args-excerpt.js";
+
 export type TodoDisplayItem = {
   title: string;
   status: "pending" | "in_progress" | "completed";
@@ -14,16 +16,10 @@ export function parseTodoItemsFromPayload(payload: unknown): TodoDisplayItem[] |
     return undefined;
   }
 
-  let parsed = payload;
+  let parsed: unknown = payload;
   if (typeof payload === "string") {
-    const trimmed = payload.trim();
-    if (!trimmed || !trimmed.startsWith("{")) {
-      return undefined;
-    }
-    try {
-      parsed = JSON.parse(trimmed);
-    } catch {
-      // Streaming argsExcerpt is often incomplete; distinguish it from an explicit todos:[] to avoid miscounting "removed N"
+    parsed = parseToolArgsExcerpt(payload);
+    if (!parsed) {
       return undefined;
     }
   }

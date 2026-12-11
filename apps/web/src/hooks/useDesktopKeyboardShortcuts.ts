@@ -5,7 +5,8 @@ import {
   useWorkspaceToolsChromeActions,
   useWorkspaceToolsChromeOpen,
 } from "@/contexts/workspace-tools-chrome-context";
-import type { useDesktopRuntime } from "@/hooks/useDesktopRuntime";
+import { getElectronShellBridge } from "@/adapters/electron";
+import type { DesktopRuntime } from "@/hooks/useDesktopRuntime";
 import { resolveModelPickerToOpen } from "@/lib/model-picker-shortcut-bridge";
 import {
   desktopShellPlatform,
@@ -32,8 +33,6 @@ import type { WorkspaceToolTab } from "@/lib/workspace-tool-tabs";
 import type { AppSurface } from "@/hooks/useAppSurfaceNavigation";
 import type { ConversationAbortShortcutTargetRef } from "@/lib/conversation-abort-shortcut";
 import type { MoveBackgroundShortcutTargetRef } from "@/lib/move-background-shortcut";
-
-type DesktopRuntime = ReturnType<typeof useDesktopRuntime>;
 
 export type UiLayoutScaleShortcutApi = {
   zoomIn: () => void;
@@ -296,11 +295,11 @@ export function useDesktopKeyboardShortcuts({
   }, [handleNewThread]);
 
   useEffect(() => {
-    const bridge = window.spiritDesktop;
-    if (!bridge?.subscribeNewSession) {
+    const shell = getElectronShellBridge();
+    if (!shell) {
       return;
     }
-    return bridge.subscribeNewSession(handleNewThread);
+    return shell.subscribeNewSession(handleNewThread);
   }, [handleNewThread]);
 
   // Cmd/Ctrl+, — open settings (macOS menu accelerator handles this; skip here).
@@ -331,11 +330,11 @@ export function useDesktopKeyboardShortcuts({
   }, [activeSurfaceRef, handleOpenSettings]);
 
   useEffect(() => {
-    const bridge = window.spiritDesktop;
-    if (!bridge?.subscribeOpenSettings) {
+    const shell = getElectronShellBridge();
+    if (!shell) {
       return;
     }
-    return bridge.subscribeOpenSettings(handleOpenSettings);
+    return shell.subscribeOpenSettings(handleOpenSettings);
   }, [handleOpenSettings]);
 
   useEffect(() => {
@@ -460,11 +459,11 @@ export function useDesktopKeyboardShortcuts({
   }, [uiLayoutScaleApi]);
 
   useEffect(() => {
-    const bridge = window.spiritDesktop;
-    if (!bridge?.subscribeUiLayoutZoom) {
+    const shell = getElectronShellBridge();
+    if (!shell) {
       return;
     }
-    return bridge.subscribeUiLayoutZoom((action) => {
+    return shell.subscribeUiLayoutZoom((action) => {
       applyUiLayoutZoomAction(action, uiLayoutScaleApi);
     });
   }, [uiLayoutScaleApi]);

@@ -12,7 +12,7 @@ import {
   TOOL_CARD_EXPAND_CHEVRON_CLASS,
   TOOL_CARD_HOVER_REVEAL_CLASS,
 } from "@/components/tool-call/tool-call-chrome";
-import { AnimatedCollapse, AnimatedCollapseContent } from "@/components/ui/animated-collapse";
+import { AnimatedCollapse, AnimatedCollapseContent } from "@spiritagent/ui/animated-collapse";
 import {
   executeGroupAwaitsUser,
   executeGroupChildCounts,
@@ -23,8 +23,8 @@ import {
 } from "@/lib/execute-tool-group";
 import { formatProcessSummary } from "@/lib/process-summary-format";
 import { getToolCallSummaryParts } from "@/lib/tool-call-display";
-import { cn } from "@/lib/utils";
-import type { ToolBlockSnapshot } from "@/types";
+import { cn } from "@spiritagent/ui/cn";
+import type { ToolBlockSnapshot } from "@spiritagent/api/types";
 
 /**
  * Standalone Code Mode `execute` card (used for backgrounded execute tasks and rare concurrently

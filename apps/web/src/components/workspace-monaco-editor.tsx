@@ -7,7 +7,7 @@ import "@/styles/monaco-editor-overrides.css";
 import type { EditorFileRevealLocation } from "@/lib/workspace-editor-navigation";
 import { ensureMonacoWorkers } from "@/lib/monaco-environment";
 import { ensureMonacoShikiReady, isMonacoShikiReady } from "@/lib/monaco-shiki";
-import { monacoLanguageId } from "@/lib/monaco-language";
+import { monacoLanguageId } from "@spiritagent/ui/rendering/monaco-language";
 import { applySpiritMonacoEditorTheme, syncMonacoThemeFromDocument } from "@/lib/monaco-theme";
 import { useMonacoCodeCompletion } from "@/hooks/use-monaco-code-completion";
 import {

@@ -12,7 +12,7 @@ import {
   visibleRecentPoolEntries,
   type RecentFilePoolEntry,
 } from "@/lib/recent-file-pool";
-import { looksLikeAbsolutePath } from "@/lib/file-picker-path";
+import { looksLikeAbsolutePath } from "@spiritagent/ui/rendering/file-picker-path";
 import type { EditorFileTarget } from "@/lib/workspace-editor-navigation";
 
 const VALIDATE_INTERVAL_MS = 30_000;

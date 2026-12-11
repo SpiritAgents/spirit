@@ -7,7 +7,7 @@ import {
   type ProcessToolCategory,
   type ProcessToolCounts,
 } from "@/lib/process-tool-category";
-import type { ConversationMessageSnapshot } from "@/types";
+import type { ConversationMessageSnapshot } from "@spiritagent/api/types";
 
 export const PROCESS_SUMMARY_MAX_VISIBLE_CATEGORIES = 3;
 

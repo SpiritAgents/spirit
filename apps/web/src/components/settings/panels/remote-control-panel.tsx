@@ -4,20 +4,20 @@ import { useTranslation } from "react-i18next";
 
 import { SettingsRow } from "@/components/settings/settings-row";
 import type { SettingsViewProps } from "@/components/settings/types";
-import { Button } from "@/components/ui/button";
-import { RovingFocusGroup, RovingFocusItem } from "@/components/ui/roving-focus-group";
-import { DesktopFormInput } from "@/components/ui/desktop-form-field";
-import { Switch } from "@/components/ui/switch";
+import { Button } from "@spiritagent/ui/button";
+import { RovingFocusGroup, RovingFocusItem } from "@spiritagent/ui/roving-focus-group";
+import { DesktopFormInput } from "@spiritagent/ui/desktop-form-field";
+import { Switch } from "@spiritagent/ui/switch";
 import {
   DESKTOP_SETTINGS_CARD_SURFACE,
   DESKTOP_SETTINGS_INSET_DIVIDERS,
 } from "@/lib/desktop-chrome";
-import { formatRelativeTime } from "@/lib/format-relative-time";
+import { formatRelativeTime } from "@spiritagent/ui/rendering/format-relative-time";
 import {
   DESKTOP_LIST_ITEM_PRIMARY_CLASS,
   DESKTOP_PAGE_TITLE_CLASS,
 } from "@/lib/desktop-typography";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 import { inferRemoteControlClientKind } from "@spiritagent/remote-control/presentation";
 import { formatRemoteControlDeviceName } from "@/lib/remote-control-device-presentation";
 import { RemoteControlPairingDialogs } from "@/components/settings/panels/remote-control-pairing-dialogs";

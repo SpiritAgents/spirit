@@ -7,7 +7,7 @@ import { expect, test, vi } from "vitest";
 
 import { AgentMarkdownMessage } from "@/components/agent-markdown-message";
 import { AgentLinkPreviewProvider } from "@/components/agent-link-preview-context";
-import { TooltipProvider } from "@/components/ui/tooltip";
+import { TooltipProvider } from "@spiritagent/ui/tooltip";
 
 vi.mock("@/hooks/useAppearance", () => ({
   useAppearance: () => ({ resolvedDark: false }),

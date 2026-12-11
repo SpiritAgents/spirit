@@ -22,8 +22,8 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button";
+} from "@spiritagent/ui/dialog";
+import { Button } from "@spiritagent/ui/button";
 import {
   McpAppGlobalHostContext,
   McpAppPaneContext,
@@ -33,8 +33,8 @@ import {
   type McpAppRegistryEntry,
   type PaneComposerBridge,
 } from "@/contexts/mcp-app-contexts";
-import type { useDesktopRuntime } from "@/hooks/useDesktopRuntime";
-import { runAfterRadixOverlayClose } from "@/lib/overlay-motion";
+import type { DesktopRuntime } from "@/hooks/useDesktopRuntime";
+import { runAfterRadixOverlayClose } from "@spiritagent/ui/overlay-motion";
 import {
   atomicMoveNode,
   clampMcpAppInlineHeight,
@@ -57,11 +57,9 @@ import {
   readMcpAppWindowState,
   setMcpAppWindowEntryMode,
 } from "@/lib/mcp-apps/window-state";
-import type { ToolBlockSnapshot } from "@/types";
+import type { ToolBlockSnapshot } from "@spiritagent/api/types";
 
 export type { McpAppPaneContextValue, McpAppRegistryEntry };
-
-type DesktopRuntime = ReturnType<typeof useDesktopRuntime>;
 
 function makeMcpAppEntryKey(sessionKey: string, appKey: string): string {
   return `${sessionKey}::${appKey}`;

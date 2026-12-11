@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 
 import { desktopComposerChipSurfaceClass } from "@/lib/desktop-translucency-surface";
 import { prefersReducedMotion } from "@/lib/reduce-motion";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 
 const FADE_MS = 150;
 

@@ -11,7 +11,7 @@ import {
   TextSelectionActionMenu,
   TextSelectionActionMenuItem,
   TextSelectionActionMenuSegmentedItems,
-} from "@/components/text-selection-action-menu";
+} from "@spiritagent/ui/rendering/text-selection-action-menu";
 import { useTerminalSelectionActionMenu } from "@/hooks/use-terminal-selection-action-menu";
 import {
   notifyEditCommandTargetsChanged,
@@ -20,7 +20,7 @@ import {
 } from "@/lib/edit-command-targets";
 import type { MessageQuoteAttachment } from "@spiritagent/ui/composer";
 import { readShellToolMonochromeTheme, stripAnsiSgrSequences } from "@/lib/shell-tool-xterm-theme";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 
 /** Matches the tool card's `font-mono text-xs leading-relaxed`. */
 const SHELL_TOOL_XTERM_FONT_FAMILY =

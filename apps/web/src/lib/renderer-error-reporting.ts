@@ -8,6 +8,8 @@
  * and also catch errors thrown by later import side effects.
  */
 
+import { getElectronShellBridge } from "@/adapters/electron";
+
 function reportRendererError(report: {
   kind: "error" | "unhandledrejection";
   message: string;
@@ -15,7 +17,7 @@ function reportRendererError(report: {
   fatal?: boolean;
 }): void {
   try {
-    window.spiritDesktop?.reportRendererError(report);
+    getElectronShellBridge()?.reportRendererError(report);
   } catch {
     // Never let crash reporting break the page.
   }

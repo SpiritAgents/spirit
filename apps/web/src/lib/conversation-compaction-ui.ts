@@ -2,7 +2,7 @@ import {
   isGenericPendingCompactionStatusText,
   isLivePendingReasoningAux,
 } from "./subagent-display.js";
-import type { ConversationMessageSnapshot, PendingAssistantAux } from "../types.js";
+import type { ConversationMessageSnapshot, PendingAssistantAux } from "@spiritagent/api/types";
 
 export function isStandaloneCompactionMessage(
   message: ConversationMessageSnapshot | undefined,

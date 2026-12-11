@@ -2,16 +2,16 @@ import { useMemo, useState } from "react";
 import { ChevronRight } from "lucide-react";
 
 import { DiffCodeScrollView } from "@/components/diff-code-scroll-view";
-import { WorkspaceFileIcon } from "@/components/workspace-file-icon";
+import { WorkspaceFileIcon } from "@spiritagent/ui/rendering/workspace-file-icon";
 import {
   AnimatedCollapse,
   AnimatedCollapseContent,
   AnimatedCollapseTrigger,
-} from "@/components/ui/animated-collapse";
-import type { DiffDisplayLine } from "@/lib/diff-display-lines";
-import { workspaceFileBasename } from "@/lib/file-picker-path";
+} from "@spiritagent/ui/animated-collapse";
+import type { DiffDisplayLine } from "@spiritagent/ui/rendering/diff-display-lines";
+import { workspaceFileBasename } from "@spiritagent/ui/rendering/file-picker-path";
 import { DESKTOP_CONTENT_TRANSLUCENT_FILL } from "@/lib/desktop-chrome";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 
 import "@/styles/tool-call-diff-view.css";
 

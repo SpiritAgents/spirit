@@ -8,12 +8,12 @@ import { WELL_KNOWN_CASING_OVERRIDES } from "@spiritagent/api/well-known-casing"
 import { InstructionLocationFields } from "@/components/settings/instruction-location-fields";
 import { SettingsListItemHeading } from "@/components/settings/settings-list-item-heading";
 import type { SettingsViewProps } from "@/components/settings/types";
-import { Spinner } from "@/components/ui/spinner";
-import { EmptyCard } from "@/components/ui/empty";
-import { Button } from "@/components/ui/button";
+import { Spinner } from "@spiritagent/ui/spinner";
+import { EmptyCard } from "@spiritagent/ui/empty";
+import { Button } from "@spiritagent/ui/button";
 import { Plug } from "lucide-react";
-import { RovingFocusGroup, RovingFocusItem } from "@/components/ui/roving-focus-group";
-import { AlertDialog } from "@/components/ui/alert-dialog";
+import { RovingFocusGroup, RovingFocusItem } from "@spiritagent/ui/roving-focus-group";
+import { AlertDialog } from "@spiritagent/ui/alert-dialog";
 import {
   Dialog,
   DialogContent,
@@ -21,15 +21,19 @@ import {
   DialogFooterActions,
   DialogHeader,
   DialogTitle,
-} from "@/components/ui/dialog";
-import { DesktopFormInput, DesktopFormTextarea } from "@/components/ui/desktop-form-field";
-import { Label } from "@/components/ui/label";
+} from "@spiritagent/ui/dialog";
+import { DesktopFormInput, DesktopFormTextarea } from "@spiritagent/ui/desktop-form-field";
+import { Label } from "@spiritagent/ui/label";
 import { DESKTOP_SETTINGS_CARD_SURFACE } from "@/lib/desktop-chrome";
 import { formatMcpCapabilityCounts } from "@/lib/mcp-capability-counts";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 import i18n from "@/lib/i18n";
 import { DESKTOP_EDITOR_TAB_CLASS, DESKTOP_PAGE_TITLE_CLASS } from "@/lib/desktop-typography";
-import type { DeleteMcpServerRequest, DesktopMcpScope, DesktopMcpTransportType } from "@/types";
+import type {
+  DeleteMcpServerRequest,
+  DesktopMcpScope,
+  DesktopMcpTransportType,
+} from "@spiritagent/api/types";
 
 function mcpTransportTypeLabel(type: DesktopMcpTransportType): string {
   return type === "http" ? "HTTP" : "Stdio";

@@ -1,5 +1,5 @@
 import { EXECUTE_TOOL_NAME } from "@/lib/execute-tool-group";
-import type { ConversationMessageSnapshot } from "@/types";
+import type { ConversationMessageSnapshot } from "@spiritagent/api/types";
 import type { MutableRefObject } from "react";
 
 export type MoveBackgroundShortcutTarget = {

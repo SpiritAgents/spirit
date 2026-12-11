@@ -1,4 +1,4 @@
-import type { ConversationMessageSnapshot } from "@/types";
+import type { ConversationMessageSnapshot } from "@spiritagent/api/types";
 
 /** Which message source is rendered in the conversation column (keys must not collide across sources). */
 export function resolveConversationListScopeKey(input: {

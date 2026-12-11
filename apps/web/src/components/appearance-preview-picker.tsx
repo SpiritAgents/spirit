@@ -2,8 +2,8 @@ import { useTranslation } from "react-i18next";
 
 import { appearanceSelectOptions } from "@/components/settings/constants";
 import type { AppearancePreference } from "@/lib/appearance";
-import { cn } from "@/lib/utils";
-import { RovingFocusGroup, RovingFocusItem } from "@/components/ui/roving-focus-group";
+import { cn } from "@spiritagent/ui/cn";
+import { RovingFocusGroup, RovingFocusItem } from "@spiritagent/ui/roving-focus-group";
 
 /** Compact Settings picker is a uniform 0.625 scale of the OOBE default (112×76, gap-4=16px, gap-2=8px). */
 const APPEARANCE_PREVIEW_SIZE = {

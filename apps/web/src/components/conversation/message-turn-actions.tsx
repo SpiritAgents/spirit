@@ -5,13 +5,13 @@ import { GitFork, Play } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { Button } from "@/components/ui/button";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { Button } from "@spiritagent/ui/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@spiritagent/ui/tooltip";
 import { DESKTOP_INSTANT_HOVER_OVERLAY } from "@/lib/desktop-chrome";
-import { formatRelativeTime } from "@/lib/format-relative-time";
+import { formatRelativeTime } from "@spiritagent/ui/rendering/format-relative-time";
 import { MESSAGE_TURN_ACTION_HIDDEN_CLASSES } from "@/lib/message-turn-actions-ui";
-import { cn } from "@/lib/utils";
-import type { ConversationMessageSnapshot } from "@/types";
+import { cn } from "@spiritagent/ui/cn";
+import type { ConversationMessageSnapshot } from "@spiritagent/api/types";
 
 export function MessageTurnActions({
   showCopy,

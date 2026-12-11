@@ -1,9 +1,9 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AnimatedCount } from "./animated-count";
+import { AnimatedCount } from "@spiritagent/ui/rendering/animated-count";
 import { usePrefersReducedMotion } from "@/hooks/use-prefers-reduced-motion";
 import { delayDisplaySeconds, durationSegments } from "@/lib/delay-tool-display";
-import type { ToolBlockSnapshot } from "@/types";
+import type { ToolBlockSnapshot } from "@spiritagent/api/types";
 
 export function DelayToolDuration({ tool }: { tool: ToolBlockSnapshot }) {
   const { i18n } = useTranslation();

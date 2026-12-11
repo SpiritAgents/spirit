@@ -1,7 +1,7 @@
-import { TooltipItem, useTooltipTriggerProps } from "@/components/ui/tooltip";
-import { RovingFocusItem } from "@/components/ui/roving-focus-group";
+import { TooltipItem, useTooltipTriggerProps } from "@spiritagent/ui/tooltip";
+import { RovingFocusItem } from "@spiritagent/ui/roving-focus-group";
 import { modelSettingsRowAriaLabel } from "@spiritagent/ui/model-picker";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 import type { SettingsModelProfile } from "./model-defaults";
 import { modelRefKey, settingsModelRef } from "./model-defaults";
 import { DESKTOP_LIST_ITEM_PRIMARY_CLASS } from "@/lib/desktop-typography";

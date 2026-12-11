@@ -8,7 +8,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { History } from "lucide-react";
 
-import { EmptyCard } from "@/components/ui/empty";
+import { EmptyCard } from "@spiritagent/ui/empty";
 import {
   Table,
   TableBody,
@@ -16,16 +16,16 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-} from "@/components/ui/table";
-import { RovingFocusGroup, RovingFocusItem } from "@/components/ui/roving-focus-group";
+} from "@spiritagent/ui/table";
+import { RovingFocusGroup, RovingFocusItem } from "@spiritagent/ui/roving-focus-group";
 import {
   DESKTOP_OUTLINE_BORDER,
   DESKTOP_OUTLINE_FILL_HOVER,
   instantHoverMotionClass,
 } from "@/lib/desktop-chrome";
-import { formatRelativeTime } from "@/lib/format-relative-time";
-import { cn } from "@/lib/utils";
-import type { DesktopAutomationRun, DesktopAutomationRunStatus } from "@/types";
+import { formatRelativeTime } from "@spiritagent/ui/rendering/format-relative-time";
+import { cn } from "@spiritagent/ui/cn";
+import type { DesktopAutomationRun, DesktopAutomationRunStatus } from "@spiritagent/api/types";
 
 type AutomationHistoryTableProps = {
   runs: DesktopAutomationRun[];

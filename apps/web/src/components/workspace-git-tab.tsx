@@ -16,10 +16,10 @@ import {
 import {
   GIT_CHANGES_HISTORY_SPLIT_SHELL_DIVIDER_ATTR,
   GIT_HISTORY_HEADER_SHELL_DIVIDER_ATTR,
-} from "@/lib/workspace-tools-panel-edge";
+} from "@spiritagent/ui/rendering/workspace-tools-panel-edge";
 import { DESKTOP_SHELL_SECTION_HEADER_MIN_HEIGHT_CLASS } from "@/lib/desktop-chrome";
-import { useWorkspaceToolsShellHorizontalDivider } from "@/lib/use-workspace-tools-shell-horizontal-divider";
-import { cn } from "@/lib/utils";
+import { useWorkspaceToolsShellHorizontalDivider } from "@spiritagent/ui/rendering/use-workspace-tools-shell-horizontal-divider";
+import { cn } from "@spiritagent/ui/cn";
 import type { GitCommitAttachment } from "@spiritagent/ui/composer";
 import type {
   DesktopGitSnapshot,
@@ -29,7 +29,7 @@ import type {
   ReadGitCommitMessageRequest,
   ReadGitHistoryRequest,
   SubmitGitChipRequest,
-} from "@/types";
+} from "@spiritagent/api/types";
 
 function describeError(error: unknown): string {
   if (error instanceof Error) {
@@ -46,7 +46,7 @@ export type WorkspaceGitTabProps = {
   readGitHistory: (request?: ReadGitHistoryRequest) => Promise<GitHistorySnapshot>;
   readGitCommitMessage: (
     request: ReadGitCommitMessageRequest,
-  ) => Promise<import("@/types").GitCommitMessageSnapshot>;
+  ) => Promise<import("@spiritagent/api/types").GitCommitMessageSnapshot>;
   submitGitChip: (request: SubmitGitChipRequest) => Promise<boolean>;
   onGitCommitAddToThread?: (attachment: GitCommitAttachment) => void;
   onOpenChangedFile?: (

@@ -10,7 +10,7 @@ import { useComposerSuggestionMenuKeyboardScroll } from "@/hooks/useComposerSugg
 import { WorkspaceFilePickerRow } from "@/components/workspace-file-picker-row";
 import { DESKTOP_OVERLAY_LIST_ITEM_PRIMARY } from "@/lib/desktop-chrome";
 import type { AtReferenceMenuItem } from "@/lib/composer-at-reference-demo";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 
 type WorkspaceFileReferenceMenuProps = {
   items: AtReferenceMenuItem[];

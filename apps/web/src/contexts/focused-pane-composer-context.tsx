@@ -11,11 +11,10 @@ import {
 import type { ComposerRichInputHandle } from "@spiritagent/ui/composer";
 
 import type { ComposerDockSectionProps } from "@/components/conversation/conversation-view";
-import type { useDesktopRuntime } from "@/hooks/useDesktopRuntime";
+import type { DesktopRuntime } from "@/hooks/useDesktopRuntime";
 import type { useWorkspaceToolsController } from "@/hooks/useWorkspaceToolsController";
-import type { DesktopSnapshot } from "@/types";
+import type { DesktopSnapshot } from "@spiritagent/api/types";
 
-type DesktopRuntime = ReturnType<typeof useDesktopRuntime>;
 type WorkspaceTools = ReturnType<typeof useWorkspaceToolsController>;
 
 /**

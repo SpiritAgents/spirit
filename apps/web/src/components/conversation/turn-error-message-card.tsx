@@ -1,15 +1,15 @@
 import { TriangleAlertIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import { Button } from "@/components/ui/button";
-import { Spinner } from "@/components/ui/spinner";
+import { Button } from "@spiritagent/ui/button";
+import { Spinner } from "@spiritagent/ui/spinner";
 import {
   openTurnErrorExternalUrl,
   resolveLocalizedTurnError,
   TURN_ERROR_RETRYING_I18N_KEY,
 } from "@/lib/conversation-turn-error-ui";
-import type { MessageAuxSnapshot } from "@/types";
-import { cn } from "@/lib/utils";
+import type { MessageAuxSnapshot } from "@spiritagent/api/types";
+import { cn } from "@spiritagent/ui/cn";
 
 export function TurnErrorMessageCard({
   content,

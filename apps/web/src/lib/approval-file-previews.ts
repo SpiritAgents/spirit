@@ -1,7 +1,7 @@
 import type { ToolApprovalRequest } from "@spiritagent/agent-core";
 
-import { monacoLanguageId } from "./monaco-language.js";
-import type { FileContentPreviewPayload, FileDiffPreviewPayload } from "../types.js";
+import { monacoLanguageId } from "@spiritagent/ui/rendering/monaco-language";
+import type { FileContentPreviewPayload, FileDiffPreviewPayload } from "@spiritagent/api/types";
 
 /**
  * Maps the executor-produced previews on a ToolApprovalRequest to the render payloads of the

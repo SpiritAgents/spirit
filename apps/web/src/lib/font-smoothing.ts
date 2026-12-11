@@ -1,5 +1,6 @@
 import { flushDesktopRendererStorage } from "./desktop-renderer-storage";
 import { isMacDesktopPlatform } from "./desktop-shell";
+import { readStorageItem, writeStorageItem } from "./safe-storage";
 
 export const FONT_SMOOTHING_STORAGE_KEY = "spirit-desktop-font-smoothing" as const;
 
@@ -16,10 +17,7 @@ export function defaultFontSmoothing(): boolean {
 }
 
 export function getStoredFontSmoothing(): boolean {
-  if (typeof localStorage === "undefined") {
-    return defaultFontSmoothing();
-  }
-  const stored = localStorage.getItem(FONT_SMOOTHING_STORAGE_KEY);
+  const stored = readStorageItem(FONT_SMOOTHING_STORAGE_KEY);
   if (stored === null) {
     return defaultFontSmoothing();
   }
@@ -27,10 +25,7 @@ export function getStoredFontSmoothing(): boolean {
 }
 
 export function setStoredFontSmoothing(enabled: boolean): void {
-  if (typeof localStorage === "undefined") {
-    return;
-  }
-  localStorage.setItem(FONT_SMOOTHING_STORAGE_KEY, enabled ? "true" : "false");
+  writeStorageItem(FONT_SMOOTHING_STORAGE_KEY, enabled ? "true" : "false");
   flushDesktopRendererStorage();
 }
 

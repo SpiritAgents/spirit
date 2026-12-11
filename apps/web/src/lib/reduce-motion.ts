@@ -1,4 +1,5 @@
 import { flushDesktopRendererStorage } from "./desktop-renderer-storage";
+import { readStorageItem, writeStorageItem } from "./safe-storage";
 
 export const REDUCE_MOTION_STORAGE_KEY = "spirit-desktop-reduce-motion" as const;
 
@@ -19,10 +20,7 @@ function isReduceMotionPreference(v: string): v is ReduceMotionPreference {
 }
 
 export function getStoredReduceMotion(): ReduceMotionPreference {
-  if (typeof localStorage === "undefined") {
-    return "system";
-  }
-  const raw = localStorage.getItem(REDUCE_MOTION_STORAGE_KEY);
+  const raw = readStorageItem(REDUCE_MOTION_STORAGE_KEY);
   if (raw && isReduceMotionPreference(raw)) {
     return raw;
   }
@@ -30,10 +28,7 @@ export function getStoredReduceMotion(): ReduceMotionPreference {
 }
 
 export function setStoredReduceMotion(pref: ReduceMotionPreference): void {
-  if (typeof localStorage === "undefined") {
-    return;
-  }
-  localStorage.setItem(REDUCE_MOTION_STORAGE_KEY, pref);
+  writeStorageItem(REDUCE_MOTION_STORAGE_KEY, pref);
   flushDesktopRendererStorage();
 }
 

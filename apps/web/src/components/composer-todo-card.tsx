@@ -4,14 +4,14 @@ import { LoaderCircle } from "@spiritagent/icons/loader-circle";
 import { useMemo, useState } from "react";
 import { Circle } from "lucide-react";
 
-import type { ConversationTodoSnapshot } from "@/types";
+import type { ConversationTodoSnapshot } from "@spiritagent/api/types";
 import {
   DESKTOP_COMPOSER_EDGE,
   DESKTOP_ELEVATION_SHADOW_SM,
   desktopComposerSurfaceBackdropClass,
   desktopFloatingComposerSurfaceBackdropClass,
 } from "@/lib/desktop-translucency-surface";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 
 type ComposerTodoCardProps = {
   todos: ConversationTodoSnapshot;

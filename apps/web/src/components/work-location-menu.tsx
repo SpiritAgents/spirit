@@ -10,15 +10,15 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+} from "@spiritagent/ui/dropdown-menu";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@spiritagent/ui/tooltip";
 import {
   DESKTOP_GHOST_MENU_TRIGGER,
   DESKTOP_OVERLAY_LIST_ITEM_SELECTED,
   DESKTOP_OVERLAY_SHORT_LIST_PADDING,
 } from "@/lib/desktop-chrome";
 import { DESKTOP_MENU_TRIGGER_TEXT_CLASS } from "@/lib/desktop-typography";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 
 const WORK_LOCATION_OPTIONS: WorkLocationKind[] = ["local", "worktree"];
 

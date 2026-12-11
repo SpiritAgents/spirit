@@ -1,4 +1,5 @@
 import { flushDesktopRendererStorage } from "./desktop-renderer-storage";
+import { readStorageItem, removeStorageItem, writeStorageItem } from "./safe-storage";
 
 export const FONT_STORAGE_KEY = "spirit-desktop-font" as const;
 export const SPIRIT_UI_FONT_STACK_VAR = "--spirit-ui-font-stack" as const;
@@ -10,20 +11,17 @@ export const DEFAULT_FONT_ID = SYSTEM_FONT_ID;
 export type FontPreference = typeof DEFAULT_FONT_ID | string;
 
 export function getStoredFont(): FontPreference {
-  if (typeof localStorage === "undefined") {
-    return DEFAULT_FONT_ID;
-  }
-  const raw = localStorage.getItem(FONT_STORAGE_KEY)?.trim();
+  const raw = readStorageItem(FONT_STORAGE_KEY)?.trim();
   return raw || DEFAULT_FONT_ID;
 }
 
 export function setStoredFont(pref: FontPreference): void {
   if (pref === DEFAULT_FONT_ID || !pref.trim()) {
-    localStorage.removeItem(FONT_STORAGE_KEY);
+    removeStorageItem(FONT_STORAGE_KEY);
     flushDesktopRendererStorage();
     return;
   }
-  localStorage.setItem(FONT_STORAGE_KEY, pref.trim());
+  writeStorageItem(FONT_STORAGE_KEY, pref.trim());
   flushDesktopRendererStorage();
 }
 

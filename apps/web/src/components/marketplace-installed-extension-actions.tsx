@@ -2,16 +2,19 @@ import { Ellipsis } from "@spiritagent/icons/ellipsis";
 import { ShieldCheck, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import { Button } from "@/components/ui/button";
-import { RovingFocusAction } from "@/components/ui/roving-focus-group";
+import { Button } from "@spiritagent/ui/button";
+import { RovingFocusAction } from "@spiritagent/ui/roving-focus-group";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import type { DesktopExtensionAuthorization, DesktopMarketplaceCatalogEntry } from "@/types";
+} from "@spiritagent/ui/dropdown-menu";
+import type {
+  DesktopExtensionAuthorization,
+  DesktopMarketplaceCatalogEntry,
+} from "@spiritagent/api/types";
 
 type ScopedExtensionAuthorization = DesktopExtensionAuthorization & {
   scope?: "extension" | "provider-instance";

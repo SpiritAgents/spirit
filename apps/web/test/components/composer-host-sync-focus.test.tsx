@@ -12,7 +12,7 @@ import {
   type RichSegment,
 } from "@spiritagent/ui/composer";
 
-import { TooltipProvider } from "@/components/ui/tooltip";
+import { TooltipProvider } from "@spiritagent/ui/tooltip";
 import { UiTestProviders } from "./ui-test-providers";
 
 const model: ModelPickerModelProfile = {

@@ -1,5 +1,5 @@
 import { lookupPaneSessionSlice } from "@/lib/pane-desktop-snapshot";
-import type { DesktopSnapshot } from "@/types";
+import type { DesktopSnapshot } from "@spiritagent/api/types";
 
 /**
  * Navigation intent recorded when the user asks to open a session. "Pending" is

@@ -7,7 +7,7 @@ import { Command, SquareArrowOutUpRight } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { DiffCodeScrollView } from "@/components/diff-code-scroll-view";
-import { EditFileLineDeltaBadge } from "@/components/edit-file-line-delta-badge";
+import { EditFileLineDeltaBadge } from "@spiritagent/ui/rendering/edit-file-line-delta-badge";
 import { FileToolLspDiagnosticsBadge } from "@/components/file-tool-lsp-diagnostics-badge";
 import {
   FileToolLspDiagnosticsHover,
@@ -28,15 +28,15 @@ const ShellToolXtermOutput = lazy(() =>
   })),
 );
 import { useToolCallDiffHost } from "@/components/tool-call-diff-host-context";
-import { useCollapsibleChildMount } from "@/hooks/use-collapsible-child-mount";
+import { useCollapsibleChildMount } from "@spiritagent/ui/hooks/use-collapsible-child-mount";
 import { TodoItemsList } from "@/components/composer-todo-card";
-import { Button } from "@/components/ui/button";
+import { Button } from "@spiritagent/ui/button";
 import { Kbd, KbdGroup } from "@spiritagent/ui/kbd";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@spiritagent/ui/tooltip";
 import { desktopShellPlatform } from "@/lib/desktop-shell";
-import { AnimatedCollapse, AnimatedCollapseContent } from "@/components/ui/animated-collapse";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { buildToolCallDiffLines } from "@/lib/diff-display-lines";
+import { AnimatedCollapse, AnimatedCollapseContent } from "@spiritagent/ui/animated-collapse";
+import { ScrollArea } from "@spiritagent/ui/scroll-area";
+import { buildToolCallDiffLines } from "@spiritagent/ui/rendering/diff-display-lines";
 import { resolveToolLineDeltaForDisplay } from "@/lib/edit-file-line-delta";
 import {
   type FileToolDiffSource,
@@ -67,9 +67,9 @@ import {
 import { instantHoverMotionClass } from "@/lib/desktop-chrome";
 import { resolveFileDiffToolEditorTarget } from "@/lib/file-tool-navigation";
 import { resolveReadFileTargetFromTool } from "@/lib/read-file-tool-navigation";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 import type { EditorFileTarget } from "@/lib/workspace-editor-navigation";
-import type { ToolBlockSnapshot } from "@/types";
+import type { ToolBlockSnapshot } from "@spiritagent/api/types";
 
 export function MoveToBackgroundButton({
   toolCallId,

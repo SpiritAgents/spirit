@@ -1,6 +1,6 @@
 import { createContext, useContext } from "react";
 
-import type { ToolBlockSnapshot } from "@/types";
+import type { ToolBlockSnapshot } from "@spiritagent/api/types";
 
 const EMPTY_CHILD_TOOLS: readonly ToolBlockSnapshot[] = [];
 

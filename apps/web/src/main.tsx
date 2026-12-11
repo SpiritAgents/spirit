@@ -11,7 +11,7 @@ import { RendererErrorBoundary } from "./components/renderer-error-boundary";
 import { UiPortalProvider } from "@spiritagent/ui/portal";
 import { installScrollHoverKeepalive } from "@spiritagent/ui/scroll-hover-keepalive";
 import { Toaster } from "@/components/ui/sonner";
-import { TooltipProvider } from "@/components/ui/tooltip";
+import { TooltipProvider } from "@spiritagent/ui/tooltip";
 import { WorkspaceToolsChromeProvider } from "@/contexts/workspace-tools-chrome-context";
 import {
   ModelPickerLabelsProvider,

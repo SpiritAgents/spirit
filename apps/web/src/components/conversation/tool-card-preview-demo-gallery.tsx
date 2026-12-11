@@ -5,8 +5,8 @@ import {
   TOOL_CARD_PREVIEW_DEMO_SOLID_WHITE_IMAGE_PATH,
   TOOL_CARD_PREVIEW_DEMO_WORKSPACE,
 } from "@/lib/tool-card-preview-demo";
-import { cn } from "@/lib/utils";
-import type { ToolBlockSnapshot } from "@/types";
+import { cn } from "@spiritagent/ui/cn";
+import type { ToolBlockSnapshot } from "@spiritagent/api/types";
 
 const demoImageDataUrlCache = new Map<string, string>();
 

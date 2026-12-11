@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { Button } from "@/components/ui/button";
+import { Button } from "@spiritagent/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -10,8 +10,11 @@ import {
   DialogFooterActions,
   DialogHeader,
   DialogTitle,
-} from "@/components/ui/dialog";
-import type { DesktopPendingExtensionHostRequest, ReplyExtensionHostRequest } from "@/types";
+} from "@spiritagent/ui/dialog";
+import type {
+  DesktopPendingExtensionHostRequest,
+  ReplyExtensionHostRequest,
+} from "@spiritagent/api/types";
 
 function isSafeBrowserExternalUrl(value: string): boolean {
   try {

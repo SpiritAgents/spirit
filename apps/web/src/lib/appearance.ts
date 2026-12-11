@@ -1,4 +1,6 @@
+import { getElectronShellBridge } from "@/adapters/electron";
 import { flushDesktopRendererStorage } from "./desktop-renderer-storage";
+import { readStorageItem, writeStorageItem } from "./safe-storage";
 
 export const APPEARANCE_STORAGE_KEY = "spirit-desktop-appearance" as const;
 
@@ -11,10 +13,7 @@ function isAppearancePreference(v: string): v is AppearancePreference {
 }
 
 export function getStoredAppearance(): AppearancePreference {
-  if (typeof localStorage === "undefined") {
-    return "system";
-  }
-  const raw = localStorage.getItem(APPEARANCE_STORAGE_KEY);
+  const raw = readStorageItem(APPEARANCE_STORAGE_KEY);
   if (raw && isAppearancePreference(raw)) {
     return raw;
   }
@@ -22,7 +21,7 @@ export function getStoredAppearance(): AppearancePreference {
 }
 
 export function setStoredAppearance(pref: AppearancePreference): void {
-  localStorage.setItem(APPEARANCE_STORAGE_KEY, pref);
+  writeStorageItem(APPEARANCE_STORAGE_KEY, pref);
   flushDesktopRendererStorage();
 }
 
@@ -33,8 +32,9 @@ export function systemPrefersDark(): boolean {
   // In Electron, prefers-color-scheme follows nativeTheme.themeSource: while it is overridden to
   // light/dark, matchMedia misreports. Prefer synchronously reading the OS truth tracked by the main
   // process, so switching to system flips the correct class in the same frame.
-  if (window.spiritDesktop) {
-    return window.spiritDesktop.readOsPrefersDark();
+  const shell = getElectronShellBridge();
+  if (shell) {
+    return shell.readOsPrefersDark();
   }
   return window.matchMedia("(prefers-color-scheme: dark)").matches;
 }
@@ -103,8 +103,8 @@ function setDocumentDark(dark: boolean): void {
   }
   runWithoutCssTransitions(() => {
     root.classList.toggle("dark", dark);
-    // data-spirit-appearance is maintained directly at the document level (previously on the app-shell JSX):
-    // avoids App subscribing to the appearance context for this, which would re-render the whole tree on switches
+    // Keep data-spirit-appearance on <html> so App does not subscribe to the appearance context
+    // and re-render the entire component tree on theme switches.
     root.dataset.spiritAppearance = nextAppearance;
   });
 }
@@ -151,7 +151,8 @@ export function syncDesktopWindowFrame(
     onSystemDarkResolved?: (realDark: boolean) => void;
   },
 ): void {
-  if (typeof window === "undefined" || !window.spiritDesktop) {
+  const shell = getElectronShellBridge();
+  if (!shell) {
     if (
       typeof navigator !== "undefined" &&
       /\bElectron\//.test(navigator.userAgent) &&
@@ -163,7 +164,7 @@ export function syncDesktopWindowFrame(
     }
     return;
   }
-  void window.spiritDesktop
+  void shell
     .syncWindowFrame({ dark, nativeTheme, translucency: options?.translucency })
     .then((realDark) => {
       if (nativeTheme === "system") {

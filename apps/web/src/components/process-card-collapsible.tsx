@@ -17,14 +17,14 @@ import {
   AnimatedCollapse,
   AnimatedCollapseContent,
   AnimatedCollapseTrigger,
-} from "@/components/ui/animated-collapse";
+} from "@spiritagent/ui/animated-collapse";
 import { isForegroundExecuteTool } from "@/lib/execute-tool-group";
 import { toolCardFileNameDetailClass } from "@/lib/file-tool-lsp-diagnostics-display";
 import { formatProcessGroupSummary } from "@/lib/process-summary-format";
 import type { ProcessToolCounts } from "@/lib/process-tool-category";
 import { isAssistantReasoningLive } from "@/lib/conversation-thinking-ui";
-import { cn } from "@/lib/utils";
-import type { ConversationMessageSnapshot, PendingAssistantAux } from "@/types";
+import { cn } from "@spiritagent/ui/cn";
+import type { ConversationMessageSnapshot, PendingAssistantAux } from "@spiritagent/api/types";
 
 /** One frame plus layout buffer so AnimatedCollapse can sync height before collapsing. */
 const SEAL_COLLAPSE_LAYOUT_DELAY_MS = 32;

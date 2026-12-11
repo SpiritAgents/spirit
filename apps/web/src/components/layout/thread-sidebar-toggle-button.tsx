@@ -3,12 +3,12 @@ import { SidebarLeftCollapsed } from "@spiritagent/icons/sidebar-left-collapsed"
 import { useTranslation } from "react-i18next";
 
 import { ThreadSidebarShortcutKbd } from "@/components/layout/desktop-shortcut-kbds";
-import { Button } from "@/components/ui/button";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { Button } from "@spiritagent/ui/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@spiritagent/ui/tooltip";
 import { useThreadSidebarChrome } from "@/contexts/thread-sidebar-chrome-context";
 import { DESKTOP_CHROME_TOGGLE_ICON_BTN } from "@/lib/desktop-chrome";
 import { isMacDesktopPlatform } from "@/lib/desktop-shell";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 
 export function ThreadSidebarToggleButton({ className }: { className?: string }) {
   const { t } = useTranslation();

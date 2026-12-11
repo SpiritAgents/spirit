@@ -616,11 +616,6 @@
     "continue": "Продолжить",
     "forkThread": "Ответвить тред",
     "turnErrorRetrying": "Повтор {{attempt}}/{{maxAttempts}}",
-    "firstTimePairing": "Первичная привязка",
-    "pairingDescription": "Введите код привязки, показанный на странице настроек Desktop.",
-    "pairingCode": "Код привязки",
-    "enterPairingCode": "Пожалуйста, введите код привязки.",
-    "pairingFailed": "Привязка не удалась. Проверьте код привязки.",
     "pair": "Привязать",
     "sidebarAndTools": "Боковая панель и инструменты",
     "hideSidebar": "Свернуть боковую панель",
@@ -670,7 +665,10 @@
     "discardAndSwitchConfirmTitle": "Отменить изменения и переключиться на «{{branch}}»?",
     "discardAndSwitchConfirmDescription": "Есть незакоммиченные изменения. После отмены эти локальные модификации будут безвозвратно потеряны.",
     "modelPickerMode": "Режим",
-    "modelPickerKnobOutOfRange": "Текущий выбор не поддерживается этой моделью. Выберите допустимый вариант."
+    "modelPickerKnobOutOfRange": "Текущий выбор не поддерживается этой моделью. Выберите допустимый вариант.",
+    "deviceAuthRequiredTitle": "Требуется авторизация устройства",
+    "deviceAuthRequiredDescription": "Откройте ссылку для сопряжения или отсканируйте QR-код в настройках Spirit Desktop, чтобы авторизовать это устройство.",
+    "retryConnection": "Повторить"
   },
   "approval": {
     "title": {
@@ -688,7 +686,6 @@
       "editFile": "Изменение файла",
       "deleteFile": "Удаление файла",
       "applyPatch": "Применение патча",
-      "lazyBuiltInToolCall": "Встроенный tool_call",
       "lazyToolCall": "tool_call",
       "useResource": "Разрешить {{product.name}} использовать {{subject}}?"
     },
@@ -992,7 +989,6 @@
     "hostNotSupportPickWorkspace": "Текущий хост не поддерживает выбор директорий рабочей области.",
     "hostNotSupportPickFile": "Текущий хост не поддерживает выбор локальных файлов.",
     "hostNotSupportSaveImage": "Текущий хост не поддерживает сохранение изображений.",
-    "hostNotSupportWebPair": "Текущий хост не поддерживает веб-сопряжение.",
     "hostNotReady": "Хост не готов.",
     "attachmentsNotSupportedWithSlash": "Вложения пока не поддерживаются с командами Slash.",
     "hostNotSupportExportSession": "Текущий хост не поддерживает /export-session.",

@@ -1,5 +1,5 @@
 import i18n from "@/lib/i18n";
-import type { DesktopModelCapability, ModelRef } from "@/types";
+import type { DesktopModelCapability, ModelRef } from "@spiritagent/api/types";
 import type { ModelPickerModelProfile } from "@spiritagent/ui/model-picker";
 import {
   emptyModelRef,

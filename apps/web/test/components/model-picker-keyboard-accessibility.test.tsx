@@ -6,7 +6,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { ModelPickerMenu, type ModelPickerModelProfile } from "@spiritagent/ui/model-picker";
-import { TooltipProvider } from "@/components/ui/tooltip";
+import { TooltipProvider } from "@spiritagent/ui/tooltip";
 import { UiTestProviders } from "./ui-test-providers";
 
 const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;

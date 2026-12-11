@@ -1,5 +1,5 @@
 import { normalizeWorkspaceEntryRel } from "@/lib/workspace-entry-path-sync";
-import type { WorkspaceContentSearchMatch } from "@/types";
+import type { WorkspaceContentSearchMatch } from "@spiritagent/api/types";
 
 export type WorkspaceFileSearchGroup = {
   relativePath: string;

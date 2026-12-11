@@ -1,12 +1,13 @@
 import { useEffect } from "react";
 
+import { getElectronShellBridge } from "@/adapters/electron";
 import {
   desktopNativeThemeForAppearance,
   getStoredAppearance,
   resolveDark,
   syncDesktopWindowFrame,
 } from "@/lib/appearance";
-import type { DesktopExtensionCssLayer } from "@/types";
+import type { DesktopExtensionCssLayer } from "@spiritagent/api/types";
 
 export type UseDesktopShellEffectsOptions = {
   isElectronShell: boolean;
@@ -49,15 +50,15 @@ export function useDesktopShellEffects({
     if (!darwinElectronChrome || typeof document === "undefined") {
       return;
     }
-    const bridge = window.spiritDesktop;
-    if (!bridge?.getWindowFullScreen || !bridge.subscribeWindowFullScreen) {
+    const shell = getElectronShellBridge();
+    if (!shell) {
       return;
     }
     const applyFullscreenChrome = (fullScreen: boolean) => {
       document.documentElement.classList.toggle("spirit-desktop-darwin-fullscreen", fullScreen);
     };
-    void bridge.getWindowFullScreen().then(applyFullscreenChrome);
-    return bridge.subscribeWindowFullScreen(applyFullscreenChrome);
+    void shell.getWindowFullScreen().then(applyFullscreenChrome);
+    return shell.subscribeWindowFullScreen(applyFullscreenChrome);
   }, [darwinElectronChrome]);
 
   useEffect(() => {

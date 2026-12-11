@@ -609,11 +609,6 @@
     "continue": "继续",
     "forkThread": "分叉线程",
     "turnErrorRetrying": "重试{{attempt}}/{{maxAttempts}}",
-    "firstTimePairing": "首次配对",
-    "pairingDescription": "输入 Desktop 设置页显示的配对码。",
-    "pairingCode": "配对码",
-    "enterPairingCode": "请输入配对码。",
-    "pairingFailed": "配对失败，请检查配对码。",
     "pair": "配对",
     "sidebarAndTools": "侧栏与工具区",
     "hideSidebar": "收起侧栏",
@@ -663,7 +658,10 @@
     "discardAndSwitchConfirmTitle": "放弃更改并切换到“{{branch}}”？",
     "discardAndSwitchConfirmDescription": "工作区有未提交的更改。放弃后，这些本地修改将永久丢失。",
     "modelPickerMode": "模式",
-    "modelPickerKnobOutOfRange": "当前所选值不受该模型支持，请选择有效选项。"
+    "modelPickerKnobOutOfRange": "当前所选值不受该模型支持，请选择有效选项。",
+    "deviceAuthRequiredTitle": "需要设备授权",
+    "deviceAuthRequiredDescription": "打开配对链接或扫描 Spirit Desktop 设置中的二维码以授权此设备。",
+    "retryConnection": "重试"
   },
   "approval": {
     "title": {
@@ -681,7 +679,6 @@
       "editFile": "编辑文件",
       "deleteFile": "删除文件",
       "applyPatch": "应用补丁",
-      "lazyBuiltInToolCall": "内置 tool_call",
       "lazyToolCall": "tool_call",
       "useResource": "是否允许{{product.name}}使用{{subject}}？"
     },
@@ -985,7 +982,6 @@
     "hostNotSupportPickWorkspace": "当前宿主不支持选择工作区目录。",
     "hostNotSupportPickFile": "当前宿主不支持选择本地文件。",
     "hostNotSupportSaveImage": "当前宿主不支持另存图片。",
-    "hostNotSupportWebPair": "当前宿主不支持 Web 配对。",
     "hostNotReady": "宿主未就绪。",
     "attachmentsNotSupportedWithSlash": "附加文件暂不支持与 Slash 指令一起发送。",
     "hostNotSupportExportSession": "当前宿主不支持 /export-session。",

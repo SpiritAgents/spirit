@@ -89,12 +89,15 @@ import type {
   WorkLocationKind,
 } from "./types.js";
 
+import type { DesktopShellBridge } from "./desktop-bridge.js";
 import type { RemoteControlEnrollment, RemoteControlState } from "@spiritagent/remote-control";
 
 export interface HostApi {
   kind: "electron" | "web";
+  /** Present on Electron desktop hosts; provides native window, PTY, clipboard, and shell hooks. */
+  shell?: DesktopShellBridge;
   bootstrap(request?: BootstrapRequest): Promise<DesktopSnapshot>;
-  syncLocale?(request: SyncLocaleRequest): Promise<DesktopSnapshot>;
+  syncLocale(request: SyncLocaleRequest): Promise<DesktopSnapshot>;
   rememberWorkspaceRoot?(request: RememberWorkspaceRequest): Promise<DesktopSnapshot>;
   forgetWorkspace?(request: ForgetWorkspaceRequest): Promise<DesktopSnapshot>;
   commitChanges(request: CommitChangesRequest): Promise<DesktopSnapshot>;
@@ -108,37 +111,37 @@ export interface HostApi {
   rejectRemoteControlPairing?(pairingId: string): Promise<RemoteControlEnrollment>;
   cancelRemoteControlPairing?(pairingId: string): Promise<void>;
   revokeRemoteControlDevice?(deviceId: string): Promise<RemoteControlState>;
-  providerListCatalog?(
+  providerListCatalog(
     request?: import("./provider-types.js").ProviderListCatalogRequest,
   ): Promise<import("./provider-types.js").ProviderListCatalogResponse>;
-  providerListInstances?(
+  providerListInstances(
     request?: import("./provider-types.js").ProviderListInstancesRequest,
   ): Promise<import("./provider-types.js").ProviderListInstancesResponse>;
-  providerConnect?(
+  providerConnect(
     request: import("./provider-types.js").ProviderConnectRequest,
   ): Promise<import("./provider-types.js").ProviderConnectResponse>;
-  providerDisconnect?(
+  providerDisconnect(
     request: import("./provider-types.js").ProviderDisconnectRequest,
   ): Promise<import("./provider-types.js").ProviderDisconnectResponse>;
-  providerModelsRefresh?(
+  providerModelsRefresh(
     request: import("./provider-types.js").ProviderModelsRefreshRequest,
   ): Promise<import("./provider-types.js").ProviderModelsRefreshResponse>;
-  providerModelsAdd?(
+  providerModelsAdd(
     request: import("./provider-types.js").ProviderModelsAddRequest,
   ): Promise<import("./provider-types.js").ProviderModelsAddResponse>;
-  providerModelsUpdate?(
+  providerModelsUpdate(
     request: import("./provider-types.js").ProviderModelsUpdateRequest,
   ): Promise<import("./provider-types.js").ProviderModelsUpdateResponse>;
-  providerAuthBegin?(
+  providerAuthBegin(
     request: import("./provider-types.js").ProviderAuthBeginRequest,
   ): Promise<import("./provider-types.js").ProviderAuthBeginResponse>;
-  providerAuthPoll?(
+  providerAuthPoll(
     request: import("./provider-types.js").ProviderAuthPollRequest,
   ): Promise<import("./provider-types.js").ProviderAuthPollResponse>;
-  providerAuthCancel?(
+  providerAuthCancel(
     request: import("./provider-types.js").ProviderAuthCancelRequest,
   ): Promise<import("./provider-types.js").ProviderAuthCancelResponse>;
-  openExternalUrl?(request: import("./types.js").OpenExternalUrlRequest): Promise<void>;
+  openExternalUrl(request: import("./types.js").OpenExternalUrlRequest): Promise<void>;
   fetchLinkPreview(
     request: import("./types.js").LinkPreviewRequest,
   ): Promise<import("./types.js").LinkPreviewDocument>;
@@ -215,18 +218,18 @@ export interface HostApi {
   ): Promise<DesktopSnapshot>;
   deleteAutomation(automationId: string): Promise<DesktopSnapshot>;
   setAutomationEnabled(automationId: string, enabled: boolean): Promise<DesktopSnapshot>;
-  subscribeDreamUpdates?(
+  subscribeDreamUpdates(
     callback: (update: DesktopLiveUpdate) => void,
     onError?: (error: unknown) => void,
   ): () => void;
   /** Optional stream connectivity indicator for remote hosts; enables fallback polling only while disconnected. */
   subscribeEventStreamHealth?(callback: (healthy: boolean) => void): () => void;
-  subscribeAutomationsUpdates?(callback: (snapshot: DesktopSnapshot) => void): () => void;
+  subscribeAutomationsUpdates(callback: (snapshot: DesktopSnapshot) => void): () => void;
   listTaskMenuItems(): Promise<DesktopTaskMenuItem[]>;
   resolveTaskForRun(key: string): Promise<DesktopResolveTaskForRunResult>;
   resolveTaskByLabel(label: string): Promise<DesktopResolveTaskForRunResult>;
   consumeFolderOpenTaskTriggers(): Promise<string[]>;
-  subscribeTasksUpdates?(callback: (items: DesktopTaskMenuItem[]) => void): () => void;
+  subscribeTasksUpdates(callback: (items: DesktopTaskMenuItem[]) => void): () => void;
   replyPendingApproval(request: ReplyPendingApprovalRequest): Promise<DesktopSnapshot>;
   replyPendingQuestions(request: ReplyPendingQuestionsRequest): Promise<DesktopSnapshot>;
   replyWorkspaceCapabilityTrust(
@@ -247,7 +250,7 @@ export interface HostApi {
     tabs: import("./types.js").DesktopWorkspaceToolTab[];
     activeTabId: string;
   }): Promise<import("./types.js").DesktopWorkspaceToolsSnapshot>;
-  subscribeWorkspaceToolTabsUpdates?(
+  subscribeWorkspaceToolTabsUpdates(
     callback: (snapshot: import("./types.js").DesktopWorkspaceToolsSnapshot) => void,
   ): () => void;
   invokeExtensionViewRequest(
@@ -268,7 +271,7 @@ export interface HostApi {
     instanceId: string;
     patch: import("./types.js").DesktopExtensionTabChromePatch;
   }): Promise<void>;
-  subscribeExtensionTabEvents?(
+  subscribeExtensionTabEvents(
     callback: (event: import("./types.js").DesktopExtensionTabEvent) => void,
   ): () => void;
   invokeExtensionWebView(
@@ -340,10 +343,9 @@ export interface HostApi {
   pickLocalFile?(): Promise<string[] | null>;
   getPathForDroppedFile?(file: File): string;
   ingestClipboardImage?(): Promise<string | null>;
-  readLocalImagePreviewDataUrl?(filePath: string): Promise<string | null>;
-  readManagedImagePreviewDataUrl?(reference: string): Promise<string | null>;
-  readLocalVideoPreviewUrl?(filePath: string): Promise<string | null>;
-  readManagedVideoPreviewUrl?(reference: string): Promise<string | null>;
-  saveLocalImageAs?(filePath: string): Promise<boolean>;
-  pairWebHost?(code: string): Promise<void>;
+  readLocalImagePreviewDataUrl(filePath: string): Promise<string | null>;
+  readManagedImagePreviewDataUrl(reference: string): Promise<string | null>;
+  readLocalVideoPreviewUrl(filePath: string): Promise<string | null>;
+  readManagedVideoPreviewUrl(reference: string): Promise<string | null>;
+  saveLocalImageAs(filePath: string): Promise<boolean>;
 }

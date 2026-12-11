@@ -15,6 +15,7 @@ import {
   type ValidLanguage,
 } from "@spiritagent/i18n/ui-locale";
 import { flushDesktopRendererStorage } from "./desktop-renderer-storage";
+import { readStorageItem, writeStorageItem } from "./safe-storage";
 
 export {
   LANGUAGE_PREFERENCE_OPTIONS,
@@ -74,10 +75,7 @@ export function subscribeLanguagePreference(listener: LanguagePreferenceListener
 }
 
 export function getStoredLanguagePreference(): LanguagePreference {
-  if (typeof localStorage === "undefined") {
-    return SYSTEM_LANGUAGE;
-  }
-  const raw = localStorage.getItem(LANGUAGE_STORAGE_KEY);
+  const raw = readStorageItem(LANGUAGE_STORAGE_KEY);
   if (raw && isLanguagePreference(raw)) {
     return raw;
   }
@@ -89,10 +87,7 @@ export function getStoredLanguage(): ValidLanguage {
 }
 
 export function setStoredLanguage(lang: string): void {
-  if (typeof localStorage === "undefined") {
-    return;
-  }
-  localStorage.setItem(LANGUAGE_STORAGE_KEY, lang);
+  writeStorageItem(LANGUAGE_STORAGE_KEY, lang);
   flushDesktopRendererStorage();
 }
 

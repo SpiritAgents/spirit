@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ShieldCheck } from "lucide-react";
 
-import { Button } from "@/components/ui/button";
+import { Button } from "@spiritagent/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -13,12 +13,15 @@ import {
   DialogFooterActions,
   DialogHeader,
   DialogTitle,
-} from "@/components/ui/dialog";
-import { ScrollArea } from "@/components/ui/scroll-area";
+} from "@spiritagent/ui/dialog";
+import { ScrollArea } from "@spiritagent/ui/scroll-area";
 import { useHostApi } from "@/hooks/useHostApi";
 import { clickableToolCardTriggerClass } from "@/lib/file-tool-lsp-diagnostics-display";
-import { cn } from "@/lib/utils";
-import type { WorkspaceCapabilityTrustDecision, WorkspaceCapabilityTrustRequest } from "@/types";
+import { cn } from "@spiritagent/ui/cn";
+import type {
+  WorkspaceCapabilityTrustDecision,
+  WorkspaceCapabilityTrustRequest,
+} from "@spiritagent/api/types";
 
 export type WorkspaceCapabilityTrustDialogProps = {
   pending: WorkspaceCapabilityTrustRequest | undefined;

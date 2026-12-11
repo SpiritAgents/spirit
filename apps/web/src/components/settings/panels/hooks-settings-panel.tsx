@@ -6,10 +6,10 @@ import { product } from "@spiritagent/product";
 
 import { InstructionLocationFields } from "@/components/settings/instruction-location-fields";
 import { SettingsListItemHeading } from "@/components/settings/settings-list-item-heading";
-import { EmptyCard } from "@/components/ui/empty";
-import { Button } from "@/components/ui/button";
-import { RovingFocusGroup, RovingFocusItem } from "@/components/ui/roving-focus-group";
-import { AlertDialog } from "@/components/ui/alert-dialog";
+import { EmptyCard } from "@spiritagent/ui/empty";
+import { Button } from "@spiritagent/ui/button";
+import { RovingFocusGroup, RovingFocusItem } from "@spiritagent/ui/roving-focus-group";
+import { AlertDialog } from "@spiritagent/ui/alert-dialog";
 import {
   Dialog,
   DialogContent,
@@ -17,19 +17,19 @@ import {
   DialogFooterActions,
   DialogHeader,
   DialogTitle,
-} from "@/components/ui/dialog";
-import { DesktopFormInput } from "@/components/ui/desktop-form-field";
-import { Label } from "@/components/ui/label";
+} from "@spiritagent/ui/dialog";
+import { DesktopFormInput } from "@spiritagent/ui/desktop-form-field";
+import { Label } from "@spiritagent/ui/label";
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from "@/components/ui/select";
-import { Switch } from "@/components/ui/switch";
+} from "@spiritagent/ui/select";
+import { Switch } from "@spiritagent/ui/switch";
 import { DESKTOP_SETTINGS_CARD_SURFACE } from "@/lib/desktop-chrome";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 import { DESKTOP_PAGE_TITLE_CLASS } from "@/lib/desktop-typography";
 import type {
   DeleteHookEntryRequest,
@@ -39,7 +39,7 @@ import type {
   DesktopSnapshot,
   DesktopWorkspaceBinding,
   SaveHookEntryRequest,
-} from "@/types";
+} from "@spiritagent/api/types";
 
 const HOOK_EVENTS: DesktopHookEventName[] = [
   "sessionStart",

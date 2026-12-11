@@ -1,4 +1,4 @@
-import type { ToolBlockSnapshot } from "../types.js";
+import type { ToolBlockSnapshot } from "@spiritagent/api/types";
 
 /**
  * Map tool phase to i18next context suffix for verb tense.

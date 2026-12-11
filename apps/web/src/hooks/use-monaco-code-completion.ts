@@ -16,8 +16,8 @@ import {
   DeleteDiffPreviewWidget,
   deletePreviewDecoration,
 } from "@/lib/monaco-code-completion-delete-preview";
-import { monacoLanguageId } from "@/lib/monaco-language";
-import type { CodeCompletionOperationSnapshot } from "@/types";
+import { monacoLanguageId } from "@spiritagent/ui/rendering/monaco-language";
+import type { CodeCompletionOperationSnapshot } from "@spiritagent/api/types";
 
 const COMPLETION_DEBOUNCE_MS = 600;
 const JOURNAL_DEBOUNCE_MS = 500;

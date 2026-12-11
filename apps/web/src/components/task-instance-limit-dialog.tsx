@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { Button } from "@/components/ui/button";
+import { Button } from "@spiritagent/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -9,9 +9,9 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from "@/components/ui/dialog";
+} from "@spiritagent/ui/dialog";
 import { DESKTOP_OVERLAY_LIST_ITEM_SELECTED } from "@/lib/desktop-chrome";
-import { formatCiDuration } from "@/lib/format-ci-duration";
+import { formatCiDuration } from "@spiritagent/ui/rendering/format-ci-duration";
 import {
   getTaskInstanceLimitPrompt,
   resolveTaskInstanceLimitPrompt,
@@ -20,9 +20,9 @@ import {
   type TaskInstanceLimitPrompt,
   type TaskInstanceLimitPromptInstance,
 } from "@/lib/task-run-service";
-import { useElapsedDuration } from "@/lib/use-elapsed-duration";
-import { cn } from "@/lib/utils";
-import { RovingFocusGroup, RovingFocusItem } from "@/components/ui/roving-focus-group";
+import { useElapsedDuration } from "@spiritagent/ui/rendering/use-elapsed-duration";
+import { cn } from "@spiritagent/ui/cn";
+import { RovingFocusGroup, RovingFocusItem } from "@spiritagent/ui/roving-focus-group";
 
 /** Bridges the coordinator's synchronous instance-limit prompt into React state. */
 export function TaskInstanceLimitDialog() {

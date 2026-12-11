@@ -3,13 +3,22 @@ import { X } from "@spiritagent/icons/x";
 import { Pencil } from "@spiritagent/icons/pencil";
 import { Pin } from "@spiritagent/icons/pin";
 import { PinSlash } from "@spiritagent/icons/pin-slash";
-import { Plus } from "@spiritagent/icons/plus";
-import { SidebarRight } from "@spiritagent/icons/sidebar-right";
-import { SidebarRightCollapsed } from "@spiritagent/icons/sidebar-right-collapsed";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-
 import { MessageCircle, SquareSplitHorizontal, SquareSplitVertical, Trash2 } from "lucide-react";
+import { AlertDialog } from "@spiritagent/ui/alert-dialog";
+import { Button } from "@spiritagent/ui/button";
+import { DesktopLayoutChromeBar as SharedDesktopLayoutChromeBar } from "@spiritagent/ui/chrome/desktop-layout-chrome-bar";
+import { cn } from "@spiritagent/ui/cn";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuShortcut,
+  DropdownMenuTrigger,
+} from "@spiritagent/ui/dropdown-menu";
+import { runAfterRadixOverlayClose } from "@spiritagent/ui/overlay-motion";
 
 import {
   NewThreadShortcutKbd,
@@ -18,17 +27,6 @@ import {
 import { ThreadSidebarToggleButton } from "@/components/layout/thread-sidebar-toggle-button";
 import { SessionChromeBreadcrumb } from "@/components/session-chrome-breadcrumb";
 import type { SessionGitTooltipItem } from "@/components/session-list-git-tooltip";
-import { Button } from "@/components/ui/button";
-import { AlertDialog } from "@/components/ui/alert-dialog";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuShortcut,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useThreadSidebarChrome } from "@/contexts/thread-sidebar-chrome-context";
 import { useWorkspaceToolsChrome } from "@/contexts/workspace-tools-chrome-context";
 import {
@@ -40,9 +38,7 @@ import {
   modBackslashShortcutLabel,
   modShiftBackslashShortcutLabel,
 } from "@/lib/desktop-shell";
-import { runAfterRadixOverlayClose } from "@/lib/overlay-motion";
 import { useDarwinWindowFullscreen } from "@/hooks/useDarwinWindowFullscreen";
-import { cn } from "@/lib/utils";
 
 const splitRightShortcutLabel = modBackslashShortcutLabel();
 const splitDownShortcutLabel = modShiftBackslashShortcutLabel();
@@ -149,7 +145,6 @@ export function DesktopLayoutChromeBar({
   const darwinElectron = isDarwinElectronShell();
   const darwinFullScreen = useDarwinWindowFullscreen(darwinElectron);
   const pinSidebarToggleOnDarwin = darwinElectron && !darwinFullScreen;
-  const showTrailingActions = showWorkspaceToggle || showSplitMenu;
   const trimmedSessionTitle = sessionTitle?.trim() ?? "";
   const paneDragEnabled = Boolean(paneId && onPaneDragStart);
   const [deleteSessionDialogOpen, setDeleteSessionDialogOpen] = useState(false);
@@ -243,14 +238,226 @@ export function DesktopLayoutChromeBar({
     return registerNewThreadChrome();
   }, [onNewThread, registerNewThreadChrome, showThreadSidebarToggle]);
 
+  const sidebarToggleSlot = (
+    <>
+      {!showThreadSidebarToggle && pinSidebarToggleOnDarwin ? (
+        <div className="h-7 w-0 shrink-0" aria-hidden />
+      ) : null}
+      {showThreadSidebarToggle ? (
+        pinSidebarToggleOnDarwin ? (
+          <div data-darwin-pinned-sidebar-toggle>
+            <ThreadSidebarToggleButton />
+          </div>
+        ) : (
+          // Win/Linux (and macOS window fullscreen): while the tools panel is full screen this
+          // wrapper fixed-pins the toggle above the panel (see styles.css); in-flow otherwise.
+          <div
+            data-workspace-tools-pinned-sidebar-toggle={workspaceToolsChromePinned ? "" : undefined}
+            className="mr-1"
+          >
+            <ThreadSidebarToggleButton />
+          </div>
+        )
+      ) : null}
+      {showThreadSidebarToggle && pinSidebarToggleOnDarwin ? (
+        <div
+          className={cn(
+            "h-7 shrink-0 overflow-hidden",
+            DESKTOP_SHELL_LAYOUT_TRANSITION,
+            threadSidebarOpen ? "mr-0 w-0" : "mr-1 w-7",
+          )}
+          aria-hidden
+        />
+      ) : null}
+    </>
+  );
+
+  const splitMenuSlot = showSplitMenu ? (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className={DESKTOP_CHROME_TOGGLE_ICON_BTN}
+          aria-label={t("app.conversationPaneMenu")}
+        >
+          <Ellipsis className="size-3.5 text-muted-foreground" aria-hidden strokeWidth={1.75} />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="end"
+        className="min-w-40 p-0"
+        onCloseAutoFocus={(event) => {
+          if (!pendingRenameFocusRef.current) {
+            return;
+          }
+          event.preventDefault();
+          pendingRenameFocusRef.current = false;
+        }}
+      >
+        <div className="p-1">
+          {showSideChat ? (
+            <DropdownMenuItem className="gap-2" onSelect={() => onSideChat?.()}>
+              <MessageCircle className="size-3.5 shrink-0" aria-hidden strokeWidth={1.75} />
+              <span>{t("app.sideChat")}</span>
+            </DropdownMenuItem>
+          ) : null}
+          <DropdownMenuItem className="gap-2" onSelect={() => onSplit?.()}>
+            <SquareSplitHorizontal className="size-3.5 shrink-0" aria-hidden strokeWidth={1.75} />
+            <span>{t("app.splitRight")}</span>
+            <DropdownMenuShortcut>{splitRightShortcutLabel}</DropdownMenuShortcut>
+          </DropdownMenuItem>
+          <DropdownMenuItem className="gap-2" onSelect={() => onSplitVertical?.()}>
+            <SquareSplitVertical className="size-3.5 shrink-0" aria-hidden strokeWidth={1.75} />
+            <span>{t("app.splitDown")}</span>
+            <DropdownMenuShortcut>{splitDownShortcutLabel}</DropdownMenuShortcut>
+          </DropdownMenuItem>
+          {showClosePane ? (
+            <DropdownMenuItem className="gap-2" onSelect={() => onClosePane?.()}>
+              <X className="size-3.5 shrink-0" aria-hidden strokeWidth={1.75} />
+              <span>{t("app.closePane")}</span>
+            </DropdownMenuItem>
+          ) : null}
+        </div>
+        {canRenameTitle ? (
+          <>
+            <DropdownMenuSeparator />
+            <div className="p-1">
+              {onTogglePinSession ? (
+                <DropdownMenuItem
+                  className="gap-2"
+                  onSelect={() => {
+                    void onTogglePinSession(trimmedRenameSessionId, !sessionPinned);
+                  }}
+                >
+                  {sessionPinned ? (
+                    <PinSlash className="size-3.5 shrink-0" aria-hidden strokeWidth={1.75} />
+                  ) : (
+                    <Pin className="size-3.5 shrink-0" aria-hidden strokeWidth={1.75} />
+                  )}
+                  <span>{togglePinLabel}</span>
+                </DropdownMenuItem>
+              ) : null}
+              <DropdownMenuItem
+                className="gap-2"
+                disabled={renameSessionBusy || conversationBusy}
+                title={conversationBusy ? t("threadSidebar.cannotRenameBusyThread") : undefined}
+                onSelect={() => {
+                  pendingRenameFocusRef.current = true;
+                  handleRenameStart();
+                }}
+              >
+                <Pencil className="size-3.5 shrink-0" aria-hidden strokeWidth={1.75} />
+                <span>{t("threadSidebar.renameThread")}</span>
+              </DropdownMenuItem>
+            </div>
+          </>
+        ) : null}
+        {showDeleteSession && onDeleteSession && trimmedDeleteSessionId ? (
+          <>
+            <DropdownMenuSeparator />
+            <div className="p-1">
+              <DropdownMenuItem
+                variant="destructive"
+                className="gap-2"
+                disabled={deleteSessionBusy || conversationBusy}
+                title={conversationBusy ? t("threadSidebar.cannotDeleteBusyThread") : undefined}
+                onSelect={() => {
+                  setDeleteSessionDialogOpen(true);
+                }}
+              >
+                <Trash2 className="size-3.5 shrink-0" aria-hidden strokeWidth={1.75} />
+                <span>{t("common.delete")}</span>
+              </DropdownMenuItem>
+            </div>
+          </>
+        ) : null}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  ) : null;
+
+  const deleteDialog = (
+    <AlertDialog
+      open={deleteSessionDialogOpen}
+      onOpenChange={(open) => {
+        if (open) {
+          setDeleteSessionDialogOpen(true);
+        } else if (!deleteSessionBusy) {
+          dismissDeleteSessionDialog();
+        }
+      }}
+      title={t("threadSidebar.deleteThreadConfirmTitle", {
+        name: trimmedDeleteSessionDisplayName,
+      })}
+      description={t("threadSidebar.deleteThreadConfirmDescription")}
+      confirmLabel={t("common.delete")}
+      cancelLabel={t("common.cancel")}
+      busy={deleteSessionBusy}
+      onConfirm={async () => {
+        if (!onDeleteSession) {
+          return;
+        }
+        try {
+          await onDeleteSession(trimmedDeleteSessionId);
+          dismissDeleteSessionDialog(() => {
+            void onDeleteSessionOverlayClosed?.();
+          });
+        } catch {
+          // Keep dialog open; runtime surfaces the error.
+        }
+      }}
+    />
+  );
+
   return (
-    <div
-      role="toolbar"
-      aria-label={t("app.sidebarAndTools")}
-      data-spirit-surface="layout-chrome"
-      data-thread-sidebar-open={threadSidebarOpen ? "true" : "false"}
-      data-macos-leading-inset={showThreadSidebarToggle ? "true" : "false"}
-      data-pane-id={paneId}
+    <SharedDesktopLayoutChromeBar
+      toolbarAriaLabel={t("app.sidebarAndTools")}
+      threadSidebarOpen={threadSidebarOpen}
+      sidebarToggleSlot={sidebarToggleSlot}
+      showThreadSidebarToggle={showThreadSidebarToggle}
+      leadingInset={showThreadSidebarToggle}
+      onNewThread={onNewThread}
+      newThreadBusy={newThreadBusy}
+      newThreadAriaLabel={t("threadSidebar.newThread")}
+      newThreadTooltipContent={
+        <>
+          {t("threadSidebar.newThread")} <NewThreadShortcutKbd />
+        </>
+      }
+      workspaceToolsChromePinned={workspaceToolsChromePinned}
+      workspaceToolsFullScreen={workspaceToolsFullScreen}
+      breadcrumb={
+        trimmedSessionTitle || renamingTitle ? (
+          <SessionChromeBreadcrumb
+            sessionTitle={trimmedSessionTitle || trimmedRenameSessionDisplayName}
+            sessionTitleSuffix={sessionTitleSuffix}
+            sessionTooltip={sessionTooltip}
+            subagentPromptText={subagentPromptText}
+            onExitSubagentViewer={onExitSubagentViewer}
+            renaming={renamingTitle}
+            renameValue={renameValue}
+            onRenameValueChange={setRenameValue}
+            onRenameCommit={() => void handleRenameCommit()}
+            onRenameCancel={handleRenameCancel}
+            onRenameStart={canRenameTitle ? handleRenameStart : undefined}
+          />
+        ) : null
+      }
+      trailingLeadingSlot={splitMenuSlot}
+      showWorkspaceToggle={showWorkspaceToggle}
+      workspaceToolsOpen={workspaceToolsOpen}
+      onToggleWorkspaceTools={onToggleWorkspaceTools}
+      workspaceToggleAriaLabel={workspaceToolsOpen ? t("app.collapseTools") : t("app.expandTools")}
+      workspaceToggleTooltipContent={
+        <>
+          {workspaceToolsOpen ? t("app.collapseTools") : t("app.expandTools")}{" "}
+          <WorkspaceToolsShortcutKbd />
+        </>
+      }
+      afterToolbar={deleteDialog}
+      className={paneDragEnabled ? "cursor-grab active:cursor-grabbing" : undefined}
+      paneId={paneId}
       draggable={paneDragEnabled}
       onDragStart={(event) => {
         if (!paneDragEnabled || !paneId || !onPaneDragStart) {
@@ -263,327 +470,12 @@ export function DesktopLayoutChromeBar({
         onPaneDragStart(paneId);
       }}
       onDragEnd={() => onPaneDragLeave?.()}
-      className={cn(
-        "flex h-8 shrink-0 items-center gap-2 px-2",
-        showTrailingActions ? "justify-between" : "justify-start",
-        paneDragEnabled && "cursor-grab active:cursor-grabbing",
-      )}
       onDragOver={(event) => {
         if (!paneId || !onPaneDrop) {
           return;
         }
         event.preventDefault();
       }}
-    >
-      <div className="flex min-w-0 flex-1 items-center">
-        {!showThreadSidebarToggle && pinSidebarToggleOnDarwin ? (
-          <div className="h-7 w-0 shrink-0" aria-hidden />
-        ) : null}
-        {showThreadSidebarToggle ? (
-          pinSidebarToggleOnDarwin ? (
-            <div data-darwin-pinned-sidebar-toggle>
-              <ThreadSidebarToggleButton />
-            </div>
-          ) : (
-            // Win/Linux (and macOS window fullscreen): while the tools panel is full screen this
-            // wrapper fixed-pins the toggle above the panel (see styles.css); in-flow otherwise.
-            <div
-              data-workspace-tools-pinned-sidebar-toggle={
-                workspaceToolsChromePinned ? "" : undefined
-              }
-              className="mr-1"
-            >
-              <ThreadSidebarToggleButton />
-            </div>
-          )
-        ) : null}
-        {showThreadSidebarToggle && pinSidebarToggleOnDarwin ? (
-          <div
-            className={cn(
-              "h-7 shrink-0 overflow-hidden",
-              DESKTOP_SHELL_LAYOUT_TRANSITION,
-              threadSidebarOpen ? "mr-0 w-0" : "mr-1 w-7",
-            )}
-            aria-hidden
-          />
-        ) : null}
-        {onNewThread && showThreadSidebarToggle ? (
-          // While the tools panel is full screen the outer wrapper fixed-pins the button above the
-          // panel (see styles.css). position:fixed takes the inner width slot out of the leading
-          // flex, so an in-flow ghost keeps the breadcrumb from snapping into that gap on frame 1.
-          <>
-            <div
-              data-workspace-tools-pinned-new-thread={workspaceToolsChromePinned ? "" : undefined}
-            >
-              <div
-                className={cn(
-                  "shrink-0 overflow-hidden",
-                  DESKTOP_SHELL_LAYOUT_TRANSITION,
-                  threadSidebarOpen
-                    ? "pointer-events-none mr-0 w-0 opacity-0"
-                    : "mr-1 w-7 opacity-100",
-                )}
-                aria-hidden={threadSidebarOpen}
-              >
-                <Tooltip delayDuration={300} disableHoverableContent>
-                  <TooltipTrigger asChild>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      className={DESKTOP_CHROME_TOGGLE_ICON_BTN}
-                      onClick={onNewThread}
-                      disabled={newThreadBusy}
-                      tabIndex={threadSidebarOpen ? -1 : undefined}
-                      aria-label={t("threadSidebar.newThread")}
-                    >
-                      <Plus className="size-3.5" aria-hidden strokeWidth={1.75} />
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent side="top" align="center" sideOffset={4}>
-                    {t("threadSidebar.newThread")} <NewThreadShortcutKbd />
-                  </TooltipContent>
-                </Tooltip>
-              </div>
-            </div>
-            {workspaceToolsChromePinned && !threadSidebarOpen ? (
-              <div
-                className={cn(
-                  "mr-1 h-7 w-7 shrink-0 overflow-hidden",
-                  DESKTOP_SHELL_LAYOUT_TRANSITION,
-                )}
-                aria-hidden
-              />
-            ) : null}
-          </>
-        ) : null}
-        {trimmedSessionTitle || renamingTitle ? (
-          // The full-screen tools panel covers the conversation column; fade the breadcrumb out for
-          // the same 300ms instead of letting the column's overflow clip it mid-flight.
-          <div
-            aria-hidden={workspaceToolsFullScreen}
-            inert={workspaceToolsFullScreen}
-            className={cn(
-              "flex min-w-0 flex-1 items-center",
-              "transition-opacity duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
-              workspaceToolsFullScreen && "pointer-events-none opacity-0",
-            )}
-          >
-            <SessionChromeBreadcrumb
-              sessionTitle={trimmedSessionTitle || trimmedRenameSessionDisplayName}
-              sessionTitleSuffix={sessionTitleSuffix}
-              sessionTooltip={sessionTooltip}
-              subagentPromptText={subagentPromptText}
-              onExitSubagentViewer={onExitSubagentViewer}
-              renaming={renamingTitle}
-              renameValue={renameValue}
-              onRenameValueChange={setRenameValue}
-              onRenameCommit={() => void handleRenameCommit()}
-              onRenameCancel={handleRenameCancel}
-              onRenameStart={canRenameTitle ? handleRenameStart : undefined}
-            />
-          </div>
-        ) : null}
-      </div>
-      {showTrailingActions ? (
-        // Covered by the full-screen tools panel: fade the pane menu and workspace toggle out with
-        // the same 300ms curve (and keep them unfocusable) until the reverse flight starts.
-        <div
-          aria-hidden={workspaceToolsFullScreen}
-          inert={workspaceToolsFullScreen}
-          className={cn(
-            "flex shrink-0 items-center gap-1",
-            "transition-opacity duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
-            workspaceToolsFullScreen && "pointer-events-none opacity-0",
-          )}
-          data-no-pane-drag
-        >
-          {showSplitMenu ? (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className={DESKTOP_CHROME_TOGGLE_ICON_BTN}
-                  aria-label={t("app.conversationPaneMenu")}
-                >
-                  <Ellipsis
-                    className="size-3.5 text-muted-foreground"
-                    aria-hidden
-                    strokeWidth={1.75}
-                  />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent
-                align="end"
-                className="min-w-40 p-0"
-                onCloseAutoFocus={(event) => {
-                  if (!pendingRenameFocusRef.current) {
-                    return;
-                  }
-                  event.preventDefault();
-                  pendingRenameFocusRef.current = false;
-                }}
-              >
-                <div className="p-1">
-                  {showSideChat ? (
-                    <DropdownMenuItem className="gap-2" onSelect={() => onSideChat?.()}>
-                      <MessageCircle className="size-3.5 shrink-0" aria-hidden strokeWidth={1.75} />
-                      <span>{t("app.sideChat")}</span>
-                    </DropdownMenuItem>
-                  ) : null}
-                  <DropdownMenuItem className="gap-2" onSelect={() => onSplit?.()}>
-                    <SquareSplitHorizontal
-                      className="size-3.5 shrink-0"
-                      aria-hidden
-                      strokeWidth={1.75}
-                    />
-                    <span>{t("app.splitRight")}</span>
-                    <DropdownMenuShortcut>{splitRightShortcutLabel}</DropdownMenuShortcut>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem className="gap-2" onSelect={() => onSplitVertical?.()}>
-                    <SquareSplitVertical
-                      className="size-3.5 shrink-0"
-                      aria-hidden
-                      strokeWidth={1.75}
-                    />
-                    <span>{t("app.splitDown")}</span>
-                    <DropdownMenuShortcut>{splitDownShortcutLabel}</DropdownMenuShortcut>
-                  </DropdownMenuItem>
-                  {showClosePane ? (
-                    <DropdownMenuItem className="gap-2" onSelect={() => onClosePane?.()}>
-                      <X className="size-3.5 shrink-0" aria-hidden strokeWidth={1.75} />
-                      <span>{t("app.closePane")}</span>
-                    </DropdownMenuItem>
-                  ) : null}
-                </div>
-                {canRenameTitle ? (
-                  <>
-                    <DropdownMenuSeparator />
-                    <div className="p-1">
-                      {onTogglePinSession ? (
-                        <DropdownMenuItem
-                          className="gap-2"
-                          onSelect={() => {
-                            void onTogglePinSession(trimmedRenameSessionId, !sessionPinned);
-                          }}
-                        >
-                          {sessionPinned ? (
-                            <PinSlash
-                              className="size-3.5 shrink-0"
-                              aria-hidden
-                              strokeWidth={1.75}
-                            />
-                          ) : (
-                            <Pin className="size-3.5 shrink-0" aria-hidden strokeWidth={1.75} />
-                          )}
-                          <span>{togglePinLabel}</span>
-                        </DropdownMenuItem>
-                      ) : null}
-                      <DropdownMenuItem
-                        className="gap-2"
-                        disabled={renameSessionBusy || conversationBusy}
-                        title={
-                          conversationBusy ? t("threadSidebar.cannotRenameBusyThread") : undefined
-                        }
-                        onSelect={() => {
-                          pendingRenameFocusRef.current = true;
-                          handleRenameStart();
-                        }}
-                      >
-                        <Pencil className="size-3.5 shrink-0" aria-hidden strokeWidth={1.75} />
-                        <span>{t("threadSidebar.renameThread")}</span>
-                      </DropdownMenuItem>
-                    </div>
-                  </>
-                ) : null}
-                {showDeleteSession && onDeleteSession && trimmedDeleteSessionId ? (
-                  <>
-                    <DropdownMenuSeparator />
-                    <div className="p-1">
-                      <DropdownMenuItem
-                        variant="destructive"
-                        className="gap-2"
-                        disabled={deleteSessionBusy || conversationBusy}
-                        title={
-                          conversationBusy ? t("threadSidebar.cannotDeleteBusyThread") : undefined
-                        }
-                        onSelect={() => {
-                          setDeleteSessionDialogOpen(true);
-                        }}
-                      >
-                        <Trash2 className="size-3.5 shrink-0" aria-hidden strokeWidth={1.75} />
-                        <span>{t("common.delete")}</span>
-                      </DropdownMenuItem>
-                    </div>
-                  </>
-                ) : null}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          ) : null}
-          {showWorkspaceToggle ? (
-            <Tooltip delayDuration={300} disableHoverableContent>
-              <TooltipTrigger asChild>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className={DESKTOP_CHROME_TOGGLE_ICON_BTN}
-                  onClick={onToggleWorkspaceTools}
-                  aria-label={workspaceToolsOpen ? t("app.collapseTools") : t("app.expandTools")}
-                  aria-expanded={workspaceToolsOpen}
-                  {...(workspaceToolsOpen ? { "aria-controls": "workspace-tools-panel" } : {})}
-                >
-                  {workspaceToolsOpen ? (
-                    <SidebarRight className="size-3.5" aria-hidden strokeWidth={1.75} />
-                  ) : (
-                    <SidebarRightCollapsed className="size-3.5" aria-hidden strokeWidth={1.75} />
-                  )}
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent
-                side="top"
-                align={workspaceToolsOpen ? "center" : "end"}
-                sideOffset={4}
-              >
-                {workspaceToolsOpen ? t("app.collapseTools") : t("app.expandTools")}{" "}
-                <WorkspaceToolsShortcutKbd />
-              </TooltipContent>
-            </Tooltip>
-          ) : null}
-        </div>
-      ) : null}
-      <AlertDialog
-        open={deleteSessionDialogOpen}
-        onOpenChange={(open) => {
-          if (open) {
-            setDeleteSessionDialogOpen(true);
-          } else if (!deleteSessionBusy) {
-            dismissDeleteSessionDialog();
-          }
-        }}
-        title={t("threadSidebar.deleteThreadConfirmTitle", {
-          name: trimmedDeleteSessionDisplayName,
-        })}
-        description={t("threadSidebar.deleteThreadConfirmDescription")}
-        confirmLabel={t("common.delete")}
-        cancelLabel={t("common.cancel")}
-        busy={deleteSessionBusy}
-        onConfirm={async () => {
-          if (!onDeleteSession) {
-            return;
-          }
-          try {
-            await onDeleteSession(trimmedDeleteSessionId);
-            dismissDeleteSessionDialog(() => {
-              void onDeleteSessionOverlayClosed?.();
-            });
-          } catch {
-            // Keep dialog open; runtime surfaces the error.
-          }
-        }}
-      />
-    </div>
+    />
   );
 }

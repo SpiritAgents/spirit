@@ -5,9 +5,9 @@ import { X } from "@spiritagent/icons/x";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
+import { Button } from "@spiritagent/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@spiritagent/ui/card";
+import { Input } from "@spiritagent/ui/input";
 import type { QuestionDraft } from "@/hooks/useDesktopRuntime";
 import { DESKTOP_CHROME_TOGGLE_ICON_BTN, instantHoverMotionClass } from "@/lib/desktop-chrome";
 import {
@@ -16,8 +16,8 @@ import {
   desktopComposerSurfaceBackdropClass,
   desktopFloatingComposerSurfaceBackdropClass,
 } from "@/lib/desktop-translucency-surface";
-import { cn } from "@/lib/utils";
-import type { PendingQuestionsSnapshot } from "@/types";
+import { cn } from "@spiritagent/ui/cn";
+import type { PendingQuestionsSnapshot } from "@spiritagent/api/types";
 
 const questionRowBleedClass = "-mx-2 box-border w-[calc(100%+1rem)] px-2";
 

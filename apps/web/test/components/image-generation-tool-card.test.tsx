@@ -7,7 +7,7 @@ import { expect, test } from "vitest";
 
 import { ImageGenerationToolCard } from "@/components/tool-call/image-generation-tool-card";
 import { rememberLocalFilePreviewDataUrl } from "@spiritagent/ui/composer";
-import type { ToolBlockSnapshot } from "@/types";
+import type { ToolBlockSnapshot } from "@spiritagent/api/types";
 
 function toolFor(imagePath: string): ToolBlockSnapshot {
   return {

@@ -1,11 +1,11 @@
 import type { HostApi } from "@spiritagent/api/host-api";
-import { createElectronHostApi } from "./adapters/electron";
+import { createElectronHostApi, isElectronHostBridgeAvailable } from "./adapters/electron";
 import { createWebHostApi } from "./adapters/web";
 
 export type { HostApi } from "@spiritagent/api/host-api";
 
 export async function createHostApi(): Promise<HostApi> {
-  if (typeof window !== "undefined" && window.spiritDesktop) {
+  if (isElectronHostBridgeAvailable()) {
     return createElectronHostApi();
   }
 

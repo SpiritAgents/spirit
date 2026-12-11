@@ -10,8 +10,8 @@ import {
   ConversationList,
   type ConversationListProps,
 } from "@/components/conversation/conversation-list";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import type { ConversationMessageSnapshot, ModelRef } from "@/types";
+import { ScrollArea } from "@spiritagent/ui/scroll-area";
+import type { ConversationMessageSnapshot, ModelRef } from "@spiritagent/api/types";
 
 const renderCounts = new Map<number, number>();
 const latestPropsByRow = new Map<number, Record<string, unknown>>();

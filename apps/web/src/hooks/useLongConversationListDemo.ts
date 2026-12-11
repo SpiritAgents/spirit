@@ -4,7 +4,7 @@ import {
   buildLongConversationListDemoMessages,
   longConversationListDemoStats,
 } from "@/lib/long-conversation-list-demo";
-import type { ConversationMessageSnapshot } from "@/types";
+import type { ConversationMessageSnapshot } from "@spiritagent/api/types";
 
 export function useLongConversationListDemo() {
   const [active, setActive] = useState(false);

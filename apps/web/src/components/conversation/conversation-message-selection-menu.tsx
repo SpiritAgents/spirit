@@ -5,8 +5,8 @@ import {
   TextSelectionActionMenu,
   TextSelectionActionMenuItem,
   TextSelectionActionMenuSegmentedItems,
-} from "@/components/text-selection-action-menu";
-import { useTextSelectionActionMenu } from "@/hooks/use-text-selection-action-menu";
+} from "@spiritagent/ui/rendering/text-selection-action-menu";
+import { useTextSelectionActionMenu } from "@spiritagent/ui/rendering/use-text-selection-action-menu";
 import type { MessageQuoteAttachment, QuoteChipOrigin } from "@spiritagent/ui/composer";
 
 function quotedMessageIdFromSelection(selection: Selection | null): number | undefined {

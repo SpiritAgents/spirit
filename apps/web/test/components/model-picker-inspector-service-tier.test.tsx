@@ -14,7 +14,7 @@ import {
   type ModelServiceTier,
   type ModelServiceTierProfile,
 } from "@spiritagent/ui/model-picker";
-import { TooltipProvider } from "@/components/ui/tooltip";
+import { TooltipProvider } from "@spiritagent/ui/tooltip";
 import { UiTestProviders } from "./ui-test-providers";
 
 const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
@@ -357,8 +357,8 @@ test("nested description tooltip inside ModelPickerMenu inspector does not dismi
   const restoreHitTest = stubPointerHitTest(() => currentHit);
   try {
     const model = tierModel({
-      name: "gpt-6.2-sol",
-      displayName: "GPT-6.2-Sol",
+      name: "model-sol",
+      displayName: "Model Sol",
       serviceTier: "priority",
       serviceTiers: [
         { id: "priority", displayName: "Fast", description: "2x speed, increased usage" },
@@ -384,7 +384,7 @@ test("nested description tooltip inside ModelPickerMenu inspector does not dismi
     expect(pickerTrigger.textContent).not.toContain("Priority");
 
     // Hover the model row to open the outer inspector tooltip.
-    const menuItem = screen.getByRole("menuitem", { name: "GPT-6.2-Sol" });
+    const menuItem = screen.getByRole("menuitem", { name: "Model Sol" });
     currentHit = menuItem;
     flushTooltipHover(menuItem, 50);
 
@@ -413,8 +413,8 @@ test("multi-tier dropdown inside ModelPickerMenu inspector shows per-option tool
   try {
     const onServiceTierSelect = vi.fn<ServiceTierChange>();
     const model = tierModel({
-      name: "gpt-6.2-pro",
-      displayName: "GPT-6.2-Pro",
+      name: "model-pro",
+      displayName: "Model Pro",
       serviceTiers: [
         { id: "priority", displayName: "Fast", description: "2x speed, increased usage" },
         { id: "ultrafast", displayName: "Ultrafast", description: "4x speed, Pro tier" },
@@ -434,7 +434,7 @@ test("multi-tier dropdown inside ModelPickerMenu inspector shows per-option tool
       </UiTestProviders>,
     );
 
-    const menuItem = screen.getByRole("menuitem", { name: "GPT-6.2-Pro" });
+    const menuItem = screen.getByRole("menuitem", { name: "Model Pro" });
     currentHit = menuItem;
     flushTooltipHover(menuItem, 50);
 
@@ -523,8 +523,8 @@ test("keyboard focus blur closes nested switch description tooltip without closi
   const restoreHitTest = stubPointerHitTest(() => currentHit);
   try {
     const model = tierModel({
-      name: "gpt-6.2-sol",
-      displayName: "GPT-6.2-Sol",
+      name: "model-sol",
+      displayName: "Model Sol",
       profile: {
         capabilities: ["languageModel"],
         effort: { values: ["low", "high"] },
@@ -547,7 +547,7 @@ test("keyboard focus blur closes nested switch description tooltip without closi
       </UiTestProviders>,
     );
 
-    const menuItem = screen.getByRole("menuitem", { name: "GPT-6.2-Sol" });
+    const menuItem = screen.getByRole("menuitem", { name: "Model Sol" });
     currentHit = menuItem;
     flushTooltipHover(menuItem, 50);
 

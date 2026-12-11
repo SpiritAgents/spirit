@@ -5,14 +5,14 @@ import { useTranslation } from "react-i18next";
 
 import { GitMerge, Upload } from "lucide-react";
 
-import { Button } from "@/components/ui/button";
-import { ButtonGroup, ButtonGroupSeparator } from "@/components/ui/button-group";
+import { Button } from "@spiritagent/ui/button";
+import { ButtonGroup, ButtonGroupSeparator } from "@spiritagent/ui/button-group";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+} from "@spiritagent/ui/dropdown-menu";
 import {
   DESKTOP_GIT_ACTION_BTN,
   DESKTOP_GIT_ACTION_MENU_TRIGGER,
@@ -24,8 +24,8 @@ import {
   instantHoverMotionClass,
 } from "@/lib/desktop-chrome";
 import { buildGitChangesMenuItemIds } from "@/lib/git-changes-menu-items";
-import { cn } from "@/lib/utils";
-import type { GitChipAction, SubmitGitChipRequest } from "@/types";
+import { cn } from "@spiritagent/ui/cn";
+import type { GitChipAction, SubmitGitChipRequest } from "@spiritagent/api/types";
 
 export type GitChangesMenuLabels = {
   push: string;

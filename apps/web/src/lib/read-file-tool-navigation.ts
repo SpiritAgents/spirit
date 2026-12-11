@@ -1,8 +1,8 @@
-import { isMarkdownPath, looksLikeAbsolutePath } from "@/lib/file-picker-path";
+import { isMarkdownPath, looksLikeAbsolutePath } from "@spiritagent/ui/rendering/file-picker-path";
 import { parseReadFilePathFromToolSnapshot } from "@/lib/read-file-skill-display";
 import { normalizeWorkspaceEntryRel } from "@/lib/workspace-entry-path-sync";
 import type { EditorFileTarget } from "@/lib/workspace-editor-navigation";
-import type { ToolBlockSnapshot } from "@/types";
+import type { ToolBlockSnapshot } from "@spiritagent/api/types";
 
 import { tryResolveWorkspaceRelativePath } from "@spiritagent/ui/rendering/path-within-root";
 export { tryResolveWorkspaceRelativePath } from "@spiritagent/ui/rendering/path-within-root";

@@ -19,15 +19,15 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 
-import { Badge } from "@/components/ui/badge";
-import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { ScrollArea } from "@/components/ui/scroll-area";
+import { Badge } from "@spiritagent/ui/badge";
+import { HoverCard, HoverCardContent, HoverCardTrigger } from "@spiritagent/ui/hover-card";
+import { Popover, PopoverContent, PopoverTrigger } from "@spiritagent/ui/popover";
+import { ScrollArea } from "@spiritagent/ui/scroll-area";
 import { spiritAgentBrandIconSrc } from "@/lib/brand-icon";
 import { DESKTOP_CANVAS_CARD_SURFACE } from "@/lib/desktop-chrome";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 import type { AppearancePreference } from "@/lib/appearance";
-import type { DesktopDreamCollectorState, DesktopDreamOverviewItem } from "@/types";
+import type { DesktopDreamCollectorState, DesktopDreamOverviewItem } from "@spiritagent/api/types";
 
 type DreamGraphCardProps = {
   items: DesktopDreamOverviewItem[];

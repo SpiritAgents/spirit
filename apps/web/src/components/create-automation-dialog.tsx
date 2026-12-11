@@ -19,7 +19,7 @@ import {
   type ProviderPickerCatalogRow,
 } from "@spiritagent/ui/model-picker";
 import { WorkspaceSelectorMenu } from "@/components/workspace-selector-menu";
-import { Button } from "@/components/ui/button";
+import { Button } from "@spiritagent/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -27,7 +27,7 @@ import {
   DialogFooterActions,
   DialogHeader,
   DialogTitle,
-} from "@/components/ui/dialog";
+} from "@spiritagent/ui/dialog";
 import {
   isValidDesktopAutomationTrigger,
   type DesktopAutomationTrigger,
@@ -38,9 +38,9 @@ import type {
   DesktopSnapshot,
   DesktopWorkspaceBinding,
   ModelRef,
-} from "@/types";
+} from "@spiritagent/api/types";
 import { FONT_WEIGHT_MEDIUM } from "@/lib/desktop-typography";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 
 type CreateAutomationDialogProps = {
   open: boolean;

@@ -7,7 +7,7 @@ import {
   resolveDoodle,
   resolveDoodleVariantForSession,
 } from "@/lib/doodle";
-import { resolveWorkspaceDisplayLabel } from "@/lib/workspace-display-label";
+import { resolveWorkspaceDisplayLabel } from "@spiritagent/ui/chrome/workspace-display-label";
 import { resolveConversationListScopeKey } from "@/lib/conversation-list-scope";
 import { buildConversationRenderItems } from "@/lib/conversation-process-groups";
 import { collectExecuteChildTools } from "@/lib/execute-tool-group";
@@ -15,7 +15,7 @@ import { resolveTurnContinuePresentation } from "@/lib/conversation-continue-ui"
 import { useProcessSealAnimationGate } from "@/lib/process-seal-animation";
 import { resolveEffectiveEmptySession } from "@/lib/conversation-empty-session";
 import { useElementBoxHeight } from "@/hooks/use-element-box-height";
-import type { useDesktopRuntime } from "@/hooks/useDesktopRuntime";
+import type { DesktopRuntime } from "@/hooks/useDesktopRuntime";
 import type { useSubagentViewer } from "@/hooks/useSubagentViewer";
 import type { useCompactionUiDemo } from "@/hooks/useCompactionUiDemo";
 import type { useLongConversationListDemo } from "@/hooks/useLongConversationListDemo";
@@ -31,13 +31,16 @@ import {
   resolvePaneCanInterrupt,
   resolvePaneComposerBusy,
 } from "@/lib/pane-conversation-controls";
-import type { ConversationMessageSnapshot, DesktopSnapshot, PendingAssistantAux } from "@/types";
+import type {
+  ConversationMessageSnapshot,
+  DesktopSnapshot,
+  PendingAssistantAux,
+} from "@spiritagent/api/types";
 import {
   countVisiblePaneSessions,
   type ConversationAbortShortcutTargetRef,
 } from "@/lib/conversation-abort-shortcut";
 
-type DesktopRuntime = ReturnType<typeof useDesktopRuntime>;
 type SubagentViewer = ReturnType<typeof useSubagentViewer>;
 type CompactionDemo = ReturnType<typeof useCompactionUiDemo>;
 type LongConversationListDemo = ReturnType<typeof useLongConversationListDemo>;

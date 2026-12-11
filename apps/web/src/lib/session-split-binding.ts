@@ -3,19 +3,17 @@ import {
   countPanes,
   type SplitLayoutNode,
 } from "@/lib/conversation-split-layout";
+import { readStorageItem, removeStorageItem, writeStorageItem } from "@/lib/safe-storage";
 
 // v3: bindings are keyed by session ID, and each pane names its session by `sessionId`.
 const SESSION_SPLIT_BINDINGS_STORAGE_KEY = "spirit-desktop-session-split-bindings-v3";
 
 function readBindingMap(): Record<string, SplitLayoutNode> {
+  const raw = readStorageItem(SESSION_SPLIT_BINDINGS_STORAGE_KEY);
+  if (!raw) {
+    return {};
+  }
   try {
-    if (typeof localStorage === "undefined") {
-      return {};
-    }
-    const raw = localStorage.getItem(SESSION_SPLIT_BINDINGS_STORAGE_KEY);
-    if (!raw) {
-      return {};
-    }
     const parsed = JSON.parse(raw) as Record<string, SplitLayoutNode>;
     return parsed && typeof parsed === "object" ? parsed : {};
   } catch {
@@ -24,18 +22,11 @@ function readBindingMap(): Record<string, SplitLayoutNode> {
 }
 
 function writeBindingMap(map: Record<string, SplitLayoutNode>): void {
-  try {
-    if (typeof localStorage === "undefined") {
-      return;
-    }
-    if (Object.keys(map).length === 0) {
-      localStorage.removeItem(SESSION_SPLIT_BINDINGS_STORAGE_KEY);
-      return;
-    }
-    localStorage.setItem(SESSION_SPLIT_BINDINGS_STORAGE_KEY, JSON.stringify(map));
-  } catch {
-    // ignore
+  if (Object.keys(map).length === 0) {
+    removeStorageItem(SESSION_SPLIT_BINDINGS_STORAGE_KEY);
+    return;
   }
+  writeStorageItem(SESSION_SPLIT_BINDINGS_STORAGE_KEY, JSON.stringify(map));
 }
 
 export function readSessionSplitBinding(sessionId: string): SplitLayoutNode | null {

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { getElectronShellBridge } from "@/adapters/electron";
 import {
   DISABLED_EDIT_COMMAND_STATE,
   editCommandStateKey,
@@ -28,7 +29,7 @@ export function useEditCommandStateSync(): {
     }
     lastKeyRef.current = key;
     setState(next);
-    window.spiritDesktop?.syncEditCommandState?.(next);
+    getElectronShellBridge()?.syncEditCommandState(next);
   }, []);
 
   const dispatch = useCallback(
@@ -59,22 +60,22 @@ export function useEditCommandStateSync(): {
   }, [flush]);
 
   useEffect(() => {
-    const bridge = window.spiritDesktop;
-    if (!bridge?.subscribeEditCommand) {
+    const shell = getElectronShellBridge();
+    if (!shell) {
       return;
     }
-    return bridge.subscribeEditCommand((command) => {
+    return shell.subscribeEditCommand((command) => {
       dispatchEditCommand(command);
       flush(true);
     });
   }, [flush]);
 
   useEffect(() => {
-    const bridge = window.spiritDesktop;
-    if (!bridge?.subscribeEditCommandStateRequest) {
+    const shell = getElectronShellBridge();
+    if (!shell) {
       return;
     }
-    return bridge.subscribeEditCommandStateRequest(() => {
+    return shell.subscribeEditCommandStateRequest(() => {
       flush(true);
     });
   }, [flush]);

@@ -1,9 +1,7 @@
-import {
-  DESKTOP_OVERLAY_ITEM_PRIMARY_CLASS,
-  DESKTOP_SIDEBAR_TEXT_CLASS,
-} from "@/lib/desktop-typography";
+import { DESKTOP_OVERLAY_ITEM_PRIMARY_CLASS } from "@/lib/desktop-typography";
 import { DESKTOP_OVERLAY_LIGHT_SHADOW } from "@/lib/desktop-translucency-surface";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
+import { DESKTOP_CHROME_TOGGLE_ICON_BTN } from "@spiritagent/ui/chrome/chrome-tokens";
 
 export {
   DESKTOP_GHOST_MENU_TRIGGER,
@@ -11,6 +9,21 @@ export {
   DESKTOP_SETTINGS_INSET_DIVIDER,
   DESKTOP_SETTINGS_INSET_DIVIDERS,
 } from "@spiritagent/ui/chrome";
+
+export {
+  DESKTOP_ALL_TRANSLUCENCY_SPLIT_LINE_CLASS,
+  DESKTOP_CHROME_ACTIVE_TEXT,
+  DESKTOP_CHROME_MUTED_TEXT,
+  DESKTOP_CHROME_TOGGLE_ICON_BTN,
+  DESKTOP_PANE_SPLIT_LINE_CLASS,
+  DESKTOP_SESSION_TITLE_HOVER_CLASS,
+  DESKTOP_SHELL_LAYOUT_TRANSITION,
+  DESKTOP_SIDEBAR_ONLY_SPLIT_LINE_CLASS,
+  SESSION_TITLE_RENAME_INPUT_CLASS,
+  THREAD_SIDEBAR_MIN_WIDTH_PX,
+  computeThreadSidebarMaxWidthPx,
+  threadSidebarShellWidth,
+} from "@spiritagent/ui/chrome/chrome-tokens";
 
 export {
   DESKTOP_COMPOSER_EDGE,
@@ -36,54 +49,8 @@ export const DESKTOP_ITEM_HIGHLIGHT = cn(
   "dark:hover:brightness-[1.24] dark:focus-visible:brightness-[1.24] dark:data-[pointer-hover]:brightness-[1.24]",
 );
 
-/** Sidebar shell / title-bar slot width transition, consistent with ThreadSidebarShell */
-export const DESKTOP_SHELL_LAYOUT_TRANSITION =
-  "transition-[width,margin,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none motion-reduce:duration-0";
-
-/** Pane split line on a solid surface (session sidebar Off, workspace tools). */
-export const DESKTOP_PANE_SPLIT_LINE_CLASS =
-  "bg-border/40 transition-colors group-hover:bg-border/55";
-
-/** Session-sidebar split when only the sidebar is translucent against a solid main. */
-export const DESKTOP_SIDEBAR_ONLY_SPLIT_LINE_CLASS =
-  "bg-border/55 transition-colors group-hover:bg-border/70";
-
-/** Session-sidebar split in All-mode translucency (pre-diff hairline on tinted surfaces). */
-export const DESKTOP_ALL_TRANSLUCENCY_SPLIT_LINE_CLASS =
-  "bg-black/5 transition-colors group-hover:bg-black/10 dark:bg-white/5 dark:group-hover:bg-white/9";
-
-/** 右侧面板各 section 头部（Files 工具栏、Git Changes/History 栏）统一的最小高度，锁定一致的呼吸感：内容允许更高，不允许更矮 */
+/** Minimum height for right-panel section headers (Files toolbar, Git Changes/History bar). */
 export const DESKTOP_SHELL_SECTION_HEADER_MIN_HEIGHT_CLASS = "min-h-10";
-
-/** Default title-bar text/icon color, aligned with the sidebar's `sidebarItemDefaultTextClass` */
-export const DESKTOP_CHROME_MUTED_TEXT = "text-chrome-label";
-
-/** Inline session-title rename input: ghost, borderless, text color matches the sidebar/title-bar session name */
-export const SESSION_TITLE_RENAME_INPUT_CLASS = cn(
-  "min-w-0 rounded-none border-0 bg-transparent p-0 shadow-none outline-none ring-0 focus-visible:ring-0",
-  DESKTOP_SIDEBAR_TEXT_CLASS,
-  DESKTOP_CHROME_MUTED_TEXT,
-);
-
-/** Title-bar session title hover: only the text color brightens, no translucent underlay */
-export const DESKTOP_SESSION_TITLE_HOVER_CLASS = cn(
-  "hover:!text-chrome-emphasis focus-visible:!text-chrome-emphasis",
-  instantHoverMotionClass,
-);
-
-/** Title-bar hover/focus/current-item text color, aligned with the sidebar's `sidebarItemActiveTextClass` */
-export const DESKTOP_CHROME_ACTIVE_TEXT = "text-chrome-emphasis";
-
-/** ghost expanded uses `--canvas-hover`; title-bar icon buttons stay transparent until hover */
-export const DESKTOP_CHROME_TOGGLE_ICON_BTN = cn(
-  "electron-no-drag size-7 shrink-0 bg-transparent",
-  DESKTOP_CHROME_MUTED_TEXT,
-  "hover:bg-canvas-hover hover:text-chrome-emphasis focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50",
-  "aria-expanded:bg-transparent aria-expanded:text-chrome-label",
-  "aria-expanded:hover:bg-canvas-hover aria-expanded:hover:text-chrome-emphasis",
-  "[&_svg]:size-3.5",
-  instantHoverMotionClass,
-);
 
 /** File-sidebar toolbar toggle icon: text color aligned with the conversation area's Thought (text-muted-foreground) */
 export const DESKTOP_FILES_EXPLORER_TOOLBAR_ICON_BTN = cn(
@@ -244,32 +211,4 @@ export const DESKTOP_OVERLAY_LIST_SUB_TRIGGER = "items-center gap-1.5 px-2.5 py-
 /** Prevents the wheel from propagating to the conversation/list behind the overlay */
 export function stopOverlayScrollPropagation(event: { stopPropagation(): void }): void {
   event.stopPropagation();
-}
-
-/** Draggable lower bound: the default width matches it, so first open is more compact */
-export const THREAD_SIDEBAR_MIN_WIDTH_PX = 200;
-
-/** Draggable upper bound: only slightly wider than the default (do not use large viewport ratios for the right-side tool area) */
-const THREAD_SIDEBAR_MAX_WIDTH_PX = 288;
-
-const THREAD_SIDEBAR_VIEWPORT_MAX_RATIO = 0.4;
-
-export function computeThreadSidebarMaxWidthPx(): number {
-  if (typeof window === "undefined") {
-    return THREAD_SIDEBAR_MAX_WIDTH_PX;
-  }
-  // The viewport ratio only shrinks the drag-time upper bound; never let it drop
-  // below the minimum width, or every clamp caller would compress the sidebar
-  // under its own floor on narrow windows.
-  return Math.max(
-    THREAD_SIDEBAR_MIN_WIDTH_PX,
-    Math.min(
-      THREAD_SIDEBAR_MAX_WIDTH_PX,
-      Math.round(window.innerWidth * THREAD_SIDEBAR_VIEWPORT_MAX_RATIO),
-    ),
-  );
-}
-
-export function threadSidebarShellWidth(open: boolean, widthPx: number): string {
-  return open ? `${widthPx}px` : "0px";
 }

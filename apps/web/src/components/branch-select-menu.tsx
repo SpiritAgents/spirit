@@ -8,15 +8,15 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+} from "@spiritagent/ui/dropdown-menu";
 import {
   Tooltip,
   TooltipContent,
   TooltipItem,
   TooltipTrigger,
   useOptionalTooltipStableActions,
-} from "@/components/ui/tooltip";
-import { ScrollArea } from "@/components/ui/scroll-area";
+} from "@spiritagent/ui/tooltip";
+import { ScrollArea } from "@spiritagent/ui/scroll-area";
 import { useTruncatedElement } from "@/hooks/use-truncated-element";
 import {
   DESKTOP_GHOST_MENU_TRIGGER,
@@ -25,7 +25,7 @@ import {
   DESKTOP_OVERLAY_SHORT_LIST_PADDING,
 } from "@/lib/desktop-chrome";
 import { DESKTOP_MENU_TRIGGER_TEXT_CLASS } from "@/lib/desktop-typography";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 
 type BranchSelectMenuProps = {
   branches: readonly string[];

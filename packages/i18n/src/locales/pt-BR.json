@@ -606,11 +606,6 @@
     "continue": "Continuar",
     "forkThread": "Bifurcar Thread",
     "turnErrorRetrying": "Tentando novamente {{attempt}}/{{maxAttempts}}",
-    "firstTimePairing": "Primeiro Pareamento",
-    "pairingDescription": "Insira o código de pareamento exibido na página de configurações do Desktop.",
-    "pairingCode": "Código de Pareamento",
-    "enterPairingCode": "Por favor, insira o código de pareamento.",
-    "pairingFailed": "Pareamento falhou. Verifique o código.",
     "pair": "Parear",
     "sidebarAndTools": "Barra Lateral e Ferramentas",
     "hideSidebar": "Recolher Barra Lateral",
@@ -660,7 +655,10 @@
     "discardAndSwitchConfirmTitle": "Descartar alterações e mudar para \"{{branch}}\"?",
     "discardAndSwitchConfirmDescription": "Há alterações não confirmadas. Depois de descartá-las, essas modificações locais serão perdidas permanentemente.",
     "modelPickerMode": "Modo",
-    "modelPickerKnobOutOfRange": "A seleção atual não é compatível com este modelo. Escolha uma opção válida."
+    "modelPickerKnobOutOfRange": "A seleção atual não é compatível com este modelo. Escolha uma opção válida.",
+    "deviceAuthRequiredTitle": "Autorização de dispositivo necessária",
+    "deviceAuthRequiredDescription": "Abra o link de pareamento ou escaneie o código QR nas Configurações do Spirit Desktop para autorizar este dispositivo.",
+    "retryConnection": "Tentar novamente"
   },
   "approval": {
     "title": {
@@ -678,7 +676,6 @@
       "editFile": "Editar arquivo",
       "deleteFile": "Excluir arquivo",
       "applyPatch": "Aplicar patch",
-      "lazyBuiltInToolCall": "tool_call interno",
       "lazyToolCall": "tool_call",
       "useResource": "Permitir ao {{product.name}} usar {{subject}}?"
     },
@@ -982,7 +979,6 @@
     "hostNotSupportPickWorkspace": "O host atual não suporta selecionar diretórios de workspace.",
     "hostNotSupportPickFile": "O host atual não suporta selecionar arquivos locais.",
     "hostNotSupportSaveImage": "O host atual não suporta salvar imagens.",
-    "hostNotSupportWebPair": "O host atual não suporta pareamento Web.",
     "hostNotReady": "Host não está pronto.",
     "attachmentsNotSupportedWithSlash": "Anexos ainda não são suportados com comandos Slash.",
     "hostNotSupportExportSession": "O host atual não suporta /export-session.",

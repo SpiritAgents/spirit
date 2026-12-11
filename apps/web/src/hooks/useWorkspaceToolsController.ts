@@ -1,9 +1,10 @@
 import { toast } from "sonner";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
+import { getElectronShellBridge } from "@/adapters/electron";
 import { useWorkspaceToolsChromeActions } from "@/contexts/workspace-tools-chrome-context";
 import { useRecentFilePool } from "@/hooks/useRecentFilePool";
-import type { useDesktopRuntime } from "@/hooks/useDesktopRuntime";
+import type { DesktopRuntime } from "@/hooks/useDesktopRuntime";
 import { readWorkspaceToolsWidthRatio } from "@/lib/layout-prefs";
 import {
   buildRestoredMcpAppFullscreenTabs,
@@ -31,9 +32,7 @@ import {
 } from "@/lib/workspace-editor-navigation";
 
 import { resolveWorkspaceGitTab } from "@/lib/workspace-git-navigation";
-import type { DesktopSnapshot } from "@/types";
-
-type DesktopRuntime = ReturnType<typeof useDesktopRuntime>;
+import type { DesktopSnapshot } from "@spiritagent/api/types";
 
 export type UseWorkspaceToolsControllerOptions = {
   runtime: DesktopRuntime;
@@ -404,7 +403,9 @@ export function useWorkspaceToolsController({
       return;
     }
     let disposed = false;
-    const applySnapshot = (snapshot: import("@/types").DesktopWorkspaceToolsSnapshot) => {
+    const applySnapshot = (
+      snapshot: import("@spiritagent/api/types").DesktopWorkspaceToolsSnapshot,
+    ) => {
       if (disposed || snapshot.revision < workspaceToolsHostRevisionRef.current) {
         return;
       }
@@ -452,7 +453,8 @@ export function useWorkspaceToolsController({
       return;
     }
     const persistableTabs = workspaceToolTabs.filter(
-      (tab): tab is import("@/types").DesktopWorkspaceToolTab => tab.kind !== "mcp-app",
+      (tab): tab is import("@spiritagent/api/types").DesktopWorkspaceToolTab =>
+        tab.kind !== "mcp-app",
     );
     const persistableActiveId = persistableTabs.some((tab) => tab.id === activeWorkspaceToolTabId)
       ? activeWorkspaceToolTabId
@@ -495,11 +497,11 @@ export function useWorkspaceToolsController({
   }
 
   useEffect(() => {
-    const bridge = window.spiritDesktop;
-    if (!bridge?.subscribeOpenUrl) {
+    const shell = getElectronShellBridge();
+    if (!shell) {
       return;
     }
-    return bridge.subscribeOpenUrl((url) => openWorkspaceUrl(url));
+    return shell.subscribeOpenUrl((url) => openWorkspaceUrl(url));
   }, [openWorkspaceUrl]);
 
   const previousPlanModifiedAtRef = useRef<number | undefined>(undefined);

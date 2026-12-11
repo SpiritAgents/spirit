@@ -1,16 +1,20 @@
-export const EDIT_COMMANDS = ["undo", "redo", "cut", "copy", "paste", "selectAll"] as const;
+import {
+  DISABLED_EDIT_COMMAND_STATE,
+  EDIT_MENU_ITEM_IDS,
+  parseEditCommandState,
+  type EditCommand,
+  type EditCommandState,
+} from "@spiritagent/api/desktop-bridge";
 
-export type EditCommand = (typeof EDIT_COMMANDS)[number];
-
-export type EditCommandState = {
-  canUndo: boolean;
-  canRedo: boolean;
-  canCut: boolean;
-  canCopy: boolean;
-  canPaste: boolean;
-  canSelectAll: boolean;
-  canDictate: boolean;
+export {
+  DISABLED_EDIT_COMMAND_STATE,
+  EDIT_MENU_ITEM_IDS,
+  parseEditCommandState,
+  type EditCommand,
+  type EditCommandState,
 };
+
+export const EDIT_COMMANDS = ["undo", "redo", "cut", "copy", "paste", "selectAll"] as const;
 
 export type EditCommandSourceKind =
   | "none"
@@ -37,16 +41,6 @@ export type EditFocusProbe = {
   nativeEditableFocused: boolean;
   terminalFocused: boolean;
   readonlyCopyableSelection: boolean;
-};
-
-export const DISABLED_EDIT_COMMAND_STATE: EditCommandState = {
-  canUndo: false,
-  canRedo: false,
-  canCut: false,
-  canCopy: false,
-  canPaste: false,
-  canSelectAll: false,
-  canDictate: false,
 };
 
 export function editCommandStateKey(state: EditCommandState): string {

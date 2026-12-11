@@ -1,4 +1,5 @@
-import { selectAllTextInElement } from "@/lib/contained-text-selection";
+import { getElectronShellBridge } from "@/adapters/electron";
+import { selectAllTextInElement } from "@spiritagent/ui/rendering/contained-text-selection";
 import {
   classifyEditFocus,
   deriveEditCommandState,
@@ -7,7 +8,7 @@ import {
   type EditCommandState,
   type EditFocusProbe,
 } from "@/lib/edit-command-state";
-import { readPlainSelectionText } from "@/lib/pr-diff-selection";
+import { readPlainSelectionText } from "@spiritagent/ui/rendering/pr-diff-selection";
 
 const COMPOSER_SURFACE_SELECTOR = "[data-spirit-surface='composer-surface']";
 const TERMINAL_SURFACE_SELECTOR = ".workspace-terminal-xterm, .shell-tool-xterm, .xterm";
@@ -79,7 +80,7 @@ export function resetEditCommandTargetsForTests(): void {
 
 export function readEditClipboardText(): string {
   try {
-    const text = window.spiritDesktop?.readClipboardText?.();
+    const text = getElectronShellBridge()?.readClipboardText();
     return typeof text === "string" ? text : "";
   } catch {
     return "";
@@ -87,9 +88,9 @@ export function readEditClipboardText(): string {
 }
 
 export function writeEditClipboardText(text: string): void {
-  const bridge = window.spiritDesktop;
-  if (bridge?.writeClipboardText) {
-    bridge.writeClipboardText(text);
+  const shell = getElectronShellBridge();
+  if (shell) {
+    shell.writeClipboardText(text);
     return;
   }
   if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
@@ -105,7 +106,7 @@ export type EditClipboardContent = {
 
 export function readEditClipboardContent(): EditClipboardContent {
   try {
-    const content = window.spiritDesktop?.readClipboardContentKinds?.();
+    const content = getElectronShellBridge()?.readClipboardContentKinds();
     if (content) {
       return {
         hasText: content.hasText === true,

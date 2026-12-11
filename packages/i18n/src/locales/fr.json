@@ -606,11 +606,6 @@
     "continue": "Continuer",
     "forkThread": "Bifurquer le fil",
     "turnErrorRetrying": "Nouvelle tentative {{attempt}}/{{maxAttempts}}",
-    "firstTimePairing": "Premier appairage",
-    "pairingDescription": "Saisissez le code d’appairage affiché dans la page des paramètres du Bureau.",
-    "pairingCode": "Code d’appairage",
-    "enterPairingCode": "Veuillez saisir le code d’appairage.",
-    "pairingFailed": "Échec de l’appairage. Vérifiez le code.",
     "pair": "Appairer",
     "sidebarAndTools": "Barre latérale et outils",
     "hideSidebar": "Réduire la barre latérale",
@@ -660,7 +655,10 @@
     "discardAndSwitchConfirmTitle": "Annuler les modifications et basculer vers « {{branch}} » ?",
     "discardAndSwitchConfirmDescription": "Il y a des modifications non commitées. Après les avoir annulées, ces modifications locales seront définitivement perdues.",
     "modelPickerMode": "Mode",
-    "modelPickerKnobOutOfRange": "La sélection actuelle n’est pas prise en charge par ce modèle. Choisissez une option valide."
+    "modelPickerKnobOutOfRange": "La sélection actuelle n’est pas prise en charge par ce modèle. Choisissez une option valide.",
+    "deviceAuthRequiredTitle": "Autorisation de l’appareil requise",
+    "deviceAuthRequiredDescription": "Ouvrez le lien d’association ou scannez le code QR depuis les paramètres de Spirit Desktop pour autoriser cet appareil.",
+    "retryConnection": "Réessayer"
   },
   "approval": {
     "title": {
@@ -678,7 +676,6 @@
       "editFile": "Modification de fichier",
       "deleteFile": "Suppression de fichier",
       "applyPatch": "Application du patch",
-      "lazyBuiltInToolCall": "tool_call intégré",
       "lazyToolCall": "tool_call",
       "useResource": "Autoriser {{product.name}} à utiliser {{subject}} ?"
     },
@@ -982,7 +979,6 @@
     "hostNotSupportPickWorkspace": "L'hôte actuel ne prend pas en charge la sélection de répertoires d'espace de travail.",
     "hostNotSupportPickFile": "L'hôte actuel ne prend pas en charge la sélection de fichiers locaux.",
     "hostNotSupportSaveImage": "L'hôte actuel ne prend pas en charge l'enregistrement d'images.",
-    "hostNotSupportWebPair": "L'hôte actuel ne prend pas en charge le couplage Web.",
     "hostNotReady": "L'hôte n'est pas prêt.",
     "attachmentsNotSupportedWithSlash": "Les pièces jointes ne sont pas encore prises en charge avec les commandes Slash.",
     "hostNotSupportExportSession": "L'hôte actuel ne prend pas en charge /export-session.",

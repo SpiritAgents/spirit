@@ -8,7 +8,7 @@ import { Monitor, Plug, ScrollText, ShieldCheck, Sparkles, Wand2, Webhook } from
 import type { ElementType, ReactNode } from "react";
 
 import { DESKTOP_LIST_ITEM_PRIMARY_CLASS } from "@/lib/desktop-typography";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 import { ExtensionTabIcon } from "@/components/extension-tab-icon";
 import { ProviderIcon } from "@/components/settings/models/provider-icon";
 import type {
@@ -16,7 +16,7 @@ import type {
   DesktopExtensionListItem,
   DesktopMarketplaceCatalogEntry,
   ProviderContributionSummaryDto,
-} from "@/types";
+} from "@spiritagent/api/types";
 
 type ScopedAuthorization = DesktopExtensionAuthorization & {
   scope?: "extension" | "provider-instance";

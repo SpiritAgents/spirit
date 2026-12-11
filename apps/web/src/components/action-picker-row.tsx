@@ -6,7 +6,7 @@ import { useTranslation } from "react-i18next";
 import { DESKTOP_COMMAND_PALETTE_ITEM_TONE } from "@/lib/desktop-chrome";
 import { DESKTOP_OVERLAY_LIST_ITEM_SECONDARY } from "@/lib/desktop-chrome";
 import { DESKTOP_LIST_ITEM_PRIMARY_CLASS } from "@/lib/desktop-typography";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 import {
   isAppearanceMenuAction,
   isLocaleOptionAction,

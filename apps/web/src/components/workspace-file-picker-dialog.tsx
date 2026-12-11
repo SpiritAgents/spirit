@@ -12,20 +12,20 @@ import {
   CommandInput,
   CommandItem,
   CommandList,
-} from "@/components/ui/command";
+} from "@spiritagent/ui/command";
 import {
   looksLikeAbsolutePath,
   normalizeAbsolutePathInput,
   toWorkspaceFileReferenceQueryInput,
-} from "@/lib/file-picker-path";
+} from "@spiritagent/ui/rendering/file-picker-path";
 import { useCommandListWheelHover } from "@/hooks/use-command-list-wheel-hover";
 import {
   DESKTOP_COMMAND_PALETTE_ITEM_CLASS,
   DESKTOP_COMMAND_PALETTE_ITEM_TONE,
 } from "@/lib/desktop-chrome";
-import { RADIX_OVERLAY_CLOSE_MS } from "@/lib/overlay-motion";
-import { WorkspaceFileIcon } from "@/components/workspace-file-icon";
-import { cn } from "@/lib/utils";
+import { RADIX_OVERLAY_CLOSE_MS } from "@spiritagent/ui/overlay-motion";
+import { WorkspaceFileIcon } from "@spiritagent/ui/rendering/workspace-file-icon";
+import { cn } from "@spiritagent/ui/cn";
 
 type WorkspaceFilePickerDialogProps = {
   open: boolean;

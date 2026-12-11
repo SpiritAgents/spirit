@@ -6,7 +6,8 @@ import { fileURLToPath } from "node:url";
 const require = createRequire(fileURLToPath(import.meta.url));
 const { JSDOM } = require("../../../../node_modules/jsdom");
 
-const { resolveDiffSelectionLineRange } = await import("../../src/lib/pr-diff-selection.ts");
+const { resolveDiffSelectionLineRange } =
+  await import("@spiritagent/ui/rendering/pr-diff-selection");
 
 function buildUnifiedDiffDom(lineNumbers) {
   const dom = new JSDOM(`<!doctype html><body><div id="root"></div></body>`);

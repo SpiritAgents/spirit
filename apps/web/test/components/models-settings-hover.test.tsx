@@ -6,12 +6,12 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { ModelsSettingsPanel } from "@/components/settings/models/models-settings-panel";
-import { TooltipProvider } from "@/components/ui/tooltip";
+import { TooltipProvider } from "@spiritagent/ui/tooltip";
 import type {
   DesktopSnapshot,
   ProviderContributionSummaryDto,
   ProviderInspectedInstanceDto,
-} from "@/types";
+} from "@spiritagent/api/types";
 import { UiTestProviders } from "./ui-test-providers";
 
 const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;

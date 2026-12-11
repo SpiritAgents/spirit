@@ -7,7 +7,7 @@ import {
   isBlockedRemoteMarkdownMediaSrc,
   parseMarkdownImageSrcSet,
   resolveMarkdownLocalImageFilePath,
-} from "../../src/lib/markdown-local-image-src.ts";
+} from "@spiritagent/ui/rendering/markdown-local-image-src";
 
 test("parseMarkdownImageSrcSet preserves candidate descriptors and commas inside URLs", () => {
   assert.deepEqual(parseMarkdownImageSrcSet("packages/brand/assets/logo-dark.svg"), [

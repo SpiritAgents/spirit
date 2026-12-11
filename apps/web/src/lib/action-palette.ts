@@ -3,7 +3,7 @@ import {
   LANGUAGE_PREFERENCE_OPTIONS,
   LOCALE_LABEL_KEYS,
   type LanguagePreference,
-} from "@/lib/ui-locale";
+} from "@spiritagent/i18n/ui-locale";
 import { STATIC_SLASH_COMMANDS, type SkillSlashSuggestion } from "@spiritagent/ui/composer";
 import type { AppearancePreference } from "@/lib/appearance";
 
