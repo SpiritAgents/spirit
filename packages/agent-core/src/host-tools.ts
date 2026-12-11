@@ -678,7 +678,6 @@ export function applySubagentLanguageModelSelectors(
     if (typeof (model as JsonObject).description !== "string") {
       return definition;
     }
-    const description = (model as JsonObject).description as string;
     return {
       ...(definition as JsonObject),
       function: {
@@ -689,7 +688,7 @@ export function applySubagentLanguageModelSelectors(
             ...properties,
             model: {
               ...model,
-              description: `${description}\n\nAvailable language models: ${selectors.join(", ")}.`,
+              enum: [...selectors],
             },
           },
         },

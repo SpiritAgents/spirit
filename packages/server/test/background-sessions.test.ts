@@ -938,7 +938,7 @@ it("refreshes the subagent language-model catalog in live tool definitions", asy
     requests.find((request) => Array.isArray(request.tools))!,
   );
   expect(initialDescription).toContain(
-    "Available language models: alpha::shared, alpha::vendor/reasoning, beta::shared.",
+    'model?: "alpha::shared" | "alpha::vendor/reasoning" | "beta::shared";',
   );
   expect(initialDescription).not.toContain("image-only");
 
@@ -963,7 +963,7 @@ it("refreshes the subagent language-model catalog in live tool definitions", asy
     requests.filter((request) => Array.isArray(request.tools))[1]!,
   );
   expect(refreshedDescription).toContain(
-    "Available language models: alpha::shared, alpha::vendor/reasoning, gamma::latest.",
+    'model?: "alpha::shared" | "alpha::vendor/reasoning" | "gamma::latest";',
   );
   expect(refreshedDescription).not.toContain("beta::shared");
 });
