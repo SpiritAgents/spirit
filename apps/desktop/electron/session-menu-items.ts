@@ -1,13 +1,13 @@
 import type { MenuItemConstructorOptions } from "electron";
 
-import i18nHost from "../src/lib/i18n-host.js";
+import i18nHost from "@spiritagent/i18n/host";
 import {
   TRAY_MORE_LIMIT,
   TRAY_RECENT_LIMIT,
   pickRecentSessions,
   truncateJumpListTitle,
 } from "../src/lib/windows-jump-list-build.js";
-import type { SessionListItem } from "../src/types.js";
+import type { SessionListItem } from "@spiritagent/api/types";
 
 export function deriveWorkspaceLabel(workspaceRoot: string | null | undefined): string {
   if (!workspaceRoot?.trim()) {

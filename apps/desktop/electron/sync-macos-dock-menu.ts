@@ -1,6 +1,6 @@
 import { Menu, app } from "electron";
 
-import type { SessionListItem } from "../src/types.js";
+import type { SessionListItem } from "@spiritagent/api/types";
 
 import { buildRecentSessionMenuItems } from "./session-menu-items.js";
 

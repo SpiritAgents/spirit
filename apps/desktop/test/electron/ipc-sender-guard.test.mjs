@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { test } from "vitest";
 
@@ -149,11 +149,21 @@ test("createTrustedIpcRegistrar blocks untrusted handle and on calls with safe s
   assert.equal(warnings.length, 2);
 });
 
-test("apps/desktop/electron/main.ts routes all ipcMain handlers through createTrustedIpcRegistrar", () => {
-  const mainSource = readFileSync(path.resolve("apps/desktop/electron/main.ts"), "utf8");
-  assert.equal(
-    /\bipcMain\.(?:handle|on)\s*\(/u.test(mainSource),
-    false,
-    "All ipcMain.handle and ipcMain.on calls in main.ts must go through trustedIpc",
+test("apps/desktop/electron routes all ipcMain handlers through createTrustedIpcRegistrar", () => {
+  const electronDir = fileURLToPath(new URL("../../electron", import.meta.url));
+  const electronFiles = readdirSync(electronDir).filter(
+    (entry) => entry.endsWith(".ts") && entry !== "ipc-sender-guard.ts",
   );
+  assert.ok(electronFiles.includes("main.ts"));
+  assert.ok(electronFiles.includes("register-ipc-handlers.ts"));
+  for (const fileName of electronFiles) {
+    const source = readFileSync(path.join(electronDir, fileName), "utf8");
+    assert.equal(
+      /\bipcMain\.(?:handle|on)\s*\(/u.test(source),
+      false,
+      `All ipcMain.handle and ipcMain.on calls in ${fileName} must go through trustedIpc`,
+    );
+  }
+  const registerSource = readFileSync(path.join(electronDir, "register-ipc-handlers.ts"), "utf8");
+  assert.match(registerSource, /\bcreateTrustedIpcRegistrar\s*\(/u);
 });

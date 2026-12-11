@@ -2,9 +2,9 @@ import path from "node:path";
 
 import { app } from "electron";
 
-import i18nHost from "../src/lib/i18n-host.js";
+import i18nHost from "@spiritagent/i18n/host";
 import { buildWindowsJumpListCategories } from "../src/lib/windows-jump-list-build.js";
-import type { SessionListItem } from "../src/types.js";
+import type { SessionListItem } from "@spiritagent/api/types";
 
 function resolveDevMainScript(): string | undefined {
   if (app.isPackaged || process.defaultApp !== true) {

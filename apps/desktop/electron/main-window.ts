@@ -1,0 +1,540 @@
+import { existsSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+import { BrowserWindow, app, nativeTheme, shell } from "electron";
+
+import type { TranslucencyPreference } from "@spiritagent/api/lib/translucency";
+import { shouldBlockExtensionTabNavigation } from "@spiritagent/extensions/ui-protocol";
+import i18nHost from "@spiritagent/i18n/host";
+
+import {
+  buildCrashLogText,
+  buildIssueFeedbackUrl,
+  crashPageDataUrl,
+  recordCrashLog,
+  type CrashSceneDetails,
+} from "./crash-report.js";
+import { registerDesktopAttention } from "./desktop-attention.js";
+import type { DesktopConfigFlagsReader } from "./desktop-config-flags.js";
+import {
+  readTrafficLightPositionFromFile,
+  readUiLayoutScaleFromFile,
+} from "./desktop-config-flags.js";
+import { registerDesktopNotifications } from "./desktop-notifications.js";
+import type { ExtensionWebViewManager } from "./extension-web-view.js";
+import type { MainRuntimeState } from "./main-runtime-state.js";
+import { flushPendingSpiritProtocolActions } from "./spirit-protocol-actions.js";
+import { applyWebviewAttachPolicy } from "./webview-attach-policy.js";
+import { syncWindowsImmersiveDarkMode } from "./win-dwm.js";
+import { toggleBrowserWindowFullScreen } from "./window-fullscreen.js";
+import { registerWindowPresence } from "./window-presence.js";
+import type { WorkspacePtyManager } from "./workspace-pty.js";
+
+/** Must match `titleBarOverlay.height` and the custom title bar CSS height (px). */
+const TITLE_BAR_OVERLAY_HEIGHT = 32;
+/** Matches the Void dark `--background` (#000000) in `src/styles.css`; used when translucency is off. */
+const WIN32_APP_BACKGROUND_DARK = "#000000";
+const WIN32_APP_BACKGROUND_LIGHT = "#fafafa";
+const MACOS_WINDOW_VIBRANCY = "under-window" as const;
+/** Keep in sync with `APPEARANCE_STORAGE_KEY` in `apps/web/src/lib/appearance.ts`. */
+const RENDERER_APPEARANCE_STORAGE_KEY = "spirit-desktop-appearance";
+/** Grace period for an unresponsive renderer to recover before it is replaced by the crash page. */
+const RENDERER_UNRESPONSIVE_GRACE_MS = 10_000;
+
+type RendererAppearancePrefs = {
+  dark: boolean;
+  nativeTheme: "system" | "light" | "dark";
+  pref: string;
+};
+
+const READ_RENDERER_APPEARANCE_PREFS_JS = `(() => {
+  const raw = localStorage.getItem(${JSON.stringify(RENDERER_APPEARANCE_STORAGE_KEY)});
+  const pref =
+    raw === 'dark' || raw === 'light' || raw === 'system' ? raw : 'system';
+  const resolveDark = (p) => {
+    if (p === 'dark') return true;
+    if (p === 'light') return false;
+    return window.matchMedia('(prefers-color-scheme: dark)').matches;
+  };
+  const nativeFor = (p) =>
+    p === 'system' ? 'system' : p === 'dark' ? 'dark' : 'light';
+  return { dark: resolveDark(pref), nativeTheme: nativeFor(pref), pref };
+})()`;
+
+export function isHttpUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+export function trafficLightPositionCachePath(): string {
+  return path.join(app.getPath("userData"), "traffic-light-position.json");
+}
+
+export function uiLayoutScaleCachePath(): string {
+  return path.join(app.getPath("userData"), "ui-layout-scale.json");
+}
+
+/** Windows taskbar / window icon: `build/icon.png` (generated from the brand SVG at build time). */
+export function resolveWindowIconPath(electronDir: string): string | undefined {
+  const fromBuild = path.join(electronDir, "..", "..", "build", "icon.png");
+  if (existsSync(fromBuild)) {
+    return fromBuild;
+  }
+  const fromCwd = path.join(process.cwd(), "build", "icon.png");
+  if (existsSync(fromCwd)) {
+    return fromCwd;
+  }
+  return undefined;
+}
+
+export function workspaceWindowIdForWebContents(webContents: Electron.WebContents): string {
+  const owner = BrowserWindow.fromWebContents(webContents);
+  const primary = BrowserWindow.getAllWindows().find((window) => !window.isDestroyed());
+  return owner && primary === owner ? "main" : `window-${owner?.id ?? webContents.id}`;
+}
+
+export function focusSpiritDesktopWindows(): void {
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (window.isDestroyed()) {
+      continue;
+    }
+    if (window.isMinimized()) {
+      window.restore();
+    }
+    window.show();
+    window.focus();
+  }
+}
+
+/** First launch: reveal only after the renderer's LaunchSplash is ready, avoiding the pure-black empty frame before React mounts. */
+export function revealMainWindowWhenLaunchSplashReady(window: BrowserWindow): void {
+  if (window.isDestroyed() || window.isVisible()) {
+    return;
+  }
+  window.show();
+  if (process.platform === "darwin") {
+    app.focus({ steal: true });
+  }
+  window.focus();
+}
+
+function isNativeTranslucencyEnabled(pref: TranslucencyPreference): boolean {
+  return pref !== "off";
+}
+
+function nativeTranslucencyActive(translucencyEnabled: boolean): boolean {
+  return translucencyEnabled && (process.platform === "win32" || process.platform === "darwin");
+}
+
+function electronRootBackgroundForBackdrop(
+  translucencyEnabled: boolean,
+  darkContent: boolean,
+): string {
+  if (translucencyEnabled && (process.platform === "win32" || process.platform === "darwin")) {
+    return "#00000000";
+  }
+  return darkContent ? WIN32_APP_BACKGROUND_DARK : WIN32_APP_BACKGROUND_LIGHT;
+}
+
+export function applyNativeWindowBackdrop(
+  window: BrowserWindow,
+  darkContent: boolean,
+  configFlags: DesktopConfigFlagsReader,
+  translucencyOverride?: boolean,
+): void {
+  const translucencyEnabled =
+    translucencyOverride ?? isNativeTranslucencyEnabled(configFlags.readTranslucency());
+
+  if (process.platform === "win32") {
+    try {
+      window.setBackgroundMaterial(translucencyEnabled ? "mica" : "none");
+    } catch (err) {
+      console.error("[spirit-desktop] setBackgroundMaterial failed", err);
+    }
+  } else if (process.platform === "darwin") {
+    try {
+      window.setVibrancy(translucencyEnabled ? MACOS_WINDOW_VIBRANCY : null);
+    } catch (err) {
+      console.error("[spirit-desktop] setVibrancy failed", err);
+    }
+  }
+
+  window.setBackgroundColor(
+    electronRootBackgroundForBackdrop(nativeTranslucencyActive(translucencyEnabled), darkContent),
+  );
+
+  if (process.platform !== "win32") {
+    return;
+  }
+
+  syncWindowsImmersiveDarkMode(window, darkContent);
+
+  try {
+    // Transparent overlay: background and bottom border are painted by the page showing
+    // through, and the system only draws the three button glyphs.
+    window.setTitleBarOverlay({
+      height: TITLE_BAR_OVERLAY_HEIGHT,
+      color: "#00000000",
+      symbolColor: darkContent ? "#f5f5f5" : "#1f1f1f",
+    });
+  } catch {
+    // Ignore when the overlay is not enabled or the platform does not support it
+  }
+}
+
+async function syncBrowserWindowFrameFromRendererStorage(
+  window: BrowserWindow,
+  configFlags: DesktopConfigFlagsReader,
+): Promise<RendererAppearancePrefs | null> {
+  let prefs: RendererAppearancePrefs | null;
+  try {
+    prefs = (await window.webContents.executeJavaScript(
+      READ_RENDERER_APPEARANCE_PREFS_JS,
+    )) as RendererAppearancePrefs;
+  } catch (err) {
+    console.error("[spirit-desktop] readRendererAppearancePrefs failed", err);
+    return null;
+  }
+  if (!prefs) {
+    return null;
+  }
+  nativeTheme.themeSource = prefs.nativeTheme;
+  applyNativeWindowBackdrop(window, prefs.dark, configFlags);
+  return prefs;
+}
+
+export function showRendererCrashPage(
+  window: BrowserWindow,
+  details: CrashSceneDetails,
+  configFlags: DesktopConfigFlagsReader,
+): void {
+  if (window.isDestroyed() || window.webContents.isDestroyed()) {
+    return;
+  }
+  const logText = buildCrashLogText(details);
+  console.error(
+    `[spirit-desktop] renderer ${details.trigger} (reason=${details.reason}); showing crash page`,
+  );
+  const feedbackUrl = buildIssueFeedbackUrl({
+    trigger: details.trigger,
+    reason: details.reason,
+    exitCode: details.exitCode,
+    logText,
+    env: {
+      version: app.getVersion(),
+      electronVersion: process.versions.electron,
+      platform: process.platform,
+      arch: process.arch,
+      osRelease: os.release(),
+      packaged: app.isPackaged,
+    },
+  });
+  const url = crashPageDataUrl(
+    {
+      title: i18nHost.t("crashPage.title"),
+      description: i18nHost.t(
+        details.trigger === "renderer-error"
+          ? "crashPage.rendererErrorDescription"
+          : "crashPage.description",
+      ),
+      reportLabel: i18nHost.t("crashPage.reportOnGitHub"),
+      lang: i18nHost.language,
+    },
+    logText,
+    {
+      translucency: nativeTranslucencyActive(
+        isNativeTranslucencyEnabled(configFlags.readTranslucency()),
+      ),
+    },
+    { url: feedbackUrl },
+  );
+  // The crash page has no scripts, so the feedback link navigates in-window; intercept it
+  // and hand the issue URL to the external browser instead.
+  const interceptFeedbackNavigation = (event: Electron.Event, navUrl: string): void => {
+    if (navUrl !== feedbackUrl) {
+      return;
+    }
+    event.preventDefault();
+    void shell.openExternal(feedbackUrl).catch((err) => {
+      console.error("[spirit-desktop] failed to open crash feedback URL", err);
+    });
+  };
+  window.webContents.on("will-navigate", interceptFeedbackNavigation);
+  window.webContents.once("destroyed", () => {
+    window.webContents.removeListener("will-navigate", interceptFeedbackNavigation);
+  });
+  window.webContents.loadURL(url).catch((err) => {
+    window.webContents.removeListener("will-navigate", interceptFeedbackNavigation);
+    console.error("[spirit-desktop] failed to load crash page", err);
+  });
+}
+
+function registerRendererCrashPage(
+  window: BrowserWindow,
+  configFlags: DesktopConfigFlagsReader,
+): void {
+  let crashPageShown = false;
+  let forceCrashedForUnresponsive = false;
+  let unresponsiveTimer: NodeJS.Timeout | undefined;
+
+  window.webContents.on("render-process-gone", (_event, details) => {
+    recordCrashLog(
+      "main",
+      `render-process-gone reason=${details.reason} exitCode=${details.exitCode}`,
+    );
+    const unexpected =
+      details.reason !== "clean-exit" &&
+      (details.reason !== "killed" || forceCrashedForUnresponsive);
+    if (!unexpected || crashPageShown) {
+      return;
+    }
+    crashPageShown = true;
+    showRendererCrashPage(
+      window,
+      {
+        trigger: forceCrashedForUnresponsive ? "unresponsive" : "render-process-gone",
+        reason: forceCrashedForUnresponsive ? "unresponsive" : details.reason,
+        exitCode: details.exitCode,
+      },
+      configFlags,
+    );
+  });
+
+  window.webContents.on("unresponsive", () => {
+    recordCrashLog("main", "renderer became unresponsive");
+    if (crashPageShown || unresponsiveTimer) {
+      return;
+    }
+    unresponsiveTimer = setTimeout(() => {
+      unresponsiveTimer = undefined;
+      if (window.isDestroyed() || window.webContents.isDestroyed() || crashPageShown) {
+        return;
+      }
+      forceCrashedForUnresponsive = true;
+      try {
+        window.webContents.forcefullyCrashRenderer();
+      } catch (err) {
+        console.error("[spirit-desktop] forcefullyCrashRenderer failed", err);
+      }
+    }, RENDERER_UNRESPONSIVE_GRACE_MS);
+  });
+
+  window.webContents.on("responsive", () => {
+    if (unresponsiveTimer) {
+      clearTimeout(unresponsiveTimer);
+      unresponsiveTimer = undefined;
+    }
+  });
+
+  window.webContents.on("console-message", (event) => {
+    if (event.level !== "warning" && event.level !== "error") {
+      return;
+    }
+    const location = event.sourceId ? ` (${event.sourceId}:${event.lineNumber})` : "";
+    recordCrashLog("renderer", `${event.message}${location}`);
+  });
+
+  window.once("closed", () => {
+    if (unresponsiveTimer) {
+      clearTimeout(unresponsiveTimer);
+      unresponsiveTimer = undefined;
+    }
+  });
+}
+
+export interface MainWindowDeps {
+  electronDir: string;
+  devServerUrl: string | undefined;
+  rendererDistDir: () => string;
+  configFlags: DesktopConfigFlagsReader;
+  runtimeState: MainRuntimeState;
+  workspacePtyManager: WorkspacePtyManager;
+  extensionWebViewManager: ExtensionWebViewManager;
+}
+
+export async function createMainWindow(deps: MainWindowDeps): Promise<BrowserWindow> {
+  const translucencyOnDisk = isNativeTranslucencyEnabled(deps.configFlags.readTranslucency());
+  const initialDark = nativeTheme.shouldUseDarkColors;
+  const initialBg = electronRootBackgroundForBackdrop(
+    nativeTranslucencyActive(translucencyOnDisk),
+    initialDark,
+  );
+  const preloadPath = path.join(deps.electronDir, "preload.cjs");
+  if (!existsSync(preloadPath)) {
+    console.error(
+      "[spirit-desktop] preload missing (run build:electron to generate preload.cjs):",
+      preloadPath,
+    );
+  }
+
+  const windowIcon = resolveWindowIconPath(deps.electronDir);
+  const storedTrafficLightPosition =
+    process.platform === "darwin"
+      ? readTrafficLightPositionFromFile(trafficLightPositionCachePath())
+      : undefined;
+
+  const window = new BrowserWindow({
+    width: 1440,
+    height: 920,
+    // Phone-class minimum (the standard 360x640 handset viewport), so
+    // small-screen and phone-like layouts stay testable by resizing.
+    minWidth: 360,
+    minHeight: 640,
+    show: false,
+    ...(windowIcon ? { icon: windowIcon } : {}),
+    backgroundColor: initialBg,
+    // macOS: always attach the vibrancy layer at construction so runtime setVibrancy and
+    // transparent-background switching go through the same compositing path;
+    // when Blur is off, call setVibrancy(null) before load so the first frame is not blurred.
+    ...(process.platform === "darwin"
+      ? {
+          vibrancy: MACOS_WINDOW_VIBRANCY,
+          visualEffectState: "followWindow",
+          trafficLightPosition: storedTrafficLightPosition ?? { x: 16, y: 16 },
+        }
+      : {}),
+    titleBarStyle:
+      process.platform === "darwin"
+        ? "hiddenInset"
+        : process.platform === "win32"
+          ? "hidden"
+          : undefined,
+    titleBarOverlay:
+      process.platform === "win32"
+        ? {
+            height: TITLE_BAR_OVERLAY_HEIGHT,
+            color: "#00000000",
+            symbolColor: initialDark ? "#f5f5f5" : "#1f1f1f",
+          }
+        : undefined,
+    webPreferences: {
+      preload: preloadPath,
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      scrollBounce: true,
+      spellcheck: false,
+      webviewTag: true,
+    },
+  });
+
+  if (process.platform === "darwin" && !translucencyOnDisk) {
+    try {
+      window.setVibrancy(null);
+    } catch (err) {
+      console.error("[spirit-desktop] setVibrancy(null) during create failed", err);
+    }
+  }
+
+  if (deps.devServerUrl) {
+    await window.loadURL(deps.devServerUrl);
+  } else {
+    await window.loadFile(path.join(deps.rendererDistDir(), "index.html"));
+  }
+
+  // Native Chromium page zoom re-rasterizes canvas content (terminal WebGL, Monaco) at the
+  // zoomed resolution; applied before the window is revealed so no unzoomed frame shows.
+  const storedUiLayoutScale = readUiLayoutScaleFromFile(uiLayoutScaleCachePath());
+  if (storedUiLayoutScale !== 1) {
+    window.webContents.setZoomFactor(storedUiLayoutScale);
+  }
+
+  await syncBrowserWindowFrameFromRendererStorage(window, deps.configFlags);
+  flushPendingSpiritProtocolActions();
+
+  if (process.platform === "darwin") {
+    const broadcastWindowFullscreen = () => {
+      if (window.isDestroyed()) {
+        return;
+      }
+      window.webContents.send("desktop:window-fullscreen-changed", window.isFullScreen());
+    };
+    window.on("enter-full-screen", broadcastWindowFullscreen);
+    window.on("leave-full-screen", broadcastWindowFullscreen);
+    broadcastWindowFullscreen();
+  }
+
+  const webContents = window.webContents;
+  const webContentsId = webContents.id;
+  window.once("closed", () => {
+    deps.workspacePtyManager.disposeAllForWebContents(webContentsId);
+    deps.extensionWebViewManager.disposeAllForWebContents(webContents);
+  });
+  // After a renderer crash or main-frame re-navigation (reload / loading a new page), the old
+  // renderer-side PTY sessions and their 500ms polling timers are orphaned and must be
+  // reclaimed here; same-document navigation (SPA routing) does not trigger this.
+  window.webContents.on("render-process-gone", () => {
+    deps.workspacePtyManager.disposeAllForWebContents(webContentsId);
+    deps.extensionWebViewManager.disposeAllForWebContents(window.webContents);
+  });
+  registerRendererCrashPage(window, deps.configFlags);
+  window.webContents.on("did-finish-load", () => {
+    // A freshly loaded renderer bootstraps its own full snapshot; drop the delta baseline so
+    // the next push is a full snapshot and no delta is applied against bootstrapping state.
+    deps.runtimeState.lastLivePushByWebContents.delete(window.webContents);
+  });
+  window.webContents.on("will-attach-webview", (event, webPreferences, params) => {
+    if (!applyWebviewAttachPolicy(webPreferences, params)) {
+      event.preventDefault();
+      console.warn("[extensions] blocked a web view outside the extension web view policy", {
+        src: params.src,
+        partition: params.partition,
+      });
+    }
+  });
+  window.webContents.on("will-frame-navigate", (details) => {
+    if (shouldBlockExtensionTabNavigation(details.frame?.url ?? "", details.url)) {
+      details.preventDefault();
+      console.warn("[extensions] blocked extension tab navigation", {
+        from: details.frame?.url,
+        to: details.url,
+      });
+    }
+  });
+
+  window.webContents.on("did-start-navigation", (details) => {
+    if (details.isMainFrame && !details.isSameDocument) {
+      deps.workspacePtyManager.disposeAllForWebContents(webContentsId);
+      deps.extensionWebViewManager.disposeAllForWebContents(window.webContents);
+    }
+  });
+
+  registerDesktopNotifications(window);
+  registerDesktopAttention(window);
+  registerWindowPresence(window);
+
+  window.webContents.setWindowOpenHandler((details) => {
+    const url = typeof details.url === "string" ? details.url.trim() : "";
+    if (url && isHttpUrl(url) && !window.webContents.isDestroyed()) {
+      window.webContents.send("desktop:open-url", { url });
+    }
+    return { action: "deny" };
+  });
+
+  // Windows has no system menu and the top-bar MenubarShortcut does not bind accelerators;
+  // F11/F12 are bound by the main process (macOS fullscreen still goes through the system menu role).
+  const isDevChrome = Boolean(deps.devServerUrl) || !app.isPackaged;
+  window.webContents.on("before-input-event", (event, input) => {
+    if (input.type !== "keyDown") {
+      return;
+    }
+
+    if (process.platform === "win32" && input.key === "F11") {
+      event.preventDefault();
+      toggleBrowserWindowFullScreen(window.webContents);
+      return;
+    }
+
+    if (isDevChrome && input.key === "F12") {
+      event.preventDefault();
+      window.webContents.toggleDevTools();
+    }
+  });
+
+  return window;
+}

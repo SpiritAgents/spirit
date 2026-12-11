@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 
-import { diffLiveSnapshots } from "../../../desktop/src/lib/live-update.ts";
+import { diffLiveSnapshots } from "@spiritagent/api/live-update";
 import { applyConversationDelta } from "../../src/lib/live-update.ts";
 
 function message(id, content, extra = {}) {

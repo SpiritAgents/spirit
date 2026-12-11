@@ -8,7 +8,7 @@ import {
   injectExtensionPageRuntime,
   parseExtensionUiUrl,
   shouldBlockExtensionTabNavigation,
-} from "../../electron/extension-ui-protocol.ts";
+} from "@spiritagent/extensions/ui-protocol";
 
 test("tab protocol resolves encoded identities and packaged assets", () => {
   assert.deepEqual(

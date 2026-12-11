@@ -7,8 +7,8 @@ import {
   parseEditCommandState,
   type EditCommand,
   type EditCommandState,
-} from "../src/lib/edit-command-state.js";
-import i18nHost from "../src/lib/i18n-host.js";
+} from "@spiritagent/api/desktop-bridge";
+import i18nHost from "@spiritagent/i18n/host";
 import { setStartDictationMenuEnabled } from "./macos-appkit.js";
 import { PRODUCT_DISPLAY_NAME } from "./product-display-name.js";
 

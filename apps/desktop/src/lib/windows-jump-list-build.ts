@@ -1,4 +1,4 @@
-import type { SessionListItem } from "../types.js";
+import type { SessionListItem } from "@spiritagent/api/types";
 import {
   buildJumpListNewSessionLaunchArgs,
   buildJumpListSessionLaunchArgs,
