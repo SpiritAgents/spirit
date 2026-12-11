@@ -5,7 +5,7 @@ import { afterEach, describe, it } from "vitest";
 
 import type { ProviderInstanceContext, ProviderStreamEvent } from "@spiritagent/provider";
 
-import { activate, KIMI_CODE_PROVIDER_ID } from "./extension.js";
+import { activate, KIMI_CODE_PROVIDER_ID, parseKimiCodeCatalogPayload } from "./extension.js";
 import {
   createKimiCodeSearchMcpServer,
   executeKimiCodeWebSearch,
@@ -234,5 +234,53 @@ describe("kimi-code provider extension", () => {
         },
       ],
     });
+  });
+
+  it("relies strictly on dynamic catalog metadata without global model knowledge fallback", async () => {
+    const profiles = parseKimiCodeCatalogPayload({
+      object: "list",
+      data: [
+        {
+          id: "kimi-k3.1-pro",
+          display_name: "Dynamic K3.1",
+          modalities: { input: ["text", "image", "video"] },
+          limit: { context: 524288 },
+          reasoning: { type: "only" },
+        },
+        {
+          id: "kimi-k2.5",
+          display_name: "Dynamic K2.5",
+          modalities: { input: ["text"] },
+          limit: { context: 262144 },
+          reasoning: {
+            type: "only",
+            effort: { valid: ["low", "high"], default: "low" },
+          },
+        },
+      ],
+    });
+
+    assert.deepEqual(profiles, [
+      {
+        name: "kimi-k3.1-pro",
+        displayName: "Dynamic K3.1",
+        capabilities: ["languageModel", "image", "video"],
+        contextLength: 524288,
+        thinking: { always: true },
+      },
+      {
+        name: "kimi-k2.5",
+        displayName: "Dynamic K2.5",
+        capabilities: ["languageModel"],
+        contextLength: 262144,
+        thinking: { always: true },
+        effort: { values: ["low", "high"], default: "low" },
+      },
+    ]);
+
+    const instance = await activate().providers[KIMI_CODE_PROVIDER_ID].createInstance(
+      createTestContext({ site: "intl" }),
+    );
+    assert.equal(instance.describeModel, undefined);
   });
 });

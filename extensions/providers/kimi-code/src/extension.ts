@@ -11,7 +11,6 @@ import {
   type ProviderInstance,
   type ProviderInstanceContext,
 } from "@spiritagent/provider";
-import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
 import { createChatCompletionsPreset } from "@spiritagent/provider/presets/chat-completions";
 
 import { resolveKimiCodeBaseUrl } from "./endpoints.js";
@@ -108,16 +107,10 @@ export function parseKimiCodeCatalogPayload(payload: unknown): ModelProfile[] {
       }
     }
 
-    const known = describeModelFromKnowledge(id, capabilities);
-    const mergedCapabilities = known
-      ? [...new Set<ModelCapability>([...known.capabilities, ...capabilities])]
-      : capabilities;
-
     const profile: ModelProfile = {
-      ...(known ?? { name: id, capabilities: mergedCapabilities }),
       name: id,
       ...(displayName ? { displayName } : {}),
-      capabilities: mergedCapabilities,
+      capabilities,
       ...(contextLength !== undefined ? { contextLength } : {}),
       ...(reasoningType === "only" ? { thinking: { always: true } } : {}),
       ...(effort ? { effort } : {}),
@@ -244,9 +237,6 @@ function createKimiCodeInstance(ctx: ProviderInstanceContext): ProviderInstance 
         const payload = await fetchModelsPayload(signal);
         return parseKimiCodeCatalogPayload(payload);
       },
-    },
-    describeModel(name: string) {
-      return describeModelFromKnowledge(name);
     },
     async testConnection(signal: AbortSignal): Promise<void> {
       await fetchModelsPayload(signal);
