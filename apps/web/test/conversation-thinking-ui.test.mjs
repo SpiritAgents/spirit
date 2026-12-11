@@ -4,7 +4,7 @@ import { test } from "vitest";
 import {
   hasAssistantToolLaterInTurn,
   shouldShowAssistantThinkingCollapsible,
-} from "../../../packages/sessions/dist/lib/conversation-thinking-ui.js";
+} from "../src/lib/conversation-thinking-ui.ts";
 
 test("shouldShowAssistantThinkingCollapsible hides finalized Thought when live Thinking is adjacent", () => {
   const messages = [
@@ -255,7 +255,7 @@ test("shouldShowAssistantThinkingCollapsible keeps substantive thinking when too
       role: "assistant",
       content: "Let me read the referenced docs.",
       pending: false,
-      aux: { thinking: "I will read copilot-instructions and boundary docs in parallel." },
+      aux: { thinking: "I will read project-instructions and boundary docs in parallel." },
     },
     {
       id: 3,
@@ -283,7 +283,7 @@ test("shouldShowAssistantThinkingCollapsible keeps substantive standalone thinki
       role: "assistant",
       content: "",
       pending: false,
-      aux: { thinking: "I will search Microsoft docs for Azure Functions." },
+      aux: { thinking: "I will search platform docs for serverless functions." },
     },
     {
       id: 3,

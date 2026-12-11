@@ -7,7 +7,6 @@
       "@/*": ["./src/*"]
     },
     "jsx": "react-jsx",
-    "rootDir": "src",
     "outDir": "dist",
     "noUncheckedIndexedAccess": false,
     "exactOptionalPropertyTypes": false,
@@ -15,5 +14,5 @@
     "resolveJsonModule": true,
     "tsBuildInfoFile": "./.tsbuildinfo"
   },
-  "include": ["src/**/*.ts", "src/**/*.d.ts"]
+  "include": ["src/**/*.ts", "src/**/*.d.ts", "test/**/*.ts"]
 }
