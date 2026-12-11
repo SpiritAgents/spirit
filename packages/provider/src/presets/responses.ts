@@ -19,6 +19,11 @@ export interface ResponsesPresetOptions {
   apiKey?: string | (() => Promise<string | undefined>);
   headers?: Record<string, string>;
   fetch?: typeof globalThis.fetch;
+  /** Optional per-request fetch wrapper shared across `chat.streamTurn` and `jsonSchema.generate`. */
+  buildFetch?: (
+    request: ProviderTurnRequest,
+    baseFetch: typeof globalThis.fetch,
+  ) => typeof globalThis.fetch;
   /** Enables incremental `previous_response_id` continuation strictly within the same instance and model. */
   storedState?: boolean;
   /** Optional reasoning summary level (`auto` | `concise` | `detailed`). */
@@ -186,18 +191,25 @@ export function createResponsesPreset(
 } {
   const effectiveFetch = options.fetch ?? ctx.fetch;
 
-  const resolveModel = async (modelName: string): Promise<LanguageModel> => {
+  const resolveModel = async (request: ProviderTurnRequest): Promise<LanguageModel> => {
     const apiKey = await resolveApiKey(options.apiKey);
+    const requestFetch = options.buildFetch
+      ? options.buildFetch(request, effectiveFetch)
+      : effectiveFetch;
     if (options.createModel) {
-      return options.createModel({ modelName, apiKey, fetch: effectiveFetch });
+      return options.createModel({
+        modelName: request.model.name,
+        apiKey,
+        fetch: requestFetch,
+      });
     }
     const client = createOpenAI({
       ...(options.baseUrl ? { baseURL: options.baseUrl } : {}),
       ...(apiKey !== undefined ? { apiKey } : {}),
       ...(options.headers ? { headers: options.headers } : {}),
-      fetch: effectiveFetch,
+      fetch: requestFetch,
     });
-    return client.responses(modelName);
+    return client.responses(request.model.name);
   };
 
   const resolveProviderOptions = (
@@ -269,7 +281,7 @@ export function createResponsesPreset(
 
   const chat: ProviderChatCapability = {
     async *streamTurn(request) {
-      const model = await resolveModel(request.model.name);
+      const model = await resolveModel(request);
       const headers = {
         ...options.headers,
         ...options.buildHeaders?.(request),
@@ -323,12 +335,13 @@ export function createResponsesPreset(
 
   const jsonSchema: ProviderJsonSchemaCapability = {
     async generate(request) {
-      const model = await resolveModel(request.model.name);
+      const turnRequest = jsonSchemaRequestAsTurnRequest(request);
+      const model = await resolveModel(turnRequest);
       const headers = {
         ...options.headers,
         ...options.buildHeaders?.(request),
       };
-      const providerOptions = resolveProviderOptions(jsonSchemaRequestAsTurnRequest(request), {
+      const providerOptions = resolveProviderOptions(turnRequest, {
         allowStoredState: false,
       });
       return generateAiSdkJsonSchema({

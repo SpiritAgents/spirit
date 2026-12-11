@@ -35,7 +35,14 @@ test("validateExtensionProviderConfigShell accepts unknown extensionId, opaque c
               outputLimit: 8_192,
               effort: { values: ["low", "high"], default: "low" },
               thinking: { switchable: true, defaultState: "on", blockedEfforts: ["low"] },
-              serviceTiers: [{ id: "fast", maxInputTokens: 64_000 }],
+              serviceTiers: [
+                {
+                  id: "fast",
+                  displayName: "Fast",
+                  description: "2x speed, increased usage",
+                  maxInputTokens: 64_000,
+                },
+              ],
               modes: ["standard", "pro"],
               applyPatch: true,
             },
@@ -224,4 +231,27 @@ test("validateExtensionProviderConfigShell validates model profile pricing overr
       }),
     SpiritConfigSchemaError,
   );
+
+  // Non-string serviceTier displayName / description rejected
+  for (const invalidTier of [
+    { id: "priority", displayName: 123 },
+    { id: "priority", description: true },
+  ]) {
+    assert.throws(
+      () =>
+        validateExtensionProviderConfigShell({
+          schemaVersion: 1,
+          providers: [
+            {
+              id: "demo",
+              extensionId: "built-in/demo",
+              provider: "demo",
+              config: {},
+              models: [{ name: "m1", profile: { serviceTiers: [invalidTier] } }],
+            },
+          ],
+        }),
+      SpiritConfigSchemaError,
+    );
+  }
 });
