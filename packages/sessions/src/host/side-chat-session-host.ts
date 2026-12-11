@@ -1,11 +1,11 @@
-import i18n from "../lib/i18n-host.js";
+import i18n from "@spiritagent/i18n/host";
 import type {
   BeginSideChatPaneSessionRequest,
   BeginSideChatPaneSessionResponse,
   DesktopSnapshot,
   ForkSessionIntoSideChatRequest,
-} from "../types.js";
-import type { DesktopHostRuntime } from "./runtime.js";
+} from "@spiritagent/api/types";
+import type { RemoteDesktopRuntime } from "./remote-runtime.js";
 import type { SessionBundle } from "./session-bundle.js";
 import { resolveForkAnchorIndex, truncateMessagesThroughIndex } from "./fork-session.js";
 import { importForkedSession, sourceArchiveForFork } from "./fork-session-host.js";
@@ -14,8 +14,8 @@ import { deleteSideChatSession, releaseSessionBundle } from "./session-release.j
 import type { SessionSplitHostContext } from "./session-split.js";
 
 export interface SideChatSessionHostContext extends SessionSplitHostContext {
-  requireRuntime(): DesktopHostRuntime;
-  currentRuntime(): DesktopHostRuntime | undefined;
+  requireRuntime(): RemoteDesktopRuntime;
+  currentRuntime(): RemoteDesktopRuntime | undefined;
   isBundleConversationBusy(bundle: SessionBundle): boolean;
   isBundleReadOnly(bundle: SessionBundle): boolean;
 }

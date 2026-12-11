@@ -1,4 +1,4 @@
-import type { ConversationMessageSnapshot, PendingAssistantAux } from "../types.js";
+import type { ConversationMessageSnapshot, PendingAssistantAux } from "@spiritagent/api/types";
 import { buildVisibleMessageSnapshots } from "./message-snapshots.js";
 
 export interface BuildConversationMessagesInput {

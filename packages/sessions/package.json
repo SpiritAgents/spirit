@@ -12,16 +12,328 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
-    "./*": {
-      "types": "./dist/*.d.ts",
-      "default": "./dist/*.js"
+    "./background-task-path": {
+      "types": "./dist/background-task-path.d.ts",
+      "default": "./dist/background-task-path.js"
+    },
+    "./session-id": {
+      "types": "./dist/session-id.d.ts",
+      "default": "./dist/session-id.js"
+    },
+    "./store/background-task-store": {
+      "types": "./dist/store/background-task-store.d.ts",
+      "default": "./dist/store/background-task-store.js"
+    },
+    "./store/runtime-session-lease": {
+      "types": "./dist/store/runtime-session-lease.d.ts",
+      "default": "./dist/store/runtime-session-lease.js"
+    },
+    "./store/runtime-session-store": {
+      "types": "./dist/store/runtime-session-store.d.ts",
+      "default": "./dist/store/runtime-session-store.js"
+    },
+    "./store/session-store": {
+      "types": "./dist/store/session-store.d.ts",
+      "default": "./dist/store/session-store.js"
+    },
+    "./store/todo-store": {
+      "types": "./dist/store/todo-store.d.ts",
+      "default": "./dist/store/todo-store.js"
+    },
+    "./host/active-model-sync": {
+      "types": "./dist/host/active-model-sync.d.ts",
+      "default": "./dist/host/active-model-sync.js"
+    },
+    "./host/chat-schema": {
+      "types": "./dist/host/chat-schema.d.ts",
+      "default": "./dist/host/chat-schema.js"
+    },
+    "./host/conversation-continuation": {
+      "types": "./dist/host/conversation-continuation.d.ts",
+      "default": "./dist/host/conversation-continuation.js"
+    },
+    "./host/conversation-snapshot": {
+      "types": "./dist/host/conversation-snapshot.d.ts",
+      "default": "./dist/host/conversation-snapshot.js"
+    },
+    "./host/daemon-sessions": {
+      "types": "./dist/host/daemon-sessions.d.ts",
+      "default": "./dist/host/daemon-sessions.js"
+    },
+    "./host/delete-file-line-delta": {
+      "types": "./dist/host/delete-file-line-delta.d.ts",
+      "default": "./dist/host/delete-file-line-delta.js"
+    },
+    "./host/desktop-ui-markdown-prompt": {
+      "types": "./dist/host/desktop-ui-markdown-prompt.d.ts",
+      "default": "./dist/host/desktop-ui-markdown-prompt.js"
+    },
+    "./host/direct-media-turn": {
+      "types": "./dist/host/direct-media-turn.d.ts",
+      "default": "./dist/host/direct-media-turn.js"
+    },
+    "./host/extension-host-adapter": {
+      "types": "./dist/host/extension-host-adapter.d.ts",
+      "default": "./dist/host/extension-host-adapter.js"
+    },
+    "./host/extension-host-bridge-client": {
+      "types": "./dist/host/extension-host-bridge-client.d.ts",
+      "default": "./dist/host/extension-host-bridge-client.js"
+    },
+    "./host/extension-warmup": {
+      "types": "./dist/host/extension-warmup.d.ts",
+      "default": "./dist/host/extension-warmup.js"
+    },
+    "./host/extension-web-view-contracts": {
+      "types": "./dist/host/extension-web-view-contracts.d.ts",
+      "default": "./dist/host/extension-web-view-contracts.js"
+    },
+    "./host/extensions": {
+      "types": "./dist/host/extensions.d.ts",
+      "default": "./dist/host/extensions.js"
+    },
+    "./host/fork-session": {
+      "types": "./dist/host/fork-session.d.ts",
+      "default": "./dist/host/fork-session.js"
+    },
+    "./host/fork-session-host": {
+      "types": "./dist/host/fork-session-host.d.ts",
+      "default": "./dist/host/fork-session-host.js"
+    },
+    "./host/hooks": {
+      "types": "./dist/host/hooks.d.ts",
+      "default": "./dist/host/hooks.js"
+    },
+    "./host/host-extension-commands": {
+      "types": "./dist/host/host-extension-commands.d.ts",
+      "default": "./dist/host/host-extension-commands.js"
+    },
+    "./host/host-git-chip-commands": {
+      "types": "./dist/host/host-git-chip-commands.d.ts",
+      "default": "./dist/host/host-git-chip-commands.js"
+    },
+    "./host/host-model-commands": {
+      "types": "./dist/host/host-model-commands.d.ts",
+      "default": "./dist/host/host-model-commands.js"
+    },
+    "./host/host-pane-model": {
+      "types": "./dist/host/host-pane-model.d.ts",
+      "default": "./dist/host/host-pane-model.js"
+    },
+    "./host/host-pane-session-scope": {
+      "types": "./dist/host/host-pane-session-scope.d.ts",
+      "default": "./dist/host/host-pane-session-scope.js"
+    },
+    "./host/host-pane-workspace": {
+      "types": "./dist/host/host-pane-workspace.d.ts",
+      "default": "./dist/host/host-pane-workspace.js"
+    },
+    "./host/host-tasks-commands": {
+      "types": "./dist/host/host-tasks-commands.d.ts",
+      "default": "./dist/host/host-tasks-commands.js"
+    },
+    "./host/host-workspace-git-commands": {
+      "types": "./dist/host/host-workspace-git-commands.d.ts",
+      "default": "./dist/host/host-workspace-git-commands.js"
+    },
+    "./host/hydrate-session-reference-wires": {
+      "types": "./dist/host/hydrate-session-reference-wires.d.ts",
+      "default": "./dist/host/hydrate-session-reference-wires.js"
+    },
+    "./host/live-snapshot-sync": {
+      "types": "./dist/host/live-snapshot-sync.d.ts",
+      "default": "./dist/host/live-snapshot-sync.js"
+    },
+    "./host/mcp-trust-prompt": {
+      "types": "./dist/host/mcp-trust-prompt.d.ts",
+      "default": "./dist/host/mcp-trust-prompt.js"
+    },
+    "./host/message-ordering": {
+      "types": "./dist/host/message-ordering.d.ts",
+      "default": "./dist/host/message-ordering.js"
+    },
+    "./host/message-queue": {
+      "types": "./dist/host/message-queue.d.ts",
+      "default": "./dist/host/message-queue.js"
+    },
+    "./host/message-timeline": {
+      "types": "./dist/host/message-timeline.d.ts",
+      "default": "./dist/host/message-timeline.js"
+    },
+    "./host/model-config-access": {
+      "types": "./dist/host/model-config-access.d.ts",
+      "default": "./dist/host/model-config-access.js"
+    },
+    "./host/pane-snapshot": {
+      "types": "./dist/host/pane-snapshot.d.ts",
+      "default": "./dist/host/pane-snapshot.js"
+    },
+    "./host/remote-control-client": {
+      "types": "./dist/host/remote-control-client.d.ts",
+      "default": "./dist/host/remote-control-client.js"
+    },
+    "./host/remote-runtime": {
+      "types": "./dist/host/remote-runtime.d.ts",
+      "default": "./dist/host/remote-runtime.js"
+    },
+    "./host/runtime": {
+      "types": "./dist/host/runtime.d.ts",
+      "default": "./dist/host/runtime.js"
+    },
+    "./host/runtime-event-orchestrator": {
+      "types": "./dist/host/runtime-event-orchestrator.d.ts",
+      "default": "./dist/host/runtime-event-orchestrator.js"
+    },
+    "./host/secondary-language-model": {
+      "types": "./dist/host/secondary-language-model.d.ts",
+      "default": "./dist/host/secondary-language-model.js"
+    },
+    "./host/server-connector": {
+      "types": "./dist/host/server-connector.d.ts",
+      "default": "./dist/host/server-connector.js"
+    },
+    "./host/service-mcp": {
+      "types": "./dist/host/service-mcp.d.ts",
+      "default": "./dist/host/service-mcp.js"
+    },
+    "./host/service-utils": {
+      "types": "./dist/host/service-utils.d.ts",
+      "default": "./dist/host/service-utils.js"
+    },
+    "./host/session-activation": {
+      "types": "./dist/host/session-activation.d.ts",
+      "default": "./dist/host/session-activation.js"
+    },
+    "./host/session-bundle": {
+      "types": "./dist/host/session-bundle.d.ts",
+      "default": "./dist/host/session-bundle.js"
+    },
+    "./host/session-delete": {
+      "types": "./dist/host/session-delete.d.ts",
+      "default": "./dist/host/session-delete.js"
+    },
+    "./host/session-persistence": {
+      "types": "./dist/host/session-persistence.d.ts",
+      "default": "./dist/host/session-persistence.js"
+    },
+    "./host/session-pin": {
+      "types": "./dist/host/session-pin.d.ts",
+      "default": "./dist/host/session-pin.js"
+    },
+    "./host/session-pump": {
+      "types": "./dist/host/session-pump.d.ts",
+      "default": "./dist/host/session-pump.js"
+    },
+    "./host/session-registry": {
+      "types": "./dist/host/session-registry.d.ts",
+      "default": "./dist/host/session-registry.js"
+    },
+    "./host/session-release": {
+      "types": "./dist/host/session-release.d.ts",
+      "default": "./dist/host/session-release.js"
+    },
+    "./host/session-rename": {
+      "types": "./dist/host/session-rename.d.ts",
+      "default": "./dist/host/session-rename.js"
+    },
+    "./host/session-split": {
+      "types": "./dist/host/session-split.d.ts",
+      "default": "./dist/host/session-split.js"
+    },
+    "./host/session-todos-host": {
+      "types": "./dist/host/session-todos-host.d.ts",
+      "default": "./dist/host/session-todos-host.js"
+    },
+    "./host/session-turn-orchestrator": {
+      "types": "./dist/host/session-turn-orchestrator.d.ts",
+      "default": "./dist/host/session-turn-orchestrator.js"
+    },
+    "./host/sessions": {
+      "types": "./dist/host/sessions.d.ts",
+      "default": "./dist/host/sessions.js"
+    },
+    "./host/side-chat-session-host": {
+      "types": "./dist/host/side-chat-session-host.d.ts",
+      "default": "./dist/host/side-chat-session-host.js"
+    },
+    "./host/skills": {
+      "types": "./dist/host/skills.d.ts",
+      "default": "./dist/host/skills.js"
+    },
+    "./host/snapshot-mappers": {
+      "types": "./dist/host/snapshot-mappers.d.ts",
+      "default": "./dist/host/snapshot-mappers.js"
+    },
+    "./host/storage": {
+      "types": "./dist/host/storage.d.ts",
+      "default": "./dist/host/storage.js"
+    },
+    "./host/subagent-viewer": {
+      "types": "./dist/host/subagent-viewer.d.ts",
+      "default": "./dist/host/subagent-viewer.js"
+    },
+    "./host/tasks-trust-prompt": {
+      "types": "./dist/host/tasks-trust-prompt.d.ts",
+      "default": "./dist/host/tasks-trust-prompt.js"
+    },
+    "./host/tasks-watcher": {
+      "types": "./dist/host/tasks-watcher.d.ts",
+      "default": "./dist/host/tasks-watcher.js"
+    },
+    "./host/timeline-projection": {
+      "types": "./dist/host/timeline-projection.d.ts",
+      "default": "./dist/host/timeline-projection.js"
+    },
+    "./host/tool-executor": {
+      "types": "./dist/host/tool-executor.d.ts",
+      "default": "./dist/host/tool-executor.js"
+    },
+    "./host/tool-file-change": {
+      "types": "./dist/host/tool-file-change.d.ts",
+      "default": "./dist/host/tool-file-change.js"
+    },
+    "./host/tool-output-excerpt": {
+      "types": "./dist/host/tool-output-excerpt.d.ts",
+      "default": "./dist/host/tool-output-excerpt.js"
+    },
+    "./host/turn-final-reply": {
+      "types": "./dist/host/turn-final-reply.d.ts",
+      "default": "./dist/host/turn-final-reply.js"
+    },
+    "./host/web-host-state": {
+      "types": "./dist/host/web-host-state.d.ts",
+      "default": "./dist/host/web-host-state.js"
+    },
+    "./host/workspace-root-sync": {
+      "types": "./dist/host/workspace-root-sync.d.ts",
+      "default": "./dist/host/workspace-root-sync.js"
+    },
+    "./host/workspace-tool-tabs-store": {
+      "types": "./dist/host/workspace-tool-tabs-store.d.ts",
+      "default": "./dist/host/workspace-tool-tabs-store.js"
+    },
+    "./host/worktree-bootstrap-orchestrator": {
+      "types": "./dist/host/worktree-bootstrap-orchestrator.d.ts",
+      "default": "./dist/host/worktree-bootstrap-orchestrator.js"
+    },
+    "./lib/context-usage": {
+      "types": "./dist/lib/context-usage.d.ts",
+      "default": "./dist/lib/context-usage.js"
+    },
+    "./lib/pane-pending-turn-routing": {
+      "types": "./dist/lib/pane-pending-turn-routing.d.ts",
+      "default": "./dist/lib/pane-pending-turn-routing.js"
+    },
+    "./lib/workspace-content-invalidation": {
+      "types": "./dist/lib/workspace-content-invalidation.d.ts",
+      "default": "./dist/lib/workspace-content-invalidation.js"
     },
     "./package.json": "./package.json"
   },
   "scripts": {
     "build": "node ../../scripts/clean-package-dist.mjs && tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run --passWithNoTests"
+    "test": "vitest run"
   },
   "dependencies": {
     "@spiritagent/agent-core": "workspace:*",
@@ -33,7 +345,6 @@
     "@spiritagent/extensions": "workspace:*",
     "@spiritagent/hooks": "workspace:*",
     "@spiritagent/i18n": "workspace:*",
-    "@spiritagent/icons": "workspace:*",
     "@spiritagent/instructions": "workspace:*",
     "@spiritagent/lsp": "workspace:*",
     "@spiritagent/mcp": "workspace:*",
@@ -44,10 +355,7 @@
     "@spiritagent/remote-control": "workspace:*",
     "@spiritagent/tasks": "workspace:*",
     "@spiritagent/tools": "workspace:*",
-    "@spiritagent/ui": "workspace:*",
-    "@spiritagent/workspace": "workspace:*",
-    "remark-parse": "11.0.0",
-    "unified": "11.0.5"
+    "@spiritagent/workspace": "workspace:*"
   },
   "devDependencies": {
     "@spiritagent/agent-core": "workspace:*",
@@ -59,7 +367,6 @@
     "@spiritagent/extensions": "workspace:*",
     "@spiritagent/hooks": "workspace:*",
     "@spiritagent/i18n": "workspace:*",
-    "@spiritagent/icons": "workspace:*",
     "@spiritagent/instructions": "workspace:*",
     "@spiritagent/lsp": "workspace:*",
     "@spiritagent/mcp": "workspace:*",
@@ -69,7 +376,6 @@
     "@spiritagent/remote-control": "workspace:*",
     "@spiritagent/tasks": "workspace:*",
     "@spiritagent/tools": "workspace:*",
-    "@spiritagent/ui": "workspace:*",
     "@spiritagent/workspace": "workspace:*",
     "@types/node": "26.6.6",
     "typescript": "7.0.2",

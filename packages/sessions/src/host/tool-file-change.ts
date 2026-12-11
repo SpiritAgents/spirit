@@ -2,8 +2,7 @@ import path from "node:path";
 
 import type { HostRecordedFileChange } from "@spiritagent/workspace";
 
-import { resolveDesktopAgentMode } from "@spiritagent/ui/composer/agent-mode";
-import type { DesktopGitSnapshot, PlanSnapshot } from "../types.js";
+import type { DesktopGitSnapshot, PlanSnapshot } from "@spiritagent/api/types";
 import type { SessionBundle } from "./session-bundle.js";
 import {
   loadHostMetadata,
@@ -49,7 +48,7 @@ export async function applyToolFileChange(
     if (bundle.activePlanPath && sameFsPath(change.resolvedPath, bundle.activePlanPath)) {
       state.metadata = await loadHostMetadata(
         state.workspaceRoot,
-        resolveDesktopAgentMode(state.config),
+        state.config.agentMode ?? "agent",
         {
           activePlanPath: bundle.activePlanPath,
           workspaceBinding: state.workspaceBinding,

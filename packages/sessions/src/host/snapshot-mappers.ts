@@ -2,16 +2,16 @@ import type {
   PendingAssistantAux,
   PendingMcpResource,
   PendingToolApprovalSnapshot,
-} from "../types.js";
+} from "@spiritagent/api/types";
 import type { PermissionMemoryTarget, ToolApprovalPrompt } from "@spiritagent/agent-core";
 import type { ApprovalLevel } from "@spiritagent/api/approval-level";
-import type { DesktopToolRequest } from "./contracts.js";
+import type { DesktopToolRequest } from "@spiritagent/api/commands";
 import {
   fileContentPreviewForApprovalRequest,
   fileDiffPreviewsForApprovalRequest,
 } from "../lib/approval-file-previews.js";
 import { buildApprovalPromptView } from "../lib/approval-prompt.js";
-import i18n from "../lib/i18n-host.js";
+import i18n from "@spiritagent/i18n/host";
 import { reasonForShellTool } from "./message-ordering.js";
 
 export function mapPendingMcpResources(

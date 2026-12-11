@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 
 import type { TimelineTurnsUpdate } from "@spiritagent/api/stored-sessions";
 
-import type { ConversationMessageSnapshot } from "../types.js";
+import type { ConversationMessageSnapshot } from "@spiritagent/api/types";
 import {
   normalizeTimelineSnapshotForPersistence,
   type PersistedDesktopTimelineTurnSnapshot,

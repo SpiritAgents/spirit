@@ -9,7 +9,7 @@ import {
   readHostTextFile,
   statHostTextFile,
   writeHostTextFile,
-} from "../../../../packages/sessions/dist/host/host-text-file.js";
+} from "../../../../packages/workspace/dist/host-text-file.js";
 import { createDesktopHttpRequestHandler } from "../../../../packages/http/dist/http-host.js";
 
 test("readHostTextFile reads and writes files inside an allowed workspace root", async () => {

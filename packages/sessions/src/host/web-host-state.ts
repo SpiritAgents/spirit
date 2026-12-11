@@ -1,4 +1,7 @@
-import type { DesktopWebHostPolicySnapshot, DesktopWebHostStatusSnapshot } from "../types.js";
+import type {
+  DesktopWebHostPolicySnapshot,
+  DesktopWebHostStatusSnapshot,
+} from "@spiritagent/api/types";
 import { DEFAULT_DESKTOP_WEB_HOST, DEFAULT_DESKTOP_WEB_PORT } from "./storage.js";
 import { isRemoteControlDeviceOnline } from "@spiritagent/remote-control";
 

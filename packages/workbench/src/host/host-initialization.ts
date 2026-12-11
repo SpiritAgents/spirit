@@ -1,6 +1,5 @@
 import path from "node:path";
 
-import { resolveDesktopAgentMode } from "@spiritagent/ui/composer/agent-mode";
 import type { PlanSnapshot } from "@spiritagent/api/types";
 import {
   discoverWorkspaceRoot,
@@ -15,7 +14,7 @@ import {
   type DesktopWorkspaceBinding,
   type HostMetadataSummary,
 } from "@spiritagent/sessions/host/storage";
-import { applyGitRevision, readWorkspaceGitSnapshot } from "@spiritagent/sessions/host/git";
+import { applyGitRevision, readWorkspaceGitSnapshot } from "@spiritagent/workspace/git";
 import type { SessionRegistry } from "@spiritagent/sessions/host/session-registry";
 import type { DesktopToolExecutor } from "@spiritagent/sessions/host/tool-executor";
 import type {
@@ -190,7 +189,7 @@ export async function ensureInitializedCommand(
   // churned the install tree (pump ticks ensure every 25ms while busy).
   await ctx.seedBuiltInExtensions();
 
-  const metadata = await loadHostMetadata(workspaceRoot, resolveDesktopAgentMode(config), {
+  const metadata = await loadHostMetadata(workspaceRoot, config.agentMode ?? "agent", {
     workspaceBinding,
   });
   const plan = await ctx.loadDesktopPlanSnapshot(

@@ -3,7 +3,7 @@ import { setImmediate as waitForImmediate } from "node:timers/promises";
 import type { RuntimeEvent, RuntimeTurnResult } from "@spiritagent/agent-core";
 
 import type { ConversationMessageSnapshot } from "@spiritagent/api/types";
-import type { DesktopToolRequest } from "@spiritagent/sessions/host/contracts";
+import type { DesktopToolRequest } from "@spiritagent/api/commands";
 import {
   DesktopMessageTimeline,
   type DesktopTimelineSegmentKind,
@@ -13,7 +13,7 @@ import {
   applyDrainedRuntimeEvents,
   DesktopRuntimeEventOrchestrator,
 } from "@spiritagent/sessions/host/runtime-event-orchestrator";
-import type { DesktopHostRuntime } from "@spiritagent/sessions/host/runtime";
+import type { RemoteDesktopRuntime } from "@spiritagent/sessions/host/remote-runtime";
 import {
   buildArchiveAssistantAuxFromConversation,
   buildArchiveMessagesFromConversation,
@@ -31,7 +31,7 @@ export class AutomationConversationProjection {
   private deferredRuntimeHostEvents: RuntimeEvent<DesktopToolRequest>[] = [];
   private responsesBuiltInPreviewSeenCallIds = new Set<string>();
   private nextTimelineAssistantSegmentKind: DesktopTimelineSegmentKind = "initial";
-  private runtime: DesktopHostRuntime | undefined;
+  private runtime: RemoteDesktopRuntime | undefined;
 
   private constructor(messages: ConversationMessageSnapshot[]) {
     this.messageIdCounter = nextMessageIdFromMessages(messages);
@@ -56,7 +56,7 @@ export class AutomationConversationProjection {
     return new AutomationConversationProjection([]);
   }
 
-  bindRuntime(runtime: DesktopHostRuntime): void {
+  bindRuntime(runtime: RemoteDesktopRuntime): void {
     this.runtime = runtime;
   }
 
@@ -111,7 +111,7 @@ export class AutomationConversationProjection {
 }
 
 export async function runAutomationStreamingTurn(
-  runtime: DesktopHostRuntime,
+  runtime: RemoteDesktopRuntime,
   projection: AutomationConversationProjection,
   startTurn: () => Promise<void>,
 ): Promise<RuntimeTurnResult<unknown, DesktopToolRequest>> {

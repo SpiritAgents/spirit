@@ -10,7 +10,7 @@ import type {
   PendingAssistantAux,
   SubagentViewerSnapshot,
   ToolBlockSnapshot,
-} from "../types.js";
+} from "@spiritagent/api/types";
 import {
   applyToolCallSummaryCopy,
   toolCallSummaryForPhase,

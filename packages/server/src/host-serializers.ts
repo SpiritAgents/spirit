@@ -3,14 +3,12 @@ import {
   localizeExtensionText,
   summarizeDeclaredExtensionContributionPoints,
   type HostInstalledExtension,
-  type HostMarketplaceCatalogItem,
   type MarketplaceCatalogItem,
   type MarketplaceSourceRecord,
 } from "@spiritagent/extensions";
 
 /**
- * Serializers mirroring the legacy host-bridge shapes — CLI/Desktop clients
- * already deserialize these exact field layouts.
+ * Daemon RPC serializers for installed extensions and marketplace catalog items.
  */
 
 interface ExtensionManifestLike {
@@ -160,15 +158,6 @@ export async function serializeListedHostExtension(
   return {
     ...serializeHostExtension(item),
     ...(summary ? { instructionContributions: summary as unknown as JsonValue } : {}),
-  };
-}
-
-export async function serializeListedMarketplaceCatalogItem(
-  item: HostMarketplaceCatalogItem,
-): Promise<JsonObject> {
-  return {
-    ...(await serializeListedHostExtension(item)),
-    installed: item.installed,
   };
 }
 

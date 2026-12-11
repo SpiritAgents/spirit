@@ -130,10 +130,10 @@ export async function startDaemonHost(options = {}) {
     harness.client = client;
     const service = new DesktopHostService();
     // Startup side work that is not about sessions; some of it would reach the network.
-    service["scheduleModelCatalogStartupRefresh"] = () => {};
-    service["scheduleExtensionWarmup"] = () => {};
-    service["startDreamCollectorMonitorIfNeeded"] = () => {};
-    service["startAutomationSchedulerMonitorIfNeeded"] = () => {};
+    const controllers = service["controllers"];
+    controllers.extensionsMcp.scheduleExtensionWarmup = () => {};
+    controllers.automationsTasks.startDreamCollectorMonitorIfNeeded = () => {};
+    controllers.automationsTasks.startAutomationSchedulerMonitorIfNeeded = () => {};
     harness.service = service;
     harness.snapshot = await service.bootstrap({ workspaceRoot, workspaceBinding: "project" });
     return service;
@@ -179,8 +179,8 @@ export async function startDaemonHost(options = {}) {
     const service = harness.service;
     const bundle = sessionId ? harness.bundle(sessionId) : service["sessionRegistry"].getActive();
     await service["runSerialized"](async () => {
-      await service["tickSession"](bundle);
-      await service["persistSessionBundle"](bundle);
+      await service["controllers"].conversation.tickSession(bundle);
+      await service["controllers"].runtime.persistSessionBundle(bundle);
     }, "test-tick");
     return bundle;
   };

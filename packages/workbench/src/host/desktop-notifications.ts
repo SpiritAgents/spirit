@@ -4,8 +4,8 @@ import {
   approvalNotificationBody,
   type ApprovalNotificationInput,
 } from "./desktop-notification-copy.js";
-import i18n from "@spiritagent/sessions/lib/i18n-host";
-import { markdownToPlainText } from "@spiritagent/sessions/lib/markdown-plain-text";
+import i18n from "@spiritagent/i18n/host";
+import { markdownToPlainText } from "@spiritagent/api/lib/markdown-plain-text";
 
 export type DesktopNotificationAction =
   | { type: "button"; text: string; action: "allow" | "deny" }

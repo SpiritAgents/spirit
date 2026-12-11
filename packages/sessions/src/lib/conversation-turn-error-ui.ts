@@ -1,5 +1,5 @@
-import type { MessageAuxSnapshot } from "../types.js";
-import i18n from "./i18n-host.js";
+import type { MessageAuxSnapshot } from "@spiritagent/api/types";
+import i18n from "@spiritagent/i18n/host";
 
 export const TURN_ERROR_RETRYING_I18N_KEY = "app.turnErrorRetrying";
 

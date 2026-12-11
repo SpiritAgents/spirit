@@ -1,4 +1,4 @@
-import type { ConversationMessageSnapshot } from "../types.js";
+import type { ConversationMessageSnapshot } from "@spiritagent/api/types";
 
 const FORK_DISPLAY_NAME_PREFIX = /^\((\d+)\)\s+([\s\S]*)$/;
 

@@ -1,4 +1,4 @@
-import type { DesktopSnapshot, PaneSessionSlice } from "../types.js";
+import type { DesktopSnapshot, PaneSessionSlice } from "@spiritagent/api/types";
 
 /** Foreground session ID when it holds pending approval; otherwise a background pane slice. */
 export function resolvePendingApprovalSessionId(

@@ -13,7 +13,7 @@ import {
   type DesktopConfigFile,
   type HostMetadataSummary,
 } from "@spiritagent/sessions/host/storage";
-import { parseTranslucencyPreference } from "@spiritagent/sessions/lib/translucency";
+import { parseTranslucencyPreference } from "@spiritagent/api/lib/translucency";
 import {
   buildAvailableWorkspaces,
   buildWebHostSnapshot,
@@ -69,7 +69,7 @@ interface CachedConfigProjection {
 
 const EMPTY_PANE_SESSIONS: Record<string, PaneSessionSlice> = Object.freeze({});
 
-function sameWebHostSnapshot(
+export function sameWebHostSnapshot(
   left: DesktopSnapshot["remoteControl"],
   right: DesktopSnapshot["remoteControl"],
 ): boolean {
@@ -78,14 +78,8 @@ function sameWebHostSnapshot(
   }
   if (
     left.policy !== right.policy ||
-    !shallowObjectsEqual(
-      left.config as unknown as Record<string, unknown>,
-      right.config as unknown as Record<string, unknown>,
-    ) ||
-    !shallowObjectsEqual(
-      left.status as unknown as Record<string, unknown>,
-      right.status as unknown as Record<string, unknown>,
-    )
+    !shallowObjectsEqual(left.config, right.config) ||
+    !shallowObjectsEqual(left.status, right.status)
   ) {
     return false;
   }
@@ -93,10 +87,7 @@ function sameWebHostSnapshot(
     if (
       !left.pendingPairing ||
       !right.pendingPairing ||
-      !shallowObjectsEqual(
-        left.pendingPairing as unknown as Record<string, unknown>,
-        right.pendingPairing as unknown as Record<string, unknown>,
-      )
+      !shallowObjectsEqual(left.pendingPairing, right.pendingPairing)
     ) {
       return false;
     }
@@ -105,12 +96,7 @@ function sameWebHostSnapshot(
     return false;
   }
   for (let i = 0; i < left.devices.length; i += 1) {
-    if (
-      !shallowObjectsEqual(
-        left.devices[i] as unknown as Record<string, unknown>,
-        right.devices[i] as unknown as Record<string, unknown>,
-      )
-    ) {
+    if (!shallowObjectsEqual(left.devices[i]!, right.devices[i]!)) {
       return false;
     }
   }
@@ -348,15 +334,18 @@ const extensionSkillsProjectionCache = new WeakMap<
 const EMPTY_ARRAY: never[] = [];
 const EMPTY_CATALOGS: Record<string, DesktopMarketplaceCatalogEntry[]> = {};
 
-function shallowObjectsEqual(a: Record<string, unknown>, b: Record<string, unknown>): boolean {
-  const aKeys = Object.keys(a);
-  const bKeys = Object.keys(b);
-  if (aKeys.length !== bKeys.length) {
+export function shallowObjectsEqual<T extends object>(left: T, right: T): boolean {
+  if (Object.is(left, right)) {
+    return true;
+  }
+  const leftKeys = Object.keys(left) as Array<keyof T>;
+  const rightKeys = Object.keys(right);
+  if (leftKeys.length !== rightKeys.length) {
     return false;
   }
-  for (let i = 0; i < aKeys.length; i += 1) {
-    const key = aKeys[i]!;
-    if (a[key] !== b[key]) {
+  for (let i = 0; i < leftKeys.length; i += 1) {
+    const key = leftKeys[i]!;
+    if (!Object.hasOwn(right, key) || !Object.is(left[key], right[key])) {
       return false;
     }
   }
@@ -364,12 +353,9 @@ function shallowObjectsEqual(a: Record<string, unknown>, b: Record<string, unkno
 }
 
 export function memoizeShallowObject<T extends object>(value: T): T {
-  const cached = shallowObjectCloneCache.get(value);
-  if (
-    cached &&
-    shallowObjectsEqual(value as Record<string, unknown>, cached as Record<string, unknown>)
-  ) {
-    return cached as T;
+  const cached = shallowObjectCloneCache.get(value) as T | undefined;
+  if (cached && shallowObjectsEqual(value, cached)) {
+    return cached;
   }
   const cloned = { ...value };
   shallowObjectCloneCache.set(value, cloned);

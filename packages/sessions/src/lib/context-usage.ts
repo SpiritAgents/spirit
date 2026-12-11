@@ -1,9 +1,9 @@
-import { parseModelContextLength } from "@spiritagent/ui/model-picker/model-context-length";
+import { parseModelContextLength } from "@spiritagent/api/model-ref";
 import type {
   ConversationContextUsageSnapshot,
   DesktopModelCatalogHint,
   DesktopTransportKind,
-} from "../types.js";
+} from "@spiritagent/api/types";
 
 export interface ContextUsageModelProfile {
   name: string;
@@ -14,7 +14,7 @@ export interface ContextUsageModelProfile {
   contextLength?: number;
 }
 
-export { parseModelContextLength } from "@spiritagent/ui/model-picker/model-context-length";
+export { parseModelContextLength } from "@spiritagent/api/model-ref";
 
 /**
  * Context usage display resolution: the model's declared `contextLength` first, then the provider

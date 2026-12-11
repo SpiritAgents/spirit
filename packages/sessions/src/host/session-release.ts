@@ -1,4 +1,3 @@
-import { closeRemoteDesktopRuntime } from "./remote-runtime.js";
 import type { SessionBundle } from "./session-bundle.js";
 import { deleteDaemonSession, discardDraftSession } from "./daemon-sessions.js";
 
@@ -9,7 +8,7 @@ import { deleteDaemonSession, discardDraftSession } from "./daemon-sessions.js";
 export async function releaseSessionBundle(bundle: SessionBundle): Promise<void> {
   const runtime = bundle.runtime;
   bundle.runtime = undefined;
-  await closeRemoteDesktopRuntime(runtime);
+  await runtime?.close();
   if (bundle.draft && bundle.storedInDaemon) {
     bundle.storedInDaemon = false;
     await discardDraftSession(bundle.id);
@@ -24,7 +23,7 @@ export async function deleteSideChatSession(bundle: SessionBundle): Promise<void
   }
   const runtime = bundle.runtime;
   bundle.runtime = undefined;
-  await closeRemoteDesktopRuntime(runtime);
+  await runtime?.close();
   bundle.storedInDaemon = false;
   await deleteDaemonSession(bundle.id);
 }

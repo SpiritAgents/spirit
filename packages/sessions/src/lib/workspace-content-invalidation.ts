@@ -2,7 +2,7 @@ import type {
   DesktopGitSnapshot,
   WorkspaceContentInvalidation,
   WorkspaceContentInvalidationReason,
-} from "../types.js";
+} from "@spiritagent/api/types";
 
 export function toWorkspaceRelativePosixPath(
   workspaceRoot: string,

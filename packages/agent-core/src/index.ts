@@ -337,6 +337,7 @@ export {
   isLspSupportedExtension,
   LSP_SUPPORTED_EXTENSIONS,
   type LspDiagnostic,
+  type LspDiagnosticsToolRequest,
   type LspFileChangeNotification,
   type LspFileSnapshot,
   type LspReadyProviderSummary,

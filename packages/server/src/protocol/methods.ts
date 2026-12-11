@@ -151,7 +151,7 @@ export interface ExtensionHostReplyParams {
   };
 }
 
-/** RPC: process-global LLM client version (matches the legacy bridge semantics). */
+/** RPC: set the process-global LLM client version string. */
 export const SERVER_SET_LLM_CLIENT_VERSION = "server.setLlmClientVersion";
 
 /** RPC: list static provider contributions from installed extensions (0 activation). */

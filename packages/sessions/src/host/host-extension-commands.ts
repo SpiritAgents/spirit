@@ -7,7 +7,7 @@ import {
 } from "./service-mcp.js";
 import { deleteDesktopHookEntry, saveDesktopHookEntry } from "./hooks.js";
 import { invalidateSharedUserMcpToolingCache } from "@spiritagent/agent-core";
-import i18n from "../lib/i18n-host.js";
+import i18n from "@spiritagent/i18n/host";
 import type {
   AddMarketplaceSourceRequest,
   AddMcpServerRequest,
@@ -32,11 +32,11 @@ import type {
   SetExtensionEnabledRequest,
   UpdateExtensionRequest,
   UpdateExtensionSettingsRequest,
-} from "../types.js";
+} from "@spiritagent/api/types";
 import type { HostExtensionEvent } from "@spiritagent/extensions";
 import type { ToolAgentActiveSkill } from "@spiritagent/agent-core";
 import type { DesktopConfigFile, DesktopWorkspaceBinding, HostMetadataSummary } from "./storage.js";
-import type { DesktopGitSnapshot } from "../types.js";
+import type { DesktopGitSnapshot } from "@spiritagent/api/types";
 
 interface HostExtensionState {
   workspaceRoot: string;

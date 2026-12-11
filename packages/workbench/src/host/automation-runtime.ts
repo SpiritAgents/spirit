@@ -2,11 +2,9 @@ import { type ChatArchive } from "@spiritagent/agent-core";
 import { type HostAutomationDefinition } from "@spiritagent/automations";
 import { normalizeApprovalLevel } from "@spiritagent/permissions/approval-level";
 
-import type { DesktopHostRuntime } from "@spiritagent/sessions/host/runtime";
 import {
-  closeRemoteDesktopRuntime,
   openRemoteDesktopRuntime,
-  replyRemoteWorkspaceCapabilityTrust,
+  type RemoteDesktopRuntime,
 } from "@spiritagent/sessions/host/remote-runtime";
 import { spiritDataDir, type DesktopConfigFile } from "@spiritagent/sessions/host/storage";
 
@@ -20,7 +18,7 @@ export interface CreateAutomationRuntimeInput {
 }
 
 export interface AutomationRuntimeHandle {
-  runtime: DesktopHostRuntime;
+  runtime: RemoteDesktopRuntime;
   dispose: () => Promise<void>;
   consumeTrustBlocked: () => boolean;
 }
@@ -59,7 +57,7 @@ export async function createAutomationRuntime(
   input: CreateAutomationRuntimeInput,
 ): Promise<AutomationRuntimeHandle> {
   let trustBlocked = false;
-  let runtime: DesktopHostRuntime | undefined;
+  let runtime: RemoteDesktopRuntime | undefined;
 
   runtime = await openRemoteDesktopRuntime({
     ...buildAutomationRemoteRuntimeCreateInput(input),
@@ -78,7 +76,7 @@ export async function createAutomationRuntime(
   return {
     runtime,
     dispose: async () => {
-      await closeRemoteDesktopRuntime(runtime);
+      await runtime.close();
     },
     consumeTrustBlocked: () => {
       if (!trustBlocked) {
@@ -95,7 +93,7 @@ export async function disposeAutomationRuntime(handle: AutomationRuntimeHandle):
 }
 
 async function handleAutomationWorkspaceCapabilityTrust(
-  runtimeRef: () => DesktopHostRuntime | undefined,
+  runtimeRef: () => RemoteDesktopRuntime | undefined,
   requestId: string,
   approvalLevel: HostAutomationDefinition["approvalLevel"],
   markBlocked: () => void,
@@ -105,9 +103,9 @@ async function handleAutomationWorkspaceCapabilityTrust(
     return;
   }
   if (approvalLevel === "bypass-approval") {
-    await replyRemoteWorkspaceCapabilityTrust(runtime, requestId, "allowOnce");
+    await runtime.replyWorkspaceCapabilityTrust(requestId, "allowOnce");
     return;
   }
   markBlocked();
-  await replyRemoteWorkspaceCapabilityTrust(runtime, requestId, "deny");
+  await runtime.replyWorkspaceCapabilityTrust(requestId, "deny");
 }

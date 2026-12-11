@@ -8,19 +8,19 @@ import type {
 } from "@spiritagent/agent-core";
 import { cloneActiveSkills } from "./runtime.js";
 
-import i18n from "../lib/i18n-host.js";
+import i18n from "@spiritagent/i18n/host";
 import type {
   AskQuestionsResult,
   ConversationMessageSnapshot,
   DesktopApprovalDecision,
   DesktopSnapshot,
-} from "../types.js";
-import type { DesktopToolRequest } from "./contracts.js";
-import type { DesktopHostRuntime } from "./runtime.js";
+} from "@spiritagent/api/types";
+import type { DesktopToolRequest } from "@spiritagent/api/commands";
+import type { RemoteDesktopRuntime } from "./remote-runtime.js";
 import { markSessionStarted, type SessionBundle } from "./session-bundle.js";
 import { normalizeTimelineSnapshotForPersistence } from "./chat-schema.js";
-import { spreadChipNavigateMeta } from "../lib/composer-chip-navigate-meta.js";
-import type { ComposerChipNavigateMeta } from "../lib/composer-chip-navigate-meta.js";
+import { spreadChipNavigateMeta } from "@spiritagent/api/lib/composer-chip-navigate-meta";
+import type { ComposerChipNavigateMeta } from "@spiritagent/api/lib/composer-chip-navigate-meta";
 import { toolMessageKey } from "./message-ordering.js";
 import { applyDrainedRuntimeEvents } from "./runtime-event-orchestrator.js";
 import {
@@ -81,10 +81,12 @@ export interface SessionTurnOrchestratorContext {
     workspaceRootOverride?: string,
     options?: { fastPath?: boolean },
   ): Promise<void>;
-  requireRuntime(): DesktopHostRuntime;
+  requireRuntime(): RemoteDesktopRuntime;
   requireState(): { workspaceRoot: string };
   requireConfig(): import("./storage.js").DesktopConfigFile;
-  resolveModelCapabilities?(ref: import("../types.js").ModelRef): readonly string[] | undefined;
+  resolveModelCapabilities?(
+    ref: import("@spiritagent/api/types").ModelRef,
+  ): readonly string[] | undefined;
   activeBundle(): SessionBundle;
   allBundles(): Iterable<SessionBundle>;
   bundleNeedsRuntimeProjection(bundle: SessionBundle): boolean;

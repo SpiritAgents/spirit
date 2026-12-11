@@ -1,4 +1,4 @@
-import type { ConversationMessageSnapshot, PendingAssistantAux } from "../types.js";
+import type { ConversationMessageSnapshot, PendingAssistantAux } from "@spiritagent/api/types";
 import { isGenericPendingThinkingStatusText } from "../lib/subagent-display.js";
 import { shouldStripThinkingAuxNearToolCard } from "../lib/conversation-thinking-ui.js";
 import {

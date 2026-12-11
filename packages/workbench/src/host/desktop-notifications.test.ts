@@ -4,7 +4,7 @@ import { test } from "vitest";
 import type { HostAutomationDefinition, HostAutomationRun } from "@spiritagent/automations";
 import type { PendingQuestionsSnapshot } from "@spiritagent/api/types";
 import { product } from "@spiritagent/product";
-import i18n from "@spiritagent/sessions/lib/i18n-host";
+import i18n from "@spiritagent/i18n/host";
 import {
   notifyAutomationRunFinished,
   notifyAutomationTriggerError,

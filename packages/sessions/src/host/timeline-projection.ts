@@ -14,14 +14,12 @@ import type {
   ConversationMessageSnapshot,
   MessageAuxSnapshot,
   ToolBlockSnapshot,
-} from "../types.js";
+} from "@spiritagent/api/types";
 import {
-  normalizeTimelineSnapshotForPersistence,
   timelinePersistedSnapshotToMessages,
   type PersistedDesktopTimelineTurnSnapshot,
 } from "./chat-schema.js";
 import { normalizeMessageAuxSnapshot, normalizeToolBlockSnapshot } from "./message-ordering.js";
-import { DesktopMessageTimeline } from "./message-timeline.js";
 
 const HIDDEN_HISTORY_TOOLS = new Set(["todo_write", "finish_task"]);
 
@@ -756,25 +754,4 @@ export function projectConversationMessagesFromSession(
   }
 
   return projectFromLlmHistory(llmHistory, taskNotifications);
-}
-
-/**
- * Canonical daemon-side conversion from projected conversation messages to persisted timeline turns.
- */
-export function projectMessagesToTimelineTurns(
-  messages: ConversationMessageSnapshot[],
-): PersistedDesktopTimelineTurnSnapshot[] {
-  if (messages.length === 0) {
-    return [];
-  }
-  let nextMessageId = messages.reduce((max, msg) => Math.max(max, msg.id), 0) + 1;
-  const timeline = DesktopMessageTimeline.fromMessages(messages, {
-    allocateMessageId: () => nextMessageId++,
-    reserveMessageId: (messageId) => {
-      if (messageId >= nextMessageId) {
-        nextMessageId = messageId + 1;
-      }
-    },
-  });
-  return normalizeTimelineSnapshotForPersistence(timeline.snapshot());
 }

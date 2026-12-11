@@ -49,27 +49,9 @@ export { skillContextText };
 export { workspaceFileContextText };
 export { sessionReferenceContextText };
 
-export type RichSegment =
-  | { kind: "text"; value: string }
-  | { kind: "element"; attachment: BrowserElementAttachment }
-  | { kind: "prDiff"; attachment: PrDiffAttachment }
-  | { kind: "gitCommit"; attachment: GitCommitAttachment }
-  | { kind: "terminalSnippet"; attachment: TerminalSnippetAttachment }
-  | { kind: "fileSnippet"; attachment: FileSnippetAttachment }
-  | { kind: "messageQuote"; attachment: MessageQuoteAttachment }
-  | {
-      kind: "workspaceFile";
-      path: string;
-      sourceTabId?: string;
-      /** The reference was inserted as the session Plan file; UI-only, persisted via chipNavigateMeta. */
-      isPlan?: boolean;
-    }
-  | { kind: "sessionReference"; path: string; title: string; content?: string; sessionId?: string }
-  | { kind: "loop" }
-  | { kind: "plan" }
-  | { kind: "ask" }
-  | { kind: "debug" }
-  | { kind: "skill"; alias: string };
+import type { RichSegment } from "@spiritagent/api/composer";
+
+export type { RichSegment };
 
 export type ActiveWorkspaceFileReferenceQuery = {
   start: number;

@@ -42,7 +42,7 @@ import {
   parsePendingSubagentStatusText,
   stripSubagentSpinnerPrefix,
 } from "../lib/subagent-display.js";
-import type { DesktopToolRequest } from "./contracts.js";
+import type { DesktopToolRequest } from "@spiritagent/api/commands";
 import type { PersistedDesktopTimelineTurnSnapshot } from "./chat-schema.js";
 import {
   buildDesktopToolDescriptionHints,
@@ -287,7 +287,7 @@ async function applyRemoteSessionPreferences(
   }
 }
 
-export function daemonSessionModelDiffersFromRef(
+function daemonSessionModelDiffersFromRef(
   requested: ModelRef,
   daemonModel: string,
   daemonProviderId?: string,
@@ -1290,6 +1290,76 @@ export class RemoteDesktopRuntime {
     };
   }
 
+  /**
+   * The session a subagent tool call prompted, when that session is one the user can open
+   * rather than a subagent of the caller.
+   */
+  async resolveUserSessionTarget(parentToolCallId: string): Promise<string | undefined> {
+    const target = this.childSessionArchives().find(
+      (entry) => entry.summary.parentToolCallId === parentToolCallId,
+    );
+    const sessionId = target?.summary.sessionId;
+    if (!sessionId || !isNativeDesktopSessionId(sessionId)) {
+      return undefined;
+    }
+    const result = await this.clientCall("session.list", {});
+    const sessions =
+      result && typeof result === "object" && "sessions" in result && Array.isArray(result.sessions)
+        ? (result.sessions as Array<{ sessionId: string; sessionKind?: string }>)
+        : [];
+    return sessions.some(
+      (session) => session.sessionId === sessionId && session.sessionKind === "default",
+    )
+      ? sessionId
+      : undefined;
+  }
+
+  async abortShell(toolCallId: string): Promise<boolean> {
+    const result = (await this.clientCall("session.abortShell", { toolCallId })) as {
+      aborted?: boolean;
+    };
+    return result.aborted === true;
+  }
+
+  async moveTaskToBackground(toolCallId: string): Promise<void> {
+    await this.clientCall("session.moveToBackground", { toolCallId });
+  }
+
+  async exportState(): Promise<{
+    apiMessages: unknown[];
+    requestTrace: unknown[];
+    systemPrompts: Record<string, unknown>;
+  }> {
+    return this.clientCall("session.exportState", {}) as Promise<{
+      apiMessages: unknown[];
+      requestTrace: unknown[];
+      systemPrompts: Record<string, unknown>;
+    }>;
+  }
+
+  async setApprovalLevel(approvalLevel: "default" | "bypass-approval"): Promise<void> {
+    await this.clientCall("session.setApprovalLevel", { approvalLevel });
+  }
+
+  async runSessionStart(source: "startup" | "resume" | "open"): Promise<void> {
+    await this.clientCall("session.runSessionStart", { source });
+  }
+
+  async runSessionEnd(reason: "abort" | "close" | "switch"): Promise<void> {
+    await this.clientCall("session.runSessionEnd", { reason });
+  }
+
+  async replyExtensionUi(requestId: string, result: unknown): Promise<void> {
+    await this.clientCall("session.resolveExtensionUi", { requestId, result });
+  }
+
+  async replyWorkspaceCapabilityTrust(
+    requestId: string,
+    decision: WorkspaceCapabilityTrustDecision,
+  ): Promise<void> {
+    await this.clientCall("session.replyWorkspaceCapabilityTrust", { requestId, decision });
+  }
+
   private enqueueMutation(method: string, params: Record<string, unknown>): void {
     const operation = this.mutationTail.then(async () => {
       await this.clientCall(method, params);
@@ -1307,155 +1377,4 @@ export class RemoteDesktopRuntime {
       throw error;
     }
   }
-}
-
-export async function disposeRemoteDesktopRuntime(runtime: unknown): Promise<void> {
-  if (runtime instanceof RemoteDesktopRuntime) {
-    await runtime.dispose();
-  }
-}
-
-export async function closeRemoteDesktopRuntime(
-  runtime: unknown,
-  options: { closeSession?: boolean } = {},
-): Promise<void> {
-  if (runtime instanceof RemoteDesktopRuntime) {
-    await runtime.close(options);
-  }
-}
-
-export function remoteDesktopRuntimeNeedsProjection(runtime: unknown): boolean {
-  return runtime instanceof RemoteDesktopRuntime && runtime.needsProjection();
-}
-
-export async function ensureRemoteChildSessionArchivesFresh(runtime: unknown): Promise<boolean> {
-  if (!(runtime instanceof RemoteDesktopRuntime)) {
-    return false;
-  }
-  await runtime.ensureChildSessionArchivesFresh();
-  return true;
-}
-
-/**
- * The session a subagent tool call prompted, when that session is one the user can open
- * rather than a subagent of the caller.
- */
-export async function resolveRemoteUserSessionTarget(
-  runtime: unknown,
-  parentToolCallId: string,
-): Promise<string | undefined> {
-  if (!(runtime instanceof RemoteDesktopRuntime)) return undefined;
-  const target = runtime
-    .childSessionArchives()
-    .find((entry) => entry.summary.parentToolCallId === parentToolCallId);
-  const sessionId = target?.summary.sessionId;
-  if (!sessionId || !isNativeDesktopSessionId(sessionId)) return undefined;
-  const result = await runtime.clientCall("session.list", {});
-  const sessions =
-    result && typeof result === "object" && "sessions" in result && Array.isArray(result.sessions)
-      ? (result.sessions as Array<{ sessionId: string; sessionKind?: string }>)
-      : [];
-  return sessions.some(
-    (session) => session.sessionId === sessionId && session.sessionKind === "default",
-  )
-    ? sessionId
-    : undefined;
-}
-
-export async function abortRemoteDesktopShell(
-  runtime: unknown,
-  toolCallId: string,
-): Promise<boolean | undefined> {
-  if (!(runtime instanceof RemoteDesktopRuntime)) {
-    return undefined;
-  }
-  const result = (await runtime.clientCall("session.abortShell", { toolCallId })) as {
-    aborted?: boolean;
-  };
-  return result.aborted === true;
-}
-
-export async function moveRemoteDesktopTaskToBackground(
-  runtime: unknown,
-  toolCallId: string,
-): Promise<void> {
-  if (!(runtime instanceof RemoteDesktopRuntime)) {
-    throw new Error("Background handoff requires a daemon runtime.");
-  }
-  await runtime.clientCall("session.moveToBackground", { toolCallId });
-}
-
-export async function exportRemoteDesktopState(runtime: unknown): Promise<
-  | {
-      apiMessages: unknown[];
-      requestTrace: unknown[];
-      systemPrompts: Record<string, unknown>;
-    }
-  | undefined
-> {
-  if (!(runtime instanceof RemoteDesktopRuntime)) {
-    return undefined;
-  }
-  return runtime.clientCall("session.exportState", {}) as Promise<{
-    apiMessages: unknown[];
-    requestTrace: unknown[];
-    systemPrompts: Record<string, unknown>;
-  }>;
-}
-
-export async function setRemoteDesktopApprovalLevel(
-  runtime: unknown,
-  approvalLevel: "default" | "bypass-approval",
-): Promise<boolean> {
-  if (!(runtime instanceof RemoteDesktopRuntime)) {
-    return false;
-  }
-  await runtime.clientCall("session.setApprovalLevel", { approvalLevel });
-  return true;
-}
-
-export async function runRemoteDesktopSessionStart(
-  runtime: unknown,
-  source: "startup" | "resume" | "open",
-): Promise<boolean> {
-  if (!(runtime instanceof RemoteDesktopRuntime)) {
-    return false;
-  }
-  await runtime.clientCall("session.runSessionStart", { source });
-  return true;
-}
-
-export async function runRemoteDesktopSessionEnd(
-  runtime: unknown,
-  reason: "abort" | "close" | "switch",
-): Promise<boolean> {
-  if (!(runtime instanceof RemoteDesktopRuntime)) {
-    return false;
-  }
-  await runtime.clientCall("session.runSessionEnd", { reason });
-  return true;
-}
-
-export async function replyRemoteExtensionUi(
-  runtime: unknown,
-  requestId: string,
-  result: unknown,
-): Promise<boolean> {
-  if (!(runtime instanceof RemoteDesktopRuntime)) {
-    return false;
-  }
-  await runtime.clientCall("session.resolveExtensionUi", { requestId, result });
-  return true;
-}
-
-export async function replyRemoteWorkspaceCapabilityTrust(
-  runtime: unknown,
-  requestId: string,
-  decision: WorkspaceCapabilityTrustDecision,
-): Promise<boolean> {
-  if (!(runtime instanceof RemoteDesktopRuntime)) {
-    return false;
-  }
-  await runtime.clientCall("session.replyWorkspaceCapabilityTrust", { requestId, decision });
-  return true;
 }

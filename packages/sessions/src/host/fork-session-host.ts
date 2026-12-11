@@ -1,11 +1,11 @@
 import type { ChatArchive } from "@spiritagent/agent-core";
 import type { StoredSessionImport } from "@spiritagent/api/stored-sessions";
 
-import i18n from "../lib/i18n-host.js";
-import type { ForkSessionRequest } from "../types.js";
-import type { DesktopSnapshot } from "../types.js";
+import i18n from "@spiritagent/i18n/host";
+import type { ForkSessionRequest } from "@spiritagent/api/types";
+import type { DesktopSnapshot } from "@spiritagent/api/types";
 import { normalizeTimelineSnapshotForPersistence } from "./chat-schema.js";
-import type { DesktopHostRuntime } from "./runtime.js";
+import type { RemoteDesktopRuntime } from "./remote-runtime.js";
 import type { SessionBundle } from "./session-bundle.js";
 import type { SessionActivationContext } from "./session-activation.js";
 import {
@@ -26,7 +26,7 @@ import {
 import { importDaemonSession, listSessionTodos, replaceSessionTodos } from "./daemon-sessions.js";
 
 export interface ForkSessionHostContext extends SessionActivationContext {
-  requireRuntime(): DesktopHostRuntime;
+  requireRuntime(): RemoteDesktopRuntime;
   isConversationBusy(): boolean;
   isActiveSessionReadOnly(): boolean;
   notifySessionListUpdated?(): void;
@@ -35,7 +35,7 @@ export interface ForkSessionHostContext extends SessionActivationContext {
 /** The source's archive as its runtime holds it, or as the bundle last saw it. */
 export function sourceArchiveForFork(
   sourceBundle: SessionBundle,
-  runtime: DesktopHostRuntime | undefined,
+  runtime: RemoteDesktopRuntime | undefined,
 ): ChatArchive {
   const sourceMessages = sourceBundle.messageTimeline.toMessages();
   const messages = buildArchiveMessagesFromConversation(sourceMessages);

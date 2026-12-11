@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-import i18n from "../lib/i18n-host.js";
+import i18n from "@spiritagent/i18n/host";
 import type {
   ToolAgentActiveSkill,
   ToolAgentActiveSkillResourceEntry,
@@ -12,7 +12,11 @@ import { resolveInstructionPaths } from "@spiritagent/instructions/storage";
 import { SKILL_FILE_NAME } from "@spiritagent/instructions/skill-paths";
 import { validateSkillName } from "@spiritagent/instructions";
 
-import type { CreateSkillRequest, DeleteSkillRequest, DesktopSkillRootKind } from "../types.js";
+import type {
+  CreateSkillRequest,
+  DeleteSkillRequest,
+  DesktopSkillRootKind,
+} from "@spiritagent/api/types";
 import { spiritDataDir } from "./storage.js";
 import { formatYamlScalarForSkillFrontmatter } from "./service-utils.js";
 

@@ -23,8 +23,7 @@
     "@spiritagent/i18n": "workspace:*",
     "@spiritagent/mcp": "workspace:*",
     "@spiritagent/product": "workspace:*",
-    "@spiritagent/remote-control": "workspace:*",
-    "@spiritagent/sessions": "workspace:*"
+    "@spiritagent/remote-control": "workspace:*"
   },
   "devDependencies": {
     "@spiritagent/api": "workspace:*",
@@ -33,7 +32,6 @@
     "@spiritagent/mcp": "workspace:*",
     "@spiritagent/product": "workspace:*",
     "@spiritagent/remote-control": "workspace:*",
-    "@spiritagent/sessions": "workspace:*",
     "@types/node": "26.6.6",
     "typescript": "7.0.2",
     "vitest": "^5.1.0"

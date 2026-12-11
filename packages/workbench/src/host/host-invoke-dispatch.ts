@@ -1,5 +1,5 @@
-import type { HostCommandName } from "@spiritagent/sessions/host/contracts";
-import type { CommandPayloads } from "@spiritagent/sessions/host/host-command-payloads";
+import type { HostCommandName } from "@spiritagent/api/commands";
+import type { CommandPayloads } from "@spiritagent/api/command-payloads";
 
 export interface HostCommandDelegate {
   bootstrap(request?: CommandPayloads["bootstrap"]["request"]): Promise<unknown>;

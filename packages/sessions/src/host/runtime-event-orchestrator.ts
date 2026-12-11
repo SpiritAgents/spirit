@@ -25,7 +25,7 @@ import {
   preserveFileToolDiffArguments,
   serializeFileToolDiffArgumentsJson,
 } from "../lib/file-tool-diff-source.js";
-import i18n from "../lib/i18n-host.js";
+import i18n from "@spiritagent/i18n/host";
 import { buildApprovalPromptView } from "../lib/approval-prompt.js";
 import {
   diagnosticsPathsHeadlineDetail,
@@ -43,15 +43,14 @@ import type {
   ConversationMessageSnapshot,
   DesktopModelCatalogHint,
   ToolBlockSnapshot,
-} from "../types.js";
+} from "@spiritagent/api/types";
 import { providerToolInputJsonFromRequest } from "./provider-tool-preview.js";
 import { boundToolOutputExcerpt } from "./tool-output-excerpt.js";
-import type { DesktopToolRequest } from "./contracts.js";
-import type { DesktopHostRuntime } from "./runtime.js";
+import type { DesktopToolRequest } from "@spiritagent/api/commands";
+import type { RemoteDesktopRuntime } from "./remote-runtime.js";
 import type { DesktopMessageTimeline, DesktopTimelineSegmentKind } from "./message-timeline.js";
 import { hasAssistantToolInCurrentTurn } from "../lib/conversation-thinking-ui.js";
 import {
-  assistantPrefixBeforeFirstToolInCurrentTurn,
   assistantTurnHasPlainPrefixMessage,
   finishTaskNoticeFromExecution,
   finishTaskSummaryFromExecution,
@@ -63,7 +62,6 @@ import {
   type ToolCallSummaryCopy,
   type ToolCallSummaryOptions,
   isFinishTaskToolName,
-  lastAssistantPlainTextInHistory,
   latestUnsyncedAssistantTextInCurrentTurn,
   messageOrderDebugLevel,
   summarizeMessagesTailForOrderDebug,
@@ -72,7 +70,7 @@ import {
 } from "./message-ordering.js";
 
 export interface DesktopRuntimeEventOrchestratorOptions {
-  runtime: () => DesktopHostRuntime | undefined;
+  runtime: () => RemoteDesktopRuntime | undefined;
   messageTimeline: () => DesktopMessageTimeline;
   takeNextAssistantSegmentKind?: () => DesktopTimelineSegmentKind;
   clearCurrentTurnSkills: () => void;
@@ -689,16 +687,10 @@ export class DesktopRuntimeEventOrchestrator {
       return;
     }
 
-    const history = runtime.history();
-    const prefixFromUnsyncedLatest = latestUnsyncedAssistantTextInCurrentTurn(history, messages);
-    const prefixFromBeforeFirst = assistantPrefixBeforeFirstToolInCurrentTurn(history);
-    const prefixFromLastAssistant = lastAssistantPlainTextInHistory(history);
     const prefix =
       (awaitingInteractive && pendingTrim
         ? pendingTrim
-        : awaitingInteractive
-          ? (prefixFromUnsyncedLatest ?? prefixFromLastAssistant ?? prefixFromBeforeFirst)
-          : (prefixFromUnsyncedLatest ?? prefixFromBeforeFirst)
+        : latestUnsyncedAssistantTextInCurrentTurn(runtime.history(), messages)
       )?.trim() ?? "";
     const messageCount = messages.length;
     const lastMessage = messageCount > 0 ? messages[messageCount - 1] : undefined;
@@ -711,24 +703,7 @@ export class DesktopRuntimeEventOrchestrator {
       return;
     }
 
-    const hasPlainPrefix = assistantTurnHasPlainPrefixMessage(messages, prefix);
-    if (hasPlainPrefix) {
-      return;
-    }
-
-    const isLaterUnsyncedPrefix =
-      !awaitingInteractive &&
-      prefixFromUnsyncedLatest !== undefined &&
-      prefix === prefixFromUnsyncedLatest &&
-      prefixFromUnsyncedLatest !== prefixFromBeforeFirst;
-
-    if (isLaterUnsyncedPrefix) {
-      const insertAt = messages.length;
-      const before = insertAt > 0 ? messages[insertAt - 1] : undefined;
-      if (before?.role === "assistant" && !before.tool && before.content.trim() === prefix) {
-        return;
-      }
-      this.insertAssistantPrefix(prefix, `append-unsynced-prefix@${insertAt}`);
+    if (assistantTurnHasPlainPrefixMessage(messages, prefix)) {
       return;
     }
 
@@ -768,13 +743,10 @@ export class DesktopRuntimeEventOrchestrator {
     if (
       lastMessage!.role === "assistant" &&
       !lastMessage!.tool &&
-      lastMessage!.content.trim() &&
-      lastMessage!.content.trim() !== prefix
+      lastMessage!.content.trim() !== prefix &&
+      !lastMessage!.content.trim().startsWith(prefix)
     ) {
-      if (!lastMessage!.content.trim().startsWith(prefix)) {
-        this.insertAssistantPrefix(prefix, "append-prefix-before-tail");
-      }
-      return;
+      this.insertAssistantPrefix(prefix, "append-prefix-before-tail");
     }
   }
 

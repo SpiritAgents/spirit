@@ -5,24 +5,20 @@ import type {
   StoredSessionListItem,
 } from "@spiritagent/api/stored-sessions";
 import {
-  createLlmMessageContentFromText,
-  isManualCompactionUiStatusText,
-} from "@spiritagent/agent-core";
-import {
   hydrateTimelineSnapshotFromPersistence,
   normalizeTimelineSnapshotForPersistence,
   timelinePersistedSnapshotToMessages,
   type PersistedDesktopTimelineTurnSnapshot,
   validateTimelineSnapshotV2,
 } from "./chat-schema.js";
-import { spreadChipNavigateMeta } from "../lib/composer-chip-navigate-meta.js";
+import { spreadChipNavigateMeta } from "@spiritagent/api/lib/composer-chip-navigate-meta";
 
 import type {
   ActiveSessionSnapshot,
   ConversationContextUsageSnapshot,
   ConversationMessageSnapshot,
   SessionListItem,
-} from "../types.js";
+} from "@spiritagent/api/types";
 import { normalizeApprovalLevel } from "@spiritagent/permissions/approval-level";
 import { extractActivePlanPathFromLlmHistory } from "@spiritagent/instructions/plans";
 import type { ModelRef } from "@spiritagent/config";
@@ -247,25 +243,6 @@ export function sanitizeConversationMessagesForPersistence(
     const { canRewind: _canRewind, ...persisted } = normalized;
     return [persisted];
   });
-}
-
-/** Minimal llm history for runtime recovery when the on-disk llmHistory is empty but desktop messages already contain turns. */
-export function buildLlmHistoryFallbackFromDesktopMessages(
-  messages: ConversationMessageSnapshot[],
-): ChatArchive["llmHistory"] {
-  const projectable = archiveProjectableConversationMessages(messages);
-  const fallback = projectable
-    .filter(
-      (message) =>
-        (message.role === "user" || message.role === "assistant") &&
-        !(message.role === "assistant" && isManualCompactionUiStatusText(message.content)),
-    )
-    .map((message) => ({
-      role: message.role,
-      content: createLlmMessageContentFromText(message.content),
-    }));
-
-  return fallback;
 }
 
 export function buildArchiveMessagesFromConversation(

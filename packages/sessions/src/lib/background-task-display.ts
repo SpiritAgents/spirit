@@ -1,5 +1,5 @@
 import type { BackgroundTaskNotification } from "@spiritagent/agent-core";
-import type { ToolBlockSnapshot } from "../types.js";
+import type { ToolBlockSnapshot } from "@spiritagent/api/types";
 
 type Translate = (key: string, options?: { task?: string; error?: string }) => string;
 
@@ -12,22 +12,40 @@ export function flattenExecuteCodeLine(code: string): string {
     .join(" ");
 }
 
-export function backgroundTaskSummary(tool: ToolBlockSnapshot, t: Translate) {
-  const task = tool.backgroundTask!;
+export type BackgroundTaskSummary = {
+  headline: string;
+  detail: string;
+  resultDetail?: string;
+  resultDetailTone?: "default" | "failed";
+};
+
+export function backgroundTaskSummary(
+  tool: ToolBlockSnapshot,
+  t: Translate,
+): BackgroundTaskSummary {
+  const task = tool.backgroundTask;
+  const resultDetail = tool.taskNotification?.outputError
+    ? {
+        resultDetail: t("tool.backgroundOutputUnavailable", {
+          error: tool.taskNotification.outputError,
+        }),
+        resultDetailTone: "failed" as const,
+      }
+    : {};
+  if (!task) {
+    return {
+      headline: tool.headline,
+      detail: tool.headlineDetail ?? "",
+      ...resultDetail,
+    };
+  }
   const headline = t(`tool.backgroundTaskStatus_${task.status}`, {
     task: t(`tool.backgroundTaskName_${task.kind}`),
   });
   return {
     headline,
     detail: flattenExecuteCodeLine(task.input),
-    ...(tool.taskNotification?.outputError
-      ? {
-          resultDetail: t("tool.backgroundOutputUnavailable", {
-            error: tool.taskNotification.outputError,
-          }),
-          resultDetailTone: "failed" as const,
-        }
-      : {}),
+    ...resultDetail,
   };
 }
 
@@ -56,6 +74,10 @@ export function backgroundTaskNotificationTool(
   const summary = backgroundTaskSummary(tool, t);
   tool.headline = summary.headline;
   tool.headlineDetail = summary.detail;
+  if (summary.resultDetail) {
+    tool.resultDetail = summary.resultDetail;
+    tool.resultDetailTone = summary.resultDetailTone;
+  }
   return tool;
 }
 

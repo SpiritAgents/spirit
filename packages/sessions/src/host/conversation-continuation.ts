@@ -1,6 +1,6 @@
 import type { ChatArchive, PendingAssistantAux } from "@spiritagent/agent-core";
 
-import type { ConversationMessageSnapshot } from "../types.js";
+import type { ConversationMessageSnapshot } from "@spiritagent/api/types";
 import type { SessionBundle } from "./session-bundle.js";
 import {
   buildArchiveAssistantAuxFromConversation,

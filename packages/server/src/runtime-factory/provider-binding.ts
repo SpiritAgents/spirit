@@ -1,0 +1,351 @@
+import path from "node:path";
+
+import {
+  deriveSessionPromptCacheKey,
+  type ActiveMcpProviderContext,
+  type ProviderRuntimeConfig,
+} from "@spiritagent/agent-core";
+import { isEmptyModelRef, resolveAgentsWebFetchExposure, type ModelRef } from "@spiritagent/config";
+import type { ExtensionSpiritConfigFile } from "@spiritagent/config/provider-config";
+import {
+  resolveEffectiveKnobs,
+  type EffortToken,
+  type ModelKnobSelection,
+  type ProviderChatCapability,
+  type ProviderMessage,
+  type ProviderUserContentPart,
+  type ResolvedModelProfile,
+} from "@spiritagent/provider";
+import {
+  listResolvedSubagentModelSelectors,
+  ProviderInstanceUnavailableError,
+  ProviderModelNotFoundError,
+} from "@spiritagent/provider-host";
+import { parseManagedGeneratedAssetReference } from "@spiritagent/workspace";
+
+import type { DaemonProviderRuntime } from "../provider-runtime.js";
+
+export interface ExtensionProviderSessionBinding {
+  config: ExtensionSpiritConfigFile;
+  extensionId: string;
+  providerId: string;
+  instanceId: string;
+  modelName: string;
+  defaultDisplayName: string;
+  profile: ResolvedModelProfile | undefined;
+  selection: ModelKnobSelection;
+  webFetchEnabled: boolean;
+}
+
+export interface AllowRequestAssetInput {
+  filePath: string;
+  mimeType?: string;
+  filename?: string;
+}
+
+export interface AllowRequestAssetHandle {
+  id: string;
+  release: () => void;
+}
+
+export function allowMessageAssets(
+  messages: readonly ProviderMessage[],
+  allowRequestAsset: (input: AllowRequestAssetInput) => AllowRequestAssetHandle,
+): { messages: ProviderMessage[]; release: () => void } {
+  const releases: Array<() => void> = [];
+  const allowAssetPart = (part: ProviderUserContentPart): ProviderUserContentPart => {
+    if (part.type === "text" || !part.asset) {
+      return part;
+    }
+    const asset = part.asset;
+    const targetId = asset.id.trim();
+    if (!targetId || parseManagedGeneratedAssetReference(targetId) || !path.isAbsolute(targetId)) {
+      return part;
+    }
+    const handle = allowRequestAsset({
+      filePath: targetId,
+      ...(asset.mimeType ? { mimeType: asset.mimeType } : {}),
+      ...(asset.filename ? { filename: asset.filename } : {}),
+    });
+    releases.push(handle.release);
+    return {
+      ...part,
+      asset: {
+        ...asset,
+        id: handle.id,
+      },
+    };
+  };
+
+  const rewritten = messages.map((message): ProviderMessage => {
+    if (message.role === "user") {
+      return {
+        ...message,
+        content: message.content.map(allowAssetPart),
+      };
+    }
+    if (message.role === "tool") {
+      return {
+        ...message,
+        content: message.content.map((toolResult) =>
+          Array.isArray(toolResult.output)
+            ? {
+                ...toolResult,
+                output: toolResult.output.map(allowAssetPart),
+              }
+            : toolResult,
+        ),
+      };
+    }
+    return message;
+  });
+
+  return {
+    messages: rewritten,
+    release: () => {
+      for (const release of releases) {
+        release();
+      }
+    },
+  };
+}
+
+export interface ResolveProviderSessionBindingInput {
+  sessionId: string;
+  providerRuntime: DaemonProviderRuntime;
+  modelRef?: ModelRef;
+  effort?: EffortToken;
+  requireConfiguredModel?: boolean;
+  getLatestInputTokens: () => number | undefined;
+}
+
+export interface ResolvedProviderSession {
+  extConfig: ExtensionSpiritConfigFile;
+  webFetchEnabled: boolean;
+  extensionBinding?: ExtensionProviderSessionBinding;
+  activeMcpProvider?: ActiveMcpProviderContext;
+  hostPromptProviderId?: string;
+  unconfiguredReason?: string;
+  unconfiguredError?: Error;
+  transportConfig: ProviderRuntimeConfig;
+  getSubagentSelectors: () => string[];
+  refreshSubagentSelectors: (config: ExtensionSpiritConfigFile) => Promise<void>;
+  clearSubagentSelectors: () => void;
+}
+
+export async function resolveProviderSessionBinding(
+  input: ResolveProviderSessionBindingInput,
+): Promise<ResolvedProviderSession> {
+  const { sessionId, providerRuntime, getLatestInputTokens } = input;
+
+  let configRead: Awaited<ReturnType<DaemonProviderRuntime["readConfig"]>> | undefined;
+  let configReadError: string | undefined;
+  try {
+    configRead = await providerRuntime.readConfig();
+  } catch (error) {
+    configReadError = error instanceof Error ? error.message : String(error);
+  }
+  const extConfig: ExtensionSpiritConfigFile =
+    configRead?.kind === "extension" ? configRead.config : { schemaVersion: 1, providers: [] };
+  const webFetchEnabled = resolveAgentsWebFetchExposure(extConfig as never).webFetchEnabled;
+
+  let unconfiguredReason: string | undefined;
+  let unconfiguredError: Error | undefined;
+  let hostPromptProviderId: string | undefined;
+  let extensionBinding: ExtensionProviderSessionBinding | undefined;
+  let cachedSubagentSelectors: string[] = [];
+
+  const refreshSubagentSelectors = async (config: ExtensionSpiritConfigFile): Promise<void> => {
+    const inspected = await providerRuntime.registry.inspectInstances(config);
+    cachedSubagentSelectors = await listResolvedSubagentModelSelectors(
+      inspected.map((inst) => ({
+        id: inst.id,
+        enabled: inst.enabled,
+        status: inst.status,
+        models: inst.models.map((m) => m.selection),
+      })),
+      providerRuntime.registry.archive,
+    );
+  };
+
+  const inspectedInstances = await providerRuntime.registry.inspectInstances(extConfig, "en-US");
+  cachedSubagentSelectors = await listResolvedSubagentModelSelectors(
+    inspectedInstances.map((inst) => ({
+      id: inst.id,
+      enabled: inst.enabled,
+      status: inst.status,
+      models: inst.models.map((m) => m.selection),
+    })),
+    providerRuntime.registry.archive,
+  );
+
+  const targetRef = configReadError ? undefined : (input.modelRef ?? extConfig.activeModel);
+  if (configReadError) {
+    unconfiguredReason = `Invalid configuration: ${configReadError}`;
+  } else if (!targetRef || isEmptyModelRef(targetRef)) {
+    unconfiguredReason = "No active model configured.";
+  } else {
+    const inspected = inspectedInstances.find((inst) => inst.id === targetRef.providerId);
+    if (!inspected) {
+      unconfiguredError = new ProviderInstanceUnavailableError(
+        targetRef.providerId,
+        "contribution-missing",
+        `Provider instance "${targetRef.providerId}" is not configured.`,
+      );
+      unconfiguredReason = unconfiguredError.message;
+    } else if (inspected.status === "unavailable") {
+      unconfiguredError = new ProviderInstanceUnavailableError(
+        targetRef.providerId,
+        inspected.unavailableReason ?? "activation-failed",
+        inspected.unavailableDetail,
+      );
+      unconfiguredReason = unconfiguredError.message;
+    } else {
+      const inspectedModel = inspected.models.find((m) => m.name === targetRef.name);
+      if (!inspectedModel) {
+        unconfiguredError = new ProviderModelNotFoundError(targetRef.providerId, targetRef.name);
+        unconfiguredReason = unconfiguredError.message;
+      } else {
+        const defaultDisplayName = inspected.contribution?.defaultDisplayName ?? inspected.id;
+        const selection: ModelKnobSelection = {
+          ...(inspectedModel.selection.effort !== undefined
+            ? { effort: inspectedModel.selection.effort }
+            : {}),
+          ...(inspectedModel.selection.thinkingEnabled !== undefined
+            ? { thinkingEnabled: inspectedModel.selection.thinkingEnabled }
+            : {}),
+          ...(inspectedModel.selection.serviceTier !== undefined
+            ? { serviceTier: inspectedModel.selection.serviceTier }
+            : {}),
+          ...(inspectedModel.selection.mode !== undefined
+            ? { mode: inspectedModel.selection.mode }
+            : {}),
+          ...(input.effort !== undefined ? { effort: input.effort } : {}),
+        };
+        extensionBinding = {
+          config: extConfig,
+          extensionId: inspected.extensionId,
+          providerId: inspected.provider,
+          instanceId: inspected.id,
+          modelName: inspectedModel.name,
+          defaultDisplayName,
+          profile: inspectedModel.profile,
+          selection,
+          webFetchEnabled,
+        };
+        hostPromptProviderId = defaultDisplayName;
+      }
+    }
+  }
+
+  if (input.requireConfiguredModel) {
+    if (unconfiguredError) {
+      throw unconfiguredError;
+    }
+    if (unconfiguredReason) {
+      throw new Error(unconfiguredReason);
+    }
+    if (
+      extensionBinding &&
+      !inspectedInstances.find((inst) => inst.id === extensionBinding.instanceId)
+        ?.credentialsConfigured
+    ) {
+      throw new Error("Provider credentials are not configured. Run --setup again.");
+    }
+  }
+
+  const promptCacheKey = deriveSessionPromptCacheKey(sessionId);
+  const chat: ProviderChatCapability = extensionBinding
+    ? {
+        streamTurn(req) {
+          const bound = allowMessageAssets(req.messages, (assetInput) =>
+            providerRuntime.assets.allowRequestAsset(assetInput),
+          );
+          const latestInputTokens = getLatestInputTokens();
+          const stream = providerRuntime.registry.streamChatTurn(extensionBinding.config, {
+            instanceId: extensionBinding.instanceId,
+            modelName: req.model.name,
+            purpose: req.purpose,
+            system: req.system,
+            messages: bound.messages,
+            tools: req.tools,
+            ...(req.maxOutputTokens !== undefined ? { maxOutputTokens: req.maxOutputTokens } : {}),
+            ...(req.promptCacheKey !== undefined ? { promptCacheKey: req.promptCacheKey } : {}),
+            ...(latestInputTokens !== undefined ? { lastInputTokens: latestInputTokens } : {}),
+            ...(req.purpose === "utility"
+              ? { knobsOverride: {} }
+              : input.effort !== undefined
+                ? { knobsOverride: extensionBinding.selection }
+                : {}),
+            signal: req.signal,
+          });
+          return (async function* () {
+            try {
+              for await (const chunk of stream) {
+                yield chunk;
+              }
+            } finally {
+              bound.release();
+            }
+          })();
+        },
+      }
+    : {
+        streamTurn(): AsyncIterable<never> {
+          return {
+            [Symbol.asyncIterator]() {
+              return {
+                next() {
+                  return Promise.reject(
+                    unconfiguredError ??
+                      new Error(unconfiguredReason ?? "No active model configured."),
+                  );
+                },
+              };
+            },
+          };
+        },
+      };
+
+  const transportConfig: ProviderRuntimeConfig = {
+    instanceId: extensionBinding?.instanceId ?? targetRef?.providerId ?? "",
+    model: extensionBinding?.modelName ?? targetRef?.name ?? "",
+    providerDisplayName: extensionBinding?.defaultDisplayName ?? targetRef?.providerId ?? "",
+    profile: extensionBinding?.profile,
+    resolveKnobs: extensionBinding
+      ? (inputTokens) =>
+          resolveEffectiveKnobs({
+            profile: extensionBinding.profile,
+            selection: extensionBinding.selection,
+            ...(inputTokens !== undefined ? { lastInputTokens: inputTokens } : {}),
+          })
+      : () => ({}),
+    chat,
+    ...(promptCacheKey !== undefined ? { promptCacheKey } : {}),
+    webFetchEnabled,
+  };
+
+  const activeMcpProvider: ActiveMcpProviderContext | undefined = extensionBinding
+    ? {
+        extensionId: extensionBinding.extensionId,
+        providerId: extensionBinding.providerId,
+        instanceId: extensionBinding.instanceId,
+      }
+    : undefined;
+
+  return {
+    extConfig,
+    webFetchEnabled,
+    ...(extensionBinding ? { extensionBinding } : {}),
+    ...(activeMcpProvider ? { activeMcpProvider } : {}),
+    ...(hostPromptProviderId ? { hostPromptProviderId } : {}),
+    ...(unconfiguredReason ? { unconfiguredReason } : {}),
+    ...(unconfiguredError ? { unconfiguredError } : {}),
+    transportConfig,
+    getSubagentSelectors: () => cachedSubagentSelectors,
+    refreshSubagentSelectors,
+    clearSubagentSelectors: () => {
+      cachedSubagentSelectors = [];
+    },
+  };
+}

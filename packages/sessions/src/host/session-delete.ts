@@ -1,5 +1,5 @@
-import i18n from "../lib/i18n-host.js";
-import type { DesktopSnapshot } from "../types.js";
+import i18n from "@spiritagent/i18n/host";
+import type { DesktopSnapshot } from "@spiritagent/api/types";
 import {
   ensureStoredSessionBundleRegistered,
   finishSessionActivationCommand,

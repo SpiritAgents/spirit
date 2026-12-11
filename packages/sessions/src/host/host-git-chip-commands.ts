@@ -1,4 +1,4 @@
-import i18n from "../lib/i18n-host.js";
+import i18n from "@spiritagent/i18n/host";
 import { buildGitChipUserTurn, GIT_CHIP_DISPLAY_I18N_KEYS } from "./git-chip-prompts.js";
 import type { HostExtensionCommandContext } from "./host-extension-commands.js";
 import type {
@@ -6,7 +6,7 @@ import type {
   DesktopSnapshot,
   GitChipAction,
   SubmitGitChipRequest,
-} from "../types.js";
+} from "@spiritagent/api/types";
 
 /** UI bubble label; matches git-changes-actions button copy. */
 export function buildGitChipDisplayText(action: GitChipAction, extraNote?: string): string {

@@ -5,15 +5,15 @@ import type {
 } from "@spiritagent/agent-core";
 import { cloneLlmMessageContent, cloneLlmProviderState } from "@spiritagent/agent-core";
 
-import i18n from "../lib/i18n-host.js";
+import i18n from "@spiritagent/i18n/host";
 import type {
   AskQuestionsResult,
   DesktopClientHost,
   DesktopDreamCollectorSnapshot,
   DesktopWebHostSnapshot,
   PendingQuestionsSnapshot,
-} from "../types.js";
-import type { DesktopToolRequest } from "./contracts.js";
+} from "@spiritagent/api/types";
+import type { DesktopToolRequest } from "@spiritagent/api/commands";
 import { resolveWorkspaceGroupingRoot } from "@spiritagent/workspace";
 import {
   type DesktopConfigFile,

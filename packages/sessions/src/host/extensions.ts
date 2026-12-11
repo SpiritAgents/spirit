@@ -24,12 +24,12 @@ import type {
   DesktopExtensionDesktopTab,
   DesktopExtensionListItem,
   DesktopMarketplaceCatalogEntry,
-} from "../types.js";
+} from "@spiritagent/api/types";
 
 function mapDesktopAuthorizations(
   manifest: HostExtensionManifest,
   configurations?: Record<string, boolean | undefined>,
-): import("../types.js").DesktopExtensionAuthorization[] | undefined {
+): import("@spiritagent/api/types").DesktopExtensionAuthorization[] | undefined {
   const authorizations = manifest.contributes?.authorizations;
   if (!authorizations?.length) {
     return undefined;
@@ -47,7 +47,7 @@ function mapDesktopAuthorizations(
 function mapDesktopAutomationTriggers(
   manifest: HostExtensionManifest,
   configurations?: Record<string, boolean | undefined>,
-): import("../types.js").DesktopExtensionAutomationTrigger[] | undefined {
+): import("@spiritagent/api/types").DesktopExtensionAutomationTrigger[] | undefined {
   const triggers = manifest.contributes?.automationTriggers;
   if (!triggers?.length) {
     return undefined;
@@ -263,7 +263,7 @@ function isMarketplaceCatalogInstalled(item: HostInstalledExtension): boolean {
  */
 export async function buildDesktopMarketplaceCatalogEntries(
   items: readonly MarketplaceCatalogItem[],
-  installedExtensions: readonly import("../types.js").DesktopExtensionListItem[] = [],
+  installedExtensions: readonly import("@spiritagent/api/types").DesktopExtensionListItem[] = [],
   options: {
     locale?: string;
     /** Reuse cached data-URL icons keyed by `<sourceId>/<name>@<version>` on pure locale switches. */

@@ -1,6 +1,6 @@
 import type { HostTodoRecord } from "@spiritagent/api/tools";
 
-import type { ConversationTodoSnapshot } from "../types.js";
+import type { ConversationTodoSnapshot } from "@spiritagent/api/types";
 import type { SessionBundle } from "./session-bundle.js";
 import { listSessionTodos, replaceSessionTodos } from "./daemon-sessions.js";
 import { mapHostTodoToDesktopItem } from "./todos.js";

@@ -1,7 +1,43 @@
 import type { ToolApprovalRequest } from "@spiritagent/agent-core";
+import type { FileContentPreviewPayload, FileDiffPreviewPayload } from "@spiritagent/api/types";
 
-import { monacoLanguageId } from "./monaco-language.js";
-import type { FileContentPreviewPayload, FileDiffPreviewPayload } from "../types.js";
+const EXTENSION_LANGUAGE_MAP: Record<string, string> = {
+  ts: "typescript",
+  tsx: "typescript",
+  mts: "typescript",
+  cts: "typescript",
+  js: "javascript",
+  jsx: "javascript",
+  mjs: "javascript",
+  cjs: "javascript",
+  json: "json",
+  jsonc: "json",
+  md: "markdown",
+  mdx: "markdown",
+  css: "css",
+  scss: "scss",
+  sass: "scss",
+  less: "less",
+  html: "html",
+  htm: "html",
+  yml: "yaml",
+  yaml: "yaml",
+  rs: "rust",
+  py: "python",
+  toml: "ini",
+  xml: "xml",
+  svg: "xml",
+  sql: "sql",
+  sh: "shell",
+  ps1: "powershell",
+};
+
+function previewLanguageId(relativePath: string): string {
+  const lower = relativePath.toLowerCase();
+  const dot = lower.lastIndexOf(".");
+  const ext = dot >= 0 ? lower.slice(dot + 1) : "";
+  return EXTENSION_LANGUAGE_MAP[ext] ?? "plaintext";
+}
 
 /**
  * Maps the executor-produced previews on a ToolApprovalRequest to the render payloads of the
@@ -18,7 +54,7 @@ export function fileDiffPreviewsForApprovalRequest(
   return [
     {
       relativePath: preview.path,
-      languageId: monacoLanguageId(preview.path),
+      languageId: previewLanguageId(preview.path),
       original: preview.original,
       modified: preview.modified,
       // Delete frames start collapsed: the content is only context for the decision.
@@ -40,7 +76,7 @@ export function fileContentPreviewForApprovalRequest(
   }
   return {
     relativePath: preview.path,
-    languageId: request.operation === "ls" ? "plaintext" : monacoLanguageId(preview.path),
+    languageId: request.operation === "ls" ? "plaintext" : previewLanguageId(preview.path),
     content: preview.content,
     ...(request.operation === "ls" ? { directory: true } : {}),
   };

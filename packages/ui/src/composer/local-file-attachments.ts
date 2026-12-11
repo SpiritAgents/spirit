@@ -1,17 +1,9 @@
-/** Host conversation snapshot attachment shape; structural subset of the desktop snapshot type. */
-export type LocalFileAttachmentSnapshot = {
-  path: string;
-  name: string;
-  isImage: boolean;
-};
+import type {
+  ComposerLocalFileAttachmentView,
+  LocalFileAttachmentSnapshot,
+} from "@spiritagent/api/composer";
 
-export interface ComposerLocalFileAttachmentView {
-  id: string;
-  path: string;
-  name: string;
-  isImage: boolean;
-  previewDataUrl?: string | null;
-}
+export type { ComposerLocalFileAttachmentView, LocalFileAttachmentSnapshot };
 
 export function basenameFromPath(value: string): string {
   const normalized = value.replace(/\\/g, "/");

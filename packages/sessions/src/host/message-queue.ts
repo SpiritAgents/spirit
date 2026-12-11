@@ -3,10 +3,10 @@ import path from "node:path";
 
 import type { PendingWorkspaceFile, ToolAgentActiveSkill } from "@spiritagent/agent-core";
 
-import i18n from "../lib/i18n-host.js";
-import type { ConversationMessageSnapshot, DesktopSnapshot } from "../types.js";
-import type { ComposerChipNavigateMeta } from "../lib/composer-chip-navigate-meta.js";
-import { spreadChipNavigateMeta } from "../lib/composer-chip-navigate-meta.js";
+import i18n from "@spiritagent/i18n/host";
+import type { ConversationMessageSnapshot, DesktopSnapshot } from "@spiritagent/api/types";
+import type { ComposerChipNavigateMeta } from "@spiritagent/api/lib/composer-chip-navigate-meta";
+import { spreadChipNavigateMeta } from "@spiritagent/api/lib/composer-chip-navigate-meta";
 import { isSessionBundleBusy } from "./direct-media-turn.js";
 import type { SessionBundle } from "./session-bundle.js";
 import type { SessionTurnOrchestratorContext } from "./session-turn-orchestrator.js";

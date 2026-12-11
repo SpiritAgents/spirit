@@ -28,7 +28,7 @@ import {
 import { modelRefKey } from "@spiritagent/config";
 import { spiritDataDir, type DesktopConfigFile } from "@spiritagent/sessions/host/storage";
 import { assertBackgroundModelReady } from "./provider-readiness.js";
-import type { DesktopHostRuntime } from "@spiritagent/sessions/host/runtime";
+import type { RemoteDesktopRuntime } from "@spiritagent/sessions/host/remote-runtime";
 import { latestTurnFinalReply } from "@spiritagent/sessions/host/turn-final-reply";
 import { createSessionId } from "@spiritagent/sessions/session-id";
 
@@ -238,7 +238,7 @@ export async function runDesktopAutomationOnce(
 async function persistAutomationSession(
   deps: RunDesktopAutomationOnceDeps,
   sessionId: string,
-  runtime: DesktopHostRuntime,
+  runtime: RemoteDesktopRuntime,
   projection: AutomationConversationProjection,
   persisted: ReturnType<typeof createPersistedSessionState>,
 ): Promise<void> {

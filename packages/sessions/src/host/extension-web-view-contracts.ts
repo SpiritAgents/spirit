@@ -1,4 +1,7 @@
-import type { DesktopExtensionWebViewCaptureRect, DesktopExtensionWebViewState } from "../types.js";
+import type {
+  DesktopExtensionWebViewCaptureRect,
+  DesktopExtensionWebViewState,
+} from "@spiritagent/api/types";
 
 export interface DesktopExtensionWebViewListing {
   viewId: string;

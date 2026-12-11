@@ -4,12 +4,10 @@ import { setImmediate as waitForImmediate } from "node:timers/promises";
 import type { HostDreamSourceSessionRef } from "@spiritagent/automations/dreams";
 import type { ModelRef } from "@spiritagent/config";
 
-import type { DesktopToolRequest } from "@spiritagent/sessions/host/contracts";
-import type { DesktopHostRuntime } from "@spiritagent/sessions/host/runtime";
+import type { DesktopToolRequest } from "@spiritagent/api/commands";
 import {
-  closeRemoteDesktopRuntime,
   openRemoteDesktopRuntime,
-  replyRemoteWorkspaceCapabilityTrust,
+  type RemoteDesktopRuntime,
 } from "@spiritagent/sessions/host/remote-runtime";
 import { buildEmptyAutomationArchive } from "./automation-runtime.js";
 import { spiritDataDir } from "@spiritagent/sessions/host/storage";
@@ -26,7 +24,7 @@ export interface CreateDreamCollectorRuntimeInput {
 }
 
 export interface DreamCollectorRuntimeHandle {
-  runtime: DesktopHostRuntime;
+  runtime: RemoteDesktopRuntime;
   dispose: () => Promise<void>;
 }
 
@@ -52,13 +50,15 @@ export function buildDreamCollectorRemoteCreateInput(input: CreateDreamCollector
 export async function createDreamCollectorRuntime(
   input: CreateDreamCollectorRuntimeInput,
 ): Promise<DreamCollectorRuntimeHandle> {
-  let runtime: DesktopHostRuntime | undefined;
+  let runtime: RemoteDesktopRuntime | undefined;
   runtime = await openRemoteDesktopRuntime({
     ...buildDreamCollectorRemoteCreateInput(input),
     onWorkspaceCapabilityTrustRequested: (requestId) => {
-      void replyRemoteWorkspaceCapabilityTrust(runtime!, requestId, "allowOnce").catch((error) => {
-        console.warn("[dream-collector] replyWorkspaceCapabilityTrust failed", error);
-      });
+      void runtime
+        ?.replyWorkspaceCapabilityTrust(requestId, "allowOnce")
+        .catch((error: unknown) => {
+          console.warn("[dream-collector] replyWorkspaceCapabilityTrust failed", error);
+        });
     },
   });
 
@@ -66,7 +66,7 @@ export async function createDreamCollectorRuntime(
     runtime,
     // Nothing else attaches to a collector session, so it is closed rather than left running.
     dispose: async () => {
-      await closeRemoteDesktopRuntime(runtime, { closeSession: true });
+      await runtime.close({ closeSession: true });
     },
   };
 }
@@ -78,7 +78,7 @@ export async function disposeDreamCollectorRuntime(
 }
 
 export async function submitDreamCollectorTurn(
-  runtime: DesktopHostRuntime,
+  runtime: RemoteDesktopRuntime,
   text: string,
 ): Promise<RuntimeTurnResult<unknown, DesktopToolRequest>> {
   await runtime.startUserTurnStreaming(text);
@@ -86,7 +86,7 @@ export async function submitDreamCollectorTurn(
 }
 
 export async function resumeDreamCollectorTurn(
-  runtime: DesktopHostRuntime,
+  runtime: RemoteDesktopRuntime,
   resume: () => Promise<void>,
 ): Promise<RuntimeTurnResult<unknown, DesktopToolRequest>> {
   await resume();
@@ -94,7 +94,7 @@ export async function resumeDreamCollectorTurn(
 }
 
 async function waitForDreamCollectorTurnResult(
-  runtime: DesktopHostRuntime,
+  runtime: RemoteDesktopRuntime,
 ): Promise<RuntimeTurnResult<unknown, DesktopToolRequest>> {
   while (true) {
     const completed = runtime.takeCompletedTurnResult();

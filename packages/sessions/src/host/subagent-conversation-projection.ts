@@ -6,8 +6,8 @@ import type {
 import { llmMessageTextContent } from "@spiritagent/agent-core";
 import { stripSubagentUserMessageTimestamp } from "../subagent-viewer.js";
 
-import type { ConversationMessageSnapshot } from "../types.js";
-import type { DesktopToolRequest } from "./contracts.js";
+import type { ConversationMessageSnapshot } from "@spiritagent/api/types";
+import type { DesktopToolRequest } from "@spiritagent/api/commands";
 import { DesktopMessageTimeline, type DesktopTimelineSegmentKind } from "./message-timeline.js";
 import {
   isWorktreeSubagentSession,
@@ -19,7 +19,7 @@ import {
   DesktopRuntimeEventOrchestrator,
   type DesktopRuntimeEventOrchestratorOptions,
 } from "./runtime-event-orchestrator.js";
-import type { DesktopHostRuntime } from "./runtime.js";
+import type { RemoteDesktopRuntime } from "./remote-runtime.js";
 import type { SessionBundle } from "./session-bundle.js";
 import { sanitizeConversationMessagesForPersistence } from "./sessions.js";
 
@@ -138,7 +138,7 @@ export class SubagentConversationProjection {
 
 function resolveSubagentSessionForProjection(
   bundle: SessionBundle,
-  runtime: DesktopHostRuntime | undefined,
+  runtime: RemoteDesktopRuntime | undefined,
   sessionId: string,
 ): SubagentSessionArchiveEntry | undefined {
   if (runtime) {
@@ -173,7 +173,7 @@ export function ensureSubagentConversationProjection(
 /** @returns Whether a sub-session event was applied (lets the tick decide whether to request a throttled push). */
 export function syncSubagentConversationProjections(
   bundle: SessionBundle,
-  runtime: DesktopHostRuntime | undefined,
+  runtime: RemoteDesktopRuntime | undefined,
 ): boolean {
   if (!runtime) {
     return false;
@@ -214,7 +214,7 @@ function syncWorktreeBootstrapCardOnProjection(
 
 function syncSubagentWorktreeBootstrapCards(
   bundle: SessionBundle,
-  runtime: DesktopHostRuntime,
+  runtime: RemoteDesktopRuntime,
 ): void {
   for (const session of runtime.childSessionArchives()) {
     const isWorktreeSubagent = isWorktreeSubagentSession(session.summary);

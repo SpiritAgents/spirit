@@ -1,12 +1,12 @@
 import type { ChatArchive, ToolAgentActiveSkill, RuntimeEvent } from "@spiritagent/agent-core";
 import type { StoredSessionKind } from "@spiritagent/api/stored-sessions";
-import type { DesktopToolRequest } from "./contracts.js";
+import type { DesktopToolRequest } from "@spiritagent/api/commands";
 import type { ApprovalLevel } from "@spiritagent/api/approval-level";
 import type { WorkLocationKind } from "@spiritagent/api/work-location";
 
-import type { ModelRef } from "../types.js";
+import type { ModelRef } from "@spiritagent/api/types";
 
-import type { DesktopHostRuntime } from "./runtime.js";
+import type { RemoteDesktopRuntime } from "./remote-runtime.js";
 import type { DesktopToolExecutor } from "./tool-executor.js";
 
 import type {
@@ -14,7 +14,7 @@ import type {
   ConversationContextUsageSnapshot,
   ConversationMessageSnapshot,
   FileRewindWarning,
-} from "../types.js";
+} from "@spiritagent/api/types";
 import type { QueuedUserTurn } from "./message-queue.js";
 import type { PendingWorktreeBootstrap } from "./worktree-bootstrap-card.js";
 import type { DesktopTimelineSegmentKind, DesktopMessageTimeline } from "./message-timeline.js";
@@ -51,9 +51,9 @@ export interface SessionBundle {
   persisted: PersistedSessionState;
   workspaceRoot: string;
   /** Per-pane workspace binding; foreground syncs to global config on activation. */
-  workspaceBinding?: import("../types.js").DesktopWorkspaceBinding;
+  workspaceBinding?: import("@spiritagent/api/types").DesktopWorkspaceBinding;
   /** Git snapshot for background panes whose workspace differs from host state. */
-  scopedGit?: import("../types.js").DesktopGitSnapshot;
+  scopedGit?: import("@spiritagent/api/types").DesktopGitSnapshot;
   activeSession?: ActiveSessionSnapshot;
   messages: ConversationMessageSnapshot[];
   messageTimeline: DesktopMessageTimeline;
@@ -82,12 +82,12 @@ export interface SessionBundle {
   deferredRuntimeHostEvents: RuntimeEvent<DesktopToolRequest>[];
   /** Provider builtin preview callIds applied in a prior drain (for deferring terminal previews). */
   responsesBuiltInPreviewSeenCallIds: Set<string>;
-  runtime?: DesktopHostRuntime;
+  runtime?: RemoteDesktopRuntime;
   /** Fingerprint of host config used when `runtime` was last built for this bundle. */
   runtimeActivationSignature?: string;
   toolExecutor?: DesktopToolExecutor;
   toolExecutorWorkspaceRoot?: string;
-  cachedTodoSnapshot?: import("../types.js").ConversationTodoSnapshot;
+  cachedTodoSnapshot?: import("@spiritagent/api/types").ConversationTodoSnapshot;
   /** Bumped on rewind restore; exposed as `conversation.revision` in snapshots. */
   conversationRevision: number;
   /** Projection cache for refreshArchiveFromRuntime: skip recomputation while the timeline instance + revision are unchanged. */

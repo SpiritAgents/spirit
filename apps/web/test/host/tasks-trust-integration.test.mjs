@@ -58,13 +58,13 @@ test("full chain: edit -> gate re-evaluates -> prompt enqueued -> allow -> menu 
     await flushPromptQueue();
     // Gated: the pushed menu is empty and a prompt is pending with the task listed.
     assert.deepEqual(pushed.at(-1), []);
-    const pending = service["pendingWorkspaceCapabilityTrust"];
+    const pending = service["controllers"].conversation["pendingWorkspaceCapabilityTrustState"];
     assert.ok(pending);
     assert.equal(pending.hooks.length, 0);
     assert.equal(pending.tasks.items.length, 1);
     assert.equal(pending.tasks.items[0].label, "ws-task");
 
-    await service["applyTasksCapabilityTrustDecision"](
+    await service["controllers"].automationsTasks.applyTasksCapabilityTrustDecision(
       { workspaceRoot, contentHash: pending.tasks.contentHash },
       "alwaysTrust",
     );
@@ -89,37 +89,40 @@ test("deny chain: no re-prompt for the same hash, re-prompt after edit, allow re
 
     await service.refreshTasksFromDisk();
     await flushPromptQueue();
-    const pending = service["pendingWorkspaceCapabilityTrust"];
+    const pending = service["controllers"].conversation["pendingWorkspaceCapabilityTrustState"];
     assert.ok(pending);
 
     // Answer through the queue exactly like replyWorkspaceCapabilityTrust does, then drop
     // the pending request (that clearing lives in the reply command).
-    await service["tasksTrustPromptQueue"].handleReply(
+    await service["controllers"].conversation["tasksTrustPromptQueue"].handleReply(
       "deny",
-      service["pendingWorkspaceCapabilityTrust"],
+      service["controllers"].conversation["pendingWorkspaceCapabilityTrustState"],
     );
-    service["pendingWorkspaceCapabilityTrust"] = undefined;
+    service["controllers"].conversation["pendingWorkspaceCapabilityTrustState"] = undefined;
     assert.deepEqual(pushed.at(-1), []);
     assert.deepEqual((await loadWorkspaceCapabilityTrustStore(spiritDataDir)).tasks, []);
 
     // Same content: the deny hash is remembered and no new prompt is enqueued.
     await service.refreshTasksFromDisk();
     await flushPromptQueue();
-    assert.equal(service["pendingWorkspaceCapabilityTrust"], undefined);
+    assert.equal(
+      service["controllers"].conversation["pendingWorkspaceCapabilityTrustState"],
+      undefined,
+    );
 
     // Content change: the gate re-prompts.
     await writeSpiritTasks(workspaceRoot, "make all");
     await service.refreshTasksFromDisk();
     await flushPromptQueue();
-    const reprompt = service["pendingWorkspaceCapabilityTrust"];
+    const reprompt = service["controllers"].conversation["pendingWorkspaceCapabilityTrustState"];
     assert.ok(reprompt);
     assert.notEqual(reprompt.tasks.contentHash, pending.tasks.contentHash);
 
-    await service["tasksTrustPromptQueue"].handleReply(
+    await service["controllers"].conversation["tasksTrustPromptQueue"].handleReply(
       "allowOnce",
-      service["pendingWorkspaceCapabilityTrust"],
+      service["controllers"].conversation["pendingWorkspaceCapabilityTrustState"],
     );
-    service["pendingWorkspaceCapabilityTrust"] = undefined;
+    service["controllers"].conversation["pendingWorkspaceCapabilityTrustState"] = undefined;
     assert.deepEqual(
       pushed.at(-1).map((item) => item.label),
       ["ws-task"],
@@ -135,7 +138,7 @@ test("merged prompt: one reply applies the tasks decision while the hooks sectio
     const root = canonicalizeWorkspaceRoot(workspaceRoot);
 
     // A hooks prompt for the same root is already open.
-    service["pendingWorkspaceCapabilityTrust"] = {
+    service["controllers"].conversation["pendingWorkspaceCapabilityTrustState"] = {
       workspaceRoot: root,
       contentHash: "hooks-hash",
       hashChanged: false,
@@ -148,15 +151,15 @@ test("merged prompt: one reply applies the tasks decision while the hooks sectio
       ],
     };
 
-    await service["evaluateWorkspaceTasksTrust"]("test");
-    const pending = service["pendingWorkspaceCapabilityTrust"];
+    await service["controllers"].automationsTasks.evaluateWorkspaceTasksTrust("test");
+    const pending = service["controllers"].conversation["pendingWorkspaceCapabilityTrustState"];
     assert.equal(pending.hooks.length, 1);
     assert.equal(pending.tasks.items.length, 1);
     assert.equal(pending.tasks.items[0].label, "ws-task");
 
-    await service["tasksTrustPromptQueue"].handleReply(
+    await service["controllers"].conversation["tasksTrustPromptQueue"].handleReply(
       "alwaysTrust",
-      service["pendingWorkspaceCapabilityTrust"],
+      service["controllers"].conversation["pendingWorkspaceCapabilityTrustState"],
     );
     const store = await loadWorkspaceCapabilityTrustStore(spiritDataDir);
     assert.deepEqual(
@@ -230,13 +233,16 @@ test("reply consumes the pending request before applying, so a second reply find
     await writeSpiritTasks(workspaceRoot, "make");
     await service.refreshTasksFromDisk();
     await flushPromptQueue();
-    assert.ok(service["pendingWorkspaceCapabilityTrust"]);
+    assert.ok(service["controllers"].conversation["pendingWorkspaceCapabilityTrustState"]);
 
     const first = service
       .replyWorkspaceCapabilityTrust({ decision: "alwaysTrust" })
       .catch((error) => error);
     // The pending request was consumed synchronously, before the apply path's file I/O.
-    assert.equal(service["pendingWorkspaceCapabilityTrust"], undefined);
+    assert.equal(
+      service["controllers"].conversation["pendingWorkspaceCapabilityTrustState"],
+      undefined,
+    );
     const second = await service
       .replyWorkspaceCapabilityTrust({ decision: "deny" })
       .catch((error) => error);
@@ -251,33 +257,34 @@ test("reply consumes the pending request before applying, so a second reply find
 test("a trust prompt never emits the launch's first live snapshot; it rides the natural one", async () => {
   await withService(async ({ service, workspaceRoot }) => {
     await writeSpiritTasks(workspaceRoot, "make");
-    const original = service["emitLiveSnapshotUpdate"];
+    const runtimeController = service["controllers"].runtime;
+    const original = runtimeController.emitLiveSnapshotUpdate;
     let emitCalls = 0;
-    service["emitLiveSnapshotUpdate"] = () => {
+    runtimeController.emitLiveSnapshotUpdate = () => {
       emitCalls += 1;
-      return original.call(service);
+      return original.call(runtimeController);
     };
 
     // Launch phase: no live snapshot has been emitted yet. The prompt is
     // registered in state but must not push one of its own.
-    await service["evaluateWorkspaceTasksTrust"]("startup");
+    await service["controllers"].automationsTasks.evaluateWorkspaceTasksTrust("startup");
     await flushPromptQueue();
     assert.equal(emitCalls, 0);
-    assert.ok(service["pendingWorkspaceCapabilityTrust"]);
+    assert.ok(service["controllers"].conversation["pendingWorkspaceCapabilityTrustState"]);
 
     // The natural first emission happens (whatever produces it); the pending
     // request is part of that snapshot's state.
-    service["emitLiveSnapshotUpdate"]();
+    runtimeController.emitLiveSnapshotUpdate();
     assert.equal(emitCalls, 1);
 
     // Afterwards the prompt path emits normally again: answer the first
     // prompt, change the content, and the next prompt pushes its own emit.
-    await service["tasksTrustPromptQueue"].handleReply(
+    await service["controllers"].conversation["tasksTrustPromptQueue"].handleReply(
       "deny",
-      service["pendingWorkspaceCapabilityTrust"],
+      service["controllers"].conversation["pendingWorkspaceCapabilityTrustState"],
     );
     await writeSpiritTasks(workspaceRoot, "make all");
-    await service["evaluateWorkspaceTasksTrust"]("startup");
+    await service["controllers"].automationsTasks.evaluateWorkspaceTasksTrust("startup");
     await flushPromptQueue();
     assert.equal(emitCalls, 2);
   });

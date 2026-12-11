@@ -1,7 +1,7 @@
 import type { JsonValue, ToolApprovalPrompt, ToolApprovalRequest } from "@spiritagent/agent-core";
-import { formatDesktopAutomationTimeOfDay } from "./automation-schedule.js";
-import type { DesktopAutomationTrigger } from "./automation-trigger.js";
-import { isValidDesktopAutomationTrigger } from "./automation-trigger.js";
+import { formatDesktopAutomationTimeOfDay } from "@spiritagent/api/lib/automation-schedule";
+import type { DesktopAutomationTrigger } from "@spiritagent/api/lib/automation-trigger";
+import { isValidDesktopAutomationTrigger } from "@spiritagent/api/lib/automation-trigger";
 import { formatLazyToolCallDetail } from "./lazy-tool-call-display.js";
 
 export type ApprovalPromptTranslate = (key: string, options?: Record<string, unknown>) => string;
@@ -86,7 +86,7 @@ function approvalViewTitle(
       return t("approval.title.useResource", { subject: request.subject });
     case "lazy_tool_call":
       // MCP titles read "{Server} {Tool}" from the advertised titles, else the ids in UI casing
-      // (well-known overrides keep `ai` → `AI`); unknown providers keep the generic title.
+      // (well-known overrides keep `ai` → `AI`); non-MCP lazy tool calls use the generic title.
       if (request.provider === "mcp") {
         return formatLazyToolCallDetail("mcp", request.server, request.tool, request);
       }
@@ -150,7 +150,7 @@ function approvalViewBody(request: ToolApprovalRequest, t: ApprovalPromptTransla
           ? t("approval.field.noArguments")
           : JSON.stringify(request.arguments, null, 2);
       return [
-        // Unknown providers keep their provider line since the title cannot carry it.
+        // Non-MCP lazy tool calls emit provider, server, tool, and arguments lines since the generic title does not carry them.
         t("approval.field.provider", { provider: request.provider }),
         t("approval.field.server", { server: request.server }),
         t("approval.field.tool", { tool: request.tool }),

@@ -1,4 +1,4 @@
-import i18n from "../lib/i18n-host.js";
+import i18n from "@spiritagent/i18n/host";
 import type {
   LlmMessageContent,
   RuntimePendingApproval,
@@ -46,8 +46,8 @@ import type {
   MessageAuxSnapshot,
   PendingAssistantAux,
   ToolBlockSnapshot,
-} from "../types.js";
-import type { DesktopToolRequest } from "./contracts.js";
+} from "@spiritagent/api/types";
+import type { DesktopToolRequest } from "@spiritagent/api/commands";
 
 export { isSubagentStatusSurfaceText, parsePendingSubagentStatusText };
 
@@ -499,59 +499,7 @@ export function applyToolCallSummaryCopy(
   };
 }
 
-/** Scans backward from the end of history for the **last** non-empty `assistant` body (the OpenAI path often has no `role: tool` in `historyStore`, so this is the fallback while awaiting approval). */
-export function lastAssistantPlainTextInHistory(
-  hist: ReadonlyArray<{ role: string; content: string | LlmMessageContent }>,
-): string | undefined {
-  for (let i = hist.length - 1; i >= 0; i -= 1) {
-    const m = hist[i];
-    const text = m ? historyMessageText(m.content).trim() : "";
-    if (m?.role === "assistant" && text) {
-      return text;
-    }
-  }
-  return undefined;
-}
-
-/**
- * From the "last user message" up to the first `tool`, take the **first** non-empty assistant body.
- * On the OpenAI path, tool results are usually not in `history()`'s LlmMessages; using the "last" assistant
- * would wrongly pick the post-tool final text, overwriting/mismatching the prefix already shown during streaming (e.g. "OK, let me check…").
- */
-export function assistantPrefixBeforeFirstToolInCurrentTurn(
-  hist: ReadonlyArray<{ role: string; content: string | LlmMessageContent }>,
-): string | undefined {
-  let lastUserIdx = -1;
-  for (let i = hist.length - 1; i >= 0; i -= 1) {
-    if (hist[i]?.role === "user") {
-      lastUserIdx = i;
-      break;
-    }
-  }
-
-  let firstToolIdx = -1;
-  for (let i = lastUserIdx + 1; i < hist.length; i += 1) {
-    if (hist[i]?.role === "tool") {
-      firstToolIdx = i;
-      break;
-    }
-  }
-
-  const end = firstToolIdx >= 0 ? firstToolIdx : hist.length;
-  for (let i = lastUserIdx + 1; i < end; i += 1) {
-    const m = hist[i];
-    if (!m) {
-      continue;
-    }
-    const text = historyMessageText(m.content).trim();
-    if (m.role === "assistant" && text) {
-      return text;
-    }
-  }
-
-  return undefined;
-}
-
+/** Returns the latest non-empty assistant plain text in the current turn's history not yet present in the current turn's messages. */
 export function latestUnsyncedAssistantTextInCurrentTurn(
   hist: ReadonlyArray<{ role: string; content: string | LlmMessageContent }>,
   messages: ReadonlyArray<ConversationMessageSnapshot>,
@@ -674,9 +622,7 @@ export function stripRedundantThinkingFromMessageAux(
   return normalizedAux;
 }
 
-export function isStandaloneSubagentStatusAux(
-  pendingAux: PendingAssistantAux | undefined,
-): boolean {
+function isStandaloneSubagentStatusAux(pendingAux: PendingAssistantAux | undefined): boolean {
   return Boolean(pendingAux && parsePendingSubagentStatusText(pendingAux.statusText));
 }
 
