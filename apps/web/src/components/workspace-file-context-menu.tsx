@@ -6,7 +6,7 @@ import {
   ContextMenuItem,
   ContextMenuSectionItems,
   type ContextMenuSectionItem,
-} from "@/components/ui/context-menu";
+} from "@spiritagent/ui/context-menu";
 import { desktopShellPlatform } from "@/lib/desktop-shell";
 
 import {

@@ -8,9 +8,9 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { useComposerDraftSegments } from "@/hooks/composer-draft-store";
 import { useAppSurfaceNavigation } from "@/hooks/useAppSurfaceNavigation";
-import { useDesktopRuntime } from "@/hooks/useDesktopRuntime";
+import { useDesktopRuntime, type DesktopRuntime } from "@/hooks/useDesktopRuntime";
 import { useFocusedPaneComposerInsertCallbacks } from "@/lib/focused-pane-composer-insert";
-import type { DesktopLiveUpdate, DesktopSnapshot, SessionListItem } from "@/types";
+import type { DesktopLiveUpdate, DesktopSnapshot, SessionListItem } from "@spiritagent/api/types";
 
 const liveListeners = new Set<(update: DesktopLiveUpdate) => void>();
 
@@ -197,7 +197,7 @@ test("ThreadSidebar and WorkspaceToolsDock do not re-render during 30Hz streamin
   const ComposerDraftSubscriber = memo(function ComposerDraftSubscriber({
     store,
   }: {
-    store: ReturnType<typeof useDesktopRuntime>["composerDraftStore"];
+    store: DesktopRuntime["composerDraftStore"];
   }) {
     composerSubscriberRenders += 1;
     const segments = useComposerDraftSegments(store, true);

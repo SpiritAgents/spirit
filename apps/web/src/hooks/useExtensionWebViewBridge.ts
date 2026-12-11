@@ -12,8 +12,8 @@ import type {
   DesktopExtensionWebViewNavigationPolicy,
   DesktopExtensionWebViewRequest,
   DesktopExtensionWebViewState,
-  WorkspaceExtensionToolTab,
-} from "@/types";
+} from "@spiritagent/api/types";
+import type { WorkspaceExtensionToolTab } from "@/lib/workspace-tool-tabs";
 
 export const EXTENSION_WEBVIEW_WEBPREFERENCES = "contextIsolation=yes, sandbox=yes";
 

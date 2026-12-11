@@ -1,65 +1,46 @@
 import type { HostApi } from "../host-api";
-import type { ApprovalLevel, LocalFileComposerRoute, WorkLocationKind } from "../types.js";
 import type {
-  AddMcpServerRequest,
-  BootstrapRequest,
-  SyncLocaleRequest,
-  CommitChangesRequest,
-  GitHistorySnapshot,
-  GitCommitMessageSnapshot,
-  GitWorkingTreeSnapshot,
-  ReadGitHistoryRequest,
-  ReadGitCommitMessageRequest,
-  CreateRuleRequest,
-  CreateSkillRequest,
-  DeleteExtensionRequest,
-  DeleteMcpServerRequest,
-  DeleteHookEntryRequest,
-  DeleteRuleRequest,
+  DesktopAutomationDetail,
+  DesktopAutomationListItem,
+  DesktopConversationDelta,
   DesktopDreamOverviewItem,
-  DeleteSkillRequest,
+  DesktopExtensionTabEvent,
+  DesktopLiveUpdate,
   DesktopMcpServerInspection,
-  McpAppCallToolRequest,
-  McpAppCallToolResponse,
-  McpAppReadResourceRequest,
-  McpAppReadResourceResponse,
-  McpAppUpdateModelContextRequest,
   DesktopSnapshot,
-  ImportExtensionRequest,
-  AddMarketplaceSourceRequest,
-  InstallBuiltInExtensionRequest,
-  InstallMarketplaceExtensionRequest,
-  RemoveMarketplaceSourceRequest,
-  UpdateExtensionRequest,
-  SaveHookEntryRequest,
-  SetExtensionEnabledRequest,
-  UpdateExtensionSettingsRequest,
-  QueryWorkspaceFileReferenceSuggestionsRequest,
-  QueuedUserTurnRequest,
-  RewindAndSubmitMessageRequest,
-  ForkSessionRequest,
-  AbortConversationRequest,
-  BeginSplitPaneSessionRequest,
-  BeginSplitPaneSessionResponse,
-  BeginSideChatPaneSessionRequest,
-  BeginSideChatPaneSessionResponse,
-  ForkSessionIntoSideChatRequest,
-  SetVisiblePaneSessionsRequest,
-  CloseSplitPaneSessionRequest,
-  FocusPaneSessionRequest,
-  SyncSplitPaneSessionsRequest,
-  SessionListItem,
-  WorkspaceExplorerListResult,
-  WorkspaceFileReferenceSuggestionsResponse,
+  DesktopWorkspaceToolsSnapshot,
+  GitCommitMessageSnapshot,
+  GitHistorySnapshot,
+  GitWorkingTreeSnapshot,
   HostTextFileStatResult,
-  WorkspaceReadTextFileResult,
-  WriteHostTextFileRequest,
-  WriteWorkspaceTextFileRequest,
-  UpdateConfigRequest,
+  LinkPreviewDocument,
+  LocalFileComposerRoute,
   MarketplaceInstallCommandResult,
   MarketplaceSourceCommandResult,
   MarketplaceUpdateCommandResult,
-} from "../types";
+  McpAppCallToolResponse,
+  McpAppReadResourceResponse,
+  ProviderAuthBeginResponse,
+  ProviderAuthCancelResponse,
+  ProviderAuthPollResponse,
+  ProviderConnectResponse,
+  ProviderDisconnectResponse,
+  ProviderListCatalogResponse,
+  ProviderListInstancesResponse,
+  ProviderModelsAddResponse,
+  ProviderModelsRefreshResponse,
+  ProviderModelsUpdateResponse,
+  RequestExtensionUiGrantResponse,
+  SessionListItem,
+  WorkspaceContentSearchResult,
+  WorkspaceExplorerListResult,
+  WorkspaceFileReferenceIndexSnapshot,
+  WorkspaceFileReferenceSuggestionsResponse,
+  WorkspaceReadTextFileResult,
+  BeginSideChatPaneSessionResponse,
+  BeginSplitPaneSessionResponse,
+  CodeCompletionResponse,
+} from "@spiritagent/api/types";
 
 const DEFAULT_HOST_URL = import.meta.env.VITE_SPIRIT_HOST_URL?.toString().trim() || "";
 const WEB_HOST_TOKEN_STORAGE_KEY = "spirit-web-host-token";
@@ -120,16 +101,12 @@ export function createWebHostApi(): HostApi {
   const baseUrl = DEFAULT_HOST_URL || "";
 
   type DreamListener = {
-    callback: (update: import("../types").DesktopLiveUpdate) => void;
+    callback: (update: DesktopLiveUpdate) => void;
     onError?: (error: unknown) => void;
   };
   const dreamListeners = new Set<DreamListener>();
-  const workspaceToolTabsListeners = new Set<
-    (snapshot: import("../types").DesktopWorkspaceToolsSnapshot) => void
-  >();
-  const extensionTabEventListeners = new Set<
-    (event: import("../types").DesktopExtensionTabEvent) => void
-  >();
+  const workspaceToolTabsListeners = new Set<(snapshot: DesktopWorkspaceToolsSnapshot) => void>();
+  const extensionTabEventListeners = new Set<(event: DesktopExtensionTabEvent) => void>();
   const streamHealthListeners = new Set<(healthy: boolean) => void>();
   let eventStreamHealthy = false;
   let eventStreamController: AbortController | undefined;
@@ -183,7 +160,11 @@ export function createWebHostApi(): HostApi {
         },
       },
       controller.signal,
-    );
+    ).finally(() => {
+      if (eventStreamController === controller) {
+        eventStreamController = undefined;
+      }
+    });
   };
 
   const stopEventStreamIfUnused = () => {
@@ -198,9 +179,14 @@ export function createWebHostApi(): HostApi {
     }
   };
 
+  const rejectDesktopOnlyWorkspaceShellAction = () =>
+    Promise.reject(
+      new Error("Workspace file shell actions are only available in the Electron desktop app."),
+    );
+
   return {
     kind: "web",
-    bootstrap(request?: BootstrapRequest) {
+    bootstrap(request) {
       const shouldIsolate = !request?.workspaceRoot;
       return postWithApprovalRetry<DesktopSnapshot>(
         baseUrl,
@@ -211,164 +197,129 @@ export function createWebHostApi(): HostApi {
         }),
       ).then((snapshot) => {
         rememberWebViewingSession(snapshot);
+        if (
+          dreamListeners.size > 0 ||
+          workspaceToolTabsListeners.size > 0 ||
+          extensionTabEventListeners.size > 0
+        ) {
+          ensureEventStream();
+        }
         return snapshot;
       });
     },
-    syncLocale(request: SyncLocaleRequest) {
+    syncLocale(request) {
       return post<DesktopSnapshot>(baseUrl, "/api/locale", request);
     },
-    commitChanges(request: CommitChangesRequest) {
+    commitChanges(request) {
       return post<DesktopSnapshot>(baseUrl, "/api/git/commit", request);
     },
-    updateConfig(request: UpdateConfigRequest) {
+    updateConfig(request) {
       return post<DesktopSnapshot>(baseUrl, "/api/config", request);
     },
-    providerListCatalog(request?: import("@spiritagent/api/types").ProviderListCatalogRequest) {
+    providerListCatalog(request) {
       const qs = request?.locale ? `?locale=${encodeURIComponent(request.locale)}` : "";
-      return get<import("@spiritagent/api/types").ProviderListCatalogResponse>(
-        baseUrl,
-        `/api/providers/catalog${qs}`,
-      );
+      return get<ProviderListCatalogResponse>(baseUrl, `/api/providers/catalog${qs}`);
     },
-    providerListInstances(request?: import("@spiritagent/api/types").ProviderListInstancesRequest) {
+    providerListInstances(request) {
       const qs = request?.locale ? `?locale=${encodeURIComponent(request.locale)}` : "";
-      return get<import("@spiritagent/api/types").ProviderListInstancesResponse>(
-        baseUrl,
-        `/api/providers/instances${qs}`,
-      );
+      return get<ProviderListInstancesResponse>(baseUrl, `/api/providers/instances${qs}`);
     },
-    providerConnect(request: import("@spiritagent/api/types").ProviderConnectRequest) {
-      return post<import("@spiritagent/api/types").ProviderConnectResponse>(
-        baseUrl,
-        "/api/providers/connect",
-        request,
-      );
+    providerConnect(request) {
+      return post<ProviderConnectResponse>(baseUrl, "/api/providers/connect", request);
     },
-    providerDisconnect(request: import("@spiritagent/api/types").ProviderDisconnectRequest) {
-      return post<import("@spiritagent/api/types").ProviderDisconnectResponse>(
-        baseUrl,
-        "/api/providers/disconnect",
-        request,
-      );
+    providerDisconnect(request) {
+      return post<ProviderDisconnectResponse>(baseUrl, "/api/providers/disconnect", request);
     },
-    providerModelsRefresh(request: import("@spiritagent/api/types").ProviderModelsRefreshRequest) {
-      return post<import("@spiritagent/api/types").ProviderModelsRefreshResponse>(
-        baseUrl,
-        "/api/providers/models/refresh",
-        request,
-      );
+    providerModelsRefresh(request) {
+      return post<ProviderModelsRefreshResponse>(baseUrl, "/api/providers/models/refresh", request);
     },
-    providerModelsAdd(request: import("@spiritagent/api/types").ProviderModelsAddRequest) {
-      return post<import("@spiritagent/api/types").ProviderModelsAddResponse>(
-        baseUrl,
-        "/api/providers/models/add",
-        request,
-      );
+    providerModelsAdd(request) {
+      return post<ProviderModelsAddResponse>(baseUrl, "/api/providers/models/add", request);
     },
-    providerModelsUpdate(request: import("@spiritagent/api/types").ProviderModelsUpdateRequest) {
-      return post<import("@spiritagent/api/types").ProviderModelsUpdateResponse>(
-        baseUrl,
-        "/api/providers/models/update",
-        request,
-      );
+    providerModelsUpdate(request) {
+      return post<ProviderModelsUpdateResponse>(baseUrl, "/api/providers/models/update", request);
     },
-    providerAuthBegin(request: import("@spiritagent/api/types").ProviderAuthBeginRequest) {
-      return post<import("@spiritagent/api/types").ProviderAuthBeginResponse>(
-        baseUrl,
-        "/api/providers/auth/begin",
-        request,
-      );
+    providerAuthBegin(request) {
+      return post<ProviderAuthBeginResponse>(baseUrl, "/api/providers/auth/begin", request);
     },
-    providerAuthPoll(request: import("@spiritagent/api/types").ProviderAuthPollRequest) {
-      return post<import("@spiritagent/api/types").ProviderAuthPollResponse>(
-        baseUrl,
-        "/api/providers/auth/poll",
-        request,
-      );
+    providerAuthPoll(request) {
+      return post<ProviderAuthPollResponse>(baseUrl, "/api/providers/auth/poll", request);
     },
-    providerAuthCancel(request: import("@spiritagent/api/types").ProviderAuthCancelRequest) {
-      return post<import("@spiritagent/api/types").ProviderAuthCancelResponse>(
-        baseUrl,
-        "/api/providers/auth/cancel",
-        request,
-      );
+    providerAuthCancel(request) {
+      return post<ProviderAuthCancelResponse>(baseUrl, "/api/providers/auth/cancel", request);
     },
-    async openExternalUrl(request: import("@spiritagent/api/types").OpenExternalUrlRequest) {
+    async openExternalUrl(request) {
       if (typeof window !== "undefined") {
         window.open(request.url, "_blank", "noopener,noreferrer");
       }
     },
-    fetchLinkPreview(request: import("@spiritagent/api/types").LinkPreviewRequest) {
-      return post<import("@spiritagent/api/types").LinkPreviewDocument>(
-        baseUrl,
-        "/api/link-preview",
-        request,
-      );
+    fetchLinkPreview(request) {
+      return post<LinkPreviewDocument>(baseUrl, "/api/link-preview", request);
     },
-    addMcpServer(request: AddMcpServerRequest) {
+    addMcpServer(request) {
       return post<DesktopSnapshot>(baseUrl, "/api/mcps", request);
     },
-    deleteMcpServer(request: DeleteMcpServerRequest) {
+    deleteMcpServer(request) {
       return post<DesktopSnapshot>(baseUrl, "/api/mcps/remove", request);
     },
-    saveHookEntry(request: SaveHookEntryRequest) {
+    saveHookEntry(request) {
       return post<DesktopSnapshot>(baseUrl, "/api/hooks", request);
     },
-    deleteHookEntry(request: DeleteHookEntryRequest) {
+    deleteHookEntry(request) {
       return post<DesktopSnapshot>(baseUrl, "/api/hooks/remove", request);
     },
-    inspectMcpServer(name: string) {
+    inspectMcpServer(name) {
       return post<DesktopMcpServerInspection>(baseUrl, "/api/mcps/inspect", { name });
     },
-    mcpAppReadResource(request: McpAppReadResourceRequest) {
+    mcpAppReadResource(request) {
       return post<McpAppReadResourceResponse>(baseUrl, "/api/mcp-apps/read-resource", request);
     },
-    mcpAppCallTool(request: McpAppCallToolRequest) {
+    mcpAppCallTool(request) {
       return post<McpAppCallToolResponse>(baseUrl, "/api/mcp-apps/call-tool", request);
     },
-    mcpAppUpdateModelContext(request: McpAppUpdateModelContextRequest) {
+    mcpAppUpdateModelContext(request) {
       return post<{ ok: true }>(baseUrl, "/api/mcp-apps/update-model-context", request);
     },
-    importExtension(request: ImportExtensionRequest) {
+    importExtension(request) {
       return post<DesktopSnapshot>(baseUrl, "/api/extensions", request);
     },
-    installBuiltInExtension(request: InstallBuiltInExtensionRequest) {
+    installBuiltInExtension(request) {
       return post<DesktopSnapshot>(baseUrl, "/api/extensions/install-built-in", request);
     },
-    addMarketplaceSource(request: AddMarketplaceSourceRequest) {
+    addMarketplaceSource(request) {
       return post<MarketplaceSourceCommandResult>(baseUrl, "/api/marketplaces/add", request);
     },
-    removeMarketplaceSource(request: RemoveMarketplaceSourceRequest) {
+    removeMarketplaceSource(request) {
       return post<DesktopSnapshot>(baseUrl, "/api/marketplaces/remove", request);
     },
-    installMarketplaceExtension(request: InstallMarketplaceExtensionRequest) {
+    installMarketplaceExtension(request) {
       return post<MarketplaceInstallCommandResult>(baseUrl, "/api/extensions/install", request);
     },
-    updateExtension(request: UpdateExtensionRequest) {
+    updateExtension(request) {
       return post<MarketplaceUpdateCommandResult>(baseUrl, "/api/extensions/update", request);
     },
-    deleteExtension(request: DeleteExtensionRequest) {
+    deleteExtension(request) {
       return post<DesktopSnapshot>(baseUrl, "/api/extensions/remove", request);
     },
-    setExtensionEnabled(request: SetExtensionEnabledRequest) {
+    setExtensionEnabled(request) {
       return post<DesktopSnapshot>(baseUrl, "/api/extensions/enabled", request);
     },
     invokeExtensionAction(request) {
       return post<unknown>(baseUrl, "/api/extensions/action", request);
     },
-    updateExtensionSettings(request: UpdateExtensionSettingsRequest) {
+    updateExtensionSettings(request) {
       return post<DesktopSnapshot>(baseUrl, "/api/extensions/settings", request);
     },
-    createRule(request: CreateRuleRequest) {
+    createRule(request) {
       return post<DesktopSnapshot>(baseUrl, "/api/rules", request);
     },
-    createSkill(request: CreateSkillRequest) {
+    createSkill(request) {
       return post<DesktopSnapshot>(baseUrl, "/api/skills", request);
     },
-    deleteRule(request: DeleteRuleRequest) {
+    deleteRule(request) {
       return post<DesktopSnapshot>(baseUrl, "/api/rules/remove", request);
     },
-    deleteSkill(request: DeleteSkillRequest) {
+    deleteSkill(request) {
       return post<DesktopSnapshot>(baseUrl, "/api/skills/remove", request);
     },
     submitGitChip(request) {
@@ -388,19 +339,19 @@ export function createWebHostApi(): HostApi {
         },
       );
     },
-    setLoopEnabled(enabled: boolean) {
+    setLoopEnabled(enabled) {
       return post<DesktopSnapshot>(baseUrl, "/api/loop", { enabled });
     },
-    setApprovalLevel(approvalLevel: ApprovalLevel) {
+    setApprovalLevel(approvalLevel) {
       return post<DesktopSnapshot>(baseUrl, "/api/approval", { approvalLevel });
     },
-    setPendingGitBranch(branch: string) {
+    setPendingGitBranch(branch) {
       return post<DesktopSnapshot>(baseUrl, "/api/git/pending-branch", { branch });
     },
-    setWorkLocation(workLocation: WorkLocationKind) {
+    setWorkLocation(workLocation) {
       return post<DesktopSnapshot>(baseUrl, "/api/git/work-location", { workLocation });
     },
-    checkoutGitBranch(request: import("../types.js").CheckoutGitBranchRequest) {
+    checkoutGitBranch(request) {
       return post<DesktopSnapshot>(baseUrl, "/api/git/checkout", request);
     },
     mergeWorktreeToMain() {
@@ -415,45 +366,44 @@ export function createWebHostApi(): HostApi {
     readGitWorkingTree() {
       return post<GitWorkingTreeSnapshot>(baseUrl, "/api/git/working-tree", {});
     },
-    readGitHistory(request: ReadGitHistoryRequest = {}) {
+    readGitHistory(request = {}) {
       return post<GitHistorySnapshot>(baseUrl, "/api/git/history", request);
     },
-    readGitCommitMessage(request: ReadGitCommitMessageRequest) {
+    readGitCommitMessage(request) {
       return post<GitCommitMessageSnapshot>(baseUrl, "/api/git/commit-message", request);
     },
-
-    abortConversation(request?: AbortConversationRequest) {
+    abortConversation(request) {
       return post<DesktopSnapshot>(baseUrl, "/api/abort", request ?? {});
     },
-    abortShell(toolCallId: string) {
+    abortShell(toolCallId) {
       return post<DesktopSnapshot>(baseUrl, "/api/abort-shell-command", { toolCallId });
     },
-    moveToBackground(toolCallId: string) {
+    moveToBackground(toolCallId) {
       return post<DesktopSnapshot>(baseUrl, "/api/background", { toolCallId });
     },
-    continueAssistantCompletion(messageId: number) {
+    continueAssistantCompletion(messageId) {
       return post<DesktopSnapshot>(baseUrl, "/api/continue", { messageId });
     },
-    rewindAndSubmitMessage(request: RewindAndSubmitMessageRequest) {
+    rewindAndSubmitMessage(request) {
       return post<DesktopSnapshot>(baseUrl, "/api/rewind-submit", request);
     },
-    forkSession(request: ForkSessionRequest) {
+    forkSession(request) {
       return post<DesktopSnapshot>(baseUrl, "/api/fork-session", request);
     },
-    reorderQueuedUserTurn(request: QueuedUserTurnRequest) {
+    reorderQueuedUserTurn(request) {
       return post<DesktopSnapshot>(baseUrl, "/api/queue/reorder", request);
     },
-    sendQueuedUserTurnNow(request: QueuedUserTurnRequest) {
+    sendQueuedUserTurnNow(request) {
       return post<DesktopSnapshot>(baseUrl, "/api/queue/send-now", request);
     },
-    removeQueuedUserTurn(request: QueuedUserTurnRequest) {
+    removeQueuedUserTurn(request) {
       return post<DesktopSnapshot>(baseUrl, "/api/queue/remove", request);
     },
-    poll(request?: import("../types.js").PollRequest) {
+    poll(request) {
       const body = withWebViewingSessionId(request ?? {});
       return post<DesktopSnapshot>(baseUrl, "/api/poll", body);
     },
-    setSubagentViewerTarget(parentToolCallId: string | null) {
+    setSubagentViewerTarget(parentToolCallId) {
       return post<DesktopSnapshot>(baseUrl, "/api/subagent-viewer-target", { parentToolCallId });
     },
     listDreamsOverview() {
@@ -473,10 +423,10 @@ export function createWebHostApi(): HostApi {
       );
     },
     listAutomations() {
-      return get<import("../types.js").DesktopAutomationListItem[]>(baseUrl, "/api/automations");
+      return get<DesktopAutomationListItem[]>(baseUrl, "/api/automations");
     },
-    getAutomation(automationId: string) {
-      return get<import("../types.js").DesktopAutomationDetail | null>(
+    getAutomation(automationId) {
+      return get<DesktopAutomationDetail | null>(
         baseUrl,
         `/api/automations/${encodeURIComponent(automationId)}`,
       ).then((detail) => detail ?? undefined);
@@ -541,43 +491,26 @@ export function createWebHostApi(): HostApi {
     replyPendingApproval(request) {
       return post<DesktopSnapshot>(baseUrl, "/api/approval", request);
     },
-    replyPendingQuestions(request: import("../types").ReplyPendingQuestionsRequest) {
+    replyPendingQuestions(request) {
       return post<DesktopSnapshot>(baseUrl, "/api/questions", request);
     },
-    replyWorkspaceCapabilityTrust(
-      request: import("../types").ReplyWorkspaceCapabilityTrustRequest,
-    ) {
+    replyWorkspaceCapabilityTrust(request) {
       return post<DesktopSnapshot>(baseUrl, "/api/workspace-capability-trust", request);
     },
-    resolveExtensionUi(request: import("../types").ResolveExtensionUiRequest) {
+    resolveExtensionUi(request) {
       return post<DesktopSnapshot>(baseUrl, "/api/extension-ui", request);
     },
-    requestExtensionUiGrant(request: import("../types").RequestExtensionUiGrantRequest) {
-      return post<import("../types").RequestExtensionUiGrantResponse>(
-        baseUrl,
-        "/api/extensions/ui-grant",
-        request,
-      );
+    requestExtensionUiGrant(request) {
+      return post<RequestExtensionUiGrantResponse>(baseUrl, "/api/extensions/ui-grant", request);
     },
-    replyExtensionHostRequest(request: import("../types").ReplyExtensionHostRequest) {
+    replyExtensionHostRequest(request) {
       return post<DesktopSnapshot>(baseUrl, "/api/extensions/host-reply", request);
     },
     getWorkspaceToolTabs() {
-      return get<import("../types").DesktopWorkspaceToolsSnapshot>(
-        baseUrl,
-        "/api/workspace/tool-tabs",
-      );
+      return get<DesktopWorkspaceToolsSnapshot>(baseUrl, "/api/workspace/tool-tabs");
     },
-    syncWorkspaceToolTabs(request: {
-      expectedRevision: number;
-      tabs: import("../types").DesktopWorkspaceToolTab[];
-      activeTabId: string;
-    }) {
-      return post<import("../types").DesktopWorkspaceToolsSnapshot>(
-        baseUrl,
-        "/api/workspace/tool-tabs",
-        request,
-      );
+    syncWorkspaceToolTabs(request) {
+      return post<DesktopWorkspaceToolsSnapshot>(baseUrl, "/api/workspace/tool-tabs", request);
     },
     subscribeWorkspaceToolTabsUpdates(callback) {
       workspaceToolTabsListeners.add(callback);
@@ -635,71 +568,71 @@ export function createWebHostApi(): HostApi {
     listSessions() {
       return get<SessionListItem[]>(baseUrl, "/api/sessions");
     },
-    openSession(sessionId: string) {
+    openSession(sessionId) {
       return post<DesktopSnapshot>(
         baseUrl,
         "/api/sessions/open",
         withWebClientHost({ sessionId, activate: false }),
       );
     },
-    beginSplitPaneSession(request: BeginSplitPaneSessionRequest) {
+    beginSplitPaneSession(request) {
       return post<BeginSplitPaneSessionResponse>(baseUrl, "/api/sessions/split/begin", request);
     },
-    beginSideChatPaneSession(request: BeginSideChatPaneSessionRequest) {
+    beginSideChatPaneSession(request) {
       return post<BeginSideChatPaneSessionResponse>(
         baseUrl,
         "/api/sessions/side-chat/begin",
         request,
       );
     },
-    forkSessionIntoSideChat(request: ForkSessionIntoSideChatRequest) {
+    forkSessionIntoSideChat(request) {
       return post<DesktopSnapshot>(baseUrl, "/api/sessions/side-chat/fork", request);
     },
-    setVisiblePaneSessions(request: SetVisiblePaneSessionsRequest) {
+    setVisiblePaneSessions(request) {
       return post<DesktopSnapshot>(baseUrl, "/api/sessions/split/visible", request);
     },
-    syncSplitPaneSessions(request: SyncSplitPaneSessionsRequest) {
+    syncSplitPaneSessions(request) {
       return post<DesktopSnapshot>(baseUrl, "/api/sessions/split/sync", request);
     },
-    focusPaneSession(request: FocusPaneSessionRequest) {
+    focusPaneSession(request) {
       return post<DesktopSnapshot>(baseUrl, "/api/sessions/split/focus", request);
     },
-    closeSplitPaneSession(request: CloseSplitPaneSessionRequest) {
+    closeSplitPaneSession(request) {
       return post<DesktopSnapshot>(baseUrl, "/api/sessions/split/close", request);
     },
-    switchPaneWorkspace(request: import("../types").SwitchPaneWorkspaceRequest) {
+    switchPaneWorkspace(request) {
       return post<DesktopSnapshot>(baseUrl, "/api/sessions/split/workspace", request);
     },
-    switchPaneModel(request: import("../types").SwitchPaneModelRequest) {
+    switchPaneModel(request) {
       return post<DesktopSnapshot>(baseUrl, "/api/sessions/split/model", request);
     },
-    setPanePendingGitBranch(request: import("../types").SetPanePendingGitBranchRequest) {
+    setPanePendingGitBranch(request) {
       return post<DesktopSnapshot>(baseUrl, "/api/sessions/split/pending-branch", request);
     },
-    setPaneWorkLocation(request: import("../types").SetPaneWorkLocationRequest) {
+    setPaneWorkLocation(request) {
       return post<DesktopSnapshot>(baseUrl, "/api/sessions/split/work-location", request);
     },
-    checkoutPaneGitBranch(request: import("../types").CheckoutPaneGitBranchRequest) {
+    checkoutPaneGitBranch(request) {
       return post<DesktopSnapshot>(baseUrl, "/api/sessions/split/checkout-branch", request);
     },
-    deleteSession(sessionId: string) {
+    deleteSession(sessionId) {
       return post<DesktopSnapshot>(baseUrl, "/api/sessions/delete", { sessionId });
     },
-    renameSession(sessionId: string, displayName: string) {
+    renameSession(sessionId, displayName) {
       return post<DesktopSnapshot>(baseUrl, "/api/sessions/rename", { sessionId, displayName });
     },
-    setSessionPinned(sessionId: string, pinned: boolean) {
+    setSessionPinned(sessionId, pinned) {
       return post<DesktopSnapshot>(baseUrl, "/api/sessions/pin", { sessionId, pinned });
     },
-    listWorkspaceFileReferenceSuggestions(request: QueryWorkspaceFileReferenceSuggestionsRequest) {
+    listWorkspaceFileReferenceSuggestions(request) {
       return post<WorkspaceFileReferenceSuggestionsResponse>(
         baseUrl,
         "/api/workspace/file-reference-suggestions",
         request,
       );
     },
-    requestCodeCompletion(request: import("../types").RequestCodeCompletionRequest) {
-      return post<import("../types").CodeCompletionResponse>(
+    requestCodeCompletion(request) {
+      return post<CodeCompletionResponse>(
         baseUrl,
         "/api/workspace/code-completion/request",
         request,
@@ -708,84 +641,51 @@ export function createWebHostApi(): HostApi {
     abortCodeCompletion() {
       return post<void>(baseUrl, "/api/workspace/code-completion/abort");
     },
-    recordCodeCompletionFileState(
-      request: import("../types").RecordCodeCompletionFileStateRequest,
-    ) {
+    recordCodeCompletionFileState(request) {
       return post<void>(baseUrl, "/api/workspace/code-completion/record-file-state", request);
     },
     primeWorkspaceFileReferenceIndex() {
       return post<void>(baseUrl, "/api/workspace/file-reference-index/prime");
     },
     getWorkspaceFileReferenceIndex() {
-      return post<import("../types").WorkspaceFileReferenceIndexSnapshot>(
+      return post<WorkspaceFileReferenceIndexSnapshot>(
         baseUrl,
         "/api/workspace/file-reference-index",
       );
     },
-    listWorkspaceExplorerChildren(relativePath: string) {
+    listWorkspaceExplorerChildren(relativePath) {
       return post<WorkspaceExplorerListResult>(baseUrl, "/api/workspace/explorer", {
         relativePath,
       });
     },
-    readWorkspaceTextFile(
-      relativePath: string,
-      options?: import("../types").ReadWorkspaceTextFileOptions,
-    ) {
+    readWorkspaceTextFile(relativePath, options) {
       return post<WorkspaceReadTextFileResult>(baseUrl, "/api/workspace/file", {
         relativePath,
         ...(options?.optional ? { optional: true } : {}),
       });
     },
-    searchWorkspaceContent(request: import("../types").WorkspaceContentSearchRequest) {
-      return post<import("../types").WorkspaceContentSearchResult>(
-        baseUrl,
-        "/api/workspace/search",
-        request,
-      );
+    searchWorkspaceContent(request) {
+      return post<WorkspaceContentSearchResult>(baseUrl, "/api/workspace/search", request);
     },
-    writeWorkspaceTextFile(request: WriteWorkspaceTextFileRequest) {
+    writeWorkspaceTextFile(request) {
       return post<void>(baseUrl, "/api/workspace/file/write", request);
     },
-    revealWorkspaceEntry() {
-      return Promise.reject(
-        new Error("Workspace file shell actions are only available in the Electron desktop app."),
-      );
-    },
-    renameWorkspaceEntry() {
-      return Promise.reject(
-        new Error("Workspace file shell actions are only available in the Electron desktop app."),
-      );
-    },
-    createWorkspaceEntry() {
-      return Promise.reject(
-        new Error("Workspace file shell actions are only available in the Electron desktop app."),
-      );
-    },
-    moveWorkspaceEntry() {
-      return Promise.reject(
-        new Error("Workspace file shell actions are only available in the Electron desktop app."),
-      );
-    },
-    trashWorkspaceEntry() {
-      return Promise.reject(
-        new Error("Workspace file shell actions are only available in the Electron desktop app."),
-      );
-    },
-    forceDeleteWorkspaceEntry() {
-      return Promise.reject(
-        new Error("Workspace file shell actions are only available in the Electron desktop app."),
-      );
-    },
-    readHostTextFile(absolutePath: string) {
+    revealWorkspaceEntry: rejectDesktopOnlyWorkspaceShellAction,
+    renameWorkspaceEntry: rejectDesktopOnlyWorkspaceShellAction,
+    createWorkspaceEntry: rejectDesktopOnlyWorkspaceShellAction,
+    moveWorkspaceEntry: rejectDesktopOnlyWorkspaceShellAction,
+    trashWorkspaceEntry: rejectDesktopOnlyWorkspaceShellAction,
+    forceDeleteWorkspaceEntry: rejectDesktopOnlyWorkspaceShellAction,
+    readHostTextFile(absolutePath) {
       return post<WorkspaceReadTextFileResult>(baseUrl, "/api/host/file", { absolutePath });
     },
-    writeHostTextFile(request: WriteHostTextFileRequest) {
+    writeHostTextFile(request) {
       return post<void>(baseUrl, "/api/host/file/write", request);
     },
-    statHostTextFile(absolutePath: string) {
+    statHostTextFile(absolutePath) {
       return post<HostTextFileStatResult>(baseUrl, "/api/host/file/stat", { absolutePath });
     },
-    classifyLocalFileComposerRoute(absolutePath: string) {
+    classifyLocalFileComposerRoute(absolutePath) {
       return post<LocalFileComposerRoute>(baseUrl, "/api/host/file/classify-composer-route", {
         absolutePath,
       });
@@ -805,7 +705,7 @@ export function createWebHostApi(): HostApi {
     async saveLocalImageAs() {
       return false;
     },
-  };
+  } satisfies HostApi;
 }
 
 async function get<T>(baseUrl: string, path: string): Promise<T> {
@@ -896,14 +796,14 @@ function consumeWebHostQueryToken(): void {
 async function consumeEventStream(
   baseUrl: string,
   handlers: {
-    onLiveUpdate: (update: import("../types").DesktopLiveUpdate) => void;
+    onLiveUpdate: (update: DesktopLiveUpdate) => void;
     hasSnapshotListeners: () => boolean;
     onStreamHealthChange: (healthy: boolean) => void;
     onWorkspaceToolTabs: (
       windowId: string | undefined,
-      snapshot: import("../types").DesktopWorkspaceToolsSnapshot,
+      snapshot: DesktopWorkspaceToolsSnapshot,
     ) => void;
-    onExtensionTabEvent: (event: import("../types").DesktopExtensionTabEvent) => void;
+    onExtensionTabEvent: (event: DesktopExtensionTabEvent) => void;
     onError?: (error: unknown) => void;
   },
   signal: AbortSignal,
@@ -1029,14 +929,12 @@ async function consumeEventStream(
             if (parsed.kind === "workspace-tool-tabs" && parsed.snapshot) {
               handlers.onWorkspaceToolTabs(
                 typeof parsed.windowId === "string" ? parsed.windowId : undefined,
-                parsed.snapshot as import("../types").DesktopWorkspaceToolsSnapshot,
+                parsed.snapshot as DesktopWorkspaceToolsSnapshot,
               );
               continue;
             }
             if (parsed.kind === "extension-tab-event" && parsed.event) {
-              handlers.onExtensionTabEvent(
-                parsed.event as import("../types").DesktopExtensionTabEvent,
-              );
+              handlers.onExtensionTabEvent(parsed.event as DesktopExtensionTabEvent);
               continue;
             }
             if (!handlers.hasSnapshotListeners()) {
@@ -1058,7 +956,7 @@ async function consumeEventStream(
               if (awaitingResync) {
                 continue;
               }
-              const delta = parsed as unknown as import("../types").DesktopConversationDelta;
+              const delta = parsed as unknown as DesktopConversationDelta;
               const viewingId = webViewingSessionId.trim();
               if (!viewingId || delta.sessionId === viewingId) {
                 recordAppliedState(delta.sessionId, delta.revision);

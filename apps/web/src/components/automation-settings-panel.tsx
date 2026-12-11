@@ -19,13 +19,13 @@ import {
   type ProviderPickerCatalogRow,
 } from "@spiritagent/ui/model-picker";
 import { WorkspaceSelectorMenu } from "@/components/workspace-selector-menu";
-import { Button } from "@/components/ui/button";
+import { Button } from "@spiritagent/ui/button";
 import {
   isValidDesktopAutomationTrigger,
   type DesktopAutomationTrigger,
 } from "@/lib/automation-trigger";
 import { FONT_WEIGHT_MEDIUM } from "@/lib/desktop-typography";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 import type {
   ApprovalLevel,
   DesktopAutomationDefinition,
@@ -33,8 +33,8 @@ import type {
   DesktopUpdateAutomationRequest,
   DesktopWorkspaceBinding,
   ModelRef,
-} from "@/types";
-import { resolveWorkspaceBindingForStoredRoot } from "@/lib/workspace-display-label";
+} from "@spiritagent/api/types";
+import { resolveWorkspaceBindingForStoredRoot } from "@spiritagent/ui/chrome/workspace-display-label";
 
 type AutomationSettingsPanelProps = {
   automationId: string;

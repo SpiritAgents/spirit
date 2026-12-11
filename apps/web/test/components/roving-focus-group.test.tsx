@@ -6,14 +6,14 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { createRef, useRef, useState } from "react";
 import { expect, test, vi } from "vitest";
 
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@spiritagent/ui/tooltip";
 import {
   RovingFocusAction,
   RovingFocusGrid,
   RovingFocusGroup,
   RovingFocusItem,
   useVirtualRovingFocus,
-} from "@/components/ui/roving-focus-group";
+} from "@spiritagent/ui/roving-focus-group";
 
 async function flushRovingFocus() {
   await act(async () => {

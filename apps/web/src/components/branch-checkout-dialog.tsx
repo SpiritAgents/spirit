@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
 
-import { AlertDialog } from "@/components/ui/alert-dialog";
-import type { DesktopSnapshot } from "@/types";
+import { AlertDialog } from "@spiritagent/ui/alert-dialog";
+import type { DesktopSnapshot } from "@spiritagent/api/types";
 
 export type BranchCheckoutDialogProps = {
   open: boolean;

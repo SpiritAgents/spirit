@@ -1,6 +1,9 @@
 import { createContext, useContext, type ReactNode } from "react";
 
-import type { WorkspaceReadTextFileResult, ReadWorkspaceTextFileOptions } from "@/types";
+import type {
+  WorkspaceReadTextFileResult,
+  ReadWorkspaceTextFileOptions,
+} from "@spiritagent/api/types";
 
 export type ToolCallDiffHostContextValue = {
   workspaceRoot: string;

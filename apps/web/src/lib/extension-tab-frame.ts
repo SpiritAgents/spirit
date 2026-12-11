@@ -3,7 +3,10 @@ import {
   resolveExtensionPageUrl,
   SPIRIT_EXTENSION_UI_ORIGIN,
 } from "@/lib/extension-page-frame";
-import type { RequestExtensionUiGrantRequest, RequestExtensionUiGrantResponse } from "@/types";
+import type {
+  RequestExtensionUiGrantRequest,
+  RequestExtensionUiGrantResponse,
+} from "@spiritagent/api/types";
 
 export {
   EXTENSION_PAGE_READY_REQUEST as SPIRIT_EXTENSION_TAB_READY_REQUEST,

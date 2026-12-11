@@ -8,14 +8,14 @@ import { beforeEach, expect, test, vi } from "vitest";
 import { ExecuteChildToolsProvider } from "@/components/tool-call/execute-child-tools-context";
 import { ExecuteToolGroup } from "@/components/tool-call/execute-tool-group";
 import { ToolCallCollapsible } from "@/components/tool-call/tool-call-collapsible";
-import { TooltipProvider } from "@/components/ui/tooltip";
+import { TooltipProvider } from "@spiritagent/ui/tooltip";
 import {
   executeToolHasExpandableOutput,
   isElidedForegroundExecuteMessage,
 } from "@/lib/execute-tool-group";
 import i18n from "@/lib/i18n";
 import { toolHasExpandableContent } from "@/lib/tool-call-display";
-import type { ConversationMessageSnapshot, ToolBlockSnapshot } from "@/types";
+import type { ConversationMessageSnapshot, ToolBlockSnapshot } from "@spiritagent/api/types";
 
 vi.mock("@/components/shell-tool-xterm-output", () => ({
   ShellToolXtermOutput: ({ text }: { text: string }) => <pre>{text}</pre>,

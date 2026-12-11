@@ -1,5 +1,6 @@
-import type { ToolBlockSnapshot } from "@/types";
-import { joinWithCjkSpacing } from "@/lib/cjk";
+import type { ToolBlockSnapshot } from "@spiritagent/api/types";
+import { joinWithCjkSpacing } from "@spiritagent/ui/cjk";
+import { parseToolArgsExcerpt } from "@/lib/tool-args-excerpt";
 
 export type AskQuestionsAnswerGroup = {
   question: string;
@@ -24,34 +25,11 @@ type AskQuestionsResultRecord = {
   }>;
 };
 
-function parseJsonRecord(raw: string | undefined): Record<string, unknown> | undefined {
-  const trimmed = raw?.trim() ?? "";
-  if (!trimmed.startsWith("{")) {
-    return undefined;
-  }
-  try {
-    const parsed: unknown = JSON.parse(trimmed);
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-      ? (parsed as Record<string, unknown>)
-      : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-/**
- * The ask_questions card's structured Q&A groups: answer ids resolved back to their readable
- * question titles / option labels via the request (unresolvable ids pass through verbatim — old
- * snapshots predate full-fidelity args). Questions submitted with no selection keep their group
- * with an empty `answers` list (the UI renders the localized no-selection placeholder); a skipped
- * form lists its questions the same way. Returns undefined only when there is nothing to show
- * (still streaming, or the request is missing).
- */
 export function resolveAskQuestionsAnswerGroups(
   tool: Pick<ToolBlockSnapshot, "argsExcerpt" | "outputExcerpt">,
 ): AskQuestionsAnswerGroup[] | undefined {
-  const request = parseJsonRecord(tool.argsExcerpt) as AskQuestionsRequestRecord | undefined;
-  const result = parseJsonRecord(tool.outputExcerpt) as AskQuestionsResultRecord | undefined;
+  const request = parseToolArgsExcerpt(tool.argsExcerpt) as AskQuestionsRequestRecord | undefined;
+  const result = parseToolArgsExcerpt(tool.outputExcerpt) as AskQuestionsResultRecord | undefined;
   const questions = Array.isArray(request?.questions) ? request.questions : [];
 
   // A skipped form still shows its questions, each with the no-selection placeholder.

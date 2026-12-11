@@ -8,7 +8,7 @@ import { expect, test, vi } from "vitest";
 
 import { PendingQuestionsCard } from "@/components/pending-questions-card";
 import type { QuestionDraft } from "@/hooks/useDesktopRuntime";
-import type { PendingQuestionsSnapshot } from "@/types";
+import type { PendingQuestionsSnapshot } from "@spiritagent/api/types";
 
 const pendingQuestions: PendingQuestionsSnapshot = {
   toolCallId: "questions-1",

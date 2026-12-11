@@ -7,7 +7,7 @@ import type {
 } from "@/components/conversation/conversation-view";
 import { useComposerController } from "@/hooks/useComposerController";
 import { useConversationViewState } from "@/hooks/useConversationViewState";
-import type { useDesktopRuntime } from "@/hooks/useDesktopRuntime";
+import type { DesktopRuntime } from "@/hooks/useDesktopRuntime";
 import { useMessageRewind } from "@/hooks/useMessageRewind";
 import type { useSubagentViewer } from "@/hooks/useSubagentViewer";
 import type { useCompactionUiDemo } from "@/hooks/useCompactionUiDemo";
@@ -23,9 +23,8 @@ import {
 import { resolvePaneDesktopSnapshot } from "@/lib/pane-desktop-snapshot";
 import type { EditorFileTarget } from "@/lib/workspace-editor-navigation";
 import type { ConversationAbortShortcutTargetRef } from "@/lib/conversation-abort-shortcut";
-import type { ConversationMessageSnapshot, DesktopSnapshot } from "@/types";
+import type { ConversationMessageSnapshot, DesktopSnapshot } from "@spiritagent/api/types";
 
-type DesktopRuntime = ReturnType<typeof useDesktopRuntime>;
 type SubagentViewer = ReturnType<typeof useSubagentViewer>;
 type CompactionDemo = ReturnType<typeof useCompactionUiDemo>;
 type LongConversationListDemo = ReturnType<typeof useLongConversationListDemo>;

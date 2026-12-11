@@ -632,11 +632,6 @@
     "continue": "Continue",
     "forkThread": "Fork Thread",
     "turnErrorRetrying": "Retrying {{attempt}}/{{maxAttempts}}",
-    "firstTimePairing": "First-Time Pairing",
-    "pairingDescription": "Enter the pairing code shown on the Desktop settings page.",
-    "pairingCode": "Pairing Code",
-    "enterPairingCode": "Please enter the pairing code.",
-    "pairingFailed": "Pairing failed. Please check the pairing code.",
     "pair": "Pair",
     "sidebarAndTools": "Sidebar and Tools",
     "hideSidebar": "Collapse Sidebar",
@@ -686,7 +681,10 @@
     "discardAndSwitchConfirmTitle": "Discard changes and switch to \"{{branch}}\"?",
     "discardAndSwitchConfirmDescription": "There are uncommitted changes. After discarding, these local modifications will be permanently lost.",
     "modelPickerMode": "Mode",
-    "modelPickerKnobOutOfRange": "Current selection is not supported by this model. Choose a valid option."
+    "modelPickerKnobOutOfRange": "Current selection is not supported by this model. Choose a valid option.",
+    "deviceAuthRequiredTitle": "Device Authorization Required",
+    "deviceAuthRequiredDescription": "Open the pairing link or scan the QR code from Spirit Desktop Settings to authorize this device.",
+    "retryConnection": "Retry"
   },
   "approval": {
     "title": {
@@ -704,7 +702,6 @@
       "editFile": "Edit File",
       "deleteFile": "Delete File",
       "applyPatch": "Apply Patch",
-      "lazyBuiltInToolCall": "built-in tool_call",
       "lazyToolCall": "tool_call",
       "useResource": "Allow {{product.name}} to use {{subject}}?"
     },
@@ -1008,7 +1005,6 @@
     "hostNotSupportPickWorkspace": "The current host does not support selecting workspace directories.",
     "hostNotSupportPickFile": "The current host does not support selecting local files.",
     "hostNotSupportSaveImage": "The current host does not support saving images.",
-    "hostNotSupportWebPair": "The current host does not support Web pairing.",
     "hostNotReady": "Host is not ready.",
     "attachmentsNotSupportedWithSlash": "Attachments are not yet supported with Slash commands.",
     "hostNotSupportExportSession": "The current host does not support /export-session.",

@@ -1,4 +1,4 @@
-import type { ConversationMessageSnapshot } from "../types.js";
+import type { ConversationMessageSnapshot } from "@spiritagent/api/types";
 
 /** UI-only demo ids — negative, never persisted. */
 export const LONG_CONVERSATION_LIST_DEMO_ID_BASE = -930_000;

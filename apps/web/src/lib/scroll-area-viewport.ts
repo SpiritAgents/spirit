@@ -1,6 +1,6 @@
 import type { ComponentRef } from "react";
 
-import type { ScrollArea } from "@/components/ui/scroll-area";
+import type { ScrollArea } from "@spiritagent/ui/scroll-area";
 import { prefersReducedMotion } from "@/lib/reduce-motion";
 
 export function scrollAreaViewport(

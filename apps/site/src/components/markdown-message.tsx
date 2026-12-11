@@ -2,7 +2,7 @@ import type { ComponentProps, HTMLAttributes, ImgHTMLAttributes, InputHTMLAttrib
 import { Streamdown, type Components } from "streamdown";
 import { FONT_WEIGHT_MEDIUM, FONT_WEIGHT_NORMAL } from "@/lib/typography";
 
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 
 const markdownComponents = {
   h1: ({ className, ...props }: HTMLAttributes<HTMLHeadingElement>) => (

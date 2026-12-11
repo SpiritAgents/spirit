@@ -1,4 +1,6 @@
+import { getElectronShellBridge } from "@/adapters/electron";
 import { flushDesktopRendererStorage } from "./desktop-renderer-storage";
+import { readStorageItem, removeStorageItem, writeStorageItem } from "./safe-storage";
 
 export const UI_LAYOUT_SCALE_STORAGE_KEY = "spirit-desktop-ui-layout-scale" as const;
 export const UI_LAYOUT_SCALE_ROOT_ID = "spirit-ui-scale-root" as const;
@@ -26,18 +28,15 @@ export function normalizeUiLayoutScale(raw: unknown): number {
 }
 
 export function getStoredUiLayoutScale(): number {
-  if (typeof localStorage === "undefined") {
-    return DEFAULT_UI_LAYOUT_SCALE;
-  }
-  return normalizeUiLayoutScale(localStorage.getItem(UI_LAYOUT_SCALE_STORAGE_KEY));
+  return normalizeUiLayoutScale(readStorageItem(UI_LAYOUT_SCALE_STORAGE_KEY));
 }
 
 export function setStoredUiLayoutScale(scale: number): void {
   const normalized = clampUiLayoutScale(scale);
   if (normalized === DEFAULT_UI_LAYOUT_SCALE) {
-    localStorage.removeItem(UI_LAYOUT_SCALE_STORAGE_KEY);
+    removeStorageItem(UI_LAYOUT_SCALE_STORAGE_KEY);
   } else {
-    localStorage.setItem(UI_LAYOUT_SCALE_STORAGE_KEY, String(normalized));
+    writeStorageItem(UI_LAYOUT_SCALE_STORAGE_KEY, String(normalized));
   }
   flushDesktopRendererStorage();
 }
@@ -75,8 +74,8 @@ function syncDarwinTrafficLightPosition(scale: number): void {
   if (typeof window === "undefined") {
     return;
   }
-  const api = window.spiritDesktop;
-  if (!api || api.platform !== "darwin") {
+  const shell = getElectronShellBridge();
+  if (!shell || shell.platform !== "darwin") {
     return;
   }
   if (darwinTrafficLightSyncFrame !== null) {
@@ -84,7 +83,7 @@ function syncDarwinTrafficLightPosition(scale: number): void {
   }
   darwinTrafficLightSyncFrame = window.requestAnimationFrame(() => {
     darwinTrafficLightSyncFrame = null;
-    void api.syncTrafficLightPosition(computeDarwinTrafficLightPosition(scale));
+    void shell.syncTrafficLightPosition(computeDarwinTrafficLightPosition(scale));
   });
 }
 
@@ -118,7 +117,7 @@ export function applyUiLayoutScale(scale: number): void {
   }
   lastAppliedUiLayoutScale = normalized;
   syncDarwinTrafficLightPosition(normalized);
-  void window.spiritDesktop?.setUiLayoutScale(normalized);
+  getElectronShellBridge()?.setUiLayoutScale(normalized);
 }
 
 export function stepUiLayoutScale(current: number, direction: "in" | "out"): number {

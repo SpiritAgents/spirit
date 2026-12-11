@@ -5,11 +5,12 @@ import type {
   ProviderEntryMeta,
   ProviderPickerCatalogRow,
 } from "@spiritagent/ui/model-picker";
+import { isElectronHostBridgeAvailable } from "@/adapters/electron";
 import type {
   ProviderContributionSummaryDto,
   ProviderInspectedInstanceDto,
   ProviderInspectedModelDto,
-} from "@/types";
+} from "@spiritagent/api/types";
 
 export type ConnectFormFieldDto = ProviderContributionSummaryDto["connectForm"]["fields"][number];
 
@@ -89,7 +90,7 @@ export function isLocalLoopbackHost(): boolean {
   if (typeof window === "undefined") {
     return true;
   }
-  if (window.spiritDesktop !== undefined) {
+  if (isElectronHostBridgeAvailable()) {
     return true;
   }
   const host = window.location.hostname.trim().toLowerCase();

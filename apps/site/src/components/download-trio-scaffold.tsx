@@ -3,7 +3,7 @@ import { DownloadCliTerminalPreview } from "@/components/download-cli-terminal-p
 import { DownloadCopyInstallButton } from "@/components/download-copy-install-button";
 import { SpiritDesktopWindow } from "@/components/spirit-desktop-window";
 import { SpiritDownloadButton } from "@/components/spirit-download-button";
-import { Button } from "@/components/ui/button";
+import { Button } from "@spiritagent/ui/button";
 import { useI18n } from "@/i18n/provider";
 import {
   LANDING_FEATURE_FRAME_CLASS,
@@ -11,7 +11,7 @@ import {
   LANDING_TRIO_GRID_CLASS,
 } from "@/lib/site-layout";
 import { FONT_WEIGHT_MEDIUM } from "@/lib/typography";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 
 export function DownloadTrioScaffold() {
   const { messages } = useI18n();

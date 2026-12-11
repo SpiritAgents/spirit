@@ -20,9 +20,9 @@ import { ConversationNavPlaceholder } from "@/components/conversation/conversati
 import { ConversationMessageSelectionMenu } from "@/components/conversation/conversation-message-selection-menu";
 import { DesktopLayoutChromeBar } from "@/components/layout/desktop-layout-chrome-bar";
 import { sessionGitTooltipItemFromChromeSession } from "@/components/session-list-git-tooltip";
-import { Button } from "@/components/ui/button";
-import { Switch } from "@/components/ui/switch";
-import { ScrollArea } from "@/components/ui/scroll-area";
+import { Button } from "@spiritagent/ui/button";
+import { Switch } from "@spiritagent/ui/switch";
+import { ScrollArea } from "@spiritagent/ui/scroll-area";
 import {
   emptySegments,
   segmentsToPlainText,
@@ -42,23 +42,23 @@ import type { ActiveWorkspaceFileReferenceQuery } from "@spiritagent/ui/composer
 import type { MessageQuoteAttachment } from "@spiritagent/ui/composer";
 import type { ActiveSkillSlashQuery, SkillSlashSuggestion } from "@spiritagent/ui/composer";
 import type { ComposerLocalFileAttachmentView } from "@spiritagent/ui/composer";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 import { useWorkspaceToolsChromeFullScreen } from "@/contexts/workspace-tools-chrome-context";
 import type {
   ConversationMessageSnapshot,
   DesktopSnapshot,
   MessageRewindDraftState,
   ToolBlockSnapshot,
-} from "@/types";
+} from "@spiritagent/api/types";
 import type { ApprovalPreviewDemoEntry } from "@/lib/approval-preview-demo";
 import { ToolCardPreviewDemoGallery } from "@/components/conversation/tool-card-preview-demo-gallery";
-import type { useDesktopRuntime } from "@/hooks/useDesktopRuntime";
+import type { DesktopRuntime } from "@/hooks/useDesktopRuntime";
 import { useConversationSendTopScroll } from "@/hooks/useConversationSendTopScroll";
 import { useConversationSessionScrollTail } from "@/hooks/useConversationSessionScrollTail";
 import { useConversationStreamScrollTail } from "@/hooks/useConversationStreamScrollTail";
 import type { ConversationRenderItem } from "@/lib/conversation-process-groups";
 import type { TurnContinuePresentation } from "@/lib/conversation-continue-ui";
-import type { PendingAssistantAux } from "@/types";
+import type { PendingAssistantAux } from "@spiritagent/api/types";
 import { useConversationSplit } from "@/contexts/conversation-split-context";
 import {
   PANE_DROP_ZONE_ORDER,
@@ -70,8 +70,6 @@ import {
 } from "@/lib/conversation-pane-drop-preview";
 import type { PaneDropZone } from "@/lib/conversation-split-layout";
 import type { PaneContentStatus } from "@/lib/conversation-navigation-pending";
-
-type DesktopRuntime = ReturnType<typeof useDesktopRuntime>;
 
 export type ConversationListSectionProps = {
   messages: readonly ConversationMessageSnapshot[];

@@ -1,4 +1,4 @@
-import type { WorkspaceExplorerEntry } from "@/types";
+import type { WorkspaceExplorerEntry } from "@spiritagent/api/types";
 
 export function joinExplorerRel(parent: string, name: string): string {
   return parent === "" ? name : `${parent}/${name}`;

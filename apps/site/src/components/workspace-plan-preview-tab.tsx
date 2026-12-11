@@ -2,10 +2,10 @@ import { useEffect, useState } from "react";
 import { FONT_WEIGHT_NORMAL } from "@/lib/typography";
 
 import { MarkdownMessage } from "@/components/markdown-message";
-import { ScrollArea } from "@/components/ui/scroll-area";
+import { ScrollArea } from "@spiritagent/ui/scroll-area";
 import { WorkspaceFilesPanel } from "@/components/workspace-files-panel";
 import { useI18n } from "@/i18n/provider";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 import type { PlanSnapshot, WorkspaceExplorerListResult } from "@/types/spirit-desktop";
 
 export type WorkspacePlanPreviewTabProps = {

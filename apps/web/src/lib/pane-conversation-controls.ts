@@ -1,4 +1,4 @@
-import type { DesktopSnapshot } from "@/types";
+import type { DesktopSnapshot } from "@spiritagent/api/types";
 
 /** Short-lived RPC busy flags that must not hide the turn abort control. */
 export function busyActionBlocksConversationAbort(busyAction: string): boolean {

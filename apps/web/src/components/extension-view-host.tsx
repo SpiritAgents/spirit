@@ -3,8 +3,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useTranslation } from "react-i18next";
 import { registerLocaleFrameSync } from "@/lib/i18n";
 
-import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Button } from "@spiritagent/ui/button";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@spiritagent/ui/dialog";
 import {
   useExtensionUiGrant,
   type ExtensionUiGrantRequester,
@@ -34,8 +34,8 @@ import {
   updateOpenExtensionView,
 } from "@/lib/extension-view-runtime";
 import { collectHostDocumentChrome, collectHostThemeCssText } from "@/lib/extension-view-tokens";
-import { RADIX_OVERLAY_CLOSE_MS } from "@/lib/overlay-motion";
-import type { DesktopExtensionListItem, DesktopPendingExtensionUi } from "@/types";
+import { RADIX_OVERLAY_CLOSE_MS } from "@spiritagent/ui/overlay-motion";
+import type { DesktopExtensionListItem, DesktopPendingExtensionUi } from "@spiritagent/api/types";
 
 export function ExtensionViewHost({
   extensionsList,

@@ -2,7 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { product } from "@spiritagent/product";
 
 import { useI18n } from "@/i18n/provider";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 
 /**
  * Inline mono — site `pre { font-family: var(--font-sans) }` overrides Tailwind `font-mono`.

@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 
 import { useI18n } from "@/i18n/provider";
 import { FONT_WEIGHT_NORMAL } from "@/lib/typography";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 
 export function DocsTOCProvider(props: TOCProviderProps) {
   return <TOCProvider {...props} />;

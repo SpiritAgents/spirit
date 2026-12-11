@@ -1,8 +1,8 @@
 import { ChevronDown } from "@spiritagent/icons/chevron-down";
 
-import { workspaceExplorerIcon } from "@/lib/workspace-explorer-icon";
+import { workspaceExplorerIcon } from "@spiritagent/ui/rendering/workspace-explorer-icon";
 import type { LandingEditorTreeNode } from "@/lib/landing-code-completion-demo-script";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 
 type LandingEditorFileTreeProps = {
   root: LandingEditorTreeNode;

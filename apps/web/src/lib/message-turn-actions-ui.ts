@@ -4,7 +4,7 @@ import { isAssistantBodyTextMessage } from "@/lib/conversation-process-groups";
 import type { ConversationRenderItem } from "@/lib/conversation-process-groups";
 import { resolveTurnContinuePresentation } from "@/lib/conversation-continue-ui";
 import { isSubagentStatusSurfaceMessage } from "@/lib/subagent-display";
-import type { ConversationMessageSnapshot } from "@/types";
+import type { ConversationMessageSnapshot } from "@spiritagent/api/types";
 
 export function lastUserMessageIndexBefore(
   messages: readonly ConversationMessageSnapshot[],

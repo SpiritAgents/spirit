@@ -7,10 +7,10 @@ import {
   DESKTOP_OVERLAY_LIST_ITEM_PRIMARY,
   DESKTOP_OVERLAY_LIST_ITEM_SECONDARY,
 } from "@/lib/desktop-chrome";
-import { workspaceFileBasename } from "@/lib/file-picker-path";
-import { WorkspaceFileIcon } from "@/components/workspace-file-icon";
+import { workspaceFileBasename } from "@spiritagent/ui/rendering/file-picker-path";
+import { WorkspaceFileIcon } from "@spiritagent/ui/rendering/workspace-file-icon";
 import { DESKTOP_LIST_ITEM_PRIMARY_CLASS } from "@/lib/desktop-typography";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 
 type WorkspaceFilePickerRowProps = {
   path: string;

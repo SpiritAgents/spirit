@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ComponentRef, type RefObject } from "react";
 import { flushSync } from "react-dom";
 
-import type { ScrollArea } from "@/components/ui/scroll-area";
+import type { ScrollArea } from "@spiritagent/ui/scroll-area";
 import {
   scrollAreaToBottom,
   scrollAreaViewport,

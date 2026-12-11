@@ -1,6 +1,6 @@
 import { product } from "@spiritagent/product";
 
-import { FALLBACK_LANGUAGE, isValidLanguage } from "./ui-locale.js";
+import { FALLBACK_LANGUAGE, isValidLanguage } from "@spiritagent/i18n/ui-locale";
 
 /**
  * Localized docs site URL for a docs path such as "/agent/tools#web_search".

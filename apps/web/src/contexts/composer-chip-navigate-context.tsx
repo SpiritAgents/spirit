@@ -2,7 +2,7 @@ import { useCallback, useMemo, type ReactNode } from "react";
 
 import { useConversationSplit } from "@/contexts/conversation-split-context";
 
-import type { useDesktopRuntime } from "@/hooks/useDesktopRuntime";
+import type { DesktopRuntime } from "@/hooks/useDesktopRuntime";
 import type { useWorkspaceToolsController } from "@/hooks/useWorkspaceToolsController";
 import { resolveComposerChipNavigate } from "@/lib/composer-chip-navigation";
 import {
@@ -11,12 +11,11 @@ import {
   type ComposerChipNavigateTarget,
 } from "@spiritagent/ui/composer";
 import { collectSplitLayoutLeaves, findLeafBySessionId } from "@/lib/conversation-split-layout";
-import { isMarkdownPath } from "@/lib/file-picker-path";
-import type { DesktopSnapshot } from "@/types";
+import { isMarkdownPath } from "@spiritagent/ui/rendering/file-picker-path";
+import type { DesktopSnapshot } from "@spiritagent/api/types";
 
 export { NavigableChipShell } from "@spiritagent/ui/composer";
 
-type DesktopRuntime = ReturnType<typeof useDesktopRuntime>;
 type WorkspaceTools = ReturnType<typeof useWorkspaceToolsController>;
 
 export function ComposerChipNavigateProvider({

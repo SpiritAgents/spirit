@@ -2,10 +2,10 @@ import type { MarkdownLinkComponentProps } from "@spiritagent/ui/rendering/markd
 import { AgentLinkFavicon } from "@/components/agent-link-favicon";
 import { AgentLinkPreviewCard } from "@/components/agent-link-preview-card";
 import { useAgentLinkPreview } from "@/components/agent-link-preview-context";
-import { TextLink } from "@/components/ui/link";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { TextLink } from "@spiritagent/ui/link";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@spiritagent/ui/tooltip";
 import { useAppearance } from "@/hooks/useAppearance";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 
 export function AgentInlineLink({
   muted = false,

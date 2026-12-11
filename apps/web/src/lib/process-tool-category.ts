@@ -1,4 +1,4 @@
-import type { ToolBlockSnapshot } from "@/types";
+import type { ToolBlockSnapshot } from "@spiritagent/api/types";
 
 export const EXECUTE_TOOL_NAME = "execute";
 

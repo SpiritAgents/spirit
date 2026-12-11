@@ -3,10 +3,10 @@
 import { Search } from "@spiritagent/icons/search";
 import { useSearchContext } from "fumadocs-ui/contexts/search";
 
-import { Kbd } from "@/components/ui/kbd";
+import { Kbd } from "@spiritagent/ui/kbd";
 import { useI18n } from "@/i18n/provider";
 import { FONT_WEIGHT_NORMAL } from "@/lib/typography";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 
 export function DocsSearch() {
   const { enabled, hotKey, setOpenSearch } = useSearchContext();

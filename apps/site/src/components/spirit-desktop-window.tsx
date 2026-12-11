@@ -18,9 +18,9 @@ import { DesktopLayoutChromeBar } from "@/components/layout/desktop-layout-chrom
 import { ThreadSidebar, type SettingsSidebarTab } from "@/components/thread-sidebar";
 import { ThreadSidebarShell } from "@/components/thread-sidebar-shell";
 import { WorkspaceToolsDock } from "@/components/workspace-tools-panel";
-import { EmptyCard } from "@/components/ui/empty";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { TooltipProvider } from "@/components/ui/tooltip";
+import { EmptyCard } from "@spiritagent/ui/empty";
+import { ScrollArea } from "@spiritagent/ui/scroll-area";
+import { TooltipProvider } from "@spiritagent/ui/tooltip";
 import type { Messages } from "@/i18n/messages";
 import { useI18n } from "@/i18n/provider";
 import {
@@ -37,7 +37,7 @@ import {
   INITIAL_DESIGN_MODE_DEMO_STATE,
   type DesignModeDemoState,
 } from "@/lib/design-mode-demo-state";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 import {
   ThreadSidebarChromeProvider,
   useThreadSidebarChrome,

@@ -11,14 +11,13 @@ import type { useCompactionUiDemo } from "@/hooks/useCompactionUiDemo";
 import type { useLongConversationListDemo } from "@/hooks/useLongConversationListDemo";
 import type { useApprovalPreviewDemo } from "@/hooks/useApprovalPreviewDemo";
 import type { useToolCardPreviewDemo } from "@/hooks/useToolCardPreviewDemo";
-import type { useDesktopRuntime } from "@/hooks/useDesktopRuntime";
+import type { DesktopRuntime } from "@/hooks/useDesktopRuntime";
 import type { useSubagentViewer } from "@/hooks/useSubagentViewer";
 import type { useWorkspaceToolsController } from "@/hooks/useWorkspaceToolsController";
 import type { PaneDropZone } from "@/lib/conversation-split-layout";
-import type { DesktopSnapshot } from "@/types";
+import type { DesktopSnapshot } from "@spiritagent/api/types";
 import type { TFunction } from "i18next";
 
-type DesktopRuntime = ReturnType<typeof useDesktopRuntime>;
 type SubagentViewer = ReturnType<typeof useSubagentViewer>;
 type CompactionDemo = ReturnType<typeof useCompactionUiDemo>;
 type LongConversationListDemo = ReturnType<typeof useLongConversationListDemo>;

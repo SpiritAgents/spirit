@@ -1,4 +1,4 @@
-import { looksLikeAbsolutePath } from "./file-picker-path.js";
+import { looksLikeAbsolutePath } from "@spiritagent/ui/rendering/file-picker-path";
 import { tryResolveWorkspaceRelativePath } from "./read-file-tool-navigation.js";
 import { isWorkspaceDirectoryChipPath, skillSlashAlias } from "@spiritagent/ui/composer";
 import {

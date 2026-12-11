@@ -6,16 +6,16 @@ import { useTranslation } from "react-i18next";
 
 import { useMcpAppPane } from "@/contexts/mcp-app-contexts";
 import { TOOL_CARD_HEADER_BUTTON_CLASS } from "@/components/tool-call/tool-call-chrome";
-import { AnimatedCollapse, AnimatedCollapseContent } from "@/components/ui/animated-collapse";
-import { Button } from "@/components/ui/button";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { AnimatedCollapse, AnimatedCollapseContent } from "@spiritagent/ui/animated-collapse";
+import { Button } from "@spiritagent/ui/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@spiritagent/ui/tooltip";
 import {
   DEFAULT_MCP_APP_INLINE_HEIGHT_PX,
   formatMcpAppServerLabel,
   formatMcpAppTabTitle,
 } from "@/lib/mcp-apps/pane-state";
-import { cn } from "@/lib/utils";
-import type { ToolBlockSnapshot } from "@/types";
+import { cn } from "@spiritagent/ui/cn";
+import type { ToolBlockSnapshot } from "@spiritagent/api/types";
 
 const MCP_APP_HEADER_HEIGHT_PX = 32;
 

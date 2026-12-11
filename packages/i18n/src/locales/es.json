@@ -606,11 +606,6 @@
     "continue": "Continuar",
     "forkThread": "Bifurcar hilo",
     "turnErrorRetrying": "Reintentando {{attempt}}/{{maxAttempts}}",
-    "firstTimePairing": "Vinculación inicial",
-    "pairingDescription": "Introduce el código de vinculación que aparece en la página de configuración del escritorio.",
-    "pairingCode": "Código de vinculación",
-    "enterPairingCode": "Introduce el código de vinculación.",
-    "pairingFailed": "Vinculación fallida. Verifica el código.",
     "pair": "Vincular",
     "sidebarAndTools": "Barra lateral y herramientas",
     "hideSidebar": "Contraer barra lateral",
@@ -660,7 +655,10 @@
     "discardAndSwitchConfirmTitle": "¿Descartar cambios y cambiar a \"{{branch}}\"?",
     "discardAndSwitchConfirmDescription": "Hay cambios sin confirmar. Tras descartarlos, esas modificaciones locales se perderán permanentemente.",
     "modelPickerMode": "Modo",
-    "modelPickerKnobOutOfRange": "Este modelo no admite la selección actual. Elige una opción válida."
+    "modelPickerKnobOutOfRange": "Este modelo no admite la selección actual. Elige una opción válida.",
+    "deviceAuthRequiredTitle": "Autorización de dispositivo requerida",
+    "deviceAuthRequiredDescription": "Abre el enlace de vinculación o escanea el código QR desde la configuración de Spirit Desktop para autorizar este dispositivo.",
+    "retryConnection": "Reintentar"
   },
   "approval": {
     "title": {
@@ -678,7 +676,6 @@
       "editFile": "Editar archivo",
       "deleteFile": "Eliminar archivo",
       "applyPatch": "Aplicar parche",
-      "lazyBuiltInToolCall": "tool_call integrado",
       "lazyToolCall": "tool_call",
       "useResource": "¿Permitir a {{product.name}} usar {{subject}}?"
     },
@@ -982,7 +979,6 @@
     "hostNotSupportPickWorkspace": "El host actual no admite seleccionar directorios de espacio de trabajo.",
     "hostNotSupportPickFile": "El host actual no admite seleccionar archivos locales.",
     "hostNotSupportSaveImage": "El host actual no admite guardar imágenes.",
-    "hostNotSupportWebPair": "El host actual no admite el emparejamiento web.",
     "hostNotReady": "El host no está listo.",
     "attachmentsNotSupportedWithSlash": "Los archivos adjuntos aún no son compatibles con los comandos Slash.",
     "hostNotSupportExportSession": "El host actual no admite /export-session.",

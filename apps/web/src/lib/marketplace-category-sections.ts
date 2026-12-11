@@ -1,4 +1,4 @@
-import type { DesktopMarketplaceCatalogEntry } from "@/types";
+import type { DesktopMarketplaceCatalogEntry } from "@spiritagent/api/types";
 
 /**
  * A category group in the marketplace list. `category` undefined marks the

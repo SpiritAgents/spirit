@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { FONT_WEIGHT_NORMAL } from "@/lib/typography";
 
 import type { EditFileLineDelta } from "@/lib/landing-tool-cards-demo-script";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 
 type SlideDirection = "up" | "down" | "none";
 

@@ -14,7 +14,7 @@ import {
 } from "@/lib/site-layout";
 import { SITE_NAV_MENU_KEYS, type SiteNavMenu, type SiteNavMenuKey } from "@/lib/site-nav-menus";
 import { FONT_WEIGHT_NORMAL } from "@/lib/typography";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 
 type CompactPanelKey = "root" | SiteNavMenuKey;
 

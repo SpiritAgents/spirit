@@ -63,19 +63,19 @@ import {
 } from "@spiritagent/ui/composer";
 import type { PullRequestChipStatus } from "@spiritagent/ui/composer";
 import { MESSAGE_BUBBLE_CHIP_CLASS } from "@spiritagent/ui/composer";
-import { workspaceFileBasename } from "@/lib/file-picker-path";
+import { workspaceFileBasename } from "@spiritagent/ui/rendering/file-picker-path";
 import {
   resolveWorkspaceFileChipPresentation,
   WORKSPACE_FILE_CHIP_ICON_CLASS,
 } from "@spiritagent/ui/composer";
 import { SKILL_CHIP_CLASS } from "@spiritagent/ui/composer";
-import { WorkspaceFileIcon } from "@/components/workspace-file-icon";
+import { WorkspaceFileIcon } from "@spiritagent/ui/rendering/workspace-file-icon";
 import {
   WORKSPACE_FILE_ICON_CHIP_CLASS,
   WORKSPACE_FILE_ICON_CHIP_SIZE_PX,
 } from "@spiritagent/ui/composer";
-import { cn } from "@/lib/utils";
-import type { ConversationMessageSnapshot } from "@/types";
+import { cn } from "@spiritagent/ui/cn";
+import type { ConversationMessageSnapshot } from "@spiritagent/api/types";
 import { NavigableChipShell } from "@/contexts/composer-chip-navigate-context";
 import { ChipLabel } from "@spiritagent/ui/composer";
 

@@ -6,10 +6,10 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 
 import { ProcessCardCollapsible } from "@/components/process-card-collapsible";
-import { TooltipProvider } from "@/components/ui/tooltip";
+import { TooltipProvider } from "@spiritagent/ui/tooltip";
 import { buildConversationRenderItems } from "@/lib/conversation-process-groups";
 import i18n from "@/lib/i18n";
-import type { ConversationMessageSnapshot, ToolBlockSnapshot } from "@/types";
+import type { ConversationMessageSnapshot, ToolBlockSnapshot } from "@spiritagent/api/types";
 
 beforeEach(async () => {
   await i18n.changeLanguage("en-US");

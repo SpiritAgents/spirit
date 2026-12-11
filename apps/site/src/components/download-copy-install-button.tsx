@@ -2,14 +2,14 @@ import { Copy } from "@spiritagent/icons/copy";
 import { Check } from "@spiritagent/icons/check";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
-import { Button } from "@/components/ui/button";
+import { Button } from "@spiritagent/ui/button";
 import { useI18n } from "@/i18n/provider";
 import { horizontalEdgeFadeMaskStyle } from "@/lib/mask-styles";
 import {
   resolveSpiritCliInstallCommand,
   SPIRIT_CLI_INSTALL_CURL,
 } from "@/lib/spirit-cli-install-command";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 
 const BUTTON_CLASSNAME =
   "h-9 max-w-full cursor-pointer rounded-full border border-foreground/12 bg-primary px-4 font-mono text-primary-foreground hover:bg-primary/90";

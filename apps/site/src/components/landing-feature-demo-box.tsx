@@ -5,7 +5,7 @@ import {
   LANDING_FEATURE_DEMO_BOX_INNER_CLASS,
   LANDING_FEATURE_DEMO_BOX_INSET_BORDER_CLASS,
 } from "@/lib/site-layout";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 
 type LandingFeatureDemoBoxProps = {
   children?: ReactNode;

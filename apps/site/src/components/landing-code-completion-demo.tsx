@@ -14,7 +14,7 @@ import {
   getCompletionDemoGhostText,
 } from "@/lib/landing-code-completion-demo-script";
 import { preloadLandingCodeHighlighter } from "@/lib/landing-code-completion-highlighter";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 
 type LandingCodeCompletionDemoProps = {
   className?: string;

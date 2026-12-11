@@ -43,7 +43,7 @@ import {
 
 import { ComposerDock } from "@/components/conversation/composer-dock";
 import type { ComposerDockSectionProps } from "@/components/conversation/conversation-view";
-import { TooltipProvider } from "@/components/ui/tooltip";
+import { TooltipProvider } from "@spiritagent/ui/tooltip";
 import { WorkspaceToolsDock } from "@/components/workspace-tools-panel";
 import {
   FocusedPaneComposerProvider,
@@ -55,17 +55,16 @@ import {
   WorkspaceToolsChromeProvider,
   useWorkspaceToolsChromeActions,
 } from "@/contexts/workspace-tools-chrome-context";
-import type { QuestionDraft, useDesktopRuntime } from "@/hooks/useDesktopRuntime";
+import type { DesktopRuntime, QuestionDraft } from "@/hooks/useDesktopRuntime";
 import type { useWorkspaceToolsController } from "@/hooks/useWorkspaceToolsController";
 import type { WorkspaceToolTab } from "@/lib/workspace-tool-tabs";
 import type {
   DesktopSnapshot,
   PendingQuestionsSnapshot,
   PendingToolApprovalSnapshot,
-} from "@/types";
+} from "@spiritagent/api/types";
 import { UiTestProviders } from "./ui-test-providers";
 
-type DesktopRuntime = ReturnType<typeof useDesktopRuntime>;
 type WorkspaceToolsController = ReturnType<typeof useWorkspaceToolsController>;
 
 const modelAlpha: ModelPickerModelProfile = {

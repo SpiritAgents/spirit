@@ -606,11 +606,6 @@
     "continue": "続行",
     "forkThread": "スレッドを分岐",
     "turnErrorRetrying": "再試行中{{attempt}}/{{maxAttempts}}",
-    "firstTimePairing": "初回ペアリング",
-    "pairingDescription": "デスクトップ設定ページに表示されるペアリングコードを入力してください。",
-    "pairingCode": "ペアリングコード",
-    "enterPairingCode": "ペアリングコードを入力してください。",
-    "pairingFailed": "ペアリングに失敗しました。ペアリングコードを確認してください。",
     "pair": "ペアリング",
     "sidebarAndTools": "サイドバーとツール",
     "hideSidebar": "サイドバーを折りたたむ",
@@ -660,7 +655,10 @@
     "discardAndSwitchConfirmTitle": "変更を破棄して「{{branch}}」に切り替えますか？",
     "discardAndSwitchConfirmDescription": "未コミットの変更があります。破棄すると、これらのローカル変更は完全に失われます。",
     "modelPickerMode": "モード",
-    "modelPickerKnobOutOfRange": "現在の選択はこのモデルでサポートされていません。有効なオプションを選択してください。"
+    "modelPickerKnobOutOfRange": "現在の選択はこのモデルでサポートされていません。有効なオプションを選択してください。",
+    "deviceAuthRequiredTitle": "デバイスの認証が必要です",
+    "deviceAuthRequiredDescription": "このデバイスを認証するには、ペアリングリンクを開くか、Spirit Desktop の設定から QR コードをスキャンしてください。",
+    "retryConnection": "再試行"
   },
   "approval": {
     "title": {
@@ -678,7 +676,6 @@
       "editFile": "ファイルの編集",
       "deleteFile": "ファイルの削除",
       "applyPatch": "パッチの適用",
-      "lazyBuiltInToolCall": "組み込み tool_call",
       "lazyToolCall": "tool_call",
       "useResource": "{{product.name}}に{{subject}}の使用を許可しますか？"
     },
@@ -982,7 +979,6 @@
     "hostNotSupportPickWorkspace": "現在のホストはワークスペースディレクトリの選択をサポートしていません。",
     "hostNotSupportPickFile": "現在のホストはローカルファイルの選択をサポートしていません。",
     "hostNotSupportSaveImage": "現在のホストは画像の保存をサポートしていません。",
-    "hostNotSupportWebPair": "現在のホストは Web ペアリングをサポートしていません。",
     "hostNotReady": "ホストの準備ができていません。",
     "attachmentsNotSupportedWithSlash": "スラッシュコマンドでは添付ファイルはまだサポートされていません。",
     "hostNotSupportExportSession": "現在のホストは /export-session をサポートしていません。",

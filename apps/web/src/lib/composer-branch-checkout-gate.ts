@@ -1,4 +1,4 @@
-import type { DesktopSnapshot } from "@/types";
+import type { DesktopSnapshot } from "@spiritagent/api/types";
 
 export type ComposerBranchCheckoutGateInput = {
   isEmptySession: boolean;

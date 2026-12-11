@@ -1,6 +1,9 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
-import type { RequestExtensionUiGrantRequest, RequestExtensionUiGrantResponse } from "@/types";
+import type {
+  RequestExtensionUiGrantRequest,
+  RequestExtensionUiGrantResponse,
+} from "@spiritagent/api/types";
 
 export type ExtensionUiGrantRequester = (
   request: RequestExtensionUiGrantRequest,

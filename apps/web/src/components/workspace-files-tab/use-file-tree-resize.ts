@@ -1,0 +1,135 @@
+import { resizeCursor, useDragResizeCursor } from "@spiritagent/ui/resize-cursor";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent,
+} from "react";
+
+import {
+  WORKSPACE_FILES_TREE_MIN_WIDTH_PX,
+  computeWorkspaceFilesTreeMaxWidthPx,
+  readWorkspaceFilesTreeWidthPx,
+  writeWorkspaceFilesTreeWidthPx,
+} from "@/lib/layout-prefs";
+
+export function useFileTreeResize() {
+  const splitContainerRef = useRef<HTMLDivElement>(null);
+  const fileTreeDragRef = useRef<{ startX: number; startWidth: number } | null>(null);
+  const latestFileTreeWidthPxRef = useRef(readWorkspaceFilesTreeWidthPx());
+  const [fileTreeWidthPx, setFileTreeWidthPx] = useState(() => readWorkspaceFilesTreeWidthPx());
+  const [isResizingFileTree, setIsResizingFileTree] = useState(false);
+  const [splitContainerWidthPx, setSplitContainerWidthPx] = useState(0);
+  const [splitContainerElement, setSplitContainerElement] = useState<HTMLDivElement | null>(null);
+  const fileTreeDragCursor = useDragResizeCursor();
+
+  useLayoutEffect(() => {
+    latestFileTreeWidthPxRef.current = fileTreeWidthPx;
+  });
+
+  const handleSplitContainerRef = useCallback((node: HTMLDivElement | null) => {
+    splitContainerRef.current = node;
+    setSplitContainerElement(node);
+  }, []);
+
+  const maxFileTreeWidthPx = useMemo(
+    () =>
+      splitContainerWidthPx > 0
+        ? computeWorkspaceFilesTreeMaxWidthPx(splitContainerWidthPx)
+        : computeWorkspaceFilesTreeMaxWidthPx(1200),
+    [splitContainerWidthPx],
+  );
+
+  const clampFileTreeWidth = useCallback(
+    (value: number) =>
+      Math.min(maxFileTreeWidthPx, Math.max(WORKSPACE_FILES_TREE_MIN_WIDTH_PX, value)),
+    [maxFileTreeWidthPx],
+  );
+
+  useEffect(() => {
+    const container = splitContainerElement;
+    if (!container) {
+      return;
+    }
+    const syncContainerWidth = () => {
+      setSplitContainerWidthPx(container.clientWidth);
+    };
+    syncContainerWidth();
+    const observer = new ResizeObserver(syncContainerWidth);
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, [splitContainerElement]);
+
+  if (fileTreeWidthPx > maxFileTreeWidthPx) {
+    setFileTreeWidthPx(clampFileTreeWidth(fileTreeWidthPx));
+  }
+
+  const onFileTreeResizePointerDown = useCallback(
+    (event: PointerEvent<HTMLDivElement>) => {
+      event.preventDefault();
+      setIsResizingFileTree(true);
+      fileTreeDragRef.current = { startX: event.clientX, startWidth: fileTreeWidthPx };
+      fileTreeDragCursor.start(
+        resizeCursor(
+          fileTreeWidthPx,
+          WORKSPACE_FILES_TREE_MIN_WIDTH_PX,
+          maxFileTreeWidthPx,
+          "right",
+        ),
+      );
+      event.currentTarget.setPointerCapture(event.pointerId);
+    },
+    [fileTreeDragCursor, fileTreeWidthPx, maxFileTreeWidthPx],
+  );
+
+  const onFileTreeResizePointerMove = useCallback(
+    (event: PointerEvent<HTMLDivElement>) => {
+      const drag = fileTreeDragRef.current;
+      if (!drag) {
+        return;
+      }
+      const delta = event.clientX - drag.startX;
+      const next = clampFileTreeWidth(drag.startWidth + delta);
+      fileTreeDragCursor.update(
+        resizeCursor(next, WORKSPACE_FILES_TREE_MIN_WIDTH_PX, maxFileTreeWidthPx, "right"),
+      );
+      latestFileTreeWidthPxRef.current = next;
+      setFileTreeWidthPx(next);
+    },
+    [clampFileTreeWidth, fileTreeDragCursor, maxFileTreeWidthPx],
+  );
+
+  const endFileTreeResize = useCallback(
+    (event: PointerEvent<HTMLDivElement>) => {
+      fileTreeDragCursor.end();
+      setIsResizingFileTree(false);
+      if (fileTreeDragRef.current) {
+        const containerWidth = splitContainerRef.current?.clientWidth ?? 0;
+        writeWorkspaceFilesTreeWidthPx(
+          latestFileTreeWidthPxRef.current,
+          containerWidth > 0 ? containerWidth : undefined,
+        );
+      }
+      fileTreeDragRef.current = null;
+      try {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      } catch {
+        // already released
+      }
+    },
+    [fileTreeDragCursor],
+  );
+
+  return {
+    fileTreeWidthPx,
+    maxFileTreeWidthPx,
+    isResizingFileTree,
+    handleSplitContainerRef,
+    onFileTreeResizePointerDown,
+    onFileTreeResizePointerMove,
+    endFileTreeResize,
+  };
+}

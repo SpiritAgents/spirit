@@ -2,9 +2,9 @@ import { X } from "@spiritagent/icons/x";
 import type { ElementType, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
-import { toggleVariants } from "@/components/ui/toggle";
-import { RovingFocusAction, RovingFocusItem } from "@/components/ui/roving-focus-group";
-import { cn } from "@/lib/utils";
+import { toggleVariants } from "@spiritagent/ui/toggle";
+import { RovingFocusAction, RovingFocusItem } from "@spiritagent/ui/roving-focus-group";
+import { cn } from "@spiritagent/ui/cn";
 import type { WorkspaceToolTab } from "@/lib/workspace-tool-tabs";
 
 type WorkspaceToolTabChipProps = {

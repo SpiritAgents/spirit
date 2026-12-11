@@ -3,7 +3,7 @@ import {
   type SpiritDesktopWindowProps,
 } from "@/components/spirit-desktop-window";
 import { useLandingSectionInView } from "@/hooks/use-landing-section-in-view";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 
 type LandingVisibleDesktopWindowProps = SpiritDesktopWindowProps;
 

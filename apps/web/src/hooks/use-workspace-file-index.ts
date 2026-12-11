@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { computeWorkspaceFileReferenceSuggestions } from "@spiritagent/api/workspace-file-reference-query";
 
-import type { WorkspaceFileReferenceIndexSnapshot } from "@/types";
+import type { WorkspaceFileReferenceIndexSnapshot } from "@spiritagent/api/types";
 
 const INDEX_POLL_INTERVAL_MS = 50;
 const INDEX_PRIME_RETRY_POLLS = 40;

@@ -8,7 +8,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { useTranslation } from "react-i18next";
 import { registerLocaleFrameSync } from "@/lib/i18n";
 
-import { Button } from "@/components/ui/button";
+import { Button } from "@spiritagent/ui/button";
 import {
   useExtensionUiGrant,
   type ExtensionUiGrantRequester,
@@ -27,7 +27,7 @@ import {
 } from "@/lib/extension-tab-frame";
 import { collectHostDocumentChrome, collectHostThemeCssText } from "@/lib/extension-view-tokens";
 import { EXTENSION_PAGE_ERROR } from "@/lib/extension-page-frame";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 import { useExtensionWebViewBridge } from "@/hooks/useExtensionWebViewBridge";
 import type {
   DesktopExtensionDesktopTab,
@@ -35,8 +35,8 @@ import type {
   DesktopExtensionTabEvent,
   DesktopExtensionWebViewEvent,
   DesktopExtensionWebViewRequest,
-  WorkspaceExtensionToolTab,
-} from "@/types";
+} from "@spiritagent/api/types";
+import type { WorkspaceExtensionToolTab } from "@/lib/workspace-tool-tabs";
 
 export function ExtensionTabHost({
   tab,

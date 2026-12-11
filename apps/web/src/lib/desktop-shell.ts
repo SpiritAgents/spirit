@@ -1,18 +1,18 @@
 import {
-  DEFAULT_TRANSLUCENCY,
-  isContentTranslucencyEnabled,
-  isNativeTranslucencyEnabled,
   parseTranslucencyPreference,
   type TranslucencyPreference,
-} from "@/lib/translucency";
+} from "@spiritagent/api/lib/translucency";
+import type { DesktopPlatform } from "@spiritagent/api/desktop-bridge";
+import { getElectronShellBridge, isElectronHostBridgeAvailable } from "@/adapters/electron";
+import { isContentTranslucencyEnabled, isNativeTranslucencyEnabled } from "@/lib/translucency";
 
 /** Current Desktop Electron host platform; `undefined` on Web or when preload was not injected. */
-export function desktopShellPlatform(): NodeJS.Platform | undefined {
-  return typeof window !== "undefined" ? window.spiritDesktop?.platform : undefined;
+export function desktopShellPlatform(): DesktopPlatform | undefined {
+  return getElectronShellBridge()?.platform;
 }
 
 export function isNativeTranslucencyPlatform(
-  platform: NodeJS.Platform | undefined,
+  platform: DesktopPlatform | undefined,
 ): platform is "win32" | "darwin" {
   return platform === "win32" || platform === "darwin";
 }
@@ -22,9 +22,9 @@ export function isNativeTranslucencySupported(): boolean {
   return isNativeTranslucencyPlatform(desktopShellPlatform());
 }
 
-/** True only in the Spirit Electron window (preload injects `window.spiritDesktop`). */
+/** True only in the Spirit Electron window (preload injects the native shell bridge). */
 export function isElectronChrome(): boolean {
-  return typeof window !== "undefined" && Boolean(window.spiritDesktop);
+  return isElectronHostBridgeAvailable();
 }
 
 /** Aligned with Electron's `readTranslucencyFromDisk`; used to avoid wrongly enabling the translucency transparent layer before the first-paint snapshot is ready. */
@@ -32,11 +32,8 @@ export function readStoredTranslucencyPreference(): TranslucencyPreference {
   if (!isNativeTranslucencySupported()) {
     return "off";
   }
-  try {
-    return parseTranslucencyPreference(window.spiritDesktop?.readTranslucency());
-  } catch {
-    return DEFAULT_TRANSLUCENCY;
-  }
+  const shell = getElectronShellBridge();
+  return shell ? shell.readTranslucency() : "off";
 }
 
 export function readStoredTranslucency(): boolean {
@@ -71,18 +68,11 @@ export function resolveUseContentTranslucency(
  * `onboardingCompleted: false` cannot flash OOBE for returning users.
  */
 export function readStoredOnboardingCompleted(): boolean | undefined {
-  if (typeof window === "undefined") {
+  const shell = getElectronShellBridge();
+  if (!shell) {
     return undefined;
   }
-  try {
-    const read = window.spiritDesktop?.readOnboardingCompleted;
-    if (typeof read !== "function") {
-      return undefined;
-    }
-    return read() === true;
-  } catch {
-    return undefined;
-  }
+  return shell.readOnboardingCompleted() === true;
 }
 
 /** Writes the Desktop native shell classes before first paint, so the launch layer never uses translucency transparent styles before the snapshot is ready. */
@@ -241,8 +231,5 @@ export function isWin32ElectronShell(): boolean {
 
 /** macOS Electron: `titleBarStyle: hiddenInset`, so a traffic-light safe area must be reserved */
 export function isDarwinElectronShell(): boolean {
-  if (!isElectronChrome()) {
-    return false;
-  }
-  return window.spiritDesktop?.platform === "darwin";
+  return desktopShellPlatform() === "darwin";
 }

@@ -1,7 +1,7 @@
 import type { LspWriteDiagnosticsUi } from "@spiritagent/agent-core";
 
 import { DESKTOP_ITEM_HIGHLIGHT } from "@/lib/desktop-chrome";
-import type { ToolBlockSnapshot } from "@/types";
+import type { ToolBlockSnapshot } from "@spiritagent/api/types";
 
 /** An even lighter third level for shell `{command}` etc.; separated from the reason color so the summary line does not blur into one block. */
 export const toolCardFileNameDetailClass = "text-muted-foreground/42 dark:text-muted-foreground/45";

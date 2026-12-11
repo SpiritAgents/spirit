@@ -1,5 +1,5 @@
 import i18n from "@/lib/i18n";
-import { joinWithCjkSpacing } from "@/lib/cjk";
+import { joinWithCjkSpacing } from "@spiritagent/ui/cjk";
 
 export type McpCapabilityCounts = {
   tools: number;

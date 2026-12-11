@@ -1,5 +1,5 @@
 import type { BrowserPickerTarget } from "@/lib/design-mode-demo-state";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 
 type DesignModeDemoCursorProps = {
   containerRef: React.RefObject<HTMLElement | null>;

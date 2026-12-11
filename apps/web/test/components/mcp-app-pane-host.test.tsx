@@ -11,11 +11,11 @@ import {
   McpAppPaneProvider,
 } from "@/components/mcp-app/mcp-app-pane-host";
 import { McpAppToolCard } from "@/components/mcp-app/mcp-app-tool-card";
-import { TooltipProvider } from "@/components/ui/tooltip";
+import { TooltipProvider } from "@spiritagent/ui/tooltip";
 import { useMcpAppWorkspaceTabBridge } from "@/contexts/mcp-app-contexts";
 import { McpAppWorkspaceTabBridgeProvider } from "@/contexts/mcp-app-workspace-tab-bridge";
 import { AppearanceProvider } from "@/hooks/useAppearance";
-import type { ToolBlockSnapshot } from "@/types";
+import type { ToolBlockSnapshot } from "@spiritagent/api/types";
 import { UiTestProviders } from "./ui-test-providers";
 
 beforeEach(() => {

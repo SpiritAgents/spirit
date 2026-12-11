@@ -4,8 +4,8 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { ScrollArea } from "@/components/ui/scroll-area";
+} from "@spiritagent/ui/dropdown-menu";
+import { ScrollArea } from "@spiritagent/ui/scroll-area";
 import {
   DESKTOP_OVERLAY_LIST_CONTENT,
   DESKTOP_OVERLAY_LIST_LIST_PADDING,
@@ -13,9 +13,9 @@ import {
   DESKTOP_OVERLAY_LIST_WIDTH,
   stopOverlayScrollPropagation,
 } from "@/lib/desktop-chrome";
-import { RADIX_OVERLAY_CLOSE_MS, runAfterRadixOverlayClose } from "@/lib/overlay-motion";
-import { scaleRootFixedAnchorStyle } from "@/lib/scale-root-fixed-anchor-style";
-import { cn } from "@/lib/utils";
+import { RADIX_OVERLAY_CLOSE_MS, runAfterRadixOverlayClose } from "@spiritagent/ui/overlay-motion";
+import { scaleRootFixedAnchorStyle } from "@spiritagent/ui/rendering/scale-root-fixed-anchor-style";
+import { cn } from "@spiritagent/ui/cn";
 
 type ComposerSuggestionDropdownProps = {
   active: boolean;

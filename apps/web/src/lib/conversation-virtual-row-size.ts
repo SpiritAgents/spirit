@@ -5,7 +5,7 @@ import {
   shouldTightenBodyAfterPreviousMeta,
   shouldTightenMetaAfterPreviousBody,
 } from "@/lib/message-card-spacing";
-import type { ConversationMessageSnapshot } from "@/types";
+import type { ConversationMessageSnapshot } from "@spiritagent/api/types";
 
 // Estimate error = virtual-core first-measure compensation = the perceptible jump when scrolling
 // up manually (the compensation writes scrollTop synchronously while row positions update

@@ -1,4 +1,4 @@
-import type { ToolBlockSnapshot } from "../types.js";
+import type { ToolBlockSnapshot } from "@spiritagent/api/types";
 
 export type EditFileLineDelta = {
   added: number;

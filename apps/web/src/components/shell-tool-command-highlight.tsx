@@ -5,10 +5,10 @@ import {
   plainHighlightResult,
   renderHighlightedCodeLines,
   trimTrailingNewlines,
-} from "@/lib/spirit-message-code-highlight";
-import { spiritShikiCodePlugin } from "@/lib/spirit-shiki-code-plugin";
-import { SPIRIT_SHIKI_PLUS_THEMES } from "@/lib/spirit-shiki-themes";
-import { cn } from "@/lib/utils";
+} from "@spiritagent/ui/rendering/spirit-message-code-highlight";
+import { spiritShikiCodePlugin } from "@spiritagent/ui/rendering/spirit-shiki-code-plugin";
+import { SPIRIT_SHIKI_PLUS_THEMES } from "@spiritagent/ui/rendering/spirit-shiki-themes";
+import { cn } from "@spiritagent/ui/cn";
 
 const SHIKI_HIGHLIGHT_THEMES = [...SPIRIT_SHIKI_PLUS_THEMES] as ["light-plus", "dark-plus"];
 

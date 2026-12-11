@@ -1,4 +1,4 @@
-import type { ConversationMessageSnapshot } from "@/types";
+import type { ConversationMessageSnapshot } from "@spiritagent/api/types";
 
 export function isSubagentToolCallPending(
   messages: ReadonlyArray<ConversationMessageSnapshot>,

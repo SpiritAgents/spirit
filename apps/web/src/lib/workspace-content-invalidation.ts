@@ -1,5 +1,5 @@
 import { normalizeWorkspaceEntryRel } from "./workspace-entry-path-sync.js";
-import type { WorkspaceContentInvalidation } from "../types.js";
+import type { WorkspaceContentInvalidation } from "@spiritagent/api/types";
 
 export function workspaceContentInvalidationTouchesPath(
   invalidation: Pick<WorkspaceContentInvalidation, "paths" | "reason">,

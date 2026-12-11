@@ -18,7 +18,10 @@ import i18n, {
   registerLocaleSwitchParticipant,
   setStoredLanguage,
 } from "@/lib/i18n";
-import type { DesktopExtensionListItem, ProviderContributionSummaryDto } from "@/types";
+import type {
+  DesktopExtensionListItem,
+  ProviderContributionSummaryDto,
+} from "@spiritagent/api/types";
 
 function deferred<T = void>() {
   let resolve!: (value: T | PromiseLike<T>) => void;

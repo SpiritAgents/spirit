@@ -9,7 +9,7 @@ import { NoTranslate } from "@/components/no-translate";
 import { useI18n } from "@/i18n/provider";
 import type { BrowserTargetRects } from "@/lib/design-mode-demo-state";
 import { SPIRIT_GITHUB_REPO_URL } from "@/lib/github-links";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 
 type BrowserHeroPagePreviewProps = {
   headlineVariant: "original" | "improved";

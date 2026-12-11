@@ -3,36 +3,23 @@ import {
   readFileToolDisplayBase,
 } from "@spiritagent/instructions/skill-paths";
 
-import type { ToolBlockSnapshot } from "../types.js";
+import type { ToolBlockSnapshot } from "@spiritagent/api/types";
+import { parseToolArgsExcerpt } from "./tool-args-excerpt.js";
 
 export { isSkillMarkdownPath } from "@spiritagent/instructions/skill-paths";
-
-export const LEGACY_READ_FILE_HEADLINE =
-  /^(?:查看|使用|View(?:ing|ed)?|Read(?:ing|ed)?|Us(?:ing|ed)?)\u002e?\s+(.+)$/u;
 
 export function parseReadFilePathFromToolSnapshot(
   tool: Pick<ToolBlockSnapshot, "argsExcerpt" | "headline" | "detailLines">,
 ): string {
-  const excerpt = tool.argsExcerpt?.trim();
-  if (excerpt) {
-    try {
-      const parsed = JSON.parse(excerpt) as { path?: unknown; filePath?: unknown };
-      if (typeof parsed.path === "string") {
-        return parsed.path;
-      }
-      if (typeof parsed.filePath === "string") {
-        return parsed.filePath;
-      }
-    } catch {
-      // argsExcerpt may be truncated or non-JSON during streaming
+  const parsed = parseToolArgsExcerpt(tool.argsExcerpt);
+  if (parsed) {
+    if (typeof parsed.path === "string") {
+      return parsed.path;
+    }
+    if (typeof parsed.filePath === "string") {
+      return parsed.filePath;
     }
   }
-
-  const legacy = LEGACY_READ_FILE_HEADLINE.exec(tool.headline.trim());
-  if (legacy?.[1]) {
-    return legacy[1].trim();
-  }
-
   return "";
 }
 
@@ -79,16 +66,7 @@ export function lineRangeForReadFile(offset: unknown, limit: unknown): string {
 export function parseReadFileRequestRecordFromArgsExcerpt(
   argsExcerpt: string | undefined,
 ): Record<string, unknown> | undefined {
-  const excerpt = argsExcerpt?.trim();
-  if (!excerpt) {
-    return undefined;
-  }
-  try {
-    const parsed = JSON.parse(excerpt) as Record<string, unknown>;
-    return typeof parsed === "object" && parsed !== null ? parsed : undefined;
-  } catch {
-    return undefined;
-  }
+  return parseToolArgsExcerpt(argsExcerpt);
 }
 
 const STORED_READ_FILE_USE_HEADLINES = new Set([

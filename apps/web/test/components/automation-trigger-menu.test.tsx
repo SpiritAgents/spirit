@@ -6,9 +6,9 @@ import { fireEvent, render, waitFor } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 
 import { AutomationTriggerMenu } from "@/components/automation-trigger-menu";
-import { TooltipProvider } from "@/components/ui/tooltip";
+import { TooltipProvider } from "@spiritagent/ui/tooltip";
 import { OPEN_EXTENSION_DETAILS_EVENT } from "@/lib/extension-navigation";
-import type { DesktopExtensionAutomationTrigger } from "@/types";
+import type { DesktopExtensionAutomationTrigger } from "@spiritagent/api/types";
 
 class ObserverStub {
   observe() {}

@@ -8,11 +8,11 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from "@/components/ui/select";
-import { Switch } from "@/components/ui/switch";
+} from "@spiritagent/ui/select";
+import { Switch } from "@spiritagent/ui/switch";
 import { DESKTOP_SETTINGS_CARD_SURFACE } from "@/lib/desktop-chrome";
 import { desktopShellPlatform } from "@/lib/desktop-shell";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 import {
   changeLanguage,
   isLanguagePreference,

@@ -7,13 +7,13 @@ import { ArrowLeft, Sparkles } from "lucide-react";
 import { MarketplaceContributionGroups } from "@/components/marketplace-contribution-groups";
 import { MarketplaceInstalledExtensionActions } from "@/components/marketplace-installed-extension-actions";
 import { MarketplaceInformationSection } from "@/components/marketplace-information-section";
-import { Button } from "@/components/ui/button";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { Button } from "@spiritagent/ui/button";
+import { ScrollArea } from "@spiritagent/ui/scroll-area";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@spiritagent/ui/tooltip";
 import { instantHoverMotionClass } from "@/lib/desktop-chrome";
 import { shouldTriggerEscapeShortcut } from "@/lib/desktop-keyboard-shortcut-eligibility";
 import { desktopTranslucencyTintInnerClass } from "@/lib/desktop-translucency-surface";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 import {
   CONVERSATION_GUTTER_X,
   CONVERSATION_MESSAGE_LIST_MAX_W,
@@ -22,7 +22,7 @@ import type {
   DesktopExtensionAuthorization,
   DesktopMarketplaceCatalogEntry,
   ProviderContributionSummaryDto,
-} from "@/types";
+} from "@spiritagent/api/types";
 
 type MarketplaceDetailViewProps = {
   item: DesktopMarketplaceCatalogEntry;

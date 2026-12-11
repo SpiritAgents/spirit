@@ -1,4 +1,8 @@
-import type { ActiveSessionSnapshot, DesktopSnapshot, PaneSessionSlice } from "@/types";
+import type {
+  ActiveSessionSnapshot,
+  DesktopSnapshot,
+  PaneSessionSlice,
+} from "@spiritagent/api/types";
 
 export function lookupPaneSessionSlice(
   snapshot: DesktopSnapshot | null | undefined,

@@ -606,11 +606,6 @@
     "continue": "계속",
     "forkThread": "스레드 분기",
     "turnErrorRetrying": "재시도 중 {{attempt}}/{{maxAttempts}}",
-    "firstTimePairing": "최초 페어링",
-    "pairingDescription": "데스크톱 설정 페이지에 표시된 페어링 코드를 입력하세요.",
-    "pairingCode": "페어링 코드",
-    "enterPairingCode": "페어링 코드를 입력하세요.",
-    "pairingFailed": "페어링 실패. 페어링 코드를 확인하세요.",
     "pair": "페어링",
     "sidebarAndTools": "사이드바 및 도구",
     "hideSidebar": "사이드바 접기",
@@ -660,7 +655,10 @@
     "discardAndSwitchConfirmTitle": "변경 사항을 폐기하고 \"{{branch}}\"(으)로 전환할까요?",
     "discardAndSwitchConfirmDescription": "커밋되지 않은 변경 사항이 있습니다. 폐기하면 로컬 수정 사항이 영구적으로 손실됩니다.",
     "modelPickerMode": "모드",
-    "modelPickerKnobOutOfRange": "현재 선택은 이 모델에서 지원되지 않습니다. 유효한 옵션을 선택하세요."
+    "modelPickerKnobOutOfRange": "현재 선택은 이 모델에서 지원되지 않습니다. 유효한 옵션을 선택하세요.",
+    "deviceAuthRequiredTitle": "기기 인증 필요",
+    "deviceAuthRequiredDescription": "이 기기를 인증하려면 페어링 링크를 열거나 Spirit Desktop 설정에서 QR 코드를 스캔하세요.",
+    "retryConnection": "다시 시도"
   },
   "approval": {
     "title": {
@@ -678,7 +676,6 @@
       "editFile": "파일 편집",
       "deleteFile": "파일 삭제",
       "applyPatch": "패치 적용",
-      "lazyBuiltInToolCall": "기본 제공 tool_call",
       "lazyToolCall": "tool_call",
       "useResource": "{{product.name}} 앱의 {{subject}} 사용을 허용하시겠습니까?"
     },
@@ -982,7 +979,6 @@
     "hostNotSupportPickWorkspace": "현재 호스트는 작업 공간 디렉터리 선택을 지원하지 않습니다.",
     "hostNotSupportPickFile": "현재 호스트는 로컬 파일 선택을 지원하지 않습니다.",
     "hostNotSupportSaveImage": "현재 호스트는 이미지 저장을 지원하지 않습니다.",
-    "hostNotSupportWebPair": "현재 호스트는 웹 페어링을 지원하지 않습니다.",
     "hostNotReady": "호스트가 준비되지 않았습니다.",
     "attachmentsNotSupportedWithSlash": "슬래시 명령에서는 첨부 파일을 아직 지원하지 않습니다.",
     "hostNotSupportExportSession": "현재 호스트는 /export-session을 지원하지 않습니다.",

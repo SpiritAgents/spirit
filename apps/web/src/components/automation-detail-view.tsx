@@ -14,14 +14,14 @@ import type {
   DesktopAutomationDetail,
   DesktopSnapshot,
   DesktopUpdateAutomationRequest,
-} from "@/types";
+} from "@spiritagent/api/types";
 import { FONT_WEIGHT_MEDIUM } from "@/lib/desktop-typography";
 import {
   CONVERSATION_GUTTER_X,
   CONVERSATION_MESSAGE_LIST_MAX_W,
 } from "@/lib/conversation-layout-constants";
-import { cn } from "@/lib/utils";
-import { RovingFocusGroup, RovingFocusItem } from "@/components/ui/roving-focus-group";
+import { cn } from "@spiritagent/ui/cn";
+import { RovingFocusGroup, RovingFocusItem } from "@spiritagent/ui/roving-focus-group";
 
 type AutomationDetailViewProps = {
   automationId: string;

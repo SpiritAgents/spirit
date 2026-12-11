@@ -47,16 +47,14 @@ import {
 } from "@/lib/conversation-scroll-occlude-mask";
 import type { ActiveWorkspaceFileReferenceQuery, RichSegment } from "@spiritagent/ui/composer";
 import type { ActiveSkillSlashQuery, SkillSlashSuggestion } from "@spiritagent/ui/composer";
-import { sameWorkspacePath } from "@/lib/workspace-display-label";
+import { sameWorkspacePath } from "@spiritagent/ui/chrome/workspace-display-label";
 import { shouldShowComposerChangesCard } from "@/lib/composer-changes-card-visibility";
 import type { ComposerLocalFileAttachmentView } from "@spiritagent/ui/composer";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 import { useFocusedPaneComposerFloatingActive } from "@/contexts/focused-pane-composer-context";
 import { useComposerSuggestionAnchor } from "@/hooks/use-composer-suggestion-anchor";
-import type { DesktopSnapshot } from "@/types";
-import type { useDesktopRuntime } from "@/hooks/useDesktopRuntime";
-
-type DesktopRuntime = ReturnType<typeof useDesktopRuntime>;
+import type { DesktopSnapshot } from "@spiritagent/api/types";
+import type { DesktopRuntime } from "@/hooks/useDesktopRuntime";
 
 export type ComposerDockProps = {
   isEmptySession: boolean;

@@ -2,7 +2,7 @@ import { useState } from "react";
 
 import { Globe } from "@spiritagent/icons/globe";
 import { agentLinkIconCandidates, type AgentLinkPreview } from "@/lib/agent-link-preview";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 
 export function AgentLinkFavicon({
   preview,

@@ -12,17 +12,15 @@ import type { TFunction } from "i18next";
 
 import type { ThreadSidebarChromeApi } from "@/contexts/thread-sidebar-chrome-context";
 import type { SettingsSidebarTab } from "@/components/thread-sidebar";
-import type { useDesktopRuntime } from "@/hooks/useDesktopRuntime";
+import type { DesktopRuntime } from "@/hooks/useDesktopRuntime";
 import { resolveEffectiveEmptySession } from "@/lib/conversation-empty-session";
 import {
   resolveSessionNavPending,
   type SessionNavTarget,
 } from "@/lib/conversation-navigation-pending";
 import type { FocusedPaneComposerControls } from "@/lib/focused-pane-composer-controls";
-import { sameWorkspacePath } from "@/lib/workspace-display-label";
-import type { DesktopSnapshot } from "@/types";
-
-type DesktopRuntime = ReturnType<typeof useDesktopRuntime>;
+import { sameWorkspacePath } from "@spiritagent/ui/chrome/workspace-display-label";
+import type { DesktopSnapshot } from "@spiritagent/api/types";
 
 export type AppSurface =
   | "conversation"

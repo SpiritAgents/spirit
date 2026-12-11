@@ -22,12 +22,12 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 
-import { Button } from "@/components/ui/button";
-import { Spinner } from "@/components/ui/spinner";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { Button } from "@spiritagent/ui/button";
+import { Spinner } from "@spiritagent/ui/spinner";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@spiritagent/ui/tooltip";
 import { useAppearance } from "@/hooks/useAppearance";
 import { registerLocaleFrameSync } from "@/lib/i18n";
-import type { useDesktopRuntime } from "@/hooks/useDesktopRuntime";
+import type { DesktopRuntime } from "@/hooks/useDesktopRuntime";
 import { DESKTOP_COMPOSER_EDGE, DESKTOP_ELEVATION_SHADOW_SM } from "@/lib/desktop-chrome";
 import {
   buildMcpAppCallToolResult,
@@ -50,10 +50,8 @@ import {
   type McpAppPipRect,
   type McpAppPipResizeEdge,
 } from "@/lib/mcp-apps/pip-geometry";
-import { cn } from "@/lib/utils";
-import type { ToolBlockSnapshot } from "@/types";
-
-type DesktopRuntime = ReturnType<typeof useDesktopRuntime>;
+import { cn } from "@spiritagent/ui/cn";
+import type { ToolBlockSnapshot } from "@spiritagent/api/types";
 
 const PIP_RESIZE_HANDLES: readonly {
   edge: McpAppPipResizeEdge;

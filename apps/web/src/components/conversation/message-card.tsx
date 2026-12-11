@@ -34,10 +34,14 @@ import { shouldShowAssistantCompactionCollapsible } from "@/lib/conversation-com
 import { isTurnErrorAssistantMessage } from "@/lib/conversation-turn-error-ui";
 import { conversationMessageStableId } from "@/lib/conversation-list-scope";
 import { isSubagentStatusSurfaceMessage } from "@/lib/subagent-display";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 import type { EditorFileTarget } from "@/lib/workspace-editor-navigation";
 import { canForkMessage, canShowForkMessage } from "@/lib/fork-eligibility";
-import type { ConversationMessageSnapshot, ModelRef, PendingAssistantAux } from "@/types";
+import type {
+  ConversationMessageSnapshot,
+  ModelRef,
+  PendingAssistantAux,
+} from "@spiritagent/api/types";
 import type {
   ModelEffortSelection,
   ModelPickerModelProfile,

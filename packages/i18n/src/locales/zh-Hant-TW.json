@@ -606,11 +606,6 @@
     "continue": "繼續",
     "forkThread": "分岔執行緒",
     "turnErrorRetrying": "重試{{attempt}}/{{maxAttempts}}",
-    "firstTimePairing": "首次配對",
-    "pairingDescription": "請輸入桌面設定頁面上顯示的配對碼。",
-    "pairingCode": "配對碼",
-    "enterPairingCode": "請輸入配對碼。",
-    "pairingFailed": "配對失敗，請檢查配對碼。",
     "pair": "配對",
     "sidebarAndTools": "側邊欄與工具",
     "hideSidebar": "收起側邊欄",
@@ -660,7 +655,10 @@
     "discardAndSwitchConfirmTitle": "捨棄變更並切換到「{{branch}}」？",
     "discardAndSwitchConfirmDescription": "工作區有未提交的變更。捨棄後，這些本地修改將永久遺失。",
     "modelPickerMode": "模式",
-    "modelPickerKnobOutOfRange": "此模型不支援目前的選項，請選擇有效選項。"
+    "modelPickerKnobOutOfRange": "此模型不支援目前的選項，請選擇有效選項。",
+    "deviceAuthRequiredTitle": "需要裝置授權",
+    "deviceAuthRequiredDescription": "開啟配對連結或掃描 Spirit Desktop 設定中的 QR 碼以授權此裝置。",
+    "retryConnection": "重試"
   },
   "approval": {
     "title": {
@@ -678,7 +676,6 @@
       "editFile": "編輯檔案",
       "deleteFile": "刪除檔案",
       "applyPatch": "套用修補",
-      "lazyBuiltInToolCall": "內建 tool_call",
       "lazyToolCall": "tool_call",
       "useResource": "是否允許{{product.name}}使用{{subject}}？"
     },
@@ -982,7 +979,6 @@
     "hostNotSupportPickWorkspace": "目前主機不支援選擇工作區目錄。",
     "hostNotSupportPickFile": "目前主機不支援選擇本地檔案。",
     "hostNotSupportSaveImage": "目前主機不支援儲存圖片。",
-    "hostNotSupportWebPair": "目前主機不支援 Web 配對。",
     "hostNotReady": "主機尚未就緒。",
     "attachmentsNotSupportedWithSlash": "Slash 命令目前不支援附件。",
     "hostNotSupportExportSession": "目前主機不支援 /export-session。",

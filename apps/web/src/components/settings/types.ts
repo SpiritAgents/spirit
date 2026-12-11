@@ -32,7 +32,7 @@ import type {
   ProviderModelsRefreshResponse,
   SaveHookEntryRequest,
   UpdateExtensionSettingsRequest,
-} from "@/types";
+} from "@spiritagent/api/types";
 
 export type SettingsFormState = {
   activeModel: ModelRef;

@@ -5,8 +5,8 @@ import { fileURLToPath } from "node:url";
 import { Menu, Tray, app, nativeImage, type MenuItemConstructorOptions } from "electron";
 
 import { loadConfig } from "@spiritagent/sessions/host/storage";
-import i18nHost from "../src/lib/i18n-host.js";
-import type { SessionListItem } from "../src/types.js";
+import i18nHost from "@spiritagent/i18n/host";
+import type { SessionListItem } from "@spiritagent/api/types";
 
 import { buildRecentSessionMenuItems } from "./session-menu-items.js";
 

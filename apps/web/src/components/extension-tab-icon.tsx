@@ -4,8 +4,8 @@ import { Globe } from "@spiritagent/icons/globe";
 
 import { useResolvedExtensionIconUrl } from "@/contexts/extension-ui-grant-context";
 import { extensionTabPackagedIconUrl } from "@/lib/extension-tab-frame";
-import { cn } from "@/lib/utils";
-import type { DesktopExtensionDesktopTabRuntimeIcon } from "@/types";
+import { cn } from "@spiritagent/ui/cn";
+import type { DesktopExtensionDesktopTabRuntimeIcon } from "@spiritagent/api/types";
 
 export function ExtensionTabIcon({
   extensionId,

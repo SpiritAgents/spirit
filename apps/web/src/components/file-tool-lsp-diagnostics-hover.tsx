@@ -2,8 +2,8 @@ import { cloneElement, isValidElement, type ReactElement, type ReactNode } from 
 
 import type { LspWriteDiagnosticsUi } from "@spiritagent/agent-core";
 
-import { Tooltip, TooltipContent, useTooltipContext } from "@/components/ui/tooltip";
-import { cn } from "@/lib/utils";
+import { Tooltip, TooltipContent, useTooltipContext } from "@spiritagent/ui/tooltip";
+import { cn } from "@spiritagent/ui/cn";
 
 function LspDiagnosticsDetailPanel({ diagnostics }: { diagnostics: LspWriteDiagnosticsUi }) {
   return (

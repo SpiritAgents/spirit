@@ -6,8 +6,12 @@ import { fireEvent, render } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 
 import { GitChangesSection } from "@/components/git-changes-section";
-import { TooltipProvider } from "@/components/ui/tooltip";
-import type { DesktopGitSnapshot, GitWorkingTreeChange, GitWorkingTreeSnapshot } from "@/types";
+import { TooltipProvider } from "@spiritagent/ui/tooltip";
+import type {
+  DesktopGitSnapshot,
+  GitWorkingTreeChange,
+  GitWorkingTreeSnapshot,
+} from "@spiritagent/api/types";
 
 afterEach(() => {
   vi.restoreAllMocks();

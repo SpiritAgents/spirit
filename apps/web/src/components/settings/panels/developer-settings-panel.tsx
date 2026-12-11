@@ -1,11 +1,11 @@
 import { useTranslation } from "react-i18next";
 
 import type { SettingsViewProps } from "@/components/settings/types";
-import { Button } from "@/components/ui/button";
+import { Button } from "@spiritagent/ui/button";
 import { DESKTOP_SETTINGS_CARD_SURFACE } from "@/lib/desktop-chrome";
 import { LONG_CONVERSATION_LIST_DEMO_TURN_COUNT } from "@/lib/long-conversation-list-demo";
 import { DESKTOP_LIST_ITEM_PRIMARY_CLASS } from "@/lib/desktop-typography";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 
 export function DeveloperSettingsPanel({
   onStartCompactionUiDemo,

@@ -17,7 +17,7 @@ import {
   EXTENSION_PAGE_CSP,
   parseExtensionUiUrl,
   SPIRIT_EXTENSION_UI_HOST,
-} from "./extension-ui-protocol.js";
+} from "@spiritagent/extensions/ui-protocol";
 
 const SCHEME = product.urlProtocol;
 const GENERATED_HOST = "generated";

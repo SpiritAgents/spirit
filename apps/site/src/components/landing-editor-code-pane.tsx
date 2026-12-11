@@ -6,7 +6,7 @@ import {
   COMPLETION_DEMO_STEPS,
 } from "@/lib/landing-code-completion-demo-script";
 import { highlightLandingTypeScript } from "@/lib/landing-code-completion-highlighter";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 
 type LandingEditorCodePaneProps = {
   active: boolean;

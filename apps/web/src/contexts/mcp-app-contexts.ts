@@ -3,7 +3,7 @@ import type { ToolExecutionMcpAppUi } from "@spiritagent/agent-core";
 import { createContext, useContext, type Context } from "react";
 
 import type { McpAppPipRect } from "@/lib/mcp-apps/pip-geometry";
-import type { ToolBlockSnapshot } from "@/types";
+import type { ToolBlockSnapshot } from "@spiritagent/api/types";
 
 export interface McpAppRegistryEntry {
   entryKey: string;

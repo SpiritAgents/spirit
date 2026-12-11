@@ -5,7 +5,7 @@ import {
   matchLocaleTag,
   resolveUiLocalePreference,
   SYSTEM_LANGUAGE,
-} from "../../src/lib/ui-locale.ts";
+} from "@spiritagent/i18n/ui-locale";
 
 test("matchLocaleTag maps common OS tags onto installed packs", () => {
   assert.equal(matchLocaleTag("en"), "en-US");

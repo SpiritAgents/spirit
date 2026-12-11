@@ -102,6 +102,22 @@ function scanFile(filePath) {
       reason: "renderer must not import the Electron host",
     });
   }
+  const relPath = relative(repoRoot, filePath).replace(/\\/gu, "/");
+  const allowedSpiritDesktopBridge =
+    relPath === "apps/web/src/adapters/electron.ts" || relPath === "apps/web/src/env.d.ts";
+  if (!allowedSpiritDesktopBridge) {
+    for (const match of content.matchAll(
+      /(?:\.\s*spiritDesktop\b|\[\s*["'`]spiritDesktop["'`]\s*\])/gu,
+    )) {
+      const line = content.slice(0, match.index).split(/\r?\n/u).length;
+      violations.push({
+        file: relPath,
+        line,
+        reason:
+          "renderer must not access spiritDesktop directly outside apps/web/src/adapters/electron.ts; use HostApi or getElectronShellBridge()",
+      });
+    }
+  }
   return violations;
 }
 

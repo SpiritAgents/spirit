@@ -1,12 +1,12 @@
 import { useTranslation } from "react-i18next";
 
-import { EditFileLineDeltaBadge } from "@/components/edit-file-line-delta-badge";
+import { EditFileLineDeltaBadge } from "@spiritagent/ui/rendering/edit-file-line-delta-badge";
 import {
   desktopComposerChipSurfaceClass,
   desktopFloatingComposerChipSurfaceClass,
 } from "@/lib/desktop-translucency-surface";
 import type { EditFileLineDelta } from "@/lib/edit-file-line-delta";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 
 export function ComposerChangesCard({
   delta,

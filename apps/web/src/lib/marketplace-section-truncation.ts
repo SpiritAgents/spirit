@@ -1,4 +1,4 @@
-import type { DesktopMarketplaceCatalogEntry } from "@/types";
+import type { DesktopMarketplaceCatalogEntry } from "@spiritagent/api/types";
 
 /** A section shows at most this many rows; the rest collapse behind the see-more entry. */
 export const MARKETPLACE_SECTION_VISIBLE_LIMIT = 6;

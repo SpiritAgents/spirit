@@ -6,7 +6,7 @@ import {
   TOOL_CARDS_DEMO_STACK_ITEM_GAP_PX,
   type LandingToolCardsDemoItem,
 } from "@/lib/landing-tool-cards-demo-script";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 import { DESKTOP_ELEVATION_SHADOW_SM } from "@/lib/desktop-translucency-surface";
 
 const userBubbleClass = cn(

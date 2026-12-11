@@ -8,7 +8,7 @@ import {
   type RefObject,
 } from "react";
 
-import type { ScrollArea } from "@/components/ui/scroll-area";
+import type { ScrollArea } from "@spiritagent/ui/scroll-area";
 import type { ConversationRenderItem } from "@/lib/conversation-process-groups";
 import {
   animateViewportScrollToLiveTarget,
@@ -16,7 +16,7 @@ import {
   findLastActiveUserMessage,
 } from "@/lib/conversation-send-scroll";
 import { scrollAreaViewport } from "@/lib/scroll-area-viewport";
-import type { ConversationMessageSnapshot } from "@/types";
+import type { ConversationMessageSnapshot } from "@spiritagent/api/types";
 
 const ANCHOR_SHIFT_EPSILON_PX = 0.25;
 const UPWARD_SCROLL_EPSILON_PX = 0.25;

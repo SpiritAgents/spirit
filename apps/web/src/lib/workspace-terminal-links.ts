@@ -1,5 +1,6 @@
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import type { Terminal } from "@xterm/xterm";
+import { getElectronShellBridge } from "@/adapters/electron";
 
 function isMacPlatform(): boolean {
   return typeof navigator !== "undefined" && /Mac/i.test(navigator.platform);
@@ -23,9 +24,9 @@ function openTerminalLink(uri: string): void {
   if (!isSafeHttpUrl(trimmed)) {
     return;
   }
-  const bridge = window.spiritDesktop;
-  if (bridge?.openUrl) {
-    void bridge.openUrl(trimmed);
+  const shell = getElectronShellBridge();
+  if (shell) {
+    void shell.openUrl(trimmed);
     return;
   }
   window.open(trimmed, "_blank", "noopener,noreferrer");

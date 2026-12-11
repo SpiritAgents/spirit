@@ -13,7 +13,7 @@ import {
   createInitialToolCardsSnapshot,
   type ToolCardsDemoSnapshot,
 } from "@/lib/landing-tool-cards-demo-script";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 
 type LandingToolCardsDemoProps = {
   className?: string;

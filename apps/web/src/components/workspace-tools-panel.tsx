@@ -23,17 +23,17 @@ import {
   NewToolTabShortcutKbd,
   WorkspaceToolsFullScreenShortcutKbd,
 } from "@/components/layout/desktop-shortcut-kbds";
-import { AlertDialog } from "@/components/ui/alert-dialog";
-import { Button } from "@/components/ui/button";
+import { AlertDialog } from "@spiritagent/ui/alert-dialog";
+import { Button } from "@spiritagent/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { RovingFocusGroup } from "@/components/ui/roving-focus-group";
+} from "@spiritagent/ui/dropdown-menu";
+import { ScrollArea } from "@spiritagent/ui/scroll-area";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@spiritagent/ui/tooltip";
+import { RovingFocusGroup } from "@spiritagent/ui/roving-focus-group";
 import { WorkspaceToolTabChip } from "@/components/workspace-tool-tab-chip";
 
 const WorkspaceGitTab = lazy(() =>
@@ -75,7 +75,7 @@ import {
   writeWorkspaceToolsWidthRatio,
 } from "@/lib/layout-prefs";
 
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 import {
   registerWorkspaceNewToolTabShortcut,
   unregisterWorkspaceNewToolTabShortcut,
@@ -94,10 +94,10 @@ import { setWorkspacePanelRegionActive } from "@/lib/desktop-keyboard-shortcut-e
 import { isDarwinElectronShell } from "@/lib/desktop-shell";
 
 import { useDarwinWindowFullscreen } from "@/hooks/useDarwinWindowFullscreen";
-import { useWorkspaceToolsShellHorizontalDivider } from "@/lib/use-workspace-tools-shell-horizontal-divider";
-import { WORKSPACE_TOOL_TABS_SHELL_DIVIDER_ATTR } from "@/lib/workspace-tools-panel-edge";
+import { useWorkspaceToolsShellHorizontalDivider } from "@spiritagent/ui/rendering/use-workspace-tools-shell-horizontal-divider";
+import { WORKSPACE_TOOL_TABS_SHELL_DIVIDER_ATTR } from "@spiritagent/ui/rendering/workspace-tools-panel-edge";
 import type { EditorFileTarget, WorkspaceEditorViewMode } from "@/lib/workspace-editor-navigation";
-import { resolveWorkspaceFilesTabIcon } from "@/lib/workspace-explorer-icon";
+import { resolveWorkspaceFilesTabIcon } from "@spiritagent/ui/rendering/workspace-explorer-icon";
 import {
   addWorkspaceToolTab,
   createExtensionWorkspaceToolTab,
@@ -130,7 +130,7 @@ import type {
   WorkspaceReadTextFileResult,
   WriteHostTextFileRequest,
   WriteWorkspaceTextFileRequest,
-} from "@/types";
+} from "@spiritagent/api/types";
 
 export type { WorkspaceToolTab, WorkspaceToolTabKind };
 
@@ -173,16 +173,16 @@ export type WorkspaceToolsDockProps = {
   onExtensionTabChrome?: (request: {
     extensionId: string;
     instanceId: string;
-    patch: import("@/types").DesktopExtensionTabChromePatch;
+    patch: import("@spiritagent/api/types").DesktopExtensionTabChromePatch;
   }) => Promise<void>;
   subscribeExtensionTabEvents?: (
-    callback: (event: import("@/types").DesktopExtensionTabEvent) => void,
+    callback: (event: import("@spiritagent/api/types").DesktopExtensionTabEvent) => void,
   ) => () => void;
   onExtensionWebView?: (
-    request: import("@/types").DesktopExtensionWebViewRequest,
+    request: import("@spiritagent/api/types").DesktopExtensionWebViewRequest,
   ) => Promise<unknown>;
   subscribeExtensionWebViewEvents?: (
-    callback: (event: import("@/types").DesktopExtensionWebViewEvent) => void,
+    callback: (event: import("@spiritagent/api/types").DesktopExtensionWebViewEvent) => void,
   ) => () => void;
   listExplorerChildren: (relativePath: string) => Promise<WorkspaceExplorerListResult>;
   readWorkspaceTextFile: (relativePath: string) => Promise<WorkspaceReadTextFileResult>;
@@ -208,8 +208,8 @@ export type WorkspaceToolsDockProps = {
   fileRevealLine?: number | null;
   fileRevealColumn?: number | null;
   searchWorkspaceContent?: (
-    request: import("@/types").WorkspaceContentSearchRequest,
-  ) => Promise<import("@/types").WorkspaceContentSearchResult>;
+    request: import("@spiritagent/api/types").WorkspaceContentSearchRequest,
+  ) => Promise<import("@spiritagent/api/types").WorkspaceContentSearchResult>;
 
   onOpenWorkspaceFile?: (
     relativePath: string,
@@ -251,8 +251,8 @@ export type WorkspaceToolsDockProps = {
   readGitWorkingTree: () => Promise<GitWorkingTreeSnapshot>;
   readGitHistory: (request?: ReadGitHistoryRequest) => Promise<GitHistorySnapshot>;
   readGitCommitMessage: (
-    request: import("@/types").ReadGitCommitMessageRequest,
-  ) => Promise<import("@/types").GitCommitMessageSnapshot>;
+    request: import("@spiritagent/api/types").ReadGitCommitMessageRequest,
+  ) => Promise<import("@spiritagent/api/types").GitCommitMessageSnapshot>;
   submitGitChip: (request: SubmitGitChipRequest) => Promise<boolean>;
   className?: string;
   /** Windows Mica / macOS Vibrancy: forwarded to nested surfaces; the panel shell uses the solid main-area background. */

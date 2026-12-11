@@ -1,0 +1,107 @@
+import { ChevronRight } from "@spiritagent/icons/chevron-right";
+import { useLayoutEffect, useRef, type KeyboardEvent } from "react";
+
+import { WorkspaceFileIcon } from "@spiritagent/ui/rendering/workspace-file-icon";
+import { cn } from "@spiritagent/ui/cn";
+
+import { EXPLORER_ROW_LEADING_SPACER } from "./explorer-row";
+import {
+  EXPLORER_DIR_CHEVRON_CLASS,
+  EXPLORER_ROW_ICON_CLASS,
+  EXPLORER_ROW_TRIGGER_CLASS,
+  explorerRowPaddingLeft,
+} from "./helpers";
+import type { CreatingEntryState } from "./types";
+
+export type ExplorerCreateRowProps = {
+  depth: number;
+  kind: CreatingEntryState["kind"];
+  value: string;
+  error: string;
+  onValueChange: (value: string) => void;
+  onCommit: () => void;
+  onCancel: () => void;
+};
+
+export function ExplorerCreateRow({
+  depth,
+  kind,
+  value,
+  error,
+  onValueChange,
+  onCommit,
+  onCancel,
+}: ExplorerCreateRowProps) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const skipBlurCommitRef = useRef(false);
+  const icon =
+    kind === "dir" ? (
+      <ChevronRight className={EXPLORER_DIR_CHEVRON_CLASS} aria-hidden strokeWidth={1.75} />
+    ) : (
+      <WorkspaceFileIcon name="untitled.txt" className={EXPLORER_ROW_ICON_CLASS} />
+    );
+
+  useLayoutEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      const input = inputRef.current;
+      if (!input) {
+        return;
+      }
+      input.focus({ preventScroll: true });
+      input.select();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, []);
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      skipBlurCommitRef.current = true;
+      onCommit();
+      return;
+    }
+    if (event.key === "Escape") {
+      event.preventDefault();
+      skipBlurCommitRef.current = true;
+      onCancel();
+    }
+  };
+
+  const paddingLeft = `${explorerRowPaddingLeft(depth)}px`;
+  const rowStyle = { paddingLeft };
+
+  return (
+    <li className="min-w-0">
+      <div
+        className={cn(EXPLORER_ROW_TRIGGER_CLASS, "bg-canvas-hover")}
+        style={rowStyle}
+        role="treeitem"
+      >
+        {EXPLORER_ROW_LEADING_SPACER}
+        {icon}
+        <input
+          ref={inputRef}
+          type="text"
+          className="min-w-0 flex-1 rounded border border-border/60 bg-background px-1 py-0 text-xs outline-none focus:border-ring"
+          value={value}
+          aria-invalid={error ? true : undefined}
+          onClick={(event) => event.stopPropagation()}
+          onChange={(event) => onValueChange(event.target.value)}
+          onBlur={() => {
+            if (skipBlurCommitRef.current) {
+              skipBlurCommitRef.current = false;
+              return;
+            }
+            onCommit();
+          }}
+          onKeyDown={handleKeyDown}
+        />
+      </div>
+      {error ? (
+        <p className="py-0.5 pl-1 text-destructive/90" style={{ paddingLeft }}>
+          {error}
+        </p>
+      ) : null}
+    </li>
+  );
+}

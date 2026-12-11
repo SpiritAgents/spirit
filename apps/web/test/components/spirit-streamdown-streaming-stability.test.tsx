@@ -8,7 +8,7 @@ import { StreamdownContext, type CodeHighlighterPlugin } from "streamdown";
 import { afterEach, expect, test, vi } from "vitest";
 
 import { AgentMarkdownMessage } from "@/components/agent-markdown-message";
-import { TooltipProvider } from "@/components/ui/tooltip";
+import { TooltipProvider } from "@spiritagent/ui/tooltip";
 import { SpiritStreamdownMarkdown } from "@spiritagent/ui/rendering/spirit-streamdown-markdown";
 import { SpiritMessageCodeBlock } from "@spiritagent/ui/rendering/spirit-message-code-block";
 import { mergeStreamingHighlightResult } from "@spiritagent/ui/rendering/spirit-message-code-highlight";

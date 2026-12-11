@@ -10,7 +10,7 @@ import {
   CommandInput,
   CommandItem,
   CommandList,
-} from "@/components/ui/command";
+} from "@spiritagent/ui/command";
 import { useCommandListWheelHover } from "@/hooks/use-command-list-wheel-hover";
 import { useAppearance } from "@/hooks/useAppearance";
 import {
@@ -31,8 +31,8 @@ import {
   subscribeLanguagePreference,
 } from "@/lib/i18n";
 import { DESKTOP_COMMAND_PALETTE_ITEM_CLASS } from "@/lib/desktop-chrome";
-import { RADIX_OVERLAY_CLOSE_MS } from "@/lib/overlay-motion";
-import { cn } from "@/lib/utils";
+import { RADIX_OVERLAY_CLOSE_MS } from "@spiritagent/ui/overlay-motion";
+import { cn } from "@spiritagent/ui/cn";
 
 type ActionPickerDialogProps = {
   open: boolean;

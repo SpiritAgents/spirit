@@ -1,10 +1,11 @@
+import { getElectronShellBridge } from "@/adapters/electron";
 import { useEffect, useLayoutEffect, useState } from "react";
 
 import { SpiritGlassLogo, spiritGlassLogoMaskStyle } from "@spiritagent/brand";
 
 import { desktopFullscreenOverlayTintClass } from "@/lib/desktop-translucency-surface";
 import type { ShellOverlayPhase } from "@/lib/desktop-shell";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 
 const LAUNCH_LOGO_WIDTH_PX = 72;
 
@@ -76,7 +77,7 @@ export function LaunchSplash({
     if (!active || phase !== "running") {
       return;
     }
-    window.spiritDesktop?.notifyLaunchSplashReady?.();
+    getElectronShellBridge()?.notifyLaunchSplashReady();
   }, [active, phase]);
 
   if (phase === "gone") {

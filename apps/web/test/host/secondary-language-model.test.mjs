@@ -1,30 +1,34 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 
-import { resolveSecondaryLanguageModelName } from "../../../../packages/sessions/dist/host/secondary-language-model.js";
+import {
+  resolveSecondaryLanguageModelName,
+  SECONDARY_LANGUAGE_MODEL_FALLBACK_PATTERNS,
+} from "../../../../packages/sessions/dist/host/secondary-language-model.js";
 
-const openAiProviderId = "openai";
+const primaryProviderId = "primary";
 const exampleProviderId = "example";
+const fallbackPatternModelName = `example/${SECONDARY_LANGUAGE_MODEL_FALLBACK_PATTERNS[0]}`;
 
 const chatModel = {
-  name: "gpt-4o-mini",
+  name: "model-standard",
   profile: { capabilities: ["languageModel"] },
 };
 
 const flashModel = {
-  name: "deepseek/deepseek-v4-flash",
+  name: fallbackPatternModelName,
   profile: { capabilities: ["languageModel"] },
 };
 
 const imageOnlyModel = {
-  name: "dall-e-3",
+  name: "model-image-v1",
   profile: { capabilities: ["imageGeneration"] },
 };
 
 const config = {
   providers: [
     {
-      id: openAiProviderId,
+      id: primaryProviderId,
       extensionId: "built-in/custom",
       provider: "custom",
       config: { protocol: "chat-completions", baseUrl: "https://fixture.invalid/v1" },
@@ -38,36 +42,36 @@ const config = {
       models: [flashModel],
     },
   ],
-  activeModel: { providerId: openAiProviderId, name: "gpt-4o-mini" },
+  activeModel: { providerId: primaryProviderId, name: "model-standard" },
 };
 
 test("resolveSecondaryLanguageModelName prefers explicit secondaryLanguageModel", () => {
   const name = resolveSecondaryLanguageModelName({
     ...config,
-    secondaryLanguageModel: { providerId: exampleProviderId, name: "deepseek/deepseek-v4-flash" },
+    secondaryLanguageModel: { providerId: exampleProviderId, name: fallbackPatternModelName },
   });
 
-  assert.deepEqual(name, { providerId: exampleProviderId, name: "deepseek/deepseek-v4-flash" });
+  assert.deepEqual(name, { providerId: exampleProviderId, name: fallbackPatternModelName });
 });
 
 test("resolveSecondaryLanguageModelName ignores non-language-model explicit config", () => {
   const name = resolveSecondaryLanguageModelName({
     providers: [
       {
-        id: openAiProviderId,
-        apiBase: "https://api.openai.com/v1",
+        id: primaryProviderId,
+        apiBase: "https://fixture.invalid/v1",
         models: [chatModel, imageOnlyModel],
       },
     ],
-    activeModel: { providerId: openAiProviderId, name: "gpt-4o-mini" },
-    secondaryLanguageModel: { providerId: openAiProviderId, name: "dall-e-3" },
+    activeModel: { providerId: primaryProviderId, name: "model-standard" },
+    secondaryLanguageModel: { providerId: primaryProviderId, name: "model-image-v1" },
   });
 
-  assert.deepEqual(name, { providerId: openAiProviderId, name: "gpt-4o-mini" });
+  assert.deepEqual(name, { providerId: primaryProviderId, name: "model-standard" });
 });
 
 test("resolveSecondaryLanguageModelName falls back to pattern match before activeModel", () => {
   const name = resolveSecondaryLanguageModelName(config);
 
-  assert.deepEqual(name, { providerId: exampleProviderId, name: "deepseek/deepseek-v4-flash" });
+  assert.deepEqual(name, { providerId: exampleProviderId, name: fallbackPatternModelName });
 });

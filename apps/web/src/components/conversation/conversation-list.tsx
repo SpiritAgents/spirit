@@ -38,7 +38,7 @@ import {
   shouldClearAssistantTurnHover,
 } from "@/lib/message-turn-actions-ui";
 import { canCopyAssistantTurn, formatAssistantTurnCopyText } from "@/lib/message-turn-copy";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 import type { EditorFileTarget } from "@/lib/workspace-editor-navigation";
 import type {
   ConversationMessageSnapshot,
@@ -47,7 +47,7 @@ import type {
   ModelRef,
   PendingAssistantAux,
   ToolBlockSnapshot,
-} from "@/types";
+} from "@spiritagent/api/types";
 import type { MoveBackgroundShortcutTarget } from "@/lib/move-background-shortcut";
 import type { PointerEvent, ReactNode, RefObject } from "react";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -70,9 +70,7 @@ import {
 } from "@/lib/conversation-virtual-row-size";
 import { computeSendTopTargetScrollTop } from "@/lib/conversation-send-scroll";
 import type { SendTopAnchorResolver } from "@/hooks/useConversationSendTopScroll";
-import type { useDesktopRuntime } from "@/hooks/useDesktopRuntime";
-
-type DesktopRuntime = ReturnType<typeof useDesktopRuntime>;
+import type { DesktopRuntime } from "@/hooks/useDesktopRuntime";
 
 // Memoized row props must be reference-stable; use module-level constants for empty fallbacks instead of inline literals
 const EMPTY_MODELS: DesktopSnapshot["config"]["models"] = [];

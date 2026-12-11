@@ -3,17 +3,17 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { SettingsFormState } from "@/components/settings/types";
-import { Badge } from "@/components/ui/badge";
-import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/switch";
+import { Badge } from "@spiritagent/ui/badge";
+import { Label } from "@spiritagent/ui/label";
+import { Switch } from "@spiritagent/ui/switch";
 import { DESKTOP_SETTINGS_CARD_SURFACE } from "@/lib/desktop-chrome";
 import {
   DESKTOP_LIST_ITEM_PRIMARY_CLASS,
   DESKTOP_SETTINGS_LABEL_CLASS,
   DESKTOP_PAGE_TITLE_CLASS,
 } from "@/lib/desktop-typography";
-import { cn } from "@/lib/utils";
-import type { DesktopLspProviderSnapshot, DesktopSnapshot } from "@/types";
+import { cn } from "@spiritagent/ui/cn";
+import type { DesktopLspProviderSnapshot, DesktopSnapshot } from "@spiritagent/api/types";
 
 /** Row layout dedicated to the Agents panel (grid); unlike the flex SettingsRow of the appearance and other panels. */
 export function AgentsSettingsRow({

@@ -19,7 +19,7 @@ import {
 } from "lucide-react";
 
 import { useI18n } from "@/i18n/provider";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 import type {
   PlanSnapshot,
   WorkspaceExplorerEntry,

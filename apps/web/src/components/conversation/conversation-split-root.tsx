@@ -27,7 +27,7 @@ import {
   useConversationSplitShellDivider,
   syncAllConversationSplitShellDividers,
 } from "@/lib/use-conversation-split-shell-divider";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 
 type ConversationSplitRootProps = {
   useTranslucency: boolean;
@@ -97,16 +97,13 @@ function SplitDivider({
   const grow = direction === "horizontal" ? "right" : "down";
   const lineActive = highlighted || isResizing || isHovered;
 
-  useConversationSplitShellDivider(
-    separatorRef,
-    {
-      splitId,
-      lineOrientation: direction === "horizontal" ? "vertical" : "horizontal",
-      boundsRef,
-      active: lineActive,
-    },
-    [lineActive, ratio],
-  );
+  useConversationSplitShellDivider(separatorRef, {
+    splitId,
+    lineOrientation: direction === "horizontal" ? "vertical" : "horizontal",
+    boundsRef,
+    active: lineActive,
+    layoutKey: ratio,
+  });
 
   const onPointerDown = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>) => {

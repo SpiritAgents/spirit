@@ -9,11 +9,11 @@ import {
   AnimatedCollapse,
   AnimatedCollapseContent,
   AnimatedCollapseTrigger,
-} from "@/components/ui/animated-collapse";
+} from "@spiritagent/ui/animated-collapse";
 import type { Messages } from "@/i18n/messages";
 import { useI18n } from "@/i18n/provider";
 import { DESKTOP_ELEVATION_SHADOW_SM } from "@/lib/desktop-translucency-surface";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 import type { ConversationMessageSnapshot, ToolBlockSnapshot } from "@/types/spirit-desktop";
 
 export function conversationMessageDomId(

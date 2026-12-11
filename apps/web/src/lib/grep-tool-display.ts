@@ -1,3 +1,5 @@
+import { parseToolArgsExcerpt } from "./tool-args-excerpt.js";
+
 export type GrepRequestFields = {
   pattern?: string;
   glob?: string;
@@ -6,19 +8,14 @@ export type GrepRequestFields = {
 export function parseGrepRequestFromArgsExcerpt(
   argsExcerpt: string | undefined,
 ): GrepRequestFields | undefined {
-  const excerpt = argsExcerpt?.trim();
-  if (!excerpt) {
+  const parsed = parseToolArgsExcerpt(argsExcerpt);
+  if (!parsed) {
     return undefined;
   }
-  try {
-    const parsed = JSON.parse(excerpt) as Record<string, unknown>;
-    return {
-      pattern: typeof parsed.pattern === "string" ? parsed.pattern : undefined,
-      glob: typeof parsed.glob === "string" ? parsed.glob : undefined,
-    };
-  } catch {
-    return undefined;
-  }
+  return {
+    pattern: typeof parsed.pattern === "string" ? parsed.pattern : undefined,
+    glob: typeof parsed.glob === "string" ? parsed.glob : undefined,
+  };
 }
 
 export function grepToolHeadlineDetail(

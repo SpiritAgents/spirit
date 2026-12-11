@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import {
   TextSelectionActionMenu,
   TextSelectionActionMenuItem,
-} from "@/components/text-selection-action-menu";
+} from "@spiritagent/ui/rendering/text-selection-action-menu";
 import {
   useTerminalSelectionActionMenu,
   readTerminalSelectionLineRange,

@@ -59,6 +59,9 @@ import type {
   LinkPreviewDocument,
   LinkPreviewRequest,
   LocalFileComposerRoute,
+  MarketplaceInstallCommandResult,
+  MarketplaceSourceCommandResult,
+  MarketplaceUpdateCommandResult,
   McpAppCallToolRequest,
   McpAppCallToolResponse,
   McpAppReadResourceRequest,
@@ -154,7 +157,62 @@ export type EditCommandState = {
   canDictate: boolean;
 };
 
-export interface SpiritDesktopApi {
+export const DISABLED_EDIT_COMMAND_STATE: EditCommandState = {
+  canUndo: false,
+  canRedo: false,
+  canCut: false,
+  canCopy: false,
+  canPaste: false,
+  canSelectAll: false,
+  canDictate: false,
+};
+
+export const EDIT_MENU_ITEM_IDS = {
+  undo: "edit-undo",
+  redo: "edit-redo",
+  cut: "edit-cut",
+  copy: "edit-copy",
+  paste: "edit-paste",
+  selectAll: "edit-select-all",
+} as const;
+
+function isBooleanFlag(value: unknown): value is boolean {
+  return value === true || value === false;
+}
+
+export function parseEditCommandState(value: unknown): EditCommandState | null {
+  if (!value || typeof value !== "object") {
+    return null;
+  }
+  const record = value as Record<string, unknown>;
+  if (
+    !isBooleanFlag(record.canUndo) ||
+    !isBooleanFlag(record.canRedo) ||
+    !isBooleanFlag(record.canCut) ||
+    !isBooleanFlag(record.canCopy) ||
+    !isBooleanFlag(record.canPaste) ||
+    !isBooleanFlag(record.canSelectAll) ||
+    !isBooleanFlag(record.canDictate)
+  ) {
+    return null;
+  }
+  return {
+    canUndo: record.canUndo,
+    canRedo: record.canRedo,
+    canCut: record.canCut,
+    canCopy: record.canCopy,
+    canPaste: record.canPaste,
+    canSelectAll: record.canSelectAll,
+    canDictate: record.canDictate,
+  };
+}
+
+/**
+ * Native Electron window, clipboard, PTY, edit-menu, and shell lifecycle capabilities.
+ * Exposed through `HostApi.shell` (and `getElectronShellBridge()` for pre-mount boot reads)
+ * so renderer code never reaches for `window.spiritDesktop` directly.
+ */
+export interface DesktopShellBridge {
   platform: DesktopPlatform;
   /** Reports an uncaught renderer error/rejection for the crash page log (fire-and-forget). */
   reportRendererError(report: {
@@ -171,6 +229,60 @@ export interface SpiritDesktopApi {
   readOsPrefersDark(): boolean;
   /** Synchronously flushes Chromium DOM storage (localStorage) to disk after persist-intent writes. */
   flushRendererStorage(): void;
+  listSystemFonts(): Promise<string[]>;
+  /** Resolves to the true dark value from the main process perspective after themeSource takes effect (may differ from the requested value for system). */
+  syncWindowFrame(request: {
+    dark: boolean;
+    nativeTheme: "system" | "light" | "dark";
+    translucency?: boolean;
+  }): Promise<boolean>;
+  /** First-launch LaunchSplash has painted and is ready; tells the main process to reveal the window. */
+  notifyLaunchSplashReady(): void;
+  /** macOS: syncs the native traffic-light position after UI scaling so it stays aligned with the toggle button. */
+  syncTrafficLightPosition(position: { x: number; y: number }): Promise<void>;
+  /** Applies the UI layout zoom synchronously (webFrame) and persists it for the next launch. */
+  setUiLayoutScale(scale: number): void;
+  executeWindowAction(action: string): Promise<void>;
+  ptyCreate(request: {
+    cwd: string;
+    cols: number;
+    rows: number;
+    file?: string;
+    args?: string[];
+    env?: Record<string, string>;
+  }): Promise<{ ok: true; id: string; shellDisplayName: string } | { ok: false; error: string }>;
+  ptyWrite(id: string, data: string): void;
+  ptyResize(id: string, cols: number, rows: number): void;
+  ptyKill(id: string): Promise<void>;
+  openSystemTerminal(cwd: string): Promise<void>;
+  openUrl(url: string): Promise<void>;
+  openEmailComposer(email: string): Promise<void>;
+  subscribeOpenUrl(callback: (url: string) => void): () => void;
+  ptySubscribe(callbacks: {
+    onData: (payload: { id: string; data: string }) => void;
+    onExit: (payload: { id: string; exitCode: number; signal?: number }) => void;
+    onProcessTitle?: (payload: { id: string; title: string }) => void;
+  }): () => void;
+  ingestBrowserElementScreenshot(base64: string): Promise<string | null>;
+  readClipboardText(): string;
+  writeClipboardText(text: string): void;
+  readClipboardContentKinds(): { hasText: boolean; hasImage: boolean; hasFile: boolean };
+  pasteIntoFocusedContent(): void;
+  getWindowFullScreen(): Promise<boolean>;
+  subscribeWindowFullScreen(callback: (fullScreen: boolean) => void): () => void;
+  subscribeNotifyRefresh(callback: () => void): () => void;
+  subscribeAutomationNotification(
+    callback: (payload: { automationId: string }) => void,
+  ): () => void;
+  subscribeNewSession(callback: () => void): () => void;
+  subscribeOpenSettings(callback: () => void): () => void;
+  subscribeUiLayoutZoom(callback: (action: "in" | "out" | "reset") => void): () => void;
+  syncEditCommandState(state: EditCommandState): void;
+  subscribeEditCommand(callback: (command: EditCommand) => void): () => void;
+  subscribeEditCommandStateRequest(callback: () => void): () => void;
+}
+
+export interface SpiritDesktopApi extends DesktopShellBridge {
   bootstrap(request?: BootstrapRequest): Promise<DesktopSnapshot>;
   rememberWorkspaceRoot(request: RememberWorkspaceRequest): Promise<DesktopSnapshot>;
   forgetWorkspace(request: ForgetWorkspaceRequest): Promise<DesktopSnapshot>;
@@ -203,10 +315,14 @@ export interface SpiritDesktopApi {
   mcpAppUpdateModelContext(request: McpAppUpdateModelContextRequest): Promise<{ ok: true }>;
   importExtension(request: ImportExtensionRequest): Promise<DesktopSnapshot>;
   installBuiltInExtension(request: InstallBuiltInExtensionRequest): Promise<DesktopSnapshot>;
-  addMarketplaceSource(request: AddMarketplaceSourceRequest): Promise<unknown>;
+  addMarketplaceSource(
+    request: AddMarketplaceSourceRequest,
+  ): Promise<MarketplaceSourceCommandResult>;
   removeMarketplaceSource(request: RemoveMarketplaceSourceRequest): Promise<DesktopSnapshot>;
-  installMarketplaceExtension(request: InstallMarketplaceExtensionRequest): Promise<unknown>;
-  updateExtension(request: UpdateExtensionRequest): Promise<unknown>;
+  installMarketplaceExtension(
+    request: InstallMarketplaceExtensionRequest,
+  ): Promise<MarketplaceInstallCommandResult>;
+  updateExtension(request: UpdateExtensionRequest): Promise<MarketplaceUpdateCommandResult>;
   deleteExtension(request: DeleteExtensionRequest): Promise<DesktopSnapshot>;
   setExtensionEnabled(request: SetExtensionEnabledRequest): Promise<DesktopSnapshot>;
   invokeExtensionAction(request: InvokeExtensionActionRequest): Promise<unknown>;
@@ -361,61 +477,10 @@ export interface SpiritDesktopApi {
   pickLocalFile(): Promise<string[] | null>;
   getPathForDroppedFile(file: File): string;
   ingestClipboardImage(): Promise<string | null>;
-  listSystemFonts(): Promise<string[]>;
   readLocalImagePreviewDataUrl(filePath: string): Promise<string | null>;
   readManagedImagePreviewDataUrl(reference: string): Promise<string | null>;
   readLocalVideoPreviewUrl(filePath: string): Promise<string | null>;
   readManagedVideoPreviewUrl(reference: string): Promise<string | null>;
   saveLocalImageAs(filePath: string): Promise<boolean>;
-  /** Resolves to the true dark value from the main process perspective after themeSource takes effect (may differ from the requested value for system). */
-  syncWindowFrame(request: {
-    dark: boolean;
-    nativeTheme: "system" | "light" | "dark";
-    translucency?: boolean;
-  }): Promise<boolean>;
-  /** First-launch LaunchSplash has painted and is ready; tells the main process to reveal the window. */
-  notifyLaunchSplashReady(): void;
   syncLocale(request: SyncLocaleRequest): Promise<DesktopSnapshot>;
-  /** macOS: syncs the native traffic-light position after UI scaling so it stays aligned with the toggle button. */
-  syncTrafficLightPosition(position: { x: number; y: number }): Promise<void>;
-  /** Applies the UI layout zoom synchronously (webFrame) and persists it for the next launch. */
-  setUiLayoutScale(scale: number): void;
-  executeWindowAction(action: string): Promise<void>;
-  ptyCreate(request: {
-    cwd: string;
-    cols: number;
-    rows: number;
-    file?: string;
-    args?: string[];
-    env?: Record<string, string>;
-  }): Promise<{ ok: true; id: string; shellDisplayName: string } | { ok: false; error: string }>;
-  ptyWrite(id: string, data: string): void;
-  ptyResize(id: string, cols: number, rows: number): void;
-  ptyKill(id: string): Promise<void>;
-  openSystemTerminal(cwd: string): Promise<void>;
-  openUrl(url: string): Promise<void>;
-  openEmailComposer(email: string): Promise<void>;
-  subscribeOpenUrl(callback: (url: string) => void): () => void;
-  ptySubscribe(callbacks: {
-    onData: (payload: { id: string; data: string }) => void;
-    onExit: (payload: { id: string; exitCode: number; signal?: number }) => void;
-    onProcessTitle?: (payload: { id: string; title: string }) => void;
-  }): () => void;
-  ingestBrowserElementScreenshot(base64: string): Promise<string | null>;
-  readClipboardText(): string;
-  writeClipboardText(text: string): void;
-  readClipboardContentKinds(): { hasText: boolean; hasImage: boolean; hasFile: boolean };
-  pasteIntoFocusedContent(): void;
-  getWindowFullScreen(): Promise<boolean>;
-  subscribeWindowFullScreen(callback: (fullScreen: boolean) => void): () => void;
-  subscribeNotifyRefresh(callback: () => void): () => void;
-  subscribeAutomationNotification?(
-    callback: (payload: { automationId: string }) => void,
-  ): () => void;
-  subscribeNewSession(callback: () => void): () => void;
-  subscribeOpenSettings(callback: () => void): () => void;
-  subscribeUiLayoutZoom(callback: (action: "in" | "out" | "reset") => void): () => void;
-  syncEditCommandState(state: EditCommandState): void;
-  subscribeEditCommand(callback: (command: EditCommand) => void): () => void;
-  subscribeEditCommandStateRequest(callback: () => void): () => void;
 }

@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type ComponentRef } from "react";
 
-import { UnifiedDiffCodeView } from "@/components/unified-diff-code-view";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import type { DiffDisplayLine } from "@/lib/diff-display-lines";
-import { useDiffLineHighlight } from "@/lib/diff-line-highlight";
+import { UnifiedDiffCodeView } from "@spiritagent/ui/rendering/unified-diff-code-view";
+import { ScrollArea } from "@spiritagent/ui/scroll-area";
+import type { DiffDisplayLine } from "@spiritagent/ui/rendering/diff-display-lines";
+import { useDiffLineHighlight } from "@spiritagent/ui/rendering/diff-line-highlight";
 import { resolveToolCallDisplayLines } from "@/lib/tool-call-diff-display-lines";
 
 import "@/styles/tool-call-diff-view.css";

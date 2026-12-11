@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 
-import { resolveWorkspaceGroupingRoot } from "../../src/lib/workspace-grouping.ts";
+import { resolveWorkspaceGroupingRoot } from "@spiritagent/ui/workspace-grouping";
 
 test("resolveWorkspaceGroupingRoot maps linked worktrees to primary repo", () => {
   assert.equal(

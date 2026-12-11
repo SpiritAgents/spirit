@@ -17,12 +17,12 @@ import {
   ComposerSendEnterKbd,
   useComposerLabels,
 } from "@spiritagent/ui/composer";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Kbd } from "@/components/ui/kbd";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { Textarea } from "@/components/ui/textarea";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { Button } from "@spiritagent/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@spiritagent/ui/card";
+import { Kbd } from "@spiritagent/ui/kbd";
+import { ScrollArea } from "@spiritagent/ui/scroll-area";
+import { Textarea } from "@spiritagent/ui/textarea";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@spiritagent/ui/tooltip";
 import { DESKTOP_FORM_INPUT_SHELL, DESKTOP_FORM_TEXTAREA_INNER } from "@/lib/desktop-chrome";
 import {
   DESKTOP_COMPOSER_EDGE,
@@ -30,8 +30,8 @@ import {
   desktopComposerSurfaceBackdropClass,
   desktopFloatingComposerSurfaceBackdropClass,
 } from "@/lib/desktop-translucency-surface";
-import { cn } from "@/lib/utils";
-import type { PendingToolApprovalSnapshot } from "@/types";
+import { cn } from "@spiritagent/ui/cn";
+import type { PendingToolApprovalSnapshot } from "@spiritagent/api/types";
 
 type PendingApprovalCardProps = {
   pendingApproval: PendingToolApprovalSnapshot;

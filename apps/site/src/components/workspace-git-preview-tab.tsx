@@ -1,10 +1,10 @@
 import { GitCommitHorizontal } from "lucide-react";
 import { FONT_WEIGHT_NORMAL } from "@/lib/typography";
 
-import { ScrollArea } from "@/components/ui/scroll-area";
+import { ScrollArea } from "@spiritagent/ui/scroll-area";
 import { useI18n } from "@/i18n/provider";
-import { workspaceExplorerIconForPath } from "@/lib/workspace-explorer-icon";
-import { cn } from "@/lib/utils";
+import { workspaceExplorerIconForPath } from "@spiritagent/ui/rendering/workspace-explorer-icon";
+import { cn } from "@spiritagent/ui/cn";
 
 const PREVIEW_CHANGED_FILES = [
   { path: "src/components/hero.tsx", code: " M" },

@@ -1,6 +1,6 @@
 import { Sparkles } from "lucide-react";
 
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 
 export function ProviderIcon({
   iconDataUrl,

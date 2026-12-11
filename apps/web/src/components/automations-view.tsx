@@ -20,20 +20,20 @@ import {
   CONVERSATION_GUTTER_X,
   CONVERSATION_MESSAGE_LIST_MAX_W,
 } from "@/lib/conversation-layout-constants";
-import { Button } from "@/components/ui/button";
-import { RovingFocusGroup, RovingFocusItem } from "@/components/ui/roving-focus-group";
+import { Button } from "@spiritagent/ui/button";
+import { RovingFocusGroup, RovingFocusItem } from "@spiritagent/ui/roving-focus-group";
 import {
   ContextMenu,
   ContextMenuContent,
   ContextMenuItem,
   ContextMenuTrigger,
-} from "@/components/ui/context-menu";
-import { AlertDialog } from "@/components/ui/alert-dialog";
-import { EmptyCard } from "@/components/ui/empty";
-import type { DesktopAutomationListItem, DesktopSnapshot } from "@/types";
+} from "@spiritagent/ui/context-menu";
+import { AlertDialog } from "@spiritagent/ui/alert-dialog";
+import { EmptyCard } from "@spiritagent/ui/empty";
+import type { DesktopAutomationListItem, DesktopSnapshot } from "@spiritagent/api/types";
 import { buildAutomationTriggerFormatLabels } from "@/lib/automation-trigger-i18n";
 import { formatDesktopAutomationTriggerLabel } from "@/lib/automation-trigger";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 
 type AutomationsViewProps = {
   snapshot: DesktopSnapshot | null;

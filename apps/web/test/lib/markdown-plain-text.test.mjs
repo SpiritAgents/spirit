@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 
-import { markdownToPlainText } from "../../src/lib/markdown-plain-text.ts";
+import { markdownToPlainText } from "@spiritagent/api/lib/markdown-plain-text";
 
 test("heading followed by paragraph text joins with a single space", () => {
   assert.equal(markdownToPlainText("## 你好\n你好"), "你好 你好");

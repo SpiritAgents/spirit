@@ -5,15 +5,15 @@ import { SettingsRow } from "@/components/settings/settings-row";
 import { TranslucencyPreferenceToggles } from "@/components/settings/translucency-preference-toggles";
 import type { SettingsViewProps } from "@/components/settings/types";
 import { AppearancePreviewPicker } from "@/components/appearance-preview-picker";
-import { Switch } from "@/components/ui/switch";
-import { Toggle } from "@/components/ui/toggle";
-import { RovingFocusGroup, RovingFocusItem } from "@/components/ui/roving-focus-group";
+import { Switch } from "@spiritagent/ui/switch";
+import { Toggle } from "@spiritagent/ui/toggle";
+import { RovingFocusGroup, RovingFocusItem } from "@spiritagent/ui/roving-focus-group";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { DESKTOP_SETTINGS_CARD_SURFACE } from "@/lib/desktop-chrome";
 import { isMacDesktopPlatform, isNativeTranslucencySupported } from "@/lib/desktop-shell";
 import type { ReduceMotionPreference } from "@/lib/reduce-motion";
 import type { AppearancePreference } from "@/lib/appearance";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 
 const appearanceSelectTriggerClassName = "w-full sm:w-fit sm:max-w-full";
 const appearanceCardClassName = cn(

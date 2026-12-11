@@ -8,7 +8,7 @@ import {
   AnimatedCollapse,
   AnimatedCollapseContent,
   AnimatedCollapseTrigger,
-} from "@/components/ui/animated-collapse";
+} from "@spiritagent/ui/animated-collapse";
 import { TOOL_CARD_EXPAND_CHEVRON_CLASS } from "@/components/tool-call/tool-call-chrome";
 import type {
   ReadLocalImagePreview,
@@ -21,8 +21,8 @@ import {
   isGenericPendingCompactionStatusText,
   isGenericPendingThinkingStatusText,
 } from "@/lib/subagent-display";
-import { cn } from "@/lib/utils";
-import type { ConversationMessageSnapshot, PendingAssistantAux } from "@/types";
+import { cn } from "@spiritagent/ui/cn";
+import type { ConversationMessageSnapshot, PendingAssistantAux } from "@spiritagent/api/types";
 
 /** Toggles `.spirit-thinking-shimmer-text` with `active` (styles and animation in `styles.css`). */
 export function ReasoningLabelWithShimmer({
@@ -80,7 +80,7 @@ export function AssistantThinkingCollapsible({
   localImageAllowedRootDir,
 }: {
   message: ConversationMessageSnapshot;
-  /** Computed by the parent from messages/listIndex (isAssistantReasoningLive); this component no longer holds a full-list reference */
+  /** Computed by the parent from messages/listIndex (isAssistantReasoningLive). */
   reasoningLive: boolean;
   collapseDuringToolPreview: boolean;
   readManagedImagePreviewDataUrl: ReadManagedImagePreview;

@@ -10,7 +10,6 @@ import {
 import { EXECUTE_TOOL_NAME, executeToolHasExpandableOutput } from "@/lib/execute-tool-group";
 import {
   isSkillMarkdownPath,
-  LEGACY_READ_FILE_HEADLINE,
   lineRangeForReadFile,
   parseReadFilePathFromToolSnapshot,
   parseReadFileRequestRecordFromArgsExcerpt,
@@ -20,13 +19,12 @@ import { readFileToolHeadlineDetail, readFileVerbKey } from "@/lib/read-file-too
 import { truncateSummaryDetail } from "@/lib/diagnostics-path-display";
 import { phaseToVerbContext } from "@/lib/tool-verb-context";
 import { grepToolHeadlineDetail, parseGrepRequestFromArgsExcerpt } from "@/lib/grep-tool-display";
+import { isValidDesktopAutomationTrigger } from "@spiritagent/api/lib/automation-trigger";
 import { buildAutomationTriggerFormatLabels } from "./automation-trigger-i18n.js";
-import {
-  formatDesktopAutomationTriggerLabel,
-  isValidDesktopAutomationTrigger,
-} from "./automation-trigger.js";
+import { formatDesktopAutomationTriggerLabel } from "./automation-trigger.js";
+import { parseToolArgsExcerpt } from "./tool-args-excerpt.js";
 import { resolveTodoWriteBeforeSnapshot, todoWriteSummaryDetail } from "@/lib/todo-tool-display.js";
-import type { ToolBlockSnapshot } from "@/types";
+import type { ToolBlockSnapshot } from "@spiritagent/api/types";
 
 export type ShellToolSummaryParts = {
   verb: string;
@@ -207,21 +205,6 @@ function readFileToolSummaryParts(tool: ToolBlockSnapshot): ToolCallSummaryParts
     };
   }
 
-  if (!snapshotDetail) {
-    const legacy = LEGACY_READ_FILE_HEADLINE.exec(tool.headline.trim());
-    if (legacy) {
-      const legacyPath = legacy[1].trim();
-      const legacyDetail = readFileToolHeadlineDetail(legacyPath, {
-        emptyFileLabel: i18n.t("tool.file"),
-        toolOutputLabel: i18n.t("tool.toolOutput"),
-      }).trim();
-      return {
-        headline: i18n.t(readFileVerbKey(legacyPath), tOpts),
-        ...(legacyDetail ? { detail: legacyDetail } : {}),
-      };
-    }
-  }
-
   const verbKey = storedReadFileHeadlineUsesSkillVerb(tool.headline) ? "tool.use" : "tool.read";
   return {
     headline: i18n.t(verbKey, tOpts),
@@ -245,7 +228,7 @@ export function getToolCallSummaryParts(tool: ToolBlockSnapshot): ToolCallSummar
         : {}),
     };
   }
-  if (tool.taskNotification && tool.backgroundTask) {
+  if (tool.taskNotification) {
     return backgroundTaskSummary(tool, (key, options) => i18n.t(key, options));
   }
   const headline = tool.headline.trim();
@@ -394,6 +377,10 @@ export function getToolCallSummaryParts(tool: ToolBlockSnapshot): ToolCallSummar
   return {
     headline,
     ...(snapshotDetail ? { detail: snapshotDetail } : {}),
+    ...(tool.resultDetail ? { resultDetail: tool.resultDetail } : {}),
+    ...(tool.resultDetail && tool.resultDetailTone
+      ? { resultDetailTone: tool.resultDetailTone }
+      : {}),
   };
 }
 
@@ -401,38 +388,29 @@ export function getToolCallSummaryParts(tool: ToolBlockSnapshot): ToolCallSummar
 function createAutomationSummaryDetails(
   argsExcerpt: string | undefined,
 ): { title?: string; triggerLabel?: string } | undefined {
-  const raw = argsExcerpt?.trim();
-  if (!raw) {
+  const record = parseToolArgsExcerpt(argsExcerpt);
+  if (!record) {
     return undefined;
   }
-  try {
-    const parsed = JSON.parse(raw) as unknown;
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      return undefined;
-    }
-    const record = parsed as Record<string, unknown>;
-    let title = typeof record.title === "string" ? record.title.trim() : "";
-    if (!title && typeof record.overview === "string") {
-      const firstLine = record.overview.trim().split(/\r?\n/u)[0]?.trim() ?? "";
-      title = [...firstLine].length > 80 ? [...firstLine].slice(0, 80).join("") : firstLine;
-    }
-    let triggerLabel: string | undefined;
-    if (isValidDesktopAutomationTrigger(record.trigger as never)) {
-      triggerLabel = formatDesktopAutomationTriggerLabel(
-        record.trigger as never,
-        buildAutomationTriggerFormatLabels((key, opts) => i18n.t(key, opts)),
-      );
-    }
-    if (!title && !triggerLabel) {
-      return undefined;
-    }
-    return {
-      ...(title ? { title } : {}),
-      ...(triggerLabel ? { triggerLabel } : {}),
-    };
-  } catch {
+  let title = typeof record.title === "string" ? record.title.trim() : "";
+  if (!title && typeof record.overview === "string") {
+    const firstLine = record.overview.trim().split(/\r?\n/u)[0]?.trim() ?? "";
+    title = [...firstLine].length > 80 ? [...firstLine].slice(0, 80).join("") : firstLine;
+  }
+  let triggerLabel: string | undefined;
+  if (isValidDesktopAutomationTrigger(record.trigger as never)) {
+    triggerLabel = formatDesktopAutomationTriggerLabel(
+      record.trigger as never,
+      buildAutomationTriggerFormatLabels((key, opts) => i18n.t(key, opts)),
+    );
+  }
+  if (!title && !triggerLabel) {
     return undefined;
   }
+  return {
+    ...(title ? { title } : {}),
+    ...(triggerLabel ? { triggerLabel } : {}),
+  };
 }
 
 /** Plain one-line tool summary for clipboard export (matches MinimalToolSummary text). */

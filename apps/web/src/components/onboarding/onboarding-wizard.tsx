@@ -15,7 +15,7 @@ import { OnboardingAppearanceControls } from "@/components/onboarding/onboarding
 import { OnboardingAttributionControls } from "@/components/onboarding/onboarding-attribution-step";
 import { OnboardingConnectControls } from "@/components/onboarding/onboarding-connect-step";
 import type { SettingsFormState } from "@/components/settings/types";
-import { Button } from "@/components/ui/button";
+import { Button } from "@spiritagent/ui/button";
 import { DESKTOP_PAGE_TITLE_CLASS } from "@/lib/desktop-typography";
 import { desktopFullscreenOverlayTintClass } from "@/lib/desktop-translucency-surface";
 import { isMacDesktopPlatform, type ShellOverlayPhase } from "@/lib/desktop-shell";
@@ -25,7 +25,7 @@ import {
 } from "@/lib/onboarding";
 import { prefersReducedMotion } from "@/lib/reduce-motion";
 import { useAppearance } from "@/hooks/useAppearance";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 import type {
   ProviderAuthBeginRequest,
   ProviderAuthBeginResponse,
@@ -39,7 +39,7 @@ import type {
   ProviderModelsAddResponse,
   ProviderModelsRefreshRequest,
   ProviderModelsRefreshResponse,
-} from "@/types";
+} from "@spiritagent/api/types";
 
 const ONBOARDING_LOGO_WIDTH_PX = 104;
 

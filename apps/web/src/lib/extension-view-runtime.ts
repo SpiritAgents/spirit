@@ -1,4 +1,4 @@
-import type { DesktopExtensionDesktopViewChrome } from "@/types";
+import type { DesktopExtensionDesktopViewChrome } from "@spiritagent/api/types";
 
 export interface ExtensionViewOpenRequest {
   requestId: string;

@@ -5,7 +5,7 @@ import {
   buildDiffLinesFromUnifiedText,
   buildToolCallDiffLines,
   wrapPatchAsUnifiedDiff,
-} from "../../src/lib/diff-display-lines.ts";
+} from "@spiritagent/ui/rendering/diff-display-lines";
 
 test("buildToolCallDiffLines marks new file lines as insertions", () => {
   const lines = buildToolCallDiffLines("", "line1\nline2\n");

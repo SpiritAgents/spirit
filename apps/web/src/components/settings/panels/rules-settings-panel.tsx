@@ -7,10 +7,10 @@ import { InstructionLocationFields } from "@/components/settings/instruction-loc
 import { skillRootKindLabel } from "@/components/settings/skill-rule-labels";
 import { SettingsListItemHeading } from "@/components/settings/settings-list-item-heading";
 import type { SettingsViewProps } from "@/components/settings/types";
-import { EmptyCard } from "@/components/ui/empty";
-import { Button } from "@/components/ui/button";
-import { RovingFocusGroup, RovingFocusItem } from "@/components/ui/roving-focus-group";
-import { AlertDialog } from "@/components/ui/alert-dialog";
+import { EmptyCard } from "@spiritagent/ui/empty";
+import { Button } from "@spiritagent/ui/button";
+import { RovingFocusGroup, RovingFocusItem } from "@spiritagent/ui/roving-focus-group";
+import { AlertDialog } from "@spiritagent/ui/alert-dialog";
 import {
   Dialog,
   DialogContent,
@@ -18,13 +18,17 @@ import {
   DialogFooterActions,
   DialogHeader,
   DialogTitle,
-} from "@/components/ui/dialog";
-import { DesktopFormTextarea } from "@/components/ui/desktop-form-field";
-import { Label } from "@/components/ui/label";
+} from "@spiritagent/ui/dialog";
+import { DesktopFormTextarea } from "@spiritagent/ui/desktop-form-field";
+import { Label } from "@spiritagent/ui/label";
 import { DESKTOP_SETTINGS_CARD_SURFACE } from "@/lib/desktop-chrome";
-import { markdownToPlainText } from "@/lib/markdown-plain-text";
-import { cn } from "@/lib/utils";
-import type { CreateRuleRequest, DesktopRuleListItem, DesktopSkillRootKind } from "@/types";
+import { markdownToPlainText } from "@spiritagent/api/lib/markdown-plain-text";
+import { cn } from "@spiritagent/ui/cn";
+import type {
+  CreateRuleRequest,
+  DesktopRuleListItem,
+  DesktopSkillRootKind,
+} from "@spiritagent/api/types";
 import { DESKTOP_PAGE_TITLE_CLASS } from "@/lib/desktop-typography";
 
 function ruleLocationLabel(item: DesktopRuleListItem): string {

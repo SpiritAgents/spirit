@@ -139,3 +139,42 @@ test("keeps waiting through approval-required before stopping on a rotated token
   unsubscribe();
   vi.useRealTimers();
 });
+
+test("restarts the event stream on bootstrap recovery after a 401 stream exit", async () => {
+  window.localStorage.setItem(storageKey, "revoked-fake-token");
+  const streamClosed = new ReadableStream({
+    start(controller) {
+      controller.close();
+    },
+  });
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(jsonResponse({ code: "TOKEN_REQUIRED", error: "Unauthorized" }, 401))
+    .mockResolvedValueOnce(jsonResponse({ activeSession: { sessionId: "session-1" } }, 200))
+    .mockResolvedValueOnce(new Response(streamClosed, { status: 200 }));
+  vi.stubGlobal("fetch", fetchMock);
+  const onError = vi.fn();
+  const api = createWebHostApi();
+
+  // Keep both a dream listener and workspace-tool-tabs listener mounted across auth recovery.
+  const unsubDream = api.subscribeDreamUpdates(() => {}, onError);
+  const unsubTools = api.subscribeWorkspaceToolTabsUpdates(() => {});
+  await vi.waitFor(() => expect(onError).toHaveBeenCalledTimes(1));
+
+  // Simulate user re-authenticating and clicking Retry (bootstrap).
+  window.localStorage.setItem(storageKey, "fresh-fake-token");
+  await api.bootstrap();
+  await vi.waitFor(() =>
+    expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith("/api/events")).length).toBe(
+      2,
+    ),
+  );
+
+  const secondEventsCall = fetchMock.mock.calls.filter(([url]) =>
+    String(url).endsWith("/api/events"),
+  )[1];
+  assert.equal(secondEventsCall[1].headers.Authorization, "Bearer fresh-fake-token");
+
+  unsubDream();
+  unsubTools();
+});

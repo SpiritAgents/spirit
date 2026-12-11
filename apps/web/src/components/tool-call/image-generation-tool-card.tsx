@@ -11,8 +11,8 @@ import {
   readCachedLocalFilePreviewDataUrl,
   rememberLocalFilePreviewDataUrl,
 } from "@spiritagent/ui/composer";
-import { cn } from "@/lib/utils";
-import type { ToolBlockSnapshot } from "@/types";
+import { cn } from "@spiritagent/ui/cn";
+import type { ToolBlockSnapshot } from "@spiritagent/api/types";
 
 export function ImageGenerationToolCard({
   tool,

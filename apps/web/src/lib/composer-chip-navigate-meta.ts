@@ -1,49 +1,26 @@
 import type { MessageContentPart, RichSegment } from "@spiritagent/ui/composer";
-import type { QuoteChipOrigin } from "@spiritagent/ui/composer";
+import {
+  cloneChipNavigateMeta,
+  isNavigableComposerChipKind,
+  type ComposerChipNavigateMeta,
+  type NavigableComposerChipKind,
+} from "@spiritagent/api/lib/composer-chip-navigate-meta";
 
-export type { QuoteChipOrigin };
-
-export const NAVIGABLE_COMPOSER_CHIP_KINDS = [
-  "skill",
-  "workspaceFile",
-  "fileSnippet",
-  "sessionReference",
-  "element",
-  "gitCommit",
-  "terminalSnippet",
-  "prDiff",
-  "messageQuote",
-] as const;
-
-export type NavigableComposerChipKind = (typeof NAVIGABLE_COMPOSER_CHIP_KINDS)[number];
-
-/** Host-only per-chip fields aligned to navigable chips in document order. Never sent to the agent. */
-export type ComposerChipNavigateMeta = {
-  kind: NavigableComposerChipKind;
-  sourceTabId?: string;
-  /** workspaceFile chips only: the reference is the session Plan file (render + navigate as Plan). */
-  isPlan?: boolean;
-  quoteSessionId?: string;
-  quoteMessageId?: number;
-  quoteOrigin?: QuoteChipOrigin;
-};
-
-const NAVIGABLE_KIND_SET = new Set<string>(NAVIGABLE_COMPOSER_CHIP_KINDS);
-
-export function isNavigableComposerChipKind(kind: string): kind is NavigableComposerChipKind {
-  return NAVIGABLE_KIND_SET.has(kind);
-}
+export {
+  cloneChipNavigateMeta,
+  isNavigableComposerChipKind,
+  NAVIGABLE_COMPOSER_CHIP_KINDS,
+  parseChipNavigateMeta,
+  spreadChipNavigateMeta,
+  type ComposerChipNavigateMeta,
+  type NavigableComposerChipKind,
+  type QuoteChipOrigin,
+} from "@spiritagent/api/lib/composer-chip-navigate-meta";
 
 export function isNavigableComposerChipSegment(
   segment: RichSegment,
 ): segment is Extract<RichSegment, { kind: NavigableComposerChipKind }> {
   return isNavigableComposerChipKind(segment.kind);
-}
-
-function cloneChipNavigateMeta(
-  meta: readonly ComposerChipNavigateMeta[],
-): ComposerChipNavigateMeta[] {
-  return meta.map((item) => ({ ...item }));
 }
 
 function sourceTabIdFromSegment(segment: RichSegment): string | undefined {

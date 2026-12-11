@@ -1,4 +1,4 @@
-import type { DesktopSnapshot, SessionListItem } from "@/types";
+import type { DesktopSnapshot, SessionListItem } from "@spiritagent/api/types";
 
 /**
  * Keep the active session's sidebar title and activity in sync with its snapshot.

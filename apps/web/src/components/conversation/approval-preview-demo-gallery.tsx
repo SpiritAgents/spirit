@@ -18,8 +18,8 @@ import {
   type ApprovalPreviewDemoEntry,
 } from "@/lib/approval-preview-demo";
 import { CONVERSATION_GUTTER_X, CONVERSATION_MAX_W } from "@/lib/conversation-layout-constants";
-import { cn } from "@/lib/utils";
-import type { PendingToolApprovalSnapshot } from "@/types";
+import { cn } from "@spiritagent/ui/cn";
+import type { PendingToolApprovalSnapshot } from "@spiritagent/api/types";
 
 export function ApprovalPreviewDemoGallery({
   approvals,

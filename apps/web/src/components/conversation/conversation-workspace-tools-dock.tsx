@@ -8,13 +8,12 @@ import {
 } from "@/contexts/workspace-tools-chrome-context";
 import type { useComposerController } from "@/hooks/useComposerController";
 import type { useConversationViewState } from "@/hooks/useConversationViewState";
-import type { useDesktopRuntime } from "@/hooks/useDesktopRuntime";
+import type { DesktopRuntime } from "@/hooks/useDesktopRuntime";
 import type { useWorkspaceToolsController } from "@/hooks/useWorkspaceToolsController";
 import { useFocusedPaneComposerInsertCallbacks } from "@/lib/focused-pane-composer-insert";
-import type { DesktopSnapshot } from "@/types";
-import { cn } from "@/lib/utils";
+import type { DesktopSnapshot } from "@spiritagent/api/types";
+import { cn } from "@spiritagent/ui/cn";
 
-type DesktopRuntime = ReturnType<typeof useDesktopRuntime>;
 type ConversationViewState = ReturnType<typeof useConversationViewState>;
 type ComposerController = ReturnType<typeof useComposerController>;
 type WorkspaceToolsController = ReturnType<typeof useWorkspaceToolsController>;

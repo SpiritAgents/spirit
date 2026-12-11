@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
 
 import type { SettingsFormState } from "@/components/settings/types";
-import { Switch } from "@/components/ui/switch";
+import { Switch } from "@spiritagent/ui/switch";
 import { DESKTOP_SETTINGS_LABEL_CLASS } from "@/lib/desktop-typography";
 
 type OnboardingAttributionControlsProps = {

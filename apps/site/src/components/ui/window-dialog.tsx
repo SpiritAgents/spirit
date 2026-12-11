@@ -5,8 +5,8 @@ import * as React from "react";
 import { createPortal } from "react-dom";
 
 import { FONT_WEIGHT_NORMAL } from "@/lib/typography";
-import { cn } from "@/lib/utils";
-import { Button } from "@/components/ui/button";
+import { cn } from "@spiritagent/ui/cn";
+import { Button } from "@spiritagent/ui/button";
 
 type WindowDialogContextValue = {
   open: boolean;

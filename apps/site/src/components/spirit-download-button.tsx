@@ -3,14 +3,14 @@ import Link from "next/link";
 
 import { Download } from "lucide-react";
 
-import { Button } from "@/components/ui/button";
+import { Button } from "@spiritagent/ui/button";
 import { useI18n } from "@/i18n/provider";
 import { SPIRIT_LATEST_RELEASE_URL } from "@/lib/github-links";
 import {
   resolveSpiritDownloadTarget,
   resolveSpiritPlatformDownloadUrl,
 } from "@/lib/spirit-download-platform";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 
 const SPIRIT_DOWNLOAD_BUTTON_CLASSNAME =
   "h-9 cursor-pointer rounded-full bg-primary px-4 text-primary-foreground hover:bg-primary/90";

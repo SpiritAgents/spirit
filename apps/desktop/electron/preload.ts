@@ -1,75 +1,154 @@
 import { clipboard, contextBridge, ipcRenderer, webFrame, webUtils } from "electron";
 
-const newSessionSubscribers = new Set<() => void>();
-let pendingNewSessionFromMain = false;
-
-function dispatchNewSessionToSubscribers(): void {
-  for (const callback of newSessionSubscribers) {
-    callback();
-  }
-}
-
-ipcRenderer.on("desktop:new-session", () => {
-  if (newSessionSubscribers.size > 0) {
-    dispatchNewSessionToSubscribers();
-    return;
-  }
-  pendingNewSessionFromMain = true;
-});
-
-const openSettingsSubscribers = new Set<() => void>();
-let pendingOpenSettingsFromMain = false;
-
-function dispatchOpenSettingsToSubscribers(): void {
-  for (const callback of openSettingsSubscribers) {
-    callback();
-  }
-}
-
-ipcRenderer.on("desktop:open-settings", () => {
-  if (openSettingsSubscribers.size > 0) {
-    dispatchOpenSettingsToSubscribers();
-    return;
-  }
-  pendingOpenSettingsFromMain = true;
-});
+import type { CommandPayloads } from "@spiritagent/api/command-payloads";
+import type { HostCommandName } from "@spiritagent/api/commands";
+import type {
+  DesktopPlatform,
+  EditCommand,
+  EditCommandState,
+  SpiritDesktopApi,
+} from "@spiritagent/api/desktop-bridge";
+import type { TranslucencyPreference } from "@spiritagent/api/lib/translucency";
 
 type UiLayoutZoomAction = "in" | "out" | "reset";
 
-const uiLayoutZoomSubscribers = new Set<(action: UiLayoutZoomAction) => void>();
-let pendingUiLayoutZoomFromMain: UiLayoutZoomAction | null = null;
+type DesktopCommandKey = keyof SpiritDesktopApi & HostCommandName;
+
+type RequestWrappedCommand = {
+  [K in DesktopCommandKey]: CommandPayloads[K] extends { request?: unknown } ? K : never;
+}[DesktopCommandKey];
+
+type VoidDesktopCommand = {
+  [K in DesktopCommandKey]: undefined extends CommandPayloads[K]
+    ? Parameters<SpiritDesktopApi[K]> extends []
+      ? K
+      : never
+    : never;
+}[DesktopCommandKey];
+
+type DirectPayloadCommand = {
+  [K in DesktopCommandKey]: K extends RequestWrappedCommand | VoidDesktopCommand
+    ? never
+    : Parameters<SpiritDesktopApi[K]> extends [unknown?]
+      ? K
+      : never;
+}[DesktopCommandKey];
+
+function invokeDesktopCommand<K extends DesktopCommandKey>(
+  command: K,
+  ...payload: undefined extends CommandPayloads[K]
+    ? [payload?: CommandPayloads[K]]
+    : [payload: CommandPayloads[K]]
+): ReturnType<SpiritDesktopApi[K]> {
+  return (
+    payload.length === 0
+      ? ipcRenderer.invoke("desktop:invoke", command)
+      : ipcRenderer.invoke("desktop:invoke", command, payload[0])
+  ) as ReturnType<SpiritDesktopApi[K]>;
+}
+
+function forwardRequestCommands<const K extends readonly RequestWrappedCommand[]>(
+  commands: K,
+): Pick<SpiritDesktopApi, K[number]> {
+  const entries = commands.map((command) => [
+    command,
+    (request?: unknown) => ipcRenderer.invoke("desktop:invoke", command, { request }),
+  ]);
+  return Object.fromEntries(entries) as Pick<SpiritDesktopApi, K[number]>;
+}
+
+function forwardVoidCommands<const K extends readonly VoidDesktopCommand[]>(
+  commands: K,
+): Pick<SpiritDesktopApi, K[number]> {
+  const entries = commands.map((command) => [
+    command,
+    () => ipcRenderer.invoke("desktop:invoke", command),
+  ]);
+  return Object.fromEntries(entries) as Pick<SpiritDesktopApi, K[number]>;
+}
+
+function forwardDirectCommands<const K extends readonly DirectPayloadCommand[]>(
+  commands: K,
+): Pick<SpiritDesktopApi, K[number]> {
+  const entries = commands.map((command) => [
+    command,
+    (payload?: unknown) => ipcRenderer.invoke("desktop:invoke", command, payload),
+  ]);
+  return Object.fromEntries(entries) as Pick<SpiritDesktopApi, K[number]>;
+}
+
+function subscribeIpcChannel<T>(channel: string, callback: (payload: T) => void): () => void {
+  const listener = (_event: Electron.IpcRendererEvent, payload: T) => {
+    callback(payload);
+  };
+  ipcRenderer.on(channel, listener);
+  return () => {
+    ipcRenderer.removeListener(channel, listener);
+  };
+}
+
+function createBufferedSignalChannel(channel: string): (callback: () => void) => () => void {
+  const subscribers = new Set<() => void>();
+  let pending = false;
+
+  ipcRenderer.on(channel, () => {
+    if (subscribers.size > 0) {
+      for (const callback of subscribers) {
+        callback();
+      }
+      return;
+    }
+    pending = true;
+  });
+
+  return (callback: () => void) => {
+    subscribers.add(callback);
+    if (pending) {
+      pending = false;
+      callback();
+    }
+    return () => {
+      subscribers.delete(callback);
+    };
+  };
+}
+
+function createBufferedValueChannel<T>(
+  channel: string,
+  guard: (value: unknown) => value is T,
+): (callback: (value: T) => void) => () => void {
+  const subscribers = new Set<(value: T) => void>();
+  let pending: T | null = null;
+
+  ipcRenderer.on(channel, (_event, value: unknown) => {
+    if (!guard(value)) {
+      return;
+    }
+    if (subscribers.size > 0) {
+      for (const callback of subscribers) {
+        callback(value);
+      }
+      return;
+    }
+    pending = value;
+  });
+
+  return (callback: (value: T) => void) => {
+    subscribers.add(callback);
+    if (pending !== null) {
+      const value = pending;
+      pending = null;
+      callback(value);
+    }
+    return () => {
+      subscribers.delete(callback);
+    };
+  };
+}
 
 function isUiLayoutZoomAction(value: unknown): value is UiLayoutZoomAction {
   return value === "in" || value === "out" || value === "reset";
 }
-
-function dispatchUiLayoutZoomToSubscribers(action: UiLayoutZoomAction): void {
-  for (const callback of uiLayoutZoomSubscribers) {
-    callback(action);
-  }
-}
-
-ipcRenderer.on("desktop:ui-layout-zoom", (_event, action: unknown) => {
-  if (!isUiLayoutZoomAction(action)) {
-    return;
-  }
-  if (uiLayoutZoomSubscribers.size > 0) {
-    dispatchUiLayoutZoomToSubscribers(action);
-    return;
-  }
-  pendingUiLayoutZoomFromMain = action;
-});
-
-type EditCommand = "undo" | "redo" | "cut" | "copy" | "paste" | "selectAll";
-type EditCommandState = {
-  canUndo: boolean;
-  canRedo: boolean;
-  canCut: boolean;
-  canCopy: boolean;
-  canPaste: boolean;
-  canSelectAll: boolean;
-  canDictate: boolean;
-};
 
 const EDIT_COMMANDS = new Set<EditCommand>(["undo", "redo", "cut", "copy", "paste", "selectAll"]);
 
@@ -77,47 +156,130 @@ function isEditCommand(value: unknown): value is EditCommand {
   return typeof value === "string" && EDIT_COMMANDS.has(value as EditCommand);
 }
 
-const editCommandSubscribers = new Set<(command: EditCommand) => void>();
-let pendingEditCommandFromMain: EditCommand | null = null;
+const subscribeNewSession = createBufferedSignalChannel("desktop:new-session");
+const subscribeOpenSettings = createBufferedSignalChannel("desktop:open-settings");
+const subscribeUiLayoutZoom = createBufferedValueChannel(
+  "desktop:ui-layout-zoom",
+  isUiLayoutZoomAction,
+);
+const subscribeEditCommand = createBufferedValueChannel("desktop:edit-command", isEditCommand);
+const subscribeEditCommandStateRequest = createBufferedSignalChannel(
+  "desktop:request-edit-command-state",
+);
 
-function dispatchEditCommandToSubscribers(command: EditCommand): void {
-  for (const callback of editCommandSubscribers) {
-    callback(command);
-  }
-}
+const REQUEST_WRAPPED_COMMANDS = [
+  "bootstrap",
+  "syncLocale",
+  "rememberWorkspaceRoot",
+  "forgetWorkspace",
+  "commitChanges",
+  "updateConfig",
+  "providerListCatalog",
+  "providerListInstances",
+  "providerConnect",
+  "providerDisconnect",
+  "providerModelsRefresh",
+  "providerModelsAdd",
+  "providerModelsUpdate",
+  "providerAuthBegin",
+  "providerAuthPoll",
+  "providerAuthCancel",
+  "openExternalUrl",
+  "fetchLinkPreview",
+  "addMcpServer",
+  "deleteMcpServer",
+  "saveHookEntry",
+  "deleteHookEntry",
+  "mcpAppReadResource",
+  "mcpAppCallTool",
+  "mcpAppUpdateModelContext",
+  "importExtension",
+  "installBuiltInExtension",
+  "addMarketplaceSource",
+  "removeMarketplaceSource",
+  "installMarketplaceExtension",
+  "updateExtension",
+  "deleteExtension",
+  "setExtensionEnabled",
+  "invokeExtensionAction",
+  "updateExtensionSettings",
+  "createRule",
+  "createSkill",
+  "deleteRule",
+  "deleteSkill",
+  "submitGitChip",
+  "rewindAndSubmitMessage",
+  "forkSession",
+  "reorderQueuedUserTurn",
+  "sendQueuedUserTurnNow",
+  "removeQueuedUserTurn",
+  "resolveAutomationTriggerMenu",
+  "cancelAutomationTriggerMenu",
+  "validateAutomationTrigger",
+  "createAutomation",
+  "replyPendingApproval",
+  "replyPendingQuestions",
+  "replyWorkspaceCapabilityTrust",
+  "resolveExtensionUi",
+  "beginSplitPaneSession",
+  "beginSideChatPaneSession",
+  "forkSessionIntoSideChat",
+  "setVisiblePaneSessions",
+  "syncSplitPaneSessions",
+  "focusPaneSession",
+  "closeSplitPaneSession",
+  "switchPaneWorkspace",
+  "switchPaneModel",
+  "setPanePendingGitBranch",
+  "setPaneWorkLocation",
+  "checkoutPaneGitBranch",
+  "listWorkspaceFileReferenceSuggestions",
+  "requestCodeCompletion",
+  "recordCodeCompletionFileState",
+  "readGitHistory",
+  "readGitCommitMessage",
+  "searchWorkspaceContent",
+  "writeWorkspaceTextFile",
+  "writeHostTextFile",
+] as const satisfies readonly RequestWrappedCommand[];
 
-ipcRenderer.on("desktop:edit-command", (_event, command: unknown) => {
-  if (!isEditCommand(command)) {
-    return;
-  }
-  if (editCommandSubscribers.size > 0) {
-    dispatchEditCommandToSubscribers(command);
-    return;
-  }
-  pendingEditCommandFromMain = command;
-});
+const VOID_COMMANDS = [
+  "submitStartImplementing",
+  "compactHistory",
+  "mergeWorktreeToMain",
+  "pushGitBranch",
+  "refreshGitSnapshot",
+  "listDreamsOverview",
+  "listAutomations",
+  "listTaskMenuItems",
+  "consumeFolderOpenTaskTriggers",
+  "resetSession",
+  "listSessions",
+  "abortCodeCompletion",
+  "primeWorkspaceFileReferenceIndex",
+  "getWorkspaceFileReferenceIndex",
+  "readGitWorkingTree",
+] as const satisfies readonly VoidDesktopCommand[];
 
-const editCommandStateRequestSubscribers = new Set<() => void>();
-let pendingEditCommandStateRequest = false;
+const DIRECT_PAYLOAD_COMMANDS = [
+  "submitUserTurn",
+  "checkoutGitBranch",
+  "poll",
+  "syncWorkspaceToolTabs",
+  "invokeExtensionViewRequest",
+  "openExtensionLink",
+  "invokeExtensionTabRequest",
+  "setExtensionTabChrome",
+] as const satisfies readonly DirectPayloadCommand[];
 
-ipcRenderer.on("desktop:request-edit-command-state", () => {
-  if (editCommandStateRequestSubscribers.size > 0) {
-    for (const callback of editCommandStateRequestSubscribers) {
-      callback();
-    }
-    return;
-  }
-  pendingEditCommandStateRequest = true;
-});
-
-contextBridge.exposeInMainWorld("spiritDesktop", {
-  platform: process.platform,
+const spiritDesktopApi = {
+  platform: process.platform as DesktopPlatform,
   /** Fire-and-forget uncaught error report (installed by the renderer itself, main world). */
-  reportRendererError(report: unknown) {
+  reportRendererError(report) {
     ipcRenderer.send("desktop:renderer-error", report);
   },
   readTranslucency() {
-    return ipcRenderer.sendSync("desktop:read-translucency") as "off" | "sidebar" | "all";
+    return ipcRenderer.sendSync("desktop:read-translucency") as TranslucencyPreference;
   },
   readOnboardingCompleted() {
     return ipcRenderer.sendSync("desktop:read-onboarding-completed") as boolean;
@@ -128,491 +290,149 @@ contextBridge.exposeInMainWorld("spiritDesktop", {
   flushRendererStorage() {
     ipcRenderer.sendSync("desktop:flush-renderer-storage");
   },
-  bootstrap(request?: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "bootstrap", { request });
+
+  ...forwardRequestCommands(REQUEST_WRAPPED_COMMANDS),
+  ...forwardVoidCommands(VOID_COMMANDS),
+  ...forwardDirectCommands(DIRECT_PAYLOAD_COMMANDS),
+
+  remoteControlInvoke<T = unknown>(method: string, params: unknown): Promise<T> {
+    return ipcRenderer.invoke("desktop:remote-control", method, params) as Promise<T>;
   },
-  syncLocale(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "syncLocale", { request });
-  },
-  rememberWorkspaceRoot(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "rememberWorkspaceRoot", { request });
-  },
-  forgetWorkspace(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "forgetWorkspace", { request });
-  },
-  commitChanges(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "commitChanges", { request });
-  },
-  updateConfig(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "updateConfig", { request });
-  },
-  remoteControlInvoke(method: string, params: unknown) {
-    return ipcRenderer.invoke("desktop:remote-control", method, params);
-  },
-  providerListCatalog(request?: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "providerListCatalog", { request });
-  },
-  providerListInstances(request?: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "providerListInstances", { request });
-  },
-  providerConnect(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "providerConnect", { request });
-  },
-  providerDisconnect(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "providerDisconnect", { request });
-  },
-  providerModelsRefresh(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "providerModelsRefresh", { request });
-  },
-  providerModelsAdd(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "providerModelsAdd", { request });
-  },
-  providerModelsUpdate(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "providerModelsUpdate", { request });
-  },
-  providerAuthBegin(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "providerAuthBegin", { request });
-  },
-  providerAuthPoll(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "providerAuthPoll", { request });
-  },
-  providerAuthCancel(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "providerAuthCancel", { request });
-  },
-  openExternalUrl(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "openExternalUrl", { request });
-  },
-  fetchLinkPreview(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "fetchLinkPreview", { request });
-  },
-  addMcpServer(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "addMcpServer", { request });
-  },
-  deleteMcpServer(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "deleteMcpServer", { request });
-  },
-  saveHookEntry(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "saveHookEntry", { request });
-  },
-  deleteHookEntry(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "deleteHookEntry", { request });
-  },
-  inspectMcpServer(name: string) {
-    return ipcRenderer.invoke("desktop:invoke", "inspectMcpServer", { name });
-  },
-  mcpAppReadResource(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "mcpAppReadResource", { request });
-  },
-  mcpAppCallTool(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "mcpAppCallTool", { request });
-  },
-  mcpAppUpdateModelContext(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "mcpAppUpdateModelContext", { request });
-  },
-  importExtension(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "importExtension", { request });
-  },
-  installBuiltInExtension(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "installBuiltInExtension", { request });
-  },
-  addMarketplaceSource(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "addMarketplaceSource", { request });
-  },
-  removeMarketplaceSource(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "removeMarketplaceSource", { request });
-  },
-  installMarketplaceExtension(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "installMarketplaceExtension", { request });
-  },
-  updateExtension(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "updateExtension", { request });
-  },
-  deleteExtension(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "deleteExtension", { request });
-  },
-  setExtensionEnabled(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "setExtensionEnabled", { request });
-  },
-  invokeExtensionAction(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "invokeExtensionAction", { request });
-  },
-  updateExtensionSettings(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "updateExtensionSettings", { request });
-  },
-  createRule(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "createRule", { request });
-  },
-  createSkill(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "createSkill", { request });
-  },
-  deleteRule(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "deleteRule", { request });
-  },
-  deleteSkill(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "deleteSkill", { request });
-  },
-  submitGitChip(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "submitGitChip", { request });
-  },
-  submitStartImplementing() {
-    return ipcRenderer.invoke("desktop:invoke", "submitStartImplementing");
+  inspectMcpServer(name) {
+    return invokeDesktopCommand("inspectMcpServer", { name });
   },
   exportSession() {
     return ipcRenderer.invoke("desktop:export-session");
   },
-  compactHistory() {
-    return ipcRenderer.invoke("desktop:invoke", "compactHistory");
+  setLoopEnabled(enabled) {
+    return invokeDesktopCommand("setLoopEnabled", { enabled });
   },
-  submitUserTurn(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "submitUserTurn", request);
+  setApprovalLevel(approvalLevel) {
+    return invokeDesktopCommand("setApprovalLevel", { approvalLevel });
   },
-  setLoopEnabled(enabled: boolean) {
-    return ipcRenderer.invoke("desktop:invoke", "setLoopEnabled", { enabled });
+  setPendingGitBranch(branch) {
+    return invokeDesktopCommand("setPendingGitBranch", { branch });
   },
-  setApprovalLevel(approvalLevel: string) {
-    return ipcRenderer.invoke("desktop:invoke", "setApprovalLevel", { approvalLevel });
+  setWorkLocation(workLocation) {
+    return invokeDesktopCommand("setWorkLocation", { workLocation });
   },
-  setPendingGitBranch(branch: string) {
-    return ipcRenderer.invoke("desktop:invoke", "setPendingGitBranch", { branch });
+  abortConversation(request) {
+    return invokeDesktopCommand("abortConversation", request ?? {});
   },
-  setWorkLocation(workLocation: string) {
-    return ipcRenderer.invoke("desktop:invoke", "setWorkLocation", { workLocation });
+  abortShell(toolCallId) {
+    return invokeDesktopCommand("abortShell", { toolCallId });
   },
-  checkoutGitBranch(request: { branch: string; discardLocalChanges?: boolean }) {
-    return ipcRenderer.invoke("desktop:invoke", "checkoutGitBranch", request);
+  moveToBackground(toolCallId) {
+    return invokeDesktopCommand("moveToBackground", { toolCallId });
   },
-  mergeWorktreeToMain() {
-    return ipcRenderer.invoke("desktop:invoke", "mergeWorktreeToMain");
+  continueAssistantCompletion(messageId) {
+    return invokeDesktopCommand("continueAssistantCompletion", { messageId });
   },
-  pushGitBranch() {
-    return ipcRenderer.invoke("desktop:invoke", "pushGitBranch");
+  setSubagentViewerTarget(parentToolCallId) {
+    return invokeDesktopCommand("setSubagentViewerTarget", { parentToolCallId });
   },
-  refreshGitSnapshot() {
-    return ipcRenderer.invoke("desktop:invoke", "refreshGitSnapshot");
+  getAutomation(automationId) {
+    return invokeDesktopCommand("getAutomation", { automationId });
   },
-  abortConversation(request?: { sessionId?: string }) {
-    return ipcRenderer.invoke("desktop:invoke", "abortConversation", request ?? {});
+  updateAutomation(automationId, patch) {
+    return invokeDesktopCommand("updateAutomation", { automationId, patch });
   },
-  abortShell(toolCallId: string) {
-    return ipcRenderer.invoke("desktop:invoke", "abortShell", { toolCallId });
+  deleteAutomation(automationId) {
+    return invokeDesktopCommand("deleteAutomation", { automationId });
   },
-  moveToBackground(toolCallId: string) {
-    return ipcRenderer.invoke("desktop:invoke", "moveToBackground", { toolCallId });
+  setAutomationEnabled(automationId, enabled) {
+    return invokeDesktopCommand("setAutomationEnabled", { automationId, enabled });
   },
-  continueAssistantCompletion(messageId: number) {
-    return ipcRenderer.invoke("desktop:invoke", "continueAssistantCompletion", { messageId });
+  resolveTaskForRun(key) {
+    return invokeDesktopCommand("resolveTaskForRun", { key });
   },
-  rewindAndSubmitMessage(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "rewindAndSubmitMessage", { request });
-  },
-  forkSession(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "forkSession", { request });
-  },
-  reorderQueuedUserTurn(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "reorderQueuedUserTurn", { request });
-  },
-  sendQueuedUserTurnNow(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "sendQueuedUserTurnNow", { request });
-  },
-  removeQueuedUserTurn(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "removeQueuedUserTurn", { request });
-  },
-  poll(request?: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "poll", request);
-  },
-  setSubagentViewerTarget(parentToolCallId: string | null) {
-    return ipcRenderer.invoke("desktop:invoke", "setSubagentViewerTarget", { parentToolCallId });
-  },
-  listDreamsOverview() {
-    return ipcRenderer.invoke("desktop:invoke", "listDreamsOverview");
-  },
-  resolveAutomationTriggerMenu(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "resolveAutomationTriggerMenu", { request });
-  },
-  cancelAutomationTriggerMenu(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "cancelAutomationTriggerMenu", { request });
-  },
-  validateAutomationTrigger(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "validateAutomationTrigger", { request });
-  },
-  listAutomations() {
-    return ipcRenderer.invoke("desktop:invoke", "listAutomations");
-  },
-  getAutomation(automationId: string) {
-    return ipcRenderer.invoke("desktop:invoke", "getAutomation", { automationId });
-  },
-  createAutomation(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "createAutomation", { request });
-  },
-  updateAutomation(automationId: string, patch: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "updateAutomation", { automationId, patch });
-  },
-  deleteAutomation(automationId: string) {
-    return ipcRenderer.invoke("desktop:invoke", "deleteAutomation", { automationId });
-  },
-  setAutomationEnabled(automationId: string, enabled: boolean) {
-    return ipcRenderer.invoke("desktop:invoke", "setAutomationEnabled", { automationId, enabled });
-  },
-  listTaskMenuItems() {
-    return ipcRenderer.invoke("desktop:invoke", "listTaskMenuItems");
-  },
-  resolveTaskForRun(key: string) {
-    return ipcRenderer.invoke("desktop:invoke", "resolveTaskForRun", { key });
-  },
-  resolveTaskByLabel(label: string) {
-    return ipcRenderer.invoke("desktop:invoke", "resolveTaskByLabel", { label });
-  },
-  consumeFolderOpenTaskTriggers() {
-    return ipcRenderer.invoke("desktop:invoke", "consumeFolderOpenTaskTriggers");
-  },
-  tasksSubscribe(callback: (items: unknown) => void) {
-    const onTasksUpdate = (_event: Electron.IpcRendererEvent, items: unknown) => {
-      callback(items);
-    };
-    ipcRenderer.on("desktop:tasks-updated", onTasksUpdate);
-    return () => {
-      ipcRenderer.removeListener("desktop:tasks-updated", onTasksUpdate);
-    };
-  },
-  dreamSubscribe(callback: (snapshot: unknown) => void) {
-    const onDreamUpdate = (_event: Electron.IpcRendererEvent, snapshot: unknown) => {
-      callback(snapshot);
-    };
-    ipcRenderer.on("desktop:dream-updated", onDreamUpdate);
-    return () => {
-      ipcRenderer.removeListener("desktop:dream-updated", onDreamUpdate);
-    };
-  },
-  automationsSubscribe(callback: (snapshot: unknown) => void) {
-    const onAutomationsUpdate = (_event: Electron.IpcRendererEvent, snapshot: unknown) => {
-      callback(snapshot);
-    };
-    ipcRenderer.on("desktop:automations-updated", onAutomationsUpdate);
-    return () => {
-      ipcRenderer.removeListener("desktop:automations-updated", onAutomationsUpdate);
-    };
-  },
-  replyPendingApproval(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "replyPendingApproval", { request });
-  },
-  replyPendingQuestions(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "replyPendingQuestions", { request });
-  },
-  replyWorkspaceCapabilityTrust(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "replyWorkspaceCapabilityTrust", { request });
-  },
-  resolveExtensionUi(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "resolveExtensionUi", { request });
+  resolveTaskByLabel(label) {
+    return invokeDesktopCommand("resolveTaskByLabel", { label });
   },
   getWorkspaceToolTabs() {
     return ipcRenderer.invoke("desktop:invoke", "getWorkspaceToolTabs", {});
   },
-  syncWorkspaceToolTabs(request: { expectedRevision: number; tabs: unknown; activeTabId: string }) {
-    return ipcRenderer.invoke("desktop:invoke", "syncWorkspaceToolTabs", request);
-  },
-  invokeExtensionViewRequest(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "invokeExtensionViewRequest", request);
-  },
-  openExtensionLink(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "openExtensionLink", request);
-  },
-  invokeExtensionTabRequest(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "invokeExtensionTabRequest", request);
-  },
-  setExtensionTabChrome(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "setExtensionTabChrome", request);
-  },
-  invokeExtensionWebView(request: unknown) {
+  invokeExtensionWebView(request) {
     return ipcRenderer.invoke("desktop:extension-web-view", request);
   },
-  subscribeExtensionWebViewEvents(callback: (event: unknown) => void) {
-    const onEvent = (_event: Electron.IpcRendererEvent, payload: unknown) => callback(payload);
-    ipcRenderer.on("desktop:extension-web-view-event", onEvent);
-    return () => {
-      ipcRenderer.removeListener("desktop:extension-web-view-event", onEvent);
-    };
+  openPathInDefaultApp(absolutePath) {
+    return invokeDesktopCommand("openPathInDefaultApp", { absolutePath });
   },
-  subscribeExtensionTabEvents(callback: (event: unknown) => void) {
-    const onEvent = (_event: Electron.IpcRendererEvent, payload: unknown) => callback(payload);
-    ipcRenderer.on("desktop:extension-tab-event", onEvent);
-    return () => {
-      ipcRenderer.removeListener("desktop:extension-tab-event", onEvent);
-    };
+  openSession(sessionId) {
+    return invokeDesktopCommand("openSession", { sessionId });
   },
-  subscribeWorkspaceToolTabsUpdates(callback: (snapshot: unknown) => void) {
-    const onUpdate = (_event: Electron.IpcRendererEvent, snapshot: unknown) => callback(snapshot);
-    ipcRenderer.on("desktop:workspace-tool-tabs-updated", onUpdate);
-    return () => {
-      ipcRenderer.removeListener("desktop:workspace-tool-tabs-updated", onUpdate);
-    };
+  deleteSession(sessionId) {
+    return invokeDesktopCommand("deleteSession", { sessionId });
   },
-  openPathInDefaultApp(absolutePath: string) {
-    return ipcRenderer.invoke("desktop:invoke", "openPathInDefaultApp", { absolutePath });
+  renameSession(sessionId, displayName) {
+    return invokeDesktopCommand("renameSession", { sessionId, displayName });
   },
-  resetSession() {
-    return ipcRenderer.invoke("desktop:invoke", "resetSession");
+  setSessionPinned(sessionId, pinned) {
+    return invokeDesktopCommand("setSessionPinned", { sessionId, pinned });
   },
-  listSessions() {
-    return ipcRenderer.invoke("desktop:invoke", "listSessions");
+  listWorkspaceExplorerChildren(relativePath) {
+    return invokeDesktopCommand("listWorkspaceExplorerChildren", { relativePath });
   },
-  openSession(sessionId: string) {
-    return ipcRenderer.invoke("desktop:invoke", "openSession", { sessionId });
-  },
-  beginSplitPaneSession(request: { paneId: string }) {
-    return ipcRenderer.invoke("desktop:invoke", "beginSplitPaneSession", { request });
-  },
-  beginSideChatPaneSession(request: { paneId: string }) {
-    return ipcRenderer.invoke("desktop:invoke", "beginSideChatPaneSession", { request });
-  },
-  forkSessionIntoSideChat(request: {
-    sourceSessionId: string;
-    targetPaneId: string;
-    messageId: number;
-    listIndex?: number;
-  }) {
-    return ipcRenderer.invoke("desktop:invoke", "forkSessionIntoSideChat", { request });
-  },
-  setVisiblePaneSessions(request: { sessionIds: string[] }) {
-    return ipcRenderer.invoke("desktop:invoke", "setVisiblePaneSessions", { request });
-  },
-  syncSplitPaneSessions(request: { sessionIds: string[]; focusSessionId?: string }) {
-    return ipcRenderer.invoke("desktop:invoke", "syncSplitPaneSessions", { request });
-  },
-  focusPaneSession(request: { sessionId: string }) {
-    return ipcRenderer.invoke("desktop:invoke", "focusPaneSession", { request });
-  },
-  closeSplitPaneSession(request: { sessionId: string }) {
-    return ipcRenderer.invoke("desktop:invoke", "closeSplitPaneSession", { request });
-  },
-  switchPaneWorkspace(request: {
-    sessionId: string;
-    workspaceRoot?: string;
-    workspaceBinding: "project" | "none";
-  }) {
-    return ipcRenderer.invoke("desktop:invoke", "switchPaneWorkspace", { request });
-  },
-  switchPaneModel(request: { sessionId: string; modelRef: { providerId: string; name: string } }) {
-    return ipcRenderer.invoke("desktop:invoke", "switchPaneModel", { request });
-  },
-  setPanePendingGitBranch(request: { sessionId: string; branch: string }) {
-    return ipcRenderer.invoke("desktop:invoke", "setPanePendingGitBranch", { request });
-  },
-  setPaneWorkLocation(request: {
-    sessionId: string;
-    workLocation: import("@spiritagent/api/work-location").WorkLocationKind;
-  }) {
-    return ipcRenderer.invoke("desktop:invoke", "setPaneWorkLocation", { request });
-  },
-  checkoutPaneGitBranch(request: {
-    sessionId: string;
-    branch: string;
-    discardLocalChanges?: boolean;
-  }) {
-    return ipcRenderer.invoke("desktop:invoke", "checkoutPaneGitBranch", { request });
-  },
-  deleteSession(sessionId: string) {
-    return ipcRenderer.invoke("desktop:invoke", "deleteSession", { sessionId });
-  },
-  renameSession(sessionId: string, displayName: string) {
-    return ipcRenderer.invoke("desktop:invoke", "renameSession", { sessionId, displayName });
-  },
-  setSessionPinned(sessionId: string, pinned: boolean) {
-    return ipcRenderer.invoke("desktop:invoke", "setSessionPinned", { sessionId, pinned });
-  },
-  listWorkspaceFileReferenceSuggestions(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "listWorkspaceFileReferenceSuggestions", {
-      request,
-    });
-  },
-  requestCodeCompletion(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "requestCodeCompletion", { request });
-  },
-  abortCodeCompletion() {
-    return ipcRenderer.invoke("desktop:invoke", "abortCodeCompletion");
-  },
-  recordCodeCompletionFileState(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "recordCodeCompletionFileState", { request });
-  },
-  primeWorkspaceFileReferenceIndex() {
-    return ipcRenderer.invoke("desktop:invoke", "primeWorkspaceFileReferenceIndex");
-  },
-  getWorkspaceFileReferenceIndex() {
-    return ipcRenderer.invoke("desktop:invoke", "getWorkspaceFileReferenceIndex");
-  },
-  listWorkspaceExplorerChildren(relativePath: string) {
-    return ipcRenderer.invoke("desktop:invoke", "listWorkspaceExplorerChildren", {
-      relativePath,
-    });
-  },
-  readGitWorkingTree() {
-    return ipcRenderer.invoke("desktop:invoke", "readGitWorkingTree");
-  },
-  readGitHistory(request?: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "readGitHistory", { request });
-  },
-  readGitCommitMessage(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "readGitCommitMessage", { request });
-  },
-
-  readWorkspaceTextFile(relativePath: string, options?: { optional?: boolean }) {
-    return ipcRenderer.invoke("desktop:invoke", "readWorkspaceTextFile", {
+  readWorkspaceTextFile(relativePath, options) {
+    return invokeDesktopCommand("readWorkspaceTextFile", {
       relativePath,
       ...(options?.optional ? { optional: true } : {}),
     });
   },
-  searchWorkspaceContent(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "searchWorkspaceContent", { request });
+  revealWorkspaceEntry(relativePath, workspaceRoot) {
+    return invokeDesktopCommand("revealWorkspaceEntry", { relativePath, workspaceRoot });
   },
-  writeWorkspaceTextFile(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "writeWorkspaceTextFile", { request });
+  renameWorkspaceEntry(relativePath, newName) {
+    return invokeDesktopCommand("renameWorkspaceEntry", { relativePath, newName });
   },
-  revealWorkspaceEntry(relativePath: string, workspaceRoot?: string) {
-    return ipcRenderer.invoke("desktop:invoke", "revealWorkspaceEntry", {
-      relativePath,
-      workspaceRoot,
-    });
+  createWorkspaceEntry(parentDirectoryRel, name, kind) {
+    return invokeDesktopCommand("createWorkspaceEntry", { parentDirectoryRel, name, kind });
   },
-  renameWorkspaceEntry(relativePath: string, newName: string) {
-    return ipcRenderer.invoke("desktop:invoke", "renameWorkspaceEntry", { relativePath, newName });
+  moveWorkspaceEntry(relativePath, targetDirectoryRel) {
+    return invokeDesktopCommand("moveWorkspaceEntry", { relativePath, targetDirectoryRel });
   },
-  createWorkspaceEntry(parentDirectoryRel: string, name: string, kind: "file" | "dir") {
-    return ipcRenderer.invoke("desktop:invoke", "createWorkspaceEntry", {
-      parentDirectoryRel,
-      name,
-      kind,
-    });
+  trashWorkspaceEntry(relativePath) {
+    return invokeDesktopCommand("trashWorkspaceEntry", { relativePath });
   },
-  moveWorkspaceEntry(relativePath: string, targetDirectoryRel: string) {
-    return ipcRenderer.invoke("desktop:invoke", "moveWorkspaceEntry", {
-      relativePath,
-      targetDirectoryRel,
-    });
+  forceDeleteWorkspaceEntry(relativePath) {
+    return invokeDesktopCommand("forceDeleteWorkspaceEntry", { relativePath });
   },
-  trashWorkspaceEntry(relativePath: string) {
-    return ipcRenderer.invoke("desktop:invoke", "trashWorkspaceEntry", { relativePath });
+  readHostTextFile(absolutePath) {
+    return invokeDesktopCommand("readHostTextFile", { absolutePath });
   },
-  forceDeleteWorkspaceEntry(relativePath: string) {
-    return ipcRenderer.invoke("desktop:invoke", "forceDeleteWorkspaceEntry", { relativePath });
+  statHostTextFile(absolutePath) {
+    return invokeDesktopCommand("statHostTextFile", { absolutePath });
   },
-  readHostTextFile(absolutePath: string) {
-    return ipcRenderer.invoke("desktop:invoke", "readHostTextFile", { absolutePath });
+  classifyLocalFileComposerRoute(absolutePath) {
+    return invokeDesktopCommand("classifyLocalFileComposerRoute", { absolutePath });
   },
-  writeHostTextFile(request: unknown) {
-    return ipcRenderer.invoke("desktop:invoke", "writeHostTextFile", { request });
+
+  tasksSubscribe(callback) {
+    return subscribeIpcChannel("desktop:tasks-updated", callback);
   },
-  statHostTextFile(absolutePath: string) {
-    return ipcRenderer.invoke("desktop:invoke", "statHostTextFile", { absolutePath });
+  dreamSubscribe(callback) {
+    return subscribeIpcChannel("desktop:dream-updated", callback);
   },
-  classifyLocalFileComposerRoute(absolutePath: string) {
-    return ipcRenderer.invoke("desktop:invoke", "classifyLocalFileComposerRoute", { absolutePath });
+  automationsSubscribe(callback) {
+    return subscribeIpcChannel("desktop:automations-updated", callback);
   },
+  subscribeExtensionWebViewEvents(callback) {
+    return subscribeIpcChannel("desktop:extension-web-view-event", callback);
+  },
+  subscribeExtensionTabEvents(callback) {
+    return subscribeIpcChannel("desktop:extension-tab-event", callback);
+  },
+  subscribeWorkspaceToolTabsUpdates(callback) {
+    return subscribeIpcChannel("desktop:workspace-tool-tabs-updated", callback);
+  },
+
   pickWorkspaceDirectory() {
     return ipcRenderer.invoke("desktop:pick-workspace-directory");
   },
   pickLocalFile() {
     return ipcRenderer.invoke("desktop:pick-local-file");
   },
-  getPathForDroppedFile(file: File) {
+  getPathForDroppedFile(file) {
     return webUtils.getPathForFile(file);
   },
   ingestClipboardImage() {
@@ -621,72 +441,61 @@ contextBridge.exposeInMainWorld("spiritDesktop", {
   listSystemFonts() {
     return ipcRenderer.invoke("desktop:list-system-fonts");
   },
-  readLocalImagePreviewDataUrl(filePath: string) {
+  readLocalImagePreviewDataUrl(filePath) {
     return ipcRenderer.invoke("desktop:read-local-image-preview", { filePath });
   },
-  readManagedImagePreviewDataUrl(reference: string) {
+  readManagedImagePreviewDataUrl(reference) {
     return ipcRenderer.invoke("desktop:read-managed-image-preview", { reference });
   },
-  readLocalVideoPreviewUrl(filePath: string) {
+  readLocalVideoPreviewUrl(filePath) {
     return ipcRenderer.invoke("desktop:read-local-video-preview", { filePath });
   },
-  readManagedVideoPreviewUrl(reference: string) {
+  readManagedVideoPreviewUrl(reference) {
     return ipcRenderer.invoke("desktop:read-managed-video-preview", { reference });
   },
-  saveLocalImageAs(filePath: string) {
+  saveLocalImageAs(filePath) {
     return ipcRenderer.invoke("desktop:save-local-image-as", { filePath });
   },
-  syncWindowFrame(request: {
-    dark: boolean;
-    nativeTheme: "system" | "light" | "dark";
-    translucency?: boolean;
-  }) {
+  syncWindowFrame(request) {
     return ipcRenderer.invoke("desktop:sync-window-frame", request) as Promise<boolean>;
   },
   notifyLaunchSplashReady() {
     ipcRenderer.send("desktop:launch-splash-ready");
   },
-  syncTrafficLightPosition(position: { x: number; y: number }) {
+  syncTrafficLightPosition(position) {
     return ipcRenderer.invoke("desktop:sync-traffic-light-position", position);
   },
-  setUiLayoutScale(scale: number) {
+  setUiLayoutScale(scale) {
     // Apply synchronously via webFrame so the zoom lands in the same task as the keypress
     // while persistence to the launch-time cache remains fire-and-forget.
     webFrame.setZoomFactor(scale);
     ipcRenderer.send("desktop:persist-ui-layout-scale", scale);
   },
-  executeWindowAction(action: string) {
+  executeWindowAction(action) {
     return ipcRenderer.invoke("desktop:execute-window-action", action);
   },
-  ptyCreate(request: {
-    cwd: string;
-    cols: number;
-    rows: number;
-    file?: string;
-    args?: string[];
-    env?: Record<string, string>;
-  }) {
+  ptyCreate(request) {
     return ipcRenderer.invoke("desktop:pty-create", request);
   },
-  ptyWrite(id: string, data: string) {
+  ptyWrite(id, data) {
     ipcRenderer.send("desktop:pty-write", { id, data });
   },
-  ptyResize(id: string, cols: number, rows: number) {
+  ptyResize(id, cols, rows) {
     ipcRenderer.send("desktop:pty-resize", { id, cols, rows });
   },
-  ptyKill(id: string) {
+  ptyKill(id) {
     return ipcRenderer.invoke("desktop:pty-kill", id);
   },
-  openSystemTerminal(cwd: string) {
+  openSystemTerminal(cwd) {
     return ipcRenderer.invoke("desktop:open-system-terminal", cwd);
   },
-  openUrl(url: string) {
+  openUrl(url) {
     return ipcRenderer.invoke("desktop:open-url", { url });
   },
-  openEmailComposer(email: string) {
+  openEmailComposer(email) {
     return ipcRenderer.invoke("desktop:open-email-composer", { email });
   },
-  subscribeOpenUrl(callback: (url: string) => void) {
+  subscribeOpenUrl(callback) {
     const onOpen = (_event: Electron.IpcRendererEvent, payload: { url?: string }) => {
       const url = typeof payload?.url === "string" ? payload.url.trim() : "";
       if (url) {
@@ -698,16 +507,16 @@ contextBridge.exposeInMainWorld("spiritDesktop", {
       ipcRenderer.removeListener("desktop:open-url", onOpen);
     };
   },
-  ingestBrowserElementScreenshot(base64: string): Promise<string | null> {
+  ingestBrowserElementScreenshot(base64) {
     return ipcRenderer.invoke("desktop:ingest-browser-element-screenshot", { base64 });
   },
   readClipboardText() {
     return clipboard.readText();
   },
-  writeClipboardText(text: string) {
+  writeClipboardText(text) {
     clipboard.writeText(text);
   },
-  readClipboardContentKinds(): { hasText: boolean; hasImage: boolean; hasFile: boolean } {
+  readClipboardContentKinds() {
     const formats = clipboard.availableFormats();
     return {
       hasText: clipboard.readText().length > 0,
@@ -719,48 +528,30 @@ contextBridge.exposeInMainWorld("spiritDesktop", {
   pasteIntoFocusedContent() {
     ipcRenderer.send("desktop:paste-into-focused-content");
   },
-  ptySubscribe(callbacks: {
-    onData: (payload: { id: string; data: string }) => void;
-    onExit: (payload: { id: string; exitCode: number; signal?: number }) => void;
-    onProcessTitle?: (payload: { id: string; title: string }) => void;
-  }) {
-    const onData = (_event: Electron.IpcRendererEvent, payload: { id: string; data: string }) => {
-      callbacks.onData(payload);
-    };
-    const onExit = (
-      _event: Electron.IpcRendererEvent,
-      payload: { id: string; exitCode: number; signal?: number },
-    ) => {
-      callbacks.onExit(payload);
-    };
-    const onProcessTitle = (
-      _event: Electron.IpcRendererEvent,
-      payload: { id: string; title: string },
-    ) => {
-      callbacks.onProcessTitle?.(payload);
-    };
-    ipcRenderer.on("desktop:pty-data", onData);
-    ipcRenderer.on("desktop:pty-exit", onExit);
-    ipcRenderer.on("desktop:pty-process-title", onProcessTitle);
+  ptySubscribe(callbacks) {
+    const unsubData = subscribeIpcChannel("desktop:pty-data", callbacks.onData);
+    const unsubExit = subscribeIpcChannel("desktop:pty-exit", callbacks.onExit);
+    const unsubTitle = subscribeIpcChannel<{ id: string; title: string }>(
+      "desktop:pty-process-title",
+      (payload) => {
+        callbacks.onProcessTitle?.(payload);
+      },
+    );
     return () => {
-      ipcRenderer.removeListener("desktop:pty-data", onData);
-      ipcRenderer.removeListener("desktop:pty-exit", onExit);
-      ipcRenderer.removeListener("desktop:pty-process-title", onProcessTitle);
+      unsubData();
+      unsubExit();
+      unsubTitle();
     };
   },
   getWindowFullScreen() {
     return ipcRenderer.invoke("desktop:get-window-fullscreen") as Promise<boolean>;
   },
-  subscribeWindowFullScreen(callback: (fullScreen: boolean) => void) {
-    const onChange = (_event: Electron.IpcRendererEvent, fullScreen: boolean) => {
+  subscribeWindowFullScreen(callback) {
+    return subscribeIpcChannel<boolean>("desktop:window-fullscreen-changed", (fullScreen) => {
       callback(fullScreen === true);
-    };
-    ipcRenderer.on("desktop:window-fullscreen-changed", onChange);
-    return () => {
-      ipcRenderer.removeListener("desktop:window-fullscreen-changed", onChange);
-    };
+    });
   },
-  subscribeNotifyRefresh(callback: () => void) {
+  subscribeNotifyRefresh(callback) {
     const onRefresh = () => {
       callback();
     };
@@ -769,73 +560,24 @@ contextBridge.exposeInMainWorld("spiritDesktop", {
       ipcRenderer.removeListener("desktop:notify-refresh", onRefresh);
     };
   },
-  subscribeAutomationNotification(callback: (payload: { automationId: string }) => void) {
-    const onAutomation = (
-      _event: Electron.IpcRendererEvent,
-      payload: { automationId?: string },
-    ) => {
-      if (typeof payload?.automationId === "string") {
-        callback({ automationId: payload.automationId });
-      }
-    };
-    ipcRenderer.on("desktop:automation-notification", onAutomation);
-    return () => {
-      ipcRenderer.removeListener("desktop:automation-notification", onAutomation);
-    };
+  subscribeAutomationNotification(callback) {
+    return subscribeIpcChannel<{ automationId?: string }>(
+      "desktop:automation-notification",
+      (payload) => {
+        if (typeof payload?.automationId === "string") {
+          callback({ automationId: payload.automationId });
+        }
+      },
+    );
   },
-  subscribeNewSession(callback: () => void) {
-    newSessionSubscribers.add(callback);
-    if (pendingNewSessionFromMain) {
-      pendingNewSessionFromMain = false;
-      callback();
-    }
-    return () => {
-      newSessionSubscribers.delete(callback);
-    };
-  },
-  subscribeOpenSettings(callback: () => void) {
-    openSettingsSubscribers.add(callback);
-    if (pendingOpenSettingsFromMain) {
-      pendingOpenSettingsFromMain = false;
-      callback();
-    }
-    return () => {
-      openSettingsSubscribers.delete(callback);
-    };
-  },
-  subscribeUiLayoutZoom(callback: (action: UiLayoutZoomAction) => void) {
-    uiLayoutZoomSubscribers.add(callback);
-    if (pendingUiLayoutZoomFromMain) {
-      const pending = pendingUiLayoutZoomFromMain;
-      pendingUiLayoutZoomFromMain = null;
-      callback(pending);
-    }
-    return () => {
-      uiLayoutZoomSubscribers.delete(callback);
-    };
-  },
+  subscribeNewSession,
+  subscribeOpenSettings,
+  subscribeUiLayoutZoom,
   syncEditCommandState(state: EditCommandState) {
     ipcRenderer.send("desktop:sync-edit-command-state", state);
   },
-  subscribeEditCommand(callback: (command: EditCommand) => void) {
-    editCommandSubscribers.add(callback);
-    if (pendingEditCommandFromMain) {
-      const pending = pendingEditCommandFromMain;
-      pendingEditCommandFromMain = null;
-      callback(pending);
-    }
-    return () => {
-      editCommandSubscribers.delete(callback);
-    };
-  },
-  subscribeEditCommandStateRequest(callback: () => void) {
-    editCommandStateRequestSubscribers.add(callback);
-    if (pendingEditCommandStateRequest) {
-      pendingEditCommandStateRequest = false;
-      callback();
-    }
-    return () => {
-      editCommandStateRequestSubscribers.delete(callback);
-    };
-  },
-});
+  subscribeEditCommand,
+  subscribeEditCommandStateRequest,
+} satisfies SpiritDesktopApi;
+
+contextBridge.exposeInMainWorld("spiritDesktop", spiritDesktopApi);

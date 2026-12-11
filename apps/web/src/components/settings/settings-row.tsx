@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 
-import { Label } from "@/components/ui/label";
+import { Label } from "@spiritagent/ui/label";
 import { DESKTOP_SETTINGS_LABEL_CLASS } from "@/lib/desktop-typography";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 
 export function SettingsRow({
   label,

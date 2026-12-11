@@ -2,10 +2,10 @@ import { useTranslation } from "react-i18next";
 
 import { AgentsSettingsRow } from "@/components/settings/panels/agents-settings-panel";
 import type { SettingsViewProps } from "@/components/settings/types";
-import { Switch } from "@/components/ui/switch";
+import { Switch } from "@spiritagent/ui/switch";
 import { DESKTOP_SETTINGS_CARD_SURFACE } from "@/lib/desktop-chrome";
 import { DESKTOP_PAGE_TITLE_CLASS } from "@/lib/desktop-typography";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 
 export function TabSettingsPanel({
   settings,

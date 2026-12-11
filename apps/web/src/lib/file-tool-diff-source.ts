@@ -3,8 +3,9 @@ import {
   tryExtractPartialPlanName,
 } from "./edit-file-line-delta.js";
 import { applyPatchSnippetPair } from "./apply-patch-snippet.js";
-import { monacoLanguageId } from "./monaco-language.js";
-import type { ToolBlockSnapshot } from "../types.js";
+import { monacoLanguageId } from "@spiritagent/ui/rendering/monaco-language";
+import { parseToolArgsExcerpt } from "./tool-args-excerpt.js";
+import type { ToolBlockSnapshot } from "@spiritagent/api/types";
 
 /** Host request uses `plan_name`; streaming / model JSON uses slug in `name`. */
 function planSlugFromCreatePlanRecord(record: Record<string, unknown>): string | undefined {
@@ -70,19 +71,17 @@ export function resolvePlanRelativePath(
   if (!json?.trim()) {
     return undefined;
   }
-  try {
-    const parsed = JSON.parse(json) as unknown;
-    if (parsed && typeof parsed === "object") {
-      const name = (parsed as Record<string, unknown>).name;
-      if (typeof name === "string" && name.trim()) {
-        return planRelativePath(name);
-      }
-    }
-  } catch {
-    const name = tryExtractPartialPlanName(json);
-    if (name) {
+  const parsed = parseToolArgsExcerpt(json);
+  if (parsed) {
+    const name = parsed.name;
+    if (typeof name === "string" && name.trim()) {
       return planRelativePath(name);
     }
+    return undefined;
+  }
+  const name = tryExtractPartialPlanName(json);
+  if (name) {
+    return planRelativePath(name);
   }
   return undefined;
 }
@@ -104,31 +103,14 @@ function parseRequestRecord(
   argumentsJson?: string,
 ): Record<string, unknown> | undefined {
   if (argumentsJson?.trim()) {
-    try {
-      const parsed = JSON.parse(argumentsJson) as unknown;
-      if (parsed && typeof parsed === "object") {
-        return parsed as Record<string, unknown>;
-      }
-    } catch {
-      return parsePartialRequestRecord(tool.toolName, argumentsJson);
+    const parsed = parseToolArgsExcerpt(argumentsJson);
+    if (parsed) {
+      return parsed;
     }
+    return parsePartialRequestRecord(tool.toolName, argumentsJson);
   }
 
-  const excerpt = tool.argsExcerpt?.trim();
-  if (!excerpt) {
-    return undefined;
-  }
-
-  try {
-    const parsed = JSON.parse(excerpt) as unknown;
-    if (parsed && typeof parsed === "object") {
-      return parsed as Record<string, unknown>;
-    }
-  } catch {
-    return undefined;
-  }
-
-  return undefined;
+  return parseToolArgsExcerpt(tool.argsExcerpt);
 }
 
 function parsePartialRequestRecord(
@@ -346,16 +328,12 @@ export function resolveFileToolDiffSource(
   const argumentsJson = fileToolDiffArgumentsJsonForTool(tool);
 
   if (argumentsJson?.trim()) {
-    try {
-      const parsed = JSON.parse(argumentsJson) as unknown;
-      if (parsed && typeof parsed === "object") {
-        const fromComplete = resolveFromRecord(tool, parsed as Record<string, unknown>, options);
-        if (fromComplete !== undefined) {
-          return fromComplete;
-        }
+    const parsed = parseToolArgsExcerpt(argumentsJson);
+    if (parsed) {
+      const fromComplete = resolveFromRecord(tool, parsed, options);
+      if (fromComplete !== undefined) {
+        return fromComplete;
       }
-    } catch {
-      // Incomplete streaming JSON — fall through to partial field extraction.
     }
   }
 

@@ -8,10 +8,10 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 
-import { Spinner } from "@/components/ui/spinner";
+import { Spinner } from "@spiritagent/ui/spinner";
 import { isModShortcutPressed } from "@/lib/desktop-shell";
 import { resolveUiLayoutZoomShortcutAction } from "@/lib/ui-layout-scale";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 
 const DRAG_CLICK_THRESHOLD_PX = 4;
 const MIN_ZOOM = 0.25;

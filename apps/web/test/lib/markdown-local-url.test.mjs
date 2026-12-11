@@ -5,7 +5,7 @@ import { harden } from "rehype-harden";
 import {
   isMarkdownLocalPathUrl,
   prefixBareRelativeMarkdownUrl,
-} from "../../src/lib/markdown-local-url.ts";
+} from "@spiritagent/ui/rendering/markdown-local-url";
 import {
   preserveLocalMarkdownUrlsBeforeHarden,
   restoreLocalMarkdownUrlsAfterHarden,

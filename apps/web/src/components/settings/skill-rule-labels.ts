@@ -1,5 +1,5 @@
 import i18n from "@/lib/i18n";
-import type { DesktopSkillRootKind } from "@/types";
+import type { DesktopSkillRootKind } from "@spiritagent/api/types";
 
 export function skillRootKindLabel(rootKind: DesktopSkillRootKind): string {
   if (rootKind === "user") {

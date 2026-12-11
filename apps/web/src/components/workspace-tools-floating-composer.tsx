@@ -35,7 +35,7 @@ import {
   WORKSPACE_FLOATING_COMPOSER_MAX_W,
 } from "@/lib/conversation-layout-constants";
 import { prefersReducedMotion } from "@/lib/reduce-motion";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 
 /** Collapsed Liquid Glass indicator bar visual dimensions (centered pill at bottom of fullscreen panel). */
 const COLLAPSED_INDICATOR_WIDTH_PX = 76;

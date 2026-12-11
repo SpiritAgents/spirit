@@ -1,8 +1,8 @@
 import { useTranslation } from "react-i18next";
 
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@spiritagent/ui/tooltip";
 import { formatCompactTokenCount } from "@spiritagent/ui/model-picker";
-import type { ConversationContextUsageSnapshot } from "@/types";
+import type { ConversationContextUsageSnapshot } from "@spiritagent/api/types";
 
 const RING_SIZE_PX = 13;
 const RING_STROKE_PX = 1.75;

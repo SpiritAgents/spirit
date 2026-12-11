@@ -5,12 +5,12 @@ import * as monaco from "monaco-editor";
 import {
   TextSelectionActionMenu,
   TextSelectionActionMenuItem,
-} from "@/components/text-selection-action-menu";
+} from "@spiritagent/ui/rendering/text-selection-action-menu";
 import {
   useMonacoSelectionActionMenu,
   readMonacoSelectionLineRange,
 } from "@/hooks/use-monaco-selection-action-menu";
-import { useTextSelectionActionMenu } from "@/hooks/use-text-selection-action-menu";
+import { useTextSelectionActionMenu } from "@spiritagent/ui/rendering/use-text-selection-action-menu";
 import type { FileSnippetAttachment } from "@spiritagent/ui/composer";
 import type * as Monaco from "monaco-editor";
 

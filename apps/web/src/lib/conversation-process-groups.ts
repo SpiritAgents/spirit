@@ -14,7 +14,7 @@ import {
   isRunningForegroundExecuteTool,
 } from "@/lib/execute-tool-group";
 import { toolCallPhaseShowsShimmer } from "@/lib/tool-call-shimmer";
-import type { ConversationMessageSnapshot, ToolBlockSnapshot } from "@/types";
+import type { ConversationMessageSnapshot, ToolBlockSnapshot } from "@spiritagent/api/types";
 
 export type ConversationProcessGroupRenderItem = {
   kind: "process-group";

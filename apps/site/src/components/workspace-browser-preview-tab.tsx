@@ -5,13 +5,13 @@ import { ArrowLeft, ArrowRight, PenTool, RefreshCw } from "lucide-react";
 import { BrowserElementPickerOverlay } from "@/components/browser-element-picker-overlay";
 import { BrowserHeroPagePreview } from "@/components/browser-hero-page-preview";
 import { DesignModeDemoCursor } from "@/components/design-mode-demo-cursor";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Button } from "@spiritagent/ui/button";
+import { Input } from "@spiritagent/ui/input";
 import type { DesignModeDemoState, BrowserTargetRects } from "@/lib/design-mode-demo-state";
 import { hitTestBrowserPickerTargetFromPoint } from "@/lib/design-mode-demo-state";
 import { desktopTranslucencyBrowserTintClass } from "@/lib/desktop-translucency-surface";
 import { DESIGN_MODE_BROWSER_URL } from "@/lib/workspace-tool-tabs";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 
 export type WorkspaceBrowserPreviewTabProps = {
   designModeState: DesignModeDemoState;

@@ -6,8 +6,8 @@ import {
   ContextMenuItem,
   ContextMenuSectionItems,
   type ContextMenuSectionItem,
-} from "@/components/ui/context-menu";
-import type { GitCommitRecord } from "@/types";
+} from "@spiritagent/ui/context-menu";
+import type { GitCommitRecord } from "@spiritagent/api/types";
 
 export type WorkspaceGitCommitContextMenuContentProps = {
   commit: GitCommitRecord | null;

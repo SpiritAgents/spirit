@@ -10,16 +10,19 @@ import {
   type Ref,
 } from "react";
 
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { RovingFocusGroup } from "@/components/ui/roving-focus-group";
-import { scrollAreaViewport, useStickyHeaderPinned } from "@/hooks/use-sticky-header-pinned";
+import { ScrollArea } from "@spiritagent/ui/scroll-area";
+import { RovingFocusGroup } from "@spiritagent/ui/roving-focus-group";
+import {
+  scrollAreaViewport,
+  useStickyHeaderPinned,
+} from "@spiritagent/ui/rendering/use-sticky-header-pinned";
 import { bottomScrollFadeMaskStyle, topScrollFadeMaskStyle } from "@/lib/mask-styles";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 import {
   ProviderPickerRowButton,
   type ProviderPickerRow,
 } from "@/components/settings/models/provider-picker-rows";
-import type { ProviderContributionSummaryDto } from "@/types";
+import type { ProviderContributionSummaryDto } from "@spiritagent/api/types";
 
 type ProviderFeaturedSectionProps = {
   label: string;

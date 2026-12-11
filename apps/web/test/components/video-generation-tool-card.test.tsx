@@ -7,7 +7,7 @@ import { expect, test } from "vitest";
 
 import { VideoGenerationToolCard } from "@/components/tool-call/video-generation-tool-card";
 import { rememberLocalFilePreviewDataUrl } from "@spiritagent/ui/composer";
-import type { ToolBlockSnapshot } from "@/types";
+import type { ToolBlockSnapshot } from "@spiritagent/api/types";
 
 function toolFor(videoPath: string): ToolBlockSnapshot {
   return {

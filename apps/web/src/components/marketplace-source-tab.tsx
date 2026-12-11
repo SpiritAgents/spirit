@@ -7,10 +7,10 @@ import {
   ContextMenuContent,
   ContextMenuItem,
   ContextMenuTrigger,
-} from "@/components/ui/context-menu";
-import { Toggle } from "@/components/ui/toggle";
-import { RovingFocusItem } from "@/components/ui/roving-focus-group";
-import type { DesktopMarketplaceSource } from "@/types";
+} from "@spiritagent/ui/context-menu";
+import { Toggle } from "@spiritagent/ui/toggle";
+import { RovingFocusItem } from "@spiritagent/ui/roving-focus-group";
+import type { DesktopMarketplaceSource } from "@spiritagent/api/types";
 
 type MarketplaceSourceTabProps = {
   source: DesktopMarketplaceSource;

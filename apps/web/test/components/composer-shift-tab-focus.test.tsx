@@ -15,13 +15,11 @@ import {
   type RichSegment,
 } from "@spiritagent/ui/composer";
 
-import { TooltipProvider } from "@/components/ui/tooltip";
+import { TooltipProvider } from "@spiritagent/ui/tooltip";
 import { useComposerController } from "@/hooks/useComposerController";
-import type { useDesktopRuntime } from "@/hooks/useDesktopRuntime";
-import type { DesktopSnapshot } from "@/types";
+import type { DesktopRuntime } from "@/hooks/useDesktopRuntime";
+import type { DesktopSnapshot } from "@spiritagent/api/types";
 import { UiTestProviders } from "./ui-test-providers";
-
-type DesktopRuntime = ReturnType<typeof useDesktopRuntime>;
 
 const model: ModelPickerModelProfile = {
   name: "Reasoning Model",

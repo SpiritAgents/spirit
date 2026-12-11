@@ -8,7 +8,7 @@ import type {
   DesktopExtensionWebViewNavigationPolicy,
   DesktopExtensionWebViewRequest,
   DesktopExtensionWebViewState,
-} from "../src/types.js";
+} from "@spiritagent/api/types";
 import type {
   DesktopExtensionWebViewChange,
   DesktopExtensionWebViewDebugger,

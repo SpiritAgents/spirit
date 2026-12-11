@@ -9,7 +9,7 @@ import { usePathname } from "next/navigation";
 import { useI18n } from "@/i18n/provider";
 import { DOCS_FRAME_CLASS, SITE_FRAME_CLASS } from "@/lib/site-layout";
 import { SPIRIT_GITHUB_REPO_URL, SPIRIT_RELEASES_URL } from "@/lib/github-links";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 
 function XMark(props: SVGProps<SVGSVGElement>) {
   return (

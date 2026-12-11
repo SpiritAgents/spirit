@@ -1,6 +1,9 @@
+import type { DesktopShellBridge } from "@spiritagent/api/desktop-bridge";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal } from "@xterm/xterm";
+
+import { getElectronShellBridge } from "@/adapters/electron";
 
 import {
   notifyEditCommandTargetsChanged,
@@ -35,19 +38,19 @@ export function loadWorkspaceTerminalWebgl(term: Terminal): WebglAddon | null {
 }
 
 function writeClipboard(text: string): void {
-  const b = window.spiritDesktop;
-  if (b?.writeClipboardText) {
-    b.writeClipboardText(text);
+  const shell = getElectronShellBridge();
+  if (shell) {
+    shell.writeClipboardText(text);
     return;
   }
   void navigator.clipboard.writeText(text);
 }
 
 function readClipboardSync(): string | null {
-  const b = window.spiritDesktop;
-  if (b?.readClipboardText) {
+  const shell = getElectronShellBridge();
+  if (shell) {
     try {
-      return b.readClipboardText();
+      return shell.readClipboardText();
     } catch {
       return null;
     }
@@ -80,7 +83,7 @@ export function pasteTerminalClipboard(term: Terminal): void {
 }
 
 export type WorkspaceTerminalPtyBridge = Pick<
-  NonNullable<typeof window.spiritDesktop>,
+  DesktopShellBridge,
   "ptyCreate" | "ptyWrite" | "ptyResize" | "ptyKill" | "ptySubscribe"
 >;
 

@@ -3,11 +3,13 @@ import { useTranslation } from "react-i18next";
 
 import "@xterm/xterm/css/xterm.css";
 
+import { getElectronShellBridge } from "@/adapters/electron";
+
 import { desktopTranslucencyTerminalTintClass } from "@/lib/desktop-translucency-surface";
 import { disposeTaskTerminal, registerTaskTerminal } from "@/lib/task-terminal-registry";
 import { createWorkspaceTaskTerminalSession } from "@/lib/workspace-task-terminal";
 import { WorkspaceTerminalContextMenu } from "@/components/workspace-terminal-context-menu";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 import type { Terminal } from "@xterm/xterm";
 
 export type WorkspaceTaskTerminalTabProps = {
@@ -46,13 +48,13 @@ export function WorkspaceTaskTerminalTab({
 
   useEffect(() => {
     const el = containerRef.current;
-    const bridge = typeof window !== "undefined" ? window.spiritDesktop : undefined;
-    if (!el || !bridge?.ptyCreate || !bridge.ptySubscribe) {
+    const shell = getElectronShellBridge();
+    if (!el || !shell) {
       return;
     }
     const session = createWorkspaceTaskTerminalSession({
       container: el,
-      bridge,
+      bridge: shell,
       onTitleChange: (title) => onTitleChangeRef.current?.(title),
       exitedMessage: (exitCode) => tRef.current("workspace.terminalExited", { exitCode }),
       isResizeSuspended: () => suspendResizeRef.current,

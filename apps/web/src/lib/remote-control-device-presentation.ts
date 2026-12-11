@@ -1,4 +1,4 @@
-import { joinWithCjkSpacing } from "@/lib/cjk";
+import { joinWithCjkSpacing } from "@spiritagent/ui/cjk";
 import { inferRemoteControlDevicePresentation } from "@spiritagent/remote-control/presentation";
 import type { RemoteControlDeviceSnapshot } from "@spiritagent/remote-control";
 

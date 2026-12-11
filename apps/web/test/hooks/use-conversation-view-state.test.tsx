@@ -7,7 +7,11 @@ import { StrictMode, useLayoutEffect } from "react";
 import { expect, test, vi } from "vitest";
 
 import { useConversationViewState } from "@/hooks/useConversationViewState";
-import type { ConversationMessageSnapshot, DesktopSnapshot, PendingAssistantAux } from "@/types";
+import type {
+  ConversationMessageSnapshot,
+  DesktopSnapshot,
+  PendingAssistantAux,
+} from "@spiritagent/api/types";
 
 function createHarness() {
   const noopDemo = {

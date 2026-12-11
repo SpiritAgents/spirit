@@ -9,13 +9,13 @@ import {
   filterProviderRows,
   providerRowsFromCatalog,
 } from "@/components/settings/models/provider-picker-rows";
-import { Input } from "@/components/ui/input";
+import { Input } from "@spiritagent/ui/input";
 import {
   DESKTOP_OVERLAY_LIST_FILTER_INPUT,
   DESKTOP_OVERLAY_LIST_FILTER_INPUT_SHELL,
 } from "@/lib/desktop-chrome";
 import { contributionSelectionKey } from "@/lib/provider-model-profiles";
-import { cn } from "@/lib/utils";
+import { cn } from "@spiritagent/ui/cn";
 import type {
   ProviderAuthBeginRequest,
   ProviderAuthBeginResponse,
@@ -29,7 +29,7 @@ import type {
   ProviderModelsAddResponse,
   ProviderModelsRefreshRequest,
   ProviderModelsRefreshResponse,
-} from "@/types";
+} from "@spiritagent/api/types";
 
 type OnboardingConnectControlsProps = {
   modelsBusy: boolean;

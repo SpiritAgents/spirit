@@ -7,8 +7,8 @@ import {
   joinMarketplaceSectionNames,
   truncateMarketplaceSection,
 } from "@/lib/marketplace-section-truncation";
-import type { DesktopMarketplaceCatalogEntry } from "@/types";
-import { RovingFocusGrid, RovingFocusItem } from "@/components/ui/roving-focus-group";
+import type { DesktopMarketplaceCatalogEntry } from "@spiritagent/api/types";
+import { RovingFocusGrid, RovingFocusItem } from "@spiritagent/ui/roving-focus-group";
 
 interface MarketplaceCatalogSectionProps {
   ariaLabel: string;

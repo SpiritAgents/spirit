@@ -6,7 +6,7 @@ import { act, render } from "@testing-library/react";
 import { useCallback, useLayoutEffect, useRef, type ComponentRef } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import type { ScrollArea } from "@/components/ui/scroll-area";
+import type { ScrollArea } from "@spiritagent/ui/scroll-area";
 import {
   useConversationSendTopScroll,
   type SendTopAnchorResolver,
@@ -22,7 +22,7 @@ import {
   computeSendTopTargetScrollTop,
   findLastActiveUserMessage,
 } from "@/lib/conversation-send-scroll";
-import type { ConversationMessageSnapshot } from "@/types";
+import type { ConversationMessageSnapshot } from "@spiritagent/api/types";
 
 type ResizeCallback = () => void;
 
