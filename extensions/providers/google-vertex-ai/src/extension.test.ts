@@ -295,6 +295,31 @@ describe("google-vertex-ai provider extension", () => {
     assert.equal(foreignContent.length, 1);
     assert.equal(foreignContent[0]?.providerOptions, undefined);
 
+    const replayedProviderTool = await buildVertexModelMessages({
+      messages: [
+        {
+          role: "assistant",
+          content: [
+            {
+              type: "provider-tool",
+              id: "ws_1",
+              name: "web_search",
+              status: "done",
+              output: { action: { type: "search", query: "vertex docs" } },
+            },
+            { type: "text", text: "Answer." },
+          ],
+        },
+      ],
+      assets: createTestContext({}).assets,
+    });
+    assert.deepEqual((replayedProviderTool[0] as { content: unknown }).content, [
+      {
+        type: "text",
+        text: '<provider_tool_history>\n- web_search [done]: search "vertex docs"\n</provider_tool_history>\n\nAnswer.',
+      },
+    ]);
+
     // Ensure service-account resolution never queries undeclared `serviceAccountJson` slot
     const requestedSlots: string[] = [];
     const ctx = createTestContext({

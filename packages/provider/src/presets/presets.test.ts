@@ -880,4 +880,223 @@ describe("preset options, reasoning replay, caching, and abort handling", () => 
     expect(postErr?.error.kind).toBe("aborted");
     expect(postErr?.error.retryable).toBe(false);
   });
+
+  it("replays provider-tool records on stateless Responses, Messages, and Chat Completions without duplicating stateful previous_response_id turns", async () => {
+    const providerToolAssistant = {
+      role: "assistant" as const,
+      content: [
+        {
+          type: "provider-tool" as const,
+          id: "ws_1",
+          name: "web_search",
+          label: "Web Search",
+          status: "done" as const,
+          output: {
+            action: {
+              type: "search",
+              query: "local docs protocol",
+            },
+            sources: [
+              { type: "url", url: "https://docs.example.test/1" },
+              { type: "url", url: "https://docs.example.test/2" },
+            ],
+          },
+        },
+        { type: "text" as const, text: "Found the answer." },
+      ],
+      providerState: {
+        producer: { instanceId: "fake-inst", model: "demo-1" },
+        data: { responseId: "resp_1" },
+      },
+    };
+
+    // 1. Stateless Responses (`storedState: false`): replays `<provider_tool_history>` with assistant text.
+    const statelessCalls: Array<Record<string, unknown>> = [];
+    const statelessPreset = createResponsesPreset(createTestContext(), {
+      storedState: false,
+      createModel: () =>
+        createCapturingMockModel(
+          (opts) => statelessCalls.push(opts),
+          [
+            { type: "text-start", id: "t1" },
+            { type: "text-delta", id: "t1", delta: "Yes, I searched." },
+          ],
+        ),
+    });
+    await drainEvents(
+      statelessPreset.chat.streamTurn({
+        purpose: "agent",
+        model: { name: "demo-1", profile: undefined },
+        knobs: {},
+        system: ["sys"],
+        messages: [
+          { role: "user", content: [{ type: "text", text: "q1" }] },
+          providerToolAssistant,
+          { role: "user", content: [{ type: "text", text: "did you search?" }] },
+        ],
+        tools: [],
+        signal: new AbortController().signal,
+      }),
+    );
+    const statelessPrompt = statelessCalls[0]?.prompt as Array<Record<string, unknown>>;
+    const statelessAssistant = statelessPrompt.find((m) => m.role === "assistant");
+    expect(statelessAssistant?.content).toEqual([
+      {
+        type: "text",
+        text: '<provider_tool_history>\n- web_search [done]: search "local docs protocol" (2 sources)\n</provider_tool_history>\n\nFound the answer.',
+      },
+    ]);
+
+    // 2. Stateful Responses (`storedState: true`, same instance & model): slices after anchor so
+    // the previous assistant turn is not re-sent; switching models falls back to full replay.
+    const statefulCalls: Array<Record<string, unknown>> = [];
+    const statefulPreset = createResponsesPreset(createTestContext(), {
+      storedState: true,
+      createModel: () =>
+        createCapturingMockModel(
+          (opts) => statefulCalls.push(opts),
+          [
+            { type: "text-start", id: "t1" },
+            { type: "text-delta", id: "t1", delta: "ok" },
+          ],
+        ),
+    });
+    await drainEvents(
+      statefulPreset.chat.streamTurn({
+        purpose: "agent",
+        model: { name: "demo-1", profile: undefined },
+        knobs: {},
+        system: ["sys"],
+        messages: [
+          { role: "user", content: [{ type: "text", text: "q1" }] },
+          providerToolAssistant,
+          { role: "user", content: [{ type: "text", text: "follow-up" }] },
+        ],
+        tools: [],
+        signal: new AbortController().signal,
+      }),
+    );
+    const statefulPrompt = statefulCalls[0]?.prompt as Array<Record<string, unknown>>;
+    expect(statefulPrompt.some((m) => m.role === "assistant")).toBe(false);
+
+    await drainEvents(
+      statefulPreset.chat.streamTurn({
+        purpose: "agent",
+        model: { name: "demo-2", profile: undefined },
+        knobs: {},
+        system: ["sys"],
+        messages: [
+          { role: "user", content: [{ type: "text", text: "q1" }] },
+          providerToolAssistant,
+          { role: "user", content: [{ type: "text", text: "follow-up on different model" }] },
+        ],
+        tools: [],
+        signal: new AbortController().signal,
+      }),
+    );
+    const fallbackPrompt = statefulCalls[1]?.prompt as Array<Record<string, unknown>>;
+    const fallbackAssistant = fallbackPrompt.find((m) => m.role === "assistant");
+    expect(fallbackAssistant?.content).toEqual([
+      {
+        type: "text",
+        text: '<provider_tool_history>\n- web_search [done]: search "local docs protocol" (2 sources)\n</provider_tool_history>\n\nFound the answer.',
+      },
+    ]);
+
+    // 3. Tool-call-only assistant message (no text part) still inserts provider-tool history before tool-call.
+    const toolOnlyCalls: Array<Record<string, unknown>> = [];
+    const chatPreset = createChatCompletionsPreset(createTestContext(), {
+      baseUrl: "http://127.0.0.1:0/v1",
+      createModel: () =>
+        createCapturingMockModel(
+          (opts) => toolOnlyCalls.push(opts),
+          [
+            { type: "text-start", id: "t1" },
+            { type: "text-delta", id: "t1", delta: "done" },
+          ],
+        ),
+    });
+    await drainEvents(
+      chatPreset.chat.streamTurn({
+        purpose: "agent",
+        model: { name: "demo-1", profile: undefined },
+        knobs: {},
+        system: ["sys"],
+        messages: [
+          { role: "user", content: [{ type: "text", text: "q1" }] },
+          {
+            role: "assistant",
+            content: [
+              {
+                type: "provider-tool",
+                id: "ws_2",
+                name: "web_search",
+                status: "done",
+                input: { query: "spec" },
+              },
+            ],
+            toolCalls: [{ id: "tc_1", name: "read_file", arguments: { path: "a.ts" } }],
+          },
+          {
+            role: "tool",
+            content: [
+              { type: "tool-result", toolCallId: "tc_1", toolName: "read_file", output: "ok" },
+            ],
+          },
+        ],
+        tools: [],
+        signal: new AbortController().signal,
+      }),
+    );
+    const chatPrompt = toolOnlyCalls[0]?.prompt as Array<Record<string, unknown>>;
+    const chatAssistant = chatPrompt.find((m) => m.role === "assistant");
+    expect(chatAssistant?.content).toEqual([
+      {
+        type: "text",
+        text: '<provider_tool_history>\n- web_search [done]: input: {"query":"spec"}\n</provider_tool_history>',
+      },
+      {
+        type: "tool-call",
+        toolCallId: "tc_1",
+        toolName: "read_file",
+        input: { path: "a.ts" },
+      },
+    ]);
+
+    // 4. Anthropic Messages preset also replays provider-tool records in assistant history.
+    const messagesCalls: Array<Record<string, unknown>> = [];
+    const messagesPreset = createMessagesPreset(createTestContext(), {
+      createModel: () =>
+        createCapturingMockModel(
+          (opts) => messagesCalls.push(opts),
+          [
+            { type: "text-start", id: "t1" },
+            { type: "text-delta", id: "t1", delta: "noted" },
+          ],
+        ),
+    });
+    await drainEvents(
+      messagesPreset.chat.streamTurn({
+        purpose: "agent",
+        model: { name: "claude-sonnet-5", profile: undefined },
+        knobs: {},
+        system: ["sys"],
+        messages: [
+          { role: "user", content: [{ type: "text", text: "q1" }] },
+          providerToolAssistant,
+          { role: "user", content: [{ type: "text", text: "follow-up" }] },
+        ],
+        tools: [],
+        signal: new AbortController().signal,
+      }),
+    );
+    const messagesPrompt = messagesCalls[0]?.prompt as Array<Record<string, unknown>>;
+    const messagesAssistant = messagesPrompt.find((m) => m.role === "assistant");
+    expect(messagesAssistant?.content).toEqual([
+      {
+        type: "text",
+        text: '<provider_tool_history>\n- web_search [done]: search "local docs protocol" (2 sources)\n</provider_tool_history>\n\nFound the answer.',
+      },
+    ]);
+  });
 });

@@ -11,6 +11,7 @@ import {
 
 import {
   classifyHttpStatus,
+  formatProviderToolReplayText,
   isJsonObject,
   isProviderContractError,
   ProviderContractError,
@@ -32,6 +33,7 @@ import {
   type ProviderStreamEvent,
   type ProviderToolCall,
   type ProviderToolDefinition,
+  type ProviderToolPart,
   type ProviderToolResultMediaPart,
   type ProviderTurnRequest,
   type ProviderTurnResult,
@@ -716,9 +718,12 @@ export async function buildBedrockModelMessages(input: {
             }
           | { type: "tool-call"; toolCallId: string; toolName: string; input: unknown }
         > = [...readProducerScopedBedrockReasoningParts(msg, input.producerScope)];
+        const providerToolParts: ProviderToolPart[] = [];
         for (const part of msg.content) {
           if (part.type === "text" && part.text.length > 0) {
             parts.push({ type: "text", text: part.text });
+          } else if (part.type === "provider-tool") {
+            providerToolParts.push(part);
           } else if (part.type === "tool-call") {
             parts.push({
               type: "tool-call",
@@ -726,6 +731,21 @@ export async function buildBedrockModelMessages(input: {
               toolName: part.toolName,
               input: part.arguments,
             });
+          }
+        }
+        const providerToolReplayText = formatProviderToolReplayText(providerToolParts);
+        if (providerToolReplayText !== undefined) {
+          const firstTextIndex = parts.findIndex((part) => part.type === "text");
+          if (firstTextIndex >= 0) {
+            const firstText = parts[firstTextIndex] as { type: "text"; text: string };
+            parts[firstTextIndex] = {
+              type: "text",
+              text: `${providerToolReplayText}\n\n${firstText.text}`,
+            };
+          } else {
+            const firstToolCallIndex = parts.findIndex((part) => part.type === "tool-call");
+            const insertAt = firstToolCallIndex >= 0 ? firstToolCallIndex : parts.length;
+            parts.splice(insertAt, 0, { type: "text", text: providerToolReplayText });
           }
         }
         const emitted = new Set(
