@@ -25,11 +25,6 @@ export class InvalidGitHubCredentialsError extends Error {
   }
 }
 
-type StoredGitHubCredentials =
-  | { kind: "valid"; value: GitHubCredentials }
-  | { kind: "legacy" }
-  | { kind: "invalid" };
-
 type GitHubSecrets = Pick<SpiritExtensionContext["secrets"], "get" | "set" | "update" | "delete">;
 
 export function gitHubCredentialsFromTokenResponse(
@@ -64,7 +59,7 @@ export function createGitHubCredentialManager(options: {
 }) {
   const now = () => options.now?.() ?? Date.now();
 
-  async function readStored(): Promise<StoredGitHubCredentials | undefined> {
+  async function readStored(): Promise<GitHubCredentials | undefined> {
     const raw = await options.secrets.get(GITHUB_CREDENTIAL_SLOT);
     return raw === undefined ? undefined : parseStoredCredentials(raw);
   }
@@ -74,19 +69,17 @@ export function createGitHubCredentialManager(options: {
   ): Promise<GitHubCredentials | undefined> {
     const stored = await readStored();
     if (!stored) return undefined;
-    if (stored.kind === "invalid") throw new InvalidGitHubCredentialsError();
-    if (stored.kind === "legacy") return refresh({ force: false });
-    if (!gitHubAccessTokenNeedsRefresh(stored.value, now())) return stored.value;
+    if (!gitHubAccessTokenNeedsRefresh(stored, now())) return stored;
     try {
-      return await refresh({ expectedAccessToken: stored.value.accessToken, force: false });
+      return await refresh({ expectedAccessToken: stored.accessToken, force: false });
     } catch (error) {
       if (
         options.allowValidTokenOnRefreshFailure !== false &&
-        stored.value.accessTokenExpiresAt > now() &&
+        stored.accessTokenExpiresAt > now() &&
         !(error instanceof InvalidGitHubCredentialsError) &&
         !(error instanceof GitHubOAuthError && error.status === 401)
       ) {
-        return stored.value;
+        return stored;
       }
       throw error;
     }
@@ -99,10 +92,7 @@ export function createGitHubCredentialManager(options: {
     let terminalError: GitHubOAuthError | undefined;
     const raw = await options.secrets.update(GITHUB_CREDENTIAL_SLOT, async (stored) => {
       if (stored === undefined) return undefined;
-      const parsed = parseStoredCredentials(stored);
-      if (parsed.kind === "invalid") throw new InvalidGitHubCredentialsError();
-      if (parsed.kind === "legacy") return undefined;
-      const current = parsed.value;
+      const current = parseStoredCredentials(stored);
       if (
         input.expectedAccessToken !== undefined &&
         current.accessToken !== input.expectedAccessToken
@@ -133,9 +123,7 @@ export function createGitHubCredentialManager(options: {
     });
     if (terminalError) throw terminalError;
     if (raw === undefined) return undefined;
-    const parsed = parseStoredCredentials(raw);
-    if (parsed.kind === "invalid") throw new InvalidGitHubCredentialsError();
-    return parsed.kind === "valid" ? parsed.value : undefined;
+    return parseStoredCredentials(raw);
   }
 
   return {
@@ -221,45 +209,35 @@ async function refreshGitHubAccessToken(input: {
   return payload;
 }
 
-function parseStoredCredentials(raw: string): StoredGitHubCredentials {
+function parseStoredCredentials(raw: string): GitHubCredentials {
   let value: unknown;
   try {
     value = JSON.parse(raw);
   } catch {
-    return { kind: "invalid" };
+    throw new InvalidGitHubCredentialsError();
   }
-  if (!value || typeof value !== "object") return { kind: "invalid" };
+  if (!value || typeof value !== "object") {
+    throw new InvalidGitHubCredentialsError();
+  }
   const record = value as Record<string, unknown>;
   if (
     typeof record.accessToken !== "string" ||
     !record.accessToken.trim() ||
     typeof record.login !== "string" ||
-    !record.login.trim()
-  ) {
-    return { kind: "invalid" };
-  }
-  const hasRefreshMetadata =
-    "refreshToken" in record ||
-    "accessTokenExpiresAt" in record ||
-    "refreshTokenExpiresAt" in record;
-  if (!hasRefreshMetadata) return { kind: "legacy" };
-  if (
+    !record.login.trim() ||
     typeof record.refreshToken !== "string" ||
     !record.refreshToken.trim() ||
     !isNonNegativeFiniteNumber(record.accessTokenExpiresAt) ||
     !isNonNegativeFiniteNumber(record.refreshTokenExpiresAt)
   ) {
-    return { kind: "invalid" };
+    throw new InvalidGitHubCredentialsError();
   }
   return {
-    kind: "valid",
-    value: {
-      accessToken: record.accessToken,
-      refreshToken: record.refreshToken,
-      accessTokenExpiresAt: record.accessTokenExpiresAt,
-      refreshTokenExpiresAt: record.refreshTokenExpiresAt,
-      login: record.login,
-    },
+    accessToken: record.accessToken,
+    refreshToken: record.refreshToken,
+    accessTokenExpiresAt: record.accessTokenExpiresAt,
+    refreshTokenExpiresAt: record.refreshTokenExpiresAt,
+    login: record.login,
   };
 }
 

@@ -150,13 +150,15 @@ test("the ten-minute boundary refreshes and rotates the complete credential", as
   );
 });
 
-test("legacy credentials are retired once without a refresh request", async () => {
-  const secrets = secretsFixture({ accessToken: "legacy-access", login: "fixture-account" });
+test("credentials missing refresh metadata are rejected as invalid without a network request", async () => {
+  const initial = { accessToken: "incomplete-access", login: "fixture-account" };
+  const secrets = secretsFixture(initial);
   const { manager, run } = managerWith(secrets, async () => {
     throw new Error("Unexpected network request");
   });
-  assert.deepEqual(await run(() => manager.status()), { connected: false });
-  assert.equal(secrets.raw, undefined);
+  await assert.rejects(() => run(() => manager.read()), InvalidGitHubCredentialsError);
+  await assert.rejects(() => run(() => manager.status()), InvalidGitHubCredentialsError);
+  assert.deepEqual(JSON.parse(secrets.raw!), initial);
 });
 
 test("malformed credentials remain diagnosable and are not silently discarded", async () => {

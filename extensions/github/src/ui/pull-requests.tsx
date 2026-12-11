@@ -1,42 +1,26 @@
+import i18next from "i18next";
 import { createElement, useCallback, useEffect, useMemo, useState } from "react";
+import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { I18nextProvider } from "react-i18next";
 import { GitPullRequest, GitPullRequestClosed, GitPullRequestDraft } from "lucide-react";
+import { cjkSpacingPlugin, FALLBACK_LANGUAGE } from "@spiritagent/i18n";
 import { WorkspaceMarkdownLinkProvider } from "@spiritagent/ui/rendering";
 import type { PullRequestChipStatus } from "@spiritagent/ui/composer";
-import type {
-  SpiritDesktopTabPageApi,
-  SpiritDesktopTabPageContext,
+import {
+  createPageI18n,
+  getSpiritTabBridge,
+  subscribePageContext,
+  type SpiritDesktopTabPageContext,
 } from "@spiritagent/extension-toolkit/desktop-ui";
-import type { GitHubService } from "../service.js";
+import { resources } from "../locales.js";
 import type { GitHubPullRequestUrlRef } from "../pull-request-url.js";
 import { WorkspacePrTab } from "./components/workspace-pr-tab.js";
+import { createGitHubRpcClient } from "./lib/github-rpc-client.js";
 import { GitHubLayoutProvider } from "./lib/layout-prefs.js";
 import { GitHubPageProvider } from "./page-context.js";
-import { bridge, createPageI18n, subscribePageContext } from "./page-runtime.js";
 import "./style.css";
-
-function client(page: SpiritDesktopTabPageApi): GitHubService {
-  const call = (name: string) => (params?: unknown) => page.request(name, params);
-  return Object.fromEntries(
-    [
-      "getGitHubAuthStatus",
-      "getGitHubPullRequestForCurrentBranch",
-      "getGitHubPullRequestDetail",
-      "getGitHubPullRequestConversation",
-      "getGitHubPullRequestFiles",
-      "getGitHubPullRequestCommits",
-      "getGitHubPullRequestChecks",
-      "mergeGitHubPullRequest",
-      "markGitHubPullRequestReady",
-      "listGitHubPullRequests",
-      "getGitHubPullRequestTabCounts",
-      "listGitHubAutomationRepositories",
-      "searchGitHubAutomationRepositories",
-    ].map((name) => [name, call(name)]),
-  ) as unknown as GitHubService;
-}
 
 function statusIcon(status?: PullRequestChipStatus) {
   const Icon =
@@ -56,15 +40,17 @@ function statusIcon(status?: PullRequestChipStatus) {
 }
 
 async function start() {
-  const page = bridge.tab;
+  const { tab: page } = getSpiritTabBridge();
   const initial = await page.ready();
   const initialLayout = (await page.request("getLayout")) as Record<string, unknown>;
-  const i18n = await createPageI18n(initial.locale);
-  const api = client(page);
-  const getCurrentBranch = () =>
-    page.request("getGitHubPullRequestForCurrentBranch") as ReturnType<
-      GitHubService["getGitHubPullRequestForCurrentBranch"]
-    >;
+  const i18n = await createPageI18n({
+    instance: i18next.createInstance(),
+    resources,
+    locale: initial.locale,
+    fallbackLocale: FALLBACK_LANGUAGE,
+    plugins: [cjkSpacingPlugin],
+  });
+  const api = createGitHubRpcClient(page);
   function App() {
     const [context, setContext] = useState<SpiritDesktopTabPageContext>(initial);
     const [error, setError] = useState<string>();
@@ -101,7 +87,7 @@ async function start() {
       },
       [external, reportError],
     );
-    useEffect(() => subscribePageContext(page, i18n, setContext), []);
+    useEffect(() => subscribePageContext(page, i18n, setContext, { flush: flushSync }), []);
     useEffect(() => page.mounted(), []);
     useEffect(() => {
       const handleLink = (event: MouseEvent) => {
@@ -137,7 +123,6 @@ async function start() {
                 <WorkspacePrTab
                   key={`${context.workspaceRoot}:${context.authorizationConfigured}`}
                   {...api}
-                  getGitHubPullRequestForCurrentBranch={getCurrentBranch}
                   gitSnapshot={context.workspace}
                   isActive={context.visible}
                   prTabEnabled
