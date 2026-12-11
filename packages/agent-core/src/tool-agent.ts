@@ -1,6 +1,7 @@
 import { allocateUniqueToolJsPath } from "@spiritagent/code-mode";
 
 import { DEFAULT_CODE_MODE_RESERVED_ROOT_KEYS } from "./code-mode.js";
+import { isJsonObject } from "./json-guards.js";
 import { product } from "@spiritagent/product";
 import {
   cloneLlmProviderState,
@@ -228,8 +229,6 @@ export interface ToolAgentPlanMetadata {
   path: string;
   exists: boolean;
   agentMode?: AgentMode;
-  /** @deprecated Use agentMode. Still accepted from older hosts. */
-  planMode?: boolean;
 }
 
 export interface ToolAgentExtensionSystemPrompt {
@@ -1325,9 +1324,7 @@ export function findSpiritSystemMessageContent(messages: JsonValue[]): string | 
   return undefined;
 }
 
-export function isJsonObject(value: JsonValue | undefined): value is JsonObject {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
+export { isJsonObject } from "./json-guards.js";
 
 export function cloneJsonValue(value: JsonValue): JsonValue {
   if (Array.isArray(value)) {

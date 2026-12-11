@@ -9,6 +9,7 @@ import {
   ModelKnowledgeLoadError,
   stripModelIdAggregatorPrefix,
 } from "./loader.js";
+import { lookupModelKnowledge } from "./records.js";
 
 test("stripModelIdAggregatorPrefix strips single-token route prefixes only", () => {
   assert.equal(stripModelIdAggregatorPrefix("openai/gpt-5.5"), "gpt-5.5");
@@ -52,7 +53,7 @@ test("family match and defaults must be declared together", () => {
   );
 });
 
-test("loadModelKnowledgeRecords fails fast on malformed data and invalid regexes", () => {
+test("loadModelKnowledgeRecords fails fast on malformed data, invalid regexes, and schema violations", () => {
   assert.throws(() => loadModelKnowledgeRecords(null), ModelKnowledgeLoadError);
   assert.throws(() => loadModelKnowledgeRecords({}), /"models" array/);
   assert.throws(() => loadModelKnowledgeRecords({ models: [[]] }), /must be an object/);
@@ -68,32 +69,133 @@ test("loadModelKnowledgeRecords fails fast on malformed data and invalid regexes
     () => loadModelKnowledgeRecords({ models: [{ match: "([", declare: {} }] }, "kb.json"),
     /kb\.json models\[0\].*invalid "match" regex/,
   );
+  assert.throws(
+    () => loadModelKnowledgeRecords({ models: [{ match: "x", declare: { unknownKey: true } }] }),
+    /unknown key "unknownKey"/,
+  );
+  assert.throws(
+    () =>
+      loadModelKnowledgeRecords({
+        models: [{ match: "x", declare: { supportedEfforts: ["bogus"] } }],
+      }),
+    /valid effort token/,
+  );
+  assert.throws(
+    () =>
+      loadModelKnowledgeRecords({
+        models: [{ match: "x", declare: { thinkingCapabilities: { supported: "yes" } } }],
+      }),
+    /supported must be a boolean/,
+  );
+  assert.throws(
+    () =>
+      loadModelKnowledgeRecords({
+        models: [
+          {
+            match: "x",
+            declare: {
+              thinkingSwitch: {
+                on: {
+                  body: {
+                    thinking: { type: "enabled", budgetTokens: 1000, budget_tokens: 2000 },
+                  },
+                },
+              },
+            },
+          },
+        ],
+      }),
+    /conflicting "budgetTokens" and "budget_tokens"/,
+  );
+});
+
+test("loadModelKnowledgeRecords normalizes body budget_tokens into canonical camelCase thinking at load time", () => {
+  const records = loadModelKnowledgeRecords({
+    models: [
+      {
+        match: "demo-budget",
+        declare: {
+          supportsThinkingSwitch: true,
+          thinkingSwitch: {
+            defaultState: "off",
+            on: {
+              body: { thinking: { type: "enabled", budget_tokens: 8192 } },
+            },
+            off: "omit",
+          },
+        },
+      },
+    ],
+  });
+
+  const resolved = lookupModelKnowledgeRecord(records, "demo-budget-v1");
+  assert.deepEqual(resolved?.thinkingSwitch?.on?.thinking, {
+    type: "enabled",
+    budgetTokens: 8192,
+  });
+
+  const bundled = lookupModelKnowledge("claude-sonnet-4-5");
+  assert.deepEqual(bundled?.thinkingSwitch?.on?.thinking, {
+    type: "enabled",
+    budgetTokens: 12000,
+  });
 });
 
 test("lookupModelKnowledgeRecord matches anchored at the start of the normalized id", () => {
   const records = loadModelKnowledgeRecords({
-    models: [{ match: "claude-opus", declare: { tag: "opus" } }],
+    models: [{ match: "alpha-pro", declare: { displayName: "Alpha Pro" } }],
   });
-  assert.deepEqual(lookupModelKnowledgeRecord(records, "anthropic/claude-opus-5.5"), {
-    tag: "opus",
+  assert.deepEqual(lookupModelKnowledgeRecord(records, "route/alpha-pro-5.5"), {
+    displayName: "Alpha Pro",
   });
-  assert.deepEqual(lookupModelKnowledgeRecord(records, "Claude-Opus-5.5"), { tag: "opus" });
-  assert.equal(lookupModelKnowledgeRecord(records, "openrouter/claude-sonnet"), undefined);
+  assert.deepEqual(lookupModelKnowledgeRecord(records, "Alpha-Pro-5.5"), {
+    displayName: "Alpha Pro",
+  });
+  assert.equal(lookupModelKnowledgeRecord(records, "route/alpha-mini"), undefined);
 
   const suffixPattern = loadModelKnowledgeRecords({
-    models: [{ match: "opus", declare: { tag: "suffix" } }],
+    models: [{ match: "pro", declare: { displayName: "Suffix" } }],
   });
-  assert.equal(lookupModelKnowledgeRecord(suffixPattern, "anthropic/claude-opus-5.5"), undefined);
+  assert.equal(lookupModelKnowledgeRecord(suffixPattern, "route/alpha-pro-5.5"), undefined);
 });
 
 test("lookupModelKnowledgeRecord applies record order priority, first match wins", () => {
   const records = loadModelKnowledgeRecords({
     models: [
-      { match: "claude-opus-5-5", declare: { tag: "specific" } },
-      { match: "claude-opus", declare: { tag: "broad" } },
+      { match: "alpha-pro-5-5", declare: { displayName: "Specific" } },
+      { match: "alpha-pro", declare: { displayName: "Broad" } },
     ],
   });
-  assert.deepEqual(lookupModelKnowledgeRecord(records, "claude-opus-5-5-v1"), { tag: "specific" });
-  assert.deepEqual(lookupModelKnowledgeRecord(records, "claude-opus-4-8"), { tag: "broad" });
-  assert.equal(lookupModelKnowledgeRecord(records, "gpt-5.5"), undefined);
+  assert.deepEqual(lookupModelKnowledgeRecord(records, "alpha-pro-5-5-v1"), {
+    displayName: "Specific",
+  });
+  assert.deepEqual(lookupModelKnowledgeRecord(records, "alpha-pro-4-8"), {
+    displayName: "Broad",
+  });
+  assert.equal(lookupModelKnowledgeRecord(records, "beta-1"), undefined);
+});
+
+test("loadModelKnowledgeRecords rejects unknown keys inside thinking config objects", () => {
+  assert.throws(
+    () =>
+      loadModelKnowledgeRecords({
+        models: [
+          {
+            match: "demo-typo",
+            declare: {
+              thinkingSwitch: {
+                defaultState: "off",
+                on: {
+                  body: {
+                    thinking: { type: "enabled", budgetToken: 4096 },
+                  },
+                },
+                off: "omit",
+              },
+            },
+          },
+        ],
+      }),
+    ModelKnowledgeLoadError,
+  );
 });

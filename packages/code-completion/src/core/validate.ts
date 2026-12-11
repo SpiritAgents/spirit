@@ -1,4 +1,4 @@
-import type { JsonObject, JsonValue } from "@spiritagent/agent-core";
+import type { JsonObject, JsonValue } from "@spiritagent/provider";
 
 import type { CodeCompletionOperation, CodeCompletionResult } from "./types.js";
 

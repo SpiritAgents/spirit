@@ -2,7 +2,7 @@ import type * as acp from "@agentclientprotocol/sdk";
 import { product } from "@spiritagent/product";
 import type * as schema from "@agentclientprotocol/sdk";
 import { RequestError } from "@agentclientprotocol/sdk";
-import type { JsonValue, LlmActiveSkill, RuntimeEvent } from "@spiritagent/agent-core";
+import type { JsonValue, ToolAgentActiveSkill, RuntimeEvent } from "@spiritagent/agent-core";
 import { llmMessageTextContent } from "@spiritagent/agent-core";
 import type { AuthState } from "./auth/auth-state.js";
 import { buildAuthMethods } from "./auth/build-auth-methods.js";
@@ -293,7 +293,7 @@ export class SpiritAcpAgent implements acp.Agent {
 
     // Detect slash command and activate skill via Daemon if matched
     const parsed = parseSlashCommand(userInput);
-    let activeSkillsForTurn: LlmActiveSkill[] = [];
+    let activeSkillsForTurn: ToolAgentActiveSkill[] = [];
     if (parsed) {
       const entry = session.enabledSkillCatalog.find((s) => s.name === parsed.skillName);
       if (entry) {
@@ -391,7 +391,7 @@ export class SpiritAcpAgent implements acp.Agent {
 
   private advertiseCommandsDeferred(
     sessionId: string,
-    enabledSkillCatalog: import("@spiritagent/agent-core").LlmEnabledSkillCatalogEntry[],
+    enabledSkillCatalog: import("@spiritagent/agent-core").ToolAgentEnabledSkillCatalogEntry[],
   ): void {
     const commands = buildAvailableCommands(enabledSkillCatalog);
     if (commands.length === 0) {

@@ -6,6 +6,7 @@ import {
   RESOURCE_MIME_TYPE,
 } from "@modelcontextprotocol/ext-apps/app-bridge";
 
+import { isRecord } from "../json-guards.js";
 import type { JsonValue } from "../ports.js";
 import { McpConfigError } from "./errors.js";
 
@@ -247,8 +248,4 @@ function readStringArray(value: unknown): string[] | undefined {
     .filter((entry): entry is string => typeof entry === "string" && entry.trim().length > 0)
     .map((entry) => entry.trim());
   return strings.length > 0 ? strings : undefined;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

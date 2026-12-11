@@ -21,7 +21,7 @@ interface ShellToolRequest {
 }
 
 class StreamingShellExecutor implements ToolExecutor<ShellToolRequest> {
-  toolDefinitionsJson(): JsonValue {
+  toolDefinitionsJson(): readonly import("../ports.js").ToolDefinition[] {
     return [];
   }
 
@@ -140,24 +140,35 @@ test("startBackgroundToolExecutionAsync emits tool-execution-output-chunk for sh
     emitEvent: (event: RuntimeEvent<ShellToolRequest>) => {
       events.push(event);
     },
-    persistToolExecutionResult: () => {},
+    recordContextMessage: () => {},
     startToolAgentRoundAsync: () => {},
     startStreamingRound: async () => {},
     queuePendingToolCallContinuation: () => {},
     processToolCallsAsync: async () => {},
+    readOutstandingToolTurnFlags: () => ({
+      hasPendingApproval: false,
+      hasPendingContinuation: false,
+      hasPendingQuestions: false,
+      deferredBgCount: 0,
+    }),
+    advanceTurnToolState: () => {},
+    resolveTurnToolState: (_turn: RuntimeTurnContext<ShellToolRequest>, fallback: TestState) =>
+      fallback,
+    completeTurn: () => {},
+    consumeCodeModeFinishTaskResult: () => undefined,
+    takeCodeModeNestedAgentsNotifications: () => undefined,
   } as unknown as BackgroundToolsRuntime<unknown, TestState, ShellToolRequest>;
 
-  startBackgroundToolExecutionAsync(
-    runtime,
-    "run shell",
-    { messages: [] },
+  startBackgroundToolExecutionAsync(runtime, {
+    pendingUserInput: "run shell",
+    state: { messages: [] },
     request,
-    "call_shell_1",
-    "shell",
-    '{"command":"echo hello"}',
-    [],
+    toolCallId: "call_shell_1",
+    toolName: "shell",
+    argumentsJson: '{"command":"echo hello"}',
+    remainingCalls: [],
     turn,
-  );
+  });
 
   await new Promise((resolve) => {
     setTimeout(resolve, 0);

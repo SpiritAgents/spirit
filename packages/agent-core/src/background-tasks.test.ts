@@ -7,7 +7,7 @@ import {
   parseDelayRequest,
   type BackgroundTaskRecord,
 } from "./background-tasks.js";
-import { buildBuiltinHostToolDefinitions, readHostFunctionToolName } from "./host-tools.js";
+import { buildBuiltinHostToolDefinitions } from "./host-tools.js";
 
 const environment = { shellDisplayName: "Shell", commandParameterDescription: "Command." };
 
@@ -18,18 +18,18 @@ describe("background task contracts", () => {
       backgroundTasksEnabled: true,
       subagentEnabled: false,
     });
-    expect(definitions.map(readHostFunctionToolName)).not.toContain("subagent");
+    expect(definitions.map((definition) => definition.name)).not.toContain("subagent");
   });
 
   it("only exposes background controls when the host supports them", () => {
     const disabled = buildBuiltinHostToolDefinitions(environment);
-    expect(disabled.map(readHostFunctionToolName)).not.toContain("delay");
+    expect(disabled.map((definition) => definition.name)).not.toContain("delay");
     const enabled = buildBuiltinHostToolDefinitions({
       ...environment,
       backgroundTasksEnabled: true,
     });
-    expect(enabled.map(readHostFunctionToolName)).toContain("delay");
-    expect(enabled.map(readHostFunctionToolName)).toContain("stop_task");
+    expect(enabled.map((definition) => definition.name)).toContain("delay");
+    expect(enabled.map((definition) => definition.name)).toContain("stop_task");
   });
 
   it("validates background options without clamping", () => {

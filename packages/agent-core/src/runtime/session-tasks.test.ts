@@ -60,7 +60,7 @@ import {
   extractScriptedAssistantText,
   type ScriptedState,
   type ScriptedToolRequest,
-} from "../smoke/cases/runtime/parity/harness.js";
+} from "../test-support/scripted-runtime-harness.js";
 import { SessionTaskManager, waitForTaskDelay } from "./session-tasks.js";
 
 function fixture() {

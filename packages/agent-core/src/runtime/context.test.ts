@@ -50,6 +50,7 @@ test("prepareSubmittedUserTurn throws SubmitPromptHookDeniedError when hook deni
     pendingUserTurnStore: undefined as string | undefined,
     takePendingImages: () => [] as string[],
     takePendingMcpResources: () => [],
+    takePendingMcpAppModelContexts: () => [],
     recordContextMessage: () => {},
   };
 
@@ -73,6 +74,7 @@ test("prepareSubmittedUserTurn carries audio and PDF attachments as typed conten
     pendingUserTurnStore: undefined,
     takePendingImages: () => [],
     takePendingMcpResources: () => [],
+    takePendingMcpAppModelContexts: () => [],
     recordContextMessage: () => {
       throw new Error("binary assets must not become text context");
     },

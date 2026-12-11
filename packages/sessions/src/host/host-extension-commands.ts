@@ -34,7 +34,7 @@ import type {
   UpdateExtensionSettingsRequest,
 } from "../types.js";
 import type { HostExtensionEvent } from "@spiritagent/extensions";
-import type { LlmActiveSkill } from "@spiritagent/agent-core";
+import type { ToolAgentActiveSkill } from "@spiritagent/agent-core";
 import type { DesktopConfigFile, DesktopWorkspaceBinding, HostMetadataSummary } from "./storage.js";
 import type { DesktopGitSnapshot } from "../types.js";
 
@@ -118,7 +118,7 @@ export interface HostExtensionCommandContext {
     text: string,
     options?: {
       displayText?: string;
-      turnSkills?: LlmActiveSkill[];
+      turnSkills?: ToolAgentActiveSkill[];
     },
   ): Promise<DesktopSnapshot>;
   setLastRuntimeError(error: string): void;

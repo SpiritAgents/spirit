@@ -19,20 +19,26 @@ import {
 import {
   deleteAllProviderInstanceCredentialsLocked,
   deleteProviderCredentialSlotLocked,
+  resolveProviderCredentialChannel,
   resolveProviderCredentialSlot,
   setProviderCredentialSlotLocked,
+  updateProviderCredentialSlotLocked,
 } from "@spiritagent/config/provider-credentials";
 import { withSpiritConfigWriteLock } from "@spiritagent/config/write-lock";
 import type { HostExtensionProviderContribution } from "@spiritagent/extensions";
 import {
+  applyConnectFormDefaults,
   isConnectFormFieldVisible,
+  seedConnectFormVisibleValues,
   validateProviderConfigAgainstSchema,
+  validateRequiredProviderConfigField,
   type AuthorizationStep,
   type JsonObject,
   type ProviderAuthorizationContext,
 } from "@spiritagent/provider";
 
-import { ProviderInstanceUnavailableError, ProviderLoopbackUnavailableError } from "./errors.js";
+import { findProviderContribution, resolveProviderContribution } from "./contribution.js";
+import { ProviderLoopbackUnavailableError } from "./errors.js";
 import { assertSafeInstanceId, type ProviderModelArchiveRecord } from "./profile-archive.js";
 import type { ProviderHostRegistry } from "./registry.js";
 
@@ -115,37 +121,33 @@ async function updateExtensionSpiritConfigLocked<T>(
   });
 }
 
-function applyConnectFormDefaults(
-  contribution: HostExtensionProviderContribution,
-  inputConfig: JsonObject,
-): JsonObject {
-  const config: JsonObject = structuredClone(inputConfig);
-  const declaredConfigKeys = new Set(
-    contribution.connectForm.fields
-      .filter((field) => field.target === "config")
-      .map((field) => field.key),
-  );
-  const visibleValues: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(config)) {
-    if (!declaredConfigKeys.has(key) && value !== undefined) {
-      visibleValues[key] = value;
-    }
-  }
+type CredentialResolutionTarget =
+  | { readonly kind: "existing-instance"; readonly instanceId: string }
+  | { readonly kind: "new-instance" };
 
-  for (const field of contribution.connectForm.fields) {
-    if (!isConnectFormFieldVisible(field, visibleValues)) {
-      continue;
-    }
-    if (field.target === "config") {
-      if (config[field.key] === undefined && field.default !== undefined) {
-        config[field.key] = field.default;
-      }
-      if (config[field.key] !== undefined) {
-        visibleValues[field.key] = config[field.key];
-      }
-    }
+function resolveSubmittedCredential(
+  target: CredentialResolutionTarget,
+  slot: string,
+  providedValue: string | undefined,
+  channel: ProviderCredentialChannel | undefined,
+  registry: ProviderHostRegistry,
+): string | undefined {
+  const provided = providedValue?.trim();
+  if (provided) {
+    return provided;
   }
-  return config;
+  const resolveOptions = {
+    ...(registry.envOverride !== undefined ? { env: registry.envOverride } : {}),
+    ...(registry.keyringStoreOverride !== undefined
+      ? { store: registry.keyringStoreOverride }
+      : {}),
+  };
+  if (target.kind === "existing-instance") {
+    return resolveProviderCredentialSlot(target.instanceId, slot, channel, resolveOptions);
+  }
+  // New instances have no internal keyring entry yet; resolve only explicit channel sources
+  // (`value` -> `env` -> external `keyring`) without probing any synthetic keyring account.
+  return resolveProviderCredentialChannel(channel, resolveOptions);
 }
 
 function validateConnectFormSubmission(
@@ -153,17 +155,11 @@ function validateConnectFormSubmission(
   config: JsonObject,
   credentials: Readonly<Record<string, string | undefined>>,
   credentialChannels: Readonly<Record<string, ProviderCredentialChannel>> | undefined,
-  existingInstanceId: string | undefined,
+  credentialTarget: CredentialResolutionTarget,
   registry: ProviderHostRegistry,
 ): string[] {
   const errors: string[] = [];
-  const declaredFieldKeys = new Set(contribution.connectForm.fields.map((field) => field.key));
-  const visibleValues: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(config)) {
-    if (!declaredFieldKeys.has(key) && value !== undefined) {
-      visibleValues[key] = value;
-    }
-  }
+  const visibleValues = seedConnectFormVisibleValues(contribution.connectForm.fields, config);
 
   for (const field of contribution.connectForm.fields) {
     if (!isConnectFormFieldVisible(field, visibleValues)) {
@@ -181,32 +177,18 @@ function validateConnectFormSubmission(
       continue;
     }
     if (field.target === "config") {
-      const val = config[field.key];
-      const missing =
-        val === undefined || val === null || (typeof val === "string" && val.trim().length === 0);
-      if (missing) {
-        errors.push(`Missing required field "${field.key}".`);
+      const missingError = validateRequiredProviderConfigField(field.key, config[field.key]);
+      if (missingError !== undefined) {
+        errors.push(missingError);
       }
     } else {
-      const provided = credentials[field.key]?.trim();
-      const channel = credentialChannels?.[field.key];
-      const resolved =
-        provided ||
-        (existingInstanceId
-          ? resolveProviderCredentialSlot(existingInstanceId, field.key, channel, {
-              ...(registry.envOverride !== undefined ? { env: registry.envOverride } : {}),
-              ...(registry.keyringStoreOverride !== undefined
-                ? { store: registry.keyringStoreOverride }
-                : {}),
-            })
-          : channel
-            ? resolveProviderCredentialSlot("__pending__", field.key, channel, {
-                ...(registry.envOverride !== undefined ? { env: registry.envOverride } : {}),
-                ...(registry.keyringStoreOverride !== undefined
-                  ? { store: registry.keyringStoreOverride }
-                  : {}),
-              })
-            : undefined);
+      const resolved = resolveSubmittedCredential(
+        credentialTarget,
+        field.key,
+        credentials[field.key],
+        credentialChannels?.[field.key],
+        registry,
+      );
       if (!resolved) {
         errors.push(`Missing required credential "${field.key}".`);
       }
@@ -270,31 +252,11 @@ export async function connectProviderInstance(
   registry: ProviderHostRegistry,
   request: ConnectProviderInstanceRequest,
 ): Promise<ConnectProviderInstanceResult> {
-  const ext = await registry.extensionManager.get(request.extensionId);
-  if (!ext) {
-    throw new ProviderInstanceUnavailableError(
-      request.instanceId ?? request.providerId,
-      "extension-missing",
-      `Extension "${request.extensionId}" is not installed.`,
-    );
-  }
-  if (!ext.enabled) {
-    throw new ProviderInstanceUnavailableError(
-      request.instanceId ?? request.providerId,
-      "extension-disabled",
-      `Extension "${request.extensionId}" is disabled.`,
-    );
-  }
-  const contribution = ext.manifest.contributes?.providers?.find(
-    (candidate) => candidate.id === request.providerId,
-  );
-  if (!contribution) {
-    throw new ProviderInstanceUnavailableError(
-      request.instanceId ?? request.providerId,
-      "contribution-missing",
-      `Extension "${request.extensionId}" does not contribute provider "${request.providerId}".`,
-    );
-  }
+  const { contribution } = await resolveProviderContribution(registry.extensionManager, {
+    extensionId: request.extensionId,
+    providerId: request.providerId,
+    ...(request.instanceId !== undefined ? { instanceId: request.instanceId } : {}),
+  });
 
   if (request.instanceId !== undefined) {
     assertSafeInstanceId(request.instanceId);
@@ -305,7 +267,6 @@ export async function connectProviderInstance(
     request.instanceId !== undefined
       ? preConfig.providers.find((existing) => existing.id === request.instanceId)
       : undefined;
-  const isNewInstance = existingEntry === undefined;
   const instanceId =
     request.instanceId ??
     allocateInstanceId(
@@ -324,20 +285,24 @@ export async function connectProviderInstance(
     ...Object.keys(request.credentialChannels ?? {}),
   ]);
 
-  const normalizedConfig = applyConnectFormDefaults(contribution, request.config ?? {});
+  const normalizedConfig = applyConnectFormDefaults(contribution.connectForm, request.config ?? {});
+  const credentialTarget: CredentialResolutionTarget =
+    existingEntry !== undefined
+      ? { kind: "existing-instance", instanceId: existingEntry.id }
+      : { kind: "new-instance" };
   const formErrors = validateConnectFormSubmission(
     contribution,
     normalizedConfig,
     plaintextCredentials,
     effectiveCredentialChannels,
-    existingEntry?.id,
+    credentialTarget,
     registry,
   );
   const schemaErrors = validateProviderConfigAgainstSchema(
     contribution.configSchema,
     normalizedConfig,
   );
-  const allErrors = [...formErrors, ...schemaErrors];
+  const allErrors = [...new Set([...formErrors, ...schemaErrors])];
   if (allErrors.length > 0) {
     throw new Error(`Invalid provider connection settings: ${allErrors.join(" ")}`);
   }
@@ -398,17 +363,7 @@ export async function connectProviderInstance(
 
   const lockOptions =
     registry.keyringStoreOverride !== undefined ? { store: registry.keyringStoreOverride } : {};
-  const writtenSlots: string[] = [];
-  for (const [slot, trimmed] of trimmedPlaintextSlots) {
-    await setProviderCredentialSlotLocked(
-      registry.spiritDataDir,
-      instanceId,
-      slot,
-      trimmed,
-      lockOptions,
-    );
-    writtenSlots.push(slot);
-  }
+  const writtenSlots: Array<{ slot: string; previousValue: string | undefined }> = [];
 
   const candidateConfig: ExtensionSpiritConfigFile = {
     ...preConfig,
@@ -422,6 +377,21 @@ export async function connectProviderInstance(
   let persistedConfig: ExtensionSpiritConfigFile;
   let persistedEntry: ProviderInstanceConfigEntry;
   try {
+    for (const [slot, trimmed] of trimmedPlaintextSlots) {
+      let previousValue: string | undefined;
+      await updateProviderCredentialSlotLocked(
+        registry.spiritDataDir,
+        instanceId,
+        slot,
+        (current) => {
+          previousValue = current;
+          return trimmed;
+        },
+        lockOptions,
+      );
+      writtenSlots.push({ slot, previousValue });
+    }
+
     if (request.primeCatalog && contribution.models.catalog) {
       archive = await registry.refreshCatalog(candidateConfig, instanceId, {
         force: true,
@@ -470,13 +440,27 @@ export async function connectProviderInstance(
     persistedEntry = updated.result;
   } catch (error) {
     await registry.disposeInstance(instanceId);
-    if (isNewInstance && writtenSlots.length > 0) {
-      await deleteAllProviderInstanceCredentialsLocked(
-        registry.spiritDataDir,
-        instanceId,
-        writtenSlots,
-        lockOptions,
-      );
+    for (const { slot, previousValue } of [...writtenSlots].reverse()) {
+      try {
+        if (previousValue === undefined) {
+          await deleteProviderCredentialSlotLocked(
+            registry.spiritDataDir,
+            instanceId,
+            slot,
+            lockOptions,
+          );
+        } else {
+          await updateProviderCredentialSlotLocked(
+            registry.spiritDataDir,
+            instanceId,
+            slot,
+            () => previousValue,
+            lockOptions,
+          );
+        }
+      } catch {
+        // Best-effort rollback of remaining slots so the original connect error is surfaced.
+      }
     }
     throw error;
   }
@@ -534,9 +518,7 @@ export async function updateProviderInstance(
   }
 
   const ext = await registry.extensionManager.get(existingBefore.extensionId);
-  const contribution = ext?.manifest.contributes?.providers?.find(
-    (candidate) => candidate.id === existingBefore.provider,
-  );
+  const contribution = findProviderContribution(ext, existingBefore.provider);
 
   if (contribution) {
     if (request.config !== undefined) {
@@ -742,9 +724,7 @@ export async function disconnectProviderInstance(
   await registry.disposeInstance(request.instanceId);
 
   const ext = await registry.extensionManager.get(result.removed.extensionId);
-  const contribution = ext?.manifest.contributes?.providers?.find(
-    (candidate) => candidate.id === result.removed.provider,
-  );
+  const contribution = findProviderContribution(ext, result.removed.provider);
   const slotSet = new Set<string>();
   for (const slot of contribution?.credentialSlots ?? []) {
     slotSet.add(slot.key);
@@ -855,31 +835,11 @@ export class ProviderAuthorizationOrchestrator {
     this.evictExpiredSessions();
     const safeInstanceId = assertSafeInstanceId(request.instanceId);
 
-    const ext = await this.registry.extensionManager.get(request.extensionId);
-    if (!ext) {
-      throw new ProviderInstanceUnavailableError(
-        safeInstanceId,
-        "extension-missing",
-        `Extension "${request.extensionId}" is not installed.`,
-      );
-    }
-    if (!ext.enabled) {
-      throw new ProviderInstanceUnavailableError(
-        safeInstanceId,
-        "extension-disabled",
-        `Extension "${request.extensionId}" is disabled.`,
-      );
-    }
-    const contribution = ext.manifest.contributes?.providers?.find(
-      (candidate) => candidate.id === request.providerId,
-    );
-    if (!contribution) {
-      throw new ProviderInstanceUnavailableError(
-        safeInstanceId,
-        "contribution-missing",
-        `Extension "${request.extensionId}" does not contribute provider "${request.providerId}".`,
-      );
-    }
+    const { contribution } = await resolveProviderContribution(this.registry.extensionManager, {
+      extensionId: request.extensionId,
+      providerId: request.providerId,
+      instanceId: safeInstanceId,
+    });
 
     const activated = await this.registry.extensionManager.activateProvider({
       extensionId: request.extensionId,

@@ -1,3 +1,4 @@
+import { isJsonObject } from "./json-guards.js";
 import {
   cloneLlmMessageContent,
   cloneLlmProviderState,
@@ -9,8 +10,6 @@ import {
   type LlmProviderToolContentPart,
 } from "./ports.js";
 import {
-  appendToolResultMessage,
-  appendUserMessage,
   buildAttributionSystemMessage,
   buildBasicInfoSystemMessage,
   buildDreamsSystemMessage,
@@ -19,18 +18,13 @@ import {
   buildToolAgentSystemMessage,
   cloneJsonValue,
   continueToolAgentState,
-  extractLastAssistantText,
   findLastMatchingIndex,
   findSpiritSystemMessageContent,
   hasAttributionSystemMessage,
   hasBasicInfoSystemMessage,
   hasDreamsSystemMessage,
   hasLoopModeSystemMessage,
-  isJsonObject,
   startToolAgentState,
-  truncateHistoryForCompaction,
-  truncateToolAgentStateForContextRetry,
-  type ToolAgentActiveSkill,
   type ToolAgentAttributionFlags,
   type ToolAgentBasicInfo,
   type ToolAgentEnabledRule,
@@ -42,30 +36,30 @@ import {
 import type { ToolAgentMcpToolCatalogSnapshot } from "./mcp/types.js";
 import { userMessageContentMatchesInput } from "./runtime/user-turn-timestamp.js";
 
-export {
-  buildAgentModeSystemMessage,
-  buildAttributionSystemMessage,
-  buildBasicInfoSystemMessage,
-  buildDreamsSystemMessage,
-  buildLoopModeSystemMessage,
-  buildExtensionsSystemMessage,
-  mergeEnabledExtensionSystemPrompts,
-  buildRulesSystemMessage,
-  buildSkillsCatalogSystemMessage,
-  buildMcpCatalogSystemMessage,
-  buildSpiritCoreHostPrompt,
-  buildToolAgentHostPrompt,
-} from "./tool-agent.js";
+export interface ToolAgentHistoryStateOptions {
+  history: LlmMessage[];
+  model: string;
+  enabledRules?: ToolAgentEnabledRule[];
+  enabledSkillCatalog?: ToolAgentEnabledSkillCatalogEntry[];
+  planMetadata?: ToolAgentPlanMetadata;
+  extensionSystemPrompts?: ToolAgentExtensionSystemPrompt[];
+  dreamsContextText?: string;
+  basicInfo?: ToolAgentBasicInfo;
+  hostUiPromptSection?: string;
+  loopEnabled?: boolean;
+  mcpToolCatalog?: ToolAgentMcpToolCatalogSnapshot;
+  attribution?: ToolAgentAttributionFlags;
+  providerDisplayName?: string;
+  webFetchEnabled?: boolean;
+}
 
-export type LlmEnabledRule = ToolAgentEnabledRule;
-export type LlmEnabledSkillCatalogEntry = ToolAgentEnabledSkillCatalogEntry;
-export type LlmActiveSkillResourceEntry = ToolAgentActiveSkill["resources"][number];
-export type LlmActiveSkill = ToolAgentActiveSkill;
-export type LlmPlanMetadata = ToolAgentPlanMetadata;
-export type LlmExtensionSystemPrompt = ToolAgentExtensionSystemPrompt;
-export type LlmToolAgentBasicInfo = ToolAgentBasicInfo;
-export type LlmToolAgentState = ToolAgentState;
-export type LlmAttributionFlags = ToolAgentAttributionFlags;
+export interface StartToolAgentStateOptions extends ToolAgentHistoryStateOptions {
+  userInput: string;
+}
+
+export interface RebuildToolAgentStateAfterCompactionOptions extends StartToolAgentStateOptions {
+  retryState: ToolAgentState;
+}
 
 export function llmMessageToStateMessage(message: LlmMessage): JsonObject {
   const providerStateEntry =
@@ -147,135 +141,46 @@ export function llmHistoryToStateMessages(history: readonly LlmMessage[]): JsonO
   return history.map((message) => llmMessageToStateMessage(message));
 }
 
-export function startLlmToolAgentState(
-  history: LlmMessage[],
-  userInput: string,
-  _assetRoot = process.cwd(),
-  enabledRules: LlmEnabledRule[] = [],
-  enabledSkillCatalog: LlmEnabledSkillCatalogEntry[] = [],
-  model: string,
-  planMetadata?: LlmPlanMetadata,
-  extensionSystemPrompts: LlmExtensionSystemPrompt[] = [],
-  dreamsContextText?: string,
-  basicInfo?: LlmToolAgentBasicInfo,
-  hostUiPromptSection?: string,
-  loopEnabled?: boolean,
-  mcpToolCatalog?: ToolAgentMcpToolCatalogSnapshot,
-  attribution?: LlmAttributionFlags,
-  providerDisplayName?: string,
-  webFetchEnabled?: boolean,
-): LlmToolAgentState {
-  return startToolAgentState(
-    buildLlmToolAgentMessages(
-      history,
-      enabledRules,
-      enabledSkillCatalog,
-      model,
-      planMetadata,
-      extensionSystemPrompts,
-      dreamsContextText,
-      basicInfo,
-      hostUiPromptSection,
-      loopEnabled,
-      mcpToolCatalog,
-      attribution,
-      providerDisplayName,
-      webFetchEnabled,
-    ),
-    userInput,
-  );
+export function startToolAgentStateFromHistory(
+  options: StartToolAgentStateOptions,
+): ToolAgentState {
+  return startToolAgentState(buildHistoryToolAgentMessages(options), options.userInput);
 }
 
-export function continueLlmToolAgentState(
-  history: LlmMessage[],
-  _assetRoot = process.cwd(),
-  enabledRules: LlmEnabledRule[] = [],
-  enabledSkillCatalog: LlmEnabledSkillCatalogEntry[] = [],
-  model: string,
-  planMetadata?: LlmPlanMetadata,
-  extensionSystemPrompts: LlmExtensionSystemPrompt[] = [],
-  dreamsContextText?: string,
-  basicInfo?: LlmToolAgentBasicInfo,
-  hostUiPromptSection?: string,
-  loopEnabled?: boolean,
-  mcpToolCatalog?: ToolAgentMcpToolCatalogSnapshot,
-  attribution?: LlmAttributionFlags,
-  providerDisplayName?: string,
-  webFetchEnabled?: boolean,
-): LlmToolAgentState {
-  return continueToolAgentState(
-    buildLlmToolAgentMessages(
-      history,
-      enabledRules,
-      enabledSkillCatalog,
-      model,
-      planMetadata,
-      extensionSystemPrompts,
-      dreamsContextText,
-      basicInfo,
-      hostUiPromptSection,
-      loopEnabled,
-      mcpToolCatalog,
-      attribution,
-      providerDisplayName,
-      webFetchEnabled,
-    ),
-  );
+export function continueToolAgentStateFromHistory(
+  options: ToolAgentHistoryStateOptions,
+): ToolAgentState {
+  return continueToolAgentState(buildHistoryToolAgentMessages(options));
 }
 
-function buildLlmToolAgentMessages(
-  history: LlmMessage[],
-  enabledRules: LlmEnabledRule[],
-  enabledSkillCatalog: LlmEnabledSkillCatalogEntry[],
-  model: string,
-  planMetadata: LlmPlanMetadata | undefined,
-  extensionSystemPrompts: LlmExtensionSystemPrompt[],
-  dreamsContextText: string | undefined,
-  basicInfo: LlmToolAgentBasicInfo | undefined,
-  hostUiPromptSection: string | undefined,
-  loopEnabled: boolean | undefined,
-  mcpToolCatalog: ToolAgentMcpToolCatalogSnapshot | undefined,
-  attribution: LlmAttributionFlags | undefined,
-  providerDisplayName: string | undefined,
-  webFetchEnabled: boolean | undefined,
-): JsonValue[] {
+function buildHistoryToolAgentMessages(options: ToolAgentHistoryStateOptions): JsonValue[] {
   return buildToolAgentMessages({
-    historyMessages: llmHistoryToStateMessages(history),
-    enabledRules,
-    enabledSkillCatalog,
-    ...(mcpToolCatalog === undefined ? {} : { mcpToolCatalog }),
-    model,
-    ...(providerDisplayName === undefined ? {} : { providerId: providerDisplayName }),
-    ...(planMetadata === undefined ? {} : { planMetadata }),
-    extensionSystemPrompts,
-    ...(dreamsContextText === undefined ? {} : { dreamsContextText }),
-    ...(basicInfo === undefined ? {} : { basicInfo }),
-    ...(hostUiPromptSection === undefined ? {} : { hostUiPromptSection }),
-    ...(loopEnabled === true ? { loopEnabled: true } : {}),
-    ...(attribution === undefined ? {} : { attribution }),
-    ...(webFetchEnabled === undefined ? {} : { webFetchEnabled }),
+    historyMessages: llmHistoryToStateMessages(options.history),
+    enabledRules: options.enabledRules ?? [],
+    enabledSkillCatalog: options.enabledSkillCatalog ?? [],
+    ...(options.mcpToolCatalog === undefined ? {} : { mcpToolCatalog: options.mcpToolCatalog }),
+    model: options.model,
+    ...(options.providerDisplayName === undefined
+      ? {}
+      : { providerId: options.providerDisplayName }),
+    ...(options.planMetadata === undefined ? {} : { planMetadata: options.planMetadata }),
+    extensionSystemPrompts: options.extensionSystemPrompts ?? [],
+    ...(options.dreamsContextText === undefined
+      ? {}
+      : { dreamsContextText: options.dreamsContextText }),
+    ...(options.basicInfo === undefined ? {} : { basicInfo: options.basicInfo }),
+    ...(options.hostUiPromptSection === undefined
+      ? {}
+      : { hostUiPromptSection: options.hostUiPromptSection }),
+    ...(options.loopEnabled === true ? { loopEnabled: true } : {}),
+    ...(options.attribution === undefined ? {} : { attribution: options.attribution }),
+    ...(options.webFetchEnabled === undefined ? {} : { webFetchEnabled: options.webFetchEnabled }),
   });
 }
 
-export function appendLlmToolResultMessage(
-  state: LlmToolAgentState,
-  toolCallId: string,
-  content: string,
-): LlmToolAgentState {
-  return appendToolResultMessage(state, toolCallId, content);
-}
-
-export function appendLlmUserMessage(state: LlmToolAgentState, content: string): LlmToolAgentState {
-  return appendUserMessage(state, content);
-}
-
-export function appendLlmUserLlmMessage(
-  state: LlmToolAgentState,
-  message: LlmMessage,
-  _assetRoot = process.cwd(),
-): LlmToolAgentState {
+export function appendUserLlmMessage(state: ToolAgentState, message: LlmMessage): ToolAgentState {
   if (message.role !== "user") {
-    throw new Error("appendLlmUserLlmMessage only supports user messages.");
+    throw new Error("appendUserLlmMessage only supports user messages.");
   }
 
   return {
@@ -287,64 +192,42 @@ export function appendLlmUserLlmMessage(
   };
 }
 
-export function extractLastLlmAssistantText(state: LlmToolAgentState): string | undefined {
-  return extractLastAssistantText(state);
-}
-
-export function truncateLlmToolAgentStateForContextRetry(state: LlmToolAgentState): {
-  state: LlmToolAgentState;
-  changed: boolean;
-} {
-  return truncateToolAgentStateForContextRetry(state);
-}
-
-export function truncateLlmHistoryForCompaction(history: LlmMessage[]): {
-  history: LlmMessage[];
-  changed: boolean;
-} {
-  return truncateHistoryForCompaction(history);
-}
-
-export function rebuildLlmToolAgentStateAfterCompaction(
-  history: LlmMessage[],
-  userInput: string,
-  retryState: LlmToolAgentState,
-  assetRoot = process.cwd(),
-  enabledRules: LlmEnabledRule[] = [],
-  enabledSkillCatalog: LlmEnabledSkillCatalogEntry[] = [],
-  model: string,
-  planMetadata?: LlmPlanMetadata,
-  extensionSystemPrompts: LlmExtensionSystemPrompt[] = [],
-  dreamsContextText?: string,
-  basicInfo?: LlmToolAgentBasicInfo,
-  hostUiPromptSection?: string,
-  loopEnabled?: boolean,
-  mcpToolCatalog?: ToolAgentMcpToolCatalogSnapshot,
-  attribution?: LlmAttributionFlags,
-  providerDisplayName?: string,
-  webFetchEnabled?: boolean,
-): LlmToolAgentState {
+export function rebuildToolAgentStateAfterCompaction(
+  options: RebuildToolAgentStateAfterCompactionOptions,
+): ToolAgentState {
+  const { retryState, userInput } = options;
   const preservedSpiritSystemMessage = findSpiritSystemMessageContent(retryState.messages);
-  const rebuilt = startLlmToolAgentState(
-    history,
+  const rebuilt = startToolAgentStateFromHistory({
+    history: options.history,
     userInput,
-    assetRoot,
-    preservedSpiritSystemMessage === undefined ? enabledRules : [],
-    preservedSpiritSystemMessage === undefined ? enabledSkillCatalog : [],
-    model,
-    preservedSpiritSystemMessage === undefined ? planMetadata : undefined,
-    preservedSpiritSystemMessage === undefined ? extensionSystemPrompts : [],
-    preservedSpiritSystemMessage === undefined ? dreamsContextText : undefined,
-    basicInfo,
-    hostUiPromptSection,
-    loopEnabled,
-    preservedSpiritSystemMessage === undefined ? mcpToolCatalog : undefined,
-    attribution,
-    providerDisplayName,
-    webFetchEnabled,
-  );
+    model: options.model,
+    enabledRules: preservedSpiritSystemMessage === undefined ? (options.enabledRules ?? []) : [],
+    enabledSkillCatalog:
+      preservedSpiritSystemMessage === undefined ? (options.enabledSkillCatalog ?? []) : [],
+    ...(preservedSpiritSystemMessage === undefined && options.planMetadata !== undefined
+      ? { planMetadata: options.planMetadata }
+      : {}),
+    extensionSystemPrompts:
+      preservedSpiritSystemMessage === undefined ? (options.extensionSystemPrompts ?? []) : [],
+    ...(preservedSpiritSystemMessage === undefined && options.dreamsContextText !== undefined
+      ? { dreamsContextText: options.dreamsContextText }
+      : {}),
+    ...(options.basicInfo !== undefined ? { basicInfo: options.basicInfo } : {}),
+    ...(options.hostUiPromptSection !== undefined
+      ? { hostUiPromptSection: options.hostUiPromptSection }
+      : {}),
+    ...(options.loopEnabled !== undefined ? { loopEnabled: options.loopEnabled } : {}),
+    ...(preservedSpiritSystemMessage === undefined && options.mcpToolCatalog !== undefined
+      ? { mcpToolCatalog: options.mcpToolCatalog }
+      : {}),
+    ...(options.attribution !== undefined ? { attribution: options.attribution } : {}),
+    ...(options.providerDisplayName !== undefined
+      ? { providerDisplayName: options.providerDisplayName }
+      : {}),
+    ...(options.webFetchEnabled !== undefined ? { webFetchEnabled: options.webFetchEnabled } : {}),
+  });
   if (preservedSpiritSystemMessage !== undefined) {
-    const trimmedHostUi = hostUiPromptSection?.trim();
+    const trimmedHostUi = options.hostUiPromptSection?.trim();
     const preservedHostUi =
       trimmedHostUi !== undefined &&
       trimmedHostUi.length > 0 &&
@@ -356,15 +239,15 @@ export function rebuildLlmToolAgentStateAfterCompaction(
     rebuilt.messages[0] = {
       role: "system",
       content: buildToolAgentSystemMessage(
-        model,
-        providerDisplayName,
-        { webFetchEnabled },
-        preservedHostUi ? undefined : hostUiPromptSection,
+        options.model,
+        options.providerDisplayName,
+        { webFetchEnabled: options.webFetchEnabled },
+        preservedHostUi ? undefined : options.hostUiPromptSection,
         preservedSpiritSystemMessage,
-        preservedAttribution ? undefined : buildAttributionSystemMessage(attribution),
-        preservedLoop ? undefined : buildLoopModeSystemMessage(loopEnabled),
-        preservedBasicInfo ? undefined : buildBasicInfoSystemMessage(basicInfo),
-        preservedDreams ? undefined : buildDreamsSystemMessage(dreamsContextText),
+        preservedAttribution ? undefined : buildAttributionSystemMessage(options.attribution),
+        preservedLoop ? undefined : buildLoopModeSystemMessage(options.loopEnabled),
+        preservedBasicInfo ? undefined : buildBasicInfoSystemMessage(options.basicInfo),
+        preservedDreams ? undefined : buildDreamsSystemMessage(options.dreamsContextText),
       ),
     };
   }

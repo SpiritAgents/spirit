@@ -20,7 +20,7 @@ export interface ContextRuntime<Config, State, ToolRequest> {
   pendingUserTurnStore: string | undefined;
   takePendingImages(): string[];
   takePendingMcpResources(): PendingMcpResource[];
-  takePendingMcpAppModelContexts?(): ToolAgentMcpAppContext[];
+  takePendingMcpAppModelContexts(): ToolAgentMcpAppContext[];
   recordContextMessage(role: ContextMessageRole, content: string): void;
 }
 
@@ -93,7 +93,7 @@ export async function prepareSubmittedUserTurn<Config, State, ToolRequest>(
   }
 
   runtime.historyStore = repairMissingToolResultsInHistory(runtime.historyStore);
-  const mcpAppContexts = runtime.takePendingMcpAppModelContexts?.() ?? [];
+  const mcpAppContexts = runtime.takePendingMcpAppModelContexts();
   const contentForLlm = formatUserMessageContentForLlm(
     userInput,
     activeSkillsForTurn,

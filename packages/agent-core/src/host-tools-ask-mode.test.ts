@@ -5,14 +5,11 @@ import {
   ASK_MODE_EXCLUDED_HOST_TOOL_NAMES,
   buildBuiltinHostToolDefinitions,
   filterHostToolDefinitionsForAgentMode,
-  readHostFunctionToolName,
 } from "./host-tools.js";
 import { shouldUseApplyPatchFileTools } from "./apply-patch-eligibility.js";
 
 function toolNames(definitions: ReturnType<typeof buildBuiltinHostToolDefinitions>): string[] {
-  return definitions
-    .map((definition) => readHostFunctionToolName(definition))
-    .filter((name): name is string => Boolean(name));
+  return definitions.map((definition) => definition.name);
 }
 
 test("filterHostToolDefinitionsForAgentMode removes edit tools in Ask mode", () => {

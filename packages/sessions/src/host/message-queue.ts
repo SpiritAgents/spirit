@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 
-import type { PendingWorkspaceFile, LlmActiveSkill } from "@spiritagent/agent-core";
+import type { PendingWorkspaceFile, ToolAgentActiveSkill } from "@spiritagent/agent-core";
 
 import i18n from "../lib/i18n-host.js";
 import type { ConversationMessageSnapshot, DesktopSnapshot } from "../types.js";
@@ -17,7 +17,7 @@ export interface QueuedUserTurn {
   text: string;
   displayText: string;
   explicitWorkspaceFiles?: PendingWorkspaceFile[];
-  turnSkills?: LlmActiveSkill[];
+  turnSkills?: ToolAgentActiveSkill[];
   localFileAttachments?: ConversationMessageSnapshot["localFileAttachments"];
   chipNavigateMeta?: ComposerChipNavigateMeta[];
   enqueuedAtUnixMs: number;
@@ -91,7 +91,7 @@ function pendingWorkspaceFilesToAttachmentSnapshots(
 export interface EnqueueUserTurnInput {
   text: string;
   explicitWorkspaceFiles?: PendingWorkspaceFile[];
-  turnSkills?: LlmActiveSkill[];
+  turnSkills?: ToolAgentActiveSkill[];
   displayText?: string;
   chipNavigateMeta?: ComposerChipNavigateMeta[];
 }
@@ -195,14 +195,14 @@ export function explicitWorkspaceFilesFromQueuedItem(item: QueuedUserTurn): Pend
   return item.explicitWorkspaceFiles ? [...item.explicitWorkspaceFiles] : [];
 }
 
-function cloneTurnSkills(skills: readonly LlmActiveSkill[]): LlmActiveSkill[] {
+function cloneTurnSkills(skills: readonly ToolAgentActiveSkill[]): ToolAgentActiveSkill[] {
   return skills.map((skill) => ({
     ...skill,
     resources: skill.resources.map((resource) => ({ ...resource })),
   }));
 }
 
-export function turnSkillsFromQueuedItem(item: QueuedUserTurn): LlmActiveSkill[] {
+export function turnSkillsFromQueuedItem(item: QueuedUserTurn): ToolAgentActiveSkill[] {
   return item.turnSkills ? cloneTurnSkills(item.turnSkills) : [];
 }
 

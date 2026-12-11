@@ -1,36 +1,32 @@
 import { setImmediate as waitForImmediate } from "node:timers/promises";
 
+import { isExecuteToolRequest } from "../code-mode.js";
+import { toolInputFromArgumentsJson } from "../hooks/integration.js";
+import {
+  postHookToolInputFromPreGate,
+  runPostToolUseSideEffects,
+  type PreToolUseGateResult,
+} from "../hooks/tool-hooks.js";
+import type { NestedAgentsNotification } from "../nested-agents.js";
 import type {
-  AuthorizationDecision,
   JsonObject,
   JsonValue,
   LlmMessage,
-  PermissionMemoryTarget,
-  ToolApprovalPrompt,
-  ToolExecutionOutput,
   ToolAgentRoundCompletion,
   ToolCallRequest,
+  ToolExecutionHostUi,
+  ToolExecutionOutput,
 } from "../ports.js";
 import {
   cloneLlmMessageContent,
   cloneLlmProviderState,
   createLlmMessageContentFromText,
 } from "../ports.js";
-import { isExecuteToolRequest } from "../code-mode.js";
+import { prepareStateForContextRetryAsync } from "./compaction.js";
 import { emitContextUsageUpdated } from "./context-usage.js";
 import {
-  hookDeniedToolOutput,
-  postHookToolInputFromPreGate,
-  resolveDescribedApprovalGate,
-  runPostToolUseSideEffects,
-  runPreToolUseGate,
-  type PreToolUseGateResult,
-} from "../hooks/tool-hooks.js";
-import { toolInputFromArgumentsJson } from "../hooks/integration.js";
-import { prepareStateForContextRetryAsync } from "./compaction.js";
-import {
-  applyDeferredUserGuidance,
   appendLoopContinuationGuidance,
+  applyDeferredUserGuidance,
   buildToolContinuationStateFromHistory,
   enqueueDeferredToolOutputGuidance,
   enqueueDeferredUserGuidance,
@@ -40,23 +36,30 @@ import {
   resolveFinalAssistantHistoryMessage,
   toolArtifactsFromOutput,
 } from "./helpers.js";
-import { prepareAndSyncRuntimeToolResultToHistory } from "./tool-output-append.js";
+import {
+  ApprovalQueueController,
+  createRuntimePendingApproval,
+  type ApprovalQueueCallbacks,
+} from "./state/approval-queue.js";
 import type { ToolExecutionResult } from "./tool-execution.js";
+import { commitToolOutcome, gateToolCall } from "./tool-gate.js";
 import type {
   AgentRuntimeOptions,
   DeferredUserGuidance,
-  EarlyStreamApprovalQueueItem,
   PendingEarlyToolExecution,
   PendingEarlyToolExecutionOutcome,
-  PendingApprovalState,
   PendingToolAgentRound,
+  ProcessToolCallsAsyncOptions,
+  QueuePendingToolCallContinuationOptions,
   RuntimeApprovalDecision,
   RuntimeCompactionRecord,
   RuntimeEvent,
-  RuntimePendingApproval,
   RuntimeToolExecution,
   RuntimeTurnContext,
   RuntimeTurnResult,
+  ScheduleBackgroundToolExecutionOptions,
+  StartBackgroundToolExecutionOptions,
+  StartHistoryCompactionOptions,
 } from "./types.js";
 
 export interface TurnMachineRuntime<Config, State, ToolRequest> {
@@ -64,13 +67,7 @@ export interface TurnMachineRuntime<Config, State, ToolRequest> {
   historyStore: LlmMessage[];
   requestTraceStore: JsonValue[];
   pendingUserTurnStore: string | undefined;
-  pendingApproval: PendingApprovalState<State, ToolRequest> | undefined;
-  /** Single-slot overflow for early-stream approvals while pendingApproval is busy. */
-  earlyApprovalQueue: EarlyStreamApprovalQueueItem<State, ToolRequest>[];
-  /** Suspension point while the formal approval gate waits for the slot; canProceed=false means this turn was terminated (abort/history replacement). */
-  pendingApprovalSlotWaiters: Array<(canProceed: boolean) => void>;
-  /** FIFO chain tail linking early executions in start order: approval cards are shown in argument-completion order, not authorization-race order. */
-  earlyApprovalOrderChain?: Promise<void>;
+  approvals: ApprovalQueueController<State, ToolRequest>;
   pendingToolAgentRound: PendingToolAgentRound<State, ToolRequest> | undefined;
   appendTrace(trace: JsonValue[], turn: RuntimeTurnContext<ToolRequest>): void;
   clearStreamingUiState(): void;
@@ -78,62 +75,33 @@ export interface TurnMachineRuntime<Config, State, ToolRequest> {
     result: RuntimeTurnResult<State, ToolRequest>,
     options?: { viaFinishTask?: boolean },
   ): void;
-  consumeCodeModeFinishTaskResult?(
+  consumeCodeModeFinishTaskResult(
     outerToolCallId: string,
-    execution: { failed: boolean; hostUi?: import("../ports.js").ToolExecutionHostUi },
+    execution: { failed: boolean; hostUi?: ToolExecutionHostUi },
     state: State,
     turn: RuntimeTurnContext<ToolRequest>,
   ): RuntimeTurnResult<State, ToolRequest> | undefined;
-  drainRuntimeDeferredGuidances?(): DeferredUserGuidance[];
-  flushPendingHookContexts?(): boolean;
-  takeCodeModeNestedAgentsNotifications?(
+  drainRuntimeDeferredGuidances(): DeferredUserGuidance[];
+  flushPendingHookContexts(): boolean;
+  takeCodeModeNestedAgentsNotifications(
     toolCallId: string,
-  ): readonly import("../nested-agents.js").NestedAgentsNotification[] | undefined;
+  ): readonly NestedAgentsNotification[] | undefined;
   emitEvent(event: RuntimeEvent<ToolRequest>): void;
-  recordContextMessage?(role: "system" | "user" | "assistant", content: string): void;
+  recordContextMessage(role: "system" | "user" | "assistant", content: string): void;
   performToolExecution(
     request: ToolRequest,
     toolName: string,
     toolCallId?: string,
   ): Promise<ToolExecutionResult>;
   startBackgroundToolExecutionAsync(
-    pendingUserInput: string,
-    state: State,
-    request: ToolRequest,
-    toolCallId: string,
-    toolName: string,
-    argumentsJson: string,
-    remainingCalls: ToolCallRequest[],
-    turn: RuntimeTurnContext<ToolRequest>,
-    resumeAsStreaming?: boolean,
-    streamingEmitBeginResponse?: boolean,
-    earlyToolExecutions?: Map<string, PendingEarlyToolExecution<ToolRequest>>,
-    postHookToolInput?: JsonObject,
+    input: StartBackgroundToolExecutionOptions<State, ToolRequest>,
   ): void;
   scheduleBackgroundToolExecutionAsync(
-    pendingUserInput: string,
-    state: State,
-    request: ToolRequest,
-    toolCallId: string,
-    toolName: string,
-    argumentsJson: string,
-    turn: RuntimeTurnContext<ToolRequest>,
-    resumeAsStreaming?: boolean,
-    streamingEmitBeginResponse?: boolean,
-    earlyToolExecutions?: Map<string, PendingEarlyToolExecution<ToolRequest>>,
-    postHookToolInput?: JsonObject,
+    input: ScheduleBackgroundToolExecutionOptions<State, ToolRequest>,
   ): void;
-  resolveTurnToolState?: (turn: RuntimeTurnContext<ToolRequest>, fallback: State) => State;
-  advanceTurnToolState?: (turn: RuntimeTurnContext<ToolRequest>, state: State) => void;
-  startHistoryCompactionAsync(
-    retryState: State,
-    pendingUserInput: string,
-    turn: RuntimeTurnContext<ToolRequest>,
-    originalError: string,
-    toolTruncationApplied: boolean,
-    resumeAsStreaming?: boolean,
-    streamingEmitBeginResponse?: boolean,
-  ): void;
+  resolveTurnToolState(turn: RuntimeTurnContext<ToolRequest>, fallback: State): State;
+  advanceTurnToolState(turn: RuntimeTurnContext<ToolRequest>, state: State): void;
+  startHistoryCompactionAsync(input: StartHistoryCompactionOptions<State, ToolRequest>): void;
   startStreamingRound(
     state: State,
     pendingUserInput: string,
@@ -141,13 +109,7 @@ export interface TurnMachineRuntime<Config, State, ToolRequest> {
     emitBeginResponse: boolean,
   ): Promise<void>;
   queuePendingToolCallContinuation(
-    state: State,
-    pendingUserInput: string,
-    calls: ToolCallRequest[],
-    turn: RuntimeTurnContext<ToolRequest>,
-    resumeAsStreaming?: boolean,
-    streamingEmitBeginResponse?: boolean,
-    earlyToolExecutions?: Map<string, PendingEarlyToolExecution<ToolRequest>>,
+    input: QueuePendingToolCallContinuationOptions<State, ToolRequest>,
   ): void;
   takeCompletedTurnResult(): RuntimeTurnResult<State, ToolRequest> | undefined;
   compactHistoryImmediate(): Promise<RuntimeCompactionRecord>;
@@ -164,16 +126,44 @@ export interface EarlyToolExecutionContext<State, ToolRequest> {
   streamingEmitBeginResponse?: boolean;
 }
 
+function approvalCallbacks<Config, State, ToolRequest>(
+  runtime: TurnMachineRuntime<Config, State, ToolRequest>,
+): ApprovalQueueCallbacks<State, ToolRequest> {
+  return {
+    emitEvent: (event) => runtime.emitEvent(event),
+    resolveTurnToolState: (turn, fallback) => runtime.resolveTurnToolState(turn, fallback),
+  };
+}
+
+function commitOutcomeAdapter<Config, State, ToolRequest>(
+  runtime: TurnMachineRuntime<Config, State, ToolRequest>,
+) {
+  return {
+    options: runtime.options,
+    historyStore: runtime.historyStore,
+    takeCodeModeNestedAgentsNotifications: (toolCallId: string) =>
+      runtime.takeCodeModeNestedAgentsNotifications(toolCallId),
+    appendToolResultToState: (state: State, toolCallId: string, content: string) =>
+      runtime.options.appendToolResultMessage(state, toolCallId, content),
+    consumeCodeModeFinishTaskResult: (
+      outerToolCallId: string,
+      execution: { failed: boolean; hostUi?: ToolExecutionHostUi },
+      state: State,
+      turn: RuntimeTurnContext<ToolRequest>,
+    ) => runtime.consumeCodeModeFinishTaskResult(outerToolCallId, execution, state, turn),
+  };
+}
+
 export async function resumePendingApproval<Config, State, ToolRequest>(
   runtime: TurnMachineRuntime<Config, State, ToolRequest>,
   decision: RuntimeApprovalDecision,
 ): Promise<RuntimeTurnResult<State, ToolRequest>> {
-  const pending = runtime.pendingApproval;
-  if (!pending) {
+  const pending = runtime.approvals.pendingApproval;
+  if (!pending || pending.source === "code-mode") {
     throw new Error("There is no pending tool call to confirm.");
   }
 
-  runtime.pendingApproval = undefined;
+  runtime.approvals.pendingApproval = undefined;
   runtime.emitEvent({
     kind: "approval-resolved",
     toolCallId: pending.toolCallId,
@@ -190,36 +180,35 @@ export async function resumePendingApproval<Config, State, ToolRequest>(
       );
     }
 
-    return executeAuthorizedToolCall(
-      runtime,
-      pending.pendingUserInput,
-      pending.state,
-      pending.request,
-      pending.toolCallId,
-      pending.toolName,
-      pending.remainingCalls,
-      pending.turn,
-      pending.argumentsJson,
-    );
+    return executeAuthorizedToolCall(runtime, {
+      pendingUserInput: pending.pendingUserInput,
+      state: pending.state,
+      request: pending.request,
+      toolCallId: pending.toolCallId,
+      toolName: pending.toolName,
+      remainingCalls: pending.remainingCalls,
+      turn: pending.turn,
+      toolArgumentsJson: pending.argumentsJson,
+    });
   }
 
-  if (decision.kind === "guidance") {
-    const guidanceText = formatApprovalRejectionText(decision);
-    const guidanceMessage = decision.userMessage.trim();
-    commitSyntheticToolExecutionFailure(
-      runtime,
-      pending.turn,
-      pending.request,
-      pending.toolCallId,
-      pending.toolName,
-      guidanceText,
-    );
-    const resumedState = runtime.options.appendToolResultMessage(
-      pending.state,
-      pending.toolCallId,
-      guidanceText,
-    );
+  const rejectionText = formatApprovalRejectionText(decision);
+  commitSyntheticToolExecutionFailure(
+    runtime,
+    pending.turn,
+    pending.request,
+    pending.toolCallId,
+    pending.toolName,
+    rejectionText,
+  );
+  const resumedState = runtime.options.appendToolResultMessage(
+    pending.state,
+    pending.toolCallId,
+    rejectionText,
+  );
 
+  if (decision.kind === "guidance") {
+    const guidanceMessage = decision.userMessage.trim();
     if (!guidanceMessage) {
       return runTurnLoop(runtime, resumedState, pending.pendingUserInput, pending.turn);
     }
@@ -234,24 +223,8 @@ export async function resumePendingApproval<Config, State, ToolRequest>(
         pending.turn,
       );
     }
-
     return runTurnLoop(runtime, resumedState, pending.pendingUserInput, pending.turn);
   }
-
-  const deniedText = formatApprovalRejectionText(decision);
-  commitSyntheticToolExecutionFailure(
-    runtime,
-    pending.turn,
-    pending.request,
-    pending.toolCallId,
-    pending.toolName,
-    deniedText,
-  );
-  const resumedState = runtime.options.appendToolResultMessage(
-    pending.state,
-    pending.toolCallId,
-    deniedText,
-  );
 
   return processToolCalls(
     runtime,
@@ -416,91 +389,62 @@ export async function processToolCalls<Config, State, ToolRequest>(
       break;
     }
 
-    let request: ToolRequest;
-    let preGate: PreToolUseGateResult<ToolRequest>;
-    try {
-      request = await runtime.options.toolExecutor.requestFromFunctionCall(
-        call.name,
-        call.argumentsJson,
-      );
-      request =
-        runtime.options.toolExecutor.attachRequestMetadata?.(request, {
+    const gate = await gateToolCall({
+      toolExecutor: runtime.options.toolExecutor,
+      hookRuntime: runtime,
+      call,
+      onAuthorizedParse: (request) => {
+        runtime.emitEvent({
+          kind: "tool-call-started",
           toolCallId: call.id,
           toolName: call.name,
-        }) ?? request;
+          request,
+        });
+      },
+    });
 
-      preGate = await runPreToolUseGate(runtime, call, request);
-      if (preGate.kind === "denied") {
-        const output = `[hook denied] ${hookDeniedToolOutput(preGate.error)}`;
-        commitSyntheticToolExecutionFailure(runtime, turn, request, call.id, call.name, output);
-        currentState = runtime.options.appendToolResultMessage(currentState, call.id, output);
-        continue;
-      }
-      request = preGate.request;
-
-      runtime.emitEvent({
-        kind: "tool-call-started",
-        toolCallId: call.id,
-        toolName: call.name,
-        request,
-      });
-    } catch (error) {
-      commitToolCallSchemaError(runtime, turn, call, error);
+    if (gate.kind === "schema-error") {
+      commitToolCallSchemaError(runtime, turn, call, gate.error);
       currentState = runtime.options.appendToolResultMessage(
         currentState,
         call.id,
-        `[tool schema error] ${renderError(error)}`,
+        gate.outputText,
       );
       continue;
     }
 
-    let authorization: AuthorizationDecision;
-    try {
-      authorization = await runtime.options.toolExecutor.authorize(request);
-    } catch (error) {
-      const output = `[authorization error] ${renderError(error)}`;
-      commitSyntheticToolExecutionFailure(runtime, turn, request, call.id, call.name, output);
-      currentState = runtime.options.appendToolResultMessage(currentState, call.id, output);
-      continue;
-    }
-
-    if (authorization.kind === "need-questions") {
-      const output =
-        "[authorization error] Interactive questions are only supported inside execute.";
-      commitSyntheticToolExecutionFailure(runtime, turn, request, call.id, call.name, output);
-      currentState = runtime.options.appendToolResultMessage(currentState, call.id, output);
-      continue;
-    }
-
-    const gateResolution = await resolveDescribedApprovalGate(
-      runtime.options.toolExecutor,
-      preGate,
-      authorization,
-    );
-    if (gateResolution?.kind === "denied") {
-      const output = `[denied by permission rule] ${gateResolution.reason}`;
-      commitSyntheticToolExecutionFailure(runtime, turn, request, call.id, call.name, output);
-      currentState = runtime.options.appendToolResultMessage(currentState, call.id, output);
-      continue;
-    }
-    const approvalGate = gateResolution?.kind === "needs-approval" ? gateResolution.gate : null;
-    if (approvalGate) {
-      const approval = createApproval(
-        approvalGate.prompt,
-        request,
+    if (gate.kind === "denied") {
+      commitSyntheticToolExecutionFailure(
+        runtime,
+        turn,
+        gate.request,
         call.id,
         call.name,
-        approvalGate.rememberTarget,
+        gate.outputText,
       );
-      runtime.pendingApproval = {
+      currentState = runtime.options.appendToolResultMessage(
+        currentState,
+        call.id,
+        gate.outputText,
+      );
+      continue;
+    }
+
+    if (gate.kind === "needs-approval") {
+      const approval = createRuntimePendingApproval(
+        gate.prompt,
+        gate.request,
+        call.id,
+        call.name,
+        gate.rememberTarget,
+      );
+      runtime.approvals.pendingApproval = {
         requestId: approval.requestId,
         pendingUserInput,
         state: currentState,
-        request,
-        prompt: approvalGate.prompt,
-        ...(approvalGate.rememberTarget !== undefined
-          ? { rememberTarget: approvalGate.rememberTarget }
-          : {}),
+        request: gate.request,
+        prompt: gate.prompt,
+        ...(gate.rememberTarget !== undefined ? { rememberTarget: gate.rememberTarget } : {}),
         toolCallId: call.id,
         toolName: call.name,
         argumentsJson: call.argumentsJson,
@@ -523,83 +467,90 @@ export async function processToolCalls<Config, State, ToolRequest>(
       };
     }
 
-    return executeAuthorizedToolCall(
-      runtime,
-      pendingUserInput,
-      currentState,
-      request,
-      call.id,
-      call.name,
-      remaining,
-      turn,
-      call.argumentsJson,
-      postHookToolInputFromPreGate(preGate, call.argumentsJson),
-    );
+    if (gate.kind === "authorized") {
+      return executeAuthorizedToolCall(runtime, {
+        pendingUserInput,
+        state: currentState,
+        request: gate.request,
+        toolCallId: call.id,
+        toolName: call.name,
+        remainingCalls: remaining,
+        turn,
+        toolArgumentsJson: call.argumentsJson,
+        postHookToolInput: gate.effectiveToolInput,
+      });
+    }
   }
 
   return runTurnLoop(runtime, currentState, pendingUserInput, turn);
 }
 
+interface ExecuteAuthorizedToolCallInput<State, ToolRequest> {
+  pendingUserInput: string;
+  state: State;
+  request: ToolRequest;
+  toolCallId: string;
+  toolName: string;
+  remainingCalls: ToolCallRequest[];
+  turn: RuntimeTurnContext<ToolRequest>;
+  toolArgumentsJson?: string;
+  postHookToolInput?: JsonObject;
+}
+
 export async function executeAuthorizedToolCall<Config, State, ToolRequest>(
   runtime: TurnMachineRuntime<Config, State, ToolRequest>,
-  pendingUserInput: string,
-  state: State,
-  request: ToolRequest,
-  toolCallId: string,
-  toolName: string,
-  remainingCalls: ToolCallRequest[],
-  turn: RuntimeTurnContext<ToolRequest>,
-  toolArgumentsJson = "{}",
-  postHookToolInput?: JsonObject,
+  input: ExecuteAuthorizedToolCallInput<State, ToolRequest>,
 ): Promise<RuntimeTurnResult<State, ToolRequest>> {
+  const toolArgumentsJson = input.toolArgumentsJson ?? "{}";
   const startedAt = Date.now();
-  const execution = await runtime.performToolExecution(request, toolName, toolCallId);
-  commitToolExecutionOutput(runtime, turn, {
-    toolCallId,
-    toolName,
-    request,
+  const execution = await runtime.performToolExecution(
+    input.request,
+    input.toolName,
+    input.toolCallId,
+  );
+  commitToolExecutionOutput(runtime, input.turn, {
+    toolCallId: input.toolCallId,
+    toolName: input.toolName,
+    request: input.request,
     output: execution.output,
     failed: execution.failed,
   });
   await runPostToolUseSideEffects(
     runtime,
-    { id: toolCallId, name: toolName, argumentsJson: toolArgumentsJson },
-    postHookToolInput ?? toolInputFromArgumentsJson(toolArgumentsJson),
+    { id: input.toolCallId, name: input.toolName, argumentsJson: toolArgumentsJson },
+    input.postHookToolInput ?? toolInputFromArgumentsJson(toolArgumentsJson),
     execution.output,
     Date.now() - startedAt,
     execution.failed,
   );
-  const preparedContent = await prepareAndSyncRuntimeToolResultToHistory(
-    runtime,
-    toolCallId,
-    execution.output.summaryText,
-    {
-      toolName,
-      request,
-      failed: execution.failed,
-      ...(execution.output.execution?.outputBudgetManaged === true
-        ? { outputBudgetManaged: true }
-        : {}),
-    },
-  );
-  const resumedState = runtime.options.appendToolResultMessage(state, toolCallId, preparedContent);
-  const finishTurnResult = runtime.consumeCodeModeFinishTaskResult?.(
-    toolCallId,
-    {
-      failed: execution.failed,
-      ...(execution.output.hostUi ? { hostUi: execution.output.hostUi } : {}),
-    },
-    resumedState,
-    turn,
-  );
-  if (finishTurnResult) {
-    return finishTurnResult;
+
+  const committed = await commitToolOutcome(commitOutcomeAdapter(runtime), {
+    state: input.state,
+    toolCallId: input.toolCallId,
+    toolName: input.toolName,
+    request: input.request,
+    summaryText: execution.output.summaryText,
+    failed: execution.failed,
+    ...(execution.output.execution?.outputBudgetManaged === true
+      ? { outputBudgetManaged: true }
+      : {}),
+    ...(execution.output.hostUi ? { hostUi: execution.output.hostUi } : {}),
+    turn: input.turn,
+  });
+  if (committed.kind === "finished-turn") {
+    return committed.result;
   }
-  if (remainingCalls.length > 0) {
-    return processToolCalls(runtime, resumedState, pendingUserInput, remainingCalls, turn);
+  if (input.remainingCalls.length > 0) {
+    return processToolCalls(
+      runtime,
+      committed.state,
+      input.pendingUserInput,
+      input.remainingCalls,
+      input.turn,
+    );
   }
 
-  return runTurnLoop(runtime, resumedState, pendingUserInput, turn);
+  return runTurnLoop(runtime, committed.state, input.pendingUserInput, input.turn);
 }
 
 export function startToolAgentRoundAsync<Config, State, ToolRequest>(
@@ -671,13 +622,13 @@ export async function handlePendingToolAgentRoundCompletion<Config, State, ToolR
     ) {
       pending.turn.autoCompactAttempts += 1;
       const preparedRetry = await prepareStateForContextRetryAsync(runtime.options, pending.state);
-      runtime.startHistoryCompactionAsync(
-        preparedRetry.state,
-        pending.pendingUserInput,
-        pending.turn,
-        completion.error,
-        preparedRetry.changed,
-      );
+      runtime.startHistoryCompactionAsync({
+        retryState: preparedRetry.state,
+        pendingUserInput: pending.pendingUserInput,
+        turn: pending.turn,
+        originalError: completion.error,
+        toolTruncationApplied: preparedRetry.changed,
+      });
       return;
     }
 
@@ -698,13 +649,12 @@ export async function handlePendingToolAgentRoundCompletion<Config, State, ToolR
   emitContextUsageUpdated(runtime.emitEvent.bind(runtime), round.usage);
 
   if (round.step.kind === "tool-calls") {
-    await processToolCallsAsync(
-      runtime,
-      round.state,
-      pending.pendingUserInput,
-      round.step.calls,
-      pending.turn,
-    );
+    await processToolCallsAsync(runtime, {
+      state: round.state,
+      pendingUserInput: pending.pendingUserInput,
+      calls: round.step.calls,
+      turn: pending.turn,
+    });
     return;
   }
 
@@ -757,18 +707,41 @@ export async function handlePendingToolAgentRoundCompletion<Config, State, ToolR
 
 export async function processToolCallsAsync<Config, State, ToolRequest>(
   runtime: TurnMachineRuntime<Config, State, ToolRequest>,
-  state: State,
-  pendingUserInput: string,
-  calls: ToolCallRequest[],
-  turn: RuntimeTurnContext<ToolRequest>,
-  resumeAsStreaming = false,
-  streamingEmitBeginResponse = true,
-  earlyToolExecutions?: Map<string, PendingEarlyToolExecution<ToolRequest>>,
+  input: ProcessToolCallsAsyncOptions<State, ToolRequest>,
 ): Promise<void> {
-  let currentState = state;
-  const remaining = [...calls];
+  const { pendingUserInput, turn, earlyToolExecutions } = input;
+  const resumeAsStreaming = input.resumeAsStreaming ?? false;
+  const streamingEmitBeginResponse = input.streamingEmitBeginResponse ?? true;
 
-  persistAssistantToolCalls(runtime, state, calls);
+  let currentState = input.state;
+  const remaining = [...input.calls];
+
+  const pauseIfMoreRemaining = (): boolean => {
+    if (remaining.length === 0) {
+      return false;
+    }
+    runtime.queuePendingToolCallContinuation({
+      state: currentState,
+      pendingUserInput,
+      calls: remaining,
+      turn,
+      resumeAsStreaming,
+      streamingEmitBeginResponse,
+      ...(earlyToolExecutions ? { earlyToolExecutions } : {}),
+    });
+    return true;
+  };
+
+  const commitFailureAndAppend = (
+    request: ToolRequest,
+    call: ToolCallRequest,
+    outputText: string,
+  ): void => {
+    commitSyntheticToolExecutionFailure(runtime, turn, request, call.id, call.name, outputText);
+    currentState = runtime.options.appendToolResultMessage(currentState, call.id, outputText);
+  };
+
+  persistAssistantToolCalls(runtime, input.state, input.calls);
 
   while (remaining.length > 0) {
     const call = remaining.shift();
@@ -805,332 +778,104 @@ export async function processToolCallsAsync<Config, State, ToolRequest>(
         });
         return;
       }
-      const preparedOutput = await prepareAndSyncRuntimeToolResultToHistory(
-        runtime,
-        call.id,
-        earlyOutcome.output.summaryText,
-        {
-          toolName: call.name,
-          request: earlyOutcome.request,
-          failed: earlyOutcome.execution.failed,
-          ...(earlyOutcome.output.execution?.outputBudgetManaged === true
-            ? { outputBudgetManaged: true }
-            : {}),
-        },
-      );
-      currentState = runtime.options.appendToolResultMessage(currentState, call.id, preparedOutput);
-      const finishTurnResult = runtime.consumeCodeModeFinishTaskResult?.(
-        call.id,
-        {
-          failed: earlyOutcome.execution.failed,
-          ...(earlyOutcome.output.hostUi ? { hostUi: earlyOutcome.output.hostUi } : {}),
-        },
-        currentState,
+      const committed = await commitToolOutcome(commitOutcomeAdapter(runtime), {
+        state: currentState,
+        toolCallId: call.id,
+        toolName: call.name,
+        request: earlyOutcome.request,
+        summaryText: earlyOutcome.output.summaryText,
+        failed: earlyOutcome.execution.failed,
+        ...(earlyOutcome.output.execution?.outputBudgetManaged === true
+          ? { outputBudgetManaged: true }
+          : {}),
+        ...(earlyOutcome.output.hostUi ? { hostUi: earlyOutcome.output.hostUi } : {}),
         turn,
-      );
-      if (finishTurnResult) {
-        runtime.completeTurn(finishTurnResult, { viaFinishTask: true });
+      });
+      currentState = committed.state;
+      if (committed.kind === "finished-turn") {
+        runtime.completeTurn(committed.result, { viaFinishTask: true });
         return;
       }
-      if (
-        queueRemainingToolCallsAsync(
-          runtime,
-          currentState,
-          pendingUserInput,
-          remaining,
-          turn,
-          resumeAsStreaming,
-          streamingEmitBeginResponse,
-          earlyToolExecutions,
-        )
-      ) {
+      if (pauseIfMoreRemaining()) {
         return;
       }
       continue;
     }
 
     if (earlyOutcome?.kind === "background-scheduled") {
-      if (
-        queueRemainingToolCallsAsync(
-          runtime,
-          currentState,
-          pendingUserInput,
-          remaining,
-          turn,
-          resumeAsStreaming,
-          streamingEmitBeginResponse,
-          earlyToolExecutions,
-        )
-      ) {
+      if (pauseIfMoreRemaining()) {
         return;
       }
       continue;
     }
 
     if (earlyOutcome?.kind === "rejected") {
-      commitSyntheticToolExecutionFailure(
-        runtime,
-        turn,
-        earlyOutcome.request,
-        call.id,
-        call.name,
-        earlyOutcome.resultText,
-      );
+      commitFailureAndAppend(earlyOutcome.request, call, earlyOutcome.resultText);
+      if (pauseIfMoreRemaining()) {
+        return;
+      }
+      continue;
+    }
+
+    const earlyPreGate = await resolveEarlyPreGateForFormalCall(call, earlyToolExecutions);
+    const gate = await gateToolCall({
+      toolExecutor: runtime.options.toolExecutor,
+      hookRuntime: runtime,
+      call,
+      ...(earlyPreGate ? { earlyPreGate } : {}),
+      onAuthorizedParse: (request) => {
+        runtime.emitEvent({
+          kind: "tool-call-started",
+          toolCallId: call.id,
+          toolName: call.name,
+          request,
+        });
+      },
+    });
+
+    if (gate.kind === "schema-error") {
+      commitToolCallSchemaError(runtime, turn, call, gate.error);
       currentState = runtime.options.appendToolResultMessage(
         currentState,
         call.id,
-        earlyOutcome.resultText,
+        gate.outputText,
       );
-      if (
-        queueRemainingToolCallsAsync(
-          runtime,
-          currentState,
-          pendingUserInput,
-          remaining,
-          turn,
-          resumeAsStreaming,
-          streamingEmitBeginResponse,
-          earlyToolExecutions,
-        )
-      ) {
+      if (pauseIfMoreRemaining()) {
         return;
       }
       continue;
     }
 
-    let request: ToolRequest;
-    let preGate: PreToolUseGateResult<ToolRequest>;
-    try {
-      const earlyPreGate = await resolveEarlyPreGateForFormalCall(call, earlyToolExecutions);
-      if (earlyPreGate?.kind === "denied") {
-        let requestForFailure: ToolRequest;
-        try {
-          requestForFailure = await runtime.options.toolExecutor.requestFromFunctionCall(
-            call.name,
-            call.argumentsJson,
-          );
-          requestForFailure =
-            runtime.options.toolExecutor.attachRequestMetadata?.(requestForFailure, {
-              toolCallId: call.id,
-              toolName: call.name,
-            }) ?? requestForFailure;
-        } catch (error) {
-          commitToolCallSchemaError(runtime, turn, call, error);
-          currentState = runtime.options.appendToolResultMessage(
-            currentState,
-            call.id,
-            `[tool schema error] ${renderError(error)}`,
-          );
-          if (
-            queueRemainingToolCallsAsync(
-              runtime,
-              currentState,
-              pendingUserInput,
-              remaining,
-              turn,
-              resumeAsStreaming,
-              streamingEmitBeginResponse,
-              earlyToolExecutions,
-            )
-          ) {
-            return;
-          }
-          continue;
-        }
-        const output = `[hook denied] ${hookDeniedToolOutput(earlyPreGate.error)}`;
-        commitSyntheticToolExecutionFailure(
-          runtime,
-          turn,
-          requestForFailure,
-          call.id,
-          call.name,
-          output,
-        );
-        currentState = runtime.options.appendToolResultMessage(currentState, call.id, output);
-        if (
-          queueRemainingToolCallsAsync(
-            runtime,
-            currentState,
-            pendingUserInput,
-            remaining,
-            turn,
-            resumeAsStreaming,
-            streamingEmitBeginResponse,
-            earlyToolExecutions,
-          )
-        ) {
-          return;
-        }
-        continue;
-      }
-      if (earlyPreGate) {
-        preGate = earlyPreGate;
-        request = earlyPreGate.request;
-      } else {
-        request = await runtime.options.toolExecutor.requestFromFunctionCall(
-          call.name,
-          call.argumentsJson,
-        );
-        request =
-          runtime.options.toolExecutor.attachRequestMetadata?.(request, {
-            toolCallId: call.id,
-            toolName: call.name,
-          }) ?? request;
-
-        preGate = await runPreToolUseGate(runtime, call, request);
-        if (preGate.kind === "denied") {
-          const output = `[hook denied] ${hookDeniedToolOutput(preGate.error)}`;
-          commitSyntheticToolExecutionFailure(runtime, turn, request, call.id, call.name, output);
-          currentState = runtime.options.appendToolResultMessage(currentState, call.id, output);
-          if (
-            queueRemainingToolCallsAsync(
-              runtime,
-              currentState,
-              pendingUserInput,
-              remaining,
-              turn,
-              resumeAsStreaming,
-              streamingEmitBeginResponse,
-              earlyToolExecutions,
-            )
-          ) {
-            return;
-          }
-          continue;
-        }
-        request = preGate.request;
-      }
-
-      runtime.emitEvent({
-        kind: "tool-call-started",
-        toolCallId: call.id,
-        toolName: call.name,
-        request,
-      });
-    } catch (error) {
-      commitToolCallSchemaError(runtime, turn, call, error);
-      currentState = runtime.options.appendToolResultMessage(
-        currentState,
-        call.id,
-        `[tool schema error] ${renderError(error)}`,
-      );
-      if (
-        queueRemainingToolCallsAsync(
-          runtime,
-          currentState,
-          pendingUserInput,
-          remaining,
-          turn,
-          resumeAsStreaming,
-          streamingEmitBeginResponse,
-          earlyToolExecutions,
-        )
-      ) {
+    if (gate.kind === "denied") {
+      commitFailureAndAppend(gate.request, call, gate.outputText);
+      if (pauseIfMoreRemaining()) {
         return;
       }
       continue;
     }
 
-    let authorization: AuthorizationDecision;
-    try {
-      authorization = await runtime.options.toolExecutor.authorize(request);
-    } catch (error) {
-      const output = `[authorization error] ${renderError(error)}`;
-      commitSyntheticToolExecutionFailure(runtime, turn, request, call.id, call.name, output);
-      currentState = runtime.options.appendToolResultMessage(currentState, call.id, output);
-      if (
-        queueRemainingToolCallsAsync(
-          runtime,
-          currentState,
-          pendingUserInput,
-          remaining,
-          turn,
-          resumeAsStreaming,
-          streamingEmitBeginResponse,
-          earlyToolExecutions,
-        )
-      ) {
-        return;
-      }
-      continue;
-    }
-
-    if (authorization.kind === "need-questions") {
-      const output =
-        "[authorization error] Interactive questions are only supported inside execute.";
-      commitSyntheticToolExecutionFailure(runtime, turn, request, call.id, call.name, output);
-      currentState = runtime.options.appendToolResultMessage(currentState, call.id, output);
-      if (
-        queueRemainingToolCallsAsync(
-          runtime,
-          currentState,
-          pendingUserInput,
-          remaining,
-          turn,
-          resumeAsStreaming,
-          streamingEmitBeginResponse,
-          earlyToolExecutions,
-        )
-      ) {
-        return;
-      }
-      continue;
-    }
-
-    const gateResolution = await resolveDescribedApprovalGate(
-      runtime.options.toolExecutor,
-      preGate,
-      authorization,
-    );
-    if (gateResolution?.kind === "denied") {
-      const output = `[denied by permission rule] ${gateResolution.reason}`;
-      commitSyntheticToolExecutionFailure(runtime, turn, request, call.id, call.name, output);
-      currentState = runtime.options.appendToolResultMessage(currentState, call.id, output);
-      if (
-        queueRemainingToolCallsAsync(
-          runtime,
-          currentState,
-          pendingUserInput,
-          remaining,
-          turn,
-          resumeAsStreaming,
-          streamingEmitBeginResponse,
-          earlyToolExecutions,
-        )
-      ) {
-        return;
-      }
-      continue;
-    }
-    const approvalGate = gateResolution?.kind === "needs-approval" ? gateResolution.gate : null;
-    if (approvalGate) {
-      // Approval is single-slot: in parallel tool calls, a call whose arguments complete later
-      // (typically shell) may already occupy the slot via the early-stream path. Never overwrite
-      // it here — the overwritten approval's resolveEarlyDecision would never be called, its
-      // execution promise would never settle, and later continuations would await forever.
-      // When the slot is occupied, suspend and wait; pump/clear re-wakes us on slot changes.
-      while (runtime.pendingApproval !== undefined) {
-        const canProceed = await waitForPendingApprovalSlot(runtime);
+    if (gate.kind === "needs-approval") {
+      // Approval is single-slot: wait if an early-stream approval currently occupies it.
+      while (runtime.approvals.pendingApproval !== undefined) {
+        const canProceed = await runtime.approvals.waitForSlot();
         if (!canProceed) {
           return;
         }
       }
-      const approval = createApproval(
-        approvalGate.prompt,
-        request,
+      const approval = createRuntimePendingApproval(
+        gate.prompt,
+        gate.request,
         call.id,
         call.name,
-        approvalGate.rememberTarget,
+        gate.rememberTarget,
       );
-      runtime.pendingApproval = {
+      runtime.approvals.pendingApproval = {
         requestId: approval.requestId,
         pendingUserInput,
         state: currentState,
-        request,
-        prompt: approvalGate.prompt,
-        ...(approvalGate.rememberTarget !== undefined
-          ? { rememberTarget: approvalGate.rememberTarget }
-          : {}),
+        request: gate.request,
+        prompt: gate.prompt,
+        ...(gate.rememberTarget !== undefined ? { rememberTarget: gate.rememberTarget } : {}),
         toolCallId: call.id,
         toolName: call.name,
         argumentsJson: call.argumentsJson,
@@ -1158,93 +903,64 @@ export async function processToolCallsAsync<Config, State, ToolRequest>(
       return;
     }
 
-    if (runtime.options.toolExecutor.shouldExecuteInBackground?.(request) ?? false) {
-      runtime.scheduleBackgroundToolExecutionAsync(
+    if (gate.kind !== "authorized") {
+      continue;
+    }
+
+    if (runtime.options.toolExecutor.shouldExecuteInBackground?.(gate.request) ?? false) {
+      runtime.scheduleBackgroundToolExecutionAsync({
         pendingUserInput,
-        currentState,
-        request,
-        call.id,
-        call.name,
-        call.argumentsJson,
+        state: currentState,
+        request: gate.request,
+        toolCallId: call.id,
+        toolName: call.name,
+        argumentsJson: call.argumentsJson,
         turn,
         resumeAsStreaming,
         streamingEmitBeginResponse,
-        earlyToolExecutions,
-        postHookToolInputFromPreGate(preGate, call.argumentsJson),
-      );
-      if (
-        queueRemainingToolCallsAsync(
-          runtime,
-          currentState,
-          pendingUserInput,
-          remaining,
-          turn,
-          resumeAsStreaming,
-          streamingEmitBeginResponse,
-          earlyToolExecutions,
-        )
-      ) {
-        return;
-      }
+        ...(earlyToolExecutions ? { earlyToolExecutions } : {}),
+        postHookToolInput: gate.effectiveToolInput,
+      });
+      pauseIfMoreRemaining();
       return;
     }
 
     const startedAt = Date.now();
-    const execution = await runtime.performToolExecution(request, call.name, call.id);
+    const execution = await runtime.performToolExecution(gate.request, call.name, call.id);
     commitToolExecutionOutput(runtime, turn, {
       toolCallId: call.id,
       toolName: call.name,
-      request,
+      request: gate.request,
       output: execution.output,
       failed: execution.failed,
     });
     await runPostToolUseSideEffects(
       runtime,
       call,
-      postHookToolInputFromPreGate(preGate, call.argumentsJson),
+      gate.effectiveToolInput,
       execution.output,
       Date.now() - startedAt,
       execution.failed,
     );
-    const preparedOutput = await prepareAndSyncRuntimeToolResultToHistory(
-      runtime,
-      call.id,
-      execution.output.summaryText,
-      {
-        toolName: call.name,
-        request,
-        failed: execution.failed,
-        ...(execution.output.execution?.outputBudgetManaged === true
-          ? { outputBudgetManaged: true }
-          : {}),
-      },
-    );
-    currentState = runtime.options.appendToolResultMessage(currentState, call.id, preparedOutput);
-    const finishTurnResult = runtime.consumeCodeModeFinishTaskResult?.(
-      call.id,
-      {
-        failed: execution.failed,
-        ...(execution.output.hostUi ? { hostUi: execution.output.hostUi } : {}),
-      },
-      currentState,
+    const committed = await commitToolOutcome(commitOutcomeAdapter(runtime), {
+      state: currentState,
+      toolCallId: call.id,
+      toolName: call.name,
+      request: gate.request,
+      summaryText: execution.output.summaryText,
+      failed: execution.failed,
+      ...(execution.output.execution?.outputBudgetManaged === true
+        ? { outputBudgetManaged: true }
+        : {}),
+      ...(execution.output.hostUi ? { hostUi: execution.output.hostUi } : {}),
       turn,
-    );
-    if (finishTurnResult) {
-      runtime.completeTurn(finishTurnResult, { viaFinishTask: true });
+    });
+    currentState = committed.state;
+    if (committed.kind === "finished-turn") {
+      runtime.completeTurn(committed.result, { viaFinishTask: true });
       return;
     }
-    if (
-      queueRemainingToolCallsAsync(
-        runtime,
-        currentState,
-        pendingUserInput,
-        remaining,
-        turn,
-        resumeAsStreaming,
-        streamingEmitBeginResponse,
-        earlyToolExecutions,
-      )
-    ) {
+    if (pauseIfMoreRemaining()) {
       return;
     }
   }
@@ -1337,8 +1053,7 @@ function persistAssistantToolCalls<Config, State, ToolRequest>(
     return;
   }
 
-  const skipped = shouldSkipPersistAssistantToolCalls(runtime.historyStore, calls);
-  if (skipped) {
+  if (shouldSkipPersistAssistantToolCalls(runtime.historyStore, calls)) {
     return;
   }
 
@@ -1492,27 +1207,17 @@ export function startEarlyToolExecution<Config, State, ToolRequest>(
     if (existing.canonicalArgumentsJson === resolved.canonicalArgumentsJson) {
       return existing;
     }
-    if (!tryInvalidateUnapprovedEarlyToolExecution(runtime, call.id, earlyToolExecutions)) {
+    if (!runtime.approvals.tryInvalidateUnapprovedEarly(approvalCallbacks(runtime), call.id)) {
       return existing;
     }
+    earlyToolExecutions.delete(call.id);
   }
 
   const executionCall: ToolCallRequest = {
     ...call,
     argumentsJson: resolved.argumentsJson,
   };
-  // Approval cards must be shown in argument-completion (i.e. early-start) order, not
-  // authorization-race order: each early execution attaches a FIFO chain node at start and,
-  // once authorization completes, waits for earlier calls to enqueue/occupy the slot before
-  // competing for the single approval slot; the node releases right after enqueue/occupying
-  // (resolve is idempotent, finally covers exception paths).
-  runtime.earlyApprovalOrderChain ??= Promise.resolve();
-  const waitTurn = runtime.earlyApprovalOrderChain;
-  let releaseTurn: () => void = () => {};
-  runtime.earlyApprovalOrderChain = new Promise<void>((resolve) => {
-    releaseTurn = resolve;
-  });
-  const orderTurn = { waitTurn, releaseTurn };
+  const orderTurn = runtime.approvals.attachEarlyOrderTurn();
   const record: PendingEarlyToolExecution<ToolRequest> = {
     toolCallId: call.id,
     toolName: call.name,
@@ -1524,7 +1229,7 @@ export function startEarlyToolExecution<Config, State, ToolRequest>(
       earlyToolExecutions,
       context,
       orderTurn,
-    ).finally(() => releaseTurn()),
+    ).finally(() => orderTurn.releaseTurn()),
   };
   earlyToolExecutions.set(call.id, record);
   return record;
@@ -1537,64 +1242,44 @@ async function runEarlyToolExecution<Config, State, ToolRequest>(
   context: EarlyToolExecutionContext<State, ToolRequest> | undefined,
   orderTurn?: { waitTurn: Promise<void>; releaseTurn: () => void },
 ): Promise<PendingEarlyToolExecutionOutcome<ToolRequest>> {
-  let request: ToolRequest;
-  try {
-    request = await runtime.options.toolExecutor.requestFromFunctionCall(
-      call.name,
-      call.argumentsJson,
-    );
-    request =
-      runtime.options.toolExecutor.attachRequestMetadata?.(request, {
-        toolCallId: call.id,
-        toolName: call.name,
-      }) ?? request;
-  } catch {
+  const gate = await gateToolCall({
+    toolExecutor: runtime.options.toolExecutor,
+    hookRuntime: runtime,
+    call,
+  });
+
+  if (gate.kind === "schema-error") {
     return { kind: "deferred", reason: "schema-error" };
   }
 
-  const preGate = await runPreToolUseGate(runtime, call, request);
-  if (preGate.kind === "denied") {
-    return { kind: "deferred", reason: "authorization-error", preGate };
-  }
-  request = preGate.request;
-
-  let authorization: AuthorizationDecision;
-  try {
-    authorization = await runtime.options.toolExecutor.authorize(request);
-  } catch {
-    return { kind: "deferred", reason: "authorization-error", preGate };
+  if (gate.kind === "denied") {
+    return {
+      kind: "deferred",
+      reason: "authorization-error",
+      ...(gate.preGate ? { preGate: gate.preGate } : {}),
+    };
   }
 
-  const gateResolution = await resolveDescribedApprovalGate(
-    runtime.options.toolExecutor,
-    preGate,
-    authorization,
-  );
-  if (gateResolution?.kind === "denied") {
-    // Defer to the formal path, which re-authorizes and commits the permission-rule denial.
-    return { kind: "deferred", reason: "authorization-error", preGate };
+  if (gate.kind === "needs-questions") {
+    return { kind: "deferred", reason: "authorization-error", preGate: gate.preGate };
   }
-  const approvalGate = gateResolution?.kind === "needs-approval" ? gateResolution.gate : null;
 
-  if (approvalGate) {
+  const { request, preGate } = gate;
+
+  if (gate.kind === "needs-approval") {
     if (!context) {
       return { kind: "deferred", reason: "approval-required", preGate };
     }
 
-    // Wait for earlier-started calls to finish approval enqueue/slot-occupying before competing
-    // for the single approval slot (order chain); once this call has enqueued/occupied the slot,
-    // release the following calls immediately.
     if (orderTurn) {
       await orderTurn.waitTurn;
     }
-    const decisionPromise = waitForEarlyStreamApprovalDecision(runtime, {
+    const decisionPromise = runtime.approvals.enqueueEarlyApproval(approvalCallbacks(runtime), {
       pendingUserInput: context.pendingUserInput,
       state: context.state,
       request,
-      prompt: approvalGate.prompt,
-      ...(approvalGate.rememberTarget !== undefined
-        ? { rememberTarget: approvalGate.rememberTarget }
-        : {}),
+      prompt: gate.prompt,
+      ...(gate.rememberTarget !== undefined ? { rememberTarget: gate.rememberTarget } : {}),
       toolCallId: call.id,
       toolName: call.name,
       argumentsJson: call.argumentsJson,
@@ -1608,11 +1293,8 @@ async function runEarlyToolExecution<Config, State, ToolRequest>(
     const decision = await decisionPromise;
 
     if (decision.kind === "allow") {
-      if (decision.remember && approvalGate.rememberTarget !== undefined) {
-        await runtime.options.toolExecutor.rememberApproval(
-          approvalGate.rememberTarget,
-          decision.remember,
-        );
+      if (decision.remember && gate.rememberTarget !== undefined) {
+        await runtime.options.toolExecutor.rememberApproval(gate.rememberTarget, decision.remember);
       }
     } else if (decision.kind === "guidance") {
       const guidanceText = formatApprovalRejectionText(decision);
@@ -1636,41 +1318,32 @@ async function runEarlyToolExecution<Config, State, ToolRequest>(
     }
   }
 
-  // When no approval is needed (or approval was already granted), release the approval queueing
-  // of subsequent calls immediately without waiting for this call to finish executing;
-  // the approval path already released at enqueue/occupying time, promise resolve is idempotent,
-  // and this is the release point for the no-approval path.
   orderTurn?.releaseTurn();
-
-  if (authorization.kind === "need-questions") {
-    return { kind: "deferred", reason: "authorization-error", preGate };
-  }
 
   if (runtime.options.toolExecutor.shouldExecuteInBackground?.(request) ?? false) {
     if (!context) {
       return { kind: "deferred", reason: "background-required", preGate };
     }
-    const executionState =
-      runtime.resolveTurnToolState?.(context.turn, context.state) ?? context.state;
+    const executionState = runtime.resolveTurnToolState(context.turn, context.state);
     runtime.emitEvent({
       kind: "tool-call-started",
       toolCallId: call.id,
       toolName: call.name,
       request,
     });
-    runtime.scheduleBackgroundToolExecutionAsync(
-      context.pendingUserInput,
-      executionState,
+    runtime.scheduleBackgroundToolExecutionAsync({
+      pendingUserInput: context.pendingUserInput,
+      state: executionState,
       request,
-      call.id,
-      call.name,
-      call.argumentsJson,
-      context.turn,
-      context.resumeAsStreaming ?? true,
-      context.streamingEmitBeginResponse ?? true,
+      toolCallId: call.id,
+      toolName: call.name,
+      argumentsJson: call.argumentsJson,
+      turn: context.turn,
+      resumeAsStreaming: context.resumeAsStreaming ?? true,
+      streamingEmitBeginResponse: context.streamingEmitBeginResponse ?? true,
       earlyToolExecutions,
-      postHookToolInputFromPreGate(preGate, call.argumentsJson),
-    );
+      postHookToolInput: postHookToolInputFromPreGate(preGate, call.argumentsJson),
+    });
     return {
       kind: "background-scheduled",
       request,
@@ -1709,175 +1382,10 @@ async function runEarlyToolExecution<Config, State, ToolRequest>(
   };
 }
 
-/**
- * Suspends the formal approval gate until the single approval slot is released.
- * Returns false when this turn was terminated (abort / history replacement); the caller should exit silently.
- */
-function waitForPendingApprovalSlot<Config, State, ToolRequest>(
-  runtime: TurnMachineRuntime<Config, State, ToolRequest>,
-): Promise<boolean> {
-  if (!Array.isArray(runtime.pendingApprovalSlotWaiters)) {
-    runtime.pendingApprovalSlotWaiters = [];
-  }
-  return new Promise((resolve) => {
-    runtime.pendingApprovalSlotWaiters.push(resolve);
-  });
-}
-
-/** Wakes all formal gate waiters to re-check after a slot state change; canProceed=false means this turn was terminated. */
-function notifyPendingApprovalSlotWaiters<Config, State, ToolRequest>(
-  runtime: TurnMachineRuntime<Config, State, ToolRequest>,
-  canProceed: boolean,
-): void {
-  if (
-    !Array.isArray(runtime.pendingApprovalSlotWaiters) ||
-    runtime.pendingApprovalSlotWaiters.length === 0
-  ) {
-    return;
-  }
-  const waiters = runtime.pendingApprovalSlotWaiters;
-  runtime.pendingApprovalSlotWaiters = [];
-  for (const resolve of waiters) {
-    resolve(canProceed);
-  }
-}
-
 export function pumpEarlyApprovalQueue<Config, State, ToolRequest>(
   runtime: TurnMachineRuntime<Config, State, ToolRequest>,
 ): void {
-  ensureEarlyApprovalQueue(runtime);
-  // Regardless of this pump's outcome, wake formal gate waiters to re-check the slot.
-  try {
-    if (runtime.pendingApproval) {
-      return;
-    }
-    const next = runtime.earlyApprovalQueue.shift();
-    if (!next) {
-      return;
-    }
-    showEarlyStreamApproval(runtime, next);
-  } finally {
-    notifyPendingApprovalSlotWaiters(runtime, true);
-  }
-}
-
-export function clearEarlyApprovalWaiters<Config, State, ToolRequest>(
-  runtime: TurnMachineRuntime<Config, State, ToolRequest>,
-  resultText = "[aborted] tool approval cancelled",
-): void {
-  ensureEarlyApprovalQueue(runtime);
-  const deny: RuntimeApprovalDecision = { kind: "deny", resultText };
-  const pending = runtime.pendingApproval;
-  if (pending?.source === "early-stream") {
-    pending.resolveEarlyDecision?.(deny);
-    runtime.pendingApproval = undefined;
-  }
-  while (runtime.earlyApprovalQueue.length > 0) {
-    const item = runtime.earlyApprovalQueue.shift();
-    item?.resolveDecision(deny);
-  }
-  // This turn was terminated: wake formal gate waiters so they exit silently, avoiding permanently suspended poll coroutines.
-  notifyPendingApprovalSlotWaiters(runtime, false);
-}
-
-function ensureEarlyApprovalQueue<Config, State, ToolRequest>(
-  runtime: TurnMachineRuntime<Config, State, ToolRequest>,
-): void {
-  if (!Array.isArray(runtime.earlyApprovalQueue)) {
-    runtime.earlyApprovalQueue = [];
-  }
-}
-
-function waitForEarlyStreamApprovalDecision<Config, State, ToolRequest>(
-  runtime: TurnMachineRuntime<Config, State, ToolRequest>,
-  item: Omit<EarlyStreamApprovalQueueItem<State, ToolRequest>, "resolveDecision">,
-): Promise<RuntimeApprovalDecision> {
-  ensureEarlyApprovalQueue(runtime);
-  return new Promise((resolve) => {
-    const queued: EarlyStreamApprovalQueueItem<State, ToolRequest> = {
-      ...item,
-      resolveDecision: resolve,
-    };
-    if (runtime.pendingApproval) {
-      runtime.earlyApprovalQueue.push(queued);
-      return;
-    }
-    showEarlyStreamApproval(runtime, queued);
-  });
-}
-
-function showEarlyStreamApproval<Config, State, ToolRequest>(
-  runtime: TurnMachineRuntime<Config, State, ToolRequest>,
-  item: EarlyStreamApprovalQueueItem<State, ToolRequest>,
-): void {
-  const state = runtime.resolveTurnToolState?.(item.turn, item.state) ?? item.state;
-  const approval = createApproval(
-    item.prompt,
-    item.request,
-    item.toolCallId,
-    item.toolName,
-    item.rememberTarget,
-  );
-  runtime.pendingApproval = {
-    requestId: approval.requestId,
-    source: "early-stream",
-    pendingUserInput: item.pendingUserInput,
-    state,
-    request: item.request,
-    prompt: item.prompt,
-    ...(item.rememberTarget !== undefined ? { rememberTarget: item.rememberTarget } : {}),
-    toolCallId: item.toolCallId,
-    toolName: item.toolName,
-    argumentsJson: item.argumentsJson,
-    remainingCalls: [],
-    turn: item.turn,
-    resumeAsStreaming: item.resumeAsStreaming,
-    streamingEmitBeginResponse: item.streamingEmitBeginResponse,
-    earlyToolExecutions: item.earlyToolExecutions,
-    resolveEarlyDecision: item.resolveDecision,
-  };
-  runtime.emitEvent({
-    kind: "approval-requested",
-    approval,
-  });
-}
-
-function tryInvalidateUnapprovedEarlyToolExecution<Config, State, ToolRequest>(
-  runtime: TurnMachineRuntime<Config, State, ToolRequest>,
-  toolCallId: string,
-  earlyToolExecutions: Map<string, PendingEarlyToolExecution<ToolRequest>>,
-): boolean {
-  ensureEarlyApprovalQueue(runtime);
-  const queuedIndex = runtime.earlyApprovalQueue.findIndex(
-    (item) => item.toolCallId === toolCallId,
-  );
-  const isQueued = queuedIndex >= 0;
-  const isPending =
-    runtime.pendingApproval?.source === "early-stream" &&
-    runtime.pendingApproval.toolCallId === toolCallId;
-
-  if (!isQueued && !isPending) {
-    return false;
-  }
-
-  const deny: RuntimeApprovalDecision = {
-    kind: "deny",
-    resultText: "[cancelled] tool arguments changed before approval",
-  };
-
-  if (isQueued) {
-    const [removed] = runtime.earlyApprovalQueue.splice(queuedIndex, 1);
-    removed?.resolveDecision(deny);
-  }
-
-  if (isPending) {
-    runtime.pendingApproval?.resolveEarlyDecision?.(deny);
-    runtime.pendingApproval = undefined;
-    pumpEarlyApprovalQueue(runtime);
-  }
-
-  earlyToolExecutions.delete(toolCallId);
-  return true;
+  runtime.approvals.pumpEarlyQueue(approvalCallbacks(runtime));
 }
 
 async function performEarlyExternalToolExecution<Config, State, ToolRequest>(
@@ -1996,47 +1504,4 @@ export async function waitForCompletedTurnResult<Config, State, ToolRequest>(
 
     await waitForImmediate();
   }
-}
-
-function createApproval<ToolRequest>(
-  prompt: ToolApprovalPrompt,
-  request: ToolRequest,
-  toolCallId: string,
-  toolName: string,
-  rememberTarget: PermissionMemoryTarget | undefined,
-): RuntimePendingApproval<ToolRequest> & { requestId: string } {
-  return {
-    requestId: crypto.randomUUID(),
-    prompt,
-    request,
-    ...(rememberTarget !== undefined ? { rememberTarget } : {}),
-    toolCallId,
-    toolName,
-  };
-}
-
-function queueRemainingToolCallsAsync<Config, State, ToolRequest>(
-  runtime: TurnMachineRuntime<Config, State, ToolRequest>,
-  state: State,
-  pendingUserInput: string,
-  remaining: ToolCallRequest[],
-  turn: RuntimeTurnContext<ToolRequest>,
-  resumeAsStreaming: boolean,
-  streamingEmitBeginResponse: boolean,
-  earlyToolExecutions: Map<string, PendingEarlyToolExecution<ToolRequest>> | undefined,
-): boolean {
-  if (remaining.length === 0) {
-    return false;
-  }
-
-  runtime.queuePendingToolCallContinuation(
-    state,
-    pendingUserInput,
-    remaining,
-    turn,
-    resumeAsStreaming,
-    streamingEmitBeginResponse,
-    earlyToolExecutions,
-  );
-  return true;
 }

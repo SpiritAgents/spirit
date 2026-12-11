@@ -1,5 +1,7 @@
+import { isJsonObject } from "../json-guards.js";
 import { McpConfigError } from "../mcp/errors.js";
 import type { JsonObject, JsonValue } from "../ports.js";
+import { createToolDefinition, type ToolDefinition } from "../tool-definition.js";
 
 export const FETCH_MCP_RESOURCE_TOOL_NAME = "fetch_mcp_resource";
 
@@ -35,31 +37,27 @@ export function isFetchMcpResourceToolName(name: string): boolean {
   return name === FETCH_MCP_RESOURCE_TOOL_NAME;
 }
 
-export function buildFetchMcpResourceDefinition(): JsonValue {
-  return {
-    type: "function",
-    function: {
-      name: FETCH_MCP_RESOURCE_TOOL_NAME,
-      description: "Read the full contents of an MCP resource.",
-      parameters: {
-        type: "object",
-        properties: {
-          server: {
-            type: "string",
-            description:
-              "Configured MCP server name that exposes the resource, as shown on the parent <mcp-server> in <mcp_catalog>.",
-          },
-          uri: {
-            type: "string",
-            description:
-              "Resource URI exactly as listed on the <resource> element in <mcp_catalog>.",
-          },
+export function buildFetchMcpResourceDefinition(): ToolDefinition {
+  return createToolDefinition(
+    FETCH_MCP_RESOURCE_TOOL_NAME,
+    "Read the full contents of an MCP resource.",
+    {
+      type: "object",
+      properties: {
+        server: {
+          type: "string",
+          description:
+            "Configured MCP server name that exposes the resource, as shown on the parent <mcp-server> in <mcp_catalog>.",
         },
-        required: ["server", "uri"],
-        additionalProperties: false,
+        uri: {
+          type: "string",
+          description: "Resource URI exactly as listed on the <resource> element in <mcp_catalog>.",
+        },
       },
+      required: ["server", "uri"],
+      additionalProperties: false,
     },
-  };
+  );
 }
 
 export function parseFetchMcpResourceArguments(argumentsJson: string): FetchMcpResourceArguments {
@@ -167,10 +165,6 @@ function readRequiredString(value: JsonObject, key: string): string {
     throw new McpConfigError(`Missing or invalid "${key}" for ${FETCH_MCP_RESOURCE_TOOL_NAME}`);
   }
   return candidate.trim();
-}
-
-function isJsonObject(value: JsonValue): value is JsonObject {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function safePrettyJson(value: JsonValue): string {

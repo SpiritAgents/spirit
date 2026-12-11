@@ -367,28 +367,6 @@ export function providerAssistantToLlmMessage(
   };
 }
 
-/** Extracts neutral tool definitions from Spirit's OpenAI-shaped tool definitions JSON array. */
-function extractNeutralToolDefinitions(toolsJson: JsonValue): ProviderToolDefinition[] {
-  if (!Array.isArray(toolsJson)) {
-    return [];
-  }
-  const defs: ProviderToolDefinition[] = [];
-  for (const item of toolsJson) {
-    if (!isJsonObject(item)) continue;
-    const fn = isJsonObject(item.function) ? item.function : item;
-    const name = typeof fn.name === "string" ? fn.name : undefined;
-    if (!name) continue;
-    const description = typeof fn.description === "string" ? fn.description : "";
-    const inputSchema = isJsonObject(fn.parameters)
-      ? fn.parameters
-      : isJsonObject(fn.inputSchema)
-        ? fn.inputSchema
-        : { type: "object", properties: {} };
-    defs.push({ name, description, inputSchema });
-  }
-  return defs;
-}
-
 /** Exports session history directly as neutral JSON without routing through any vendor transport. */
 export function exportNeutralHistory(history: readonly LlmMessage[]): JsonValue[] {
   return history.map((msg) => ({
@@ -605,7 +583,7 @@ export class ProviderContractLlmTransport implements LlmTransport<
   async startToolAgentRound(
     config: ProviderRuntimeConfig,
     state: ToolAgentState,
-    tools: JsonValue,
+    tools: readonly ProviderToolDefinition[],
   ): Promise<ToolAgentRoundCompletion<ToolAgentState>> {
     const started = await this.startToolAgentRoundStreaming(config, state, tools);
     for await (const _event of started.eventStream) {
@@ -617,7 +595,7 @@ export class ProviderContractLlmTransport implements LlmTransport<
   async startToolAgentRoundStreaming(
     config: ProviderRuntimeConfig,
     state: ToolAgentState,
-    tools: JsonValue,
+    tools: readonly ProviderToolDefinition[],
   ): Promise<StartedToolAgentRound<ToolAgentState>> {
     const abortController = new AbortController();
     const { system: stateSystem, messages: neutralMessages } = stateMessagesToNeutral(state);
@@ -633,7 +611,7 @@ export class ProviderContractLlmTransport implements LlmTransport<
       knobs: config.resolveKnobs(this.lastInputTokens),
       system,
       messages: providerMessages,
-      tools: extractNeutralToolDefinitions(tools),
+      tools: [...tools],
       ...(config.maxOutputTokens !== undefined ? { maxOutputTokens: config.maxOutputTokens } : {}),
       ...(config.promptCacheKey !== undefined ? { promptCacheKey: config.promptCacheKey } : {}),
       signal: abortController.signal,

@@ -1,20 +1,21 @@
 import { randomUUID } from "node:crypto";
 
-import type {
-  ChatArchive,
-  JsonValue,
-  LlmActiveSkill,
-  LlmMessage,
-  PendingAssistantAux,
-  PendingMcpResource,
-  PendingWorkspaceFile,
-  RuntimeApprovalDecision,
-  RuntimeEvent,
-  RuntimePendingApproval,
-  RuntimePendingQuestions,
-  RuntimeSubagentSessionArchiveEntry,
-  RuntimeSubagentSessionSummary,
-  RuntimeTurnResult,
+import {
+  createLlmMessageContentFromText,
+  type ChatArchive,
+  type JsonValue,
+  type ToolAgentActiveSkill,
+  type LlmMessage,
+  type PendingAssistantAux,
+  type PendingMcpResource,
+  type PendingWorkspaceFile,
+  type RuntimeApprovalDecision,
+  type RuntimeEvent,
+  type RuntimePendingApproval,
+  type RuntimePendingQuestions,
+  type RuntimeSubagentSessionArchiveEntry,
+  type RuntimeSubagentSessionSummary,
+  type RuntimeTurnResult,
 } from "@spiritagent/agent-core";
 import type { AskQuestionsResult } from "@spiritagent/agent-core";
 import type { BridgeRuntimeSnapshot } from "@spiritagent/agent-core/host-bridge";
@@ -571,7 +572,7 @@ export class RemoteDesktopRuntime {
     text: string,
     explicitImages: string[] = [],
     explicitWorkspaceFiles: PendingWorkspaceFile[] = [],
-    activeSkills: LlmActiveSkill[] = [],
+    activeSkills: ToolAgentActiveSkill[] = [],
     /** The user message of the turn; the daemon records a rewind checkpoint for it. */
     rewind?: { messageId: number; messageIndex: number; timelineTurns: number },
   ): Promise<void> {
@@ -976,8 +977,7 @@ export class RemoteDesktopRuntime {
       }
       this.archive.llmHistory.push({
         role: "user",
-        content: params["text"],
-        imagePaths: [],
+        content: createLlmMessageContentFromText(params["text"]),
       });
       this.events.push({
         userTurn: {

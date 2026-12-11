@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { test } from "vitest";
+import { test, vi } from "vitest";
 
+import { setKeyringStoreForTests, type KeyringStore } from "@spiritagent/config/credentials";
 import {
   PROVIDER_KEYRING_SERVICE,
   providerUnifiedSlotAccount,
@@ -541,6 +542,50 @@ export function activate() {
       config: { plan: "token" },
     });
     assert.deepEqual(envReconnected.instance.credentials, { apiKey: { env: "DEMO_ENV_KEY" } });
+
+    // New instance with unset env channel must fail required-credential validation without probing
+    // any synthetic "__pending__" keyring entry
+    store.setPassword(
+      PROVIDER_KEYRING_SERVICE,
+      providerUnifiedSlotAccount("__pending__", "apiKey"),
+      "must-never-be-read",
+    );
+    await assert.rejects(
+      () =>
+        connectProviderInstance(registry, {
+          extensionId: "built-in/chained-demo",
+          providerId: "chained-demo",
+          config: { plan: "token" },
+          credentialChannels: { apiKey: { env: "MISSING_ENV_KEY" } },
+        }),
+      /Missing required credential "apiKey"/,
+    );
+
+    // Whitespace-only required config field fails cleanly with unified canonical error
+    await assert.rejects(
+      () =>
+        connectProviderInstance(registry, {
+          extensionId: "built-in/chained-demo",
+          providerId: "chained-demo",
+          config: { plan: "standard", site: "cn", workspaceId: "   " },
+          credentials: { apiKey: "good-key" },
+        }),
+      /Missing required config field "workspaceId"/,
+    );
+
+    // New instance with external keyring channel succeeds
+    store.setPassword("CustomService", "custom-acct", "external-secret");
+    const externalKeyringConnected = await connectProviderInstance(registry, {
+      extensionId: "built-in/chained-demo",
+      providerId: "chained-demo",
+      config: { plan: "token" },
+      credentialChannels: {
+        apiKey: { keyring: { service: "CustomService", account: "custom-acct" } },
+      },
+    });
+    assert.deepEqual(externalKeyringConnected.instance.credentials, {
+      apiKey: { keyring: { service: "CustomService", account: "custom-acct" } },
+    });
   } finally {
     await rm(spiritDataDir, { recursive: true, force: true });
     await rm(srcDir, { recursive: true, force: true });
@@ -677,6 +722,282 @@ export function activate() {
     assert.equal(orchestrator.poll(toComplete.sessionId)?.status, "completed");
     fakeNow += 5_000;
     assert.equal(orchestrator.poll(toComplete.sessionId), undefined);
+  } finally {
+    await rm(spiritDataDir, { recursive: true, force: true });
+    await rm(srcDir, { recursive: true, force: true });
+  }
+});
+
+test("connectProviderInstance resolves new-instance external keyring channels through setKeyringStoreForTests", async () => {
+  const spiritDataDir = await mkdtemp(path.join(tmpdir(), "spirit-ph-keyring-chan-"));
+  const srcDir = await mkdtemp(path.join(tmpdir(), "spirit-ph-keyring-chan-src-"));
+  const { store } = createMemoryKeyringStore();
+  store.setPassword("ExternalVault", "demo-token", "ext-secret-123");
+  setKeyringStoreForTests(store);
+  try {
+    const extDir = path.join(srcDir, "ext-vault-demo");
+    await writePreparedProviderExtension(extDir, {
+      name: "ext-vault-demo",
+      main: "index.mjs",
+      messages: {
+        "en-US": {
+          metadata: { displayName: "Vault Demo", description: "Desc", keyword: "provider" },
+          provider: { displayName: "Vault Demo", keyLabel: "API Key" },
+        },
+      },
+      manifest: {
+        supportedHosts: ["cli", "desktop"],
+        requestedCapabilities: ["provider"],
+        contributes: {
+          providers: [
+            {
+              id: "ext-vault-demo",
+              displayName: { message: "provider.displayName" },
+              icon: { type: "file", path: "icon.svg" },
+              capabilities: ["chat"],
+              models: { catalog: false, manual: true },
+              credentialSlots: [{ key: "apiKey", required: true }],
+              configSchema: { type: "object", properties: {}, additionalProperties: false },
+              connectForm: {
+                fields: [
+                  {
+                    key: "apiKey",
+                    kind: "secret",
+                    target: "credential",
+                    label: { message: "provider.keyLabel" },
+                    required: true,
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      },
+      files: {
+        "icon.svg": '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
+        "index.mjs": `
+export function activate() {
+  return {
+    providers: {
+      "ext-vault-demo": {
+        createInstance(ctx) {
+          return {
+            chat: { async *streamTurn() {} },
+            async testConnection() {
+              const key = await ctx.credentials.get("apiKey");
+              if (key !== "ext-secret-123") {
+                throw new Error("unexpected key: " + String(key));
+              }
+            },
+          };
+        },
+      },
+    },
+  };
+}
+`,
+      },
+    });
+
+    const manager = createHostExtensionManager({ spiritDataDir });
+    await manager.installPreparedDirectory({ preparedDirectoryPath: extDir });
+    // Intentionally omit registry.keyringStore so new-instance resolution must use keyringStore().
+    const registry = new ProviderHostRegistry({ spiritDataDir, extensionManager: manager });
+
+    const connected = await connectProviderInstance(registry, {
+      extensionId: "built-in/ext-vault-demo",
+      providerId: "ext-vault-demo",
+      credentialChannels: {
+        apiKey: { keyring: { service: "ExternalVault", account: "demo-token" } },
+      },
+    });
+    assert.equal(connected.instance.id, "ext-vault-demo");
+  } finally {
+    setKeyringStoreForTests(undefined);
+    await rm(spiritDataDir, { recursive: true, force: true });
+    await rm(srcDir, { recursive: true, force: true });
+  }
+});
+
+test("connectProviderInstance rolls back keyring slots on reconnect failure and partial multi-slot write failure", async () => {
+  const spiritDataDir = await mkdtemp(path.join(tmpdir(), "spirit-ph-rollback-"));
+  const srcDir = await mkdtemp(path.join(tmpdir(), "spirit-ph-rollback-src-"));
+  try {
+    const extDir = path.join(srcDir, "rollback-demo");
+    await writePreparedProviderExtension(extDir, {
+      name: "rollback-demo",
+      main: "index.mjs",
+      messages: {
+        "en-US": {
+          metadata: { displayName: "Rollback Demo", description: "Desc", keyword: "provider" },
+          provider: {
+            displayName: "Rollback Demo",
+            primaryLabel: "Primary Key",
+            secondaryLabel: "Secondary Key",
+          },
+        },
+      },
+      manifest: {
+        supportedHosts: ["cli", "desktop"],
+        requestedCapabilities: ["provider"],
+        contributes: {
+          providers: [
+            {
+              id: "rollback-demo",
+              displayName: { message: "provider.displayName" },
+              icon: { type: "file", path: "icon.svg" },
+              capabilities: ["chat"],
+              models: { catalog: true, manual: true },
+              credentialSlots: [
+                { key: "primaryKey", required: true },
+                { key: "secondaryKey", required: true },
+              ],
+              configSchema: {
+                type: "object",
+                properties: { failCatalog: { type: "boolean" } },
+                additionalProperties: false,
+              },
+              connectForm: {
+                fields: [
+                  {
+                    key: "primaryKey",
+                    kind: "secret",
+                    target: "credential",
+                    label: { message: "provider.primaryLabel" },
+                    required: true,
+                  },
+                  {
+                    key: "secondaryKey",
+                    kind: "secret",
+                    target: "credential",
+                    label: { message: "provider.secondaryLabel" },
+                    required: true,
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      },
+      files: {
+        "icon.svg": '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
+        "index.mjs": `
+export function activate() {
+  return {
+    providers: {
+      "rollback-demo": {
+        createInstance(ctx) {
+          return {
+            chat: { async *streamTurn() {} },
+            catalog: {
+              async list() {
+                if (ctx.config.failCatalog) {
+                  throw new Error("catalog refresh boom");
+                }
+                return [{ name: "demo-1", capabilities: ["chat"] }];
+              },
+            },
+          };
+        },
+      },
+    },
+  };
+}
+`,
+      },
+    });
+
+    const manager = createHostExtensionManager({ spiritDataDir });
+    await manager.installPreparedDirectory({ preparedDirectoryPath: extDir });
+
+    const { store: baseStore } = createMemoryKeyringStore();
+    let failOnAccount: string | undefined;
+    const store: KeyringStore = {
+      getPassword: (service, account) => baseStore.getPassword(service, account),
+      setPassword: (service, account, value) => {
+        if (failOnAccount && account === failOnAccount) {
+          throw new Error("keyring write failure");
+        }
+        baseStore.setPassword(service, account, value);
+      },
+      deletePassword: (service, account) => baseStore.deletePassword(service, account),
+    };
+
+    const registry = new ProviderHostRegistry({
+      spiritDataDir,
+      extensionManager: manager,
+      keyringStore: store,
+    });
+
+    // 1. Initial connect succeeds and writes both slots.
+    await connectProviderInstance(registry, {
+      extensionId: "built-in/rollback-demo",
+      providerId: "rollback-demo",
+      credentials: { primaryKey: "old-primary", secondaryKey: "old-secondary" },
+      skipTestConnection: true,
+      primeCatalog: false,
+    });
+    assert.equal(
+      resolveProviderCredentialSlot("rollback-demo", "primaryKey", undefined, { store }),
+      "old-primary",
+    );
+    assert.equal(
+      resolveProviderCredentialSlot("rollback-demo", "secondaryKey", undefined, { store }),
+      "old-secondary",
+    );
+
+    // 2. Reconnect fails during primeCatalog -> previous secrets MUST be restored.
+    const refreshSpy = vi
+      .spyOn(registry, "refreshCatalog")
+      .mockRejectedValueOnce(new Error("catalog refresh boom"));
+    try {
+      await assert.rejects(
+        () =>
+          connectProviderInstance(registry, {
+            extensionId: "built-in/rollback-demo",
+            providerId: "rollback-demo",
+            instanceId: "rollback-demo",
+            config: { failCatalog: true },
+            credentials: { primaryKey: "new-primary", secondaryKey: "new-secondary" },
+            skipTestConnection: true,
+            primeCatalog: true,
+          }),
+        /catalog refresh boom/,
+      );
+    } finally {
+      refreshSpy.mockRestore();
+    }
+    assert.equal(
+      resolveProviderCredentialSlot("rollback-demo", "primaryKey", undefined, { store }),
+      "old-primary",
+    );
+    assert.equal(
+      resolveProviderCredentialSlot("rollback-demo", "secondaryKey", undefined, { store }),
+      "old-secondary",
+    );
+
+    // 3. New instance partial multi-slot failure (slot 2 write throws) -> slot 1 MUST be deleted.
+    failOnAccount = providerUnifiedSlotAccount("rollback-demo-2", "secondaryKey");
+    await assert.rejects(
+      () =>
+        connectProviderInstance(registry, {
+          extensionId: "built-in/rollback-demo",
+          providerId: "rollback-demo",
+          credentials: { primaryKey: "partial-primary", secondaryKey: "partial-secondary" },
+          skipTestConnection: true,
+          primeCatalog: false,
+        }),
+      /keyring write failure/,
+    );
+    failOnAccount = undefined;
+    assert.equal(
+      resolveProviderCredentialSlot("rollback-demo-2", "primaryKey", undefined, { store }),
+      undefined,
+    );
+    assert.equal(
+      resolveProviderCredentialSlot("rollback-demo-2", "secondaryKey", undefined, { store }),
+      undefined,
+    );
   } finally {
     await rm(spiritDataDir, { recursive: true, force: true });
     await rm(srcDir, { recursive: true, force: true });

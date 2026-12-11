@@ -1,5 +1,5 @@
 import { loadModelKnowledgeSource, lookupModelKnowledgeSource } from "./loader.js";
-import type { CompiledModelKnowledgeSource } from "./types.js";
+import type { CompiledModelKnowledgeSource, ModelKnowledgeDeclaration } from "./types.js";
 
 import rawAmazonNova from "./amazon-nova.json" with { type: "json" };
 import rawAnthropicClaude from "./anthropic-claude.json" with { type: "json" };
@@ -51,7 +51,7 @@ export const MODEL_KNOWLEDGE_SOURCES: readonly ModelKnowledgeSource[] = [
 ];
 
 /** First matching declaration payload across all bundled data files; `undefined` when no record matches. */
-export function lookupModelKnowledge(modelId: string): Record<string, unknown> | undefined {
+export function lookupModelKnowledge(modelId: string): ModelKnowledgeDeclaration | undefined {
   for (const source of MODEL_KNOWLEDGE_SOURCES) {
     const declaration = lookupModelKnowledgeSource(source, modelId);
     if (declaration !== undefined) {

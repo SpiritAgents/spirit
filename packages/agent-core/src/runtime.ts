@@ -5,6 +5,7 @@ import {
   isExecuteToolRequest,
   type ExecuteToolRequest,
 } from "./code-mode.js";
+import { isJsonObject } from "./json-guards.js";
 import { runCodeModeExecuteTool, type CodeModeRuntimeHost } from "./runtime/code-mode-execution.js";
 import { createSessionTaskExecutor } from "./runtime/session-task-executor.js";
 import {
@@ -13,7 +14,7 @@ import {
   type SessionTaskResult,
 } from "./runtime/session-tasks.js";
 import { formatUserMessageContentForLlm } from "./runtime/user-turn-timestamp.js";
-import { formatNestedAgentsReminder, type NestedAgentsNotification } from "./nested-agents.js";
+import type { NestedAgentsNotification } from "./nested-agents.js";
 import type {
   AskQuestionsResult,
   SubagentRequest,
@@ -23,15 +24,13 @@ import type {
   VideoGenerationRequest,
   JsonValue,
   LlmMessage,
+  ToolDefinition,
   ToolExecutionHostUi,
   ToolExecutionOutput,
   ToolRequestExecutionMetadata,
-  ToolCallRequest,
   StoredLlmMessageArchiveEntry,
 } from "./ports.js";
 import {
-  DEFAULT_IMAGE_GENERATION_SIZE,
-  DEFAULT_VIDEO_GENERATION_DURATION,
   cloneLlmProviderState,
   cloneLlmMessageContent,
   createLlmMessageContentFromText,
@@ -72,12 +71,12 @@ import {
   waitForStartedManualToolCommandResult as waitForStartedManualToolCommandResultInternal,
 } from "./runtime/manual-tools.js";
 import {
-  pollPendingToolAgentRound as pollPendingToolAgentRoundInternal,
+  buildRuntimeToolExecution,
   commitSyntheticToolExecutionFailure,
-  clearEarlyApprovalWaiters,
+  pollPendingToolAgentRound as pollPendingToolAgentRoundInternal,
   processToolCallsAsync as processToolCallsAsyncInternal,
-  pumpEarlyApprovalQueue,
   resumePendingApproval as resumePendingApprovalInternal,
+  startEarlyToolExecution as startEarlyToolExecutionInternal,
   startToolAgentRoundAsync as startToolAgentRoundAsyncInternal,
   waitForCompletedTurnResult as waitForCompletedTurnResultInternal,
 } from "./runtime/turn-machine.js";
@@ -105,7 +104,11 @@ import {
   startStreamingRound as startStreamingRoundInternal,
 } from "./runtime/streaming.js";
 import { performToolExecution as performToolExecutionInternal } from "./runtime/tool-execution.js";
-import { buildRuntimeToolExecution } from "./runtime/turn-machine.js";
+import { commitToolOutcome } from "./runtime/tool-gate.js";
+import { ApprovalQueueController } from "./runtime/state/approval-queue.js";
+import { BackgroundToolSlot } from "./runtime/state/background-tool-slot.js";
+import { CodeModeRuntimeState } from "./runtime/state/code-mode-state.js";
+import { StreamingRoundState } from "./runtime/state/streaming-round.js";
 import {
   prepareAndSyncRuntimeToolResultToHistory,
   type RuntimeToolResultDiscoveryContext,
@@ -113,21 +116,17 @@ import {
 import type {
   AgentRuntimeOptions,
   AssistantAuxKind,
+  CodeModePendingApprovalState,
   DeferredUserGuidance,
-  EarlyStreamApprovalQueueItem,
+  FormalPendingApprovalState,
   PendingAssistantAux,
-  PendingEarlyToolExecution,
-  PendingApprovalState,
-  PendingBackgroundToolExecution,
   PendingHistoryCompaction,
-  PendingQuestionsState,
   PendingMcpResource,
   PendingWorkspaceFile,
-  PendingManualApprovalState,
-  PendingStreamingRound,
   PendingToolCallContinuation,
-  DeferredBackgroundToolExecutionSpec,
   PendingToolAgentRound,
+  ProcessToolCallsAsyncOptions,
+  QueuePendingToolCallContinuationOptions,
   RuntimeApprovalDecision,
   RuntimeCompletedManualToolCommandResult,
   RuntimeCompactionRecord,
@@ -139,9 +138,11 @@ import type {
   RuntimeSubagentSessionArchiveEntry,
   RuntimeSubagentSessionSummary,
   RuntimePendingQuestions,
-  RuntimeToolExecution,
   RuntimeTurnContext,
   RuntimeTurnResult,
+  ScheduleBackgroundToolExecutionOptions,
+  StartBackgroundToolExecutionOptions,
+  StartHistoryCompactionOptions,
 } from "./runtime/types.js";
 import type { ContextRuntime } from "./runtime/context.js";
 import type { ManualToolsRuntime } from "./runtime/manual-tools.js";
@@ -177,56 +178,25 @@ export class AgentRuntime<Config, State, ToolRequest> {
   private historyStore: LlmMessage[];
   private requestTraceStore: JsonValue[];
   private eventQueueStore: RuntimeEvent<ToolRequest>[];
-  private pendingBackgroundToolStatusStore: string | undefined;
   private pendingImagePathsStore: string[];
   private pendingMcpResourcesStore: PendingMcpResource[];
   private pendingMcpAppContextsStore: Map<string, import("./tool-agent.js").ToolAgentMcpAppContext>;
-  private pendingAssistantTextStore: string;
-  private thinkingTextStore: string;
-  private toolPreviewSeenInStreamRoundStore = false;
-  private providerBuiltinToolTerminalSeenInStreamRoundStore = false;
-  private awaitingPostBuiltInToolStreamDeltaStore = false;
-  private compactionTextStore: string;
   private pendingUserTurnStore: string | undefined;
-  private pendingApproval: PendingApprovalState<State, ToolRequest> | undefined;
-  private earlyApprovalQueue: EarlyStreamApprovalQueueItem<State, ToolRequest>[] = [];
-  private codeModeApprovalQueue: PendingApprovalState<State, ToolRequest>[] = [];
-  private pendingApprovalSlotWaiters: Array<(canProceed: boolean) => void> = [];
-  private earlyApprovalOrderChain: Promise<void> | undefined;
-  private pendingQuestions: PendingQuestionsState<ToolRequest> | undefined;
-  private codeModeQuestionsQueue: PendingQuestionsState<ToolRequest>[] = [];
-  private foregroundCodeModeAbortController = new AbortController();
-  private readonly codeModeFinishTaskExecutions = new Map<
-    string,
-    RuntimeToolExecution<ToolRequest>
-  >();
-  private readonly codeModeNestedAgentsByToolCallId = new Map<string, NestedAgentsNotification[]>();
-  private readonly deliveredCodeModeToolCallIds = new Set<string>();
-  private readonly runtimeDeferredUserGuidances: DeferredUserGuidance[] = [];
-  private pendingManualApproval: PendingManualApprovalState<ToolRequest> | undefined;
-  private pendingStreamingRound: PendingStreamingRound<State, ToolRequest> | undefined;
+  private readonly approvals = new ApprovalQueueController<State, ToolRequest>();
+  private readonly streaming = new StreamingRoundState<State, ToolRequest>();
+  private readonly backgroundTools = new BackgroundToolSlot<State, ToolRequest>();
+  private readonly codeMode = new CodeModeRuntimeState<ToolRequest>();
   private pendingToolAgentRound: PendingToolAgentRound<State, ToolRequest> | undefined;
   private pendingToolCallContinuation: PendingToolCallContinuation<State, ToolRequest> | undefined;
-  private pendingBackgroundToolExecution:
-    | PendingBackgroundToolExecution<State, ToolRequest>
-    | undefined;
-  private deferredBackgroundToolExecutions: DeferredBackgroundToolExecutionSpec<
-    State,
-    ToolRequest
-  >[] = [];
   private readonly turnToolStateByTurn = new WeakMap<RuntimeTurnContext<ToolRequest>, State>();
   private pendingHistoryCompaction: PendingHistoryCompaction<State, ToolRequest> | undefined;
   private childSessionsStore: RuntimeSubagentSessionArchiveEntry[];
   /** pendingToolCallContinuation is already cleared during a synchronous await of performToolExecution, so these are counted separately */
   private inFlightSynchronousToolExecutionsStore = 0;
   private completedTurnResultStore: RuntimeTurnResult<State, ToolRequest> | undefined;
-  private completedManualToolCommandResultStore:
-    | RuntimeCompletedManualToolCommandResult<ToolRequest>
-    | undefined;
   private completedManualHistoryCompactionResultStore:
     | RuntimeManualHistoryCompactionResult
     | undefined;
-  private pendingLastEventAtStore: number | undefined;
   private loopEnabledStore: boolean;
   private readonly runtimeDepthStore: number;
   private childSessionCounterStore: number;
@@ -262,12 +232,6 @@ export class AgentRuntime<Config, State, ToolRequest> {
     this.pendingImagePathsStore = [];
     this.pendingMcpResourcesStore = [];
     this.pendingMcpAppContextsStore = new Map();
-    this.pendingAssistantTextStore = "";
-    this.thinkingTextStore = "";
-    this.toolPreviewSeenInStreamRoundStore = false;
-    this.providerBuiltinToolTerminalSeenInStreamRoundStore = false;
-    this.awaitingPostBuiltInToolStreamDeltaStore = false;
-    this.compactionTextStore = "";
     this.childSessionsStore = [];
     this.loopEnabledStore = false;
     this.runtimeDepthStore = runtimeDepth;
@@ -307,7 +271,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
           llmTransport: new Proxy(options.llmTransport, {
             get: (target, key) => {
               if (key === "startToolAgentRound") {
-                return async (config: Config, state: State, tools: JsonValue) =>
+                return async (config: Config, state: State, tools: readonly ToolDefinition[]) =>
                   target.startToolAgentRound(
                     config,
                     await this.prepareTaskNotificationState(state),
@@ -315,7 +279,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
                   );
               }
               if (key === "startToolAgentRoundStreaming" && target.startToolAgentRoundStreaming) {
-                return async (config: Config, state: State, tools: JsonValue) =>
+                return async (config: Config, state: State, tools: readonly ToolDefinition[]) =>
                   target.startToolAgentRoundStreaming!(
                     config,
                     await this.prepareTaskNotificationState(state),
@@ -361,8 +325,8 @@ export class AgentRuntime<Config, State, ToolRequest> {
     if (
       !tasks ||
       hasUnansweredAssistantToolCalls(this.historyStore) ||
-      this.pendingApproval ||
-      this.pendingQuestions
+      this.approvals.pendingApproval ||
+      this.approvals.pendingQuestions
     )
       return state;
     const notifications = tasks.manager.pendingNotifications(tasks.scope);
@@ -464,94 +428,17 @@ export class AgentRuntime<Config, State, ToolRequest> {
     if (failures.length) throw new AggregateError(failures, "Runtime shutdown failed.");
   }
 
-  private emitCodeModeApprovalRequested(entry: PendingApprovalState<State, ToolRequest>): void {
-    this.emitEvent({
-      kind: "approval-requested",
-      approval: {
-        requestId: entry.requestId,
-        prompt: entry.prompt,
-        request: entry.request,
-        ...(entry.rememberTarget !== undefined ? { rememberTarget: entry.rememberTarget } : {}),
-        toolCallId: entry.toolCallId,
-        toolName: entry.toolName,
-        codeModeInner: true,
-      },
-    });
-  }
-
-  private emitCodeModeQuestionsRequested(entry: PendingQuestionsState<ToolRequest>): void {
-    this.emitEvent({
-      kind: "questions-requested",
-      questions: {
-        requestId: entry.requestId,
-        request: entry.request,
-        toolCallId: entry.toolCallId,
-        toolName: entry.toolName,
-        questions: entry.questions,
-        codeModeInner: true,
-      },
-    });
-  }
-
-  private enqueueCodeModeApproval(entry: PendingApprovalState<State, ToolRequest>): void {
-    if (!this.pendingApproval) {
-      this.pendingApproval = entry;
-      this.emitCodeModeApprovalRequested(entry);
-      return;
-    }
-    this.codeModeApprovalQueue.push(entry);
-  }
-
   private promoteNextCodeModeApproval(): void {
-    if (this.pendingApproval) {
-      return;
-    }
-    const next = this.codeModeApprovalQueue.shift();
-    if (!next) {
-      return;
-    }
-    this.pendingApproval = next;
-    this.emitCodeModeApprovalRequested(next);
-  }
-
-  private enqueueCodeModeQuestions(entry: PendingQuestionsState<ToolRequest>): void {
-    if (!this.pendingQuestions) {
-      this.pendingQuestions = entry;
-      this.emitCodeModeQuestionsRequested(entry);
-      return;
-    }
-    this.codeModeQuestionsQueue.push(entry);
+    this.approvals.promoteNextCodeModeApproval((event) => this.emitEvent(event));
   }
 
   private promoteNextCodeModeQuestions(): void {
-    if (this.pendingQuestions) {
-      return;
-    }
-    const next = this.codeModeQuestionsQueue.shift();
-    if (!next) {
-      return;
-    }
-    this.pendingQuestions = next;
-    this.emitCodeModeQuestionsRequested(next);
+    this.approvals.promoteNextCodeModeQuestions((event) => this.emitEvent(event));
   }
 
   private settleAllCodeModeWaiters(): void {
-    if (this.pendingApproval?.source === "code-mode") {
-      const active = this.pendingApproval;
-      this.pendingApproval = undefined;
-      active.resolveCodeModeDecision?.({ kind: "deny", resultText: "Tool call aborted." });
-    }
-    for (const queued of this.codeModeApprovalQueue.splice(0)) {
-      queued.resolveCodeModeDecision?.({ kind: "deny", resultText: "Tool call aborted." });
-    }
-    if (this.pendingQuestions) {
-      const active = this.pendingQuestions;
-      this.pendingQuestions = undefined;
-      active.resolveCodeModeQuestions({ status: "skipped" });
-    }
-    for (const queued of this.codeModeQuestionsQueue.splice(0)) {
-      queued.resolveCodeModeQuestions({ status: "skipped" });
-    }
+    this.approvals.clearCodeModeApprovals("Tool call aborted.");
+    this.approvals.clearCodeModeQuestions();
   }
 
   private async appendToolResultMessageWithOutputTruncation(
@@ -578,39 +465,19 @@ export class AgentRuntime<Config, State, ToolRequest> {
     outerToolCallId: string,
     notifications: readonly NestedAgentsNotification[],
   ): void {
-    if (notifications.length === 0) {
-      return;
-    }
-    if (this.deliveredCodeModeToolCallIds.has(outerToolCallId)) {
-      const reminder = formatNestedAgentsReminder(notifications);
-      if (reminder) {
-        this.recordContextMessage("system", reminder);
-      }
-      return;
-    }
-    const existing = this.codeModeNestedAgentsByToolCallId.get(outerToolCallId) ?? [];
-    for (const item of notifications) {
-      const index = existing.findIndex((candidate) => candidate.path === item.path);
-      if (index >= 0) {
-        existing[index] = item;
-      } else {
-        existing.push(item);
-      }
-    }
-    this.codeModeNestedAgentsByToolCallId.set(outerToolCallId, existing);
+    this.codeMode.recordNestedAgents(outerToolCallId, notifications, (reminder) => {
+      this.recordContextMessage("system", reminder);
+    });
   }
 
   private takeCodeModeNestedAgentsNotifications(
     toolCallId: string,
   ): readonly NestedAgentsNotification[] {
-    this.deliveredCodeModeToolCallIds.add(toolCallId);
-    const collected = this.codeModeNestedAgentsByToolCallId.get(toolCallId) ?? [];
-    this.codeModeNestedAgentsByToolCallId.delete(toolCallId);
-    return collected;
+    return this.codeMode.takeNestedAgents(toolCallId);
   }
 
   private drainRuntimeDeferredGuidances(): DeferredUserGuidance[] {
-    return this.runtimeDeferredUserGuidances.splice(0);
+    return this.codeMode.drainDeferredGuidances();
   }
 
   private flushPendingHookContexts(): boolean {
@@ -630,8 +497,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
     state: State,
     turn: RuntimeTurnContext<ToolRequest>,
   ): RuntimeTurnResult<State, ToolRequest> | undefined {
-    const finishExecution = this.codeModeFinishTaskExecutions.get(outerToolCallId);
-    this.codeModeFinishTaskExecutions.delete(outerToolCallId);
+    const finishExecution = this.codeMode.takeFinishTask(outerToolCallId);
     if (
       !finishExecution ||
       !this.loopEnabledStore ||
@@ -658,7 +524,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
     const outstanding = this.readOutstandingToolTurnFlags();
     return (
       outstanding.hasPendingContinuation ||
-      this.pendingBackgroundToolExecution !== undefined ||
+      this.backgroundTools.isActive() ||
       outstanding.deferredBgCount > 0
     );
   }
@@ -791,9 +657,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
   takeCompletedManualToolCommandResult():
     | RuntimeCompletedManualToolCommandResult<ToolRequest>
     | undefined {
-    const result = this.completedManualToolCommandResultStore;
-    this.completedManualToolCommandResultStore = undefined;
-    return result;
+    return this.backgroundTools.takeCompletedManualResult();
   }
 
   takeCompletedManualHistoryCompactionResult(): RuntimeManualHistoryCompactionResult | undefined {
@@ -807,19 +671,19 @@ export class AgentRuntime<Config, State, ToolRequest> {
   }
 
   pendingAssistantText(): string {
-    return this.pendingAssistantTextStore;
+    return this.streaming.pendingAssistantText;
   }
 
   thinkingText(): string {
-    return this.thinkingTextStore;
+    return this.streaming.thinkingText;
   }
 
   compactionText(): string {
-    return this.compactionTextStore;
+    return this.streaming.compactionText;
   }
 
   backgroundToolStatus(): string | undefined {
-    return this.pendingBackgroundToolStatusStore;
+    return this.backgroundTools.statusText;
   }
 
   pendingImagePaths(): readonly string[] {
@@ -850,48 +714,45 @@ export class AgentRuntime<Config, State, ToolRequest> {
 
   hasPendingApproval(): boolean {
     return (
-      this.pendingApproval !== undefined ||
-      this.pendingManualApproval !== undefined ||
+      this.approvals.pendingApproval !== undefined ||
+      this.approvals.pendingManualApproval !== undefined ||
       this.findPendingSubagentWithApproval() !== undefined
     );
   }
 
   hasPendingQuestions(): boolean {
     return (
-      this.pendingQuestions !== undefined || this.findPendingSubagentWithQuestions() !== undefined
+      this.approvals.pendingQuestions !== undefined ||
+      this.findPendingSubagentWithQuestions() !== undefined
     );
   }
 
   currentPendingApproval(requestId?: string): RuntimePendingApproval<ToolRequest> | undefined {
-    if (
-      this.pendingApproval &&
-      (requestId === undefined || this.pendingApproval.requestId === requestId)
-    ) {
+    const pendingApproval = this.approvals.pendingApproval;
+    if (pendingApproval && (requestId === undefined || pendingApproval.requestId === requestId)) {
       return {
-        requestId: this.pendingApproval.requestId,
-        prompt: this.pendingApproval.prompt,
-        request: this.pendingApproval.request,
-        ...(this.pendingApproval.rememberTarget !== undefined
-          ? { rememberTarget: this.pendingApproval.rememberTarget }
+        requestId: pendingApproval.requestId,
+        prompt: pendingApproval.prompt,
+        request: pendingApproval.request,
+        ...(pendingApproval.rememberTarget !== undefined
+          ? { rememberTarget: pendingApproval.rememberTarget }
           : {}),
-        toolCallId: this.pendingApproval.toolCallId,
-        toolName: this.pendingApproval.toolName,
-        ...(this.pendingApproval.source === "code-mode" ? { codeModeInner: true } : {}),
+        toolCallId: pendingApproval.toolCallId,
+        toolName: pendingApproval.toolName,
+        ...(pendingApproval.source === "code-mode" ? { codeModeInner: true } : {}),
       };
     }
 
-    if (
-      this.pendingManualApproval &&
-      (requestId === undefined || this.pendingManualApproval.requestId === requestId)
-    ) {
+    const pendingManual = this.approvals.pendingManualApproval;
+    if (pendingManual && (requestId === undefined || pendingManual.requestId === requestId)) {
       return {
-        requestId: this.pendingManualApproval.requestId,
-        prompt: this.pendingManualApproval.prompt,
-        request: this.pendingManualApproval.request,
-        ...(this.pendingManualApproval.rememberTarget !== undefined
-          ? { rememberTarget: this.pendingManualApproval.rememberTarget }
+        requestId: pendingManual.requestId,
+        prompt: pendingManual.prompt,
+        request: pendingManual.request,
+        ...(pendingManual.rememberTarget !== undefined
+          ? { rememberTarget: pendingManual.rememberTarget }
           : {}),
-        toolName: this.pendingManualApproval.toolName,
+        toolName: pendingManual.toolName,
       };
     }
 
@@ -911,16 +772,14 @@ export class AgentRuntime<Config, State, ToolRequest> {
   }
 
   currentPendingQuestions(requestId?: string): RuntimePendingQuestions<ToolRequest> | undefined {
-    if (
-      this.pendingQuestions &&
-      (requestId === undefined || this.pendingQuestions.requestId === requestId)
-    ) {
+    const pendingQuestions = this.approvals.pendingQuestions;
+    if (pendingQuestions && (requestId === undefined || pendingQuestions.requestId === requestId)) {
       return {
-        requestId: this.pendingQuestions.requestId,
-        request: this.pendingQuestions.request,
-        toolCallId: this.pendingQuestions.toolCallId,
-        toolName: this.pendingQuestions.toolName,
-        questions: this.pendingQuestions.questions,
+        requestId: pendingQuestions.requestId,
+        request: pendingQuestions.request,
+        toolCallId: pendingQuestions.toolCallId,
+        toolName: pendingQuestions.toolName,
+        questions: pendingQuestions.questions,
         codeModeInner: true,
       };
     }
@@ -982,21 +841,26 @@ export class AgentRuntime<Config, State, ToolRequest> {
     deferredBgCount: number;
   } {
     const hasFormalPendingApproval =
-      this.pendingManualApproval !== undefined ||
-      (this.pendingApproval !== undefined && this.pendingApproval.source !== "code-mode") ||
-      this.earlyApprovalQueue.length > 0;
+      this.approvals.pendingManualApproval !== undefined ||
+      (this.approvals.pendingApproval !== undefined &&
+        this.approvals.pendingApproval.source !== "code-mode") ||
+      this.approvals.earlyApprovalQueue.length > 0;
     return {
       hasPendingApproval: hasFormalPendingApproval,
       hasPendingContinuation: this.pendingToolCallContinuation !== undefined,
       hasPendingQuestions: false,
-      deferredBgCount: this.deferredBackgroundToolExecutions.length,
+      deferredBgCount: this.backgroundTools.deferredExecutions.length,
     };
   }
 
   advanceTurnToolState(turn: RuntimeTurnContext<ToolRequest>, state: State): void {
     this.turnToolStateByTurn.set(turn, state);
-    if (this.pendingApproval?.turn === turn) {
-      this.pendingApproval = { ...this.pendingApproval, state };
+    if (
+      this.approvals.pendingApproval &&
+      this.approvals.pendingApproval.source !== "code-mode" &&
+      this.approvals.pendingApproval.turn === turn
+    ) {
+      this.approvals.pendingApproval = { ...this.approvals.pendingApproval, state };
     }
     if (this.pendingToolCallContinuation?.turn === turn) {
       this.pendingToolCallContinuation = { ...this.pendingToolCallContinuation, state };
@@ -1010,26 +874,22 @@ export class AgentRuntime<Config, State, ToolRequest> {
   isBusy(): boolean {
     return (
       this.inFlightSynchronousToolExecutionsStore > 0 ||
-      this.pendingStreamingRound !== undefined ||
+      this.streaming.pendingRound !== undefined ||
       this.pendingToolAgentRound !== undefined ||
       this.pendingToolCallContinuation !== undefined ||
-      this.pendingBackgroundToolExecution !== undefined ||
-      this.deferredBackgroundToolExecutions.length > 0 ||
+      this.backgroundTools.isActive() ||
+      this.backgroundTools.deferredExecutions.length > 0 ||
       this.pendingHistoryCompaction !== undefined ||
-      this.pendingQuestions !== undefined ||
-      this.pendingApproval !== undefined ||
-      this.pendingManualApproval !== undefined
+      this.approvals.pendingQuestions !== undefined ||
+      this.approvals.pendingApproval !== undefined ||
+      this.approvals.pendingManualApproval !== undefined
     );
   }
 
   abort(): void {
     this.foregroundGeneration += 1;
-    this.codeModeFinishTaskExecutions.clear();
-    this.codeModeNestedAgentsByToolCallId.clear();
-    this.deliveredCodeModeToolCallIds.clear();
-    this.runtimeDeferredUserGuidances.splice(0);
-    this.foregroundCodeModeAbortController.abort(new Error("Foreground turn stopped."));
-    this.foregroundCodeModeAbortController = new AbortController();
+    this.codeMode.clearAll();
+    this.codeMode.abortForeground(new Error("Foreground turn stopped."));
     if (!this.isBusy()) {
       return;
     }
@@ -1056,9 +916,9 @@ export class AgentRuntime<Config, State, ToolRequest> {
       }
     }
 
-    const hasPendingAssistantText = this.pendingAssistantTextStore.trim().length > 0;
-    const completedProviderTools = this.pendingStreamingRound
-      ? [...this.pendingStreamingRound.completedProviderTools.values()]
+    const hasPendingAssistantText = this.streaming.pendingAssistantText.trim().length > 0;
+    const completedProviderTools = this.streaming.pendingRound
+      ? [...this.streaming.pendingRound.completedProviderTools.values()]
       : [];
 
     if (hasPendingAssistantText) {
@@ -1066,7 +926,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
         role: "assistant",
         content: [
           ...completedProviderTools,
-          ...createLlmMessageContentFromText(this.pendingAssistantTextStore),
+          ...createLlmMessageContentFromText(this.streaming.pendingAssistantText),
         ],
       });
       this.emitEvent({ kind: "assistant-response-completed" });
@@ -1075,19 +935,19 @@ export class AgentRuntime<Config, State, ToolRequest> {
     }
 
     this.pendingUserTurnStore = undefined;
-    clearEarlyApprovalWaiters(this as unknown as TurnMachineRuntime<Config, State, ToolRequest>);
-    if (this.pendingApproval?.source !== "code-mode") {
-      this.pendingApproval = undefined;
+    this.approvals.clearEarlyWaiters();
+    if (this.approvals.pendingApproval?.source !== "code-mode") {
+      this.approvals.pendingApproval = undefined;
       this.promoteNextCodeModeApproval();
     }
-    this.pendingManualApproval = undefined;
-    this.pendingBackgroundToolStatusStore = undefined;
+    this.approvals.pendingManualApproval = undefined;
+    this.backgroundTools.statusText = undefined;
     this.clearPendingStreamingState();
     this.clearPendingNonStreamingState();
   }
 
   hasPendingManualApproval(): boolean {
-    return this.pendingManualApproval !== undefined;
+    return this.approvals.pendingManualApproval !== undefined;
   }
 
   replaceHistory(history: LlmMessage[], options: { retainBackgroundHistory?: boolean } = {}): void {
@@ -1097,26 +957,23 @@ export class AgentRuntime<Config, State, ToolRequest> {
       options.retainBackgroundHistory === false
         ? repaired
         : this.mergeRetainedTaskMessages(repaired);
-    clearEarlyApprovalWaiters(this as unknown as TurnMachineRuntime<Config, State, ToolRequest>);
+    this.approvals.clearEarlyWaiters();
     this.clearPendingStreamingState();
     this.clearPendingNonStreamingState();
-    this.pendingBackgroundToolStatusStore = undefined;
+    this.backgroundTools.statusText = undefined;
     this.pendingImagePathsStore = [];
     this.pendingMcpResourcesStore = [];
     this.pendingMcpAppContextsStore.clear();
     this.pendingUserTurnStore = undefined;
-    this.codeModeFinishTaskExecutions.clear();
-    this.codeModeNestedAgentsByToolCallId.clear();
-    this.deliveredCodeModeToolCallIds.clear();
-    this.runtimeDeferredUserGuidances.splice(0);
+    this.codeMode.clearAll();
     if (options.retainBackgroundHistory === false) {
       this.settleAllCodeModeWaiters();
     }
-    if (this.pendingApproval?.source !== "code-mode") {
-      this.pendingApproval = undefined;
+    if (this.approvals.pendingApproval?.source !== "code-mode") {
+      this.approvals.pendingApproval = undefined;
       this.promoteNextCodeModeApproval();
     }
-    this.pendingManualApproval = undefined;
+    this.approvals.pendingManualApproval = undefined;
     this.childSessionsStore =
       options.retainBackgroundHistory === false ? [] : this.retainedTaskChildSessions();
     this.options.nestedAgentsTracker?.resetForCompaction();
@@ -1140,23 +997,20 @@ export class AgentRuntime<Config, State, ToolRequest> {
     this.loopEnabledStore = archive.loopEnabled === true;
     this.options.toolExecutor.setLoopToolExposure?.(this.loopEnabledStore);
     this.requestTraceStore = [];
-    clearEarlyApprovalWaiters(this as unknown as TurnMachineRuntime<Config, State, ToolRequest>);
+    this.approvals.clearEarlyWaiters();
     this.clearPendingStreamingState();
     this.clearPendingNonStreamingState();
-    this.pendingBackgroundToolStatusStore = undefined;
+    this.backgroundTools.statusText = undefined;
     this.pendingImagePathsStore = [];
     this.pendingMcpResourcesStore = [];
     this.pendingMcpAppContextsStore.clear();
     this.pendingUserTurnStore = undefined;
-    this.codeModeFinishTaskExecutions.clear();
-    this.codeModeNestedAgentsByToolCallId.clear();
-    this.deliveredCodeModeToolCallIds.clear();
-    this.runtimeDeferredUserGuidances.splice(0);
-    if (this.pendingApproval?.source !== "code-mode") {
-      this.pendingApproval = undefined;
+    this.codeMode.clearAll();
+    if (this.approvals.pendingApproval?.source !== "code-mode") {
+      this.approvals.pendingApproval = undefined;
       this.promoteNextCodeModeApproval();
     }
-    this.pendingManualApproval = undefined;
+    this.approvals.pendingManualApproval = undefined;
     this.childSessionsStore = (archive.subagentSessions ?? []).map((entry) => ({
       summary: { ...entry.summary },
       ...(entry.backgroundTaskNotifications
@@ -1412,9 +1266,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
   }
 
   private async compactHistoryImmediate(): Promise<RuntimeCompactionRecord> {
-    return compactHistoryImmediateInternal(
-      this as unknown as CompactionRuntime<Config, State, ToolRequest>,
-    );
+    return compactHistoryImmediateInternal(this.createCompactionContext());
   }
 
   async submitUserTurn(
@@ -1569,20 +1421,13 @@ export class AgentRuntime<Config, State, ToolRequest> {
   }
 
   handleStreamStallTimeout(nowMs = Date.now(), stallTimeoutMs = STREAM_STALL_TIMEOUT_MS): void {
-    handleStreamStallTimeoutInternal(
-      this as unknown as StreamingRuntime<Config, State, ToolRequest>,
-      nowMs,
-      stallTimeoutMs,
-    );
+    handleStreamStallTimeoutInternal(this.createStreamingContext(), nowMs, stallTimeoutMs);
   }
 
   async resumePendingApproval(
     decision: RuntimeApprovalDecision,
   ): Promise<RuntimeTurnResult<State, ToolRequest>> {
-    return resumePendingApprovalInternal(
-      this as unknown as TurnMachineRuntime<Config, State, ToolRequest>,
-      decision,
-    );
+    return resumePendingApprovalInternal(this.createTurnMachineContext(), decision);
   }
 
   async continuePendingApproval(
@@ -1590,20 +1435,20 @@ export class AgentRuntime<Config, State, ToolRequest> {
     requestId?: string,
   ): Promise<void> {
     if (
-      this.pendingManualApproval &&
-      (requestId === undefined || this.pendingManualApproval.requestId === requestId)
+      this.approvals.pendingManualApproval &&
+      (requestId === undefined || this.approvals.pendingManualApproval.requestId === requestId)
     ) {
       const result = await this.continuePendingManualToolApproval(decision, requestId);
-      if (result.kind === "completed") this.completedManualToolCommandResultStore = result;
+      if (result.kind === "completed") this.backgroundTools.completedManualResult = result;
       return;
     }
-    const pending = this.pendingApproval;
+    const pending = this.approvals.pendingApproval;
     if (!pending || (requestId !== undefined && pending.requestId !== requestId)) {
       await this.continuePendingSubagentApproval(decision, requestId);
       return;
     }
 
-    this.pendingApproval = undefined;
+    this.approvals.pendingApproval = undefined;
     this.emitEvent({
       kind: "approval-resolved",
       toolCallId: pending.toolCallId,
@@ -1614,12 +1459,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
     });
 
     if (pending.source === "code-mode") {
-      if (decision.kind === "allow" && decision.remember && pending.rememberTarget !== undefined) {
-        await this.options.toolExecutor.rememberApproval(pending.rememberTarget, decision.remember);
-      }
-      pending.resolveCodeModeDecision?.(decision);
-      pumpEarlyApprovalQueue(this as unknown as TurnMachineRuntime<Config, State, ToolRequest>);
-      this.promoteNextCodeModeApproval();
+      await this.continueCodeModePendingApproval(pending, decision);
       return;
     }
 
@@ -1628,209 +1468,191 @@ export class AgentRuntime<Config, State, ToolRequest> {
     if (pending.source === "early-stream") {
       pending.resolveEarlyDecision?.(decision);
     }
-    // Whether this decision came from early-stream or a formal approval, once the slot is
-    // released the queued early approval must be promoted: if the formal branch does not pump,
-    // the queued waiter's promise would never be settled.
-    pumpEarlyApprovalQueue(this as unknown as TurnMachineRuntime<Config, State, ToolRequest>);
-    this.promoteNextCodeModeApproval();
+    // Always promote queued early/code-mode approvals once the single slot opens.
+    this.pumpApprovalQueues();
     if (pending.source === "early-stream") {
       return;
     }
 
     if (decision.kind === "allow") {
-      if (decision.remember && pending.rememberTarget !== undefined) {
-        await this.options.toolExecutor.rememberApproval(pending.rememberTarget, decision.remember);
-      }
+      await this.continueAllowedFormalApproval(pending, decision);
+      return;
+    }
 
-      if (this.options.toolExecutor.shouldExecuteInBackground?.(pending.request) ?? false) {
-        const executionState = this.resolveTurnToolState(pending.turn, pending.state);
-        this.scheduleBackgroundToolExecutionAsync(
-          pending.pendingUserInput,
-          executionState,
-          pending.request,
-          pending.toolCallId,
-          pending.toolName,
-          pending.argumentsJson,
-          pending.turn,
-          pending.resumeAsStreaming,
-          pending.streamingEmitBeginResponse,
-          pending.earlyToolExecutions,
-        );
-        if (pending.remainingCalls.length > 0) {
-          this.queuePendingToolCallContinuation(
-            executionState,
-            pending.pendingUserInput,
-            pending.remainingCalls,
-            pending.turn,
-            pending.resumeAsStreaming,
-            pending.streamingEmitBeginResponse,
-            pending.earlyToolExecutions,
-          );
-        }
-        return;
-      }
+    await this.continueRejectedFormalApproval(pending, decision);
+  }
 
-      const execution = await this.performToolExecution(
-        pending.request,
-        pending.toolName,
-        pending.toolCallId,
-      );
-      const finished = buildRuntimeToolExecution({
+  private pumpApprovalQueues(): void {
+    this.approvals.pumpEarlyQueue({
+      emitEvent: (event) => this.emitEvent(event),
+      resolveTurnToolState: (turn, fallback) => this.resolveTurnToolState(turn, fallback),
+    });
+    this.promoteNextCodeModeApproval();
+  }
+
+  private async continueCodeModePendingApproval(
+    pending: CodeModePendingApprovalState<ToolRequest>,
+    decision: RuntimeApprovalDecision,
+  ): Promise<void> {
+    if (decision.kind === "allow" && decision.remember && pending.rememberTarget !== undefined) {
+      await this.options.toolExecutor.rememberApproval(pending.rememberTarget, decision.remember);
+    }
+    pending.resolveCodeModeDecision(decision);
+    this.pumpApprovalQueues();
+  }
+
+  private async continueAllowedFormalApproval(
+    pending: FormalPendingApprovalState<State, ToolRequest>,
+    decision: Extract<RuntimeApprovalDecision, { kind: "allow" }>,
+  ): Promise<void> {
+    if (decision.remember && pending.rememberTarget !== undefined) {
+      await this.options.toolExecutor.rememberApproval(pending.rememberTarget, decision.remember);
+    }
+
+    if (this.options.toolExecutor.shouldExecuteInBackground?.(pending.request) ?? false) {
+      const executionState = this.resolveTurnToolState(pending.turn, pending.state);
+      this.scheduleBackgroundToolExecutionAsync({
+        pendingUserInput: pending.pendingUserInput,
+        state: executionState,
+        request: pending.request,
+        toolCallId: pending.toolCallId,
+        toolName: pending.toolName,
+        argumentsJson: pending.argumentsJson,
+        turn: pending.turn,
+        resumeAsStreaming: pending.resumeAsStreaming,
+        streamingEmitBeginResponse: pending.streamingEmitBeginResponse,
+        ...(pending.earlyToolExecutions
+          ? { earlyToolExecutions: pending.earlyToolExecutions }
+          : {}),
+      });
+      if (pending.remainingCalls.length > 0) {
+        this.queuePendingToolCallContinuation({
+          state: executionState,
+          pendingUserInput: pending.pendingUserInput,
+          calls: pending.remainingCalls,
+          turn: pending.turn,
+          resumeAsStreaming: pending.resumeAsStreaming,
+          streamingEmitBeginResponse: pending.streamingEmitBeginResponse,
+          ...(pending.earlyToolExecutions
+            ? { earlyToolExecutions: pending.earlyToolExecutions }
+            : {}),
+        });
+      }
+      return;
+    }
+
+    const execution = await this.performToolExecution(
+      pending.request,
+      pending.toolName,
+      pending.toolCallId,
+    );
+    const finished = buildRuntimeToolExecution({
+      toolCallId: pending.toolCallId,
+      toolName: pending.toolName,
+      request: pending.request,
+      output: execution.output,
+      failed: execution.failed,
+    });
+    pending.turn.toolExecutions.push(finished);
+    this.emitEvent({ kind: "tool-execution-finished", execution: finished });
+    enqueueDeferredToolOutputGuidance(pending.turn, pending.toolName, execution.output);
+
+    const committed = await commitToolOutcome(
+      {
+        options: this.options,
+        historyStore: this.historyStore,
+        takeCodeModeNestedAgentsNotifications: (id) =>
+          this.takeCodeModeNestedAgentsNotifications(id),
+        appendToolResultToState: (state, toolCallId, content) =>
+          this.options.appendToolResultMessage(state, toolCallId, content),
+        consumeCodeModeFinishTaskResult: (outerToolCallId, exec, state, turn) =>
+          this.consumeCodeModeFinishTaskResult(outerToolCallId, exec, state, turn),
+      },
+      {
+        state: pending.state,
         toolCallId: pending.toolCallId,
         toolName: pending.toolName,
         request: pending.request,
-        output: execution.output,
+        summaryText: execution.output.summaryText,
         failed: execution.failed,
+        ...(execution.output.execution?.outputBudgetManaged === true
+          ? { outputBudgetManaged: true }
+          : {}),
+        ...(execution.output.hostUi ? { hostUi: execution.output.hostUi } : {}),
+        turn: pending.turn,
+      },
+    );
+    if (committed.kind === "finished-turn") {
+      this.completeTurn(committed.result, { viaFinishTask: true });
+      return;
+    }
+
+    if (pending.remainingCalls.length > 0) {
+      this.queuePendingToolCallContinuation({
+        state: committed.state,
+        pendingUserInput: pending.pendingUserInput,
+        calls: pending.remainingCalls,
+        turn: pending.turn,
+        resumeAsStreaming: pending.resumeAsStreaming,
+        streamingEmitBeginResponse: pending.streamingEmitBeginResponse,
+        ...(pending.earlyToolExecutions
+          ? { earlyToolExecutions: pending.earlyToolExecutions }
+          : {}),
       });
-      pending.turn.toolExecutions.push(finished);
-      this.emitEvent({ kind: "tool-execution-finished", execution: finished });
-      enqueueDeferredToolOutputGuidance(pending.turn, pending.toolName, execution.output);
-
-      const resumedState = await this.appendToolResultMessageWithOutputTruncation(
-        pending.state,
-        pending.toolCallId,
-        execution.output.summaryText,
-        {
-          toolName: pending.toolName,
-          request: pending.request,
-          failed: execution.failed,
-          ...(execution.output.execution?.outputBudgetManaged === true
-            ? { outputBudgetManaged: true }
-            : {}),
-        },
-      );
-      const finishTurnResult = this.consumeCodeModeFinishTaskResult(
-        pending.toolCallId,
-        {
-          failed: execution.failed,
-          ...(execution.output.hostUi ? { hostUi: execution.output.hostUi } : {}),
-        },
-        resumedState,
-        pending.turn,
-      );
-      if (finishTurnResult) {
-        this.completeTurn(finishTurnResult, { viaFinishTask: true });
-        return;
-      }
-
-      if (pending.remainingCalls.length > 0) {
-        this.queuePendingToolCallContinuation(
-          resumedState,
-          pending.pendingUserInput,
-          pending.remainingCalls,
-          pending.turn,
-          pending.resumeAsStreaming,
-          pending.streamingEmitBeginResponse,
-          pending.earlyToolExecutions,
-        );
-        return;
-      }
-
-      if (pending.resumeAsStreaming) {
-        await this.startStreamingRound(
-          resumedState,
-          pending.pendingUserInput,
-          pending.turn,
-          pending.streamingEmitBeginResponse,
-        );
-        return;
-      }
-
-      this.startToolAgentRoundAsync(resumedState, pending.pendingUserInput, pending.turn);
       return;
     }
 
-    if (decision.kind === "guidance") {
-      const guidanceText = formatApprovalRejectionText(decision);
-      const guidanceMessage = decision.userMessage.trim();
-      commitSyntheticToolExecutionFailure(
-        this as unknown as TurnMachineRuntime<Config, State, ToolRequest>,
-        pending.turn,
-        pending.request,
-        pending.toolCallId,
-        pending.toolName,
-        guidanceText,
-      );
-      const resumedState = await this.appendToolResultMessageWithOutputTruncation(
-        pending.state,
-        pending.toolCallId,
-        guidanceText,
-      );
-      this.advanceTurnToolState(pending.turn, resumedState);
-
-      if (!guidanceMessage) {
-        if (pending.remainingCalls.length > 0) {
-          this.queuePendingToolCallContinuation(
-            resumedState,
-            pending.pendingUserInput,
-            pending.remainingCalls,
-            pending.turn,
-            pending.resumeAsStreaming,
-            pending.streamingEmitBeginResponse,
-            pending.earlyToolExecutions,
-          );
-          return;
-        }
-
-        await this.resumeToolTurnAfterResolvedDenial(
-          pending.turn,
-          pending.pendingUserInput,
-          pending.resumeAsStreaming,
-          pending.streamingEmitBeginResponse,
-        );
-        return;
-      }
-
-      enqueueDeferredUserGuidance(pending.turn, guidanceMessage);
-
-      if (pending.remainingCalls.length > 0) {
-        this.queuePendingToolCallContinuation(
-          resumedState,
-          pending.pendingUserInput,
-          pending.remainingCalls,
-          pending.turn,
-          pending.resumeAsStreaming,
-          pending.streamingEmitBeginResponse,
-          pending.earlyToolExecutions,
-        );
-        return;
-      }
-
-      await this.resumeToolTurnAfterResolvedDenial(
-        pending.turn,
+    if (pending.resumeAsStreaming) {
+      await this.startStreamingRound(
+        committed.state,
         pending.pendingUserInput,
-        pending.resumeAsStreaming,
-        true,
+        pending.turn,
+        pending.streamingEmitBeginResponse,
       );
       return;
     }
 
-    const deniedText = formatApprovalRejectionText(decision);
+    this.startToolAgentRoundAsync(committed.state, pending.pendingUserInput, pending.turn);
+  }
+
+  private async continueRejectedFormalApproval(
+    pending: FormalPendingApprovalState<State, ToolRequest>,
+    decision: Extract<RuntimeApprovalDecision, { kind: "deny" | "guidance" }>,
+  ): Promise<void> {
+    const rejectionText = formatApprovalRejectionText(decision);
     commitSyntheticToolExecutionFailure(
-      this as unknown as TurnMachineRuntime<Config, State, ToolRequest>,
+      this.createTurnMachineContext(),
       pending.turn,
       pending.request,
       pending.toolCallId,
       pending.toolName,
-      deniedText,
+      rejectionText,
     );
     const resumedState = await this.appendToolResultMessageWithOutputTruncation(
       pending.state,
       pending.toolCallId,
-      deniedText,
+      rejectionText,
     );
     this.advanceTurnToolState(pending.turn, resumedState);
 
+    const hasGuidanceMessage =
+      decision.kind === "guidance" && decision.userMessage.trim().length > 0;
+    if (hasGuidanceMessage) {
+      enqueueDeferredUserGuidance(pending.turn, decision.userMessage.trim());
+    }
+
     if (pending.remainingCalls.length > 0) {
-      this.queuePendingToolCallContinuation(
-        resumedState,
-        pending.pendingUserInput,
-        pending.remainingCalls,
-        pending.turn,
-        pending.resumeAsStreaming,
-        pending.streamingEmitBeginResponse,
-        pending.earlyToolExecutions,
-      );
+      this.queuePendingToolCallContinuation({
+        state: resumedState,
+        pendingUserInput: pending.pendingUserInput,
+        calls: pending.remainingCalls,
+        turn: pending.turn,
+        resumeAsStreaming: pending.resumeAsStreaming,
+        streamingEmitBeginResponse: pending.streamingEmitBeginResponse,
+        ...(pending.earlyToolExecutions
+          ? { earlyToolExecutions: pending.earlyToolExecutions }
+          : {}),
+      });
       return;
     }
 
@@ -1838,14 +1660,14 @@ export class AgentRuntime<Config, State, ToolRequest> {
       pending.turn,
       pending.pendingUserInput,
       pending.resumeAsStreaming,
-      pending.streamingEmitBeginResponse,
+      hasGuidanceMessage ? true : pending.streamingEmitBeginResponse,
     );
   }
 
   async continuePendingQuestions(result: AskQuestionsResult, requestId?: string): Promise<void> {
     if (
-      !this.pendingQuestions ||
-      (requestId !== undefined && this.pendingQuestions.requestId !== requestId)
+      !this.approvals.pendingQuestions ||
+      (requestId !== undefined && this.approvals.pendingQuestions.requestId !== requestId)
     ) {
       const pendingSubagent = this.findPendingSubagentWithQuestions(requestId);
       if (!pendingSubagent) {
@@ -1862,8 +1684,8 @@ export class AgentRuntime<Config, State, ToolRequest> {
       return;
     }
 
-    const pending = this.pendingQuestions;
-    this.pendingQuestions = undefined;
+    const pending = this.approvals.pendingQuestions;
+    this.approvals.pendingQuestions = undefined;
     pending.resolveCodeModeQuestions(result);
     this.promoteNextCodeModeQuestions();
   }
@@ -1878,10 +1700,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
   async startManualToolCommand(
     message: string,
   ): Promise<RuntimeManualToolCommandStartResult<State, ToolRequest>> {
-    return startManualToolCommandInternal(
-      this as unknown as ManualToolsRuntime<Config, State, ToolRequest>,
-      message,
-    );
+    return startManualToolCommandInternal(this.createManualToolsContext(), message);
   }
 
   async startManualToolRequestDirect(
@@ -1903,10 +1722,391 @@ export class AgentRuntime<Config, State, ToolRequest> {
     requestId?: string,
   ): Promise<RuntimeManualToolCommandStartResult<State, ToolRequest>> {
     return continuePendingManualToolApprovalInternal(
-      this as unknown as ManualToolsRuntime<Config, State, ToolRequest>,
+      this.createManualToolsContext(),
       decision,
       requestId,
     );
+  }
+
+  private createTurnMachineContext(): TurnMachineRuntime<Config, State, ToolRequest> {
+    return AgentRuntime.buildTurnMachineContext(this);
+  }
+
+  private static buildTurnMachineContext<Config, State, ToolRequest>(
+    runtime: AgentRuntime<Config, State, ToolRequest>,
+  ): TurnMachineRuntime<Config, State, ToolRequest> {
+    return {
+      get options() {
+        return runtime.options;
+      },
+      get historyStore() {
+        return runtime.historyStore;
+      },
+      set historyStore(value) {
+        runtime.historyStore = value;
+      },
+      get requestTraceStore() {
+        return runtime.requestTraceStore;
+      },
+      get pendingUserTurnStore() {
+        return runtime.pendingUserTurnStore;
+      },
+      set pendingUserTurnStore(value) {
+        runtime.pendingUserTurnStore = value;
+      },
+      approvals: runtime.approvals,
+      get pendingToolAgentRound() {
+        return runtime.pendingToolAgentRound;
+      },
+      set pendingToolAgentRound(value) {
+        runtime.pendingToolAgentRound = value;
+      },
+      appendTrace: (trace, turn) => runtime.appendTrace(trace, turn),
+      clearStreamingUiState: () => runtime.clearStreamingUiState(),
+      completeTurn: (result, options) => runtime.completeTurn(result, options),
+      consumeCodeModeFinishTaskResult: (outerToolCallId, execution, state, turn) =>
+        runtime.consumeCodeModeFinishTaskResult(outerToolCallId, execution, state, turn),
+      drainRuntimeDeferredGuidances: () => runtime.drainRuntimeDeferredGuidances(),
+      flushPendingHookContexts: () => runtime.flushPendingHookContexts(),
+      takeCodeModeNestedAgentsNotifications: (toolCallId) =>
+        runtime.takeCodeModeNestedAgentsNotifications(toolCallId),
+      emitEvent: (event) => runtime.emitEvent(event),
+      recordContextMessage: (role, content) => runtime.recordContextMessage(role, content),
+      performToolExecution: (request, toolName, toolCallId) =>
+        runtime.performToolExecution(request, toolName, toolCallId),
+      startBackgroundToolExecutionAsync: (input) =>
+        runtime.startBackgroundToolExecutionAsync(input),
+      scheduleBackgroundToolExecutionAsync: (input) =>
+        runtime.scheduleBackgroundToolExecutionAsync(input),
+      resolveTurnToolState: (turn, fallback) => runtime.resolveTurnToolState(turn, fallback),
+      advanceTurnToolState: (turn, state) => runtime.advanceTurnToolState(turn, state),
+      startHistoryCompactionAsync: (input) => runtime.startHistoryCompactionAsync(input),
+      startStreamingRound: (state, pendingUserInput, turn, emitBeginResponse) =>
+        runtime.startStreamingRound(state, pendingUserInput, turn, emitBeginResponse),
+      queuePendingToolCallContinuation: (input) => runtime.queuePendingToolCallContinuation(input),
+      takeCompletedTurnResult: () => runtime.takeCompletedTurnResult(),
+      compactHistoryImmediate: () => runtime.compactHistoryImmediate(),
+      loopEnabled: () => runtime.loopEnabled(),
+      isBusy: () => runtime.isBusy(),
+      poll: () => runtime.poll(),
+    };
+  }
+
+  private createBackgroundToolsContext(): BackgroundToolsRuntime<Config, State, ToolRequest> {
+    return AgentRuntime.buildBackgroundToolsContext(this);
+  }
+
+  private static buildBackgroundToolsContext<Config, State, ToolRequest>(
+    runtime: AgentRuntime<Config, State, ToolRequest>,
+  ): BackgroundToolsRuntime<Config, State, ToolRequest> {
+    return {
+      get options() {
+        return runtime.options;
+      },
+      get historyStore() {
+        return runtime.historyStore;
+      },
+      set historyStore(value) {
+        runtime.historyStore = value;
+      },
+      get pendingBackgroundToolStatusStore() {
+        return runtime.backgroundTools.statusText;
+      },
+      set pendingBackgroundToolStatusStore(value) {
+        runtime.backgroundTools.statusText = value;
+      },
+      get pendingBackgroundToolExecution() {
+        return runtime.backgroundTools.pendingExecution;
+      },
+      set pendingBackgroundToolExecution(value) {
+        runtime.backgroundTools.pendingExecution = value;
+      },
+      get deferredBackgroundToolExecutions() {
+        return runtime.backgroundTools.deferredExecutions;
+      },
+      set deferredBackgroundToolExecutions(value) {
+        runtime.backgroundTools.deferredExecutions = value;
+      },
+      get completedManualToolCommandResultStore() {
+        return runtime.backgroundTools.completedManualResult;
+      },
+      set completedManualToolCommandResultStore(value) {
+        runtime.backgroundTools.completedManualResult = value;
+      },
+      emitEvent: (event) => runtime.emitEvent(event),
+      recordContextMessage: (role, content) => runtime.recordContextMessage(role, content),
+      startToolAgentRoundAsync: (state, pendingUserInput, turn, emptyAssistantRetries) =>
+        runtime.startToolAgentRoundAsync(state, pendingUserInput, turn, emptyAssistantRetries),
+      startStreamingRound: (state, pendingUserInput, turn, emitBeginResponse) =>
+        runtime.startStreamingRound(state, pendingUserInput, turn, emitBeginResponse),
+      queuePendingToolCallContinuation: (input) => runtime.queuePendingToolCallContinuation(input),
+      processToolCallsAsync: (input) => runtime.processToolCallsAsync(input),
+      readOutstandingToolTurnFlags: () => runtime.readOutstandingToolTurnFlags(),
+      advanceTurnToolState: (turn, state) => runtime.advanceTurnToolState(turn, state),
+      resolveTurnToolState: (turn, fallback) => runtime.resolveTurnToolState(turn, fallback),
+      completeTurn: (result, options) => runtime.completeTurn(result, options),
+      consumeCodeModeFinishTaskResult: (outerToolCallId, execution, state, turn) =>
+        runtime.consumeCodeModeFinishTaskResult(outerToolCallId, execution, state, turn),
+      takeCodeModeNestedAgentsNotifications: (toolCallId) =>
+        runtime.takeCodeModeNestedAgentsNotifications(toolCallId),
+    };
+  }
+
+  private createStreamingContext(): StreamingRuntime<Config, State, ToolRequest> {
+    return AgentRuntime.buildStreamingContext(this);
+  }
+
+  private static buildStreamingContext<Config, State, ToolRequest>(
+    runtime: AgentRuntime<Config, State, ToolRequest>,
+  ): StreamingRuntime<Config, State, ToolRequest> {
+    return {
+      get options() {
+        return runtime.options;
+      },
+      get historyStore() {
+        return runtime.historyStore;
+      },
+      set historyStore(value) {
+        runtime.historyStore = value;
+      },
+      get pendingUserTurnStore() {
+        return runtime.pendingUserTurnStore;
+      },
+      set pendingUserTurnStore(value) {
+        runtime.pendingUserTurnStore = value;
+      },
+      get pendingStreamingRound() {
+        return runtime.streaming.pendingRound;
+      },
+      set pendingStreamingRound(value) {
+        runtime.streaming.pendingRound = value;
+      },
+      get pendingToolAgentRound() {
+        return runtime.pendingToolAgentRound;
+      },
+      set pendingToolAgentRound(value) {
+        runtime.pendingToolAgentRound = value;
+      },
+      get pendingBackgroundToolExecution() {
+        return runtime.backgroundTools.pendingExecution;
+      },
+      set pendingBackgroundToolExecution(value) {
+        runtime.backgroundTools.pendingExecution = value;
+      },
+      get pendingHistoryCompaction() {
+        return runtime.pendingHistoryCompaction;
+      },
+      set pendingHistoryCompaction(value) {
+        runtime.pendingHistoryCompaction = value;
+      },
+      get pendingBackgroundToolStatusStore() {
+        return runtime.backgroundTools.statusText;
+      },
+      set pendingBackgroundToolStatusStore(value) {
+        runtime.backgroundTools.statusText = value;
+      },
+      get pendingAssistantTextStore() {
+        return runtime.streaming.pendingAssistantText;
+      },
+      set pendingAssistantTextStore(value) {
+        runtime.streaming.pendingAssistantText = value;
+      },
+      get thinkingTextStore() {
+        return runtime.streaming.thinkingText;
+      },
+      set thinkingTextStore(value) {
+        runtime.streaming.thinkingText = value;
+      },
+      get toolPreviewSeenInStreamRoundStore() {
+        return runtime.streaming.toolPreviewSeenInRound;
+      },
+      set toolPreviewSeenInStreamRoundStore(value) {
+        runtime.streaming.toolPreviewSeenInRound = value;
+      },
+      get providerBuiltinToolTerminalSeenInStreamRoundStore() {
+        return runtime.streaming.providerBuiltinToolTerminalSeenInRound;
+      },
+      set providerBuiltinToolTerminalSeenInStreamRoundStore(value) {
+        runtime.streaming.providerBuiltinToolTerminalSeenInRound = value;
+      },
+      get awaitingPostBuiltInToolStreamDeltaStore() {
+        return runtime.streaming.awaitingPostBuiltInToolStreamDelta;
+      },
+      set awaitingPostBuiltInToolStreamDeltaStore(value) {
+        runtime.streaming.awaitingPostBuiltInToolStreamDelta = value;
+      },
+      get compactionTextStore() {
+        return runtime.streaming.compactionText;
+      },
+      set compactionTextStore(value) {
+        runtime.streaming.compactionText = value;
+      },
+      get pendingLastEventAtStore() {
+        return runtime.streaming.pendingLastEventAt;
+      },
+      set pendingLastEventAtStore(value) {
+        runtime.streaming.pendingLastEventAt = value;
+      },
+      emitEvent: (event) => runtime.emitEvent(event),
+      appendTrace: (trace, turn) => runtime.appendTrace(trace as JsonValue[], turn),
+      storeCompletedTurnResult: (result) => runtime.storeCompletedTurnResult(result),
+      drainRuntimeDeferredGuidances: () => runtime.drainRuntimeDeferredGuidances(),
+      flushPendingHookContexts: () => runtime.flushPendingHookContexts(),
+      startHistoryCompactionAsync: (input) => runtime.startHistoryCompactionAsync(input),
+      processToolCallsAsync: (input) => runtime.processToolCallsAsync(input),
+      queuePendingToolCallContinuation: (input) => runtime.queuePendingToolCallContinuation(input),
+      startEarlyToolExecution: (call, earlyToolExecutions, context) =>
+        startEarlyToolExecutionInternal(
+          runtime.createTurnMachineContext(),
+          call,
+          earlyToolExecutions,
+          context,
+        ),
+      performToolExecution: (request, toolName, toolCallId) =>
+        runtime.performToolExecution(request, toolName, toolCallId),
+      loopEnabled: () => runtime.loopEnabled(),
+    };
+  }
+
+  private createCompactionContext(): CompactionRuntime<Config, State, ToolRequest> {
+    return AgentRuntime.buildCompactionContext(this);
+  }
+
+  private static buildCompactionContext<Config, State, ToolRequest>(
+    runtime: AgentRuntime<Config, State, ToolRequest>,
+  ): CompactionRuntime<Config, State, ToolRequest> {
+    return {
+      get options() {
+        return runtime.options;
+      },
+      get historyStore() {
+        return runtime.historyStore;
+      },
+      set historyStore(value) {
+        runtime.historyStore = value;
+      },
+      get compactionTextStore() {
+        return runtime.streaming.compactionText;
+      },
+      set compactionTextStore(value) {
+        runtime.streaming.compactionText = value;
+      },
+      get pendingHistoryCompaction() {
+        return runtime.pendingHistoryCompaction;
+      },
+      set pendingHistoryCompaction(value) {
+        runtime.pendingHistoryCompaction = value;
+      },
+      get completedManualHistoryCompactionResultStore() {
+        return runtime.completedManualHistoryCompactionResultStore;
+      },
+      set completedManualHistoryCompactionResultStore(value) {
+        runtime.completedManualHistoryCompactionResultStore = value;
+      },
+      emitEvent: (event) => runtime.emitEvent(event),
+      completeTurn: (result) => runtime.completeTurn(result),
+      startToolAgentRoundAsync: (state, pendingUserInput, turn, emptyAssistantRetries) =>
+        runtime.startToolAgentRoundAsync(state, pendingUserInput, turn, emptyAssistantRetries),
+      startStreamingRound: (state, pendingUserInput, turn, emitBeginResponse) =>
+        runtime.startStreamingRound(state, pendingUserInput, turn, emitBeginResponse),
+      takeCompletedManualHistoryCompactionResult: () =>
+        runtime.takeCompletedManualHistoryCompactionResult(),
+      isBusy: () => runtime.isBusy(),
+      poll: () => runtime.poll(),
+      syncSessionTranscriptFromHistory: (history) =>
+        runtime.syncSessionTranscriptFromHistory(history),
+    };
+  }
+
+  private createManualToolsContext(): ManualToolsRuntime<Config, State, ToolRequest> {
+    return AgentRuntime.buildManualToolsContext(this);
+  }
+
+  private static buildManualToolsContext<Config, State, ToolRequest>(
+    runtime: AgentRuntime<Config, State, ToolRequest>,
+  ): ManualToolsRuntime<Config, State, ToolRequest> {
+    return {
+      get options() {
+        return runtime.options;
+      },
+      get pendingManualApproval() {
+        return runtime.approvals.pendingManualApproval;
+      },
+      set pendingManualApproval(value) {
+        runtime.approvals.pendingManualApproval = value;
+      },
+      get completedManualToolCommandResultStore() {
+        return runtime.backgroundTools.completedManualResult;
+      },
+      set completedManualToolCommandResultStore(value) {
+        runtime.backgroundTools.completedManualResult = value;
+      },
+      emitEvent: (event) => runtime.emitEvent(event),
+      isBusy: () => runtime.isBusy(),
+      startUserTurn: (userInput, explicitImages) =>
+        runtime.startUserTurn(userInput, explicitImages),
+      startManualBackgroundToolExecution: (request, toolName) =>
+        runtime.startManualBackgroundToolExecution(request, toolName),
+      performToolExecution: (request, toolName, toolCallId) =>
+        runtime.performToolExecution(request, toolName, toolCallId),
+      takeCompletedManualToolCommandResult: () => runtime.takeCompletedManualToolCommandResult(),
+      waitForCompletedTurnResult: () => runtime.waitForCompletedTurnResult(),
+      poll: () => runtime.poll(),
+    };
+  }
+
+  private createContextRuntime(): ContextRuntime<Config, State, ToolRequest> {
+    return AgentRuntime.buildContextRuntime(this);
+  }
+
+  private static buildContextRuntime<Config, State, ToolRequest>(
+    runtime: AgentRuntime<Config, State, ToolRequest>,
+  ): ContextRuntime<Config, State, ToolRequest> {
+    return {
+      get options() {
+        return runtime.options;
+      },
+      get historyStore() {
+        return runtime.historyStore;
+      },
+      set historyStore(value) {
+        runtime.historyStore = value;
+      },
+      get pendingUserTurnStore() {
+        return runtime.pendingUserTurnStore;
+      },
+      set pendingUserTurnStore(value) {
+        runtime.pendingUserTurnStore = value;
+      },
+      takePendingImages: () => runtime.takePendingImages(),
+      takePendingMcpResources: () => runtime.takePendingMcpResources(),
+      takePendingMcpAppModelContexts: () => runtime.takePendingMcpAppModelContexts(),
+      recordContextMessage: (role, content) => runtime.recordContextMessage(role, content),
+    };
+  }
+
+  private createToolExecutionContext(): ToolExecutionRuntime<Config, State, ToolRequest> {
+    return AgentRuntime.buildToolExecutionContext(this);
+  }
+
+  private static buildToolExecutionContext<Config, State, ToolRequest>(
+    runtime: AgentRuntime<Config, State, ToolRequest>,
+  ): ToolExecutionRuntime<Config, State, ToolRequest> {
+    return {
+      get options() {
+        return runtime.options;
+      },
+      get historyStore() {
+        return runtime.historyStore;
+      },
+      get pendingBackgroundToolStatusStore() {
+        return runtime.backgroundTools.statusText;
+      },
+      set pendingBackgroundToolStatusStore(value) {
+        runtime.backgroundTools.statusText = value;
+      },
+      emitEvent: (event) => runtime.emitEvent(event),
+    };
   }
 
   private appendTrace(trace: JsonValue[], turn: RuntimeTurnContext<ToolRequest>): void {
@@ -1921,7 +2121,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
     emptyAssistantRetries = 0,
   ): void {
     startToolAgentRoundAsyncInternal(
-      this as unknown as TurnMachineRuntime<Config, State, ToolRequest>,
+      this.createTurnMachineContext(),
       state,
       pendingUserInput,
       turn,
@@ -1930,111 +2130,40 @@ export class AgentRuntime<Config, State, ToolRequest> {
   }
 
   private async pollPendingToolAgentRound(): Promise<void> {
-    return pollPendingToolAgentRoundInternal(
-      this as unknown as TurnMachineRuntime<Config, State, ToolRequest>,
-    );
+    return pollPendingToolAgentRoundInternal(this.createTurnMachineContext());
   }
 
   private async processToolCallsAsync(
-    state: State,
-    pendingUserInput: string,
-    calls: ToolCallRequest[],
-    turn: RuntimeTurnContext<ToolRequest>,
-    resumeAsStreaming = false,
-    streamingEmitBeginResponse = true,
-    earlyToolExecutions?: Map<string, PendingEarlyToolExecution<ToolRequest>>,
+    input: ProcessToolCallsAsyncOptions<State, ToolRequest>,
   ): Promise<void> {
-    return processToolCallsAsyncInternal(
-      this as unknown as TurnMachineRuntime<Config, State, ToolRequest>,
-      state,
-      pendingUserInput,
-      calls,
-      turn,
-      resumeAsStreaming,
-      streamingEmitBeginResponse,
-      earlyToolExecutions,
-    );
+    return processToolCallsAsyncInternal(this.createTurnMachineContext(), input);
   }
 
   private queuePendingToolCallContinuation(
-    state: State,
-    pendingUserInput: string,
-    calls: ToolCallRequest[],
-    turn: RuntimeTurnContext<ToolRequest>,
-    resumeAsStreaming = false,
-    streamingEmitBeginResponse = true,
-    earlyToolExecutions?: Map<string, PendingEarlyToolExecution<ToolRequest>>,
+    input: QueuePendingToolCallContinuationOptions<State, ToolRequest>,
   ): void {
-    this.advanceTurnToolState(turn, state);
+    this.advanceTurnToolState(input.turn, input.state);
     this.pendingToolCallContinuation = {
-      pendingUserInput,
-      state,
-      calls: [...calls],
-      turn,
-      resumeAsStreaming,
-      streamingEmitBeginResponse,
-      ...(earlyToolExecutions ? { earlyToolExecutions } : {}),
+      pendingUserInput: input.pendingUserInput,
+      state: input.state,
+      calls: [...input.calls],
+      turn: input.turn,
+      resumeAsStreaming: input.resumeAsStreaming ?? false,
+      streamingEmitBeginResponse: input.streamingEmitBeginResponse ?? true,
+      ...(input.earlyToolExecutions ? { earlyToolExecutions: input.earlyToolExecutions } : {}),
     };
   }
 
   private startBackgroundToolExecutionAsync(
-    pendingUserInput: string,
-    state: State,
-    request: ToolRequest,
-    toolCallId: string,
-    toolName: string,
-    argumentsJson: string,
-    remainingCalls: ToolCallRequest[],
-    turn: RuntimeTurnContext<ToolRequest>,
-    resumeAsStreaming = false,
-    streamingEmitBeginResponse = true,
-    earlyToolExecutions?: Map<string, PendingEarlyToolExecution<ToolRequest>>,
-    postHookToolInput?: import("./ports.js").JsonObject,
+    input: StartBackgroundToolExecutionOptions<State, ToolRequest>,
   ): void {
-    startBackgroundToolExecutionAsyncInternal(
-      this as unknown as BackgroundToolsRuntime<Config, State, ToolRequest>,
-      pendingUserInput,
-      state,
-      request,
-      toolCallId,
-      toolName,
-      argumentsJson,
-      remainingCalls,
-      turn,
-      resumeAsStreaming,
-      streamingEmitBeginResponse,
-      earlyToolExecutions,
-      postHookToolInput,
-    );
+    startBackgroundToolExecutionAsyncInternal(this.createBackgroundToolsContext(), input);
   }
 
   private scheduleBackgroundToolExecutionAsync(
-    pendingUserInput: string,
-    state: State,
-    request: ToolRequest,
-    toolCallId: string,
-    toolName: string,
-    argumentsJson: string,
-    turn: RuntimeTurnContext<ToolRequest>,
-    resumeAsStreaming = false,
-    streamingEmitBeginResponse = true,
-    earlyToolExecutions?: Map<string, PendingEarlyToolExecution<ToolRequest>>,
-    postHookToolInput?: import("./ports.js").JsonObject,
+    input: ScheduleBackgroundToolExecutionOptions<State, ToolRequest>,
   ): void {
-    scheduleBackgroundToolExecutionAsyncInternal(
-      this as unknown as BackgroundToolsRuntime<Config, State, ToolRequest>,
-      pendingUserInput,
-      state,
-      request,
-      toolCallId,
-      toolName,
-      argumentsJson,
-      turn,
-      resumeAsStreaming,
-      streamingEmitBeginResponse,
-      earlyToolExecutions,
-      postHookToolInput,
-    );
+    scheduleBackgroundToolExecutionAsyncInternal(this.createBackgroundToolsContext(), input);
   }
 
   private async pollPendingToolCallContinuation(): Promise<void> {
@@ -2044,15 +2173,15 @@ export class AgentRuntime<Config, State, ToolRequest> {
     }
 
     this.pendingToolCallContinuation = undefined;
-    await this.processToolCallsAsync(
-      pending.state,
-      pending.pendingUserInput,
-      pending.calls,
-      pending.turn,
-      pending.resumeAsStreaming,
-      pending.streamingEmitBeginResponse,
-      pending.earlyToolExecutions,
-    );
+    await this.processToolCallsAsync({
+      state: pending.state,
+      pendingUserInput: pending.pendingUserInput,
+      calls: pending.calls,
+      turn: pending.turn,
+      resumeAsStreaming: pending.resumeAsStreaming,
+      streamingEmitBeginResponse: pending.streamingEmitBeginResponse,
+      ...(pending.earlyToolExecutions ? { earlyToolExecutions: pending.earlyToolExecutions } : {}),
+    });
   }
 
   private startManualBackgroundToolExecution(
@@ -2060,7 +2189,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
     toolName: string,
   ): string | undefined {
     return startManualBackgroundToolExecutionInternal(
-      this as unknown as BackgroundToolsRuntime<Config, State, ToolRequest>,
+      this.createBackgroundToolsContext(),
       request,
       toolName,
     );
@@ -2068,43 +2197,22 @@ export class AgentRuntime<Config, State, ToolRequest> {
 
   private async pollPendingBackgroundToolExecution(): Promise<void> {
     // Preview execution may finish first; commit results only after the stream records its calls.
-    if (this.pendingStreamingRound) return;
-    return pollPendingBackgroundToolExecutionInternal(
-      this as unknown as BackgroundToolsRuntime<Config, State, ToolRequest>,
-    );
+    if (this.streaming.pendingRound) return;
+    return pollPendingBackgroundToolExecutionInternal(this.createBackgroundToolsContext());
   }
 
   private startHistoryCompactionAsync(
-    retryState: State,
-    pendingUserInput: string,
-    turn: RuntimeTurnContext<ToolRequest>,
-    originalError: string,
-    toolTruncationApplied: boolean,
-    resumeAsStreaming = false,
-    streamingEmitBeginResponse = true,
+    input: StartHistoryCompactionOptions<State, ToolRequest>,
   ): void {
-    startHistoryCompactionAsyncInternal(
-      this as unknown as CompactionRuntime<Config, State, ToolRequest>,
-      retryState,
-      pendingUserInput,
-      turn,
-      originalError,
-      toolTruncationApplied,
-      resumeAsStreaming,
-      streamingEmitBeginResponse,
-    );
+    startHistoryCompactionAsyncInternal(this.createCompactionContext(), input);
   }
 
   private startManualHistoryCompactionAsync(): void {
-    startManualHistoryCompactionAsyncInternal(
-      this as unknown as CompactionRuntime<Config, State, ToolRequest>,
-    );
+    startManualHistoryCompactionAsyncInternal(this.createCompactionContext());
   }
 
   private async pollPendingHistoryCompaction(): Promise<void> {
-    return pollPendingHistoryCompactionInternal(
-      this as unknown as CompactionRuntime<Config, State, ToolRequest>,
-    );
+    return pollPendingHistoryCompactionInternal(this.createCompactionContext());
   }
 
   private completeTurn(
@@ -2128,9 +2236,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
   }
 
   async waitForCompletedTurnResult(): Promise<RuntimeTurnResult<State, ToolRequest>> {
-    return waitForCompletedTurnResultInternal(
-      this as unknown as TurnMachineRuntime<Config, State, ToolRequest>,
-    );
+    return waitForCompletedTurnResultInternal(this.createTurnMachineContext());
   }
 
   private async prepareSubmittedUserTurn(
@@ -2139,11 +2245,9 @@ export class AgentRuntime<Config, State, ToolRequest> {
     explicitWorkspaceFiles: PendingWorkspaceFile[] = [],
     activeSkillsForTurn: ToolAgentActiveSkill[] = [],
   ): Promise<State> {
-    this.codeModeFinishTaskExecutions.clear();
-    this.codeModeNestedAgentsByToolCallId.clear();
-    this.deliveredCodeModeToolCallIds.clear();
+    this.codeMode.clearPerTurnCaches();
     return prepareSubmittedUserTurnInternal(
-      this as unknown as ContextRuntime<Config, State, ToolRequest>,
+      this.createContextRuntime(),
       userInput,
       explicitImages,
       explicitWorkspaceFiles,
@@ -2230,7 +2334,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
     emitBeginResponse: boolean,
   ): Promise<void> {
     return startStreamingRoundInternal(
-      this as unknown as StreamingRuntime<Config, State, ToolRequest>,
+      this.createStreamingContext(),
       state,
       pendingUserInput,
       turn,
@@ -2239,9 +2343,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
   }
 
   private async pollPendingStreamingRound(): Promise<void> {
-    return pollPendingStreamingRoundInternal(
-      this as unknown as StreamingRuntime<Config, State, ToolRequest>,
-    );
+    return pollPendingStreamingRoundInternal(this.createStreamingContext());
   }
 
   private emitSyncTurnResultEvents(
@@ -2286,58 +2388,46 @@ export class AgentRuntime<Config, State, ToolRequest> {
   private clearPendingNonStreamingState(): void {
     this.pendingToolAgentRound = undefined;
     this.pendingToolCallContinuation = undefined;
-    this.pendingBackgroundToolExecution = undefined;
-    this.deferredBackgroundToolExecutions = [];
+    this.backgroundTools.clearAll();
+    this.backgroundTools.completedManualResult = undefined;
     this.pendingHistoryCompaction?.abortController?.abort();
     this.pendingHistoryCompaction = undefined;
-    this.pendingQuestions = undefined;
+    this.approvals.pendingQuestions = undefined;
     this.completedTurnResultStore = undefined;
-    this.completedManualToolCommandResultStore = undefined;
     this.completedManualHistoryCompactionResultStore = undefined;
   }
 
   private currentAuxKind(): AssistantAuxKind | undefined {
-    return currentAuxKindInternal(this as unknown as StreamingRuntime<Config, State, ToolRequest>);
+    return currentAuxKindInternal(this.createStreamingContext());
   }
 
   private currentAuxText(): string | undefined {
-    return currentAuxTextInternal(this as unknown as StreamingRuntime<Config, State, ToolRequest>);
+    return currentAuxTextInternal(this.createStreamingContext());
   }
 
   private clearStreamingUiState(): void {
-    clearStreamingUiStateInternal(this as unknown as StreamingRuntime<Config, State, ToolRequest>);
+    clearStreamingUiStateInternal(this.createStreamingContext());
   }
 
   private clearPendingStreamingState(): void {
-    clearPendingStreamingStateInternal(
-      this as unknown as StreamingRuntime<Config, State, ToolRequest>,
-    );
+    clearPendingStreamingStateInternal(this.createStreamingContext());
   }
 
   private async startManualToolRequest(
     request: ToolRequest,
     toolName: string,
   ): Promise<RuntimeManualToolCommandStartResult<State, ToolRequest>> {
-    return startManualToolRequestInternal(
-      this as unknown as ManualToolsRuntime<Config, State, ToolRequest>,
-      request,
-      toolName,
-    );
+    return startManualToolRequestInternal(this.createManualToolsContext(), request, toolName);
   }
 
   private async waitForStartedManualToolCommandResult(
     result: RuntimeManualToolCommandStartResult<State, ToolRequest>,
   ): Promise<RuntimeManualToolCommandResult<State, ToolRequest>> {
-    return waitForStartedManualToolCommandResultInternal(
-      this as unknown as ManualToolsRuntime<Config, State, ToolRequest>,
-      result,
-    );
+    return waitForStartedManualToolCommandResultInternal(this.createManualToolsContext(), result);
   }
 
   private async waitForCompletedManualHistoryCompactionResult(): Promise<RuntimeManualHistoryCompactionResult> {
-    return waitForCompletedManualHistoryCompactionResultInternal(
-      this as unknown as CompactionRuntime<Config, State, ToolRequest>,
-    );
+    return waitForCompletedManualHistoryCompactionResultInternal(this.createCompactionContext());
   }
 
   private async performToolExecution(
@@ -2355,7 +2445,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
         const callId = toolCallId ?? `execute_${Date.now()}`;
         const foregroundContext: SessionTaskContext = {
           taskId: `fg_${callId}`,
-          signal: this.foregroundCodeModeAbortController.signal,
+          signal: this.codeMode.foregroundAbortController.signal,
           writeOutput: async () => {},
           update: async () => {},
         };
@@ -2367,7 +2457,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
         };
       }
       return await performToolExecutionInternal(
-        this as unknown as ToolExecutionRuntime<Config, State, ToolRequest>,
+        this.createToolExecutionContext(),
         request,
         toolName,
         toolCallId,
@@ -2389,14 +2479,14 @@ export class AgentRuntime<Config, State, ToolRequest> {
     return {
       toolExecutor: this.baseToolExecutor,
       emitEvent: (event) => this.emitEvent(event),
-      runtimeOptions: this.options as unknown as AgentRuntimeOptions<unknown, unknown, ToolRequest>,
+      runtimeOptions: this.options,
       recordContextMessage: (role, content) => this.recordContextMessage(role, content),
       enqueueUserGuidance: (userMessage) => {
         const trimmed = userMessage.trim();
         if (!trimmed) {
           return;
         }
-        this.runtimeDeferredUserGuidances.push({
+        this.codeMode.deferredUserGuidances.push({
           userMessage: trimmed,
           contentForLlm: formatUserMessageContentForLlm(trimmed),
         });
@@ -2427,23 +2517,17 @@ export class AgentRuntime<Config, State, ToolRequest> {
             resolveDecision(decision);
           };
           const onAbort = (): void => {
-            const queuedIdx = this.codeModeApprovalQueue.findIndex(
-              (entry) => entry.requestId === requestId,
+            this.approvals.removeCodeModeApprovalById(
+              requestId,
+              (event) => this.emitEvent(event),
+              () => this.pumpApprovalQueues(),
             );
-            if (queuedIdx >= 0) {
-              this.codeModeApprovalQueue.splice(queuedIdx, 1);
-            }
-            if (this.pendingApproval?.requestId === requestId) {
-              this.pendingApproval = undefined;
-              this.promoteNextCodeModeApproval();
-            }
             finishDecision({ kind: "deny", resultText: "Tool call aborted." });
           };
           input.signal?.addEventListener("abort", onAbort, { once: true });
-          this.enqueueCodeModeApproval({
+          this.approvals.enqueueCodeModeApproval((event) => this.emitEvent(event), {
             requestId,
             pendingUserInput: this.lastSubmittedUserInputStore,
-            state: undefined as unknown as State,
             request: input.request,
             prompt: input.prompt,
             ...(input.rememberTarget !== undefined ? { rememberTarget: input.rememberTarget } : {}),
@@ -2473,20 +2557,11 @@ export class AgentRuntime<Config, State, ToolRequest> {
             resolveQuestions(result);
           };
           const onAbort = (): void => {
-            const queuedIdx = this.codeModeQuestionsQueue.findIndex(
-              (entry) => entry.requestId === requestId,
-            );
-            if (queuedIdx >= 0) {
-              this.codeModeQuestionsQueue.splice(queuedIdx, 1);
-            }
-            if (this.pendingQuestions?.requestId === requestId) {
-              this.pendingQuestions = undefined;
-              this.promoteNextCodeModeQuestions();
-            }
+            this.approvals.removeCodeModeQuestionsById(requestId, (event) => this.emitEvent(event));
             finishQuestions({ status: "skipped" });
           };
           input.signal?.addEventListener("abort", onAbort, { once: true });
-          this.enqueueCodeModeQuestions({
+          this.approvals.enqueueCodeModeQuestions((event) => this.emitEvent(event), {
             requestId,
             request: input.request,
             questions: input.questions,
@@ -2510,14 +2585,8 @@ export class AgentRuntime<Config, State, ToolRequest> {
           }
         : {}),
       markFinishTaskCalled: (outerToolCallId, execution) => {
-        if (!this.shuttingDown) {
-          this.codeModeFinishTaskExecutions.set(outerToolCallId, execution);
-        }
+        this.codeMode.recordFinishTask(outerToolCallId, execution, this.shuttingDown);
       },
-      extractSubagentRequest: (request) => extractSubagentRequest(request),
-      extractGenerateImageRequest: (request) => extractGenerateImageRequest(request),
-      extractGenerateVideoRequest: (request) => extractGenerateVideoRequest(request),
-      extractFinishTaskSummary: (request) => extractFinishTaskSummary(request),
       formatAskQuestionsToolOutput: (result) => JSON.stringify(result),
     };
   }
@@ -2932,163 +3001,6 @@ export class AgentRuntime<Config, State, ToolRequest> {
   }
 }
 
-function extractGenerateImageRequest<ToolRequest>(
-  request: ToolRequest,
-): ImageGenerationRequest | undefined {
-  if (!isJsonObject(request) || readOptionalStringField(request, "name") !== "generate_image") {
-    return undefined;
-  }
-
-  let value: Record<string, JsonValue>;
-  if (readOptionalStringField(request, "prompt") !== undefined) {
-    value = request;
-  } else {
-    const argumentsJson = readOptionalStringField(request, "argumentsJson");
-    if (argumentsJson === undefined) {
-      return undefined;
-    }
-
-    try {
-      const parsed = JSON.parse(argumentsJson) as JsonValue;
-      if (!isJsonObject(parsed)) {
-        return undefined;
-      }
-      value = parsed;
-    } catch {
-      return undefined;
-    }
-  }
-
-  const prompt = readOptionalStringField(value, "prompt");
-  if (prompt === undefined) {
-    return undefined;
-  }
-
-  return {
-    prompt,
-    size: readOptionalStringField(value, "size") ?? DEFAULT_IMAGE_GENERATION_SIZE,
-    ...(typeof value.count === "number" && Number.isFinite(value.count)
-      ? { count: Math.trunc(value.count) }
-      : {}),
-    ...(value.output_format === "webp" ||
-    value.output_format === "png" ||
-    value.output_format === "jpeg"
-      ? { outputFormat: value.output_format }
-      : {}),
-    ...(value.reasoning_strength === "low" || value.reasoning_strength === "high"
-      ? { reasoningStrength: value.reasoning_strength }
-      : {}),
-    ...(value.response_format === "b64_json" || value.response_format === "url"
-      ? { responseFormat: value.response_format }
-      : {}),
-    ...(Array.isArray(value.reference_images)
-      ? {
-          referenceImages: value.reference_images.flatMap((path) =>
-            typeof path === "string" && path.trim() ? [{ path: path.trim() }] : [],
-          ),
-        }
-      : {}),
-  };
-}
-
-function extractGenerateVideoRequest<ToolRequest>(
-  request: ToolRequest,
-): VideoGenerationRequest | undefined {
-  if (!isJsonObject(request) || readOptionalStringField(request, "name") !== "generate_video") {
-    return undefined;
-  }
-
-  let value: Record<string, JsonValue>;
-  if (readOptionalStringField(request, "prompt") !== undefined) {
-    value = request;
-  } else {
-    const argumentsJson = readOptionalStringField(request, "argumentsJson");
-    if (argumentsJson === undefined) {
-      return undefined;
-    }
-
-    try {
-      const parsed = JSON.parse(argumentsJson) as JsonValue;
-      if (!isJsonObject(parsed)) {
-        return undefined;
-      }
-      value = parsed;
-    } catch {
-      return undefined;
-    }
-  }
-
-  const prompt = readOptionalStringField(value, "prompt");
-  if (prompt === undefined) {
-    return undefined;
-  }
-
-  const durationField = value.duration;
-  const duration =
-    typeof durationField === "number" && Number.isFinite(durationField) ? durationField : undefined;
-
-  const aspectRatio = readOptionalStringField(value, "aspect_ratio");
-  const resolution = readOptionalStringField(value, "resolution");
-
-  return {
-    prompt,
-    duration: duration ?? DEFAULT_VIDEO_GENERATION_DURATION,
-    ...(aspectRatio ? { aspectRatio } : {}),
-    ...(resolution ? { resolution } : {}),
-  };
-}
-
-function extractFinishTaskSummary<ToolRequest>(request: ToolRequest): string | undefined {
-  if (!isJsonObject(request) || readOptionalStringField(request, "name") !== "finish_task") {
-    return undefined;
-  }
-
-  return readOptionalStringField(request, "summary") ?? "";
-}
-
-function extractSubagentRequest<ToolRequest>(request: ToolRequest): SubagentRequest | undefined {
-  if (!isJsonObject(request) || readOptionalStringField(request, "name") !== "subagent") {
-    return undefined;
-  }
-
-  let value: Record<string, JsonValue>;
-  if (readOptionalStringField(request, "prompt") !== undefined) {
-    value = request;
-  } else {
-    const argumentsJson = readOptionalStringField(request, "argumentsJson");
-    if (argumentsJson === undefined) {
-      return undefined;
-    }
-
-    try {
-      const parsed = JSON.parse(argumentsJson) as JsonValue;
-      if (!isJsonObject(parsed)) {
-        return undefined;
-      }
-      value = parsed;
-    } catch {
-      return undefined;
-    }
-  }
-  const prompt = readOptionalStringField(value, "prompt");
-  if (prompt === undefined) {
-    return undefined;
-  }
-
-  const subagentType = readOptionalStringField(value, "subagent_type", "subagentType");
-  const model = readOptionalStringField(value, "model");
-  const sessionId = readOptionalStringField(value, "session_id", "sessionId");
-  const worktree = value.worktree === true ? true : undefined;
-
-  return {
-    prompt,
-    ...(model !== undefined ? { model } : {}),
-    ...(sessionId !== undefined ? { sessionId } : {}),
-    ...(subagentType !== undefined ? { subagentType } : {}),
-    ...(worktree !== undefined ? { worktree } : {}),
-  };
-}
-
 export function buildSubagentUserTurn(request: SubagentRequest): string {
   return request.prompt;
 }
@@ -3182,24 +3094,14 @@ function createSubagentToolExecutor<ToolRequest>(
 }
 
 function filterSubagentToolDefinitions(
-  value: JsonValue,
+  definitions: readonly ToolDefinition[],
   codeModeDescriptors?: readonly import("@spiritagent/code-mode").CodeModeToolDescriptor[],
-): JsonValue {
-  if (!Array.isArray(value)) {
-    return value;
-  }
-
-  return value.map((entry) => {
-    if (
-      codeModeDescriptors &&
-      isJsonObject(entry) &&
-      isJsonObject(entry.function) &&
-      entry.function.name === EXECUTE_TOOL_NAME
-    ) {
-      const params = isJsonObject(entry.function.parameters)
-        ? entry.function.parameters
+): ToolDefinition[] {
+  return definitions.map((entry) => {
+    if (codeModeDescriptors && entry.name === EXECUTE_TOOL_NAME) {
+      const props = isJsonObject(entry.inputSchema.properties)
+        ? entry.inputSchema.properties
         : undefined;
-      const props = params && isJsonObject(params.properties) ? params.properties : undefined;
       const backgroundTasksEnabled = props ? "background" in props : false;
       const nonLazyTools = codeModeDescriptors.filter((descriptor) => !descriptor.lazy);
       const hasLazyTools = codeModeDescriptors.some((descriptor) => descriptor.lazy);
@@ -3231,24 +3133,6 @@ function truncateTextForSubagentSummary(text: string, maxChars: number): string 
     return text;
   }
   return `${chars.slice(0, maxChars).join("")}...`;
-}
-
-function readOptionalStringField(
-  value: Record<string, JsonValue>,
-  ...keys: string[]
-): string | undefined {
-  for (const key of keys) {
-    const candidate = value[key];
-    if (typeof candidate === "string" && candidate.trim().length > 0) {
-      return candidate;
-    }
-  }
-
-  return undefined;
-}
-
-function isJsonObject(value: unknown): value is Record<string, JsonValue> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function serializeRuntimeLlmMessageForArchive(message: LlmMessage): StoredLlmMessageArchiveEntry {

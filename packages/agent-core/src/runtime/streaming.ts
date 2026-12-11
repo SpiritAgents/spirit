@@ -20,20 +20,24 @@ import { runInLlmRetryObservationContext } from "../llm-retry.js";
 import type {
   AgentRuntimeOptions,
   AssistantAuxKind,
+  DeferredUserGuidance,
   PendingEarlyToolExecution,
   PendingBackgroundToolExecution,
   PendingHistoryCompaction,
   PendingStreamingRound,
   PendingToolAgentRound,
+  ProcessToolCallsAsyncOptions,
+  QueuePendingToolCallContinuationOptions,
   RuntimeEvent,
   RuntimeTurnResult,
   RuntimeTurnContext,
+  StartHistoryCompactionOptions,
 } from "./types.js";
 import type { ToolExecutionResult } from "./tool-execution.js";
-import type { TurnMachineRuntime } from "./turn-machine.js";
+import type { EarlyToolExecutionContext } from "./turn-machine.js";
 import { prepareStateForContextRetryAsync } from "./compaction.js";
 import { findCompactSummaryTextInHistory } from "../provider-transport.js";
-import { resolveEarlyToolCallArguments, startEarlyToolExecution } from "./turn-machine.js";
+import { resolveEarlyToolCallArguments } from "./turn-machine.js";
 
 function streamingRoundWillContinueWithToolCalls<State>(
   completion: ToolAgentRoundCompletion<State> | undefined,
@@ -63,33 +67,18 @@ export interface StreamingRuntime<Config, State, ToolRequest> {
   emitEvent(event: RuntimeEvent<ToolRequest>): void;
   appendTrace(trace: unknown[], turn: RuntimeTurnContext<ToolRequest>): void;
   storeCompletedTurnResult(result: RuntimeTurnResult<State, ToolRequest>): void;
-  startHistoryCompactionAsync(
-    retryState: State,
-    pendingUserInput: string,
-    turn: RuntimeTurnContext<ToolRequest>,
-    originalError: string,
-    toolTruncationApplied: boolean,
-    resumeAsStreaming?: boolean,
-    streamingEmitBeginResponse?: boolean,
-  ): void;
-  processToolCallsAsync(
-    state: State,
-    pendingUserInput: string,
-    calls: ToolCallRequest[],
-    turn: RuntimeTurnContext<ToolRequest>,
-    resumeAsStreaming?: boolean,
-    streamingEmitBeginResponse?: boolean,
-    earlyToolExecutions?: Map<string, PendingEarlyToolExecution<ToolRequest>>,
-  ): Promise<void>;
+  drainRuntimeDeferredGuidances(): DeferredUserGuidance[];
+  flushPendingHookContexts(): boolean;
+  startHistoryCompactionAsync(input: StartHistoryCompactionOptions<State, ToolRequest>): void;
+  processToolCallsAsync(input: ProcessToolCallsAsyncOptions<State, ToolRequest>): Promise<void>;
   queuePendingToolCallContinuation(
-    state: State,
-    pendingUserInput: string,
-    calls: ToolCallRequest[],
-    turn: RuntimeTurnContext<ToolRequest>,
-    resumeAsStreaming?: boolean,
-    streamingEmitBeginResponse?: boolean,
-    earlyToolExecutions?: Map<string, PendingEarlyToolExecution<ToolRequest>>,
+    input: QueuePendingToolCallContinuationOptions<State, ToolRequest>,
   ): void;
+  startEarlyToolExecution(
+    call: ToolCallRequest,
+    earlyToolExecutions: Map<string, PendingEarlyToolExecution<ToolRequest>>,
+    context?: EarlyToolExecutionContext<State, ToolRequest>,
+  ): PendingEarlyToolExecution<ToolRequest> | undefined;
   performToolExecution(
     request: ToolRequest,
     toolName: string,
@@ -473,8 +462,7 @@ export async function handlePendingStreamEvent<Config, State, ToolRequest>(
     const earlyExecutable =
       resolveEarlyToolCallArguments(event.toolName, event.argumentsJson) !== undefined;
     if (earlyExecutable) {
-      startEarlyToolExecution(
-        runtime as unknown as TurnMachineRuntime<Config, State, ToolRequest>,
+      runtime.startEarlyToolExecution(
         {
           id: event.toolCallId,
           name: event.toolName,
@@ -593,15 +581,15 @@ export async function handlePendingStreamEvent<Config, State, ToolRequest>(
       if (round.step.kind === "tool-calls") {
         const earlyToolExecutions = pending.earlyToolExecutions;
         clearPendingStreamingState(runtime);
-        runtime.queuePendingToolCallContinuation(
-          round.state,
-          pending.pendingUserInput,
-          round.step.calls,
-          pending.turn,
-          true,
-          true,
+        runtime.queuePendingToolCallContinuation({
+          state: round.state,
+          pendingUserInput: pending.pendingUserInput,
+          calls: round.step.calls,
+          turn: pending.turn,
+          resumeAsStreaming: true,
+          streamingEmitBeginResponse: true,
           earlyToolExecutions,
-        );
+        });
         return true;
       }
 
@@ -653,15 +641,15 @@ export async function handlePendingStreamEvent<Config, State, ToolRequest>(
       runtime.emitEvent({ kind: "replace-pending-assistant", text: "" });
     }
     clearPendingStreamingState(runtime);
-    runtime.startHistoryCompactionAsync(
-      preparedRetry.state,
-      pending.pendingUserInput,
-      pending.turn,
-      event.error,
-      preparedRetry.changed,
-      true,
-      false,
-    );
+    runtime.startHistoryCompactionAsync({
+      retryState: preparedRetry.state,
+      pendingUserInput: pending.pendingUserInput,
+      turn: pending.turn,
+      originalError: event.error,
+      toolTruncationApplied: preparedRetry.changed,
+      resumeAsStreaming: true,
+      streamingEmitBeginResponse: false,
+    });
     return true;
   }
 
@@ -703,15 +691,15 @@ export async function handlePendingStreamingCompletion<Config, State, ToolReques
         runtime.emitEvent({ kind: "replace-pending-assistant", text: "" });
       }
       clearPendingStreamingState(runtime);
-      runtime.startHistoryCompactionAsync(
-        preparedRetry.state,
-        pending.pendingUserInput,
-        pending.turn,
-        completion.error,
-        preparedRetry.changed,
-        true,
-        false,
-      );
+      runtime.startHistoryCompactionAsync({
+        retryState: preparedRetry.state,
+        pendingUserInput: pending.pendingUserInput,
+        turn: pending.turn,
+        originalError: completion.error,
+        toolTruncationApplied: preparedRetry.changed,
+        resumeAsStreaming: true,
+        streamingEmitBeginResponse: false,
+      });
       return;
     }
 
@@ -739,15 +727,15 @@ export async function handlePendingStreamingCompletion<Config, State, ToolReques
     }
     const earlyToolExecutions = pending.earlyToolExecutions;
     clearPendingStreamingState(runtime);
-    runtime.queuePendingToolCallContinuation(
-      round.state,
-      pending.pendingUserInput,
-      round.step.calls,
-      pending.turn,
-      true,
-      true,
+    runtime.queuePendingToolCallContinuation({
+      state: round.state,
+      pendingUserInput: pending.pendingUserInput,
+      calls: round.step.calls,
+      turn: pending.turn,
+      resumeAsStreaming: true,
+      streamingEmitBeginResponse: true,
       earlyToolExecutions,
-    );
+    });
     return;
   }
 

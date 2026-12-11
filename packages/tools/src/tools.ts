@@ -20,6 +20,7 @@ import {
   type PermissionMemoryTarget,
   type ToolApprovalFileDiffPreview,
   type ToolApprovalRequest,
+  type ToolDefinition,
   type ToolExecutionFileChangeDiff,
 } from "@spiritagent/agent-core";
 
@@ -219,7 +220,7 @@ export interface NodeHostToolServiceOptions {
   validateAutomationTrigger?: AutomationTriggerValidator;
   onAutomationCreated?: (definition: HostAutomationDefinition) => void;
   /** Full tool list exposed to the model (builtin + MCP). Used for unknown-tool errors. */
-  availableToolDefinitions?: () => JsonValue;
+  availableToolDefinitions?: () => readonly ToolDefinition[];
   /** Optional DNS lookup override for `web_fetch` target validation. */
   webFetchLookup?: WebFetchDnsLookup;
   /** Optional HTTP transport override for `web_fetch` (primarily for offline unit tests). */
@@ -287,7 +288,7 @@ export class NodeHostToolService<
   private readonly sessionApprovals = new Set<string>();
   private readonly requestMetadata = new WeakMap<object, HostToolRequestMetadata>();
   private readonly activeShellKills = new Map<string, () => void>();
-  private availableToolDefinitions: (() => JsonValue) | undefined;
+  private availableToolDefinitions: (() => readonly ToolDefinition[]) | undefined;
   private readonly restrictFilesystemToWorkspace: boolean;
   private readonly webFetchLookup: WebFetchDnsLookup | undefined;
   private readonly webFetchImpl: typeof fetch | undefined;
@@ -332,7 +333,7 @@ export class NodeHostToolService<
     | ((definition: HostAutomationDefinition) => void)
     | undefined;
 
-  bindAvailableToolDefinitions(provider: () => JsonValue): void {
+  bindAvailableToolDefinitions(provider: () => readonly ToolDefinition[]): void {
     this.availableToolDefinitions = provider;
   }
 
@@ -1267,7 +1268,7 @@ export class NodeHostToolService<
     return this.mcp.getPrompt(name, prompt, argsJson);
   }
 
-  private resolveAvailableToolDefinitions(): JsonValue {
+  private resolveAvailableToolDefinitions(): readonly ToolDefinition[] {
     return this.availableToolDefinitions?.() ?? [];
   }
 

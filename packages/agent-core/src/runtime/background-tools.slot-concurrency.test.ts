@@ -26,7 +26,7 @@ type TestState = { messages: string[] };
 class DeferredShellExecutor implements ToolExecutor<ShellToolRequest> {
   readonly completions = new Map<string, () => void>();
 
-  toolDefinitionsJson(): JsonValue {
+  toolDefinitionsJson(): readonly import("../ports.js").ToolDefinition[] {
     return [];
   }
 
@@ -158,35 +158,46 @@ test("background slot handoff during commit gap defers late schedules without lo
     deferredBackgroundToolExecutions: [],
     completedManualToolCommandResultStore: undefined,
     emitEvent: (_event: RuntimeEvent<ShellToolRequest>) => {},
+    recordContextMessage: () => {},
     startToolAgentRoundAsync: () => {},
     startStreamingRound: async () => {},
     queuePendingToolCallContinuation: () => {},
     processToolCallsAsync: async () => {},
+    readOutstandingToolTurnFlags: () => ({
+      hasPendingApproval: false,
+      hasPendingContinuation: false,
+      hasPendingQuestions: false,
+      deferredBgCount: 0,
+    }),
+    advanceTurnToolState: () => {},
+    resolveTurnToolState: (_turn: RuntimeTurnContext<ShellToolRequest>, fallback: TestState) =>
+      fallback,
+    completeTurn: () => {},
+    consumeCodeModeFinishTaskResult: () => undefined,
+    takeCodeModeNestedAgentsNotifications: () => undefined,
   } as unknown as BackgroundToolsRuntime<unknown, TestState, ShellToolRequest>;
 
   const call = (command: string): ShellToolRequest => ({ name: "shell", command });
 
   // call_1 takes the slot; call_2 defers.
-  scheduleBackgroundToolExecutionAsync(
-    runtime,
-    "run",
+  scheduleBackgroundToolExecutionAsync(runtime, {
+    pendingUserInput: "run",
     state,
-    call("first"),
-    "call_1",
-    "shell",
-    "{}",
+    request: call("first"),
+    toolCallId: "call_1",
+    toolName: "shell",
+    argumentsJson: "{}",
     turn,
-  );
-  scheduleBackgroundToolExecutionAsync(
-    runtime,
-    "run",
+  });
+  scheduleBackgroundToolExecutionAsync(runtime, {
+    pendingUserInput: "run",
     state,
-    call("second"),
-    "call_2",
-    "shell",
-    "{}",
+    request: call("second"),
+    toolCallId: "call_2",
+    toolName: "shell",
+    argumentsJson: "{}",
     turn,
-  );
+  });
   assert.equal(runtime.deferredBackgroundToolExecutions.length, 1);
 
   // Complete call_1; its settle stores output on the pending record.
@@ -200,16 +211,15 @@ test("background slot handoff during commit gap defers late schedules without lo
 
   // The finished call_1 still occupies the slot during the commit gap, so the early
   // execution for call_3 defers instead of starting (and being overwritten later).
-  scheduleBackgroundToolExecutionAsync(
-    runtime,
-    "run",
+  scheduleBackgroundToolExecutionAsync(runtime, {
+    pendingUserInput: "run",
     state,
-    call("third"),
-    "call_3",
-    "shell",
-    "{}",
+    request: call("third"),
+    toolCallId: "call_3",
+    toolName: "shell",
+    argumentsJson: "{}",
     turn,
-  );
+  });
   assert.equal(
     runtime.pendingBackgroundToolExecution?.kind === "tool-call"
       ? runtime.pendingBackgroundToolExecution.toolCallId

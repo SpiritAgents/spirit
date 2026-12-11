@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, expect, it } from "vitest";
 import {
+  createLlmMessageContentFromText,
   createLlmMessageContentFromTextAndImages,
   setLlmFetchTransportOverrideForTests,
   type ChatArchive,
@@ -638,7 +639,7 @@ it("retains an imported UI baseline and offline replies before the first checkpo
   await manager.replaceFromArchive(sessionId, {
     messages: [],
     assistantAux: [],
-    llmHistory: [{ role: "user", content: "Imported context." }],
+    llmHistory: [{ role: "user", content: createLlmMessageContentFromText("Imported context.") }],
     desktopMessageTimeline: timeline,
   });
   await manager.submitUserTurn(sessionId, { text: "New request." });

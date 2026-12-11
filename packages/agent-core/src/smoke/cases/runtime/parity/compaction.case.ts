@@ -18,7 +18,7 @@ import {
   type ScriptedState,
   type ScriptedToolRequest,
 } from "./harness.js";
-import { truncateLlmHistoryForCompaction } from "../../../../llm-tool-agent.js";
+import { truncateHistoryForCompaction } from "../../../../tool-agent.js";
 
 export async function runCompactionCase(): Promise<RuntimeParityCaseResult> {
   const pollingCompactEvents: RuntimeEvent<ScriptedToolRequest>[] = [];
@@ -219,7 +219,7 @@ export async function runCompactionCase(): Promise<RuntimeParityCaseResult> {
       appendToolResultMessage: appendScriptedToolResult,
       appendUserMessage: appendScriptedUserMessage,
       extractAssistantText: extractScriptedAssistantText,
-      truncateHistoryForCompaction: truncateLlmHistoryForCompaction,
+      truncateHistoryForCompaction,
       rebuildRetryStateAfterCompaction: rebuildScriptedStateAfterCompaction,
       hookSessionContext: {
         sessionId: "smoke-tool-archive",

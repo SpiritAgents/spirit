@@ -5,11 +5,8 @@ import {
   type ProviderRuntimeConfig,
 } from "../../provider-transport.js";
 import { AgentRuntime, type RuntimeEvent } from "../../runtime.js";
-import {
-  appendLlmToolResultMessage,
-  extractLastLlmAssistantText,
-  startLlmToolAgentState,
-} from "../../tool-agent-helpers.js";
+import { startToolAgentStateFromHistory } from "../../tool-agent-helpers.js";
+import { appendToolResultMessage, extractLastAssistantText } from "../../tool-agent.js";
 
 import { DemoToolExecutor, type DemoToolRequest } from "./demo-tool.js";
 
@@ -35,10 +32,10 @@ export function createProviderDemoRuntime(options: {
     config,
     llmTransport: new ProviderContractLlmTransport(),
     toolExecutor: new DemoToolExecutor(),
-    createToolAgentState: (messages, userInput) =>
-      startLlmToolAgentState(messages, userInput, process.cwd(), [], [], model),
-    appendToolResultMessage: appendLlmToolResultMessage,
-    extractAssistantText: extractLastLlmAssistantText,
+    createToolAgentState: (history, userInput) =>
+      startToolAgentStateFromHistory({ history, userInput, model }),
+    appendToolResultMessage,
+    extractAssistantText: extractLastAssistantText,
     ...(options.onEvent ? { onEvent: options.onEvent } : {}),
   });
 }

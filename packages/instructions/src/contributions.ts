@@ -1,4 +1,7 @@
-import type { LlmEnabledRule, LlmEnabledSkillCatalogEntry } from "@spiritagent/agent-core";
+import type {
+  ToolAgentEnabledRule,
+  ToolAgentEnabledSkillCatalogEntry,
+} from "@spiritagent/agent-core";
 
 export interface HostExtensionContributedSkill {
   id: string;
@@ -27,16 +30,16 @@ export function overlayExtensionRulesAndSkills<
     rules: readonly HostExtensionContributedRule[];
   },
 >(
-  existingRules: readonly LlmEnabledRule[],
-  existingSkills: readonly LlmEnabledSkillCatalogEntry[],
+  existingRules: readonly ToolAgentEnabledRule[],
+  existingSkills: readonly ToolAgentEnabledSkillCatalogEntry[],
   contributions: T,
   log?: (message: string) => void,
 ): {
-  rules: LlmEnabledRule[];
-  skills: LlmEnabledSkillCatalogEntry[];
+  rules: ToolAgentEnabledRule[];
+  skills: ToolAgentEnabledSkillCatalogEntry[];
 } {
   const claimedSkillNames = new Set(existingSkills.map((skill) => skill.name));
-  const overlaySkills: LlmEnabledSkillCatalogEntry[] = [];
+  const overlaySkills: ToolAgentEnabledSkillCatalogEntry[] = [];
   for (const skill of contributions.skills) {
     if (claimedSkillNames.has(skill.name)) {
       log?.(`[extensions] shadowed skill name=${skill.name} kept=existing ignored=${skill.path}`);

@@ -1,4 +1,4 @@
-import type { LlmEnabledSkillCatalogEntry } from "@spiritagent/agent-core";
+import type { ToolAgentEnabledSkillCatalogEntry } from "@spiritagent/agent-core";
 import type * as schema from "@agentclientprotocol/sdk";
 
 // --- ACP Available Commands ---
@@ -8,7 +8,7 @@ import type * as schema from "@agentclientprotocol/sdk";
  * for the `available_commands_update` notification.
  */
 export function buildAvailableCommands(
-  catalog: LlmEnabledSkillCatalogEntry[],
+  catalog: ToolAgentEnabledSkillCatalogEntry[],
 ): schema.AvailableCommand[] {
   return catalog.map((entry) => ({
     name: entry.name,
@@ -24,7 +24,7 @@ export function buildAvailableCommands(
 export interface DaemonCliMetadataSkillResponse {
   skillEntries?: Array<{
     enabled?: boolean;
-    source: LlmEnabledSkillCatalogEntry;
+    source: ToolAgentEnabledSkillCatalogEntry;
   }>;
   extensionSkillEntries?: Array<{
     id: string;
@@ -40,11 +40,11 @@ export interface DaemonCliMetadataSkillResponse {
  */
 export function extractEnabledSkillCatalog(
   metadata: DaemonCliMetadataSkillResponse | undefined,
-): LlmEnabledSkillCatalogEntry[] {
+): ToolAgentEnabledSkillCatalogEntry[] {
   if (!metadata) {
     return [];
   }
-  const catalog: LlmEnabledSkillCatalogEntry[] = [];
+  const catalog: ToolAgentEnabledSkillCatalogEntry[] = [];
   const claimedNames = new Set<string>();
   for (const entry of metadata.skillEntries ?? []) {
     if (!entry.enabled || !entry.source?.name) {

@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import path from "node:path";
 
 import i18n from "@spiritagent/i18n/host";
-import type { LlmPlanMetadata } from "@spiritagent/agent-core";
+import type { ToolAgentPlanMetadata } from "@spiritagent/agent-core";
 import { llmMessageTextContent, normalizeStoredLlmMessage } from "@spiritagent/agent-core";
 import {
   createHostDreamStore,
@@ -96,11 +96,12 @@ export async function buildDreamContextText(input: {
   return truncateText(rendered, DREAM_CONTEXT_MAX_CHARS);
 }
 
-export function buildDreamCollectorPlanMetadata(planMetadata: LlmPlanMetadata): LlmPlanMetadata {
+export function buildDreamCollectorPlanMetadata(
+  planMetadata: ToolAgentPlanMetadata,
+): ToolAgentPlanMetadata {
   return {
     ...planMetadata,
     agentMode: "agent",
-    planMode: false,
   };
 }
 
@@ -109,7 +110,7 @@ export interface RunDesktopDreamCollectorOnceInput {
   gitBranch: string;
   collectorModel: ModelRef;
   config: DesktopConfigFile;
-  planMetadata: LlmPlanMetadata;
+  planMetadata: ToolAgentPlanMetadata;
 }
 
 export interface RunDesktopDreamCollectorOnceDeps {

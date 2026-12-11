@@ -1,5 +1,6 @@
 import { Buffer } from "node:buffer";
 
+import { describeError } from "../errors.js";
 import type {
   JsonRpcErrorResponse,
   JsonRpcMessage,
@@ -9,14 +10,6 @@ import type {
 } from "./protocol.js";
 
 type Handler = (params: unknown, method: string) => Promise<unknown> | unknown;
-
-function renderError(error: unknown): string {
-  if (error instanceof Error) {
-    return error.message;
-  }
-
-  return String(error);
-}
 
 export class JsonRpcPeer {
   private readonly input: NodeJS.ReadableStream;
@@ -184,7 +177,7 @@ export class JsonRpcPeer {
           id: message.id,
           error: {
             code: -32000,
-            message: renderError(error),
+            message: describeError(error),
           },
         } satisfies JsonRpcErrorResponse);
       }

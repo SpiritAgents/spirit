@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import { wrapCompactSummaryBlock } from "../llm-context-block.js";
-import { truncateLlmHistoryForCompaction } from "../llm-tool-agent.js";
+import { truncateHistoryForCompaction } from "../tool-agent.js";
 import { AgentRuntime } from "../runtime.js";
 import {
   createLlmMessageContentFromText,
@@ -229,7 +229,7 @@ test("compactHistoryImmediate syncs pre-truncation history and compacts post-tru
   const options: AgentRuntimeOptions<undefined, TestState, never> = {
     config: undefined,
     llmTransport,
-    truncateHistoryForCompaction: truncateLlmHistoryForCompaction,
+    truncateHistoryForCompaction,
     toolExecutor: {
       execute: async () => {
         throw new Error("not used");
@@ -304,7 +304,7 @@ test("compactHistoryImmediate persists tool output archive path in truncated exc
   const options: AgentRuntimeOptions<undefined, TestState, never> = {
     config: undefined,
     llmTransport,
-    truncateHistoryForCompaction: truncateLlmHistoryForCompaction,
+    truncateHistoryForCompaction,
     toolExecutor: {
       execute: async () => {
         throw new Error("not used");

@@ -1,6 +1,7 @@
-import type { AgentMode, JsonObject, JsonValue } from "./ports.js";
+import type { AgentMode, JsonObject } from "./ports.js";
+import { createToolDefinition, type ToolDefinition } from "./tool-definition.js";
 
-const LEGACY_FILE_TOOL_NAMES = new Set(["create_file", "edit_file", "delete_file"]);
+const STANDARD_FILE_TOOL_NAMES = new Set(["create_file", "edit_file", "delete_file"]);
 
 export const APPLY_PATCH_HOST_TOOL_NAME = "apply_patch";
 
@@ -21,13 +22,10 @@ export function shouldUseApplyPatchFileTools(
   return input?.applyPatch === true;
 }
 
-export function filterLegacyHostFileToolDefinitions(
-  definitions: readonly JsonValue[],
-): JsonValue[] {
-  return definitions.filter((definition) => {
-    const name = readFunctionToolName(definition);
-    return name === undefined || !LEGACY_FILE_TOOL_NAMES.has(name);
-  });
+export function filterStandardHostFileToolDefinitions(
+  definitions: readonly ToolDefinition[],
+): ToolDefinition[] {
+  return definitions.filter((definition) => !STANDARD_FILE_TOOL_NAMES.has(definition.name));
 }
 
 const APPLY_PATCH_OPERATION_SCHEMA: JsonObject = {
@@ -52,35 +50,18 @@ const APPLY_PATCH_OPERATION_SCHEMA: JsonObject = {
 };
 
 /** Sandbox tool definition for `tools.apply_patch`. */
-export function buildApplyPatchFunctionToolDefinition(): JsonObject {
-  return {
-    type: "function",
-    function: {
-      name: APPLY_PATCH_HOST_TOOL_NAME,
-      description:
-        "Apply a headerless V4A unified diff to create, update, or delete a file. " +
-        "Pass operation.type, operation.path, and operation.diff as a string for create_file (prefix each line with '+') or update_file ('@@' hunks with ' ', '-', '+' line prefixes).",
-      parameters: {
-        type: "object",
-        properties: {
-          operation: APPLY_PATCH_OPERATION_SCHEMA,
-        },
-        required: ["operation"],
-        additionalProperties: false,
+export function buildApplyPatchToolDefinition(): ToolDefinition {
+  return createToolDefinition(
+    APPLY_PATCH_HOST_TOOL_NAME,
+    "Apply a headerless V4A unified diff to create, update, or delete a file. " +
+      "Pass operation.type, operation.path, and operation.diff as a string for create_file (prefix each line with '+') or update_file ('@@' hunks with ' ', '-', '+' line prefixes).",
+    {
+      type: "object",
+      properties: {
+        operation: APPLY_PATCH_OPERATION_SCHEMA,
       },
+      required: ["operation"],
+      additionalProperties: false,
     },
-  };
-}
-
-function readFunctionToolName(definition: JsonValue): string | undefined {
-  if (typeof definition !== "object" || definition === null || Array.isArray(definition)) {
-    return undefined;
-  }
-
-  const fn = definition.function;
-  if (typeof fn !== "object" || fn === null || Array.isArray(fn)) {
-    return undefined;
-  }
-
-  return typeof fn.name === "string" ? fn.name : undefined;
+  );
 }

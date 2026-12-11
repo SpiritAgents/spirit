@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "vitest";
 
-import { startLlmToolAgentState } from "@spiritagent/agent-core";
+import { startToolAgentStateFromHistory } from "@spiritagent/agent-core";
 import { createHostDreamStore } from "@spiritagent/automations";
 
 import { buildDreamContextText } from "../../../../packages/workbench/dist/host/dreams.js";
@@ -47,17 +47,15 @@ test("desktop dreams context is injected into the main agent system message", as
       /details: Keep the summaries as background continuity rather than authoritative state\./,
     );
 
-    const state = startLlmToolAgentState(
-      [],
-      "Continue the desktop work.",
-      process.cwd(),
-      [],
-      [],
-      "gpt-5.4",
-      undefined,
-      [],
+    const state = startToolAgentStateFromHistory({
+      history: [],
+      userInput: "Continue the desktop work.",
+      enabledRules: [],
+      enabledSkillCatalog: [],
+      model: "gpt-5.4",
+      extensionSystemPrompts: [],
       dreamsContextText,
-    );
+    });
 
     const systemMessage = state.messages[0]?.content;
     assert.equal(typeof systemMessage, "string");

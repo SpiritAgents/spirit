@@ -10,7 +10,7 @@ import {
   prependSubagentWorktreeMeta,
   type HostToolDescriptionHint,
   type JsonValue,
-  type LlmActiveSkill,
+  type ToolAgentActiveSkill,
   type McpUiOpenRequest,
   type McpUiOpenResult,
   type McpUiOpener,
@@ -157,7 +157,7 @@ interface QueuedUserTurn {
   rewind?: TurnRewindTarget;
   explicitImages: string[];
   explicitWorkspaceFiles: PendingWorkspaceFile[];
-  activeSkills: LlmActiveSkill[];
+  activeSkills: ToolAgentActiveSkill[];
 }
 
 export interface WorkspaceCapabilityTrustRequestPayload {
@@ -198,7 +198,7 @@ interface ServerSession {
   closing: boolean;
   operations: Promise<void>;
   /** Skills activated out-of-turn (slash); consumed by the next turn. */
-  pendingActiveSkills: LlmActiveSkill[];
+  pendingActiveSkills: ToolAgentActiveSkill[];
   createParams: CreateSessionParams;
   /** Serializes rewind bookkeeping of tool-written file changes. */
   fileChanges: Promise<unknown>;
@@ -348,7 +348,7 @@ export interface SubmitUserTurnParams {
   rewind?: TurnRewindTarget;
   explicitImages?: string[];
   explicitWorkspaceFiles?: PendingWorkspaceFile[];
-  activeSkills?: LlmActiveSkill[];
+  activeSkills?: ToolAgentActiveSkill[];
 }
 
 function readTimelineTurnsUpdate(update: {
@@ -2236,7 +2236,7 @@ export class SessionManager {
 
   // ---------------------------------------------------------- skills / MCP
 
-  activateSkill(sessionId: string, skill: LlmActiveSkill): void {
+  activateSkill(sessionId: string, skill: ToolAgentActiveSkill): void {
     const session = this.requireSession(sessionId);
     const pending = session.pendingActiveSkills.filter((entry) => entry.id !== skill.id);
     pending.push(skill);

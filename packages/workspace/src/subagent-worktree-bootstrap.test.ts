@@ -4,8 +4,40 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { afterEach, expect, it } from "vitest";
-import { HostExecutor } from "../../agent-core/dist/smoke/cases/runtime/parity/harness.js";
+import {
+  createToolExecutionTextOutput,
+  type JsonValue,
+  type ToolExecutor,
+} from "@spiritagent/agent-core";
 import { createSubagentWorkspaceBootstrap } from "./subagent-worktree-bootstrap.js";
+
+function createStubToolExecutor(): ToolExecutor<JsonValue> {
+  return {
+    toolDefinitionsJson: () => [],
+    parseCommand: async (message) => ({ message }),
+    requestFromFunctionCall: async (name, argumentsJson) => ({ name, argumentsJson }),
+    authorize: async () => ({ kind: "allowed" }),
+    rememberApproval: async () => {},
+    execute: async () => createToolExecutionTextOutput(""),
+    startMcpBackgroundRefresh: () => {},
+    mcpStatusSnapshot: () => ({
+      revision: 0,
+      state: "idle",
+      configuredServers: 0,
+      loadedServers: 0,
+      cachedTools: 0,
+    }),
+    addMcpServer: async () => "",
+    listMcpServers: async () => [],
+    inspectMcpServer: async () => ({}),
+    listMcpTools: async () => [],
+    listMcpResources: async () => [],
+    readMcpResource: async () => ({}),
+    listCachedMcpPrompts: async () => [],
+    listMcpPrompts: async () => [],
+    getMcpPrompt: async () => ({}),
+  };
+}
 
 const execFileAsync = promisify(execFile);
 const directories: string[] = [];
@@ -37,7 +69,7 @@ async function fixture() {
     "-m",
     "initial",
   );
-  const executor = new HostExecutor();
+  const executor = createStubToolExecutor();
   const bootstrap = createSubagentWorkspaceBootstrap({
     parentWorkspaceRoot: repo,
     buildScopedRuntime: async () => ({ toolExecutor: executor }),

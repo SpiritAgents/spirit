@@ -3,7 +3,10 @@ import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import i18n from "../lib/i18n-host.js";
-import type { LlmActiveSkill, LlmActiveSkillResourceEntry } from "@spiritagent/agent-core";
+import type {
+  ToolAgentActiveSkill,
+  ToolAgentActiveSkillResourceEntry,
+} from "@spiritagent/agent-core";
 import { isBuiltInSkillName, noteBuiltInSkillRemoved } from "@spiritagent/extensions";
 import { resolveInstructionPaths } from "@spiritagent/instructions/storage";
 import { SKILL_FILE_NAME } from "@spiritagent/instructions/skill-paths";
@@ -16,7 +19,7 @@ import { formatYamlScalarForSkillFrontmatter } from "./service-utils.js";
 const ACTIVE_SKILL_CONTENT_MAX_CHARS = 12_000;
 const ACTIVE_SKILL_RESOURCE_MAX_ENTRIES = 24;
 const ACTIVE_SKILL_RESOURCE_DIRS: ReadonlyArray<{
-  kind: LlmActiveSkillResourceEntry["kind"];
+  kind: ToolAgentActiveSkillResourceEntry["kind"];
   dirname: string;
 }> = [
   { kind: "scripts", dirname: "scripts" },
@@ -150,7 +153,7 @@ export async function deleteSkillDir(
 export interface ActiveSkillPayloadSource {
   source: {
     id: string;
-    scope: LlmActiveSkill["scope"];
+    scope: ToolAgentActiveSkill["scope"];
     name: string;
     description: string;
     path: string;
@@ -160,7 +163,7 @@ export interface ActiveSkillPayloadSource {
 
 export async function buildActiveSkillPayload(
   entry: ActiveSkillPayloadSource,
-): Promise<LlmActiveSkill> {
+): Promise<ToolAgentActiveSkill> {
   const skillRoot = path.dirname(entry.source.path);
   const { content, truncated } = truncateActiveSkillContent(entry.content);
   const { resources, truncated: resourcesTruncated } = await collectSkillResources(skillRoot);
@@ -197,10 +200,10 @@ function truncateActiveSkillContent(content: string): {
 }
 
 async function collectSkillResources(skillRoot: string): Promise<{
-  resources: LlmActiveSkillResourceEntry[];
+  resources: ToolAgentActiveSkillResourceEntry[];
   truncated: boolean;
 }> {
-  const resources: LlmActiveSkillResourceEntry[] = [];
+  const resources: ToolAgentActiveSkillResourceEntry[] = [];
   let truncated = false;
 
   for (const { kind, dirname } of ACTIVE_SKILL_RESOURCE_DIRS) {

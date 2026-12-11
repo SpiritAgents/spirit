@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import { buildToolAgentMessages } from "./tool-agent.js";
-import { rebuildLlmToolAgentStateAfterCompaction } from "./tool-agent-helpers.js";
+import { rebuildToolAgentStateAfterCompaction } from "./tool-agent-helpers.js";
 
 test("buildToolAgentMessages orders static sections before session-toggleable and volatile sections", () => {
   const [system] = buildToolAgentMessages({
@@ -77,7 +77,7 @@ test("buildToolAgentMessages orders static sections before session-toggleable an
   }
 });
 
-test("rebuildLlmToolAgentStateAfterCompaction preserves host UI guidance before dynamic blocks", () => {
+test("rebuildToolAgentStateAfterCompaction preserves host UI guidance before dynamic blocks", () => {
   const initialMessages = buildToolAgentMessages({
     historyMessages: [],
     model: "test-model",
@@ -89,25 +89,19 @@ test("rebuildLlmToolAgentStateAfterCompaction preserves host UI guidance before 
     steps: 2,
   };
 
-  const rebuilt = rebuildLlmToolAgentStateAfterCompaction(
-    [
+  const rebuilt = rebuildToolAgentStateAfterCompaction({
+    history: [
       {
         role: "system",
         content: [{ type: "text", text: "<compact_summary>summary</compact_summary>" }],
       },
     ],
-    "hello",
+    userInput: "hello",
     retryState,
-    "/repo",
-    [],
-    [],
-    "test-model",
-    undefined,
-    [],
-    undefined,
-    { workspaceRoot: "/repo", gitBranch: "main" },
-    "HOST_UI_GUIDANCE_SECTION",
-  );
+    model: "test-model",
+    basicInfo: { workspaceRoot: "/repo", gitBranch: "main" },
+    hostUiPromptSection: "HOST_UI_GUIDANCE_SECTION",
+  });
 
   const system = rebuilt.messages[0];
   const content =

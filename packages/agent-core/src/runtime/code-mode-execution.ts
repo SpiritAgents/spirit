@@ -7,22 +7,16 @@ import {
 } from "@spiritagent/code-mode";
 
 import { parseCodeModeLazyCanonicalName, type ExecuteToolRequest } from "../code-mode.js";
+import { describeError } from "../errors.js";
 import { resolveHookSessionContext } from "../hooks/integration.js";
-import {
-  hookDeniedToolOutput,
-  postHookToolInputFromPreGate,
-  resolveDescribedApprovalGate,
-  runPostToolUseSideEffects,
-  runPreToolUseGate,
-  type ToolHookRuntime,
-} from "../hooks/tool-hooks.js";
+import { runPostToolUseSideEffects, type ToolHookRuntime } from "../hooks/tool-hooks.js";
+import { isRecord } from "../json-guards.js";
 import type { NestedAgentsNotification } from "../nested-agents.js";
 import {
   createLlmMessageContentFromText,
   createToolExecutionTextOutput,
   type AskQuestionsRequest,
   type AskQuestionsResult,
-  type AuthorizationDecision,
   type ImageGenerationRequest,
   type JsonObject,
   type LlmContentPart,
@@ -33,9 +27,10 @@ import {
   type ToolExecutor,
   type VideoGenerationRequest,
 } from "../ports.js";
+import { parseRuntimeOwnedToolRequest } from "../runtime-tool-requests.js";
 import { parseShellToolResult } from "../shell-tool-result.js";
 import { TOOL_CALL_TOOL_NAME } from "../tool-gateway/definitions.js";
-import { formatApprovalRejectionText, renderError } from "./helpers.js";
+import { formatApprovalRejectionText } from "./helpers.js";
 import type {
   SessionTaskContext,
   SessionTaskManager,
@@ -43,6 +38,7 @@ import type {
   TaskScope,
 } from "./session-tasks.js";
 import { executeManagedDelay, executeManagedStopTask } from "./session-task-executor.js";
+import { gateToolCall } from "./tool-gate.js";
 import { buildRuntimeToolExecution } from "./turn-machine.js";
 import type {
   AgentRuntimeOptions,
@@ -70,7 +66,11 @@ export interface CodeModeRuntimeHost<ToolRequest> {
   toolExecutor: ToolExecutor<ToolRequest>;
   /** Publishes inner tool call lifecycle events so hosts can render them under the outer `execute` card. */
   emitEvent(event: RuntimeEvent<ToolRequest>): void;
-  runtimeOptions: AgentRuntimeOptions<unknown, unknown, ToolRequest>;
+  runtimeOptions: ToolHookRuntime<ToolRequest>["options"] &
+    Pick<
+      AgentRuntimeOptions<unknown, unknown, ToolRequest>,
+      "persistToolOutputArchive" | "nestedAgentsTracker"
+    >;
   recordContextMessage(role: "system" | "user" | "assistant", content: string): void;
   enqueueUserGuidance(userMessage: string): void;
   recordNestedAgentsNotifications(
@@ -106,11 +106,8 @@ export interface CodeModeRuntimeHost<ToolRequest> {
   executeGenerateImage?(request: ImageGenerationRequest): Promise<ToolExecutionOutput>;
   executeGenerateVideo?(request: VideoGenerationRequest): Promise<ToolExecutionOutput>;
   markFinishTaskCalled(outerToolCallId: string, execution: RuntimeToolExecution<ToolRequest>): void;
-  extractSubagentRequest(request: ToolRequest): SubagentRequest | undefined;
-  extractGenerateImageRequest(request: ToolRequest): ImageGenerationRequest | undefined;
-  extractGenerateVideoRequest(request: ToolRequest): VideoGenerationRequest | undefined;
-  extractFinishTaskSummary(request: ToolRequest): string | undefined;
   formatAskQuestionsToolOutput(result: AskQuestionsResult): string;
+  onTaskStateUpdateError?(status: "blocked" | "running", error: unknown): void;
 }
 
 class AsyncMutex {
@@ -128,6 +125,27 @@ class AsyncMutex {
     } finally {
       release();
     }
+  }
+}
+
+async function updateTaskStatusSafely<ToolRequest>(
+  host: CodeModeRuntimeHost<ToolRequest>,
+  taskContext: SessionTaskContext | undefined,
+  status: "blocked" | "running",
+): Promise<void> {
+  if (!taskContext) {
+    return;
+  }
+  try {
+    await taskContext.update({}, status);
+  } catch (error) {
+    if (host.onTaskStateUpdateError) {
+      host.onTaskStateUpdateError(status, error);
+      return;
+    }
+    console.warn(
+      `[agent-core] Failed to update Code Mode task status to "${status}": ${describeError(error)}`,
+    );
   }
 }
 
@@ -275,7 +293,7 @@ async function invokeInnerTool<ToolRequest>(
   try {
     request = await parseInnerRequest(host, call.canonicalName, argumentsJson);
   } catch (error) {
-    const message = renderError(error);
+    const message = describeError(error);
     const stubRequest = innerToolRequestStub(toolName, call.args) as ToolRequest;
     emitStarted(stubRequest);
     emitFinished({
@@ -304,13 +322,14 @@ async function invokeInnerTool<ToolRequest>(
   } catch (error) {
     emitFinished({
       request,
-      output: createToolExecutionTextOutput(renderError(error)),
+      output: createToolExecutionTextOutput(describeError(error)),
       failed: true,
     });
     throw error;
   }
   const finishedExecution = emitFinished(outcome);
-  if (!outcome.failed && host.extractFinishTaskSummary(outcome.request) !== undefined) {
+  const runtimeOwned = parseRuntimeOwnedToolRequest(outcome.request);
+  if (!outcome.failed && runtimeOwned?.kind === "finish_task") {
     host.markFinishTaskCalled(outerToolCallId, finishedExecution);
   }
   return outcome.result;
@@ -327,9 +346,7 @@ function parseInnerRequest<ToolRequest>(
 }
 
 function innerToolRequestStub(toolName: string, args: unknown): Record<string, unknown> {
-  return typeof args === "object" && args !== null && !Array.isArray(args)
-    ? { name: toolName, ...(args as Record<string, unknown>) }
-    : { name: toolName };
+  return isRecord(args) ? { name: toolName, ...args } : { name: toolName };
 }
 
 async function discoverNestedAgentsForInnerCall<ToolRequest>(
@@ -374,54 +391,41 @@ async function runInnerTool<ToolRequest>(
   };
   const hookCall = { id: innerToolCallId, name: toolName, argumentsJson };
 
-  // Run PreToolUse hook gate via the shared hook pipeline.
-  let activeRequest = request;
-  let preGate;
-  try {
-    preGate = await runPreToolUseGate(hookRuntime, hookCall, activeRequest, (updatedInput) =>
-      parseInnerRequest(host, call.canonicalName, JSON.stringify(updatedInput)),
-    );
-  } catch (error) {
-    return failedInnerToolOutcome(activeRequest, renderError(error));
-  }
-  if (preGate.kind === "denied") {
-    return failedInnerToolOutcome(
-      activeRequest,
-      `[hook denied] ${hookDeniedToolOutput(preGate.error)}`,
-    );
-  }
-  activeRequest = preGate.request;
-  const effectiveToolInput = postHookToolInputFromPreGate(preGate, argumentsJson);
+  const gate = await gateToolCall({
+    toolExecutor: host.toolExecutor,
+    hookRuntime,
+    call: hookCall,
+    preParsedRequest: request,
+    parseRequest: (updatedArgsJson) => parseInnerRequest(host, call.canonicalName, updatedArgsJson),
+    attachMetadata: false,
+    allowQuestions: true,
+  });
 
-  // Authorize inner tool through host permissions / MCP hints / approval level.
-  let decision: AuthorizationDecision;
-  try {
-    decision = await host.toolExecutor.authorize(activeRequest);
-  } catch (error) {
-    return failedInnerToolOutcome(activeRequest, `[authorization error] ${renderError(error)}`);
+  if (gate.kind === "schema-error") {
+    return failedInnerToolOutcome(request, describeError(gate.error));
+  }
+  if (gate.kind === "denied") {
+    return failedInnerToolOutcome(gate.request, gate.outputText);
   }
 
-  if (decision.kind === "denied") {
-    return failedInnerToolOutcome(activeRequest, `[denied by permission rule] ${decision.reason}`);
-  }
+  const activeRequest = gate.request;
+  const effectiveToolInput = gate.effectiveToolInput;
 
-  // Handle interactive ask_questions inside serialized interaction mutex.
-  if (decision.kind === "need-questions") {
-    const pendingQuestions = decision.questions;
+  if (gate.kind === "needs-questions") {
     const answers = await interactionMutex.run(async () => {
       setPaused(true);
-      await taskContext?.update({}, "blocked").catch(() => {});
+      await updateTaskStatusSafely(host, taskContext, "blocked");
       try {
         return await host.requestInteractiveQuestions({
           toolCallId: innerToolCallId,
           toolName,
           argumentsJson,
           request: activeRequest,
-          questions: pendingQuestions,
+          questions: gate.questions,
           signal: call.signal,
         });
       } finally {
-        await taskContext?.update({}, "running").catch(() => {});
+        await updateTaskStatusSafely(host, taskContext, "running");
         setPaused(false);
       }
     });
@@ -435,32 +439,22 @@ async function runInnerTool<ToolRequest>(
     };
   }
 
-  const resolution = await resolveDescribedApprovalGate(host.toolExecutor, preGate, decision);
-  if (resolution?.kind === "denied") {
-    return failedInnerToolOutcome(
-      activeRequest,
-      `[denied by permission rule] ${resolution.reason}`,
-    );
-  }
-
-  if (resolution?.kind === "needs-approval") {
+  if (gate.kind === "needs-approval") {
     const approvalDecision = await interactionMutex.run(async () => {
       setPaused(true);
-      await taskContext?.update({}, "blocked").catch(() => {});
+      await updateTaskStatusSafely(host, taskContext, "blocked");
       try {
         return await host.requestInteractiveApproval({
           toolCallId: innerToolCallId,
           toolName,
           argumentsJson,
           request: activeRequest,
-          prompt: resolution.gate.prompt,
-          ...(resolution.gate.rememberTarget !== undefined
-            ? { rememberTarget: resolution.gate.rememberTarget }
-            : {}),
+          prompt: gate.prompt,
+          ...(gate.rememberTarget !== undefined ? { rememberTarget: gate.rememberTarget } : {}),
           signal: call.signal,
         });
       } finally {
-        await taskContext?.update({}, "running").catch(() => {});
+        await updateTaskStatusSafely(host, taskContext, "running");
         setPaused(false);
       }
     });
@@ -485,7 +479,6 @@ async function runInnerTool<ToolRequest>(
     );
   }
 
-  // Dispatch runtime-native tools or host tool executor.
   let output: ToolExecutionOutput;
   let failed = false;
   let threw = false;
@@ -503,7 +496,7 @@ async function runInnerTool<ToolRequest>(
   } catch (error) {
     failed = true;
     threw = true;
-    output = createToolExecutionTextOutput(renderError(error));
+    output = createToolExecutionTextOutput(describeError(error));
   }
 
   if (call.canonicalName !== "shell") {
@@ -570,42 +563,40 @@ function unwrapMcpToolResultForCodeMode(
   existingImages: CodeModeImageAttachment[],
 ): CodeModeHostToolResult {
   const parsed = parseValueOrText(summaryText);
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+  if (!isRecord(parsed)) {
     return {
       ok: true,
       value: parsed,
       ...(existingImages.length > 0 ? { images: existingImages } : {}),
     };
   }
-  const record = parsed as Record<string, unknown>;
   const images = [...existingImages];
   const textSegments: string[] = [];
 
-  if (Array.isArray(record.content)) {
-    for (const item of record.content) {
-      if (typeof item !== "object" || item === null || Array.isArray(item)) continue;
-      const entry = item as Record<string, unknown>;
-      if (entry.type === "text" && typeof entry.text === "string") {
-        textSegments.push(entry.text);
+  if (Array.isArray(parsed.content)) {
+    for (const item of parsed.content) {
+      if (!isRecord(item)) continue;
+      if (item.type === "text" && typeof item.text === "string") {
+        textSegments.push(item.text);
       } else if (
-        entry.type === "image" &&
-        typeof entry.data === "string" &&
-        typeof entry.mimeType === "string"
+        item.type === "image" &&
+        typeof item.data === "string" &&
+        typeof item.mimeType === "string"
       ) {
-        images.push({ kind: "base64", data: entry.data, mimeType: entry.mimeType });
+        images.push({ kind: "base64", data: item.data, mimeType: item.mimeType });
       }
     }
   }
 
-  if (record.isError === true) {
+  if (parsed.isError === true) {
     const errorText = textSegments.join("\n").trim() || summaryText;
     return { ok: false, error: errorText };
   }
 
-  if (record.structuredContent !== undefined) {
+  if (parsed.structuredContent !== undefined) {
     return {
       ok: true,
-      value: record.structuredContent,
+      value: parsed.structuredContent,
       ...(images.length > 0 ? { images } : {}),
     };
   }
@@ -642,30 +633,27 @@ async function dispatchInnerExecution<ToolRequest>(
   taskContext: SessionTaskContext | undefined,
   setPaused: (paused: boolean) => void,
 ): Promise<ToolExecutionOutput> {
-  const finishSummary = host.extractFinishTaskSummary(request);
-  if (finishSummary !== undefined) {
-    const output = finishSummary.trim() || FINISH_TASK_DEFAULT_OUTPUT;
+  const runtimeOwned = parseRuntimeOwnedToolRequest(request);
+  if (runtimeOwned?.kind === "finish_task") {
+    const output = runtimeOwned.summary.trim() || FINISH_TASK_DEFAULT_OUTPUT;
     return createToolExecutionTextOutput(output);
   }
 
-  const imageRequest = host.extractGenerateImageRequest(request);
-  if (imageRequest !== undefined) {
+  if (runtimeOwned?.kind === "generate_image") {
     if (!host.executeGenerateImage) {
       throw new Error("No image generation executor is configured.");
     }
-    return host.executeGenerateImage(imageRequest);
+    return host.executeGenerateImage(runtimeOwned.request);
   }
 
-  const videoRequest = host.extractGenerateVideoRequest(request);
-  if (videoRequest !== undefined) {
+  if (runtimeOwned?.kind === "generate_video") {
     if (!host.executeGenerateVideo) {
       throw new Error("No video generation executor is configured.");
     }
-    return host.executeGenerateVideo(videoRequest);
+    return host.executeGenerateVideo(runtimeOwned.request);
   }
 
-  const subagentRequest = host.extractSubagentRequest(request);
-  if (subagentRequest !== undefined) {
+  if (runtimeOwned?.kind === "subagent") {
     let blockedPaused = false;
     // Forward only status transitions to the outer execute task; never overwrite execute's metadata with child session fields.
     const childContext: SessionTaskContext = {
@@ -689,7 +677,7 @@ async function dispatchInnerExecution<ToolRequest>(
     };
     try {
       const subagentResult = await host.executeSubagent(
-        subagentRequest,
+        runtimeOwned.request,
         innerToolCallId,
         childContext,
       );
@@ -710,10 +698,7 @@ async function dispatchInnerExecution<ToolRequest>(
     return executeManagedDelay({
       manager: host.backgroundTasks.manager,
       scope: host.backgroundTasks.scope,
-      arguments:
-        typeof call.args === "object" && call.args !== null && !Array.isArray(call.args)
-          ? (call.args as JsonObject)
-          : {},
+      arguments: isRecord(call.args) ? (call.args as JsonObject) : {},
       signal: call.signal,
       reportHostUi: (hostUi) =>
         host.emitEvent({
@@ -730,10 +715,7 @@ async function dispatchInnerExecution<ToolRequest>(
     return executeManagedStopTask({
       manager: host.backgroundTasks.manager,
       scope: host.backgroundTasks.scope,
-      arguments:
-        typeof call.args === "object" && call.args !== null && !Array.isArray(call.args)
-          ? (call.args as JsonObject)
-          : {},
+      arguments: isRecord(call.args) ? (call.args as JsonObject) : {},
     });
   }
 

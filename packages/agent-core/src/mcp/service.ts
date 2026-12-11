@@ -1,14 +1,14 @@
 import { createHash } from "node:crypto";
-import { execFile } from "node:child_process";
-import { access } from "node:fs/promises";
-import { isAbsolute, join } from "node:path";
 
+import { describeError } from "../errors.js";
+import { isJsonObject } from "../json-guards.js";
 import {
   createToolExecutionTextOutput,
   type JsonValue,
   type ToolExecutionMcpAppUi,
   type ToolExecutionOutput,
 } from "../ports.js";
+import type { ToolDefinition } from "../tool-definition.js";
 import {
   buildFetchMcpResourceDefinition,
   createMcpLazyToolGatewayBackend,
@@ -25,42 +25,28 @@ import {
   type LazyToolGatewayApprovalLevel,
 } from "../tool-gateway/index.js";
 import {
-  MCP_APP_MAX_CONCURRENCY_PER_SERVER,
+  grantedAccessKeysFromResult,
+  type McpAccessCallContext,
+  type McpToolAccess,
+} from "./access.js";
+import {
   extractResourceUriFromToolResult,
   isMcpAppHtmlMimeType,
   isMcpAppUiResource,
   parseMcpAppResourceResult,
-  parseMcpToolUiMeta,
   type McpAppResourcePayload,
   type McpToolUiMeta,
 } from "./apps.js";
-import {
-  resolveEnvRecord,
-  mergeMcpConfigFiles,
-  mcpServerScopesFromFiles,
-  type McpConfigScope,
-  normalizeMcpServerConfig,
-} from "./config.js";
-import { SdkMcpConnection } from "./client.js";
-import {
-  aggregateListedResourcesForServer,
-  buildMcpToolCatalogSnapshot,
-  findResourceIndexEntry,
-} from "./catalog-snapshot.js";
-import { parseMcpToolApprovalAnnotations } from "./approval-annotations.js";
-import { McpAppToolApprovalRequiredError, McpConfigError, McpConnectionError } from "./errors.js";
-import {
-  grantedAccessKeysFromResult,
-  parseMcpToolAccessMeta,
-  type McpAccessCallContext,
-  type McpToolAccess,
-} from "./access.js";
+import { buildMcpToolCatalogSnapshot, findResourceIndexEntry } from "./catalog-snapshot.js";
+import { mergeMcpConfigFiles, mcpServerScopesFromFiles, type McpConfigScope } from "./config.js";
+import { McpConnectionPool } from "./connection-pool.js";
+import { McpAppToolApprovalRequiredError, McpConfigError } from "./errors.js";
 import {
   mcpExtensionServerKey,
   type McpExtensionServerTarget,
   type McpExtensionTransportProvider,
 } from "./extension-transport.js";
-import { McpRegistry } from "./registry.js";
+import { resolveMcpLogger, type McpLogger, type ResolvedMcpLogger } from "./logger.js";
 import {
   buildSpiritProviderCallMeta,
   matchesMcpProviderScope,
@@ -69,80 +55,51 @@ import {
   type ActiveMcpProviderContext,
   type McpProviderScope,
 } from "./provider.js";
+import { serializeManagedServersForRust, type RustManagedMcpServerWire } from "./rust-wire.js";
+import { McpEnvResolver, resolveRuntimeServerConfig } from "./runtime-env.js";
+import {
+  applyAccessBeforeCall,
+  assertPromptCapability,
+  assertResourceCapability,
+  assertToolCapability,
+  isMcpToolRequest,
+  mcpConfigDigest,
+  parseOptionalJsonValue,
+  parsePromptArguments,
+  retainUnoverlaidExtensionOwnership,
+  type McpToolRequest,
+} from "./service-helpers.js";
 import {
   SPIRIT_UI_CALL_TOOL_TIMEOUT_MS,
   type ExtensionMcpServerOwnership,
   type McpUiOpener,
 } from "./spirit-ui.js";
+import { McpServerStatusStore } from "./status-store.js";
+import {
+  discoverConnectedServerTooling,
+  findToolIndexEntry,
+  invalidateSharedUserMcpToolingCache,
+  invalidateSharedUserMcpToolingCacheIfDigestMismatch,
+  readSharedUserMcpToolingCache,
+  writeSharedUserMcpToolingCache,
+  type McpPromptCatalogEntry,
+  type McpServerDiscoveryStatus,
+} from "./tooling-cache.js";
 import type {
-  McpCapabilityToggles,
   McpConfigFile,
-  McpServerConfig,
-  McpServerRuntimeState,
   McpResourceIndexEntry,
   McpToolApprovalAnnotations,
   McpToolIndexEntry,
   ResolvedMcpServerConfig,
-  ResolvedMcpTransportConfig,
   ToolAgentMcpToolCatalogSnapshot,
 } from "./types.js";
-import {
-  buildWindowsCommandCandidates,
-  isWindowsPlatform,
-  splitWindowsPathEntries,
-  splitWindowsPathExtEntries,
-} from "./windows.js";
 
-const WINDOWS_USER_ENV_REGISTRY_PATH = "HKCU\\Environment";
-const WINDOWS_MACHINE_ENV_REGISTRY_PATH =
-  "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment";
-
-interface McpPromptCatalogEntry {
-  name: string;
-  title?: string;
-  description?: string;
-  arguments: Array<{
-    name: string;
-    description?: string;
-    required: boolean;
-  }>;
-}
-
-export interface McpToolRequest {
-  [key: string]: JsonValue;
-  kind: "mcpTool";
-  name: string;
-  server: string;
-  displayName: string;
-  toolName: string;
-  arguments: JsonValue;
-}
+export { invalidateSharedUserMcpToolingCache, type McpToolRequest };
 
 interface LoadedMcpConfig {
   raw: McpConfigFile;
   resolved: Record<string, ResolvedMcpServerConfig>;
   serverScopes: Record<string, McpConfigScope>;
-}
-
-type EnvLookupStore = Map<string, string>;
-
-interface UserMcpToolingCacheEntry {
-  digest: string;
-  indexEntries: McpToolIndexEntry[];
-  resourceEntries: McpResourceIndexEntry[];
-  prompts: Map<string, McpPromptCatalogEntry[]>;
-  serverProviderScopes: Map<string, McpProviderScope>;
-  serverStates: Map<
-    string,
-    { state: McpServerRuntimeState; cachedTools: number; lastError?: string }
-  >;
-}
-
-/** User-scope MCP tooling is shared across workspace McpService instances (desktop session switches). */
-let sharedUserMcpToolingCache: UserMcpToolingCacheEntry | undefined;
-
-export function invalidateSharedUserMcpToolingCache(): void {
-  sharedUserMcpToolingCache = undefined;
 }
 
 export interface McpExtraConfigFile extends McpConfigFile {
@@ -166,20 +123,6 @@ export interface McpCallToolOptions {
   enforceProviderScope?: boolean;
 }
 
-const DEFAULT_MCP_POOL_IDLE_TIMEOUT_MS = 10 * 60_000;
-
-interface PooledMcpConnection {
-  digest: string;
-  connection: SdkMcpConnection;
-  connectPromise?: Promise<SdkMcpConnection> | undefined;
-  activeCalls: number;
-  idleTimer?: ReturnType<typeof setTimeout> | undefined;
-  /** Extension-owned servers share one spirit/ui/open handler without a call correlation ID, so distinct openers serialize while identical openers stay concurrent. */
-  activeUiOpener?: McpUiOpener | undefined;
-  activeUiOpenerCount: number;
-  uiOpenerWaiters: Array<() => void>;
-}
-
 export interface McpServiceOptions {
   extraConfigs?: McpExtraConfigProvider;
   /** Hosts supply configuration; an SDK service without a source has no file-backed servers. */
@@ -190,17 +133,22 @@ export interface McpServiceOptions {
   idleTimeoutMs?: number;
   /** Connects servers whose transport is `extension`; without it they stay unavailable. */
   extensionTransports?: McpExtensionTransportProvider;
+  /** Structured logger for config, discovery, and connection diagnostics. */
+  logger?: McpLogger;
 }
 
 export interface McpConfigSource {
   /** Separates the tooling cache for different user configuration roots. */
   scopeKey: string;
-  /** Synchronous to support immediate registry priming before background refresh. */
+  /** Synchronous to support immediate status-store priming before background refresh. */
   read(includeWorkspace: boolean): { user: McpConfigFile; workspace: McpConfigFile };
 }
 
 export class McpService {
-  private readonly registry = new McpRegistry();
+  private readonly statusStore = new McpServerStatusStore();
+  private readonly envResolver = new McpEnvResolver();
+  private readonly logger: ResolvedMcpLogger;
+  private readonly pool: McpConnectionPool;
   private loadedConfigStore: LoadedMcpConfig = {
     raw: { servers: {} },
     resolved: {},
@@ -215,29 +163,35 @@ export class McpService {
   private catalogRevisionStore = 0;
   private promptCatalogStore = new Map<string, McpPromptCatalogEntry[]>();
   private loadErrorStore: string | undefined;
-  private windowsEnvLookupPromise: Promise<EnvLookupStore> | undefined;
   private toolingRefreshPromise: Promise<void> | undefined;
   private toolingCacheInitialized = false;
   private initialDiscoverySettled = false;
   private toolingInvalidationVersion = 0;
   private pendingInvalidationRefresh = false;
   private extensionServerOwnershipStore: Record<string, ExtensionMcpServerOwnership> = {};
-  private readonly connectionPool = new Map<string, PooledMcpConnection>();
-  private readonly appCallSemaphores = new Map<string, ServerConcurrencyLimiter>();
   private disposed = false;
+  private readonly stopWatchingExtensionTransports: (() => void) | undefined;
 
   constructor(
     private readonly workspaceRootStore = process.cwd(),
     private readonly includeWorkspaceConfig = true,
     private readonly serviceOptions: McpServiceOptions = {},
   ) {
-    this.registry.replaceConfig({ servers: {} });
+    this.logger = resolveMcpLogger(serviceOptions.logger);
+    this.statusStore.replaceConfig({ servers: {} });
+    this.pool = new McpConnectionPool({
+      statusStore: this.statusStore,
+      logger: this.logger,
+      enableMcpApps: serviceOptions.enableMcpApps === true,
+      idleTimeoutMs: serviceOptions.idleTimeoutMs,
+      extensionTransports: serviceOptions.extensionTransports,
+      getExtensionOwnership: (serverName) => this.extensionServerOwnershipStore[serverName],
+      onServerCatalogInvalidated: (serverName) => this.invalidateToolingCacheForServer(serverName),
+    });
     this.stopWatchingExtensionTransports = serviceOptions.extensionTransports?.onAvailabilityChange(
       (target) => this.handleExtensionServerAvailability(target),
     );
   }
-
-  private readonly stopWatchingExtensionTransports: (() => void) | undefined;
 
   /** A host started or stopped serving an extension server: reconnect and rediscover its tools. */
   private handleExtensionServerAvailability(target: McpExtensionServerTarget): void {
@@ -249,15 +203,12 @@ export class McpService {
       ) {
         continue;
       }
-      const pooled = this.connectionPool.get(server.name);
-      if (pooled) {
-        void this.evictPooledConnection(server.name, pooled, `extensionHost:${server.name}`);
-      }
+      void this.pool.evictServer(server.name, `extensionHost:${server.name}`);
       this.invalidateToolingCacheForServer(server.name);
     }
   }
 
-  toolDefinitionsJson(filter?: McpProviderFilter): JsonValue[] {
+  toolDefinitionsJson(filter?: McpProviderFilter): ToolDefinition[] {
     const hasVisibleResource =
       filter === undefined
         ? this.resourceIndexStore.length > 0
@@ -280,7 +231,7 @@ export class McpService {
     return buildMcpToolCatalogSnapshot(
       this.toolIndexStore,
       this.resourceIndexStore,
-      this.registry,
+      this.statusStore,
       this.loadedConfigStore.resolved,
       filter
         ? {
@@ -343,7 +294,7 @@ export class McpService {
       );
       return hasVisibleTool || hasVisibleResource;
     }
-    const state = this.registry.get(serverName)?.state;
+    const state = this.statusStore.get(serverName)?.state;
     if (state === undefined || state === "idle" || state === "loading") {
       return false;
     }
@@ -369,7 +320,7 @@ export class McpService {
     args: Record<string, unknown>,
   ): Promise<string> {
     const server = await this.requireConnectableServer(serverName);
-    return this.withConnection(server, (connection) =>
+    return this.pool.withConnection(server, (connection) =>
       connection.resolveAccessSubject(toolName, args),
     );
   }
@@ -450,7 +401,7 @@ export class McpService {
     cachedTools: number;
     lastError?: string;
   } {
-    const snapshot = this.registry.snapshot();
+    const snapshot = this.statusStore.snapshot();
     if (this.loadErrorStore === undefined) {
       return snapshot;
     }
@@ -534,14 +485,12 @@ export class McpService {
       );
       const nextDigest = mcpConfigDigest(raw);
       const nextUserDigest = this.userConfigDigest(user);
-      if (sharedUserMcpToolingCache && sharedUserMcpToolingCache.digest !== nextUserDigest) {
-        sharedUserMcpToolingCache = undefined;
-      }
+      invalidateSharedUserMcpToolingCacheIfDigestMismatch(nextUserDigest);
       const configChanged = nextDigest !== this.configDigestStore;
       if (configChanged) {
-        this.registry.replaceConfig(raw);
+        this.statusStore.replaceConfig(raw);
       }
-      const lookup = await this.buildEnvLookupStore();
+      const lookup = await this.envResolver.buildEnvLookupStore();
       const resolvedEntries = await Promise.all(
         Object.entries(raw.servers).map(async ([name, server]) => {
           const resolved = await resolveRuntimeServerConfig(
@@ -549,6 +498,7 @@ export class McpService {
             server,
             this.workspaceRootStore,
             lookup,
+            this.logger,
           );
           return [name, resolved] as const;
         }),
@@ -567,7 +517,7 @@ export class McpService {
       this.pruneStaleServerProviderScopes(previousResolved, previousOwnership);
       this.diskConfigDigestStore = nextDiskDigest;
       this.resolvedConfigDigestStore = nextResolvedDigest;
-      await this.evictStalePooledConnections(this.loadedConfigStore.resolved);
+      await this.pool.evictStale(this.loadedConfigStore.resolved);
       if (effectiveChanged) {
         this.configDigestStore = nextDigest;
         this.toolingCacheInitialized = false;
@@ -592,7 +542,7 @@ export class McpService {
     try {
       return await provider();
     } catch (error) {
-      console.warn("[mcp-service] extraConfigs.failed", { error: describeError(error) });
+      this.logger.warn("[mcp-service] extraConfigs.failed", { error: describeError(error) });
       return { servers: {} };
     }
   }
@@ -809,7 +759,7 @@ export class McpService {
       });
     }
 
-    const limiter = this.appLimiterForServer(serverName);
+    const limiter = this.pool.appLimiterForServer(serverName);
     return limiter.run(async () => {
       const request = await this.createToolRequest(
         serverName,
@@ -833,7 +783,7 @@ export class McpService {
       throw new McpConfigError(`MCP App resource URI must use the ui:// scheme: ${trimmedUri}`);
     }
 
-    const limiter = this.appLimiterForServer(serverName);
+    const limiter = this.pool.appLimiterForServer(serverName);
     return limiter.run(async () => {
       const raw = await this.readResource(serverName, trimmedUri, {
         allowMcpAppUi: true,
@@ -884,15 +834,6 @@ export class McpService {
     };
   }
 
-  private appLimiterForServer(serverName: string): ServerConcurrencyLimiter {
-    let limiter = this.appCallSemaphores.get(serverName);
-    if (!limiter) {
-      limiter = new ServerConcurrencyLimiter(MCP_APP_MAX_CONCURRENCY_PER_SERVER);
-      this.appCallSemaphores.set(serverName, limiter);
-    }
-    return limiter;
-  }
-
   lookupExtensionServerOwnership(serverName: string): ExtensionMcpServerOwnership | undefined {
     return this.extensionServerOwnershipStore[serverName];
   }
@@ -904,7 +845,7 @@ export class McpService {
       const cachedIndexed = findToolIndexEntry(this.toolIndexStore, server.name, request.toolName);
       const hasAuthoritativeCachedScope =
         cachedIndexed !== undefined ||
-        (this.toolingCacheInitialized && this.registry.get(server.name)?.state === "ready");
+        (this.toolingCacheInitialized && this.statusStore.get(server.name)?.state === "ready");
       if (hasAuthoritativeCachedScope) {
         const cachedScope =
           cachedIndexed?.providerScope ?? this.serverProviderScopeStore.get(server.name);
@@ -916,14 +857,14 @@ export class McpService {
       }
     }
 
-    return this.withConnection(
+    return this.pool.withConnection(
       server,
       async (connection) => {
         const capabilities = connection.serverCapabilities;
         assertToolCapability(server, capabilities);
         const argumentsValue = request.arguments;
         let args: Record<string, unknown> | undefined;
-        if (isJsonRecord(argumentsValue)) {
+        if (isJsonObject(argumentsValue)) {
           args = argumentsValue;
         } else if (argumentsValue !== null) {
           throw new McpConfigError("MCP tool arguments must be a JSON object");
@@ -984,9 +925,9 @@ export class McpService {
             options.access.grants.add(server.name, access.scope, key);
           }
         }
-        this.registry.clearServerError(server.name);
-        this.registry.setServerState(server.name, "ready", {
-          cachedTools: this.registry.get(server.name)?.cachedTools ?? 0,
+        this.statusStore.clearServerError(server.name);
+        this.statusStore.setServerState(server.name, "ready", {
+          cachedTools: this.statusStore.get(server.name)?.cachedTools ?? 0,
         });
         return result as JsonValue;
       },
@@ -994,38 +935,32 @@ export class McpService {
     );
   }
 
-  async listServers(): Promise<JsonValue[]> {
+  async listServers(): Promise<RustManagedMcpServerWire[]> {
     try {
       await this.refreshConfig();
     } catch (error) {
-      if (Object.keys(this.loadedConfigStore.raw.servers).length === 0) {
-        throw error;
-      }
+      this.logger.warn("[mcp-service] listServers.refreshConfigFailed", {
+        error: describeError(error),
+        cachedServerCount: Object.keys(this.loadedConfigStore.raw.servers).length,
+      });
+      throw error;
     }
 
-    return Object.entries(this.loadedConfigStore.raw.servers)
-      .filter(([name]) => {
-        const scope = this.loadedConfigStore.serverScopes[name];
-        return scope === "user" || scope === "workspace";
-      })
-      .map(([name, server]) =>
-        buildManagedServerForRust(
-          name,
-          server,
-          this.loadedConfigStore.resolved[name],
-          this.loadedConfigStore.serverScopes[name],
-        ),
-      );
+    return serializeManagedServersForRust(
+      this.loadedConfigStore.raw.servers,
+      this.loadedConfigStore.resolved,
+      this.loadedConfigStore.serverScopes,
+    );
   }
 
-  /** When startup refreshToolingCaches already populated registry / promptCatalog, the settings page does not need to reconnect MCP. */
+  /** When startup refreshToolingCaches already populated statusStore / promptCatalog, the settings page does not need to reconnect MCP. */
   private inspectFromCache(name: string): JsonValue | null {
     const server = this.loadedConfigStore.resolved[name];
     if (!server?.enabled) {
       return null;
     }
 
-    const status = this.registry.get(name);
+    const status = this.statusStore.get(name);
     if (status?.state !== "ready" || !this.toolingCacheInitialized) {
       return null;
     }
@@ -1056,7 +991,7 @@ export class McpService {
 
     const server = await this.requireConnectableServer(name);
 
-    return this.withConnection(
+    return this.pool.withConnection(
       server,
       async (connection) => {
         const capabilities = connection.serverCapabilities;
@@ -1075,7 +1010,7 @@ export class McpService {
             supportsPrompts ? connection.listPrompts() : Promise.resolve({ prompts: [] }),
           ]);
 
-        this.registry.setServerState(server.name, "ready", {
+        this.statusStore.setServerState(server.name, "ready", {
           cachedTools: toolsResult.tools.length,
         });
 
@@ -1113,12 +1048,12 @@ export class McpService {
   async listTools(name: string): Promise<JsonValue[]> {
     const server = await this.requireConnectableServer(name);
 
-    return this.withConnection(
+    return this.pool.withConnection(
       server,
       async (connection) => {
         const capabilities = connection.serverCapabilities;
         if (!(server.capabilities.tools && capabilities?.tools !== undefined)) {
-          this.registry.setServerState(server.name, "ready", { cachedTools: 0 });
+          this.statusStore.setServerState(server.name, "ready", { cachedTools: 0 });
           return [];
         }
 
@@ -1129,7 +1064,7 @@ export class McpService {
           ...(tool.description === undefined ? {} : { description: tool.description }),
           inputSchema: tool.inputSchema as unknown as JsonValue,
         }));
-        this.registry.setServerState(server.name, "ready", { cachedTools: tools.length });
+        this.statusStore.setServerState(server.name, "ready", { cachedTools: tools.length });
         return tools;
       },
       { retryOnTransportFailure: true },
@@ -1139,17 +1074,17 @@ export class McpService {
   async listResources(name: string): Promise<JsonValue[]> {
     const server = await this.requireConnectableServer(name);
 
-    return this.withConnection(
+    return this.pool.withConnection(
       server,
       async (connection) => {
         const capabilities = connection.serverCapabilities;
         if (!(server.capabilities.resources && capabilities?.resources !== undefined)) {
-          this.registry.setServerState(server.name, "ready");
+          this.statusStore.setServerState(server.name, "ready");
           return [];
         }
 
         const result = await connection.listResources();
-        this.registry.setServerState(server.name, "ready");
+        this.statusStore.setServerState(server.name, "ready");
         return result.resources.map((resource) => ({
           uri: resource.uri,
           name: resource.name,
@@ -1178,7 +1113,7 @@ export class McpService {
       const cachedIndexed = findResourceIndexEntry(this.resourceIndexStore, server.name, uri);
       const hasAuthoritativeCachedScope =
         cachedIndexed !== undefined ||
-        (this.toolingCacheInitialized && this.registry.get(server.name)?.state === "ready");
+        (this.toolingCacheInitialized && this.statusStore.get(server.name)?.state === "ready");
       if (hasAuthoritativeCachedScope) {
         const cachedScope =
           cachedIndexed?.providerScope ?? this.serverProviderScopeStore.get(server.name);
@@ -1190,7 +1125,7 @@ export class McpService {
       }
     }
 
-    return this.withConnection(
+    return this.pool.withConnection(
       server,
       async (connection) => {
         const capabilities = connection.serverCapabilities;
@@ -1223,8 +1158,8 @@ export class McpService {
             `MCP resource ${server.name}/${uri} is an MCP App UI resource and is not readable by the model`,
           );
         }
-        this.registry.clearServerError(server.name);
-        this.registry.setServerState(server.name, "ready");
+        this.statusStore.clearServerError(server.name);
+        this.statusStore.setServerState(server.name, "ready");
         return result as JsonValue;
       },
       { retryOnTransportFailure: true },
@@ -1234,17 +1169,17 @@ export class McpService {
   async listPrompts(name: string): Promise<JsonValue[]> {
     const server = await this.requireConnectableServer(name);
 
-    return this.withConnection(
+    return this.pool.withConnection(
       server,
       async (connection) => {
         const capabilities = connection.serverCapabilities;
         if (!(server.capabilities.prompts && capabilities?.prompts !== undefined)) {
-          this.registry.setServerState(server.name, "ready");
+          this.statusStore.setServerState(server.name, "ready");
           return [];
         }
 
         const result = await connection.listPrompts();
-        this.registry.setServerState(server.name, "ready");
+        this.statusStore.setServerState(server.name, "ready");
         return result.prompts.map((prompt) => ({
           name: prompt.name,
           ...(prompt.title === undefined ? {} : { title: prompt.title }),
@@ -1264,7 +1199,7 @@ export class McpService {
     this.ensureToolingCacheInBackground();
 
     if (Object.keys(this.loadedConfigStore.raw.servers).length === 0) {
-      this.primeRegistryFromDisk();
+      this.primeStatusStoreFromDisk();
     }
 
     const server = this.loadedConfigStore.raw.servers[name];
@@ -1288,13 +1223,13 @@ export class McpService {
     const server = await this.requireConnectableServer(name);
     const args = parsePromptArguments(argsJson);
 
-    return this.withConnection(
+    return this.pool.withConnection(
       server,
       async (connection) => {
         const capabilities = connection.serverCapabilities;
         assertPromptCapability(server, capabilities);
         const result = await connection.getPrompt(prompt, args);
-        this.registry.setServerState(server.name, "ready");
+        this.statusStore.setServerState(server.name, "ready");
         return result as JsonValue;
       },
       { retryOnTransportFailure: true },
@@ -1320,257 +1255,11 @@ export class McpService {
     this.disposed = true;
     this.stopWatchingExtensionTransports?.();
     this.pendingInvalidationRefresh = false;
-    const entries = [...this.connectionPool.entries()];
-    this.connectionPool.clear();
-    await Promise.all(
-      entries.map(async ([serverName, entry]) => {
-        if (entry.idleTimer) {
-          clearTimeout(entry.idleTimer);
-          entry.idleTimer = undefined;
-        }
-        if (entry.connectPromise) {
-          try {
-            await entry.connectPromise;
-          } catch {
-            // Connection attempt failed; still attempt cleanup below.
-          }
-        }
-        await closeConnectionQuietly(entry.connection, `dispose:${serverName}`);
-      }),
-    );
+    await this.pool.dispose();
   }
 
   pooledConnectionCount(): number {
-    return this.connectionPool.size;
-  }
-
-  private async withConnection<T>(
-    server: ResolvedMcpServerConfig,
-    operation: (connection: SdkMcpConnection) => Promise<T>,
-    options?: McpCallToolOptions & { retryOnTransportFailure?: boolean },
-  ): Promise<T> {
-    const allowRetry = options?.retryOnTransportFailure === true;
-    let attempt = 0;
-
-    while (true) {
-      attempt += 1;
-      const entry = await this.acquirePooledConnection(server);
-      entry.activeCalls += 1;
-      if (entry.idleTimer) {
-        clearTimeout(entry.idleTimer);
-        entry.idleTimer = undefined;
-      }
-
-      const ownership = this.extensionServerOwnershipStore[server.name];
-      const targetOpener = options?.uiOpener;
-      let acquiredOpener = false;
-
-      if (ownership) {
-        while (
-          entry.activeUiOpenerCount > 0 &&
-          entry.activeUiOpener !== targetOpener &&
-          this.connectionPool.get(server.name) === entry &&
-          entry.connection.isConnected
-        ) {
-          await new Promise<void>((resolve) => {
-            entry.uiOpenerWaiters.push(resolve);
-          });
-        }
-        if (this.connectionPool.get(server.name) !== entry || !entry.connection.isConnected) {
-          entry.activeCalls = Math.max(0, entry.activeCalls - 1);
-          if (this.disposed) {
-            throw new McpConnectionError(`MCP service has been disposed: ${server.name}`);
-          }
-          continue;
-        }
-        entry.activeUiOpener = targetOpener;
-        entry.activeUiOpenerCount += 1;
-        acquiredOpener = true;
-        entry.connection.setSpiritUi({
-          ownership,
-          ...(targetOpener ? { opener: targetOpener } : {}),
-        });
-      } else {
-        entry.connection.setSpiritUi({});
-      }
-
-      try {
-        return await operation(entry.connection);
-      } catch (error) {
-        if (error instanceof McpConfigError) {
-          if (entry.connection.isConnected && this.registry.get(server.name)?.state === "loading") {
-            this.registry.clearServerError(server.name);
-            this.registry.setServerState(server.name, "ready", {
-              cachedTools: this.registry.get(server.name)?.cachedTools ?? 0,
-            });
-          }
-          throw error;
-        }
-        const transportFailed = !entry.connection.isConnected || isTransportFailureError(error);
-        if (transportFailed) {
-          await this.evictPooledConnection(server.name, entry, `error:${server.name}`);
-          if (allowRetry && attempt < 2 && !this.disposed) {
-            continue;
-          }
-        }
-        this.registry.setServerState(server.name, "error", {
-          lastError: describeError(error),
-        });
-        throw error;
-      } finally {
-        if (acquiredOpener) {
-          entry.activeUiOpenerCount = Math.max(0, entry.activeUiOpenerCount - 1);
-          if (entry.activeUiOpenerCount === 0) {
-            entry.activeUiOpener = undefined;
-            entry.connection.setSpiritUi(ownership ? { ownership } : {});
-            const waiters = entry.uiOpenerWaiters.splice(0);
-            for (const wake of waiters) {
-              wake();
-            }
-          }
-        }
-        entry.activeCalls = Math.max(0, entry.activeCalls - 1);
-        if (this.connectionPool.get(server.name) === entry && entry.activeCalls === 0) {
-          this.scheduleIdleEviction(server.name, entry);
-        }
-      }
-    }
-  }
-
-  private async acquirePooledConnection(
-    server: ResolvedMcpServerConfig,
-  ): Promise<PooledMcpConnection> {
-    const digest = this.resolvedServerPoolDigest(server);
-
-    for (let attempt = 0; attempt < 4; attempt += 1) {
-      if (this.disposed) {
-        throw new McpConnectionError(`MCP service has been disposed: ${server.name}`);
-      }
-
-      const existing = this.connectionPool.get(server.name);
-      if (existing) {
-        if (existing.digest === digest) {
-          if (existing.connectPromise) {
-            try {
-              await existing.connectPromise;
-            } catch (error) {
-              if (
-                !this.disposed &&
-                this.connectionPool.get(server.name) !== undefined &&
-                this.connectionPool.get(server.name) !== existing
-              ) {
-                continue;
-              }
-              throw error;
-            }
-            if (
-              this.connectionPool.get(server.name) === existing &&
-              existing.connection.isConnected
-            ) {
-              return existing;
-            }
-            continue;
-          }
-          if (existing.connection.isConnected) {
-            return existing;
-          }
-        }
-        await this.evictPooledConnection(server.name, existing, `replace:${server.name}`);
-        continue;
-      }
-
-      this.registry.setServerState(server.name, "loading");
-      const entry: PooledMcpConnection = {
-        digest,
-        connection: new SdkMcpConnection(undefined, {
-          mcpAppsUi: this.serviceOptions.enableMcpApps === true,
-          ...(this.serviceOptions.extensionTransports
-            ? { extensionTransports: this.serviceOptions.extensionTransports }
-            : {}),
-          ...(this.extensionServerOwnershipStore[server.name]
-            ? { ownership: this.extensionServerOwnershipStore[server.name] }
-            : {}),
-          onUnexpectedClose: () => {
-            if (this.connectionPool.get(server.name) === entry) {
-              this.connectionPool.delete(server.name);
-            }
-            if (entry.idleTimer) {
-              clearTimeout(entry.idleTimer);
-              entry.idleTimer = undefined;
-            }
-            const waiters = entry.uiOpenerWaiters.splice(0);
-            for (const wake of waiters) {
-              wake();
-            }
-          },
-          onToolsListChanged: () => {
-            this.invalidateToolingCacheForServer(server.name);
-          },
-          onResourcesListChanged: () => {
-            this.invalidateToolingCacheForServer(server.name);
-          },
-        }),
-        activeCalls: 0,
-        activeUiOpenerCount: 0,
-        uiOpenerWaiters: [],
-      };
-
-      const connectPromise = (async () => {
-        try {
-          await entry.connection.connect(server);
-          if (this.disposed || this.connectionPool.get(server.name) !== entry) {
-            await closeConnectionQuietly(entry.connection, `abortedConnect:${server.name}`);
-            throw new McpConnectionError(
-              `MCP connection invalidated during startup: ${server.name}`,
-            );
-          }
-          return entry.connection;
-        } catch (error) {
-          if (this.connectionPool.get(server.name) === entry) {
-            this.connectionPool.delete(server.name);
-          }
-          this.registry.setServerState(server.name, "error", {
-            lastError: describeError(error),
-          });
-          throw error;
-        } finally {
-          entry.connectPromise = undefined;
-        }
-      })();
-
-      entry.connectPromise = connectPromise;
-      this.connectionPool.set(server.name, entry);
-      await connectPromise;
-      return entry;
-    }
-
-    throw new McpConnectionError(`Failed to acquire pooled MCP connection: ${server.name}`);
-  }
-
-  private async evictPooledConnection(
-    serverName: string,
-    expected: PooledMcpConnection,
-    reason: string,
-  ): Promise<void> {
-    if (this.connectionPool.get(serverName) === expected) {
-      this.connectionPool.delete(serverName);
-    }
-    if (expected.idleTimer) {
-      clearTimeout(expected.idleTimer);
-      expected.idleTimer = undefined;
-    }
-    const waiters = expected.uiOpenerWaiters.splice(0);
-    for (const wake of waiters) {
-      wake();
-    }
-    if (expected.connectPromise) {
-      try {
-        await expected.connectPromise;
-      } catch {
-        // Ignore startup error during eviction.
-      }
-    }
-    await closeConnectionQuietly(expected.connection, reason);
+    return this.pool.count();
   }
 
   private pruneStaleServerProviderScopes(
@@ -1587,114 +1276,18 @@ export class McpService {
         !next.enabled ||
         nextOwner !== prevOwner ||
         (prev !== undefined &&
-          this.resolvedServerPoolDigest(prev) !== this.resolvedServerPoolDigest(next))
+          this.pool.resolvedServerPoolDigest(prev) !== this.pool.resolvedServerPoolDigest(next))
       ) {
         this.serverProviderScopeStore.delete(serverName);
       }
     }
   }
 
-  private async evictStalePooledConnections(
-    resolvedServers: Record<string, ResolvedMcpServerConfig>,
-  ): Promise<void> {
-    const evictions: Promise<void>[] = [];
-    for (const [serverName, entry] of this.connectionPool.entries()) {
-      const next = resolvedServers[serverName];
-      if (!next || !next.enabled || this.resolvedServerPoolDigest(next) !== entry.digest) {
-        evictions.push(this.evictPooledConnection(serverName, entry, `configChange:${serverName}`));
-      }
-    }
-    if (evictions.length > 0) {
-      await Promise.all(evictions);
-    }
-  }
-
-  private scheduleIdleEviction(serverName: string, entry: PooledMcpConnection): void {
-    const idleMs = this.serviceOptions.idleTimeoutMs ?? DEFAULT_MCP_POOL_IDLE_TIMEOUT_MS;
-    if (idleMs <= 0) {
-      return;
-    }
-    if (entry.idleTimer) {
-      clearTimeout(entry.idleTimer);
-    }
-    entry.idleTimer = setTimeout(() => {
-      entry.idleTimer = undefined;
-      if (this.connectionPool.get(serverName) === entry && entry.activeCalls === 0) {
-        void this.evictPooledConnection(serverName, entry, `idle:${serverName}`);
-      }
-    }, idleMs);
-    entry.idleTimer.unref?.();
-  }
-
-  private resolvedServerPoolDigest(server: ResolvedMcpServerConfig): string {
-    return createHash("sha1")
-      .update(
-        JSON.stringify({
-          server,
-          enableMcpApps: this.serviceOptions.enableMcpApps === true,
-        }),
-      )
-      .digest("hex");
-  }
-
-  private async buildEnvLookupStore(): Promise<EnvLookupStore> {
-    const lookup = new Map<string, string>();
-    const processKeys = new Set<string>();
-
-    for (const [key, value] of Object.entries(process.env)) {
-      if (typeof value !== "string") {
-        continue;
-      }
-
-      const normalized = normalizeEnvKey(key);
-      processKeys.add(normalized);
-      lookup.set(normalized, value);
-    }
-
-    if (!isWindowsPlatform()) {
-      return lookup;
-    }
-
-    const persisted = await this.loadWindowsEnvLookupStore();
-    for (const [key, value] of persisted) {
-      if (processKeys.has(key)) {
-        continue;
-      }
-
-      lookup.set(key, value);
-    }
-
-    return lookup;
-  }
-
-  private async loadWindowsEnvLookupStore(): Promise<EnvLookupStore> {
-    if (this.windowsEnvLookupPromise) {
-      return this.windowsEnvLookupPromise;
-    }
-
-    this.windowsEnvLookupPromise = (async () => {
-      const lookup = new Map<string, string>();
-      const machine = await queryWindowsRegistryEnvironment(WINDOWS_MACHINE_ENV_REGISTRY_PATH);
-      const user = await queryWindowsRegistryEnvironment(WINDOWS_USER_ENV_REGISTRY_PATH);
-
-      for (const [key, value] of Object.entries(machine)) {
-        lookup.set(normalizeEnvKey(key), value);
-      }
-      for (const [key, value] of Object.entries(user)) {
-        lookup.set(normalizeEnvKey(key), value);
-      }
-
-      return lookup;
-    })();
-
-    return this.windowsEnvLookupPromise;
-  }
-
   private invalidateToolingCacheForServer(serverName: string): void {
     this.toolingInvalidationVersion += 1;
     this.toolingCacheInitialized = false;
     if (this.loadedConfigStore.serverScopes[serverName] === "user") {
-      sharedUserMcpToolingCache = undefined;
+      invalidateSharedUserMcpToolingCache();
     }
     if (this.disposed) {
       return;
@@ -1732,34 +1325,27 @@ export class McpService {
     const currentUserDigest = this.userConfigDigest(userConfigFile);
 
     let userCacheHit = false;
-    if (
-      userServers.length > 0 &&
-      sharedUserMcpToolingCache &&
-      sharedUserMcpToolingCache.digest === currentUserDigest
-    ) {
-      const cached = sharedUserMcpToolingCache;
-      if (!Array.isArray(cached.resourceEntries) || !(cached.serverProviderScopes instanceof Map)) {
-        // After an in-process hot update the old cache lacks fields; discard it and rediscover below
-        sharedUserMcpToolingCache = undefined;
-      } else {
-        userCacheHit = true;
-        indexEntries.push(...cached.indexEntries);
-        resourceEntries.push(...cached.resourceEntries);
-        for (const [serverName, entries] of cached.prompts) {
-          prompts.set(serverName, entries);
-        }
-        for (const [serverName, scope] of cached.serverProviderScopes) {
-          serverProviderScopes.set(serverName, scope);
-        }
-        for (const [serverName, status] of cached.serverStates) {
-          this.registry.setServerState(serverName, status.state, {
-            cachedTools: status.cachedTools,
-            ...(status.lastError === undefined ? {} : { lastError: status.lastError }),
-          });
-        }
+    const cachedUser =
+      userServers.length > 0 ? readSharedUserMcpToolingCache(currentUserDigest) : undefined;
+    if (cachedUser) {
+      userCacheHit = true;
+      indexEntries.push(...cachedUser.indexEntries);
+      resourceEntries.push(...cachedUser.resourceEntries);
+      for (const [serverName, entries] of cachedUser.prompts) {
+        prompts.set(serverName, entries);
+      }
+      for (const [serverName, scope] of cachedUser.serverProviderScopes) {
+        serverProviderScopes.set(serverName, scope);
+      }
+      for (const [serverName, status] of cachedUser.serverStates) {
+        this.statusStore.setServerState(serverName, status.state, {
+          cachedTools: status.cachedTools,
+          ...(status.lastError === undefined ? {} : { lastError: status.lastError }),
+        });
       }
     }
-    console.error("[mcp-service] refreshToolingCaches.start", {
+
+    this.logger.debug("[mcp-service] refreshToolingCaches.start", {
       servers: userServers.length + workspaceServers.length,
       userCacheHit,
       userServers: userServers.length,
@@ -1823,10 +1409,7 @@ export class McpService {
       const userResourceEntries: McpResourceIndexEntry[] = [];
       const userPrompts = new Map<string, McpPromptCatalogEntry[]>();
       const userProviderScopes = new Map<string, McpProviderScope>();
-      const userServerStates = new Map<
-        string,
-        { state: McpServerRuntimeState; cachedTools: number; lastError?: string }
-      >();
+      const userServerStates = new Map<string, McpServerDiscoveryStatus>();
       for (const item of userResults) {
         userIndexEntries.push(...item.localTools);
         userResourceEntries.push(...item.localResources);
@@ -1838,14 +1421,14 @@ export class McpService {
         }
         userServerStates.set(item.serverName, item.status);
       }
-      sharedUserMcpToolingCache = {
+      writeSharedUserMcpToolingCache({
         digest: currentUserDigest,
         indexEntries: [...userIndexEntries],
         resourceEntries: [...userResourceEntries],
         prompts: new Map(userPrompts),
         serverProviderScopes: new Map(userProviderScopes),
         serverStates: new Map(userServerStates),
-      };
+      });
       indexEntries.push(...userIndexEntries);
       resourceEntries.push(...userResourceEntries);
       for (const [serverName, entries] of userPrompts) {
@@ -1874,7 +1457,7 @@ export class McpService {
     this.promptCatalogStore = prompts;
     this.toolingCacheInitialized = this.toolingInvalidationVersion === startVersion;
     this.initialDiscoverySettled = true;
-    console.error("[mcp-service] refreshToolingCaches.done", {
+    this.logger.debug("[mcp-service] refreshToolingCaches.done", {
       indexedTools: indexEntries.length,
       indexedResources: resourceEntries.length,
       promptServers: prompts.size,
@@ -1888,7 +1471,7 @@ export class McpService {
     resourceEntries: McpResourceIndexEntry[],
     prompts: Map<string, McpPromptCatalogEntry[]>,
     serverProviderScopes: Map<string, McpProviderScope>,
-  ): Promise<{ state: McpServerRuntimeState; cachedTools: number; lastError?: string }> {
+  ): Promise<McpServerDiscoveryStatus> {
     const previousProviderScope = this.serverProviderScopeStore.get(server.name);
     if (
       server.transport.type === "extension" &&
@@ -1898,123 +1481,31 @@ export class McpService {
       if (previousProviderScope) {
         serverProviderScopes.set(server.name, previousProviderScope);
       }
-      this.registry.setServerState(server.name, "idle", { cachedTools: 0 });
+      this.statusStore.setServerState(server.name, "idle", { cachedTools: 0 });
       return { state: "idle", cachedTools: 0 };
     }
-    this.registry.setServerState(server.name, "loading", { cachedTools: 0 });
+    this.statusStore.setServerState(server.name, "loading", { cachedTools: 0 });
     let handshakeSucceeded = false;
     try {
-      return await this.withConnection(
+      return await this.pool.withConnection(
         server,
         async (connection) => {
           handshakeSucceeded = true;
-          const capabilities = connection.serverCapabilities;
-          const serverTitle = connection.serverVersion?.title?.trim() || undefined;
           const ownerExtensionId = this.extensionServerOwnershipStore[server.name]?.extensionId;
-          const serverProviderScope = parseMcpServerProviderScope(capabilities, ownerExtensionId);
-          if (serverProviderScope) {
-            serverProviderScopes.set(server.name, serverProviderScope);
-          } else {
-            serverProviderScopes.delete(server.name);
-          }
-          const [toolsResult, resourcesResult, promptsResult] = await Promise.all([
-            server.capabilities.tools && capabilities?.tools !== undefined
-              ? connection.listTools()
-              : Promise.resolve({ tools: [] }),
-            server.capabilities.resources && capabilities?.resources !== undefined
-              ? connection.listResources()
-              : Promise.resolve({ resources: [] }),
-            server.capabilities.prompts && capabilities?.prompts !== undefined
-              ? connection.listPrompts()
-              : Promise.resolve({ prompts: [] }),
-          ]);
-          const discoveredTools = toolsResult.tools;
-          const discoveredResources = resourcesResult.resources;
-          const discoveredPrompts = promptsResult.prompts;
-
-          const referencedUiUris = new Set<string>();
-          for (const tool of discoveredTools) {
-            const description =
-              tool.description ?? `MCP tool ${tool.name} from server ${server.displayName}.`;
-            const inputSchema = isJsonRecord(tool.inputSchema)
-              ? (tool.inputSchema as JsonValue)
-              : {
-                  type: "object",
-                  additionalProperties: true,
-                };
-            const annotations = parseMcpToolApprovalAnnotations(tool.annotations);
-            const ui = parseMcpToolUiMeta(tool as { _meta?: Record<string, unknown> });
-            const access = parseMcpToolAccessMeta((tool as Record<string, unknown>)["_meta"]);
-            const providerScope =
-              parseMcpToolProviderScope(
-                (tool as Record<string, unknown>)["_meta"],
-                ownerExtensionId,
-              ) ?? serverProviderScope;
-            if (ui?.resourceUri) {
-              referencedUiUris.add(ui.resourceUri);
-            }
-
-            const title = tool.title?.trim() || tool.annotations?.title?.trim() || undefined;
-            indexEntries.push({
-              server: server.name,
-              displayName: server.displayName,
-              ...(serverTitle ? { serverTitle } : {}),
-              toolName: tool.name,
-              ...(title ? { title } : {}),
-              description,
-              inputSchema,
-              ...(annotations ? { annotations } : {}),
-              ...(ui ? { ui } : {}),
-              ...(access ? { access } : {}),
-              ...(providerScope ? { providerScope } : {}),
-            });
-          }
-
-          resourceEntries.push(
-            ...aggregateListedResourcesForServer(
-              server.name,
-              discoveredResources.map((resource) => ({
-                uri: resource.uri,
-                name: resource.name,
-                ...(resource.description === undefined
-                  ? {}
-                  : { description: resource.description }),
-                ...(resource.mimeType === undefined ? {} : { mimeType: resource.mimeType }),
-                ...(isMcpAppUiResource(
-                  {
-                    uri: resource.uri,
-                    ...(resource.mimeType === undefined ? {} : { mimeType: resource.mimeType }),
-                  },
-                  referencedUiUris,
-                )
-                  ? { isMcpAppUi: true }
-                  : {}),
-                ...(serverProviderScope ? { providerScope: serverProviderScope } : {}),
-              })),
-            ),
+          const discoveredToolCount = await discoverConnectedServerTooling(
+            server,
+            connection,
+            ownerExtensionId,
+            indexEntries,
+            resourceEntries,
+            prompts,
+            serverProviderScopes,
           );
-
-          prompts.set(
-            server.name,
-            discoveredPrompts.map((prompt) => ({
-              name: prompt.name,
-              ...(prompt.title === undefined ? {} : { title: prompt.title }),
-              ...(prompt.description === undefined ? {} : { description: prompt.description }),
-              arguments: (prompt.arguments ?? []).map((argument) => ({
-                name: argument.name,
-                ...(argument.description === undefined
-                  ? {}
-                  : { description: argument.description }),
-                required: argument.required ?? false,
-              })),
-            })),
-          );
-
-          this.registry.clearServerError(server.name);
-          this.registry.setServerState(server.name, "ready", {
-            cachedTools: discoveredTools.length,
+          this.statusStore.clearServerError(server.name);
+          this.statusStore.setServerState(server.name, "ready", {
+            cachedTools: discoveredToolCount,
           });
-          return { state: "ready", cachedTools: discoveredTools.length };
+          return { state: "ready", cachedTools: discoveredToolCount };
         },
         { retryOnTransportFailure: true },
       );
@@ -2023,7 +1514,7 @@ export class McpService {
         serverProviderScopes.set(server.name, previousProviderScope);
       }
       const lastError = describeError(error);
-      this.registry.setServerState(server.name, "error", {
+      this.statusStore.setServerState(server.name, "error", {
         cachedTools: 0,
         lastError,
       });
@@ -2047,7 +1538,7 @@ export class McpService {
     // refreshes keep the previous resolved snapshot (including extension MCP servers) intact
     // until `refreshToolingCaches()` atomically swaps in the new discovery results.
     if (Object.keys(this.loadedConfigStore.resolved).length === 0) {
-      this.primeRegistryFromDisk();
+      this.primeStatusStoreFromDisk();
     }
     const refreshPromise = this.refreshToolingCaches();
     const settledPromise = refreshPromise.finally(() => {
@@ -2060,7 +1551,7 @@ export class McpService {
       }
     });
     void settledPromise.catch((error) => {
-      console.error("[mcp-service] refreshToolingCaches.failed", {
+      this.logger.error("[mcp-service] refreshToolingCaches.failed", {
         error: describeError(error),
       });
     });
@@ -2079,7 +1570,7 @@ export class McpService {
     }
   }
 
-  private primeRegistryFromDisk(): void {
+  private primeStatusStoreFromDisk(): void {
     try {
       const { merged, serverScopes } = this.loadMergedConfig();
       const raw = merged;
@@ -2090,7 +1581,7 @@ export class McpService {
         serverScopes,
       };
       if (nextDigest !== this.configDigestStore) {
-        this.registry.replaceConfig(raw);
+        this.statusStore.replaceConfig(raw);
         this.configDigestStore = nextDigest;
       }
       this.loadErrorStore = undefined;
@@ -2100,7 +1591,7 @@ export class McpService {
         resolved: {},
         serverScopes: {},
       };
-      this.registry.replaceConfig({ servers: {} });
+      this.statusStore.replaceConfig({ servers: {} });
       this.configDigestStore = mcpConfigDigest({ servers: {} });
       this.loadErrorStore = describeError(error);
     }
@@ -2123,568 +1614,4 @@ export class McpService {
     const mode = this.serviceOptions.enableMcpApps === true ? "mcp-apps" : "headless";
     return `${this.serviceOptions.configSource?.scopeKey ?? ""}\0${mode}\0${mcpConfigDigest(config)}`;
   }
-}
-
-function retainUnoverlaidExtensionOwnership(
-  ownership: Record<string, ExtensionMcpServerOwnership> | undefined,
-  extraServers: Record<string, McpServerConfig>,
-  overlaidServers: Record<string, McpServerConfig>,
-): Record<string, ExtensionMcpServerOwnership> {
-  const retained: Record<string, ExtensionMcpServerOwnership> = {};
-  for (const [name, entry] of Object.entries(ownership ?? {})) {
-    if (name in extraServers && !(name in overlaidServers)) {
-      retained[name] = entry;
-    }
-  }
-  return retained;
-}
-
-function mcpConfigDigest(config: McpConfigFile): string {
-  return createHash("sha1").update(JSON.stringify(config)).digest("hex");
-}
-
-/**
- * Reaching execution means the call was authorized (granted, approved, or bypassed), so an
- * argument-keyed resource becomes granted; path arguments take their authorized canonical form.
- */
-function applyAccessBeforeCall(
-  serverName: string,
-  access: McpToolAccess,
-  args: Record<string, unknown>,
-  context: McpAccessCallContext,
-): Record<string, unknown> {
-  if (access.scope && access.argument) {
-    const key = args[access.argument];
-    if (typeof key === "string" && key) {
-      context.grants.add(serverName, access.scope, key);
-    }
-  }
-  if (!context.resolvedPaths) {
-    return args;
-  }
-  const next = { ...args };
-  for (const { argument } of access.paths) {
-    const resolved = context.resolvedPaths[argument];
-    if (resolved !== undefined) {
-      next[argument] = resolved;
-    }
-  }
-  return next;
-}
-
-async function resolveRuntimeServerConfig(
-  name: string,
-  server: McpServerConfig,
-  workspaceRoot: string,
-  lookup: EnvLookupStore,
-): Promise<ResolvedMcpServerConfig> {
-  const normalized = normalizeMcpServerConfig(name, server);
-
-  return {
-    ...normalized,
-    transport: await resolveRuntimeTransportConfig(normalized.transport, workspaceRoot, lookup),
-  };
-}
-
-async function resolveRuntimeTransportConfig(
-  transport: ResolvedMcpTransportConfig,
-  workspaceRoot: string,
-  lookup: EnvLookupStore,
-): Promise<ResolvedMcpTransportConfig> {
-  switch (transport.type) {
-    case "stdio": {
-      const inheritedEnv = inheritedProcessEnvironment(lookup);
-      const resolvedOverrides = resolveEnvRecord(transport.env, (name) =>
-        lookupEnvValue(lookup, name),
-      );
-      const env = {
-        ...inheritedEnv,
-        ...resolvedOverrides,
-      };
-
-      const requestedCwd =
-        transport.cwd === undefined ? undefined : resolveStdioCwd(workspaceRoot, transport.cwd);
-      const cwd = await firstExistingDirectory([requestedCwd, workspaceRoot]);
-      const args = await resolveStdioArgsAgainstCwd(transport.args, requestedCwd ?? cwd);
-      if (requestedCwd && requestedCwd !== cwd) {
-        console.error("[mcp-service] stdio.cwd.missing", {
-          requested: requestedCwd,
-          used: cwd,
-        });
-      }
-
-      return {
-        ...transport,
-        command: await resolveStdioCommand(transport.command, env),
-        env,
-        args,
-        ...(cwd === undefined ? {} : { cwd }),
-      };
-    }
-    case "http":
-      return {
-        ...transport,
-        headers: resolveEnvRecord(transport.headers, (name) => lookupEnvValue(lookup, name)),
-      };
-    case "extension":
-      return transport;
-  }
-}
-
-async function resolveStdioCommand(command: string, env: Record<string, string>): Promise<string> {
-  const trimmed = command.trim();
-  const hasDirectorySeparator = trimmed.includes("\\") || trimmed.includes("/");
-  if (isAbsolute(trimmed) || hasDirectorySeparator) {
-    const resolved = await resolveCommandCandidate(trimmed);
-    if (!resolved) {
-      throw new McpConfigError(`MCP executable not found: ${trimmed}`);
-    }
-
-    return resolved;
-  }
-
-  if (!isWindowsPlatform()) {
-    return trimmed;
-  }
-
-  const pathEntries = splitWindowsPathEntries(env.PATH ?? process.env.PATH);
-  const pathExtEntries = splitWindowsPathExtEntries(env.PATHEXT ?? process.env.PATHEXT);
-  for (const candidate of buildWindowsCommandCandidates(trimmed, pathEntries, pathExtEntries)) {
-    if (await pathExists(candidate)) {
-      return candidate;
-    }
-  }
-
-  return trimmed;
-}
-
-async function resolveCommandCandidate(path: string): Promise<string | undefined> {
-  if (isWindowsPlatform() && !/\.[^\\/.]+$/u.test(path)) {
-    const extensions = splitWindowsPathExtEntries(process.env.PATHEXT);
-    for (const extension of extensions) {
-      const candidate = `${path}${extension}`;
-      if (await pathExists(candidate)) {
-        return candidate;
-      }
-    }
-  }
-
-  return (await pathExists(path)) ? path : undefined;
-}
-
-function resolveStdioCwd(workspaceRoot: string, cwd: string): string {
-  return isAbsolute(cwd) ? cwd : join(workspaceRoot, cwd);
-}
-
-async function firstExistingDirectory(
-  candidates: Array<string | undefined>,
-): Promise<string | undefined> {
-  for (const candidate of candidates) {
-    if (!candidate) {
-      continue;
-    }
-    if (await pathExists(candidate)) {
-      return candidate;
-    }
-  }
-  return undefined;
-}
-
-async function resolveStdioArgsAgainstCwd(
-  args: string[],
-  cwd: string | undefined,
-): Promise<string[]> {
-  if (!cwd) {
-    return args;
-  }
-
-  const resolved: string[] = [];
-  for (const arg of args) {
-    if (!arg || arg.startsWith("-") || isAbsolute(arg)) {
-      resolved.push(arg);
-      continue;
-    }
-    const candidate = join(cwd, arg);
-    resolved.push((await pathExists(candidate)) ? candidate : arg);
-  }
-  return resolved;
-}
-
-function inheritedProcessEnvironment(lookup: EnvLookupStore): Record<string, string> {
-  const env: Record<string, string> = {};
-  const processKeys = new Set<string>();
-
-  for (const [key, value] of Object.entries(process.env)) {
-    if (typeof value !== "string") {
-      continue;
-    }
-
-    env[key] = value;
-    processKeys.add(normalizeEnvKey(key));
-  }
-
-  for (const [key, value] of lookup) {
-    if (processKeys.has(key)) {
-      continue;
-    }
-
-    env[key] = value;
-  }
-
-  return env;
-}
-
-function buildManagedServerForRust(
-  name: string,
-  server: McpServerConfig,
-  resolved: ResolvedMcpServerConfig | undefined,
-  scope: McpConfigScope | undefined,
-): JsonValue {
-  const enabled = server.enabled ?? true;
-  const normalizedName = resolved?.name ?? (name.trim() || name);
-
-  return {
-    name: normalizedName,
-    displayName: server.displayName?.trim() || resolved?.displayName || normalizedName,
-    enabled,
-    capabilities: capabilityTogglesFromConfig(server.capabilities),
-    transport: transportConfigForRust(server.transport),
-    state: enabled ? "ready" : "disabled",
-    ...(scope ? { scope } : {}),
-  };
-}
-
-function capabilityTogglesFromConfig(
-  capabilities: Partial<McpCapabilityToggles> | undefined,
-): JsonValue {
-  return {
-    tools: capabilities?.tools ?? true,
-    resources: capabilities?.resources ?? true,
-    prompts: capabilities?.prompts ?? true,
-  };
-}
-
-function transportConfigForRust(transport: McpServerConfig["transport"]): JsonValue {
-  switch (transport.type) {
-    case "stdio":
-      return {
-        type: "stdio",
-        command: transport.command,
-        ...(transport.args === undefined ? {} : { args: transport.args }),
-        ...(transport.env === undefined ? {} : { env: transport.env }),
-        ...(transport.cwd === undefined ? {} : { cwd: transport.cwd }),
-        ...(transport.timeoutMs === undefined ? {} : { timeout_ms: transport.timeoutMs }),
-      };
-    case "http":
-      return {
-        type: "http",
-        url: transport.url,
-        ...(transport.headers === undefined ? {} : { headers: transport.headers }),
-        ...(transport.timeoutMs === undefined ? {} : { timeout_ms: transport.timeoutMs }),
-      };
-    case "extension":
-      return {
-        type: "extension",
-        ...(transport.extensionId === undefined ? {} : { extension_id: transport.extensionId }),
-        ...(transport.timeoutMs === undefined ? {} : { timeout_ms: transport.timeoutMs }),
-      };
-  }
-}
-
-function assertToolCapability(
-  server: ResolvedMcpServerConfig,
-  capabilities: SdkMcpConnection["serverCapabilities"],
-): void {
-  if (!server.capabilities.tools) {
-    throw new McpConfigError(`MCP server ${server.name} does not have tools capability enabled`);
-  }
-  if (capabilities?.tools === undefined) {
-    throw new McpConfigError(`MCP server ${server.name} does not support tools capability`);
-  }
-}
-
-function assertResourceCapability(
-  server: ResolvedMcpServerConfig,
-  capabilities: SdkMcpConnection["serverCapabilities"],
-): void {
-  if (!server.capabilities.resources) {
-    throw new McpConfigError(
-      `MCP server ${server.name} does not have resources capability enabled`,
-    );
-  }
-  if (capabilities?.resources === undefined) {
-    throw new McpConfigError(`MCP server ${server.name} does not support resources capability`);
-  }
-}
-
-function assertPromptCapability(
-  server: ResolvedMcpServerConfig,
-  capabilities: SdkMcpConnection["serverCapabilities"],
-): void {
-  if (!server.capabilities.prompts) {
-    throw new McpConfigError(`MCP server ${server.name} does not have prompts capability enabled`);
-  }
-  if (capabilities?.prompts === undefined) {
-    throw new McpConfigError(`MCP server ${server.name} does not support prompts capability`);
-  }
-}
-
-function parsePromptArguments(argsJson: string | undefined): Record<string, string> | undefined {
-  if (!argsJson?.trim()) {
-    return undefined;
-  }
-
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(argsJson);
-  } catch (error) {
-    throw new McpConfigError("MCP prompt arguments must be valid JSON", {
-      cause: error instanceof Error ? error : undefined,
-    });
-  }
-
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-    throw new McpConfigError("MCP prompt arguments must be a JSON object");
-  }
-
-  const result: Record<string, string> = {};
-  for (const [key, value] of Object.entries(parsed)) {
-    result[key] = stringifyPromptArgumentValue(value);
-  }
-
-  return result;
-}
-
-function stringifyPromptArgumentValue(value: unknown): string {
-  if (typeof value === "string") {
-    return value;
-  }
-  if (typeof value === "number" || typeof value === "boolean" || value === null) {
-    return String(value);
-  }
-
-  return JSON.stringify(value);
-}
-
-function lookupEnvValue(lookup: EnvLookupStore, name: string): string | undefined {
-  return lookup.get(normalizeEnvKey(name));
-}
-
-function normalizeEnvKey(name: string): string {
-  return isWindowsPlatform() ? name.toUpperCase() : name;
-}
-
-async function queryWindowsRegistryEnvironment(path: string): Promise<Record<string, string>> {
-  if (!isWindowsPlatform()) {
-    return {};
-  }
-
-  const output = await execRegistryQuery(path);
-  return parseWindowsRegistryEnvironment(output);
-}
-
-function execRegistryQuery(path: string): Promise<string> {
-  return new Promise((resolve) => {
-    execFile(
-      "reg",
-      ["query", path],
-      {
-        encoding: "utf8",
-        windowsHide: true,
-        maxBuffer: 1024 * 1024,
-      },
-      (error, stdout) => {
-        if (error) {
-          resolve("");
-          return;
-        }
-
-        resolve(String(stdout));
-      },
-    );
-  });
-}
-
-function parseWindowsRegistryEnvironment(output: string): Record<string, string> {
-  const values: Record<string, string> = {};
-
-  for (const line of output.split(/\r?\n/u)) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith("HKEY_")) {
-      continue;
-    }
-
-    const parts = trimmed.split(/\s{2,}/u);
-    if (parts.length < 3) {
-      continue;
-    }
-
-    const [name, type, ...valueParts] = parts;
-    if (name === undefined || type === undefined || !type.startsWith("REG_")) {
-      continue;
-    }
-
-    values[name] = valueParts.join("  ").trim();
-  }
-
-  return values;
-}
-
-async function pathExists(path: string): Promise<boolean> {
-  try {
-    await access(path);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-class ServerConcurrencyLimiter {
-  private active = 0;
-  private readonly queue: Array<() => void> = [];
-
-  constructor(private readonly maxConcurrent: number) {}
-
-  async run<T>(task: () => Promise<T>): Promise<T> {
-    if (this.active >= this.maxConcurrent) {
-      await new Promise<void>((resolve) => {
-        this.queue.push(resolve);
-      });
-    }
-    this.active += 1;
-    try {
-      return await task();
-    } finally {
-      this.active -= 1;
-      const next = this.queue.shift();
-      if (next) {
-        next();
-      }
-    }
-  }
-}
-
-const TRANSPORT_FAILURE_CODES = new Set<string | number>([
-  -32001,
-  404,
-  410,
-  "EPIPE",
-  "ECONNRESET",
-  "ECONNREFUSED",
-  "ETIMEDOUT",
-  "ENOTFOUND",
-  "EAI_AGAIN",
-  "UND_ERR_SOCKET",
-  "UND_ERR_CONNECT_TIMEOUT",
-  "UND_ERR_HEADERS_TIMEOUT",
-  "UND_ERR_BODY_TIMEOUT",
-  "UND_ERR_CLOSED",
-  "UND_ERR_DESTROYED",
-]);
-
-function isTransportFailureError(error: unknown): boolean {
-  const visited = new Set<unknown>();
-  let current: unknown = error;
-  for (let depth = 0; depth < 6 && current !== undefined && current !== null; depth += 1) {
-    if (visited.has(current)) {
-      break;
-    }
-    visited.add(current);
-    if (current instanceof McpConnectionError) {
-      return true;
-    }
-    if (typeof current === "object") {
-      const record = current as { code?: unknown; cause?: unknown; message?: unknown };
-      if (
-        (typeof record.code === "string" || typeof record.code === "number") &&
-        TRANSPORT_FAILURE_CODES.has(record.code)
-      ) {
-        return true;
-      }
-      const message =
-        typeof record.message === "string"
-          ? record.message
-          : current instanceof Error
-            ? current.message
-            : "";
-      if (
-        /connection closed|transport closed|not connected|EPIPE|ECONNRESET|ECONNREFUSED|ETIMEDOUT|socket hang up|terminated|fetch failed|request timed out|UND_ERR_|session not found|HTTP 404|HTTP 410/iu.test(
-          message,
-        )
-      ) {
-        return true;
-      }
-      current = record.cause;
-      continue;
-    }
-    if (
-      /connection closed|transport closed|not connected|EPIPE|ECONNRESET|ECONNREFUSED|ETIMEDOUT|socket hang up|terminated|fetch failed|request timed out|UND_ERR_|session not found|HTTP 404|HTTP 410/iu.test(
-        String(current),
-      )
-    ) {
-      return true;
-    }
-    break;
-  }
-  return false;
-}
-
-async function closeConnectionQuietly(
-  connection: SdkMcpConnection,
-  context: string,
-): Promise<void> {
-  try {
-    await connection.close();
-  } catch (error) {
-    console.error("[mcp-service] connection.close failed", {
-      context,
-      error: describeError(error),
-    });
-  }
-}
-
-function describeError(error: unknown): string {
-  if (error instanceof Error) {
-    return error.message;
-  }
-
-  return String(error);
-}
-
-function parseOptionalJsonValue(argsJson: string | undefined): JsonValue {
-  if (!argsJson?.trim()) {
-    return null;
-  }
-
-  try {
-    return JSON.parse(argsJson) as JsonValue;
-  } catch (error) {
-    throw new McpConfigError("MCP tool arguments must be valid JSON", {
-      cause: error instanceof Error ? error : undefined,
-    });
-  }
-}
-
-function isJsonRecord(value: unknown): value is Record<string, JsonValue> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function isMcpToolRequest(value: JsonValue): value is McpToolRequest {
-  return (
-    isJsonRecord(value) &&
-    value.kind === "mcpTool" &&
-    typeof value.name === "string" &&
-    typeof value.server === "string" &&
-    typeof value.displayName === "string" &&
-    typeof value.toolName === "string" &&
-    "arguments" in value
-  );
-}
-
-function findToolIndexEntry(
-  entries: McpToolIndexEntry[],
-  serverName: string,
-  toolName: string,
-): McpToolIndexEntry | undefined {
-  return entries.find((entry) => entry.server === serverName && entry.toolName === toolName);
 }

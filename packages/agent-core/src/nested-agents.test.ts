@@ -104,6 +104,7 @@ test("prepareSubmittedUserTurn discovers nested AGENTS.md for attached workspace
       pendingUserTurnStore: undefined,
       takePendingImages: () => [],
       takePendingMcpResources: () => [],
+      takePendingMcpAppModelContexts: () => [],
       recordContextMessage: (role, content) => {
         recorded.push({ role, content });
       },

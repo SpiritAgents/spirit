@@ -1,4 +1,4 @@
-import { McpRegistry } from "./registry.js";
+import { McpServerStatusStore } from "./status-store.js";
 import {
   matchesMcpProviderScope,
   type ActiveMcpProviderContext,
@@ -65,7 +65,7 @@ export function findResourceIndexEntry(
 export function buildMcpToolCatalogSnapshot(
   indexEntries: McpToolIndexEntry[],
   resourceEntries: McpResourceIndexEntry[],
-  registry: McpRegistry,
+  statusStore: McpServerStatusStore,
   resolvedServers: Record<string, ResolvedMcpServerConfig>,
   options?: {
     activeProvider?: ActiveMcpProviderContext | undefined;
@@ -120,7 +120,7 @@ export function buildMcpToolCatalogSnapshot(
     )
     .sort((left, right) => left.name.localeCompare(right.name))
     .map((server) => {
-      const status = registry.get(server.name);
+      const status = statusStore.get(server.name);
       const toolsForServer = groupedTools.get(server.name) ?? [];
       const visibleTools = remainingTools > 0 ? toolsForServer.slice(0, remainingTools) : [];
       remainingTools -= visibleTools.length;

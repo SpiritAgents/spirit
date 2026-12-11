@@ -1,11 +1,15 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  applyConnectFormDefaults,
   isConnectFormFieldVisible,
+  isEmptyProviderConfigValue,
   mergeModelProfileOverride,
   ModelKnobValidationError,
   resolveEffectiveKnobs,
+  seedConnectFormVisibleValues,
   validateProviderConfigAgainstSchema,
+  validateRequiredProviderConfigField,
   type ModelProfile,
 } from "./index.js";
 import {
@@ -105,6 +109,45 @@ describe("@spiritagent/provider contract helpers", () => {
       { baseUrl: "not-a-url", retries: 9, extra: true },
     );
     expect(errors).toHaveLength(3);
+
+    // Unified emptiness check rejects whitespace-only required strings consistently
+    expect(isEmptyProviderConfigValue("   ")).toBe(true);
+    expect(isEmptyProviderConfigValue(0)).toBe(false);
+    expect(validateRequiredProviderConfigField("region", "  ")).toBe(
+      'Missing required config field "region".',
+    );
+    expect(
+      validateProviderConfigAgainstSchema(
+        { type: "object", required: ["region"], properties: { region: { type: "string" } } },
+        { region: "   " },
+      ),
+    ).toEqual(['Missing required config field "region".']);
+
+    // Unified visibility seeding & default injection
+    const form = {
+      fields: [
+        {
+          key: "mode",
+          kind: "select" as const,
+          target: "config" as const,
+          label: "Mode",
+          default: "a",
+        },
+        {
+          key: "onlyB",
+          kind: "string" as const,
+          target: "config" as const,
+          label: "Only B",
+          default: "injected",
+          visibleWhen: { field: "mode", equals: "b" },
+        },
+      ],
+    };
+    expect(seedConnectFormVisibleValues(form.fields, { mode: "b", extra: "keep" })).toEqual({
+      extra: "keep",
+    });
+    expect(applyConnectFormDefaults(form, {})).toEqual({ mode: "a" });
+    expect(applyConnectFormDefaults(form, { mode: "b" })).toEqual({ mode: "b", onlyB: "injected" });
   });
 
   it("scopes previous_response_id strictly to same instanceId and model", () => {

@@ -1,4 +1,4 @@
-import type { JsonObject } from "@spiritagent/agent-core";
+import type { JsonObject } from "@spiritagent/provider";
 
 export const CODE_COMPLETION_JSON_SCHEMA: JsonObject = {
   type: "object",
