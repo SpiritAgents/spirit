@@ -3,6 +3,12 @@ import { test } from "vitest";
 
 import { CodeCompletionEditJournal } from "./edit-journal.js";
 import { buildCodeCompletionContextSlices } from "./context.js";
+import {
+  buildCodeCompletionIdentityPrompt,
+  buildCodeCompletionSystemSections,
+  buildCodeCompletionTaskPrompt,
+  buildCodeCompletionUserPrompt,
+} from "./prompts.js";
 import { applyCodeCompletionOperations } from "./core/apply.js";
 import { codeCompletionOperationToInlineItemAtCursor } from "./core/to-monaco.js";
 
@@ -65,4 +71,43 @@ test("accepting a multiline inline insert preserves the text after the cursor", 
     text: item.insertText,
   };
   assert.equal(applyCodeCompletionOperations(lineText, [edit]), "  prepare();\n  finish();");
+});
+
+test("buildCodeCompletionIdentityPrompt formats model/provider and falls back for blank values", () => {
+  const configured = buildCodeCompletionIdentityPrompt("demo-model", "demo-provider");
+  assert.match(configured, /demo-model from demo-provider/);
+
+  const unconfigured = buildCodeCompletionIdentityPrompt("   ", " ");
+  assert.match(unconfigured, /\(not configured\) from \(not configured\)/);
+});
+
+test("buildCodeCompletionSystemSections combines identity and task prompts", () => {
+  const sections = buildCodeCompletionSystemSections("demo-model", "demo-provider");
+  assert.equal(sections.length, 2);
+  assert.equal(sections[0], buildCodeCompletionIdentityPrompt("demo-model", "demo-provider"));
+  assert.equal(sections[1], buildCodeCompletionTaskPrompt());
+  assert.match(sections[1] ?? "", /code_completion schema/);
+});
+
+test("buildCodeCompletionUserPrompt renders file, cursor, prefix, suffix, recent edits, and related snippets", () => {
+  const prompt = buildCodeCompletionUserPrompt({
+    context: {
+      workspaceRoot: "/workspace",
+      relativePath: "src/index.ts",
+      languageId: "typescript",
+      documentText: "const x = 1;\n",
+      cursorLine: 1,
+      cursorColumn: 11,
+      relatedSnippets: [{ relativePath: "src/types.ts", content: "export type T = number;" }],
+    },
+    recentEditsText: "diff --git a/src/index.ts",
+    recentEditsTruncated: true,
+  });
+
+  assert.match(prompt, /\[file\]\nrelativePath: src\/index\.ts\nlanguageId: typescript/);
+  assert.match(prompt, /\[cursor\]\nline: 1\ncolumn: 11/);
+  assert.match(prompt, /\[prefix\]\nconst x = /);
+  assert.match(prompt, /\[suffix\]\n1;/);
+  assert.match(prompt, /truncated: true/);
+  assert.match(prompt, /\[related\]\n--- src\/types\.ts ---\nexport type T = number;/);
 });
