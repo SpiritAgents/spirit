@@ -1,0 +1,550 @@
+//! Daemon-backed runtime for the CLI: TUI-facing runtime surface backed by the
+//! shared Spirit Server daemon. Events arrive as WebSocket push notifications.
+
+mod config;
+mod mcp;
+mod provider;
+mod session;
+#[cfg(test)]
+mod tests;
+mod timeline;
+mod transport;
+
+use anyhow::{Result, anyhow};
+use serde_json::{Value, json};
+use std::{
+    collections::{HashSet, VecDeque},
+    path::{Path, PathBuf},
+    time::{Duration, Instant},
+};
+
+use crate::{
+    adapters::stored_session_document,
+    host_protocol::{BridgeRuntimeSnapshot, PendingWorkspaceCapabilityTrustRequest},
+    logging,
+    model_registry::AppConfig,
+    plan::{self, PlanMetadata, bootstrap_plan_metadata},
+    ports::{OpenSessionOutcome, StoredSessionDocument, ThreadSessionListItem},
+    runtime_sync::RuntimeSyncState,
+    thread_timeline::TimelinePushState,
+};
+
+use super::client::{DaemonClient, RpcFailure, validate_product_build};
+use super::resolve::{ensure_daemon, is_loopback_host};
+
+/// Buffer window for draining daemon notifications without blocking.
+const NOTIFICATION_DRAIN_TIMEOUT: Duration = Duration::from_millis(5);
+const INITIAL_RECONNECT_BACKOFF: Duration = Duration::from_millis(250);
+const MAX_RECONNECT_BACKOFF: Duration = Duration::from_secs(5);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RpcScope {
+    /// Injects `sessionId` for `session.*` methods (fails if host-only).
+    Session,
+    /// Injects `workspaceRoot` into object params if absent, never injects `sessionId`.
+    Host,
+    /// Sends params verbatim without injecting `sessionId` or `workspaceRoot`.
+    Direct,
+}
+
+pub(crate) struct DaemonRuntime {
+    client: DaemonClient,
+    /// None for host-only connections (management subcommands, no session).
+    session_id: Option<String>,
+    pub(crate) config: AppConfig,
+    pub(crate) workspace_root: PathBuf,
+    /// Workspace the attached session runs in. Differs from `workspace_root`
+    /// after opening a session that was stored for another workspace.
+    session_workspace_root: PathBuf,
+    remote_control_confirmation: Option<Value>,
+    pub(crate) sync: RuntimeSyncState,
+    /// Messages the daemon holds a rewind checkpoint for.
+    rewindable_message_ids: HashSet<usize>,
+    pub(crate) plan_metadata: PlanMetadata,
+    pub(crate) active_plan_path: Option<PathBuf>,
+    daemon_failed: bool,
+    last_reconnect_attempt: Option<Instant>,
+    reconnect_backoff: Duration,
+    interactive_workspace_trust: bool,
+    pending_workspace_trust_requests: VecDeque<PendingWorkspaceCapabilityTrustRequest>,
+    pending_session_start_rpc_id: Option<u64>,
+    pending_local_client_turn_ids: HashSet<String>,
+    recovered_presentation_sequence: u64,
+    exported_presentation_sequence: u64,
+    /// Highest presentation sequence seen for the attached session.
+    presentation_sequence: u64,
+    /// What the daemon stores of the session timeline, and whether this
+    /// client still owes it a push.
+    timeline: TimelinePushState,
+    timeline_revision: u64,
+    /// This client started the session's latest turn, so storing its timeline
+    /// is this client's job; a turn another client submits is theirs to store.
+    drives_turns: bool,
+    /// The attached session is known to have received a turn. Until then it
+    /// may be a draft the daemon should drop when this client leaves it.
+    session_has_turn: bool,
+    /// Tracks whether a manual tool command is pending approval or running in the background.
+    manual_tool_command_pending: bool,
+    /// True when the latest persisted transport config has not yet been applied
+    /// to the live daemon session via `session.replaceConfig`.
+    session_transport_sync_pending: bool,
+}
+
+impl DaemonRuntime {
+    pub fn new(config: AppConfig, workspace_root: PathBuf) -> Result<Self> {
+        let mut runtime = Self::connect(config, workspace_root)?;
+        let params = json!({ "workspaceRoot": runtime.workspace_root.to_string_lossy() });
+        runtime.switch_session(params)?;
+
+        logging::log_event(&format!(
+            "[daemon-runtime] connected session={}",
+            runtime.session_id.as_deref().unwrap_or("<none>")
+        ));
+        if let Err(err) = runtime.apply_llm_client_version_from_build() {
+            runtime.close_session();
+            return Err(err);
+        }
+        Ok(runtime)
+    }
+
+    /// Management-only connection (hooks/mcp/extension subcommands): no
+    /// session, only `host.*` RPCs.
+    pub fn new_host_only(workspace_root: PathBuf) -> Result<Self> {
+        Self::connect(AppConfig::default(), workspace_root)
+    }
+
+    fn connect_daemon_client(workspace_root: &Path) -> Result<DaemonClient> {
+        let (instance, token) = ensure_daemon(workspace_root)?;
+        if !is_loopback_host(&instance.host) {
+            return Err(anyhow!("daemon host must be loopback: {}", instance.host));
+        }
+        let mut client = DaemonClient::connect(&instance.host, instance.port, &token)?;
+
+        // The daemon greets each connection with server.connected.
+        let hello = client
+            .next_notification(Duration::from_secs(5))?
+            .ok_or_else(|| anyhow!("daemon handshake timed out: server.connected not received"))?;
+        if hello.get("method").and_then(Value::as_str) != Some("server.connected") {
+            client.close();
+            return Err(anyhow!(
+                "daemon handshake failed: first frame was not server.connected"
+            ));
+        }
+
+        let health = client.call("server.health", json!({}))?;
+        validate_product_build(&health).inspect_err(|_| client.close())?;
+        let health_instance_id = health
+            .get("instanceId")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        if health_instance_id != instance.instance_id {
+            client.close();
+            return Err(anyhow!(
+                "daemon health instanceId does not match registry: expected {}, got {}",
+                instance.instance_id,
+                health_instance_id
+            ));
+        }
+
+        client
+            .call(
+                "server.initialize",
+                json!({
+                    "clientKind": "cli",
+                    "clientId": format!("cli-{}", std::process::id()),
+                    "workspaceRoot": workspace_root.to_string_lossy(),
+                }),
+            )
+            .inspect_err(|_| client.close())?;
+
+        Ok(client)
+    }
+
+    fn connect(config: AppConfig, workspace_root: PathBuf) -> Result<Self> {
+        let client = Self::connect_daemon_client(&workspace_root)?;
+
+        Ok(Self {
+            client,
+            session_id: None,
+            config,
+            session_workspace_root: workspace_root.clone(),
+            workspace_root,
+            remote_control_confirmation: None,
+            sync: RuntimeSyncState::new(),
+            rewindable_message_ids: HashSet::new(),
+            plan_metadata: bootstrap_plan_metadata(),
+            active_plan_path: None,
+            daemon_failed: false,
+            last_reconnect_attempt: None,
+            reconnect_backoff: INITIAL_RECONNECT_BACKOFF,
+            interactive_workspace_trust: false,
+            pending_workspace_trust_requests: VecDeque::new(),
+            pending_session_start_rpc_id: None,
+            pending_local_client_turn_ids: HashSet::new(),
+            recovered_presentation_sequence: 0,
+            exported_presentation_sequence: 0,
+            presentation_sequence: 0,
+            timeline: TimelinePushState::default(),
+            timeline_revision: 0,
+            drives_turns: false,
+            session_has_turn: false,
+            manual_tool_command_pending: false,
+            session_transport_sync_pending: false,
+        })
+    }
+
+    fn next_reconnect_backoff(current: Duration) -> Duration {
+        current
+            .checked_mul(2)
+            .unwrap_or(MAX_RECONNECT_BACKOFF)
+            .min(MAX_RECONNECT_BACKOFF)
+    }
+
+    fn reconnect_with_client(&mut self, new_client: DaemonClient) -> Result<()> {
+        let previous_session_id = self.session_id.take();
+        let saved_timeline = if self.timeline.is_pending() {
+            Some((
+                std::mem::take(&mut self.timeline),
+                self.timeline_revision,
+                self.drives_turns,
+                self.session_has_turn,
+                self.presentation_sequence,
+            ))
+        } else {
+            None
+        };
+        let mut old = std::mem::replace(&mut self.client, new_client);
+        old.close();
+        self.daemon_failed = false;
+        self.pending_session_start_rpc_id = None;
+        self.manual_tool_command_pending = false;
+
+        if let Some(previous_id) = previous_session_id {
+            if let Err(err) = self.apply_llm_client_version_from_build() {
+                if let Some((timeline, rev, drives, has_turn, seq)) = saved_timeline {
+                    self.timeline = timeline;
+                    self.timeline_revision = rev;
+                    self.drives_turns = drives;
+                    self.session_has_turn = has_turn;
+                    self.presentation_sequence = seq;
+                }
+                self.session_id = Some(previous_id);
+                self.daemon_failed = true;
+                return Err(err);
+            }
+            let workspace_root = self.session_workspace_root.to_string_lossy().to_string();
+            let mut reattached_same_session = true;
+            let reattach = self.switch_session(json!({
+                "sessionId": previous_id,
+                "workspaceRoot": workspace_root,
+            }));
+            if let Err(err) = reattach {
+                if super::domain_error_code(&err) == Some("session_not_found") {
+                    reattached_same_session = false;
+                    if let Err(fresh_err) =
+                        self.switch_session(json!({ "workspaceRoot": workspace_root }))
+                    {
+                        if let Some((timeline, rev, drives, has_turn, seq)) = saved_timeline {
+                            self.timeline = timeline;
+                            self.timeline_revision = rev;
+                            self.drives_turns = drives;
+                            self.session_has_turn = has_turn;
+                            self.presentation_sequence = seq;
+                        }
+                        self.session_id = Some(previous_id);
+                        self.daemon_failed = true;
+                        return Err(fresh_err);
+                    }
+                } else {
+                    if let Some((timeline, rev, drives, has_turn, seq)) = saved_timeline {
+                        self.timeline = timeline;
+                        self.timeline_revision = rev;
+                        self.drives_turns = drives;
+                        self.session_has_turn = has_turn;
+                        self.presentation_sequence = seq;
+                    }
+                    self.session_id = Some(previous_id);
+                    self.daemon_failed = true;
+                    return Err(err);
+                }
+            }
+            if reattached_same_session
+                && let Some((
+                    mut timeline,
+                    timeline_revision,
+                    drives_turns,
+                    session_has_turn,
+                    presentation_sequence,
+                )) = saved_timeline
+            {
+                // Preserve any client-driven turns that had not been pushed before
+                // disconnect so the next UI tick flushes them instead of letting a
+                // resync overwrite the local view with an older daemon snapshot.
+                timeline.mark_due();
+                self.timeline = timeline;
+                self.timeline_revision = timeline_revision;
+                self.drives_turns = drives_turns;
+                self.session_has_turn = session_has_turn;
+                self.presentation_sequence = presentation_sequence;
+                self.sync.desktop_timeline_resync_pending = false;
+            } else {
+                self.sync.desktop_timeline_resync_pending = true;
+            }
+        }
+        self.last_reconnect_attempt = None;
+        self.reconnect_backoff = INITIAL_RECONNECT_BACKOFF;
+        logging::log_event(&format!(
+            "[daemon-runtime] reconnected session={}",
+            self.session_id.as_deref().unwrap_or("<host-only>")
+        ));
+        Ok(())
+    }
+
+    fn classify_reconnect_error(err: anyhow::Error) -> anyhow::Error {
+        if err.is::<RpcFailure>() {
+            err
+        } else {
+            RpcFailure::Transport(err).into()
+        }
+    }
+
+    /// Attempts to reconnect to a running (or freshly spawned) daemon when the
+    /// connection is in a failed state. When `force` is false, honors exponential backoff.
+    pub(crate) fn try_reconnect(&mut self, force: bool) -> Result<()> {
+        if !self.daemon_failed {
+            return Ok(());
+        }
+        let now = Instant::now();
+        if !force
+            && let Some(last) = self.last_reconnect_attempt
+            && now.duration_since(last) < self.reconnect_backoff
+        {
+            return Err(RpcFailure::Transport(anyhow!("daemon reconnect cooling down")).into());
+        }
+        self.last_reconnect_attempt = Some(now);
+        match Self::connect_daemon_client(&self.workspace_root) {
+            Ok(client) => match self.reconnect_with_client(client) {
+                Ok(()) => Ok(()),
+                Err(err) => {
+                    self.reconnect_backoff = Self::next_reconnect_backoff(self.reconnect_backoff);
+                    Err(Self::classify_reconnect_error(err))
+                }
+            },
+            Err(err) => {
+                self.reconnect_backoff = Self::next_reconnect_backoff(self.reconnect_backoff);
+                Err(Self::classify_reconnect_error(err))
+            }
+        }
+    }
+
+    pub fn list_stored_sessions(&mut self) -> Result<Vec<ThreadSessionListItem>> {
+        let value = self.call_host_rpc("session.listStored", json!({}))?;
+        Ok(serde_json::from_value(value)?)
+    }
+
+    pub fn load_stored_session(&mut self, session_id: &str) -> Result<StoredSessionDocument> {
+        let value = self.call_host_rpc("session.loadStored", json!({ "sessionId": session_id }))?;
+        stored_session_document(value)
+    }
+
+    /// Creates or opens a daemon session and attaches to it. The previously
+    /// attached session is released only once the new one is attached, so a
+    /// failure leaves the current session usable.
+    fn switch_session(&mut self, params: Value) -> Result<Value> {
+        if self.daemon_failed {
+            return Err(RpcFailure::Transport(anyhow!(
+                "daemon connection is already in a failed state."
+            ))
+            .into());
+        }
+        let created = self.call_raw_checked("session.create", params)?;
+        let session_id = created
+            .get("sessionId")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .ok_or_else(|| anyhow!("session.create did not return sessionId"))?;
+        if self.session_id.as_deref() == Some(session_id.as_str()) {
+            return Ok(created);
+        }
+        let attached =
+            self.call_raw_checked("session.attach", json!({ "sessionId": session_id }))?;
+        let snapshot = serde_json::from_value::<BridgeRuntimeSnapshot>(
+            attached.get("snapshot").cloned().unwrap_or(Value::Null),
+        )?;
+        if let Some(previous) = self.session_id.clone() {
+            self.deny_all_pending_workspace_trust_requests();
+            if let Some(rpc_id) = self.pending_session_start_rpc_id.take() {
+                self.client.discard_response(rpc_id);
+            }
+            self.session_id = Some(session_id);
+            self.release_session(&previous);
+        } else {
+            self.session_id = Some(session_id);
+        }
+        self.session_workspace_root = created
+            .get("workspaceRoot")
+            .and_then(Value::as_str)
+            .map(PathBuf::from)
+            .unwrap_or_else(|| self.workspace_root.clone());
+        self.rewindable_message_ids.clear();
+        self.recovered_presentation_sequence = 0;
+        self.exported_presentation_sequence = 0;
+        self.presentation_sequence = 0;
+        self.timeline = TimelinePushState::default();
+        self.timeline_revision = 0;
+        self.drives_turns = false;
+        self.session_has_turn = false;
+        self.manual_tool_command_pending = false;
+        self.session_transport_sync_pending = false;
+        self.pending_workspace_trust_requests.clear();
+        if let Some(rpc_id) = self.pending_session_start_rpc_id.take() {
+            self.client.discard_response(rpc_id);
+        }
+        self.pending_local_client_turn_ids.clear();
+        self.sync.events.clear();
+        self.sync.clear_task_output();
+        self.sync.pending_session_title = None;
+        self.sync.subagent_message_cache.clear();
+        self.sync.apply_snapshot(snapshot);
+        Ok(created)
+    }
+
+    /// Detaches from a session this client is leaving. A session that never
+    /// received a turn is a draft nobody can find again, so the daemon is
+    /// asked to drop it; the daemon keeps any session that has history.
+    fn release_session(&mut self, session_id: &str) {
+        if let Err(err) = self
+            .client
+            .call("session.detach", json!({ "sessionId": session_id }))
+        {
+            logging::log_event(&format!("[daemon-runtime] session.detach failed: {err}"));
+        }
+        if self.session_has_turn {
+            return;
+        }
+        match self
+            .client
+            .call("session.discardDraft", json!({ "sessionId": session_id }))
+        {
+            Ok(result) => logging::log_event(&format!(
+                "[daemon-runtime] session.discardDraft session={session_id} discarded={}",
+                result.get("discarded").and_then(Value::as_bool) == Some(true)
+            )),
+            Err(err) => logging::log_event(&format!(
+                "[daemon-runtime] session.discardDraft failed: {err}"
+            )),
+        }
+    }
+
+    /// Id of the attached daemon session.
+    pub fn session_id(&self) -> Option<&str> {
+        self.session_id.as_deref()
+    }
+
+    /// Opens a stored session by id. The daemon restores it from its store, or
+    /// returns the live session when another client already has it open.
+    pub fn open_stored_session(
+        &mut self,
+        session: &ThreadSessionListItem,
+        rewindable_message_ids: &[usize],
+    ) -> Result<OpenSessionOutcome> {
+        if self.daemon_failed {
+            self.try_reconnect(true)?;
+        }
+        let already_attached = self.session_id.as_deref() == Some(session.session_id.as_str());
+        // A stored session can only be opened in the workspace it was stored with.
+        let created = self.switch_session(json!({
+            "sessionId": session.session_id,
+            "workspaceRoot": session.workspace_root,
+            "approvalLevel": self.sync.session.approval_level(),
+        }))?;
+        self.rewindable_message_ids = rewindable_message_ids.iter().copied().collect();
+        let other_clients = created
+            .get("attachmentCount")
+            .and_then(Value::as_u64)
+            .unwrap_or(0);
+        Ok(if !already_attached && other_clients > 0 {
+            OpenSessionOutcome::JoinedLive
+        } else {
+            OpenSessionOutcome::Restored
+        })
+    }
+
+    /// Workspace the attached session runs in.
+    pub fn session_workspace_root(&self) -> &std::path::Path {
+        &self.session_workspace_root
+    }
+
+    /// Starts a fresh daemon session. The previous one stays in the session
+    /// store, so it can be reopened later.
+    pub fn start_new_session(&mut self) -> Result<()> {
+        if self.daemon_failed {
+            self.try_reconnect(true)?;
+        }
+        let loop_enabled = self.sync.session.loop_enabled();
+        let agent_mode = self.plan_metadata.agent_mode().to_string();
+        let mut params = json!({
+            "workspaceRoot": self.workspace_root.to_string_lossy(),
+            "approvalLevel": self.sync.session.approval_level(),
+        });
+        if agent_mode != "agent" {
+            params["agentMode"] = json!(agent_mode);
+        }
+        self.switch_session(params)?;
+        self.active_plan_path = None;
+        self.plan_metadata = plan::plan_metadata_snapshot(&agent_mode, None);
+        if loop_enabled {
+            self.set_loop_enabled(true)?;
+        }
+        Ok(())
+    }
+
+    /// Leaves the daemon session when the client exits; a session that never
+    /// received a turn is dropped from the store. Best effort.
+    pub fn close_session(&mut self) {
+        if self.daemon_failed {
+            return;
+        }
+        self.deny_all_pending_workspace_trust_requests();
+        let Some(session_id) = self.session_id.take() else {
+            return;
+        };
+        self.release_session(&session_id);
+        self.client.close();
+    }
+}
+
+#[cfg(test)]
+impl DaemonRuntime {
+    pub(crate) fn test_over_client(client: DaemonClient, session_id: &str) -> Self {
+        let workspace = PathBuf::from("/workspace");
+        Self {
+            client,
+            session_id: Some(session_id.to_string()),
+            config: AppConfig::default(),
+            session_workspace_root: workspace.clone(),
+            workspace_root: workspace,
+            remote_control_confirmation: None,
+            sync: RuntimeSyncState::new(),
+            rewindable_message_ids: HashSet::new(),
+            plan_metadata: bootstrap_plan_metadata(),
+            active_plan_path: None,
+            daemon_failed: false,
+            last_reconnect_attempt: None,
+            reconnect_backoff: INITIAL_RECONNECT_BACKOFF,
+            interactive_workspace_trust: false,
+            pending_workspace_trust_requests: VecDeque::new(),
+            pending_session_start_rpc_id: None,
+            pending_local_client_turn_ids: HashSet::new(),
+            recovered_presentation_sequence: 0,
+            exported_presentation_sequence: 0,
+            presentation_sequence: 0,
+            timeline: TimelinePushState::default(),
+            timeline_revision: 0,
+            drives_turns: false,
+            session_has_turn: false,
+            manual_tool_command_pending: false,
+            session_transport_sync_pending: false,
+        }
+    }
+}
