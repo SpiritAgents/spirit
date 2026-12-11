@@ -211,6 +211,7 @@ export function FilteredOverlayMenu({
         <ScrollArea
           type="always"
           className={scrollAreaClass}
+          viewportTabIndex={-1}
           onWheel={stopOverlayScrollPropagation}
           onTouchMove={stopOverlayScrollPropagation}
         >

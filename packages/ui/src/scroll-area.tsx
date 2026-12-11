@@ -41,6 +41,7 @@ export const ScrollArea = forwardRef<
     overscroll?: ScrollAreaOverscrollMode;
     viewportClassName?: string;
     viewportStyle?: CSSProperties;
+    viewportTabIndex?: number;
   }
 >(function ScrollArea(
   {
@@ -52,6 +53,7 @@ export const ScrollArea = forwardRef<
     overscroll = "auto",
     viewportClassName,
     viewportStyle,
+    viewportTabIndex,
     ...props
   },
   ref,
@@ -76,6 +78,7 @@ export const ScrollArea = forwardRef<
       <ScrollAreaPrimitive.Viewport
         data-radix-scroll-area-viewport
         data-slot="scroll-area-viewport"
+        tabIndex={viewportTabIndex}
         className={cn(
           "size-full min-h-0 min-w-0 rounded-[inherit] [display:block] outline-none",
           viewportChildClass,

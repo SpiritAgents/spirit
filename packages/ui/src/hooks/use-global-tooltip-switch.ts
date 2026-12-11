@@ -90,11 +90,45 @@ type RegistrationTiming = {
 };
 type ClientPoint = { clientX: number; clientY: number };
 
-function isTooltipMenuItemTarget(target: EventTarget | null): boolean {
-  return (
-    target instanceof Element &&
-    target.closest('[role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]') !== null
+const TABBABLE_SELECTOR =
+  'button:not(:disabled), [href], input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
+
+const ANCHOR_FOCUSABLE_SELECTOR =
+  '[role="menuitem"]:not([data-disabled]):not([aria-disabled="true"]), [role="menuitemcheckbox"]:not([data-disabled]):not([aria-disabled="true"]), [role="menuitemradio"]:not([data-disabled]):not([aria-disabled="true"]), button:not(:disabled), [href], input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
+
+function isElementTabbable(element: HTMLElement): boolean {
+  if (
+    element.hasAttribute("disabled") ||
+    element.getAttribute("aria-disabled") === "true" ||
+    element.hidden ||
+    element.tabIndex < 0
+  ) {
+    return false;
+  }
+  if (element.closest('[hidden], [inert], [aria-hidden="true"]') !== null) {
+    return false;
+  }
+  if (typeof element.checkVisibility === "function") {
+    return element.checkVisibility({ checkVisibilityCSS: true });
+  }
+  const style = window.getComputedStyle(element);
+  return style.display !== "none" && style.visibility !== "hidden";
+}
+
+function getTabbableElements(container: HTMLElement): HTMLElement[] {
+  return Array.from(container.querySelectorAll<HTMLElement>(TABBABLE_SELECTOR)).filter(
+    isElementTabbable,
   );
+}
+
+function resolveAnchorFocusTarget(anchor: HTMLElement | null): HTMLElement | null {
+  if (!anchor || !anchor.isConnected) {
+    return null;
+  }
+  if (anchor.matches(ANCHOR_FOCUSABLE_SELECTOR)) {
+    return anchor;
+  }
+  return anchor.querySelector<HTMLElement>(ANCHOR_FOCUSABLE_SELECTOR);
 }
 
 function isRelatedTargetInDifferentCompanionOverlay(
@@ -573,9 +607,7 @@ export function useGlobalTooltipSwitch({
         !registration ||
         registration.itemId === null ||
         item === null ||
-        timingRef.current.get(registration.registrationId)?.disabled ||
-        isTooltipMenuItemTarget(element) ||
-        isTooltipMenuItemTarget(element.firstElementChild)
+        timingRef.current.get(registration.registrationId)?.disabled
       ) {
         return;
       }
@@ -586,6 +618,8 @@ export function useGlobalTooltipSwitch({
         itemId: registration.itemId,
       };
       const slot = tooltipSwitchSlotKey(target.registrationId, target.itemId);
+      pointerSlotRef.current = null;
+      interactionStore.setPointerHighlightSlot(null);
       pointerDismissedRegistrationsRef.current.delete(target.registrationId);
       clearHoverCloseTimer();
       if (
@@ -633,7 +667,13 @@ export function useGlobalTooltipSwitch({
         activateTarget(target, target.getItem(), "delayed");
       }, target.openDelayMs ?? defaultOpenDelayMs);
     },
-    [activateTarget, clearHoverCloseTimer, clearHoverOpenTimer, defaultOpenDelayMs],
+    [
+      activateTarget,
+      clearHoverCloseTimer,
+      clearHoverOpenTimer,
+      defaultOpenDelayMs,
+      interactionStore,
+    ],
   );
 
   const onTriggerBlur = useCallback(
@@ -682,18 +722,87 @@ export function useGlobalTooltipSwitch({
   useEffect(() => {
     const handlePointer = (event: PointerEvent) => recordPointer(event);
     const handleWheel = (event: WheelEvent) => recordPointer(event, true);
+    const handleCompanionTabKey = (event: KeyboardEvent): boolean => {
+      if (event.key !== "Tab" || event.ctrlKey || event.altKey || event.metaKey) {
+        return false;
+      }
+      const active = activeSlotRef.current;
+      const content = contentRef.current;
+      if (
+        !active ||
+        !isRegistrationHoverableContent(active.registrationId) ||
+        !content ||
+        !content.isConnected
+      ) {
+        return false;
+      }
+      const target = event.target;
+      if (
+        target instanceof Node &&
+        !content.contains(target) &&
+        isEventTargetWithinTooltipCompanionOverlays(target)
+      ) {
+        return false;
+      }
+      const tabbables = getTabbableElements(content);
+      if (tabbables.length === 0) {
+        return false;
+      }
+      const anchor = anchorElementRef.current;
+      if (target instanceof Node && content.contains(target)) {
+        const index = target instanceof HTMLElement ? tabbables.indexOf(target) : -1;
+        event.preventDefault();
+        event.stopPropagation();
+        clearHoverOpenTimer();
+        clearHoverCloseTimer();
+        if (!event.shiftKey) {
+          if (index >= 0 && index < tabbables.length - 1) {
+            tabbables[index + 1]!.focus();
+          } else {
+            const anchorTarget = resolveAnchorFocusTarget(anchor);
+            (anchorTarget ?? tabbables[0]!).focus();
+          }
+        } else if (index > 0) {
+          tabbables[index - 1]!.focus();
+        } else {
+          const anchorTarget = resolveAnchorFocusTarget(anchor);
+          (anchorTarget ?? tabbables[tabbables.length - 1]!).focus();
+        }
+        return true;
+      }
+      const zone = triggerZonesRef.current.get(active.registrationId);
+      const menuRoot = (anchor ?? zone)?.closest("[data-radix-menu-content]") ?? null;
+      const isInsideAnchorOrMenu =
+        target instanceof Node &&
+        ((anchor?.contains(target) ?? false) || (menuRoot?.contains(target) ?? false));
+      if (!isInsideAnchorOrMenu || event.shiftKey) {
+        return false;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      clearHoverOpenTimer();
+      clearHoverCloseTimer();
+      interactionStore.setActiveHighlightSlot(active);
+      tabbables[0]!.focus();
+      return true;
+    };
     const handleKeyDown = (event: KeyboardEvent) => {
       if (["Shift", "Control", "Alt", "Meta"].includes(event.key)) {
         return;
       }
       keyboardInputRef.current = true;
       interactionStore.setKeyboardInput(true);
+      pointerSlotRef.current = null;
+      interactionStore.setPointerHighlightSlot(null);
       if (event.key === "Escape") {
         commitClose();
-      } else if (isEventTargetWithinTooltipCompanionOverlays(event.target)) {
+        return;
+      }
+      if (handleCompanionTabKey(event)) {
+        return;
+      }
+      if (isEventTargetWithinTooltipCompanionOverlays(event.target)) {
         clearHoverOpenTimer();
-      } else if (isTooltipMenuItemTarget(event.target)) {
-        commitClose();
       }
     };
     const handlePointerOut = (event: PointerEvent) => {
@@ -726,10 +835,12 @@ export function useGlobalTooltipSwitch({
       window.removeEventListener("blur", handleWindowBlur);
     };
   }, [
+    clearHoverCloseTimer,
     clearHoverOpenTimer,
     clearPointerHighlight,
     commitClose,
     interactionStore,
+    isRegistrationHoverableContent,
     recordPointer,
     scheduleHoverClose,
     schedulePointerReconcile,
