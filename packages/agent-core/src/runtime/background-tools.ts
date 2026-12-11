@@ -1,23 +1,29 @@
-import type { LlmMessage, ToolCallRequest } from "../ports.js";
-import type { JsonObject } from "../ports.js";
-import { createToolExecutionTextOutput } from "../ports.js";
-
-import { renderError, buildToolContinuationStateFromHistory } from "./helpers.js";
-import { prepareAndSyncRuntimeToolResultToHistory } from "./tool-output-append.js";
+import {
+  createToolExecutionTextOutput,
+  type LlmMessage,
+  type ToolExecutionHostUi,
+} from "../ports.js";
 import { toolInputFromArgumentsJson } from "../hooks/integration.js";
 import { runPostToolUseSideEffects } from "../hooks/tool-hooks.js";
-import { commitToolExecutionOutput, type TurnMachineRuntime } from "./turn-machine.js";
+import type { NestedAgentsNotification } from "../nested-agents.js";
+
+import { buildToolContinuationStateFromHistory, renderError } from "./helpers.js";
+import { commitToolOutcome } from "./tool-gate.js";
+import { commitToolExecutionOutput } from "./turn-machine.js";
 import type {
   AgentRuntimeOptions,
   DeferredBackgroundToolExecutionSpec,
-  PendingEarlyToolExecution,
   PendingBackgroundToolExecution,
   PendingManualBackgroundToolExecution,
   PendingToolCallBackgroundToolExecution,
+  ProcessToolCallsAsyncOptions,
+  QueuePendingToolCallContinuationOptions,
   RuntimeCompletedManualToolCommandResult,
   RuntimeEvent,
   RuntimeTurnContext,
   RuntimeTurnResult,
+  ScheduleBackgroundToolExecutionOptions,
+  StartBackgroundToolExecutionOptions,
   StartedBackgroundToolExecution,
 } from "./types.js";
 
@@ -31,6 +37,7 @@ export interface BackgroundToolsRuntime<Config, State, ToolRequest> {
     | RuntimeCompletedManualToolCommandResult<ToolRequest>
     | undefined;
   emitEvent(event: RuntimeEvent<ToolRequest>): void;
+  recordContextMessage(role: "system" | "user" | "assistant", content: string): void;
   startToolAgentRoundAsync(
     state: State,
     pendingUserInput: string,
@@ -44,52 +51,36 @@ export interface BackgroundToolsRuntime<Config, State, ToolRequest> {
     emitBeginResponse: boolean,
   ): Promise<void>;
   queuePendingToolCallContinuation(
-    state: State,
-    pendingUserInput: string,
-    calls: ToolCallRequest[],
-    turn: RuntimeTurnContext<ToolRequest>,
-    resumeAsStreaming?: boolean,
-    streamingEmitBeginResponse?: boolean,
-    earlyToolExecutions?: Map<string, PendingEarlyToolExecution<ToolRequest>>,
+    input: QueuePendingToolCallContinuationOptions<State, ToolRequest>,
   ): void;
-  processToolCallsAsync(
-    state: State,
-    pendingUserInput: string,
-    calls: ToolCallRequest[],
-    turn: RuntimeTurnContext<ToolRequest>,
-    resumeAsStreaming?: boolean,
-    streamingEmitBeginResponse?: boolean,
-  ): Promise<void>;
-  readOutstandingToolTurnFlags?: () => {
+  processToolCallsAsync(input: ProcessToolCallsAsyncOptions<State, ToolRequest>): Promise<void>;
+  readOutstandingToolTurnFlags(): {
     hasPendingApproval: boolean;
     hasPendingContinuation: boolean;
     hasPendingQuestions: boolean;
     deferredBgCount: number;
   };
-  advanceTurnToolState?: (turn: RuntimeTurnContext<ToolRequest>, state: State) => void;
-  resolveTurnToolState?: (turn: RuntimeTurnContext<ToolRequest>, fallback: State) => State;
-  completeTurn?(
+  advanceTurnToolState(turn: RuntimeTurnContext<ToolRequest>, state: State): void;
+  resolveTurnToolState(turn: RuntimeTurnContext<ToolRequest>, fallback: State): State;
+  completeTurn(
     result: RuntimeTurnResult<State, ToolRequest>,
     options?: { viaFinishTask?: boolean },
   ): void;
-  consumeCodeModeFinishTaskResult?(
+  consumeCodeModeFinishTaskResult(
     outerToolCallId: string,
-    execution: { failed: boolean; hostUi?: import("../ports.js").ToolExecutionHostUi },
+    execution: { failed: boolean; hostUi?: ToolExecutionHostUi },
     state: State,
     turn: RuntimeTurnContext<ToolRequest>,
   ): RuntimeTurnResult<State, ToolRequest> | undefined;
-  takeCodeModeNestedAgentsNotifications?(
+  takeCodeModeNestedAgentsNotifications(
     toolCallId: string,
-  ): readonly import("../nested-agents.js").NestedAgentsNotification[] | undefined;
+  ): readonly NestedAgentsNotification[] | undefined;
 }
 
 function hasOutstandingToolTurnWork<Config, State, ToolRequest>(
   runtime: BackgroundToolsRuntime<Config, State, ToolRequest>,
 ): boolean {
-  const flags = runtime.readOutstandingToolTurnFlags?.();
-  if (!flags) {
-    return false;
-  }
+  const flags = runtime.readOutstandingToolTurnFlags();
   return (
     flags.hasPendingApproval ||
     flags.hasPendingContinuation ||
@@ -146,47 +137,36 @@ function executeBackgroundRequest<Config, State, ToolRequest>(
 
 export function startBackgroundToolExecutionAsync<Config, State, ToolRequest>(
   runtime: BackgroundToolsRuntime<Config, State, ToolRequest>,
-  pendingUserInput: string,
-  state: State,
-  request: ToolRequest,
-  toolCallId: string,
-  toolName: string,
-  argumentsJson: string,
-  remainingCalls: ToolCallRequest[],
-  turn: RuntimeTurnContext<ToolRequest>,
-  resumeAsStreaming = false,
-  streamingEmitBeginResponse = true,
-  earlyToolExecutions?: Map<string, PendingEarlyToolExecution<ToolRequest>>,
-  postHookToolInput?: JsonObject,
-  startedExecution?: StartedBackgroundToolExecution,
+  input: StartBackgroundToolExecutionOptions<State, ToolRequest>,
 ): void {
-  const statusText = runtime.options.toolExecutor.backgroundStatusText?.(request);
+  const statusText = runtime.options.toolExecutor.backgroundStatusText?.(input.request);
   runtime.pendingBackgroundToolStatusStore = statusText;
   runtime.emitEvent({
     kind: "background-tool-status",
     phase: "started",
-    toolName,
-    request,
+    toolName: input.toolName,
+    request: input.request,
     ...(statusText !== undefined ? { statusText } : {}),
   });
 
   const execution =
-    startedExecution ?? executeBackgroundRequest(runtime, request, toolCallId, toolName);
+    input.startedExecution ??
+    executeBackgroundRequest(runtime, input.request, input.toolCallId, input.toolName);
   const pending: PendingToolCallBackgroundToolExecution<State, ToolRequest> = {
     kind: "tool-call",
-    pendingUserInput,
-    state,
-    request,
-    toolCallId,
-    toolName,
-    argumentsJson,
+    pendingUserInput: input.pendingUserInput,
+    state: input.state,
+    request: input.request,
+    toolCallId: input.toolCallId,
+    toolName: input.toolName,
+    argumentsJson: input.argumentsJson,
     startedAtUnixMs: execution.startedAtUnixMs,
-    ...(postHookToolInput ? { postHookToolInput } : {}),
-    remainingCalls: [...remainingCalls],
-    turn,
-    resumeAsStreaming,
-    streamingEmitBeginResponse,
-    ...(earlyToolExecutions ? { earlyToolExecutions } : {}),
+    ...(input.postHookToolInput ? { postHookToolInput: input.postHookToolInput } : {}),
+    remainingCalls: [...input.remainingCalls],
+    turn: input.turn,
+    resumeAsStreaming: input.resumeAsStreaming ?? false,
+    streamingEmitBeginResponse: input.streamingEmitBeginResponse ?? true,
+    ...(input.earlyToolExecutions ? { earlyToolExecutions: input.earlyToolExecutions } : {}),
     statusText,
     output: undefined,
     failed: undefined,
@@ -203,52 +183,38 @@ export function startBackgroundToolExecutionAsync<Config, State, ToolRequest>(
 
 export function scheduleBackgroundToolExecutionAsync<Config, State, ToolRequest>(
   runtime: BackgroundToolsRuntime<Config, State, ToolRequest>,
-  pendingUserInput: string,
-  state: State,
-  request: ToolRequest,
-  toolCallId: string,
-  toolName: string,
-  argumentsJson: string,
-  turn: RuntimeTurnContext<ToolRequest>,
-  resumeAsStreaming = false,
-  streamingEmitBeginResponse = true,
-  earlyToolExecutions?: Map<string, PendingEarlyToolExecution<ToolRequest>>,
-  postHookToolInput?: JsonObject,
+  input: ScheduleBackgroundToolExecutionOptions<State, ToolRequest>,
 ): void {
   if (runtime.pendingBackgroundToolExecution !== undefined) {
     runtime.deferredBackgroundToolExecutions.push({
-      pendingUserInput,
-      request,
-      toolCallId,
-      toolName,
-      argumentsJson,
-      turn,
-      resumeAsStreaming,
-      streamingEmitBeginResponse,
-      ...(earlyToolExecutions ? { earlyToolExecutions } : {}),
-      ...(postHookToolInput ? { postHookToolInput } : {}),
-      ...(runtime.options.toolExecutor.canExecuteConcurrently?.(request)
-        ? { startedExecution: executeBackgroundRequest(runtime, request, toolCallId, toolName) }
+      pendingUserInput: input.pendingUserInput,
+      request: input.request,
+      toolCallId: input.toolCallId,
+      toolName: input.toolName,
+      argumentsJson: input.argumentsJson,
+      turn: input.turn,
+      resumeAsStreaming: input.resumeAsStreaming ?? false,
+      streamingEmitBeginResponse: input.streamingEmitBeginResponse ?? true,
+      ...(input.earlyToolExecutions ? { earlyToolExecutions: input.earlyToolExecutions } : {}),
+      ...(input.postHookToolInput ? { postHookToolInput: input.postHookToolInput } : {}),
+      ...(runtime.options.toolExecutor.canExecuteConcurrently?.(input.request)
+        ? {
+            startedExecution: executeBackgroundRequest(
+              runtime,
+              input.request,
+              input.toolCallId,
+              input.toolName,
+            ),
+          }
         : {}),
     });
     return;
   }
 
-  startBackgroundToolExecutionAsync(
-    runtime,
-    pendingUserInput,
-    state,
-    request,
-    toolCallId,
-    toolName,
-    argumentsJson,
-    [],
-    turn,
-    resumeAsStreaming,
-    streamingEmitBeginResponse,
-    earlyToolExecutions,
-    postHookToolInput,
-  );
+  startBackgroundToolExecutionAsync(runtime, {
+    ...input,
+    remainingCalls: [],
+  });
 }
 
 function startNextDeferredBackgroundToolExecution<Config, State, ToolRequest>(
@@ -260,22 +226,21 @@ function startNextDeferredBackgroundToolExecution<Config, State, ToolRequest>(
     return;
   }
 
-  startBackgroundToolExecutionAsync(
-    runtime,
-    next.pendingUserInput,
-    resumedState,
-    next.request,
-    next.toolCallId,
-    next.toolName,
-    next.argumentsJson,
-    [],
-    next.turn,
-    next.resumeAsStreaming,
-    next.streamingEmitBeginResponse,
-    next.earlyToolExecutions,
-    next.postHookToolInput,
-    next.startedExecution,
-  );
+  startBackgroundToolExecutionAsync(runtime, {
+    pendingUserInput: next.pendingUserInput,
+    state: resumedState,
+    request: next.request,
+    toolCallId: next.toolCallId,
+    toolName: next.toolName,
+    argumentsJson: next.argumentsJson,
+    remainingCalls: [],
+    turn: next.turn,
+    resumeAsStreaming: next.resumeAsStreaming,
+    streamingEmitBeginResponse: next.streamingEmitBeginResponse,
+    ...(next.earlyToolExecutions ? { earlyToolExecutions: next.earlyToolExecutions } : {}),
+    ...(next.postHookToolInput ? { postHookToolInput: next.postHookToolInput } : {}),
+    ...(next.startedExecution ? { startedExecution: next.startedExecution } : {}),
+  });
 }
 
 export function startManualBackgroundToolExecution<Config, State, ToolRequest>(
@@ -377,9 +342,11 @@ export async function pollPendingBackgroundToolExecution<Config, State, ToolRequ
     output: pending.output,
     failed: pending.failed,
   });
+
+  let committed;
   try {
     await runPostToolUseSideEffects(
-      runtime as unknown as TurnMachineRuntime<Config, State, ToolRequest>,
+      runtime,
       {
         id: pending.toolCallId,
         name: pending.toolName,
@@ -391,17 +358,34 @@ export async function pollPendingBackgroundToolExecution<Config, State, ToolRequ
       pending.failed,
     );
 
-    await prepareAndSyncRuntimeToolResultToHistory(
-      runtime,
-      pending.toolCallId,
-      pending.output.summaryText,
+    committed = await commitToolOutcome(
       {
+        options: runtime.options,
+        historyStore: runtime.historyStore,
+        takeCodeModeNestedAgentsNotifications: (toolCallId) =>
+          runtime.takeCodeModeNestedAgentsNotifications(toolCallId),
+        appendToolResultToState: (state, toolCallId, content) =>
+          runtime.options.appendToolResultMessage(state, toolCallId, content),
+        consumeCodeModeFinishTaskResult: (outerToolCallId, execution, state, turn) =>
+          runtime.consumeCodeModeFinishTaskResult(outerToolCallId, execution, state, turn),
+      },
+      {
+        state: pending.state,
+        toolCallId: pending.toolCallId,
         toolName: pending.toolName,
         request: pending.request,
+        summaryText: pending.output.summaryText,
         failed: pending.failed,
         ...(pending.output.execution?.outputBudgetManaged === true
           ? { outputBudgetManaged: true }
           : {}),
+        ...(pending.output.hostUi ? { hostUi: pending.output.hostUi } : {}),
+        turn: pending.turn,
+        buildNextState: () => {
+          const next = buildBackgroundToolContinuationState(runtime, pending.pendingUserInput);
+          runtime.advanceTurnToolState(pending.turn, next);
+          return next;
+        },
       },
     );
   } catch (error) {
@@ -412,23 +396,15 @@ export async function pollPendingBackgroundToolExecution<Config, State, ToolRequ
     }
     throw error;
   }
-  const continuationState = buildBackgroundToolContinuationState(runtime, pending.pendingUserInput);
-  runtime.advanceTurnToolState?.(pending.turn, continuationState);
-  const finishTurnResult = runtime.consumeCodeModeFinishTaskResult?.(
-    pending.toolCallId,
-    {
-      failed: pending.failed,
-      ...(pending.output.hostUi ? { hostUi: pending.output.hostUi } : {}),
-    },
-    continuationState,
-    pending.turn,
-  );
-  if (finishTurnResult) {
+
+  const continuationState = committed.state;
+  if (committed.kind === "finished-turn") {
     runtime.pendingBackgroundToolExecution = undefined;
     runtime.deferredBackgroundToolExecutions = [];
-    runtime.completeTurn?.(finishTurnResult, { viaFinishTask: true });
+    runtime.completeTurn(committed.result, { viaFinishTask: true });
     return;
   }
+
   // Release the slot and hand off to the next deferred execution atomically (no await in
   // between), so no concurrently-scheduled execution can slip into the free slot here.
   runtime.pendingBackgroundToolExecution = undefined;
@@ -437,15 +413,15 @@ export async function pollPendingBackgroundToolExecution<Config, State, ToolRequ
     return;
   }
   if (pending.remainingCalls.length > 0) {
-    runtime.queuePendingToolCallContinuation(
-      continuationState,
-      pending.pendingUserInput,
-      pending.remainingCalls,
-      pending.turn,
-      pending.resumeAsStreaming,
-      pending.streamingEmitBeginResponse,
-      pending.earlyToolExecutions,
-    );
+    runtime.queuePendingToolCallContinuation({
+      state: continuationState,
+      pendingUserInput: pending.pendingUserInput,
+      calls: pending.remainingCalls,
+      turn: pending.turn,
+      resumeAsStreaming: pending.resumeAsStreaming,
+      streamingEmitBeginResponse: pending.streamingEmitBeginResponse,
+      ...(pending.earlyToolExecutions ? { earlyToolExecutions: pending.earlyToolExecutions } : {}),
+    });
     return;
   }
 

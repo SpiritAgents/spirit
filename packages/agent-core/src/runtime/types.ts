@@ -607,10 +607,9 @@ export interface RuntimeTurnContext<ToolRequest> {
   deferredUserGuidances: DeferredUserGuidance[];
 }
 
-export interface PendingApprovalState<State, ToolRequest> {
+interface PendingApprovalStateBase<ToolRequest> {
   requestId: string;
   pendingUserInput: string;
-  state: State;
   request: ToolRequest;
   prompt: ToolApprovalPrompt;
   rememberTarget?: PermissionMemoryTarget;
@@ -622,13 +621,30 @@ export interface PendingApprovalState<State, ToolRequest> {
   resumeAsStreaming: boolean;
   streamingEmitBeginResponse: boolean;
   earlyToolExecutions?: Map<string, PendingEarlyToolExecution<ToolRequest>>;
-  /** Defaults to formal when omitted (legacy / formal processToolCalls path). */
-  source?: PendingApprovalSource;
+}
+
+export interface FormalPendingApprovalState<
+  State,
+  ToolRequest,
+> extends PendingApprovalStateBase<ToolRequest> {
+  state: State;
+  /** Defaults to `"formal"` when omitted. */
+  source?: "formal" | "early-stream";
   /** Set when source is early-stream; continuePendingApproval resolves the early waiter. */
   resolveEarlyDecision?: (decision: RuntimeApprovalDecision) => void;
-  /** Set when source is code-mode; continuePendingApproval resolves the suspended sandbox call. */
-  resolveCodeModeDecision?: (decision: RuntimeApprovalDecision) => void;
 }
+
+export interface CodeModePendingApprovalState<
+  ToolRequest,
+> extends PendingApprovalStateBase<ToolRequest> {
+  source: "code-mode";
+  /** Resolves the suspended sandbox call when the user responds. */
+  resolveCodeModeDecision: (decision: RuntimeApprovalDecision) => void;
+}
+
+export type PendingApprovalState<State, ToolRequest> =
+  | FormalPendingApprovalState<State, ToolRequest>
+  | CodeModePendingApprovalState<ToolRequest>;
 
 export interface PendingQuestionsState<ToolRequest> {
   requestId: string;
@@ -762,3 +778,63 @@ export interface PendingManualHistoryCompaction {
 export type PendingHistoryCompaction<State, ToolRequest> =
   | PendingAutoHistoryCompaction<State, ToolRequest>
   | PendingManualHistoryCompaction;
+
+export interface StartBackgroundToolExecutionOptions<State, ToolRequest> {
+  pendingUserInput: string;
+  state: State;
+  request: ToolRequest;
+  toolCallId: string;
+  toolName: string;
+  argumentsJson: string;
+  remainingCalls: ToolCallRequest[];
+  turn: RuntimeTurnContext<ToolRequest>;
+  resumeAsStreaming?: boolean;
+  streamingEmitBeginResponse?: boolean;
+  earlyToolExecutions?: Map<string, PendingEarlyToolExecution<ToolRequest>>;
+  postHookToolInput?: JsonObject;
+  startedExecution?: StartedBackgroundToolExecution;
+}
+
+export interface ScheduleBackgroundToolExecutionOptions<State, ToolRequest> {
+  pendingUserInput: string;
+  state: State;
+  request: ToolRequest;
+  toolCallId: string;
+  toolName: string;
+  argumentsJson: string;
+  turn: RuntimeTurnContext<ToolRequest>;
+  resumeAsStreaming?: boolean;
+  streamingEmitBeginResponse?: boolean;
+  earlyToolExecutions?: Map<string, PendingEarlyToolExecution<ToolRequest>>;
+  postHookToolInput?: JsonObject;
+}
+
+export interface QueuePendingToolCallContinuationOptions<State, ToolRequest> {
+  state: State;
+  pendingUserInput: string;
+  calls: ToolCallRequest[];
+  turn: RuntimeTurnContext<ToolRequest>;
+  resumeAsStreaming?: boolean;
+  streamingEmitBeginResponse?: boolean;
+  earlyToolExecutions?: Map<string, PendingEarlyToolExecution<ToolRequest>>;
+}
+
+export interface ProcessToolCallsAsyncOptions<State, ToolRequest> {
+  state: State;
+  pendingUserInput: string;
+  calls: ToolCallRequest[];
+  turn: RuntimeTurnContext<ToolRequest>;
+  resumeAsStreaming?: boolean;
+  streamingEmitBeginResponse?: boolean;
+  earlyToolExecutions?: Map<string, PendingEarlyToolExecution<ToolRequest>>;
+}
+
+export interface StartHistoryCompactionOptions<State, ToolRequest> {
+  retryState: State;
+  pendingUserInput: string;
+  turn: RuntimeTurnContext<ToolRequest>;
+  originalError: string;
+  toolTruncationApplied: boolean;
+  resumeAsStreaming?: boolean;
+  streamingEmitBeginResponse?: boolean;
+}

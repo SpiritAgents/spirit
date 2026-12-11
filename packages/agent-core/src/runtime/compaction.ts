@@ -20,6 +20,7 @@ import type {
   RuntimeManualHistoryCompactionResult,
   RuntimeTurnContext,
   RuntimeTurnResult,
+  StartHistoryCompactionOptions,
 } from "./types.js";
 
 export interface CompactionRuntime<Config, State, ToolRequest> {
@@ -167,24 +168,18 @@ export async function compactHistoryImmediate<Config, State, ToolRequest>(
 
 export function startHistoryCompactionAsync<Config, State, ToolRequest>(
   runtime: CompactionRuntime<Config, State, ToolRequest>,
-  retryState: State,
-  pendingUserInput: string,
-  turn: RuntimeTurnContext<ToolRequest>,
-  originalError: string,
-  toolTruncationApplied: boolean,
-  resumeAsStreaming = false,
-  streamingEmitBeginResponse = true,
+  input: StartHistoryCompactionOptions<State, ToolRequest>,
 ): void {
   runtime.compactionTextStore = "";
   const pending: PendingAutoHistoryCompaction<State, ToolRequest> = {
     kind: "auto-retry",
-    pendingUserInput,
-    retryState,
-    turn,
-    originalError,
-    toolTruncationApplied,
-    resumeAsStreaming,
-    streamingEmitBeginResponse,
+    pendingUserInput: input.pendingUserInput,
+    retryState: input.retryState,
+    turn: input.turn,
+    originalError: input.originalError,
+    toolTruncationApplied: input.toolTruncationApplied,
+    resumeAsStreaming: input.resumeAsStreaming ?? false,
+    streamingEmitBeginResponse: input.streamingEmitBeginResponse ?? true,
     compactedHistory: undefined,
     result: undefined,
     failure: undefined,

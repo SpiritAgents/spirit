@@ -1,4 +1,4 @@
-import { appendLlmUserLlmMessage } from "../llm-tool-agent.js";
+import { appendUserLlmMessage } from "../tool-agent-helpers.js";
 import { patchBasicInfoWorkspaceRootInToolAgentState, type ToolAgentState } from "../tool-agent.js";
 import type { AgentRuntimeOptions } from "./types.js";
 import { pendingWorkspaceFilesFromInput } from "./helpers.js";
@@ -62,7 +62,7 @@ export function scopeAgentRuntimeOptionsForSubagentWorkspace<Config, State, Tool
     ...(options.appendUserLlmMessage
       ? {
           appendUserLlmMessage: (state, message) =>
-            appendLlmUserLlmMessage(state as ToolAgentState, message, scopedRoot) as State,
+            appendUserLlmMessage(state as ToolAgentState, message) as State,
         }
       : {}),
     ...(options.resolveWorkspaceFilesForRoot

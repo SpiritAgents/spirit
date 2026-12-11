@@ -1,14 +1,16 @@
 import { readFile, stat } from "node:fs/promises";
 import { isAbsolute, relative, resolve } from "node:path";
 
+import { describeError } from "../errors.js";
+import { isJsonObject } from "../json-guards.js";
 import {
   cloneLlmProviderState,
   cloneLlmMessageContent,
   createLlmMessageContentFromText,
   createLlmMessageContentFromTextAndImages,
+  createTextLlmMessage,
   llmMessageImagePaths,
   llmMessageVideoPaths,
-  normalizeStoredLlmMessage,
   type JsonValue,
   type LlmMessage,
   type LlmMessageContent,
@@ -74,8 +76,8 @@ interface DeferredUserGuidanceRuntime<State, ToolRequest> {
   >;
   historyStore: LlmMessage[];
   pendingUserTurnStore: string | undefined;
-  drainRuntimeDeferredGuidances?: () => DeferredUserGuidance[];
-  flushPendingHookContexts?: () => boolean;
+  drainRuntimeDeferredGuidances(): DeferredUserGuidance[];
+  flushPendingHookContexts(): boolean;
 }
 
 export function formatApprovalRejectionText(
@@ -243,8 +245,8 @@ export function applyDeferredUserGuidance<State, ToolRequest>(
   pendingUserInput: string,
   turn: RuntimeTurnContext<ToolRequest>,
 ): { state: State; pendingUserInput: string } {
-  const flushedContexts = runtime.flushPendingHookContexts?.() ?? false;
-  const runtimeDeferred = runtime.drainRuntimeDeferredGuidances?.() ?? [];
+  const flushedContexts = runtime.flushPendingHookContexts();
+  const runtimeDeferred = runtime.drainRuntimeDeferredGuidances();
   if (turn.deferredUserGuidances.length === 0 && runtimeDeferred.length === 0) {
     if (!flushedContexts) {
       return { state, pendingUserInput };
@@ -354,12 +356,7 @@ export function cloneHistory(history: LlmMessage[]): LlmMessage[] {
   }));
 }
 
-export function renderError(error: unknown): string {
-  if (error instanceof Error) {
-    return error.message;
-  }
-  return String(error);
-}
+export { describeError as renderError };
 
 export function referencedPathsFromInput(input: string): string[] {
   const seen = new Set<string>();
@@ -393,7 +390,7 @@ export async function pendingWorkspaceFilesFromInput(
     try {
       files.push(await pendingWorkspaceFileFromPath(workspaceRoot, path));
     } catch {
-      // Consistent with Rust: ignore references that do not exist, are unreadable, or are unsupported.
+      // Ignore references that do not exist, are unreadable, or are unsupported.
     }
   }
 
@@ -493,10 +490,10 @@ export function promptMessagesFromValue(value: JsonValue): LlmMessage[] {
       throw new Error("MCP prompt message has an invalid format");
     }
 
-    return normalizeStoredLlmMessage({
-      role: normalizePromptRole(typeof message.role === "string" ? message.role : "user"),
-      content: promptContentToText(message.content),
-    });
+    return createTextLlmMessage(
+      normalizePromptRole(typeof message.role === "string" ? message.role : "user"),
+      promptContentToText(message.content),
+    );
   });
 }
 
@@ -718,8 +715,4 @@ function safePrettyJson(value: unknown): string {
   } catch {
     return String(value);
   }
-}
-
-function isJsonObject(value: JsonValue | undefined): value is Record<string, JsonValue> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

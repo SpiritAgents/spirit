@@ -10,7 +10,8 @@ import {
   repairMissingToolResultsInHistory,
 } from "./helpers.js";
 import type { HookRunner } from "../hooks/types.js";
-import type { PendingEarlyToolExecution, RuntimeEvent } from "./types.js";
+import type { PendingApprovalState, PendingEarlyToolExecution, RuntimeEvent } from "./types.js";
+import { ApprovalQueueController } from "./state/approval-queue.js";
 import {
   executeAuthorizedToolCall,
   processToolCalls,
@@ -23,6 +24,29 @@ import {
   startEarlyToolExecution,
   type TurnMachineRuntime,
 } from "./turn-machine.js";
+
+function currentApproval<State, ToolRequest>(
+  runtime: TurnMachineRuntime<Record<string, never>, State, ToolRequest>,
+): PendingApprovalState<State, ToolRequest> | undefined {
+  return runtime.approvals.pendingApproval;
+}
+
+function mockTurnMachineDefaults<State, ToolRequest>(
+  initialPendingApproval?: PendingApprovalState<State, ToolRequest>,
+) {
+  const approvals = new ApprovalQueueController<State, ToolRequest>();
+  approvals.pendingApproval = initialPendingApproval;
+  return {
+    approvals,
+    consumeCodeModeFinishTaskResult: () => undefined,
+    drainRuntimeDeferredGuidances: () => [],
+    flushPendingHookContexts: () => false,
+    takeCodeModeNestedAgentsNotifications: () => undefined,
+    recordContextMessage: () => {},
+    resolveTurnToolState: (_turn: unknown, fallback: State) => fallback,
+    advanceTurnToolState: () => {},
+  };
+}
 
 test("shouldSkipPersistAssistantToolCalls skips subset re-persist after partial completion", () => {
   const history = [
@@ -83,16 +107,23 @@ test("resumePendingApproval deny persists tool result into historyStore", async 
     historyStore,
     requestTraceStore: [],
     pendingUserTurnStore: "check types",
-    pendingApproval: {
+    ...mockTurnMachineDefaults<typeof state, typeof request>({
+      requestId: "req_shell",
       pendingUserInput: "check types",
       state,
       request,
+      prompt: {
+        kind: "tool",
+        request: { kind: "shell", command: "echo hi", terminal: "zsh" },
+      },
       toolCallId: "call_shell",
       toolName: "shell",
+      argumentsJson: "{}",
       remainingCalls: [],
       turn,
-    },
-    pendingQuestions: undefined,
+      resumeAsStreaming: false,
+      streamingEmitBeginResponse: true,
+    }),
     pendingToolAgentRound: undefined,
     appendTrace: () => {},
     clearStreamingUiState: () => {},
@@ -188,8 +219,7 @@ test("executeAuthorizedToolCall forwards toolArgumentsJson to postToolUse hook",
     historyStore: [],
     requestTraceStore: [],
     pendingUserTurnStore: undefined,
-    pendingApproval: undefined,
-    pendingQuestions: undefined,
+    ...mockTurnMachineDefaults(),
     pendingToolAgentRound: undefined,
     appendTrace: () => {},
     clearStreamingUiState: () => {},
@@ -210,17 +240,16 @@ test("executeAuthorizedToolCall forwards toolArgumentsJson to postToolUse hook",
     poll: async () => {},
   } as unknown as TurnMachineRuntime<{}, typeof state, { name: string; path?: string }>;
 
-  await executeAuthorizedToolCall(
-    runtime,
-    "read file",
+  await executeAuthorizedToolCall(runtime, {
+    pendingUserInput: "read file",
     state,
-    { name: "read_file", path: "README.md" },
-    "call_read",
-    "read_file",
-    [],
-    createTurnContext(),
-    '{"path":"README.md"}',
-  );
+    request: { name: "read_file", path: "README.md" },
+    toolCallId: "call_read",
+    toolName: "read_file",
+    remainingCalls: [],
+    turn: createTurnContext(),
+    toolArgumentsJson: '{"path":"README.md"}',
+  });
 
   assert.deepEqual(capturedToolInput, { path: "README.md" });
 });
@@ -298,8 +327,7 @@ test("processToolCalls passes hook updatedInput to postToolUse", async () => {
     historyStore: [],
     requestTraceStore: [],
     pendingUserTurnStore: undefined,
-    pendingApproval: undefined,
-    pendingQuestions: undefined,
+    ...mockTurnMachineDefaults(),
     pendingToolAgentRound: undefined,
     appendTrace: () => {},
     clearStreamingUiState: () => {},
@@ -425,8 +453,7 @@ test("processToolCalls emits tool-execution-finished when requestFromFunctionCal
     }>,
     requestTraceStore: [],
     pendingUserTurnStore: undefined,
-    pendingApproval: undefined,
-    pendingQuestions: undefined,
+    ...mockTurnMachineDefaults(),
     pendingToolAgentRound: undefined,
     appendTrace: () => {},
     clearStreamingUiState: () => {},
@@ -500,8 +527,7 @@ test("processToolCalls does not re-persist assistant tool calls when continuing 
     historyStore: [],
     requestTraceStore: [],
     pendingUserTurnStore: undefined,
-    pendingApproval: undefined,
-    pendingQuestions: undefined,
+    ...mockTurnMachineDefaults(),
     pendingToolAgentRound: undefined,
     appendTrace: () => {},
     clearStreamingUiState: () => {},
@@ -620,8 +646,7 @@ test("processToolCalls hook allow does not bypass host need-approval", async () 
     historyStore: [],
     requestTraceStore: [],
     pendingUserTurnStore: undefined,
-    pendingApproval: undefined,
-    pendingQuestions: undefined,
+    ...mockTurnMachineDefaults(),
     pendingToolAgentRound: undefined,
     appendTrace: () => {},
     clearStreamingUiState: () => {},
@@ -696,8 +721,7 @@ test("processToolCalls hook ask triggers approval when host allows", async () =>
     historyStore: [],
     requestTraceStore: [],
     pendingUserTurnStore: undefined,
-    pendingApproval: undefined,
-    pendingQuestions: undefined,
+    ...mockTurnMachineDefaults(),
     pendingToolAgentRound: undefined,
     appendTrace: () => {},
     clearStreamingUiState: () => {},
@@ -779,8 +803,7 @@ test("processToolCalls hook ask on host-allowed call carries the described appro
     historyStore: [],
     requestTraceStore: [],
     pendingUserTurnStore: undefined,
-    pendingApproval: undefined,
-    pendingQuestions: undefined,
+    ...mockTurnMachineDefaults(),
     pendingToolAgentRound: undefined,
     appendTrace: () => {},
     clearStreamingUiState: () => {},
@@ -872,8 +895,7 @@ test("processToolCalls persists the full assistant tool-call message from state"
     historyStore: [],
     requestTraceStore: [],
     pendingUserTurnStore: undefined,
-    pendingApproval: undefined,
-    pendingQuestions: undefined,
+    ...mockTurnMachineDefaults(),
     pendingToolAgentRound: undefined,
     appendTrace: () => {},
     clearStreamingUiState: () => {},
@@ -1204,8 +1226,7 @@ function buildLoopTestRuntime(options: {
     historyStore: [],
     requestTraceStore: [],
     pendingUserTurnStore: undefined,
-    pendingApproval: undefined,
-    pendingQuestions: undefined,
+    ...mockTurnMachineDefaults(),
     pendingToolAgentRound: undefined,
     appendTrace: () => {},
     clearStreamingUiState: () => {},
@@ -1392,10 +1413,10 @@ test("startEarlyToolExecution executes read_file once arguments JSON is complete
         },
       },
     },
+    ...mockTurnMachineDefaults<{}, { name: string; path: string }>(),
     emitEvent: (event: RuntimeEvent<{ name: string; path: string }>) => {
       events.push(event);
     },
-    earlyApprovalQueue: [],
   } as unknown as TurnMachineRuntime<{}, {}, { name: string; path: string }>;
 
   const early = new Map();
@@ -1429,8 +1450,7 @@ test("startEarlyToolExecution requests approval when preview args are stable", a
         execute: async () => ({ content: [], summaryText: "ok" }),
       },
     },
-    pendingApproval: undefined,
-    earlyApprovalQueue: [],
+    ...mockTurnMachineDefaults<{ n: number }, ShellRequest>(),
     emitEvent: (event: RuntimeEvent<ShellRequest>) => {
       events.push(event);
     },
@@ -1459,13 +1479,15 @@ test("startEarlyToolExecution requests approval when preview args are stable", a
   assert.ok(record);
 
   await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(runtime.pendingApproval?.source, "early-stream");
-  assert.equal(runtime.pendingApproval?.toolCallId, "call-shell-1");
+  assert.equal(runtime.approvals.pendingApproval?.source, "early-stream");
+  assert.equal(runtime.approvals.pendingApproval?.toolCallId, "call-shell-1");
   assert.ok(events.some((event) => event.kind === "approval-requested"));
 
-  const pending = runtime.pendingApproval;
-  pending?.resolveEarlyDecision?.({ kind: "allow" });
-  runtime.pendingApproval = undefined;
+  const pending = runtime.approvals.pendingApproval;
+  if (pending?.source === "early-stream") {
+    pending.resolveEarlyDecision?.({ kind: "allow" });
+  }
+  runtime.approvals.pendingApproval = undefined;
   const outcome = await record!.outcome;
   assert.equal(outcome?.kind, "completed");
 });
@@ -1488,18 +1510,11 @@ test("startEarlyToolExecution queues second approval while first is pending", as
         execute: async () => ({ content: [], summaryText: "ok" }),
       },
     },
-    pendingApproval: undefined,
-    earlyApprovalQueue: [],
+    ...mockTurnMachineDefaults<{ n: number }, ShellRequest>(),
     emitEvent: () => {},
-    scheduleBackgroundToolExecutionAsync: (
-      _pendingUserInput: string,
-      _state: { n: number },
-      _request: ShellRequest,
-      toolCallId: string,
-    ) => {
-      scheduled.push(toolCallId);
+    scheduleBackgroundToolExecutionAsync: (input: { toolCallId: string }) => {
+      scheduled.push(input.toolCallId);
     },
-    resolveTurnToolState: (_turn: unknown, fallback: { n: number }) => fallback,
   } as unknown as TurnMachineRuntime<{}, { n: number }, ShellRequest>;
 
   const early = new Map<string, PendingEarlyToolExecution<ShellRequest>>();
@@ -1527,32 +1542,29 @@ test("startEarlyToolExecution queues second approval while first is pending", as
   assert.ok(second);
 
   await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(runtime.pendingApproval?.toolCallId, "call-1");
-  assert.equal(runtime.earlyApprovalQueue.length, 1);
-  assert.equal(runtime.earlyApprovalQueue[0]?.toolCallId, "call-2");
+  assert.equal(runtime.approvals.pendingApproval?.toolCallId, "call-1");
+  assert.equal(runtime.approvals.earlyApprovalQueue.length, 1);
+  assert.equal(runtime.approvals.earlyApprovalQueue[0]?.toolCallId, "call-2");
 
-  runtime.pendingApproval?.resolveEarlyDecision?.({ kind: "allow" });
-  runtime.pendingApproval = undefined;
+  if (runtime.approvals.pendingApproval?.source === "early-stream") {
+    runtime.approvals.pendingApproval.resolveEarlyDecision?.({ kind: "allow" });
+  }
+  runtime.approvals.pendingApproval = undefined;
   pumpEarlyApprovalQueue(runtime);
 
   await new Promise((resolve) => setImmediate(resolve));
-  const secondPending = (
-    runtime as unknown as {
-      pendingApproval?: {
-        toolCallId: string;
-        resolveEarlyDecision?: (d: { kind: "allow" }) => void;
-      };
-    }
-  ).pendingApproval;
+  const secondPending = currentApproval(runtime);
   assert.equal(secondPending?.toolCallId, "call-2");
-  assert.equal(runtime.earlyApprovalQueue.length, 0);
+  assert.equal(runtime.approvals.earlyApprovalQueue.length, 0);
 
   const firstOutcome = await first!.outcome;
   assert.equal(firstOutcome?.kind, "background-scheduled");
   assert.deepEqual(scheduled, ["call-1"]);
 
-  secondPending?.resolveEarlyDecision?.({ kind: "allow" });
-  runtime.pendingApproval = undefined;
+  if (secondPending?.source === "early-stream") {
+    secondPending.resolveEarlyDecision?.({ kind: "allow" });
+  }
+  runtime.approvals.pendingApproval = undefined;
   const secondOutcome = await second!.outcome;
   assert.equal(secondOutcome?.kind, "background-scheduled");
   assert.deepEqual(scheduled, ["call-1", "call-2"]);
@@ -1574,8 +1586,7 @@ test("startEarlyToolExecution invalidates queued approval when arguments change"
         execute: async () => ({ content: [], summaryText: "ok" }),
       },
     },
-    pendingApproval: undefined,
-    earlyApprovalQueue: [],
+    ...mockTurnMachineDefaults<{ n: number }, ShellRequest>(),
     emitEvent: () => {},
   } as unknown as TurnMachineRuntime<{}, { n: number }, ShellRequest>;
 
@@ -1591,7 +1602,7 @@ test("startEarlyToolExecution invalidates queued approval when arguments change"
     { pendingUserInput: "run", state: { n: 1 }, turn },
   );
   await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(runtime.pendingApproval?.toolCallId, "call-rewrite");
+  assert.equal(runtime.approvals.pendingApproval?.toolCallId, "call-rewrite");
 
   const rewritten = startEarlyToolExecution<{}, { n: number }, ShellRequest>(
     runtime,
@@ -1605,10 +1616,15 @@ test("startEarlyToolExecution invalidates queued approval when arguments change"
   );
   assert.ok(rewritten);
   await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(runtime.pendingApproval?.toolCallId, "call-rewrite");
-  assert.equal(runtime.pendingApproval?.argumentsJson, '{"name":"shell","command":"echo new"}');
+  assert.equal(runtime.approvals.pendingApproval?.toolCallId, "call-rewrite");
+  assert.equal(
+    runtime.approvals.pendingApproval?.argumentsJson,
+    '{"name":"shell","command":"echo new"}',
+  );
 
-  runtime.pendingApproval?.resolveEarlyDecision?.({ kind: "deny" });
+  if (runtime.approvals.pendingApproval?.source === "early-stream") {
+    runtime.approvals.pendingApproval.resolveEarlyDecision?.({ kind: "deny" });
+  }
   const outcome = await rewritten!.outcome;
   assert.equal(outcome?.kind, "rejected");
 });
@@ -1641,8 +1657,9 @@ test("processToolCallsAsync parks the formal approval gate behind a pending earl
     historyStore: [],
     requestTraceStore: [],
     pendingUserTurnStore: "run",
-    pendingApproval: {
-      source: "early-stream" as const,
+    ...mockTurnMachineDefaults<{ n: number }, ShellRequest>({
+      requestId: "req-early-shell",
+      source: "early-stream",
       pendingUserInput: "run",
       state: { n: 1 },
       request: { name: "shell", command: "git stash list" },
@@ -1658,10 +1675,7 @@ test("processToolCallsAsync parks the formal approval gate behind a pending earl
       resumeAsStreaming: true,
       streamingEmitBeginResponse: true,
       resolveEarlyDecision: () => {},
-    },
-    earlyApprovalQueue: [],
-    pendingApprovalSlotWaiters: [],
-    pendingQuestions: undefined,
+    }),
     pendingToolAgentRound: undefined,
     appendTrace: () => {},
     clearStreamingUiState: () => {},
@@ -1678,21 +1692,20 @@ test("processToolCallsAsync parks the formal approval gate behind a pending earl
     startHistoryCompactionAsync: () => {},
   } as unknown as TurnMachineRuntime<{}, { n: number }, ShellRequest>;
 
-  const gate = processToolCallsAsync(
-    runtime,
-    { n: 1 },
-    "run",
-    [{ id: "call-ls", name: "ls", argumentsJson: '{"name":"ls","path":"/tmp"}' }],
+  const gate = processToolCallsAsync(runtime, {
+    state: { n: 1 },
+    pendingUserInput: "run",
+    calls: [{ id: "call-ls", name: "ls", argumentsJson: '{"name":"ls","path":"/tmp"}' }],
     turn,
-    true,
-    true,
-    new Map(),
-  );
+    resumeAsStreaming: true,
+    streamingEmitBeginResponse: true,
+    earlyToolExecutions: new Map(),
+  });
 
   // While the slot is occupied by the early-stream approval: the formal gate stays suspended and must not overwrite it or pop a second dialog
   await new Promise((resolve) => setImmediate(resolve));
   await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(runtime.pendingApproval?.toolCallId, "call-shell");
+  assert.equal(runtime.approvals.pendingApproval?.toolCallId, "call-shell");
   assert.equal(
     events.some(
       (event) => event.kind === "approval-requested" && event.approval.toolCallId === "call-ls",
@@ -1701,13 +1714,11 @@ test("processToolCallsAsync parks the formal approval gate behind a pending earl
   );
 
   // The user approved the early-stream approval: the slot is released and pump wakes the formal gate
-  runtime.pendingApproval = undefined;
+  runtime.approvals.pendingApproval = undefined;
   pumpEarlyApprovalQueue(runtime);
   await gate;
 
-  const pendingAfter = (
-    runtime as unknown as { pendingApproval?: { toolCallId: string; source?: string } }
-  ).pendingApproval;
+  const pendingAfter = currentApproval(runtime);
   assert.equal(pendingAfter?.toolCallId, "call-ls");
   assert.equal(pendingAfter?.source, undefined);
   assert.ok(
@@ -1742,8 +1753,8 @@ test("continuePendingApproval pumps the queued early approval after resolving a 
 
   let queuedDecision: { kind: string } | undefined;
   (
-    runtime as unknown as { earlyApprovalQueue: Array<Record<string, unknown>> }
-  ).earlyApprovalQueue.push({
+    runtime as unknown as { approvals: { earlyApprovalQueue: Array<Record<string, unknown>> } }
+  ).approvals.earlyApprovalQueue.push({
     pendingUserInput: "work",
     state: { messages: [], steps: 0 },
     request: { name: "shell", command: "echo hi" },
@@ -1799,9 +1810,7 @@ test("startEarlyToolExecution shows approvals in start order even when a later a
         execute: async () => ({ content: [], summaryText: "ok" }),
       },
     },
-    pendingApproval: undefined,
-    earlyApprovalQueue: [],
-    earlyApprovalOrderChain: undefined,
+    ...mockTurnMachineDefaults<{ n: number }, ShellRequest>(),
     emitEvent: (event: RuntimeEvent<ShellRequest>) => {
       events.push(event);
     },
@@ -1827,35 +1836,30 @@ test("startEarlyToolExecution shows approvals in start order even when a later a
   // The later call finishing authorization first must not get a card: the order chain requires waiting for the earlier call's approval decision
   await new Promise((resolve) => setImmediate(resolve));
   await new Promise((resolve) => setImmediate(resolve));
-  const pendingBeforeSlowAuthorize = (
-    runtime as unknown as { pendingApproval?: { toolCallId: string } }
-  ).pendingApproval;
-  assert.equal(pendingBeforeSlowAuthorize, undefined);
-  assert.equal(runtime.earlyApprovalQueue.length, 0);
+  assert.equal(runtime.approvals.pendingApproval, undefined);
+  assert.equal(runtime.approvals.earlyApprovalQueue.length, 0);
 
   resolveSlowAuthorize?.();
   await new Promise((resolve) => setImmediate(resolve));
   await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(runtime.pendingApproval?.toolCallId, "call-1");
-  assert.equal(runtime.earlyApprovalQueue[0]?.toolCallId, "call-2");
+  const firstPending = currentApproval(runtime);
+  assert.equal(firstPending?.toolCallId, "call-1");
+  assert.equal(runtime.approvals.earlyApprovalQueue[0]?.toolCallId, "call-2");
 
   // The second card only pops after the first is decided
-  runtime.pendingApproval?.resolveEarlyDecision?.({ kind: "allow" });
-  runtime.pendingApproval = undefined;
+  if (firstPending?.source === "early-stream") {
+    firstPending.resolveEarlyDecision?.({ kind: "allow" });
+  }
+  runtime.approvals.pendingApproval = undefined;
   pumpEarlyApprovalQueue(runtime);
   await new Promise((resolve) => setImmediate(resolve));
-  const secondPending = (
-    runtime as unknown as {
-      pendingApproval?: {
-        toolCallId: string;
-        resolveEarlyDecision?: (d: { kind: "allow" }) => void;
-      };
-    }
-  ).pendingApproval;
+  const secondPending = currentApproval(runtime);
   assert.equal(secondPending?.toolCallId, "call-2");
 
-  secondPending?.resolveEarlyDecision?.({ kind: "allow" });
-  runtime.pendingApproval = undefined;
+  if (secondPending?.source === "early-stream") {
+    secondPending.resolveEarlyDecision?.({ kind: "allow" });
+  }
+  runtime.approvals.pendingApproval = undefined;
   assert.equal((await first!.outcome)?.kind, "completed");
   assert.equal((await second!.outcome)?.kind, "completed");
 });

@@ -26,7 +26,7 @@ type TestState = { messages: string[] };
 class DeferredShellExecutor implements ToolExecutor<ShellToolRequest> {
   readonly completions = new Map<string, () => void>();
 
-  toolDefinitionsJson(): JsonValue {
+  toolDefinitionsJson(): readonly import("../ports.js").ToolDefinition[] {
     return [];
   }
 
@@ -142,35 +142,46 @@ test("scheduleBackgroundToolExecutionAsync defers while background slot is busy"
     deferredBackgroundToolExecutions: [],
     completedManualToolCommandResultStore: undefined,
     emitEvent: (_event: RuntimeEvent<ShellToolRequest>) => {},
+    recordContextMessage: () => {},
     startToolAgentRoundAsync: () => {},
     startStreamingRound: async () => {},
     queuePendingToolCallContinuation: () => {},
     processToolCallsAsync: async () => {},
+    readOutstandingToolTurnFlags: () => ({
+      hasPendingApproval: false,
+      hasPendingContinuation: false,
+      hasPendingQuestions: false,
+      deferredBgCount: 0,
+    }),
+    advanceTurnToolState: () => {},
+    resolveTurnToolState: (_turn: RuntimeTurnContext<ShellToolRequest>, fallback: TestState) =>
+      fallback,
+    completeTurn: () => {},
+    consumeCodeModeFinishTaskResult: () => undefined,
+    takeCodeModeNestedAgentsNotifications: () => undefined,
   } as unknown as BackgroundToolsRuntime<unknown, TestState, ShellToolRequest>;
 
   const firstRequest: ShellToolRequest = { name: "shell", command: "first" };
   const secondRequest: ShellToolRequest = { name: "shell", command: "second" };
 
-  scheduleBackgroundToolExecutionAsync(
-    runtime,
-    "run",
+  scheduleBackgroundToolExecutionAsync(runtime, {
+    pendingUserInput: "run",
     state,
-    firstRequest,
-    "call_1",
-    "shell",
-    '{"command":"first"}',
+    request: firstRequest,
+    toolCallId: "call_1",
+    toolName: "shell",
+    argumentsJson: '{"command":"first"}',
     turn,
-  );
-  scheduleBackgroundToolExecutionAsync(
-    runtime,
-    "run",
+  });
+  scheduleBackgroundToolExecutionAsync(runtime, {
+    pendingUserInput: "run",
     state,
-    secondRequest,
-    "call_2",
-    "shell",
-    '{"command":"second"}',
+    request: secondRequest,
+    toolCallId: "call_2",
+    toolName: "shell",
+    argumentsJson: '{"command":"second"}',
     turn,
-  );
+  });
 
   assert.equal(runtime.deferredBackgroundToolExecutions.length, 1);
   assert.equal(runtime.pendingBackgroundToolExecution?.kind, "tool-call");
