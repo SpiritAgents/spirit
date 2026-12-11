@@ -3,10 +3,11 @@ import { createServer, type RequestListener } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, it } from "vitest";
 
-import type {
-  ProviderAssetRef,
-  ProviderInstanceContext,
-  ProviderStreamEvent,
+import {
+  ProviderContractError,
+  type ProviderAssetRef,
+  type ProviderInstanceContext,
+  type ProviderStreamEvent,
 } from "@spiritagent/provider";
 
 import { createDeepInfraInstance } from "./extension.js";
@@ -238,5 +239,50 @@ describe("deepinfra provider extension", () => {
     assert.equal(videoCreateBody?.aspect_ratio, "16:9");
     assert.equal(videoCreateBody?.size, "1280x720");
     assert.equal(savedAssets.length, 2);
+  });
+
+  it("throws ProviderContractError instead of TypeError on null video create or poll payloads", async () => {
+    let createPayload: unknown = null;
+    const { baseUrl } = await startServer((req, res) => {
+      res.writeHead(200, { "content-type": "application/json" });
+      if (req.url === "/v1/videos" && req.method === "POST") {
+        res.end(JSON.stringify(createPayload));
+        return;
+      }
+      if (req.url === "/v1/videos/vid_null" && req.method === "GET") {
+        res.end("null");
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+
+    const instance = createDeepInfraInstance(createTestContext({ baseUrl }), {
+      videoPollTiming: { initialDelayMs: 5, maxDelayMs: 10, timeoutMs: 2000 },
+    });
+
+    await assert.rejects(
+      () =>
+        instance.videoGeneration!.generate({
+          model: "Wan-AI/Wan2.1",
+          prompt: "river",
+          signal: new AbortController().signal,
+        }),
+      (err: unknown) => err instanceof ProviderContractError && err.kind === "server",
+    );
+
+    createPayload = { id: "vid_null" };
+    await assert.rejects(
+      () =>
+        instance.videoGeneration!.generate({
+          model: "Wan-AI/Wan2.1",
+          prompt: "river",
+          signal: new AbortController().signal,
+        }),
+      (err: unknown) =>
+        err instanceof ProviderContractError &&
+        err.kind === "server" &&
+        /non-object payload/u.test(err.message),
+    );
   });
 });

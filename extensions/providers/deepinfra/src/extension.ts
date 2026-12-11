@@ -1,9 +1,6 @@
 import { createDeepInfra } from "@ai-sdk/deepinfra";
-import type { LanguageModel } from "ai";
 
 import {
-  classifyHttpStatus,
-  ProviderContractError,
   type JsonObject,
   type ModelCapability,
   type ModelProfile,
@@ -11,6 +8,17 @@ import {
   type ProviderInstance,
   type ProviderInstanceContext,
 } from "@spiritagent/provider";
+import {
+  asRecord,
+  fetchProviderJson,
+  readBaseUrl,
+  readFiniteNumber,
+  readNonEmptyString,
+  readPositiveInteger,
+  readStringArray,
+  requireCredential,
+  stripTrailingSlashes,
+} from "@spiritagent/provider/helpers";
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
 import { createChatCompletionsPreset } from "@spiritagent/provider/presets/chat-completions";
 import { createOpenAiImagesPreset } from "@spiritagent/provider/presets/openai-images";
@@ -30,9 +38,7 @@ export interface DeepInfraProviderConfig {
 }
 
 export function readDeepInfraProviderConfig(config: JsonObject): DeepInfraProviderConfig {
-  const rawBaseUrl = typeof config.baseUrl === "string" ? config.baseUrl.trim() : "";
-  const baseUrl = (rawBaseUrl || DEFAULT_DEEPINFRA_BASE_URL).replace(/\/+$/u, "");
-  return { baseUrl };
+  return { baseUrl: readBaseUrl(config, DEFAULT_DEEPINFRA_BASE_URL) };
 }
 
 /**
@@ -40,7 +46,7 @@ export function readDeepInfraProviderConfig(config: JsonObject): DeepInfraProvid
  * model appends `/openai/...` itself).
  */
 export function normalizeDeepInfraSdkBaseUrl(baseUrl: string): string {
-  const trimmed = baseUrl.trim().replace(/\/+$/u, "");
+  const trimmed = stripTrailingSlashes(baseUrl.trim());
   return trimmed.endsWith("/openai") ? trimmed.slice(0, -"/openai".length) : trimmed;
 }
 
@@ -53,18 +59,9 @@ export function deepInfraModelsListUrl(baseUrl: string): string {
   }
 }
 
-function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
-}
-
-function readOptionalTrimmedString(value: unknown): string | undefined {
-  return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
-}
-
 function readPositiveNumber(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
+  const num = readFiniteNumber(value);
+  return num !== undefined && num > 0 ? num : undefined;
 }
 
 function formatUsdAmount(value: number): string {
@@ -82,7 +79,7 @@ function readDeepInfraPricing(
   const pricing = asRecord(record.pricing);
   if (!pricing) return undefined;
 
-  const type = readOptionalTrimmedString(pricing.type)?.toLowerCase();
+  const type = readNonEmptyString(pricing.type)?.toLowerCase();
   if (type === "tokens") {
     const inputPerTokenUsd = readCentsAsUsd(pricing.cents_per_input_token);
     const outputPerTokenUsd = readCentsAsUsd(pricing.cents_per_output_token);
@@ -128,10 +125,10 @@ export function parseDeepInfraCatalogPayload(payload: unknown): ModelProfile[] {
     const record = asRecord(item);
     if (!record || record.deprecated) continue;
 
-    const id = readOptionalTrimmedString(record.model_name);
+    const id = readNonEmptyString(record.model_name);
     if (!id || seen.has(id)) continue;
 
-    const type = readOptionalTrimmedString(record.type)?.toLowerCase();
+    const type = readNonEmptyString(record.type)?.toLowerCase();
     const isChat = type === DEEPINFRA_CHAT_TYPE;
     const isImage = type !== undefined && DEEPINFRA_IMAGE_TYPES.has(type);
     const isVideo = type !== undefined && DEEPINFRA_VIDEO_TYPES.has(type);
@@ -141,25 +138,15 @@ export function parseDeepInfraCatalogPayload(payload: unknown): ModelProfile[] {
     const capabilities: ModelCapability[] = [];
     if (isChat) {
       capabilities.push("languageModel");
-      const tags = new Set(
-        Array.isArray(record.tags)
-          ? record.tags
-              .filter((t): t is string => typeof t === "string")
-              .map((t) => t.trim().toLowerCase())
-          : [],
-      );
+      const tags = new Set(readStringArray(record.tags, { lowercase: true }) ?? []);
       if (tags.has("multimodal")) capabilities.push("image");
       if (tags.has("input-video")) capabilities.push("video");
     }
     if (isImage) capabilities.push("imageGeneration");
     if (isVideo) capabilities.push("videoGeneration");
 
-    const description = readOptionalTrimmedString(record.description);
-    const rawCtx = record.max_tokens;
-    const contextLength =
-      typeof rawCtx === "number" && Number.isFinite(rawCtx) && rawCtx > 0
-        ? Math.floor(rawCtx)
-        : undefined;
+    const description = readNonEmptyString(record.description);
+    const contextLength = readPositiveInteger(record.max_tokens);
     const pricing = readDeepInfraPricing(record);
 
     const known = isChat ? describeModelFromKnowledge(id, capabilities) : undefined;
@@ -187,17 +174,8 @@ export function createDeepInfraInstance(
   const sdkBaseUrl = normalizeDeepInfraSdkBaseUrl(parsed.baseUrl);
   const catalogUrl = deepInfraModelsListUrl(parsed.baseUrl);
 
-  const requireApiKey = async (): Promise<string> => {
-    const key = (await ctx.credentials.get("apiKey"))?.trim();
-    if (!key) {
-      throw new ProviderContractError({
-        kind: "auth",
-        retryable: false,
-        message: "DeepInfra API key is not configured.",
-      });
-    }
-    return key;
-  };
+  const requireApiKey = () =>
+    requireCredential(ctx, "apiKey", "DeepInfra API key is not configured.");
 
   const preset = createChatCompletionsPreset(ctx, {
     name: "deepinfra",
@@ -209,7 +187,7 @@ export function createDeepInfraInstance(
         ...(apiKey !== undefined ? { apiKey } : {}),
         fetch,
       });
-      return client(modelName) as unknown as LanguageModel;
+      return client(modelName);
     },
   });
 
@@ -225,41 +203,14 @@ export function createDeepInfraInstance(
   });
 
   async function fetchCatalogPayload(signal: AbortSignal): Promise<unknown> {
-    const optionalKey = (await ctx.credentials.get("apiKey"))?.trim();
-    const headers: Record<string, string> = { Accept: "application/json" };
-    if (optionalKey) {
-      headers.Authorization = `Bearer ${optionalKey}`;
-    }
-
-    let response: Response;
-    try {
-      response = await ctx.fetch(catalogUrl, {
-        method: "GET",
-        headers,
-        signal,
-      });
-    } catch (error) {
-      throw new ProviderContractError(
-        {
-          kind: signal.aborted ? "aborted" : "network",
-          retryable: !signal.aborted,
-          message: `Failed to reach DeepInfra models endpoint: ${error instanceof Error ? error.message : String(error)}`,
-        },
-        { cause: error },
-      );
-    }
-
-    if (!response.ok) {
-      const body = await response.text().catch(() => "");
-      const { kind, retryable } = classifyHttpStatus(response.status);
-      throw new ProviderContractError({
-        kind,
-        retryable,
-        message: body.trim() || `DeepInfra models request failed with HTTP ${response.status}.`,
-        detail: { status: response.status },
-      });
-    }
-    return response.json();
+    const optionalKey = readNonEmptyString(await ctx.credentials.get("apiKey"));
+    return fetchProviderJson({
+      fetch: ctx.fetch,
+      url: catalogUrl,
+      ...(optionalKey ? { headers: { Authorization: `Bearer ${optionalKey}` } } : {}),
+      signal,
+      label: "DeepInfra models request",
+    });
   }
 
   return {

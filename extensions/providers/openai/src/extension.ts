@@ -1,16 +1,22 @@
 import { createOpenAI } from "@ai-sdk/openai";
 import type { ToolSet } from "ai";
 
-import {
-  classifyHttpStatus,
-  ProviderContractError,
-  type JsonObject,
-  type ModelCapability,
-  type ModelProfile,
-  type ProviderImplementation,
-  type ProviderInstance,
-  type ProviderInstanceContext,
+import type {
+  JsonObject,
+  ModelCapability,
+  ModelProfile,
+  ProviderImplementation,
+  ProviderInstance,
+  ProviderInstanceContext,
 } from "@spiritagent/provider";
+import {
+  asRecord,
+  fetchProviderJson,
+  readBaseUrl,
+  readBoolean,
+  readNonEmptyString,
+  requireCredential,
+} from "@spiritagent/provider/helpers";
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
 import { createOpenAiImagesPreset } from "@spiritagent/provider/presets/openai-images";
 import { createResponsesPreset } from "@spiritagent/provider/presets/responses";
@@ -26,18 +32,13 @@ export interface OpenAiProviderConfig {
 }
 
 export function readOpenAiProviderConfig(config: JsonObject): OpenAiProviderConfig {
-  const rawBaseUrl = typeof config.baseUrl === "string" ? config.baseUrl.trim() : "";
-  const baseUrl = (rawBaseUrl || DEFAULT_OPENAI_BASE_URL).replace(/\/+$/u, "");
-  const webSearchEnabled =
-    typeof config.webSearchEnabled === "boolean" ? config.webSearchEnabled : true;
+  const baseUrl = readBaseUrl(config, DEFAULT_OPENAI_BASE_URL);
+  const webSearchEnabled = readBoolean(config.webSearchEnabled) ?? true;
   return { baseUrl, webSearchEnabled };
 }
 
 export function parseOpenAiCatalogPayload(payload: unknown): ModelProfile[] {
-  if (typeof payload !== "object" || payload === null) {
-    return [];
-  }
-  const raw = (payload as { data?: unknown }).data;
+  const raw = asRecord(payload)?.data;
   if (!Array.isArray(raw)) {
     return [];
   }
@@ -45,14 +46,7 @@ export function parseOpenAiCatalogPayload(payload: unknown): ModelProfile[] {
   const seen = new Set<string>();
   const profiles: ModelProfile[] = [];
   for (const item of raw) {
-    if (typeof item !== "object" || item === null) {
-      continue;
-    }
-    const rawId = (item as { id?: unknown }).id;
-    if (typeof rawId !== "string") {
-      continue;
-    }
-    const id = rawId.trim();
+    const id = readNonEmptyString(asRecord(item)?.id);
     if (!id || seen.has(id)) {
       continue;
     }
@@ -77,17 +71,8 @@ export function parseOpenAiCatalogPayload(payload: unknown): ModelProfile[] {
 function createOpenAiInstance(ctx: ProviderInstanceContext): ProviderInstance {
   const parsed = readOpenAiProviderConfig(ctx.config);
 
-  const requireApiKey = async (): Promise<string> => {
-    const key = (await ctx.credentials.get("apiKey"))?.trim();
-    if (!key) {
-      throw new ProviderContractError({
-        kind: "auth",
-        retryable: false,
-        message: "OpenAI API key is not configured.",
-      });
-    }
-    return key;
-  };
+  const requireApiKey = (): Promise<string> =>
+    requireCredential(ctx, "apiKey", "OpenAI API key is not configured.");
 
   const toolClient = createOpenAI({
     baseURL: parsed.baseUrl,
@@ -124,38 +109,15 @@ function createOpenAiInstance(ctx: ProviderInstanceContext): ProviderInstance {
 
   async function fetchModelsPayload(signal: AbortSignal): Promise<unknown> {
     const apiKey = await requireApiKey();
-    let response: Response;
-    try {
-      response = await ctx.fetch(`${parsed.baseUrl}/models`, {
-        method: "GET",
-        headers: {
-          Accept: "application/json",
-          Authorization: `Bearer ${apiKey}`,
-        },
-        signal,
-      });
-    } catch (error) {
-      throw new ProviderContractError(
-        {
-          kind: signal.aborted ? "aborted" : "network",
-          retryable: !signal.aborted,
-          message: `Failed to reach OpenAI models endpoint: ${error instanceof Error ? error.message : String(error)}`,
-        },
-        { cause: error },
-      );
-    }
-
-    if (!response.ok) {
-      const body = await response.text().catch(() => "");
-      const { kind, retryable } = classifyHttpStatus(response.status);
-      throw new ProviderContractError({
-        kind,
-        retryable,
-        message: body.trim() || `OpenAI models request failed with HTTP ${response.status}.`,
-        detail: { status: response.status },
-      });
-    }
-    return response.json();
+    return fetchProviderJson({
+      fetch: ctx.fetch,
+      url: `${parsed.baseUrl}/models`,
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+      },
+      signal,
+      label: "OpenAI models request",
+    });
   }
 
   return {

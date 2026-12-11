@@ -2,8 +2,6 @@ import { createGoogle, type GoogleLanguageModelOptions } from "@ai-sdk/google";
 import type { LanguageModel } from "ai";
 
 import {
-  classifyHttpStatus,
-  ProviderContractError,
   type JsonObject,
   type ModelCapability,
   type ModelProfile,
@@ -11,6 +9,15 @@ import {
   type ProviderInstance,
   type ProviderInstanceContext,
 } from "@spiritagent/provider";
+import {
+  asRecord,
+  fetchProviderJson,
+  readBaseUrl,
+  readNonEmptyString,
+  readPositiveInteger,
+  requireCredential,
+  stripTrailingSlashes,
+} from "@spiritagent/provider/helpers";
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
 import { createChatCompletionsPreset } from "@spiritagent/provider/presets/chat-completions";
 
@@ -74,15 +81,12 @@ export interface GoogleProviderConfig {
 }
 
 export function readGoogleProviderConfig(config: JsonObject): GoogleProviderConfig {
-  const rawBaseUrl = typeof config.baseUrl === "string" ? config.baseUrl.trim() : "";
-  const baseUrl = (rawBaseUrl || DEFAULT_GOOGLE_BASE_URL)
-    .replace(/\/+$/u, "")
-    .replace(/\/openai$/iu, "");
+  const baseUrl = readBaseUrl(config, DEFAULT_GOOGLE_BASE_URL).replace(/\/openai$/iu, "");
   return { baseUrl };
 }
 
 export function isGoogleGeminiGenerativeLanguageApiBase(baseUrl: string): boolean {
-  const trimmed = baseUrl.trim().replace(/\/+$/u, "");
+  const trimmed = stripTrailingSlashes(baseUrl.trim());
   if (!trimmed) {
     return false;
   }
@@ -98,10 +102,7 @@ export function googleNativeModelsListUrl(
   baseUrl: string,
   options: { pageSize?: number; pageToken?: string } = {},
 ): string {
-  const normalized = baseUrl
-    .trim()
-    .replace(/\/+$/u, "")
-    .replace(/\/openai$/iu, "");
+  const normalized = stripTrailingSlashes(baseUrl.trim()).replace(/\/openai$/iu, "");
   const root =
     isGoogleGeminiGenerativeLanguageApiBase(normalized) && !normalized.endsWith("/v1beta")
       ? DEFAULT_GOOGLE_BASE_URL
@@ -167,23 +168,8 @@ export function buildGeminiThinkingConfigForEffort(
   }
 }
 
-function readOptionalTrimmedString(value: unknown): string | undefined {
-  return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
-}
-
-function readPositiveInteger(record: Record<string, unknown>, key: string): number | undefined {
-  const value = record[key];
-  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
-    return undefined;
-  }
-  return Math.floor(value);
-}
-
 export function parseGoogleCatalogPayload(payload: unknown): ModelProfile[] {
-  if (typeof payload !== "object" || payload === null) {
-    return [];
-  }
-  const raw = (payload as { models?: unknown }).models;
+  const raw = asRecord(payload)?.models;
   if (!Array.isArray(raw)) {
     return [];
   }
@@ -191,17 +177,17 @@ export function parseGoogleCatalogPayload(payload: unknown): ModelProfile[] {
   const seen = new Set<string>();
   const profiles: ModelProfile[] = [];
   for (const item of raw) {
-    if (typeof item !== "object" || item === null) {
+    const record = asRecord(item);
+    if (!record) {
       continue;
     }
-    const record = item as Record<string, unknown>;
     const methods = record.supportedGenerationMethods;
     if (!Array.isArray(methods) || !methods.includes("generateContent")) {
       continue;
     }
 
-    const baseModelId = readOptionalTrimmedString(record.baseModelId);
-    const name = readOptionalTrimmedString(record.name);
+    const baseModelId = readNonEmptyString(record.baseModelId);
+    const name = readNonEmptyString(record.name);
     let id = baseModelId;
     if (!id && name) {
       id = name.startsWith("models/") ? name.slice("models/".length) : name;
@@ -211,10 +197,10 @@ export function parseGoogleCatalogPayload(payload: unknown): ModelProfile[] {
     }
     seen.add(id);
 
-    const displayName = readOptionalTrimmedString(record.displayName);
-    const description = readOptionalTrimmedString(record.description);
-    const contextLength = readPositiveInteger(record, "inputTokenLimit");
-    const outputLimit = readPositiveInteger(record, "outputTokenLimit");
+    const displayName = readNonEmptyString(record.displayName);
+    const description = readNonEmptyString(record.description);
+    const contextLength = readPositiveInteger(record.inputTokenLimit);
+    const outputLimit = readPositiveInteger(record.outputTokenLimit);
 
     const fallbackCaps: ModelCapability[] = ["languageModel"];
     const known = describeModelFromKnowledge(id, fallbackCaps);
@@ -235,17 +221,7 @@ export function parseGoogleCatalogPayload(payload: unknown): ModelProfile[] {
 function createGoogleInstance(ctx: ProviderInstanceContext): ProviderInstance {
   const parsed = readGoogleProviderConfig(ctx.config);
 
-  const requireApiKey = async (): Promise<string> => {
-    const key = (await ctx.credentials.get("apiKey"))?.trim();
-    if (!key) {
-      throw new ProviderContractError({
-        kind: "auth",
-        retryable: false,
-        message: "Google API key is not configured.",
-      });
-    }
-    return key;
-  };
+  const requireApiKey = () => requireCredential(ctx, "apiKey", "Google API key is not configured.");
 
   const preset = createChatCompletionsPreset(ctx, {
     name: "google-compat",
@@ -257,7 +233,7 @@ function createGoogleInstance(ctx: ProviderInstanceContext): ProviderInstance {
         ...(apiKey !== undefined ? { apiKey } : {}),
         fetch,
       });
-      // @ai-sdk/google ships a newer minor @ai-sdk/provider finishReason union than root ai@7.0.137.
+      // @ai-sdk/google@4.0.124 bundles a newer @ai-sdk/provider LanguageModelV4 finishReason union ("interrupted") than ai@7.0.137.
       return client.chat(modelName) as unknown as LanguageModel;
     },
     buildProviderOptions: (request) => {
@@ -296,40 +272,13 @@ function createGoogleInstance(ctx: ProviderInstanceContext): ProviderInstance {
     options: { pageSize?: number; pageToken?: string } = {},
   ): Promise<unknown> {
     const apiKey = await requireApiKey();
-    const url = googleNativeModelsListUrl(parsed.baseUrl, options);
-
-    let response: Response;
-    try {
-      response = await ctx.fetch(url, {
-        method: "GET",
-        headers: {
-          Accept: "application/json",
-          "x-goog-api-key": apiKey,
-        },
-        signal,
-      });
-    } catch (error) {
-      throw new ProviderContractError(
-        {
-          kind: signal.aborted ? "aborted" : "network",
-          retryable: !signal.aborted,
-          message: `Failed to reach Google models endpoint: ${error instanceof Error ? error.message : String(error)}`,
-        },
-        { cause: error },
-      );
-    }
-
-    if (!response.ok) {
-      const body = await response.text().catch(() => "");
-      const { kind, retryable } = classifyHttpStatus(response.status);
-      throw new ProviderContractError({
-        kind,
-        retryable,
-        message: body.trim() || `Google models request failed with HTTP ${response.status}.`,
-        detail: { status: response.status },
-      });
-    }
-    return response.json();
+    return fetchProviderJson({
+      fetch: ctx.fetch,
+      url: googleNativeModelsListUrl(parsed.baseUrl, options),
+      headers: { "x-goog-api-key": apiKey },
+      signal,
+      label: "Google models request",
+    });
   }
 
   return {
@@ -352,10 +301,7 @@ function createGoogleInstance(ctx: ProviderInstanceContext): ProviderInstance {
             }
           }
 
-          const nextToken =
-            typeof payload === "object" && payload !== null && "nextPageToken" in payload
-              ? readOptionalTrimmedString((payload as { nextPageToken?: unknown }).nextPageToken)
-              : undefined;
+          const nextToken = readNonEmptyString(asRecord(payload)?.nextPageToken);
           if (nextToken && seenTokens.has(nextToken)) {
             break;
           }

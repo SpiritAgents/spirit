@@ -6,7 +6,11 @@ import { afterEach, describe, it } from "vitest";
 import type { ProviderInstanceContext, ProviderStreamEvent } from "@spiritagent/provider";
 
 import { activate, ALIBABA_PROVIDER_ID } from "./extension.js";
-import { ALIBABA_TOKEN_PLAN_OPENAI_BASE_URL, resolveAlibabaBaseUrl } from "./endpoints.js";
+import {
+  ALIBABA_CN_BEIJING_OPENAI_BASE_URL,
+  ALIBABA_TOKEN_PLAN_OPENAI_BASE_URL,
+  resolveAlibabaBaseUrl,
+} from "./endpoints.js";
 
 function createTestContext(
   config: ProviderInstanceContext["config"],
@@ -182,6 +186,7 @@ describe("alibaba provider extension", () => {
   });
 
   it("requires workspaceId for ap-southeast-1 and eu-central-1 while ignoring it on token-plan", () => {
+    assert.equal(resolveAlibabaBaseUrl({}), ALIBABA_CN_BEIJING_OPENAI_BASE_URL);
     assert.throws(
       () => resolveAlibabaBaseUrl({ billingPlan: "standard", site: "ap-southeast-1" }),
       /requires a workspaceId/u,

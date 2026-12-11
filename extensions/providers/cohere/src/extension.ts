@@ -1,8 +1,6 @@
 import { createCohere } from "@ai-sdk/cohere";
 
 import {
-  classifyHttpStatus,
-  ProviderContractError,
   type JsonObject,
   type ModelCapability,
   type ModelProfile,
@@ -10,6 +8,15 @@ import {
   type ProviderInstance,
   type ProviderInstanceContext,
 } from "@spiritagent/provider";
+import {
+  asRecord,
+  fetchProviderJson,
+  readBaseUrl,
+  readNonEmptyString,
+  readPositiveInteger,
+  requireCredential,
+  stripTrailingSlashes,
+} from "@spiritagent/provider/helpers";
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
 import { createChatCompletionsPreset } from "@spiritagent/provider/presets/chat-completions";
 
@@ -23,16 +30,15 @@ export interface CohereProviderConfig {
 }
 
 export function readCohereProviderConfig(config: JsonObject): CohereProviderConfig {
-  const rawBaseUrl = typeof config.baseUrl === "string" ? config.baseUrl.trim() : "";
   return {
-    baseUrl: (rawBaseUrl || DEFAULT_COHERE_BASE_URL).replace(/\/+$/u, ""),
+    baseUrl: readBaseUrl(config, DEFAULT_COHERE_BASE_URL),
   };
 }
 
 /** Cohere serves model discovery on `/v1/models` rather than the Chat `/v2` base. */
 export function cohereModelsListUrl(baseUrl: string, pageToken?: string): string {
   const parsed = new URL(baseUrl);
-  const trimmedPath = parsed.pathname.replace(/\/+$/u, "");
+  const trimmedPath = stripTrailingSlashes(parsed.pathname);
   parsed.pathname = /\/v[12]$/u.test(trimmedPath)
     ? trimmedPath.replace(/\/v[12]$/u, "/v1/models")
     : `${trimmedPath}/v1/models`;
@@ -43,26 +49,6 @@ export function cohereModelsListUrl(baseUrl: string, pageToken?: string): string
     parsed.searchParams.set("page_token", pageToken.trim());
   }
   return parsed.toString();
-}
-
-function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
-}
-
-function readOptionalString(value: unknown): string | undefined {
-  if (typeof value !== "string") {
-    return undefined;
-  }
-  const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : undefined;
-}
-
-function readPositiveInteger(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isFinite(value) && value > 0
-    ? Math.floor(value)
-    : undefined;
 }
 
 function cohereHasChatEndpoint(endpoints: unknown): boolean {
@@ -89,7 +75,7 @@ export function parseCohereCatalogPayload(payload: unknown): ModelProfile[] {
     if (model.is_deprecated === true || !cohereHasChatEndpoint(model.endpoints)) {
       continue;
     }
-    const name = readOptionalString(model.name);
+    const name = readNonEmptyString(model.name);
     if (!name || byId.has(name)) {
       continue;
     }
@@ -115,17 +101,7 @@ export function parseCohereCatalogPayload(payload: unknown): ModelProfile[] {
 function createCohereInstance(ctx: ProviderInstanceContext): ProviderInstance {
   const { baseUrl } = readCohereProviderConfig(ctx.config);
 
-  const requireApiKey = async (): Promise<string> => {
-    const key = (await ctx.credentials.get("apiKey"))?.trim();
-    if (!key) {
-      throw new ProviderContractError({
-        kind: "auth",
-        retryable: false,
-        message: "Cohere API key is not configured.",
-      });
-    }
-    return key;
-  };
+  const requireApiKey = () => requireCredential(ctx, "apiKey", "Cohere API key is not configured.");
 
   const preset = createChatCompletionsPreset(ctx, {
     name: "cohere",
@@ -141,39 +117,13 @@ function createCohereInstance(ctx: ProviderInstanceContext): ProviderInstance {
 
   async function fetchModelsPage(signal: AbortSignal, pageToken?: string): Promise<unknown> {
     const apiKey = await requireApiKey();
-    const url = cohereModelsListUrl(baseUrl, pageToken);
-    let response: Response;
-    try {
-      response = await ctx.fetch(url, {
-        method: "GET",
-        headers: {
-          Accept: "application/json",
-          Authorization: `Bearer ${apiKey}`,
-        },
-        signal,
-      });
-    } catch (error) {
-      throw new ProviderContractError(
-        {
-          kind: signal.aborted ? "aborted" : "network",
-          retryable: !signal.aborted,
-          message: `Failed to reach Cohere models endpoint: ${error instanceof Error ? error.message : String(error)}`,
-        },
-        { cause: error },
-      );
-    }
-
-    if (!response.ok) {
-      const body = await response.text().catch(() => "");
-      const { kind, retryable } = classifyHttpStatus(response.status);
-      throw new ProviderContractError({
-        kind,
-        retryable,
-        message: body.trim() || `Cohere models request failed with HTTP ${response.status}.`,
-        detail: { status: response.status },
-      });
-    }
-    return response.json();
+    return fetchProviderJson({
+      fetch: ctx.fetch,
+      url: cohereModelsListUrl(baseUrl, pageToken),
+      headers: { Authorization: `Bearer ${apiKey}` },
+      signal,
+      label: "Cohere models request",
+    });
   }
 
   return {
@@ -192,7 +142,7 @@ function createCohereInstance(ctx: ProviderInstanceContext): ProviderInstance {
               merged.set(profile.name, profile);
             }
           }
-          const next = readOptionalString(asRecord(payload)?.next_page_token);
+          const next = readNonEmptyString(asRecord(payload)?.next_page_token);
           if (next && !seenTokens.has(next)) {
             seenTokens.add(next);
             pageToken = next;

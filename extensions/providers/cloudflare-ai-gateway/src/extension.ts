@@ -6,6 +6,7 @@ import {
   type ProviderInstance,
   type ProviderInstanceContext,
 } from "@spiritagent/provider";
+import { asRecord, readNonEmptyString, stripTrailingSlashes } from "@spiritagent/provider/helpers";
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
 import { createMessagesPreset } from "@spiritagent/provider/presets/messages";
 import { createChatCompletionsPreset } from "@spiritagent/provider/presets/chat-completions";
@@ -53,8 +54,8 @@ export function readCloudflareGatewayConfig(config: JsonObject): CloudflareGatew
   }
 
   let gatewayId: string | undefined;
-  const rawGatewayId = typeof config.gatewayId === "string" ? config.gatewayId.trim() : "";
-  if (rawGatewayId.length > 0) {
+  const rawGatewayId = readNonEmptyString(config.gatewayId);
+  if (rawGatewayId) {
     try {
       gatewayId = validateCloudflareGatewayId(rawGatewayId);
     } catch (error) {
@@ -69,10 +70,8 @@ export function readCloudflareGatewayConfig(config: JsonObject): CloudflareGatew
     }
   }
 
-  const baseUrl =
-    typeof config.baseUrl === "string" && config.baseUrl.trim().length > 0
-      ? config.baseUrl.trim().replace(/\/+$/u, "")
-      : undefined;
+  const rawBaseUrl = readNonEmptyString(config.baseUrl);
+  const baseUrl = rawBaseUrl ? stripTrailingSlashes(rawBaseUrl) : undefined;
 
   return {
     accountId,
@@ -80,10 +79,6 @@ export function readCloudflareGatewayConfig(config: JsonObject): CloudflareGatew
     protocol,
     ...(baseUrl ? { baseUrl } : {}),
   };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /**
@@ -94,13 +89,13 @@ export function patchToolsRejectReasoningEffortBody(
   body: Record<string, unknown>,
 ): Record<string, unknown> {
   const tools = body.tools;
-  if (!Array.isArray(tools) || !tools.some((t) => isRecord(t) && t.type === "function")) {
+  if (!Array.isArray(tools) || !tools.some((t) => asRecord(t)?.type === "function")) {
     return body;
   }
 
   const topLevelEffort = body.reasoning_effort;
-  const reasoning = body.reasoning;
-  const nestedEffort = isRecord(reasoning) ? reasoning.effort : undefined;
+  const reasoning = asRecord(body.reasoning);
+  const nestedEffort = reasoning?.effort;
   const hasNonNoneEffort =
     (topLevelEffort !== undefined && topLevelEffort !== null && topLevelEffort !== "none") ||
     (nestedEffort !== undefined && nestedEffort !== null && nestedEffort !== "none");
@@ -113,12 +108,7 @@ export function patchToolsRejectReasoningEffortBody(
     ...body,
     reasoning_effort: "none",
   };
-  if (
-    isRecord(reasoning) &&
-    nestedEffort !== undefined &&
-    nestedEffort !== null &&
-    nestedEffort !== "none"
-  ) {
+  if (reasoning && nestedEffort !== undefined && nestedEffort !== null && nestedEffort !== "none") {
     patched.reasoning = { ...reasoning, effort: "none" };
   }
   return patched;
@@ -150,8 +140,8 @@ function wrapCloudflareChatFetch(
       typeof nextInit.body === "string"
     ) {
       try {
-        const parsed = JSON.parse(nextInit.body) as unknown;
-        if (isRecord(parsed)) {
+        const parsed = asRecord(JSON.parse(nextInit.body));
+        if (parsed) {
           const patched = patchToolsRejectReasoningEffortBody(parsed);
           if (patched !== parsed) {
             nextInit = { ...nextInit, body: JSON.stringify(patched) };
@@ -193,8 +183,8 @@ function createCloudflareGatewayInstance(ctx: ProviderInstanceContext): Provider
       ctx.credentials.get("apiKey"),
       ctx.credentials.get("providerToken"),
     ]);
-    const apiKey = rawApiKey?.trim() || undefined;
-    const providerToken = rawProviderToken?.trim() || undefined;
+    const apiKey = readNonEmptyString(rawApiKey);
+    const providerToken = readNonEmptyString(rawProviderToken);
     return { apiKey, providerToken };
   };
 

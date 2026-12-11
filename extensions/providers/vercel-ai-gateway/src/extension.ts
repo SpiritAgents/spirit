@@ -1,20 +1,28 @@
 import { createGateway } from "@ai-sdk/gateway";
-import type { LanguageModel, ToolSet } from "ai";
+import type { ToolSet } from "ai";
 
-import {
-  classifyHttpStatus,
-  ProviderContractError,
-  type JsonObject,
-  type ModelCapability,
-  type ModelPricingProfile,
-  type ModelProfile,
-  type ModelServiceTierProfile,
-  type ModelVideoDurationPricing,
-  type ProviderImplementation,
-  type ProviderInstance,
-  type ProviderInstanceContext,
-  type ProviderTurnRequest,
+import type {
+  JsonObject,
+  ModelCapability,
+  ModelPricingProfile,
+  ModelProfile,
+  ModelServiceTierProfile,
+  ModelVideoDurationPricing,
+  ProviderImplementation,
+  ProviderInstance,
+  ProviderInstanceContext,
+  ProviderTurnRequest,
 } from "@spiritagent/provider";
+import {
+  asRecord,
+  fetchProviderJson,
+  readBaseUrl,
+  readBoolean,
+  readNonEmptyString,
+  readPositiveInteger,
+  readStringArray,
+  requireCredential,
+} from "@spiritagent/provider/helpers";
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
 import { resolveMessagesThinkingOption } from "@spiritagent/provider/presets/messages";
 import { createResponsesPreset } from "@spiritagent/provider/presets/responses";
@@ -38,10 +46,8 @@ export interface VercelGatewayProviderConfig {
 }
 
 export function readVercelGatewayProviderConfig(config: JsonObject): VercelGatewayProviderConfig {
-  const rawBaseUrl = typeof config.baseUrl === "string" ? config.baseUrl.trim() : "";
-  const baseUrl = (rawBaseUrl || DEFAULT_VERCEL_GATEWAY_BASE_URL).replace(/\/+$/u, "");
-  const perplexitySearchEnabled =
-    typeof config.perplexitySearchEnabled === "boolean" ? config.perplexitySearchEnabled : true;
+  const baseUrl = readBaseUrl(config, DEFAULT_VERCEL_GATEWAY_BASE_URL);
+  const perplexitySearchEnabled = readBoolean(config.perplexitySearchEnabled) ?? true;
   return { baseUrl, perplexitySearchEnabled };
 }
 
@@ -154,18 +160,6 @@ export function buildVercelGatewayProviderOptions(
   return Object.keys(result).length > 0 ? result : undefined;
 }
 
-function readOptionalTrimmedString(value: unknown): string | undefined {
-  return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
-}
-
-function readPositiveInteger(record: Record<string, unknown>, key: string): number | undefined {
-  const value = record[key];
-  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
-    return undefined;
-  }
-  return Math.floor(value);
-}
-
 function normalizeUpstreamIdentity(
   ownedBy: string | undefined,
   modelId: string,
@@ -207,12 +201,12 @@ function readVercelGatewayVideoDurationPricing(
   }
   const entries: ModelVideoDurationPricing[] = [];
   for (const item of raw) {
-    if (typeof item !== "object" || item === null) {
+    const entry = asRecord(item);
+    if (!entry) {
       continue;
     }
-    const entry = item as Record<string, unknown>;
-    const resolution = readOptionalTrimmedString(entry.resolution);
-    const costPerSecondUsd = readOptionalTrimmedString(entry.cost_per_second);
+    const resolution = readNonEmptyString(entry.resolution);
+    const costPerSecondUsd = readNonEmptyString(entry.cost_per_second);
     if (!resolution || !costPerSecondUsd) {
       continue;
     }
@@ -228,16 +222,15 @@ function readVercelGatewayVideoDurationPricing(
 function readVercelGatewayPricing(
   record: Record<string, unknown>,
 ): ModelPricingProfile | undefined {
-  const raw = record.pricing;
-  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+  const pricing = asRecord(record.pricing);
+  if (!pricing) {
     return undefined;
   }
-  const pricing = raw as Record<string, unknown>;
-  const inputPerTokenUsd = readOptionalTrimmedString(pricing.input);
-  const outputPerTokenUsd = readOptionalTrimmedString(pricing.output);
-  const cachedInputPerTokenUsd = readOptionalTrimmedString(pricing.input_cache_read);
-  const imagePerUnitUsd = readOptionalTrimmedString(pricing.image);
-  const requestPerCallUsd = readOptionalTrimmedString(pricing.request);
+  const inputPerTokenUsd = readNonEmptyString(pricing.input);
+  const outputPerTokenUsd = readNonEmptyString(pricing.output);
+  const cachedInputPerTokenUsd = readNonEmptyString(pricing.input_cache_read);
+  const imagePerUnitUsd = readNonEmptyString(pricing.image);
+  const requestPerCallUsd = readNonEmptyString(pricing.request);
   const videoDurationPricing = readVercelGatewayVideoDurationPricing(pricing);
   if (
     !inputPerTokenUsd &&
@@ -260,10 +253,7 @@ function readVercelGatewayPricing(
 }
 
 export function parseVercelGatewayCatalogPayload(payload: unknown): ModelProfile[] {
-  if (typeof payload !== "object" || payload === null) {
-    return [];
-  }
-  const raw = (payload as { data?: unknown }).data;
+  const raw = asRecord(payload)?.data;
   if (!Array.isArray(raw)) {
     return [];
   }
@@ -271,30 +261,26 @@ export function parseVercelGatewayCatalogPayload(payload: unknown): ModelProfile
   const seen = new Set<string>();
   const profiles: ModelProfile[] = [];
   for (const item of raw) {
-    if (typeof item !== "object" || item === null) {
+    const record = asRecord(item);
+    if (!record) {
       continue;
     }
-    const record = item as Record<string, unknown>;
-    const id = readOptionalTrimmedString(record.id);
+    const id = readNonEmptyString(record.id);
     if (!id || seen.has(id)) {
       continue;
     }
-    const type = readOptionalTrimmedString(record.type)?.toLowerCase();
+    const type = readNonEmptyString(record.type)?.toLowerCase();
     if (type && SKIPPED_GATEWAY_MODEL_TYPES.has(type)) {
       continue;
     }
     seen.add(id);
 
-    const displayName = readOptionalTrimmedString(record.name);
-    const description = readOptionalTrimmedString(record.description);
-    const ownedBy = readOptionalTrimmedString(record.owned_by);
-    const contextLength = readPositiveInteger(record, "context_window");
+    const displayName = readNonEmptyString(record.name);
+    const description = readNonEmptyString(record.description);
+    const ownedBy = readNonEmptyString(record.owned_by);
+    const contextLength = readPositiveInteger(record.context_window);
     const pricing = readVercelGatewayPricing(record);
-    const tags = Array.isArray(record.tags)
-      ? record.tags
-          .filter((t): t is string => typeof t === "string")
-          .map((t) => t.trim().toLowerCase())
-      : [];
+    const tags = readStringArray(record.tags, { lowercase: true }) ?? [];
 
     const capabilities: ModelCapability[] = [];
     if (type === "image") {
@@ -341,17 +327,8 @@ function createVercelGatewayInstance(ctx: ProviderInstanceContext): ProviderInst
   const parsed = readVercelGatewayProviderConfig(ctx.config);
   const sdkBaseUrl = resolveGatewaySdkBaseUrl(parsed.baseUrl);
 
-  const requireApiKey = async (): Promise<string> => {
-    const key = (await ctx.credentials.get("apiKey"))?.trim();
-    if (!key) {
-      throw new ProviderContractError({
-        kind: "auth",
-        retryable: false,
-        message: "Vercel AI Gateway API key is not configured.",
-      });
-    }
-    return key;
-  };
+  const requireApiKey = (): Promise<string> =>
+    requireCredential(ctx, "apiKey", "Vercel AI Gateway API key is not configured.");
 
   const toolClient = createGateway({
     apiKey: "placeholder",
@@ -370,7 +347,7 @@ function createVercelGatewayInstance(ctx: ProviderInstanceContext): ProviderInst
         ...(sdkBaseUrl !== undefined ? { baseURL: sdkBaseUrl } : {}),
         fetch,
       });
-      return client.languageModel(modelName) as unknown as LanguageModel;
+      return client.languageModel(modelName);
     },
     buildProviderOptions: buildVercelGatewayProviderOptions,
     buildExtraTools: (request): ToolSet | undefined => {
@@ -398,39 +375,15 @@ function createVercelGatewayInstance(ctx: ProviderInstanceContext): ProviderInst
 
   async function fetchModelsPayload(signal: AbortSignal): Promise<unknown> {
     const apiKey = await requireApiKey();
-    let response: Response;
-    try {
-      response = await ctx.fetch(`${parsed.baseUrl}/models`, {
-        method: "GET",
-        headers: {
-          Accept: "application/json",
-          Authorization: `Bearer ${apiKey}`,
-        },
-        signal,
-      });
-    } catch (error) {
-      throw new ProviderContractError(
-        {
-          kind: signal.aborted ? "aborted" : "network",
-          retryable: !signal.aborted,
-          message: `Failed to reach Vercel AI Gateway models endpoint: ${error instanceof Error ? error.message : String(error)}`,
-        },
-        { cause: error },
-      );
-    }
-
-    if (!response.ok) {
-      const body = await response.text().catch(() => "");
-      const { kind, retryable } = classifyHttpStatus(response.status);
-      throw new ProviderContractError({
-        kind,
-        retryable,
-        message:
-          body.trim() || `Vercel AI Gateway models request failed with HTTP ${response.status}.`,
-        detail: { status: response.status },
-      });
-    }
-    return response.json();
+    return fetchProviderJson({
+      fetch: ctx.fetch,
+      url: `${parsed.baseUrl}/models`,
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+      },
+      signal,
+      label: "Vercel AI Gateway models request",
+    });
   }
 
   return {

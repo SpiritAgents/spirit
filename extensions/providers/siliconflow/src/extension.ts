@@ -1,12 +1,16 @@
-import {
-  classifyHttpStatus,
-  ProviderContractError,
-  type ModelCapability,
-  type ModelProfile,
-  type ProviderImplementation,
-  type ProviderInstance,
-  type ProviderInstanceContext,
+import type {
+  ModelCapability,
+  ModelProfile,
+  ProviderImplementation,
+  ProviderInstance,
+  ProviderInstanceContext,
 } from "@spiritagent/provider";
+import {
+  asRecord,
+  fetchProviderJson,
+  readNonEmptyString,
+  requireCredential,
+} from "@spiritagent/provider/helpers";
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
 import { createMessagesPreset } from "@spiritagent/provider/presets/messages";
 import { createChatCompletionsPreset } from "@spiritagent/provider/presets/chat-completions";
@@ -45,10 +49,7 @@ export function parseSiliconFlowCatalogPayload(
   payload: unknown,
   kind: SiliconFlowModelListKind,
 ): ModelProfile[] {
-  if (typeof payload !== "object" || payload === null) {
-    return [];
-  }
-  const raw = (payload as { data?: unknown }).data;
+  const raw = asRecord(payload)?.data;
   if (!Array.isArray(raw)) {
     return [];
   }
@@ -56,14 +57,7 @@ export function parseSiliconFlowCatalogPayload(
   const seen = new Set<string>();
   const profiles: ModelProfile[] = [];
   for (const item of raw) {
-    if (typeof item !== "object" || item === null) {
-      continue;
-    }
-    const rawId = (item as { id?: unknown }).id;
-    if (typeof rawId !== "string") {
-      continue;
-    }
-    const id = rawId.trim();
+    const id = readNonEmptyString(asRecord(item)?.id);
     if (!id || seen.has(id)) {
       continue;
     }
@@ -126,17 +120,8 @@ export function createSiliconFlowInstance(
     typeof ctx.config.protocol === "string" ? ctx.config.protocol : undefined,
   );
 
-  const requireApiKey = async (): Promise<string> => {
-    const key = (await ctx.credentials.get("apiKey"))?.trim();
-    if (!key) {
-      throw new ProviderContractError({
-        kind: "auth",
-        retryable: false,
-        message: "SiliconFlow API key is not configured.",
-      });
-    }
-    return key;
-  };
+  const requireApiKey = (): Promise<string> =>
+    requireCredential(ctx, "apiKey", "SiliconFlow API key is not configured.");
 
   const facets =
     protocol === "messages"
@@ -160,38 +145,15 @@ export function createSiliconFlowInstance(
 
   async function fetchModelsQuery(query: string, signal: AbortSignal): Promise<unknown> {
     const apiKey = await requireApiKey();
-    let response: Response;
-    try {
-      response = await ctx.fetch(`${baseUrl}/models?${query}`, {
-        method: "GET",
-        headers: {
-          Accept: "application/json",
-          Authorization: `Bearer ${apiKey}`,
-        },
-        signal,
-      });
-    } catch (error) {
-      throw new ProviderContractError(
-        {
-          kind: signal.aborted ? "aborted" : "network",
-          retryable: !signal.aborted,
-          message: `Failed to reach SiliconFlow models endpoint: ${error instanceof Error ? error.message : String(error)}`,
-        },
-        { cause: error },
-      );
-    }
-
-    if (!response.ok) {
-      const body = await response.text().catch(() => "");
-      const { kind, retryable } = classifyHttpStatus(response.status);
-      throw new ProviderContractError({
-        kind,
-        retryable,
-        message: body.trim() || `SiliconFlow models request failed with HTTP ${response.status}.`,
-        detail: { status: response.status },
-      });
-    }
-    return response.json();
+    return fetchProviderJson({
+      fetch: ctx.fetch,
+      url: `${baseUrl}/models?${query}`,
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+      },
+      signal,
+      label: "SiliconFlow models request",
+    });
   }
 
   return {

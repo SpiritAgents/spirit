@@ -1,26 +1,15 @@
 import {
-  classifyHttpStatus,
   ProviderContractError,
   type ProviderImageGenerationCapability,
   type ProviderInstanceContext,
   type ProviderVideoGenerationCapability,
 } from "@spiritagent/provider";
-
-interface SiliconFlowImageResponse {
-  images?: Array<{ url?: string }>;
-}
-
-interface SiliconFlowVideoSubmitResponse {
-  requestId?: string;
-}
-
-interface SiliconFlowVideoStatusResponse {
-  status?: string;
-  reason?: string;
-  results?: {
-    videos?: Array<{ url?: string }>;
-  };
-}
+import {
+  asRecord,
+  fetchProviderJson,
+  readNonEmptyString,
+  stripTrailingSlashes,
+} from "@spiritagent/provider/helpers";
 
 export interface VideoPollTiming {
   initialDelayMs?: number;
@@ -131,11 +120,13 @@ export function createSiliconFlowImageCapability(
   return {
     async generate(request) {
       const apiKey = await options.requireApiKey();
-      const baseUrl = options.baseUrl.replace(/\/+$/u, "");
+      const baseUrl = stripTrailingSlashes(options.baseUrl);
       const createUrl = `${baseUrl}/images/generations`;
       const imageSize = mapSiliconFlowImageSize(request.size);
 
-      const createResponse = await ctx.fetch(createUrl, {
+      const created = await fetchProviderJson({
+        fetch: ctx.fetch,
+        url: createUrl,
         method: "POST",
         headers: {
           Authorization: `Bearer ${apiKey}`,
@@ -147,21 +138,11 @@ export function createSiliconFlowImageCapability(
           ...(imageSize ? { image_size: imageSize } : {}),
         }),
         signal: request.signal,
+        label: "SiliconFlow image generation",
       });
-
-      if (!createResponse.ok) {
-        const body = await createResponse.text().catch(() => "");
-        const { kind, retryable } = classifyHttpStatus(createResponse.status);
-        throw new ProviderContractError({
-          kind,
-          retryable,
-          message: body.trim() || `SiliconFlow image generation failed (${createResponse.status}).`,
-          detail: { status: createResponse.status },
-        });
-      }
-
-      const created = (await createResponse.json()) as SiliconFlowImageResponse;
-      const imageUrl = created.images?.[0]?.url?.trim();
+      const rawImages = asRecord(created)?.images;
+      const firstImage = Array.isArray(rawImages) ? asRecord(rawImages[0]) : undefined;
+      const imageUrl = readNonEmptyString(firstImage?.url);
       if (!imageUrl) {
         throw new ProviderContractError({
           kind: "server",
@@ -200,11 +181,13 @@ export function createSiliconFlowVideoCapability(
   return {
     async generate(request) {
       const apiKey = await options.requireApiKey();
-      const baseUrl = options.baseUrl.replace(/\/+$/u, "");
+      const baseUrl = stripTrailingSlashes(options.baseUrl);
       const submitUrl = `${baseUrl}/video/submit`;
       const imageSize = mapSiliconFlowVideoImageSize(request.aspectRatio);
 
-      const createResponse = await ctx.fetch(submitUrl, {
+      const created = await fetchProviderJson({
+        fetch: ctx.fetch,
+        url: submitUrl,
         method: "POST",
         headers: {
           Authorization: `Bearer ${apiKey}`,
@@ -216,21 +199,10 @@ export function createSiliconFlowVideoCapability(
           image_size: imageSize,
         }),
         signal: request.signal,
+        label: "SiliconFlow video submit",
       });
 
-      if (!createResponse.ok) {
-        const body = await createResponse.text().catch(() => "");
-        const { kind, retryable } = classifyHttpStatus(createResponse.status);
-        throw new ProviderContractError({
-          kind,
-          retryable,
-          message: body.trim() || `SiliconFlow video submit failed (${createResponse.status}).`,
-          detail: { status: createResponse.status },
-        });
-      }
-
-      const created = (await createResponse.json()) as SiliconFlowVideoSubmitResponse;
-      const requestId = created.requestId?.trim();
+      const requestId = readNonEmptyString(asRecord(created)?.requestId);
       if (!requestId) {
         throw new ProviderContractError({
           kind: "server",
@@ -242,7 +214,9 @@ export function createSiliconFlowVideoCapability(
       const statusUrl = `${baseUrl}/video/status`;
       const completed = await pollUntil(
         async () => {
-          const statusResponse = await ctx.fetch(statusUrl, {
+          const status = await fetchProviderJson({
+            fetch: ctx.fetch,
+            url: statusUrl,
             method: "POST",
             headers: {
               Authorization: `Bearer ${apiKey}`,
@@ -250,30 +224,26 @@ export function createSiliconFlowVideoCapability(
             },
             body: JSON.stringify({ requestId }),
             signal: request.signal,
+            label: "SiliconFlow video status polling",
           });
-          if (!statusResponse.ok) {
-            const body = await statusResponse.text().catch(() => "");
-            const { kind, retryable } = classifyHttpStatus(statusResponse.status);
+          const statusRecord = asRecord(status);
+          if (!statusRecord) {
             throw new ProviderContractError({
-              kind,
-              retryable,
-              message:
-                body.trim() ||
-                `SiliconFlow video status polling failed (${statusResponse.status}).`,
-              detail: { status: statusResponse.status },
+              kind: "server",
+              retryable: false,
+              message: "SiliconFlow video status polling returned a non-object payload.",
             });
           }
-
-          const status = (await statusResponse.json()) as SiliconFlowVideoStatusResponse;
-          const state = status.status?.trim();
+          const state = readNonEmptyString(statusRecord.status);
           if (state === "Succeed") {
-            return status;
+            return statusRecord;
           }
           if (state === "Failed") {
             throw new ProviderContractError({
               kind: "server",
               retryable: false,
-              message: status.reason ?? "SiliconFlow video generation failed.",
+              message:
+                readNonEmptyString(statusRecord.reason) ?? "SiliconFlow video generation failed.",
             });
           }
           return undefined;
@@ -281,7 +251,9 @@ export function createSiliconFlowVideoCapability(
         { ...options.pollTiming, signal: request.signal },
       );
 
-      const videoUrl = completed.results?.videos?.[0]?.url?.trim();
+      const rawVideos = asRecord(completed.results)?.videos;
+      const firstVideo = Array.isArray(rawVideos) ? asRecord(rawVideos[0]) : undefined;
+      const videoUrl = readNonEmptyString(firstVideo?.url);
       if (!videoUrl) {
         throw new ProviderContractError({
           kind: "server",

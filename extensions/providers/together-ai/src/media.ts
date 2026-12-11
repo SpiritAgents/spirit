@@ -2,25 +2,18 @@ import { createTogetherAI } from "@ai-sdk/togetherai";
 import { generateImage } from "ai";
 
 import {
-  classifyHttpStatus,
   ProviderContractError,
   type ProviderGeneratedMediaItem,
   type ProviderImageGenerationCapability,
   type ProviderInstanceContext,
   type ProviderVideoGenerationCapability,
 } from "@spiritagent/provider";
-
-interface TogetherVideoCreateResponse {
-  id?: string;
-}
-
-interface TogetherVideoStatusResponse {
-  status?: string;
-  error?: { message?: string };
-  outputs?: {
-    video_url?: string;
-  };
-}
+import {
+  asRecord,
+  fetchProviderJson,
+  readNonEmptyString,
+  stripTrailingSlashes,
+} from "@spiritagent/provider/helpers";
 
 export interface VideoPollTiming {
   initialDelayMs?: number;
@@ -38,7 +31,7 @@ export function resolveTogetherVideoApiBase(baseUrl: string): string {
       message: "Together AI video generation requires a baseUrl.",
     });
   }
-  return trimmed.replace(/\/v1\/?$/iu, "/v2").replace(/\/+$/u, "");
+  return stripTrailingSlashes(trimmed.replace(/\/v1\/?$/iu, "/v2"));
 }
 
 const DEFAULT_INITIAL_DELAY_MS = 3_000;
@@ -173,7 +166,9 @@ export function createTogetherVideoCapability(
       const videoBaseUrl = resolveTogetherVideoApiBase(options.baseUrl);
       const createUrl = `${videoBaseUrl}/videos`;
 
-      const createResponse = await ctx.fetch(createUrl, {
+      const created = await fetchProviderJson({
+        fetch: ctx.fetch,
+        url: createUrl,
         method: "POST",
         headers: {
           Authorization: `Bearer ${apiKey}`,
@@ -189,22 +184,10 @@ export function createTogetherVideoCapability(
           ...(request.resolution ? { resolution: request.resolution } : {}),
         }),
         signal: request.signal,
+        label: "Together AI video task creation",
       });
 
-      if (!createResponse.ok) {
-        const body = await createResponse.text().catch(() => "");
-        const { kind, retryable } = classifyHttpStatus(createResponse.status);
-        throw new ProviderContractError({
-          kind,
-          retryable,
-          message:
-            body.trim() || `Together AI video task creation failed (${createResponse.status}).`,
-          detail: { status: createResponse.status },
-        });
-      }
-
-      const created = (await createResponse.json()) as TogetherVideoCreateResponse;
-      const taskId = created.id?.trim();
+      const taskId = readNonEmptyString(asRecord(created)?.id);
       if (!taskId) {
         throw new ProviderContractError({
           kind: "server",
@@ -216,36 +199,35 @@ export function createTogetherVideoCapability(
       const statusUrl = `${videoBaseUrl}/videos/${encodeURIComponent(taskId)}`;
       const completed = await pollUntil(
         async () => {
-          const statusResponse = await ctx.fetch(statusUrl, {
+          const status = await fetchProviderJson({
+            fetch: ctx.fetch,
+            url: statusUrl,
             headers: {
               Authorization: `Bearer ${apiKey}`,
             },
             signal: request.signal,
+            label: "Together AI video task polling",
           });
-          if (!statusResponse.ok) {
-            const body = await statusResponse.text().catch(() => "");
-            const { kind, retryable } = classifyHttpStatus(statusResponse.status);
+          const statusRecord = asRecord(status);
+          if (!statusRecord) {
             throw new ProviderContractError({
-              kind,
-              retryable,
-              message:
-                body.trim() || `Together AI video task polling failed (${statusResponse.status}).`,
-              detail: { status: statusResponse.status },
+              kind: "server",
+              retryable: false,
+              message: "Together AI video task polling returned a non-object payload.",
             });
           }
-
-          const status = (await statusResponse.json()) as TogetherVideoStatusResponse;
-          const state = status.status?.toLowerCase();
+          const rawState = readNonEmptyString(statusRecord.status);
+          const state = rawState?.toLowerCase();
           if (state === "completed") {
-            return status;
+            return statusRecord;
           }
           if (state === "failed") {
             throw new ProviderContractError({
               kind: "server",
               retryable: false,
               message:
-                status.error?.message ??
-                `Together AI video task ended with status: ${status.status}`,
+                readNonEmptyString(asRecord(statusRecord.error)?.message) ??
+                `Together AI video task ended with status: ${rawState}`,
             });
           }
           return undefined;
@@ -253,7 +235,7 @@ export function createTogetherVideoCapability(
         { ...options.pollTiming, signal: request.signal },
       );
 
-      const videoUrl = completed.outputs?.video_url?.trim();
+      const videoUrl = readNonEmptyString(asRecord(completed.outputs)?.video_url);
       if (!videoUrl) {
         throw new ProviderContractError({
           kind: "server",

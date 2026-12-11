@@ -1,8 +1,6 @@
 import { createGroq } from "@ai-sdk/groq";
 
 import {
-  classifyHttpStatus,
-  ProviderContractError,
   type EffortToken,
   type JsonObject,
   type ModelCapability,
@@ -11,6 +9,14 @@ import {
   type ProviderInstance,
   type ProviderInstanceContext,
 } from "@spiritagent/provider";
+import {
+  asRecord,
+  fetchProviderJson,
+  readBaseUrl,
+  readNonEmptyString,
+  readPositiveInteger,
+  requireCredential,
+} from "@spiritagent/provider/helpers";
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
 import { createChatCompletionsPreset } from "@spiritagent/provider/presets/chat-completions";
 
@@ -45,30 +51,9 @@ export interface GroqProviderConfig {
 }
 
 export function readGroqProviderConfig(config: JsonObject): GroqProviderConfig {
-  const rawBaseUrl = typeof config.baseUrl === "string" ? config.baseUrl.trim() : "";
   return {
-    baseUrl: (rawBaseUrl || DEFAULT_GROQ_BASE_URL).replace(/\/+$/u, ""),
+    baseUrl: readBaseUrl(config, DEFAULT_GROQ_BASE_URL),
   };
-}
-
-function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
-}
-
-function readOptionalString(value: unknown): string | undefined {
-  if (typeof value !== "string") {
-    return undefined;
-  }
-  const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : undefined;
-}
-
-function readPositiveInteger(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isFinite(value) && value > 0
-    ? Math.floor(value)
-    : undefined;
 }
 
 function isGroqNonChatModelId(id: string): boolean {
@@ -127,11 +112,11 @@ export function parseGroqCatalogPayload(payload: unknown): ModelProfile[] {
     if (!record) {
       continue;
     }
-    const objectType = readOptionalString(record.object)?.toLowerCase();
+    const objectType = readNonEmptyString(record.object)?.toLowerCase();
     if (objectType !== "model" || record.active !== true) {
       continue;
     }
-    const id = readOptionalString(record.id);
+    const id = readNonEmptyString(record.id);
     if (!id || isGroqNonChatModelId(id) || byId.has(id)) {
       continue;
     }
@@ -168,17 +153,7 @@ export function parseGroqCatalogPayload(payload: unknown): ModelProfile[] {
 function createGroqInstance(ctx: ProviderInstanceContext): ProviderInstance {
   const { baseUrl } = readGroqProviderConfig(ctx.config);
 
-  const requireApiKey = async (): Promise<string> => {
-    const key = (await ctx.credentials.get("apiKey"))?.trim();
-    if (!key) {
-      throw new ProviderContractError({
-        kind: "auth",
-        retryable: false,
-        message: "Groq API key is not configured.",
-      });
-    }
-    return key;
-  };
+  const requireApiKey = () => requireCredential(ctx, "apiKey", "Groq API key is not configured.");
 
   const preset = createChatCompletionsPreset(ctx, {
     name: "groq",
@@ -218,38 +193,13 @@ function createGroqInstance(ctx: ProviderInstanceContext): ProviderInstance {
 
   async function fetchModelsPayload(signal: AbortSignal): Promise<unknown> {
     const apiKey = await requireApiKey();
-    let response: Response;
-    try {
-      response = await ctx.fetch(`${baseUrl}/models`, {
-        method: "GET",
-        headers: {
-          Accept: "application/json",
-          Authorization: `Bearer ${apiKey}`,
-        },
-        signal,
-      });
-    } catch (error) {
-      throw new ProviderContractError(
-        {
-          kind: signal.aborted ? "aborted" : "network",
-          retryable: !signal.aborted,
-          message: `Failed to reach Groq models endpoint: ${error instanceof Error ? error.message : String(error)}`,
-        },
-        { cause: error },
-      );
-    }
-
-    if (!response.ok) {
-      const body = await response.text().catch(() => "");
-      const { kind, retryable } = classifyHttpStatus(response.status);
-      throw new ProviderContractError({
-        kind,
-        retryable,
-        message: body.trim() || `Groq models request failed with HTTP ${response.status}.`,
-        detail: { status: response.status },
-      });
-    }
-    return response.json();
+    return fetchProviderJson({
+      fetch: ctx.fetch,
+      url: `${baseUrl}/models`,
+      headers: { Authorization: `Bearer ${apiKey}` },
+      signal,
+      label: "Groq models request",
+    });
   }
 
   return {

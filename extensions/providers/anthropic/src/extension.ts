@@ -2,7 +2,6 @@ import { createAnthropic } from "@ai-sdk/anthropic";
 import type { ToolSet } from "ai";
 
 import {
-  classifyHttpStatus,
   ProviderContractError,
   type EffortToken,
   type JsonObject,
@@ -13,6 +12,15 @@ import {
   type ProviderInstance,
   type ProviderInstanceContext,
 } from "@spiritagent/provider";
+import {
+  asRecord,
+  fetchProviderJson,
+  readBaseUrl,
+  readBoolean,
+  readNonEmptyString,
+  readPositiveInteger,
+  requireCredential,
+} from "@spiritagent/provider/helpers";
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
 import { createMessagesPreset } from "@spiritagent/provider/presets/messages";
 
@@ -28,34 +36,14 @@ export interface AnthropicProviderConfig {
 }
 
 export function readAnthropicProviderConfig(config: JsonObject): AnthropicProviderConfig {
-  const rawBaseUrl = typeof config.baseUrl === "string" ? config.baseUrl.trim() : "";
-  const baseUrl = (rawBaseUrl || DEFAULT_ANTHROPIC_BASE_URL).replace(/\/+$/u, "");
-  const webSearchEnabled =
-    typeof config.webSearchEnabled === "boolean" ? config.webSearchEnabled : true;
-  return { baseUrl, webSearchEnabled };
-}
-
-function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
-}
-
-function readOptionalTrimmedString(value: unknown): string | undefined {
-  return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
-}
-
-function readPositiveInteger(record: Record<string, unknown>, key: string): number | undefined {
-  const value = record[key];
-  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
-    return undefined;
-  }
-  return Math.floor(value);
+  return {
+    baseUrl: readBaseUrl(config, DEFAULT_ANTHROPIC_BASE_URL),
+    webSearchEnabled: readBoolean(config.webSearchEnabled) ?? true,
+  };
 }
 
 function capabilitySupported(value: unknown): boolean | undefined {
-  const record = asRecord(value);
-  return typeof record?.supported === "boolean" ? record.supported : undefined;
+  return readBoolean(asRecord(value)?.supported);
 }
 
 function readAnthropicSupportedEfforts(capabilities: unknown): EffortToken[] | undefined {
@@ -100,7 +88,7 @@ export function parseAnthropicCatalogPayload(payload: unknown): ModelProfile[] {
   const profiles: ModelProfile[] = [];
   for (const item of raw) {
     const record = asRecord(item);
-    const id = readOptionalTrimmedString(record?.id);
+    const id = readNonEmptyString(record?.id);
     if (!id || seen.has(id) || !record) {
       continue;
     }
@@ -112,9 +100,9 @@ export function parseAnthropicCatalogPayload(payload: unknown): ModelProfile[] {
       capabilities.push("image");
     }
 
-    const displayName = readOptionalTrimmedString(record.display_name);
-    const contextLength = readPositiveInteger(record, "max_input_tokens");
-    const outputLimit = readPositiveInteger(record, "max_tokens");
+    const displayName = readNonEmptyString(record.display_name);
+    const contextLength = readPositiveInteger(record.max_input_tokens);
+    const outputLimit = readPositiveInteger(record.max_tokens);
     const apiEfforts = readAnthropicSupportedEfforts(record.capabilities);
     const apiThinking = readAnthropicThinkingProfile(record.capabilities);
 
@@ -158,17 +146,8 @@ export function parseAnthropicCatalogPayload(payload: unknown): ModelProfile[] {
 function createAnthropicInstance(ctx: ProviderInstanceContext): ProviderInstance {
   const parsed = readAnthropicProviderConfig(ctx.config);
 
-  const requireApiKey = async (): Promise<string> => {
-    const key = (await ctx.credentials.get("apiKey"))?.trim();
-    if (!key) {
-      throw new ProviderContractError({
-        kind: "auth",
-        retryable: false,
-        message: "Anthropic API key is not configured.",
-      });
-    }
-    return key;
-  };
+  const requireApiKey = () =>
+    requireCredential(ctx, "apiKey", "Anthropic API key is not configured.");
 
   const toolClient = createAnthropic({
     baseURL: parsed.baseUrl,
@@ -204,39 +183,16 @@ function createAnthropicInstance(ctx: ProviderInstanceContext): ProviderInstance
       url.searchParams.set("after_id", options.afterId);
     }
 
-    let response: Response;
-    try {
-      response = await ctx.fetch(url.toString(), {
-        method: "GET",
-        headers: {
-          Accept: "application/json",
-          "anthropic-version": ANTHROPIC_API_VERSION,
-          "x-api-key": apiKey,
-        },
-        signal,
-      });
-    } catch (error) {
-      throw new ProviderContractError(
-        {
-          kind: signal.aborted ? "aborted" : "network",
-          retryable: !signal.aborted,
-          message: `Failed to reach Anthropic models endpoint: ${error instanceof Error ? error.message : String(error)}`,
-        },
-        { cause: error },
-      );
-    }
-
-    if (!response.ok) {
-      const body = await response.text().catch(() => "");
-      const { kind, retryable } = classifyHttpStatus(response.status);
-      throw new ProviderContractError({
-        kind,
-        retryable,
-        message: body.trim() || `Anthropic models request failed with HTTP ${response.status}.`,
-        detail: { status: response.status },
-      });
-    }
-    return response.json();
+    return fetchProviderJson({
+      fetch: ctx.fetch,
+      url: url.toString(),
+      headers: {
+        "anthropic-version": ANTHROPIC_API_VERSION,
+        "x-api-key": apiKey,
+      },
+      signal,
+      label: "Anthropic models request",
+    });
   }
 
   return {
@@ -263,7 +219,7 @@ function createAnthropicInstance(ctx: ProviderInstanceContext): ProviderInstance
           if (page?.has_more !== true) {
             break;
           }
-          const cursor = readOptionalTrimmedString(page.last_id);
+          const cursor = readNonEmptyString(page.last_id);
           if (!cursor || seenCursors.has(cursor)) {
             throw new ProviderContractError({
               kind: "server",

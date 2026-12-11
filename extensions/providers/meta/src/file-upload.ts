@@ -1,12 +1,18 @@
 import { randomBytes } from "node:crypto";
 
 import {
-  classifyHttpStatus,
   ProviderContractError,
   type ProviderAssetRef,
   type ProviderAssetsAccessor,
   type ProviderMessage,
 } from "@spiritagent/provider";
+import {
+  asRecord,
+  fetchProviderJson,
+  readFiniteNumber,
+  readNonEmptyString,
+  stripTrailingSlashes,
+} from "@spiritagent/provider/helpers";
 
 export const META_RESPONSES_FILE_UPLOAD_MAX_BYTES = 1_073_741_824;
 const META_FILE_URL_PREFIX = "https://meta-file.spirit.invalid/";
@@ -65,7 +71,7 @@ export async function uploadMetaResponsesAsset(
   assetRef: ProviderAssetRef,
   options: MetaFileUploadOptions,
 ): Promise<string> {
-  const endpoint = `${options.baseUrl.replace(/\/+$/u, "")}/files`;
+  const endpoint = `${stripTrailingSlashes(options.baseUrl)}/files`;
   const purpose = "user_data";
   const cacheKey = `${endpoint}\0${purpose}\0${assetRef.id}`;
   const cached = options.cache?.get(cacheKey);
@@ -92,61 +98,23 @@ export async function uploadMetaResponsesAsset(
     purpose,
   });
 
-  let response: Response;
-  try {
-    response = await options.fetch(endpoint, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${options.apiKey.trim()}`,
-        "Content-Type": `multipart/form-data; boundary=${boundary}`,
-      },
-      body: Buffer.from(body),
-      signal: options.signal,
-    });
-  } catch (error) {
-    throw new ProviderContractError(
-      {
-        kind: options.signal.aborted ? "aborted" : "network",
-        retryable: !options.signal.aborted,
-        message: `Meta file upload failed: ${error instanceof Error ? error.message : String(error)}`,
-      },
-      { cause: error },
-    );
-  }
+  const payload = await fetchProviderJson<unknown>({
+    fetch: options.fetch,
+    url: endpoint,
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${options.apiKey.trim()}`,
+      "Content-Type": `multipart/form-data; boundary=${boundary}`,
+    },
+    body: Buffer.from(body),
+    signal: options.signal,
+    label: "Meta file upload",
+  });
 
-  if (!response.ok) {
-    const text = await response.text().catch(() => "");
-    const { kind, retryable } = classifyHttpStatus(response.status);
-    throw new ProviderContractError({
-      kind,
-      retryable,
-      message: text.trim() || `Meta file upload failed with HTTP ${response.status}.`,
-      detail: { status: response.status },
-    });
-  }
-
-  let payload: unknown;
-  try {
-    payload = await response.json();
-  } catch (error) {
-    throw new ProviderContractError(
-      {
-        kind: "server",
-        retryable: true,
-        message: "Meta file upload returned non-JSON response.",
-      },
-      { cause: error },
-    );
-  }
-
-  const rawId =
-    typeof payload === "object" && payload !== null ? (payload as { id?: unknown }).id : undefined;
+  const rawId = asRecord(payload)?.id;
   const fileId =
-    typeof rawId === "string" && rawId.trim().length > 0
-      ? rawId.trim()
-      : typeof rawId === "number" && Number.isFinite(rawId)
-        ? String(rawId)
-        : undefined;
+    readNonEmptyString(rawId) ??
+    (readFiniteNumber(rawId) !== undefined ? String(rawId) : undefined);
   if (!fileId) {
     throw new ProviderContractError({
       kind: "server",
@@ -207,10 +175,10 @@ function rewriteInputFileRefs(node: unknown): unknown {
   if (Array.isArray(node)) {
     return node.map(rewriteInputFileRefs);
   }
-  if (typeof node !== "object" || node === null) {
+  const record = asRecord(node);
+  if (!record) {
     return node;
   }
-  const record = node as Record<string, unknown>;
   if (
     record.type === "input_file" &&
     typeof record.file_url === "string" &&

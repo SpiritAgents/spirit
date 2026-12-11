@@ -8,6 +8,7 @@ import {
   type ProviderInstanceContext,
   type ProviderVideoGenerationCapability,
 } from "@spiritagent/provider";
+import { stripTrailingSlashes } from "@spiritagent/provider/helpers";
 
 const DEFAULT_VIDEO_DURATION_SECONDS = 5;
 
@@ -77,11 +78,11 @@ export function resolveGatewaySdkBaseUrl(baseUrl: string | undefined): string | 
   }
   try {
     const url = new URL(trimmed);
-    if (url.hostname === "ai-gateway.vercel.sh" && url.pathname.replace(/\/+$/u, "") === "/v1") {
+    if (url.hostname === "ai-gateway.vercel.sh" && stripTrailingSlashes(url.pathname) === "/v1") {
       return undefined;
     }
     url.pathname = "/v3/ai";
-    return url.toString().replace(/\/$/u, "");
+    return stripTrailingSlashes(url.toString());
   } catch {
     return undefined;
   }

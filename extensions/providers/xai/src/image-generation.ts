@@ -8,6 +8,7 @@ import {
   type ProviderImageGenerationCapability,
   type ProviderInstanceContext,
 } from "@spiritagent/provider";
+import { asRecord, readNonEmptyString } from "@spiritagent/provider/helpers";
 
 const XAI_SUPPORTED_ASPECT_RATIOS: ReadonlyArray<{ token: string; ratio: number }> = [
   { token: "1:1", ratio: 1 },
@@ -84,15 +85,8 @@ export function resolveXaiImageAspectRatio(input: {
 }
 
 function readImageRevisedPrompt(providerMetadata: unknown): string | undefined {
-  if (typeof providerMetadata !== "object" || providerMetadata === null) {
-    return undefined;
-  }
-  const xaiMeta = (providerMetadata as Record<string, unknown>).xai;
-  if (typeof xaiMeta !== "object" || xaiMeta === null) {
-    return undefined;
-  }
-  const revised = (xaiMeta as { revisedPrompt?: unknown }).revisedPrompt;
-  return typeof revised === "string" && revised.trim().length > 0 ? revised.trim() : undefined;
+  const xaiMeta = asRecord(asRecord(providerMetadata)?.xai);
+  return readNonEmptyString(xaiMeta?.revisedPrompt);
 }
 
 function fallbackMediaTypeForOutputFormat(outputFormat: string | undefined): string {

@@ -1,15 +1,19 @@
 import { createXai } from "@ai-sdk/xai";
-import type { LanguageModel, ToolSet } from "ai";
+import type { ToolSet } from "ai";
 
-import {
-  classifyHttpStatus,
-  ProviderContractError,
-  type JsonObject,
-  type ProviderImplementation,
-  type ProviderInstance,
-  type ProviderInstanceContext,
-  type ProviderTurnPurpose,
+import type {
+  JsonObject,
+  ProviderImplementation,
+  ProviderInstance,
+  ProviderInstanceContext,
+  ProviderTurnPurpose,
 } from "@spiritagent/provider";
+import {
+  fetchProviderJson,
+  readBaseUrl,
+  readBoolean,
+  requireCredential,
+} from "@spiritagent/provider/helpers";
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
 import { createResponsesPreset } from "@spiritagent/provider/presets/responses";
 
@@ -33,10 +37,8 @@ export interface XaiProviderConfig {
 }
 
 export function readXaiProviderConfig(config: JsonObject): XaiProviderConfig {
-  const rawBaseUrl = typeof config.baseUrl === "string" ? config.baseUrl.trim() : "";
-  const baseUrl = (rawBaseUrl || DEFAULT_XAI_BASE_URL).replace(/\/+$/u, "");
-  const webSearchEnabled =
-    typeof config.webSearchEnabled === "boolean" ? config.webSearchEnabled : true;
+  const baseUrl = readBaseUrl(config, DEFAULT_XAI_BASE_URL);
+  const webSearchEnabled = readBoolean(config.webSearchEnabled) ?? true;
   return { baseUrl, webSearchEnabled };
 }
 
@@ -63,17 +65,8 @@ export function xaiResponsesLocalToolsUnsupportedMessage(): string {
 function createXaiInstance(ctx: ProviderInstanceContext): ProviderInstance {
   const parsed = readXaiProviderConfig(ctx.config);
 
-  const requireApiKey = async (): Promise<string> => {
-    const key = (await ctx.credentials.get("apiKey"))?.trim();
-    if (!key) {
-      throw new ProviderContractError({
-        kind: "auth",
-        retryable: false,
-        message: "SpaceXSI API key is not configured.",
-      });
-    }
-    return key;
-  };
+  const requireApiKey = (): Promise<string> =>
+    requireCredential(ctx, "apiKey", "SpaceXSI API key is not configured.");
 
   const toolClient = createXai({
     baseURL: parsed.baseUrl,
@@ -92,7 +85,7 @@ function createXaiInstance(ctx: ProviderInstanceContext): ProviderInstance {
         ...(apiKey !== undefined ? { apiKey } : {}),
         fetch,
       });
-      return client.responses(modelName) as unknown as LanguageModel;
+      return client.responses(modelName);
     },
     buildProviderOptions: (request) => {
       const xaiOpts: Record<string, unknown> = {
@@ -146,38 +139,15 @@ function createXaiInstance(ctx: ProviderInstanceContext): ProviderInstance {
 
   async function fetchModelsPayload(signal: AbortSignal): Promise<unknown> {
     const apiKey = await requireApiKey();
-    let response: Response;
-    try {
-      response = await ctx.fetch(`${parsed.baseUrl}/models`, {
-        method: "GET",
-        headers: {
-          Accept: "application/json",
-          Authorization: `Bearer ${apiKey}`,
-        },
-        signal,
-      });
-    } catch (error) {
-      throw new ProviderContractError(
-        {
-          kind: signal.aborted ? "aborted" : "network",
-          retryable: !signal.aborted,
-          message: `Failed to reach SpaceXSI models endpoint: ${error instanceof Error ? error.message : String(error)}`,
-        },
-        { cause: error },
-      );
-    }
-
-    if (!response.ok) {
-      const body = await response.text().catch(() => "");
-      const { kind, retryable } = classifyHttpStatus(response.status);
-      throw new ProviderContractError({
-        kind,
-        retryable,
-        message: body.trim() || `SpaceXSI models request failed with HTTP ${response.status}.`,
-        detail: { status: response.status },
-      });
-    }
-    return response.json();
+    return fetchProviderJson({
+      fetch: ctx.fetch,
+      url: `${parsed.baseUrl}/models`,
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+      },
+      signal,
+      label: "SpaceXSI models request",
+    });
   }
 
   return {

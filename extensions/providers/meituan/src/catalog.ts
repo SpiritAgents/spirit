@@ -1,57 +1,21 @@
+import type { ModelCapability, ModelProfile } from "@spiritagent/provider";
 import {
-  classifyHttpStatus,
-  ProviderContractError,
-  type ModelCapability,
-  type ModelProfile,
-} from "@spiritagent/provider";
+  asRecord,
+  fetchProviderJson,
+  readFiniteNumber,
+  readNonEmptyString,
+  readPositiveInteger,
+  readStringArray,
+  stripTrailingSlashes,
+} from "@spiritagent/provider/helpers";
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function readOptionalTrimmedString(value: unknown): string | undefined {
-  return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
-}
-
-function readPositiveInteger(record: Record<string, unknown>, key: string): number | undefined {
-  const value = record[key];
-  if (typeof value === "number" && Number.isFinite(value) && value > 0) {
-    return Math.floor(value);
-  }
-  return undefined;
-}
-
-function readMeituanModalities(value: unknown): string[] {
-  if (!Array.isArray(value)) {
-    return [];
-  }
-  return value
-    .filter((item): item is string => typeof item === "string")
-    .map((item) => item.trim().toLowerCase())
-    .filter((item) => item.length > 0);
-}
-
-function readMeituanSupportedParameters(record: Record<string, unknown>): string[] {
-  const raw = record.supported_parameters;
-  if (!Array.isArray(raw)) {
-    return [];
-  }
-  return raw
-    .filter((item): item is string => typeof item === "string")
-    .map((item) => item.trim())
-    .filter((item) => item.length > 0);
-}
-
 function readPricingField(record: Record<string, unknown>, key: string): string | undefined {
-  const value = record[key];
-  if (typeof value === "number" && Number.isFinite(value)) {
-    return String(value);
+  const numeric = readFiniteNumber(record[key]);
+  if (numeric !== undefined) {
+    return String(numeric);
   }
-  if (typeof value === "string" && value.trim().length > 0) {
-    return value.trim();
-  }
-  return undefined;
+  return readNonEmptyString(record[key]);
 }
 
 /** LongCat pricing fields are USD/M tokens; convert to per-token USD strings for uniform display. */
@@ -67,7 +31,7 @@ function convertPerMillionUsdToPerToken(value: string | undefined): string | und
 }
 
 function readMeituanPricing(record: Record<string, unknown>): Record<string, string> | undefined {
-  const pricing = isRecord(record.pricing) ? record.pricing : undefined;
+  const pricing = asRecord(record.pricing);
   if (!pricing) {
     return undefined;
   }
@@ -84,16 +48,15 @@ function readMeituanPricing(record: Record<string, unknown>): Record<string, str
 }
 
 export function parseMeituanModelIdsPayload(payload: unknown): string[] {
-  if (!isRecord(payload) || !Array.isArray(payload.data)) {
+  const data = asRecord(payload)?.data;
+  if (!Array.isArray(data)) {
     return [];
   }
   const seen = new Set<string>();
   const ids: string[] = [];
-  for (const item of payload.data) {
-    if (!isRecord(item)) {
-      continue;
-    }
-    const id = readOptionalTrimmedString(item.id);
+  for (const item of data) {
+    const record = asRecord(item);
+    const id = readNonEmptyString(record?.id);
     if (!id || seen.has(id)) {
       continue;
     }
@@ -105,20 +68,23 @@ export function parseMeituanModelIdsPayload(payload: unknown): string[] {
 
 /** Parses a Meituan LongCat `GET /models/{id}` detail payload and enriches with model knowledge. */
 export function parseMeituanModelDetailPayload(body: unknown): ModelProfile | undefined {
-  if (!isRecord(body)) {
+  const record = asRecord(body);
+  if (!record) {
     return undefined;
   }
-  const id = readOptionalTrimmedString(body.id);
+  const id = readNonEmptyString(record.id);
   if (!id) {
     return undefined;
   }
 
-  const displayName = readOptionalTrimmedString(body.name);
-  const contextLength = readPositiveInteger(body, "context_length");
+  const displayName = readNonEmptyString(record.name);
+  const contextLength = readPositiveInteger(record.context_length);
 
-  const architecture = isRecord(body.architecture) ? body.architecture : undefined;
-  const inputModalities = readMeituanModalities(architecture?.input_modalities);
-  const outputModalities = readMeituanModalities(architecture?.output_modalities);
+  const architecture = asRecord(record.architecture);
+  const inputModalities =
+    readStringArray(architecture?.input_modalities, { lowercase: true }) ?? [];
+  const outputModalities =
+    readStringArray(architecture?.output_modalities, { lowercase: true }) ?? [];
 
   const capabilities: ModelCapability[] = [];
   const isImageGenOnly = outputModalities.includes("image") && !outputModalities.includes("text");
@@ -134,9 +100,9 @@ export function parseMeituanModelDetailPayload(body: unknown): ModelProfile | un
     }
   }
 
-  const supportedParameters = readMeituanSupportedParameters(body);
+  const supportedParameters = readStringArray(record.supported_parameters) ?? [];
   const supportsThinkingSwitch = supportedParameters.includes("thinking");
-  const pricing = readMeituanPricing(body);
+  const pricing = readMeituanPricing(record);
 
   const known = describeModelFromKnowledge(id, capabilities);
   const mergedCapabilities = known
@@ -160,38 +126,15 @@ export async function fetchMeituanJson(options: {
   fetch: typeof globalThis.fetch;
   signal: AbortSignal;
 }): Promise<unknown> {
-  let response: Response;
-  try {
-    response = await options.fetch(options.url, {
-      method: "GET",
-      headers: {
-        Accept: "application/json",
-        Authorization: `Bearer ${options.apiKey}`,
-      },
-      signal: options.signal,
-    });
-  } catch (error) {
-    throw new ProviderContractError(
-      {
-        kind: options.signal.aborted ? "aborted" : "network",
-        retryable: !options.signal.aborted,
-        message: `Failed to reach Meituan models endpoint: ${error instanceof Error ? error.message : String(error)}`,
-      },
-      { cause: error },
-    );
-  }
-
-  if (!response.ok) {
-    const body = await response.text().catch(() => "");
-    const { kind, retryable } = classifyHttpStatus(response.status);
-    throw new ProviderContractError({
-      kind,
-      retryable,
-      message: body.trim() || `Meituan models request failed with HTTP ${response.status}.`,
-      detail: { status: response.status },
-    });
-  }
-  return response.json();
+  return fetchProviderJson({
+    fetch: options.fetch,
+    url: options.url,
+    headers: {
+      Authorization: `Bearer ${options.apiKey}`,
+    },
+    signal: options.signal,
+    label: "Meituan models request",
+  });
 }
 
 export async function listMeituanCatalog(options: {
@@ -200,7 +143,7 @@ export async function listMeituanCatalog(options: {
   fetch: typeof globalThis.fetch;
   signal: AbortSignal;
 }): Promise<ModelProfile[]> {
-  const base = options.listingBaseUrl.replace(/\/+$/u, "");
+  const base = stripTrailingSlashes(options.listingBaseUrl);
   const listJson = await fetchMeituanJson({
     url: `${base}/models`,
     apiKey: options.apiKey,

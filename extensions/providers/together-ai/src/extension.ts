@@ -1,16 +1,21 @@
 import { createTogetherAI } from "@ai-sdk/togetherai";
-import type { LanguageModel } from "ai";
 
-import {
-  classifyHttpStatus,
-  ProviderContractError,
-  type JsonObject,
-  type ModelCapability,
-  type ModelProfile,
-  type ProviderImplementation,
-  type ProviderInstance,
-  type ProviderInstanceContext,
+import type {
+  JsonObject,
+  ModelCapability,
+  ModelProfile,
+  ProviderImplementation,
+  ProviderInstance,
+  ProviderInstanceContext,
 } from "@spiritagent/provider";
+import {
+  asRecord,
+  fetchProviderJson,
+  readBaseUrl,
+  readNonEmptyString,
+  readPositiveInteger,
+  requireCredential,
+} from "@spiritagent/provider/helpers";
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
 import { createChatCompletionsPreset } from "@spiritagent/provider/presets/chat-completions";
 
@@ -30,19 +35,7 @@ export interface TogetherProviderConfig {
 }
 
 export function readTogetherProviderConfig(config: JsonObject): TogetherProviderConfig {
-  const rawBaseUrl = typeof config.baseUrl === "string" ? config.baseUrl.trim() : "";
-  const baseUrl = (rawBaseUrl || DEFAULT_TOGETHER_BASE_URL).replace(/\/+$/u, "");
-  return { baseUrl };
-}
-
-function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
-}
-
-function readOptionalTrimmedString(value: unknown): string | undefined {
-  return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
+  return { baseUrl: readBaseUrl(config, DEFAULT_TOGETHER_BASE_URL) };
 }
 
 function readPositiveNumber(value: unknown): number | undefined {
@@ -75,7 +68,7 @@ function readTogetherPricing(record: Record<string, unknown>): Record<string, un
   ] as const) {
     const sub = asRecord(pricing[key]);
     const price = readPositiveNumber(sub?.example_price);
-    const description = readOptionalTrimmedString(sub?.example_description);
+    const description = readNonEmptyString(sub?.example_description);
     if (price !== undefined && description) {
       out[field] = { priceUsd: String(price), description };
     }
@@ -86,8 +79,8 @@ function readTogetherPricing(record: Record<string, unknown>): Record<string, un
 export function parseTogetherCatalogPayload(payload: unknown): ModelProfile[] {
   const raw = Array.isArray(payload)
     ? payload
-    : asRecord(payload) && Array.isArray((payload as { data?: unknown }).data)
-      ? (payload as { data: unknown[] }).data
+    : Array.isArray(asRecord(payload)?.data)
+      ? (asRecord(payload)?.data as unknown[])
       : [];
 
   const seen = new Set<string>();
@@ -96,10 +89,10 @@ export function parseTogetherCatalogPayload(payload: unknown): ModelProfile[] {
     const record = asRecord(item);
     if (!record) continue;
 
-    const type = readOptionalTrimmedString(record.type)?.toLowerCase();
+    const type = readNonEmptyString(record.type)?.toLowerCase();
     if (!type || !TOGETHER_LISTED_TYPES.has(type)) continue;
 
-    const id = readOptionalTrimmedString(record.id);
+    const id = readNonEmptyString(record.id);
     if (!id || seen.has(id)) continue;
     seen.add(id);
 
@@ -110,12 +103,8 @@ export function parseTogetherCatalogPayload(payload: unknown): ModelProfile[] {
           ? ["videoGeneration"]
           : ["languageModel", "image"];
 
-    const displayName = readOptionalTrimmedString(record.display_name);
-    const rawCtx = record.context_length;
-    const contextLength =
-      typeof rawCtx === "number" && Number.isFinite(rawCtx) && rawCtx > 0
-        ? Math.floor(rawCtx)
-        : undefined;
+    const displayName = readNonEmptyString(record.display_name);
+    const contextLength = readPositiveInteger(record.context_length);
     const pricing = readTogetherPricing(record);
 
     const isMediaOnly = type === "image" || type === "video";
@@ -142,17 +131,8 @@ export function createTogetherInstance(
 ): ProviderInstance {
   const parsed = readTogetherProviderConfig(ctx.config);
 
-  const requireApiKey = async (): Promise<string> => {
-    const key = (await ctx.credentials.get("apiKey"))?.trim();
-    if (!key) {
-      throw new ProviderContractError({
-        kind: "auth",
-        retryable: false,
-        message: "Together AI API key is not configured.",
-      });
-    }
-    return key;
-  };
+  const requireApiKey = (): Promise<string> =>
+    requireCredential(ctx, "apiKey", "Together AI API key is not configured.");
 
   const preset = createChatCompletionsPreset(ctx, {
     name: "togetherai",
@@ -164,7 +144,7 @@ export function createTogetherInstance(
         ...(apiKey !== undefined ? { apiKey } : {}),
         fetch,
       });
-      return client(modelName) as unknown as LanguageModel;
+      return client(modelName);
     },
   });
 
@@ -181,38 +161,15 @@ export function createTogetherInstance(
 
   async function fetchModelsPayload(signal: AbortSignal): Promise<unknown> {
     const apiKey = await requireApiKey();
-    let response: Response;
-    try {
-      response = await ctx.fetch(`${parsed.baseUrl}/models`, {
-        method: "GET",
-        headers: {
-          Accept: "application/json",
-          Authorization: `Bearer ${apiKey}`,
-        },
-        signal,
-      });
-    } catch (error) {
-      throw new ProviderContractError(
-        {
-          kind: signal.aborted ? "aborted" : "network",
-          retryable: !signal.aborted,
-          message: `Failed to reach Together AI models endpoint: ${error instanceof Error ? error.message : String(error)}`,
-        },
-        { cause: error },
-      );
-    }
-
-    if (!response.ok) {
-      const body = await response.text().catch(() => "");
-      const { kind, retryable } = classifyHttpStatus(response.status);
-      throw new ProviderContractError({
-        kind,
-        retryable,
-        message: body.trim() || `Together AI models request failed with HTTP ${response.status}.`,
-        detail: { status: response.status },
-      });
-    }
-    return response.json();
+    return fetchProviderJson({
+      fetch: ctx.fetch,
+      url: `${parsed.baseUrl}/models`,
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+      },
+      signal,
+      label: "Together AI models request",
+    });
   }
 
   return {

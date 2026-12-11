@@ -3,10 +3,11 @@ import { createServer, type RequestListener } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, it } from "vitest";
 
-import type {
-  ProviderAssetRef,
-  ProviderInstanceContext,
-  ProviderStreamEvent,
+import {
+  ProviderContractError,
+  type ProviderAssetRef,
+  type ProviderInstanceContext,
+  type ProviderStreamEvent,
 } from "@spiritagent/provider";
 
 import { createTogetherInstance } from "./extension.js";
@@ -229,5 +230,50 @@ describe("together-ai provider extension", () => {
     assert.equal(videoCreateBody?.seconds, "5");
     assert.equal(videoCreateBody?.ratio, "16:9");
     assert.equal(savedAssets.length, 2);
+  });
+
+  it("throws ProviderContractError on null video create or poll payloads", async () => {
+    let createPayload: unknown = null;
+    const { baseUrl } = await startServer((req, res) => {
+      res.writeHead(200, { "content-type": "application/json" });
+      if (req.url === "/v2/videos" && req.method === "POST") {
+        res.end(JSON.stringify(createPayload));
+        return;
+      }
+      if (req.url === "/v2/videos/tg_null" && req.method === "GET") {
+        res.end("null");
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+
+    const instance = createTogetherInstance(createTestContext({ baseUrl }), {
+      videoPollTiming: { initialDelayMs: 5, maxDelayMs: 10, timeoutMs: 2000 },
+    });
+
+    await assert.rejects(
+      () =>
+        instance.videoGeneration!.generate({
+          model: "google/veo-3",
+          prompt: "stars",
+          signal: new AbortController().signal,
+        }),
+      (err: unknown) => err instanceof ProviderContractError && err.kind === "server",
+    );
+
+    createPayload = { id: "tg_null" };
+    await assert.rejects(
+      () =>
+        instance.videoGeneration!.generate({
+          model: "google/veo-3",
+          prompt: "stars",
+          signal: new AbortController().signal,
+        }),
+      (err: unknown) =>
+        err instanceof ProviderContractError &&
+        err.kind === "server" &&
+        /non-object payload/u.test(err.message),
+    );
   });
 });
