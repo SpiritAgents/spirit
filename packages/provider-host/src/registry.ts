@@ -347,6 +347,8 @@ export class ProviderHostRegistry {
     string,
     Promise<ProviderModelArchiveRecord | undefined>
   >();
+  private readonly pendingCredentialUpdates = new Map<string, Promise<void>>();
+  private readonly pendingArchiveWrites = new Map<string, Promise<void>>();
   private readonly activationFailures = new Map<string, RecordedActivationFailure>();
 
   constructor(options: ProviderHostRegistryOptions) {
@@ -737,15 +739,84 @@ export class ProviderHostRegistry {
       },
       update: async (slot, updater) => {
         assertSlot(slot);
-        return updateProviderCredentialSlotLocked(
-          this.spiritDataDir,
-          entry.id,
-          slot,
-          updater,
-          this.keyringStoreOverride !== undefined ? { store: this.keyringStoreOverride } : {},
-        );
+        const lockKey = `${entry.id}\0${slot}`;
+        const previous = this.pendingCredentialUpdates.get(lockKey) ?? Promise.resolve();
+        let release!: () => void;
+        const currentTask = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        const chained = previous.then(() => currentTask);
+        this.pendingCredentialUpdates.set(lockKey, chained);
+        await previous;
+        try {
+          let hadSlotBefore = false;
+          let previousFingerprint: string | undefined;
+          const updated = await updateProviderCredentialSlotLocked(
+            this.spiritDataDir,
+            entry.id,
+            slot,
+            async (current) => {
+              hadSlotBefore = current !== undefined && current.trim().length > 0;
+              previousFingerprint = this.computeInstanceCredentialFingerprint(entry, contribution);
+              return updater(current);
+            },
+            this.keyringStoreOverride !== undefined ? { store: this.keyringStoreOverride } : {},
+          );
+          if (
+            hadSlotBefore &&
+            updated !== undefined &&
+            updated.trim().length > 0 &&
+            previousFingerprint !== undefined
+          ) {
+            await this.withArchiveWriteLock(entry.id, async () => {
+              const nextFingerprint = this.computeInstanceCredentialFingerprint(
+                entry,
+                contribution,
+              );
+              if (nextFingerprint !== previousFingerprint) {
+                const existing = await this.archive.read(entry.id, previousFingerprint);
+                if (existing) {
+                  await this.archive.write({
+                    instanceId: existing.instanceId,
+                    extensionId: existing.extensionId,
+                    provider: existing.provider,
+                    fetchedAtUnixMs: existing.fetchedAtUnixMs,
+                    credentialFingerprint: nextFingerprint,
+                    ttlMs: existing.ttlMs,
+                    models: existing.models,
+                  });
+                }
+              }
+            });
+          }
+          return updated;
+        } finally {
+          release();
+          if (this.pendingCredentialUpdates.get(lockKey) === chained) {
+            this.pendingCredentialUpdates.delete(lockKey);
+          }
+        }
       },
     };
+  }
+
+  private async withArchiveWriteLock<T>(instanceId: string, fn: () => Promise<T>): Promise<T> {
+    const previous = this.pendingArchiveWrites.get(instanceId) ?? Promise.resolve();
+    let release!: () => void;
+    const current = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const chained = previous.then(() => current);
+    this.pendingArchiveWrites.set(instanceId, chained);
+    await previous;
+    try {
+      return await fn();
+    } finally {
+      release();
+      if (this.pendingArchiveWrites.get(instanceId) === chained) {
+        this.pendingArchiveWrites.delete(instanceId);
+      }
+    }
   }
 
   /** Computes the credential fingerprint for an instance across its declared slots (0 activation). */
@@ -983,14 +1054,17 @@ export class ProviderHostRegistry {
         }
         const signal = combineSignals(handle.signal, options.signal);
         const models = await handle.instance.catalog.list(signal);
-        return await this.archive.write({
-          instanceId: entry.id,
-          extensionId: entry.extensionId,
-          provider: entry.provider,
-          fetchedAtUnixMs: this.now(),
-          credentialFingerprint: fingerprint,
-          ttlMs: parseCatalogTtlMs(contribution.catalogTtl),
-          models,
+        return await this.withArchiveWriteLock(entry.id, async () => {
+          const latestFingerprint = this.computeInstanceCredentialFingerprint(entry, contribution);
+          return await this.archive.write({
+            instanceId: entry.id,
+            extensionId: entry.extensionId,
+            provider: entry.provider,
+            fetchedAtUnixMs: this.now(),
+            credentialFingerprint: latestFingerprint,
+            ttlMs: parseCatalogTtlMs(contribution.catalogTtl),
+            models,
+          });
         });
       })();
       this.pendingCatalogRefreshes.set(instanceId, created);
