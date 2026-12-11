@@ -25,14 +25,8 @@ import { Popover as PopoverPrimitive, Slot, Tooltip as TooltipPrimitive } from "
 import { DESKTOP_OVERLAY_EDGE, DESKTOP_OVERLAY_SHADOW_LG } from "./chrome.js";
 import { cn } from "./cn.js";
 import {
-  bumpTooltipContentHostRevision,
-  getTooltipContentHostRevision,
-  isTooltipAnchorSlot,
-  isTooltipItemHighlighted,
-  isTooltipKeyboardInput,
-  isTooltipPointerHighlightSlot,
-  subscribeTooltipContentHostRevision,
-  subscribeTooltipItemInteraction,
+  createTooltipInteractionStore,
+  type TooltipInteractionStore,
 } from "./hooks/tooltip-item-interaction-store.js";
 import { isEventTargetWithinTooltipCompanionOverlays } from "./hooks/tooltip-switch-registry.js";
 import { useGlobalTooltipSwitch } from "./hooks/use-global-tooltip-switch.js";
@@ -119,6 +113,7 @@ type TooltipRegistrationContextValue<TItem = TooltipSwitchItem> = {
   onOpenChange?: (open: boolean) => void;
 };
 
+const TooltipInteractionStoreContext = createContext<TooltipInteractionStore | null>(null);
 const TooltipGlobalContext = createContext<TooltipGlobalContextValue | null>(null);
 const TooltipStableActionsContext = createContext<TooltipStableActionsValue | null>(null);
 const TooltipStableRegistrationContext = createContext<TooltipStableRegistrationValue | null>(null);
@@ -130,12 +125,31 @@ const TooltipItemMenuHighlightContext = createContext<{
   pointer: boolean;
 } | null>(null);
 
+const NOOP_SUBSCRIBE = () => () => {};
+
+function useOptionalTooltipInteractionStore(): TooltipInteractionStore | null {
+  return useContext(TooltipInteractionStoreContext);
+}
+
+function useTooltipInteractionStore(): TooltipInteractionStore {
+  const value = useContext(TooltipInteractionStoreContext);
+  if (!value) {
+    throw new Error("Tooltip components must be used within TooltipProvider");
+  }
+  return value;
+}
+
 export function useOptionalTooltipItemMenuHighlight() {
   return useContext(TooltipItemMenuHighlightContext);
 }
 
 export function useTooltipKeyboardInput(): boolean {
-  return useSyncExternalStore(subscribeTooltipItemInteraction, isTooltipKeyboardInput, () => false);
+  const store = useOptionalTooltipInteractionStore();
+  return useSyncExternalStore(
+    store ? store.subscribe : NOOP_SUBSCRIBE,
+    () => (store ? store.isKeyboardInput() : false),
+    () => false,
+  );
 }
 
 function useTooltipGlobalContext(): TooltipGlobalContextValue {
@@ -171,9 +185,10 @@ function useTooltipStableRegistration(): TooltipStableRegistrationValue {
 }
 
 export function useTooltipItemHighlighted(registrationId: string, itemId: string): boolean {
+  const store = useOptionalTooltipInteractionStore();
   return useSyncExternalStore(
-    subscribeTooltipItemInteraction,
-    () => isTooltipItemHighlighted(registrationId, itemId),
+    store ? store.subscribe : NOOP_SUBSCRIBE,
+    () => (store ? store.isItemHighlighted(registrationId, itemId) : false),
     () => false,
   );
 }
@@ -292,11 +307,12 @@ function tooltipContentId(registrationId: string): string {
 
 function GlobalTooltipContentHost() {
   const global = useTooltipGlobalContext();
+  const store = useTooltipInteractionStore();
   const portalContainer = useUiPortalContainer();
   useSyncExternalStore(
-    subscribeTooltipContentHostRevision,
-    getTooltipContentHostRevision,
-    getTooltipContentHostRevision,
+    store.subscribeContentHostRevision,
+    store.getContentHostRevision,
+    store.getContentHostRevision,
   );
   const [lastRegistrationId, setLastRegistrationId] = useState<string | null>(null);
 
@@ -360,6 +376,7 @@ function GlobalTooltipContentHost() {
           {
             "--radix-tooltip-content-transform-origin":
               "var(--radix-popover-content-transform-origin)",
+            ...(isNonHoverableContent || !global.open ? { pointerEvents: "none" as const } : {}),
           } as CSSProperties
         }
         onOpenAutoFocus={(event) => event.preventDefault()}
@@ -371,11 +388,10 @@ function GlobalTooltipContentHost() {
           }
         }}
         onEscapeKeyDown={(event) => {
-          if (!global.open) {
-            return;
-          }
           contentRegistration.onEscapeKeyDown?.(event);
-          global.dismissActiveItem();
+          if (global.open) {
+            global.dismissActiveItem();
+          }
         }}
         {...(contentRegistration.onAnimationEnd === undefined
           ? {}
@@ -400,7 +416,11 @@ export function TooltipProvider({
   getPortalContainer?: UiPortalContainerGetter;
 }) {
   const inheritedToLocalPoint = useUiPortalLocalPoint();
-  const globalSwitch = useGlobalTooltipSwitch({ defaultOpenDelayMs: delayDuration });
+  const [interactionStore] = useState(createTooltipInteractionStore);
+  const globalSwitch = useGlobalTooltipSwitch({
+    defaultOpenDelayMs: delayDuration,
+    interactionStore,
+  });
   const contentRegistryRef = useRef(new Map<string, TooltipContentRegistration>());
   const lingerContentRegistryRef = useRef(new Map<string, TooltipContentRegistration>());
   const contentActiveItemRef = useRef(globalSwitch.contentActiveItem);
@@ -520,25 +540,27 @@ export function TooltipProvider({
       disableHoverableContent={disableHoverableContent}
       {...props}
     >
-      <TooltipGlobalContext.Provider value={globalContextValue}>
-        <TooltipStableActionsContext.Provider value={stableActionsValue}>
-          <TooltipStableRegistrationContext.Provider value={stableRegistrationValue}>
-            <PopoverPrimitive.Root
-              data-slot="tooltip-root-global"
-              open={effectiveOpen}
-              onOpenChange={(nextOpen) => {
-                if (!nextOpen) {
-                  globalSwitch.dismissActiveItem();
-                }
-              }}
-            >
-              {children}
-              <PopoverPrimitive.Anchor virtualRef={globalSwitch.anchorRef} />
-              <GlobalTooltipContentHost />
-            </PopoverPrimitive.Root>
-          </TooltipStableRegistrationContext.Provider>
-        </TooltipStableActionsContext.Provider>
-      </TooltipGlobalContext.Provider>
+      <TooltipInteractionStoreContext.Provider value={interactionStore}>
+        <TooltipGlobalContext.Provider value={globalContextValue}>
+          <TooltipStableActionsContext.Provider value={stableActionsValue}>
+            <TooltipStableRegistrationContext.Provider value={stableRegistrationValue}>
+              <PopoverPrimitive.Root
+                data-slot="tooltip-root-global"
+                open={effectiveOpen}
+                onOpenChange={(nextOpen) => {
+                  if (!nextOpen) {
+                    globalSwitch.dismissActiveItem();
+                  }
+                }}
+              >
+                {children}
+                <PopoverPrimitive.Anchor virtualRef={globalSwitch.anchorRef} />
+                <GlobalTooltipContentHost />
+              </PopoverPrimitive.Root>
+            </TooltipStableRegistrationContext.Provider>
+          </TooltipStableActionsContext.Provider>
+        </TooltipGlobalContext.Provider>
+      </TooltipInteractionStoreContext.Provider>
     </TooltipPrimitive.Provider>
   );
 
@@ -689,6 +711,7 @@ function useTooltipElementRegistration<TItem>(
   item: TItem | null,
   registration: TooltipRegistrationContextValue<TItem> | null,
   actions: TooltipStableActionsValue | null,
+  store: TooltipInteractionStore | null,
 ) {
   const itemRef = useRef(item);
   useLayoutEffect(() => {
@@ -713,10 +736,10 @@ function useTooltipElementRegistration<TItem>(
     [actions, itemId, openDelayMs, registrationId],
   );
   const isAnchor = useSyncExternalStore(
-    subscribeTooltipItemInteraction,
+    store ? store.subscribe : NOOP_SUBSCRIBE,
     () =>
-      registrationId !== undefined && itemId !== null
-        ? isTooltipAnchorSlot(registrationId, itemId)
+      store && registrationId !== undefined && itemId !== null
+        ? store.isAnchorSlot(registrationId, itemId)
         : false,
     () => false,
   );
@@ -726,24 +749,26 @@ function useTooltipElementRegistration<TItem>(
 function TooltipItem<TItem>({ item, children, className }: TooltipItemProps<TItem>) {
   const actions = useOptionalTooltipStableActions();
   const registration = useOptionalTooltipRegistrationContext<TItem>();
+  const store = useOptionalTooltipInteractionStore();
   const { registerElement, isAnchor, registrationId, itemId } = useTooltipElementRegistration(
     item,
     registration,
     actions,
+    store,
   );
   const isHighlighted = useSyncExternalStore(
-    subscribeTooltipItemInteraction,
+    store ? store.subscribe : NOOP_SUBSCRIBE,
     () =>
-      registrationId !== undefined && itemId !== null
-        ? isTooltipItemHighlighted(registrationId, itemId)
+      store && registrationId !== undefined && itemId !== null
+        ? store.isItemHighlighted(registrationId, itemId)
         : false,
     () => false,
   );
   const isPointerHover = useSyncExternalStore(
-    subscribeTooltipItemInteraction,
+    store ? store.subscribe : NOOP_SUBSCRIBE,
     () =>
-      registrationId !== undefined && itemId !== null
-        ? isTooltipPointerHighlightSlot(registrationId, itemId)
+      store && registrationId !== undefined && itemId !== null
+        ? store.isPointerHighlightSlot(registrationId, itemId)
         : false,
     () => false,
   );
@@ -808,6 +833,7 @@ function TooltipTrigger({
 }) {
   const actions = useOptionalTooltipStableActions();
   const registration = useOptionalTooltipRegistrationContext();
+  const store = useOptionalTooltipInteractionStore();
   const autoId = useId();
   const switchItem = useMemo(
     (): TooltipSwitchItem => itemProp ?? { id: autoId },
@@ -817,12 +843,13 @@ function TooltipTrigger({
     switchItem,
     registration,
     actions,
+    store,
   );
   const isPointerHover = useSyncExternalStore(
-    subscribeTooltipItemInteraction,
+    store ? store.subscribe : NOOP_SUBSCRIBE,
     () =>
-      registrationId !== undefined && itemId !== null
-        ? isTooltipPointerHighlightSlot(registrationId, itemId)
+      store && registrationId !== undefined && itemId !== null
+        ? store.isPointerHighlightSlot(registrationId, itemId)
         : false,
     () => false,
   );
@@ -916,6 +943,7 @@ function TooltipContent({
   children: ReactNode | ((activeItem: unknown) => ReactNode);
 }) {
   const stableRegistration = useTooltipStableRegistration();
+  const store = useTooltipInteractionStore();
   const { registrationId } = useTooltipRegistrationContext();
   const childrenRef = useRef(children);
   const resolveClassNameRef = useRef(resolveClassName);
@@ -924,7 +952,7 @@ function TooltipContent({
     resolveClassNameRef.current = resolveClassName;
   }, [children, resolveClassName]);
   useLayoutEffect(() => {
-    bumpTooltipContentHostRevision();
+    store.bumpContentHostRevision();
   });
 
   useEffect(() => {

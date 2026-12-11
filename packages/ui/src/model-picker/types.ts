@@ -37,6 +37,10 @@ export type ModelThinkingProfile =
 /** Neutral service tier declaration (wire mapping stays private to the provider extension). */
 export type ModelServiceTierProfile = {
   id: string;
+  /** Optional provider-declared display name (e.g. `"Fast"` for wire id `"priority"`). */
+  displayName?: string;
+  /** Optional provider-declared description shown as hover help in model pickers. */
+  description?: string;
   /** Inclusive maximum request input tokens for which this tier is available. */
   maxInputTokens?: number;
 };

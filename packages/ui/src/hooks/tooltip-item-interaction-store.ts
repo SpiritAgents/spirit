@@ -10,118 +10,126 @@ function slotsEqual(a: TooltipSwitchSlotKey | null, b: TooltipSwitchSlotKey | nu
   return a.registrationId === b.registrationId && a.itemId === b.itemId;
 }
 
-let anchorSlot: TooltipSwitchSlotKey | null = null;
-let pointerHighlightSlot: TooltipSwitchSlotKey | null = null;
-let activeHighlightSlot: TooltipSwitchSlotKey | null = null;
-let keyboardInput = false;
-const listeners = new Set<() => void>();
-
-function notify(): void {
-  for (const listener of listeners) {
-    listener();
-  }
+export interface TooltipInteractionStore {
+  subscribe(listener: () => void): () => void;
+  setAnchorSlot(slot: TooltipSwitchSlotKey | null): void;
+  setPointerHighlightSlot(slot: TooltipSwitchSlotKey | null): void;
+  setActiveHighlightSlot(slot: TooltipSwitchSlotKey | null): void;
+  isKeyboardInput(): boolean;
+  setKeyboardInput(value: boolean): void;
+  clearSlots(): void;
+  isAnchorSlot(registrationId: string, itemId: string): boolean;
+  isPointerHighlightSlot(registrationId: string, itemId: string): boolean;
+  isItemHighlighted(registrationId: string, itemId: string): boolean;
+  subscribeContentHostRevision(listener: () => void): () => void;
+  getContentHostRevision(): number;
+  bumpContentHostRevision(): void;
 }
 
-export function subscribeTooltipItemInteraction(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
+export function createTooltipInteractionStore(): TooltipInteractionStore {
+  let anchorSlot: TooltipSwitchSlotKey | null = null;
+  let pointerHighlightSlot: TooltipSwitchSlotKey | null = null;
+  let activeHighlightSlot: TooltipSwitchSlotKey | null = null;
+  let keyboardInput = false;
+  const listeners = new Set<() => void>();
+
+  let contentHostRevision = 0;
+  const contentHostListeners = new Set<() => void>();
+
+  const notify = (): void => {
+    for (const listener of listeners) {
+      listener();
+    }
   };
-}
 
-export function setTooltipAnchorSlot(slot: TooltipSwitchSlotKey | null): void {
-  if (slotsEqual(anchorSlot, slot)) {
-    return;
-  }
-  anchorSlot = slot;
-  notify();
-}
-
-export function setTooltipPointerHighlightSlot(slot: TooltipSwitchSlotKey | null): void {
-  if (slotsEqual(pointerHighlightSlot, slot)) {
-    return;
-  }
-  pointerHighlightSlot = slot;
-  notify();
-}
-
-export function setTooltipActiveHighlightSlot(slot: TooltipSwitchSlotKey | null): void {
-  if (slotsEqual(activeHighlightSlot, slot)) {
-    return;
-  }
-  activeHighlightSlot = slot;
-  notify();
-}
-
-export function isTooltipKeyboardInput(): boolean {
-  return keyboardInput;
-}
-
-export function setTooltipKeyboardInput(value: boolean): void {
-  if (keyboardInput === value) {
-    return;
-  }
-  keyboardInput = value;
-  notify();
-}
-
-export function clearTooltipItemInteractionSlots(): void {
-  let changed = false;
-  if (keyboardInput) {
-    keyboardInput = false;
-    changed = true;
-  }
-  if (anchorSlot !== null) {
-    anchorSlot = null;
-    changed = true;
-  }
-  if (pointerHighlightSlot !== null) {
-    pointerHighlightSlot = null;
-    changed = true;
-  }
-  if (activeHighlightSlot !== null) {
-    activeHighlightSlot = null;
-    changed = true;
-  }
-  if (changed) {
-    notify();
-  }
-}
-
-export function isTooltipAnchorSlot(registrationId: string, itemId: string): boolean {
-  return anchorSlot?.registrationId === registrationId && anchorSlot?.itemId === itemId;
-}
-
-export function isTooltipPointerHighlightSlot(registrationId: string, itemId: string): boolean {
-  return (
-    pointerHighlightSlot?.registrationId === registrationId &&
-    pointerHighlightSlot.itemId === itemId
-  );
-}
-
-export function isTooltipItemHighlighted(registrationId: string, itemId: string): boolean {
-  const slot = pointerHighlightSlot ?? activeHighlightSlot;
-  return slot?.registrationId === registrationId && slot.itemId === itemId;
-}
-
-let contentHostRevision = 0;
-const contentHostListeners = new Set<() => void>();
-
-export function subscribeTooltipContentHostRevision(listener: () => void): () => void {
-  contentHostListeners.add(listener);
-  return () => {
-    contentHostListeners.delete(listener);
+  return {
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    setAnchorSlot(slot) {
+      if (slotsEqual(anchorSlot, slot)) {
+        return;
+      }
+      anchorSlot = slot;
+      notify();
+    },
+    setPointerHighlightSlot(slot) {
+      if (slotsEqual(pointerHighlightSlot, slot)) {
+        return;
+      }
+      pointerHighlightSlot = slot;
+      notify();
+    },
+    setActiveHighlightSlot(slot) {
+      if (slotsEqual(activeHighlightSlot, slot)) {
+        return;
+      }
+      activeHighlightSlot = slot;
+      notify();
+    },
+    isKeyboardInput() {
+      return keyboardInput;
+    },
+    setKeyboardInput(value) {
+      if (keyboardInput === value) {
+        return;
+      }
+      keyboardInput = value;
+      notify();
+    },
+    clearSlots() {
+      let changed = false;
+      if (keyboardInput) {
+        keyboardInput = false;
+        changed = true;
+      }
+      if (anchorSlot !== null) {
+        anchorSlot = null;
+        changed = true;
+      }
+      if (pointerHighlightSlot !== null) {
+        pointerHighlightSlot = null;
+        changed = true;
+      }
+      if (activeHighlightSlot !== null) {
+        activeHighlightSlot = null;
+        changed = true;
+      }
+      if (changed) {
+        notify();
+      }
+    },
+    isAnchorSlot(registrationId, itemId) {
+      return anchorSlot?.registrationId === registrationId && anchorSlot?.itemId === itemId;
+    },
+    isPointerHighlightSlot(registrationId, itemId) {
+      return (
+        pointerHighlightSlot?.registrationId === registrationId &&
+        pointerHighlightSlot.itemId === itemId
+      );
+    },
+    isItemHighlighted(registrationId, itemId) {
+      const slot = pointerHighlightSlot ?? activeHighlightSlot;
+      return slot?.registrationId === registrationId && slot.itemId === itemId;
+    },
+    subscribeContentHostRevision(listener) {
+      contentHostListeners.add(listener);
+      return () => {
+        contentHostListeners.delete(listener);
+      };
+    },
+    getContentHostRevision() {
+      return contentHostRevision;
+    },
+    /** TooltipContent children live in a ref; bump so the portaled host re-reads render(). */
+    bumpContentHostRevision() {
+      contentHostRevision += 1;
+      for (const listener of contentHostListeners) {
+        listener();
+      }
+    },
   };
-}
-
-export function getTooltipContentHostRevision(): number {
-  return contentHostRevision;
-}
-
-/** TooltipContent children live in a ref; bump so the portaled host re-reads render(). */
-export function bumpTooltipContentHostRevision(): void {
-  contentHostRevision += 1;
-  for (const listener of contentHostListeners) {
-    listener();
-  }
 }

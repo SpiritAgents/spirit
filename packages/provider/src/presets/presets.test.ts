@@ -430,6 +430,139 @@ describe("preset options, reasoning replay, caching, and abort handling", () => 
     expect(gpt4oOpts?.forceReasoning).toBeUndefined();
   });
 
+  it("responses preset buildFetch wraps per-request fetch with access to request.knobs across chat and jsonSchema", async () => {
+    const ctx = createTestContext();
+    const capturedBodies: Array<Record<string, unknown>> = [];
+    const receivedBaseFetches: Array<typeof globalThis.fetch> = [];
+
+    const baseFetch: typeof globalThis.fetch = async (_input, init) => {
+      const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+      capturedBodies.push(body);
+      if (body.stream === true) {
+        const sse = [
+          `event: response.created\ndata: ${JSON.stringify({
+            type: "response.created",
+            response: { id: "resp_1", created_at: 1, model: "demo-1", service_tier: null },
+          })}\n\n`,
+          `event: response.output_text.delta\ndata: ${JSON.stringify({
+            type: "response.output_text.delta",
+            item_id: "msg_1",
+            delta: "hi",
+          })}\n\n`,
+          `event: response.completed\ndata: ${JSON.stringify({
+            type: "response.completed",
+            response: {
+              id: "resp_1",
+              incomplete_details: null,
+              usage: { input_tokens: 5, output_tokens: 2 },
+            },
+          })}\n\n`,
+        ].join("");
+        return new Response(sse, { headers: { "content-type": "text/event-stream" } });
+      }
+      return new Response(
+        JSON.stringify({
+          id: "resp_2",
+          created_at: 1,
+          model: "demo-1",
+          output: [
+            {
+              type: "message",
+              role: "assistant",
+              id: "msg_2",
+              content: [
+                { type: "output_text", text: JSON.stringify({ ok: true }), annotations: [] },
+              ],
+            },
+          ],
+          usage: { input_tokens: 5, output_tokens: 2 },
+        }),
+        { headers: { "content-type": "application/json" } },
+      );
+    };
+
+    const preset = createResponsesPreset(ctx, {
+      baseUrl: "http://127.0.0.1:9/v1",
+      apiKey: "k",
+      fetch: baseFetch,
+      buildProviderOptions: () => ({ openai: { serviceTier: undefined } }),
+      buildFetch: (req, innerFetch) => {
+        receivedBaseFetches.push(innerFetch);
+        return async (input, init) => {
+          const parsed = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+          if (req.knobs.serviceTier !== undefined) {
+            parsed.service_tier = req.knobs.serviceTier;
+          }
+          return innerFetch(input, { ...init, body: JSON.stringify(parsed) });
+        };
+      },
+    });
+
+    await drainEvents(
+      preset.chat.streamTurn({
+        purpose: "agent",
+        model: { name: "demo-1", profile: undefined },
+        knobs: { serviceTier: "tier_alpha" },
+        system: [],
+        messages: [{ role: "user", content: [{ type: "text", text: "hi" }] }],
+        tools: [],
+        signal: new AbortController().signal,
+      }),
+    );
+
+    const schemaResult = await preset.jsonSchema.generate({
+      purpose: "code-completion",
+      model: { name: "demo-1", profile: undefined },
+      knobs: { serviceTier: "tier_beta" },
+      messages: [{ role: "user", content: [{ type: "text", text: "emit json" }] }],
+      schemaName: "res",
+      schema: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] },
+      signal: new AbortController().signal,
+    });
+
+    expect(schemaResult.value).toEqual({ ok: true });
+    expect(receivedBaseFetches).toEqual([baseFetch, baseFetch]);
+    expect(capturedBodies).toHaveLength(2);
+    expect(capturedBodies[0]?.service_tier).toBe("tier_alpha");
+    expect(capturedBodies[1]?.service_tier).toBe("tier_beta");
+
+    // Also passes the wrapped fetch into custom createModel factories.
+    const wrappedFetches: Array<typeof globalThis.fetch> = [];
+    const customModelFetches: Array<typeof globalThis.fetch> = [];
+    const customModelPreset = createResponsesPreset(ctx, {
+      fetch: baseFetch,
+      buildFetch: (req, innerFetch) => {
+        const wrapped: typeof globalThis.fetch = (input, init) => {
+          const headers = new Headers(init?.headers);
+          headers.set("x-tier", req.knobs.serviceTier ?? "none");
+          return innerFetch(input, { ...init, headers });
+        };
+        wrappedFetches.push(wrapped);
+        return wrapped;
+      },
+      createModel: ({ fetch: modelFetch }) => {
+        customModelFetches.push(modelFetch);
+        return createCapturingMockModel(() => {});
+      },
+    });
+
+    await drainEvents(
+      customModelPreset.chat.streamTurn({
+        purpose: "agent",
+        model: { name: "demo-1", profile: undefined },
+        knobs: { serviceTier: "tier_gamma" },
+        system: [],
+        messages: [{ role: "user", content: [{ type: "text", text: "hi" }] }],
+        tools: [],
+        signal: new AbortController().signal,
+      }),
+    );
+
+    expect(wrappedFetches).toHaveLength(1);
+    expect(customModelFetches).toEqual(wrappedFetches);
+    expect(customModelFetches[0]).not.toBe(baseFetch);
+  });
+
   it("messages preset captures/replays scoped Anthropic reasoning parts, maps fast -> speed, resolves thinking wire options, and skips cache on code-completion", async () => {
     const ctx = createTestContext("inst-1");
     const capturedCalls: Array<Record<string, unknown>> = [];

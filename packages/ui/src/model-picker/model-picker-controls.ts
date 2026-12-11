@@ -322,6 +322,22 @@ export function declaredServiceTierProfiles(
   return [...profile.serviceTiers];
 }
 
+export function declaredServiceTierProfileById(
+  model: DeclaredControlModel,
+  tierId: ModelServiceTier,
+  catalogEntry?: NeutralCatalogProfile,
+): ModelServiceTierProfile | undefined {
+  return declaredServiceTierProfiles(model, catalogEntry).find((entry) => entry.id === tierId);
+}
+
+export function declaredServiceTierDisplayLabel(
+  tier: ModelServiceTierProfile,
+  serviceTierValueLabel: (tier: ModelServiceTier) => string,
+): string {
+  const displayName = tier.displayName?.trim();
+  return displayName && displayName.length > 0 ? displayName : serviceTierValueLabel(tier.id);
+}
+
 export function declaredServiceTierOptions(
   model: DeclaredControlModel,
   catalogEntry?: NeutralCatalogProfile,
@@ -347,11 +363,33 @@ export function isServiceTierOutOfRange(
   return options.length === 0 || !options.includes(model.serviceTier);
 }
 
-export type DeclaredServiceTierControlKind = "select" | "fast-switch" | "priority-switch" | "none";
+export type DeclaredServiceTierControlKind = "select" | "switch" | "none";
 
 /**
- * A binary Default-plus-one-tier choice renders as a switch named by the non-default tier;
- * three or more options (or an out-of-range stored tier) keep the dropdown.
+ * Returns the single toggleable tier profile when the model exposes exactly one non-default
+ * service tier (either standalone or paired with an explicit `"default"` entry).
+ */
+export function declaredServiceTierSwitchProfile(
+  model: DeclaredControlModel,
+  catalogEntry?: NeutralCatalogProfile,
+): ModelServiceTierProfile | undefined {
+  if (isModelProfileUnknown(model, catalogEntry)) {
+    return undefined;
+  }
+  if (isServiceTierOutOfRange(model, catalogEntry)) {
+    return undefined;
+  }
+  const tiers = declaredServiceTierProfiles(model, catalogEntry);
+  const nonDefault = tiers.filter((entry) => entry.id !== "default");
+  if (nonDefault.length === 1 && tiers.length <= 2) {
+    return nonDefault[0];
+  }
+  return undefined;
+}
+
+/**
+ * A single non-default tier (or Default-plus-one tier) renders as a switch named by that tier;
+ * two or more non-default tiers (or an out-of-range stored tier) render as a dropdown.
  */
 export function declaredServiceTierControlKind(
   model: DeclaredControlModel,
@@ -360,23 +398,13 @@ export function declaredServiceTierControlKind(
   if (isModelProfileUnknown(model, catalogEntry)) {
     return "none";
   }
-  const options = declaredServiceTierOptions(model, catalogEntry);
-  if (options.length === 0) {
+  if (declaredServiceTierSwitchProfile(model, catalogEntry) !== undefined) {
+    return "switch";
+  }
+  const tiers = declaredServiceTierProfiles(model, catalogEntry);
+  const nonDefault = tiers.filter((entry) => entry.id !== "default");
+  if (nonDefault.length === 0) {
     return isServiceTierOutOfRange(model, catalogEntry) ? "select" : "none";
-  }
-  if (isServiceTierOutOfRange(model, catalogEntry)) {
-    return "select";
-  }
-  if (options.length === 1 && (options[0] === "fast" || options[0] === "priority")) {
-    return options[0] === "fast" ? "fast-switch" : "priority-switch";
-  }
-  if (options.length === 2 && options[0] === "default") {
-    if (options[1] === "fast") {
-      return "fast-switch";
-    }
-    if (options[1] === "priority") {
-      return "priority-switch";
-    }
   }
   return "select";
 }

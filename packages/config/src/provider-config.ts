@@ -328,8 +328,18 @@ function validateModelProfileOverride(value: unknown, context: string): void {
       if (!isPlainRecord(tier)) {
         throw new SpiritConfigSchemaError(`${tierContext} must be an object.`);
       }
-      assertAllowedKeys(tier, new Set(["id", "maxInputTokens"]), tierContext);
+      assertAllowedKeys(
+        tier,
+        new Set(["id", "displayName", "description", "maxInputTokens"]),
+        tierContext,
+      );
       assertRequiredNonBlankString(tier, "id", tierContext);
+      if (tier["displayName"] !== undefined && typeof tier["displayName"] !== "string") {
+        throw new SpiritConfigSchemaError(`${tierContext}: "displayName" must be a string.`);
+      }
+      if (tier["description"] !== undefined && typeof tier["description"] !== "string") {
+        throw new SpiritConfigSchemaError(`${tierContext}: "description" must be a string.`);
+      }
       const maxInput = tier["maxInputTokens"];
       if (
         maxInput !== undefined &&

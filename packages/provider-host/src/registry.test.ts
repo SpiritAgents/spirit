@@ -8,6 +8,7 @@ import type { ExtensionSpiritConfigCore } from "@spiritagent/config/provider-con
 import {
   PROVIDER_KEYRING_SERVICE,
   providerUnifiedSlotAccount,
+  setProviderCredentialSlotLocked,
 } from "@spiritagent/config/provider-credentials";
 import { createHostExtensionManager } from "@spiritagent/extensions";
 import { ModelKnobValidationError, type ProviderStreamEvent } from "@spiritagent/provider";
@@ -787,6 +788,484 @@ test("inspectInstances reports credentialsConfigured accurately without activati
     assert.equal(inspected.find((i) => i.id === "has-key")?.credentialsConfigured, true);
     assert.equal(inspected.find((i) => i.id === "optional-inst")?.credentialsConfigured, true);
   } finally {
+    await rm(spiritDataDir, { recursive: true, force: true });
+    await rm(srcDir, { recursive: true, force: true });
+  }
+});
+
+test("refreshCatalog stamps post-rotation credentialFingerprint when catalog.list rotates a credential slot", async () => {
+  const spiritDataDir = await mkdtemp(path.join(tmpdir(), "spirit-ph-reg-cat-rot-"));
+  const srcDir = await mkdtemp(path.join(tmpdir(), "spirit-ph-reg-cat-rot-src-"));
+  const stateKey = "__spiritRegCatalogRotateState";
+  try {
+    const tracker = {
+      receivedKnobs: undefined as unknown,
+    };
+    (globalThis as Record<string, unknown>)[stateKey] = tracker;
+
+    const extDir = path.join(srcDir, "rotating-catalog");
+    await writePreparedProviderExtension(extDir, {
+      name: "rotating-catalog",
+      main: "index.mjs",
+      messages: baseMessages("Rotating Catalog"),
+      manifest: {
+        supportedHosts: ["cli", "desktop"],
+        requestedCapabilities: ["provider"],
+        contributes: {
+          providers: [
+            {
+              id: "rotating",
+              displayName: { message: "provider.displayName" },
+              icon: { type: "file", path: "icon.svg" },
+              capabilities: ["chat", "catalog"],
+              models: { catalog: true, manual: false },
+              credentialSlots: [{ key: "oauth", required: true }],
+              connectForm: { fields: [] },
+              catalogTtl: "1h",
+            },
+          ],
+        },
+      },
+      files: {
+        "icon.svg": '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
+        "index.mjs": `
+export function activate() {
+  return {
+    providers: {
+      rotating: {
+        createInstance(ctx) {
+          return {
+            chat: {
+              async *streamTurn(req) {
+                globalThis.${stateKey}.receivedKnobs = req.knobs;
+                yield {
+                  type: "finish",
+                  result: {
+                    assistant: { role: "assistant", content: [{ type: "text", text: "ok" }] },
+                    usage: { inputTokens: 1, outputTokens: 1 },
+                    finishReason: "stop",
+                  },
+                };
+              },
+            },
+            catalog: {
+              async list() {
+                await ctx.credentials.update("oauth", () => "token-v2");
+                return [
+                  {
+                    name: "model-alpha",
+                    capabilities: ["languageModel"],
+                    contextLength: 128000,
+                    effort: { values: ["low", "high"], default: "low" },
+                  },
+                ];
+              },
+            },
+          };
+        },
+      },
+    },
+  };
+}
+`,
+      },
+    });
+
+    const manager = createHostExtensionManager({ spiritDataDir });
+    await manager.installPreparedDirectory({ preparedDirectoryPath: extDir });
+
+    const { store } = createMemoryKeyringStore();
+    store.setPassword(
+      PROVIDER_KEYRING_SERVICE,
+      providerUnifiedSlotAccount("rot-inst", "oauth"),
+      "token-v1",
+    );
+
+    const registry = new ProviderHostRegistry({
+      spiritDataDir,
+      extensionManager: manager,
+      keyringStore: store,
+      now: () => 2_000_000,
+    });
+
+    const config: ExtensionSpiritConfigCore = {
+      schemaVersion: 1,
+      providers: [
+        {
+          id: "rot-inst",
+          extensionId: "built-in/rotating-catalog",
+          provider: "rotating",
+          config: {},
+          models: [{ name: "model-alpha", effort: "high" }],
+        },
+      ],
+    };
+
+    const contribution = { credentialSlots: [{ key: "oauth", required: true }] };
+    const preFingerprint = registry.computeInstanceCredentialFingerprint(
+      config.providers[0]!,
+      contribution,
+    );
+
+    const written = await registry.refreshCatalog(config, "rot-inst");
+    const postFingerprint = registry.computeInstanceCredentialFingerprint(
+      config.providers[0]!,
+      contribution,
+    );
+
+    assert.notEqual(postFingerprint, preFingerprint);
+    assert.equal(written?.credentialFingerprint, postFingerprint);
+    assert.equal(
+      (await registry.archive.read("rot-inst", postFingerprint))?.models[0]?.name,
+      "model-alpha",
+    );
+
+    const inspected = await registry.inspectInstances(config);
+    assert.equal(inspected[0]?.models[0]?.profileSource, "catalog");
+    assert.equal(inspected[0]?.models[0]?.profile?.contextLength, 128000);
+
+    for await (const _event of registry.streamChatTurn(config, {
+      instanceId: "rot-inst",
+      modelName: "model-alpha",
+      purpose: "agent",
+      system: [],
+      messages: [],
+      tools: [],
+    })) {
+      // consume
+    }
+    assert.deepEqual(tracker.receivedKnobs, { effort: "high" });
+
+    await registry.dispose();
+  } finally {
+    delete (globalThis as Record<string, unknown>)[stateKey];
+    await rm(spiritDataDir, { recursive: true, force: true });
+    await rm(srcDir, { recursive: true, force: true });
+  }
+});
+
+test("credentials.update re-stamps archive on in-place rotation while wipe and external replacement still invalidate", async () => {
+  const spiritDataDir = await mkdtemp(path.join(tmpdir(), "spirit-ph-reg-cred-rot-"));
+  const srcDir = await mkdtemp(path.join(tmpdir(), "spirit-ph-reg-cred-rot-src-"));
+  const stateKey = "__spiritRegCredRotateState";
+  try {
+    const tracker = {
+      mode: "noop" as "noop" | "rotate" | "wipe" | "recreate",
+      nextToken: "token-v2",
+      receivedKnobs: [] as unknown[],
+    };
+    (globalThis as Record<string, unknown>)[stateKey] = tracker;
+
+    const extDir = path.join(srcDir, "turn-rotating");
+    await writePreparedProviderExtension(extDir, {
+      name: "turn-rotating",
+      main: "index.mjs",
+      messages: baseMessages("Turn Rotating"),
+      manifest: {
+        supportedHosts: ["cli", "desktop"],
+        requestedCapabilities: ["provider"],
+        contributes: {
+          providers: [
+            {
+              id: "turn-rot",
+              displayName: { message: "provider.displayName" },
+              icon: { type: "file", path: "icon.svg" },
+              capabilities: ["chat", "catalog"],
+              models: { catalog: true, manual: false },
+              credentialSlots: [{ key: "oauth", required: true }],
+              connectForm: { fields: [] },
+              catalogTtl: "1h",
+            },
+          ],
+        },
+      },
+      files: {
+        "icon.svg": '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
+        "index.mjs": `
+export function activate() {
+  return {
+    providers: {
+      "turn-rot": {
+        createInstance(ctx) {
+          return {
+            chat: {
+              async *streamTurn(req) {
+                const state = globalThis.${stateKey};
+                state.receivedKnobs.push(req.knobs);
+                if (state.mode === "rotate" || state.mode === "recreate") {
+                  await ctx.credentials.update("oauth", () => state.nextToken);
+                } else if (state.mode === "wipe") {
+                  await ctx.credentials.update("oauth", () => undefined);
+                }
+                yield {
+                  type: "finish",
+                  result: {
+                    assistant: { role: "assistant", content: [{ type: "text", text: "ok" }] },
+                    usage: { inputTokens: 1, outputTokens: 1 },
+                    finishReason: "stop",
+                  },
+                };
+              },
+            },
+            catalog: {
+              async list() {
+                return [
+                  {
+                    name: "model-alpha",
+                    capabilities: ["languageModel"],
+                    contextLength: 128000,
+                    effort: { values: ["low", "high"], default: "low" },
+                  },
+                ];
+              },
+            },
+          };
+        },
+      },
+    },
+  };
+}
+`,
+      },
+    });
+
+    const manager = createHostExtensionManager({ spiritDataDir });
+    await manager.installPreparedDirectory({ preparedDirectoryPath: extDir });
+
+    const { store } = createMemoryKeyringStore();
+    store.setPassword(
+      PROVIDER_KEYRING_SERVICE,
+      providerUnifiedSlotAccount("turn-inst", "oauth"),
+      "token-v1",
+    );
+
+    let currentNow = 1_000_000;
+    const registry = new ProviderHostRegistry({
+      spiritDataDir,
+      extensionManager: manager,
+      keyringStore: store,
+      now: () => currentNow,
+    });
+
+    const config: ExtensionSpiritConfigCore = {
+      schemaVersion: 1,
+      providers: [
+        {
+          id: "turn-inst",
+          extensionId: "built-in/turn-rotating",
+          provider: "turn-rot",
+          config: {},
+          models: [{ name: "model-alpha", effort: "high" }],
+        },
+      ],
+    };
+
+    const contribution = { credentialSlots: [{ key: "oauth", required: true }] };
+    const runTurn = async () => {
+      for await (const _event of registry.streamChatTurn(config, {
+        instanceId: "turn-inst",
+        modelName: "model-alpha",
+        purpose: "agent",
+        system: [],
+        messages: [],
+        tools: [],
+      })) {
+        // consume
+      }
+    };
+
+    // 1. Seed catalog archive under token-v1
+    const initialArchive = await registry.refreshCatalog(config, "turn-inst");
+    assert.ok(initialArchive);
+    assert.equal(initialArchive.fetchedAtUnixMs, 1_000_000);
+    assert.equal(initialArchive.ttlMs, 3_600_000);
+
+    // 2. In-place token rotation during a turn re-stamps the archive preserving metadata
+    currentNow = 1_500_000;
+    tracker.mode = "rotate";
+    tracker.nextToken = "token-v2";
+    await runTurn();
+
+    const fp2 = registry.computeInstanceCredentialFingerprint(config.providers[0]!, contribution);
+    assert.notEqual(fp2, initialArchive.credentialFingerprint);
+    const restamped = await registry.archive.read("turn-inst", fp2);
+    assert.ok(restamped);
+    assert.equal(restamped.credentialFingerprint, fp2);
+    assert.equal(restamped.fetchedAtUnixMs, initialArchive.fetchedAtUnixMs);
+    assert.equal(restamped.ttlMs, initialArchive.ttlMs);
+    assert.deepEqual(restamped.models, initialArchive.models);
+    assert.equal(
+      await registry.archive.read("turn-inst", initialArchive.credentialFingerprint),
+      undefined,
+    );
+
+    const afterRotateInspect = await registry.inspectInstances(config);
+    assert.equal(afterRotateInspect[0]?.models[0]?.profileSource, "catalog");
+
+    // Next turn still resolves knobs from the re-stamped archive
+    tracker.mode = "noop";
+    await runTurn();
+    assert.deepEqual(tracker.receivedKnobs, [{ effort: "high" }, { effort: "high" }]);
+
+    // 3. Terminal wipe (returning undefined) invalidates the archive
+    tracker.mode = "wipe";
+    await runTurn();
+    const afterWipeInspect = await registry.inspectInstances(config);
+    assert.equal(afterWipeInspect[0]?.models[0]?.profileSource, "unknown");
+
+    // Writing a new token into a previously empty slot must NOT resurrect the wiped archive
+    tracker.mode = "recreate";
+    tracker.nextToken = "token-v3";
+    await runTurn();
+    const afterRecreateInspect = await registry.inspectInstances(config);
+    assert.equal(afterRecreateInspect[0]?.models[0]?.profileSource, "unknown");
+
+    // 4. Refresh under token-v3, then externally replace the slot (reconnect path) -> invalidates
+    await registry.refreshCatalog(config, "turn-inst", { force: true });
+    assert.equal((await registry.inspectInstances(config))[0]?.models[0]?.profileSource, "catalog");
+
+    await setProviderCredentialSlotLocked(
+      spiritDataDir,
+      "turn-inst",
+      "oauth",
+      "token-reconnected",
+      { store },
+    );
+    assert.equal((await registry.inspectInstances(config))[0]?.models[0]?.profileSource, "unknown");
+
+    // Subsequent in-place rotation after external replacement must NOT resurrect stale archive
+    tracker.mode = "rotate";
+    tracker.nextToken = "token-reconnected-2";
+    await runTurn();
+    assert.equal((await registry.inspectInstances(config))[0]?.models[0]?.profileSource, "unknown");
+
+    await registry.dispose();
+  } finally {
+    delete (globalThis as Record<string, unknown>)[stateKey];
+    await rm(spiritDataDir, { recursive: true, force: true });
+    await rm(srcDir, { recursive: true, force: true });
+  }
+});
+
+test("refreshCatalog serializes archive writes with concurrent credentials.update restamps", async () => {
+  const spiritDataDir = await mkdtemp(path.join(tmpdir(), "spirit-ph-reg-race-"));
+  const srcDir = await mkdtemp(path.join(tmpdir(), "spirit-ph-reg-race-src-"));
+  const stateKey = "__spiritRegArchiveRaceState";
+  try {
+    let releaseCatalog!: () => void;
+    const catalogPaused = new Promise<void>((resolve) => {
+      releaseCatalog = resolve;
+    });
+    let catalogStarted!: () => void;
+    const catalogEntered = new Promise<void>((resolve) => {
+      catalogStarted = resolve;
+    });
+    let triggerRotate!: () => Promise<void>;
+
+    (globalThis as Record<string, unknown>)[stateKey] = {
+      onCatalogEnter: () => catalogStarted(),
+      waitForRelease: () => catalogPaused,
+      setTriggerRotate: (fn: () => Promise<void>) => {
+        triggerRotate = fn;
+      },
+    };
+
+    const extDir = path.join(srcDir, "race-ext");
+    await writePreparedProviderExtension(extDir, {
+      name: "race-ext",
+      main: "index.mjs",
+      messages: baseMessages("Race Ext"),
+      manifest: {
+        supportedHosts: ["cli", "desktop"],
+        requestedCapabilities: ["provider"],
+        contributes: {
+          providers: [
+            {
+              id: "race",
+              displayName: { message: "provider.displayName" },
+              icon: { type: "file", path: "icon.svg" },
+              capabilities: ["catalog"],
+              models: { catalog: true, manual: false },
+              credentialSlots: [{ key: "oauth", required: true }],
+              connectForm: { fields: [] },
+              catalogTtl: "1h",
+            },
+          ],
+        },
+      },
+      files: {
+        "icon.svg": '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
+        "index.mjs": `
+export function activate() {
+  return {
+    providers: {
+      race: {
+        createInstance(ctx) {
+          globalThis.${stateKey}.setTriggerRotate(async () => {
+            await ctx.credentials.update("oauth", () => "token-v2");
+          });
+          return {
+            catalog: {
+              async list() {
+                globalThis.${stateKey}.onCatalogEnter();
+                await globalThis.${stateKey}.waitForRelease();
+                return [{ name: "model-race", capabilities: ["languageModel"] }];
+              },
+            },
+          };
+        },
+      },
+    },
+  };
+}
+`,
+      },
+    });
+
+    const manager = createHostExtensionManager({ spiritDataDir });
+    await manager.installPreparedDirectory({ preparedDirectoryPath: extDir });
+
+    const { store } = createMemoryKeyringStore();
+    store.setPassword(
+      PROVIDER_KEYRING_SERVICE,
+      providerUnifiedSlotAccount("race-inst", "oauth"),
+      "token-v1",
+    );
+
+    const registry = new ProviderHostRegistry({
+      spiritDataDir,
+      extensionManager: manager,
+      keyringStore: store,
+      now: () => 4_000_000,
+    });
+
+    const config: ExtensionSpiritConfigCore = {
+      schemaVersion: 1,
+      providers: [
+        {
+          id: "race-inst",
+          extensionId: "built-in/race-ext",
+          provider: "race",
+          config: {},
+          models: [{ name: "model-race" }],
+        },
+      ],
+    };
+
+    const refreshPromise = registry.refreshCatalog(config, "race-inst", { force: true });
+    await catalogEntered;
+
+    // Interleave credential rotation right as catalog.list completes so both race to write the archive.
+    const rotatePromise = triggerRotate();
+    releaseCatalog();
+    await Promise.all([refreshPromise, rotatePromise]);
+
+    const inspected = await registry.inspectInstances(config);
+    assert.equal(inspected[0]?.models[0]?.profileSource, "catalog");
+
+    await registry.dispose();
+  } finally {
+    delete (globalThis as Record<string, unknown>)[stateKey];
     await rm(spiritDataDir, { recursive: true, force: true });
     await rm(srcDir, { recursive: true, force: true });
   }

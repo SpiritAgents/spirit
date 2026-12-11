@@ -6,8 +6,11 @@ import {
   declaredEffortOptions,
   declaredModeOptions,
   declaredServiceTierControlKind,
+  declaredServiceTierDisplayLabel,
   declaredServiceTierMaxInputTokens,
-  declaredServiceTierOptions,
+  declaredServiceTierProfileById,
+  declaredServiceTierProfiles,
+  declaredServiceTierSwitchProfile,
   effectiveDeclaredServiceTier,
   effectiveThinkingEnabled,
   hasOutOfRangeKnobSelection,
@@ -32,11 +35,13 @@ import { formatCompactTokenCount } from "./format-compact-token-count.js";
 import { Label } from "../label.js";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../select.js";
 import { Switch } from "../switch.js";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../tooltip.js";
 import { cn } from "../cn.js";
 import { DESKTOP_GHOST_SELECT_TRIGGER, DESKTOP_OVERLAY_LIST_DETAIL_LABEL } from "../chrome.js";
 import type {
   ModelEffortSelection,
   ModelServiceTier,
+  ModelServiceTierProfile,
   ModelPickerModelProfile,
   ModelRef,
   ModelCatalogEntry,
@@ -156,15 +161,25 @@ export function ModelPickerInspectorPanel({
     !profileUnknown && onServiceTierChange
       ? declaredServiceTierControlKind(model, catalogEntry)
       : "none";
-  const serviceTierOptions =
-    serviceTierControl === "select" ? declaredServiceTierOptions(model, catalogEntry) : [];
+  const serviceTierProfiles =
+    serviceTierControl === "select" ? declaredServiceTierProfiles(model, catalogEntry) : [];
   const serviceTierInvalid = !profileUnknown && isServiceTierOutOfRange(model, catalogEntry);
-  const switchTier: "fast" | "priority" | undefined =
-    serviceTierControl === "fast-switch"
-      ? "fast"
-      : serviceTierControl === "priority-switch"
-        ? "priority"
-        : undefined;
+  const switchTier =
+    serviceTierControl === "switch"
+      ? declaredServiceTierSwitchProfile(model, catalogEntry)
+      : undefined;
+  const hasDeclaredDefaultTier = serviceTierProfiles.some((entry) => entry.id === "default");
+  const needsSyntheticDefaultTier =
+    serviceTierProfiles.length > 0 ? !hasDeclaredDefaultTier : serviceTierInvalid;
+  const hasDescribedSelectTier = serviceTierProfiles.some((entry) =>
+    Boolean(entry.description?.trim()),
+  );
+  const [serviceTierSelectOpen, setServiceTierSelectOpen] = useState(false);
+  const [previousServiceTierModelKey, setPreviousServiceTierModelKey] = useState(modelKey);
+  if (previousServiceTierModelKey !== modelKey) {
+    setPreviousServiceTierModelKey(modelKey);
+    setServiceTierSelectOpen(false);
+  }
   const [pendingServiceTier, setPendingServiceTier] = useState<{
     value: ModelServiceTier | undefined;
   } | null>(null);
@@ -180,20 +195,32 @@ export function ModelPickerInspectorPanel({
     : serviceTierInvalid
       ? model.serviceTier
       : effectiveServiceTier;
+  const resolveTierLabel = (tierId: ModelServiceTier): string => {
+    const profile = declaredServiceTierProfileById(model, tierId, catalogEntry);
+    return profile
+      ? declaredServiceTierDisplayLabel(profile, labels.serviceTierValue)
+      : labels.serviceTierValue(tierId);
+  };
+  const selectServiceTierValue =
+    displayedServiceTier ?? (needsSyntheticDefaultTier ? "__clear__" : undefined);
   const displayedServiceTierLabel =
-    displayedServiceTier !== undefined ? labels.serviceTierValue(displayedServiceTier) : undefined;
+    displayedServiceTier !== undefined
+      ? resolveTierLabel(displayedServiceTier)
+      : needsSyntheticDefaultTier
+        ? labels.serviceTierValue("default")
+        : undefined;
   const serviceTierAvailable = (tier: ModelServiceTier) =>
     isDeclaredServiceTierAvailable(model, tier, catalogEntry, lastInputTokens);
-  const limitedUnavailableTier = [...serviceTierOptions, ...(switchTier ? [switchTier] : [])].find(
+  const limitedUnavailableTier = [...serviceTierProfiles, ...(switchTier ? [switchTier] : [])].find(
     (tier) =>
-      !serviceTierAvailable(tier) &&
-      declaredServiceTierMaxInputTokens(model, tier, catalogEntry) !== undefined,
+      !serviceTierAvailable(tier.id) &&
+      declaredServiceTierMaxInputTokens(model, tier.id, catalogEntry) !== undefined,
   );
   const serviceTierLimitMessage = limitedUnavailableTier
     ? labels.serviceTierInputLimit({
-        tierLabel: labels.serviceTierValue(limitedUnavailableTier),
+        tierLabel: declaredServiceTierDisplayLabel(limitedUnavailableTier, labels.serviceTierValue),
         tokensLabel: formatServiceTierInputLimit(
-          declaredServiceTierMaxInputTokens(model, limitedUnavailableTier, catalogEntry)!,
+          declaredServiceTierMaxInputTokens(model, limitedUnavailableTier.id, catalogEntry)!,
         ),
       })
     : undefined;
@@ -220,10 +247,103 @@ export function ModelPickerInspectorPanel({
       showThinkingReset ||
       showEffort ||
       showMode ||
-      (serviceTierOptions.length > 0 && displayedServiceTierLabel !== undefined) ||
+      (serviceTierProfiles.length > 0 && displayedServiceTierLabel !== undefined) ||
       (serviceTierInvalid && displayedServiceTierLabel !== undefined) ||
       switchTier !== undefined ||
       outOfRange);
+
+  const renderSelectTierItems = () => (
+    <>
+      {needsSyntheticDefaultTier ? (
+        <SelectItem value="__clear__">{labels.serviceTierValue("default")}</SelectItem>
+      ) : null}
+      {serviceTierProfiles.map((tier) => {
+        const tierLabel = declaredServiceTierDisplayLabel(tier, labels.serviceTierValue);
+        const description = tier.description?.trim();
+        const item = (
+          <SelectItem key={tier.id} value={tier.id} disabled={!serviceTierAvailable(tier.id)}>
+            {tierLabel}
+          </SelectItem>
+        );
+        if (!description) {
+          return item;
+        }
+        return (
+          <TooltipTrigger key={tier.id} asChild item={tier}>
+            {item}
+          </TooltipTrigger>
+        );
+      })}
+    </>
+  );
+
+  const serviceTierSelectRow =
+    (serviceTierProfiles.length > 0 || serviceTierInvalid) &&
+    displayedServiceTierLabel !== undefined ? (
+      <div className="flex items-center justify-between gap-2">
+        <Label className={cn(labelClass, serviceTierInvalid && "text-destructive")}>
+          {labels.serviceTier}
+        </Label>
+        <Select
+          open={serviceTierSelectOpen}
+          onOpenChange={setServiceTierSelectOpen}
+          value={selectServiceTierValue}
+          onValueChange={(value) => {
+            handleServiceTierChange(value === "__clear__" ? undefined : value);
+          }}
+        >
+          <SelectTrigger
+            aria-invalid={serviceTierInvalid || undefined}
+            data-out-of-range={serviceTierInvalid ? "true" : undefined}
+            className={cn(selectTriggerClass, serviceTierInvalid && invalidTriggerClass)}
+          >
+            <SelectValue>{displayedServiceTierLabel}</SelectValue>
+          </SelectTrigger>
+          <SelectContent className="z-[210]">
+            {hasDescribedSelectTier ? (
+              <Tooltip<ModelServiceTierProfile>
+                getItemId={(tier) => tier.id}
+                delayDuration={300}
+                disableHoverableContent
+              >
+                <Tooltip.Zone className="contents">{renderSelectTierItems()}</Tooltip.Zone>
+                <TooltipContent
+                  side="right"
+                  sideOffset={8}
+                  className="z-[250]"
+                  onEscapeKeyDown={() => setServiceTierSelectOpen(false)}
+                >
+                  {(activeItem) => {
+                    const tier = activeItem as ModelServiceTierProfile | null;
+                    return tier?.description?.trim() || null;
+                  }}
+                </TooltipContent>
+              </Tooltip>
+            ) : (
+              renderSelectTierItems()
+            )}
+          </SelectContent>
+        </Select>
+      </div>
+    ) : null;
+
+  const switchTierDescription = switchTier?.description?.trim();
+  const switchTierRow =
+    switchTier !== undefined ? (
+      <div className="flex items-center justify-between gap-2">
+        <Label className={labelClass} htmlFor={`model-tier-switch-${modelKey}`}>
+          {declaredServiceTierDisplayLabel(switchTier, labels.serviceTierValue)}
+        </Label>
+        <Switch
+          id={`model-tier-switch-${modelKey}`}
+          checked={displayedServiceTier === switchTier.id}
+          disabled={!serviceTierAvailable(switchTier.id)}
+          onCheckedChange={(checked) => {
+            handleServiceTierChange(checked ? switchTier.id : undefined);
+          }}
+        />
+      </div>
+    ) : null;
 
   const modelControls = hasControls ? (
     <div className="space-y-2">
@@ -349,53 +469,26 @@ export function ModelPickerInspectorPanel({
           </Select>
         </div>
       ) : null}
-      {(serviceTierOptions.length > 0 || serviceTierInvalid) &&
-      displayedServiceTierLabel !== undefined ? (
-        <div className="flex items-center justify-between gap-2">
-          <Label className={cn(labelClass, serviceTierInvalid && "text-destructive")}>
-            {labels.serviceTier}
-          </Label>
-          <Select
-            value={displayedServiceTier}
-            onValueChange={(value) => {
-              handleServiceTierChange(value === "__clear__" ? undefined : value);
-            }}
-          >
-            <SelectTrigger
-              aria-invalid={serviceTierInvalid || undefined}
-              data-out-of-range={serviceTierInvalid ? "true" : undefined}
-              className={cn(selectTriggerClass, serviceTierInvalid && invalidTriggerClass)}
-            >
-              <SelectValue>{displayedServiceTierLabel}</SelectValue>
-            </SelectTrigger>
-            <SelectContent className="z-[110]">
-              {serviceTierOptions.length > 0 ? (
-                serviceTierOptions.map((option) => (
-                  <SelectItem key={option} value={option} disabled={!serviceTierAvailable(option)}>
-                    {labels.serviceTierValue(option)}
-                  </SelectItem>
-                ))
-              ) : (
-                <SelectItem value="__clear__">{labels.serviceTierValue("default")}</SelectItem>
-              )}
-            </SelectContent>
-          </Select>
-        </div>
+      {serviceTierSelectRow !== null ? (
+        hasDescribedSelectTier ? (
+          <TooltipProvider delayDuration={300}>{serviceTierSelectRow}</TooltipProvider>
+        ) : (
+          serviceTierSelectRow
+        )
       ) : null}
-      {switchTier !== undefined ? (
-        <div className="flex items-center justify-between gap-2">
-          <Label className={labelClass} htmlFor={`model-tier-switch-${modelKey}`}>
-            {labels.serviceTierValue(switchTier)}
-          </Label>
-          <Switch
-            id={`model-tier-switch-${modelKey}`}
-            checked={displayedServiceTier === switchTier}
-            disabled={!serviceTierAvailable(switchTier)}
-            onCheckedChange={(checked) => {
-              handleServiceTierChange(checked ? switchTier : undefined);
-            }}
-          />
-        </div>
+      {switchTierRow !== null ? (
+        switchTierDescription ? (
+          <TooltipProvider delayDuration={300}>
+            <Tooltip delayDuration={300} disableHoverableContent>
+              <TooltipTrigger asChild>{switchTierRow}</TooltipTrigger>
+              <TooltipContent side="top" sideOffset={6} className="z-[250]">
+                {switchTierDescription}
+              </TooltipContent>
+            </Tooltip>
+          </TooltipProvider>
+        ) : (
+          switchTierRow
+        )
       ) : null}
       {serviceTierLimitMessage ? (
         <p className="text-xs text-muted-foreground">{serviceTierLimitMessage}</p>
