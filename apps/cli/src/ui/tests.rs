@@ -24,7 +24,7 @@ fn build_view_model(message: ThreadMessage) -> TuiViewModel<'static> {
         pending_image_paths: Cow::Owned(vec![]),
         pending_mcp_resources: Cow::Owned(vec![]),
         loop_enabled: false,
-        approval_level: Cow::Borrowed("default"),
+        approval_level: crate::ports::ApprovalLevel::Default,
         history_truncated_before: 0,
         messages: Cow::Owned(vec![message]),
         assistant_aux_by_message: Cow::Owned(HashMap::new()),

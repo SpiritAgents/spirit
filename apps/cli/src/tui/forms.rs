@@ -54,8 +54,11 @@ pub(crate) fn build_manual_model_intent(
     }
 }
 
-fn workspace_hooks_scope_available(workspace_root: &Path, workspace_binding: &str) -> bool {
-    if workspace_binding == "none" {
+fn workspace_hooks_scope_available(
+    workspace_root: &Path,
+    workspace_binding: WorkspaceBinding,
+) -> bool {
+    if workspace_binding == WorkspaceBinding::None {
         return false;
     }
     workspace_root
@@ -531,7 +534,7 @@ impl TuiShell {
             match bottom_form::to_hook_save_request(form) {
                 Ok(request) => match self
                     .runtime
-                    .save_hook_entry(Some(self.workspace_binding.as_str()), &request)
+                    .save_hook_entry(Some(self.workspace_binding), &request)
                 {
                     Ok(()) => {
                         self.messages.push(ThreadMessage {
@@ -1096,7 +1099,7 @@ impl TuiShell {
         self.cancel_pending_provider_auth();
         let workspace_root = self.app_paths.workspace_root();
         let workspace_scope_available =
-            workspace_hooks_scope_available(&workspace_root, self.workspace_binding.as_str());
+            workspace_hooks_scope_available(&workspace_root, self.workspace_binding);
         self.open_bottom_form(bottom_form::new_hook_add_form(workspace_scope_available));
         self.messages.push(ThreadMessage {
             role: MessageRole::Agent,

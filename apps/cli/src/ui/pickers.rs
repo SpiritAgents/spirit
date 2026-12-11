@@ -623,26 +623,27 @@ pub(in crate::ui) fn build_subagent_picker_lines(
     lines
 }
 
-pub(crate) fn approval_level_label(level: &str) -> String {
-    match crate::ports::normalize_approval_level(level).as_str() {
-        "bypass-approval" => t!("ui.footer.approval.bypass").into_owned(),
-        _ => t!("ui.footer.approval.default").into_owned(),
+pub(crate) fn approval_level_label(level: crate::ports::ApprovalLevel) -> String {
+    match level {
+        crate::ports::ApprovalLevel::BypassApproval => t!("ui.footer.approval.bypass").into_owned(),
+        crate::ports::ApprovalLevel::Default => t!("ui.footer.approval.default").into_owned(),
     }
 }
 
 /// Footer accent for approval levels (TUI palette; loosely aligned with Desktop).
-pub(in crate::ui) fn approval_level_accent_color(level: &str) -> Option<Color> {
-    match crate::ports::normalize_approval_level(level).as_str() {
-        "bypass-approval" => Some(Color::Yellow),
-        _ => None,
+pub(in crate::ui) fn approval_level_accent_color(
+    level: crate::ports::ApprovalLevel,
+) -> Option<Color> {
+    match level {
+        crate::ports::ApprovalLevel::BypassApproval => Some(Color::Yellow),
+        crate::ports::ApprovalLevel::Default => None,
     }
 }
 
-pub(crate) fn tui_mode_label(mode: &str) -> String {
-    if crate::ports::normalize_tui_mode(mode) == crate::ports::TUI_MODE_FULLSCREEN {
-        t!("ui.picker.tui.fullscreen").into_owned()
-    } else {
-        t!("ui.picker.tui.inline").into_owned()
+pub(crate) fn tui_mode_label(mode: crate::ports::TuiMode) -> String {
+    match mode {
+        crate::ports::TuiMode::Fullscreen => t!("ui.picker.tui.fullscreen").into_owned(),
+        crate::ports::TuiMode::Inline => t!("ui.picker.tui.inline").into_owned(),
     }
 }
 
@@ -659,15 +660,15 @@ pub(in crate::ui) fn build_approval_picker_lines(
     app: &TuiViewModel<'_>,
     max_items: usize,
 ) -> Vec<Line<'static>> {
-    const OPTIONS: [&str; 2] = ["default", "bypass-approval"];
+    let options = crate::ports::ApprovalLevel::ALL;
     let selected = app
         .approval_picker_index
-        .min(OPTIONS.len().saturating_sub(1));
-    let total = OPTIONS.len();
+        .min(options.len().saturating_sub(1));
+    let total = options.len();
     let (start, end) = inline_picker_bounds(total, selected, max_items);
 
     let mut lines = Vec::new();
-    for (idx, level) in OPTIONS.iter().enumerate().take(end).skip(start) {
+    for (idx, level) in options.iter().copied().enumerate().take(end).skip(start) {
         let is_selected = idx == selected;
         let row_style = inline_picker_text_style(is_selected);
         lines.push(Line::from(vec![
@@ -683,16 +684,13 @@ pub(in crate::ui) fn build_tui_picker_lines(
     app: &TuiViewModel<'_>,
     max_items: usize,
 ) -> Vec<Line<'static>> {
-    const OPTIONS: [&str; 2] = [
-        crate::ports::TUI_MODE_INLINE,
-        crate::ports::TUI_MODE_FULLSCREEN,
-    ];
-    let selected = app.tui_picker_index.min(OPTIONS.len().saturating_sub(1));
-    let total = OPTIONS.len();
+    let options = crate::ports::TuiMode::ALL;
+    let selected = app.tui_picker_index.min(options.len().saturating_sub(1));
+    let total = options.len();
     let (start, end) = inline_picker_bounds(total, selected, max_items);
 
     let mut lines = Vec::new();
-    for (idx, mode) in OPTIONS.iter().enumerate().take(end).skip(start) {
+    for (idx, mode) in options.iter().copied().enumerate().take(end).skip(start) {
         let is_selected = idx == selected;
         let row_style = inline_picker_text_style(is_selected);
         lines.push(Line::from(vec![

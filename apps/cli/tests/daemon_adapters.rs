@@ -63,7 +63,7 @@ mod daemon {
                 })
                 .collect(),
             loop_enabled: false,
-            approval_level: "default".to_string(),
+            approval_level: spirit::ports::ApprovalLevel::Default,
             subagent_sessions: Vec::new(),
             desktop_messages: Some(conversation_snapshots(view, &Default::default(), None)),
         }

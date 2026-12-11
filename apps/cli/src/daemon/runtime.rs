@@ -26,9 +26,9 @@ use crate::{
     model_registry::AppConfig,
     plan::{self, PlanMetadata, bootstrap_plan_metadata},
     ports::{
-        ArchivedLlmMessage, AssistantAuxArchiveEntry, ChatArchive, McpStatusSnapshot,
-        OpenSessionOutcome, StoredSessionDocument, SubagentSessionArchiveEntry,
-        SubagentSessionSummary, ThreadSessionListItem, normalize_approval_level,
+        ApprovalLevel, ArchivedLlmMessage, AssistantAuxArchiveEntry, ChatArchive,
+        McpStatusSnapshot, OpenSessionOutcome, StoredSessionDocument, SubagentSessionArchiveEntry,
+        SubagentSessionSummary, ThreadSessionListItem, WorkspaceBinding,
     },
     rewind::{self, ConversationMessageSnapshot, RewindRestoreOutcome, TurnRewindTarget},
     runtime_sync::RuntimeSyncState,
@@ -1412,7 +1412,7 @@ impl DaemonRuntime {
 
     pub fn save_hook_entry(
         &mut self,
-        workspace_binding: Option<&str>,
+        workspace_binding: Option<WorkspaceBinding>,
         request: &crate::hooks_types::SaveHookEntryRequest,
     ) -> Result<()> {
         let mut params = json!({
@@ -1736,15 +1736,14 @@ impl DaemonRuntime {
         Ok(())
     }
 
-    pub fn approval_level(&self) -> &str {
+    pub fn approval_level(&self) -> ApprovalLevel {
         self.sync.session.approval_level()
     }
 
-    pub fn set_approval_level(&mut self, approval_level: &str) -> Result<()> {
-        let normalized = normalize_approval_level(approval_level);
+    pub fn set_approval_level(&mut self, approval_level: ApprovalLevel) -> Result<()> {
         self.call_daemon(
             "session.setApprovalLevel",
-            Some(json!({ "approvalLevel": normalized })),
+            Some(json!({ "approvalLevel": approval_level })),
         )?;
         self.sync_snapshot_remote()?;
         Ok(())
@@ -2342,7 +2341,6 @@ impl DaemonRuntime {
                 .unwrap_or(0),
         };
         let mut archive = chat_archive_from_bridge(bridge_archive);
-        archive.approval_level = normalize_approval_level(&archive.approval_level);
         archive.desktop_messages = (!desktop_messages.is_empty()).then_some(desktop_messages);
         Ok((archive, stored))
     }
@@ -3179,7 +3177,7 @@ mod tests {
         }
         assert!(runtime.is_busy());
         assert!(runtime.loop_enabled());
-        assert_eq!(runtime.approval_level(), "bypass-approval");
+        assert_eq!(runtime.approval_level(), ApprovalLevel::BypassApproval);
         assert_eq!(runtime.session().pending_image_paths(), &["/tmp/a.png"]);
         runtime.client.close();
         server.join().unwrap();

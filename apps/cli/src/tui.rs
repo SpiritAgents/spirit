@@ -22,8 +22,9 @@ use crate::{
     move_background::{MoveBackgroundHintState, first_moveable_background_tool_call_id},
     plan::PlanMetadata,
     ports::{
-        AppPaths, AssistantAuxArchiveEntry, ConfigStore, OpenSessionOutcome, SessionLookup,
-        SubagentSessionArchiveEntry, SubagentSessionSummary, find_session_by_id_or_title,
+        AppPaths, ApprovalLevel, AssistantAuxArchiveEntry, ConfigStore, OpenSessionOutcome,
+        SessionLookup, SubagentSessionArchiveEntry, SubagentSessionSummary, TuiMode,
+        WorkspaceBinding, find_session_by_id_or_title,
     },
     rewind::{self, ConversationMessageSnapshot, MessageIds, PersistedRow, TurnRewindTarget},
     rules::RuleEntry,
@@ -120,7 +121,7 @@ pub struct TuiShell {
     cli_ui_hooks: Vec<CliUiHookView>,
     ui_runtime_state: UiRuntimeState,
     /// Mirrors Desktop `workspaceBinding`; CLI defaults to project.
-    workspace_binding: String,
+    workspace_binding: WorkspaceBinding,
     file_reference_index_loading: bool,
     /// Session lifecycle notices (load/fork confirmations); re-appended after a
     /// live desktop timeline resync rebuilds the conversation and never stored
@@ -128,12 +129,12 @@ pub struct TuiShell {
     session_notices: Vec<ThreadMessage>,
     inline_mode: bool,
     inline_scrollback: inline::InlineScrollback,
-    pending_tui_mode: Option<String>,
+    pending_tui_mode: Option<TuiMode>,
 }
 
 impl TuiShell {
-    pub fn apply_cli_approval_level(&mut self, raw: &str) -> Result<()> {
-        crate::cli_bootstrap::apply_approval_level(&mut self.runtime, raw)
+    pub fn apply_cli_approval_level(&mut self, level: ApprovalLevel) -> Result<()> {
+        crate::cli_bootstrap::apply_approval_level(&mut self.runtime, level)
     }
 
     pub fn new_with_mode(inline: bool) -> Result<Self> {
@@ -186,7 +187,7 @@ impl TuiShell {
             extension_entries: Vec::new(),
             cli_ui_hooks: Vec::new(),
             ui_runtime_state: UiRuntimeState::placeholder(),
-            workspace_binding: "project".to_string(),
+            workspace_binding: WorkspaceBinding::Project,
             file_reference_index_loading: false,
             session_notices: Vec::new(),
             inline_mode: false,
@@ -272,7 +273,7 @@ impl TuiShell {
             } else {
                 UiRuntimeState::from_terminal_query()
             },
-            workspace_binding: "project".to_string(),
+            workspace_binding: WorkspaceBinding::Project,
             file_reference_index_loading: false,
             session_notices: Vec::new(),
             inline_mode,

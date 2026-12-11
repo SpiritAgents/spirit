@@ -69,8 +69,8 @@ pub(in crate::ui) fn build_footer_line(app: &TuiViewModel<'_>, width: usize) -> 
     } else {
         t!("ui.footer.loop.off")
     };
-    let approval_label = approval_level_label(&app.approval_level);
-    let approval_style = approval_level_accent_color(&app.approval_level)
+    let approval_label = approval_level_label(app.approval_level);
+    let approval_style = approval_level_accent_color(app.approval_level)
         .map(|color| Style::default().fg(color))
         .unwrap_or(footer_style);
     let left_prefix = format!("{}  |  ", mode_label);

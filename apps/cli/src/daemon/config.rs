@@ -234,7 +234,7 @@ mod tests {
         let stored = base_config();
         let mut next = stored.clone();
         next.ui_locale = Some("zh-Hans-CN".to_string());
-        next.tui = "fullscreen".to_string();
+        next.tui = crate::ports::TuiMode::Fullscreen;
         next.extra.insert("theme".to_string(), json!("dark"));
 
         assert!(!transport_config_will_change(&stored, &next));

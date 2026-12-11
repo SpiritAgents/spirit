@@ -7,9 +7,9 @@ use crate::{
     logging,
     model_registry::{AppConfig, config_file_path},
     ports::{
-        AppPaths, ArchivedLlmMessage, ChatArchive, ChatRepository, ConfigStore,
+        AppPaths, ApprovalLevel, ArchivedLlmMessage, ChatArchive, ChatRepository, ConfigStore,
         StoredSessionDocument, SubagentSessionArchiveEntry, ThreadSessionListItem,
-        normalize_approval_level,
+        deserialize_approval_level_or_default,
     },
     thread_timeline::PersistedTimelineTurn,
 };
@@ -92,8 +92,8 @@ impl ChatRepository for JsonChatRepository {
 struct StoredSessionConversation {
     #[serde(default)]
     session_title_source: Option<String>,
-    #[serde(default)]
-    approval_level: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_approval_level_or_default")]
+    approval_level: ApprovalLevel,
     #[serde(default)]
     loop_enabled: bool,
     llm_history: Vec<ArchivedLlmMessage>,
@@ -125,9 +125,7 @@ pub(crate) fn stored_session_document(stored: serde_json::Value) -> Result<Store
             assistant_aux,
             llm_history: conversation.llm_history,
             loop_enabled: conversation.loop_enabled,
-            approval_level: normalize_approval_level(
-                conversation.approval_level.as_deref().unwrap_or("default"),
-            ),
+            approval_level: conversation.approval_level,
             subagent_sessions: conversation.subagent_sessions,
             desktop_messages: Some(desktop_messages),
         },

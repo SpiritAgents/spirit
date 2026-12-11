@@ -9,6 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use spirit::ports::{ApprovalLevel, TuiMode};
 use spirit::tui::{InlineRecreate, TerminalGuard};
 use spirit::{
     AutomationCommand, ConfigCommand, ExtensionCommand, ExtensionMarketplaceCommand, GitCommand,
@@ -45,17 +46,23 @@ struct Cli {
     #[arg(short = 'm', long, value_name = "model")]
     model: Option<String>,
 
-    /// Set approval level: default, bypass-approval (persisted for the session).
-    #[arg(short = 'a', long, value_name = "approval")]
-    approval: Option<String>,
+    /// Set approval level (persisted for the session).
+    #[arg(short = 'a', long, value_enum, value_name = "approval")]
+    approval: Option<ApprovalLevel>,
 
     /// UI language locale code (persisted).
     #[arg(long = "language", short = 'l', value_name = "language")]
     language: Option<String>,
 
-    /// TUI layout for this process only: inline or fullscreen (not persisted).
-    #[arg(short = 't', long = "tui", value_name = "tui", global = true)]
-    tui: Option<String>,
+    /// TUI layout for this process only (not persisted).
+    #[arg(
+        short = 't',
+        long = "tui",
+        value_enum,
+        value_name = "tui",
+        global = true
+    )]
+    tui: Option<TuiMode>,
 
     #[command(subcommand)]
     command: Option<Commands>,
@@ -452,9 +459,9 @@ fn main() -> Result<()> {
     };
     let options = GlobalCliOptions {
         model: cli.model.clone(),
-        approval: cli.approval.clone(),
+        approval: cli.approval,
         language: cli.language.clone(),
-        tui: cli.tui.clone(),
+        tui: cli.tui,
     };
 
     let config = bootstrap_config(&options)?;
@@ -671,10 +678,6 @@ fn into_session_command(action: SessionAction) -> SessionCommand {
     }
 }
 
-fn is_inline_tui(mode: &str) -> bool {
-    mode == spirit::ports::TUI_MODE_INLINE
-}
-
 struct InlineViewportState {
     inline: bool,
     last_viewport: ratatui::layout::Rect,
@@ -705,9 +708,9 @@ fn apply_session_tui_switch(
     guard: &mut TerminalGuard,
     shell: &mut TuiShell,
     viewport: &mut InlineViewportState,
-    next: &str,
+    next: TuiMode,
 ) -> Result<()> {
-    let next_inline = is_inline_tui(next);
+    let next_inline = next.is_inline();
     if next_inline == viewport.inline {
         return Ok(());
     }
@@ -730,7 +733,7 @@ fn run_interactive(
     options: &GlobalCliOptions,
     config: &spirit::model_registry::AppConfig,
 ) -> Result<()> {
-    let inline = is_inline_tui(&resolve_session_tui_mode(options, config));
+    let inline = resolve_session_tui_mode(options, config).is_inline();
     let (mut guard, mut terminal) = TerminalGuard::enter(inline)?;
     let run_result = run_app(&mut terminal, &mut guard, options, inline);
     drop(terminal);
@@ -757,7 +760,7 @@ fn run_shell(
     inline: bool,
     shell: &mut TuiShell,
 ) -> Result<()> {
-    if let Some(approval) = options.approval.as_deref() {
+    if let Some(approval) = options.approval {
         shell.apply_cli_approval_level(approval)?;
     }
     shell.run_deferred_session_start()?;
@@ -772,7 +775,7 @@ fn run_shell(
 
     while !shell.should_quit() && !guard.termination_requested() {
         if let Some(next) = shell.take_pending_tui_mode() {
-            apply_session_tui_switch(terminal, guard, shell, &mut viewport, &next)?;
+            apply_session_tui_switch(terminal, guard, shell, &mut viewport, next)?;
             dirty = true;
         }
         if shell.poll_runtime() {
@@ -1914,8 +1917,15 @@ mod tests {
     fn approval_before_prompt_still_applies() {
         let cli = Cli::try_parse_from(["spirit", "-a", "bypass-approval", "-p", "hello"])
             .expect("options before -p should parse normally");
-        assert_eq!(cli.approval.as_deref(), Some("bypass-approval"));
+        assert_eq!(cli.approval, Some(ApprovalLevel::BypassApproval));
         assert_eq!(cli.prompt, vec!["hello"]);
+
+        let cli = Cli::try_parse_from(["spirit", "--tui", "fullscreen"])
+            .expect("valid --tui mode parses");
+        assert_eq!(cli.tui, Some(TuiMode::Fullscreen));
+
+        assert!(Cli::try_parse_from(["spirit", "--approval", "unknown"]).is_err());
+        assert!(Cli::try_parse_from(["spirit", "--tui", "unknown"]).is_err());
     }
 
     fn key(code: KeyCode) -> KeyEvent {

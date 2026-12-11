@@ -43,9 +43,8 @@ fn run_headless_session(
     prompt: &str,
     options: &GlobalCliOptions,
 ) -> Result<()> {
-    if let Some(approval) = options.approval.as_deref() {
-        let level = crate::cli_bootstrap::parse_cli_approval_level(approval)?;
-        runtime.set_approval_level(&level)?;
+    if let Some(approval) = options.approval {
+        runtime.set_approval_level(approval)?;
     }
 
     runtime.run_session_start("startup")?;

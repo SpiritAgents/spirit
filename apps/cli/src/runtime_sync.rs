@@ -494,8 +494,7 @@ impl RuntimeSyncState {
         self.session.clear_pending_images();
         self.session.clear_pending_mcp_resources();
         self.session.set_loop_enabled(snapshot.loop_enabled);
-        self.session
-            .set_approval_level(snapshot.approval_level.as_str());
+        self.session.set_approval_level(snapshot.approval_level);
         for path in snapshot.pending_image_paths {
             self.session.add_pending_image(path);
         }

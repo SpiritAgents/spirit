@@ -733,21 +733,21 @@ impl TuiShell {
     pub(crate) fn handle_approval_slash(&mut self, args: &[&str]) {
         match args {
             [] => self.open_approval_picker(),
-            [level] => {
-                let normalized = crate::ports::normalize_approval_level(level);
-                match self.runtime.set_approval_level(&normalized) {
+            [raw] => match ApprovalLevel::parse_strict(raw) {
+                Some(level) => match self.runtime.set_approval_level(level) {
                     Ok(()) => self.push_agent_message(
                         t!(
                             "tui.approval.changed",
-                            level = crate::ui::approval_level_label(&normalized)
+                            level = crate::ui::approval_level_label(level)
                         )
                         .into_owned(),
                     ),
                     Err(err) => {
                         self.push_agent_message(t!("tui.approval.failed", err = err).into_owned())
                     }
-                }
-            }
+                },
+                None => self.push_agent_message(t!("tui.approval.usage").into_owned()),
+            },
             _ => self.push_agent_message(t!("tui.approval.usage").into_owned()),
         }
     }
@@ -755,7 +755,10 @@ impl TuiShell {
     pub(crate) fn handle_tui_slash(&mut self, args: &[&str]) {
         match args {
             [] => self.open_tui_picker(),
-            [mode] => self.persist_tui_mode(mode),
+            [raw] => match TuiMode::parse_strict(raw) {
+                Some(mode) => self.persist_tui_mode(mode),
+                None => self.push_agent_message(t!("tui.tui.usage").into_owned()),
+            },
             _ => self.push_agent_message(t!("tui.tui.usage").into_owned()),
         }
     }

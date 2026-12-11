@@ -1,7 +1,8 @@
 use anyhow::Result;
+use clap::ValueEnum;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
-use std::path::PathBuf;
+use std::{fmt, path::PathBuf};
 
 use crate::model_registry::AppConfig;
 
@@ -179,51 +180,134 @@ pub struct SubagentSessionArchiveEntry {
     pub llm_history: Vec<ArchivedLlmMessage>,
 }
 
-fn default_approval_level() -> String {
-    "default".to_string()
+/// Session approval level controlling tool execution prompts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ApprovalLevel {
+    #[default]
+    Default,
+    BypassApproval,
 }
 
-/// Canonical approval levels shown in CLI help / unknown-value errors.
-pub const APPROVAL_LEVELS: [&str; 2] = ["default", "bypass-approval"];
+impl ApprovalLevel {
+    pub const ALL: [Self; 2] = [Self::Default, Self::BypassApproval];
 
-pub fn available_approval_levels_csv() -> String {
-    APPROVAL_LEVELS.join(", ")
-}
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Default => "default",
+            Self::BypassApproval => "bypass-approval",
+        }
+    }
 
-/// Soft normalize used by archives / internal paths: unknown values become `default`.
-pub fn normalize_approval_level(value: &str) -> String {
-    parse_approval_level_strict(value).unwrap_or_else(|| "default".to_string())
-}
+    pub fn parse_strict(value: &str) -> Option<Self> {
+        match value.trim() {
+            "default" => Some(Self::Default),
+            "bypass-approval" => Some(Self::BypassApproval),
+            _ => None,
+        }
+    }
 
-/// Strict parse for CLI flags: unknown values return `None` (do not fall back to default).
-pub fn parse_approval_level_strict(value: &str) -> Option<String> {
-    match value.trim() {
-        "default" => Some("default".to_string()),
-        "bypass-approval" => Some("bypass-approval".to_string()),
-        _ => None,
+    pub fn picker_index(self) -> usize {
+        Self::ALL
+            .iter()
+            .position(|level| *level == self)
+            .unwrap_or(0)
     }
 }
 
-pub const TUI_MODE_INLINE: &str = "inline";
-pub const TUI_MODE_FULLSCREEN: &str = "fullscreen";
-pub const TUI_MODES: [&str; 2] = [TUI_MODE_INLINE, TUI_MODE_FULLSCREEN];
-
-pub fn available_tui_modes_csv() -> String {
-    TUI_MODES.join(", ")
-}
-
-/// Strict parse for CLI flags and `/tui`: unknown values return `None`.
-pub fn parse_tui_mode_strict(value: &str) -> Option<String> {
-    match value.trim().to_ascii_lowercase().as_str() {
-        TUI_MODE_INLINE => Some(TUI_MODE_INLINE.to_string()),
-        TUI_MODE_FULLSCREEN => Some(TUI_MODE_FULLSCREEN.to_string()),
-        _ => None,
+impl fmt::Display for ApprovalLevel {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
     }
 }
 
-/// Soft normalize used by config: unknown values become `inline`.
-pub fn normalize_tui_mode(value: &str) -> String {
-    parse_tui_mode_strict(value).unwrap_or_else(|| TUI_MODE_INLINE.to_string())
+/// Deserializes an `ApprovalLevel` from wire/archive JSON, falling back to `Default`
+/// when an unknown or null string appears so older/external payloads remain readable.
+pub(crate) fn deserialize_approval_level_or_default<'de, D>(
+    deserializer: D,
+) -> std::result::Result<ApprovalLevel, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let raw = Option::<String>::deserialize(deserializer)?;
+    Ok(raw
+        .as_deref()
+        .and_then(ApprovalLevel::parse_strict)
+        .unwrap_or_default())
+}
+
+/// Interactive TUI layout mode.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum TuiMode {
+    #[default]
+    Inline,
+    Fullscreen,
+}
+
+impl TuiMode {
+    pub const ALL: [Self; 2] = [Self::Inline, Self::Fullscreen];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Inline => "inline",
+            Self::Fullscreen => "fullscreen",
+        }
+    }
+
+    pub const fn is_inline(self) -> bool {
+        matches!(self, Self::Inline)
+    }
+
+    pub fn parse_strict(value: &str) -> Option<Self> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "inline" => Some(Self::Inline),
+            "fullscreen" => Some(Self::Fullscreen),
+            _ => None,
+        }
+    }
+
+    pub fn picker_index(self) -> usize {
+        Self::ALL.iter().position(|mode| *mode == self).unwrap_or(0)
+    }
+}
+
+impl fmt::Display for TuiMode {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// Deserializes a `TuiMode` from config JSON, falling back to `Inline` when unknown.
+pub(crate) fn deserialize_tui_mode_or_default<'de, D>(
+    deserializer: D,
+) -> std::result::Result<TuiMode, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let raw = Option::<String>::deserialize(deserializer)?;
+    Ok(raw
+        .as_deref()
+        .and_then(TuiMode::parse_strict)
+        .unwrap_or_default())
+}
+
+/// Mirrors Desktop `workspaceBinding` for hook/workspace scope resolution.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum WorkspaceBinding {
+    #[default]
+    Project,
+    None,
+}
+
+impl WorkspaceBinding {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Project => "project",
+            Self::None => "none",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -242,8 +326,8 @@ pub struct ChatArchive {
     pub llm_history: Vec<ArchivedLlmMessage>,
     #[serde(default)]
     pub loop_enabled: bool,
-    #[serde(default = "default_approval_level")]
-    pub approval_level: String,
+    #[serde(default, deserialize_with = "deserialize_approval_level_or_default")]
+    pub approval_level: ApprovalLevel,
     #[serde(default)]
     pub subagent_sessions: Vec<SubagentSessionArchiveEntry>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -436,5 +520,36 @@ mod tests {
             find_session_by_id_or_title(&sessions, "Release"),
             SessionLookup::NotFound
         );
+    }
+
+    #[test]
+    fn approval_level_and_tui_mode_serialize_and_parse_canonically() {
+        assert_eq!(
+            serde_json::to_string(&ApprovalLevel::Default).unwrap(),
+            "\"default\""
+        );
+        assert_eq!(
+            serde_json::to_string(&ApprovalLevel::BypassApproval).unwrap(),
+            "\"bypass-approval\""
+        );
+        assert_eq!(
+            ApprovalLevel::parse_strict("bypass-approval"),
+            Some(ApprovalLevel::BypassApproval)
+        );
+        assert_eq!(ApprovalLevel::parse_strict("invalid"), None);
+
+        assert_eq!(
+            serde_json::to_string(&TuiMode::Inline).unwrap(),
+            "\"inline\""
+        );
+        assert_eq!(
+            serde_json::to_string(&TuiMode::Fullscreen).unwrap(),
+            "\"fullscreen\""
+        );
+        assert_eq!(
+            TuiMode::parse_strict("FULLSCREEN"),
+            Some(TuiMode::Fullscreen)
+        );
+        assert_eq!(TuiMode::parse_strict("invalid"), None);
     }
 }
