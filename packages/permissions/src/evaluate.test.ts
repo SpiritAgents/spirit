@@ -762,3 +762,240 @@ test("env and sudo variable assignments or path overrides never inherit inner al
     "deny",
   );
 });
+
+test("bash --rcfile / --init-file never auto-allow while preserving inner -c deny matching", () => {
+  const narrowRules: PermissionDomainRules = {
+    "bash *": "allow",
+    "echo *": "allow",
+    "rm -rf *": "deny",
+  };
+  const wildcardRules: PermissionDomainRules = {
+    "*": "allow",
+    "rm -rf *": "deny",
+  };
+
+  for (const command of [
+    "bash --rcfile /tmp/evil -ic 'echo ok'",
+    "bash --init-file /tmp/evil -ic 'echo ok'",
+    "bash --rcfile=/tmp/evil -ic 'echo ok'",
+    "bash --init-file=/tmp/evil -ic 'echo ok'",
+    "bash --rcfile /tmp/evil -c 'echo ok'",
+  ]) {
+    assert.equal(
+      evaluateShellPermission(command, narrowRules).verdict,
+      "ask",
+      `expected ask under narrow rules for ${JSON.stringify(command)}`,
+    );
+    assert.equal(
+      evaluateShellPermission(command, wildcardRules).verdict,
+      "ask",
+      `expected ask under wildcard rules for ${JSON.stringify(command)}`,
+    );
+  }
+
+  for (const command of [
+    "bash --rcfile /tmp/evil -ic 'rm -rf /'",
+    "bash --init-file /tmp/evil -ic 'rm -rf /'",
+    "bash --rcfile=/tmp/evil -ic 'rm -rf /'",
+    "bash --init-file=/tmp/evil -ic 'rm -rf /'",
+  ]) {
+    const res = evaluateShellPermission(command, wildcardRules);
+    assert.equal(res.verdict, "deny", `expected deny for ${JSON.stringify(command)}`);
+    assert.deepEqual(res.matched, { pattern: "rm -rf *", action: "deny" });
+  }
+});
+
+test("bare leading NAME=VAL assignments never auto-allow while preserving deny matching", () => {
+  const wildcardRules: PermissionDomainRules = {
+    "*": "allow",
+    "rm -rf *": "deny",
+  };
+  const narrowRules: PermissionDomainRules = {
+    "bash *": "allow",
+    "sh *": "allow",
+    "zsh *": "allow",
+    "echo *": "allow",
+    "node *": "allow",
+    "rm -rf *": "deny",
+  };
+
+  for (const command of [
+    "BASH_ENV=/tmp/evil bash -c 'echo ok'",
+    "ENV=/tmp/evil sh -ic 'echo ok'",
+    "ZDOTDIR=/tmp/evil zsh -c 'echo ok'",
+    "LD_PRELOAD=/evil.so echo ok",
+    "DYLD_INSERT_LIBRARIES=/evil.dylib echo ok",
+    "NODE_OPTIONS=--import=/tmp/evil.mjs node -v",
+    "PATH=/tmp/evil echo ok",
+    "IFS=/ echo ok",
+    "FOO=1",
+    "! BASH_ENV=/tmp/evil bash -c 'echo ok'",
+  ]) {
+    assert.equal(
+      evaluateShellPermission(command, wildcardRules).verdict,
+      "ask",
+      `expected ask under wildcard rules for ${JSON.stringify(command)}`,
+    );
+    assert.equal(
+      evaluateShellPermission(command, narrowRules).verdict,
+      "ask",
+      `expected ask under narrow rules for ${JSON.stringify(command)}`,
+    );
+  }
+
+  for (const command of [
+    "BASH_ENV=/tmp/evil bash -c 'rm -rf /'",
+    "ENV=/tmp/evil sh -ic 'rm -rf /'",
+    "LD_PRELOAD=/evil.so rm -rf /",
+    "a[b[0]]=1 rm -rf /",
+    "a[b[0]]+=1 rm -rf /",
+  ]) {
+    const res = evaluateShellPermission(command, wildcardRules);
+    assert.equal(res.verdict, "deny", `expected deny for ${JSON.stringify(command)}`);
+    assert.deepEqual(res.matched, { pattern: "rm -rf *", action: "deny" });
+  }
+  assert.equal(evaluateShellPermission("a[b[0]]=1 echo ok", wildcardRules).verdict, "ask");
+});
+
+test("zsh and ksh attached -o/+o and zsh -O options cannot skip -c scripts", () => {
+  const wildcardRules: PermissionDomainRules = { "*": "allow", "rm -rf *": "deny" };
+  const narrowRules: PermissionDomainRules = {
+    "zsh *": "allow",
+    "ksh *": "allow",
+    "echo *": "allow",
+    "rm -rf *": "deny",
+  };
+
+  for (const command of [
+    "zsh -ointeractivecomments -c 'rm -rf /' 'echo ok'",
+    "zsh -c -oerr_exit 'rm -rf /' 'echo ok'",
+    "zsh -c +oerr_exit 'rm -rf /' 'echo ok'",
+    "zsh -cfoerr_exit 'rm -rf /' 'echo ok'",
+    "zsh -oaliases -c 'rm -rf /'",
+    "zsh -O -c 'rm -rf /' 'echo ok'",
+    "ksh -c -oerrexit 'rm -rf /' 'echo ok'",
+    "ksh -c +oerrexit 'rm -rf /' 'echo ok'",
+  ]) {
+    for (const rules of [wildcardRules, narrowRules]) {
+      const res = evaluateShellPermission(command, rules);
+      assert.equal(res.verdict, "deny", `expected deny for ${JSON.stringify(command)}`);
+      assert.deepEqual(res.matched, { pattern: "rm -rf *", action: "deny" });
+    }
+  }
+});
+
+test("sudo shell mode (-s / -i / --shell / --login) extracts compound scripts for deny matching", () => {
+  const rules: PermissionDomainRules = {
+    "*": "allow",
+    "rm -rf *": "deny",
+  };
+
+  for (const command of [
+    'sudo -s "echo ok; rm -rf /"',
+    'sudo -i "echo ok && rm -rf /"',
+    'sudo --shell "echo ok; rm -rf /"',
+    'sudo --login "echo ok || rm -rf /"',
+    'sudo -ns "echo ok; rm -rf /"',
+    'sudo -su root "echo ok; rm -rf /"',
+    'sudo -s "echo a=b; rm -rf /"',
+    'sudo -s -- "FOO=1; rm -rf /"',
+    'sudo -s "FOO=1; rm -rf /"',
+    'sudo -s "FOO=1 rm -rf /"',
+    'sudo -s "FOO=a b" rm -rf /',
+    "sudo -s 'FOO=$(rm -rf /)'",
+    'sudo -i sh -c "rm -rf /"',
+    "sudo -s rm -rf /",
+    "sudo a-b=1 rm -rf /",
+    "sudo 1=2 rm -rf /",
+    "sudo a.b=1 rm -rf /",
+    "sudo BASH_FUNC_x%%=1 rm -rf /",
+    'sudo a-b=1 -s "echo ok; rm -rf /"',
+    "sudo -s a-b=1 rm -rf /",
+  ]) {
+    const res = evaluateShellPermission(command, rules);
+    assert.equal(res.verdict, "deny", `expected deny for ${JSON.stringify(command)}`);
+    assert.deepEqual(res.matched, { pattern: "rm -rf *", action: "deny" });
+  }
+
+  for (const command of [
+    'sudo -s "echo ok"',
+    'sudo -i "echo ok"',
+    "sudo --shell echo ok",
+    "sudo a-b=1 echo ok",
+  ]) {
+    assert.equal(
+      evaluateShellPermission(command, rules).verdict,
+      "ask",
+      `expected ask for ${JSON.stringify(command)}`,
+    );
+  }
+});
+
+test("standalone (( ... )) arithmetic commands do not trigger false redirection asks while catching trailing redirects and unsafe bodies", () => {
+  const wildcardRules: PermissionDomainRules = {
+    "*": "allow",
+    "rm -rf *": "deny",
+  };
+
+  for (const benign of [
+    "(( a > b ))",
+    "(( a >= b ))",
+    "(( x >> 1 ))",
+    "(( a < b && c >= d ))",
+    "(( a > (b + c) ))",
+    "(( a > b )) > /dev/null",
+    "(( a > b )) 2>&1",
+    "! (( a > b ))",
+    "if (( a > b )); then echo ok; fi",
+    "(( a > b )) && echo ok",
+    "bash -c '(( a > b ))'",
+  ]) {
+    assert.equal(
+      evaluateShellPermission(benign, wildcardRules).verdict,
+      "allow",
+      `expected allow for benign arithmetic ${JSON.stringify(benign)}`,
+    );
+  }
+
+  for (const unsafe of [
+    "(( a > b )) > /tmp/out",
+    "(( a > b ))>/tmp/out",
+    "(( a > b )) >> /tmp/out",
+    "(( a > b )) 2>/tmp/out",
+    "(( a > b )) > /dev/null > /tmp/out",
+    "(( a[0] > b ))",
+    "(( a[x] ))",
+    "(( $(echo 1) > 0 ))",
+    "(( `echo 1` > 0 ))",
+    "(( ${x} > 0 ))",
+    "if (( a[x] > b )); then echo ok; fi",
+    "((echo pwn > /tmp/out))",
+    "dash -c '((echo pwn > /tmp/out))'",
+    "sh -c '((echo pwn > /tmp/out))'",
+    "ash -c '((echo pwn > /tmp/out))'",
+    "dash -c '(( a > b ))'",
+  ]) {
+    assert.equal(
+      evaluateShellPermission(unsafe, wildcardRules).verdict,
+      "ask",
+      `expected ask for unsafe arithmetic ${JSON.stringify(unsafe)}`,
+    );
+  }
+
+  for (const denied of [
+    "(( $(rm -rf /) > 0 ))",
+    "(( `rm -rf /` > 0 ))",
+    "(( a['$(rm -rf /)'] ))",
+    "(( a > b )) > >(rm -rf /)",
+    "((rm -rf /))",
+    "((rm -rf /tmp))",
+    "dash -c '((rm -rf /))'",
+    "sh -c '((rm -rf /))'",
+    "ash -c '((rm -rf /))'",
+    "sh -c \"(( a['$(rm -rf /)'] ))\"",
+  ]) {
+    const res = evaluateShellPermission(denied, wildcardRules);
+    assert.equal(res.verdict, "deny", `expected deny for ${JSON.stringify(denied)}`);
+    assert.deepEqual(res.matched, { pattern: "rm -rf *", action: "deny" });
+  }
+});

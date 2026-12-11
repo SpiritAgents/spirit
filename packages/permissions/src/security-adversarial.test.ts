@@ -432,6 +432,116 @@ const WRAPPER_AND_KEYWORD_ATTACKS: AttackCase[] = [
     command: "sudo LD_PRELOAD=/tmp/evil.so ls",
     expected: "ask",
   },
+  {
+    label: "bare BASH_ENV override before bash -c",
+    command: "BASH_ENV=/tmp/evil bash -c 'echo ok'",
+    expected: "ask",
+  },
+  {
+    label: "bare ENV override before sh -ic",
+    command: "ENV=/tmp/evil sh -ic 'echo ok'",
+    expected: "ask",
+  },
+  {
+    label: "bare LD_PRELOAD override under wildcard allow",
+    command: "LD_PRELOAD=/tmp/evil.so echo ok",
+    expected: "ask",
+  },
+  {
+    label: "bare DYLD_INSERT_LIBRARIES override under wildcard allow",
+    command: "DYLD_INSERT_LIBRARIES=/tmp/evil.dylib echo ok",
+    expected: "ask",
+  },
+  {
+    label: "bare NODE_OPTIONS override under wildcard allow",
+    command: "NODE_OPTIONS=--import=/tmp/evil.mjs node -v",
+    expected: "ask",
+  },
+  {
+    label: "bare ZDOTDIR override before zsh -c",
+    command: "ZDOTDIR=/tmp/evil zsh -c 'echo ok'",
+    expected: "ask",
+  },
+  {
+    label: "bare BASH_ENV override still catches inner deny",
+    command: "BASH_ENV=/tmp/evil bash -c 'rm -rf /'",
+    expected: "deny",
+  },
+  {
+    label: "sudo -s compound string with denied rm",
+    command: 'sudo -s "echo ok; rm -rf /"',
+    expected: "deny",
+  },
+  {
+    label: "sudo -i compound string with denied rm",
+    command: 'sudo -i "echo ok && rm -rf /"',
+    expected: "deny",
+  },
+  {
+    label: "sudo --shell compound string with denied rm",
+    command: 'sudo --shell "echo ok; rm -rf /"',
+    expected: "deny",
+  },
+  {
+    label: "sudo --login compound string with denied rm",
+    command: 'sudo --login "echo ok || rm -rf /"',
+    expected: "deny",
+  },
+  {
+    label: "sudo -s compound string containing = before denied rm",
+    command: 'sudo -s "echo a=b; rm -rf /"',
+    expected: "deny",
+  },
+  {
+    label: "sudo -i nested sh -c denied rm",
+    command: 'sudo -i sh -c "rm -rf /"',
+    expected: "deny",
+  },
+  {
+    label: "sudo non-identifier env var name a-b=1 before rm",
+    command: "sudo a-b=1 rm -rf /",
+    expected: "deny",
+  },
+  {
+    label: "sudo BASH_FUNC_x%%=1 env var before rm",
+    command: "sudo BASH_FUNC_x%%=1 rm -rf /",
+    expected: "deny",
+  },
+  {
+    label: "sudo a-b=1 before -s compound script",
+    command: 'sudo a-b=1 -s "echo ok; rm -rf /"',
+    expected: "deny",
+  },
+  {
+    label: "sudo -s non-identifier env var a-b=1 before rm",
+    command: "sudo -s a-b=1 rm -rf /",
+    expected: "deny",
+  },
+  {
+    label: "sudo -s quoted NAME=; denied rm without --",
+    command: 'sudo -s "FOO=1; rm -rf /"',
+    expected: "deny",
+  },
+  {
+    label: "sudo -s quoted NAME= denied rm without --",
+    command: 'sudo -s "FOO=1 rm -rf /"',
+    expected: "deny",
+  },
+  {
+    label: "sudo -s single-quoted NAME=$(rm) without --",
+    command: "sudo -s 'FOO=$(rm -rf /)'",
+    expected: "deny",
+  },
+  {
+    label: "nested array subscript prefix assignment before rm",
+    command: "a[b[0]]=1 rm -rf /",
+    expected: "deny",
+  },
+  {
+    label: "nested array subscript append assignment before rm",
+    command: "a[b[0]]+=1 rm -rf /",
+    expected: "deny",
+  },
   { label: "/usr/bin/env rm", command: "/usr/bin/env rm -rf /", expected: "deny" },
   { label: 'quoted e"n"v rm', command: 'e"n"v rm -rf /', expected: "deny" },
   { label: "escaped \\env rm", command: "\\env rm -rf /", expected: "deny" },
@@ -849,6 +959,91 @@ const SUBSTITUTION_AND_OPERATOR_ATTACKS: AttackCase[] = [
     label: "time short flag cluster -vo unsafe output",
     command: "time -vo /tmp/out echo hi",
     expected: "ask",
+  },
+  {
+    label: "bash --rcfile before -ic benign script asks",
+    command: "bash --rcfile /tmp/evil -ic 'echo ok'",
+    expected: "ask",
+  },
+  {
+    label: "bash --init-file before -ic benign script asks",
+    command: "bash --init-file /tmp/evil -ic 'echo ok'",
+    expected: "ask",
+  },
+  {
+    label: "bash --rcfile before -ic denied rm",
+    command: "bash --rcfile /tmp/evil -ic 'rm -rf /'",
+    expected: "deny",
+  },
+  {
+    label: "bash --init-file before -ic denied rm",
+    command: "bash --init-file /tmp/evil -ic 'rm -rf /'",
+    expected: "deny",
+  },
+  {
+    label: "standalone arithmetic (( ... )) trailing output redirect asks",
+    command: "(( a > b )) > /tmp/out",
+    expected: "ask",
+  },
+  {
+    label: "standalone arithmetic (( ... )) array subscript asks",
+    command: "(( a[0] > b ))",
+    expected: "ask",
+  },
+  {
+    label: "standalone arithmetic (( ... )) command substitution denied",
+    command: "(( $(rm -rf /) > 0 ))",
+    expected: "deny",
+  },
+  {
+    label: "POSIX dash nested subshell ((rm -rf /)) denied",
+    command: "dash -c '((rm -rf /))'",
+    expected: "deny",
+  },
+  {
+    label: "POSIX sh nested subshell ((echo pwn > /tmp/out)) asks",
+    command: "sh -c '((echo pwn > /tmp/out))'",
+    expected: "ask",
+  },
+  {
+    label: "POSIX dash nested subshell (( a > b )) asks",
+    command: "dash -c '(( a > b ))'",
+    expected: "ask",
+  },
+  {
+    label: "top-level non-arithmetic ((rm -rf /)) denied",
+    command: "((rm -rf /))",
+    expected: "deny",
+  },
+  {
+    label: "top-level non-arithmetic ((echo pwn > /tmp/out)) asks",
+    command: "((echo pwn > /tmp/out))",
+    expected: "ask",
+  },
+  {
+    label: "zsh attached -ointeractivecomments before -c rm",
+    command: "zsh -ointeractivecomments -c 'rm -rf /' 'echo ok'",
+    expected: "deny",
+  },
+  {
+    label: "zsh -c followed by attached -oerr_exit before rm",
+    command: "zsh -c -oerr_exit 'rm -rf /' 'echo ok'",
+    expected: "deny",
+  },
+  {
+    label: "zsh -cfoerr_exit attached cluster before rm",
+    command: "zsh -cfoerr_exit 'rm -rf /' 'echo ok'",
+    expected: "deny",
+  },
+  {
+    label: "zsh boolean -O before -c rm",
+    command: "zsh -O -c 'rm -rf /' 'echo ok'",
+    expected: "deny",
+  },
+  {
+    label: "ksh -c followed by attached -oerrexit before rm",
+    command: "ksh -c -oerrexit 'rm -rf /' 'echo ok'",
+    expected: "deny",
   },
   // #P9: # comment inside $(...)
   {

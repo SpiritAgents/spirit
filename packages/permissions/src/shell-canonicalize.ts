@@ -22,7 +22,12 @@
  *   recursive permission evaluation.
  */
 
-import { findDollarParenEnd, findMatchingParen, skipAnsiCQuoted } from "./shell-split.js";
+import {
+  findArithmeticCommandEnd,
+  findDollarParenEnd,
+  findMatchingParen,
+  skipAnsiCQuoted,
+} from "./shell-split.js";
 
 export interface ParsedWord {
   raw: string;
@@ -41,6 +46,16 @@ export interface CanonicalStage {
 export interface NestedScriptTarget {
   /** Inner command or script text to evaluate recursively. */
   script: string;
+  /**
+   * When set, overrides whether standalone `(( ... ))` inside `script` must
+   * also be evaluated as POSIX nested subshells `( ( ... ) )` (true for
+   * `sh`/`dash`/`ash`, false for `bash`/`zsh`/`ksh`).
+   */
+  posixSubshell?: boolean;
+}
+
+export interface AnalyzeSegmentOptions {
+  posixSubshell?: boolean;
 }
 
 export interface SegmentAnalysis {
@@ -58,11 +73,12 @@ interface TokenizeResult {
 }
 
 const SAFE_OUTPUT_TARGETS = new Set(["/dev/null", "/dev/stdout", "/dev/stderr"]);
-const ENV_ASSIGNMENT_RAW_RE = /^[A-Za-z_][A-Za-z0-9_]*(?:\[[^\]]*\])?\+?=/u;
+const SUDO_SHELL_ENV_ASSIGNMENT_RE = /^[^\s=;&|<>()]+=/u;
 const DIGITS_RE = /^[0-9]+$/u;
 const MAX_UNWRAP_DEPTH = 16;
 
 const SHELL_INTERPRETERS = new Set(["sh", "bash", "zsh", "dash", "ksh", "ash"]);
+const POSIX_SUBSHELL_INTERPRETERS = new Set(["sh", "dash", "ash"]);
 const SHELL_KNOWN_LONG_BOOL_FLAGS = new Set([
   "--norc",
   "--noprofile",
@@ -254,7 +270,10 @@ const XARGS_LONG_VALUE_FLAGS = new Set([
  * Analyzes a single simple shell command segment into canonical stages,
  * nested command targets, and safety flags.
  */
-export function analyzeSimpleCommand(segment: string): SegmentAnalysis {
+export function analyzeSimpleCommand(
+  segment: string,
+  options?: AnalyzeSegmentOptions,
+): SegmentAnalysis {
   const tokenized = tokenizeSimpleCommand(segment);
   if (!tokenized.ok) {
     return { ok: false, stages: [], nestedTargets: [], forceNoAllow: true };
@@ -289,12 +308,13 @@ export function analyzeSimpleCommand(segment: string): SegmentAnalysis {
     isFirstStage = false;
 
     // Strip leading `VAR=val` assignments for command-head identification.
+    // Force `ask` (never auto-allow) on any bare leading assignment — matching
+    // `unwrapEnv` and `unwrapSudo` — so loader/interpreter overrides (e.g.
+    // `BASH_ENV=...`, `ENV=...`, `LD_PRELOAD=...`, `NODE_OPTIONS=...`, or
+    // `FOO[expr]=1`) cannot inherit an allow rule, while `deny` still wins.
     let cmdIdx = cursor;
     while (cmdIdx < words.length && isEnvAssignmentWord(words[cmdIdx]!)) {
-      if (words[cmdIdx]!.raw.includes("[")) {
-        // Array subscript assignments (e.g. `FOO[expr]=1`) evaluate arithmetic.
-        forceNoAllow = true;
-      }
+      forceNoAllow = true;
       cmdIdx += 1;
     }
 
@@ -325,14 +345,38 @@ export function analyzeSimpleCommand(segment: string): SegmentAnalysis {
       forceNoAllow = true;
     }
 
+    if (
+      !head.wasQuoted &&
+      head.raw.startsWith("((") &&
+      head.raw.endsWith("))") &&
+      head.raw.length >= 4
+    ) {
+      const body = head.raw.slice(2, -2);
+      if (options?.posixSubshell || !isSafeArithmeticBody(body)) {
+        // Under POSIX-only shells (`sh`/`dash`/`ash`), `(( ... ))` executes as
+        // nested subshells `( ( ... ) )`; at top level, non-arithmetic bodies
+        // (e.g. `((rm -rf /))`, `((echo pwn > /tmp/out))`) must also fail closed
+        // and be evaluated as shell commands so deny rules and redirection checks win.
+        forceNoAllow = true;
+        nestedTargets.push({
+          script: body,
+          ...(options?.posixSubshell ? { posixSubshell: true } : {}),
+        });
+      }
+      break;
+    }
+
     // Check nested command / dynamic dispatch commands first.
     if (SHELL_INTERPRETERS.has(headName)) {
-      const shellNested = extractShellDashC(stageWords);
+      const shellNested = extractShellDashC(headName, stageWords);
       if (shellNested.forceNoAllow) {
         forceNoAllow = true;
       }
       if (shellNested.script !== undefined) {
-        nestedTargets.push({ script: shellNested.script });
+        nestedTargets.push({
+          script: shellNested.script,
+          posixSubshell: shellNested.posixSubshell,
+        });
       }
       break;
     }
@@ -375,8 +419,8 @@ export function analyzeSimpleCommand(segment: string): SegmentAnalysis {
     if (unwrapped.forceNoAllow) {
       forceNoAllow = true;
     }
-    if (unwrapped.nestedTarget) {
-      nestedTargets.push(unwrapped.nestedTarget);
+    if (unwrapped.nestedTargets) {
+      nestedTargets.push(...unwrapped.nestedTargets);
     }
     if (unwrapped.nextCursor === undefined || unwrapped.nextCursor <= cursor) {
       break;
@@ -390,7 +434,37 @@ export function analyzeSimpleCommand(segment: string): SegmentAnalysis {
 }
 
 function isEnvAssignmentWord(word: ParsedWord): boolean {
-  return ENV_ASSIGNMENT_RAW_RE.test(word.raw.replace(/\\\r?\n/gu, ""));
+  const s = word.raw.replace(/\\\r?\n/gu, "");
+  if (s.length === 0 || !isIdentStart(s[0]!)) {
+    return false;
+  }
+  let i = 1;
+  while (i < s.length && isIdentContinue(s[i]!)) {
+    i += 1;
+  }
+  if (s[i] === "[") {
+    let bracketDepth = 0;
+    while (i < s.length) {
+      const ch = s[i]!;
+      if (ch === "[") {
+        bracketDepth += 1;
+      } else if (ch === "]") {
+        bracketDepth -= 1;
+        if (bracketDepth === 0) {
+          i += 1;
+          break;
+        }
+      }
+      i += 1;
+    }
+    if (bracketDepth !== 0) {
+      return false;
+    }
+  }
+  if (s[i] === "+") {
+    i += 1;
+  }
+  return s[i] === "=";
 }
 
 /**
@@ -443,7 +517,7 @@ function buildCanonicalForms(stageWords: readonly ParsedWord[]): string[] {
 interface UnwrapResult {
   nextCursor?: number;
   forceNoAllow?: boolean;
-  nestedTarget?: NestedScriptTarget;
+  nestedTargets?: NestedScriptTarget[];
 }
 
 function unwrapCommandStage(
@@ -548,21 +622,21 @@ function unwrapEnv(stageWords: readonly ParsedWord[], cmdIdx: number): UnwrapRes
         }
         return {
           forceNoAllow: true,
-          nestedTarget: { script: buildSplitStringScript(argWord.value, i + 2) },
+          nestedTargets: [{ script: buildSplitStringScript(argWord.value, i + 2) }],
         };
       }
       if (val.startsWith("--split-string=")) {
         const splitVal = val.slice("--split-string=".length);
         return {
           forceNoAllow: true,
-          nestedTarget: { script: buildSplitStringScript(splitVal, i + 1) },
+          nestedTargets: [{ script: buildSplitStringScript(splitVal, i + 1) }],
         };
       }
       if (val.startsWith("-S") && val.length > 2) {
         const splitVal = val.slice(2);
         return {
           forceNoAllow: true,
-          nestedTarget: { script: buildSplitStringScript(splitVal, i + 1) },
+          nestedTargets: [{ script: buildSplitStringScript(splitVal, i + 1) }],
         };
       }
 
@@ -611,7 +685,7 @@ function unwrapEnv(stageWords: readonly ParsedWord[], cmdIdx: number): UnwrapRes
             return {
               forceNoAllow: true,
               ...(splitVal !== undefined
-                ? { nestedTarget: { script: buildSplitStringScript(splitVal, trailingStart) } }
+                ? { nestedTargets: [{ script: buildSplitStringScript(splitVal, trailingStart) }] }
                 : {}),
             };
           }
@@ -944,6 +1018,8 @@ function unwrapSudo(stageWords: readonly ParsedWord[], cmdIdx: number): UnwrapRe
   let i = 1;
   let afterDoubleDash = false;
   let forceNoAllow = false;
+  let shellMode = false;
+  const shellEnvTargets: NestedScriptTarget[] = [];
 
   while (i < stageWords.length) {
     const val = stageWords[i]!.value;
@@ -956,6 +1032,7 @@ function unwrapSudo(stageWords: readonly ParsedWord[], cmdIdx: number): UnwrapRe
       if (SUDO_BOOL_FLAGS.has(val)) {
         if (val === "-s" || val === "-i" || val === "--shell" || val === "--login") {
           forceNoAllow = true;
+          shellMode = true;
         }
         i += 1;
         continue;
@@ -977,6 +1054,7 @@ function unwrapSudo(stageWords: readonly ParsedWord[], cmdIdx: number): UnwrapRe
           if (SUDO_SHORT_BOOL_CHARS.has(flag)) {
             if (flag === "s" || flag === "i") {
               forceNoAllow = true;
+              shellMode = true;
             }
             j += 1;
             continue;
@@ -1005,18 +1083,52 @@ function unwrapSudo(stageWords: readonly ParsedWord[], cmdIdx: number): UnwrapRe
       }
     }
 
-    // `sudo` accepts `VAR=VAL` environment assignments before the command.
-    // Force `ask` so loader/path overrides cannot inherit an inner allow rule.
-    if (val.includes("=") && !val.startsWith("=")) {
+    // `sudo` accepts `NAME=VAL` environment assignments before the command
+    // (unless `--` ended option/env parsing), including non-identifier names
+    // like `a-b=1` or `BASH_FUNC_x%%=1`. Force `ask` so loader/path overrides
+    // cannot inherit an inner allow rule. In shell mode (`-s`/`-i`), reject
+    // whitespace or shell metacharacters before `=` so quoted scripts like
+    // `sudo -s "echo a=b; rm -rf /"` are not skipped, and also record skipped
+    // `NAME=...` operands as nested script targets so quoted shell-mode scripts
+    // like `sudo -s "FOO=1; rm -rf /"` or `sudo -s "FOO=1 rm -rf /"` still hit
+    // deny rules while `sudo -s "FOO=a b" rm -rf /` continues to unwrap `rm`.
+    const isSudoEnvAssignment =
+      !afterDoubleDash &&
+      (shellMode
+        ? SUDO_SHELL_ENV_ASSIGNMENT_RE.test(val)
+        : val.includes("=") && !val.startsWith("="));
+    if (isSudoEnvAssignment) {
       forceNoAllow = true;
+      if (shellMode) {
+        shellEnvTargets.push({ script: val });
+      }
       i += 1;
       continue;
+    }
+
+    if (shellMode) {
+      // `sudo -s` / `sudo -i` passes remaining operands to `$SHELL -c`. Keep
+      // `nextCursor` so argv-style invocations like `sudo -i sh -c "rm -rf /"`
+      // unwrap normally, and also emit a `nestedTargets` entry so compound
+      // shell strings like `sudo -s "echo ok; rm -rf /"` split and hit deny rules.
+      const script = stageWords
+        .slice(i)
+        .map((w) => w.value)
+        .join(" ");
+      return {
+        nextCursor: cmdIdx + i,
+        forceNoAllow: true,
+        nestedTargets: [...shellEnvTargets, { script }],
+      };
     }
 
     return { nextCursor: cmdIdx + i, ...(forceNoAllow ? { forceNoAllow } : {}) };
   }
 
-  return forceNoAllow ? { forceNoAllow } : {};
+  return {
+    ...(forceNoAllow ? { forceNoAllow } : {}),
+    ...(shellEnvTargets.length > 0 ? { nestedTargets: shellEnvTargets } : {}),
+  };
 }
 
 function unwrapDoas(stageWords: readonly ParsedWord[], cmdIdx: number): UnwrapResult {
@@ -1082,13 +1194,20 @@ function unwrapDoas(stageWords: readonly ParsedWord[], cmdIdx: number): UnwrapRe
   return { nextCursor: cmdIdx + i, ...(forceNoAllow ? { forceNoAllow } : {}) };
 }
 
-function extractShellDashC(stageWords: readonly ParsedWord[]): {
+function extractShellDashC(
+  headName: string,
+  stageWords: readonly ParsedWord[],
+): {
   script?: string;
   forceNoAllow: boolean;
+  posixSubshell: boolean;
 } {
   let i = 1;
   let hasDashC = false;
   let forceNoAllow = false;
+  const posixSubshell = POSIX_SUBSHELL_INTERPRETERS.has(headName);
+  const supportsAttachedDashO = headName === "zsh" || headName === "ksh";
+  const supportsDashCapO = headName === "bash";
 
   while (i < stageWords.length) {
     const val = stageWords[i]!.value;
@@ -1096,14 +1215,15 @@ function extractShellDashC(stageWords: readonly ParsedWord[]): {
       i += 1;
       break;
     }
-    if (
-      val === "-o" ||
-      val === "+o" ||
-      val === "-O" ||
-      val === "+O" ||
-      val === "--rcfile" ||
-      val === "--init-file"
-    ) {
+    if (val === "--rcfile" || val === "--init-file") {
+      // `--rcfile` / `--init-file` sources an arbitrary startup script in
+      // addition to `-c` — never auto-allow, while still advancing past its
+      // path so `-c <script>` is extracted and evaluated for `deny` rules.
+      forceNoAllow = true;
+      i += 2;
+      continue;
+    }
+    if (val === "-o" || val === "+o" || (supportsDashCapO && (val === "-O" || val === "+O"))) {
       i += 2;
       continue;
     }
@@ -1118,7 +1238,14 @@ function extractShellDashC(stageWords: readonly ParsedWord[]): {
       let extraArgs = 0;
       for (let j = 1; j < val.length; j += 1) {
         const flag = val[j]!;
-        if (flag === "o" || flag === "O") {
+        if (flag === "o") {
+          if (supportsAttachedDashO && j + 1 < val.length) {
+            // `zsh` / `ksh` treat trailing characters after `+o` as the
+            // attached option name, consuming 0 additional argv tokens.
+            break;
+          }
+          extraArgs += 1;
+        } else if (supportsDashCapO && flag === "O") {
           extraArgs += 1;
         }
       }
@@ -1131,7 +1258,15 @@ function extractShellDashC(stageWords: readonly ParsedWord[]): {
         const flag = val[j]!;
         if (flag === "c") {
           hasDashC = true;
-        } else if (flag === "o" || flag === "O") {
+        } else if (flag === "o") {
+          if (supportsAttachedDashO && j + 1 < val.length) {
+            // `zsh` / `ksh` treat trailing characters after `-o` (e.g.
+            // `-ointeractivecomments`, `-cfoerr_exit`) as the attached option
+            // name, consuming 0 additional argv tokens.
+            break;
+          }
+          extraArgs += 1;
+        } else if (supportsDashCapO && flag === "O") {
           extraArgs += 1;
         }
       }
@@ -1144,16 +1279,17 @@ function extractShellDashC(stageWords: readonly ParsedWord[]): {
   if (!hasDashC) {
     // Invoking a shell without `-c` reads commands from stdin, heredoc,
     // herestring, pipe, or a script file — never auto-allow.
-    return { forceNoAllow: true };
+    return { forceNoAllow: true, posixSubshell };
   }
 
   const scriptWord = stageWords[i];
   if (!scriptWord) {
-    return { forceNoAllow: true };
+    return { forceNoAllow: true, posixSubshell };
   }
   return {
     script: scriptWord.value,
     forceNoAllow: forceNoAllow || scriptWord.isDynamic,
+    posixSubshell,
   };
 }
 
@@ -1283,6 +1419,30 @@ function tokenizeSimpleCommand(segment: string): TokenizeResult {
     }
     if (i >= segment.length) {
       break;
+    }
+
+    if (
+      segment[i] === "(" &&
+      segment[i + 1] === "(" &&
+      words.every((w) => !w.wasQuoted && LEADING_SHELL_KEYWORDS.has(w.value))
+    ) {
+      // Recognize standalone `(( ... ))` arithmetic compound commands so
+      // comparison/shift operators (`>`, `>=`, `>>`) inside the expression are
+      // not misclassified as file redirections, while trailing redirections
+      // after `))` continue to be parsed normally.
+      const arithEnd = findArithmeticCommandEnd(segment, i);
+      if (arithEnd !== -1) {
+        const raw = segment.slice(i, arithEnd);
+        const body = segment.slice(i + 2, arithEnd - 2);
+        words.push({
+          raw,
+          value: raw,
+          wasQuoted: false,
+          isDynamic: !isSafeArithmeticBody(body),
+        });
+        i = arithEnd;
+        continue;
+      }
     }
 
     const redir = tryReadRedirection(segment, i);
@@ -1943,6 +2103,173 @@ function skipBacktickSpan(segment: string, start: number): number {
     i += 1;
   }
   return -1;
+}
+
+/**
+ * Returns true iff `body` is a syntactically well-formed bash/zsh arithmetic
+ * expression with no substitutions, array subscripts, quotes, backslashes,
+ * shell separators, or CLI-like `<cmd> -flag` / `<cmd> /path` tokens.
+ */
+function isSafeArithmeticBody(body: string): boolean {
+  let i = 0;
+  let parenDepth = 0;
+  let expectOperand = true;
+  let sawAnyToken = false;
+
+  while (i < body.length) {
+    let sawSpace = false;
+    while (i < body.length && isSpace(body[i]!)) {
+      sawSpace = true;
+      i += 1;
+    }
+    if (i >= body.length) {
+      break;
+    }
+
+    sawAnyToken = true;
+    const ch = body[i]!;
+
+    if (expectOperand) {
+      if (ch === "(") {
+        parenDepth += 1;
+        i += 1;
+        continue;
+      }
+      const two = body.slice(i, i + 2);
+      if (two === "++" || two === "--") {
+        i += 2;
+        continue;
+      }
+      if (ch === "+" || ch === "-" || ch === "~" || ch === "!") {
+        i += 1;
+        continue;
+      }
+      if (ch === "$") {
+        const next = body[i + 1];
+        if (next === undefined || !(isIdentStart(next) || isDigit(next))) {
+          return false;
+        }
+        i += 1;
+        if (isIdentStart(next)) {
+          while (i < body.length && isIdentContinue(body[i]!)) {
+            i += 1;
+          }
+        } else {
+          while (i < body.length && isDigit(body[i]!)) {
+            i += 1;
+          }
+        }
+        expectOperand = false;
+        continue;
+      }
+      if (isIdentStart(ch)) {
+        i += 1;
+        while (i < body.length && isIdentContinue(body[i]!)) {
+          i += 1;
+        }
+        expectOperand = false;
+        continue;
+      }
+      if (isDigit(ch)) {
+        i += 1;
+        while (i < body.length && isArithNumContinue(body[i]!)) {
+          i += 1;
+        }
+        expectOperand = false;
+        continue;
+      }
+      return false;
+    }
+
+    if (ch === ")") {
+      if (parenDepth === 0) {
+        return false;
+      }
+      parenDepth -= 1;
+      i += 1;
+      continue;
+    }
+    const three = body.slice(i, i + 3);
+    if (three === "<<=" || three === ">>=") {
+      i += 3;
+      expectOperand = true;
+      continue;
+    }
+    const two = body.slice(i, i + 2);
+    if (two === "++" || two === "--") {
+      if (sawSpace && i + 2 < body.length && isIdentStart(body[i + 2]!)) {
+        return false;
+      }
+      i += 2;
+      continue;
+    }
+    if (
+      two === "**" ||
+      two === "<<" ||
+      two === ">>" ||
+      two === "<=" ||
+      two === ">=" ||
+      two === "==" ||
+      two === "!=" ||
+      two === "&&" ||
+      two === "||" ||
+      two === "+=" ||
+      two === "-=" ||
+      two === "*=" ||
+      two === "/=" ||
+      two === "%=" ||
+      two === "&=" ||
+      two === "^=" ||
+      two === "|="
+    ) {
+      i += 2;
+      expectOperand = true;
+      continue;
+    }
+    if (
+      ch === "+" ||
+      ch === "-" ||
+      ch === "*" ||
+      ch === "/" ||
+      ch === "%" ||
+      ch === "<" ||
+      ch === ">" ||
+      ch === "&" ||
+      ch === "^" ||
+      ch === "|" ||
+      ch === "?" ||
+      ch === ":" ||
+      ch === "," ||
+      ch === "="
+    ) {
+      if (
+        sawSpace &&
+        (ch === "-" || ch === "/") &&
+        i + 1 < body.length &&
+        isIdentStart(body[i + 1]!)
+      ) {
+        return false;
+      }
+      i += 1;
+      expectOperand = true;
+      continue;
+    }
+    return false;
+  }
+
+  return sawAnyToken && !expectOperand && parenDepth === 0;
+}
+
+function isIdentStart(ch: string): boolean {
+  return (ch >= "a" && ch <= "z") || (ch >= "A" && ch <= "Z") || ch === "_";
+}
+
+function isIdentContinue(ch: string): boolean {
+  return isIdentStart(ch) || isDigit(ch);
+}
+
+function isArithNumContinue(ch: string): boolean {
+  return isIdentContinue(ch) || ch === "#" || ch === ".";
 }
 
 function isSpace(ch: string): boolean {
