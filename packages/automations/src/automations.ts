@@ -18,13 +18,10 @@ function normalizeApprovalLevel(value: unknown): ApprovalLevel {
 
 export type HostAutomationWeekday = 0 | 1 | 2 | 3 | 4 | 5 | 6;
 
-/** @deprecated Use HostAutomationTimeSchedule via HostAutomationTrigger.kind === 'time'. */
-export type HostAutomationSchedule =
+export type HostAutomationTimeSchedule =
   | { kind: "hourly" }
   | { kind: "daily"; hour: number; minute: number }
   | { kind: "weekly"; weekday: HostAutomationWeekday; hour: number; minute: number };
-
-export type HostAutomationTimeSchedule = HostAutomationSchedule;
 
 export interface HostAutomationExtensionTrigger {
   kind: `extension:${string}`;

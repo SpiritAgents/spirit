@@ -17,21 +17,12 @@ test("lsToolDisplayPath relativizes workspace paths, preserves external paths, a
   assert.equal(lsToolDisplayPath("D:\\proj\\apps", "D:\\proj", "Directory"), "apps");
 });
 
-test("readFileToolDisplayBase extracts SKILL.md frontmatter name from formatted and JSON read_file output", () => {
+test("readFileToolDisplayBase extracts SKILL.md frontmatter name from raw markdown and JSON read_file output", () => {
   assert.equal(readFileToolDisplayBase("skills/foo/SKILL.md", "File"), "");
-  const formattedOutput = `[read]
-path: skills/create-rule/SKILL.md
-range: 1-6
-
-     1 | ---
-     2 | name: create-rule
-     3 | description: Author rules
-     4 | ---
-     5 | ## Goal
-`;
+  const rawMarkdown = "---\nname: create-rule\ndescription: Author rules\n---\n## Goal\n";
   assert.equal(
     readFileToolDisplayBase("skills/create-rule/SKILL.md", "File", {
-      skillMarkdownContent: formattedOutput,
+      skillMarkdownContent: rawMarkdown,
     }),
     "create-rule",
   );
@@ -42,13 +33,20 @@ range: 1-6
     endLine: 6,
     totalLines: 6,
     truncated: false,
-    content: "---\nname: create-rule\ndescription: Author rules\n---\n## Goal\n",
+    content: rawMarkdown,
   });
   assert.equal(
     readFileToolDisplayBase("skills/create-rule/SKILL.md", "File", {
       skillMarkdownContent: jsonOutput,
     }),
     "create-rule",
+  );
+  // Legacy `[read]` text output is no longer parsed.
+  assert.equal(
+    readFileToolDisplayBase("skills/create-rule/SKILL.md", "File", {
+      skillMarkdownContent: "[read]\n     1 | ---\n     2 | name: create-rule\n     3 | ---\n",
+    }),
+    "",
   );
 });
 

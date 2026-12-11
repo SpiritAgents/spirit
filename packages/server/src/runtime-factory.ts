@@ -1066,14 +1066,12 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
         path: "",
         exists: false,
         agentMode: "agent",
-        planMode: false,
       };
       toolExecutor.setAgentModeToolExposure("agent");
     } else {
       const metadata = await loadHostInstructionMetadata(
         { workspaceRoot, spiritDataDir },
         {
-          planMode: options.agentMode === "plan",
           agentMode: options.agentMode ?? "agent",
           activePlanPath: options.activePlanPath ?? "",
         },
@@ -1475,7 +1473,6 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
           const refreshed = await loadHostInstructionMetadata(
             { workspaceRoot, spiritDataDir },
             {
-              planMode: mode === "plan",
               agentMode: mode,
               activePlanPath: currentPlanMetadata?.path ?? "",
             },
@@ -1559,7 +1556,6 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
             const refreshed = await loadHostInstructionMetadata(
               { workspaceRoot, spiritDataDir },
               {
-                planMode: mode === "plan",
                 agentMode: mode,
                 activePlanPath: currentPlanMetadata?.path ?? "",
               },

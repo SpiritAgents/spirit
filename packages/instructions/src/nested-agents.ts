@@ -13,6 +13,7 @@ import {
   evaluateReadFilePermission,
   type PermissionConfigLoadResult,
 } from "@spiritagent/permissions";
+import { tokenizeSimpleCommand } from "@spiritagent/permissions/shell-canonicalize";
 import { splitShellCommandLine } from "@spiritagent/permissions/shell-split";
 
 import { stablePathId, WORKSPACE_RULE_FILE_NAME } from "./storage.js";
@@ -200,131 +201,71 @@ export function extractStaticPrefixFromGlob(pattern: string): string | undefined
   return staticSegments.join("/");
 }
 
-/** Parse workspace-relative matched file paths from `glob` tool raw output (JSON or legacy text). */
+/** Parse workspace-relative matched file paths from `glob` tool JSON output. */
 function parseGlobMatchedRelativePaths(rawOutput: string): string[] {
   const trimmedAll = rawOutput.trim();
-  if (trimmedAll.startsWith("{") && trimmedAll.endsWith("}")) {
-    try {
-      const parsed: unknown = JSON.parse(trimmedAll);
-      const record = asRecord(parsed);
-      if (record && Array.isArray(record.matches)) {
-        return record.matches.filter(
-          (entry): entry is string => typeof entry === "string" && entry.trim().length > 0,
-        );
-      }
-    } catch {
-      // Fall through to legacy text parser.
-    }
-  }
-  const separatorIndex = rawOutput.indexOf("\n\n");
-  if (separatorIndex < 0) {
+  if (!trimmedAll.startsWith("{") || !trimmedAll.endsWith("}")) {
     return [];
   }
-  const body = rawOutput.slice(separatorIndex + 2);
-  const paths: string[] = [];
-  for (const line of body.split(/\r?\n/u)) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed === "No files matched") {
-      continue;
+  try {
+    const parsed: unknown = JSON.parse(trimmedAll);
+    const record = asRecord(parsed);
+    if (record && Array.isArray(record.matches)) {
+      return record.matches.filter(
+        (entry): entry is string => typeof entry === "string" && entry.trim().length > 0,
+      );
     }
-    paths.push(trimmed);
+  } catch {
+    return [];
   }
-  return paths;
+  return [];
 }
 
-/** Parse workspace-relative matched file paths from `grep` tool raw output across all 3 modes (JSON or legacy text). */
-function parseGrepMatchedRelativePaths(rawOutput: string, outputMode?: string): string[] {
+/** Parse workspace-relative matched file paths from `grep` tool JSON output across all 3 modes. */
+function parseGrepMatchedRelativePaths(rawOutput: string): string[] {
   const trimmedAll = rawOutput.trim();
-  if (!trimmedAll || trimmedAll === "No matches found") {
+  if (!trimmedAll.startsWith("{") || !trimmedAll.endsWith("}")) {
     return [];
   }
-
-  if (trimmedAll.startsWith("{") && trimmedAll.endsWith("}")) {
-    try {
-      const parsed: unknown = JSON.parse(trimmedAll);
-      const record = asRecord(parsed);
-      if (record) {
-        const candidates = new Set<string>();
-        if (Array.isArray(record.files)) {
-          for (const entry of record.files) {
-            if (typeof entry === "string" && entry.trim()) {
-              candidates.add(entry.trim());
-            }
-          }
-          return [...candidates];
-        }
-        if (Array.isArray(record.counts)) {
-          for (const entry of record.counts) {
-            const item = asRecord(entry);
-            const file = readStringField(item, "file");
-            if (file) {
-              candidates.add(file);
-            }
-          }
-          return [...candidates];
-        }
-        if (Array.isArray(record.matches)) {
-          for (const entry of record.matches) {
-            const item = asRecord(entry);
-            const file = readStringField(item, "file");
-            if (file) {
-              candidates.add(file);
-            }
-          }
-          return [...candidates];
+  try {
+    const parsed: unknown = JSON.parse(trimmedAll);
+    const record = asRecord(parsed);
+    if (!record) {
+      return [];
+    }
+    const candidates = new Set<string>();
+    if (Array.isArray(record.files)) {
+      for (const entry of record.files) {
+        if (typeof entry === "string" && entry.trim()) {
+          candidates.add(entry.trim());
         }
       }
-    } catch {
-      // Fall through to legacy text parser.
+      return [...candidates];
     }
+    if (Array.isArray(record.counts)) {
+      for (const entry of record.counts) {
+        const item = asRecord(entry);
+        const file = readStringField(item, "file");
+        if (file) {
+          candidates.add(file);
+        }
+      }
+      return [...candidates];
+    }
+    if (Array.isArray(record.matches)) {
+      for (const entry of record.matches) {
+        const item = asRecord(entry);
+        const file = readStringField(item, "file");
+        if (file) {
+          candidates.add(file);
+        }
+      }
+      return [...candidates];
+    }
+  } catch {
+    return [];
   }
-
-  const candidates = new Set<string>();
-  for (const line of rawOutput.split(/\r?\n/u)) {
-    if (!line || line === "--" || line.startsWith("[truncated] ")) {
-      continue;
-    }
-
-    if (outputMode === "files_with_matches") {
-      const candidate = line.trim();
-      if (candidate) {
-        candidates.add(candidate);
-      }
-      continue;
-    }
-
-    if (outputMode === "count_matches") {
-      const lastColon = line.lastIndexOf(":");
-      if (lastColon > 0) {
-        candidates.add(line.slice(0, lastColon));
-      }
-      continue;
-    }
-
-    // Content mode: match lines use `:` (`<path>:<line>:<text>` or `<path>:<text>`); context
-    // lines use `-` (`<path>-<line>-<text>` or `<path>-<text>`). Always prefer `:` before `-`
-    // so hyphenated paths like `packages/lib-2-utils/issue-123-fix.ts` are never truncated at `-`.
-    const colonNumbered = /^(.+?):\d+:/u.exec(line);
-    if (colonNumbered?.[1]) {
-      candidates.add(colonNumbered[1]);
-      continue;
-    }
-
-    const firstColon = line.indexOf(":");
-    if (firstColon > 0) {
-      candidates.add(line.slice(0, firstColon));
-    }
-
-    // Context lines (`<path>-<line>-<text>`): collect every `-<digits>-` prefix so callers
-    // checking existence on disk match the full hyphenated path rather than an inner segment.
-    for (const match of line.matchAll(/-\d+-/gu)) {
-      if (match.index !== undefined && match.index > 0) {
-        candidates.add(line.slice(0, match.index));
-      }
-    }
-  }
-
-  return [...candidates];
+  return [];
 }
 
 function expandHomeDir(token: string): string {
@@ -335,86 +276,6 @@ function expandHomeDir(token: string): string {
     return path.join(os.homedir(), token.slice(2));
   }
   return token;
-}
-
-/**
- * Tokenize one simple shell command segment into unquoted words, splitting attached
- * redirection prefixes (e.g. `>packages/a/out.txt` -> `packages/a/out.txt`).
- */
-function tokenizeShellSegment(segment: string): string[] {
-  const words: string[] = [];
-  let current = "";
-  let hasToken = false;
-
-  const flush = (): void => {
-    if (hasToken) {
-      words.push(current);
-      current = "";
-      hasToken = false;
-    }
-  };
-
-  let i = 0;
-  while (i < segment.length) {
-    const ch = segment[i]!;
-
-    if (/\s/u.test(ch)) {
-      flush();
-      i += 1;
-      continue;
-    }
-
-    if (ch === "'" || ch === '"') {
-      hasToken = true;
-      const quote = ch;
-      i += 1;
-      while (i < segment.length && segment[i] !== quote) {
-        if (quote === '"' && segment[i] === "\\" && i + 1 < segment.length) {
-          current += segment[i + 1]!;
-          i += 2;
-          continue;
-        }
-        current += segment[i]!;
-        i += 1;
-      }
-      if (i < segment.length && segment[i] === quote) {
-        i += 1;
-      }
-      continue;
-    }
-
-    if (ch === "\\" && i + 1 < segment.length) {
-      hasToken = true;
-      current += segment[i + 1]!;
-      i += 2;
-      continue;
-    }
-
-    if (ch === ">" || ch === "<") {
-      flush();
-      i += 1;
-      if (i < segment.length && (segment[i] === ">" || segment[i] === "<" || segment[i] === "&")) {
-        i += 1;
-      }
-      continue;
-    }
-
-    // Handle fd-prefixed redirections like `2>foo/bar` when at word start.
-    if (!hasToken && /[0-9]/u.test(ch) && (segment[i + 1] === ">" || segment[i + 1] === "<")) {
-      i += 2;
-      if (i < segment.length && (segment[i] === ">" || segment[i] === "&")) {
-        i += 1;
-      }
-      continue;
-    }
-
-    hasToken = true;
-    current += ch;
-    i += 1;
-  }
-
-  flush();
-  return words;
 }
 
 function hasPathLikeSyntax(rawToken: string): boolean {
@@ -429,7 +290,7 @@ function hasPathLikeSyntax(rawToken: string): boolean {
 
 async function resolveCandidateToDirectory(
   rawToken: string,
-  currentCwd: string,
+  currentCwd: string | undefined,
 ): Promise<string | undefined> {
   const trimmed = rawToken.trim();
   if (!trimmed || URL_SCHEME_RE.test(trimmed)) {
@@ -437,9 +298,12 @@ async function resolveCandidateToDirectory(
   }
 
   const expanded = expandHomeDir(trimmed);
+  if (!path.isAbsolute(expanded) && currentCwd === undefined) {
+    return undefined;
+  }
   const resolved = path.isAbsolute(expanded)
     ? path.resolve(expanded)
-    : path.resolve(currentCwd, expanded);
+    : path.resolve(currentCwd!, expanded);
 
   const existing = await tryStat(resolved);
   if (existing) {
@@ -467,7 +331,7 @@ async function resolveCandidateToDirectory(
     const parentStat = await tryStat(parent);
     return parentStat?.isDirectory() ? parent : undefined;
   }
-  const anchor = path.resolve(currentCwd, firstSegment);
+  const anchor = path.resolve(currentCwd!, firstSegment);
   const anchorStat = await tryStat(anchor);
   if (!anchorStat) {
     return undefined;
@@ -496,14 +360,11 @@ export async function extractDirectoriesFromShellCommand(
   workspaceRoot: string,
 ): Promise<string[]> {
   const split = splitShellCommandLine(command);
-  const segments = split.ok
-    ? split.segments
-    : command
-        .split(/(?:&&|\|\||[;\n|])/u)
-        .map((part) => part.trim())
-        .filter(Boolean);
+  if (!split.ok) {
+    return [];
+  }
 
-  let currentCwd = path.resolve(workspaceRoot);
+  let currentCwd: string | undefined = path.resolve(workspaceRoot);
   const directories: string[] = [];
   const seenDirs = new Set<string>();
 
@@ -515,64 +376,100 @@ export async function extractDirectoriesFromShellCommand(
     }
   };
 
-  for (const segment of segments) {
-    const words = tokenizeShellSegment(segment);
+  for (const segment of split.segments) {
+    const tokenized = tokenizeSimpleCommand(segment);
+    if (!tokenized.ok) {
+      // An unparseable segment may have changed working directory (e.g. `cd` with malformed syntax);
+      // drop tracked cwd so later relative paths are not resolved against a stale directory.
+      currentCwd = undefined;
+      continue;
+    }
+
+    const segmentCwd: string | undefined = currentCwd;
+    const words = tokenized.words.map((word) => word.value);
     let idx = 0;
     while (idx < words.length && ENV_ASSIGNMENT_RE.test(words[idx]!)) {
       idx += 1;
     }
-    if (idx >= words.length) {
-      continue;
-    }
 
-    const cmd = words[idx]!;
-    const args = words.slice(idx + 1);
-    const cmdLower = cmd.toLowerCase();
+    if (idx < words.length) {
+      const cmd = words[idx]!;
+      const args = words.slice(idx + 1);
+      const cmdLower = cmd.toLowerCase();
 
-    if (cmdLower === "cd" || cmdLower === "pushd" || cmdLower === "set-location") {
-      const targetArg = args.find((arg) => arg !== "--" && !arg.startsWith("-"));
-      if (targetArg === undefined) {
-        currentCwd = os.homedir();
-        pushDir(currentCwd);
-      } else if (targetArg !== "-") {
-        const expanded = expandHomeDir(targetArg);
-        const resolved = path.isAbsolute(expanded)
-          ? path.resolve(expanded)
-          : path.resolve(currentCwd, expanded);
-        const st = await tryStat(resolved);
-        if (st?.isDirectory()) {
-          currentCwd = resolved;
+      if (cmdLower === "cd" || cmdLower === "pushd" || cmdLower === "set-location") {
+        let targetArg: string | undefined;
+        let afterDoubleDash = false;
+        for (const arg of args) {
+          if (!afterDoubleDash && arg === "--") {
+            afterDoubleDash = true;
+            continue;
+          }
+          if (!afterDoubleDash && arg !== "-" && arg.startsWith("-")) {
+            continue;
+          }
+          targetArg = arg;
+          break;
+        }
+        if (targetArg === undefined) {
+          currentCwd = os.homedir();
           pushDir(currentCwd);
+        } else if (targetArg === "-") {
+          currentCwd = undefined;
+        } else {
+          const expanded = expandHomeDir(targetArg);
+          if (!path.isAbsolute(expanded) && segmentCwd === undefined) {
+            currentCwd = undefined;
+          } else {
+            const resolved: string = path.isAbsolute(expanded)
+              ? path.resolve(expanded)
+              : path.resolve(segmentCwd!, expanded);
+            const st = await tryStat(resolved);
+            if (st?.isDirectory()) {
+              currentCwd = resolved;
+              pushDir(resolved);
+            } else if (tokenized.words.some((word) => word.isDynamic)) {
+              currentCwd = undefined;
+            }
+          }
+        }
+      } else {
+        if (hasPathLikeSyntax(cmd)) {
+          const cmdDir = await resolveCandidateToDirectory(cmd, segmentCwd);
+          // Skip toolchain executable binaries invoked from `.../bin/<tool>` (e.g. `~/.nvm/.../bin/node`,
+          // `node_modules/.bin/tsc`) at command position so invoking a runtime binary does not pull in
+          // that toolchain's own repo AGENTS.md; explicit path arguments are still inspected below.
+          if (cmdDir && !TOOLCHAIN_BIN_DIR_NAMES.has(path.basename(cmdDir).toLowerCase())) {
+            pushDir(cmdDir);
+          }
+        }
+
+        for (const arg of args) {
+          if (!arg) {
+            continue;
+          }
+
+          let candidate = arg;
+          if (arg.startsWith("-")) {
+            const eqIndex = arg.indexOf("=");
+            if (eqIndex < 0 || eqIndex === arg.length - 1) {
+              continue;
+            }
+            candidate = arg.slice(eqIndex + 1);
+          }
+
+          const dir = await resolveCandidateToDirectory(candidate, segmentCwd);
+          if (dir) {
+            pushDir(dir);
+          }
         }
       }
-      continue;
     }
 
-    if (hasPathLikeSyntax(cmd)) {
-      const cmdDir = await resolveCandidateToDirectory(cmd, currentCwd);
-      // Skip toolchain executable binaries invoked from `.../bin/<tool>` (e.g. `~/.nvm/.../bin/node`,
-      // `node_modules/.bin/tsc`) at command position so invoking a runtime binary does not pull in
-      // that toolchain's own repo AGENTS.md; explicit path arguments are still inspected below.
-      if (cmdDir && !TOOLCHAIN_BIN_DIR_NAMES.has(path.basename(cmdDir).toLowerCase())) {
-        pushDir(cmdDir);
-      }
-    }
-
-    for (const arg of args) {
-      if (!arg) {
-        continue;
-      }
-
-      let candidate = arg;
-      if (arg.startsWith("-")) {
-        const eqIndex = arg.indexOf("=");
-        if (eqIndex < 0 || eqIndex === arg.length - 1) {
-          continue;
-        }
-        candidate = arg.slice(eqIndex + 1);
-      }
-
-      const dir = await resolveCandidateToDirectory(candidate, currentCwd);
+    // Shell redirections are opened before a same-segment `cd` / `pushd` / `set-location`
+    // changes the working directory, so resolve them against `segmentCwd`.
+    for (const target of tokenized.redirectionTargets) {
+      const dir = await resolveCandidateToDirectory(target.value, segmentCwd);
       if (dir) {
         pushDir(dir);
       }
@@ -897,11 +794,7 @@ export function createNestedAgentsTracker(
 
         case "grep": {
           const glob = readStringField(req, "glob");
-          const outputMode =
-            readStringField(req, "outputMode") ?? readStringField(req, "output_mode");
-          const matchedPaths = input.failed
-            ? []
-            : parseGrepMatchedRelativePaths(input.rawOutput, outputMode);
+          const matchedPaths = input.failed ? [] : parseGrepMatchedRelativePaths(input.rawOutput);
           const dirs = await resolveGlobOrGrepTargetDirs(glob, matchedPaths, true);
           return discoverFromDirectories(dirs);
         }
