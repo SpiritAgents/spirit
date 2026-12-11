@@ -590,4 +590,37 @@ describe("amazon-bedrock provider extension", () => {
       );
     }
   });
+
+  it("replays provider-tool parts in assistant history as a compact provider_tool_history note", async () => {
+    const built = await buildBedrockModelMessages({
+      messages: [
+        { role: "user", content: [{ type: "text", text: "Question" }] },
+        {
+          role: "assistant",
+          content: [
+            {
+              type: "provider-tool",
+              id: "ws_1",
+              name: "web_search",
+              status: "done",
+              output: { action: { type: "search", query: "bedrock docs" } },
+            },
+            { type: "text", text: "Summary." },
+          ],
+        },
+      ],
+      assets: createTestContext({}).assets,
+      enablePromptCaching: false,
+    });
+
+    const assistant = built.find((msg) => msg.role === "assistant") as
+      | { content: unknown }
+      | undefined;
+    assert.deepEqual(assistant?.content, [
+      {
+        type: "text",
+        text: '<provider_tool_history>\n- web_search [done]: search "bedrock docs"\n</provider_tool_history>\n\nSummary.',
+      },
+    ]);
+  });
 });

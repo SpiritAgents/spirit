@@ -1057,11 +1057,17 @@ export class AgentRuntime<Config, State, ToolRequest> {
     }
 
     const hasPendingAssistantText = this.pendingAssistantTextStore.trim().length > 0;
+    const completedProviderTools = this.pendingStreamingRound
+      ? [...this.pendingStreamingRound.completedProviderTools.values()]
+      : [];
 
     if (hasPendingAssistantText) {
       this.historyStore.push({
         role: "assistant",
-        content: createLlmMessageContentFromText(this.pendingAssistantTextStore),
+        content: [
+          ...completedProviderTools,
+          ...createLlmMessageContentFromText(this.pendingAssistantTextStore),
+        ],
       });
       this.emitEvent({ kind: "assistant-response-completed" });
     } else {

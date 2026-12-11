@@ -6,6 +6,7 @@ import {
   type JsonObject,
   type JsonValue,
   type LlmMessage,
+  type LlmProviderToolContentPart,
 } from "./ports.js";
 import {
   appendToolResultMessage,
@@ -82,10 +83,14 @@ export function llmMessageToStateMessage(message: LlmMessage): JsonObject {
       .filter((part): part is { type: "reasoning"; text: string } => part.type === "reasoning")
       .map((part) => part.text)
       .join("");
+    const providerTools = message.content
+      .filter((part): part is LlmProviderToolContentPart => part.type === "provider-tool")
+      .map((part) => cloneLlmProviderState(part) as LlmProviderToolContentPart);
     return {
       role: "assistant",
       content: textContent.length > 0 ? textContent : null,
       ...(reasoningText ? { reasoning: reasoningText } : {}),
+      ...(providerTools.length > 0 ? { providerTools } : {}),
       tool_calls: message.toolCalls.map((toolCall) => ({
         id: toolCall.id,
         type: "function",
@@ -118,10 +123,14 @@ export function llmMessageToStateMessage(message: LlmMessage): JsonObject {
       .filter((part): part is { type: "reasoning"; text: string } => part.type === "reasoning")
       .map((part) => part.text)
       .join("");
+    const providerTools = message.content
+      .filter((part): part is LlmProviderToolContentPart => part.type === "provider-tool")
+      .map((part) => cloneLlmProviderState(part) as LlmProviderToolContentPart);
     return {
       role: "assistant",
       content: llmMessageTextContent(message.content),
       ...(reasoningText ? { reasoning: reasoningText } : {}),
+      ...(providerTools.length > 0 ? { providerTools } : {}),
       ...providerStateEntry,
     };
   }

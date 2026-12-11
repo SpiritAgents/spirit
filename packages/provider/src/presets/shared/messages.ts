@@ -1,11 +1,13 @@
 import type { ModelMessage } from "ai";
 
 import type { ProviderAssetsAccessor } from "../../contract.js";
+import { formatProviderToolReplayText } from "../../provider-tool-replay.js";
 import type {
   ProviderAssetRef,
   ProviderAssistantMessage,
   ProviderMessage,
   ProviderToolMessage,
+  ProviderToolPart,
   ProviderToolResultMediaPart,
   ProviderUserContentPart,
 } from "../../types.js";
@@ -107,6 +109,7 @@ function convertAssistantMessage(
     }
   }
 
+  const providerToolParts: ProviderToolPart[] = [];
   for (const part of message.content) {
     if (part.type === "text" && part.text.length > 0) {
       parts.push({ type: "text", text: part.text });
@@ -114,6 +117,8 @@ function convertAssistantMessage(
       if (!hasResolvedReasoning && options?.replayForeignReasoning !== false) {
         parts.push({ type: "reasoning", text: part.text });
       }
+    } else if (part.type === "provider-tool") {
+      providerToolParts.push(part);
     } else if (part.type === "tool-call") {
       parts.push({
         type: "tool-call",
@@ -121,6 +126,22 @@ function convertAssistantMessage(
         toolName: part.toolName,
         input: part.arguments,
       });
+    }
+  }
+
+  const providerToolReplayText = formatProviderToolReplayText(providerToolParts);
+  if (providerToolReplayText !== undefined) {
+    const firstTextIndex = parts.findIndex((part) => part.type === "text");
+    if (firstTextIndex >= 0) {
+      const firstText = parts[firstTextIndex] as { type: "text"; text: string };
+      parts[firstTextIndex] = {
+        type: "text",
+        text: `${providerToolReplayText}\n\n${firstText.text}`,
+      };
+    } else {
+      const firstToolCallIndex = parts.findIndex((part) => part.type === "tool-call");
+      const insertAt = firstToolCallIndex >= 0 ? firstToolCallIndex : parts.length;
+      parts.splice(insertAt, 0, { type: "text", text: providerToolReplayText });
     }
   }
 

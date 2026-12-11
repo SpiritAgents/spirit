@@ -1,3 +1,4 @@
+import { compactProviderToolValue } from "@spiritagent/provider";
 import { emitContextUsageUpdated } from "./context-usage.js";
 import {
   createLlmMessageContentFromText,
@@ -160,6 +161,7 @@ export async function startStreamingRound<Config, State, ToolRequest>(
     streamState: state,
     turn,
     rawEvents: [],
+    completedProviderTools: new Map(),
     earlyToolExecutions: new Map(),
     completion: undefined,
     completionHandled: false,
@@ -493,8 +495,21 @@ export async function handlePendingStreamEvent<Config, State, ToolRequest>(
 
   if (event.kind === "provider-tool") {
     const isTerminal = event.phase === "done" || event.phase === "error";
-    if (isTerminal) {
+    if (event.phase === "done" || event.phase === "error") {
       runtime.providerBuiltinToolTerminalSeenInStreamRoundStore = true;
+      if (event.id.length > 0 && event.name.length > 0) {
+        const compactedInput = compactProviderToolValue(event.input);
+        const compactedOutput = compactProviderToolValue(event.output);
+        pending.completedProviderTools.set(event.id, {
+          type: "provider-tool",
+          id: event.id,
+          name: event.name,
+          ...(event.label !== undefined && event.label.length > 0 ? { label: event.label } : {}),
+          status: event.phase,
+          ...(compactedInput !== undefined ? { input: compactedInput } : {}),
+          ...(compactedOutput !== undefined ? { output: compactedOutput } : {}),
+        });
+      }
     }
     runtime.awaitingPostBuiltInToolStreamDeltaStore = isTerminal;
     if (runtime.thinkingTextStore.trim()) {
@@ -561,7 +576,10 @@ export async function handlePendingStreamEvent<Config, State, ToolRequest>(
             )
           : {
               role: "assistant",
-              content: createLlmMessageContentFromText(runtime.pendingAssistantTextStore),
+              content: [
+                ...pending.completedProviderTools.values(),
+                ...createLlmMessageContentFromText(runtime.pendingAssistantTextStore),
+              ],
             },
       );
       runtime.pendingUserTurnStore = undefined;
