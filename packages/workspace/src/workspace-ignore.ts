@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 
 import ignore, { type Ignore } from "ignore";
 
+// `ignore` exports a CommonJS factory function whose type declaration collides with ESM default import typing under NodeNext.
 const createIgnore = ignore as unknown as (options?: { allowRelativePaths?: boolean }) => Ignore;
 
 const IGNORE_FILE_NAMES = [".gitignore", ".ignore"] as const;

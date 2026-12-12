@@ -67,7 +67,14 @@ function parseRecord(raw: string): ServerInstanceRecord | null {
     ) {
       return null;
     }
-    return record as unknown as ServerInstanceRecord;
+    return {
+      instanceId: record["instanceId"],
+      pid: record["pid"],
+      host: record["host"],
+      port: record["port"],
+      startedAt: record["startedAt"],
+      version: record["version"],
+    };
   } catch {
     return null;
   }

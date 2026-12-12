@@ -279,7 +279,11 @@ async function main(): Promise<void> {
           event.execution.failed,
           output,
         );
-        const req = event.execution.request as unknown as Record<string, unknown> | undefined;
+        const rawReq = event.execution.request;
+        const req =
+          typeof rawReq === "object" && rawReq !== null && !Array.isArray(rawReq)
+            ? (rawReq as Record<string, unknown>)
+            : undefined;
         const targetTool =
           event.execution.toolName === "tool_call" &&
           req &&

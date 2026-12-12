@@ -65,20 +65,13 @@ function deepEqualPlain(a: unknown, b: unknown): boolean {
 }
 
 /** Checks whether two objects are equal ignoring one specific key. */
-function deepEqualExceptKey(
-  a: Record<string, unknown>,
-  b: Record<string, unknown>,
-  skipKey: string,
-): boolean {
-  const aKeys = Object.keys(a);
-  const bKeys = Object.keys(b);
-  for (let i = 0; i < aKeys.length; i += 1) {
-    const key = aKeys[i]!;
+function deepEqualExceptKey(a: object, b: object, skipKey: string): boolean {
+  const bMap = new Map<string, unknown>(Object.entries(b));
+  for (const [key, av] of Object.entries(a)) {
     if (key === skipKey) {
       continue;
     }
-    const av = a[key];
-    const bv = b[key];
+    const bv = bMap.get(key);
     if (av === bv || (av === undefined && bv === undefined)) {
       continue;
     }
@@ -86,12 +79,11 @@ function deepEqualExceptKey(
       return false;
     }
   }
-  for (let i = 0; i < bKeys.length; i += 1) {
-    const key = bKeys[i]!;
-    if (key === skipKey || key in a) {
+  for (const [key, bv] of bMap) {
+    if (key === skipKey || Object.hasOwn(a, key)) {
       continue;
     }
-    if (b[key] !== undefined) {
+    if (bv !== undefined) {
       return false;
     }
   }
@@ -130,13 +122,7 @@ function tryBuildTailAppend(
     if (!nextThinking.startsWith(prevThinking)) {
       return undefined;
     }
-    if (
-      !deepEqualExceptKey(
-        (prev.aux ?? {}) as unknown as Record<string, unknown>,
-        next.aux as unknown as Record<string, unknown>,
-        "thinking",
-      )
-    ) {
+    if (!deepEqualExceptKey(prev.aux ?? {}, next.aux, "thinking")) {
       return undefined;
     }
     if (nextThinking.length > prevThinking.length) {
@@ -154,13 +140,7 @@ function tryBuildTailAppend(
     if (!nextOutput.startsWith(prevOutput)) {
       return undefined;
     }
-    if (
-      !deepEqualExceptKey(
-        prev.tool as unknown as Record<string, unknown>,
-        next.tool as unknown as Record<string, unknown>,
-        "outputExcerpt",
-      )
-    ) {
+    if (!deepEqualExceptKey(prev.tool, next.tool, "outputExcerpt")) {
       return undefined;
     }
     if (nextOutput.length > prevOutput.length) {
@@ -173,8 +153,6 @@ function tryBuildTailAppend(
   }
 
   // Verify no other message fields diverged (ignoring appendable/patchable keys).
-  const prevRec = prev as unknown as Record<string, unknown>;
-  const nextRec = next as unknown as Record<string, unknown>;
   const handledKeys = new Set([
     "id",
     "role",
@@ -185,15 +163,16 @@ function tryBuildTailAppend(
     "turnCompletedAt",
     "canContinue",
   ]);
-  for (const key of Object.keys(prevRec)) {
+  const nextEntries = new Map<string, unknown>(Object.entries(next));
+  for (const [key, prevValue] of Object.entries(prev)) {
     if (handledKeys.has(key)) continue;
-    if (!deepEqualPlain(prevRec[key], nextRec[key])) {
+    if (!deepEqualPlain(prevValue, nextEntries.get(key))) {
       return undefined;
     }
   }
-  for (const key of Object.keys(nextRec)) {
-    if (handledKeys.has(key) || key in prevRec) continue;
-    if (nextRec[key] !== undefined) {
+  for (const [key, nextValue] of nextEntries) {
+    if (handledKeys.has(key) || Object.hasOwn(prev, key)) continue;
+    if (nextValue !== undefined) {
       return undefined;
     }
   }
@@ -339,17 +318,17 @@ export function diffLiveSnapshots(
   let nextGit: DesktopGitSnapshot | undefined;
   let nextWorkspaceInvalidation: WorkspaceContentInvalidation | undefined;
 
-  const prevRecord = prev as unknown as Record<string, unknown>;
-  const nextRecord = next as unknown as Record<string, unknown>;
-  const prevKeys = Object.keys(prevRecord);
-  const nextKeys = Object.keys(nextRecord);
+  const prevEntries = new Map<string, unknown>(Object.entries(prev));
+  const nextEntries = new Map<string, unknown>(Object.entries(next));
+  const prevKeys = [...prevEntries.keys()];
+  const nextKeys = [...nextEntries.keys()];
 
   const checkKey = (key: string): boolean => {
     if (key === "conversation") {
       return true;
     }
-    const av = prevRecord[key];
-    const bv = nextRecord[key];
+    const av = prevEntries.get(key);
+    const bv = nextEntries.get(key);
     if (av === bv || (av === undefined && bv === undefined)) {
       return true;
     }
@@ -392,7 +371,7 @@ export function diffLiveSnapshots(
   }
   for (let i = 0; i < nextKeys.length; i += 1) {
     const key = nextKeys[i]!;
-    if (key in prevRecord) {
+    if (prevEntries.has(key)) {
       continue;
     }
     if (!checkKey(key)) {

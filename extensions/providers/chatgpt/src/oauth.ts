@@ -5,6 +5,7 @@ import {
   generateKeyPairSync,
   randomBytes,
   verify as verifySignature,
+  type JsonWebKeyInput,
 } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { mkdir, rename, writeFile } from "node:fs/promises";
@@ -577,13 +578,11 @@ export function refreshChatGptAccessToken(input: {
   });
 }
 
-interface JwkWithKid {
+type JwkWithKid = JsonWebKeyInput["key"] & {
   kid?: string;
-  kty?: string;
   alg?: string;
   use?: string;
-  [key: string]: unknown;
-}
+};
 
 const jwksCache = new Map<string, { fetchedAt: number; keys: JwkWithKid[] }>();
 
@@ -630,7 +629,7 @@ function verifyJwtSignatureWithJwk(
   alg: string,
   jwk: JwkWithKid,
 ): boolean {
-  const publicKey = createPublicKey({ key: jwk as never, format: "jwk" });
+  const publicKey = createPublicKey({ key: jwk, format: "jwk" });
   const data = Buffer.from(signingInput, "utf8");
   switch (alg) {
     case "RS256":

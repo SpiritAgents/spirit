@@ -43,6 +43,7 @@ export function ComposerClipboardPlugin({
         }
         const clipboardEvent = event;
         if (onPaste) {
+          // Lexical's PASTE_COMMAND delivers a native DOM ClipboardEvent; the host callback expects React's wrapper type.
           onPaste(clipboardEvent as unknown as ClipboardEvent<HTMLDivElement>);
         }
         if (clipboardEvent.defaultPrevented) {

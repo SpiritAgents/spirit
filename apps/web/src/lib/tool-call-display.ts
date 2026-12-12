@@ -398,9 +398,9 @@ function createAutomationSummaryDetails(
     title = [...firstLine].length > 80 ? [...firstLine].slice(0, 80).join("") : firstLine;
   }
   let triggerLabel: string | undefined;
-  if (isValidDesktopAutomationTrigger(record.trigger as never)) {
+  if (isValidDesktopAutomationTrigger(record.trigger)) {
     triggerLabel = formatDesktopAutomationTriggerLabel(
-      record.trigger as never,
+      record.trigger,
       buildAutomationTriggerFormatLabels((key, opts) => i18n.t(key, opts)),
     );
   }

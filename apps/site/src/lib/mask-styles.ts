@@ -11,6 +11,11 @@ export const sidebarSessionsScrollTopGapClass = "pt-4";
 const HORIZONTAL_EDGE_FADE_MASK =
   "linear-gradient(to right, rgb(0 0 0 / var(--mask-fade-left-alpha)) 0, black 1.25rem, black calc(100% - 1.25rem), rgb(0 0 0 / var(--mask-fade-right-alpha)) 100%)";
 
+type MaskFadeStyle = CSSProperties & {
+  "--mask-fade-left-alpha": string;
+  "--mask-fade-right-alpha": string;
+};
+
 /** When `left` / `right` is true, the corresponding edge fade is visible; `rightDurationMs` lets the right edge transition slower than the left. */
 export function horizontalEdgeFadeMaskStyle(
   left: boolean,
@@ -19,7 +24,7 @@ export function horizontalEdgeFadeMaskStyle(
 ): CSSProperties {
   const durationMs = options?.durationMs ?? 150;
   const rightDurationMs = options?.rightDurationMs ?? durationMs;
-  return {
+  const style: MaskFadeStyle = {
     "--mask-fade-left-alpha": left ? "0" : "1",
     "--mask-fade-right-alpha": right ? "0" : "1",
     maskImage: HORIZONTAL_EDGE_FADE_MASK,
@@ -29,5 +34,6 @@ export function horizontalEdgeFadeMaskStyle(
           transition: `--mask-fade-left-alpha ${durationMs}ms, --mask-fade-right-alpha ${rightDurationMs}ms`,
         }
       : { transition: "none" }),
-  } as unknown as CSSProperties;
+  };
+  return style;
 }

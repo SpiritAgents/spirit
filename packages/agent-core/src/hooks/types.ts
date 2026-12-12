@@ -214,5 +214,11 @@ export function hookMatcherTarget(input: HookInput): string | undefined {
 }
 
 export function serializeHookInput(input: HookInput): JsonValue {
-  return input as unknown as JsonValue;
+  const result: JsonObject = {};
+  for (const [key, value] of Object.entries(input)) {
+    if (value !== undefined) {
+      result[key] = value as JsonValue;
+    }
+  }
+  return result;
 }

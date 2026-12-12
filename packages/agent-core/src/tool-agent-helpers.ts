@@ -100,14 +100,14 @@ export function llmMessageToStateMessage(message: LlmMessage): JsonObject {
   if (message.role === "user" && llmMessageHasMedia(message.content)) {
     return {
       role: "user",
-      content: cloneLlmMessageContent(message.content) as unknown as JsonValue,
+      content: cloneLlmMessageContent(message.content),
     };
   }
 
   if (message.role === "tool" && llmMessageHasMedia(message.content)) {
     return {
       role: "tool",
-      content: cloneLlmMessageContent(message.content) as unknown as JsonValue,
+      content: cloneLlmMessageContent(message.content),
       ...(message.toolCallId !== undefined ? { tool_call_id: message.toolCallId } : {}),
     };
   }

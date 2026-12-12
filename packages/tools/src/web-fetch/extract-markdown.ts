@@ -15,6 +15,7 @@ function resolveDocumentBaseUrl(document: Document, fallbackUrl: string): string
 }
 
 function parseHtmlDocument(html: string, url: string): Document {
+  // linkedom's Document declaration omits lib.dom members expected by @mozilla/readability's signature.
   const parseSafe = (source: string): Document => parseHTML(source).document as unknown as Document;
 
   let document = html.trim().length === 0 ? parseSafe(EMPTY_HTML_SKELETON) : parseSafe(html);

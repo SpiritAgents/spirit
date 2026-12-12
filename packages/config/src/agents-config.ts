@@ -26,7 +26,7 @@ export function normalizeAgentsAttribution(
  * tool: only an explicit `false` disables.
  */
 export function resolveAgentsWebFetchExposure(
-  config: SpiritConfigFile | undefined,
+  config: SpiritConfigFile | Record<string, unknown> | undefined,
 ): AgentsWebFetchExposure {
   return { webFetchEnabled: readToggleEnabled(asRecord(config?.["agents"])?.["webFetch"], true) };
 }

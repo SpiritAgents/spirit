@@ -627,8 +627,8 @@ export class SessionManager {
     const session: ServerSession = {
       info,
       runtimeResult,
-      turns: undefined as unknown as SessionTurnScheduler,
-      pump: undefined as unknown as NodeJS.Timeout,
+      turns: this.createTurnScheduler(sessionId, () => session),
+      pump: setInterval(() => this.tickSession(session), PUMP_INTERVAL_MS),
       polling: false,
       closing: false,
       operations: Promise.resolve(),
@@ -642,19 +642,21 @@ export class SessionManager {
       },
       fileChanges: Promise.resolve(),
     };
-    session.turns = this.createTurnScheduler(session);
-    session.pump = setInterval(() => this.tickSession(session), PUMP_INTERVAL_MS);
     session.pump.unref();
     this.sessions.set(sessionId, session);
     return { ...info };
   }
 
-  private createTurnScheduler(session: ServerSession): SessionTurnScheduler {
-    const sessionId = session.info.sessionId;
+  private createTurnScheduler(
+    sessionId: string,
+    getSession: () => ServerSession,
+  ): SessionTurnScheduler {
     return new SessionTurnScheduler({
-      getRuntimeResult: () => session.runtimeResult,
-      serialize: (action, allowClosing) => this.serializeSession(session, action, allowClosing),
+      getRuntimeResult: () => getSession().runtimeResult,
+      serialize: (action, allowClosing) =>
+        this.serializeSession(getSession(), action, allowClosing),
       prepareUserTurnStart: async (turn, isStillCurrent) => {
+        const session = getSession();
         await session.runtimeResult.toolExecutor.refreshCaches();
         if (!isStillCurrent()) {
           return null;
@@ -682,12 +684,12 @@ export class SessionManager {
       },
       onUserTurnStarted: (turn, daemonTitled) => {
         if (daemonTitled) {
-          this.scheduleSessionTitleGenerationIfNeeded(session, turn.text);
+          this.scheduleSessionTitleGenerationIfNeeded(getSession(), turn.text);
         }
       },
       onActiveTurnFinished: (stopReason, result, clientTurnId) => {
         this.callbacks.broadcastTurnFinished(sessionId, stopReason, result, clientTurnId);
-        this.callbacks.broadcastSnapshot(sessionId, this.snapshotForSession(session));
+        this.callbacks.broadcastSnapshot(sessionId, this.snapshotForSession(getSession()));
         this.emitSessionLifecycle(sessionId, {
           kind: "turn-finished",
           stopReason,
@@ -705,13 +707,13 @@ export class SessionManager {
       },
       onQueuedTurnFinished: (stopReason, result, clientTurnId, options) => {
         this.callbacks.broadcastTurnFinished(sessionId, stopReason, result, clientTurnId, options);
-        this.callbacks.broadcastSnapshot(sessionId, this.snapshotForSession(session));
+        this.callbacks.broadcastSnapshot(sessionId, this.snapshotForSession(getSession()));
       },
       onSnapshotChanged: () => {
-        this.callbacks.broadcastSnapshot(sessionId, this.snapshotForSession(session));
+        this.callbacks.broadcastSnapshot(sessionId, this.snapshotForSession(getSession()));
       },
       onBusyChanged: (isBusy) => {
-        session.info.isBusy = isBusy;
+        getSession().info.isBusy = isBusy;
       },
       onPersistError: (error) => {
         this.callbacks.broadcastRuntimeEvent(sessionId, {

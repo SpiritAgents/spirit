@@ -16,11 +16,23 @@ export type DesktopAutomationTrigger =
   | { kind: "time"; schedule: DesktopAutomationSchedule }
   | DesktopAutomationExtensionTrigger;
 
-export function isValidDesktopAutomationTrigger(trigger: DesktopAutomationTrigger): boolean {
-  if (trigger.kind === "time") {
-    return isValidDesktopAutomationSchedule(trigger.schedule);
+export function isValidDesktopAutomationTrigger(
+  trigger: unknown,
+): trigger is DesktopAutomationTrigger {
+  if (typeof trigger !== "object" || trigger === null || Array.isArray(trigger)) {
+    return false;
   }
-  return Boolean(
-    trigger.kind.startsWith("extension:") && trigger.config && !Array.isArray(trigger.config),
+  const record = trigger as Record<string, unknown>;
+  if (record.kind === "time") {
+    return isValidDesktopAutomationSchedule(record.schedule);
+  }
+  return (
+    typeof record.kind === "string" &&
+    record.kind.startsWith("extension:") &&
+    record.kind.length > "extension:".length &&
+    typeof record.label === "string" &&
+    typeof record.config === "object" &&
+    record.config !== null &&
+    !Array.isArray(record.config)
   );
 }

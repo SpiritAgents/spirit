@@ -23,14 +23,23 @@ function isValidWeekday(value: unknown): value is DesktopAutomationWeekday {
   return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 6;
 }
 
-export function isValidDesktopAutomationSchedule(schedule: DesktopAutomationSchedule): boolean {
-  if (schedule.kind === "hourly") {
+export function isValidDesktopAutomationSchedule(
+  schedule: unknown,
+): schedule is DesktopAutomationSchedule {
+  if (typeof schedule !== "object" || schedule === null || Array.isArray(schedule)) {
+    return false;
+  }
+  const record = schedule as Record<string, unknown>;
+  if (record.kind === "hourly") {
     return true;
   }
-  if (schedule.kind === "daily") {
-    return isValidHour(schedule.hour) && isValidMinute(schedule.minute);
+  if (record.kind === "daily") {
+    return isValidHour(record.hour) && isValidMinute(record.minute);
   }
-  return (
-    isValidWeekday(schedule.weekday) && isValidHour(schedule.hour) && isValidMinute(schedule.minute)
-  );
+  if (record.kind === "weekly") {
+    return (
+      isValidWeekday(record.weekday) && isValidHour(record.hour) && isValidMinute(record.minute)
+    );
+  }
+  return false;
 }

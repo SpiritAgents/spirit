@@ -161,11 +161,7 @@ function approvalViewBody(request: ToolApprovalRequest, t: ApprovalPromptTransla
 }
 
 function desktopTriggerFromJson(value: JsonValue): DesktopAutomationTrigger | undefined {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    return undefined;
-  }
-  const candidate = value as DesktopAutomationTrigger;
-  return isValidDesktopAutomationTrigger(candidate) ? candidate : undefined;
+  return isValidDesktopAutomationTrigger(value) ? value : undefined;
 }
 
 /** "Create {title} to run {schedule}" titles, composed from the trigger's structured fields. */

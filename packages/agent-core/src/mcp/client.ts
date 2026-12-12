@@ -223,6 +223,7 @@ export class SdkMcpConnection {
 
     try {
       await this.clientStore.connect(
+        // @modelcontextprotocol/client's Transport signature includes optional hooks that diverge from our union.
         transport as unknown as McpConnectTransport,
         this.requestOptions(),
       );

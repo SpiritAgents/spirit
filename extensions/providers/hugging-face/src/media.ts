@@ -81,6 +81,8 @@ export function createHuggingFaceImageCapability(
       const hf = new HfInference(apiKey);
       let blob: Blob;
       try {
+        // @huggingface/inference types textToImage as string | Blob unless outputType is passed,
+        // and restricts `provider` to a static enum that lags behind dynamic Inference Providers.
         blob = (await hf.textToImage(
           {
             model: stripRoutingSuffix(request.model),
@@ -131,6 +133,7 @@ export function createHuggingFaceVideoCapability(
           {
             model: stripRoutingSuffix(request.model),
             inputs: request.prompt,
+            // @huggingface/inference's static provider union omits dynamic Inference Provider IDs.
             ...(provider ? { provider: provider as never } : {}),
           },
           {

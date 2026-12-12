@@ -363,7 +363,17 @@ export function providerAssistantToLlmMessage(
     role: "assistant",
     content,
     ...(toolCalls.length > 0 ? { toolCalls } : {}),
-    ...(envelope ? { providerState: envelope as unknown as JsonObject } : {}),
+    ...(envelope
+      ? {
+          providerState: {
+            producer: {
+              instanceId: envelope.producer.instanceId,
+              model: envelope.producer.model,
+            },
+            data: envelope.data,
+          },
+        }
+      : {}),
   };
 }
 
@@ -371,7 +381,7 @@ export function providerAssistantToLlmMessage(
 export function exportNeutralHistory(history: readonly LlmMessage[]): JsonValue[] {
   return history.map((msg) => ({
     role: msg.role,
-    content: cloneLlmMessageContent(msg.content) as unknown as JsonValue,
+    content: cloneLlmMessageContent(msg.content),
     ...(msg.toolCallId !== undefined ? { toolCallId: msg.toolCallId } : {}),
     ...(msg.toolCalls !== undefined
       ? {

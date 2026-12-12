@@ -104,6 +104,7 @@ export function getLlmFetch(): typeof fetch {
       input as Parameters<typeof undiciFetch>[0],
       { ...mergedInit, dispatcher } as Parameters<typeof undiciFetch>[1],
     );
+    // undici's fetch/Response declarations diverge structurally from lib.dom's global fetch/Response.
     return observeLlmFetchResponse(response as unknown as Response);
   };
   return fetchWithDispatcher as unknown as typeof fetch;
