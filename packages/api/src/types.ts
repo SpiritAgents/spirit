@@ -905,6 +905,34 @@ export interface AbortConversationRequest {
   sessionId?: string;
 }
 
+/**
+ * Request parameters for the `session.abort` daemon RPC.
+ * Omit `clientTurnId` for whole-session abort; pass `clientTurnId` for turn-scoped cancellation.
+ */
+export interface SessionAbortRequest {
+  sessionId: string;
+  clientTurnId?: string;
+}
+
+export type SessionAbortOutcome = "aborted-active" | "cancelled-queued" | "no-op";
+
+export interface SessionAbortResponse {
+  ok: true;
+  outcome: SessionAbortOutcome;
+  /** Turn ID that was cancelled, when known. */
+  clientTurnId?: string;
+}
+
+export type SessionTurnStopReason = "completed" | "failed" | "cancelled";
+
+export interface SessionTurnFinishedNotification {
+  sessionId: string;
+  stopReason: SessionTurnStopReason;
+  clientTurnId?: string;
+  /** True when a queued turn was cancelled before starting, leaving any active turn running. */
+  queued?: boolean;
+}
+
 export interface ReplyPendingApprovalRequest {
   requestId?: string;
   decision: DesktopApprovalDecision;

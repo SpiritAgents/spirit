@@ -11,8 +11,10 @@ pub(crate) use bridge::{
     BridgeToolApprovalRequest, BridgeWorkspaceFileReferenceSuggestions,
 };
 pub use bridge::{
-    PendingWorkspaceCapabilityTrustRequest, WorkspaceCapabilityTrustDecision,
-    WorkspaceCapabilityTrustHookEntry, WorkspaceCapabilityTrustRequest,
+    PendingWorkspaceCapabilityTrustRequest, SessionAbortOutcome, SessionAbortRequest,
+    SessionAbortResponse, SessionTurnFinishedNotification, SessionTurnStopReason,
+    WorkspaceCapabilityTrustDecision, WorkspaceCapabilityTrustHookEntry,
+    WorkspaceCapabilityTrustRequest,
 };
 pub use cli_public::*;
 pub use provider::*;

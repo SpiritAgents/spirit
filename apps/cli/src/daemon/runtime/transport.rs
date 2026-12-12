@@ -215,6 +215,13 @@ impl DaemonRuntime {
                 }
             }
             "session.turnFinished" if for_this_session => {
+                if params.get("queued").and_then(Value::as_bool) == Some(true) {
+                    if let Some(client_turn_id) = params.get("clientTurnId").and_then(Value::as_str)
+                    {
+                        self.pending_local_client_turn_ids.remove(client_turn_id);
+                    }
+                    return;
+                }
                 // Terminal state is also reflected in the pushed snapshot; a
                 // turnFinished without a fresh snapshot still forces a resync.
                 if let Err(err) = self.sync_snapshot_remote() {

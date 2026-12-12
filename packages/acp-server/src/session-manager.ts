@@ -79,14 +79,17 @@ interface DaemonSnapshotLike {
 
 function isAttachedBusy(attached: SessionAttachResult): boolean {
   const snapshot = attached.snapshot as DaemonSnapshotLike | undefined;
-  return Boolean(attached.session.isBusy || snapshot?.isBusy);
+  return Boolean(
+    attached.session.isBusy || snapshot?.isBusy || (attached.session.queuedTurns ?? 0) > 0,
+  );
 }
 
 interface TrackedSession extends AcpSessionState {
   onEvent: EventSink;
   onTrustRequest?: TrustRequestSink;
   generation: number;
-  turnActive: boolean;
+  /** `clientTurnId` of the ACP-submitted turn not yet confirmed finished or aborted on the daemon. */
+  ownedTurnId?: string | undefined;
   closing: boolean;
   closingPromise?: Promise<void> | undefined;
   pendingAbort?: Promise<void> | undefined;
@@ -190,7 +193,6 @@ export class SessionManager {
       onEvent,
       ...(options?.onTrustRequest ? { onTrustRequest: options.onTrustRequest } : {}),
       generation: 0,
-      turnActive: isAttachedBusy(attached),
       closing: false,
       needsReattach: false,
       seenApprovalRequestIds: new Set(),
@@ -284,7 +286,6 @@ export class SessionManager {
       onEvent,
       ...(options?.onTrustRequest ? { onTrustRequest: options.onTrustRequest } : {}),
       generation: 0,
-      turnActive: isAttachedBusy(attached),
       closing: false,
       needsReattach: false,
       seenApprovalRequestIds: new Set(),
@@ -399,7 +400,11 @@ export class SessionManager {
     return session;
   }
 
-  private abortRemote(session: TrackedSession, client?: ServerRpcClient): Promise<void> {
+  private abortRemote(
+    session: TrackedSession,
+    clientTurnId: string,
+    client?: ServerRpcClient,
+  ): Promise<void> {
     const previous = session.pendingAbort ?? Promise.resolve();
     const pendingSubmit = session.pendingSubmit;
     let abortCall!: Promise<void>;
@@ -409,12 +414,15 @@ export class SessionManager {
         if (pendingSubmit) {
           await pendingSubmit.catch(() => {});
         }
+        const payload = { sessionId: session.sessionId, clientTurnId };
         if (client) {
-          await client.call(SESSION_ABORT, { sessionId: session.sessionId });
+          await client.call(SESSION_ABORT, payload);
         } else {
-          await this.daemon.call(SESSION_ABORT, { sessionId: session.sessionId });
+          await this.daemon.call(SESSION_ABORT, payload);
         }
-        session.turnActive = false;
+        if (session.ownedTurnId === clientTurnId) {
+          session.ownedTurnId = undefined;
+        }
       })
       .finally(() => {
         if (session.pendingAbort === abortCall) {
@@ -455,15 +463,16 @@ export class SessionManager {
 
     session.generation += 1;
     const generation = session.generation;
+    const priorTurnId = session.waiter?.clientTurnId ?? session.ownedTurnId;
     if (session.waiter) {
       session.waiter.resolve("cancelled");
       session.waiter = undefined;
     }
 
-    if (session.turnActive) {
+    if (priorTurnId) {
       // Daemon broadcasts `session.turnFinished("cancelled")` before replying to `session.abort`,
       // so awaiting abort ensures the cancelled notification settles before the next waiter registers.
-      await this.abortRemote(session, client);
+      await this.abortRemote(session, priorTurnId, client);
     }
     if (session.closing || session.generation !== generation) {
       return "cancelled";
@@ -489,7 +498,7 @@ export class SessionManager {
       reject: rejectWaiter,
     };
     session.waiter = waiter;
-    session.turnActive = true;
+    session.ownedTurnId = clientTurnId;
 
     let submitPromise!: Promise<unknown>;
     submitPromise = client
@@ -512,9 +521,9 @@ export class SessionManager {
     } catch (error) {
       if (session.waiter === waiter) {
         session.waiter = undefined;
-        if (client.isConnected()) {
-          session.turnActive = false;
-        }
+      }
+      if (client.isConnected() && session.ownedTurnId === clientTurnId) {
+        session.ownedTurnId = undefined;
       }
       throw error;
     }
@@ -528,12 +537,16 @@ export class SessionManager {
       return;
     }
     session.generation += 1;
+    const targetTurnId = session.waiter?.clientTurnId ?? session.ownedTurnId;
     if (session.waiter) {
       session.waiter.resolve("cancelled");
       session.waiter = undefined;
     }
+    if (!targetTurnId) {
+      return;
+    }
     try {
-      await this.abortRemote(session);
+      await this.abortRemote(session, targetTurnId);
     } catch (error) {
       console.error("[acp-server] session.abort failed:", error);
     }
@@ -751,17 +764,17 @@ export class SessionManager {
 
       case SESSION_TURN_FINISHED: {
         const finished = params as unknown as SessionTurnFinishedParams;
+        if (session.ownedTurnId && finished.clientTurnId === session.ownedTurnId) {
+          session.ownedTurnId = undefined;
+        }
         const waiter = session.waiter;
         if (!waiter || waiter.generation !== session.generation) {
-          if (!session.pendingSubmit) {
-            session.turnActive = false;
-          }
           return;
         }
         if (finished.clientTurnId !== waiter.clientTurnId) {
           return;
         }
-        session.turnActive = false;
+        session.ownedTurnId = undefined;
         session.waiter = undefined;
         const stopReason: StopReason =
           finished.stopReason === "completed"
@@ -836,7 +849,9 @@ export class SessionManager {
         const previousMode = session.currentMode;
         session.needsReattach = false;
         session.currentMode = attached.session.agentMode;
-        session.turnActive = isAttachedBusy(attached);
+        if (!isAttachedBusy(attached)) {
+          session.ownedTurnId = undefined;
+        }
         if (attached.session.agentMode !== previousMode && !session.closing) {
           session.enabledSkillCatalog = await this.loadSkillCatalog(
             session.workspaceRoot,

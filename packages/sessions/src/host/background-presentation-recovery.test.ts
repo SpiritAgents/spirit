@@ -454,3 +454,55 @@ test("native archives retain separate parent links for continued sessions", asyn
     ["delegate-first", "delegate-second"],
   );
 });
+
+test("queued session.turnFinished notifications do not clear active busy state or refresh archive", async () => {
+  let notify!: (notification: { method: string; params: Record<string, unknown> }) => void;
+  let exportCalls = 0;
+  const runtime = new RemoteDesktopRuntime(
+    {
+      onNotification: (
+        listener: (n: { method: string; params: Record<string, unknown> }) => void,
+      ) => {
+        notify = listener;
+        return () => {};
+      },
+      async call(method: string) {
+        if (method === "session.exportArchive") {
+          exportCalls += 1;
+          return { messages: [], llmHistory: [], assistantAux: [] };
+        }
+        return { ok: true };
+      },
+    } as any,
+    "sess-queued-cancel",
+    { messages: [], llmHistory: [], assistantAux: [] } as any,
+  );
+  await runtime.initializeFromSnapshot({ isBusy: true } as any);
+  const exportsAfterInit = exportCalls;
+
+  notify({
+    method: "session.turnFinished",
+    params: {
+      sessionId: "sess-queued-cancel",
+      stopReason: "cancelled",
+      clientTurnId: "queued-turn-b",
+      queued: true,
+    },
+  });
+
+  assert.equal(runtime.isBusy(), true);
+  assert.equal(exportCalls, exportsAfterInit);
+
+  notify({
+    method: "session.turnFinished",
+    params: {
+      sessionId: "sess-queued-cancel",
+      stopReason: "completed",
+      clientTurnId: "active-turn-a",
+      result: { kind: "completed", assistantText: "Done", toolExecutions: [] },
+    },
+  });
+
+  assert.equal(runtime.isBusy(), false);
+  assert.equal(exportCalls, exportsAfterInit + 1);
+});

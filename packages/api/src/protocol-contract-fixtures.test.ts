@@ -42,6 +42,9 @@ import type {
   McpStatusSnapshot,
   PendingAssistantAux,
   PendingMcpResource,
+  SessionAbortRequest,
+  SessionAbortResponse,
+  SessionTurnFinishedNotification,
   TurnErrorDetailSnapshot,
 } from "./types.js";
 import type {
@@ -369,6 +372,49 @@ const canonicalFixtures = {
         lastError: "Server handshake timed out",
       },
     ] satisfies McpStatusSnapshot[] satisfies HostMcpStatusSnapshot[],
+    sessionAbortRequests: [
+      {
+        sessionId: "session-contract-01",
+      },
+      {
+        sessionId: "session-contract-01",
+        clientTurnId: "turn-contract-02",
+      },
+    ] satisfies SessionAbortRequest[],
+    sessionAbortResponses: [
+      {
+        ok: true,
+        outcome: "aborted-active",
+        clientTurnId: "turn-contract-01",
+      },
+      {
+        ok: true,
+        outcome: "cancelled-queued",
+        clientTurnId: "turn-contract-02",
+      },
+      {
+        ok: true,
+        outcome: "no-op",
+      },
+    ] satisfies SessionAbortResponse[],
+    sessionTurnFinishedNotifications: [
+      {
+        sessionId: "session-contract-01",
+        stopReason: "completed",
+        clientTurnId: "turn-contract-01",
+      },
+      {
+        sessionId: "session-contract-01",
+        stopReason: "cancelled",
+        clientTurnId: "turn-contract-02",
+        queued: true,
+      },
+      {
+        sessionId: "session-contract-01",
+        stopReason: "failed",
+        clientTurnId: "turn-contract-03",
+      },
+    ] satisfies SessionTurnFinishedNotification[],
   },
   provider: {
     effortTokens: [
