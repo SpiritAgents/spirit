@@ -1,6 +1,6 @@
 import { useRef, type PointerEvent, type MouseEvent, type ReactNode } from "react";
 
-import { pointerMovedBeyondChipNavigateThreshold } from "../chip-navigate-context.js";
+import { pointerMovedBeyondChipNavigateThreshold } from "./chip-navigate-threshold.js";
 
 import { COMPOSER_CHIP_ICON_SIZE_PX } from "../composer-inline-chip-styles.js";
 import { cn } from "../../cn.js";
