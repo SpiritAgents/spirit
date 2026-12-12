@@ -1,5 +1,5 @@
 import { appendQueuedUserTurnSnapshots } from "./message-queue.js";
-import { isSessionBundleBusy } from "./direct-media-turn.js";
+import { isSessionBundleBusy } from "./session-bundle.js";
 import type { DesktopConversationSnapshotView } from "./conversation-snapshot.js";
 import type { SessionBundle } from "./session-bundle.js";
 

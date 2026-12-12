@@ -7,7 +7,7 @@ import i18n from "@spiritagent/i18n/host";
 import type { ConversationMessageSnapshot, DesktopSnapshot } from "@spiritagent/api/types";
 import type { ComposerChipNavigateMeta } from "@spiritagent/api/lib/composer-chip-navigate-meta";
 import { spreadChipNavigateMeta } from "@spiritagent/api/lib/composer-chip-navigate-meta";
-import { isSessionBundleBusy } from "./direct-media-turn.js";
+import { isSessionBundleBusy } from "./session-bundle.js";
 import type { SessionBundle } from "./session-bundle.js";
 import type { SessionTurnOrchestratorContext } from "./session-turn-orchestrator.js";
 

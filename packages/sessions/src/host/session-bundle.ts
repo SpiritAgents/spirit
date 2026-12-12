@@ -16,10 +16,13 @@ import type {
   FileRewindWarning,
 } from "@spiritagent/api/types";
 import type { QueuedUserTurn } from "./message-queue.js";
-import type { PendingWorktreeBootstrap } from "./worktree-bootstrap-card.js";
+import {
+  isWorktreeBootstrapInFlight,
+  type PendingWorktreeBootstrap,
+} from "./worktree-bootstrap-card.js";
 import type { DesktopTimelineSegmentKind, DesktopMessageTimeline } from "./message-timeline.js";
 import { createSessionId } from "../session-id.js";
-import { nextMessageIdFromMessages, type RestoredSessionState } from "./sessions.js";
+import type { RestoredSessionState } from "./sessions.js";
 import type { SubagentConversationProjection } from "./subagent-conversation-projection.js";
 import { DesktopMessageTimeline as TimelineCtor } from "./message-timeline.js";
 
@@ -123,6 +126,23 @@ export interface SessionBundle {
 }
 
 export const DRAFT_SESSION_DISPLAY_NAME = "New conversation";
+
+export function nextMessageIdFromMessages(messages: ConversationMessageSnapshot[]): number {
+  return Math.max(0, ...messages.map((message) => message.id)) + 1;
+}
+
+export function isSessionBundleBusy(bundle: SessionBundle | undefined): boolean {
+  if (!bundle) {
+    return false;
+  }
+  if (bundle.directMediaTurnInFlight === true) {
+    return true;
+  }
+  if (isWorktreeBootstrapInFlight(bundle.pendingWorktreeBootstrap)) {
+    return true;
+  }
+  return bundle.runtime?.isBusy() === true;
+}
 
 export function createEmptySessionBundle(
   workspaceRoot: string,

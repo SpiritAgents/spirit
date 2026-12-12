@@ -3,10 +3,11 @@ import path from "node:path";
 /**
  * Non-blocking bootstrap for the main session's first Worktree message: enters the timeline first, then completes git/LLM naming in poll ticks and gates the LLM turn.
  */
-import type { PendingWorkspaceFile } from "@spiritagent/agent-core";
+import type { PendingWorkspaceFile, RuntimeEvent } from "@spiritagent/agent-core";
 import { cloneActiveSkills } from "./runtime.js";
 
 import i18n from "@spiritagent/i18n/host";
+import type { DesktopToolRequest } from "@spiritagent/api/commands";
 import type { ConversationMessageSnapshot, DesktopSnapshot } from "@spiritagent/api/types";
 import { spreadChipNavigateMeta } from "@spiritagent/api/lib/composer-chip-navigate-meta";
 import { normalizeTimelineSnapshotForPersistence } from "./chat-schema.js";
@@ -21,15 +22,19 @@ import type {
   SessionTurnOrchestratorContext,
   SubmitUserTurnAfterInitializedOptions,
 } from "./session-turn-orchestrator.js";
-import {
-  applyDrainedRuntimeHostEvents,
-  drainQueuedUserTurnIfIdle,
-} from "./session-turn-orchestrator.js";
 
 export interface WorktreeBootstrapHostContext {
   validateWorktreeBootstrapPreconditions(): void;
   executeWorktreeBootstrap(userPrompt: string): Promise<void>;
   setLastRuntimeError(error: string): void;
+}
+
+export interface WorktreeBootstrapTurnCallbacks {
+  applyDrainedRuntimeHostEvents(
+    bundle: SessionBundle,
+    drained: RuntimeEvent<DesktopToolRequest>[],
+  ): boolean;
+  drainQueuedUserTurnIfIdle(bundle: SessionBundle): Promise<void>;
 }
 
 function defaultDisplayTextForUserTurn(text: string): string {
@@ -137,6 +142,7 @@ async function startStreamingAfterWorktreeBootstrap(
   ctx: SessionTurnOrchestratorContext,
   bundle: SessionBundle,
   pending: PendingWorktreeBootstrap,
+  callbacks: WorktreeBootstrapTurnCallbacks,
 ): Promise<void> {
   const runtime = ctx.requireRuntime();
   await ctx.ensureToolExecutor(bundle);
@@ -157,7 +163,7 @@ async function startStreamingAfterWorktreeBootstrap(
     bundle.rewindableMessageIds.add(pending.userMessageId);
     ctx.refreshArchiveFromRuntime();
     await runtime.poll();
-    applyDrainedRuntimeHostEvents(ctx, bundle, runtime.drainEvents());
+    callbacks.applyDrainedRuntimeHostEvents(bundle, runtime.drainEvents());
   } catch (error) {
     bundle.currentTurnSkills = [];
     bundle.messages.pop();
@@ -177,27 +183,28 @@ export async function advancePendingWorktreeBootstrapCommand(
   ctx: SessionTurnOrchestratorContext,
   host: WorktreeBootstrapHostContext,
   bundle: SessionBundle,
+  callbacks: WorktreeBootstrapTurnCallbacks,
 ): Promise<void> {
   const pending = bundle.pendingWorktreeBootstrap;
-  if (!isWorktreeBootstrapInFlight(pending)) {
+  if (!pending || !isWorktreeBootstrapInFlight(pending)) {
     return;
   }
 
   try {
-    await host.executeWorktreeBootstrap(pending!.userPrompt);
-    upsertWorktreeBootstrapCard(bundle, pending!.toolCallId, "succeeded");
+    await host.executeWorktreeBootstrap(pending.userPrompt);
+    upsertWorktreeBootstrapCard(bundle, pending.toolCallId, "succeeded");
     host.setLastRuntimeError("");
     ctx.emitLiveSnapshotUpdate();
-    await startStreamingAfterWorktreeBootstrap(ctx, bundle, pending!);
+    await startStreamingAfterWorktreeBootstrap(ctx, bundle, pending, callbacks);
     bundle.pendingWorktreeBootstrap = undefined;
     await ctx.persistCurrentSessionIfNeeded();
     ctx.emitLiveSnapshotUpdate();
-    await drainQueuedUserTurnIfIdle(ctx, bundle);
+    await callbacks.drainQueuedUserTurnIfIdle(bundle);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    upsertWorktreeBootstrapCard(bundle, pending!.toolCallId, "failed");
-    pending!.phase = "failed";
-    pending!.error = message;
+    upsertWorktreeBootstrapCard(bundle, pending.toolCallId, "failed");
+    pending.phase = "failed";
+    pending.error = message;
     host.setLastRuntimeError(message);
     bundle.pendingWorktreeBootstrap = undefined;
     bundle.currentTurnSkills = [];
@@ -215,10 +222,10 @@ export function shouldAdvanceWorktreeBootstrap(bundle: SessionBundle): boolean {
 /** Terminates in-flight bootstraps on session switch/reset; the card is marked failed and the pending state is not persisted. */
 export function cancelPendingWorktreeBootstrapOnBundle(bundle: SessionBundle): void {
   const pending = bundle.pendingWorktreeBootstrap;
-  if (!isWorktreeBootstrapInFlight(pending)) {
+  if (!pending || !isWorktreeBootstrapInFlight(pending)) {
     return;
   }
-  upsertWorktreeBootstrapCard(bundle, pending!.toolCallId, "failed");
+  upsertWorktreeBootstrapCard(bundle, pending.toolCallId, "failed");
   bundle.pendingWorktreeBootstrap = undefined;
   bundle.currentTurnSkills = [];
 }

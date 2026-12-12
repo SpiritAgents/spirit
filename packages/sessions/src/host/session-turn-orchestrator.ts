@@ -17,7 +17,7 @@ import type {
 } from "@spiritagent/api/types";
 import type { DesktopToolRequest } from "@spiritagent/api/commands";
 import type { RemoteDesktopRuntime } from "./remote-runtime.js";
-import { markSessionStarted, type SessionBundle } from "./session-bundle.js";
+import { isSessionBundleBusy, markSessionStarted, type SessionBundle } from "./session-bundle.js";
 import { normalizeTimelineSnapshotForPersistence } from "./chat-schema.js";
 import { spreadChipNavigateMeta } from "@spiritagent/api/lib/composer-chip-navigate-meta";
 import type { ComposerChipNavigateMeta } from "@spiritagent/api/lib/composer-chip-navigate-meta";
@@ -32,7 +32,6 @@ import {
   shiftNextQueuedUserTurn,
 } from "./message-queue.js";
 import {
-  isSessionBundleBusy,
   shouldUseComposerDirectMediaTurn,
   startComposerDirectMediaTurn,
 } from "./direct-media-turn.js";
@@ -382,7 +381,11 @@ export async function tickSessionCommand(
   options: { light?: boolean } = {},
 ): Promise<void> {
   if (ctx.worktreeBootstrapHost && shouldAdvanceWorktreeBootstrap(bundle)) {
-    await advancePendingWorktreeBootstrapCommand(ctx, ctx.worktreeBootstrapHost, bundle);
+    await advancePendingWorktreeBootstrapCommand(ctx, ctx.worktreeBootstrapHost, bundle, {
+      applyDrainedRuntimeHostEvents: (targetBundle, drained) =>
+        applyDrainedRuntimeHostEvents(ctx, targetBundle, drained),
+      drainQueuedUserTurnIfIdle: (targetBundle) => drainQueuedUserTurnIfIdle(ctx, targetBundle),
+    });
   }
 
   const orchestration = ctx.orchestrationFor(bundle);
