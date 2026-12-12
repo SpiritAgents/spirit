@@ -16,10 +16,10 @@ import type { HostExtensionEvent } from "@spiritagent/extensions";
 import {
   attachEditFileLineDelta,
   type AttachEditFileLineDeltaSource,
-  type EditFileLineDelta,
   preserveDeleteFileBaseline,
   preserveDeleteFileLineDelta,
-} from "../lib/edit-file-line-delta.js";
+} from "./attach-edit-file-line-delta.js";
+import type { EditFileLineDelta } from "../lib/edit-file-line-delta.js";
 import {
   FILE_DIFF_TOOL_NAMES,
   preserveFileToolDiffArguments,

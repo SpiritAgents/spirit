@@ -45,7 +45,17 @@ const SAFE_SUBPATHS = new Map([
     ]),
   ],
   ["@spiritagent/instructions", new Set(["skill-paths"])],
-  ["@spiritagent/sessions", new Set(["background-task-path"])],
+  [
+    "@spiritagent/sessions",
+    new Set([
+      "background-task-path",
+      "lib/conversation-thinking-ui",
+      "lib/edit-file-line-delta",
+      "lib/subagent-display",
+      "lib/todo-tool-display",
+      "lib/tool-call-shimmer",
+    ]),
+  ],
   ["@spiritagent/tools", new Set(["tool-output-archive-path"])],
   ["@spiritagent/tasks", new Set([undefined, "runtime"])],
   ["@spiritagent/code-completion", new Set(["monaco", "delete-diff-preview"])],

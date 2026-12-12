@@ -13,7 +13,7 @@ import {
   isForegroundExecuteTool,
   isRunningForegroundExecuteTool,
 } from "@/lib/execute-tool-group";
-import { toolCallPhaseShowsShimmer } from "@/lib/tool-call-shimmer";
+import { toolCallPhaseShowsShimmer } from "@spiritagent/sessions/lib/tool-call-shimmer";
 import type { ConversationMessageSnapshot, ToolBlockSnapshot } from "@spiritagent/api/types";
 
 export type ConversationProcessGroupRenderItem = {
