@@ -126,7 +126,7 @@ export const ConversationPaneHost = memo(function ConversationPaneHost({
     };
   }, [paneId, pane.composerInsertHandlers, registerPaneComposerInsert]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     registerPaneComposerControls(paneId, pane.composerControls);
     return () => {
       registerPaneComposerControls(paneId, null);

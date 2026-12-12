@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef } from "react";
 
 export type UseConversationSessionFocusComposerOptions = {
   sessionId: string;
-  focusComposer: () => void;
+  focusComposer: () => boolean | void;
   /**
    * The conversation surface is the page on screen.
    * False on settings, marketplace, and automations.
@@ -48,17 +48,20 @@ export function useConversationSessionFocusComposer({
       return;
     }
 
-    // Record the visit only once focus is issued. Strict Mode runs this effect
-    // twice and cancels the first pass; committing earlier would make the replay
-    // treat the visit as already handled and skip the composer.
+    // Record the visit only once focus reaches a mounted composer. Strict Mode runs
+    // this effect twice and cancels the first pass, and a newly mounted pane may not
+    // have attached its input handle yet; committing earlier would skip focusing.
     let cancelled = false;
     const focus = () => {
       if (cancelled) {
         return;
       }
+      const focused = focusComposer();
+      if (focused === false) {
+        return;
+      }
       lastFocusedSessionIdRef.current = sessionId;
       surfaceLeftRef.current = false;
-      focusComposer();
     };
     queueMicrotask(focus);
     const frame = requestAnimationFrame(focus);

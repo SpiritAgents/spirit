@@ -18,31 +18,32 @@ export function ConversationSessionFocusComposerBridge({
   ready,
   composerAutomationApiRef,
 }: ConversationSessionFocusComposerBridgeProps) {
-  const split = useConversationSplit();
+  const { getFocusedPaneComposerControls, layoutNavigationPending } = useConversationSplit();
   const focusComposer = useCallback(() => {
     // Read at call time. Split layout stays mounted across settings, and the
     // pane that was focused before leaving is still the one that should receive the caret.
-    split.getFocusedPaneComposerControls()?.focusComposer();
-  }, [split]);
+    return getFocusedPaneComposerControls()?.focusComposer() ?? false;
+  }, [getFocusedPaneComposerControls]);
 
   useEffect(() => {
     if (!composerAutomationApiRef) {
       return;
     }
-    const getControls = split.getFocusedPaneComposerControls;
     composerAutomationApiRef.current = {
-      focusComposer: () => getControls()?.focusComposer(),
-      setComposerText: (text) => getControls()?.setComposerText(text),
-      setSlashSelectedIndex: (index) => getControls()?.setSlashSelectedIndex(index),
-      prefillSkillChip: (skillName) => getControls()?.prefillSkillChip(skillName),
+      focusComposer: () => getFocusedPaneComposerControls()?.focusComposer() ?? false,
+      setComposerText: (text) => getFocusedPaneComposerControls()?.setComposerText(text),
+      setSlashSelectedIndex: (index) =>
+        getFocusedPaneComposerControls()?.setSlashSelectedIndex(index),
+      prefillSkillChip: (skillName) =>
+        getFocusedPaneComposerControls()?.prefillSkillChip(skillName),
     };
-  }, [composerAutomationApiRef, split]);
+  }, [composerAutomationApiRef, getFocusedPaneComposerControls]);
 
   useConversationSessionFocusComposer({
     sessionId,
     focusComposer,
     surfaceActive,
-    ready,
+    ready: ready && !layoutNavigationPending,
   });
 
   return null;

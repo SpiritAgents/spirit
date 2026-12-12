@@ -212,7 +212,12 @@ export function useComposerController({
   );
 
   const focusComposer = useCallback(() => {
-    composerRichInputRef.current?.focus();
+    const richInput = composerRichInputRef.current;
+    if (!richInput) {
+      return false;
+    }
+    richInput.focus();
+    return true;
   }, []);
 
   return {
