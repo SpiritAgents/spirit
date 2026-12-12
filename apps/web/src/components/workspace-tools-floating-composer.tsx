@@ -297,8 +297,13 @@ export function WorkspaceToolsFloatingComposer({
   const [prevEffectiveVisible, setPrevEffectiveVisible] = useState(effectiveVisible);
   if (prevEffectiveVisible !== effectiveVisible) {
     setPrevEffectiveVisible(effectiveVisible);
-    if (!effectiveVisible && morphPhase !== "expanded") {
-      setMorphPhase("expanded");
+    if (!effectiveVisible) {
+      if (morphPhase !== "expanded") {
+        setMorphPhase("expanded");
+      }
+      if (changesPullVector !== null) {
+        setChangesPullVector(null);
+      }
     }
   }
 

@@ -178,6 +178,7 @@ export function ModelsSettingsPanel({
   } | null>(null);
   const [modelDefaultsDialogTarget, setModelDefaultsDialogTarget] = useState<string | null>(null);
   const [modelDefaultsDialogOpen, setModelDefaultsDialogOpen] = useState(false);
+  const modelDefaultsDialogOpenRef = useRef(false);
   const [modelDefaultAssignments, setModelDefaultAssignments] = useState<ModelDefaultAssignments>({
     activeModel: false,
     imageGenerationModel: false,
@@ -406,6 +407,7 @@ export function ModelsSettingsPanel({
 
   const openModelDefaultsDialog = (model: SettingsModelProfile) => {
     const modelRef = settingsModelRef(model);
+    modelDefaultsDialogOpenRef.current = true;
     setModelDefaultsDialogTarget(modelRefKey(modelRef));
     setModelDefaultAssignments({
       activeModel: modelRefsEqual(modelRef, activeModel),
@@ -420,20 +422,23 @@ export function ModelsSettingsPanel({
   };
 
   const dismissModelDefaultsDialog = useCallback(() => {
+    modelDefaultsDialogOpenRef.current = false;
     setModelDefaultsDialogOpen(false);
     runAfterRadixOverlayClose(() => {
-      setModelDefaultsDialogTarget(null);
-      setModelDefaultAssignments({
-        activeModel: false,
-        imageGenerationModel: false,
-        videoGenerationModel: false,
-        secondaryLanguageModel: false,
-      });
+      if (!modelDefaultsDialogOpenRef.current) {
+        setModelDefaultsDialogTarget(null);
+        setModelDefaultAssignments({
+          activeModel: false,
+          imageGenerationModel: false,
+          videoGenerationModel: false,
+          secondaryLanguageModel: false,
+        });
+      }
     });
   }, []);
 
   const saveModelDefaultAssignments = async () => {
-    if (!modelDefaultsDialogModel) {
+    if (!modelDefaultsDialogModel || !modelDefaultsDialogRef) {
       return;
     }
 
@@ -441,22 +446,22 @@ export function ModelsSettingsPanel({
 
     if (
       modelDefaultAssignments.activeModel &&
-      !modelRefsEqual(modelDefaultsDialogRef!, activeModel)
+      !modelRefsEqual(modelDefaultsDialogRef, activeModel)
     ) {
-      patch.activeModel = modelDefaultsDialogRef!;
+      patch.activeModel = modelDefaultsDialogRef;
     }
 
     if (canAssignImageGenerationRole) {
       if (
         modelDefaultAssignments.imageGenerationModel &&
         (imageGenerationModel === undefined ||
-          !modelRefsEqual(modelDefaultsDialogRef!, imageGenerationModel))
+          !modelRefsEqual(modelDefaultsDialogRef, imageGenerationModel))
       ) {
-        patch.imageGenerationModel = modelDefaultsDialogRef!;
+        patch.imageGenerationModel = modelDefaultsDialogRef;
       } else if (
         !modelDefaultAssignments.imageGenerationModel &&
         imageGenerationModel !== undefined &&
-        modelRefsEqual(modelDefaultsDialogRef!, imageGenerationModel)
+        modelRefsEqual(modelDefaultsDialogRef, imageGenerationModel)
       ) {
         patch.imageGenerationModel = undefined;
       }
@@ -466,13 +471,13 @@ export function ModelsSettingsPanel({
       if (
         modelDefaultAssignments.videoGenerationModel &&
         (videoGenerationModel === undefined ||
-          !modelRefsEqual(modelDefaultsDialogRef!, videoGenerationModel))
+          !modelRefsEqual(modelDefaultsDialogRef, videoGenerationModel))
       ) {
-        patch.videoGenerationModel = modelDefaultsDialogRef!;
+        patch.videoGenerationModel = modelDefaultsDialogRef;
       } else if (
         !modelDefaultAssignments.videoGenerationModel &&
         videoGenerationModel !== undefined &&
-        modelRefsEqual(modelDefaultsDialogRef!, videoGenerationModel)
+        modelRefsEqual(modelDefaultsDialogRef, videoGenerationModel)
       ) {
         patch.videoGenerationModel = undefined;
       }
@@ -482,13 +487,13 @@ export function ModelsSettingsPanel({
       if (
         modelDefaultAssignments.secondaryLanguageModel &&
         (secondaryLanguageModel === undefined ||
-          !modelRefsEqual(modelDefaultsDialogRef!, secondaryLanguageModel))
+          !modelRefsEqual(modelDefaultsDialogRef, secondaryLanguageModel))
       ) {
-        patch.secondaryLanguageModel = modelDefaultsDialogRef!;
+        patch.secondaryLanguageModel = modelDefaultsDialogRef;
       } else if (
         !modelDefaultAssignments.secondaryLanguageModel &&
         secondaryLanguageModel !== undefined &&
-        modelRefsEqual(modelDefaultsDialogRef!, secondaryLanguageModel)
+        modelRefsEqual(modelDefaultsDialogRef, secondaryLanguageModel)
       ) {
         patch.secondaryLanguageModel = undefined;
       }
@@ -499,7 +504,10 @@ export function ModelsSettingsPanel({
       return;
     }
 
-    await onSavePatch(patch);
+    const saved = await onSavePatch(patch);
+    if (saved === false) {
+      return;
+    }
     dismissModelDefaultsDialog();
   };
 
@@ -624,14 +632,17 @@ export function ModelsSettingsPanel({
                         size="sm"
                         className="shrink-0"
                         disabled={modelsBusy || modelsPreviewBusy}
-                        onClick={() =>
-                          startConnect(card.contribution!, {
+                        onClick={() => {
+                          if (!card.contribution) {
+                            return;
+                          }
+                          startConnect(card.contribution, {
                             instanceId: card.id,
                             config: providerConfigById.get(card.id),
                             label: card.displayLabel,
                             initialPhase: "models",
-                          })
-                        }
+                          });
+                        }}
                       >
                         {t("settings.providerAddManualModel")}
                       </Button>
@@ -671,13 +682,16 @@ export function ModelsSettingsPanel({
                         variant="secondary"
                         size="sm"
                         disabled={modelsBusy || modelsPreviewBusy}
-                        onClick={() =>
-                          startConnect(card.contribution!, {
+                        onClick={() => {
+                          if (!card.contribution) {
+                            return;
+                          }
+                          startConnect(card.contribution, {
                             instanceId: card.id,
                             config: providerConfigById.get(card.id),
                             label: card.displayLabel,
-                          })
-                        }
+                          });
+                        }}
                       >
                         {t("settings.reconnectProvider")}
                       </Button>
@@ -811,6 +825,7 @@ export function ModelsSettingsPanel({
         open={modelDefaultsDialogOpen}
         onOpenChange={(open) => {
           if (open) {
+            modelDefaultsDialogOpenRef.current = true;
             setModelDefaultsDialogOpen(true);
           } else if (!modelsBusy && !modelsPreviewBusy) {
             dismissModelDefaultsDialog();
