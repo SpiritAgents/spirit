@@ -10,99 +10,65 @@ import { formatTurnErrorRetryProgress } from "../lib/conversation-turn-error-ui.
 import {
   messageOrderDebugLevel,
   normalizeMessageAuxSnapshot,
-  normalizeToolBlockSnapshot,
   stripRedundantThinkingFromMessageAux,
   stripThinkingFromAux,
   truncateOneLineForDebug,
 } from "./message-ordering.js";
+import {
+  finalizeHydratedSegments as finalizeHydratedSegmentsInternal,
+  hydrateMessage as hydrateMessageInternal,
+  hydrateSnapshot as hydrateSnapshotInternal,
+  type DesktopTimelineHydrationHost,
+  type DesktopTimelineRowCreateInput,
+} from "./message-timeline-hydration.js";
+import {
+  allTimelineRows,
+  canReuseToolMessageAcrossTurns,
+  cloneAux,
+  cloneLocalFileAttachments,
+  cloneTool,
+  hasRowAux,
+  isRenderableAssistantRow,
+  isStableTimelineToolCallId,
+  orderedSegmentRows,
+  orderedSegments,
+  orderedTurns,
+  projectTurnMessages,
+  projectTurnSnapshot,
+  resolveThinkingRowSection,
+  rowsForTurn,
+  rowToMessage,
+  segmentAllToolsTerminal,
+  segmentHasPostToolAssistantAnswer,
+  segmentHasToolRows,
+  type DesktopThinkingSegmentPlacement,
+  type DesktopTimelineRow,
+  type DesktopTimelineRowKind,
+  type DesktopTimelineRowSection,
+  type DesktopTimelineRowSnapshot,
+  type DesktopTimelineSegment,
+  type DesktopTimelineSegmentKind,
+  type DesktopTimelineSegmentSnapshot,
+  type DesktopTimelineSegmentStatus,
+  type DesktopTimelineTurn,
+  type DesktopTimelineTurnSnapshot,
+} from "./message-timeline-projection.js";
 
-export type DesktopTimelineRowKind =
-  | "user"
-  | "assistant-text"
-  | "assistant-thinking"
-  | "assistant-compaction"
-  | "tool"
-  | "standalone-subagent-status";
-
-export type DesktopTimelineSegmentKind = "initial" | "continuation" | "hydrated";
-export type DesktopTimelineSegmentStatus = "streaming" | "completed" | "aborted";
-export type DesktopTimelineRowSection = "before-tools" | "tools" | "after-tools";
-
-export type DesktopThinkingSegmentPlacement = "before-next-tool" | "after-stream";
-
-export interface DesktopTimelineRowSnapshot {
-  rowId: string;
-  messageId: number;
-  turnId: number;
-  segmentId?: number;
-  kind: DesktopTimelineRowKind;
-  section?: DesktopTimelineRowSection;
-  createdOrder: number;
-  content: string;
-  pending: boolean;
-  canContinue?: boolean;
-  localFileAttachments?: ConversationLocalFileAttachmentSnapshot[];
-  chipNavigateMeta?: ComposerChipNavigateMeta[];
-  tool?: ToolBlockSnapshot;
-  aux?: MessageAuxSnapshot;
-}
-
-export interface DesktopTimelineSegmentSnapshot {
-  segmentId: number;
-  turnId: number;
-  kind: DesktopTimelineSegmentKind;
-  status: DesktopTimelineSegmentStatus;
-  createdOrder: number;
-  rows: DesktopTimelineRowSnapshot[];
-}
-
-export interface DesktopTimelineTurnSnapshot {
-  turnId: number;
-  createdOrder: number;
-  completedAt?: string;
-  userRow?: DesktopTimelineRowSnapshot;
-  segments: DesktopTimelineSegmentSnapshot[];
-}
+export type {
+  DesktopThinkingSegmentPlacement,
+  DesktopTimelineRowKind,
+  DesktopTimelineRowSection,
+  DesktopTimelineRowSnapshot,
+  DesktopTimelineSegmentKind,
+  DesktopTimelineSegmentSnapshot,
+  DesktopTimelineSegmentStatus,
+  DesktopTimelineTurnSnapshot,
+};
 
 export interface DesktopMessageTimelineOptions {
   allocateMessageId: () => number;
   reserveMessageId?: (messageId: number) => void;
 }
-
-interface DesktopTimelineRow extends DesktopTimelineRowSnapshot {}
-
-interface DesktopTimelineSegment {
-  segmentId: number;
-  turnId: number;
-  kind: DesktopTimelineSegmentKind;
-  status: DesktopTimelineSegmentStatus;
-  createdOrder: number;
-  rows: DesktopTimelineRow[];
-  activeAssistantTextRowId?: string;
-}
-
-interface DesktopTimelineTurn {
-  turnId: number;
-  createdOrder: number;
-  completedAt?: string;
-  userRow?: DesktopTimelineRow;
-  segments: DesktopTimelineSegment[];
-}
-
-const ROW_SECTION_ORDER: Record<DesktopTimelineRowSection, number> = {
-  "before-tools": 0,
-  tools: 1,
-  "after-tools": 2,
-};
-
-const ROW_KIND_ORDER: Record<DesktopTimelineRowKind, number> = {
-  user: 0,
-  "assistant-thinking": 1,
-  "assistant-compaction": 2,
-  "standalone-subagent-status": 3,
-  "assistant-text": 4,
-  tool: 5,
-};
 
 export class DesktopMessageTimeline {
   private turns: DesktopTimelineTurn[] = [];
@@ -153,20 +119,7 @@ export class DesktopMessageTimeline {
       if (cached) {
         return cached;
       }
-      const next: DesktopTimelineTurnSnapshot = {
-        turnId: turn.turnId,
-        createdOrder: turn.createdOrder,
-        ...(turn.completedAt ? { completedAt: turn.completedAt } : {}),
-        ...(turn.userRow ? { userRow: cloneRow(turn.userRow) } : {}),
-        segments: this.orderedSegments(turn).map((segment) => ({
-          segmentId: segment.segmentId,
-          turnId: segment.turnId,
-          kind: segment.kind,
-          status: segment.status,
-          createdOrder: segment.createdOrder,
-          rows: this.orderedSegmentRows(segment).map(cloneRow),
-        })),
-      };
+      const next = projectTurnSnapshot(turn);
       this.turnSnapshotCache.set(turn, next);
       return next;
     });
@@ -205,18 +158,10 @@ export class DesktopMessageTimeline {
       return [...this.toMessagesCache.messages];
     }
     const messages: ConversationMessageSnapshot[] = [];
-    for (const turn of this.orderedTurns()) {
+    for (const turn of orderedTurns(this.turns)) {
       let turnMessages = this.turnMessagesCache.get(turn);
       if (!turnMessages) {
-        turnMessages = [];
-        if (turn.userRow) {
-          turnMessages.push(rowToMessage(turn.userRow));
-        }
-        for (const segment of this.orderedSegments(turn)) {
-          for (const row of this.orderedSegmentRows(segment)) {
-            turnMessages.push(rowToMessage(row, turn.completedAt));
-          }
-        }
+        turnMessages = projectTurnMessages(turn);
         this.turnMessagesCache.set(turn, turnMessages);
       }
       for (const message of turnMessages) {
@@ -607,7 +552,7 @@ export class DesktopMessageTimeline {
 
   removeToolMessage(toolCallId: string): boolean {
     this.markMutated();
-    for (const segment of this.orderedTurns().flatMap((turn) => this.orderedSegments(turn))) {
+    for (const segment of orderedTurns(this.turns).flatMap((turn) => orderedSegments(turn))) {
       const index = segment.rows.findIndex(
         (row) => row.kind === "tool" && row.tool?.toolCallId === toolCallId,
       );
@@ -635,8 +580,8 @@ export class DesktopMessageTimeline {
     let insertAfterToolIndex = -1;
 
     if (afterToolCallId) {
-      for (const turn of this.orderedTurns()) {
-        for (const segment of this.orderedSegments(turn)) {
+      for (const turn of orderedTurns(this.turns)) {
+        for (const segment of orderedSegments(turn)) {
           const toolIndex = segment.rows.findIndex(
             (row) => row.kind === "tool" && row.tool?.toolCallId === afterToolCallId,
           );
@@ -1050,7 +995,7 @@ export class DesktopMessageTimeline {
   markRowContinuable(messageId: number): boolean {
     this.clearContinuationMarkers();
     for (const turn of this.turns) {
-      for (const row of this.rowsForTurn(turn)) {
+      for (const row of rowsForTurn(turn)) {
         if (row.messageId !== messageId) {
           continue;
         }
@@ -1072,13 +1017,16 @@ export class DesktopMessageTimeline {
     if (!turn) {
       return undefined;
     }
-    return this.markLatestRenderableAssistantRowContinuableFromRows(this.rowsForTurn(turn));
+    return this.markLatestRenderableAssistantRowContinuableFromRows(rowsForTurn(turn));
   }
 
   markLatestRenderableAssistantRowContinuable(
     input: { content?: string } = {},
   ): ConversationMessageSnapshot | undefined {
-    return this.markLatestRenderableAssistantRowContinuableFromRows(this.allRows(), input);
+    return this.markLatestRenderableAssistantRowContinuableFromRows(
+      allTimelineRows(this.turns),
+      input,
+    );
   }
 
   private markLatestRenderableAssistantRowContinuableFromRows(
@@ -1107,323 +1055,53 @@ export class DesktopMessageTimeline {
   }
 
   latestContinuableAssistantMessage(): ConversationMessageSnapshot | undefined {
-    const rows = this.allRows().filter((row) => row.canContinue && isRenderableAssistantRow(row));
+    const rows = allTimelineRows(this.turns).filter(
+      (row) => row.canContinue && isRenderableAssistantRow(row),
+    );
     const row = rows[rows.length - 1];
     return row ? rowToMessage(row) : undefined;
   }
 
+  private createHydrationHost(): DesktopTimelineHydrationHost {
+    return DesktopMessageTimeline.buildHydrationHost(this);
+  }
+
+  private static buildHydrationHost(
+    timeline: DesktopMessageTimeline,
+  ): DesktopTimelineHydrationHost {
+    return {
+      get nextCreatedOrder() {
+        return timeline.nextCreatedOrder;
+      },
+      activeTurn: () => timeline.activeTurn(),
+      ensureActiveTurn: () => timeline.ensureActiveTurn(),
+      activeSegment: () => timeline.activeSegment(),
+      createSegment: (turn, kind) => timeline.createSegment(turn, kind),
+      beginUserTurn: (content, input) => timeline.beginUserTurn(content, input),
+      createRow: (input) => timeline.createRow(input),
+    };
+  }
+
   private hydrateMessage(message: ConversationMessageSnapshot): void {
-    if (message.role === "user") {
-      const activeTurn = this.activeTurn();
-      if (activeTurn?.userRow && this.turnHasInlineUserReplyEligibleContent(activeTurn)) {
-        this.insertHydratedInlineUserReply(message);
-        return;
-      }
-      this.beginUserTurn(message.content, {
-        messageId: message.id,
-        pending: message.pending,
-        ...(message.localFileAttachments?.length
-          ? { localFileAttachments: message.localFileAttachments }
-          : {}),
-        ...spreadChipNavigateMeta(message.chipNavigateMeta),
-      });
-      return;
-    }
-
-    const aux = normalizeMessageAuxSnapshot(message.aux);
-    const turn = this.ensureActiveTurn();
-    if (typeof message.turnCompletedAt === "string" && message.turnCompletedAt.trim()) {
-      turn.completedAt = message.turnCompletedAt.trim();
-    }
-    let segment = this.activeSegment() ?? this.createSegment(turn, "hydrated");
-    let target = this.resolveHydratedMessageTarget(message, aux, segment);
-    if (this.shouldStartNewHydratedSegment(segment, target.section, target.kind)) {
-      segment = this.createSegment(turn, "hydrated");
-      target = this.resolveHydratedMessageTarget(message, aux, segment);
-    }
-
-    if (target.kind === "tool" && target.tool) {
-      segment.rows.push(
-        this.createRow({
-          messageId: message.id,
-          turnId: segment.turnId,
-          segmentId: segment.segmentId,
-          kind: target.kind,
-          section: target.section,
-          content: "",
-          pending: message.pending,
-          canContinue: message.canContinue,
-          tool: target.tool,
-        }),
-      );
-      return;
-    }
-
-    if (target.kind === "assistant-thinking" && aux?.thinking) {
-      segment.rows.push(
-        this.createRow({
-          messageId: message.id,
-          turnId: segment.turnId,
-          segmentId: segment.segmentId,
-          kind: target.kind,
-          section: target.section,
-          content: aux.thinking,
-          pending: false,
-          canContinue: message.canContinue,
-          aux: { thinking: aux.thinking },
-        }),
-      );
-      return;
-    }
-
-    if (target.kind === "assistant-compaction" && aux?.compaction) {
-      segment.rows.push(
-        this.createRow({
-          messageId: message.id,
-          turnId: segment.turnId,
-          segmentId: segment.segmentId,
-          kind: target.kind,
-          section: target.section,
-          content: aux.compaction,
-          pending: false,
-          canContinue: message.canContinue,
-          aux: { compaction: aux.compaction },
-        }),
-      );
-      return;
-    }
-
-    const row = this.createRow({
-      messageId: message.id,
-      turnId: segment.turnId,
-      segmentId: segment.segmentId,
-      kind: target.kind,
-      section: target.section,
-      content: message.content,
-      pending: message.pending,
-      canContinue: message.canContinue,
-      aux,
-    });
-    segment.rows.push(row);
-    if (message.pending) {
-      segment.activeAssistantTextRowId = row.rowId;
-    }
-  }
-
-  private turnHasInlineUserReplyEligibleContent(turn: DesktopTimelineTurn): boolean {
-    return turn.segments.some((segment) =>
-      segment.rows.some(
-        (row) => row.kind === "tool" || isRenderableAssistantRow(row) || row.kind === "user",
-      ),
-    );
-  }
-
-  private insertHydratedInlineUserReply(message: ConversationMessageSnapshot): void {
-    const turn = this.ensureActiveTurn();
-    let targetSegment = this.activeSegment() ?? turn.segments[turn.segments.length - 1];
-    if (!targetSegment) {
-      targetSegment = this.createSegment(turn, "hydrated");
-    }
-
-    let insertAfterToolIndex = -1;
-    for (let index = targetSegment.rows.length - 1; index >= 0; index -= 1) {
-      if (targetSegment.rows[index]?.kind === "tool") {
-        insertAfterToolIndex = index;
-        break;
-      }
-    }
-
-    const anchorRow =
-      insertAfterToolIndex >= 0 ? targetSegment.rows[insertAfterToolIndex] : undefined;
-    const insertOrder = anchorRow ? anchorRow.createdOrder + 1 : this.nextCreatedOrder;
-    const row = this.createRow({
-      messageId: message.id,
-      turnId: targetSegment.turnId,
-      segmentId: targetSegment.segmentId,
-      kind: "user",
-      section: anchorRow?.section ?? "after-tools",
-      content: message.content,
-      pending: message.pending,
-      createdOrder: insertOrder,
-      ...(message.localFileAttachments?.length
-        ? { localFileAttachments: message.localFileAttachments }
-        : {}),
-      ...spreadChipNavigateMeta(message.chipNavigateMeta),
-    });
-    const physicalInsertAt =
-      insertAfterToolIndex >= 0 ? insertAfterToolIndex + 1 : targetSegment.rows.length;
-    targetSegment.rows.splice(physicalInsertAt, 0, row);
+    hydrateMessageInternal(this.createHydrationHost(), message);
   }
 
   private hydrateSnapshot(snapshot: DesktopTimelineTurnSnapshot[]): void {
-    let maxTurnId = 0;
-    let maxSegmentId = 0;
-    let maxCreatedOrder = 0;
-    let maxRowCounter = 0;
-
-    for (const turnSnapshot of snapshot) {
-      const completedAt =
-        typeof turnSnapshot.completedAt === "string" && turnSnapshot.completedAt.trim()
-          ? turnSnapshot.completedAt.trim()
-          : undefined;
-      const turn: DesktopTimelineTurn = {
-        turnId: turnSnapshot.turnId,
-        createdOrder: turnSnapshot.createdOrder,
-        ...(completedAt ? { completedAt } : {}),
-        segments: [],
-      };
-      maxTurnId = Math.max(maxTurnId, turn.turnId);
-      maxCreatedOrder = Math.max(maxCreatedOrder, turn.createdOrder);
-
-      if (turnSnapshot.userRow) {
-        const userRow = this.restoreRowSnapshot(turnSnapshot.userRow);
-        turn.userRow = userRow;
-        maxCreatedOrder = Math.max(maxCreatedOrder, userRow.createdOrder);
-        maxRowCounter = Math.max(maxRowCounter, rowCounterFromRowId(userRow.rowId));
-      }
-
-      for (const segmentSnapshot of turnSnapshot.segments) {
-        const segment: DesktopTimelineSegment = {
-          segmentId: segmentSnapshot.segmentId,
-          turnId: turn.turnId,
-          kind: segmentSnapshot.kind,
-          status: segmentSnapshot.status,
-          createdOrder: segmentSnapshot.createdOrder,
-          rows: [],
-        };
-        maxSegmentId = Math.max(maxSegmentId, segment.segmentId);
-        maxCreatedOrder = Math.max(maxCreatedOrder, segment.createdOrder);
-
-        for (const rowSnapshot of segmentSnapshot.rows) {
-          const row = this.restoreRowSnapshot(rowSnapshot);
-          segment.rows.push(row);
-          if (row.kind === "assistant-text" && row.pending) {
-            segment.activeAssistantTextRowId = row.rowId;
-          }
-          maxCreatedOrder = Math.max(maxCreatedOrder, row.createdOrder);
-          maxRowCounter = Math.max(maxRowCounter, rowCounterFromRowId(row.rowId));
-        }
-
-        turn.segments.push(segment);
-      }
-
-      this.turns.push(turn);
-    }
-
-    this.nextTurnId = maxTurnId + 1;
-    this.nextSegmentId = maxSegmentId + 1;
-    this.nextCreatedOrder = maxCreatedOrder + 1;
-    this.nextRowId = maxRowCounter + 1;
-
-    const lastTurn = this.turns[this.turns.length - 1];
-    this.activeTurnId = lastTurn?.turnId;
-    this.activeSegmentId = this.lastRestorableActiveSegmentId(lastTurn);
-  }
-
-  private restoreRowSnapshot(snapshot: DesktopTimelineRowSnapshot): DesktopTimelineRow {
-    this.options.reserveMessageId?.(snapshot.messageId);
-    return {
-      rowId: snapshot.rowId,
-      messageId: snapshot.messageId,
-      turnId: snapshot.turnId,
-      ...(snapshot.segmentId !== undefined ? { segmentId: snapshot.segmentId } : {}),
-      kind: snapshot.kind,
-      ...(snapshot.section ? { section: snapshot.section } : {}),
-      createdOrder: snapshot.createdOrder,
-      content: snapshot.content,
-      pending: snapshot.pending,
-      ...(snapshot.canContinue ? { canContinue: true } : {}),
-      ...(snapshot.localFileAttachments?.length
-        ? { localFileAttachments: cloneLocalFileAttachments(snapshot.localFileAttachments) }
-        : {}),
-      ...spreadChipNavigateMeta(snapshot.chipNavigateMeta),
-      ...(snapshot.tool ? { tool: cloneTool(snapshot.tool) } : {}),
-      ...(snapshot.aux ? { aux: cloneAux(snapshot.aux) } : {}),
-    };
-  }
-
-  private lastRestorableActiveSegmentId(turn: DesktopTimelineTurn | undefined): number | undefined {
-    if (!turn) {
-      return undefined;
-    }
-    for (let index = turn.segments.length - 1; index >= 0; index -= 1) {
-      const segment = turn.segments[index];
-      if (segment.activeAssistantTextRowId || segment.status === "streaming") {
-        return segment.segmentId;
-      }
-    }
-    return turn.segments[turn.segments.length - 1]?.segmentId;
-  }
-
-  private resolveHydratedMessageTarget(
-    message: ConversationMessageSnapshot,
-    aux: MessageAuxSnapshot | undefined,
-    segment: DesktopTimelineSegment,
-  ): {
-    kind: DesktopTimelineRowKind;
-    section: DesktopTimelineRowSection;
-    tool?: ToolBlockSnapshot;
-  } {
-    if (message.tool) {
-      return {
-        kind: "tool",
-        section: "tools",
-        tool: cloneTool(message.tool),
-      };
-    }
-    if (!message.content.trim() && aux?.thinking) {
-      return {
-        kind: "assistant-thinking",
-        section: "before-tools",
-      };
-    }
-    if (!message.content.trim() && aux?.compaction) {
-      return {
-        kind: "assistant-compaction",
-        section: "before-tools",
-      };
-    }
-    return {
-      kind: "assistant-text",
-      section: segmentHasToolRows(segment) ? "after-tools" : "before-tools",
-    };
-  }
-
-  private shouldStartNewHydratedSegment(
-    segment: DesktopTimelineSegment,
-    section: DesktopTimelineRowSection,
-    kind: DesktopTimelineRowKind,
-  ): boolean {
-    const lastRow = segment.rows[segment.rows.length - 1];
-    if (!lastRow) {
-      return false;
-    }
-    const lastSectionOrder = lastRow.section ? ROW_SECTION_ORDER[lastRow.section] : 0;
-    const nextSectionOrder = ROW_SECTION_ORDER[section];
-    if (nextSectionOrder < lastSectionOrder) {
-      return true;
-    }
-    if (nextSectionOrder > lastSectionOrder) {
-      return false;
-    }
-    const lastKindOrder = ROW_KIND_ORDER[lastRow.kind] ?? 99;
-    const nextKindOrder = ROW_KIND_ORDER[kind] ?? 99;
-    return nextKindOrder < lastKindOrder;
+    const reserveMessageId = this.options.reserveMessageId
+      ? (messageId: number) => this.options.reserveMessageId?.(messageId)
+      : undefined;
+    const restored = hydrateSnapshotInternal(snapshot, reserveMessageId);
+    this.turns = restored.turns;
+    this.nextTurnId = restored.nextTurnId;
+    this.nextSegmentId = restored.nextSegmentId;
+    this.nextCreatedOrder = restored.nextCreatedOrder;
+    this.nextRowId = restored.nextRowId;
+    this.activeTurnId = restored.activeTurnId;
+    this.activeSegmentId = restored.activeSegmentId;
   }
 
   private finalizeHydratedSegments(): void {
-    for (const turn of this.turns) {
-      for (const segment of turn.segments) {
-        if (segment.kind !== "hydrated") {
-          continue;
-        }
-        const hasPendingRow = segment.rows.some((row) => row.pending);
-        segment.status = hasPendingRow ? "streaming" : "completed";
-        if (!hasPendingRow) {
-          segment.activeAssistantTextRowId = undefined;
-        }
-      }
-    }
+    finalizeHydratedSegmentsInternal(this.turns);
   }
 
   private ensureActiveTurn(): DesktopTimelineTurn {
@@ -1519,20 +1197,6 @@ export class DesktopMessageTimeline {
       }
     }
     return lastIndex;
-  }
-
-  private segmentRowsNeedInsertionOrder(segment: DesktopTimelineSegment): boolean {
-    let lastAfterToolsTextIndex = -1;
-    for (let index = 0; index < segment.rows.length; index += 1) {
-      const row = segment.rows[index];
-      if (row?.kind === "assistant-text" && row.section === "after-tools" && row.content.trim()) {
-        lastAfterToolsTextIndex = index;
-      }
-      if (lastAfterToolsTextIndex >= 0 && row?.kind === "tool" && index > lastAfterToolsTextIndex) {
-        return true;
-      }
-    }
-    return false;
   }
 
   private findAfterToolsAssistantTextRow(
@@ -1689,21 +1353,7 @@ export class DesktopMessageTimeline {
     return row;
   }
 
-  private createRow(input: {
-    messageId?: number;
-    turnId: number;
-    segmentId?: number;
-    kind: DesktopTimelineRowKind;
-    section?: DesktopTimelineRowSection;
-    content: string;
-    pending: boolean;
-    canContinue?: boolean;
-    localFileAttachments?: ConversationLocalFileAttachmentSnapshot[];
-    chipNavigateMeta?: ComposerChipNavigateMeta[];
-    tool?: ToolBlockSnapshot;
-    aux?: MessageAuxSnapshot;
-    createdOrder?: number;
-  }): DesktopTimelineRow {
+  private createRow(input: DesktopTimelineRowCreateInput): DesktopTimelineRow {
     const messageId = input.messageId ?? this.options.allocateMessageId();
     if (input.messageId !== undefined) {
       this.options.reserveMessageId?.(input.messageId);
@@ -1739,7 +1389,7 @@ export class DesktopMessageTimeline {
   }
 
   private reserveCreatedOrderInsert(insertOrder: number): void {
-    for (const row of this.allRows()) {
+    for (const row of allTimelineRows(this.turns)) {
       if (row.createdOrder >= insertOrder) {
         row.createdOrder += 1;
       }
@@ -1798,7 +1448,7 @@ export class DesktopMessageTimeline {
   private findToolRow(toolCallId: string): DesktopTimelineRow | undefined {
     const stable = isStableTimelineToolCallId(toolCallId);
     const activeTurnId = this.activeTurn()?.turnId;
-    const candidates = stable ? this.allRows() : (this.activeSegment()?.rows ?? []);
+    const candidates = stable ? allTimelineRows(this.turns) : (this.activeSegment()?.rows ?? []);
     for (let index = candidates.length - 1; index >= 0; index -= 1) {
       const row = candidates[index];
       if (row?.kind === "tool" && row.tool?.toolCallId === toolCallId) {
@@ -1883,48 +1533,6 @@ export class DesktopMessageTimeline {
     }
   }
 
-  private orderedTurns(): DesktopTimelineTurn[] {
-    return [...this.turns].sort((left, right) => left.createdOrder - right.createdOrder);
-  }
-
-  private orderedSegments(turn: DesktopTimelineTurn): DesktopTimelineSegment[] {
-    return [...turn.segments].sort((left, right) => left.createdOrder - right.createdOrder);
-  }
-
-  private orderedSegmentRows(segment: DesktopTimelineSegment): DesktopTimelineRow[] {
-    if (this.segmentRowsNeedInsertionOrder(segment)) {
-      return [...segment.rows];
-    }
-    return [...segment.rows].sort((left, right) => {
-      const leftSection = left.section ? ROW_SECTION_ORDER[left.section] : 0;
-      const rightSection = right.section ? ROW_SECTION_ORDER[right.section] : 0;
-      if (leftSection !== rightSection) {
-        return leftSection - rightSection;
-      }
-      if (left.section === "tools" && right.section === "tools") {
-        return left.createdOrder - right.createdOrder;
-      }
-      const leftKind = ROW_KIND_ORDER[left.kind] ?? 99;
-      const rightKind = ROW_KIND_ORDER[right.kind] ?? 99;
-      return leftKind - rightKind || left.createdOrder - right.createdOrder;
-    });
-  }
-
-  private rowsForTurn(turn: DesktopTimelineTurn): DesktopTimelineRow[] {
-    const rows: DesktopTimelineRow[] = [];
-    if (turn.userRow) {
-      rows.push(turn.userRow);
-    }
-    for (const segment of this.orderedSegments(turn)) {
-      rows.push(...this.orderedSegmentRows(segment));
-    }
-    return rows;
-  }
-
-  private allRows(): DesktopTimelineRow[] {
-    return this.orderedTurns().flatMap((turn) => this.rowsForTurn(turn));
-  }
-
   private logCompletedAssistantMaterialization(
     segment: DesktopTimelineSegment,
     row: DesktopTimelineRow,
@@ -1957,7 +1565,7 @@ export class DesktopMessageTimeline {
     if (messageOrderDebugLevel() !== "verbose") {
       return;
     }
-    const rows = this.orderedSegmentRows(segment)
+    const rows = orderedSegmentRows(segment)
       .map((row) => {
         const section = row.section ?? "none";
         const text = row.tool
@@ -1994,79 +1602,6 @@ export class DesktopMessageTimeline {
   }
 }
 
-function isStableTimelineToolCallId(toolCallId: string): boolean {
-  return !toolCallId.startsWith("pending:") && !toolCallId.startsWith("tool:");
-}
-
-function canReuseToolMessageAcrossTurns(tool: ToolBlockSnapshot | undefined): boolean {
-  return (
-    tool?.phase === "preview" || tool?.phase === "pending-approval" || tool?.phase === "running"
-  );
-}
-
-function segmentHasToolRows(segment: DesktopTimelineSegment): boolean {
-  return segment.rows.some((row) => row.kind === "tool");
-}
-
-function segmentAllToolsTerminal(segment: DesktopTimelineSegment): boolean {
-  const toolRows = segment.rows.filter((row) => row.kind === "tool");
-  if (toolRows.length === 0) {
-    return false;
-  }
-  return toolRows.every((row) => {
-    const phase = row.tool?.phase;
-    return phase === "succeeded" || phase === "failed";
-  });
-}
-
-function segmentHasPostToolAssistantAnswer(segment: DesktopTimelineSegment): boolean {
-  return segment.rows.some(
-    (row) => row.kind === "assistant-text" && row.section === "after-tools" && row.content.trim(),
-  );
-}
-
-/** Tool preview inserted before a still-pending before-tools row (pre-tool reasoning). */
-function segmentHasPendingBeforeToolsRowAfterFirstTool(segment: DesktopTimelineSegment): boolean {
-  const firstToolIndex = segment.rows.findIndex((row) => row.kind === "tool");
-  if (firstToolIndex < 0) {
-    return false;
-  }
-  return segment.rows.some(
-    (row, index) =>
-      index > firstToolIndex &&
-      row.kind === "assistant-text" &&
-      row.section === "before-tools" &&
-      !row.content.trim(),
-  );
-}
-
-function resolveThinkingRowSection(
-  segment: DesktopTimelineSegment,
-  placement?: DesktopThinkingSegmentPlacement,
-): DesktopTimelineRowSection {
-  if (!segmentHasToolRows(segment)) {
-    return "before-tools";
-  }
-  if (placement === "before-next-tool") {
-    return segmentHasToolRows(segment) ? "tools" : "before-tools";
-  }
-  if (placement === "after-stream") {
-    if (segmentHasPostToolAssistantAnswer(segment)) {
-      return "after-tools";
-    }
-    if (segmentHasPendingBeforeToolsRowAfterFirstTool(segment)) {
-      return "before-tools";
-    }
-    // Thinking mid-tool-turn (with no post-tool body yet) belongs in the tools segment, not after-tools (which would sort after all tool cards).
-    return "tools";
-  }
-  return "before-tools";
-}
-
-function hasRowAux(row: DesktopTimelineRow): boolean {
-  return Boolean(normalizeMessageAuxSnapshot(row.aux));
-}
-
 function isPendingSegmentRowsLogStage(stage: string): boolean {
   return stage === "update-pending-thinking" || stage === "update-pending-compacting";
 }
@@ -2079,94 +1614,4 @@ function trimPendingSegmentRowsLogMsByKey(map: Map<string, number>, maxEntries: 
     }
     map.delete(oldestKey);
   }
-}
-
-function isRenderableAssistantRow(row: DesktopTimelineRow): boolean {
-  if (row.kind === "user" || row.pending) {
-    return false;
-  }
-  return Boolean(
-    row.kind === "tool" ||
-    row.content.trim() ||
-    row.aux?.thinking?.trim() ||
-    row.aux?.compaction?.trim() ||
-    row.aux?.finishTaskNotice?.trim(),
-  );
-}
-
-function rowToMessage(
-  row: DesktopTimelineRow,
-  turnCompletedAt?: string,
-): ConversationMessageSnapshot {
-  if (row.kind === "user") {
-    return {
-      id: row.messageId,
-      role: "user",
-      content: row.content,
-      pending: row.pending,
-      ...(row.localFileAttachments?.length
-        ? { localFileAttachments: cloneLocalFileAttachments(row.localFileAttachments) }
-        : {}),
-      ...spreadChipNavigateMeta(row.chipNavigateMeta),
-      ...(row.canContinue ? { canContinue: true } : {}),
-    };
-  }
-
-  const tool = row.tool ? cloneTool(row.tool) : undefined;
-  const aux = normalizeMessageAuxSnapshot(row.aux);
-  return {
-    id: row.messageId,
-    role: "assistant",
-    content:
-      row.kind === "assistant-thinking" || row.kind === "assistant-compaction" ? "" : row.content,
-    ...(tool ? { tool } : {}),
-    ...(aux ? { aux } : {}),
-    pending: row.pending,
-    ...(turnCompletedAt ? { turnCompletedAt } : {}),
-    ...(row.canContinue ? { canContinue: true } : {}),
-  };
-}
-
-function cloneLocalFileAttachments(
-  attachments: readonly ConversationLocalFileAttachmentSnapshot[],
-): ConversationLocalFileAttachmentSnapshot[] {
-  return attachments.map((attachment) => ({ ...attachment }));
-}
-
-function cloneRow(row: DesktopTimelineRow): DesktopTimelineRowSnapshot {
-  return {
-    ...row,
-    ...(row.localFileAttachments?.length
-      ? { localFileAttachments: cloneLocalFileAttachments(row.localFileAttachments) }
-      : {}),
-    ...spreadChipNavigateMeta(row.chipNavigateMeta),
-    ...(row.tool ? { tool: cloneTool(row.tool) } : {}),
-    ...(row.aux ? { aux: cloneAux(row.aux) } : {}),
-  };
-}
-
-function cloneTool(tool: ToolBlockSnapshot): ToolBlockSnapshot {
-  const normalized = normalizeToolBlockSnapshot(tool) ?? tool;
-  return {
-    ...normalized,
-    detailLines: [...normalized.detailLines],
-    ...(normalized.imagePaths ? { imagePaths: [...normalized.imagePaths] } : {}),
-    ...(normalized.videoPaths ? { videoPaths: [...normalized.videoPaths] } : {}),
-  };
-}
-
-function cloneAux(aux: MessageAuxSnapshot): MessageAuxSnapshot {
-  return {
-    ...(aux.thinking ? { thinking: aux.thinking } : {}),
-    ...(aux.compaction ? { compaction: aux.compaction } : {}),
-    ...(aux.finishTaskNotice ? { finishTaskNotice: aux.finishTaskNotice } : {}),
-    ...(aux.turnError ? { turnError: true } : {}),
-    ...(aux.turnErrorDetail ? { turnErrorDetail: { ...aux.turnErrorDetail } } : {}),
-    ...(aux.turnErrorRetry ? { turnErrorRetry: { ...aux.turnErrorRetry } } : {}),
-  };
-}
-
-function rowCounterFromRowId(rowId: string): number {
-  const match = /^row-(\d+)$/.exec(rowId);
-  return match ? Number.parseInt(match[1], 10) : 0;
 }
