@@ -12,6 +12,7 @@ import { ServerRpcClient, ServerRpcError } from "../src/client.js";
 import { startDaemon, type RunningDaemon } from "../src/daemon.js";
 import {
   SERVER_INITIALIZE,
+  SESSION_ABORT,
   SESSION_ATTACH,
   SESSION_CREATE,
   SESSION_DETACH,
@@ -19,6 +20,7 @@ import {
   SESSION_SET_MODE,
   SESSION_SUBMIT_USER_TURN,
   SESSION_TURN_FINISHED,
+  type SessionAbortResponse,
   type SessionAttachResult,
   type SessionInfo,
   type SessionTurnFinishedParams,
@@ -373,5 +375,174 @@ describe("server ACP client support", () => {
     assert.equal(live.isBusy, true);
 
     resolveLlm();
+  });
+
+  it("supports turn-scoped session.abort over daemon RPC without interrupting another client's active turn", async () => {
+    const seenPrompts: string[] = [];
+    let releaseTurnAStarted!: () => void;
+    const turnAStarted = new Promise<void>((resolve) => {
+      releaseTurnAStarted = resolve;
+    });
+    let releaseTurnA!: () => void;
+    const turnAGate = new Promise<void>((resolve) => {
+      releaseTurnA = resolve;
+    });
+
+    setLlmFetchTransportOverrideForTests(async (_url, init) => {
+      const body = JSON.parse(String(init?.body ?? "{}")) as {
+        response_format?: unknown;
+        messages?: Array<{ role?: string; content?: unknown }>;
+      };
+      if (body.response_format) {
+        return new Response(
+          `data: ${JSON.stringify({
+            id: "title",
+            object: "chat.completion.chunk",
+            created: 0,
+            model: "fixture-model",
+            choices: [
+              {
+                index: 0,
+                delta: { content: JSON.stringify({ title: "RPC Cancel" }) },
+                finish_reason: "stop",
+              },
+            ],
+            usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+          })}\n\ndata: [DONE]\n\n`,
+          { headers: { "Content-Type": "text/event-stream" } },
+        );
+      }
+      const lastUser = [...(body.messages ?? [])].reverse().find((m) => m.role === "user");
+      const prompt =
+        typeof lastUser?.content === "string"
+          ? lastUser.content
+          : Array.isArray(lastUser?.content)
+            ? lastUser.content
+                .filter(
+                  (part): part is { text?: string } => typeof part === "object" && part !== null,
+                )
+                .map((part) => (typeof part.text === "string" ? part.text : ""))
+                .join("\n")
+            : "";
+      seenPrompts.push(prompt);
+      if (prompt.includes("RPC_TURN_A")) {
+        releaseTurnAStarted();
+        await new Promise<void>((resolve, reject) => {
+          const signal = init?.signal;
+          const onAbort = () => reject(signal?.reason ?? new Error("aborted"));
+          signal?.addEventListener("abort", onAbort, { once: true });
+          void turnAGate.then(() => {
+            signal?.removeEventListener("abort", onAbort);
+            resolve();
+          });
+        });
+      }
+      return new Response(
+        `data: ${JSON.stringify({
+          id: "rpc-cancel",
+          object: "chat.completion.chunk",
+          created: 0,
+          model: "fixture-model",
+          choices: [{ index: 0, delta: { content: `ok:${prompt}` }, finish_reason: "stop" }],
+          usage: { prompt_tokens: 4, completion_tokens: 2, total_tokens: 6 },
+        })}\n\ndata: [DONE]\n\n`,
+        { headers: { "Content-Type": "text/event-stream" } },
+      );
+    });
+
+    const { workspaceRoot, connectClient } = await setupDaemonFixture({
+      configJson: VALID_CONFIG,
+    });
+    const clientA = await connectClient("rpc-client-a");
+    const clientB = await connectClient("rpc-client-b");
+    const created = await clientA.call<SessionInfo>(SESSION_CREATE, {
+      workspaceRoot,
+      requireConfiguredModel: true,
+    });
+    await clientA.call(SESSION_ATTACH, { sessionId: created.sessionId });
+    await clientB.call(SESSION_ATTACH, { sessionId: created.sessionId });
+
+    const finishedEvents: SessionTurnFinishedParams[] = [];
+    clientA.onNotification((notification) => {
+      if (notification.method === SESSION_TURN_FINISHED) {
+        finishedEvents.push(notification.params as unknown as SessionTurnFinishedParams);
+      }
+    });
+
+    await clientA.call(SESSION_SUBMIT_USER_TURN, {
+      sessionId: created.sessionId,
+      text: "RPC_TURN_A",
+      clientTurnId: "rpc-turn-a",
+    });
+    await turnAStarted;
+
+    const queuedB = await clientB.call<{ queued?: boolean; position?: number }>(
+      SESSION_SUBMIT_USER_TURN,
+      {
+        sessionId: created.sessionId,
+        text: "RPC_TURN_B",
+        clientTurnId: "rpc-turn-b",
+      },
+    );
+    assert.deepEqual(queuedB, { queued: true, position: 1 });
+
+    // Malformed blank clientTurnId is rejected at RPC boundary instead of aborting the whole session.
+    await assert.rejects(
+      () =>
+        clientB.call(SESSION_ABORT, {
+          sessionId: created.sessionId,
+          clientTurnId: "   ",
+        }),
+      /invalid clientTurnId/,
+    );
+
+    const cancelB = await clientB.call<SessionAbortResponse>(SESSION_ABORT, {
+      sessionId: created.sessionId,
+      clientTurnId: "rpc-turn-b",
+    });
+    assert.deepEqual(cancelB, {
+      ok: true,
+      outcome: "cancelled-queued",
+      clientTurnId: "rpc-turn-b",
+    });
+
+    // Duplicate cancel of turn B is a no-op and does not disturb turn A.
+    const dupCancelB = await clientB.call<SessionAbortResponse>(SESSION_ABORT, {
+      sessionId: created.sessionId,
+      clientTurnId: "rpc-turn-b",
+    });
+    assert.deepEqual(dupCancelB, { ok: true, outcome: "no-op" });
+
+    releaseTurnA();
+    const deadline = Date.now() + 3_000;
+    while (
+      !finishedEvents.some((event) => event.clientTurnId === "rpc-turn-a") &&
+      Date.now() < deadline
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    await new Promise((resolve) => setTimeout(resolve, 60));
+
+    // Late cancel of completed turn A is a no-op.
+    const lateCancelA = await clientA.call<SessionAbortResponse>(SESSION_ABORT, {
+      sessionId: created.sessionId,
+      clientTurnId: "rpc-turn-a",
+    });
+    assert.deepEqual(lateCancelA, { ok: true, outcome: "no-op" });
+
+    assert.equal(seenPrompts.filter((prompt) => prompt.includes("RPC_TURN_A")).length, 1);
+    assert.equal(seenPrompts.filter((prompt) => prompt.includes("RPC_TURN_B")).length, 0);
+    assert.equal(finishedEvents.length, 2);
+    assert.deepEqual(
+      finishedEvents.map((e) => ({
+        clientTurnId: e.clientTurnId,
+        stopReason: e.stopReason,
+        queued: e.queued,
+      })),
+      [
+        { clientTurnId: "rpc-turn-b", stopReason: "cancelled", queued: true },
+        { clientTurnId: "rpc-turn-a", stopReason: "completed", queued: undefined },
+      ],
+    );
   });
 });

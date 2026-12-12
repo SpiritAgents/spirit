@@ -147,6 +147,8 @@ interface SessionPollResult {
 interface SessionTurnFinishedNotification {
   sessionId: string;
   stopReason: "completed" | "failed" | "cancelled";
+  clientTurnId?: string;
+  queued?: boolean;
   result?:
     | { kind: "completed"; assistantText: string; toolExecutions: unknown[] }
     | {
@@ -1140,6 +1142,12 @@ export class RemoteDesktopRuntime {
   }
 
   private applyTurnFinished(params: SessionTurnFinishedNotification): void {
+    if (params.queued) {
+      if (params.clientTurnId) {
+        this.pendingLocalClientTurnIds.delete(params.clientTurnId);
+      }
+      return;
+    }
     this.liveReasoningAwaitingDetail = false;
     this.snapshot = { ...this.snapshot, isBusy: false };
     const result = params.result;

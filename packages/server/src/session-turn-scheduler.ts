@@ -1,4 +1,5 @@
 import type { PendingWorkspaceFile, ToolAgentActiveSkill } from "@spiritagent/agent-core";
+import type { SessionAbortResponse } from "@spiritagent/api/types";
 
 import type { ServerRuntimeResult } from "./runtime-factory.js";
 
@@ -53,7 +54,6 @@ export type SubmitUserTurnOutcome = { accepted: true } | { queued: true; positio
 export const IDLE_GRACE_TICKS = 40;
 
 export interface SessionTurnSchedulerHost {
-  readonly sessionId: string;
   getRuntimeResult(): ServerRuntimeResult;
   serialize<T>(action: () => Promise<T>, allowClosing?: boolean): Promise<T>;
   prepareUserTurnStart(
@@ -74,6 +74,7 @@ export interface SessionTurnSchedulerHost {
     stopReason: TurnStopReason,
     result?: ServerTurnResult,
     clientTurnId?: string,
+    options?: { queued?: boolean },
   ): void;
   onSnapshotChanged(): void;
   onBusyChanged(isBusy: boolean): void;
@@ -95,6 +96,11 @@ export class SessionTurnScheduler {
   /** Ticks spent idle while turnActive — guards against result-less endings. */
   private idleTicksWhileActive = 0;
   private queue: QueuedUserTurn[] = [];
+  /** Pending serialized submit entries awaiting or inside `host.serialize` per `clientTurnId`. */
+  private readonly pendingSerializedSubmits = new Map<
+    string,
+    Array<{ cancelled: boolean; consumed: boolean }>
+  >();
 
   constructor(private readonly host: SessionTurnSchedulerHost) {}
 
@@ -108,10 +114,6 @@ export class SessionTurnScheduler {
 
   activeClientTurnId(): string | undefined {
     return this.activeClientTurnIdValue;
-  }
-
-  turnGeneration(): number {
-    return this.generation;
   }
 
   queuedCount(): number {
@@ -130,11 +132,81 @@ export class SessionTurnScheduler {
   }
 
   async submitUserTurn(params: SubmitUserTurnParams): Promise<SubmitUserTurnOutcome> {
-    return this.host.serialize(() => this.submitUserTurnNow(params));
+    const clientTurnId = params.clientTurnId?.trim() || undefined;
+    return this.runSerializedSubmit(clientTurnId, () => this.submitUserTurnNow(params));
+  }
+
+  async runSerializedSubmit(
+    clientTurnId: string | undefined,
+    action: (isCancelled: () => boolean) => Promise<SubmitUserTurnOutcome>,
+  ): Promise<SubmitUserTurnOutcome> {
+    const normalized = clientTurnId?.trim() || undefined;
+    const entry = normalized ? { cancelled: false, consumed: false } : undefined;
+    if (normalized && entry) {
+      const list = this.pendingSerializedSubmits.get(normalized) ?? [];
+      list.push(entry);
+      this.pendingSerializedSubmits.set(normalized, list);
+    }
+    let cleaned = false;
+    const cleanup = (): void => {
+      if (cleaned || !normalized || !entry) {
+        return;
+      }
+      cleaned = true;
+      const list = this.pendingSerializedSubmits.get(normalized);
+      if (!list) {
+        return;
+      }
+      const index = list.indexOf(entry);
+      if (index !== -1) {
+        list.splice(index, 1);
+      }
+      if (list.length === 0) {
+        this.pendingSerializedSubmits.delete(normalized);
+      }
+    };
+    const isCancelled = (): boolean => Boolean(entry?.cancelled);
+    try {
+      return await this.host.serialize(async () => {
+        try {
+          if (normalized && entry?.cancelled) {
+            return this.consumePreCancelledSubmit(normalized, entry);
+          }
+          return await action(isCancelled);
+        } finally {
+          cleanup();
+        }
+      });
+    } finally {
+      cleanup();
+    }
+  }
+
+  private consumePreCancelledSubmit(
+    clientTurnId: string,
+    entry: { cancelled: boolean; consumed: boolean },
+  ): SubmitUserTurnOutcome {
+    entry.consumed = true;
+    if (this.isBusy() || this.queue.length > 0) {
+      this.host.onQueuedTurnFinished("cancelled", undefined, clientTurnId, { queued: true });
+      return { queued: true, position: this.queue.length + 1 };
+    }
+    this.host.onQueuedTurnFinished("cancelled", undefined, clientTurnId);
+    return { accepted: true };
   }
 
   async submitUserTurnNow(params: SubmitUserTurnParams): Promise<SubmitUserTurnOutcome> {
     const { runtime } = this.host.getRuntimeResult();
+    const clientTurnId = params.clientTurnId?.trim() || undefined;
+    if (clientTurnId) {
+      const cancelledEntry = this.pendingSerializedSubmits
+        .get(clientTurnId)
+        ?.find((entry) => entry.cancelled && !entry.consumed);
+      if (cancelledEntry) {
+        return this.consumePreCancelledSubmit(clientTurnId, cancelledEntry);
+      }
+    }
+
     const text = params.text.trim();
     const imageCount = params.explicitImages?.length ?? 0;
     const fileCount = params.explicitWorkspaceFiles?.length ?? 0;
@@ -144,7 +216,6 @@ export class SessionTurnScheduler {
       throw new Error("empty user turn");
     }
 
-    const clientTurnId = params.clientTurnId?.trim() || undefined;
     const turn: QueuedUserTurn = {
       text: params.text,
       ...(clientTurnId ? { clientTurnId } : {}),
@@ -154,10 +225,15 @@ export class SessionTurnScheduler {
       activeSkills: params.activeSkills ?? [],
     };
 
-    if (this.isBusy()) {
-      // Busy sessions queue; the queue drains when the current turn lands.
+    if (this.isBusy() || this.queue.length > 0) {
+      // Busy sessions (or sessions with already-queued turns waiting to drain) enqueue
+      // to preserve strict FIFO ordering.
       this.queue.push(turn);
-      return { queued: true, position: this.queue.length };
+      const position = this.queue.length;
+      if (!this.isBusy() && !this.hasPendingInput()) {
+        await this.drainQueue();
+      }
+      return { queued: true, position };
     }
     if (this.hasPendingInput()) {
       throw new Error("session has a pending approval or questionnaire; answer it first");
@@ -181,12 +257,12 @@ export class SessionTurnScheduler {
     const isStillCurrent = (): boolean => this.generation === generation && this.turnActive;
 
     try {
-      const prepared = await this.host.prepareUserTurnStart(turn, isStillCurrent);
-      if (!prepared || !isStillCurrent()) {
-        return;
-      }
       await runtimeResult.refreshTurnConfig();
       if (!isStillCurrent()) {
+        return;
+      }
+      const prepared = await this.host.prepareUserTurnStart(turn, isStillCurrent);
+      if (!prepared || !isStillCurrent()) {
         return;
       }
 
@@ -366,14 +442,102 @@ export class SessionTurnScheduler {
     }
   }
 
-  abort(): void {
+  abort(
+    options: { clientTurnId?: string; onActiveAborted?: () => void } = {},
+  ): Promise<SessionAbortResponse> {
+    const targetClientTurnId = options.clientTurnId?.trim() || undefined;
+    if (targetClientTurnId === undefined) {
+      return Promise.resolve(this.abortWholeSession(options.onActiveAborted));
+    }
+    return this.cancelTurnById(targetClientTurnId, options.onActiveAborted);
+  }
+
+  private abortWholeSession(onActiveAborted?: () => void): SessionAbortResponse {
     const runtimeResult = this.host.getRuntimeResult();
-    this.generation += 1;
-    runtimeResult.runtime.abort();
+    const wasBusy = this.isBusy();
     const clientTurnId = this.activeClientTurnIdValue;
+    this.generation += 1;
+    onActiveAborted?.();
+    runtimeResult.runtime.abort();
     this.clearActiveTurn();
-    this.host.onActiveTurnFinished("cancelled", undefined, clientTurnId);
+    if (wasBusy) {
+      this.host.onActiveTurnFinished("cancelled", undefined, clientTurnId);
+    } else {
+      this.host.onSnapshotChanged();
+    }
     this.schedulePersistAndDrain();
+    return {
+      ok: true,
+      outcome: wasBusy ? "aborted-active" : "no-op",
+      ...(clientTurnId ? { clientTurnId } : {}),
+    };
+  }
+
+  private async cancelTurnById(
+    targetClientTurnId: string,
+    onActiveAborted?: () => void,
+  ): Promise<SessionAbortResponse> {
+    const immediate = this.tryCancelTurnByIdNow(targetClientTurnId, onActiveAborted);
+    if (immediate) {
+      return immediate;
+    }
+    const pendingEntry = this.pendingSerializedSubmits
+      .get(targetClientTurnId)
+      ?.find((entry) => !entry.cancelled);
+    if (!pendingEntry) {
+      return { ok: true, outcome: "no-op" };
+    }
+    pendingEntry.cancelled = true;
+    // A matching submission is queued ahead in `host.serialize`; wait for it to short-circuit
+    // (or enter the scheduler if already past the pre-cancel check) without touching other turns.
+    return this.host.serialize(async () => {
+      if (pendingEntry.consumed) {
+        return {
+          ok: true,
+          outcome: "cancelled-queued",
+          clientTurnId: targetClientTurnId,
+        };
+      }
+      return (
+        this.tryCancelTurnByIdNow(targetClientTurnId, onActiveAborted) ?? {
+          ok: true,
+          outcome: "no-op",
+        }
+      );
+    });
+  }
+
+  private tryCancelTurnByIdNow(
+    targetClientTurnId: string,
+    onActiveAborted?: () => void,
+  ): SessionAbortResponse | undefined {
+    if (this.turnActive && this.activeClientTurnIdValue === targetClientTurnId) {
+      const runtimeResult = this.host.getRuntimeResult();
+      this.generation += 1;
+      onActiveAborted?.();
+      runtimeResult.runtime.abort();
+      this.clearActiveTurn();
+      this.host.onActiveTurnFinished("cancelled", undefined, targetClientTurnId);
+      this.schedulePersistAndDrain();
+      return {
+        ok: true,
+        outcome: "aborted-active",
+        clientTurnId: targetClientTurnId,
+      };
+    }
+
+    const queuedIndex = this.queue.findIndex((entry) => entry.clientTurnId === targetClientTurnId);
+    if (queuedIndex !== -1) {
+      this.queue.splice(queuedIndex, 1);
+      this.host.onQueuedTurnFinished("cancelled", undefined, targetClientTurnId, { queued: true });
+      return {
+        ok: true,
+        outcome: "cancelled-queued",
+        clientTurnId: targetClientTurnId,
+      };
+    }
+
+    return undefined;
   }
 
   async resetAfterReconfigure(): Promise<void> {
@@ -386,6 +550,7 @@ export class SessionTurnScheduler {
   dispose(): void {
     this.generation += 1;
     this.queue = [];
+    this.pendingSerializedSubmits.clear();
     this.clearActiveTurn();
     this.host.getRuntimeResult().runtime.abort();
   }

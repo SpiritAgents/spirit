@@ -6,6 +6,13 @@
  */
 
 import type { StoredSessionKind } from "@spiritagent/api/stored-sessions";
+import type {
+  SessionAbortOutcome,
+  SessionAbortRequest,
+  SessionAbortResponse,
+} from "@spiritagent/api/types";
+
+export type { SessionAbortOutcome, SessionAbortRequest, SessionAbortResponse };
 
 export const PROTOCOL_VERSION = 1;
 
@@ -30,7 +37,7 @@ export const SESSION_CLOSE = "session.close";
 export const SESSION_SUBMIT_USER_TURN = "session.submitUserTurn";
 /** RPC: approve the recorded plan, switch to Agent mode, and submit the shared implementation prompt. */
 export const SESSION_START_IMPLEMENTING = "session.startImplementing";
-/** RPC: abort the current turn. */
+/** RPC: abort the current turn, or cancel a specific queued/active turn by clientTurnId. */
 export const SESSION_ABORT = "session.abort";
 /** RPC: abort a running daemon shell by tool call id. */
 export const SESSION_ABORT_SHELL = "session.abortShell";
@@ -252,6 +259,7 @@ export interface SessionInfo {
   agentMode: "agent" | "plan" | "ask" | "debug";
   providerId?: string;
   model: string;
+  queuedTurns?: number;
   sessionKind: StoredSessionKind;
   subagentOrigin?: import("@spiritagent/agent-core").SubagentSessionOrigin;
   workLocation?: import("@spiritagent/api/work-location").WorkLocationKind;
@@ -267,6 +275,8 @@ export interface SessionTurnFinishedParams {
   sessionId: string;
   stopReason: TurnStopReason;
   clientTurnId?: string;
+  /** True when a queued turn was cancelled before starting while another turn remained active. */
+  queued?: boolean;
   result?:
     | { kind: "completed"; assistantText: string; toolExecutions: unknown[] }
     | {

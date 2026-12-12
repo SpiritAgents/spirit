@@ -29,6 +29,7 @@ import { projectConversationMessagesFromSession } from "@spiritagent/sessions/ho
 import type { EffortToken } from "@spiritagent/provider";
 import { listResolvedSubagentModelSelectors } from "@spiritagent/provider-host";
 import type { SessionRewindResult, TimelineTurnsUpdate } from "@spiritagent/api/stored-sessions";
+import type { SessionAbortResponse } from "@spiritagent/api/types";
 import { DomainError } from "@spiritagent/api/errors";
 import { createSubagentWorkspaceBootstrap } from "@spiritagent/workspace";
 import {
@@ -202,6 +203,7 @@ export interface SessionManagerCallbacks {
     stopReason: TurnStopReason,
     result?: ServerTurnResult,
     clientTurnId?: string,
+    options?: { queued?: boolean },
   ) => void;
   /** Broadcast a fresh session projection (throttled by the caller). */
   broadcastSnapshot: (sessionId: string, snapshot: BridgeRuntimeSnapshot) => void;
@@ -647,7 +649,6 @@ export class SessionManager {
   private createTurnScheduler(session: ServerSession): SessionTurnScheduler {
     const sessionId = session.info.sessionId;
     return new SessionTurnScheduler({
-      sessionId,
       getRuntimeResult: () => session.runtimeResult,
       serialize: (action, allowClosing) => this.serializeSession(session, action, allowClosing),
       prepareUserTurnStart: async (turn, isStillCurrent) => {
@@ -666,11 +667,11 @@ export class SessionManager {
           seen.add(skill.id);
           return true;
         });
-        session.pendingActiveSkills = [];
         const daemonTitled = await this.recordTurnStart(session, turn);
         if (!isStillCurrent()) {
           return null;
         }
+        session.pendingActiveSkills = [];
         return { activeSkills, daemonTitled };
       },
       onUserTurnBroadcast: (turn, presentationSequence) => {
@@ -699,8 +700,8 @@ export class SessionManager {
           failed: stopReason !== "completed",
         });
       },
-      onQueuedTurnFinished: (stopReason, result, clientTurnId) => {
-        this.callbacks.broadcastTurnFinished(sessionId, stopReason, result, clientTurnId);
+      onQueuedTurnFinished: (stopReason, result, clientTurnId, options) => {
+        this.callbacks.broadcastTurnFinished(sessionId, stopReason, result, clientTurnId, options);
         this.callbacks.broadcastSnapshot(sessionId, this.snapshotForSession(session));
       },
       onSnapshotChanged: () => {
@@ -1419,13 +1420,28 @@ export class SessionManager {
     const busyMessage =
       "Finish the current turn and answer pending requests before starting implementation.";
     session.turns.assertIdleForeground(busyMessage);
-    return this.serializeSession(session, async () => {
+    return session.turns.runSerializedSubmit(options.clientTurnId, async (isCancelled) => {
       session.turns.assertIdleForeground(busyMessage);
+      const previousMode = session.runtimeResult.agentModeSnapshot();
+      const previousCreateMode = session.createParams.agentMode;
       const planPath = session.runtimeResult.activePlanPathSnapshot();
       session.runtimeResult.setActivePlanPath(planPath);
       await session.runtimeResult.setAgentMode("agent");
       session.createParams.agentMode = "agent";
-      await session.runtimeResult.persist();
+      if (!isCancelled()) {
+        await session.runtimeResult.persist();
+      }
+      if (isCancelled()) {
+        if (previousMode !== "agent") {
+          await session.runtimeResult.setAgentMode(previousMode);
+        }
+        if (previousCreateMode !== undefined) {
+          session.createParams.agentMode = previousCreateMode;
+        } else {
+          delete session.createParams.agentMode;
+        }
+        await session.runtimeResult.persist();
+      }
       return session.turns.submitUserTurnNow({
         text: buildStartImplementingPrompt(planPath),
         ...options,
@@ -1566,10 +1582,22 @@ export class SessionManager {
     });
   }
 
-  abort(sessionId: string, options: { preserveAgentWriter?: boolean } = {}): void {
+  abort(
+    sessionId: string,
+    options: { preserveAgentWriter?: boolean; clientTurnId?: string } = {},
+  ): Promise<SessionAbortResponse> {
     const session = this.requireSession(sessionId);
-    if (!options.preserveAgentWriter) delete session.agentWriter;
-    session.turns.abort();
+    const targetClientTurnId = options.clientTurnId?.trim() || undefined;
+    return session.turns.abort({
+      ...(targetClientTurnId ? { clientTurnId: targetClientTurnId } : {}),
+      ...(!options.preserveAgentWriter
+        ? {
+            onActiveAborted: () => {
+              delete session.agentWriter;
+            },
+          }
+        : {}),
+    });
   }
 
   abortShell(sessionId: string, toolCallId: string): boolean {

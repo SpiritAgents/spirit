@@ -368,9 +368,20 @@ export function createSessionRpcHandler(deps: SessionRpcDeps) {
           ...readTurnRewindTarget(params["rewind"]),
         });
       }
-      case SESSION_ABORT:
-        sessionManager.abort(readSessionId(params));
-        return { ok: true };
+      case SESSION_ABORT: {
+        const rawClientTurnId = params["clientTurnId"];
+        let clientTurnId: string | undefined;
+        if (rawClientTurnId !== undefined) {
+          if (typeof rawClientTurnId !== "string" || !rawClientTurnId.trim()) {
+            throw new Error("invalid clientTurnId");
+          }
+          clientTurnId = rawClientTurnId.trim();
+        }
+        return sessionManager.abort(
+          readSessionId(params),
+          clientTurnId ? { clientTurnId } : undefined,
+        );
+      }
       case SESSION_ABORT_SHELL:
         return {
           aborted: sessionManager.abortShell(

@@ -138,12 +138,13 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
           : {}),
       });
     },
-    broadcastTurnFinished: (sessionId, stopReason, result, clientTurnId) => {
+    broadcastTurnFinished: (sessionId, stopReason, result, clientTurnId, options) => {
       registry.broadcastToSession(sessionId, SESSION_TURN_FINISHED, {
         sessionId,
         stopReason,
         ...(result ? { result } : {}),
         ...(clientTurnId ? { clientTurnId } : {}),
+        ...(options?.queued ? { queued: true } : {}),
       });
     },
     broadcastSnapshot: (sessionId, snapshot) => {
