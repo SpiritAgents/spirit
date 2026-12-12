@@ -1444,7 +1444,7 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
     await manager.shutdown();
   });
 
-  it("treats snapshot.isBusy on reattach as an active daemon turn even when SessionInfo.isBusy is false", async () => {
+  it("preserves ownedTurnId across reconnect when snapshot.isBusy is true even if SessionInfo.isBusy is false", async () => {
     const notifications = new Set<(notification: JsonRpcNotification) => void>();
     const disconnectListeners = new Set<(error: Error) => void>();
     const connectedListeners = new Set<(client: ServerRpcClient) => Promise<void> | void>();
@@ -1456,7 +1456,7 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
 
     let connected = true;
     let reattached = false;
-    let abortCalls = 0;
+    const abortPayloads: Array<Record<string, unknown>> = [];
     let lastClientTurnId: string | undefined;
 
     const rpcCall = async (method: string, params?: Record<string, unknown>) => {
@@ -1495,7 +1495,7 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
         case "session.runSessionStart":
           return { ok: true };
         case SESSION_ABORT:
-          abortCalls += 1;
+          abortPayloads.push({ ...params });
           return { ok: true };
         case SESSION_SUBMIT_USER_TURN:
           lastClientTurnId =
@@ -1545,20 +1545,27 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
     );
     const { sessionId } = await manager.createSession("/tmp/ws", () => {});
 
+    // Start an ACP-owned turn before dropping the socket so reconnect sees snapshot.isBusy = true.
+    const prompt1 = manager.runPrompt(sessionId, "Before disconnect", [], []);
+    await Promise.resolve();
+    const firstTurnId = lastClientTurnId;
+    assert.ok(firstTurnId);
+
     connected = false;
     for (const listener of disconnectListeners) {
       listener(new Error("socket dropped"));
     }
+    await assert.rejects(() => prompt1, /socket dropped/);
 
-    const prompt = manager.runPrompt(sessionId, "After busy snapshot", [], []);
+    const prompt2 = manager.runPrompt(sessionId, "After busy snapshot", [], []);
     await new Promise((resolve) => setTimeout(resolve, 10));
-    assert.equal(abortCalls, 1);
+    assert.deepEqual(abortPayloads, [{ sessionId, clientTurnId: firstTurnId }]);
     emit(SESSION_TURN_FINISHED, {
       sessionId,
       stopReason: "completed",
       clientTurnId: lastClientTurnId,
     });
-    assert.equal(await prompt, "end_turn");
+    assert.equal(await prompt2, "end_turn");
     await manager.shutdown();
   });
 
@@ -1861,5 +1868,363 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
 
     await manager.shutdown();
     daemonConn.close();
+  });
+
+  it("sends clientTurnId on cancel, skips duplicate/late unscoped aborts, and ignores other clients' turnFinished", async () => {
+    const notifications = new Set<(notification: JsonRpcNotification) => void>();
+    const emit = (method: string, params: Record<string, unknown>) => {
+      for (const listener of notifications) {
+        listener({ jsonrpc: "2.0", method, params });
+      }
+    };
+
+    const abortPayloads: Array<Record<string, unknown>> = [];
+    let failNextAbort = false;
+    let lastClientTurnId: string | undefined;
+
+    const rpcCall = async (method: string, params?: Record<string, unknown>) => {
+      switch (method) {
+        case SESSION_CREATE:
+          return {
+            sessionId: "sess-scoped-cancel",
+            workspaceRoot: "/tmp/ws",
+            hostKind: "acp",
+            createdAt: new Date().toISOString(),
+            isBusy: false,
+            approvalLevel: "default",
+            agentMode: "agent",
+            model: "fixture-model",
+            sessionKind: "default",
+            attachmentCount: 0,
+          };
+        case SESSION_ATTACH:
+          return {
+            session: {
+              sessionId: "sess-scoped-cancel",
+              workspaceRoot: "/tmp/ws",
+              hostKind: "acp",
+              createdAt: new Date().toISOString(),
+              isBusy: false,
+              approvalLevel: "default",
+              agentMode: "agent",
+              model: "fixture-model",
+              sessionKind: "default",
+              attachmentCount: 1,
+            },
+            snapshot: {},
+          };
+        case "host.loadCliMetadata":
+          return { skillEntries: [], extensionSkillEntries: [] };
+        case "session.runSessionStart":
+          return { ok: true };
+        case SESSION_SUBMIT_USER_TURN:
+          lastClientTurnId =
+            typeof params?.["clientTurnId"] === "string" ? params["clientTurnId"] : undefined;
+          return { queued: true, position: 1 };
+        case SESSION_ABORT:
+          abortPayloads.push({ ...params });
+          if (failNextAbort) {
+            failNextAbort = false;
+            throw new Error("transient abort failure");
+          }
+          return { ok: true, outcome: "cancelled-queued", clientTurnId: params?.["clientTurnId"] };
+        case SESSION_DETACH:
+          return { closed: true };
+        default:
+          return {};
+      }
+    };
+
+    const fakeDaemon = {
+      onNotification(listener: (n: JsonRpcNotification) => void) {
+        notifications.add(listener);
+        return () => notifications.delete(listener);
+      },
+      onDisconnect: () => () => {},
+      onConnected: () => () => {},
+      close() {},
+      async ensureConnected() {
+        return { isConnected: () => true, call: rpcCall };
+      },
+      call: rpcCall,
+    } as unknown as AcpDaemonConnection;
+
+    const manager = new SessionManager(
+      { spiritDataDir: "/tmp/data", workspaceRoot: "/tmp/ws" },
+      fakeDaemon,
+    );
+    const { sessionId } = await manager.createSession("/tmp/ws", () => {});
+
+    // Cancel on an idle session with no owned turn must not send an unscoped session.abort.
+    await manager.cancel(sessionId);
+    assert.deepEqual(abortPayloads, []);
+
+    // Submit a queued turn; first cancel fails transiently so ownedTurnId must remain tracked.
+    const prompt = manager.runPrompt(sessionId, "Queued ACP turn", [], []);
+    await Promise.resolve();
+    const submittedId = lastClientTurnId;
+    assert.ok(submittedId);
+
+    failNextAbort = true;
+    await manager.cancel(sessionId);
+    assert.equal(await prompt, "cancelled");
+    assert.deepEqual(abortPayloads, [{ sessionId, clientTurnId: submittedId }]);
+
+    // Another client's turnFinished must NOT clear ACP's unconfirmed ownedTurnId.
+    emit(SESSION_TURN_FINISHED, {
+      sessionId,
+      stopReason: "completed",
+      clientTurnId: "other-client-turn",
+    });
+
+    // Retry cancel still targets submittedId (never an unscoped abort).
+    await manager.cancel(sessionId);
+    assert.deepEqual(abortPayloads, [
+      { sessionId, clientTurnId: submittedId },
+      { sessionId, clientTurnId: submittedId },
+    ]);
+
+    // Subsequent duplicate cancel after successful abort is a local no-op (no unscoped abort).
+    await manager.cancel(sessionId);
+    assert.equal(abortPayloads.length, 2);
+
+    await manager.shutdown();
+  });
+
+  it("never sends an unscoped abort after loadSession or reconnect on another client's busy session", async () => {
+    const notifications = new Set<(notification: JsonRpcNotification) => void>();
+    const disconnectListeners = new Set<(error: Error) => void>();
+    const connectedListeners = new Set<(client: ServerRpcClient) => Promise<void> | void>();
+    const emit = (method: string, params: Record<string, unknown>) => {
+      for (const listener of notifications) {
+        listener({ jsonrpc: "2.0", method, params });
+      }
+    };
+
+    let connected = true;
+    const abortPayloads: Array<Record<string, unknown>> = [];
+    let lastClientTurnId: string | undefined;
+
+    const rpcCall = async (method: string, params?: Record<string, unknown>) => {
+      switch (method) {
+        case SESSION_CREATE:
+          return {
+            sessionId: "sess-other-client-busy",
+            workspaceRoot: "/tmp/ws",
+            hostKind: "cli",
+            createdAt: new Date().toISOString(),
+            isBusy: true,
+            approvalLevel: "default",
+            agentMode: "agent",
+            model: "fixture-model",
+            sessionKind: "default",
+            attachmentCount: 1,
+          };
+        case SESSION_ATTACH:
+          return {
+            session: {
+              sessionId: "sess-other-client-busy",
+              workspaceRoot: "/tmp/ws",
+              hostKind: "cli",
+              createdAt: new Date().toISOString(),
+              isBusy: true,
+              approvalLevel: "default",
+              agentMode: "agent",
+              model: "fixture-model",
+              sessionKind: "default",
+              attachmentCount: 2,
+            },
+            snapshot: { isBusy: true },
+          };
+        case "session.exportArchive":
+          return { llmHistory: [] };
+        case "host.loadCliMetadata":
+          return { skillEntries: [], extensionSkillEntries: [] };
+        case SESSION_ABORT:
+          abortPayloads.push({ ...params });
+          return { ok: true };
+        case SESSION_SUBMIT_USER_TURN:
+          lastClientTurnId =
+            typeof params?.["clientTurnId"] === "string" ? params["clientTurnId"] : undefined;
+          return { queued: true, position: 1 };
+        case SESSION_DETACH:
+          return { closed: false };
+        default:
+          return {};
+      }
+    };
+
+    const fakeDaemon = {
+      onNotification(listener: (n: JsonRpcNotification) => void) {
+        notifications.add(listener);
+        return () => notifications.delete(listener);
+      },
+      onDisconnect(listener: (error: Error) => void) {
+        disconnectListeners.add(listener);
+        return () => disconnectListeners.delete(listener);
+      },
+      onConnected(listener: (client: ServerRpcClient) => Promise<void> | void) {
+        connectedListeners.add(listener);
+        return () => connectedListeners.delete(listener);
+      },
+      close() {},
+      async ensureConnected() {
+        const client = { isConnected: () => true, call: rpcCall } as unknown as ServerRpcClient;
+        if (!connected) {
+          connected = true;
+          for (const listener of connectedListeners) {
+            await listener(client);
+          }
+        }
+        return client;
+      },
+      async call(method: string, params?: Record<string, unknown>) {
+        const client = await fakeDaemon.ensureConnected();
+        return client.call(method, params);
+      },
+    } as unknown as AcpDaemonConnection;
+
+    const manager = new SessionManager(
+      { spiritDataDir: "/tmp/data", workspaceRoot: "/tmp/ws" },
+      fakeDaemon,
+    );
+    const loaded = await manager.loadSession("sess-other-client-busy", "/tmp/ws", () => {});
+
+    // Neither cancel nor reconnect while another client is busy may emit an unscoped abort.
+    await manager.cancel(loaded.sessionId);
+    assert.deepEqual(abortPayloads, []);
+
+    connected = false;
+    for (const listener of disconnectListeners) {
+      listener(new Error("transient drop"));
+    }
+    await fakeDaemon.ensureConnected();
+
+    await manager.cancel(loaded.sessionId);
+    assert.deepEqual(abortPayloads, []);
+
+    // Submitting an ACP prompt queues behind Client A without aborting Client A.
+    const prompt = manager.runPrompt(loaded.sessionId, "Queued ACP prompt", [], []);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.deepEqual(abortPayloads, []);
+    emit(SESSION_TURN_FINISHED, {
+      sessionId: loaded.sessionId,
+      stopReason: "completed",
+      clientTurnId: lastClientTurnId,
+    });
+    assert.equal(await prompt, "end_turn");
+
+    await manager.shutdown();
+  });
+
+  it("preserves ownedTurnId across reconnect when session.attach reports queuedTurns > 0 during persist gap", async () => {
+    const disconnectListeners = new Set<(error: Error) => void>();
+    const connectedListeners = new Set<(client: ServerRpcClient) => Promise<void> | void>();
+
+    let connected = true;
+    let reattached = false;
+    const abortPayloads: Array<Record<string, unknown>> = [];
+    let lastClientTurnId: string | undefined;
+
+    const rpcCall = async (method: string, params?: Record<string, unknown>) => {
+      switch (method) {
+        case SESSION_CREATE:
+          return {
+            sessionId: "sess-queued-reattach",
+            workspaceRoot: "/tmp/ws",
+            hostKind: "acp",
+            createdAt: new Date().toISOString(),
+            isBusy: false,
+            approvalLevel: "default",
+            agentMode: "agent",
+            model: "fixture-model",
+            sessionKind: "default",
+            attachmentCount: 0,
+          };
+        case SESSION_ATTACH:
+          return {
+            session: {
+              sessionId: "sess-queued-reattach",
+              workspaceRoot: "/tmp/ws",
+              hostKind: "acp",
+              createdAt: new Date().toISOString(),
+              // Simulate the daemon's persist() -> drainQueue() gap: isBusy is false while queuedTurns is 1.
+              isBusy: false,
+              queuedTurns: reattached ? 1 : 0,
+              approvalLevel: "default",
+              agentMode: "agent",
+              model: "fixture-model",
+              sessionKind: "default",
+              attachmentCount: 1,
+            },
+            snapshot: { isBusy: false },
+          };
+        case "host.loadCliMetadata":
+          return { skillEntries: [], extensionSkillEntries: [] };
+        case SESSION_SUBMIT_USER_TURN:
+          lastClientTurnId =
+            typeof params?.["clientTurnId"] === "string" ? params["clientTurnId"] : undefined;
+          return { queued: true, position: 1 };
+        case SESSION_ABORT:
+          abortPayloads.push({ ...params });
+          return { ok: true, outcome: "cancelled-queued", clientTurnId: params?.["clientTurnId"] };
+        case SESSION_DETACH:
+          return { closed: true };
+        default:
+          return {};
+      }
+    };
+
+    const fakeDaemon = {
+      onNotification: () => () => {},
+      onDisconnect(listener: (error: Error) => void) {
+        disconnectListeners.add(listener);
+        return () => disconnectListeners.delete(listener);
+      },
+      onConnected(listener: (client: ServerRpcClient) => Promise<void> | void) {
+        connectedListeners.add(listener);
+        return () => connectedListeners.delete(listener);
+      },
+      close() {},
+      async ensureConnected() {
+        const client = { isConnected: () => true, call: rpcCall } as unknown as ServerRpcClient;
+        if (!connected) {
+          connected = true;
+          reattached = true;
+          for (const listener of connectedListeners) {
+            await listener(client);
+          }
+        }
+        return client;
+      },
+      async call(method: string, params?: Record<string, unknown>) {
+        const client = await fakeDaemon.ensureConnected();
+        return client.call(method, params);
+      },
+    } as unknown as AcpDaemonConnection;
+
+    const manager = new SessionManager(
+      { spiritDataDir: "/tmp/data", workspaceRoot: "/tmp/ws" },
+      fakeDaemon,
+    );
+    const { sessionId } = await manager.createSession("/tmp/ws", () => {});
+
+    const prompt = manager.runPrompt(sessionId, "Queued before gap", [], []);
+    await Promise.resolve();
+    const turnId = lastClientTurnId;
+    assert.ok(turnId);
+
+    connected = false;
+    for (const listener of disconnectListeners) {
+      listener(new Error("socket dropped"));
+    }
+    await assert.rejects(() => prompt, /socket dropped/);
+
+    // Reconnect lands in the persist() -> drainQueue() gap (isBusy: false, queuedTurns: 1).
+    await fakeDaemon.ensureConnected();
+    await manager.cancel(sessionId);
+    assert.deepEqual(abortPayloads, [{ sessionId, clientTurnId: turnId }]);
+
+    await manager.shutdown();
   });
 });
