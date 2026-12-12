@@ -253,6 +253,8 @@
     "secondaryLanguageModelUsage": "Используется для dream collection, именования worktree, автодополнения в редакторе и других вспомогательных фоновых задач.",
     "noDefaultRolesForModel": "У этой модели пока нет ролей по умолчанию.",
     "selectProvider": "Выберите провайдера",
+    "reconnectProvider": "Переподключить",
+    "providerCatalogEmpty": "В данный момент нет доступных моделей. Переподключитесь, чтобы обновить каталог.",
     "modelName": "Название модели",
     "modelCapabilities": "Возможности модели",
     "endpointRequired": "Endpoint не может быть пустым.",
@@ -300,7 +302,10 @@
     "deny": "Отклонить",
     "allow": "Разрешить",
     "unknownCapabilities": "Неизвестные возможности",
-    "modelDelisted": "Снята с публикации",
+    "modelUnavailableHint": "Эта модель больше недоступна. Выберите другую модель, чтобы продолжить.",
+    "refreshModels": "Обновить модели",
+    "removeManualModel": "Удалить ручную модель",
+    "defaultRoleUnavailableNotice": "Настроенная роль «{{role}}» ({{model}}) сейчас недоступна. Выберите доступную модель.",
     "providerUnavailable": "Недоступно",
     "providerUnavailableExtensionMissing": "Расширение провайдера не установлено. Установите его в разделе «Расширения», чтобы восстановить подключение.",
     "providerUnavailableExtensionDisabled": "Расширение провайдера отключено. Включите его в разделе «Расширения», чтобы восстановить подключение.",
@@ -324,7 +329,9 @@
     "providerAuthLoopbackUnavailable": "Авторизация через локальный loopback браузера недоступна при удалённом доступе. Подключитесь с локального хоста или используйте другой способ аутентификации.",
     "providerFieldRequired": "Поле «{{field}}» обязательно.",
     "providerAddManualModel": "Добавить модель вручную",
-    "providerLoadingModels": "Загрузка моделей…"
+    "providerLoadingModels": "Загрузка моделей…",
+    "providerManualEmpty": "Ручные модели пока не добавлены. Добавьте модель, чтобы начать использовать этого провайдера.",
+    "clearRoleModel": "Очистить"
   },
   "threadSidebar": {
     "currentWorkspace": "Текущее рабочее пространство",

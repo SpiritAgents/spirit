@@ -21,9 +21,14 @@ export interface HostCommandDelegate {
   providerModelsRefresh(
     request: CommandPayloads["providerModelsRefresh"]["request"],
   ): Promise<unknown>;
-  providerModelsAdd(request: CommandPayloads["providerModelsAdd"]["request"]): Promise<unknown>;
-  providerModelsUpdate(
-    request: CommandPayloads["providerModelsUpdate"]["request"],
+  providerManualModelsAdd(
+    request: CommandPayloads["providerManualModelsAdd"]["request"],
+  ): Promise<unknown>;
+  providerManualModelsRemove(
+    request: CommandPayloads["providerManualModelsRemove"]["request"],
+  ): Promise<unknown>;
+  providerModelsUpdatePreferences(
+    request: CommandPayloads["providerModelsUpdatePreferences"]["request"],
   ): Promise<unknown>;
   providerAuthBegin(request: CommandPayloads["providerAuthBegin"]["request"]): Promise<unknown>;
   providerAuthPoll(request: CommandPayloads["providerAuthPoll"]["request"]): Promise<unknown>;
@@ -256,8 +261,10 @@ const hostCommandDispatch = {
   providerConnect: (host, payload) => host.providerConnect(payload.request),
   providerDisconnect: (host, payload) => host.providerDisconnect(payload.request),
   providerModelsRefresh: (host, payload) => host.providerModelsRefresh(payload.request),
-  providerModelsAdd: (host, payload) => host.providerModelsAdd(payload.request),
-  providerModelsUpdate: (host, payload) => host.providerModelsUpdate(payload.request),
+  providerManualModelsAdd: (host, payload) => host.providerManualModelsAdd(payload.request),
+  providerManualModelsRemove: (host, payload) => host.providerManualModelsRemove(payload.request),
+  providerModelsUpdatePreferences: (host, payload) =>
+    host.providerModelsUpdatePreferences(payload.request),
   providerAuthBegin: (host, payload) => host.providerAuthBegin(payload.request),
   providerAuthPoll: (host, payload) => host.providerAuthPoll(payload.request),
   providerAuthCancel: (host, payload) => host.providerAuthCancel(payload.request),

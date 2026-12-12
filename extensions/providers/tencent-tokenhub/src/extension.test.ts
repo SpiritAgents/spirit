@@ -97,10 +97,25 @@ describe("tencent-tokenhub provider extension", () => {
   });
 
   describe("parseTencentTokenHubCatalogPayload", () => {
-    it("returns an empty array for malformed payloads", () => {
-      assert.deepEqual(parseTencentTokenHubCatalogPayload(null), []);
-      assert.deepEqual(parseTencentTokenHubCatalogPayload({}), []);
-      assert.deepEqual(parseTencentTokenHubCatalogPayload({ data: "invalid" }), []);
+    it("returns an empty array for a valid empty catalog payload", () => {
+      assert.deepEqual(parseTencentTokenHubCatalogPayload({ data: [] }), []);
+    });
+
+    it("throws ProviderContractError for malformed payloads", () => {
+      for (const malformed of [
+        null,
+        {},
+        { data: "invalid" },
+        { error: { message: "bad gateway" } },
+      ]) {
+        assert.throws(
+          () => parseTencentTokenHubCatalogPayload(malformed),
+          (err: unknown) =>
+            isProviderContractError(err) &&
+            err.providerError.kind === "server" &&
+            err.providerError.retryable === true,
+        );
+      }
     });
 
     it("skips pre-offline entries, maps display names, and deduplicates by trimmed id", () => {

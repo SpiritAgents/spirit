@@ -6,7 +6,10 @@ import { afterEach, describe, it } from "vitest";
 
 import { SPIRIT_CONFIG_SCHEMA_VERSION } from "@spiritagent/config";
 import type { ExtensionSpiritConfigFile } from "@spiritagent/config/provider-config";
-import { computeCredentialFingerprint } from "@spiritagent/provider-host";
+import {
+  computeCredentialFingerprint,
+  computeInstanceConfigHash,
+} from "@spiritagent/provider-host";
 
 import { resolveProviderSessionBinding } from "../src/runtime-factory/provider-binding.js";
 import { SessionManager } from "../src/session-manager.js";
@@ -62,7 +65,7 @@ async function writeDynamicProviderExtension(srcDir: string): Promise<string> {
               displayName: { message: "provider.displayName" },
               icon: { type: "file", path: "icon.svg" },
               capabilities: ["chat"],
-              models: { catalog: false, manual: true },
+              models: { catalog: true, manual: true },
               credentialSlots: [{ key: "apiKey", required: true }],
               connectForm: { fields: [] },
             },
@@ -137,14 +140,15 @@ describe("F08 subagent model selector resolution parity", () => {
           provider: "dynamic",
           config: {},
           credentials: { apiKey: { value: "live-secret-v1" } },
-          models: [
+          manualModels: [
             { name: "dynamic-chat" },
             { name: "dynamic-image" },
-            { name: "valid-catalog-chat" },
-            { name: "overridden-to-image", profile: { capabilities: ["imageGeneration"] } },
             { name: "manual-chat", profile: { capabilities: ["languageModel"] } },
             { name: "unknown-model" },
           ],
+          modelPreferences: {
+            "overridden-to-image": { profile: { capabilities: ["imageGeneration"] } },
+          },
         },
         {
           id: "stale-inst",
@@ -152,7 +156,7 @@ describe("F08 subagent model selector resolution parity", () => {
           provider: "dynamic",
           config: {},
           credentials: { apiKey: { value: "new-secret-v2" } },
-          models: [{ name: "stale-archive-chat" }],
+          manualModels: [{ name: "stale-archive-chat" }],
         },
         {
           id: "disabled-inst",
@@ -161,14 +165,14 @@ describe("F08 subagent model selector resolution parity", () => {
           enabled: false,
           config: {},
           credentials: { apiKey: { value: "disabled-secret" } },
-          models: [{ name: "disabled-chat", profile: { capabilities: ["languageModel"] } }],
+          manualModels: [{ name: "disabled-chat", profile: { capabilities: ["languageModel"] } }],
         },
         {
           id: "no-creds-inst",
           extensionId: "built-in/dynamic-subagent-ext",
           provider: "dynamic",
           config: {},
-          models: [{ name: "unauth-chat", profile: { capabilities: ["languageModel"] } }],
+          manualModels: [{ name: "unauth-chat", profile: { capabilities: ["languageModel"] } }],
         },
       ],
       activeModel: { providerId: "live-inst", name: "dynamic-chat" },
@@ -198,6 +202,7 @@ describe("F08 subagent model selector resolution parity", () => {
       provider: "dynamic",
       fetchedAtUnixMs: Date.now(),
       credentialFingerprint: computeCredentialFingerprint({ apiKey: "live-secret-v1" }),
+      configHash: computeInstanceConfigHash(config.providers[0]!),
       ttlMs: 300_000,
       models: [
         { name: "valid-catalog-chat", capabilities: ["languageModel"] },
@@ -212,6 +217,7 @@ describe("F08 subagent model selector resolution parity", () => {
       provider: "dynamic",
       fetchedAtUnixMs: Date.now(),
       credentialFingerprint: computeCredentialFingerprint({ apiKey: "old-secret-v1" }),
+      configHash: computeInstanceConfigHash(config.providers[1]!),
       ttlMs: 300_000,
       models: [{ name: "stale-archive-chat", capabilities: ["languageModel"] }],
     });

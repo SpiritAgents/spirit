@@ -27,6 +27,7 @@ type AutomationDetailViewProps = {
   automationId: string;
   snapshot: DesktopSnapshot | null;
   pickerModels?: readonly ModelPickerModelProfile[];
+  pickerModelsLoaded?: boolean;
   pickerProviders?: readonly ProviderEntryMeta[];
   pickerProviderCatalog?: readonly ProviderPickerCatalogRow[];
   onBack(): void;
@@ -100,6 +101,7 @@ export function AutomationDetailView({
   automationId,
   snapshot,
   pickerModels,
+  pickerModelsLoaded,
   pickerProviders,
   pickerProviderCatalog,
   onBack,
@@ -200,6 +202,7 @@ export function AutomationDetailView({
                 definition={definition}
                 snapshot={snapshot}
                 pickerModels={pickerModels}
+                pickerModelsLoaded={pickerModelsLoaded}
                 pickerProviders={pickerProviders}
                 pickerProviderCatalog={pickerProviderCatalog}
                 disabled={settingsDisabled}

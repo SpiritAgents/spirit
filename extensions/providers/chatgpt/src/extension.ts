@@ -102,13 +102,22 @@ function parseChatGptCatalogWithMetadata(payload: unknown): {
   const runtimeMeta = new Map<string, ChatGptModelRuntimeMeta>();
   const record = asRecord(payload);
   if (!record) {
-    return { profiles: [], runtimeMeta };
+    throw new ProviderContractError({
+      kind: "server",
+      retryable: true,
+      message:
+        'ChatGPT catalog response must be a JSON object containing a "models" or "data" array.',
+    });
   }
 
   if (!Array.isArray(record.models)) {
     const data = record.data;
     if (!Array.isArray(data)) {
-      return { profiles: [], runtimeMeta };
+      throw new ProviderContractError({
+        kind: "server",
+        retryable: true,
+        message: 'ChatGPT catalog response is missing a valid "models" or "data" array.',
+      });
     }
     const seen = new Set<string>();
     const out: ModelProfile[] = [];

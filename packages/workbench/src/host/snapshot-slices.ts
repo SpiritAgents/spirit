@@ -30,7 +30,27 @@ function buildSnapshotProviders(config: DesktopConfigFile): DesktopSnapshot["con
   return config.providers.map((provider) => {
     const entry: Partial<ProviderEntry> = {
       ...provider,
-      models: provider.models.map((model) => ({ ...model })),
+      ...(provider.manualModels !== undefined
+        ? {
+            manualModels: provider.manualModels.map((model) => ({
+              ...model,
+              ...(model.profile !== undefined ? { profile: { ...model.profile } } : {}),
+            })),
+          }
+        : {}),
+      ...(provider.modelPreferences !== undefined
+        ? {
+            modelPreferences: Object.fromEntries(
+              Object.entries(provider.modelPreferences).map(([name, prefs]) => [
+                name,
+                {
+                  ...prefs,
+                  ...(prefs.profile !== undefined ? { profile: { ...prefs.profile } } : {}),
+                },
+              ]),
+            ),
+          }
+        : {}),
     };
     delete entry.credentials;
     return entry as DesktopSnapshot["config"]["providers"][number];
@@ -63,7 +83,10 @@ interface CachedConfigProjection {
   codeCompletion: DesktopSnapshot["codeCompletion"];
   attribution: DesktopSnapshot["attribution"];
   webToolExposure: DesktopSnapshot["webToolExposure"];
-  configSliceByApiKey: Map<boolean, DesktopSnapshot["config"]>;
+  configSliceByApiKey: Map<
+    boolean,
+    { providerRevision: number | undefined; slice: DesktopSnapshot["config"] }
+  >;
   availableWorkspacesByRoot: Map<string, DesktopSnapshot["availableWorkspaces"]>;
 }
 
@@ -134,6 +157,7 @@ export function projectConfigSlices(
   config: DesktopConfigFile,
   workspaceRoot: string,
   activeApiKeyConfigured: boolean,
+  providerRevision?: number,
 ): {
   workspaceBinding: DesktopSnapshot["workspaceBinding"];
   availableWorkspaces: DesktopSnapshot["availableWorkspaces"];
@@ -193,9 +217,9 @@ export function projectConfigSlices(
     configProjectionCache.set(config, cached);
   }
 
-  let configSlice = cached.configSliceByApiKey.get(activeApiKeyConfigured);
-  if (!configSlice) {
-    configSlice = {
+  let cachedConfigSlice = cached.configSliceByApiKey.get(activeApiKeyConfigured);
+  if (!cachedConfigSlice || cachedConfigSlice.providerRevision !== providerRevision) {
+    const slice: DesktopSnapshot["config"] = {
       providers: cached.providers,
       models: cached.models,
       activeModel: config.activeModel,
@@ -206,14 +230,17 @@ export function projectConfigSlices(
         : {}),
       ...(config.uiLocale ? { uiLocale: config.uiLocale } : {}),
       activeApiKeyConfigured,
+      ...(providerRevision !== undefined ? { providerRevision } : {}),
       translucency: parseTranslucencyPreference(config.translucency),
       systemNotifications: config.systemNotifications !== false,
       trayIcon: config.trayIcon !== false,
       onboardingCompleted: config.onboardingCompleted === true,
       agentMode: config.agentMode ?? "agent",
     };
-    cached.configSliceByApiKey.set(activeApiKeyConfigured, configSlice);
+    cachedConfigSlice = { providerRevision, slice };
+    cached.configSliceByApiKey.set(activeApiKeyConfigured, cachedConfigSlice);
   }
+  const configSlice = cachedConfigSlice.slice;
 
   let availableWorkspaces = cached.availableWorkspacesByRoot.get(workspaceRoot);
   if (!availableWorkspaces) {

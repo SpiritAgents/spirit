@@ -14,6 +14,7 @@ import {
   type ServerInstanceRecord,
 } from "./instance-registry.js";
 import {
+  PROVIDER_CHANGED,
   RUNTIME_EVENT,
   SESSION_DESKTOP_TIMELINE_UPDATED,
   SESSION_EXTENSION_UI_REQUESTED,
@@ -192,6 +193,35 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
     },
   );
 
+  const unsubscribeCatalogChanged = providerRuntime.onCatalogChanged((event) => {
+    if (closed) {
+      return;
+    }
+    void sessionManager
+      .refreshExtensions()
+      .then(() => {
+        if (!closed) {
+          return sessionManager.rebindUnconfiguredSessions(event.instanceId);
+        }
+        return undefined;
+      })
+      .catch((error: unknown) => {
+        if (!closed) {
+          log(
+            `[spirit-server] session refresh after catalog update failed: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
+      })
+      .finally(() => {
+        if (!closed) {
+          registry.broadcastAll(PROVIDER_CHANGED, {
+            reason: "catalog",
+            instanceId: event.instanceId,
+          });
+        }
+      });
+  });
+
   const startupExtensionsPromise = sessionManager
     .ensureExtensionsReady()
     .then(() => {
@@ -206,6 +236,7 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
           );
         }
       });
+      providerRuntime.startPeriodicCatalogRefresh();
     })
     .catch((error: unknown) => {
       if (!closed) {
@@ -293,6 +324,7 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
       return;
     }
     closed = true;
+    unsubscribeCatalogChanged();
     idleExit.markClosed();
     await sessionManager.shutdown();
     await providerRuntime.dispose();

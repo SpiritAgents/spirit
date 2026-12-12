@@ -8,6 +8,7 @@ import type {
 import {
   asRecord,
   fetchProviderJson,
+  readCatalogArrayField,
   readNonEmptyString,
   requireCredential,
 } from "@spiritagent/provider/helpers";
@@ -21,10 +22,7 @@ import { createZhipuAiSearchMcpServer, ZHIPU_AI_SEARCH_MCP_SERVER_NAME } from ".
 export const ZHIPU_AI_PROVIDER_ID = "zhipu-ai";
 
 export function parseZhipuAiCatalogPayload(payload: unknown): ModelProfile[] {
-  const raw = asRecord(payload)?.data;
-  if (!Array.isArray(raw)) {
-    return [];
-  }
+  const raw = readCatalogArrayField(payload, "data", "Zhipu AI catalog response");
 
   const seen = new Set<string>();
   const profiles: ModelProfile[] = [];

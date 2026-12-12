@@ -54,6 +54,7 @@ export interface BuildDesktopSnapshotInput {
   runtimeReady: boolean;
   runtimeError?: string;
   activeApiKeyConfigured: boolean;
+  providerRevision?: number;
   mcpStatus: McpStatusSnapshot;
   mcpServers: DesktopMcpServerListItem[];
   hooksList: DesktopHookListItem[];
@@ -78,7 +79,12 @@ export function buildDesktopSnapshot(input: BuildDesktopSnapshotInput): DesktopS
     codeCompletion,
     attribution,
     webToolExposure,
-  } = projectConfigSlices(input.config, input.workspaceRoot, input.activeApiKeyConfigured);
+  } = projectConfigSlices(
+    input.config,
+    input.workspaceRoot,
+    input.activeApiKeyConfigured,
+    input.providerRevision,
+  );
 
   const { rules, skills, rulesList, skillsList } = projectMetadataSlices(
     input.metadata,

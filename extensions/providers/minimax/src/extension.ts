@@ -12,6 +12,7 @@ import {
   asRecord,
   fetchProviderJson,
   readBoolean,
+  readCatalogArrayField,
   readNonEmptyString,
   requireCredential,
 } from "@spiritagent/provider/helpers";
@@ -41,10 +42,7 @@ export function isMiniMaxM3MultimodalModelId(modelId: string): boolean {
 }
 
 export function parseMiniMaxCatalogPayload(payload: unknown): ModelProfile[] {
-  const raw = asRecord(payload)?.data;
-  if (!Array.isArray(raw)) {
-    return [];
-  }
+  const raw = readCatalogArrayField(payload, "data", "MiniMax catalog response");
 
   const seen = new Set<string>();
   const profiles: ModelProfile[] = [];

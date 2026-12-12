@@ -32,14 +32,14 @@ const config = {
       extensionId: "built-in/custom",
       provider: "custom",
       config: { protocol: "chat-completions", baseUrl: "https://fixture.invalid/v1" },
-      models: [chatModel, imageOnlyModel],
+      manualModels: [chatModel, imageOnlyModel],
     },
     {
       id: exampleProviderId,
       extensionId: "built-in/custom",
       provider: "custom",
       config: { protocol: "chat-completions", baseUrl: "https://example.invalid/v1" },
-      models: [flashModel],
+      manualModels: [flashModel],
     },
   ],
   activeModel: { providerId: primaryProviderId, name: "model-standard" },
@@ -59,7 +59,7 @@ test("resolveSecondaryLanguageModelName ignores non-language-model explicit conf
     providers: [
       {
         id: primaryProviderId,
-        models: [chatModel, imageOnlyModel],
+        manualModels: [chatModel, imageOnlyModel],
       },
     ],
     activeModel: { providerId: primaryProviderId, name: "model-standard" },

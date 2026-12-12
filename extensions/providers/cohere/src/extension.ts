@@ -1,6 +1,7 @@
 import { createCohere } from "@ai-sdk/cohere";
 
 import {
+  ProviderContractError,
   type JsonObject,
   type ModelCapability,
   type ModelProfile,
@@ -12,6 +13,7 @@ import {
   asRecord,
   fetchProviderJson,
   readBaseUrl,
+  readCatalogArrayField,
   readNonEmptyString,
   readPositiveInteger,
   requireCredential,
@@ -61,13 +63,10 @@ function cohereHasChatEndpoint(endpoints: unknown): boolean {
 }
 
 export function parseCohereCatalogPayload(payload: unknown): ModelProfile[] {
-  const record = asRecord(payload);
-  if (!record || !Array.isArray(record.models)) {
-    return [];
-  }
+  const models = readCatalogArrayField(payload, "models", "Cohere catalog response");
 
   const byId = new Map<string, ModelProfile>();
-  for (const item of record.models) {
+  for (const item of models) {
     const model = asRecord(item);
     if (!model) {
       continue;
@@ -143,7 +142,14 @@ function createCohereInstance(ctx: ProviderInstanceContext): ProviderInstance {
             }
           }
           const next = readNonEmptyString(asRecord(payload)?.next_page_token);
-          if (next && !seenTokens.has(next)) {
+          if (next) {
+            if (seenTokens.has(next)) {
+              throw new ProviderContractError({
+                kind: "server",
+                retryable: false,
+                message: "Cohere model listing pagination token is repeated.",
+              });
+            }
             seenTokens.add(next);
             pageToken = next;
           } else {

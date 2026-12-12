@@ -2,13 +2,15 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import {
-  applyProviderModelIntentPatch,
+  applyProviderModelPreferencesPatch,
+  getProviderModelPreferences,
   validateExtensionProviderConfigShell,
-  type ProviderModelIntentEntry,
+  withProviderModelPreferences,
+  type ProviderModelPreferences,
 } from "./provider-config.js";
 import { SpiritConfigSchemaError } from "./schema.js";
 
-test("validateExtensionProviderConfigShell accepts unknown extensionId, opaque config, 0-model instances, and unrelated sections", () => {
+test("validateExtensionProviderConfigShell accepts catalog-only instances without manualModels, sparse modelPreferences, manualModels, and unrelated sections", () => {
   const validated = validateExtensionProviderConfigShell({
     schemaVersion: 1,
     providers: [
@@ -26,13 +28,9 @@ test("validateExtensionProviderConfigShell accepts unknown extensionId, opaque c
           apiKey: { env: "DEMO_API_KEY" },
           secondary: { keyring: { service: "CustomSvc", account: "acct-1" } },
         },
-        models: [
+        manualModels: [
           {
             name: "model-alpha",
-            effort: "high",
-            thinkingEnabled: true,
-            serviceTier: "fast",
-            mode: "pro",
             profile: {
               capabilities: ["languageModel", "image"],
               contextLength: 128_000,
@@ -52,28 +50,89 @@ test("validateExtensionProviderConfigShell accepts unknown extensionId, opaque c
             },
           },
         ],
+        modelPreferences: {
+          "model-alpha": {
+            effort: "high",
+            thinkingEnabled: true,
+            serviceTier: "fast",
+            mode: "pro",
+          },
+          "catalog-only-model": {
+            effort: "medium",
+          },
+        },
       },
       {
-        id: "empty-models-instance",
-        extensionId: "built-in/empty-demo",
-        provider: "empty-demo",
-        enabled: false,
+        id: "catalog-only-instance",
+        extensionId: "built-in/catalog-demo",
+        provider: "catalog-demo",
+        enabled: true,
         config: {},
-        models: [],
       },
     ],
-    activeModel: { providerId: "demo-1", name: "model-alpha" },
+    activeModel: { providerId: "catalog-only-instance", name: "discovered-later" },
+    secondaryLanguageModel: { providerId: "demo-1", name: "historical-catalog-model" },
     webHost: { enabled: true, port: 7788 },
     permission: { defaultAction: "ask" },
   });
 
   assert.equal(validated.providers.length, 2);
-  assert.deepEqual(validated.activeModel, { providerId: "demo-1", name: "model-alpha" });
+  assert.equal("manualModels" in validated.providers[1]!, false);
+  assert.equal("modelPreferences" in validated.providers[1]!, false);
+  assert.deepEqual(validated.activeModel, {
+    providerId: "catalog-only-instance",
+    name: "discovered-later",
+  });
+  assert.deepEqual(validated.secondaryLanguageModel, {
+    providerId: "demo-1",
+    name: "historical-catalog-model",
+  });
   assert.deepEqual(validated["webHost"], { enabled: true, port: 7788 });
   assert.deepEqual(validated["permission"], { defaultAction: "ask" });
 });
 
-test("validateExtensionProviderConfigShell rejects unknown fields, duplicate IDs, and dangling ModelRefs", () => {
+test("validateExtensionProviderConfigShell omits empty manualModels, empty modelPreferences, and empty preference entries", () => {
+  const validated = validateExtensionProviderConfigShell({
+    schemaVersion: 1,
+    providers: [
+      {
+        id: "demo",
+        extensionId: "built-in/demo",
+        provider: "demo",
+        config: {},
+        manualModels: [],
+        modelPreferences: {
+          "empty-a": {},
+          "empty-b": { profile: {} },
+        },
+      },
+    ],
+  });
+
+  const entry = validated.providers[0]!;
+  assert.equal("manualModels" in entry, false);
+  assert.equal("modelPreferences" in entry, false);
+});
+
+test("validateExtensionProviderConfigShell explicitly rejects legacy models field, unknown fields, duplicate IDs, and dangling instance refs", () => {
+  // Legacy `models` field is explicitly rejected (no backward compatibility)
+  assert.throws(
+    () =>
+      validateExtensionProviderConfigShell({
+        schemaVersion: 1,
+        providers: [
+          {
+            id: "demo",
+            extensionId: "built-in/demo",
+            provider: "demo",
+            config: {},
+            models: [{ name: "legacy-model" }],
+          },
+        ],
+      }),
+    SpiritConfigSchemaError,
+  );
+
   // Undeclared fields rejected
   assert.throws(
     () =>
@@ -86,7 +145,6 @@ test("validateExtensionProviderConfigShell rejects unknown fields, duplicate IDs
             provider: "demo",
             unknownField: "x",
             config: {},
-            models: [],
           },
         ],
       }),
@@ -99,14 +157,14 @@ test("validateExtensionProviderConfigShell rejects unknown fields, duplicate IDs
       validateExtensionProviderConfigShell({
         schemaVersion: 1,
         providers: [
-          { id: "dup", extensionId: "built-in/a", provider: "a", config: {}, models: [] },
-          { id: "dup", extensionId: "built-in/b", provider: "b", config: {}, models: [] },
+          { id: "dup", extensionId: "built-in/a", provider: "a", config: {} },
+          { id: "dup", extensionId: "built-in/b", provider: "b", config: {} },
         ],
       }),
     SpiritConfigSchemaError,
   );
 
-  // Dangling activeModel pointing to missing model rejected
+  // Duplicate manualModels names rejected
   assert.throws(
     () =>
       validateExtensionProviderConfigShell({
@@ -117,10 +175,45 @@ test("validateExtensionProviderConfigShell rejects unknown fields, duplicate IDs
             extensionId: "built-in/demo",
             provider: "demo",
             config: {},
-            models: [{ name: "m1" }],
+            manualModels: [{ name: "m1" }, { name: "m1" }],
           },
         ],
-        activeModel: { providerId: "demo", name: "missing-model" },
+      }),
+    SpiritConfigSchemaError,
+  );
+
+  // Knob fields on manualModels rejected (must live in modelPreferences)
+  assert.throws(
+    () =>
+      validateExtensionProviderConfigShell({
+        schemaVersion: 1,
+        providers: [
+          {
+            id: "demo",
+            extensionId: "built-in/demo",
+            provider: "demo",
+            config: {},
+            manualModels: [{ name: "m1", effort: "high" }],
+          },
+        ],
+      }),
+    SpiritConfigSchemaError,
+  );
+
+  // `name` field inside modelPreferences entry rejected
+  assert.throws(
+    () =>
+      validateExtensionProviderConfigShell({
+        schemaVersion: 1,
+        providers: [
+          {
+            id: "demo",
+            extensionId: "built-in/demo",
+            provider: "demo",
+            config: {},
+            modelPreferences: { m1: { name: "m1", effort: "high" } },
+          },
+        ],
       }),
     SpiritConfigSchemaError,
   );
@@ -147,6 +240,59 @@ test("validateExtensionProviderConfigShell rejects unknown fields, duplicate IDs
   );
 });
 
+test("modelPreferences handles prototype property names safely without prototype pollution", () => {
+  const raw = JSON.parse(
+    JSON.stringify({
+      schemaVersion: 1,
+      providers: [
+        {
+          id: "demo",
+          extensionId: "built-in/demo",
+          provider: "demo",
+          config: {},
+          modelPreferences: {
+            constructor: { effort: "high" },
+            toString: { serviceTier: "fast" },
+          },
+        },
+      ],
+    }),
+  ) as Record<string, unknown>;
+  const prefsObj = (raw["providers"] as Array<Record<string, unknown>>)[0]![
+    "modelPreferences"
+  ] as Record<string, unknown>;
+  Object.defineProperty(prefsObj, "__proto__", {
+    value: { effort: "low" },
+    enumerable: true,
+    writable: true,
+    configurable: true,
+  });
+
+  const validated = validateExtensionProviderConfigShell(raw);
+  const entry = validated.providers[0]!;
+  assert.deepEqual(getProviderModelPreferences(entry, "__proto__"), { effort: "low" });
+  assert.deepEqual(getProviderModelPreferences(entry, "constructor"), { effort: "high" });
+  assert.deepEqual(getProviderModelPreferences(entry, "toString"), { serviceTier: "fast" });
+  assert.equal(getProviderModelPreferences(entry, "valueOf"), undefined);
+
+  const updated = withProviderModelPreferences(entry.modelPreferences, "__proto__", {
+    effort: "max",
+  });
+  assert.ok(updated);
+  assert.equal(Object.getPrototypeOf(updated), Object.prototype);
+  assert.deepEqual(getProviderModelPreferences({ modelPreferences: updated }, "__proto__"), {
+    effort: "max",
+  });
+  assert.equal(Object.prototype.hasOwnProperty.call(updated, "__proto__"), true);
+
+  const removed = withProviderModelPreferences(updated, "__proto__", undefined);
+  assert.ok(removed);
+  assert.equal(getProviderModelPreferences({ modelPreferences: removed }, "__proto__"), undefined);
+  assert.deepEqual(getProviderModelPreferences({ modelPreferences: removed }, "constructor"), {
+    effort: "high",
+  });
+});
+
 test("validateExtensionProviderConfigShell validates model profile pricing overrides", () => {
   const valid = validateExtensionProviderConfigShell({
     schemaVersion: 1,
@@ -156,7 +302,7 @@ test("validateExtensionProviderConfigShell validates model profile pricing overr
         extensionId: "built-in/demo",
         provider: "demo",
         config: {},
-        models: [
+        manualModels: [
           {
             name: "m1",
             profile: {
@@ -175,7 +321,10 @@ test("validateExtensionProviderConfigShell validates model profile pricing overr
       },
     ],
   });
-  assert.equal(valid.providers[0]?.models[0]?.profile?.pricing?.inputPerTokenUsd, "0.000001");
+  assert.equal(
+    valid.providers[0]?.manualModels?.[0]?.profile?.pricing?.inputPerTokenUsd,
+    "0.000001",
+  );
 
   // Non-object pricing rejected
   assert.throws(
@@ -188,7 +337,7 @@ test("validateExtensionProviderConfigShell validates model profile pricing overr
             extensionId: "built-in/demo",
             provider: "demo",
             config: {},
-            models: [{ name: "m1", profile: { pricing: "invalid" } }],
+            manualModels: [{ name: "m1", profile: { pricing: "invalid" } }],
           },
         ],
       }),
@@ -206,7 +355,7 @@ test("validateExtensionProviderConfigShell validates model profile pricing overr
             extensionId: "built-in/demo",
             provider: "demo",
             config: {},
-            models: [{ name: "m1", profile: { pricing: { unknownField: "1" } } }],
+            manualModels: [{ name: "m1", profile: { pricing: { unknownField: "1" } } }],
           },
         ],
       }),
@@ -224,7 +373,7 @@ test("validateExtensionProviderConfigShell validates model profile pricing overr
             extensionId: "built-in/demo",
             provider: "demo",
             config: {},
-            models: [
+            manualModels: [
               {
                 name: "m1",
                 profile: { pricing: { videoDurationPricing: [{ resolution: "" }] } },
@@ -251,7 +400,7 @@ test("validateExtensionProviderConfigShell validates model profile pricing overr
               extensionId: "built-in/demo",
               provider: "demo",
               config: {},
-              models: [{ name: "m1", profile: { serviceTiers: [invalidTier] } }],
+              modelPreferences: { m1: { profile: { serviceTiers: [invalidTier] } } },
             },
           ],
         }),
@@ -260,9 +409,11 @@ test("validateExtensionProviderConfigShell validates model profile pricing overr
   }
 });
 
-test("applyProviderModelIntentPatch merges field-level updates, clears on null, and preserves manual profile", () => {
-  const initial: ProviderModelIntentEntry = {
-    name: "studio-pro",
+test("applyProviderModelPreferencesPatch supports first-time writes, field-level merges, clearing on null, and returns undefined when empty", () => {
+  const created = applyProviderModelPreferencesPatch(undefined, { effort: "high" });
+  assert.deepEqual(created, { effort: "high" });
+
+  const initial: ProviderModelPreferences = {
     effort: "medium",
     thinkingEnabled: true,
     serviceTier: "priority",
@@ -273,66 +424,63 @@ test("applyProviderModelIntentPatch merges field-level updates, clears on null, 
     },
   };
 
-  // Disjoint patches preserve untouched fields and manual profile in either order
-  const afterA = applyProviderModelIntentPatch(initial, { effort: "high" });
-  const afterAB = applyProviderModelIntentPatch(afterA, { serviceTier: "flex" });
+  // Disjoint patches preserve untouched fields and profile override in either order
+  const afterA = applyProviderModelPreferencesPatch(initial, { effort: "high" });
+  const afterAB = applyProviderModelPreferencesPatch(afterA, { serviceTier: "flex" });
   assert.deepEqual(afterAB, {
     ...initial,
     effort: "high",
     serviceTier: "flex",
   });
 
-  const afterB = applyProviderModelIntentPatch(initial, { serviceTier: "flex" });
-  const afterBA = applyProviderModelIntentPatch(afterB, { effort: "high" });
+  const afterB = applyProviderModelPreferencesPatch(initial, { serviceTier: "flex" });
+  const afterBA = applyProviderModelPreferencesPatch(afterB, { effort: "high" });
   assert.deepEqual(afterBA, afterAB);
 
   // Explicit null clears only the targeted fields
-  const cleared = applyProviderModelIntentPatch(afterAB, {
+  const cleared = applyProviderModelPreferencesPatch(afterAB, {
     serviceTier: null,
     thinkingEnabled: null,
     mode: null,
   });
   assert.deepEqual(cleared, {
-    name: "studio-pro",
     effort: "high",
     profile: {
       contextLength: 200_000,
       applyPatch: true,
     },
   });
-  assert.equal("serviceTier" in cleared, false);
-  assert.equal("thinkingEnabled" in cleared, false);
-  assert.equal("mode" in cleared, false);
 
-  // Manual profile can be explicitly cleared with null
-  const clearedProfile = applyProviderModelIntentPatch(cleared, { profile: null });
-  assert.deepEqual(clearedProfile, { name: "studio-pro", effort: "high" });
-  assert.equal("profile" in clearedProfile, false);
+  // Clearing remaining fields returns undefined so empty entries are deleted
+  const clearedProfile = applyProviderModelPreferencesPatch(cleared, { profile: null });
+  assert.deepEqual(clearedProfile, { effort: "high" });
+  const clearedAll = applyProviderModelPreferencesPatch(clearedProfile, { effort: null });
+  assert.equal(clearedAll, undefined);
 
   // Rejects unknown keys, name overrides, non-object patches, and invalid field values
-  assert.throws(() => applyProviderModelIntentPatch(initial, null), SpiritConfigSchemaError);
+  assert.throws(() => applyProviderModelPreferencesPatch(initial, null), SpiritConfigSchemaError);
   assert.throws(
-    () => applyProviderModelIntentPatch(initial, { name: "other" }),
+    () => applyProviderModelPreferencesPatch(initial, { name: "other" }),
     SpiritConfigSchemaError,
   );
   assert.throws(
-    () => applyProviderModelIntentPatch(initial, { unknown: true }),
+    () => applyProviderModelPreferencesPatch(initial, { unknown: true }),
     SpiritConfigSchemaError,
   );
   assert.throws(
-    () => applyProviderModelIntentPatch(initial, { effort: "bogus" }),
+    () => applyProviderModelPreferencesPatch(initial, { effort: "bogus" }),
     SpiritConfigSchemaError,
   );
   assert.throws(
-    () => applyProviderModelIntentPatch(initial, { serviceTier: "" }),
+    () => applyProviderModelPreferencesPatch(initial, { serviceTier: "" }),
     SpiritConfigSchemaError,
   );
   assert.throws(
-    () => applyProviderModelIntentPatch(initial, { mode: "   " }),
+    () => applyProviderModelPreferencesPatch(initial, { mode: "   " }),
     SpiritConfigSchemaError,
   );
   assert.throws(
-    () => applyProviderModelIntentPatch(initial, { thinkingEnabled: "yes" }),
+    () => applyProviderModelPreferencesPatch(initial, { thinkingEnabled: "yes" }),
     SpiritConfigSchemaError,
   );
 });

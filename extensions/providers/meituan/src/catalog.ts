@@ -2,6 +2,7 @@ import type { ModelCapability, ModelProfile } from "@spiritagent/provider";
 import {
   asRecord,
   fetchProviderJson,
+  readCatalogArrayField,
   readFiniteNumber,
   readNonEmptyString,
   readPositiveInteger,
@@ -48,10 +49,7 @@ function readMeituanPricing(record: Record<string, unknown>): Record<string, str
 }
 
 export function parseMeituanModelIdsPayload(payload: unknown): string[] {
-  const data = asRecord(payload)?.data;
-  if (!Array.isArray(data)) {
-    return [];
-  }
+  const data = readCatalogArrayField(payload, "data", "Meituan catalog response");
   const seen = new Set<string>();
   const ids: string[] = [];
   for (const item of data) {
@@ -169,7 +167,10 @@ export async function listMeituanCatalog(options: {
         if (parsed) {
           return parsed;
         }
-      } catch {
+      } catch (error) {
+        if (options.signal.aborted) {
+          throw error;
+        }
         // Fall back to bare entry enriched with model knowledge.
       }
       return (

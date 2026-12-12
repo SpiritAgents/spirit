@@ -11,6 +11,7 @@ import {
 import {
   asRecord,
   fetchProviderJson,
+  readCatalogArrayField,
   readNonEmptyString,
   requireCredential,
 } from "@spiritagent/provider/helpers";
@@ -35,10 +36,7 @@ export function isDeepSeekV4VisionListedModelId(modelId: string): boolean {
 }
 
 export function parseDeepSeekCatalogPayload(payload: unknown): ModelProfile[] {
-  const raw = asRecord(payload)?.data;
-  if (!Array.isArray(raw)) {
-    return [];
-  }
+  const raw = readCatalogArrayField(payload, "data", "DeepSeek catalog response");
 
   const seen = new Set<string>();
   const profiles: ModelProfile[] = [];

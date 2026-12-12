@@ -8,6 +8,7 @@ import type {
 import {
   asRecord,
   fetchProviderJson,
+  readCatalogArrayField,
   readNonEmptyString,
   requireCredential,
 } from "@spiritagent/provider/helpers";
@@ -21,10 +22,7 @@ import { createZAiSearchMcpServer, Z_AI_SEARCH_MCP_SERVER_NAME } from "./mcp-sea
 export const Z_AI_PROVIDER_ID = "z-ai";
 
 export function parseZAiCatalogPayload(payload: unknown): ModelProfile[] {
-  const raw = asRecord(payload)?.data;
-  if (!Array.isArray(raw)) {
-    return [];
-  }
+  const raw = readCatalogArrayField(payload, "data", "Z.ai catalog response");
 
   const seen = new Set<string>();
   const profiles: ModelProfile[] = [];

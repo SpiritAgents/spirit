@@ -189,6 +189,7 @@ export function createWorkbenchControllers(core: WorkbenchHostCore): WorkbenchCo
     },
 
     providers: {
+      providerRevision: () => controllers.providers.providerRevision(),
       callDaemonProviderRpc: (method, params) =>
         controllers.providers.callDaemonProviderRpc(method, params),
       providerListInstances: () => controllers.providers.providerListInstances(),

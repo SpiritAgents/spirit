@@ -150,7 +150,8 @@ fn resolved_entry_signature(config: &AppConfig, model_ref: Option<&ModelRef>) ->
         return None;
     }
     let provider = config.find_provider_entry(&model_ref.provider_id)?;
-    let model = AppConfig::find_model_entry_in_provider(provider, &model_ref.name)?;
+    let manual_model = AppConfig::find_manual_model_in_provider(provider, &model_ref.name);
+    let preferences = AppConfig::find_model_preferences_in_provider(provider, &model_ref.name);
     Some(json!({
         "id": provider.id,
         "extensionId": provider.extension_id,
@@ -158,7 +159,8 @@ fn resolved_entry_signature(config: &AppConfig, model_ref: Option<&ModelRef>) ->
         "enabled": provider.enabled,
         "config": provider.config,
         "credentials": provider.credentials,
-        "model": model,
+        "manualModel": manual_model,
+        "preferences": preferences,
     }))
 }
 
@@ -202,7 +204,9 @@ pub(crate) fn transport_config_will_change(stored_config: &AppConfig, config: &A
 #[cfg(test)]
 mod tests {
     use super::{is_idempotent_config_rpc, transport_config_will_change};
-    use crate::model_registry::{AppConfig, ModelEntry, ModelRef, ProviderEntry};
+    use crate::model_registry::{
+        AppConfig, ManualModelEntry, ModelPreferences, ModelRef, ProviderEntry,
+    };
     use serde_json::{Map, json};
 
     fn base_config() -> AppConfig {
@@ -212,18 +216,15 @@ mod tests {
                 extension_id: Some("built-in/acme".to_string()),
                 provider: Some("acme".to_string()),
                 config: Some(Map::new()),
-                models: ["acme-1", "acme-2"]
-                    .iter()
-                    .map(|name| ModelEntry {
-                        name: (*name).to_string(),
-                        ..ModelEntry::default()
-                    })
-                    .collect(),
+                manual_models: vec![ManualModelEntry {
+                    name: "acme-manual".to_string(),
+                    ..ManualModelEntry::default()
+                }],
                 ..ProviderEntry::default()
             }],
             active_model: ModelRef {
                 provider_id: "acme".to_string(),
-                name: "acme-1".to_string(),
+                name: "acme-catalog-1".to_string(),
             },
             ..AppConfig::default()
         }
@@ -241,23 +242,31 @@ mod tests {
     }
 
     #[test]
-    fn transport_config_will_change_detects_profile_changes() {
+    fn transport_config_will_change_detects_catalog_and_manual_model_changes() {
         let stored = base_config();
 
         let mut next = stored.clone();
         next.active_model = ModelRef {
             provider_id: "acme".to_string(),
-            name: "acme-2".to_string(),
+            name: "acme-catalog-2".to_string(),
         };
         assert!(transport_config_will_change(&stored, &next));
 
+        // Even when the active model is catalog-only (absent from manual_models),
+        // preference and provider config edits must still trigger transport sync.
         let mut next = stored.clone();
         next.providers
             .iter_mut()
             .find(|provider| provider.id == "acme")
             .expect("provider")
-            .models[0]
-            .effort = Some("low".to_string());
+            .model_preferences
+            .insert(
+                "acme-catalog-1".to_string(),
+                ModelPreferences {
+                    effort: Some("low".to_string()),
+                    ..ModelPreferences::default()
+                },
+            );
         assert!(transport_config_will_change(&stored, &next));
 
         let mut next = stored.clone();

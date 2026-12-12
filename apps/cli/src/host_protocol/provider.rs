@@ -228,14 +228,31 @@ pub struct ResolvedModelProfile {
     pub pricing: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderCatalogStatus {
+    pub state: String,
+    #[serde(default)]
+    pub refreshing: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub delisted: Option<bool>,
+    pub fetched_at_unix_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stale: Option<bool>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ProviderModelIntent {
+pub struct ProviderManualModelEntry {
     pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<Value>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderModelPreferences {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effort: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -248,17 +265,30 @@ pub struct ProviderModelIntent {
     pub profile: Option<Value>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderChangedNotification {
+    pub reason: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instance_id: Option<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderInspectedModel {
     pub name: String,
-    pub selection: ProviderModelIntent,
+    #[serde(default)]
+    pub in_catalog: bool,
+    #[serde(default)]
+    pub is_manual: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preferences: Option<ProviderModelPreferences>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub manual_profile: Option<Value>,
     #[serde(default)]
     pub profile: Option<ResolvedModelProfile>,
     #[serde(default = "default_profile_source")]
     pub profile_source: String,
-    #[serde(default)]
-    pub delisted: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub knobs_error: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -293,6 +323,8 @@ pub struct ProviderInspectedInstance {
     pub config_errors: Vec<String>,
     #[serde(default)]
     pub models: Vec<ProviderInspectedModel>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub catalog: Option<ProviderCatalogStatus>,
 }
 
 fn default_true() -> bool {
@@ -332,8 +364,10 @@ pub struct ProviderInstanceSummary {
     pub config: Map<String, Value>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub credential_slots: Vec<String>,
-    #[serde(default)]
-    pub models: Vec<ProviderModelIntent>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub manual_models: Vec<ProviderManualModelEntry>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub model_preferences: BTreeMap<String, ProviderModelPreferences>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -363,7 +397,7 @@ pub struct ProviderConnectRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub credential_channels: Option<BTreeMap<String, CredentialSlot>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub models: Option<Vec<ProviderModelIntent>>,
+    pub manual_models: Option<Vec<ProviderManualModelEntry>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub set_active_model: Option<SetActiveModelOption>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -401,7 +435,7 @@ pub struct ProviderUpdateInstanceRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub credential_channels: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub models: Option<Vec<ProviderModelIntent>>,
+    pub manual_models: Option<Vec<ProviderManualModelEntry>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -418,12 +452,8 @@ pub struct ProviderModelsListResponse {
     pub instance_id: String,
     #[serde(default)]
     pub models: Vec<ProviderInspectedModel>,
-    #[serde(default)]
-    pub catalog_models: Vec<ResolvedModelProfile>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub fetched_at_unix_ms: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub stale: Option<bool>,
+    pub catalog: Option<ProviderCatalogStatus>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -431,23 +461,23 @@ pub struct ProviderModelsListResponse {
 pub struct ProviderModelsRefreshResponse {
     pub instance_id: String,
     #[serde(default)]
-    pub models: Vec<ResolvedModelProfile>,
+    pub models: Vec<ProviderInspectedModel>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub fetched_at_unix_ms: Option<u64>,
+    pub catalog: Option<ProviderCatalogStatus>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ProviderModelsAddRequest {
+pub struct ProviderManualModelsAddRequest {
     pub instance_id: String,
-    pub models: Vec<ProviderModelIntent>,
+    pub models: Vec<ProviderManualModelEntry>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub set_active_model: Option<SetActiveModelOption>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ProviderModelsAddResponse {
+pub struct ProviderManualModelsAddResponse {
     pub instance: ProviderInstanceSummary,
     #[serde(default)]
     pub added: Vec<String>,
@@ -455,7 +485,7 @@ pub struct ProviderModelsAddResponse {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ProviderModelsRemoveResponse {
+pub struct ProviderManualModelsRemoveResponse {
     pub instance: ProviderInstanceSummary,
     pub removed: bool,
     #[serde(default)]
@@ -507,7 +537,7 @@ impl<'de, T: Deserialize<'de>> Deserialize<'de> for PatchField<T> {
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ProviderModelIntentPatch {
+pub struct ProviderModelPreferencesPatch {
     #[serde(default, skip_serializing_if = "PatchField::is_omit")]
     pub effort: PatchField<String>,
     #[serde(default, skip_serializing_if = "PatchField::is_omit")]
@@ -522,17 +552,19 @@ pub struct ProviderModelIntentPatch {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ProviderModelsUpdateRequest {
+pub struct ProviderModelsUpdatePreferencesRequest {
     pub instance_id: String,
     pub model_name: String,
-    pub patch: ProviderModelIntentPatch,
+    pub patch: ProviderModelPreferencesPatch,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ProviderModelsUpdateResponse {
+pub struct ProviderModelsUpdatePreferencesResponse {
     pub instance: ProviderInstanceSummary,
-    pub model: ProviderModelIntent,
+    pub model_name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preferences: Option<ProviderModelPreferences>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -633,11 +665,11 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn provider_model_intent_patch_distinguishes_omit_clear_and_set() {
-        let patch = ProviderModelIntentPatch {
+    fn provider_model_preferences_patch_distinguishes_omit_clear_and_set() {
+        let patch = ProviderModelPreferencesPatch {
             effort: PatchField::Set("high".to_string()),
             service_tier: PatchField::Clear,
-            ..ProviderModelIntentPatch::default()
+            ..ProviderModelPreferencesPatch::default()
         };
         let encoded = serde_json::to_value(&patch).expect("serialize patch");
         assert_eq!(
@@ -648,7 +680,7 @@ mod tests {
             })
         );
 
-        let decoded: ProviderModelIntentPatch =
+        let decoded: ProviderModelPreferencesPatch =
             serde_json::from_value(encoded).expect("deserialize patch");
         assert_eq!(decoded.effort, PatchField::Set("high".to_string()));
         assert_eq!(decoded.service_tier, PatchField::Clear);

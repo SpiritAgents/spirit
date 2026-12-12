@@ -12,6 +12,7 @@ type UseProviderConnectFormParams = {
   fields: readonly ConnectFormFieldDto[];
   initialValues: Record<string, string | boolean>;
   hasAuthorization: boolean;
+  hasCatalogModels: boolean;
   existingInstanceId?: string;
   existingLabel?: string;
   connectedInSessionRef: RefObject<string | null>;
@@ -19,9 +20,8 @@ type UseProviderConnectFormParams = {
   setSubmitting: (submitting: boolean) => void;
   setErrorState: (error: ConnectDialogError | null) => void;
   setRawError: (message: string) => void;
-  syncModelsAfterConnect: (instanceId: string, isCancelled: () => boolean) => Promise<void>;
+  completeAfterConnect: (instanceId: string, isCancelled: () => boolean) => Promise<void>;
   onProviderConnect: (request: ProviderConnectRequest) => Promise<ProviderConnectResponse>;
-  onConnected?: (instanceId: string) => void;
 };
 
 export function useProviderConnectForm({
@@ -30,6 +30,7 @@ export function useProviderConnectForm({
   fields,
   initialValues,
   hasAuthorization,
+  hasCatalogModels,
   existingInstanceId,
   existingLabel,
   connectedInSessionRef,
@@ -37,9 +38,8 @@ export function useProviderConnectForm({
   setSubmitting,
   setErrorState,
   setRawError,
-  syncModelsAfterConnect,
+  completeAfterConnect,
   onProviderConnect,
-  onConnected,
 }: UseProviderConnectFormParams) {
   const [formValues, setFormValues] = useState<Record<string, string | boolean>>(initialValues);
 
@@ -89,14 +89,14 @@ export function useProviderConnectForm({
             ? { config: config as ProviderConnectRequest["config"] }
             : {}),
           ...(Object.keys(credentials).length > 0 ? { credentials } : {}),
-          primeCatalog: false,
+          primeCatalog: hasCatalogModels,
+          setActiveModel: true,
         });
         if (isCancelled()) {
           return;
         }
         connectedInSessionRef.current = connected.instance.id;
-        onConnected?.(connected.instance.id);
-        await syncModelsAfterConnect(connected.instance.id, isCancelled);
+        await completeAfterConnect(connected.instance.id, isCancelled);
       } catch (error) {
         if (!isCancelled()) {
           setRawError(error instanceof Error ? error.message : String(error));
@@ -110,18 +110,18 @@ export function useProviderConnectForm({
     [
       beginDialogRun,
       buildPayloadFromForm,
+      completeAfterConnect,
       connectedInSessionRef,
       existingInstanceId,
       existingLabel,
       extensionId,
       hasAuthorization,
-      onConnected,
+      hasCatalogModels,
       onProviderConnect,
       providerId,
       setErrorState,
       setRawError,
       setSubmitting,
-      syncModelsAfterConnect,
     ],
   );
 

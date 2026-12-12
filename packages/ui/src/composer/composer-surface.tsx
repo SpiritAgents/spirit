@@ -89,6 +89,7 @@ export type ComposerSurfaceProps = {
   placeholder: string;
   agentModeChipPlaceholder?: string;
   models: readonly ModelPickerModelProfile[];
+  modelsLoaded?: boolean;
   catalogHints?: readonly ModelCatalogHint[];
   providers?: readonly ProviderEntryMeta[];
   providerCatalog?: readonly ProviderPickerCatalogRow[];
@@ -172,6 +173,7 @@ export function ComposerSurface({
   placeholder,
   agentModeChipPlaceholder,
   models,
+  modelsLoaded,
   catalogHints,
   providers,
   providerCatalog,
@@ -524,6 +526,7 @@ export function ComposerSurface({
   const modelPickerNode = (
     <ModelPickerMenu
       models={models}
+      modelsLoaded={modelsLoaded}
       catalogHints={catalogHints}
       providers={providers}
       providerCatalog={providerCatalog}

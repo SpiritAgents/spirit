@@ -10,6 +10,7 @@ import {
   asRecord,
   fetchProviderJson,
   readBaseUrl,
+  readCatalogArrayField,
   readNonEmptyString,
   readPositiveInteger,
   requireCredential,
@@ -99,10 +100,7 @@ function readNebiusPricing(record: Record<string, unknown>): Record<string, unkn
  * pricing and feature strings are retained as facts without synthesizing reasoning or generation controls.
  */
 export function parseNebiusCatalogPayload(payload: unknown): ModelProfile[] {
-  const data = asRecord(payload)?.data;
-  if (!Array.isArray(data)) {
-    return [];
-  }
+  const data = readCatalogArrayField(payload, "data", "Nebius Token Factory catalog response");
 
   const byId = new Map<string, ModelProfile>();
   for (const item of data) {

@@ -3,7 +3,11 @@ import { createServer, type RequestListener } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, it } from "vitest";
 
-import type { ProviderInstanceContext, ProviderStreamEvent } from "@spiritagent/provider";
+import {
+  ProviderContractError,
+  type ProviderInstanceContext,
+  type ProviderStreamEvent,
+} from "@spiritagent/provider";
 
 import {
   activate,
@@ -274,5 +278,41 @@ describe("google provider extension", () => {
     assert.deepEqual(thinkingOf(4), { thinkingLevel: "low", includeThoughts: true });
     assert.deepEqual(thinkingOf(5), { thinkingLevel: "low", includeThoughts: true });
     assert.deepEqual(thinkingOf(6), { thinkingLevel: "low", includeThoughts: true });
+  });
+
+  it("validates catalog payloads and rejects repeated pagination tokens", async () => {
+    assert.deepEqual(parseGoogleCatalogPayload({ models: [] }), []);
+    assert.deepEqual(parseGoogleCatalogPayload({}), []);
+    assert.deepEqual(parseGoogleCatalogPayload({ nextPageToken: "" }), []);
+    for (const malformed of [null, "bad", 42, [], { error: "bad" }, { models: "invalid" }]) {
+      assert.throws(
+        () => parseGoogleCatalogPayload(malformed),
+        (err: unknown) =>
+          err instanceof ProviderContractError && err.kind === "server" && err.retryable === true,
+      );
+    }
+
+    const { baseUrl } = await startServer((_req, res) => {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(
+        JSON.stringify({
+          models: [
+            {
+              name: "models/gemini-2.5-pro",
+              supportedGenerationMethods: ["generateContent"],
+            },
+          ],
+          nextPageToken: "loop-tok",
+        }),
+      );
+    });
+
+    const instance = await activate().providers[GOOGLE_PROVIDER_ID].createInstance(
+      createTestContext({ baseUrl }),
+    );
+    await assert.rejects(
+      () => instance.catalog!.list(new AbortController().signal),
+      (err: unknown) => err instanceof ProviderContractError && err.kind === "server",
+    );
   });
 });

@@ -14,6 +14,7 @@ import {
   asRecord,
   fetchProviderJson,
   readBaseUrl,
+  readCatalogArrayField,
   readNonEmptyString,
   readPositiveInteger,
   requireCredential,
@@ -39,11 +40,11 @@ export function readCerebrasProviderConfig(config: JsonObject): CerebrasProvider
   };
 }
 
-function modelRecords(payload: unknown): Record<string, unknown>[] {
-  const data = asRecord(payload)?.data;
-  return Array.isArray(data)
-    ? data.map(asRecord).filter((entry): entry is Record<string, unknown> => entry !== undefined)
-    : [];
+function modelRecords(payload: unknown, label: string): Record<string, unknown>[] {
+  const data = readCatalogArrayField(payload, "data", label);
+  return data
+    .map(asRecord)
+    .filter((entry): entry is Record<string, unknown> => entry !== undefined);
 }
 
 function cerebrasThinkingProfile(id: string): ModelThinkingProfile {
@@ -63,7 +64,7 @@ export function cerebrasPublicModelsListUrl(baseUrl: string): string {
 
 export function parseCerebrasCatalogPayload(payload: unknown): ModelProfile[] {
   const byId = new Map<string, ModelProfile>();
-  for (const record of modelRecords(payload)) {
+  for (const record of modelRecords(payload, "Cerebras catalog response")) {
     const id = readNonEmptyString(record.id);
     if (!id || !SHARED_MODEL_IDS.has(id) || byId.has(id)) {
       continue;
@@ -80,7 +81,7 @@ export function parseCerebrasCatalogPayload(payload: unknown): ModelProfile[] {
 
 export function parseCerebrasPublicCatalogPayload(payload: unknown): Map<string, ModelProfile> {
   const byId = new Map<string, ModelProfile>();
-  for (const record of modelRecords(payload)) {
+  for (const record of modelRecords(payload, "Cerebras public catalog response")) {
     const id = readNonEmptyString(record.id);
     if (!id || !SHARED_MODEL_IDS.has(id) || byId.has(id)) {
       continue;
@@ -224,7 +225,10 @@ function createCerebrasInstance(ctx: ProviderInstanceContext): ProviderInstance 
             signal,
           );
           publicById = parseCerebrasPublicCatalogPayload(publicPayload);
-        } catch {
+        } catch (error) {
+          if (signal.aborted) {
+            throw error;
+          }
           // Public catalog enrichment is additive; outages must not fail valid Shared access.
         }
         return mergeCerebrasCatalogProfiles(authenticated, publicById);

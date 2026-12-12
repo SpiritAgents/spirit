@@ -16,6 +16,7 @@ import type { ConnectAuthStepState, ConnectDialogError, ConnectPhase } from "./t
 type UseProviderHeadlessAuthParams = {
   extensionId: string;
   providerId: string;
+  hasCatalogModels: boolean;
   existingInstanceId?: string;
   existingLabel?: string;
   open: boolean;
@@ -23,17 +24,16 @@ type UseProviderHeadlessAuthParams = {
   autoStartAuth: boolean;
   setPhase: (phase: ConnectPhase) => void;
   setErrorState: (error: ConnectDialogError | null) => void;
-  setSyncingModels: (syncing: boolean) => void;
+  setCheckingModels: (checking: boolean) => void;
   connectedInSessionRef: RefObject<string | null>;
   onInvalidateDialogRun: () => void;
   getInitialAuthConfig: () => Record<string, unknown>;
   openExternal: (url: string) => void;
-  syncModelsAfterConnect: (instanceId: string, isCancelled: () => boolean) => Promise<void>;
+  completeAfterConnect: (instanceId: string, isCancelled: () => boolean) => Promise<void>;
   onProviderAuthBegin: (request: ProviderAuthBeginRequest) => Promise<ProviderAuthBeginResponse>;
   onProviderAuthPoll: (request: ProviderAuthPollRequest) => Promise<ProviderAuthPollResponse>;
   onProviderAuthCancel: (request: ProviderAuthCancelRequest) => Promise<{ ok: true }>;
   onProviderConnect: (request: ProviderConnectRequest) => Promise<ProviderConnectResponse>;
-  onConnected?: (instanceId: string) => void;
 };
 
 function toFailedAuthStep(
@@ -62,6 +62,7 @@ export type UseProviderHeadlessAuthResult = {
 export function useProviderHeadlessAuth({
   extensionId,
   providerId,
+  hasCatalogModels,
   existingInstanceId,
   existingLabel,
   open,
@@ -69,17 +70,16 @@ export function useProviderHeadlessAuth({
   autoStartAuth,
   setPhase,
   setErrorState,
-  setSyncingModels,
+  setCheckingModels,
   connectedInSessionRef,
   onInvalidateDialogRun,
   getInitialAuthConfig,
   openExternal,
-  syncModelsAfterConnect,
+  completeAfterConnect,
   onProviderAuthBegin,
   onProviderAuthPoll,
   onProviderAuthCancel,
   onProviderConnect,
-  onConnected,
 }: UseProviderHeadlessAuthParams): UseProviderHeadlessAuthResult {
   const [authStep, setAuthStep] = useState<ConnectAuthStepState | null>(null);
   const [authRunning, setAuthRunning] = useState(false);
@@ -100,11 +100,11 @@ export function useProviderHeadlessAuth({
     const sessionId = authSessionIdRef.current;
     authSessionIdRef.current = null;
     setAuthRunning(false);
-    setSyncingModels(false);
+    setCheckingModels(false);
     if (sessionId) {
       void onProviderAuthCancel({ sessionId }).catch(() => undefined);
     }
-  }, [onInvalidateDialogRun, onProviderAuthCancel, setSyncingModels]);
+  }, [onInvalidateDialogRun, onProviderAuthCancel, setCheckingModels]);
 
   const startHeadlessAuth = useCallback(
     async (baseConfig: Record<string, unknown>) => {
@@ -161,7 +161,7 @@ export function useProviderHeadlessAuth({
           if (current.status === "completed" || current.step?.type === "completed") {
             authSessionIdRef.current = null;
             setAuthRunning(false);
-            setSyncingModels(true);
+            setCheckingModels(true);
             mergedConfig = {
               ...mergedConfig,
               ...current.configPatch,
@@ -176,14 +176,15 @@ export function useProviderHeadlessAuth({
                 ? { config: mergedConfig as ProviderConnectRequest["config"] }
                 : {}),
               skipTestConnection: true,
-              primeCatalog: false,
+              primeCatalog: hasCatalogModels,
+              setActiveModel: true,
             });
             if (authAttemptRef.current !== attempt) {
               return;
             }
+            setCheckingModels(false);
             connectedInSessionRef.current = connected.instance.id;
-            onConnected?.(connected.instance.id);
-            await syncModelsAfterConnect(
+            await completeAfterConnect(
               connected.instance.id,
               () => authAttemptRef.current !== attempt,
             );
@@ -215,7 +216,7 @@ export function useProviderHeadlessAuth({
         }
         authSessionIdRef.current = null;
         setAuthRunning(false);
-        setSyncingModels(false);
+        setCheckingModels(false);
         const message = error instanceof Error ? error.message : String(error);
         const isLoopbackError = /loopback/i.test(message);
         setAuthStep(
@@ -227,21 +228,21 @@ export function useProviderHeadlessAuth({
     },
     [
       cancelRunningAuth,
+      completeAfterConnect,
       connectedInSessionRef,
       existingInstanceId,
       existingLabel,
       extensionId,
-      onConnected,
+      hasCatalogModels,
       onProviderAuthBegin,
       onProviderAuthCancel,
       onProviderAuthPoll,
       onProviderConnect,
       openExternal,
       providerId,
+      setCheckingModels,
       setErrorState,
       setPhase,
-      setSyncingModels,
-      syncModelsAfterConnect,
     ],
   );
 

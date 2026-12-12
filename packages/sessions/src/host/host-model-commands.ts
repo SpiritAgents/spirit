@@ -1,19 +1,24 @@
 import {
   emptyModelRef,
   findProviderEntry,
+  getProviderModelPreferences,
   isEmptyModelRef,
   modelRefsEqual,
-  type ModelEntry,
   type ModelRef,
-  type ProviderEntry,
+  type ProviderModelPreferences,
+  type ProviderModelPreferencesPatch,
 } from "@spiritagent/config";
+import {
+  applyProviderModelPreferencesPatch,
+  withProviderModelPreferences,
+} from "@spiritagent/config/provider-config";
 import { normalizeEffortToken } from "@spiritagent/provider";
 import i18n from "@spiritagent/i18n/host";
 import { parseTranslucencyPreference } from "@spiritagent/api/lib/translucency";
 import type {
   DesktopSnapshot,
   DesktopWorkspaceBinding,
-  ProviderModelIntentPatch,
+  ProviderInspectedModelDto,
   UpdateConfigRequest,
 } from "@spiritagent/api/types";
 import {
@@ -69,31 +74,14 @@ export interface HostModelCommandContext {
   invalidateToolExecutors(): void;
   applyWebToolExposureToRuntimes(exposure: { webFetchEnabled: boolean }): Promise<void>;
   refreshLspSnapshot(): Promise<void>;
-  updateProviderModel?(
+  resolveInspectedModel?(
+    ref: ModelRef,
+  ): Promise<ProviderInspectedModelDto | undefined> | ProviderInspectedModelDto | undefined;
+  updateProviderModelPreferences?(
     instanceId: string,
     modelName: string,
-    patch: ProviderModelIntentPatch,
-  ): Promise<ModelEntry | void>;
-}
-
-interface ModelEntryLocation {
-  provider: ProviderEntry;
-  model: ModelEntry;
-}
-
-function findModelEntryInConfig(
-  config: Pick<DesktopConfigFile, "providers">,
-  ref: ModelRef,
-): ModelEntryLocation | null {
-  const provider = findProviderEntry(config.providers, ref.providerId);
-  if (!provider) {
-    return null;
-  }
-  const model = provider.models.find((entry) => entry.name === ref.name.trim());
-  if (!model) {
-    return null;
-  }
-  return { provider, model };
+    patch: ProviderModelPreferencesPatch,
+  ): Promise<ProviderModelPreferences | undefined>;
 }
 
 export async function updateConfigCommand(
@@ -105,6 +93,7 @@ export async function updateConfigCommand(
     const state = ctx.requireState();
     const wasBusy = ctx.isRuntimeBusy();
     const prevActiveModel = state.config.activeModel;
+    const prevSecondaryLanguageModel = state.config.secondaryLanguageModel;
     const prevImageGenerationModel = state.config.imageGenerationModel;
     const prevVideoGenerationModel = state.config.videoGenerationModel;
     const prevAgentMode = state.config.agentMode ?? "agent";
@@ -125,115 +114,115 @@ export async function updateConfigCommand(
     const reasoningMode = request.reasoningMode;
     const thinkingEnabled = request.thinkingEnabled;
     const serviceTier = request.serviceTier;
+    const hasModelKnobUpdate =
+      requestedEffort !== undefined ||
+      reasoningMode !== undefined ||
+      serviceTier !== undefined ||
+      thinkingEnabled !== undefined;
     if (!isEmptyModelRef(activeRef)) {
-      const activeEntry = findModelEntryInConfig(state.config, activeRef);
-      if (!activeEntry) {
-        throw new Error(i18n.t("error.modelNotFound", { name: activeRef.name }));
-      }
-      const { model } = activeEntry;
-      const modelPatch: ProviderModelIntentPatch = {};
-      let modelKnobsUpdated = false;
-      if (requestedEffort !== undefined) {
-        const normalized = normalizeEffortToken(requestedEffort);
-        if (!normalized) {
-          throw new Error(`Invalid effort value "${String(requestedEffort)}".`);
-        }
-        const declaredEfforts = model.profile?.effort?.values;
-        if (
-          normalized !== "default" &&
-          Array.isArray(declaredEfforts) &&
-          !declaredEfforts.includes(normalized)
-        ) {
-          throw new Error(
-            `Effort "${normalized}" is not in the declared efforts for model "${model.name}".`,
-          );
-        }
-        modelPatch.effort = normalized === "default" ? null : normalized;
-        modelKnobsUpdated = true;
-      }
-      if (reasoningMode !== undefined) {
-        const declaredModes = model.profile?.modes;
-        if (
-          reasoningMode !== "standard" &&
-          Array.isArray(declaredModes) &&
-          !declaredModes.includes(reasoningMode)
-        ) {
-          throw new Error(
-            `Mode "${reasoningMode}" is not in the declared modes for model "${model.name}".`,
-          );
-        }
-        modelPatch.mode =
-          reasoningMode === "standard" || reasoningMode.trim().length === 0 ? null : reasoningMode;
-        modelKnobsUpdated = true;
-      }
-      if (serviceTier !== undefined) {
-        if (serviceTier === null || serviceTier.trim().length === 0) {
-          modelPatch.serviceTier = null;
-        } else {
-          const declaredTiers = model.profile?.serviceTiers?.map((t) => t.id);
-          if (Array.isArray(declaredTiers) && !declaredTiers.includes(serviceTier)) {
-            throw new Error(
-              `Service tier "${serviceTier}" is not in the declared serviceTiers for model "${model.name}".`,
-            );
-          }
-          modelPatch.serviceTier = serviceTier;
-        }
-        modelKnobsUpdated = true;
-      }
-      if (thinkingEnabled !== undefined) {
-        const thinkingSpec = model.profile?.thinking;
-        if (thinkingSpec && !("switchable" in thinkingSpec && thinkingSpec.switchable === true)) {
-          throw new Error(
-            `Model "${model.name}" does not support switchable thinking; cannot set thinkingEnabled.`,
-          );
-        }
-        modelPatch.thinkingEnabled = thinkingEnabled;
-        modelKnobsUpdated = true;
-      }
-      if (modelKnobsUpdated) {
-        const merged = ctx.updateProviderModel
-          ? await ctx.updateProviderModel(activeEntry.provider.id, model.name, modelPatch)
-          : undefined;
-        if (merged) {
-          const modelIndex = activeEntry.provider.models.indexOf(model);
-          if (modelIndex >= 0) {
-            activeEntry.provider.models[modelIndex] = structuredClone(merged);
-          }
-        } else {
-          if ("effort" in modelPatch) {
-            if (modelPatch.effort === null || modelPatch.effort === undefined) {
-              delete model.effort;
-            } else {
-              model.effort = modelPatch.effort;
-            }
-          }
-          if ("mode" in modelPatch) {
-            if (modelPatch.mode === null || modelPatch.mode === undefined) {
-              delete model.mode;
-            } else {
-              model.mode = modelPatch.mode;
-            }
-          }
-          if ("serviceTier" in modelPatch) {
-            if (modelPatch.serviceTier === null || modelPatch.serviceTier === undefined) {
-              delete model.serviceTier;
-            } else {
-              model.serviceTier = modelPatch.serviceTier;
-            }
-          }
-          if ("thinkingEnabled" in modelPatch) {
-            if (modelPatch.thinkingEnabled === null || modelPatch.thinkingEnabled === undefined) {
-              delete model.thinkingEnabled;
-            } else {
-              model.thinkingEnabled = modelPatch.thinkingEnabled;
-            }
-          }
-        }
-      }
-      state.config.activeModel = {
+      const normalizedRef: ModelRef = {
         providerId: activeRef.providerId.trim(),
         name: activeRef.name.trim(),
       };
+      const activeModelUnchanged = modelRefsEqual(normalizedRef, prevActiveModel);
+      if (!activeModelUnchanged || hasModelKnobUpdate) {
+        const provider = findProviderEntry(state.config.providers, normalizedRef.providerId);
+        if (!provider) {
+          throw new Error(i18n.t("error.modelNotFound", { name: normalizedRef.name }));
+        }
+        const inspectedModel = ctx.resolveInspectedModel
+          ? await ctx.resolveInspectedModel(normalizedRef)
+          : undefined;
+        if (ctx.resolveInspectedModel && !inspectedModel) {
+          throw new Error(i18n.t("error.modelNotFound", { name: normalizedRef.name }));
+        }
+        const localProfile =
+          getProviderModelPreferences(provider, normalizedRef.name)?.profile ??
+          provider.manualModels?.find((m) => m.name === normalizedRef.name)?.profile;
+        const effectiveProfile = inspectedModel?.profile ?? localProfile;
+
+        const modelPatch: ProviderModelPreferencesPatch = {};
+        let modelKnobsUpdated = false;
+        if (requestedEffort !== undefined) {
+          const normalized = normalizeEffortToken(requestedEffort);
+          if (!normalized) {
+            throw new Error(`Invalid effort value "${String(requestedEffort)}".`);
+          }
+          const declaredEfforts = effectiveProfile?.effort?.values;
+          if (
+            normalized !== "default" &&
+            Array.isArray(declaredEfforts) &&
+            !declaredEfforts.includes(normalized)
+          ) {
+            throw new Error(
+              `Effort "${normalized}" is not in the declared efforts for model "${normalizedRef.name}".`,
+            );
+          }
+          modelPatch.effort = normalized === "default" ? null : normalized;
+          modelKnobsUpdated = true;
+        }
+        if (reasoningMode !== undefined) {
+          const declaredModes = effectiveProfile?.modes;
+          if (
+            reasoningMode !== "standard" &&
+            Array.isArray(declaredModes) &&
+            !declaredModes.includes(reasoningMode)
+          ) {
+            throw new Error(
+              `Mode "${reasoningMode}" is not in the declared modes for model "${normalizedRef.name}".`,
+            );
+          }
+          modelPatch.mode =
+            reasoningMode === "standard" || reasoningMode.trim().length === 0
+              ? null
+              : reasoningMode;
+          modelKnobsUpdated = true;
+        }
+        if (serviceTier !== undefined) {
+          if (serviceTier === null || serviceTier.trim().length === 0) {
+            modelPatch.serviceTier = null;
+          } else {
+            const declaredTiers = effectiveProfile?.serviceTiers?.map((t) => t.id);
+            if (Array.isArray(declaredTiers) && !declaredTiers.includes(serviceTier)) {
+              throw new Error(
+                `Service tier "${serviceTier}" is not in the declared serviceTiers for model "${normalizedRef.name}".`,
+              );
+            }
+            modelPatch.serviceTier = serviceTier;
+          }
+          modelKnobsUpdated = true;
+        }
+        if (thinkingEnabled !== undefined) {
+          const thinkingSpec = effectiveProfile?.thinking;
+          if (thinkingSpec && !("switchable" in thinkingSpec && thinkingSpec.switchable === true)) {
+            throw new Error(
+              `Model "${normalizedRef.name}" does not support switchable thinking; cannot set thinkingEnabled.`,
+            );
+          }
+          modelPatch.thinkingEnabled = thinkingEnabled;
+          modelKnobsUpdated = true;
+        }
+        if (modelKnobsUpdated) {
+          const nextPrefs = ctx.updateProviderModelPreferences
+            ? await ctx.updateProviderModelPreferences(provider.id, normalizedRef.name, modelPatch)
+            : applyProviderModelPreferencesPatch(
+                getProviderModelPreferences(provider, normalizedRef.name),
+                modelPatch,
+                "host.updateConfig.modelPatch",
+              );
+          const nextMap = withProviderModelPreferences(
+            provider.modelPreferences,
+            normalizedRef.name,
+            nextPrefs,
+          );
+          if (nextMap !== undefined) {
+            provider.modelPreferences = nextMap;
+          } else {
+            delete provider.modelPreferences;
+          }
+        }
+      }
+      state.config.activeModel = normalizedRef;
     } else {
       state.config.activeModel = emptyModelRef();
     }
@@ -243,57 +232,106 @@ export async function updateConfigCommand(
       if (isEmptyModelRef(request.imageGenerationModel)) {
         delete state.config.imageGenerationModel;
       } else {
-        const imageRef = normalizeSlotModelRef(
-          request.imageGenerationModel,
-          state.config,
-          (profile) => profile.capabilities === undefined || modelSupportsImageGeneration(profile),
-        );
-        if (!imageRef) {
-          throw new Error(
-            i18n.t("error.imageGenModelNotFound", {
-              model: request.imageGenerationModel.name,
-            }),
-          );
+        const ref = {
+          providerId: request.imageGenerationModel.providerId.trim(),
+          name: request.imageGenerationModel.name.trim(),
+        };
+        if (modelRefsEqual(ref, prevImageGenerationModel)) {
+          state.config.imageGenerationModel = ref;
+        } else {
+          const inspected = ctx.resolveInspectedModel
+            ? await ctx.resolveInspectedModel(ref)
+            : undefined;
+          const imageRef = ctx.resolveInspectedModel
+            ? inspected &&
+              (inspected.profile === undefined ||
+                inspected.profile.capabilities.includes("imageGeneration"))
+              ? ref
+              : undefined
+            : normalizeSlotModelRef(
+                ref,
+                state.config,
+                (profile) =>
+                  profile.capabilities === undefined || modelSupportsImageGeneration(profile),
+              );
+          if (!imageRef) {
+            throw new Error(
+              i18n.t("error.imageGenModelNotFound", {
+                model: request.imageGenerationModel.name,
+              }),
+            );
+          }
+          state.config.imageGenerationModel = imageRef;
         }
-        state.config.imageGenerationModel = imageRef;
       }
     }
     if (request.videoGenerationModel !== undefined) {
       if (isEmptyModelRef(request.videoGenerationModel)) {
         delete state.config.videoGenerationModel;
       } else {
-        const videoRef = normalizeSlotModelRef(
-          request.videoGenerationModel,
-          state.config,
-          (profile) => profile.capabilities === undefined || modelSupportsVideoGeneration(profile),
-        );
-        if (!videoRef) {
-          throw new Error(
-            i18n.t("error.videoGenModelNotFound", {
-              model: request.videoGenerationModel.name,
-            }),
-          );
+        const ref = {
+          providerId: request.videoGenerationModel.providerId.trim(),
+          name: request.videoGenerationModel.name.trim(),
+        };
+        if (modelRefsEqual(ref, prevVideoGenerationModel)) {
+          state.config.videoGenerationModel = ref;
+        } else {
+          const inspected = ctx.resolveInspectedModel
+            ? await ctx.resolveInspectedModel(ref)
+            : undefined;
+          const videoRef = ctx.resolveInspectedModel
+            ? inspected &&
+              (inspected.profile === undefined ||
+                inspected.profile.capabilities.includes("videoGeneration"))
+              ? ref
+              : undefined
+            : normalizeSlotModelRef(
+                ref,
+                state.config,
+                (profile) =>
+                  profile.capabilities === undefined || modelSupportsVideoGeneration(profile),
+              );
+          if (!videoRef) {
+            throw new Error(
+              i18n.t("error.videoGenModelNotFound", {
+                model: request.videoGenerationModel.name,
+              }),
+            );
+          }
+          state.config.videoGenerationModel = videoRef;
         }
-        state.config.videoGenerationModel = videoRef;
       }
     }
     if (request.secondaryLanguageModel !== undefined) {
       if (isEmptyModelRef(request.secondaryLanguageModel)) {
         delete state.config.secondaryLanguageModel;
       } else {
-        const languageModelRef = normalizeSlotModelRef(
-          request.secondaryLanguageModel,
-          state.config,
-          modelSupportsLanguageModel,
-        );
-        if (!languageModelRef) {
-          throw new Error(
-            i18n.t("error.secondaryLanguageModelNotFound", {
-              model: request.secondaryLanguageModel.name,
-            }),
-          );
+        const ref = {
+          providerId: request.secondaryLanguageModel.providerId.trim(),
+          name: request.secondaryLanguageModel.name.trim(),
+        };
+        if (modelRefsEqual(ref, prevSecondaryLanguageModel)) {
+          state.config.secondaryLanguageModel = ref;
+        } else {
+          const inspected = ctx.resolveInspectedModel
+            ? await ctx.resolveInspectedModel(ref)
+            : undefined;
+          const languageModelRef = ctx.resolveInspectedModel
+            ? inspected &&
+              (inspected.profile === undefined ||
+                inspected.profile.capabilities.includes("languageModel"))
+              ? ref
+              : undefined
+            : normalizeSlotModelRef(ref, state.config, modelSupportsLanguageModel);
+          if (!languageModelRef) {
+            throw new Error(
+              i18n.t("error.secondaryLanguageModelNotFound", {
+                model: request.secondaryLanguageModel.name,
+              }),
+            );
+          }
+          state.config.secondaryLanguageModel = languageModelRef;
         }
-        state.config.secondaryLanguageModel = languageModelRef;
       }
     }
     if (request.translucency !== undefined) {

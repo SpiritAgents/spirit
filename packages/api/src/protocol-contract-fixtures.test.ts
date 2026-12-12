@@ -20,12 +20,12 @@ import type {
   ProviderConnectResponse,
   ProviderListCatalogResponse,
   ProviderListInstancesResponse,
-  ProviderModelsAddRequest,
-  ProviderModelsAddResponse,
+  ProviderManualModelsAddRequest,
+  ProviderManualModelsAddResponse,
   ProviderModelsListResponse,
   ProviderModelsRefreshResponse,
-  ProviderModelsUpdateRequest,
-  ProviderModelsUpdateResponse,
+  ProviderModelsUpdatePreferencesRequest,
+  ProviderModelsUpdatePreferencesResponse,
 } from "./provider-types.js";
 import type { SessionRewindWarning, StoredSessionListItem } from "./stored-sessions.js";
 import type { HostMcpStatusSnapshot, HostTodoRecord } from "./tools.js";
@@ -556,8 +556,9 @@ const canonicalFixtures = {
           models: [
             {
               name: "studio-reasoner-v1",
-              selection: {
-                name: "studio-reasoner-v1",
+              inCatalog: true,
+              isManual: false,
+              preferences: {
                 effort: "high",
                 thinkingEnabled: true,
                 serviceTier: "priority",
@@ -593,33 +594,36 @@ const canonicalFixtures = {
                   outputPerTokenUsd: "0.000008",
                 },
                 source: "catalog",
-                delisted: false,
               },
               profileSource: "catalog",
-              delisted: false,
             },
             {
-              name: "studio-legacy-v0",
-              selection: {
-                name: "studio-legacy-v0",
+              name: "studio-manual-v0",
+              inCatalog: false,
+              isManual: true,
+              preferences: {
                 effort: "xhigh",
               },
               profile: {
-                name: "studio-legacy-v0",
-                displayName: "Studio Legacy v0",
+                name: "studio-manual-v0",
+                displayName: "Studio Manual v0",
                 capabilities: ["languageModel"],
                 thinking: {
                   always: true,
                 },
                 source: "described",
-                delisted: true,
               },
               profileSource: "described",
-              delisted: true,
-              knobsError: "Effort level xhigh is not supported by studio-legacy-v0",
+              knobsError: "Effort level xhigh is not supported by studio-manual-v0",
               knobsErrorField: "effort",
             },
           ],
+          catalog: {
+            state: "ready",
+            refreshing: false,
+            fetchedAtUnixMs: 1760000010000,
+            stale: false,
+          },
         },
         {
           id: "backup-gateway",
@@ -673,11 +677,13 @@ const canonicalFixtures = {
           },
         },
       },
-      models: [
+      manualModels: [
         {
-          name: "studio-reasoner-v1",
-          effort: "medium",
-          thinkingEnabled: true,
+          name: "studio-manual-v1",
+          profile: {
+            capabilities: ["languageModel"],
+            contextLength: 128000,
+          },
         },
       ],
       setActiveModel: {
@@ -699,11 +705,13 @@ const canonicalFixtures = {
           timeoutSeconds: 60,
         },
         credentialSlots: ["apiKey", "backupKey"],
-        models: [
+        manualModels: [
           {
-            name: "studio-reasoner-v1",
-            effort: "medium",
-            thinkingEnabled: true,
+            name: "studio-manual-v1",
+            profile: {
+              capabilities: ["languageModel"],
+              contextLength: 128000,
+            },
           },
         ],
       },
@@ -717,8 +725,9 @@ const canonicalFixtures = {
       models: [
         {
           name: "studio-reasoner-v1",
-          selection: {
-            name: "studio-reasoner-v1",
+          inCatalog: true,
+          isManual: false,
+          preferences: {
             effort: "medium",
           },
           profile: {
@@ -729,45 +738,53 @@ const canonicalFixtures = {
             source: "catalog",
           },
           profileSource: "catalog",
-          delisted: false,
         },
       ],
-      catalogModels: [
-        {
-          name: "studio-fast-v1",
-          displayName: "Studio Fast v1",
-          capabilities: ["languageModel"],
-          contextLength: 128000,
-          outputLimit: 8192,
-        },
-      ],
-      fetchedAtUnixMs: 1760000010000,
-      stale: false,
+      catalog: {
+        state: "ready",
+        refreshing: false,
+        fetchedAtUnixMs: 1760000010000,
+        stale: false,
+      },
     } satisfies ProviderModelsListResponse,
     modelsRefreshResponse: {
       instanceId: "team-gateway",
       models: [
         {
           name: "studio-reasoner-v1",
-          displayName: "Studio Reasoner v1",
-          capabilities: ["languageModel", "image"],
-          contextLength: 200000,
-          outputLimit: 16384,
+          inCatalog: true,
+          isManual: false,
+          profile: {
+            name: "studio-reasoner-v1",
+            displayName: "Studio Reasoner v1",
+            capabilities: ["languageModel", "image"],
+            contextLength: 200000,
+            outputLimit: 16384,
+            source: "catalog",
+          },
+          profileSource: "catalog",
         },
       ],
-      fetchedAtUnixMs: 1760000012000,
+      catalog: {
+        state: "ready",
+        refreshing: false,
+        fetchedAtUnixMs: 1760000012000,
+        stale: false,
+      },
     } satisfies ProviderModelsRefreshResponse,
-    modelsAddRequest: {
+    manualModelsAddRequest: {
       instanceId: "team-gateway",
       models: [
         {
-          name: "studio-fast-v1",
-          effort: "low",
+          name: "studio-manual-v2",
+          profile: {
+            capabilities: ["languageModel"],
+          },
         },
       ],
       setActiveModel: true,
-    } satisfies ProviderModelsAddRequest,
-    modelsAddResponse: {
+    } satisfies ProviderManualModelsAddRequest,
+    manualModelsAddResponse: {
       instance: {
         id: "team-gateway",
         extensionId: "spirit.provider.local-gateway",
@@ -778,24 +795,26 @@ const canonicalFixtures = {
           baseUrl: "https://gateway.example.invalid/v1",
         },
         credentialSlots: ["apiKey"],
-        models: [
+        manualModels: [
           {
-            name: "studio-fast-v1",
-            effort: "low",
+            name: "studio-manual-v2",
+            profile: {
+              capabilities: ["languageModel"],
+            },
           },
         ],
       },
-      added: ["studio-fast-v1"],
-    } satisfies ProviderModelsAddResponse,
-    modelsUpdateRequest: {
+      added: ["studio-manual-v2"],
+    } satisfies ProviderManualModelsAddResponse,
+    modelsUpdatePreferencesRequest: {
       instanceId: "team-gateway",
       modelName: "studio-fast-v1",
       patch: {
         effort: "high",
         serviceTier: null,
       },
-    } satisfies ProviderModelsUpdateRequest,
-    modelsUpdateResponse: {
+    } satisfies ProviderModelsUpdatePreferencesRequest,
+    modelsUpdatePreferencesResponse: {
       instance: {
         id: "team-gateway",
         extensionId: "spirit.provider.local-gateway",
@@ -806,18 +825,17 @@ const canonicalFixtures = {
           baseUrl: "https://gateway.example.invalid/v1",
         },
         credentialSlots: ["apiKey"],
-        models: [
-          {
-            name: "studio-fast-v1",
+        modelPreferences: {
+          "studio-fast-v1": {
             effort: "high",
           },
-        ],
+        },
       },
-      model: {
-        name: "studio-fast-v1",
+      modelName: "studio-fast-v1",
+      preferences: {
         effort: "high",
       },
-    } satisfies ProviderModelsUpdateResponse,
+    } satisfies ProviderModelsUpdatePreferencesResponse,
     authBeginRequest: {
       extensionId: "spirit.provider.local-gateway",
       providerId: "local-gateway",

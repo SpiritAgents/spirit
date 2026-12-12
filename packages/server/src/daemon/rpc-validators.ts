@@ -30,7 +30,7 @@ import { SpiritConfigSchemaError, type ModelRef } from "@spiritagent/config";
 import {
   validateModelProfileOverride,
   type ProviderCredentialChannel,
-  type ProviderModelIntentEntry,
+  type ProviderManualModelEntry,
 } from "@spiritagent/config/provider-config";
 import {
   SUPPORTED_HOST_EXTENSION_ACTIVATION_EVENTS,
@@ -39,13 +39,9 @@ import {
   type HostExtensionWebViewEvent,
 } from "@spiritagent/extensions";
 import type { SaveHookEntryRequest } from "@spiritagent/hooks";
-import {
-  EFFORT_TOKENS,
-  type EffortToken,
-  type JsonObject,
-  type JsonValue,
-} from "@spiritagent/provider";
+import { EFFORT_TOKENS, type JsonObject, type JsonValue } from "@spiritagent/provider";
 import type {
+  AddManualModelsToInstanceRequest,
   ConnectProviderInstanceRequest,
   DisconnectProviderInstanceRequest,
   UpdateProviderInstanceRequest,
@@ -91,7 +87,6 @@ const WEBVIEW_DOWNLOAD_STATES = ["progressing", "completed", "cancelled", "inter
 const HOOK_SCOPES = ["user", "workspace"] as const;
 const AGENT_MODES = ["agent", "plan", "ask", "debug"] as const;
 const TRANSLUCENCY_PREFERENCES = ["off", "sidebar", "all"] as const;
-const EFFORT_TOKEN_SET: ReadonlySet<string> = new Set(EFFORT_TOKENS);
 const ACTIVATION_EVENT_SET: ReadonlySet<string> = new Set(
   SUPPORTED_HOST_EXTENSION_ACTIVATION_EVENTS,
 );
@@ -967,31 +962,20 @@ function parseCredentialChannelsRecord(
   return out;
 }
 
-function parseProviderModelIntentEntries(raw: unknown, field: string): ProviderModelIntentEntry[] {
+function parseProviderManualModelEntries(raw: unknown, field: string): ProviderManualModelEntry[] {
   if (!Array.isArray(raw)) {
     throw new JsonRpcInvalidParamsError(`invalid ${field}: expected array`);
   }
   return raw.map((entry, index) => {
     const itemField = `${field}[${index}]`;
     const obj = requirePlainRecord(entry, itemField);
-    const name = requireStringField(obj, "name", `${itemField}.name`, { nonEmpty: true });
-    let effort: EffortToken | undefined;
-    if (obj["effort"] !== undefined) {
-      if (typeof obj["effort"] !== "string" || !EFFORT_TOKEN_SET.has(obj["effort"])) {
-        throw new JsonRpcInvalidParamsError(`invalid ${itemField}.effort`);
+    for (const key of Object.keys(obj)) {
+      if (key !== "name" && key !== "profile") {
+        throw new JsonRpcInvalidParamsError(`unknown key ${itemField}.${key}`);
       }
-      effort = obj["effort"] as EffortToken;
     }
-    const thinkingEnabled = optionalBooleanField(
-      obj,
-      "thinkingEnabled",
-      `${itemField}.thinkingEnabled`,
-    );
-    const serviceTier = optionalStringField(obj, "serviceTier", `${itemField}.serviceTier`, {
-      nonEmpty: true,
-    });
-    const mode = optionalStringField(obj, "mode", `${itemField}.mode`, { nonEmpty: true });
-    let profile: ProviderModelIntentEntry["profile"];
+    const name = requireStringField(obj, "name", `${itemField}.name`, { nonEmpty: true });
+    let profile: ProviderManualModelEntry["profile"];
     if (obj["profile"] !== undefined) {
       try {
         profile = validateModelProfileOverride(obj["profile"], `${itemField}.profile`);
@@ -1004,10 +988,6 @@ function parseProviderModelIntentEntries(raw: unknown, field: string): ProviderM
     }
     return {
       name,
-      ...(effort !== undefined ? { effort } : {}),
-      ...(thinkingEnabled !== undefined ? { thinkingEnabled } : {}),
-      ...(serviceTier !== undefined ? { serviceTier } : {}),
-      ...(mode !== undefined ? { mode } : {}),
       ...(profile !== undefined ? { profile } : {}),
     };
   });
@@ -1052,9 +1032,9 @@ export function parseConnectProviderInstanceRequest(
     params["credentialChannels"] !== undefined
       ? parseCredentialChannelsRecord(params["credentialChannels"], "credentialChannels")
       : undefined;
-  const models =
-    params["models"] !== undefined
-      ? parseProviderModelIntentEntries(params["models"], "models")
+  const manualModels =
+    params["manualModels"] !== undefined
+      ? parseProviderManualModelEntries(params["manualModels"], "manualModels")
       : undefined;
   let setActiveModel: ModelRef | boolean | undefined;
   if (params["setActiveModel"] !== undefined) {
@@ -1080,7 +1060,7 @@ export function parseConnectProviderInstanceRequest(
     ...(config !== undefined ? { config } : {}),
     ...(credentials !== undefined ? { credentials } : {}),
     ...(credentialChannels !== undefined ? { credentialChannels } : {}),
-    ...(models !== undefined ? { models } : {}),
+    ...(manualModels !== undefined ? { manualModels } : {}),
     ...(setActiveModel !== undefined ? { setActiveModel } : {}),
     ...(skipTestConnection !== undefined ? { skipTestConnection } : {}),
     ...(primeCatalog !== undefined ? { primeCatalog } : {}),
@@ -1124,10 +1104,12 @@ export function parseUpdateProviderInstanceRequest(
       "credentialChannels",
     );
   }
-  const models =
-    params["models"] !== undefined
-      ? parseProviderModelIntentEntries(params["models"], "models")
-      : undefined;
+  let manualModels: ProviderManualModelEntry[] | null | undefined;
+  if (params["manualModels"] === null) {
+    manualModels = null;
+  } else if (params["manualModels"] !== undefined) {
+    manualModels = parseProviderManualModelEntries(params["manualModels"], "manualModels");
+  }
   return {
     instanceId,
     ...(label !== undefined ? { label } : {}),
@@ -1135,7 +1117,7 @@ export function parseUpdateProviderInstanceRequest(
     ...(config !== undefined ? { config } : {}),
     ...(credentials !== undefined ? { credentials } : {}),
     ...(credentialChannels !== undefined ? { credentialChannels } : {}),
-    ...(models !== undefined ? { models } : {}),
+    ...(manualModels !== undefined ? { manualModels } : {}),
   };
 }
 
@@ -1164,6 +1146,29 @@ export function parseDisconnectProviderInstanceRequest(
   return {
     instanceId,
     ...(extraCredentialSlots !== undefined ? { extraCredentialSlots } : {}),
+  };
+}
+
+export function parseAddManualModelsRequest(
+  params: Record<string, unknown>,
+): AddManualModelsToInstanceRequest {
+  const instanceId = requireStringField(params, "instanceId", "instanceId", {
+    nonEmpty: true,
+    trim: true,
+  });
+  const models = parseProviderManualModelEntries(params["models"], "models");
+  let setActiveModel: ModelRef | boolean | undefined;
+  if (params["setActiveModel"] !== undefined) {
+    if (typeof params["setActiveModel"] === "boolean") {
+      setActiveModel = params["setActiveModel"];
+    } else {
+      setActiveModel = parseModelRefValue(params["setActiveModel"], "setActiveModel");
+    }
+  }
+  return {
+    instanceId,
+    models,
+    ...(setActiveModel !== undefined ? { setActiveModel } : {}),
   };
 }
 

@@ -11,14 +11,18 @@ use crate::{
     adapters::{DaemonConfigStore, DefaultAppPaths},
     daemon::DaemonRuntime,
     host_protocol::{
-        ConnectFormFieldKind, ConnectFormFieldTarget, EFFORT_TOKENS, ProviderAuthBeginRequest,
-        ProviderAuthPollRequest, ProviderAuthorizationStep, ProviderConnectRequest,
-        ProviderContributionSummary, ProviderInspectedInstance, ProviderInspectedModel,
-        ProviderModelIntent, ProviderModelsAddRequest, ProviderUpdateInstanceRequest,
-        SetActiveModelOption, is_connect_form_field_visible, normalize_effort_token,
+        ConnectFormFieldKind, ConnectFormFieldTarget, EFFORT_TOKENS, PatchField,
+        ProviderAuthBeginRequest, ProviderAuthPollRequest, ProviderAuthorizationStep,
+        ProviderConnectRequest, ProviderContributionSummary, ProviderInspectedInstance,
+        ProviderInspectedModel, ProviderManualModelEntry, ProviderManualModelsAddRequest,
+        ProviderModelPreferencesPatch, ProviderModelsUpdatePreferencesRequest,
+        ProviderUpdateInstanceRequest, SetActiveModelOption, is_connect_form_field_visible,
+        normalize_effort_token,
     },
     mcp::{example_github_mcp_config, user_mcp_config_path, workspace_mcp_config_path},
-    model_registry::{AppConfig, CredentialSlot, ModelRef},
+    model_registry::{
+        AppConfig, CredentialSlot, ModelRef, parse_model_ref_selector_from_instances,
+    },
     ports::{AppPaths, ConfigStore},
 };
 
@@ -305,9 +309,6 @@ fn format_inspected_model_status(
             .unwrap_or("unavailable");
         tags.push(t!("cli.model.status.unavailable", reason = reason).into_owned());
     }
-    if model.delisted {
-        tags.push(t!("cli.model.status.delisted").into_owned());
-    }
     if model.profile_source == "unknown" {
         tags.push(t!("cli.model.status.unknown").into_owned());
     }
@@ -320,17 +321,19 @@ fn format_inspected_model_status(
 
 fn format_inspected_model_knobs(model: &ProviderInspectedModel) -> String {
     let mut parts = Vec::new();
-    if let Some(effort) = model.selection.effort.as_deref() {
-        parts.push(format!("effort={effort}"));
-    }
-    if let Some(thinking) = model.selection.thinking_enabled {
-        parts.push(format!("thinking={}", if thinking { "on" } else { "off" }));
-    }
-    if let Some(tier) = model.selection.service_tier.as_deref() {
-        parts.push(format!("serviceTier={tier}"));
-    }
-    if let Some(mode) = model.selection.mode.as_deref() {
-        parts.push(format!("mode={mode}"));
+    if let Some(prefs) = model.preferences.as_ref() {
+        if let Some(effort) = prefs.effort.as_deref() {
+            parts.push(format!("effort={effort}"));
+        }
+        if let Some(thinking) = prefs.thinking_enabled {
+            parts.push(format!("thinking={}", if thinking { "on" } else { "off" }));
+        }
+        if let Some(tier) = prefs.service_tier.as_deref() {
+            parts.push(format!("serviceTier={tier}"));
+        }
+        if let Some(mode) = prefs.mode.as_deref() {
+            parts.push(format!("mode={mode}"));
+        }
     }
     if let Some(err) = model.knobs_error.as_deref() {
         parts.push(format!("error={err}"));
@@ -472,6 +475,23 @@ fn run_cli_headless_authorization(
     }
 }
 
+fn build_catalog_model_preferences_patch(
+    effort_pref: Option<&str>,
+    profile_override: Option<&Value>,
+) -> Option<ProviderModelPreferencesPatch> {
+    if effort_pref.is_none() && profile_override.is_none() {
+        return None;
+    }
+    let mut patch = ProviderModelPreferencesPatch::default();
+    if let Some(effort) = effort_pref {
+        patch.effort = PatchField::Set(effort.to_string());
+    }
+    if let Some(profile) = profile_override {
+        patch.profile = PatchField::Set(profile.clone());
+    }
+    Some(patch)
+}
+
 fn find_catalog_contribution<'a>(
     catalog: &'a [ProviderContributionSummary],
     selector: &str,
@@ -494,7 +514,7 @@ pub fn handle_model_cli(action: ModelCommand) -> Result<()> {
     match action {
         ModelCommand::List => {
             let mut runtime = DaemonRuntime::new_host_only(workspace_root)?;
-            let listed = runtime.provider_list_instances(None)?;
+            let listed = runtime.provider_list_instances_warmed(None)?;
             let current_display = listed
                 .active_model
                 .as_ref()
@@ -572,34 +592,46 @@ pub fn handle_model_cli(action: ModelCommand) -> Result<()> {
                 None
             };
 
-            let intent = ProviderModelIntent {
+            let manual_entry = ProviderManualModelEntry {
                 name: name.clone(),
-                effort: normalized_effort
-                    .as_deref()
-                    .filter(|token| *token != "default")
-                    .map(str::to_string),
-                profile: profile_override,
-                ..ProviderModelIntent::default()
+                profile: profile_override.clone(),
             };
+            let effort_pref = normalized_effort
+                .as_deref()
+                .filter(|token| *token != "default")
+                .map(str::to_string);
 
             let mut runtime = DaemonRuntime::new_host_only(workspace_root)?;
             let instances = runtime.provider_list_instances(None)?;
 
             // If --provider matches an already-connected instance ID (and no connection options
-            // were passed), add the model directly to that instance.
+            // were passed), add a manual model directly to that instance.
             if let Some(provider_arg) = provider.as_deref()
                 && parsed_options.is_empty()
                 && credential_channels.is_empty()
                 && instances.instances.iter().any(|i| i.id == provider_arg)
             {
-                let added = runtime.provider_models_add(&ProviderModelsAddRequest {
-                    instance_id: provider_arg.to_string(),
-                    models: vec![intent],
-                    set_active_model: Some(SetActiveModelOption::Ref(ModelRef {
-                        provider_id: provider_arg.to_string(),
-                        name: name.clone(),
-                    })),
-                })?;
+                let added =
+                    runtime.provider_manual_models_add(&ProviderManualModelsAddRequest {
+                        instance_id: provider_arg.to_string(),
+                        models: vec![manual_entry],
+                        set_active_model: Some(SetActiveModelOption::Ref(ModelRef {
+                            provider_id: provider_arg.to_string(),
+                            name: name.clone(),
+                        })),
+                    })?;
+                if let Some(effort) = effort_pref.as_ref() {
+                    runtime.provider_models_update_preferences(
+                        &ProviderModelsUpdatePreferencesRequest {
+                            instance_id: provider_arg.to_string(),
+                            model_name: name.clone(),
+                            patch: ProviderModelPreferencesPatch {
+                                effort: PatchField::Set(effort.clone()),
+                                ..ProviderModelPreferencesPatch::default()
+                            },
+                        },
+                    )?;
+                }
                 if added.added.is_empty() {
                     println!("{}", t!("cli.model.already_exists", name = name));
                 } else {
@@ -672,6 +704,7 @@ pub fn handle_model_cli(action: ModelCommand) -> Result<()> {
                 }
             }
 
+            let manual_models = contribution.models.manual.then(|| vec![manual_entry]);
             let connected = runtime.provider_connect(&ProviderConnectRequest {
                 extension_id: contribution.extension_id.clone(),
                 provider_id: contribution.provider_id.clone(),
@@ -680,35 +713,102 @@ pub fn handle_model_cli(action: ModelCommand) -> Result<()> {
                 credentials: (!credentials.is_empty()).then_some(credentials),
                 credential_channels: (!credential_channels.is_empty())
                     .then_some(credential_channels),
-                models: Some(vec![intent]),
+                manual_models,
                 set_active_model: Some(SetActiveModelOption::Bool(true)),
                 prime_catalog: Some(contribution.models.catalog),
                 ..ProviderConnectRequest::default()
             })?;
 
-            let _reloaded =
-                persist_connected_active_model(&config_store, &connected.instance.id, &name)?;
+            if contribution.models.manual {
+                if let Some(effort) = effort_pref.as_ref() {
+                    runtime.provider_models_update_preferences(
+                        &ProviderModelsUpdatePreferencesRequest {
+                            instance_id: connected.instance.id.clone(),
+                            model_name: name.clone(),
+                            patch: ProviderModelPreferencesPatch {
+                                effort: PatchField::Set(effort.clone()),
+                                ..ProviderModelPreferencesPatch::default()
+                            },
+                        },
+                    )?;
+                }
+                let _reloaded =
+                    persist_connected_active_model(&config_store, &connected.instance.id, &name)?;
 
-            println!("{}", t!("cli.model.added_and_active", name = name));
-            println!("provider: {}", connected.instance.id);
-            println!(
-                "effort: {}",
-                normalized_effort
-                    .as_deref()
-                    .unwrap_or(t!("cli.common.unset").as_ref())
-            );
+                println!("{}", t!("cli.model.added_and_active", name = name));
+                println!("provider: {}", connected.instance.id);
+                println!(
+                    "effort: {}",
+                    normalized_effort
+                        .as_deref()
+                        .unwrap_or(t!("cli.common.unset").as_ref())
+                );
+            } else {
+                let mut listed = runtime.provider_models_list(&connected.instance.id)?;
+                if listed.models.is_empty()
+                    && let Ok(refreshed) =
+                        runtime.provider_models_refresh(&connected.instance.id, false)
+                {
+                    listed.models = refreshed.models;
+                }
+                let trimmed_name = name.trim();
+                if !trimmed_name.is_empty() {
+                    if !listed.models.iter().any(|m| m.name == trimmed_name) {
+                        let available = listed
+                            .models
+                            .iter()
+                            .map(|m| m.name.as_str())
+                            .collect::<Vec<_>>()
+                            .join(", ");
+                        return Err(anyhow!(
+                            "{}",
+                            t!(
+                                "cli.model.not_found",
+                                name = trimmed_name,
+                                available = available
+                            )
+                        ));
+                    }
+                    if let Some(patch) = build_catalog_model_preferences_patch(
+                        effort_pref.as_deref(),
+                        profile_override.as_ref(),
+                    ) {
+                        runtime.provider_models_update_preferences(
+                            &ProviderModelsUpdatePreferencesRequest {
+                                instance_id: connected.instance.id.clone(),
+                                model_name: trimmed_name.to_string(),
+                                patch,
+                            },
+                        )?;
+                    }
+                    let _reloaded = persist_connected_active_model(
+                        &config_store,
+                        &connected.instance.id,
+                        trimmed_name,
+                    )?;
+                }
+                println!(
+                    "{}",
+                    t!(
+                        "tui.model_add.connected",
+                        provider = contribution.display_name,
+                        count = listed.models.len()
+                    )
+                );
+                println!("provider: {}", connected.instance.id);
+            }
         }
         ModelCommand::Remove { name } => {
-            let cfg = config_store.load()?;
-            let model_ref = cfg
-                .parse_model_ref_selector(&name)
+            let mut runtime = DaemonRuntime::new_host_only(workspace_root)?;
+            let listed = runtime.provider_list_instances(None)?;
+            let model_ref = parse_model_ref_selector_from_instances(&listed.instances, &name)
                 .map_err(|err| anyhow!(err))?;
-            if !cfg.model_ref_exists(&model_ref) {
-                println!("{}", t!("cli.model.not_found_name", name = name));
-            } else {
-                let mut runtime = DaemonRuntime::new_host_only(workspace_root)?;
-                runtime.provider_models_remove(&model_ref.provider_id, &model_ref.name)?;
+            let removed =
+                runtime.provider_manual_models_remove(&model_ref.provider_id, &model_ref.name)?;
+            if removed.removed {
                 println!("{}", t!("cli.model.removed", name = name));
+            } else {
+                println!("{}", t!("cli.model.not_found_name", name = name));
             }
         }
         ModelCommand::Use { name } => {
@@ -737,7 +837,7 @@ pub fn handle_config_cli(action: ConfigCommand) -> Result<()> {
     match action {
         ConfigCommand::Show => {
             let mut runtime = DaemonRuntime::new_host_only(workspace_root)?;
-            let listed = runtime.provider_list_instances(None)?;
+            let listed = runtime.provider_list_instances_warmed(None)?;
             println!(
                 "{}",
                 t!(
@@ -807,15 +907,12 @@ pub fn handle_config_cli(action: ConfigCommand) -> Result<()> {
             println!("{}", t!("cli.config.api_base_updated", url = trimmed));
         }
         ConfigCommand::SetImageModel { name } => {
-            let model_ref = cfg
-                .parse_model_ref_selector(&name)
-                .map_err(|err| anyhow!(err))?;
-            if !cfg.model_ref_exists(&model_ref) {
-                return Err(anyhow!(
-                    "{}",
-                    crate::cli_bootstrap::model_not_found_message(&name, &cfg)
-                ));
-            }
+            let mut runtime = DaemonRuntime::new_host_only(workspace_root)?;
+            let listed = runtime.provider_list_instances_warmed(None)?;
+            let model_ref = crate::cli_bootstrap::resolve_model_ref_selector_from_instances(
+                &name,
+                &listed.instances,
+            )?;
             cfg.image_generation_model = Some(model_ref);
             config_store.save(&cfg)?;
             println!("{}", t!("cli.config.image_model_set", name = name));
@@ -826,15 +923,12 @@ pub fn handle_config_cli(action: ConfigCommand) -> Result<()> {
             println!("{}", t!("cli.config.image_model_cleared"));
         }
         ConfigCommand::SetVideoModel { name } => {
-            let model_ref = cfg
-                .parse_model_ref_selector(&name)
-                .map_err(|err| anyhow!(err))?;
-            if !cfg.model_ref_exists(&model_ref) {
-                return Err(anyhow!(
-                    "{}",
-                    crate::cli_bootstrap::model_not_found_message(&name, &cfg)
-                ));
-            }
+            let mut runtime = DaemonRuntime::new_host_only(workspace_root)?;
+            let listed = runtime.provider_list_instances_warmed(None)?;
+            let model_ref = crate::cli_bootstrap::resolve_model_ref_selector_from_instances(
+                &name,
+                &listed.instances,
+            )?;
             cfg.video_generation_model = Some(model_ref);
             config_store.save(&cfg)?;
             println!("{}", t!("cli.config.video_model_set", name = name));
@@ -1486,6 +1580,7 @@ mod tests {
             credentials_configured: true,
             config_errors: Vec::new(),
             models: Vec::new(),
+            catalog: None,
         };
 
         let mut existing = Map::new();

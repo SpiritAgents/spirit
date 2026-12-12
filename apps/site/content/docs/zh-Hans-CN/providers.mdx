@@ -13,7 +13,7 @@ description: 通过统一表单与无头 OAuth 连接内置或第三方提供商
 - **Rust CLI** — 在 TUI 中运行 `/model add` 启动交互向导，或在脚本中使用 `spirit model add <name> --provider <id> --option key=value --credential-env <slot>=<ENV_VAR>`（密钥通过交互输入或环境变量通道绑定，不走命令行参数）。
 - **ACP（`spirit-acp`）** — 通过 ACP 客户端（如 Zed）拉起 `--setup` Terminal Auth 向导。它复用同一套共享 Provider Registry 渲染相同的 `connectForm`、授权步骤和模型选择器，仅安装独立 `spirit-acp` 的用户无需安装 Desktop 或 Rust CLI。
 
-你可以为同一个提供商创建多个实例（例如分别连接个人与工作账号）。第一个实例默认采用该提供商的贡献 ID（如 `openai`），后续实例自动递增（`openai-2`）或使用自定义的 kebab-case 标识。删除实例会一并清除其全部内部钥匙串凭据；删掉实例下的最后一个模型会保留该实例本身。
+你可以为同一个提供商创建多个实例（例如分别连接个人与工作账号）。第一个实例默认采用该提供商的贡献 ID（如 `openai`），后续实例自动递增（`openai-2`）或使用自定义的 kebab-case 标识。删除实例会一并清除其全部内部钥匙串凭据；删掉实例下的最后一个手动模型会保留该实例本身。
 
 ## 无头授权
 
@@ -25,11 +25,12 @@ description: 通过统一表单与无头 OAuth 连接内置或第三方提供商
 
 ## 模型档案与档案库
 
-模型的客观元数据——`capabilities`（`languageModel`、`image`、`audio`、`video`、`imageGeneration`、`videoGeneration`）、`contextLength`、`outputLimit`、支持的语义旋钮、`applyPatch` 及仅用于展示的 `pricing`——按实例缓存在 `{spiritDataDir}/provider-models/<instanceId>.json` 中（默认 TTL 24 小时，凭据指纹变化时自动失效）。
+按实例保存在 `{spiritDataDir}/provider-models/<instanceId>.json` 中的提供商目录（默认 TTL 24 小时，凭据指纹变化时自动失效）是目录驱动模型的单一事实来源，决定其成员、名称、顺序与客观元数据——`capabilities`（`languageModel`、`image`、`audio`、`video`、`imageGeneration`、`videoGeneration`）、`contextLength`、`outputLimit`、支持的语义旋钮、`applyPatch` 及仅用于展示的 `pricing`。
 
-- **目录刷新永不回写 `config.json`。** `config.json` 只存放你的用户意图（实例清单、扩展连接配置、凭据通道、所选模型、语义旋钮与可选的手动 `profile` 覆盖）。见[配置](./config.mdx)。
-- **档案解析顺序：** `config.models[].profile` → 档案库目录记录 → 扩展 `describeModel(name)` → 显式 `unknown`。
-- **已下架模型：** 上游目录不再列出你已选中的模型时，{{product.name|mdx}} 会将其保留在 `config.json` 中并标注 `delisted` 徽标，而不会删除。
+- **目录刷新永不回写 `config.json`。** `config.json` 只存放你的用户意图：实例清单、扩展连接配置、凭据通道、可选的 `manualModels`（仅手动或混合提供商上显式声明的模型）以及稀疏的 `modelPreferences`（各模型的语义旋钮与可选的 `profile` 覆盖）。有效模型集合等于实时目录加上 `manualModels`，再叠加 `modelPreferences`。见[配置](./config.mdx)。
+- **实时目录可用性：** 上游目录新增模型后，目录刷新即可自动可用（在线客户端通过守护进程通知同步更新），无需导入到 `config.json`。合法的空目录会清空目录成员并保持 `manualModels` 不变。移除模型仅作用于 `manualModels`——目录模型无法通过配置移除或隐藏。
+- **档案解析顺序：** `modelPreferences[name].profile` → 档案库目录档案 → `manualModels[].profile` → 扩展 `describeModel(name)` → 显式 `unknown`。
+- **目录移除模型与偏好保留：** 当上游目录不再列出某个模型时，它会从可选列表中消失，但对应的 `modelPreferences` 会被保留，若该模型重新出现则自动恢复；引用该模型的历史角色槽位与会话保持可读，并显示不可用提示，而不会静默切换模型。
 - **能力未知（`unknown`）：** 缺乏已知档案的模型会在 UI 上显示显式徽标、不发送任何语义旋钮、不做媒体剥离，且不会出现在子智能体可选模型列表中。
 
 ## 统一语义旋钮
@@ -54,7 +55,7 @@ description: 通过统一表单与无头 OAuth 连接内置或第三方提供商
 
 ## 内置提供商扩展
 
-连接选择器顶部优先展示 6 个**精选**提供商——**Anthropic**、**ChatGPT**、**Google**、**OpenAI**、**SpaceXSI** 与 **Vercel AI Gateway**——随后按字母顺序排列全部 **37 个内置提供商**，底部为**自定义**（`built-in/custom`）。除特别注明外，各提供商均使用存入钥匙串的单个 API Key 并自动拉取模型目录。
+连接选择器顶部优先展示 6 个**精选**提供商——**Anthropic**、**ChatGPT**、**Google**、**OpenAI**、**SpaceXSI** 与 **Vercel AI Gateway**——随后按字母顺序排列全部 **37 个内置提供商**，底部为**自定义**（`built-in/custom`）。除特别注明外，各提供商均使用存入钥匙串的单个 API Key 并自动发现模型目录。
 
 | 提供商 | 扩展 ID | 鉴权与连接选项 | 特色能力与工具 |
 | --- | --- | --- | --- |
@@ -62,37 +63,37 @@ description: 通过统一表单与无头 OAuth 连接内置或第三方提供商
 | **Amazon Bedrock** | `built-in/amazon-bedrock` | AWS 区域 + IAM（`accessKeyId`/`secretAccessKey`，可选 session token）、AWS Profile 或 Bearer Token | IAM / Profile 自动拉取目录；Bearer 模式手填模型（`models.manual`） |
 | **Anthropic**（精选） | `built-in/anthropic` | API Key、可选 Base URL | 上游内置**联网搜索** |
 | **Azure** | `built-in/azure` | Azure 资源名 + API Key | 手动填写部署 / 模型 ID（`models.manual`） |
-| **Baseten** | `built-in/baseten` | API Key、可选 Base URL | 目录导入 |
+| **Baseten** | `built-in/baseten` | API Key、可选 Base URL | 目录发现 |
 | **BytePlus** | `built-in/byteplus` | API Key、协议选择、可选 Base URL | 视频生成 |
 | **Cerebras** | `built-in/cerebras` | API Key、可选 Base URL | Shared Inference 目录 |
 | **ChatGPT**（精选） | `built-in/chatgpt` | 无头 **ChatGPT OAuth**（`provider::{id}::oauth`），自动刷新令牌 | 上游内置**联网搜索**、`applyPatch`、订阅恢复操作卡片 |
 | **Cloudflare AI Gateway** | `built-in/cloudflare-ai-gateway` | 32 位账户 ID、可选 Gateway ID、协议选择、API Key / 上游令牌 | 手动填写模型 ID（`models.manual`） |
-| **Cohere** | `built-in/cohere` | API Key、可选 Base URL | 目录导入 |
+| **Cohere** | `built-in/cohere` | API Key、可选 Base URL | 目录发现 |
 | **DeepInfra** | `built-in/deepinfra` | API Key、可选 Base URL | 图片与视频生成 |
 | **DeepSeek** | `built-in/deepseek` | API Key | 扩展 MCP **DeepSeek Search**（`deepseek-search`） |
-| **Fireworks AI** | `built-in/fireworks-ai` | API Key、协议选择、可选 Base URL | 目录导入 |
-| **Google**（精选） | `built-in/google` | Google AI Studio API Key、可选 Base URL | 目录导入（GCP 项目请使用 Google Vertex AI） |
+| **Fireworks AI** | `built-in/fireworks-ai` | API Key、协议选择、可选 Base URL | 目录发现 |
+| **Google**（精选） | `built-in/google` | Google AI Studio API Key、可选 Base URL | 目录发现（GCP 项目请使用 Google Vertex AI） |
 | **Google Vertex AI** | `built-in/google-vertex-ai` | 认证模式：**ADC**、**服务账号**（`clientEmail`/`privateKey` + GCP 项目/位置）或 **Express API Key** | ADC / 服务账号拉取目录；Express 模式手填模型 ID |
-| **Groq** | `built-in/groq` | API Key、可选 Base URL | 目录导入 |
+| **Groq** | `built-in/groq` | API Key、可选 Base URL | 目录发现 |
 | **Hugging Face** | `built-in/hugging-face` | Hugging Face Token、可选 Base URL | 图片与视频生成 |
 | **Kimi Code** | `built-in/kimi-code` | Kimi Code API Key（与 Moonshot AI 独立）、站点（国际 / 中国） | 扩展 MCP **Kimi Code Search**（`kimi-code-search`） |
-| **美团** | `built-in/meituan` | LongCat API Key、可选 Base URL | 目录导入与可切换思考 |
+| **美团** | `built-in/meituan` | LongCat API Key、可选 Base URL | 目录发现与可切换思考 |
 | **Meta** | `built-in/meta` | API Key | 上游内置**联网搜索**、图片生成 |
 | **MiniMax** | `built-in/minimax` | API Key、站点（国际 / 中国） | 上游内置**联网搜索** |
-| **Mistral** | `built-in/mistral` | API Key、可选 Base URL | 目录导入 |
+| **Mistral** | `built-in/mistral` | API Key、可选 Base URL | 目录发现 |
 | **Modal** | `built-in/modal` | 工作区 **Proxy Token**（`wk-ID.ws-SECRET`）、可选 Base URL | 列出已部署的 Shared Endpoints |
 | **Moonshot AI** | `built-in/moonshot-ai` | Moonshot 开放平台 API Key（与 Kimi Code 独立）、站点（国际 / 中国） | 扩展 MCP **Moonshot Search**（`moonshot-search`） |
-| **Nebius Token Factory** | `built-in/nebius-token-factory` | API Key、协议选择、可选 Base URL | 导入带图片/视频输入模态的目录 |
+| **Nebius Token Factory** | `built-in/nebius-token-factory` | API Key、协议选择、可选 Base URL | 支持图片/视频输入模态的模型目录 |
 | **OpenAI**（精选） | `built-in/openai` | API Key、可选 Base URL | 上游内置**联网搜索**、`applyPatch`、图片生成 |
 | **OpenRouter** | `built-in/openrouter` | API Key、协议选择、可选 Base URL | 视频生成 |
 | **硅基流动** | `built-in/siliconflow` | API Key、站点（国际 / 中国）、协议选择、可选 Base URL | 图片与视频生成 |
 | **SpaceXSI**（精选） | `built-in/xai` | API Key、可选 Base URL | 上游内置**联网搜索** |
 | **阶跃星辰** | `built-in/stepfun` | API Key、套餐（**Step Plan**）、站点（国际 / 中国） | 扩展 MCP **StepFun Search**（`stepfun-search`）、图片生成 |
-| **腾讯 TokenHub** | `built-in/tencent-tokenhub` | API Key、站点（广州 / 新加坡）、可选 Base URL | 目录导入 |
+| **腾讯 TokenHub** | `built-in/tencent-tokenhub` | API Key、站点（广州 / 新加坡）、可选 Base URL | 目录发现 |
 | **Together AI** | `built-in/together-ai` | API Key、可选 Base URL | 图片与视频生成 |
 | **Vercel AI Gateway**（精选） | `built-in/vercel-ai-gateway` | API Key、可选 Base URL | 上游内置 **Perplexity Search**、图片与视频生成 |
 | **火山引擎** | `built-in/volcengine` | API Key、协议选择、可选 Base URL | 视频生成 |
-| **小米** | `built-in/xiaomi` | API Key、可选 Base URL | 目录导入 |
+| **小米** | `built-in/xiaomi` | API Key、可选 Base URL | 目录发现 |
 | **Z.ai** | `built-in/z-ai` | API Key、套餐（**GLM Coding Plan**） | 扩展 MCP **Z.ai Search**（`z-ai-search`） |
 | **智谱 AI** | `built-in/zhipu-ai` | API Key、套餐（**GLM Coding Plan**） | 扩展 MCP **Zhipu AI Search**（`zhipu-ai-search`） |
 
@@ -103,4 +104,4 @@ description: 通过统一表单与无头 OAuth 连接内置或第三方提供商
 - **协议** — 选择 **Chat Completions**（`chat-completions`）、**Responses**（`responses`）或 **Messages**（`messages`）。
 - **Base URL** — 必填。填写完整的 API 根地址，并在服务端要求时包含版本后缀（如 `/v1`、`/v1/openai` 等）。
 - **凭据与自定义请求头** — 可选 API Key（存入钥匙串或经 `credentials.apiKey.env` 绑定）与可选的额外 JSON 请求头（`headersJson`）。
-- **手动模型** — 手动添加模型 ID（`models.manual: true`）并在 `models[].profile` 中声明能力；识别到已知模型名时，扩展可调用 `@spiritagent/provider/model-knowledge` 自动预填建议默认值。
+- **手动模型** — 在 `manualModels` 中手动添加模型 ID（`models.manual: true`）并在 `manualModels[].profile` 中声明能力；识别到已知模型名时，扩展可调用 `@spiritagent/provider/model-knowledge` 自动预填建议默认值。

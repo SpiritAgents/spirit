@@ -3,8 +3,8 @@ import {
   BadRequestError,
   decodeOptionalSetActiveModel,
   decodeProviderCredentialChannels,
-  decodeProviderModelIntentEntry,
-  decodeProviderModelIntentPatch,
+  decodeProviderManualModelEntry,
+  decodeProviderModelPreferencesPatch,
   optionalBoolean,
   optionalJsonObjectField,
   optionalRecordOfStrings,
@@ -15,11 +15,11 @@ import {
 } from "../payload-decoders.js";
 import type { StaticApiRoute } from "./router.js";
 
-function decodeProviderModelIntentArray(value: unknown, fieldPath: string) {
+function decodeProviderManualModelArray(value: unknown, fieldPath: string) {
   if (!Array.isArray(value)) {
     throw new BadRequestError(`Expected "${fieldPath}" to be an array.`);
   }
-  return value.map((entry, idx) => decodeProviderModelIntentEntry(entry, `${fieldPath}[${idx}]`));
+  return value.map((entry, idx) => decodeProviderManualModelEntry(entry, `${fieldPath}[${idx}]`));
 }
 
 export const providerRoutes: readonly StaticApiRoute[] = [
@@ -56,8 +56,10 @@ export const providerRoutes: readonly StaticApiRoute[] = [
         obj.credentialChannels !== undefined
           ? decodeProviderCredentialChannels(obj.credentialChannels, "credentialChannels")
           : undefined;
-      const models =
-        obj.models !== undefined ? decodeProviderModelIntentArray(obj.models, "models") : undefined;
+      const manualModels =
+        obj.manualModels !== undefined
+          ? decodeProviderManualModelArray(obj.manualModels, "manualModels")
+          : undefined;
       const setActiveModel = decodeOptionalSetActiveModel(obj, "setActiveModel");
       const skipTestConnection = optionalBoolean(obj, "skipTestConnection");
       const primeCatalog = optionalBoolean(obj, "primeCatalog");
@@ -72,7 +74,7 @@ export const providerRoutes: readonly StaticApiRoute[] = [
           ...(config !== undefined ? { config } : {}),
           ...(credentials !== undefined ? { credentials } : {}),
           ...(credentialChannels !== undefined ? { credentialChannels } : {}),
-          ...(models !== undefined ? { models } : {}),
+          ...(manualModels !== undefined ? { manualModels } : {}),
           ...(setActiveModel !== undefined ? { setActiveModel } : {}),
           ...(skipTestConnection !== undefined ? { skipTestConnection } : {}),
           ...(primeCatalog !== undefined ? { primeCatalog } : {}),
@@ -112,13 +114,13 @@ export const providerRoutes: readonly StaticApiRoute[] = [
   },
   {
     method: "POST",
-    path: "/api/providers/models/add",
+    path: "/api/providers/manual-models/add",
     handler: ({ body, runHostCommand }) => {
       const obj = requireObject(body);
       const instanceId = requireString(obj, "instanceId", { nonEmpty: true });
-      const models = decodeProviderModelIntentArray(obj.models, "models");
+      const models = decodeProviderManualModelArray(obj.models, "models");
       const setActiveModel = decodeOptionalSetActiveModel(obj, "setActiveModel");
-      return runHostCommand("providerModelsAdd", {
+      return runHostCommand("providerManualModelsAdd", {
         request: {
           instanceId,
           models,
@@ -129,13 +131,28 @@ export const providerRoutes: readonly StaticApiRoute[] = [
   },
   {
     method: "POST",
-    path: "/api/providers/models/update",
+    path: "/api/providers/manual-models/remove",
     handler: ({ body, runHostCommand }) => {
       const obj = requireObject(body);
       const instanceId = requireString(obj, "instanceId", { nonEmpty: true });
       const modelName = requireString(obj, "modelName", { nonEmpty: true });
-      const patch = decodeProviderModelIntentPatch(obj.patch, "patch");
-      return runHostCommand("providerModelsUpdate", {
+      return runHostCommand("providerManualModelsRemove", {
+        request: {
+          instanceId,
+          modelName,
+        },
+      });
+    },
+  },
+  {
+    method: "POST",
+    path: "/api/providers/models/preferences",
+    handler: ({ body, runHostCommand }) => {
+      const obj = requireObject(body);
+      const instanceId = requireString(obj, "instanceId", { nonEmpty: true });
+      const modelName = requireString(obj, "modelName", { nonEmpty: true });
+      const patch = decodeProviderModelPreferencesPatch(obj.patch, "patch");
+      return runHostCommand("providerModelsUpdatePreferences", {
         request: {
           instanceId,
           modelName,

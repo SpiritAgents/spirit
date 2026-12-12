@@ -2,6 +2,7 @@ import { createGoogle, type GoogleLanguageModelOptions } from "@ai-sdk/google";
 import type { LanguageModel } from "ai";
 
 import {
+  ProviderContractError,
   type JsonObject,
   type ModelCapability,
   type ModelProfile,
@@ -13,6 +14,7 @@ import {
   asRecord,
   fetchProviderJson,
   readBaseUrl,
+  readCatalogArrayField,
   readNonEmptyString,
   readPositiveInteger,
   requireCredential,
@@ -169,10 +171,9 @@ export function buildGeminiThinkingConfigForEffort(
 }
 
 export function parseGoogleCatalogPayload(payload: unknown): ModelProfile[] {
-  const raw = asRecord(payload)?.models;
-  if (!Array.isArray(raw)) {
-    return [];
-  }
+  const raw = readCatalogArrayField(payload, "models", "Google catalog response", {
+    allowOmittedWhenKeysIn: ["nextPageToken"],
+  });
 
   const seen = new Set<string>();
   const profiles: ModelProfile[] = [];
@@ -302,10 +303,14 @@ function createGoogleInstance(ctx: ProviderInstanceContext): ProviderInstance {
           }
 
           const nextToken = readNonEmptyString(asRecord(payload)?.nextPageToken);
-          if (nextToken && seenTokens.has(nextToken)) {
-            break;
-          }
           if (nextToken) {
+            if (seenTokens.has(nextToken)) {
+              throw new ProviderContractError({
+                kind: "server",
+                retryable: false,
+                message: "Google model listing pagination token is repeated.",
+              });
+            }
             seenTokens.add(nextToken);
           }
           pageToken = nextToken;

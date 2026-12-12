@@ -21,9 +21,14 @@ export interface ProviderCredentialChannel {
   keyring?: ProviderKeyringReference;
 }
 
-/** User-selected model intent and optional profile override persisted in `config.json`. */
-export interface ProviderModelIntentEntry {
+/** User-declared manual model entry persisted under `providers[].manualModels[]`. */
+export interface ProviderManualModelEntry {
   name: string;
+  profile?: ModelProfileOverride;
+}
+
+/** Per-model user preferences persisted under `providers[].modelPreferences[modelName]`. */
+export interface ProviderModelPreferences {
   effort?: EffortToken;
   thinkingEnabled?: boolean;
   serviceTier?: string;
@@ -32,11 +37,11 @@ export interface ProviderModelIntentEntry {
 }
 
 /**
- * Field-level patch for a persisted `ProviderModelIntentEntry`.
+ * Field-level patch for a model's persisted `ProviderModelPreferences`.
  * For each field: omitted/`undefined` leaves the existing value unchanged, `null` clears it,
  * and a non-null value sets it.
  */
-export interface ProviderModelIntentPatch {
+export interface ProviderModelPreferencesPatch {
   effort?: EffortToken | null;
   thinkingEnabled?: boolean | null;
   serviceTier?: string | null;
@@ -53,7 +58,8 @@ export interface ProviderInstanceConfigEntry {
   enabled?: boolean;
   config: JsonObject;
   credentials?: Record<string, ProviderCredentialChannel>;
-  models: ProviderModelIntentEntry[];
+  manualModels?: ProviderManualModelEntry[];
+  modelPreferences?: Record<string, ProviderModelPreferences>;
 }
 
 /** Core extension-provider `config.json` shape (`schemaVersion: 1`). */
@@ -81,20 +87,21 @@ const INSTANCE_ALLOWED_KEYS: ReadonlySet<string> = new Set([
   "enabled",
   "config",
   "credentials",
-  "models",
+  "manualModels",
+  "modelPreferences",
 ]);
 
 const CREDENTIAL_CHANNEL_ALLOWED_KEYS: ReadonlySet<string> = new Set(["value", "env", "keyring"]);
 const KEYRING_REF_ALLOWED_KEYS: ReadonlySet<string> = new Set(["service", "account"]);
-const MODEL_INTENT_ALLOWED_KEYS: ReadonlySet<string> = new Set([
-  "name",
+const MANUAL_MODEL_ALLOWED_KEYS: ReadonlySet<string> = new Set(["name", "profile"]);
+const MODEL_PREFERENCES_ALLOWED_KEYS: ReadonlySet<string> = new Set([
   "effort",
   "thinkingEnabled",
   "serviceTier",
   "mode",
   "profile",
 ]);
-const MODEL_INTENT_PATCH_ALLOWED_KEYS: ReadonlySet<string> = new Set([
+const MODEL_PREFERENCES_PATCH_ALLOWED_KEYS: ReadonlySet<string> = new Set([
   "effort",
   "thinkingEnabled",
   "serviceTier",
@@ -454,57 +461,170 @@ function validateModelPricingProfile(value: unknown, context: string): void {
   }
 }
 
-function validateModelIntentEntry(entry: unknown, context: string): string {
+function setOwnProperty<T>(target: Record<string, T>, key: string, value: T): void {
+  Object.defineProperty(target, key, {
+    value,
+    enumerable: true,
+    writable: true,
+    configurable: true,
+  });
+}
+
+function cloneModelProfileOverride(
+  profile: ModelProfileOverride | undefined,
+): ModelProfileOverride | undefined {
+  if (!profile || Object.keys(profile).length === 0) {
+    return undefined;
+  }
+  return structuredClone(profile);
+}
+
+/** Safely reads `entry.modelPreferences[modelName]` without prototype chain interference. */
+export function getProviderModelPreferences(
+  entry: Pick<ProviderInstanceConfigEntry, "modelPreferences"> | undefined,
+  modelName: string,
+): ProviderModelPreferences | undefined {
+  const prefs = entry?.modelPreferences;
+  if (!prefs || !Object.prototype.hasOwnProperty.call(prefs, modelName)) {
+    return undefined;
+  }
+  return prefs[modelName];
+}
+
+/** Returns true when a `ProviderModelPreferences` object has no meaningful fields set. */
+export function isEmptyProviderModelPreferences(
+  preferences: ProviderModelPreferences | undefined,
+): boolean {
+  if (!preferences) {
+    return true;
+  }
+  if (
+    preferences.effort !== undefined ||
+    preferences.thinkingEnabled !== undefined ||
+    preferences.serviceTier !== undefined ||
+    preferences.mode !== undefined
+  ) {
+    return false;
+  }
+  return !preferences.profile || Object.keys(preferences.profile).length === 0;
+}
+
+/**
+ * Returns a new `modelPreferences` record with `modelName` set to `preferences` (or removed when
+ * `preferences` is `undefined`/empty). Returns `undefined` when the resulting map is empty.
+ * Safe for prototype property names such as `"__proto__"`, `"constructor"`, and `"toString"`.
+ */
+export function withProviderModelPreferences(
+  existingMap: Readonly<Record<string, ProviderModelPreferences>> | undefined,
+  modelName: string,
+  preferences: ProviderModelPreferences | undefined,
+): Record<string, ProviderModelPreferences> | undefined {
+  const next: Record<string, ProviderModelPreferences> = {};
+  if (existingMap) {
+    for (const key of Object.keys(existingMap)) {
+      if (key === modelName) {
+        continue;
+      }
+      const value = existingMap[key];
+      if (value && !isEmptyProviderModelPreferences(value)) {
+        setOwnProperty(next, key, structuredClone(value));
+      }
+    }
+  }
+  if (preferences && !isEmptyProviderModelPreferences(preferences)) {
+    const cleaned = structuredClone(preferences);
+    if (cleaned.profile && Object.keys(cleaned.profile).length === 0) {
+      delete cleaned.profile;
+    }
+    setOwnProperty(next, modelName, cleaned);
+  }
+  return Object.keys(next).length > 0 ? next : undefined;
+}
+
+function validateManualModelEntry(entry: unknown, context: string): ProviderManualModelEntry {
   if (!isPlainRecord(entry)) {
     throw new SpiritConfigSchemaError(`${context} must be an object.`);
   }
-  assertAllowedKeys(entry, MODEL_INTENT_ALLOWED_KEYS, context);
+  assertAllowedKeys(entry, MANUAL_MODEL_ALLOWED_KEYS, context);
   const name = assertRequiredNonBlankString(entry, "name", context);
+  let profile: ModelProfileOverride | undefined;
+  if (entry["profile"] !== undefined) {
+    profile = cloneModelProfileOverride(
+      validateModelProfileOverride(entry["profile"], `${context}.profile`),
+    );
+  }
+  return {
+    name,
+    ...(profile !== undefined ? { profile } : {}),
+  };
+}
+
+function validateModelPreferences(
+  entry: unknown,
+  context: string,
+): ProviderModelPreferences | undefined {
+  if (!isPlainRecord(entry)) {
+    throw new SpiritConfigSchemaError(`${context} must be an object.`);
+  }
+  assertAllowedKeys(entry, MODEL_PREFERENCES_ALLOWED_KEYS, context);
+  const normalized: ProviderModelPreferences = {};
   if (entry["effort"] !== undefined) {
     if (typeof entry["effort"] !== "string" || !EFFORT_TOKEN_SET.has(entry["effort"])) {
       throw new SpiritConfigSchemaError(
         `${context}: "effort" must be one of: ${EFFORT_TOKENS.join(", ")}.`,
       );
     }
+    normalized.effort = entry["effort"] as EffortToken;
   }
-  if (entry["thinkingEnabled"] !== undefined && typeof entry["thinkingEnabled"] !== "boolean") {
-    throw new SpiritConfigSchemaError(`${context}: "thinkingEnabled" must be a boolean.`);
+  if (entry["thinkingEnabled"] !== undefined) {
+    if (typeof entry["thinkingEnabled"] !== "boolean") {
+      throw new SpiritConfigSchemaError(`${context}: "thinkingEnabled" must be a boolean.`);
+    }
+    normalized.thinkingEnabled = entry["thinkingEnabled"];
   }
-  if (
-    entry["serviceTier"] !== undefined &&
-    (typeof entry["serviceTier"] !== "string" || entry["serviceTier"].trim().length === 0)
-  ) {
-    throw new SpiritConfigSchemaError(`${context}: "serviceTier" must be a non-empty string.`);
+  if (entry["serviceTier"] !== undefined) {
+    if (typeof entry["serviceTier"] !== "string" || entry["serviceTier"].trim().length === 0) {
+      throw new SpiritConfigSchemaError(`${context}: "serviceTier" must be a non-empty string.`);
+    }
+    normalized.serviceTier = entry["serviceTier"];
   }
-  if (
-    entry["mode"] !== undefined &&
-    (typeof entry["mode"] !== "string" || entry["mode"].trim().length === 0)
-  ) {
-    throw new SpiritConfigSchemaError(`${context}: "mode" must be a non-empty string.`);
+  if (entry["mode"] !== undefined) {
+    if (typeof entry["mode"] !== "string" || entry["mode"].trim().length === 0) {
+      throw new SpiritConfigSchemaError(`${context}: "mode" must be a non-empty string.`);
+    }
+    normalized.mode = entry["mode"];
   }
   if (entry["profile"] !== undefined) {
-    validateModelProfileOverride(entry["profile"], `${context}.profile`);
+    const profile = cloneModelProfileOverride(
+      validateModelProfileOverride(entry["profile"], `${context}.profile`),
+    );
+    if (profile !== undefined) {
+      normalized.profile = profile;
+    }
   }
-  return name;
+  return isEmptyProviderModelPreferences(normalized) ? undefined : normalized;
 }
 
 /**
- * Merges a field-level `ProviderModelIntentPatch` into an existing persisted model entry.
- * Omitted or `undefined` keys preserve existing values (including manual `profile`), `null` clears
- * the field, and non-null values replace that single field. Validates the resulting entry.
+ * Merges a field-level `ProviderModelPreferencesPatch` into an existing `ProviderModelPreferences`
+ * entry (or `undefined` for first-time preference writes). Omitted or `undefined` keys preserve
+ * existing values, `null` clears the field, and non-null values replace that single field.
+ * Returns `undefined` when all preference fields are cleared so empty entries are never persisted.
  */
-export function applyProviderModelIntentPatch(
-  existing: ProviderModelIntentEntry,
+export function applyProviderModelPreferencesPatch(
+  existing: ProviderModelPreferences | undefined,
   patch: unknown,
   context = "patch",
-): ProviderModelIntentEntry {
+): ProviderModelPreferences | undefined {
   if (!isPlainRecord(patch)) {
     throw new SpiritConfigSchemaError(`${context} must be an object.`);
   }
-  assertAllowedKeys(patch, MODEL_INTENT_PATCH_ALLOWED_KEYS, context);
+  assertAllowedKeys(patch, MODEL_PREFERENCES_PATCH_ALLOWED_KEYS, context);
 
-  const next: UnknownRecord = structuredClone(existing) as unknown as UnknownRecord;
-  for (const key of MODEL_INTENT_PATCH_ALLOWED_KEYS) {
+  const next: UnknownRecord = existing
+    ? (structuredClone(existing) as unknown as UnknownRecord)
+    : {};
+  for (const key of MODEL_PREFERENCES_PATCH_ALLOWED_KEYS) {
     if (!Object.prototype.hasOwnProperty.call(patch, key)) {
       continue;
     }
@@ -519,21 +639,17 @@ export function applyProviderModelIntentPatch(
     }
   }
 
-  validateModelIntentEntry(next, context);
-  return next as unknown as ProviderModelIntentEntry;
+  return validateModelPreferences(next, context);
 }
 
-function validateInstanceEntry(
-  entry: unknown,
-  context: string,
-): { id: string; models: Set<string> } {
+function validateInstanceEntry(entry: unknown, context: string): ProviderInstanceConfigEntry {
   if (!isPlainRecord(entry)) {
     throw new SpiritConfigSchemaError(`${context} must be an object.`);
   }
   assertAllowedKeys(entry, INSTANCE_ALLOWED_KEYS, context);
   const id = assertRequiredNonBlankString(entry, "id", context);
-  assertRequiredNonBlankString(entry, "extensionId", context);
-  assertRequiredNonBlankString(entry, "provider", context);
+  const extensionId = assertRequiredNonBlankString(entry, "extensionId", context);
+  const provider = assertRequiredNonBlankString(entry, "provider", context);
   if (entry["label"] !== undefined && typeof entry["label"] !== "string") {
     throw new SpiritConfigSchemaError(`${context}: "label" must be a string.`);
   }
@@ -559,28 +675,74 @@ function validateInstanceEntry(
     }
   }
 
-  const models = entry["models"];
-  if (!Array.isArray(models)) {
-    throw new SpiritConfigSchemaError(`${context}: "models" must be an array.`);
-  }
-  const modelNames = new Set<string>();
-  models.forEach((model, index) => {
-    const modelName = validateModelIntentEntry(model, `${context}.models[${index}]`);
-    if (modelNames.has(modelName)) {
-      throw new SpiritConfigSchemaError(
-        `${context}.models: duplicate model name ${JSON.stringify(modelName)}.`,
-      );
+  let normalizedManualModels: ProviderManualModelEntry[] | undefined;
+  if (entry["manualModels"] !== undefined) {
+    const manualModels = entry["manualModels"];
+    if (!Array.isArray(manualModels)) {
+      throw new SpiritConfigSchemaError(`${context}: "manualModels" must be an array.`);
     }
-    modelNames.add(modelName);
-  });
+    const manualNames = new Set<string>();
+    const validatedManual: ProviderManualModelEntry[] = [];
+    manualModels.forEach((model, index) => {
+      const validated = validateManualModelEntry(model, `${context}.manualModels[${index}]`);
+      if (manualNames.has(validated.name)) {
+        throw new SpiritConfigSchemaError(
+          `${context}.manualModels: duplicate model name ${JSON.stringify(validated.name)}.`,
+        );
+      }
+      manualNames.add(validated.name);
+      validatedManual.push(validated);
+    });
+    if (validatedManual.length > 0) {
+      normalizedManualModels = validatedManual;
+    }
+  }
 
-  return { id, models: modelNames };
+  let normalizedPreferences: Record<string, ProviderModelPreferences> | undefined;
+  if (entry["modelPreferences"] !== undefined) {
+    const prefsRecord = entry["modelPreferences"];
+    if (!isPlainRecord(prefsRecord)) {
+      throw new SpiritConfigSchemaError(`${context}: "modelPreferences" must be an object.`);
+    }
+    const cleanedPrefs: Record<string, ProviderModelPreferences> = {};
+    for (const modelName of Object.keys(prefsRecord)) {
+      if (modelName.trim().length === 0) {
+        throw new SpiritConfigSchemaError(
+          `${context}.modelPreferences: model name key must be non-empty.`,
+        );
+      }
+      const validated = validateModelPreferences(
+        prefsRecord[modelName],
+        `${context}.modelPreferences[${JSON.stringify(modelName)}]`,
+      );
+      if (validated !== undefined) {
+        setOwnProperty(cleanedPrefs, modelName, validated);
+      }
+    }
+    if (Object.keys(cleanedPrefs).length > 0) {
+      normalizedPreferences = cleanedPrefs;
+    }
+  }
+
+  return {
+    id,
+    extensionId,
+    provider,
+    ...(entry["label"] !== undefined ? { label: entry["label"] as string } : {}),
+    ...(entry["enabled"] !== undefined ? { enabled: entry["enabled"] as boolean } : {}),
+    config: configValue,
+    ...(credentials !== undefined
+      ? { credentials: credentials as Record<string, ProviderCredentialChannel> }
+      : {}),
+    ...(normalizedManualModels !== undefined ? { manualModels: normalizedManualModels } : {}),
+    ...(normalizedPreferences !== undefined ? { modelPreferences: normalizedPreferences } : {}),
+  };
 }
 
 function validateRoleModelRef(
   value: unknown,
   key: string,
-  modelsByInstance: ReadonlyMap<string, ReadonlySet<string>>,
+  instanceIds: ReadonlySet<string>,
 ): ModelRef | undefined {
   if (value === undefined) {
     return undefined;
@@ -596,15 +758,9 @@ function validateRoleModelRef(
   }
   const providerId = assertRequiredNonBlankString(value, "providerId", `config.json.${key}`);
   const name = assertRequiredNonBlankString(value, "name", `config.json.${key}`);
-  const models = modelsByInstance.get(providerId);
-  if (!models) {
+  if (!instanceIds.has(providerId)) {
     throw new SpiritConfigSchemaError(
       `config.json.${key}: provider instance ${JSON.stringify(providerId)} does not exist in "providers".`,
-    );
-  }
-  if (!models.has(name)) {
-    throw new SpiritConfigSchemaError(
-      `config.json.${key}: model ${JSON.stringify(name)} does not exist on provider instance ${JSON.stringify(providerId)}.`,
     );
   }
   return { providerId, name };
@@ -612,7 +768,10 @@ function validateRoleModelRef(
 
 /**
  * Validates ONLY the extension-provider `config.json` shell (`schemaVersion === 1`, unique
- * instance IDs, field types, and valid role `ModelRef`s pointing to existing instances/models).
+ * instance IDs, field types, and role `ModelRef`s referencing existing provider instances).
+ * Model availability is resolved dynamically by `@spiritagent/provider-host` from valid provider
+ * catalogs plus explicit `manualModels`, so role references are NOT checked against a persisted
+ * model list here.
  * Does NOT fail on unknown `extensionId` values or opaque `config` fields.
  */
 export function validateExtensionProviderConfigShell(raw: unknown): ExtensionSpiritConfigFile {
@@ -629,20 +788,22 @@ export function validateExtensionProviderConfigShell(raw: unknown): ExtensionSpi
     throw new SpiritConfigSchemaError('config.json: "providers" must be an array.');
   }
 
-  const modelsByInstance = new Map<string, ReadonlySet<string>>();
+  const instanceIds = new Set<string>();
+  const validatedProviders: ProviderInstanceConfigEntry[] = [];
   providers.forEach((entry, index) => {
     const validated = validateInstanceEntry(entry, `providers[${index}]`);
-    if (modelsByInstance.has(validated.id)) {
+    if (instanceIds.has(validated.id)) {
       throw new SpiritConfigSchemaError(
         `providers: duplicate provider instance id ${JSON.stringify(validated.id)}.`,
       );
     }
-    modelsByInstance.set(validated.id, validated.models);
+    instanceIds.add(validated.id);
+    validatedProviders.push(validated);
   });
 
   const validatedRoles: Partial<Record<(typeof ROLE_MODEL_REF_KEYS)[number], ModelRef>> = {};
   for (const roleKey of ROLE_MODEL_REF_KEYS) {
-    const ref = validateRoleModelRef(raw[roleKey], roleKey, modelsByInstance);
+    const ref = validateRoleModelRef(raw[roleKey], roleKey, instanceIds);
     if (ref !== undefined) {
       validatedRoles[roleKey] = ref;
     }
@@ -651,7 +812,7 @@ export function validateExtensionProviderConfigShell(raw: unknown): ExtensionSpi
   return {
     ...raw,
     schemaVersion: SPIRIT_CONFIG_SCHEMA_VERSION,
-    providers: providers as ProviderInstanceConfigEntry[],
+    providers: validatedProviders,
     ...validatedRoles,
   };
 }

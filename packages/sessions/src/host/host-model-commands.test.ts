@@ -6,7 +6,7 @@ import { afterEach, describe, it, vi } from "vitest";
 
 import type {
   DesktopSnapshot,
-  ProviderModelIntentPatch,
+  ProviderModelPreferencesPatch,
   UpdateConfigRequest,
 } from "@spiritagent/api/types";
 import { SPIRIT_CONFIG_SCHEMA_VERSION, type ProviderEntry } from "@spiritagent/config";
@@ -38,53 +38,30 @@ describe("updateConfigCommand (general settings)", () => {
     }
   });
 
-  it("updates general settings without apiBase or apiKey, never writes keyring credentials, and emits field-level model patches", async () => {
+  async function withCommandHarness(
+    initialConfig: Record<string, unknown>,
+    ctxOverrides: Partial<HostModelCommandContext>,
+    run: (args: {
+      configPath: string;
+      state: {
+        workspaceRoot: string;
+        workspaceBinding: "project";
+        config: DesktopConfigFile;
+        metadata: HostMetadataSummary;
+      };
+      ctx: HostModelCommandContext;
+    }) => Promise<void>,
+  ): Promise<void> {
     const dataDir = await mkdtemp(path.join(tmpdir(), "spirit-host-model-cmd-"));
     tempDirs.push(dataDir);
-
-    const initialProviders: ProviderEntry[] = [
-      {
-        id: "demo",
-        extensionId: "test/demo",
-        provider: "demo",
-        enabled: true,
-        config: { baseUrl: "https://gateway.example.invalid/v1" },
-        models: [
-          {
-            name: "demo-pro",
-            serviceTier: "priority",
-            profile: {
-              contextLength: 128_000,
-              effort: { values: ["low", "medium", "high"], default: "medium" },
-            },
-          },
-        ],
-      },
-    ];
-
     const configPath = path.join(dataDir, "config.json");
     await writeFile(
       configPath,
-      JSON.stringify(
-        {
-          schemaVersion: SPIRIT_CONFIG_SCHEMA_VERSION,
-          providers: initialProviders,
-          activeModel: { providerId: "demo", name: "demo-pro" },
-        },
-        null,
-        2,
-      ),
+      JSON.stringify({ schemaVersion: SPIRIT_CONFIG_SCHEMA_VERSION, ...initialConfig }, null, 2),
       "utf8",
     );
-
-    const modelPatchCalls: Array<{
-      instanceId: string;
-      modelName: string;
-      patch: ProviderModelIntentPatch;
-    }> = [];
-
     await runWithSpiritDataDir(dataDir, async () => {
-      const config: DesktopConfigFile = await loadConfig();
+      const config = await loadConfig();
       const state = {
         workspaceRoot: dataDir,
         workspaceBinding: "project" as const,
@@ -112,65 +89,171 @@ describe("updateConfigCommand (general settings)", () => {
         invalidateToolExecutors: () => {},
         applyWebToolExposureToRuntimes: async () => {},
         refreshLspSnapshot: async () => {},
-        updateProviderModel: async (instanceId, modelName, patch) => {
+        ...ctxOverrides,
+      };
+      await run({ configPath, state, ctx });
+    });
+  }
+
+  it("updates general settings without apiBase or apiKey, never writes keyring credentials, and emits field-level model patches", async () => {
+    const initialProviders: ProviderEntry[] = [
+      {
+        id: "demo",
+        extensionId: "test/demo",
+        provider: "demo",
+        enabled: true,
+        config: { baseUrl: "https://gateway.example.invalid/v1" },
+        manualModels: [
+          {
+            name: "demo-pro",
+            profile: {
+              contextLength: 128_000,
+              effort: { values: ["low", "medium", "high"], default: "medium" },
+            },
+          },
+        ],
+        modelPreferences: { "demo-pro": { serviceTier: "priority" } },
+      },
+    ];
+    const modelPatchCalls: Array<{
+      instanceId: string;
+      modelName: string;
+      patch: ProviderModelPreferencesPatch;
+    }> = [];
+
+    await withCommandHarness(
+      { providers: initialProviders, activeModel: { providerId: "demo", name: "demo-pro" } },
+      {
+        updateProviderModelPreferences: async (instanceId, modelName, patch) => {
           modelPatchCalls.push({ instanceId, modelName, patch });
-          const profile = initialProviders[0]?.models[0]?.profile;
           return {
-            name: modelName,
             serviceTier: "priority",
             mode: "deep",
             ...(patch.effort && patch.effort !== null ? { effort: patch.effort } : {}),
-            ...(profile ? { profile } : {}),
           };
         },
-      };
+      },
+      async ({ configPath, state, ctx }) => {
+        // Even if a legacy client sneaks apiBase/apiKey onto the raw request, general settings must ignore them
+        await updateConfigCommand(ctx, {
+          activeModel: { providerId: "demo", name: "demo-pro" },
+          uiLocale: "ja",
+          effort: "high",
+          apiBase: "https://legacy.example.invalid/v1",
+          apiKey: "sk-must-never-be-written",
+        } as unknown as UpdateConfigRequest);
 
-      // Even if a legacy client sneaks apiBase/apiKey onto the raw request, general settings must ignore them
-      const request = {
-        activeModel: { providerId: "demo", name: "demo-pro" },
-        uiLocale: "ja",
-        effort: "high",
-        apiBase: "https://legacy.example.invalid/v1",
-        apiKey: "sk-must-never-be-written",
-      } as unknown as UpdateConfigRequest;
+        assert.equal(mockSetKeyringPassword.mock.calls.length, 0);
+        assert.deepEqual(modelPatchCalls, [
+          { instanceId: "demo", modelName: "demo-pro", patch: { effort: "high" } },
+        ]);
 
-      await updateConfigCommand(ctx, request);
+        const persisted = JSON.parse(await readFile(configPath, "utf8")) as {
+          uiLocale?: string;
+          providers: unknown[];
+        };
+        assert.equal(persisted.uiLocale, "ja");
+        assert.deepEqual(persisted.providers, initialProviders);
+        // In-memory model preferences adopt concurrent edits merged by the daemon (e.g. mode: "deep")
+        assert.equal(state.config.providers[0]?.modelPreferences?.["demo-pro"]?.mode, "deep");
+        assert.equal(state.config.providers[0]?.modelPreferences?.["demo-pro"]?.effort, "high");
 
-      assert.equal(mockSetKeyringPassword.mock.calls.length, 0);
-      assert.deepEqual(modelPatchCalls, [
-        {
-          instanceId: "demo",
-          modelName: "demo-pro",
-          patch: { effort: "high" },
+        // Failed persistence or failed validation must leave in-memory model preferences untouched
+        ctx.updateProviderModelPreferences = async () => {
+          throw new Error("daemon write failed");
+        };
+        await assert.rejects(
+          () =>
+            updateConfigCommand(ctx, {
+              activeModel: { providerId: "demo", name: "demo-pro" },
+              effort: "low",
+              serviceTier: null,
+            }),
+          /daemon write failed/,
+        );
+        const inMemoryPrefs = state.config.providers[0]?.modelPreferences?.["demo-pro"];
+        assert.equal(inMemoryPrefs?.effort, "high");
+        assert.equal(inMemoryPrefs?.serviceTier, "priority");
+      },
+    );
+  });
+
+  it("allows saving unrelated settings and switching activeModel when unchanged role refs are unavailable, while still rejecting new unavailable refs or knob patches on unavailable activeModel", async () => {
+    const ref = (name: string) => ({ providerId: "demo", name });
+    const inspectedCalls: Array<{ providerId: string; name: string }> = [];
+
+    await withCommandHarness(
+      {
+        providers: [
+          { id: "demo", extensionId: "test/demo", provider: "demo", enabled: true, config: {} },
+        ],
+        activeModel: ref("delisted-active"),
+        secondaryLanguageModel: ref("delisted-secondary"),
+        imageGenerationModel: ref("delisted-image"),
+        videoGenerationModel: ref("delisted-video"),
+        systemNotifications: true,
+      },
+      {
+        resolveInspectedModel: async (target) => {
+          inspectedCalls.push(target);
+          if (target.providerId === "demo" && target.name === "valid-active") {
+            return {
+              name: "valid-active",
+              inCatalog: true,
+              isManual: false,
+              profileSource: "catalog",
+              profile: { name: "valid-active", source: "catalog", capabilities: ["languageModel"] },
+            };
+          }
+          return undefined;
         },
-      ]);
+      },
+      async ({ state, ctx }) => {
+        const preservedRoles = {
+          secondaryLanguageModel: ref("delisted-secondary"),
+          imageGenerationModel: ref("delisted-image"),
+          videoGenerationModel: ref("delisted-video"),
+        };
 
-      const persisted = JSON.parse(await readFile(configPath, "utf8")) as {
-        uiLocale?: string;
-        providers: unknown[];
-      };
-      assert.equal(persisted.uiLocale, "ja");
-      assert.deepEqual(persisted.providers, initialProviders);
-      // In-memory model adopts concurrent edits merged by the daemon (e.g. mode: "deep")
-      assert.equal(state.config.providers[0]?.models[0]?.mode, "deep");
-      assert.equal(state.config.providers[0]?.models[0]?.effort, "high");
+        // 1. Saving unrelated settings succeeds even when activeModel and all optional role refs are delisted.
+        await updateConfigCommand(ctx, {
+          activeModel: ref("delisted-active"),
+          ...preservedRoles,
+          systemNotifications: false,
+        });
+        assert.equal(state.config.systemNotifications, false);
+        assert.deepEqual(state.config.activeModel, ref("delisted-active"));
+        assert.deepEqual(inspectedCalls, []);
 
-      // Failed persistence or failed validation must leave in-memory model entry untouched
-      ctx.updateProviderModel = async () => {
-        throw new Error("daemon write failed");
-      };
-      await assert.rejects(
-        () =>
-          updateConfigCommand(ctx, {
-            activeModel: { providerId: "demo", name: "demo-pro" },
-            effort: "low",
-            serviceTier: null,
-          }),
-        /daemon write failed/,
-      );
-      const inMemoryModel = state.config.providers[0]?.models[0];
-      assert.equal(inMemoryModel?.effort, "high");
-      assert.equal(inMemoryModel?.serviceTier, "priority");
-    });
+        // 2. Patching knobs on an unavailable activeModel still fails cleanly.
+        await assert.rejects(
+          () => updateConfigCommand(ctx, { activeModel: ref("delisted-active"), effort: "high" }),
+          /delisted-active/,
+        );
+
+        // 3. Switching activeModel to a valid model succeeds even when optional role refs remain unavailable.
+        inspectedCalls.length = 0;
+        await updateConfigCommand(ctx, { activeModel: ref("valid-active"), ...preservedRoles });
+        assert.deepEqual(state.config.activeModel, ref("valid-active"));
+        assert.deepEqual(inspectedCalls, [ref("valid-active")]);
+
+        // 4. Changing any role ref to a NEW unavailable model still fails.
+        for (const [key, missingName] of [
+          ["activeModel", "new-missing-active"],
+          ["secondaryLanguageModel", "new-missing-secondary"],
+          ["imageGenerationModel", "new-missing-image"],
+          ["videoGenerationModel", "new-missing-video"],
+        ] as const) {
+          await assert.rejects(
+            () =>
+              updateConfigCommand(ctx, {
+                activeModel: ref("valid-active"),
+                [key]: ref(missingName),
+              }),
+            new RegExp(missingName),
+          );
+        }
+      },
+    );
   });
 });

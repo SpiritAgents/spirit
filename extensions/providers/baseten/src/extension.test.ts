@@ -143,10 +143,23 @@ describe("baseten provider extension", () => {
       assert.equal(profiles[1]?.outputLimit, 16384);
     });
 
-    it("accepts bare array payloads and returns empty for malformed inputs", () => {
-      assert.deepEqual(parseBasetenCatalogPayload(null), []);
-      assert.deepEqual(parseBasetenCatalogPayload("invalid"), []);
-      assert.deepEqual(parseBasetenCatalogPayload({ data: "not-an-array" }), []);
+    it("accepts bare array payloads, returns empty for valid empty catalogs, and throws ProviderContractError for malformed inputs", () => {
+      assert.deepEqual(parseBasetenCatalogPayload([]), []);
+      assert.deepEqual(parseBasetenCatalogPayload({ data: [] }), []);
+      for (const malformed of [
+        null,
+        "invalid",
+        42,
+        {},
+        { error: "bad" },
+        { data: "not-an-array" },
+      ]) {
+        assert.throws(
+          () => parseBasetenCatalogPayload(malformed),
+          (err: unknown) =>
+            err instanceof ProviderContractError && err.kind === "server" && err.retryable === true,
+        );
+      }
 
       const profiles = parseBasetenCatalogPayload([
         { id: "bare/model-1", type: "CHAT", object: "MODEL" },

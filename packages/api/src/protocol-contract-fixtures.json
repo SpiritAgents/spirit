@@ -486,8 +486,9 @@
           "models": [
             {
               "name": "studio-reasoner-v1",
-              "selection": {
-                "name": "studio-reasoner-v1",
+              "inCatalog": true,
+              "isManual": false,
+              "preferences": {
                 "effort": "high",
                 "thinkingEnabled": true,
                 "serviceTier": "priority",
@@ -522,34 +523,37 @@
                   "inputPerTokenUsd": "0.000002",
                   "outputPerTokenUsd": "0.000008"
                 },
-                "source": "catalog",
-                "delisted": false
+                "source": "catalog"
               },
-              "profileSource": "catalog",
-              "delisted": false
+              "profileSource": "catalog"
             },
             {
-              "name": "studio-legacy-v0",
-              "selection": {
-                "name": "studio-legacy-v0",
+              "name": "studio-manual-v0",
+              "inCatalog": false,
+              "isManual": true,
+              "preferences": {
                 "effort": "xhigh"
               },
               "profile": {
-                "name": "studio-legacy-v0",
-                "displayName": "Studio Legacy v0",
+                "name": "studio-manual-v0",
+                "displayName": "Studio Manual v0",
                 "capabilities": ["languageModel"],
                 "thinking": {
                   "always": true
                 },
-                "source": "described",
-                "delisted": true
+                "source": "described"
               },
               "profileSource": "described",
-              "delisted": true,
-              "knobsError": "Effort level xhigh is not supported by studio-legacy-v0",
+              "knobsError": "Effort level xhigh is not supported by studio-manual-v0",
               "knobsErrorField": "effort"
             }
-          ]
+          ],
+          "catalog": {
+            "state": "ready",
+            "refreshing": false,
+            "fetchedAtUnixMs": 1760000010000,
+            "stale": false
+          }
         },
         {
           "id": "backup-gateway",
@@ -603,11 +607,13 @@
           }
         }
       },
-      "models": [
+      "manualModels": [
         {
-          "name": "studio-reasoner-v1",
-          "effort": "medium",
-          "thinkingEnabled": true
+          "name": "studio-manual-v1",
+          "profile": {
+            "capabilities": ["languageModel"],
+            "contextLength": 128000
+          }
         }
       ],
       "setActiveModel": {
@@ -629,11 +635,13 @@
           "timeoutSeconds": 60
         },
         "credentialSlots": ["apiKey", "backupKey"],
-        "models": [
+        "manualModels": [
           {
-            "name": "studio-reasoner-v1",
-            "effort": "medium",
-            "thinkingEnabled": true
+            "name": "studio-manual-v1",
+            "profile": {
+              "capabilities": ["languageModel"],
+              "contextLength": 128000
+            }
           }
         ]
       },
@@ -647,8 +655,9 @@
       "models": [
         {
           "name": "studio-reasoner-v1",
-          "selection": {
-            "name": "studio-reasoner-v1",
+          "inCatalog": true,
+          "isManual": false,
+          "preferences": {
             "effort": "medium"
           },
           "profile": {
@@ -658,46 +667,54 @@
             "contextLength": 200000,
             "source": "catalog"
           },
-          "profileSource": "catalog",
-          "delisted": false
+          "profileSource": "catalog"
         }
       ],
-      "catalogModels": [
-        {
-          "name": "studio-fast-v1",
-          "displayName": "Studio Fast v1",
-          "capabilities": ["languageModel"],
-          "contextLength": 128000,
-          "outputLimit": 8192
-        }
-      ],
-      "fetchedAtUnixMs": 1760000010000,
-      "stale": false
+      "catalog": {
+        "state": "ready",
+        "refreshing": false,
+        "fetchedAtUnixMs": 1760000010000,
+        "stale": false
+      }
     },
     "modelsRefreshResponse": {
       "instanceId": "team-gateway",
       "models": [
         {
           "name": "studio-reasoner-v1",
-          "displayName": "Studio Reasoner v1",
-          "capabilities": ["languageModel", "image"],
-          "contextLength": 200000,
-          "outputLimit": 16384
+          "inCatalog": true,
+          "isManual": false,
+          "profile": {
+            "name": "studio-reasoner-v1",
+            "displayName": "Studio Reasoner v1",
+            "capabilities": ["languageModel", "image"],
+            "contextLength": 200000,
+            "outputLimit": 16384,
+            "source": "catalog"
+          },
+          "profileSource": "catalog"
         }
       ],
-      "fetchedAtUnixMs": 1760000012000
+      "catalog": {
+        "state": "ready",
+        "refreshing": false,
+        "fetchedAtUnixMs": 1760000012000,
+        "stale": false
+      }
     },
-    "modelsAddRequest": {
+    "manualModelsAddRequest": {
       "instanceId": "team-gateway",
       "models": [
         {
-          "name": "studio-fast-v1",
-          "effort": "low"
+          "name": "studio-manual-v2",
+          "profile": {
+            "capabilities": ["languageModel"]
+          }
         }
       ],
       "setActiveModel": true
     },
-    "modelsAddResponse": {
+    "manualModelsAddResponse": {
       "instance": {
         "id": "team-gateway",
         "extensionId": "spirit.provider.local-gateway",
@@ -708,16 +725,18 @@
           "baseUrl": "https://gateway.example.invalid/v1"
         },
         "credentialSlots": ["apiKey"],
-        "models": [
+        "manualModels": [
           {
-            "name": "studio-fast-v1",
-            "effort": "low"
+            "name": "studio-manual-v2",
+            "profile": {
+              "capabilities": ["languageModel"]
+            }
           }
         ]
       },
-      "added": ["studio-fast-v1"]
+      "added": ["studio-manual-v2"]
     },
-    "modelsUpdateRequest": {
+    "modelsUpdatePreferencesRequest": {
       "instanceId": "team-gateway",
       "modelName": "studio-fast-v1",
       "patch": {
@@ -725,7 +744,7 @@
         "serviceTier": null
       }
     },
-    "modelsUpdateResponse": {
+    "modelsUpdatePreferencesResponse": {
       "instance": {
         "id": "team-gateway",
         "extensionId": "spirit.provider.local-gateway",
@@ -736,15 +755,14 @@
           "baseUrl": "https://gateway.example.invalid/v1"
         },
         "credentialSlots": ["apiKey"],
-        "models": [
-          {
-            "name": "studio-fast-v1",
+        "modelPreferences": {
+          "studio-fast-v1": {
             "effort": "high"
           }
-        ]
+        }
       },
-      "model": {
-        "name": "studio-fast-v1",
+      "modelName": "studio-fast-v1",
+      "preferences": {
         "effort": "high"
       }
     },

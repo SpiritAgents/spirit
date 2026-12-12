@@ -474,4 +474,47 @@ describe("google-vertex-ai provider extension", () => {
     assert.equal(errorEvent.error.retryable, false);
     assert.match(errorEvent.error.message, /exceeds the maximum number of tokens allowed/u);
   });
+
+  it("validates catalog payloads and rejects repeated pagination tokens", async () => {
+    assert.deepEqual(parseVertexCatalogPayload({ publisherModels: [] }), []);
+    assert.deepEqual(parseVertexCatalogPayload({}), []);
+    assert.deepEqual(parseVertexCatalogPayload({ nextPageToken: "" }), []);
+    for (const malformed of [
+      null,
+      "bad",
+      42,
+      [],
+      { error: "bad" },
+      { publisherModels: "invalid" },
+    ]) {
+      assert.throws(
+        () => parseVertexCatalogPayload(malformed),
+        (err: unknown) =>
+          err instanceof ProviderContractError && err.kind === "server" && err.retryable === true,
+      );
+    }
+
+    const { baseUrl } = await startServer((_req, res) => {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(
+        JSON.stringify({
+          publisherModels: [{ name: "publishers/google/models/gemini-2.5-pro" }],
+          nextPageToken: "loop-tok",
+        }),
+      );
+    });
+
+    await assert.rejects(
+      () =>
+        listVertexPublisherModels({
+          project: "demo-project",
+          location: "us-central1",
+          baseUrl: `${baseUrl}/v1/projects/demo-project/locations/us-central1`,
+          fetch: globalThis.fetch,
+          signal: new AbortController().signal,
+          getAccessToken: async () => "ya29.test-token",
+        }),
+      (err: unknown) => err instanceof ProviderContractError && err.kind === "server",
+    );
+  });
 });

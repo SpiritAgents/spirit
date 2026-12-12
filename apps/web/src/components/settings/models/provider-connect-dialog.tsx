@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@spiritagent/ui/dialog";
@@ -15,8 +15,8 @@ import type {
   ProviderConnectRequest,
   ProviderConnectResponse,
   ProviderContributionSummaryDto,
-  ProviderModelsAddRequest,
-  ProviderModelsAddResponse,
+  ProviderManualModelsAddRequest,
+  ProviderManualModelsAddResponse,
   ProviderModelsRefreshRequest,
   ProviderModelsRefreshResponse,
 } from "@spiritagent/api/types";
@@ -29,7 +29,6 @@ import { SetupViewSection } from "./provider-connect-dialog/setup-view-section";
 import type { ConnectDialogError, ConnectPhase } from "./provider-connect-dialog/types";
 import { useProviderConnectForm } from "./provider-connect-dialog/use-provider-connect-form";
 import { useProviderHeadlessAuth } from "./provider-connect-dialog/use-provider-headless-auth";
-import { useProviderModelSync } from "./provider-connect-dialog/use-provider-model-sync";
 import { useProviderSetupView } from "./provider-connect-dialog/use-provider-setup-view";
 
 export type ProviderConnectDialogProps = {
@@ -49,8 +48,11 @@ export type ProviderConnectDialogProps = {
   onProviderConnect: (request: ProviderConnectRequest) => Promise<ProviderConnectResponse>;
   onProviderModelsRefresh: (
     request: ProviderModelsRefreshRequest,
+    options?: { reportError?: boolean },
   ) => Promise<ProviderModelsRefreshResponse>;
-  onProviderModelsAdd: (request: ProviderModelsAddRequest) => Promise<ProviderModelsAddResponse>;
+  onProviderManualModelsAdd: (
+    request: ProviderManualModelsAddRequest,
+  ) => Promise<ProviderManualModelsAddResponse>;
   onProviderAuthBegin: (request: ProviderAuthBeginRequest) => Promise<ProviderAuthBeginResponse>;
   onProviderAuthPoll: (request: ProviderAuthPollRequest) => Promise<ProviderAuthPollResponse>;
   onProviderAuthCancel: (request: ProviderAuthCancelRequest) => Promise<{ ok: true }>;
@@ -64,8 +66,8 @@ export type ProviderConnectDialogProps = {
  * - `setupView` → opens extension iframe view via `ExtensionViewHost` (Desktop & Web Host)
  * - `authorization` (`provider-instance`) without required pre-fields → launches headless auth immediately
  * - `connectForm` → renders all 7 declarative field kinds with `visibleWhen`
- * - After connect / auth → automatically syncs and adds all catalog models, or opens manual entry
- *   when the provider requires manual model configuration
+ * - After connect / auth → closes immediately for catalog-only providers (catalog is primed in Daemon),
+ *   or opens manual entry when the provider requires manual models or hybrid catalog discovery is empty
  */
 export function ProviderConnectDialog({
   contribution,
@@ -78,7 +80,7 @@ export function ProviderConnectDialog({
   busy = false,
   onProviderConnect,
   onProviderModelsRefresh,
-  onProviderModelsAdd,
+  onProviderManualModelsAdd,
   onProviderAuthBegin,
   onProviderAuthPoll,
   onProviderAuthCancel,
@@ -130,28 +132,99 @@ export function ProviderConnectDialog({
     [onOpenExternalUrl],
   );
 
-  const {
-    connectedInstanceId,
-    syncingModels,
-    setSyncingModels,
-    connectedInSessionRef,
-    invalidateDialogRun,
-    beginDialogRun,
-    syncModelsAfterConnect,
-    retryConnectedModels,
-  } = useProviderModelSync({
-    existingInstanceId,
-    hasCatalogModels: contribution.models.catalog,
-    hasManualModels: contribution.models.manual,
-    open,
-    setPhase,
-    setErrorState,
-    setRawError,
-    onOpenChange,
-    onProviderModelsRefresh,
-    onProviderModelsAdd,
-    onConnected,
-  });
+  const [connectedInstanceId, setConnectedInstanceId] = useState<string | null>(
+    existingInstanceId ?? null,
+  );
+  const [checkingModels, setCheckingModels] = useState(false);
+  const connectedInSessionRef = useRef<string | null>(null);
+  const dialogRunRef = useRef(0);
+
+  const invalidateDialogRun = useCallback(() => {
+    dialogRunRef.current += 1;
+  }, []);
+
+  const beginDialogRun = useCallback(() => {
+    const runId = ++dialogRunRef.current;
+    return () => dialogRunRef.current !== runId;
+  }, []);
+
+  useEffect(() => {
+    if (!open) {
+      dialogRunRef.current += 1;
+    }
+  }, [open]);
+
+  useEffect(
+    () => () => {
+      dialogRunRef.current += 1;
+    },
+    [],
+  );
+
+  const hasCatalogModels = contribution.models.catalog;
+  const hasManualModels = contribution.models.manual;
+
+  const completeAfterConnect = useCallback(
+    async (
+      instanceId: string,
+      isCancelled: () => boolean,
+      options?: { hadManualModels?: boolean },
+    ) => {
+      setConnectedInstanceId(instanceId);
+      setErrorState(null);
+
+      if (options?.hadManualModels) {
+        onConnected?.(instanceId);
+        onOpenChange(false);
+        return;
+      }
+
+      if (!hasCatalogModels) {
+        if (hasManualModels) {
+          setPhase("models");
+        } else {
+          onConnected?.(instanceId);
+          onOpenChange(false);
+        }
+        return;
+      }
+
+      if (!hasManualModels) {
+        onConnected?.(instanceId);
+        onOpenChange(false);
+        return;
+      }
+
+      // Hybrid (catalog + manual): check whether catalog discovery yielded any models;
+      // if empty or unavailable, switch to manual model entry so the user can add one.
+      setCheckingModels(true);
+      try {
+        const refreshed = await onProviderModelsRefresh(
+          { instanceId, force: false },
+          { reportError: false },
+        );
+        if (isCancelled()) {
+          return;
+        }
+        if (refreshed.models.length === 0) {
+          setPhase("models");
+          return;
+        }
+        onConnected?.(instanceId);
+        onOpenChange(false);
+      } catch {
+        if (isCancelled()) {
+          return;
+        }
+        setPhase("models");
+      } finally {
+        if (!isCancelled()) {
+          setCheckingModels(false);
+        }
+      }
+    },
+    [hasCatalogModels, hasManualModels, onConnected, onOpenChange, onProviderModelsRefresh],
+  );
 
   const {
     formValues,
@@ -166,6 +239,7 @@ export function ProviderConnectDialog({
     fields: contribution.connectForm.fields,
     initialValues,
     hasAuthorization: Boolean(contribution.authorization),
+    hasCatalogModels,
     existingInstanceId,
     existingLabel,
     connectedInSessionRef,
@@ -173,9 +247,8 @@ export function ProviderConnectDialog({
     setSubmitting,
     setErrorState,
     setRawError,
-    syncModelsAfterConnect,
+    completeAfterConnect,
     onProviderConnect,
-    onConnected,
   });
 
   const getInitialAuthConfig = useCallback(
@@ -186,6 +259,7 @@ export function ProviderConnectDialog({
   const { authStep, authRunning, startHeadlessAuth, cancelRunningAuth } = useProviderHeadlessAuth({
     extensionId: contribution.extensionId,
     providerId: contribution.providerId,
+    hasCatalogModels,
     existingInstanceId,
     existingLabel,
     open,
@@ -193,17 +267,16 @@ export function ProviderConnectDialog({
     autoStartAuth,
     setPhase,
     setErrorState,
-    setSyncingModels,
+    setCheckingModels,
     connectedInSessionRef,
     onInvalidateDialogRun: invalidateDialogRun,
     getInitialAuthConfig,
     openExternal,
-    syncModelsAfterConnect,
+    completeAfterConnect,
     onProviderAuthBegin,
     onProviderAuthPoll,
     onProviderAuthCancel,
     onProviderConnect,
-    onConnected,
   });
 
   const { retrySetupView } = useProviderSetupView({
@@ -211,6 +284,8 @@ export function ProviderConnectDialog({
     providerId: contribution.providerId,
     displayName: contribution.displayName,
     setupView: contribution.setupView,
+    hasCatalogModels,
+    hasManualModels,
     existingInstanceId,
     existingConfig,
     initialPhaseProp,
@@ -222,34 +297,27 @@ export function ProviderConnectDialog({
     setRawError,
     onOpenChange,
     onProviderConnect,
-    onConnected,
-    syncModelsAfterConnect,
-    onRetryConnectedModels: retryConnectedModels,
+    completeAfterConnect,
   });
 
   const handleRetryAuth = () => {
-    const existingConnectedId = connectedInSessionRef.current;
-    if (existingConnectedId) {
-      retryConnectedModels(existingConnectedId);
-      return;
-    }
     const { config } = buildPayloadFromForm();
     void startHeadlessAuth(config);
   };
 
-  const isBusy = busy || submitting || syncingModels;
+  const isBusy = busy || submitting || checkingModels;
   const dialogTitle = t("settings.connectNamedProviderTitle", {
     provider: contribution.displayName,
   });
 
   // While the extension's custom setupView dialog is open in ExtensionViewHost, avoid stacking an
-  // empty modal underneath it. Once setupView returns and connect/sync is running or fails, show
+  // empty modal underneath it. Once setupView returns and connect is running or fails, show
   // this dialog for progress and error recovery.
   if (
     phase === "setup-view" &&
     contribution.setupView &&
     !submitting &&
-    !syncingModels &&
+    !checkingModels &&
     !errorMessage
   ) {
     return null;
@@ -273,7 +341,7 @@ export function ProviderConnectDialog({
         {phase === "setup-view" ? (
           <SetupViewSection
             submitting={submitting}
-            syncingModels={syncingModels}
+            syncingModels={checkingModels}
             errorMessage={errorMessage}
             onCancel={() => onOpenChange(false)}
             onRetry={retrySetupView}
@@ -301,7 +369,7 @@ export function ProviderConnectDialog({
           <ProviderAuthSection
             authStep={authStep}
             authRunning={authRunning}
-            syncingModels={syncingModels}
+            syncingModels={checkingModels}
             errorMessage={errorMessage}
             onOpenExternal={openExternal}
             onCancel={() => {
@@ -320,7 +388,7 @@ export function ProviderConnectDialog({
             setErrorState={setErrorState}
             setRawError={setRawError}
             setSubmitting={setSubmitting}
-            onProviderModelsAdd={onProviderModelsAdd}
+            onProviderManualModelsAdd={onProviderManualModelsAdd}
             onConnected={onConnected}
             onClose={() => onOpenChange(false)}
           />

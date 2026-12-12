@@ -161,7 +161,7 @@ export async function resolveProviderSessionBinding(
     cachedSubagentSelectors = listResolvedSubagentModelSelectors(inspected);
   };
 
-  const inspectedInstances = await providerRuntime.registry.inspectInstances(extConfig, "en-US");
+  let inspectedInstances = await providerRuntime.registry.inspectInstances(extConfig, "en-US");
   cachedSubagentSelectors = listResolvedSubagentModelSelectors(inspectedInstances);
 
   const targetRef = configReadError ? undefined : (input.modelRef ?? extConfig.activeModel);
@@ -170,7 +170,20 @@ export async function resolveProviderSessionBinding(
   } else if (!targetRef || isEmptyModelRef(targetRef)) {
     unconfiguredReason = "No active model configured.";
   } else {
-    const inspected = inspectedInstances.find((inst) => inst.id === targetRef.providerId);
+    let inspected = inspectedInstances.find((inst) => inst.id === targetRef.providerId);
+    if (
+      inspected &&
+      inspected.enabled &&
+      inspected.status === "ready" &&
+      inspected.credentialsConfigured &&
+      (inspected.catalog?.state === "unloaded" || inspected.catalog?.state === "loading") &&
+      !inspected.models.some((m) => m.name === targetRef.name)
+    ) {
+      await providerRuntime.registry.refreshCatalog(extConfig, inspected.id);
+      inspectedInstances = await providerRuntime.registry.inspectInstances(extConfig, "en-US");
+      cachedSubagentSelectors = listResolvedSubagentModelSelectors(inspectedInstances);
+      inspected = inspectedInstances.find((inst) => inst.id === targetRef.providerId);
+    }
     if (!inspected) {
       unconfiguredError = new ProviderInstanceUnavailableError(
         targetRef.providerId,
@@ -193,19 +206,14 @@ export async function resolveProviderSessionBinding(
         unconfiguredReason = unconfiguredError.message;
       } else {
         const defaultDisplayName = inspected.contribution?.defaultDisplayName ?? inspected.id;
+        const prefs = inspectedModel.preferences;
         const selection: ModelKnobSelection = {
-          ...(inspectedModel.selection.effort !== undefined
-            ? { effort: inspectedModel.selection.effort }
+          ...(prefs?.effort !== undefined ? { effort: prefs.effort } : {}),
+          ...(prefs?.thinkingEnabled !== undefined
+            ? { thinkingEnabled: prefs.thinkingEnabled }
             : {}),
-          ...(inspectedModel.selection.thinkingEnabled !== undefined
-            ? { thinkingEnabled: inspectedModel.selection.thinkingEnabled }
-            : {}),
-          ...(inspectedModel.selection.serviceTier !== undefined
-            ? { serviceTier: inspectedModel.selection.serviceTier }
-            : {}),
-          ...(inspectedModel.selection.mode !== undefined
-            ? { mode: inspectedModel.selection.mode }
-            : {}),
+          ...(prefs?.serviceTier !== undefined ? { serviceTier: prefs.serviceTier } : {}),
+          ...(prefs?.mode !== undefined ? { mode: prefs.mode } : {}),
           ...(input.effort !== undefined ? { effort: input.effort } : {}),
         };
         extensionBinding = {

@@ -181,17 +181,18 @@ function inspectedModelToPickerProfile(
     ...(model.profile?.displayName ? { displayName: model.profile.displayName } : {}),
     ...(resolved !== undefined ? { profile: resolved } : {}),
     profileSource: model.profileSource,
-    ...(model.delisted ? { delisted: true } : {}),
+    inCatalog: model.inCatalog,
+    isManual: model.isManual,
     ...(model.knobsError ? { knobsError: model.knobsError } : {}),
     ...(model.knobsErrorField ? { knobsErrorField: model.knobsErrorField } : {}),
-    ...(model.selection.effort !== undefined ? { effort: model.selection.effort } : {}),
-    ...(model.selection.thinkingEnabled !== undefined
-      ? { thinkingEnabled: model.selection.thinkingEnabled }
+    ...(model.preferences?.effort !== undefined ? { effort: model.preferences.effort } : {}),
+    ...(model.preferences?.thinkingEnabled !== undefined
+      ? { thinkingEnabled: model.preferences.thinkingEnabled }
       : {}),
-    ...(model.selection.serviceTier !== undefined
-      ? { serviceTier: model.selection.serviceTier }
+    ...(model.preferences?.serviceTier !== undefined
+      ? { serviceTier: model.preferences.serviceTier }
       : {}),
-    ...(model.selection.mode !== undefined ? { mode: model.selection.mode } : {}),
+    ...(model.preferences?.mode !== undefined ? { mode: model.preferences.mode } : {}),
     ...(resolved?.capabilities ? { capabilities: resolved.capabilities } : {}),
     ...(resolved?.contextLength !== undefined ? { contextLength: resolved.contextLength } : {}),
     ...(resolved?.outputLimit !== undefined ? { outputLimit: resolved.outputLimit } : {}),

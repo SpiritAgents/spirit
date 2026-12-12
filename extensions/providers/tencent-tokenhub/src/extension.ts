@@ -7,6 +7,7 @@ import type {
 import {
   asRecord,
   fetchProviderJson,
+  readCatalogArrayField,
   readNonEmptyString,
   requireCredential,
 } from "@spiritagent/provider/helpers";
@@ -20,10 +21,7 @@ export const TENCENT_TOKENHUB_PROVIDER_ID = "tencent-tokenhub";
 const SKIPPED_STATUSES = new Set(["pre-offline"]);
 
 export function parseTencentTokenHubCatalogPayload(payload: unknown): ModelProfile[] {
-  const data = asRecord(payload)?.data;
-  if (!Array.isArray(data)) {
-    return [];
-  }
+  const data = readCatalogArrayField(payload, "data", "Tencent TokenHub catalog response");
 
   const byId = new Map<string, ModelProfile>();
   for (const item of data) {

@@ -6,7 +6,11 @@ import path from "node:path";
 import { BedrockClient } from "@aws-sdk/client-bedrock";
 import { afterEach, describe, it, vi } from "vitest";
 
-import type { ProviderInstanceContext, ProviderStreamEvent } from "@spiritagent/provider";
+import {
+  ProviderContractError,
+  type ProviderInstanceContext,
+  type ProviderStreamEvent,
+} from "@spiritagent/provider";
 
 import {
   applyBedrockPromptCacheMarkers,
@@ -743,5 +747,46 @@ describe("amazon-bedrock provider extension", () => {
     assert.equal(errorEvent.error.kind, "context-overflow");
     assert.equal(errorEvent.error.retryable, false);
     assert.match(errorEvent.error.message, /Input is too long for requested model/u);
+  });
+
+  it("returns [] for valid empty Bedrock catalog responses and throws ProviderContractError on malformed responses", async () => {
+    const instance = await activate().providers[AMAZON_BEDROCK_PROVIDER_ID].createInstance(
+      createTestContext(
+        { authMode: "iam", awsRegion: "us-east-1" },
+        {
+          accessKeyId: "AKIAIOSFODNN7EXAMPLE",
+          secretAccessKey: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+        },
+      ),
+    );
+
+    const spy = vi.spyOn(BedrockClient.prototype, "send");
+
+    spy.mockResolvedValueOnce({ modelSummaries: [] } as never);
+    assert.deepEqual(await instance.catalog!.list(new AbortController().signal), []);
+
+    spy.mockResolvedValueOnce({} as never);
+    assert.deepEqual(await instance.catalog!.list(new AbortController().signal), []);
+
+    spy.mockResolvedValueOnce({ $metadata: {} } as never);
+    assert.deepEqual(await instance.catalog!.list(new AbortController().signal), []);
+
+    for (const malformed of [
+      null,
+      "bad",
+      [],
+      { error: "bad" },
+      { $metadata: {}, error: "bad" },
+      { data: [] },
+      { modelSummaries: "invalid" },
+      { modelSummaries: null },
+    ]) {
+      spy.mockResolvedValueOnce(malformed as never);
+      await assert.rejects(
+        () => instance.catalog!.list(new AbortController().signal),
+        (err: unknown) =>
+          err instanceof ProviderContractError && err.kind === "server" && err.retryable === true,
+      );
+    }
   });
 });

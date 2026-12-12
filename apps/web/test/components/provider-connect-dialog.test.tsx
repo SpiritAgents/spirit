@@ -93,8 +93,8 @@ function renderDialog(
       ],
       refreshedAtUnixMs: 1000,
     }),
-    onProviderModelsAdd: vi.fn().mockResolvedValue({
-      added: [{ providerId: "test-provider", name: "model-alpha" }],
+    onProviderManualModelsAdd: vi.fn().mockResolvedValue({
+      added: ["model-alpha"],
     }),
     onProviderAuthBegin: vi.fn(),
     onProviderAuthPoll: vi.fn(),
@@ -222,18 +222,15 @@ test("renders minimalist connect form for all 7 declarative field kinds and visi
     credentials: {
       token: "secret-123",
     },
-    primeCatalog: false,
-  });
-
-  // Automatically refreshes and adds all catalog models, then closes without a model picker popup
-  await waitFor(() => expect(props.onProviderModelsRefresh).toHaveBeenCalledTimes(1));
-  await waitFor(() => expect(props.onProviderModelsAdd).toHaveBeenCalledTimes(1));
-  expect(props.onProviderModelsAdd).toHaveBeenCalledWith({
-    instanceId: "test-provider",
-    models: [{ name: "model-alpha" }, { name: "model-beta" }],
+    primeCatalog: true,
     setActiveModel: true,
   });
-  expect(props.onOpenChange).toHaveBeenCalledWith(false);
+
+  // Catalog-only provider closes immediately after connect without a model import step.
+  await waitFor(() => expect(props.onOpenChange).toHaveBeenCalledWith(false));
+  expect(props.onConnected).toHaveBeenCalledWith("test-provider");
+  expect(props.onProviderModelsRefresh).not.toHaveBeenCalled();
+  expect(props.onProviderManualModelsAdd).not.toHaveBeenCalled();
   expect(screen.queryByText("Model Alpha")).toBeNull();
 });
 
@@ -319,16 +316,13 @@ test("auto-launches headless provider-instance auth and handles open-url, device
     instanceId: "oauth-inst",
     config: { accountId: "acct-42" },
     skipTestConnection: true,
-    primeCatalog: false,
-  });
-  await waitFor(() => expect(props.onProviderModelsRefresh).toHaveBeenCalledTimes(1));
-  await waitFor(() => expect(props.onProviderModelsAdd).toHaveBeenCalledTimes(1));
-  expect(props.onProviderModelsAdd).toHaveBeenCalledWith({
-    instanceId: "test-provider",
-    models: [{ name: "model-alpha" }, { name: "model-beta" }],
+    primeCatalog: true,
     setActiveModel: true,
   });
-  expect(props.onOpenChange).toHaveBeenCalledWith(false);
+  await waitFor(() => expect(props.onOpenChange).toHaveBeenCalledWith(false));
+  expect(props.onConnected).toHaveBeenCalledWith("test-provider");
+  expect(props.onProviderModelsRefresh).not.toHaveBeenCalled();
+  expect(props.onProviderManualModelsAdd).not.toHaveBeenCalled();
   expect(screen.queryByText("Model Alpha")).toBeNull();
 });
 
@@ -396,16 +390,13 @@ test("setupView opens extension view host and persists returned config and crede
     label: "Custom Account",
     config: { region: "us-east-1" },
     credentials: { accessKey: "AKIA-DEMO" },
-    primeCatalog: false,
-  });
-  await waitFor(() => expect(props.onProviderModelsRefresh).toHaveBeenCalledTimes(1));
-  await waitFor(() => expect(props.onProviderModelsAdd).toHaveBeenCalledTimes(1));
-  expect(props.onProviderModelsAdd).toHaveBeenCalledWith({
-    instanceId: "test-provider",
-    models: [{ name: "model-alpha" }, { name: "model-beta" }],
+    primeCatalog: true,
     setActiveModel: true,
   });
-  expect(props.onOpenChange).toHaveBeenCalledWith(false);
+  await waitFor(() => expect(props.onOpenChange).toHaveBeenCalledWith(false));
+  expect(props.onConnected).toHaveBeenCalledWith("test-provider");
+  expect(props.onProviderModelsRefresh).not.toHaveBeenCalled();
+  expect(props.onProviderManualModelsAdd).not.toHaveBeenCalled();
 });
 
 test("manual-only provider supports entering a model with optional context length", async () => {
@@ -442,8 +433,8 @@ test("manual-only provider supports entering a model with optional context lengt
   fireEvent.change(screen.getByLabelText("Context length"), { target: { value: "32768" } });
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
-  await waitFor(() => expect(props.onProviderModelsAdd).toHaveBeenCalledTimes(1));
-  expect(props.onProviderModelsAdd).toHaveBeenCalledWith({
+  await waitFor(() => expect(props.onProviderManualModelsAdd).toHaveBeenCalledTimes(1));
+  expect(props.onProviderManualModelsAdd).toHaveBeenCalledWith({
     instanceId: "test-provider",
     models: [
       {
@@ -475,7 +466,8 @@ test("preserves existingLabel when reconnecting", async () => {
     instanceId: "test-provider-work",
     label: "Work Account",
     credentials: { apiKey: "sk-new-key" },
-    primeCatalog: false,
+    primeCatalog: true,
+    setActiveModel: true,
   });
 });
 
@@ -507,7 +499,7 @@ test("autoStartAuth completes cleanly under React StrictMode double-mount withou
       models: [{ name: "strict-model", displayName: "Strict Model" }],
       refreshedAtUnixMs: 1000,
     }),
-    onProviderModelsAdd: vi.fn().mockResolvedValue({ added: [] }),
+    onProviderManualModelsAdd: vi.fn().mockResolvedValue({ added: [] }),
     onProviderAuthBegin,
     onProviderAuthPoll: vi.fn(),
     onProviderAuthCancel: vi.fn().mockResolvedValue({ ok: true }),
@@ -522,13 +514,9 @@ test("autoStartAuth completes cleanly under React StrictMode double-mount withou
   );
 
   await waitFor(() => expect(props.onProviderConnect).toHaveBeenCalledTimes(1));
-  await waitFor(() => expect(props.onProviderModelsAdd).toHaveBeenCalledTimes(1));
-  expect(props.onProviderModelsAdd).toHaveBeenCalledWith({
-    instanceId: "oauth-strict",
-    models: [{ name: "strict-model" }],
-    setActiveModel: true,
-  });
-  expect(props.onOpenChange).toHaveBeenCalledWith(false);
+  await waitFor(() => expect(props.onOpenChange).toHaveBeenCalledWith(false));
+  expect(props.onConnected).toHaveBeenCalledWith("oauth-strict");
+  expect(props.onProviderManualModelsAdd).not.toHaveBeenCalled();
   expect(props.onProviderAuthCancel).toHaveBeenCalledWith({ sessionId: "auth-strict-1" });
 });
 
@@ -566,7 +554,7 @@ test("setupView completes cleanly under React StrictMode and renders progress/er
       models: [{ name: "setup-model", displayName: "Setup Model" }],
       refreshedAtUnixMs: 1000,
     }),
-    onProviderModelsAdd: vi.fn().mockResolvedValue({ added: [] }),
+    onProviderManualModelsAdd: vi.fn().mockResolvedValue({ added: [] }),
     onProviderAuthBegin: vi.fn(),
     onProviderAuthPoll: vi.fn(),
     onProviderAuthCancel: vi.fn().mockResolvedValue({ ok: true }),
@@ -589,64 +577,41 @@ test("setupView completes cleanly under React StrictMode and renders progress/er
   await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Connection refused"));
   expect(screen.queryByRole("button", { name: "Connect Provider" })).toBeNull();
 
-  // Clicking Try Again re-launches setupView and succeeds, auto-adding catalog models and closing.
+  // Clicking Try Again re-launches setupView and succeeds, closing immediately for catalog-only.
   fireEvent.click(screen.getByRole("button", { name: "Try Again" }));
   await waitFor(() => expect(onProviderConnect).toHaveBeenCalledTimes(2));
-  await waitFor(() => expect(props.onProviderModelsAdd).toHaveBeenCalledTimes(1));
-  expect(props.onProviderModelsAdd).toHaveBeenCalledWith({
-    instanceId: "setup-strict",
-    models: [{ name: "setup-model" }],
-    setActiveModel: true,
-  });
-  expect(props.onOpenChange).toHaveBeenCalledWith(false);
+  await waitFor(() => expect(props.onOpenChange).toHaveBeenCalledWith(false));
+  expect(props.onConnected).toHaveBeenCalledWith("setup-strict");
+  expect(props.onProviderManualModelsAdd).not.toHaveBeenCalled();
 });
 
-test("catalog fetch failure after OAuth retries model sync without restarting auth", async () => {
-  const onProviderAuthBegin = vi.fn().mockResolvedValue({
-    sessionId: "auth-retry-sync",
-    instanceId: "oauth-inst",
-    status: "completed",
-    step: { type: "completed" },
-  });
-  const onProviderModelsRefresh = vi
-    .fn()
-    .mockRejectedValueOnce(new Error("Upstream 503"))
-    .mockResolvedValueOnce({
-      models: [{ name: "recovered-model", displayName: "Recovered Model" }],
-      refreshedAtUnixMs: 2000,
-    });
-
+test("hybrid catalog+manual provider closes immediately when catalog discovery yields models", async () => {
   const contribution = makeContribution({
-    providerId: "oauth-provider",
-    displayName: "OAuth Cloud",
-    connectForm: { fields: [] },
-    authorization: "oauth",
-    models: { catalog: true, manual: false },
+    displayName: "Hybrid Cloud",
+    models: { catalog: true, manual: true },
   });
-  const props = renderDialog(contribution, {
-    onProviderAuthBegin,
-    onProviderConnect: vi.fn().mockResolvedValue({ instance: { id: "oauth-inst" } }),
-    onProviderModelsRefresh,
-  });
+  const props = renderDialog(contribution);
 
-  await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Upstream 503"));
-  const retryButton = screen.getByRole("button", { name: "Try Again" });
-  fireEvent.click(retryButton);
+  fireEvent.change(screen.getByLabelText("API Key"), { target: { value: "sk-key" } });
+  fireEvent.click(screen.getByRole("button", { name: "Connect Provider" }));
 
-  await waitFor(() => expect(props.onProviderModelsAdd).toHaveBeenCalledTimes(1));
-  expect(onProviderAuthBegin).toHaveBeenCalledTimes(1);
-  expect(props.onProviderModelsAdd).toHaveBeenCalledWith({
-    instanceId: "oauth-inst",
-    models: [{ name: "recovered-model" }],
-    setActiveModel: true,
-  });
-  expect(props.onOpenChange).toHaveBeenCalledWith(false);
+  await waitFor(() => expect(props.onProviderConnect).toHaveBeenCalledTimes(1));
+  await waitFor(() =>
+    expect(props.onProviderModelsRefresh).toHaveBeenCalledWith(
+      { instanceId: "test-provider", force: false },
+      { reportError: false },
+    ),
+  );
+  await waitFor(() => expect(props.onOpenChange).toHaveBeenCalledWith(false));
+  expect(props.onConnected).toHaveBeenCalledWith("test-provider");
+  expect(props.onProviderManualModelsAdd).not.toHaveBeenCalled();
 });
 
-test("hybrid catalog+manual provider falls back directly to manual model entry when catalog refresh fails", async () => {
-  const onProviderModelsRefresh = vi
-    .fn()
-    .mockRejectedValueOnce(new Error("Bearer mode cannot list models."));
+test("hybrid catalog+manual provider falls back directly to manual model entry when catalog discovery returns 0 models or fails", async () => {
+  const onProviderModelsRefresh = vi.fn().mockResolvedValueOnce({
+    instanceId: "test-provider",
+    models: [],
+  });
 
   const contribution = makeContribution({
     displayName: "Hybrid Cloud",
@@ -658,23 +623,45 @@ test("hybrid catalog+manual provider falls back directly to manual model entry w
   fireEvent.click(screen.getByRole("button", { name: "Connect Provider" }));
 
   await waitFor(() => expect(screen.getByLabelText("Model Name")).toBeTruthy());
+  expect(onProviderModelsRefresh).toHaveBeenCalledWith(
+    { instanceId: "test-provider", force: false },
+    { reportError: false },
+  );
   expect(screen.queryByRole("alert")).toBeNull();
-  expect(props.onProviderModelsAdd).not.toHaveBeenCalled();
+  expect(props.onProviderManualModelsAdd).not.toHaveBeenCalled();
 });
 
-test("catalog fetch failure after connectForm submit keeps the form open and reuses instanceId on retry", async () => {
-  const onProviderModelsRefresh = vi
+test("hybrid catalog+manual provider falls back cleanly to manual entry without error when catalog discovery rejects", async () => {
+  const onProviderModelsRefresh = vi.fn().mockRejectedValueOnce(new Error("Discovery unavailable"));
+
+  const contribution = makeContribution({
+    displayName: "Hybrid Cloud",
+    models: { catalog: true, manual: true },
+  });
+  const props = renderDialog(contribution, { onProviderModelsRefresh });
+
+  fireEvent.change(screen.getByLabelText("API Key"), { target: { value: "sk-key" } });
+  fireEvent.click(screen.getByRole("button", { name: "Connect Provider" }));
+
+  await waitFor(() => expect(screen.getByLabelText("Model Name")).toBeTruthy());
+  expect(onProviderModelsRefresh).toHaveBeenCalledWith(
+    { instanceId: "test-provider", force: false },
+    { reportError: false },
+  );
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(props.onProviderManualModelsAdd).not.toHaveBeenCalled();
+});
+
+test("connect failure after connectForm submit keeps the form open and allows retry", async () => {
+  const onProviderConnect = vi
     .fn()
     .mockRejectedValueOnce(new Error("Upstream 503"))
-    .mockResolvedValueOnce({
-      models: [{ name: "recovered-model", displayName: "Recovered Model" }],
-      refreshedAtUnixMs: 2000,
-    });
+    .mockResolvedValueOnce({ instance: { id: "test-provider" } });
 
   const contribution = makeContribution({
     models: { catalog: true, manual: false },
   });
-  const props = renderDialog(contribution, { onProviderModelsRefresh });
+  const props = renderDialog(contribution, { onProviderConnect });
 
   fireEvent.change(screen.getByLabelText("API Key"), { target: { value: "sk-key" } });
   fireEvent.click(screen.getByRole("button", { name: "Connect Provider" }));
@@ -682,17 +669,10 @@ test("catalog fetch failure after connectForm submit keeps the form open and reu
   await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Upstream 503"));
   fireEvent.click(screen.getByRole("button", { name: "Connect Provider" }));
 
-  await waitFor(() => expect(props.onProviderModelsAdd).toHaveBeenCalledTimes(1));
-  expect(props.onProviderConnect).toHaveBeenNthCalledWith(
-    2,
-    expect.objectContaining({ instanceId: "test-provider" }),
-  );
-  expect(props.onProviderModelsAdd).toHaveBeenCalledWith({
-    instanceId: "test-provider",
-    models: [{ name: "recovered-model" }],
-    setActiveModel: true,
-  });
-  expect(props.onOpenChange).toHaveBeenCalledWith(false);
+  await waitFor(() => expect(onProviderConnect).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(props.onOpenChange).toHaveBeenCalledWith(false));
+  expect(props.onConnected).toHaveBeenCalledWith("test-provider");
+  expect(props.onProviderManualModelsAdd).not.toHaveBeenCalled();
 });
 
 test("manual model form validates Context length with a positive-integer error", async () => {
@@ -711,7 +691,7 @@ test("manual model form validates Context length with a positive-integer error",
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
   expect(screen.getByRole("alert").textContent).toBe("Context length must be a positive integer.");
-  expect(props.onProviderModelsAdd).not.toHaveBeenCalled();
+  expect(props.onProviderManualModelsAdd).not.toHaveBeenCalled();
 });
 
 test("open-url without custom message renders localized waiting copy in non-English locales", async () => {
@@ -808,7 +788,7 @@ test("localizes neutral authorization error codes and falls back to raw message 
         onOpenChange={vi.fn()}
         onProviderConnect={vi.fn()}
         onProviderModelsRefresh={vi.fn()}
-        onProviderModelsAdd={vi.fn()}
+        onProviderManualModelsAdd={vi.fn()}
         onProviderAuthBegin={onProviderAuthBegin}
         onProviderAuthPoll={vi.fn()}
         onProviderAuthCancel={vi.fn().mockResolvedValue({ ok: true })}
@@ -906,5 +886,6 @@ test("reconnect dialog pre-fills managed fields, allows clearing optional fields
       baseUrl: "https://proxy.example/v2",
     },
     primeCatalog: false,
+    setActiveModel: true,
   });
 });

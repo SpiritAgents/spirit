@@ -1,56 +1,62 @@
 use super::*;
 use crate::host_protocol::{
     ProviderAuthBeginRequest, ProviderAuthorizationStep, ProviderConnectRequest,
-    ProviderModelIntent, ProviderModelsAddRequest, ResolvedModelProfile, SetActiveModelOption,
+    ProviderManualModelEntry, ProviderManualModelsAddRequest, SetActiveModelOption,
 };
 use crate::view::BottomFormView;
 use std::path::Path;
 use std::sync::mpsc;
 
-pub(crate) fn pick_bulk_active_model_name(
-    catalog_models: &[ResolvedModelProfile],
-) -> Option<String> {
-    catalog_models
-        .iter()
-        .find(|model| model.capabilities.iter().any(|cap| cap == "languageModel"))
-        .or_else(|| catalog_models.first())
-        .map(|model| model.name.clone())
-}
-
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, Eq)]
 pub(crate) enum CatalogConnectOutcome {
-    BulkAdd(Vec<ResolvedModelProfile>),
+    Connected(usize),
     PromptManual,
     Empty,
     Error(String),
 }
 
 pub(crate) fn classify_catalog_connect_result(
-    result: Result<Vec<ResolvedModelProfile>, String>,
+    result: Result<usize, String>,
     supports_manual: bool,
 ) -> CatalogConnectOutcome {
     match result {
-        Ok(models) if !models.is_empty() => CatalogConnectOutcome::BulkAdd(models),
+        Ok(count) if count > 0 => CatalogConnectOutcome::Connected(count),
         Ok(_) | Err(_) if supports_manual => CatalogConnectOutcome::PromptManual,
         Ok(_) => CatalogConnectOutcome::Empty,
         Err(err) => CatalogConnectOutcome::Error(err),
     }
 }
 
-pub(crate) fn build_manual_model_intent(
+pub(crate) fn pick_default_catalog_model_name(
+    models: &[crate::host_protocol::ProviderInspectedModel],
+) -> Option<&str> {
+    models
+        .iter()
+        .find(|model| {
+            model.profile.as_ref().is_some_and(|profile| {
+                profile
+                    .capabilities
+                    .iter()
+                    .any(|cap| cap == "languageModel")
+            })
+        })
+        .or_else(|| models.first())
+        .map(|model| model.name.as_str())
+}
+
+pub(crate) fn build_manual_model_entry(
     name: &str,
     context_length: Option<u64>,
-) -> ProviderModelIntent {
+) -> ProviderManualModelEntry {
     let profile = context_length.map(|ctx| {
         serde_json::json!({
             "capabilities": ["languageModel"],
             "contextLength": ctx,
         })
     });
-    ProviderModelIntent {
+    ProviderManualModelEntry {
         name: name.to_string(),
         profile,
-        ..ProviderModelIntent::default()
     }
 }
 
@@ -927,7 +933,7 @@ impl TuiShell {
         let manual_models = parsed
             .model_name
             .as_deref()
-            .map(|name| vec![build_manual_model_intent(name, parsed.context_length)]);
+            .map(|name| vec![build_manual_model_entry(name, parsed.context_length)]);
 
         let connect_req = ProviderConnectRequest {
             extension_id: parsed.extension_id.clone(),
@@ -935,9 +941,9 @@ impl TuiShell {
             instance_id: auth_instance_id,
             config: Some(parsed.config.clone()),
             credentials: (!parsed.credentials.is_empty()).then(|| parsed.credentials.clone()),
-            models: manual_models,
-            set_active_model: (!parsed.bulk).then_some(SetActiveModelOption::Bool(true)),
-            prime_catalog: Some(false),
+            manual_models,
+            set_active_model: Some(SetActiveModelOption::Bool(true)),
+            prime_catalog: Some(true),
             ..ProviderConnectRequest::default()
         };
 
@@ -949,81 +955,65 @@ impl TuiShell {
             }
         };
 
-        if parsed.bulk {
-            let catalog_result = self
-                .runtime
-                .provider_models_list(&connected.instance.id)
-                .and_then(|listed| {
-                    if !listed.catalog_models.is_empty() {
-                        Ok(listed.catalog_models)
-                    } else {
-                        self.runtime
-                            .provider_models_refresh(&connected.instance.id, true)
-                            .map(|refreshed| refreshed.models)
-                    }
-                })
-                .map_err(|err| err.to_string());
-            let catalog_models =
-                match classify_catalog_connect_result(catalog_result, parsed.supports_manual) {
-                    CatalogConnectOutcome::BulkAdd(models) => models,
-                    CatalogConnectOutcome::PromptManual => {
-                        self.sync_runtime_config_from_daemon();
-                        self.forms.active = Some(bottom_form::new_manual_model_add_form(
-                            connected.instance.id,
-                            &parsed.display_name,
-                        ));
-                        return;
-                    }
-                    CatalogConnectOutcome::Empty => {
-                        self.push_agent_message(t!("tui.model_add.list_empty").into_owned());
-                        return;
-                    }
-                    CatalogConnectOutcome::Error(err) => {
-                        self.push_agent_message(
-                            t!("tui.model_add.fetch_failed", err = err).into_owned(),
-                        );
-                        return;
-                    }
-                };
-            let intents = catalog_models
-                .iter()
-                .map(|m| ProviderModelIntent {
-                    name: m.name.clone(),
-                    ..ProviderModelIntent::default()
-                })
-                .collect::<Vec<_>>();
-            let active_name = pick_bulk_active_model_name(&catalog_models)
-                .unwrap_or_else(|| intents[0].name.clone());
-            let add_resp = match self.runtime.provider_models_add(&ProviderModelsAddRequest {
-                instance_id: connected.instance.id.clone(),
-                models: intents,
-                set_active_model: Some(SetActiveModelOption::Ref(
-                    crate::model_registry::ModelRef {
-                        provider_id: connected.instance.id.clone(),
-                        name: active_name.clone(),
-                    },
-                )),
-            }) {
-                Ok(resp) => resp,
-                Err(err) => {
-                    self.push_agent_message(
-                        t!("tui.model_add.connect_failed", err = err).into_owned(),
-                    );
-                    return;
-                }
-            };
+        if parsed.supports_catalog {
+            let catalog_models: Result<Vec<crate::host_protocol::ProviderInspectedModel>, String> =
+                self.runtime
+                    .provider_models_list(&connected.instance.id)
+                    .and_then(|listed| {
+                        if !listed.models.is_empty() {
+                            Ok(listed.models)
+                        } else {
+                            self.runtime
+                                .provider_models_refresh(&connected.instance.id, true)
+                                .map(|refreshed| refreshed.models)
+                        }
+                    })
+                    .map_err(|err| err.to_string());
             self.sync_runtime_config_from_daemon();
-            if add_resp.added.is_empty() {
-                self.push_agent_message(t!("tui.model_add.all_duplicates").into_owned());
-            } else {
-                self.push_agent_message(
-                    t!(
-                        "tui.model_add.bulk_saved",
-                        count = add_resp.added.len(),
-                        name = active_name.as_str()
-                    )
-                    .into_owned(),
-                );
+            if let Ok(models) = catalog_models.as_ref()
+                && self.runtime.config().active_model.is_empty()
+                && let Some(default_name) = pick_default_catalog_model_name(models)
+            {
+                let target = crate::model_registry::ModelRef {
+                    provider_id: connected.instance.id.clone(),
+                    name: default_name.to_string(),
+                };
+                if let Err(err) = self.runtime.update_config_in_daemon(|cfg| {
+                    cfg.active_model = target;
+                }) {
+                    logging::log_event(&format!(
+                        "[providers] failed to persist default active_model after connect: {err:#}"
+                    ));
+                } else {
+                    self.apply_runtime_events();
+                }
+            }
+            let catalog_result = catalog_models.map(|models| models.len());
+            match classify_catalog_connect_result(catalog_result, parsed.supports_manual) {
+                CatalogConnectOutcome::Connected(count) => {
+                    self.push_agent_message(
+                        t!(
+                            "tui.model_add.connected",
+                            provider = parsed.display_name,
+                            count = count
+                        )
+                        .into_owned(),
+                    );
+                }
+                CatalogConnectOutcome::PromptManual => {
+                    self.forms.active = Some(bottom_form::new_manual_model_add_form(
+                        connected.instance.id,
+                        &parsed.display_name,
+                    ));
+                }
+                CatalogConnectOutcome::Empty => {
+                    self.push_agent_message(t!("tui.model_add.list_empty").into_owned());
+                }
+                CatalogConnectOutcome::Error(err) => {
+                    self.push_agent_message(
+                        t!("tui.model_add.fetch_failed", err = err).into_owned(),
+                    );
+                }
             }
         } else {
             let name = parsed.model_name.as_deref().unwrap_or("");
@@ -1058,24 +1048,37 @@ impl TuiShell {
     }
 
     fn finish_manual_model_add(&mut self, parsed: bottom_form::ParsedManualModelAdd) {
-        let intent = build_manual_model_intent(&parsed.model_name, parsed.context_length);
-        let add_resp = match self.runtime.provider_models_add(&ProviderModelsAddRequest {
-            instance_id: parsed.instance_id.clone(),
-            models: vec![intent],
-            set_active_model: Some(SetActiveModelOption::Ref(crate::model_registry::ModelRef {
-                provider_id: parsed.instance_id.clone(),
-                name: parsed.model_name.clone(),
-            })),
-        }) {
-            Ok(resp) => resp,
-            Err(err) => {
-                self.push_agent_message(t!("tui.model_add.connect_failed", err = err).into_owned());
-                return;
-            }
-        };
+        let entry = build_manual_model_entry(&parsed.model_name, parsed.context_length);
+        let add_resp =
+            match self
+                .runtime
+                .provider_manual_models_add(&ProviderManualModelsAddRequest {
+                    instance_id: parsed.instance_id.clone(),
+                    models: vec![entry],
+                    set_active_model: Some(SetActiveModelOption::Ref(
+                        crate::model_registry::ModelRef {
+                            provider_id: parsed.instance_id.clone(),
+                            name: parsed.model_name.clone(),
+                        },
+                    )),
+                }) {
+                Ok(resp) => resp,
+                Err(err) => {
+                    self.push_agent_message(
+                        t!("tui.model_add.connect_failed", err = err).into_owned(),
+                    );
+                    return;
+                }
+            };
         self.sync_runtime_config_from_daemon();
         if add_resp.added.is_empty() {
-            self.push_agent_message(t!("tui.model_add.all_duplicates").into_owned());
+            self.push_agent_message(
+                t!(
+                    "cli.model.already_exists",
+                    name = parsed.model_name.as_str()
+                )
+                .into_owned(),
+            );
         } else {
             self.push_agent_message(
                 t!("tui.model_add.saved", name = parsed.model_name.as_str()).into_owned(),
@@ -1255,29 +1258,20 @@ impl TuiShell {
 mod tests {
     use super::*;
 
-    fn sample_profile(name: &str) -> ResolvedModelProfile {
-        serde_json::from_value(serde_json::json!({
-            "name": name,
-            "capabilities": ["languageModel"],
-        }))
-        .expect("valid ResolvedModelProfile fixture")
-    }
-
     #[test]
     fn classify_catalog_connect_result_handles_hybrid_and_catalog_only_providers() {
-        let models = vec![sample_profile("model-a")];
         assert_eq!(
-            classify_catalog_connect_result(Ok(models.clone()), true),
-            CatalogConnectOutcome::BulkAdd(models.clone())
+            classify_catalog_connect_result(Ok(3), true),
+            CatalogConnectOutcome::Connected(3)
         );
         assert_eq!(
-            classify_catalog_connect_result(Ok(models.clone()), false),
-            CatalogConnectOutcome::BulkAdd(models)
+            classify_catalog_connect_result(Ok(3), false),
+            CatalogConnectOutcome::Connected(3)
         );
 
         // Hybrid provider (supports_manual = true) falls back to manual model entry on empty or error.
         assert_eq!(
-            classify_catalog_connect_result(Ok(Vec::new()), true),
+            classify_catalog_connect_result(Ok(0), true),
             CatalogConnectOutcome::PromptManual
         );
         assert_eq!(
@@ -1287,7 +1281,7 @@ mod tests {
 
         // Catalog-only provider (supports_manual = false) reports empty or error directly.
         assert_eq!(
-            classify_catalog_connect_result(Ok(Vec::new()), false),
+            classify_catalog_connect_result(Ok(0), false),
             CatalogConnectOutcome::Empty
         );
         assert_eq!(
@@ -1297,12 +1291,12 @@ mod tests {
     }
 
     #[test]
-    fn build_manual_model_intent_includes_context_length_only_when_specified() {
-        let plain = build_manual_model_intent("custom-model", None);
+    fn build_manual_model_entry_includes_context_length_only_when_specified() {
+        let plain = build_manual_model_entry("custom-model", None);
         assert_eq!(plain.name, "custom-model");
         assert!(plain.profile.is_none());
 
-        let with_ctx = build_manual_model_intent("custom-model", Some(65536));
+        let with_ctx = build_manual_model_entry("custom-model", Some(65536));
         assert_eq!(with_ctx.name, "custom-model");
         assert_eq!(
             with_ctx.profile,

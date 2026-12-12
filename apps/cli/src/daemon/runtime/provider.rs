@@ -137,6 +137,37 @@ impl DaemonRuntime {
         Ok(serde_json::from_value(value)?)
     }
 
+    /// Lists provider instances after warming any enabled, ready, credentialed
+    /// instance whose catalog has not finished loading yet. Per-instance refresh
+    /// failures are ignored so healthy instances remain inspectable.
+    pub fn provider_list_instances_warmed(
+        &mut self,
+        locale: Option<&str>,
+    ) -> Result<crate::host_protocol::ProviderListInstancesResponse> {
+        let listed = self.provider_list_instances(locale)?;
+        let to_refresh: Vec<String> = listed
+            .instances
+            .iter()
+            .filter(|inst| {
+                inst.enabled
+                    && inst.status == "ready"
+                    && inst.credentials_configured
+                    && inst
+                        .catalog
+                        .as_ref()
+                        .is_some_and(|c| matches!(c.state.as_str(), "unloaded" | "loading"))
+            })
+            .map(|inst| inst.id.clone())
+            .collect();
+        if to_refresh.is_empty() {
+            return Ok(listed);
+        }
+        for instance_id in to_refresh {
+            let _ = self.provider_models_refresh(&instance_id, false);
+        }
+        self.provider_list_instances(locale)
+    }
+
     pub fn provider_connect(
         &mut self,
         request: &crate::host_protocol::ProviderConnectRequest,
@@ -186,38 +217,38 @@ impl DaemonRuntime {
         Ok(serde_json::from_value(value)?)
     }
 
-    pub fn provider_models_add(
+    pub fn provider_manual_models_add(
         &mut self,
-        request: &crate::host_protocol::ProviderModelsAddRequest,
-    ) -> Result<crate::host_protocol::ProviderModelsAddResponse> {
+        request: &crate::host_protocol::ProviderManualModelsAddRequest,
+    ) -> Result<crate::host_protocol::ProviderManualModelsAddResponse> {
         let value = self.call_rpc(
             RpcScope::Direct,
-            "provider.models.add",
+            "provider.manualModels.add",
             serde_json::to_value(request)?,
         )?;
         Ok(serde_json::from_value(value)?)
     }
 
-    pub fn provider_models_remove(
+    pub fn provider_manual_models_remove(
         &mut self,
         instance_id: &str,
         model_name: &str,
-    ) -> Result<crate::host_protocol::ProviderModelsRemoveResponse> {
+    ) -> Result<crate::host_protocol::ProviderManualModelsRemoveResponse> {
         let value = self.call_rpc(
             RpcScope::Direct,
-            "provider.models.remove",
+            "provider.manualModels.remove",
             json!({ "instanceId": instance_id, "modelName": model_name }),
         )?;
         Ok(serde_json::from_value(value)?)
     }
 
-    pub fn provider_models_update(
+    pub fn provider_models_update_preferences(
         &mut self,
-        request: &crate::host_protocol::ProviderModelsUpdateRequest,
-    ) -> Result<crate::host_protocol::ProviderModelsUpdateResponse> {
+        request: &crate::host_protocol::ProviderModelsUpdatePreferencesRequest,
+    ) -> Result<crate::host_protocol::ProviderModelsUpdatePreferencesResponse> {
         let value = self.call_rpc(
             RpcScope::Direct,
-            "provider.models.update",
+            "provider.models.updatePreferences",
             serde_json::to_value(request)?,
         )?;
         Ok(serde_json::from_value(value)?)

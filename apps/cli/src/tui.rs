@@ -131,6 +131,9 @@ pub struct TuiShell {
     inline_mode: bool,
     inline_scrollback: inline::InlineScrollback,
     pending_tui_mode: Option<TuiMode>,
+    /// True when a `provider.changed` event arrived while a turn was busy;
+    /// synced once idle so `session.replaceConfig` never aborts an active turn.
+    pending_provider_config_sync: bool,
 }
 
 impl TuiShell {
@@ -194,6 +197,7 @@ impl TuiShell {
             inline_mode: false,
             inline_scrollback: inline::InlineScrollback::new(),
             pending_tui_mode: None,
+            pending_provider_config_sync: false,
         }
     }
 
@@ -280,6 +284,7 @@ impl TuiShell {
             inline_mode,
             inline_scrollback: inline::InlineScrollback::new(),
             pending_tui_mode: None,
+            pending_provider_config_sync: false,
         };
 
         if let Err(err) = shell.runtime.prime_workspace_file_reference_index() {
@@ -434,6 +439,7 @@ impl TuiShell {
             || self.has_pending_provider_auth()
             || self.subagent.view.is_some()
             || self.interrupt_escape_armed_at.is_some()
+            || self.pending_provider_config_sync
     }
 
     pub fn poll_runtime(&mut self) -> bool {
@@ -503,6 +509,9 @@ impl TuiShell {
     pub fn tick(&mut self) -> bool {
         let now = Instant::now();
         let mut changed = false;
+        if self.flush_pending_provider_config_sync() {
+            changed = true;
+        }
         self.move_background_hint.sync(&self.messages, now);
         let hint_visible = self.move_background_hint.visible(now);
         if hint_visible != self.last_move_bg_hint_visible {
@@ -742,9 +751,23 @@ impl TuiShell {
         }
     }
 
+    pub(super) fn flush_pending_provider_config_sync(&mut self) -> bool {
+        if !self.pending_provider_config_sync || self.runtime.is_busy() {
+            return false;
+        }
+        self.pending_provider_config_sync = false;
+        if let Err(err) = self.runtime.sync_config_from_daemon() {
+            logging::log_event(&format!(
+                "[providers] config sync after provider.changed failed: {err:#}"
+            ));
+        }
+        true
+    }
+
     pub(super) fn sync_runtime_config_from_daemon(&mut self) {
         match self.runtime.sync_config_from_daemon() {
             Ok(_) => {
+                self.pending_provider_config_sync = false;
                 let _ = self.apply_runtime_events();
             }
             Err(err) => {
@@ -991,6 +1014,7 @@ impl TuiShell {
         user_turn: String,
         explicit_images: Option<Vec<String>>,
     ) -> Result<()> {
+        self.flush_pending_provider_config_sync();
         let rewind = self.rewind_target_for_last_message();
         self.submit_runtime_action(|runtime| {
             runtime.submit_user_turn(user_turn, explicit_images, rewind)

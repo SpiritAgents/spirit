@@ -168,3 +168,33 @@ test("Tab enters model detail controls from either a menu item or the filter inp
   await flushUi();
   expect(document.activeElement).toBe(effortTrigger);
 });
+
+test("unavailable active model shows amber warning trigger without injecting it into the dropdown list", async () => {
+  render(
+    <UiTestProviders>
+      <TooltipProvider>
+        <ModelPickerMenu
+          open
+          models={MODELS}
+          activeModelRef={{ providerId: "provider-a", name: "retired-model" }}
+          onModelSelect={vi.fn()}
+        />
+      </TooltipProvider>
+    </UiTestProviders>,
+  );
+  await flushUi();
+
+  const trigger = screen.getByRole("button", { name: "Select Model", hidden: true });
+  expect(trigger.getAttribute("data-model-unavailable")).toBe("true");
+  expect(trigger.getAttribute("title")).toBe(
+    "This model is no longer available. Select another model to continue.",
+  );
+  expect(trigger.textContent).toContain("retired-model");
+
+  const menuItems = screen.getAllByRole("menuitem");
+  expect(menuItems.map((item) => item.textContent)).toEqual([
+    "Model Alpha",
+    "Model Beta",
+    "Model Gamma",
+  ]);
+});

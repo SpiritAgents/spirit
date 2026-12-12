@@ -247,6 +247,8 @@
     "secondaryLanguageModelUsage": "Wird für Dream-Sammlung, Worktree-Benennung, Editor-Tab-Vervollständigung und andere sekundäre Hintergrundaufgaben verwendet.",
     "noDefaultRolesForModel": "Dieses Modell hat derzeit keine Standardrollen, die festgelegt werden können.",
     "selectProvider": "Anbieter auswählen",
+    "reconnectProvider": "Erneut verbinden",
+    "providerCatalogEmpty": "Derzeit sind keine Modelle verfügbar. Stellen Sie die Verbindung erneut her, um den Katalog zu aktualisieren.",
     "modelName": "Modellname",
     "modelCapabilities": "Modellfähigkeiten",
     "endpointRequired": "Endpunkt darf nicht leer sein.",
@@ -294,7 +296,10 @@
     "deny": "Ablehnen",
     "allow": "Erlauben",
     "unknownCapabilities": "Unbekannte Fähigkeiten",
-    "modelDelisted": "Nicht mehr gelistet",
+    "modelUnavailableHint": "Dieses Modell ist nicht mehr verfügbar. Wählen Sie ein anderes Modell aus, um fortzufahren.",
+    "refreshModels": "Modelle aktualisieren",
+    "removeManualModel": "Manuelles Modell entfernen",
+    "defaultRoleUnavailableNotice": "Das konfigurierte {{role}} ({{model}}) ist derzeit nicht verfügbar. Wählen Sie ein verfügbares Modell aus.",
     "providerUnavailable": "Nicht verfügbar",
     "providerUnavailableExtensionMissing": "Die Anbieter-Erweiterung ist nicht installiert. Installiere sie unter Erweiterungen, um diese Verbindung wiederherzustellen.",
     "providerUnavailableExtensionDisabled": "Die Anbieter-Erweiterung ist deaktiviert. Aktiviere sie unter Erweiterungen, um diese Verbindung wiederherzustellen.",
@@ -318,7 +323,9 @@
     "providerAuthLoopbackUnavailable": "Die Browser-Loopback-Autorisierung ist bei Fernzugriff nicht verfügbar. Verbinde dich lokal oder verwende eine andere Authentifizierungsmethode.",
     "providerFieldRequired": "{{field}} ist erforderlich.",
     "providerAddManualModel": "Modell manuell hinzufügen",
-    "providerLoadingModels": "Modelle werden geladen…"
+    "providerLoadingModels": "Modelle werden geladen…",
+    "providerManualEmpty": "Noch keine manuellen Modelle hinzugefügt. Fügen Sie ein Modell hinzu, um diesen Anbieter zu verwenden.",
+    "clearRoleModel": "Leeren"
   },
   "threadSidebar": {
     "currentWorkspace": "Aktueller Workspace",

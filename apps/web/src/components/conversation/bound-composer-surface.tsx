@@ -108,6 +108,7 @@ export function buildBoundComposerSurfaceProps({
     agentModeChipPlaceholder: dock.composerAgentModeChipPlaceholder,
     localFileAttachments: dock.composerLocalFileAttachments,
     models: runtime.pickerModels,
+    modelsLoaded: runtime.providerInstancesLoaded,
     providers: runtime.pickerProviders,
     providerCatalog: runtime.pickerProviderCatalog,
     activeModel: snapshot?.config.activeModel ?? runtime.settings.activeModel,

@@ -89,14 +89,12 @@ test("inspectInstances tolerates missing, disabled, and mismatched extensions wi
           extensionId: "built-in/not-installed",
           provider: "nope",
           config: {},
-          models: [],
         },
         {
           id: "ext-disabled-inst",
           extensionId: "built-in/demo-ext",
           provider: "demo",
           config: {},
-          models: [],
         },
         {
           id: "inst-disabled",
@@ -104,7 +102,6 @@ test("inspectInstances tolerates missing, disabled, and mismatched extensions wi
           provider: "demo",
           enabled: false,
           config: {},
-          models: [],
         },
       ],
     };
@@ -330,17 +327,16 @@ export function activate() {
           extensionId: "built-in/good-provider",
           provider: "good",
           config: {},
-          models: [
-            { name: "model-alpha", effort: "high" },
-            { name: "bad-knob", effort: "xhigh" },
-          ],
+          modelPreferences: {
+            "model-alpha": { effort: "high" },
+            "bad-knob": { effort: "xhigh" },
+          },
         },
         {
           id: "mismatch",
           extensionId: "built-in/mismatch-provider",
           provider: "mismatch",
           config: {},
-          models: [],
         },
       ],
     };
@@ -423,7 +419,7 @@ export function activate() {
       providers: [
         {
           ...config.providers[0]!,
-          models: [{ name: "model-alpha", effort: "max" }],
+          modelPreferences: { "model-alpha": { effort: "max" } },
         },
       ],
     };
@@ -439,7 +435,7 @@ export function activate() {
       await stream[Symbol.asyncIterator]().next();
     }, ModelKnobValidationError);
     // Stored config entry remains untouched
-    assert.equal(invalidKnobConfig.providers[0]?.models[0]?.effort, "max");
+    assert.equal(invalidKnobConfig.providers[0]?.modelPreferences?.["model-alpha"]?.effort, "max");
 
     await registry.dispose();
   } finally {
@@ -520,9 +516,8 @@ test("isProviderInstanceConfigured gates requiresProviderInstance and createExte
           extensionId: "built-in/ext-a",
           provider: "prov-a",
           config: { region: "us" },
-          models: [],
         },
-        { id: "inst-b", extensionId: "built-in/ext-b", provider: "prov-b", config: {}, models: [] },
+        { id: "inst-b", extensionId: "built-in/ext-b", provider: "prov-b", config: {} },
       ],
     };
 
@@ -651,7 +646,6 @@ export function activate() {
           extensionId: "built-in/flaky-demo",
           provider: "flaky-demo",
           config: {},
-          models: [],
         },
       ],
     };
@@ -763,7 +757,7 @@ test("inspectInstances reports credentialsConfigured accurately without activati
           extensionId: "built-in/creds-demo",
           provider: "required-cred",
           config: {},
-          models: [{ name: "m1" }],
+          manualModels: [{ name: "m1" }],
         },
         {
           id: "has-key",
@@ -771,14 +765,14 @@ test("inspectInstances reports credentialsConfigured accurately without activati
           provider: "required-cred",
           config: {},
           credentials: { apiKey: { value: "secret" } },
-          models: [{ name: "m1" }],
+          manualModels: [{ name: "m1" }],
         },
         {
           id: "optional-inst",
           extensionId: "built-in/creds-demo",
           provider: "optional-only",
           config: {},
-          models: [{ name: "m1" }],
+          manualModels: [{ name: "m1" }],
         },
       ],
     };
@@ -896,7 +890,7 @@ export function activate() {
           extensionId: "built-in/rotating-catalog",
           provider: "rotating",
           config: {},
-          models: [{ name: "model-alpha", effort: "high" }],
+          modelPreferences: { "model-alpha": { effort: "high" } },
         },
       ],
     };
@@ -1055,7 +1049,7 @@ export function activate() {
           extensionId: "built-in/turn-rotating",
           provider: "turn-rot",
           config: {},
-          models: [{ name: "model-alpha", effort: "high" }],
+          modelPreferences: { "model-alpha": { effort: "high" } },
         },
       ],
     };
@@ -1107,18 +1101,20 @@ export function activate() {
     await runTurn();
     assert.deepEqual(tracker.receivedKnobs, [{ effort: "high" }, { effort: "high" }]);
 
-    // 3. Terminal wipe (returning undefined) invalidates the archive
+    // 3. Terminal wipe (returning undefined) invalidates the archive (catalog models no longer exposed)
     tracker.mode = "wipe";
     await runTurn();
     const afterWipeInspect = await registry.inspectInstances(config);
-    assert.equal(afterWipeInspect[0]?.models[0]?.profileSource, "unknown");
+    assert.equal(afterWipeInspect[0]?.models.length, 0);
 
     // Writing a new token into a previously empty slot must NOT resurrect the wiped archive
-    tracker.mode = "recreate";
-    tracker.nextToken = "token-v3";
-    await runTurn();
+    const credentialsAccessor = registry.createScopedCredentialsAccessor(config.providers[0]!, {
+      id: "turn-rot",
+      credentialSlots: [{ key: "oauth", required: true }],
+    });
+    await credentialsAccessor.update("oauth", () => "token-v3");
     const afterRecreateInspect = await registry.inspectInstances(config);
-    assert.equal(afterRecreateInspect[0]?.models[0]?.profileSource, "unknown");
+    assert.equal(afterRecreateInspect[0]?.models.length, 0);
 
     // 4. Refresh under token-v3, then externally replace the slot (reconnect path) -> invalidates
     await registry.refreshCatalog(config, "turn-inst", { force: true });
@@ -1131,13 +1127,11 @@ export function activate() {
       "token-reconnected",
       { store },
     );
-    assert.equal((await registry.inspectInstances(config))[0]?.models[0]?.profileSource, "unknown");
+    assert.equal((await registry.inspectInstances(config))[0]?.models.length, 0);
 
     // Subsequent in-place rotation after external replacement must NOT resurrect stale archive
-    tracker.mode = "rotate";
-    tracker.nextToken = "token-reconnected-2";
-    await runTurn();
-    assert.equal((await registry.inspectInstances(config))[0]?.models[0]?.profileSource, "unknown");
+    await credentialsAccessor.update("oauth", () => "token-reconnected-2");
+    assert.equal((await registry.inspectInstances(config))[0]?.models.length, 0);
 
     await registry.dispose();
   } finally {
@@ -1247,7 +1241,6 @@ export function activate() {
           extensionId: "built-in/race-ext",
           provider: "race",
           config: {},
-          models: [{ name: "model-race" }],
         },
       ],
     };
@@ -1374,7 +1367,7 @@ export function activate() {
           extensionId: "built-in/retire-ext",
           provider: "retire",
           config: { baseUrl: "https://v1.invalid" },
-          models: [{ name: "m1" }],
+          manualModels: [{ name: "m1" }],
         },
       ],
     };
@@ -1386,7 +1379,7 @@ export function activate() {
           extensionId: "built-in/retire-ext",
           provider: "retire",
           config: { baseUrl: "https://v2.invalid" },
-          models: [{ name: "m1" }],
+          manualModels: [{ name: "m1" }],
         },
       ],
     };
@@ -1537,7 +1530,7 @@ export function activate() {
           extensionId: "built-in/retire-abort-ext",
           provider: "retire-abort",
           config: {},
-          models: [{ name: "m1" }],
+          manualModels: [{ name: "m1" }],
         },
       ],
     };

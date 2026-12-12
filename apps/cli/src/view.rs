@@ -425,7 +425,6 @@ pub struct ModelPickerItemView {
     pub instance_status: String,
     pub unavailable_reason: Option<String>,
     pub profile_source: String,
-    pub delisted: bool,
     pub effort: Option<String>,
     pub supported_efforts: Vec<String>,
     pub thinking_enabled: Option<bool>,

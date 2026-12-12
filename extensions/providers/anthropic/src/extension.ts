@@ -17,6 +17,7 @@ import {
   fetchProviderJson,
   readBaseUrl,
   readBoolean,
+  readCatalogArrayField,
   readNonEmptyString,
   readPositiveInteger,
   requireCredential,
@@ -78,11 +79,7 @@ function readAnthropicThinkingProfile(capabilities: unknown): ModelThinkingProfi
 }
 
 export function parseAnthropicCatalogPayload(payload: unknown): ModelProfile[] {
-  const page = asRecord(payload);
-  const raw = page?.data;
-  if (!Array.isArray(raw)) {
-    return [];
-  }
+  const raw = readCatalogArrayField(payload, "data", "Anthropic catalog response");
 
   const seen = new Set<string>();
   const profiles: ModelProfile[] = [];

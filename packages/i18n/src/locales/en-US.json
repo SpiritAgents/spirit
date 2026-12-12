@@ -320,7 +320,10 @@
     "deny": "Deny",
     "allow": "Allow",
     "unknownCapabilities": "Unknown Capabilities",
-    "modelDelisted": "Delisted",
+    "modelUnavailableHint": "This model is no longer available. Select another model to continue.",
+    "refreshModels": "Refresh Models",
+    "removeManualModel": "Remove Manual Model",
+    "defaultRoleUnavailableNotice": "Configured {{role}} ({{model}}) is currently unavailable. Select an available model.",
     "providerUnavailable": "Unavailable",
     "providerUnavailableExtensionMissing": "The provider extension is not installed. Install it from Extensions to restore this connection.",
     "providerUnavailableExtensionDisabled": "The provider extension is disabled. Enable it in Extensions to restore this connection.",
@@ -344,7 +347,9 @@
     "providerAuthLoopbackUnavailable": "Browser loopback authorization is unavailable when accessed remotely. Connect from the local host or use another authentication method.",
     "providerFieldRequired": "{{field}} is required.",
     "providerAddManualModel": "Add Model Manually",
-    "providerLoadingModels": "Loading models…"
+    "providerLoadingModels": "Loading models…",
+    "providerManualEmpty": "No manual models added yet. Add a model to start using this provider.",
+    "clearRoleModel": "Clear"
   },
   "threadSidebar": {
     "currentWorkspace": "Current Workspace",

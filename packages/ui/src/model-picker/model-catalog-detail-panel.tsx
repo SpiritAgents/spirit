@@ -95,10 +95,7 @@ export function ModelCatalogDetailPanel({
   const sectionDivider = "border-b border-border/40";
 
   const hasHeaderBadges = Boolean(
-    additionalBadges ||
-    profileUnknown ||
-    model.delisted === true ||
-    (capabilities && capabilities.length > 0),
+    additionalBadges || profileUnknown || (capabilities && capabilities.length > 0),
   );
 
   return (
@@ -129,14 +126,6 @@ export function ModelCatalogDetailPanel({
         {hasHeaderBadges ? (
           <div className={cn("flex flex-wrap gap-1.5", isList ? "mt-1.5" : "mt-2")}>
             {additionalBadges}
-            {model.delisted === true ? (
-              <Badge
-                variant="outline"
-                className="border-amber-500/40 text-[10px] text-amber-600 dark:text-amber-400"
-              >
-                {labels.delisted}
-              </Badge>
-            ) : null}
             {profileUnknown ? (
               <Badge variant="outline" className="text-[10px] text-muted-foreground">
                 {labels.unknownCapabilities}

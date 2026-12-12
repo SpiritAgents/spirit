@@ -8,6 +8,7 @@ import {
 } from "@spiritagent/provider";
 import {
   asRecord,
+  readCatalogArrayField,
   readFiniteNumber,
   readNonEmptyString,
   readNonNegativeNumber,
@@ -356,11 +357,7 @@ export function parseXaiCatalogModelEntry(item: unknown): ModelProfile | undefin
  * language and image-generation models, omitting unsupported video-generation entries.
  */
 export function parseXaiCatalogPayload(payload: unknown): ModelProfile[] {
-  const record = asRecord(payload);
-  const raw = record?.data;
-  if (!Array.isArray(raw)) {
-    return [];
-  }
+  const raw = readCatalogArrayField(payload, "data", "SpaceXSI catalog response");
 
   const seen = new Set<string>();
   const profiles: ModelProfile[] = [];

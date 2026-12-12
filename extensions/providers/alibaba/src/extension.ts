@@ -12,6 +12,7 @@ import {
   asRecord,
   fetchProviderJson,
   readBoolean,
+  readCatalogArrayField,
   readNonEmptyString,
   requireCredential,
 } from "@spiritagent/provider/helpers";
@@ -261,10 +262,7 @@ export function createAlibabaBodyFlagsFetch(
 }
 
 export function parseAlibabaCatalogPayload(payload: unknown): ModelProfile[] {
-  const raw = asRecord(payload)?.data;
-  if (!Array.isArray(raw)) {
-    return [];
-  }
+  const raw = readCatalogArrayField(payload, "data", "Alibaba catalog response");
 
   const seen = new Set<string>();
   const profiles: ModelProfile[] = [];

@@ -12,6 +12,9 @@ import type {
   ProviderConnectResponse,
   ProviderContributionSummaryDto,
   ProviderDisconnectRequest,
+  ProviderInspectedModelDto,
+  ProviderManualModelsAddRequest,
+  ProviderManualModelsAddResponse,
   ProviderModelsDescribeRequest,
   ProviderModelsListResponse,
   ProviderModelsRefreshResponse,
@@ -28,6 +31,7 @@ import {
   PROVIDER_CONNECT,
   PROVIDER_DISCONNECT,
   PROVIDER_LIST_CATALOG,
+  PROVIDER_MANUAL_MODELS_ADD,
   PROVIDER_MODELS_DESCRIBE,
   PROVIDER_MODELS_LIST,
   PROVIDER_MODELS_REFRESH,
@@ -283,8 +287,27 @@ describe("ACP provider-wizard pure field helpers", () => {
   });
 });
 
+function catalogInspectedModel(
+  name: string,
+  displayName: string,
+  capabilities: ModelCapability[],
+): ProviderInspectedModelDto {
+  return {
+    name,
+    inCatalog: true,
+    isManual: false,
+    profile: {
+      name,
+      displayName,
+      capabilities,
+      source: "catalog",
+    },
+    profileSource: "catalog",
+  };
+}
+
 describe("ACP runInteractiveProviderSetup over Daemon RPC", () => {
-  it("drives connectForm visibleWhen, env hints, OAuth open-url + device-code, and auto-includes all catalog models without redundant confirmations", async () => {
+  it("drives connectForm visibleWhen, env hints, OAuth open-url + device-code, and selects active catalog model without persisting catalog models into config", async () => {
     const oauthContribution: ProviderContributionSummaryDto = {
       extensionId: "built-in/synth-oauth",
       providerId: "synth-oauth",
@@ -398,7 +421,7 @@ describe("ACP runInteractiveProviderSetup over Daemon RPC", () => {
                 extensionId: req.extensionId,
                 provider: req.providerId,
                 config: req.config ?? {},
-                models: req.models ?? [],
+                ...(req.manualModels ? { manualModels: req.manualModels } : {}),
               },
               ...(req.setActiveModel && typeof req.setActiveModel === "object"
                 ? { activeModel: req.setActiveModel }
@@ -409,20 +432,17 @@ describe("ACP runInteractiveProviderSetup over Daemon RPC", () => {
             return {
               instanceId: "synth-oauth",
               models: [],
-              catalogModels: [],
+              catalog: { state: "empty", refreshing: false },
             } satisfies ProviderModelsListResponse as Result;
           case PROVIDER_MODELS_REFRESH:
             return {
               instanceId: "synth-oauth",
               models: [
-                {
-                  name: "img-gen-1",
-                  displayName: "Image Gen One",
-                  capabilities: ["imageGeneration"],
-                },
-                { name: "cat-1", displayName: "Catalog One", capabilities: ["languageModel"] },
-                { name: "cat-2", displayName: "Catalog Two", capabilities: ["languageModel"] },
+                catalogInspectedModel("img-gen-1", "Image Gen One", ["imageGeneration"]),
+                catalogInspectedModel("cat-1", "Catalog One", ["languageModel"]),
+                catalogInspectedModel("cat-2", "Catalog Two", ["languageModel"]),
               ],
+              catalog: { state: "ready", refreshing: false },
             } satisfies ProviderModelsRefreshResponse as Result;
           default:
             throw new Error(`Unexpected RPC: ${method}`);
@@ -468,23 +488,34 @@ describe("ACP runInteractiveProviderSetup over Daemon RPC", () => {
     assert.ok(lines.some((line) => line.includes("dev@example.invalid")));
     assert.ok(lines.some((line) => line.includes("Discovered 3 models")));
     assert.deepEqual(result.activeModel, { providerId: "synth-oauth", name: "cat-2" });
+    assert.equal(result.models?.length, 3);
     assert.equal(
       calls.some((c) => c.method === PROVIDER_MODELS_DESCRIBE),
       false,
     );
+    assert.equal(
+      calls.some((c) => c.method === PROVIDER_MANUAL_MODELS_ADD),
+      false,
+    );
 
-    const finalConnect = calls.filter((c) => c.method === PROVIDER_CONNECT).at(-1)!
-      .params as ProviderConnectRequest;
+    const connectCalls = calls
+      .filter((c) => c.method === PROVIDER_CONNECT)
+      .map((c) => c.params as ProviderConnectRequest);
+    assert.equal(connectCalls.length, 2);
+    assert.equal(connectCalls[0]!.primeCatalog, true);
+    assert.equal(connectCalls[0]!.setActiveModel, true);
+    assert.equal(connectCalls[0]!.manualModels, undefined);
+
+    const finalConnect = connectCalls[1]!;
+    assert.equal(finalConnect.skipTestConnection, true);
+    assert.equal(finalConnect.primeCatalog, false);
     assert.equal(finalConnect.config?.["tenantId"], "t-1");
     assert.deepEqual(finalConnect.credentialChannels, { apiKey: { env: "MY_CUSTOM_KEY" } });
-    assert.deepEqual(finalConnect.models, [
-      { name: "img-gen-1" },
-      { name: "cat-1" },
-      { name: "cat-2" },
-    ]);
+    assert.deepEqual(finalConnect.setActiveModel, { providerId: "synth-oauth", name: "cat-2" });
+    assert.equal(finalConnect.manualModels, undefined);
   });
 
-  it("auto-selects a single discovered catalog model without prompting for model selection or confirmation", async () => {
+  it("auto-selects a single discovered catalog model without reconnecting when initial connect already activated it", async () => {
     const contribution: ProviderContributionSummaryDto = {
       extensionId: "built-in/synth-single",
       providerId: "synth-single",
@@ -514,20 +545,19 @@ describe("ACP runInteractiveProviderSetup over Daemon RPC", () => {
                 extensionId: req.extensionId,
                 provider: req.providerId,
                 config: req.config ?? {},
-                models: req.models ?? [],
               },
-              ...(req.setActiveModel && typeof req.setActiveModel === "object"
-                ? { activeModel: req.setActiveModel }
-                : {}),
+              ...(req.setActiveModel === true
+                ? { activeModel: { providerId: "synth-single", name: "solo-1" } }
+                : req.setActiveModel && typeof req.setActiveModel === "object"
+                  ? { activeModel: req.setActiveModel }
+                  : {}),
             } satisfies ProviderConnectResponse as Result;
           }
           case PROVIDER_MODELS_LIST:
             return {
               instanceId: "synth-single",
-              models: [],
-              catalogModels: [
-                { name: "solo-1", displayName: "Solo Model", capabilities: ["languageModel"] },
-              ],
+              models: [catalogInspectedModel("solo-1", "Solo Model", ["languageModel"])],
+              catalog: { state: "ready", refreshing: false },
             } satisfies ProviderModelsListResponse as Result;
           default:
             throw new Error(`Unexpected RPC: ${method}`);
@@ -547,12 +577,12 @@ describe("ACP runInteractiveProviderSetup over Daemon RPC", () => {
 
     scripted.assertExhausted();
     assert.deepEqual(result.activeModel, { providerId: "synth-single", name: "solo-1" });
-    const finalConnect = calls.filter((c) => c.method === PROVIDER_CONNECT).at(-1)!
-      .params as ProviderConnectRequest;
-    assert.deepEqual(finalConnect.models, [{ name: "solo-1" }]);
+    const connectCalls = calls.filter((c) => c.method === PROVIDER_CONNECT);
+    assert.equal(connectCalls.length, 1);
+    assert.equal((connectCalls[0]!.params as ProviderConnectRequest).manualModels, undefined);
   });
 
-  it("falls back to manual model entry with describeModel hints when catalog returns no models", async () => {
+  it("falls back to manual model entry via provider.manualModels.add when catalog returns no models on a manual-capable provider", async () => {
     const contribution: ProviderContributionSummaryDto = {
       extensionId: "built-in/synth-empty-catalog",
       providerId: "synth-empty-catalog",
@@ -582,23 +612,20 @@ describe("ACP runInteractiveProviderSetup over Daemon RPC", () => {
                 extensionId: req.extensionId,
                 provider: req.providerId,
                 config: req.config ?? {},
-                models: req.models ?? [],
               },
-              ...(req.setActiveModel && typeof req.setActiveModel === "object"
-                ? { activeModel: req.setActiveModel }
-                : {}),
             } satisfies ProviderConnectResponse as Result;
           }
           case PROVIDER_MODELS_LIST:
             return {
               instanceId: "synth-empty-catalog",
               models: [],
-              catalogModels: [],
+              catalog: { state: "empty", refreshing: false },
             } satisfies ProviderModelsListResponse as Result;
           case PROVIDER_MODELS_REFRESH:
             return {
               instanceId: "synth-empty-catalog",
               models: [],
+              catalog: { state: "empty", refreshing: false },
             } satisfies ProviderModelsRefreshResponse as Result;
           case PROVIDER_MODELS_DESCRIBE: {
             const req = params as ProviderModelsDescribeRequest;
@@ -610,6 +637,19 @@ describe("ACP runInteractiveProviderSetup over Daemon RPC", () => {
                 contextLength: 64_000,
               },
             } as Result;
+          }
+          case PROVIDER_MANUAL_MODELS_ADD: {
+            const req = params as ProviderManualModelsAddRequest;
+            return {
+              instance: {
+                id: req.instanceId,
+                extensionId: contribution.extensionId,
+                provider: contribution.providerId,
+                config: {},
+                manualModels: req.models,
+              },
+              added: req.models.map((m) => m.name),
+            } satisfies ProviderManualModelsAddResponse as Result;
           }
           default:
             throw new Error(`Unexpected RPC: ${method}`);
@@ -659,16 +699,96 @@ describe("ACP runInteractiveProviderSetup over Daemon RPC", () => {
     assert.ok(lines.some((line) => line.includes("returned no models; enter a model ID manually")));
     assert.deepEqual(result.activeModel, { providerId: "synth-empty-catalog", name: "manual-2" });
 
-    const finalConnect = calls.filter((c) => c.method === PROVIDER_CONNECT).at(-1)!
-      .params as ProviderConnectRequest;
-    assert.equal(
-      finalConnect.models?.find((m) => m.name === "manual-1")?.profile?.contextLength,
-      64_000,
-    );
+    assert.equal(calls.filter((c) => c.method === PROVIDER_CONNECT).length, 1);
+    const addCall = calls.find((c) => c.method === PROVIDER_MANUAL_MODELS_ADD)!
+      .params as ProviderManualModelsAddRequest;
+    assert.equal(addCall.instanceId, "synth-empty-catalog");
+    assert.deepEqual(addCall.setActiveModel, {
+      providerId: "synth-empty-catalog",
+      name: "manual-2",
+    });
+    assert.equal(addCall.models.find((m) => m.name === "manual-1")?.profile?.contextLength, 64_000);
     assert.deepEqual(
-      finalConnect.models?.map((m) => m.name),
+      addCall.models.map((m) => m.name),
       ["manual-1", "manual-2"],
     );
+  });
+
+  it("finishes cleanly without adding manual models when a catalog-only provider returns 0 models", async () => {
+    const contribution: ProviderContributionSummaryDto = {
+      extensionId: "built-in/synth-catalog-only",
+      providerId: "synth-catalog-only",
+      displayName: "Synth Catalog Only",
+      defaultDisplayName: "Synth Catalog Only",
+      iconMonochrome: false,
+      featured: false,
+      capabilities: ["chat", "catalog"],
+      models: { catalog: true, manual: false },
+      credentialSlots: [],
+      connectForm: { fields: [] },
+      catalogTtlMs: 60_000,
+    };
+
+    const calls: Array<{ method: string; params: unknown }> = [];
+    const rpc: ProviderSetupRpcCaller = {
+      async call<Result>(method: string, params?: unknown): Promise<Result> {
+        calls.push({ method, params });
+        switch (method) {
+          case PROVIDER_LIST_CATALOG:
+            return { items: [contribution] } as Result;
+          case PROVIDER_CONNECT: {
+            const req = params as ProviderConnectRequest;
+            return {
+              instance: {
+                id: req.instanceId ?? "synth-catalog-only",
+                extensionId: req.extensionId,
+                provider: req.providerId,
+                config: req.config ?? {},
+              },
+            } satisfies ProviderConnectResponse as Result;
+          }
+          case PROVIDER_MODELS_LIST:
+            return {
+              instanceId: "synth-catalog-only",
+              models: [],
+              catalog: { state: "empty", refreshing: false },
+            } satisfies ProviderModelsListResponse as Result;
+          case PROVIDER_MODELS_REFRESH:
+            return {
+              instanceId: "synth-catalog-only",
+              models: [],
+              catalog: { state: "empty", refreshing: false },
+            } satisfies ProviderModelsRefreshResponse as Result;
+          default:
+            throw new Error(`Unexpected RPC: ${method}`);
+        }
+      },
+    };
+
+    const lines: string[] = [];
+    const scripted = createScriptedPrompts([
+      {
+        kind: "select",
+        match: /Select provider/,
+        answer: "built-in/synth-catalog-only\0synth-catalog-only",
+      },
+    ]);
+
+    const result = await runInteractiveProviderSetup({
+      rpc,
+      prompts: scripted.prompts,
+      writeLine: (line) => lines.push(line),
+    });
+
+    scripted.assertExhausted();
+    assert.equal(result.activeModel, undefined);
+    assert.equal(result.instance.id, "synth-catalog-only");
+    assert.ok(lines.some((line) => line.includes("returned no models")));
+    assert.equal(
+      calls.some((c) => c.method === PROVIDER_MANUAL_MODELS_ADD),
+      false,
+    );
+    assert.equal(calls.filter((c) => c.method === PROVIDER_CONNECT).length, 1);
   });
 
   it("rolls back persisted instance via provider.disconnect when setup is cancelled after connect", async () => {
@@ -699,7 +819,6 @@ describe("ACP runInteractiveProviderSetup over Daemon RPC", () => {
                 extensionId: "built-in/custom",
                 provider: "custom",
                 config: {},
-                models: [],
               },
             } satisfies ProviderConnectResponse as Result;
           case PROVIDER_MODELS_DESCRIBE:
@@ -712,7 +831,6 @@ describe("ACP runInteractiveProviderSetup over Daemon RPC", () => {
                 extensionId: "built-in/custom",
                 provider: "custom",
                 config: {},
-                models: [],
               },
               clearedRoles: [],
               deletedCredentialSlots: [],
@@ -777,12 +895,21 @@ describe("ACP runInteractiveProviderSetup over Daemon RPC", () => {
     });
 
     scripted.assertExhausted();
-    assert.equal(result.activeModel.name, "e2e-model");
+    assert.equal(result.activeModel?.name, "e2e-model");
 
     const savedConfig = JSON.parse(
       await readFile(path.join(fixture.config.spiritDataDir, "config.json"), "utf8"),
-    ) as { activeModel?: { providerId: string; name: string }; providers: Array<{ id: string }> };
+    ) as {
+      activeModel?: { providerId: string; name: string };
+      providers: Array<{ id: string; manualModels?: Array<{ name: string }>; models?: unknown }>;
+    };
     assert.deepEqual(savedConfig.activeModel, result.activeModel);
-    assert.ok(savedConfig.providers.some((p) => p.id === result.instance.id));
+    const savedProvider = savedConfig.providers.find((p) => p.id === result.instance.id);
+    assert.ok(savedProvider);
+    assert.equal(savedProvider.models, undefined);
+    assert.deepEqual(
+      savedProvider.manualModels?.map((m) => m.name),
+      ["e2e-model"],
+    );
   });
 });

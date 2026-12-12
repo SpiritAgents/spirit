@@ -12,7 +12,10 @@ import { Button } from "@spiritagent/ui/button";
 import { DesktopFormInput } from "@spiritagent/ui/desktop-form-field";
 import { DialogFooter, DialogFooterActions } from "@spiritagent/ui/dialog";
 import { Label } from "@spiritagent/ui/label";
-import type { ProviderModelsAddRequest, ProviderModelsAddResponse } from "@spiritagent/api/types";
+import type {
+  ProviderManualModelsAddRequest,
+  ProviderManualModelsAddResponse,
+} from "@spiritagent/api/types";
 
 import { parseOptionalPositiveInt } from "./form-utils";
 import type { ConnectDialogError } from "./types";
@@ -24,7 +27,9 @@ type ManualModelSectionProps = {
   setErrorState: (error: ConnectDialogError | null) => void;
   setRawError: (message: string) => void;
   setSubmitting: (submitting: boolean) => void;
-  onProviderModelsAdd: (request: ProviderModelsAddRequest) => Promise<ProviderModelsAddResponse>;
+  onProviderManualModelsAdd: (
+    request: ProviderManualModelsAddRequest,
+  ) => Promise<ProviderManualModelsAddResponse>;
   onConnected?: (instanceId: string) => void;
   onClose: () => void;
 };
@@ -36,7 +41,7 @@ export function ManualModelSection({
   setErrorState,
   setRawError,
   setSubmitting,
-  onProviderModelsAdd,
+  onProviderManualModelsAdd,
   onConnected,
   onClose,
 }: ManualModelSectionProps) {
@@ -67,7 +72,7 @@ export function ManualModelSection({
     setSubmitting(true);
     setErrorState(null);
     try {
-      await onProviderModelsAdd({
+      await onProviderManualModelsAdd({
         instanceId: connectedInstanceId,
         models: [
           {

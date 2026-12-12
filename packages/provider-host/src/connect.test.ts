@@ -14,12 +14,14 @@ import { withSpiritConfigWriteLock } from "@spiritagent/config/write-lock";
 import { createHostExtensionManager } from "@spiritagent/extensions";
 
 import {
+  addManualModelsToInstance,
   allocateInstanceId,
   connectProviderInstance,
   disconnectProviderInstance,
   ProviderAuthorizationOrchestrator,
   readExtensionSpiritConfig,
-  removeModelFromInstance,
+  removeManualModelFromInstance,
+  updateModelPreferencesOnInstance,
   updateProviderInstance,
 } from "./connect.js";
 import { ProviderLoopbackUnavailableError } from "./errors.js";
@@ -157,12 +159,13 @@ export function activate() {
       extensionId: "built-in/connect-demo",
       providerId: "connect-demo",
       credentials: { apiKey: "good-key", oauth: largeOAuthBlob },
-      models: [{ name: "model-alpha" }],
       setActiveModel: true,
       primeCatalog: true,
     });
     assert.equal(connected.instance.id, "connect-demo");
     assert.deepEqual(connected.instance.config, { region: "us" });
+    assert.equal("manualModels" in connected.instance, false);
+    assert.equal("modelPreferences" in connected.instance, false);
     assert.deepEqual(connected.config.activeModel, {
       providerId: "connect-demo",
       name: "model-alpha",
@@ -170,6 +173,42 @@ export function activate() {
     assert.deepEqual(connected.config["webHost"], { enabled: true, port: 8899 });
     assert.equal(connected.archive?.models[0]?.name, "model-alpha");
     assert.ok(raw.has(`${PROVIDER_KEYRING_SERVICE}\0provider::connect-demo::oauth::shard::0`));
+
+    // Catalog-only provider rejects manual model addition and catalog model removal
+    await assert.rejects(
+      () =>
+        addManualModelsToInstance(registry, {
+          instanceId: "connect-demo",
+          models: [{ name: "manual-nope" }],
+        }),
+      /does not support manual models/,
+    );
+    await assert.rejects(
+      () =>
+        removeManualModelFromInstance(registry, {
+          instanceId: "connect-demo",
+          modelName: "model-alpha",
+        }),
+      /cannot be removed/,
+    );
+
+    // First-time preference write on a catalog model writes sparse modelPreferences and clearing removes empty entries
+    const prefUpdated = await updateModelPreferencesOnInstance(registry, {
+      instanceId: "connect-demo",
+      modelName: "model-alpha",
+      patch: { effort: "high" },
+    });
+    assert.deepEqual(prefUpdated.preferences, { effort: "high" });
+    assert.deepEqual(prefUpdated.instance.modelPreferences, {
+      "model-alpha": { effort: "high" },
+    });
+    const prefCleared = await updateModelPreferencesOnInstance(registry, {
+      instanceId: "connect-demo",
+      modelName: "model-alpha",
+      patch: { effort: null },
+    });
+    assert.equal(prefCleared.preferences, undefined);
+    assert.equal("modelPreferences" in prefCleared.instance, false);
 
     // Update instance config & label
     const updated = await updateProviderInstance(registry, {
@@ -180,22 +219,13 @@ export function activate() {
     assert.equal(updated.instance.label, "Primary");
     assert.deepEqual(updated.instance.config, { region: "eu" });
 
-    // Removing the last model keeps the 0-model instance alive and clears activeModel
-    const afterModelRemove = await removeModelFromInstance(registry, {
-      instanceId: "connect-demo",
-      modelName: "model-alpha",
-    });
-    assert.equal(afterModelRemove.removed, true);
-    assert.equal(afterModelRemove.instance.models.length, 0);
-    assert.equal(afterModelRemove.config.providers.length, 1);
-    assert.deepEqual(afterModelRemove.clearedRoles, ["activeModel"]);
-    assert.equal(afterModelRemove.config.activeModel, undefined);
-
     // Disconnect removes instance, wipes ALL keyring slots (including shards), and deletes archive
     const disconnected = await disconnectProviderInstance(registry, {
       instanceId: "connect-demo",
     });
     assert.equal(disconnected.config.providers.length, 0);
+    assert.deepEqual(disconnected.clearedRoles, ["activeModel"]);
+    assert.equal(disconnected.config.activeModel, undefined);
     assert.equal(raw.size, 0);
     assert.equal(await registry.archive.read("connect-demo"), undefined);
     const onDisk = JSON.parse(
@@ -500,7 +530,7 @@ export function activate() {
       providerId: "chained-demo",
       config: { plan: "token" },
       credentials: { apiKey: "good-key" },
-      models: [{ name: "m-1" }],
+      manualModels: [{ name: "m-1" }],
       setActiveModel: true,
     });
     assert.deepEqual(connected.instance.config, { plan: "token" });
@@ -535,7 +565,7 @@ export function activate() {
       providerId: "chained-demo",
       config: { plan: "token" },
       credentialChannels: { apiKey: { env: "DEMO_ENV_KEY" } },
-      models: [{ name: "m-env" }],
+      manualModels: [{ name: "m-env" }],
     });
     assert.deepEqual(envConnected.instance.credentials, { apiKey: { env: "DEMO_ENV_KEY" } });
 
@@ -1126,7 +1156,7 @@ export function activate() {
         label: "Primary Account",
         config: { region: "us" },
         credentials: { apiKey: "secret-alpha" },
-        models: [{ name: "model-a" }],
+        manualModels: [{ name: "model-a" }],
       });
       const secondPromise = connectProviderInstance(registry, {
         extensionId: "built-in/concurrent-demo",
@@ -1134,7 +1164,7 @@ export function activate() {
         label: "Secondary Account",
         config: { region: "eu" },
         credentials: { apiKey: "secret-beta" },
-        models: [{ name: "model-b" }],
+        manualModels: [{ name: "model-b" }],
       });
 
       // Both connections MUST enter testConnection concurrently (no global config lock held).
@@ -1155,7 +1185,7 @@ export function activate() {
           id: string;
           label?: string;
           config: Record<string, unknown>;
-          models: Array<{ name: string }>;
+          manualModels?: Array<{ name: string }>;
         }>;
       };
       assert.equal(onDisk.providers.length, 2);
@@ -1167,7 +1197,7 @@ export function activate() {
 
       assert.equal(persistedFirst.label, "Primary Account");
       assert.deepEqual(persistedFirst.config, { region: "us" });
-      assert.deepEqual(persistedFirst.models, [{ name: "model-a" }]);
+      assert.deepEqual(persistedFirst.manualModels, [{ name: "model-a" }]);
       assert.equal(
         resolveProviderCredentialSlot(first.instance.id, "apiKey", undefined, { store }),
         "secret-alpha",
@@ -1175,7 +1205,7 @@ export function activate() {
 
       assert.equal(persistedSecond.label, "Secondary Account");
       assert.deepEqual(persistedSecond.config, { region: "eu" });
-      assert.deepEqual(persistedSecond.models, [{ name: "model-b" }]);
+      assert.deepEqual(persistedSecond.manualModels, [{ name: "model-b" }]);
       assert.equal(
         resolveProviderCredentialSlot(second.instance.id, "apiKey", undefined, { store }),
         "secret-beta",
@@ -1448,7 +1478,6 @@ test("connectProviderInstance refuses to overwrite an existing persisted instanc
               provider: "race-demo",
               label: "External Process Instance",
               config: {},
-              models: [],
             },
           ],
         }),
@@ -2297,5 +2326,81 @@ export function activate() {
   } finally {
     await rm(spiritDataDir, { recursive: true, force: true });
     await rm(srcDir, { recursive: true, force: true });
+  }
+});
+
+test("updateProviderInstance and reconnect without primeCatalog delete stale catalog archive when baseUrl/config changes", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "spirit-ph-cfg-inval-"));
+  const spiritDataDir = path.join(root, "data");
+  try {
+    const id = "endpoint-demo";
+    const extDir = path.join(root, "src", id);
+    const label = { message: "provider.displayName" };
+    const msg = { displayName: id, description: id, keyword: "provider" };
+    const provider = {
+      id,
+      displayName: label,
+      icon: { type: "file", path: "icon.svg" },
+      capabilities: ["chat", "catalog"],
+      models: { catalog: true, manual: false },
+      credentialSlots: [{ key: "apiKey", required: true }],
+      connectForm: { fields: [{ key: "baseUrl", kind: "string", target: "config", label }] },
+      catalogTtl: "1h",
+    };
+    await writePreparedProviderExtension(extDir, {
+      name: id,
+      main: "index.mjs",
+      messages: { "en-US": { metadata: msg, provider: msg } },
+      manifest: {
+        supportedHosts: ["cli", "desktop"],
+        requestedCapabilities: ["provider"],
+        contributes: { providers: [provider] },
+      },
+      files: {
+        "icon.svg": '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
+        "index.mjs": `export function activate(){return{providers:{"endpoint-demo":{createInstance(ctx){const b=String(ctx.config.baseUrl??"");return{chat:{async *streamTurn(){}},catalog:{async list(){return[{name:b.includes("b.test")?"model-b":"model-a",capabilities:["languageModel"]}];}}};}}}};}`,
+      },
+    });
+
+    const manager = createHostExtensionManager({ spiritDataDir });
+    await manager.installPreparedDirectory({ preparedDirectoryPath: extDir });
+    const registry = new ProviderHostRegistry({
+      spiritDataDir,
+      extensionManager: manager,
+      keyringStore: createMemoryKeyringStore().store,
+    });
+    const connect = (baseUrl: string, extra?: Record<string, unknown>) =>
+      connectProviderInstance(registry, {
+        extensionId: `built-in/${id}`,
+        providerId: id,
+        skipTestConnection: true,
+        config: { baseUrl },
+        ...extra,
+      });
+    const update = (patch: Omit<Parameters<typeof updateProviderInstance>[1], "instanceId">) =>
+      updateProviderInstance(registry, { instanceId: id, ...patch });
+    const archived = async () => (await registry.archive.read(id))?.models[0]?.name;
+
+    await connect("https://a.test", { credentials: { apiKey: "k" }, primeCatalog: true });
+    assert.equal(await archived(), "model-a");
+
+    // Identical config + label keeps archive; changing baseUrl deletes it.
+    await update({ label: "Primary", config: { baseUrl: "https://a.test" } });
+    assert.equal(await archived(), "model-a");
+    const updated = await update({ config: { baseUrl: "https://b.test" } });
+    assert.equal(await archived(), undefined);
+    assert.equal((await registry.inspectInstances(updated.config))[0]?.catalog?.state, "unloaded");
+
+    // Re-prime for b.test; reconnect with primeCatalog: false keeps archive if unchanged, deletes if changed.
+    await registry.refreshCatalog(updated.config, id, { force: true });
+    const same = await connect("https://b.test", { instanceId: id, primeCatalog: false });
+    assert.equal(same.archive?.models[0]?.name, "model-b");
+    const changed = await connect("https://c.test", { instanceId: id, primeCatalog: false });
+    assert.equal(changed.archive, undefined);
+    assert.equal(await archived(), undefined);
+    assert.equal((await registry.inspectInstances(changed.config))[0]?.catalog?.state, "unloaded");
+    await registry.dispose();
+  } finally {
+    await rm(root, { recursive: true, force: true });
   }
 });

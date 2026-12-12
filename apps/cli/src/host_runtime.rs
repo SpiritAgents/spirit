@@ -43,6 +43,10 @@ pub enum RuntimeEvent {
     ReplacePendingAssistant(String),
     AssistantResponseCompleted,
     RemovePendingAssistant,
+    ProvidersChanged {
+        reason: String,
+        instance_id: Option<String>,
+    },
 }
 
 const FINISH_TASK_DEFAULT_OUTPUT: &str = "Task marked complete.";

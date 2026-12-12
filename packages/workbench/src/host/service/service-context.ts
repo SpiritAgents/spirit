@@ -258,6 +258,7 @@ export interface WorkbenchServiceContext {
 
   // Providers, config & code completion operations
   providers: {
+    providerRevision(): number;
     callDaemonProviderRpc<Result = unknown>(method: string, params?: unknown): Promise<Result>;
     providerListInstances(): Promise<ProviderListInstancesResponse>;
     providerModelsList(request: { instanceId: string }): Promise<ProviderModelsListResponse>;

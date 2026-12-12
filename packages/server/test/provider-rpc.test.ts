@@ -15,18 +15,19 @@ import {
   PROVIDER_AUTH_BEGIN,
   PROVIDER_AUTH_CANCEL,
   PROVIDER_AUTH_POLL,
+  PROVIDER_CHANGED,
   PROVIDER_CODE_COMPLETION_ABORT,
   PROVIDER_CODE_COMPLETION_REQUEST,
   PROVIDER_CONNECT,
   PROVIDER_DISCONNECT,
   PROVIDER_LIST_CATALOG,
   PROVIDER_LIST_INSTANCES,
+  PROVIDER_MANUAL_MODELS_ADD,
+  PROVIDER_MANUAL_MODELS_REMOVE,
   PROVIDER_MEDIA_GENERATE_IMAGE,
-  PROVIDER_MODELS_ADD,
   PROVIDER_MODELS_LIST,
   PROVIDER_MODELS_REFRESH,
-  PROVIDER_MODELS_REMOVE,
-  PROVIDER_MODELS_UPDATE,
+  PROVIDER_MODELS_UPDATE_PREFERENCES,
   PROVIDER_WORKTREE_GENERATE_NAMES,
   SERVER_INITIALIZE,
   SESSION_ATTACH,
@@ -369,6 +370,170 @@ export function activate() {
   );
 }
 
+async function writeMinimalCatalogExtension(
+  dir: string,
+  options: {
+    name: string;
+    providerId: string;
+    stateKey: string;
+    credentialSlots?: Array<{ key: string; required?: boolean }>;
+    catalogTtl?: string;
+  },
+): Promise<void> {
+  await mkdir(path.join(dir, ".spirit"), { recursive: true });
+  await writeFile(
+    path.join(dir, "package.json"),
+    JSON.stringify({ name: options.name, version: "1.0.0", main: "index.mjs" }),
+    "utf8",
+  );
+  await writeFile(
+    path.join(dir, "icon.svg"),
+    '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
+    "utf8",
+  );
+  await writeFile(
+    path.join(dir, ".spirit", "extension.json"),
+    JSON.stringify({
+      schemaVersion: 1,
+      sourceId: "built-in",
+      name: options.name,
+      version: "1.0.0",
+      displayName: { message: "metadata.displayName" },
+      description: { message: "metadata.description" },
+      keywords: [{ message: "metadata.keyword" }],
+      defaultLocale: "en-US",
+      messages: {
+        "en-US": {
+          metadata: {
+            displayName: options.name,
+            description: "Synthetic catalog provider.",
+            keyword: "provider",
+          },
+          provider: { displayName: options.providerId },
+        },
+      },
+      manifest: {
+        supportedHosts: ["cli", "desktop"],
+        requestedCapabilities: ["provider"],
+        contributes: {
+          providers: [
+            {
+              id: options.providerId,
+              displayName: { message: "provider.displayName" },
+              icon: { type: "file", path: "icon.svg" },
+              capabilities: ["chat", "catalog"],
+              models: { catalog: true, manual: false },
+              ...(options.catalogTtl ? { catalogTtl: options.catalogTtl } : {}),
+              credentialSlots: options.credentialSlots ?? [],
+              connectForm: { fields: [] },
+            },
+          ],
+        },
+      },
+    }),
+    "utf8",
+  );
+  await writeFile(
+    path.join(dir, "index.mjs"),
+    `export function activate() {
+  return {
+    providers: {
+      ${JSON.stringify(options.providerId)}: {
+        async createInstance() {
+          return {
+            async testConnection() {},
+            catalog: {
+              async list() {
+                return structuredClone(globalThis[${JSON.stringify(options.stateKey)}] || []);
+              },
+            },
+            chat: {
+              async *streamTurn(req) {
+                yield {
+                  type: "finish",
+                  result: {
+                    assistant: { role: "assistant", content: [{ type: "text", text: "ok:" + req.model.name }] },
+                    usage: { inputTokens: 1, outputTokens: 1 },
+                  },
+                };
+              },
+            },
+            dispose() {},
+          };
+        },
+      },
+    },
+  };
+}\n`,
+    "utf8",
+  );
+}
+
+async function startMinimalCatalogDaemon(options: {
+  name: string;
+  providerId: string;
+  initialModels: Array<Record<string, unknown>>;
+  credentialSlots?: Array<{ key: string; required?: boolean }>;
+  catalogTtl?: string;
+}): Promise<{
+  dataDir: string;
+  client: ServerRpcClient;
+  setCatalog: (models: Array<Record<string, unknown>>) => void;
+}> {
+  const dataDir = await mkdtemp(path.join(tmpdir(), `sp-${options.providerId}-`));
+  const extSrcDir = await mkdtemp(path.join(tmpdir(), `sp-${options.providerId}-ext-`));
+  const emptyBuiltInRoot = await mkdtemp(path.join(tmpdir(), `sp-${options.providerId}-bi-`));
+  const stateKey = `__spiritCatalog_${options.providerId}_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+  const setCatalog = (models: Array<Record<string, unknown>>) => {
+    (globalThis as Record<string, unknown>)[stateKey] = models;
+  };
+  setCatalog(options.initialModels);
+  cleanups.push(
+    () => {
+      delete (globalThis as Record<string, unknown>)[stateKey];
+    },
+    () => rm(dataDir, { recursive: true, force: true }),
+    () => rm(extSrcDir, { recursive: true, force: true }),
+    () => rm(emptyBuiltInRoot, { recursive: true, force: true }),
+  );
+
+  await mkdir(path.join(emptyBuiltInRoot, ".spirit"), { recursive: true });
+  await writeFile(
+    path.join(emptyBuiltInRoot, ".spirit", "marketplace.json"),
+    JSON.stringify({ schemaVersion: 1, name: "built-in", displayName: "Built-in", extensions: [] }),
+    "utf8",
+  );
+  const extDir = path.join(extSrcDir, options.name);
+  await writeMinimalCatalogExtension(extDir, { ...options, stateKey });
+
+  const extensionRuntime = new DaemonExtensionRuntime({
+    spiritDataDir: dataDir,
+    builtInRegistryRoot: emptyBuiltInRoot,
+  });
+  await extensionRuntime.manager.installPreparedDirectory({ preparedDirectoryPath: extDir });
+  const providerRuntime = new DaemonProviderRuntime({
+    spiritDataDir: dataDir,
+    extensionRuntime,
+    keyringStore: createMemoryKeyringStore(),
+  });
+  const daemon = await startDaemon({
+    dataDir,
+    version: "0.0.0-test",
+    idleExitGraceMs: null,
+    extensionRuntime,
+    providerRuntime,
+    log: () => {},
+  });
+  cleanups.push(() => daemon.close());
+
+  const token = await readCurrentToken(dataDir);
+  assert.ok(token);
+  const client = new ServerRpcClient({ url: daemon.url, token });
+  await client.connect();
+  cleanups.push(() => client.close());
+  return { dataDir, client, setCatalog };
+}
+
 describe("daemon provider.* RPC suite", () => {
   it("supports zero-activation catalog, connect, auth, models, MCP gating, replaceConfig protection, media/completion/worktree, and live turns", async () => {
     const dataDir = await mkdtemp(path.join(tmpdir(), "sp-rpc-"));
@@ -575,7 +740,7 @@ describe("daemon provider.* RPC suite", () => {
       /Unknown provider authorization session/,
     );
 
-    // 6. provider.connect persists instance + tests connection + brings requiresProviderInstance MCP online!
+    // 6. provider.connect persists instance + tests connection + primes catalog + brings requiresProviderInstance MCP online!
     const connected = await client.call<{
       instance: { id: string; extensionId: string; provider: string };
       activeModel?: { providerId: string; name: string };
@@ -583,7 +748,7 @@ describe("daemon provider.* RPC suite", () => {
       extensionId: "built-in/studio-provider",
       providerId: "studio",
       credentials: { apiKey: "test-studio-token" },
-      models: [{ name: "studio-pro" }, { name: "studio-canvas" }],
+      primeCatalog: true,
       setActiveModel: true,
     });
     assert.equal(connected.instance.id, "studio");
@@ -611,12 +776,14 @@ describe("daemon provider.* RPC suite", () => {
     // 7. provider.models.refresh populates model archive WITHOUT mutating config.json!
     const configPath = path.join(dataDir, "config.json");
     const configBeforeRefresh = await readFile(configPath, "utf8");
-    const refreshed = await client.call<{ instanceId: string; models: Array<{ name: string }> }>(
-      PROVIDER_MODELS_REFRESH,
-      { instanceId: "studio" },
-    );
+    const refreshed = await client.call<{
+      instanceId: string;
+      models: Array<{ name: string; inCatalog: boolean; isManual: boolean }>;
+      catalog?: { state: string; refreshing: boolean };
+    }>(PROVIDER_MODELS_REFRESH, { instanceId: "studio" });
     assert.equal(refreshed.instanceId, "studio");
     assert.equal(refreshed.models.length, 2);
+    assert.equal(refreshed.catalog?.state, "ready");
     const configAfterRefresh = await readFile(configPath, "utf8");
     assert.equal(
       configAfterRefresh,
@@ -625,37 +792,59 @@ describe("daemon provider.* RPC suite", () => {
     );
 
     const modelsListed = await client.call<{
-      models: Array<{ name: string; profileSource: string }>;
-      catalogModels: Array<{ name: string }>;
+      instanceId: string;
+      models: Array<{
+        name: string;
+        inCatalog: boolean;
+        isManual: boolean;
+        profileSource: string;
+      }>;
+      catalog?: { state: string };
     }>(PROVIDER_MODELS_LIST, { instanceId: "studio" });
-    assert.equal(modelsListed.catalogModels.length, 2);
+    assert.equal(modelsListed.models.length, 2);
+    assert.equal(
+      modelsListed.models.every((m) => m.inCatalog && !m.isManual),
+      true,
+    );
+    assert.equal("catalogModels" in (modelsListed as Record<string, unknown>), false);
+    assert.equal(modelsListed.catalog?.state, "ready");
     assert.equal(
       modelsListed.models.find((m) => m.name === "studio-pro")?.profileSource,
       "catalog",
     );
 
-    // 8. provider.models.add / update / remove
-    const added = await client.call<{ added: string[] }>(PROVIDER_MODELS_ADD, {
+    // 8. provider.manualModels.add / provider.models.updatePreferences / provider.manualModels.remove
+    const added = await client.call<{ added: string[] }>(PROVIDER_MANUAL_MODELS_ADD, {
       instanceId: "studio",
       models: [{ name: "studio-mini" }],
     });
     assert.deepEqual(added.added, ["studio-mini"]);
 
-    const updatedModel = await client.call<{ model: { name: string; effort?: string } }>(
-      PROVIDER_MODELS_UPDATE,
-      {
-        instanceId: "studio",
-        modelName: "studio-mini",
-        patch: { effort: "low" },
-      },
-    );
-    assert.equal(updatedModel.model.effort, "low");
+    const updatedPreferences = await client.call<{
+      modelName: string;
+      preferences?: { effort?: string };
+    }>(PROVIDER_MODELS_UPDATE_PREFERENCES, {
+      instanceId: "studio",
+      modelName: "studio-mini",
+      patch: { effort: "low" },
+    });
+    assert.equal(updatedPreferences.modelName, "studio-mini");
+    assert.equal(updatedPreferences.preferences?.effort, "low");
 
-    const removedModel = await client.call<{ removed: boolean }>(PROVIDER_MODELS_REMOVE, {
+    const removedModel = await client.call<{ removed: boolean }>(PROVIDER_MANUAL_MODELS_REMOVE, {
       instanceId: "studio",
       modelName: "studio-mini",
     });
     assert.equal(removedModel.removed, true);
+
+    await assert.rejects(
+      () =>
+        client.call(PROVIDER_MANUAL_MODELS_REMOVE, {
+          instanceId: "studio",
+          modelName: "studio-pro",
+        }),
+      /provided by the provider catalog and cannot be removed/,
+    );
 
     // 9. host.replaceConfig must NEVER overwrite providers[]!
     const configBeforeReplace = JSON.parse(await readFile(configPath, "utf8")) as {
@@ -941,7 +1130,6 @@ describe("daemon provider.* RPC suite", () => {
             extensionId: "built-in/custom",
             provider: "custom",
             config: { protocol: "chat-completions", baseUrl: "https://fixture.invalid/v1" },
-            models: [],
           },
         ],
         activeModel: { providerId: "", name: "" },
@@ -967,7 +1155,7 @@ describe("daemon provider.* RPC suite", () => {
 
     // #10.9: setActiveModel: true must treat emptyModelRef as unset and call onProvidersChanged
     await handleProviderRpc(
-      PROVIDER_MODELS_ADD,
+      PROVIDER_MANUAL_MODELS_ADD,
       {
         instanceId: "alpha",
         models: [{ name: "model-1" }],
@@ -982,7 +1170,7 @@ describe("daemon provider.* RPC suite", () => {
     assert.deepEqual(afterAdd.activeModel, { providerId: "alpha", name: "model-1" });
 
     await handleProviderRpc(
-      PROVIDER_MODELS_UPDATE,
+      PROVIDER_MODELS_UPDATE_PREFERENCES,
       {
         instanceId: "alpha",
         modelName: "model-1",
@@ -993,7 +1181,7 @@ describe("daemon provider.* RPC suite", () => {
     assert.equal(changedCount, 2);
 
     await handleProviderRpc(
-      PROVIDER_MODELS_REMOVE,
+      PROVIDER_MANUAL_MODELS_REMOVE,
       {
         instanceId: "alpha",
         modelName: "model-1",
@@ -1004,7 +1192,7 @@ describe("daemon provider.* RPC suite", () => {
 
     // #10.7: provider.codeCompletion.abort aborts an in-flight generateJsonSchema signal
     await handleProviderRpc(
-      PROVIDER_MODELS_ADD,
+      PROVIDER_MANUAL_MODELS_ADD,
       {
         instanceId: "alpha",
         models: [{ name: "model-1" }],
@@ -1063,166 +1251,247 @@ describe("daemon provider.* RPC suite", () => {
     assert.deepEqual(await reqPromise, { operations: [] });
   });
 
-  it("merges field-level provider.models.update patches across concurrent writes, clears single fields, and preserves manual profile", async () => {
-    const dataDir = await mkdtemp(path.join(tmpdir(), "spirit-provider-patch-"));
-    cleanups.push(() => rm(dataDir, { recursive: true, force: true }));
-
-    const manualProfile = {
-      displayName: "Custom Pro",
-      contextLength: 256_000,
-      applyPatch: true,
-    };
-
-    const configPath = path.join(dataDir, "config.json");
-    await writeFile(
-      configPath,
-      JSON.stringify(
+  it("broadcasts provider.changed on catalog model delta without mutating config.json, writes/clears sparse preferences on newly discovered catalog models, and rejects manualMutations on catalog-only providers/models", async () => {
+    const { dataDir, client, setCatalog } = await startMinimalCatalogDaemon({
+      name: "catalog-only-ext",
+      providerId: "catalog-only",
+      credentialSlots: [{ key: "apiKey", required: true }],
+      initialModels: [
         {
-          schemaVersion: 1,
-          providers: [
-            {
-              id: "alpha",
-              extensionId: "test/alpha",
-              provider: "alpha",
-              enabled: true,
-              config: {},
-              models: [
-                {
-                  name: "model-1",
-                  thinkingEnabled: true,
-                  mode: "deep",
-                  profile: manualProfile,
-                },
-              ],
-            },
-          ],
-          activeModel: { providerId: "alpha", name: "model-1" },
+          name: "cat-alpha",
+          capabilities: ["languageModel"],
+          effort: { values: ["low", "medium", "high"], default: "medium" },
         },
-        null,
-        2,
-      ),
-    );
-
-    const extensionRuntime = new DaemonExtensionRuntime({ spiritDataDir: dataDir });
-    const providerRuntime = new DaemonProviderRuntime({
-      spiritDataDir: dataDir,
-      extensionRuntime,
-      keyringStore: createMemoryKeyringStore(),
-    });
-    cleanups.push(() => providerRuntime.dispose());
-
-    const ctx = {
-      providerRuntime,
-      onProvidersChanged: async () => {},
-    };
-
-    // Order 1: serviceTier then effort (two independent patches from the same initial state)
-    await handleProviderRpc(
-      PROVIDER_MODELS_UPDATE,
-      { instanceId: "alpha", modelName: "model-1", patch: { serviceTier: "priority" } },
-      ctx,
-    );
-    const afterOrder1 = (await handleProviderRpc(
-      PROVIDER_MODELS_UPDATE,
-      { instanceId: "alpha", modelName: "model-1", patch: { effort: "high" } },
-      ctx,
-    )) as { model: Record<string, unknown> };
-    assert.deepEqual(afterOrder1.model, {
-      name: "model-1",
-      effort: "high",
-      thinkingEnabled: true,
-      serviceTier: "priority",
-      mode: "deep",
-      profile: manualProfile,
+        { name: "cat-beta", capabilities: ["languageModel"] },
+      ],
     });
 
-    // Clear both, then apply in reverse order (effort then serviceTier)
-    await handleProviderRpc(
-      PROVIDER_MODELS_UPDATE,
+    const providerChangedEvents: Array<{ reason: string; instanceId?: string }> = [];
+    client.onNotification((note) => {
+      if (note.method === PROVIDER_CHANGED) {
+        providerChangedEvents.push(note.params as { reason: string; instanceId?: string });
+      }
+    });
+
+    const connected = await client.call<{
+      instance: { id: string };
+      activeModel?: { providerId: string; name: string };
+    }>(PROVIDER_CONNECT, {
+      extensionId: "built-in/catalog-only-ext",
+      providerId: "catalog-only",
+      credentials: { apiKey: "cat-secret" },
+      primeCatalog: true,
+      setActiveModel: true,
+    });
+    assert.equal(connected.instance.id, "catalog-only");
+    assert.deepEqual(connected.activeModel, { providerId: "catalog-only", name: "cat-alpha" });
+
+    // Catalog-only provider rejects both manualModels.add and manualModels.remove
+    await assert.rejects(
+      () =>
+        client.call(PROVIDER_MANUAL_MODELS_ADD, {
+          instanceId: "catalog-only",
+          models: [{ name: "custom-model" }],
+        }),
+      /does not support manual models/,
+    );
+    await assert.rejects(
+      () =>
+        client.call(PROVIDER_MANUAL_MODELS_REMOVE, {
+          instanceId: "catalog-only",
+          modelName: "cat-alpha",
+        }),
+      /provided by the provider catalog and cannot be removed/,
+    );
+
+    // Mutate upstream catalog: remove cat-beta and add cat-gamma
+    const configPath = path.join(dataDir, "config.json");
+    const configBeforeRefresh = await readFile(configPath, "utf8");
+    providerChangedEvents.length = 0;
+
+    setCatalog([
       {
-        instanceId: "alpha",
-        modelName: "model-1",
-        patch: { serviceTier: null, effort: null },
+        name: "cat-alpha",
+        capabilities: ["languageModel"],
+        effort: { values: ["low", "medium", "high"], default: "medium" },
       },
-      ctx,
-    );
-    await handleProviderRpc(
-      PROVIDER_MODELS_UPDATE,
-      { instanceId: "alpha", modelName: "model-1", patch: { effort: "medium" } },
-      ctx,
-    );
-    const afterOrder2 = (await handleProviderRpc(
-      PROVIDER_MODELS_UPDATE,
-      { instanceId: "alpha", modelName: "model-1", patch: { serviceTier: "flex" } },
-      ctx,
-    )) as { model: Record<string, unknown> };
-    assert.deepEqual(afterOrder2.model, {
-      name: "model-1",
-      effort: "medium",
-      thinkingEnabled: true,
-      serviceTier: "flex",
-      mode: "deep",
-      profile: manualProfile,
-    });
-
-    // Concurrent interleaved writes under config write lock preserve both fields
-    await Promise.all([
-      handleProviderRpc(
-        PROVIDER_MODELS_UPDATE,
-        { instanceId: "alpha", modelName: "model-1", patch: { effort: "xhigh" } },
-        ctx,
-      ),
-      handleProviderRpc(
-        PROVIDER_MODELS_UPDATE,
-        { instanceId: "alpha", modelName: "model-1", patch: { serviceTier: "priority" } },
-        ctx,
-      ),
+      {
+        name: "cat-gamma",
+        capabilities: ["languageModel"],
+        effort: { values: ["low", "medium", "high"], default: "medium" },
+      },
     ]);
-    const persistedAfterConcurrent = JSON.parse(await readFile(configPath, "utf8")) as {
-      providers: Array<{ models: Array<Record<string, unknown>> }>;
+
+    const refreshed = await client.call<{
+      instanceId: string;
+      models: Array<{ name: string; inCatalog: boolean; isManual: boolean }>;
+      catalog?: { state: string; refreshing: boolean };
+    }>(PROVIDER_MODELS_REFRESH, { instanceId: "catalog-only" });
+
+    assert.deepEqual(
+      refreshed.models.map((m) => m.name),
+      ["cat-alpha", "cat-gamma"],
+    );
+    assert.equal(
+      refreshed.models.every((m) => m.inCatalog && !m.isManual),
+      true,
+    );
+    assert.equal(refreshed.catalog?.state, "ready");
+    assert.equal(
+      await readFile(configPath, "utf8"),
+      configBeforeRefresh,
+      "catalog refresh with added/removed models must never mutate config.json",
+    );
+
+    // Wait briefly for the broadcast notification to flush over WS
+    for (let i = 0; i < 40 && !providerChangedEvents.some((e) => e.reason === "catalog"); i++) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    assert.equal(
+      providerChangedEvents.some(
+        (event) => event.reason === "catalog" && event.instanceId === "catalog-only",
+      ),
+      true,
+      "catalog refresh that adds/removes models must broadcast provider.changed (reason: catalog)",
+    );
+
+    // Identical subsequent refresh does NOT emit a redundant catalog provider.changed event
+    providerChangedEvents.length = 0;
+    await client.call(PROVIDER_MODELS_REFRESH, { instanceId: "catalog-only" });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    assert.equal(
+      providerChangedEvents.some((event) => event.reason === "catalog"),
+      false,
+    );
+
+    // First-time preference write on newly discovered catalog model cat-gamma
+    const firstPref = await client.call<{
+      instance: Record<string, unknown>;
+      modelName: string;
+      preferences?: { effort?: string };
+    }>(PROVIDER_MODELS_UPDATE_PREFERENCES, {
+      instanceId: "catalog-only",
+      modelName: "cat-gamma",
+      patch: { effort: "high" },
+    });
+    assert.equal(firstPref.modelName, "cat-gamma");
+    assert.deepEqual(firstPref.preferences, { effort: "high" });
+    assert.equal("manualModels" in firstPref.instance, false);
+
+    const listedAfterPref = await client.call<{
+      models: Array<{
+        name: string;
+        inCatalog: boolean;
+        isManual: boolean;
+        preferences?: { effort?: string };
+      }>;
+    }>(PROVIDER_MODELS_LIST, { instanceId: "catalog-only" });
+    const gammaEntry = listedAfterPref.models.find((m) => m.name === "cat-gamma");
+    assert.ok(gammaEntry);
+    assert.equal(gammaEntry.inCatalog, true);
+    assert.equal(gammaEntry.isManual, false);
+    assert.deepEqual(gammaEntry.preferences, { effort: "high" });
+
+    // Clearing the last preference removes empty modelPreferences from config.json
+    const clearedPref = await client.call<{
+      instance: Record<string, unknown>;
+      modelName: string;
+      preferences?: Record<string, unknown>;
+    }>(PROVIDER_MODELS_UPDATE_PREFERENCES, {
+      instanceId: "catalog-only",
+      modelName: "cat-gamma",
+      patch: { effort: null },
+    });
+    assert.equal(clearedPref.modelName, "cat-gamma");
+    assert.equal("preferences" in clearedPref, false);
+    assert.equal("modelPreferences" in clearedPref.instance, false);
+    const finalConfig = JSON.parse(await readFile(configPath, "utf8")) as {
+      providers: Array<Record<string, unknown>>;
     };
-    assert.deepEqual(persistedAfterConcurrent.providers[0]?.models[0], {
-      name: "model-1",
-      effort: "xhigh",
-      thinkingEnabled: true,
-      serviceTier: "priority",
-      mode: "deep",
-      profile: manualProfile,
+    assert.equal("modelPreferences" in (finalConfig.providers[0] ?? {}), false);
+    assert.equal("manualModels" in (finalConfig.providers[0] ?? {}), false);
+  });
+
+  it("rebinds an existing unconfigured session automatically when its historical catalog model returns", async () => {
+    const workspaceRoot = await mkdtemp(path.join(tmpdir(), "sp-rebind-ws-"));
+    cleanups.push(() => rm(workspaceRoot, { recursive: true, force: true }));
+
+    const { client, setCatalog } = await startMinimalCatalogDaemon({
+      name: "rebind-provider",
+      providerId: "rebind",
+      catalogTtl: "1h",
+      initialModels: [{ name: "other-model", capabilities: ["languageModel"] }],
+    });
+    await client.call(SERVER_INITIALIZE, { clientKind: "cli", clientVersion: "0.0.0-test" });
+
+    // Connect with only "other-model", then point activeModel to historical "returning-model".
+    await client.call(PROVIDER_CONNECT, {
+      extensionId: "built-in/rebind-provider",
+      providerId: "rebind",
+      instanceId: "rebind",
+      config: {},
+      setActiveModel: { providerId: "rebind", name: "returning-model" },
     });
 
-    // Clearing a single field removes only that field and keeps everything else including manual profile
-    const afterSingleClear = (await handleProviderRpc(
-      PROVIDER_MODELS_UPDATE,
-      { instanceId: "alpha", modelName: "model-1", patch: { serviceTier: null } },
-      ctx,
-    )) as { model: Record<string, unknown> };
-    assert.deepEqual(afterSingleClear.model, {
-      name: "model-1",
-      effort: "xhigh",
-      thinkingEnabled: true,
-      mode: "deep",
-      profile: manualProfile,
+    // Open session while "returning-model" is absent -> runtime records unconfiguredError.
+    const created = await client.call<{ sessionId: string }>(SESSION_CREATE, {
+      workspaceRoot,
+      approvalLevel: "default",
     });
-    assert.equal("serviceTier" in afterSingleClear.model, false);
+    await client.call(SESSION_ATTACH, { sessionId: created.sessionId });
+    await assert.rejects(
+      () =>
+        client.call(SESSION_SUBMIT_USER_TURN, {
+          sessionId: created.sessionId,
+          text: "First attempt while absent",
+        }),
+      /returning-model/,
+    );
 
-    // Invalid patch keys (including legacy name field) are rejected without corrupting config
-    await assert.rejects(
-      () =>
-        handleProviderRpc(
-          PROVIDER_MODELS_UPDATE,
-          { instanceId: "alpha", modelName: "model-1", patch: { name: "other" } },
-          ctx,
-        ),
-      /unknown key/,
-    );
-    await assert.rejects(
-      () =>
-        handleProviderRpc(
-          PROVIDER_MODELS_UPDATE,
-          { instanceId: "alpha", modelName: "model-1", patch: "not-an-object" },
-          ctx,
-        ),
-      /missing patch/,
-    );
+    // Now re-list "returning-model" in the catalog and wait for PROVIDER_CHANGED broadcast.
+    setCatalog([
+      { name: "other-model", capabilities: ["languageModel"] },
+      { name: "returning-model", capabilities: ["languageModel"] },
+    ]);
+    const catalogBroadcast = new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(
+        () => reject(new Error("timed out waiting for provider.changed")),
+        5_000,
+      );
+      const off = client.onNotification((note) => {
+        if (note.method === PROVIDER_CHANGED) {
+          clearTimeout(timer);
+          off();
+          resolve();
+        }
+      });
+    });
+    await client.call(PROVIDER_MODELS_REFRESH, { instanceId: "rebind", force: true });
+    await catalogBroadcast;
+
+    // The existing session must now have rebound automatically and complete a turn cleanly!
+    const turnFinished = new Promise<{ kind: string; assistantText: string }>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("timed out waiting for turn finish")), 5_000);
+      const off = client.onNotification((note) => {
+        if (note.method === SESSION_TURN_FINISHED) {
+          clearTimeout(timer);
+          off();
+          const params = note.params as {
+            sessionId?: string;
+            result?: { kind: string; assistantText: string };
+          };
+          if (params.sessionId === created.sessionId && params.result) {
+            resolve(params.result);
+          }
+        }
+      });
+    });
+    await client.call(SESSION_SUBMIT_USER_TURN, {
+      sessionId: created.sessionId,
+      text: "Second attempt after re-list",
+    });
+    const turnResult = await turnFinished;
+    assert.equal(turnResult.kind, "completed");
+    assert.equal(turnResult.assistantText, "ok:returning-model");
   });
 });

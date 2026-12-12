@@ -45,7 +45,7 @@ async function fixture() {
           provider: "custom",
           config: { protocol: "chat-completions", baseUrl: "https://fixture.invalid/v1" },
           credentials: { apiKey: { value: "fixture-key" } },
-          models: [{ name: "fixture-model" }, { name: "next-model" }],
+          manualModels: [{ name: "fixture-model" }, { name: "next-model" }],
         },
       ],
       activeModel: { providerId: "fixture", name: "fixture-model" },
@@ -874,7 +874,7 @@ async function writeModelSelectionConfig(dataDir: string) {
           provider: "custom",
           config: { protocol: "chat-completions", baseUrl: "https://alpha.invalid/v1" },
           credentials: { apiKey: { value: "fixture-key" } },
-          models: [
+          manualModels: [
             { name: "shared", profile: { capabilities: ["languageModel"] } },
             { name: "vendor/reasoning", profile: { capabilities: ["languageModel"] } },
             { name: "image-only", profile: { capabilities: ["imageGeneration"] } },
@@ -886,7 +886,7 @@ async function writeModelSelectionConfig(dataDir: string) {
           provider: "custom",
           config: { protocol: "chat-completions", baseUrl: "https://beta.invalid/v1" },
           credentials: { apiKey: { value: "fixture-key" } },
-          models: [
+          manualModels: [
             { name: "shared", profile: { capabilities: ["languageModel"] } },
             { name: "image-only", profile: { capabilities: ["imageGeneration"] } },
           ],
@@ -954,7 +954,7 @@ it("refreshes the subagent language-model catalog in live tool definitions", asy
     provider: "custom",
     config: { protocol: "chat-completions", baseUrl: "https://gamma.invalid/v1" },
     credentials: { apiKey: { value: "fixture-key" } },
-    models: [{ name: "latest", profile: { capabilities: ["languageModel"] } }],
+    manualModels: [{ name: "latest", profile: { capabilities: ["languageModel"] } }],
   });
   await writeFile(configPath, JSON.stringify(config));
 

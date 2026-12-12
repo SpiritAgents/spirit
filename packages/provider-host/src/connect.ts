@@ -11,11 +11,16 @@ import {
   type ModelRef,
 } from "@spiritagent/config/schema";
 import {
+  applyProviderModelPreferencesPatch,
+  getProviderModelPreferences,
   validateExtensionProviderConfigShell,
+  withProviderModelPreferences,
   type ExtensionSpiritConfigFile,
   type ProviderCredentialChannel,
   type ProviderInstanceConfigEntry,
-  type ProviderModelIntentEntry,
+  type ProviderManualModelEntry,
+  type ProviderModelPreferences,
+  type ProviderModelPreferencesPatch,
 } from "@spiritagent/config/provider-config";
 import {
   deleteAllProviderInstanceCredentialsLocked,
@@ -37,8 +42,16 @@ import {
 } from "@spiritagent/provider";
 
 import { findProviderContribution, resolveProviderContribution } from "./contribution.js";
-import { ProviderLoopbackUnavailableError } from "./errors.js";
-import { assertSafeInstanceId, type ProviderModelArchiveRecord } from "./profile-archive.js";
+import { ProviderLoopbackUnavailableError, ProviderModelNotFoundError } from "./errors.js";
+import {
+  assertSafeInstanceId,
+  canonicalJson,
+  computeInstanceConfigHash,
+  pickDefaultActiveModelName,
+  resolveEffectiveProviderModel,
+  resolveEffectiveProviderModels,
+  type ProviderModelArchiveRecord,
+} from "./profile-archive.js";
 import type { ProviderHostRegistry } from "./registry.js";
 
 const ROLE_REF_KEYS = [
@@ -284,12 +297,16 @@ export interface ConnectProviderInstanceRequest {
   credentials?: Record<string, string>;
   /** Explicit credential channel declarations (e.g. `{ env: "..." }` or external keyring). */
   credentialChannels?: Record<string, ProviderCredentialChannel>;
-  models?: ProviderModelIntentEntry[];
-  /** Explicit role ref or `true` to set `activeModel` to the first model when currently unset. */
+  /** Explicit manual model declarations (only allowed when `contribution.models.manual` is true). */
+  manualModels?: ProviderManualModelEntry[];
+  /** Explicit role ref or `true` to initialize `activeModel` from effective models when unset. */
   setActiveModel?: ModelRef | boolean;
   /** Skip `testConnection` (defaults to `false`). */
   skipTestConnection?: boolean;
-  /** Prime the model profile archive via `refreshCatalog` after connecting (defaults to `false`). */
+  /**
+   * Prime the model profile archive via `refreshCatalog` after connecting.
+   * Defaults to `true` for catalog-capable providers (`contribution.models.catalog`).
+   */
   primeCatalog?: boolean;
   signal?: AbortSignal;
 }
@@ -404,6 +421,12 @@ export async function connectProviderInstance(
       throw new Error(`Invalid provider connection settings: ${allErrors.join(" ")}`);
     }
 
+    if (request.manualModels && request.manualModels.length > 0 && !contribution.models.manual) {
+      throw new Error(
+        `Provider "${contribution.id}" does not support manual models; models are discovered from its catalog.`,
+      );
+    }
+
     const candidateEntry: ProviderInstanceConfigEntry = {
       id: instanceId,
       extensionId: request.extensionId,
@@ -414,7 +437,9 @@ export async function connectProviderInstance(
       ...(effectiveCredentialChannels !== undefined
         ? { credentials: structuredClone(effectiveCredentialChannels) }
         : {}),
-      models: structuredClone(request.models ?? []),
+      ...(request.manualModels && request.manualModels.length > 0
+        ? { manualModels: structuredClone(request.manualModels) }
+        : {}),
     };
 
     // Test connectivity with an in-memory credential overlay so failed reconnects never clobber
@@ -465,7 +490,9 @@ export async function connectProviderInstance(
       ],
     };
 
+    const shouldPrimeCatalog = contribution.models.catalog && (request.primeCatalog ?? true);
     let archive: ProviderModelArchiveRecord | undefined;
+    let wroteArchive = false;
     let persistedConfig: ExtensionSpiritConfigFile;
     let persistedEntry: ProviderInstanceConfigEntry;
     try {
@@ -490,11 +517,24 @@ export async function connectProviderInstance(
         await registry.disposeInstance(instanceId, { abortInFlight: false });
       }
 
-      if (request.primeCatalog && contribution.models.catalog) {
+      if (shouldPrimeCatalog) {
         archive = await registry.refreshCatalog(candidateConfig, instanceId, {
           force: true,
           ...(request.signal !== undefined ? { signal: request.signal } : {}),
         });
+        if (!isReconnect && archive !== undefined) {
+          wroteArchive = true;
+        }
+      } else if (contribution.models.catalog) {
+        const fingerprint = registry.computeInstanceCredentialFingerprint(
+          candidateEntry,
+          contribution,
+        );
+        archive = await registry.archive.read(
+          instanceId,
+          fingerprint,
+          computeInstanceConfigHash(candidateEntry),
+        );
       }
 
       const updated = await updateExtensionSpiritConfigLocked(registry.spiritDataDir, (current) => {
@@ -525,6 +565,18 @@ export async function connectProviderInstance(
           request.credentialChannels,
           trimmedPlaintextSlots,
         );
+        const finalManualModels =
+          request.manualModels !== undefined
+            ? request.manualModels.length > 0
+              ? structuredClone(request.manualModels)
+              : undefined
+            : existingCurrent?.manualModels
+              ? structuredClone(existingCurrent.manualModels)
+              : undefined;
+        const finalPreferences = existingCurrent?.modelPreferences
+          ? structuredClone(existingCurrent.modelPreferences)
+          : undefined;
+
         const finalEntry: ProviderInstanceConfigEntry = existingCurrent
           ? {
               ...candidateEntry,
@@ -533,11 +585,18 @@ export async function connectProviderInstance(
                 request.config,
                 existingCurrent.config,
               ),
-              ...(request.models === undefined
-                ? { models: structuredClone(existingCurrent.models) }
-                : {}),
             }
           : { ...candidateEntry };
+        if (finalManualModels !== undefined && finalManualModels.length > 0) {
+          finalEntry.manualModels = finalManualModels;
+        } else {
+          delete finalEntry.manualModels;
+        }
+        if (finalPreferences !== undefined && Object.keys(finalPreferences).length > 0) {
+          finalEntry.modelPreferences = finalPreferences;
+        } else {
+          delete finalEntry.modelPreferences;
+        }
         if (finalCredentialChannels !== undefined) {
           finalEntry.credentials = finalCredentialChannels;
         } else {
@@ -556,8 +615,16 @@ export async function connectProviderInstance(
         };
 
         if (request.setActiveModel === true) {
-          if ((!next.activeModel || isEmptyModelRef(next.activeModel)) && finalEntry.models[0]) {
-            next.activeModel = { providerId: finalEntry.id, name: finalEntry.models[0].name };
+          if (!next.activeModel || isEmptyModelRef(next.activeModel)) {
+            const effectiveModels = resolveEffectiveProviderModels({
+              entry: finalEntry,
+              ...(archive !== undefined ? { archiveRecord: archive } : {}),
+              supportsCatalog: contribution.models.catalog,
+            });
+            const picked = pickDefaultActiveModelName(effectiveModels);
+            if (picked !== undefined) {
+              next.activeModel = { providerId: finalEntry.id, name: picked };
+            }
           }
         } else if (typeof request.setActiveModel === "object") {
           next.activeModel = request.setActiveModel;
@@ -576,10 +643,25 @@ export async function connectProviderInstance(
         writtenSlots,
         lockOptions,
       );
+      if (wroteArchive) {
+        try {
+          await registry.deleteInstanceArchive(instanceId);
+        } catch {
+          // Best-effort archive cleanup so the original error is surfaced.
+        }
+      }
       throw error;
     }
 
     await registry.disposeInstance(instanceId, { abortInFlight: false });
+    if (
+      isReconnect &&
+      !shouldPrimeCatalog &&
+      existingEntry !== undefined &&
+      canonicalJson(existingEntry.config) !== canonicalJson(persistedEntry.config)
+    ) {
+      await registry.deleteInstanceArchive(instanceId);
+    }
 
     return {
       instance: persistedEntry,
@@ -608,7 +690,8 @@ export interface UpdateProviderInstanceRequest {
   /** Plaintext credential updates; `null` deletes the slot from internal keyring. */
   credentials?: Record<string, string | null>;
   credentialChannels?: Record<string, ProviderCredentialChannel> | null;
-  models?: ProviderModelIntentEntry[];
+  /** Replaces explicit `manualModels`; `null` or `[]` clears all manual models. */
+  manualModels?: ProviderManualModelEntry[] | null;
 }
 
 export interface UpdateProviderInstanceResult {
@@ -632,7 +715,7 @@ function clearDanglingRoleRefs(
   return cleared;
 }
 
-/** Updates an existing provider instance's metadata, config, credentials, or models under lock. */
+/** Updates an existing provider instance's metadata, config, credentials, or manualModels under lock. */
 export async function updateProviderInstance(
   registry: ProviderHostRegistry,
   request: UpdateProviderInstanceRequest,
@@ -656,6 +739,16 @@ export async function updateProviderInstance(
         throw new Error(`Invalid provider config: ${schemaErrors.join(" ")}`);
       }
     }
+    if (
+      request.manualModels !== undefined &&
+      request.manualModels !== null &&
+      request.manualModels.length > 0 &&
+      !contribution.models.manual
+    ) {
+      throw new Error(
+        `Provider "${contribution.id}" does not support manual models; models are discovered from its catalog.`,
+      );
+    }
     const slotKeys = [
       ...Object.keys(request.credentials ?? {}),
       ...Object.keys(request.credentialChannels ?? {}),
@@ -678,7 +771,11 @@ export async function updateProviderInstance(
     registry.keyringStoreOverride !== undefined ? { store: registry.keyringStoreOverride } : {};
   const writtenSlots: WrittenCredentialSlot[] = [];
   let updatedConfig: ExtensionSpiritConfigFile;
-  let result: { instance: ProviderInstanceConfigEntry; clearedRoles: ProviderRoleRefKey[] };
+  let result: {
+    instance: ProviderInstanceConfigEntry;
+    clearedRoles: ProviderRoleRefKey[];
+    configChanged: boolean;
+  };
   try {
     if (request.credentials) {
       for (const [slot, value] of Object.entries(request.credentials)) {
@@ -698,6 +795,23 @@ export async function updateProviderInstance(
       }
     }
 
+    const catalogModelNames = new Set<string>();
+    if (request.manualModels !== undefined && contribution?.models.catalog) {
+      const targetEntry =
+        request.config !== undefined
+          ? { ...existingBefore, config: request.config }
+          : existingBefore;
+      const fingerprint = registry.computeInstanceCredentialFingerprint(targetEntry, contribution);
+      const archiveRecord = await registry.archive.read(
+        request.instanceId,
+        fingerprint,
+        computeInstanceConfigHash(targetEntry),
+      );
+      for (const model of archiveRecord?.models ?? []) {
+        catalogModelNames.add(model.name);
+      }
+    }
+
     const updated = await updateExtensionSpiritConfigLocked(registry.spiritDataDir, (current) => {
       const idx = current.providers.findIndex((entry) => entry.id === request.instanceId);
       if (idx < 0) {
@@ -708,8 +822,16 @@ export async function updateProviderInstance(
         ...prev,
         ...(request.enabled !== undefined ? { enabled: request.enabled } : {}),
         ...(request.config !== undefined ? { config: structuredClone(request.config) } : {}),
-        ...(request.models !== undefined ? { models: structuredClone(request.models) } : {}),
       };
+      if (request.manualModels === null) {
+        delete nextEntry.manualModels;
+      } else if (request.manualModels !== undefined) {
+        if (request.manualModels.length > 0) {
+          nextEntry.manualModels = structuredClone(request.manualModels);
+        } else {
+          delete nextEntry.manualModels;
+        }
+      }
       if (request.label === null) {
         delete nextEntry.label;
       } else if (request.label !== undefined) {
@@ -736,12 +858,23 @@ export async function updateProviderInstance(
         ...current,
         providers: nextProviders,
       };
-      const remainingModelNames = new Set(nextEntry.models.map((m) => m.name));
-      const clearedRoles = clearDanglingRoleRefs(
-        next,
-        (ref) => ref.providerId === request.instanceId && !remainingModelNames.has(ref.name),
-      );
-      return { next, result: { instance: nextEntry, clearedRoles } };
+      let clearedRoles: ProviderRoleRefKey[] = [];
+      if (request.manualModels !== undefined) {
+        const prevManualNames = new Set((prev.manualModels ?? []).map((m) => m.name));
+        const nextManualNames = new Set((nextEntry.manualModels ?? []).map((m) => m.name));
+        clearedRoles = clearDanglingRoleRefs(
+          next,
+          (ref) =>
+            ref.providerId === request.instanceId &&
+            prevManualNames.has(ref.name) &&
+            !nextManualNames.has(ref.name) &&
+            !catalogModelNames.has(ref.name),
+        );
+      }
+      const configChanged =
+        request.config !== undefined &&
+        canonicalJson(prev.config) !== canonicalJson(nextEntry.config);
+      return { next, result: { instance: nextEntry, clearedRoles, configChanged } };
     });
     updatedConfig = updated.config;
     result = updated.result;
@@ -764,6 +897,9 @@ export async function updateProviderInstance(
     await registry.disposeInstance(request.instanceId, {
       abortInFlight: request.enabled === false,
     });
+    if (result.configChanged) {
+      await registry.deleteInstanceArchive(request.instanceId);
+    }
   }
 
   return {
@@ -773,26 +909,39 @@ export async function updateProviderInstance(
   };
 }
 
-export interface RemoveModelFromInstanceRequest {
+export interface AddManualModelsToInstanceRequest {
   instanceId: string;
-  modelName: string;
+  models: ProviderManualModelEntry[];
+  setActiveModel?: ModelRef | boolean;
 }
 
-export interface RemoveModelFromInstanceResult {
+export interface AddManualModelsToInstanceResult {
   instance: ProviderInstanceConfigEntry;
   config: ExtensionSpiritConfigFile;
-  removed: boolean;
-  clearedRoles: ProviderRoleRefKey[];
+  added: string[];
 }
 
 /**
- * Removes one model from a provider instance without deleting the instance itself (0-model
- * instances remain valid and retain their connection & credentials).
+ * Adds explicit manual model declarations to a provider instance whose contribution supports
+ * `models.manual`. Catalog-only providers reject manual model additions.
  */
-export async function removeModelFromInstance(
+export async function addManualModelsToInstance(
   registry: ProviderHostRegistry,
-  request: RemoveModelFromInstanceRequest,
-): Promise<RemoveModelFromInstanceResult> {
+  request: AddManualModelsToInstanceRequest,
+): Promise<AddManualModelsToInstanceResult> {
+  const currentBefore = await readExtensionSpiritConfig(registry.spiritDataDir);
+  const existingBefore = currentBefore.providers.find((entry) => entry.id === request.instanceId);
+  if (!existingBefore) {
+    throw new Error(`Provider instance "${request.instanceId}" does not exist.`);
+  }
+  const ext = await registry.extensionManager.get(existingBefore.extensionId);
+  const contribution = findProviderContribution(ext, existingBefore.provider);
+  if (contribution && !contribution.models.manual) {
+    throw new Error(
+      `Provider "${contribution.id}" does not support manual models; models are discovered from its catalog.`,
+    );
+  }
+
   const { config, result } = await updateExtensionSpiritConfigLocked(
     registry.spiritDataDir,
     (current) => {
@@ -801,22 +950,139 @@ export async function removeModelFromInstance(
         throw new Error(`Provider instance "${request.instanceId}" does not exist.`);
       }
       const prev = current.providers[idx]!;
-      const filtered = prev.models.filter((model) => model.name !== request.modelName);
-      const removed = filtered.length !== prev.models.length;
+      const existingNames = new Set((prev.manualModels ?? []).map((m) => m.name));
+      const nextManualModels: ProviderManualModelEntry[] = structuredClone(prev.manualModels ?? []);
+      const added: string[] = [];
+
+      for (const model of request.models) {
+        const name = typeof model?.name === "string" ? model.name.trim() : "";
+        if (!name || existingNames.has(name)) {
+          continue;
+        }
+        existingNames.add(name);
+        nextManualModels.push({
+          name,
+          ...(model.profile !== undefined && Object.keys(model.profile).length > 0
+            ? { profile: structuredClone(model.profile) }
+            : {}),
+        });
+        added.push(name);
+      }
+
       const nextEntry: ProviderInstanceConfigEntry = {
         ...prev,
-        models: filtered,
+        ...(nextManualModels.length > 0 ? { manualModels: nextManualModels } : {}),
       };
+      if (nextManualModels.length === 0) {
+        delete nextEntry.manualModels;
+      }
+
       const nextProviders = [...current.providers];
       nextProviders[idx] = nextEntry;
       const next: ExtensionSpiritConfigFile = {
         ...current,
         providers: nextProviders,
       };
-      const clearedRoles = clearDanglingRoleRefs(
-        next,
-        (ref) => ref.providerId === request.instanceId && ref.name === request.modelName,
-      );
+
+      if (request.setActiveModel === true) {
+        if (!next.activeModel || isEmptyModelRef(next.activeModel)) {
+          const pickedName = added[0] ?? nextManualModels[0]?.name;
+          if (pickedName !== undefined) {
+            next.activeModel = { providerId: request.instanceId, name: pickedName };
+          }
+        }
+      } else if (typeof request.setActiveModel === "object") {
+        next.activeModel = request.setActiveModel;
+      }
+
+      return { next, result: { instance: nextEntry, added } };
+    },
+  );
+
+  return {
+    instance: result.instance,
+    config,
+    added: result.added,
+  };
+}
+
+export interface RemoveManualModelFromInstanceRequest {
+  instanceId: string;
+  modelName: string;
+}
+
+export interface RemoveManualModelFromInstanceResult {
+  instance: ProviderInstanceConfigEntry;
+  config: ExtensionSpiritConfigFile;
+  removed: boolean;
+  clearedRoles: ProviderRoleRefKey[];
+}
+
+/**
+ * Removes one explicit manual model declaration from a provider instance without deleting the
+ * instance itself. Catalog-only models cannot be removed or hidden through this command.
+ * Role references are cleared only when the removed manual model is not also present in the
+ * instance's valid catalog archive.
+ */
+export async function removeManualModelFromInstance(
+  registry: ProviderHostRegistry,
+  request: RemoveManualModelFromInstanceRequest,
+): Promise<RemoveManualModelFromInstanceResult> {
+  const currentBefore = await readExtensionSpiritConfig(registry.spiritDataDir);
+  const existingBefore = currentBefore.providers.find((entry) => entry.id === request.instanceId);
+  if (!existingBefore) {
+    throw new Error(`Provider instance "${request.instanceId}" does not exist.`);
+  }
+  const ext = await registry.extensionManager.get(existingBefore.extensionId);
+  const contribution = findProviderContribution(ext, existingBefore.provider);
+  let inCatalog = false;
+  if (contribution?.models.catalog) {
+    const fingerprint = registry.computeInstanceCredentialFingerprint(existingBefore, contribution);
+    const archiveRecord = await registry.archive.read(
+      request.instanceId,
+      fingerprint,
+      computeInstanceConfigHash(existingBefore),
+    );
+    inCatalog =
+      archiveRecord?.models.some((candidate) => candidate.name === request.modelName) === true;
+  }
+
+  const { config, result } = await updateExtensionSpiritConfigLocked(
+    registry.spiritDataDir,
+    (current) => {
+      const idx = current.providers.findIndex((entry) => entry.id === request.instanceId);
+      if (idx < 0) {
+        throw new Error(`Provider instance "${request.instanceId}" does not exist.`);
+      }
+      const prev = current.providers[idx]!;
+      const prevManual = prev.manualModels ?? [];
+      const filtered = prevManual.filter((model) => model.name !== request.modelName);
+      const removed = filtered.length !== prevManual.length;
+      if (!removed && inCatalog) {
+        throw new Error(
+          `Model "${request.modelName}" is provided by the provider catalog and cannot be removed.`,
+        );
+      }
+
+      const nextEntry: ProviderInstanceConfigEntry = { ...prev };
+      if (filtered.length > 0) {
+        nextEntry.manualModels = filtered;
+      } else {
+        delete nextEntry.manualModels;
+      }
+      const nextProviders = [...current.providers];
+      nextProviders[idx] = nextEntry;
+      const next: ExtensionSpiritConfigFile = {
+        ...current,
+        providers: nextProviders,
+      };
+      const clearedRoles =
+        removed && !inCatalog
+          ? clearDanglingRoleRefs(
+              next,
+              (ref) => ref.providerId === request.instanceId && ref.name === request.modelName,
+            )
+          : [];
       return { next, result: { instance: nextEntry, removed, clearedRoles } };
     },
   );
@@ -826,6 +1092,117 @@ export async function removeModelFromInstance(
     config,
     removed: result.removed,
     clearedRoles: result.clearedRoles,
+  };
+}
+
+export interface UpdateModelPreferencesOnInstanceRequest {
+  instanceId: string;
+  modelName: string;
+  patch: ProviderModelPreferencesPatch;
+}
+
+export interface UpdateModelPreferencesOnInstanceResult {
+  instance: ProviderInstanceConfigEntry;
+  config: ExtensionSpiritConfigFile;
+  modelName: string;
+  preferences?: ProviderModelPreferences;
+}
+
+function patchSetsNonNullField(patch: ProviderModelPreferencesPatch): boolean {
+  for (const key of ["effort", "thinkingEnabled", "serviceTier", "mode", "profile"] as const) {
+    const value = patch[key];
+    if (value !== undefined && value !== null) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Applies a field-level preference patch for one model under `providers[].modelPreferences`.
+ * Supports first-time writes for catalog models with zero prior config, clears fields on `null`,
+ * and removes empty entries and empty `modelPreferences` maps automatically.
+ */
+export async function updateModelPreferencesOnInstance(
+  registry: ProviderHostRegistry,
+  request: UpdateModelPreferencesOnInstanceRequest,
+): Promise<UpdateModelPreferencesOnInstanceResult> {
+  const currentBefore = await readExtensionSpiritConfig(registry.spiritDataDir);
+  const existingBefore = currentBefore.providers.find((entry) => entry.id === request.instanceId);
+  if (!existingBefore) {
+    throw new Error(`Provider instance "${request.instanceId}" does not exist.`);
+  }
+  const ext = await registry.extensionManager.get(existingBefore.extensionId);
+  const contribution = findProviderContribution(ext, existingBefore.provider);
+  const supportsCatalog = contribution?.models.catalog === true;
+  const fingerprint = contribution
+    ? registry.computeInstanceCredentialFingerprint(existingBefore, contribution)
+    : undefined;
+  const archiveRecord = supportsCatalog
+    ? await registry.archive.read(
+        request.instanceId,
+        fingerprint,
+        computeInstanceConfigHash(existingBefore),
+      )
+    : undefined;
+
+  const { config, result } = await updateExtensionSpiritConfigLocked(
+    registry.spiritDataDir,
+    (current) => {
+      const idx = current.providers.findIndex((entry) => entry.id === request.instanceId);
+      if (idx < 0) {
+        throw new Error(`Provider instance "${request.instanceId}" does not exist.`);
+      }
+      const prev = current.providers[idx]!;
+      const existingPrefs = getProviderModelPreferences(prev, request.modelName);
+      const effectiveModel = resolveEffectiveProviderModel(
+        {
+          entry: prev,
+          ...(archiveRecord !== undefined ? { archiveRecord } : {}),
+          supportsCatalog,
+        },
+        request.modelName,
+      );
+      if (
+        !effectiveModel &&
+        (patchSetsNonNullField(request.patch) || existingPrefs === undefined)
+      ) {
+        throw new ProviderModelNotFoundError(request.instanceId, request.modelName);
+      }
+
+      const nextPrefs = applyProviderModelPreferencesPatch(
+        existingPrefs,
+        request.patch,
+        "provider.models.updatePreferences.patch",
+      );
+      const nextMap = withProviderModelPreferences(
+        prev.modelPreferences,
+        request.modelName,
+        nextPrefs,
+      );
+      const nextEntry: ProviderInstanceConfigEntry = { ...prev };
+      if (nextMap !== undefined) {
+        nextEntry.modelPreferences = nextMap;
+      } else {
+        delete nextEntry.modelPreferences;
+      }
+      const nextProviders = [...current.providers];
+      nextProviders[idx] = nextEntry;
+      return {
+        next: {
+          ...current,
+          providers: nextProviders,
+        },
+        result: { instance: nextEntry, preferences: nextPrefs },
+      };
+    },
+  );
+
+  return {
+    instance: result.instance,
+    config,
+    modelName: request.modelName,
+    ...(result.preferences !== undefined ? { preferences: result.preferences } : {}),
   };
 }
 
@@ -897,7 +1274,7 @@ export async function disconnectProviderInstance(
     deletedCredentialSlots,
     registry.keyringStoreOverride !== undefined ? { store: registry.keyringStoreOverride } : {},
   );
-  await registry.archive.delete(request.instanceId);
+  await registry.deleteInstanceArchive(request.instanceId);
 
   return {
     removed: result.removed,

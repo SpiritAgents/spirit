@@ -10,6 +10,7 @@ import {
   asRecord,
   fetchProviderJson,
   readBaseUrl,
+  readCatalogArrayField,
   readNonEmptyString,
   requireCredential,
 } from "@spiritagent/provider/helpers";
@@ -31,10 +32,7 @@ export function readXiaomiProviderConfig(config: JsonObject): XiaomiProviderConf
 }
 
 export function parseXiaomiCatalogPayload(payload: unknown): ModelProfile[] {
-  const raw = asRecord(payload)?.data;
-  if (!Array.isArray(raw)) {
-    return [];
-  }
+  const raw = readCatalogArrayField(payload, "data", "Xiaomi catalog response");
 
   const seen = new Set<string>();
   const profiles: ModelProfile[] = [];

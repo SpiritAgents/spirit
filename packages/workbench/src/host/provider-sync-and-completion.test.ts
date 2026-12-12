@@ -81,53 +81,59 @@ describe("DesktopHostService provider sync, profile cache, timeouts, and complet
     });
 
     const controller = new ProvidersConfigController(ctx);
-    vi.spyOn(controller, "callDaemonProviderRpc").mockImplementation(async (method: string) => {
-      if (method === "provider.connect") {
-        await writeFile(
-          path.join(dir, "config.json"),
-          JSON.stringify({
-            schemaVersion: SPIRIT_CONFIG_SCHEMA_VERSION,
-            providers: [
-              {
-                id: "studio",
-                extensionId: "built-in/custom",
-                provider: "custom",
-                config: { protocol: "chat-completions", baseUrl: "https://fixture.invalid/v1" },
-                models: [{ name: "studio-pro" }],
-              },
-            ],
+    try {
+      vi.spyOn(controller, "callDaemonProviderRpc").mockImplementation(async (method: string) => {
+        if (method === "provider.connect") {
+          await writeFile(
+            path.join(dir, "config.json"),
+            JSON.stringify({
+              schemaVersion: SPIRIT_CONFIG_SCHEMA_VERSION,
+              providers: [
+                {
+                  id: "studio",
+                  extensionId: "built-in/custom",
+                  provider: "custom",
+                  config: { protocol: "chat-completions", baseUrl: "https://fixture.invalid/v1" },
+                  manualModels: [{ name: "studio-pro" }],
+                },
+              ],
+              activeModel: { providerId: "studio", name: "studio-pro" },
+            }),
+          );
+          return {
+            instance: {
+              id: "studio",
+              extensionId: "built-in/custom",
+              provider: "custom",
+              config: {},
+              manualModels: [{ name: "studio-pro" }],
+            },
             activeModel: { providerId: "studio", name: "studio-pro" },
-          }),
-        );
-        return {
-          instance: {
-            id: "studio",
-            extensionId: "built-in/custom",
-            provider: "custom",
-            config: {},
-            models: [{ name: "studio-pro" }],
-          },
-          activeModel: { providerId: "studio", name: "studio-pro" },
-        };
-      }
-      throw new Error(`Unexpected RPC: ${method}`);
-    });
+          };
+        }
+        throw new Error(`Unexpected RPC: ${method}`);
+      });
 
-    await controller.providerConnect({
-      extensionId: "built-in/custom",
-      providerId: "custom",
-      models: [{ name: "studio-pro" }],
-      setActiveModel: true,
-    });
+      assert.equal(controller.providerRevision(), 0);
+      await controller.providerConnect({
+        extensionId: "built-in/custom",
+        providerId: "custom",
+        manualModels: [{ name: "studio-pro" }],
+        setActiveModel: true,
+      });
 
-    assert.equal(state.config.providers.length, 1);
-    assert.equal(state.config.providers[0]?.id, "studio");
-    assert.deepEqual(state.config.activeModel, {
-      providerId: "studio",
-      name: "studio-pro",
-    });
-    assert.equal(runtimeSpy.mock.calls.length, 1);
-    assert.equal(emitSpy.mock.calls.length, 1);
+      assert.equal(state.config.providers.length, 1);
+      assert.equal(state.config.providers[0]?.id, "studio");
+      assert.deepEqual(state.config.activeModel, {
+        providerId: "studio",
+        name: "studio-pro",
+      });
+      assert.equal(controller.providerRevision(), 1);
+      assert.equal(runtimeSpy.mock.calls.length, 1);
+      assert.equal(emitSpy.mock.calls.length, 1);
+    } finally {
+      controller.shutdown();
+    }
   });
 
   it("caches profiles from providerModelsList instead of forced refresh and looks up by activeModel.providerId (#10.5)", async () => {
@@ -142,14 +148,14 @@ describe("DesktopHostService provider sync, profile cache, timeouts, and complet
         extensionId: "built-in/custom",
         provider: "custom",
         config: {},
-        models: [{ name: "shared-model" }],
+        manualModels: [{ name: "shared-model" }],
       },
       {
         id: "provider-b",
         extensionId: "built-in/custom",
         provider: "custom",
         config: {},
-        models: [{ name: "shared-model" }],
+        manualModels: [{ name: "shared-model" }],
       },
     ];
     config.activeModel = { providerId: "provider-b", name: "shared-model" };
@@ -159,44 +165,50 @@ describe("DesktopHostService provider sync, profile cache, timeouts, and complet
       config,
     });
     const controller = new ProvidersConfigController(ctx);
+    try {
+      const rpcCalls: Array<{ method: string; params: unknown }> = [];
+      vi.spyOn(controller, "callDaemonProviderRpc").mockImplementation(async (method, params) => {
+        rpcCalls.push({ method, params });
+        if (method === "provider.models.list") {
+          return {
+            instanceId: "provider-b",
+            models: [
+              {
+                name: "shared-model",
+                inCatalog: true,
+                isManual: false,
+                profile: {
+                  name: "shared-model",
+                  capabilities: ["languageModel"],
+                  contextLength: 200_000,
+                },
+                profileSource: "catalog",
+              },
+            ],
+          };
+        }
+        throw new Error(`Unexpected RPC: ${method}`);
+      });
 
-    const rpcCalls: Array<{ method: string; params: unknown }> = [];
-    vi.spyOn(controller, "callDaemonProviderRpc").mockImplementation(async (method, params) => {
-      rpcCalls.push({ method, params });
-      if (method === "provider.models.list") {
-        return {
-          instanceId: "provider-b",
-          models: [
-            {
-              name: "shared-model",
-              selection: { name: "shared-model" },
-              profile: { name: "shared-model", contextLength: 200_000 },
-              profileSource: "catalog",
-              delisted: false,
-            },
-          ],
-          catalogModels: [],
-        };
-      }
-      throw new Error(`Unexpected RPC: ${method}`);
-    });
+      await controller.applyContextUsageCatalogRefresh({
+        bundle: activeBundle,
+        usage: { inputTokens: 50_000 },
+        activeModel: { providerId: "provider-b", name: "shared-model" },
+      });
+      await controller.applyContextUsageCatalogRefresh({
+        bundle: activeBundle,
+        usage: { inputTokens: 60_000 },
+        activeModel: { providerId: "provider-b", name: "shared-model" },
+      });
 
-    await controller.applyContextUsageCatalogRefresh({
-      bundle: activeBundle,
-      usage: { inputTokens: 50_000 },
-      activeModel: { providerId: "provider-b", name: "shared-model" },
-    });
-    await controller.applyContextUsageCatalogRefresh({
-      bundle: activeBundle,
-      usage: { inputTokens: 60_000 },
-      activeModel: { providerId: "provider-b", name: "shared-model" },
-    });
-
-    // Must call non-forced provider.models.list ONCE for provider-b (never provider.models.refresh!)
-    assert.equal(rpcCalls.length, 1);
-    assert.equal(rpcCalls[0]?.method, "provider.models.list");
-    assert.deepEqual(rpcCalls[0]?.params, { instanceId: "provider-b" });
-    assert.equal(activeBundle.contextUsage?.contextLength, 200_000);
+      // Must call non-forced provider.models.list ONCE for provider-b (never provider.models.refresh!)
+      assert.equal(rpcCalls.length, 1);
+      assert.equal(rpcCalls[0]?.method, "provider.models.list");
+      assert.deepEqual(rpcCalls[0]?.params, { instanceId: "provider-b" });
+      assert.equal(activeBundle.contextUsage?.contextLength, 200_000);
+    } finally {
+      controller.shutdown();
+    }
   });
 
   it("forwards recent edits from journal and aborts in-flight code completion via RPC (#10.7)", async () => {
@@ -209,45 +221,123 @@ describe("DesktopHostService provider sync, profile cache, timeouts, and complet
 
     const { ctx } = createProviderTestContext({ workspaceRoot: dir, config });
     const controller = new ProvidersConfigController(ctx);
+    try {
+      await controller.recordCodeCompletionFileState({
+        relativePath: "src/main.ts",
+        baselineText: "const a = 1;\n",
+        currentText: "const a = 2;\n",
+      });
 
-    await controller.recordCodeCompletionFileState({
-      relativePath: "src/main.ts",
-      baselineText: "const a = 1;\n",
-      currentText: "const a = 2;\n",
+      const rpcCalls: Array<{ method: string; params: Record<string, unknown> }> = [];
+      let releaseRequest!: (val: unknown) => void;
+      vi.spyOn(controller, "callDaemonProviderRpc").mockImplementation(async (method, params) => {
+        rpcCalls.push({ method, params: (params ?? {}) as Record<string, unknown> });
+        if (method === "provider.codeCompletion.request") {
+          return new Promise((resolve) => {
+            releaseRequest = resolve;
+          });
+        }
+        return { aborted: true };
+      });
+
+      const reqPromise = controller.requestCodeCompletion({
+        relativePath: "src/main.ts",
+        languageId: "typescript",
+        documentText: "const a = 2;\n",
+        cursorLine: 1,
+        cursorColumn: 13,
+      });
+
+      const reqCall = rpcCalls.find((call) => call.method === "provider.codeCompletion.request");
+      assert.ok(reqCall);
+      assert.match(String(reqCall.params["recentEditsText"] ?? ""), /const a = 2/);
+      assert.equal(typeof reqCall.params["requestId"], "string");
+
+      await controller.abortCodeCompletion();
+      const abortCall = rpcCalls.find((call) => call.method === "provider.codeCompletion.abort");
+      assert.ok(abortCall);
+      assert.equal(abortCall.params["requestId"], reqCall.params["requestId"]);
+
+      releaseRequest({ operations: [{ kind: "insert", line: 1, column: 13, text: ";" }] });
+      assert.deepEqual(await reqPromise, { operations: [] });
+    } finally {
+      controller.shutdown();
+    }
+  });
+
+  it("handles Daemon provider.changed catalog notifications by invalidating cache, updating readiness, bumping providerRevision, and emitting live snapshot", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "spirit-wb-provider-changed-"));
+    tempDirs.push(dir);
+    setSpiritDataDirOverride(dir);
+
+    const config = await loadConfig();
+    config.providers = [
+      {
+        id: "studio",
+        extensionId: "built-in/custom",
+        provider: "custom",
+        config: {},
+      },
+    ];
+    config.activeModel = { providerId: "studio", name: "catalog-model" };
+
+    let readyFlag: boolean | undefined;
+    const emitSpy = vi.fn();
+    const { ctx } = createProviderTestContext({
+      workspaceRoot: dir,
+      config,
+      emitLiveSnapshotUpdate: emitSpy,
     });
+    ctx.setActiveApiKeyConfigured = (configured: boolean) => {
+      readyFlag = configured;
+    };
 
-    const rpcCalls: Array<{ method: string; params: Record<string, unknown> }> = [];
-    let releaseRequest!: (val: unknown) => void;
-    vi.spyOn(controller, "callDaemonProviderRpc").mockImplementation(async (method, params) => {
-      rpcCalls.push({ method, params: (params ?? {}) as Record<string, unknown> });
-      if (method === "provider.codeCompletion.request") {
-        return new Promise((resolve) => {
-          releaseRequest = resolve;
-        });
-      }
-      return { aborted: true };
-    });
+    const controller = new ProvidersConfigController(ctx);
+    try {
+      vi.spyOn(controller, "callDaemonProviderRpc").mockImplementation(async (method) => {
+        if (method === "provider.listInstances") {
+          return {
+            instances: [
+              {
+                id: "studio",
+                extensionId: "built-in/custom",
+                provider: "custom",
+                enabled: true,
+                status: "ready",
+                credentialsConfigured: true,
+                configErrors: [],
+                models: [
+                  {
+                    name: "catalog-model",
+                    inCatalog: true,
+                    isManual: false,
+                    profile: {
+                      name: "catalog-model",
+                      capabilities: ["languageModel"],
+                      contextLength: 128_000,
+                    },
+                    profileSource: "catalog",
+                  },
+                ],
+              },
+            ],
+          };
+        }
+        throw new Error(`Unexpected RPC: ${method}`);
+      });
 
-    const reqPromise = controller.requestCodeCompletion({
-      relativePath: "src/main.ts",
-      languageId: "typescript",
-      documentText: "const a = 2;\n",
-      cursorLine: 1,
-      cursorColumn: 13,
-    });
-
-    const reqCall = rpcCalls.find((call) => call.method === "provider.codeCompletion.request");
-    assert.ok(reqCall);
-    assert.match(String(reqCall.params["recentEditsText"] ?? ""), /const a = 2/);
-    assert.equal(typeof reqCall.params["requestId"], "string");
-
-    await controller.abortCodeCompletion();
-    const abortCall = rpcCalls.find((call) => call.method === "provider.codeCompletion.abort");
-    assert.ok(abortCall);
-    assert.equal(abortCall.params["requestId"], reqCall.params["requestId"]);
-
-    releaseRequest({ operations: [{ kind: "insert", line: 1, column: 13, text: ";" }] });
-    assert.deepEqual(await reqPromise, { operations: [] });
+      assert.equal(controller.providerRevision(), 0);
+      await (controller as any).handleCatalogChangedNotification();
+      assert.equal(readyFlag, true);
+      assert.equal(controller.providerRevision(), 1);
+      assert.equal(emitSpy.mock.calls.length, 1);
+      assert.equal(
+        controller.resolveCachedContextLength({ providerId: "studio", name: "catalog-model" }),
+        128_000,
+      );
+    } finally {
+      controller.shutdown();
+    }
   });
 
   it("enforces timeout on non-interactive enqueueExtensionHostRequest (#10.6)", async () => {

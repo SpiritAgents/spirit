@@ -17,18 +17,21 @@ import type {
   ProviderDisconnectRequest,
   ProviderDisconnectResponse,
   ProviderInspectedInstanceDto,
+  ProviderInspectedModelDto,
   ProviderListCatalogRequest,
   ProviderListCatalogResponse,
   ProviderListInstancesRequest,
   ProviderListInstancesResponse,
-  ProviderModelsAddRequest,
-  ProviderModelsAddResponse,
+  ProviderManualModelsAddRequest,
+  ProviderManualModelsAddResponse,
+  ProviderManualModelsRemoveRequest,
+  ProviderManualModelsRemoveResponse,
   ProviderModelsListRequest,
   ProviderModelsListResponse,
   ProviderModelsRefreshRequest,
   ProviderModelsRefreshResponse,
-  ProviderModelsUpdateRequest,
-  ProviderModelsUpdateResponse,
+  ProviderModelsUpdatePreferencesRequest,
+  ProviderModelsUpdatePreferencesResponse,
   ProviderWorktreeGenerateNamesRequest,
   ProviderWorktreeGenerateNamesResponse,
   RecordCodeCompletionFileStateRequest,
@@ -42,7 +45,11 @@ import {
   updateConfigCommand,
   type HostModelCommandContext,
 } from "@spiritagent/sessions/host/host-model-commands";
-import { sharedDesktopServerClient } from "@spiritagent/sessions/host/remote-runtime";
+import {
+  onSharedDesktopServerClientConnected,
+  sharedDesktopServerClient,
+} from "@spiritagent/sessions/host/remote-runtime";
+import type { ServerRpcClient } from "@spiritagent/sessions/host/server-connector";
 import {
   deferRuntimeRefreshWhileBusy,
   type SessionBundle,
@@ -54,6 +61,40 @@ import {
 } from "@spiritagent/sessions/lib/context-usage";
 
 import type { WorkbenchServiceContext } from "./service-context.js";
+
+const PROVIDER_CHANGED_NOTIFICATION = "provider.changed";
+
+type LocalMutationNotificationReason = "config" | "auth";
+type BufferedProviderChangedNotification = {
+  reason: LocalMutationNotificationReason;
+  instanceId?: string;
+};
+type ModelsRefreshTracker = {
+  catalogApplied: boolean;
+  catalogSyncPromise?: Promise<void>;
+};
+
+function parseProviderChangedNotification(
+  params: unknown,
+): { reason: "config" | "catalog" | "auth"; instanceId?: string } | undefined {
+  if (typeof params !== "object" || params === null || Array.isArray(params)) {
+    return undefined;
+  }
+  const record = params as Record<string, unknown>;
+  const reason = record["reason"];
+  if (reason !== "config" && reason !== "catalog" && reason !== "auth") {
+    return undefined;
+  }
+  const rawInstanceId = record["instanceId"];
+  const instanceId =
+    typeof rawInstanceId === "string" && rawInstanceId.trim().length > 0
+      ? rawInstanceId.trim()
+      : undefined;
+  return {
+    reason,
+    ...(instanceId !== undefined ? { instanceId } : {}),
+  };
+}
 
 export class ProvidersConfigController {
   private readonly providerModelProfilesByRef = new Map<
@@ -74,11 +115,183 @@ export class ProvidersConfigController {
         activeModel: ContextUsageModelProfile;
       }
     | undefined;
+  private providerRevisionValue = 0;
+  private readonly localMutationDepthByReason: Record<LocalMutationNotificationReason, number> = {
+    config: 0,
+    auth: 0,
+  };
+  private readonly bufferedProviderChangedByReason: Record<
+    LocalMutationNotificationReason,
+    BufferedProviderChangedNotification[]
+  > = {
+    config: [],
+    auth: [],
+  };
+  private readonly activeModelsRefreshTrackers = new Map<string, Set<ModelsRefreshTracker>>();
+  private subscribedClient: ServerRpcClient | undefined;
+  private unsubscribeClientNotifications: (() => void) | undefined;
+  private readonly stopClientConnectedListener: () => void;
+  private disposed = false;
 
-  constructor(private readonly ctx: WorkbenchServiceContext) {}
+  constructor(private readonly ctx: WorkbenchServiceContext) {
+    this.stopClientConnectedListener = onSharedDesktopServerClientConnected((client) => {
+      this.attachDaemonNotificationClient(client);
+    });
+  }
+
+  providerRevision(): number {
+    return this.providerRevisionValue;
+  }
+
+  shutdown(): void {
+    this.disposed = true;
+    this.bufferedProviderChangedByReason.config.length = 0;
+    this.bufferedProviderChangedByReason.auth.length = 0;
+    this.activeModelsRefreshTrackers.clear();
+    this.stopClientConnectedListener();
+    this.unsubscribeClientNotifications?.();
+    this.unsubscribeClientNotifications = undefined;
+    this.subscribedClient = undefined;
+  }
+
+  private attachDaemonNotificationClient(client: ServerRpcClient): void {
+    if (this.disposed || this.subscribedClient === client) {
+      return;
+    }
+    this.unsubscribeClientNotifications?.();
+    this.subscribedClient = client;
+    this.unsubscribeClientNotifications = client.onNotification((notification) => {
+      if (notification.method !== PROVIDER_CHANGED_NOTIFICATION) {
+        return;
+      }
+      this.handleProviderChangedNotification(notification.params);
+    });
+  }
+
+  private scheduleProviderChangedSync(instanceId: string | undefined): void {
+    void this.syncAfterProviderMutation(
+      instanceId !== undefined ? { instanceId } : undefined,
+    ).catch((error) => {
+      console.warn("[desktop-host] provider.changed sync failed", error);
+    });
+  }
+
+  private consumeBufferedProviderChangedNotification(
+    reason: LocalMutationNotificationReason,
+    instanceId: string | undefined,
+  ): void {
+    const normalizedInstanceId = instanceId?.trim();
+    if (!normalizedInstanceId) {
+      return;
+    }
+    const queue = this.bufferedProviderChangedByReason[reason];
+    const index = queue.findIndex((entry) => entry.instanceId === normalizedInstanceId);
+    if (index >= 0) {
+      queue.splice(index, 1);
+    }
+  }
+
+  private flushBufferedProviderChangedNotifications(reason: LocalMutationNotificationReason): void {
+    if (this.disposed || !this.ctx.state() || this.localMutationDepthByReason[reason] > 0) {
+      return;
+    }
+    const pending = this.bufferedProviderChangedByReason[reason].splice(0);
+    for (const notification of pending) {
+      this.scheduleProviderChangedSync(notification.instanceId);
+    }
+  }
+
+  private handleProviderChangedNotification(params: unknown): void {
+    if (this.disposed || !this.ctx.state()) {
+      return;
+    }
+    const parsed = parseProviderChangedNotification(params);
+    if (!parsed) {
+      return;
+    }
+    if (parsed.reason === "catalog") {
+      const syncPromise = this.handleCatalogChangedNotification(parsed.instanceId).catch(
+        (error) => {
+          console.warn("[desktop-host] provider.changed catalog sync failed", error);
+        },
+      );
+      if (parsed.instanceId !== undefined) {
+        const trackers = this.activeModelsRefreshTrackers.get(parsed.instanceId);
+        if (trackers) {
+          for (const tracker of trackers) {
+            tracker.catalogSyncPromise = syncPromise;
+          }
+        }
+      }
+      void syncPromise;
+      return;
+    }
+    if (this.localMutationDepthByReason[parsed.reason] > 0) {
+      this.bufferedProviderChangedByReason[parsed.reason].push({
+        reason: parsed.reason,
+        ...(parsed.instanceId !== undefined ? { instanceId: parsed.instanceId } : {}),
+      });
+      return;
+    }
+    this.scheduleProviderChangedSync(parsed.instanceId);
+  }
+
+  private async handleCatalogChangedNotification(instanceId?: string): Promise<void> {
+    if (this.disposed || !this.ctx.state()) {
+      return;
+    }
+    await this.ctx.runSerialized(async () => {
+      const state = this.ctx.state();
+      if (this.disposed || !state) {
+        return;
+      }
+      this.invalidateProviderProfileCache();
+      const activeBundle = this.ctx.activeBundle();
+      const effectiveActiveModel = resolveEffectivePaneActiveModel(activeBundle, state);
+      const listed = effectiveActiveModel.providerId
+        ? await this.providerListInstances().catch(() => ({ instances: [] }))
+        : { instances: [] };
+      this.ctx.setActiveApiKeyConfigured(
+        isProviderModelReady(listed.instances, effectiveActiveModel),
+      );
+      this.providerRevisionValue += 1;
+      this.ctx.runtime.emitLiveSnapshotUpdate();
+      if (instanceId !== undefined) {
+        const trackers = this.activeModelsRefreshTrackers.get(instanceId);
+        if (trackers) {
+          for (const tracker of trackers) {
+            tracker.catalogApplied = true;
+          }
+        }
+      }
+    }, "provider.catalog-changed");
+  }
+
+  private async runLocalProviderMutation<T>(
+    reason: LocalMutationNotificationReason,
+    work: (markSynced: (instanceId: string | undefined) => void) => Promise<T>,
+  ): Promise<T> {
+    this.localMutationDepthByReason[reason] += 1;
+    let syncedInstanceId: string | undefined;
+    try {
+      const result = await work((instanceId) => {
+        syncedInstanceId = instanceId;
+      });
+      if (syncedInstanceId !== undefined) {
+        this.consumeBufferedProviderChangedNotification(reason, syncedInstanceId);
+      }
+      return result;
+    } finally {
+      this.localMutationDepthByReason[reason] -= 1;
+      if (this.localMutationDepthByReason[reason] === 0) {
+        this.flushBufferedProviderChangedNotifications(reason);
+      }
+    }
+  }
 
   async callDaemonProviderRpc<Result = unknown>(method: string, params?: unknown): Promise<Result> {
     const client = await sharedDesktopServerClient(spiritDataDir());
+    this.attachDaemonNotificationClient(client);
     return client.call<Result>(method, params ?? {});
   }
 
@@ -104,16 +317,28 @@ export class ProvidersConfigController {
       applyWebToolExposureToRuntimes: (exposure) =>
         this.ctx.runtime.applyWebToolExposureToRuntimes(exposure),
       refreshLspSnapshot: () => this.ctx.runtime.refreshLspSnapshot(),
-      updateProviderModel: async (instanceId, modelName, patch) => {
-        const response = await this.callDaemonProviderRpc<ProviderModelsUpdateResponse>(
-          "provider.models.update",
-          {
-            instanceId,
-            modelName,
-            patch,
-          },
+      resolveInspectedModel: async (ref): Promise<ProviderInspectedModelDto | undefined> => {
+        const listed = await this.providerListInstances();
+        const instance = listed.instances.find(
+          (entry) => entry.id === ref.providerId && entry.enabled && entry.status === "ready",
         );
-        return response.model;
+        return instance?.models.find((model) => model.name === ref.name);
+      },
+      updateProviderModelPreferences: async (instanceId, modelName, patch) => {
+        const response = await this.runLocalProviderMutation("config", async (markSynced) => {
+          const result = await this.callDaemonProviderRpc<ProviderModelsUpdatePreferencesResponse>(
+            "provider.models.updatePreferences",
+            {
+              instanceId,
+              modelName,
+              patch,
+            },
+          );
+          this.providerRevisionValue += 1;
+          markSynced(instanceId);
+          return result;
+        });
+        return response.preferences;
       },
     };
   }
@@ -179,13 +404,6 @@ export class ProvidersConfigController {
   }
 
   private cacheProfilesFromModelsList(response: ProviderModelsListResponse): void {
-    for (const model of response.catalogModels) {
-      const key = modelRefKey({ providerId: response.instanceId, name: model.name });
-      this.providerModelProfilesByRef.set(key, {
-        ...(model.contextLength !== undefined ? { contextLength: model.contextLength } : {}),
-        ...(model.capabilities !== undefined ? { capabilities: [...model.capabilities] } : {}),
-      });
-    }
     for (const model of response.models) {
       if (!model.profile) {
         continue;
@@ -203,13 +421,30 @@ export class ProvidersConfigController {
   }
 
   private cacheProfilesFromModelsRefresh(response: ProviderModelsRefreshResponse): void {
+    const instanceKeyPrefix = modelRefKey({ providerId: response.instanceId, name: "" });
+    for (const key of this.providerModelProfilesByRef.keys()) {
+      if (key.startsWith(instanceKeyPrefix)) {
+        this.providerModelProfilesByRef.delete(key);
+      }
+    }
+    for (const key of this.contextUsageCatalogAttempted) {
+      if (key.startsWith(instanceKeyPrefix)) {
+        this.contextUsageCatalogAttempted.delete(key);
+      }
+    }
     for (const model of response.models) {
+      if (!model.profile) {
+        continue;
+      }
       const key = modelRefKey({ providerId: response.instanceId, name: model.name });
       this.providerModelProfilesByRef.set(key, {
-        ...(model.contextLength !== undefined ? { contextLength: model.contextLength } : {}),
-        ...(model.capabilities !== undefined ? { capabilities: [...model.capabilities] } : {}),
+        ...(model.profile.contextLength !== undefined
+          ? { contextLength: model.profile.contextLength }
+          : {}),
+        ...(model.profile.capabilities !== undefined
+          ? { capabilities: [...model.profile.capabilities] }
+          : {}),
       });
-      this.contextUsageCatalogAttempted.delete(key);
     }
   }
 
@@ -276,6 +511,7 @@ export class ProvidersConfigController {
       } else {
         await this.ctx.runtime.refreshRuntime({ refreshDaemonConfig: true });
       }
+      this.providerRevisionValue += 1;
       this.ctx.runtime.emitLiveSnapshotUpdate();
     }, "provider.sync");
   }
@@ -298,23 +534,29 @@ export class ProvidersConfigController {
   }
 
   async providerConnect(request: ProviderConnectRequest): Promise<ProviderConnectResponse> {
-    const response = await this.callDaemonProviderRpc<ProviderConnectResponse>(
-      "provider.connect",
-      request,
-    );
-    await this.syncAfterProviderMutation({ instanceId: response.instance.id });
-    return response;
+    return this.runLocalProviderMutation("config", async (markSynced) => {
+      const response = await this.callDaemonProviderRpc<ProviderConnectResponse>(
+        "provider.connect",
+        request,
+      );
+      await this.syncAfterProviderMutation({ instanceId: response.instance.id });
+      markSynced(response.instance.id);
+      return response;
+    });
   }
 
   async providerDisconnect(
     request: ProviderDisconnectRequest,
   ): Promise<ProviderDisconnectResponse> {
-    const response = await this.callDaemonProviderRpc<ProviderDisconnectResponse>(
-      "provider.disconnect",
-      request,
-    );
-    await this.syncAfterProviderMutation({ instanceId: request.instanceId });
-    return response;
+    return this.runLocalProviderMutation("config", async (markSynced) => {
+      const response = await this.callDaemonProviderRpc<ProviderDisconnectResponse>(
+        "provider.disconnect",
+        request,
+      );
+      await this.syncAfterProviderMutation({ instanceId: request.instanceId });
+      markSynced(request.instanceId);
+      return response;
+    });
   }
 
   async providerModelsList(
@@ -331,57 +573,120 @@ export class ProvidersConfigController {
   async providerModelsRefresh(
     request: ProviderModelsRefreshRequest,
   ): Promise<ProviderModelsRefreshResponse> {
-    const response = await this.callDaemonProviderRpc<ProviderModelsRefreshResponse>(
-      "provider.models.refresh",
-      request,
-    );
-    this.cacheProfilesFromModelsRefresh(response);
-    return response;
+    const tracker: ModelsRefreshTracker = { catalogApplied: false };
+    let trackers = this.activeModelsRefreshTrackers.get(request.instanceId);
+    if (!trackers) {
+      trackers = new Set();
+      this.activeModelsRefreshTrackers.set(request.instanceId, trackers);
+    }
+    trackers.add(tracker);
+    try {
+      const response = await this.callDaemonProviderRpc<ProviderModelsRefreshResponse>(
+        "provider.models.refresh",
+        request,
+      );
+      if (tracker.catalogSyncPromise) {
+        await tracker.catalogSyncPromise;
+      }
+      await this.ctx.runSerialized(async () => {
+        this.cacheProfilesFromModelsRefresh(response);
+        if (tracker.catalogApplied) {
+          return;
+        }
+        const state = this.ctx.state();
+        if (state) {
+          const activeBundle = this.ctx.activeBundle();
+          const effectiveActiveModel = resolveEffectivePaneActiveModel(activeBundle, state);
+          if (effectiveActiveModel.providerId === request.instanceId) {
+            const listed = await this.providerListInstances().catch(() => ({ instances: [] }));
+            this.ctx.setActiveApiKeyConfigured(
+              isProviderModelReady(listed.instances, effectiveActiveModel),
+            );
+          }
+        }
+        this.providerRevisionValue += 1;
+        this.ctx.runtime.emitLiveSnapshotUpdate();
+      }, "provider.models-refresh");
+      return response;
+    } finally {
+      trackers.delete(tracker);
+      if (trackers.size === 0) {
+        this.activeModelsRefreshTrackers.delete(request.instanceId);
+      }
+    }
   }
 
-  async providerModelsAdd(request: ProviderModelsAddRequest): Promise<ProviderModelsAddResponse> {
-    const response = await this.callDaemonProviderRpc<ProviderModelsAddResponse>(
-      "provider.models.add",
-      request,
-    );
-    await this.syncAfterProviderMutation({ instanceId: request.instanceId });
-    return response;
-  }
-
-  async providerModelsUpdate(
-    request: ProviderModelsUpdateRequest,
-  ): Promise<ProviderModelsUpdateResponse> {
-    const response = await this.callDaemonProviderRpc<ProviderModelsUpdateResponse>(
-      "provider.models.update",
-      request,
-    );
-    await this.syncAfterProviderMutation({
-      instanceId: request.instanceId,
-      inferencePreferenceOnly: true,
+  async providerManualModelsAdd(
+    request: ProviderManualModelsAddRequest,
+  ): Promise<ProviderManualModelsAddResponse> {
+    return this.runLocalProviderMutation("config", async (markSynced) => {
+      const response = await this.callDaemonProviderRpc<ProviderManualModelsAddResponse>(
+        "provider.manualModels.add",
+        request,
+      );
+      await this.syncAfterProviderMutation({ instanceId: request.instanceId });
+      markSynced(request.instanceId);
+      return response;
     });
-    return response;
+  }
+
+  async providerManualModelsRemove(
+    request: ProviderManualModelsRemoveRequest,
+  ): Promise<ProviderManualModelsRemoveResponse> {
+    return this.runLocalProviderMutation("config", async (markSynced) => {
+      const response = await this.callDaemonProviderRpc<ProviderManualModelsRemoveResponse>(
+        "provider.manualModels.remove",
+        request,
+      );
+      await this.syncAfterProviderMutation({ instanceId: request.instanceId });
+      markSynced(request.instanceId);
+      return response;
+    });
+  }
+
+  async providerModelsUpdatePreferences(
+    request: ProviderModelsUpdatePreferencesRequest,
+  ): Promise<ProviderModelsUpdatePreferencesResponse> {
+    return this.runLocalProviderMutation("config", async (markSynced) => {
+      const response = await this.callDaemonProviderRpc<ProviderModelsUpdatePreferencesResponse>(
+        "provider.models.updatePreferences",
+        request,
+      );
+      await this.syncAfterProviderMutation({
+        instanceId: request.instanceId,
+        inferencePreferenceOnly: true,
+      });
+      markSynced(request.instanceId);
+      return response;
+    });
   }
 
   async providerAuthBegin(request: ProviderAuthBeginRequest): Promise<ProviderAuthBeginResponse> {
-    const response = await this.callDaemonProviderRpc<ProviderAuthBeginResponse>(
-      "provider.auth.begin",
-      request,
-    );
-    if (response.status === "completed" || response.step?.type === "completed") {
-      await this.syncAfterProviderMutation({ instanceId: response.instanceId });
-    }
-    return response;
+    return this.runLocalProviderMutation("auth", async (markSynced) => {
+      const response = await this.callDaemonProviderRpc<ProviderAuthBeginResponse>(
+        "provider.auth.begin",
+        request,
+      );
+      if (response.status === "completed" || response.step?.type === "completed") {
+        await this.syncAfterProviderMutation({ instanceId: response.instanceId });
+        markSynced(response.instanceId);
+      }
+      return response;
+    });
   }
 
   async providerAuthPoll(request: ProviderAuthPollRequest): Promise<ProviderAuthPollResponse> {
-    const response = await this.callDaemonProviderRpc<ProviderAuthPollResponse>(
-      "provider.auth.poll",
-      request,
-    );
-    if (response.status === "completed" || response.step?.type === "completed") {
-      await this.syncAfterProviderMutation({ instanceId: response.instanceId });
-    }
-    return response;
+    return this.runLocalProviderMutation("auth", async (markSynced) => {
+      const response = await this.callDaemonProviderRpc<ProviderAuthPollResponse>(
+        "provider.auth.poll",
+        request,
+      );
+      if (response.status === "completed" || response.step?.type === "completed") {
+        await this.syncAfterProviderMutation({ instanceId: response.instanceId });
+        markSynced(response.instanceId);
+      }
+      return response;
+    });
   }
 
   async providerAuthCancel(
@@ -459,8 +764,7 @@ export class ProvidersConfigController {
       }).catch(() => undefined);
       contextLength =
         this.providerModelProfilesByRef.get(cacheKey)?.contextLength ??
-        listed?.models.find((entry) => entry.name === activeModel.name)?.profile?.contextLength ??
-        listed?.catalogModels.find((entry) => entry.name === activeModel.name)?.contextLength;
+        listed?.models.find((entry) => entry.name === activeModel.name)?.profile?.contextLength;
     }
     if (contextLength === undefined) {
       return;

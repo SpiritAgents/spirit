@@ -3,9 +3,13 @@ import { createServer, type RequestListener } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, it } from "vitest";
 
-import type { ProviderInstanceContext, ProviderStreamEvent } from "@spiritagent/provider";
+import {
+  ProviderContractError,
+  type ProviderInstanceContext,
+  type ProviderStreamEvent,
+} from "@spiritagent/provider";
 
-import { activate, COHERE_PROVIDER_ID } from "./extension.js";
+import { activate, COHERE_PROVIDER_ID, parseCohereCatalogPayload } from "./extension.js";
 
 function createTestContext(
   config: ProviderInstanceContext["config"],
@@ -169,5 +173,34 @@ describe("cohere provider extension", () => {
       .map((e) => e.delta)
       .join("");
     assert.equal(text, "Cohere ready.");
+  });
+
+  it("validates catalog payloads and rejects repeated pagination tokens", async () => {
+    assert.deepEqual(parseCohereCatalogPayload({ models: [] }), []);
+    for (const malformed of [null, "bad", 42, [], {}, { error: "bad" }, { models: "invalid" }]) {
+      assert.throws(
+        () => parseCohereCatalogPayload(malformed),
+        (err: unknown) =>
+          err instanceof ProviderContractError && err.kind === "server" && err.retryable === true,
+      );
+    }
+
+    const { baseUrl } = await startServer((_req, res) => {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(
+        JSON.stringify({
+          models: [{ name: "command-a", endpoints: ["chat"] }],
+          next_page_token: "loop-token",
+        }),
+      );
+    });
+
+    const instance = await activate().providers[COHERE_PROVIDER_ID].createInstance(
+      createTestContext({ baseUrl }),
+    );
+    await assert.rejects(
+      () => instance.catalog!.list(new AbortController().signal),
+      (err: unknown) => err instanceof ProviderContractError && err.kind === "server",
+    );
   });
 });

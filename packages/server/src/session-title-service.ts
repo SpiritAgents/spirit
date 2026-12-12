@@ -29,7 +29,8 @@ export interface SessionTitleProviderRuntime {
   readonly registry: Pick<
     DaemonProviderRuntime["registry"],
     "inspectInstances" | "generateJsonSchema"
-  >;
+  > &
+    Partial<Pick<DaemonProviderRuntime["registry"], "refreshCatalog">>;
   readonly assets: Pick<DaemonProviderRuntime["assets"], "allowRequestAsset">;
 }
 
@@ -84,15 +85,67 @@ export class SessionTitleService {
     if (extConfig.providers.length === 0) {
       return { title: fallbackSeedTitle, modelName: "" };
     }
-    const inspected = await this.providerRuntime.registry.inspectInstances(extConfig, "en-US");
+    let inspected = await this.providerRuntime.registry.inspectInstances(extConfig, "en-US");
     if (signal?.aborted) {
       return undefined;
     }
 
-    const resolveProfile = (ref: ModelRef) =>
-      inspected
-        .find((item) => item.id === ref.providerId)
-        ?.models.find((entry) => entry.name === ref.name)?.profile;
+    const refreshCatalog = this.providerRuntime.registry.refreshCatalog?.bind(
+      this.providerRuntime.registry,
+    );
+    if (refreshCatalog) {
+      const candidateRefs = [extConfig.secondaryLanguageModel, extConfig.activeModel].filter(
+        (ref): ref is ModelRef => Boolean(ref && !isEmptyModelRef(ref)),
+      );
+      const instanceIdsToHydrate = new Set<string>();
+      for (const ref of candidateRefs) {
+        const instance = inspected.find((item) => item.id === ref.providerId);
+        if (
+          !instance ||
+          !instance.enabled ||
+          instance.status !== "ready" ||
+          !instance.credentialsConfigured
+        ) {
+          continue;
+        }
+        const catalogState = instance.catalog?.state;
+        const alreadyKnown = instance.models.some((entry) => entry.name === ref.name);
+        if (!alreadyKnown && (catalogState === "unloaded" || catalogState === "loading")) {
+          instanceIdsToHydrate.add(instance.id);
+        }
+      }
+      if (instanceIdsToHydrate.size > 0) {
+        await Promise.allSettled(
+          [...instanceIdsToHydrate].map((instanceId) =>
+            refreshCatalog(extConfig, instanceId, {
+              force: false,
+              ...(signal ? { signal } : {}),
+            }),
+          ),
+        );
+        if (signal?.aborted) {
+          return undefined;
+        }
+        inspected = await this.providerRuntime.registry.inspectInstances(extConfig, "en-US");
+        if (signal?.aborted) {
+          return undefined;
+        }
+      }
+    }
+
+    const resolveProfile = (ref: ModelRef) => {
+      const item = inspected.find((candidate) => candidate.id === ref.providerId);
+      if (!item || !item.enabled || item.status !== "ready") {
+        return undefined;
+      }
+      const entry = item.models.find((candidate) => candidate.name === ref.name);
+      if (!entry) {
+        return undefined;
+      }
+      return entry.profile?.capabilities !== undefined
+        ? { capabilities: entry.profile.capabilities }
+        : {};
+    };
     const targetRef = resolveSessionTitleModelRef(extConfig, {
       needsImage: imagePaths.length > 0,
       needsVideo: videoPaths.length > 0,

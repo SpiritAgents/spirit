@@ -528,6 +528,12 @@ pub(crate) enum BridgeRuntimeEvent {
     },
     #[serde(rename = "context-usage-updated")]
     ContextUsageUpdated { usage: BridgeLlmTokenUsage },
+    #[serde(rename = "providers-changed")]
+    ProvidersChanged {
+        reason: String,
+        #[serde(default, alias = "instanceId")]
+        instance_id: Option<String>,
+    },
     #[serde(other)]
     Unknown,
 }

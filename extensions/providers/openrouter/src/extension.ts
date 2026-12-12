@@ -16,6 +16,7 @@ import {
   asRecord,
   fetchProviderJson,
   readBaseUrl,
+  readCatalogArrayField,
   readNonEmptyString,
   readPositiveInteger,
   readStringArray,
@@ -150,10 +151,7 @@ function readOpenRouterPricing(record: Record<string, unknown>): ModelPricingPro
 }
 
 export function parseOpenRouterCatalogPayload(payload: unknown): ModelProfile[] {
-  const raw = asRecord(payload)?.data;
-  if (!Array.isArray(raw)) {
-    return [];
-  }
+  const raw = readCatalogArrayField(payload, "data", "OpenRouter catalog response");
 
   const seen = new Set<string>();
   const profiles: ModelProfile[] = [];

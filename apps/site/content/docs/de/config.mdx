@@ -40,7 +40,7 @@ Typische Dateien:
   server/instances/
 ```
 
-Sitzungen liegen in `sessions.db` (einer SQLite-Datenbank) und `sessions/` (Dateien pro Sitzung). Siehe [Sitzungen](./agent/sessions.mdx). Installierte Erweiterungen teilen sich einen einheitlichen Verzeichnisbaum unter `extensions/`, und zwischengespeicherte Modellprofile liegen in `provider-models/`.
+Sitzungen liegen in `sessions.db` (einer SQLite-Datenbank) und `sessions/` (Dateien pro Sitzung). Siehe [Sitzungen](./agent/sessions.mdx). Installierte Erweiterungen teilen sich einen einheitlichen Verzeichnisbaum unter `extensions/`, und instanzbezogene Modellkataloge der Anbieter liegen in `provider-models/`.
 
 CLI-Binärdateien verwenden `SPIRIT_HOME`. Unter Unix können Stable-Installation und gemeinsame Daten dasselbe übergeordnete Verzeichnis nutzen; `bin/` und `cli/` bleiben Installationsdateien. Die Installationseinstellung bestimmt nicht das gemeinsame Datenverzeichnis.
 
@@ -50,19 +50,19 @@ CLI-Binärdateien verwenden `SPIRIT_HOME`. Unter Unix können Stable-Installatio
 
 Kernfelder auf oberster Ebene:
 
-- `providers` – verbundene Anbieterinstanzen (nur Benutzerabsicht: Erweiterungsbindung, Verbindungskonfiguration, Zugangsdatenkanäle, ausgewählte Modelle, semantische Regler und optionale manuelle Profil-Overrides)
+- `providers` – verbundene Anbieterinstanzen (nur Benutzerabsicht: Erweiterungsbindung, Verbindungskonfiguration, Zugangsdatenkanäle, optionale `manualModels` sowie dünn besetzte `modelPreferences` für semantische Regler und optionale `profile`-Overrides)
 - `activeModel`
 - `imageGenerationModel` / `videoGenerationModel` / `secondaryLanguageModel`
 - `permission` – Zulassungsregeln für Berechtigungen
 - `webHost` – Einstellungen der [Remote-Steuerung](./customize/remote-control.mdx) und Einträge gekoppelter Geräte
 
-`activeModel` und die anderen Modell-Slots sind Modellreferenzen: `{ "providerId": "…", "name": "…" }`, wobei `providerId` eine `providers[].id` (die Instanz-ID) ist und `name` eines ihrer `models[].name`.
+`activeModel` und die anderen Modell-Slots sind Modellreferenzen: `{ "providerId": "…", "name": "…" }`, wobei `providerId` eine `providers[].id` (die Instanz-ID) ist und `name` gegen den Anbieterkatalog oder `manualModels` dieser Instanz aufgelöst wird.
 
 Unbekannte Schlüssel auf oberster Ebene in `config.json` bleiben bei Abschnitts-Merges und Schreibvorgängen erhalten (Pass-through), sodass nicht verwandte Tool- oder zukünftige Einstellungen Aktualisierungen überstehen.
 
 ### Anbietereinträge
 
-`config.json` speichert für Anbieter ausschließlich **Benutzerabsicht** — niemals aus dem Katalog materialisierte Fähigkeiten oder Wire-Protokoll-Adapter. Objektive Modellmetadaten liegen in `{spiritDataDir}/provider-models/`.
+`config.json` speichert für Anbieter ausschließlich **Benutzerabsicht** — niemals Katalog-Snapshots, materialisierte Fähigkeiten oder Wire-Protokoll-Adapter. Katalogbasierte Modellzugehörigkeit, Reihenfolge und objektive Metadaten liegen in `{spiritDataDir}/provider-models/<instanceId>.json`.
 
 ```json
 {
@@ -81,13 +81,30 @@ Unbekannte Schlüssel auf oberster Ebene in `config.json` bleiben bei Abschnitts
       "credentials": {
         "apiKey": { "env": "OPENAI_API_KEY" }
       },
-      "models": [
-        {
-          "name": "gpt-x",
+      "modelPreferences": {
+        "gpt-x": {
           "effort": "high",
           "thinkingEnabled": true,
           "serviceTier": "priority",
           "mode": "pro"
+        }
+      }
+    },
+    {
+      "id": "custom",
+      "extensionId": "built-in/custom",
+      "provider": "custom",
+      "label": "Local Gateway",
+      "config": {
+        "protocol": "chat-completions",
+        "baseUrl": "http://127.0.0.1:8000/v1"
+      },
+      "manualModels": [
+        {
+          "name": "my-local-model",
+          "profile": {
+            "capabilities": ["languageModel"]
+          }
         }
       ]
     }
@@ -105,20 +122,22 @@ Felder auf Instanzebene:
 - `enabled` – optionaler boolescher Wert (Standard `true`)
 - `config` – opakes JSON-Objekt, das ohne Aktivierung der Erweiterung gegen deren statisches `configSchema` validiert wird (hält erweiterungseigene Optionen wie Standort, Tarif, Protokoll, Basis-URL oder instanzbezogene In-Band-Werkzeugschalter)
 - `credentials` – Slot-Kanal-Map (siehe [Zugangsdatenkanäle](#zugangsdatenkanäle))
-- `models` (erforderliches Array, darf leer sein — das Entfernen des letzten Modells löscht die Instanz nicht mehr; das Löschen einer Instanz entfernt alle zugehörigen internen Schlüsselbund-Zugangsdaten)
+- `manualModels` – optionales Array explizit vom Benutzer deklarierter Modelle (`{ "name": "…", "profile"?: { … } }`) für rein manuelle oder hybride Anbieter (wird weggelassen, wenn leer; speichert niemals Katalog-Snapshots). Das Entfernen eines manuellen Modells gilt nur für `manualModels` — das Entfernen des letzten manuellen Modells behält die Instanz bei, während das Löschen einer Instanz alle zugehörigen internen Schlüsselbund-Zugangsdaten entfernt. Katalogmodelle lassen sich nicht über die Konfiguration entfernen oder ausblenden
+- `modelPreferences` – optionale, dünn besetzte Map nach exaktem Modellnamen für modellspezifische Benutzer-Overrides (wird weggelassen, wenn leer). Präferenzeinträge machen Modelle niemals verfügbar; wird ein Modell aus einem Upstream-Katalog entfernt, bleiben seine Präferenzen erhalten und werden bei einer Rückkehr automatisch wiederhergestellt
 
 Verweist eine Instanz auf eine fehlende, deaktivierte oder nicht aktivierbare Erweiterung, wird `config.json` dennoch geladen und der Eintrag bleibt erhalten; die Instanz wird mit Wiederherstellungshinweisen als `unavailable` markiert, statt die gesamte Konfiguration fehlschlagen zu lassen.
 
-Modellfelder innerhalb von `models[]` (alles außer `name` ist optional):
+Präferenzfelder innerhalb von `modelPreferences[name]` (alle optional):
 
-- `name` (erforderlich) – Modellkennung
 - `effort` – einheitliche Aufwandsstufe: `default`, `none`, `minimal`, `low`, `medium`, `high`, `xhigh` oder `max` (vereint früheres Reasoning- und Output-Effort; `default` oder weggelassen sendet nichts)
 - `thinkingEnabled` – boolesche Ein/Aus-Präferenz, wenn das Modellprofil umschaltbares Thinking deklariert
 - `serviceTier` – vom Modellprofil deklarierte Service-Tier-ID (bedingte `maxInputTokens`-Stufen werden pro Anfrage vom Host aufgelöst, ohne `config.json` zu ändern)
 - `mode` – vom Modellprofil deklarierte Modus-ID (z. B. `standard` oder `pro`, ersetzt früheres `reasoningMode`)
-- `profile` – optionaler benutzerdeklarierter partieller Profil-Override (`capabilities`, `contextLength`, `outputLimit`, `effort`, `thinking`, `serviceTiers`, `modes`, `applyPatch`), genutzt für manuelle Modelle bei kataloglosen Anbietern oder explizite Überschreibungen
+- `profile` – optionaler benutzerdeklarierter partieller Profil-Override (`capabilities`, `contextLength`, `outputLimit`, `effort`, `thinking`, `serviceTiers`, `modes`, `applyPatch`)
 
-Liegt ein gewählter Reglerwert außerhalb des aufgelösten Profils, schlägt die Anfrage sofort mit einem Hinweis auf den Picker fehl — {{product.name|mdx}} überschreibt Ihre gespeicherte Auswahl niemals stillschweigend. Veraltete Anbieterfelder (`apiBase`, `transportKind`, `sdk`, `headers`, `body`, `providerTools`, `fileUpload`, `imageApi`, `videoApi`, `options`, flache `apiKey` / `apiKeyEnv` / `apiKeyKeyring`, vererbbare Fähigkeitsfelder sowie `agents.providerTools`) wurden entfernt.
+Manuelle Modelleinträge in `manualModels[]` akzeptieren `name` (erforderlich) und eine optionale `profile`-Deklaration.
+
+Liegt ein gewählter Reglerwert außerhalb des aufgelösten Profils, schlägt die Anfrage sofort mit einem Hinweis auf den Picker fehl — {{product.name|mdx}} überschreibt Ihre gespeicherte Auswahl niemals stillschweigend. Veraltetes `providers[].models` und veraltete Anbieterfelder (`apiBase`, `transportKind`, `sdk`, `headers`, `body`, `providerTools`, `fileUpload`, `imageApi`, `videoApi`, `options`, flache `apiKey` / `apiKeyEnv` / `apiKeyKeyring`, vererbbare Fähigkeitsfelder sowie `agents.providerTools`) wurden entfernt.
 
 ### Zugangsdatenkanäle
 
@@ -144,11 +163,12 @@ Die flachen Felder `apiKey`, `apiKeyEnv` und `apiKeyKeyring` werden nicht mehr u
 
 ### Modellprofil-Archiv
 
-Objektive Modellfakten (`capabilities`, `contextLength`, `outputLimit`, `effort`, `thinking`, `serviceTiers`, `modes`, `applyPatch` sowie nur zur Anzeige dienendes `pricing`) werden pro Instanz in `{spiritDataDir}/provider-models/<instanceId>.json` zwischengespeichert (Standard-TTL 24 Stunden, Ungültigmachung bei geändertem Zugangsdaten-Fingerabdruck).
+Instanzbezogene Anbieterkataloge in `{spiritDataDir}/provider-models/<instanceId>.json` (Standard-TTL 24 Stunden, Ungültigmachung bei geändertem Zugangsdaten-Fingerabdruck) sind die einzige maßgebliche Quelle (SSOT) für Zugehörigkeit, Namen, Reihenfolge und objektive Fakten katalogbasierter Modelle (`capabilities`, `contextLength`, `outputLimit`, `effort`, `thinking`, `serviceTiers`, `modes`, `applyPatch` sowie nur zur Anzeige dienendes `pricing`).
 
-- **Katalogaktualisierungen verändern `config.json` niemals.** Ihre gewählten Modelle, Regler-Präferenzen und manuellen Einträge werden durch Hintergrundaktualisierungen weder überschrieben noch gelöscht.
-- **Auflösungsreihenfolge:** `config.models[].profile` (feldbasierter Override) → archivierter Katalogeintrag → `describeModel(name)` der Erweiterung → expliziter `unknown`-Zustand.
-- **Aus dem Katalog entfernte Modelle** bleiben mit einem `delisted`-Hinweis in `config.json`, statt gelöscht zu werden.
+- **Effektive Modelle:** gültige Katalogmodelle + explizite `manualModels`, überlagert mit `modelPreferences`.
+- **Katalogaktualisierungen verändern `config.json` niemals.** Fügt ein Upstream-Katalog ein Modell hinzu, steht es nach einer Aktualisierung automatisch bereit (verbundene Clients aktualisieren sich über Daemon-Benachrichtigungen), ohne `config.json` zu schreiben. Ein gültiger leerer Katalog leert Katalogeinträge und behält `manualModels` bei.
+- **Profil-Auflösungsreihenfolge:** `modelPreferences[name].profile` (Benutzer-Override) → archiviertes Katalogprofil → `manualModels[].profile` → `describeModel(name)` der Erweiterung → expliziter `unknown`-Zustand.
+- **Aus dem Katalog entfernte Modelle & Erhalt von Präferenzen:** Streicht ein Upstream-Katalog ein Modell, verschwindet es aus den Auswahllisten, während sein Eintrag in `modelPreferences` erhalten bleibt und bei einer Rückkehr automatisch wiederhergestellt wird. Bestehende Rollen-Slots und Sitzungen, die dieses Modell referenzieren, bleiben lesbar und zeigen einen Hinweis auf die Nichtverfügbarkeit, statt stillschweigend das Modell zu wechseln.
 - **Unbekannte Fähigkeiten (`unknown`)** sind ein expliziter Zustand: Die Oberfläche zeigt ein Abzeichen, es werden keine semantischen Regler gesendet, Medien werden nicht entfernt, und das Modell erscheint nicht in der Modellauswahl von Unteragenten.
 
 ### Remote-Steuerung (`webHost`)

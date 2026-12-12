@@ -10,9 +10,17 @@ export interface ProviderCredentialsProbe {
   call<Result = unknown>(method: string, params?: unknown): Promise<Result>;
 }
 
+function isCatalogPending(candidate: ProviderListInstancesResponse["instances"][number]): boolean {
+  return candidate.catalog?.state === "unloaded" || candidate.catalog?.state === "loading";
+}
+
 /**
  * Determines whether Daemon's static `provider.listInstances` response indicates at least one
  * ready, credentialed model (preferring `activeModel` when configured).
+ *
+ * Catalog-backed instances whose catalog archive is still `"unloaded"` or `"loading"` count as
+ * ready when enabled, healthy, and credentialed so `session.create` can hydrate the catalog on
+ * demand and validate the active model ref authoritatively.
  */
 export function isProviderInstancesResponseReady(
   response: ProviderListInstancesResponse | undefined,
@@ -23,7 +31,19 @@ export function isProviderInstancesResponseReady(
 
   const active = response.activeModel;
   if (active && active.providerId?.trim() && active.name?.trim()) {
-    return isProviderModelReady(response.instances, active);
+    if (isProviderModelReady(response.instances, active)) {
+      return true;
+    }
+    const target = response.instances.find(
+      (candidate) => candidate.id === active.providerId.trim(),
+    );
+    return Boolean(
+      target &&
+      target.enabled &&
+      target.status === "ready" &&
+      target.credentialsConfigured === true &&
+      isCatalogPending(target),
+    );
   }
 
   return response.instances.some(
@@ -31,7 +51,7 @@ export function isProviderInstancesResponseReady(
       candidate.enabled &&
       candidate.status === "ready" &&
       candidate.credentialsConfigured === true &&
-      candidate.models.length > 0,
+      (candidate.models.length > 0 || isCatalogPending(candidate)),
   );
 }
 

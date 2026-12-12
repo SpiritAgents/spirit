@@ -14,6 +14,8 @@ import type { ProviderAssetsAccessor, ProviderLogger } from "@spiritagent/provid
 import {
   ProviderAuthorizationOrchestrator,
   ProviderHostRegistry,
+  type InspectedProviderInstance,
+  type ProviderCatalogChangedEvent,
   type ProviderExtensionHost,
 } from "@spiritagent/provider-host";
 import {
@@ -297,6 +299,9 @@ function createProviderLogger(log?: (message: string) => void): ProviderLogger {
   };
 }
 
+const DEFAULT_BACKGROUND_REFRESH_COOLDOWN_MS = 60_000;
+const DEFAULT_PERIODIC_CATALOG_CHECK_INTERVAL_MS = 5 * 60_000;
+
 export interface DaemonProviderRuntimeOptions {
   spiritDataDir: string;
   extensionRuntime: DaemonExtensionRuntime;
@@ -306,6 +311,9 @@ export interface DaemonProviderRuntimeOptions {
   extensionHost?: ProviderExtensionHost;
   keyringStore?: KeyringStore;
   env?: NodeJS.ProcessEnv;
+  now?: () => number;
+  backgroundRefreshCooldownMs?: number;
+  periodicCatalogCheckIntervalMs?: number;
 }
 
 export type SpiritConfigReadResult =
@@ -322,11 +330,24 @@ export class DaemonProviderRuntime {
   readonly assets: HostProviderAssetsAccessor;
   readonly registry: ProviderHostRegistry;
   readonly auth: ProviderAuthorizationOrchestrator;
+  private readonly logFn: ((message: string) => void) | undefined;
+  private readonly backgroundRefreshCooldownMs: number;
+  private readonly periodicCatalogCheckIntervalMs: number;
+  private readonly catalogChangedListeners = new Set<
+    (event: ProviderCatalogChangedEvent) => void
+  >();
+  private readonly lastBackgroundRefreshAttemptMs = new Map<string, number>();
+  private periodicCatalogTimer: ReturnType<typeof setInterval> | undefined;
   private disposed = false;
 
   constructor(options: DaemonProviderRuntimeOptions) {
     this.spiritDataDir = options.spiritDataDir;
     this.extensionRuntime = options.extensionRuntime;
+    this.logFn = options.log;
+    this.backgroundRefreshCooldownMs =
+      options.backgroundRefreshCooldownMs ?? DEFAULT_BACKGROUND_REFRESH_COOLDOWN_MS;
+    this.periodicCatalogCheckIntervalMs =
+      options.periodicCatalogCheckIntervalMs ?? DEFAULT_PERIODIC_CATALOG_CHECK_INTERVAL_MS;
     this.assets = options.assets
       ? wrapCustomAssetsAccessor(options.assets, options.spiritDataDir)
       : createHostProviderAssetsAccessor(options.spiritDataDir);
@@ -336,11 +357,29 @@ export class DaemonProviderRuntime {
       fetch: options.fetch ?? (((input, init) => getLlmFetch()(input, init)) as typeof fetch),
       assets: this.assets,
       log: createProviderLogger(options.log),
+      ...(options.now !== undefined ? { now: options.now } : {}),
       ...(options.extensionHost !== undefined ? { extensionHost: options.extensionHost } : {}),
       ...(options.keyringStore !== undefined ? { keyringStore: options.keyringStore } : {}),
       ...(options.env !== undefined ? { env: options.env } : {}),
+      onCatalogChanged: (event) => {
+        for (const listener of this.catalogChangedListeners) {
+          try {
+            listener(event);
+          } catch {
+            // Keep sibling listeners isolated.
+          }
+        }
+      },
     });
     this.auth = new ProviderAuthorizationOrchestrator(this.registry);
+  }
+
+  /** Subscribes to effective catalog changes written to `<dataDir>/provider-models/`. */
+  onCatalogChanged(listener: (event: ProviderCatalogChangedEvent) => void): () => void {
+    this.catalogChangedListeners.add(listener);
+    return () => {
+      this.catalogChangedListeners.delete(listener);
+    };
   }
 
   /** Reads `config.json` and classifies it as missing or validated extension-provider format. */
@@ -424,6 +463,24 @@ export class DaemonProviderRuntime {
       checked.get(`${extensionId}\0${providerId}`) === true;
   }
 
+  private needsBackgroundCatalogRefresh(instance: InspectedProviderInstance): boolean {
+    if (
+      !instance.enabled ||
+      instance.status !== "ready" ||
+      !instance.credentialsConfigured ||
+      !instance.catalog ||
+      instance.catalog.refreshing
+    ) {
+      return false;
+    }
+    return instance.catalog.state === "unloaded" || instance.catalog.stale === true;
+  }
+
+  /** Clears any background refresh cooldown for an instance so updated credentials/config refresh immediately. */
+  clearBackgroundRefreshCooldown(instanceId: string): void {
+    this.lastBackgroundRefreshAttemptMs.delete(instanceId);
+  }
+
   /** Background catalog refresh for configured extension-provider instances (never mutates config.json). */
   async refreshConfiguredCatalogsInBackground(): Promise<void> {
     if (this.disposed) {
@@ -433,7 +490,77 @@ export class DaemonProviderRuntime {
     if (read.kind !== "extension" || read.config.providers.length === 0) {
       return;
     }
-    await this.registry.refreshAllConfiguredCatalogs(read.config);
+    const instances = await this.registry.inspectInstances(read.config);
+    if (this.disposed) {
+      return;
+    }
+    const now = this.registry.now();
+    const eligibleIds: string[] = [];
+    for (const instance of instances) {
+      if (!this.needsBackgroundCatalogRefresh(instance)) {
+        continue;
+      }
+      this.lastBackgroundRefreshAttemptMs.set(instance.id, now);
+      eligibleIds.push(instance.id);
+    }
+    if (eligibleIds.length === 0) {
+      return;
+    }
+    await Promise.all(
+      eligibleIds.map((instanceId) => this.registry.refreshCatalog(read.config, instanceId)),
+    );
+  }
+
+  /**
+   * Triggers non-blocking background catalog refreshes for stale or unloaded catalog instances
+   * observed during static inspection, gated by a per-instance cooldown so offline errors or
+   * zero-TTL configs never spin in a refresh loop.
+   */
+  scheduleBackgroundCatalogRefreshIfNeeded(
+    config: ExtensionSpiritConfigFile,
+    instances: readonly InspectedProviderInstance[],
+  ): void {
+    if (this.disposed) {
+      return;
+    }
+    const now = this.registry.now();
+    for (const instance of instances) {
+      if (!this.needsBackgroundCatalogRefresh(instance)) {
+        continue;
+      }
+      const lastAttempt = this.lastBackgroundRefreshAttemptMs.get(instance.id);
+      if (lastAttempt !== undefined && now - lastAttempt < this.backgroundRefreshCooldownMs) {
+        continue;
+      }
+      this.lastBackgroundRefreshAttemptMs.set(instance.id, now);
+      void this.registry.refreshCatalog(config, instance.id).catch((error: unknown) => {
+        if (!this.disposed) {
+          this.logFn?.(
+            `[provider-host:warn] background catalog refresh failed for ${instance.id}: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
+      });
+    }
+  }
+
+  /** Starts a periodic unref'd timer so long-running daemons refresh expired catalogs automatically. */
+  startPeriodicCatalogRefresh(): void {
+    if (this.disposed || this.periodicCatalogTimer || this.periodicCatalogCheckIntervalMs <= 0) {
+      return;
+    }
+    this.periodicCatalogTimer = setInterval(() => {
+      if (this.disposed) {
+        return;
+      }
+      void this.refreshConfiguredCatalogsInBackground().catch((error: unknown) => {
+        if (!this.disposed) {
+          this.logFn?.(
+            `[provider-host:warn] periodic catalog refresh failed: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
+      });
+    }, this.periodicCatalogCheckIntervalMs);
+    this.periodicCatalogTimer.unref?.();
   }
 
   /** Disposes all live provider instances cached in this runtime; idempotent. */
@@ -442,6 +569,11 @@ export class DaemonProviderRuntime {
       return;
     }
     this.disposed = true;
+    if (this.periodicCatalogTimer) {
+      clearInterval(this.periodicCatalogTimer);
+      this.periodicCatalogTimer = undefined;
+    }
+    this.catalogChangedListeners.clear();
     await this.registry.dispose();
   }
 }

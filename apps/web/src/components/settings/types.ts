@@ -26,8 +26,10 @@ import type {
   ProviderDisconnectRequest,
   ProviderDisconnectResponse,
   ProviderInspectedInstanceDto,
-  ProviderModelsAddRequest,
-  ProviderModelsAddResponse,
+  ProviderManualModelsAddRequest,
+  ProviderManualModelsAddResponse,
+  ProviderManualModelsRemoveRequest,
+  ProviderManualModelsRemoveResponse,
   ProviderModelsRefreshRequest,
   ProviderModelsRefreshResponse,
   SaveHookEntryRequest,
@@ -71,6 +73,7 @@ export type SettingsViewProps = {
   snapshot: DesktopSnapshot | null;
   providerCatalog: readonly ProviderContributionSummaryDto[];
   providerInstances: readonly ProviderInspectedInstanceDto[];
+  providerInstancesLoaded?: boolean;
   apiReady: boolean;
   busyAction: string;
   modelsBusy: boolean;
@@ -95,8 +98,14 @@ export type SettingsViewProps = {
   onProviderDisconnect: (request: ProviderDisconnectRequest) => Promise<ProviderDisconnectResponse>;
   onProviderModelsRefresh: (
     request: ProviderModelsRefreshRequest,
+    options?: { reportError?: boolean },
   ) => Promise<ProviderModelsRefreshResponse>;
-  onProviderModelsAdd: (request: ProviderModelsAddRequest) => Promise<ProviderModelsAddResponse>;
+  onProviderManualModelsAdd: (
+    request: ProviderManualModelsAddRequest,
+  ) => Promise<ProviderManualModelsAddResponse>;
+  onProviderManualModelsRemove: (
+    request: ProviderManualModelsRemoveRequest,
+  ) => Promise<ProviderManualModelsRemoveResponse>;
   onProviderAuthBegin: (request: ProviderAuthBeginRequest) => Promise<ProviderAuthBeginResponse>;
   onProviderAuthPoll: (request: ProviderAuthPollRequest) => Promise<ProviderAuthPollResponse>;
   onProviderAuthCancel: (request: ProviderAuthCancelRequest) => Promise<{ ok: true }>;

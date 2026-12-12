@@ -143,14 +143,14 @@ describe("ProviderHostRegistry + Daemon + shared readiness contract parity", () 
           extensionId: "built-in/readiness-ext",
           provider: "required-auth",
           config: {},
-          models: [{ name: "m1" }],
+          manualModels: [{ name: "m1" }],
         },
         {
           id: "opt-local",
           extensionId: "built-in/readiness-ext",
           provider: "optional-auth",
           config: {},
-          models: [{ name: "m1" }],
+          manualModels: [{ name: "m1" }],
         },
         {
           id: "req-disabled",
@@ -159,14 +159,14 @@ describe("ProviderHostRegistry + Daemon + shared readiness contract parity", () 
           enabled: false,
           config: {},
           credentials: { apiKey: { value: "valid-key" } },
-          models: [{ name: "m1" }],
+          manualModels: [{ name: "m1" }],
         },
         {
           id: "req-keyring",
           extensionId: "built-in/readiness-ext",
           provider: "required-auth",
           config: {},
-          models: [{ name: "m1" }],
+          manualModels: [{ name: "m1" }],
         },
       ],
     };

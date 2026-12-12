@@ -13,6 +13,7 @@ import {
   asRecord,
   fetchProviderJson,
   readBaseUrl,
+  readCatalogArrayOrField,
   readNonEmptyString,
   readPositiveInteger,
   requireCredential,
@@ -100,11 +101,7 @@ function formatGroqDisplayName(modelId: string): string {
 }
 
 export function parseGroqCatalogPayload(payload: unknown): ModelProfile[] {
-  const raw = Array.isArray(payload)
-    ? payload
-    : Array.isArray(asRecord(payload)?.data)
-      ? (asRecord(payload)?.data as unknown[])
-      : [];
+  const raw = readCatalogArrayOrField(payload, "data", "Groq catalog response");
 
   const byId = new Map<string, ModelProfile>();
   for (const item of raw) {

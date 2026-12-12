@@ -10,8 +10,8 @@ import {
   decodeJsonObject,
   decodeModelRef,
   decodeOptionalChipNavigateMeta,
-  decodeProviderModelIntentEntry,
-  decodeProviderModelIntentPatch,
+  decodeProviderManualModelEntry,
+  decodeProviderModelPreferencesPatch,
   decodeUpdateConfigRequest,
   decodeWebWindowId,
   decodeWorkspaceToolTabs,
@@ -352,9 +352,9 @@ describe("domain payload decoders", () => {
     );
   });
 
-  it("decodes ProviderModelIntentPatch distinguishing omitted, set, and null clear", () => {
+  it("decodes ProviderModelPreferencesPatch distinguishing omitted, set, and null clear", () => {
     expect(
-      decodeProviderModelIntentPatch({
+      decodeProviderModelPreferencesPatch({
         effort: "high",
         serviceTier: null,
       }),
@@ -364,7 +364,7 @@ describe("domain payload decoders", () => {
     });
 
     expect(
-      decodeProviderModelIntentPatch({
+      decodeProviderModelPreferencesPatch({
         effort: null,
         thinkingEnabled: false,
         mode: "deep",
@@ -377,29 +377,31 @@ describe("domain payload decoders", () => {
       profile: null,
     });
 
-    const emptyPatch = decodeProviderModelIntentPatch({});
+    const emptyPatch = decodeProviderModelPreferencesPatch({});
     expect(emptyPatch).toEqual({});
     expect("effort" in emptyPatch).toBe(false);
     expect("serviceTier" in emptyPatch).toBe(false);
 
-    expectBadRequest(() => decodeProviderModelIntentPatch(null), /patch/);
-    expectBadRequest(() => decodeProviderModelIntentPatch({ name: "model-1" }), /patch\.name/);
-    expectBadRequest(() => decodeProviderModelIntentPatch({ effort: "bogus" }), /patch\.effort/);
+    expectBadRequest(() => decodeProviderModelPreferencesPatch(null), /patch/);
+    expectBadRequest(() => decodeProviderModelPreferencesPatch({ name: "model-1" }), /patch\.name/);
     expectBadRequest(
-      () => decodeProviderModelIntentPatch({ serviceTier: "" }),
+      () => decodeProviderModelPreferencesPatch({ effort: "bogus" }),
+      /patch\.effort/,
+    );
+    expectBadRequest(
+      () => decodeProviderModelPreferencesPatch({ serviceTier: "" }),
       /patch\.serviceTier/,
     );
-    expectBadRequest(() => decodeProviderModelIntentPatch({ mode: "   " }), /patch\.mode/);
+    expectBadRequest(() => decodeProviderModelPreferencesPatch({ mode: "   " }), /patch\.mode/);
     expectBadRequest(
-      () => decodeProviderModelIntentPatch({ thinkingEnabled: "true" }),
+      () => decodeProviderModelPreferencesPatch({ thinkingEnabled: "true" }),
       /patch\.thinkingEnabled/,
     );
   });
 
-  it("validates ModelProfileOverride fields in decodeProviderModelIntentEntry", () => {
-    const decoded = decodeProviderModelIntentEntry({
+  it("validates ModelProfileOverride fields and rejects preference keys in decodeProviderManualModelEntry", () => {
+    const decoded = decodeProviderManualModelEntry({
       name: "demo-model",
-      effort: "high",
       profile: {
         displayName: "Demo Model",
         capabilities: ["languageModel", "image"],
@@ -414,28 +416,33 @@ describe("domain payload decoders", () => {
         pricing: { inputPerTokenUsd: "0.000001" },
       },
     });
+    expect(decoded.name).toBe("demo-model");
     expect(decoded.profile?.contextLength).toBe(128000);
     expect(decoded.profile?.applyPatch).toBe(true);
 
     expectBadRequest(
-      () => decodeProviderModelIntentEntry({ name: "m", profile: { unknownField: true } }),
+      () => decodeProviderManualModelEntry({ name: "m", effort: "high" }),
+      /model\.effort/,
+    );
+    expectBadRequest(
+      () => decodeProviderManualModelEntry({ name: "m", profile: { unknownField: true } }),
       /Unknown key/,
     );
     expectBadRequest(
-      () => decodeProviderModelIntentEntry({ name: "m", profile: { contextLength: -10 } }),
+      () => decodeProviderManualModelEntry({ name: "m", profile: { contextLength: -10 } }),
       /contextLength/,
     );
     expectBadRequest(
-      () => decodeProviderModelIntentEntry({ name: "m", profile: { capabilities: ["telepathy"] } }),
+      () => decodeProviderManualModelEntry({ name: "m", profile: { capabilities: ["telepathy"] } }),
       /capabilities/,
     );
     expectBadRequest(
-      () => decodeProviderModelIntentEntry({ name: "m", profile: { thinking: {} } }),
+      () => decodeProviderManualModelEntry({ name: "m", profile: { thinking: {} } }),
       /thinking/,
     );
     expectBadRequest(
       () =>
-        decodeProviderModelIntentEntry({
+        decodeProviderManualModelEntry({
           name: "m",
           profile: {
             pricing: {

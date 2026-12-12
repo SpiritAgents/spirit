@@ -28,7 +28,7 @@ import type {
   GitCommitRecord,
   ModelRef,
   ProviderConnectRequest,
-  ProviderModelsUpdateRequest,
+  ProviderModelsUpdatePreferencesRequest,
   UpdateConfigRequest,
   WorkLocationKind,
   WorkspaceCapabilityTrustDecision,
@@ -40,9 +40,9 @@ import {
 
 type ProviderJsonObject = NonNullable<ProviderConnectRequest["config"]>;
 type ProviderCredentialChannel = NonNullable<ProviderConnectRequest["credentialChannels"]>[string];
-type ProviderModelIntentEntry = NonNullable<ProviderConnectRequest["models"]>[number];
-type ProviderModelIntentPatch = ProviderModelsUpdateRequest["patch"];
-type ModelProfileOverride = NonNullable<ProviderModelIntentEntry["profile"]>;
+type ProviderManualModelEntry = NonNullable<ProviderConnectRequest["manualModels"]>[number];
+type ProviderModelPreferencesPatch = ProviderModelsUpdatePreferencesRequest["patch"];
+type ModelProfileOverride = NonNullable<ProviderManualModelEntry["profile"]>;
 type TranslucencyPreference = NonNullable<UpdateConfigRequest["translucency"]>;
 
 export const APPROVAL_LEVELS = [
@@ -1128,33 +1128,30 @@ function decodeModelProfileOverride(value: unknown, fieldPath: string): ModelPro
   };
 }
 
-export function decodeProviderModelIntentEntry(
+const PROVIDER_MANUAL_MODEL_ENTRY_KEYS: ReadonlySet<string> = new Set(["name", "profile"]);
+
+export function decodeProviderManualModelEntry(
   value: unknown,
   fieldPath = "model",
-): ProviderModelIntentEntry {
+): ProviderManualModelEntry {
   const obj = requireObject(value, fieldPath);
+  for (const key of Object.keys(obj)) {
+    if (!PROVIDER_MANUAL_MODEL_ENTRY_KEYS.has(key)) {
+      throw new BadRequestError(`Unexpected field "${fieldPath}.${key}".`);
+    }
+  }
   const name = requireString(obj, "name", { nonEmpty: true, fieldPath: `${fieldPath}.name` });
-  const effort = optionalEnum(obj, "effort", EFFORT_TOKENS, `${fieldPath}.effort`);
-  const thinkingEnabled = optionalBoolean(obj, "thinkingEnabled", `${fieldPath}.thinkingEnabled`);
-  const serviceTier = optionalString(obj, "serviceTier", {
-    fieldPath: `${fieldPath}.serviceTier`,
-  });
-  const mode = optionalString(obj, "mode", { fieldPath: `${fieldPath}.mode` });
   const profile =
     obj.profile !== undefined
       ? decodeModelProfileOverride(obj.profile, `${fieldPath}.profile`)
       : undefined;
   return {
     name,
-    ...(effort !== undefined ? { effort } : {}),
-    ...(thinkingEnabled !== undefined ? { thinkingEnabled } : {}),
-    ...(serviceTier !== undefined ? { serviceTier } : {}),
-    ...(mode !== undefined ? { mode } : {}),
     ...(profile !== undefined ? { profile } : {}),
   };
 }
 
-const PROVIDER_MODEL_INTENT_PATCH_KEYS: ReadonlySet<string> = new Set([
+const PROVIDER_MODEL_PREFERENCES_PATCH_KEYS: ReadonlySet<string> = new Set([
   "effort",
   "thinkingEnabled",
   "serviceTier",
@@ -1162,17 +1159,17 @@ const PROVIDER_MODEL_INTENT_PATCH_KEYS: ReadonlySet<string> = new Set([
   "profile",
 ]);
 
-export function decodeProviderModelIntentPatch(
+export function decodeProviderModelPreferencesPatch(
   value: unknown,
   fieldPath = "patch",
-): ProviderModelIntentPatch {
+): ProviderModelPreferencesPatch {
   const obj = requireObject(value, fieldPath);
   for (const key of Object.keys(obj)) {
-    if (!PROVIDER_MODEL_INTENT_PATCH_KEYS.has(key)) {
+    if (!PROVIDER_MODEL_PREFERENCES_PATCH_KEYS.has(key)) {
       throw new BadRequestError(`Unexpected field "${fieldPath}.${key}".`);
     }
   }
-  const patch: ProviderModelIntentPatch = {};
+  const patch: ProviderModelPreferencesPatch = {};
   if (obj.effort !== undefined) {
     patch.effort =
       obj.effort === null ? null : requireEnum(obj, "effort", EFFORT_TOKENS, `${fieldPath}.effort`);

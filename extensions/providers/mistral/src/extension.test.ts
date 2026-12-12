@@ -87,10 +87,17 @@ describe("mistral provider extension", () => {
   });
 
   describe("parseMistralCatalogPayload", () => {
-    it("returns an empty array for malformed payloads", () => {
-      assert.deepEqual(parseMistralCatalogPayload(null), []);
-      assert.deepEqual(parseMistralCatalogPayload({}), []);
-      assert.deepEqual(parseMistralCatalogPayload({ data: "invalid" }), []);
+    it("returns an empty array for valid empty catalogs and throws ProviderContractError for malformed payloads", () => {
+      assert.deepEqual(parseMistralCatalogPayload({ data: [] }), []);
+      for (const malformed of [null, "bad", 42, [], {}, { error: "bad" }, { data: "invalid" }]) {
+        assert.throws(
+          () => parseMistralCatalogPayload(malformed),
+          (err: unknown) =>
+            isProviderContractError(err) &&
+            err.providerError.kind === "server" &&
+            err.providerError.retryable === true,
+        );
+      }
     });
 
     it("filters non-chat models, maps vision and metadata, deduplicates, and sorts by name", () => {

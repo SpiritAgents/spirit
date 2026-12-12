@@ -25,8 +25,8 @@ export type ModelPickerLabels = {
   knobOutOfRange: string;
   /** Badge label when a model's capability profile is explicitly unknown. */
   unknownCapabilities: string;
-  /** Badge label when a configured model was delisted from the provider catalog. */
-  delisted: string;
+  /** Tooltip/hint shown when the referenced model is no longer available. */
+  modelUnavailableHint: string;
   capability: (capability: string) => string;
   /** Catalog detail field labels. */
   detailContext: string;
@@ -145,7 +145,9 @@ export function buildModelPickerLabels(t: LabelTranslator): ModelPickerLabels {
     unknownCapabilities: t("settings.unknownCapabilities", {
       defaultValue: "Unknown Capabilities",
     }),
-    delisted: t("settings.modelDelisted", { defaultValue: "Delisted" }),
+    modelUnavailableHint: t("settings.modelUnavailableHint", {
+      defaultValue: "This model is no longer available. Select another model to continue.",
+    }),
     capability: (capability) => {
       const entry = CAPABILITY_LABEL_KEYS[capability];
       return entry ? t(entry.key, { defaultValue: entry.defaultValue }) : capability;

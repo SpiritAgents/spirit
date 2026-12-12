@@ -168,9 +168,18 @@ impl ActiveOverlay {
 
     pub(crate) fn update_model_items(&mut self, new_items: Vec<ModelPickerItemView>) {
         if let Self::Model { index, items } = self {
+            let selected = items
+                .get(*index)
+                .map(|item| (item.provider_id.clone(), item.name.clone()));
             *items = new_items;
             if items.is_empty() {
                 *index = 0;
+            } else if let Some((provider_id, name)) = selected
+                && let Some(pos) = items
+                    .iter()
+                    .position(|item| item.provider_id == provider_id && item.name == name)
+            {
+                *index = pos;
             } else if *index >= items.len() {
                 *index = items.len() - 1;
             }
@@ -398,7 +407,6 @@ mod tests {
             instance_status: "ready".to_string(),
             unavailable_reason: None,
             profile_source: "catalog".to_string(),
-            delisted: false,
             effort: None,
             supported_efforts: vec![],
             thinking_enabled: None,
@@ -496,5 +504,58 @@ mod tests {
         let mut fork = ActiveOverlay::Fork { index: 1 };
         assert_eq!(fork.step_fork(2, true), Some((1, 0)));
         assert_eq!(fork.step_fork(2, false), Some((0, 1)));
+    }
+
+    #[test]
+    fn update_model_items_preserves_selected_model_when_earlier_items_change() {
+        let model_with_provider = |provider_id: &str, name: &str| {
+            let mut item = sample_model(name);
+            item.provider_id = provider_id.to_string();
+            item
+        };
+
+        let mut overlay = ActiveOverlay::Model {
+            index: 1,
+            items: vec![
+                model_with_provider("p1", "shared"),
+                model_with_provider("p2", "shared"),
+                model_with_provider("p2", "other"),
+            ],
+        };
+
+        // Inserting earlier items keeps selection pinned to (p2, shared).
+        overlay.update_model_items(vec![
+            model_with_provider("p0", "first"),
+            model_with_provider("p1", "shared"),
+            model_with_provider("p2", "shared"),
+            model_with_provider("p2", "other"),
+        ]);
+        assert_eq!(overlay.model_index(), 2);
+        let selected = overlay.selected_model_item().expect("selected model");
+        assert_eq!(
+            (selected.provider_id.as_str(), selected.name.as_str()),
+            ("p2", "shared")
+        );
+
+        // Removing earlier items shifts the index down to stay on (p2, shared).
+        overlay.update_model_items(vec![
+            model_with_provider("p2", "shared"),
+            model_with_provider("p2", "other"),
+        ]);
+        assert_eq!(overlay.model_index(), 0);
+        let selected = overlay.selected_model_item().expect("selected model");
+        assert_eq!(
+            (selected.provider_id.as_str(), selected.name.as_str()),
+            ("p2", "shared")
+        );
+
+        // Removing the selected item falls back to clamping the index.
+        overlay.update_model_items(vec![model_with_provider("p2", "other")]);
+        assert_eq!(overlay.model_index(), 0);
+        let selected = overlay.selected_model_item().expect("selected model");
+        assert_eq!(
+            (selected.provider_id.as_str(), selected.name.as_str()),
+            ("p2", "other")
+        );
     }
 }

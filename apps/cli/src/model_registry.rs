@@ -1,4 +1,5 @@
 use crate::{
+    host_protocol::{ProviderInspectedInstance, ProviderInspectedModel},
     mcp::spirit_data_dir,
     ports::{TuiMode, deserialize_tui_mode_or_default},
 };
@@ -58,12 +59,21 @@ pub struct CredentialSlot {
     pub extra: Map<String, Value>,
 }
 
-/// Slim, forward-compatible user-intent model entry stored under `providers[].models[]`.
-/// Objective model capabilities live in the Daemon model profile archive and are read via
+/// User-declared manual model entry persisted under `providers[].manualModels[]`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ManualModelEntry {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<Value>,
+    #[serde(flatten, default, skip_serializing_if = "Map::is_empty")]
+    pub extra: Map<String, Value>,
+}
+
+/// Per-model user preferences persisted under `providers[].modelPreferences[modelName]`.
+/// Objective model capabilities live in the Daemon model catalog and are read via
 /// `provider.listInstances`, never mirrored here.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct ModelEntry {
-    pub name: String,
+pub struct ModelPreferences {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effort: Option<String>,
     #[serde(
@@ -108,8 +118,18 @@ pub struct ProviderEntry {
     pub config: Option<Map<String, Value>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub credentials: Option<BTreeMap<String, CredentialSlot>>,
-    #[serde(default)]
-    pub models: Vec<ModelEntry>,
+    #[serde(
+        default,
+        rename = "manualModels",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub manual_models: Vec<ManualModelEntry>,
+    #[serde(
+        default,
+        rename = "modelPreferences",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub model_preferences: BTreeMap<String, ModelPreferences>,
     #[serde(flatten, default, skip_serializing_if = "Map::is_empty")]
     pub extra: Map<String, Value>,
 }
@@ -258,107 +278,166 @@ impl AppConfig {
         self.providers.iter().find(|entry| entry.id == normalized)
     }
 
-    pub fn find_model_entry_in_provider<'a>(
+    pub fn provider_exists(&self, provider_id: &str) -> bool {
+        self.find_provider_entry(provider_id).is_some()
+    }
+
+    pub fn find_manual_model_in_provider<'a>(
         provider: &'a ProviderEntry,
         name: &str,
-    ) -> Option<&'a ModelEntry> {
+    ) -> Option<&'a ManualModelEntry> {
         let normalized = name.trim();
         if normalized.is_empty() {
             return None;
         }
         provider
-            .models
+            .manual_models
             .iter()
             .find(|model| model.name == normalized)
     }
 
-    pub fn list_all_model_refs(&self) -> Vec<ModelRef> {
-        let mut refs = Vec::new();
-        for provider in &self.providers {
-            for model in &provider.models {
+    pub fn find_model_preferences_in_provider<'a>(
+        provider: &'a ProviderEntry,
+        name: &str,
+    ) -> Option<&'a ModelPreferences> {
+        let normalized = name.trim();
+        if normalized.is_empty() {
+            return None;
+        }
+        provider.model_preferences.get(normalized)
+    }
+
+    /// Coarse local check when Daemon inspected instances are unavailable: confirms a
+    /// non-empty active model reference points to an existing provider instance.
+    /// Callers with Daemon access should verify real availability with
+    /// [`model_ref_is_sendable_in_instances`].
+    pub fn has_sendable_active_model(&self) -> bool {
+        !self.active_model.is_empty() && self.provider_exists(&self.active_model.provider_id)
+    }
+}
+
+pub fn list_model_refs_from_instances(instances: &[ProviderInspectedInstance]) -> Vec<ModelRef> {
+    let mut refs = Vec::new();
+    for instance in instances {
+        for model in &instance.models {
+            refs.push(ModelRef {
+                provider_id: instance.id.clone(),
+                name: model.name.clone(),
+            });
+        }
+    }
+    refs
+}
+
+pub fn find_model_refs_by_name_in_instances(
+    instances: &[ProviderInspectedInstance],
+    name: &str,
+) -> Vec<ModelRef> {
+    let normalized = name.trim();
+    if normalized.is_empty() {
+        return Vec::new();
+    }
+    let mut refs = Vec::new();
+    for instance in instances {
+        for model in &instance.models {
+            if model.name == normalized {
                 refs.push(ModelRef {
-                    provider_id: provider.id.clone(),
+                    provider_id: instance.id.clone(),
                     name: model.name.clone(),
                 });
             }
         }
-        refs
     }
+    refs
+}
 
-    pub fn find_model_refs_by_name(&self, name: &str) -> Vec<ModelRef> {
-        let normalized = name.trim();
-        if normalized.is_empty() {
-            return Vec::new();
-        }
-        let mut refs = Vec::new();
-        for provider in &self.providers {
-            for model in &provider.models {
-                if model.name == normalized {
-                    refs.push(ModelRef {
-                        provider_id: provider.id.clone(),
-                        name: model.name.clone(),
-                    });
-                }
-            }
-        }
-        refs
+pub fn find_inspected_model<'a>(
+    instances: &'a [ProviderInspectedInstance],
+    model_ref: &ModelRef,
+) -> Option<(&'a ProviderInspectedInstance, &'a ProviderInspectedModel)> {
+    if model_ref.is_empty() {
+        return None;
     }
+    let provider_id = model_ref.provider_id.trim();
+    let name = model_ref.name.trim();
+    let instance = instances.iter().find(|inst| inst.id == provider_id)?;
+    let model = instance.models.iter().find(|model| model.name == name)?;
+    Some((instance, model))
+}
 
-    pub fn parse_model_ref_selector(&self, selector: &str) -> Result<ModelRef, String> {
-        let trimmed = selector.trim();
-        if trimmed.is_empty() {
-            return Err("model id cannot be empty".to_string());
-        }
-        if let Some((provider_id, name)) = trimmed.split_once("::") {
-            let provider_id = provider_id.trim();
-            let name = name.trim();
-            if provider_id.is_empty() || name.is_empty() {
-                return Err(format!("invalid model id: {}", trimmed));
-            }
-            let model_ref = ModelRef {
-                provider_id: provider_id.to_string(),
-                name: name.to_string(),
-            };
-            if !self.model_ref_exists(&model_ref) {
-                return Err(format!("model not found: {}", trimmed));
-            }
-            return Ok(model_ref);
-        }
-        let matches = self.find_model_refs_by_name(trimmed);
-        match matches.len() {
-            0 => Err(format!("model not found: {}", trimmed)),
-            1 => Ok(matches[0].clone()),
-            _ => {
-                let examples = matches
-                    .iter()
-                    .take(3)
-                    .map(model_ref_key)
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                Err(format!(
-                    "ambiguous model name; use providerId::name, e.g. {}",
-                    examples
-                ))
-            }
-        }
+pub fn model_ref_exists_in_instances(
+    instances: &[ProviderInspectedInstance],
+    model_ref: &ModelRef,
+) -> bool {
+    find_inspected_model(instances, model_ref).is_some()
+}
+
+pub fn model_ref_is_sendable_in_instances(
+    instances: &[ProviderInspectedInstance],
+    model_ref: &ModelRef,
+) -> bool {
+    if model_ref.is_empty() {
+        return false;
     }
+    let provider_id = model_ref.provider_id.trim();
+    let name = model_ref.name.trim();
+    let Some(instance) = instances.iter().find(|inst| inst.id == provider_id) else {
+        return false;
+    };
+    if !instance.enabled || instance.status == "unavailable" {
+        return false;
+    }
+    if instance.models.iter().any(|model| model.name == name) {
+        return true;
+    }
+    // Let the daemon perform a blocking catalog refresh on send when the instance
+    // is ready and configured but its model catalog has not finished loading yet.
+    instance.credentials_configured
+        && instance
+            .catalog
+            .as_ref()
+            .is_some_and(|catalog| matches!(catalog.state.as_str(), "unloaded" | "loading"))
+}
 
-    pub fn has_model_in_provider(&self, provider_id: &str, name: &str) -> bool {
-        let Some(provider) = self.find_provider_entry(provider_id) else {
-            return false;
+pub fn parse_model_ref_selector_from_instances(
+    instances: &[ProviderInspectedInstance],
+    selector: &str,
+) -> Result<ModelRef, String> {
+    let trimmed = selector.trim();
+    if trimmed.is_empty() {
+        return Err("model id cannot be empty".to_string());
+    }
+    if let Some((provider_id, name)) = trimmed.split_once("::") {
+        let provider_id = provider_id.trim();
+        let name = name.trim();
+        if provider_id.is_empty() || name.is_empty() {
+            return Err(format!("invalid model id: {}", trimmed));
+        }
+        let model_ref = ModelRef {
+            provider_id: provider_id.to_string(),
+            name: name.to_string(),
         };
-        Self::find_model_entry_in_provider(provider, name).is_some()
-    }
-
-    pub fn model_ref_exists(&self, model_ref: &ModelRef) -> bool {
-        if model_ref.is_empty() {
-            return false;
+        if !model_ref_exists_in_instances(instances, &model_ref) {
+            return Err(format!("model not found: {}", trimmed));
         }
-        self.has_model_in_provider(&model_ref.provider_id, &model_ref.name)
+        return Ok(model_ref);
     }
-
-    pub fn has_sendable_active_model(&self) -> bool {
-        self.model_ref_exists(&self.active_model)
+    let matches = find_model_refs_by_name_in_instances(instances, trimmed);
+    match matches.len() {
+        0 => Err(format!("model not found: {}", trimmed)),
+        1 => Ok(matches[0].clone()),
+        _ => {
+            let examples = matches
+                .iter()
+                .take(3)
+                .map(model_ref_key)
+                .collect::<Vec<_>>()
+                .join(", ");
+            Err(format!(
+                "ambiguous model name; use providerId::name, e.g. {}",
+                examples
+            ))
+        }
     }
 }
 
@@ -382,16 +461,22 @@ mod tests {
                     "provider": "alpha",
                     "config": { "customFlag": true, "endpoint": "https://alpha.invalid/v1" },
                     "futureField": "keep-me",
-                    "models": [
+                    "manualModels": [
                         {
                             "name": "m1",
+                            "profile": { "contextLength": 128000 },
+                            "futureManualField": true
+                        }
+                    ],
+                    "modelPreferences": {
+                        "m1": {
                             "effort": "high",
                             "thinkingEnabled": true,
                             "serviceTier": "priority",
                             "mode": "pro",
                             "futureKnob": 42
                         }
-                    ]
+                    }
                 }
             ],
             "activeModel": { "providerId": "alpha", "name": "m1" },
@@ -400,12 +485,22 @@ mod tests {
 
         let cfg: AppConfig = serde_json::from_value(raw).expect("parse AppConfig");
         assert_eq!(cfg.providers.len(), 1);
+        assert!(cfg.has_sendable_active_model());
         assert_eq!(
             cfg.providers[0].extra.get("futureField"),
             Some(&json!("keep-me"))
         );
         assert_eq!(
-            cfg.providers[0].models[0].extra.get("futureKnob"),
+            cfg.providers[0].manual_models[0]
+                .extra
+                .get("futureManualField"),
+            Some(&json!(true))
+        );
+        assert_eq!(
+            cfg.providers[0]
+                .model_preferences
+                .get("m1")
+                .and_then(|prefs| prefs.extra.get("futureKnob")),
             Some(&json!(42))
         );
         assert_eq!(
@@ -423,31 +518,39 @@ mod tests {
     }
 
     #[test]
-    fn parse_model_ref_selector_supports_instance_id_prefix_and_detects_ambiguity() {
-        let cfg = AppConfig {
-            providers: vec![
-                ProviderEntry {
-                    id: "alpha".to_string(),
-                    models: vec![ModelEntry {
-                        name: "shared".to_string(),
-                        ..ModelEntry::default()
-                    }],
-                    ..ProviderEntry::default()
-                },
-                ProviderEntry {
-                    id: "alpha-2".to_string(),
-                    models: vec![ModelEntry {
-                        name: "shared".to_string(),
-                        ..ModelEntry::default()
-                    }],
-                    ..ProviderEntry::default()
-                },
-            ],
-            ..AppConfig::default()
+    fn parse_model_ref_selector_from_instances_supports_prefix_and_detects_ambiguity() {
+        let make_instance = |id: &str, model_name: &str, status: &str| ProviderInspectedInstance {
+            id: id.to_string(),
+            extension_id: format!("built-in/{id}"),
+            provider: id.to_string(),
+            label: None,
+            enabled: status != "unavailable",
+            status: status.to_string(),
+            unavailable_reason: (status == "unavailable").then(|| "instance-disabled".to_string()),
+            unavailable_detail: None,
+            contribution: None,
+            credentials_configured: true,
+            config_errors: Vec::new(),
+            models: vec![ProviderInspectedModel {
+                name: model_name.to_string(),
+                in_catalog: true,
+                is_manual: false,
+                preferences: None,
+                manual_profile: None,
+                profile: None,
+                profile_source: "catalog".to_string(),
+                knobs_error: None,
+                knobs_error_field: None,
+            }],
+            catalog: None,
         };
+        let instances = vec![
+            make_instance("alpha", "shared", "ready"),
+            make_instance("alpha-2", "shared", "ready"),
+            make_instance("offline", "offline-model", "unavailable"),
+        ];
 
-        let exact = cfg
-            .parse_model_ref_selector("alpha-2::shared")
+        let exact = parse_model_ref_selector_from_instances(&instances, "alpha-2::shared")
             .expect("qualified selector resolves");
         assert_eq!(
             exact,
@@ -456,10 +559,128 @@ mod tests {
                 name: "shared".to_string(),
             }
         );
+        assert!(model_ref_is_sendable_in_instances(&instances, &exact));
 
-        let err = cfg
-            .parse_model_ref_selector("shared")
+        let offline = parse_model_ref_selector_from_instances(&instances, "offline-model")
+            .expect("unique bare name resolves");
+        assert!(model_ref_exists_in_instances(&instances, &offline));
+        assert!(!model_ref_is_sendable_in_instances(&instances, &offline));
+
+        let err = parse_model_ref_selector_from_instances(&instances, "shared")
             .expect_err("unqualified duplicate is ambiguous");
         assert!(err.contains("providerId::name"), "unexpected error: {err}");
+    }
+
+    #[test]
+    fn model_ref_is_sendable_in_instances_allows_unloaded_or_loading_catalogs_and_rejects_ready_empty()
+     {
+        use crate::host_protocol::ProviderCatalogStatus;
+
+        let make_instance = |id: &str,
+                             enabled: bool,
+                             status: &str,
+                             credentials_configured: bool,
+                             catalog_state: Option<&str>,
+                             models: Vec<&str>| {
+            ProviderInspectedInstance {
+                id: id.to_string(),
+                extension_id: format!("built-in/{id}"),
+                provider: id.to_string(),
+                label: None,
+                enabled,
+                status: status.to_string(),
+                unavailable_reason: None,
+                unavailable_detail: None,
+                contribution: None,
+                credentials_configured,
+                config_errors: Vec::new(),
+                models: models
+                    .into_iter()
+                    .map(|name| ProviderInspectedModel {
+                        name: name.to_string(),
+                        in_catalog: true,
+                        is_manual: false,
+                        preferences: None,
+                        manual_profile: None,
+                        profile: None,
+                        profile_source: "catalog".to_string(),
+                        knobs_error: None,
+                        knobs_error_field: None,
+                    })
+                    .collect(),
+                catalog: catalog_state.map(|state| ProviderCatalogStatus {
+                    state: state.to_string(),
+                    refreshing: state == "loading",
+                    fetched_at_unix_ms: None,
+                    stale: None,
+                }),
+            }
+        };
+
+        let instances = vec![
+            make_instance("unloaded", true, "ready", true, Some("unloaded"), vec![]),
+            make_instance("loading", true, "ready", true, Some("loading"), vec![]),
+            make_instance("ready-empty", true, "ready", true, Some("ready"), vec![]),
+            make_instance("no-creds", true, "ready", false, Some("unloaded"), vec![]),
+            make_instance("disabled", false, "ready", true, Some("unloaded"), vec![]),
+            make_instance(
+                "unavailable",
+                true,
+                "unavailable",
+                true,
+                Some("unloaded"),
+                vec![],
+            ),
+            make_instance(
+                "manual-only",
+                true,
+                "ready",
+                true,
+                None,
+                vec!["custom-model"],
+            ),
+        ];
+
+        let model_ref = |provider_id: &str, name: &str| ModelRef {
+            provider_id: provider_id.to_string(),
+            name: name.to_string(),
+        };
+
+        assert!(model_ref_is_sendable_in_instances(
+            &instances,
+            &model_ref("unloaded", "m1")
+        ));
+        assert!(model_ref_is_sendable_in_instances(
+            &instances,
+            &model_ref("loading", "m1")
+        ));
+        assert!(!model_ref_is_sendable_in_instances(
+            &instances,
+            &model_ref("ready-empty", "m1")
+        ));
+        assert!(!model_ref_is_sendable_in_instances(
+            &instances,
+            &model_ref("no-creds", "m1")
+        ));
+        assert!(!model_ref_is_sendable_in_instances(
+            &instances,
+            &model_ref("disabled", "m1")
+        ));
+        assert!(!model_ref_is_sendable_in_instances(
+            &instances,
+            &model_ref("unavailable", "m1")
+        ));
+        assert!(model_ref_is_sendable_in_instances(
+            &instances,
+            &model_ref("manual-only", "custom-model")
+        ));
+        assert!(!model_ref_is_sendable_in_instances(
+            &instances,
+            &model_ref("manual-only", "missing-model")
+        ));
+        assert!(!model_ref_is_sendable_in_instances(
+            &instances,
+            &ModelRef::empty()
+        ));
     }
 }

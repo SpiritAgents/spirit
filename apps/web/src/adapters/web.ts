@@ -27,9 +27,10 @@ import type {
   ProviderDisconnectResponse,
   ProviderListCatalogResponse,
   ProviderListInstancesResponse,
-  ProviderModelsAddResponse,
+  ProviderManualModelsAddResponse,
+  ProviderManualModelsRemoveResponse,
   ProviderModelsRefreshResponse,
-  ProviderModelsUpdateResponse,
+  ProviderModelsUpdatePreferencesResponse,
   RequestExtensionUiGrantResponse,
   SessionListItem,
   WorkspaceContentSearchResult,
@@ -270,11 +271,26 @@ export function createWebHostApi(): HostApi {
     providerModelsRefresh(request) {
       return post<ProviderModelsRefreshResponse>(baseUrl, "/api/providers/models/refresh", request);
     },
-    providerModelsAdd(request) {
-      return post<ProviderModelsAddResponse>(baseUrl, "/api/providers/models/add", request);
+    providerManualModelsAdd(request) {
+      return post<ProviderManualModelsAddResponse>(
+        baseUrl,
+        "/api/providers/manual-models/add",
+        request,
+      );
     },
-    providerModelsUpdate(request) {
-      return post<ProviderModelsUpdateResponse>(baseUrl, "/api/providers/models/update", request);
+    providerManualModelsRemove(request) {
+      return post<ProviderManualModelsRemoveResponse>(
+        baseUrl,
+        "/api/providers/manual-models/remove",
+        request,
+      );
+    },
+    providerModelsUpdatePreferences(request) {
+      return post<ProviderModelsUpdatePreferencesResponse>(
+        baseUrl,
+        "/api/providers/models/preferences",
+        request,
+      );
     },
     providerAuthBegin(request) {
       return post<ProviderAuthBeginResponse>(baseUrl, "/api/providers/auth/begin", request);

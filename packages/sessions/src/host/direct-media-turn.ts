@@ -369,12 +369,27 @@ export function shouldUseComposerDirectMediaTurn(
   if (!activeProfile) {
     return null;
   }
+  const flattened = flattenProviders(config).map((model) => ({
+    providerId: model.providerId,
+    name: model.name,
+    capabilities: model.capabilities ?? options?.resolveModelCapabilities?.(model.ref),
+  }));
+  const hasActiveInFlattened = flattened.some(
+    (entry) => entry.providerId === activeProfile.providerId && entry.name === activeProfile.name,
+  );
+  const directMediaModels = hasActiveInFlattened
+    ? flattened
+    : [
+        ...flattened,
+        {
+          providerId: activeProfile.providerId,
+          name: activeProfile.name,
+          capabilities:
+            activeProfile.capabilities ?? options?.resolveModelCapabilities?.(activeProfile.ref),
+        },
+      ];
   const directMediaTool = resolveComposerDirectMediaTool(activeModel, {
-    models: flattenProviders(config).map((model) => ({
-      providerId: model.providerId,
-      name: model.name,
-      capabilities: model.capabilities ?? options?.resolveModelCapabilities?.(model.ref),
-    })),
+    models: directMediaModels,
     imageGenerationModel: config.imageGenerationModel,
     videoGenerationModel: config.videoGenerationModel,
   });

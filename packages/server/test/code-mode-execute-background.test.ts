@@ -79,7 +79,7 @@ test("server runtime executes Code Mode scripts with lazy describe(), file reads
           provider: "custom",
           config: { protocol: "chat-completions", baseUrl: "http://127.0.0.1:1/v1" },
           credentials: { apiKey: { value: "fixture-key" } },
-          models: [{ name: "fixture-model" }],
+          manualModels: [{ name: "fixture-model" }],
         },
       ],
       activeModel: { providerId: "local-fixture", name: "fixture-model" },

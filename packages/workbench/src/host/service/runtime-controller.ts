@@ -950,6 +950,7 @@ export class RuntimeController {
       runtimeReady: activeRuntime !== undefined || activeBundle.activeSession?.kind === "ephemeral",
       runtimeError: this.ctx.lastRuntimeError() || mcpServersResult.errorMessage || "",
       activeApiKeyConfigured: this.ctx.activeApiKeyConfigured(),
+      providerRevision: this.ctx.providers.providerRevision(),
       mcpStatus:
         activeBundle.toolExecutor?.mcpStatusSnapshot() ??
         this.ctx.toolExecutor()?.mcpStatusSnapshot() ??

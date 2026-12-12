@@ -166,7 +166,8 @@ export type ModelPickerModelProfile = {
   /** Resolved neutral profile (`undefined` when capabilities are explicitly unknown). */
   profile?: ModelPickerProfile;
   profileSource?: ModelProfileSource;
-  delisted?: boolean;
+  inCatalog?: boolean;
+  isManual?: boolean;
   knobsError?: string;
   knobsErrorField?: ModelKnobValidationField;
   /** User-selected unified semantic knobs. */

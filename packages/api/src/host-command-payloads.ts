@@ -82,8 +82,15 @@ export type CommandPayloads = {
   providerConnect: { request: import("./provider-types.js").ProviderConnectRequest };
   providerDisconnect: { request: import("./provider-types.js").ProviderDisconnectRequest };
   providerModelsRefresh: { request: import("./provider-types.js").ProviderModelsRefreshRequest };
-  providerModelsAdd: { request: import("./provider-types.js").ProviderModelsAddRequest };
-  providerModelsUpdate: { request: import("./provider-types.js").ProviderModelsUpdateRequest };
+  providerManualModelsAdd: {
+    request: import("./provider-types.js").ProviderManualModelsAddRequest;
+  };
+  providerManualModelsRemove: {
+    request: import("./provider-types.js").ProviderManualModelsRemoveRequest;
+  };
+  providerModelsUpdatePreferences: {
+    request: import("./provider-types.js").ProviderModelsUpdatePreferencesRequest;
+  };
   providerAuthBegin: { request: import("./provider-types.js").ProviderAuthBeginRequest };
   providerAuthPoll: { request: import("./provider-types.js").ProviderAuthPollRequest };
   providerAuthCancel: { request: import("./provider-types.js").ProviderAuthCancelRequest };

@@ -1,10 +1,7 @@
-import { createHash } from "node:crypto";
-
 import type { KeyringStore } from "@spiritagent/config/credentials";
 import type {
   ExtensionSpiritConfigCore,
   ProviderInstanceConfigEntry,
-  ProviderModelIntentEntry,
 } from "@spiritagent/config/provider-config";
 import {
   resolveProviderCredentialSlot,
@@ -17,15 +14,13 @@ import type {
 } from "@spiritagent/extensions";
 import {
   isProviderContractError,
-  ModelKnobValidationError,
   ProviderContractError,
   resolveEffectiveKnobs,
   validateProviderConfigAgainstSchema,
   type EffectiveModelKnobs,
   type JsonObject,
-  type KnobValidationField,
   type ModelKnobSelection,
-  type ModelProfileSource,
+  type ModelProfile,
   type ProviderAssetsAccessor,
   type ProviderCredentialsAccessor,
   type ProviderError,
@@ -68,9 +63,13 @@ import {
 } from "./errors.js";
 import { ProviderInstanceIdReservations } from "./instance-reservations.js";
 import {
+  canonicalJson,
   computeCredentialFingerprint,
+  computeInstanceConfigHash,
   ProviderModelArchive,
-  resolveModelProfile,
+  resolveEffectiveProviderModel,
+  resolveEffectiveProviderModels,
+  type EffectiveProviderModel,
   type ProviderModelArchiveRecord,
 } from "./profile-archive.js";
 
@@ -100,6 +99,21 @@ export interface ProviderExtensionHost {
   forExtension?(extensionId: string): ProviderExtensionHost;
 }
 
+export interface ProviderCatalogChangedEvent {
+  instanceId: string;
+  extensionId: string;
+  provider: string;
+  fetchedAtUnixMs: number;
+  modelCount: number;
+}
+
+export interface ProviderCatalogStatus {
+  state: "unloaded" | "loading" | "ready" | "empty";
+  refreshing: boolean;
+  fetchedAtUnixMs?: number;
+  stale?: boolean;
+}
+
 export interface ProviderHostRegistryOptions {
   spiritDataDir: string;
   extensionManager: HostExtensionManager;
@@ -110,17 +124,10 @@ export interface ProviderHostRegistryOptions {
   extensionHost?: ProviderExtensionHost;
   keyringStore?: KeyringStore;
   env?: NodeJS.ProcessEnv;
+  onCatalogChanged?: (event: ProviderCatalogChangedEvent) => void;
 }
 
-export interface InspectedProviderModel {
-  name: string;
-  selection: ProviderModelIntentEntry;
-  profile: ResolvedModelProfile | undefined;
-  profileSource: ModelProfileSource;
-  delisted: boolean;
-  knobsError?: string;
-  knobsErrorField?: KnobValidationField;
-}
+export type InspectedProviderModel = EffectiveProviderModel;
 
 export interface InspectedProviderInstance {
   id: string;
@@ -135,6 +142,7 @@ export interface InspectedProviderInstance {
   credentialsConfigured: boolean;
   configErrors: string[];
   models: InspectedProviderModel[];
+  catalog?: ProviderCatalogStatus;
 }
 
 export interface LiveProviderInstanceHandle {
@@ -174,7 +182,6 @@ export interface RegistryGenerateJsonSchemaRequest {
   maxOutputTokens?: number;
   lastInputTokens?: number;
   knobsOverride?: ModelKnobSelection;
-  allowUnlistedModel?: boolean;
   signal?: AbortSignal;
 }
 
@@ -220,39 +227,20 @@ interface CachedInstanceEntry {
   finalizePromise?: Promise<void>;
 }
 
+interface PendingCatalogRefresh {
+  readonly epoch: number;
+  readonly controller: AbortController;
+  promise: Promise<ProviderModelArchiveRecord | undefined>;
+  activeWaiters: number;
+  settled: boolean;
+  observedRefreshing: boolean;
+}
+
 interface RecordedActivationFailure {
   configHash: string;
   installedAtUnixMs: number;
   reason: ProviderInstanceUnavailableReason;
   detail?: string;
-}
-
-function canonicalJson(value: unknown): string {
-  if (value === null || typeof value !== "object") {
-    return JSON.stringify(value);
-  }
-  if (Array.isArray(value)) {
-    return `[${value.map((item) => canonicalJson(item)).join(",")}]`;
-  }
-  const record = value as Record<string, unknown>;
-  const keys = Object.keys(record).sort((a, b) => a.localeCompare(b, "en"));
-  return `{${keys
-    .filter((key) => record[key] !== undefined)
-    .map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`)
-    .join(",")}}`;
-}
-
-function computeInstanceConfigHash(entry: ProviderInstanceConfigEntry): string {
-  return createHash("sha256")
-    .update(
-      canonicalJson({
-        extensionId: entry.extensionId,
-        provider: entry.provider,
-        config: entry.config,
-        credentials: entry.credentials ?? {},
-      }),
-    )
-    .digest("hex");
 }
 
 function findMissingDeclaredCapabilities(
@@ -354,15 +342,14 @@ export class ProviderHostRegistry {
   readonly keyringStoreOverride: KeyringStore | undefined;
   readonly envOverride: NodeJS.ProcessEnv | undefined;
   readonly instanceReservations: ProviderInstanceIdReservations;
+  private readonly onCatalogChanged: ((event: ProviderCatalogChangedEvent) => void) | undefined;
 
   private readonly liveInstances = new Map<string, CachedInstanceEntry>();
   private readonly retiredInstances = new Set<CachedInstanceEntry>();
   private readonly entryByInstance = new WeakMap<ProviderInstance, CachedInstanceEntry>();
   private readonly pendingActivations = new Map<string, Promise<LiveProviderInstanceHandle>>();
-  private readonly pendingCatalogRefreshes = new Map<
-    string,
-    Promise<ProviderModelArchiveRecord | undefined>
-  >();
+  private readonly pendingCatalogRefreshes = new Map<string, PendingCatalogRefresh>();
+  private readonly instanceEpochs = new Map<string, number>();
   private readonly pendingCredentialUpdates = new Map<string, Promise<void>>();
   private readonly pendingArchiveWrites = new Map<string, Promise<void>>();
   private readonly activationFailures = new Map<string, RecordedActivationFailure>();
@@ -378,7 +365,27 @@ export class ProviderHostRegistry {
     this.extensionHost = options.extensionHost ?? {};
     this.keyringStoreOverride = options.keyringStore;
     this.envOverride = options.env;
+    this.onCatalogChanged = options.onCatalogChanged;
     this.instanceReservations = new ProviderInstanceIdReservations(this.now);
+  }
+
+  private getInstanceEpoch(instanceId: string): number {
+    return this.instanceEpochs.get(instanceId) ?? 0;
+  }
+
+  private bumpInstanceEpoch(instanceId: string): number {
+    const next = this.getInstanceEpoch(instanceId) + 1;
+    this.instanceEpochs.set(instanceId, next);
+    this.pendingCatalogRefreshes.delete(instanceId);
+    return next;
+  }
+
+  /** Atomically invalidates in-flight refreshes and deletes the persisted archive for `instanceId`. */
+  async deleteInstanceArchive(instanceId: string): Promise<void> {
+    this.bumpInstanceEpoch(instanceId);
+    await this.withArchiveWriteLock(instanceId, async () => {
+      await this.archive.delete(instanceId);
+    });
   }
 
   /** Lists all provider contributions from installed enabled extensions with zero JS activation. */
@@ -435,6 +442,7 @@ export class ProviderHostRegistry {
         ? validateProviderConfigAgainstSchema(contribution.configSchema, entry.config)
         : [];
 
+      const configHash = computeInstanceConfigHash(entry);
       let status: "ready" | "unavailable" = "ready";
       let unavailableReason: ProviderInstanceUnavailableReason | undefined;
       let unavailableDetail: string | undefined;
@@ -448,7 +456,6 @@ export class ProviderHostRegistry {
         unavailableDetail = resolution.detail;
       } else {
         const failure = this.activationFailures.get(entry.id);
-        const configHash = computeInstanceConfigHash(entry);
         if (
           failure &&
           failure.configHash === configHash &&
@@ -463,7 +470,7 @@ export class ProviderHostRegistry {
       const fingerprint = contribution
         ? this.computeInstanceCredentialFingerprint(entry, contribution)
         : undefined;
-      const archiveRecord = await this.archive.read(entry.id, fingerprint);
+      const archiveRecord = await this.archive.read(entry.id, fingerprint, configHash);
       let cachedInstance = this.liveInstances.get(entry.id)?.handle.instance;
       if (!cachedInstance && enabled && status === "ready") {
         for (const retired of this.retiredInstances) {
@@ -479,36 +486,36 @@ export class ProviderHostRegistry {
         }
       }
       const describeModel = cachedInstance?.describeModel?.bind(cachedInstance);
+      const supportsCatalog = contribution?.models.catalog === true;
 
-      const models: InspectedProviderModel[] = entry.models.map((modelEntry) => {
-        const resolved = resolveModelProfile({
-          modelEntry,
-          ...(archiveRecord !== undefined ? { archiveRecord } : {}),
-          ...(describeModel !== undefined ? { describeModel } : {}),
-        });
-        let knobsError: string | undefined;
-        let knobsErrorField: KnobValidationField | undefined;
-        try {
-          resolveEffectiveKnobs({
-            profile: resolved.profile,
-            selection: modelEntry,
-          });
-        } catch (error) {
-          if (error instanceof ModelKnobValidationError) {
-            knobsError = error.message;
-            knobsErrorField = error.field;
-          }
-        }
-        return {
-          name: modelEntry.name,
-          selection: modelEntry,
-          profile: resolved.profile,
-          profileSource: resolved.profileSource,
-          delisted: resolved.delisted,
-          ...(knobsError !== undefined ? { knobsError } : {}),
-          ...(knobsErrorField !== undefined ? { knobsErrorField } : {}),
-        };
+      const models = resolveEffectiveProviderModels({
+        entry,
+        ...(archiveRecord !== undefined ? { archiveRecord } : {}),
+        ...(describeModel !== undefined ? { describeModel } : {}),
+        supportsCatalog,
       });
+
+      let catalog: ProviderCatalogStatus | undefined;
+      if (supportsCatalog) {
+        const pendingRefresh = this.pendingCatalogRefreshes.get(entry.id);
+        const refreshing = pendingRefresh !== undefined;
+        if (pendingRefresh) {
+          pendingRefresh.observedRefreshing = true;
+        }
+        if (!archiveRecord) {
+          catalog = {
+            state: refreshing ? "loading" : "unloaded",
+            refreshing,
+          };
+        } else {
+          catalog = {
+            state: archiveRecord.models.length > 0 ? "ready" : "empty",
+            refreshing,
+            fetchedAtUnixMs: archiveRecord.fetchedAtUnixMs,
+            stale: !this.archive.isFresh(archiveRecord, this.now()),
+          };
+        }
+      }
 
       const credentialsConfigured = contribution
         ? contribution.credentialSlots
@@ -537,6 +544,7 @@ export class ProviderHostRegistry {
         credentialsConfigured,
         configErrors,
         models,
+        ...(catalog !== undefined ? { catalog } : {}),
       });
     }
 
@@ -560,6 +568,7 @@ export class ProviderHostRegistry {
       throw new ProviderInstanceUnavailableError(instanceId, "instance-disabled");
     }
 
+    const startEpoch = this.getInstanceEpoch(instanceId);
     const { extension: ext, contribution } = await resolveProviderContribution(
       this.extensionManager,
       {
@@ -568,6 +577,13 @@ export class ProviderHostRegistry {
         instanceId,
       },
     );
+    if (this.getInstanceEpoch(instanceId) !== startEpoch) {
+      throw new ProviderInstanceUnavailableError(
+        instanceId,
+        "activation-failed",
+        `Provider instance "${instanceId}" was disposed during activation.`,
+      );
+    }
 
     const schemaErrors = validateProviderConfigAgainstSchema(
       contribution.configSchema,
@@ -596,16 +612,29 @@ export class ProviderHostRegistry {
     }
 
     if (cached) {
-      await this.disposeInstance(instanceId, { abortInFlight: false });
+      await this.retireCachedInstance(instanceId, { abortInFlight: false });
+      if (this.getInstanceEpoch(instanceId) !== startEpoch) {
+        throw new ProviderInstanceUnavailableError(
+          instanceId,
+          "activation-failed",
+          `Provider instance "${instanceId}" was disposed during activation.`,
+        );
+      }
     }
 
-    const pendingKey = `${instanceId}\0${configHash}\0${ext.installedAtUnixMs}`;
+    const pendingKey = `${instanceId}\0${configHash}\0${ext.installedAtUnixMs}\0${startEpoch}`;
     const existingPending = this.pendingActivations.get(pendingKey);
     if (existingPending) {
       return existingPending;
     }
 
-    const activationTask = this.activateInstanceInner(entry, ext, contribution, configHash);
+    const activationTask = this.activateInstanceInner(
+      entry,
+      ext,
+      contribution,
+      configHash,
+      startEpoch,
+    );
     this.pendingActivations.set(pendingKey, activationTask);
     try {
       return await activationTask;
@@ -621,6 +650,7 @@ export class ProviderHostRegistry {
     ext: HostInstalledExtension,
     contribution: HostExtensionProviderContribution,
     configHash: string,
+    startEpoch: number,
   ): Promise<LiveProviderInstanceHandle> {
     let activated: Awaited<ReturnType<HostExtensionManager["activateProvider"]>>;
     try {
@@ -631,15 +661,25 @@ export class ProviderHostRegistry {
       });
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
-      this.activationFailures.set(entry.id, {
-        configHash,
-        installedAtUnixMs: ext.installedAtUnixMs,
-        reason: "activation-failed",
-        detail,
-      });
+      if (this.getInstanceEpoch(entry.id) === startEpoch) {
+        this.activationFailures.set(entry.id, {
+          configHash,
+          installedAtUnixMs: ext.installedAtUnixMs,
+          reason: "activation-failed",
+          detail,
+        });
+      }
       throw new ProviderInstanceUnavailableError(entry.id, "activation-failed", detail, {
         cause: error,
       });
+    }
+
+    if (this.getInstanceEpoch(entry.id) !== startEpoch) {
+      throw new ProviderInstanceUnavailableError(
+        entry.id,
+        "activation-failed",
+        `Provider instance "${entry.id}" was disposed during activation.`,
+      );
     }
 
     const controller = new AbortController();
@@ -685,15 +725,32 @@ export class ProviderHostRegistry {
       unlinkLifecycle();
       controller.abort();
       const detail = error instanceof Error ? error.message : String(error);
-      this.activationFailures.set(entry.id, {
-        configHash,
-        installedAtUnixMs: ext.installedAtUnixMs,
-        reason: "activation-failed",
-        detail,
-      });
+      if (this.getInstanceEpoch(entry.id) === startEpoch) {
+        this.activationFailures.set(entry.id, {
+          configHash,
+          installedAtUnixMs: ext.installedAtUnixMs,
+          reason: "activation-failed",
+          detail,
+        });
+      }
       throw new ProviderInstanceUnavailableError(entry.id, "activation-failed", detail, {
         cause: error,
       });
+    }
+
+    if (this.getInstanceEpoch(entry.id) !== startEpoch) {
+      unlinkLifecycle();
+      controller.abort();
+      try {
+        await instance.dispose?.();
+      } catch {
+        // Ignore cleanup errors when instance was disposed during activation.
+      }
+      throw new ProviderInstanceUnavailableError(
+        entry.id,
+        "activation-failed",
+        `Provider instance "${entry.id}" was disposed during activation.`,
+      );
     }
 
     if (activated.lifecycleSignal.aborted || controller.signal.aborted) {
@@ -820,6 +877,9 @@ export class ProviderHostRegistry {
                     provider: existing.provider,
                     fetchedAtUnixMs: existing.fetchedAtUnixMs,
                     credentialFingerprint: nextFingerprint,
+                    ...(existing.configHash !== undefined
+                      ? { configHash: existing.configHash }
+                      : {}),
                     ttlMs: existing.ttlMs,
                     models: existing.models,
                   });
@@ -877,44 +937,81 @@ export class ProviderHostRegistry {
     return computeCredentialFingerprint(values);
   }
 
+  private async resolveEffectiveModelForExecution(
+    config: ExtensionSpiritConfigCore,
+    handle: LiveProviderInstanceHandle,
+    modelName: string,
+    signal?: AbortSignal,
+  ): Promise<EffectiveProviderModel> {
+    const fingerprint = this.computeInstanceCredentialFingerprint(
+      handle.entry,
+      handle.contribution,
+    );
+    let archiveRecord = await this.archive.read(handle.instanceId, fingerprint, handle.configHash);
+    const supportsCatalog = handle.contribution.models.catalog;
+    const describeModel = handle.instance.describeModel?.bind(handle.instance);
+
+    let effective = resolveEffectiveProviderModel(
+      {
+        entry: handle.entry,
+        ...(archiveRecord !== undefined ? { archiveRecord } : {}),
+        ...(describeModel !== undefined ? { describeModel } : {}),
+        supportsCatalog,
+      },
+      modelName,
+    );
+
+    if (!effective && supportsCatalog && archiveRecord === undefined) {
+      archiveRecord = await this.refreshCatalog(config, handle.instanceId, {
+        throwOnError: true,
+        ...(signal !== undefined ? { signal } : {}),
+      });
+      effective = resolveEffectiveProviderModel(
+        {
+          entry: handle.entry,
+          ...(archiveRecord !== undefined ? { archiveRecord } : {}),
+          ...(describeModel !== undefined ? { describeModel } : {}),
+          supportsCatalog,
+        },
+        modelName,
+      );
+    }
+
+    if (!effective) {
+      throw new ProviderModelNotFoundError(handle.instanceId, modelName);
+    }
+    return effective;
+  }
+
   private async resolveModelAndKnobs(
+    config: ExtensionSpiritConfigCore,
     handle: LiveProviderInstanceHandle,
     modelName: string,
     options: {
       lastInputTokens?: number;
       knobsOverride?: ModelKnobSelection;
-      allowUnlistedModel?: boolean;
+      signal?: AbortSignal;
     } = {},
   ): Promise<{
     profile: ResolvedModelProfile | undefined;
     knobs: EffectiveModelKnobs;
   }> {
-    const modelEntry = handle.entry.models.find((model) => model.name === modelName);
-    if (!modelEntry && !options.allowUnlistedModel) {
-      throw new ProviderModelNotFoundError(handle.instanceId, modelName);
-    }
-
-    const fingerprint = this.computeInstanceCredentialFingerprint(
-      handle.entry,
-      handle.contribution,
+    const effective = await this.resolveEffectiveModelForExecution(
+      config,
+      handle,
+      modelName,
+      options.signal,
     );
-    const archiveRecord = await this.archive.read(handle.instanceId, fingerprint);
-    const describeModel = handle.instance.describeModel?.bind(handle.instance);
-    const resolved = resolveModelProfile({
-      modelEntry: modelEntry ?? { name: modelName },
-      ...(archiveRecord !== undefined ? { archiveRecord } : {}),
-      ...(describeModel !== undefined ? { describeModel } : {}),
-    });
 
     const knobs = resolveEffectiveKnobs({
-      profile: resolved.profile,
-      selection: options.knobsOverride ?? modelEntry,
+      profile: effective.profile,
+      selection: options.knobsOverride ?? effective.preferences,
       ...(options.lastInputTokens !== undefined
         ? { lastInputTokens: options.lastInputTokens }
         : {}),
     });
 
-    return { profile: resolved.profile, knobs };
+    return { profile: effective.profile, knobs };
   }
 
   /** Boundary-protected streaming chat turn with fail-fast knob validation and state isolation. */
@@ -928,12 +1025,18 @@ export class ProviderHostRegistry {
     }
     const releaseOperation = this.acquireOperation(handle.instance);
     try {
-      const { profile, knobs } = await this.resolveModelAndKnobs(handle, request.modelName, {
-        ...(request.lastInputTokens !== undefined
-          ? { lastInputTokens: request.lastInputTokens }
-          : {}),
-        ...(request.knobsOverride !== undefined ? { knobsOverride: request.knobsOverride } : {}),
-      });
+      const { profile, knobs } = await this.resolveModelAndKnobs(
+        config,
+        handle,
+        request.modelName,
+        {
+          ...(request.lastInputTokens !== undefined
+            ? { lastInputTokens: request.lastInputTokens }
+            : {}),
+          ...(request.knobsOverride !== undefined ? { knobsOverride: request.knobsOverride } : {}),
+          ...(request.signal !== undefined ? { signal: request.signal } : {}),
+        },
+      );
 
       const signal = combineSignals(handle.signal, request.signal);
       const messages = isolateHistoryProviderState(request.messages, request.instanceId);
@@ -977,15 +1080,18 @@ export class ProviderHostRegistry {
     }
     const releaseOperation = this.acquireOperation(handle.instance);
     try {
-      const { profile, knobs } = await this.resolveModelAndKnobs(handle, request.modelName, {
-        ...(request.lastInputTokens !== undefined
-          ? { lastInputTokens: request.lastInputTokens }
-          : {}),
-        ...(request.knobsOverride !== undefined ? { knobsOverride: request.knobsOverride } : {}),
-        ...(request.allowUnlistedModel !== undefined
-          ? { allowUnlistedModel: request.allowUnlistedModel }
-          : {}),
-      });
+      const { profile, knobs } = await this.resolveModelAndKnobs(
+        config,
+        handle,
+        request.modelName,
+        {
+          ...(request.lastInputTokens !== undefined
+            ? { lastInputTokens: request.lastInputTokens }
+            : {}),
+          ...(request.knobsOverride !== undefined ? { knobsOverride: request.knobsOverride } : {}),
+          ...(request.signal !== undefined ? { signal: request.signal } : {}),
+        },
+      );
 
       const signal = combineSignals(handle.signal, request.signal);
       if (signal.aborted) {
@@ -1033,6 +1139,7 @@ export class ProviderHostRegistry {
     }
     const releaseOperation = this.acquireOperation(handle.instance);
     try {
+      await this.resolveEffectiveModelForExecution(config, handle, request.model, request.signal);
       const signal = combineSignals(handle.signal, request.signal);
       const { instanceId: _id, signal: _sig, ...rest } = request;
       try {
@@ -1059,6 +1166,7 @@ export class ProviderHostRegistry {
     }
     const releaseOperation = this.acquireOperation(handle.instance);
     try {
+      await this.resolveEffectiveModelForExecution(config, handle, request.model, request.signal);
       const signal = combineSignals(handle.signal, request.signal);
       const { instanceId: _id, signal: _sig, ...rest } = request;
       try {
@@ -1076,8 +1184,8 @@ export class ProviderHostRegistry {
 
   /**
    * Refreshes an instance's persisted model profile archive with per-instance concurrent
-   * deduplication. NEVER writes back to `config.json`. Falls back to a stale archive on
-   * network/offline errors unless `throwOnError` is true.
+   * deduplication and epoch-based staleness protection. NEVER writes back to `config.json`.
+   * Falls back to a stale archive on network/offline errors unless `throwOnError` is true.
    */
   async refreshCatalog(
     config: ExtensionSpiritConfigCore,
@@ -1089,56 +1197,244 @@ export class ProviderHostRegistry {
       return undefined;
     }
 
+    const startEpoch = this.getInstanceEpoch(instanceId);
     const resolution = await tryResolveProviderContribution(this.extensionManager, {
       extensionId: entry.extensionId,
       providerId: entry.provider,
     });
+    if (this.getInstanceEpoch(instanceId) !== startEpoch) {
+      return undefined;
+    }
     if (!resolution.ok || !resolution.contribution.models.catalog) {
       return undefined;
     }
     const { contribution } = resolution;
 
     const fingerprint = this.computeInstanceCredentialFingerprint(entry, contribution);
-    const existing = await this.archive.read(instanceId, fingerprint);
+    const configHash = computeInstanceConfigHash(entry);
+    const existing = await this.archive.read(instanceId, fingerprint, configHash);
+    if (this.getInstanceEpoch(instanceId) !== startEpoch) {
+      return undefined;
+    }
     if (!options.force && existing && this.archive.isFresh(existing, this.now())) {
       return existing;
     }
 
-    let task = this.pendingCatalogRefreshes.get(instanceId);
-    if (!task) {
-      const created = (async (): Promise<ProviderModelArchiveRecord | undefined> => {
-        const handle = await this.getInstance(config, instanceId);
-        if (!handle.instance.catalog) {
-          return undefined;
-        }
-        const signal = combineSignals(handle.signal, options.signal);
-        const models = await handle.instance.catalog.list(signal);
-        return await this.withArchiveWriteLock(entry.id, async () => {
-          const latestFingerprint = this.computeInstanceCredentialFingerprint(entry, contribution);
-          return await this.archive.write({
-            instanceId: entry.id,
-            extensionId: entry.extensionId,
-            provider: entry.provider,
-            fetchedAtUnixMs: this.now(),
-            credentialFingerprint: latestFingerprint,
-            ttlMs: parseCatalogTtlMs(contribution.catalogTtl),
-            models,
-          });
-        });
-      })();
-      this.pendingCatalogRefreshes.set(instanceId, created);
-      const clearPending = () => {
-        if (this.pendingCatalogRefreshes.get(instanceId) === created) {
-          this.pendingCatalogRefreshes.delete(instanceId);
-        }
-      };
-      created.then(clearPending, clearPending);
-      task = created;
+    if (options.signal?.aborted) {
+      const abortError = new ProviderContractError(
+        toBoundaryProviderError(options.signal.reason, options.signal),
+        { cause: options.signal.reason },
+      );
+      this.log.warn("Provider catalog refresh failed; keeping stale archive if available.", {
+        instanceId,
+        message: abortError.message,
+      });
+      if (options.throwOnError) {
+        throw abortError;
+      }
+      return this.getInstanceEpoch(instanceId) === startEpoch ? existing : undefined;
     }
 
+    const existingPending = this.pendingCatalogRefreshes.get(instanceId);
+    let pendingEntry: PendingCatalogRefresh;
+    if (
+      existingPending &&
+      existingPending.epoch === startEpoch &&
+      !existingPending.controller.signal.aborted
+    ) {
+      pendingEntry = existingPending;
+    } else {
+      const sharedController = new AbortController();
+      const createdEntry: PendingCatalogRefresh = {
+        epoch: startEpoch,
+        controller: sharedController,
+        promise: Promise.resolve(undefined),
+        activeWaiters: 0,
+        settled: false,
+        observedRefreshing: false,
+      };
+      this.pendingCatalogRefreshes.set(instanceId, createdEntry);
+      const created = (async (): Promise<ProviderModelArchiveRecord | undefined> => {
+        let changedEvent: ProviderCatalogChangedEvent | undefined;
+        let written: ProviderModelArchiveRecord | undefined;
+        try {
+          const handle = await this.getInstance(config, instanceId);
+          if (this.getInstanceEpoch(instanceId) !== startEpoch || handle.signal.aborted) {
+            return undefined;
+          }
+          if (!handle.instance.catalog) {
+            return undefined;
+          }
+          const onHandleAbort = () => {
+            if (!sharedController.signal.aborted) {
+              sharedController.abort(handle.signal.reason);
+            }
+          };
+          handle.signal.addEventListener("abort", onHandleAbort, { once: true });
+          let models: ModelProfile[];
+          try {
+            if (sharedController.signal.aborted) {
+              throw new ProviderContractError(
+                toBoundaryProviderError(sharedController.signal.reason, sharedController.signal),
+                { cause: sharedController.signal.reason },
+              );
+            }
+            models = await handle.instance.catalog.list(sharedController.signal);
+          } catch (error) {
+            if (isProviderContractError(error)) {
+              throw error;
+            }
+            throw new ProviderContractError(
+              toBoundaryProviderError(error, sharedController.signal),
+              {
+                cause: error,
+              },
+            );
+          } finally {
+            handle.signal.removeEventListener("abort", onHandleAbort);
+          }
+          if (!Array.isArray(models)) {
+            throw new ProviderContractError({
+              kind: "server",
+              retryable: true,
+              message: `Provider "${entry.provider}" catalog.list() must return an array of model profiles.`,
+            });
+          }
+
+          written = await this.withArchiveWriteLock(entry.id, async () => {
+            // Discard stale refresh results if the instance was reconnected, updated, disabled,
+            // or disconnected while catalog.list() was in flight.
+            if (this.getInstanceEpoch(entry.id) !== startEpoch || handle.signal.aborted) {
+              return undefined;
+            }
+            const latestFingerprint = this.computeInstanceCredentialFingerprint(
+              entry,
+              contribution,
+            );
+            const previous = await this.archive.read(entry.id, latestFingerprint, configHash);
+            const fetchedAtUnixMs = this.now();
+            const nextRecord = await this.archive.write({
+              instanceId: entry.id,
+              extensionId: entry.extensionId,
+              provider: entry.provider,
+              fetchedAtUnixMs,
+              credentialFingerprint: latestFingerprint,
+              configHash,
+              ttlMs: parseCatalogTtlMs(contribution.catalogTtl),
+              models,
+            });
+            const changed =
+              previous === undefined ||
+              canonicalJson(previous.models) !== canonicalJson(nextRecord.models);
+            if (changed) {
+              changedEvent = {
+                instanceId: entry.id,
+                extensionId: entry.extensionId,
+                provider: entry.provider,
+                fetchedAtUnixMs,
+                modelCount: nextRecord.models.length,
+              };
+            }
+            return nextRecord;
+          });
+          return written;
+        } finally {
+          createdEntry.settled = true;
+          if (this.pendingCatalogRefreshes.get(instanceId) === createdEntry) {
+            this.pendingCatalogRefreshes.delete(instanceId);
+          }
+          const notifyEvent =
+            changedEvent ??
+            (createdEntry.observedRefreshing && this.getInstanceEpoch(entry.id) === startEpoch
+              ? {
+                  instanceId: entry.id,
+                  extensionId: entry.extensionId,
+                  provider: entry.provider,
+                  fetchedAtUnixMs:
+                    written?.fetchedAtUnixMs ?? existing?.fetchedAtUnixMs ?? this.now(),
+                  modelCount: written?.models.length ?? existing?.models.length ?? 0,
+                }
+              : undefined);
+          if (notifyEvent) {
+            try {
+              this.onCatalogChanged?.(notifyEvent);
+            } catch (error) {
+              this.log.warn("Provider onCatalogChanged listener failed.", {
+                instanceId,
+                message: error instanceof Error ? error.message : String(error),
+              });
+            }
+          }
+        }
+      })();
+
+      createdEntry.promise = created;
+      pendingEntry = createdEntry;
+    }
+
+    pendingEntry.activeWaiters += 1;
+    let waiterDetached = false;
+    const detachWaiter = (aborted: boolean) => {
+      if (waiterDetached) {
+        return;
+      }
+      waiterDetached = true;
+      pendingEntry.activeWaiters = Math.max(0, pendingEntry.activeWaiters - 1);
+      if (
+        aborted &&
+        pendingEntry.activeWaiters === 0 &&
+        !pendingEntry.settled &&
+        !pendingEntry.controller.signal.aborted
+      ) {
+        pendingEntry.controller.abort(options.signal?.reason);
+        if (this.pendingCatalogRefreshes.get(instanceId) === pendingEntry) {
+          this.pendingCatalogRefreshes.delete(instanceId);
+        }
+      }
+    };
+
+    const awaitWithCallerSignal = (): Promise<ProviderModelArchiveRecord | undefined> => {
+      const callerSignal = options.signal;
+      if (!callerSignal) {
+        return pendingEntry.promise.finally(() => {
+          detachWaiter(false);
+        });
+      }
+      return new Promise<ProviderModelArchiveRecord | undefined>((resolve, reject) => {
+        const onAbort = () => {
+          detachWaiter(true);
+          reject(
+            new ProviderContractError(toBoundaryProviderError(callerSignal.reason, callerSignal), {
+              cause: callerSignal.reason,
+            }),
+          );
+        };
+        if (callerSignal.aborted) {
+          onAbort();
+          return;
+        }
+        callerSignal.addEventListener("abort", onAbort, { once: true });
+        pendingEntry.promise.then(
+          (value) => {
+            callerSignal.removeEventListener("abort", onAbort);
+            detachWaiter(false);
+            resolve(value);
+          },
+          (error) => {
+            callerSignal.removeEventListener("abort", onAbort);
+            detachWaiter(false);
+            reject(error);
+          },
+        );
+      });
+    };
+
     try {
-      const refreshed = await task;
-      return refreshed ?? existing;
+      const refreshed = await awaitWithCallerSignal();
+      if (refreshed !== undefined) {
+        return refreshed;
+      }
+      return this.getInstanceEpoch(instanceId) === startEpoch ? existing : undefined;
     } catch (error) {
       this.log.warn("Provider catalog refresh failed; keeping stale archive if available.", {
         instanceId,
@@ -1147,7 +1443,7 @@ export class ProviderHostRegistry {
       if (options.throwOnError) {
         throw error;
       }
-      return existing;
+      return this.getInstanceEpoch(instanceId) === startEpoch ? existing : undefined;
     }
   }
 
@@ -1346,19 +1642,10 @@ export class ProviderHostRegistry {
     return task;
   }
 
-  /**
-   * Disposes and removes one cached live instance.
-   * When `abortInFlight` is false and operations are still running on the cached instance,
-   * the instance is retired from the cache and disposed once those in-flight operations complete
-   * so reconnecting or updating an instance does not abort an active turn.
-   * When `abortInFlight` is not false (disconnect, disable, explicit teardown), any previously
-   * retired handles for `instanceId` are also aborted and disposed immediately.
-   */
-  async disposeInstance(
+  private async retireCachedInstance(
     instanceId: string,
     options: { abortInFlight?: boolean } = {},
   ): Promise<void> {
-    this.activationFailures.delete(instanceId);
     const cached = this.liveInstances.get(instanceId);
     const tasks: Promise<void>[] = [];
     if (cached) {
@@ -1380,6 +1667,23 @@ export class ProviderHostRegistry {
     if (tasks.length > 0) {
       await Promise.all(tasks);
     }
+  }
+
+  /**
+   * Disposes and removes one cached live instance.
+   * When `abortInFlight` is false and operations are still running on the cached instance,
+   * the instance is retired from the cache and disposed once those in-flight operations complete
+   * so reconnecting or updating an instance does not abort an active turn.
+   * When `abortInFlight` is not false (disconnect, disable, explicit teardown), any previously
+   * retired handles for `instanceId` are also aborted and disposed immediately.
+   */
+  async disposeInstance(
+    instanceId: string,
+    options: { abortInFlight?: boolean } = {},
+  ): Promise<void> {
+    this.bumpInstanceEpoch(instanceId);
+    this.activationFailures.delete(instanceId);
+    await this.retireCachedInstance(instanceId, options);
   }
 
   /** Disposes all live and retired provider instances cached in this registry. */

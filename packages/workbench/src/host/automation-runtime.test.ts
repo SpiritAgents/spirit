@@ -232,16 +232,18 @@ test("runDesktopAutomationOnce delivers saved and reloaded automation effort to 
           provider: "effort-studio",
           config: {},
           credentials: { apiKey: { value: "test-secret" } },
-          models: [
+          manualModels: [
             {
               name: "model-alpha",
-              effort: "high",
               profile: {
                 capabilities: ["languageModel"],
                 effort: { values: ["low", "medium", "high"], default: "medium" },
               },
             },
           ],
+          modelPreferences: {
+            "model-alpha": { effort: "high" },
+          },
         },
       ],
       activeModel: { providerId: "effort-studio", name: "model-alpha" },

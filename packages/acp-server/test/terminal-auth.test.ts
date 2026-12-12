@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "vitest";
 
+import type { ProviderInspectedInstanceDto } from "@spiritagent/api/types";
+
 import { AuthState } from "../src/auth/auth-state.js";
 import {
   canCreateSessionAsync,
@@ -36,10 +38,10 @@ test("isProviderInstancesResponseReady requires enabled, ready, and credentialsC
           models: [
             {
               name: "m1",
-              selection: { name: "m1" },
+              inCatalog: false,
+              isManual: true,
               profile: undefined,
               profileSource: "unknown",
-              delisted: false,
             },
           ],
         },
@@ -62,10 +64,10 @@ test("isProviderInstancesResponseReady requires enabled, ready, and credentialsC
           models: [
             {
               name: "m1",
-              selection: { name: "m1" },
+              inCatalog: false,
+              isManual: true,
               profile: undefined,
               profileSource: "unknown",
-              delisted: false,
             },
           ],
         },
@@ -73,6 +75,51 @@ test("isProviderInstancesResponseReady requires enabled, ready, and credentialsC
     }),
     true,
   );
+});
+
+function makeInstance(
+  overrides: Partial<ProviderInspectedInstanceDto> = {},
+): ProviderInspectedInstanceDto {
+  return {
+    id: "catalog-prov",
+    extensionId: "built-in/synth",
+    provider: "synth",
+    enabled: true,
+    status: "ready",
+    credentialsConfigured: true,
+    configErrors: [],
+    catalog: { state: "ready", refreshing: false },
+    models: [],
+    ...overrides,
+  };
+}
+
+test("isProviderInstancesResponseReady handles catalog-backed instances and unavailable historical refs", () => {
+  const catalogModel = {
+    name: "cat-1",
+    inCatalog: true,
+    isManual: false,
+    profile: undefined,
+    profileSource: "catalog" as const,
+  };
+  const check = (overrides: Partial<ProviderInspectedInstanceDto>, activeName = "cat-1"): boolean =>
+    isProviderInstancesResponseReady({
+      activeModel: { providerId: "catalog-prov", name: activeName },
+      instances: [makeInstance(overrides)],
+    });
+
+  assert.equal(check({ models: [catalogModel] }), true);
+  // Unloaded/loading catalog passes preflight so session.create can hydrate on demand.
+  assert.equal(check({ catalog: { state: "unloaded", refreshing: false } }), true);
+  assert.equal(check({ catalog: { state: "loading", refreshing: true } }), true);
+  // Unloaded catalog still requires credentialsConfigured.
+  assert.equal(
+    check({ credentialsConfigured: false, catalog: { state: "unloaded", refreshing: false } }),
+    false,
+  );
+  // Unavailable historical ref on a ready catalog or loaded empty catalog returns false.
+  assert.equal(check({ models: [catalogModel] }, "retired-model"), false);
+  assert.equal(check({ catalog: { state: "empty", refreshing: false } }), false);
 });
 
 test("logout allows authenticate to restore session creation via Spirit Server daemon", async () => {

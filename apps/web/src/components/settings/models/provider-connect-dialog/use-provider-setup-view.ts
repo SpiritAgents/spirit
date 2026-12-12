@@ -11,6 +11,8 @@ type UseProviderSetupViewParams = {
   providerId: string;
   displayName: string;
   setupView?: string;
+  hasCatalogModels: boolean;
+  hasManualModels: boolean;
   existingInstanceId?: string;
   existingConfig?: Record<string, unknown>;
   initialPhaseProp?: "models";
@@ -22,9 +24,11 @@ type UseProviderSetupViewParams = {
   setRawError: (message: string) => void;
   onOpenChange: (open: boolean) => void;
   onProviderConnect: (request: ProviderConnectRequest) => Promise<ProviderConnectResponse>;
-  onConnected?: (instanceId: string) => void;
-  syncModelsAfterConnect: (instanceId: string, isCancelled: () => boolean) => Promise<void>;
-  onRetryConnectedModels: (instanceId: string) => void;
+  completeAfterConnect: (
+    instanceId: string,
+    isCancelled: () => boolean,
+    options?: { hadManualModels?: boolean },
+  ) => Promise<void>;
 };
 
 export type UseProviderSetupViewResult = {
@@ -36,6 +40,8 @@ export function useProviderSetupView({
   providerId,
   displayName,
   setupView,
+  hasCatalogModels,
+  hasManualModels,
   existingInstanceId,
   existingConfig,
   initialPhaseProp,
@@ -47,9 +53,7 @@ export function useProviderSetupView({
   setRawError,
   onOpenChange,
   onProviderConnect,
-  onConnected,
-  syncModelsAfterConnect,
-  onRetryConnectedModels,
+  completeAfterConnect,
 }: UseProviderSetupViewParams): UseProviderSetupViewResult {
   const setupViewStartedRef = useRef(false);
   const setupViewSignalRef = useRef<{ cancelled: boolean } | null>(null);
@@ -85,6 +89,7 @@ export function useProviderSetupView({
           return;
         }
         setSubmitting(true);
+        const manualModels = hasManualModels ? result.manualModels : undefined;
         const connected = await onProviderConnect({
           extensionId,
           providerId,
@@ -92,20 +97,18 @@ export function useProviderSetupView({
           ...(result.label?.trim() ? { label: result.label.trim() } : {}),
           ...(result.config ? { config: result.config as ProviderConnectRequest["config"] } : {}),
           ...(result.credentials ? { credentials: result.credentials } : {}),
-          ...(result.models?.length ? { models: result.models, setActiveModel: true } : {}),
+          ...(manualModels?.length ? { manualModels } : {}),
           ...(result.skipTestConnection ? { skipTestConnection: true } : {}),
-          primeCatalog: false,
+          primeCatalog: hasCatalogModels,
+          setActiveModel: true,
         });
         if (signal.cancelled) {
           return;
         }
         connectedInSessionRef.current = connected.instance.id;
-        onConnected?.(connected.instance.id);
-        if (!result.models?.length) {
-          await syncModelsAfterConnect(connected.instance.id, () => signal.cancelled);
-        } else {
-          onOpenChange(false);
-        }
+        await completeAfterConnect(connected.instance.id, () => signal.cancelled, {
+          hadManualModels: Boolean(manualModels?.length),
+        });
       } catch (error) {
         if (!signal.cancelled) {
           setRawError(error instanceof Error ? error.message : String(error));
@@ -117,18 +120,19 @@ export function useProviderSetupView({
       }
     },
     [
+      completeAfterConnect,
       connectedInSessionRef,
       existingConfig,
       existingInstanceId,
       extensionId,
-      onConnected,
+      hasCatalogModels,
+      hasManualModels,
       onOpenChange,
       onProviderConnect,
       providerId,
       setRawError,
       setSubmitting,
       setupView,
-      syncModelsAfterConnect,
     ],
   );
 
@@ -171,16 +175,11 @@ export function useProviderSetupView({
 
   const retrySetupView = useCallback(() => {
     setErrorState(null);
-    const existingConnectedId = connectedInSessionRef.current;
-    if (existingConnectedId) {
-      onRetryConnectedModels(existingConnectedId);
-      return;
-    }
     if (setupViewSignalRef.current) {
       setupViewSignalRef.current.cancelled = true;
     }
     void runSetupView({ cancelled: false });
-  }, [connectedInSessionRef, onRetryConnectedModels, runSetupView, setErrorState]);
+  }, [runSetupView, setErrorState]);
 
   return { retrySetupView };
 }

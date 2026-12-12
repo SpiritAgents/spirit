@@ -171,18 +171,20 @@ export const PROVIDER_CONNECT = "provider.connect";
 export const PROVIDER_UPDATE_INSTANCE = "provider.updateInstance";
 /** RPC: disconnect a provider instance and wipe its credentials + model archive. */
 export const PROVIDER_DISCONNECT = "provider.disconnect";
-/** RPC: list configured and catalog models for a provider instance. */
+/** RPC: list effective models (catalog + manual + preferences) for a provider instance. */
 export const PROVIDER_MODELS_LIST = "provider.models.list";
 /** RPC: refresh a provider instance's model profile archive without writing config.json. */
 export const PROVIDER_MODELS_REFRESH = "provider.models.refresh";
-/** RPC: add models to a provider instance. */
-export const PROVIDER_MODELS_ADD = "provider.models.add";
-/** RPC: remove a model from a provider instance (preserving 0-model instances). */
-export const PROVIDER_MODELS_REMOVE = "provider.models.remove";
-/** RPC: update one model's knobs or profile override on a provider instance. */
-export const PROVIDER_MODELS_UPDATE = "provider.models.update";
+/** RPC: add explicit manual models to a manual-capable provider instance. */
+export const PROVIDER_MANUAL_MODELS_ADD = "provider.manualModels.add";
+/** RPC: remove an explicit manual model from a provider instance (catalog models cannot be removed). */
+export const PROVIDER_MANUAL_MODELS_REMOVE = "provider.manualModels.remove";
+/** RPC: patch sparse per-model preferences under `providers[].modelPreferences`. */
+export const PROVIDER_MODELS_UPDATE_PREFERENCES = "provider.models.updatePreferences";
 /** RPC: inspect optional provider-supplied metadata for a model ID (manual model hints). */
 export const PROVIDER_MODELS_DESCRIBE = "provider.models.describe";
+/** Notification: provider config, credentials, or catalog models changed on the Daemon. */
+export const PROVIDER_CHANGED = "provider.changed";
 /** RPC: start a headless provider authorization session. */
 export const PROVIDER_AUTH_BEGIN = "provider.auth.begin";
 /** RPC: advance or inspect an active provider authorization session. */

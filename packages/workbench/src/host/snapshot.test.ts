@@ -38,7 +38,7 @@ function createSnapshotInput(): BuildDesktopSnapshotInput {
           id: "prov-1",
           extensionId: "ext-1",
           provider: "demo",
-          models: [{ name: "m-1" }],
+          manualModels: [{ name: "m-1" }],
         },
       ],
       activeModel: { providerId: "prov-1", name: "m-1" },

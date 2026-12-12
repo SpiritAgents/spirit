@@ -40,7 +40,7 @@ Arquivos típicos:
   server/instances/
 ```
 
-As sessões ficam em `sessions.db` (um banco de dados SQLite) e `sessions/` (arquivos por sessão). Consulte [Sessões](./agent/sessions.mdx). As extensões instaladas compartilham uma única árvore unificada `extensions/`, e os perfis de modelo em cache ficam em `provider-models/`.
+As sessões ficam em `sessions.db` (um banco de dados SQLite) e `sessions/` (arquivos por sessão). Consulte [Sessões](./agent/sessions.mdx). As extensões instaladas compartilham uma única árvore unificada `extensions/`, e os catálogos de modelos por instância de provedor ficam em `provider-models/`.
 
 Os binários CLI usam `SPIRIT_HOME`. No Unix, a instalação Stable e os dados compartilhados podem ter o mesmo diretório pai; `bin/` e `cli/` continuam sendo arquivos de instalação. Essa configuração não seleciona o diretório de dados compartilhados.
 
@@ -50,19 +50,19 @@ Os binários CLI usam `SPIRIT_HOME`. No Unix, a instalação Stable e os dados c
 
 Campos principais de nível superior:
 
-- `providers` — instâncias de provedores conectadas (apenas intenção do usuário: vínculo com extensão, configuração de conexão, canais de credenciais, modelos selecionados, controles semânticos e substituições manuais opcionais de perfil)
+- `providers` — instâncias de provedores conectadas (apenas intenção do usuário: vínculo com extensão, configuração de conexão, canais de credenciais, `manualModels` opcionais e `modelPreferences` esparsos para controles semânticos e substituições opcionais de `profile`)
 - `activeModel`
 - `imageGenerationModel` / `videoGenerationModel` / `secondaryLanguageModel`
 - `permission` — regras da lista de permissões
 - `webHost` — configurações de host do [Controle Remoto](./customize/remote-control.mdx) e registros de dispositivos pareados
 
-`activeModel` e os outros slots de modelo são referências de modelo: `{ "providerId": "…", "name": "…" }`, onde `providerId` é um `providers[].id` (o ID de instância) e `name` é um dos seus `models[].name`.
+`activeModel` e os outros slots de modelo são referências de modelo: `{ "providerId": "…", "name": "…" }`, onde `providerId` é um `providers[].id` (o ID de instância) e `name` é resolvido no catálogo do provedor ou em `manualModels` dessa instância.
 
 Chaves desconhecidas de nível superior em `config.json` são preservadas (pass-through) entre mesclagens e gravações de seções, para que configurações de ferramentas não relacionadas ou futuras sobrevivam a atualizações.
 
 ### Entradas de provedor
 
-`config.json` armazena apenas a **intenção do usuário** para provedores — nunca capacidades materializadas de catálogo nem adaptadores de protocolo de wire. Metadados objetivos dos modelos ficam em `{spiritDataDir}/provider-models/`.
+`config.json` armazena apenas a **intenção do usuário** para provedores — nunca instantâneos de catálogo, capacidades materializadas nem adaptadores de protocolo de wire. A lista de modelos do catálogo, sua ordem e seus metadados objetivos ficam em `{spiritDataDir}/provider-models/<instanceId>.json`.
 
 ```json
 {
@@ -81,13 +81,30 @@ Chaves desconhecidas de nível superior em `config.json` são preservadas (pass-
       "credentials": {
         "apiKey": { "env": "OPENAI_API_KEY" }
       },
-      "models": [
-        {
-          "name": "gpt-x",
+      "modelPreferences": {
+        "gpt-x": {
           "effort": "high",
           "thinkingEnabled": true,
           "serviceTier": "priority",
           "mode": "pro"
+        }
+      }
+    },
+    {
+      "id": "custom",
+      "extensionId": "built-in/custom",
+      "provider": "custom",
+      "label": "Local Gateway",
+      "config": {
+        "protocol": "chat-completions",
+        "baseUrl": "http://127.0.0.1:8000/v1"
+      },
+      "manualModels": [
+        {
+          "name": "my-local-model",
+          "profile": {
+            "capabilities": ["languageModel"]
+          }
         }
       ]
     }
@@ -105,20 +122,22 @@ Campos no nível da instância:
 - `enabled` — booleano opcional (`true` por padrão)
 - `config` — objeto JSON opaco validado contra o `configSchema` estático da contribuição sem ativar a extensão (armazena opções próprias da extensão como site, plano, protocolo, URL base ou opções de ferramentas integradas por instância)
 - `credentials` — mapa de canais por slot (veja [Canais de credenciais](#canais-de-credenciais))
-- `models` (array obrigatório, pode estar vazio — remover o último modelo mantém a instância; excluir uma instância remove todas as credenciais dela no chaveiro interno)
+- `manualModels` — array opcional de modelos declarados explicitamente pelo usuário (`{ "name": "…", "profile"?: { … } }`) para provedores apenas manuais ou híbridos (omitido quando vazio; nunca armazena instantâneos de catálogo). Remover um modelo manual se aplica apenas a `manualModels` — remover o último modelo manual mantém a instância intacta, enquanto excluir uma instância remove todas as credenciais dela no chaveiro interno. Modelos do catálogo não podem ser removidos ou ocultados via configuração
+- `modelPreferences` — mapa esparso opcional indexado pelo nome exato do modelo, armazenando substituições do usuário por modelo (omitido quando vazio). Preferências nunca adicionam modelos à disponibilidade; se um modelo for removido de um catálogo upstream, suas preferências são preservadas e restauradas automaticamente caso o modelo retorne
 
 Se uma instância referenciar uma extensão ausente, desativada ou que falhe ao ativar, o `config.json` ainda é carregado e preserva a entrada; a instância é marcada como `unavailable` com orientações de recuperação em vez de falhar toda a configuração.
 
-Campos de entrada de modelo dentro de `models[]` (tudo exceto `name` é opcional):
+Campos de preferência dentro de `modelPreferences[name]` (todos opcionais):
 
-- `name` (obrigatório) — identificador do modelo
 - `effort` — nível de esforço unificado: `default`, `none`, `minimal`, `low`, `medium`, `high`, `xhigh` ou `max` (unifica o esforço de raciocínio e o esforço de saída legados; `default` ou omitido não envia nada)
 - `thinkingEnabled` — preferência booleana de ativar/desativar quando o perfil do modelo declara thinking alternável
 - `serviceTier` — ID do nível de serviço declarado pelo perfil do modelo (níveis condicionais com `maxInputTokens` são resolvidos por requisição pelo host sem alterar `config.json`)
 - `mode` — ID do modo declarado pelo perfil do modelo (por exemplo `standard` ou `pro`, substituindo o legado `reasoningMode`)
-- `profile` — substituição parcial opcional de perfil declarada pelo usuário (`capabilities`, `contextLength`, `outputLimit`, `effort`, `thinking`, `serviceTiers`, `modes`, `applyPatch`), usada para modelos manuais em provedores sem catálogo ou substituições explícitas
+- `profile` — substituição parcial opcional de perfil declarada pelo usuário (`capabilities`, `contextLength`, `outputLimit`, `effort`, `thinking`, `serviceTiers`, `modes`, `applyPatch`)
 
-Escolher um valor de controle fora do perfil resolvido falha imediatamente na requisição apontando para o seletor — o {{product.name|mdx}} nunca reescreve silenciosamente sua escolha salva. Campos legados de provedor (`apiBase`, `transportKind`, `sdk`, `headers`, `body`, `providerTools`, `fileUpload`, `imageApi`, `videoApi`, `options`, `apiKey` / `apiKeyEnv` / `apiKeyKeyring` planos, campos herdáveis de capacidade e `agents.providerTools`) foram removidos.
+Entradas de modelos manuais em `manualModels[]` aceitam `name` (obrigatório) e uma declaração opcional `profile`.
+
+Escolher um valor de controle fora do perfil resolvido falha imediatamente na requisição apontando para o seletor — o {{product.name|mdx}} nunca reescreve silenciosamente sua escolha salva. O campo legado `providers[].models` e os campos legados de provedor (`apiBase`, `transportKind`, `sdk`, `headers`, `body`, `providerTools`, `fileUpload`, `imageApi`, `videoApi`, `options`, `apiKey` / `apiKeyEnv` / `apiKeyKeyring` planos, campos herdáveis de capacidade e `agents.providerTools`) foram removidos.
 
 ### Canais de credenciais
 
@@ -144,11 +163,12 @@ Os campos planos `apiKey`, `apiKeyEnv` e `apiKeyKeyring` não são mais suportad
 
 ### Arquivo de perfis de modelo
 
-Fatos objetivos sobre modelos (`capabilities`, `contextLength`, `outputLimit`, `effort`, `thinking`, `serviceTiers`, `modes`, `applyPatch` e `pricing` somente visual) ficam em cache por instância em `{spiritDataDir}/provider-models/<instanceId>.json` (TTL padrão de 24 h, invalidado quando a impressão digital das credenciais muda).
+Os catálogos de provedor por instância em `{spiritDataDir}/provider-models/<instanceId>.json` (TTL padrão de 24 h, invalidado quando a impressão digital das credenciais muda) são a única fonte da verdade (SSOT) para pertencimento, nomes, ordem e fatos objetivos dos modelos de catálogo (`capabilities`, `contextLength`, `outputLimit`, `effort`, `thinking`, `serviceTiers`, `modes`, `applyPatch` e `pricing` somente visual).
 
-- **A atualização do catálogo nunca altera `config.json`.** Seus modelos selecionados, controles e entradas manuais nunca são sobrescritos ou excluídos por atualizações em segundo plano.
-- **Ordem de resolução:** `config.models[].profile` (substituição por campo) → registro arquivado do catálogo → `describeModel(name)` da extensão → estado explícito `unknown`.
-- **Modelos removidos do catálogo** permanecem em `config.json` com um selo `delisted` em vez de serem excluídos.
+- **Modelos efetivos:** modelos válidos do catálogo + `manualModels` explícitos, sobrepostos com `modelPreferences`.
+- **A atualização do catálogo nunca altera `config.json`.** Quando um catálogo upstream adiciona um modelo, ele fica disponível automaticamente ao atualizar (clientes conectados atualizam via notificações do Daemon) sem gravar em `config.json`. Um catálogo vazio válido limpa os membros do catálogo preservando `manualModels`.
+- **Ordem de resolução de perfil:** `modelPreferences[name].profile` (substituição do usuário) → perfil arquivado do catálogo → `manualModels[].profile` → `describeModel(name)` da extensão → estado explícito `unknown`.
+- **Modelos removidos do catálogo e preservação de preferências:** Quando um catálogo upstream deixa de listar um modelo, ele desaparece das listas selecionáveis, enquanto sua entrada em `modelPreferences` é preservada e restaurada automaticamente caso o modelo retorne. Slots de função e sessões históricas que referenciam esse modelo permanecem legíveis e exibem um aviso de indisponibilidade em vez de trocar de modelo silenciosamente.
 - **Capacidades desconhecidas (`unknown`)** são um estado explícito: a interface exibe um selo, nenhum controle semântico é enviado, a remoção de mídia é ignorada e o modelo fica de fora das listas de modelos selecionáveis para subagentes.
 
 ### Controle Remoto (`webHost`)

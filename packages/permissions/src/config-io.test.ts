@@ -25,7 +25,7 @@ function baseConfig(extra: Record<string, unknown> = {}): Record<string, unknown
         extensionId: "built-in/custom",
         provider: "custom",
         config: {},
-        models: [{ name: "m" }],
+        manualModels: [{ name: "m" }],
       },
     ],
     activeModel: { providerId: "g", name: "m" },

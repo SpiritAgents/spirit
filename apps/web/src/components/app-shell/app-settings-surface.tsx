@@ -79,6 +79,7 @@ export function AppSettingsSurface({
           snapshot={snapshot}
           providerCatalog={runtime.providerCatalog}
           providerInstances={runtime.providerInstances}
+          providerInstancesLoaded={runtime.providerInstancesLoaded}
           apiReady={runtime.apiReady}
           busyAction={runtime.busyAction}
           modelsBusy={runtime.busyAction === "models"}
@@ -100,7 +101,8 @@ export function AppSettingsSurface({
           onProviderConnect={runtime.providerConnect}
           onProviderDisconnect={runtime.providerDisconnect}
           onProviderModelsRefresh={runtime.providerModelsRefresh}
-          onProviderModelsAdd={runtime.providerModelsAdd}
+          onProviderManualModelsAdd={runtime.providerManualModelsAdd}
+          onProviderManualModelsRemove={runtime.providerManualModelsRemove}
           onProviderAuthBegin={runtime.providerAuthBegin}
           onProviderAuthPoll={runtime.providerAuthPoll}
           onProviderAuthCancel={runtime.providerAuthCancel}

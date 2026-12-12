@@ -247,6 +247,8 @@
     "secondaryLanguageModelUsage": "Utilisé pour la collection Dream, la nomination des Worktrees, la complétion d'onglet de l'éditeur et autres tâches secondaires en arrière-plan.",
     "noDefaultRolesForModel": "Ce modèle n'a actuellement aucun rôle par défaut pouvant être défini.",
     "selectProvider": "Sélectionner un fournisseur",
+    "reconnectProvider": "Reconnecter",
+    "providerCatalogEmpty": "Aucun modèle n’est actuellement disponible. Reconnectez-vous pour actualiser le catalogue.",
     "modelName": "Nom du modèle",
     "modelCapabilities": "Capacités du modèle",
     "endpointRequired": "L'endpoint ne peut pas être vide.",
@@ -294,7 +296,10 @@
     "deny": "Refuser",
     "allow": "Autoriser",
     "unknownCapabilities": "Capacités inconnues",
-    "modelDelisted": "Retiré du catalogue",
+    "modelUnavailableHint": "Ce modèle n’est plus disponible. Sélectionnez un autre modèle pour continuer.",
+    "refreshModels": "Actualiser les modèles",
+    "removeManualModel": "Supprimer le modèle manuel",
+    "defaultRoleUnavailableNotice": "Le rôle configuré {{role}} ({{model}}) est actuellement indisponible. Sélectionnez un modèle disponible.",
     "providerUnavailable": "Indisponible",
     "providerUnavailableExtensionMissing": "L’extension du fournisseur n’est pas installée. Installez-la depuis Extensions pour restaurer cette connexion.",
     "providerUnavailableExtensionDisabled": "L’extension du fournisseur est désactivée. Activez-la dans Extensions pour restaurer cette connexion.",
@@ -318,7 +323,9 @@
     "providerAuthLoopbackUnavailable": "L’autorisation par boucle locale du navigateur est indisponible en accès distant. Connectez-vous en local ou utilisez une autre méthode d’authentification.",
     "providerFieldRequired": "{{field}} est obligatoire.",
     "providerAddManualModel": "Ajouter un modèle manuellement",
-    "providerLoadingModels": "Chargement des modèles…"
+    "providerLoadingModels": "Chargement des modèles…",
+    "providerManualEmpty": "Aucun modèle manuel n’a encore été ajouté. Ajoutez un modèle pour commencer à utiliser ce fournisseur.",
+    "clearRoleModel": "Effacer"
   },
   "threadSidebar": {
     "currentWorkspace": "Espace de travail actuel",

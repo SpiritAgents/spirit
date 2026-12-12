@@ -2516,6 +2516,52 @@ export class SessionManager {
     }
   }
 
+  /**
+   * Rebind idle sessions whose provider binding previously failed (e.g. historical active model
+   * absent from catalog) once their target model returns to a ready inspected provider instance.
+   */
+  async rebindUnconfiguredSessions(instanceId?: string): Promise<void> {
+    const candidates = Array.from(this.sessions.entries()).filter(
+      ([, session]) =>
+        !session.closing &&
+        session.runtimeResult.unconfiguredError !== undefined &&
+        !session.turns.isBusy(),
+    );
+    if (candidates.length === 0) {
+      return;
+    }
+    const extConfig = await this.providerRuntime.readExtensionConfigOrEmpty();
+    const inspected = await this.providerRuntime.registry.inspectInstances(extConfig);
+    for (const [sessionId, session] of candidates) {
+      if (
+        session.closing ||
+        !this.sessions.has(sessionId) ||
+        session.runtimeResult.unconfiguredError === undefined ||
+        session.turns.isBusy()
+      ) {
+        continue;
+      }
+      const targetRef = session.createParams.modelRef ?? extConfig.activeModel;
+      if (!targetRef?.providerId?.trim() || !targetRef?.name?.trim()) {
+        continue;
+      }
+      if (instanceId !== undefined && targetRef.providerId !== instanceId) {
+        continue;
+      }
+      const readyInstance = inspected.find(
+        (item) =>
+          item.id === targetRef.providerId &&
+          item.enabled &&
+          item.status === "ready" &&
+          item.models.some((model) => model.name === targetRef.name),
+      );
+      if (!readyInstance) {
+        continue;
+      }
+      await this.replaceConfig(sessionId, session.createParams.modelRef);
+    }
+  }
+
   async closeSession(sessionId: string): Promise<void> {
     await this.destroySession(sessionId);
   }
