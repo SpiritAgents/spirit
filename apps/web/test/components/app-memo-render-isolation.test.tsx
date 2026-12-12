@@ -2,7 +2,7 @@
 
 import "./setup";
 
-import { act, render, waitFor } from "@testing-library/react";
+import { act, render, renderHook, waitFor } from "@testing-library/react";
 import { memo, useCallback, useEffect } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
@@ -20,7 +20,7 @@ function createBaseSnapshot(): DesktopSnapshot {
     workspaceRoot: "/tmp/ws",
     userHomeDirectory: "/tmp",
     workspaceBinding: "project",
-    availableWorkspaces: ["/tmp/ws"],
+    availableWorkspaces: [{ path: "/tmp/ws", label: "ws" }],
     git: {
       isRepository: true,
       hasChanges: false,
@@ -110,6 +110,7 @@ const initialSessions: SessionListItem[] = [
 const fakeApiBase = {
   kind: "electron" as const,
   bootstrap: vi.fn(async () => initialSnapshot),
+  resetSession: vi.fn<() => Promise<DesktopSnapshot>>(),
   listSessions: vi.fn(async () => initialSessions),
   listDreamsOverview: vi.fn(async () => []),
   listAutomations: vi.fn(async () => []),
@@ -154,6 +155,38 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.clearAllMocks();
+});
+
+test("a live push before React commits a new thread keeps the accepted draft in front", async () => {
+  const completed = createBaseSnapshot();
+  completed.conversation.isBusy = false;
+  completed.conversation.messages[1]!.pending = false;
+  fakeApiBase.bootstrap.mockResolvedValueOnce(completed);
+  const draft = createBaseSnapshot();
+  draft.activeSession = { ...draft.activeSession!, sessionId: "draft", draft: true };
+  draft.conversation = { ...draft.conversation, revision: 0, isBusy: false, messages: [] };
+  fakeApiBase.resetSession.mockResolvedValueOnce(draft);
+
+  const { result } = renderHook(useDesktopRuntime);
+  await waitFor(() => expect(result.current.snapshot).toBe(completed));
+  expect(liveListeners.size).toBe(1);
+  await act(async () => {
+    expect(await result.current.resetSession()).toBe(true);
+    for (const listener of liveListeners) {
+      listener({ kind: "full", snapshot: draft });
+    }
+  });
+  expect(result.current.snapshot?.activeSession?.sessionId).toBe("draft");
+  expect(result.current.snapshot?.conversation.messages).toEqual([]);
+
+  // A background update for the previous thread must still leave the draft in front.
+  act(() => {
+    for (const listener of liveListeners) {
+      listener({ kind: "full", snapshot: completed });
+    }
+  });
+  expect(result.current.snapshot?.activeSession?.sessionId).toBe("draft");
+  expect(result.current.snapshot?.conversation.messages).toEqual([]);
 });
 
 test("ThreadSidebar and WorkspaceToolsDock do not re-render during 30Hz streaming or composer typing", async () => {

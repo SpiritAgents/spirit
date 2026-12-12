@@ -130,8 +130,6 @@ export function useDesktopRuntime(): DesktopRuntime {
   >([]);
   const [agentModeChipDismissed, setAgentModeChipDismissed] = useState(false);
   const agentModeChipDismissedRef = useRef(false);
-  const appliedConversationRevisionRef = useRef(0);
-  const appliedSessionIdRef = useRef("");
   const sessionNavigationGenerationRef = useRef(0);
   const busyActionRef = useRef<BusyAction>("");
   const paneWorkspaceBusySessionIdRef = useRef<string | null>(null);
@@ -315,10 +313,6 @@ export function useDesktopRuntime(): DesktopRuntime {
   }, [sessions]);
 
   useEffect(() => {
-    snapshotRef.current = snapshot;
-  }, [snapshot]);
-
-  useEffect(() => {
     if (
       busyAction === "bootstrap" ||
       busyAction === "session" ||
@@ -397,14 +391,13 @@ export function useDesktopRuntime(): DesktopRuntime {
         return;
       }
 
-      const revision = next.conversation.revision ?? 0;
-      const sameSession = (next.activeSession?.sessionId ?? "") === appliedSessionIdRef.current;
-      if (sameSession && revision < appliedConversationRevisionRef.current) {
+      const previous = snapshotRef.current;
+      if (
+        previous &&
+        next.activeSession?.sessionId === previous.activeSession?.sessionId &&
+        next.conversation.revision < previous.conversation.revision
+      ) {
         return;
-      }
-
-      if (!sameSession) {
-        appliedConversationRevisionRef.current = 0;
       }
 
       let effectiveNext = next;
@@ -421,12 +414,7 @@ export function useDesktopRuntime(): DesktopRuntime {
       }
       // While a locale transition is preparing on the host, keep extension and marketplace
       // projections pinned to the previous locale until the atomic commit frame lands.
-      if (
-        !options?.fromLocaleCommit &&
-        localeSwitchInFlightRef.current > 0 &&
-        snapshotRef.current
-      ) {
-        const previous = snapshotRef.current;
+      if (!options?.fromLocaleCommit && localeSwitchInFlightRef.current > 0 && previous) {
         effectiveNext = {
           ...effectiveNext,
           extensionsList: previous.extensionsList,
@@ -434,8 +422,9 @@ export function useDesktopRuntime(): DesktopRuntime {
           marketplaceCatalogAll: previous.marketplaceCatalogAll,
         };
       }
-      appliedSessionIdRef.current = effectiveNext.activeSession?.sessionId ?? "";
-      appliedConversationRevisionRef.current = effectiveNext.conversation.revision ?? revision;
+      // A live push can follow the navigation response before React commits. It must
+      // compare against the accepted foreground session and revision immediately.
+      snapshotRef.current = effectiveNext;
       setSnapshot(effectiveNext);
       setSessions((current) => {
         const patched = patchActiveSessionSnapshotInList(current, effectiveNext);
