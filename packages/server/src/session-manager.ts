@@ -756,15 +756,7 @@ export class SessionManager {
     const activeModelFallback = extConfig.activeModel;
     if (request.model !== undefined) {
       const inspected = await this.providerRuntime.registry.inspectInstances(extConfig);
-      const allowedSelectors = await listResolvedSubagentModelSelectors(
-        inspected.map((inst) => ({
-          id: inst.id,
-          enabled: inst.enabled,
-          status: inst.status,
-          models: inst.models.map((m) => m.selection),
-        })),
-        this.providerRuntime.registry.archive,
-      );
+      const allowedSelectors = listResolvedSubagentModelSelectors(inspected);
       const normalized = request.model.trim();
       if (!allowedSelectors.includes(normalized)) {
         throw new Error(`Invalid subagent model selector: ${request.model}`);

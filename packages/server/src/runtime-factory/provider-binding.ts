@@ -158,27 +158,11 @@ export async function resolveProviderSessionBinding(
 
   const refreshSubagentSelectors = async (config: ExtensionSpiritConfigFile): Promise<void> => {
     const inspected = await providerRuntime.registry.inspectInstances(config);
-    cachedSubagentSelectors = await listResolvedSubagentModelSelectors(
-      inspected.map((inst) => ({
-        id: inst.id,
-        enabled: inst.enabled,
-        status: inst.status,
-        models: inst.models.map((m) => m.selection),
-      })),
-      providerRuntime.registry.archive,
-    );
+    cachedSubagentSelectors = listResolvedSubagentModelSelectors(inspected);
   };
 
   const inspectedInstances = await providerRuntime.registry.inspectInstances(extConfig, "en-US");
-  cachedSubagentSelectors = await listResolvedSubagentModelSelectors(
-    inspectedInstances.map((inst) => ({
-      id: inst.id,
-      enabled: inst.enabled,
-      status: inst.status,
-      models: inst.models.map((m) => m.selection),
-    })),
-    providerRuntime.registry.archive,
-  );
+  cachedSubagentSelectors = listResolvedSubagentModelSelectors(inspectedInstances);
 
   const targetRef = configReadError ? undefined : (input.modelRef ?? extConfig.activeModel);
   if (configReadError) {

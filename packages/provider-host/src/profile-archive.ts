@@ -214,56 +214,40 @@ export function resolveModelProfile(input: ResolveModelProfileInput): ResolveMod
   };
 }
 
-export interface SubagentSelectorInstanceInput {
+export interface InspectedSubagentModelInput {
+  name: string;
+  profile: Pick<ResolvedModelProfile, "capabilities"> | undefined;
+}
+
+export interface InspectedSubagentInstanceInput {
   id: string;
   enabled?: boolean;
   status?: "ready" | "unavailable";
-  models: readonly Pick<ProviderModelIntentEntry, "name" | "profile">[];
-}
-
-export type SubagentArchiveReader =
-  | Pick<ProviderModelArchive, "read">
-  | ((
-      instanceId: string,
-    ) => ProviderModelArchiveRecord | undefined | Promise<ProviderModelArchiveRecord | undefined>);
-
-export interface ListSubagentSelectorsOptions {
-  describeModel?: (instanceId: string, modelName: string) => ModelProfile | undefined;
+  credentialsConfigured?: boolean;
+  models: readonly InspectedSubagentModelInput[];
 }
 
 /**
- * Returns sorted `instanceId::modelName` selectors ONLY for ready & enabled instances whose
- * resolved model profile is known (never `undefined`) AND includes `"languageModel"`.
+ * Pure filter over already-inspected provider instances (`registry.inspectInstances`):
+ * returns sorted `instanceId::modelName` selectors ONLY for enabled, ready, credentialed
+ * instances whose inspected `models[].profile` is known (never `undefined`) AND includes
+ * `"languageModel"`.
  */
-export async function listResolvedSubagentModelSelectors(
-  instances: readonly SubagentSelectorInstanceInput[],
-  archiveReader?: SubagentArchiveReader,
-  options: ListSubagentSelectorsOptions = {},
-): Promise<string[]> {
-  const readArchive =
-    archiveReader === undefined
-      ? undefined
-      : typeof archiveReader === "function"
-        ? archiveReader
-        : (id: string) => archiveReader.read(id);
-
+export function listResolvedSubagentModelSelectors(
+  instances: readonly InspectedSubagentInstanceInput[],
+): string[] {
   const selectors = new Set<string>();
   for (const instance of instances) {
-    if (instance.enabled === false || instance.status === "unavailable") {
+    if (
+      instance.enabled === false ||
+      instance.status === "unavailable" ||
+      instance.credentialsConfigured === false
+    ) {
       continue;
     }
-    const archiveRecord = readArchive ? await readArchive(instance.id) : undefined;
-    const describeModel = options.describeModel
-      ? (name: string) => options.describeModel!(instance.id, name)
-      : undefined;
-    for (const modelEntry of instance.models) {
-      const { profile } = resolveModelProfile({
-        modelEntry,
-        ...(archiveRecord !== undefined ? { archiveRecord } : {}),
-        ...(describeModel !== undefined ? { describeModel } : {}),
-      });
-      if (profile && profile.capabilities.includes("languageModel")) {
-        selectors.add(`${instance.id}::${modelEntry.name}`);
+    for (const model of instance.models) {
+      if (model.profile && model.profile.capabilities.includes("languageModel")) {
+        selectors.add(`${instance.id}::${model.name}`);
       }
     }
   }
