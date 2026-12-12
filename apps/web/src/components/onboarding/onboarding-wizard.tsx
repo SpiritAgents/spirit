@@ -41,7 +41,7 @@ import type {
   ProviderModelsRefreshResponse,
 } from "@spiritagent/api/types";
 
-const ONBOARDING_LOGO_WIDTH_PX = 104;
+const ONBOARDING_LOGO_WIDTH_PX = 72;
 
 /** Matches the duration of `spirit-oobe-step-exit-*` in styles.css */
 const STEP_EXIT_MS = 200;
@@ -480,7 +480,7 @@ function OnboardingWelcomeStep({ onContinue }: { onContinue: () => void }) {
       </div>
       <p
         className={cn(
-          "mt-7 text-2xl font-normal tracking-tight text-foreground",
+          "mt-5 text-3xl font-normal tracking-tight text-foreground",
           "transition-opacity duration-200 ease-out",
           titleVisible ? "opacity-100" : "pointer-events-none opacity-0",
         )}
