@@ -66,6 +66,7 @@ import {
   ProviderModelNotFoundError,
   type ProviderInstanceUnavailableReason,
 } from "./errors.js";
+import { ProviderInstanceIdReservations } from "./instance-reservations.js";
 import {
   computeCredentialFingerprint,
   ProviderModelArchive,
@@ -349,6 +350,7 @@ export class ProviderHostRegistry {
   readonly extensionHost: ProviderExtensionHost;
   readonly keyringStoreOverride: KeyringStore | undefined;
   readonly envOverride: NodeJS.ProcessEnv | undefined;
+  readonly instanceReservations: ProviderInstanceIdReservations;
 
   private readonly liveInstances = new Map<string, CachedInstanceEntry>();
   private readonly pendingActivations = new Map<string, Promise<LiveProviderInstanceHandle>>();
@@ -371,6 +373,7 @@ export class ProviderHostRegistry {
     this.extensionHost = options.extensionHost ?? {};
     this.keyringStoreOverride = options.keyringStore;
     this.envOverride = options.env;
+    this.instanceReservations = new ProviderInstanceIdReservations(this.now);
   }
 
   /** Lists all provider contributions from installed enabled extensions with zero JS activation. */
@@ -1258,5 +1261,6 @@ export class ProviderHostRegistry {
     const ids = [...this.liveInstances.keys()];
     await Promise.all(ids.map((id) => this.disposeInstance(id)));
     this.activationFailures.clear();
+    this.instanceReservations.clear();
   }
 }
