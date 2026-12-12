@@ -56,7 +56,10 @@ import {
   runtimeActivationSignature as computeRuntimeActivationSignature,
   type SessionActivationContext,
 } from "@spiritagent/sessions/host/session-activation";
-import type { SessionBundle } from "@spiritagent/sessions/host/session-bundle";
+import {
+  deferRuntimeRefreshWhileBusy,
+  type SessionBundle,
+} from "@spiritagent/sessions/host/session-bundle";
 import {
   deleteSessionCommand,
   type SessionDeleteContext,
@@ -246,7 +249,7 @@ export class SessionsController {
     await saveConfig(state.config);
     this.ctx.providers.clearActiveBundleContextUsage();
     if (runtimeBusy) {
-      bundle.deferredRuntimeRefreshWhileBusy = true;
+      deferRuntimeRefreshWhileBusy(bundle);
     } else {
       await this.ctx.runtime.refreshRuntimeForBundle(bundle);
     }

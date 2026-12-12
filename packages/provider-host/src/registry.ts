@@ -215,6 +215,9 @@ interface CachedInstanceEntry {
   handle: LiveProviderInstanceHandle;
   controller: AbortController;
   unlinkLifecycle: () => void;
+  activeOperations: number;
+  retired: boolean;
+  finalizePromise?: Promise<void>;
 }
 
 interface RecordedActivationFailure {
@@ -353,6 +356,8 @@ export class ProviderHostRegistry {
   readonly instanceReservations: ProviderInstanceIdReservations;
 
   private readonly liveInstances = new Map<string, CachedInstanceEntry>();
+  private readonly retiredInstances = new Set<CachedInstanceEntry>();
+  private readonly entryByInstance = new WeakMap<ProviderInstance, CachedInstanceEntry>();
   private readonly pendingActivations = new Map<string, Promise<LiveProviderInstanceHandle>>();
   private readonly pendingCatalogRefreshes = new Map<
     string,
@@ -459,7 +464,20 @@ export class ProviderHostRegistry {
         ? this.computeInstanceCredentialFingerprint(entry, contribution)
         : undefined;
       const archiveRecord = await this.archive.read(entry.id, fingerprint);
-      const cachedInstance = this.liveInstances.get(entry.id)?.handle.instance;
+      let cachedInstance = this.liveInstances.get(entry.id)?.handle.instance;
+      if (!cachedInstance && enabled && status === "ready") {
+        for (const retired of this.retiredInstances) {
+          if (
+            !retired.finalizePromise &&
+            retired.handle.instanceId === entry.id &&
+            retired.handle.entry.extensionId === entry.extensionId &&
+            retired.handle.entry.provider === entry.provider
+          ) {
+            cachedInstance = retired.handle.instance;
+            break;
+          }
+        }
+      }
       const describeModel = cachedInstance?.describeModel?.bind(cachedInstance);
 
       const models: InspectedProviderModel[] = entry.models.map((modelEntry) => {
@@ -578,7 +596,7 @@ export class ProviderHostRegistry {
     }
 
     if (cached) {
-      await this.disposeInstance(instanceId);
+      await this.disposeInstance(instanceId, { abortInFlight: false });
     }
 
     const pendingKey = `${instanceId}\0${configHash}\0${ext.installedAtUnixMs}`;
@@ -625,8 +643,16 @@ export class ProviderHostRegistry {
     }
 
     const controller = new AbortController();
+    let cachedEntry: CachedInstanceEntry | undefined;
     const onLifecycleAbort = () => {
-      void this.disposeInstance(entry.id);
+      if (cachedEntry) {
+        if (this.liveInstances.get(entry.id) === cachedEntry) {
+          this.liveInstances.delete(entry.id);
+        }
+        void this.finalizeCachedInstance(cachedEntry);
+      } else {
+        controller.abort(activated.lifecycleSignal.reason);
+      }
     };
     if (activated.lifecycleSignal.aborted) {
       controller.abort(activated.lifecycleSignal.reason);
@@ -670,6 +696,21 @@ export class ProviderHostRegistry {
       });
     }
 
+    if (activated.lifecycleSignal.aborted || controller.signal.aborted) {
+      unlinkLifecycle();
+      controller.abort(activated.lifecycleSignal.reason);
+      try {
+        await instance.dispose?.();
+      } catch {
+        // Ignore cleanup errors when extension unloaded during activation.
+      }
+      throw new ProviderInstanceUnavailableError(
+        entry.id,
+        "activation-failed",
+        `Extension "${entry.extensionId}" lifecycle was aborted during activation.`,
+      );
+    }
+
     const missingCapabilities = findMissingDeclaredCapabilities(contribution, instance);
     if (missingCapabilities.length > 0) {
       unlinkLifecycle();
@@ -701,7 +742,15 @@ export class ProviderHostRegistry {
       installedAtUnixMs: ext.installedAtUnixMs,
       signal: controller.signal,
     };
-    this.liveInstances.set(entry.id, { handle, controller, unlinkLifecycle });
+    cachedEntry = {
+      handle,
+      controller,
+      unlinkLifecycle,
+      activeOperations: 0,
+      retired: false,
+    };
+    this.liveInstances.set(entry.id, cachedEntry);
+    this.entryByInstance.set(instance, cachedEntry);
     return handle;
   }
 
@@ -877,37 +926,43 @@ export class ProviderHostRegistry {
     if (!handle.instance.chat) {
       throw new ProviderCapabilityUnsupportedError(request.instanceId, "chat");
     }
-
-    const { profile, knobs } = await this.resolveModelAndKnobs(handle, request.modelName, {
-      ...(request.lastInputTokens !== undefined
-        ? { lastInputTokens: request.lastInputTokens }
-        : {}),
-      ...(request.knobsOverride !== undefined ? { knobsOverride: request.knobsOverride } : {}),
-    });
-
-    const signal = combineSignals(handle.signal, request.signal);
-    const messages = isolateHistoryProviderState(request.messages, request.instanceId);
-
+    const releaseOperation = this.acquireOperation(handle.instance);
     try {
-      const iterable = handle.instance.chat.streamTurn({
-        purpose: request.purpose,
-        model: { name: request.modelName, profile },
-        knobs,
-        system: request.system,
-        messages,
-        tools: request.tools,
-        ...(request.maxOutputTokens !== undefined
-          ? { maxOutputTokens: request.maxOutputTokens }
+      const { profile, knobs } = await this.resolveModelAndKnobs(handle, request.modelName, {
+        ...(request.lastInputTokens !== undefined
+          ? { lastInputTokens: request.lastInputTokens }
           : {}),
-        ...(request.promptCacheKey !== undefined ? { promptCacheKey: request.promptCacheKey } : {}),
-        signal,
+        ...(request.knobsOverride !== undefined ? { knobsOverride: request.knobsOverride } : {}),
       });
 
-      for await (const event of iterable) {
-        yield event;
+      const signal = combineSignals(handle.signal, request.signal);
+      const messages = isolateHistoryProviderState(request.messages, request.instanceId);
+
+      try {
+        const iterable = handle.instance.chat.streamTurn({
+          purpose: request.purpose,
+          model: { name: request.modelName, profile },
+          knobs,
+          system: request.system,
+          messages,
+          tools: request.tools,
+          ...(request.maxOutputTokens !== undefined
+            ? { maxOutputTokens: request.maxOutputTokens }
+            : {}),
+          ...(request.promptCacheKey !== undefined
+            ? { promptCacheKey: request.promptCacheKey }
+            : {}),
+          signal,
+        });
+
+        for await (const event of iterable) {
+          yield event;
+        }
+      } catch (error) {
+        yield { type: "error", error: toBoundaryProviderError(error, signal) };
       }
-    } catch (error) {
-      yield { type: "error", error: toBoundaryProviderError(error, signal) };
+    } finally {
+      releaseOperation();
     }
   }
 
@@ -920,46 +975,50 @@ export class ProviderHostRegistry {
     if (!handle.instance.jsonSchema) {
       throw new ProviderCapabilityUnsupportedError(request.instanceId, "jsonSchema");
     }
-
-    const { profile, knobs } = await this.resolveModelAndKnobs(handle, request.modelName, {
-      ...(request.lastInputTokens !== undefined
-        ? { lastInputTokens: request.lastInputTokens }
-        : {}),
-      ...(request.knobsOverride !== undefined ? { knobsOverride: request.knobsOverride } : {}),
-      ...(request.allowUnlistedModel !== undefined
-        ? { allowUnlistedModel: request.allowUnlistedModel }
-        : {}),
-    });
-
-    const signal = combineSignals(handle.signal, request.signal);
-    if (signal.aborted) {
-      throw new ProviderContractError({
-        kind: "aborted",
-        message: "JSON schema generation aborted.",
-        retryable: false,
-      });
-    }
-    const payload: ProviderJsonSchemaRequest = {
-      purpose: request.purpose,
-      model: { name: request.modelName, profile },
-      knobs,
-      ...(request.system !== undefined ? { system: request.system } : {}),
-      messages: isolateHistoryProviderState(request.messages, request.instanceId),
-      schemaName: request.schemaName,
-      schema: request.schema,
-      ...(request.maxOutputTokens !== undefined
-        ? { maxOutputTokens: request.maxOutputTokens }
-        : {}),
-      signal,
-    };
-
+    const releaseOperation = this.acquireOperation(handle.instance);
     try {
-      return await handle.instance.jsonSchema.generate(payload);
-    } catch (error) {
-      if (isProviderContractError(error)) {
-        throw error;
+      const { profile, knobs } = await this.resolveModelAndKnobs(handle, request.modelName, {
+        ...(request.lastInputTokens !== undefined
+          ? { lastInputTokens: request.lastInputTokens }
+          : {}),
+        ...(request.knobsOverride !== undefined ? { knobsOverride: request.knobsOverride } : {}),
+        ...(request.allowUnlistedModel !== undefined
+          ? { allowUnlistedModel: request.allowUnlistedModel }
+          : {}),
+      });
+
+      const signal = combineSignals(handle.signal, request.signal);
+      if (signal.aborted) {
+        throw new ProviderContractError({
+          kind: "aborted",
+          message: "JSON schema generation aborted.",
+          retryable: false,
+        });
       }
-      throw new ProviderContractError(toBoundaryProviderError(error, signal), { cause: error });
+      const payload: ProviderJsonSchemaRequest = {
+        purpose: request.purpose,
+        model: { name: request.modelName, profile },
+        knobs,
+        ...(request.system !== undefined ? { system: request.system } : {}),
+        messages: isolateHistoryProviderState(request.messages, request.instanceId),
+        schemaName: request.schemaName,
+        schema: request.schema,
+        ...(request.maxOutputTokens !== undefined
+          ? { maxOutputTokens: request.maxOutputTokens }
+          : {}),
+        signal,
+      };
+
+      try {
+        return await handle.instance.jsonSchema.generate(payload);
+      } catch (error) {
+        if (isProviderContractError(error)) {
+          throw error;
+        }
+        throw new ProviderContractError(toBoundaryProviderError(error, signal), { cause: error });
+      }
+    } finally {
+      releaseOperation();
     }
   }
 
@@ -972,15 +1031,20 @@ export class ProviderHostRegistry {
     if (!handle.instance.imageGeneration) {
       throw new ProviderCapabilityUnsupportedError(request.instanceId, "imageGeneration");
     }
-    const signal = combineSignals(handle.signal, request.signal);
-    const { instanceId: _id, signal: _sig, ...rest } = request;
+    const releaseOperation = this.acquireOperation(handle.instance);
     try {
-      return await handle.instance.imageGeneration.generate({ ...rest, signal });
-    } catch (error) {
-      if (isProviderContractError(error)) {
-        throw error;
+      const signal = combineSignals(handle.signal, request.signal);
+      const { instanceId: _id, signal: _sig, ...rest } = request;
+      try {
+        return await handle.instance.imageGeneration.generate({ ...rest, signal });
+      } catch (error) {
+        if (isProviderContractError(error)) {
+          throw error;
+        }
+        throw new ProviderContractError(toBoundaryProviderError(error, signal), { cause: error });
       }
-      throw new ProviderContractError(toBoundaryProviderError(error, signal), { cause: error });
+    } finally {
+      releaseOperation();
     }
   }
 
@@ -993,15 +1057,20 @@ export class ProviderHostRegistry {
     if (!handle.instance.videoGeneration) {
       throw new ProviderCapabilityUnsupportedError(request.instanceId, "videoGeneration");
     }
-    const signal = combineSignals(handle.signal, request.signal);
-    const { instanceId: _id, signal: _sig, ...rest } = request;
+    const releaseOperation = this.acquireOperation(handle.instance);
     try {
-      return await handle.instance.videoGeneration.generate({ ...rest, signal });
-    } catch (error) {
-      if (isProviderContractError(error)) {
-        throw error;
+      const signal = combineSignals(handle.signal, request.signal);
+      const { instanceId: _id, signal: _sig, ...rest } = request;
+      try {
+        return await handle.instance.videoGeneration.generate({ ...rest, signal });
+      } catch (error) {
+        if (isProviderContractError(error)) {
+          throw error;
+        }
+        throw new ProviderContractError(toBoundaryProviderError(error, signal), { cause: error });
       }
-      throw new ProviderContractError(toBoundaryProviderError(error, signal), { cause: error });
+    } finally {
+      releaseOperation();
     }
   }
 
@@ -1239,27 +1308,88 @@ export class ProviderHostRegistry {
     };
   }
 
-  /** Disposes and removes one cached live instance, aborting any in-flight operations. */
-  async disposeInstance(instanceId: string): Promise<void> {
+  private acquireOperation(instance: ProviderInstance): () => void {
+    const cached = this.entryByInstance.get(instance);
+    if (!cached) {
+      return () => {};
+    }
+    cached.activeOperations += 1;
+    let released = false;
+    return () => {
+      if (released) {
+        return;
+      }
+      released = true;
+      cached.activeOperations = Math.max(0, cached.activeOperations - 1);
+      if (cached.retired && cached.activeOperations === 0) {
+        void this.finalizeCachedInstance(cached);
+      }
+    };
+  }
+
+  private finalizeCachedInstance(cached: CachedInstanceEntry): Promise<void> {
+    if (cached.finalizePromise) {
+      return cached.finalizePromise;
+    }
+    const task = (async () => {
+      cached.unlinkLifecycle();
+      cached.controller.abort();
+      try {
+        await cached.handle.instance.dispose?.();
+      } catch {
+        // Ignore individual dispose failures during teardown.
+      } finally {
+        this.retiredInstances.delete(cached);
+      }
+    })();
+    cached.finalizePromise = task;
+    return task;
+  }
+
+  /**
+   * Disposes and removes one cached live instance.
+   * When `abortInFlight` is false and operations are still running on the cached instance,
+   * the instance is retired from the cache and disposed once those in-flight operations complete
+   * so reconnecting or updating an instance does not abort an active turn.
+   * When `abortInFlight` is not false (disconnect, disable, explicit teardown), any previously
+   * retired handles for `instanceId` are also aborted and disposed immediately.
+   */
+  async disposeInstance(
+    instanceId: string,
+    options: { abortInFlight?: boolean } = {},
+  ): Promise<void> {
     this.activationFailures.delete(instanceId);
     const cached = this.liveInstances.get(instanceId);
-    if (!cached) {
-      return;
+    const tasks: Promise<void>[] = [];
+    if (cached) {
+      this.liveInstances.delete(instanceId);
+      if (options.abortInFlight === false && cached.activeOperations > 0) {
+        cached.retired = true;
+        this.retiredInstances.add(cached);
+      } else {
+        tasks.push(this.finalizeCachedInstance(cached));
+      }
     }
-    this.liveInstances.delete(instanceId);
-    cached.unlinkLifecycle();
-    cached.controller.abort();
-    try {
-      await cached.handle.instance.dispose?.();
-    } catch {
-      // Ignore individual dispose failures during teardown.
+    if (options.abortInFlight !== false) {
+      for (const retired of this.retiredInstances) {
+        if (retired.handle.instanceId === instanceId) {
+          tasks.push(this.finalizeCachedInstance(retired));
+        }
+      }
+    }
+    if (tasks.length > 0) {
+      await Promise.all(tasks);
     }
   }
 
-  /** Disposes all live provider instances cached in this registry. */
+  /** Disposes all live and retired provider instances cached in this registry. */
   async dispose(): Promise<void> {
     const ids = [...this.liveInstances.keys()];
-    await Promise.all(ids.map((id) => this.disposeInstance(id)));
+    const retired = [...this.retiredInstances];
+    await Promise.all([
+      ...ids.map((id) => this.disposeInstance(id)),
+      ...retired.map((entry) => this.finalizeCachedInstance(entry)),
+    ]);
     this.activationFailures.clear();
     this.instanceReservations.clear();
   }

@@ -39,7 +39,7 @@ function createProviderTestContext(input: {
   } as HostState;
   const activeBundle = {
     id: "b1",
-    deferredRuntimeRefreshWhileBusy: false,
+    deferredRuntimeRefreshWhileBusy: undefined,
     ...input.activeBundle,
   } as SessionBundle;
 

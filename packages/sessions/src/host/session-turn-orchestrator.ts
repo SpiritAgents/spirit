@@ -18,6 +18,7 @@ import type {
 import type { DesktopToolRequest } from "@spiritagent/api/commands";
 import type { RemoteDesktopRuntime } from "./remote-runtime.js";
 import { isSessionBundleBusy, markSessionStarted, type SessionBundle } from "./session-bundle.js";
+import { sessionBundleNeedsPumpTick } from "./session-pump.js";
 import { normalizeTimelineSnapshotForPersistence } from "./chat-schema.js";
 import { spreadChipNavigateMeta } from "@spiritagent/api/lib/composer-chip-navigate-meta";
 import type { ComposerChipNavigateMeta } from "@spiritagent/api/lib/composer-chip-navigate-meta";
@@ -145,6 +146,9 @@ export async function submitUserTurnAfterInitializedCommand(
   bundle.currentTurnSkills = turnSkills;
   if (!bundle.runtime) {
     await ctx.refreshRuntimeForBundle(bundle);
+    ctx.syncActiveRuntimePointer();
+  } else if (bundle.deferredRuntimeRefreshWhileBusy) {
+    await ctx.flushDeferredRuntimeRefreshIfIdle(bundle);
     ctx.syncActiveRuntimePointer();
   }
 
@@ -337,11 +341,7 @@ async function runSessionsPumpTick(ctx: SessionTurnOrchestratorContext): Promise
   await ctx.ensureInitialized(undefined, { fastPath: true });
   const fullyTicked = new Set<SessionBundle>();
   for (const bundle of ctx.allBundles()) {
-    if (
-      bundle.runtime?.isBusy() ||
-      shouldAdvanceWorktreeBootstrap(bundle) ||
-      ctx.bundleNeedsRuntimeProjection(bundle)
-    ) {
+    if (sessionBundleNeedsPumpTick(bundle) || ctx.bundleNeedsRuntimeProjection(bundle)) {
       await tickSessionCommand(ctx, bundle);
       fullyTicked.add(bundle);
     }

@@ -1270,3 +1270,324 @@ export function activate() {
     await rm(srcDir, { recursive: true, force: true });
   }
 });
+
+test("disposeInstance with abortInFlight: false retires an active stream without aborting it and disposes on completion", async () => {
+  const spiritDataDir = await mkdtemp(path.join(tmpdir(), "spirit-ph-reg-retire-"));
+  const srcDir = await mkdtemp(path.join(tmpdir(), "spirit-ph-reg-retire-src-"));
+  const stateKey = "__spiritRegRetireState";
+  try {
+    let releaseStream!: () => void;
+    const streamGate = new Promise<void>((resolve) => {
+      releaseStream = resolve;
+    });
+    let streamEnteredResolve!: () => void;
+    const streamEntered = new Promise<void>((resolve) => {
+      streamEnteredResolve = resolve;
+    });
+    const state = {
+      disposedEndpoints: [] as string[],
+      seenAborted: false,
+      onStreamEntered: streamEnteredResolve,
+      streamGate,
+    };
+    (globalThis as Record<string, unknown>)[stateKey] = state;
+
+    const extDir = path.join(srcDir, "retire-ext");
+    await writePreparedProviderExtension(extDir, {
+      name: "retire-ext",
+      main: "index.mjs",
+      messages: baseMessages("Retire Ext"),
+      manifest: {
+        supportedHosts: ["cli", "desktop"],
+        requestedCapabilities: ["provider"],
+        contributes: {
+          providers: [
+            {
+              id: "retire",
+              displayName: { message: "provider.displayName" },
+              icon: { type: "file", path: "icon.svg" },
+              capabilities: ["chat"],
+              models: { catalog: false, manual: true },
+              credentialSlots: [],
+              connectForm: { fields: [] },
+            },
+          ],
+        },
+      },
+      files: {
+        "icon.svg": '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
+        "index.mjs": `
+export function activate() {
+  const state = globalThis[${JSON.stringify(stateKey)}];
+  return {
+    providers: {
+      retire: {
+        createInstance(ctx) {
+          const endpoint = String(ctx.config.baseUrl ?? "");
+          return {
+            describeModel(name) {
+              return name === "m1" ? { name, capabilities: ["languageModel"] } : undefined;
+            },
+            chat: {
+              async *streamTurn(req) {
+                if (endpoint === "https://v1.invalid") {
+                  state.onStreamEntered();
+                  await state.streamGate;
+                  state.seenAborted = req.signal.aborted;
+                }
+                yield { type: "text-delta", delta: endpoint };
+                yield {
+                  type: "finish",
+                  result: {
+                    assistant: {
+                      role: "assistant",
+                      content: [{ type: "text", text: endpoint }],
+                    },
+                    finishReason: "stop",
+                    usage: { inputTokens: 1, outputTokens: 1 },
+                  },
+                };
+              },
+            },
+            dispose() {
+              state.disposedEndpoints.push(endpoint);
+            },
+          };
+        },
+      },
+    },
+  };
+}
+`,
+      },
+    });
+
+    const manager = createHostExtensionManager({ spiritDataDir });
+    await manager.installPreparedDirectory({ preparedDirectoryPath: extDir });
+    const registry = new ProviderHostRegistry({ spiritDataDir, extensionManager: manager });
+
+    const configV1: ExtensionSpiritConfigCore = {
+      schemaVersion: 1,
+      providers: [
+        {
+          id: "inst-1",
+          extensionId: "built-in/retire-ext",
+          provider: "retire",
+          config: { baseUrl: "https://v1.invalid" },
+          models: [{ name: "m1" }],
+        },
+      ],
+    };
+    const configV2: ExtensionSpiritConfigCore = {
+      schemaVersion: 1,
+      providers: [
+        {
+          id: "inst-1",
+          extensionId: "built-in/retire-ext",
+          provider: "retire",
+          config: { baseUrl: "https://v2.invalid" },
+          models: [{ name: "m1" }],
+        },
+      ],
+    };
+
+    const collectV1 = (async () => {
+      const texts: string[] = [];
+      for await (const ev of registry.streamChatTurn(configV1, {
+        instanceId: "inst-1",
+        modelName: "m1",
+        purpose: "agent",
+        system: [],
+        messages: [],
+        tools: [],
+      })) {
+        if (ev.type === "text-delta") texts.push(ev.delta);
+      }
+      return texts;
+    })();
+
+    await streamEntered;
+    await registry.disposeInstance("inst-1", { abortInFlight: false });
+    assert.deepEqual(state.disposedEndpoints, []);
+
+    // While v1 is retired with an active stream, inspectInstances still preserves describeModel.
+    const inspectedWhileRetired = await registry.inspectInstances(configV2);
+    assert.equal(inspectedWhileRetired[0]?.models[0]?.profileSource, "described");
+    assert.deepEqual(inspectedWhileRetired[0]?.models[0]?.profile?.capabilities, ["languageModel"]);
+
+    // Next turn on v2 uses a fresh instance without disturbing v1.
+    const textsV2: string[] = [];
+    for await (const ev of registry.streamChatTurn(configV2, {
+      instanceId: "inst-1",
+      modelName: "m1",
+      purpose: "agent",
+      system: [],
+      messages: [],
+      tools: [],
+    })) {
+      if (ev.type === "text-delta") textsV2.push(ev.delta);
+    }
+    assert.deepEqual(textsV2, ["https://v2.invalid"]);
+
+    releaseStream();
+    assert.deepEqual(await collectV1, ["https://v1.invalid"]);
+    assert.equal(state.seenAborted, false);
+    assert.deepEqual(state.disposedEndpoints, ["https://v1.invalid"]);
+
+    await registry.dispose();
+    assert.deepEqual(state.disposedEndpoints, ["https://v1.invalid", "https://v2.invalid"]);
+  } finally {
+    delete (globalThis as Record<string, unknown>)[stateKey];
+    await rm(spiritDataDir, { recursive: true, force: true });
+    await rm(srcDir, { recursive: true, force: true });
+  }
+});
+
+test("explicit disposeInstance and registry.dispose abort retired instances once and await async teardown", async () => {
+  const spiritDataDir = await mkdtemp(path.join(tmpdir(), "spirit-ph-reg-retire-abort-"));
+  const srcDir = await mkdtemp(path.join(tmpdir(), "spirit-ph-reg-retire-abort-src-"));
+  const stateKey = "__spiritRegRetireAbortState";
+  try {
+    let streamEnteredResolve!: () => void;
+    const streamEntered = new Promise<void>((resolve) => {
+      streamEnteredResolve = resolve;
+    });
+    let releaseAsyncDispose!: () => void;
+    const asyncDisposeGate = new Promise<void>((resolve) => {
+      releaseAsyncDispose = resolve;
+    });
+    const state = {
+      disposeCount: 0,
+      asyncDisposeCompleted: false,
+      abortedInStream: false,
+      onStreamEntered: streamEnteredResolve,
+      asyncDisposeGate,
+    };
+    (globalThis as Record<string, unknown>)[stateKey] = state;
+
+    const extDir = path.join(srcDir, "retire-abort-ext");
+    await writePreparedProviderExtension(extDir, {
+      name: "retire-abort-ext",
+      main: "index.mjs",
+      messages: baseMessages("Retire Abort Ext"),
+      manifest: {
+        supportedHosts: ["cli", "desktop"],
+        requestedCapabilities: ["provider"],
+        contributes: {
+          providers: [
+            {
+              id: "retire-abort",
+              displayName: { message: "provider.displayName" },
+              icon: { type: "file", path: "icon.svg" },
+              capabilities: ["chat"],
+              models: { catalog: false, manual: true },
+              credentialSlots: [],
+              connectForm: { fields: [] },
+            },
+          ],
+        },
+      },
+      files: {
+        "icon.svg": '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
+        "index.mjs": `
+export function activate() {
+  const state = globalThis[${JSON.stringify(stateKey)}];
+  return {
+    providers: {
+      "retire-abort": {
+        createInstance() {
+          return {
+            chat: {
+              async *streamTurn(req) {
+                state.onStreamEntered();
+                await new Promise((resolve) => {
+                  if (req.signal.aborted) {
+                    resolve();
+                    return;
+                  }
+                  req.signal.addEventListener("abort", () => resolve(), { once: true });
+                });
+                state.abortedInStream = req.signal.aborted;
+              },
+            },
+            async dispose() {
+              state.disposeCount += 1;
+              await state.asyncDisposeGate;
+              state.asyncDisposeCompleted = true;
+            },
+          };
+        },
+      },
+    },
+  };
+}
+`,
+      },
+    });
+
+    const manager = createHostExtensionManager({ spiritDataDir });
+    await manager.installPreparedDirectory({ preparedDirectoryPath: extDir });
+    const registry = new ProviderHostRegistry({ spiritDataDir, extensionManager: manager });
+
+    const config: ExtensionSpiritConfigCore = {
+      schemaVersion: 1,
+      providers: [
+        {
+          id: "inst-retire",
+          extensionId: "built-in/retire-abort-ext",
+          provider: "retire-abort",
+          config: {},
+          models: [{ name: "m1" }],
+        },
+      ],
+    };
+
+    const streamPromise = (async () => {
+      const drained: ProviderStreamEvent[] = [];
+      for await (const ev of registry.streamChatTurn(config, {
+        instanceId: "inst-retire",
+        modelName: "m1",
+        purpose: "agent",
+        system: [],
+        messages: [],
+        tools: [],
+      })) {
+        drained.push(ev);
+      }
+      return drained;
+    })();
+
+    await streamEntered;
+    // Soft-retire first (e.g. reconnect while busy)
+    await registry.disposeInstance("inst-retire", { abortInFlight: false });
+    assert.equal(state.disposeCount, 0);
+
+    // Explicit disposeInstance (disconnect/disable) MUST abort the retired handle AND await async dispose once
+    let explicitResolved = false;
+    const explicitDispose = registry.disposeInstance("inst-retire").then(() => {
+      explicitResolved = true;
+    });
+    await streamPromise;
+    assert.equal(state.abortedInStream, true);
+    // Async dispose gate has not opened yet, so disposeInstance must still be waiting
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    assert.equal(explicitResolved, false);
+
+    // Concurrent registry.dispose() must share the same teardown promise and NOT double-dispose
+    let registryDisposeResolved = false;
+    const regDispose = registry.dispose().then(() => {
+      registryDisposeResolved = true;
+    });
+    releaseAsyncDispose();
+    await Promise.all([explicitDispose, regDispose]);
+
+    assert.equal(explicitResolved, true);
+    assert.equal(registryDisposeResolved, true);
+    assert.equal(state.asyncDisposeCompleted, true);
+    assert.equal(state.disposeCount, 1);
+  } finally {
+    delete (globalThis as Record<string, unknown>)[stateKey];
+    await rm(spiritDataDir, { recursive: true, force: true });
+    await rm(srcDir, { recursive: true, force: true });
+  }
+});

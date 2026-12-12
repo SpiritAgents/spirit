@@ -44,6 +44,7 @@ export interface DaemonHostHarness {
   dataDir: string;
   workspaceRoot: string;
   modelRequests: ScriptedModelRequest[];
+  modelRequestUrls: string[];
   rpcCalls: Array<{ method: string; params: unknown }>;
   model: (
     request: ScriptedModelRequest,
@@ -127,6 +128,8 @@ export async function startDaemonHost(
     workspaceRoot,
     /** Every model request, in order. */
     modelRequests: [] as ScriptedModelRequest[],
+    /** URL of every streaming model request, in order. */
+    modelRequestUrls: [] as string[],
     /** Every RPC the Workbench sent to the daemon, in order. */
     rpcCalls: [] as Array<{ method: string; params: any }>,
     model: options.model ?? (() => ({ text: "ok" })),
@@ -139,7 +142,7 @@ export async function startDaemonHost(
   } as DaemonHostHarness;
 
   setSpiritDataDirOverride(dataDir);
-  setLlmFetchTransportOverrideForTests(async (_url, init) => {
+  setLlmFetchTransportOverrideForTests(async (url, init) => {
     const request = JSON.parse(String(init?.body)) as ScriptedModelRequest;
     if (request.stream !== true) {
       // The only non-streaming request is the one that names a session. An empty answer keeps
@@ -160,6 +163,7 @@ export async function startDaemonHost(
       });
     }
     harness.modelRequests.push(request);
+    harness.modelRequestUrls.push(String(url));
     return modelResponse(await harness.model(request, harness.modelRequests.length - 1));
   });
 

@@ -13,9 +13,13 @@ export const LIVE_SNAPSHOT_BUSY_HEARTBEAT_MS = 150;
 /** Sidebar listSessions refresh interval while background sessions are busy. */
 export const SESSION_LIST_NOTIFY_INTERVAL_MS = 1_000;
 
-/** Same tick condition as pollCommand: runtime busy or a worktree bootstrap pending advancement. */
+/** Same tick condition as pollCommand: runtime busy, worktree bootstrap pending, or deferred refresh ready to flush. */
 export function sessionBundleNeedsPumpTick(bundle: SessionBundle): boolean {
-  return bundle.runtime?.isBusy() === true || shouldAdvanceWorktreeBootstrap(bundle);
+  return (
+    bundle.runtime?.isBusy() === true ||
+    shouldAdvanceWorktreeBootstrap(bundle) ||
+    Boolean(bundle.runtime && bundle.deferredRuntimeRefreshWhileBusy)
+  );
 }
 
 /** Env var `SPIRIT_DESKTOP_PUMP_DEBUG`: when set to 1/true/on, logs pump start/stop, tick rate, and push rate statistics. */

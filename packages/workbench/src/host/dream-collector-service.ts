@@ -11,6 +11,10 @@ import {
 } from "./dreams.js";
 import { resolveSecondaryLanguageModelProfile } from "@spiritagent/sessions/host/secondary-language-model";
 import { cloneDesktopConfig } from "@spiritagent/sessions/host/service-utils";
+import {
+  deferRuntimeRefreshWhileBusy,
+  type DeferredRuntimeRefreshIntent,
+} from "@spiritagent/sessions/host/session-bundle";
 
 interface DreamCollectorState {
   workspaceRoot: string;
@@ -30,7 +34,7 @@ export interface DreamCollectorServiceContext {
   status(): DesktopDreamCollectorSnapshot;
   setStatus(next: DesktopDreamCollectorSnapshot): void;
   runSerialized<T>(work: () => Promise<T>, label?: string): Promise<T>;
-  activeBundle(): { deferredRuntimeRefreshWhileBusy: boolean };
+  activeBundle(): { deferredRuntimeRefreshWhileBusy?: DeferredRuntimeRefreshIntent };
   refreshRuntime(): Promise<void>;
   clearLastRuntimeError(): void;
 }
@@ -112,10 +116,9 @@ export function startDreamCollectorIfNeeded(ctx: DreamCollectorServiceContext): 
           return;
         }
         if (ctx.runtimeBusy()) {
-          ctx.activeBundle().deferredRuntimeRefreshWhileBusy = true;
+          deferRuntimeRefreshWhileBusy(ctx.activeBundle());
           return;
         }
-        ctx.activeBundle().deferredRuntimeRefreshWhileBusy = false;
         await ctx.refreshRuntime();
         ctx.clearLastRuntimeError();
       });
