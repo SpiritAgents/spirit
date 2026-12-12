@@ -7,15 +7,16 @@ import {
 import {
   asRecord,
   fetchProviderJson,
+  type PollBackoffOptions,
+  pollWithBackoff,
   readNonEmptyString,
   stripTrailingSlashes,
 } from "@spiritagent/provider/helpers";
 
-export interface VideoPollTiming {
-  initialDelayMs?: number;
-  maxDelayMs?: number;
-  timeoutMs?: number;
-}
+export type VideoPollTiming = Pick<
+  PollBackoffOptions,
+  "initialDelayMs" | "maxDelayMs" | "timeoutMs"
+>;
 
 const SILICONFLOW_IMAGE_SIZE_VALUES = new Set(["1280x720", "720x1280", "960x960", "1024x1024"]);
 
@@ -36,77 +37,6 @@ export function mapSiliconFlowVideoImageSize(aspectRatio?: string): string {
     case "16:9":
     default:
       return "1280x720";
-  }
-}
-
-const DEFAULT_INITIAL_DELAY_MS = 3_000;
-const DEFAULT_MAX_DELAY_MS = 15_000;
-const DEFAULT_TIMEOUT_MS = 15 * 60_000;
-
-function sleep(ms: number, signal?: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    if (signal?.aborted) {
-      reject(
-        new ProviderContractError({
-          kind: "aborted",
-          retryable: false,
-          message: "Video generation polling was aborted.",
-        }),
-      );
-      return;
-    }
-    const timer = setTimeout(() => {
-      cleanup();
-      resolve();
-    }, ms);
-    const onAbort = () => {
-      cleanup();
-      reject(
-        new ProviderContractError({
-          kind: "aborted",
-          retryable: false,
-          message: "Video generation polling was aborted.",
-        }),
-      );
-    };
-    const cleanup = () => {
-      clearTimeout(timer);
-      signal?.removeEventListener("abort", onAbort);
-    };
-    signal?.addEventListener("abort", onAbort, { once: true });
-  });
-}
-
-async function pollUntil<T>(
-  poll: () => Promise<T | undefined>,
-  options: VideoPollTiming & { signal?: AbortSignal },
-): Promise<T> {
-  const startedAt = Date.now();
-  let delayMs = options.initialDelayMs ?? DEFAULT_INITIAL_DELAY_MS;
-  const maxDelayMs = options.maxDelayMs ?? DEFAULT_MAX_DELAY_MS;
-  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-
-  for (;;) {
-    if (options.signal?.aborted) {
-      throw new ProviderContractError({
-        kind: "aborted",
-        retryable: false,
-        message: "Video generation polling was aborted.",
-      });
-    }
-    const result = await poll();
-    if (result !== undefined) {
-      return result;
-    }
-    if (Date.now() - startedAt >= timeoutMs) {
-      throw new ProviderContractError({
-        kind: "network",
-        retryable: true,
-        message: "SiliconFlow video generation timed out while waiting for completion.",
-      });
-    }
-    await sleep(delayMs, options.signal);
-    delayMs = Math.min(Math.round(delayMs * 1.5), maxDelayMs);
   }
 }
 
@@ -212,7 +142,7 @@ export function createSiliconFlowVideoCapability(
       }
 
       const statusUrl = `${baseUrl}/video/status`;
-      const completed = await pollUntil(
+      const completed = await pollWithBackoff(
         async () => {
           const status = await fetchProviderJson({
             fetch: ctx.fetch,
@@ -248,7 +178,12 @@ export function createSiliconFlowVideoCapability(
           }
           return undefined;
         },
-        { ...options.pollTiming, signal: request.signal },
+        {
+          ...options.pollTiming,
+          signal: request.signal,
+          abortMessage: "Video generation polling was aborted.",
+          timeoutMessage: "SiliconFlow video generation timed out while waiting for completion.",
+        },
       );
 
       const rawVideos = asRecord(completed.results)?.videos;

@@ -1,9 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ProviderContractError } from "./error.js";
 import {
   asRecord,
   fetchProviderJson,
+  pollWithBackoff,
   readBaseUrl,
   readBoolean,
   readFiniteNumber,
@@ -12,6 +13,7 @@ import {
   readPositiveInteger,
   readStringArray,
   requireCredential,
+  sleepWithAbort,
   stripTrailingSlashes,
 } from "./helpers.js";
 
@@ -142,5 +144,248 @@ describe("@spiritagent/provider/helpers", () => {
       (err: unknown) =>
         err instanceof ProviderContractError && err.kind === "aborted" && err.retryable === false,
     );
+  });
+
+  describe("sleepWithAbort and pollWithBackoff", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    });
+
+    it("resolves sleepWithAbort on timer completion and removes the abort listener", async () => {
+      vi.useFakeTimers();
+      const controller = new AbortController();
+      const addSpy = vi.spyOn(controller.signal, "addEventListener");
+      const removeSpy = vi.spyOn(controller.signal, "removeEventListener");
+
+      const sleepPromise = sleepWithAbort(250, controller.signal, "Custom abort.");
+      expect(addSpy).toHaveBeenCalledTimes(1);
+      expect(removeSpy).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(250);
+      await expect(sleepPromise).resolves.toBeUndefined();
+      expect(removeSpy).toHaveBeenCalledTimes(1);
+      expect(removeSpy.mock.calls[0]?.[0]).toBe("abort");
+      expect(removeSpy.mock.calls[0]?.[1]).toBe(addSpy.mock.calls[0]?.[1]);
+    });
+
+    it("rejects immediately when sleepWithAbort receives an already-aborted signal without attaching listeners", async () => {
+      const controller = new AbortController();
+      controller.abort();
+      const addSpy = vi.spyOn(controller.signal, "addEventListener");
+
+      await expect(
+        sleepWithAbort(5_000, controller.signal, "Already cancelled."),
+      ).rejects.toSatisfy(
+        (err: unknown) =>
+          err instanceof ProviderContractError &&
+          err.kind === "aborted" &&
+          err.retryable === false &&
+          err.message === "Already cancelled.",
+      );
+      expect(addSpy).not.toHaveBeenCalled();
+    });
+
+    it("rejects mid-sleep on abort, clears the timer, and removes the abort listener", async () => {
+      vi.useFakeTimers();
+      const controller = new AbortController();
+      const addSpy = vi.spyOn(controller.signal, "addEventListener");
+      const removeSpy = vi.spyOn(controller.signal, "removeEventListener");
+
+      const sleepPromise = sleepWithAbort(10_000, controller.signal, "Cancelled mid-sleep.");
+      expect(vi.getTimerCount()).toBe(1);
+      controller.abort();
+
+      await expect(sleepPromise).rejects.toSatisfy(
+        (err: unknown) =>
+          err instanceof ProviderContractError &&
+          err.kind === "aborted" &&
+          err.retryable === false &&
+          err.message === "Cancelled mid-sleep.",
+      );
+      expect(vi.getTimerCount()).toBe(0);
+      expect(removeSpy).toHaveBeenCalledTimes(1);
+      expect(removeSpy.mock.calls[0]?.[1]).toBe(addSpy.mock.calls[0]?.[1]);
+    });
+
+    it("completes immediately when pollWithBackoff returns a value on the first attempt", async () => {
+      let calls = 0;
+      const result = await pollWithBackoff(async () => {
+        calls += 1;
+        return { ok: true };
+      });
+      expect(result).toEqual({ ok: true });
+      expect(calls).toBe(1);
+    });
+
+    it("retries with exponential backoff capped at maxDelayMs and cleans up listeners", async () => {
+      vi.useFakeTimers();
+      const controller = new AbortController();
+      const addSpy = vi.spyOn(controller.signal, "addEventListener");
+      const removeSpy = vi.spyOn(controller.signal, "removeEventListener");
+      const timestamps: number[] = [];
+
+      const pollPromise = pollWithBackoff(
+        async () => {
+          timestamps.push(Date.now());
+          if (timestamps.length < 5) {
+            return undefined;
+          }
+          return "done";
+        },
+        {
+          initialDelayMs: 100,
+          maxDelayMs: 200,
+          backoffFactor: 1.5,
+          timeoutMs: 10_000,
+          signal: controller.signal,
+        },
+      );
+
+      // Expected delays: 100 -> 150 -> 200 (capped from 225) -> 200
+      await vi.advanceTimersByTimeAsync(100 + 150 + 200 + 200);
+      await expect(pollPromise).resolves.toBe("done");
+
+      const gaps = timestamps.slice(1).map((ts, index) => ts - timestamps[index]!);
+      expect(gaps).toEqual([100, 150, 200, 200]);
+      expect(addSpy).toHaveBeenCalledTimes(4);
+      expect(removeSpy).toHaveBeenCalledTimes(4);
+    });
+
+    it("keeps the default 15s maxDelayMs ceiling when initialDelayMs exceeds it", async () => {
+      vi.useFakeTimers();
+      const timestamps: number[] = [];
+
+      const pollPromise = pollWithBackoff(
+        async () => {
+          timestamps.push(Date.now());
+          if (timestamps.length < 3) {
+            return undefined;
+          }
+          return "ready";
+        },
+        {
+          initialDelayMs: 20_000,
+          timeoutMs: 60_000,
+        },
+      );
+
+      // First sleep uses caller's 20_000ms initialDelayMs; subsequent sleeps cap at default 15_000ms.
+      await vi.advanceTimersByTimeAsync(20_000 + 15_000);
+      await expect(pollPromise).resolves.toBe("ready");
+
+      const gaps = timestamps.slice(1).map((ts, index) => ts - timestamps[index]!);
+      expect(gaps).toEqual([20_000, 15_000]);
+    });
+
+    it("throws a retryable network ProviderContractError when timeoutMs elapses", async () => {
+      vi.useFakeTimers();
+      const timestamps: number[] = [];
+
+      const pollPromise = pollWithBackoff(
+        async () => {
+          timestamps.push(Date.now());
+          return undefined;
+        },
+        {
+          initialDelayMs: 100,
+          maxDelayMs: 500,
+          backoffFactor: 2,
+          timeoutMs: 250,
+          timeoutMessage: "Job timed out.",
+        },
+      );
+      // Attach rejection handler before advancing timers so Node does not flag an unhandled rejection.
+      const assertion = expect(pollPromise).rejects.toSatisfy(
+        (err: unknown) =>
+          err instanceof ProviderContractError &&
+          err.kind === "network" &&
+          err.retryable === true &&
+          err.message === "Job timed out.",
+      );
+
+      await vi.advanceTimersByTimeAsync(250);
+      await assertion;
+
+      // Second sleep is clamped from 200ms to remaining 150ms so timeout fires on schedule.
+      const gaps = timestamps.slice(1).map((ts, index) => ts - timestamps[index]!);
+      expect(gaps).toEqual([100, 150]);
+    });
+
+    it("aborts before first poll, during poll, and mid-sleep without leaking listeners", async () => {
+      // Pre-aborted signal never invokes poll()
+      const preAborted = new AbortController();
+      preAborted.abort();
+      let preCalls = 0;
+      await expect(
+        pollWithBackoff(
+          async () => {
+            preCalls += 1;
+            return "never";
+          },
+          { signal: preAborted.signal, abortMessage: "Pre-aborted poll." },
+        ),
+      ).rejects.toSatisfy(
+        (err: unknown) =>
+          err instanceof ProviderContractError &&
+          err.kind === "aborted" &&
+          err.retryable === false &&
+          err.message === "Pre-aborted poll.",
+      );
+      expect(preCalls).toBe(0);
+
+      // Signal aborted while poll() runs returns aborted instead of timeout/sleep
+      const midPoll = new AbortController();
+      await expect(
+        pollWithBackoff(
+          async () => {
+            midPoll.abort();
+            return undefined;
+          },
+          {
+            initialDelayMs: 1_000,
+            timeoutMs: 0,
+            signal: midPoll.signal,
+            abortMessage: "Aborted during poll.",
+          },
+        ),
+      ).rejects.toSatisfy(
+        (err: unknown) =>
+          err instanceof ProviderContractError &&
+          err.kind === "aborted" &&
+          err.retryable === false &&
+          err.message === "Aborted during poll.",
+      );
+
+      // Signal aborted during backoff sleep cleans up timer & listener
+      vi.useFakeTimers();
+      const midSleep = new AbortController();
+      const addSpy = vi.spyOn(midSleep.signal, "addEventListener");
+      const removeSpy = vi.spyOn(midSleep.signal, "removeEventListener");
+
+      const sleepPollPromise = pollWithBackoff(async () => undefined, {
+        initialDelayMs: 5_000,
+        timeoutMs: 60_000,
+        signal: midSleep.signal,
+        abortMessage: "Aborted mid-sleep.",
+      });
+      const assertion = expect(sleepPollPromise).rejects.toSatisfy(
+        (err: unknown) =>
+          err instanceof ProviderContractError &&
+          err.kind === "aborted" &&
+          err.retryable === false &&
+          err.message === "Aborted mid-sleep.",
+      );
+
+      // Flush microtask so poll() completes and enters sleepWithAbort
+      await Promise.resolve();
+      expect(vi.getTimerCount()).toBe(1);
+      midSleep.abort();
+      await assertion;
+
+      expect(vi.getTimerCount()).toBe(0);
+      expect(addSpy).toHaveBeenCalledTimes(1);
+      expect(removeSpy).toHaveBeenCalledTimes(1);
+    });
   });
 });

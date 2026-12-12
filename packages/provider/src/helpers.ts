@@ -168,3 +168,137 @@ export async function fetchProviderJson<T = unknown>(
     );
   }
 }
+
+const DEFAULT_POLL_INITIAL_DELAY_MS = 3_000;
+const DEFAULT_POLL_MAX_DELAY_MS = 15_000;
+const DEFAULT_POLL_BACKOFF_FACTOR = 1.5;
+const DEFAULT_POLL_TIMEOUT_MS = 15 * 60_000;
+
+export interface PollBackoffOptions {
+  /** Initial sleep duration between poll attempts in milliseconds (defaults to `3000`). */
+  initialDelayMs?: number;
+  /** Maximum sleep duration between poll attempts in milliseconds (defaults to `15000`). */
+  maxDelayMs?: number;
+  /** Backoff multiplier applied after each sleep (`>= 1`, defaults to `1.5`). */
+  backoffFactor?: number;
+  /** Total polling deadline in milliseconds (defaults to `900000` / 15 minutes). */
+  timeoutMs?: number;
+  /** Optional abort signal cancelling pending sleeps and polling loops. */
+  signal?: AbortSignal;
+  /** Error message used for the retryable `"network"` error when polling times out. */
+  timeoutMessage?: string;
+  /** Error message used for the non-retryable `"aborted"` error when aborted. */
+  abortMessage?: string;
+}
+
+/**
+ * Sleeps for `ms` milliseconds unless `signal` is already aborted or aborts mid-sleep,
+ * cleaning up both the timer and abort listener on completion.
+ */
+export function sleepWithAbort(
+  ms: number,
+  signal?: AbortSignal,
+  abortMessage = "Operation was aborted.",
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(
+        new ProviderContractError({
+          kind: "aborted",
+          retryable: false,
+          message: abortMessage,
+        }),
+      );
+      return;
+    }
+
+    const delayMs = Number.isFinite(ms) ? Math.max(0, ms) : 0;
+    const onAbort = () => {
+      cleanup();
+      reject(
+        new ProviderContractError({
+          kind: "aborted",
+          retryable: false,
+          message: abortMessage,
+        }),
+      );
+    };
+    const timer = setTimeout(() => {
+      cleanup();
+      resolve();
+    }, delayMs);
+    const cleanup = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+/**
+ * Repeatedly invokes `poll()` until it returns a non-`undefined` value, backing off
+ * exponentially between attempts up to `maxDelayMs` until `timeoutMs` elapses or `signal` aborts.
+ */
+export async function pollWithBackoff<T>(
+  poll: () => Promise<T | undefined>,
+  options: PollBackoffOptions = {},
+): Promise<T> {
+  const startedAt = Date.now();
+  const maxDelayMs =
+    options.maxDelayMs !== undefined && Number.isFinite(options.maxDelayMs)
+      ? Math.max(0, options.maxDelayMs)
+      : DEFAULT_POLL_MAX_DELAY_MS;
+  let delayMs =
+    options.initialDelayMs !== undefined && Number.isFinite(options.initialDelayMs)
+      ? Math.max(0, options.initialDelayMs)
+      : Math.min(DEFAULT_POLL_INITIAL_DELAY_MS, maxDelayMs);
+  const backoffFactor =
+    options.backoffFactor !== undefined &&
+    Number.isFinite(options.backoffFactor) &&
+    options.backoffFactor >= 1
+      ? options.backoffFactor
+      : DEFAULT_POLL_BACKOFF_FACTOR;
+  const timeoutMs =
+    options.timeoutMs !== undefined && Number.isFinite(options.timeoutMs)
+      ? Math.max(0, options.timeoutMs)
+      : DEFAULT_POLL_TIMEOUT_MS;
+  const abortMessage = options.abortMessage ?? "Polling was aborted.";
+  const timeoutMessage =
+    options.timeoutMessage ?? "Polling timed out while waiting for completion.";
+
+  for (;;) {
+    if (options.signal?.aborted) {
+      throw new ProviderContractError({
+        kind: "aborted",
+        retryable: false,
+        message: abortMessage,
+      });
+    }
+
+    const result = await poll();
+    if (result !== undefined) {
+      return result;
+    }
+
+    if (options.signal?.aborted) {
+      throw new ProviderContractError({
+        kind: "aborted",
+        retryable: false,
+        message: abortMessage,
+      });
+    }
+
+    const elapsedMs = Date.now() - startedAt;
+    if (elapsedMs >= timeoutMs) {
+      throw new ProviderContractError({
+        kind: "network",
+        retryable: true,
+        message: timeoutMessage,
+      });
+    }
+
+    const remainingMs = timeoutMs - elapsedMs;
+    await sleepWithAbort(Math.min(delayMs, remainingMs), options.signal, abortMessage);
+    delayMs = Math.min(Math.round(delayMs * backoffFactor), maxDelayMs);
+  }
+}

@@ -11,15 +11,16 @@ import {
 import {
   asRecord,
   fetchProviderJson,
+  type PollBackoffOptions,
+  pollWithBackoff,
   readNonEmptyString,
   stripTrailingSlashes,
 } from "@spiritagent/provider/helpers";
 
-export interface VideoPollTiming {
-  initialDelayMs?: number;
-  maxDelayMs?: number;
-  timeoutMs?: number;
-}
+export type VideoPollTiming = Pick<
+  PollBackoffOptions,
+  "initialDelayMs" | "maxDelayMs" | "timeoutMs"
+>;
 
 /** Together AI serves video under `/v2` derived from the OpenAI-compatible `/v1` base URL. */
 export function resolveTogetherVideoApiBase(baseUrl: string): string {
@@ -32,77 +33,6 @@ export function resolveTogetherVideoApiBase(baseUrl: string): string {
     });
   }
   return stripTrailingSlashes(trimmed.replace(/\/v1\/?$/iu, "/v2"));
-}
-
-const DEFAULT_INITIAL_DELAY_MS = 3_000;
-const DEFAULT_MAX_DELAY_MS = 15_000;
-const DEFAULT_TIMEOUT_MS = 15 * 60_000;
-
-function sleep(ms: number, signal?: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    if (signal?.aborted) {
-      reject(
-        new ProviderContractError({
-          kind: "aborted",
-          retryable: false,
-          message: "Video generation polling was aborted.",
-        }),
-      );
-      return;
-    }
-    const timer = setTimeout(() => {
-      cleanup();
-      resolve();
-    }, ms);
-    const onAbort = () => {
-      cleanup();
-      reject(
-        new ProviderContractError({
-          kind: "aborted",
-          retryable: false,
-          message: "Video generation polling was aborted.",
-        }),
-      );
-    };
-    const cleanup = () => {
-      clearTimeout(timer);
-      signal?.removeEventListener("abort", onAbort);
-    };
-    signal?.addEventListener("abort", onAbort, { once: true });
-  });
-}
-
-async function pollUntil<T>(
-  poll: () => Promise<T | undefined>,
-  options: VideoPollTiming & { signal?: AbortSignal },
-): Promise<T> {
-  const startedAt = Date.now();
-  let delayMs = options.initialDelayMs ?? DEFAULT_INITIAL_DELAY_MS;
-  const maxDelayMs = options.maxDelayMs ?? DEFAULT_MAX_DELAY_MS;
-  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-
-  for (;;) {
-    if (options.signal?.aborted) {
-      throw new ProviderContractError({
-        kind: "aborted",
-        retryable: false,
-        message: "Video generation polling was aborted.",
-      });
-    }
-    const result = await poll();
-    if (result !== undefined) {
-      return result;
-    }
-    if (Date.now() - startedAt >= timeoutMs) {
-      throw new ProviderContractError({
-        kind: "network",
-        retryable: true,
-        message: "Together AI video generation timed out while waiting for completion.",
-      });
-    }
-    await sleep(delayMs, options.signal);
-    delayMs = Math.min(Math.round(delayMs * 1.5), maxDelayMs);
-  }
 }
 
 export function createTogetherImageCapability(
@@ -197,7 +127,7 @@ export function createTogetherVideoCapability(
       }
 
       const statusUrl = `${videoBaseUrl}/videos/${encodeURIComponent(taskId)}`;
-      const completed = await pollUntil(
+      const completed = await pollWithBackoff(
         async () => {
           const status = await fetchProviderJson({
             fetch: ctx.fetch,
@@ -232,7 +162,12 @@ export function createTogetherVideoCapability(
           }
           return undefined;
         },
-        { ...options.pollTiming, signal: request.signal },
+        {
+          ...options.pollTiming,
+          signal: request.signal,
+          abortMessage: "Video generation polling was aborted.",
+          timeoutMessage: "Together AI video generation timed out while waiting for completion.",
+        },
       );
 
       const videoUrl = readNonEmptyString(asRecord(completed.outputs)?.video_url);
