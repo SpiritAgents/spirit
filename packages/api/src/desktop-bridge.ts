@@ -83,12 +83,14 @@ import type {
   ProviderListCatalogResponse,
   ProviderListInstancesRequest,
   ProviderListInstancesResponse,
-  ProviderModelsAddRequest,
-  ProviderModelsAddResponse,
+  ProviderManualModelsAddRequest,
+  ProviderManualModelsAddResponse,
+  ProviderManualModelsRemoveRequest,
+  ProviderManualModelsRemoveResponse,
   ProviderModelsRefreshRequest,
   ProviderModelsRefreshResponse,
-  ProviderModelsUpdateRequest,
-  ProviderModelsUpdateResponse,
+  ProviderModelsUpdatePreferencesRequest,
+  ProviderModelsUpdatePreferencesResponse,
   QueryWorkspaceFileReferenceSuggestionsRequest,
   QueuedUserTurnRequest,
   ReadGitCommitMessageRequest,
@@ -298,8 +300,15 @@ export interface SpiritDesktopApi extends DesktopShellBridge {
   providerModelsRefresh(
     request: ProviderModelsRefreshRequest,
   ): Promise<ProviderModelsRefreshResponse>;
-  providerModelsAdd(request: ProviderModelsAddRequest): Promise<ProviderModelsAddResponse>;
-  providerModelsUpdate(request: ProviderModelsUpdateRequest): Promise<ProviderModelsUpdateResponse>;
+  providerManualModelsAdd(
+    request: ProviderManualModelsAddRequest,
+  ): Promise<ProviderManualModelsAddResponse>;
+  providerManualModelsRemove(
+    request: ProviderManualModelsRemoveRequest,
+  ): Promise<ProviderManualModelsRemoveResponse>;
+  providerModelsUpdatePreferences(
+    request: ProviderModelsUpdatePreferencesRequest,
+  ): Promise<ProviderModelsUpdatePreferencesResponse>;
   providerAuthBegin(request: ProviderAuthBeginRequest): Promise<ProviderAuthBeginResponse>;
   providerAuthPoll(request: ProviderAuthPollRequest): Promise<ProviderAuthPollResponse>;
   providerAuthCancel(request: ProviderAuthCancelRequest): Promise<ProviderAuthCancelResponse>;

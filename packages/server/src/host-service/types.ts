@@ -1,3 +1,4 @@
+import type { ProviderChangedNotification } from "@spiritagent/api/types";
 import type { MarketplaceHostContext } from "@spiritagent/extensions";
 import type { PermissionEvalResult } from "@spiritagent/permissions";
 import type { RemoteControlManager } from "@spiritagent/remote-control";
@@ -25,6 +26,7 @@ export interface HostHandlerContext {
   getExtensionRuntime(): DaemonExtensionRuntime;
   getExtensionHostBridge(): ExtensionHostBridge;
   marketplaceHostContext(locale?: string): MarketplaceHostContext;
+  notifyProvidersChanged(change?: ProviderChangedNotification): Promise<void>;
 }
 
 export type HostRpcHandler = (

@@ -1,14 +1,15 @@
 import { readFile } from "node:fs/promises";
 
-import type { DesktopSnapshot } from "@spiritagent/api/types";
+import type { DesktopSnapshot, ProviderChangedNotification } from "@spiritagent/api/types";
 import { writeJsonAtomic } from "@spiritagent/config/atomic-file";
 import {
-  applyProviderModelIntentPatch,
+  applyProviderModelPreferencesPatch,
+  getProviderModelPreferences,
   validateExtensionProviderConfigShell,
-  type ProviderModelIntentEntry,
+  withProviderModelPreferences,
+  type ProviderInstanceConfigEntry,
 } from "@spiritagent/config/provider-config";
 import { withSpiritConfigWriteLock } from "@spiritagent/config/write-lock";
-import { ProviderModelNotFoundError } from "@spiritagent/provider-host";
 import {
   updateConfigCommand,
   type HostModelCommandContext,
@@ -26,6 +27,12 @@ import {
 } from "@spiritagent/config";
 
 import { parseUpdateConfigRequest } from "./daemon/rpc-validators.js";
+import type { DaemonProviderRuntime } from "./provider-runtime.js";
+
+export interface HostModelCommandOptions {
+  providerRuntime?: Pick<DaemonProviderRuntime, "registry">;
+  onProvidersChanged?: (change?: ProviderChangedNotification) => Promise<void>;
+}
 
 function modelContext(): HostModelCommandContext {
   return {
@@ -54,9 +61,10 @@ export async function executeHostModelCommand(
   method: string,
   params: Record<string, unknown>,
   spiritDataDir: string,
+  options?: HostModelCommandOptions,
 ): Promise<unknown> {
   return runWithSpiritDataDir(spiritDataDir, () =>
-    executeHostModelCommandInScope(method, params, spiritDataDir),
+    executeHostModelCommandInScope(method, params, spiritDataDir, options),
   );
 }
 
@@ -81,6 +89,7 @@ async function executeHostModelCommandInScope(
   method: string,
   params: Record<string, unknown>,
   spiritDataDir: string,
+  options?: HostModelCommandOptions,
 ): Promise<unknown> {
   if (method === "host.getConfig") {
     const raw = await readRawConfigRecord(spiritDataDir);
@@ -133,13 +142,27 @@ async function executeHostModelCommandInScope(
   if (!workspaceRoot) {
     throw new Error("missing workspaceRoot");
   }
-  const context = await createInitializedModelContext(workspaceRoot, spiritDataDir);
-  switch (method) {
-    case "host.updateConfig":
-      await updateConfigCommand(context, parseUpdateConfigRequest(params["request"]));
-      break;
-    default:
-      throw new Error(`unknown model command: ${method}`);
+  const mutatedProviderInstanceIds = new Set<string>();
+  const context = await createInitializedModelContext(
+    workspaceRoot,
+    spiritDataDir,
+    options,
+    mutatedProviderInstanceIds,
+  );
+  try {
+    switch (method) {
+      case "host.updateConfig":
+        await updateConfigCommand(context, parseUpdateConfigRequest(params["request"]));
+        break;
+      default:
+        throw new Error(`unknown model command: ${method}`);
+    }
+  } finally {
+    if (options?.onProvidersChanged) {
+      for (const instanceId of mutatedProviderInstanceIds) {
+        await options.onProvidersChanged({ reason: "config", instanceId });
+      }
+    }
   }
   return loadConfig();
 }
@@ -147,6 +170,8 @@ async function executeHostModelCommandInScope(
 async function createInitializedModelContext(
   workspaceRoot: string,
   spiritDataDir: string,
+  options?: HostModelCommandOptions,
+  mutatedProviderInstanceIds?: Set<string>,
 ): Promise<HostModelCommandContext> {
   const [config, metadata] = await Promise.all([loadConfig(), loadHostMetadata(workspaceRoot)]);
   const context = modelContext();
@@ -154,42 +179,54 @@ async function createInitializedModelContext(
   context.activeBundle = () => ({
     activeModel: config.activeModel,
   });
-  context.updateProviderModel = async (instanceId, modelName, patch) => {
+  if (options?.providerRuntime) {
+    const providerRuntime = options.providerRuntime;
+    let inspectedPromise: ReturnType<typeof providerRuntime.registry.inspectInstances> | undefined;
+    context.resolveInspectedModel = async (ref) => {
+      inspectedPromise ??= providerRuntime.registry.inspectInstances(config);
+      const instances = await inspectedPromise;
+      const instance = instances.find(
+        (item) => item.id === ref.providerId && item.enabled && item.status === "ready",
+      );
+      return instance?.models.find((entry) => entry.name === ref.name);
+    };
+  }
+  context.updateProviderModelPreferences = async (instanceId, modelName, patch) => {
     const filePath = configFilePath(spiritDataDir);
-    return withSpiritConfigWriteLock(spiritDataDir, async () => {
+    const nextPrefs = await withSpiritConfigWriteLock(spiritDataDir, async () => {
       const current = await readRawConfigRecord(spiritDataDir);
       if (!current || !Array.isArray(current["providers"])) {
         throw new Error(`Provider instance "${instanceId}" does not exist.`);
       }
-      const providers = current["providers"] as Array<Record<string, unknown>>;
-      const idx = providers.findIndex((entry) => entry["id"] === instanceId);
+      const providers = current["providers"] as ProviderInstanceConfigEntry[];
+      const idx = providers.findIndex((entry) => entry.id === instanceId);
       if (idx < 0) {
         throw new Error(`Provider instance "${instanceId}" does not exist.`);
       }
       const prev = providers[idx]!;
-      const prevModels = Array.isArray(prev["models"])
-        ? (prev["models"] as ProviderModelIntentEntry[])
-        : [];
-      const modelIdx = prevModels.findIndex((candidate) => candidate.name === modelName);
-      if (modelIdx < 0) {
-        throw new ProviderModelNotFoundError(instanceId, modelName);
-      }
-      const updatedModel = applyProviderModelIntentPatch(
-        prevModels[modelIdx]!,
+      const nextPrefs = applyProviderModelPreferencesPatch(
+        getProviderModelPreferences(prev, modelName),
         patch,
         "host.updateConfig.modelPatch",
       );
-      const nextModels = [...prevModels];
-      nextModels[modelIdx] = updatedModel;
+      const nextMap = withProviderModelPreferences(prev.modelPreferences, modelName, nextPrefs);
+      const nextEntry: ProviderInstanceConfigEntry = { ...prev };
+      if (nextMap !== undefined) {
+        nextEntry.modelPreferences = nextMap;
+      } else {
+        delete nextEntry.modelPreferences;
+      }
       const nextProviders = [...providers];
-      nextProviders[idx] = { ...prev, models: nextModels };
+      nextProviders[idx] = nextEntry;
       const validated = validateExtensionProviderConfigShell({
         ...current,
         providers: nextProviders,
       });
       await writeJsonAtomic(filePath, validated);
-      return updatedModel;
+      return nextPrefs;
     });
+    mutatedProviderInstanceIds?.add(instanceId);
+    return nextPrefs;
   };
   return context;
 }

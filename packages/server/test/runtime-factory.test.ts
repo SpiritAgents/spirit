@@ -282,7 +282,7 @@ test("server runtime isolates spirit/provider MCP servers and extension prompts 
           provider: "studio",
           config: {},
           credentials: { apiKey: { value: "studio-key" } },
-          models: [{ name: "studio-chat-1" }],
+          manualModels: [{ name: "studio-chat-1" }],
         },
         {
           id: "alpha-primary",
@@ -290,7 +290,7 @@ test("server runtime isolates spirit/provider MCP servers and extension prompts 
           provider: "alpha",
           config: {},
           credentials: { apiKey: { value: "alpha-key-1" } },
-          models: [{ name: "alpha-chat-1" }],
+          manualModels: [{ name: "alpha-chat-1" }],
         },
         {
           id: "alpha-secondary",
@@ -298,7 +298,7 @@ test("server runtime isolates spirit/provider MCP servers and extension prompts 
           provider: "alpha",
           config: {},
           credentials: { apiKey: { value: "alpha-key-2" } },
-          models: [{ name: "alpha-chat-1" }],
+          manualModels: [{ name: "alpha-chat-1" }],
         },
       ],
       activeModel: { providerId: "studio", name: "studio-chat-1" },
@@ -418,7 +418,7 @@ test("server runtime recomputes extension prompts dynamically after refreshExten
           provider: "studio",
           config: {},
           credentials: { apiKey: { value: "studio-key" } },
-          models: [{ name: "studio-chat-1" }],
+          manualModels: [{ name: "studio-chat-1" }],
         },
         {
           id: "alpha-primary",
@@ -426,7 +426,7 @@ test("server runtime recomputes extension prompts dynamically after refreshExten
           provider: "alpha",
           config: {},
           credentials: { apiKey: { value: "alpha-key-1" } },
-          models: [{ name: "alpha-chat-1" }],
+          manualModels: [{ name: "alpha-chat-1" }],
         },
       ],
       activeModel: { providerId: "studio", name: "studio-chat-1" },
@@ -621,7 +621,7 @@ test("user mcp.json server sharing a provider extension MCP name does not inject
           provider: "studio",
           config: {},
           credentials: { apiKey: { value: "studio-key" } },
-          models: [{ name: "studio-chat-1" }],
+          manualModels: [{ name: "studio-chat-1" }],
         },
       ],
       activeModel: { providerId: "studio", name: "studio-chat-1" },
@@ -786,11 +786,9 @@ export function activate() {
             provider: "studio",
             config: {},
             credentials: { apiKey: { value: "studio-key" } },
-            models: [
+            manualModels: [
               {
                 name: "studio-chat-1",
-                effort: "high",
-                thinkingEnabled: false,
                 profile: {
                   capabilities: ["languageModel"],
                   effort: { values: ["low", "medium", "high"], default: "medium" },
@@ -802,6 +800,12 @@ export function activate() {
                 },
               },
             ],
+            modelPreferences: {
+              "studio-chat-1": {
+                effort: "high",
+                thinkingEnabled: false,
+              },
+            },
           },
         ],
         activeModel: { providerId: "studio", name: "studio-chat-1" },

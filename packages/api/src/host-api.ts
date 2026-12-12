@@ -126,12 +126,15 @@ export interface HostApi {
   providerModelsRefresh(
     request: import("./provider-types.js").ProviderModelsRefreshRequest,
   ): Promise<import("./provider-types.js").ProviderModelsRefreshResponse>;
-  providerModelsAdd(
-    request: import("./provider-types.js").ProviderModelsAddRequest,
-  ): Promise<import("./provider-types.js").ProviderModelsAddResponse>;
-  providerModelsUpdate(
-    request: import("./provider-types.js").ProviderModelsUpdateRequest,
-  ): Promise<import("./provider-types.js").ProviderModelsUpdateResponse>;
+  providerManualModelsAdd(
+    request: import("./provider-types.js").ProviderManualModelsAddRequest,
+  ): Promise<import("./provider-types.js").ProviderManualModelsAddResponse>;
+  providerManualModelsRemove(
+    request: import("./provider-types.js").ProviderManualModelsRemoveRequest,
+  ): Promise<import("./provider-types.js").ProviderManualModelsRemoveResponse>;
+  providerModelsUpdatePreferences(
+    request: import("./provider-types.js").ProviderModelsUpdatePreferencesRequest,
+  ): Promise<import("./provider-types.js").ProviderModelsUpdatePreferencesResponse>;
   providerAuthBegin(
     request: import("./provider-types.js").ProviderAuthBeginRequest,
   ): Promise<import("./provider-types.js").ProviderAuthBeginResponse>;

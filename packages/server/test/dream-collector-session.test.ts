@@ -28,7 +28,7 @@ function freshDataDir(): string {
           provider: "custom",
           config: { protocol: "chat-completions", baseUrl: "https://fixture.invalid/v1" },
           credentials: { apiKey: { value: "test-key" } },
-          models: [{ name: "gpt-4o-mini" }],
+          manualModels: [{ name: "gpt-4o-mini" }],
         },
       ],
       activeModel: { providerId: "openai", name: "gpt-4o-mini" },

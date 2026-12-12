@@ -2,7 +2,7 @@ import type { DesktopSnapshot, SwitchPaneModelRequest } from "@spiritagent/api/t
 import type { SessionBundle } from "./session-bundle.js";
 import type { SessionSplitHostContext } from "./session-split.js";
 import { freezePaneActiveModelIfNeeded } from "./active-model-sync.js";
-import { modelExistsInProvider } from "@spiritagent/config";
+import { findProviderEntry } from "@spiritagent/config";
 
 export interface PaneModelHostContext extends SessionSplitHostContext {
   adoptActiveModelForForeground(modelRef: import("@spiritagent/api/types").ModelRef): Promise<void>;
@@ -10,6 +10,7 @@ export interface PaneModelHostContext extends SessionSplitHostContext {
   invalidatePaneSessionSliceCache(sessionId: string): void;
   invalidateAllPaneSessionSliceCache(): void;
   persistCurrentSessionIfNeeded(): Promise<void>;
+  assertModelAvailable?(modelRef: import("@spiritagent/api/types").ModelRef): Promise<void>;
 }
 
 export async function switchPaneModelCommand(
@@ -36,8 +37,11 @@ export async function switchPaneModelCommand(
     }
 
     const state = ctx.requireState();
-    if (!modelExistsInProvider(state.config.providers, modelRef.providerId, modelRef.name)) {
+    if (!findProviderEntry(state.config.providers, modelRef.providerId)) {
       throw new Error(`Model not found: ${modelRef.providerId}::${modelRef.name}`);
+    }
+    if (ctx.assertModelAvailable) {
+      await ctx.assertModelAvailable(modelRef);
     }
 
     const isForeground = registry.getActive() === bundle;

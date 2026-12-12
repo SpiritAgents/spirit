@@ -132,11 +132,6 @@ async function main(): Promise<void> {
       ? true
       : providerToolsEnabled;
 
-  const modelEntry = {
-    name: effectiveModelName,
-    ...(modelSpec.effort !== undefined && !args.dryRun ? { effort: modelSpec.effort } : {}),
-  };
-
   const providerConfig = args.dryRun
     ? {
         id: providerId,
@@ -155,7 +150,7 @@ async function main(): Promise<void> {
             },
           },
         },
-        models: [modelEntry],
+        manualModels: [{ name: effectiveModelName }],
       }
     : {
         id: providerId,
@@ -173,7 +168,13 @@ async function main(): Promise<void> {
             },
           },
         },
-        models: [modelEntry],
+        ...(modelSpec.effort !== undefined
+          ? {
+              modelPreferences: {
+                [effectiveModelName]: { effort: modelSpec.effort },
+              },
+            }
+          : {}),
       };
 
   const configJson = {

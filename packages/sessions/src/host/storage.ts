@@ -19,8 +19,7 @@ import {
 import {
   assertSpiritConfigSchemaVersion,
   emptyModelRef,
-  findModelByRef,
-  listAllModelRefs,
+  findProviderEntry,
   normalizeAgentsAttribution,
   parseModelRef,
   SPIRIT_CONFIG_SCHEMA_VERSION,
@@ -45,8 +44,6 @@ import {
 } from "@spiritagent/config/data-paths";
 
 import { resolveDesktopAgentMode, type DesktopAgentMode } from "@spiritagent/api/composer";
-
-import type { DesktopModelCapability } from "@spiritagent/api/types";
 
 export const DEFAULT_DESKTOP_WEB_HOST = "127.0.0.1";
 export const DEFAULT_DESKTOP_WEB_PORT = 7788;
@@ -327,27 +324,26 @@ export function normalizeAgentsConfig(raw: unknown): DesktopAgentsConfigFile {
 function normalizeConfig(raw: Partial<DesktopConfigFile>): DesktopConfigFile {
   // loadConfig validates the provider section fail-fast before this runs, so entries are
   // already schema-clean; normalization here only covers desktop-owned fields and ref slots.
+  // Role ModelRefs are preserved whenever their provider instance exists; actual model availability
+  // is resolved dynamically from the provider catalog + manualModels by ProviderHostRegistry.
   const providers = Array.isArray(raw.providers) ? raw.providers : [];
 
-  const allRefs = listAllModelRefs(providers);
-  const activeModel =
-    parseModelRef(raw.activeModel) ?? (allRefs[0] ? { ...allRefs[0] } : emptyModelRef());
-  const resolvedActive = findModelByRef(providers, activeModel)
-    ? activeModel
-    : allRefs[0]
-      ? { ...allRefs[0] }
+  const parsedActive = parseModelRef(raw.activeModel);
+  const resolvedActive =
+    parsedActive && findProviderEntry(providers, parsedActive.providerId)
+      ? parsedActive
       : emptyModelRef();
 
-  const imageGenerationModel = normalizeImageGenerationModelRef(
+  const imageGenerationModel = normalizeRoleModelRefForExistingProvider(
     raw.imageGenerationModel,
     providers,
   );
-  const videoGenerationModel = normalizeVideoGenerationModelRef(
+  const videoGenerationModel = normalizeRoleModelRefForExistingProvider(
     raw.videoGenerationModel,
     providers,
   );
   const dreams = normalizeDreamConfig(raw.dreams, providers);
-  const secondaryLanguageModel = normalizeSecondaryLanguageModelRef(
+  const secondaryLanguageModel = normalizeRoleModelRefForExistingProvider(
     raw.secondaryLanguageModel ?? dreams.collectorModel,
     providers,
   );
@@ -386,58 +382,22 @@ function normalizeConfig(raw: Partial<DesktopConfigFile>): DesktopConfigFile {
   };
 }
 
-function effectiveCapabilities(
-  providers: readonly ProviderEntry[],
-  ref: ModelRef,
-): readonly DesktopModelCapability[] | undefined {
-  const found = findModelByRef(providers, ref);
-  return found?.model.profile?.capabilities;
-}
-
-function normalizeImageGenerationModelRef(
+function normalizeRoleModelRefForExistingProvider(
   value: unknown,
   providers: readonly ProviderEntry[],
 ): ModelRef | undefined {
   const ref = parseModelRef(value);
-  if (!ref || !findModelByRef(providers, ref)) {
+  if (!ref || !findProviderEntry(providers, ref.providerId)) {
     return undefined;
   }
-  const capabilities = effectiveCapabilities(providers, ref);
-  return capabilities === undefined || capabilities.includes("imageGeneration") ? ref : undefined;
-}
-
-function normalizeVideoGenerationModelRef(
-  value: unknown,
-  providers: readonly ProviderEntry[],
-): ModelRef | undefined {
-  const ref = parseModelRef(value);
-  if (!ref || !findModelByRef(providers, ref)) {
-    return undefined;
-  }
-  const capabilities = effectiveCapabilities(providers, ref);
-  return capabilities === undefined || capabilities.includes("videoGeneration") ? ref : undefined;
-}
-
-function normalizeSecondaryLanguageModelRef(
-  value: unknown,
-  providers: readonly ProviderEntry[],
-): ModelRef | undefined {
-  const ref = parseModelRef(value);
-  if (!ref || !findModelByRef(providers, ref)) {
-    return undefined;
-  }
-  const capabilities = effectiveCapabilities(providers, ref);
-  if (capabilities === undefined) {
-    return ref;
-  }
-  return capabilities.includes("languageModel") ? ref : undefined;
+  return ref;
 }
 
 export function normalizeDreamConfig(
   raw?: Partial<DesktopDreamConfigFile>,
   providers: readonly ProviderEntry[] = [],
 ): DesktopDreamConfigFile {
-  const collectorModel = normalizeSecondaryLanguageModelRef(raw?.collectorModel, providers);
+  const collectorModel = normalizeRoleModelRefForExistingProvider(raw?.collectorModel, providers);
   return {
     enabled: raw?.enabled === true,
     ...(collectorModel ? { collectorModel } : {}),

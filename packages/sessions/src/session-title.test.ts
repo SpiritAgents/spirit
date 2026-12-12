@@ -19,7 +19,7 @@ const config: SessionTitleModelConfig = {
       extensionId: "built-in/demo-main",
       provider: "demo-main",
       config: {},
-      models: [
+      manualModels: [
         {
           name: "vision-model",
           profile: { capabilities: ["languageModel", "image"] },
@@ -35,7 +35,7 @@ const config: SessionTitleModelConfig = {
       extensionId: "built-in/demo-helper",
       provider: "demo-helper",
       config: {},
-      models: [
+      manualModels: [
         {
           name: "fast-text-model",
           profile: { capabilities: ["languageModel"] },
@@ -62,4 +62,54 @@ test("resolveSessionTitleModelRef keeps secondary when no media is required", ()
   const ref = resolveSecondaryLanguageModelRef(config);
   assert.deepEqual(ref, { providerId: helperProviderId, name: "fast-text-model" });
   assert.deepEqual(resolveSessionTitleModelRef(config), ref);
+});
+
+test("resolveSessionTitleModelRef keeps profile-less manual secondaryLanguageModel when resolveProfile returns {} and rejects missing or non-language models", () => {
+  const manualConfig: SessionTitleModelConfig = {
+    providers: [
+      {
+        id: mainProviderId,
+        extensionId: "built-in/demo-main",
+        provider: "demo-main",
+        config: {},
+        manualModels: [{ name: "main-model" }],
+      },
+      {
+        id: helperProviderId,
+        extensionId: "built-in/demo-helper",
+        provider: "demo-helper",
+        config: {},
+        manualModels: [{ name: "manual-secondary" }],
+      },
+    ],
+    activeModel: { providerId: mainProviderId, name: "main-model" },
+    secondaryLanguageModel: { providerId: helperProviderId, name: "manual-secondary" },
+  };
+
+  assert.deepEqual(
+    resolveSessionTitleModelRef(manualConfig, {
+      resolveProfile: (ref) =>
+        ref.providerId === helperProviderId && ref.name === "manual-secondary" ? {} : undefined,
+    }),
+    { providerId: helperProviderId, name: "manual-secondary" },
+  );
+
+  // Missing model -> resolveProfile returns undefined -> falls back to activeModel
+  assert.deepEqual(
+    resolveSessionTitleModelRef(manualConfig, {
+      resolveProfile: () => undefined,
+    }),
+    { providerId: mainProviderId, name: "main-model" },
+  );
+
+  // Non-language capabilities -> rejected -> falls back to activeModel
+  assert.deepEqual(
+    resolveSessionTitleModelRef(manualConfig, {
+      resolveProfile: (ref) =>
+        ref.providerId === helperProviderId && ref.name === "manual-secondary"
+          ? { capabilities: ["imageGeneration"] }
+          : { capabilities: ["languageModel"] },
+    }),
+    { providerId: mainProviderId, name: "main-model" },
+  );
 });

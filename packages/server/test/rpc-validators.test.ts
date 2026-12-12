@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   parseActiveSkill,
   parseActiveSkills,
+  parseAddManualModelsRequest,
   parseApprovalDecision,
   parseArchiveAssistantAux,
   parseArchiveMessages,
@@ -302,11 +303,11 @@ describe("daemon RPC boundary validators", () => {
       providerId: "demo",
       config: { baseUrl: "http://127.0.0.1:8080" },
       credentials: { apiKey: "secret" },
-      models: [{ name: "demo-1", profile: { contextLength: 32000, applyPatch: true } }],
+      manualModels: [{ name: "demo-1", profile: { contextLength: 32000, applyPatch: true } }],
       setActiveModel: true,
     });
     expect(connect.extensionId).toBe("built-in/demo");
-    expect(connect.models?.[0]?.profile?.contextLength).toBe(32000);
+    expect(connect.manualModels?.[0]?.profile?.contextLength).toBe(32000);
 
     expectInvalidParams(
       () => parseConnectProviderInstanceRequest({ providerId: "demo" }),
@@ -326,7 +327,16 @@ describe("daemon RPC boundary validators", () => {
         parseConnectProviderInstanceRequest({
           extensionId: "built-in/demo",
           providerId: "demo",
-          models: [{ name: "m", profile: { unknownFlag: true } }],
+          manualModels: [{ name: "m", profile: { unknownFlag: true } }],
+        }),
+      /unknown key/,
+    );
+    expectInvalidParams(
+      () =>
+        parseConnectProviderInstanceRequest({
+          extensionId: "built-in/demo",
+          providerId: "demo",
+          manualModels: [{ name: "m", effort: "high" }],
         }),
       /unknown key/,
     );
@@ -377,6 +387,49 @@ describe("daemon RPC boundary validators", () => {
           extraCredentialSlots: [""],
         }),
       /extraCredentialSlots\[0\]/,
+    );
+
+    const addManual = parseAddManualModelsRequest({
+      instanceId: " demo ",
+      models: [{ name: "demo-mini", profile: { contextLength: 64_000 } }],
+      setActiveModel: true,
+    });
+    expect(addManual).toEqual({
+      instanceId: "demo",
+      models: [{ name: "demo-mini", profile: { contextLength: 64_000 } }],
+      setActiveModel: true,
+    });
+    expect(
+      parseAddManualModelsRequest({
+        instanceId: "demo",
+        models: [{ name: "demo-mini" }],
+        setActiveModel: { providerId: "demo", name: "demo-mini" },
+      }).setActiveModel,
+    ).toEqual({ providerId: "demo", name: "demo-mini" });
+    expectInvalidParams(
+      () => parseAddManualModelsRequest({ instanceId: "demo" }),
+      /invalid models: expected array/,
+    );
+    expectInvalidParams(
+      () => parseAddManualModelsRequest({ instanceId: "demo", models: "not-array" }),
+      /invalid models: expected array/,
+    );
+    expectInvalidParams(
+      () =>
+        parseAddManualModelsRequest({
+          instanceId: "demo",
+          models: [{ name: "m", effort: "high" }],
+        }),
+      /unknown key models\[0\]\.effort/,
+    );
+    expectInvalidParams(
+      () =>
+        parseAddManualModelsRequest({
+          instanceId: "demo",
+          models: [{ name: "m" }],
+          setActiveModel: null,
+        }),
+      /setActiveModel/,
     );
   });
 

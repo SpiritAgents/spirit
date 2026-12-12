@@ -1487,10 +1487,7 @@ export interface DesktopExtensionCssLayer {
  * A provider entry as exposed to the renderer: the config `providers[]` shape minus credential
  * channels (`apiKey` / `apiKeyKeyring` / `credentials` never cross the IPC boundary).
  */
-export type DesktopProviderConfigEntry = Omit<
-  ProviderEntry,
-  "apiKey" | "apiKeyEnv" | "apiKeyKeyring" | "credentials"
->;
+export type DesktopProviderConfigEntry = Omit<ProviderEntry, "credentials">;
 
 export interface DesktopConfigSnapshot {
   /** Provider entries with credential material stripped (never send secrets to the renderer). */
@@ -1502,6 +1499,8 @@ export interface DesktopConfigSnapshot {
   secondaryLanguageModel?: ModelRef;
   uiLocale?: string;
   activeApiKeyConfigured: boolean;
+  /** Monotonic revision bumped when provider config or catalog models change in the Daemon. */
+  providerRevision?: number;
   /** Window-level translucent material: Off / Sidebar / All; treated as Sidebar when the field is absent or unknown. */
   translucency?: TranslucencyPreference;
   /** Whether to send system notifications; treated as true when the field is absent. */

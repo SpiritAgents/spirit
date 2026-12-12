@@ -1,8 +1,7 @@
-import { readFile } from "node:fs/promises";
-
 import { buildSpiritCoreHostPrompt } from "@spiritagent/agent-core";
 import type {
   ProviderAuthorizationStepDto,
+  ProviderChangedNotification,
   ProviderInstanceSummaryDto,
 } from "@spiritagent/api/types";
 import {
@@ -12,21 +11,12 @@ import {
   CODE_COMPLETION_SCHEMA_NAME,
   validateCodeCompletionOutput,
 } from "@spiritagent/code-completion";
-import {
-  configFilePath,
-  isEmptyModelRef,
-  SPIRIT_CONFIG_SCHEMA_VERSION,
-  type ModelRef,
-} from "@spiritagent/config";
-import { writeJsonAtomic } from "@spiritagent/config/atomic-file";
-import {
-  applyProviderModelIntentPatch,
-  validateExtensionProviderConfigShell,
-  type ExtensionSpiritConfigFile,
-  type ProviderInstanceConfigEntry,
-  type ProviderModelIntentEntry,
+import { isEmptyModelRef, SPIRIT_CONFIG_SCHEMA_VERSION, type ModelRef } from "@spiritagent/config";
+import type {
+  ExtensionSpiritConfigFile,
+  ProviderInstanceConfigEntry,
+  ProviderModelPreferencesPatch,
 } from "@spiritagent/config/provider-config";
-import { withSpiritConfigWriteLock } from "@spiritagent/config/write-lock";
 import {
   isJsonObject,
   type AuthorizationStep,
@@ -34,10 +24,11 @@ import {
   type ProviderAssetRef,
 } from "@spiritagent/provider";
 import {
+  addManualModelsToInstance,
   connectProviderInstance,
   disconnectProviderInstance,
-  ProviderModelNotFoundError,
-  removeModelFromInstance,
+  removeManualModelFromInstance,
+  updateModelPreferencesOnInstance,
   updateProviderInstance,
 } from "@spiritagent/provider-host";
 import {
@@ -56,18 +47,19 @@ import {
   PROVIDER_DISCONNECT,
   PROVIDER_LIST_CATALOG,
   PROVIDER_LIST_INSTANCES,
+  PROVIDER_MANUAL_MODELS_ADD,
+  PROVIDER_MANUAL_MODELS_REMOVE,
   PROVIDER_MEDIA_GENERATE_IMAGE,
   PROVIDER_MEDIA_GENERATE_VIDEO,
-  PROVIDER_MODELS_ADD,
   PROVIDER_MODELS_DESCRIBE,
   PROVIDER_MODELS_LIST,
   PROVIDER_MODELS_REFRESH,
-  PROVIDER_MODELS_REMOVE,
-  PROVIDER_MODELS_UPDATE,
+  PROVIDER_MODELS_UPDATE_PREFERENCES,
   PROVIDER_UPDATE_INSTANCE,
   PROVIDER_WORKTREE_GENERATE_NAMES,
 } from "./protocol/methods.js";
 import {
+  parseAddManualModelsRequest,
   parseConnectProviderInstanceRequest,
   parseDisconnectProviderInstanceRequest,
   parseUpdateProviderInstanceRequest,
@@ -150,10 +142,10 @@ export const PROVIDER_METHODS = new Set<string>([
   PROVIDER_DISCONNECT,
   PROVIDER_MODELS_LIST,
   PROVIDER_MODELS_REFRESH,
-  PROVIDER_MODELS_ADD,
+  PROVIDER_MANUAL_MODELS_ADD,
+  PROVIDER_MANUAL_MODELS_REMOVE,
   PROVIDER_MODELS_DESCRIBE,
-  PROVIDER_MODELS_REMOVE,
-  PROVIDER_MODELS_UPDATE,
+  PROVIDER_MODELS_UPDATE_PREFERENCES,
   PROVIDER_AUTH_BEGIN,
   PROVIDER_AUTH_POLL,
   PROVIDER_AUTH_CANCEL,
@@ -182,8 +174,8 @@ function codeCompletionControllersFor(
 
 export interface ProviderRpcContext {
   providerRuntime: DaemonProviderRuntime;
-  /** Called whenever provider instances or credentials change so MCP gates and sessions refresh. */
-  onProvidersChanged: () => Promise<void>;
+  /** Called whenever provider instances or credentials change so MCP gates, sessions, and clients refresh. */
+  onProvidersChanged: (change?: ProviderChangedNotification) => Promise<void>;
 }
 
 function optionalString(params: Record<string, unknown>, key: string): string | undefined {
@@ -247,24 +239,6 @@ function extractRoleRefs(config: ExtensionSpiritConfigFile): {
     ...(config.imageGenerationModel ? { imageGenerationModel: config.imageGenerationModel } : {}),
     ...(config.videoGenerationModel ? { videoGenerationModel: config.videoGenerationModel } : {}),
   };
-}
-
-async function readExtensionConfigForWrite(
-  spiritDataDir: string,
-): Promise<ExtensionSpiritConfigFile> {
-  const filePath = configFilePath(spiritDataDir);
-  try {
-    const raw = JSON.parse(await readFile(filePath, "utf8")) as unknown;
-    return validateExtensionProviderConfigShell(raw);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-      return {
-        schemaVersion: SPIRIT_CONFIG_SCHEMA_VERSION,
-        providers: [],
-      };
-    }
-    throw error;
-  }
 }
 
 async function resolveDefaultDisplayName(
@@ -345,6 +319,7 @@ export async function handleProviderRpc(
           ? read.config
           : { schemaVersion: SPIRIT_CONFIG_SCHEMA_VERSION, providers: [] };
       const instances = await registry.inspectInstances(config, locale);
+      providerRuntime.scheduleBackgroundCatalogRefreshIfNeeded(config, instances);
       return {
         instances,
         ...extractRoleRefs(config),
@@ -354,7 +329,8 @@ export async function handleProviderRpc(
     case PROVIDER_CONNECT: {
       const request = parseConnectProviderInstanceRequest(params);
       const result = await connectProviderInstance(registry, request);
-      await onProvidersChanged();
+      providerRuntime.clearBackgroundRefreshCooldown(result.instance.id);
+      await onProvidersChanged({ reason: "config", instanceId: result.instance.id });
       return {
         instance: sanitizeInstanceSummary(result.instance),
         ...extractRoleRefs(result.config),
@@ -364,7 +340,8 @@ export async function handleProviderRpc(
     case PROVIDER_UPDATE_INSTANCE: {
       const request = parseUpdateProviderInstanceRequest(params);
       const result = await updateProviderInstance(registry, request);
-      await onProvidersChanged();
+      providerRuntime.clearBackgroundRefreshCooldown(result.instance.id);
+      await onProvidersChanged({ reason: "config", instanceId: result.instance.id });
       return {
         instance: sanitizeInstanceSummary(result.instance),
         clearedRoles: result.clearedRoles,
@@ -374,7 +351,8 @@ export async function handleProviderRpc(
     case PROVIDER_DISCONNECT: {
       const request = parseDisconnectProviderInstanceRequest(params);
       const result = await disconnectProviderInstance(registry, request);
-      await onProvidersChanged();
+      providerRuntime.clearBackgroundRefreshCooldown(request.instanceId);
+      await onProvidersChanged({ reason: "config", instanceId: request.instanceId });
       return {
         removed: sanitizeInstanceSummary(result.removed),
         clearedRoles: result.clearedRoles,
@@ -391,24 +369,13 @@ export async function handleProviderRpc(
       }
       const inspected = await registry.inspectInstances(config);
       const instance = inspected.find((candidate) => candidate.id === instanceId);
-      const ext = await registry.extensionManager.get(entry.extensionId);
-      const contribution = ext?.manifest.contributes?.providers?.find(
-        (candidate) => candidate.id === entry.provider,
-      );
-      const fingerprint = contribution
-        ? registry.computeInstanceCredentialFingerprint(entry, contribution)
-        : undefined;
-      const archiveRecord = await registry.archive.read(instanceId, fingerprint);
+      if (instance) {
+        providerRuntime.scheduleBackgroundCatalogRefreshIfNeeded(config, [instance]);
+      }
       return {
         instanceId,
         models: instance?.models ?? [],
-        catalogModels: archiveRecord?.models ?? [],
-        ...(archiveRecord !== undefined
-          ? {
-              fetchedAtUnixMs: archiveRecord.fetchedAtUnixMs,
-              stale: !registry.archive.isFresh(archiveRecord, registry.now()),
-            }
-          : {}),
+        ...(instance?.catalog !== undefined ? { catalog: instance.catalog } : {}),
       };
     }
 
@@ -416,84 +383,38 @@ export async function handleProviderRpc(
       const instanceId = requiredString(params, "instanceId");
       const force = params["force"] !== false;
       const config = await providerRuntime.readExtensionConfigOrEmpty();
-      const record = await registry.refreshCatalog(config, instanceId, {
+      const entry = config.providers.find((candidate) => candidate.id === instanceId);
+      if (!entry) {
+        throw new Error(`Provider instance "${instanceId}" does not exist.`);
+      }
+      await registry.refreshCatalog(config, instanceId, {
         force,
         throwOnError: true,
       });
+      const inspected = await registry.inspectInstances(config);
+      const instance = inspected.find((candidate) => candidate.id === instanceId);
       return {
         instanceId,
-        models: record?.models ?? [],
-        ...(record !== undefined ? { fetchedAtUnixMs: record.fetchedAtUnixMs } : {}),
+        models: instance?.models ?? [],
+        ...(instance?.catalog !== undefined ? { catalog: instance.catalog } : {}),
       };
     }
 
-    case PROVIDER_MODELS_ADD: {
-      const instanceId = requiredString(params, "instanceId");
-      const rawModels = Array.isArray(params["models"])
-        ? (params["models"] as ProviderModelIntentEntry[])
-        : [];
-      const setActiveModel = params["setActiveModel"] as ModelRef | boolean | undefined;
-
-      const filePath = configFilePath(providerRuntime.spiritDataDir);
-      const { instance, added } = await withSpiritConfigWriteLock(
-        providerRuntime.spiritDataDir,
-        async () => {
-          const current = await readExtensionConfigForWrite(providerRuntime.spiritDataDir);
-          const idx = current.providers.findIndex((candidate) => candidate.id === instanceId);
-          if (idx < 0) {
-            throw new Error(`Provider instance "${instanceId}" does not exist.`);
-          }
-          const prev = current.providers[idx]!;
-          const existingNames = new Set(prev.models.map((m) => m.name));
-          const addedNames: string[] = [];
-          const nextModels = [...prev.models];
-          for (const model of rawModels) {
-            const name = typeof model?.name === "string" ? model.name.trim() : "";
-            if (!name || existingNames.has(name)) {
-              continue;
-            }
-            existingNames.add(name);
-            nextModels.push({ ...structuredClone(model), name });
-            addedNames.push(name);
-          }
-
-          const nextEntry: ProviderInstanceConfigEntry = {
-            ...prev,
-            models: nextModels,
-          };
-          const nextProviders = [...current.providers];
-          nextProviders[idx] = nextEntry;
-          const nextConfig: ExtensionSpiritConfigFile = {
-            ...current,
-            providers: nextProviders,
-          };
-
-          if (setActiveModel === true) {
-            if (isEmptyModelRef(nextConfig.activeModel) && nextEntry.models[0]) {
-              nextConfig.activeModel = { providerId: instanceId, name: nextEntry.models[0].name };
-            }
-          } else if (setActiveModel && typeof setActiveModel === "object") {
-            nextConfig.activeModel = setActiveModel;
-          }
-
-          const validated = validateExtensionProviderConfigShell(nextConfig);
-          await writeJsonAtomic(filePath, validated);
-          return { instance: nextEntry, added: addedNames };
-        },
-      );
-
-      await onProvidersChanged?.();
+    case PROVIDER_MANUAL_MODELS_ADD: {
+      const request = parseAddManualModelsRequest(params);
+      const result = await addManualModelsToInstance(registry, request);
+      await onProvidersChanged({ reason: "config", instanceId: request.instanceId });
       return {
-        instance: sanitizeInstanceSummary(instance),
-        added,
+        instance: sanitizeInstanceSummary(result.instance),
+        added: result.added,
       };
     }
 
-    case PROVIDER_MODELS_REMOVE: {
+    case PROVIDER_MANUAL_MODELS_REMOVE: {
       const instanceId = requiredString(params, "instanceId");
       const modelName = requiredString(params, "modelName");
-      const result = await removeModelFromInstance(registry, { instanceId, modelName });
-      await onProvidersChanged?.();
+      const result = await removeManualModelFromInstance(registry, { instanceId, modelName });
+      await onProvidersChanged({ reason: "config", instanceId });
       return {
         instance: sanitizeInstanceSummary(result.instance),
         removed: result.removed,
@@ -501,54 +422,23 @@ export async function handleProviderRpc(
       };
     }
 
-    case PROVIDER_MODELS_UPDATE: {
+    case PROVIDER_MODELS_UPDATE_PREFERENCES: {
       const instanceId = requiredString(params, "instanceId");
       const modelName = requiredString(params, "modelName");
       const rawPatch = params["patch"];
       if (!isJsonObject(rawPatch)) {
         throw new Error("missing patch");
       }
-
-      const filePath = configFilePath(providerRuntime.spiritDataDir);
-      const { instance, model } = await withSpiritConfigWriteLock(
-        providerRuntime.spiritDataDir,
-        async () => {
-          const current = await readExtensionConfigForWrite(providerRuntime.spiritDataDir);
-          const idx = current.providers.findIndex((candidate) => candidate.id === instanceId);
-          if (idx < 0) {
-            throw new Error(`Provider instance "${instanceId}" does not exist.`);
-          }
-          const prev = current.providers[idx]!;
-          const modelIdx = prev.models.findIndex((candidate) => candidate.name === modelName);
-          if (modelIdx < 0) {
-            throw new ProviderModelNotFoundError(instanceId, modelName);
-          }
-          const updatedModel = applyProviderModelIntentPatch(
-            prev.models[modelIdx]!,
-            rawPatch,
-            "provider.models.update.patch",
-          );
-          const nextModels = [...prev.models];
-          nextModels[modelIdx] = updatedModel;
-          const nextEntry: ProviderInstanceConfigEntry = {
-            ...prev,
-            models: nextModels,
-          };
-          const nextProviders = [...current.providers];
-          nextProviders[idx] = nextEntry;
-          const validated = validateExtensionProviderConfigShell({
-            ...current,
-            providers: nextProviders,
-          });
-          await writeJsonAtomic(filePath, validated);
-          return { instance: nextEntry, model: updatedModel };
-        },
-      );
-
-      await onProvidersChanged?.();
+      const result = await updateModelPreferencesOnInstance(registry, {
+        instanceId,
+        modelName,
+        patch: rawPatch as ProviderModelPreferencesPatch,
+      });
+      await onProvidersChanged({ reason: "config", instanceId });
       return {
-        instance: sanitizeInstanceSummary(instance),
-        model,
+        instance: sanitizeInstanceSummary(result.instance),
+        modelName: result.modelName,
+        ...(result.preferences !== undefined ? { preferences: result.preferences } : {}),
       };
     }
 
@@ -579,7 +469,8 @@ export async function handleProviderRpc(
       });
       const snapshot = auth.poll(begun.sessionId);
       if (snapshot?.status === "completed") {
-        await onProvidersChanged();
+        providerRuntime.clearBackgroundRefreshCooldown(begun.instanceId);
+        await onProvidersChanged({ reason: "auth", instanceId: begun.instanceId });
       }
       return {
         sessionId: begun.sessionId,
@@ -605,7 +496,8 @@ export async function handleProviderRpc(
       }
       const updated = auth.poll(sessionId) ?? existing;
       if (updated.status === "completed" && existing.status !== "completed") {
-        await onProvidersChanged();
+        providerRuntime.clearBackgroundRefreshCooldown(updated.instanceId);
+        await onProvidersChanged({ reason: "auth", instanceId: updated.instanceId });
       }
       const effectiveStep = step ?? updated.lastStep;
       return {

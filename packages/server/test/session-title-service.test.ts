@@ -21,7 +21,7 @@ function makeConfig(overrides?: Partial<ExtensionSpiritConfigFile>): ExtensionSp
         provider: "test-provider",
         enabled: true,
         config: {},
-        models: [{ name: "model-alpha" }],
+        manualModels: [{ name: "model-alpha" }],
       },
     ],
     ...overrides,
@@ -33,7 +33,11 @@ function createMockRuntime(options: {
   capabilities?: readonly ("image" | "video")[];
   generatedValue?: unknown;
   generateError?: Error;
+  inspectInstances?: () => unknown[];
+  refreshCatalog?: SessionTitleProviderRuntime["registry"]["refreshCatalog"];
   onGenerate?: (req: {
+    instanceId: string;
+    modelName: string;
     messages: readonly { content: readonly ProviderUserContentPart[] }[];
   }) => void;
   delayMs?: number;
@@ -49,30 +53,35 @@ function createMockRuntime(options: {
   const runtime: SessionTitleProviderRuntime = {
     readExtensionConfigOrEmpty: async () => config,
     registry: {
-      inspectInstances: (async () => [
-        {
-          id: "local-instance",
-          extensionId: "test-ext",
-          provider: "test-provider",
-          enabled: true,
-          status: "ready",
-          credentialsConfigured: true,
-          contribution: { defaultDisplayName: "Local Provider" },
-          models: [
-            {
-              name: "model-alpha",
-              selection: { name: "model-alpha" },
-              profile: {
-                id: "model-alpha",
-                capabilities: [...(options.capabilities ?? [])],
+      inspectInstances: (async () =>
+        options.inspectInstances?.() ?? [
+          {
+            id: "local-instance",
+            extensionId: "test-ext",
+            provider: "test-provider",
+            enabled: true,
+            status: "ready",
+            credentialsConfigured: true,
+            contribution: { defaultDisplayName: "Local Provider" },
+            models: [
+              {
+                name: "model-alpha",
+                inCatalog: false,
+                isManual: true,
+                profile: {
+                  id: "model-alpha",
+                  capabilities: [...(options.capabilities ?? [])],
+                },
               },
-            },
-          ],
-        },
-      ]) as unknown as SessionTitleProviderRuntime["registry"]["inspectInstances"],
+            ],
+          },
+        ]) as unknown as SessionTitleProviderRuntime["registry"]["inspectInstances"],
+      ...(options.refreshCatalog ? { refreshCatalog: options.refreshCatalog } : {}),
       generateJsonSchema: (async (_cfg, req) => {
         options.onGenerate?.(
           req as unknown as {
+            instanceId: string;
+            modelName: string;
             messages: readonly { content: readonly ProviderUserContentPart[] }[];
           },
         );
@@ -227,5 +236,63 @@ describe("SessionTitleService", () => {
     service.cancel("s-cancel");
     await service.shutdown();
     assert.deepEqual(delivered, []);
+  });
+
+  it("hydrates a cold-cache secondaryLanguageModel catalog before resolving the title model", async () => {
+    let hydrated = false;
+    const refreshCalls: Array<{ instanceId: string; force?: boolean }> = [];
+    const usedTargets: Array<{ instanceId: string; modelName: string }> = [];
+    const base = makeConfig();
+    const { runtime } = createMockRuntime({
+      config: {
+        ...base,
+        secondaryLanguageModel: { providerId: "catalog-helper", name: "helper-mini" },
+        providers: [
+          ...base.providers,
+          {
+            id: "catalog-helper",
+            extensionId: "test-ext",
+            provider: "catalog-provider",
+            enabled: true,
+            config: {},
+          },
+        ],
+      },
+      generatedValue: { title: "Hydrated Secondary Title" },
+      inspectInstances: () => [
+        {
+          id: "local-instance",
+          enabled: true,
+          status: "ready",
+          credentialsConfigured: true,
+          models: [{ name: "model-alpha", profile: { capabilities: ["languageModel"] } }],
+        },
+        {
+          id: "catalog-helper",
+          enabled: true,
+          status: "ready",
+          credentialsConfigured: true,
+          catalog: { state: hydrated ? "ready" : "unloaded", refreshing: false, stale: false },
+          models: hydrated
+            ? [{ name: "helper-mini", profile: { capabilities: ["languageModel"] } }]
+            : [],
+        },
+      ],
+      refreshCatalog: (async (_cfg, instanceId, opts) => {
+        refreshCalls.push({
+          instanceId,
+          ...(opts?.force !== undefined ? { force: opts.force } : {}),
+        });
+        hydrated = true;
+      }) as NonNullable<SessionTitleProviderRuntime["registry"]["refreshCatalog"]>,
+      onGenerate: (req) =>
+        usedTargets.push({ instanceId: req.instanceId, modelName: req.modelName }),
+    });
+
+    const service = new SessionTitleService({ providerRuntime: runtime });
+    const result = await service.generateTitle({ userText: "Warm up secondary catalog" });
+    assert.deepEqual(refreshCalls, [{ instanceId: "catalog-helper", force: false }]);
+    assert.deepEqual(usedTargets, [{ instanceId: "catalog-helper", modelName: "helper-mini" }]);
+    assert.deepEqual(result, { title: "Hydrated Secondary Title", modelName: "helper-mini" });
   });
 });

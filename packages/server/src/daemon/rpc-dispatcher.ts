@@ -22,6 +22,7 @@ import {
   JSON_RPC_PARSE_ERROR,
   JsonRpcInvalidParamsError,
   PROTOCOL_VERSION,
+  PROVIDER_CHANGED,
   SERVER_HEALTH,
   SERVER_INITIALIZE,
   SERVER_SET_LLM_CLIENT_VERSION,
@@ -227,7 +228,10 @@ export function createRpcFrameHandler(deps: RpcDispatcherDeps) {
             await sessionManager.ensureExtensionsReady();
             const result = await handleProviderRpc(parsed.method, parsed.params, {
               providerRuntime,
-              onProvidersChanged: () => sessionManager.refreshExtensions(),
+              onProvidersChanged: async (change) => {
+                await sessionManager.refreshExtensions();
+                registry.broadcastAll(PROVIDER_CHANGED, change ?? { reason: "config" });
+              },
             });
             conn.send(JSON.stringify(successResponse(parsed.id, result ?? null)));
             return;

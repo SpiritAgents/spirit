@@ -63,12 +63,16 @@ test("loadConfig drops a non-object permission value", async () => {
   });
 });
 
-const fixtureProviderWithModels = (models: unknown[]) => ({
+const fixtureProviderWithPreferences = (
+  manualModels: unknown[],
+  modelPreferences?: Record<string, unknown>,
+) => ({
   id: "fixture",
   extensionId: "built-in/custom",
   provider: "custom",
   config: { protocol: "responses", baseUrl: "https://fixture.invalid/v1" },
-  models,
+  ...(manualModels.length > 0 ? { manualModels } : {}),
+  ...(modelPreferences !== undefined ? { modelPreferences } : {}),
 });
 
 test("loadConfig fails fast on undeclared or malformed model fields", async () => {
@@ -81,12 +85,9 @@ test("loadConfig fails fast on undeclared or malformed model fields", async () =
         {
           schemaVersion: SPIRIT_CONFIG_SCHEMA_VERSION,
           providers: [
-            fixtureProviderWithModels([
-              {
-                name: "fixture-model-b",
-                serviceTier: 7,
-              },
-            ]),
+            fixtureProviderWithPreferences([{ name: "fixture-model-b" }], {
+              "fixture-model-b": { serviceTier: 7 },
+            }),
           ],
           activeModel: { providerId: "fixture", name: "fixture-model-b" },
         },
@@ -113,13 +114,17 @@ test("saveConfig after loadConfig keeps serviceTier on disk", async () => {
         {
           schemaVersion: SPIRIT_CONFIG_SCHEMA_VERSION,
           providers: [
-            fixtureProviderWithModels([
+            fixtureProviderWithPreferences(
+              [
+                {
+                  name: "fixture-model-a",
+                  profile: { serviceTiers: [{ id: "default" }, { id: "flex" }] },
+                },
+              ],
               {
-                name: "fixture-model-a",
-                profile: { serviceTiers: [{ id: "default" }, { id: "flex" }] },
-                serviceTier: "flex",
+                "fixture-model-a": { serviceTier: "flex" },
               },
-            ]),
+            ),
           ],
           activeModel: { providerId: "fixture", name: "fixture-model-a" },
         },
@@ -131,8 +136,7 @@ test("saveConfig after loadConfig keeps serviceTier on disk", async () => {
     const config = await loadConfig();
     await saveConfig(config);
     const written = JSON.parse(await readFile(path.join(dir, "config.json"), "utf8"));
-    const [model] = written.providers[0].models;
-    assert.equal(model.serviceTier, "flex");
+    assert.equal(written.providers[0].modelPreferences["fixture-model-a"].serviceTier, "flex");
   } finally {
     setSpiritDataDirOverride(undefined);
     await rm(dir, { recursive: true, force: true });

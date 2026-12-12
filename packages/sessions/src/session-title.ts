@@ -1,7 +1,9 @@
 import { USE_SAME_LANGUAGE_AS_USER_MESSAGE_RULE, type JsonObject } from "@spiritagent/agent-core";
 import {
   emptyModelRef,
-  findModelByRef,
+  findManualModelByRef,
+  findProviderEntry,
+  getProviderModelPreferences,
   type ModelRef,
   type ProviderEntry,
   type SpiritConfigFile,
@@ -111,8 +113,16 @@ function modelCapabilitiesForEntry(
   if (external?.capabilities !== undefined) {
     return external.capabilities;
   }
-  const found = findModelByRef(providers, ref);
-  return found?.model.profile?.capabilities;
+  const provider = findProviderEntry(providers, ref.providerId);
+  if (!provider) {
+    return undefined;
+  }
+  const prefCaps = getProviderModelPreferences(provider, ref.name)?.profile?.capabilities;
+  if (prefCaps !== undefined) {
+    return prefCaps;
+  }
+  const manual = findManualModelByRef(providers, ref);
+  return manual?.model.profile?.capabilities;
 }
 
 export function normalizeSecondaryLanguageModel(
@@ -120,8 +130,10 @@ export function normalizeSecondaryLanguageModel(
   config: Pick<SessionTitleModelConfig, "providers">,
   resolveProfile?: (ref: ModelRef) => { capabilities?: readonly ModelCapability[] } | undefined,
 ): ModelRef | undefined {
-  const found = findModelByRef(config.providers, value);
-  if (!found || !value) {
+  if (!value || !findProviderEntry(config.providers, value.providerId)) {
+    return undefined;
+  }
+  if (resolveProfile && resolveProfile(value) === undefined) {
     return undefined;
   }
   const capabilities = modelCapabilitiesForEntry(config.providers, value, resolveProfile);
@@ -192,8 +204,10 @@ function modelRefSupportsMedia(
   needsVideo: boolean,
   resolveProfile?: (ref: ModelRef) => { capabilities?: readonly ModelCapability[] } | undefined,
 ): boolean {
-  const found = findModelByRef(providers, ref);
-  if (!found || !ref) {
+  if (!ref || !findProviderEntry(providers, ref.providerId)) {
+    return false;
+  }
+  if (resolveProfile && resolveProfile(ref) === undefined) {
     return false;
   }
   const capabilities = modelCapabilitiesForEntry(providers, ref, resolveProfile) ?? [];

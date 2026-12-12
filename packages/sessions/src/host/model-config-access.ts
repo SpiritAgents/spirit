@@ -1,8 +1,10 @@
 import {
   findProviderEntry,
-  type ModelEntry,
+  getProviderModelPreferences,
   type ModelRef,
   type ProviderEntry,
+  type ProviderManualModelEntry,
+  type ProviderModelPreferences,
 } from "@spiritagent/config";
 
 import type { ModelProfileSnapshot } from "@spiritagent/api/types";
@@ -10,13 +12,19 @@ import type { DesktopConfigFile } from "./storage.js";
 
 export type ResolvedModelProfile = ModelProfileSnapshot;
 
+/**
+ * Projects explicit `manualModels[]` persisted in `config.json` into lightweight snapshots.
+ * Catalog-discovered models live in the Daemon's `ProviderHostRegistry` and are not persisted in
+ * `config.json`.
+ */
 export function flattenProviders(
   config: Pick<DesktopConfigFile, "providers">,
 ): ResolvedModelProfile[] {
   const resolved: ResolvedModelProfile[] = [];
   for (const provider of config.providers) {
-    for (const model of provider.models) {
-      const profile = resolveModelProfileFromParts(provider, model);
+    for (const manual of provider.manualModels ?? []) {
+      const prefs = getProviderModelPreferences(provider, manual.name);
+      const profile = resolveModelProfileFromParts(provider, manual.name, manual, prefs);
       if (profile) {
         resolved.push(profile);
       }
@@ -26,28 +34,33 @@ export function flattenProviders(
 }
 
 /**
- * Snapshot projection of one config model entry from `config.json`.
- * Model objective capabilities come from `model.profile` when present (user overrides) or from the
- * Daemon's provider profile archive; `config.json` stores user intent only.
+ * Snapshot projection of one model reference from `config.json` combining any sparse
+ * `modelPreferences` and optional `manualModels` declaration. Objective catalog capabilities come
+ * from the Daemon's `ProviderHostRegistry`.
  */
 export function resolveModelProfileFromParts(
   provider: ProviderEntry,
-  model: ModelEntry,
+  modelName: string,
+  manual?: ProviderManualModelEntry,
+  preferences?: ProviderModelPreferences,
 ): ResolvedModelProfile | null {
-  if (!provider.id.trim() || !model.name.trim()) {
+  const trimmedName = modelName.trim();
+  if (!provider.id.trim() || !trimmedName) {
     return null;
   }
-  const ref: ModelRef = { providerId: provider.id, name: model.name };
-  const override = model.profile;
+  const ref: ModelRef = { providerId: provider.id, name: trimmedName };
+  const override = preferences?.profile ?? manual?.profile;
   const thinking = override?.thinking;
   return {
     ref,
     providerId: provider.id,
-    name: model.name,
-    ...(model.effort !== undefined ? { effort: model.effort } : {}),
-    ...(model.thinkingEnabled !== undefined ? { thinkingEnabled: model.thinkingEnabled } : {}),
-    ...(model.serviceTier !== undefined ? { serviceTier: model.serviceTier } : {}),
-    ...(model.mode !== undefined ? { reasoningMode: model.mode } : {}),
+    name: trimmedName,
+    ...(preferences?.effort !== undefined ? { effort: preferences.effort } : {}),
+    ...(preferences?.thinkingEnabled !== undefined
+      ? { thinkingEnabled: preferences.thinkingEnabled }
+      : {}),
+    ...(preferences?.serviceTier !== undefined ? { serviceTier: preferences.serviceTier } : {}),
+    ...(preferences?.mode !== undefined ? { reasoningMode: preferences.mode } : {}),
     ...(override?.capabilities !== undefined ? { capabilities: [...override.capabilities] } : {}),
     ...(override?.contextLength !== undefined ? { contextLength: override.contextLength } : {}),
     ...(override?.outputLimit !== undefined ? { outputLimit: override.outputLimit } : {}),
@@ -78,11 +91,10 @@ export function resolveModelProfile(
   if (!provider) {
     return null;
   }
-  const model = provider.models.find((entry) => entry.name === ref.name.trim());
-  if (!model) {
-    return null;
-  }
-  return resolveModelProfileFromParts(provider, model);
+  const name = ref.name.trim();
+  const manual = provider.manualModels?.find((entry) => entry.name === name);
+  const preferences = getProviderModelPreferences(provider, name);
+  return resolveModelProfileFromParts(provider, name, manual, preferences);
 }
 
 export function resolveActiveModelProfile(config: DesktopConfigFile): ResolvedModelProfile | null {
@@ -116,9 +128,9 @@ export function findModelRefByName(
     return undefined;
   }
   for (const provider of config.providers) {
-    const model = provider.models.find((entry) => entry.name === trimmed);
-    if (model) {
-      return { providerId: provider.id, name: model.name };
+    const manual = provider.manualModels?.find((entry) => entry.name === trimmed);
+    if (manual) {
+      return { providerId: provider.id, name: manual.name };
     }
   }
   return undefined;
@@ -131,14 +143,11 @@ export function resolvePaneModelRef(
   if (!ref?.name?.trim()) {
     return undefined;
   }
-  const profile = resolveModelProfile(config, ref);
-  if (profile) {
-    return profile.ref;
+  if (ref.providerId?.trim()) {
+    const provider = findProviderEntry(config.providers, ref.providerId);
+    return provider ? { providerId: provider.id, name: ref.name.trim() } : undefined;
   }
-  if (!ref.providerId?.trim()) {
-    return findModelRefByName(config, ref.name);
-  }
-  return undefined;
+  return findModelRefByName(config, ref.name);
 }
 
 export function normalizeSlotModelRef(

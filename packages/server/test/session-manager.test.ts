@@ -28,7 +28,7 @@ function freshDataDir(): string {
           provider: "custom",
           config: { protocol: "responses", baseUrl: "https://fixture.invalid/v1" },
           credentials: { apiKey: { value: "test-key" } },
-          models: [{ name: "gpt-4o-mini" }, { name: "gpt-4o-mini-pane" }],
+          manualModels: [{ name: "gpt-4o-mini" }, { name: "gpt-4o-mini-pane" }],
         },
       ],
       activeModel: { providerId: "openai", name: "gpt-4o-mini" },
@@ -69,14 +69,18 @@ function writeServiceTierConfig(dir: string, serviceTier: string): void {
           provider: "custom",
           config: { protocol: "responses", baseUrl: "https://fixture.invalid/v1" },
           credentials: { apiKey: { value: "test-key" } },
-          models: [
+          manualModels: [
             {
               name: "gpt-4o-mini",
               profile: { serviceTiers: [{ id: "default" }, { id: "flex" }] },
-              serviceTier,
             },
             { name: "gpt-4o-mini-pane" },
           ],
+          modelPreferences: {
+            "gpt-4o-mini": {
+              serviceTier,
+            },
+          },
         },
       ],
       activeModel: { providerId: "openai", name: "gpt-4o-mini" },
@@ -497,10 +501,9 @@ describe("SessionManager", () => {
               provider: "custom",
               config: { protocol: "responses", baseUrl: "https://fixture.invalid/v1" },
               credentials: { apiKey: { value: "test-key" } },
-              models: [
+              manualModels: [
                 {
                   name: "gpt-5.4",
-                  serviceTier: "priority",
                   profile: {
                     serviceTiers: [
                       { id: "default" },
@@ -510,6 +513,11 @@ describe("SessionManager", () => {
                   },
                 },
               ],
+              modelPreferences: {
+                "gpt-5.4": {
+                  serviceTier: "priority",
+                },
+              },
             },
           ],
           activeModel: { providerId: "openai", name: "gpt-5.4" },
@@ -622,7 +630,7 @@ describe("SessionManager", () => {
         assert.deepEqual(requestTiers, ["priority", "default", "priority"]);
 
         const persisted = JSON.parse(readFileSync(join(dataDir, "config.json"), "utf8"));
-        assert.equal(persisted.providers[0].models[0].serviceTier, "priority");
+        assert.equal(persisted.providers[0].modelPreferences["gpt-5.4"].serviceTier, "priority");
       } finally {
         setLlmFetchTransportOverrideForTests(undefined);
         await manager.shutdown();
@@ -644,7 +652,7 @@ describe("SessionManager", () => {
               provider: "custom",
               config: { protocol: "chat-completions", baseUrl: "https://a.invalid/v1" },
               credentials: { apiKey: { value: "key-a" } },
-              models: [
+              manualModels: [
                 {
                   name: "text-only-secondary",
                   profile: { capabilities: ["languageModel"] },

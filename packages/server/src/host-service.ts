@@ -1,8 +1,10 @@
+import type { ProviderChangedNotification } from "@spiritagent/api/types";
 import type { MarketplaceHostContext } from "@spiritagent/extensions";
 import { RemoteControlManager } from "@spiritagent/remote-control";
 
 import { ExtensionHostBridge } from "./extension-host-bridge.js";
 import { DaemonExtensionRuntime } from "./extension-runtime.js";
+import { PROVIDER_CHANGED } from "./protocol/methods.js";
 import { automationHandlers } from "./host-service/automations.js";
 import { configHandlers } from "./host-service/config.js";
 import { extensionHandlers } from "./host-service/extensions.js";
@@ -105,6 +107,11 @@ export class HostService {
     };
   }
 
+  private async notifyProvidersChanged(change?: ProviderChangedNotification): Promise<void> {
+    await this.sessions?.refreshExtensions?.();
+    this.remoteEvent?.(PROVIDER_CHANGED, change ?? { reason: "config" });
+  }
+
   async handle(
     method: string,
     rawParams: unknown,
@@ -123,6 +130,7 @@ export class HostService {
       getExtensionRuntime: () => this.getExtensionRuntime(),
       getExtensionHostBridge: () => this.getExtensionHostBridge(),
       marketplaceHostContext: (locale) => this.marketplaceHostContext(locale),
+      notifyProvidersChanged: (change) => this.notifyProvidersChanged(change),
     };
     return handler(params, ctx);
   }

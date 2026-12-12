@@ -2,22 +2,24 @@ import type { ModelRef } from "@spiritagent/config";
 import type {
   ProviderCredentialChannel,
   ProviderInstanceConfigEntry,
-  ProviderModelIntentEntry,
-  ProviderModelIntentPatch,
+  ProviderManualModelEntry,
+  ProviderModelPreferences,
+  ProviderModelPreferencesPatch,
 } from "@spiritagent/config/provider-config";
-
-export type { ProviderModelIntentPatch };
 import type {
   ConnectFormDefinition,
   JsonObject,
   KnobValidationField,
   ModelProfile,
+  ModelProfileOverride,
   ModelProfileSource,
   ProviderConfigSchema,
   ProviderCredentialSlotDeclaration,
   ProviderManifestCapability,
   ResolvedModelProfile,
 } from "@spiritagent/provider";
+
+export type { ProviderManualModelEntry, ProviderModelPreferences, ProviderModelPreferencesPatch };
 
 export type ProviderUnavailableReasonDto =
   | "extension-missing"
@@ -45,12 +47,21 @@ export interface ProviderContributionSummaryDto {
   catalogTtlMs: number;
 }
 
+export interface ProviderCatalogStatusDto {
+  state: "unloaded" | "loading" | "ready" | "empty";
+  refreshing: boolean;
+  fetchedAtUnixMs?: number;
+  stale?: boolean;
+}
+
 export interface ProviderInspectedModelDto {
   name: string;
-  selection: ProviderModelIntentEntry;
+  inCatalog: boolean;
+  isManual: boolean;
+  preferences?: ProviderModelPreferences;
+  manualProfile?: ModelProfileOverride;
   profile: ResolvedModelProfile | undefined;
   profileSource: ModelProfileSource;
-  delisted: boolean;
   knobsError?: string;
   knobsErrorField?: KnobValidationField;
 }
@@ -68,12 +79,18 @@ export interface ProviderInspectedInstanceDto {
   credentialsConfigured: boolean;
   configErrors: string[];
   models: ProviderInspectedModelDto[];
+  catalog?: ProviderCatalogStatusDto;
 }
 
 /** Sanitized provider instance entry returned across RPC/HTTP boundaries (no plaintext secrets). */
 export type ProviderInstanceSummaryDto = Omit<ProviderInstanceConfigEntry, "credentials"> & {
   credentialSlots?: string[];
 };
+
+export interface ProviderChangedNotification {
+  reason: "config" | "catalog" | "auth";
+  instanceId?: string;
+}
 
 export interface ProviderListCatalogRequest {
   locale?: string;
@@ -105,7 +122,7 @@ export interface ProviderConnectRequest {
   config?: JsonObject;
   credentials?: Record<string, string>;
   credentialChannels?: Record<string, ProviderCredentialChannel>;
-  models?: ProviderModelIntentEntry[];
+  manualModels?: ProviderManualModelEntry[];
   setActiveModel?: ModelRef | boolean;
   skipTestConnection?: boolean;
   primeCatalog?: boolean;
@@ -137,9 +154,7 @@ export interface ProviderModelsListRequest {
 export interface ProviderModelsListResponse {
   instanceId: string;
   models: ProviderInspectedModelDto[];
-  catalogModels: ModelProfile[];
-  fetchedAtUnixMs?: number;
-  stale?: boolean;
+  catalog?: ProviderCatalogStatusDto;
 }
 
 export interface ProviderModelsRefreshRequest {
@@ -149,30 +164,42 @@ export interface ProviderModelsRefreshRequest {
 
 export interface ProviderModelsRefreshResponse {
   instanceId: string;
-  models: ModelProfile[];
-  fetchedAtUnixMs?: number;
+  models: ProviderInspectedModelDto[];
+  catalog?: ProviderCatalogStatusDto;
 }
 
-export interface ProviderModelsAddRequest {
+export interface ProviderManualModelsAddRequest {
   instanceId: string;
-  models: ProviderModelIntentEntry[];
+  models: ProviderManualModelEntry[];
   setActiveModel?: ModelRef | boolean;
 }
 
-export interface ProviderModelsAddResponse {
+export interface ProviderManualModelsAddResponse {
   instance: ProviderInstanceSummaryDto;
   added: string[];
 }
 
-export interface ProviderModelsUpdateRequest {
+export interface ProviderManualModelsRemoveRequest {
   instanceId: string;
   modelName: string;
-  patch: ProviderModelIntentPatch;
 }
 
-export interface ProviderModelsUpdateResponse {
+export interface ProviderManualModelsRemoveResponse {
   instance: ProviderInstanceSummaryDto;
-  model: ProviderModelIntentEntry;
+  removed: boolean;
+  clearedRoles: string[];
+}
+
+export interface ProviderModelsUpdatePreferencesRequest {
+  instanceId: string;
+  modelName: string;
+  patch: ProviderModelPreferencesPatch;
+}
+
+export interface ProviderModelsUpdatePreferencesResponse {
+  instance: ProviderInstanceSummaryDto;
+  modelName: string;
+  preferences?: ProviderModelPreferences;
 }
 
 export interface ProviderModelsDescribeRequest {
