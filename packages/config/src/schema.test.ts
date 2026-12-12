@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "vitest";
+import { test, vi } from "vitest";
 
 import { configFilePath } from "./data-paths.js";
 import {
@@ -96,4 +96,18 @@ test("loadSpiritConfig throws SpiritConfigSchemaError on invalid schema instead 
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("provider-config and schema modules load cleanly in either order with shared error identity", async () => {
+  vi.resetModules();
+  const providerConfig = await import("./provider-config.js");
+  const schema = await import("./schema.js");
+  const index = await import("./index.js");
+
+  assert.equal(schema.SPIRIT_CONFIG_SCHEMA_VERSION, index.SPIRIT_CONFIG_SCHEMA_VERSION);
+  assert.equal(schema.SpiritConfigSchemaError, index.SpiritConfigSchemaError);
+  assert.throws(
+    () => providerConfig.validateExtensionProviderConfigShell({ schemaVersion: 999 }),
+    schema.SpiritConfigSchemaError,
+  );
 });
