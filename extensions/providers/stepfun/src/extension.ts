@@ -11,6 +11,7 @@ import {
 import {
   asRecord,
   fetchProviderJson,
+  readCatalogArrayField,
   readNonEmptyString,
   requireCredential,
 } from "@spiritagent/provider/helpers";
@@ -34,10 +35,7 @@ const STEPFUN_IMAGE_GENERATION_MODEL_IDS = new Set([
 const STEPFUN_VISION_MODEL_IDS = new Set(["step-3.7-flash", "step-1o-turbo-vision"]);
 
 export function parseStepFunCatalogPayload(payload: unknown): ModelProfile[] {
-  const raw = asRecord(payload)?.data;
-  if (!Array.isArray(raw)) {
-    return [];
-  }
+  const raw = readCatalogArrayField(payload, "data", "StepFun catalog response");
 
   const seen = new Set<string>();
   const profiles: ModelProfile[] = [];

@@ -8,6 +8,7 @@ import {
 import {
   asRecord,
   fetchProviderJson,
+  readCatalogArrayField,
   readNonEmptyString,
   readPositiveInteger,
 } from "@spiritagent/provider/helpers";
@@ -42,11 +43,12 @@ function vertexModelIdFromPublisherName(name: string): string | undefined {
 
 /** Parses a Vertex `publisherModels` list response and enriches entries with model knowledge. */
 export function parseVertexCatalogPayload(body: unknown): ModelProfile[] {
-  const root = asRecord(body);
-  const publisherModels = root?.publisherModels;
-  if (!Array.isArray(publisherModels)) {
-    return [];
-  }
+  const publisherModels = readCatalogArrayField(
+    body,
+    "publisherModels",
+    "Google Vertex AI catalog response",
+    { allowOmittedWhenKeysIn: ["nextPageToken"] },
+  );
 
   const seen = new Set<string>();
   const profiles: ModelProfile[] = [];
@@ -164,6 +166,7 @@ export async function listVertexPublisherModels(
       });
 
   const allProfiles: ModelProfile[] = [];
+  const seenTokens = new Set<string>();
   let pageToken: string | undefined;
 
   do {
@@ -179,7 +182,18 @@ export async function listVertexPublisherModels(
     });
     allProfiles.push(...parseVertexCatalogPayload(json));
 
-    pageToken = readNonEmptyString(asRecord(json)?.nextPageToken);
+    const nextToken = readNonEmptyString(asRecord(json)?.nextPageToken);
+    if (nextToken) {
+      if (seenTokens.has(nextToken)) {
+        throw new ProviderContractError({
+          kind: "server",
+          retryable: false,
+          message: "Google Vertex AI model listing pagination token is repeated.",
+        });
+      }
+      seenTokens.add(nextToken);
+    }
+    pageToken = nextToken;
   } while (pageToken);
 
   const seen = new Set<string>();

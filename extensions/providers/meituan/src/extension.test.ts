@@ -3,8 +3,13 @@ import { createServer, type RequestListener } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, it } from "vitest";
 
-import type { ProviderInstanceContext, ProviderStreamEvent } from "@spiritagent/provider";
+import {
+  ProviderContractError,
+  type ProviderInstanceContext,
+  type ProviderStreamEvent,
+} from "@spiritagent/provider";
 
+import { listMeituanCatalog, parseMeituanModelIdsPayload } from "./catalog.js";
 import { activate, MEITUAN_PROVIDER_ID } from "./extension.js";
 
 function createTestContext(
@@ -191,5 +196,38 @@ describe("meituan provider extension", () => {
       .map((e) => e.delta)
       .join("");
     assert.equal(text, "LongCat reply.");
+  });
+
+  it("validates catalog payloads and rethrows abort during per-model detail fetch", async () => {
+    assert.deepEqual(parseMeituanModelIdsPayload({ data: [] }), []);
+    for (const malformed of [null, "bad", 42, [], {}, { error: "bad" }, { data: "invalid" }]) {
+      assert.throws(
+        () => parseMeituanModelIdsPayload(malformed),
+        (err: unknown) =>
+          err instanceof ProviderContractError && err.kind === "server" && err.retryable === true,
+      );
+    }
+
+    const controller = new AbortController();
+    await assert.rejects(
+      () =>
+        listMeituanCatalog({
+          listingBaseUrl: "http://127.0.0.1:1/openai/v1",
+          apiKey: "longcat-key",
+          signal: controller.signal,
+          fetch: async (input) => {
+            const url = String(input);
+            if (url.endsWith("/models")) {
+              return new Response(JSON.stringify({ data: [{ id: "LongCat-Flash-Chat" }] }), {
+                status: 200,
+              });
+            }
+            controller.abort();
+            throw new DOMException("Aborted", "AbortError");
+          },
+        }),
+      (err: unknown) =>
+        err instanceof ProviderContractError && err.kind === "aborted" && err.retryable === false,
+    );
   });
 });

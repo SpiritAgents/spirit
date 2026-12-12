@@ -13,6 +13,7 @@ import {
 import {
   asRecord,
   fetchProviderJson,
+  readCatalogArrayField,
   readNonEmptyString,
   readPositiveInteger,
   readStringArray,
@@ -28,10 +29,7 @@ import { createKimiCodeSearchMcpServer, KIMI_CODE_SEARCH_MCP_SERVER_NAME } from 
 export const KIMI_CODE_PROVIDER_ID = "kimi-code";
 
 export function parseKimiCodeCatalogPayload(payload: unknown): ModelProfile[] {
-  const raw = asRecord(payload)?.data;
-  if (!Array.isArray(raw)) {
-    return [];
-  }
+  const raw = readCatalogArrayField(payload, "data", "Kimi Code catalog response");
 
   const seen = new Set<string>();
   const profiles: ModelProfile[] = [];

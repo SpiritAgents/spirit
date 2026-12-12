@@ -7,11 +7,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, it } from "vitest";
 
-import type {
-  AuthorizationStep,
-  ProviderAuthorizationContext,
-  ProviderInstanceContext,
-  ProviderStreamEvent,
+import {
+  ProviderContractError,
+  type AuthorizationStep,
+  type ProviderAuthorizationContext,
+  type ProviderInstanceContext,
+  type ProviderStreamEvent,
 } from "@spiritagent/provider";
 
 import { activate, CHATGPT_PROVIDER_ID, parseChatGptCatalogPayload } from "./extension.js";
@@ -1748,5 +1749,26 @@ describe("chatgpt provider extension", () => {
     );
     const assistantItem = inputItems.find((item) => item.role === "assistant");
     assert.ok(assistantItem);
+  });
+
+  it("returns [] for valid empty catalog payloads and throws ProviderContractError on malformed payloads", () => {
+    assert.deepEqual(parseChatGptCatalogPayload({ models: [] }), []);
+    assert.deepEqual(parseChatGptCatalogPayload({ data: [] }), []);
+    for (const malformed of [
+      null,
+      "bad",
+      42,
+      [],
+      {},
+      { error: "bad" },
+      { models: "invalid" },
+      { data: "invalid" },
+    ]) {
+      assert.throws(
+        () => parseChatGptCatalogPayload(malformed),
+        (err: unknown) =>
+          err instanceof ProviderContractError && err.kind === "server" && err.retryable === true,
+      );
+    }
   });
 });

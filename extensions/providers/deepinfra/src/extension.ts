@@ -12,6 +12,7 @@ import {
   asRecord,
   fetchProviderJson,
   readBaseUrl,
+  readCatalogArrayOrField,
   readFiniteNumber,
   readNonEmptyString,
   readPositiveInteger,
@@ -113,11 +114,7 @@ function readDeepInfraPricing(
 }
 
 export function parseDeepInfraCatalogPayload(payload: unknown): ModelProfile[] {
-  const raw = Array.isArray(payload)
-    ? payload
-    : asRecord(payload) && Array.isArray((payload as { data?: unknown }).data)
-      ? (payload as { data: unknown[] }).data
-      : [];
+  const raw = readCatalogArrayOrField(payload, "data", "DeepInfra catalog response");
 
   const seen = new Set<string>();
   const profiles: ModelProfile[] = [];

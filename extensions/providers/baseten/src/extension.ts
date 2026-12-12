@@ -13,6 +13,7 @@ import {
   asRecord,
   fetchProviderJson,
   readBaseUrl,
+  readCatalogArrayOrField,
   readNonEmptyString,
   readPositiveInteger,
   readStringArray,
@@ -122,11 +123,7 @@ function basetenSupportedReasoningEfforts(
 }
 
 export function parseBasetenCatalogPayload(payload: unknown): ModelProfile[] {
-  const raw = Array.isArray(payload)
-    ? payload
-    : Array.isArray(asRecord(payload)?.data)
-      ? (asRecord(payload)?.data as unknown[])
-      : [];
+  const raw = readCatalogArrayOrField(payload, "data", "Baseten catalog response");
 
   const byId = new Map<string, ModelProfile>();
   for (const item of raw) {

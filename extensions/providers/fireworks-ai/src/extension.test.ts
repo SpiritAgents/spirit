@@ -3,9 +3,13 @@ import { createServer, type RequestListener } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, it } from "vitest";
 
-import type { ProviderInstance, ProviderInstanceContext } from "@spiritagent/provider";
+import {
+  ProviderContractError,
+  type ProviderInstance,
+  type ProviderInstanceContext,
+} from "@spiritagent/provider";
 
-import { activate, FIREWORKS_PROVIDER_ID } from "./extension.js";
+import { activate, FIREWORKS_PROVIDER_ID, parseFireworksCatalogPayload } from "./extension.js";
 
 function createTestContext(
   config: ProviderInstanceContext["config"],
@@ -288,6 +292,42 @@ describe("fireworks-ai provider extension", () => {
     assert.deepEqual(
       capturedBodies.map((b) => b.reasoning_effort),
       ["minimal", "xhigh", "max"],
+    );
+  });
+
+  it("validates catalog payloads and rejects repeated pagination tokens", async () => {
+    assert.deepEqual(parseFireworksCatalogPayload({ models: [] }), []);
+    assert.deepEqual(parseFireworksCatalogPayload({}), []);
+    assert.deepEqual(parseFireworksCatalogPayload({ nextPageToken: "", totalSize: 0 }), []);
+    for (const malformed of [null, "bad", 42, [], { error: "bad" }, { models: "invalid" }]) {
+      assert.throws(
+        () => parseFireworksCatalogPayload(malformed),
+        (err: unknown) =>
+          err instanceof ProviderContractError && err.kind === "server" && err.retryable === true,
+      );
+    }
+
+    const { origin } = await startServer((_req, res) => {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(
+        JSON.stringify({
+          models: [
+            {
+              name: "accounts/fireworks/models/example-chat",
+              conversationConfig: { style: "jinja" },
+            },
+          ],
+          nextPageToken: "loop-tok",
+        }),
+      );
+    });
+
+    const instance = await activate().providers[FIREWORKS_PROVIDER_ID].createInstance(
+      createTestContext({ protocol: "chat-completions", baseUrl: `${origin}/inference/v1` }),
+    );
+    await assert.rejects(
+      () => instance.catalog!.list(new AbortController().signal),
+      (err: unknown) => err instanceof ProviderContractError && err.kind === "server",
     );
   });
 });

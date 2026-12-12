@@ -3,9 +3,18 @@ import { createServer, type RequestListener } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, it } from "vitest";
 
-import type { ProviderInstanceContext, ProviderStreamEvent } from "@spiritagent/provider";
+import {
+  ProviderContractError,
+  type ProviderInstanceContext,
+  type ProviderStreamEvent,
+} from "@spiritagent/provider";
 
-import { activate, CEREBRAS_PROVIDER_ID } from "./extension.js";
+import {
+  activate,
+  CEREBRAS_PROVIDER_ID,
+  parseCerebrasCatalogPayload,
+  parseCerebrasPublicCatalogPayload,
+} from "./extension.js";
 
 function createTestContext(
   config: ProviderInstanceContext["config"],
@@ -238,5 +247,39 @@ describe("cerebras provider extension", () => {
 
     assert.equal("reasoning_effort" in (requestBodies[0] ?? {}), false);
     assert.equal(requestBodies[1]?.reasoning_effort, "none");
+  });
+
+  it("validates catalog payloads and rethrows abort during additive public enrichment", async () => {
+    assert.deepEqual(parseCerebrasCatalogPayload({ data: [] }), []);
+    assert.equal(parseCerebrasPublicCatalogPayload({ data: [] }).size, 0);
+    for (const malformed of [null, "bad", 42, [], {}, { error: "bad" }, { data: "invalid" }]) {
+      assert.throws(
+        () => parseCerebrasCatalogPayload(malformed),
+        (err: unknown) =>
+          err instanceof ProviderContractError && err.kind === "server" && err.retryable === true,
+      );
+      assert.throws(
+        () => parseCerebrasPublicCatalogPayload(malformed),
+        (err: unknown) =>
+          err instanceof ProviderContractError && err.kind === "server" && err.retryable === true,
+      );
+    }
+
+    const controller = new AbortController();
+    const ctx = createTestContext({ baseUrl: "http://127.0.0.1:1/v1" });
+    ctx.fetch = async (input) => {
+      const url = String(input);
+      if (url.endsWith("/v1/models") && !url.includes("/public/")) {
+        return new Response(JSON.stringify({ data: [{ id: "gpt-oss-120b" }] }), { status: 200 });
+      }
+      controller.abort();
+      throw new DOMException("Aborted", "AbortError");
+    };
+    const instance = await activate().providers[CEREBRAS_PROVIDER_ID].createInstance(ctx);
+    await assert.rejects(
+      () => instance.catalog!.list(controller.signal),
+      (err: unknown) =>
+        err instanceof ProviderContractError && err.kind === "aborted" && err.retryable === false,
+    );
   });
 });

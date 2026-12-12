@@ -83,6 +83,13 @@ describe("@spiritagent/provider/presets/ark", () => {
     expect(profiles[2]?.capabilities).toEqual(["videoGeneration"]);
   });
 
+  it("returns [] for valid empty Ark catalog payloads and throws ProviderContractError on malformed payloads", () => {
+    expect(parseArkCatalogPayload({ data: [] })).toEqual([]);
+    for (const malformed of [null, "bad", 42, [], {}, { error: "bad" }, { data: "invalid" }]) {
+      expect(() => parseArkCatalogPayload(malformed)).toThrow(ProviderContractError);
+    }
+  });
+
   it("creates, polls, downloads, and saves Ark videos through ctx.assets.save", async () => {
     const { assets, store } = createTestAssets();
     let pollCount = 0;

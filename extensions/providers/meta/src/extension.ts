@@ -13,6 +13,7 @@ import {
   asRecord,
   fetchProviderJson,
   readBoolean,
+  readCatalogArrayField,
   readNonEmptyString,
   requireCredential,
 } from "@spiritagent/provider/helpers";
@@ -74,10 +75,7 @@ function describeMetaMuseLanguageModel(id: string): ModelProfile | undefined {
  * segmentation models stay out of Spirit's model selectors.
  */
 export function parseMetaCatalogPayload(payload: unknown): ModelProfile[] {
-  const raw = asRecord(payload)?.data;
-  if (!Array.isArray(raw)) {
-    return [];
-  }
+  const raw = readCatalogArrayField(payload, "data", "Meta AI catalog response");
 
   const seen = new Set<string>();
   const profiles: ModelProfile[] = [];

@@ -12,6 +12,7 @@ import {
   asRecord,
   fetchProviderJson,
   readBaseUrl,
+  readCatalogArrayOrField,
   readNonEmptyString,
   readPositiveInteger,
   requireCredential,
@@ -77,11 +78,7 @@ function readTogetherPricing(record: Record<string, unknown>): Record<string, un
 }
 
 export function parseTogetherCatalogPayload(payload: unknown): ModelProfile[] {
-  const raw = Array.isArray(payload)
-    ? payload
-    : Array.isArray(asRecord(payload)?.data)
-      ? (asRecord(payload)?.data as unknown[])
-      : [];
+  const raw = readCatalogArrayOrField(payload, "data", "Together AI catalog response");
 
   const seen = new Set<string>();
   const profiles: ModelProfile[] = [];

@@ -3,12 +3,18 @@ import { createServer, type RequestListener } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, it } from "vitest";
 
-import type {
-  ProviderAssetRef,
-  ProviderInstanceContext,
-  ProviderStreamEvent,
+import {
+  ProviderContractError,
+  type ProviderAssetRef,
+  type ProviderInstanceContext,
+  type ProviderStreamEvent,
 } from "@spiritagent/provider";
 
+import {
+  listHuggingFaceCatalog,
+  parseHuggingFaceHubMediaCatalogPayload,
+  parseHuggingFaceRouterCatalogPayload,
+} from "./catalog.js";
 import { activate, HUGGING_FACE_PROVIDER_ID } from "./extension.js";
 import { resolveHuggingFaceInferenceProvider } from "./inference-provider.js";
 
@@ -282,5 +288,132 @@ describe("hugging-face provider extension", () => {
 
     assert.equal(resolveHuggingFaceInferenceProvider({ modelId: "org/model:groq" }), "groq");
     assert.equal(resolveHuggingFaceInferenceProvider({ modelId: "org/model:fastest" }), undefined);
+  });
+
+  it("validates Router and Hub media catalog payloads, keeps Hub errors best-effort, and rethrows aborts", async () => {
+    assert.deepEqual(parseHuggingFaceRouterCatalogPayload({ data: [] }), []);
+    for (const malformed of [null, "bad", 42, [], {}, { error: "bad" }, { data: "invalid" }]) {
+      assert.throws(
+        () => parseHuggingFaceRouterCatalogPayload(malformed),
+        (err: unknown) =>
+          err instanceof ProviderContractError && err.kind === "server" && err.retryable === true,
+      );
+    }
+
+    assert.deepEqual(parseHuggingFaceHubMediaCatalogPayload([]), []);
+    for (const malformed of [null, "bad", 42, {}, { error: "bad" }, { data: [] }]) {
+      assert.throws(
+        () => parseHuggingFaceHubMediaCatalogPayload(malformed),
+        (err: unknown) =>
+          err instanceof ProviderContractError && err.kind === "server" && err.retryable === true,
+      );
+    }
+
+    // Best-effort Hub media failure (malformed or HTTP error) still returns Router models
+    const bestEffort = await listHuggingFaceCatalog({
+      baseUrl: "http://127.0.0.1:1/v1",
+      hubBaseUrl: "http://127.0.0.1:1",
+      apiKey: "hf_key",
+      signal: new AbortController().signal,
+      fetch: async (input) => {
+        const url = String(input);
+        if (url.endsWith("/v1/models")) {
+          return new Response(JSON.stringify({ data: [{ id: "org/chat-model" }] }), {
+            status: 200,
+          });
+        }
+        return new Response(JSON.stringify({ error: "bad" }), { status: 200 });
+      },
+    });
+    assert.deepEqual(
+      bestEffort.map((m) => m.name),
+      ["org/chat-model"],
+    );
+
+    // Aborted Hub media fetch must rethrow
+    const controller = new AbortController();
+    await assert.rejects(
+      () =>
+        listHuggingFaceCatalog({
+          baseUrl: "http://127.0.0.1:1/v1",
+          hubBaseUrl: "http://127.0.0.1:1",
+          apiKey: "hf_key",
+          signal: controller.signal,
+          fetch: async (input) => {
+            const url = String(input);
+            if (url.endsWith("/v1/models")) {
+              return new Response(JSON.stringify({ data: [{ id: "org/chat-model" }] }), {
+                status: 200,
+              });
+            }
+            controller.abort();
+            throw new DOMException("Aborted", "AbortError");
+          },
+        }),
+      (err: unknown) =>
+        err instanceof ProviderContractError && err.kind === "aborted" && err.retryable === false,
+    );
+  });
+
+  it("breaks cyclic Hub media pagination Link headers and degrades cleanly to Router models", async () => {
+    const requestedUrls: string[] = [];
+    const hubBaseUrl = "http://127.0.0.1:1";
+    const t2iPage1 = `${hubBaseUrl}/api/models?inference_provider=all&pipeline_tag=text-to-image`;
+    const t2vPage1 = `${hubBaseUrl}/api/models?inference_provider=all&pipeline_tag=text-to-video`;
+    const t2vPage2 = `${hubBaseUrl}/api/models?inference_provider=all&pipeline_tag=text-to-video&cursor=p2`;
+
+    const models = await listHuggingFaceCatalog({
+      baseUrl: `${hubBaseUrl}/v1`,
+      hubBaseUrl,
+      apiKey: "hf_key",
+      signal: new AbortController().signal,
+      fetch: async (input) => {
+        const url = String(input);
+        requestedUrls.push(url);
+        if (url === `${hubBaseUrl}/v1/models`) {
+          return new Response(JSON.stringify({ data: [{ id: "org/chat-model" }] }), {
+            status: 200,
+          });
+        }
+        // Self-referencing Link header
+        if (url === t2iPage1) {
+          return new Response(
+            JSON.stringify([{ id: "org/loop-img", pipeline_tag: "text-to-image" }]),
+            {
+              status: 200,
+              headers: { link: `<${t2iPage1}>; rel="next"` },
+            },
+          );
+        }
+        // 2-step cyclic Link header: page1 -> page2 -> page1
+        if (url === t2vPage1) {
+          return new Response(
+            JSON.stringify([{ id: "org/loop-vid-1", pipeline_tag: "text-to-video" }]),
+            {
+              status: 200,
+              headers: { link: `<${t2vPage2}>; rel="next"` },
+            },
+          );
+        }
+        if (url === t2vPage2) {
+          return new Response(
+            JSON.stringify([{ id: "org/loop-vid-2", pipeline_tag: "text-to-video" }]),
+            {
+              status: 200,
+              headers: { link: `<${t2vPage1}>; rel="next"` },
+            },
+          );
+        }
+        return new Response(JSON.stringify([]), { status: 200 });
+      },
+    });
+
+    assert.deepEqual(
+      models.map((m) => m.name),
+      ["org/chat-model"],
+    );
+    assert.equal(requestedUrls.filter((u) => u === t2iPage1).length, 1);
+    assert.equal(requestedUrls.filter((u) => u === t2vPage1).length, 1);
+    assert.equal(requestedUrls.filter((u) => u === t2vPage2).length, 1);
   });
 });

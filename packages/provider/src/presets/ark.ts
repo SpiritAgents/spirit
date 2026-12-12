@@ -5,6 +5,7 @@ import {
   fetchProviderJson,
   type PollBackoffOptions,
   pollWithBackoff,
+  readCatalogArrayField,
   readNonEmptyString,
   readPositiveInteger,
   readStringArray,
@@ -25,10 +26,7 @@ function readArkInputModalities(record: Record<string, unknown>): string[] {
  * and enriches entries with bundled model knowledge.
  */
 export function parseArkCatalogPayload(payload: unknown): ModelProfile[] {
-  const data = asRecord(payload)?.data;
-  if (!Array.isArray(data)) {
-    return [];
-  }
+  const data = readCatalogArrayField(payload, "data", "Ark catalog response");
 
   const seen = new Set<string>();
   const profiles: ModelProfile[] = [];

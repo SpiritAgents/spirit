@@ -2,6 +2,7 @@ import { createFireworks } from "@ai-sdk/fireworks";
 
 import {
   isJsonObject,
+  ProviderContractError,
   type JsonValue,
   type ModelCapability,
   type ModelProfile,
@@ -14,6 +15,7 @@ import {
 import {
   asRecord,
   fetchProviderJson,
+  readCatalogArrayField,
   readNonEmptyString,
   readPositiveInteger,
   requireCredential,
@@ -81,13 +83,12 @@ function isFireworksChatModel(record: Record<string, unknown>): boolean {
 }
 
 export function parseFireworksCatalogPayload(payload: unknown): ModelProfile[] {
-  const record = asRecord(payload);
-  if (!record || !Array.isArray(record.models)) {
-    return [];
-  }
+  const models = readCatalogArrayField(payload, "models", "Fireworks AI catalog response", {
+    allowOmittedWhenKeysIn: ["nextPageToken", "totalSize"],
+  });
 
   const byId = new Map<string, ModelProfile>();
-  for (const item of record.models) {
+  for (const item of models) {
     const model = asRecord(item);
     if (!model || !isFireworksChatModel(model)) {
       continue;
@@ -226,7 +227,14 @@ function createFireworksInstance(ctx: ProviderInstanceContext): ProviderInstance
             }
           }
           const next = readNonEmptyString(asRecord(payload)?.nextPageToken);
-          if (next && !seenTokens.has(next)) {
+          if (next) {
+            if (seenTokens.has(next)) {
+              throw new ProviderContractError({
+                kind: "server",
+                retryable: false,
+                message: "Fireworks AI model listing pagination token is repeated.",
+              });
+            }
             seenTokens.add(next);
             pageToken = next;
           } else {

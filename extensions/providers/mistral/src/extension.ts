@@ -10,6 +10,7 @@ import {
   asRecord,
   fetchProviderJson,
   readBaseUrl,
+  readCatalogArrayField,
   readNonEmptyString,
   readPositiveInteger,
   requireCredential,
@@ -31,10 +32,7 @@ export function readMistralProviderConfig(config: JsonObject): MistralProviderCo
 }
 
 export function parseMistralCatalogPayload(payload: unknown): ModelProfile[] {
-  const data = asRecord(payload)?.data;
-  if (!Array.isArray(data)) {
-    return [];
-  }
+  const data = readCatalogArrayField(payload, "data", "Mistral catalog response");
 
   const byId = new Map<string, ModelProfile>();
   for (const item of data) {

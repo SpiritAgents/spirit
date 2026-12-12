@@ -87,10 +87,17 @@ describe("modal provider extension", () => {
   });
 
   describe("parseModalCatalogPayload", () => {
-    it("returns an empty array for malformed payloads", () => {
-      assert.deepEqual(parseModalCatalogPayload(null), []);
-      assert.deepEqual(parseModalCatalogPayload({}), []);
-      assert.deepEqual(parseModalCatalogPayload({ data: "invalid" }), []);
+    it("returns an empty array for valid empty catalogs and throws ProviderContractError for malformed payloads", () => {
+      assert.deepEqual(parseModalCatalogPayload({ data: [] }), []);
+      for (const malformed of [null, "bad", 42, [], {}, { error: "bad" }, { data: "invalid" }]) {
+        assert.throws(
+          () => parseModalCatalogPayload(malformed),
+          (err: unknown) =>
+            isProviderContractError(err) &&
+            err.providerError.kind === "server" &&
+            err.providerError.retryable === true,
+        );
+      }
     });
 
     it("maps deployment IDs, modalities, context/output limits, reasoning efforts, and deduplicates", () => {

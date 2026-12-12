@@ -12,6 +12,7 @@ import {
   asRecord,
   fetchProviderJson,
   readBaseUrl,
+  readCatalogArrayField,
   readNonEmptyString,
   readPositiveInteger,
   readStringArray,
@@ -60,10 +61,7 @@ function readModalReasoningEfforts(value: unknown): EffortToken[] | undefined {
  * `base_model_id` is used only as a fallback knowledge lookup and never replaces `name`.
  */
 export function parseModalCatalogPayload(payload: unknown): ModelProfile[] {
-  const data = asRecord(payload)?.data;
-  if (!Array.isArray(data)) {
-    return [];
-  }
+  const data = readCatalogArrayField(payload, "data", "Modal catalog response");
 
   const byId = new Map<string, ModelProfile>();
   for (const item of data) {

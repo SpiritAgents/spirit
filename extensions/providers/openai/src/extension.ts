@@ -14,6 +14,7 @@ import {
   fetchProviderJson,
   readBaseUrl,
   readBoolean,
+  readCatalogArrayField,
   readNonEmptyString,
   requireCredential,
 } from "@spiritagent/provider/helpers";
@@ -38,10 +39,7 @@ export function readOpenAiProviderConfig(config: JsonObject): OpenAiProviderConf
 }
 
 export function parseOpenAiCatalogPayload(payload: unknown): ModelProfile[] {
-  const raw = asRecord(payload)?.data;
-  if (!Array.isArray(raw)) {
-    return [];
-  }
+  const raw = readCatalogArrayField(payload, "data", "OpenAI catalog response");
 
   const seen = new Set<string>();
   const profiles: ModelProfile[] = [];

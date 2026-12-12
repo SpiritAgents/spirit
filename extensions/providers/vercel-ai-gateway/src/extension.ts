@@ -18,6 +18,7 @@ import {
   fetchProviderJson,
   readBaseUrl,
   readBoolean,
+  readCatalogArrayField,
   readNonEmptyString,
   readPositiveInteger,
   readStringArray,
@@ -253,10 +254,7 @@ function readVercelGatewayPricing(
 }
 
 export function parseVercelGatewayCatalogPayload(payload: unknown): ModelProfile[] {
-  const raw = asRecord(payload)?.data;
-  if (!Array.isArray(raw)) {
-    return [];
-  }
+  const raw = readCatalogArrayField(payload, "data", "Vercel AI Gateway catalog response");
 
   const seen = new Set<string>();
   const profiles: ModelProfile[] = [];

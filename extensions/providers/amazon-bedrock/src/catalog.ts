@@ -10,7 +10,12 @@ import {
   type ModelCapability,
   type ModelProfile,
 } from "@spiritagent/provider";
-import { asRecord, readFiniteNumber, readNonEmptyString } from "@spiritagent/provider/helpers";
+import {
+  asRecord,
+  readCatalogArrayField,
+  readFiniteNumber,
+  readNonEmptyString,
+} from "@spiritagent/provider/helpers";
 import { describeModelFromKnowledge } from "@spiritagent/provider/model-knowledge";
 
 import type { BedrockAuthMode } from "./endpoints.js";
@@ -38,7 +43,7 @@ export function parseBedrockFoundationModelSummaries(
   const seen = new Set<string>();
 
   for (const summary of summaries) {
-    if (!isConversationalTextModel(summary)) {
+    if (!asRecord(summary) || !isConversationalTextModel(summary)) {
       continue;
     }
 
@@ -133,7 +138,13 @@ export async function listBedrockFoundationModels(
       }),
       { abortSignal: options.signal },
     );
-    return parseBedrockFoundationModelSummaries(response.modelSummaries ?? []);
+    const summaries = readCatalogArrayField(
+      response,
+      "modelSummaries",
+      "Amazon Bedrock catalog response",
+      { allowOmittedWhenKeysIn: ["$metadata"] },
+    );
+    return parseBedrockFoundationModelSummaries(summaries as readonly FoundationModelSummary[]);
   } catch (error) {
     if (error instanceof ProviderContractError) {
       throw error;
