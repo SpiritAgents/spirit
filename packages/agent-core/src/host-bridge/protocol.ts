@@ -44,7 +44,7 @@ export type JsonRpcMessage =
 
 export type BridgeApprovalLevel = "default" | "bypass-approval";
 
-export interface BridgeRuntimeSnapshot {
+export interface BridgeRuntimeSnapshot<ToolRequest = JsonValue> {
   pendingUserTurn?: string;
   pendingImagePaths: string[];
   pendingMcpResources: PendingMcpResource[];
@@ -52,8 +52,8 @@ export interface BridgeRuntimeSnapshot {
   hasPendingApproval: boolean;
   hasPendingManualApproval: boolean;
   hasPendingQuestions: boolean;
-  currentPendingApproval?: RuntimePendingApproval<JsonValue>;
-  currentPendingQuestions?: RuntimePendingQuestions<JsonValue>;
+  currentPendingApproval?: RuntimePendingApproval<ToolRequest>;
+  currentPendingQuestions?: RuntimePendingQuestions<ToolRequest>;
   childSessions: RuntimeSubagentSessionSummary[];
   isBusy: boolean;
   loopEnabled: boolean;

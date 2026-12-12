@@ -15,6 +15,7 @@ import {
   type RuntimePendingQuestions,
   type RuntimeSubagentSessionArchiveEntry,
   type RuntimeSubagentSessionSummary,
+  type RuntimeToolExecution,
   type RuntimeTurnResult,
 } from "@spiritagent/agent-core";
 import type { AskQuestionsResult } from "@spiritagent/agent-core";
@@ -137,11 +138,11 @@ function childSummaryIdentity(summary: RuntimeSubagentSessionSummary): string {
 
 interface SessionAttachResult {
   session: { sessionId: string; workspaceRoot: string; model: string; providerId?: string };
-  snapshot: BridgeRuntimeSnapshot;
+  snapshot: BridgeRuntimeSnapshot<DesktopToolRequest>;
 }
 
 interface SessionPollResult {
-  snapshot: BridgeRuntimeSnapshot;
+  snapshot: BridgeRuntimeSnapshot<DesktopToolRequest>;
 }
 
 interface SessionTurnFinishedNotification {
@@ -150,16 +151,123 @@ interface SessionTurnFinishedNotification {
   clientTurnId?: string;
   queued?: boolean;
   result?:
-    | { kind: "completed"; assistantText: string; toolExecutions: unknown[] }
+    | {
+        kind: "completed";
+        assistantText: string;
+        toolExecutions: RuntimeToolExecution<DesktopToolRequest>[];
+      }
     | {
         kind: "failed";
         error: string;
         providerError?: import("@spiritagent/provider").ProviderErrorDetail;
-        toolExecutions: unknown[];
+        toolExecutions: RuntimeToolExecution<DesktopToolRequest>[];
       };
 }
 
-const EMPTY_SNAPSHOT: BridgeRuntimeSnapshot = {
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isDesktopToolRequest(value: unknown): value is DesktopToolRequest {
+  // DesktopToolRequest is a heterogeneous union (host tools with `name`, MCP resource fetches
+  // with `kind: "fetchMcpResource"`, and schema-error stubs). `isRuntimeToolExecution` validates
+  // the surrounding `toolCallId`, `toolName`, `output`, and `failed` fields.
+  return isPlainRecord(value);
+}
+
+function isRuntimeToolExecution(value: unknown): value is RuntimeToolExecution<DesktopToolRequest> {
+  if (!isPlainRecord(value)) {
+    return false;
+  }
+  return (
+    typeof value["toolCallId"] === "string" &&
+    typeof value["toolName"] === "string" &&
+    isDesktopToolRequest(value["request"]) &&
+    typeof value["output"] === "string" &&
+    typeof value["failed"] === "boolean"
+  );
+}
+
+function parseRuntimeToolExecutions(raw: unknown): RuntimeToolExecution<DesktopToolRequest>[] {
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  return raw.filter(isRuntimeToolExecution);
+}
+
+function isBridgeRuntimeSnapshot(
+  value: unknown,
+): value is BridgeRuntimeSnapshot<DesktopToolRequest> {
+  return (
+    isPlainRecord(value) &&
+    typeof value["isBusy"] === "boolean" &&
+    (value["pendingImagePaths"] === undefined || Array.isArray(value["pendingImagePaths"])) &&
+    (value["pendingMcpResources"] === undefined || Array.isArray(value["pendingMcpResources"])) &&
+    (value["childSessions"] === undefined || Array.isArray(value["childSessions"]))
+  );
+}
+
+function isProviderErrorDetail(
+  value: unknown,
+): value is import("@spiritagent/provider").ProviderErrorDetail {
+  if (!isPlainRecord(value)) {
+    return false;
+  }
+  return (
+    (value["code"] === undefined || typeof value["code"] === "string") &&
+    (value["status"] === undefined ||
+      (typeof value["status"] === "number" && Number.isFinite(value["status"]))) &&
+    (value["param"] === undefined || typeof value["param"] === "string") &&
+    (value["requestId"] === undefined || typeof value["requestId"] === "string") &&
+    (value["providerId"] === undefined || typeof value["providerId"] === "string")
+  );
+}
+
+export function parseSessionTurnFinishedNotification(
+  params: Record<string, unknown>,
+): SessionTurnFinishedNotification | undefined {
+  const sessionId = params["sessionId"];
+  const stopReason = params["stopReason"];
+  if (
+    typeof sessionId !== "string" ||
+    (stopReason !== "completed" && stopReason !== "failed" && stopReason !== "cancelled")
+  ) {
+    return undefined;
+  }
+  const rawResult = params["result"];
+  let result: SessionTurnFinishedNotification["result"];
+  if (isPlainRecord(rawResult)) {
+    if (rawResult["kind"] === "completed" && typeof rawResult["assistantText"] === "string") {
+      result = {
+        kind: "completed",
+        assistantText: rawResult["assistantText"],
+        toolExecutions: parseRuntimeToolExecutions(rawResult["toolExecutions"]),
+      };
+    } else if (rawResult["kind"] === "failed" && typeof rawResult["error"] === "string") {
+      const providerError = isProviderErrorDetail(rawResult["providerError"])
+        ? rawResult["providerError"]
+        : undefined;
+      result = {
+        kind: "failed",
+        error: rawResult["error"],
+        ...(providerError ? { providerError } : {}),
+        toolExecutions: parseRuntimeToolExecutions(rawResult["toolExecutions"]),
+      };
+    }
+  }
+  const clientTurnId =
+    typeof params["clientTurnId"] === "string" ? params["clientTurnId"] : undefined;
+  const queued = typeof params["queued"] === "boolean" ? params["queued"] : undefined;
+  return {
+    sessionId,
+    stopReason,
+    ...(clientTurnId !== undefined ? { clientTurnId } : {}),
+    ...(queued !== undefined ? { queued } : {}),
+    ...(result !== undefined ? { result } : {}),
+  };
+}
+
+const EMPTY_SNAPSHOT: BridgeRuntimeSnapshot<DesktopToolRequest> = {
   pendingImagePaths: [],
   pendingMcpResources: [],
   hasPendingApproval: false,
@@ -393,7 +501,7 @@ export async function openRemoteDesktopRuntime(
 }
 
 export class RemoteDesktopRuntime {
-  private snapshot: BridgeRuntimeSnapshot = { ...EMPTY_SNAPSHOT };
+  private snapshot: BridgeRuntimeSnapshot<DesktopToolRequest> = { ...EMPTY_SNAPSHOT };
   private archive: ChatArchive;
   private events: PendingPresentationEvent[] = [];
   private projectedPresentationSequence = 0;
@@ -456,7 +564,7 @@ export class RemoteDesktopRuntime {
   }
 
   async initializeFromSnapshot(
-    snapshot: BridgeRuntimeSnapshot,
+    snapshot: BridgeRuntimeSnapshot<DesktopToolRequest>,
     restorePresentation = false,
   ): Promise<void> {
     this.restoringPresentation = restorePresentation;
@@ -753,15 +861,11 @@ export class RemoteDesktopRuntime {
   }
 
   currentPendingApproval(): RuntimePendingApproval<DesktopToolRequest> | undefined {
-    return this.snapshot.currentPendingApproval as
-      | RuntimePendingApproval<DesktopToolRequest>
-      | undefined;
+    return this.snapshot.currentPendingApproval;
   }
 
   currentPendingQuestions(): RuntimePendingQuestions<DesktopToolRequest> | undefined {
-    return this.snapshot.currentPendingQuestions as
-      | RuntimePendingQuestions<DesktopToolRequest>
-      | undefined;
+    return this.snapshot.currentPendingQuestions;
   }
 
   pendingUserTurn(): string | undefined {
@@ -997,16 +1101,18 @@ export class RemoteDesktopRuntime {
       this.onActivity?.();
       return;
     }
-    if (method === "session.snapshot" && params["snapshot"]) {
-      const incoming = params["snapshot"] as BridgeRuntimeSnapshot;
-      this.snapshot = { ...incoming };
+    if (method === "session.snapshot" && isBridgeRuntimeSnapshot(params["snapshot"])) {
+      const incoming = params["snapshot"];
+      this.snapshot = { ...EMPTY_SNAPSHOT, ...incoming };
       this.applyNativeChildSessionSummaries(incoming.childSessions ?? []);
       this.onActivity?.();
       return;
     }
     if (method === "session.turnFinished") {
       if (this.restoringPresentation) return;
-      this.applyTurnFinished(params as unknown as SessionTurnFinishedNotification);
+      const notification = parseSessionTurnFinishedNotification(params);
+      if (!notification) return;
+      this.applyTurnFinished(notification);
       this.onActivity?.();
       return;
     }
@@ -1119,14 +1225,14 @@ export class RemoteDesktopRuntime {
         this.snapshot = {
           ...this.snapshot,
           hasPendingApproval: true,
-          currentPendingApproval: event.approval as never,
+          currentPendingApproval: event.approval,
         };
         break;
       case "questions-requested":
         this.snapshot = {
           ...this.snapshot,
           hasPendingQuestions: true,
-          currentPendingQuestions: event.questions as never,
+          currentPendingQuestions: event.questions,
         };
         break;
       case "approval-resolved":
@@ -1157,7 +1263,7 @@ export class RemoteDesktopRuntime {
         assistantText: result.assistantText,
         state: undefined,
         requestTrace: [],
-        toolExecutions: result.toolExecutions as never,
+        toolExecutions: result.toolExecutions,
         compactions: [],
       };
     } else if (result?.kind === "failed") {
@@ -1166,7 +1272,7 @@ export class RemoteDesktopRuntime {
         error: result.error,
         ...(result.providerError ? { providerError: result.providerError } : {}),
         requestTrace: [],
-        toolExecutions: result.toolExecutions as never,
+        toolExecutions: result.toolExecutions,
         compactions: [],
       };
     }
