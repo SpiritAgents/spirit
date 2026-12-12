@@ -10,9 +10,10 @@ use spirit::{
         ProviderAuthorizationStep, ProviderConnectRequest, ProviderConnectResponse,
         ProviderListCatalogResponse, ProviderListInstancesResponse, ProviderModelsAddRequest,
         ProviderModelsAddResponse, ProviderModelsListResponse, ProviderModelsRefreshResponse,
-        ProviderModelsUpdateRequest, ProviderModelsUpdateResponse, SetActiveModelOption,
-        WorkspaceCapabilityTrustDecision, WorkspaceCapabilityTrustRequest,
-        is_connect_form_field_visible, normalize_effort_token,
+        ProviderModelsUpdateRequest, ProviderModelsUpdateResponse, SessionAbortOutcome,
+        SessionAbortRequest, SessionAbortResponse, SessionTurnFinishedNotification,
+        SessionTurnStopReason, SetActiveModelOption, WorkspaceCapabilityTrustDecision,
+        WorkspaceCapabilityTrustRequest, is_connect_form_field_visible, normalize_effort_token,
     },
     ports::{
         ArchivedLlmMessage, AssistantAuxArchiveEntry, ChatArchive, LlmContentPart,
@@ -221,6 +222,61 @@ fn session_timeline_rewind_and_archive_contract() {
         mcp_statuses[3].last_error.as_deref(),
         Some("Server handshake timed out")
     );
+
+    let abort_requests: Vec<SessionAbortRequest> =
+        parse_section(&root, "session", "sessionAbortRequests");
+    assert_eq!(abort_requests.len(), 2);
+    assert_eq!(abort_requests[0].session_id, "session-contract-01");
+    assert_eq!(abort_requests[0].client_turn_id, None);
+    assert_eq!(
+        abort_requests[1].client_turn_id.as_deref(),
+        Some("turn-contract-02")
+    );
+
+    let abort_responses: Vec<SessionAbortResponse> =
+        parse_section(&root, "session", "sessionAbortResponses");
+    assert_eq!(
+        abort_responses
+            .iter()
+            .map(|r| (r.ok, r.outcome, r.client_turn_id.as_deref()))
+            .collect::<Vec<_>>(),
+        vec![
+            (
+                true,
+                SessionAbortOutcome::AbortedActive,
+                Some("turn-contract-01")
+            ),
+            (
+                true,
+                SessionAbortOutcome::CancelledQueued,
+                Some("turn-contract-02")
+            ),
+            (true, SessionAbortOutcome::NoOp, None),
+        ]
+    );
+
+    let turn_finished: Vec<SessionTurnFinishedNotification> =
+        parse_section(&root, "session", "sessionTurnFinishedNotifications");
+    assert_eq!(turn_finished.len(), 3);
+    assert_eq!(
+        turn_finished[0].stop_reason,
+        SessionTurnStopReason::Completed
+    );
+    assert_eq!(
+        turn_finished[0].client_turn_id.as_deref(),
+        Some("turn-contract-01")
+    );
+    assert_eq!(turn_finished[0].queued, None);
+    assert_eq!(
+        turn_finished[1].stop_reason,
+        SessionTurnStopReason::Cancelled
+    );
+    assert_eq!(
+        turn_finished[1].client_turn_id.as_deref(),
+        Some("turn-contract-02")
+    );
+    assert_eq!(turn_finished[1].queued, Some(true));
+    assert_eq!(turn_finished[2].stop_reason, SessionTurnStopReason::Failed);
 }
 
 #[test]

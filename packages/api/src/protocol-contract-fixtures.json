@@ -310,6 +310,49 @@
         "cachedTools": 3,
         "lastError": "Server handshake timed out"
       }
+    ],
+    "sessionAbortRequests": [
+      {
+        "sessionId": "session-contract-01"
+      },
+      {
+        "sessionId": "session-contract-01",
+        "clientTurnId": "turn-contract-02"
+      }
+    ],
+    "sessionAbortResponses": [
+      {
+        "ok": true,
+        "outcome": "aborted-active",
+        "clientTurnId": "turn-contract-01"
+      },
+      {
+        "ok": true,
+        "outcome": "cancelled-queued",
+        "clientTurnId": "turn-contract-02"
+      },
+      {
+        "ok": true,
+        "outcome": "no-op"
+      }
+    ],
+    "sessionTurnFinishedNotifications": [
+      {
+        "sessionId": "session-contract-01",
+        "stopReason": "completed",
+        "clientTurnId": "turn-contract-01"
+      },
+      {
+        "sessionId": "session-contract-01",
+        "stopReason": "cancelled",
+        "clientTurnId": "turn-contract-02",
+        "queued": true
+      },
+      {
+        "sessionId": "session-contract-01",
+        "stopReason": "failed",
+        "clientTurnId": "turn-contract-03"
+      }
     ]
   },
   "provider": {
