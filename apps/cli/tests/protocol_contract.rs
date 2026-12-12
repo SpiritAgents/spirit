@@ -331,6 +331,7 @@ fn provider_catalog_instances_models_and_auth_contract() {
     assert_eq!(instances.instances.len(), 2);
     let primary = &instances.instances[0];
     assert_eq!(primary.status, "ready");
+    assert!(primary.credentials_configured);
     assert_eq!(primary.models.len(), 2);
     let first_profile = primary.models[0]
         .profile
@@ -359,6 +360,7 @@ fn provider_catalog_instances_models_and_auth_contract() {
         Some("effort")
     );
     assert_eq!(instances.instances[1].status, "unavailable");
+    assert!(!instances.instances[1].credentials_configured);
     assert_eq!(
         instances.instances[1].unavailable_reason.as_deref(),
         Some("instance-disabled")

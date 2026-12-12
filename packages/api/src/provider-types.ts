@@ -65,7 +65,7 @@ export interface ProviderInspectedInstanceDto {
   unavailableReason?: ProviderUnavailableReasonDto;
   unavailableDetail?: string;
   contribution?: ProviderContributionSummaryDto;
-  credentialsConfigured?: boolean;
+  credentialsConfigured: boolean;
   configErrors: string[];
   models: ProviderInspectedModelDto[];
 }

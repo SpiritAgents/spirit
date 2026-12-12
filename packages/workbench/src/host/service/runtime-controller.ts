@@ -8,6 +8,7 @@ import type {
   SessionStartHookInput,
 } from "@spiritagent/agent-core";
 import type { DesktopToolRequest } from "@spiritagent/api/commands";
+import { isProviderModelReady } from "@spiritagent/api/provider-readiness";
 import type { SessionRewindResult } from "@spiritagent/api/stored-sessions";
 import type { HostTodoRecord } from "@spiritagent/api/tools";
 import type {
@@ -550,11 +551,8 @@ export class RuntimeController {
     const listed = effectiveActiveModel.providerId
       ? await this.ctx.providers.providerListInstances().catch(() => ({ instances: [] }))
       : { instances: [] };
-    const activeInstance = listed.instances.find(
-      (entry) => entry.id === effectiveActiveModel.providerId,
-    );
     this.ctx.setActiveApiKeyConfigured(
-      Boolean(activeInstance && activeInstance.enabled && activeInstance.status === "ready"),
+      isProviderModelReady(listed.instances, effectiveActiveModel),
     );
   }
 

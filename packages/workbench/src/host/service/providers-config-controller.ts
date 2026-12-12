@@ -1,4 +1,5 @@
 import { CodeCompletionEditJournal } from "@spiritagent/code-completion";
+import { isProviderModelReady } from "@spiritagent/api/provider-readiness";
 import { findProviderEntry, modelRefKey, modelRefsEqual } from "@spiritagent/config";
 import type {
   CodeCompletionResponse,
@@ -269,11 +270,8 @@ export class ProvidersConfigController {
         const listed = effectiveActiveModel.providerId
           ? await this.providerListInstances().catch(() => ({ instances: [] }))
           : { instances: [] };
-        const activeInstance = listed.instances.find(
-          (entry) => entry.id === effectiveActiveModel.providerId,
-        );
         this.ctx.setActiveApiKeyConfigured(
-          Boolean(activeInstance && activeInstance.enabled && activeInstance.status === "ready"),
+          isProviderModelReady(listed.instances, effectiveActiveModel),
         );
       } else {
         await this.ctx.runtime.refreshRuntime({ refreshDaemonConfig: true });

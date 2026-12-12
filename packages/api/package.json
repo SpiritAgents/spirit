@@ -87,6 +87,10 @@
       "types": "./dist/model-ref.d.ts",
       "default": "./dist/model-ref.js"
     },
+    "./provider-readiness": {
+      "types": "./dist/provider-readiness.d.ts",
+      "default": "./dist/provider-readiness.js"
+    },
     "./desktop-bridge": {
       "types": "./dist/desktop-bridge.d.ts",
       "default": "./dist/desktop-bridge.js"

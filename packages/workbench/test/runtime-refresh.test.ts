@@ -79,6 +79,7 @@ vi.mock("@spiritagent/server/client", () => ({
                   provider: "custom",
                   enabled: true,
                   status: "ready",
+                  credentialsConfigured: true,
                   models: [{ name: "test-model" }],
                 },
               ],

@@ -288,6 +288,8 @@ pub struct ProviderInspectedInstance {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub contribution: Option<ProviderContributionSummary>,
     #[serde(default)]
+    pub credentials_configured: bool,
+    #[serde(default)]
     pub config_errors: Vec<String>,
     #[serde(default)]
     pub models: Vec<ProviderInspectedModel>,

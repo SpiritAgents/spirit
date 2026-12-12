@@ -1,3 +1,4 @@
+import { evaluateProviderModelReadiness } from "@spiritagent/api/provider-readiness";
 import type { ModelRef, ProviderListInstancesResponse } from "@spiritagent/api/types";
 import { sharedDesktopServerClient } from "@spiritagent/sessions/host/remote-runtime";
 import { spiritDataDir, type DesktopConfigFile } from "@spiritagent/sessions/host/storage";
@@ -20,15 +21,20 @@ export async function assertBackgroundModelReady(options: {
     : await (
         await sharedDesktopServerClient(dataDir)
       ).call<ProviderListInstancesResponse>("provider.listInstances", {});
-  const instance = response.instances.find((entry) => entry.id === options.modelRef.providerId);
-  if (!instance || !instance.models.some((m) => m.name === options.modelRef.name)) {
+  const readiness = evaluateProviderModelReadiness(response.instances, options.modelRef);
+  if (readiness.ready) {
+    return;
+  }
+  if (
+    readiness.reason === "empty-model-ref" ||
+    readiness.reason === "instance-missing" ||
+    readiness.reason === "model-missing"
+  ) {
     throw new Error(options.missingModelMessage);
   }
-  if (!instance.enabled || instance.status !== "ready") {
-    throw new Error(
-      instance.unavailableDetail
-        ? `${options.missingCredentialMessage} (${instance.unavailableDetail})`
-        : options.missingCredentialMessage,
-    );
-  }
+  throw new Error(
+    readiness.unavailableDetail
+      ? `${options.missingCredentialMessage} (${readiness.unavailableDetail})`
+      : options.missingCredentialMessage,
+  );
 }
