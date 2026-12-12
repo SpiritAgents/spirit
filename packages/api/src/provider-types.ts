@@ -3,7 +3,10 @@ import type {
   ProviderCredentialChannel,
   ProviderInstanceConfigEntry,
   ProviderModelIntentEntry,
+  ProviderModelIntentPatch,
 } from "@spiritagent/config/provider-config";
+
+export type { ProviderModelIntentPatch };
 import type {
   ConnectFormDefinition,
   JsonObject,
@@ -163,7 +166,8 @@ export interface ProviderModelsAddResponse {
 
 export interface ProviderModelsUpdateRequest {
   instanceId: string;
-  model: ProviderModelIntentEntry;
+  modelName: string;
+  patch: ProviderModelIntentPatch;
 }
 
 export interface ProviderModelsUpdateResponse {

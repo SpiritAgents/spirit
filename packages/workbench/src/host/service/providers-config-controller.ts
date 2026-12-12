@@ -100,8 +100,16 @@ export class ProvidersConfigController {
       applyWebToolExposureToRuntimes: (exposure) =>
         this.ctx.runtime.applyWebToolExposureToRuntimes(exposure),
       refreshLspSnapshot: () => this.ctx.runtime.refreshLspSnapshot(),
-      updateProviderModel: async (instanceId, model) => {
-        await this.callDaemonProviderRpc("provider.models.update", { instanceId, model });
+      updateProviderModel: async (instanceId, modelName, patch) => {
+        const response = await this.callDaemonProviderRpc<ProviderModelsUpdateResponse>(
+          "provider.models.update",
+          {
+            instanceId,
+            modelName,
+            patch,
+          },
+        );
+        return response.model;
       },
     };
   }

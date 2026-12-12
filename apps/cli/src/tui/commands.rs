@@ -132,8 +132,10 @@ impl TuiShell {
                     );
                     return;
                 };
-                self.update_active_model_knob("effort", |intent| {
-                    intent.effort = (normalized != "default").then(|| normalized.to_string());
+                self.update_active_model_knob("effort", |patch| {
+                    patch.effort = crate::host_protocol::PatchField::from_option(
+                        (normalized != "default").then(|| normalized.to_string()),
+                    );
                     normalized.to_string()
                 });
             }
@@ -146,24 +148,24 @@ impl TuiShell {
                         return;
                     }
                 };
-                self.update_active_model_knob("thinking", |intent| {
-                    intent.thinking_enabled = Some(enabled);
+                self.update_active_model_knob("thinking", |patch| {
+                    patch.thinking_enabled = crate::host_protocol::PatchField::Set(enabled);
                     if enabled { "on" } else { "off" }.to_string()
                 });
             }
             ["tier", tier_id] => {
                 let next = parse_optional_knob_clear_or_value(tier_id);
                 let display = next.clone().unwrap_or_else(|| "default".to_string());
-                self.update_active_model_knob("serviceTier", |intent| {
-                    intent.service_tier = next;
+                self.update_active_model_knob("serviceTier", |patch| {
+                    patch.service_tier = crate::host_protocol::PatchField::from_option(next);
                     display
                 });
             }
             ["mode", mode_id] => {
                 let next = parse_optional_knob_clear_or_value(mode_id);
                 let display = next.clone().unwrap_or_else(|| "default".to_string());
-                self.update_active_model_knob("mode", |intent| {
-                    intent.mode = next;
+                self.update_active_model_knob("mode", |patch| {
+                    patch.mode = crate::host_protocol::PatchField::from_option(next);
                     display
                 });
             }
@@ -228,38 +230,24 @@ impl TuiShell {
 
     fn update_active_model_knob<F>(&mut self, knob_name: &str, mutate: F)
     where
-        F: FnOnce(&mut crate::host_protocol::ProviderModelIntent) -> String,
+        F: FnOnce(&mut crate::host_protocol::ProviderModelIntentPatch) -> String,
     {
         let active = self.runtime.config().active_model.clone();
         if active.is_empty() {
             self.push_agent_message(t!("tui.send.no_active_model").into_owned());
             return;
         }
-        let Some(existing) = self
-            .runtime
-            .config()
-            .find_provider_entry(&active.provider_id)
-            .and_then(|p| {
-                crate::model_registry::AppConfig::find_model_entry_in_provider(p, &active.name)
-            })
-            .cloned()
-        else {
+        if !self.runtime.config().model_ref_exists(&active) {
             self.push_agent_message(t!("tui.model.not_found", model = active.name).into_owned());
             return;
-        };
+        }
 
-        let mut intent = crate::host_protocol::ProviderModelIntent {
-            name: existing.name.clone(),
-            effort: existing.effort,
-            thinking_enabled: existing.thinking_enabled,
-            service_tier: existing.service_tier,
-            mode: existing.mode,
-            profile: existing.profile,
-        };
-        let display_value = mutate(&mut intent);
+        let mut patch = crate::host_protocol::ProviderModelIntentPatch::default();
+        let display_value = mutate(&mut patch);
         let request = crate::host_protocol::ProviderModelsUpdateRequest {
             instance_id: active.provider_id,
-            model: intent,
+            model_name: active.name.clone(),
+            patch,
         };
         match self.runtime.provider_models_update(&request) {
             Ok(_) => {

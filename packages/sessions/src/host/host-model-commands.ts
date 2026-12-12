@@ -13,6 +13,7 @@ import { parseTranslucencyPreference } from "@spiritagent/api/lib/translucency";
 import type {
   DesktopSnapshot,
   DesktopWorkspaceBinding,
+  ProviderModelIntentPatch,
   UpdateConfigRequest,
 } from "@spiritagent/api/types";
 import {
@@ -65,7 +66,11 @@ export interface HostModelCommandContext {
   invalidateToolExecutors(): void;
   applyWebToolExposureToRuntimes(exposure: { webFetchEnabled: boolean }): Promise<void>;
   refreshLspSnapshot(): Promise<void>;
-  updateProviderModel?(instanceId: string, model: ModelEntry): Promise<void>;
+  updateProviderModel?(
+    instanceId: string,
+    modelName: string,
+    patch: ProviderModelIntentPatch,
+  ): Promise<ModelEntry | void>;
 }
 
 interface ModelEntryLocation {
@@ -128,6 +133,7 @@ export async function updateConfigCommand(
         throw new Error(i18n.t("error.modelNotFound", { name: activeRef.name }));
       }
       const { model } = activeEntry;
+      const modelPatch: ProviderModelIntentPatch = {};
       let modelKnobsUpdated = false;
       if (requestedEffort !== undefined) {
         const normalized = normalizeEffortToken(requestedEffort);
@@ -144,11 +150,7 @@ export async function updateConfigCommand(
             `Effort "${normalized}" is not in the declared efforts for model "${model.name}".`,
           );
         }
-        if (normalized === "default") {
-          delete model.effort;
-        } else {
-          model.effort = normalized;
-        }
+        modelPatch.effort = normalized === "default" ? null : normalized;
         modelKnobsUpdated = true;
       }
       if (reasoningMode !== undefined) {
@@ -162,16 +164,13 @@ export async function updateConfigCommand(
             `Mode "${reasoningMode}" is not in the declared modes for model "${model.name}".`,
           );
         }
-        if (reasoningMode === "standard" || reasoningMode.trim().length === 0) {
-          delete model.mode;
-        } else {
-          model.mode = reasoningMode;
-        }
+        modelPatch.mode =
+          reasoningMode === "standard" || reasoningMode.trim().length === 0 ? null : reasoningMode;
         modelKnobsUpdated = true;
       }
       if (serviceTier !== undefined) {
         if (serviceTier === null || serviceTier.trim().length === 0) {
-          delete model.serviceTier;
+          modelPatch.serviceTier = null;
         } else {
           const declaredTiers = model.profile?.serviceTiers?.map((t) => t.id);
           if (Array.isArray(declaredTiers) && !declaredTiers.includes(serviceTier)) {
@@ -179,7 +178,7 @@ export async function updateConfigCommand(
               `Service tier "${serviceTier}" is not in the declared serviceTiers for model "${model.name}".`,
             );
           }
-          model.serviceTier = serviceTier;
+          modelPatch.serviceTier = serviceTier;
         }
         modelKnobsUpdated = true;
       }
@@ -190,11 +189,48 @@ export async function updateConfigCommand(
             `Model "${model.name}" does not support switchable thinking; cannot set thinkingEnabled.`,
           );
         }
-        model.thinkingEnabled = thinkingEnabled;
+        modelPatch.thinkingEnabled = thinkingEnabled;
         modelKnobsUpdated = true;
       }
-      if (modelKnobsUpdated && ctx.updateProviderModel) {
-        await ctx.updateProviderModel(activeEntry.provider.id, { ...model });
+      if (modelKnobsUpdated) {
+        const merged = ctx.updateProviderModel
+          ? await ctx.updateProviderModel(activeEntry.provider.id, model.name, modelPatch)
+          : undefined;
+        if (merged) {
+          const modelIndex = activeEntry.provider.models.indexOf(model);
+          if (modelIndex >= 0) {
+            activeEntry.provider.models[modelIndex] = structuredClone(merged);
+          }
+        } else {
+          if ("effort" in modelPatch) {
+            if (modelPatch.effort === null || modelPatch.effort === undefined) {
+              delete model.effort;
+            } else {
+              model.effort = modelPatch.effort;
+            }
+          }
+          if ("mode" in modelPatch) {
+            if (modelPatch.mode === null || modelPatch.mode === undefined) {
+              delete model.mode;
+            } else {
+              model.mode = modelPatch.mode;
+            }
+          }
+          if ("serviceTier" in modelPatch) {
+            if (modelPatch.serviceTier === null || modelPatch.serviceTier === undefined) {
+              delete model.serviceTier;
+            } else {
+              model.serviceTier = modelPatch.serviceTier;
+            }
+          }
+          if ("thinkingEnabled" in modelPatch) {
+            if (modelPatch.thinkingEnabled === null || modelPatch.thinkingEnabled === undefined) {
+              delete model.thinkingEnabled;
+            } else {
+              model.thinkingEnabled = modelPatch.thinkingEnabled;
+            }
+          }
+        }
       }
       state.config.activeModel = {
         providerId: activeRef.providerId.trim(),

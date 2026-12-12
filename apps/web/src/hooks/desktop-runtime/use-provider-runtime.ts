@@ -19,6 +19,7 @@ import type {
   ProviderInspectedInstanceDto,
   ProviderListCatalogResponse,
   ProviderListInstancesResponse,
+  ProviderModelIntentPatch,
   ProviderModelsAddRequest,
   ProviderModelsRefreshRequest,
 } from "@spiritagent/api/types";
@@ -58,6 +59,7 @@ export function useProviderRuntime({
   const [providerCatalog, setProviderCatalog] = useState<ProviderContributionSummaryDto[]>([]);
   const [providerInstances, setProviderInstances] = useState<ProviderInspectedInstanceDto[]>([]);
   const providerFetchSeqRef = useRef(0);
+  const providerSyncSeqRef = useRef(0);
 
   const commitProviderState = useCallback((result: ProviderFetchResult) => {
     if (result.catalogResult?.items) {
@@ -95,9 +97,13 @@ export function useProviderRuntime({
 
   const syncAfterProviderMutation = useCallback(
     async (host: HostApi) => {
+      const syncSeq = ++providerSyncSeqRef.current;
       await refreshProviders();
+      if (syncSeq !== providerSyncSeqRef.current) {
+        return;
+      }
       const nextSnap = await host.poll().catch(() => null);
-      if (nextSnap) {
+      if (nextSnap && syncSeq === providerSyncSeqRef.current) {
         applySnapshot(nextSnap);
       }
     },
@@ -214,58 +220,21 @@ export function useProviderRuntime({
   );
 
   const updateModelKnob = useCallback(
-    async (
-      modelRef: ModelRef,
-      patch: {
-        effort?: ModelEffortSelection;
-        mode?: string;
-        thinkingEnabled?: boolean;
-        serviceTier?: ModelServiceTier | null;
-      },
-    ): Promise<boolean> => {
+    async (modelRef: ModelRef, patch: ProviderModelIntentPatch): Promise<boolean> => {
       if (!api || !snapshot) {
         return false;
       }
-
-      const inspectedInstance = providerInstances.find((inst) => inst.id === modelRef.providerId);
-      const inspectedModel = inspectedInstance?.models.find((m) => m.name === modelRef.name);
-      if (!inspectedInstance || !inspectedModel) {
+      const instanceId = modelRef.providerId.trim();
+      const modelName = modelRef.name.trim();
+      if (!instanceId || !modelName) {
         return false;
       }
 
       try {
-        const nextSelection = { ...inspectedModel.selection };
-        if ("effort" in patch) {
-          if (patch.effort === undefined || patch.effort === "default") {
-            delete nextSelection.effort;
-          } else {
-            nextSelection.effort = patch.effort;
-          }
-        }
-        if ("mode" in patch) {
-          if (patch.mode === undefined) {
-            delete nextSelection.mode;
-          } else {
-            nextSelection.mode = patch.mode;
-          }
-        }
-        if ("thinkingEnabled" in patch) {
-          if (patch.thinkingEnabled === undefined) {
-            delete nextSelection.thinkingEnabled;
-          } else {
-            nextSelection.thinkingEnabled = patch.thinkingEnabled;
-          }
-        }
-        if ("serviceTier" in patch) {
-          if (patch.serviceTier === null || patch.serviceTier === undefined) {
-            delete nextSelection.serviceTier;
-          } else {
-            nextSelection.serviceTier = patch.serviceTier;
-          }
-        }
         await api.providerModelsUpdate({
-          instanceId: inspectedInstance.id,
-          model: nextSelection,
+          instanceId,
+          modelName,
+          patch,
         });
         await syncAfterProviderMutation(api);
         setRuntimeError("");
@@ -275,30 +244,30 @@ export function useProviderRuntime({
         return false;
       }
     },
-    [api, providerInstances, setRuntimeError, snapshot, syncAfterProviderMutation],
+    [api, setRuntimeError, snapshot, syncAfterProviderMutation],
   );
 
   const setModelEffort = useCallback(
     (modelRef: ModelRef, effort: ModelEffortSelection): Promise<boolean> =>
-      updateModelKnob(modelRef, { effort }),
+      updateModelKnob(modelRef, { effort: effort === "default" ? null : effort }),
     [updateModelKnob],
   );
 
   const setModelMode = useCallback(
     (modelRef: ModelRef, mode: string | undefined): Promise<boolean> =>
-      updateModelKnob(modelRef, { mode }),
+      updateModelKnob(modelRef, { mode: mode?.trim() ? mode : null }),
     [updateModelKnob],
   );
 
   const setModelThinkingEnabled = useCallback(
     (modelRef: ModelRef, enabled: boolean | undefined): Promise<boolean> =>
-      updateModelKnob(modelRef, { thinkingEnabled: enabled }),
+      updateModelKnob(modelRef, { thinkingEnabled: enabled === undefined ? null : enabled }),
     [updateModelKnob],
   );
 
   const setModelServiceTier = useCallback(
     (modelRef: ModelRef, serviceTier: ModelServiceTier | undefined): Promise<boolean> =>
-      updateModelKnob(modelRef, { serviceTier: serviceTier ?? null }),
+      updateModelKnob(modelRef, { serviceTier: serviceTier?.trim() ? serviceTier : null }),
     [updateModelKnob],
   );
 

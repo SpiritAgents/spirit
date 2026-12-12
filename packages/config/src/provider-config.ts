@@ -31,6 +31,19 @@ export interface ProviderModelIntentEntry {
   profile?: ModelProfileOverride;
 }
 
+/**
+ * Field-level patch for a persisted `ProviderModelIntentEntry`.
+ * For each field: omitted/`undefined` leaves the existing value unchanged, `null` clears it,
+ * and a non-null value sets it.
+ */
+export interface ProviderModelIntentPatch {
+  effort?: EffortToken | null;
+  thinkingEnabled?: boolean | null;
+  serviceTier?: string | null;
+  mode?: string | null;
+  profile?: ModelProfileOverride | null;
+}
+
 /** Extension-backed provider instance entry persisted in `config.json` (`schemaVersion: 1`). */
 export interface ProviderInstanceConfigEntry {
   id: string;
@@ -75,6 +88,13 @@ const CREDENTIAL_CHANNEL_ALLOWED_KEYS: ReadonlySet<string> = new Set(["value", "
 const KEYRING_REF_ALLOWED_KEYS: ReadonlySet<string> = new Set(["service", "account"]);
 const MODEL_INTENT_ALLOWED_KEYS: ReadonlySet<string> = new Set([
   "name",
+  "effort",
+  "thinkingEnabled",
+  "serviceTier",
+  "mode",
+  "profile",
+]);
+const MODEL_INTENT_PATCH_ALLOWED_KEYS: ReadonlySet<string> = new Set([
   "effort",
   "thinkingEnabled",
   "serviceTier",
@@ -462,6 +482,41 @@ function validateModelIntentEntry(entry: unknown, context: string): string {
     validateModelProfileOverride(entry["profile"], `${context}.profile`);
   }
   return name;
+}
+
+/**
+ * Merges a field-level `ProviderModelIntentPatch` into an existing persisted model entry.
+ * Omitted or `undefined` keys preserve existing values (including manual `profile`), `null` clears
+ * the field, and non-null values replace that single field. Validates the resulting entry.
+ */
+export function applyProviderModelIntentPatch(
+  existing: ProviderModelIntentEntry,
+  patch: unknown,
+  context = "patch",
+): ProviderModelIntentEntry {
+  if (!isPlainRecord(patch)) {
+    throw new SpiritConfigSchemaError(`${context} must be an object.`);
+  }
+  assertAllowedKeys(patch, MODEL_INTENT_PATCH_ALLOWED_KEYS, context);
+
+  const next: UnknownRecord = structuredClone(existing) as unknown as UnknownRecord;
+  for (const key of MODEL_INTENT_PATCH_ALLOWED_KEYS) {
+    if (!Object.prototype.hasOwnProperty.call(patch, key)) {
+      continue;
+    }
+    const value = patch[key];
+    if (value === undefined) {
+      continue;
+    }
+    if (value === null) {
+      delete next[key];
+    } else {
+      next[key] = structuredClone(value);
+    }
+  }
+
+  validateModelIntentEntry(next, context);
+  return next as unknown as ProviderModelIntentEntry;
 }
 
 function validateInstanceEntry(

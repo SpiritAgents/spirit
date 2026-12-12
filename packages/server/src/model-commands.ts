@@ -2,8 +2,13 @@ import { readFile } from "node:fs/promises";
 
 import type { DesktopSnapshot } from "@spiritagent/api/types";
 import { writeJsonAtomic } from "@spiritagent/config/atomic-file";
-import { validateExtensionProviderConfigShell } from "@spiritagent/config/provider-config";
+import {
+  applyProviderModelIntentPatch,
+  validateExtensionProviderConfigShell,
+  type ProviderModelIntentEntry,
+} from "@spiritagent/config/provider-config";
 import { withSpiritConfigWriteLock } from "@spiritagent/config/write-lock";
+import { ProviderModelNotFoundError } from "@spiritagent/provider-host";
 import {
   updateConfigCommand,
   type HostModelCommandContext,
@@ -149,31 +154,41 @@ async function createInitializedModelContext(
     deferredRuntimeRefreshWhileBusy: false,
     activeModel: config.activeModel,
   });
-  context.updateProviderModel = async (instanceId, updatedModel) => {
+  context.updateProviderModel = async (instanceId, modelName, patch) => {
     const filePath = configFilePath(spiritDataDir);
-    await withSpiritConfigWriteLock(spiritDataDir, async () => {
+    return withSpiritConfigWriteLock(spiritDataDir, async () => {
       const current = await readRawConfigRecord(spiritDataDir);
       if (!current || !Array.isArray(current["providers"])) {
         throw new Error(`Provider instance "${instanceId}" does not exist.`);
       }
-      const nextProviders = (current["providers"] as Array<Record<string, unknown>>).map(
-        (entry) => {
-          if (entry["id"] !== instanceId) {
-            return entry;
-          }
-          const models = Array.isArray(entry["models"])
-            ? (entry["models"] as Array<Record<string, unknown>>).map((candidate) =>
-                candidate["name"] === updatedModel.name ? structuredClone(updatedModel) : candidate,
-              )
-            : [];
-          return { ...entry, models };
-        },
+      const providers = current["providers"] as Array<Record<string, unknown>>;
+      const idx = providers.findIndex((entry) => entry["id"] === instanceId);
+      if (idx < 0) {
+        throw new Error(`Provider instance "${instanceId}" does not exist.`);
+      }
+      const prev = providers[idx]!;
+      const prevModels = Array.isArray(prev["models"])
+        ? (prev["models"] as ProviderModelIntentEntry[])
+        : [];
+      const modelIdx = prevModels.findIndex((candidate) => candidate.name === modelName);
+      if (modelIdx < 0) {
+        throw new ProviderModelNotFoundError(instanceId, modelName);
+      }
+      const updatedModel = applyProviderModelIntentPatch(
+        prevModels[modelIdx]!,
+        patch,
+        "host.updateConfig.modelPatch",
       );
+      const nextModels = [...prevModels];
+      nextModels[modelIdx] = updatedModel;
+      const nextProviders = [...providers];
+      nextProviders[idx] = { ...prev, models: nextModels };
       const validated = validateExtensionProviderConfigShell({
         ...current,
         providers: nextProviders,
       });
       await writeJsonAtomic(filePath, validated);
+      return updatedModel;
     });
   };
   return context;

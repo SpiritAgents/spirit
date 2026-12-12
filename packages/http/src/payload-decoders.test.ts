@@ -10,6 +10,7 @@ import {
   decodeJsonObject,
   decodeModelRef,
   decodeOptionalChipNavigateMeta,
+  decodeProviderModelIntentPatch,
   decodeUpdateConfigRequest,
   decodeWebWindowId,
   decodeWorkspaceToolTabs,
@@ -336,6 +337,50 @@ describe("domain payload decoders", () => {
     ).toHaveLength(2);
     expectBadRequest(() =>
       decodeWorkspaceToolTabs([{ id: "tab-1", kind: "built-in", builtInKind: "invalid" }]),
+    );
+  });
+
+  it("decodes ProviderModelIntentPatch distinguishing omitted, set, and null clear", () => {
+    expect(
+      decodeProviderModelIntentPatch({
+        effort: "high",
+        serviceTier: null,
+      }),
+    ).toEqual({
+      effort: "high",
+      serviceTier: null,
+    });
+
+    expect(
+      decodeProviderModelIntentPatch({
+        effort: null,
+        thinkingEnabled: false,
+        mode: "deep",
+        profile: null,
+      }),
+    ).toEqual({
+      effort: null,
+      thinkingEnabled: false,
+      mode: "deep",
+      profile: null,
+    });
+
+    const emptyPatch = decodeProviderModelIntentPatch({});
+    expect(emptyPatch).toEqual({});
+    expect("effort" in emptyPatch).toBe(false);
+    expect("serviceTier" in emptyPatch).toBe(false);
+
+    expectBadRequest(() => decodeProviderModelIntentPatch(null), /patch/);
+    expectBadRequest(() => decodeProviderModelIntentPatch({ name: "model-1" }), /patch\.name/);
+    expectBadRequest(() => decodeProviderModelIntentPatch({ effort: "bogus" }), /patch\.effort/);
+    expectBadRequest(
+      () => decodeProviderModelIntentPatch({ serviceTier: "" }),
+      /patch\.serviceTier/,
+    );
+    expectBadRequest(() => decodeProviderModelIntentPatch({ mode: "   " }), /patch\.mode/);
+    expectBadRequest(
+      () => decodeProviderModelIntentPatch({ thinkingEnabled: "true" }),
+      /patch\.thinkingEnabled/,
     );
   });
 });

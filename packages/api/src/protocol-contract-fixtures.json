@@ -674,10 +674,10 @@
     },
     "modelsUpdateRequest": {
       "instanceId": "team-gateway",
-      "model": {
-        "name": "studio-fast-v1",
+      "modelName": "studio-fast-v1",
+      "patch": {
         "effort": "high",
-        "serviceTier": "priority"
+        "serviceTier": null
       }
     },
     "modelsUpdateResponse": {
@@ -694,15 +694,13 @@
         "models": [
           {
             "name": "studio-fast-v1",
-            "effort": "high",
-            "serviceTier": "priority"
+            "effort": "high"
           }
         ]
       },
       "model": {
         "name": "studio-fast-v1",
-        "effort": "high",
-        "serviceTier": "priority"
+        "effort": "high"
       }
     },
     "authBeginRequest": {

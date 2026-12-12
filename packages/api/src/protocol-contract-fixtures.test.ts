@@ -741,10 +741,10 @@ const canonicalFixtures = {
     } satisfies ProviderModelsAddResponse,
     modelsUpdateRequest: {
       instanceId: "team-gateway",
-      model: {
-        name: "studio-fast-v1",
+      modelName: "studio-fast-v1",
+      patch: {
         effort: "high",
-        serviceTier: "priority",
+        serviceTier: null,
       },
     } satisfies ProviderModelsUpdateRequest,
     modelsUpdateResponse: {
@@ -762,14 +762,12 @@ const canonicalFixtures = {
           {
             name: "studio-fast-v1",
             effort: "high",
-            serviceTier: "priority",
           },
         ],
       },
       model: {
         name: "studio-fast-v1",
         effort: "high",
-        serviceTier: "priority",
       },
     } satisfies ProviderModelsUpdateResponse,
     authBeginRequest: {

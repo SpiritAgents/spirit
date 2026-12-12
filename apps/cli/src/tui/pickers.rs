@@ -1,7 +1,7 @@
 use super::image_paths::list_local_image_files;
 use super::*;
 use crate::host_protocol::{
-    ProviderInspectedInstance, ProviderModelIntent, ProviderModelsUpdateRequest,
+    PatchField, ProviderInspectedInstance, ProviderModelIntentPatch, ProviderModelsUpdateRequest,
 };
 use crate::model_registry::ModelRef;
 use crate::view::ModelPickerItemView;
@@ -206,8 +206,9 @@ impl TuiShell {
             cur_idx - 1
         };
         let next_effort = options[next_idx].clone();
-        self.update_model_picker_item_knob(&item, "effort", |intent| {
-            intent.effort = (next_effort != "default").then(|| next_effort.clone());
+        self.update_model_picker_item_knob(&item, "effort", |patch| {
+            patch.effort =
+                PatchField::from_option((next_effort != "default").then(|| next_effort.clone()));
             next_effort.clone()
         });
     }
@@ -220,8 +221,8 @@ impl TuiShell {
             return;
         }
         let next = !item.thinking_enabled.unwrap_or(item.thinking_default_on);
-        self.update_model_picker_item_knob(&item, "thinking", |intent| {
-            intent.thinking_enabled = Some(next);
+        self.update_model_picker_item_knob(&item, "thinking", |patch| {
+            patch.thinking_enabled = PatchField::Set(next);
             if next { "on" } else { "off" }.to_string()
         });
     }
@@ -236,8 +237,8 @@ impl TuiShell {
         let next =
             next_optional_cycle_value(item.service_tier.as_deref(), &item.supported_service_tiers);
         let display = next.clone().unwrap_or_else(|| "default".to_string());
-        self.update_model_picker_item_knob(&item, "serviceTier", |intent| {
-            intent.service_tier = next;
+        self.update_model_picker_item_knob(&item, "serviceTier", |patch| {
+            patch.service_tier = PatchField::from_option(next);
             display
         });
     }
@@ -251,8 +252,8 @@ impl TuiShell {
         }
         let next = next_optional_cycle_value(item.mode.as_deref(), &item.supported_modes);
         let display = next.clone().unwrap_or_else(|| "default".to_string());
-        self.update_model_picker_item_knob(&item, "mode", |intent| {
-            intent.mode = next;
+        self.update_model_picker_item_knob(&item, "mode", |patch| {
+            patch.mode = PatchField::from_option(next);
             display
         });
     }
@@ -263,30 +264,15 @@ impl TuiShell {
         knob_name: &str,
         mutate: F,
     ) where
-        F: FnOnce(&mut ProviderModelIntent) -> String,
+        F: FnOnce(&mut ProviderModelIntentPatch) -> String,
     {
-        let existing_profile = self
-            .runtime
-            .config()
-            .find_provider_entry(&item.provider_id)
-            .and_then(|p| {
-                crate::model_registry::AppConfig::find_model_entry_in_provider(p, &item.name)
-            })
-            .and_then(|m| m.profile.clone());
-
-        let mut intent = ProviderModelIntent {
-            name: item.name.clone(),
-            effort: item.effort.clone(),
-            thinking_enabled: item.thinking_enabled,
-            service_tier: item.service_tier.clone(),
-            mode: item.mode.clone(),
-            profile: existing_profile,
-        };
-        let display_value = mutate(&mut intent);
+        let mut patch = ProviderModelIntentPatch::default();
+        let display_value = mutate(&mut patch);
 
         let request = ProviderModelsUpdateRequest {
             instance_id: item.provider_id.clone(),
-            model: intent,
+            model_name: item.name.clone(),
+            patch,
         };
         match self.runtime.provider_models_update(&request) {
             Ok(_) => {

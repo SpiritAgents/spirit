@@ -228,6 +228,18 @@ describe("createDesktopHttpHost route dispatch and payload validation", () => {
     });
     expect(configRes.status).toBe(200);
 
+    // POST /api/providers/models/update forwards field-level patch with set and null clear
+    const modelUpdateRes = await fetch(`${baseUrl}/api/providers/models/update`, {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({
+        instanceId: "provider-a",
+        modelName: "model-1",
+        patch: { effort: "high", serviceTier: null },
+      }),
+    });
+    expect(modelUpdateRes.status).toBe(200);
+
     // POST /api/sessions/split/model with valid modelRef
     const splitModelRes = await fetch(`${baseUrl}/api/sessions/split/model`, {
       method: "POST",
@@ -290,6 +302,16 @@ describe("createDesktopHttpHost route dispatch and payload validation", () => {
             activeModel: { providerId: "provider-a", name: "model-1" },
             apiBase: "",
             agentMode: "agent",
+          },
+        },
+      },
+      {
+        command: "providerModelsUpdate",
+        payload: {
+          request: {
+            instanceId: "provider-a",
+            modelName: "model-1",
+            patch: { effort: "high", serviceTier: null },
           },
         },
       },
