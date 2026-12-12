@@ -168,3 +168,210 @@ export async function fetchProviderJson<T = unknown>(
     );
   }
 }
+
+const DEFAULT_POLL_INITIAL_DELAY_MS = 3_000;
+const DEFAULT_POLL_MAX_DELAY_MS = 15_000;
+const DEFAULT_POLL_BACKOFF_FACTOR = 1.5;
+const DEFAULT_POLL_TIMEOUT_MS = 15 * 60_000;
+
+export interface PollBackoffOptions {
+  /** Initial sleep duration between poll attempts in milliseconds (defaults to `3000`). */
+  initialDelayMs?: number;
+  /** Maximum sleep duration between poll attempts in milliseconds (defaults to `15000`). */
+  maxDelayMs?: number;
+  /** Backoff multiplier applied after each sleep (`>= 1`, defaults to `1.5`). */
+  backoffFactor?: number;
+  /** Total polling deadline in milliseconds (defaults to `900000` / 15 minutes). */
+  timeoutMs?: number;
+  /** Optional abort signal cancelling pending sleeps and polling loops. */
+  signal?: AbortSignal;
+  /** Error message used for the retryable `"network"` error when polling times out. */
+  timeoutMessage?: string;
+  /** Error message used for the non-retryable `"aborted"` error when aborted. */
+  abortMessage?: string;
+}
+
+/**
+ * Sleeps for `ms` milliseconds unless `signal` is already aborted or aborts mid-sleep,
+ * cleaning up both the timer and abort listener on completion.
+ */
+export function sleepWithAbort(
+  ms: number,
+  signal?: AbortSignal,
+  abortMessage = "Operation was aborted.",
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(
+        new ProviderContractError({
+          kind: "aborted",
+          retryable: false,
+          message: abortMessage,
+        }),
+      );
+      return;
+    }
+
+    const delayMs = Number.isFinite(ms) ? Math.max(0, ms) : 0;
+    const onAbort = () => {
+      cleanup();
+      reject(
+        new ProviderContractError({
+          kind: "aborted",
+          retryable: false,
+          message: abortMessage,
+        }),
+      );
+    };
+    const timer = setTimeout(() => {
+      cleanup();
+      resolve();
+    }, delayMs);
+    const cleanup = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+/**
+ * Repeatedly invokes `poll()` until it returns a non-`undefined` value, backing off
+ * exponentially between attempts up to `maxDelayMs` until `timeoutMs` elapses or `signal` aborts.
+ */
+export async function pollWithBackoff<T>(
+  poll: () => Promise<T | undefined>,
+  options: PollBackoffOptions = {},
+): Promise<T> {
+  const startedAt = Date.now();
+  const maxDelayMs =
+    options.maxDelayMs !== undefined && Number.isFinite(options.maxDelayMs)
+      ? Math.max(0, options.maxDelayMs)
+      : DEFAULT_POLL_MAX_DELAY_MS;
+  let delayMs =
+    options.initialDelayMs !== undefined && Number.isFinite(options.initialDelayMs)
+      ? Math.max(0, options.initialDelayMs)
+      : Math.min(DEFAULT_POLL_INITIAL_DELAY_MS, maxDelayMs);
+  const backoffFactor =
+    options.backoffFactor !== undefined &&
+    Number.isFinite(options.backoffFactor) &&
+    options.backoffFactor >= 1
+      ? options.backoffFactor
+      : DEFAULT_POLL_BACKOFF_FACTOR;
+  const timeoutMs =
+    options.timeoutMs !== undefined && Number.isFinite(options.timeoutMs)
+      ? Math.max(0, options.timeoutMs)
+      : DEFAULT_POLL_TIMEOUT_MS;
+  const abortMessage = options.abortMessage ?? "Polling was aborted.";
+  const timeoutMessage =
+    options.timeoutMessage ?? "Polling timed out while waiting for completion.";
+
+  for (;;) {
+    if (options.signal?.aborted) {
+      throw new ProviderContractError({
+        kind: "aborted",
+        retryable: false,
+        message: abortMessage,
+      });
+    }
+
+    const result = await poll();
+    if (result !== undefined) {
+      return result;
+    }
+
+    if (options.signal?.aborted) {
+      throw new ProviderContractError({
+        kind: "aborted",
+        retryable: false,
+        message: abortMessage,
+      });
+    }
+
+    const elapsedMs = Date.now() - startedAt;
+    if (elapsedMs >= timeoutMs) {
+      throw new ProviderContractError({
+        kind: "network",
+        retryable: true,
+        message: timeoutMessage,
+      });
+    }
+
+    const remainingMs = timeoutMs - elapsedMs;
+    await sleepWithAbort(Math.min(delayMs, remainingMs), options.signal, abortMessage);
+    delayMs = Math.min(Math.round(delayMs * backoffFactor), maxDelayMs);
+  }
+}
+
+export interface MultipartFileFormDataInput {
+  /** RFC 7578 multipart boundary string (without leading `--`). */
+  boundary: string;
+  /** Additional text form fields serialized before the file part (e.g. `{ purpose: "user_data" }`). */
+  fields?: Readonly<Record<string, string>>;
+  /** Form field name for the uploaded file part (defaults to `"file"`). */
+  fileFieldName?: string;
+  /** Filename emitted in the file part's `Content-Disposition` header. */
+  filename: string;
+  /** MIME type emitted in the file part's `Content-Type` header (falls back to `"application/octet-stream"`). */
+  mimeType: string;
+  /** Raw binary payload of the uploaded file. */
+  bytes: Uint8Array;
+}
+
+/**
+ * Encodes an RFC 7578 `multipart/form-data` request body with optional text fields and a
+ * single binary file part using only standard `TextEncoder` and `Uint8Array`.
+ */
+export function encodeMultipartFileFormData(input: MultipartFileFormDataInput): Uint8Array {
+  const { boundary } = input;
+  if (boundary.length === 0 || boundary.length > 70 || /[^\x21-\x7e]|[";\\]/u.test(boundary)) {
+    throw new ProviderContractError({
+      kind: "invalid-request",
+      retryable: false,
+      message:
+        "Multipart boundary must be 1 to 70 printable ASCII characters without whitespace, quotes, semicolons, or backslashes.",
+    });
+  }
+
+  const encoder = new TextEncoder();
+  const safeFileFieldName = (input.fileFieldName ?? "file").replace(/[\r\n"\\]/gu, "_") || "file";
+  const safeName = input.filename.replace(/[\r\n"\\]/gu, "_");
+  const safeMime = input.mimeType.replace(/[\r\n]/gu, "").trim() || "application/octet-stream";
+
+  const parts: Uint8Array[] = [];
+  if (input.fields) {
+    for (const [fieldName, fieldValue] of Object.entries(input.fields)) {
+      const safeFieldName = fieldName.replace(/[\r\n"\\]/gu, "_");
+      parts.push(
+        encoder.encode(
+          `--${boundary}\r\n` +
+            `Content-Disposition: form-data; name="${safeFieldName}"\r\n\r\n` +
+            `${fieldValue}\r\n`,
+        ),
+      );
+    }
+  }
+
+  parts.push(
+    encoder.encode(
+      `--${boundary}\r\n` +
+        `Content-Disposition: form-data; name="${safeFileFieldName}"; filename="${safeName}"\r\n` +
+        `Content-Type: ${safeMime}\r\n\r\n`,
+    ),
+  );
+  parts.push(input.bytes);
+  parts.push(encoder.encode(`\r\n--${boundary}--\r\n`));
+
+  let totalLength = 0;
+  for (const part of parts) {
+    totalLength += part.byteLength;
+  }
+
+  const merged = new Uint8Array(totalLength);
+  let offset = 0;
+  for (const part of parts) {
+    merged.set(part, offset);
+    offset += part.byteLength;
+  }
+  return merged;
+}

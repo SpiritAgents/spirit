@@ -8,6 +8,7 @@ import {
 } from "@spiritagent/provider";
 import {
   asRecord,
+  encodeMultipartFileFormData,
   fetchProviderJson,
   readFiniteNumber,
   readNonEmptyString,
@@ -24,43 +25,6 @@ export interface MetaFileUploadOptions {
   assets: ProviderAssetsAccessor;
   signal: AbortSignal;
   cache?: Map<string, string>;
-}
-
-function encodeMultipartFormData(input: {
-  boundary: string;
-  filename: string;
-  mimeType: string;
-  bytes: Uint8Array;
-  purpose: string;
-}): Uint8Array {
-  const encoder = new TextEncoder();
-  const safeName = input.filename.replace(/[\r\n"]/gu, "_");
-  const safeMime = input.mimeType.replace(/[\r\n]/gu, "") || "application/octet-stream";
-
-  const purposePart = encoder.encode(
-    `--${input.boundary}\r\n` +
-      `Content-Disposition: form-data; name="purpose"\r\n\r\n` +
-      `${input.purpose}\r\n`,
-  );
-  const fileHeader = encoder.encode(
-    `--${input.boundary}\r\n` +
-      `Content-Disposition: form-data; name="file"; filename="${safeName}"\r\n` +
-      `Content-Type: ${safeMime}\r\n\r\n`,
-  );
-  const closing = encoder.encode(`\r\n--${input.boundary}--\r\n`);
-
-  const merged = new Uint8Array(
-    purposePart.byteLength + fileHeader.byteLength + input.bytes.byteLength + closing.byteLength,
-  );
-  let offset = 0;
-  merged.set(purposePart, offset);
-  offset += purposePart.byteLength;
-  merged.set(fileHeader, offset);
-  offset += fileHeader.byteLength;
-  merged.set(input.bytes, offset);
-  offset += input.bytes.byteLength;
-  merged.set(closing, offset);
-  return merged;
 }
 
 /**
@@ -90,12 +54,12 @@ export async function uploadMetaResponsesAsset(
 
   const filename = loaded.filename ?? assetRef.filename ?? `${assetRef.id}.bin`;
   const boundary = `----spirit-meta-${randomBytes(12).toString("hex")}`;
-  const body = encodeMultipartFormData({
+  const body = encodeMultipartFileFormData({
     boundary,
+    fields: { purpose },
     filename,
     mimeType: loaded.mimeType,
     bytes: loaded.bytes,
-    purpose,
   });
 
   const payload = await fetchProviderJson<unknown>({

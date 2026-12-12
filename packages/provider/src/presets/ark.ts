@@ -3,6 +3,8 @@ import { classifyHttpStatus, ProviderContractError } from "../error.js";
 import {
   asRecord,
   fetchProviderJson,
+  type PollBackoffOptions,
+  pollWithBackoff,
   readNonEmptyString,
   readPositiveInteger,
   readStringArray,
@@ -89,87 +91,15 @@ export function parseArkCatalogPayload(payload: unknown): ModelProfile[] {
   return profiles;
 }
 
-export interface ArkVideoPollOptions {
-  initialDelayMs?: number;
-  maxDelayMs?: number;
-  timeoutMs?: number;
-}
+export type ArkVideoPollOptions = Pick<
+  PollBackoffOptions,
+  "initialDelayMs" | "maxDelayMs" | "timeoutMs"
+>;
 
 export interface CreateArkVideoCapabilityOptions {
   baseUrl: string;
   requireApiKey: () => Promise<string>;
   pollOptions?: ArkVideoPollOptions;
-}
-
-const DEFAULT_INITIAL_DELAY_MS = 3_000;
-const DEFAULT_MAX_DELAY_MS = 15_000;
-const DEFAULT_TIMEOUT_MS = 15 * 60_000;
-
-function sleepWithAbort(ms: number, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    if (signal.aborted) {
-      reject(
-        new ProviderContractError({
-          kind: "aborted",
-          retryable: false,
-          message: "Video generation polling was aborted.",
-        }),
-      );
-      return;
-    }
-    const timer = setTimeout(() => {
-      signal.removeEventListener("abort", onAbort);
-      resolve();
-    }, ms);
-    const onAbort = () => {
-      clearTimeout(timer);
-      reject(
-        new ProviderContractError({
-          kind: "aborted",
-          retryable: false,
-          message: "Video generation polling was aborted.",
-        }),
-      );
-    };
-    signal.addEventListener("abort", onAbort, { once: true });
-  });
-}
-
-async function pollUntil<T>(
-  poll: () => Promise<T | undefined>,
-  signal: AbortSignal,
-  options: ArkVideoPollOptions = {},
-): Promise<T> {
-  const startedAt = Date.now();
-  let delayMs = options.initialDelayMs ?? DEFAULT_INITIAL_DELAY_MS;
-  const maxDelayMs = options.maxDelayMs ?? DEFAULT_MAX_DELAY_MS;
-  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-
-  while (true) {
-    if (signal.aborted) {
-      throw new ProviderContractError({
-        kind: "aborted",
-        retryable: false,
-        message: "Video generation polling was aborted.",
-      });
-    }
-
-    const result = await poll();
-    if (result !== undefined) {
-      return result;
-    }
-
-    if (Date.now() - startedAt >= timeoutMs) {
-      throw new ProviderContractError({
-        kind: "network",
-        retryable: true,
-        message: "Video generation timed out while waiting for provider completion.",
-      });
-    }
-
-    await sleepWithAbort(delayMs, signal);
-    delayMs = Math.min(Math.round(delayMs * 1.5), maxDelayMs);
-  }
 }
 
 /** Creates a shared Ark asynchronous video generation capability (task create -> poll -> download -> save asset). */
@@ -212,7 +142,7 @@ export function createArkVideoCapability(
       }
 
       const statusUrl = `${baseUrl}/contents/generations/tasks/${encodeURIComponent(taskId)}`;
-      const completed = await pollUntil(
+      const completed = await pollWithBackoff(
         async () => {
           const status = await fetchProviderJson<unknown>({
             fetch: ctx.fetch,
@@ -248,8 +178,12 @@ export function createArkVideoCapability(
           }
           return undefined;
         },
-        request.signal,
-        options.pollOptions,
+        {
+          ...options.pollOptions,
+          signal: request.signal,
+          abortMessage: "Video generation polling was aborted.",
+          timeoutMessage: "Video generation timed out while waiting for provider completion.",
+        },
       );
 
       const videoUrl = readNonEmptyString(asRecord(completed.content)?.video_url);
