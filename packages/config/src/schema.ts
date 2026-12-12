@@ -7,34 +7,25 @@ import {
   type ProviderInstanceConfigEntry,
   type ProviderModelIntentEntry,
 } from "./provider-config.js";
-
-export const SPIRIT_CONFIG_SCHEMA_VERSION = 1 as const;
-
-export class SpiritConfigSchemaError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "SpiritConfigSchemaError";
-  }
-}
-
-export interface ModelRef {
-  providerId: string;
-  name: string;
-}
-
-export interface ProviderKeyringReference {
-  service: string;
-  account: string;
-}
+import {
+  SPIRIT_CONFIG_SCHEMA_VERSION,
+  SpiritConfigSchemaError,
+  type ModelRef,
+  type ProviderKeyringReference,
+} from "./schema-base.js";
 
 export type ModelEntry = ProviderModelIntentEntry;
 export type ProviderEntry = ProviderInstanceConfigEntry;
 export type SpiritConfigFile = ExtensionSpiritConfigFile;
 
 export {
+  SPIRIT_CONFIG_SCHEMA_VERSION,
+  SpiritConfigSchemaError,
   validateExtensionProviderConfigShell,
   type ExtensionSpiritConfigFile,
+  type ModelRef,
   type ProviderInstanceConfigEntry,
+  type ProviderKeyringReference,
   type ProviderModelIntentEntry,
 };
 

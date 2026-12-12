@@ -26,8 +26,11 @@ import { type ApprovalLevel } from "@spiritagent/api/approval-level";
 import type { QueuedUserTurn } from "./message-queue.js";
 import type { DesktopTimelineTurnSnapshot } from "./message-timeline.js";
 import { DesktopMessageTimeline } from "./message-timeline.js";
-import type { SessionBundle } from "./session-bundle.js";
-import { isSessionBundleBusy } from "./direct-media-turn.js";
+import {
+  isSessionBundleBusy,
+  nextMessageIdFromMessages,
+  type SessionBundle,
+} from "./session-bundle.js";
 import {
   normalizeMessageAuxSnapshot,
   normalizeToolBlockSnapshot,
@@ -272,9 +275,7 @@ export function buildArchiveAssistantAuxFromConversation(
   });
 }
 
-export function nextMessageIdFromMessages(messages: ConversationMessageSnapshot[]): number {
-  return Math.max(0, ...messages.map((message) => message.id)) + 1;
-}
+export { nextMessageIdFromMessages };
 
 function cloneConversationMessages(
   messages: ConversationMessageSnapshot[],

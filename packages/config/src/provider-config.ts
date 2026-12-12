@@ -12,7 +12,7 @@ import {
   SpiritConfigSchemaError,
   type ModelRef,
   type ProviderKeyringReference,
-} from "./schema.js";
+} from "./schema-base.js";
 
 /** One credential channel declaration stored under `providers[].credentials[slot]`. */
 export interface ProviderCredentialChannel {

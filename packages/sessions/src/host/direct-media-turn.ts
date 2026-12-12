@@ -27,10 +27,13 @@ import {
 
 import type { DesktopToolRequest } from "@spiritagent/api/commands";
 import { deriveSessionTitleFallbackSeed } from "../session-title.js";
-import { DRAFT_SESSION_DISPLAY_NAME, type SessionBundle } from "./session-bundle.js";
+import {
+  DRAFT_SESSION_DISPLAY_NAME,
+  isSessionBundleBusy,
+  type SessionBundle,
+} from "./session-bundle.js";
 import { updateDaemonSession } from "./daemon-sessions.js";
 import { sharedDesktopServerClient } from "./remote-runtime.js";
-import { isWorktreeBootstrapInFlight } from "./worktree-bootstrap-card.js";
 import { syncRuntimeHistoryFromBundleArchive } from "./conversation-continuation.js";
 import type { SessionTurnOrchestratorContext } from "./session-turn-orchestrator.js";
 import { spiritDataDir, type DesktopConfigFile } from "./storage.js";
@@ -141,18 +144,7 @@ function renderDirectMediaError(error: unknown): string {
   return String(error);
 }
 
-export function isSessionBundleBusy(bundle: SessionBundle | undefined): boolean {
-  if (!bundle) {
-    return false;
-  }
-  if (bundle.directMediaTurnInFlight === true) {
-    return true;
-  }
-  if (isWorktreeBootstrapInFlight(bundle.pendingWorktreeBootstrap)) {
-    return true;
-  }
-  return bundle.runtime?.isBusy() === true;
-}
+export { isSessionBundleBusy };
 
 export function beginDirectMediaTurn(
   ctx: SessionTurnOrchestratorContext,
