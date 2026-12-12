@@ -104,6 +104,7 @@ function makeModelsFixture() {
       label: "Demo Provider",
       enabled: true,
       status: "ready",
+      credentialsConfigured: true,
       contribution,
       configErrors: [],
       models: [

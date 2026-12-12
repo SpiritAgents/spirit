@@ -75,6 +75,7 @@ test("hybrid provider cards hide Add Model Manually when catalog-populated and s
       label: "Hybrid Catalog Mode",
       enabled: true,
       status: "ready",
+      credentialsConfigured: true,
       contribution: hybridContribution,
       configErrors: [],
       models: [
@@ -94,6 +95,7 @@ test("hybrid provider cards hide Add Model Manually when catalog-populated and s
       label: "Hybrid Manual Mode",
       enabled: true,
       status: "ready",
+      credentialsConfigured: true,
       contribution: hybridContribution,
       configErrors: [],
       models: [
@@ -113,6 +115,7 @@ test("hybrid provider cards hide Add Model Manually when catalog-populated and s
       label: "Hybrid Empty Mode",
       enabled: true,
       status: "ready",
+      credentialsConfigured: true,
       contribution: hybridContribution,
       configErrors: [],
       models: [],
@@ -124,6 +127,7 @@ test("hybrid provider cards hide Add Model Manually when catalog-populated and s
       label: "Catalog Only Empty",
       enabled: true,
       status: "ready",
+      credentialsConfigured: true,
       contribution: catalogOnlyContribution,
       configErrors: [],
       models: [],
@@ -135,6 +139,7 @@ test("hybrid provider cards hide Add Model Manually when catalog-populated and s
       label: "Manual Only Populated",
       enabled: true,
       status: "ready",
+      credentialsConfigured: true,
       contribution: manualOnlyContribution,
       configErrors: [],
       models: [

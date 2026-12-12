@@ -1,4 +1,5 @@
 import { CodeCompletionEditJournal } from "@spiritagent/code-completion";
+import { isProviderModelReady } from "@spiritagent/api/provider-readiness";
 import { findProviderEntry, modelRefKey, modelRefsEqual } from "@spiritagent/config";
 import type {
   CodeCompletionResponse,
@@ -42,7 +43,10 @@ import {
   type HostModelCommandContext,
 } from "@spiritagent/sessions/host/host-model-commands";
 import { sharedDesktopServerClient } from "@spiritagent/sessions/host/remote-runtime";
-import type { SessionBundle } from "@spiritagent/sessions/host/session-bundle";
+import {
+  deferRuntimeRefreshWhileBusy,
+  type SessionBundle,
+} from "@spiritagent/sessions/host/session-bundle";
 import { loadConfig, spiritDataDir } from "@spiritagent/sessions/host/storage";
 import {
   buildContextUsagePercent,
@@ -215,6 +219,7 @@ export class ProvidersConfigController {
   }
 
   private async syncAfterProviderMutation(options?: {
+    instanceId?: string;
     inferencePreferenceOnly?: boolean;
   }): Promise<void> {
     if (!this.ctx.state()) {
@@ -229,32 +234,46 @@ export class ProvidersConfigController {
       const nextConfig = await loadConfig();
       state.config = nextConfig;
       this.invalidateProviderProfileCache();
+      const activeBundle = this.ctx.activeBundle();
       const activeModelChanged = !modelRefsEqual(prevActiveModel, nextConfig.activeModel);
       if (activeModelChanged) {
         this.clearActiveBundleContextUsage();
-        this.ctx.activeBundle().activeModel = nextConfig.activeModel;
+        activeBundle.activeModel = nextConfig.activeModel;
       }
       const inferencePreferenceOnly =
         options?.inferencePreferenceOnly === true && !activeModelChanged;
+      const mutatedInstanceId = options?.instanceId?.trim();
+      if (mutatedInstanceId && typeof this.ctx.sessionRegistry.all === "function") {
+        for (const bundle of this.ctx.sessionRegistry.all()) {
+          if (bundle.id === activeBundle.id || !bundle.runtime?.isBusy()) {
+            continue;
+          }
+          const bundleProviderId =
+            bundle.activeModel?.providerId ??
+            resolveEffectivePaneActiveModel(bundle, state).providerId;
+          if (bundleProviderId === mutatedInstanceId) {
+            deferRuntimeRefreshWhileBusy(bundle, {
+              kind: inferencePreferenceOnly ? "inference-preference" : "full",
+              refreshDaemonConfig: true,
+            });
+          }
+        }
+      }
       if (inferencePreferenceOnly) {
         await this.ctx.runtime.refreshActiveModelTransportConfig();
       } else if (this.ctx.isActiveRuntimeBusy()) {
-        this.ctx.activeBundle().deferredRuntimeRefreshWhileBusy = true;
-        const effectiveActiveModel = resolveEffectivePaneActiveModel(
-          this.ctx.activeBundle(),
-          state,
-        );
+        deferRuntimeRefreshWhileBusy(activeBundle, {
+          kind: "full",
+          refreshDaemonConfig: true,
+        });
+        const effectiveActiveModel = resolveEffectivePaneActiveModel(activeBundle, state);
         const listed = effectiveActiveModel.providerId
           ? await this.providerListInstances().catch(() => ({ instances: [] }))
           : { instances: [] };
-        const activeInstance = listed.instances.find(
-          (entry) => entry.id === effectiveActiveModel.providerId,
-        );
         this.ctx.setActiveApiKeyConfigured(
-          Boolean(activeInstance && activeInstance.enabled && activeInstance.status === "ready"),
+          isProviderModelReady(listed.instances, effectiveActiveModel),
         );
       } else {
-        this.ctx.activeBundle().deferredRuntimeRefreshWhileBusy = false;
         await this.ctx.runtime.refreshRuntime({ refreshDaemonConfig: true });
       }
       this.ctx.runtime.emitLiveSnapshotUpdate();
@@ -283,7 +302,7 @@ export class ProvidersConfigController {
       "provider.connect",
       request,
     );
-    await this.syncAfterProviderMutation();
+    await this.syncAfterProviderMutation({ instanceId: response.instance.id });
     return response;
   }
 
@@ -294,7 +313,7 @@ export class ProvidersConfigController {
       "provider.disconnect",
       request,
     );
-    await this.syncAfterProviderMutation();
+    await this.syncAfterProviderMutation({ instanceId: request.instanceId });
     return response;
   }
 
@@ -325,7 +344,7 @@ export class ProvidersConfigController {
       "provider.models.add",
       request,
     );
-    await this.syncAfterProviderMutation();
+    await this.syncAfterProviderMutation({ instanceId: request.instanceId });
     return response;
   }
 
@@ -336,7 +355,10 @@ export class ProvidersConfigController {
       "provider.models.update",
       request,
     );
-    await this.syncAfterProviderMutation({ inferencePreferenceOnly: true });
+    await this.syncAfterProviderMutation({
+      instanceId: request.instanceId,
+      inferencePreferenceOnly: true,
+    });
     return response;
   }
 
@@ -346,7 +368,7 @@ export class ProvidersConfigController {
       request,
     );
     if (response.status === "completed" || response.step?.type === "completed") {
-      await this.syncAfterProviderMutation();
+      await this.syncAfterProviderMutation({ instanceId: response.instanceId });
     }
     return response;
   }
@@ -357,7 +379,7 @@ export class ProvidersConfigController {
       request,
     );
     if (response.status === "completed" || response.step?.type === "completed") {
-      await this.syncAfterProviderMutation();
+      await this.syncAfterProviderMutation({ instanceId: response.instanceId });
     }
     return response;
   }

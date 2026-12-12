@@ -444,13 +444,13 @@ export async function connectProviderInstance(
         await registry.testInstanceConnection(testCandidateConfig, instanceId, request.signal);
       }
     } catch (error) {
-      await registry.disposeInstance(instanceId);
+      await registry.disposeInstance(instanceId, { abortInFlight: false });
       throw error;
     }
 
     // Tear down the overlay test handle before writing real keyring secrets / priming catalog.
     if (!request.skipTestConnection) {
-      await registry.disposeInstance(instanceId);
+      await registry.disposeInstance(instanceId, { abortInFlight: false });
     }
 
     const lockOptions =
@@ -487,7 +487,7 @@ export async function connectProviderInstance(
       if (writtenSlots.length > 0) {
         // Evict any cached live handle (e.g. when skipTestConnection is true) so catalog warmup
         // instantiates with the newly written internal keyring credentials.
-        await registry.disposeInstance(instanceId);
+        await registry.disposeInstance(instanceId, { abortInFlight: false });
       }
 
       if (request.primeCatalog && contribution.models.catalog) {
@@ -569,7 +569,7 @@ export async function connectProviderInstance(
       persistedEntry = updated.result;
       committed = true;
     } catch (error) {
-      await registry.disposeInstance(instanceId);
+      await registry.disposeInstance(instanceId, { abortInFlight: false });
       await rollbackWrittenCredentialSlots(
         registry.spiritDataDir,
         instanceId,
@@ -579,7 +579,7 @@ export async function connectProviderInstance(
       throw error;
     }
 
-    await registry.disposeInstance(instanceId);
+    await registry.disposeInstance(instanceId, { abortInFlight: false });
 
     return {
       instance: persistedEntry,
@@ -761,7 +761,9 @@ export async function updateProviderInstance(
     request.credentials !== undefined ||
     request.credentialChannels !== undefined
   ) {
-    await registry.disposeInstance(request.instanceId);
+    await registry.disposeInstance(request.instanceId, {
+      abortInFlight: request.enabled === false,
+    });
   }
 
   return {
@@ -1237,7 +1239,7 @@ export class ProviderAuthorizationOrchestrator {
             nextProviders[idx] = nextEntry;
             return { next: { ...current, providers: nextProviders }, result: undefined };
           });
-          await this.registry.disposeInstance(session.instanceId);
+          await this.registry.disposeInstance(session.instanceId, { abortInFlight: false });
         }
         if (session.status !== "running") {
           if (!session.isExistingInstance) {

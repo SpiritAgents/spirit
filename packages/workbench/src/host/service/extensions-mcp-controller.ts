@@ -113,6 +113,7 @@ import {
   refreshMcpServices,
   sharedMcpServiceForWorkspace as sharedMcpServiceForWorkspaceFromSessions,
 } from "@spiritagent/sessions/host/service-mcp";
+import { deferRuntimeRefreshWhileBusy } from "@spiritagent/sessions/host/session-bundle";
 import type { SessionBundle } from "@spiritagent/sessions/host/session-bundle";
 import {
   createDesktopExtensionStateStore,
@@ -231,7 +232,7 @@ export class ExtensionsMcpController {
           }
           await this.refreshSharedMcpConfigAfterExtensionMutation();
           if (this.ctx.isActiveRuntimeBusy()) {
-            this.ctx.activeBundle().deferredRuntimeRefreshWhileBusy = true;
+            deferRuntimeRefreshWhileBusy(this.ctx.activeBundle());
           } else {
             await this.ctx.runtime.refreshRuntime();
           }
@@ -1017,11 +1018,10 @@ export class ExtensionsMcpController {
     await this.refreshSharedMcpConfigAfterExtensionMutation();
 
     if (this.ctx.isActiveRuntimeBusy()) {
-      this.ctx.activeBundle().deferredRuntimeRefreshWhileBusy = true;
+      deferRuntimeRefreshWhileBusy(this.ctx.activeBundle());
       return;
     }
 
-    this.ctx.activeBundle().deferredRuntimeRefreshWhileBusy = false;
     await this.ctx.runtime.refreshRuntime();
     this.ctx.setLastRuntimeError("");
   }
@@ -1058,10 +1058,9 @@ export class ExtensionsMcpController {
     await this.ctx.runSerialized(async () => {
       const bundle = this.ctx.activeBundle();
       if (bundle.runtime?.isBusy() || this.ctx.sessions.isBundleConversationBusy(bundle)) {
-        bundle.deferredRuntimeRefreshWhileBusy = true;
+        deferRuntimeRefreshWhileBusy(bundle);
         return;
       }
-      bundle.deferredRuntimeRefreshWhileBusy = false;
       await this.ctx.runtime.refreshRuntimeForBundle(bundle);
       this.ctx.setLastRuntimeError("");
     }, "extension-warmup-apply");

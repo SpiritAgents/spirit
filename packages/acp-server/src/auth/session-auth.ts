@@ -1,3 +1,4 @@
+import { isProviderModelReady } from "@spiritagent/api/provider-readiness";
 import type { ProviderListInstancesResponse } from "@spiritagent/api/types";
 import { PROVIDER_LIST_INSTANCES } from "@spiritagent/server";
 
@@ -22,15 +23,7 @@ export function isProviderInstancesResponseReady(
 
   const active = response.activeModel;
   if (active && active.providerId?.trim() && active.name?.trim()) {
-    const entry = response.instances.find(
-      (candidate) =>
-        candidate.id === active.providerId &&
-        candidate.enabled &&
-        candidate.status === "ready" &&
-        candidate.credentialsConfigured === true &&
-        candidate.models.some((model) => model.name === active.name),
-    );
-    return entry !== undefined;
+    return isProviderModelReady(response.instances, active);
   }
 
   return response.instances.some(

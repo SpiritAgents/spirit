@@ -329,7 +329,6 @@ export async function finishSessionActivationCommand(
   }
   await ctx.refreshTodoSnapshotForBundle(bundle);
   await ctx.refreshRuntimeForBundle(bundle);
-  await ctx.flushDeferredRuntimeRefreshIfIdle(bundle);
   ctx.syncActiveRuntimePointer();
   if (options?.sessionStartSource) {
     await ctx.runSessionStartForBundle?.(bundle, options.sessionStartSource);

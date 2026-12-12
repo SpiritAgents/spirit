@@ -551,6 +551,7 @@ const canonicalFixtures = {
           label: "Primary Gateway",
           enabled: true,
           status: "ready",
+          credentialsConfigured: true,
           configErrors: [],
           models: [
             {
@@ -629,6 +630,7 @@ const canonicalFixtures = {
           status: "unavailable",
           unavailableReason: "instance-disabled",
           unavailableDetail: "Disabled in workspace settings",
+          credentialsConfigured: false,
           configErrors: ["Missing baseUrl configuration"],
           models: [],
         },

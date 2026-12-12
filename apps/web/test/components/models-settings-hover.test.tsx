@@ -66,6 +66,7 @@ test("reconnecting a 0-model provider pre-fills existingConfig and manual provid
     label: "Custom",
     enabled: true,
     status: "ready",
+    credentialsConfigured: true,
     contribution: manualContribution,
     configErrors: [],
     models: [],
@@ -178,6 +179,7 @@ test("model rows stay free of inline status badges and surface delisted and unkn
     label: "Manual Provider",
     enabled: true,
     status: "ready",
+    credentialsConfigured: true,
     contribution: manualContribution,
     configErrors: [],
     models: [
@@ -197,6 +199,7 @@ test("model rows stay free of inline status badges and surface delisted and unkn
     label: "Catalog Provider",
     enabled: true,
     status: "ready",
+    credentialsConfigured: true,
     contribution: catalogContribution,
     configErrors: [],
     models: [

@@ -25,6 +25,10 @@ import {
 } from "./model-config-access.js";
 import { callDesktopRemoteControl } from "./remote-control-client.js";
 import {
+  deferRuntimeRefreshWhileBusy,
+  type DeferredRuntimeRefreshIntent,
+} from "./session-bundle.js";
+import {
   loadConfig,
   loadHostMetadata,
   normalizeAgentsConfig,
@@ -45,7 +49,7 @@ interface HostModelState {
 interface HostModelBundle {
   activePlanPath?: string;
   activeModel?: ModelRef;
-  deferredRuntimeRefreshWhileBusy: boolean;
+  deferredRuntimeRefreshWhileBusy?: DeferredRuntimeRefreshIntent;
 }
 
 export interface HostModelCommandContext {
@@ -436,12 +440,10 @@ export async function updateConfigCommand(
     const deferRuntimeRefresh = wasBusy && transportOrPlanChanged;
 
     if (deferRuntimeRefresh) {
-      ctx.activeBundle().deferredRuntimeRefreshWhileBusy = true;
+      deferRuntimeRefreshWhileBusy(ctx.activeBundle());
     } else if (inferencePreferenceOnlyUpdate) {
-      ctx.activeBundle().deferredRuntimeRefreshWhileBusy = false;
       await ctx.refreshActiveModelTransportConfig();
     } else {
-      ctx.activeBundle().deferredRuntimeRefreshWhileBusy = false;
       await ctx.refreshRuntime();
     }
 
@@ -449,8 +451,10 @@ export async function updateConfigCommand(
       await ctx.refreshLspSnapshot();
     }
 
-    ctx.setLastRuntimeError("");
-    await ctx.flushDeferredRuntimeRefreshIfIdle();
+    if (deferRuntimeRefresh) {
+      ctx.setLastRuntimeError("");
+      await ctx.flushDeferredRuntimeRefreshIfIdle();
+    }
     return ctx.buildSnapshot();
   });
 }

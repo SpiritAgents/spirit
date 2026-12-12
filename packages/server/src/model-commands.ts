@@ -32,7 +32,7 @@ function modelContext(): HostModelCommandContext {
     requireState: () => {
       throw new Error("Model command state has not been initialized.");
     },
-    activeBundle: () => ({ deferredRuntimeRefreshWhileBusy: false }),
+    activeBundle: () => ({}),
     isRuntimeBusy: () => false,
     refreshRuntime: async () => {},
     refreshActiveModelTransportConfig: async () => {},
@@ -151,7 +151,6 @@ async function createInitializedModelContext(
   const context = modelContext();
   context.requireState = () => ({ workspaceRoot, workspaceBinding: "project", config, metadata });
   context.activeBundle = () => ({
-    deferredRuntimeRefreshWhileBusy: false,
     activeModel: config.activeModel,
   });
   context.updateProviderModel = async (instanceId, modelName, patch) => {

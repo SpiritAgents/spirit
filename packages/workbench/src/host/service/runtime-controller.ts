@@ -8,6 +8,7 @@ import type {
   SessionStartHookInput,
 } from "@spiritagent/agent-core";
 import type { DesktopToolRequest } from "@spiritagent/api/commands";
+import { isProviderModelReady } from "@spiritagent/api/provider-readiness";
 import type { SessionRewindResult } from "@spiritagent/api/stored-sessions";
 import type { HostTodoRecord } from "@spiritagent/api/tools";
 import type {
@@ -80,7 +81,11 @@ import {
   cloneArchiveSubagentSessions,
   mapPendingQuestions,
 } from "@spiritagent/sessions/host/service-utils";
-import { markSessionStarted, type SessionBundle } from "@spiritagent/sessions/host/session-bundle";
+import {
+  deferRuntimeRefreshWhileBusy,
+  markSessionStarted,
+  type SessionBundle,
+} from "@spiritagent/sessions/host/session-bundle";
 import {
   markTimelinesPersisted,
   persistDesktopSessionBundle,
@@ -370,7 +375,7 @@ export class RuntimeController {
     const bundle = this.ctx.activeBundle();
     const hadRuntime = bundle.runtime !== undefined;
     await this.refreshRuntimeForBundle(bundle, options);
-    if (bundle.runtime) {
+    if (bundle.runtime && !bundle.runtime.isBusy()) {
       this.scheduleSessionStartForBundle(bundle, hadRuntime ? "resume" : "startup");
     }
   }
@@ -546,11 +551,8 @@ export class RuntimeController {
     const listed = effectiveActiveModel.providerId
       ? await this.ctx.providers.providerListInstances().catch(() => ({ instances: [] }))
       : { instances: [] };
-    const activeInstance = listed.instances.find(
-      (entry) => entry.id === effectiveActiveModel.providerId,
-    );
     this.ctx.setActiveApiKeyConfigured(
-      Boolean(activeInstance && activeInstance.enabled && activeInstance.status === "ready"),
+      isProviderModelReady(listed.instances, effectiveActiveModel),
     );
   }
 
@@ -562,19 +564,34 @@ export class RuntimeController {
     if (bundle.activeSession?.kind === "ephemeral") {
       return;
     }
-    const inferencePreferenceOnly = options.inferencePreferenceOnly === true;
+    if (bundle.runtime?.isBusy()) {
+      deferRuntimeRefreshWhileBusy(bundle, {
+        kind: options.inferencePreferenceOnly === true ? "inference-preference" : "full",
+        refreshDaemonConfig:
+          options.refreshDaemonConfig === true || options.inferencePreferenceOnly === true,
+      });
+      return;
+    }
+    const deferred = bundle.deferredRuntimeRefreshWhileBusy;
+    const inferencePreferenceOnly =
+      options.inferencePreferenceOnly === true && deferred?.kind !== "full";
+    const refreshDaemonConfig =
+      options.refreshDaemonConfig === true ||
+      inferencePreferenceOnly ||
+      deferred?.refreshDaemonConfig === true;
+    const effectiveOptions = {
+      ...(inferencePreferenceOnly ? { inferencePreferenceOnly: true } : {}),
+      ...(refreshDaemonConfig ? { refreshDaemonConfig: true } : {}),
+    };
+    const isActiveBundle = bundle.id === this.ctx.sessionRegistry.activeSessionId();
     const hadRuntime = bundle.runtime !== undefined;
     if (hadRuntime && !inferencePreferenceOnly) {
       await this.runSessionEndForBundle(bundle, "switch");
     }
-    if (!inferencePreferenceOnly) {
+    if (isActiveBundle && !inferencePreferenceOnly) {
       await this.syncPlanStateForBundle(bundle);
     }
     const effectiveActiveModel = resolveEffectivePaneActiveModel(bundle, state);
-    if (inferencePreferenceOnly && bundle.runtime?.isBusy()) {
-      bundle.deferredInferencePreferenceRefreshWhileBusy = true;
-      return;
-    }
 
     const archive = this.buildRuntimeArchive(bundle);
     const previousRuntime = bundle.runtime;
@@ -583,7 +600,7 @@ export class RuntimeController {
       state,
       effectiveActiveModel,
       archive,
-      options,
+      effectiveOptions,
     );
 
     try {
@@ -591,6 +608,9 @@ export class RuntimeController {
       runtime.setLoopEnabled(bundle.loopEnabled);
       bundle.runtime = runtime;
       bundle.storedInDaemon = true;
+      if (bundle.deferredRuntimeRefreshWhileBusy === deferred) {
+        bundle.deferredRuntimeRefreshWhileBusy = undefined;
+      }
       this.ctx.extensions.flushPendingMcpAppContexts(bundle, runtime);
 
       const restoredPresentation = runtime.takeRestoredPresentation();
@@ -603,8 +623,10 @@ export class RuntimeController {
       await this.persistSessionBundle(bundle);
       // The new runtime is attached to the same daemon session, so the old one only stops listening.
       await previousRuntime?.dispose();
-      await this.refreshActiveApiKeyReadiness(effectiveActiveModel);
-      this.ctx.setLastRuntimeError("");
+      if (isActiveBundle) {
+        await this.refreshActiveApiKeyReadiness(effectiveActiveModel);
+        this.ctx.setLastRuntimeError("");
+      }
       await this.refreshTodoSnapshotForBundle(bundle);
       bundle.runtimeActivationSignature = this.ctx.sessions.runtimeActivationSignature(bundle);
     } catch (error) {
@@ -619,29 +641,36 @@ export class RuntimeController {
       }
       await previousRuntime?.close();
       bundle.runtime = undefined;
-      this.ctx.setActiveApiKeyConfigured(false);
-      this.ctx.setLastRuntimeError(error instanceof Error ? error.message : String(error));
+      if (isActiveBundle) {
+        this.ctx.setActiveApiKeyConfigured(false);
+        this.ctx.setLastRuntimeError(error instanceof Error ? error.message : String(error));
+      }
     }
   }
 
   async flushDeferredRuntimeRefreshIfIdle(
     bundle: SessionBundle = this.ctx.activeBundle(),
   ): Promise<void> {
-    const fullRefreshDeferred = bundle.deferredRuntimeRefreshWhileBusy;
-    const inferencePreferenceDeferred = bundle.deferredInferencePreferenceRefreshWhileBusy;
-    if (!fullRefreshDeferred && !inferencePreferenceDeferred) {
+    const deferred = bundle.deferredRuntimeRefreshWhileBusy;
+    if (!deferred) {
       return;
     }
     if (bundle.runtime?.isBusy()) {
       return;
     }
-    bundle.deferredRuntimeRefreshWhileBusy = false;
-    bundle.deferredInferencePreferenceRefreshWhileBusy = false;
-    await this.refreshRuntimeForBundle(
-      bundle,
-      fullRefreshDeferred ? {} : { inferencePreferenceOnly: true },
-    );
-    this.ctx.setLastRuntimeError("");
+    const hadRuntime = bundle.runtime !== undefined;
+    await this.refreshRuntimeForBundle(bundle, {
+      ...(deferred.kind === "inference-preference" ? { inferencePreferenceOnly: true } : {}),
+      ...(deferred.refreshDaemonConfig ? { refreshDaemonConfig: true } : {}),
+    });
+    if (
+      deferred.kind === "full" &&
+      bundle.runtime &&
+      !bundle.runtime.isBusy() &&
+      bundle.deferredRuntimeRefreshWhileBusy === undefined
+    ) {
+      this.scheduleSessionStartForBundle(bundle, hadRuntime ? "resume" : "startup");
+    }
   }
 
   async ensureToolExecutor(

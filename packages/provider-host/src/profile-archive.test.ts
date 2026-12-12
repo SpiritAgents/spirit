@@ -115,50 +115,42 @@ test("resolveModelProfile enforces user -> archive -> describeModel -> unknown a
   assert.equal(unknown.delisted, true);
 });
 
-test("listResolvedSubagentModelSelectors excludes unknown, non-language, disabled, and unavailable models", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "spirit-ph-subagent-"));
-  try {
-    const archive = new ProviderModelArchive(dir);
-    await archive.write({
-      instanceId: "ready-inst",
-      extensionId: "built-in/demo",
-      provider: "demo",
-      fetchedAtUnixMs: Date.now(),
-      credentialFingerprint: "fp",
-      ttlMs: 60_000,
-      models: [SAMPLE_CHAT_MODEL, SAMPLE_IMAGE_GEN_MODEL],
-    });
-
-    const selectors = await listResolvedSubagentModelSelectors(
-      [
-        {
-          id: "ready-inst",
-          enabled: true,
-          status: "ready",
-          models: [
-            { name: "model-alpha" },
-            { name: "model-paint" }, // imageGeneration only -> excluded
-            { name: "unknown-model" }, // profile undefined -> excluded
-            { name: "manual-chat", profile: { capabilities: ["languageModel"] } }, // user profile -> included
-          ],
-        },
-        {
-          id: "disabled-inst",
-          enabled: false,
-          models: [{ name: "m1", profile: { capabilities: ["languageModel"] } }],
-        },
-        {
-          id: "unavail-inst",
-          enabled: true,
-          status: "unavailable",
-          models: [{ name: "m2", profile: { capabilities: ["languageModel"] } }],
-        },
+test("listResolvedSubagentModelSelectors filters inspected profiles and excludes unknown, non-language, uncredentialed, disabled, and unavailable models", () => {
+  const selectors = listResolvedSubagentModelSelectors([
+    {
+      id: "ready-inst",
+      enabled: true,
+      status: "ready",
+      credentialsConfigured: true,
+      models: [
+        { name: "model-alpha", profile: { capabilities: ["languageModel", "image"] } },
+        { name: "model-paint", profile: { capabilities: ["imageGeneration"] } },
+        { name: "unknown-model", profile: undefined },
+        { name: "manual-chat", profile: { capabilities: ["languageModel"] } },
       ],
-      archive,
-    );
+    },
+    {
+      id: "missing-creds-inst",
+      enabled: true,
+      status: "ready",
+      credentialsConfigured: false,
+      models: [{ name: "m0", profile: { capabilities: ["languageModel"] } }],
+    },
+    {
+      id: "disabled-inst",
+      enabled: false,
+      status: "unavailable",
+      credentialsConfigured: true,
+      models: [{ name: "m1", profile: { capabilities: ["languageModel"] } }],
+    },
+    {
+      id: "unavail-inst",
+      enabled: true,
+      status: "unavailable",
+      credentialsConfigured: true,
+      models: [{ name: "m2", profile: { capabilities: ["languageModel"] } }],
+    },
+  ]);
 
-    assert.deepEqual(selectors, ["ready-inst::manual-chat", "ready-inst::model-alpha"]);
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
+  assert.deepEqual(selectors, ["ready-inst::manual-chat", "ready-inst::model-alpha"]);
 });

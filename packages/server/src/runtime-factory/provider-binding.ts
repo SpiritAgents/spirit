@@ -5,6 +5,7 @@ import {
   type ActiveMcpProviderContext,
   type ProviderRuntimeConfig,
 } from "@spiritagent/agent-core";
+import { evaluateProviderModelReadiness } from "@spiritagent/api/provider-readiness";
 import { isEmptyModelRef, resolveAgentsWebFetchExposure, type ModelRef } from "@spiritagent/config";
 import type { ExtensionSpiritConfigFile } from "@spiritagent/config/provider-config";
 import {
@@ -157,27 +158,11 @@ export async function resolveProviderSessionBinding(
 
   const refreshSubagentSelectors = async (config: ExtensionSpiritConfigFile): Promise<void> => {
     const inspected = await providerRuntime.registry.inspectInstances(config);
-    cachedSubagentSelectors = await listResolvedSubagentModelSelectors(
-      inspected.map((inst) => ({
-        id: inst.id,
-        enabled: inst.enabled,
-        status: inst.status,
-        models: inst.models.map((m) => m.selection),
-      })),
-      providerRuntime.registry.archive,
-    );
+    cachedSubagentSelectors = listResolvedSubagentModelSelectors(inspected);
   };
 
   const inspectedInstances = await providerRuntime.registry.inspectInstances(extConfig, "en-US");
-  cachedSubagentSelectors = await listResolvedSubagentModelSelectors(
-    inspectedInstances.map((inst) => ({
-      id: inst.id,
-      enabled: inst.enabled,
-      status: inst.status,
-      models: inst.models.map((m) => m.selection),
-    })),
-    providerRuntime.registry.archive,
-  );
+  cachedSubagentSelectors = listResolvedSubagentModelSelectors(inspectedInstances);
 
   const targetRef = configReadError ? undefined : (input.modelRef ?? extConfig.activeModel);
   if (configReadError) {
@@ -193,10 +178,11 @@ export async function resolveProviderSessionBinding(
         `Provider instance "${targetRef.providerId}" is not configured.`,
       );
       unconfiguredReason = unconfiguredError.message;
-    } else if (inspected.status === "unavailable") {
+    } else if (!inspected.enabled || inspected.status === "unavailable") {
       unconfiguredError = new ProviderInstanceUnavailableError(
         targetRef.providerId,
-        inspected.unavailableReason ?? "activation-failed",
+        inspected.unavailableReason ??
+          (!inspected.enabled ? "instance-disabled" : "activation-failed"),
         inspected.unavailableDetail,
       );
       unconfiguredReason = unconfiguredError.message;
@@ -245,12 +231,19 @@ export async function resolveProviderSessionBinding(
     if (unconfiguredReason) {
       throw new Error(unconfiguredReason);
     }
-    if (
-      extensionBinding &&
-      !inspectedInstances.find((inst) => inst.id === extensionBinding.instanceId)
-        ?.credentialsConfigured
-    ) {
-      throw new Error("Provider credentials are not configured. Run --setup again.");
+    const readiness = evaluateProviderModelReadiness(inspectedInstances, targetRef);
+    if (!readiness.ready) {
+      if (readiness.reason === "credentials-missing") {
+        throw new Error("Provider credentials are not configured. Run --setup again.");
+      }
+      if (readiness.reason === "instance-disabled" || readiness.reason === "instance-unavailable") {
+        throw new ProviderInstanceUnavailableError(
+          targetRef?.providerId ?? "",
+          readiness.unavailableReason ?? "activation-failed",
+          readiness.unavailableDetail,
+        );
+      }
+      throw new Error("No active model configured.");
     }
   }
 

@@ -92,7 +92,7 @@ describe("updateConfigCommand (general settings)", () => {
         metadata: {} as HostMetadataSummary,
       };
       const bundle = {
-        deferredRuntimeRefreshWhileBusy: false,
+        deferredRuntimeRefreshWhileBusy: undefined,
         activeModel: config.activeModel,
       };
       const ctx: HostModelCommandContext = {

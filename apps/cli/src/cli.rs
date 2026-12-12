@@ -1483,6 +1483,7 @@ mod tests {
                 setup_view: None,
                 catalog_ttl_ms: None,
             }),
+            credentials_configured: true,
             config_errors: Vec::new(),
             models: Vec::new(),
         };

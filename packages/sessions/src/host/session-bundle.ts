@@ -38,6 +38,43 @@ export interface PersistedSessionState {
   clientState: string;
 }
 
+export interface DeferredRuntimeRefreshIntent {
+  /**
+   * "full" performs a full runtime refresh (session-end hook, plan sync, reopen);
+   * "inference-preference" only re-syncs daemon transport/knob config when idle.
+   */
+  kind: "full" | "inference-preference";
+  /**
+   * When true, the subsequent refresh must pass `refreshDaemonConfig: true` so the daemon
+   * runs `session.replaceConfig` even when the target `modelRef` is unchanged.
+   */
+  refreshDaemonConfig: boolean;
+}
+
+export function mergeDeferredRuntimeRefresh(
+  current: DeferredRuntimeRefreshIntent | undefined,
+  incoming: { kind?: "full" | "inference-preference"; refreshDaemonConfig?: boolean } = {},
+): DeferredRuntimeRefreshIntent {
+  const incomingKind = incoming.kind ?? "full";
+  const kind: "full" | "inference-preference" =
+    current?.kind === "full" || incomingKind === "full" ? "full" : "inference-preference";
+  const refreshDaemonConfig =
+    current?.refreshDaemonConfig === true ||
+    incoming.refreshDaemonConfig === true ||
+    incomingKind === "inference-preference";
+  return { kind, refreshDaemonConfig };
+}
+
+export function deferRuntimeRefreshWhileBusy(
+  bundle: { deferredRuntimeRefreshWhileBusy?: DeferredRuntimeRefreshIntent },
+  incoming: { kind?: "full" | "inference-preference"; refreshDaemonConfig?: boolean } = {},
+): void {
+  bundle.deferredRuntimeRefreshWhileBusy = mergeDeferredRuntimeRefresh(
+    bundle.deferredRuntimeRefreshWhileBusy,
+    incoming,
+  );
+}
+
 export interface SessionBundle {
   /** Session ID. It is assigned when the bundle is created and never changes. */
   id: string;
@@ -75,13 +112,11 @@ export interface SessionBundle {
   messageIdCounter: number;
   currentTurnSkills: ToolAgentActiveSkill[];
   nextTimelineAssistantSegmentKind: DesktopTimelineSegmentKind;
-  deferredRuntimeRefreshWhileBusy: boolean;
   /**
-   * Set when an inference-preference-only refresh (reasoning/thinking/service tier) was deferred
-   * while the runtime was busy; flushed as a light refresh that still pushes the re-resolved
-   * transport config to the daemon via `session.replaceConfig`.
+   * Per-session deferred refresh recorded while the runtime was busy; coalesces subsequent
+   * deferred requests monotonically so daemon config rebind intent is never dropped.
    */
-  deferredInferencePreferenceRefreshWhileBusy: boolean;
+  deferredRuntimeRefreshWhileBusy?: DeferredRuntimeRefreshIntent;
   deferredRuntimeHostEvents: RuntimeEvent<DesktopToolRequest>[];
   /** Provider builtin preview callIds applied in a prior drain (for deferring terminal previews). */
   responsesBuiltInPreviewSeenCallIds: Set<string>;
@@ -174,8 +209,7 @@ export function createEmptySessionBundle(
     messageIdCounter: 1,
     currentTurnSkills: [],
     nextTimelineAssistantSegmentKind: "initial",
-    deferredRuntimeRefreshWhileBusy: false,
-    deferredInferencePreferenceRefreshWhileBusy: false,
+    deferredRuntimeRefreshWhileBusy: undefined,
     deferredRuntimeHostEvents: [],
     responsesBuiltInPreviewSeenCallIds: new Set(),
     queuedUserTurns: [],
@@ -253,8 +287,7 @@ export function sessionBundleFromRestored(
     messageIdCounter: nextMessageIdFromMessages(restored.messages),
     currentTurnSkills: [],
     nextTimelineAssistantSegmentKind: "initial",
-    deferredRuntimeRefreshWhileBusy: false,
-    deferredInferencePreferenceRefreshWhileBusy: false,
+    deferredRuntimeRefreshWhileBusy: undefined,
     deferredRuntimeHostEvents: [],
     responsesBuiltInPreviewSeenCallIds: new Set(),
     queuedUserTurns: restored.queuedUserTurns ? [...restored.queuedUserTurns] : [],
@@ -288,8 +321,7 @@ export function resetDraftBundle(bundle: SessionBundle): void {
   bundle.rewindWarnings = [];
   bundle.currentTurnSkills = [];
   bundle.nextTimelineAssistantSegmentKind = "initial";
-  bundle.deferredRuntimeRefreshWhileBusy = false;
-  bundle.deferredInferencePreferenceRefreshWhileBusy = false;
+  bundle.deferredRuntimeRefreshWhileBusy = undefined;
   bundle.cachedTodoSnapshot = undefined;
   bundle.activePlanPath = undefined;
   bundle.contextUsage = undefined;
