@@ -1,25 +1,23 @@
 #!/usr/bin/env node
 /**
  * Structural no-vendor-runtime check:
- * 1. `packages/agent-core/package.json` and every host package under `packages/*` (excluding
- *    `packages/provider`'s optional peer/dev dependencies for opt-in presets) declare zero
- *    provider SDK dependencies.
- * 2. `packages/agent-core/src` and host packages under `packages/*` have zero imports of
- *    provider SDKs or `provider-presets`.
- * 3. `packages/agent-core/src` and host packages have zero `extensionId` / `providerId`
- *    branching switches or legacy vendor runtime tokens; vendor knowledge lives exclusively in
- *    `extensions/providers/*` and `@spiritagent/provider/model-knowledge`.
+ * 1. Dynamically discovers workspace packages from `pnpm-workspace.yaml` (excluding
+ *    `extensions/providers/*`, which is the designated home for provider SDKs and vendor logic)
+ *    and verifies zero provider SDK dependencies in package manifests (`packages/provider` may
+ *    keep optional peer/dev SDK dependencies for opt-in `src/presets/*` only).
+ * 2. Scans `src/` and `electron/` across every discovered non-provider workspace package for
+ *    forbidden provider SDK imports, `provider-presets` imports, legacy vendor tokens, and
+ *    `extensionId` / `providerId` identity branching against built-in provider IDs.
  *
- * Dependency-free (`node:fs`, `node:path`, `node:url` only); wired into `pnpm test` before vitest.
+ * Dependency-free (`node:fs`, `node:path`, `node:url` only); wired into `pnpm run test:checks`.
  */
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const agentCoreRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
-const repoRoot = join(agentCoreRoot, "..", "..");
-const packagesRoot = join(repoRoot, "packages");
-const builtInProvidersRoot = join(repoRoot, "extensions", "providers");
+const scriptPath = fileURLToPath(import.meta.url);
+const agentCoreRoot = join(dirname(scriptPath), "..");
+const defaultRepoRoot = resolve(agentCoreRoot, "..", "..");
 
 const FORBIDDEN_SDK_PATTERNS = [
   /^@ai-sdk\//,
@@ -30,23 +28,25 @@ const FORBIDDEN_SDK_PATTERNS = [
   /^google-auth-library$/,
 ];
 
-const HOST_PACKAGES_FOR_SOURCE_SCAN = [
-  "packages/agent-core",
-  "packages/config",
-  "packages/provider-host",
-  "packages/extensions",
-  "packages/sessions",
-  "packages/server",
-  "packages/workbench",
-  "packages/http",
-  "packages/acp-server",
-  "apps/web",
-  "packages/ui",
-  "packages/tools",
-  "packages/code-completion",
-  "packages/workspace",
-  "packages/automations",
+/**
+ * Explicit, documented exclusions from the dynamically discovered workspace package set:
+ * - `extensions/providers/*`: intentional home for vendor SDKs and provider-specific runtime code.
+ * - `packages/provider` manifest: runtime `dependencies` MUST remain SDK-free, while
+ *   `peerDependencies` / `devDependencies` may reference SDKs for opt-in `src/presets/*`.
+ * - `packages/provider/src/presets/` and `packages/provider/src/model-knowledge/`:
+ *   opt-in reusable protocol presets and read-only model knowledge metadata.
+ * - `packages/eval`: evaluation harness synthesizes dry-run configs (`built-in/custom`) and
+ *   per-provider benchmark options; still checked for manifest SDK deps, SDK imports, and legacy tokens.
+ */
+const PROVIDER_EXTENSIONS_PREFIX = "extensions/providers/";
+const MANIFEST_RUNTIME_ONLY_PACKAGES = new Set(["packages/provider"]);
+const SOURCE_EXCLUDED_PATH_PREFIXES = [
+  "packages/provider/src/presets/",
+  "packages/provider/src/model-knowledge/",
 ];
+const PROVIDER_BRANCH_EXCLUDED_PACKAGES = new Set(["packages/eval"]);
+const SOURCE_SUBDIRS = ["src", "electron", "app"];
+const SKIP_SCAN_DIRS = new Set(["node_modules", "dist", "dist-electron", ".next", "target"]);
 
 const LEGACY_VENDOR_TOKENS = [
   "llmVendor",
@@ -62,6 +62,10 @@ const LEGACY_VENDOR_TOKENS = [
   "NON_RETRYABLE_PROVIDER_ERROR_CODES",
 ];
 
+function toPosix(filePath) {
+  return filePath.replaceAll("\\", "/");
+}
+
 function isForbiddenSdkName(name) {
   return FORBIDDEN_SDK_PATTERNS.some((pattern) => pattern.test(name));
 }
@@ -70,7 +74,80 @@ function escapeRegExp(text) {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function listBuiltInProviderIds() {
+/**
+ * Parse the `packages:` sequence from `pnpm-workspace.yaml` without external YAML dependencies.
+ */
+export function parseWorkspacePatterns(yamlText) {
+  const patterns = [];
+  let inPackages = false;
+  for (const rawLine of yamlText.split(/\r?\n/u)) {
+    const stripped = rawLine.replace(/#.*$/u, "");
+    if (!inPackages) {
+      if (/^packages\s*:\s*$/u.test(stripped.trimEnd())) {
+        inPackages = true;
+      }
+      continue;
+    }
+    const trimmedRight = stripped.trimEnd();
+    if (!trimmedRight.trim()) {
+      continue;
+    }
+    const match = /^\s*-\s*(.+?)\s*$/u.exec(trimmedRight);
+    if (match) {
+      const value = match[1].replace(/^["']|["']$/gu, "").trim();
+      if (value) {
+        patterns.push(value);
+      }
+      continue;
+    }
+    if (/^\S/u.test(trimmedRight)) {
+      break;
+    }
+  }
+  return patterns;
+}
+
+/**
+ * Discover all non-provider workspace packages from `pnpm-workspace.yaml`.
+ */
+export function discoverWorkspaceHostPackages(repoRoot) {
+  const workspacePath = join(repoRoot, "pnpm-workspace.yaml");
+  if (!existsSync(workspacePath)) {
+    throw new Error(`Missing pnpm-workspace.yaml at ${workspacePath}`);
+  }
+  const patterns = parseWorkspacePatterns(readFileSync(workspacePath, "utf8"));
+  const found = new Set();
+
+  for (const pattern of patterns) {
+    if (pattern.startsWith("!")) {
+      continue;
+    }
+    const normalized = pattern.replace(/\/+$/u, "");
+    if (normalized.endsWith("/*")) {
+      const parentRel = normalized.slice(0, -2);
+      const parentAbs = join(repoRoot, parentRel);
+      if (!existsSync(parentAbs)) {
+        continue;
+      }
+      for (const entry of readdirSync(parentAbs, { withFileTypes: true })) {
+        if (!entry.isDirectory() || entry.name.startsWith(".")) {
+          continue;
+        }
+        const relDir = toPosix(join(parentRel, entry.name));
+        if (existsSync(join(repoRoot, relDir, "package.json"))) {
+          found.add(relDir);
+        }
+      }
+    } else if (existsSync(join(repoRoot, normalized, "package.json"))) {
+      found.add(toPosix(normalized));
+    }
+  }
+
+  return [...found].filter((relDir) => !relDir.startsWith(PROVIDER_EXTENSIONS_PREFIX)).sort();
+}
+
+function listBuiltInProviderIds(repoRoot) {
+  const builtInProvidersRoot = join(repoRoot, "extensions", "providers");
   if (!existsSync(builtInProvidersRoot)) {
     return [];
   }
@@ -90,7 +167,7 @@ function collectSourceFiles(rootDir) {
     const dir = stack.pop();
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       if (entry.isDirectory()) {
-        if (entry.name === "node_modules" || entry.name === "dist") {
+        if (SKIP_SCAN_DIRS.has(entry.name)) {
           continue;
         }
         stack.push(join(dir, entry.name));
@@ -107,62 +184,6 @@ function collectSourceFiles(rootDir) {
   return files;
 }
 
-const hits = [];
-
-// 1. Package manifest dependency check across packages/* and apps/web
-const manifestTargets = [
-  ...readdirSync(packagesRoot, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
-    .map((entry) => ({
-      name: entry.name,
-      pkgPath: join(packagesRoot, entry.name, "package.json"),
-    })),
-  { name: "web", pkgPath: join(repoRoot, "apps", "web", "package.json") },
-];
-for (const { name, pkgPath } of manifestTargets) {
-  if (!existsSync(pkgPath)) {
-    continue;
-  }
-  const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
-  const sections =
-    name === "provider"
-      ? ["dependencies"]
-      : ["dependencies", "optionalDependencies", "peerDependencies", "devDependencies"];
-  for (const section of sections) {
-    const deps = pkg[section];
-    if (!deps || typeof deps !== "object") {
-      continue;
-    }
-    for (const depName of Object.keys(deps)) {
-      if (isForbiddenSdkName(depName)) {
-        hits.push(
-          `${relative(repoRoot, pkgPath)} — forbidden provider SDK in ${section}: ${depName}`,
-        );
-      }
-    }
-  }
-}
-
-// 2 & 3. Source import + provider/extension branching + legacy vendor token checks
-const providerIds = listBuiltInProviderIds();
-const providerIdAlternation = providerIds.map(escapeRegExp).join("|");
-
-const IMPORT_SPECIFIER_RE = /(?:from\s+|import\s*\(\s*|require\s*\(\s*)["']([^"']+)["']/g;
-
-const PROVIDER_BRANCH_PATTERNS =
-  providerIds.length > 0
-    ? [
-        new RegExp(`\\bcase\\s+["'](?:built-in/)?(?:${providerIdAlternation})["']\\s*:`),
-        new RegExp(
-          `\\b(?:extensionId|providerId|provider)\\s*(?:===|!==|==|!=)\\s*["'](?:built-in/)?(?:${providerIdAlternation})["']`,
-        ),
-        new RegExp(
-          `["'](?:built-in/)?(?:${providerIdAlternation})["']\\s*(?:===|!==|==|!=)\\s*(?:extensionId|providerId|provider)\\b`,
-        ),
-        new RegExp(`["']built-in/(?:${providerIdAlternation})["']`),
-      ]
-    : [];
-
 function isForbiddenImportSpecifier(specifier) {
   if (specifier.includes("provider-presets")) {
     return true;
@@ -178,51 +199,133 @@ function isForbiddenImportSpecifier(specifier) {
   );
 }
 
-let scannedFiles = 0;
+export function runVendorRuntimeCheck(repoRoot = defaultRepoRoot) {
+  const hits = [];
+  const hostPackages = discoverWorkspaceHostPackages(repoRoot);
+  if (hostPackages.length === 0) {
+    throw new Error(
+      `check-no-vendor-runtime: discovered 0 host packages from ${join(repoRoot, "pnpm-workspace.yaml")}; refusing to fail open.`,
+    );
+  }
 
-for (const pkgRelDir of HOST_PACKAGES_FOR_SOURCE_SCAN) {
-  const srcDir = join(repoRoot, pkgRelDir, "src");
-  for (const filePath of collectSourceFiles(srcDir)) {
-    scannedFiles += 1;
-    const content = readFileSync(filePath, "utf8");
-    const lines = content.split("\n");
-    for (let index = 0; index < lines.length; index += 1) {
-      const line = lines[index];
-      const rel = relative(repoRoot, filePath);
-
-      for (const token of LEGACY_VENDOR_TOKENS) {
-        if (line.includes(token)) {
-          hits.push(`${rel}:${index + 1} — forbidden legacy vendor token: ${token}`);
-        }
+  // 1. Package manifest dependency check across all dynamically discovered non-provider packages.
+  for (const pkgRelDir of hostPackages) {
+    const pkgPath = join(repoRoot, pkgRelDir, "package.json");
+    if (!existsSync(pkgPath)) {
+      continue;
+    }
+    const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
+    const sections = MANIFEST_RUNTIME_ONLY_PACKAGES.has(pkgRelDir)
+      ? ["dependencies"]
+      : ["dependencies", "optionalDependencies", "peerDependencies", "devDependencies"];
+    for (const section of sections) {
+      const deps = pkg[section];
+      if (!deps || typeof deps !== "object") {
+        continue;
       }
-
-      IMPORT_SPECIFIER_RE.lastIndex = 0;
-      let importMatch;
-      while ((importMatch = IMPORT_SPECIFIER_RE.exec(line)) !== null) {
-        const specifier = importMatch[1];
-        if (specifier && isForbiddenImportSpecifier(specifier)) {
-          hits.push(`${rel}:${index + 1} — forbidden provider import: ${specifier}`);
-        }
-      }
-
-      for (const pattern of PROVIDER_BRANCH_PATTERNS) {
-        const match = pattern.exec(line);
-        if (match) {
-          hits.push(`${rel}:${index + 1} — forbidden provider identity branch: ${match[0]}`);
+      for (const depName of Object.keys(deps)) {
+        if (isForbiddenSdkName(depName)) {
+          hits.push(
+            `${toPosix(relative(repoRoot, pkgPath))} — forbidden provider SDK in ${section}: ${depName}`,
+          );
         }
       }
     }
   }
-}
 
-if (hits.length > 0) {
-  console.error("check-no-vendor-runtime: structural boundary violations found:");
-  for (const hit of hits) {
-    console.error(`  ${hit}`);
+  // 2 & 3. Source import + provider/extension branching + legacy vendor token checks.
+  const providerIds = listBuiltInProviderIds(repoRoot);
+  const providerIdAlternation = providerIds.map(escapeRegExp).join("|");
+
+  const IMPORT_SPECIFIER_RE =
+    /(?:from\s+|(?:^|\s)import\s+|import\s*\(\s*|require\s*\(\s*)["']([^"']+)["']/g;
+
+  const PROVIDER_BRANCH_PATTERNS =
+    providerIds.length > 0
+      ? [
+          new RegExp(`\\bcase\\s+["'](?:built-in/)?(?:${providerIdAlternation})["']\\s*:`),
+          new RegExp(
+            `\\b(?:extensionId|providerId|provider)\\s*(?:===|!==|==|!=)\\s*["'](?:built-in/)?(?:${providerIdAlternation})["']`,
+          ),
+          new RegExp(
+            `["'](?:built-in/)?(?:${providerIdAlternation})["']\\s*(?:===|!==|==|!=)\\s*(?:extensionId|providerId|provider)\\b`,
+          ),
+          new RegExp(`["']built-in/(?:${providerIdAlternation})["']`),
+        ]
+      : [];
+
+  let scannedFiles = 0;
+
+  for (const pkgRelDir of hostPackages) {
+    const checkProviderBranches = !PROVIDER_BRANCH_EXCLUDED_PACKAGES.has(pkgRelDir);
+    for (const subDir of SOURCE_SUBDIRS) {
+      const srcDir = join(repoRoot, pkgRelDir, subDir);
+      for (const filePath of collectSourceFiles(srcDir)) {
+        const rel = toPosix(relative(repoRoot, filePath));
+        if (SOURCE_EXCLUDED_PATH_PREFIXES.some((prefix) => rel.startsWith(prefix))) {
+          continue;
+        }
+        scannedFiles += 1;
+        const content = readFileSync(filePath, "utf8");
+        const lines = content.split("\n");
+        for (let index = 0; index < lines.length; index += 1) {
+          const line = lines[index];
+
+          for (const token of LEGACY_VENDOR_TOKENS) {
+            if (line.includes(token)) {
+              hits.push(`${rel}:${index + 1} — forbidden legacy vendor token: ${token}`);
+            }
+          }
+
+          IMPORT_SPECIFIER_RE.lastIndex = 0;
+          let importMatch;
+          while ((importMatch = IMPORT_SPECIFIER_RE.exec(line)) !== null) {
+            const specifier = importMatch[1];
+            if (specifier && isForbiddenImportSpecifier(specifier)) {
+              hits.push(`${rel}:${index + 1} — forbidden provider import: ${specifier}`);
+            }
+          }
+
+          if (checkProviderBranches) {
+            for (const pattern of PROVIDER_BRANCH_PATTERNS) {
+              const match = pattern.exec(line);
+              if (match) {
+                hits.push(`${rel}:${index + 1} — forbidden provider identity branch: ${match[0]}`);
+              }
+            }
+          }
+        }
+      }
+    }
   }
-  process.exit(1);
+
+  return {
+    hits,
+    packageCount: hostPackages.length,
+    scannedFiles,
+    providerIdCount: providerIds.length,
+  };
 }
 
-console.log(
-  `check-no-vendor-runtime: clean (${HOST_PACKAGES_FOR_SOURCE_SCAN.length} packages, ${scannedFiles} source files, ${providerIds.length} built-in provider ids checked).`,
-);
+function isExecutedDirectly() {
+  if (!process.argv[1]) return false;
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(scriptPath);
+  } catch {
+    return resolve(process.argv[1]) === resolve(scriptPath);
+  }
+}
+
+if (isExecutedDirectly()) {
+  const result = runVendorRuntimeCheck(defaultRepoRoot);
+  if (result.hits.length > 0) {
+    console.error("check-no-vendor-runtime: structural boundary violations found:");
+    for (const hit of result.hits) {
+      console.error(`  ${hit}`);
+    }
+    process.exit(1);
+  }
+  console.log(
+    `check-no-vendor-runtime: clean (${result.packageCount} packages, ${result.scannedFiles} source files, ${result.providerIdCount} built-in provider ids checked).`,
+  );
+}
