@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ProviderContractError } from "./error.js";
 import {
   asRecord,
+  encodeMultipartFileFormData,
   fetchProviderJson,
   pollWithBackoff,
   readBaseUrl,
@@ -386,6 +387,123 @@ describe("@spiritagent/provider/helpers", () => {
       expect(vi.getTimerCount()).toBe(0);
       expect(addSpy).toHaveBeenCalledTimes(1);
       expect(removeSpy).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("encodeMultipartFileFormData", () => {
+    it("encodes text fields, binary bytes, and RFC 7578 boundary framing accurately", () => {
+      const backing = new Uint8Array([0xaa, 0x00, 0x80, 0xff, 0x0d, 0x0a, 0xbb]);
+      const binarySlice = backing.subarray(1, 6);
+
+      const encoded = encodeMultipartFileFormData({
+        boundary: "----spirit-test-1234",
+        fields: { purpose: "user_data", tag: "clip-1" },
+        filename: "sample.bin",
+        mimeType: "application/octet-stream",
+        bytes: binarySlice,
+      });
+
+      const prefix = new TextEncoder().encode(
+        "------spirit-test-1234\r\n" +
+          'Content-Disposition: form-data; name="purpose"\r\n\r\n' +
+          "user_data\r\n" +
+          "------spirit-test-1234\r\n" +
+          'Content-Disposition: form-data; name="tag"\r\n\r\n' +
+          "clip-1\r\n" +
+          "------spirit-test-1234\r\n" +
+          'Content-Disposition: form-data; name="file"; filename="sample.bin"\r\n' +
+          "Content-Type: application/octet-stream\r\n\r\n",
+      );
+      const suffix = new TextEncoder().encode("\r\n------spirit-test-1234--\r\n");
+
+      expect(encoded.byteLength).toBe(
+        prefix.byteLength + binarySlice.byteLength + suffix.byteLength,
+      );
+      expect(encoded.subarray(0, prefix.byteLength)).toEqual(prefix);
+      expect(
+        encoded.subarray(prefix.byteLength, prefix.byteLength + binarySlice.byteLength),
+      ).toEqual(new Uint8Array([0x00, 0x80, 0xff, 0x0d, 0x0a]));
+      expect(encoded.subarray(prefix.byteLength + binarySlice.byteLength)).toEqual(suffix);
+    });
+
+    it("supports omitted fields, custom fileFieldName, and empty payloads", () => {
+      const encoded = encodeMultipartFileFormData({
+        boundary: "bound-empty",
+        fileFieldName: "upload",
+        filename: "empty.txt",
+        mimeType: "text/plain",
+        bytes: new Uint8Array(0),
+      });
+
+      expect(new TextDecoder().decode(encoded)).toBe(
+        "--bound-empty\r\n" +
+          'Content-Disposition: form-data; name="upload"; filename="empty.txt"\r\n' +
+          "Content-Type: text/plain\r\n\r\n" +
+          "\r\n--bound-empty--\r\n",
+      );
+    });
+
+    it("sanitizes filenames, field names, and MIME types against header and quote injection", () => {
+      const encoded = encodeMultipartFileFormData({
+        boundary: "safe-bound-1",
+        fields: { 'bad"\r\n\\key': "value" },
+        fileFieldName: 'file"\r\n\\name',
+        filename: 'evil"\r\nInjected: yes\\',
+        mimeType: " \r\n ",
+        bytes: new TextEncoder().encode("ok"),
+      });
+
+      expect(new TextDecoder().decode(encoded)).toBe(
+        "--safe-bound-1\r\n" +
+          'Content-Disposition: form-data; name="bad____key"\r\n\r\n' +
+          "value\r\n" +
+          "--safe-bound-1\r\n" +
+          'Content-Disposition: form-data; name="file____name"; filename="evil___Injected: yes_"\r\n' +
+          "Content-Type: application/octet-stream\r\n\r\n" +
+          "ok\r\n" +
+          "--safe-bound-1--\r\n",
+      );
+    });
+
+    it("rejects malformed boundaries upfront without mutating them", () => {
+      const invalidBoundaries = [
+        "",
+        "\r\n",
+        "safe\r\n-bound",
+        "has space",
+        "has;semi",
+        'has"quote',
+        "has\\slash",
+        "non-ascii-\u00e9",
+        "a".repeat(71),
+      ];
+
+      for (const boundary of invalidBoundaries) {
+        let caught: unknown;
+        try {
+          encodeMultipartFileFormData({
+            boundary,
+            filename: "a.bin",
+            mimeType: "application/octet-stream",
+            bytes: new Uint8Array([1]),
+          });
+        } catch (err) {
+          caught = err;
+        }
+        expect(caught).toBeInstanceOf(ProviderContractError);
+        expect((caught as ProviderContractError).kind).toBe("invalid-request");
+        expect((caught as ProviderContractError).retryable).toBe(false);
+      }
+
+      // Maximum RFC 2046 boundary length (70 chars) is accepted verbatim.
+      const maxBoundary = "b".repeat(70);
+      const encoded = encodeMultipartFileFormData({
+        boundary: maxBoundary,
+        filename: "a.bin",
+        mimeType: "application/octet-stream",
+        bytes: new Uint8Array([1]),
+      });
+      expect(new TextDecoder().decode(encoded)).toContain(`--${maxBoundary}--\r\n`);
     });
   });
 });

@@ -302,3 +302,76 @@ export async function pollWithBackoff<T>(
     delayMs = Math.min(Math.round(delayMs * backoffFactor), maxDelayMs);
   }
 }
+
+export interface MultipartFileFormDataInput {
+  /** RFC 7578 multipart boundary string (without leading `--`). */
+  boundary: string;
+  /** Additional text form fields serialized before the file part (e.g. `{ purpose: "user_data" }`). */
+  fields?: Readonly<Record<string, string>>;
+  /** Form field name for the uploaded file part (defaults to `"file"`). */
+  fileFieldName?: string;
+  /** Filename emitted in the file part's `Content-Disposition` header. */
+  filename: string;
+  /** MIME type emitted in the file part's `Content-Type` header (falls back to `"application/octet-stream"`). */
+  mimeType: string;
+  /** Raw binary payload of the uploaded file. */
+  bytes: Uint8Array;
+}
+
+/**
+ * Encodes an RFC 7578 `multipart/form-data` request body with optional text fields and a
+ * single binary file part using only standard `TextEncoder` and `Uint8Array`.
+ */
+export function encodeMultipartFileFormData(input: MultipartFileFormDataInput): Uint8Array {
+  const { boundary } = input;
+  if (boundary.length === 0 || boundary.length > 70 || /[^\x21-\x7e]|[";\\]/u.test(boundary)) {
+    throw new ProviderContractError({
+      kind: "invalid-request",
+      retryable: false,
+      message:
+        "Multipart boundary must be 1 to 70 printable ASCII characters without whitespace, quotes, semicolons, or backslashes.",
+    });
+  }
+
+  const encoder = new TextEncoder();
+  const safeFileFieldName = (input.fileFieldName ?? "file").replace(/[\r\n"\\]/gu, "_") || "file";
+  const safeName = input.filename.replace(/[\r\n"\\]/gu, "_");
+  const safeMime = input.mimeType.replace(/[\r\n]/gu, "").trim() || "application/octet-stream";
+
+  const parts: Uint8Array[] = [];
+  if (input.fields) {
+    for (const [fieldName, fieldValue] of Object.entries(input.fields)) {
+      const safeFieldName = fieldName.replace(/[\r\n"\\]/gu, "_");
+      parts.push(
+        encoder.encode(
+          `--${boundary}\r\n` +
+            `Content-Disposition: form-data; name="${safeFieldName}"\r\n\r\n` +
+            `${fieldValue}\r\n`,
+        ),
+      );
+    }
+  }
+
+  parts.push(
+    encoder.encode(
+      `--${boundary}\r\n` +
+        `Content-Disposition: form-data; name="${safeFileFieldName}"; filename="${safeName}"\r\n` +
+        `Content-Type: ${safeMime}\r\n\r\n`,
+    ),
+  );
+  parts.push(input.bytes);
+  parts.push(encoder.encode(`\r\n--${boundary}--\r\n`));
+
+  let totalLength = 0;
+  for (const part of parts) {
+    totalLength += part.byteLength;
+  }
+
+  const merged = new Uint8Array(totalLength);
+  let offset = 0;
+  for (const part of parts) {
+    merged.set(part, offset);
+    offset += part.byteLength;
+  }
+  return merged;
+}
