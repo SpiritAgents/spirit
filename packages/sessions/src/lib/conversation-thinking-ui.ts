@@ -5,7 +5,9 @@ import {
 import { toolCallPhaseShowsShimmer } from "./tool-call-shimmer.js";
 import type { ConversationMessageSnapshot, PendingAssistantAux } from "@spiritagent/api/types";
 
-function isStandaloneThinkingMessage(message: ConversationMessageSnapshot | undefined): boolean {
+export function isStandaloneThinkingMessage(
+  message: ConversationMessageSnapshot | undefined,
+): boolean {
   return Boolean(
     message?.role === "assistant" &&
     !message.tool &&

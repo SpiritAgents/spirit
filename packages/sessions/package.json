@@ -320,9 +320,29 @@
       "types": "./dist/lib/context-usage.d.ts",
       "default": "./dist/lib/context-usage.js"
     },
+    "./lib/conversation-thinking-ui": {
+      "types": "./dist/lib/conversation-thinking-ui.d.ts",
+      "default": "./dist/lib/conversation-thinking-ui.js"
+    },
+    "./lib/edit-file-line-delta": {
+      "types": "./dist/lib/edit-file-line-delta.d.ts",
+      "default": "./dist/lib/edit-file-line-delta.js"
+    },
     "./lib/pane-pending-turn-routing": {
       "types": "./dist/lib/pane-pending-turn-routing.d.ts",
       "default": "./dist/lib/pane-pending-turn-routing.js"
+    },
+    "./lib/subagent-display": {
+      "types": "./dist/lib/subagent-display.d.ts",
+      "default": "./dist/lib/subagent-display.js"
+    },
+    "./lib/todo-tool-display": {
+      "types": "./dist/lib/todo-tool-display.d.ts",
+      "default": "./dist/lib/todo-tool-display.js"
+    },
+    "./lib/tool-call-shimmer": {
+      "types": "./dist/lib/tool-call-shimmer.d.ts",
+      "default": "./dist/lib/tool-call-shimmer.js"
     },
     "./lib/workspace-content-invalidation": {
       "types": "./dist/lib/workspace-content-invalidation.d.ts",

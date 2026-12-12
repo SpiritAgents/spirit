@@ -14,9 +14,8 @@ import { useTranslation } from "react-i18next";
 
 import { ApprovalLevelMenu } from "@/components/approval-level-menu";
 import { BranchSelectMenu } from "@/components/branch-select-menu";
-import { ComposerSurface } from "@/components/composer/composer-surface";
+import { BoundComposerSurface } from "@/components/conversation/bound-composer-surface";
 import { Doodle } from "@spiritagent/ui/composer";
-import { modelRefsEqual } from "@spiritagent/ui/model-picker";
 import { ComposerChangesCard } from "@/components/composer-changes-card";
 import { ComposerContextUsageRing } from "@/components/composer-context-usage-ring";
 import { ComposerScrollToBottomButton } from "@/components/composer-scroll-to-bottom-button";
@@ -635,96 +634,39 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
                   />
                 </div>
               ) : null}
-              <ComposerSurface
-                segments={composerSegments}
-                onSegmentsChange={onComposerSegmentsChange}
-                onSubmit={onSubmitComposerMessage}
-                browserElementAttachments={composerBrowserElementAttachments}
-                onElementAttachmentsChange={onComposerBrowserElementAttachmentsChange}
-                onAbort={() => {
-                  void runtime.abortConversation(
-                    useIsolatedPaneWorkspace && paneSessionId
-                      ? { sessionId: paneSessionId }
-                      : undefined,
-                  );
+              <BoundComposerSurface
+                runtime={runtime}
+                snapshot={snapshot}
+                dock={{
+                  composerSegments,
+                  onComposerSegmentsChange,
+                  onSubmitComposerMessage,
+                  composerBrowserElementAttachments,
+                  onComposerBrowserElementAttachmentsChange,
+                  composerPlaceholder,
+                  composerAgentModeChipPlaceholder,
+                  composerLocalFileAttachments,
+                  onComposerAgentModeChange,
+                  onComposerKeyDown,
+                  onComposerCursorCodeUnitsChange,
+                  composerCanSend,
+                  composerHasPayload,
+                  conversationInterruptible,
+                  composerBusy,
+                  onPickLocalFileFromPalette,
+                  onInsertMentionTrigger,
+                  onInsertCommandTriggerFromPalette,
+                  onRemoveLocalFileAttachment,
+                  onComposerPaste,
+                  onComposerDragOver,
+                  onComposerDrop,
                 }}
-                placeholder={composerPlaceholder}
-                agentModeChipPlaceholder={composerAgentModeChipPlaceholder}
-                localFileAttachments={composerLocalFileAttachments}
-                models={runtime.pickerModels}
-                providers={runtime.pickerProviders}
-                providerCatalog={runtime.pickerProviderCatalog}
-                activeModel={snapshot?.config.activeModel ?? runtime.settings.activeModel}
-                lastInputTokens={snapshot?.conversation.lastInputTokens}
-                agentMode={runtime.settings.agentMode}
-                loopEnabled={snapshot?.conversation.loopEnabled === true}
-                onModelSelect={(ref) => {
-                  if (useIsolatedPaneWorkspace && paneSessionId) {
-                    void runtime.switchPaneModel(paneSessionId, ref);
-                    return;
-                  }
-                  runtime.setActiveModel(ref);
-                }}
-                onModelEffortSelect={(ref, effort) => {
-                  const currentActive =
-                    snapshot?.config.activeModel ?? runtime.settings.activeModel;
-                  void runtime.setModelEffort(ref, effort).then((ok) => {
-                    if (!ok || modelRefsEqual(currentActive, ref)) {
-                      return;
-                    }
-                    if (useIsolatedPaneWorkspace && paneSessionId) {
-                      void runtime.switchPaneModel(paneSessionId, ref);
-                      return;
-                    }
-                    runtime.setActiveModel(ref);
-                  });
-                }}
-                onModelModeSelect={(ref, mode) => {
-                  const currentActive =
-                    snapshot?.config.activeModel ?? runtime.settings.activeModel;
-                  void runtime.setModelMode(ref, mode).then((ok) => {
-                    if (!ok || modelRefsEqual(currentActive, ref)) {
-                      return;
-                    }
-                    if (useIsolatedPaneWorkspace && paneSessionId) {
-                      void runtime.switchPaneModel(paneSessionId, ref);
-                      return;
-                    }
-                    runtime.setActiveModel(ref);
-                  });
-                }}
-                onModelThinkingEnabledSelect={runtime.setModelThinkingEnabled}
-                onModelServiceTierSelect={runtime.setModelServiceTier}
-                onAgentModeChange={onComposerAgentModeChange}
-                onLoopEnabledChange={(enabled) => {
-                  void runtime.setLoopEnabled(enabled);
-                }}
+                paneSessionId={paneSessionId}
+                useIsolatedPaneWorkspace={useIsolatedPaneWorkspace}
+                activeSessionReadOnly={activeSessionReadOnly}
+                useTranslucency={useTranslucency}
                 richInputRef={localRichInputRef}
                 disableModelPickerShortcut={floatingComposerActive}
-                onKeyDown={onComposerKeyDown}
-                onSelectionChange={(selectionStart) => {
-                  if (selectionStart !== null) {
-                    onComposerCursorCodeUnitsChange(selectionStart);
-                  }
-                }}
-                canSend={composerCanSend}
-                hasComposerPayload={composerHasPayload}
-                canAbort={conversationInterruptible}
-                busy={composerBusy}
-                agentModeChipDismissed={runtime.agentModeChipDismissed}
-                onAgentModeChipDismissChange={runtime.setAgentModeChipDismissed}
-                readOnly={activeSessionReadOnly}
-                showAddContextButton
-                canPickLocalFile={runtime.hostKind === "electron"}
-                onPickLocalFile={onPickLocalFileFromPalette}
-                onInsertMentionTrigger={onInsertMentionTrigger}
-                onInsertCommandTrigger={onInsertCommandTriggerFromPalette}
-                onRemoveLocalFileAttachment={onRemoveLocalFileAttachment}
-                onPaste={onComposerPaste}
-                onDragOver={onComposerDragOver}
-                onDrop={onComposerDrop}
-                saveLocalImageAs={runtime.saveLocalImageAs}
-                useTranslucency={useTranslucency}
               />
             </div>
             <ComposerSuggestionDropdown

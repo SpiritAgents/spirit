@@ -7,7 +7,7 @@ import { cn } from "@spiritagent/ui/cn";
 import { FlatSessionList } from "./flat-session-list";
 import { SIDEBAR_SESSION_PAGE_SIZE } from "./session-grouping";
 import { SessionListNav } from "./session-list-nav";
-import { SidebarSectionCollapsible } from "./sidebar-section-collapsible";
+import { SidebarSectionCollapsible } from "@spiritagent/ui/chrome/thread-sidebar-primitives";
 import type { SidebarActionsAndDialogsState } from "./use-sidebar-actions-and-dialogs";
 import type { SidebarSessionRenameState } from "./use-sidebar-session-rename";
 import type { SidebarSessionsModel } from "./use-sidebar-sessions-model";

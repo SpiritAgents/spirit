@@ -44,7 +44,7 @@ export type ToolCallSummaryParts = {
   shellSummary?: ShellToolSummaryParts;
 };
 
-export { toolCallPhaseShowsShimmer } from "./tool-call-shimmer.js";
+export { toolCallPhaseShowsShimmer } from "@spiritagent/sessions/lib/tool-call-shimmer";
 
 const RESPONSES_BUILT_IN_TOOL_NAMES = new Set(["web_search", "code_interpreter"]);
 
