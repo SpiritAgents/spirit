@@ -5,12 +5,8 @@ import "./setup";
 import { act, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import {
-  ComposerSurface,
-  type DesktopAgentMode,
-  type ModelPickerModelProfile,
-  type RichSegment,
-} from "@spiritagent/ui/composer";
+import { ComposerSurface, type DesktopAgentMode, type RichSegment } from "@spiritagent/ui/composer";
+import type { ModelPickerModelProfile } from "@spiritagent/ui/model-picker";
 
 import { TooltipProvider } from "@spiritagent/ui/tooltip";
 import { UiTestProviders } from "./ui-test-providers";

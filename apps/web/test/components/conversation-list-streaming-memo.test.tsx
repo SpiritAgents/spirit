@@ -215,7 +215,7 @@ test("rewind-selected row receives live rewind segments, provider catalog, and a
     { id: 1, role: "user", content: "Editable question", pending: false, canRewind: true },
     { id: 2, role: "assistant", content: "Answer", pending: false },
   ];
-  const rewindSegments = [{ kind: "text" as const, text: "Edited prompt" }];
+  const rewindSegments = [{ kind: "text" as const, value: "Edited prompt" }];
   const activeModel: ModelRef = { providerId: "p1", name: "m1" };
   const providerCatalog: NonNullable<ConversationListProps["providerCatalog"]> = [];
 

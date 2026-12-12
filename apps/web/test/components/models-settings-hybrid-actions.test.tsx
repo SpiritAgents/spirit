@@ -6,6 +6,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { ModelsSettingsPanel } from "@/components/settings/models/models-settings-panel";
+import type { SettingsFormState } from "@/components/settings/types";
 import { TooltipProvider } from "@spiritagent/ui/tooltip";
 import type {
   DesktopSnapshot,
@@ -80,7 +81,7 @@ test("hybrid provider cards hide Add Model Manually when catalog-populated and s
         {
           name: "catalog-model-1",
           selection: { name: "catalog-model-1" },
-          profile: { name: "catalog-model-1", capabilities: ["languageModel"] },
+          profile: { name: "catalog-model-1", capabilities: ["languageModel"], source: "catalog" },
           profileSource: "catalog",
           delisted: false,
         },
@@ -99,7 +100,7 @@ test("hybrid provider cards hide Add Model Manually when catalog-populated and s
         {
           name: "manual-model-1",
           selection: { name: "manual-model-1" },
-          profile: { name: "manual-model-1", capabilities: ["languageModel"] },
+          profile: { name: "manual-model-1", capabilities: ["languageModel"], source: "user" },
           profileSource: "user",
           delisted: false,
         },
@@ -140,7 +141,7 @@ test("hybrid provider cards hide Add Model Manually when catalog-populated and s
         {
           name: "endpoint-model-1",
           selection: { name: "endpoint-model-1" },
-          profile: { name: "endpoint-model-1", capabilities: ["languageModel"] },
+          profile: { name: "endpoint-model-1", capabilities: ["languageModel"], source: "user" },
           profileSource: "user",
           delisted: false,
         },
@@ -166,7 +167,7 @@ test("hybrid provider cards hide Add Model Manually when catalog-populated and s
     <UiTestProviders>
       <TooltipProvider>
         <ModelsSettingsPanel
-          settings={{}}
+          settings={{} as SettingsFormState}
           snapshot={snapshot}
           providerCatalog={[hybridContribution, catalogOnlyContribution, manualOnlyContribution]}
           providerInstances={instances}

@@ -10,7 +10,8 @@ import {
   ConversationSplitProvider,
   useConversationSplit,
 } from "@/contexts/conversation-split-context";
-import type { DesktopRuntime, DesktopSnapshot } from "@spiritagent/api/types";
+import type { DesktopRuntime } from "@/hooks/useDesktopRuntime";
+import type { DesktopSnapshot } from "@spiritagent/api/types";
 
 type Split = ReturnType<typeof useConversationSplit>;
 

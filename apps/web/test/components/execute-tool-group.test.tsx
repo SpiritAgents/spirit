@@ -259,12 +259,22 @@ test("execute expandability predicates match ExecuteToolExpandedBody across deta
     detailLines: [],
     outputExcerpt: "ignored when backgroundTask is present",
     backgroundTask: {
-      taskId: "bg-1",
+      version: 1,
+      id: "bg-1",
+      runtimeId: "rt-1",
+      toolCallId: "exec-bg-excerpt",
       kind: "execute",
       status: "completed",
       input: "return 1;",
+      argumentsJson: "{}",
+      owner: { id: "owner-1", pid: 1 },
+      ownerSessionId: "session-1",
+      background: true,
+      outputPath: "",
       startedAtUnixMs: 1,
+      updatedAtUnixMs: 2,
       endedAtUnixMs: 2,
+      elapsedMs: 1,
     },
   };
   expect(executeToolHasExpandableOutput(backgroundExcerptOnly)).toBe(false);
@@ -317,6 +327,7 @@ test("execute expandability predicates match ExecuteToolExpandedBody across deta
     taskNotification: {
       eventId: "bg-1:completed",
       origin: "background-task",
+      restored: false,
       outputError: "ENOENT",
     },
   };

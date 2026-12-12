@@ -5,7 +5,10 @@ import "./setup";
 import { fireEvent, render, waitFor } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 
-import { AutomationTriggerMenu } from "@/components/automation-trigger-menu";
+import {
+  AutomationTriggerMenu,
+  type AutomationTriggerRuntime,
+} from "@/components/automation-trigger-menu";
 import { TooltipProvider } from "@spiritagent/ui/tooltip";
 import { OPEN_EXTENSION_DETAILS_EVENT } from "@/lib/extension-navigation";
 import type { DesktopExtensionAutomationTrigger } from "@spiritagent/api/types";
@@ -29,7 +32,7 @@ const contribution: DesktopExtensionAutomationTrigger = {
   icon: { type: "spirit", name: "globe" },
 };
 
-function runtime(overrides = {}) {
+function runtime(overrides: Partial<AutomationTriggerRuntime> = {}) {
   return {
     contributions: [contribution],
     supportsExtensionTriggers: true,
@@ -48,6 +51,7 @@ function runtime(overrides = {}) {
     })),
     cancelMenu: vi.fn(async () => {}),
     validate: vi.fn(async ({ kind, config }) => ({ kind, config, label: "Spirit activity" })),
+    invokeExtensionAction: vi.fn(async () => undefined),
     ...overrides,
   };
 }

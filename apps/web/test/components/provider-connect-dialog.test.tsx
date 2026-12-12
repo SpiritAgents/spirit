@@ -48,7 +48,12 @@ function makeContribution(
     extensionId: "builtin/test-provider",
     providerId: "test-provider",
     displayName: "Test Provider",
+    defaultDisplayName: "Test Provider",
+    iconMonochrome: false,
     featured: false,
+    capabilities: [],
+    credentialSlots: [],
+    catalogTtlMs: 0,
     connectForm: {
       fields: [
         {
@@ -264,10 +269,7 @@ test("auto-launches headless provider-instance auth and handles open-url, device
     providerId: "oauth-provider",
     displayName: "OAuth Cloud",
     connectForm: { fields: [] },
-    authorization: {
-      id: "oauth",
-      scope: "provider-instance",
-    },
+    authorization: "oauth",
   });
 
   const props = renderDialog(contribution, {
@@ -350,7 +352,7 @@ test("failed headless auth displays error message and allows retry", async () =>
     providerId: "oauth-provider",
     displayName: "OAuth Cloud",
     connectForm: { fields: [] },
-    authorization: { id: "oauth", scope: "provider-instance" },
+    authorization: "oauth",
   });
 
   const props = renderDialog(contribution, { onProviderAuthBegin });
@@ -618,7 +620,7 @@ test("catalog fetch failure after OAuth retries model sync without restarting au
     providerId: "oauth-provider",
     displayName: "OAuth Cloud",
     connectForm: { fields: [] },
-    authorization: { id: "oauth", scope: "provider-instance" },
+    authorization: "oauth",
     models: { catalog: true, manual: false },
   });
   const props = renderDialog(contribution, {

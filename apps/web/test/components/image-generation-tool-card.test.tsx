@@ -30,7 +30,7 @@ test("shows the shared-cache entry a sibling consumer fetched while this card wa
     <ImageGenerationToolCard
       tool={toolFor(imagePath)}
       readLocalImagePreviewDataUrl={ownRead}
-      saveLocalImageAs={async () => ({ status: "saved" })}
+      saveLocalImageAs={async () => true}
     />
   );
   const rendered = render(makeView());

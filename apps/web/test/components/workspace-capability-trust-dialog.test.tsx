@@ -13,17 +13,27 @@ import "./setup";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 
-import { WorkspaceCapabilityTrustDialog } from "@/components/workspace-capability-trust-dialog";
+import {
+  WorkspaceCapabilityTrustDialog,
+  type WorkspaceCapabilityTrustDialogProps,
+} from "@/components/workspace-capability-trust-dialog";
+import type { WorkspaceCapabilityTrustRequest } from "@spiritagent/api/types";
 
 const hostApiState = vi.hoisted(() => ({ api: null as unknown }));
 vi.mock("@/hooks/useHostApi", () => ({
   useHostApi: () => ({ api: hostApiState.api, error: "", ready: true }),
 }));
 
-const HOOK = { event: "sessionStart", command: "hooks/x.sh", resolvedPath: "/repo/hooks/x.sh" };
+const HOOK = {
+  event: "sessionStart" as const,
+  command: "hooks/x.sh",
+  resolvedPath: "/repo/hooks/x.sh",
+};
 const TASK = { label: "build", command: "make all", sourcePath: "/repo/.spirit/tasks.json" };
 
-function hooksRequest(overrides = {}) {
+function hooksRequest(
+  overrides: Partial<WorkspaceCapabilityTrustRequest> = {},
+): WorkspaceCapabilityTrustRequest {
   return {
     workspaceRoot: "/repo",
     contentHash: "hooks-hash",
@@ -37,7 +47,10 @@ function tasksPayload(overrides = {}) {
   return { contentHash: "tasks-hash", hashChanged: false, items: [TASK], ...overrides };
 }
 
-function renderDialog(pending, onReply = () => {}) {
+function renderDialog(
+  pending: WorkspaceCapabilityTrustRequest | undefined,
+  onReply: WorkspaceCapabilityTrustDialogProps["onReply"] = () => {},
+) {
   return render(<WorkspaceCapabilityTrustDialog pending={pending} onReply={onReply} />);
 }
 
