@@ -2,10 +2,12 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import { builtinModules } from "node:module";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
-const root = process.cwd();
-const packages = new Map();
-const errors = [];
+import { extractModuleSpecifiers } from "./lib/ts-module-specifiers.mjs";
+
+const scriptPath = fileURLToPath(import.meta.url);
+const defaultRoot = process.cwd();
 
 const UI_FREE_DOMAIN_PACKAGES = new Set([
   "@spiritagent/api",
@@ -22,7 +24,62 @@ const BROWSER_ONLY_PACKAGES = new Set([
   "@spiritagent/site",
 ]);
 
-function discoverPackageRoots() {
+const RESOLVABLE_SOURCE_EXTENSIONS = [
+  ".ts",
+  ".tsx",
+  ".mts",
+  ".cts",
+  ".js",
+  ".jsx",
+  ".mjs",
+  ".cjs",
+];
+const CYCLE_SCAN_SUBDIRS = ["src", "electron", "app"];
+const CYCLE_SKIP_DIRS = new Set(["node_modules", "dist", "dist-electron", ".next", ".source", "target"]);
+
+/**
+ * Temporary baseline of pre-existing intra-package static value-import cycles (tracked in A05).
+ * Any cycle not contained within one of these baseline groups fails the check immediately.
+ * Removing or shrinking a baseline cycle continues to pass so independent cleanup PRs can merge
+ * in any order; remove entries here as their corresponding cycles are eliminated.
+ */
+export const KNOWN_INTRA_PACKAGE_CYCLES = [
+  [
+    "packages/config/src/provider-config.ts",
+    "packages/config/src/schema.ts",
+  ],
+  [
+    "packages/lsp/src/index.ts",
+    "packages/lsp/src/snapshot.ts",
+  ],
+  [
+    "packages/sessions/src/host/conversation-continuation.ts",
+    "packages/sessions/src/host/direct-media-turn.ts",
+    "packages/sessions/src/host/session-bundle.ts",
+    "packages/sessions/src/host/sessions.ts",
+  ],
+  [
+    "packages/sessions/src/host/session-turn-orchestrator.ts",
+    "packages/sessions/src/host/worktree-bootstrap-orchestrator.ts",
+  ],
+  [
+    "packages/ui/src/composer/chip-navigate-context.tsx",
+    "packages/ui/src/composer/chips/chip-shell.tsx",
+  ],
+  [
+    "extensions/github/src/oauth-fetch-retry.ts",
+    "extensions/github/src/oauth.ts",
+  ],
+  [
+    "apps/site/src/components/browser-hero-page-preview.tsx",
+    "apps/site/src/components/browser-nested-hero-window.tsx",
+    "apps/site/src/components/spirit-desktop-window.tsx",
+    "apps/site/src/components/workspace-browser-preview-tab.tsx",
+    "apps/site/src/components/workspace-tools-panel.tsx",
+  ],
+];
+
+function discoverPackageRoots(root) {
   const roots = [];
   for (const collection of ["packages", "extensions", "extensions/providers"]) {
     const collectionDir = path.join(root, collection);
@@ -55,88 +112,29 @@ function discoverPackageRoots() {
   return roots;
 }
 
-for (const info of discoverPackageRoots()) {
-  const manifest = JSON.parse(fs.readFileSync(info.manifestPath, "utf8"));
-  packages.set(manifest.name, {
-    ...info,
-    dependencies: new Set(
-      Object.keys(manifest.dependencies ?? {})
-        .concat(Object.keys(manifest.devDependencies ?? {}))
-        .concat(Object.keys(manifest.peerDependencies ?? {})),
-    ),
-  });
-}
-
-for (const { dependencies } of packages.values()) {
-  for (const dependency of dependencies) {
-    if (!packages.has(dependency)) dependencies.delete(dependency);
-  }
-}
-
-for (const [name, { collection, dependencies }] of packages) {
-  for (const dependency of dependencies) {
-    if (UI_FREE_DOMAIN_PACKAGES.has(name) && FORBIDDEN_UI_PACKAGES.includes(dependency)) {
-      errors.push(`${name} must not depend on ${dependency}`);
-    }
-    if (
-      name === "@spiritagent/server" &&
-      ["@spiritagent/workbench", "@spiritagent/http", "@spiritagent/web"].includes(dependency)
-    ) {
-      errors.push(`${name} must not depend on ${dependency}`);
-    }
-    if (
-      collection === "packages" &&
-      name !== "@spiritagent/extensions" &&
-      dependency.startsWith("@spiritagent/provider-") &&
-      dependency !== "@spiritagent/provider-host"
-    ) {
-      errors.push(`${name} must not depend on provider extension ${dependency}`);
+function discoverCycleTargetRoots(root) {
+  const roots = discoverPackageRoots(root);
+  const seen = new Set(roots.map((item) => item.relativeDir));
+  const appsDir = path.join(root, "apps");
+  if (fs.existsSync(appsDir)) {
+    for (const entry of fs.readdirSync(appsDir, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const relativeDir = path.posix.join("apps", entry.name);
+      if (seen.has(relativeDir)) continue;
+      const pkgRoot = path.join(appsDir, entry.name);
+      const manifestPath = path.join(pkgRoot, "package.json");
+      if (!fs.existsSync(manifestPath)) continue;
+      roots.push({
+        collection: "apps",
+        directory: entry.name,
+        relativeDir,
+        pkgRoot,
+        manifestPath,
+      });
+      seen.add(relativeDir);
     }
   }
-}
-
-const visiting = new Set();
-const visited = new Set();
-function visit(name, trail) {
-  if (visiting.has(name)) {
-    const cycle = [...trail.slice(trail.indexOf(name)), name].join(" -> ");
-    errors.push(`dependency cycle: ${cycle}`);
-    return;
-  }
-  if (visited.has(name)) return;
-  visiting.add(name);
-  for (const dependency of packages.get(name)?.dependencies ?? []) {
-    if (packages.has(dependency)) visit(dependency, [...trail, dependency]);
-  }
-  visiting.delete(name);
-  visited.add(name);
-}
-
-for (const name of packages.keys()) visit(name, [name]);
-
-// Auto-discover all Node domain packages (everything outside explicit browser-only UI packages).
-const nodeDomainPackages = new Set(
-  [...packages.keys()].filter((pkgName) => !BROWSER_ONLY_PACKAGES.has(pkgName)),
-);
-const reactPresentationPaths = [
-  /^extensions\/(?:providers\/)?[^/]+\/src\/ui\//u,
-  /^packages\/extensions\/src\/extension-ui-kit\//u,
-  /^packages\/sessions\/src\/lib\//u,
-];
-const nodeBuiltins = new Set(builtinModules);
-// The session database has one writer per data directory: the Spirit Server daemon.
-// Every other package reaches session data through daemon RPC.
-const sessionStoreOwners = new Set(["@spiritagent/server"]);
-const sessionStoreSpecifier = "@spiritagent/sessions/store";
-const sessionStoreDirectory = "packages/sessions/src/store/";
-
-function importsSessionStore(relative, specifier) {
-  if (specifier === sessionStoreSpecifier || specifier.startsWith(`${sessionStoreSpecifier}/`)) {
-    return true;
-  }
-  if (!specifier.startsWith(".")) return false;
-  const target = path.posix.normalize(path.posix.join(path.posix.dirname(relative), specifier));
-  return target.startsWith(sessionStoreDirectory);
+  return roots;
 }
 
 function sourceFiles(directory) {
@@ -152,136 +150,21 @@ function sourceFiles(directory) {
   return files;
 }
 
-function importsOf(source) {
-  const imports = [];
-  const patterns = [
-    /^\s*(import|export)\s+(type\s+)?(?:[^"'();]*?\s+from\s+)?["']([^"']+)["']/gmu,
-    /\bimport\(\s*["']([^"']+)["']\s*\)/gu,
-  ];
-  for (const pattern of patterns) {
-    for (const match of source.matchAll(pattern)) {
-      imports.push({ specifier: match.at(-1), typeOnly: match[2] === "type " });
-    }
-  }
-  return imports;
-}
-
-for (const [name, { directory, pkgRoot }] of packages) {
-  const domain = directory;
-  for (const file of sourceFiles(path.join(pkgRoot, "src"))) {
-    const relative = path.relative(root, file).replaceAll(path.sep, "/");
-    const source = fs.readFileSync(file, "utf8");
-    for (const { specifier, typeOnly } of importsOf(source)) {
-      if (
-        UI_FREE_DOMAIN_PACKAGES.has(name) &&
-        FORBIDDEN_UI_PACKAGES.some(
-          (dependency) => specifier === dependency || specifier.startsWith(`${dependency}/`),
-        )
-      ) {
-        errors.push(`${relative}: ${name} must not import ${specifier}`);
-      }
-      const internalDependency = specifier.startsWith("@spiritagent/")
-        ? specifier.split("/").slice(0, 2).join("/")
-        : undefined;
-      if (
-        internalDependency &&
-        internalDependency !== name &&
-        packages.has(internalDependency) &&
-        !packages.get(name)?.dependencies.has(internalDependency)
-      ) {
-        errors.push(`${relative}: ${internalDependency} is not declared in ${name}'s manifest`);
-      }
-      if (
-        !/\.test\.[cm]?[jt]sx?$/u.test(file) &&
-        (specifier === name || specifier.startsWith(`${name}/`))
-      ) {
-        errors.push(`${relative}: package self-import ${specifier}; use a direct module path`);
-      }
-      if (
-        name === "@spiritagent/server" &&
-        ["@spiritagent/workbench", "@spiritagent/http", "@spiritagent/web"].some(
-          (dependency) => specifier === dependency || specifier.startsWith(`${dependency}/`),
-        )
-      ) {
-        errors.push(`${relative}: server must not import ${specifier}`);
-      }
-      if (
-        !typeOnly &&
-        !sessionStoreOwners.has(name) &&
-        !relative.startsWith(sessionStoreDirectory) &&
-        !/\.test\.[cm]?[jt]sx?$/u.test(file) &&
-        importsSessionStore(relative, specifier)
-      ) {
-        errors.push(`${relative}: only the daemon may use the session store`);
-      }
-      if (!nodeDomainPackages.has(name) || typeOnly) continue;
-      if (specifier === "electron" || specifier.startsWith("electron/")) {
-        errors.push(`${relative}: Node domain must not import Electron`);
-      }
-      if (
-        (specifier === "react" ||
-          specifier.startsWith("react/") ||
-          specifier === "react-dom" ||
-          specifier.startsWith("react-dom/")) &&
-        !reactPresentationPaths.some((pattern) => pattern.test(relative))
-      ) {
-        errors.push(`${relative}: React is limited to declared browser presentation entry points`);
-      }
-      if ((domain === "api" || domain === "provider") && !/\.test\.[cm]?[jt]sx?$/u.test(file)) {
-        // Note: @spiritagent/provider/presets/* may use node:crypto; root contract stays Node-free.
-        const isProviderPreset = relative.startsWith("packages/provider/src/presets/");
-        if (!isProviderPreset) {
-          const builtin = specifier.startsWith("node:") ? specifier.slice(5) : specifier;
-          if (nodeBuiltins.has(builtin)) {
-            errors.push(`${relative}: runtime-neutral contract must not import ${specifier}`);
-          }
-        }
-      }
-    }
-  }
-}
-
-for (const directory of ["apps/desktop/electron", "apps/desktop/src"]) {
-  for (const file of sourceFiles(path.join(root, directory))) {
-    const relative = path.relative(root, file).replaceAll(path.sep, "/");
-    for (const { specifier, typeOnly } of importsOf(fs.readFileSync(file, "utf8"))) {
-      if (!typeOnly && importsSessionStore(relative, specifier)) {
-        errors.push(`${relative}: only the daemon may use the session store`);
-      }
-    }
-  }
-}
-
-const DUPLICATE_CHECK_DIRS = [
-  "packages/api/src",
-  "packages/sessions/src",
-  "packages/workbench/src",
-  "packages/http/src",
-  "packages/server/src",
-  "packages/ui/src",
-  "apps/web/src",
-  "apps/desktop/src",
-  "apps/desktop/electron",
-  "apps/site/src",
-];
-const DUPLICATE_SKIP_DIRS = new Set(["dist", "dist-electron", "node_modules"]);
-const DUPLICATE_MIN_LINES = 30;
-
-function nonTestTypeScriptFiles(directory) {
+function nonTestCycleSourceFiles(directory) {
   if (!fs.existsSync(directory)) return [];
   const files = [];
   for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
     const target = path.join(directory, entry.name);
     if (entry.isDirectory()) {
-      if (DUPLICATE_SKIP_DIRS.has(entry.name)) continue;
-      files.push(...nonTestTypeScriptFiles(target));
+      if (CYCLE_SKIP_DIRS.has(entry.name)) continue;
+      files.push(...nonTestCycleSourceFiles(target));
       continue;
     }
     if (
       entry.isFile() &&
-      /\.tsx?$/u.test(entry.name) &&
-      !/\.d\.ts$/u.test(entry.name) &&
-      !/\.(test|spec)\.tsx?$/u.test(entry.name)
+      /\.[cm]?[jt]sx?$/u.test(entry.name) &&
+      !/\.d\.[cm]?ts$/u.test(entry.name) &&
+      !/\.(?:test|spec)\.[cm]?[jt]sx?$/u.test(entry.name)
     ) {
       files.push(target);
     }
@@ -289,29 +172,394 @@ function nonTestTypeScriptFiles(directory) {
   return files;
 }
 
-const filesBySha256 = new Map();
-for (const relativeDir of DUPLICATE_CHECK_DIRS) {
-  for (const file of nonTestTypeScriptFiles(path.join(root, relativeDir))) {
-    const source = fs.readFileSync(file, "utf8");
-    const normalized = source.replaceAll("\r\n", "\n");
-    if (normalized.split("\n").length <= DUPLICATE_MIN_LINES) continue;
-    const digest = crypto.createHash("sha256").update(normalized, "utf8").digest("hex");
-    const relative = path.relative(root, file).replaceAll(path.sep, "/");
-    const group = filesBySha256.get(digest) ?? [];
-    group.push(relative);
-    filesBySha256.set(digest, group);
+function resolveLocalModule(fromAbs, specifier, pkgRoot, fileSet) {
+  let base;
+  if (specifier.startsWith(".")) {
+    base = path.resolve(path.dirname(fromAbs), specifier);
+  } else if (specifier.startsWith("@/")) {
+    base = path.resolve(pkgRoot, "src", specifier.slice(2));
+  } else {
+    return null;
+  }
+
+  if (fileSet.has(base)) return base;
+
+  // Handle TypeScript NodeNext `.js`/`.mjs`/`.cjs` specifiers targeting `.ts`/`.tsx` sources.
+  const stripped = base.replace(/\.[cm]?[jt]sx?$/u, "");
+  for (const ext of RESOLVABLE_SOURCE_EXTENSIONS) {
+    if (fileSet.has(base + ext)) return base + ext;
+    if (stripped !== base && fileSet.has(stripped + ext)) return stripped + ext;
+  }
+  for (const ext of RESOLVABLE_SOURCE_EXTENSIONS) {
+    const indexCandidate = path.join(base, `index${ext}`);
+    if (fileSet.has(indexCandidate)) return indexCandidate;
+  }
+  return null;
+}
+
+function findStronglyConnectedComponents(nodes, adjacency) {
+  let nextIndex = 0;
+  const indices = new Map();
+  const lowlink = new Map();
+  const stack = [];
+  const onStack = new Set();
+  const cycles = [];
+
+  function strongConnect(node) {
+    indices.set(node, nextIndex);
+    lowlink.set(node, nextIndex);
+    nextIndex += 1;
+    stack.push(node);
+    onStack.add(node);
+
+    for (const neighbor of adjacency.get(node) ?? []) {
+      if (!indices.has(neighbor)) {
+        strongConnect(neighbor);
+        lowlink.set(node, Math.min(lowlink.get(node), lowlink.get(neighbor)));
+      } else if (onStack.has(neighbor)) {
+        lowlink.set(node, Math.min(lowlink.get(node), indices.get(neighbor)));
+      }
+    }
+
+    if (lowlink.get(node) === indices.get(node)) {
+      const component = [];
+      let member;
+      do {
+        member = stack.pop();
+        onStack.delete(member);
+        component.push(member);
+      } while (member !== node);
+
+      if (component.length > 1) {
+        component.sort();
+        cycles.push(component);
+      } else if (adjacency.get(node)?.has(node)) {
+        cycles.push([node]);
+      }
+    }
+  }
+
+  for (const node of nodes) {
+    if (!indices.has(node)) {
+      strongConnect(node);
+    }
+  }
+
+  return cycles;
+}
+
+/**
+ * Detect intra-package static value-import/re-export cycles (SCCs) across workspace packages.
+ * Ignores `import type`, `export type`, all-type named specifiers, and dynamic `import(...)`.
+ */
+export function findIntraPackageCycles(
+  rootDir = defaultRoot,
+  knownCycles = KNOWN_INTRA_PACKAGE_CYCLES,
+) {
+  const root = path.resolve(rootDir);
+  const allowlistSets = knownCycles.map((group) => new Set(group));
+  const detected = [];
+  const violations = [];
+
+  for (const pkg of discoverCycleTargetRoots(root)) {
+    const files = [];
+    for (const subDir of CYCLE_SCAN_SUBDIRS) {
+      files.push(...nonTestCycleSourceFiles(path.join(pkg.pkgRoot, subDir)));
+    }
+    if (files.length === 0) continue;
+
+    const fileSet = new Set(files);
+    const adjacency = new Map();
+
+    for (const file of files) {
+      const deps = new Set();
+      const specifiers = extractModuleSpecifiers(fs.readFileSync(file, "utf8"));
+      for (const entry of specifiers) {
+        if (entry.kind === "dynamic-import" || entry.typeOnly) continue;
+        const target = resolveLocalModule(file, entry.specifier, pkg.pkgRoot, fileSet);
+        if (target) {
+          deps.add(target);
+        }
+      }
+      adjacency.set(file, deps);
+    }
+
+    const sccs = findStronglyConnectedComponents(files, adjacency);
+    for (const scc of sccs) {
+      const relFiles = scc
+        .map((file) => path.relative(root, file).replaceAll(path.sep, "/"))
+        .sort();
+      const allowlisted = allowlistSets.some((group) => relFiles.every((file) => group.has(file)));
+      detected.push({ packageDir: pkg.relativeDir, files: relFiles, allowlisted });
+      if (!allowlisted) {
+        violations.push(
+          `intra-package static import cycle in ${pkg.relativeDir}: ${relFiles.join(" <-> ")}`,
+        );
+      }
+    }
+  }
+
+  return { detected, violations };
+}
+
+export function runDomainBoundaryChecks(rootDir = defaultRoot) {
+  const root = path.resolve(rootDir);
+  const packages = new Map();
+  const errors = [];
+
+  for (const info of discoverPackageRoots(root)) {
+    const manifest = JSON.parse(fs.readFileSync(info.manifestPath, "utf8"));
+    packages.set(manifest.name, {
+      ...info,
+      dependencies: new Set(
+        Object.keys(manifest.dependencies ?? {})
+          .concat(Object.keys(manifest.devDependencies ?? {}))
+          .concat(Object.keys(manifest.peerDependencies ?? {})),
+      ),
+    });
+  }
+
+  for (const { dependencies } of packages.values()) {
+    for (const dependency of dependencies) {
+      if (!packages.has(dependency)) dependencies.delete(dependency);
+    }
+  }
+
+  for (const [name, { collection, dependencies }] of packages) {
+    for (const dependency of dependencies) {
+      if (UI_FREE_DOMAIN_PACKAGES.has(name) && FORBIDDEN_UI_PACKAGES.includes(dependency)) {
+        errors.push(`${name} must not depend on ${dependency}`);
+      }
+      if (
+        name === "@spiritagent/server" &&
+        ["@spiritagent/workbench", "@spiritagent/http", "@spiritagent/web"].includes(dependency)
+      ) {
+        errors.push(`${name} must not depend on ${dependency}`);
+      }
+      if (
+        collection === "packages" &&
+        name !== "@spiritagent/extensions" &&
+        dependency.startsWith("@spiritagent/provider-") &&
+        dependency !== "@spiritagent/provider-host"
+      ) {
+        errors.push(`${name} must not depend on provider extension ${dependency}`);
+      }
+    }
+  }
+
+  const visiting = new Set();
+  const visited = new Set();
+  function visit(name, trail) {
+    if (visiting.has(name)) {
+      const cycle = [...trail.slice(trail.indexOf(name)), name].join(" -> ");
+      errors.push(`dependency cycle: ${cycle}`);
+      return;
+    }
+    if (visited.has(name)) return;
+    visiting.add(name);
+    for (const dependency of packages.get(name)?.dependencies ?? []) {
+      if (packages.has(dependency)) visit(dependency, [...trail, dependency]);
+    }
+    visiting.delete(name);
+    visited.add(name);
+  }
+
+  for (const name of packages.keys()) visit(name, [name]);
+
+  // Auto-discover all Node domain packages (everything outside explicit browser-only UI packages).
+  const nodeDomainPackages = new Set(
+    [...packages.keys()].filter((pkgName) => !BROWSER_ONLY_PACKAGES.has(pkgName)),
+  );
+  const reactPresentationPaths = [
+    /^extensions\/(?:providers\/)?[^/]+\/src\/ui\//u,
+    /^packages\/extensions\/src\/extension-ui-kit\//u,
+    /^packages\/sessions\/src\/lib\//u,
+  ];
+  const nodeBuiltins = new Set(builtinModules);
+  // The session database has one writer per data directory: the Spirit Server daemon.
+  // Every other package reaches session data through daemon RPC.
+  const sessionStoreOwners = new Set(["@spiritagent/server"]);
+  const sessionStoreSpecifier = "@spiritagent/sessions/store";
+  const sessionStoreDirectory = "packages/sessions/src/store/";
+
+  function importsSessionStore(relative, specifier) {
+    if (specifier === sessionStoreSpecifier || specifier.startsWith(`${sessionStoreSpecifier}/`)) {
+      return true;
+    }
+    if (!specifier.startsWith(".")) return false;
+    const target = path.posix.normalize(path.posix.join(path.posix.dirname(relative), specifier));
+    return target.startsWith(sessionStoreDirectory);
+  }
+
+  for (const [name, { directory, pkgRoot }] of packages) {
+    const domain = directory;
+    for (const file of sourceFiles(path.join(pkgRoot, "src"))) {
+      const relative = path.relative(root, file).replaceAll(path.sep, "/");
+      const source = fs.readFileSync(file, "utf8");
+      for (const { specifier, typeOnly } of extractModuleSpecifiers(source)) {
+        if (
+          UI_FREE_DOMAIN_PACKAGES.has(name) &&
+          FORBIDDEN_UI_PACKAGES.some(
+            (dependency) => specifier === dependency || specifier.startsWith(`${dependency}/`),
+          )
+        ) {
+          errors.push(`${relative}: ${name} must not import ${specifier}`);
+        }
+        const internalDependency = specifier.startsWith("@spiritagent/")
+          ? specifier.split("/").slice(0, 2).join("/")
+          : undefined;
+        if (
+          internalDependency &&
+          internalDependency !== name &&
+          packages.has(internalDependency) &&
+          !packages.get(name)?.dependencies.has(internalDependency)
+        ) {
+          errors.push(`${relative}: ${internalDependency} is not declared in ${name}'s manifest`);
+        }
+        if (
+          !/\.test\.[cm]?[jt]sx?$/u.test(file) &&
+          (specifier === name || specifier.startsWith(`${name}/`))
+        ) {
+          errors.push(`${relative}: package self-import ${specifier}; use a direct module path`);
+        }
+        if (
+          name === "@spiritagent/server" &&
+          ["@spiritagent/workbench", "@spiritagent/http", "@spiritagent/web"].some(
+            (dependency) => specifier === dependency || specifier.startsWith(`${dependency}/`),
+          )
+        ) {
+          errors.push(`${relative}: server must not import ${specifier}`);
+        }
+        if (
+          !typeOnly &&
+          !sessionStoreOwners.has(name) &&
+          !relative.startsWith(sessionStoreDirectory) &&
+          !/\.test\.[cm]?[jt]sx?$/u.test(file) &&
+          importsSessionStore(relative, specifier)
+        ) {
+          errors.push(`${relative}: only the daemon may use the session store`);
+        }
+        if (!nodeDomainPackages.has(name) || typeOnly) continue;
+        if (specifier === "electron" || specifier.startsWith("electron/")) {
+          errors.push(`${relative}: Node domain must not import Electron`);
+        }
+        if (
+          (specifier === "react" ||
+            specifier.startsWith("react/") ||
+            specifier === "react-dom" ||
+            specifier.startsWith("react-dom/")) &&
+          !reactPresentationPaths.some((pattern) => pattern.test(relative))
+        ) {
+          errors.push(`${relative}: React is limited to declared browser presentation entry points`);
+        }
+        if ((domain === "api" || domain === "provider") && !/\.test\.[cm]?[jt]sx?$/u.test(file)) {
+          // Note: @spiritagent/provider/presets/* may use node:crypto; root contract stays Node-free.
+          const isProviderPreset = relative.startsWith("packages/provider/src/presets/");
+          if (!isProviderPreset) {
+            const builtin = specifier.startsWith("node:") ? specifier.slice(5) : specifier;
+            if (nodeBuiltins.has(builtin)) {
+              errors.push(`${relative}: runtime-neutral contract must not import ${specifier}`);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  for (const directory of ["apps/desktop/electron", "apps/desktop/src"]) {
+    for (const file of sourceFiles(path.join(root, directory))) {
+      const relative = path.relative(root, file).replaceAll(path.sep, "/");
+      for (const { specifier, typeOnly } of extractModuleSpecifiers(fs.readFileSync(file, "utf8"))) {
+        if (!typeOnly && importsSessionStore(relative, specifier)) {
+          errors.push(`${relative}: only the daemon may use the session store`);
+        }
+      }
+    }
+  }
+
+  const DUPLICATE_CHECK_DIRS = [
+    "packages/api/src",
+    "packages/sessions/src",
+    "packages/workbench/src",
+    "packages/http/src",
+    "packages/server/src",
+    "packages/ui/src",
+    "apps/web/src",
+    "apps/desktop/src",
+    "apps/desktop/electron",
+    "apps/site/src",
+  ];
+  const DUPLICATE_SKIP_DIRS = new Set(["dist", "dist-electron", "node_modules"]);
+  const DUPLICATE_MIN_LINES = 30;
+
+  function nonTestTypeScriptFiles(directory) {
+    if (!fs.existsSync(directory)) return [];
+    const files = [];
+    for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+      const target = path.join(directory, entry.name);
+      if (entry.isDirectory()) {
+        if (DUPLICATE_SKIP_DIRS.has(entry.name)) continue;
+        files.push(...nonTestTypeScriptFiles(target));
+        continue;
+      }
+      if (
+        entry.isFile() &&
+        /\.tsx?$/u.test(entry.name) &&
+        !/\.d\.ts$/u.test(entry.name) &&
+        !/\.(test|spec)\.tsx?$/u.test(entry.name)
+      ) {
+        files.push(target);
+      }
+    }
+    return files;
+  }
+
+  const filesBySha256 = new Map();
+  for (const relativeDir of DUPLICATE_CHECK_DIRS) {
+    for (const file of nonTestTypeScriptFiles(path.join(root, relativeDir))) {
+      const source = fs.readFileSync(file, "utf8");
+      const normalized = source.replaceAll("\r\n", "\n");
+      if (normalized.split("\n").length <= DUPLICATE_MIN_LINES) continue;
+      const digest = crypto.createHash("sha256").update(normalized, "utf8").digest("hex");
+      const relative = path.relative(root, file).replaceAll(path.sep, "/");
+      const group = filesBySha256.get(digest) ?? [];
+      group.push(relative);
+      filesBySha256.set(digest, group);
+    }
+  }
+
+  for (const group of filesBySha256.values()) {
+    if (group.length < 2) continue;
+    group.sort();
+    errors.push(`byte-identical duplicate files (>${DUPLICATE_MIN_LINES} LOC): ${group.join(", ")}`);
+  }
+
+  const cycleResult = findIntraPackageCycles(root);
+  errors.push(...cycleResult.violations);
+
+  return {
+    errors,
+    packageCount: packages.size,
+    allowlistedCycles: cycleResult.detected.filter((item) => item.allowlisted).length,
+  };
+}
+
+function isExecutedDirectly() {
+  if (!process.argv[1]) return false;
+  try {
+    return fs.realpathSync(process.argv[1]) === fs.realpathSync(scriptPath);
+  } catch {
+    return path.resolve(process.argv[1]) === path.resolve(scriptPath);
   }
 }
 
-for (const group of filesBySha256.values()) {
-  if (group.length < 2) continue;
-  group.sort();
-  errors.push(`byte-identical duplicate files (>${DUPLICATE_MIN_LINES} LOC): ${group.join(", ")}`);
+if (isExecutedDirectly()) {
+  const result = runDomainBoundaryChecks(defaultRoot);
+  if (result.errors.length > 0) {
+    console.error(result.errors.join("\n"));
+    process.exit(1);
+  }
+  console.log(
+    `domain dependency graph passed (${result.packageCount} packages, ${result.allowlistedCycles} allowlisted baseline intra-package cycles)`,
+  );
 }
-
-if (errors.length > 0) {
-  console.error(errors.join("\n"));
-  process.exit(1);
-}
-
-console.log(`domain dependency graph passed (${packages.size} packages)`);
