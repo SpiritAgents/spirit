@@ -235,6 +235,7 @@ describe("volcengine provider extension", () => {
     })) {
       assert.notEqual(event.type, "error");
     }
+    assert.equal(responsesBodies[0]?.store, false);
     const reasoning = responsesBodies[0]?.reasoning as Record<string, unknown> | undefined;
     assert.equal(reasoning?.effort, "high");
   });

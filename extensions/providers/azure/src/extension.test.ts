@@ -67,6 +67,7 @@ describe("azure provider extension", () => {
 
   it("streams Azure OpenAI Responses, sends api-key header, and describes models from knowledge", async () => {
     const capturedHeaders: Array<Record<string, unknown>> = [];
+    const responseBodies: Array<Record<string, unknown>> = [];
     const { baseUrl } = await startServer(async (req, res) => {
       capturedHeaders.push(req.headers);
       const chunks: Buffer[] = [];
@@ -79,6 +80,9 @@ describe("azure provider extension", () => {
       }
 
       if (req.url?.startsWith("/openai/v1/responses") && req.method === "POST") {
+        responseBodies.push(
+          JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>,
+        );
         res.writeHead(200, { "content-type": "text/event-stream" });
         const events = [
           {
@@ -147,6 +151,7 @@ describe("azure provider extension", () => {
       .map((e) => e.delta)
       .join("");
     assert.equal(text, "Hello from Azure.");
+    assert.equal(responseBodies[0]?.store, false);
     assert.ok(capturedHeaders.some((h) => h["api-key"] === "az-live-key"));
   });
 

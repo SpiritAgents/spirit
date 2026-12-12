@@ -78,7 +78,7 @@ describe("byteplus provider extension", () => {
     };
   }
 
-  it("streams Responses with storedState + defaultInputItemStatus, lists Ark models, and generates Ark videos", async () => {
+  it("streams stateless Responses with input item status, lists Ark models, and generates Ark videos", async () => {
     const responseBodies: Array<Record<string, unknown>> = [];
     let pollCount = 0;
     const mp4Bytes = Buffer.from([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70]);
@@ -217,7 +217,7 @@ describe("byteplus provider extension", () => {
       events.push(event);
     }
 
-    assert.equal(responseBodies[0]?.store, true);
+    assert.equal(responseBodies[0]?.store, false);
     const inputItems = responseBodies[0]?.input as Array<{ status?: string }> | undefined;
     assert.ok(inputItems?.every((item) => item.status === "completed"));
     const finishEvent = events.find(

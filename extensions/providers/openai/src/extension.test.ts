@@ -189,6 +189,7 @@ describe("openai provider extension", () => {
       streamEvents.push(event);
     }
 
+    assert.equal(responseBodies[0]?.store, false);
     const toolsSent = responseBodies[0]?.tools as Array<{ type?: string }> | undefined;
     assert.ok(toolsSent?.some((t) => t.type === "web_search"));
     assert.ok(

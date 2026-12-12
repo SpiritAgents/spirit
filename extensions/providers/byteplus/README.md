@@ -1,6 +1,6 @@
 # BytePlus Provider
 
-Built-in Spirit provider extension for BytePlus ModelArk supporting Chat Completions, Responses with stored state, Ark video generation, and live Ark model catalog discovery.
+Built-in Spirit provider extension for BytePlus ModelArk supporting Chat Completions, stateless Responses, Ark video generation, and live Ark model catalog discovery.
 
 ## Capabilities
 

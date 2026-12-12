@@ -1,6 +1,6 @@
 # Volcengine Provider
 
-Built-in Spirit provider extension for Volcengine Ark supporting Chat Completions, Responses with stored state, Ark video generation, and live Ark model catalog discovery.
+Built-in Spirit provider extension for Volcengine Ark supporting Chat Completions, stateless Responses, Ark video generation, and live Ark model catalog discovery.
 
 ## Capabilities
 

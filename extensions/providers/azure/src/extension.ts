@@ -59,7 +59,7 @@ function createAzureInstance(ctx: ProviderInstanceContext): ProviderInstance {
   const responses = createResponsesPreset(ctx, {
     baseUrl: effectiveBaseUrl,
     apiKey: requireApiKey,
-    storedState: true,
+    storedState: false,
     reasoningSummary: "auto",
     createModel: ({ modelName, apiKey, fetch }) => {
       const client = createAzure({

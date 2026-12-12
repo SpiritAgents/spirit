@@ -2,7 +2,7 @@
   "name": "@spiritagent/provider-volcengine",
   "version": "1.0.0",
   "private": true,
-  "description": "Volcengine Ark provider extension with Chat Completions, Responses storedState, image and video generation, and model catalog",
+  "description": "Volcengine Ark provider extension with Chat Completions, stateless Responses, image and video generation, and model catalog",
   "license": "MIT",
   "type": "module",
   "scripts": {

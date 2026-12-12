@@ -79,7 +79,7 @@ function createVolcengineInstance(ctx: ProviderInstanceContext): ProviderInstanc
       ? createResponsesPreset(ctx, {
           baseUrl: parsed.baseUrl,
           apiKey: requireApiKey,
-          storedState: true,
+          storedState: false,
           fetch: createDefaultInputItemStatusFetch(ctx.fetch),
         })
       : createChatCompletionsPreset(ctx, {

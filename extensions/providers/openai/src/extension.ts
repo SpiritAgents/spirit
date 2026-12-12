@@ -81,7 +81,7 @@ function createOpenAiInstance(ctx: ProviderInstanceContext): ProviderInstance {
   const responses = createResponsesPreset(ctx, {
     baseUrl: parsed.baseUrl,
     apiKey: requireApiKey,
-    storedState: true,
+    storedState: false,
     reasoningSummary: "auto",
     buildExtraTools: (request): ToolSet | undefined => {
       if (!parsed.webSearchEnabled || request.purpose !== "agent") {

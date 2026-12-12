@@ -2,7 +2,7 @@
   "name": "@spiritagent/provider-byteplus",
   "version": "1.0.0",
   "private": true,
-  "description": "BytePlus Ark provider extension with Chat Completions, Responses storedState, image generation, Ark video generation, and model catalog",
+  "description": "BytePlus Ark provider extension with Chat Completions, stateless Responses, image generation, Ark video generation, and model catalog",
   "license": "MIT",
   "type": "module",
   "scripts": {
