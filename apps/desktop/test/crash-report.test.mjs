@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { SPIRIT_GLASS_LOGO_PATH } from "@spiritagent/brand/src/constants.js";
+import { parseHTML } from "linkedom";
 import { test } from "vitest";
 
 import {
@@ -40,6 +42,17 @@ test("crash page escapes injected HTML and embeds no external resources or scrip
   assert.ok(!/<script/u.test(html));
   assert.ok(!/src=/u.test(html));
   assert.ok(!/href=/u.test(html));
+});
+
+test("crash page embeds the decorative glass logo above the title", () => {
+  const { document } = parseHTML(
+    buildCrashPageHtml({ title: "Spirit has Crashed", description: "Renderer exited." }, "Log"),
+  );
+  const logo = document.querySelector("body > svg.spirit-glass-logo");
+  assert.ok(logo);
+  assert.equal(logo.nextElementSibling?.localName, "h1");
+  assert.equal(logo.getAttribute("aria-hidden"), "true");
+  assert.equal(logo.querySelector("path")?.getAttribute("d"), SPIRIT_GLASS_LOGO_PATH);
 });
 
 test("buildIssueFeedbackUrl caps the embedded log tail", () => {
