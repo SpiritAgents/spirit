@@ -18,6 +18,15 @@ fn spawn_mock_rpc_shell<F>(handler: F) -> (TuiShell, thread::JoinHandle<Vec<(Str
 where
     F: Fn(&str, &Value) -> Value + Send + 'static,
 {
+    spawn_mock_rpc_shell_fallible(move |method, params| Ok(handler(method, params)))
+}
+
+fn spawn_mock_rpc_shell_fallible<F>(
+    handler: F,
+) -> (TuiShell, thread::JoinHandle<Vec<(String, Value)>>)
+where
+    F: Fn(&str, &Value) -> std::result::Result<Value, Value> + Send + 'static,
+{
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let server = thread::spawn(move || {
@@ -36,8 +45,10 @@ where
             let method = req["method"].as_str().unwrap_or("").to_string();
             let params = req["params"].clone();
             calls.push((method.clone(), params.clone()));
-            let result = handler(&method, &params);
-            let resp = json!({ "jsonrpc": "2.0", "id": id, "result": result }).to_string();
+            let resp = match handler(&method, &params) {
+                Ok(result) => json!({ "jsonrpc": "2.0", "id": id, "result": result }).to_string(),
+                Err(error) => json!({ "jsonrpc": "2.0", "id": id, "error": error }).to_string(),
+            };
             write_server_frame(&mut socket, SERVER_OPCODE_TEXT, resp.as_bytes(), true).unwrap();
         }
         calls
@@ -324,4 +335,239 @@ fn rewind_and_fork_overlays_remain_mutually_exclusive_and_restore_aux_details() 
 
     drop(shell);
     assert!(server.join().unwrap().is_empty());
+}
+
+#[test]
+fn history_pickers_report_empty_targets_without_activating_overlay() {
+    rust_i18n::set_locale("en-US");
+    let (mut shell, server) = spawn_mock_rpc_shell(|_, _| json!({}));
+
+    shell.open_rewind_picker();
+    assert!(!shell.is_rewind_picker_active());
+    assert_eq!(
+        shell.messages.last().unwrap().content,
+        t!("tui.session.rewind.empty").into_owned()
+    );
+
+    // Clear the notice so fork also sees zero agent targets.
+    shell.messages.clear();
+    shell.open_fork_picker();
+    assert!(!shell.is_fork_picker_active());
+    assert_eq!(
+        shell.messages.last().unwrap().content,
+        t!("tui.session.fork.empty").into_owned()
+    );
+
+    drop(shell);
+    assert!(server.join().unwrap().is_empty());
+}
+
+#[test]
+fn history_pickers_open_step_wrap_and_cancel_for_both_rewind_and_fork() {
+    rust_i18n::set_locale("en-US");
+    let (mut shell, server) = spawn_mock_rpc_shell(|method, _params| match method {
+        "session.create" => json!({ "sessionId": "sess-cmd-test" }),
+        other => panic!("unexpected RPC: {other}"),
+    });
+
+    shell
+        .messages
+        .push(ThreadMessage::new(MessageRole::User, "first".to_string()));
+    shell.messages.push(ThreadMessage::new(
+        MessageRole::Agent,
+        "reply 1".to_string(),
+    ));
+    shell
+        .messages
+        .push(ThreadMessage::new(MessageRole::User, "second".to_string()));
+    shell.messages.push(ThreadMessage::new(
+        MessageRole::Agent,
+        "reply 2".to_string(),
+    ));
+
+    let stored = crate::ports::ThreadSessionListItem {
+        session_id: "sess-cmd-test".to_string(),
+        display_name: "Test".to_string(),
+        workspace_root: "/workspace".to_string(),
+        modified_at_unix_ms: 1,
+    };
+    shell
+        .runtime
+        .open_stored_session(&stored, &[1, 3])
+        .expect("register rewindable message ids");
+
+    // Rewind picker starts at the last rewindable user target and wraps in both directions.
+    shell.open_rewind_picker();
+    assert!(shell.is_rewind_picker_active());
+    assert_eq!(shell.overlay.rewind_index(), Some(1));
+    assert!(!shell.show_aux_details);
+
+    shell.select_next_rewind_target();
+    assert_eq!(shell.overlay.rewind_index(), Some(0));
+
+    shell.select_prev_rewind_target();
+    assert_eq!(shell.overlay.rewind_index(), Some(1));
+
+    shell.cancel_rewind_picker();
+    assert!(!shell.is_rewind_picker_active());
+    assert!(shell.show_aux_details);
+
+    // Fork picker starts at the last non-pending agent target and wraps in both directions.
+    shell.open_fork_picker();
+    assert!(shell.is_fork_picker_active());
+    assert_eq!(shell.overlay.fork_index(), Some(1));
+
+    shell.select_next_fork_target();
+    assert_eq!(shell.overlay.fork_index(), Some(0));
+
+    shell.select_prev_fork_target();
+    assert_eq!(shell.overlay.fork_index(), Some(1));
+
+    shell.cancel_fork_picker();
+    assert!(!shell.is_fork_picker_active());
+
+    // Confirming while inactive is a safe no-op that sends no daemon RPC.
+    shell.confirm_rewind_picker();
+    shell.confirm_fork_picker();
+    assert!(!shell.has_active_overlay());
+
+    drop(shell);
+    let calls = server.join().unwrap();
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].0, "session.create");
+}
+
+#[test]
+fn rewind_and_fork_slash_handlers_discard_echoed_command_and_validate_arguments() {
+    rust_i18n::set_locale("en-US");
+    let (mut shell, server) = spawn_mock_rpc_shell(|_, _| json!({}));
+
+    shell.messages.push(ThreadMessage::new(
+        MessageRole::User,
+        "/fork extra".to_string(),
+    ));
+    shell.handle_fork_slash("/fork extra");
+    assert_eq!(shell.messages.len(), 1);
+    assert_eq!(shell.messages[0].role, MessageRole::Agent);
+    assert_eq!(
+        shell.messages[0].content,
+        t!("tui.session.fork.usage").into_owned()
+    );
+
+    shell.messages.clear();
+    shell.messages.push(ThreadMessage::new(
+        MessageRole::User,
+        "/rewind 0".to_string(),
+    ));
+    shell.handle_rewind_slash("/rewind 0");
+    assert_eq!(shell.messages.len(), 1);
+    assert_eq!(shell.messages[0].role, MessageRole::Agent);
+    assert_eq!(
+        shell.messages[0].content,
+        t!("tui.session.rewind.ordinal_from_one").into_owned()
+    );
+
+    drop(shell);
+    assert!(server.join().unwrap().is_empty());
+}
+
+#[test]
+fn history_pickers_confirm_cancels_out_of_bounds_without_rpc() {
+    rust_i18n::set_locale("en-US");
+    let (mut shell, server) = spawn_mock_rpc_shell(|_, _| json!({}));
+    shell
+        .messages
+        .push(ThreadMessage::new(MessageRole::User, "first".to_string()));
+    shell.messages.push(ThreadMessage::new(
+        MessageRole::Agent,
+        "reply 1".to_string(),
+    ));
+
+    // Rewind out-of-bounds selection closes the overlay and restores aux details with zero RPCs.
+    shell.enter_rewind_picker_mode(99);
+    assert!(shell.is_rewind_picker_active());
+    assert!(!shell.show_aux_details);
+    shell.confirm_rewind_picker();
+    assert!(!shell.is_rewind_picker_active());
+    assert!(shell.show_aux_details);
+
+    // Fork out-of-bounds selection also closes cleanly with zero RPCs.
+    shell.enter_fork_picker_mode(99);
+    assert!(shell.is_fork_picker_active());
+    shell.confirm_fork_picker();
+    assert!(!shell.is_fork_picker_active());
+
+    drop(shell);
+    assert!(server.join().unwrap().is_empty());
+}
+
+#[test]
+fn history_pickers_confirm_dispatches_daemon_rpc_and_reports_failures() {
+    rust_i18n::set_locale("en-US");
+    let (mut shell, server) = spawn_mock_rpc_shell_fallible(|method, _params| match method {
+        "session.create" => Ok(json!({ "sessionId": "sess-cmd-test" })),
+        "session.rewind" => Err(json!({ "code": -32000, "message": "rewind boom" })),
+        "session.exportArchive" => Err(json!({ "code": -32000, "message": "fork boom" })),
+        other => panic!("unexpected RPC: {other}"),
+    });
+
+    shell
+        .messages
+        .push(ThreadMessage::new(MessageRole::User, "first".to_string()));
+    shell.messages.push(ThreadMessage::new(
+        MessageRole::Agent,
+        "reply 1".to_string(),
+    ));
+    shell
+        .messages
+        .push(ThreadMessage::new(MessageRole::User, "second".to_string()));
+    shell.messages.push(ThreadMessage::new(
+        MessageRole::Agent,
+        "reply 2".to_string(),
+    ));
+
+    let stored = crate::ports::ThreadSessionListItem {
+        session_id: "sess-cmd-test".to_string(),
+        display_name: "Test".to_string(),
+        workspace_root: "/workspace".to_string(),
+        modified_at_unix_ms: 1,
+    };
+    shell
+        .runtime
+        .open_stored_session(&stored, &[1, 3])
+        .expect("register rewindable message ids");
+
+    // Confirming rewind closes overlay, restores aux details, calls session.rewind, and surfaces failure.
+    shell.open_rewind_picker();
+    assert!(shell.is_rewind_picker_active());
+    assert!(!shell.show_aux_details);
+    shell.confirm_rewind_picker();
+    assert!(!shell.is_rewind_picker_active());
+    assert!(shell.show_aux_details);
+    let rewind_err = &shell.messages.last().unwrap().content;
+    assert!(
+        rewind_err.starts_with(t!("tui.session.rewind.failed", err = "").as_ref()),
+        "got: {rewind_err}"
+    );
+    assert!(rewind_err.contains("rewind boom"), "got: {rewind_err}");
+
+    // Confirming fork closes overlay, calls session.exportArchive, and surfaces failure.
+    shell.open_fork_picker();
+    assert!(shell.is_fork_picker_active());
+    shell.confirm_fork_picker();
+    assert!(!shell.is_fork_picker_active());
+    let fork_err = &shell.messages.last().unwrap().content;
+    assert!(
+        fork_err.starts_with(t!("tui.session.fork.failed", err = "").as_ref()),
+        "got: {fork_err}"
+    );
+    assert!(fork_err.contains("fork boom"), "got: {fork_err}");
+
+    drop(shell);
+    let calls = server.join().unwrap();
+    assert_eq!(calls.len(), 3);
+    assert_eq!(calls[0].0, "session.create");
+    assert_eq!(calls[1].0, "session.rewind");
+    assert_eq!(calls[1].1["messageId"], 3);
+    assert_eq!(calls[2].0, "session.exportArchive");
 }
