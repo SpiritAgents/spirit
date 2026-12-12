@@ -39,7 +39,7 @@ Breaking Change：不會自動讀取或遷移舊平台資料目錄；仍支援�
   server/instances/
 ```
 
-工作階段儲存在 `sessions.db`（SQLite 資料庫）與 `sessions/`（各工作階段的檔案）中，請參閱[工作階段](./agent/sessions.mdx)。已安裝的擴充功能統一存放於單一 `extensions/` 目錄樹下，快取的模型檔案庫則位於 `provider-models/`。
+工作階段儲存在 `sessions.db`（SQLite 資料庫）與 `sessions/`（各工作階段的檔案）中，請參閱[工作階段](./agent/sessions.mdx)。已安裝的擴充功能統一存放於單一 `extensions/` 目錄樹下，各執行個體的供應商模型目錄則位於 `provider-models/`。
 
 CLI 二進位檔使用 `SPIRIT_HOME`。在 Unix 上，Stable 安裝與共用資料可以共用父目錄；`bin/` 和 `cli/` 仍屬於安裝檔案。安裝設定不決定共用資料目錄。
 
@@ -49,19 +49,19 @@ CLI 二進位檔使用 `SPIRIT_HOME`。在 Unix 上，Stable 安裝與共用資�
 
 核心頂層欄位：
 
-- `providers` — 已連線的供應商執行個體（僅儲存使用者意圖：擴充功能繫結、連線設定、憑證通道、所選模型、語意旋鈕與選填的手動檔案覆寫）
+- `providers` — 已連線的供應商執行個體（僅儲存使用者意圖：擴充功能繫結、連線設定、憑證通道、選填的 `manualModels` 以及稀疏的 `modelPreferences` 用於保存語意旋鈕與選填的 `profile` 覆寫）
 - `activeModel`
 - `imageGenerationModel` / `videoGenerationModel` / `secondaryLanguageModel`
 - `permission` — 權限允許清單規則
 - `webHost` — [遠端控制](./customize/remote-control.mdx)主機設定與已配對裝置記錄
 
-`activeModel` 等模型位置是模型參照：`{ "providerId": "…", "name": "…" }`，其中 `providerId` 是某個 `providers[].id`（執行個體 ID），`name` 是它某個 `models[].name`。
+`activeModel` 等模型位置是模型參照：`{ "providerId": "…", "name": "…" }`，其中 `providerId` 是某個 `providers[].id`（執行個體 ID），`name` 會依該執行個體的供應商目錄或 `manualModels` 解析。
 
 `config.json` 中的未知頂層鍵在區段合併與寫入過程中會被保留（透傳），因此不相關工具的設定或未來新增的設定不會在更新時遺失。
 
 ### 供應商條目
 
-`config.json` 僅儲存供應商的**使用者意圖**，不儲存目錄物化的能力資料或傳輸配接器宣告。模型的客觀能力檔案獨立存放於 `{spiritDataDir}/provider-models/`。
+`config.json` 僅儲存供應商的**使用者意圖**，不儲存目錄快照、物化的能力資料或傳輸配接器宣告。目錄驅動的模型成員、順序與客觀能力檔案統一存放於 `{spiritDataDir}/provider-models/<instanceId>.json`。
 
 ```json
 {
@@ -80,13 +80,30 @@ CLI 二進位檔使用 `SPIRIT_HOME`。在 Unix 上，Stable 安裝與共用資�
       "credentials": {
         "apiKey": { "env": "OPENAI_API_KEY" }
       },
-      "models": [
-        {
-          "name": "gpt-x",
+      "modelPreferences": {
+        "gpt-x": {
           "effort": "high",
           "thinkingEnabled": true,
           "serviceTier": "priority",
           "mode": "pro"
+        }
+      }
+    },
+    {
+      "id": "custom",
+      "extensionId": "built-in/custom",
+      "provider": "custom",
+      "label": "Local Gateway",
+      "config": {
+        "protocol": "chat-completions",
+        "baseUrl": "http://127.0.0.1:8000/v1"
+      },
+      "manualModels": [
+        {
+          "name": "my-local-model",
+          "profile": {
+            "capabilities": ["languageModel"]
+          }
         }
       ]
     }
@@ -104,20 +121,22 @@ CLI 二進位檔使用 `SPIRIT_HOME`。在 Unix 上，Stable 安裝與共用資�
 - `enabled` — 選填布林值（預設 `true`）
 - `config` — 不透明 JSON 物件，於不啟用擴充功能的情況下依供應商貢獻的靜態 `configSchema` 驗證（存放站點、方案、協定、Base URL、依執行個體設定的上游工具開關等擴充功能自有選項）
 - `credentials` — 憑證槽位通道對應（見[憑證通道](#憑證通道)）
-- `models`（必填陣列，可為空——移除最後一個模型會保留執行個體；刪除執行個體時會一併清除其所有內部鑰匙圈憑證）
+- `manualModels` — 選填陣列，用於為僅手動或混合模式的供應商宣告使用者手動新增的模型（`{ "name": "…", "profile"?: { … } }`；為空時省略，永不儲存目錄快照）。移除手動模型僅作用於 `manualModels`——移除最後一個手動模型會保留執行個體，而刪除執行個體時會一併清除其所有內部鑰匙圈憑證。目錄模型無法透過設定移除或隱藏
+- `modelPreferences` — 選填的稀疏對應表，以精確模型名稱為鍵儲存各模型的使用者偏好覆寫（為空時省略）。偏好項目絕不會將模型加入可用清單；若上游目錄移除某個模型，其偏好會被保留並在模型重新出現時自動還原
 
 若執行個體參照的擴充功能尚未安裝、已停用或啟用失敗，`config.json` 仍可正常載入並保留該條目；該執行個體會標記為 `unavailable` 並顯示復原指引，不會導致整份設定失敗。
 
-`models[]` 內的模型條目欄位（除 `name` 外皆為選填）：
+`modelPreferences[name]` 內的偏好欄位（皆為選填）：
 
-- `name`（必填）— 模型識別碼
 - `effort` — 統一的強度旋鈕：`default`、`none`、`minimal`、`low`、`medium`、`high`、`xhigh` 或 `max`（合併舊版推理強度與輸出強度；`default` 或省略代表不送出）
 - `thinkingEnabled` — 當模型檔案宣告可切換思考時的布林開關偏好
 - `serviceTier` — 模型檔案宣告的服務層級 ID（含 `maxInputTokens` 條件限制的層級由主機在每次請求時自動解析，不改寫 `config.json`）
 - `mode` — 模型檔案宣告的模式 ID（例如 `standard` 或 `pro`，取代舊版 `reasoningMode`）
-- `profile` — 選填的使用者宣告檔案覆寫（`capabilities`、`contextLength`、`outputLimit`、`effort`、`thinking`、`serviceTiers`、`modes`、`applyPatch`），用於無目錄供應商的手動模型或明確覆寫
+- `profile` — 選填的使用者宣告局部檔案覆寫（`capabilities`、`contextLength`、`outputLimit`、`effort`、`thinking`、`serviceTiers`、`modes`、`applyPatch`）
 
-若已選旋鈕值超出已解析檔案的允許集合，請求時會快速失敗並指向選擇器——{{product.name|mdx}} 絕不會靜默改寫你儲存的偏好。舊版供應商欄位（`apiBase`、`transportKind`、`sdk`、`headers`、`body`、`providerTools`、`fileUpload`、`imageApi`、`videoApi`、`options`、扁平 `apiKey` / `apiKeyEnv` / `apiKeyKeyring`、可繼承能力欄位與 `agents.providerTools`）皆已移除。
+`manualModels[]` 內的手動模型條目接受 `name`（必填）與選填的 `profile` 宣告。
+
+若已選旋鈕值超出已解析檔案的允許集合，請求時會快速失敗並指向選擇器——{{product.name|mdx}} 絕不會靜默改寫你儲存的偏好。舊版 `providers[].models` 與舊版供應商欄位（`apiBase`、`transportKind`、`sdk`、`headers`、`body`、`providerTools`、`fileUpload`、`imageApi`、`videoApi`、`options`、扁平 `apiKey` / `apiKeyEnv` / `apiKeyKeyring`、可繼承能力欄位與 `agents.providerTools`）皆已移除。
 
 ### 憑證通道
 
@@ -143,11 +162,12 @@ CLI 二進位檔使用 `SPIRIT_HOME`。在 Unix 上，Stable 安裝與共用資�
 
 ### 模型檔案庫
 
-模型的客觀事實（`capabilities`、`contextLength`、`outputLimit`、`effort`、`thinking`、`serviceTiers`、`modes`、`applyPatch` 與僅供顯示的 `pricing`）依執行個體快取於 `{spiritDataDir}/provider-models/<instanceId>.json`（預設 TTL 24 小時，憑證指紋變更時失效）。
+依執行個體儲存於 `{spiritDataDir}/provider-models/<instanceId>.json` 的供應商目錄（預設 TTL 24 小時，憑證指紋變更時失效）是目錄驅動模型的單一事實來源，決定其成員、名稱、順序與客觀事實（`capabilities`、`contextLength`、`outputLimit`、`effort`、`thinking`、`serviceTiers`、`modes`、`applyPatch` 與僅供顯示的 `pricing`）。
 
-- **目錄重新整理絕不回寫 `config.json`。** 你選擇的模型、旋鈕偏好與手動條目不會被背景重新整理覆寫或刪除。
-- **檔案解析順序：** `config.models[].profile`（欄位層級覆寫）→ 檔案庫中的目錄紀錄 → 擴充功能 `describeModel(name)` → 明確的 `unknown`（能力未知）狀態。
-- **已下架模型** 會保留於 `config.json` 並加上 `delisted` 徽章，不會被自動移除。
+- **有效模型集合：** 有效的目錄模型 + 明確宣告的 `manualModels`，再套用 `modelPreferences` 覆寫。
+- **目錄重新整理絕不回寫 `config.json`。** 上游目錄新增模型後，重新整理即可自動可用（線上客戶端透過守護程式通知同步更新），不須寫入 `config.json`。合法的空目錄會清空目錄成員，同時保留 `manualModels`。
+- **檔案解析順序：** `modelPreferences[name].profile`（使用者覆寫）→ 檔案庫中的目錄檔案 → `manualModels[].profile` → 擴充功能 `describeModel(name)` → 明確的 `unknown`（能力未知）狀態。
+- **目錄移除模型與偏好保留：** 當上游目錄停止列出某個模型時，它會從可選清單中消失，而其 `modelPreferences` 會被保留並在模型重新出現時自動還原；參照該模型的歷史角色槽位與工作階段維持可讀，並顯示不可用提示，不會靜默切換模型。
 - **能力未知（`unknown`）** 為明確狀態：UI 顯示徽章、不送出任何語意旋鈕、不執行媒體剝離，且不納入子智慧體可選模型清單。
 
 ### 遠端控制（`webHost`）

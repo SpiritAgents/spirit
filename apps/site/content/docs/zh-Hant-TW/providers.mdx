@@ -13,7 +13,7 @@ description: 透過統一表單與無頭 OAuth 連線內建或第三方供應商
 - **Rust CLI** — 於 TUI 執行 `/model add` 開啟互動精靈，或於腳本使用 `spirit model add <name> --provider <id> --option key=value --credential-env <slot>=<ENV_VAR>`（密鑰採互動輸入或繫結環境變數通道，不經命令列參數傳遞）。
 - **ACP（`spirit-acp`）** — 透過 ACP 客戶端（如 Zed）執行 `--setup` Terminal Auth 精靈。它透過共用的 Provider Registry 算繪相同的 `connectForm`、授權步驟與模型選擇器，僅安裝獨立 `spirit-acp` 的使用者無須安裝 Desktop 或 Rust CLI。
 
-你可以為同一個供應商建立多個執行個體（例如區分個人與工作帳號）。第一個執行個體預設使用供應商貢獻 ID（如 `openai`），後續執行個體自動遞增（`openai-2`）或使用自訂 kebab-case 識別碼。刪除執行個體會一併清除其全部內部鑰匙圈憑證；移除最後一個模型則保留執行個體本身。
+你可以為同一個供應商建立多個執行個體（例如區分個人與工作帳號）。第一個執行個體預設使用供應商貢獻 ID（如 `openai`），後續執行個體自動遞增（`openai-2`）或使用自訂 kebab-case 識別碼。刪除執行個體會一併清除其全部內部鑰匙圈憑證；移除最後一個手動模型則保留執行個體本身。
 
 ## 無頭授權
 
@@ -25,11 +25,12 @@ description: 透過統一表單與無頭 OAuth 連線內建或第三方供應商
 
 ## 模型檔案與檔案庫
 
-模型的客觀中繼資料——`capabilities`（`languageModel`、`image`、`audio`、`video`、`imageGeneration`、`videoGeneration`）、`contextLength`、`outputLimit`、支援的語意旋鈕、`applyPatch` 與僅供顯示的 `pricing`——依執行個體快取於 `{spiritDataDir}/provider-models/<instanceId>.json`（預設 TTL 24 小時，憑證指紋變更時自動失效）。
+依執行個體儲存於 `{spiritDataDir}/provider-models/<instanceId>.json` 的供應商目錄（預設 TTL 24 小時，憑證指紋變更時自動失效）是目錄驅動模型的單一事實來源，決定其成員、名稱、順序與客觀中繼資料——`capabilities`（`languageModel`、`image`、`audio`、`video`、`imageGeneration`、`videoGeneration`）、`contextLength`、`outputLimit`、支援的語意旋鈕、`applyPatch` 與僅供顯示的 `pricing`。
 
-- **目錄重新整理絕不回寫 `config.json`。** `config.json` 僅儲存你的使用者意圖（執行個體、擴充功能連線設定、憑證通道、所選模型、語意旋鈕與選填的手動 `profile` 覆寫）。見[設定](./config.mdx)。
-- **解析順序：** `config.models[].profile` → 檔案庫目錄紀錄 → 擴充功能 `describeModel(name)` → 明確 `unknown`。
-- **已下架模型：** 上游目錄不再列出你已選取的模型時，{{product.name|mdx}} 會保留該模型於 `config.json` 並顯示 `delisted` 徽章，而不會刪除。
+- **目錄重新整理絕不回寫 `config.json`。** `config.json` 僅儲存你的使用者意圖：執行個體、擴充功能連線設定、憑證通道、選填的 `manualModels`（僅手動或混合供應商上明確宣告的模型）以及稀疏的 `modelPreferences`（各模型的語意旋鈕與選填的 `profile` 覆寫）。有效模型集合為即時目錄加上 `manualModels`，再套用 `modelPreferences`。見[設定](./config.mdx)。
+- **即時目錄可用性：** 上游目錄新增模型後，重新整理目錄即可自動可用（線上客戶端透過守護程式通知更新），無須匯入 `config.json`。合法的空目錄會清空目錄成員並維持 `manualModels` 不變。移除模型僅作用於 `manualModels`——目錄模型無法透過設定移除或隱藏。
+- **解析順序：** `modelPreferences[name].profile` → 檔案庫目錄檔案 → `manualModels[].profile` → 擴充功能 `describeModel(name)` → 明確 `unknown`。
+- **目錄移除模型與偏好保留：** 當上游目錄不再列出某個模型時，它會從可選清單中消失，而對應的 `modelPreferences` 會被保留並在模型重新出現時自動還原；參照該模型的歷史角色槽位與工作階段維持可讀，並顯示不可用提示，不會靜默切換模型。
 - **能力未知（`unknown`）：** 缺乏已知檔案的模型會在 UI 顯示明確徽章、不送出語意旋鈕、不執行媒體剝離，且不納入子智慧體可選模型清單。
 
 ## 統一語意旋鈕
@@ -54,45 +55,45 @@ description: 透過統一表單與無頭 OAuth 連線內建或第三方供應商
 
 ## 內建供應商擴充功能
 
-連線選擇器頂部優先顯示 6 個**精選**供應商——**Anthropic**、**ChatGPT**、**Google**、**OpenAI**、**SpaceXSI** 與 **Vercel AI Gateway**——下方按字母順序排列全部 **37 個內建供應商**，底部為**自訂**（`built-in/custom`）。除非特別說明，各供應商皆使用存入鑰匙圈的單一 API 金鑰並自動匯入模型目錄。
+連線選擇器頂部優先顯示 6 個**精選**供應商——**Anthropic**、**ChatGPT**、**Google**、**OpenAI**、**SpaceXSI** 與 **Vercel AI Gateway**——下方按字母順序排列全部 **37 個內建供應商**，底部為**自訂**（`built-in/custom`）。除非特別說明，各供應商皆使用存入鑰匙圈的單一 API 金鑰並自動探索模型目錄。
 
 | 供應商 | 擴充功能 ID | 驗證與連線選項 | 主要能力與工具 |
 | --- | --- | --- | --- |
 | **阿里巴巴** | `built-in/alibaba` | API 金鑰；方案（**Token Plan**）、區域（`cn-beijing`、`ap-southeast-1`、`us-virginia`、`eu-central-1`）、Workspace ID | 上游內建**網路搜尋**與**程式碼解譯器** |
-| **Amazon Bedrock** | `built-in/amazon-bedrock` | AWS 區域 + IAM（`accessKeyId`/`secretAccessKey`，選填 session token）、AWS Profile 或 Bearer Token | IAM / Profile 匯入目錄；Bearer 模式手動填寫模型（`models.manual`） |
+| **Amazon Bedrock** | `built-in/amazon-bedrock` | AWS 區域 + IAM（`accessKeyId`/`secretAccessKey`，選填 session token）、AWS Profile 或 Bearer Token | IAM / Profile 目錄探索；Bearer 模式手動填寫模型（`models.manual`） |
 | **Anthropic**（精選） | `built-in/anthropic` | API 金鑰、選填 Base URL | 上游內建**網路搜尋** |
 | **Azure** | `built-in/azure` | Azure 資源名稱 + API 金鑰 | 手動填寫部署 / 模型 ID（`models.manual`） |
-| **Baseten** | `built-in/baseten` | API 金鑰、選填 Base URL | 目錄匯入 |
+| **Baseten** | `built-in/baseten` | API 金鑰、選填 Base URL | 目錄探索 |
 | **BytePlus** | `built-in/byteplus` | API 金鑰、協定選擇、選填 Base URL | 影片生成 |
 | **Cerebras** | `built-in/cerebras` | API 金鑰、選填 Base URL | Shared Inference 目錄 |
 | **ChatGPT**（精選） | `built-in/chatgpt` | 無頭 **ChatGPT OAuth**（`provider::{id}::oauth`），自動重新整理權杖 | 上游內建**網路搜尋**、`applyPatch`、訂閱復原操作卡片 |
 | **Cloudflare AI Gateway** | `built-in/cloudflare-ai-gateway` | 32 位帳戶 ID、選填 Gateway ID、協定選擇、API 金鑰 / 供應商權杖 | 手動填寫模型 ID（`models.manual`） |
-| **Cohere** | `built-in/cohere` | API 金鑰、選填 Base URL | 目錄匯入 |
+| **Cohere** | `built-in/cohere` | API 金鑰、選填 Base URL | 目錄探索 |
 | **DeepInfra** | `built-in/deepinfra` | API 金鑰、選填 Base URL | 影像與影片生成 |
 | **DeepSeek** | `built-in/deepseek` | API 金鑰 | 擴充功能 MCP **DeepSeek Search**（`deepseek-search`） |
-| **Fireworks AI** | `built-in/fireworks-ai` | API 金鑰、協定選擇、選填 Base URL | 目錄匯入 |
-| **Google**（精選） | `built-in/google` | Google AI Studio API 金鑰、選填 Base URL | 目錄匯入（GCP 專案請用 Google Vertex AI） |
-| **Google Vertex AI** | `built-in/google-vertex-ai` | 驗證模式：**ADC**、**服務帳戶**（`clientEmail`/`privateKey` + GCP 專案/位置）或 **Express API Key** | ADC / 服務帳戶匯入目錄；Express 模式手動填寫模型 ID |
-| **Groq** | `built-in/groq` | API 金鑰、選填 Base URL | 目錄匯入 |
+| **Fireworks AI** | `built-in/fireworks-ai` | API 金鑰、協定選擇、選填 Base URL | 目錄探索 |
+| **Google**（精選） | `built-in/google` | Google AI Studio API 金鑰、選填 Base URL | 目錄探索（GCP 專案請用 Google Vertex AI） |
+| **Google Vertex AI** | `built-in/google-vertex-ai` | 驗證模式：**ADC**、**服務帳戶**（`clientEmail`/`privateKey` + GCP 專案/位置）或 **Express API Key** | ADC / 服務帳戶目錄探索；Express 模式手動填寫模型 ID |
+| **Groq** | `built-in/groq` | API 金鑰、選填 Base URL | 目錄探索 |
 | **Hugging Face** | `built-in/hugging-face` | Hugging Face 權杖、選填 Base URL | 影像與影片生成 |
 | **Kimi Code** | `built-in/kimi-code` | Kimi Code API 金鑰（與 Moonshot AI 獨立）、站點（國際 / 中國） | 擴充功能 MCP **Kimi Code Search**（`kimi-code-search`） |
-| **美團** | `built-in/meituan` | LongCat API 金鑰、選填 Base URL | 目錄匯入與可切換思考 |
+| **美團** | `built-in/meituan` | LongCat API 金鑰、選填 Base URL | 目錄探索與可切換思考 |
 | **Meta** | `built-in/meta` | API 金鑰 | 上游內建**網路搜尋**、影像生成 |
 | **MiniMax** | `built-in/minimax` | API 金鑰、站點（國際 / 中國） | 上游內建**網路搜尋** |
-| **Mistral** | `built-in/mistral` | API 金鑰、選填 Base URL | 目錄匯入 |
+| **Mistral** | `built-in/mistral` | API 金鑰、選填 Base URL | 目錄探索 |
 | **Modal** | `built-in/modal` | 工作區 **Proxy Token**（`wk-ID.ws-SECRET`）、選填 Base URL | 列出已部署的 Shared Endpoints |
 | **Moonshot AI** | `built-in/moonshot-ai` | Moonshot 開放平台 API 金鑰（與 Kimi Code 獨立）、站點（國際 / 中國） | 擴充功能 MCP **Moonshot Search**（`moonshot-search`） |
-| **Nebius Token Factory** | `built-in/nebius-token-factory` | API 金鑰、協定選擇、選填 Base URL | 匯入含影像/影片輸入模態之目錄 |
+| **Nebius Token Factory** | `built-in/nebius-token-factory` | API 金鑰、協定選擇、選填 Base URL | 支援影像/影片輸入模態之模型目錄 |
 | **OpenAI**（精選） | `built-in/openai` | API 金鑰、選填 Base URL | 上游內建**網路搜尋**、`applyPatch`、影像生成 |
 | **OpenRouter** | `built-in/openrouter` | API 金鑰、協定選擇、選填 Base URL | 影片生成 |
 | **SiliconFlow** | `built-in/siliconflow` | API 金鑰、站點（國際 / 中國）、協定選擇、選填 Base URL | 影像與影片生成 |
 | **SpaceXSI**（精選） | `built-in/xai` | API 金鑰、選填 Base URL | 上游內建**網路搜尋** |
 | **階躍星辰** | `built-in/stepfun` | API 金鑰、方案（**Step Plan**）、站點（國際 / 中國） | 擴充功能 MCP **StepFun Search**（`stepfun-search`）、影像生成 |
-| **騰訊 TokenHub** | `built-in/tencent-tokenhub` | API 金鑰、站點（廣州 / 新加坡）、選填 Base URL | 目錄匯入 |
+| **騰訊 TokenHub** | `built-in/tencent-tokenhub` | API 金鑰、站點（廣州 / 新加坡）、選填 Base URL | 目錄探索 |
 | **Together AI** | `built-in/together-ai` | API 金鑰、選填 Base URL | 影像與影片生成 |
 | **Vercel AI Gateway**（精選） | `built-in/vercel-ai-gateway` | API 金鑰、選填 Base URL | 上游內建 **Perplexity Search**、影像與影片生成 |
 | **火山引擎** | `built-in/volcengine` | API 金鑰、協定選擇、選填 Base URL | 影片生成 |
-| **小米** | `built-in/xiaomi` | API 金鑰、選填 Base URL | 目錄匯入 |
+| **小米** | `built-in/xiaomi` | API 金鑰、選填 Base URL | 目錄探索 |
 | **Z.ai** | `built-in/z-ai` | API 金鑰、方案（**GLM Coding Plan**） | 擴充功能 MCP **Z.ai Search**（`z-ai-search`） |
 | **智譜 AI** | `built-in/zhipu-ai` | API 金鑰、方案（**GLM Coding Plan**） | 擴充功能 MCP **Zhipu AI Search**（`zhipu-ai-search`） |
 
@@ -103,4 +104,4 @@ description: 透過統一表單與無頭 OAuth 連線內建或第三方供應商
 - **協定** — 選擇 **Chat Completions**（`chat-completions`）、**Responses**（`responses`）或 **Messages**（`messages`）。
 - **Base URL** — 必填。輸入完整的 API 根網址，並在端點要求時包含版本後綴（`/v1`、`/v1/openai` 等）。
 - **憑證與標頭** — 選填 API 金鑰（存入鑰匙圈或透過 `credentials.apiKey.env` 繫結）與選填的額外 JSON 請求標頭（`headersJson`）。
-- **手動模型** — 手動新增模型 ID（`models.manual: true`）並於 `models[].profile` 中宣告能力；辨識到已知模型名稱時，擴充功能可運用 `@spiritagent/provider/model-knowledge` 預填建議預設值。
+- **手動模型** — 在 `manualModels` 中手動新增模型 ID（`models.manual: true`）並於 `manualModels[].profile` 中宣告能力；辨識到已知模型名稱時，擴充功能可運用 `@spiritagent/provider/model-knowledge` 預填建議預設值。

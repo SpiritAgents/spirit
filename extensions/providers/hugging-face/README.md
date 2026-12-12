@@ -8,7 +8,7 @@ Built-in Spirit provider extension for Hugging Face Inference Providers using `@
 - Structured JSON Schema output (`jsonSchema`)
 - Image generation via `@huggingface/inference` (`imageGeneration`)
 - Video generation via `@huggingface/inference` (`videoGeneration`)
-- Model catalog discovery via `/models` with 15-minute TTL (`catalog`)
+- Model catalog discovery via `/models` (`catalog`, host-managed TTL defaulting to 24h)
 
 ## License
 

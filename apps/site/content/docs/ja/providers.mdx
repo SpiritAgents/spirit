@@ -13,7 +13,7 @@ description: 統一されたフォームとヘッドレス OAuth で組み込み
 - **Rust CLI** — TUI で `/model add` を実行して対話ウィザードを開くか、スクリプトでは `spirit model add <name> --provider <id> --option key=value --credential-env <slot>=<ENV_VAR>` を使用します（シークレットは対話入力または環境変数チャネルで指定し、CLI 引数には渡しません）。
 - **ACP（`spirit-acp`）** — ACP クライアント（Zed など）から `--setup` Terminal Auth ウィザードを起動できます。共通のプロバイダーレジストリによりまったく同じ `connectForm`・認可フロー・モデル選択が描画されるため、スタンドアロン `spirit-acp` のみの環境でも Desktop や Rust CLI を入れずに最初から設定できます。
 
-同一プロバイダーのインスタンスを複数作成することもできます（個人用と仕事用など）。最初のインスタンスはデフォルトでプロバイダーのコントリビューション ID（例: `openai`）になり、2 つ目以降は連番（`openai-2`）または任意の kebab-case スラッグになります。インスタンスを削除するとその内部キーリング認証情報もすべて削除され、最後のモデルを削除してもインスタンス自体は残ります。
+同一プロバイダーのインスタンスを複数作成することもできます（個人用と仕事用など）。最初のインスタンスはデフォルトでプロバイダーのコントリビューション ID（例: `openai`）になり、2 つ目以降は連番（`openai-2`）または任意の kebab-case スラッグになります。インスタンスを削除するとその内部キーリング認証情報もすべて削除され、最後の手動モデルを削除してもインスタンス自体は残ります。
 
 ## ヘッドレス認可
 
@@ -25,11 +25,12 @@ description: 統一されたフォームとヘッドレス OAuth で組み込み
 
 ## モデルプロファイルとアーカイブ
 
-モデルの客観的なメタデータ（`capabilities`（`languageModel`、`image`、`audio`、`video`、`imageGeneration`、`videoGeneration`）、`contextLength`、`outputLimit`、対応セマンティックノブ、`applyPatch`、表示専用の `pricing`）はインスタンスごとに `{spiritDataDir}/provider-models/<instanceId>.json` にキャッシュされます（デフォルト TTL 24 時間、認証情報フィンガープリント変更時に無効化）。
+インスタンスごとに `{spiritDataDir}/provider-models/<instanceId>.json` に保存されるプロバイダーカタログ（デフォルト TTL 24 時間、認証情報フィンガープリント変更時に無効化）が、カタログ由来モデルの構成、名称、順序、および客観的なメタデータ（`capabilities`（`languageModel`、`image`、`audio`、`video`、`imageGeneration`、`videoGeneration`）、`contextLength`、`outputLimit`、対応セマンティックノブ、`applyPatch`、表示専用の `pricing`）の唯一の信頼できる情報源（SSOT）です。
 
-- **カタログ更新が `config.json` を書き換えることはありません。** `config.json` にはユーザー意図（インスタンス、拡張機能設定、認証情報チャネル、選択モデル、セマンティックノブ、任意の手動 `profile` 上書き）のみを保存します。[設定](./config.mdx) を参照してください。
-- **解決順序:** `config.models[].profile` → アーカイブ内カタログ記録 → 拡張機能の `describeModel(name)` → 明示的な `unknown`。
-- **掲載終了モデル（`delisted`）:** アップストリームのカタログから選択済みモデルが消えても、{{product.name|mdx}} は削除せず `delisted` バッジを付けて `config.json` に保持します。
+- **カタログ更新が `config.json` を書き換えることはありません。** `config.json` にはユーザー意図（インスタンス、拡張機能設定、認証情報チャネル、手動専用・ハイブリッドプロバイダー向けの任意 `manualModels`、モデルごとのセマンティックノブと任意 `profile` 上書きを保持するスパースな `modelPreferences`）のみを保存します。有効なモデル一覧はライブカタログと `manualModels` に `modelPreferences` を重ね合わせたものです。[設定](./config.mdx) を参照してください。
+- **ライブカタログによる自動反映:** アップストリームに追加されたモデルは、カタログ更新時に `config.json` へ書き込むことなく自動的に利用可能になり（接続中クライアントはデーモン通知で更新）、有効な空カタログでは `manualModels` を保ったままカタログ由来メンバーをクリアします。モデル削除は `manualModels` のみに適用され、カタログモデルを設定から削除・非表示にすることはできません。
+- **解決順序:** `modelPreferences[name].profile` → アーカイブ内カタログプロファイル → `manualModels[].profile` → 拡張機能の `describeModel(name)` → 明示的な `unknown`。
+- **カタログから削除されたモデルと設定の保持:** アップストリームカタログからモデルが外れると選択可能一覧から消えますが、`modelPreferences` は保持されモデル復帰時に自動復元されます。そのモデルを参照する過去のスロットやセッションは引き続き閲覧可能で、暗黙に別モデルへ切り替えず利用不可の案内を表示します。
 - **能力不明（`unknown`）:** プロファイル不明のモデルには UI 上に明示的バッジが表示され、セマンティックノブは送信されず、メディア除去も行われず、サブエージェントの選択可能モデル一覧からも除外されます。
 
 ## 統一セマンティックノブ
@@ -54,7 +55,7 @@ description: 統一されたフォームとヘッドレス OAuth で組み込み
 
 ## 組み込みプロバイダー拡張機能
 
-接続ピッカーには最初に 6 つの **注目** プロバイダー（**Anthropic**、**ChatGPT**、**Google**、**OpenAI**、**SpaceXSI**、**Vercel AI Gateway**）が表示され、続いて **37 の組み込みプロバイダー** がアルファベット順に、最下部に **カスタム**（`built-in/custom`）が並びます。特記のない限り、各プロバイダーはキーリング保存の単一 API キーを使用し、モデルカタログを自動取得します。
+接続ピッカーには最初に 6 つの **注目** プロバイダー（**Anthropic**、**ChatGPT**、**Google**、**OpenAI**、**SpaceXSI**、**Vercel AI Gateway**）が表示され、続いて **37 の組み込みプロバイダー** がアルファベット順に、最下部に **カスタム**（`built-in/custom`）が並びます。特記のない限り、各プロバイダーはキーリング保存の単一 API キーを使用し、モデルカタログを自動検出します。
 
 | プロバイダー | 拡張機能 ID | 認証と接続オプション | 主な機能とツール |
 | --- | --- | --- | --- |
@@ -62,24 +63,24 @@ description: 統一されたフォームとヘッドレス OAuth で組み込み
 | **Amazon Bedrock** | `built-in/amazon-bedrock` | AWS リージョン + IAM（`accessKeyId`/`secretAccessKey`、任意セッショントークン）、AWS プロファイル、または Bearer トークン | IAM/プロファイルでカタログ取得; Bearer は手動モデル入力（`models.manual`） |
 | **Anthropic** _(注目)_ | `built-in/anthropic` | API キー、任意ベース URL | インバンド **Web Search** |
 | **Azure** | `built-in/azure` | Azure リソース名 + API キー | デプロイ/モデル ID 手動入力（`models.manual`） |
-| **Baseten** | `built-in/baseten` | API キー、任意ベース URL | カタログインポート |
+| **Baseten** | `built-in/baseten` | API キー、任意ベース URL | カタログ検出 |
 | **BytePlus** | `built-in/byteplus` | API キー、プロトコル選択、任意ベース URL | 動画生成 |
 | **Cerebras** | `built-in/cerebras` | API キー、任意ベース URL | Shared Inference カタログ |
 | **ChatGPT** _(注目)_ | `built-in/chatgpt` | ヘッドレス **ChatGPT OAuth**（`provider::{id}::oauth`）、自動トークン更新 | インバンド **Web Search**、`applyPatch`、サブスクリプション復旧カード |
 | **Cloudflare AI Gateway** | `built-in/cloudflare-ai-gateway` | 32 文字アカウント ID、任意 Gateway ID、プロトコル選択、API キー / プロバイダートークン | 手動モデル ID（`models.manual`） |
-| **Cohere** | `built-in/cohere` | API キー、任意ベース URL | カタログインポート |
+| **Cohere** | `built-in/cohere` | API キー、任意ベース URL | カタログ検出 |
 | **DeepInfra** | `built-in/deepinfra` | API キー、任意ベース URL | 画像・動画生成 |
 | **DeepSeek** | `built-in/deepseek` | API キー | 拡張 MCP **DeepSeek Search**（`deepseek-search`） |
-| **Fireworks AI** | `built-in/fireworks-ai` | API キー、プロトコル選択、任意ベース URL | カタログインポート |
-| **Google** _(注目)_ | `built-in/google` | Google AI Studio API キー、任意ベース URL | カタログインポート（GCP プロジェクトは Google Vertex AI を使用） |
+| **Fireworks AI** | `built-in/fireworks-ai` | API キー、プロトコル選択、任意ベース URL | カタログ検出 |
+| **Google** _(注目)_ | `built-in/google` | Google AI Studio API キー、任意ベース URL | カタログ検出（GCP プロジェクトは Google Vertex AI を使用） |
 | **Google Vertex AI** | `built-in/google-vertex-ai` | 認証モード: **ADC**、**サービスアカウント**（`clientEmail`/`privateKey` + GCP プロジェクト/ロケーション）、または **Express API Key** | ADC/サービスアカウントでカタログ取得; Express は手動モデル ID |
-| **Groq** | `built-in/groq` | API キー、任意ベース URL | カタログインポート |
+| **Groq** | `built-in/groq` | API キー、任意ベース URL | カタログ検出 |
 | **Hugging Face** | `built-in/hugging-face` | Hugging Face トークン、任意ベース URL | 画像・動画生成 |
 | **Kimi Code** | `built-in/kimi-code` | Kimi Code API キー（Moonshot AI とは別）、サイト（国際 / 中国） | 拡張 MCP **Kimi Code Search**（`kimi-code-search`） |
-| **Meituan** | `built-in/meituan` | LongCat API キー、任意ベース URL | カタログインポート & 切替可能 thinking |
+| **Meituan** | `built-in/meituan` | LongCat API キー、任意ベース URL | カタログ検出 & 切替可能 thinking |
 | **Meta** | `built-in/meta` | API キー | インバンド **Web Search**、画像生成 |
 | **MiniMax** | `built-in/minimax` | API キー、サイト（国際 / 中国） | インバンド **Web Search** |
-| **Mistral** | `built-in/mistral` | API キー、任意ベース URL | カタログインポート |
+| **Mistral** | `built-in/mistral` | API キー、任意ベース URL | カタログ検出 |
 | **Modal** | `built-in/modal` | ワークスペース **Proxy Token**（`wk-ID.ws-SECRET`）、任意ベース URL | デプロイ済み Shared Endpoints を一覧取得 |
 | **Moonshot AI** | `built-in/moonshot-ai` | Moonshot Open Platform API キー（Kimi Code とは別）、サイト（国際 / 中国） | 拡張 MCP **Moonshot Search**（`moonshot-search`） |
 | **Nebius Token Factory** | `built-in/nebius-token-factory` | API キー、プロトコル選択、任意ベース URL | 画像・動画入力モダリティ対応カタログ |
@@ -88,11 +89,11 @@ description: 統一されたフォームとヘッドレス OAuth で組み込み
 | **SiliconFlow** | `built-in/siliconflow` | API キー、サイト（国際 / 中国）、プロトコル選択、任意ベース URL | 画像・動画生成 |
 | **SpaceXSI** _(注目)_ | `built-in/xai` | API キー、任意ベース URL | インバンド **Web Search** |
 | **StepFun** | `built-in/stepfun` | API キー、プラン（**Step Plan**）、サイト（国際 / 中国） | 拡張 MCP **StepFun Search**（`stepfun-search`）、画像生成 |
-| **Tencent TokenHub** | `built-in/tencent-tokenhub` | API キー、サイト（広州 / シンガポール）、任意ベース URL | カタログインポート |
+| **Tencent TokenHub** | `built-in/tencent-tokenhub` | API キー、サイト（広州 / シンガポール）、任意ベース URL | カタログ検出 |
 | **Together AI** | `built-in/together-ai` | API キー、任意ベース URL | 画像・動画生成 |
 | **Vercel AI Gateway** _(注目)_ | `built-in/vercel-ai-gateway` | API キー、任意ベース URL | インバンド **Perplexity Search**、画像・動画生成 |
 | **Volcengine** | `built-in/volcengine` | API キー、プロトコル選択、任意ベース URL | 動画生成 |
-| **Xiaomi** | `built-in/xiaomi` | API キー、任意ベース URL | カタログインポート |
+| **Xiaomi** | `built-in/xiaomi` | API キー、任意ベース URL | カタログ検出 |
 | **Z.ai** | `built-in/z-ai` | API キー、プラン（**GLM Coding Plan**） | 拡張 MCP **Z.ai Search**（`z-ai-search`） |
 | **Zhipu AI** | `built-in/zhipu-ai` | API キー、プラン（**GLM Coding Plan**） | 拡張 MCP **Zhipu AI Search**（`zhipu-ai-search`） |
 
@@ -103,4 +104,4 @@ description: 統一されたフォームとヘッドレス OAuth で組み込み
 - **プロトコル** — **Chat Completions**（`chat-completions`）、**Responses**（`responses`）、**Messages**（`messages`）から選択します。
 - **Base URL** — 必須。必要なバージョンサフィックス（`/v1`、`/v1/openai` など）を含めた API ルートを入力します。
 - **認証情報とヘッダー** — 任意の API キー（キーリング保存または `credentials.apiKey.env`）と任意の追加 JSON ヘッダー（`headersJson`）。
-- **手動モデル** — モデル ID を手動追加し（`models.manual: true`）、`models[].profile` で能力を宣言します。既知のモデル名が認識された場合、`@spiritagent/provider/model-knowledge` から推奨デフォルト値を自動入力できます。
+- **手動モデル** — `manualModels` にモデル ID を手動追加し（`models.manual: true`）、`manualModels[].profile` で能力を宣言します。既知のモデル名が認識された場合、`@spiritagent/provider/model-knowledge` から推奨デフォルト値を自動入力できます。

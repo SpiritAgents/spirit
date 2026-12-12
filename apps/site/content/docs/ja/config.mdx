@@ -39,7 +39,7 @@ Breaking Change：旧プラットフォームディレクトリの読み込み�
   server/instances/
 ```
 
-セッションは `sessions.db`（SQLite データベース）と `sessions/`（セッションごとのファイル）に保存されます。[セッション](./agent/sessions.mdx) を参照してください。インストール済み拡張機能は単一の統合ツリー `extensions/` に保存され、キャッシュされたモデルプロファイルは `provider-models/` に保存されます。
+セッションは `sessions.db`（SQLite データベース）と `sessions/`（セッションごとのファイル）に保存されます。[セッション](./agent/sessions.mdx) を参照してください。インストール済み拡張機能は単一の統合ツリー `extensions/` に保存され、インスタンスごとのプロバイダーモデルカタログは `provider-models/` に保存されます。
 
 CLI バイナリには `SPIRIT_HOME` を使用します。Unix では Stable のインストールと共有データが同じ親ディレクトリを使用できますが、`bin/` と `cli/` はインストールファイルです。インストール設定で共有データディレクトリは変わりません。
 
@@ -49,19 +49,19 @@ CLI バイナリには `SPIRIT_HOME` を使用します。Unix では Stable の
 
 主要なトップレベルフィールド:
 
-- `providers` — 接続済みプロバイダーインスタンス（ユーザー意図のみ: 拡張機能の紐づけ、接続設定、認証情報チャネル、選択モデル、セマンティックノブ、任意の手動プロファイル上書き）
+- `providers` — 接続済みプロバイダーインスタンス（ユーザー意図のみ: 拡張機能の紐づけ、接続設定、認証情報チャネル、任意の `manualModels`、およびセマンティックノブと任意の `profile` 上書きを保持するスパースな `modelPreferences`）
 - `activeModel`
 - `imageGenerationModel` / `videoGenerationModel` / `secondaryLanguageModel`
 - `permission` — 許可リストのルール
 - `webHost` — [リモートコントロール](./customize/remote-control.mdx) ホスト設定とペアリング済みデバイス記録
 
-`activeModel` などのモデルスロットはモデル参照です：`{ "providerId": "…", "name": "…" }`。`providerId` は `providers[].id`（インスタンス ID）、`name` はその `models[].name` のいずれかを指します。
+`activeModel` などのモデルスロットはモデル参照です：`{ "providerId": "…", "name": "…" }`。`providerId` は `providers[].id`（インスタンス ID）、`name` はそのインスタンスのプロバイダーカタログまたは `manualModels` に対して解決されます。
 
 `config.json` 内の未知のトップレベルキーはセクションのマージや書き込みを通じて保持（パススルー）されるため、無関係なツール設定や将来の設定も更新後も維持されます。
 
 ### プロバイダーエントリ
 
-`config.json` にはプロバイダーに関する**ユーザー意図**のみを保存し、カタログから物化された能力データやワイヤープロトコルアダプターは保存しません。モデルの客観的なメタデータは `{spiritDataDir}/provider-models/` に保管されます。
+`config.json` にはプロバイダーに関する**ユーザー意図**のみを保存し、カタログのスナップショット、物化された能力データ、ワイヤープロトコルアダプターは保存しません。カタログ由来モデルの構成、順序、客観的なメタデータは `{spiritDataDir}/provider-models/<instanceId>.json` に保管されます。
 
 ```json
 {
@@ -80,13 +80,30 @@ CLI バイナリには `SPIRIT_HOME` を使用します。Unix では Stable の
       "credentials": {
         "apiKey": { "env": "OPENAI_API_KEY" }
       },
-      "models": [
-        {
-          "name": "gpt-x",
+      "modelPreferences": {
+        "gpt-x": {
           "effort": "high",
           "thinkingEnabled": true,
           "serviceTier": "priority",
           "mode": "pro"
+        }
+      }
+    },
+    {
+      "id": "custom",
+      "extensionId": "built-in/custom",
+      "provider": "custom",
+      "label": "Local Gateway",
+      "config": {
+        "protocol": "chat-completions",
+        "baseUrl": "http://127.0.0.1:8000/v1"
+      },
+      "manualModels": [
+        {
+          "name": "my-local-model",
+          "profile": {
+            "capabilities": ["languageModel"]
+          }
         }
       ]
     }
@@ -104,20 +121,22 @@ CLI バイナリには `SPIRIT_HOME` を使用します。Unix では Stable の
 - `enabled` — 任意の真偽値（デフォルトは `true`）
 - `config` — 不透明な JSON オブジェクト。拡張機能を有効化せずに静的 `configSchema` で検証されます（サイト、料金プラン、プロトコル、ベース URL、インスタンス単位のインバンドツールスイッチなど拡張機能固有のオプションを保持）
 - `credentials` — スロットごとの認証情報チャネルマップ（[認証情報チャネル](#認証情報チャネル) を参照）
-- `models`（必須の配列、空でも可 — 最後のモデルを削除してもインスタンスは残ります。インスタンスを削除すると、その内部キーリング認証情報もすべて削除されます）
+- `manualModels` — 手動専用またはハイブリッドプロバイダー向けにユーザーが明示宣言したモデルの任意配列（`{ "name": "…", "profile"?: { … } }`。空の場合は省略され、カタログスナップショットは決して保存しません）。モデルの削除は `manualModels` のみに適用され、最後の手動モデルを削除してもインスタンス自体は残ります。インスタンスを削除すると内部キーリング認証情報もすべて削除されます。カタログモデルは設定から削除・非表示にできません
+- `modelPreferences` — 正確なモデル名をキーにモデルごとのユーザー上書き設定を保持する任意のスパースマップ（空の場合は省略）。設定エントリがモデルを利用可能一覧へ追加することはありません。アップストリームカタログからモデルが削除されても設定は保持され、モデルが復帰すれば自動復元されます
 
 インスタンスが参照する拡張機能が未インストール、無効、または有効化に失敗した場合でも、`config.json` の読み込みは失敗せず設定は保持されます。該当インスタンスは復旧案内付きで `unavailable` とマークされます。
 
-`models[]` 内のモデルフィールド（`name` 以外はすべて任意）:
+`modelPreferences[name]` 内の設定フィールド（すべて任意）:
 
-- `name`（必須）— モデル識別子
 - `effort` — 統合されたエフォートレベル: `default`、`none`、`minimal`、`low`、`medium`、`high`、`xhigh`、`max`（旧来の推論エフォートと出力エフォートを統合。`default` または省略時は何も送信しません）
 - `thinkingEnabled` — モデルプロファイルが切り替え可能な thinking を宣言している場合のオン/オフ設定
 - `serviceTier` — モデルプロファイルが宣言するサービスティア ID（`maxInputTokens` 条件付きのティアは `config.json` を書き換えずリクエストごとにホストが解決します）
 - `mode` — モデルプロファイルが宣言するモード ID（例: `standard`、`pro`。旧 `reasoningMode` を置き換え）
-- `profile` — 任意のユーザー宣言による部分的なプロファイル上書き（`capabilities`、`contextLength`、`outputLimit`、`effort`、`thinking`、`serviceTiers`、`modes`、`applyPatch`）。カタログ非対応プロバイダーの手動モデルや明示的な上書きに使用します
+- `profile` — 任意のユーザー宣言による部分的なプロファイル上書き（`capabilities`、`contextLength`、`outputLimit`、`effort`、`thinking`、`serviceTiers`、`modes`、`applyPatch`）
 
-解決済みプロファイルの範囲外のノブ値を選択している場合、リクエスト時にピッカーを案内して即座に失敗します。{{product.name|mdx}} が保存済みの選択を暗黙に書き換えることはありません。旧プロバイダーフィールド（`apiBase`、`transportKind`、`sdk`、`headers`、`body`、`providerTools`、`fileUpload`、`imageApi`、`videoApi`、`options`、フラットな `apiKey` / `apiKeyEnv` / `apiKeyKeyring`、継承可能な能力フィールド、`agents.providerTools`）は削除されました。
+`manualModels[]` 内の手動モデルエントリには `name`（必須）と任意の `profile` 宣言を指定します。
+
+解決済みプロファイルの範囲外のノブ値を選択している場合、リクエスト時にピッカーを案内して即座に失敗します。{{product.name|mdx}} が保存済みの選択を暗黙に書き換えることはありません。旧 `providers[].models` および旧プロバイダーフィールド（`apiBase`、`transportKind`、`sdk`、`headers`、`body`、`providerTools`、`fileUpload`、`imageApi`、`videoApi`、`options`、フラットな `apiKey` / `apiKeyEnv` / `apiKeyKeyring`、継承可能な能力フィールド、`agents.providerTools`）は削除されました。
 
 ### 認証情報チャネル
 
@@ -143,11 +162,12 @@ CLI バイナリには `SPIRIT_HOME` を使用します。Unix では Stable の
 
 ### モデルプロファイルアーカイブ
 
-モデルの客観的な事実（`capabilities`、`contextLength`、`outputLimit`、`effort`、`thinking`、`serviceTiers`、`modes`、`applyPatch`、表示専用の `pricing`）はインスタンスごとに `{spiritDataDir}/provider-models/<instanceId>.json` にキャッシュされます（デフォルト TTL 24 時間、認証情報フィンガープリントの変化で無効化）。
+インスタンスごとに `{spiritDataDir}/provider-models/<instanceId>.json` に保存されるプロバイダーカタログ（デフォルト TTL 24 時間、認証情報フィンガープリントの変化で無効化）が、カタログ由来モデルの構成、名称、順序、および客観的な事実（`capabilities`、`contextLength`、`outputLimit`、`effort`、`thinking`、`serviceTiers`、`modes`、`applyPatch`、表示専用の `pricing`）に関する唯一の信頼できる情報源（SSOT）です。
 
-- **カタログ更新が `config.json` を書き換えることは一切ありません。** 選択済みモデル、ノブ設定、手動追加エントリがバックグラウンド更新で上書き・削除されることはありません。
-- **解決順序:** `config.models[].profile`（フィールド単位の上書き）→ アーカイブ内のカタログ記録 → 拡張機能の `describeModel(name)` → 明示的な `unknown` 状態。
-- **カタログから削除されたモデル** は削除されず、`delisted` バッジ付きで `config.json` に残ります。
+- **有効なモデル一覧:** 有効なカタログモデル + 明示的な `manualModels` に、`modelPreferences` を重ね合わせたものです。
+- **カタログ更新が `config.json` を書き換えることは一切ありません。** アップストリームカタログにモデルが追加されると、更新時に自動で選択可能になり（起動中クライアントにはデーモン通知で反映）、`config.json` への書き込みは行われません。有効な空カタログを受信した場合は、`manualModels` を保持したままカタログ由来メンバーをクリアします。
+- **プロファイル解決順序:** `modelPreferences[name].profile`（ユーザー上書き）→ アーカイブ内のカタログプロファイル → `manualModels[].profile` → 拡張機能の `describeModel(name)` → 明示的な `unknown` 状態。
+- **カタログから削除されたモデルと設定の保持:** アップストリームカタログからモデルが外れると選択可能一覧から消えますが、`modelPreferences` は保持されモデルが再掲載された際に自動復元されます。そのモデルを参照する過去のスロットやセッションは引き続き閲覧可能で、暗黙に別モデルへ切り替えることなく利用不可の案内を表示します。
 - **能力不明（`unknown`）** は明示的な状態です。UI にバッジが表示され、セマンティックノブは送信されず、メディアの除去も行われず、サブエージェントの選択可能モデル一覧からも除外されます。
 
 ### リモートコントロール（`webHost`）

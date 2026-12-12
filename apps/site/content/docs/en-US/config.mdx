@@ -40,7 +40,7 @@ Typical files:
   server/instances/
 ```
 
-Sessions live in `sessions.db` (a SQLite database) and `sessions/` (per-session files). See [Sessions](./agent/sessions.mdx). Installed extensions share a single unified `extensions/` tree, and cached model profiles live under `provider-models/`.
+Sessions live in `sessions.db` (a SQLite database) and `sessions/` (per-session files). See [Sessions](./agent/sessions.mdx). Installed extensions share a single unified `extensions/` tree, and per-instance provider model catalogs live under `provider-models/`.
 
 CLI binaries use `SPIRIT_HOME`. On Unix, the Stable install and shared data may have the same parent directory; `bin/` and `cli/` remain installation files. The installer setting does not select the shared-data directory.
 
@@ -50,19 +50,19 @@ CLI binaries use `SPIRIT_HOME`. On Unix, the Stable install and shared data may 
 
 Core top-level fields:
 
-- `providers` — connected provider instances (user intent only: extension binding, connection config, credential channels, selected models, semantic knobs, and optional manual profile overrides)
+- `providers` — connected provider instances (user intent only: extension binding, connection config, credential channels, optional `manualModels`, and sparse `modelPreferences` for semantic knobs and optional `profile` overrides)
 - `activeModel`
 - `imageGenerationModel` / `videoGenerationModel` / `secondaryLanguageModel`
 - `permission` — permission allowlist rules
 - `webHost` — [Remote Control](./customize/remote-control.mdx) host settings and paired device records
 
-`activeModel` and the other model slots are model refs: `{ "providerId": "…", "name": "…" }`, where `providerId` is a `providers[].id` (the instance ID) and `name` is one of its `models[].name`.
+`activeModel` and the other model slots are model refs: `{ "providerId": "…", "name": "…" }`, where `providerId` is a `providers[].id` (the instance ID) and `name` is resolved against that instance's provider catalog or `manualModels`.
 
 Unknown top-level keys in `config.json` are preserved (pass-through) across section merges and writes, so unrelated tool or future settings survive updates.
 
 ### Provider entries
 
-`config.json` stores only **user intent** for providers — never catalog-materialized capabilities or wire protocol adapters. Objective model metadata lives in `{spiritDataDir}/provider-models/`.
+`config.json` stores only **user intent** for providers — never catalog snapshots, materialized capabilities, or wire protocol adapters. Catalog-backed model membership, ordering, and objective metadata live in `{spiritDataDir}/provider-models/<instanceId>.json`.
 
 ```json
 {
@@ -81,13 +81,30 @@ Unknown top-level keys in `config.json` are preserved (pass-through) across sect
       "credentials": {
         "apiKey": { "env": "OPENAI_API_KEY" }
       },
-      "models": [
-        {
-          "name": "gpt-x",
+      "modelPreferences": {
+        "gpt-x": {
           "effort": "high",
           "thinkingEnabled": true,
           "serviceTier": "priority",
           "mode": "pro"
+        }
+      }
+    },
+    {
+      "id": "custom",
+      "extensionId": "built-in/custom",
+      "provider": "custom",
+      "label": "Local Gateway",
+      "config": {
+        "protocol": "chat-completions",
+        "baseUrl": "http://127.0.0.1:8000/v1"
+      },
+      "manualModels": [
+        {
+          "name": "my-local-model",
+          "profile": {
+            "capabilities": ["languageModel"]
+          }
         }
       ]
     }
@@ -105,20 +122,22 @@ Instance-level fields:
 - `enabled` — optional boolean (defaults to `true`)
 - `config` — opaque JSON object validated against the provider contribution's static `configSchema` without activating the extension (stores extension-owned options such as site, billing plan, protocol, base URL, or per-instance in-band tool switches)
 - `credentials` — slot channel map (see [Credential channels](#credential-channels))
-- `models` (required array, may be empty — removing the last model keeps the instance intact; deleting an instance removes all of its internal keyring credentials)
+- `manualModels` — optional array of explicit user-declared models (`{ "name": "…", "profile"?: { … } }`) for manual-only or hybrid providers (omitted when empty; never stores catalog snapshots). Removing a manual model only applies to `manualModels` — removing the last manual model keeps the instance intact, while deleting an instance removes all of its internal keyring credentials. Catalog models cannot be removed or hidden via config
+- `modelPreferences` — optional sparse map keyed by exact model name storing per-model user overrides (omitted when empty). Preference entries never add models to availability; if a model is removed from an upstream catalog, its preferences are preserved and automatically restored if the model returns
 
 If an instance references an extension that is missing, disabled, or fails to activate, `config.json` still loads and preserves the entry; the instance is marked `unavailable` with recovery guidance instead of failing the entire configuration.
 
-Model entry fields inside `models[]` (everything except `name` is optional):
+Preference fields inside `modelPreferences[name]` (all optional):
 
-- `name` (required) — model identifier
 - `effort` — unified effort level: `default`, `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max` (merges legacy reasoning effort and output effort; `default` or omitted sends nothing)
 - `thinkingEnabled` — boolean on/off preference when the model profile declares switchable thinking
 - `serviceTier` — service tier ID declared by the model profile (conditional `maxInputTokens` tiers are resolved per request by the host without modifying `config.json`)
 - `mode` — mode ID declared by the model profile (for example `standard` or `pro`, replacing legacy `reasoningMode`)
-- `profile` — optional user-declared partial profile override (`capabilities`, `contextLength`, `outputLimit`, `effort`, `thinking`, `serviceTiers`, `modes`, `applyPatch`), used for manual models on catalog-less providers or explicit overrides
+- `profile` — optional user-declared partial profile override (`capabilities`, `contextLength`, `outputLimit`, `effort`, `thinking`, `serviceTiers`, `modes`, `applyPatch`)
 
-Selecting a knob value outside the resolved profile fails fast at request time with an error pointing to the picker — {{product.name|mdx}} never silently rewrites your saved choice. Legacy provider fields (`apiBase`, `transportKind`, `sdk`, `headers`, `body`, `providerTools`, `fileUpload`, `imageApi`, `videoApi`, `options`, flat `apiKey` / `apiKeyEnv` / `apiKeyKeyring`, inheritable capability fields, and `agents.providerTools`) have been removed.
+Manual model entries inside `manualModels[]` accept `name` (required) and an optional `profile` declaration.
+
+Selecting a knob value outside the resolved profile fails fast at request time with an error pointing to the picker — {{product.name|mdx}} never silently rewrites your saved choice. Legacy `providers[].models` and legacy provider fields (`apiBase`, `transportKind`, `sdk`, `headers`, `body`, `providerTools`, `fileUpload`, `imageApi`, `videoApi`, `options`, flat `apiKey` / `apiKeyEnv` / `apiKeyKeyring`, inheritable capability fields, and `agents.providerTools`) have been removed.
 
 ### Credential channels
 
@@ -144,11 +163,12 @@ Flat `apiKey`, `apiKeyEnv`, and `apiKeyKeyring` fields are no longer supported; 
 
 ### Model profile archive
 
-Objective model facts (`capabilities`, `contextLength`, `outputLimit`, `effort`, `thinking`, `serviceTiers`, `modes`, `applyPatch`, and display-only `pricing`) are cached per instance in `{spiritDataDir}/provider-models/<instanceId>.json` (default 24h TTL, invalidated when the credential fingerprint changes).
+Per-instance provider catalogs in `{spiritDataDir}/provider-models/<instanceId>.json` (default 24h TTL, invalidated when the credential fingerprint changes) are the single source of truth for catalog-backed models' membership, names, ordering, and objective facts (`capabilities`, `contextLength`, `outputLimit`, `effort`, `thinking`, `serviceTiers`, `modes`, `applyPatch`, and display-only `pricing`).
 
-- **Catalog refresh never mutates `config.json`.** Your selected models, knobs, and manual entries are never overwritten or deleted by background refreshes.
-- **Resolution order:** `config.models[].profile` (field-level override) → archived catalog entry → extension `describeModel(name)` → explicit `unknown` state.
-- **Delisted models** remain in `config.json` with a `delisted` badge rather than being removed.
+- **Effective models:** valid catalog models + explicit `manualModels`, overlaid with `modelPreferences`.
+- **Catalog refresh never mutates `config.json`.** When an upstream catalog adds a model, it becomes available automatically on refresh (live clients update via Daemon notifications) without writing `config.json`. A valid empty catalog clears catalog members while preserving `manualModels`.
+- **Profile resolution order:** `modelPreferences[name].profile` (user override) → archived catalog profile → `manualModels[].profile` → extension `describeModel(name)` → explicit `unknown` state.
+- **Removed catalog models & preference preservation:** When an upstream catalog stops listing a model, it disappears from selectable lists, while its `modelPreferences` entry is preserved and automatically restored if the model returns. Historical role slots and sessions referencing that model remain readable and show an unavailable prompt rather than silently switching models.
 - **Unknown capabilities** are an explicit state: the UI shows a badge, no semantic knobs are sent, media stripping is skipped, and the model is excluded from subagent selectable model lists.
 
 ### Remote Control (`webHost`)

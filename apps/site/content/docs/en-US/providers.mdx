@@ -15,7 +15,7 @@ Every client uses the same declarative `connectForm` declared by the provider ex
 - **Rust CLI** — Run `/model add` in the TUI for the interactive wizard, or script non-interactive setup with `spirit model add <name> --provider <id> --option key=value --credential-env <slot>=<ENV_VAR>` (secrets are prompted interactively or bound via environment variable channels, never passed as CLI arguments).
 - **ACP (`spirit-acp`)** — Run the `--setup` Terminal Auth wizard from your ACP client (such as Zed). It renders the exact same `connectForm`, authorization flow, and model selector using the shared provider registry, so standalone `spirit-acp` users do not need Desktop or the Rust CLI installed.
 
-You can create multiple instances of the same provider (for example separate personal and work accounts). The first instance defaults to the provider's contribution ID (such as `openai`), and additional instances increment (`openai-2`) or use a custom kebab-case slug. Deleting an instance cleans up all of its internal keyring credentials; removing the last model from an instance keeps the instance intact.
+You can create multiple instances of the same provider (for example separate personal and work accounts). The first instance defaults to the provider's contribution ID (such as `openai`), and additional instances increment (`openai-2`) or use a custom kebab-case slug. Deleting an instance cleans up all of its internal keyring credentials; removing the last manual model from an instance keeps the instance intact.
 
 ## Headless authorization
 
@@ -27,11 +27,12 @@ Authorization runs through headless steps (`open-url` or `device-code`) supporte
 
 ## Model profiles and archive
 
-Objective model metadata — `capabilities` (`languageModel`, `image`, `audio`, `video`, `imageGeneration`, `videoGeneration`), `contextLength`, `outputLimit`, supported semantic knobs, `applyPatch`, and display-only `pricing` — is cached per instance in `{spiritDataDir}/provider-models/<instanceId>.json` (default 24h TTL, invalidated when credential fingerprints change).
+Per-instance provider catalogs in `{spiritDataDir}/provider-models/<instanceId>.json` (default 24h TTL, invalidated when credential fingerprints change) are the single source of truth for catalog-backed models' membership, names, ordering, and objective metadata — `capabilities` (`languageModel`, `image`, `audio`, `video`, `imageGeneration`, `videoGeneration`), `contextLength`, `outputLimit`, supported semantic knobs, `applyPatch`, and display-only `pricing`.
 
-- **Catalog refresh never mutates `config.json`.** `config.json` stores only your user intent (instances, opaque extension config, credential channels, selected models, semantic knobs, and optional manual `profile` overrides). See [Config](./config.mdx).
-- **Resolution order:** `config.models[].profile` → archived catalog entry → extension `describeModel(name)` → explicit `unknown`.
-- **Delisted models:** If an upstream catalog stops listing a model you selected, {{product.name|mdx}} keeps it in `config.json` with a `delisted` badge rather than deleting it.
+- **Catalog refresh never mutates `config.json`.** `config.json` stores only your user intent: instances, opaque extension config, credential channels, optional `manualModels` (explicitly declared models on manual-only or hybrid providers), and sparse `modelPreferences` (per-model semantic knobs and optional `profile` overrides). Effective models are the live catalog plus `manualModels`, overlaid with `modelPreferences`. See [Config](./config.mdx).
+- **Live catalog availability:** Models added upstream appear automatically on catalog refresh (and live clients update via Daemon notifications) without importing into `config.json`. A valid empty catalog clears catalog members while keeping `manualModels` intact. Removing a model only applies to `manualModels` — catalog models cannot be removed or hidden via config.
+- **Resolution order:** `modelPreferences[name].profile` → archived catalog profile → `manualModels[].profile` → extension `describeModel(name)` → explicit `unknown`.
+- **Removed catalog models & preference preservation:** If an upstream catalog stops listing a model, it disappears from selectable lists, while its `modelPreferences` are preserved and restored automatically if the model returns. Historical role slots and sessions referencing that model stay readable and show an unavailable prompt rather than silently switching models.
 - **Unknown capabilities (`unknown`):** Models without a known profile show an explicit badge in the UI, send no semantic knobs, skip media stripping, and are excluded from subagent selectable model lists.
 
 ## Unified semantic knobs
@@ -56,7 +57,7 @@ Providers expose extra tools in two ways (the legacy global `agents.providerTool
 
 ## Built-in provider extensions
 
-The connect picker displays 6 **Featured** providers first — **Anthropic**, **ChatGPT**, **Google**, **OpenAI**, **SpaceXSI**, and **Vercel AI Gateway** — followed by all **37 built-in providers** alphabetically and **Custom** (`built-in/custom`) at the bottom. Unless noted otherwise, each provider uses a single API key stored in the keyring and imports its model catalog automatically.
+The connect picker displays 6 **Featured** providers first — **Anthropic**, **ChatGPT**, **Google**, **OpenAI**, **SpaceXSI**, and **Vercel AI Gateway** — followed by all **37 built-in providers** alphabetically and **Custom** (`built-in/custom`) at the bottom. Unless noted otherwise, each provider uses a single API key stored in the keyring and discovers its model catalog automatically.
 
 | Provider | Extension ID | Auth & connection options | Notable capabilities & tools |
 | --- | --- | --- | --- |
@@ -64,24 +65,24 @@ The connect picker displays 6 **Featured** providers first — **Anthropic**, **
 | **Amazon Bedrock** | `built-in/amazon-bedrock` | AWS Region + IAM (`accessKeyId`/`secretAccessKey`, optional session token), AWS Profile, or Bearer token | Catalog via IAM/Profile; manual model entry (`models.manual`) for Bearer |
 | **Anthropic** _(Featured)_ | `built-in/anthropic` | API key, optional Base URL | In-band **Web Search** |
 | **Azure** | `built-in/azure` | Azure Resource Name + API key | Manual deployment/model IDs (`models.manual`) |
-| **Baseten** | `built-in/baseten` | API key, optional Base URL | Catalog import |
+| **Baseten** | `built-in/baseten` | API key, optional Base URL | Catalog discovery |
 | **BytePlus** | `built-in/byteplus` | API key, Protocol picker, optional Base URL | Video generation |
 | **Cerebras** | `built-in/cerebras` | API key, optional Base URL | Shared Inference catalog |
 | **ChatGPT** _(Featured)_ | `built-in/chatgpt` | Headless **ChatGPT OAuth** (`provider::{id}::oauth`), automatic token refresh | In-band **Web Search**, `applyPatch`, subscription recovery cards |
 | **Cloudflare AI Gateway** | `built-in/cloudflare-ai-gateway` | 32-char Account ID, optional Gateway ID, Protocol picker, API key / provider token | Manual model IDs (`models.manual`) |
-| **Cohere** | `built-in/cohere` | API key, optional Base URL | Catalog import |
+| **Cohere** | `built-in/cohere` | API key, optional Base URL | Catalog discovery |
 | **DeepInfra** | `built-in/deepinfra` | API key, optional Base URL | Image & video generation |
 | **DeepSeek** | `built-in/deepseek` | API key | Extension MCP **DeepSeek Search** (`deepseek-search`) |
-| **Fireworks AI** | `built-in/fireworks-ai` | API key, Protocol picker, optional Base URL | Catalog import |
-| **Google** _(Featured)_ | `built-in/google` | Google AI Studio API key, optional Base URL | Catalog import (use Google Vertex AI for GCP projects) |
+| **Fireworks AI** | `built-in/fireworks-ai` | API key, Protocol picker, optional Base URL | Catalog discovery |
+| **Google** _(Featured)_ | `built-in/google` | Google AI Studio API key, optional Base URL | Catalog discovery (use Google Vertex AI for GCP projects) |
 | **Google Vertex AI** | `built-in/google-vertex-ai` | Auth mode: **ADC**, **Service Account** (`clientEmail`/`privateKey` + GCP Project/Location), or **Express API Key** | Catalog via ADC/Service Account; manual model IDs for Express |
-| **Groq** | `built-in/groq` | API key, optional Base URL | Catalog import |
+| **Groq** | `built-in/groq` | API key, optional Base URL | Catalog discovery |
 | **Hugging Face** | `built-in/hugging-face` | Hugging Face token, optional Base URL | Image & video generation |
 | **Kimi Code** | `built-in/kimi-code` | Kimi Code API key (separate from Moonshot AI), Site (International / China) | Extension MCP **Kimi Code Search** (`kimi-code-search`) |
-| **Meituan** | `built-in/meituan` | LongCat API key, optional Base URL | Catalog import & switchable thinking |
+| **Meituan** | `built-in/meituan` | LongCat API key, optional Base URL | Catalog discovery & switchable thinking |
 | **Meta** | `built-in/meta` | API key | In-band **Web Search**, image generation |
 | **MiniMax** | `built-in/minimax` | API key, Site (International / China) | In-band **Web Search** |
-| **Mistral** | `built-in/mistral` | API key, optional Base URL | Catalog import |
+| **Mistral** | `built-in/mistral` | API key, optional Base URL | Catalog discovery |
 | **Modal** | `built-in/modal` | Workspace **Proxy Token** (`wk-ID.ws-SECRET`), optional Base URL | Lists deployed Shared Endpoints |
 | **Moonshot AI** | `built-in/moonshot-ai` | Moonshot Open Platform API key (separate from Kimi Code), Site (International / China) | Extension MCP **Moonshot Search** (`moonshot-search`) |
 | **Nebius Token Factory** | `built-in/nebius-token-factory` | API key, Protocol picker, optional Base URL | Catalog with image/video input modalities |
@@ -90,11 +91,11 @@ The connect picker displays 6 **Featured** providers first — **Anthropic**, **
 | **SiliconFlow** | `built-in/siliconflow` | API key, Site (International / China), Protocol picker, optional Base URL | Image & video generation |
 | **SpaceXSI** _(Featured)_ | `built-in/xai` | API key, optional Base URL | In-band **Web Search** |
 | **StepFun** | `built-in/stepfun` | API key, Billing Plan (**Step Plan**), Site (International / China) | Extension MCP **StepFun Search** (`stepfun-search`), image generation |
-| **Tencent TokenHub** | `built-in/tencent-tokenhub` | API key, Site (Guangzhou / Singapore), optional Base URL | Catalog import |
+| **Tencent TokenHub** | `built-in/tencent-tokenhub` | API key, Site (Guangzhou / Singapore), optional Base URL | Catalog discovery |
 | **Together AI** | `built-in/together-ai` | API key, optional Base URL | Image & video generation |
 | **Vercel AI Gateway** _(Featured)_ | `built-in/vercel-ai-gateway` | API key, optional Base URL | In-band **Perplexity Search**, image & video generation |
 | **Volcengine** | `built-in/volcengine` | API key, Protocol picker, optional Base URL | Video generation |
-| **Xiaomi** | `built-in/xiaomi` | API key, optional Base URL | Catalog import |
+| **Xiaomi** | `built-in/xiaomi` | API key, optional Base URL | Catalog discovery |
 | **Z.ai** | `built-in/z-ai` | API key, Billing Plan (**GLM Coding Plan**) | Extension MCP **Z.ai Search** (`z-ai-search`) |
 | **Zhipu AI** | `built-in/zhipu-ai` | API key, Billing Plan (**GLM Coding Plan**) | Extension MCP **Zhipu AI Search** (`zhipu-ai-search`) |
 
@@ -105,4 +106,4 @@ The connect picker displays 6 **Featured** providers first — **Anthropic**, **
 - **Protocol** — Choose **Chat Completions** (`chat-completions`), **Responses** (`responses`), or **Messages** (`messages`).
 - **Base URL** — Required. Enter the full API root including any required version suffix (`/v1`, `/v1/openai`, …).
 - **Credentials & headers** — Optional API key (stored in the keyring or bound via `credentials.apiKey.env`) and optional extra headers as JSON (`headersJson`).
-- **Manual models** — Add model IDs manually (`models.manual: true`) and declare their capabilities in `models[].profile`; the extension can pre-fill suggested defaults from `@spiritagent/provider/model-knowledge` when a model name is recognized.
+- **Manual models** — Add model IDs manually (`models.manual: true`) under `manualModels` and declare their capabilities in `manualModels[].profile`; the extension can pre-fill suggested defaults from `@spiritagent/provider/model-knowledge` when a model name is recognized.

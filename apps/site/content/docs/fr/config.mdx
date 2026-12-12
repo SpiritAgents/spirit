@@ -40,7 +40,7 @@ Fichiers typiques :
   server/instances/
 ```
 
-Les sessions se trouvent dans `sessions.db` (une base de données SQLite) et `sessions/` (fichiers par session). Voir [Sessions](./agent/sessions.mdx). Les extensions installées partagent une arborescence unifiée `extensions/`, et les profils de modèles mis en cache résident dans `provider-models/`.
+Les sessions se trouvent dans `sessions.db` (une base de données SQLite) et `sessions/` (fichiers par session). Voir [Sessions](./agent/sessions.mdx). Les extensions installées partagent une arborescence unifiée `extensions/`, et les catalogues de modèles par instance de fournisseur résident dans `provider-models/`.
 
 Les binaires CLI utilisent `SPIRIT_HOME`. Sous Unix, l'installation Stable et les données partagées peuvent avoir le même répertoire parent ; `bin/` et `cli/` restent des fichiers d'installation. Ce réglage ne choisit pas le répertoire des données partagées.
 
@@ -50,19 +50,19 @@ Les binaires CLI utilisent `SPIRIT_HOME`. Sous Unix, l'installation Stable et le
 
 Champs principaux de premier niveau :
 
-- `providers` — instances de fournisseurs connectées (uniquement l'intention utilisateur : liaison d'extension, configuration de connexion, canaux d'identifiants, modèles sélectionnés, réglages sémantiques et surcharges manuelles facultatives de profil)
+- `providers` — instances de fournisseurs connectées (uniquement l'intention utilisateur : liaison d'extension, configuration de connexion, canaux d'identifiants, `manualModels` facultatifs et `modelPreferences` clairsemés pour les réglages sémantiques et les surcharges `profile` facultatives)
 - `activeModel`
 - `imageGenerationModel` / `videoGenerationModel` / `secondaryLanguageModel`
 - `permission` — règles de la liste d'autorisations des permissions
 - `webHost` — paramètres d'hôte de [Contrôle à distance](./customize/remote-control.mdx) et enregistrements d'appareils appairés
 
-`activeModel` et les autres emplacements de modèle sont des références de modèle : `{ "providerId": "…", "name": "…" }`, où `providerId` est un `providers[].id` (l'identifiant d'instance) et `name` est l'un de ses `models[].name`.
+`activeModel` et les autres emplacements de modèle sont des références de modèle : `{ "providerId": "…", "name": "…" }`, où `providerId` est un `providers[].id` (l'identifiant d'instance) et `name` est résolu dans le catalogue du fournisseur ou les `manualModels` de cette instance.
 
 Les clés de premier niveau inconnues dans `config.json` sont préservées (pass-through) à travers les fusions et écritures de sections, afin que les réglages d'autres outils ou futurs survivent aux mises à jour.
 
 ### Entrées de fournisseur
 
-`config.json` ne stocke que **l'intention utilisateur** pour les fournisseurs — jamais les capacités matérialisées depuis un catalogue ni les adaptateurs de protocole wire. Les métadonnées objectives des modèles sont stockées dans `{spiritDataDir}/provider-models/`.
+`config.json` ne stocke que **l'intention utilisateur** pour les fournisseurs — jamais d'instantanés de catalogue, de capacités matérialisées ni d'adaptateurs de protocole wire. L'appartenance au catalogue, l'ordre et les métadonnées objectives des modèles sont stockés dans `{spiritDataDir}/provider-models/<instanceId>.json`.
 
 ```json
 {
@@ -81,13 +81,30 @@ Les clés de premier niveau inconnues dans `config.json` sont préservées (pass
       "credentials": {
         "apiKey": { "env": "OPENAI_API_KEY" }
       },
-      "models": [
-        {
-          "name": "gpt-x",
+      "modelPreferences": {
+        "gpt-x": {
           "effort": "high",
           "thinkingEnabled": true,
           "serviceTier": "priority",
           "mode": "pro"
+        }
+      }
+    },
+    {
+      "id": "custom",
+      "extensionId": "built-in/custom",
+      "provider": "custom",
+      "label": "Local Gateway",
+      "config": {
+        "protocol": "chat-completions",
+        "baseUrl": "http://127.0.0.1:8000/v1"
+      },
+      "manualModels": [
+        {
+          "name": "my-local-model",
+          "profile": {
+            "capabilities": ["languageModel"]
+          }
         }
       ]
     }
@@ -105,20 +122,22 @@ Champs au niveau de l'instance :
 - `enabled` — booléen facultatif (`true` par défaut)
 - `config` — objet JSON opaque validé contre le `configSchema` statique de la contribution sans activer l'extension (contient les options propres à l'extension : site, offre, protocole, URL de base ou interrupteurs d'outils intégrés par instance)
 - `credentials` — carte de canaux par emplacement (voir [Canaux d'identifiants](#canaux-didentifiants))
-- `models` (tableau requis, peut être vide — supprimer le dernier modèle conserve l'instance ; supprimer une instance efface tous ses identifiants du trousseau interne)
+- `manualModels` — tableau facultatif de modèles déclarés explicitement par l'utilisateur (`{ "name": "…", "profile"?: { … } }`) pour les fournisseurs exclusivement manuels ou hybrides (omis lorsqu'il est vide ; ne stocke jamais d'instantanés de catalogue). La suppression d'un modèle manuel ne s'applique qu'à `manualModels` — supprimer le dernier modèle manuel conserve l'instance, tandis que supprimer une instance efface tous ses identifiants du trousseau interne. Les modèles du catalogue ne peuvent ni être supprimés ni être masqués via la configuration
+- `modelPreferences` — table clairsemée facultative indexée par le nom exact du modèle, stockant les surcharges utilisateur par modèle (omise lorsqu'elle est vide). Les préférences n'ajoutent jamais de modèle à la disponibilité ; si un modèle est retiré d'un catalogue amont, ses préférences sont conservées et automatiquement restaurées s'il réapparaît
 
 Si une instance référence une extension absente, désactivée ou qui échoue à s'activer, `config.json` continue de se charger et conserve l'entrée ; l'instance est marquée `unavailable` avec des indications de récupération au lieu de faire échouer toute la configuration.
 
-Champs de modèle dans `models[]` (tout sauf `name` est facultatif) :
+Champs de préférence dans `modelPreferences[name]` (tous facultatifs) :
 
-- `name` (requis) — identifiant du modèle
 - `effort` — niveau d'effort unifié : `default`, `none`, `minimal`, `low`, `medium`, `high`, `xhigh` ou `max` (fusionne les anciens efforts de raisonnement et de sortie ; `default` ou omis n'envoie rien)
 - `thinkingEnabled` — préférence booléenne d'activation/désactivation lorsque le profil du modèle déclare une réflexion commutable
 - `serviceTier` — identifiant du niveau de service déclaré par le profil du modèle (les niveaux conditionnés par `maxInputTokens` sont résolus par l'hôte à chaque requête sans modifier `config.json`)
 - `mode` — identifiant du mode déclaré par le profil du modèle (par exemple `standard` ou `pro`, remplaçant `reasoningMode`)
-- `profile` — surcharge partielle facultative du profil déclarée par l'utilisateur (`capabilities`, `contextLength`, `outputLimit`, `effort`, `thinking`, `serviceTiers`, `modes`, `applyPatch`), utilisée pour les modèles manuels des fournisseurs sans catalogue ou les surcharges explicites
+- `profile` — surcharge partielle facultative du profil déclarée par l'utilisateur (`capabilities`, `contextLength`, `outputLimit`, `effort`, `thinking`, `serviceTiers`, `modes`, `applyPatch`)
 
-Sélectionner une valeur de réglage hors du profil résolu échoue immédiatement lors de la requête en renvoyant vers le sélecteur — {{product.name|mdx}} ne réécrit jamais silencieusement votre préférence enregistrée. Les anciens champs fournisseur (`apiBase`, `transportKind`, `sdk`, `headers`, `body`, `providerTools`, `fileUpload`, `imageApi`, `videoApi`, `options`, champs plats `apiKey` / `apiKeyEnv` / `apiKeyKeyring`, champs de capacité héritables et `agents.providerTools`) ont été supprimés.
+Les entrées manuelles dans `manualModels[]` acceptent `name` (requis) et une déclaration `profile` facultative.
+
+Sélectionner une valeur de réglage hors du profil résolu échoue immédiatement lors de la requête en renvoyant vers le sélecteur — {{product.name|mdx}} ne réécrit jamais silencieusement votre préférence enregistrée. L'ancien champ `providers[].models` et les anciens champs fournisseur (`apiBase`, `transportKind`, `sdk`, `headers`, `body`, `providerTools`, `fileUpload`, `imageApi`, `videoApi`, `options`, champs plats `apiKey` / `apiKeyEnv` / `apiKeyKeyring`, champs de capacité héritables et `agents.providerTools`) ont été supprimés.
 
 ### Canaux d'identifiants
 
@@ -144,11 +163,12 @@ Les champs plats `apiKey`, `apiKeyEnv` et `apiKeyKeyring` ne sont plus pris en c
 
 ### Archive des profils de modèles
 
-Les faits objectifs sur les modèles (`capabilities`, `contextLength`, `outputLimit`, `effort`, `thinking`, `serviceTiers`, `modes`, `applyPatch` et `pricing` à titre purement informatif) sont mis en cache par instance dans `{spiritDataDir}/provider-models/<instanceId>.json` (TTL par défaut de 24 h, invalidé lorsque l'empreinte des identifiants change).
+Les catalogues de fournisseurs par instance dans `{spiritDataDir}/provider-models/<instanceId>.json` (TTL par défaut de 24 h, invalidé lorsque l'empreinte des identifiants change) constituent l'unique source de vérité (SSOT) pour l'appartenance, les noms, l'ordre et les faits objectifs des modèles issus du catalogue (`capabilities`, `contextLength`, `outputLimit`, `effort`, `thinking`, `serviceTiers`, `modes`, `applyPatch` et `pricing` à titre purement informatif).
 
-- **L'actualisation du catalogue ne modifie jamais `config.json`.** Vos modèles sélectionnés, réglages et entrées manuelles ne sont ni écrasés ni supprimés par les actualisations en arrière-plan.
-- **Ordre de résolution :** `config.models[].profile` (surcharge champ par champ) → entrée archivée du catalogue → `describeModel(name)` de l'extension → état explicite `unknown`.
-- **Les modèles retirés du catalogue** restent dans `config.json` avec un badge `delisted` au lieu d'être supprimés.
+- **Modèles effectifs :** modèles valides du catalogue + `manualModels` explicites, surchargés par `modelPreferences`.
+- **L'actualisation du catalogue ne modifie jamais `config.json`.** Lorsqu'un catalogue amont ajoute un modèle, il devient automatiquement disponible à l'actualisation (les clients connectés se mettent à jour via les notifications du démon) sans écrire dans `config.json`. Un catalogue vide valide vide les membres du catalogue tout en conservant `manualModels`.
+- **Ordre de résolution du profil :** `modelPreferences[name].profile` (surcharge utilisateur) → profil archivé du catalogue → `manualModels[].profile` → `describeModel(name)` de l'extension → état explicite `unknown`.
+- **Modèles retirés du catalogue et conservation des préférences :** Lorsqu'un catalogue amont cesse de lister un modèle, il disparaît des listes sélectionnables, tandis que son entrée `modelPreferences` est conservée et automatiquement restaurée si le modèle revient. Les emplacements de rôle et sessions historiques qui référencent ce modèle restent lisibles et affichent un message d'indisponibilité au lieu de basculer silencieusement vers un autre modèle.
 - **Capacités inconnues (`unknown`)** constitue un état explicite : l'interface affiche un badge, aucun réglage sémantique n'est envoyé, le filtrage média est ignoré et le modèle est exclu des listes de modèles sélectionnables pour les sous-agents.
 
 ### Contrôle à distance (`webHost`)

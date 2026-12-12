@@ -15,7 +15,7 @@ Alle Clients nutzen dasselbe deklarative `connectForm` der Anbieter-Erweiterung 
 - **Rust CLI** — Starten Sie den interaktiven Assistenten mit `/model add` in der TUI oder automatisieren Sie die Einrichtung per `spirit model add <name> --provider <id> --option key=value --credential-env <slot>=<ENV_VAR>` (Geheimnisse werden interaktiv abgefragt oder über Umgebungsvariablen-Kanäle gebunden, niemals als CLI-Argument übergeben).
 - **ACP (`spirit-acp`)** — Starten Sie den `--setup`-Terminal-Auth-Assistenten aus Ihrem ACP-Client (z. B. Zed). Er rendert exakt dasselbe `connectForm`, dieselben Autorisierungsschritte und dieselbe Modellauswahl über die gemeinsame Provider-Registry, sodass eigenständige `spirit-acp`-Nutzer weder Desktop noch Rust CLI benötigen.
 
-Sie können beliebig viele Instanzen desselben Anbieters anlegen (z. B. privat und geschäftlich). Die erste Instanz übernimmt standardmäßig die Beitrags-ID (etwa `openai`), weitere zählen hoch (`openai-2`) oder nutzen einen gewählten kebab-case-Bezeichner. Beim Löschen einer Instanz werden alle zugehörigen internen Schlüsselbund-Zugangsdaten bereinigt; das Entfernen des letzten Modells behält die Instanz bei.
+Sie können beliebig viele Instanzen desselben Anbieters anlegen (z. B. privat und geschäftlich). Die erste Instanz übernimmt standardmäßig die Beitrags-ID (etwa `openai`), weitere zählen hoch (`openai-2`) oder nutzen einen gewählten kebab-case-Bezeichner. Beim Löschen einer Instanz werden alle zugehörigen internen Schlüsselbund-Zugangsdaten bereinigt; das Entfernen des letzten manuellen Modells behält die Instanz bei.
 
 ## Kopflose Autorisierung
 
@@ -27,11 +27,12 @@ Die Autorisierung läuft über kopflose Schritte (`open-url` oder `device-code`)
 
 ## Modellprofile und Archiv
 
-Objektive Modellmetadaten — `capabilities` (`languageModel`, `image`, `audio`, `video`, `imageGeneration`, `videoGeneration`), `contextLength`, `outputLimit`, unterstützte semantische Regler, `applyPatch` und rein informatives `pricing` — werden pro Instanz in `{spiritDataDir}/provider-models/<instanceId>.json` zwischengespeichert (Standard-TTL 24 Stunden, Ungültigmachung bei geändertem Zugangsdaten-Fingerabdruck).
+Instanzbezogene Anbieterkataloge in `{spiritDataDir}/provider-models/<instanceId>.json` (Standard-TTL 24 Stunden, Ungültigmachung bei geändertem Zugangsdaten-Fingerabdruck) sind die einzige maßgebliche Quelle (SSOT) für Zugehörigkeit, Namen, Reihenfolge und objektive Metadaten katalogbasierter Modelle — `capabilities` (`languageModel`, `image`, `audio`, `video`, `imageGeneration`, `videoGeneration`), `contextLength`, `outputLimit`, unterstützte semantische Regler, `applyPatch` und rein informatives `pricing`.
 
-- **Katalogaktualisierungen verändern `config.json` niemals.** `config.json` enthält nur Ihre Benutzerabsicht (Instanzen, opake Erweiterungskonfiguration, Zugangsdatenkanäle, gewählte Modelle, semantische Regler und optionale manuelle `profile`-Overrides). Siehe [Konfiguration](./config.mdx).
-- **Auflösungsreihenfolge:** `config.models[].profile` → archivierter Katalogeintrag → `describeModel(name)` der Erweiterung → explizit `unknown`.
-- **Entfernte Modelle (`delisted`):** Streicht ein Upstream-Katalog ein von Ihnen gewähltes Modell, behält {{product.name|mdx}} es mit einem `delisted`-Abzeichen in `config.json`, statt es zu löschen.
+- **Katalogaktualisierungen verändern `config.json` niemals.** `config.json` enthält nur Ihre Benutzerabsicht: Instanzen, opake Erweiterungskonfiguration, Zugangsdatenkanäle, optionale `manualModels` (explizit deklarierte Modelle bei manuellen oder hybriden Anbietern) sowie dünn besetzte `modelPreferences` (modellspezifische semantische Regler und optionale `profile`-Overrides). Effektive Modelle ergeben sich aus dem Live-Katalog plus `manualModels`, überlagert mit `modelPreferences`. Siehe [Konfiguration](./config.mdx).
+- **Automatische Katalogverfügbarkeit:** Upstream hinzugefügte Modelle erscheinen nach einer Katalogaktualisierung automatisch (verbundene Clients aktualisieren sich über Daemon-Benachrichtigungen), ohne in `config.json` importiert zu werden. Ein gültiger leerer Katalog leert Katalogeinträge und lässt `manualModels` unangetastet. Das Entfernen eines Modells gilt nur für `manualModels` — Katalogmodelle können nicht über die Konfiguration entfernt oder ausgeblendet werden.
+- **Auflösungsreihenfolge:** `modelPreferences[name].profile` → archiviertes Katalogprofil → `manualModels[].profile` → `describeModel(name)` der Erweiterung → explizit `unknown`.
+- **Entfernte Katalogmodelle & Erhalt von Präferenzen:** Streicht ein Upstream-Katalog ein Modell, verschwindet es aus den Auswahllisten, während seine `modelPreferences` erhalten bleiben und bei einer Rückkehr automatisch wiederhergestellt werden. Bestehende Rollen-Slots und Sitzungen bleiben lesbar und zeigen einen Hinweis auf die Nichtverfügbarkeit, statt das Modell stillschweigend zu wechseln.
 - **Unbekannte Fähigkeiten (`unknown`):** Modelle ohne bekanntes Profil erhalten ein sichtbares Abzeichen, senden keine semantischen Regler, überspringen Medien-Stripping und erscheinen nicht in der Modellauswahl von Unteragenten.
 
 ## Einheitliche semantische Regler
@@ -56,7 +57,7 @@ Anbieter stellen zusätzliche Werkzeuge auf zwei Wegen bereit (der frühere glob
 
 ## Integrierte Anbieter-Erweiterungen
 
-Die Auswahl zeigt oben 6 **Empfohlene** Anbieter — **Anthropic**, **ChatGPT**, **Google**, **OpenAI**, **SpaceXSI** und **Vercel AI Gateway** — gefolgt von allen **37 integrierten Anbietern** in alphabetischer Reihenfolge und **Benutzerdefiniert** (`built-in/custom`) ganz unten. Sofern nicht anders angegeben, nutzt jeder Anbieter einen einzelnen API-Schlüssel im Schlüsselbund und importiert seinen Modellkatalog automatisch.
+Die Auswahl zeigt oben 6 **Empfohlene** Anbieter — **Anthropic**, **ChatGPT**, **Google**, **OpenAI**, **SpaceXSI** und **Vercel AI Gateway** — gefolgt von allen **37 integrierten Anbietern** in alphabetischer Reihenfolge und **Benutzerdefiniert** (`built-in/custom`) ganz unten. Sofern nicht anders angegeben, nutzt jeder Anbieter einen einzelnen API-Schlüssel im Schlüsselbund und ermittelt seinen Modellkatalog automatisch.
 
 | Anbieter | Erweiterungs-ID | Auth & Verbindungsoptionen | Besondere Fähigkeiten & Werkzeuge |
 | --- | --- | --- | --- |
@@ -64,24 +65,24 @@ Die Auswahl zeigt oben 6 **Empfohlene** Anbieter — **Anthropic**, **ChatGPT**,
 | **Amazon Bedrock** | `built-in/amazon-bedrock` | AWS-Region + IAM (`accessKeyId`/`secretAccessKey`, opt. Session-Token), AWS-Profil oder Bearer-Token | Katalog via IAM/Profil; manuelle Modell-IDs (`models.manual`) für Bearer |
 | **Anthropic** _(Empfohlen)_ | `built-in/anthropic` | API-Schlüssel, opt. Basis-URL | In-Band **Websuche** |
 | **Azure** | `built-in/azure` | Azure-Ressourcenname + API-Schlüssel | Manuelle Deployment-/Modell-IDs (`models.manual`) |
-| **Baseten** | `built-in/baseten` | API-Schlüssel, opt. Basis-URL | Katalogimport |
+| **Baseten** | `built-in/baseten` | API-Schlüssel, opt. Basis-URL | Katalogermittlung |
 | **BytePlus** | `built-in/byteplus` | API-Schlüssel, Protokollwahl, opt. Basis-URL | Videogenerierung |
 | **Cerebras** | `built-in/cerebras` | API-Schlüssel, opt. Basis-URL | Shared-Inference-Katalog |
 | **ChatGPT** _(Empfohlen)_ | `built-in/chatgpt` | Kopfloses **ChatGPT OAuth** (`provider::{id}::oauth`), automatische Token-Erneuerung | In-Band **Websuche**, `applyPatch`, Abo-Wiederherstellungskarten |
 | **Cloudflare AI Gateway** | `built-in/cloudflare-ai-gateway` | 32-stellige Account-ID, opt. Gateway-ID, Protokollwahl, API-Schlüssel / Anbieter-Token | Manuelle Modell-IDs (`models.manual`) |
-| **Cohere** | `built-in/cohere` | API-Schlüssel, opt. Basis-URL | Katalogimport |
+| **Cohere** | `built-in/cohere` | API-Schlüssel, opt. Basis-URL | Katalogermittlung |
 | **DeepInfra** | `built-in/deepinfra` | API-Schlüssel, opt. Basis-URL | Bild- & Videogenerierung |
 | **DeepSeek** | `built-in/deepseek` | API-Schlüssel | Erweiterungs-MCP **DeepSeek Search** (`deepseek-search`) |
-| **Fireworks AI** | `built-in/fireworks-ai` | API-Schlüssel, Protokollwahl, opt. Basis-URL | Katalogimport |
-| **Google** _(Empfohlen)_ | `built-in/google` | Google-AI-Studio-API-Schlüssel, opt. Basis-URL | Katalogimport (für GCP-Projekte Google Vertex AI verwenden) |
+| **Fireworks AI** | `built-in/fireworks-ai` | API-Schlüssel, Protokollwahl, opt. Basis-URL | Katalogermittlung |
+| **Google** _(Empfohlen)_ | `built-in/google` | Google-AI-Studio-API-Schlüssel, opt. Basis-URL | Katalogermittlung (für GCP-Projekte Google Vertex AI verwenden) |
 | **Google Vertex AI** | `built-in/google-vertex-ai` | Auth-Modus: **ADC**, **Dienstkonto** (`clientEmail`/`privateKey` + GCP-Projekt/Standort) oder **Express API Key** | Katalog via ADC/Dienstkonto; manuelle Modell-IDs für Express |
-| **Groq** | `built-in/groq` | API-Schlüssel, opt. Basis-URL | Katalogimport |
+| **Groq** | `built-in/groq` | API-Schlüssel, opt. Basis-URL | Katalogermittlung |
 | **Hugging Face** | `built-in/hugging-face` | Hugging-Face-Token, opt. Basis-URL | Bild- & Videogenerierung |
 | **Kimi Code** | `built-in/kimi-code` | Kimi-Code-API-Schlüssel (getrennt von Moonshot AI), Standort (International / China) | Erweiterungs-MCP **Kimi Code Search** (`kimi-code-search`) |
-| **Meituan** | `built-in/meituan` | LongCat-API-Schlüssel, opt. Basis-URL | Katalogimport & umschaltbares Thinking |
+| **Meituan** | `built-in/meituan` | LongCat-API-Schlüssel, opt. Basis-URL | Katalogermittlung & umschaltbares Thinking |
 | **Meta** | `built-in/meta` | API-Schlüssel | In-Band **Websuche**, Bildgenerierung |
 | **MiniMax** | `built-in/minimax` | API-Schlüssel, Standort (International / China) | In-Band **Websuche** |
-| **Mistral** | `built-in/mistral` | API-Schlüssel, opt. Basis-URL | Katalogimport |
+| **Mistral** | `built-in/mistral` | API-Schlüssel, opt. Basis-URL | Katalogermittlung |
 | **Modal** | `built-in/modal` | Workspace-**Proxy-Token** (`wk-ID.ws-SECRET`), opt. Basis-URL | Listet bereitgestellte Shared Endpoints |
 | **Moonshot AI** | `built-in/moonshot-ai` | Moonshot-Open-Platform-API-Schlüssel (getrennt von Kimi Code), Standort (International / China) | Erweiterungs-MCP **Moonshot Search** (`moonshot-search`) |
 | **Nebius Token Factory** | `built-in/nebius-token-factory` | API-Schlüssel, Protokollwahl, opt. Basis-URL | Katalog mit Bild-/Video-Eingabemodalitäten |
@@ -90,11 +91,11 @@ Die Auswahl zeigt oben 6 **Empfohlene** Anbieter — **Anthropic**, **ChatGPT**,
 | **SiliconFlow** | `built-in/siliconflow` | API-Schlüssel, Standort (International / China), Protokollwahl, opt. Basis-URL | Bild- & Videogenerierung |
 | **SpaceXSI** _(Empfohlen)_ | `built-in/xai` | API-Schlüssel, opt. Basis-URL | In-Band **Websuche** |
 | **StepFun** | `built-in/stepfun` | API-Schlüssel, Tarif (**Step Plan**), Standort (International / China) | Erweiterungs-MCP **StepFun Search** (`stepfun-search`), Bildgenerierung |
-| **Tencent TokenHub** | `built-in/tencent-tokenhub` | API-Schlüssel, Standort (Guangzhou / Singapur), opt. Basis-URL | Katalogimport |
+| **Tencent TokenHub** | `built-in/tencent-tokenhub` | API-Schlüssel, Standort (Guangzhou / Singapur), opt. Basis-URL | Katalogermittlung |
 | **Together AI** | `built-in/together-ai` | API-Schlüssel, opt. Basis-URL | Bild- & Videogenerierung |
 | **Vercel AI Gateway** _(Empfohlen)_ | `built-in/vercel-ai-gateway` | API-Schlüssel, opt. Basis-URL | In-Band **Perplexity Search**, Bild- & Videogenerierung |
 | **Volcengine** | `built-in/volcengine` | API-Schlüssel, Protokollwahl, opt. Basis-URL | Videogenerierung |
-| **Xiaomi** | `built-in/xiaomi` | API-Schlüssel, opt. Basis-URL | Katalogimport |
+| **Xiaomi** | `built-in/xiaomi` | API-Schlüssel, opt. Basis-URL | Katalogermittlung |
 | **Z.ai** | `built-in/z-ai` | API-Schlüssel, Tarif (**GLM Coding Plan**) | Erweiterungs-MCP **Z.ai Search** (`z-ai-search`) |
 | **Zhipu AI** | `built-in/zhipu-ai` | API-Schlüssel, Tarif (**GLM Coding Plan**) | Erweiterungs-MCP **Zhipu AI Search** (`zhipu-ai-search`) |
 
@@ -105,4 +106,4 @@ Die Auswahl zeigt oben 6 **Empfohlene** Anbieter — **Anthropic**, **ChatGPT**,
 - **Protokoll** — Wählen Sie **Chat Completions** (`chat-completions`), **Responses** (`responses`) oder **Messages** (`messages`).
 - **Basis-URL** — Erforderlich. Geben Sie den vollständigen API-Stamm inklusive eventuell benötigtem Versionssuffix (`/v1`, `/v1/openai`, …) an.
 - **Zugangsdaten & Header** — Optionaler API-Schlüssel (im Schlüsselbund oder per `credentials.apiKey.env`) sowie optionale zusätzliche JSON-Header (`headersJson`).
-- **Manuelle Modelle** — Fügen Sie Modell-IDs manuell hinzu (`models.manual: true`) und deklarieren Sie deren Fähigkeiten in `models[].profile`; bei erkannten Modellnamen kann die Erweiterung über `@spiritagent/provider/model-knowledge` sinnvolle Standardwerte vorbelegen.
+- **Manuelle Modelle** — Fügen Sie Modell-IDs manuell unter `manualModels` hinzu (`models.manual: true`) und deklarieren Sie deren Fähigkeiten in `manualModels[].profile`; bei erkannten Modellnamen kann die Erweiterung über `@spiritagent/provider/model-knowledge` sinnvolle Standardwerte vorbelegen.
