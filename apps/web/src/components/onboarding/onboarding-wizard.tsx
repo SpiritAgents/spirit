@@ -89,7 +89,7 @@ type OnboardingWizardProps = {
   /** translucency (Win Mica / macOS Vibrancy): consistent with launch-splash; when enabled, uses the fullscreen overlay tint. */
   useTranslucency?: boolean;
   settings: SettingsFormState;
-  onSavePatch: (patch: Partial<SettingsFormState>) => Promise<void>;
+  onSavePatch: (patch: Partial<SettingsFormState>) => Promise<boolean | void>;
   /** Provider catalog contributions from Daemon `provider.listCatalog`. */
   providerCatalog: readonly ProviderContributionSummaryDto[];
   modelsBusy: boolean;
@@ -513,7 +513,7 @@ function OnboardingAppearanceStep({
   onContinue,
 }: {
   settings: SettingsFormState;
-  onSavePatch: (patch: Partial<SettingsFormState>) => Promise<void>;
+  onSavePatch: (patch: Partial<SettingsFormState>) => Promise<boolean | void>;
   onBack: () => void;
   onContinue: () => void;
 }) {
@@ -621,7 +621,7 @@ function OnboardingAttributionStep({
   onDone,
 }: {
   settings: SettingsFormState;
-  onSavePatch: (patch: Partial<SettingsFormState>) => Promise<void>;
+  onSavePatch: (patch: Partial<SettingsFormState>) => Promise<boolean | void>;
   onBack: () => void;
   onDone: () => void;
 }) {

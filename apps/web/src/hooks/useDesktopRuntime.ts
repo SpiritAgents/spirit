@@ -69,6 +69,42 @@ export type {
   QuestionDraft,
 } from "./desktop-runtime/types";
 
+function copySettingsField<K extends keyof SettingsFormState>(
+  target: SettingsFormState,
+  source: SettingsFormState,
+  key: K,
+): void {
+  target[key] = source[key];
+}
+
+function confirmedSettingsFromSnapshot(
+  effectiveNext: DesktopSnapshot,
+  next: DesktopSnapshot,
+): SettingsFormState {
+  return {
+    activeModel: effectiveNext.config.activeModel,
+    imageGenerationModel: effectiveNext.config.imageGenerationModel,
+    videoGenerationModel: effectiveNext.config.videoGenerationModel,
+    secondaryLanguageModel: effectiveNext.config.secondaryLanguageModel,
+    uiLocale: next.config.uiLocale ?? getStoredLanguagePreference(),
+    translucency: parseTranslucencyPreference(next.config.translucency),
+    systemNotifications: next.config.systemNotifications !== false,
+    trayIcon: next.config.trayIcon !== false,
+    onboardingCompleted: next.config.onboardingCompleted === true,
+    agentMode: (effectiveNext.config.agentMode ?? "agent") as DesktopAgentMode,
+    webHostEnabled: next.remoteControl.config.enabled,
+    webHostHost: next.remoteControl.config.host,
+    webHostPort: next.remoteControl.config.port,
+    dreamEnabled: next.dreams.settings.enabled,
+    dreamDebugMode: next.dreams.settings.debugMode,
+    lspEnabled: next.lsp.userEnabled,
+    codeCompletionEnabled: next.codeCompletion.userEnabled,
+    commitAttributionEnabled: next.attribution.commitEnabled,
+    prAttributionEnabled: next.attribution.prEnabled,
+    webFetchEnabled: next.webToolExposure.webFetchEnabled,
+  };
+}
+
 export function useDesktopRuntime(): DesktopRuntime {
   const { api, error: hostError, kind, ready: hostReady } = useHostApi();
   const [snapshot, setSnapshot] = useState<DesktopSnapshot | null>(null);
@@ -112,7 +148,7 @@ export function useDesktopRuntime(): DesktopRuntime {
   });
   const localeSwitchInFlightRef = useRef(0);
   const pendingUiLocaleRef = useRef<string | null>(null);
-  const [busyAction, setBusyAction] = useState<BusyAction>("");
+  const [busyAction, setBusyActionState] = useState<BusyAction>("");
   const [paneWorkspaceBusySessionId, setPaneWorkspaceBusySessionId] = useState<string | null>(null);
   const [paneSendBusySessionId, setPaneSendBusySessionId] = useState<string | null>(null);
   const [sessions, setSessions] = useState<SessionListItem[]>([]);
@@ -132,24 +168,51 @@ export function useDesktopRuntime(): DesktopRuntime {
   const busyActionRef = useRef<BusyAction>("");
   const paneWorkspaceBusySessionIdRef = useRef<string | null>(null);
   const settingsRef = useRef(settings);
+  const confirmedSettingsRef = useRef(settings);
   const snapshotRef = useRef<DesktopSnapshot | null>(null);
   const webViewingSessionIdRef = useRef("");
-  const translucencySaveSeqRef = useRef(0);
-  const translucencyInFlightRef = useRef(0);
+  const mountedRef = useRef(true);
+  const refreshSessionsSeqRef = useRef(0);
+  const settingsSaveSeqRef = useRef(0);
+  const settingsSaveChainRef = useRef<Promise<void>>(Promise.resolve());
+  const settingsFieldSaveSeqRef = useRef<Map<keyof SettingsFormState, number>>(new Map());
+  const settingsInFlightCountsRef = useRef<Map<keyof SettingsFormState, number>>(new Map());
   /** Settings patches accumulated while the Host API is not ready, persisted in one go once the api is available. */
   const pendingSettingsPatchRef = useRef<Partial<SettingsFormState>>({});
   const sessionUiCacheRef = useRef(new Map<string, SessionUiState>());
   const pendingSessionNavigationRef = useRef<PendingSessionNavigation | null>(null);
 
-  const syncWebViewingSessionId = useCallback((sessionId: string | undefined) => {
-    const trimmed = sessionId?.trim();
-    if (!trimmed) {
-      return;
-    }
-    webViewingSessionIdRef.current = trimmed;
-    setWebClientViewingSessionId(trimmed);
-    setWebViewingSessionId(trimmed);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
   }, []);
+
+  const setBusyAction = useCallback((next: SetStateAction<BusyAction>) => {
+    const resolved = typeof next === "function" ? next(busyActionRef.current) : next;
+    busyActionRef.current = resolved;
+    setBusyActionState(resolved);
+  }, []);
+
+  const advanceSessionNavigationGeneration = useCallback(() => {
+    const next = sessionNavigationGenerationRef.current + 1;
+    sessionNavigationGenerationRef.current = next;
+    return next;
+  }, []);
+
+  const syncWebViewingSessionId = useCallback(
+    (sessionId: string | undefined, options?: { allowClear?: boolean }) => {
+      const trimmed = sessionId?.trim() ?? "";
+      if (!trimmed && !options?.allowClear) {
+        return;
+      }
+      webViewingSessionIdRef.current = trimmed;
+      setWebClientViewingSessionId(trimmed);
+      setWebViewingSessionId(trimmed);
+    },
+    [],
+  );
 
   const sessionUiKey = useCallback(
     (sessionKey: string | undefined) => sessionKey?.trim() || "",
@@ -299,10 +362,6 @@ export function useDesktopRuntime(): DesktopRuntime {
   }, [settings]);
 
   useEffect(() => {
-    busyActionRef.current = busyAction;
-  }, [busyAction]);
-
-  useEffect(() => {
     paneWorkspaceBusySessionIdRef.current = paneWorkspaceBusySessionId;
   }, [paneWorkspaceBusySessionId]);
 
@@ -315,6 +374,7 @@ export function useDesktopRuntime(): DesktopRuntime {
       busyAction === "bootstrap" ||
       busyAction === "session" ||
       busyAction === "session-mutation" ||
+      busyAction === "fork" ||
       busyAction === "reset" ||
       snapshot?.activeSession?.readOnly
     ) {
@@ -377,6 +437,7 @@ export function useDesktopRuntime(): DesktopRuntime {
         options?.navGeneration === undefined &&
         (busyActionRef.current === "session" ||
           busyActionRef.current === "session-mutation" ||
+          busyActionRef.current === "fork" ||
           busyActionRef.current === "reset")
       ) {
         return;
@@ -430,13 +491,19 @@ export function useDesktopRuntime(): DesktopRuntime {
       });
       setRuntimeError(effectiveNext.runtimeError ?? "");
       setSettings((current) => {
+        const isFieldInFlight = (field: keyof SettingsFormState): boolean =>
+          (settingsInFlightCountsRef.current.get(field) ?? 0) > 0;
+        const preserveIfInFlight = <K extends keyof SettingsFormState>(
+          field: K,
+          incoming: SettingsFormState[K],
+        ): SettingsFormState[K] => (isFieldInFlight(field) ? current[field] : incoming);
         const configAgentMode = (effectiveNext.config.agentMode ?? "agent") as DesktopAgentMode;
         // While a turn is in flight, poll may still carry the old config.agentMode; do not overwrite the optimistic agentMode set by saveSettingsPatch after the user dismissed the Chip.
         const turnInFlight =
           effectiveNext.conversation.isBusy === true || busyActionRef.current === "send";
         const chipDismissed = agentModeChipDismissedRef.current;
         let agentMode: DesktopAgentMode =
-          turnInFlight && current.agentMode !== configAgentMode
+          (turnInFlight || isFieldInFlight("agentMode")) && current.agentMode !== configAgentMode
             ? current.agentMode
             : configAgentMode;
         // After saveSettingsPatch's optimistic update, while the poll snapshot has not caught up, do not overwrite the local chip mode.
@@ -453,10 +520,7 @@ export function useDesktopRuntime(): DesktopRuntime {
         }
 
         const snapshotTranslucency = parseTranslucencyPreference(next.config.translucency);
-        const translucency =
-          translucencyInFlightRef.current > 0 && current.translucency !== snapshotTranslucency
-            ? current.translucency
-            : snapshotTranslucency;
+        const translucency = preserveIfInFlight("translucency", snapshotTranslucency);
 
         const snapshotUiLocale = next.config.uiLocale ?? getStoredLanguagePreference();
         let uiLocale = snapshotUiLocale;
@@ -469,29 +533,61 @@ export function useDesktopRuntime(): DesktopRuntime {
           } else {
             uiLocale = pendingUiLocaleRef.current;
           }
+        } else if (isFieldInFlight("uiLocale")) {
+          uiLocale = current.uiLocale;
         }
 
+        const confirmedFromSnapshot = confirmedSettingsFromSnapshot(effectiveNext, next);
+        confirmedSettingsRef.current = confirmedFromSnapshot;
+
         const nextSettings: SettingsFormState = {
-          activeModel: effectiveNext.config.activeModel,
-          imageGenerationModel: effectiveNext.config.imageGenerationModel,
-          videoGenerationModel: effectiveNext.config.videoGenerationModel,
-          secondaryLanguageModel: effectiveNext.config.secondaryLanguageModel,
+          activeModel: preserveIfInFlight("activeModel", effectiveNext.config.activeModel),
+          imageGenerationModel: preserveIfInFlight(
+            "imageGenerationModel",
+            effectiveNext.config.imageGenerationModel,
+          ),
+          videoGenerationModel: preserveIfInFlight(
+            "videoGenerationModel",
+            effectiveNext.config.videoGenerationModel,
+          ),
+          secondaryLanguageModel: preserveIfInFlight(
+            "secondaryLanguageModel",
+            effectiveNext.config.secondaryLanguageModel,
+          ),
           uiLocale,
           translucency,
-          systemNotifications: next.config.systemNotifications !== false,
-          trayIcon: next.config.trayIcon !== false,
-          onboardingCompleted: next.config.onboardingCompleted === true,
+          systemNotifications: preserveIfInFlight(
+            "systemNotifications",
+            next.config.systemNotifications !== false,
+          ),
+          trayIcon: preserveIfInFlight("trayIcon", next.config.trayIcon !== false),
+          onboardingCompleted: preserveIfInFlight(
+            "onboardingCompleted",
+            next.config.onboardingCompleted === true,
+          ),
           agentMode,
-          webHostEnabled: next.remoteControl.config.enabled,
-          webHostHost: next.remoteControl.config.host,
-          webHostPort: next.remoteControl.config.port,
-          dreamEnabled: next.dreams.settings.enabled,
-          dreamDebugMode: next.dreams.settings.debugMode,
-          lspEnabled: next.lsp.userEnabled,
-          codeCompletionEnabled: next.codeCompletion.userEnabled,
-          commitAttributionEnabled: next.attribution.commitEnabled,
-          prAttributionEnabled: next.attribution.prEnabled,
-          webFetchEnabled: next.webToolExposure.webFetchEnabled,
+          webHostEnabled: preserveIfInFlight("webHostEnabled", next.remoteControl.config.enabled),
+          webHostHost: preserveIfInFlight("webHostHost", next.remoteControl.config.host),
+          webHostPort: preserveIfInFlight("webHostPort", next.remoteControl.config.port),
+          dreamEnabled: preserveIfInFlight("dreamEnabled", next.dreams.settings.enabled),
+          dreamDebugMode: preserveIfInFlight("dreamDebugMode", next.dreams.settings.debugMode),
+          lspEnabled: preserveIfInFlight("lspEnabled", next.lsp.userEnabled),
+          codeCompletionEnabled: preserveIfInFlight(
+            "codeCompletionEnabled",
+            next.codeCompletion.userEnabled,
+          ),
+          commitAttributionEnabled: preserveIfInFlight(
+            "commitAttributionEnabled",
+            next.attribution.commitEnabled,
+          ),
+          prAttributionEnabled: preserveIfInFlight(
+            "prAttributionEnabled",
+            next.attribution.prEnabled,
+          ),
+          webFetchEnabled: preserveIfInFlight(
+            "webFetchEnabled",
+            next.webToolExposure.webFetchEnabled,
+          ),
         };
         return settingsFormStateEqual(current, nextSettings) ? current : nextSettings;
       });
@@ -539,22 +635,38 @@ export function useDesktopRuntime(): DesktopRuntime {
   }, []);
 
   const refreshSessions = useCallback(async () => {
-    if (!api) {
+    if (!api || !mountedRef.current) {
       return;
     }
+    const seq = ++refreshSessionsSeqRef.current;
     try {
       const list = await api.listSessions();
+      if (!mountedRef.current || seq !== refreshSessionsSeqRef.current) {
+        return;
+      }
       applySessionList(list);
     } catch {
+      if (!mountedRef.current || seq !== refreshSessionsSeqRef.current) {
+        return;
+      }
       sessionsBusySnapshotRef.current = new Map();
       setSessions([]);
     }
   }, [api, applySessionList]);
 
   useEffect(() => {
-    if (api && hostReady) {
-      queueMicrotask(() => void refreshSessions());
+    if (!api || !hostReady) {
+      return;
     }
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (!cancelled) {
+        void refreshSessions();
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [api, hostReady, refreshSessions]);
 
   useEffect(() => {
@@ -562,23 +674,38 @@ export function useDesktopRuntime(): DesktopRuntime {
     if (revision === undefined || sessionListRevisionRef.current === revision) {
       return;
     }
-    sessionListRevisionRef.current = revision;
-    queueMicrotask(() => void refreshSessions());
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (!cancelled) {
+        sessionListRevisionRef.current = revision;
+        void refreshSessions();
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [refreshSessions, snapshot?.sessionListRevision]);
 
   const pendingQuestions = snapshot?.conversation.pendingQuestions ?? null;
+  const pendingQuestionsKey = pendingQuestions
+    ? `${pendingQuestions.requestId ?? ""}::${pendingQuestions.toolCallId}`
+    : null;
+  const [prevPendingQuestionsKey, setPrevPendingQuestionsKey] = useState<string | null>(
+    pendingQuestionsKey,
+  );
 
-  if (!pendingQuestions) {
+  if (prevPendingQuestionsKey !== pendingQuestionsKey) {
+    setPrevPendingQuestionsKey(pendingQuestionsKey);
     if (questionError) {
       setQuestionError("");
     }
+  }
+
+  if (!pendingQuestions) {
     if (Object.keys(questionDrafts).length > 0) {
       setQuestionDrafts({});
     }
   } else {
-    if (questionError) {
-      setQuestionError("");
-    }
     const next: Record<string, QuestionDraft> = {};
     for (const question of pendingQuestions.request.questions) {
       next[question.id] = questionDrafts[question.id] ?? emptyQuestionDraft();
@@ -603,14 +730,131 @@ export function useDesktopRuntime(): DesktopRuntime {
     [],
   );
 
+  const trackInFlightSettingsFields = useCallback(
+    (fields: readonly (keyof SettingsFormState)[], saveSeq: number) => {
+      for (const field of fields) {
+        settingsFieldSaveSeqRef.current.set(field, saveSeq);
+        settingsInFlightCountsRef.current.set(
+          field,
+          (settingsInFlightCountsRef.current.get(field) ?? 0) + 1,
+        );
+      }
+      let released = false;
+      return () => {
+        if (released) {
+          return;
+        }
+        released = true;
+        for (const field of fields) {
+          const nextCount = (settingsInFlightCountsRef.current.get(field) ?? 0) - 1;
+          if (nextCount > 0) {
+            settingsInFlightCountsRef.current.set(field, nextCount);
+          } else {
+            settingsInFlightCountsRef.current.delete(field);
+          }
+        }
+      };
+    },
+    [],
+  );
+
+  const rollbackSettingsFields = useCallback(
+    (saveSeq: number, fields: readonly (keyof SettingsFormState)[]) => {
+      const fieldsToRestore = fields.filter(
+        (field) => settingsFieldSaveSeqRef.current.get(field) === saveSeq,
+      );
+      if (fieldsToRestore.length === 0) {
+        return false;
+      }
+      const confirmed = confirmedSettingsRef.current;
+      const restore = (current: SettingsFormState): SettingsFormState => {
+        const next = { ...current };
+        for (const field of fieldsToRestore) {
+          copySettingsField(next, confirmed, field);
+        }
+        return next;
+      };
+      settingsRef.current = restore(settingsRef.current);
+      setSettings(restore);
+      return true;
+    },
+    [],
+  );
+
+  const enqueueSerializedSettingsSave = useCallback(
+    (
+      patch: Partial<SettingsFormState>,
+      trackedFields: readonly (keyof SettingsFormState)[],
+      saveSeq: number,
+      releaseInFlight: () => void,
+    ): Promise<boolean> => {
+      if (!api) {
+        releaseInFlight();
+        return Promise.resolve(true);
+      }
+
+      const runSave = settingsSaveChainRef.current.then(async (): Promise<boolean> => {
+        if (!mountedRef.current) {
+          releaseInFlight();
+          return true;
+        }
+        const base = confirmedSettingsRef.current;
+        const nextActiveModel = patch.activeModel ?? base.activeModel;
+        const payload: SettingsFormState = {
+          ...base,
+          ...patch,
+          activeModel: nextActiveModel,
+        };
+        try {
+          const next = await api.updateConfig(
+            updateConfigFromSettingsForm(payload, {
+              enabled: payload.webHostEnabled,
+              host: payload.webHostHost,
+              port: payload.webHostPort,
+            }),
+          );
+          releaseInFlight();
+          if (!mountedRef.current) {
+            return true;
+          }
+          confirmedSettingsRef.current = confirmedSettingsFromSnapshot(next, next);
+          if (saveSeq === settingsSaveSeqRef.current) {
+            applySnapshot(next);
+            setRuntimeError("");
+          }
+          return true;
+        } catch (error) {
+          releaseInFlight();
+          if (mountedRef.current) {
+            const rolledBack = rollbackSettingsFields(saveSeq, trackedFields);
+            if (rolledBack || saveSeq === settingsSaveSeqRef.current) {
+              setRuntimeError(describeError(error));
+            }
+          }
+          return false;
+        } finally {
+          releaseInFlight();
+        }
+      });
+
+      settingsSaveChainRef.current = runSave.then(
+        () => undefined,
+        () => undefined,
+      );
+      return runSave;
+    },
+    [api, applySnapshot, rollbackSettingsFields],
+  );
+
   const setActiveModel = useCallback(
     (modelRef: ModelRef) => {
-      if (!snapshot) {
+      const currentSnapshot = snapshotRef.current ?? snapshot;
+      if (!currentSnapshot) {
         return;
       }
-      const current = settingsRef.current;
+      const prev = settingsRef.current;
       const next: SettingsFormState = {
-        ...current,
+        ...prev,
         activeModel: modelRef,
       };
       settingsRef.current = next;
@@ -620,35 +864,21 @@ export function useDesktopRuntime(): DesktopRuntime {
         return;
       }
 
-      void (async () => {
-        try {
-          const res = await api.updateConfig(
-            updateConfigFromSettingsForm(next, {
-              enabled: next.webHostEnabled,
-              host: next.webHostHost,
-              port: next.webHostPort,
-            }),
-          );
-          applySnapshot(res);
-          setRuntimeError("");
-        } catch (error) {
-          setRuntimeError(describeError(error));
-        }
-      })();
+      const trackedFields: (keyof SettingsFormState)[] = ["activeModel"];
+      const saveSeq = ++settingsSaveSeqRef.current;
+      const releaseInFlight = trackInFlightSettingsFields(trackedFields, saveSeq);
+      void enqueueSerializedSettingsSave(
+        { activeModel: modelRef },
+        trackedFields,
+        saveSeq,
+        releaseInFlight,
+      );
     },
-    [api, applySnapshot, snapshot],
+    [api, enqueueSerializedSettingsSave, snapshot, trackInFlightSettingsFields],
   );
 
   const saveSettingsPatch = useCallback(
-    async (patch: Partial<SettingsFormState>) => {
-      const translucencyPatch = patch.translucency !== undefined;
-      let translucencySeq = 0;
-      if (translucencyPatch) {
-        translucencySaveSeqRef.current += 1;
-        translucencySeq = translucencySaveSeqRef.current;
-        translucencyInFlightRef.current += 1;
-      }
-
+    async (patch: Partial<SettingsFormState>): Promise<boolean> => {
       const prev = settingsRef.current;
       const nextActiveModel = patch.activeModel ?? prev.activeModel;
       const s = {
@@ -661,35 +891,15 @@ export function useDesktopRuntime(): DesktopRuntime {
 
       if (!api) {
         pendingSettingsPatchRef.current = { ...pendingSettingsPatchRef.current, ...patch };
-        if (translucencyPatch) {
-          translucencyInFlightRef.current -= 1;
-        }
-        return;
+        return true;
       }
 
-      try {
-        const next = await api.updateConfig(
-          updateConfigFromSettingsForm(s, {
-            enabled: s.webHostEnabled,
-            host: s.webHostHost,
-            port: s.webHostPort,
-          }),
-        );
-        const staleTranslucencySave =
-          translucencyPatch && translucencySeq < translucencySaveSeqRef.current;
-        if (!staleTranslucencySave) {
-          applySnapshot(next);
-        }
-        setRuntimeError("");
-      } catch (error) {
-        setRuntimeError(describeError(error));
-      } finally {
-        if (translucencyPatch) {
-          translucencyInFlightRef.current -= 1;
-        }
-      }
+      const trackedFields = Object.keys(patch) as (keyof SettingsFormState)[];
+      const saveSeq = ++settingsSaveSeqRef.current;
+      const releaseInFlight = trackInFlightSettingsFields(trackedFields, saveSeq);
+      return enqueueSerializedSettingsSave(patch, trackedFields, saveSeq, releaseInFlight);
     },
-    [api, applySnapshot],
+    [api, enqueueSerializedSettingsSave, trackInFlightSettingsFields],
   );
 
   const core: DesktopRuntimeCore = useMemo(
@@ -715,6 +925,7 @@ export function useDesktopRuntime(): DesktopRuntime {
       setWebHostAuthRequired,
       setQuestionError,
       setSettings,
+      advanceSessionNavigationGeneration,
       applySnapshot,
       applySessionList,
       refreshSessions,
@@ -727,6 +938,7 @@ export function useDesktopRuntime(): DesktopRuntime {
     }),
     [
       acknowledgeSessionAttention,
+      advanceSessionNavigationGeneration,
       api,
       applyComposerSeed,
       applySessionList,
@@ -734,6 +946,7 @@ export function useDesktopRuntime(): DesktopRuntime {
       refreshSessions,
       resetComposerAfterSend,
       restoreSessionUi,
+      setBusyAction,
       snapshot,
       stashSessionUi,
       syncWebViewingSessionId,
@@ -787,6 +1000,7 @@ export function useDesktopRuntime(): DesktopRuntime {
       refreshProviders,
       refreshSessions,
       restoreSessionUi,
+      setBusyAction,
       syncWebViewingSessionId,
     ],
   );

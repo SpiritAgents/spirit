@@ -38,7 +38,7 @@ type ActionPickerDialogProps = {
   open: boolean;
   onOpenChange(open: boolean): void;
   onSelect(item: ActionPaletteItem): void;
-  onSavePatch(patch: { uiLocale: string }): Promise<void>;
+  onSavePatch(patch: { uiLocale: string }): Promise<boolean | void>;
   taskItems?: readonly ActionPaletteTaskItem[];
   onRunTask?(taskKey: string): void;
   isItemDisabled?(item: ActionPaletteItem): boolean;

@@ -194,10 +194,10 @@ export function useLiveUpdates({ core, commitLocaleProviderState }: UseLiveUpdat
           prevSessionId !== nextSessionId &&
           busyActionRef.current !== "session" &&
           busyActionRef.current !== "session-mutation";
-        if (blockForegroundSwap && previous) {
+        if (blockForegroundSwap && previous?.activeSession) {
           applySnapshot({
             ...next,
-            activeSession: previous.activeSession!,
+            activeSession: previous.activeSession,
             conversation: previous.conversation,
           });
         } else {

@@ -158,11 +158,15 @@ export interface DesktopRuntimeCore {
   setWebHostAuthRequired: Dispatch<SetStateAction<boolean>>;
   setQuestionError: Dispatch<SetStateAction<string>>;
   setSettings: Dispatch<SetStateAction<SettingsFormState>>;
+  advanceSessionNavigationGeneration: () => number;
   applySnapshot: (next: DesktopSnapshot, options?: ApplySnapshotOptions) => void;
   applySessionList: (list: SessionListItem[]) => void;
   refreshSessions: () => Promise<void>;
   acknowledgeSessionAttention: (sessionId: string) => void;
-  syncWebViewingSessionId: (sessionId: string | undefined) => void;
+  syncWebViewingSessionId: (
+    sessionId: string | undefined,
+    options?: { allowClear?: boolean },
+  ) => void;
   stashSessionUi: (
     targetSnapshot: Pick<DesktopSnapshot, "activeSession"> | null | undefined,
   ) => void;
@@ -368,7 +372,7 @@ export interface DesktopRuntime {
   reorderQueuedUserTurn: (queueId: string) => Promise<boolean>;
   sendQueuedUserTurnNow: (queueId: string) => Promise<boolean>;
   removeQueuedUserTurn: (queueId: string) => Promise<boolean>;
-  saveSettingsPatch: (patch: Partial<SettingsFormState>) => Promise<void>;
+  saveSettingsPatch: (patch: Partial<SettingsFormState>) => Promise<boolean>;
   revokeRemoteControlDevice: (deviceId: string) => Promise<void>;
   pairRemoteControl: (request: {
     name?: string;
