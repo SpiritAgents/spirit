@@ -1,4 +1,4 @@
-import { test } from "vitest";
+import { test, vi } from "vitest";
 import assert from "node:assert/strict";
 
 import { isRetriableGitHubHttpStatus, retryGitHubOAuthUntil } from "./oauth-fetch-retry.js";
@@ -77,4 +77,17 @@ test("cancelling a retry delay stops immediately instead of waiting for the poll
   });
   controller.abort();
   await assert.rejects(wait, /cancelled/);
+});
+
+test("oauth-fetch-retry and oauth load cleanly in either order with shared GitHubOAuthError identity", async () => {
+  vi.resetModules();
+  const retry = await import("./oauth-fetch-retry.js");
+  const oauth = await import("./oauth.js");
+  const oauthError = await import("./oauth-error.js");
+
+  assert.equal(oauth.GitHubOAuthError, oauthError.GitHubOAuthError);
+
+  const controller = new AbortController();
+  controller.abort();
+  assert.throws(() => retry.throwIfGitHubFetchAborted(controller.signal), oauth.GitHubOAuthError);
 });

@@ -1,4 +1,4 @@
-import { GitHubOAuthError } from "./oauth.js";
+import { GitHubOAuthError } from "./oauth-error.js";
 
 export const GITHUB_OAUTH_DEVICE_CODE_REQUEST_TIMEOUT_MS = 60_000;
 export const GITHUB_OAUTH_DEVICE_CODE_REQUEST_INTERVAL_MS = 2_000;

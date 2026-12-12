@@ -1,4 +1,5 @@
 import { GITHUB_API_BASE_URL } from "./oauth-config.js";
+import { GitHubOAuthError } from "./oauth-error.js";
 import { githubFetch } from "./github-fetch.js";
 import {
   GITHUB_OAUTH_USER_LOOKUP_INTERVAL_MS,
@@ -9,15 +10,7 @@ import {
   type GitHubOAuthRetryAttempt,
 } from "./oauth-fetch-retry.js";
 
-export class GitHubOAuthError extends Error {
-  constructor(
-    message: string,
-    readonly status?: number,
-  ) {
-    super(message);
-    this.name = "GitHubOAuthError";
-  }
-}
+export { GitHubOAuthError };
 
 export async function fetchGitHubUserLogin(
   accessToken: string,
