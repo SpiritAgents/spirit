@@ -76,7 +76,7 @@ export type ApplySnapshotOptions = {
 };
 
 export type PendingSessionNavigation = {
-  kind: "reset" | "open";
+  kind: "reset" | "open" | "fork" | "delete";
   promise: Promise<boolean>;
 };
 

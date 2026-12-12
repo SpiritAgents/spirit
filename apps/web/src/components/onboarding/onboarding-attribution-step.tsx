@@ -6,7 +6,7 @@ import { DESKTOP_SETTINGS_LABEL_CLASS } from "@/lib/desktop-typography";
 
 type OnboardingAttributionControlsProps = {
   settings: SettingsFormState;
-  onSavePatch: (patch: Partial<SettingsFormState>) => Promise<void>;
+  onSavePatch: (patch: Partial<SettingsFormState>) => Promise<boolean | void>;
 };
 
 /**

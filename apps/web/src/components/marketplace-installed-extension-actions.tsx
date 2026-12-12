@@ -114,13 +114,18 @@ export function MarketplaceInstalledExtensionActions({
                 </DropdownMenuItem>
               );
             })}
-            <DropdownMenuItem className="gap-2" onSelect={onToggleEnabled}>
+            <DropdownMenuItem className="gap-2" disabled={disabled} onSelect={onToggleEnabled}>
               <span>{item.enabled ? t("marketplace.disable") : t("marketplace.enable")}</span>
             </DropdownMenuItem>
           </div>
           <DropdownMenuSeparator />
           <div className="p-1">
-            <DropdownMenuItem variant="destructive" className="gap-2" onSelect={onRequestUninstall}>
+            <DropdownMenuItem
+              variant="destructive"
+              className="gap-2"
+              disabled={disabled}
+              onSelect={onRequestUninstall}
+            >
               <Trash2 className="size-3.5 shrink-0" aria-hidden strokeWidth={1.75} />
               <span>{t("marketplace.uninstall")}</span>
             </DropdownMenuItem>

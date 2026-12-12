@@ -81,7 +81,7 @@ export type SettingsViewProps = {
   rulesBusy: boolean;
   extensionsBusy: boolean;
   isElectronShell: boolean;
-  onSavePatch: (patch: Partial<SettingsFormState>) => Promise<void>;
+  onSavePatch: (patch: Partial<SettingsFormState>) => Promise<boolean | void>;
   onPairRemoteControl?: (request: {
     name?: string;
     origin: string;

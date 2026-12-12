@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type {
   ClipboardEvent as ReactClipboardEvent,
   CSSProperties,
@@ -338,30 +338,36 @@ export function ConversationView({
   const conversationScrollAreaRef = useRef<ComponentRef<typeof ScrollArea>>(null);
   const conversationScrollBodyRef = useRef<HTMLDivElement | null>(null);
   const conversationSendSpacerRef = useRef<HTMLDivElement | null>(null);
+  const {
+    composerRichInputRef,
+    composerDockRef,
+    onComposerSegmentsChange,
+    onMessageQuoteAddToThread: composerOnMessageQuoteAddToThread,
+  } = composerDock;
   const composerSegmentsRef = useRef(composerDock.composerSegments);
   useLayoutEffect(() => {
     composerSegmentsRef.current = composerDock.composerSegments;
   }, [composerDock.composerSegments]);
   const getCurrentComposerText = useCallback(() => {
-    const richInput = composerDock.composerRichInputRef.current;
+    const richInput = composerRichInputRef.current;
     const currentSegments = richInput ? richInput.getSegments() : [...composerSegmentsRef.current];
     return segmentsToPlainText(currentSegments);
-  }, [composerDock]);
+  }, [composerRichInputRef]);
   const handleReplaceComposerText = useCallback(
     (text: string) => {
       const nextSegments = syncSegmentsFromExternalValue(emptySegments(), text);
-      const richInput = composerDock.composerRichInputRef.current;
+      const richInput = composerRichInputRef.current;
       if (richInput) {
         richInput.setSegments(nextSegments);
       } else {
-        composerDock.onComposerSegmentsChange(nextSegments);
+        onComposerSegmentsChange(nextSegments);
       }
     },
-    [composerDock],
+    [composerRichInputRef, onComposerSegmentsChange],
   );
   const handleAppendComposerText = useCallback(
     (text: string) => {
-      const richInput = composerDock.composerRichInputRef.current;
+      const richInput = composerRichInputRef.current;
       const currentSegments = richInput
         ? richInput.getSegments()
         : [...composerSegmentsRef.current];
@@ -371,14 +377,14 @@ export function ConversationView({
       if (richInput) {
         richInput.setSegments(nextSegments);
       } else {
-        composerDock.onComposerSegmentsChange(nextSegments);
+        onComposerSegmentsChange(nextSegments);
       }
     },
-    [composerDock],
+    [composerRichInputRef, onComposerSegmentsChange],
   );
   const handleFocusComposer = useCallback(() => {
-    composerDock.composerRichInputRef.current?.focusAtEnd();
-  }, [composerDock]);
+    composerRichInputRef.current?.focusAtEnd();
+  }, [composerRichInputRef]);
   const handleFallbackOpenMcpAppExternalUrl = useCallback(
     async (url: string) => {
       if (onOpenMcpAppExternalUrl) {
@@ -396,20 +402,21 @@ export function ConversationView({
     () => scrollAreaViewport(conversationScrollAreaRef.current),
     [],
   );
+  const { addMessageQuoteToSideChat, registerQuoteScrollHandler } = split;
   const handleMessageQuoteAddToSideChat = useCallback(
     (attachment: MessageQuoteAttachment) => {
       if (!paneId) {
         return;
       }
-      void split.addMessageQuoteToSideChat(paneId, attachment);
+      void addMessageQuoteToSideChat(paneId, attachment);
     },
-    [paneId, split],
+    [addMessageQuoteToSideChat, paneId],
   );
   const quoteSessionId = composerDock.paneSessionId ?? snapshot?.activeSession?.sessionId;
   const quoteOrigin =
     (paneId && split.isSideChatPane(paneId)) || snapshot?.activeSession?.sideChat === true
-      ? "side-chat"
-      : "session";
+      ? ("side-chat" as const)
+      : ("session" as const);
   const navPlaceholderActive = paneContentStatus === "pending-placeholder";
   const conversationMessagesVisible =
     (!isEmptySession || subagentViewActive) && !navPlaceholderActive && !approvalPreviewDemoActive;
@@ -503,6 +510,7 @@ export function ConversationView({
     syncScrollToBottomVisibilityRef.current = syncScrollToBottomVisibility;
   }, [enterSendTopTurn, releaseTailFollow, syncScrollToBottomVisibility]);
   const [quoteScrollRequest, setQuoteScrollRequest] = useState<{
+    sessionId: string;
     messageId: number;
     behavior: ScrollBehavior;
     nonce: number;
@@ -510,13 +518,33 @@ export function ConversationView({
   const [approvalDemoShowReasonNotes, setApprovalDemoShowReasonNotes] = useState(true);
   const quoteSessionIdForScroll =
     composerDock.paneSessionId ?? snapshot?.activeSession?.sessionId ?? "";
+  const [prevQuoteScrollSessionId, setPrevQuoteScrollSessionId] = useState(quoteSessionIdForScroll);
+  if (prevQuoteScrollSessionId !== quoteSessionIdForScroll) {
+    setPrevQuoteScrollSessionId(quoteSessionIdForScroll);
+    if (quoteScrollRequest !== null) {
+      setQuoteScrollRequest(null);
+    }
+  }
   useEffect(() => {
     if (!paneId) {
       return;
     }
-    split.registerQuoteScrollHandler(paneId, quoteSessionIdForScroll, setQuoteScrollRequest);
-    return () => split.registerQuoteScrollHandler(paneId, quoteSessionIdForScroll, null);
-  }, [paneId, quoteSessionIdForScroll, split]);
+    registerQuoteScrollHandler(paneId, quoteSessionIdForScroll, (request) => {
+      setQuoteScrollRequest({ ...request, sessionId: quoteSessionIdForScroll });
+    });
+    return () => {
+      registerQuoteScrollHandler(paneId, quoteSessionIdForScroll, null);
+    };
+  }, [paneId, quoteSessionIdForScroll, registerQuoteScrollHandler]);
+  const activeQuoteScrollRequest =
+    quoteScrollRequest &&
+    quoteScrollRequest.sessionId === quoteSessionIdForScroll &&
+    (!list.sessionId || quoteScrollRequest.sessionId === list.sessionId)
+      ? quoteScrollRequest
+      : null;
+  const handleQuoteScrollHandled = useCallback(() => {
+    setQuoteScrollRequest(null);
+  }, []);
 
   const dropOverlayActive = Boolean(
     paneId && paneDropOverlayActive && (onPaneDrop || onSidebarSessionDrop),
@@ -554,22 +582,47 @@ export function ConversationView({
     if (!showDropTargets) {
       return;
     }
+    let cancelled = false;
     queueMicrotask(() => {
+      if (cancelled) {
+        return;
+      }
       setVisibleDropZones(resolveVisibleDropZones());
       setDropOverlaySync((current) => (current.active ? { ...current, ready: true } : current));
     });
+    return () => {
+      cancelled = true;
+    };
   }, [resolveVisibleDropZones, showDropTargets]);
   const handleComposerDockRef = useCallback(
     (node: HTMLDivElement | null) => {
-      composerDock.composerDockRef(node);
+      composerDockRef(node);
     },
-    [composerDock],
+    [composerDockRef],
   );
   const handleMessageQuoteAddToThread = useCallback(
     (attachment: MessageQuoteAttachment) => {
-      composerDock.onMessageQuoteAddToThread(attachment);
+      composerOnMessageQuoteAddToThread(attachment);
     },
-    [composerDock],
+    [composerOnMessageQuoteAddToThread],
+  );
+  const messageQuoteActionsValue = useMemo(
+    () => ({
+      ...(quoteSessionId ? { quoteSessionId } : {}),
+      ...(quoteOrigin ? { quoteOrigin } : {}),
+      onMessageQuoteAddToThread: handleMessageQuoteAddToThread,
+      ...(showSideChat && paneId
+        ? { onMessageQuoteAddToSideChat: handleMessageQuoteAddToSideChat }
+        : {}),
+    }),
+    [
+      handleMessageQuoteAddToSideChat,
+      handleMessageQuoteAddToThread,
+      paneId,
+      quoteOrigin,
+      quoteSessionId,
+      showSideChat,
+    ],
   );
 
   const updateDropTarget = useCallback(
@@ -862,16 +915,7 @@ export function ConversationView({
                   onClick={onRewindDraftClear}
                 />
               ) : null}
-              <MessageQuoteActionsProvider
-                value={{
-                  ...(quoteSessionId ? { quoteSessionId } : {}),
-                  ...(quoteOrigin ? { quoteOrigin } : {}),
-                  onMessageQuoteAddToThread: handleMessageQuoteAddToThread,
-                  ...(showSideChat && paneId
-                    ? { onMessageQuoteAddToSideChat: handleMessageQuoteAddToSideChat }
-                    : {}),
-                }}
-              >
+              <MessageQuoteActionsProvider value={messageQuoteActionsValue}>
                 <ScrollArea
                   ref={conversationScrollAreaRef}
                   data-spirit-surface="conversation-scroll"
@@ -920,8 +964,8 @@ export function ConversationView({
                           registerSendTopAnchorResolver={registerSendTopAnchorResolver}
                           syncSendTopLayout={syncSendTopLayout}
                           cancelSendTop={cancelSendTop}
-                          quoteScrollRequest={quoteScrollRequest}
-                          onQuoteScrollHandled={() => setQuoteScrollRequest(null)}
+                          quoteScrollRequest={activeQuoteScrollRequest}
+                          onQuoteScrollHandled={handleQuoteScrollHandled}
                           subagentViewActive={subagentViewActive}
                           sessionId={list.sessionId}
                           conversationListScopeKey={list.conversationListScopeKey}

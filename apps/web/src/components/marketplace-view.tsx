@@ -60,6 +60,7 @@ import { fileToBase64 } from "@/lib/file-to-base64";
 import { groupMarketplaceEntriesByCategory } from "@/lib/marketplace-category-sections";
 import { filterVisibleMarketplaceSources } from "@/lib/marketplace-source-visibility";
 import { topScrollFadeMaskStyle } from "@/lib/mask-styles";
+import { atomicMoveNode } from "@/lib/mcp-apps/pane-state";
 import { runAfterRadixOverlayClose } from "@spiritagent/ui/overlay-motion";
 import { useScrollTopBandOcclusion } from "@spiritagent/ui/rendering/scroll-top-band-occlusion";
 import { cn } from "@spiritagent/ui/cn";
@@ -78,24 +79,6 @@ import type {
   SetExtensionEnabledRequest,
   UpdateExtensionRequest,
 } from "@spiritagent/api/types";
-
-/**
- * Move a DOM host element between slots without disconnecting it when already in the document,
- * preserving active Input focus, caret/selection, IME composition, and open popover triggers.
- */
-function moveHeaderPortalHost(target: Element, host: Element): void {
-  if (host.parentNode === target) {
-    return;
-  }
-  const atomicTarget = target as Element & {
-    moveBefore?: (node: Node, child: Node | null) => void;
-  };
-  if (host.isConnected && typeof atomicTarget.moveBefore === "function") {
-    atomicTarget.moveBefore(host, null);
-    return;
-  }
-  target.appendChild(host);
-}
 
 type MarketplaceViewProps = {
   revealRequest?: { extensionId: string; nonce: number } | null;
@@ -156,6 +139,7 @@ export function MarketplaceView({
     null,
   );
   const [uninstallDialogOpen, setUninstallDialogOpen] = useState(false);
+  const uninstallDialogOpenRef = useRef(false);
   /** null = list; non-null = that extension's detail page once a catalog lists it */
   const [detailExtensionId, setDetailExtensionId] = useState<string | null>(null);
   const [handledRevealNonce, setHandledRevealNonce] = useState<number | null>(null);
@@ -168,8 +152,12 @@ export function MarketplaceView({
     null,
   );
   const [removeSourceDialogOpen, setRemoveSourceDialogOpen] = useState(false);
-  /** Install / update in flight for these catalog ids; other rows stay clickable. */
-  const [installBusyIds, setInstallBusyIds] = useState<ReadonlySet<string>>(() => new Set());
+  const removeSourceDialogOpenRef = useRef(false);
+  /** Active per-extension action refcounts; other rows stay clickable. */
+  const [installBusyCounts, setInstallBusyCounts] = useState<ReadonlyMap<string, number>>(
+    () => new Map(),
+  );
+  const isItemActionBusy = (extensionId: string) => (installBusyCounts.get(extensionId) ?? 0) > 0;
   const inputRef = useRef<HTMLInputElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   // MarketplaceView mounts when navigation lands on this page, the same moment
@@ -272,7 +260,7 @@ export function MarketplaceView({
     }
     const targetSlot = headerPinned ? overlayHeaderSlotRef.current : inFlowHeaderSlotRef.current;
     if (targetSlot) {
-      moveHeaderPortalHost(targetSlot, headerPortalHost);
+      atomicMoveNode(targetSlot, headerPortalHost);
     }
   }, [detailOpen, headerPinned, headerPortalHost]);
 
@@ -350,30 +338,38 @@ export function MarketplaceView({
   };
 
   const runInstallAction = useCallback(async (extensionId: string, action: () => Promise<void>) => {
-    setInstallBusyIds((prev) => {
-      const next = new Set(prev);
-      next.add(extensionId);
+    setInstallBusyCounts((prev) => {
+      const next = new Map(prev);
+      next.set(extensionId, (next.get(extensionId) ?? 0) + 1);
       return next;
     });
     try {
       await action();
     } finally {
-      setInstallBusyIds((prev) => {
-        const next = new Set(prev);
-        next.delete(extensionId);
+      setInstallBusyCounts((prev) => {
+        const current = prev.get(extensionId) ?? 0;
+        if (current <= 0) {
+          return prev;
+        }
+        const next = new Map(prev);
+        if (current <= 1) {
+          next.delete(extensionId);
+        } else {
+          next.set(extensionId, current - 1);
+        }
         return next;
       });
     }
   }, []);
 
   const handleToggleEnabled = (item: DesktopMarketplaceCatalogEntry) => {
-    void (async () => {
+    void runInstallAction(item.id, async () => {
       try {
         await onSetExtensionEnabled({ id: item.id, enabled: !item.enabled });
       } catch {
         /* runtimeError */
       }
-    })();
+    });
   };
 
   const handleInstall = (item: DesktopMarketplaceCatalogEntry) => {
@@ -424,27 +420,35 @@ export function MarketplaceView({
   };
 
   const handleRemoveSource = (source: DesktopMarketplaceSource) => {
+    removeSourceDialogOpenRef.current = true;
     setRemoveSourceTarget(source);
     setRemoveSourceDialogOpen(true);
   };
 
   const dismissRemoveSourceDialog = useCallback(() => {
+    removeSourceDialogOpenRef.current = false;
     setRemoveSourceDialogOpen(false);
     runAfterRadixOverlayClose(() => {
-      setRemoveSourceTarget(null);
+      if (!removeSourceDialogOpenRef.current) {
+        setRemoveSourceTarget(null);
+      }
     });
   }, []);
 
   // Keep the bound extension data mounted through the close animation;
   // clearing it at openChange(false) flashes an empty name on the last frame.
   const dismissUninstallDialog = useCallback(() => {
+    uninstallDialogOpenRef.current = false;
     setUninstallDialogOpen(false);
     runAfterRadixOverlayClose(() => {
-      setUninstallTarget(null);
+      if (!uninstallDialogOpenRef.current) {
+        setUninstallTarget(null);
+      }
     });
   }, []);
 
   const openUninstallDialog = useCallback((item: DesktopMarketplaceCatalogEntry) => {
+    uninstallDialogOpenRef.current = true;
     setUninstallTarget(item);
     setUninstallDialogOpen(true);
   }, []);
@@ -553,7 +557,7 @@ export function MarketplaceView({
               item={item}
               rovingFocusId={item.id}
               authorizationVariant="secondary"
-              disabled={installBusyIds.has(item.id)}
+              disabled={isItemActionBusy(item.id)}
               onToggleEnabled={() => handleToggleEnabled(item)}
               onRequestUninstall={() => openUninstallDialog(item)}
               onAuthorize={handleAuthorize}
@@ -581,7 +585,7 @@ export function MarketplaceView({
             <Button
               type="button"
               variant="secondary"
-              disabled={installBusyIds.has(item.id)}
+              disabled={isItemActionBusy(item.id)}
               className="shrink-0 self-center"
               onClick={() => handleInstall(item)}
             >
@@ -922,7 +926,7 @@ export function MarketplaceView({
           item={detailItem}
           providerContributions={providerContributionsByExtensionId.get(detailItem.id)}
           onBack={closeDetail}
-          itemActionBusy={installBusyIds.has(detailItem.id)}
+          itemActionBusy={isItemActionBusy(detailItem.id)}
           installUnsupported={isInstallUnsupported(detailItem)}
           onInstall={() => handleInstall(detailItem)}
           onUpdate={() => handleUpdate(detailItem)}
@@ -944,6 +948,7 @@ export function MarketplaceView({
         open={removeSourceDialogOpen}
         onOpenChange={(open) => {
           if (open) {
+            removeSourceDialogOpenRef.current = true;
             setRemoveSourceDialogOpen(true);
           } else if (!extensionsBusy) {
             dismissRemoveSourceDialog();
@@ -964,7 +969,7 @@ export function MarketplaceView({
           try {
             await onRemoveMarketplaceSource({ name: target.name });
             if (resolvedActiveSourceId === target.id) {
-              setActiveSourceId("built-in");
+              setActiveSourceId("all");
             }
             dismissRemoveSourceDialog();
           } catch {
@@ -976,7 +981,10 @@ export function MarketplaceView({
       <AlertDialog
         open={uninstallDialogOpen}
         onOpenChange={(open) => {
-          if (!open) {
+          if (open) {
+            uninstallDialogOpenRef.current = true;
+            setUninstallDialogOpen(true);
+          } else {
             dismissUninstallDialog();
           }
         }}

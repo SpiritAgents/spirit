@@ -374,6 +374,9 @@ export function McpAppIframeInstance({
     });
 
     bridge.oncalltool = async (params) => {
+      if (cancelled) {
+        throw new Error("MCP App unmounted before tool call started");
+      }
       const current = latestRef.current;
       const response = await current.runtime.mcpAppCallTool({
         server: current.mcpApp.server,
@@ -381,6 +384,9 @@ export function McpAppIframeInstance({
         ...(params.arguments ? { arguments: params.arguments } : {}),
         ...(current.sessionId ? { sessionId: current.sessionId } : {}),
       });
+      if (cancelled) {
+        throw new Error("MCP App unmounted before tool call completed");
+      }
       if (response.status === "ok") {
         return response.result as CallToolResult;
       }
@@ -398,6 +404,9 @@ export function McpAppIframeInstance({
         toolLabel: mcpDisplayName(response.tool, response.toolTitle),
         ...(params.arguments ? { arguments: params.arguments } : {}),
       });
+      if (cancelled) {
+        throw new Error("MCP App unmounted before approved tool call executed");
+      }
       const approvedResponse = await latestRef.current.runtime.mcpAppCallTool({
         server: latestRef.current.mcpApp.server,
         tool: params.name,
@@ -454,7 +463,7 @@ export function McpAppIframeInstance({
       if (!text) {
         return { isError: true };
       }
-      latestRef.current.onRequestComposerPrefill(text, appTitle);
+      latestRef.current.onRequestComposerPrefill(text, latestRef.current.appTitle);
       return {};
     };
 
@@ -463,7 +472,7 @@ export function McpAppIframeInstance({
         await latestRef.current.onRequestOpenLink(params.url, {
           csp: cspRef.current,
           extensionId: latestRef.current.mcpApp.extensionId,
-          appTitle,
+          appTitle: latestRef.current.appTitle,
         });
         return {};
       } catch {
@@ -569,7 +578,7 @@ export function McpAppIframeInstance({
       void bridge.close().catch(() => {});
       iframe.src = "about:blank";
     };
-  }, [appKey, appTitle, buildHostContextFor, entryKey, pushLatestToolData, runKey, sandboxUrl]);
+  }, [appKey, buildHostContextFor, entryKey, pushLatestToolData, runKey, sandboxUrl]);
 
   const frameSyncedSignatureRef = useRef<string | null>(null);
   const hostContextInputsRef = useRef({
@@ -639,6 +648,18 @@ export function McpAppIframeInstance({
   const [viewport, setViewport] = useState(readCurrentPipViewport);
   const [livePipRect, setLivePipRect] = useState<McpAppPipRect | null>(null);
   const [isPointerInteracting, setIsPointerInteracting] = useState(false);
+  const [prevDisplayMode, setPrevDisplayMode] = useState(displayMode);
+  if (prevDisplayMode !== displayMode) {
+    setPrevDisplayMode(displayMode);
+    if (displayMode !== "pip") {
+      if (isPointerInteracting) {
+        setIsPointerInteracting(false);
+      }
+      if (livePipRect !== null) {
+        setLivePipRect(null);
+      }
+    }
+  }
 
   const pipDragRef = useRef<{
     pointerId: number;
@@ -670,6 +691,9 @@ export function McpAppIframeInstance({
     window.addEventListener("resize", handleResize);
     return () => {
       window.removeEventListener("resize", handleResize);
+      dragCursor.end();
+      pipDragRef.current = null;
+      pipResizeRef.current = null;
     };
   }, [displayMode, dragCursor]);
 

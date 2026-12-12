@@ -25,7 +25,7 @@ type OnboardingAppearanceControlsProps = {
   appearance: AppearancePreference;
   onAppearanceChange: (value: AppearancePreference) => void;
   settings: SettingsFormState;
-  onSavePatch: (patch: Partial<SettingsFormState>) => Promise<void>;
+  onSavePatch: (patch: Partial<SettingsFormState>) => Promise<boolean | void>;
 };
 
 /**

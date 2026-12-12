@@ -16,7 +16,7 @@ import type {
   WriteHostTextFileRequest,
   WriteWorkspaceTextFileRequest,
 } from "@spiritagent/api/types";
-import { describeError, requireApi, withApi } from "./helpers";
+import { describeError, isRemoteWebHostClient, requireApi, withApi } from "./helpers";
 import type { DesktopRuntimeCore } from "./types";
 
 export function useWorkspaceRuntime(core: DesktopRuntimeCore) {
@@ -24,13 +24,18 @@ export function useWorkspaceRuntime(core: DesktopRuntimeCore) {
     api,
     snapshotRef,
     sessionsRef,
+    webViewingSessionIdRef,
+    sessionNavigationGenerationRef,
+    pendingSessionNavigationRef,
     setBusyAction,
     setPaneWorkspaceBusySessionId,
     setQuestionError,
     setRuntimeError,
+    advanceSessionNavigationGeneration,
     applySnapshot,
     refreshSessions,
     acknowledgeSessionAttention,
+    syncWebViewingSessionId,
     stashSessionUi,
     restoreSessionUi,
   } = core;
@@ -234,7 +239,8 @@ export function useWorkspaceRuntime(core: DesktopRuntimeCore) {
 
   const removeWorkspace = useCallback(
     async (workspacePath: string) => {
-      if (!api?.forgetWorkspace) {
+      const forgetWorkspace = api?.forgetWorkspace;
+      if (!api || !forgetWorkspace) {
         return;
       }
       const normalizedTarget = workspacePath.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
@@ -249,32 +255,78 @@ export function useWorkspaceRuntime(core: DesktopRuntimeCore) {
           .toLowerCase();
         return groupingRoot === normalizedTarget;
       });
+      const navGeneration = advanceSessionNavigationGeneration();
       setBusyAction("session-mutation");
-      try {
-        for (const session of workspaceSessions) {
-          acknowledgeSessionAttention(session.sessionId);
-          await api.deleteSession(session.sessionId);
+      const run = (async () => {
+        try {
+          for (const session of workspaceSessions) {
+            acknowledgeSessionAttention(session.sessionId);
+            await api.deleteSession(session.sessionId);
+          }
+          const next = await forgetWorkspace({ workspaceRoot: workspacePath });
+          if (navGeneration !== sessionNavigationGenerationRef.current) {
+            return;
+          }
+          const currentViewing = webViewingSessionIdRef.current.trim();
+          const activeSnapshotRoot = (snapshotRef.current?.workspaceRoot ?? "").trim();
+          const activeGroupingRoot = activeSnapshotRoot
+            ? resolveWorkspaceGroupingRoot(activeSnapshotRoot)
+                .replace(/\\/g, "/")
+                .replace(/\/+$/, "")
+                .toLowerCase()
+            : "";
+          const viewingDeletedWorkspace =
+            !currentViewing ||
+            workspaceSessions.some((session) => session.sessionId === currentViewing) ||
+            (snapshotRef.current?.activeSession?.sessionId === currentViewing &&
+              activeGroupingRoot === normalizedTarget);
+          if (isRemoteWebHostClient(api.kind) && viewingDeletedWorkspace) {
+            syncWebViewingSessionId(next.activeSession?.sessionId, { allowClear: true });
+          }
+          applySnapshot(next, { navGeneration });
+          if (!isRemoteWebHostClient(api.kind) || viewingDeletedWorkspace) {
+            restoreSessionUi(next);
+          }
+          setRuntimeError("");
+          void refreshSessions();
+        } catch (error) {
+          if (navGeneration === sessionNavigationGenerationRef.current) {
+            setRuntimeError(describeError(error));
+          }
+        } finally {
+          if (navGeneration === sessionNavigationGenerationRef.current) {
+            setBusyAction("");
+          }
         }
-        const next = await api.forgetWorkspace({ workspaceRoot: workspacePath });
-        applySnapshot(next);
-        restoreSessionUi(next);
-        setRuntimeError("");
-        void refreshSessions();
-      } catch (error) {
-        setRuntimeError(describeError(error));
+      })();
+      const navPromise = run.then(
+        () => true,
+        () => false,
+      );
+      pendingSessionNavigationRef.current = { kind: "delete", promise: navPromise };
+      try {
+        await run;
       } finally {
-        setBusyAction("");
+        if (pendingSessionNavigationRef.current?.promise === navPromise) {
+          pendingSessionNavigationRef.current = null;
+        }
       }
     },
     [
       acknowledgeSessionAttention,
+      advanceSessionNavigationGeneration,
       api,
       applySnapshot,
+      pendingSessionNavigationRef,
       refreshSessions,
       restoreSessionUi,
+      sessionNavigationGenerationRef,
       sessionsRef,
       setBusyAction,
       setRuntimeError,
+      snapshotRef,
+      syncWebViewingSessionId,
+      webViewingSessionIdRef,
     ],
   );
 

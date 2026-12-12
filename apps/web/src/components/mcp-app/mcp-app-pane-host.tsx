@@ -168,8 +168,7 @@ export function McpAppGlobalHostProvider({
     null,
   );
   const [externalLinkConfirmOpen, setExternalLinkConfirmOpen] = useState(false);
-  const externalLinkConfirmOpenRef = useRef(false);
-  const externalLinkConfirmRef = useRef<PendingExternalLinkConfirm | null>(null);
+  const externalLinkConfirmQueueRef = useRef<PendingExternalLinkConfirm[]>([]);
 
   const [displayedToolCallApproval, setDisplayedToolCallApproval] =
     useState<PendingToolCallApproval | null>(null);
@@ -194,20 +193,11 @@ export function McpAppGlobalHostProvider({
     });
   }, []);
 
-  const openExternalLinkConfirm = useCallback((next: PendingExternalLinkConfirm) => {
-    externalLinkConfirmRef.current = next;
-    externalLinkConfirmOpenRef.current = true;
-    setExternalLinkConfirm(next);
-    setExternalLinkConfirmOpen(true);
-  }, []);
-
   useEffect(() => {
     return () => {
-      if (externalLinkConfirmOpenRef.current && externalLinkConfirmRef.current) {
-        externalLinkConfirmOpenRef.current = false;
-        const pendingLink = externalLinkConfirmRef.current;
-        externalLinkConfirmRef.current = null;
-        pendingLink.reject(new Error("MCP App host unmounted before link confirmation completed"));
+      const pendingLinks = externalLinkConfirmQueueRef.current.splice(0);
+      for (const item of pendingLinks) {
+        item.reject(new Error("MCP App host unmounted before link confirmation completed"));
       }
       const pending = toolCallApprovalQueueRef.current.splice(0);
       for (const item of pending) {
@@ -303,6 +293,9 @@ export function McpAppGlobalHostProvider({
 
   useLayoutEffect(() => {
     entriesRef.current = entries;
+    for (const entry of entries) {
+      portalContainersRef.current.set(entry.entryKey, entry.portalContainer);
+    }
     syncPortalMountsNow();
   }, [entries, syncPortalMountsNow]);
 
@@ -351,6 +344,7 @@ export function McpAppGlobalHostProvider({
   // Remove detached portal containers and close tabs ONLY for entries that were previously
   // committed in `entries` and subsequently evicted (never for brand-new entries whose
   // `registerApp` ran in a child effect during the same commit before `setEntries` flushed).
+  // Also register fullscreen tab close handlers only once an entry actually commits in fullscreen mode.
   useEffect(() => {
     const activeKeys = new Set(entries.map((entry) => entry.entryKey));
     for (const prevKey of prevEntryKeysRef.current) {
@@ -365,8 +359,29 @@ export function McpAppGlobalHostProvider({
         lastInlineSizeRef.current.delete(prevKey);
       }
     }
+    for (const entry of entries) {
+      if (entry.displayMode !== "fullscreen") {
+        continue;
+      }
+      const instanceKey = tabInstanceKeyFor(entry.entryKey);
+      if (workspaceTabBridge && !openedTabInstanceKeysRef.current.has(instanceKey)) {
+        openedTabInstanceKeysRef.current.add(instanceKey);
+        const entryKey = entry.entryKey;
+        workspaceTabBridge.registerTabCloseHandler(instanceKey, () => {
+          openedTabInstanceKeysRef.current.delete(instanceKey);
+          clearMcpAppWindowEntry(entryKey);
+          setEntries((prev) =>
+            prev.map((item) =>
+              item.entryKey === entryKey && item.displayMode === "fullscreen"
+                ? { ...item, displayMode: "inline", lastTouchedAt: Date.now() }
+                : item,
+            ),
+          );
+        });
+      }
+    }
     prevEntryKeysRef.current = activeKeys;
-  }, [entries, tabInstanceKeyFor]);
+  }, [entries, tabInstanceKeyFor, workspaceTabBridge]);
 
   const pickActivePaneBridge = useCallback((): PaneComposerBridge | null => {
     const bridges = Array.from(paneBridgesRef.current.values());
@@ -425,12 +440,17 @@ export function McpAppGlobalHostProvider({
   const registerPaneBridge = useCallback(
     (bridge: PaneComposerBridge) => {
       paneBridgesRef.current.set(bridge.paneId, bridge);
+      let active = true;
       if (conversationSurfaceVisibleRef.current && pendingComposerPrefillRef.current) {
         queueMicrotask(() => {
-          if (!conversationSurfaceVisibleRef.current || !pendingComposerPrefillRef.current) {
+          if (
+            !active ||
+            !conversationSurfaceVisibleRef.current ||
+            !pendingComposerPrefillRef.current
+          ) {
             return;
           }
-          const activeBridge = paneBridgesRef.current.get(bridge.paneId);
+          const activeBridge = pickActivePaneBridge();
           if (!activeBridge) {
             return;
           }
@@ -440,10 +460,11 @@ export function McpAppGlobalHostProvider({
         });
       }
       return () => {
+        active = false;
         paneBridgesRef.current.delete(bridge.paneId);
       };
     },
-    [applyComposerPrefillWithBridge],
+    [applyComposerPrefillWithBridge, pickActivePaneBridge],
   );
 
   const registerApp = useCallback(
@@ -456,31 +477,9 @@ export function McpAppGlobalHostProvider({
       initialHeightPx?: number;
     }) => {
       const entryKey = makeMcpAppEntryKey(input.sessionKey, input.appKey);
-      let portalContainer = portalContainersRef.current.get(entryKey);
-      if (!portalContainer) {
-        portalContainer = document.createElement("div");
-        portalContainer.setAttribute("data-spirit-mcp-app-portal", input.appKey);
-        portalContainersRef.current.set(entryKey, portalContainer);
-      }
-
+      const existingPortalContainer = portalContainersRef.current.get(entryKey);
       const savedWindowEntry = readMcpAppWindowState().entries[entryKey];
       const restoredMode: McpUiDisplayMode = savedWindowEntry?.displayMode ?? "inline";
-      const instanceKey = tabInstanceKeyFor(entryKey);
-      if (restoredMode === "fullscreen") {
-        openedTabInstanceKeysRef.current.add(instanceKey);
-        workspaceTabBridgeRef.current?.registerTabCloseHandler(instanceKey, () => {
-          openedTabInstanceKeysRef.current.delete(instanceKey);
-          clearMcpAppWindowEntry(entryKey);
-          setEntries((prev) =>
-            prev.map((item) =>
-              item.entryKey === entryKey && item.displayMode === "fullscreen"
-                ? { ...item, displayMode: "inline", lastTouchedAt: Date.now() }
-                : item,
-            ),
-          );
-        });
-      }
-
       const now = Date.now();
       const restoredViewport = restoredMode === "pip" ? readCurrentPipViewport() : null;
       const restoredPipGeometry = restoredMode === "pip" ? readMcpAppPipGeometry() : null;
@@ -519,6 +518,11 @@ export function McpAppGlobalHostProvider({
             ? computeInitialPipRect(restoredViewport, restoredPipGeometry, existingPipRects)
             : undefined;
         const initialPipZOrder = restoredMode === "pip" ? ++pipZCounterRef.current : 1;
+        let portalContainer = existingPortalContainer;
+        if (!portalContainer) {
+          portalContainer = document.createElement("div");
+          portalContainer.setAttribute("data-spirit-mcp-app-portal", input.appKey);
+        }
 
         const appended: McpAppRegistryEntry[] = [
           ...prev,
@@ -554,10 +558,13 @@ export function McpAppGlobalHostProvider({
         if (toEvict.size === 0) {
           return appended;
         }
+        if (toEvict.size === 1 && toEvict.has(entryKey)) {
+          return prev;
+        }
         return appended.filter((item) => !toEvict.has(item.entryKey));
       });
     },
-    [tabInstanceKeyFor],
+    [],
   );
 
   const setSlotElement = useCallback(
@@ -817,38 +824,44 @@ export function McpAppGlobalHostProvider({
         return;
       }
       await new Promise<void>((resolve, reject) => {
-        openExternalLinkConfirm({
+        const entry: PendingExternalLinkConfirm = {
           appTitle: options.appTitle,
           url: normalizedUrl,
           resolve,
           reject,
-        });
+        };
+        externalLinkConfirmQueueRef.current.push(entry);
+        if (externalLinkConfirmQueueRef.current.length === 1) {
+          setExternalLinkConfirm(entry);
+          setExternalLinkConfirmOpen(true);
+        }
       });
     },
-    [openExternalLinkConfirm, openExternalUrlWithFallback],
+    [openExternalUrlWithFallback],
   );
 
   const settleExternalLinkConfirm = useCallback(
     (confirmed: boolean) => {
-      if (!externalLinkConfirmOpenRef.current) {
+      const current = externalLinkConfirmQueueRef.current.shift();
+      if (!current) {
         return;
       }
-      const pending = externalLinkConfirmRef.current;
-      externalLinkConfirmRef.current = null;
-      externalLinkConfirmOpenRef.current = false;
-      setExternalLinkConfirmOpen(false);
-      runAfterRadixOverlayClose(() => {
-        if (!externalLinkConfirmOpenRef.current) {
-          setExternalLinkConfirm(null);
-        }
-      });
-      if (!pending) {
-        return;
+      const next = externalLinkConfirmQueueRef.current[0] ?? null;
+      if (next) {
+        setExternalLinkConfirm(next);
+        setExternalLinkConfirmOpen(true);
+      } else {
+        setExternalLinkConfirmOpen(false);
+        runAfterRadixOverlayClose(() => {
+          if (externalLinkConfirmQueueRef.current.length === 0) {
+            setExternalLinkConfirm(null);
+          }
+        });
       }
       if (confirmed) {
-        void openExternalUrlWithFallback(pending.url).then(pending.resolve, pending.reject);
+        void openExternalUrlWithFallback(current.url).then(current.resolve, current.reject);
       } else {
-        pending.reject(new Error("User cancelled link navigation"));
+        current.reject(new Error("User cancelled link navigation"));
       }
     },
     [openExternalUrlWithFallback],

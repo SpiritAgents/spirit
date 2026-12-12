@@ -66,6 +66,7 @@ export function useSessionRuntime({
     setRuntimeError,
     setQuestionError,
     setSettings,
+    advanceSessionNavigationGeneration,
     applySnapshot,
     refreshSessions,
     acknowledgeSessionAttention,
@@ -84,12 +85,6 @@ export function useSessionRuntime({
   const setLayoutNavigationPending = useCallback((pending: boolean) => {
     setLayoutNavigationPendingState((current) => (current === pending ? current : pending));
   }, []);
-
-  const advanceSessionNavigationGeneration = useCallback(() => {
-    const next = sessionNavigationGenerationRef.current + 1;
-    sessionNavigationGenerationRef.current = next;
-    return next;
-  }, [sessionNavigationGenerationRef]);
 
   const beginNavigationDoodle = useCallback(
     (navGeneration: number) => {
@@ -538,34 +533,51 @@ export function useSessionRuntime({
 
   const rewindAndSubmitMessage = useCallback(
     async (request: RewindAndSubmitMessageRequest): Promise<boolean> => {
-      if (!api) {
+      if (!api || pendingSessionNavigationRef.current) {
         return false;
       }
+      const navGeneration = sessionNavigationGenerationRef.current;
       setBusyAction("rewind");
       try {
         const next = await api.rewindAndSubmitMessage(request);
-        applySnapshot(next);
+        if (navGeneration !== sessionNavigationGenerationRef.current) {
+          return false;
+        }
+        if (isRemoteWebHostClient(api.kind)) {
+          syncWebViewingSessionId(next.activeSession?.sessionId);
+        }
+        applySnapshot(next, { navGeneration });
         resetComposerAfterSend(settingsRef.current.agentMode);
         setQuestionError("");
         setRuntimeError("");
         void refreshSessions();
         return true;
       } catch (error) {
-        setRuntimeError(describeError(error));
+        if (navGeneration === sessionNavigationGenerationRef.current) {
+          setRuntimeError(describeError(error));
+        }
         return false;
       } finally {
-        setBusyAction("");
+        if (
+          navGeneration === sessionNavigationGenerationRef.current &&
+          busyActionRef.current === "rewind"
+        ) {
+          setBusyAction("");
+        }
       }
     },
     [
       api,
       applySnapshot,
+      pendingSessionNavigationRef,
       refreshSessions,
       resetComposerAfterSend,
+      sessionNavigationGenerationRef,
       setBusyAction,
       setQuestionError,
       setRuntimeError,
       settingsRef,
+      syncWebViewingSessionId,
     ],
   );
 
@@ -574,31 +586,57 @@ export function useSessionRuntime({
       if (!api) {
         return false;
       }
+      const navGeneration = advanceSessionNavigationGeneration();
       setBusyAction("fork");
-      try {
-        const next = await api.forkSession(request);
-        applySnapshot(next);
-        resetComposerAfterSend(settingsRef.current.agentMode);
-        setQuestionError("");
-        setRuntimeError("");
-        void refreshSessions();
-        return true;
-      } catch (error) {
-        setRuntimeError(describeError(error));
-        return false;
-      } finally {
-        setBusyAction("");
-      }
+      const run = (async () => {
+        try {
+          stashSessionUi(snapshotRef.current);
+          const next = await api.forkSession(request);
+          if (navGeneration !== sessionNavigationGenerationRef.current) {
+            return false;
+          }
+          if (isRemoteWebHostClient(api.kind)) {
+            syncWebViewingSessionId(next.activeSession?.sessionId);
+          }
+          applySnapshot(next, { navGeneration });
+          resetComposerAfterSend(settingsRef.current.agentMode);
+          setQuestionError("");
+          setRuntimeError("");
+          void refreshSessions();
+          return true;
+        } catch (error) {
+          if (navGeneration === sessionNavigationGenerationRef.current) {
+            setRuntimeError(describeError(error));
+          }
+          return false;
+        } finally {
+          if (navGeneration === sessionNavigationGenerationRef.current) {
+            setBusyAction("");
+          }
+        }
+      })();
+      pendingSessionNavigationRef.current = { kind: "fork", promise: run };
+      return run.finally(() => {
+        if (pendingSessionNavigationRef.current?.promise === run) {
+          pendingSessionNavigationRef.current = null;
+        }
+      });
     },
     [
+      advanceSessionNavigationGeneration,
       api,
       applySnapshot,
+      pendingSessionNavigationRef,
       refreshSessions,
       resetComposerAfterSend,
+      sessionNavigationGenerationRef,
       setBusyAction,
       setQuestionError,
       setRuntimeError,
       settingsRef,
+      snapshotRef,
+      stashSessionUi,
+      syncWebViewingSessionId,
     ],
   );
 
@@ -740,7 +778,6 @@ export function useSessionRuntime({
       }
       acknowledgeSessionAttention(sessionId);
       const navGeneration = advanceSessionNavigationGeneration();
-      busyActionRef.current = "session";
       setBusyAction("session");
       const run = (async () => {
         try {
@@ -762,7 +799,6 @@ export function useSessionRuntime({
           return false;
         } finally {
           if (navGeneration === sessionNavigationGenerationRef.current) {
-            busyActionRef.current = "";
             setBusyAction("");
           }
         }
@@ -779,7 +815,6 @@ export function useSessionRuntime({
       advanceSessionNavigationGeneration,
       api,
       applySnapshot,
-      busyActionRef,
       pendingSessionNavigationRef,
       refreshSessions,
       restoreSessionUi,
@@ -819,12 +854,14 @@ export function useSessionRuntime({
       if (!api) {
         return;
       }
+      while (pendingSessionNavigationRef.current) {
+        await pendingSessionNavigationRef.current.promise;
+      }
+      const navGeneration = sessionNavigationGenerationRef.current;
       const next = await api.setVisiblePaneSessions({ sessionIds });
-      const navGeneration =
-        busyActionRef.current === "session" ? sessionNavigationGenerationRef.current : undefined;
-      applySnapshot(next, navGeneration !== undefined ? { navGeneration } : undefined);
+      applySnapshot(next, { navGeneration });
     },
-    [api, applySnapshot, busyActionRef, sessionNavigationGenerationRef],
+    [api, applySnapshot, pendingSessionNavigationRef, sessionNavigationGenerationRef],
   );
 
   const syncSplitPaneSessions = useCallback(
@@ -870,21 +907,44 @@ export function useSessionRuntime({
       acknowledgeSessionAttention(sessionId);
       const navGeneration = advanceSessionNavigationGeneration();
       setBusyAction("session-mutation");
-      try {
-        const next = await api.deleteSession(sessionId);
-        if (navGeneration !== sessionNavigationGenerationRef.current) {
-          return;
+      const run = (async () => {
+        try {
+          const next = await api.deleteSession(sessionId);
+          if (navGeneration !== sessionNavigationGenerationRef.current) {
+            return;
+          }
+          const currentViewing = webViewingSessionIdRef.current.trim();
+          const deletedViewingSession = !currentViewing || currentViewing === sessionId.trim();
+          if (isRemoteWebHostClient(api.kind) && deletedViewingSession) {
+            syncWebViewingSessionId(next.activeSession?.sessionId, { allowClear: true });
+          }
+          applySnapshot(next, { navGeneration });
+          if (!isRemoteWebHostClient(api.kind) || deletedViewingSession) {
+            restoreSessionUi(next);
+          }
+          setRuntimeError("");
+          void refreshSessions();
+        } catch (error) {
+          if (navGeneration === sessionNavigationGenerationRef.current) {
+            setRuntimeError(describeError(error));
+          }
+          throw error;
+        } finally {
+          if (navGeneration === sessionNavigationGenerationRef.current) {
+            setBusyAction("");
+          }
         }
-        applySnapshot(next, { navGeneration });
-        restoreSessionUi(next);
-        setRuntimeError("");
-        void refreshSessions();
-      } catch (error) {
-        setRuntimeError(describeError(error));
-        throw error;
+      })();
+      const navPromise = run.then(
+        () => true,
+        () => false,
+      );
+      pendingSessionNavigationRef.current = { kind: "delete", promise: navPromise };
+      try {
+        await run;
       } finally {
-        if (navGeneration === sessionNavigationGenerationRef.current) {
-          setBusyAction("");
+        if (pendingSessionNavigationRef.current?.promise === navPromise) {
+          pendingSessionNavigationRef.current = null;
         }
       }
     },
@@ -893,11 +953,14 @@ export function useSessionRuntime({
       advanceSessionNavigationGeneration,
       api,
       applySnapshot,
+      pendingSessionNavigationRef,
       refreshSessions,
       restoreSessionUi,
       sessionNavigationGenerationRef,
       setBusyAction,
       setRuntimeError,
+      syncWebViewingSessionId,
+      webViewingSessionIdRef,
     ],
   );
 
@@ -906,20 +969,42 @@ export function useSessionRuntime({
       if (!api) {
         return;
       }
+      while (pendingSessionNavigationRef.current) {
+        await pendingSessionNavigationRef.current.promise;
+      }
+      const navGeneration = sessionNavigationGenerationRef.current;
       setBusyAction("session-mutation");
       try {
         const next = await api.renameSession(sessionId, displayName);
-        applySnapshot(next);
-        setRuntimeError("");
+        if (navGeneration === sessionNavigationGenerationRef.current) {
+          applySnapshot(next, { navGeneration });
+          setRuntimeError("");
+        }
         void refreshSessions();
       } catch (error) {
-        setRuntimeError(describeError(error));
+        if (navGeneration === sessionNavigationGenerationRef.current) {
+          setRuntimeError(describeError(error));
+        }
         throw error;
       } finally {
-        setBusyAction("");
+        if (
+          navGeneration === sessionNavigationGenerationRef.current &&
+          busyActionRef.current === "session-mutation"
+        ) {
+          setBusyAction("");
+        }
       }
     },
-    [api, applySnapshot, refreshSessions, setBusyAction, setRuntimeError],
+    [
+      api,
+      applySnapshot,
+      busyActionRef,
+      pendingSessionNavigationRef,
+      refreshSessions,
+      sessionNavigationGenerationRef,
+      setBusyAction,
+      setRuntimeError,
+    ],
   );
 
   const setSessionPinned = useCallback(
@@ -927,20 +1012,42 @@ export function useSessionRuntime({
       if (!api) {
         return;
       }
+      while (pendingSessionNavigationRef.current) {
+        await pendingSessionNavigationRef.current.promise;
+      }
+      const navGeneration = sessionNavigationGenerationRef.current;
       setBusyAction("session-mutation");
       try {
         const next = await api.setSessionPinned(sessionId, pinned);
-        applySnapshot(next);
-        setRuntimeError("");
+        if (navGeneration === sessionNavigationGenerationRef.current) {
+          applySnapshot(next, { navGeneration });
+          setRuntimeError("");
+        }
         void refreshSessions();
       } catch (error) {
-        setRuntimeError(describeError(error));
+        if (navGeneration === sessionNavigationGenerationRef.current) {
+          setRuntimeError(describeError(error));
+        }
         throw error;
       } finally {
-        setBusyAction("");
+        if (
+          navGeneration === sessionNavigationGenerationRef.current &&
+          busyActionRef.current === "session-mutation"
+        ) {
+          setBusyAction("");
+        }
       }
     },
-    [api, applySnapshot, refreshSessions, setBusyAction, setRuntimeError],
+    [
+      api,
+      applySnapshot,
+      busyActionRef,
+      pendingSessionNavigationRef,
+      refreshSessions,
+      sessionNavigationGenerationRef,
+      setBusyAction,
+      setRuntimeError,
+    ],
   );
 
   const resetSession = useCallback(
@@ -951,7 +1058,6 @@ export function useSessionRuntime({
 
       const navGeneration = advanceSessionNavigationGeneration();
       beginNavigationDoodle(navGeneration);
-      busyActionRef.current = "reset";
       setBusyAction("reset");
       const run = (async () => {
         try {
@@ -980,7 +1086,6 @@ export function useSessionRuntime({
           return false;
         } finally {
           if (navGeneration === sessionNavigationGenerationRef.current) {
-            busyActionRef.current = "";
             setBusyAction("");
           }
         }
@@ -998,7 +1103,6 @@ export function useSessionRuntime({
       applyComposerSeed,
       applySnapshot,
       beginNavigationDoodle,
-      busyActionRef,
       finishNavigationDoodle,
       pendingSessionNavigationRef,
       refreshSessions,

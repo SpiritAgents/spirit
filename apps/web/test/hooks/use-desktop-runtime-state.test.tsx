@@ -1,0 +1,783 @@
+/** @vitest-environment jsdom */
+
+import "../components/setup";
+
+import { act, cleanup, render } from "@testing-library/react";
+import { StrictMode } from "react";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+
+import { getWebClientViewingSessionId, setWebClientViewingSessionId } from "@/adapters/web";
+import type { HostApi } from "@/host-api";
+import type { DesktopSnapshot, SessionListItem } from "@spiritagent/api/types";
+
+let mockHostApi: HostApi | null = null;
+let mockHostReady = false;
+let mockBuildAskQuestionsError: string | null = null;
+
+vi.mock("@/hooks/useHostApi", () => ({
+  useHostApi: () => ({
+    api: mockHostApi,
+    ready: mockHostReady,
+    error: "",
+    kind: mockHostApi?.kind ?? null,
+  }),
+}));
+
+vi.mock("@/hooks/desktop-runtime/helpers", async () => {
+  const actual = await vi.importActual<typeof import("@/hooks/desktop-runtime/helpers")>(
+    "@/hooks/desktop-runtime/helpers",
+  );
+  return {
+    ...actual,
+    buildAskQuestionsResult: (...args: Parameters<typeof actual.buildAskQuestionsResult>) => {
+      if (mockBuildAskQuestionsError !== null) {
+        return { error: mockBuildAskQuestionsError };
+      }
+      return actual.buildAskQuestionsResult(...args);
+    },
+  };
+});
+
+import { useDesktopRuntime, type DesktopRuntime } from "@/hooks/useDesktopRuntime";
+
+function createDeferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+function makeSnapshot(overrides?: {
+  sessionId?: string;
+  workspaceRoot?: string;
+  displayName?: string;
+  revision?: number;
+  sessionListRevision?: number;
+  activeModel?: { providerId: string; name: string };
+  dreamEnabled?: boolean;
+  lspEnabled?: boolean;
+  pendingQuestions?: DesktopSnapshot["conversation"]["pendingQuestions"];
+}): DesktopSnapshot {
+  const sessionId = overrides?.sessionId ?? "session-1";
+  const activeModel = overrides?.activeModel ?? { providerId: "prov-1", name: "model-a" };
+  return {
+    runtimeReady: true,
+    workspaceRoot: overrides?.workspaceRoot ?? "/workspace",
+    workspaceBinding: "project",
+    availableWorkspaces: [],
+    sessionListRevision: overrides?.sessionListRevision ?? 1,
+    activeSession: {
+      sessionId,
+      displayName: overrides?.displayName ?? "Initial Title",
+      readOnly: false,
+    },
+    config: {
+      activeModel,
+      models: [
+        { ref: { providerId: "prov-1", name: "model-a" }, apiBase: "" },
+        { ref: { providerId: "prov-1", name: "model-b" }, apiBase: "" },
+      ],
+      providers: [],
+      agentMode: "agent",
+      translucency: "off",
+      systemNotifications: true,
+      trayIcon: true,
+      onboardingCompleted: true,
+      uiLocale: "en-US",
+    },
+    remoteControl: {
+      config: { enabled: false, host: "127.0.0.1", port: 7788 },
+    },
+    dreams: {
+      settings: { enabled: overrides?.dreamEnabled ?? false, debugMode: false },
+      collector: { state: "idle", processedCount: 0 },
+    },
+    lsp: { userEnabled: overrides?.lspEnabled ?? true },
+    codeCompletion: { userEnabled: true },
+    attribution: { commitEnabled: true, prEnabled: true },
+    webToolExposure: { webFetchEnabled: true },
+    git: { isRepository: false },
+    conversation: {
+      revision: overrides?.revision ?? 1,
+      isBusy: false,
+      messages: [],
+      pendingQuestions: overrides?.pendingQuestions,
+    },
+  } as unknown as DesktopSnapshot;
+}
+
+function createMockHostApi(
+  kind: "electron" | "web" = "electron",
+  initialSnapshot: DesktopSnapshot = makeSnapshot(),
+) {
+  let dreamListener:
+    | ((update: { kind: "snapshot"; snapshot: DesktopSnapshot }) => void)
+    | undefined;
+  const api = {
+    kind,
+    bootstrap: vi.fn(async () => initialSnapshot),
+    listSessions: vi.fn(async () => [] as SessionListItem[]),
+    providerListCatalog: vi.fn(async () => ({ providers: [] })),
+    providerListInstances: vi.fn(async () => ({ instances: [] })),
+    listAutomations: vi.fn(async () => []),
+    listTasks: vi.fn(async () => []),
+    listTaskMenuItems: vi.fn(async () => []),
+    consumeFolderOpenTaskTriggers: vi.fn(async () => []),
+    subscribeTasksUpdates: vi.fn(() => () => {}),
+    updateConfig: vi.fn(async () => initialSnapshot),
+    openSession: vi.fn(async () => initialSnapshot),
+    deleteSession: vi.fn(async () => initialSnapshot),
+    renameSession: vi.fn(async () => initialSnapshot),
+    setSessionPinned: vi.fn(async () => initialSnapshot),
+    forkSession: vi.fn(async () => initialSnapshot),
+    rewindAndSubmitMessage: vi.fn(async () => initialSnapshot),
+    setVisiblePaneSessions: vi.fn(async () => initialSnapshot),
+    forgetWorkspace: vi.fn(async () => initialSnapshot),
+    poll: vi.fn(async () => initialSnapshot),
+    subscribeDreamUpdates: vi.fn(
+      (onUpdate: (update: { kind: "snapshot"; snapshot: DesktopSnapshot }) => void) => {
+        dreamListener = onUpdate;
+        return () => {
+          dreamListener = undefined;
+        };
+      },
+    ),
+    subscribeAutomationsUpdates: vi.fn(() => () => {}),
+    subscribeEventStreamHealth: vi.fn((cb: (healthy: boolean) => void) => {
+      cb(true);
+      return () => {};
+    }),
+  } as unknown as HostApi & {
+    bootstrap: ReturnType<typeof vi.fn>;
+    listSessions: ReturnType<typeof vi.fn>;
+    updateConfig: ReturnType<typeof vi.fn>;
+    openSession: ReturnType<typeof vi.fn>;
+    deleteSession: ReturnType<typeof vi.fn>;
+    renameSession: ReturnType<typeof vi.fn>;
+    setSessionPinned: ReturnType<typeof vi.fn>;
+    forkSession: ReturnType<typeof vi.fn>;
+    rewindAndSubmitMessage: ReturnType<typeof vi.fn>;
+    setVisiblePaneSessions: ReturnType<typeof vi.fn>;
+    forgetWorkspace: ReturnType<typeof vi.fn>;
+  };
+
+  return {
+    api,
+    emitDreamSnapshot: (snapshot: DesktopSnapshot) => {
+      dreamListener?.({ kind: "snapshot", snapshot });
+    },
+  };
+}
+
+function mountRuntime() {
+  let latest!: DesktopRuntime;
+  function Harness() {
+    latest = useDesktopRuntime();
+    return null;
+  }
+  const rendered = render(<Harness />);
+  return {
+    get runtime() {
+      return latest;
+    },
+    unmount: rendered.unmount,
+  };
+}
+
+async function flushMicrotasks(rounds = 4) {
+  for (let i = 0; i < rounds; i += 1) {
+    await act(async () => {
+      await Promise.resolve();
+    });
+  }
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  sessionStorage.clear();
+  setWebClientViewingSessionId("");
+  mockHostApi = null;
+  mockHostReady = false;
+  mockBuildAskQuestionsError = null;
+});
+
+afterEach(() => {
+  cleanup();
+});
+
+describe("useDesktopRuntime and useSessionRuntime state integrity", () => {
+  test("preserves pending question validation error until question identity changes", async () => {
+    const initial = makeSnapshot({
+      revision: 1,
+      pendingQuestions: {
+        requestId: "req-1",
+        toolCallId: "tc-1",
+        toolName: "ask_questions",
+        request: {
+          questions: [
+            {
+              id: "q1",
+              title: "Pick one",
+              allowMultiple: false,
+              options: [{ id: "a", label: "A" }],
+            },
+          ],
+        },
+      },
+    });
+    const { api, emitDreamSnapshot } = createMockHostApi("electron", initial);
+    mockHostApi = api;
+    mockHostReady = true;
+
+    const harness = mountRuntime();
+    await flushMicrotasks();
+
+    mockBuildAskQuestionsError = "Please select an option";
+    await act(async () => {
+      await harness.runtime.submitQuestions();
+    });
+    expect(harness.runtime.questionError).toBe("Please select an option");
+
+    // Re-render with the same pending question identity must keep the validation error visible.
+    act(() => {
+      emitDreamSnapshot(
+        makeSnapshot({
+          revision: 2,
+          pendingQuestions: initial.conversation.pendingQuestions,
+        }),
+      );
+    });
+    expect(harness.runtime.questionError).toBe("Please select an option");
+
+    // Switching to a different pending question identity clears the previous validation error.
+    act(() => {
+      emitDreamSnapshot(
+        makeSnapshot({
+          revision: 3,
+          pendingQuestions: {
+            requestId: "req-2",
+            toolCallId: "tc-2",
+            toolName: "ask_questions",
+            request: {
+              questions: [
+                {
+                  id: "q2",
+                  title: "Another",
+                  allowMultiple: false,
+                  options: [{ id: "b", label: "B" }],
+                },
+              ],
+            },
+          },
+        }),
+      );
+    });
+    expect(harness.runtime.questionError).toBe("");
+  });
+
+  test("ignores stale out-of-order refreshSessions responses and rejections", async () => {
+    const { api } = createMockHostApi("electron", makeSnapshot());
+    const first = createDeferred<SessionListItem[]>();
+    const second = createDeferred<SessionListItem[]>();
+    api.listSessions.mockResolvedValueOnce([]);
+    mockHostApi = api;
+    mockHostReady = true;
+
+    const harness = mountRuntime();
+    await flushMicrotasks();
+
+    api.listSessions.mockReturnValueOnce(first.promise);
+    api.listSessions.mockReturnValueOnce(second.promise);
+
+    let p1!: Promise<void>;
+    let p2!: Promise<void>;
+    act(() => {
+      p1 = harness.runtime.refreshSessions();
+      p2 = harness.runtime.refreshSessions();
+    });
+
+    const newerSessions = [
+      { sessionId: "session-new", displayName: "Newer", isBusy: false, isActive: true },
+    ] as SessionListItem[];
+    await act(async () => {
+      second.resolve(newerSessions);
+      await p2;
+    });
+    expect(harness.runtime.sessions.map((s) => s.sessionId)).toEqual(["session-new"]);
+
+    const staleSessions = [
+      { sessionId: "session-old", displayName: "Stale", isBusy: false, isActive: false },
+    ] as SessionListItem[];
+    await act(async () => {
+      first.resolve(staleSessions);
+      await p1;
+    });
+    expect(harness.runtime.sessions.map((s) => s.sessionId)).toEqual(["session-new"]);
+
+    // A stale rejection arriving after a newer refresh must not wipe the newer session list.
+    const slowFail = createDeferred<SessionListItem[]>();
+    const fastOk = createDeferred<SessionListItem[]>();
+    api.listSessions.mockReturnValueOnce(slowFail.promise);
+    api.listSessions.mockReturnValueOnce(fastOk.promise);
+
+    let pFail!: Promise<void>;
+    let pOk!: Promise<void>;
+    act(() => {
+      pFail = harness.runtime.refreshSessions();
+      pOk = harness.runtime.refreshSessions();
+    });
+
+    const latestSessions = [
+      { sessionId: "session-latest", displayName: "Latest", isBusy: false, isActive: true },
+    ] as SessionListItem[];
+    await act(async () => {
+      fastOk.resolve(latestSessions);
+      await pOk;
+    });
+    expect(harness.runtime.sessions.map((s) => s.sessionId)).toEqual(["session-latest"]);
+
+    await act(async () => {
+      slowFail.reject(new Error("stale timeout"));
+      await pFail;
+    });
+    expect(harness.runtime.sessions.map((s) => s.sessionId)).toEqual(["session-latest"]);
+  });
+
+  test("serializes overlapping saveSettingsPatch calls, preserves in-flight fields including uiLocale, and rolls back to host-confirmed values", async () => {
+    const initial = makeSnapshot({ dreamEnabled: false, lspEnabled: true, revision: 1 });
+    const { api, emitDreamSnapshot } = createMockHostApi("electron", initial);
+    const firstSave = createDeferred<DesktopSnapshot>();
+    const secondSave = createDeferred<DesktopSnapshot>();
+    mockHostApi = api;
+    mockHostReady = true;
+
+    const harness = mountRuntime();
+    await flushMicrotasks();
+
+    api.updateConfig.mockReturnValueOnce(firstSave.promise);
+    api.updateConfig.mockReturnValueOnce(secondSave.promise);
+
+    let save1!: Promise<boolean>;
+    let save2!: Promise<boolean>;
+    act(() => {
+      save1 = harness.runtime.saveSettingsPatch({ dreamEnabled: true, uiLocale: "ja-JP" });
+      save2 = harness.runtime.saveSettingsPatch({ lspEnabled: false });
+    });
+    await flushMicrotasks();
+
+    // Only the first save is on the wire while in flight; S2 waits so S1 can never clobber S2 on the host.
+    expect(api.updateConfig).toHaveBeenCalledTimes(1);
+    expect(api.updateConfig.mock.calls[0]![0]).toMatchObject({
+      dreams: { enabled: true },
+      agents: { lsp: { enabled: true } },
+      uiLocale: "ja-JP",
+    });
+
+    // Mid-flight dream snapshot carrying old settings (including old uiLocale) must not overwrite optimistic in-flight fields.
+    act(() => {
+      emitDreamSnapshot(makeSnapshot({ dreamEnabled: false, lspEnabled: true, revision: 2 }));
+    });
+    expect(harness.runtime.settings.dreamEnabled).toBe(true);
+    expect(harness.runtime.settings.lspEnabled).toBe(false);
+    expect(harness.runtime.settings.uiLocale).toBe("ja-JP");
+
+    await act(async () => {
+      firstSave.resolve(makeSnapshot({ dreamEnabled: true, lspEnabled: true, revision: 3 }));
+      expect(await save1).toBe(true);
+    });
+    await flushMicrotasks();
+
+    // S2 now runs after S1 settled and includes S1's confirmed dreamEnabled=true along with S2's lspEnabled=false.
+    expect(api.updateConfig).toHaveBeenCalledTimes(2);
+    expect(api.updateConfig.mock.calls[1]![0]).toMatchObject({
+      dreams: { enabled: true },
+      agents: { lsp: { enabled: false } },
+    });
+
+    await act(async () => {
+      secondSave.resolve(makeSnapshot({ dreamEnabled: true, lspEnabled: false, revision: 4 }));
+      expect(await save2).toBe(true);
+    });
+    expect(harness.runtime.settings.dreamEnabled).toBe(true);
+    expect(harness.runtime.settings.lspEnabled).toBe(false);
+
+    // Two disjoint concurrent failing saves must roll back BOTH fields cleanly.
+    const disjointFail1 = createDeferred<DesktopSnapshot>();
+    const disjointFail2 = createDeferred<DesktopSnapshot>();
+    api.updateConfig.mockReturnValueOnce(disjointFail1.promise);
+    api.updateConfig.mockReturnValueOnce(disjointFail2.promise);
+
+    let d1!: Promise<boolean>;
+    let d2!: Promise<boolean>;
+    act(() => {
+      d1 = harness.runtime.saveSettingsPatch({ dreamEnabled: false });
+      d2 = harness.runtime.saveSettingsPatch({ lspEnabled: true });
+    });
+    await act(async () => {
+      disjointFail1.reject(new Error("Invalid dream setting"));
+      expect(await d1).toBe(false);
+      await Promise.resolve();
+      disjointFail2.reject(new Error("Invalid lsp setting"));
+      expect(await d2).toBe(false);
+    });
+    expect(harness.runtime.settings.dreamEnabled).toBe(true);
+    expect(harness.runtime.settings.lspEnabled).toBe(false);
+
+    // Rapid same-field double-toggle failures must roll back to the host-confirmed value (true), not S1's unconfirmed false.
+    const toggleFail1 = createDeferred<DesktopSnapshot>();
+    const toggleFail2 = createDeferred<DesktopSnapshot>();
+    api.updateConfig.mockReturnValueOnce(toggleFail1.promise);
+    api.updateConfig.mockReturnValueOnce(toggleFail2.promise);
+
+    let t1!: Promise<boolean>;
+    let t2!: Promise<boolean>;
+    act(() => {
+      t1 = harness.runtime.saveSettingsPatch({ dreamEnabled: false });
+      t2 = harness.runtime.saveSettingsPatch({ dreamEnabled: true });
+    });
+    await act(async () => {
+      toggleFail1.reject(new Error("fail 1"));
+      expect(await t1).toBe(false);
+      await Promise.resolve();
+      toggleFail2.reject(new Error("fail 2"));
+      expect(await t2).toBe(false);
+    });
+    expect(harness.runtime.settings.dreamEnabled).toBe(true);
+
+    // Failed setActiveModel rolls back activeModel to the host-confirmed model.
+    api.updateConfig.mockRejectedValueOnce(new Error("Model unavailable"));
+    await act(async () => {
+      harness.runtime.setActiveModel({ providerId: "prov-1", name: "model-b" });
+    });
+    await flushMicrotasks();
+    expect(harness.runtime.settings.activeModel.name).toBe("model-a");
+    expect(harness.runtime.runtimeError).toBe("Model unavailable");
+  });
+
+  test("applies renameSession and setSessionPinned snapshots while busyAction is session-mutation", async () => {
+    const { api } = createMockHostApi(
+      "electron",
+      makeSnapshot({ displayName: "Old", revision: 1 }),
+    );
+    mockHostApi = api;
+    mockHostReady = true;
+
+    const harness = mountRuntime();
+    await flushMicrotasks();
+
+    api.renameSession.mockResolvedValueOnce(
+      makeSnapshot({ displayName: "Renamed Thread", revision: 2 }),
+    );
+    await act(async () => {
+      await harness.runtime.renameSession("session-1", "Renamed Thread");
+    });
+    expect(harness.runtime.snapshot?.activeSession?.displayName).toBe("Renamed Thread");
+
+    api.setSessionPinned.mockResolvedValueOnce(
+      makeSnapshot({ displayName: "Pinned Thread", revision: 3 }),
+    );
+    await act(async () => {
+      await harness.runtime.setSessionPinned("session-1", true);
+    });
+    expect(harness.runtime.snapshot?.activeSession?.displayName).toBe("Pinned Thread");
+    expect(harness.runtime.snapshot?.conversation.revision).toBe(3);
+  });
+
+  test("drops stale setVisiblePaneSessions response when navigation advances during await", async () => {
+    const { api } = createMockHostApi("electron", makeSnapshot({ sessionId: "session-1" }));
+    const paneDeferred = createDeferred<DesktopSnapshot>();
+    mockHostApi = api;
+    mockHostReady = true;
+
+    const harness = mountRuntime();
+    await flushMicrotasks();
+
+    api.setVisiblePaneSessions.mockReturnValueOnce(paneDeferred.promise);
+    api.openSession.mockResolvedValueOnce(makeSnapshot({ sessionId: "session-2", revision: 2 }));
+
+    let paneSyncPromise!: Promise<void>;
+    act(() => {
+      paneSyncPromise = harness.runtime.setVisiblePaneSessions(["session-1"]);
+    });
+
+    await act(async () => {
+      await harness.runtime.openSession("session-2");
+    });
+    expect(harness.runtime.snapshot?.activeSession?.sessionId).toBe("session-2");
+
+    await act(async () => {
+      paneDeferred.resolve(makeSnapshot({ sessionId: "session-1", revision: 99 }));
+      await paneSyncPromise;
+    });
+    expect(harness.runtime.snapshot?.activeSession?.sessionId).toBe("session-2");
+  });
+
+  test("syncs remote Web Host viewingSessionId on forkSession and deleteSession", async () => {
+    const { api } = createMockHostApi("web", makeSnapshot({ sessionId: "session-parent" }));
+    mockHostApi = api;
+    mockHostReady = true;
+
+    const harness = mountRuntime();
+    await flushMicrotasks();
+    expect(harness.runtime.viewingSessionId).toBe("session-parent");
+    expect(getWebClientViewingSessionId()).toBe("session-parent");
+
+    api.forkSession.mockResolvedValueOnce(
+      makeSnapshot({ sessionId: "session-forked", revision: 2 }),
+    );
+    await act(async () => {
+      expect(await harness.runtime.forkSession({ messageId: 1 })).toBe(true);
+    });
+    expect(harness.runtime.viewingSessionId).toBe("session-forked");
+    expect(getWebClientViewingSessionId()).toBe("session-forked");
+    expect(harness.runtime.snapshot?.activeSession?.sessionId).toBe("session-forked");
+
+    api.deleteSession.mockResolvedValueOnce(
+      makeSnapshot({ sessionId: "session-fallback", revision: 3 }),
+    );
+    await act(async () => {
+      await harness.runtime.deleteSession("session-forked");
+    });
+    expect(harness.runtime.viewingSessionId).toBe("session-fallback");
+    expect(getWebClientViewingSessionId()).toBe("session-fallback");
+    expect(harness.runtime.snapshot?.activeSession?.sessionId).toBe("session-fallback");
+  });
+
+  test("guards setActiveModel against out-of-order responses and drops stale rewindAndSubmitMessage after navigation", async () => {
+    const initial = makeSnapshot({
+      sessionId: "session-1",
+      activeModel: { providerId: "prov-1", name: "model-a" },
+      revision: 1,
+    });
+    const { api } = createMockHostApi("electron", initial);
+    const firstModelSave = createDeferred<DesktopSnapshot>();
+    const secondModelSave = createDeferred<DesktopSnapshot>();
+    mockHostApi = api;
+    mockHostReady = true;
+
+    const harness = mountRuntime();
+    await flushMicrotasks();
+
+    api.updateConfig.mockReturnValueOnce(firstModelSave.promise);
+    api.updateConfig.mockReturnValueOnce(secondModelSave.promise);
+
+    act(() => {
+      harness.runtime.setActiveModel({ providerId: "prov-1", name: "model-b" });
+      harness.runtime.setActiveModel({ providerId: "prov-1", name: "model-a" });
+    });
+    await flushMicrotasks();
+
+    // First model switch runs first; second stays queued behind it.
+    expect(api.updateConfig).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      firstModelSave.resolve(
+        makeSnapshot({
+          sessionId: "session-1",
+          activeModel: { providerId: "prov-1", name: "model-b" },
+          revision: 2,
+        }),
+      );
+    });
+    await flushMicrotasks();
+    // Intermediate snapshot must not overwrite newer optimistic model-a.
+    expect(harness.runtime.settings.activeModel.name).toBe("model-a");
+    expect(api.updateConfig).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      secondModelSave.resolve(
+        makeSnapshot({
+          sessionId: "session-1",
+          activeModel: { providerId: "prov-1", name: "model-a" },
+          revision: 3,
+        }),
+      );
+    });
+    await flushMicrotasks();
+    expect(harness.runtime.settings.activeModel.name).toBe("model-a");
+
+    // Stale rewindAndSubmitMessage must not overwrite a session opened while rewind was in flight.
+    const rewindDeferred = createDeferred<DesktopSnapshot>();
+    api.rewindAndSubmitMessage.mockReturnValueOnce(rewindDeferred.promise);
+    api.openSession.mockResolvedValueOnce(makeSnapshot({ sessionId: "session-2", revision: 4 }));
+
+    let rewindPromise!: Promise<boolean>;
+    act(() => {
+      rewindPromise = harness.runtime.rewindAndSubmitMessage({
+        messageId: 1,
+        text: "edited",
+      });
+    });
+
+    await act(async () => {
+      await harness.runtime.openSession("session-2");
+    });
+    expect(harness.runtime.snapshot?.activeSession?.sessionId).toBe("session-2");
+
+    await act(async () => {
+      rewindDeferred.resolve(makeSnapshot({ sessionId: "session-1", revision: 50 }));
+      expect(await rewindPromise).toBe(false);
+    });
+    expect(harness.runtime.snapshot?.activeSession?.sessionId).toBe("session-2");
+  });
+
+  test("applies removeWorkspace snapshot while busyAction is session-mutation", async () => {
+    const initial = makeSnapshot({ sessionId: "session-1", displayName: "Before", revision: 1 });
+    const { api } = createMockHostApi("electron", initial);
+    mockHostApi = api;
+    mockHostReady = true;
+
+    const harness = mountRuntime();
+    await flushMicrotasks();
+
+    api.forgetWorkspace.mockResolvedValueOnce(
+      makeSnapshot({ sessionId: "session-next", displayName: "After Remove", revision: 2 }),
+    );
+    await act(async () => {
+      await harness.runtime.removeWorkspace("/workspace");
+    });
+    expect(harness.runtime.snapshot?.activeSession?.sessionId).toBe("session-next");
+    expect(harness.runtime.snapshot?.activeSession?.displayName).toBe("After Remove");
+  });
+
+  test("aborts rewindAndSubmitMessage immediately while navigation is pending and queues pin behind navigation", async () => {
+    const { api } = createMockHostApi(
+      "electron",
+      makeSnapshot({ sessionId: "session-1", revision: 1 }),
+    );
+    const openDeferred = createDeferred<DesktopSnapshot>();
+    mockHostApi = api;
+    mockHostReady = true;
+
+    const harness = mountRuntime();
+    await flushMicrotasks();
+
+    api.openSession.mockReturnValueOnce(openDeferred.promise);
+    api.setSessionPinned.mockResolvedValueOnce(
+      makeSnapshot({ sessionId: "session-2", displayName: "Pinned Session 2", revision: 3 }),
+    );
+
+    let openPromise!: Promise<boolean>;
+    let pinPromise!: Promise<void>;
+    act(() => {
+      openPromise = harness.runtime.openSession("session-2");
+    });
+
+    // Rewind triggered mid-navigation must abort immediately without touching the target session.
+    let rewindResult = true;
+    await act(async () => {
+      rewindResult = await harness.runtime.rewindAndSubmitMessage({
+        messageId: 1,
+        text: "should abort",
+      });
+    });
+    expect(rewindResult).toBe(false);
+    expect(api.rewindAndSubmitMessage).not.toHaveBeenCalled();
+
+    // Pin triggered mid-navigation waits for openSession to settle instead of clobbering busyAction.
+    act(() => {
+      pinPromise = harness.runtime.setSessionPinned("session-2", true);
+    });
+    expect(api.setSessionPinned).not.toHaveBeenCalled();
+    expect(harness.runtime.busyAction).toBe("session");
+
+    await act(async () => {
+      openDeferred.resolve(makeSnapshot({ sessionId: "session-2", revision: 2 }));
+      await openPromise;
+      await pinPromise;
+    });
+    expect(api.setSessionPinned).toHaveBeenCalledTimes(1);
+    expect(harness.runtime.snapshot?.activeSession?.sessionId).toBe("session-2");
+    expect(harness.runtime.snapshot?.activeSession?.displayName).toBe("Pinned Session 2");
+    expect(harness.runtime.snapshot?.conversation.revision).toBe(3);
+  });
+
+  test("preserves Remote Web Host viewingSessionId when deleting a background session or unrelated workspace", async () => {
+    const initial = makeSnapshot({
+      sessionId: "session-viewed",
+      workspaceRoot: "/workspace-a",
+      revision: 1,
+    });
+    const { api } = createMockHostApi("web", initial);
+    mockHostApi = api;
+    mockHostReady = true;
+
+    const harness = mountRuntime();
+    await flushMicrotasks();
+    expect(harness.runtime.viewingSessionId).toBe("session-viewed");
+
+    // Host returns desktop foreground session-host when deleting unrelated session-other.
+    api.deleteSession.mockResolvedValueOnce(
+      makeSnapshot({ sessionId: "session-host", workspaceRoot: "/workspace-b", revision: 2 }),
+    );
+    await act(async () => {
+      await harness.runtime.deleteSession("session-other");
+    });
+    expect(harness.runtime.viewingSessionId).toBe("session-viewed");
+    expect(getWebClientViewingSessionId()).toBe("session-viewed");
+
+    // Removing unrelated /workspace-b must not hijack the viewer on /workspace-a.
+    api.forgetWorkspace.mockResolvedValueOnce(
+      makeSnapshot({ sessionId: "session-host", workspaceRoot: "/workspace-c", revision: 3 }),
+    );
+    await act(async () => {
+      await harness.runtime.removeWorkspace("/workspace-b");
+    });
+    expect(harness.runtime.viewingSessionId).toBe("session-viewed");
+    expect(getWebClientViewingSessionId()).toBe("session-viewed");
+  });
+
+  test("suppresses un-tagged live pushes mid-fork and refreshes sessions on revision changes under StrictMode", async () => {
+    const initial = makeSnapshot({ sessionId: "session-1", revision: 1, sessionListRevision: 1 });
+    const { api, emitDreamSnapshot } = createMockHostApi("electron", initial);
+    mockHostApi = api;
+    mockHostReady = true;
+
+    let latest!: DesktopRuntime;
+    function StrictHarness() {
+      latest = useDesktopRuntime();
+      return null;
+    }
+    render(
+      <StrictMode>
+        <StrictHarness />
+      </StrictMode>,
+    );
+    await flushMicrotasks();
+
+    const listCallsBefore = api.listSessions.mock.calls.length;
+    act(() => {
+      emitDreamSnapshot(
+        makeSnapshot({ sessionId: "session-1", revision: 2, sessionListRevision: 2 }),
+      );
+    });
+    await flushMicrotasks();
+    expect(api.listSessions.mock.calls.length).toBeGreaterThan(listCallsBefore);
+
+    // While forkSession is in flight, un-tagged dream pushes must be suppressed.
+    const forkDeferred = createDeferred<DesktopSnapshot>();
+    api.forkSession.mockReturnValueOnce(forkDeferred.promise);
+
+    let forkPromise!: Promise<boolean>;
+    act(() => {
+      forkPromise = latest.forkSession({ messageId: 1 });
+    });
+    act(() => {
+      emitDreamSnapshot(
+        makeSnapshot({ sessionId: "session-1", displayName: "Stale Live Push", revision: 50 }),
+      );
+    });
+    expect(latest.snapshot?.activeSession?.displayName).not.toBe("Stale Live Push");
+
+    await act(async () => {
+      forkDeferred.resolve(
+        makeSnapshot({ sessionId: "session-forked", displayName: "Forked Thread", revision: 3 }),
+      );
+      expect(await forkPromise).toBe(true);
+    });
+    expect(latest.snapshot?.activeSession?.sessionId).toBe("session-forked");
+    expect(latest.snapshot?.activeSession?.displayName).toBe("Forked Thread");
+  });
+});

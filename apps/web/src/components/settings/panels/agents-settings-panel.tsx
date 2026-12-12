@@ -59,7 +59,7 @@ export function AgentsSettingsPanel({
 }: {
   settings: SettingsFormState;
   snapshot: DesktopSnapshot | null;
-  onSavePatch: (patch: Partial<SettingsFormState>) => Promise<void>;
+  onSavePatch: (patch: Partial<SettingsFormState>) => Promise<boolean | void>;
 }) {
   const { t } = useTranslation();
   const lsp = snapshot?.lsp;
