@@ -20,6 +20,8 @@ export function ensureMonacoWorkers(): void {
     return;
   }
   monacoWorkersConfigured = true;
+  // monaco-editor declares `Window.MonacoEnvironment` and block-scoped `let MonacoEnvironment`,
+  // which TypeScript does not expose as a writable property on `typeof globalThis`.
   (
     globalThis as unknown as {
       MonacoEnvironment: { getWorker: (_workerId: string, _label: string) => Worker };

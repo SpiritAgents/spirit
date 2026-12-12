@@ -261,7 +261,7 @@ export class SpiritAcpAgent implements acp.Agent {
         sessionUpdate: "current_mode_update",
         currentModeId: mode,
       },
-    } as unknown as schema.SessionNotification);
+    });
 
     const updated = this.sessionManager.getSession(params.sessionId);
     if (updated) {
@@ -272,7 +272,7 @@ export class SpiritAcpAgent implements acp.Agent {
             sessionUpdate: "available_commands_update",
             availableCommands: buildAvailableCommands(updated.enabledSkillCatalog),
           },
-        } as unknown as schema.SessionNotification)
+        })
         .catch((err) => {
           console.error("Failed to update available commands after mode switch:", err);
         });
@@ -405,7 +405,7 @@ export class SpiritAcpAgent implements acp.Agent {
             sessionUpdate: "available_commands_update",
             availableCommands: commands,
           },
-        } as unknown as schema.SessionNotification)
+        })
         .catch((err) => {
           console.error("Failed to send available commands:", err);
         });

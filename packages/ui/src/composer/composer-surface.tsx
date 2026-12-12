@@ -486,6 +486,7 @@ export function ComposerSurface({
       onAgentModeChange={onAgentModeChange}
       agentModeChipDismissed={agentModeChipDismissed}
       onAgentModeChipDismissChange={onAgentModeChipDismissChange}
+      // Lexical's contenteditable surface emits HTMLDivElement events while the shared composer props accept HTMLTextAreaElement events.
       onPaste={(e) => onPaste?.(e as unknown as ReactClipboardEvent<HTMLTextAreaElement>)}
       onKeyDown={(e) => {
         onKeyDown?.(e as unknown as ReactKeyboardEvent<HTMLTextAreaElement>);

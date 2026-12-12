@@ -284,6 +284,7 @@ export {
   normalizeCapabilityToggles,
   normalizeMcpServerConfig,
   parseMcpConfigFile,
+  parseMcpServerConfig,
   serializeManagedServerForRust,
   serializeManagedServersForRust,
   SPIRIT_PROVIDER_KEY,

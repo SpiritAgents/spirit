@@ -23,6 +23,7 @@ import {
   resolvePrimaryRepoRoot,
 } from "@spiritagent/workspace";
 
+import { parseSaveHookEntryRequest } from "../daemon/rpc-validators.js";
 import {
   optionalArray,
   optionalEnum,
@@ -99,9 +100,7 @@ export const workspaceHandlers: HostRpcHandlerMap = {
     const workspaceRoot = requireWorkspaceRoot(params);
     const workspaceBinding =
       optionalEnum(params, "workspaceBinding", WORKSPACE_BINDINGS) ?? "project";
-    const request = requireRecord(params, "request", "missing request") as unknown as Parameters<
-      typeof saveHookEntry
-    >[1];
+    const request = parseSaveHookEntryRequest(requireRecord(params, "request", "missing request"));
     await saveHookEntry(
       { workspaceRoot, spiritDataDir: ctx.spiritDataDir, workspaceBinding },
       request,

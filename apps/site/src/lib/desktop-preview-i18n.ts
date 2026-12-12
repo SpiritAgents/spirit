@@ -68,7 +68,7 @@ const defaultMessages = {
     },
     models: { heading: "Models", connectProvider: "Connect Provider" },
   },
-} as never;
+};
 
 const i18n = {
   t: (key: string, params?: TranslationParams) =>

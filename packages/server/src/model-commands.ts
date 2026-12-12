@@ -25,6 +25,8 @@ import {
   validateSpiritConfig,
 } from "@spiritagent/config";
 
+import { parseUpdateConfigRequest } from "./daemon/rpc-validators.js";
+
 function modelContext(): HostModelCommandContext {
   return {
     runSerialized: (work) => work(),
@@ -132,10 +134,9 @@ async function executeHostModelCommandInScope(
     throw new Error("missing workspaceRoot");
   }
   const context = await createInitializedModelContext(workspaceRoot, spiritDataDir);
-  const request = params["request"] as never;
   switch (method) {
     case "host.updateConfig":
-      await updateConfigCommand(context, request);
+      await updateConfigCommand(context, parseUpdateConfigRequest(params["request"]));
       break;
     default:
       throw new Error(`unknown model command: ${method}`);

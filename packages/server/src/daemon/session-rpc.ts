@@ -57,6 +57,16 @@ import type { ServerSessionKind } from "../runtime-factory.js";
 import type { SessionManager, TurnRewindTarget } from "../session-manager.js";
 import type { WebSocketConnection } from "../ws/websocket-server.js";
 import type { DaemonConnectionRegistry } from "./connection-registry.js";
+import {
+  parseActiveSkill,
+  parseActiveSkills,
+  parseApprovalDecision,
+  parseArchiveAssistantAux,
+  parseArchiveMessages,
+  parseAskQuestionsResult,
+  parseChatArchive,
+  parsePendingWorkspaceFiles,
+} from "./rpc-validators.js";
 
 export const SESSION_METHODS = new Set([
   SESSION_CREATE,
@@ -290,7 +300,12 @@ export function createSessionRpcHandler(deps: SessionRpcDeps) {
           typeof modelRef === "object" &&
           typeof (modelRef as Record<string, unknown>)["providerId"] === "string" &&
           typeof (modelRef as Record<string, unknown>)["name"] === "string"
-            ? { modelRef: modelRef as never }
+            ? {
+                modelRef: {
+                  providerId: (modelRef as Record<string, unknown>)["providerId"] as string,
+                  name: (modelRef as Record<string, unknown>)["name"] as string,
+                },
+              }
             : {}),
           ...(effort !== undefined ? { effort } : {}),
           ...(agentMode === "plan" || agentMode === "ask" || agentMode === "debug"
@@ -359,11 +374,15 @@ export function createSessionRpcHandler(deps: SessionRpcDeps) {
                 ),
               }
             : {}),
-          ...(Array.isArray(params["explicitWorkspaceFiles"])
-            ? { explicitWorkspaceFiles: params["explicitWorkspaceFiles"] as never }
+          ...(params["explicitWorkspaceFiles"] !== undefined
+            ? {
+                explicitWorkspaceFiles: parsePendingWorkspaceFiles(
+                  params["explicitWorkspaceFiles"],
+                ),
+              }
             : {}),
-          ...(Array.isArray(params["activeSkills"])
-            ? { activeSkills: params["activeSkills"] as never }
+          ...(params["activeSkills"] !== undefined
+            ? { activeSkills: parseActiveSkills(params["activeSkills"]) }
             : {}),
           ...readTurnRewindTarget(params["rewind"]),
         });
@@ -409,7 +428,7 @@ export function createSessionRpcHandler(deps: SessionRpcDeps) {
         if (typeof requestId !== "string" || !requestId) throw new Error("missing requestId");
         await sessionManager.replyPendingApproval(
           sessionId,
-          params["decision"] as never,
+          parseApprovalDecision(params["decision"]),
           requestId,
         );
         return { ok: true };
@@ -419,7 +438,11 @@ export function createSessionRpcHandler(deps: SessionRpcDeps) {
         registry.requireAttachedToSession(clientState, sessionId);
         const requestId = params["requestId"];
         if (typeof requestId !== "string" || !requestId) throw new Error("missing requestId");
-        await sessionManager.replyPendingQuestions(sessionId, params["result"] as never, requestId);
+        await sessionManager.replyPendingQuestions(
+          sessionId,
+          parseAskQuestionsResult(params["result"]),
+          requestId,
+        );
         return { ok: true };
       }
       case SESSION_RESOLVE_EXTENSION_UI: {
@@ -469,13 +492,16 @@ export function createSessionRpcHandler(deps: SessionRpcDeps) {
         return { ok: true };
       }
       case SESSION_REPLACE_FROM_ARCHIVE:
-        await sessionManager.replaceFromArchive(readSessionId(params), params["archive"]);
+        await sessionManager.replaceFromArchive(
+          readSessionId(params),
+          parseChatArchive(params["archive"]),
+        );
         return { ok: true };
       case SESSION_EXPORT_ARCHIVE:
         return sessionManager.exportArchive(
           readSessionId(params),
-          params["messages"],
-          params["assistantAux"],
+          parseArchiveMessages(params["messages"]),
+          parseArchiveAssistantAux(params["assistantAux"]),
         );
       case SESSION_PUSH_DESKTOP_TIMELINE:
         return sessionManager.pushDesktopTimeline(readSessionId(params), {
@@ -490,7 +516,7 @@ export function createSessionRpcHandler(deps: SessionRpcDeps) {
       case SESSION_EXPORT_STATE:
         return sessionManager.exportState(readSessionId(params));
       case SESSION_ACTIVATE_SKILL:
-        sessionManager.activateSkill(readSessionId(params), params["skill"] as never);
+        sessionManager.activateSkill(readSessionId(params), parseActiveSkill(params["skill"]));
         return { ok: true };
       case SESSION_ADD_PENDING_IMAGE:
         sessionManager.addPendingImage(readSessionId(params), String(params["path"] ?? ""));
@@ -573,7 +599,7 @@ export function createSessionRpcHandler(deps: SessionRpcDeps) {
         if (typeof requestId !== "string" || !requestId) throw new Error("missing requestId");
         return sessionManager.continuePendingManualToolApproval(
           readSessionId(params),
-          params["decision"],
+          parseApprovalDecision(params["decision"]),
           requestId,
         );
       }

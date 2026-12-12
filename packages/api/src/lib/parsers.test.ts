@@ -125,6 +125,16 @@ describe("automation schedule and trigger validation", () => {
         minute: 15,
       }),
     ).toBe(false);
+    expect(
+      isValidDesktopAutomationSchedule({
+        kind: "monthly",
+        weekday: 1,
+        hour: 8,
+        minute: 15,
+      }),
+    ).toBe(false);
+    expect(isValidDesktopAutomationSchedule([])).toBe(false);
+    expect(isValidDesktopAutomationSchedule(null)).toBe(false);
   });
 
   it("validates time and extension automation triggers", () => {
@@ -139,11 +149,30 @@ describe("automation schedule and trigger validation", () => {
     ).toBe(false);
     expect(
       isValidDesktopAutomationTrigger({
+        kind: "time",
+        schedule: [],
+      }),
+    ).toBe(false);
+    expect(
+      isValidDesktopAutomationTrigger({
         kind: "extension:demo.trigger",
         config: { channel: "alerts" },
         label: "Alerts",
       }),
     ).toBe(true);
+    expect(
+      isValidDesktopAutomationTrigger({
+        kind: "extension:demo.trigger",
+        config: { channel: "alerts" },
+      }),
+    ).toBe(false);
+    expect(
+      isValidDesktopAutomationTrigger({
+        kind: "extension:",
+        config: { channel: "alerts" },
+        label: "Empty suffix",
+      }),
+    ).toBe(false);
     expect(
       isValidDesktopAutomationTrigger({
         kind: "extension:demo.trigger",

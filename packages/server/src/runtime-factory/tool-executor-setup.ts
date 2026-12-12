@@ -4,14 +4,16 @@ import {
   LAZY_BUILT_IN_SERVER_DESKTOP,
   type ActiveMcpProviderContext,
   type HostToolDescriptionHint,
+  type JsonObject,
+  type JsonValue,
   type McpService,
 } from "@spiritagent/agent-core";
 import type {
   HostToolExecutorProxy,
   LocalHostToolService,
-  LspHostBindings,
 } from "@spiritagent/agent-core/host-bridge";
 import type { ApprovalLevel } from "@spiritagent/api/approval-level";
+import type { HostToolRequest } from "@spiritagent/api/tools";
 import { createAutomationContributedTool } from "@spiritagent/automations";
 import { toBuiltInLazyToolIndexEntry } from "@spiritagent/automations/automation-host-tool";
 import type { HostDreamScope, HostDreamSourceSessionRef } from "@spiritagent/automations/dreams";
@@ -19,6 +21,104 @@ import { appendLspDiagnosticsAfterWriteIfNeeded, LspService } from "@spiritagent
 import type { ResolvedModelProfile } from "@spiritagent/provider";
 import { createSessionTodoStore } from "@spiritagent/sessions/store/todo-store";
 import { createNoopMcpAdapter, NodeHostToolService } from "@spiritagent/tools";
+
+function isPlainJsonObject(value: unknown): value is JsonObject {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Compiler-checked adapter from the strongly typed `NodeHostToolService` to `agent-core`'s
+ * `LocalHostToolService` boundary. Preserves object identity on produced `HostToolRequest`
+ * instances so WeakMap-backed request metadata stays intact while catching signature drift via tsc.
+ */
+function adaptNodeHostToolService(service: NodeHostToolService): LocalHostToolService {
+  const registeredRequests = new WeakMap<object, HostToolRequest>();
+
+  const registerRequest = (request: HostToolRequest): JsonValue => {
+    if (!isPlainJsonObject(request)) {
+      throw new Error("NodeHostToolService produced a non-object tool request.");
+    }
+    registeredRequests.set(request, request);
+    return request;
+  };
+
+  const tryResolveRequest = (request: JsonValue): HostToolRequest | undefined => {
+    if (!isPlainJsonObject(request)) {
+      return undefined;
+    }
+    const known = registeredRequests.get(request);
+    if (known) {
+      return known;
+    }
+    if (request["name"] === "read_file" && typeof request["path"] === "string") {
+      return {
+        name: "read_file",
+        path: request["path"],
+        ...(typeof request["offset"] === "number" ? { offset: request["offset"] } : {}),
+        ...(typeof request["limit"] === "number" ? { limit: request["limit"] } : {}),
+      };
+    }
+    return undefined;
+  };
+
+  const requireRequest = (request: JsonValue): HostToolRequest => {
+    const resolved = tryResolveRequest(request);
+    if (!resolved) {
+      throw new Error("Unexpected tool request passed to NodeHostToolService.");
+    }
+    return resolved;
+  };
+
+  return {
+    toolDefinitionEnvironment: () => service.toolDefinitionEnvironment(),
+    operatingSystemInfo: () => service.operatingSystemInfo(),
+    parseCommand: async (message) => registerRequest(await service.parseCommand(message)),
+    requestFromFunctionCall: async (name, argumentsJson) =>
+      registerRequest(await service.requestFromFunctionCall(name, argumentsJson)),
+    authorize: (request) => service.authorize(requireRequest(request)),
+    describeApproval: (request) => service.describeApproval(requireRequest(request)),
+    rememberApproval: (target, scope) => service.rememberApproval(target, scope),
+    execute: async (request) => {
+      const result = await service.execute(requireRequest(request));
+      if (typeof result === "string") {
+        return result;
+      }
+      return {
+        ...result,
+        content: result.content.map((part) => {
+          switch (part.type) {
+            case "text":
+              return { type: "text" as const, text: part.text };
+            case "image":
+              return { type: "image" as const, path: part.path };
+            case "video":
+              return { type: "video" as const, path: part.path };
+          }
+        }),
+      };
+    },
+    saveGeneratedImage: (request) => service.saveGeneratedImage(request),
+    saveGeneratedVideo: (request) => service.saveGeneratedVideo(request),
+    attachRequestMetadata: (request, metadata) => {
+      const hostRequest = tryResolveRequest(request);
+      if (!hostRequest) {
+        return request;
+      }
+      return registerRequest(service.attachRequestMetadata(hostRequest, metadata));
+    },
+    shouldExecuteInBackground: (request) => {
+      const hostRequest = tryResolveRequest(request);
+      return hostRequest ? service.shouldExecuteInBackground(hostRequest) : false;
+    },
+    backgroundStatusText: (request) => {
+      const hostRequest = tryResolveRequest(request);
+      return hostRequest ? service.backgroundStatusText(hostRequest) : undefined;
+    },
+    abortRunningShell: () => service.abortRunningShell(),
+    setTodoScope: (scope) => service.setTodoScope(scope),
+    resolveReadFilePath: (filePath) => service.resolveReadFilePath(filePath),
+  };
+}
 
 export interface SetupRuntimeToolExecutorInput {
   workspaceRoot: string;
@@ -113,7 +213,7 @@ export async function setupRuntimeToolExecutor(
     },
   );
 
-  toolExecutor.setLocalHostService(service as unknown as LocalHostToolService);
+  toolExecutor.setLocalHostService(adaptNodeHostToolService(service));
   toolExecutor.setModelProfile(modelProfile);
   toolExecutor.setActiveProvider(activeMcpProvider);
   toolExecutor.setWebFetchEnabled(webFetchEnabled);
@@ -134,12 +234,10 @@ export async function setupRuntimeToolExecutor(
         LAZY_BUILT_IN_SERVER_DESKTOP,
       ),
     ]);
-    // The bridge passes these via a loosely-typed dynamic import; with static
-    // imports the nominal types diverge slightly (structurally compatible).
     toolExecutor.setLspHostBindings({
       LspService,
       appendLspDiagnosticsAfterWriteIfNeeded,
-    } as unknown as LspHostBindings);
+    });
     await toolExecutor.setLspWorkspaceRoot(workspaceRoot);
   }
 

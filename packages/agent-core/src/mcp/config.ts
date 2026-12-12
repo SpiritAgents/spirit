@@ -258,7 +258,7 @@ export function summarizeCapabilities(capabilities: McpCapabilityToggles): strin
   return enabled.length > 0 ? enabled.join(", ") : "none";
 }
 
-function parseMcpServerConfig(name: string, raw: unknown): McpServerConfig {
+export function parseMcpServerConfig(name: string, raw: unknown): McpServerConfig {
   const record = asRecord(raw, `MCP server ${name} config must be a JSON object`);
   const nestedTransport = asRecordOrUndefined(record.transport);
   const displayName = readOptionalString(record, ["displayName", "display_name"]);

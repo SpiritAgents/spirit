@@ -159,7 +159,7 @@ function resolvePluralSuffix(
 export function resolveDesktopTranslation(
   key: string,
   locale: AppLocale,
-  messages: Messages,
+  messages: Messages | Record<string, unknown>,
   params?: TranslationParams,
 ): string {
   if (params?.defaultValue) {

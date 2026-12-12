@@ -33,7 +33,6 @@ import {
   type JsonRpcNotification,
   type SessionAttachResult,
   type SessionInfo,
-  type SessionTurnFinishedParams,
 } from "@spiritagent/server";
 
 import { AcpDaemonConnection } from "./daemon-client.js";
@@ -763,23 +762,32 @@ export class SessionManager {
       }
 
       case SESSION_TURN_FINISHED: {
-        const finished = params as unknown as SessionTurnFinishedParams;
-        if (session.ownedTurnId && finished.clientTurnId === session.ownedTurnId) {
+        const stopReasonRaw = params["stopReason"];
+        if (
+          stopReasonRaw !== "completed" &&
+          stopReasonRaw !== "failed" &&
+          stopReasonRaw !== "cancelled"
+        ) {
+          return;
+        }
+        const clientTurnId =
+          typeof params["clientTurnId"] === "string" ? params["clientTurnId"] : undefined;
+        if (session.ownedTurnId && clientTurnId === session.ownedTurnId) {
           session.ownedTurnId = undefined;
         }
         const waiter = session.waiter;
         if (!waiter || waiter.generation !== session.generation) {
           return;
         }
-        if (finished.clientTurnId !== waiter.clientTurnId) {
+        if (clientTurnId !== waiter.clientTurnId) {
           return;
         }
         session.ownedTurnId = undefined;
         session.waiter = undefined;
         const stopReason: StopReason =
-          finished.stopReason === "completed"
+          stopReasonRaw === "completed"
             ? "end_turn"
-            : finished.stopReason === "failed"
+            : stopReasonRaw === "failed"
               ? "refusal"
               : "cancelled";
         waiter.resolve(stopReason);

@@ -692,6 +692,8 @@ export function createBrowserMcpServer(host: SpiritDesktopActionHost): McpServer
       name,
       {
         description: spec.description,
+        // @modelcontextprotocol/server's fromJsonSchema expects a strict JSONSchema7 object type,
+        // whereas local tool specs are plain object literals inferred with narrow property shapes.
         inputSchema: fromJsonSchema<Args>(spec.input as never),
         annotations: {
           ...(spec.readOnly ? { readOnlyHint: true } : {}),

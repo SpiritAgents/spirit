@@ -325,7 +325,21 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
   async requestFromFunctionCall(name: string, argumentsJson: string): Promise<JsonValue> {
     const availableDefinitions = this.toolDefinitionsJson();
     if (name === EXECUTE_TOOL_NAME) {
-      return parseExecuteToolRequest(argumentsJson) as unknown as JsonValue;
+      const parsed = parseExecuteToolRequest(argumentsJson);
+      return {
+        name: parsed.name,
+        code: parsed.code,
+        ...(parsed.background
+          ? {
+              background: {
+                ...(parsed.background.type !== undefined ? { type: parsed.background.type } : {}),
+                ...(parsed.background.delay !== undefined
+                  ? { delay: parsed.background.delay }
+                  : {}),
+              },
+            }
+          : {}),
+      };
     }
     const availableNames = toolNamesFromDefinitions(availableDefinitions);
     const codeModeDescriptor = this.findCodeModeToolDescriptor(name);

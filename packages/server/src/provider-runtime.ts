@@ -46,36 +46,37 @@ export interface HostProviderAssetsAccessor extends ProviderAssetsAccessor {
   validateRpcAssetRef(refId: string): Promise<void>;
 }
 
-const MIME_TO_EXT: Readonly<Record<string, string>> = {
-  "image/png": ".png",
-  "image/jpeg": ".jpg",
-  "image/jpg": ".jpg",
-  "image/webp": ".webp",
-  "image/gif": ".gif",
-  "video/mp4": ".mp4",
-  "video/webm": ".webm",
-  "audio/mpeg": ".mp3",
-  "audio/wav": ".wav",
-  "application/pdf": ".pdf",
-};
+const MIME_TO_EXT: ReadonlyMap<string, string> = new Map([
+  ["image/png", ".png"],
+  ["image/jpeg", ".jpg"],
+  ["image/jpg", ".jpg"],
+  ["image/webp", ".webp"],
+  ["image/gif", ".gif"],
+  ["video/mp4", ".mp4"],
+  ["video/webm", ".webm"],
+  ["audio/mpeg", ".mp3"],
+  ["audio/wav", ".wav"],
+  ["application/pdf", ".pdf"],
+]);
 
-const EXT_TO_MIME: Readonly<Record<string, string>> = {
-  ".png": "image/png",
-  ".jpg": "image/jpeg",
-  ".jpeg": "image/jpeg",
-  ".webp": "image/webp",
-  ".gif": "image/gif",
-  ".mp4": "video/mp4",
-  ".webm": "video/webm",
-  ".mp3": "audio/mpeg",
-  ".wav": "audio/wav",
-  ".pdf": "application/pdf",
-};
+const EXT_TO_MIME: ReadonlyMap<string, string> = new Map([
+  [".png", "image/png"],
+  [".jpg", "image/jpeg"],
+  [".jpeg", "image/jpeg"],
+  [".webp", "image/webp"],
+  [".gif", "image/gif"],
+  [".mp4", "video/mp4"],
+  [".webm", "video/webm"],
+  [".mp3", "audio/mpeg"],
+  [".wav", "audio/wav"],
+  [".pdf", "application/pdf"],
+]);
 
-function extensionForAsset(mimeType: string, filename?: string): string {
+export function extensionForAsset(mimeType: string, filename?: string): string {
   const normalizedMime = mimeType.split(";")[0]?.trim().toLowerCase() ?? "";
-  if (normalizedMime in MIME_TO_EXT) {
-    return MIME_TO_EXT[normalizedMime]!;
+  const mappedExt = MIME_TO_EXT.get(normalizedMime);
+  if (mappedExt !== undefined) {
+    return mappedExt;
   }
   if (filename) {
     const ext = path.extname(filename).toLowerCase();
@@ -91,7 +92,7 @@ function inferMimeType(filePath: string, fallback?: string): string {
     return fallback.trim();
   }
   const ext = path.extname(filePath).toLowerCase();
-  return EXT_TO_MIME[ext] ?? "application/octet-stream";
+  return EXT_TO_MIME.get(ext) ?? "application/octet-stream";
 }
 
 function isPathInsideDirectory(candidate: string, directory: string): boolean {

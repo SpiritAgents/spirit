@@ -345,8 +345,19 @@ function buildTaskNoticeToolSnapshot(
   if (!eventId) {
     return undefined;
   }
-  const kind = readNonEmptyString(rawTask["kind"]) ?? "execute";
-  const status = readNonEmptyString(rawTask["status"]) ?? "completed";
+  const kind: BackgroundTaskRecord["kind"] = "execute";
+  const rawStatus = readNonEmptyString(rawTask["status"]);
+  const status: BackgroundTaskRecord["status"] =
+    rawStatus === "starting" ||
+    rawStatus === "running" ||
+    rawStatus === "blocked" ||
+    rawStatus === "waiting-for-background" ||
+    rawStatus === "completed" ||
+    rawStatus === "failed" ||
+    rawStatus === "stopped" ||
+    rawStatus === "interrupted"
+      ? rawStatus
+      : "completed";
   const input = readString(rawTask["input"]) ?? "";
   const argumentsJson = readString(rawTask["argumentsJson"]) ?? "";
   const error = readNonEmptyString(rawTask["error"]);
@@ -359,16 +370,75 @@ function buildTaskNoticeToolSnapshot(
   const outputError = readNonEmptyString(notice["outputError"]);
   const restored = notice["restored"] === true;
 
-  const normalizedTask = {
-    ...structuredClone(rawTask),
+  const rawOwner = isRecord(rawTask["owner"]) ? rawTask["owner"] : undefined;
+  const owner = {
+    id: readString(rawOwner?.["id"]) ?? "",
+    pid:
+      typeof rawOwner?.["pid"] === "number" && Number.isFinite(rawOwner["pid"])
+        ? rawOwner["pid"]
+        : 0,
+  };
+  const parentTaskId = readNonEmptyString(rawTask["parentTaskId"]);
+  const endedAtUnixMs =
+    typeof rawTask["endedAtUnixMs"] === "number" && Number.isFinite(rawTask["endedAtUnixMs"])
+      ? rawTask["endedAtUnixMs"]
+      : undefined;
+  const elapsedApproximate =
+    typeof rawTask["elapsedApproximate"] === "boolean" ? rawTask["elapsedApproximate"] : undefined;
+  const exitCode =
+    typeof rawTask["exitCode"] === "number" && Number.isFinite(rawTask["exitCode"])
+      ? rawTask["exitCode"]
+      : undefined;
+  const sessionId = readNonEmptyString(rawTask["sessionId"]);
+  const sessionTranscript = readNonEmptyString(rawTask["sessionTranscript"]);
+  const model = readNonEmptyString(rawTask["model"]);
+  const worktreePath = readNonEmptyString(rawTask["worktreePath"]);
+  const worktreeBranch = readNonEmptyString(rawTask["worktreeBranch"]);
+  const finalOutputPreview = readString(rawTask["finalOutputPreview"]);
+  const notificationDelivered =
+    typeof rawTask["notificationDelivered"] === "boolean"
+      ? rawTask["notificationDelivered"]
+      : undefined;
+
+  const normalizedTask: BackgroundTaskRecord = {
+    version: 1,
     id: readNonEmptyString(rawTask["id"]) ?? eventId,
+    runtimeId: readString(rawTask["runtimeId"]) ?? "",
+    toolCallId: readString(rawTask["toolCallId"]) ?? "",
     kind,
-    status,
     input,
     argumentsJson,
+    owner,
+    ownerSessionId: readString(rawTask["ownerSessionId"]) ?? "",
+    status,
+    background: rawTask["background"] !== false,
+    outputPath: readString(rawTask["outputPath"]) ?? "",
+    startedAtUnixMs:
+      typeof rawTask["startedAtUnixMs"] === "number" && Number.isFinite(rawTask["startedAtUnixMs"])
+        ? rawTask["startedAtUnixMs"]
+        : 0,
+    updatedAtUnixMs:
+      typeof rawTask["updatedAtUnixMs"] === "number" && Number.isFinite(rawTask["updatedAtUnixMs"])
+        ? rawTask["updatedAtUnixMs"]
+        : 0,
+    elapsedMs:
+      typeof rawTask["elapsedMs"] === "number" && Number.isFinite(rawTask["elapsedMs"])
+        ? rawTask["elapsedMs"]
+        : 0,
     terminalEventId: eventId,
+    ...(parentTaskId ? { parentTaskId } : {}),
+    ...(endedAtUnixMs !== undefined ? { endedAtUnixMs } : {}),
+    ...(elapsedApproximate !== undefined ? { elapsedApproximate } : {}),
+    ...(exitCode !== undefined ? { exitCode } : {}),
     ...(error ? { error } : {}),
-  } as unknown as BackgroundTaskRecord;
+    ...(sessionId ? { sessionId } : {}),
+    ...(sessionTranscript ? { sessionTranscript } : {}),
+    ...(model ? { model } : {}),
+    ...(worktreePath ? { worktreePath } : {}),
+    ...(worktreeBranch ? { worktreeBranch } : {}),
+    ...(finalOutputPreview !== undefined ? { finalOutputPreview } : {}),
+    ...(notificationDelivered !== undefined ? { notificationDelivered } : {}),
+  };
 
   const notification: BackgroundTaskNotification = {
     task: normalizedTask,

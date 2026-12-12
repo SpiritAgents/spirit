@@ -14,10 +14,14 @@ import {
   readMarketplaceCatalogForSource,
   removeMarketplaceSource,
   updateExtensionById,
-  type HostExtensionEvent,
   type HostExtensionSettingsValues,
-  type HostExtensionWebViewEvent,
 } from "@spiritagent/extensions";
+
+import {
+  parseAutomationTriggerPollTargets,
+  parseHostExtensionEvent,
+  parseHostExtensionWebViewEvent,
+} from "../daemon/rpc-validators.js";
 
 import {
   serializeListedHostExtension,
@@ -26,7 +30,6 @@ import {
 } from "../host-serializers.js";
 import {
   decodeExtensionPageContext,
-  optionalArray,
   optionalFiniteNumber,
   optionalLocale,
   optionalNonEmptyString,
@@ -324,14 +327,13 @@ export const extensionHandlers: HostRpcHandlerMap = {
 
   "host.dispatchExtensionWebViewEvent": async (params, ctx) => {
     const rawEvent = requireRecord(params, "event", "missing event");
-    const extensionId = requireNonEmptyString(rawEvent, "extensionId", "missing event.extensionId");
-    const event = rawEvent as unknown as HostExtensionWebViewEvent;
+    const event = parseHostExtensionWebViewEvent(rawEvent);
     const windowId = optionalNonEmptyString(params, "windowId");
     await ctx.getExtensionRuntime().manager.dispatchWebViewEvent({
       event,
       host: ctx
         .getExtensionHostBridge()
-        .createHostProxy(extensionId, ctx.caller?.clientId, windowId),
+        .createHostProxy(event.extensionId, ctx.caller?.clientId, windowId),
       logger: console,
     });
     return { ok: true };
@@ -383,10 +385,11 @@ export const extensionHandlers: HostRpcHandlerMap = {
 
   "host.dispatchExtensionEvent": async (params, ctx) => {
     const rawEvent = requireRecord(params, "event", "missing event");
+    const event = parseHostExtensionEvent(rawEvent);
     const targetExtensionIds = optionalStringArray(params, "targetExtensionIds");
     const windowId = optionalNonEmptyString(params, "windowId");
     await ctx.getExtensionRuntime().manager.dispatchEvent({
-      event: rawEvent as unknown as HostExtensionEvent,
+      event,
       host: ctx.getExtensionHostBridge().createUnboundHostProxy(ctx.caller?.clientId, windowId),
       logger: console,
       ...(targetExtensionIds ? { targetExtensionIds } : {}),
@@ -467,13 +470,13 @@ export const extensionHandlers: HostRpcHandlerMap = {
     const locale = optionalLocale(params);
     const extensionId = requireNonEmptyString(params, "extensionId");
     const contributionId = requireNonEmptyString(params, "contributionId");
-    const triggers = optionalArray(params, "triggers") ?? [];
+    const triggers = parseAutomationTriggerPollTargets(params["triggers"]);
     const controller = new AbortController();
     return ctx.getExtensionRuntime().manager.invokeAutomationTriggerPoll({
       ...(locale ? { locale } : {}),
       extensionId,
       contributionId,
-      triggers: triggers as never,
+      triggers,
       signal: controller.signal,
       host: ctx.getExtensionHostBridge().createHostProxy(extensionId, ctx.caller?.clientId),
       logger: console,

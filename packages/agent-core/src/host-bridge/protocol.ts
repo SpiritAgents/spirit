@@ -11,19 +11,19 @@ export interface JsonRpcRequest {
   jsonrpc: "2.0";
   id: number;
   method: string;
-  params?: JsonValue;
+  params?: unknown;
 }
 
 export interface JsonRpcNotification {
   jsonrpc: "2.0";
   method: string;
-  params?: JsonValue;
+  params?: unknown;
 }
 
 export interface JsonRpcSuccessResponse {
   jsonrpc: "2.0";
   id: number;
-  result: JsonValue;
+  result: unknown;
 }
 
 export interface JsonRpcErrorResponse {
@@ -44,7 +44,7 @@ export type JsonRpcMessage =
 
 export type BridgeApprovalLevel = "default" | "bypass-approval";
 
-export interface BridgeRuntimeSnapshot {
+export interface BridgeRuntimeSnapshot<ToolRequest = JsonValue> {
   pendingUserTurn?: string;
   pendingImagePaths: string[];
   pendingMcpResources: PendingMcpResource[];
@@ -52,8 +52,8 @@ export interface BridgeRuntimeSnapshot {
   hasPendingApproval: boolean;
   hasPendingManualApproval: boolean;
   hasPendingQuestions: boolean;
-  currentPendingApproval?: RuntimePendingApproval<JsonValue>;
-  currentPendingQuestions?: RuntimePendingQuestions<JsonValue>;
+  currentPendingApproval?: RuntimePendingApproval<ToolRequest>;
+  currentPendingQuestions?: RuntimePendingQuestions<ToolRequest>;
   childSessions: RuntimeSubagentSessionSummary[];
   isBusy: boolean;
   loopEnabled: boolean;

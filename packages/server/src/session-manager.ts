@@ -7,8 +7,11 @@ import {
   createToolExecutionTextOutput,
   isBackgroundTaskTerminal,
   prependSubagentWorktreeMeta,
+  type AssistantAuxArchiveEntry,
+  type ChatArchive,
   type HostToolDescriptionHint,
   type JsonValue,
+  type RuntimeApprovalDecision,
   type ToolAgentActiveSkill,
   type McpUiOpenRequest,
   type McpUiOpenResult,
@@ -624,8 +627,8 @@ export class SessionManager {
     const session: ServerSession = {
       info,
       runtimeResult,
-      turns: undefined as unknown as SessionTurnScheduler,
-      pump: undefined as unknown as NodeJS.Timeout,
+      turns: this.createTurnScheduler(sessionId, () => session),
+      pump: setInterval(() => this.tickSession(session), PUMP_INTERVAL_MS),
       polling: false,
       closing: false,
       operations: Promise.resolve(),
@@ -639,19 +642,21 @@ export class SessionManager {
       },
       fileChanges: Promise.resolve(),
     };
-    session.turns = this.createTurnScheduler(session);
-    session.pump = setInterval(() => this.tickSession(session), PUMP_INTERVAL_MS);
     session.pump.unref();
     this.sessions.set(sessionId, session);
     return { ...info };
   }
 
-  private createTurnScheduler(session: ServerSession): SessionTurnScheduler {
-    const sessionId = session.info.sessionId;
+  private createTurnScheduler(
+    sessionId: string,
+    getSession: () => ServerSession,
+  ): SessionTurnScheduler {
     return new SessionTurnScheduler({
-      getRuntimeResult: () => session.runtimeResult,
-      serialize: (action, allowClosing) => this.serializeSession(session, action, allowClosing),
+      getRuntimeResult: () => getSession().runtimeResult,
+      serialize: (action, allowClosing) =>
+        this.serializeSession(getSession(), action, allowClosing),
       prepareUserTurnStart: async (turn, isStillCurrent) => {
+        const session = getSession();
         await session.runtimeResult.toolExecutor.refreshCaches();
         if (!isStillCurrent()) {
           return null;
@@ -679,12 +684,12 @@ export class SessionManager {
       },
       onUserTurnStarted: (turn, daemonTitled) => {
         if (daemonTitled) {
-          this.scheduleSessionTitleGenerationIfNeeded(session, turn.text);
+          this.scheduleSessionTitleGenerationIfNeeded(getSession(), turn.text);
         }
       },
       onActiveTurnFinished: (stopReason, result, clientTurnId) => {
         this.callbacks.broadcastTurnFinished(sessionId, stopReason, result, clientTurnId);
-        this.callbacks.broadcastSnapshot(sessionId, this.snapshotForSession(session));
+        this.callbacks.broadcastSnapshot(sessionId, this.snapshotForSession(getSession()));
         this.emitSessionLifecycle(sessionId, {
           kind: "turn-finished",
           stopReason,
@@ -702,13 +707,13 @@ export class SessionManager {
       },
       onQueuedTurnFinished: (stopReason, result, clientTurnId, options) => {
         this.callbacks.broadcastTurnFinished(sessionId, stopReason, result, clientTurnId, options);
-        this.callbacks.broadcastSnapshot(sessionId, this.snapshotForSession(session));
+        this.callbacks.broadcastSnapshot(sessionId, this.snapshotForSession(getSession()));
       },
       onSnapshotChanged: () => {
-        this.callbacks.broadcastSnapshot(sessionId, this.snapshotForSession(session));
+        this.callbacks.broadcastSnapshot(sessionId, this.snapshotForSession(getSession()));
       },
       onBusyChanged: (isBusy) => {
-        session.info.isBusy = isBusy;
+        getSession().info.isBusy = isBusy;
       },
       onPersistError: (error) => {
         this.callbacks.broadcastRuntimeEvent(sessionId, {
@@ -1679,22 +1684,22 @@ export class SessionManager {
 
   // ---------------------------------------------------- archive / restore
 
-  async replaceFromArchive(sessionId: string, archive: unknown): Promise<void> {
+  async replaceFromArchive(
+    sessionId: string,
+    archive: ChatArchive & { desktopMessageTimeline?: unknown[] },
+  ): Promise<void> {
     const session = this.requireSession(sessionId);
     await this.serializeSession(session, async () => {
       const { runtime } = session.runtimeResult;
       if (session.turns.isBusy()) {
         throw new Error("session is busy; cannot replace archive while a turn is active");
       }
-      const importedTimeline =
-        archive && typeof archive === "object" && "desktopMessageTimeline" in archive
-          ? archive.desktopMessageTimeline
-          : undefined;
+      const importedTimeline = archive.desktopMessageTimeline;
       if (importedTimeline !== undefined && !Array.isArray(importedTimeline)) {
         throw new Error("desktop timeline must be an array");
       }
       await runtime.settlePendingTaskNotifications();
-      runtime.replaceFromArchive(archive as never);
+      runtime.replaceFromArchive(archive);
       session.runtimeResult.presentation.clear();
       session.runtimeResult.setActivePlanPath(
         extractActivePlanPathFromLlmHistory(runtime.history()),
@@ -1712,13 +1717,14 @@ export class SessionManager {
     });
   }
 
-  exportArchive(sessionId: string, messages: unknown, assistantAux: unknown): unknown {
+  exportArchive(
+    sessionId: string,
+    messages: ChatArchive["messages"] = [],
+    assistantAux: AssistantAuxArchiveEntry[] = [],
+  ): unknown {
     const session = this.requireSession(sessionId);
     const presentation = session.runtimeResult.presentation.snapshot();
-    const rawArchive = session.runtimeResult.runtime.toArchive(
-      messages as never,
-      assistantAux as never,
-    );
+    const rawArchive = session.runtimeResult.runtime.toArchive(messages, assistantAux);
     const stored = this.store.readTimeline(sessionId);
     const projectedMessages = projectConversationMessagesFromSession({
       timeline: stored?.turns,
@@ -2028,13 +2034,13 @@ export class SessionManager {
 
   async continuePendingManualToolApproval(
     sessionId: string,
-    decision: unknown,
+    decision: RuntimeApprovalDecision,
     requestId?: string,
   ): Promise<unknown> {
     const session = this.requireSession(sessionId);
     return this.serializeSession(session, async () => {
       const result = await session.runtimeResult.runtime.continuePendingManualToolApproval(
-        decision as never,
+        decision,
         requestId,
       );
       return { result, snapshot: this.snapshot(sessionId) };

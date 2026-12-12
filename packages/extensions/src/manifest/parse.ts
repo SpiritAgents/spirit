@@ -22,7 +22,9 @@ import {
   PROVIDER_MANIFEST_CAPABILITIES,
   type ConnectFormVisibleWhen,
   type JsonPrimitive,
+  type JsonValue,
   type ProviderConfigSchema,
+  type ProviderConfigSchemaProperty,
   type ProviderCredentialSlotDeclaration,
   type ProviderManifestCapability,
 } from "@spiritagent/provider";
@@ -668,15 +670,10 @@ function parseProviderContribution(
     `${field}.credentialSlots`,
   );
 
-  let configSchema: ProviderConfigSchema | undefined;
-  if (value.configSchema !== undefined) {
-    const rawSchema = schemaField(value.configSchema, `${field}.configSchema`);
-    if (rawSchema.type !== "object") {
-      throw new Error(`Extension field ${field}.configSchema.type must be "object".`);
-    }
-    assertNoSchemaReferences(rawSchema, `${field}.configSchema`);
-    configSchema = rawSchema as unknown as ProviderConfigSchema;
-  }
+  const configSchema =
+    value.configSchema !== undefined
+      ? parseProviderConfigSchema(value.configSchema, `${field}.configSchema`)
+      : undefined;
 
   const connectForm = parseProviderConnectForm(value.connectForm, `${field}.connectForm`, text);
   const authorization = optionalStringField(value.authorization);
@@ -774,6 +771,172 @@ function isJsonPrimitive(value: unknown): value is JsonPrimitive {
     typeof value === "boolean" ||
     (typeof value === "number" && Number.isFinite(value))
   );
+}
+
+function isJsonValue(value: unknown): value is JsonValue {
+  if (isJsonPrimitive(value)) {
+    return true;
+  }
+  if (Array.isArray(value)) {
+    return value.every((entry) => isJsonValue(entry));
+  }
+  if (isRecord(value)) {
+    return Object.values(value).every((entry) => entry === undefined || isJsonValue(entry));
+  }
+  return false;
+}
+
+const PROVIDER_CONFIG_SCHEMA_PROPERTY_TYPES = [
+  "string",
+  "boolean",
+  "number",
+  "integer",
+  "object",
+  "array",
+] as const satisfies readonly ProviderConfigSchemaProperty["type"][];
+
+const PROVIDER_CONFIG_SCHEMA_FORMATS = ["uri", "url"] as const;
+
+function parseProviderConfigSchemaProperty(
+  value: unknown,
+  field: string,
+): ProviderConfigSchemaProperty {
+  if (!isRecord(value)) {
+    throw new Error(`Extension field ${field} must be an object.`);
+  }
+  const type = enumField(value.type, `${field}.type`, PROVIDER_CONFIG_SCHEMA_PROPERTY_TYPES);
+  let enumValues: JsonPrimitive[] | undefined;
+  if (value.enum !== undefined) {
+    if (!Array.isArray(value.enum) || !value.enum.every((entry) => isJsonPrimitive(entry))) {
+      throw new Error(`Extension field ${field}.enum must be an array of JSON primitives.`);
+    }
+    enumValues = [...value.enum];
+  }
+  let defaultValue: JsonValue | undefined;
+  if (value.default !== undefined) {
+    if (!isJsonValue(value.default)) {
+      throw new Error(`Extension field ${field}.default must be a JSON value.`);
+    }
+    defaultValue = value.default;
+  }
+  let minLength: number | undefined;
+  if (value.minLength !== undefined) {
+    if (
+      typeof value.minLength !== "number" ||
+      !Number.isInteger(value.minLength) ||
+      value.minLength < 0
+    ) {
+      throw new Error(`Extension field ${field}.minLength must be a non-negative integer.`);
+    }
+    minLength = value.minLength;
+  }
+  let maxLength: number | undefined;
+  if (value.maxLength !== undefined) {
+    if (
+      typeof value.maxLength !== "number" ||
+      !Number.isInteger(value.maxLength) ||
+      value.maxLength < 0
+    ) {
+      throw new Error(`Extension field ${field}.maxLength must be a non-negative integer.`);
+    }
+    maxLength = value.maxLength;
+  }
+  let minimum: number | undefined;
+  if (value.minimum !== undefined) {
+    if (typeof value.minimum !== "number" || !Number.isFinite(value.minimum)) {
+      throw new Error(`Extension field ${field}.minimum must be a finite number.`);
+    }
+    minimum = value.minimum;
+  }
+  let maximum: number | undefined;
+  if (value.maximum !== undefined) {
+    if (typeof value.maximum !== "number" || !Number.isFinite(value.maximum)) {
+      throw new Error(`Extension field ${field}.maximum must be a finite number.`);
+    }
+    maximum = value.maximum;
+  }
+  let pattern: string | undefined;
+  if (value.pattern !== undefined) {
+    if (typeof value.pattern !== "string") {
+      throw new Error(`Extension field ${field}.pattern must be a string.`);
+    }
+    pattern = value.pattern;
+  }
+  const format = optionalEnumField(value.format, `${field}.format`, PROVIDER_CONFIG_SCHEMA_FORMATS);
+  let additionalProperties: boolean | ProviderConfigSchemaProperty | undefined;
+  if (value.additionalProperties !== undefined) {
+    if (typeof value.additionalProperties === "boolean") {
+      additionalProperties = value.additionalProperties;
+    } else if (isRecord(value.additionalProperties)) {
+      additionalProperties = parseProviderConfigSchemaProperty(
+        value.additionalProperties,
+        `${field}.additionalProperties`,
+      );
+    } else {
+      throw new Error(
+        `Extension field ${field}.additionalProperties must be a boolean or property schema.`,
+      );
+    }
+  }
+  return {
+    type,
+    ...(enumValues !== undefined ? { enum: enumValues } : {}),
+    ...(defaultValue !== undefined ? { default: defaultValue } : {}),
+    ...(minLength !== undefined ? { minLength } : {}),
+    ...(maxLength !== undefined ? { maxLength } : {}),
+    ...(minimum !== undefined ? { minimum } : {}),
+    ...(maximum !== undefined ? { maximum } : {}),
+    ...(pattern !== undefined ? { pattern } : {}),
+    ...(format !== undefined ? { format } : {}),
+    ...(additionalProperties !== undefined ? { additionalProperties } : {}),
+  };
+}
+
+function parseProviderConfigSchema(value: unknown, field: string): ProviderConfigSchema {
+  const rawSchema = schemaField(value, field);
+  if (rawSchema.type !== "object") {
+    throw new Error(`Extension field ${field}.type must be "object".`);
+  }
+  assertNoSchemaReferences(rawSchema, field);
+
+  let properties: Record<string, ProviderConfigSchemaProperty> | undefined;
+  if (rawSchema.properties !== undefined) {
+    if (!isRecord(rawSchema.properties)) {
+      throw new Error(`Extension field ${field}.properties must be an object.`);
+    }
+    properties = {};
+    for (const [key, entry] of Object.entries(rawSchema.properties)) {
+      if (key === "__proto__" || key === "constructor" || key === "prototype") {
+        throw new Error(`Extension field ${field}.properties.${key} uses a forbidden key.`);
+      }
+      properties[key] = parseProviderConfigSchemaProperty(entry, `${field}.properties.${key}`);
+    }
+  }
+
+  let required: string[] | undefined;
+  if (rawSchema.required !== undefined) {
+    if (!Array.isArray(rawSchema.required)) {
+      throw new Error(`Extension field ${field}.required must be an array.`);
+    }
+    required = rawSchema.required.map((entry, index) =>
+      stringField(entry, `${field}.required[${index}]`),
+    );
+  }
+
+  let additionalProperties: boolean | undefined;
+  if (rawSchema.additionalProperties !== undefined) {
+    if (typeof rawSchema.additionalProperties !== "boolean") {
+      throw new Error(`Extension field ${field}.additionalProperties must be a boolean.`);
+    }
+    additionalProperties = rawSchema.additionalProperties;
+  }
+
+  return {
+    type: "object",
+    ...(properties !== undefined ? { properties } : {}),
+    ...(required !== undefined ? { required } : {}),
+    ...(additionalProperties !== undefined ? { additionalProperties } : {}),
+  };
 }
 
 function parseProviderConnectForm(

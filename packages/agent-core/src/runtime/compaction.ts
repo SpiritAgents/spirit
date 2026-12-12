@@ -99,11 +99,23 @@ function shouldPrepareToolOutputTruncation<Config, State, ToolRequest>(
   );
 }
 
+function isToolAgentStateValue(value: unknown): value is import("../tool-agent.js").ToolAgentState {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value) &&
+    Array.isArray((value as Record<string, unknown>).messages)
+  );
+}
+
 export async function prepareStateForContextRetryAsync<Config, State, ToolRequest>(
   options: AgentRuntimeOptions<Config, State, ToolRequest>,
   state: State,
 ): Promise<{ state: State; changed: boolean }> {
-  if (!options.truncateStateForContextRetry && !options.persistToolOutputArchive) {
+  if (
+    (!options.truncateStateForContextRetry && !options.persistToolOutputArchive) ||
+    !isToolAgentStateValue(state)
+  ) {
     return { state, changed: false };
   }
 
@@ -114,10 +126,8 @@ export async function prepareStateForContextRetryAsync<Config, State, ToolReques
       ? { persistArchive: options.persistToolOutputArchive }
       : {}),
   };
-  return prepareToolOutputTruncationForToolAgentState(state as never, prepareOptions) as Promise<{
-    state: State;
-    changed: boolean;
-  }>;
+  const prepared = await prepareToolOutputTruncationForToolAgentState(state, prepareOptions);
+  return { state: prepared.state as State, changed: prepared.changed };
 }
 
 async function prepareHistoryForCompaction<Config, State, ToolRequest>(

@@ -39,9 +39,6 @@ import {
   ProviderModelNotFoundError,
   removeModelFromInstance,
   updateProviderInstance,
-  type ConnectProviderInstanceRequest,
-  type DisconnectProviderInstanceRequest,
-  type UpdateProviderInstanceRequest,
 } from "@spiritagent/provider-host";
 import {
   buildWorktreeNamingPrompt,
@@ -70,6 +67,11 @@ import {
   PROVIDER_UPDATE_INSTANCE,
   PROVIDER_WORKTREE_GENERATE_NAMES,
 } from "./protocol/methods.js";
+import {
+  parseConnectProviderInstanceRequest,
+  parseDisconnectProviderInstanceRequest,
+  parseUpdateProviderInstanceRequest,
+} from "./daemon/rpc-validators.js";
 import type { DaemonProviderRuntime } from "./provider-runtime.js";
 
 const WORKTREE_NAMES_JSON_SCHEMA: JsonObject = {
@@ -350,7 +352,7 @@ export async function handleProviderRpc(
     }
 
     case PROVIDER_CONNECT: {
-      const request = params as unknown as ConnectProviderInstanceRequest;
+      const request = parseConnectProviderInstanceRequest(params);
       const result = await connectProviderInstance(registry, request);
       await onProvidersChanged();
       return {
@@ -360,7 +362,7 @@ export async function handleProviderRpc(
     }
 
     case PROVIDER_UPDATE_INSTANCE: {
-      const request = params as unknown as UpdateProviderInstanceRequest;
+      const request = parseUpdateProviderInstanceRequest(params);
       const result = await updateProviderInstance(registry, request);
       await onProvidersChanged();
       return {
@@ -370,7 +372,7 @@ export async function handleProviderRpc(
     }
 
     case PROVIDER_DISCONNECT: {
-      const request = params as unknown as DisconnectProviderInstanceRequest;
+      const request = parseDisconnectProviderInstanceRequest(params);
       const result = await disconnectProviderInstance(registry, request);
       await onProvidersChanged();
       return {

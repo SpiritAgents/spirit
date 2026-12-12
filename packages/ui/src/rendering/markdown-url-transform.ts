@@ -7,7 +7,7 @@ import {
 } from "./managed-generated-asset.js";
 import { isBlockedRemoteMarkdownMediaSrc } from "./markdown-local-image-src.js";
 
-export const streamdownUrlTransform: StreamdownUrlTransform = (url, key) => {
+export const streamdownUrlTransform: StreamdownUrlTransform = (url, key, node) => {
   if (key === "src" || key === "srcset") {
     if (isManagedGeneratedImageRef(url) || isManagedGeneratedVideoRef(url)) {
       return url;
@@ -16,5 +16,5 @@ export const streamdownUrlTransform: StreamdownUrlTransform = (url, key) => {
       return "";
     }
   }
-  return streamdownDefaultUrlTransform(url, key, {} as never);
+  return streamdownDefaultUrlTransform(url, key, node);
 };

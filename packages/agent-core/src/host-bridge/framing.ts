@@ -58,7 +58,7 @@ export class JsonRpcPeer {
       jsonrpc: "2.0",
       id,
       method,
-      ...(params !== undefined ? { params: params as never } : {}),
+      ...(params !== undefined ? { params } : {}),
     };
 
     const promise = new Promise<T>((resolve, reject) => {
@@ -76,7 +76,7 @@ export class JsonRpcPeer {
     const payload: JsonRpcNotification = {
       jsonrpc: "2.0",
       method,
-      ...(params !== undefined ? { params: params as never } : {}),
+      ...(params !== undefined ? { params } : {}),
     };
 
     this.writeMessage(payload);
@@ -167,7 +167,7 @@ export class JsonRpcPeer {
         this.writeMessage({
           jsonrpc: "2.0",
           id: message.id,
-          result: (result ?? null) as never,
+          result: result ?? null,
         } satisfies JsonRpcSuccessResponse);
       }
     } catch (error) {

@@ -1,11 +1,20 @@
-import type { JsonValue, ToolExecutionOutput } from "@spiritagent/agent-core";
+import type { JsonValue, LspDiagnostic, ToolExecutionOutput } from "@spiritagent/agent-core";
 import { APPEND_DIAGNOSTICS_AFTER_WRITES, HOST_WRITE_TOOL_NAMES } from "@spiritagent/agent-core";
 import { buildLspWriteDiagnosticsUi, formatDiagnosticsSummaryBlock } from "@spiritagent/agent-core";
 
 import { DEFAULT_LSP_TIMING } from "./config.js";
 import { LspTimeoutError } from "./errors.js";
 import { resolveWorkspaceFilePath } from "./paths.js";
-import type { LspService } from "./service.js";
+
+export interface LspDiagnosticsWriteTarget {
+  readonly enabled: boolean;
+  readonly workspaceRoot: string;
+  hasReadyProviderForPath(resolvedPath: string): boolean;
+  getDiagnosticsForPath(
+    inputPath: string,
+    waitMs?: number,
+  ): Promise<{ relativePath: string; diagnostics: LspDiagnostic[]; formatted: string }>;
+}
 
 function tryMergeJsonField(text: string, extraFields: Record<string, unknown>): string | undefined {
   const trimmed = text.trim();
@@ -27,7 +36,7 @@ function tryMergeJsonField(text: string, extraFields: Record<string, unknown>): 
 }
 
 export async function appendLspDiagnosticsAfterWriteIfNeeded(
-  lsp: LspService | undefined,
+  lsp: LspDiagnosticsWriteTarget | undefined,
   request: JsonValue,
   output: ToolExecutionOutput,
 ): Promise<ToolExecutionOutput> {

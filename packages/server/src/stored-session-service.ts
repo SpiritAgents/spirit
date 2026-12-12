@@ -1,4 +1,3 @@
-import type { ChatArchive } from "@spiritagent/agent-core";
 import { DomainError } from "@spiritagent/api/errors";
 import type {
   StoredSessionDocument,
@@ -22,6 +21,7 @@ import {
 } from "@spiritagent/sessions/store/session-store";
 import { readCurrentGitBranch } from "@spiritagent/workspace/git-workspace";
 
+import { parseChatArchive, parseConversationMessageSnapshots } from "./daemon/rpc-validators.js";
 import type { SessionManager } from "./session-manager.js";
 
 export interface StoredSessionContext {
@@ -163,10 +163,7 @@ export async function executeStoredSessionCommand(
       return sessions.discardDraft(requiredString(params, "sessionId"));
     case "session.importStored": {
       const workspaceRoot = requiredString(params, "workspaceRoot");
-      const archive = params["archive"] as ChatArchive | undefined;
-      if (!archive || !Array.isArray(archive.llmHistory)) {
-        throw new Error("missing archive");
-      }
+      const archive = parseChatArchive(params["archive"]);
       const timeline = params["desktopMessageTimeline"];
       if (timeline !== undefined && !Array.isArray(timeline)) {
         throw new Error("desktop timeline must be an array");
@@ -209,8 +206,8 @@ export async function executeStoredSessionCommand(
       return listItem(spiritDataDir, store.requireSession(sessionId));
     }
     case "session.fork": {
-      const sourceArchive = params["archive"] as never;
-      const sourceDesktopMessages = params["desktopMessages"] as never[];
+      const sourceArchive = parseChatArchive(params["archive"]);
+      const sourceDesktopMessages = parseConversationMessageSnapshots(params["desktopMessages"]);
       const anchorIndex = Number(params["anchorIndex"]);
       if (!Number.isSafeInteger(anchorIndex) || anchorIndex < 0) {
         throw new Error("invalid anchorIndex");

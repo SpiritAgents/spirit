@@ -409,4 +409,75 @@ describe("createWebHostApi automation, extension settings, and requestId request
     unsubUpdates();
     unsubHealth?.();
   });
+
+  test("triggers resync instead of applying malformed streamed delta or snapshot payloads", async () => {
+    const pollCalls = [];
+    const encoder = new TextEncoder();
+    let streamController;
+    const stream = new ReadableStream({
+      start(controller) {
+        streamController = controller;
+      },
+    });
+
+    vi.stubGlobal("window", {
+      location: { href: "http://127.0.0.1:18800/" },
+      history: { state: null, replaceState() {} },
+    });
+    vi.stubGlobal("localStorage", {
+      getItem: () => "test-token",
+      setItem() {},
+      removeItem() {},
+    });
+    vi.stubGlobal("fetch", async (url, init = {}) => {
+      if (String(url).endsWith("/api/events")) {
+        return new Response(stream, {
+          status: 200,
+          headers: { "Content-Type": "application/x-ndjson" },
+        });
+      }
+      if (String(url).endsWith("/api/poll")) {
+        pollCalls.push(init.body);
+        return new Response(
+          JSON.stringify({
+            sessionListRevision: 2,
+            activeSession: { sessionId: "sess-1" },
+            conversation: { revision: 2, messages: [] },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+
+    const api = createWebHostApi();
+    const updates = [];
+    const unsubUpdates = api.subscribeDreamUpdates((update) => updates.push(update));
+
+    await new Promise((r) => setTimeout(r, 20));
+    // Malformed conversation-delta (missing tailMessages & conversationHead)
+    streamController.enqueue(
+      encoder.encode(
+        `${JSON.stringify({ kind: "conversation-delta", seq: 1, sessionId: "sess-1" })}\n`,
+      ),
+    );
+    // Malformed full snapshot (missing conversation.messages)
+    streamController.enqueue(
+      encoder.encode(
+        `${JSON.stringify({ kind: "full", seq: 2, snapshot: { sessionListRevision: 1 } })}\n`,
+      ),
+    );
+
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal(
+      updates.some((u) => u.kind === "conversation-delta"),
+      false,
+    );
+    assert.equal(pollCalls.length >= 1, true);
+
+    unsubUpdates();
+  });
 });

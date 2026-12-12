@@ -96,7 +96,7 @@ export function serializeHostExtension(item: {
   enabled: boolean;
   archiveFileName?: string;
   installSource?: "built-in" | "archive" | "marketplace";
-}): JsonObject {
+}): Record<string, unknown> {
   return {
     id: item.id,
     displayName: item.manifest.displayName,
@@ -148,16 +148,16 @@ export function serializeHostExtension(item: {
     ...(item.archiveFileName ? { archiveFileName: item.archiveFileName } : {}),
     ...(item.installSource ? { installSource: item.installSource } : {}),
     installedAtUnixMs: item.installedAtUnixMs,
-  } as unknown as JsonObject;
+  };
 }
 
 export async function serializeListedHostExtension(
   item: HostInstalledExtension,
-): Promise<JsonObject> {
+): Promise<Record<string, unknown>> {
   const summary = await summarizeDeclaredExtensionContributionPoints(item);
   return {
     ...serializeHostExtension(item),
-    ...(summary ? { instructionContributions: summary as unknown as JsonValue } : {}),
+    ...(summary ? { instructionContributions: summary } : {}),
   };
 }
 
@@ -178,7 +178,7 @@ export function serializeMarketplaceSource(record: MarketplaceSourceRecord): Jso
 export function serializeMarketplaceCatalogItem(
   item: MarketplaceCatalogItem,
   locale?: string,
-): JsonObject {
+): Record<string, unknown> {
   const { entry } = item;
   return {
     id: `${item.source.id}/${entry.name}`,
@@ -213,17 +213,15 @@ export function serializeMarketplaceCatalogItem(
     ...(entry.manifest.requestedCapabilities?.length
       ? { requestedCapabilities: [...entry.manifest.requestedCapabilities] }
       : {}),
-    ...(entry.manifest.contributes
-      ? { contributes: entry.manifest.contributes as unknown as JsonValue }
-      : {}),
+    ...(entry.manifest.contributes ? { contributes: entry.manifest.contributes } : {}),
     ...(entry.manifest.settingsSchema?.length
-      ? { settingsSchema: entry.manifest.settingsSchema as unknown as JsonValue }
+      ? { settingsSchema: entry.manifest.settingsSchema }
       : {}),
     installed: item.installed,
     ...(item.enabled !== undefined ? { enabled: item.enabled } : {}),
     ...(item.installedVersion ? { installedVersion: item.installedVersion } : {}),
     updateAvailable: item.updateAvailable,
-  } as unknown as JsonObject;
+  };
 }
 
 export type { JsonValue };

@@ -71,7 +71,7 @@ interface ActiveDebuggerEntry {
   readonly handle: DesktopExtensionWebViewDebugger;
   stopEvent: () => void;
   stopDetach: () => void;
-  downloadsTimer: ReturnType<typeof setInterval>;
+  downloadsTimer?: ReturnType<typeof setInterval>;
   lastDownloadsJson: string;
 }
 
@@ -451,7 +451,6 @@ export class ExtensionHostBridgeClient {
           lastDownloadsJson: JSON.stringify(initialDownloads),
           stopEvent: () => {},
           stopDetach: () => {},
-          downloadsTimer: undefined as unknown as ReturnType<typeof setInterval>,
         };
         const syncDownloadsIfChanged = (): void => {
           if (this.client !== client || !this.debuggers.has(debuggerId)) return;

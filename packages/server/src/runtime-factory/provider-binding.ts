@@ -148,7 +148,7 @@ export async function resolveProviderSessionBinding(
   }
   const extConfig: ExtensionSpiritConfigFile =
     configRead?.kind === "extension" ? configRead.config : { schemaVersion: 1, providers: [] };
-  const webFetchEnabled = resolveAgentsWebFetchExposure(extConfig as never).webFetchEnabled;
+  const webFetchEnabled = resolveAgentsWebFetchExposure(extConfig).webFetchEnabled;
 
   let unconfiguredReason: string | undefined;
   let unconfiguredError: Error | undefined;

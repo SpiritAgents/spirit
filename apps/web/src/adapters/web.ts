@@ -96,6 +96,43 @@ function withWebClientHost<T extends Record<string, unknown>>(
   return { ...(request ?? ({} as T)), clientHost: webClientHost() };
 }
 
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isDesktopConversationDeltaPayload(value: unknown): value is DesktopConversationDelta {
+  if (!isPlainRecord(value)) {
+    return false;
+  }
+  return (
+    value.kind === "conversation-delta" &&
+    typeof value.sessionId === "string" &&
+    typeof value.baseRevision === "number" &&
+    Number.isFinite(value.baseRevision) &&
+    typeof value.revision === "number" &&
+    Number.isFinite(value.revision) &&
+    typeof value.fromIndex === "number" &&
+    Number.isInteger(value.fromIndex) &&
+    typeof value.totalCount === "number" &&
+    Number.isInteger(value.totalCount) &&
+    Array.isArray(value.tailMessages) &&
+    isPlainRecord(value.conversationHead)
+  );
+}
+
+function isDesktopSnapshotPayload(value: unknown): value is DesktopSnapshot {
+  if (!isPlainRecord(value)) {
+    return false;
+  }
+  return (
+    typeof value.sessionListRevision === "number" &&
+    Number.isFinite(value.sessionListRevision) &&
+    isPlainRecord(value.conversation) &&
+    Array.isArray(value.conversation.messages) &&
+    (value.config === undefined || isPlainRecord(value.config))
+  );
+}
+
 export function createWebHostApi(): HostApi {
   consumeWebHostQueryToken();
   const baseUrl = DEFAULT_HOST_URL || "";
@@ -956,7 +993,11 @@ async function consumeEventStream(
               if (awaitingResync) {
                 continue;
               }
-              const delta = parsed as unknown as DesktopConversationDelta;
+              if (!isDesktopConversationDeltaPayload(parsed)) {
+                scheduleFullResync(true);
+                continue;
+              }
+              const delta = parsed;
               const viewingId = webViewingSessionId.trim();
               if (!viewingId || delta.sessionId === viewingId) {
                 recordAppliedState(delta.sessionId, delta.revision);
@@ -968,12 +1009,10 @@ async function consumeEventStream(
             }
 
             const snapshot =
-              parsed.kind === "full" &&
-              typeof parsed.snapshot === "object" &&
-              parsed.snapshot !== null
-                ? (parsed.snapshot as DesktopSnapshot)
-                : typeof parsed.sessionListRevision === "number"
-                  ? (parsed as unknown as DesktopSnapshot)
+              parsed.kind === "full" && isDesktopSnapshotPayload(parsed.snapshot)
+                ? parsed.snapshot
+                : isDesktopSnapshotPayload(parsed)
+                  ? parsed
                   : undefined;
 
             if (snapshot) {
