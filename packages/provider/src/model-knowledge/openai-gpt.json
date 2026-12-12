@@ -5,6 +5,15 @@
   },
   "models": [
     {
+      "match": "gpt-6\\.3-astra(?:$|[-_])",
+      "declare": {
+        "supportedReasoningEfforts": ["low", "medium", "high", "xhigh", "max"],
+        "supportedReasoningModes": ["standard"],
+        "serviceTiers": ["auto", "default", "fast"]
+      },
+      "note": "GPT-6.3 Astra keeps the GPT-6.2 Astra effort levels but currently supports neither Pro reasoning nor the Ultrafast tier."
+    },
+    {
       "match": "gpt-6\\.2-(?:astra|sol)(?:$|[-_])",
       "declare": {
         "supportedReasoningEfforts": ["low", "medium", "high", "xhigh", "max"],
