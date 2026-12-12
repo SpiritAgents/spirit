@@ -26,7 +26,7 @@ use crate::{
 pub(crate) struct ModelAddFormPlan<'a> {
     pub effective_values: Map<String, Value>,
     pub visible_fields: Vec<&'a ConnectFormField>,
-    pub bulk: bool,
+    pub supports_catalog: bool,
     pub manual_single: bool,
     pub supports_manual: bool,
     pub has_authorization: bool,
@@ -57,15 +57,15 @@ impl<'a> ModelAddFormPlan<'a> {
             visible_fields.push(field);
         }
 
-        let bulk = contribution.models.catalog;
+        let supports_catalog = contribution.models.catalog;
         let supports_manual = contribution.models.manual;
-        let manual_single = !bulk && supports_manual;
+        let manual_single = !supports_catalog && supports_manual;
         let has_authorization = contribution.authorization.is_some();
 
         Self {
             effective_values,
             visible_fields,
-            bulk,
+            supports_catalog,
             manual_single,
             supports_manual,
             has_authorization,
@@ -81,7 +81,7 @@ pub(crate) struct ParsedModelAddForm {
     pub display_name: String,
     pub has_authorization: bool,
     pub supports_manual: bool,
-    pub bulk: bool,
+    pub supports_catalog: bool,
     pub config: Map<String, Value>,
     pub credentials: BTreeMap<String, String>,
     pub model_name: Option<String>,
@@ -739,7 +739,7 @@ pub(crate) fn parse_model_add_connection(
         display_name: contribution.display_name.clone(),
         has_authorization: plan.has_authorization,
         supports_manual: plan.supports_manual,
-        bulk: plan.bulk,
+        supports_catalog: plan.supports_catalog,
         config,
         credentials,
         model_name,
@@ -1087,7 +1087,7 @@ mod tests {
         let parsed = parse_model_add_connection(&form).expect("parse connectForm");
         assert_eq!(parsed.extension_id, "built-in/sample-cloud");
         assert_eq!(parsed.provider_id, "sample-cloud");
-        assert!(parsed.bulk);
+        assert!(parsed.supports_catalog);
         assert_eq!(parsed.config.get("region"), Some(&json!("eu")));
         assert_eq!(parsed.config.get("tenantId"), Some(&json!("tenant-eu-1")));
         assert_eq!(parsed.config.get("useProxy"), Some(&json!(true)));
@@ -1139,7 +1139,7 @@ mod tests {
         let parsed = parse_model_add_connection(&form).expect("parse manual provider");
         assert_eq!(parsed.provider_id, "sample-manual");
         assert!(parsed.has_authorization);
-        assert!(!parsed.bulk);
+        assert!(!parsed.supports_catalog);
         assert_eq!(parsed.model_name.as_deref(), Some("custom-model-1"));
         assert_eq!(parsed.context_length, Some(65536));
         assert_eq!(
@@ -1322,11 +1322,10 @@ mod tests {
                 "Region".to_string(),
             ]
         );
-        assert!(!labels.contains(&t!("form.model.field.mode.label").into_owned()));
         assert!(!labels.contains(&t!("form.model.field.model_name.label").into_owned()));
 
         let parsed = parse_model_add_connection(&form).expect("parse hybrid provider");
-        assert!(parsed.bulk);
+        assert!(parsed.supports_catalog);
         assert!(parsed.supports_manual);
         assert_eq!(parsed.model_name, None);
         assert_eq!(parsed.context_length, None);

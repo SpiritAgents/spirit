@@ -6,6 +6,8 @@ use crate::host_runtime::{
 pub(super) fn apply_runtime_events(shell: &mut TuiShell) -> bool {
     let events = shell.runtime.drain_events();
     let had_events = !events.is_empty();
+    let mut providers_changed_sync_config = false;
+    let mut providers_changed_refresh_picker = false;
     for event in events {
         match event {
             RuntimeEvent::PushMessage(msg) => shell.messages.push(msg),
@@ -147,10 +149,32 @@ pub(super) fn apply_runtime_events(shell: &mut TuiShell) -> bool {
                     }
                 }
             }
+            RuntimeEvent::ProvidersChanged { reason, .. } => {
+                providers_changed_refresh_picker = true;
+                if reason != "catalog" {
+                    providers_changed_sync_config = true;
+                }
+            }
         }
+    }
+
+    let mut changed = had_events;
+    if providers_changed_sync_config {
+        shell.pending_provider_config_sync = true;
+    }
+    if shell.flush_pending_provider_config_sync() {
+        changed = true;
+    }
+    if providers_changed_refresh_picker
+        && shell.overlay.is_model()
+        && let Ok(resp) = shell.runtime.provider_list_instances(None)
+    {
+        shell
+            .overlay
+            .update_model_items(pickers::model_picker_items_from_instances(&resp.instances));
     }
 
     shell.sync_persisted_standalone_pending_aux();
     shell.sync_subagent_approval_input_state();
-    had_events
+    changed
 }

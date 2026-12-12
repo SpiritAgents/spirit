@@ -491,9 +491,6 @@ pub(in crate::ui) fn build_model_picker_lines(
         if model.instance_status == "unavailable" {
             tags.push(t!("tui.model_picker.status.unavailable").into_owned());
         }
-        if model.delisted {
-            tags.push(t!("tui.model_picker.status.delisted").into_owned());
-        }
         if model.profile_source == "unknown" {
             tags.push(t!("tui.model_picker.status.unknown").into_owned());
         }

@@ -134,6 +134,13 @@ impl RuntimeHandle {
         self.backend.provider_list_instances(locale)
     }
 
+    pub fn provider_list_instances_warmed(
+        &mut self,
+        locale: Option<&str>,
+    ) -> Result<crate::host_protocol::ProviderListInstancesResponse> {
+        self.backend.provider_list_instances_warmed(locale)
+    }
+
     pub fn provider_connect(
         &mut self,
         request: &crate::host_protocol::ProviderConnectRequest,
@@ -156,26 +163,27 @@ impl RuntimeHandle {
         self.backend.provider_models_refresh(instance_id, force)
     }
 
-    pub fn provider_models_add(
+    pub fn provider_manual_models_add(
         &mut self,
-        request: &crate::host_protocol::ProviderModelsAddRequest,
-    ) -> Result<crate::host_protocol::ProviderModelsAddResponse> {
-        self.backend.provider_models_add(request)
+        request: &crate::host_protocol::ProviderManualModelsAddRequest,
+    ) -> Result<crate::host_protocol::ProviderManualModelsAddResponse> {
+        self.backend.provider_manual_models_add(request)
     }
 
-    pub fn provider_models_remove(
+    pub fn provider_manual_models_remove(
         &mut self,
         instance_id: &str,
         model_name: &str,
-    ) -> Result<crate::host_protocol::ProviderModelsRemoveResponse> {
-        self.backend.provider_models_remove(instance_id, model_name)
+    ) -> Result<crate::host_protocol::ProviderManualModelsRemoveResponse> {
+        self.backend
+            .provider_manual_models_remove(instance_id, model_name)
     }
 
-    pub fn provider_models_update(
+    pub fn provider_models_update_preferences(
         &mut self,
-        request: &crate::host_protocol::ProviderModelsUpdateRequest,
-    ) -> Result<crate::host_protocol::ProviderModelsUpdateResponse> {
-        self.backend.provider_models_update(request)
+        request: &crate::host_protocol::ProviderModelsUpdatePreferencesRequest,
+    ) -> Result<crate::host_protocol::ProviderModelsUpdatePreferencesResponse> {
+        self.backend.provider_models_update_preferences(request)
     }
 
     pub fn provider_auth_begin(

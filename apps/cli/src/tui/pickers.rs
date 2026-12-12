@@ -1,9 +1,10 @@
 use super::image_paths::list_local_image_files;
 use super::*;
 use crate::host_protocol::{
-    PatchField, ProviderInspectedInstance, ProviderModelIntentPatch, ProviderModelsUpdateRequest,
+    PatchField, ProviderInspectedInstance, ProviderModelPreferencesPatch,
+    ProviderModelsUpdatePreferencesRequest,
 };
-use crate::model_registry::ModelRef;
+use crate::model_registry::{ModelRef, model_ref_key};
 use crate::view::ModelPickerItemView;
 
 pub(crate) fn model_picker_items_from_instances(
@@ -62,6 +63,7 @@ pub(crate) fn model_picker_items_from_instances(
                 .and_then(|p| p.modes.clone())
                 .unwrap_or_default();
 
+            let prefs = model.preferences.as_ref();
             items.push(ModelPickerItemView {
                 provider_id: instance.id.clone(),
                 provider_label: provider_label.clone(),
@@ -70,15 +72,14 @@ pub(crate) fn model_picker_items_from_instances(
                 instance_status: instance.status.clone(),
                 unavailable_reason: instance.unavailable_reason.clone(),
                 profile_source: model.profile_source.clone(),
-                delisted: model.delisted,
-                effort: model.selection.effort.clone(),
+                effort: prefs.and_then(|p| p.effort.clone()),
                 supported_efforts,
-                thinking_enabled: model.selection.thinking_enabled,
+                thinking_enabled: prefs.and_then(|p| p.thinking_enabled),
                 thinking_switchable,
                 thinking_default_on,
-                service_tier: model.selection.service_tier.clone(),
+                service_tier: prefs.and_then(|p| p.service_tier.clone()),
                 supported_service_tiers,
-                mode: model.selection.mode.clone(),
+                mode: prefs.and_then(|p| p.mode.clone()),
                 supported_modes,
                 knobs_error: model.knobs_error.clone(),
             });
@@ -264,17 +265,17 @@ impl TuiShell {
         knob_name: &str,
         mutate: F,
     ) where
-        F: FnOnce(&mut ProviderModelIntentPatch) -> String,
+        F: FnOnce(&mut ProviderModelPreferencesPatch) -> String,
     {
-        let mut patch = ProviderModelIntentPatch::default();
+        let mut patch = ProviderModelPreferencesPatch::default();
         let display_value = mutate(&mut patch);
 
-        let request = ProviderModelsUpdateRequest {
+        let request = ProviderModelsUpdatePreferencesRequest {
             instance_id: item.provider_id.clone(),
             model_name: item.name.clone(),
             patch,
         };
-        match self.runtime.provider_models_update(&request) {
+        match self.runtime.provider_models_update_preferences(&request) {
             Ok(_) => {
                 self.sync_runtime_config_from_daemon();
                 if let Ok(resp) = self.runtime.provider_list_instances(None) {
@@ -515,14 +516,24 @@ impl TuiShell {
     }
 
     pub(super) fn open_model_picker(&mut self) {
-        let items = match self.runtime.provider_list_instances(None) {
+        let items = match self.runtime.provider_list_instances_warmed(None) {
             Ok(resp) => model_picker_items_from_instances(&resp.instances),
             Err(err) => {
                 self.push_agent_message(err.to_string());
                 return;
             }
         };
+        let active = self.runtime.config().active_model.clone();
         if items.is_empty() {
+            if !active.is_empty() {
+                self.push_agent_message(
+                    t!(
+                        "tui.model_picker.active_unavailable",
+                        model = model_ref_key(&active)
+                    )
+                    .into_owned(),
+                );
+            }
             self.messages.push(ThreadMessage {
                 role: MessageRole::Agent,
                 content: t!("tui.model_picker.empty").into_owned(),
@@ -531,14 +542,26 @@ impl TuiShell {
             return;
         }
 
-        let index = items
-            .iter()
-            .position(|item| {
-                item.provider_id == self.runtime.config().active_model.provider_id
-                    && item.name == self.runtime.config().active_model.name
-            })
-            .unwrap_or(0);
+        let active_index = if active.is_empty() {
+            None
+        } else {
+            items
+                .iter()
+                .position(|item| item.provider_id == active.provider_id && item.name == active.name)
+        };
+        let active_unavailable = !active.is_empty()
+            && active_index.is_none_or(|idx| items[idx].instance_status == "unavailable");
+        let index = active_index.unwrap_or(0);
         self.reset_primary_picker_overlay();
+        if active_unavailable {
+            self.push_agent_message(
+                t!(
+                    "tui.model_picker.active_unavailable",
+                    model = model_ref_key(&active)
+                )
+                .into_owned(),
+            );
+        }
         self.set_active_overlay(ActiveOverlay::Model { index, items });
     }
 
@@ -640,7 +663,52 @@ impl TuiShell {
 
 #[cfg(test)]
 mod tests {
-    use super::next_optional_cycle_value;
+    use super::{model_picker_items_from_instances, next_optional_cycle_value};
+    use crate::host_protocol::{
+        ProviderInspectedInstance, ProviderInspectedModel, ProviderModelPreferences,
+    };
+
+    #[test]
+    fn model_picker_items_reads_preferences_from_inspected_models() {
+        let instances = vec![ProviderInspectedInstance {
+            id: "gateway".to_string(),
+            extension_id: "built-in/gateway".to_string(),
+            provider: "gateway".to_string(),
+            label: Some("Primary Gateway".to_string()),
+            enabled: true,
+            status: "ready".to_string(),
+            unavailable_reason: None,
+            unavailable_detail: None,
+            contribution: None,
+            credentials_configured: true,
+            config_errors: Vec::new(),
+            models: vec![ProviderInspectedModel {
+                name: "model-1".to_string(),
+                in_catalog: true,
+                is_manual: false,
+                preferences: Some(ProviderModelPreferences {
+                    effort: Some("high".to_string()),
+                    thinking_enabled: Some(true),
+                    service_tier: Some("priority".to_string()),
+                    mode: Some("deep".to_string()),
+                    profile: None,
+                }),
+                manual_profile: None,
+                profile: None,
+                profile_source: "catalog".to_string(),
+                knobs_error: None,
+                knobs_error_field: None,
+            }],
+            catalog: None,
+        }];
+
+        let items = model_picker_items_from_instances(&instances);
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].effort.as_deref(), Some("high"));
+        assert_eq!(items[0].thinking_enabled, Some(true));
+        assert_eq!(items[0].service_tier.as_deref(), Some("priority"));
+        assert_eq!(items[0].mode.as_deref(), Some("deep"));
+    }
 
     #[test]
     fn next_optional_cycle_value_includes_unset_step_for_single_and_multi_values() {

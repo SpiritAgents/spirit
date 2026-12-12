@@ -1153,7 +1153,7 @@ fn handle_daemon_error_treats_local_non_transport_errors_as_non_fatal() {
 
 #[test]
 fn update_config_in_daemon_validates_before_persisting_and_aborts_on_error() {
-    use crate::model_registry::{ModelEntry, ModelRef, ProviderEntry};
+    use crate::model_registry::{ManualModelEntry, ModelRef, ProviderEntry};
 
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -1176,7 +1176,7 @@ fn update_config_in_daemon_validates_before_persisting_and_aborts_on_error() {
                     "id": id,
                     "result": {
                         "schemaVersion": 1,
-                        "providers": [{ "id": "acme", "models": [{ "name": "acme-1" }, { "name": "acme-2" }] }],
+                        "providers": [{ "id": "acme", "manualModels": [{ "name": "acme-1" }, { "name": "acme-2" }] }],
                         "activeModel": { "providerId": "acme", "name": "acme-1" },
                         "tui": "inline"
                     }
@@ -1199,14 +1199,14 @@ fn update_config_in_daemon_validates_before_persisting_and_aborts_on_error() {
     runtime.config = AppConfig {
         providers: vec![ProviderEntry {
             id: "acme".to_string(),
-            models: vec![
-                ModelEntry {
+            manual_models: vec![
+                ManualModelEntry {
                     name: "acme-1".to_string(),
-                    ..ModelEntry::default()
+                    ..ManualModelEntry::default()
                 },
-                ModelEntry {
+                ManualModelEntry {
                     name: "acme-2".to_string(),
-                    ..ModelEntry::default()
+                    ..ManualModelEntry::default()
                 },
             ],
             ..ProviderEntry::default()
@@ -1235,7 +1235,7 @@ fn update_config_in_daemon_validates_before_persisting_and_aborts_on_error() {
 
 #[test]
 fn update_config_in_daemon_reloads_canonical_config_orders_rpcs_and_propagates_reload_failure() {
-    use crate::model_registry::{ModelEntry, ModelRef, ProviderEntry};
+    use crate::model_registry::{ManualModelEntry, ModelRef, ProviderEntry};
 
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -1257,12 +1257,12 @@ fn update_config_in_daemon_reloads_canonical_config_orders_rpcs_and_propagates_r
                 "host.validateConfig" => {
                     // Verify the candidate validated against the freshly reloaded daemon
                     // providers list (which includes externally added `acme-3`).
-                    let models = req["params"]["config"]["providers"][0]["models"]
+                    let models = req["params"]["config"]["providers"][0]["manualModels"]
                         .as_array()
                         .unwrap();
                     assert!(
                         models.iter().any(|m| m["name"] == "acme-3"),
-                        "validateConfig must include externally added provider models"
+                        "validateConfig must include externally added provider manualModels"
                     );
                     json!({ "jsonrpc": "2.0", "id": id, "result": { "ok": true } })
                 }
@@ -1278,7 +1278,7 @@ fn update_config_in_daemon_reloads_canonical_config_orders_rpcs_and_propagates_r
                             "id": id,
                             "result": {
                                 "schemaVersion": 1,
-                                "providers": [{ "id": "acme", "models": [{ "name": "acme-1" }, { "name": "acme-3" }] }],
+                                "providers": [{ "id": "acme", "manualModels": [{ "name": "acme-1" }, { "name": "acme-3" }] }],
                                 "activeModel": { "providerId": "acme", "name": "acme-1" },
                                 "tui": "inline"
                             }
@@ -1289,7 +1289,7 @@ fn update_config_in_daemon_reloads_canonical_config_orders_rpcs_and_propagates_r
                             "id": id,
                             "result": {
                                 "schemaVersion": 1,
-                                "providers": [{ "id": "acme", "models": [{ "name": "acme-1" }, { "name": "acme-3" }] }],
+                                "providers": [{ "id": "acme", "manualModels": [{ "name": "acme-1" }, { "name": "acme-3" }] }],
                                 "activeModel": { "providerId": "acme", "name": "acme-3" },
                                 "tui": "inline"
                             }
@@ -1300,7 +1300,7 @@ fn update_config_in_daemon_reloads_canonical_config_orders_rpcs_and_propagates_r
                             "id": id,
                             "result": {
                                 "schemaVersion": 1,
-                                "providers": [{ "id": "acme", "models": [{ "name": "acme-1" }, { "name": "acme-3" }] }],
+                                "providers": [{ "id": "acme", "manualModels": [{ "name": "acme-1" }, { "name": "acme-3" }] }],
                                 "activeModel": { "providerId": "acme", "name": "acme-3" },
                                 "tui": "inline"
                             }
@@ -1327,9 +1327,9 @@ fn update_config_in_daemon_reloads_canonical_config_orders_rpcs_and_propagates_r
     runtime.config = AppConfig {
         providers: vec![ProviderEntry {
             id: "acme".to_string(),
-            models: vec![ModelEntry {
+            manual_models: vec![ManualModelEntry {
                 name: "acme-1".to_string(),
-                ..ModelEntry::default()
+                ..ManualModelEntry::default()
             }],
             ..ProviderEntry::default()
         }],
@@ -1376,7 +1376,7 @@ fn update_config_in_daemon_reloads_canonical_config_orders_rpcs_and_propagates_r
 
 #[test]
 fn sync_config_from_daemon_applies_daemon_config_without_revalidating() {
-    use crate::model_registry::{ModelEntry, ModelRef, ProviderEntry};
+    use crate::model_registry::{ManualModelEntry, ModelRef, ProviderEntry};
 
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -1399,7 +1399,7 @@ fn sync_config_from_daemon_applies_daemon_config_without_revalidating() {
                     "id": id,
                     "result": {
                         "schemaVersion": 1,
-                        "providers": [{ "id": "acme", "models": [{ "name": "acme-1" }, { "name": "acme-2" }] }],
+                        "providers": [{ "id": "acme", "manualModels": [{ "name": "acme-1" }, { "name": "acme-2" }] }],
                         "activeModel": { "providerId": "acme", "name": "acme-2" },
                         "tui": "inline"
                     }
@@ -1420,9 +1420,9 @@ fn sync_config_from_daemon_applies_daemon_config_without_revalidating() {
     runtime.config = AppConfig {
         providers: vec![ProviderEntry {
             id: "acme".to_string(),
-            models: vec![ModelEntry {
+            manual_models: vec![ManualModelEntry {
                 name: "acme-1".to_string(),
-                ..ModelEntry::default()
+                ..ManualModelEntry::default()
             }],
             ..ProviderEntry::default()
         }],
@@ -1523,7 +1523,7 @@ fn classify_reconnect_error_preserves_domain_failure_and_wraps_transport_errors(
 
 #[test]
 fn sync_config_from_daemon_retries_session_replace_config_after_previous_failure() {
-    use crate::model_registry::{ModelEntry, ModelRef, ProviderEntry};
+    use crate::model_registry::{ManualModelEntry, ModelRef, ProviderEntry};
 
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -1547,7 +1547,7 @@ fn sync_config_from_daemon_retries_session_replace_config_after_previous_failure
                     "id": id,
                     "result": {
                         "schemaVersion": 1,
-                        "providers": [{ "id": "acme", "models": [{ "name": "acme-1" }, { "name": "acme-2" }] }],
+                        "providers": [{ "id": "acme", "manualModels": [{ "name": "acme-1" }, { "name": "acme-2" }] }],
                         "activeModel": { "providerId": "acme", "name": "acme-2" },
                         "tui": "inline"
                     }
@@ -1580,9 +1580,9 @@ fn sync_config_from_daemon_retries_session_replace_config_after_previous_failure
     runtime.config = AppConfig {
         providers: vec![ProviderEntry {
             id: "acme".to_string(),
-            models: vec![ModelEntry {
+            manual_models: vec![ManualModelEntry {
                 name: "acme-1".to_string(),
-                ..ModelEntry::default()
+                ..ManualModelEntry::default()
             }],
             ..ProviderEntry::default()
         }],
@@ -1627,4 +1627,52 @@ fn sync_config_from_daemon_retries_session_replace_config_after_previous_failure
             "session.setWebToolExposure",
         ]
     );
+}
+
+#[test]
+fn provider_changed_notification_emits_providers_changed_runtime_event() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let server = thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        accept_ws_handshake(&mut socket).unwrap();
+
+        let note = json!({
+            "jsonrpc": "2.0",
+            "method": "provider.changed",
+            "params": {
+                "reason": "catalog",
+                "instanceId": "acme"
+            }
+        })
+        .to_string();
+        write_server_frame(&mut socket, SERVER_OPCODE_TEXT, note.as_bytes(), true).unwrap();
+        let _ = read_client_frame(&mut socket);
+    });
+
+    let client = DaemonClient::connect("127.0.0.1", port, "token").unwrap();
+    let mut runtime = test_runtime_over_client(client, "sess-provider-changed");
+    let mut received = None;
+    for _ in 0..40 {
+        for event in runtime.drain_events() {
+            if let RuntimeEvent::ProvidersChanged {
+                reason,
+                instance_id,
+            } = event
+            {
+                received = Some((reason, instance_id));
+            }
+        }
+        if received.is_some() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(5));
+    }
+
+    assert_eq!(
+        received,
+        Some(("catalog".to_string(), Some("acme".to_string())))
+    );
+    runtime.client.close();
+    server.join().unwrap();
 }

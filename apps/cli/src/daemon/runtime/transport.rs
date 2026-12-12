@@ -187,6 +187,22 @@ impl DaemonRuntime {
             "remote.confirmationRequested" => {
                 self.remote_control_confirmation = Some(params);
             }
+            "provider.changed" => {
+                match serde_json::from_value::<crate::host_protocol::ProviderChangedNotification>(
+                    params,
+                ) {
+                    Ok(notification) => {
+                        self.sync
+                            .apply_bridge_events(vec![BridgeRuntimeEvent::ProvidersChanged {
+                                reason: notification.reason,
+                                instance_id: notification.instance_id,
+                            }]);
+                    }
+                    Err(err) => logging::log_event(&format!(
+                        "[daemon-runtime] failed to parse provider.changed: {err}"
+                    )),
+                }
+            }
             "runtime.event" if for_this_session => {
                 let event_value = params.get("event").cloned().unwrap_or(Value::Null);
                 let raw_kind = event_value

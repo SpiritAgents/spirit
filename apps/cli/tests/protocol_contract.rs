@@ -8,12 +8,13 @@ use spirit::{
         PatchField, ProviderAuthBeginRequest, ProviderAuthBeginResponse,
         ProviderAuthCancelResponse, ProviderAuthPollRequest, ProviderAuthPollResponse,
         ProviderAuthorizationStep, ProviderConnectRequest, ProviderConnectResponse,
-        ProviderListCatalogResponse, ProviderListInstancesResponse, ProviderModelsAddRequest,
-        ProviderModelsAddResponse, ProviderModelsListResponse, ProviderModelsRefreshResponse,
-        ProviderModelsUpdateRequest, ProviderModelsUpdateResponse, SessionAbortOutcome,
-        SessionAbortRequest, SessionAbortResponse, SessionTurnFinishedNotification,
-        SessionTurnStopReason, SetActiveModelOption, WorkspaceCapabilityTrustDecision,
-        WorkspaceCapabilityTrustRequest, is_connect_form_field_visible, normalize_effort_token,
+        ProviderListCatalogResponse, ProviderListInstancesResponse, ProviderManualModelsAddRequest,
+        ProviderManualModelsAddResponse, ProviderModelsListResponse, ProviderModelsRefreshResponse,
+        ProviderModelsUpdatePreferencesRequest, ProviderModelsUpdatePreferencesResponse,
+        SessionAbortOutcome, SessionAbortRequest, SessionAbortResponse,
+        SessionTurnFinishedNotification, SessionTurnStopReason, SetActiveModelOption,
+        WorkspaceCapabilityTrustDecision, WorkspaceCapabilityTrustRequest,
+        is_connect_form_field_visible, normalize_effort_token,
     },
     ports::{
         ArchivedLlmMessage, AssistantAuxArchiveEntry, ChatArchive, LlmContentPart,
@@ -333,6 +334,23 @@ fn provider_catalog_instances_models_and_auth_contract() {
     assert_eq!(primary.status, "ready");
     assert!(primary.credentials_configured);
     assert_eq!(primary.models.len(), 2);
+    assert!(primary.models[0].in_catalog);
+    assert!(!primary.models[0].is_manual);
+    assert_eq!(
+        primary.models[0]
+            .preferences
+            .as_ref()
+            .and_then(|prefs| prefs.effort.as_deref()),
+        Some("high")
+    );
+    assert_eq!(
+        primary.catalog.as_ref().map(|catalog| (
+            catalog.state.as_str(),
+            catalog.refreshing,
+            catalog.stale
+        )),
+        Some(("ready", false, Some(false)))
+    );
     let first_profile = primary.models[0]
         .profile
         .as_ref()
@@ -345,6 +363,8 @@ fn provider_catalog_instances_models_and_auth_contract() {
             .as_ref()
             .is_some_and(|thinking| thinking.switchable && !thinking.always)
     );
+    assert!(!primary.models[1].in_catalog);
+    assert!(primary.models[1].is_manual);
     let second_profile = primary.models[1]
         .profile
         .as_ref()
@@ -395,55 +415,103 @@ fn provider_catalog_instances_models_and_auth_contract() {
         Some("spirit-test-service")
     );
 
+    assert_eq!(
+        connect_req
+            .manual_models
+            .as_ref()
+            .map(|models| models.len()),
+        Some(1)
+    );
+    assert_eq!(connect_req.prime_catalog, Some(true));
+
     let connect_res: ProviderConnectResponse = parse_section(&root, "provider", "connectResponse");
     assert_eq!(connect_res.instance.id, "team-gateway");
     assert_eq!(
         connect_res.instance.credential_slots,
         vec!["apiKey", "backupKey"]
     );
+    assert_eq!(connect_res.instance.manual_models.len(), 1);
+    assert_eq!(
+        connect_res.instance.manual_models[0].name,
+        "studio-manual-v1"
+    );
 
     let models_list: ProviderModelsListResponse =
         parse_section(&root, "provider", "modelsListResponse");
     assert_eq!(models_list.instance_id, "team-gateway");
-    assert_eq!(models_list.catalog_models.len(), 1);
-    assert_eq!(models_list.stale, Some(false));
+    assert_eq!(models_list.models.len(), 1);
+    assert!(models_list.models[0].in_catalog);
+    assert!(!models_list.models[0].is_manual);
+    assert_eq!(
+        models_list.catalog.as_ref().and_then(|c| c.stale),
+        Some(false)
+    );
 
     let models_refresh: ProviderModelsRefreshResponse =
         parse_section(&root, "provider", "modelsRefreshResponse");
     assert_eq!(models_refresh.models.len(), 1);
-
-    let models_add_req: ProviderModelsAddRequest =
-        parse_section(&root, "provider", "modelsAddRequest");
+    assert!(models_refresh.models[0].in_catalog);
     assert_eq!(
-        models_add_req.set_active_model,
+        models_refresh.catalog.as_ref().map(|c| c.state.as_str()),
+        Some("ready")
+    );
+
+    let manual_add_req: ProviderManualModelsAddRequest =
+        parse_section(&root, "provider", "manualModelsAddRequest");
+    assert_eq!(
+        manual_add_req.set_active_model,
         Some(SetActiveModelOption::Bool(true))
     );
+    assert_eq!(manual_add_req.models.len(), 1);
+    assert_eq!(manual_add_req.models[0].name, "studio-manual-v2");
 
-    let models_add_res: ProviderModelsAddResponse =
-        parse_section(&root, "provider", "modelsAddResponse");
-    assert_eq!(models_add_res.added, vec!["studio-fast-v1"]);
+    let manual_add_res: ProviderManualModelsAddResponse =
+        parse_section(&root, "provider", "manualModelsAddResponse");
+    assert_eq!(manual_add_res.added, vec!["studio-manual-v2"]);
+    assert_eq!(manual_add_res.instance.manual_models.len(), 1);
 
-    let models_update_req: ProviderModelsUpdateRequest =
-        parse_section(&root, "provider", "modelsUpdateRequest");
-    assert_eq!(models_update_req.instance_id, "team-gateway");
-    assert_eq!(models_update_req.model_name, "studio-fast-v1");
+    let prefs_update_req: ProviderModelsUpdatePreferencesRequest =
+        parse_section(&root, "provider", "modelsUpdatePreferencesRequest");
+    assert_eq!(prefs_update_req.instance_id, "team-gateway");
+    assert_eq!(prefs_update_req.model_name, "studio-fast-v1");
     assert_eq!(
-        models_update_req.patch.effort,
+        prefs_update_req.patch.effort,
         PatchField::Set("high".to_string())
     );
-    assert_eq!(models_update_req.patch.service_tier, PatchField::Clear);
-    assert_eq!(models_update_req.patch.thinking_enabled, PatchField::Omit);
-    assert_eq!(models_update_req.patch.mode, PatchField::Omit);
-    assert_eq!(models_update_req.patch.profile, PatchField::Omit);
+    assert_eq!(prefs_update_req.patch.service_tier, PatchField::Clear);
+    assert_eq!(prefs_update_req.patch.thinking_enabled, PatchField::Omit);
+    assert_eq!(prefs_update_req.patch.mode, PatchField::Omit);
+    assert_eq!(prefs_update_req.patch.profile, PatchField::Omit);
     assert_eq!(
-        serde_json::to_value(&models_update_req).expect("serialize modelsUpdateRequest"),
-        root["provider"]["modelsUpdateRequest"]
+        serde_json::to_value(&prefs_update_req).expect("serialize modelsUpdatePreferencesRequest"),
+        root["provider"]["modelsUpdatePreferencesRequest"]
     );
 
-    let models_update_res: ProviderModelsUpdateResponse =
-        parse_section(&root, "provider", "modelsUpdateResponse");
-    assert_eq!(models_update_res.model.effort.as_deref(), Some("high"));
-    assert_eq!(models_update_res.model.service_tier, None);
+    let prefs_update_res: ProviderModelsUpdatePreferencesResponse =
+        parse_section(&root, "provider", "modelsUpdatePreferencesResponse");
+    assert_eq!(prefs_update_res.model_name, "studio-fast-v1");
+    assert_eq!(
+        prefs_update_res
+            .preferences
+            .as_ref()
+            .and_then(|prefs| prefs.effort.as_deref()),
+        Some("high")
+    );
+    assert_eq!(
+        prefs_update_res
+            .preferences
+            .as_ref()
+            .and_then(|prefs| prefs.service_tier.as_deref()),
+        None
+    );
+    assert_eq!(
+        prefs_update_res
+            .instance
+            .model_preferences
+            .get("studio-fast-v1")
+            .and_then(|prefs| prefs.effort.as_deref()),
+        Some("high")
+    );
 
     let auth_begin_req: ProviderAuthBeginRequest =
         parse_section(&root, "provider", "authBeginRequest");

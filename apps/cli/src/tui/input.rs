@@ -404,10 +404,32 @@ impl TuiShell {
             return;
         }
 
-        if !trimmed_message.starts_with('/') && !self.runtime.config().has_sendable_active_model() {
-            self.scroll_history_to_bottom();
-            self.push_agent_message(t!("tui.send.no_active_model").into_owned());
-            return;
+        if !trimmed_message.starts_with('/') {
+            self.flush_pending_provider_config_sync();
+            let active = self.runtime.config().active_model.clone();
+            if active.is_empty() {
+                self.scroll_history_to_bottom();
+                self.push_agent_message(t!("tui.send.no_active_model").into_owned());
+                return;
+            }
+            let sendable = match self.runtime.provider_list_instances(None) {
+                Ok(listed) => crate::model_registry::model_ref_is_sendable_in_instances(
+                    &listed.instances,
+                    &active,
+                ),
+                Err(_) => self.runtime.config().has_sendable_active_model(),
+            };
+            if !sendable {
+                self.scroll_history_to_bottom();
+                self.push_agent_message(
+                    t!(
+                        "tui.model_picker.active_unavailable",
+                        model = crate::model_registry::model_ref_key(&active)
+                    )
+                    .into_owned(),
+                );
+                return;
+            }
         }
 
         self.scroll_history_to_bottom();

@@ -9,7 +9,8 @@ use crate::{
     host_protocol::{
         BridgeChatArchive, BridgeDesktopTimelineResult, BridgeManualToolCommandStartResult,
         BridgeRuntimeEvent, BridgeRuntimeSnapshot, BridgeToolApprovalPrompt,
-        BridgeToolApprovalRequest, ProviderListCatalogResponse, ProviderListInstancesResponse,
+        BridgeToolApprovalRequest, ProviderChangedNotification, ProviderListCatalogResponse,
+        ProviderListInstancesResponse,
     },
     ports::{ApprovalLevel, ArchivedLlmMessage},
     runtime_sync::RuntimeSyncState,
@@ -100,6 +101,11 @@ fn runtime_event_fixtures_deserialize_canonical_daemon_shapes() {
         json!({
             "kind": "context-usage-updated",
             "usage": { "inputTokens": 100, "outputTokens": 50, "totalTokens": 150 }
+        }),
+        json!({
+            "kind": "providers-changed",
+            "reason": "catalog",
+            "instanceId": "local-gateway"
         }),
     ];
 
@@ -222,6 +228,14 @@ fn snapshot_archive_timeline_and_provider_dtos_match_wire_contract() {
     let instances: ProviderListInstancesResponse =
         serde_json::from_value(json!({ "instances": [] })).expect("provider instances deserialize");
     assert!(instances.instances.is_empty());
+
+    let changed: ProviderChangedNotification = serde_json::from_value(json!({
+        "reason": "catalog",
+        "instanceId": "local-gateway"
+    }))
+    .expect("provider changed notification deserializes");
+    assert_eq!(changed.reason, "catalog");
+    assert_eq!(changed.instance_id.as_deref(), Some("local-gateway"));
 
     let stored = stored_session_document(json!({
         "sessionId": "sess-contract-1",

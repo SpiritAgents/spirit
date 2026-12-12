@@ -1,4 +1,8 @@
 use super::super::*;
+use crate::model_registry::{
+    find_inspected_model, model_ref_is_sendable_in_instances, model_ref_key,
+    parse_model_ref_selector_from_instances,
+};
 
 pub(super) fn parse_optional_knob_clear_or_value(raw: &str) -> Option<String> {
     let trimmed = raw.trim();
@@ -16,7 +20,7 @@ impl TuiShell {
     pub(crate) fn handle_model_slash(&mut self, args: &[&str]) {
         match args {
             [] => self.open_model_picker(),
-            ["list"] => match self.runtime.provider_list_instances(None) {
+            ["list"] => match self.runtime.provider_list_instances_warmed(None) {
                 Ok(resp) => {
                     let list = resp
                         .instances
@@ -30,9 +34,6 @@ impl TuiShell {
                                         t!("tui.model_picker.status.unavailable").into_owned(),
                                     );
                                 }
-                                if model.delisted {
-                                    flags.push(t!("tui.model_picker.status.delisted").into_owned());
-                                }
                                 if model.profile_source == "unknown" {
                                     flags.push(t!("tui.model_picker.status.unknown").into_owned());
                                 }
@@ -45,6 +46,7 @@ impl TuiShell {
                         })
                         .collect::<Vec<_>>()
                         .join(", ");
+                    let active = self.runtime.config().active_model.clone();
                     self.messages.push(ThreadMessage {
                         role: MessageRole::Agent,
                         content: t!(
@@ -55,6 +57,17 @@ impl TuiShell {
                         .into_owned(),
                         tool_block: None,
                     });
+                    if !active.is_empty()
+                        && !model_ref_is_sendable_in_instances(&resp.instances, &active)
+                    {
+                        self.push_agent_message(
+                            t!(
+                                "tui.model_picker.active_unavailable",
+                                model = model_ref_key(&active)
+                            )
+                            .into_owned(),
+                        );
+                    }
                 }
                 Err(err) => self.push_agent_message(err.to_string()),
             },
@@ -66,24 +79,40 @@ impl TuiShell {
                 });
             }
             ["use", model] => {
-                let config = self.runtime.config().clone();
-                let model_ref = match config.parse_model_ref_selector(model) {
-                    Ok(model_ref) => model_ref,
-                    Err(message) => {
-                        self.messages.push(ThreadMessage {
-                            role: MessageRole::Agent,
-                            content: message,
-                            tool_block: None,
-                        });
+                let listed = match self.runtime.provider_list_instances_warmed(None) {
+                    Ok(resp) => resp,
+                    Err(err) => {
+                        self.push_agent_message(err.to_string());
                         return;
                     }
                 };
-                if !config.model_ref_exists(&model_ref) {
-                    self.messages.push(ThreadMessage {
-                        role: MessageRole::Agent,
-                        content: t!("tui.model.not_found", model = model).into_owned(),
-                        tool_block: None,
-                    });
+                let model_ref =
+                    match parse_model_ref_selector_from_instances(&listed.instances, model) {
+                        Ok(model_ref) => model_ref,
+                        Err(message) => {
+                            self.messages.push(ThreadMessage {
+                                role: MessageRole::Agent,
+                                content: message,
+                                tool_block: None,
+                            });
+                            return;
+                        }
+                    };
+                if let Some((instance, _)) = find_inspected_model(&listed.instances, &model_ref)
+                    && instance.status == "unavailable"
+                {
+                    let reason = instance
+                        .unavailable_reason
+                        .as_deref()
+                        .unwrap_or("unavailable");
+                    self.push_agent_message(
+                        t!(
+                            "tui.model_picker.unavailable_selected",
+                            provider = instance.id,
+                            reason = reason
+                        )
+                        .into_owned(),
+                    );
                     return;
                 }
                 match self.runtime.update_config_in_daemon(|cfg| {
@@ -173,35 +202,46 @@ impl TuiShell {
                 });
             }
             ["remove", model] => {
-                let config = self.runtime.config().clone();
-                let model_ref = match config.parse_model_ref_selector(model) {
-                    Ok(model_ref) => model_ref,
-                    Err(message) => {
-                        self.messages.push(ThreadMessage {
-                            role: MessageRole::Agent,
-                            content: message,
-                            tool_block: None,
-                        });
+                let listed = match self.runtime.provider_list_instances(None) {
+                    Ok(resp) => resp,
+                    Err(err) => {
+                        self.push_agent_message(err.to_string());
                         return;
                     }
                 };
-                if !config.model_ref_exists(&model_ref) {
-                    self.messages.push(ThreadMessage {
-                        role: MessageRole::Agent,
-                        content: t!("tui.model.not_found", model = model).into_owned(),
-                        tool_block: None,
-                    });
+                let model_ref =
+                    match parse_model_ref_selector_from_instances(&listed.instances, model) {
+                        Ok(model_ref) => model_ref,
+                        Err(message) => {
+                            self.messages.push(ThreadMessage {
+                                role: MessageRole::Agent,
+                                content: message,
+                                tool_block: None,
+                            });
+                            return;
+                        }
+                    };
+                if let Some((_, inspected)) = find_inspected_model(&listed.instances, &model_ref)
+                    && !inspected.is_manual
+                    && inspected.in_catalog
+                {
+                    self.push_agent_message(t!("tui.model.catalog_remove_disallowed").into_owned());
                     return;
                 }
                 match self
                     .runtime
-                    .provider_models_remove(&model_ref.provider_id, &model_ref.name)
+                    .provider_manual_models_remove(&model_ref.provider_id, &model_ref.name)
                 {
-                    Ok(_) => {
+                    Ok(resp) => {
                         self.sync_runtime_config_from_daemon();
+                        let content = if resp.removed {
+                            t!("tui.model.removed", model = model).into_owned()
+                        } else {
+                            t!("tui.model.not_found", model = model).into_owned()
+                        };
                         self.messages.push(ThreadMessage {
                             role: MessageRole::Agent,
-                            content: t!("tui.model.removed", model = model).into_owned(),
+                            content,
                             tool_block: None,
                         });
                     }
@@ -226,26 +266,39 @@ impl TuiShell {
 
     fn update_active_model_knob<F>(&mut self, knob_name: &str, mutate: F)
     where
-        F: FnOnce(&mut crate::host_protocol::ProviderModelIntentPatch) -> String,
+        F: FnOnce(&mut crate::host_protocol::ProviderModelPreferencesPatch) -> String,
     {
         let active = self.runtime.config().active_model.clone();
         if active.is_empty() {
             self.push_agent_message(t!("tui.send.no_active_model").into_owned());
             return;
         }
-        if !self.runtime.config().model_ref_exists(&active) {
-            self.push_agent_message(t!("tui.model.not_found", model = active.name).into_owned());
+        let listed = match self.runtime.provider_list_instances_warmed(None) {
+            Ok(resp) => resp,
+            Err(err) => {
+                self.push_agent_message(t!("tui.model_picker.knob_failed", err = err).into_owned());
+                return;
+            }
+        };
+        if find_inspected_model(&listed.instances, &active).is_none() {
+            self.push_agent_message(
+                t!(
+                    "tui.model_picker.active_unavailable",
+                    model = model_ref_key(&active)
+                )
+                .into_owned(),
+            );
             return;
         }
 
-        let mut patch = crate::host_protocol::ProviderModelIntentPatch::default();
+        let mut patch = crate::host_protocol::ProviderModelPreferencesPatch::default();
         let display_value = mutate(&mut patch);
-        let request = crate::host_protocol::ProviderModelsUpdateRequest {
+        let request = crate::host_protocol::ProviderModelsUpdatePreferencesRequest {
             instance_id: active.provider_id,
             model_name: active.name.clone(),
             patch,
         };
-        match self.runtime.provider_models_update(&request) {
+        match self.runtime.provider_models_update_preferences(&request) {
             Ok(_) => {
                 self.sync_runtime_config_from_daemon();
                 self.push_agent_message(

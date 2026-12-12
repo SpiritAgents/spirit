@@ -273,6 +273,15 @@ impl RuntimeSyncState {
                         )));
                 }
                 BridgeRuntimeEvent::ContextUsageUpdated { .. } => {}
+                BridgeRuntimeEvent::ProvidersChanged {
+                    reason,
+                    instance_id,
+                } => {
+                    self.events.push_back(RuntimeEvent::ProvidersChanged {
+                        reason,
+                        instance_id,
+                    });
+                }
                 BridgeRuntimeEvent::ToolExecutionUiUpdated {} => {}
                 // TODO(cli): project tool-execution-output-chunk into TUI shell tool cards.
                 BridgeRuntimeEvent::ToolExecutionOutputChunk { .. } => {}
