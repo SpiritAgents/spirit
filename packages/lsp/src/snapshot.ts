@@ -3,7 +3,7 @@ import {
   discoverAllLspProviders,
   type LspProviderDescriptor,
   type LspProviderId,
-} from "./index.js";
+} from "./providers.js";
 
 import type { DesktopLspProviderSnapshot, DesktopLspSnapshot } from "@spiritagent/api/types";
 
