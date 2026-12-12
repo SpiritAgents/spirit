@@ -44,7 +44,7 @@ describe("conversation-split uniqueness enforcement", () => {
     const duplicate = splitPaneAtZoneWithUniqueSession(
       base,
       "pane-2",
-      "bottom",
+      "below",
       createLeafNode("pane-3", "session-a"),
     );
     expect(duplicate).toBeNull();
@@ -52,7 +52,7 @@ describe("conversation-split uniqueness enforcement", () => {
     const unique = splitPaneAtZoneWithUniqueSession(
       base,
       "pane-2",
-      "bottom",
+      "below",
       createLeafNode("pane-3", "session-c"),
     );
     expect(unique).not.toBeNull();

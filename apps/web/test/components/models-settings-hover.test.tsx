@@ -6,6 +6,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { ModelsSettingsPanel } from "@/components/settings/models/models-settings-panel";
+import type { SettingsFormState } from "@/components/settings/types";
 import { TooltipProvider } from "@spiritagent/ui/tooltip";
 import type {
   DesktopSnapshot,
@@ -90,7 +91,7 @@ test("reconnecting a 0-model provider pre-fills existingConfig and manual provid
     <UiTestProviders>
       <TooltipProvider>
         <ModelsSettingsPanel
-          settings={{}}
+          settings={{} as SettingsFormState}
           snapshot={snapshot}
           providerCatalog={[manualContribution]}
           providerInstances={[instance]}
@@ -184,7 +185,8 @@ test("model rows stay free of inline status badges and surface delisted and unkn
         name: "custom-alpha",
         profileSource: "unknown",
         delisted: false,
-        selection: {},
+        selection: { name: "custom-alpha" },
+        profile: undefined,
       },
     ],
   };
@@ -204,16 +206,18 @@ test("model rows stay free of inline status badges and surface delisted and unkn
           name: "retired-beta",
           displayName: "Retired Beta",
           capabilities: ["languageModel"],
+          source: "catalog",
         },
         profileSource: "catalog",
         delisted: true,
-        selection: {},
+        selection: { name: "retired-beta" },
       },
       {
         name: "retired-gamma",
+        profile: undefined,
         profileSource: "unknown",
         delisted: true,
-        selection: {},
+        selection: { name: "retired-gamma" },
       },
     ],
   };
@@ -242,7 +246,7 @@ test("model rows stay free of inline status badges and surface delisted and unkn
     <UiTestProviders>
       <TooltipProvider delayDuration={0}>
         <ModelsSettingsPanel
-          settings={{}}
+          settings={{} as SettingsFormState}
           snapshot={snapshot}
           providerCatalog={[manualContribution, catalogContribution]}
           providerInstances={[manualInstance, catalogInstance]}
@@ -330,7 +334,7 @@ test("empty providerInstances renders the empty state instead of resurrecting st
     <UiTestProviders>
       <TooltipProvider>
         <ModelsSettingsPanel
-          settings={{}}
+          settings={{} as SettingsFormState}
           snapshot={snapshot}
           providerCatalog={[]}
           providerInstances={[]}

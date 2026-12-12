@@ -20,6 +20,8 @@ afterEach(() => {
 function makeChanges(count: number): GitWorkingTreeChange[] {
   return Array.from({ length: count }, (_, index) => ({
     path: `src/module-${Math.floor(index / 20)}/file-${index}.ts`,
+    indexStatus: index % 2 === 0 ? " " : "?",
+    worktreeStatus: index % 2 === 0 ? "M" : "?",
     code: index % 2 === 0 ? "M" : "??",
   }));
 }
@@ -27,6 +29,9 @@ function makeChanges(count: number): GitWorkingTreeChange[] {
 const gitSnapshot: DesktopGitSnapshot = {
   isRepository: true,
   branch: "main",
+  branches: ["main"],
+  aheadCount: 0,
+  behindCount: 0,
   hasChanges: true,
   needsPush: false,
   revision: 1,

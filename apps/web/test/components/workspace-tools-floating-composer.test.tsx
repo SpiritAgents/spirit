@@ -37,9 +37,9 @@ import {
   ComposerRichInput,
   emptySegments,
   type ComposerRichInputHandle,
-  type ModelPickerModelProfile,
   type RichSegment,
 } from "@spiritagent/ui/composer";
+import type { ModelPickerModelProfile } from "@spiritagent/ui/model-picker";
 
 import { ComposerDock } from "@/components/conversation/composer-dock";
 import type { ComposerDockSectionProps } from "@/components/conversation/conversation-view";
@@ -74,18 +74,27 @@ const modelAlpha: ModelPickerModelProfile = {
 };
 
 const noopListExplorerChildren = vi.fn(async () => ({ entries: [] }));
-const noopReadTextFile = vi.fn(async () => ({ content: "", sizeBytes: 0 }));
+const noopReadTextFile = vi.fn(async () => ({ text: "" }));
 const noopWriteTextFile = vi.fn(async () => {});
 const noopReadGitWorkingTree = vi.fn(async () => ({
-  branch: "main",
-  staged: [],
-  unstaged: [],
-  untracked: [],
-  conflicted: [],
-  truncated: false,
+  isRepository: true,
+  changes: [],
 }));
-const noopReadGitHistory = vi.fn(async () => ({ commits: [], hasMore: false }));
-const noopReadGitCommitMessage = vi.fn(async () => ({ subject: "", body: "" }));
+const noopReadGitHistory = vi.fn(async () => ({
+  isRepository: true,
+  commits: [],
+  rows: [],
+  hasMore: false,
+  logCommits: [],
+}));
+const noopReadGitCommitMessage = vi.fn(async () => ({
+  isRepository: true,
+  oid: "",
+  subject: "",
+  author: "",
+  authoredAt: "",
+  fullMessage: "",
+}));
 const noopSubmitGitChip = vi.fn(async () => true);
 
 function StaticBindingPublisher({ binding }: { binding: FocusedPaneComposerBinding }) {
@@ -264,7 +273,7 @@ describe("WorkspaceToolsFloatingComposer", () => {
   });
 
   test("renders a single frosted PendingApprovalCard above the floating Composer without duplicating hidden ComposerDock or double-triggering", () => {
-    const submitApproval = vi.fn(async () => {});
+    const submitApproval = vi.fn<DesktopRuntime["submitApproval"]>(async () => {});
     const pendingApproval: PendingToolApprovalSnapshot = {
       requestId: "req-approve-1",
       toolName: "run_shell_command",
@@ -431,7 +440,7 @@ describe("WorkspaceToolsFloatingComposer", () => {
                       showPendingApprovalInComposer
                       pendingApproval={pendingApproval}
                       showPendingQuestionsInComposer={false}
-                      pendingQuestions={null}
+                      pendingQuestions={undefined}
                       fileReferenceSelectedIndex={-1}
                       onFileReferenceSelectedIndexChange={() => {}}
                       fileReferenceMenuView="root"
@@ -707,7 +716,7 @@ describe("WorkspaceToolsFloatingComposer", () => {
                       activeSessionReadOnly={false}
                       rewindWarnings={[]}
                       showPendingApprovalInComposer={false}
-                      pendingApproval={null}
+                      pendingApproval={undefined}
                       showPendingQuestionsInComposer
                       pendingQuestions={pendingQuestions}
                       fileReferenceSelectedIndex={-1}

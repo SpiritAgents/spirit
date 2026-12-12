@@ -25,7 +25,7 @@ export default defineConfig({
     globalSetup: ["test/global-setup-data-dir.mjs"],
     setupFiles: ["test/setup-isolated-data-dir.mjs"],
     // Component tests (.tsx) opt into jsdom individually via docblock pragma.
-    include: ["test/**/*.test.mjs", "test/**/*.test.tsx"],
+    include: ["test/**/*.test.mjs", "test/**/*.test.ts", "test/**/*.test.tsx"],
     // Never collect compiled Electron output or dependencies.
     exclude: ["dist-electron/**", "dist/**", "node_modules/**"],
     // Host tests spawn real git processes; node:test had no per-test timeout,

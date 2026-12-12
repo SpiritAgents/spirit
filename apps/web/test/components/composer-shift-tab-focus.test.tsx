@@ -11,9 +11,9 @@ import {
   ComposerSurface,
   emptySegments,
   type DesktopAgentMode,
-  type ModelPickerModelProfile,
   type RichSegment,
 } from "@spiritagent/ui/composer";
+import type { ModelPickerModelProfile } from "@spiritagent/ui/model-picker";
 
 import { TooltipProvider } from "@spiritagent/ui/tooltip";
 import { useComposerController } from "@/hooks/useComposerController";
@@ -126,7 +126,7 @@ function ComposerControllerHarness({
     approvalPreviewDemoActive: false,
     toolCardPreviewDemoActive: false,
     subagentViewActive: false,
-    pendingApproval: null,
+    pendingApproval: undefined,
     pendingQuestions: null,
     conversationInterruptible: false,
     handleNewThread: () => {},

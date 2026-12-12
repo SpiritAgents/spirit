@@ -89,7 +89,7 @@ test("useConversationViewState renders once per streaming snapshot while preserv
       { id: 1, role: "user", content: "Hello", pending: false },
       { id: 2, role: "assistant", content: "Stream 0", pending: true },
     ],
-    { reasoning: "thinking", reasoningActive: true } as PendingAssistantAux,
+    { kind: "thinking", statusText: "Thinking", detailText: "thinking" },
   );
 
   const { rerender } = render(<Host snapshot={initialSnapshot} />);
@@ -106,7 +106,7 @@ test("useConversationViewState renders once per streaming snapshot while preserv
             { id: 1, role: "user", content: "Hello", pending: false },
             { id: 2, role: "assistant", content: `Stream ${i}`, pending: true },
           ],
-          { reasoning: "thinking", reasoningActive: true } as PendingAssistantAux,
+          { kind: "thinking", statusText: "Thinking", detailText: "thinking" },
         )}
       />,
     );
@@ -125,7 +125,7 @@ test("useConversationViewState renders once per streaming snapshot while preserv
           { id: 2, role: "assistant", content: "Stream 5", pending: false },
           { id: 3, role: "user", content: "Follow-up", pending: false },
         ],
-        { reasoning: "more thinking", reasoningActive: true } as PendingAssistantAux,
+        { kind: "thinking", statusText: "Thinking", detailText: "more thinking" },
       )}
     />,
   );

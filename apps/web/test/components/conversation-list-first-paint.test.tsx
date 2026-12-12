@@ -51,7 +51,7 @@ const listProps = {
   onProcessGroupManualOpenChange: vi.fn(),
   shouldPlayProcessSealAnimation: () => false,
   workspaceRoot: "",
-  runtime: runtime as ConversationListProps["runtime"],
+  runtime: runtime as unknown as ConversationListProps["runtime"],
   turnContinue: undefined,
   activeSessionReadOnly: false,
   conversationIsBusy: false,

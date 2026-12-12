@@ -93,6 +93,7 @@ function makeMessage(
     id,
     role,
     content,
+    pending: false,
     ...extra,
   };
 }

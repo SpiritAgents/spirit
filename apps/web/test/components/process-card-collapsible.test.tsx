@@ -8,6 +8,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 import { ProcessCardCollapsible } from "@/components/process-card-collapsible";
 import { TooltipProvider } from "@spiritagent/ui/tooltip";
 import { buildConversationRenderItems } from "@/lib/conversation-process-groups";
+import type { ProcessToolCounts } from "@/lib/process-tool-category";
 import i18n from "@/lib/i18n";
 import type { ConversationMessageSnapshot, ToolBlockSnapshot } from "@spiritagent/api/types";
 
@@ -42,6 +43,23 @@ function toolMessage(
 }
 
 const noopPreview = async () => null;
+
+function makeToolCounts(overrides: Partial<ProcessToolCounts> = {}): ProcessToolCounts {
+  return {
+    explore: 0,
+    view: 0,
+    create: 0,
+    edit: 0,
+    delete: 0,
+    ask: 0,
+    diagnose: 0,
+    generate: 0,
+    run: 0,
+    delegate: 0,
+    other: 0,
+    ...overrides,
+  };
+}
 
 function renderMergedGroup(
   messages: ConversationMessageSnapshot[],
@@ -233,14 +251,7 @@ test("pending approval arriving during seal-collapse window keeps the process gr
           groupId={props.groupId}
           messageIndices={[1]}
           messages={messages}
-          toolCounts={{
-            explore: 1,
-            edit: 0,
-            run: 0,
-            web: 0,
-            memory: 0,
-            other: 0,
-          }}
+          toolCounts={makeToolCounts({ explore: 1 })}
           playSealAnimation={props.playSealAnimation}
           awaitsUser={props.awaitsUser}
           renderToolBlock={(message) => <p>{message.tool?.headline}</p>}
@@ -284,14 +295,7 @@ test("changing groupId resets approval auto-open state to the new group's awaits
         groupId={groupId}
         messageIndices={[1]}
         messages={messages}
-        toolCounts={{
-          explore: 0,
-          edit: 0,
-          run: 1,
-          web: 0,
-          memory: 0,
-          other: 0,
-        }}
+        toolCounts={makeToolCounts({ run: 1 })}
         awaitsUser={awaitsUser}
         renderToolBlock={(message) => <p>{message.tool?.headline}</p>}
         readManagedImagePreviewDataUrl={noopPreview}
