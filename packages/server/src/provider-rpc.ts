@@ -34,7 +34,6 @@ import {
   type ProviderAssetRef,
 } from "@spiritagent/provider";
 import {
-  allocateInstanceId,
   connectProviderInstance,
   disconnectProviderInstance,
   ProviderModelNotFoundError,
@@ -563,22 +562,16 @@ export async function handleProviderRpc(
     case PROVIDER_AUTH_BEGIN: {
       const extensionId = requiredString(params, "extensionId");
       const providerId = requiredString(params, "providerId");
-      const config = await providerRuntime.readExtensionConfigOrEmpty();
+      const explicitInstanceId = optionalString(params, "instanceId");
       const requestedSlug = optionalString(params, "requestedSlug");
-      const instanceId =
-        optionalString(params, "instanceId") ??
-        allocateInstanceId(
-          config.providers.map((entry) => entry.id),
-          providerId,
-          requestedSlug,
-        );
       const loopbackAvailable = params["loopbackAvailable"] !== false;
       const rawConfig = isJsonObject(params["config"]) ? params["config"] : undefined;
 
       const begun = await auth.begin({
         extensionId,
         providerId,
-        instanceId,
+        ...(explicitInstanceId !== undefined ? { instanceId: explicitInstanceId } : {}),
+        ...(requestedSlug !== undefined ? { requestedSlug } : {}),
         ...(rawConfig !== undefined ? { config: rawConfig } : {}),
         loopbackAvailable,
       });
@@ -588,7 +581,7 @@ export async function handleProviderRpc(
       }
       return {
         sessionId: begun.sessionId,
-        instanceId,
+        instanceId: begun.instanceId,
         status: snapshot?.status ?? "running",
         ...(begun.step !== undefined ? { step: sanitizeAuthorizationStep(begun.step) } : {}),
         ...(snapshot?.configPatch !== undefined

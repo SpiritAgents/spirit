@@ -820,3 +820,91 @@ test("localizes neutral authorization error codes and falls back to raw message 
     unmount();
   }
 });
+
+test("reconnect dialog pre-fills managed fields, allows clearing optional fields, and omits hidden conditional fields when submitting", async () => {
+  const contribution = makeContribution({
+    extensionId: "built-in/custom",
+    providerId: "custom",
+    displayName: "Custom Provider",
+    models: { catalog: false, manual: true },
+    connectForm: {
+      fields: [
+        {
+          key: "protocol",
+          kind: "select",
+          target: "config",
+          label: "Protocol",
+          default: "chat-completions",
+          required: true,
+          options: [
+            { value: "chat-completions", label: "Chat Completions" },
+            { value: "responses", label: "Responses" },
+          ],
+        },
+        {
+          key: "baseUrl",
+          kind: "url",
+          target: "config",
+          label: "Base URL",
+          required: true,
+        },
+        {
+          key: "organization",
+          kind: "string",
+          target: "config",
+          label: "Organization",
+          required: false,
+        },
+        {
+          key: "responsesNote",
+          kind: "string",
+          target: "config",
+          label: "Responses Note",
+          required: false,
+          visibleWhen: { field: "protocol", equals: "responses" },
+        },
+      ],
+    },
+  });
+
+  const props = renderDialog(contribution, {
+    existingInstanceId: "custom",
+    existingConfig: {
+      protocol: "responses",
+      baseUrl: "https://proxy.example/v1",
+      organization: "org-old",
+      responsesNote: "old-note",
+      headersJson: '{"X-Team":"alpha"}',
+    },
+    onProviderConnect: vi.fn().mockResolvedValue({
+      instance: { id: "custom" },
+    }),
+  });
+
+  // Pre-filled managed fields are rendered; clearing optional field and switching protocol hides conditional field.
+  const orgInput = screen.getByLabelText("Organization") as HTMLInputElement;
+  expect(orgInput.value).toBe("org-old");
+  expect((screen.getByLabelText("Responses Note") as HTMLInputElement).value).toBe("old-note");
+
+  fireEvent.click(screen.getByRole("combobox", { name: "Protocol" }));
+  fireEvent.click(screen.getByRole("option", { name: "Chat Completions" }));
+  expect(screen.queryByLabelText("Responses Note")).toBeNull();
+
+  fireEvent.change(orgInput, { target: { value: "" } });
+  fireEvent.change(screen.getByLabelText("Base URL"), {
+    target: { value: "https://proxy.example/v2" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Connect Provider" }));
+
+  await waitFor(() => expect(props.onProviderConnect).toHaveBeenCalledTimes(1));
+  expect(props.onProviderConnect).toHaveBeenCalledWith({
+    extensionId: "built-in/custom",
+    providerId: "custom",
+    instanceId: "custom",
+    config: {
+      protocol: "chat-completions",
+      baseUrl: "https://proxy.example/v2",
+    },
+    primeCatalog: false,
+  });
+});

@@ -3,6 +3,7 @@ import { mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
 
 import { writeJsonAtomic } from "@spiritagent/config/atomic-file";
+import type { KeyringStore } from "@spiritagent/config/credentials";
 import { configFilePath } from "@spiritagent/config/data-paths";
 import {
   isEmptyModelRef,
@@ -18,17 +19,15 @@ import {
 } from "@spiritagent/config/provider-config";
 import {
   deleteAllProviderInstanceCredentialsLocked,
-  deleteProviderCredentialSlotLocked,
   resolveProviderCredentialChannel,
   resolveProviderCredentialSlot,
-  setProviderCredentialSlotLocked,
   updateProviderCredentialSlotLocked,
 } from "@spiritagent/config/provider-credentials";
 import { withSpiritConfigWriteLock } from "@spiritagent/config/write-lock";
 import type { HostExtensionProviderContribution } from "@spiritagent/extensions";
 import {
-  applyConnectFormDefaults,
   isConnectFormFieldVisible,
+  resolveConnectProviderConfig,
   seedConnectFormVisibleValues,
   validateProviderConfigAgainstSchema,
   validateRequiredProviderConfigField,
@@ -52,11 +51,12 @@ const ROLE_REF_KEYS = [
 export type ProviderRoleRefKey = (typeof ROLE_REF_KEYS)[number];
 
 function normalizeInstanceSlug(raw: string): string {
-  return raw
+  const normalized = raw
     .trim()
     .toLowerCase()
     .replace(/[^a-z0-9._-]+/gu, "-")
     .replace(/^-+|-+$/gu, "");
+  return normalized === "." || normalized === ".." ? "" : normalized;
 }
 
 /**
@@ -77,13 +77,13 @@ export function allocateInstanceId(
     throw new Error("Cannot allocate a provider instance ID from an empty baseId.");
   }
   if (!taken.has(preferred)) {
-    return preferred;
+    return assertSafeInstanceId(preferred);
   }
   let suffix = 2;
   while (taken.has(`${preferred}-${suffix}`)) {
     suffix += 1;
   }
-  return `${preferred}-${suffix}`;
+  return assertSafeInstanceId(`${preferred}-${suffix}`);
 }
 
 export async function readExtensionSpiritConfig(
@@ -212,6 +212,64 @@ function assertDeclaredCredentialSlots(
   }
 }
 
+function collectNonEmptyPlaintextCredentials(
+  credentials: Readonly<Record<string, string | null | undefined>> | undefined,
+): Map<string, string> {
+  const result = new Map<string, string>();
+  if (!credentials) {
+    return result;
+  }
+  for (const [slot, value] of Object.entries(credentials)) {
+    if (typeof value !== "string") {
+      continue;
+    }
+    const trimmed = value.trim();
+    if (trimmed.length > 0) {
+      result.set(slot, trimmed);
+    }
+  }
+  return result;
+}
+
+/**
+ * Resolves the persisted per-slot `credentials` channel map for a connect or update request:
+ * - Rejects conflicts where the same slot supplies both a non-empty plaintext credential (internal
+ *   keyring) and an explicit `credentialChannels[slot]` declaration in the same request.
+ * - Starts from `submittedChannels` when provided, or inherits `existingChannels` on reconnect.
+ * - Clears any inherited channel on slots receiving a new non-empty plaintext credential so test,
+ *   catalog warmup, persistence, and runtime all resolve the newly written internal keyring secret
+ *   rather than a higher-precedence inherited `value` / `env` / external `keyring` channel.
+ * - Untouched slots (or slots with blank plaintext input) preserve their existing channel.
+ */
+function resolveEffectiveCredentialChannels(
+  existingChannels: Readonly<Record<string, ProviderCredentialChannel>> | undefined,
+  submittedChannels: Readonly<Record<string, ProviderCredentialChannel>> | undefined,
+  trimmedPlaintextSlots: ReadonlyMap<string, string>,
+): Record<string, ProviderCredentialChannel> | undefined {
+  if (submittedChannels !== undefined) {
+    for (const slot of trimmedPlaintextSlots.keys()) {
+      if (Object.prototype.hasOwnProperty.call(submittedChannels, slot)) {
+        throw new Error(
+          `Credential slot "${slot}" cannot specify both a plaintext credential and an explicit credential channel in the same request.`,
+        );
+      }
+    }
+  }
+
+  const next: Record<string, ProviderCredentialChannel> =
+    submittedChannels !== undefined
+      ? structuredClone(submittedChannels)
+      : existingChannels
+        ? structuredClone(existingChannels)
+        : {};
+
+  for (const slot of trimmedPlaintextSlots.keys()) {
+    delete next[slot];
+  }
+
+  return Object.keys(next).length > 0 ? next : undefined;
+}
+
 export interface ConnectProviderInstanceRequest {
   extensionId: string;
   providerId: string;
@@ -248,230 +306,298 @@ export interface ConnectProviderInstanceResult {
  * tests connectivity, optionally primes the model archive, and persists into `config.json`
  * under `withSpiritConfigWriteLock` without disturbing unrelated config sections.
  */
+interface WrittenCredentialSlot {
+  readonly slot: string;
+  readonly previousValue: string | undefined;
+  readonly writtenValue: string | undefined;
+}
+
+/**
+ * Best-effort compare-and-swap rollback of internal keyring slots mutated by a failed or cancelled
+ * operation, ensuring a concurrent writer's newer secret is never clobbered.
+ */
+async function rollbackWrittenCredentialSlots(
+  spiritDataDir: string,
+  instanceId: string,
+  writtenSlots: readonly WrittenCredentialSlot[],
+  lockOptions: { store?: KeyringStore },
+): Promise<void> {
+  for (const { slot, previousValue, writtenValue } of [...writtenSlots].reverse()) {
+    try {
+      await updateProviderCredentialSlotLocked(
+        spiritDataDir,
+        instanceId,
+        slot,
+        (current) => (current === writtenValue ? previousValue : current),
+        lockOptions,
+      );
+    } catch {
+      // Best-effort rollback of remaining slots so the original error is surfaced.
+    }
+  }
+}
+
 export async function connectProviderInstance(
   registry: ProviderHostRegistry,
   request: ConnectProviderInstanceRequest,
 ): Promise<ConnectProviderInstanceResult> {
+  const explicitInstanceId =
+    request.instanceId !== undefined ? assertSafeInstanceId(request.instanceId) : undefined;
+
   const { contribution } = await resolveProviderContribution(registry.extensionManager, {
     extensionId: request.extensionId,
     providerId: request.providerId,
-    ...(request.instanceId !== undefined ? { instanceId: request.instanceId } : {}),
+    ...(explicitInstanceId !== undefined ? { instanceId: explicitInstanceId } : {}),
   });
 
-  if (request.instanceId !== undefined) {
-    assertSafeInstanceId(request.instanceId);
-  }
+  const acquisition = await registry.instanceReservations.acquireForConnect({
+    ...(explicitInstanceId !== undefined ? { instanceId: explicitInstanceId } : {}),
+    extensionId: request.extensionId,
+    providerId: request.providerId,
+    ...(request.requestedSlug !== undefined ? { requestedSlug: request.requestedSlug } : {}),
+    loadPersistedConfig: () => readExtensionSpiritConfig(registry.spiritDataDir),
+    allocate: allocateInstanceId,
+  });
 
-  const preConfig = await readExtensionSpiritConfig(registry.spiritDataDir);
-  const existingEntry =
-    request.instanceId !== undefined
-      ? preConfig.providers.find((existing) => existing.id === request.instanceId)
-      : undefined;
-  const instanceId =
-    request.instanceId ??
-    allocateInstanceId(
-      preConfig.providers.map((existing) => existing.id),
-      request.providerId,
-      request.requestedSlug,
+  let committed = false;
+  try {
+    const preConfig = acquisition.preConfig;
+    const existingEntry = acquisition.kind === "reconnect" ? acquisition.existingEntry : undefined;
+    const instanceId = acquisition.instanceId;
+    const isReconnect = acquisition.kind === "reconnect";
+
+    const plaintextCredentials = request.credentials ?? {};
+    assertDeclaredCredentialSlots(contribution, [
+      ...Object.keys(plaintextCredentials),
+      ...Object.keys(request.credentialChannels ?? {}),
+    ]);
+    const trimmedPlaintextSlots = collectNonEmptyPlaintextCredentials(plaintextCredentials);
+    const effectiveCredentialChannels = resolveEffectiveCredentialChannels(
+      existingEntry?.credentials,
+      request.credentialChannels,
+      trimmedPlaintextSlots,
     );
 
-  const plaintextCredentials = request.credentials ?? {};
-  const effectiveCredentialChannels =
-    request.credentialChannels !== undefined
-      ? request.credentialChannels
-      : existingEntry?.credentials;
-  assertDeclaredCredentialSlots(contribution, [
-    ...Object.keys(plaintextCredentials),
-    ...Object.keys(request.credentialChannels ?? {}),
-  ]);
-
-  const normalizedConfig = applyConnectFormDefaults(contribution.connectForm, request.config ?? {});
-  const credentialTarget: CredentialResolutionTarget =
-    existingEntry !== undefined
-      ? { kind: "existing-instance", instanceId: existingEntry.id }
-      : { kind: "new-instance" };
-  const formErrors = validateConnectFormSubmission(
-    contribution,
-    normalizedConfig,
-    plaintextCredentials,
-    effectiveCredentialChannels,
-    credentialTarget,
-    registry,
-  );
-  const schemaErrors = validateProviderConfigAgainstSchema(
-    contribution.configSchema,
-    normalizedConfig,
-  );
-  const allErrors = [...new Set([...formErrors, ...schemaErrors])];
-  if (allErrors.length > 0) {
-    throw new Error(`Invalid provider connection settings: ${allErrors.join(" ")}`);
-  }
-
-  const candidateEntry: ProviderInstanceConfigEntry = {
-    id: instanceId,
-    extensionId: request.extensionId,
-    provider: request.providerId,
-    ...(request.label !== undefined ? { label: request.label } : {}),
-    ...(request.enabled !== undefined ? { enabled: request.enabled } : {}),
-    config: normalizedConfig,
-    ...(effectiveCredentialChannels && Object.keys(effectiveCredentialChannels).length > 0
-      ? { credentials: structuredClone(effectiveCredentialChannels) }
-      : {}),
-    models: structuredClone(request.models ?? []),
-  };
-
-  // Test connectivity with an in-memory credential overlay so failed reconnects never clobber
-  // existing OS keyring secrets.
-  const overlayCredentials: Record<string, ProviderCredentialChannel> = {
-    ...(effectiveCredentialChannels ? structuredClone(effectiveCredentialChannels) : {}),
-  };
-  const trimmedPlaintextSlots: Array<[string, string]> = [];
-  for (const [slot, value] of Object.entries(plaintextCredentials)) {
-    const trimmed = value.trim();
-    if (trimmed.length > 0) {
-      trimmedPlaintextSlots.push([slot, trimmed]);
-      overlayCredentials[slot] = { ...overlayCredentials[slot], value: trimmed };
+    const normalizedConfig = resolveConnectProviderConfig(
+      contribution.connectForm,
+      request.config,
+      existingEntry?.config,
+    );
+    const credentialTarget: CredentialResolutionTarget =
+      existingEntry !== undefined || acquisition.kind === "claim-auth"
+        ? { kind: "existing-instance", instanceId }
+        : { kind: "new-instance" };
+    const formErrors = validateConnectFormSubmission(
+      contribution,
+      normalizedConfig,
+      plaintextCredentials,
+      effectiveCredentialChannels,
+      credentialTarget,
+      registry,
+    );
+    const schemaErrors = validateProviderConfigAgainstSchema(
+      contribution.configSchema,
+      normalizedConfig,
+    );
+    const allErrors = [...new Set([...formErrors, ...schemaErrors])];
+    if (allErrors.length > 0) {
+      throw new Error(`Invalid provider connection settings: ${allErrors.join(" ")}`);
     }
-  }
 
-  const testCandidateEntry: ProviderInstanceConfigEntry = {
-    ...candidateEntry,
-    ...(Object.keys(overlayCredentials).length > 0 ? { credentials: overlayCredentials } : {}),
-  };
+    const candidateEntry: ProviderInstanceConfigEntry = {
+      id: instanceId,
+      extensionId: request.extensionId,
+      provider: request.providerId,
+      ...(request.label !== undefined ? { label: request.label } : {}),
+      ...(request.enabled !== undefined ? { enabled: request.enabled } : {}),
+      config: normalizedConfig,
+      ...(effectiveCredentialChannels !== undefined
+        ? { credentials: structuredClone(effectiveCredentialChannels) }
+        : {}),
+      models: structuredClone(request.models ?? []),
+    };
 
-  const testCandidateConfig: ExtensionSpiritConfigFile = {
-    ...preConfig,
-    providers: [
-      ...preConfig.providers.filter((existing) => existing.id !== instanceId),
-      testCandidateEntry,
-    ],
-  };
-
-  try {
-    if (!request.skipTestConnection) {
-      await registry.testInstanceConnection(testCandidateConfig, instanceId, request.signal);
-    }
-  } catch (error) {
-    await registry.disposeInstance(instanceId);
-    throw error;
-  }
-
-  // Tear down the overlay test handle before writing real keyring secrets / priming catalog.
-  if (!request.skipTestConnection) {
-    await registry.disposeInstance(instanceId);
-  }
-
-  const lockOptions =
-    registry.keyringStoreOverride !== undefined ? { store: registry.keyringStoreOverride } : {};
-  const writtenSlots: Array<{ slot: string; previousValue: string | undefined }> = [];
-
-  const candidateConfig: ExtensionSpiritConfigFile = {
-    ...preConfig,
-    providers: [
-      ...preConfig.providers.filter((existing) => existing.id !== instanceId),
-      candidateEntry,
-    ],
-  };
-
-  let archive: ProviderModelArchiveRecord | undefined;
-  let persistedConfig: ExtensionSpiritConfigFile;
-  let persistedEntry: ProviderInstanceConfigEntry;
-  try {
+    // Test connectivity with an in-memory credential overlay so failed reconnects never clobber
+    // existing OS keyring secrets.
+    const overlayCredentials: Record<string, ProviderCredentialChannel> = {
+      ...(effectiveCredentialChannels ? structuredClone(effectiveCredentialChannels) : {}),
+    };
     for (const [slot, trimmed] of trimmedPlaintextSlots) {
-      let previousValue: string | undefined;
-      await updateProviderCredentialSlotLocked(
+      overlayCredentials[slot] = { value: trimmed };
+    }
+
+    const testCandidateEntry: ProviderInstanceConfigEntry = {
+      ...candidateEntry,
+      ...(Object.keys(overlayCredentials).length > 0 ? { credentials: overlayCredentials } : {}),
+    };
+
+    const testCandidateConfig: ExtensionSpiritConfigFile = {
+      ...preConfig,
+      providers: [
+        ...preConfig.providers.filter((existing) => existing.id !== instanceId),
+        testCandidateEntry,
+      ],
+    };
+
+    try {
+      if (!request.skipTestConnection) {
+        await registry.testInstanceConnection(testCandidateConfig, instanceId, request.signal);
+      }
+    } catch (error) {
+      await registry.disposeInstance(instanceId);
+      throw error;
+    }
+
+    // Tear down the overlay test handle before writing real keyring secrets / priming catalog.
+    if (!request.skipTestConnection) {
+      await registry.disposeInstance(instanceId);
+    }
+
+    const lockOptions =
+      registry.keyringStoreOverride !== undefined ? { store: registry.keyringStoreOverride } : {};
+    const writtenSlots: WrittenCredentialSlot[] = [];
+
+    const candidateConfig: ExtensionSpiritConfigFile = {
+      ...preConfig,
+      providers: [
+        ...preConfig.providers.filter((existing) => existing.id !== instanceId),
+        candidateEntry,
+      ],
+    };
+
+    let archive: ProviderModelArchiveRecord | undefined;
+    let persistedConfig: ExtensionSpiritConfigFile;
+    let persistedEntry: ProviderInstanceConfigEntry;
+    try {
+      for (const [slot, trimmed] of trimmedPlaintextSlots) {
+        let previousValue: string | undefined;
+        await updateProviderCredentialSlotLocked(
+          registry.spiritDataDir,
+          instanceId,
+          slot,
+          (current) => {
+            previousValue = current;
+            return trimmed;
+          },
+          lockOptions,
+        );
+        writtenSlots.push({ slot, previousValue, writtenValue: trimmed });
+      }
+
+      if (writtenSlots.length > 0) {
+        // Evict any cached live handle (e.g. when skipTestConnection is true) so catalog warmup
+        // instantiates with the newly written internal keyring credentials.
+        await registry.disposeInstance(instanceId);
+      }
+
+      if (request.primeCatalog && contribution.models.catalog) {
+        archive = await registry.refreshCatalog(candidateConfig, instanceId, {
+          force: true,
+          ...(request.signal !== undefined ? { signal: request.signal } : {}),
+        });
+      }
+
+      const updated = await updateExtensionSpiritConfigLocked(registry.spiritDataDir, (current) => {
+        const existingIndex = current.providers.findIndex((existing) => existing.id === instanceId);
+        const nextProviders = [...current.providers];
+        const existingCurrent = existingIndex >= 0 ? current.providers[existingIndex]! : undefined;
+        if (!isReconnect && existingCurrent !== undefined) {
+          throw new Error(
+            `Provider instance "${instanceId}" already exists; pass instanceId explicitly to reconnect an existing instance.`,
+          );
+        }
+        if (isReconnect && existingCurrent === undefined) {
+          throw new Error(`Provider instance "${instanceId}" no longer exists.`);
+        }
+        if (
+          isReconnect &&
+          existingCurrent !== undefined &&
+          (existingCurrent.extensionId !== request.extensionId ||
+            existingCurrent.provider !== request.providerId)
+        ) {
+          throw new Error(
+            `Provider instance "${instanceId}" belongs to "${existingCurrent.extensionId}/${existingCurrent.provider}", not "${request.extensionId}/${request.providerId}".`,
+          );
+        }
+
+        const finalCredentialChannels = resolveEffectiveCredentialChannels(
+          existingCurrent?.credentials,
+          request.credentialChannels,
+          trimmedPlaintextSlots,
+        );
+        const finalEntry: ProviderInstanceConfigEntry = existingCurrent
+          ? {
+              ...candidateEntry,
+              config: resolveConnectProviderConfig(
+                contribution.connectForm,
+                request.config,
+                existingCurrent.config,
+              ),
+              ...(request.models === undefined
+                ? { models: structuredClone(existingCurrent.models) }
+                : {}),
+            }
+          : { ...candidateEntry };
+        if (finalCredentialChannels !== undefined) {
+          finalEntry.credentials = finalCredentialChannels;
+        } else {
+          delete finalEntry.credentials;
+        }
+
+        if (existingIndex >= 0) {
+          nextProviders[existingIndex] = finalEntry;
+        } else {
+          nextProviders.push(finalEntry);
+        }
+
+        const next: ExtensionSpiritConfigFile = {
+          ...current,
+          providers: nextProviders,
+        };
+
+        if (request.setActiveModel === true) {
+          if ((!next.activeModel || isEmptyModelRef(next.activeModel)) && finalEntry.models[0]) {
+            next.activeModel = { providerId: finalEntry.id, name: finalEntry.models[0].name };
+          }
+        } else if (typeof request.setActiveModel === "object") {
+          next.activeModel = request.setActiveModel;
+        }
+
+        return { next, result: finalEntry };
+      });
+      persistedConfig = updated.config;
+      persistedEntry = updated.result;
+      committed = true;
+    } catch (error) {
+      await registry.disposeInstance(instanceId);
+      await rollbackWrittenCredentialSlots(
         registry.spiritDataDir,
         instanceId,
-        slot,
-        (current) => {
-          previousValue = current;
-          return trimmed;
-        },
+        writtenSlots,
         lockOptions,
       );
-      writtenSlots.push({ slot, previousValue });
+      throw error;
     }
 
-    if (request.primeCatalog && contribution.models.catalog) {
-      archive = await registry.refreshCatalog(candidateConfig, instanceId, {
-        force: true,
-        ...(request.signal !== undefined ? { signal: request.signal } : {}),
-      });
-    }
-
-    const updated = await updateExtensionSpiritConfigLocked(registry.spiritDataDir, (current) => {
-      const existingIndex = current.providers.findIndex((existing) => existing.id === instanceId);
-      const nextProviders = [...current.providers];
-      const existingCurrent = existingIndex >= 0 ? current.providers[existingIndex]! : undefined;
-      const finalEntry: ProviderInstanceConfigEntry = existingCurrent
-        ? {
-            ...candidateEntry,
-            ...(request.models === undefined
-              ? { models: structuredClone(existingCurrent.models) }
-              : {}),
-            ...(request.credentialChannels === undefined && existingCurrent.credentials
-              ? { credentials: structuredClone(existingCurrent.credentials) }
-              : {}),
-          }
-        : candidateEntry;
-
-      if (existingIndex >= 0) {
-        nextProviders[existingIndex] = finalEntry;
-      } else {
-        nextProviders.push(finalEntry);
-      }
-
-      const next: ExtensionSpiritConfigFile = {
-        ...current,
-        providers: nextProviders,
-      };
-
-      if (request.setActiveModel === true) {
-        if ((!next.activeModel || isEmptyModelRef(next.activeModel)) && finalEntry.models[0]) {
-          next.activeModel = { providerId: finalEntry.id, name: finalEntry.models[0].name };
-        }
-      } else if (typeof request.setActiveModel === "object") {
-        next.activeModel = request.setActiveModel;
-      }
-
-      return { next, result: finalEntry };
-    });
-    persistedConfig = updated.config;
-    persistedEntry = updated.result;
-  } catch (error) {
     await registry.disposeInstance(instanceId);
-    for (const { slot, previousValue } of [...writtenSlots].reverse()) {
-      try {
-        if (previousValue === undefined) {
-          await deleteProviderCredentialSlotLocked(
-            registry.spiritDataDir,
-            instanceId,
-            slot,
-            lockOptions,
-          );
-        } else {
-          await updateProviderCredentialSlotLocked(
-            registry.spiritDataDir,
-            instanceId,
-            slot,
-            () => previousValue,
-            lockOptions,
-          );
-        }
-      } catch {
-        // Best-effort rollback of remaining slots so the original connect error is surfaced.
-      }
+
+    return {
+      instance: persistedEntry,
+      config: persistedConfig,
+      ...(archive !== undefined ? { archive } : {}),
+    };
+  } finally {
+    if (acquisition.kind === "new-connect") {
+      registry.instanceReservations.release(acquisition.instanceId, acquisition.reservationToken);
+    } else if (acquisition.kind === "claim-auth") {
+      registry.instanceReservations.releaseConnectClaim(
+        acquisition.instanceId,
+        acquisition.authToken,
+        acquisition.connectToken,
+        committed,
+      );
     }
-    throw error;
   }
-
-  await registry.disposeInstance(instanceId);
-
-  return {
-    instance: persistedEntry,
-    config: persistedConfig,
-    ...(archive !== undefined ? { archive } : {}),
-  };
 }
 
 export interface UpdateProviderInstanceRequest {
@@ -539,32 +665,40 @@ export async function updateProviderInstance(
     }
   }
 
-  const lockOptions =
-    registry.keyringStoreOverride !== undefined ? { store: registry.keyringStoreOverride } : {};
-  if (request.credentials) {
-    for (const [slot, value] of Object.entries(request.credentials)) {
-      if (value === null || value.trim().length === 0) {
-        await deleteProviderCredentialSlotLocked(
-          registry.spiritDataDir,
-          request.instanceId,
-          slot,
-          lockOptions,
-        );
-      } else {
-        await setProviderCredentialSlotLocked(
-          registry.spiritDataDir,
-          request.instanceId,
-          slot,
-          value.trim(),
-          lockOptions,
-        );
-      }
-    }
+  const trimmedPlaintextSlots = collectNonEmptyPlaintextCredentials(request.credentials);
+  if (request.credentialChannels !== null) {
+    resolveEffectiveCredentialChannels(
+      existingBefore.credentials,
+      request.credentialChannels,
+      trimmedPlaintextSlots,
+    );
   }
 
-  const { config: updatedConfig, result } = await updateExtensionSpiritConfigLocked(
-    registry.spiritDataDir,
-    (current) => {
+  const lockOptions =
+    registry.keyringStoreOverride !== undefined ? { store: registry.keyringStoreOverride } : {};
+  const writtenSlots: WrittenCredentialSlot[] = [];
+  let updatedConfig: ExtensionSpiritConfigFile;
+  let result: { instance: ProviderInstanceConfigEntry; clearedRoles: ProviderRoleRefKey[] };
+  try {
+    if (request.credentials) {
+      for (const [slot, value] of Object.entries(request.credentials)) {
+        const nextValue = value === null || value.trim().length === 0 ? undefined : value.trim();
+        let previousValue: string | undefined;
+        await updateProviderCredentialSlotLocked(
+          registry.spiritDataDir,
+          request.instanceId,
+          slot,
+          (current) => {
+            previousValue = current;
+            return nextValue;
+          },
+          lockOptions,
+        );
+        writtenSlots.push({ slot, previousValue, writtenValue: nextValue });
+      }
+    }
+
+    const updated = await updateExtensionSpiritConfigLocked(registry.spiritDataDir, (current) => {
       const idx = current.providers.findIndex((entry) => entry.id === request.instanceId);
       if (idx < 0) {
         throw new Error(`Provider instance "${request.instanceId}" does not exist.`);
@@ -583,11 +717,16 @@ export async function updateProviderInstance(
       }
       if (request.credentialChannels === null) {
         delete nextEntry.credentials;
-      } else if (request.credentialChannels !== undefined) {
-        if (Object.keys(request.credentialChannels).length === 0) {
-          delete nextEntry.credentials;
+      } else {
+        const resolvedChannels = resolveEffectiveCredentialChannels(
+          prev.credentials,
+          request.credentialChannels,
+          trimmedPlaintextSlots,
+        );
+        if (resolvedChannels !== undefined) {
+          nextEntry.credentials = resolvedChannels;
         } else {
-          nextEntry.credentials = structuredClone(request.credentialChannels);
+          delete nextEntry.credentials;
         }
       }
 
@@ -603,8 +742,18 @@ export async function updateProviderInstance(
         (ref) => ref.providerId === request.instanceId && !remainingModelNames.has(ref.name),
       );
       return { next, result: { instance: nextEntry, clearedRoles } };
-    },
-  );
+    });
+    updatedConfig = updated.config;
+    result = updated.result;
+  } catch (error) {
+    await rollbackWrittenCredentialSlots(
+      registry.spiritDataDir,
+      request.instanceId,
+      writtenSlots,
+      lockOptions,
+    );
+    throw error;
+  }
 
   if (
     request.config !== undefined ||
@@ -759,7 +908,10 @@ export async function disconnectProviderInstance(
 export interface BeginProviderAuthorizationRequest {
   extensionId: string;
   providerId: string;
-  instanceId: string;
+  /** Existing instance ID to re-authorize, or omit to atomically reserve a fresh instance ID. */
+  instanceId?: string;
+  /** Optional preferred kebab-case slug when allocating a new instance ID. */
+  requestedSlug?: string;
   config?: JsonObject;
   loopbackAvailable: boolean;
   signal?: AbortSignal;
@@ -782,6 +934,10 @@ interface ActiveAuthorizationSession {
   extensionId: string;
   providerId: string;
   instanceId: string;
+  readonly isExistingInstance: boolean;
+  reservationToken?: string;
+  writtenSlots: WrittenCredentialSlot[];
+  activeStepPromise?: Promise<AuthorizationStep | undefined>;
   loopbackAvailable: boolean;
   contribution: HostExtensionProviderContribution;
   controller: AbortController;
@@ -791,6 +947,13 @@ interface ActiveAuthorizationSession {
   lastStep?: AuthorizationStep;
   configPatch?: JsonObject;
   finishedAtUnixMs?: number;
+}
+
+class AuthorizationSessionCancelledError extends Error {
+  constructor() {
+    super("Authorization session was cancelled.");
+    this.name = "AuthorizationSessionCancelledError";
+  }
 }
 
 const DEFAULT_TERMINAL_AUTH_SESSION_TTL_MS = 60_000;
@@ -831,14 +994,15 @@ export class ProviderAuthorizationOrchestrator {
   /** Starts a headless authorization session and advances to its first step. */
   async begin(
     request: BeginProviderAuthorizationRequest,
-  ): Promise<{ sessionId: string; step: AuthorizationStep | undefined }> {
+  ): Promise<{ sessionId: string; instanceId: string; step: AuthorizationStep | undefined }> {
     this.evictExpiredSessions();
-    const safeInstanceId = assertSafeInstanceId(request.instanceId);
+    const explicitInstanceId =
+      request.instanceId !== undefined ? assertSafeInstanceId(request.instanceId) : undefined;
 
     const { contribution } = await resolveProviderContribution(this.registry.extensionManager, {
       extensionId: request.extensionId,
       providerId: request.providerId,
-      instanceId: safeInstanceId,
+      ...(explicitInstanceId !== undefined ? { instanceId: explicitInstanceId } : {}),
     });
 
     const activated = await this.registry.extensionManager.activateProvider({
@@ -852,54 +1016,89 @@ export class ProviderAuthorizationOrchestrator {
       );
     }
 
-    const controller = new AbortController();
-    let unlinkCallerSignal: (() => void) | undefined;
-    if (request.signal) {
-      if (request.signal.aborted) {
-        controller.abort(request.signal.reason);
-      } else {
-        const onAbort = () => controller.abort(request.signal?.reason);
-        request.signal.addEventListener("abort", onAbort, { once: true });
-        unlinkCallerSignal = () => request.signal?.removeEventListener("abort", onAbort);
-      }
-    }
-
-    const authDataDir = path.join(this.registry.spiritDataDir, "provider-auth", safeInstanceId);
-    await mkdir(authDataDir, { recursive: true });
-
-    const credentials = this.registry.createScopedCredentialsAccessor(
-      { id: safeInstanceId },
-      contribution,
-    );
-    const ctx: ProviderAuthorizationContext = {
-      instanceId: safeInstanceId,
-      config: structuredClone(request.config ?? {}),
-      credentials,
-      fetch: this.registry.fetch,
-      log: this.registry.log,
-      loopbackAvailable: request.loopbackAvailable,
-      dataDir: authDataDir,
-      signal: controller.signal,
-    };
-
-    const sessionId = randomUUID();
-    const iterator = activated.implementation.authorize(ctx)[Symbol.asyncIterator]();
-    const session: ActiveAuthorizationSession = {
-      sessionId,
+    const acquisition = await this.registry.instanceReservations.acquireForAuth({
+      ...(explicitInstanceId !== undefined ? { instanceId: explicitInstanceId } : {}),
       extensionId: request.extensionId,
       providerId: request.providerId,
-      instanceId: safeInstanceId,
-      loopbackAvailable: request.loopbackAvailable,
-      contribution,
-      controller,
-      ...(unlinkCallerSignal ? { unlinkCallerSignal } : {}),
-      iterator,
-      status: "running",
-    };
-    this.sessions.set(sessionId, session);
+      ...(request.requestedSlug !== undefined ? { requestedSlug: request.requestedSlug } : {}),
+      loadPersistedConfig: () => readExtensionSpiritConfig(this.registry.spiritDataDir),
+      allocate: allocateInstanceId,
+    });
+    const safeInstanceId = acquisition.instanceId;
+    const reservationToken =
+      acquisition.kind === "reserved" ? acquisition.reservationToken : undefined;
 
-    const step = await this.nextStep(sessionId);
-    return { sessionId, step };
+    const controller = new AbortController();
+    let unlinkCallerSignal: (() => void) | undefined;
+    let sessionRegistered = false;
+    try {
+      if (request.signal) {
+        if (request.signal.aborted) {
+          controller.abort(request.signal.reason);
+        } else {
+          const onAbort = () => controller.abort(request.signal?.reason);
+          request.signal.addEventListener("abort", onAbort, { once: true });
+          unlinkCallerSignal = () => request.signal?.removeEventListener("abort", onAbort);
+        }
+      }
+
+      const authDataDir = path.join(this.registry.spiritDataDir, "provider-auth", safeInstanceId);
+      await mkdir(authDataDir, { recursive: true });
+
+      const credentials = this.registry.createScopedCredentialsAccessor(
+        { id: safeInstanceId },
+        contribution,
+      );
+      const resolvedAuthConfig = resolveConnectProviderConfig(
+        contribution.connectForm,
+        request.config,
+        acquisition.kind === "existing" ? acquisition.existingEntry.config : undefined,
+      );
+      const ctx: ProviderAuthorizationContext = {
+        instanceId: safeInstanceId,
+        config: resolvedAuthConfig,
+        credentials,
+        fetch: this.registry.fetch,
+        log: this.registry.log,
+        loopbackAvailable: request.loopbackAvailable,
+        dataDir: authDataDir,
+        signal: controller.signal,
+      };
+
+      const sessionId = randomUUID();
+      const iterator = activated.implementation.authorize(ctx)[Symbol.asyncIterator]();
+      const session: ActiveAuthorizationSession = {
+        sessionId,
+        extensionId: request.extensionId,
+        providerId: request.providerId,
+        instanceId: safeInstanceId,
+        isExistingInstance: acquisition.kind === "existing",
+        ...(reservationToken !== undefined ? { reservationToken } : {}),
+        writtenSlots: [],
+        loopbackAvailable: request.loopbackAvailable,
+        contribution,
+        controller,
+        ...(unlinkCallerSignal ? { unlinkCallerSignal } : {}),
+        iterator,
+        status: "running",
+      };
+      this.sessions.set(sessionId, session);
+      sessionRegistered = true;
+
+      const step = await this.nextStep(sessionId);
+      return { sessionId, instanceId: safeInstanceId, step };
+    } catch (error) {
+      if (!sessionRegistered) {
+        unlinkCallerSignal?.();
+        if (!controller.signal.aborted) {
+          controller.abort();
+        }
+        if (reservationToken !== undefined) {
+          this.registry.instanceReservations.release(safeInstanceId, reservationToken);
+        }
+      }
+      throw error;
+    }
   }
 
   /** Advances the authorization generator by one step, enforcing loopback rules and saving secrets on completion. */
@@ -913,21 +1112,42 @@ export class ProviderAuthorizationOrchestrator {
       return undefined;
     }
 
+    const stepPromise = this.advanceSessionStep(session);
+    session.activeStepPromise = stepPromise;
+    try {
+      return await stepPromise;
+    } finally {
+      if (session.activeStepPromise === stepPromise) {
+        delete session.activeStepPromise;
+      }
+    }
+  }
+
+  private async advanceSessionStep(
+    session: ActiveAuthorizationSession,
+  ): Promise<AuthorizationStep | undefined> {
     let iteration: IteratorResult<AuthorizationStep>;
     try {
       iteration = await session.iterator.next();
     } catch (error) {
+      if (session.status !== "running") {
+        return undefined;
+      }
       session.status = "failed";
       session.finishedAtUnixMs = this.registry.now();
+      this.releaseSessionReservation(session);
       await this.cleanupSession(session);
       throw error;
     }
 
+    if (session.status !== "running") {
+      return undefined;
+    }
+
     if (iteration.done) {
-      if (session.status === "running") {
-        session.status = "completed";
-      }
+      session.status = "completed";
       session.finishedAtUnixMs = this.registry.now();
+      this.armSessionReservationExpiry(session);
       await this.cleanupSession(session);
       return undefined;
     }
@@ -936,26 +1156,101 @@ export class ProviderAuthorizationOrchestrator {
     if (step.type === "open-url" && step.requiresLoopback && !session.loopbackAvailable) {
       session.status = "failed";
       session.finishedAtUnixMs = this.registry.now();
+      this.releaseSessionReservation(session);
       await this.cleanupSession(session);
       throw new ProviderLoopbackUnavailableError();
     }
 
     if (step.type === "completed") {
+      const lockOptions =
+        this.registry.keyringStoreOverride !== undefined
+          ? { store: this.registry.keyringStoreOverride }
+          : {};
+      const writtenDuringStep: WrittenCredentialSlot[] = [];
       try {
         assertDeclaredCredentialSlots(session.contribution, Object.keys(step.credentials));
-        const lockOptions =
-          this.registry.keyringStoreOverride !== undefined
-            ? { store: this.registry.keyringStoreOverride }
-            : {};
         for (const [slot, value] of Object.entries(step.credentials)) {
-          await setProviderCredentialSlotLocked(
+          if (session.status !== "running") {
+            await rollbackWrittenCredentialSlots(
+              this.registry.spiritDataDir,
+              session.instanceId,
+              writtenDuringStep,
+              lockOptions,
+            );
+            return undefined;
+          }
+          let previousValue: string | undefined;
+          await updateProviderCredentialSlotLocked(
             this.registry.spiritDataDir,
             session.instanceId,
             slot,
-            value,
+            (current) => {
+              previousValue = current;
+              return value;
+            },
             lockOptions,
           );
+          writtenDuringStep.push({ slot, previousValue, writtenValue: value });
+          if (session.status !== "running") {
+            await rollbackWrittenCredentialSlots(
+              this.registry.spiritDataDir,
+              session.instanceId,
+              writtenDuringStep,
+              lockOptions,
+            );
+            return undefined;
+          }
         }
+        if (session.isExistingInstance && writtenDuringStep.length > 0) {
+          const writtenSlotKeys = new Set(writtenDuringStep.map((item) => item.slot));
+          await updateExtensionSpiritConfigLocked(this.registry.spiritDataDir, (current) => {
+            if (session.status !== "running") {
+              throw new AuthorizationSessionCancelledError();
+            }
+            const idx = current.providers.findIndex((entry) => entry.id === session.instanceId);
+            if (idx < 0) {
+              return { next: current, result: undefined };
+            }
+            const prev = current.providers[idx]!;
+            if (!prev.credentials) {
+              return { next: current, result: undefined };
+            }
+            const nextCredentials: Record<string, ProviderCredentialChannel> = {};
+            let changed = false;
+            for (const [slot, channel] of Object.entries(prev.credentials)) {
+              if (writtenSlotKeys.has(slot)) {
+                changed = true;
+                continue;
+              }
+              nextCredentials[slot] = structuredClone(channel);
+            }
+            if (!changed) {
+              return { next: current, result: undefined };
+            }
+            const nextEntry: ProviderInstanceConfigEntry = { ...prev };
+            if (Object.keys(nextCredentials).length > 0) {
+              nextEntry.credentials = nextCredentials;
+            } else {
+              delete nextEntry.credentials;
+            }
+            const nextProviders = [...current.providers];
+            nextProviders[idx] = nextEntry;
+            return { next: { ...current, providers: nextProviders }, result: undefined };
+          });
+          await this.registry.disposeInstance(session.instanceId);
+        }
+        if (session.status !== "running") {
+          if (!session.isExistingInstance) {
+            await rollbackWrittenCredentialSlots(
+              this.registry.spiritDataDir,
+              session.instanceId,
+              writtenDuringStep,
+              lockOptions,
+            );
+          }
+          return undefined;
+        }
+        session.writtenSlots.push(...writtenDuringStep);
         if (step.configPatch) {
           session.configPatch = structuredClone(step.configPatch);
         }
@@ -963,11 +1258,28 @@ export class ProviderAuthorizationOrchestrator {
         session.lastStep = redacted;
         session.status = "completed";
         session.finishedAtUnixMs = this.registry.now();
+        this.armSessionReservationExpiry(session);
         await this.cleanupSession(session);
+        if (session.status !== "completed") {
+          return undefined;
+        }
         return redacted;
       } catch (error) {
-        session.status = "failed";
-        session.finishedAtUnixMs = this.registry.now();
+        await rollbackWrittenCredentialSlots(
+          this.registry.spiritDataDir,
+          session.instanceId,
+          writtenDuringStep,
+          lockOptions,
+        );
+        if (error instanceof AuthorizationSessionCancelledError) {
+          await this.cleanupSession(session);
+          return undefined;
+        }
+        if (session.status === "running") {
+          session.status = "failed";
+          session.finishedAtUnixMs = this.registry.now();
+          this.releaseSessionReservation(session);
+        }
         await this.cleanupSession(session);
         throw error;
       }
@@ -978,6 +1290,7 @@ export class ProviderAuthorizationOrchestrator {
     if (step.type === "failed") {
       session.status = "failed";
       session.finishedAtUnixMs = this.registry.now();
+      this.releaseSessionReservation(session);
       await this.cleanupSession(session);
     }
 
@@ -1012,7 +1325,73 @@ export class ProviderAuthorizationOrchestrator {
     session.status = "cancelled";
     session.finishedAtUnixMs = this.registry.now();
     this.sessions.delete(sessionId);
-    await this.cleanupSession(session);
+
+    const token = session.reservationToken;
+    delete session.reservationToken;
+    const claimedTeardown =
+      token !== undefined &&
+      this.registry.instanceReservations.beginRelease(session.instanceId, token);
+
+    try {
+      await this.cleanupSession(session);
+      if (session.activeStepPromise !== undefined) {
+        await session.activeStepPromise.catch(() => undefined);
+      }
+      if (claimedTeardown && session.writtenSlots.length > 0) {
+        const lockOptions =
+          this.registry.keyringStoreOverride !== undefined
+            ? { store: this.registry.keyringStoreOverride }
+            : {};
+        await rollbackWrittenCredentialSlots(
+          this.registry.spiritDataDir,
+          session.instanceId,
+          session.writtenSlots,
+          lockOptions,
+        );
+        session.writtenSlots.length = 0;
+      }
+    } finally {
+      if (claimedTeardown && token !== undefined) {
+        this.registry.instanceReservations.finishRelease(session.instanceId, token);
+      }
+    }
+  }
+
+  private armSessionReservationExpiry(session: ActiveAuthorizationSession): void {
+    if (session.reservationToken === undefined || session.finishedAtUnixMs === undefined) {
+      return;
+    }
+    const writtenSnapshot = [...session.writtenSlots];
+    const lockOptions =
+      this.registry.keyringStoreOverride !== undefined
+        ? { store: this.registry.keyringStoreOverride }
+        : {};
+    const onExpireCleanup =
+      writtenSnapshot.length > 0
+        ? async () => {
+            await rollbackWrittenCredentialSlots(
+              this.registry.spiritDataDir,
+              session.instanceId,
+              writtenSnapshot,
+              lockOptions,
+            );
+          }
+        : undefined;
+    this.registry.instanceReservations.markAuthCompleted(
+      session.instanceId,
+      session.reservationToken,
+      session.finishedAtUnixMs + this.terminalSessionTtlMs,
+      onExpireCleanup,
+    );
+  }
+
+  private releaseSessionReservation(session: ActiveAuthorizationSession): boolean {
+    if (session.reservationToken === undefined) {
+      return false;
+    }
+    const token = session.reservationToken;
+    delete session.reservationToken;
+    return this.registry.instanceReservations.release(session.instanceId, token);
   }
 
   private evictExpiredSessions(): void {
@@ -1023,8 +1402,10 @@ export class ProviderAuthorizationOrchestrator {
         now - session.finishedAtUnixMs >= this.terminalSessionTtlMs
       ) {
         this.sessions.delete(id);
+        delete session.reservationToken;
       }
     }
+    this.registry.instanceReservations.evictExpired();
   }
 
   private async cleanupSession(session: ActiveAuthorizationSession): Promise<void> {

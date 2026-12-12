@@ -505,6 +505,9 @@ describe("daemon provider.* RPC suite", () => {
     );
     assert.deepEqual(authPoll.configPatch, { endpoint: "https://studio.invalid/v2" });
 
+    // Cancel the uncommitted auth session so its reserved "studio" ID is released for step 6.
+    await client.call(PROVIDER_AUTH_CANCEL, { sessionId: authBegin.sessionId });
+
     // 4b. provider.auth.begin forwards trimmed neutral code on failed steps and omits blank codes.
     const failedAuth = await client.call<{
       status: string;
@@ -538,21 +541,35 @@ describe("daemon provider.* RPC suite", () => {
     });
     assert.equal("code" in (failedBlankCodeAuth.step ?? {}), false);
 
-    // 5. provider.auth.cancel aborts a running auth session cleanly.
-    const hangBegin = await client.call<{ sessionId: string }>(PROVIDER_AUTH_BEGIN, {
-      extensionId: "built-in/studio-provider",
-      providerId: "studio",
-      config: { flow: "hang" },
-      loopbackAvailable: false,
-    });
+    // 5. Concurrent provider.auth.begin reserves distinct IDs; provider.auth.cancel aborts and releases them.
+    const [hangBeginA, hangBeginB] = await Promise.all([
+      client.call<{ sessionId: string; instanceId: string }>(PROVIDER_AUTH_BEGIN, {
+        extensionId: "built-in/studio-provider",
+        providerId: "studio",
+        config: { flow: "hang" },
+        loopbackAvailable: false,
+      }),
+      client.call<{ sessionId: string; instanceId: string }>(PROVIDER_AUTH_BEGIN, {
+        extensionId: "built-in/studio-provider",
+        providerId: "studio",
+        config: { flow: "hang" },
+        loopbackAvailable: false,
+      }),
+    ]);
+    assert.notEqual(hangBeginA.instanceId, hangBeginB.instanceId);
+    assert.deepEqual([hangBeginA.instanceId, hangBeginB.instanceId].sort(), ["studio", "studio-2"]);
+
     const cancelRes = await client.call<{ ok: true }>(PROVIDER_AUTH_CANCEL, {
-      sessionId: hangBegin.sessionId,
+      sessionId: hangBeginA.sessionId,
     });
     assert.deepEqual(cancelRes, { ok: true });
+    await client.call<{ ok: true }>(PROVIDER_AUTH_CANCEL, {
+      sessionId: hangBeginB.sessionId,
+    });
     await assert.rejects(
       () =>
         client.call(PROVIDER_AUTH_POLL, {
-          sessionId: hangBegin.sessionId,
+          sessionId: hangBeginA.sessionId,
           advance: false,
         }),
       /Unknown provider authorization session/,

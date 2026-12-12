@@ -10,6 +10,7 @@ import {
   providerUnifiedSlotAccount,
   resolveProviderCredentialSlot,
 } from "@spiritagent/config/provider-credentials";
+import { withSpiritConfigWriteLock } from "@spiritagent/config/write-lock";
 import { createHostExtensionManager } from "@spiritagent/extensions";
 
 import {
@@ -17,6 +18,7 @@ import {
   connectProviderInstance,
   disconnectProviderInstance,
   ProviderAuthorizationOrchestrator,
+  readExtensionSpiritConfig,
   removeModelFromInstance,
   updateProviderInstance,
 } from "./connect.js";
@@ -29,6 +31,8 @@ test("allocateInstanceId uses baseId first, then increments on collisions", () =
   assert.equal(allocateInstanceId(["demo-ai"], "demo-ai"), "demo-ai-2");
   assert.equal(allocateInstanceId(["demo-ai", "demo-ai-2"], "demo-ai"), "demo-ai-3");
   assert.equal(allocateInstanceId(["demo-ai"], "demo-ai", "Work Endpoint"), "work-endpoint");
+  assert.equal(allocateInstanceId([], "demo-ai", ".."), "demo-ai");
+  assert.equal(allocateInstanceId([], "demo-ai", "."), "demo-ai");
 });
 
 test("connect, update, 0-model removal, and full keyring/archive cleanup on disconnect", async () => {
@@ -996,6 +1000,1298 @@ export function activate() {
     );
     assert.equal(
       resolveProviderCredentialSlot("rollback-demo-2", "secondaryKey", undefined, { store }),
+      undefined,
+    );
+  } finally {
+    await rm(spiritDataDir, { recursive: true, force: true });
+    await rm(srcDir, { recursive: true, force: true });
+  }
+});
+
+test("connectProviderInstance atomically reserves distinct IDs for concurrent new instances without clobbering config or credentials", async () => {
+  const spiritDataDir = await mkdtemp(path.join(tmpdir(), "spirit-ph-concurrent-"));
+  const srcDir = await mkdtemp(path.join(tmpdir(), "spirit-ph-concurrent-src-"));
+  try {
+    const extDir = path.join(srcDir, "concurrent-demo");
+    const gateKey = "__spiritConcurrentConnectGate";
+    let arrivedCount = 0;
+    let releaseGate!: () => void;
+    const gatePromise = new Promise<void>((resolve) => {
+      releaseGate = resolve;
+    });
+    let bothArrivedResolve!: () => void;
+    const bothArrived = new Promise<void>((resolve) => {
+      bothArrivedResolve = resolve;
+    });
+    (globalThis as Record<string, unknown>)[gateKey] = async () => {
+      arrivedCount += 1;
+      if (arrivedCount === 2) {
+        bothArrivedResolve();
+      }
+      await gatePromise;
+    };
+
+    try {
+      await writePreparedProviderExtension(extDir, {
+        name: "concurrent-demo",
+        main: "index.mjs",
+        messages: {
+          "en-US": {
+            metadata: { displayName: "Concurrent Demo", description: "Desc", keyword: "provider" },
+            provider: {
+              displayName: "Concurrent Demo",
+              keyLabel: "API Key",
+              regionLabel: "Region",
+            },
+          },
+        },
+        manifest: {
+          supportedHosts: ["cli", "desktop"],
+          requestedCapabilities: ["provider"],
+          contributes: {
+            providers: [
+              {
+                id: "concurrent-demo",
+                displayName: { message: "provider.displayName" },
+                icon: { type: "file", path: "icon.svg" },
+                capabilities: ["chat"],
+                models: { catalog: false, manual: true },
+                credentialSlots: [{ key: "apiKey", required: true }],
+                configSchema: {
+                  type: "object",
+                  properties: { region: { type: "string" } },
+                  additionalProperties: false,
+                },
+                connectForm: {
+                  fields: [
+                    {
+                      key: "apiKey",
+                      kind: "secret",
+                      target: "credential",
+                      label: { message: "provider.keyLabel" },
+                      required: true,
+                    },
+                    {
+                      key: "region",
+                      kind: "string",
+                      target: "config",
+                      label: { message: "provider.regionLabel" },
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        },
+        files: {
+          "icon.svg": '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
+          "index.mjs": `
+export function activate() {
+  return {
+    providers: {
+      "concurrent-demo": {
+        createInstance(ctx) {
+          return {
+            chat: { async *streamTurn() {} },
+            async testConnection() {
+              await globalThis[${JSON.stringify(gateKey)}]();
+              const key = await ctx.credentials.get("apiKey");
+              if (!key) {
+                throw new Error("missing key");
+              }
+            },
+          };
+        },
+      },
+    },
+  };
+}
+`,
+        },
+      });
+
+      const manager = createHostExtensionManager({ spiritDataDir });
+      await manager.installPreparedDirectory({ preparedDirectoryPath: extDir });
+
+      const { store } = createMemoryKeyringStore();
+      const registry = new ProviderHostRegistry({
+        spiritDataDir,
+        extensionManager: manager,
+        keyringStore: store,
+      });
+
+      const firstPromise = connectProviderInstance(registry, {
+        extensionId: "built-in/concurrent-demo",
+        providerId: "concurrent-demo",
+        label: "Primary Account",
+        config: { region: "us" },
+        credentials: { apiKey: "secret-alpha" },
+        models: [{ name: "model-a" }],
+      });
+      const secondPromise = connectProviderInstance(registry, {
+        extensionId: "built-in/concurrent-demo",
+        providerId: "concurrent-demo",
+        label: "Secondary Account",
+        config: { region: "eu" },
+        credentials: { apiKey: "secret-beta" },
+        models: [{ name: "model-b" }],
+      });
+
+      // Both connections MUST enter testConnection concurrently (no global config lock held).
+      await bothArrived;
+      releaseGate();
+
+      const [first, second] = await Promise.all([firstPromise, secondPromise]);
+      assert.notEqual(first.instance.id, second.instance.id);
+      assert.deepEqual([first.instance.id, second.instance.id].sort(), [
+        "concurrent-demo",
+        "concurrent-demo-2",
+      ]);
+
+      const onDisk = JSON.parse(
+        await readFile(path.join(spiritDataDir, "config.json"), "utf8"),
+      ) as {
+        providers: Array<{
+          id: string;
+          label?: string;
+          config: Record<string, unknown>;
+          models: Array<{ name: string }>;
+        }>;
+      };
+      assert.equal(onDisk.providers.length, 2);
+
+      const persistedFirst = onDisk.providers.find((entry) => entry.id === first.instance.id);
+      const persistedSecond = onDisk.providers.find((entry) => entry.id === second.instance.id);
+      assert.ok(persistedFirst);
+      assert.ok(persistedSecond);
+
+      assert.equal(persistedFirst.label, "Primary Account");
+      assert.deepEqual(persistedFirst.config, { region: "us" });
+      assert.deepEqual(persistedFirst.models, [{ name: "model-a" }]);
+      assert.equal(
+        resolveProviderCredentialSlot(first.instance.id, "apiKey", undefined, { store }),
+        "secret-alpha",
+      );
+
+      assert.equal(persistedSecond.label, "Secondary Account");
+      assert.deepEqual(persistedSecond.config, { region: "eu" });
+      assert.deepEqual(persistedSecond.models, [{ name: "model-b" }]);
+      assert.equal(
+        resolveProviderCredentialSlot(second.instance.id, "apiKey", undefined, { store }),
+        "secret-beta",
+      );
+    } finally {
+      delete (globalThis as Record<string, unknown>)[gateKey];
+    }
+  } finally {
+    await rm(spiritDataDir, { recursive: true, force: true });
+    await rm(srcDir, { recursive: true, force: true });
+  }
+});
+
+test("ProviderAuthorizationOrchestrator reserves distinct IDs across interleaved auth flows and releases on failure, cancel, commit, or expiry", async () => {
+  const spiritDataDir = await mkdtemp(path.join(tmpdir(), "spirit-ph-auth-res-"));
+  const srcDir = await mkdtemp(path.join(tmpdir(), "spirit-ph-auth-res-src-"));
+  try {
+    const extDir = path.join(srcDir, "oauth-res");
+    await writePreparedProviderExtension(extDir, {
+      name: "oauth-res",
+      main: "index.mjs",
+      messages: {
+        "en-US": {
+          metadata: { displayName: "OAuth Res", description: "Desc", keyword: "provider" },
+          provider: { displayName: "OAuth Res" },
+          auth: { oauth: { displayName: "Sign In" } },
+        },
+      },
+      manifest: {
+        supportedHosts: ["cli", "desktop"],
+        requestedCapabilities: ["provider"],
+        contributes: {
+          authorizations: [
+            {
+              id: "oauth",
+              displayName: { message: "auth.oauth.displayName" },
+              action: "authorize",
+              scope: "provider-instance",
+              secretSlots: [],
+            },
+          ],
+          providers: [
+            {
+              id: "oauth-res",
+              displayName: { message: "provider.displayName" },
+              icon: { type: "file", path: "icon.svg" },
+              capabilities: ["chat"],
+              models: { catalog: false, manual: true },
+              credentialSlots: [{ key: "oauth", required: true }],
+              configSchema: {
+                type: "object",
+                properties: {
+                  outcome: { type: "string" },
+                  token: { type: "string" },
+                },
+                additionalProperties: false,
+              },
+              connectForm: { fields: [] },
+              authorization: "oauth",
+            },
+          ],
+        },
+      },
+      files: {
+        "icon.svg": '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
+        "index.mjs": `
+export function activate() {
+  return {
+    providers: {
+      "oauth-res": {
+        createInstance(ctx) {
+          return {
+            chat: { async *streamTurn() {} },
+            async testConnection() {
+              const token = await ctx.credentials.get("oauth");
+              if (!token) {
+                throw new Error("missing oauth token");
+              }
+            },
+          };
+        },
+        async *authorize(ctx) {
+          yield {
+            type: "device-code",
+            verificationUrl: "https://auth.example.invalid/device",
+            userCode: "CODE-" + ctx.instanceId,
+          };
+          if (ctx.config.outcome === "fail") {
+            yield { type: "failed", message: "denied" };
+            return;
+          }
+          yield {
+            type: "completed",
+            credentials: { oauth: String(ctx.config.token || ("tok-" + ctx.instanceId)) },
+          };
+        },
+      },
+    },
+  };
+}
+`,
+      },
+    });
+
+    const manager = createHostExtensionManager({ spiritDataDir });
+    await manager.installPreparedDirectory({ preparedDirectoryPath: extDir });
+
+    let fakeNow = 50_000;
+    const { store } = createMemoryKeyringStore();
+    const registry = new ProviderHostRegistry({
+      spiritDataDir,
+      extensionManager: manager,
+      keyringStore: store,
+      now: () => fakeNow,
+    });
+    const orchestrator = new ProviderAuthorizationOrchestrator(registry, {
+      terminalSessionTtlMs: 10_000,
+    });
+
+    // Two overlapping new-instance auth flows reserve distinct IDs.
+    const [flowA, flowB] = await Promise.all([
+      orchestrator.begin({
+        extensionId: "built-in/oauth-res",
+        providerId: "oauth-res",
+        config: { outcome: "fail" },
+        loopbackAvailable: false,
+      }),
+      orchestrator.begin({
+        extensionId: "built-in/oauth-res",
+        providerId: "oauth-res",
+        config: { token: "tok-flow-b" },
+        loopbackAvailable: false,
+      }),
+    ]);
+    assert.notEqual(flowA.instanceId, flowB.instanceId);
+    assert.deepEqual([flowA.instanceId, flowB.instanceId].sort(), ["oauth-res", "oauth-res-2"]);
+
+    // Flow A fails -> its reservation is released immediately while Flow B stays reserved.
+    const failedStep = await orchestrator.nextStep(flowA.sessionId);
+    assert.equal(failedStep?.type, "failed");
+
+    // Flow C starts after Flow A failed and reclaims Flow A's released ID without touching Flow B.
+    const flowC = await orchestrator.begin({
+      extensionId: "built-in/oauth-res",
+      providerId: "oauth-res",
+      config: { token: "tok-flow-c" },
+      loopbackAvailable: false,
+    });
+    assert.equal(flowC.instanceId, flowA.instanceId);
+
+    // Cancel Flow C while running -> releases its ID again.
+    await orchestrator.cancel(flowC.sessionId);
+
+    // Before Flow B completes, a concurrent connect targeting Flow B's running auth ID MUST be rejected.
+    await assert.rejects(
+      () =>
+        connectProviderInstance(registry, {
+          extensionId: "built-in/oauth-res",
+          providerId: "oauth-res",
+          instanceId: flowB.instanceId,
+          credentials: { oauth: "hijack-token" },
+        }),
+      /already reserved/,
+    );
+
+    // Flow B completes -> holds its reservation until committed via connectProviderInstance.
+    const doneB = await orchestrator.nextStep(flowB.sessionId);
+    assert.equal(doneB?.type, "completed");
+
+    // A separate new connect while Flow B is completed-but-uncommitted must NOT steal Flow B's ID.
+    const directConnect = await connectProviderInstance(registry, {
+      extensionId: "built-in/oauth-res",
+      providerId: "oauth-res",
+      credentials: { oauth: "tok-direct" },
+      label: "Direct",
+    });
+    assert.equal(directConnect.instance.id, flowA.instanceId);
+    assert.notEqual(directConnect.instance.id, flowB.instanceId);
+
+    // Commit Flow B using its reserved instanceId; it persists alongside directConnect.
+    const committedB = await connectProviderInstance(registry, {
+      extensionId: "built-in/oauth-res",
+      providerId: "oauth-res",
+      instanceId: flowB.instanceId,
+      label: "Flow B",
+    });
+    assert.equal(committedB.instance.id, flowB.instanceId);
+    assert.equal(
+      resolveProviderCredentialSlot(flowB.instanceId, "oauth", undefined, { store }),
+      "tok-flow-b",
+    );
+    assert.equal(
+      resolveProviderCredentialSlot(directConnect.instance.id, "oauth", undefined, { store }),
+      "tok-direct",
+    );
+
+    // Uncommitted completed auth session holds its reservation until TTL expiration, then frees it.
+    const flowD = await orchestrator.begin({
+      extensionId: "built-in/oauth-res",
+      providerId: "oauth-res",
+      config: { token: "tok-flow-d" },
+      loopbackAvailable: false,
+    });
+    assert.equal(flowD.instanceId, "oauth-res-3");
+    await orchestrator.nextStep(flowD.sessionId);
+
+    // Before TTL expires, a new auth flow gets oauth-res-4 (does not reuse oauth-res-3).
+    const flowE = await orchestrator.begin({
+      extensionId: "built-in/oauth-res",
+      providerId: "oauth-res",
+      config: { token: "tok-flow-e" },
+      loopbackAvailable: false,
+    });
+    assert.equal(flowE.instanceId, "oauth-res-4");
+    await orchestrator.cancel(flowE.sessionId);
+
+    // Advance past terminalSessionTtlMs -> Flow D's uncommitted reservation expires, its abandoned
+    // keyring secret is deleted via CAS, and oauth-res-3 is safely reused with a clean keyring.
+    fakeNow += 10_000;
+    const flowF = await orchestrator.begin({
+      extensionId: "built-in/oauth-res",
+      providerId: "oauth-res",
+      config: { token: "tok-flow-f" },
+      loopbackAvailable: false,
+    });
+    assert.equal(flowF.instanceId, "oauth-res-3");
+    assert.equal(
+      resolveProviderCredentialSlot("oauth-res-3", "oauth", undefined, { store }),
+      undefined,
+    );
+    await orchestrator.cancel(flowF.sessionId);
+
+    // Cancelling while nextStep is in flight must not mark completed or leave leaked secrets.
+    const flowG = await orchestrator.begin({
+      extensionId: "built-in/oauth-res",
+      providerId: "oauth-res",
+      config: { token: "tok-flow-g" },
+      loopbackAvailable: false,
+    });
+    const pendingStep = orchestrator.nextStep(flowG.sessionId);
+    const cancelTask = orchestrator.cancel(flowG.sessionId);
+    await Promise.all([pendingStep, cancelTask]);
+    assert.equal(orchestrator.poll(flowG.sessionId), undefined);
+    assert.equal(
+      resolveProviderCredentialSlot(flowG.instanceId, "oauth", undefined, { store }),
+      undefined,
+    );
+  } finally {
+    await rm(spiritDataDir, { recursive: true, force: true });
+    await rm(srcDir, { recursive: true, force: true });
+  }
+});
+
+test("connectProviderInstance refuses to overwrite an existing persisted instance when creating a new instance", async () => {
+  const spiritDataDir = await mkdtemp(path.join(tmpdir(), "spirit-ph-no-overwrite-"));
+  const srcDir = await mkdtemp(path.join(tmpdir(), "spirit-ph-no-overwrite-src-"));
+  try {
+    const extDir = path.join(srcDir, "race-demo");
+    const hookKey = "__spiritExternalWriteHook";
+    (globalThis as Record<string, unknown>)[hookKey] = async () => {
+      // Simulate an external process persisting "race-demo" while this connect is in testConnection.
+      await writeFile(
+        path.join(spiritDataDir, "config.json"),
+        JSON.stringify({
+          schemaVersion: 1,
+          providers: [
+            {
+              id: "race-demo",
+              extensionId: "built-in/race-demo",
+              provider: "race-demo",
+              label: "External Process Instance",
+              config: {},
+              models: [],
+            },
+          ],
+        }),
+        "utf8",
+      );
+    };
+
+    try {
+      await writePreparedProviderExtension(extDir, {
+        name: "race-demo",
+        main: "index.mjs",
+        messages: {
+          "en-US": {
+            metadata: { displayName: "Race Demo", description: "Desc", keyword: "provider" },
+            provider: { displayName: "Race Demo", keyLabel: "API Key" },
+          },
+        },
+        manifest: {
+          supportedHosts: ["cli", "desktop"],
+          requestedCapabilities: ["provider"],
+          contributes: {
+            providers: [
+              {
+                id: "race-demo",
+                displayName: { message: "provider.displayName" },
+                icon: { type: "file", path: "icon.svg" },
+                capabilities: ["chat"],
+                models: { catalog: false, manual: true },
+                credentialSlots: [{ key: "apiKey", required: true }],
+                connectForm: {
+                  fields: [
+                    {
+                      key: "apiKey",
+                      kind: "secret",
+                      target: "credential",
+                      label: { message: "provider.keyLabel" },
+                      required: true,
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        },
+        files: {
+          "icon.svg": '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
+          "index.mjs": `
+export function activate() {
+  return {
+    providers: {
+      "race-demo": {
+        createInstance() {
+          return {
+            chat: { async *streamTurn() {} },
+            async testConnection() {
+              await globalThis[${JSON.stringify(hookKey)}]();
+            },
+          };
+        },
+      },
+    },
+  };
+}
+`,
+        },
+      });
+
+      const manager = createHostExtensionManager({ spiritDataDir });
+      await manager.installPreparedDirectory({ preparedDirectoryPath: extDir });
+
+      const { store } = createMemoryKeyringStore();
+      store.setPassword(
+        PROVIDER_KEYRING_SERVICE,
+        providerUnifiedSlotAccount("race-demo", "apiKey"),
+        "external-secret",
+      );
+      const registry = new ProviderHostRegistry({
+        spiritDataDir,
+        extensionManager: manager,
+        keyringStore: store,
+      });
+
+      await assert.rejects(
+        () =>
+          connectProviderInstance(registry, {
+            extensionId: "built-in/race-demo",
+            providerId: "race-demo",
+            label: "New Caller",
+            credentials: { apiKey: "new-caller-secret" },
+          }),
+        /already exists/,
+      );
+
+      // Existing external entry and its keyring secret MUST remain intact.
+      const onDisk = JSON.parse(
+        await readFile(path.join(spiritDataDir, "config.json"), "utf8"),
+      ) as { providers: Array<{ id: string; label?: string }> };
+      assert.equal(onDisk.providers.length, 1);
+      assert.equal(onDisk.providers[0]?.label, "External Process Instance");
+      assert.equal(
+        resolveProviderCredentialSlot("race-demo", "apiKey", undefined, { store }),
+        "external-secret",
+      );
+    } finally {
+      delete (globalThis as Record<string, unknown>)[hookKey];
+    }
+  } finally {
+    await rm(spiritDataDir, { recursive: true, force: true });
+    await rm(srcDir, { recursive: true, force: true });
+  }
+});
+
+test("connectProviderInstance preserves unmanaged config keys on reconnect while allowing managed fields to clear and keeping new instances isolated", async () => {
+  const spiritDataDir = await mkdtemp(path.join(tmpdir(), "spirit-ph-reconnect-cfg-"));
+  const srcDir = await mkdtemp(path.join(tmpdir(), "spirit-ph-reconnect-cfg-src-"));
+  const observedTestConfigsKey = "__spiritObservedReconnectTestConfigs";
+  const observedTestConfigs: Array<Record<string, unknown>> = [];
+  (globalThis as Record<string, unknown>)[observedTestConfigsKey] = observedTestConfigs;
+  try {
+    const extDir = path.join(srcDir, "custom-headers-demo");
+    await writePreparedProviderExtension(extDir, {
+      name: "custom-headers-demo",
+      main: "index.mjs",
+      messages: {
+        "en-US": {
+          metadata: {
+            displayName: "Custom Headers Demo",
+            description: "Desc",
+            keyword: "provider",
+          },
+          provider: {
+            displayName: "Custom Headers Demo",
+            modeLabel: "Mode",
+            baseUrlLabel: "Base URL",
+            orgLabel: "Organization",
+            siteLabel: "Site",
+            workspaceLabel: "Workspace",
+            keyLabel: "API Key",
+          },
+        },
+      },
+      manifest: {
+        supportedHosts: ["cli", "desktop"],
+        requestedCapabilities: ["provider"],
+        contributes: {
+          providers: [
+            {
+              id: "custom-headers-demo",
+              displayName: { message: "provider.displayName" },
+              icon: { type: "file", path: "icon.svg" },
+              capabilities: ["chat"],
+              models: { catalog: false, manual: true },
+              credentialSlots: [{ key: "apiKey", required: false }],
+              configSchema: {
+                type: "object",
+                properties: {
+                  mode: { type: "string", enum: ["scoped", "simple"] },
+                  baseUrl: { type: "string", format: "url", minLength: 1 },
+                  organization: { type: "string" },
+                  site: { type: "string", enum: ["cn", "us"] },
+                  workspaceId: { type: "string" },
+                  headersJson: { type: "string" },
+                },
+                required: ["mode", "baseUrl"],
+                additionalProperties: false,
+              },
+              connectForm: {
+                fields: [
+                  {
+                    key: "mode",
+                    kind: "select",
+                    target: "config",
+                    label: { message: "provider.modeLabel" },
+                    default: "scoped",
+                    required: true,
+                  },
+                  {
+                    key: "baseUrl",
+                    kind: "url",
+                    target: "config",
+                    label: { message: "provider.baseUrlLabel" },
+                    required: true,
+                  },
+                  {
+                    key: "organization",
+                    kind: "string",
+                    target: "config",
+                    label: { message: "provider.orgLabel" },
+                    required: false,
+                  },
+                  {
+                    key: "site",
+                    kind: "select",
+                    target: "config",
+                    label: { message: "provider.siteLabel" },
+                    default: "cn",
+                    visibleWhen: { field: "mode", equals: "scoped" },
+                  },
+                  {
+                    key: "workspaceId",
+                    kind: "string",
+                    target: "config",
+                    label: { message: "provider.workspaceLabel" },
+                    required: true,
+                    visibleWhen: { field: "mode", equals: "scoped" },
+                  },
+                  {
+                    key: "apiKey",
+                    kind: "secret",
+                    target: "credential",
+                    label: { message: "provider.keyLabel" },
+                    required: false,
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      },
+      files: {
+        "icon.svg": '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
+        "index.mjs": `
+export function activate() {
+  return {
+    providers: {
+      "custom-headers-demo": {
+        createInstance(ctx) {
+          return {
+            chat: { async *streamTurn() {} },
+            async testConnection() {
+              globalThis[${JSON.stringify(observedTestConfigsKey)}].push(structuredClone(ctx.config));
+              if (ctx.config.baseUrl === "https://fail.example/v1") {
+                throw new Error("unreachable endpoint");
+              }
+              if (ctx.config.baseUrl === "https://headers-required.example/v1" && !ctx.config.headersJson) {
+                throw new Error("missing required custom headers");
+              }
+            },
+          };
+        },
+      },
+    },
+  };
+}
+`,
+      },
+    });
+
+    const manager = createHostExtensionManager({ spiritDataDir });
+    await manager.installPreparedDirectory({ preparedDirectoryPath: extDir });
+
+    const { store } = createMemoryKeyringStore();
+    const registry = new ProviderHostRegistry({
+      spiritDataDir,
+      extensionManager: manager,
+      keyringStore: store,
+    });
+
+    // 1. Seed initial instance with unmanaged headersJson + optional org + conditional scoped fields.
+    const initial = await connectProviderInstance(registry, {
+      extensionId: "built-in/custom-headers-demo",
+      providerId: "custom-headers-demo",
+      config: {
+        mode: "scoped",
+        baseUrl: "https://headers-required.example/v1",
+        organization: "org-alpha",
+        site: "us",
+        workspaceId: "ws-100",
+        headersJson: '{"X-Team":"alpha"}',
+      },
+    });
+    assert.deepEqual(initial.instance.config, {
+      mode: "scoped",
+      baseUrl: "https://headers-required.example/v1",
+      organization: "org-alpha",
+      site: "us",
+      workspaceId: "ws-100",
+      headersJson: '{"X-Team":"alpha"}',
+    });
+
+    // 2. Reconnect omitting unmanaged headersJson, clearing optional organization, and hiding
+    // conditional fields (switching mode -> "simple").
+    observedTestConfigs.length = 0;
+    const reconnected = await connectProviderInstance(registry, {
+      extensionId: "built-in/custom-headers-demo",
+      providerId: "custom-headers-demo",
+      instanceId: initial.instance.id,
+      config: {
+        mode: "simple",
+        baseUrl: "https://headers-required.example/v1",
+      },
+    });
+
+    // Both testConnection input and persisted config preserve headersJson, clear organization,
+    // and drop hidden conditional fields (site, workspaceId).
+    const expectedReconnectedConfig = {
+      headersJson: '{"X-Team":"alpha"}',
+      mode: "simple",
+      baseUrl: "https://headers-required.example/v1",
+    };
+    assert.equal(observedTestConfigs.length, 1);
+    assert.deepEqual(observedTestConfigs[0], expectedReconnectedConfig);
+    assert.deepEqual(reconnected.instance.config, expectedReconnectedConfig);
+
+    // 3. Failed reconnect test still sees preserved headersJson during testConnection and leaves
+    // persisted config.json untouched on failure.
+    observedTestConfigs.length = 0;
+    await assert.rejects(
+      () =>
+        connectProviderInstance(registry, {
+          extensionId: "built-in/custom-headers-demo",
+          providerId: "custom-headers-demo",
+          instanceId: initial.instance.id,
+          config: {
+            mode: "simple",
+            baseUrl: "https://fail.example/v1",
+          },
+        }),
+      /unreachable endpoint/,
+    );
+    assert.equal(observedTestConfigs.length, 1);
+    assert.deepEqual(observedTestConfigs[0], {
+      headersJson: '{"X-Team":"alpha"}',
+      mode: "simple",
+      baseUrl: "https://fail.example/v1",
+    });
+    const onDiskAfterFail = JSON.parse(
+      await readFile(path.join(spiritDataDir, "config.json"), "utf8"),
+    ) as { providers: Array<{ id: string; config: Record<string, unknown> }> };
+    assert.deepEqual(
+      onDiskAfterFail.providers.find((entry) => entry.id === initial.instance.id)?.config,
+      expectedReconnectedConfig,
+    );
+
+    // 4. Creating a brand-new instance (omitting instanceId) MUST NOT inherit headersJson from existing.
+    observedTestConfigs.length = 0;
+    const secondInstance = await connectProviderInstance(registry, {
+      extensionId: "built-in/custom-headers-demo",
+      providerId: "custom-headers-demo",
+      config: {
+        mode: "simple",
+        baseUrl: "https://clean.example/v1",
+      },
+    });
+    assert.notEqual(secondInstance.instance.id, initial.instance.id);
+    assert.deepEqual(observedTestConfigs[0], {
+      mode: "simple",
+      baseUrl: "https://clean.example/v1",
+    });
+    assert.deepEqual(secondInstance.instance.config, {
+      mode: "simple",
+      baseUrl: "https://clean.example/v1",
+    });
+  } finally {
+    delete (globalThis as Record<string, unknown>)[observedTestConfigsKey];
+    await rm(spiritDataDir, { recursive: true, force: true });
+    await rm(srcDir, { recursive: true, force: true });
+  }
+});
+
+test("connectProviderInstance aligns test, catalog warmup, persisted config, and reloaded runtime credential resolution per slot", async () => {
+  const spiritDataDir = await mkdtemp(path.join(tmpdir(), "spirit-ph-cred-replace-"));
+  const srcDir = await mkdtemp(path.join(tmpdir(), "spirit-ph-cred-replace-src-"));
+  const probeKey = "__spiritCredentialReplacementProbes";
+  const probes: {
+    testSlots: Array<{ primaryKey: string | undefined; secondaryKey: string | undefined }>;
+    catalogSlots: Array<{ primaryKey: string | undefined; secondaryKey: string | undefined }>;
+  } = {
+    testSlots: [],
+    catalogSlots: [],
+  };
+  (globalThis as Record<string, unknown>)[probeKey] = probes;
+
+  try {
+    const extDir = path.join(srcDir, "cred-slots-demo");
+    await writePreparedProviderExtension(extDir, {
+      name: "cred-slots-demo",
+      main: "index.mjs",
+      messages: {
+        "en-US": {
+          metadata: { displayName: "Cred Slots Demo", description: "Desc", keyword: "provider" },
+          provider: {
+            displayName: "Cred Slots Demo",
+            primaryLabel: "Primary Key",
+            secondaryLabel: "Secondary Key",
+          },
+        },
+      },
+      manifest: {
+        supportedHosts: ["cli", "desktop"],
+        requestedCapabilities: ["provider"],
+        contributes: {
+          providers: [
+            {
+              id: "cred-slots-demo",
+              displayName: { message: "provider.displayName" },
+              icon: { type: "file", path: "icon.svg" },
+              capabilities: ["chat", "catalog"],
+              models: { catalog: true, manual: false },
+              credentialSlots: [
+                { key: "primaryKey", required: true },
+                { key: "secondaryKey", required: true },
+              ],
+              configSchema: { type: "object", properties: {}, additionalProperties: false },
+              connectForm: {
+                fields: [
+                  {
+                    key: "primaryKey",
+                    kind: "secret",
+                    target: "credential",
+                    label: { message: "provider.primaryLabel" },
+                    required: true,
+                  },
+                  {
+                    key: "secondaryKey",
+                    kind: "secret",
+                    target: "credential",
+                    label: { message: "provider.secondaryLabel" },
+                    required: true,
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      },
+      files: {
+        "icon.svg": '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
+        "index.mjs": `
+export function activate() {
+  return {
+    providers: {
+      "cred-slots-demo": {
+        createInstance(ctx) {
+          return {
+            chat: { async *streamTurn() {} },
+            catalog: {
+              async list() {
+                const primaryKey = await ctx.credentials.get("primaryKey");
+                const secondaryKey = await ctx.credentials.get("secondaryKey");
+                globalThis[${JSON.stringify(probeKey)}].catalogSlots.push({ primaryKey, secondaryKey });
+                return [{ name: "demo-1", capabilities: ["languageModel"] }];
+              },
+            },
+            async testConnection() {
+              const primaryKey = await ctx.credentials.get("primaryKey");
+              const secondaryKey = await ctx.credentials.get("secondaryKey");
+              globalThis[${JSON.stringify(probeKey)}].testSlots.push({ primaryKey, secondaryKey });
+              if (primaryKey === "rejected-primary") {
+                throw new Error("rejected primary credential");
+              }
+            },
+          };
+        },
+      },
+    },
+  };
+}
+`,
+      },
+    });
+
+    const manager = createHostExtensionManager({ spiritDataDir });
+    await manager.installPreparedDirectory({ preparedDirectoryPath: extDir });
+
+    const { store } = createMemoryKeyringStore();
+    store.setPassword("ExtVault", "primary-ext", "ext-primary-old");
+    store.setPassword("ExtVault", "secondary-ext", "ext-secondary-old");
+    const env = {
+      OLD_PRIMARY_ENV: "env-primary-old",
+      NEW_SECONDARY_ENV: "env-secondary-new",
+    };
+
+    const registry = new ProviderHostRegistry({
+      spiritDataDir,
+      extensionManager: manager,
+      keyringStore: store,
+      env,
+    });
+
+    const loadRuntimeResolved = async (instanceId: string) => {
+      const reloaded = JSON.parse(
+        await readFile(path.join(spiritDataDir, "config.json"), "utf8"),
+      ) as {
+        providers: Array<{
+          id: string;
+          credentials?: Record<
+            string,
+            { value?: string; env?: string; keyring?: { service: string; account: string } }
+          >;
+        }>;
+      };
+      const entry = reloaded.providers.find((item) => item.id === instanceId);
+      assert.ok(entry);
+      return {
+        entry,
+        primaryKey: resolveProviderCredentialSlot(
+          instanceId,
+          "primaryKey",
+          entry.credentials?.["primaryKey"],
+          { env, store },
+        ),
+        secondaryKey: resolveProviderCredentialSlot(
+          instanceId,
+          "secondaryKey",
+          entry.credentials?.["secondaryKey"],
+          { env, store },
+        ),
+      };
+    };
+
+    // Case 1: Original env channel + external keyring channel -> partial replacement of primaryKey
+    // with new plaintext value clears primaryKey's env channel while preserving secondaryKey's
+    // external keyring channel; empty secondaryKey does not clear secondaryKey.
+    const envInst = await connectProviderInstance(registry, {
+      extensionId: "built-in/cred-slots-demo",
+      providerId: "cred-slots-demo",
+      credentialChannels: {
+        primaryKey: { env: "OLD_PRIMARY_ENV" },
+        secondaryKey: { keyring: { service: "ExtVault", account: "secondary-ext" } },
+      },
+    });
+
+    // Test failure with a bad plaintext replacement must leave original env channel intact.
+    probes.testSlots.length = 0;
+    probes.catalogSlots.length = 0;
+    await assert.rejects(
+      () =>
+        connectProviderInstance(registry, {
+          extensionId: "built-in/cred-slots-demo",
+          providerId: "cred-slots-demo",
+          instanceId: envInst.instance.id,
+          credentials: { primaryKey: "rejected-primary" },
+        }),
+      /rejected primary credential/,
+    );
+    assert.equal(probes.testSlots.length, 1);
+    assert.equal(probes.testSlots[0]?.primaryKey === "rejected-primary", true);
+    const afterFail = await loadRuntimeResolved(envInst.instance.id);
+    assert.deepEqual(afterFail.entry.credentials, {
+      primaryKey: { env: "OLD_PRIMARY_ENV" },
+      secondaryKey: { keyring: { service: "ExtVault", account: "secondary-ext" } },
+    });
+    assert.equal(afterFail.primaryKey === "env-primary-old", true);
+
+    // Partial replacement with valid plaintext primaryKey + blank secondaryKey.
+    probes.testSlots.length = 0;
+    probes.catalogSlots.length = 0;
+    await connectProviderInstance(registry, {
+      extensionId: "built-in/cred-slots-demo",
+      providerId: "cred-slots-demo",
+      instanceId: envInst.instance.id,
+      credentials: { primaryKey: "plain-primary-v2", secondaryKey: "   " },
+      primeCatalog: true,
+    });
+    const afterEnvReplace = await loadRuntimeResolved(envInst.instance.id);
+    assert.equal(probes.testSlots.length, 1);
+    assert.equal(probes.catalogSlots.length, 1);
+    assert.equal(probes.testSlots[0]?.primaryKey === afterEnvReplace.primaryKey, true);
+    assert.equal(probes.catalogSlots[0]?.primaryKey === afterEnvReplace.primaryKey, true);
+    assert.equal(afterEnvReplace.primaryKey === "plain-primary-v2", true);
+    assert.equal(probes.testSlots[0]?.secondaryKey === afterEnvReplace.secondaryKey, true);
+    assert.equal(probes.catalogSlots[0]?.secondaryKey === afterEnvReplace.secondaryKey, true);
+    assert.equal(afterEnvReplace.secondaryKey === "ext-secondary-old", true);
+    assert.deepEqual(afterEnvReplace.entry.credentials, {
+      secondaryKey: { keyring: { service: "ExtVault", account: "secondary-ext" } },
+    });
+
+    // Case 2: Original explicit value channel + external keyring channel -> replacing both with
+    // plaintext clears both channels and resolves consistently across test, catalog, and runtime.
+    const explicitInst = await connectProviderInstance(registry, {
+      extensionId: "built-in/cred-slots-demo",
+      providerId: "cred-slots-demo",
+      credentialChannels: {
+        primaryKey: { value: "explicit-primary-old" },
+        secondaryKey: { keyring: { service: "ExtVault", account: "secondary-ext" } },
+      },
+    });
+    probes.testSlots.length = 0;
+    probes.catalogSlots.length = 0;
+    await connectProviderInstance(registry, {
+      extensionId: "built-in/cred-slots-demo",
+      providerId: "cred-slots-demo",
+      instanceId: explicitInst.instance.id,
+      credentials: { primaryKey: "plain-from-explicit", secondaryKey: "plain-from-ext" },
+      primeCatalog: true,
+    });
+    const afterExplicitReplace = await loadRuntimeResolved(explicitInst.instance.id);
+    assert.equal(probes.testSlots[0]?.primaryKey === afterExplicitReplace.primaryKey, true);
+    assert.equal(probes.catalogSlots[0]?.primaryKey === afterExplicitReplace.primaryKey, true);
+    assert.equal(afterExplicitReplace.primaryKey === "plain-from-explicit", true);
+    assert.equal(probes.testSlots[0]?.secondaryKey === afterExplicitReplace.secondaryKey, true);
+    assert.equal(probes.catalogSlots[0]?.secondaryKey === afterExplicitReplace.secondaryKey, true);
+    assert.equal(afterExplicitReplace.secondaryKey === "plain-from-ext", true);
+    assert.equal(afterExplicitReplace.entry.credentials, undefined);
+
+    // Case 3: Conflict when the same slot submits both non-empty plaintext and explicit channel.
+    await assert.rejects(
+      () =>
+        connectProviderInstance(registry, {
+          extensionId: "built-in/cred-slots-demo",
+          providerId: "cred-slots-demo",
+          instanceId: envInst.instance.id,
+          credentials: { primaryKey: "secret-should-not-leak" },
+          credentialChannels: { primaryKey: { env: "OLD_PRIMARY_ENV" } },
+        }),
+      (error: unknown) => {
+        const message = error instanceof Error ? error.message : String(error);
+        assert.match(message, /primaryKey/);
+        assert.equal(message.includes("secret-should-not-leak"), false);
+        return true;
+      },
+    );
+
+    // Case 4: Disjoint plaintext slot + explicit channel slot succeeds without conflict.
+    probes.testSlots.length = 0;
+    await connectProviderInstance(registry, {
+      extensionId: "built-in/cred-slots-demo",
+      providerId: "cred-slots-demo",
+      instanceId: envInst.instance.id,
+      credentials: { primaryKey: "plain-primary-v3", secondaryKey: "   " },
+      credentialChannels: { secondaryKey: { env: "NEW_SECONDARY_ENV" } },
+    });
+    const afterDisjoint = await loadRuntimeResolved(envInst.instance.id);
+    assert.equal(probes.testSlots[0]?.primaryKey === afterDisjoint.primaryKey, true);
+    assert.equal(afterDisjoint.primaryKey === "plain-primary-v3", true);
+    assert.equal(probes.testSlots[0]?.secondaryKey === afterDisjoint.secondaryKey, true);
+    assert.equal(afterDisjoint.secondaryKey === "env-secondary-new", true);
+    assert.deepEqual(afterDisjoint.entry.credentials, {
+      secondaryKey: { env: "NEW_SECONDARY_ENV" },
+    });
+
+    // Case 5: Rotating internal keyring secret with skipTestConnection: true and primeCatalog: true
+    // disposes any cached live instance before refreshCatalog so warmup uses the new secret.
+    const cachedConfig = await readExtensionSpiritConfig(spiritDataDir);
+    const handleBeforeRotate = await registry.getInstance(cachedConfig, explicitInst.instance.id);
+    probes.catalogSlots.length = 0;
+    await connectProviderInstance(registry, {
+      extensionId: "built-in/cred-slots-demo",
+      providerId: "cred-slots-demo",
+      instanceId: explicitInst.instance.id,
+      credentials: { primaryKey: "plain-rotated-v4" },
+      skipTestConnection: true,
+      primeCatalog: true,
+    });
+    assert.equal(handleBeforeRotate.signal.aborted, true);
+    assert.equal(probes.catalogSlots.length, 1);
+    assert.equal(probes.catalogSlots[0]?.primaryKey === "plain-rotated-v4", true);
+  } finally {
+    delete (globalThis as Record<string, unknown>)[probeKey];
+    await rm(spiritDataDir, { recursive: true, force: true });
+    await rm(srcDir, { recursive: true, force: true });
+  }
+});
+
+test("ProviderAuthorizationOrchestrator clears shadowed explicit channels when re-authorizing an existing instance", async () => {
+  const spiritDataDir = await mkdtemp(path.join(tmpdir(), "spirit-ph-reauth-chan-"));
+  const srcDir = await mkdtemp(path.join(tmpdir(), "spirit-ph-reauth-chan-src-"));
+  try {
+    const extDir = path.join(srcDir, "reauth-demo");
+    await writePreparedProviderExtension(extDir, {
+      name: "reauth-demo",
+      main: "index.mjs",
+      messages: {
+        "en-US": {
+          metadata: { displayName: "Reauth Demo", description: "Desc", keyword: "provider" },
+          provider: { displayName: "Reauth Demo" },
+          auth: { oauth: { displayName: "Sign In" } },
+        },
+      },
+      manifest: {
+        supportedHosts: ["cli", "desktop"],
+        requestedCapabilities: ["provider"],
+        contributes: {
+          authorizations: [
+            {
+              id: "oauth",
+              displayName: { message: "auth.oauth.displayName" },
+              action: "authorize",
+              scope: "provider-instance",
+              secretSlots: [],
+            },
+          ],
+          providers: [
+            {
+              id: "reauth-demo",
+              displayName: { message: "provider.displayName" },
+              icon: { type: "file", path: "icon.svg" },
+              capabilities: ["chat"],
+              models: { catalog: false, manual: true },
+              credentialSlots: [
+                { key: "oauth", required: true },
+                { key: "extra", required: false },
+              ],
+              connectForm: { fields: [] },
+              authorization: "oauth",
+            },
+          ],
+        },
+      },
+      files: {
+        "icon.svg": '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
+        "index.mjs": `
+export function activate() {
+  return {
+    providers: {
+      "reauth-demo": {
+        createInstance() {
+          return { chat: { async *streamTurn() {} } };
+        },
+        async *authorize(ctx) {
+          if (ctx.config.twoStep) {
+            yield {
+              type: "device-code",
+              verificationUrl: "https://auth.example.invalid/device",
+              userCode: "REAUTH-1",
+            };
+          }
+          yield {
+            type: "completed",
+            credentials: {
+              oauth: ctx.config.twoStep ? "cancelled-reauth-token" : "fresh-oauth-token",
+            },
+          };
+        },
+      },
+    },
+  };
+}
+`,
+      },
+    });
+
+    const manager = createHostExtensionManager({ spiritDataDir });
+    await manager.installPreparedDirectory({ preparedDirectoryPath: extDir });
+
+    const { store } = createMemoryKeyringStore();
+    const env = { OLD_OAUTH_ENV: "stale-env-oauth", KEEP_EXTRA_ENV: "keep-extra-secret" };
+    const registry = new ProviderHostRegistry({
+      spiritDataDir,
+      extensionManager: manager,
+      keyringStore: store,
+      env,
+    });
+    const orchestrator = new ProviderAuthorizationOrchestrator(registry);
+
+    // Seed existing instance whose oauth slot uses an env channel and extra slot uses another env channel.
+    const initial = await connectProviderInstance(registry, {
+      extensionId: "built-in/reauth-demo",
+      providerId: "reauth-demo",
+      credentialChannels: {
+        oauth: { env: "OLD_OAUTH_ENV" },
+        extra: { env: "KEEP_EXTRA_ENV" },
+      },
+      skipTestConnection: true,
+    });
+
+    // Re-authorize existing instance -> writes fresh-oauth-token to internal keyring and clears
+    // oauth's env channel while preserving extra's env channel.
+    const begun = await orchestrator.begin({
+      extensionId: "built-in/reauth-demo",
+      providerId: "reauth-demo",
+      instanceId: initial.instance.id,
+      loopbackAvailable: true,
+    });
+    assert.equal(begun.step?.type, "completed");
+
+    // Follow-up reconnect without credentialChannels must not resurrect the cleared env channel.
+    const reconnected = await connectProviderInstance(registry, {
+      extensionId: "built-in/reauth-demo",
+      providerId: "reauth-demo",
+      instanceId: initial.instance.id,
+      skipTestConnection: true,
+    });
+    const reconnectedChannels = reconnected.instance.credentials;
+    assert.deepEqual(reconnectedChannels, {
+      extra: { env: "KEEP_EXTRA_ENV" },
+    });
+    assert.equal(
+      resolveProviderCredentialSlot(initial.instance.id, "oauth", undefined, { env, store }) ===
+        "fresh-oauth-token",
+      true,
+    );
+    assert.equal(
+      resolveProviderCredentialSlot(initial.instance.id, "extra", reconnectedChannels?.["extra"], {
+        env,
+        store,
+      }) === "keep-extra-secret",
+      true,
+    );
+
+    // Cancelling an existing-instance re-auth while waiting for the config lock must preserve the
+    // existing env channel and roll back the newly written keyring token.
+    const second = await connectProviderInstance(registry, {
+      extensionId: "built-in/reauth-demo",
+      providerId: "reauth-demo",
+      credentialChannels: {
+        oauth: { env: "OLD_OAUTH_ENV" },
+      },
+      skipTestConnection: true,
+    });
+    const started = await orchestrator.begin({
+      extensionId: "built-in/reauth-demo",
+      providerId: "reauth-demo",
+      instanceId: second.instance.id,
+      config: { twoStep: true },
+      loopbackAvailable: true,
+    });
+    assert.equal(started.step?.type, "device-code");
+
+    let releaseLock!: () => void;
+    const lockReleased = new Promise<void>((resolve) => {
+      releaseLock = resolve;
+    });
+    let lockAcquired!: () => void;
+    const waitLockAcquired = new Promise<void>((resolve) => {
+      lockAcquired = resolve;
+    });
+    const holdLock = withSpiritConfigWriteLock(spiritDataDir, async () => {
+      lockAcquired();
+      await lockReleased;
+    });
+    await waitLockAcquired;
+
+    const pendingStep = orchestrator.nextStep(started.sessionId);
+    // Allow nextStep to write the keyring slot and block on updateExtensionSpiritConfigLocked.
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    const cancelTask = orchestrator.cancel(started.sessionId);
+    releaseLock();
+    const [stepResult] = await Promise.all([pendingStep, cancelTask, holdLock]);
+
+    assert.equal(stepResult, undefined);
+    assert.equal(orchestrator.poll(started.sessionId), undefined);
+    const persistedAfterCancel = await readExtensionSpiritConfig(spiritDataDir);
+    const persistedSecond = persistedAfterCancel.providers.find(
+      (entry) => entry.id === second.instance.id,
+    );
+    assert.deepEqual(persistedSecond?.credentials, { oauth: { env: "OLD_OAUTH_ENV" } });
+    assert.equal(
+      store.getPassword(
+        PROVIDER_KEYRING_SERVICE,
+        providerUnifiedSlotAccount(second.instance.id, "oauth"),
+      ),
       undefined,
     );
   } finally {
