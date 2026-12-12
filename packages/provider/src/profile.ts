@@ -118,7 +118,7 @@ export interface ModelProfile {
   pricing?: ModelPricingProfile;
 }
 
-/** Partial user-declared profile override stored on `config.models[].profile`. */
+/** Partial user-declared profile override stored on `manualModels[].profile` or `modelPreferences[name].profile`. */
 export type ModelProfileOverride = Partial<Omit<ModelProfile, "name">>;
 
 /** Source from which a resolved model profile was obtained. */
@@ -127,7 +127,6 @@ export type ModelProfileSource = "user" | "catalog" | "described" | "unknown";
 /** Resolved model profile returned by the Provider Registry to runtimes and pickers. */
 export interface ResolvedModelProfile extends ModelProfile {
   source: Exclude<ModelProfileSource, "unknown">;
-  delisted?: boolean;
 }
 
 /** User-selected semantic knob preferences persisted in `config.json`. */

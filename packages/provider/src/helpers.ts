@@ -169,6 +169,82 @@ export async function fetchProviderJson<T = unknown>(
   }
 }
 
+export interface ReadCatalogArrayFieldOptions {
+  /**
+   * For proto3 JSON endpoints that omit empty repeated fields, allows the array field to be
+   * omitted when every own key of the response object is in this list (including `{}`).
+   */
+  allowOmittedWhenKeysIn?: readonly string[];
+}
+
+/**
+ * Extracts a required array field (such as `data` or `models`) from a catalog JSON object payload.
+ * Throws a retryable `ProviderContractError` (`kind: "server"`) on malformed payloads so upstream
+ * error envelopes or schema mismatches are never mistaken for a valid empty catalog.
+ */
+export function readCatalogArrayField(
+  payload: unknown,
+  field: string,
+  label = "Catalog response",
+  options?: ReadCatalogArrayFieldOptions,
+): unknown[] {
+  const record = asRecord(payload);
+  if (!record) {
+    throw new ProviderContractError({
+      kind: "server",
+      retryable: true,
+      message: `${label} must be a JSON object containing a "${field}" array.`,
+    });
+  }
+  const hasField = Object.prototype.hasOwnProperty.call(record, field);
+  const value = hasField ? record[field] : undefined;
+  if (Array.isArray(value)) {
+    return value;
+  }
+  if (!hasField && options?.allowOmittedWhenKeysIn !== undefined) {
+    const allowed = new Set(options.allowOmittedWhenKeysIn);
+    if (Object.keys(record).every((key) => allowed.has(key))) {
+      return [];
+    }
+  }
+  throw new ProviderContractError({
+    kind: "server",
+    retryable: true,
+    message: `${label} is missing a valid "${field}" array.`,
+  });
+}
+
+/**
+ * Extracts catalog entries from endpoints that return either a top-level JSON array or a JSON
+ * object containing an array under `field` (typically `"data"`). Throws `ProviderContractError` on
+ * malformed payloads.
+ */
+export function readCatalogArrayOrField(
+  payload: unknown,
+  field: string,
+  label = "Catalog response",
+): unknown[] {
+  if (Array.isArray(payload)) {
+    return payload;
+  }
+  return readCatalogArrayField(payload, field, label);
+}
+
+/**
+ * Validates that a catalog payload is a top-level JSON array. Throws `ProviderContractError` on
+ * any non-array payload.
+ */
+export function readCatalogArray(payload: unknown, label = "Catalog response"): unknown[] {
+  if (!Array.isArray(payload)) {
+    throw new ProviderContractError({
+      kind: "server",
+      retryable: true,
+      message: `${label} must be a JSON array.`,
+    });
+  }
+  return payload;
+}
+
 const DEFAULT_POLL_INITIAL_DELAY_MS = 3_000;
 const DEFAULT_POLL_MAX_DELAY_MS = 15_000;
 const DEFAULT_POLL_BACKOFF_FACTOR = 1.5;

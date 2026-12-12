@@ -2,10 +2,13 @@ import { readFileSync } from "node:fs";
 
 import { configFilePath } from "./data-paths.js";
 import {
+  getProviderModelPreferences,
   validateExtensionProviderConfigShell,
   type ExtensionSpiritConfigFile,
   type ProviderInstanceConfigEntry,
-  type ProviderModelIntentEntry,
+  type ProviderManualModelEntry,
+  type ProviderModelPreferences,
+  type ProviderModelPreferencesPatch,
 } from "./provider-config.js";
 import {
   SPIRIT_CONFIG_SCHEMA_VERSION,
@@ -14,11 +17,13 @@ import {
   type ProviderKeyringReference,
 } from "./schema-base.js";
 
-export type ModelEntry = ProviderModelIntentEntry;
+export type ManualModelEntry = ProviderManualModelEntry;
+export type ModelPreferences = ProviderModelPreferences;
 export type ProviderEntry = ProviderInstanceConfigEntry;
 export type SpiritConfigFile = ExtensionSpiritConfigFile;
 
 export {
+  getProviderModelPreferences,
   SPIRIT_CONFIG_SCHEMA_VERSION,
   SpiritConfigSchemaError,
   validateExtensionProviderConfigShell,
@@ -26,7 +31,9 @@ export {
   type ModelRef,
   type ProviderInstanceConfigEntry,
   type ProviderKeyringReference,
-  type ProviderModelIntentEntry,
+  type ProviderManualModelEntry,
+  type ProviderModelPreferences,
+  type ProviderModelPreferencesPatch,
 };
 
 export function emptyModelRef(): ModelRef {
@@ -80,41 +87,22 @@ export function findProviderEntry(
   return providers.find((entry) => entry.id === providerId);
 }
 
-export function findModelByRef(
+export function findManualModelByRef(
   providers: readonly ProviderEntry[],
   ref: ModelRef | undefined,
-): { provider: ProviderEntry; model: ModelEntry } | undefined {
+): { provider: ProviderEntry; model: ProviderManualModelEntry } | undefined {
   if (!ref || isEmptyModelRef(ref)) {
     return undefined;
   }
   const provider = findProviderEntry(providers, ref.providerId);
-  if (!provider) {
+  if (!provider?.manualModels) {
     return undefined;
   }
-  const model = provider.models.find((entry) => entry.name === ref.name);
+  const model = provider.manualModels.find((entry) => entry.name === ref.name);
   if (!model) {
     return undefined;
   }
   return { provider, model };
-}
-
-export function listAllModelRefs(providers: readonly ProviderEntry[]): ModelRef[] {
-  const refs: ModelRef[] = [];
-  for (const provider of providers) {
-    for (const model of provider.models) {
-      refs.push({ providerId: provider.id, name: model.name });
-    }
-  }
-  return refs;
-}
-
-export function modelExistsInProvider(
-  providers: readonly ProviderEntry[],
-  providerId: string,
-  modelName: string,
-): boolean {
-  const provider = findProviderEntry(providers, providerId);
-  return provider?.models.some((entry) => entry.name === modelName) ?? false;
 }
 
 /** Fail-fast shell validation of config.json (`schemaVersion: 1`, extension-provider format). */

@@ -8,6 +8,9 @@ import {
   pollWithBackoff,
   readBaseUrl,
   readBoolean,
+  readCatalogArray,
+  readCatalogArrayField,
+  readCatalogArrayOrField,
   readFiniteNumber,
   readNonEmptyString,
   readNonNegativeNumber,
@@ -504,6 +507,49 @@ describe("@spiritagent/provider/helpers", () => {
         bytes: new Uint8Array([1]),
       });
       expect(new TextDecoder().decode(encoded)).toContain(`--${maxBoundary}--\r\n`);
+    });
+  });
+
+  describe("catalog payload readers", () => {
+    it("readCatalogArrayField returns array entries including valid empty arrays and rejects malformed envelopes", () => {
+      expect(readCatalogArrayField({ data: [] }, "data")).toEqual([]);
+      expect(readCatalogArrayField({ data: [{ id: "m1" }] }, "data")).toEqual([{ id: "m1" }]);
+      expect(
+        readCatalogArrayField({}, "models", "Proto catalog", {
+          allowOmittedWhenKeysIn: ["nextPageToken"],
+        }),
+      ).toEqual([]);
+      expect(
+        readCatalogArrayField({ nextPageToken: "" }, "models", "Proto catalog", {
+          allowOmittedWhenKeysIn: ["nextPageToken"],
+        }),
+      ).toEqual([]);
+
+      for (const bad of [null, undefined, "bad", 42, [], {}, { data: null }, { data: "oops" }]) {
+        expect(() => readCatalogArrayField(bad, "data")).toThrow(ProviderContractError);
+      }
+      expect(() =>
+        readCatalogArrayField({ error: { message: "bad" } }, "models", "Proto catalog", {
+          allowOmittedWhenKeysIn: ["nextPageToken"],
+        }),
+      ).toThrow(ProviderContractError);
+    });
+
+    it("readCatalogArrayOrField accepts bare arrays or wrapped array fields and rejects malformed shapes", () => {
+      expect(readCatalogArrayOrField([], "data")).toEqual([]);
+      expect(readCatalogArrayOrField([{ id: "m1" }], "data")).toEqual([{ id: "m1" }]);
+      expect(readCatalogArrayOrField({ data: [] }, "data")).toEqual([]);
+      for (const bad of [null, "bad", {}, { data: "nope" }]) {
+        expect(() => readCatalogArrayOrField(bad, "data")).toThrow(ProviderContractError);
+      }
+    });
+
+    it("readCatalogArray accepts only top-level arrays", () => {
+      expect(readCatalogArray([])).toEqual([]);
+      expect(readCatalogArray([{ id: "a" }])).toEqual([{ id: "a" }]);
+      for (const bad of [null, {}, "bad", 123]) {
+        expect(() => readCatalogArray(bad)).toThrow(ProviderContractError);
+      }
     });
   });
 });
