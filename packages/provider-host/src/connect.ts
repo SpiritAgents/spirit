@@ -19,10 +19,8 @@ import {
 } from "@spiritagent/config/provider-config";
 import {
   deleteAllProviderInstanceCredentialsLocked,
-  deleteProviderCredentialSlotLocked,
   resolveProviderCredentialChannel,
   resolveProviderCredentialSlot,
-  setProviderCredentialSlotLocked,
   updateProviderCredentialSlotLocked,
 } from "@spiritagent/config/provider-credentials";
 import { withSpiritConfigWriteLock } from "@spiritagent/config/write-lock";
@@ -214,6 +212,64 @@ function assertDeclaredCredentialSlots(
   }
 }
 
+function collectNonEmptyPlaintextCredentials(
+  credentials: Readonly<Record<string, string | null | undefined>> | undefined,
+): Map<string, string> {
+  const result = new Map<string, string>();
+  if (!credentials) {
+    return result;
+  }
+  for (const [slot, value] of Object.entries(credentials)) {
+    if (typeof value !== "string") {
+      continue;
+    }
+    const trimmed = value.trim();
+    if (trimmed.length > 0) {
+      result.set(slot, trimmed);
+    }
+  }
+  return result;
+}
+
+/**
+ * Resolves the persisted per-slot `credentials` channel map for a connect or update request:
+ * - Rejects conflicts where the same slot supplies both a non-empty plaintext credential (internal
+ *   keyring) and an explicit `credentialChannels[slot]` declaration in the same request.
+ * - Starts from `submittedChannels` when provided, or inherits `existingChannels` on reconnect.
+ * - Clears any inherited channel on slots receiving a new non-empty plaintext credential so test,
+ *   catalog warmup, persistence, and runtime all resolve the newly written internal keyring secret
+ *   rather than a higher-precedence inherited `value` / `env` / external `keyring` channel.
+ * - Untouched slots (or slots with blank plaintext input) preserve their existing channel.
+ */
+function resolveEffectiveCredentialChannels(
+  existingChannels: Readonly<Record<string, ProviderCredentialChannel>> | undefined,
+  submittedChannels: Readonly<Record<string, ProviderCredentialChannel>> | undefined,
+  trimmedPlaintextSlots: ReadonlyMap<string, string>,
+): Record<string, ProviderCredentialChannel> | undefined {
+  if (submittedChannels !== undefined) {
+    for (const slot of trimmedPlaintextSlots.keys()) {
+      if (Object.prototype.hasOwnProperty.call(submittedChannels, slot)) {
+        throw new Error(
+          `Credential slot "${slot}" cannot specify both a plaintext credential and an explicit credential channel in the same request.`,
+        );
+      }
+    }
+  }
+
+  const next: Record<string, ProviderCredentialChannel> =
+    submittedChannels !== undefined
+      ? structuredClone(submittedChannels)
+      : existingChannels
+        ? structuredClone(existingChannels)
+        : {};
+
+  for (const slot of trimmedPlaintextSlots.keys()) {
+    delete next[slot];
+  }
+
+  return Object.keys(next).length > 0 ? next : undefined;
+}
+
 export interface ConnectProviderInstanceRequest {
   extensionId: string;
   providerId: string;
@@ -311,14 +367,16 @@ export async function connectProviderInstance(
     const isReconnect = acquisition.kind === "reconnect";
 
     const plaintextCredentials = request.credentials ?? {};
-    const effectiveCredentialChannels =
-      request.credentialChannels !== undefined
-        ? request.credentialChannels
-        : existingEntry?.credentials;
     assertDeclaredCredentialSlots(contribution, [
       ...Object.keys(plaintextCredentials),
       ...Object.keys(request.credentialChannels ?? {}),
     ]);
+    const trimmedPlaintextSlots = collectNonEmptyPlaintextCredentials(plaintextCredentials);
+    const effectiveCredentialChannels = resolveEffectiveCredentialChannels(
+      existingEntry?.credentials,
+      request.credentialChannels,
+      trimmedPlaintextSlots,
+    );
 
     const normalizedConfig = resolveConnectProviderConfig(
       contribution.connectForm,
@@ -353,7 +411,7 @@ export async function connectProviderInstance(
       ...(request.label !== undefined ? { label: request.label } : {}),
       ...(request.enabled !== undefined ? { enabled: request.enabled } : {}),
       config: normalizedConfig,
-      ...(effectiveCredentialChannels && Object.keys(effectiveCredentialChannels).length > 0
+      ...(effectiveCredentialChannels !== undefined
         ? { credentials: structuredClone(effectiveCredentialChannels) }
         : {}),
       models: structuredClone(request.models ?? []),
@@ -364,13 +422,8 @@ export async function connectProviderInstance(
     const overlayCredentials: Record<string, ProviderCredentialChannel> = {
       ...(effectiveCredentialChannels ? structuredClone(effectiveCredentialChannels) : {}),
     };
-    const trimmedPlaintextSlots: Array<[string, string]> = [];
-    for (const [slot, value] of Object.entries(plaintextCredentials)) {
-      const trimmed = value.trim();
-      if (trimmed.length > 0) {
-        trimmedPlaintextSlots.push([slot, trimmed]);
-        overlayCredentials[slot] = { ...overlayCredentials[slot], value: trimmed };
-      }
+    for (const [slot, trimmed] of trimmedPlaintextSlots) {
+      overlayCredentials[slot] = { value: trimmed };
     }
 
     const testCandidateEntry: ProviderInstanceConfigEntry = {
@@ -431,6 +484,12 @@ export async function connectProviderInstance(
         writtenSlots.push({ slot, previousValue, writtenValue: trimmed });
       }
 
+      if (writtenSlots.length > 0) {
+        // Evict any cached live handle (e.g. when skipTestConnection is true) so catalog warmup
+        // instantiates with the newly written internal keyring credentials.
+        await registry.disposeInstance(instanceId);
+      }
+
       if (request.primeCatalog && contribution.models.catalog) {
         archive = await registry.refreshCatalog(candidateConfig, instanceId, {
           force: true,
@@ -461,6 +520,11 @@ export async function connectProviderInstance(
           );
         }
 
+        const finalCredentialChannels = resolveEffectiveCredentialChannels(
+          existingCurrent?.credentials,
+          request.credentialChannels,
+          trimmedPlaintextSlots,
+        );
         const finalEntry: ProviderInstanceConfigEntry = existingCurrent
           ? {
               ...candidateEntry,
@@ -472,11 +536,13 @@ export async function connectProviderInstance(
               ...(request.models === undefined
                 ? { models: structuredClone(existingCurrent.models) }
                 : {}),
-              ...(request.credentialChannels === undefined && existingCurrent.credentials
-                ? { credentials: structuredClone(existingCurrent.credentials) }
-                : {}),
             }
-          : candidateEntry;
+          : { ...candidateEntry };
+        if (finalCredentialChannels !== undefined) {
+          finalEntry.credentials = finalCredentialChannels;
+        } else {
+          delete finalEntry.credentials;
+        }
 
         if (existingIndex >= 0) {
           nextProviders[existingIndex] = finalEntry;
@@ -599,32 +665,40 @@ export async function updateProviderInstance(
     }
   }
 
-  const lockOptions =
-    registry.keyringStoreOverride !== undefined ? { store: registry.keyringStoreOverride } : {};
-  if (request.credentials) {
-    for (const [slot, value] of Object.entries(request.credentials)) {
-      if (value === null || value.trim().length === 0) {
-        await deleteProviderCredentialSlotLocked(
-          registry.spiritDataDir,
-          request.instanceId,
-          slot,
-          lockOptions,
-        );
-      } else {
-        await setProviderCredentialSlotLocked(
-          registry.spiritDataDir,
-          request.instanceId,
-          slot,
-          value.trim(),
-          lockOptions,
-        );
-      }
-    }
+  const trimmedPlaintextSlots = collectNonEmptyPlaintextCredentials(request.credentials);
+  if (request.credentialChannels !== null) {
+    resolveEffectiveCredentialChannels(
+      existingBefore.credentials,
+      request.credentialChannels,
+      trimmedPlaintextSlots,
+    );
   }
 
-  const { config: updatedConfig, result } = await updateExtensionSpiritConfigLocked(
-    registry.spiritDataDir,
-    (current) => {
+  const lockOptions =
+    registry.keyringStoreOverride !== undefined ? { store: registry.keyringStoreOverride } : {};
+  const writtenSlots: WrittenCredentialSlot[] = [];
+  let updatedConfig: ExtensionSpiritConfigFile;
+  let result: { instance: ProviderInstanceConfigEntry; clearedRoles: ProviderRoleRefKey[] };
+  try {
+    if (request.credentials) {
+      for (const [slot, value] of Object.entries(request.credentials)) {
+        const nextValue = value === null || value.trim().length === 0 ? undefined : value.trim();
+        let previousValue: string | undefined;
+        await updateProviderCredentialSlotLocked(
+          registry.spiritDataDir,
+          request.instanceId,
+          slot,
+          (current) => {
+            previousValue = current;
+            return nextValue;
+          },
+          lockOptions,
+        );
+        writtenSlots.push({ slot, previousValue, writtenValue: nextValue });
+      }
+    }
+
+    const updated = await updateExtensionSpiritConfigLocked(registry.spiritDataDir, (current) => {
       const idx = current.providers.findIndex((entry) => entry.id === request.instanceId);
       if (idx < 0) {
         throw new Error(`Provider instance "${request.instanceId}" does not exist.`);
@@ -643,11 +717,16 @@ export async function updateProviderInstance(
       }
       if (request.credentialChannels === null) {
         delete nextEntry.credentials;
-      } else if (request.credentialChannels !== undefined) {
-        if (Object.keys(request.credentialChannels).length === 0) {
-          delete nextEntry.credentials;
+      } else {
+        const resolvedChannels = resolveEffectiveCredentialChannels(
+          prev.credentials,
+          request.credentialChannels,
+          trimmedPlaintextSlots,
+        );
+        if (resolvedChannels !== undefined) {
+          nextEntry.credentials = resolvedChannels;
         } else {
-          nextEntry.credentials = structuredClone(request.credentialChannels);
+          delete nextEntry.credentials;
         }
       }
 
@@ -663,8 +742,18 @@ export async function updateProviderInstance(
         (ref) => ref.providerId === request.instanceId && !remainingModelNames.has(ref.name),
       );
       return { next, result: { instance: nextEntry, clearedRoles } };
-    },
-  );
+    });
+    updatedConfig = updated.config;
+    result = updated.result;
+  } catch (error) {
+    await rollbackWrittenCredentialSlots(
+      registry.spiritDataDir,
+      request.instanceId,
+      writtenSlots,
+      lockOptions,
+    );
+    throw error;
+  }
 
   if (
     request.config !== undefined ||
@@ -845,6 +934,7 @@ interface ActiveAuthorizationSession {
   extensionId: string;
   providerId: string;
   instanceId: string;
+  readonly isExistingInstance: boolean;
   reservationToken?: string;
   writtenSlots: WrittenCredentialSlot[];
   activeStepPromise?: Promise<AuthorizationStep | undefined>;
@@ -857,6 +947,13 @@ interface ActiveAuthorizationSession {
   lastStep?: AuthorizationStep;
   configPatch?: JsonObject;
   finishedAtUnixMs?: number;
+}
+
+class AuthorizationSessionCancelledError extends Error {
+  constructor() {
+    super("Authorization session was cancelled.");
+    this.name = "AuthorizationSessionCancelledError";
+  }
 }
 
 const DEFAULT_TERMINAL_AUTH_SESSION_TTL_MS = 60_000;
@@ -975,6 +1072,7 @@ export class ProviderAuthorizationOrchestrator {
         extensionId: request.extensionId,
         providerId: request.providerId,
         instanceId: safeInstanceId,
+        isExistingInstance: acquisition.kind === "existing",
         ...(reservationToken !== undefined ? { reservationToken } : {}),
         writtenSlots: [],
         loopbackAvailable: request.loopbackAvailable,
@@ -1103,6 +1201,55 @@ export class ProviderAuthorizationOrchestrator {
             return undefined;
           }
         }
+        if (session.isExistingInstance && writtenDuringStep.length > 0) {
+          const writtenSlotKeys = new Set(writtenDuringStep.map((item) => item.slot));
+          await updateExtensionSpiritConfigLocked(this.registry.spiritDataDir, (current) => {
+            if (session.status !== "running") {
+              throw new AuthorizationSessionCancelledError();
+            }
+            const idx = current.providers.findIndex((entry) => entry.id === session.instanceId);
+            if (idx < 0) {
+              return { next: current, result: undefined };
+            }
+            const prev = current.providers[idx]!;
+            if (!prev.credentials) {
+              return { next: current, result: undefined };
+            }
+            const nextCredentials: Record<string, ProviderCredentialChannel> = {};
+            let changed = false;
+            for (const [slot, channel] of Object.entries(prev.credentials)) {
+              if (writtenSlotKeys.has(slot)) {
+                changed = true;
+                continue;
+              }
+              nextCredentials[slot] = structuredClone(channel);
+            }
+            if (!changed) {
+              return { next: current, result: undefined };
+            }
+            const nextEntry: ProviderInstanceConfigEntry = { ...prev };
+            if (Object.keys(nextCredentials).length > 0) {
+              nextEntry.credentials = nextCredentials;
+            } else {
+              delete nextEntry.credentials;
+            }
+            const nextProviders = [...current.providers];
+            nextProviders[idx] = nextEntry;
+            return { next: { ...current, providers: nextProviders }, result: undefined };
+          });
+          await this.registry.disposeInstance(session.instanceId);
+        }
+        if (session.status !== "running") {
+          if (!session.isExistingInstance) {
+            await rollbackWrittenCredentialSlots(
+              this.registry.spiritDataDir,
+              session.instanceId,
+              writtenDuringStep,
+              lockOptions,
+            );
+          }
+          return undefined;
+        }
         session.writtenSlots.push(...writtenDuringStep);
         if (step.configPatch) {
           session.configPatch = structuredClone(step.configPatch);
@@ -1113,6 +1260,9 @@ export class ProviderAuthorizationOrchestrator {
         session.finishedAtUnixMs = this.registry.now();
         this.armSessionReservationExpiry(session);
         await this.cleanupSession(session);
+        if (session.status !== "completed") {
+          return undefined;
+        }
         return redacted;
       } catch (error) {
         await rollbackWrittenCredentialSlots(
@@ -1121,6 +1271,10 @@ export class ProviderAuthorizationOrchestrator {
           writtenDuringStep,
           lockOptions,
         );
+        if (error instanceof AuthorizationSessionCancelledError) {
+          await this.cleanupSession(session);
+          return undefined;
+        }
         if (session.status === "running") {
           session.status = "failed";
           session.finishedAtUnixMs = this.registry.now();
