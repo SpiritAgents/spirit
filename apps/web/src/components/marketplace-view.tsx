@@ -81,7 +81,10 @@ import type {
 } from "@spiritagent/api/types";
 
 type MarketplaceViewProps = {
-  revealRequest?: { extensionId: string; nonce: number } | null;
+  /** Controlled extension detail ID owned by app navigation history; falls back to local state when omitted. */
+  detailExtensionId?: string | null;
+  onOpenExtensionDetail?: (extensionId: string) => void;
+  onCloseExtensionDetail?: () => void;
   snapshot: {
     marketplaceSources?: DesktopMarketplaceSource[];
     marketplaceCatalogs?: Record<string, DesktopMarketplaceCatalogEntry[]>;
@@ -113,7 +116,9 @@ type MarketplaceViewProps = {
 };
 
 export function MarketplaceView({
-  revealRequest,
+  detailExtensionId: controlledDetailExtensionId,
+  onOpenExtensionDetail,
+  onCloseExtensionDetail,
   snapshot,
   providerCatalog,
   extensionsBusy,
@@ -141,12 +146,13 @@ export function MarketplaceView({
   const [uninstallDialogOpen, setUninstallDialogOpen] = useState(false);
   const uninstallDialogOpenRef = useRef(false);
   /** null = list; non-null = that extension's detail page once a catalog lists it */
-  const [detailExtensionId, setDetailExtensionId] = useState<string | null>(null);
-  const [handledRevealNonce, setHandledRevealNonce] = useState<number | null>(null);
-  if (revealRequest && revealRequest.nonce !== handledRevealNonce) {
-    setHandledRevealNonce(revealRequest.nonce);
-    setDetailExtensionId(revealRequest.extensionId);
-  }
+  const [uncontrolledDetailExtensionId, setUncontrolledDetailExtensionId] = useState<string | null>(
+    null,
+  );
+  const detailExtensionIdControlled = controlledDetailExtensionId !== undefined;
+  const detailExtensionId = detailExtensionIdControlled
+    ? controlledDetailExtensionId
+    : uncontrolledDetailExtensionId;
   const [addSourceOpen, setAddSourceOpen] = useState(false);
   const [removeSourceTarget, setRemoveSourceTarget] = useState<DesktopMarketplaceSource | null>(
     null,
@@ -330,11 +336,19 @@ export function MarketplaceView({
   const hasSections = showFeaturedSection || showCategorySections;
 
   const openDetail = (extensionId: string) => {
-    setDetailExtensionId(extensionId);
+    if (onOpenExtensionDetail) {
+      onOpenExtensionDetail(extensionId);
+      return;
+    }
+    setUncontrolledDetailExtensionId(extensionId);
   };
 
   const closeDetail = () => {
-    setDetailExtensionId(null);
+    if (onCloseExtensionDetail) {
+      onCloseExtensionDetail();
+      return;
+    }
+    setUncontrolledDetailExtensionId(null);
   };
 
   const runInstallAction = useCallback(async (extensionId: string, action: () => Promise<void>) => {

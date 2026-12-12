@@ -117,28 +117,28 @@ export function AppSettingsSurface({
             longConversationListDemo.stop();
             approvalPreviewDemo.stop();
             toolCardPreviewDemo.stop();
-            surfaceNav.setActiveSurface("conversation");
+            surfaceNav.handleEnsureConversationSurface();
             compactionDemo.start();
           }}
           onStartLongConversationListDemo={() => {
             compactionDemo.stop();
             approvalPreviewDemo.stop();
             toolCardPreviewDemo.stop();
-            surfaceNav.setActiveSurface("conversation");
+            surfaceNav.handleEnsureConversationSurface();
             longConversationListDemo.start();
           }}
           onStartApprovalPreviewDemo={() => {
             compactionDemo.stop();
             longConversationListDemo.stop();
             toolCardPreviewDemo.stop();
-            surfaceNav.setActiveSurface("conversation");
+            surfaceNav.handleEnsureConversationSurface();
             approvalPreviewDemo.start();
           }}
           onStartToolCardPreviewDemo={() => {
             compactionDemo.stop();
             longConversationListDemo.stop();
             approvalPreviewDemo.stop();
-            surfaceNav.setActiveSurface("conversation");
+            surfaceNav.handleEnsureConversationSurface();
             toolCardPreviewDemo.start();
           }}
           onDeleteSkill={runtime.deleteSkill}

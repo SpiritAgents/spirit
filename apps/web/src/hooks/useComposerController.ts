@@ -30,10 +30,7 @@ export type UseComposerControllerOptions = {
   pendingQuestions: DesktopRuntime["pendingQuestions"];
   conversationInterruptible: boolean;
   handleNewThread: () => void;
-  setActiveSurface: (
-    surface: "conversation" | "settings" | "marketplace" | "automations" | "automation-detail",
-  ) => void;
-  setLastNonSettingsSurface: (surface: "conversation" | "marketplace" | "automations") => void;
+  onEnsureConversationSurface?: () => void;
   /** When set, composer state is isolated per pane and sends target this session. */
   paneSessionId?: string;
   /** When false (root App controller), skip subscribing to live keystrokes in the shared draft store. */
@@ -56,8 +53,7 @@ export function useComposerController({
   pendingQuestions,
   conversationInterruptible,
   handleNewThread,
-  setActiveSurface,
-  setLastNonSettingsSurface,
+  onEnsureConversationSurface,
   paneSessionId,
   subscribeComposerDraft = true,
   onBeginSideChat,
@@ -67,9 +63,8 @@ export function useComposerController({
   const [actionPickerOpen, setActionPickerOpen] = useState(false);
 
   const ensureConversationSurface = useCallback(() => {
-    setLastNonSettingsSurface("conversation");
-    setActiveSurface("conversation");
-  }, [setActiveSurface, setLastNonSettingsSurface]);
+    onEnsureConversationSurface?.();
+  }, [onEnsureConversationSurface]);
 
   const draft = useComposerDraftState({
     runtime,

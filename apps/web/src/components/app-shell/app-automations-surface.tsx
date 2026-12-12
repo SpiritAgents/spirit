@@ -80,10 +80,7 @@ export function AppAutomationsSurface({
               pickerModels={runtime.pickerModels}
               pickerProviders={runtime.pickerProviders}
               pickerProviderCatalog={runtime.pickerProviderCatalog}
-              onBack={() => {
-                surfaceNav.setSelectedAutomationId(null);
-                surfaceNav.setActiveSurface("automations");
-              }}
+              onBack={surfaceNav.handleBackToAutomations}
               onOpenSession={(sessionId) => {
                 surfaceNav.beginSessionNavigation(sessionId);
               }}
@@ -100,15 +97,11 @@ export function AppAutomationsSurface({
               busyAction={runtime.busyAction}
               onGenerateAutomation={() => void surfaceNav.handleGenerateAutomation()}
               onCreateAutomation={() => surfaceNav.setCreateAutomationDialogOpen(true)}
-              onOpenAutomation={(automationId) => {
-                surfaceNav.setSelectedAutomationId(automationId);
-                surfaceNav.setActiveSurface("automation-detail");
-              }}
+              onOpenAutomation={surfaceNav.handleOpenAutomationDetail}
               onDeleteAutomation={async (automationId) => {
                 await runtime.deleteAutomation(automationId);
                 if (surfaceNav.selectedAutomationId === automationId) {
-                  surfaceNav.setSelectedAutomationId(null);
-                  surfaceNav.setActiveSurface("automations");
+                  surfaceNav.handleBackToAutomations();
                 }
               }}
             />

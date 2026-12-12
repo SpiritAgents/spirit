@@ -192,8 +192,6 @@ export function useConversationPaneController({
     pendingQuestions: conversation.pendingQuestions,
     conversationInterruptible: conversation.conversationInterruptible,
     handleNewThread: onNewThread ?? (() => {}),
-    setActiveSurface: () => {},
-    setLastNonSettingsSurface: () => {},
     paneSessionId: useIsolatedPane ? sessionId : undefined,
     onBeginSideChat,
   });

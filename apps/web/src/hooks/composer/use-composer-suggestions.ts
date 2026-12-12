@@ -508,11 +508,11 @@ export function useComposerSuggestions({
       ) {
         return;
       }
-      ensureConversationSurface();
       if (isNewThreadAction(item)) {
         handleNewThread();
         return;
       }
+      ensureConversationSurface();
       if (item.kind === "loop") {
         applyLoopSlash();
         return;

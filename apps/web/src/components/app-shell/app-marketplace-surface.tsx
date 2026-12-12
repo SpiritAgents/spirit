@@ -39,7 +39,9 @@ export function AppMarketplaceSurface({
       <DesktopLayoutChromeBar useTranslucency={useTranslucency} showWorkspaceToggle={false} />
       <Suspense fallback={null}>
         <MarketplaceView
-          revealRequest={surfaceNav.marketplaceReveal}
+          detailExtensionId={surfaceNav.selectedMarketplaceExtensionId}
+          onOpenExtensionDetail={surfaceNav.handleOpenMarketplaceDetail}
+          onCloseExtensionDetail={surfaceNav.handleCloseMarketplaceDetail}
           useTranslucency={useContentTranslucency}
           snapshot={snapshot}
           providerCatalog={runtime.providerCatalog}
