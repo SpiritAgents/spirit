@@ -193,6 +193,52 @@ export function applyConnectFormDefaults(
   return config;
 }
 
+/**
+ * Resolves the candidate `config` object for a provider connect or reconnect flow:
+ * - Keys managed by `connectForm` (`target === "config"`) come strictly from `submittedConfig`,
+ *   allowing users to clear optional visible fields and preventing hidden conditional fields
+ *   (`visibleWhen` false) from inheriting stale values.
+ * - Keys NOT managed by `connectForm` (e.g. schema-allowed advanced fields such as custom headers
+ *   or feature toggles) are preserved from `existingConfig` on reconnect unless explicitly
+ *   overridden in `submittedConfig`.
+ * - New instances (`existingConfig === undefined`) never inherit values from another instance.
+ */
+export function resolveConnectProviderConfig(
+  connectForm: {
+    readonly fields: readonly Pick<
+      ConnectFormField,
+      "key" | "target" | "default" | "visibleWhen"
+    >[];
+  },
+  submittedConfig: JsonObject | undefined,
+  existingConfig?: JsonObject,
+): JsonObject {
+  const managedConfigKeys = new Set<string>();
+  for (const field of connectForm.fields) {
+    if (field.target === "config") {
+      managedConfigKeys.add(field.key);
+    }
+  }
+
+  const merged: JsonObject = {};
+  if (existingConfig) {
+    for (const [key, value] of Object.entries(existingConfig)) {
+      if (!managedConfigKeys.has(key) && value !== undefined) {
+        merged[key] = structuredClone(value);
+      }
+    }
+  }
+  if (submittedConfig) {
+    for (const [key, value] of Object.entries(submittedConfig)) {
+      if (value !== undefined) {
+        merged[key] = structuredClone(value);
+      }
+    }
+  }
+
+  return applyConnectFormDefaults(connectForm, merged);
+}
+
 /** Evaluates a `visibleWhen` condition against the current form values map. */
 export function isConnectFormFieldVisible(
   field: Pick<ConnectFormField, "visibleWhen">,

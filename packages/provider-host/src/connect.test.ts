@@ -1558,3 +1558,251 @@ export function activate() {
     await rm(srcDir, { recursive: true, force: true });
   }
 });
+
+test("connectProviderInstance preserves unmanaged config keys on reconnect while allowing managed fields to clear and keeping new instances isolated", async () => {
+  const spiritDataDir = await mkdtemp(path.join(tmpdir(), "spirit-ph-reconnect-cfg-"));
+  const srcDir = await mkdtemp(path.join(tmpdir(), "spirit-ph-reconnect-cfg-src-"));
+  const observedTestConfigsKey = "__spiritObservedReconnectTestConfigs";
+  const observedTestConfigs: Array<Record<string, unknown>> = [];
+  (globalThis as Record<string, unknown>)[observedTestConfigsKey] = observedTestConfigs;
+  try {
+    const extDir = path.join(srcDir, "custom-headers-demo");
+    await writePreparedProviderExtension(extDir, {
+      name: "custom-headers-demo",
+      main: "index.mjs",
+      messages: {
+        "en-US": {
+          metadata: {
+            displayName: "Custom Headers Demo",
+            description: "Desc",
+            keyword: "provider",
+          },
+          provider: {
+            displayName: "Custom Headers Demo",
+            modeLabel: "Mode",
+            baseUrlLabel: "Base URL",
+            orgLabel: "Organization",
+            siteLabel: "Site",
+            workspaceLabel: "Workspace",
+            keyLabel: "API Key",
+          },
+        },
+      },
+      manifest: {
+        supportedHosts: ["cli", "desktop"],
+        requestedCapabilities: ["provider"],
+        contributes: {
+          providers: [
+            {
+              id: "custom-headers-demo",
+              displayName: { message: "provider.displayName" },
+              icon: { type: "file", path: "icon.svg" },
+              capabilities: ["chat"],
+              models: { catalog: false, manual: true },
+              credentialSlots: [{ key: "apiKey", required: false }],
+              configSchema: {
+                type: "object",
+                properties: {
+                  mode: { type: "string", enum: ["scoped", "simple"] },
+                  baseUrl: { type: "string", format: "url", minLength: 1 },
+                  organization: { type: "string" },
+                  site: { type: "string", enum: ["cn", "us"] },
+                  workspaceId: { type: "string" },
+                  headersJson: { type: "string" },
+                },
+                required: ["mode", "baseUrl"],
+                additionalProperties: false,
+              },
+              connectForm: {
+                fields: [
+                  {
+                    key: "mode",
+                    kind: "select",
+                    target: "config",
+                    label: { message: "provider.modeLabel" },
+                    default: "scoped",
+                    required: true,
+                  },
+                  {
+                    key: "baseUrl",
+                    kind: "url",
+                    target: "config",
+                    label: { message: "provider.baseUrlLabel" },
+                    required: true,
+                  },
+                  {
+                    key: "organization",
+                    kind: "string",
+                    target: "config",
+                    label: { message: "provider.orgLabel" },
+                    required: false,
+                  },
+                  {
+                    key: "site",
+                    kind: "select",
+                    target: "config",
+                    label: { message: "provider.siteLabel" },
+                    default: "cn",
+                    visibleWhen: { field: "mode", equals: "scoped" },
+                  },
+                  {
+                    key: "workspaceId",
+                    kind: "string",
+                    target: "config",
+                    label: { message: "provider.workspaceLabel" },
+                    required: true,
+                    visibleWhen: { field: "mode", equals: "scoped" },
+                  },
+                  {
+                    key: "apiKey",
+                    kind: "secret",
+                    target: "credential",
+                    label: { message: "provider.keyLabel" },
+                    required: false,
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      },
+      files: {
+        "icon.svg": '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
+        "index.mjs": `
+export function activate() {
+  return {
+    providers: {
+      "custom-headers-demo": {
+        createInstance(ctx) {
+          return {
+            chat: { async *streamTurn() {} },
+            async testConnection() {
+              globalThis[${JSON.stringify(observedTestConfigsKey)}].push(structuredClone(ctx.config));
+              if (ctx.config.baseUrl === "https://fail.example/v1") {
+                throw new Error("unreachable endpoint");
+              }
+              if (ctx.config.baseUrl === "https://headers-required.example/v1" && !ctx.config.headersJson) {
+                throw new Error("missing required custom headers");
+              }
+            },
+          };
+        },
+      },
+    },
+  };
+}
+`,
+      },
+    });
+
+    const manager = createHostExtensionManager({ spiritDataDir });
+    await manager.installPreparedDirectory({ preparedDirectoryPath: extDir });
+
+    const { store } = createMemoryKeyringStore();
+    const registry = new ProviderHostRegistry({
+      spiritDataDir,
+      extensionManager: manager,
+      keyringStore: store,
+    });
+
+    // 1. Seed initial instance with unmanaged headersJson + optional org + conditional scoped fields.
+    const initial = await connectProviderInstance(registry, {
+      extensionId: "built-in/custom-headers-demo",
+      providerId: "custom-headers-demo",
+      config: {
+        mode: "scoped",
+        baseUrl: "https://headers-required.example/v1",
+        organization: "org-alpha",
+        site: "us",
+        workspaceId: "ws-100",
+        headersJson: '{"X-Team":"alpha"}',
+      },
+    });
+    assert.deepEqual(initial.instance.config, {
+      mode: "scoped",
+      baseUrl: "https://headers-required.example/v1",
+      organization: "org-alpha",
+      site: "us",
+      workspaceId: "ws-100",
+      headersJson: '{"X-Team":"alpha"}',
+    });
+
+    // 2. Reconnect omitting unmanaged headersJson, clearing optional organization, and hiding
+    // conditional fields (switching mode -> "simple").
+    observedTestConfigs.length = 0;
+    const reconnected = await connectProviderInstance(registry, {
+      extensionId: "built-in/custom-headers-demo",
+      providerId: "custom-headers-demo",
+      instanceId: initial.instance.id,
+      config: {
+        mode: "simple",
+        baseUrl: "https://headers-required.example/v1",
+      },
+    });
+
+    // Both testConnection input and persisted config preserve headersJson, clear organization,
+    // and drop hidden conditional fields (site, workspaceId).
+    const expectedReconnectedConfig = {
+      headersJson: '{"X-Team":"alpha"}',
+      mode: "simple",
+      baseUrl: "https://headers-required.example/v1",
+    };
+    assert.equal(observedTestConfigs.length, 1);
+    assert.deepEqual(observedTestConfigs[0], expectedReconnectedConfig);
+    assert.deepEqual(reconnected.instance.config, expectedReconnectedConfig);
+
+    // 3. Failed reconnect test still sees preserved headersJson during testConnection and leaves
+    // persisted config.json untouched on failure.
+    observedTestConfigs.length = 0;
+    await assert.rejects(
+      () =>
+        connectProviderInstance(registry, {
+          extensionId: "built-in/custom-headers-demo",
+          providerId: "custom-headers-demo",
+          instanceId: initial.instance.id,
+          config: {
+            mode: "simple",
+            baseUrl: "https://fail.example/v1",
+          },
+        }),
+      /unreachable endpoint/,
+    );
+    assert.equal(observedTestConfigs.length, 1);
+    assert.deepEqual(observedTestConfigs[0], {
+      headersJson: '{"X-Team":"alpha"}',
+      mode: "simple",
+      baseUrl: "https://fail.example/v1",
+    });
+    const onDiskAfterFail = JSON.parse(
+      await readFile(path.join(spiritDataDir, "config.json"), "utf8"),
+    ) as { providers: Array<{ id: string; config: Record<string, unknown> }> };
+    assert.deepEqual(
+      onDiskAfterFail.providers.find((entry) => entry.id === initial.instance.id)?.config,
+      expectedReconnectedConfig,
+    );
+
+    // 4. Creating a brand-new instance (omitting instanceId) MUST NOT inherit headersJson from existing.
+    observedTestConfigs.length = 0;
+    const secondInstance = await connectProviderInstance(registry, {
+      extensionId: "built-in/custom-headers-demo",
+      providerId: "custom-headers-demo",
+      config: {
+        mode: "simple",
+        baseUrl: "https://clean.example/v1",
+      },
+    });
+    assert.notEqual(secondInstance.instance.id, initial.instance.id);
+    assert.deepEqual(observedTestConfigs[0], {
+      mode: "simple",
+      baseUrl: "https://clean.example/v1",
+    });
+    assert.deepEqual(secondInstance.instance.config, {
+      mode: "simple",
+      baseUrl: "https://clean.example/v1",
+    });
+  } finally {
+    delete (globalThis as Record<string, unknown>)[observedTestConfigsKey];
+    await rm(spiritDataDir, { recursive: true, force: true });
+    await rm(srcDir, { recursive: true, force: true });
+  }
+});

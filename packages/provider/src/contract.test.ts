@@ -6,6 +6,7 @@ import {
   isEmptyProviderConfigValue,
   mergeModelProfileOverride,
   ModelKnobValidationError,
+  resolveConnectProviderConfig,
   resolveEffectiveKnobs,
   seedConnectFormVisibleValues,
   validateProviderConfigAgainstSchema,
@@ -148,6 +149,66 @@ describe("@spiritagent/provider contract helpers", () => {
     });
     expect(applyConnectFormDefaults(form, {})).toEqual({ mode: "a" });
     expect(applyConnectFormDefaults(form, { mode: "b" })).toEqual({ mode: "b", onlyB: "injected" });
+  });
+
+  it("resolveConnectProviderConfig preserves unmanaged keys on reconnect while clearing omitted managed keys", () => {
+    const form = {
+      fields: [
+        {
+          key: "mode",
+          kind: "select" as const,
+          target: "config" as const,
+          label: "Mode",
+          default: "a",
+        },
+        {
+          key: "optionalTag",
+          kind: "string" as const,
+          target: "config" as const,
+          label: "Optional Tag",
+        },
+        {
+          key: "onlyB",
+          kind: "string" as const,
+          target: "config" as const,
+          label: "Only B",
+          default: "injected",
+          visibleWhen: { field: "mode", equals: "b" },
+        },
+        {
+          key: "apiKey",
+          kind: "secret" as const,
+          target: "credential" as const,
+          label: "API Key",
+        },
+      ],
+    };
+
+    const existing = {
+      mode: "b",
+      optionalTag: "team-a",
+      onlyB: "old-b",
+      headersJson: '{"X-Custom":"1"}',
+    };
+
+    // Reconnect switches mode -> "a", omits optionalTag (explicit clear), omits headersJson (unmanaged).
+    expect(resolveConnectProviderConfig(form, { mode: "a" }, existing)).toEqual({
+      headersJson: '{"X-Custom":"1"}',
+      mode: "a",
+    });
+
+    // Reconnect explicitly overriding unmanaged key uses the submitted value.
+    expect(
+      resolveConnectProviderConfig(form, { mode: "a", headersJson: '{"X-Custom":"2"}' }, existing),
+    ).toEqual({
+      headersJson: '{"X-Custom":"2"}',
+      mode: "a",
+    });
+
+    // New instance (no existingConfig) never inherits unmanaged keys.
+    expect(resolveConnectProviderConfig(form, { mode: "a" })).toEqual({
+      mode: "a",
+    });
   });
 
   it("scopes previous_response_id strictly to same instanceId and model", () => {

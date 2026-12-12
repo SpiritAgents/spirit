@@ -28,8 +28,8 @@ import {
 import { withSpiritConfigWriteLock } from "@spiritagent/config/write-lock";
 import type { HostExtensionProviderContribution } from "@spiritagent/extensions";
 import {
-  applyConnectFormDefaults,
   isConnectFormFieldVisible,
+  resolveConnectProviderConfig,
   seedConnectFormVisibleValues,
   validateProviderConfigAgainstSchema,
   validateRequiredProviderConfigField,
@@ -320,9 +320,10 @@ export async function connectProviderInstance(
       ...Object.keys(request.credentialChannels ?? {}),
     ]);
 
-    const normalizedConfig = applyConnectFormDefaults(
+    const normalizedConfig = resolveConnectProviderConfig(
       contribution.connectForm,
-      request.config ?? {},
+      request.config,
+      existingEntry?.config,
     );
     const credentialTarget: CredentialResolutionTarget =
       existingEntry !== undefined || acquisition.kind === "claim-auth"
@@ -463,6 +464,11 @@ export async function connectProviderInstance(
         const finalEntry: ProviderInstanceConfigEntry = existingCurrent
           ? {
               ...candidateEntry,
+              config: resolveConnectProviderConfig(
+                contribution.connectForm,
+                request.config,
+                existingCurrent.config,
+              ),
               ...(request.models === undefined
                 ? { models: structuredClone(existingCurrent.models) }
                 : {}),
@@ -946,9 +952,14 @@ export class ProviderAuthorizationOrchestrator {
         { id: safeInstanceId },
         contribution,
       );
+      const resolvedAuthConfig = resolveConnectProviderConfig(
+        contribution.connectForm,
+        request.config,
+        acquisition.kind === "existing" ? acquisition.existingEntry.config : undefined,
+      );
       const ctx: ProviderAuthorizationContext = {
         instanceId: safeInstanceId,
-        config: structuredClone(request.config ?? {}),
+        config: resolvedAuthConfig,
         credentials,
         fetch: this.registry.fetch,
         log: this.registry.log,
