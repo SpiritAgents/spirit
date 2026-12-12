@@ -474,3 +474,86 @@ test("requiresProviderInstance gates both hosted MCP targets and instruction con
     await rm(preparedRoot, { recursive: true, force: true });
   }
 });
+
+test("contributes.providers rejects malformed configSchema properties and required arrays", async () => {
+  const spiritDataDir = await mkdtemp(path.join(tmpdir(), "spirit-ext-schema-"));
+  const preparedRoot = await mkdtemp(path.join(tmpdir(), "spirit-ext-schema-src-"));
+  try {
+    const messages = {
+      "en-US": {
+        metadata: { displayName: "Demo", description: "Demo.", keyword: "demo" },
+        provider: { displayName: "Demo AI" },
+      },
+    };
+    const makeManifest = (configSchema: unknown) => ({
+      supportedHosts: ["cli", "desktop"],
+      requestedCapabilities: ["provider"],
+      contributes: {
+        providers: [
+          {
+            id: "demo-ai",
+            displayName: { message: "provider.displayName" },
+            icon: { type: "file", path: "icon.svg" },
+            capabilities: ["chat"],
+            models: { catalog: false, manual: true },
+            credentialSlots: [],
+            configSchema,
+            connectForm: { fields: [] },
+          },
+        ],
+      },
+    });
+
+    const badPropsDir = path.join(preparedRoot, "bad-props");
+    await writePreparedExtension(badPropsDir, {
+      name: "bad-props",
+      messages,
+      manifest: makeManifest({
+        type: "object",
+        properties: { baseUrl: { type: "not-a-type" } },
+      }),
+      files: { "icon.svg": '<svg xmlns="http://www.w3.org/2000/svg"></svg>' },
+    });
+    await assert.rejects(
+      installPreparedExtensionDirectory({ spiritDataDir }, { preparedDirectoryPath: badPropsDir }),
+      /configSchema\.properties\.baseUrl\.type/,
+    );
+
+    const badReqDir = path.join(preparedRoot, "bad-req");
+    await writePreparedExtension(badReqDir, {
+      name: "bad-req",
+      messages,
+      manifest: makeManifest({
+        type: "object",
+        properties: { baseUrl: { type: "string", format: "url" } },
+        required: [123],
+      }),
+      files: { "icon.svg": '<svg xmlns="http://www.w3.org/2000/svg"></svg>' },
+    });
+    await assert.rejects(
+      installPreparedExtensionDirectory({ spiritDataDir }, { preparedDirectoryPath: badReqDir }),
+      /configSchema\.required\[0\]/,
+    );
+
+    const protoPropsDir = path.join(preparedRoot, "proto-props");
+    await writePreparedExtension(protoPropsDir, {
+      name: "proto-props",
+      messages,
+      manifest: makeManifest({
+        type: "object",
+        properties: JSON.parse('{"__proto__":{"type":"string"}}') as unknown,
+      }),
+      files: { "icon.svg": '<svg xmlns="http://www.w3.org/2000/svg"></svg>' },
+    });
+    await assert.rejects(
+      installPreparedExtensionDirectory(
+        { spiritDataDir },
+        { preparedDirectoryPath: protoPropsDir },
+      ),
+      /forbidden key/,
+    );
+  } finally {
+    await rm(spiritDataDir, { recursive: true, force: true });
+    await rm(preparedRoot, { recursive: true, force: true });
+  }
+});

@@ -1,3 +1,4 @@
+import { parseMcpConfigFile, parseMcpServerConfig } from "@spiritagent/agent-core";
 import {
   addMcpServer,
   deleteMcpServer,
@@ -74,12 +75,14 @@ export const mcpHandlers: HostRpcHandlerMap = {
         const scope = optionalEnum(inner, "scope", MCP_SCOPES) ?? "user";
         const beforeRawText =
           scope === "workspace" ? readWorkspaceMcpRawText(workspaceRoot) : undefined;
+        const parsedConfig =
+          inner["config"] !== undefined ? parseMcpConfigFile(inner["config"]) : undefined;
         const result = await initializeMcpConfig({
           scope,
           spiritDataDir: ctx.spiritDataDir,
           workspaceRoot,
           force: optionalBoolean(inner, "force") === true,
-          config: inner["config"] as never,
+          ...(parsedConfig !== undefined ? { config: parsedConfig } : {}),
         });
         if (scope === "workspace") {
           await syncWorkspaceMcpTrustAfterHostEdit({
@@ -95,14 +98,16 @@ export const mcpHandlers: HostRpcHandlerMap = {
       }
       case "addMcpServer": {
         const scope = optionalEnum(inner, "scope", MCP_SCOPES) ?? "user";
+        const name = optionalString(inner, "name") ?? "";
+        const parsedConfig = parseMcpServerConfig(name.trim() || "(unnamed)", inner["config"]);
         const beforeRawText =
           scope === "workspace" ? readWorkspaceMcpRawText(workspaceRoot) : undefined;
         const result = await addMcpServer({
           scope,
           spiritDataDir: ctx.spiritDataDir,
           workspaceRoot,
-          name: optionalString(inner, "name") ?? "",
-          config: inner["config"] as never,
+          name,
+          config: parsedConfig,
         });
         if (scope === "workspace") {
           await syncWorkspaceMcpTrustAfterHostEdit({

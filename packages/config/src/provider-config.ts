@@ -231,7 +231,10 @@ function validateCredentialChannel(value: unknown, context: string): void {
   }
 }
 
-function validateModelProfileOverride(value: unknown, context: string): void {
+export function validateModelProfileOverride(
+  value: unknown,
+  context = "profile",
+): ModelProfileOverride {
   if (!isPlainRecord(value)) {
     throw new SpiritConfigSchemaError(`${context} must be an object.`);
   }
@@ -387,6 +390,7 @@ function validateModelProfileOverride(value: unknown, context: string): void {
   if (value["pricing"] !== undefined) {
     validateModelPricingProfile(value["pricing"], `${context}.pricing`);
   }
+  return value as ModelProfileOverride;
 }
 
 function validateModelPricingProfile(value: unknown, context: string): void {

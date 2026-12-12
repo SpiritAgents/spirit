@@ -10,6 +10,7 @@ import {
   decodeJsonObject,
   decodeModelRef,
   decodeOptionalChipNavigateMeta,
+  decodeProviderModelIntentEntry,
   decodeProviderModelIntentPatch,
   decodeUpdateConfigRequest,
   decodeWebWindowId,
@@ -392,6 +393,57 @@ describe("domain payload decoders", () => {
     expectBadRequest(
       () => decodeProviderModelIntentPatch({ thinkingEnabled: "true" }),
       /patch\.thinkingEnabled/,
+    );
+  });
+
+  it("validates ModelProfileOverride fields in decodeProviderModelIntentEntry", () => {
+    const decoded = decodeProviderModelIntentEntry({
+      name: "demo-model",
+      effort: "high",
+      profile: {
+        displayName: "Demo Model",
+        capabilities: ["languageModel", "image"],
+        contextLength: 128000,
+        outputLimit: 8192,
+        effort: { values: ["low", "high"], default: "high" },
+        thinking: { switchable: true, defaultState: "on", blockedEfforts: ["none"] },
+        serviceTiers: [{ id: "fast", displayName: "Fast", maxInputTokens: 64000 }],
+        modes: ["standard"],
+        applyPatch: true,
+        dataPolicy: "standard",
+        pricing: { inputPerTokenUsd: "0.000001" },
+      },
+    });
+    expect(decoded.profile?.contextLength).toBe(128000);
+    expect(decoded.profile?.applyPatch).toBe(true);
+
+    expectBadRequest(
+      () => decodeProviderModelIntentEntry({ name: "m", profile: { unknownField: true } }),
+      /Unknown key/,
+    );
+    expectBadRequest(
+      () => decodeProviderModelIntentEntry({ name: "m", profile: { contextLength: -10 } }),
+      /contextLength/,
+    );
+    expectBadRequest(
+      () => decodeProviderModelIntentEntry({ name: "m", profile: { capabilities: ["telepathy"] } }),
+      /capabilities/,
+    );
+    expectBadRequest(
+      () => decodeProviderModelIntentEntry({ name: "m", profile: { thinking: {} } }),
+      /thinking/,
+    );
+    expectBadRequest(
+      () =>
+        decodeProviderModelIntentEntry({
+          name: "m",
+          profile: {
+            pricing: {
+              additionalPricing: JSON.parse('{"__proto__":"0.01"}') as unknown,
+            },
+          },
+        }),
+      /Forbidden key/,
     );
   });
 });

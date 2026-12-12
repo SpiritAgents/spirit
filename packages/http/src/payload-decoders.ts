@@ -810,6 +810,324 @@ export function decodeProviderCredentialChannels(
   return out;
 }
 
+const MODEL_CAPABILITIES = [
+  "languageModel",
+  "image",
+  "audio",
+  "video",
+  "imageGeneration",
+  "videoGeneration",
+] as const satisfies readonly NonNullable<ModelProfileOverride["capabilities"]>[number][];
+
+const MODEL_PROFILE_OVERRIDE_ALLOWED_KEYS: ReadonlySet<string> = new Set([
+  "displayName",
+  "description",
+  "capabilities",
+  "contextLength",
+  "outputLimit",
+  "effort",
+  "thinking",
+  "serviceTiers",
+  "modes",
+  "applyPatch",
+  "dataPolicy",
+  "audioInputSupport",
+  "pricing",
+]);
+
+const MODEL_PRICING_ALLOWED_KEYS: ReadonlySet<string> = new Set([
+  "inputPerTokenUsd",
+  "outputPerTokenUsd",
+  "cachedInputPerTokenUsd",
+  "imagePerUnitUsd",
+  "requestPerCallUsd",
+  "additionalPricing",
+  "imagePerMegapixelUsd",
+  "imageExamplePricing",
+  "videoExamplePricing",
+  "videoDurationPricing",
+]);
+
+const MODEL_PRICING_STRING_KEYS = [
+  "inputPerTokenUsd",
+  "outputPerTokenUsd",
+  "cachedInputPerTokenUsd",
+  "imagePerUnitUsd",
+  "requestPerCallUsd",
+  "imagePerMegapixelUsd",
+] as const;
+
+function assertAllowedProfileKeys(
+  obj: Record<string, unknown>,
+  allowed: ReadonlySet<string>,
+  fieldPath: string,
+): void {
+  for (const key of Object.keys(obj)) {
+    if (!allowed.has(key)) {
+      throw new BadRequestError(`Unknown key "${key}" in "${fieldPath}".`);
+    }
+  }
+}
+
+function decodeModelPricingProfile(
+  value: unknown,
+  fieldPath: string,
+): NonNullable<ModelProfileOverride["pricing"]> {
+  const obj = requireObject(value, fieldPath);
+  assertAllowedProfileKeys(obj, MODEL_PRICING_ALLOWED_KEYS, fieldPath);
+  const pricing: NonNullable<ModelProfileOverride["pricing"]> = {};
+  for (const key of MODEL_PRICING_STRING_KEYS) {
+    const val = optionalString(obj, key, { fieldPath: `${fieldPath}.${key}` });
+    if (val !== undefined) {
+      pricing[key] = val;
+    }
+  }
+  if (obj.additionalPricing !== undefined) {
+    const additionalObj = requireObject(obj.additionalPricing, `${fieldPath}.additionalPricing`);
+    const additional: Record<string, string> = {};
+    for (const [k, v] of Object.entries(additionalObj)) {
+      if (k === "__proto__" || k === "constructor" || k === "prototype") {
+        throw new BadRequestError(`Forbidden key "${k}" in "${fieldPath}.additionalPricing".`);
+      }
+      if (v === undefined) continue;
+      if (typeof v !== "string") {
+        throw new BadRequestError(`Expected "${fieldPath}.additionalPricing.${k}" to be a string.`);
+      }
+      additional[k] = v;
+    }
+    pricing.additionalPricing = additional;
+  }
+  for (const exampleKey of ["imageExamplePricing", "videoExamplePricing"] as const) {
+    if (obj[exampleKey] !== undefined) {
+      const exPath = `${fieldPath}.${exampleKey}`;
+      const exObj = requireObject(obj[exampleKey], exPath);
+      assertAllowedProfileKeys(exObj, new Set(["priceUsd", "description"]), exPath);
+      const priceUsd = optionalString(exObj, "priceUsd", { fieldPath: `${exPath}.priceUsd` });
+      const description = optionalString(exObj, "description", {
+        fieldPath: `${exPath}.description`,
+      });
+      pricing[exampleKey] = {
+        ...(priceUsd !== undefined ? { priceUsd } : {}),
+        ...(description !== undefined ? { description } : {}),
+      };
+    }
+  }
+  if (obj.videoDurationPricing !== undefined) {
+    if (!Array.isArray(obj.videoDurationPricing)) {
+      throw new BadRequestError(`Expected "${fieldPath}.videoDurationPricing" to be an array.`);
+    }
+    pricing.videoDurationPricing = obj.videoDurationPricing.map((entry, index) => {
+      const entryPath = `${fieldPath}.videoDurationPricing[${index}]`;
+      const entryObj = requireObject(entry, entryPath);
+      assertAllowedProfileKeys(
+        entryObj,
+        new Set(["resolution", "audio", "costPerSecondUsd"]),
+        entryPath,
+      );
+      const resolution = requireString(entryObj, "resolution", {
+        nonEmpty: true,
+        fieldPath: `${entryPath}.resolution`,
+      });
+      const audio = optionalBoolean(entryObj, "audio", `${entryPath}.audio`);
+      const costPerSecondUsd = optionalString(entryObj, "costPerSecondUsd", {
+        fieldPath: `${entryPath}.costPerSecondUsd`,
+      });
+      return {
+        resolution,
+        ...(audio !== undefined ? { audio } : {}),
+        ...(costPerSecondUsd !== undefined ? { costPerSecondUsd } : {}),
+      };
+    });
+  }
+  return pricing;
+}
+
+function decodeModelProfileOverride(value: unknown, fieldPath: string): ModelProfileOverride {
+  const obj = requireObject(value, fieldPath);
+  assertAllowedProfileKeys(obj, MODEL_PROFILE_OVERRIDE_ALLOWED_KEYS, fieldPath);
+  const displayName = optionalString(obj, "displayName", { fieldPath: `${fieldPath}.displayName` });
+  const description = optionalString(obj, "description", { fieldPath: `${fieldPath}.description` });
+  const dataPolicy = optionalEnum(
+    obj,
+    "dataPolicy",
+    ["standard", "contributor"] as const,
+    `${fieldPath}.dataPolicy`,
+  );
+  const audioInputSupport = optionalEnum(
+    obj,
+    "audioInputSupport",
+    ["partial"] as const,
+    `${fieldPath}.audioInputSupport`,
+  );
+  let capabilities: ModelProfileOverride["capabilities"];
+  if (obj.capabilities !== undefined) {
+    if (!Array.isArray(obj.capabilities)) {
+      throw new BadRequestError(`Expected "${fieldPath}.capabilities" to be an array.`);
+    }
+    capabilities = obj.capabilities.map((cap, index) => {
+      if (typeof cap !== "string" || !(MODEL_CAPABILITIES as readonly string[]).includes(cap)) {
+        throw new BadRequestError(
+          `Expected "${fieldPath}.capabilities[${index}]" to be one of ${MODEL_CAPABILITIES.join(", ")}.`,
+        );
+      }
+      return cap as (typeof MODEL_CAPABILITIES)[number];
+    });
+  }
+  const contextLength = optionalFiniteNumber(obj, "contextLength", `${fieldPath}.contextLength`);
+  if (contextLength !== undefined && contextLength <= 0) {
+    throw new BadRequestError(`Expected "${fieldPath}.contextLength" to be a positive number.`);
+  }
+  const outputLimit = optionalFiniteNumber(obj, "outputLimit", `${fieldPath}.outputLimit`);
+  if (outputLimit !== undefined && outputLimit <= 0) {
+    throw new BadRequestError(`Expected "${fieldPath}.outputLimit" to be a positive number.`);
+  }
+  let effort: ModelProfileOverride["effort"];
+  if (obj.effort !== undefined) {
+    const effortPath = `${fieldPath}.effort`;
+    const effortObj = requireObject(obj.effort, effortPath);
+    assertAllowedProfileKeys(effortObj, new Set(["values", "default"]), effortPath);
+    if (!Array.isArray(effortObj.values)) {
+      throw new BadRequestError(`Expected "${effortPath}.values" to be an array.`);
+    }
+    const values = effortObj.values.map((token, index) => {
+      if (typeof token !== "string" || !(EFFORT_TOKENS as readonly string[]).includes(token)) {
+        throw new BadRequestError(`Invalid effort token at "${effortPath}.values[${index}]".`);
+      }
+      return token as DesktopModelReasoningEffort;
+    });
+    const defaultEffort = optionalEnum(
+      effortObj,
+      "default",
+      EFFORT_TOKENS,
+      `${effortPath}.default`,
+    );
+    effort = {
+      values,
+      ...(defaultEffort !== undefined ? { default: defaultEffort } : {}),
+    };
+  }
+  let thinking: ModelProfileOverride["thinking"];
+  if (obj.thinking !== undefined) {
+    const thinkingPath = `${fieldPath}.thinking`;
+    const thinkingObj = requireObject(obj.thinking, thinkingPath);
+    if (thinkingObj.always === true) {
+      assertAllowedProfileKeys(thinkingObj, new Set(["always"]), thinkingPath);
+      thinking = { always: true };
+    } else if (thinkingObj.switchable === true) {
+      assertAllowedProfileKeys(
+        thinkingObj,
+        new Set(["switchable", "defaultState", "blockedEfforts"]),
+        thinkingPath,
+      );
+      const defaultState = optionalEnum(
+        thinkingObj,
+        "defaultState",
+        ["on", "off"] as const,
+        `${thinkingPath}.defaultState`,
+      );
+      let blockedEfforts: DesktopModelReasoningEffort[] | undefined;
+      if (thinkingObj.blockedEfforts !== undefined) {
+        if (!Array.isArray(thinkingObj.blockedEfforts)) {
+          throw new BadRequestError(`Expected "${thinkingPath}.blockedEfforts" to be an array.`);
+        }
+        blockedEfforts = thinkingObj.blockedEfforts.map((token, index) => {
+          if (typeof token !== "string" || !(EFFORT_TOKENS as readonly string[]).includes(token)) {
+            throw new BadRequestError(
+              `Invalid blocked effort at "${thinkingPath}.blockedEfforts[${index}]".`,
+            );
+          }
+          return token as DesktopModelReasoningEffort;
+        });
+      }
+      thinking = {
+        switchable: true,
+        ...(defaultState !== undefined ? { defaultState } : {}),
+        ...(blockedEfforts !== undefined ? { blockedEfforts } : {}),
+      };
+    } else {
+      throw new BadRequestError(
+        `Expected "${thinkingPath}" to declare either { always: true } or { switchable: true }.`,
+      );
+    }
+  }
+  let serviceTiers: ModelProfileOverride["serviceTiers"];
+  if (obj.serviceTiers !== undefined) {
+    if (!Array.isArray(obj.serviceTiers)) {
+      throw new BadRequestError(`Expected "${fieldPath}.serviceTiers" to be an array.`);
+    }
+    serviceTiers = obj.serviceTiers.map((tier, index) => {
+      const tierPath = `${fieldPath}.serviceTiers[${index}]`;
+      const tierObj = requireObject(tier, tierPath);
+      assertAllowedProfileKeys(
+        tierObj,
+        new Set(["id", "displayName", "description", "maxInputTokens"]),
+        tierPath,
+      );
+      const id = requireString(tierObj, "id", { nonEmpty: true, fieldPath: `${tierPath}.id` });
+      const tierDisplayName = optionalString(tierObj, "displayName", {
+        fieldPath: `${tierPath}.displayName`,
+      });
+      const tierDescription = optionalString(tierObj, "description", {
+        fieldPath: `${tierPath}.description`,
+      });
+      const maxInputTokens = optionalFiniteNumber(
+        tierObj,
+        "maxInputTokens",
+        `${tierPath}.maxInputTokens`,
+      );
+      if (
+        maxInputTokens !== undefined &&
+        (!Number.isInteger(maxInputTokens) || maxInputTokens <= 0)
+      ) {
+        throw new BadRequestError(
+          `Expected "${tierPath}.maxInputTokens" to be a positive integer.`,
+        );
+      }
+      return {
+        id,
+        ...(tierDisplayName !== undefined ? { displayName: tierDisplayName } : {}),
+        ...(tierDescription !== undefined ? { description: tierDescription } : {}),
+        ...(maxInputTokens !== undefined ? { maxInputTokens } : {}),
+      };
+    });
+  }
+  let modes: string[] | undefined;
+  if (obj.modes !== undefined) {
+    if (!Array.isArray(obj.modes)) {
+      throw new BadRequestError(`Expected "${fieldPath}.modes" to be an array.`);
+    }
+    modes = obj.modes.map((mode, index) => {
+      if (typeof mode !== "string" || mode.trim().length === 0) {
+        throw new BadRequestError(
+          `Expected "${fieldPath}.modes[${index}]" to be a non-empty string.`,
+        );
+      }
+      return mode;
+    });
+  }
+  const applyPatch = optionalBoolean(obj, "applyPatch", `${fieldPath}.applyPatch`);
+  const pricing =
+    obj.pricing !== undefined
+      ? decodeModelPricingProfile(obj.pricing, `${fieldPath}.pricing`)
+      : undefined;
+
+  return {
+    ...(displayName !== undefined ? { displayName } : {}),
+    ...(description !== undefined ? { description } : {}),
+    ...(capabilities !== undefined ? { capabilities } : {}),
+    ...(contextLength !== undefined ? { contextLength } : {}),
+    ...(outputLimit !== undefined ? { outputLimit } : {}),
+    ...(effort !== undefined ? { effort } : {}),
+    ...(thinking !== undefined ? { thinking } : {}),
+    ...(serviceTiers !== undefined ? { serviceTiers } : {}),
+    ...(modes !== undefined ? { modes } : {}),
+    ...(applyPatch !== undefined ? { applyPatch } : {}),
+    ...(dataPolicy !== undefined ? { dataPolicy } : {}),
+    ...(audioInputSupport !== undefined ? { audioInputSupport } : {}),
+    ...(pricing !== undefined ? { pricing } : {}),
+  };
+}
+
 export function decodeProviderModelIntentEntry(
   value: unknown,
   fieldPath = "model",
@@ -824,7 +1142,7 @@ export function decodeProviderModelIntentEntry(
   const mode = optionalString(obj, "mode", { fieldPath: `${fieldPath}.mode` });
   const profile =
     obj.profile !== undefined
-      ? (decodeJsonObject(obj.profile, `${fieldPath}.profile`) as unknown as ModelProfileOverride)
+      ? decodeModelProfileOverride(obj.profile, `${fieldPath}.profile`)
       : undefined;
   return {
     name,
@@ -885,12 +1203,7 @@ export function decodeProviderModelIntentPatch(
   }
   if (obj.profile !== undefined) {
     patch.profile =
-      obj.profile === null
-        ? null
-        : (decodeJsonObject(
-            obj.profile,
-            `${fieldPath}.profile`,
-          ) as unknown as ModelProfileOverride);
+      obj.profile === null ? null : decodeModelProfileOverride(obj.profile, `${fieldPath}.profile`);
   }
   return patch;
 }

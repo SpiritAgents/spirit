@@ -7,8 +7,11 @@ import {
   createToolExecutionTextOutput,
   isBackgroundTaskTerminal,
   prependSubagentWorktreeMeta,
+  type AssistantAuxArchiveEntry,
+  type ChatArchive,
   type HostToolDescriptionHint,
   type JsonValue,
+  type RuntimeApprovalDecision,
   type ToolAgentActiveSkill,
   type McpUiOpenRequest,
   type McpUiOpenResult,
@@ -1687,22 +1690,22 @@ export class SessionManager {
 
   // ---------------------------------------------------- archive / restore
 
-  async replaceFromArchive(sessionId: string, archive: unknown): Promise<void> {
+  async replaceFromArchive(
+    sessionId: string,
+    archive: ChatArchive & { desktopMessageTimeline?: unknown[] },
+  ): Promise<void> {
     const session = this.requireSession(sessionId);
     await this.serializeSession(session, async () => {
       const { runtime } = session.runtimeResult;
       if (session.turns.isBusy()) {
         throw new Error("session is busy; cannot replace archive while a turn is active");
       }
-      const importedTimeline =
-        archive && typeof archive === "object" && "desktopMessageTimeline" in archive
-          ? archive.desktopMessageTimeline
-          : undefined;
+      const importedTimeline = archive.desktopMessageTimeline;
       if (importedTimeline !== undefined && !Array.isArray(importedTimeline)) {
         throw new Error("desktop timeline must be an array");
       }
       await runtime.settlePendingTaskNotifications();
-      runtime.replaceFromArchive(archive as never);
+      runtime.replaceFromArchive(archive);
       session.runtimeResult.presentation.clear();
       session.runtimeResult.setActivePlanPath(
         extractActivePlanPathFromLlmHistory(runtime.history()),
@@ -1720,13 +1723,14 @@ export class SessionManager {
     });
   }
 
-  exportArchive(sessionId: string, messages: unknown, assistantAux: unknown): unknown {
+  exportArchive(
+    sessionId: string,
+    messages: ChatArchive["messages"] = [],
+    assistantAux: AssistantAuxArchiveEntry[] = [],
+  ): unknown {
     const session = this.requireSession(sessionId);
     const presentation = session.runtimeResult.presentation.snapshot();
-    const rawArchive = session.runtimeResult.runtime.toArchive(
-      messages as never,
-      assistantAux as never,
-    );
+    const rawArchive = session.runtimeResult.runtime.toArchive(messages, assistantAux);
     const stored = this.store.readTimeline(sessionId);
     const projectedMessages = projectConversationMessagesFromSession({
       timeline: stored?.turns,
@@ -2036,13 +2040,13 @@ export class SessionManager {
 
   async continuePendingManualToolApproval(
     sessionId: string,
-    decision: unknown,
+    decision: RuntimeApprovalDecision,
     requestId?: string,
   ): Promise<unknown> {
     const session = this.requireSession(sessionId);
     return this.serializeSession(session, async () => {
       const result = await session.runtimeResult.runtime.continuePendingManualToolApproval(
-        decision as never,
+        decision,
         requestId,
       );
       return { result, snapshot: this.snapshot(sessionId) };

@@ -1,8 +1,4 @@
-import {
-  isExtensionHostCapability,
-  type ExtensionHostBridge,
-  type ExtensionHostClientEvent,
-} from "../extension-host-bridge.js";
+import { isExtensionHostCapability, type ExtensionHostBridge } from "../extension-host-bridge.js";
 import {
   EXTENSION_HOST_ATTACH,
   EXTENSION_HOST_DETACH,
@@ -10,10 +6,10 @@ import {
   EXTENSION_HOST_REPLY,
   notification,
   type ExtensionHostCapability,
-  type ExtensionHostReplyParams,
 } from "../protocol/index.js";
 import type { WebSocketConnection } from "../ws/websocket-server.js";
 import type { DaemonConnectionRegistry } from "./connection-registry.js";
+import { parseExtensionHostClientEvent, parseExtensionHostReplyParams } from "./rpc-validators.js";
 
 export interface ExtensionHostRpcDeps {
   registry: DaemonConnectionRegistry;
@@ -70,22 +66,12 @@ export function handleExtensionHostRpc(
 
   const clientId = state.extensionHostClientId ?? registry.resolveClientId(state);
   if (method === EXTENSION_HOST_REPLY) {
-    const callId = params["callId"];
-    if (typeof callId !== "string" || !callId.trim()) {
-      throw new Error("missing callId");
-    }
-    if (typeof params["ok"] !== "boolean") {
-      throw new Error("missing ok");
-    }
-    extensionHostBridge.handleReply(clientId, params as unknown as ExtensionHostReplyParams);
+    extensionHostBridge.handleReply(clientId, parseExtensionHostReplyParams(params));
     return null;
   }
 
   if (method === EXTENSION_HOST_EVENT) {
-    if (typeof params["kind"] !== "string" || !params["kind"].trim()) {
-      throw new Error("missing event kind");
-    }
-    extensionHostBridge.handleClientEvent(clientId, params as unknown as ExtensionHostClientEvent);
+    extensionHostBridge.handleClientEvent(clientId, parseExtensionHostClientEvent(params));
     return null;
   }
 
