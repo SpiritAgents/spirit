@@ -610,6 +610,8 @@
     "sidebarAndTools": "Barra lateral y herramientas",
     "hideSidebar": "Contraer barra lateral",
     "showSidebar": "Mostrar barra lateral",
+    "goBack": "Atrás",
+    "goForward": "Adelante",
     "collapseTools": "Contraer herramientas",
     "expandTools": "Expandir herramientas",
     "sideChat": "Chat lateral",

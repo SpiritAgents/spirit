@@ -12,6 +12,7 @@ import { LaunchSplash } from "@/components/launch-splash";
 import { WebHostAuthGate } from "@/components/web-host-auth-gate";
 import { WorkspaceFileIcon } from "@spiritagent/ui/rendering/workspace-file-icon";
 import { WorkspaceMarkdownLinkProvider } from "@/components/workspace-markdown-link-context";
+import { AppNavigationHistoryProvider } from "@/contexts/app-navigation-history-context";
 import { EditCommandStateProvider } from "@/contexts/edit-command-state-context";
 import { ExtensionUiGrantProvider } from "@/contexts/extension-ui-grant-context";
 import { ThreadSidebarChromeProvider } from "@/contexts/thread-sidebar-chrome-context";
@@ -129,6 +130,9 @@ export default function App() {
     [],
   );
 
+  const { dismissForNewThread: dismissWorkspaceToolsForNewThread } =
+    useWorkspaceToolsChromeActions();
+
   // Hook order is intentional — do not reorder without checking cross-hook deps:
   // 1. surfaceNav — session surface routing; handleGenerateAutomation reads composerAutomationApiRef
   // 2. conversation — message list / pending approval state consumed by composer + rewind
@@ -139,6 +143,7 @@ export default function App() {
   const surfaceNav = useAppSurfaceNavigation({
     runtime,
     snapshot,
+    activeSessionId,
     sessionMessages,
     subagentViewActive,
     compactionDemoActive: compactionDemo.active,
@@ -148,15 +153,13 @@ export default function App() {
     newThreadBusy,
     t,
     composerAutomationApiRef,
+    onBeforeNewThreadNavigation: dismissWorkspaceToolsForNewThread,
   });
 
-  const { dismissForNewThread: dismissWorkspaceToolsForNewThread } =
-    useWorkspaceToolsChromeActions();
   const surfaceHandleNewThread = surfaceNav.handleNewThread;
   const surfaceHandleNewThreadInWorkspace = surfaceNav.handleNewThreadInWorkspace;
   const beginSessionNavigation = surfaceNav.beginSessionNavigation;
-  const setSelectedAutomationId = surfaceNav.setSelectedAutomationId;
-  const setActiveSurface = surfaceNav.setActiveSurface;
+  const handleOpenAutomationDetail = surfaceNav.handleOpenAutomationDetail;
   // Every new-thread path (chrome bar, sidebar, keyboard shortcut, app menu) funnels through
   // these wrappers so a full-screen tools panel never lingers into the new thread's space.
   const handleNewThread = useCallback(() => {
@@ -232,8 +235,7 @@ export default function App() {
     pendingQuestions: conversation.pendingQuestions,
     conversationInterruptible: conversation.conversationInterruptible,
     handleNewThread,
-    setActiveSurface: surfaceNav.setActiveSurface,
-    setLastNonSettingsSurface: surfaceNav.setLastNonSettingsSurface,
+    onEnsureConversationSurface: surfaceNav.handleEnsureConversationSurface,
     subscribeComposerDraft: false,
     onBeginSideChat: handleBeginSideChat,
   });
@@ -264,6 +266,8 @@ export default function App() {
     handleSelectSession,
     handleOpenSettings: surfaceNav.handleOpenSettings,
     handleCloseSettings: surfaceNav.handleCloseSettings,
+    handleGoBack: surfaceNav.goBack,
+    handleGoForward: surfaceNav.goForward,
     setActionPickerOpen: composer.setActionPickerOpen,
     setFilePickerOpen: composer.setFilePickerOpen,
     uiLayoutScaleApi: uiLayoutScale,
@@ -334,10 +338,9 @@ export default function App() {
 
   useEffect(() => {
     return getElectronShellBridge()?.subscribeAutomationNotification(({ automationId }) => {
-      setSelectedAutomationId(automationId);
-      setActiveSurface("automation-detail");
+      handleOpenAutomationDetail(automationId);
     });
-  }, [setActiveSurface, setSelectedAutomationId]);
+  }, [handleOpenAutomationDetail]);
 
   if (authGateBlocksLaunchSplash) {
     return (
@@ -357,133 +360,140 @@ export default function App() {
             fetchLinkPreview={runtime.fetchLinkPreview}
           >
             <EditCommandStateProvider>
-              <ThreadSidebarChromeProvider apiRef={surfaceNav.threadSidebarChromeApiRef}>
-                <div
-                  data-spirit-surface="desktop-chrome-root"
-                  className="flex h-full min-h-0 flex-col text-foreground"
-                >
-                  {winElectronChrome ? (
-                    <DesktopTitleBar
-                      useTranslucency={useTranslucency}
-                      useContentTranslucency={useContentTranslucency}
-                      onNewThread={handleNewThread}
-                      onZoomIn={uiLayoutScale.zoomIn}
-                      onZoomOut={uiLayoutScale.zoomOut}
-                      onZoomReset={uiLayoutScale.resetScale}
-                      onOpenSettings={surfaceNav.handleOpenSettings}
-                    />
-                  ) : null}
+              <AppNavigationHistoryProvider
+                canGoBack={surfaceNav.canGoBack}
+                canGoForward={surfaceNav.canGoForward}
+                goBack={surfaceNav.goBack}
+                goForward={surfaceNav.goForward}
+              >
+                <ThreadSidebarChromeProvider apiRef={surfaceNav.threadSidebarChromeApiRef}>
                   <div
-                    id={UI_LAYOUT_SCALE_ROOT_ID}
-                    className="flex min-h-0 min-w-0 flex-1 flex-col"
+                    data-spirit-surface="desktop-chrome-root"
+                    className="flex h-full min-h-0 flex-col text-foreground"
                   >
-                    <div
-                      data-spirit-surface="app-shell"
-                      data-spirit-shell-kind={isElectronShell ? "electron" : "web"}
-                      data-spirit-mica={useTranslucency ? "true" : "false"}
-                      data-spirit-content-translucency={useContentTranslucency ? "true" : "false"}
-                      className={cn(
-                        "flex h-full min-h-0 flex-col",
-                        useTranslucency ? "bg-transparent" : "bg-background",
-                      )}
-                    >
-                      <LaunchSplash
-                        active={overlays.launchSplashActive}
+                    {winElectronChrome ? (
+                      <DesktopTitleBar
                         useTranslucency={useTranslucency}
-                        onPhaseChange={overlays.setLaunchSplashPhase}
+                        useContentTranslucency={useContentTranslucency}
+                        onNewThread={handleNewThread}
+                        onZoomIn={uiLayoutScale.zoomIn}
+                        onZoomOut={uiLayoutScale.zoomOut}
+                        onZoomReset={uiLayoutScale.resetScale}
+                        onOpenSettings={surfaceNav.handleOpenSettings}
                       />
-                      {overlays.onboardingOverlayUp ? (
-                        <Suspense fallback={null}>
-                          <OnboardingWizard
-                            active={overlays.onboardingVisible}
-                            useTranslucency={useTranslucency}
-                            settings={runtime.settings}
-                            onSavePatch={runtime.saveSettingsPatch}
-                            providerCatalog={runtime.providerCatalog}
-                            modelsBusy={runtime.busyAction === "models"}
-                            onProviderConnect={runtime.providerConnect}
-                            onProviderModelsRefresh={runtime.providerModelsRefresh}
-                            onProviderModelsAdd={runtime.providerModelsAdd}
-                            onProviderAuthBegin={runtime.providerAuthBegin}
-                            onProviderAuthPoll={runtime.providerAuthPoll}
-                            onProviderAuthCancel={runtime.providerAuthCancel}
-                            onOpenExternalUrl={runtime.openExternalUrl}
-                            onDone={overlays.handleOnboardingDone}
-                            onPhaseChange={overlays.setOnboardingPhase}
-                          />
-                        </Suspense>
-                      ) : null}
+                    ) : null}
+                    <div
+                      id={UI_LAYOUT_SCALE_ROOT_ID}
+                      className="flex min-h-0 min-w-0 flex-1 flex-col"
+                    >
                       <div
-                        data-spirit-surface="app-body"
-                        inert={overlays.shellUnderlayHidden}
-                        className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+                        data-spirit-surface="app-shell"
+                        data-spirit-shell-kind={isElectronShell ? "electron" : "web"}
+                        data-spirit-mica={useTranslucency ? "true" : "false"}
+                        data-spirit-content-translucency={useContentTranslucency ? "true" : "false"}
+                        className={cn(
+                          "flex h-full min-h-0 flex-col",
+                          useTranslucency ? "bg-transparent" : "bg-background",
+                        )}
                       >
-                        {!desktopTitleBarChrome ? (
-                          <div
-                            className={cn(
-                              "h-px w-full shrink-0",
-                              // Non-Electron: shell top separator line
-                              useTranslucency
-                                ? "bg-black/5 dark:bg-white/10"
-                                : "bg-border/30 dark:bg-white/12",
-                            )}
-                            role="separator"
-                            aria-orientation="horizontal"
-                          />
-                        ) : null}
-                        <AppMainFrame
+                        <LaunchSplash
+                          active={overlays.launchSplashActive}
                           useTranslucency={useTranslucency}
-                          useContentTranslucency={useContentTranslucency}
-                          isElectronShell={isElectronShell}
+                          onPhaseChange={overlays.setLaunchSplashPhase}
+                        />
+                        {overlays.onboardingOverlayUp ? (
+                          <Suspense fallback={null}>
+                            <OnboardingWizard
+                              active={overlays.onboardingVisible}
+                              useTranslucency={useTranslucency}
+                              settings={runtime.settings}
+                              onSavePatch={runtime.saveSettingsPatch}
+                              providerCatalog={runtime.providerCatalog}
+                              modelsBusy={runtime.busyAction === "models"}
+                              onProviderConnect={runtime.providerConnect}
+                              onProviderModelsRefresh={runtime.providerModelsRefresh}
+                              onProviderModelsAdd={runtime.providerModelsAdd}
+                              onProviderAuthBegin={runtime.providerAuthBegin}
+                              onProviderAuthPoll={runtime.providerAuthPoll}
+                              onProviderAuthCancel={runtime.providerAuthCancel}
+                              onOpenExternalUrl={runtime.openExternalUrl}
+                              onDone={overlays.handleOnboardingDone}
+                              onPhaseChange={overlays.setOnboardingPhase}
+                            />
+                          </Suspense>
+                        ) : null}
+                        <div
+                          data-spirit-surface="app-body"
+                          inert={overlays.shellUnderlayHidden}
+                          className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+                        >
+                          {!desktopTitleBarChrome ? (
+                            <div
+                              className={cn(
+                                "h-px w-full shrink-0",
+                                // Non-Electron: shell top separator line
+                                useTranslucency
+                                  ? "bg-black/5 dark:bg-white/10"
+                                  : "bg-border/30 dark:bg-white/12",
+                              )}
+                              role="separator"
+                              aria-orientation="horizontal"
+                            />
+                          ) : null}
+                          <AppMainFrame
+                            useTranslucency={useTranslucency}
+                            useContentTranslucency={useContentTranslucency}
+                            isElectronShell={isElectronShell}
+                            runtime={runtime}
+                            snapshot={snapshot}
+                            surfaceNav={surfaceNav}
+                            conversation={conversation}
+                            composer={composer}
+                            workspaceTools={workspaceTools}
+                            subagentViewActive={subagentViewActive}
+                            subagentViewer={subagentViewer}
+                            compactionDemo={compactionDemo}
+                            longConversationListDemo={longConversationListDemo}
+                            approvalPreviewDemo={approvalPreviewDemo}
+                            toolCardPreviewDemo={toolCardPreviewDemo}
+                            sidebarActiveSessionId={sidebarActiveSessionId}
+                            conversationSurfaceActive={conversationSurfaceActive}
+                            focusComposerReady={focusComposerReady}
+                            focusComposerEnabled={focusComposerEnabled}
+                            newThreadBusy={newThreadBusy}
+                            sessionMutationBusy={sessionMutationBusy}
+                            font={font}
+                            onFontChange={setFont}
+                            clickablePointerCursor={clickablePointerCursor}
+                            onClickablePointerCursorChange={setClickablePointerCursor}
+                            fontSmoothing={fontSmoothing}
+                            onFontSmoothingChange={setFontSmoothing}
+                            composerAutomationApiRef={composerAutomationApiRef}
+                            conversationAbortShortcutTargetRef={conversationAbortShortcutTargetRef}
+                            onMoveBackgroundShortcutTargetChange={
+                              handleMoveBackgroundShortcutTargetChange
+                            }
+                            registerBeginSideChat={registerBeginSideChat}
+                            onNewThread={handleNewThread}
+                            onNewThreadInWorkspace={handleNewThreadInWorkspace}
+                            onSelectSession={handleSelectSession}
+                            t={t}
+                            language={i18n.language}
+                          />
+                        </div>
+
+                        <AppGlobalOverlays
                           runtime={runtime}
                           snapshot={snapshot}
-                          surfaceNav={surfaceNav}
-                          conversation={conversation}
                           composer={composer}
                           workspaceTools={workspaceTools}
-                          subagentViewActive={subagentViewActive}
-                          subagentViewer={subagentViewer}
-                          compactionDemo={compactionDemo}
-                          longConversationListDemo={longConversationListDemo}
-                          approvalPreviewDemo={approvalPreviewDemo}
-                          toolCardPreviewDemo={toolCardPreviewDemo}
-                          sidebarActiveSessionId={sidebarActiveSessionId}
-                          conversationSurfaceActive={conversationSurfaceActive}
-                          focusComposerReady={focusComposerReady}
-                          focusComposerEnabled={focusComposerEnabled}
-                          newThreadBusy={newThreadBusy}
-                          sessionMutationBusy={sessionMutationBusy}
-                          font={font}
-                          onFontChange={setFont}
-                          clickablePointerCursor={clickablePointerCursor}
-                          onClickablePointerCursorChange={setClickablePointerCursor}
-                          fontSmoothing={fontSmoothing}
-                          onFontSmoothingChange={setFontSmoothing}
-                          composerAutomationApiRef={composerAutomationApiRef}
-                          conversationAbortShortcutTargetRef={conversationAbortShortcutTargetRef}
-                          onMoveBackgroundShortcutTargetChange={
-                            handleMoveBackgroundShortcutTargetChange
-                          }
-                          registerBeginSideChat={registerBeginSideChat}
-                          onNewThread={handleNewThread}
-                          onNewThreadInWorkspace={handleNewThreadInWorkspace}
-                          onSelectSession={handleSelectSession}
-                          t={t}
-                          language={i18n.language}
+                          shellUnderlayHidden={overlays.shellUnderlayHidden}
                         />
                       </div>
-
-                      <AppGlobalOverlays
-                        runtime={runtime}
-                        snapshot={snapshot}
-                        composer={composer}
-                        workspaceTools={workspaceTools}
-                        shellUnderlayHidden={overlays.shellUnderlayHidden}
-                      />
                     </div>
                   </div>
-                </div>
-              </ThreadSidebarChromeProvider>
+                </ThreadSidebarChromeProvider>
+              </AppNavigationHistoryProvider>
             </EditCommandStateProvider>
           </WorkspaceMarkdownLinkProvider>
         </WorkspaceFileIconProvider>

@@ -636,6 +636,8 @@
     "sidebarAndTools": "Sidebar and Tools",
     "hideSidebar": "Collapse Sidebar",
     "showSidebar": "Show Sidebar",
+    "goBack": "Go Back",
+    "goForward": "Go Forward",
     "collapseTools": "Collapse Tools",
     "expandTools": "Expand Tools",
     "sideChat": "Side Chat",

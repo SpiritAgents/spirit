@@ -7,6 +7,7 @@ import { AppMarketplaceSurface } from "@/components/app-shell/app-marketplace-su
 import { AppSettingsSurface } from "@/components/app-shell/app-settings-surface";
 import { ConversationSessionFocusComposerBridge } from "@/components/conversation/conversation-session-focus-composer-bridge";
 import { ConversationTypingFocusRedirectBridge } from "@/components/conversation/conversation-typing-focus-redirect-bridge";
+import { DarwinPinnedTopChrome } from "@/components/layout/app-history-navigation-buttons";
 import { McpAppGlobalHostProvider } from "@/components/mcp-app/mcp-app-pane-host";
 import { ThreadSidebar } from "@/components/thread-sidebar";
 import { ThreadSidebarShell } from "@/components/thread-sidebar-shell";
@@ -135,6 +136,7 @@ export function AppMainFrame({
                 composerAutomationApiRef={composerAutomationApiRef}
               />
               <ConversationTypingFocusRedirectBridge enabled={focusComposerEnabled} />
+              <DarwinPinnedTopChrome />
               <ThreadSidebarShell
                 useTranslucency={useTranslucency}
                 useContentTranslucency={useContentTranslucency}

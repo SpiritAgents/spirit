@@ -620,6 +620,8 @@
     "sidebarAndTools": "Боковая панель и инструменты",
     "hideSidebar": "Свернуть боковую панель",
     "showSidebar": "Показать боковую панель",
+    "goBack": "Назад",
+    "goForward": "Вперёд",
     "collapseTools": "Свернуть инструменты",
     "expandTools": "Развернуть инструменты",
     "sideChat": "Боковой чат",

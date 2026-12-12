@@ -24,7 +24,7 @@ export function ThreadSidebarShell({
   className,
 }: ThreadSidebarShellProps) {
   const { t } = useTranslation();
-  const { open, widthPx, setWidthPx } = useThreadSidebarChrome();
+  const { open, widthPx, setWidthPx, setResizing } = useThreadSidebarChrome();
 
   return (
     <SharedThreadSidebarShell
@@ -32,6 +32,7 @@ export function ThreadSidebarShell({
       widthPx={widthPx}
       onWidthChange={setWidthPx}
       onWidthCommit={writeThreadSidebarWidthPx}
+      onResizingChange={setResizing}
       resizeAriaLabel={t("threadSidebar.resizeWidth")}
       minWidthPx={minWidthPx}
       maxWidthPx={maxWidthPx}

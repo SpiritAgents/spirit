@@ -224,6 +224,7 @@ export interface DesktopRuntime {
   setAutomationEnabled: (automationId: string, enabled: boolean) => Promise<void>;
   runtimeError: string;
   sessions: SessionListItem[];
+  sessionsLoadError: boolean;
   taskMenuItems: DesktopTaskMenuItem[];
   unseenCompletedSessionIds: ReadonlySet<string>;
   settings: SettingsFormState;

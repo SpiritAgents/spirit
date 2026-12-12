@@ -130,8 +130,6 @@ function ComposerControllerHarness({
     pendingQuestions: null,
     conversationInterruptible: false,
     handleNewThread: () => {},
-    setActiveSurface: () => {},
-    setLastNonSettingsSurface: () => {},
   });
 
   if (initialCursor > 0 && controller.composerCursorCodeUnits === 0) {

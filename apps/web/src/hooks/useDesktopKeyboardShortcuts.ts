@@ -16,8 +16,9 @@ import {
 import {
   isEditableShortcutTarget,
   parseModDigitIndex,
-  resolveModCommaSettingsShortcutAction,
   resolveModBackslashSplitShortcutAction,
+  resolveModBracketHistoryShortcutAction,
+  resolveModCommaSettingsShortcutAction,
   resolveModDigitShortcutAction,
   resolveModPShortcutAction,
   resolveModTNewToolTabShortcutAction,
@@ -66,6 +67,8 @@ export type UseDesktopKeyboardShortcutsOptions = {
   handleSelectSession: (sessionId: string) => void;
   handleOpenSettings: () => void;
   handleCloseSettings: () => void;
+  handleGoBack: () => boolean;
+  handleGoForward: () => boolean;
   setActionPickerOpen: (open: boolean) => void;
   setFilePickerOpen: (open: boolean) => void;
   uiLayoutScaleApi: UiLayoutScaleShortcutApi;
@@ -84,6 +87,8 @@ export function useDesktopKeyboardShortcuts({
   handleSelectSession,
   handleOpenSettings,
   handleCloseSettings,
+  handleGoBack,
+  handleGoForward,
   setActionPickerOpen,
   setFilePickerOpen,
   uiLayoutScaleApi,
@@ -336,6 +341,31 @@ export function useDesktopKeyboardShortcuts({
     }
     return shell.subscribeOpenSettings(handleOpenSettings);
   }, [handleOpenSettings]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const action = resolveModBracketHistoryShortcutAction({
+        defaultPrevented: event.defaultPrevented,
+        isComposing: event.isComposing || event.keyCode === 229,
+        shiftKey: event.shiftKey,
+        altKey: event.altKey,
+        code: event.code,
+        target: event.target,
+        modPressed: isModShortcutPressed(event),
+      });
+      if (!action) {
+        return;
+      }
+      event.preventDefault();
+      if (action === "back") {
+        handleGoBack();
+        return;
+      }
+      handleGoForward();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [handleGoBack, handleGoForward]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {

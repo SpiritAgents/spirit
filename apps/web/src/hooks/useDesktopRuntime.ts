@@ -152,6 +152,7 @@ export function useDesktopRuntime(): DesktopRuntime {
   const [paneWorkspaceBusySessionId, setPaneWorkspaceBusySessionId] = useState<string | null>(null);
   const [paneSendBusySessionId, setPaneSendBusySessionId] = useState<string | null>(null);
   const [sessions, setSessions] = useState<SessionListItem[]>([]);
+  const [sessionsLoadError, setSessionsLoadError] = useState(false);
   const sessionsRef = useRef<SessionListItem[]>(sessions);
   const [unseenCompletedSessionIds, setUnseenCompletedSessionIds] = useState<ReadonlySet<string>>(
     () => new Set(),
@@ -631,6 +632,7 @@ export function useDesktopRuntime(): DesktopRuntime {
       });
     }
 
+    setSessionsLoadError(false);
     setSessions(list);
   }, []);
 
@@ -650,6 +652,7 @@ export function useDesktopRuntime(): DesktopRuntime {
         return;
       }
       sessionsBusySnapshotRef.current = new Map();
+      setSessionsLoadError(true);
       setSessions([]);
     }
   }, [api, applySessionList]);
@@ -1135,6 +1138,7 @@ export function useDesktopRuntime(): DesktopRuntime {
     setAutomationEnabled: automations.setAutomationEnabled,
     runtimeError,
     sessions,
+    sessionsLoadError,
     taskMenuItems: automations.taskMenuItems,
     unseenCompletedSessionIds,
     settings,

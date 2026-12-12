@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useState,
   type ReactNode,
@@ -15,6 +16,7 @@ type ThreadSidebarChromeContextValue = {
   open: boolean;
   widthPx: number;
   setWidthPx(next: number): void;
+  setResizing(next: boolean): void;
   toggle(): void;
 };
 
@@ -36,9 +38,14 @@ export function ThreadSidebarChromeProvider({
 }: ThreadSidebarChromeProviderProps) {
   const [open, setOpen] = useState(true);
   const [widthPx, setWidthPxState] = useState(readThreadSidebarWidthPx);
+  const [resizing, setResizingState] = useState(false);
 
   const setWidthPx = useCallback((next: number) => {
     setWidthPxState(next);
+  }, []);
+
+  const setResizing = useCallback((next: boolean) => {
+    setResizingState(next);
   }, []);
 
   const toggle = useCallback(() => {
@@ -55,23 +62,40 @@ export function ThreadSidebarChromeProvider({
     }
   }, [apiRef, openSidebar, toggle]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    const root = document.documentElement;
     // The workspace-tools full-screen pin (Win/Linux + macOS window fullscreen) anchors its
     // fixed left offset to the main content's left edge, i.e. the sidebar shell's current width.
-    document.documentElement.style.setProperty(
+    root.style.setProperty(
       "--spirit-thread-sidebar-shell-width",
       threadSidebarShellWidth(open, widthPx),
     );
+    // Keep the expanded sidebar width available independently so macOS windowed pinned chrome
+    // interpolates cleanly between expanded-sidebar-right and collapsed-left endpoints.
+    root.style.setProperty("--spirit-thread-sidebar-width", `${widthPx}px`);
   }, [open, widthPx]);
+
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    if (resizing) {
+      root.dataset.threadSidebarResizing = "true";
+    } else {
+      delete root.dataset.threadSidebarResizing;
+    }
+    return () => {
+      delete root.dataset.threadSidebarResizing;
+    };
+  }, [resizing]);
 
   const value = useMemo(
     () => ({
       open,
       widthPx,
       setWidthPx,
+      setResizing,
       toggle,
     }),
-    [open, setWidthPx, toggle, widthPx],
+    [open, setResizing, setWidthPx, toggle, widthPx],
   );
 
   return (

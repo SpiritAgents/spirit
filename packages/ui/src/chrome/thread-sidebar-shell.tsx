@@ -25,6 +25,7 @@ export type ThreadSidebarShellProps = {
   widthPx: number;
   onWidthChange: (widthPx: number) => void;
   onWidthCommit?: (widthPx: number) => void;
+  onResizingChange?: (resizing: boolean) => void;
   resizeAriaLabel: string;
   minWidthPx?: number;
   maxWidthPx?: number;
@@ -40,6 +41,7 @@ export function ThreadSidebarShell({
   widthPx,
   onWidthChange,
   onWidthCommit,
+  onResizingChange,
   resizeAriaLabel,
   minWidthPx = THREAD_SIDEBAR_MIN_WIDTH_PX,
   maxWidthPx: maxWidthPxProp,
@@ -72,6 +74,16 @@ export function ThreadSidebarShell({
   if (!open && isResizing) {
     setIsResizing(false);
   }
+
+  useLayoutEffect(() => {
+    onResizingChange?.(isResizing);
+  }, [isResizing, onResizingChange]);
+
+  useLayoutEffect(() => {
+    return () => {
+      onResizingChange?.(false);
+    };
+  }, [onResizingChange]);
 
   const clampWidth = useCallback(
     (value: number) => Math.min(maxWidthPx, Math.max(minWidthPx, value)),
