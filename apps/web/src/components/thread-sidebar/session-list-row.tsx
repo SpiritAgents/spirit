@@ -19,7 +19,7 @@ import {
   sessionRowSelectedClass,
   sidebarInteractionMotionClass,
   sidebarItemDefaultTextClass,
-} from "./styles";
+} from "@spiritagent/ui/chrome/sidebar-styles";
 
 type SessionRowStatusTone = "blocked" | "completed";
 

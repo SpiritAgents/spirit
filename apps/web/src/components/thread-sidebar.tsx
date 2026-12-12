@@ -11,10 +11,10 @@ import {
 import { SessionsSidebarContent } from "./thread-sidebar/sessions-sidebar-content";
 import { SettingsSidebarHeader, SettingsSidebarNav } from "./thread-sidebar/settings-sidebar-nav";
 import { SidebarConfirmDialogs } from "./thread-sidebar/sidebar-confirm-dialogs";
-import { sidebarScrollAreaMaskStyle } from "./thread-sidebar/styles";
+import { sidebarScrollAreaMaskStyle } from "@spiritagent/ui/chrome/sidebar-styles";
+import { useSidebarScrollFade } from "@spiritagent/ui/chrome/use-sidebar-scroll-fade";
 import type { SettingsSidebarTab, ThreadSidebarProps } from "./thread-sidebar/types";
 import { useSidebarActionsAndDialogs } from "./thread-sidebar/use-sidebar-actions-and-dialogs";
-import { useSidebarScrollFade } from "./thread-sidebar/use-sidebar-scroll-fade";
 import { useSidebarSessionRename } from "./thread-sidebar/use-sidebar-session-rename";
 import { useSidebarSessionsModel } from "./thread-sidebar/use-sidebar-sessions-model";
 

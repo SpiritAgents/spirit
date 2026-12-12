@@ -28,7 +28,7 @@ import {
   sidebarItemHoverClass,
   sidebarItemSelectedClass,
   sidebarNavButtonVariant,
-} from "./styles";
+} from "@spiritagent/ui/chrome/sidebar-styles";
 import type { SettingsSidebarTab } from "./types";
 
 type SettingsTabItem = {

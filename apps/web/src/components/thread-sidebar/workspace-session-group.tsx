@@ -26,7 +26,7 @@ import {
   sidebarInteractionMotionClass,
   sidebarItemDefaultTextClass,
   sidebarItemHoverClass,
-} from "./styles";
+} from "@spiritagent/ui/chrome/sidebar-styles";
 import type { SessionWorkspaceGroup } from "./types";
 
 type WorkspaceSessionGroupCollapsibleProps = {

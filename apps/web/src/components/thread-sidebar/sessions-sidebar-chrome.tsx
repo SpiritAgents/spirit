@@ -18,7 +18,7 @@ import {
   sidebarItemSelectedClass,
   sidebarItemShortcutClass,
   sidebarNavButtonVariant,
-} from "./styles";
+} from "@spiritagent/ui/chrome/sidebar-styles";
 
 /** Platform shortcut hints, computed at module load (the platform does not change at runtime). */
 const newThreadShortcutLabel = shortcutLabel("N");
