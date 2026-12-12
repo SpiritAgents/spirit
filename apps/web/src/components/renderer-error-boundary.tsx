@@ -1,6 +1,11 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
 
 import { reportFatalRendererError } from "@/lib/renderer-error-reporting";
+import { DevelopmentRenderError } from "./development-render-error";
+
+function canHotReload() {
+  return !import.meta.env.PROD && !!import.meta.hot;
+}
 
 type RendererErrorBoundaryProps = {
   children: ReactNode;
@@ -23,13 +28,16 @@ export class RendererErrorBoundary extends Component<
   componentDidCatch(error: Error, info: ErrorInfo): void {
     // Keep the Vite document alive so React Refresh can retry after the next
     // edit. Navigating to the native crash page would disconnect the HMR client.
-    if (import.meta.env.PROD || !import.meta.hot) {
+    if (!canHotReload()) {
       reportFatalRendererError(error, info.componentStack ?? undefined);
     }
   }
 
   render() {
     if (this.state.error) {
+      if (canHotReload()) {
+        return <DevelopmentRenderError error={this.state.error} />;
+      }
       // Desktop replaces this fallback with the full native crash page. Keep a
       // readable error if the IPC bridge is unavailable (for example, web hosts).
       return (

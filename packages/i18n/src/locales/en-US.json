@@ -1015,6 +1015,12 @@
     "completeQuestionnaire": "Please complete the questionnaire first.",
     "marketplaceSourceRequired": "A marketplace source URL or path is required."
   },
+  "developmentRenderError": {
+    "title": "Render Error",
+    "description": "Waiting for code changes. {{product.name}} will retry automatically.",
+    "stackTrace": "Stack Trace",
+    "copyFailed": "Copy Failed"
+  },
   "crashPage": {
     "title": "{{product.name}} has Crashed",
     "description": "The renderer process terminated unexpectedly. The log below may help diagnose the cause.",

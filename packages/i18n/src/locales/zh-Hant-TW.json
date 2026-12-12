@@ -989,6 +989,12 @@
     "completeQuestionnaire": "請先完成問卷。",
     "marketplaceSourceRequired": "需要市場來源的 URL 或路徑。"
   },
+  "developmentRenderError": {
+    "title": "算繪失敗",
+    "description": "正在等待程式碼更新，{{product.name}} 會在更新後自動重試。",
+    "stackTrace": "呼叫堆疊",
+    "copyFailed": "複製失敗"
+  },
   "crashPage": {
     "title": "{{product.name}}已當機",
     "description": "轉譯程序意外終止。以下記錄可能有助於找出原因。",

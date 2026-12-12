@@ -989,6 +989,12 @@
     "completeQuestionnaire": "最初に質問票を完了してください。",
     "marketplaceSourceRequired": "マーケットプレイスソースの URL またはパスが必要です。"
   },
+  "developmentRenderError": {
+    "title": "レンダリングエラー",
+    "description": "コードの更新を待っています。更新後に{{product.name}}が自動で再試行します。",
+    "stackTrace": "スタックトレース",
+    "copyFailed": "コピーに失敗しました"
+  },
   "crashPage": {
     "title": "{{product.name}}がクラッシュしました",
     "description": "レンダラープロセスが予期せず終了しました。以下のログが原因の特定に役立つ可能性があります。",

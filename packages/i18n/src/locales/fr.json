@@ -989,6 +989,12 @@
     "completeQuestionnaire": "Veuillez d'abord remplir le questionnaire.",
     "marketplaceSourceRequired": "Une URL ou un chemin de source de marché est requis."
   },
+  "developmentRenderError": {
+    "title": "Erreur de rendu",
+    "description": "{{product.name}} réessaiera automatiquement dès que le code aura changé.",
+    "stackTrace": "Pile d’appels",
+    "copyFailed": "Échec de la copie"
+  },
   "crashPage": {
     "title": "{{product.name}} a planté",
     "description": "Le processus de rendu s'est terminé de manière inattendue. Le journal ci-dessous peut aider à en diagnostiquer la cause.",

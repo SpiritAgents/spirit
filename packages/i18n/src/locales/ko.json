@@ -989,6 +989,12 @@
     "completeQuestionnaire": "먼저 설문지를 완료해주세요.",
     "marketplaceSourceRequired": "마켓플레이스 소스 URL 또는 경로가 필요합니다."
   },
+  "developmentRenderError": {
+    "title": "렌더링 오류",
+    "description": "코드 변경을 기다리는 중입니다. 코드가 변경되면 {{product.name}}에서 자동으로 다시 시도합니다.",
+    "stackTrace": "스택 추적",
+    "copyFailed": "복사 실패"
+  },
   "crashPage": {
     "title": "{{product.name}}가 충돌했습니다",
     "description": "렌더러 프로세스가 예기치 않게 종료되었습니다. 아래 로그가 원인 파악에 도움이 될 수 있습니다.",

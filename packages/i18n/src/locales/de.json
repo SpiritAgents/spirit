@@ -989,6 +989,12 @@
     "completeQuestionnaire": "Bitte füllen Sie den Fragebogen zuerst aus.",
     "marketplaceSourceRequired": "Eine Marketplace-Quell-URL oder ein Pfad ist erforderlich."
   },
+  "developmentRenderError": {
+    "title": "Darstellungsfehler",
+    "description": "{{product.name}} wartet auf Codeänderungen und versucht es dann automatisch erneut.",
+    "stackTrace": "Stacktrace",
+    "copyFailed": "Kopieren fehlgeschlagen"
+  },
   "crashPage": {
     "title": "{{product.name}} ist abgestürzt",
     "description": "Der Renderer-Prozess wurde unerwartet beendet. Das folgende Protokoll kann bei der Diagnose der Ursache helfen.",

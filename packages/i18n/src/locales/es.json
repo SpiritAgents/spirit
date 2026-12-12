@@ -989,6 +989,12 @@
     "completeQuestionnaire": "Complete primero el cuestionario.",
     "marketplaceSourceRequired": "Se requiere una URL o ruta de origen del mercado."
   },
+  "developmentRenderError": {
+    "title": "Error de renderizado",
+    "description": "{{product.name}} volverá a intentarlo automáticamente cuando cambie el código.",
+    "stackTrace": "Traza de la pila",
+    "copyFailed": "Error al copiar"
+  },
   "crashPage": {
     "title": "{{product.name}} se ha bloqueado",
     "description": "El proceso de renderizado finalizó inesperadamente. El registro siguiente puede ayudar a diagnosticar la causa.",

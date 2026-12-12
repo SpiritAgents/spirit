@@ -992,6 +992,12 @@
     "completeQuestionnaire": "请先完成问卷。",
     "marketplaceSourceRequired": "需要市场来源的 URL 或路径。"
   },
+  "developmentRenderError": {
+    "title": "渲染出错",
+    "description": "正在等待代码更新，{{product.name}} 会在更新后自动重试。",
+    "stackTrace": "调用堆栈",
+    "copyFailed": "复制失败"
+  },
   "crashPage": {
     "title": "{{product.name}}已崩溃",
     "description": "渲染进程意外终止。以下日志可能有助于定位原因。",

@@ -999,6 +999,12 @@
     "completeQuestionnaire": "Сначала заполните анкету.",
     "marketplaceSourceRequired": "Требуется URL или путь источника маркетплейса."
   },
+  "developmentRenderError": {
+    "title": "Ошибка отрисовки",
+    "description": "{{product.name}} автоматически повторит попытку, когда код изменится.",
+    "stackTrace": "Стек вызовов",
+    "copyFailed": "Не удалось скопировать"
+  },
   "crashPage": {
     "title": "{{product.name}} аварийно завершился",
     "description": "Процесс отрисовки неожиданно завершился. Журнал ниже может помочь определить причину.",
