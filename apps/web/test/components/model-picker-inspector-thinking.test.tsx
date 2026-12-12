@@ -49,7 +49,6 @@ function thinkingModel(
     "thinking" in overrides ? thinking : { switchable: true as const, defaultState: "on" as const };
   return {
     name,
-    apiBase: "https://provider.example/v1",
     providerId,
     ref: rest.ref ?? { providerId, name },
     profile: {

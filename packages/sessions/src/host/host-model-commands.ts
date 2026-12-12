@@ -29,7 +29,6 @@ import {
   loadHostMetadata,
   normalizeAgentsConfig,
   normalizeDreamConfig,
-  saveApiKeyForProvider,
   saveConfig,
   spiritDataDir,
   type DesktopConfigFile,
@@ -117,18 +116,13 @@ export async function updateConfigCommand(
         }
       : undefined;
 
-    if (ctx.isRuntimeBusy() && Boolean(request.apiKey?.trim())) {
-      throw new Error(i18n.t("error.runtimeBusy"));
-    }
-
     const activeRef = request.activeModel;
     const requestedEffort = request.effort ?? request.reasoningEffort;
     const reasoningMode = request.reasoningMode;
     const thinkingEnabled = request.thinkingEnabled;
     const serviceTier = request.serviceTier;
-    let activeEntry: ModelEntryLocation | null = null;
     if (!isEmptyModelRef(activeRef)) {
-      activeEntry = findModelEntryInConfig(state.config, activeRef);
+      const activeEntry = findModelEntryInConfig(state.config, activeRef);
       if (!activeEntry) {
         throw new Error(i18n.t("error.modelNotFound", { name: activeRef.name }));
       }
@@ -238,7 +232,6 @@ export async function updateConfigCommand(
       };
     } else {
       state.config.activeModel = emptyModelRef();
-      activeEntry = null;
     }
 
     state.config.uiLocale = request.uiLocale?.trim() || undefined;
@@ -387,9 +380,6 @@ export async function updateConfigCommand(
       });
     }
     await saveConfig(state.config);
-    if (request.apiKey?.trim() && activeEntry) {
-      await saveApiKeyForProvider(activeEntry.provider.id, request.apiKey);
-    }
 
     const agentModeNow = state.config.agentMode ?? "agent";
     const lspEnabledChanged = state.config.agents.lsp.enabled !== prevLspEnabled;
@@ -436,7 +426,6 @@ export async function updateConfigCommand(
       !transportOrPlanChanged &&
       !lspEnabledChanged &&
       agentModeNow === prevAgentMode &&
-      !request.apiKey?.trim() &&
       activeModelProfile !== null &&
       prevActiveModelInference !== undefined &&
       modelRefsEqual(state.config.activeModel, prevActiveModel) &&
@@ -444,7 +433,7 @@ export async function updateConfigCommand(
         activeModelProfile.reasoningMode !== prevActiveModelInference.reasoningMode ||
         activeModelProfile.thinkingEnabled !== prevActiveModelInference.thinkingEnabled ||
         activeModelProfile.serviceTier !== prevActiveModelInference.serviceTier);
-    const deferRuntimeRefresh = wasBusy && transportOrPlanChanged && !request.apiKey?.trim();
+    const deferRuntimeRefresh = wasBusy && transportOrPlanChanged;
 
     if (deferRuntimeRefresh) {
       ctx.activeBundle().deferredRuntimeRefreshWhileBusy = true;

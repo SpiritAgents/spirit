@@ -11,13 +11,11 @@ const dualMediaRef = { providerId: exampleProviderId, name: "dual-media" };
 
 const chatModel = {
   name: "demo-chat-model",
-  apiBase: "https://models.example.invalid/v1",
   capabilities: ["languageModel"] as const,
 };
 
 const dualMediaModel = {
   name: "dual-media",
-  apiBase: "https://example.invalid/v1",
   capabilities: ["imageGeneration", "videoGeneration"] as const,
 };
 

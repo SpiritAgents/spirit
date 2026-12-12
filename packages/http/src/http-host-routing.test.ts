@@ -215,13 +215,14 @@ describe("createDesktopHttpHost route dispatch and payload validation", () => {
     expect(healthRes.status).toBe(200);
     expect(await healthRes.json()).toEqual({ ok: true });
 
-    // POST /api/config strips deprecated planMode
+    // POST /api/config strips legacy planMode, apiBase, and apiKey
     const configRes = await fetch(`${baseUrl}/api/config`, {
       method: "POST",
       headers: authHeaders,
       body: JSON.stringify({
         activeModel: { providerId: "provider-a", name: "model-1" },
-        apiBase: "",
+        apiBase: "http://127.0.0.1:9999/v1",
+        apiKey: "sk-legacy-should-be-dropped",
         agentMode: "agent",
         planMode: true,
       }),
@@ -300,7 +301,6 @@ describe("createDesktopHttpHost route dispatch and payload validation", () => {
         payload: {
           request: {
             activeModel: { providerId: "provider-a", name: "model-1" },
-            apiBase: "",
             agentMode: "agent",
           },
         },

@@ -92,7 +92,6 @@ export interface UpdateConfigRequest {
   imageGenerationModel?: ModelRef;
   videoGenerationModel?: ModelRef;
   secondaryLanguageModel?: ModelRef;
-  apiBase: string;
   reasoningEffort?: DesktopModelReasoningEffort;
   effort?: EffortToken;
   reasoningMode?: DesktopModelReasoningMode;
@@ -107,7 +106,6 @@ export interface UpdateConfigRequest {
    */
   serviceTier?: string | null;
   uiLocale?: string;
-  apiKey?: string;
   /** Desktop window-level translucent material (Off / Sidebar / All); absent means no change to the saved value. */
   translucency?: TranslucencyPreference;
   /** When off, do not send desktop system notifications (including Windows taskbar attention). Defaults to true. */
@@ -292,7 +290,6 @@ export interface PreviewModelCatalogEntry {
 /** Attached to the snapshot: the most recent model-listing result for a provider entry in the local `model-catalog-cache` (for main-UI grouping and sorting). */
 export interface DesktopModelCatalogHint {
   providerId: string;
-  apiBase: string;
   modelIds: string[];
   modelCatalog?: PreviewModelCatalogEntry[];
   fetchedAtUnixMs: number;
@@ -1725,7 +1722,6 @@ export interface ModelProfileSnapshot {
   providerId: string;
   ref: ModelRef;
   name: string;
-  apiBase: string;
   reasoningEffort?: DesktopModelReasoningEffort;
   reasoningMode?: DesktopModelReasoningMode;
   /** Per-model service tier preference; absent means the declared default behavior. */

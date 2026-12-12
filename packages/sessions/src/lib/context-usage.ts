@@ -7,7 +7,6 @@ import type {
 
 export interface ContextUsageModelProfile {
   name: string;
-  apiBase: string;
   /** Provider entry id; catalog hints are scoped by it. */
   providerId?: string;
   transportKind?: DesktopTransportKind;

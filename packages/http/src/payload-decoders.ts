@@ -1074,12 +1074,12 @@ function decodeAgentsConfigUpdate(value: unknown, fieldPath: string): DesktopAge
 
 /**
  * Decodes `POST /api/config` into `UpdateConfigRequest`.
- * Note: deprecated `planMode` is intentionally neither decoded nor forwarded.
+ * Note: legacy `planMode`, `apiBase`, and `apiKey` are intentionally neither decoded nor forwarded;
+ * provider endpoints and credentials are mutated exclusively through Provider Host RPCs.
  */
 export function decodeUpdateConfigRequest(body: unknown): UpdateConfigRequest {
   const obj = requireObject(body);
   const activeModel = decodeModelRef(obj.activeModel, "activeModel", { allowEmpty: true });
-  const apiBase = requireString(obj, "apiBase");
   const imageGenerationModel = decodeOptionalModelRef(obj, "imageGenerationModel", {
     allowEmpty: true,
   });
@@ -1095,7 +1095,6 @@ export function decodeUpdateConfigRequest(body: unknown): UpdateConfigRequest {
   const thinkingEnabled = optionalBoolean(obj, "thinkingEnabled");
   const serviceTier = optionalNullableString(obj, "serviceTier");
   const uiLocale = optionalString(obj, "uiLocale");
-  const apiKey = optionalString(obj, "apiKey");
   const translucency = optionalEnum(obj, "translucency", TRANSLUCENCY_PREFERENCES);
   const systemNotifications = optionalBoolean(obj, "systemNotifications");
   const trayIcon = optionalBoolean(obj, "trayIcon");
@@ -1110,7 +1109,6 @@ export function decodeUpdateConfigRequest(body: unknown): UpdateConfigRequest {
 
   return {
     activeModel,
-    apiBase,
     ...(imageGenerationModel !== undefined ? { imageGenerationModel } : {}),
     ...(videoGenerationModel !== undefined ? { videoGenerationModel } : {}),
     ...(secondaryLanguageModel !== undefined ? { secondaryLanguageModel } : {}),
@@ -1120,7 +1118,6 @@ export function decodeUpdateConfigRequest(body: unknown): UpdateConfigRequest {
     ...(thinkingEnabled !== undefined ? { thinkingEnabled } : {}),
     ...(serviceTier !== undefined ? { serviceTier } : {}),
     ...(uiLocale !== undefined ? { uiLocale } : {}),
-    ...(apiKey !== undefined ? { apiKey } : {}),
     ...(translucency !== undefined ? { translucency } : {}),
     ...(systemNotifications !== undefined ? { systemNotifications } : {}),
     ...(trayIcon !== undefined ? { trayIcon } : {}),

@@ -1005,7 +1005,6 @@ test("context-usage-updated queues catalog refresh without clearing cached usage
     initialContextUsage: previousUsage,
     resolveActiveModel: () => ({
       name: "demo/model-v2",
-      apiBase: "https://gateway.example/v1",
       providerId: "demo-gateway",
       transportKind: "openai-compatible",
     }),
@@ -1027,7 +1026,6 @@ test("context-usage-updated clears usage when provider cannot resolve context le
     initialContextUsage: { inputTokens: 1000, contextLength: 128000, percent: 1 },
     resolveActiveModel: () => ({
       name: "custom-model",
-      apiBase: "https://example.invalid/v1",
       providerId: "custom-local",
     }),
   });

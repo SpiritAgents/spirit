@@ -10,7 +10,6 @@ import {
   parseTranslucencyPreference,
   type TranslucencyPreference,
 } from "@spiritagent/api/lib/translucency";
-import { setKeyringPassword } from "@spiritagent/config/keyring-secret";
 import { configureLlmClientVersion } from "@spiritagent/agent-core";
 import { createConfigStore } from "@spiritagent/config";
 import {
@@ -36,7 +35,6 @@ import {
   type ExtensionManagementContext,
   type ExtensionStateStore,
 } from "@spiritagent/extensions";
-import { providerInternalSlotAccount } from "@spiritagent/config/credentials";
 import {
   loadHostInstructionMetadata,
   type HostInstructionMetadataSummary,
@@ -122,9 +120,6 @@ export function resolveDesktopHomeDirectory(): string {
 
 export type DesktopWebHostConfigFile = RemoteControlConfig;
 
-/** Matches the keyring naming in `apps/cli/src/model_registry.rs` and config. */
-const KEYRING_SERVICE = "Spirit";
-
 export type HostMetadataSummary = HostInstructionMetadataSummary;
 
 let spiritDataDirOverride: string | undefined;
@@ -203,14 +198,6 @@ export async function saveConfig(config: DesktopConfigFile): Promise<void> {
     {
       preserveSections: ["webHost", "providers"],
     },
-  );
-}
-
-export async function saveApiKeyForProvider(providerId: string, apiKey: string): Promise<void> {
-  setKeyringPassword(
-    KEYRING_SERVICE,
-    providerInternalSlotAccount(providerId, "apiKey"),
-    apiKey.trim(),
   );
 }
 

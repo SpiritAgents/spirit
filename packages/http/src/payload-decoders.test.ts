@@ -147,10 +147,11 @@ describe("decodeModelRef", () => {
 });
 
 describe("domain payload decoders", () => {
-  it("decodes UpdateConfigRequest and never forwards deprecated planMode", () => {
+  it("decodes UpdateConfigRequest and never forwards legacy planMode, apiBase, or apiKey", () => {
     const decoded = decodeUpdateConfigRequest({
       activeModel: { providerId: "provider-a", name: "model-1" },
       apiBase: "http://127.0.0.1:8080/v1",
+      apiKey: "sk-legacy-should-be-dropped",
       agentMode: "plan",
       planMode: true,
       translucency: "sidebar",
@@ -162,7 +163,6 @@ describe("domain payload decoders", () => {
 
     expect(decoded).toEqual({
       activeModel: { providerId: "provider-a", name: "model-1" },
-      apiBase: "http://127.0.0.1:8080/v1",
       agentMode: "plan",
       translucency: "sidebar",
       serviceTier: null,
@@ -171,14 +171,26 @@ describe("domain payload decoders", () => {
       agents: { lsp: { enabled: true }, webFetch: { enabled: false } },
     });
     expect("planMode" in decoded).toBe(false);
+    expect("apiBase" in decoded).toBe(false);
+    expect("apiKey" in decoded).toBe(false);
+
+    // Succeeds without legacy apiBase or apiKey
+    expect(
+      decodeUpdateConfigRequest({
+        activeModel: { providerId: "", name: "" },
+        uiLocale: "en-US",
+      }),
+    ).toEqual({
+      activeModel: { providerId: "", name: "" },
+      uiLocale: "en-US",
+    });
 
     // Rejects bad fields
-    expectBadRequest(() => decodeUpdateConfigRequest({ apiBase: "" }), /activeModel/);
+    expectBadRequest(() => decodeUpdateConfigRequest({}), /activeModel/);
     expectBadRequest(
       () =>
         decodeUpdateConfigRequest({
           activeModel: { providerId: "", name: "" },
-          apiBase: "",
           agentMode: "unsupported",
         }),
       /agentMode/,
@@ -187,7 +199,6 @@ describe("domain payload decoders", () => {
       () =>
         decodeUpdateConfigRequest({
           activeModel: { providerId: "", name: "" },
-          apiBase: "",
           webHost: { port: "7788" },
         }),
       /webHost\.port/,

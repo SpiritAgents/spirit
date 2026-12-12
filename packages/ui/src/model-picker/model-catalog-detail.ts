@@ -19,7 +19,7 @@ export function modelIdPreservesRawDisplayTitle(modelId: string): boolean {
   return modelId.includes("/");
 }
 
-/** Catalog hints are scoped to a provider entry (cache key `provider::{id}::apiBase`). */
+/** Catalog hints are scoped to a provider instance id. */
 export function modelCatalogHintKey(input: { providerId: string }): string {
   return input.providerId;
 }

@@ -44,7 +44,6 @@ export function resolveModelProfileFromParts(
     ref,
     providerId: provider.id,
     name: model.name,
-    apiBase: "",
     ...(model.effort !== undefined ? { effort: model.effort } : {}),
     ...(model.thinkingEnabled !== undefined ? { thinkingEnabled: model.thinkingEnabled } : {}),
     ...(model.serviceTier !== undefined ? { serviceTier: model.serviceTier } : {}),

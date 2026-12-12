@@ -21,7 +21,7 @@ import {
   type EphemeralSessionRecord,
 } from "./sessions.js";
 import type { DesktopTimelineTurnSnapshot, DesktopMessageTimeline } from "./message-timeline.js";
-import { basicInfoHostFromClientHost, currentApiBase, sameWorkspaceRoot } from "./service-utils.js";
+import { basicInfoHostFromClientHost, sameWorkspaceRoot } from "./service-utils.js";
 import type { HostExtensionEvent } from "@spiritagent/extensions";
 import { cancelPendingWorktreeBootstrapOnBundle } from "./worktree-bootstrap-orchestrator.js";
 import { resolveStoredSessionWorkspaceRoot } from "./resolve-session-workspace-root.js";
@@ -284,7 +284,6 @@ export function runtimeActivationSignature(
   return JSON.stringify({
     model: resolveEffectivePaneActiveModel(bundle, state),
     imageModel: state.config.imageGenerationModel ?? "",
-    apiBase: currentApiBase(state.config),
     workspaceRoot: bundle.workspaceRoot || state.workspaceRoot,
     agentMode: state.config.agentMode ?? "agent",
     approvalLevel: bundle.approvalLevel,
