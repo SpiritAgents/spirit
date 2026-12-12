@@ -610,6 +610,8 @@
     "sidebarAndTools": "사이드바 및 도구",
     "hideSidebar": "사이드바 접기",
     "showSidebar": "사이드바 보이기",
+    "goBack": "뒤로",
+    "goForward": "앞으로",
     "collapseTools": "도구 접기",
     "expandTools": "도구 펼치기",
     "sideChat": "사이드 채팅",

@@ -266,6 +266,8 @@ export default function App() {
     handleSelectSession,
     handleOpenSettings: surfaceNav.handleOpenSettings,
     handleCloseSettings: surfaceNav.handleCloseSettings,
+    handleGoBack: surfaceNav.goBack,
+    handleGoForward: surfaceNav.goForward,
     setActionPickerOpen: composer.setActionPickerOpen,
     setFilePickerOpen: composer.setFilePickerOpen,
     uiLayoutScaleApi: uiLayoutScale,

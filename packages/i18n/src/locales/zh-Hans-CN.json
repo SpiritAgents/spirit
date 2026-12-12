@@ -613,6 +613,8 @@
     "sidebarAndTools": "侧栏与工具区",
     "hideSidebar": "收起侧栏",
     "showSidebar": "展开侧栏",
+    "goBack": "后退",
+    "goForward": "前进",
     "collapseTools": "收起工具区",
     "expandTools": "展开工具区",
     "sideChat": "侧边对话",

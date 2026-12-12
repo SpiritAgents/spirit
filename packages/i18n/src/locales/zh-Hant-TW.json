@@ -610,6 +610,8 @@
     "sidebarAndTools": "側邊欄與工具",
     "hideSidebar": "收起側邊欄",
     "showSidebar": "顯示側邊欄",
+    "goBack": "上一頁",
+    "goForward": "下一頁",
     "collapseTools": "收起工具",
     "expandTools": "展開工具",
     "sideChat": "側邊對話",

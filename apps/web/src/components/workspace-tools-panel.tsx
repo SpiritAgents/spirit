@@ -876,11 +876,11 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
       ? threadSidebarOpen
         ? undefined
         : plusSlot
-          ? "calc(var(--spirit-macos-sidebar-toggle-inset-left) + 4rem)"
-          : "calc(var(--spirit-macos-sidebar-toggle-inset-left) + 2rem)"
+          ? "calc(var(--spirit-macos-traffic-lights-inset-left) + 8rem)"
+          : "calc(var(--spirit-macos-traffic-lights-inset-left) + 6rem)"
       : plusSlot
-        ? "4.5rem"
-        : "2.5rem";
+        ? "8.375rem"
+        : "6.375rem";
 
   return (
     <>

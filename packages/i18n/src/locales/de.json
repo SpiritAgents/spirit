@@ -610,6 +610,8 @@
     "sidebarAndTools": "Seitenleiste und Werkzeuge",
     "hideSidebar": "Seitenleiste einklappen",
     "showSidebar": "Seitenleiste anzeigen",
+    "goBack": "Zurück",
+    "goForward": "Vorwärts",
     "collapseTools": "Werkzeuge einklappen",
     "expandTools": "Werkzeuge ausklappen",
     "sideChat": "Seitenchat",

@@ -178,6 +178,11 @@ export function modCommaShortcutKbdKeys(): readonly string[] {
   return isMacDesktopPlatform() ? ["⌘", ","] : ["Ctrl", ","];
 }
 
+/** Cmd/Ctrl + [ or ] shortcut keys for history navigation tooltip Kbd chips. */
+export function modBracketShortcutKbdKeys(bracket: "[" | "]"): readonly string[] {
+  return isMacDesktopPlatform() ? ["⌘", bracket] : ["Ctrl", bracket];
+}
+
 /** Cmd/Ctrl + , shortcut label for opening settings. */
 export function settingsShortcutLabel(): string {
   const keys = modCommaShortcutKbdKeys();

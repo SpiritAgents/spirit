@@ -78,12 +78,19 @@ export function isEditableShortcutTarget(target: HTMLElement | null): boolean {
   );
 }
 
+const OPEN_DIALOG_SELECTOR = [
+  '[data-slot="dialog-content"][data-state="open"]',
+  '[data-slot="alert-dialog-content"][data-state="open"]',
+  '[role="dialog"][data-state="open"]',
+  '[role="alertdialog"][data-state="open"]',
+].join(", ");
+
 function hasOpenDialogInDocument(): boolean {
   if (typeof document === "undefined") {
     return false;
   }
-  // Radix Dialog uses data-open for the open state, not data-state.
-  return document.querySelector('[data-slot="dialog-content"][data-open]') !== null;
+  // Radix Dialog and AlertDialog emit data-state="open" on open content nodes.
+  return document.querySelector(OPEN_DIALOG_SELECTOR) !== null;
 }
 
 /** Mod+, opens settings when not already on the settings surface. */
@@ -244,4 +251,35 @@ export function shouldTriggerSettingsEscapeShortcut(
   context: SettingsShortcutSurfaceContext,
 ): boolean {
   return context.activeSurface === "settings" && shouldTriggerEscapeShortcut(event);
+}
+
+export type HistoryNavigationShortcutAction = "back" | "forward";
+
+/** Mod+[ navigates back; Mod+] navigates forward (physical BracketLeft/BracketRight without Shift/Alt). */
+export function resolveModBracketHistoryShortcutAction(
+  event: Pick<KeyboardEventLike, "defaultPrevented" | "shiftKey" | "altKey" | "code" | "target"> & {
+    modPressed: boolean;
+    isComposing?: boolean;
+  },
+): HistoryNavigationShortcutAction | null {
+  if (
+    event.defaultPrevented ||
+    event.isComposing ||
+    !event.modPressed ||
+    event.shiftKey ||
+    event.altKey
+  ) {
+    return null;
+  }
+  if (event.code !== "BracketLeft" && event.code !== "BracketRight") {
+    return null;
+  }
+  if (hasOpenDialogInDocument()) {
+    return null;
+  }
+  const target = event.target as HTMLElement | null;
+  if (target?.closest(".workspace-terminal-xterm, .shell-tool-xterm, .xterm, .monaco-editor")) {
+    return null;
+  }
+  return event.code === "BracketLeft" ? "back" : "forward";
 }

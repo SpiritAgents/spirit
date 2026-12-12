@@ -610,6 +610,8 @@
     "sidebarAndTools": "Barre latérale et outils",
     "hideSidebar": "Réduire la barre latérale",
     "showSidebar": "Afficher la barre latérale",
+    "goBack": "Précédent",
+    "goForward": "Suivant",
     "collapseTools": "Réduire les outils",
     "expandTools": "Développer les outils",
     "sideChat": "Discussion latérale",

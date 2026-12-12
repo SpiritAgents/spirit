@@ -610,6 +610,8 @@
     "sidebarAndTools": "サイドバーとツール",
     "hideSidebar": "サイドバーを折りたたむ",
     "showSidebar": "サイドバーを表示",
+    "goBack": "戻る",
+    "goForward": "進む",
     "collapseTools": "ツールを折りたたむ",
     "expandTools": "ツールを展開",
     "sideChat": "サイドチャット",

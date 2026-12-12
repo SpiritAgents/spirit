@@ -163,6 +163,12 @@ html.spirit-desktop-darwin {
   --spirit-macos-sidebar-toggle-inset-left: calc(
     var(--spirit-macos-traffic-lights-inset-left) + 0.125rem
   );
+  /* Paired Back/Forward controls: two size-7 buttons (1.75rem each) + gap-0.5 (0.125rem) */
+  --spirit-nav-controls-width: 3.625rem;
+  --spirit-macos-nav-controls-sidebar-right-pad: 0.5rem;
+  --spirit-macos-nav-controls-collapsed-left: calc(
+    var(--spirit-macos-sidebar-toggle-inset-left) + 2rem
+  );
 }
 
 /* Only the sidebar shifts down to avoid the top-left traffic lights; the main-area chrome shares the title bar's height and row */
@@ -171,20 +177,32 @@ html.spirit-desktop-darwin #thread-sidebar-panel {
   padding-top: var(--spirit-macos-titlebar-inset);
 }
 
-/* Transparent drag band along the sidebar column's top edge (absolutely positioned, not part of the flex layout) */
+/* Transparent drag band along the expanded sidebar column's top edge, inset horizontally to span
+   only the blank gap between the pinned sidebar toggle and the pinned back/forward buttons so
+   -webkit-app-region: drag never covers either control in Electron's hit-test region. */
 html.spirit-desktop-darwin #thread-sidebar-panel::before {
   content: "";
   position: absolute;
   z-index: 0;
   top: 0;
-  right: 0;
-  left: 0;
+  right: calc(
+    var(--spirit-nav-controls-width) + var(--spirit-macos-nav-controls-sidebar-right-pad)
+  );
+  left: calc(var(--spirit-macos-sidebar-toggle-inset-left) + 1.75rem);
   height: var(--spirit-macos-titlebar-inset);
   -webkit-app-region: drag;
 }
 
-/* macOS: the toggle button is fixed-pinned to the right of the traffic lights, but stays inside the layout-chrome tree to inherit no-drag */
-html.spirit-desktop-darwin [data-darwin-pinned-sidebar-toggle] {
+/* Collapsed sidebar lives inside an inert wrapper clipped by width: 0; drop the drag band so it
+   cannot contribute a stale drag rect while collapsed. */
+html.spirit-desktop-darwin [inert] #thread-sidebar-panel::before {
+  content: none;
+}
+
+/* macOS windowed: the toggle button is fixed-pinned to the right of the traffic lights and mounted
+   in DarwinPinnedTopChrome before the sidebar so Tab order starts here and drag bands clear it. */
+html.spirit-desktop-darwin:not(.spirit-desktop-darwin-fullscreen)
+  [data-darwin-pinned-sidebar-toggle] {
   position: fixed;
   top: 0;
   left: var(--spirit-macos-sidebar-toggle-inset-left);
@@ -194,22 +212,53 @@ html.spirit-desktop-darwin [data-darwin-pinned-sidebar-toggle] {
   height: var(--spirit-macos-titlebar-inset);
   padding-top: var(--spirit-macos-titlebar-chrome-pad-top);
   align-items: flex-start;
+  -webkit-app-region: no-drag;
+}
+
+/*
+ * macOS windowed: Back/Forward pair glides along the same top chrome band between the expanded
+ * sidebar's right edge and immediately right of the sidebar toggle button on collapse/expand.
+ */
+html.spirit-desktop-darwin:not(.spirit-desktop-darwin-fullscreen)
+  [data-darwin-pinned-nav-controls] {
+  position: fixed;
+  top: 0;
+  left: max(
+    var(--spirit-macos-nav-controls-collapsed-left),
+    calc(
+      var(--spirit-thread-sidebar-width, 200px) - var(--spirit-nav-controls-width) -
+        var(--spirit-macos-nav-controls-sidebar-right-pad)
+    )
+  );
+  z-index: 50;
+  display: flex;
+  box-sizing: border-box;
+  height: var(--spirit-macos-titlebar-inset);
+  padding-top: var(--spirit-macos-titlebar-chrome-pad-top);
+  align-items: flex-start;
+  -webkit-app-region: no-drag;
+  transition: left 300ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html.spirit-desktop-darwin:not(.spirit-desktop-darwin-fullscreen)
+  [data-darwin-pinned-nav-controls][data-thread-sidebar-open="false"] {
+  left: var(--spirit-macos-nav-controls-collapsed-left);
 }
 
 /*
  * Workspace tools full screen: the conversation column is squeezed to 0 and clips its chrome bar,
- * so the new-thread button (and on Win/Linux the sidebar toggle) is fixed-pinned above the
- * panel from the first enter-full-screen frame through the exit settle. The sidebar open/close
- * width/opacity rule lives on the inner wrapper and still composes with the fixed positioning.
+ * so the new-thread button (and on Win/Linux the sidebar toggle + history nav buttons) is
+ * fixed-pinned above the panel from the first enter-full-screen frame through the exit settle.
+ * The sidebar open/close width/opacity rule lives on the inner wrapper and still composes with
+ * the fixed positioning.
  * macOS windowed: pin the new-thread button in the same slot it occupies in-flow
- * (traffic-lights inset + toggle spacer w-7+mr-1). Using the toggle-inset token would sit 0.125rem
- * to the right of that slot and jump the button on the first full-screen frame.
+ * (traffic-lights inset + combined toggle & nav controls spacer w-[5.75rem]+mr-1 = 6rem).
  */
 html.spirit-desktop-darwin:not(.spirit-desktop-darwin-fullscreen)
   [data-workspace-tools-pinned-new-thread] {
   position: fixed;
   top: 0;
-  left: calc(var(--spirit-macos-traffic-lights-inset-left) + 2rem);
+  left: calc(var(--spirit-macos-traffic-lights-inset-left) + 6rem);
   z-index: 50;
   display: flex;
   box-sizing: border-box;
@@ -219,10 +268,10 @@ html.spirit-desktop-darwin:not(.spirit-desktop-darwin-fullscreen)
 }
 
 /*
- * Win/Linux (and macOS fullscreen, where the darwin toggle pin falls back to in-flow): pin both
- * buttons at the main content's top-left. top:auto keeps the in-flow vertical position inside the
- * h-8 bar; left tracks the sidebar shell width so the pair hugs the panel's left edge and follows
- * sidebar open/close on the same 300ms curve.
+ * Win/Linux (and macOS fullscreen, where the darwin toggle pin falls back to in-flow): pin the
+ * sidebar toggle, history nav pair, and new-thread button at the main content's top-left.
+ * top:auto keeps the in-flow vertical position inside the h-8 bar; left tracks the sidebar shell
+ * width so the cluster hugs the panel's left edge and follows sidebar open/close on the 300ms curve.
  */
 html:not(.spirit-desktop-darwin) [data-workspace-tools-pinned-sidebar-toggle],
 html.spirit-desktop-darwin-fullscreen [data-workspace-tools-pinned-sidebar-toggle] {
@@ -232,21 +281,32 @@ html.spirit-desktop-darwin-fullscreen [data-workspace-tools-pinned-sidebar-toggl
   transition: left 300ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-html:not(.spirit-desktop-darwin) [data-workspace-tools-pinned-new-thread],
-html.spirit-desktop-darwin-fullscreen [data-workspace-tools-pinned-new-thread] {
+html:not(.spirit-desktop-darwin) [data-workspace-tools-pinned-nav-controls],
+html.spirit-desktop-darwin-fullscreen [data-workspace-tools-pinned-nav-controls] {
   position: fixed;
   left: calc(var(--spirit-thread-sidebar-shell-width, 0px) + 2.5rem);
   z-index: 50;
   transition: left 300ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  html:not(.spirit-desktop-darwin) [data-workspace-tools-pinned-sidebar-toggle],
-  html.spirit-desktop-darwin-fullscreen [data-workspace-tools-pinned-sidebar-toggle],
-  html:not(.spirit-desktop-darwin) [data-workspace-tools-pinned-new-thread],
-  html.spirit-desktop-darwin-fullscreen [data-workspace-tools-pinned-new-thread] {
-    transition: none;
-  }
+html:not(.spirit-desktop-darwin) [data-workspace-tools-pinned-new-thread],
+html.spirit-desktop-darwin-fullscreen [data-workspace-tools-pinned-new-thread] {
+  position: fixed;
+  left: calc(var(--spirit-thread-sidebar-shell-width, 0px) + 6.375rem);
+  z-index: 50;
+  transition: left 300ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html[data-thread-sidebar-resizing="true"] [data-darwin-pinned-nav-controls],
+html[data-thread-sidebar-resizing="true"] [data-workspace-tools-pinned-sidebar-toggle],
+html[data-thread-sidebar-resizing="true"] [data-workspace-tools-pinned-nav-controls],
+html[data-thread-sidebar-resizing="true"] [data-workspace-tools-pinned-new-thread],
+html.spirit-reduce-motion [data-darwin-pinned-nav-controls],
+html.spirit-reduce-motion [data-workspace-tools-pinned-sidebar-toggle],
+html.spirit-reduce-motion [data-workspace-tools-pinned-nav-controls],
+html.spirit-reduce-motion [data-workspace-tools-pinned-new-thread],
+html.spirit-reduce-motion [data-spirit-surface="layout-chrome"] {
+  transition: none !important;
 }
 
 /* The tools tab row's left margin makes room for the pinned chrome cluster, on the width flight's curve.
@@ -546,7 +606,9 @@ html.spirit-reduce-motion {
 /* Top bar blank area is draggable; only buttons/links are no-drag (same as the Windows custom-drawn title bar) */
 html.spirit-desktop-darwin [data-spirit-surface="layout-chrome"] {
   -webkit-app-region: drag;
-  transition: padding-left 300ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition:
+    margin-left 300ms cubic-bezier(0.22, 1, 0.36, 1),
+    padding-left 300ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /*
@@ -608,10 +670,13 @@ html.spirit-desktop-darwin.spirit-desktop-darwin-conversation-split
   -webkit-app-region: no-drag;
 }
 
-/* With the sidebar collapsed, the main-area top bar starts at the window's left edge and must shift right to avoid the traffic lights (leftmost anchor pane only) */
-html.spirit-desktop-darwin
+/* With the sidebar collapsed on macOS windowed, the main-area top bar starts at the window's left
+   edge and shifts right via margin-left (not padding-left) so its -webkit-app-region: drag border
+   box never covers the fixed-pinned traffic lights, sidebar toggle, or back/forward buttons. */
+html.spirit-desktop-darwin:not(.spirit-desktop-darwin-fullscreen)
   [data-spirit-surface="layout-chrome"][data-thread-sidebar-open="false"][data-macos-leading-inset="true"] {
-  padding-left: var(--spirit-macos-traffic-lights-inset-left);
+  margin-left: calc(var(--spirit-macos-traffic-lights-inset-left) + 6rem);
+  padding-left: 0;
 }
 
 /* Fullscreen hides the traffic lights, but collapsed chrome still needs content padding. */

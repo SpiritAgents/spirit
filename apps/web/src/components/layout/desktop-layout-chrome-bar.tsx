@@ -9,7 +9,6 @@ import { MessageCircle, SquareSplitHorizontal, SquareSplitVertical, Trash2 } fro
 import { AlertDialog } from "@spiritagent/ui/alert-dialog";
 import { Button } from "@spiritagent/ui/button";
 import { DesktopLayoutChromeBar as SharedDesktopLayoutChromeBar } from "@spiritagent/ui/chrome/desktop-layout-chrome-bar";
-import { cn } from "@spiritagent/ui/cn";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -20,6 +19,7 @@ import {
 } from "@spiritagent/ui/dropdown-menu";
 import { runAfterRadixOverlayClose } from "@spiritagent/ui/overlay-motion";
 
+import { AppHistoryNavigationButtons } from "@/components/layout/app-history-navigation-buttons";
 import {
   NewThreadShortcutKbd,
   WorkspaceToolsShortcutKbd,
@@ -29,10 +29,7 @@ import { SessionChromeBreadcrumb } from "@/components/session-chrome-breadcrumb"
 import type { SessionGitTooltipItem } from "@/components/session-list-git-tooltip";
 import { useThreadSidebarChrome } from "@/contexts/thread-sidebar-chrome-context";
 import { useWorkspaceToolsChrome } from "@/contexts/workspace-tools-chrome-context";
-import {
-  DESKTOP_CHROME_TOGGLE_ICON_BTN,
-  DESKTOP_SHELL_LAYOUT_TRANSITION,
-} from "@/lib/desktop-chrome";
+import { DESKTOP_CHROME_TOGGLE_ICON_BTN } from "@/lib/desktop-chrome";
 import {
   isDarwinElectronShell,
   modBackslashShortcutLabel,
@@ -243,31 +240,31 @@ export function DesktopLayoutChromeBar({
       {!showThreadSidebarToggle && pinSidebarToggleOnDarwin ? (
         <div className="h-7 w-0 shrink-0" aria-hidden />
       ) : null}
-      {showThreadSidebarToggle ? (
-        pinSidebarToggleOnDarwin ? (
-          <div data-darwin-pinned-sidebar-toggle>
-            <ThreadSidebarToggleButton />
-          </div>
-        ) : (
-          // Win/Linux (and macOS window fullscreen): while the tools panel is full screen this
-          // wrapper fixed-pins the toggle above the panel (see styles.css); in-flow otherwise.
+      {showThreadSidebarToggle && !pinSidebarToggleOnDarwin ? (
+        // Win/Linux/Web (and macOS window fullscreen): while the tools panel is full screen these
+        // wrappers fixed-pin the toggle and history nav pair above the panel (see styles.css);
+        // in-flow otherwise. On macOS windowed, DarwinPinnedTopChrome owns both controls at
+        // AppMainFrame level and layout-chrome clears them via margin-left when collapsed.
+        <>
           <div
             data-workspace-tools-pinned-sidebar-toggle={workspaceToolsChromePinned ? "" : undefined}
             className="mr-1"
           >
             <ThreadSidebarToggleButton />
           </div>
-        )
-      ) : null}
-      {showThreadSidebarToggle && pinSidebarToggleOnDarwin ? (
-        <div
-          className={cn(
-            "h-7 shrink-0 overflow-hidden",
-            DESKTOP_SHELL_LAYOUT_TRANSITION,
-            threadSidebarOpen ? "mr-0 w-0" : "mr-1 w-7",
-          )}
-          aria-hidden
-        />
+          {workspaceToolsChromePinned ? (
+            <div className="mr-1 h-7 w-7 shrink-0" aria-hidden />
+          ) : null}
+          <div
+            data-workspace-tools-pinned-nav-controls={workspaceToolsChromePinned ? "" : undefined}
+            className="mr-1"
+          >
+            <AppHistoryNavigationButtons />
+          </div>
+          {workspaceToolsChromePinned ? (
+            <div className="mr-1 h-7 w-[3.625rem] shrink-0" aria-hidden />
+          ) : null}
+        </>
       ) : null}
     </>
   );
