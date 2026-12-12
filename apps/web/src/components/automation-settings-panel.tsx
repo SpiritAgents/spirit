@@ -41,6 +41,7 @@ type AutomationSettingsPanelProps = {
   definition: DesktopAutomationDefinition | undefined;
   snapshot: DesktopSnapshot | null;
   pickerModels?: readonly ModelPickerModelProfile[];
+  pickerModelsLoaded?: boolean;
   pickerProviders?: readonly ProviderEntryMeta[];
   pickerProviderCatalog?: readonly ProviderPickerCatalogRow[];
   disabled?: boolean;
@@ -66,6 +67,7 @@ export function AutomationSettingsPanel({
   definition,
   snapshot,
   pickerModels = EMPTY_PICKER_MODELS,
+  pickerModelsLoaded = true,
   pickerProviders = EMPTY_PICKER_PROVIDERS,
   pickerProviderCatalog,
   disabled,
@@ -236,6 +238,7 @@ export function AutomationSettingsPanel({
                 />
                 <ModelPickerMenu
                   models={pickerModels}
+                  modelsLoaded={pickerModelsLoaded}
                   providers={pickerProviders}
                   providerCatalog={pickerProviderCatalog}
                   activeModelRef={modelRef}

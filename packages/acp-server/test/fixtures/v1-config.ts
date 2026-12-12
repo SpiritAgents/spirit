@@ -14,7 +14,7 @@ export function v1ConfigFixture(input: {
 }
 
 export function customFixtureProvider(
-  models: ProviderEntry["models"],
+  manualModels: ProviderEntry["manualModels"],
   options?: { id?: string; apiKey?: string },
 ): ProviderEntry {
   return {
@@ -23,6 +23,6 @@ export function customFixtureProvider(
     provider: "custom",
     config: { protocol: "responses", baseUrl: "https://fixture.invalid/v1" },
     credentials: { apiKey: { value: options?.apiKey ?? "stored-key" } },
-    models,
+    ...(manualModels !== undefined && manualModels.length > 0 ? { manualModels } : {}),
   };
 }

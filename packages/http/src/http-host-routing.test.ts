@@ -229,8 +229,8 @@ describe("createDesktopHttpHost route dispatch and payload validation", () => {
     });
     expect(configRes.status).toBe(200);
 
-    // POST /api/providers/models/update forwards field-level patch with set and null clear
-    const modelUpdateRes = await fetch(`${baseUrl}/api/providers/models/update`, {
+    // POST /api/providers/models/preferences forwards field-level patch with set and null clear
+    const modelUpdateRes = await fetch(`${baseUrl}/api/providers/models/preferences`, {
       method: "POST",
       headers: authHeaders,
       body: JSON.stringify({
@@ -306,7 +306,7 @@ describe("createDesktopHttpHost route dispatch and payload validation", () => {
         },
       },
       {
-        command: "providerModelsUpdate",
+        command: "providerModelsUpdatePreferences",
         payload: {
           request: {
             instanceId: "provider-a",

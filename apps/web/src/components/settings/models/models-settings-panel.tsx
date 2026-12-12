@@ -1,12 +1,14 @@
 import { LoaderCircle } from "@spiritagent/icons/loader-circle";
 import { Search } from "@spiritagent/icons/search";
-import { AlertTriangle, Layers } from "lucide-react";
+import { AlertTriangle, Layers, RefreshCw } from "lucide-react";
 import { useCallback, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
   ModelCatalogDetailPanel,
   buildModelCatalogDisplayTitleMap,
+  emptyModelRef,
+  isEmptyModelRef,
   isModelProfileUnknown,
   modelCatalogHasDetailBody,
   modelDisplayTitleFromMap,
@@ -72,6 +74,7 @@ import { runAfterRadixOverlayClose } from "@spiritagent/ui/overlay-motion";
 import { buildNeutralPickerModels, contributionSelectionKey } from "@/lib/provider-model-profiles";
 import { cn } from "@spiritagent/ui/cn";
 import type {
+  ProviderCatalogStatusDto,
   ProviderContributionSummaryDto,
   ProviderInspectedInstanceDto,
   ProviderUnavailableReasonDto,
@@ -105,6 +108,7 @@ type ProviderCardItem = {
   unavailableReason?: ProviderUnavailableReasonDto;
   unavailableDetail?: string;
   contribution?: ProviderContributionSummaryDto;
+  catalog?: ProviderCatalogStatusDto;
   models: SettingsModelProfile[];
 };
 
@@ -116,7 +120,6 @@ function modelHasSettingsHoverDetail(
     (secondaryLanguageModel !== undefined &&
       modelRefsEqual(settingsModelRef(model), secondaryLanguageModel)) ||
     model.profile !== undefined ||
-    model.delisted === true ||
     isModelProfileUnknown(model) ||
     (model.capabilities !== undefined && model.capabilities.length > 0) ||
     modelCatalogHasDetailBody({ model })
@@ -132,13 +135,15 @@ export function ModelsSettingsPanel({
   snapshot,
   providerCatalog,
   providerInstances,
+  providerInstancesLoaded = true,
   modelsBusy,
   modelsPreviewBusy,
   onSavePatch,
   onProviderConnect,
   onProviderDisconnect,
   onProviderModelsRefresh,
-  onProviderModelsAdd,
+  onProviderManualModelsAdd,
+  onProviderManualModelsRemove,
   onProviderAuthBegin,
   onProviderAuthPoll,
   onProviderAuthCancel,
@@ -149,13 +154,15 @@ export function ModelsSettingsPanel({
   | "snapshot"
   | "providerCatalog"
   | "providerInstances"
+  | "providerInstancesLoaded"
   | "modelsBusy"
   | "modelsPreviewBusy"
   | "onSavePatch"
   | "onProviderConnect"
   | "onProviderDisconnect"
   | "onProviderModelsRefresh"
-  | "onProviderModelsAdd"
+  | "onProviderManualModelsAdd"
+  | "onProviderManualModelsRemove"
   | "onProviderAuthBegin"
   | "onProviderAuthPoll"
   | "onProviderAuthCancel"
@@ -207,6 +214,11 @@ export function ModelsSettingsPanel({
     [providerCatalog],
   );
 
+  const readyModels = useMemo<SettingsModelProfile[]>(
+    () => buildNeutralPickerModels(providerInstances),
+    [providerInstances],
+  );
+
   const allModels = useMemo<SettingsModelProfile[]>(
     () =>
       buildNeutralPickerModels(providerInstances, {
@@ -234,6 +246,7 @@ export function ModelsSettingsPanel({
           ...(instance.unavailableReason ? { unavailableReason: instance.unavailableReason } : {}),
           ...(instance.unavailableDetail ? { unavailableDetail: instance.unavailableDetail } : {}),
           ...(contribution ? { contribution } : {}),
+          ...(instance.catalog ? { catalog: instance.catalog } : {}),
           models: instanceModels,
         };
       }),
@@ -247,6 +260,72 @@ export function ModelsSettingsPanel({
     settings.videoGenerationModel ?? snapshot?.config.videoGenerationModel;
   const secondaryLanguageModel =
     settings.secondaryLanguageModel ?? snapshot?.config.secondaryLanguageModel;
+
+  const readyModelKeySet = useMemo(
+    () => new Set(readyModels.map((model) => modelRefKey(settingsModelRef(model)))),
+    [readyModels],
+  );
+  const loadingProviderIds = useMemo(
+    () =>
+      new Set(
+        providerInstances
+          .filter(
+            (instance) => instance.status === "ready" && instance.catalog?.state === "loading",
+          )
+          .map((instance) => instance.id),
+      ),
+    [providerInstances],
+  );
+  const unavailableDefaultRoles = useMemo(() => {
+    if (!providerInstancesLoaded) {
+      return [];
+    }
+    const roles: Array<{ roleKey: ModelDefaultRole; roleLabel: string; ref: ModelRef }> = [
+      { roleKey: "activeModel", roleLabel: t("settings.activeModelLabel"), ref: activeModel },
+      ...(secondaryLanguageModel
+        ? [
+            {
+              roleKey: "secondaryLanguageModel" as const,
+              roleLabel: t("settings.secondaryLanguageModelLabel"),
+              ref: secondaryLanguageModel,
+            },
+          ]
+        : []),
+      ...(imageGenerationModel
+        ? [
+            {
+              roleKey: "imageGenerationModel" as const,
+              roleLabel: t("settings.imageGenModelLabel"),
+              ref: imageGenerationModel,
+            },
+          ]
+        : []),
+      ...(videoGenerationModel
+        ? [
+            {
+              roleKey: "videoGenerationModel" as const,
+              roleLabel: t("settings.videoGenModelLabel"),
+              ref: videoGenerationModel,
+            },
+          ]
+        : []),
+    ];
+    return roles.filter(
+      ({ ref }) =>
+        !isEmptyModelRef(ref) &&
+        !loadingProviderIds.has(ref.providerId) &&
+        !readyModelKeySet.has(modelRefKey(ref)),
+    );
+  }, [
+    activeModel,
+    imageGenerationModel,
+    loadingProviderIds,
+    providerInstancesLoaded,
+    readyModelKeySet,
+    secondaryLanguageModel,
+    t,
+    videoGenerationModel,
+  ]);
 
   const modelDefaultsDialogModel =
     modelDefaultsDialogTarget === null
@@ -586,6 +665,47 @@ export function ModelsSettingsPanel({
         </Button>
       </div>
 
+      {unavailableDefaultRoles.length > 0 ? (
+        <div
+          role="status"
+          className="space-y-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs leading-5 text-amber-800 dark:text-amber-200"
+        >
+          {unavailableDefaultRoles.map(({ roleKey, roleLabel, ref }) => (
+            <div key={roleKey} className="flex items-start justify-between gap-2">
+              <div className="flex items-start gap-2">
+                <AlertTriangle
+                  className="mt-0.5 size-3.5 shrink-0 text-amber-600 dark:text-amber-400"
+                  aria-hidden
+                  strokeWidth={1.75}
+                />
+                <span>
+                  {t("settings.defaultRoleUnavailableNotice", {
+                    role: roleLabel,
+                    model: ref.name,
+                  })}
+                </span>
+              </div>
+              {roleKey !== "activeModel" ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-6 shrink-0 px-2 text-xs text-amber-800 hover:bg-amber-500/15 hover:text-amber-900 dark:text-amber-200 dark:hover:text-amber-100"
+                  disabled={modelsBusy || modelsPreviewBusy}
+                  onClick={() => {
+                    void Promise.resolve(onSavePatch({ [roleKey]: emptyModelRef() })).catch(
+                      () => undefined,
+                    );
+                  }}
+                >
+                  {t("settings.clearRoleModel")}
+                </Button>
+              ) : null}
+            </div>
+          ))}
+        </div>
+      ) : null}
+
       <div className="space-y-3">
         {providerCards.length === 0 ? (
           <EmptyCard
@@ -622,10 +742,34 @@ export function ModelsSettingsPanel({
                     ) : null}
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
+                    {card.status === "ready" && card.contribution?.models.catalog ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        className="shrink-0 text-muted-foreground hover:text-foreground"
+                        title={t("settings.refreshModels")}
+                        aria-label={t("settings.refreshModels")}
+                        disabled={
+                          modelsBusy || modelsPreviewBusy || card.catalog?.refreshing === true
+                        }
+                        onClick={() => {
+                          void onProviderModelsRefresh({
+                            instanceId: card.id,
+                            force: true,
+                          }).catch(() => undefined);
+                        }}
+                      >
+                        <RefreshCw
+                          className={cn("size-3.5", card.catalog?.refreshing && "animate-spin")}
+                          aria-hidden
+                          strokeWidth={1.75}
+                        />
+                      </Button>
+                    ) : null}
                     {card.status === "ready" &&
                     card.contribution?.models.manual &&
-                    (!card.contribution.models.catalog ||
-                      !card.models.some((model) => model.profileSource === "catalog")) ? (
+                    !(card.models.length === 0 && !card.contribution.models.catalog) ? (
                       <Button
                         type="button"
                         variant="secondary"
@@ -670,6 +814,42 @@ export function ModelsSettingsPanel({
                         {card.unavailableDetail}
                       </p>
                     ) : null}
+                  </div>
+                ) : card.models.length === 0 && card.catalog?.state === "loading" ? (
+                  <div className="flex items-center gap-2 px-4 py-4 text-xs text-muted-foreground sm:px-5">
+                    <LoaderCircle
+                      className="size-3.5 shrink-0 animate-spin"
+                      aria-hidden
+                      strokeWidth={1.75}
+                    />
+                    <span>{t("settings.providerLoadingModels")}</span>
+                  </div>
+                ) : card.models.length === 0 &&
+                  !card.contribution?.models.catalog &&
+                  card.contribution?.models.manual ? (
+                  <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-5">
+                    <p className="text-xs leading-5 text-muted-foreground">
+                      {t("settings.providerManualEmpty")}
+                    </p>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      disabled={modelsBusy || modelsPreviewBusy}
+                      onClick={() => {
+                        if (!card.contribution) {
+                          return;
+                        }
+                        startConnect(card.contribution, {
+                          instanceId: card.id,
+                          config: providerConfigById.get(card.id),
+                          label: card.displayLabel,
+                          initialPhase: "models",
+                        });
+                      }}
+                    >
+                      {t("settings.providerAddManualModel")}
+                    </Button>
                   </div>
                 ) : card.models.length === 0 ? (
                   <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-5">
@@ -726,6 +906,17 @@ export function ModelsSettingsPanel({
                             model,
                             secondaryLanguageModel,
                           );
+                          const removeManualModelProps = model.isManual
+                            ? {
+                                removeManualModelLabel: t("settings.removeManualModel"),
+                                onRemoveManualModel: () => {
+                                  void onProviderManualModelsRemove({
+                                    instanceId: card.id,
+                                    modelName: model.name,
+                                  }).catch(() => undefined);
+                                },
+                              }
+                            : {};
                           if (!hasHoverDetail) {
                             return (
                               <ModelSettingsRowButton
@@ -735,6 +926,7 @@ export function ModelsSettingsPanel({
                                 defaultActionLabel={defaultActionLabel}
                                 disabled={rowDisabled}
                                 onDefaultAction={() => handleModelDefaultAction(model)}
+                                {...removeManualModelProps}
                               />
                             );
                           }
@@ -746,6 +938,7 @@ export function ModelsSettingsPanel({
                               defaultActionLabel={defaultActionLabel}
                               disabled={rowDisabled}
                               onDefaultAction={() => handleModelDefaultAction(model)}
+                              {...removeManualModelProps}
                             />
                           );
                         })}
@@ -801,6 +994,17 @@ export function ModelsSettingsPanel({
                           model,
                           displayTitleByModelName,
                         );
+                        const removeManualModelProps = model.isManual
+                          ? {
+                              removeManualModelLabel: t("settings.removeManualModel"),
+                              onRemoveManualModel: () => {
+                                void onProviderManualModelsRemove({
+                                  instanceId: card.id,
+                                  modelName: model.name,
+                                }).catch(() => undefined);
+                              },
+                            }
+                          : {};
                         return (
                           <ModelSettingsRowButton
                             key={modelRefKey(modelRef)}
@@ -809,6 +1013,7 @@ export function ModelsSettingsPanel({
                             defaultActionLabel={defaultActionLabel}
                             disabled={modelsBusy || modelsPreviewBusy}
                             onDefaultAction={() => handleModelDefaultAction(model)}
+                            {...removeManualModelProps}
                           />
                         );
                       })}
@@ -1114,7 +1319,7 @@ export function ModelsSettingsPanel({
           busy={modelsBusy}
           onProviderConnect={onProviderConnect}
           onProviderModelsRefresh={onProviderModelsRefresh}
-          onProviderModelsAdd={onProviderModelsAdd}
+          onProviderManualModelsAdd={onProviderManualModelsAdd}
           onProviderAuthBegin={onProviderAuthBegin}
           onProviderAuthPoll={onProviderAuthPoll}
           onProviderAuthCancel={onProviderAuthCancel}

@@ -19,8 +19,9 @@ import type {
   ProviderInspectedInstanceDto,
   ProviderListCatalogResponse,
   ProviderListInstancesResponse,
-  ProviderModelIntentPatch,
-  ProviderModelsAddRequest,
+  ProviderManualModelsAddRequest,
+  ProviderManualModelsRemoveRequest,
+  ProviderModelPreferencesPatch,
   ProviderModelsRefreshRequest,
 } from "@spiritagent/api/types";
 import { describeError, requireApi, type BusyAction } from "./helpers";
@@ -58,6 +59,7 @@ export function useProviderRuntime({
 }: UseProviderRuntimeOptions) {
   const [providerCatalog, setProviderCatalog] = useState<ProviderContributionSummaryDto[]>([]);
   const [providerInstances, setProviderInstances] = useState<ProviderInspectedInstanceDto[]>([]);
+  const [providerInstancesLoaded, setProviderInstancesLoaded] = useState(false);
   const providerFetchSeqRef = useRef(0);
   const providerSyncSeqRef = useRef(0);
 
@@ -67,6 +69,7 @@ export function useProviderRuntime({
     }
     if (result.instancesResult?.instances) {
       setProviderInstances(result.instancesResult.instances);
+      setProviderInstancesLoaded(true);
     }
   }, []);
 
@@ -114,9 +117,10 @@ export function useProviderRuntime({
     async <T>(
       busy: BusyAction,
       operation: (host: HostApi) => Promise<T>,
-      options: { syncSnapshot?: boolean } = {},
+      options: { syncSnapshot?: boolean; reportError?: boolean } = {},
     ): Promise<T> => {
       const host = requireApi(api);
+      const reportError = options.reportError ?? true;
       setBusyAction(busy);
       try {
         const res = await operation(host);
@@ -125,11 +129,15 @@ export function useProviderRuntime({
         } else {
           await refreshProviders();
         }
-        setRuntimeError("");
+        if (reportError) {
+          setRuntimeError("");
+        }
         return res;
       } catch (error) {
         const message = describeError(error);
-        setRuntimeError(message);
+        if (reportError) {
+          setRuntimeError(message);
+        }
         throw new Error(message, { cause: error });
       } finally {
         setBusyAction("");
@@ -160,7 +168,7 @@ export function useProviderRuntime({
       .join("|");
     return `${providers}#${models}`;
   }, [snapshot?.config.models, snapshot?.config.providers]);
-  const providerRefreshKey = `${snapshot ? "1" : "0"}:${extensionSignature}:${providerConfigSignature}`;
+  const providerRefreshKey = `${snapshot ? "1" : "0"}:${snapshot?.config.providerRevision ?? 0}:${extensionSignature}:${providerConfigSignature}`;
 
   useEffect(() => {
     if (!api || !providerRefreshKey) {
@@ -190,14 +198,22 @@ export function useProviderRuntime({
   );
 
   const providerModelsRefresh = useCallback(
-    (request: ProviderModelsRefreshRequest) =>
-      runProviderMutation("modelsPreview", (host) => host.providerModelsRefresh(request)),
+    (request: ProviderModelsRefreshRequest, options?: { reportError?: boolean }) =>
+      runProviderMutation("modelsPreview", (host) => host.providerModelsRefresh(request), options),
     [runProviderMutation],
   );
 
-  const providerModelsAdd = useCallback(
-    (request: ProviderModelsAddRequest) =>
-      runProviderMutation("models", (host) => host.providerModelsAdd(request), {
+  const providerManualModelsAdd = useCallback(
+    (request: ProviderManualModelsAddRequest) =>
+      runProviderMutation("models", (host) => host.providerManualModelsAdd(request), {
+        syncSnapshot: true,
+      }),
+    [runProviderMutation],
+  );
+
+  const providerManualModelsRemove = useCallback(
+    (request: ProviderManualModelsRemoveRequest) =>
+      runProviderMutation("models", (host) => host.providerManualModelsRemove(request), {
         syncSnapshot: true,
       }),
     [runProviderMutation],
@@ -220,7 +236,7 @@ export function useProviderRuntime({
   );
 
   const updateModelKnob = useCallback(
-    async (modelRef: ModelRef, patch: ProviderModelIntentPatch): Promise<boolean> => {
+    async (modelRef: ModelRef, patch: ProviderModelPreferencesPatch): Promise<boolean> => {
       if (!api || !snapshot) {
         return false;
       }
@@ -231,7 +247,7 @@ export function useProviderRuntime({
       }
 
       try {
-        await api.providerModelsUpdate({
+        await api.providerModelsUpdatePreferences({
           instanceId,
           modelName,
           patch,
@@ -287,6 +303,7 @@ export function useProviderRuntime({
   return {
     providerCatalog,
     providerInstances,
+    providerInstancesLoaded,
     pickerModels,
     pickerProviders,
     pickerProviderCatalog,
@@ -295,7 +312,8 @@ export function useProviderRuntime({
     providerConnect,
     providerDisconnect,
     providerModelsRefresh,
-    providerModelsAdd,
+    providerManualModelsAdd,
+    providerManualModelsRemove,
     providerAuthBegin,
     providerAuthPoll,
     providerAuthCancel,

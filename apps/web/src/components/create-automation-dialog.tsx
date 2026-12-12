@@ -47,6 +47,7 @@ type CreateAutomationDialogProps = {
   onOpenChange(open: boolean): void;
   snapshot: DesktopSnapshot | null;
   pickerModels?: readonly ModelPickerModelProfile[];
+  pickerModelsLoaded?: boolean;
   pickerProviders?: readonly ProviderEntryMeta[];
   pickerProviderCatalog?: readonly ProviderPickerCatalogRow[];
   disabled?: boolean;
@@ -64,6 +65,7 @@ export function CreateAutomationDialog({
   onOpenChange,
   snapshot,
   pickerModels = EMPTY_PICKER_MODELS,
+  pickerModelsLoaded = true,
   pickerProviders = EMPTY_PICKER_PROVIDERS,
   pickerProviderCatalog,
   disabled,
@@ -179,6 +181,7 @@ export function CreateAutomationDialog({
                 />
                 <ModelPickerMenu
                   models={pickerModels}
+                  modelsLoaded={pickerModelsLoaded}
                   providers={pickerProviders}
                   providerCatalog={pickerProviderCatalog}
                   activeModelRef={modelRef}

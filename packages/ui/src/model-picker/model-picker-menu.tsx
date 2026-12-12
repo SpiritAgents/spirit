@@ -112,14 +112,12 @@ const ModelPickerRow = memo(function ModelPickerRow({
   displayTitle,
   isActive,
   outOfRange,
-  delistedLabel,
   onSelectModel,
 }: {
   model: ModelPickerItem;
   displayTitle: string;
   isActive: boolean;
   outOfRange: boolean;
-  delistedLabel: string;
   onSelectModel: (ref: ModelRef) => void;
 }) {
   const modelRef = modelPickerItemRef(model);
@@ -144,10 +142,6 @@ const ModelPickerRow = memo(function ModelPickerRow({
             aria-hidden
             strokeWidth={1.75}
           />
-        ) : model.delisted ? (
-          <span className="shrink-0 text-[10px] text-amber-600 dark:text-amber-400">
-            {delistedLabel}
-          </span>
         ) : null}
       </DropdownMenuItem>
     </TooltipItem>
@@ -163,6 +157,8 @@ export type ModelPickerShortcutTarget = {
 
 export type ModelPickerMenuProps = {
   models: readonly ModelPickerModelProfile[];
+  /** Whether the initial model list has finished loading; defaults to `true`. */
+  modelsLoaded?: boolean;
   catalogHints?: readonly ModelCatalogHint[];
   providers?: readonly ProviderEntryMeta[];
   /** Catalog rows from the host: group order + display names in the menu. */
@@ -214,6 +210,7 @@ function applyActiveEffortOverride(
 
 export function ModelPickerMenu({
   models,
+  modelsLoaded = true,
   catalogHints,
   providers,
   providerCatalog,
@@ -335,7 +332,25 @@ export function ModelPickerMenu({
     }
   }, [shortcutTarget]);
 
+  const activeModelUnavailable =
+    modelsLoaded &&
+    Boolean(activeModelRef.providerId.trim() && activeModelRef.name.trim()) &&
+    !activeModelProfile;
+
   if (models.length === 0) {
+    if (activeModelUnavailable) {
+      return (
+        <span
+          data-composer-chrome-static=""
+          data-model-unavailable="true"
+          title={labels.modelUnavailableHint}
+          className="inline-flex min-w-0 max-w-full cursor-default items-center gap-1 px-1 text-xs text-amber-600 dark:text-amber-400"
+        >
+          <AlertTriangle className="size-3 shrink-0" aria-hidden strokeWidth={1.75} />
+          <span className="min-w-0 truncate">{activeModelRef.name}</span>
+        </span>
+      );
+    }
     return (
       <span
         data-composer-chrome-static=""
@@ -384,18 +399,30 @@ export function ModelPickerMenu({
                 <button
                   type="button"
                   aria-label={labels.selectModel}
+                  title={activeModelUnavailable ? labels.modelUnavailableHint : undefined}
+                  data-model-unavailable={activeModelUnavailable ? "true" : undefined}
                   disabled={disabled}
                   onFocus={handleTriggerFocus}
                   className={cn(
                     DESKTOP_GHOST_MENU_TRIGGER,
                     DESKTOP_MENU_TRIGGER_TEXT_CLASS,
-                    activeOutOfRange ? "text-destructive" : "text-muted-foreground",
+                    activeOutOfRange
+                      ? "text-destructive"
+                      : activeModelUnavailable
+                        ? "text-amber-600 dark:text-amber-400"
+                        : "text-muted-foreground",
                     triggerClassName,
                   )}
                 >
                   {activeOutOfRange ? (
                     <AlertTriangle
                       className="size-3 shrink-0 text-destructive"
+                      aria-hidden
+                      strokeWidth={1.75}
+                    />
+                  ) : activeModelUnavailable ? (
+                    <AlertTriangle
+                      className="size-3 shrink-0 text-amber-600 dark:text-amber-400"
                       aria-hidden
                       strokeWidth={1.75}
                     />
@@ -411,8 +438,12 @@ export function ModelPickerMenu({
                       lastInputTokens={lastInputTokens}
                       catalogEntry={activeCatalogEntry}
                     />
+                  ) : activeModelUnavailable ? (
+                    <span className="min-w-0 truncate">{activeModelRef.name}</span>
                   ) : (
-                    <span className="min-w-0 truncate">{modelRefKey(activeModelRef)}</span>
+                    <span className="min-w-0 truncate">
+                      {modelRefKey(activeModelRef) || labels.selectModel}
+                    </span>
                   )}
                   <ChevronDown
                     className="size-3 shrink-0 text-muted-foreground/80"
@@ -423,7 +454,13 @@ export function ModelPickerMenu({
               </FilteredOverlayMenuTrigger>
             </TooltipTrigger>
             <TooltipContent side="top" sideOffset={4}>
-              {labels.selectModel} <ModelPickerShortcutKbd />
+              {activeModelUnavailable ? (
+                labels.modelUnavailableHint
+              ) : (
+                <>
+                  {labels.selectModel} <ModelPickerShortcutKbd />
+                </>
+              )}
             </TooltipContent>
           </Tooltip>
         }
@@ -462,7 +499,6 @@ export function ModelPickerMenu({
                             modelRef,
                           )}
                           outOfRange={hasOutOfRangeKnobSelection(effectiveModel, catalogEntry)}
-                          delistedLabel={labels.delisted}
                           onSelectModel={handleSelectModel}
                         />
                       );

@@ -223,6 +223,17 @@ export class SessionsController {
         this.paneSessionSliceCache.clear();
       },
       persistCurrentSessionIfNeeded: () => this.ctx.runtime.persistCurrentSessionIfNeeded(),
+      assertModelAvailable: async (modelRef) => {
+        const listed = await this.ctx.providers.providerListInstances();
+        const providerId = modelRef.providerId.trim();
+        const modelName = modelRef.name.trim();
+        const instance = listed.instances.find(
+          (entry) => entry.id === providerId && entry.enabled && entry.status === "ready",
+        );
+        if (!instance?.models.some((model) => model.name === modelName)) {
+          throw new Error(i18n.t("error.modelNotFound", { name: modelName }));
+        }
+      },
     };
   }
 
@@ -231,7 +242,7 @@ export class SessionsController {
     const bundle = this.ctx.activeBundle();
     const activeProfile = resolveModelProfile(state.config, modelRef);
     if (!activeProfile) {
-      throw new Error(i18n.t("error.modelNotFound", { model: modelRef.name }));
+      throw new Error(i18n.t("error.modelNotFound", { name: modelRef.name }));
     }
     const resolvedRef = activeProfile.ref;
 

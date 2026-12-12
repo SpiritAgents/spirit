@@ -44,7 +44,7 @@ test("reconnecting a 0-model provider pre-fills existingConfig and manual provid
     iconMonochrome: false,
     featured: false,
     capabilities: [],
-    models: { catalog: false, manual: true },
+    models: { catalog: true, manual: true },
     credentialSlots: [],
     catalogTtlMs: 0,
     connectForm: {
@@ -87,7 +87,7 @@ test("reconnecting a 0-model provider pre-fills existingConfig and manual provid
     },
   } as unknown as DesktopSnapshot;
 
-  const onProviderModelsAdd = vi.fn().mockResolvedValue({ added: [] });
+  const onProviderManualModelsAdd = vi.fn().mockResolvedValue({ added: [] });
   render(
     <UiTestProviders>
       <TooltipProvider>
@@ -102,7 +102,8 @@ test("reconnecting a 0-model provider pre-fills existingConfig and manual provid
           onProviderConnect={vi.fn()}
           onProviderDisconnect={vi.fn()}
           onProviderModelsRefresh={vi.fn()}
-          onProviderModelsAdd={onProviderModelsAdd}
+          onProviderManualModelsAdd={onProviderManualModelsAdd}
+          onProviderManualModelsRemove={vi.fn()}
           onProviderAuthBegin={vi.fn()}
           onProviderAuthPoll={vi.fn()}
           onProviderAuthCancel={vi.fn()}
@@ -123,9 +124,9 @@ test("reconnecting a 0-model provider pre-fills existingConfig and manual provid
   fireEvent.change(screen.getByLabelText("Model Name"), { target: { value: "second-model" } });
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
-  await vi.waitFor(() => expect(onProviderModelsAdd).toHaveBeenCalledTimes(1));
+  await vi.waitFor(() => expect(onProviderManualModelsAdd).toHaveBeenCalledTimes(1));
   await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  expect(onProviderModelsAdd).toHaveBeenCalledWith({
+  expect(onProviderManualModelsAdd).toHaveBeenCalledWith({
     instanceId: "custom",
     models: [
       {
@@ -145,7 +146,7 @@ test("reconnecting a 0-model provider pre-fills existingConfig and manual provid
   expect(repickedUrlInput.value).toBe("https://existing.example/v1");
 });
 
-test("model rows stay free of inline status badges and surface delisted and unknown capabilities on hover", async () => {
+test("model rows stay free of inline status badges and surface capabilities or unknown capabilities on hover", async () => {
   const manualContribution: ProviderContributionSummaryDto = {
     extensionId: "built-in/manual-provider",
     providerId: "manual-provider",
@@ -185,9 +186,9 @@ test("model rows stay free of inline status badges and surface delisted and unkn
     models: [
       {
         name: "custom-alpha",
+        inCatalog: false,
+        isManual: true,
         profileSource: "unknown",
-        delisted: false,
-        selection: { name: "custom-alpha" },
         profile: undefined,
       },
     ],
@@ -204,23 +205,16 @@ test("model rows stay free of inline status badges and surface delisted and unkn
     configErrors: [],
     models: [
       {
-        name: "retired-beta",
+        name: "catalog-beta",
+        inCatalog: true,
+        isManual: false,
         profile: {
-          name: "retired-beta",
-          displayName: "Retired Beta",
+          name: "catalog-beta",
+          displayName: "Catalog Beta",
           capabilities: ["languageModel"],
           source: "catalog",
         },
         profileSource: "catalog",
-        delisted: true,
-        selection: { name: "retired-beta" },
-      },
-      {
-        name: "retired-gamma",
-        profile: undefined,
-        profileSource: "unknown",
-        delisted: true,
-        selection: { name: "retired-gamma" },
       },
     ],
   };
@@ -241,7 +235,7 @@ test("model rows stay free of inline status badges and surface delisted and unkn
         },
       ],
       models: [],
-      activeModel: { providerId: "catalog-provider", name: "retired-beta" },
+      activeModel: { providerId: "catalog-provider", name: "catalog-beta" },
     },
   } as unknown as DesktopSnapshot;
 
@@ -259,7 +253,8 @@ test("model rows stay free of inline status badges and surface delisted and unkn
           onProviderConnect={vi.fn()}
           onProviderDisconnect={vi.fn()}
           onProviderModelsRefresh={vi.fn()}
-          onProviderModelsAdd={vi.fn()}
+          onProviderManualModelsAdd={vi.fn()}
+          onProviderManualModelsRemove={vi.fn()}
           onProviderAuthBegin={vi.fn()}
           onProviderAuthPoll={vi.fn()}
           onProviderAuthCancel={vi.fn()}
@@ -269,18 +264,13 @@ test("model rows stay free of inline status badges and surface delisted and unkn
     </UiTestProviders>,
   );
 
-  // Model list rows themselves never render inline Delisted or Unknown Capabilities badges.
-  expect(screen.queryByText("Delisted")).toBeNull();
+  // Model list rows themselves never render inline Unknown Capabilities badges.
   expect(screen.queryByText("Unknown Capabilities")).toBeNull();
 
   const unknownRow = screen.getByRole("button", { name: /custom-alpha/i });
-  const retiredKnownRow = screen.getByRole("button", { name: /Retired Beta/i });
-  const retiredUnknownRow = screen.getByRole("button", { name: /retired-gamma/i });
+  const knownRow = screen.getByRole("button", { name: /Catalog Beta/i });
 
   expect(unknownRow.textContent).not.toContain("Unknown Capabilities");
-  expect(retiredKnownRow.textContent).not.toContain("Delisted");
-  expect(retiredUnknownRow.textContent).not.toContain("Delisted");
-  expect(retiredUnknownRow.textContent).not.toContain("Unknown Capabilities");
 
   const originalElementFromPoint = document.elementFromPoint;
   try {
@@ -288,22 +278,12 @@ test("model rows stay free of inline status badges and surface delisted and unkn
     document.elementFromPoint = () => unknownRow;
     fireEvent.pointerEnter(unknownRow, { clientX: 10, clientY: 10 });
     await screen.findByText("Unknown Capabilities");
-    expect(screen.queryByText("Delisted")).toBeNull();
 
-    // Hovering a delisted model with known capabilities surfaces Delisted alongside capabilities.
-    document.elementFromPoint = () => retiredKnownRow;
-    fireEvent.pointerEnter(retiredKnownRow, { clientX: 10, clientY: 20 });
-    await screen.findByText("Delisted");
-    expect(screen.getByText("Language Model")).toBeTruthy();
+    // Hovering a catalog model with known capabilities surfaces capabilities in the tooltip.
+    document.elementFromPoint = () => knownRow;
+    fireEvent.pointerEnter(knownRow, { clientX: 10, clientY: 20 });
+    await screen.findByText("Language Model");
     expect(screen.queryByText("Unknown Capabilities")).toBeNull();
-
-    // Hovering a delisted model with unknown capabilities surfaces both badges in the tooltip.
-    document.elementFromPoint = () => retiredUnknownRow;
-    fireEvent.pointerEnter(retiredUnknownRow, { clientX: 10, clientY: 30 });
-    await vi.waitFor(() => {
-      expect(screen.getByText("Delisted")).toBeTruthy();
-      expect(screen.getByText("Unknown Capabilities")).toBeTruthy();
-    });
   } finally {
     document.elementFromPoint = originalElementFromPoint;
   }
@@ -346,7 +326,8 @@ test("empty providerInstances renders the empty state instead of resurrecting st
           onProviderConnect={vi.fn()}
           onProviderDisconnect={vi.fn()}
           onProviderModelsRefresh={vi.fn()}
-          onProviderModelsAdd={vi.fn()}
+          onProviderManualModelsAdd={vi.fn()}
+          onProviderManualModelsRemove={vi.fn()}
           onProviderAuthBegin={vi.fn()}
           onProviderAuthPoll={vi.fn()}
           onProviderAuthCancel={vi.fn()}

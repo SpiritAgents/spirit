@@ -9,11 +9,11 @@ import { useProviderRuntime } from "@/hooks/desktop-runtime/use-provider-runtime
 import type { HostApi } from "@/host-api";
 import type {
   DesktopSnapshot,
-  ProviderModelsUpdateRequest,
-  ProviderModelsUpdateResponse,
+  ProviderModelsUpdatePreferencesRequest,
+  ProviderModelsUpdatePreferencesResponse,
 } from "@spiritagent/api/types";
 
-function createSnapshot(): DesktopSnapshot {
+function createSnapshot(providerRevision = 0): DesktopSnapshot {
   return {
     extensionsList: [],
     config: {
@@ -21,6 +21,7 @@ function createSnapshot(): DesktopSnapshot {
       models: [],
       activeModel: { providerId: "alpha", name: "model-1" },
       activeApiKeyConfigured: true,
+      providerRevision,
       agentMode: "agent",
     },
   } as unknown as DesktopSnapshot;
@@ -28,7 +29,7 @@ function createSnapshot(): DesktopSnapshot {
 
 describe("useProviderRuntime field-level model knob patches", () => {
   it("sends disjoint field-level patches for rapid concurrent edits and null for clears", async () => {
-    const sentRequests: ProviderModelsUpdateRequest[] = [];
+    const sentRequests: ProviderModelsUpdatePreferencesRequest[] = [];
     const resolvers: Array<() => void> = [];
 
     const api = {
@@ -45,8 +46,9 @@ describe("useProviderRuntime field-level model knob patches", () => {
             models: [
               {
                 name: "model-1",
-                selection: {
-                  name: "model-1",
+                inCatalog: true,
+                isManual: false,
+                preferences: {
                   effort: "low",
                   serviceTier: "flex",
                   thinkingEnabled: true,
@@ -54,15 +56,14 @@ describe("useProviderRuntime field-level model knob patches", () => {
                 },
                 profile: undefined,
                 profileSource: "unknown",
-                delisted: false,
               },
             ],
           },
         ],
       }),
-      providerModelsUpdate: vi.fn(
-        (request: ProviderModelsUpdateRequest) =>
-          new Promise<ProviderModelsUpdateResponse>((resolve) => {
+      providerModelsUpdatePreferences: vi.fn(
+        (request: ProviderModelsUpdatePreferencesRequest) =>
+          new Promise<ProviderModelsUpdatePreferencesResponse>((resolve) => {
             sentRequests.push(request);
             resolvers.push(() =>
               resolve({
@@ -72,9 +73,8 @@ describe("useProviderRuntime field-level model knob patches", () => {
                   provider: "alpha",
                   enabled: true,
                   config: {},
-                  models: [{ name: "model-1" }],
                 },
-                model: { name: "model-1" },
+                modelName: "model-1",
               }),
             );
           }),
@@ -164,16 +164,15 @@ describe("useProviderRuntime field-level model knob patches", () => {
     const api = {
       providerListCatalog: vi.fn().mockResolvedValue({ items: [] }),
       providerListInstances: vi.fn().mockResolvedValue({ instances: [] }),
-      providerModelsUpdate: vi.fn().mockResolvedValue({
+      providerModelsUpdatePreferences: vi.fn().mockResolvedValue({
         instance: {
           id: "alpha",
           extensionId: "test/alpha",
           provider: "alpha",
           enabled: true,
           config: {},
-          models: [{ name: "model-1" }],
         },
-        model: { name: "model-1" },
+        modelName: "model-1",
       }),
       poll: vi.fn(
         () =>
@@ -222,5 +221,31 @@ describe("useProviderRuntime field-level model knob patches", () => {
     });
 
     expect(appliedSnapshots).toEqual([latestSnap]);
+  });
+
+  it("refreshes provider instances when snapshot.config.providerRevision increments", async () => {
+    const providerListInstances = vi.fn().mockResolvedValue({ instances: [] });
+    const api = {
+      providerListCatalog: vi.fn().mockResolvedValue({ items: [] }),
+      providerListInstances,
+      poll: vi.fn().mockResolvedValue(createSnapshot(1)),
+    } as unknown as HostApi;
+
+    const { rerender } = renderHook(
+      ({ revision }: { revision: number }) =>
+        useProviderRuntime({
+          api,
+          snapshot: createSnapshot(revision),
+          applySnapshot: vi.fn(),
+          setBusyAction: vi.fn(),
+          setRuntimeError: vi.fn(),
+        }),
+      { initialProps: { revision: 1 } },
+    );
+
+    await vi.waitFor(() => expect(providerListInstances).toHaveBeenCalledTimes(1));
+
+    rerender({ revision: 2 });
+    await vi.waitFor(() => expect(providerListInstances).toHaveBeenCalledTimes(2));
   });
 });

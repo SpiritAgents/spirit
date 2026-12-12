@@ -247,6 +247,8 @@
     "secondaryLanguageModelUsage": "用於 dream 收集、worktree 命名、編輯器 Tab 補全及其他次要背景任務。",
     "noDefaultRolesForModel": "此模型目前沒有可設定的預設角色。",
     "selectProvider": "選擇提供商",
+    "reconnectProvider": "重新連線",
+    "providerCatalogEmpty": "目前沒有可用模型。重新連線以重新整理目錄。",
     "modelName": "模型名稱",
     "modelCapabilities": "模型能力",
     "endpointRequired": "端點不能為空。",
@@ -294,7 +296,10 @@
     "deny": "拒絕",
     "allow": "允許",
     "unknownCapabilities": "能力未知",
-    "modelDelisted": "已下架",
+    "modelUnavailableHint": "此模型已無法使用。請選擇其他模型以繼續。",
+    "refreshModels": "重新整理模型",
+    "removeManualModel": "移除手動模型",
+    "defaultRoleUnavailableNotice": "已設定的{{role}}（{{model}}）目前無法使用。請選擇一個可用模型。",
     "providerUnavailable": "無法使用",
     "providerUnavailableExtensionMissing": "尚未安裝此提供商擴充功能。請前往擴充功能頁面安裝以恢復連線。",
     "providerUnavailableExtensionDisabled": "此提供商擴充功能已停用。請前往擴充功能頁面啟用以恢復連線。",
@@ -318,7 +323,9 @@
     "providerAuthLoopbackUnavailable": "遠端存取時無法使用本機迴路回呼授權。請於本機連線或改用其他驗證方式。",
     "providerFieldRequired": "請填寫「{{field}}」。",
     "providerAddManualModel": "手動新增模型",
-    "providerLoadingModels": "正在載入模型…"
+    "providerLoadingModels": "正在載入模型…",
+    "providerManualEmpty": "尚未新增手動模型。新增一個模型即可開始使用此提供商。",
+    "clearRoleModel": "清除"
   },
   "threadSidebar": {
     "currentWorkspace": "目前工作區",

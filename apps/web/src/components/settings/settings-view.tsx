@@ -40,6 +40,7 @@ export function SettingsView({
   snapshot,
   providerCatalog,
   providerInstances,
+  providerInstancesLoaded,
   apiReady,
   modelsBusy,
   modelsPreviewBusy,
@@ -58,7 +59,8 @@ export function SettingsView({
   onProviderConnect,
   onProviderDisconnect,
   onProviderModelsRefresh,
-  onProviderModelsAdd,
+  onProviderManualModelsAdd,
+  onProviderManualModelsRemove,
   onProviderAuthBegin,
   onProviderAuthPoll,
   onProviderAuthCancel,
@@ -159,13 +161,15 @@ export function SettingsView({
                 snapshot={snapshot}
                 providerCatalog={providerCatalog}
                 providerInstances={providerInstances}
+                providerInstancesLoaded={providerInstancesLoaded}
                 modelsBusy={modelsBusy}
                 modelsPreviewBusy={modelsPreviewBusy}
                 onSavePatch={onSavePatch}
                 onProviderConnect={onProviderConnect}
                 onProviderDisconnect={onProviderDisconnect}
                 onProviderModelsRefresh={onProviderModelsRefresh}
-                onProviderModelsAdd={onProviderModelsAdd}
+                onProviderManualModelsAdd={onProviderManualModelsAdd}
+                onProviderManualModelsRemove={onProviderManualModelsRemove}
                 onProviderAuthBegin={onProviderAuthBegin}
                 onProviderAuthPoll={onProviderAuthPoll}
                 onProviderAuthCancel={onProviderAuthCancel}

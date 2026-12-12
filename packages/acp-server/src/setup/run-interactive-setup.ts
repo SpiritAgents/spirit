@@ -11,8 +11,11 @@ import type {
   ProviderConnectResponse,
   ProviderContributionSummaryDto,
   ProviderDisconnectRequest,
+  ProviderInspectedModelDto,
   ProviderInstanceSummaryDto,
   ProviderListCatalogResponse,
+  ProviderManualModelsAddRequest,
+  ProviderManualModelsAddResponse,
   ProviderModelsDescribeRequest,
   ProviderModelsDescribeResponse,
   ProviderModelsListResponse,
@@ -20,7 +23,7 @@ import type {
 } from "@spiritagent/api/types";
 import type {
   ProviderCredentialChannel,
-  ProviderModelIntentEntry,
+  ProviderManualModelEntry,
 } from "@spiritagent/config/provider-config";
 import type { ModelRef } from "@spiritagent/config/schema";
 import {
@@ -39,6 +42,7 @@ import {
   PROVIDER_CONNECT,
   PROVIDER_DISCONNECT,
   PROVIDER_LIST_CATALOG,
+  PROVIDER_MANUAL_MODELS_ADD,
   PROVIDER_MODELS_DESCRIBE,
   PROVIDER_MODELS_LIST,
   PROVIDER_MODELS_REFRESH,
@@ -559,9 +563,9 @@ async function promptManualModels(params: {
   prompts: SetupPromptAdapter;
   describeModel?: (name: string) => Promise<ModelProfile | undefined>;
   existingNames: Set<string>;
-}): Promise<ProviderModelIntentEntry[]> {
+}): Promise<ProviderManualModelEntry[]> {
   const { prompts, describeModel, existingNames } = params;
-  const added: ProviderModelIntentEntry[] = [];
+  const added: ProviderManualModelEntry[] = [];
   let addMore = true;
 
   while (addMore) {
@@ -604,71 +608,39 @@ async function promptManualModels(params: {
   return added;
 }
 
-async function promptModelSelection(params: {
-  contribution: ProviderContributionSummaryDto;
-  catalogModels: readonly ModelProfile[];
-  prompts: SetupPromptAdapter;
-  writeLine: (line: string) => void;
-  describeModel?: (name: string) => Promise<ModelProfile | undefined>;
-}): Promise<{ models: ProviderModelIntentEntry[]; activeModelName: string }> {
-  const { contribution, catalogModels, prompts, writeLine, describeModel } = params;
-  const selectedModels: ProviderModelIntentEntry[] = [];
-  const selectedNames = new Set<string>();
-  const catalogByName = new Map(catalogModels.map((model) => [model.name, model]));
+interface SelectableModelOption {
+  name: string;
+  displayName?: string;
+  capabilities?: readonly ModelCapability[];
+}
 
-  if (contribution.models.catalog && catalogModels.length > 0) {
-    for (const model of catalogModels) {
-      if (!selectedNames.has(model.name)) {
-        selectedNames.add(model.name);
-        selectedModels.push({ name: model.name });
-      }
-    }
-    writeLine(
-      `Discovered ${selectedModels.length} ${selectedModels.length === 1 ? "model" : "models"} from ${contribution.displayName}.`,
-    );
-  } else {
-    if (contribution.models.catalog) {
-      writeLine(
-        `[acp-server] Model catalog for ${contribution.displayName} returned no models; enter a model ID manually.`,
-      );
-    }
-    const manualModels = await promptManualModels({
-      prompts,
-      ...(describeModel !== undefined ? { describeModel } : {}),
-      existingNames: selectedNames,
-    });
-    selectedModels.push(...manualModels);
-  }
-
-  if (selectedModels.length === 0) {
+async function selectActiveModelName(
+  options: readonly SelectableModelOption[],
+  prompts: SetupPromptAdapter,
+): Promise<string> {
+  if (options.length === 0) {
     throw new Error("At least one model must be selected.");
   }
 
-  if (selectedModels.length === 1) {
-    return { models: selectedModels, activeModelName: selectedModels[0]!.name };
+  if (options.length === 1) {
+    return options[0]!.name;
   }
 
   const defaultActive =
-    selectedModels.find((entry) => {
-      const caps = entry.profile?.capabilities ?? catalogByName.get(entry.name)?.capabilities;
-      return caps?.includes("languageModel");
-    })?.name ?? selectedModels[0]!.name;
+    options.find((entry) => entry.capabilities?.includes("languageModel"))?.name ??
+    options[0]!.name;
 
-  const activeModelName = await prompts.select<string>({
+  return prompts.select<string>({
     message: "Select active model",
-    choices: selectedModels.map((entry) => {
-      const catalogEntry = catalogByName.get(entry.name);
-      const displayName = entry.profile?.displayName ?? catalogEntry?.displayName;
-      return {
-        name:
-          displayName && displayName !== entry.name ? `${entry.name} — ${displayName}` : entry.name,
-        value: entry.name,
-      };
-    }),
+    choices: options.map((entry) => ({
+      name:
+        entry.displayName && entry.displayName !== entry.name
+          ? `${entry.name} — ${entry.displayName}`
+          : entry.name,
+      value: entry.name,
+    })),
     default: defaultActive,
   });
-
-  return { models: selectedModels, activeModelName };
 }
 
 export interface RunInteractiveProviderSetupOptions {
@@ -684,8 +656,8 @@ export interface RunInteractiveProviderSetupOptions {
 export interface InteractiveProviderSetupResult {
   contribution: ProviderContributionSummaryDto;
   instance: ProviderInstanceSummaryDto;
-  activeModel: ModelRef;
-  catalogModels?: ModelProfile[];
+  activeModel?: ModelRef;
+  models?: ProviderInspectedModelDto[];
 }
 
 /**
@@ -767,8 +739,8 @@ export async function runInteractiveProviderSetup(
       ...(Object.keys(collected.credentialChannels).length > 0
         ? { credentialChannels: collected.credentialChannels }
         : {}),
-      models: [],
       primeCatalog: contribution.models.catalog,
+      ...(contribution.models.catalog ? { setActiveModel: true } : {}),
     };
     const initialConnect = await rpc.call<ProviderConnectResponse>(
       PROVIDER_CONNECT,
@@ -777,69 +749,137 @@ export async function runInteractiveProviderSetup(
     instanceId = initialConnect.instance.id;
     instancePersisted = true;
 
-    let catalogModels: ModelProfile[] = [];
     if (contribution.models.catalog) {
       const listed = await rpc.call<ProviderModelsListResponse>(PROVIDER_MODELS_LIST, {
         instanceId,
       });
-      catalogModels = listed.catalogModels ?? [];
-      if (catalogModels.length === 0) {
+      let discoveredModels: ProviderInspectedModelDto[] = listed.models;
+      if (discoveredModels.length === 0) {
         const refreshed = await rpc
           .call<ProviderModelsRefreshResponse>(PROVIDER_MODELS_REFRESH, {
             instanceId,
             force: true,
           })
           .catch(() => undefined);
-        catalogModels = refreshed?.models ?? [];
+        discoveredModels = refreshed?.models ?? [];
       }
+
+      if (discoveredModels.length > 0) {
+        writeLine(
+          `Discovered ${discoveredModels.length} ${discoveredModels.length === 1 ? "model" : "models"} from ${contribution.displayName}.`,
+        );
+        const activeModelName = await selectActiveModelName(
+          discoveredModels.map((model) => ({
+            name: model.name,
+            ...(model.profile?.displayName !== undefined
+              ? { displayName: model.profile.displayName }
+              : {}),
+            ...(model.profile?.capabilities !== undefined
+              ? { capabilities: model.profile.capabilities }
+              : {}),
+          })),
+          prompts,
+        );
+        const activeModel: ModelRef = { providerId: instanceId, name: activeModelName };
+        const alreadyActive =
+          initialConnect.activeModel?.providerId === activeModel.providerId &&
+          initialConnect.activeModel?.name === activeModel.name;
+
+        if (alreadyActive) {
+          return {
+            contribution,
+            instance: initialConnect.instance,
+            activeModel,
+            models: discoveredModels,
+          };
+        }
+
+        const finalConnectRequest: ProviderConnectRequest = {
+          extensionId: contribution.extensionId,
+          providerId: contribution.providerId,
+          instanceId,
+          config: mergedConfig,
+          ...(Object.keys(collected.credentialChannels).length > 0
+            ? { credentialChannels: collected.credentialChannels }
+            : {}),
+          setActiveModel: activeModel,
+          skipTestConnection: true,
+          primeCatalog: false,
+        };
+        const finalConnect = await rpc.call<ProviderConnectResponse>(
+          PROVIDER_CONNECT,
+          finalConnectRequest,
+        );
+        return {
+          contribution,
+          instance: finalConnect.instance,
+          activeModel,
+          models: discoveredModels,
+        };
+      }
+
+      if (!contribution.models.manual) {
+        writeLine(
+          `[acp-server] Model catalog for ${contribution.displayName} returned no models; refresh models later once the catalog is available.`,
+        );
+        return {
+          contribution,
+          instance: initialConnect.instance,
+        };
+      }
+
+      writeLine(
+        `[acp-server] Model catalog for ${contribution.displayName} returned no models; enter a model ID manually.`,
+      );
     }
 
-    const describeModel =
-      !contribution.models.catalog || catalogModels.length === 0
-        ? async (modelName: string): Promise<ModelProfile | undefined> => {
-            const response = await rpc.call<ProviderModelsDescribeResponse>(
-              PROVIDER_MODELS_DESCRIBE,
-              {
-                instanceId: instanceId!,
-                modelName,
-              } satisfies ProviderModelsDescribeRequest,
-            );
-            return response.profile;
-          }
-        : undefined;
+    if (!contribution.models.manual) {
+      return {
+        contribution,
+        instance: initialConnect.instance,
+      };
+    }
 
-    const { models, activeModelName } = await promptModelSelection({
-      contribution,
-      catalogModels,
-      prompts,
-      writeLine,
-      ...(describeModel !== undefined ? { describeModel } : {}),
-    });
-
-    const activeModel: ModelRef = { providerId: instanceId, name: activeModelName };
-    const finalConnectRequest: ProviderConnectRequest = {
-      extensionId: contribution.extensionId,
-      providerId: contribution.providerId,
-      instanceId,
-      config: mergedConfig,
-      ...(Object.keys(collected.credentialChannels).length > 0
-        ? { credentialChannels: collected.credentialChannels }
-        : {}),
-      models,
-      setActiveModel: activeModel,
-      skipTestConnection: true,
-      primeCatalog: false,
+    const describeModel = async (modelName: string): Promise<ModelProfile | undefined> => {
+      const response = await rpc.call<ProviderModelsDescribeResponse>(PROVIDER_MODELS_DESCRIBE, {
+        instanceId: instanceId!,
+        modelName,
+      } satisfies ProviderModelsDescribeRequest);
+      return response.profile;
     };
-    const finalConnect = await rpc.call<ProviderConnectResponse>(
-      PROVIDER_CONNECT,
-      finalConnectRequest,
+
+    const manualModels = await promptManualModels({
+      prompts,
+      describeModel,
+      existingNames: new Set<string>(),
+    });
+    if (manualModels.length === 0) {
+      throw new Error("At least one model must be selected.");
+    }
+
+    const activeModelName = await selectActiveModelName(
+      manualModels.map((entry) => ({
+        name: entry.name,
+        ...(entry.profile?.displayName !== undefined
+          ? { displayName: entry.profile.displayName }
+          : {}),
+        ...(entry.profile?.capabilities !== undefined
+          ? { capabilities: entry.profile.capabilities }
+          : {}),
+      })),
+      prompts,
     );
+    const activeModel: ModelRef = { providerId: instanceId, name: activeModelName };
+    const added = await rpc.call<ProviderManualModelsAddResponse>(PROVIDER_MANUAL_MODELS_ADD, {
+      instanceId,
+      models: manualModels,
+      setActiveModel: activeModel,
+    } satisfies ProviderManualModelsAddRequest);
 
     return {
       contribution,
-      instance: finalConnect.instance,
+      instance: added.instance,
       activeModel,
-      ...(catalogModels.length > 0 ? { catalogModels } : {}),
     };
   } catch (error) {
     if (instancePersisted && instanceId !== undefined) {

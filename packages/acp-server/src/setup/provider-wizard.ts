@@ -230,7 +230,7 @@ export function formatFieldPromptMessage(
 }
 
 /**
- * Builds the `models[].profile` override persisted for a manually added model, carrying any
+ * Builds the `manualModels[].profile` override persisted for a manually added model, carrying any
  * non-capability metadata from `describeModel` while applying the user's selected capabilities.
  */
 export function buildManualModelProfileOverride(

@@ -35,8 +35,8 @@ import type {
   ProviderConnectRequest,
   ProviderConnectResponse,
   ProviderContributionSummaryDto,
-  ProviderModelsAddRequest,
-  ProviderModelsAddResponse,
+  ProviderManualModelsAddRequest,
+  ProviderManualModelsAddResponse,
   ProviderModelsRefreshRequest,
   ProviderModelsRefreshResponse,
 } from "@spiritagent/api/types";
@@ -96,8 +96,11 @@ type OnboardingWizardProps = {
   onProviderConnect: (request: ProviderConnectRequest) => Promise<ProviderConnectResponse>;
   onProviderModelsRefresh: (
     request: ProviderModelsRefreshRequest,
+    options?: { reportError?: boolean },
   ) => Promise<ProviderModelsRefreshResponse>;
-  onProviderModelsAdd: (request: ProviderModelsAddRequest) => Promise<ProviderModelsAddResponse>;
+  onProviderManualModelsAdd: (
+    request: ProviderManualModelsAddRequest,
+  ) => Promise<ProviderManualModelsAddResponse>;
   onProviderAuthBegin: (request: ProviderAuthBeginRequest) => Promise<ProviderAuthBeginResponse>;
   onProviderAuthPoll: (request: ProviderAuthPollRequest) => Promise<ProviderAuthPollResponse>;
   onProviderAuthCancel: (request: ProviderAuthCancelRequest) => Promise<{ ok: true }>;
@@ -132,7 +135,7 @@ export function OnboardingWizard({
   modelsBusy,
   onProviderConnect,
   onProviderModelsRefresh,
-  onProviderModelsAdd,
+  onProviderManualModelsAdd,
   onProviderAuthBegin,
   onProviderAuthPoll,
   onProviderAuthCancel,
@@ -294,7 +297,7 @@ export function OnboardingWizard({
             providerCatalog={providerCatalog}
             onProviderConnect={onProviderConnect}
             onProviderModelsRefresh={onProviderModelsRefresh}
-            onProviderModelsAdd={onProviderModelsAdd}
+            onProviderManualModelsAdd={onProviderManualModelsAdd}
             onProviderAuthBegin={onProviderAuthBegin}
             onProviderAuthPoll={onProviderAuthPoll}
             onProviderAuthCancel={onProviderAuthCancel}
@@ -550,7 +553,7 @@ function OnboardingConnectStep({
   providerCatalog,
   onProviderConnect,
   onProviderModelsRefresh,
-  onProviderModelsAdd,
+  onProviderManualModelsAdd,
   onProviderAuthBegin,
   onProviderAuthPoll,
   onProviderAuthCancel,
@@ -566,8 +569,11 @@ function OnboardingConnectStep({
   onProviderConnect: (request: ProviderConnectRequest) => Promise<ProviderConnectResponse>;
   onProviderModelsRefresh: (
     request: ProviderModelsRefreshRequest,
+    options?: { reportError?: boolean },
   ) => Promise<ProviderModelsRefreshResponse>;
-  onProviderModelsAdd: (request: ProviderModelsAddRequest) => Promise<ProviderModelsAddResponse>;
+  onProviderManualModelsAdd: (
+    request: ProviderManualModelsAddRequest,
+  ) => Promise<ProviderManualModelsAddResponse>;
   onProviderAuthBegin: (request: ProviderAuthBeginRequest) => Promise<ProviderAuthBeginResponse>;
   onProviderAuthPoll: (request: ProviderAuthPollRequest) => Promise<ProviderAuthPollResponse>;
   onProviderAuthCancel: (request: ProviderAuthCancelRequest) => Promise<{ ok: true }>;
@@ -600,7 +606,7 @@ function OnboardingConnectStep({
         providerCatalog={providerCatalog}
         onProviderConnect={onProviderConnect}
         onProviderModelsRefresh={onProviderModelsRefresh}
-        onProviderModelsAdd={onProviderModelsAdd}
+        onProviderManualModelsAdd={onProviderManualModelsAdd}
         onProviderAuthBegin={onProviderAuthBegin}
         onProviderAuthPoll={onProviderAuthPoll}
         onProviderAuthCancel={onProviderAuthCancel}

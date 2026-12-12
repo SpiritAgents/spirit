@@ -78,6 +78,7 @@ export function AppAutomationsSurface({
               automationId={surfaceNav.selectedAutomationId}
               snapshot={snapshot}
               pickerModels={runtime.pickerModels}
+              pickerModelsLoaded={runtime.providerInstancesLoaded}
               pickerProviders={runtime.pickerProviders}
               pickerProviderCatalog={runtime.pickerProviderCatalog}
               onBack={surfaceNav.handleBackToAutomations}
@@ -114,6 +115,7 @@ export function AppAutomationsSurface({
               onOpenChange={surfaceNav.setCreateAutomationDialogOpen}
               snapshot={snapshot}
               pickerModels={runtime.pickerModels}
+              pickerModelsLoaded={runtime.providerInstancesLoaded}
               pickerProviders={runtime.pickerProviders}
               pickerProviderCatalog={runtime.pickerProviderCatalog}
               disabled={!runtime.apiReady || runtime.busyAction === "automation"}

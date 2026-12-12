@@ -5,7 +5,7 @@ export type SetupViewResult = {
   config?: Record<string, unknown>;
   credentials?: Record<string, string>;
   label?: string;
-  models?: ProviderConnectRequest["models"];
+  manualModels?: ProviderConnectRequest["manualModels"];
   skipTestConnection?: boolean;
 };
 

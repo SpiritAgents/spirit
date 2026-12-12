@@ -152,5 +152,14 @@ describe("memoizeShallowObject & projectConfigSlices", () => {
     const afterModeChange = projectConfigSlices(config, "/tmp/ws", true);
     assert.notEqual(afterModeChange.configSlice, first.configSlice);
     assert.equal(afterModeChange.configSlice.agentMode, "plan");
+
+    const rev1 = projectConfigSlices(config, "/tmp/ws", true, 1);
+    const rev1Again = projectConfigSlices(config, "/tmp/ws", true, 1);
+    assert.equal(rev1.configSlice, rev1Again.configSlice);
+    assert.equal(rev1.configSlice.providerRevision, 1);
+
+    const rev2 = projectConfigSlices(config, "/tmp/ws", true, 2);
+    assert.notEqual(rev2.configSlice, rev1.configSlice);
+    assert.equal(rev2.configSlice.providerRevision, 2);
   });
 });

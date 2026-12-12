@@ -300,7 +300,10 @@
     "deny": "拒绝",
     "allow": "允许",
     "unknownCapabilities": "能力未知",
-    "modelDelisted": "已下架",
+    "modelUnavailableHint": "此模型已不可用。请选择其他模型以继续。",
+    "refreshModels": "刷新模型",
+    "removeManualModel": "移除手动模型",
+    "defaultRoleUnavailableNotice": "已配置的{{role}}（{{model}}）当前不可用。请选择一个可用模型。",
     "providerUnavailable": "不可用",
     "providerUnavailableExtensionMissing": "未安装该提供商扩展。请前往扩展页重新安装以恢复连接。",
     "providerUnavailableExtensionDisabled": "该提供商扩展已禁用。请前往扩展页启用以恢复连接。",
@@ -324,7 +327,9 @@
     "providerAuthLoopbackUnavailable": "远程访问时无法使用本地回环回调授权。请在本机连接或改用其他认证方式。",
     "providerFieldRequired": "请填写「{{field}}」。",
     "providerAddManualModel": "手动添加模型",
-    "providerLoadingModels": "正在加载模型…"
+    "providerLoadingModels": "正在加载模型…",
+    "providerManualEmpty": "尚未添加手动模型。添加一个模型即可开始使用此提供商。",
+    "clearRoleModel": "清除"
   },
   "threadSidebar": {
     "currentWorkspace": "当前工作区",

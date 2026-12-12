@@ -121,15 +121,17 @@ async function withHostService(
       provider: "custom",
       config: { protocol: "chat-completions", baseUrl: "https://models.example.invalid/v1" },
       credentials: { apiKey: { value: "test-only-key" } },
-      models: [
+      manualModels: [
         {
           name: "test-model",
-          effort: "high",
           profile: {
             effort: { values: ["low", "high"] },
           },
         },
       ],
+      modelPreferences: {
+        "test-model": { effort: "high" },
+      },
     },
   ];
   config.activeModel = { providerId: "test-provider", name: "test-model" };
@@ -237,7 +239,7 @@ test("a fresh empty daemon timeline initializes the runtime and permits the firs
     assert.ok(bundle.runtime);
     assert.equal((service as any).requireRuntime(), bundle.runtime);
     assert.equal((service as any).activeApiKeyConfigured, true);
-    assert.equal(config.providers[0]?.models[0]?.effort, "high");
+    assert.equal(config.providers[0]?.modelPreferences?.["test-model"]?.effort, "high");
     assert.deepEqual(bundle.messageTimeline.toMessages(), []);
     await bundle.runtime.startUserTurnStreaming("First request.");
     const submitted = daemon.calls.find((call) => call.method === "session.submitUserTurn");
@@ -307,7 +309,10 @@ test("invalid non-empty daemon timelines remain errors and detach the failed run
     assert.equal(log.mock.calls.length, 1);
     assert.ok((log.mock.calls[0]?.[1] as any)?.error instanceof ChatSessionSchemaError);
     assert.equal(bundle.runtime, undefined);
-    assert.equal(daemon.listeners.size, 0);
+    // Only the host-level provider notification listener remains attached until service shutdown.
+    assert.equal(daemon.listeners.size, 1);
     assert.equal(daemon.calls.filter((call) => call.method === "session.detach").length, 1);
+    await service.shutdown();
+    assert.equal(daemon.listeners.size, 0);
   });
 });

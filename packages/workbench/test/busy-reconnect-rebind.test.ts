@@ -51,7 +51,7 @@ test("reconnecting a provider endpoint while busy leaves the active turn intact 
     providerId: "custom",
     instanceId: "fixture",
     config: { protocol: "chat-completions", baseUrl: "https://endpoint-2.invalid/v1" },
-    models: [{ name: "fixture-model" }],
+    manualModels: [{ name: "fixture-model" }],
     skipTestConnection: true,
     primeCatalog: false,
   });
@@ -134,14 +134,14 @@ test("consecutive deferred edits while busy preserve rebind intent while ordinar
     providerId: "custom",
     instanceId: "fixture",
     config: { protocol: "chat-completions", baseUrl: "https://endpoint-mid.invalid/v1" },
-    models: [{ name: "fixture-model" }],
+    manualModels: [{ name: "fixture-model" }],
     skipTestConnection: true,
     primeCatalog: false,
   });
   // Simulate an unrelated ordinary deferred refresh (e.g. extension warmup / dream finish).
   deferRuntimeRefreshWhileBusy(host.bundle(sessionId));
   // Simulate a subsequent inference-preference edit while still busy.
-  await host.service.providerModelsUpdate({
+  await host.service.providerModelsUpdatePreferences({
     instanceId: "fixture",
     modelName: "fixture-model",
     patch: { effort: "high" },
@@ -152,7 +152,7 @@ test("consecutive deferred edits while busy preserve rebind intent while ordinar
     providerId: "custom",
     instanceId: "fixture",
     config: { protocol: "chat-completions", baseUrl: "https://endpoint-final.invalid/v1" },
-    models: [{ name: "fixture-model", effort: "high" }],
+    manualModels: [{ name: "fixture-model" }],
     skipTestConnection: true,
     primeCatalog: false,
   });
@@ -214,7 +214,7 @@ test("switching sessions before busy recovery does not refresh the other session
     providerId: "custom",
     instanceId: "fixture",
     config: { protocol: "chat-completions", baseUrl: "https://endpoint-rebound.invalid/v1" },
-    models: [{ name: "fixture-model" }],
+    manualModels: [{ name: "fixture-model" }],
     skipTestConnection: true,
     primeCatalog: false,
   });
@@ -302,7 +302,7 @@ test("reconnecting while a background session is busy marks that session for def
     providerId: "custom",
     instanceId: "fixture",
     config: { protocol: "chat-completions", baseUrl: "https://endpoint-bg.invalid/v1" },
-    models: [{ name: "fixture-model" }],
+    manualModels: [{ name: "fixture-model" }],
     skipTestConnection: true,
     primeCatalog: false,
   });
@@ -365,7 +365,7 @@ test("non-transport refreshRuntime while busy after reconnect defers instead of 
     providerId: "custom",
     instanceId: "fixture",
     config: { protocol: "chat-completions", baseUrl: "https://endpoint-safe.invalid/v1" },
-    models: [{ name: "fixture-model" }],
+    manualModels: [{ name: "fixture-model" }],
     skipTestConnection: true,
     primeCatalog: false,
   });

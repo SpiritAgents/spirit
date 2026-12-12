@@ -86,8 +86,10 @@ import type {
   ProviderDisconnectRequest,
   ProviderDisconnectResponse,
   ProviderInspectedInstanceDto,
-  ProviderModelsAddRequest,
-  ProviderModelsAddResponse,
+  ProviderManualModelsAddRequest,
+  ProviderManualModelsAddResponse,
+  ProviderManualModelsRemoveRequest,
+  ProviderManualModelsRemoveResponse,
   ProviderModelsRefreshRequest,
   ProviderModelsRefreshResponse,
   QueryWorkspaceFileReferenceSuggestionsRequest,
@@ -231,6 +233,7 @@ export interface DesktopRuntime {
   snapshot: DesktopSnapshot | null;
   providerCatalog: ProviderContributionSummaryDto[];
   providerInstances: ProviderInspectedInstanceDto[];
+  providerInstancesLoaded: boolean;
   pickerModels: ModelPickerModelProfile[];
   pickerProviders: ProviderEntryMeta[];
   pickerProviderCatalog: ProviderPickerCatalogRow[];
@@ -280,8 +283,14 @@ export interface DesktopRuntime {
   providerDisconnect: (request: ProviderDisconnectRequest) => Promise<ProviderDisconnectResponse>;
   providerModelsRefresh: (
     request: ProviderModelsRefreshRequest,
+    options?: { reportError?: boolean },
   ) => Promise<ProviderModelsRefreshResponse>;
-  providerModelsAdd: (request: ProviderModelsAddRequest) => Promise<ProviderModelsAddResponse>;
+  providerManualModelsAdd: (
+    request: ProviderManualModelsAddRequest,
+  ) => Promise<ProviderManualModelsAddResponse>;
+  providerManualModelsRemove: (
+    request: ProviderManualModelsRemoveRequest,
+  ) => Promise<ProviderManualModelsRemoveResponse>;
   providerAuthBegin: (request: ProviderAuthBeginRequest) => Promise<ProviderAuthBeginResponse>;
   providerAuthPoll: (request: ProviderAuthPollRequest) => Promise<ProviderAuthPollResponse>;
   providerAuthCancel: (request: ProviderAuthCancelRequest) => Promise<ProviderAuthCancelResponse>;

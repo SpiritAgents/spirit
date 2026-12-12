@@ -115,7 +115,7 @@ export async function startDaemonHost(
           provider: "custom",
           config: { protocol: "chat-completions", baseUrl: "https://fixture.invalid/v1" },
           credentials: { apiKey: { value: "fixture-key" } },
-          models: [{ name: "fixture-model" }],
+          manualModels: [{ name: "fixture-model" }],
         },
       ],
       activeModel: { providerId: "fixture", name: "fixture-model" },

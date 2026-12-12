@@ -65,9 +65,15 @@ export async function runSetup(options: RunProviderSetupOptions = {}): Promise<v
   writeLine(`${product.name} — provider setup\n`);
   try {
     const result = await runProviderSetup({ ...options, writeLine });
-    writeLine(
-      `\nSetup complete. Active model: ${result.activeModel.name} (${result.contribution.displayName})`,
-    );
+    if (result.activeModel) {
+      writeLine(
+        `\nSetup complete. Active model: ${result.activeModel.name} (${result.contribution.displayName})`,
+      );
+    } else {
+      writeLine(
+        `\nSetup complete for ${result.contribution.displayName}. No models were discovered from its catalog yet.`,
+      );
+    }
     writeLine("Return to your ACP client to authenticate and create a session.");
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

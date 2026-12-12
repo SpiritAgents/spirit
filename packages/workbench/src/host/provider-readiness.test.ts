@@ -40,10 +40,10 @@ function makeInstance(
     models: [
       {
         name: "studio-pro",
-        selection: { name: "studio-pro" },
+        inCatalog: false,
+        isManual: true,
         profile: undefined,
         profileSource: "unknown",
-        delisted: false,
       },
     ],
     ...overrides,
@@ -122,7 +122,7 @@ describe("Workbench provider readiness parity (send gate & background preflight)
               extensionId: "built-in/custom",
               provider: "custom",
               config: {},
-              models: [{ name: testCase.modelRef.name }],
+              manualModels: [{ name: testCase.modelRef.name }],
             },
           ],
           activeModel: testCase.modelRef,
@@ -202,31 +202,34 @@ describe("Workbench provider readiness parity (send gate & background preflight)
         },
       } as unknown as WorkbenchServiceContext;
       const providerController = new ProvidersConfigController(providerCtx);
-      vi.spyOn(providerController, "callDaemonProviderRpc").mockImplementation(async (method) => {
-        if (method === "provider.connect") {
-          return {
-            instance: {
-              id: "studio",
-              extensionId: "built-in/custom",
-              provider: "custom",
-              config: {},
-              models: [],
-            },
-          };
-        }
-        if (method === "provider.listInstances") {
-          return listResponse;
-        }
-        throw new Error(`Unexpected RPC: ${method}`);
-      });
+      try {
+        vi.spyOn(providerController, "callDaemonProviderRpc").mockImplementation(async (method) => {
+          if (method === "provider.connect") {
+            return {
+              instance: {
+                id: "studio",
+                extensionId: "built-in/custom",
+                provider: "custom",
+                config: {},
+              },
+            };
+          }
+          if (method === "provider.listInstances") {
+            return listResponse;
+          }
+          throw new Error(`Unexpected RPC: ${method}`);
+        });
 
-      await providerController.providerConnect({
-        extensionId: "built-in/custom",
-        providerId: "custom",
-        instanceId: "studio",
-        models: [],
-      });
-      assert.equal(sendGateReadyFromBusySync, testCase.expectedReady);
+        await providerController.providerConnect({
+          extensionId: "built-in/custom",
+          providerId: "custom",
+          instanceId: "studio",
+          manualModels: [],
+        });
+        assert.equal(sendGateReadyFromBusySync, testCase.expectedReady);
+      } finally {
+        providerController.shutdown();
+      }
     });
   }
 });

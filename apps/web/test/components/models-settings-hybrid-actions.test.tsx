@@ -2,7 +2,7 @@
 
 import "./setup";
 
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { ModelsSettingsPanel } from "@/components/settings/models/models-settings-panel";
@@ -26,7 +26,7 @@ afterEach(() => {
   HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
 });
 
-test("hybrid provider cards hide Add Model Manually when catalog-populated and show it in manual mode", () => {
+test("provider cards expose refresh, manual add/remove, catalog loading/empty states, and unavailable role banner", () => {
   const hybridContribution: ProviderContributionSummaryDto = {
     extensionId: "built-in/hybrid-cloud",
     providerId: "hybrid-cloud",
@@ -78,46 +78,35 @@ test("hybrid provider cards hide Add Model Manually when catalog-populated and s
       credentialsConfigured: true,
       contribution: hybridContribution,
       configErrors: [],
+      catalog: { state: "ready", refreshing: false },
       models: [
         {
           name: "catalog-model-1",
-          selection: { name: "catalog-model-1" },
+          inCatalog: true,
+          isManual: false,
           profile: { name: "catalog-model-1", capabilities: ["languageModel"], source: "catalog" },
           profileSource: "catalog",
-          delisted: false,
         },
-      ],
-    },
-    {
-      id: "hybrid-manual-mode",
-      extensionId: hybridContribution.extensionId,
-      provider: hybridContribution.providerId,
-      label: "Hybrid Manual Mode",
-      enabled: true,
-      status: "ready",
-      credentialsConfigured: true,
-      contribution: hybridContribution,
-      configErrors: [],
-      models: [
         {
-          name: "manual-model-1",
-          selection: { name: "manual-model-1" },
-          profile: { name: "manual-model-1", capabilities: ["languageModel"], source: "user" },
+          name: "manual-override-1",
+          inCatalog: false,
+          isManual: true,
+          profile: { name: "manual-override-1", capabilities: ["languageModel"], source: "user" },
           profileSource: "user",
-          delisted: false,
         },
       ],
     },
     {
-      id: "hybrid-empty-mode",
-      extensionId: hybridContribution.extensionId,
-      provider: hybridContribution.providerId,
-      label: "Hybrid Empty Mode",
+      id: "catalog-only-loading",
+      extensionId: catalogOnlyContribution.extensionId,
+      provider: catalogOnlyContribution.providerId,
+      label: "Catalog Only Loading",
       enabled: true,
       status: "ready",
       credentialsConfigured: true,
-      contribution: hybridContribution,
+      contribution: catalogOnlyContribution,
       configErrors: [],
+      catalog: { state: "loading", refreshing: true },
       models: [],
     },
     {
@@ -130,6 +119,7 @@ test("hybrid provider cards hide Add Model Manually when catalog-populated and s
       credentialsConfigured: true,
       contribution: catalogOnlyContribution,
       configErrors: [],
+      catalog: { state: "empty", refreshing: false },
       models: [],
     },
     {
@@ -145,10 +135,10 @@ test("hybrid provider cards hide Add Model Manually when catalog-populated and s
       models: [
         {
           name: "endpoint-model-1",
-          selection: { name: "endpoint-model-1" },
+          inCatalog: false,
+          isManual: true,
           profile: { name: "endpoint-model-1", capabilities: ["languageModel"], source: "user" },
           profileSource: "user",
-          delisted: false,
         },
       ],
     },
@@ -164,9 +154,21 @@ test("hybrid provider cards hide Add Model Manually when catalog-populated and s
         config: {},
       })),
       models: [],
-      activeModel: { providerId: "hybrid-catalog-mode", name: "catalog-model-1" },
+      activeModel: { providerId: "hybrid-catalog-mode", name: "missing-active-model" },
+      secondaryLanguageModel: { providerId: "hybrid-catalog-mode", name: "missing-secondary" },
     },
   } as unknown as DesktopSnapshot;
+
+  const onSavePatch = vi.fn().mockResolvedValue(true);
+  const onProviderModelsRefresh = vi.fn().mockResolvedValue({
+    instanceId: "hybrid-catalog-mode",
+    models: [],
+  });
+  const onProviderManualModelsRemove = vi.fn().mockResolvedValue({
+    instance: { id: "hybrid-catalog-mode" },
+    removed: true,
+    clearedRoles: [],
+  });
 
   render(
     <UiTestProviders>
@@ -178,11 +180,12 @@ test("hybrid provider cards hide Add Model Manually when catalog-populated and s
           providerInstances={instances}
           modelsBusy={false}
           modelsPreviewBusy={false}
-          onSavePatch={vi.fn()}
+          onSavePatch={onSavePatch}
           onProviderConnect={vi.fn()}
           onProviderDisconnect={vi.fn()}
-          onProviderModelsRefresh={vi.fn()}
-          onProviderModelsAdd={vi.fn()}
+          onProviderModelsRefresh={onProviderModelsRefresh}
+          onProviderManualModelsAdd={vi.fn()}
+          onProviderManualModelsRemove={onProviderManualModelsRemove}
           onProviderAuthBegin={vi.fn()}
           onProviderAuthPoll={vi.fn()}
           onProviderAuthCancel={vi.fn()}
@@ -194,17 +197,61 @@ test("hybrid provider cards hide Add Model Manually when catalog-populated and s
 
   const cardForLabel = (label: string): HTMLElement => {
     const labelEl = screen.getByText(label);
-    const cardHeader = labelEl.closest("div.flex.items-center.justify-between");
-    expect(cardHeader).not.toBeNull();
-    return cardHeader as HTMLElement;
+    const card = labelEl.closest("div.overflow-hidden");
+    expect(card).not.toBeNull();
+    return card as HTMLElement;
   };
 
-  // Hybrid in catalog mode and catalog-only cards must NOT render Add Model Manually.
-  expect(cardForLabel("Hybrid Catalog Mode").textContent).not.toContain("Add Model Manually");
-  expect(cardForLabel("Catalog Only Empty").textContent).not.toContain("Add Model Manually");
+  // Unavailable configured default roles render a non-intrusive warning banner; optional roles expose Clear.
+  const statusBanner = screen.getByRole("status");
+  expect(statusBanner.textContent).toContain("missing-active-model");
+  const clearButtons = within(statusBanner).getAllByRole("button", { name: "Clear" });
+  expect(clearButtons).toHaveLength(1);
+  fireEvent.click(clearButtons[0]!);
+  expect(onSavePatch).toHaveBeenCalledWith({
+    secondaryLanguageModel: { providerId: "", name: "" },
+  });
 
-  // Hybrid in manual mode (with user models or empty) and manual-only cards MUST render Add Model Manually.
-  expect(cardForLabel("Hybrid Manual Mode").textContent).toContain("Add Model Manually");
-  expect(cardForLabel("Hybrid Empty Mode").textContent).toContain("Add Model Manually");
-  expect(cardForLabel("Manual Only Populated").textContent).toContain("Add Model Manually");
+  // Hybrid (even with catalog models present) and manual-only cards render Add Model Manually;
+  // catalog-only cards do not.
+  const hybridCard = cardForLabel("Hybrid Catalog Mode");
+  const loadingCard = cardForLabel("Catalog Only Loading");
+  const emptyCard = cardForLabel("Catalog Only Empty");
+  const manualCard = cardForLabel("Manual Only Populated");
+
+  expect(within(hybridCard).getByRole("button", { name: "Add Model Manually" })).toBeTruthy();
+  expect(within(manualCard).getByRole("button", { name: "Add Model Manually" })).toBeTruthy();
+  expect(within(emptyCard).queryByRole("button", { name: "Add Model Manually" })).toBeNull();
+  expect(within(loadingCard).queryByRole("button", { name: "Add Model Manually" })).toBeNull();
+
+  // Catalog-capable cards show Refresh Models; refreshing cards disable it; manual-only cards omit it.
+  const hybridRefreshBtn = within(hybridCard).getByRole("button", { name: "Refresh Models" });
+  fireEvent.click(hybridRefreshBtn);
+  expect(onProviderModelsRefresh).toHaveBeenCalledWith({
+    instanceId: "hybrid-catalog-mode",
+    force: true,
+  });
+
+  const loadingRefreshBtn = within(loadingCard).getByRole("button", {
+    name: "Refresh Models",
+  }) as HTMLButtonElement;
+  expect(loadingRefreshBtn.disabled).toBe(true);
+  expect(within(manualCard).queryByRole("button", { name: "Refresh Models" })).toBeNull();
+
+  // Loading vs empty catalog body states.
+  expect(loadingCard.textContent).toContain("Loading models…");
+  expect(emptyCard.textContent).toContain(
+    "No models are currently available. Reconnect to refresh the catalog.",
+  );
+
+  // Manual models expose Remove Manual Model; catalog-only models never do.
+  const hybridRemoveButtons = within(hybridCard).getAllByRole("button", {
+    name: "Remove Manual Model",
+  });
+  expect(hybridRemoveButtons).toHaveLength(1);
+  fireEvent.click(hybridRemoveButtons[0]!);
+  expect(onProviderManualModelsRemove).toHaveBeenCalledWith({
+    instanceId: "hybrid-catalog-mode",
+    modelName: "manual-override-1",
+  });
 });

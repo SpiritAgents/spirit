@@ -110,25 +110,25 @@ function makeModelsFixture() {
       models: [
         {
           name: "model-alpha",
-          selection: { name: "model-alpha" },
+          inCatalog: true,
+          isManual: false,
           profile: {
             name: "model-alpha",
             source: "catalog",
             capabilities: ["languageModel", "imageGeneration"],
           },
           profileSource: "catalog",
-          delisted: false,
         },
         {
           name: "model-beta",
-          selection: { name: "model-beta" },
+          inCatalog: true,
+          isManual: false,
           profile: {
             name: "model-beta",
             source: "catalog",
             capabilities: ["languageModel", "imageGeneration"],
           },
           profileSource: "catalog",
-          delisted: false,
         },
       ],
     },
@@ -170,7 +170,8 @@ describe("ModelsSettingsPanel state safety", () => {
             onProviderConnect={vi.fn() as never}
             onProviderDisconnect={vi.fn() as never}
             onProviderModelsRefresh={vi.fn() as never}
-            onProviderModelsAdd={vi.fn() as never}
+            onProviderManualModelsAdd={vi.fn() as never}
+            onProviderManualModelsRemove={vi.fn() as never}
             onProviderAuthBegin={vi.fn() as never}
             onProviderAuthPoll={vi.fn() as never}
             onProviderAuthCancel={vi.fn() as never}
@@ -219,7 +220,8 @@ describe("ModelsSettingsPanel state safety", () => {
             onProviderConnect={vi.fn() as never}
             onProviderDisconnect={vi.fn() as never}
             onProviderModelsRefresh={vi.fn() as never}
-            onProviderModelsAdd={vi.fn() as never}
+            onProviderManualModelsAdd={vi.fn() as never}
+            onProviderManualModelsRemove={vi.fn() as never}
             onProviderAuthBegin={vi.fn() as never}
             onProviderAuthPoll={vi.fn() as never}
             onProviderAuthCancel={vi.fn() as never}

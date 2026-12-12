@@ -142,6 +142,7 @@ export class DesktopHostService {
     await this.controllers.runtime.shutdown();
     this.controllers.extensionUiTabs.shutdown();
     await this.controllers.extensionsMcp.shutdown();
+    this.controllers.providers.shutdown();
     await closeSharedDesktopServerClient();
   }
 
@@ -207,13 +208,20 @@ export class DesktopHostService {
   ): Promise<Api.ProviderModelsRefreshResponse> {
     return this.controllers.providers.providerModelsRefresh(request);
   }
-  providerModelsAdd(request: Api.ProviderModelsAddRequest): Promise<Api.ProviderModelsAddResponse> {
-    return this.controllers.providers.providerModelsAdd(request);
+  providerManualModelsAdd(
+    request: Api.ProviderManualModelsAddRequest,
+  ): Promise<Api.ProviderManualModelsAddResponse> {
+    return this.controllers.providers.providerManualModelsAdd(request);
   }
-  providerModelsUpdate(
-    request: Api.ProviderModelsUpdateRequest,
-  ): Promise<Api.ProviderModelsUpdateResponse> {
-    return this.controllers.providers.providerModelsUpdate(request);
+  providerManualModelsRemove(
+    request: Api.ProviderManualModelsRemoveRequest,
+  ): Promise<Api.ProviderManualModelsRemoveResponse> {
+    return this.controllers.providers.providerManualModelsRemove(request);
+  }
+  providerModelsUpdatePreferences(
+    request: Api.ProviderModelsUpdatePreferencesRequest,
+  ): Promise<Api.ProviderModelsUpdatePreferencesResponse> {
+    return this.controllers.providers.providerModelsUpdatePreferences(request);
   }
   providerAuthBegin(request: Api.ProviderAuthBeginRequest): Promise<Api.ProviderAuthBeginResponse> {
     return this.controllers.providers.providerAuthBegin(request);

@@ -247,6 +247,8 @@
     "secondaryLanguageModelUsage": "ドリーム収集、ワークツリー命名、エディターの Tab 補完、その他のセカンダリバックグラウンドタスクに使用されます。",
     "noDefaultRolesForModel": "このモデルには設定可能なデフォルトロールがありません。",
     "selectProvider": "プロバイダを選択",
+    "reconnectProvider": "再接続",
+    "providerCatalogEmpty": "現在利用可能なモデルはありません。カタログを更新するには再接続してください。",
     "modelName": "モデル名",
     "modelCapabilities": "モデル機能",
     "endpointRequired": "エンドポイントは空にできません。",
@@ -294,7 +296,10 @@
     "deny": "拒否",
     "allow": "許可",
     "unknownCapabilities": "機能不明",
-    "modelDelisted": "掲載終了",
+    "modelUnavailableHint": "このモデルは現在利用できません。続行するには別のモデルを選択してください。",
+    "refreshModels": "モデルを更新",
+    "removeManualModel": "手動モデルを削除",
+    "defaultRoleUnavailableNotice": "設定済みの{{role}}（{{model}}）は現在利用できません。利用可能なモデルを選択してください。",
     "providerUnavailable": "利用不可",
     "providerUnavailableExtensionMissing": "プロバイダー拡張機能がインストールされていません。拡張機能からインストールして接続を復元してください。",
     "providerUnavailableExtensionDisabled": "プロバイダー拡張機能が無効です。拡張機能で有効にして接続を復元してください。",
@@ -318,7 +323,9 @@
     "providerAuthLoopbackUnavailable": "リモートアクセス時はブラウザのループバック認証を利用できません。ローカルホストから接続するか、別の認証方法を使用してください。",
     "providerFieldRequired": "{{field}}は必須です。",
     "providerAddManualModel": "モデルを手動で追加",
-    "providerLoadingModels": "モデルを読み込んでいます…"
+    "providerLoadingModels": "モデルを読み込んでいます…",
+    "providerManualEmpty": "手動モデルはまだ追加されていません。このプロバイダーを使用するには、モデルを追加してください。",
+    "clearRoleModel": "クリア"
   },
   "threadSidebar": {
     "currentWorkspace": "現在のワークスペース",

@@ -16,15 +16,15 @@ test("buildNeutralPickerModels excludes unavailable instances by default and inc
       models: [
         {
           name: "ready-model",
-          selection: {
-            name: "ready-model",
+          inCatalog: true,
+          isManual: false,
+          preferences: {
             effort: "high",
             thinkingEnabled: false,
             serviceTier: "fast",
             mode: "pro",
           },
           profileSource: "catalog",
-          delisted: false,
           profile: {
             name: "ready-model",
             displayName: "Ready Model",
@@ -51,9 +51,9 @@ test("buildNeutralPickerModels excludes unavailable instances by default and inc
       models: [
         {
           name: "disabled-model",
-          selection: { name: "disabled-model" },
-          profileSource: "catalog",
-          delisted: false,
+          inCatalog: false,
+          isManual: true,
+          profileSource: "user",
           profile: {
             name: "disabled-model",
             capabilities: ["languageModel"],
@@ -69,6 +69,8 @@ test("buildNeutralPickerModels excludes unavailable instances by default and inc
     [{ providerId: "provider-ready", name: "ready-model" }],
   );
   assert.equal(visibleModels[0].displayName, "Ready Model");
+  assert.equal(visibleModels[0].inCatalog, true);
+  assert.equal(visibleModels[0].isManual, false);
   assert.equal(visibleModels[0].effort, "high");
   assert.equal(visibleModels[0].thinkingEnabled, false);
   assert.equal(visibleModels[0].serviceTier, "fast");
@@ -92,6 +94,8 @@ test("buildNeutralPickerModels excludes unavailable instances by default and inc
       { providerId: "provider-disabled", name: "disabled-model" },
     ],
   );
+  assert.equal(allModels[1].inCatalog, false);
+  assert.equal(allModels[1].isManual, true);
 
   assert.deepEqual(buildNeutralPickerModels([]), []);
   assert.deepEqual(buildNeutralPickerModels(undefined), []);

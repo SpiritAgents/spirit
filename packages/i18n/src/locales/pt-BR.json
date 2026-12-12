@@ -247,6 +247,8 @@
     "secondaryLanguageModelUsage": "Usado para coleção dream, nomeação de worktree, conclusão de Tab no editor e outras tarefas secundárias em segundo plano.",
     "noDefaultRolesForModel": "Este modelo atualmente não possui funções padrão que possam ser definidas.",
     "selectProvider": "Selecionar Provedor",
+    "reconnectProvider": "Reconectar",
+    "providerCatalogEmpty": "Nenhum modelo está disponível no momento. Reconecte para atualizar o catálogo.",
     "modelName": "Nome do modelo",
     "modelCapabilities": "Capacidades do modelo",
     "endpointRequired": "O endpoint não pode estar vazio.",
@@ -294,7 +296,10 @@
     "deny": "Negar",
     "allow": "Permitir",
     "unknownCapabilities": "Capacidades desconhecidas",
-    "modelDelisted": "Removido do catálogo",
+    "modelUnavailableHint": "Este modelo não está mais disponível. Selecione outro modelo para continuar.",
+    "refreshModels": "Atualizar Modelos",
+    "removeManualModel": "Remover Modelo Manual",
+    "defaultRoleUnavailableNotice": "A função configurada {{role}} ({{model}}) está indisponível no momento. Selecione um modelo disponível.",
     "providerUnavailable": "Indisponível",
     "providerUnavailableExtensionMissing": "A extensão do provedor não está instalada. Instale-a em Extensões para restaurar esta conexão.",
     "providerUnavailableExtensionDisabled": "A extensão do provedor está desativada. Ative-a em Extensões para restaurar esta conexão.",
@@ -318,7 +323,9 @@
     "providerAuthLoopbackUnavailable": "A autorização por loopback do navegador não está disponível no acesso remoto. Conecte-se a partir do host local ou use outro método de autenticação.",
     "providerFieldRequired": "{{field}} é obrigatório.",
     "providerAddManualModel": "Adicionar modelo manualmente",
-    "providerLoadingModels": "Carregando modelos…"
+    "providerLoadingModels": "Carregando modelos…",
+    "providerManualEmpty": "Nenhum modelo manual adicionado ainda. Adicione um modelo para começar a usar este provedor.",
+    "clearRoleModel": "Limpar"
   },
   "threadSidebar": {
     "currentWorkspace": "Workspace Atual",

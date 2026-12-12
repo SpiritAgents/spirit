@@ -232,7 +232,7 @@ test("ProviderConnectDialog updates schema labels, placeholders, and active vali
         onOpenChange={() => undefined}
         onProviderConnect={noop}
         onProviderModelsRefresh={noop}
-        onProviderModelsAdd={noop}
+        onProviderManualModelsAdd={noop}
         onProviderAuthBegin={noop}
         onProviderAuthPoll={noop}
         onProviderAuthCancel={noop}

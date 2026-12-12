@@ -412,7 +412,7 @@ export default function App() {
                               modelsBusy={runtime.busyAction === "models"}
                               onProviderConnect={runtime.providerConnect}
                               onProviderModelsRefresh={runtime.providerModelsRefresh}
-                              onProviderModelsAdd={runtime.providerModelsAdd}
+                              onProviderManualModelsAdd={runtime.providerManualModelsAdd}
                               onProviderAuthBegin={runtime.providerAuthBegin}
                               onProviderAuthPoll={runtime.providerAuthPoll}
                               onProviderAuthCancel={runtime.providerAuthCancel}
