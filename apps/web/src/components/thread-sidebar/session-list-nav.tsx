@@ -133,7 +133,7 @@ export function SessionListNav({
   const canSessionContextMenu = canTogglePinSession || canRenameSession || canDeleteSession;
 
   const nav = (
-    <RovingFocusGroup asChild orientation="vertical" tabIndex={-1}>
+    <RovingFocusGroup asChild orientation="vertical">
       <nav
         className="flex min-w-0 flex-col gap-0.5"
         aria-label={ariaLabel}

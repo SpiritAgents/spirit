@@ -63,27 +63,27 @@ export function SessionsSidebarContent({
   return (
     <div className={cn("min-w-0 px-1.5", sidebarSessionsScrollInsetClass)}>
       {showPinned ? (
-        <SessionListNav
-          ariaLabel={t("threadSidebar.pinned")}
-          canTogglePinSession={canTogglePinSession}
-          canRenameSession={canRenameSession}
-          canDeleteSession={canDeleteSession}
-          contextMenuSession={actions.contextMenuSession}
-          contextMenuSessionRef={actions.contextMenuSessionRef}
-          renameSessionBusy={renameSessionBusy}
-          deleteSessionBusy={deleteSessionBusy}
-          onSessionContextMenuCapture={actions.handleSessionContextMenuCapture}
-          onContextMenuOpenChange={actions.handleContextMenuOpenChange}
-          onContextMenuCloseAutoFocus={actions.handleContextMenuCloseAutoFocus}
-          onRequestRename={actions.handleRenameStartFromMenu}
-          onRequestTogglePin={actions.handleTogglePin}
-          onRequestDelete={actions.handleContextMenuDelete}
+        <SidebarSectionCollapsible
+          label={t("threadSidebar.pinned")}
+          expanded={model.pinnedSectionExpanded}
+          disabled={disabled}
+          onOpenChange={model.setPinnedSectionExpandedPersisted}
         >
-          <SidebarSectionCollapsible
-            label={t("threadSidebar.pinned")}
-            expanded={model.pinnedSectionExpanded}
-            disabled={disabled}
-            onOpenChange={model.setPinnedSectionExpandedPersisted}
+          <SessionListNav
+            ariaLabel={t("threadSidebar.pinned")}
+            canTogglePinSession={canTogglePinSession}
+            canRenameSession={canRenameSession}
+            canDeleteSession={canDeleteSession}
+            contextMenuSession={actions.contextMenuSession}
+            contextMenuSessionRef={actions.contextMenuSessionRef}
+            renameSessionBusy={renameSessionBusy}
+            deleteSessionBusy={deleteSessionBusy}
+            onSessionContextMenuCapture={actions.handleSessionContextMenuCapture}
+            onContextMenuOpenChange={actions.handleContextMenuOpenChange}
+            onContextMenuCloseAutoFocus={actions.handleContextMenuCloseAutoFocus}
+            onRequestRename={actions.handleRenameStartFromMenu}
+            onRequestTogglePin={actions.handleTogglePin}
+            onRequestDelete={actions.handleContextMenuDelete}
           >
             <FlatSessionList
               sessions={model.pinnedSessions}
@@ -98,8 +98,8 @@ export function SessionsSidebarContent({
               onSelectSession={onSelectSession}
               onLoadMore={model.loadMorePinnedSessions}
             />
-          </SidebarSectionCollapsible>
-        </SessionListNav>
+          </SessionListNav>
+        </SidebarSectionCollapsible>
       ) : null}
       {showPinned && (showWorkspaces || showUnbound) ? <div className="h-2" aria-hidden /> : null}
       {showWorkspaces ? (
@@ -198,44 +198,44 @@ export function SessionsSidebarContent({
         </SidebarSectionCollapsible>
       ) : null}
       {showWorkspaces && showUnbound ? <div className="h-2" aria-hidden /> : null}
-      <SessionListNav
-        ariaLabel={t("threadSidebar.workspaceThreadsAria")}
-        canTogglePinSession={canTogglePinSession}
-        canRenameSession={canRenameSession}
-        canDeleteSession={canDeleteSession}
-        contextMenuSession={actions.contextMenuSession}
-        contextMenuSessionRef={actions.contextMenuSessionRef}
-        renameSessionBusy={renameSessionBusy}
-        deleteSessionBusy={deleteSessionBusy}
-        onSessionContextMenuCapture={actions.handleSessionContextMenuCapture}
-        onContextMenuOpenChange={actions.handleContextMenuOpenChange}
-        onContextMenuCloseAutoFocus={actions.handleContextMenuCloseAutoFocus}
-        onRequestRename={actions.handleRenameStartFromMenu}
-        onRequestTogglePin={actions.handleTogglePin}
-        onRequestDelete={actions.handleContextMenuDelete}
-      >
-        {showUnbound ? (
-          <SidebarSectionCollapsible
-            label={t("threadSidebar.noWorkspaceThreads")}
-            expanded={model.noWorkspaceSectionExpanded}
-            disabled={disabled}
-            headerClassName="pt-1"
-            onOpenChange={model.setNoWorkspaceSectionExpandedPersisted}
-            contextMenu={
-              canDeleteSession
-                ? {
-                    ariaLabel: t("threadSidebar.sectionActions"),
-                    itemLabel: t("common.delete"),
-                    disabled: sectionBulkBusy || model.noWorkspaceSectionHasBusySession,
-                    disabledTitle: model.noWorkspaceSectionHasBusySession
-                      ? t("threadSidebar.cannotDeleteBusyInSection")
-                      : undefined,
-                    onSelect: () => {
-                      actions.openSectionBulkDialog("no-workspace-section");
-                    },
-                  }
-                : undefined
-            }
+      {showUnbound ? (
+        <SidebarSectionCollapsible
+          label={t("threadSidebar.noWorkspaceThreads")}
+          expanded={model.noWorkspaceSectionExpanded}
+          disabled={disabled}
+          headerClassName="pt-1"
+          onOpenChange={model.setNoWorkspaceSectionExpandedPersisted}
+          contextMenu={
+            canDeleteSession
+              ? {
+                  ariaLabel: t("threadSidebar.sectionActions"),
+                  itemLabel: t("common.delete"),
+                  disabled: sectionBulkBusy || model.noWorkspaceSectionHasBusySession,
+                  disabledTitle: model.noWorkspaceSectionHasBusySession
+                    ? t("threadSidebar.cannotDeleteBusyInSection")
+                    : undefined,
+                  onSelect: () => {
+                    actions.openSectionBulkDialog("no-workspace-section");
+                  },
+                }
+              : undefined
+          }
+        >
+          <SessionListNav
+            ariaLabel={t("threadSidebar.workspaceThreadsAria")}
+            canTogglePinSession={canTogglePinSession}
+            canRenameSession={canRenameSession}
+            canDeleteSession={canDeleteSession}
+            contextMenuSession={actions.contextMenuSession}
+            contextMenuSessionRef={actions.contextMenuSessionRef}
+            renameSessionBusy={renameSessionBusy}
+            deleteSessionBusy={deleteSessionBusy}
+            onSessionContextMenuCapture={actions.handleSessionContextMenuCapture}
+            onContextMenuOpenChange={actions.handleContextMenuOpenChange}
+            onContextMenuCloseAutoFocus={actions.handleContextMenuCloseAutoFocus}
+            onRequestRename={actions.handleRenameStartFromMenu}
+            onRequestTogglePin={actions.handleTogglePin}
+            onRequestDelete={actions.handleContextMenuDelete}
           >
             <FlatSessionList
               sessions={model.unboundSessions}
@@ -250,9 +250,9 @@ export function SessionsSidebarContent({
               onSelectSession={onSelectSession}
               onLoadMore={model.loadMoreUnboundSessions}
             />
-          </SidebarSectionCollapsible>
-        ) : null}
-      </SessionListNav>
+          </SessionListNav>
+        </SidebarSectionCollapsible>
+      ) : null}
     </div>
   );
 }
