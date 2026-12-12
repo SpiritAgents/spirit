@@ -39,9 +39,7 @@ export type SettingsFormState = {
   imageGenerationModel?: ModelRef;
   videoGenerationModel?: ModelRef;
   secondaryLanguageModel?: ModelRef;
-  apiBase: string;
   uiLocale: string;
-  apiKey: string;
   translucency: TranslucencyPreference;
   systemNotifications: boolean;
   trayIcon: boolean;

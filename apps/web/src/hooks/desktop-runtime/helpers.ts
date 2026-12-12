@@ -154,7 +154,6 @@ export function updateConfigFromSettingsForm(
     imageGenerationModel: s.imageGenerationModel,
     videoGenerationModel: s.videoGenerationModel,
     secondaryLanguageModel: s.secondaryLanguageModel,
-    apiBase: s.apiBase,
     translucency: s.translucency,
     systemNotifications: s.systemNotifications,
     trayIcon: s.trayIcon,
@@ -186,7 +185,6 @@ export function updateConfigFromSettingsForm(
       },
     },
     ...(s.uiLocale.trim() ? { uiLocale: s.uiLocale.trim() } : { uiLocale: undefined }),
-    ...(s.apiKey.trim() ? { apiKey: s.apiKey.trim() } : undefined),
   };
 }
 

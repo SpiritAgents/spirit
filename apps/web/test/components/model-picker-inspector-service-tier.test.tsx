@@ -65,7 +65,6 @@ function tierModel(
   const tiers = "serviceTiers" in overrides ? serviceTiers : STANDARD_TIERS;
   return {
     name,
-    apiBase: "https://provider.example/v1",
     providerId,
     ref: rest.ref ?? { providerId, name },
     profile: {

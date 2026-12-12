@@ -13,6 +13,7 @@ import { parseTranslucencyPreference } from "@spiritagent/api/lib/translucency";
 import type {
   DesktopSnapshot,
   DesktopWorkspaceBinding,
+  ProviderModelIntentPatch,
   UpdateConfigRequest,
 } from "@spiritagent/api/types";
 import {
@@ -28,7 +29,6 @@ import {
   loadHostMetadata,
   normalizeAgentsConfig,
   normalizeDreamConfig,
-  saveApiKeyForProvider,
   saveConfig,
   spiritDataDir,
   type DesktopConfigFile,
@@ -65,7 +65,11 @@ export interface HostModelCommandContext {
   invalidateToolExecutors(): void;
   applyWebToolExposureToRuntimes(exposure: { webFetchEnabled: boolean }): Promise<void>;
   refreshLspSnapshot(): Promise<void>;
-  updateProviderModel?(instanceId: string, model: ModelEntry): Promise<void>;
+  updateProviderModel?(
+    instanceId: string,
+    modelName: string,
+    patch: ProviderModelIntentPatch,
+  ): Promise<ModelEntry | void>;
 }
 
 interface ModelEntryLocation {
@@ -112,22 +116,18 @@ export async function updateConfigCommand(
         }
       : undefined;
 
-    if (ctx.isRuntimeBusy() && Boolean(request.apiKey?.trim())) {
-      throw new Error(i18n.t("error.runtimeBusy"));
-    }
-
     const activeRef = request.activeModel;
     const requestedEffort = request.effort ?? request.reasoningEffort;
     const reasoningMode = request.reasoningMode;
     const thinkingEnabled = request.thinkingEnabled;
     const serviceTier = request.serviceTier;
-    let activeEntry: ModelEntryLocation | null = null;
     if (!isEmptyModelRef(activeRef)) {
-      activeEntry = findModelEntryInConfig(state.config, activeRef);
+      const activeEntry = findModelEntryInConfig(state.config, activeRef);
       if (!activeEntry) {
         throw new Error(i18n.t("error.modelNotFound", { name: activeRef.name }));
       }
       const { model } = activeEntry;
+      const modelPatch: ProviderModelIntentPatch = {};
       let modelKnobsUpdated = false;
       if (requestedEffort !== undefined) {
         const normalized = normalizeEffortToken(requestedEffort);
@@ -144,11 +144,7 @@ export async function updateConfigCommand(
             `Effort "${normalized}" is not in the declared efforts for model "${model.name}".`,
           );
         }
-        if (normalized === "default") {
-          delete model.effort;
-        } else {
-          model.effort = normalized;
-        }
+        modelPatch.effort = normalized === "default" ? null : normalized;
         modelKnobsUpdated = true;
       }
       if (reasoningMode !== undefined) {
@@ -162,16 +158,13 @@ export async function updateConfigCommand(
             `Mode "${reasoningMode}" is not in the declared modes for model "${model.name}".`,
           );
         }
-        if (reasoningMode === "standard" || reasoningMode.trim().length === 0) {
-          delete model.mode;
-        } else {
-          model.mode = reasoningMode;
-        }
+        modelPatch.mode =
+          reasoningMode === "standard" || reasoningMode.trim().length === 0 ? null : reasoningMode;
         modelKnobsUpdated = true;
       }
       if (serviceTier !== undefined) {
         if (serviceTier === null || serviceTier.trim().length === 0) {
-          delete model.serviceTier;
+          modelPatch.serviceTier = null;
         } else {
           const declaredTiers = model.profile?.serviceTiers?.map((t) => t.id);
           if (Array.isArray(declaredTiers) && !declaredTiers.includes(serviceTier)) {
@@ -179,7 +172,7 @@ export async function updateConfigCommand(
               `Service tier "${serviceTier}" is not in the declared serviceTiers for model "${model.name}".`,
             );
           }
-          model.serviceTier = serviceTier;
+          modelPatch.serviceTier = serviceTier;
         }
         modelKnobsUpdated = true;
       }
@@ -190,11 +183,48 @@ export async function updateConfigCommand(
             `Model "${model.name}" does not support switchable thinking; cannot set thinkingEnabled.`,
           );
         }
-        model.thinkingEnabled = thinkingEnabled;
+        modelPatch.thinkingEnabled = thinkingEnabled;
         modelKnobsUpdated = true;
       }
-      if (modelKnobsUpdated && ctx.updateProviderModel) {
-        await ctx.updateProviderModel(activeEntry.provider.id, { ...model });
+      if (modelKnobsUpdated) {
+        const merged = ctx.updateProviderModel
+          ? await ctx.updateProviderModel(activeEntry.provider.id, model.name, modelPatch)
+          : undefined;
+        if (merged) {
+          const modelIndex = activeEntry.provider.models.indexOf(model);
+          if (modelIndex >= 0) {
+            activeEntry.provider.models[modelIndex] = structuredClone(merged);
+          }
+        } else {
+          if ("effort" in modelPatch) {
+            if (modelPatch.effort === null || modelPatch.effort === undefined) {
+              delete model.effort;
+            } else {
+              model.effort = modelPatch.effort;
+            }
+          }
+          if ("mode" in modelPatch) {
+            if (modelPatch.mode === null || modelPatch.mode === undefined) {
+              delete model.mode;
+            } else {
+              model.mode = modelPatch.mode;
+            }
+          }
+          if ("serviceTier" in modelPatch) {
+            if (modelPatch.serviceTier === null || modelPatch.serviceTier === undefined) {
+              delete model.serviceTier;
+            } else {
+              model.serviceTier = modelPatch.serviceTier;
+            }
+          }
+          if ("thinkingEnabled" in modelPatch) {
+            if (modelPatch.thinkingEnabled === null || modelPatch.thinkingEnabled === undefined) {
+              delete model.thinkingEnabled;
+            } else {
+              model.thinkingEnabled = modelPatch.thinkingEnabled;
+            }
+          }
+        }
       }
       state.config.activeModel = {
         providerId: activeRef.providerId.trim(),
@@ -202,7 +232,6 @@ export async function updateConfigCommand(
       };
     } else {
       state.config.activeModel = emptyModelRef();
-      activeEntry = null;
     }
 
     state.config.uiLocale = request.uiLocale?.trim() || undefined;
@@ -351,9 +380,6 @@ export async function updateConfigCommand(
       });
     }
     await saveConfig(state.config);
-    if (request.apiKey?.trim() && activeEntry) {
-      await saveApiKeyForProvider(activeEntry.provider.id, request.apiKey);
-    }
 
     const agentModeNow = state.config.agentMode ?? "agent";
     const lspEnabledChanged = state.config.agents.lsp.enabled !== prevLspEnabled;
@@ -400,7 +426,6 @@ export async function updateConfigCommand(
       !transportOrPlanChanged &&
       !lspEnabledChanged &&
       agentModeNow === prevAgentMode &&
-      !request.apiKey?.trim() &&
       activeModelProfile !== null &&
       prevActiveModelInference !== undefined &&
       modelRefsEqual(state.config.activeModel, prevActiveModel) &&
@@ -408,7 +433,7 @@ export async function updateConfigCommand(
         activeModelProfile.reasoningMode !== prevActiveModelInference.reasoningMode ||
         activeModelProfile.thinkingEnabled !== prevActiveModelInference.thinkingEnabled ||
         activeModelProfile.serviceTier !== prevActiveModelInference.serviceTier);
-    const deferRuntimeRefresh = wasBusy && transportOrPlanChanged && !request.apiKey?.trim();
+    const deferRuntimeRefresh = wasBusy && transportOrPlanChanged;
 
     if (deferRuntimeRefresh) {
       ctx.activeBundle().deferredRuntimeRefreshWhileBusy = true;

@@ -59,7 +59,6 @@ import { resolveModelProfile } from "@spiritagent/sessions/host/model-config-acc
 import type { RemoteDesktopRuntime } from "@spiritagent/sessions/host/remote-runtime";
 import { buildDesktopRuntimeBasicInfo } from "@spiritagent/sessions/host/runtime";
 import { refreshMcpServices } from "@spiritagent/sessions/host/service-mcp";
-import { currentApiBase } from "@spiritagent/sessions/host/service-utils";
 import { markSessionStarted, type SessionBundle } from "@spiritagent/sessions/host/session-bundle";
 import {
   abortConversationCommand,
@@ -356,7 +355,6 @@ export class ConversationController {
         export_version: 2,
         exported_at_unix_secs: exportedAtUnixSecs,
         active_model: modelRefKey(state.config.activeModel),
-        api_base: currentApiBase(state.config),
         working_directory: state.workspaceRoot,
         system_prompts: remoteState?.systemPrompts ?? {
           tool_agent: buildToolAgentHostPrompt(

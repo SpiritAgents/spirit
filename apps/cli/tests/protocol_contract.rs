@@ -5,13 +5,14 @@ use spirit::{
     host_protocol::{
         CliExtensionAuthor, CliExtensionCliUiHookEntry, CliExtensionDesktopCssEntry,
         CliExtensionSettingEntry, ConnectFormFieldKind, ConnectFormFieldTarget, EFFORT_TOKENS,
-        ProviderAuthBeginRequest, ProviderAuthBeginResponse, ProviderAuthCancelResponse,
-        ProviderAuthPollRequest, ProviderAuthPollResponse, ProviderAuthorizationStep,
-        ProviderConnectRequest, ProviderConnectResponse, ProviderListCatalogResponse,
-        ProviderListInstancesResponse, ProviderModelsAddRequest, ProviderModelsAddResponse,
-        ProviderModelsListResponse, ProviderModelsRefreshResponse, ProviderModelsUpdateRequest,
-        ProviderModelsUpdateResponse, SetActiveModelOption, WorkspaceCapabilityTrustDecision,
-        WorkspaceCapabilityTrustRequest, is_connect_form_field_visible, normalize_effort_token,
+        PatchField, ProviderAuthBeginRequest, ProviderAuthBeginResponse,
+        ProviderAuthCancelResponse, ProviderAuthPollRequest, ProviderAuthPollResponse,
+        ProviderAuthorizationStep, ProviderConnectRequest, ProviderConnectResponse,
+        ProviderListCatalogResponse, ProviderListInstancesResponse, ProviderModelsAddRequest,
+        ProviderModelsAddResponse, ProviderModelsListResponse, ProviderModelsRefreshResponse,
+        ProviderModelsUpdateRequest, ProviderModelsUpdateResponse, SetActiveModelOption,
+        WorkspaceCapabilityTrustDecision, WorkspaceCapabilityTrustRequest,
+        is_connect_form_field_visible, normalize_effort_token,
     },
     ports::{
         ArchivedLlmMessage, AssistantAuxArchiveEntry, ChatArchive, LlmContentPart,
@@ -366,14 +367,25 @@ fn provider_catalog_instances_models_and_auth_contract() {
 
     let models_update_req: ProviderModelsUpdateRequest =
         parse_section(&root, "provider", "modelsUpdateRequest");
+    assert_eq!(models_update_req.instance_id, "team-gateway");
+    assert_eq!(models_update_req.model_name, "studio-fast-v1");
     assert_eq!(
-        models_update_req.model.service_tier.as_deref(),
-        Some("priority")
+        models_update_req.patch.effort,
+        PatchField::Set("high".to_string())
+    );
+    assert_eq!(models_update_req.patch.service_tier, PatchField::Clear);
+    assert_eq!(models_update_req.patch.thinking_enabled, PatchField::Omit);
+    assert_eq!(models_update_req.patch.mode, PatchField::Omit);
+    assert_eq!(models_update_req.patch.profile, PatchField::Omit);
+    assert_eq!(
+        serde_json::to_value(&models_update_req).expect("serialize modelsUpdateRequest"),
+        root["provider"]["modelsUpdateRequest"]
     );
 
     let models_update_res: ProviderModelsUpdateResponse =
         parse_section(&root, "provider", "modelsUpdateResponse");
     assert_eq!(models_update_res.model.effort.as_deref(), Some("high"));
+    assert_eq!(models_update_res.model.service_tier, None);
 
     let auth_begin_req: ProviderAuthBeginRequest =
         parse_section(&root, "provider", "authBeginRequest");

@@ -184,12 +184,12 @@ describe("DesktopHostService provider sync, profile cache, timeouts, and complet
     await controller.applyContextUsageCatalogRefresh({
       bundle: activeBundle,
       usage: { inputTokens: 50_000 },
-      activeModel: { providerId: "provider-b", name: "shared-model", apiBase: "" },
+      activeModel: { providerId: "provider-b", name: "shared-model" },
     });
     await controller.applyContextUsageCatalogRefresh({
       bundle: activeBundle,
       usage: { inputTokens: 60_000 },
-      activeModel: { providerId: "provider-b", name: "shared-model", apiBase: "" },
+      activeModel: { providerId: "provider-b", name: "shared-model" },
     });
 
     // Must call non-forced provider.models.list ONCE for provider-b (never provider.models.refresh!)

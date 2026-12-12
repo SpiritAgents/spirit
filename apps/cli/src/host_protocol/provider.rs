@@ -3,7 +3,7 @@
 //! Mirrors `packages/api/src/provider-types.ts`, `packages/provider/src/connect-form.ts`,
 //! and `packages/provider/src/profile.ts` without any vendor knowledge.
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 
@@ -460,11 +460,70 @@ pub struct ProviderModelsRemoveResponse {
     pub cleared_roles: Vec<String>,
 }
 
+/// Tri-state field patch for JSON merge/patch RPCs:
+/// - `Omit`: field absent on the wire; preserve persisted value
+/// - `Clear`: serialized as JSON `null`; clear persisted value
+/// - `Set(T)`: serialized as JSON value; replace persisted value
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum PatchField<T> {
+    #[default]
+    Omit,
+    Clear,
+    Set(T),
+}
+
+impl<T> PatchField<T> {
+    pub fn is_omit(&self) -> bool {
+        matches!(self, Self::Omit)
+    }
+
+    pub fn from_option(value: Option<T>) -> Self {
+        match value {
+            Some(v) => Self::Set(v),
+            None => Self::Clear,
+        }
+    }
+}
+
+impl<T: Serialize> Serialize for PatchField<T> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Omit | Self::Clear => serializer.serialize_none(),
+            Self::Set(value) => value.serialize(serializer),
+        }
+    }
+}
+
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for PatchField<T> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        match Option::<T>::deserialize(deserializer)? {
+            Some(value) => Ok(Self::Set(value)),
+            None => Ok(Self::Clear),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderModelIntentPatch {
+    #[serde(default, skip_serializing_if = "PatchField::is_omit")]
+    pub effort: PatchField<String>,
+    #[serde(default, skip_serializing_if = "PatchField::is_omit")]
+    pub thinking_enabled: PatchField<bool>,
+    #[serde(default, skip_serializing_if = "PatchField::is_omit")]
+    pub service_tier: PatchField<String>,
+    #[serde(default, skip_serializing_if = "PatchField::is_omit")]
+    pub mode: PatchField<String>,
+    #[serde(default, skip_serializing_if = "PatchField::is_omit")]
+    pub profile: PatchField<Value>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderModelsUpdateRequest {
     pub instance_id: String,
-    pub model: ProviderModelIntent,
+    pub model_name: String,
+    pub patch: ProviderModelIntentPatch,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -564,4 +623,35 @@ pub struct ProviderAuthPollResponse {
 #[serde(rename_all = "camelCase")]
 pub struct ProviderAuthCancelResponse {
     pub ok: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn provider_model_intent_patch_distinguishes_omit_clear_and_set() {
+        let patch = ProviderModelIntentPatch {
+            effort: PatchField::Set("high".to_string()),
+            service_tier: PatchField::Clear,
+            ..ProviderModelIntentPatch::default()
+        };
+        let encoded = serde_json::to_value(&patch).expect("serialize patch");
+        assert_eq!(
+            encoded,
+            json!({
+                "effort": "high",
+                "serviceTier": null
+            })
+        );
+
+        let decoded: ProviderModelIntentPatch =
+            serde_json::from_value(encoded).expect("deserialize patch");
+        assert_eq!(decoded.effort, PatchField::Set("high".to_string()));
+        assert_eq!(decoded.service_tier, PatchField::Clear);
+        assert_eq!(decoded.thinking_enabled, PatchField::Omit);
+        assert_eq!(decoded.mode, PatchField::Omit);
+        assert_eq!(decoded.profile, PatchField::Omit);
+    }
 }

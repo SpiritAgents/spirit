@@ -8,9 +8,7 @@ export interface ComparableSettingsFormState {
   imageGenerationModel?: ModelRef;
   videoGenerationModel?: ModelRef;
   secondaryLanguageModel?: ModelRef;
-  apiBase: string;
   uiLocale: string;
-  apiKey: string;
   translucency: TranslucencyPreference;
   systemNotifications: boolean;
   trayIcon: boolean;
@@ -51,9 +49,7 @@ export function settingsFormStateEqual(
     optionalModelRefsEqual(left.imageGenerationModel, right.imageGenerationModel) &&
     optionalModelRefsEqual(left.videoGenerationModel, right.videoGenerationModel) &&
     optionalModelRefsEqual(left.secondaryLanguageModel, right.secondaryLanguageModel) &&
-    left.apiBase === right.apiBase &&
     left.uiLocale === right.uiLocale &&
-    left.apiKey === right.apiKey &&
     left.translucency === right.translucency &&
     left.systemNotifications === right.systemNotifications &&
     left.trayIcon === right.trayIcon &&

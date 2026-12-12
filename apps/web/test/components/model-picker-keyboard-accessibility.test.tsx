@@ -15,7 +15,6 @@ const originalElementFromPoint = document.elementFromPoint;
 function createModel(name: string, displayName: string): ModelPickerModelProfile {
   return {
     name,
-    apiBase: "https://provider.example/v1",
     providerId: "provider-a",
     ref: { providerId: "provider-a", name },
     effort: "default",

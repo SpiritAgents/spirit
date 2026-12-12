@@ -40,7 +40,8 @@ import {
 
 type ProviderJsonObject = NonNullable<ProviderConnectRequest["config"]>;
 type ProviderCredentialChannel = NonNullable<ProviderConnectRequest["credentialChannels"]>[string];
-type ProviderModelIntentEntry = ProviderModelsUpdateRequest["model"];
+type ProviderModelIntentEntry = NonNullable<ProviderConnectRequest["models"]>[number];
+type ProviderModelIntentPatch = ProviderModelsUpdateRequest["patch"];
 type ModelProfileOverride = NonNullable<ProviderModelIntentEntry["profile"]>;
 type TranslucencyPreference = NonNullable<UpdateConfigRequest["translucency"]>;
 
@@ -835,6 +836,65 @@ export function decodeProviderModelIntentEntry(
   };
 }
 
+const PROVIDER_MODEL_INTENT_PATCH_KEYS: ReadonlySet<string> = new Set([
+  "effort",
+  "thinkingEnabled",
+  "serviceTier",
+  "mode",
+  "profile",
+]);
+
+export function decodeProviderModelIntentPatch(
+  value: unknown,
+  fieldPath = "patch",
+): ProviderModelIntentPatch {
+  const obj = requireObject(value, fieldPath);
+  for (const key of Object.keys(obj)) {
+    if (!PROVIDER_MODEL_INTENT_PATCH_KEYS.has(key)) {
+      throw new BadRequestError(`Unexpected field "${fieldPath}.${key}".`);
+    }
+  }
+  const patch: ProviderModelIntentPatch = {};
+  if (obj.effort !== undefined) {
+    patch.effort =
+      obj.effort === null ? null : requireEnum(obj, "effort", EFFORT_TOKENS, `${fieldPath}.effort`);
+  }
+  if (obj.thinkingEnabled !== undefined) {
+    patch.thinkingEnabled =
+      obj.thinkingEnabled === null
+        ? null
+        : requireBoolean(obj, "thinkingEnabled", `${fieldPath}.thinkingEnabled`);
+  }
+  if (obj.serviceTier !== undefined) {
+    patch.serviceTier =
+      obj.serviceTier === null
+        ? null
+        : requireString(obj, "serviceTier", {
+            nonEmpty: true,
+            fieldPath: `${fieldPath}.serviceTier`,
+          });
+  }
+  if (obj.mode !== undefined) {
+    patch.mode =
+      obj.mode === null
+        ? null
+        : requireString(obj, "mode", {
+            nonEmpty: true,
+            fieldPath: `${fieldPath}.mode`,
+          });
+  }
+  if (obj.profile !== undefined) {
+    patch.profile =
+      obj.profile === null
+        ? null
+        : (decodeJsonObject(
+            obj.profile,
+            `${fieldPath}.profile`,
+          ) as unknown as ModelProfileOverride);
+  }
+  return patch;
+}
+
 export function decodeOptionalSetActiveModel(
   obj: Record<string, unknown>,
   key = "setActiveModel",
@@ -1014,12 +1074,12 @@ function decodeAgentsConfigUpdate(value: unknown, fieldPath: string): DesktopAge
 
 /**
  * Decodes `POST /api/config` into `UpdateConfigRequest`.
- * Note: deprecated `planMode` is intentionally neither decoded nor forwarded.
+ * Note: legacy `planMode`, `apiBase`, and `apiKey` are intentionally neither decoded nor forwarded;
+ * provider endpoints and credentials are mutated exclusively through Provider Host RPCs.
  */
 export function decodeUpdateConfigRequest(body: unknown): UpdateConfigRequest {
   const obj = requireObject(body);
   const activeModel = decodeModelRef(obj.activeModel, "activeModel", { allowEmpty: true });
-  const apiBase = requireString(obj, "apiBase");
   const imageGenerationModel = decodeOptionalModelRef(obj, "imageGenerationModel", {
     allowEmpty: true,
   });
@@ -1035,7 +1095,6 @@ export function decodeUpdateConfigRequest(body: unknown): UpdateConfigRequest {
   const thinkingEnabled = optionalBoolean(obj, "thinkingEnabled");
   const serviceTier = optionalNullableString(obj, "serviceTier");
   const uiLocale = optionalString(obj, "uiLocale");
-  const apiKey = optionalString(obj, "apiKey");
   const translucency = optionalEnum(obj, "translucency", TRANSLUCENCY_PREFERENCES);
   const systemNotifications = optionalBoolean(obj, "systemNotifications");
   const trayIcon = optionalBoolean(obj, "trayIcon");
@@ -1050,7 +1109,6 @@ export function decodeUpdateConfigRequest(body: unknown): UpdateConfigRequest {
 
   return {
     activeModel,
-    apiBase,
     ...(imageGenerationModel !== undefined ? { imageGenerationModel } : {}),
     ...(videoGenerationModel !== undefined ? { videoGenerationModel } : {}),
     ...(secondaryLanguageModel !== undefined ? { secondaryLanguageModel } : {}),
@@ -1060,7 +1118,6 @@ export function decodeUpdateConfigRequest(body: unknown): UpdateConfigRequest {
     ...(thinkingEnabled !== undefined ? { thinkingEnabled } : {}),
     ...(serviceTier !== undefined ? { serviceTier } : {}),
     ...(uiLocale !== undefined ? { uiLocale } : {}),
-    ...(apiKey !== undefined ? { apiKey } : {}),
     ...(translucency !== undefined ? { translucency } : {}),
     ...(systemNotifications !== undefined ? { systemNotifications } : {}),
     ...(trayIcon !== undefined ? { trayIcon } : {}),

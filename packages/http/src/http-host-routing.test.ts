@@ -215,18 +215,31 @@ describe("createDesktopHttpHost route dispatch and payload validation", () => {
     expect(healthRes.status).toBe(200);
     expect(await healthRes.json()).toEqual({ ok: true });
 
-    // POST /api/config strips deprecated planMode
+    // POST /api/config strips legacy planMode, apiBase, and apiKey
     const configRes = await fetch(`${baseUrl}/api/config`, {
       method: "POST",
       headers: authHeaders,
       body: JSON.stringify({
         activeModel: { providerId: "provider-a", name: "model-1" },
-        apiBase: "",
+        apiBase: "http://127.0.0.1:9999/v1",
+        apiKey: "sk-legacy-should-be-dropped",
         agentMode: "agent",
         planMode: true,
       }),
     });
     expect(configRes.status).toBe(200);
+
+    // POST /api/providers/models/update forwards field-level patch with set and null clear
+    const modelUpdateRes = await fetch(`${baseUrl}/api/providers/models/update`, {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({
+        instanceId: "provider-a",
+        modelName: "model-1",
+        patch: { effort: "high", serviceTier: null },
+      }),
+    });
+    expect(modelUpdateRes.status).toBe(200);
 
     // POST /api/sessions/split/model with valid modelRef
     const splitModelRes = await fetch(`${baseUrl}/api/sessions/split/model`, {
@@ -288,8 +301,17 @@ describe("createDesktopHttpHost route dispatch and payload validation", () => {
         payload: {
           request: {
             activeModel: { providerId: "provider-a", name: "model-1" },
-            apiBase: "",
             agentMode: "agent",
+          },
+        },
+      },
+      {
+        command: "providerModelsUpdate",
+        payload: {
+          request: {
+            instanceId: "provider-a",
+            modelName: "model-1",
+            patch: { effort: "high", serviceTier: null },
           },
         },
       },

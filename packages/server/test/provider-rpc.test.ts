@@ -628,7 +628,8 @@ describe("daemon provider.* RPC suite", () => {
       PROVIDER_MODELS_UPDATE,
       {
         instanceId: "studio",
-        model: { name: "studio-mini", effort: "low" },
+        modelName: "studio-mini",
+        patch: { effort: "low" },
       },
     );
     assert.equal(updatedModel.model.effort, "low");
@@ -967,7 +968,8 @@ describe("daemon provider.* RPC suite", () => {
       PROVIDER_MODELS_UPDATE,
       {
         instanceId: "alpha",
-        model: { name: "model-1", effort: "low" },
+        modelName: "model-1",
+        patch: { effort: "low" },
       },
       ctx,
     );
@@ -1042,5 +1044,168 @@ describe("daemon provider.* RPC suite", () => {
     assert.deepEqual(abortRes, { aborted: true });
     assert.equal(capturedSignal?.aborted, true);
     assert.deepEqual(await reqPromise, { operations: [] });
+  });
+
+  it("merges field-level provider.models.update patches across concurrent writes, clears single fields, and preserves manual profile", async () => {
+    const dataDir = await mkdtemp(path.join(tmpdir(), "spirit-provider-patch-"));
+    cleanups.push(() => rm(dataDir, { recursive: true, force: true }));
+
+    const manualProfile = {
+      displayName: "Custom Pro",
+      contextLength: 256_000,
+      applyPatch: true,
+    };
+
+    const configPath = path.join(dataDir, "config.json");
+    await writeFile(
+      configPath,
+      JSON.stringify(
+        {
+          schemaVersion: 1,
+          providers: [
+            {
+              id: "alpha",
+              extensionId: "test/alpha",
+              provider: "alpha",
+              enabled: true,
+              config: {},
+              models: [
+                {
+                  name: "model-1",
+                  thinkingEnabled: true,
+                  mode: "deep",
+                  profile: manualProfile,
+                },
+              ],
+            },
+          ],
+          activeModel: { providerId: "alpha", name: "model-1" },
+        },
+        null,
+        2,
+      ),
+    );
+
+    const extensionRuntime = new DaemonExtensionRuntime({ spiritDataDir: dataDir });
+    const providerRuntime = new DaemonProviderRuntime({
+      spiritDataDir: dataDir,
+      extensionRuntime,
+      keyringStore: createMemoryKeyringStore(),
+    });
+    cleanups.push(() => providerRuntime.dispose());
+
+    const ctx = {
+      providerRuntime,
+      onProvidersChanged: async () => {},
+    };
+
+    // Order 1: serviceTier then effort (two independent patches from the same initial state)
+    await handleProviderRpc(
+      PROVIDER_MODELS_UPDATE,
+      { instanceId: "alpha", modelName: "model-1", patch: { serviceTier: "priority" } },
+      ctx,
+    );
+    const afterOrder1 = (await handleProviderRpc(
+      PROVIDER_MODELS_UPDATE,
+      { instanceId: "alpha", modelName: "model-1", patch: { effort: "high" } },
+      ctx,
+    )) as { model: Record<string, unknown> };
+    assert.deepEqual(afterOrder1.model, {
+      name: "model-1",
+      effort: "high",
+      thinkingEnabled: true,
+      serviceTier: "priority",
+      mode: "deep",
+      profile: manualProfile,
+    });
+
+    // Clear both, then apply in reverse order (effort then serviceTier)
+    await handleProviderRpc(
+      PROVIDER_MODELS_UPDATE,
+      {
+        instanceId: "alpha",
+        modelName: "model-1",
+        patch: { serviceTier: null, effort: null },
+      },
+      ctx,
+    );
+    await handleProviderRpc(
+      PROVIDER_MODELS_UPDATE,
+      { instanceId: "alpha", modelName: "model-1", patch: { effort: "medium" } },
+      ctx,
+    );
+    const afterOrder2 = (await handleProviderRpc(
+      PROVIDER_MODELS_UPDATE,
+      { instanceId: "alpha", modelName: "model-1", patch: { serviceTier: "flex" } },
+      ctx,
+    )) as { model: Record<string, unknown> };
+    assert.deepEqual(afterOrder2.model, {
+      name: "model-1",
+      effort: "medium",
+      thinkingEnabled: true,
+      serviceTier: "flex",
+      mode: "deep",
+      profile: manualProfile,
+    });
+
+    // Concurrent interleaved writes under config write lock preserve both fields
+    await Promise.all([
+      handleProviderRpc(
+        PROVIDER_MODELS_UPDATE,
+        { instanceId: "alpha", modelName: "model-1", patch: { effort: "xhigh" } },
+        ctx,
+      ),
+      handleProviderRpc(
+        PROVIDER_MODELS_UPDATE,
+        { instanceId: "alpha", modelName: "model-1", patch: { serviceTier: "priority" } },
+        ctx,
+      ),
+    ]);
+    const persistedAfterConcurrent = JSON.parse(await readFile(configPath, "utf8")) as {
+      providers: Array<{ models: Array<Record<string, unknown>> }>;
+    };
+    assert.deepEqual(persistedAfterConcurrent.providers[0]?.models[0], {
+      name: "model-1",
+      effort: "xhigh",
+      thinkingEnabled: true,
+      serviceTier: "priority",
+      mode: "deep",
+      profile: manualProfile,
+    });
+
+    // Clearing a single field removes only that field and keeps everything else including manual profile
+    const afterSingleClear = (await handleProviderRpc(
+      PROVIDER_MODELS_UPDATE,
+      { instanceId: "alpha", modelName: "model-1", patch: { serviceTier: null } },
+      ctx,
+    )) as { model: Record<string, unknown> };
+    assert.deepEqual(afterSingleClear.model, {
+      name: "model-1",
+      effort: "xhigh",
+      thinkingEnabled: true,
+      mode: "deep",
+      profile: manualProfile,
+    });
+    assert.equal("serviceTier" in afterSingleClear.model, false);
+
+    // Invalid patch keys (including legacy name field) are rejected without corrupting config
+    await assert.rejects(
+      () =>
+        handleProviderRpc(
+          PROVIDER_MODELS_UPDATE,
+          { instanceId: "alpha", modelName: "model-1", patch: { name: "other" } },
+          ctx,
+        ),
+      /unknown key/,
+    );
+    await assert.rejects(
+      () =>
+        handleProviderRpc(
+          PROVIDER_MODELS_UPDATE,
+          { instanceId: "alpha", modelName: "model-1", patch: "not-an-object" },
+          ctx,
+        ),
+      /missing patch/,
+    );
   });
 });

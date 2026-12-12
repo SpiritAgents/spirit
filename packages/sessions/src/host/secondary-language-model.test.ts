@@ -59,7 +59,6 @@ test("resolveSecondaryLanguageModelName ignores non-language-model explicit conf
     providers: [
       {
         id: primaryProviderId,
-        apiBase: "https://fixture.invalid/v1",
         models: [chatModel, imageOnlyModel],
       },
     ],

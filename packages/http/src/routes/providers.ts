@@ -4,6 +4,7 @@ import {
   decodeOptionalSetActiveModel,
   decodeProviderCredentialChannels,
   decodeProviderModelIntentEntry,
+  decodeProviderModelIntentPatch,
   optionalBoolean,
   optionalJsonObjectField,
   optionalRecordOfStrings,
@@ -132,11 +133,13 @@ export const providerRoutes: readonly StaticApiRoute[] = [
     handler: ({ body, runHostCommand }) => {
       const obj = requireObject(body);
       const instanceId = requireString(obj, "instanceId", { nonEmpty: true });
-      const model = decodeProviderModelIntentEntry(obj.model, "model");
+      const modelName = requireString(obj, "modelName", { nonEmpty: true });
+      const patch = decodeProviderModelIntentPatch(obj.patch, "patch");
       return runHostCommand("providerModelsUpdate", {
         request: {
           instanceId,
-          model,
+          modelName,
+          patch,
         },
       });
     },

@@ -13,7 +13,7 @@ import {
   type DesktopAgentMode,
   type RichSegment,
 } from "@spiritagent/ui/composer";
-import { emptyModelRef, modelRefsEqual } from "@spiritagent/ui/model-picker";
+import { emptyModelRef } from "@spiritagent/ui/model-picker";
 import { setWebClientViewingSessionId } from "@/adapters/web";
 import type { SettingsFormState } from "@/components/settings/types";
 import { createComposerDraftStore, type ComposerDraftStore } from "@/hooks/composer-draft-store";
@@ -93,9 +93,7 @@ export function useDesktopRuntime(): DesktopRuntime {
     imageGenerationModel: undefined,
     videoGenerationModel: undefined,
     secondaryLanguageModel: undefined,
-    apiBase: "",
     uiLocale: getStoredLanguagePreference(),
-    apiKey: "",
     translucency: DEFAULT_TRANSLUCENCY,
     systemNotifications: true,
     trayIcon: true,
@@ -432,9 +430,6 @@ export function useDesktopRuntime(): DesktopRuntime {
       });
       setRuntimeError(effectiveNext.runtimeError ?? "");
       setSettings((current) => {
-        const activeModelProfile = effectiveNext.config.models.find((model) =>
-          modelRefsEqual(model.ref, effectiveNext.config.activeModel),
-        );
         const configAgentMode = (effectiveNext.config.agentMode ?? "agent") as DesktopAgentMode;
         // While a turn is in flight, poll may still carry the old config.agentMode; do not overwrite the optimistic agentMode set by saveSettingsPatch after the user dismissed the Chip.
         const turnInFlight =
@@ -481,9 +476,7 @@ export function useDesktopRuntime(): DesktopRuntime {
           imageGenerationModel: effectiveNext.config.imageGenerationModel,
           videoGenerationModel: effectiveNext.config.videoGenerationModel,
           secondaryLanguageModel: effectiveNext.config.secondaryLanguageModel,
-          apiBase: activeModelProfile?.apiBase ?? current.apiBase,
           uiLocale,
-          apiKey: current.apiKey,
           translucency,
           systemNotifications: next.config.systemNotifications !== false,
           trayIcon: next.config.trayIcon !== false,
@@ -615,12 +608,10 @@ export function useDesktopRuntime(): DesktopRuntime {
       if (!snapshot) {
         return;
       }
-      const model = snapshot.config.models.find((item) => modelRefsEqual(item.ref, modelRef));
       const current = settingsRef.current;
       const next: SettingsFormState = {
         ...current,
         activeModel: modelRef,
-        apiBase: model?.apiBase ?? current.apiBase,
       };
       settingsRef.current = next;
       setSettings(next);
@@ -640,7 +631,6 @@ export function useDesktopRuntime(): DesktopRuntime {
           );
           applySnapshot(res);
           setRuntimeError("");
-          setSettings((c) => ({ ...c, apiKey: "" }));
         } catch (error) {
           setRuntimeError(describeError(error));
         }
@@ -661,18 +651,10 @@ export function useDesktopRuntime(): DesktopRuntime {
 
       const prev = settingsRef.current;
       const nextActiveModel = patch.activeModel ?? prev.activeModel;
-      const resolvedApiBase =
-        patch.apiBase ??
-        (patch.activeModel !== undefined
-          ? (snapshotRef.current?.config.models.find((model) =>
-              modelRefsEqual(model.ref, nextActiveModel),
-            )?.apiBase ?? prev.apiBase)
-          : prev.apiBase);
       const s = {
         ...prev,
         ...patch,
         activeModel: nextActiveModel,
-        apiBase: resolvedApiBase,
       };
       settingsRef.current = s;
       setSettings(s);
@@ -699,10 +681,6 @@ export function useDesktopRuntime(): DesktopRuntime {
           applySnapshot(next);
         }
         setRuntimeError("");
-        setSettings((current) => ({
-          ...current,
-          apiKey: "",
-        }));
       } catch (error) {
         setRuntimeError(describeError(error));
       } finally {

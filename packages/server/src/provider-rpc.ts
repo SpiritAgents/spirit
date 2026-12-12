@@ -20,6 +20,7 @@ import {
 } from "@spiritagent/config";
 import { writeJsonAtomic } from "@spiritagent/config/atomic-file";
 import {
+  applyProviderModelIntentPatch,
   validateExtensionProviderConfigShell,
   type ExtensionSpiritConfigFile,
   type ProviderInstanceConfigEntry,
@@ -501,13 +502,10 @@ export async function handleProviderRpc(
 
     case PROVIDER_MODELS_UPDATE: {
       const instanceId = requiredString(params, "instanceId");
-      const rawModel = params["model"] as ProviderModelIntentEntry | undefined;
-      if (!rawModel || typeof rawModel !== "object" || typeof rawModel.name !== "string") {
-        throw new Error("missing model");
-      }
-      const modelName = rawModel.name.trim();
-      if (!modelName) {
-        throw new Error("missing model.name");
+      const modelName = requiredString(params, "modelName");
+      const rawPatch = params["patch"];
+      if (!isJsonObject(rawPatch)) {
+        throw new Error("missing patch");
       }
 
       const filePath = configFilePath(providerRuntime.spiritDataDir);
@@ -524,10 +522,11 @@ export async function handleProviderRpc(
           if (modelIdx < 0) {
             throw new ProviderModelNotFoundError(instanceId, modelName);
           }
-          const updatedModel: ProviderModelIntentEntry = {
-            ...structuredClone(rawModel),
-            name: modelName,
-          };
+          const updatedModel = applyProviderModelIntentPatch(
+            prev.models[modelIdx]!,
+            rawPatch,
+            "provider.models.update.patch",
+          );
           const nextModels = [...prev.models];
           nextModels[modelIdx] = updatedModel;
           const nextEntry: ProviderInstanceConfigEntry = {

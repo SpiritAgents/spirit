@@ -133,7 +133,6 @@ export type ModelCatalogEntry = {
 
 export type ModelCatalogHint = {
   providerId: string;
-  apiBase?: string;
   modelIds: string[];
   modelCatalog?: ModelCatalogEntry[];
   fetchedAtUnixMs?: number;
@@ -164,7 +163,6 @@ export type ModelPickerModelProfile = {
   ref: ModelRef;
   name: string;
   displayName?: string;
-  apiBase?: string;
   /** Resolved neutral profile (`undefined` when capabilities are explicitly unknown). */
   profile?: ModelPickerProfile;
   profileSource?: ModelProfileSource;

@@ -323,7 +323,6 @@ test("empty providerInstances renders the empty state instead of resurrecting st
           providerId: "stale-provider",
           ref: { providerId: "stale-provider", name: "stale-model" },
           name: "stale-model",
-          apiBase: "",
         },
       ],
       activeModel: { providerId: "", name: "" },
