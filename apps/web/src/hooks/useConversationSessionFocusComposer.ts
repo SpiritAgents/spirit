@@ -13,11 +13,16 @@ export type UseConversationSessionFocusComposerOptions = {
    * This does not include surface visibility: a false value must not count as leaving the page.
    */
   ready: boolean;
+  /**
+   * Monotonic counter incremented by explicit new-thread navigation actions so the
+   * composer still receives focus when the host reuses the same empty draft session ID.
+   */
+  focusRequestId?: number;
 };
 
 /**
- * Move focus to the focused pane composer after the conversation surface is entered
- * or the composer session changes.
+ * Move focus to the focused pane composer after the conversation surface is entered,
+ * the composer session changes, or an explicit new-thread navigation settles.
  *
  * Settings keeps the conversation tree mounted, so a return from settings does not
  * change the session ID and does not remount the composer. `surfaceLeft` records
@@ -28,8 +33,10 @@ export function useConversationSessionFocusComposer({
   focusComposer,
   surfaceActive,
   ready,
+  focusRequestId = 0,
 }: UseConversationSessionFocusComposerOptions): void {
   const lastFocusedSessionIdRef = useRef<string | null>(null);
+  const lastHandledFocusRequestIdRef = useRef(0);
   const surfaceLeftRef = useRef(false);
 
   useLayoutEffect(() => {
@@ -44,7 +51,8 @@ export function useConversationSessionFocusComposer({
 
     const surfaceEntry = surfaceLeftRef.current;
     const sessionChanged = lastFocusedSessionIdRef.current !== sessionId;
-    if (!surfaceEntry && !sessionChanged) {
+    const explicitRequest = focusRequestId > lastHandledFocusRequestIdRef.current;
+    if (!surfaceEntry && !sessionChanged && !explicitRequest) {
       return;
     }
 
@@ -61,6 +69,7 @@ export function useConversationSessionFocusComposer({
         return;
       }
       lastFocusedSessionIdRef.current = sessionId;
+      lastHandledFocusRequestIdRef.current = focusRequestId;
       surfaceLeftRef.current = false;
     };
     queueMicrotask(focus);
@@ -69,5 +78,5 @@ export function useConversationSessionFocusComposer({
       cancelled = true;
       cancelAnimationFrame(frame);
     };
-  }, [sessionId, focusComposer, ready, surfaceActive]);
+  }, [sessionId, focusComposer, focusRequestId, ready, surfaceActive]);
 }

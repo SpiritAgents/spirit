@@ -8,6 +8,7 @@ export type ConversationSessionFocusComposerBridgeProps = {
   sessionId: string;
   surfaceActive: boolean;
   ready: boolean;
+  focusRequestId?: number;
   composerAutomationApiRef?: MutableRefObject<FocusedPaneComposerControls | null>;
 };
 
@@ -16,6 +17,7 @@ export function ConversationSessionFocusComposerBridge({
   sessionId,
   surfaceActive,
   ready,
+  focusRequestId,
   composerAutomationApiRef,
 }: ConversationSessionFocusComposerBridgeProps) {
   const { getFocusedPaneComposerControls, layoutNavigationPending } = useConversationSplit();
@@ -44,6 +46,7 @@ export function ConversationSessionFocusComposerBridge({
     focusComposer,
     surfaceActive,
     ready: ready && !layoutNavigationPending,
+    focusRequestId,
   });
 
   return null;

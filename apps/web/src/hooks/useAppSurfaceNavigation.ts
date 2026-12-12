@@ -88,6 +88,10 @@ export function useAppSurfaceNavigation({
   onBeforeNewThreadNavigation,
 }: UseAppSurfaceNavigationOptions) {
   const [activeSurface, setActiveSurface] = useState<AppSurface>("conversation");
+  const [composerFocusRequestId, setComposerFocusRequestId] = useState(0);
+  const requestComposerFocus = useCallback(() => {
+    setComposerFocusRequestId((count) => count + 1);
+  }, []);
   const activeSurfaceRef = useRef(activeSurface);
   useLayoutEffect(() => {
     activeSurfaceRef.current = activeSurface;
@@ -401,6 +405,7 @@ export function useAppSurfaceNavigation({
     if (runtimeBusyAction === "reset") {
       return;
     }
+    requestComposerFocus();
     updateSessionNavTarget(null);
     const traversalId = ++historyTraversalIdRef.current;
     pendingHistorySessionRef.current = { traversalId, sessionId: null };
@@ -424,7 +429,13 @@ export function useAppSurfaceNavigation({
         });
       }
     });
-  }, [recordHistoryEntry, runtimeBusyAction, runtimeResetSession, updateSessionNavTarget]);
+  }, [
+    recordHistoryEntry,
+    requestComposerFocus,
+    runtimeBusyAction,
+    runtimeResetSession,
+    updateSessionNavTarget,
+  ]);
 
   const handleNewThreadInWorkspace = useCallback(
     async (workspaceRoot: string) => {
@@ -433,6 +444,7 @@ export function useAppSurfaceNavigation({
         return;
       }
 
+      requestComposerFocus();
       updateSessionNavTarget(null);
       const traversalId = ++historyTraversalIdRef.current;
       pendingHistorySessionRef.current = { traversalId, sessionId: null };
@@ -473,6 +485,7 @@ export function useAppSurfaceNavigation({
     },
     [
       recordHistoryEntry,
+      requestComposerFocus,
       runtimeResetSession,
       runtimeSwitchWorkspaceRoot,
       snapshotWorkspaceBinding,
@@ -822,6 +835,7 @@ export function useAppSurfaceNavigation({
           const hadInFlightSessionNav = sessionNavTargetRef.current !== null;
           const hadPendingHistorySession = pendingHistorySessionRef.current !== null;
           if (target.sessionId === null) {
+            requestComposerFocus();
             updateSessionNavTarget(null);
             pendingHistorySessionRef.current = { traversalId, sessionId: null };
             onBeforeNewThreadNavigation?.();
@@ -891,6 +905,7 @@ export function useAppSurfaceNavigation({
     [
       navigateToSession,
       onBeforeNewThreadNavigation,
+      requestComposerFocus,
       runtimeBusyAction,
       runtimeResetSession,
       updateSessionNavTarget,
@@ -938,6 +953,7 @@ export function useAppSurfaceNavigation({
     automationDetailMode,
     preserveConversationSurface,
     isEmptySession,
+    composerFocusRequestId,
     handleNewThread,
     handleNewThreadInWorkspace,
     handleGenerateAutomation,

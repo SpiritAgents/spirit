@@ -728,4 +728,66 @@ describe("useAppSurfaceNavigation history", () => {
     expect(result.current.activeSurface).toBe("settings");
     expect(result.current.canGoBack).toBe(true);
   });
+
+  test("increments composerFocusRequestId on explicit new-thread actions and history return to New Thread", async () => {
+    const resetSession = vi.fn(async () => true);
+    const openSession = vi.fn(async () => true);
+    const switchWorkspaceRoot = vi.fn(async () => true);
+    const sessions = [{ sessionId: "session-a" } as SessionListItem];
+    let snapshot = makeSnapshot("draft-1", { hasMessages: false });
+    const runtime = makeRuntime({
+      resetSession,
+      openSession,
+      switchWorkspaceRoot,
+      sessions,
+    });
+
+    const { result, rerender } = renderHook(
+      ({ snap }: { snap: DesktopSnapshot }) =>
+        useAppSurfaceNavigation({
+          runtime,
+          snapshot: snap,
+          activeSessionId: snap.activeSession?.sessionId ?? null,
+          sessionMessages: snap.conversation.messages,
+          subagentViewActive: false,
+          compactionDemoActive: false,
+          longConversationListDemoActive: false,
+          approvalPreviewDemoActive: false,
+          toolCardPreviewDemoActive: false,
+          newThreadBusy: false,
+          t,
+        }),
+      { initialProps: { snap: snapshot } },
+    );
+
+    expect(result.current.composerFocusRequestId).toBe(0);
+
+    await act(async () => {
+      result.current.handleNewThread();
+      await Promise.resolve();
+    });
+    expect(result.current.composerFocusRequestId).toBe(1);
+
+    await act(async () => {
+      await result.current.handleNewThreadInWorkspace("/other-workspace");
+    });
+    expect(result.current.composerFocusRequestId).toBe(2);
+
+    // Navigate to a stored session, then step Back to New Thread in history.
+    act(() => {
+      result.current.beginSessionNavigation("session-a");
+    });
+    snapshot = makeSnapshot("session-a");
+    await act(async () => {
+      await Promise.resolve();
+    });
+    rerender({ snap: snapshot });
+    expect(result.current.composerFocusRequestId).toBe(2);
+
+    await act(async () => {
+      expect(result.current.goBack()).toBe(true);
+      await Promise.resolve();
+    });
+    expect(result.current.composerFocusRequestId).toBe(3);
+  });
 });

@@ -133,6 +133,7 @@ export function AppMainFrame({
                 sessionId={conversation.sessionId}
                 surfaceActive={conversationSurfaceActive}
                 ready={focusComposerReady}
+                focusRequestId={surfaceNav.composerFocusRequestId}
                 composerAutomationApiRef={composerAutomationApiRef}
               />
               <ConversationTypingFocusRedirectBridge enabled={focusComposerEnabled} />

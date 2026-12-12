@@ -42,6 +42,7 @@ describe("useConversationSessionFocusComposer", () => {
       focusComposer,
       surfaceActive: true,
       ready: true,
+      focusRequestId: 0,
     };
     const { rerender } = render(
       <StrictMode>
@@ -69,6 +70,7 @@ describe("useConversationSessionFocusComposer", () => {
       focusComposer,
       surfaceActive: true,
       ready: true,
+      focusRequestId: 0,
     };
     const { rerender } = render(
       <StrictMode>
@@ -94,6 +96,42 @@ describe("useConversationSessionFocusComposer", () => {
     expect(focusComposer).not.toHaveBeenCalled();
   });
 
+  test("refocuses when focusRequestId increments even if the draft session ID is reused", async () => {
+    const focusComposer = vi.fn(() => true);
+    const props: UseConversationSessionFocusComposerOptions = {
+      sessionId: "draft-1",
+      focusComposer,
+      surfaceActive: true,
+      ready: true,
+      focusRequestId: 0,
+    };
+    const { rerender } = render(
+      <StrictMode>
+        <FocusProbe {...props} />
+      </StrictMode>,
+    );
+    await flushScheduledFocus();
+    focusComposer.mockClear();
+
+    // New Thread (Cmd+N / sidebar click) starts a reset -> ready becomes false, then true
+    // on the same reused draft session ID.
+    rerender(
+      <StrictMode>
+        <FocusProbe {...props} ready={false} focusRequestId={1} />
+      </StrictMode>,
+    );
+    await flushScheduledFocus();
+    expect(focusComposer).not.toHaveBeenCalled();
+
+    rerender(
+      <StrictMode>
+        <FocusProbe {...props} ready focusRequestId={1} />
+      </StrictMode>,
+    );
+    await flushScheduledFocus();
+    expect(focusComposer).toHaveBeenCalled();
+  });
+
   test("retries on animation frame when the microtask pass finds no mounted composer yet", async () => {
     const mountedRef = { current: false };
     const focusComposer = vi.fn(() => {
@@ -108,6 +146,7 @@ describe("useConversationSessionFocusComposer", () => {
       focusComposer,
       surfaceActive: true,
       ready: true,
+      focusRequestId: 1,
     };
     const { rerender } = render(
       <StrictMode>
@@ -261,5 +300,43 @@ describe("ConversationSessionFocusComposerBridge", () => {
     await flushScheduledFocus();
     expect(focusComposer).toHaveBeenCalled();
     expect(focusComposer.mock.results.some((entry) => entry.value === true)).toBe(true);
+  });
+
+  test("honors explicit new-thread focus requests when the draft session ID is reused", async () => {
+    const runtime = mockSplitRuntime();
+    const focusComposer = vi.fn(() => true);
+
+    const { rerender } = render(
+      <StrictMode>
+        <ConversationSplitProvider runtime={runtime} snapshot={snapshotFor("draft-1")}>
+          <ConversationSessionFocusComposerBridge
+            sessionId="draft-1"
+            surfaceActive
+            ready
+            focusRequestId={1}
+          />
+          <PaneControlsRegistrar focusComposer={focusComposer} />
+        </ConversationSplitProvider>
+      </StrictMode>,
+    );
+    await flushScheduledFocus();
+    expect(focusComposer).toHaveBeenCalled();
+
+    focusComposer.mockClear();
+    rerender(
+      <StrictMode>
+        <ConversationSplitProvider runtime={runtime} snapshot={snapshotFor("draft-1")}>
+          <ConversationSessionFocusComposerBridge
+            sessionId="draft-1"
+            surfaceActive
+            ready
+            focusRequestId={2}
+          />
+          <PaneControlsRegistrar focusComposer={focusComposer} />
+        </ConversationSplitProvider>
+      </StrictMode>,
+    );
+    await flushScheduledFocus();
+    expect(focusComposer).toHaveBeenCalled();
   });
 });
