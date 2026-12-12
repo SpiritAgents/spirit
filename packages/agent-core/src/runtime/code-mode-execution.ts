@@ -30,7 +30,7 @@ import {
 import { parseRuntimeOwnedToolRequest } from "../runtime-tool-requests.js";
 import { parseShellToolResult } from "../shell-tool-result.js";
 import { TOOL_CALL_TOOL_NAME } from "../tool-gateway/definitions.js";
-import { formatApprovalRejectionText } from "./helpers.js";
+import { createTurnContext, formatApprovalRejectionText } from "./helpers.js";
 import type {
   SessionTaskContext,
   SessionTaskManager,
@@ -38,6 +38,8 @@ import type {
   TaskScope,
 } from "./session-tasks.js";
 import { executeManagedDelay, executeManagedStopTask } from "./session-task-executor.js";
+import type { ApprovalQueueController } from "./state/approval-queue.js";
+import type { CodeModeRuntimeState } from "./state/code-mode-state.js";
 import { gateToolCall } from "./tool-gate.js";
 import { buildRuntimeToolExecution } from "./turn-machine.js";
 import type {
@@ -46,6 +48,7 @@ import type {
   RuntimeEvent,
   RuntimeToolExecution,
 } from "./types.js";
+import { formatUserMessageContentForLlm } from "./user-turn-timestamp.js";
 
 const FINISH_TASK_DEFAULT_OUTPUT = "Task marked complete.";
 
@@ -108,6 +111,148 @@ export interface CodeModeRuntimeHost<ToolRequest> {
   markFinishTaskCalled(outerToolCallId: string, execution: RuntimeToolExecution<ToolRequest>): void;
   formatAskQuestionsToolOutput(result: AskQuestionsResult): string;
   onTaskStateUpdateError?(status: "blocked" | "running", error: unknown): void;
+}
+
+export interface CodeModeHostAdapterRuntime<Config, State, ToolRequest> {
+  readonly options: AgentRuntimeOptions<Config, State, ToolRequest>;
+  readonly baseToolExecutor: AgentRuntimeOptions<Config, State, ToolRequest>["toolExecutor"];
+  readonly approvals: ApprovalQueueController<State, ToolRequest>;
+  readonly codeMode: CodeModeRuntimeState<ToolRequest>;
+  readonly lastSubmittedUserInputStore: string;
+  readonly shuttingDown: boolean;
+  emitEvent(event: RuntimeEvent<ToolRequest>): void;
+  recordContextMessage(role: "system" | "user" | "assistant", content: string): void;
+  recordNestedAgentsNotifications(
+    outerToolCallId: string,
+    notifications: readonly NestedAgentsNotification[],
+  ): void;
+  pumpApprovalQueues(): void;
+  executeManagedSubagent(
+    request: SubagentRequest,
+    parentToolCallId: string,
+    context: SessionTaskContext,
+  ): Promise<SessionTaskResult>;
+}
+
+export function createCodeModeRuntimeHost<Config, State, ToolRequest>(
+  runtime: CodeModeHostAdapterRuntime<Config, State, ToolRequest>,
+): CodeModeRuntimeHost<ToolRequest> {
+  const { options } = runtime;
+  return {
+    toolExecutor: runtime.baseToolExecutor,
+    emitEvent: (event) => runtime.emitEvent(event),
+    runtimeOptions: options,
+    recordContextMessage: (role, content) => runtime.recordContextMessage(role, content),
+    enqueueUserGuidance: (userMessage) => {
+      const trimmed = userMessage.trim();
+      if (!trimmed) {
+        return;
+      }
+      runtime.codeMode.deferredUserGuidances.push({
+        userMessage: trimmed,
+        contentForLlm: formatUserMessageContentForLlm(trimmed),
+      });
+    },
+    recordNestedAgentsNotifications: (outerToolCallId, notifications) =>
+      runtime.recordNestedAgentsNotifications(outerToolCallId, notifications),
+    ...(options.backgroundTasks
+      ? {
+          backgroundTasks: {
+            manager: options.backgroundTasks.manager,
+            scope: options.backgroundTasks.scope,
+          },
+        }
+      : {}),
+    requestInteractiveApproval: (input) =>
+      new Promise<RuntimeApprovalDecision>((resolveDecision) => {
+        if (input.signal?.aborted) {
+          resolveDecision({ kind: "deny", resultText: "Tool call aborted." });
+          return;
+        }
+        const requestId = crypto.randomUUID();
+        const dummyTurn = createTurnContext<ToolRequest>();
+        let settled = false;
+        const finishDecision = (decision: RuntimeApprovalDecision): void => {
+          if (settled) return;
+          settled = true;
+          input.signal?.removeEventListener("abort", onAbort);
+          resolveDecision(decision);
+        };
+        const onAbort = (): void => {
+          runtime.approvals.removeCodeModeApprovalById(
+            requestId,
+            (event) => runtime.emitEvent(event),
+            () => runtime.pumpApprovalQueues(),
+          );
+          finishDecision({ kind: "deny", resultText: "Tool call aborted." });
+        };
+        input.signal?.addEventListener("abort", onAbort, { once: true });
+        runtime.approvals.enqueueCodeModeApproval((event) => runtime.emitEvent(event), {
+          requestId,
+          pendingUserInput: runtime.lastSubmittedUserInputStore,
+          request: input.request,
+          prompt: input.prompt,
+          ...(input.rememberTarget !== undefined ? { rememberTarget: input.rememberTarget } : {}),
+          toolCallId: input.toolCallId,
+          toolName: input.toolName,
+          argumentsJson: input.argumentsJson,
+          remainingCalls: [],
+          turn: dummyTurn,
+          resumeAsStreaming: false,
+          streamingEmitBeginResponse: false,
+          source: "code-mode",
+          resolveCodeModeDecision: finishDecision,
+        });
+      }),
+    requestInteractiveQuestions: (input) =>
+      new Promise<AskQuestionsResult>((resolveQuestions) => {
+        if (input.signal?.aborted) {
+          resolveQuestions({ status: "skipped" });
+          return;
+        }
+        const requestId = crypto.randomUUID();
+        let settled = false;
+        const finishQuestions = (result: AskQuestionsResult): void => {
+          if (settled) return;
+          settled = true;
+          input.signal?.removeEventListener("abort", onAbort);
+          resolveQuestions(result);
+        };
+        const onAbort = (): void => {
+          runtime.approvals.removeCodeModeQuestionsById(requestId, (event) =>
+            runtime.emitEvent(event),
+          );
+          finishQuestions({ status: "skipped" });
+        };
+        input.signal?.addEventListener("abort", onAbort, { once: true });
+        runtime.approvals.enqueueCodeModeQuestions((event) => runtime.emitEvent(event), {
+          requestId,
+          request: input.request,
+          questions: input.questions,
+          toolCallId: input.toolCallId,
+          toolName: input.toolName,
+          resolveCodeModeQuestions: finishQuestions,
+        });
+      }),
+    executeSubagent: (request, toolCallId, context) =>
+      runtime.executeManagedSubagent(request, toolCallId, context),
+    ...(options.generateImage
+      ? {
+          executeGenerateImage: (request: ImageGenerationRequest) =>
+            options.generateImage!(request),
+        }
+      : {}),
+    ...(options.generateVideo
+      ? {
+          executeGenerateVideo: (request: VideoGenerationRequest) =>
+            options.generateVideo!(request),
+        }
+      : {}),
+    markFinishTaskCalled: (outerToolCallId, execution) => {
+      runtime.codeMode.recordFinishTask(outerToolCallId, execution, runtime.shuttingDown);
+    },
+    formatAskQuestionsToolOutput: (result) => JSON.stringify(result),
+  };
 }
 
 class AsyncMutex {

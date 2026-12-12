@@ -1,18 +1,13 @@
 import { formatBackgroundTaskNotification } from "./background-tasks.js";
-import { EXECUTE_TOOL_NAME } from "./code-mode-config.js";
+import { isExecuteToolRequest, type ExecuteToolRequest } from "./code-mode.js";
 import {
-  buildExecuteHostToolDefinition,
-  isExecuteToolRequest,
-  type ExecuteToolRequest,
-} from "./code-mode.js";
-import { isJsonObject } from "./json-guards.js";
-import { runCodeModeExecuteTool, type CodeModeRuntimeHost } from "./runtime/code-mode-execution.js";
+  createCodeModeRuntimeHost as createCodeModeRuntimeHostInternal,
+  runCodeModeExecuteTool,
+  type CodeModeHostAdapterRuntime,
+  type CodeModeRuntimeHost,
+} from "./runtime/code-mode-execution.js";
 import { createSessionTaskExecutor } from "./runtime/session-task-executor.js";
-import {
-  waitForTaskDelay,
-  type SessionTaskContext,
-  type SessionTaskResult,
-} from "./runtime/session-tasks.js";
+import type { SessionTaskContext, SessionTaskResult } from "./runtime/session-tasks.js";
 import { formatUserMessageContentForLlm } from "./runtime/user-turn-timestamp.js";
 import type { NestedAgentsNotification } from "./nested-agents.js";
 import type {
@@ -20,21 +15,16 @@ import type {
   SubagentRequest,
   AssistantAuxArchiveEntry,
   ChatArchive,
-  ImageGenerationRequest,
-  VideoGenerationRequest,
   JsonValue,
   LlmMessage,
   ToolDefinition,
   ToolExecutionHostUi,
   ToolExecutionOutput,
-  ToolRequestExecutionMetadata,
-  StoredLlmMessageArchiveEntry,
 } from "./ports.js";
 import {
   cloneLlmProviderState,
   cloneLlmMessageContent,
   createLlmMessageContentFromText,
-  createToolExecutionTextOutput,
   llmMessageTextContent,
   normalizeStoredLlmMessage,
 } from "./ports.js";
@@ -43,9 +33,6 @@ import {
   buildToolContinuationStateFromHistory,
   cloneHistory,
   createTurnContext,
-  enqueueDeferredToolOutputGuidance,
-  enqueueDeferredUserGuidance,
-  formatApprovalRejectionText,
   hasUnansweredAssistantToolCalls,
   pendingMcpResourceFromReadResult,
   promptMessagesFromValue,
@@ -54,16 +41,8 @@ import {
   shortLabelForPendingMcpResource,
 } from "./runtime/helpers.js";
 import type { ToolAgentActiveSkill } from "./tool-agent.js";
-import { prependSubagentWorktreeMeta } from "./runtime/subagent-worktree-meta.js";
-import { buildParentSubagentToolResultText } from "./runtime/subagent-parent-tool-result.js";
-import { scopeAgentRuntimeOptionsForSubagentWorkspace } from "./runtime/subagent-workspace-scope.js";
 import { prepareSubmittedUserTurn as prepareSubmittedUserTurnInternal } from "./runtime/context.js";
-import {
-  appendHookAdditionalContexts,
-  resolveHookRunner,
-  resolveHookSessionContext,
-  SubmitPromptHookDeniedError,
-} from "./hooks/index.js";
+import { resolveHookSessionContext, SubmitPromptHookDeniedError } from "./hooks/index.js";
 import {
   continuePendingManualToolApproval as continuePendingManualToolApprovalInternal,
   startManualToolCommand as startManualToolCommandInternal,
@@ -71,8 +50,6 @@ import {
   waitForStartedManualToolCommandResult as waitForStartedManualToolCommandResultInternal,
 } from "./runtime/manual-tools.js";
 import {
-  buildRuntimeToolExecution,
-  commitSyntheticToolExecutionFailure,
   pollPendingToolAgentRound as pollPendingToolAgentRoundInternal,
   processToolCallsAsync as processToolCallsAsyncInternal,
   resumePendingApproval as resumePendingApprovalInternal,
@@ -104,7 +81,22 @@ import {
   startStreamingRound as startStreamingRoundInternal,
 } from "./runtime/streaming.js";
 import { performToolExecution as performToolExecutionInternal } from "./runtime/tool-execution.js";
-import { commitToolOutcome } from "./runtime/tool-gate.js";
+import {
+  continueAllowedFormalApproval as continueAllowedFormalApprovalInternal,
+  continueRejectedFormalApproval as continueRejectedFormalApprovalInternal,
+  type ApprovalContinuationRuntime,
+} from "./runtime/approval-continuation.js";
+import {
+  continuePendingSubagentApproval as continuePendingSubagentApprovalInternal,
+  executeManagedSubagent as executeManagedSubagentInternal,
+  findPendingSubagentBySessionId as findPendingSubagentBySessionIdInternal,
+  findPendingSubagentWithApproval as findPendingSubagentWithApprovalInternal,
+  findPendingSubagentWithQuestions as findPendingSubagentWithQuestionsInternal,
+  refreshChildSessionRecord as refreshChildSessionRecordInternal,
+  serializeRuntimeLlmMessageForArchive,
+  type ManagedSubagentEntry,
+  type SubagentRunnerRuntime,
+} from "./runtime/subagent-runner.js";
 import { ApprovalQueueController } from "./runtime/state/approval-queue.js";
 import { BackgroundToolSlot } from "./runtime/state/background-tool-slot.js";
 import { CodeModeRuntimeState } from "./runtime/state/code-mode-state.js";
@@ -153,6 +145,7 @@ import type { StreamingRuntime } from "./runtime/streaming.js";
 import type { ToolExecutionRuntime } from "./runtime/tool-execution.js";
 
 export { pendingWorkspaceFilesFromInput } from "./runtime/helpers.js";
+export { buildSubagentUserTurn } from "./runtime/subagent-runner.js";
 export { buildParentSubagentToolResultText } from "./runtime/subagent-parent-tool-result.js";
 export { prependSubagentWorktreeMeta } from "./runtime/subagent-worktree-meta.js";
 export type {
@@ -202,14 +195,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
   private childSessionCounterStore: number;
   private baseToolExecutor: AgentRuntimeOptions<Config, State, ToolRequest>["toolExecutor"];
   private baseLlmTransport: AgentRuntimeOptions<Config, State, ToolRequest>["llmTransport"];
-  private readonly managedSubagents = new Map<
-    string,
-    {
-      parentToolCallId: string;
-      childRecord: RuntimeSubagentSessionArchiveEntry;
-      childRuntime: AgentRuntime<Config, State, ToolRequest>;
-    }
-  >();
+  private readonly managedSubagents = new Map<string, ManagedSubagentEntry<State, ToolRequest>>();
   private lastSubmittedUserInputStore = "";
   private readonly pendingTaskHookContexts: LlmMessage[] = [];
   private taskNotificationsStore: import("./background-tasks.js").BackgroundTaskNotification[] = [];
@@ -792,46 +778,22 @@ export class AgentRuntime<Config, State, ToolRequest> {
     return undefined;
   }
 
-  private findPendingSubagentBySessionId(sessionId: string):
-    | {
-        childRuntime: AgentRuntime<Config, State, ToolRequest>;
-        childRecord: RuntimeSubagentSessionArchiveEntry;
-      }
-    | undefined {
-    for (const pending of this.managedSubagents.values()) {
-      if (pending.childRecord.summary.sessionId === sessionId) {
-        return pending;
-      }
-    }
-    return undefined;
+  private findPendingSubagentBySessionId(
+    sessionId: string,
+  ): ManagedSubagentEntry<State, ToolRequest> | undefined {
+    return findPendingSubagentBySessionIdInternal(this.managedSubagents, sessionId);
   }
 
-  private findPendingSubagentWithApproval(requestId?: string):
-    | {
-        childRuntime: AgentRuntime<Config, State, ToolRequest>;
-        childRecord: RuntimeSubagentSessionArchiveEntry;
-      }
-    | undefined {
-    for (const pending of this.managedSubagents.values()) {
-      if (pending.childRuntime.currentPendingApproval(requestId)) {
-        return pending;
-      }
-    }
-    return undefined;
+  private findPendingSubagentWithApproval(
+    requestId?: string,
+  ): ManagedSubagentEntry<State, ToolRequest> | undefined {
+    return findPendingSubagentWithApprovalInternal(this.managedSubagents, requestId);
   }
 
-  private findPendingSubagentWithQuestions(requestId?: string):
-    | {
-        childRuntime: AgentRuntime<Config, State, ToolRequest>;
-        childRecord: RuntimeSubagentSessionArchiveEntry;
-      }
-    | undefined {
-    for (const pending of this.managedSubagents.values()) {
-      if (pending.childRuntime.currentPendingQuestions(requestId)) {
-        return pending;
-      }
-    }
-    return undefined;
+  private findPendingSubagentWithQuestions(
+    requestId?: string,
+  ): ManagedSubagentEntry<State, ToolRequest> | undefined {
+    return findPendingSubagentWithQuestionsInternal(this.managedSubagents, requestId);
   }
 
   readOutstandingToolTurnFlags(): {
@@ -1505,163 +1467,74 @@ export class AgentRuntime<Config, State, ToolRequest> {
     pending: FormalPendingApprovalState<State, ToolRequest>,
     decision: Extract<RuntimeApprovalDecision, { kind: "allow" }>,
   ): Promise<void> {
-    if (decision.remember && pending.rememberTarget !== undefined) {
-      await this.options.toolExecutor.rememberApproval(pending.rememberTarget, decision.remember);
-    }
-
-    if (this.options.toolExecutor.shouldExecuteInBackground?.(pending.request) ?? false) {
-      const executionState = this.resolveTurnToolState(pending.turn, pending.state);
-      this.scheduleBackgroundToolExecutionAsync({
-        pendingUserInput: pending.pendingUserInput,
-        state: executionState,
-        request: pending.request,
-        toolCallId: pending.toolCallId,
-        toolName: pending.toolName,
-        argumentsJson: pending.argumentsJson,
-        turn: pending.turn,
-        resumeAsStreaming: pending.resumeAsStreaming,
-        streamingEmitBeginResponse: pending.streamingEmitBeginResponse,
-        ...(pending.earlyToolExecutions
-          ? { earlyToolExecutions: pending.earlyToolExecutions }
-          : {}),
-      });
-      if (pending.remainingCalls.length > 0) {
-        this.queuePendingToolCallContinuation({
-          state: executionState,
-          pendingUserInput: pending.pendingUserInput,
-          calls: pending.remainingCalls,
-          turn: pending.turn,
-          resumeAsStreaming: pending.resumeAsStreaming,
-          streamingEmitBeginResponse: pending.streamingEmitBeginResponse,
-          ...(pending.earlyToolExecutions
-            ? { earlyToolExecutions: pending.earlyToolExecutions }
-            : {}),
-        });
-      }
-      return;
-    }
-
-    const execution = await this.performToolExecution(
-      pending.request,
-      pending.toolName,
-      pending.toolCallId,
+    return continueAllowedFormalApprovalInternal(
+      this.createApprovalContinuationContext(),
+      pending,
+      decision,
     );
-    const finished = buildRuntimeToolExecution({
-      toolCallId: pending.toolCallId,
-      toolName: pending.toolName,
-      request: pending.request,
-      output: execution.output,
-      failed: execution.failed,
-    });
-    pending.turn.toolExecutions.push(finished);
-    this.emitEvent({ kind: "tool-execution-finished", execution: finished });
-    enqueueDeferredToolOutputGuidance(pending.turn, pending.toolName, execution.output);
-
-    const committed = await commitToolOutcome(
-      {
-        options: this.options,
-        historyStore: this.historyStore,
-        takeCodeModeNestedAgentsNotifications: (id) =>
-          this.takeCodeModeNestedAgentsNotifications(id),
-        appendToolResultToState: (state, toolCallId, content) =>
-          this.options.appendToolResultMessage(state, toolCallId, content),
-        consumeCodeModeFinishTaskResult: (outerToolCallId, exec, state, turn) =>
-          this.consumeCodeModeFinishTaskResult(outerToolCallId, exec, state, turn),
-      },
-      {
-        state: pending.state,
-        toolCallId: pending.toolCallId,
-        toolName: pending.toolName,
-        request: pending.request,
-        summaryText: execution.output.summaryText,
-        failed: execution.failed,
-        ...(execution.output.execution?.outputBudgetManaged === true
-          ? { outputBudgetManaged: true }
-          : {}),
-        ...(execution.output.hostUi ? { hostUi: execution.output.hostUi } : {}),
-        turn: pending.turn,
-      },
-    );
-    if (committed.kind === "finished-turn") {
-      this.completeTurn(committed.result, { viaFinishTask: true });
-      return;
-    }
-
-    if (pending.remainingCalls.length > 0) {
-      this.queuePendingToolCallContinuation({
-        state: committed.state,
-        pendingUserInput: pending.pendingUserInput,
-        calls: pending.remainingCalls,
-        turn: pending.turn,
-        resumeAsStreaming: pending.resumeAsStreaming,
-        streamingEmitBeginResponse: pending.streamingEmitBeginResponse,
-        ...(pending.earlyToolExecutions
-          ? { earlyToolExecutions: pending.earlyToolExecutions }
-          : {}),
-      });
-      return;
-    }
-
-    if (pending.resumeAsStreaming) {
-      await this.startStreamingRound(
-        committed.state,
-        pending.pendingUserInput,
-        pending.turn,
-        pending.streamingEmitBeginResponse,
-      );
-      return;
-    }
-
-    this.startToolAgentRoundAsync(committed.state, pending.pendingUserInput, pending.turn);
   }
 
   private async continueRejectedFormalApproval(
     pending: FormalPendingApprovalState<State, ToolRequest>,
     decision: Extract<RuntimeApprovalDecision, { kind: "deny" | "guidance" }>,
   ): Promise<void> {
-    const rejectionText = formatApprovalRejectionText(decision);
-    commitSyntheticToolExecutionFailure(
-      this.createTurnMachineContext(),
-      pending.turn,
-      pending.request,
-      pending.toolCallId,
-      pending.toolName,
-      rejectionText,
+    return continueRejectedFormalApprovalInternal(
+      this.createApprovalContinuationContext(),
+      pending,
+      decision,
     );
-    const resumedState = await this.appendToolResultMessageWithOutputTruncation(
-      pending.state,
-      pending.toolCallId,
-      rejectionText,
-    );
-    this.advanceTurnToolState(pending.turn, resumedState);
+  }
 
-    const hasGuidanceMessage =
-      decision.kind === "guidance" && decision.userMessage.trim().length > 0;
-    if (hasGuidanceMessage) {
-      enqueueDeferredUserGuidance(pending.turn, decision.userMessage.trim());
-    }
+  private createApprovalContinuationContext(): ApprovalContinuationRuntime<
+    Config,
+    State,
+    ToolRequest
+  > {
+    return AgentRuntime.buildApprovalContinuationContext(this);
+  }
 
-    if (pending.remainingCalls.length > 0) {
-      this.queuePendingToolCallContinuation({
-        state: resumedState,
-        pendingUserInput: pending.pendingUserInput,
-        calls: pending.remainingCalls,
-        turn: pending.turn,
-        resumeAsStreaming: pending.resumeAsStreaming,
-        streamingEmitBeginResponse: pending.streamingEmitBeginResponse,
-        ...(pending.earlyToolExecutions
-          ? { earlyToolExecutions: pending.earlyToolExecutions }
-          : {}),
-      });
-      return;
-    }
-
-    await this.resumeToolTurnAfterResolvedDenial(
-      pending.turn,
-      pending.pendingUserInput,
-      pending.resumeAsStreaming,
-      hasGuidanceMessage ? true : pending.streamingEmitBeginResponse,
-    );
+  private static buildApprovalContinuationContext<Config, State, ToolRequest>(
+    runtime: AgentRuntime<Config, State, ToolRequest>,
+  ): ApprovalContinuationRuntime<Config, State, ToolRequest> {
+    return {
+      get options() {
+        return runtime.options;
+      },
+      get historyStore() {
+        return runtime.historyStore;
+      },
+      emitEvent: (event) => runtime.emitEvent(event),
+      resolveTurnToolState: (turn, fallback) => runtime.resolveTurnToolState(turn, fallback),
+      advanceTurnToolState: (turn, state) => runtime.advanceTurnToolState(turn, state),
+      scheduleBackgroundToolExecutionAsync: (input) =>
+        runtime.scheduleBackgroundToolExecutionAsync(input),
+      queuePendingToolCallContinuation: (input) => runtime.queuePendingToolCallContinuation(input),
+      performToolExecution: (request, toolName, toolCallId) =>
+        runtime.performToolExecution(request, toolName, toolCallId),
+      takeCodeModeNestedAgentsNotifications: (toolCallId) =>
+        runtime.takeCodeModeNestedAgentsNotifications(toolCallId),
+      consumeCodeModeFinishTaskResult: (outerToolCallId, execution, state, turn) =>
+        runtime.consumeCodeModeFinishTaskResult(outerToolCallId, execution, state, turn),
+      completeTurn: (result, options) => runtime.completeTurn(result, options),
+      startStreamingRound: (state, pendingUserInput, turn, emitBeginResponse) =>
+        runtime.startStreamingRound(state, pendingUserInput, turn, emitBeginResponse),
+      startToolAgentRoundAsync: (state, pendingUserInput, turn, emptyAssistantRetries) =>
+        runtime.startToolAgentRoundAsync(state, pendingUserInput, turn, emptyAssistantRetries),
+      appendToolResultMessageWithOutputTruncation: (state, toolCallId, content) =>
+        runtime.appendToolResultMessageWithOutputTruncation(state, toolCallId, content),
+      resumeToolTurnAfterResolvedDenial: (
+        turn,
+        pendingUserInput,
+        resumeAsStreaming,
+        streamingEmitBeginResponse,
+      ) =>
+        runtime.resumeToolTurnAfterResolvedDenial(
+          turn,
+          pendingUserInput,
+          resumeAsStreaming,
+          streamingEmitBeginResponse,
+        ),
+    };
   }
 
   async continuePendingQuestions(result: AskQuestionsResult, requestId?: string): Promise<void> {
@@ -2476,118 +2349,42 @@ export class AgentRuntime<Config, State, ToolRequest> {
   }
 
   private createCodeModeRuntimeHost(): CodeModeRuntimeHost<ToolRequest> {
+    return createCodeModeRuntimeHostInternal(this.createCodeModeHostAdapterContext());
+  }
+
+  private createCodeModeHostAdapterContext(): CodeModeHostAdapterRuntime<
+    Config,
+    State,
+    ToolRequest
+  > {
+    return AgentRuntime.buildCodeModeHostAdapterContext(this);
+  }
+
+  private static buildCodeModeHostAdapterContext<Config, State, ToolRequest>(
+    runtime: AgentRuntime<Config, State, ToolRequest>,
+  ): CodeModeHostAdapterRuntime<Config, State, ToolRequest> {
     return {
-      toolExecutor: this.baseToolExecutor,
-      emitEvent: (event) => this.emitEvent(event),
-      runtimeOptions: this.options,
-      recordContextMessage: (role, content) => this.recordContextMessage(role, content),
-      enqueueUserGuidance: (userMessage) => {
-        const trimmed = userMessage.trim();
-        if (!trimmed) {
-          return;
-        }
-        this.codeMode.deferredUserGuidances.push({
-          userMessage: trimmed,
-          contentForLlm: formatUserMessageContentForLlm(trimmed),
-        });
+      get options() {
+        return runtime.options;
       },
+      get baseToolExecutor() {
+        return runtime.baseToolExecutor;
+      },
+      approvals: runtime.approvals,
+      codeMode: runtime.codeMode,
+      get lastSubmittedUserInputStore() {
+        return runtime.lastSubmittedUserInputStore;
+      },
+      get shuttingDown() {
+        return runtime.shuttingDown;
+      },
+      emitEvent: (event) => runtime.emitEvent(event),
+      recordContextMessage: (role, content) => runtime.recordContextMessage(role, content),
       recordNestedAgentsNotifications: (outerToolCallId, notifications) =>
-        this.recordNestedAgentsNotifications(outerToolCallId, notifications),
-      ...(this.options.backgroundTasks
-        ? {
-            backgroundTasks: {
-              manager: this.options.backgroundTasks.manager,
-              scope: this.options.backgroundTasks.scope,
-            },
-          }
-        : {}),
-      requestInteractiveApproval: (input) =>
-        new Promise<RuntimeApprovalDecision>((resolveDecision) => {
-          if (input.signal?.aborted) {
-            resolveDecision({ kind: "deny", resultText: "Tool call aborted." });
-            return;
-          }
-          const requestId = crypto.randomUUID();
-          const dummyTurn = createTurnContext<ToolRequest>();
-          let settled = false;
-          const finishDecision = (decision: RuntimeApprovalDecision): void => {
-            if (settled) return;
-            settled = true;
-            input.signal?.removeEventListener("abort", onAbort);
-            resolveDecision(decision);
-          };
-          const onAbort = (): void => {
-            this.approvals.removeCodeModeApprovalById(
-              requestId,
-              (event) => this.emitEvent(event),
-              () => this.pumpApprovalQueues(),
-            );
-            finishDecision({ kind: "deny", resultText: "Tool call aborted." });
-          };
-          input.signal?.addEventListener("abort", onAbort, { once: true });
-          this.approvals.enqueueCodeModeApproval((event) => this.emitEvent(event), {
-            requestId,
-            pendingUserInput: this.lastSubmittedUserInputStore,
-            request: input.request,
-            prompt: input.prompt,
-            ...(input.rememberTarget !== undefined ? { rememberTarget: input.rememberTarget } : {}),
-            toolCallId: input.toolCallId,
-            toolName: input.toolName,
-            argumentsJson: input.argumentsJson,
-            remainingCalls: [],
-            turn: dummyTurn,
-            resumeAsStreaming: false,
-            streamingEmitBeginResponse: false,
-            source: "code-mode",
-            resolveCodeModeDecision: finishDecision,
-          });
-        }),
-      requestInteractiveQuestions: (input) =>
-        new Promise<AskQuestionsResult>((resolveQuestions) => {
-          if (input.signal?.aborted) {
-            resolveQuestions({ status: "skipped" });
-            return;
-          }
-          const requestId = crypto.randomUUID();
-          let settled = false;
-          const finishQuestions = (result: AskQuestionsResult): void => {
-            if (settled) return;
-            settled = true;
-            input.signal?.removeEventListener("abort", onAbort);
-            resolveQuestions(result);
-          };
-          const onAbort = (): void => {
-            this.approvals.removeCodeModeQuestionsById(requestId, (event) => this.emitEvent(event));
-            finishQuestions({ status: "skipped" });
-          };
-          input.signal?.addEventListener("abort", onAbort, { once: true });
-          this.approvals.enqueueCodeModeQuestions((event) => this.emitEvent(event), {
-            requestId,
-            request: input.request,
-            questions: input.questions,
-            toolCallId: input.toolCallId,
-            toolName: input.toolName,
-            resolveCodeModeQuestions: finishQuestions,
-          });
-        }),
-      executeSubagent: (request, toolCallId, context) =>
-        this.executeManagedSubagent(request, toolCallId, context),
-      ...(this.options.generateImage
-        ? {
-            executeGenerateImage: (request: ImageGenerationRequest) =>
-              this.options.generateImage!(request),
-          }
-        : {}),
-      ...(this.options.generateVideo
-        ? {
-            executeGenerateVideo: (request: VideoGenerationRequest) =>
-              this.options.generateVideo!(request),
-          }
-        : {}),
-      markFinishTaskCalled: (outerToolCallId, execution) => {
-        this.codeMode.recordFinishTask(outerToolCallId, execution, this.shuttingDown);
-      },
-      formatAskQuestionsToolOutput: (result) => JSON.stringify(result),
+        runtime.recordNestedAgentsNotifications(outerToolCallId, notifications),
+      pumpApprovalQueues: () => runtime.pumpApprovalQueues(),
+      executeManagedSubagent: (request, parentToolCallId, context) =>
+        runtime.executeManagedSubagent(request, parentToolCallId, context),
     };
   }
 
@@ -2609,58 +2406,62 @@ export class AgentRuntime<Config, State, ToolRequest> {
     return contexts;
   }
 
+  private createSubagentRunnerContext(): SubagentRunnerRuntime<Config, State, ToolRequest> {
+    return AgentRuntime.buildSubagentRunnerContext(this);
+  }
+
+  private static buildSubagentRunnerContext<Config, State, ToolRequest>(
+    runtime: AgentRuntime<Config, State, ToolRequest>,
+  ): SubagentRunnerRuntime<Config, State, ToolRequest> {
+    return {
+      get options() {
+        return runtime.options;
+      },
+      get baseToolExecutor() {
+        return runtime.baseToolExecutor;
+      },
+      get baseLlmTransport() {
+        return runtime.baseLlmTransport;
+      },
+      get runtimeDepthStore() {
+        return runtime.runtimeDepthStore;
+      },
+      get childSessionsStore() {
+        return runtime.childSessionsStore;
+      },
+      managedSubagents: runtime.managedSubagents,
+      get completedTurnResultStore() {
+        return runtime.completedTurnResultStore;
+      },
+      set completedTurnResultStore(value) {
+        runtime.completedTurnResultStore = value;
+      },
+      nextChildSessionId: () => runtime.nextChildSessionId(),
+      emitEvent: (event) => runtime.emitEvent(event),
+      recordContextMessage: (role, content) => runtime.recordContextMessage(role, content),
+      resolveSubagentTranscriptPath: (subagentSessionId) =>
+        runtime.resolveSubagentTranscriptPath(subagentSessionId),
+      createChildRuntimeInstance: (options, initialHistory, runtimeDepth) =>
+        new AgentRuntime<Config, State, ToolRequest>(options, initialHistory, runtimeDepth),
+    };
+  }
+
   private refreshChildSessionRecord(
     record: RuntimeSubagentSessionArchiveEntry,
-    childRuntime: AgentRuntime<Config, State, ToolRequest>,
+    childRuntime: ManagedSubagentEntry<State, ToolRequest>["childRuntime"],
   ): void {
-    record.backgroundTaskNotifications = childRuntime.backgroundTaskNotifications();
-    record.llmHistory = childRuntime
-      .history()
-      .map((message) => serializeRuntimeLlmMessageForArchive(message));
-    const pendingAssistant = childRuntime.pendingAssistantText().trim();
-    if (pendingAssistant.length > 0) {
-      record.llmHistory.push({
-        role: "assistant",
-        content: createLlmMessageContentFromText(pendingAssistant),
-      });
-    }
-    record.summary.updatedAtUnixMs = Date.now();
-
-    const latestMessage =
-      pendingAssistant.length > 0
-        ? truncateTextForSubagentSummary(pendingAssistant, 180)
-        : childRuntime.thinkingText().trim().length > 0
-          ? truncateTextForSubagentSummary(childRuntime.thinkingText().trim(), 180)
-          : latestAssistantMessage(record.llmHistory);
-    if (latestMessage !== undefined) {
-      record.summary.latestMessage = latestMessage;
-    } else {
-      delete record.summary.latestMessage;
-    }
+    refreshChildSessionRecordInternal(record, childRuntime);
   }
 
   private async continuePendingSubagentApproval(
     decision: RuntimeApprovalDecision,
     requestId?: string,
   ): Promise<void> {
-    const pending = this.findPendingSubagentWithApproval(requestId);
-    if (!pending) {
-      throw new Error(
-        requestId !== undefined
-          ? "This approval is no longer pending. Refresh the pending request."
-          : "There is no pending tool call to confirm.",
-      );
-    }
-
-    this.completedTurnResultStore = undefined;
-    await pending.childRuntime.continuePendingApproval(decision, requestId);
-    this.refreshChildSessionRecord(pending.childRecord, pending.childRuntime);
-    pending.childRecord.summary.status = pending.childRuntime.currentPendingApproval()
-      ? "blocked"
-      : "running";
-    if (pending.childRuntime.currentPendingApproval()) {
-      pending.childRecord.summary.latestMessage = `Awaiting foreground approval: ${pending.childRuntime.currentPendingApproval()?.toolName}`;
-    }
+    return continuePendingSubagentApprovalInternal(
+      this.createSubagentRunnerContext(),
+      decision,
+      requestId,
+    );
   }
 
   private async executeManagedSubagent(
@@ -2668,489 +2469,16 @@ export class AgentRuntime<Config, State, ToolRequest> {
     parentToolCallId: string,
     context: SessionTaskContext,
   ): Promise<SessionTaskResult> {
-    if (this.runtimeDepthStore >= 1 && !request.sessionId) {
-      throw new Error("Nested subagents are not supported.");
-    }
-    if (this.options.subagentSessionDelegate) {
-      return this.options.subagentSessionDelegate.execute({
-        prompt: request.prompt,
-        ...(request.model !== undefined ? { model: request.model } : {}),
-        parentToolCallId,
-        ...(request.sessionId ? { sessionId: request.sessionId } : {}),
-        ...(request.worktree !== undefined ? { worktree: request.worktree } : {}),
-        context,
-      });
-    }
-    if (request.model !== undefined) {
-      throw new Error("Subagent model selection requires a native session delegate.");
-    }
-    const tasks = this.options.backgroundTasks;
-    if (!tasks) throw new Error("Background task support is not configured.");
-    const sessionId = this.nextChildSessionId();
-    const record: RuntimeSubagentSessionArchiveEntry = {
-      summary: {
-        sessionId,
-        parentToolCallId,
-        title: truncateTextForSubagentSummary(request.prompt.trim(), 72) || "SubAgent",
-        status: request.worktree ? "bootstrapping" : "running",
-        startedAtUnixMs: Date.now(),
-        updatedAtUnixMs: Date.now(),
-      },
-      llmHistory: [],
-    };
-    this.childSessionsStore.push(record);
-    let childRuntime: AgentRuntime<Config, State, ToolRequest> | undefined;
-    let workspaceRoot: string | undefined;
-    let childExecutor = this.baseToolExecutor;
-    let rollbackBootstrap: (() => Promise<void>) | undefined;
-    let markWorkspaceStarted: (() => void) | undefined;
-    let disposeWorkspace: (() => Promise<void>) | undefined;
-    let workspaceRuntimeOptions: AgentRuntimeOptions<Config, State, ToolRequest> | undefined;
-    let output: { text: string; failed: boolean };
-    let phase: "running" | "blocked" | "waiting-for-background" = "running";
-    const updatePhase = async (next: typeof phase): Promise<void> => {
-      if (phase === next) return;
-      phase = next;
-      record.summary.status = next === "blocked" ? "blocked" : "running";
-      await context.update({}, next);
-    };
-    const cancel = (): void => childRuntime?.abort();
-    context.signal.addEventListener("abort", cancel, { once: true });
-    try {
-      const bootstrap = this.options.bootstrapSubagentWorkspace;
-      if (request.worktree && !bootstrap)
-        throw new Error("Worktree subagents are not supported on this host.");
-      if (bootstrap) {
-        const boot = await bootstrap({
-          subagentSessionId: sessionId,
-          task: request.prompt,
-          worktree: request.worktree === true,
-          parentWorkspaceRoot: resolveHookSessionContext(this.options).workspaceRoot ?? "",
-          signal: context.signal,
-        });
-        if ("error" in boot) throw new Error(boot.error);
-        rollbackBootstrap = boot.rollback;
-        markWorkspaceStarted = boot.markStarted;
-        disposeWorkspace = boot.dispose;
-        workspaceRuntimeOptions = boot.runtimeOptions;
-        workspaceRoot = boot.workspaceRoot;
-        childExecutor = boot.toolExecutor ?? this.baseToolExecutor;
-        if (boot.worktreePath) record.summary.worktreePath = boot.worktreePath;
-        if (boot.branchName) record.summary.worktreeBranch = boot.branchName;
-      }
-      context.signal.throwIfAborted();
-      const denied = await this.subagentStartHook(sessionId, request, workspaceRoot);
-      if (denied) throw new Error(denied);
-      childRuntime = this.createChildRuntime(
-        sessionId,
-        record.summary.title,
-        childExecutor,
-        workspaceRoot,
-        { context, record, onInputRequested: () => updatePhase("blocked") },
-        workspaceRuntimeOptions,
-      );
-      this.managedSubagents.set(sessionId, { parentToolCallId, childRuntime, childRecord: record });
-      markWorkspaceStarted?.();
-      rollbackBootstrap = undefined;
-      await childRuntime.startUserTurnStreaming(buildSubagentUserTurn(request));
-      const scope = { runtimeId: sessionId, parentTaskId: context.taskId };
-      let finalResult:
-        | Extract<RuntimeTurnResult<State, ToolRequest>, { kind: "completed" | "failed" }>
-        | undefined;
-      for (;;) {
-        context.signal.throwIfAborted();
-        await childRuntime.poll();
-        this.refreshChildSessionRecord(record, childRuntime);
-        const result = childRuntime.takeCompletedTurnResult();
-        if (result?.kind === "completed" || result?.kind === "failed") finalResult = result;
-        const active = tasks.manager.hasActive(scope);
-        const notices = tasks.manager.pendingNotifications(scope).length > 0;
-        if (
-          finalResult?.kind === "failed" ||
-          (finalResult && !childRuntime.isBusy() && !active && !notices)
-        )
-          break;
-        const nextPhase =
-          childRuntime.hasPendingApproval() || childRuntime.hasPendingQuestions()
-            ? "blocked"
-            : finalResult && !childRuntime.isBusy() && active
-              ? "waiting-for-background"
-              : "running";
-        await updatePhase(nextPhase);
-        await waitForTaskDelay(0.025, context.signal);
-      }
-      if (!finalResult) throw new Error("The subagent ended without a result.");
-      output = {
-        text: resolveSubagentResultText(
-          finalResult.kind === "completed"
-            ? finalResult.assistantText
-            : `[subagent failed] ${finalResult.error}`,
-          record,
-          finalResult.kind === "failed",
-        ),
-        failed: finalResult.kind === "failed",
-      };
-    } catch (error) {
-      output = { text: `[subagent failed] ${renderError(error)}`, failed: true };
-    } finally {
-      context.signal.removeEventListener("abort", cancel);
-      if (childRuntime) this.refreshChildSessionRecord(record, childRuntime);
-      for (const cleanup of [disposeWorkspace, rollbackBootstrap]) {
-        try {
-          await cleanup?.();
-        } catch (error) {
-          output = {
-            text: `${output!.text}\n[subagent cleanup failed] ${renderError(error)}`,
-            failed: true,
-          };
-        }
-      }
-      this.managedSubagents.delete(sessionId);
-    }
-    record.summary.latestMessage = truncateTextForSubagentSummary(output.text, 180);
-    if (output.failed) record.summary.error = output.text;
-    else record.summary.finalOutput = output.text;
-    record.summary.status = output.failed ? "failed" : "completed";
-    record.summary.completedAtUnixMs = Date.now();
-    record.summary.updatedAtUnixMs = record.summary.completedAtUnixMs;
-    await context.writeOutput(`\n\nFinal response:\n${output.text}\n`);
-    if (this.options.syncSubagentTranscript) {
-      await this.options.syncSubagentTranscript({
-        messages: buildSessionTranscriptMessages(record.llmHistory),
-        subagentSessionId: sessionId,
-        ...(resolveHookSessionContext(this.options).sessionId
-          ? { sessionId: resolveHookSessionContext(this.options).sessionId! }
-          : {}),
-      });
-    }
-    await this.dispatchSubagentEndHook(request, record, output, workspaceRoot);
-    const text = prependSubagentWorktreeMeta(
-      buildParentSubagentToolResultText(
-        output.text,
-        output.failed,
-        sessionId,
-        this.resolveSubagentTranscriptPath(sessionId),
-      ),
-      record.summary.worktreePath,
-      record.summary.worktreeBranch,
+    return executeManagedSubagentInternal(
+      this.createSubagentRunnerContext(),
+      request,
+      parentToolCallId,
+      context,
     );
-    return { output: createToolExecutionTextOutput(text), failed: output.failed };
-  }
-
-  private createChildRuntime(
-    subagentSessionId: string,
-    subagentTitle: string,
-    childToolExecutor?: AgentRuntimeOptions<Config, State, ToolRequest>["toolExecutor"],
-    childWorkspaceRoot?: string,
-    managed?: {
-      context: SessionTaskContext;
-      record: RuntimeSubagentSessionArchiveEntry;
-      onInputRequested(): Promise<void>;
-    },
-    workspaceRuntimeOptions?: AgentRuntimeOptions<Config, State, ToolRequest>,
-  ): AgentRuntime<Config, State, ToolRequest> {
-    const baseExecutor = childToolExecutor ?? this.baseToolExecutor;
-    const scopedOptions =
-      workspaceRuntimeOptions ??
-      (childWorkspaceRoot?.trim()
-        ? scopeAgentRuntimeOptionsForSubagentWorkspace(this.options, childWorkspaceRoot)
-        : this.options);
-    // Parent owns transcript files; child must not overwrite the main session transcript.
-    // onEvent is the parent session's host channel (e.g. the server broadcasts it as
-    // `runtime.event`); child events must reach hosts only via drainActiveChildSessionEvents,
-    // otherwise child thinking/text leaks into the main session's event stream.
-    const {
-      syncSessionTranscript: _omitSyncSessionTranscript,
-      syncSubagentTranscript: _omitSyncSubagentTranscript,
-      onEvent: _omitOnEvent,
-      backgroundTasks: _omitBackgroundTasks,
-      ...childRuntimeOptions
-    } = scopedOptions;
-    const backgroundTasks =
-      managed && this.options.backgroundTasks
-        ? {
-            ...this.options.backgroundTasks,
-            scope: { runtimeId: subagentSessionId, parentTaskId: managed.context.taskId },
-            persistHistory: async () => {
-              this.refreshChildSessionRecord(managed.record, childRuntime);
-              await this.options.backgroundTasks!.persistHistory();
-            },
-          }
-        : undefined;
-    const childRuntime = new AgentRuntime<Config, State, ToolRequest>(
-      {
-        ...childRuntimeOptions,
-        llmTransport: workspaceRuntimeOptions?.llmTransport ?? this.baseLlmTransport,
-        toolExecutor: createSubagentToolExecutor(baseExecutor, subagentSessionId, subagentTitle),
-        ...(backgroundTasks ? { backgroundTasks } : {}),
-        ...(managed
-          ? {
-              onEvent: (event: RuntimeEvent<ToolRequest>) => {
-                // A streaming tool poll can await input before returning to the child pump.
-                if (event.kind === "approval-requested" || event.kind === "questions-requested") {
-                  void managed.onInputRequested().catch((error: unknown) =>
-                    this.emitEvent({
-                      kind: "background-task-error",
-                      taskId: managed.context.taskId,
-                      error: renderError(error),
-                    }),
-                  );
-                }
-                const text =
-                  event.kind === "assistant-chunk"
-                    ? event.text
-                    : event.kind === "begin-assistant-response"
-                      ? "\n\n"
-                      : event.kind === "replace-pending-assistant"
-                        ? `\n\n${event.text}`
-                        : undefined;
-                if (text !== undefined) {
-                  void managed.context.writeOutput(text).catch((error: unknown) =>
-                    this.emitEvent({
-                      kind: "background-task-error",
-                      taskId: managed.context.taskId,
-                      error: renderError(error),
-                    }),
-                  );
-                }
-              },
-            }
-          : {}),
-      },
-      [],
-      this.runtimeDepthStore + 1,
-    );
-    return childRuntime;
   }
 
   private nextChildSessionId(): string {
     this.childSessionCounterStore += 1;
     return `subagent-${Date.now()}-${this.childSessionCounterStore}`;
   }
-
-  private async subagentStartHook(
-    subagentSessionId: string,
-    request: SubagentRequest,
-    hookWorkspaceRoot?: string,
-  ): Promise<string | undefined> {
-    const hookRunner = resolveHookRunner(this.options);
-    if (!hookRunner) {
-      return undefined;
-    }
-
-    const context = resolveHookSessionContext(this.options);
-    const workspaceRoot = hookWorkspaceRoot?.trim() || context.workspaceRoot;
-    const result = await hookRunner.runSubagentStart({
-      sessionId: context.sessionId,
-      conversationPath: context.conversationPath,
-      workspaceRoot,
-      model: context.model,
-      subagentSessionId,
-      subagentType: request.subagentType ?? "generalPurpose",
-      task: request.prompt,
-    });
-
-    appendHookAdditionalContexts(
-      (role, content) => this.recordContextMessage(role, content),
-      result.additionalContexts,
-    );
-
-    if (!result.denied) {
-      return undefined;
-    }
-    return result.userMessage ?? result.agentMessage ?? "Subagent start denied by hook.";
-  }
-
-  private async dispatchSubagentEndHook(
-    request: SubagentRequest,
-    record: RuntimeSubagentSessionArchiveEntry,
-    output: { text: string; failed: boolean },
-    hookWorkspaceRoot?: string,
-  ): Promise<void> {
-    const hookRunner = resolveHookRunner(this.options);
-    if (!hookRunner) {
-      return;
-    }
-
-    const context = resolveHookSessionContext(this.options);
-    const workspaceRoot = hookWorkspaceRoot?.trim() || context.workspaceRoot;
-    const result = await hookRunner.runSubagentEnd({
-      sessionId: context.sessionId,
-      conversationPath: context.conversationPath,
-      workspaceRoot,
-      model: context.model,
-      subagentSessionId: record.summary.sessionId,
-      subagentType: request.subagentType ?? "generalPurpose",
-      status: output.failed ? "error" : "completed",
-      task: request.prompt,
-      summary: output.text,
-      modifiedFiles: undefined,
-    });
-
-    appendHookAdditionalContexts(
-      (role, content) => this.recordContextMessage(role, content),
-      result.additionalContexts,
-    );
-
-    if (!output.failed && result.followupMessage?.trim()) {
-      this.recordContextMessage(
-        "user",
-        formatUserMessageContentForLlm(result.followupMessage.trim()),
-      );
-    }
-  }
-}
-
-export function buildSubagentUserTurn(request: SubagentRequest): string {
-  return request.prompt;
-}
-
-function resolveSubagentResultText(
-  outputText: string,
-  record: RuntimeSubagentSessionArchiveEntry,
-  failed: boolean,
-): string {
-  const normalizedOutput = outputText.trim();
-  if (normalizedOutput.length > 0) {
-    return normalizedOutput;
-  }
-
-  if (failed) {
-    return record.summary.error?.trim() || record.summary.latestMessage?.trim() || normalizedOutput;
-  }
-
-  return (
-    record.summary.finalOutput?.trim() ||
-    latestAssistantMessage(record.llmHistory)?.trim() ||
-    record.summary.latestMessage?.trim() ||
-    normalizedOutput
-  );
-}
-
-function createSubagentToolExecutor<ToolRequest>(
-  base: AgentRuntimeOptions<unknown, unknown, ToolRequest>["toolExecutor"],
-  subagentSessionId: string,
-  subagentTitle: string,
-): AgentRuntimeOptions<unknown, unknown, ToolRequest>["toolExecutor"] {
-  const filteredDescriptors = () =>
-    base.codeModeToolDescriptors
-      ? base
-          .codeModeToolDescriptors()
-          .filter((descriptor) => descriptor.canonicalName !== "subagent")
-      : undefined;
-  return {
-    toolDefinitionsJson: () =>
-      filterSubagentToolDefinitions(base.toolDefinitionsJson(), filteredDescriptors()),
-    parseCommand: (message) => base.parseCommand(message),
-    requestFromFunctionCall: (name, argumentsJson) =>
-      base.requestFromFunctionCall(name, argumentsJson),
-    authorize: (request) => base.authorize(request),
-    rememberApproval: (target, scope) => base.rememberApproval(target, scope),
-    execute: (request) => base.execute(request),
-    startMcpBackgroundRefresh: () => base.startMcpBackgroundRefresh(),
-    mcpStatusSnapshot: () => base.mcpStatusSnapshot(),
-    addMcpServer: (name, config) => base.addMcpServer(name, config),
-    listMcpServers: () => base.listMcpServers(),
-    inspectMcpServer: (name) => base.inspectMcpServer(name),
-    listMcpTools: (name) => base.listMcpTools(name),
-    listMcpResources: (name) => base.listMcpResources(name),
-    readMcpResource: (name, uri) => base.readMcpResource(name, uri),
-    listCachedMcpPrompts: (name) => base.listCachedMcpPrompts(name),
-    listMcpPrompts: (name) => base.listMcpPrompts(name),
-    getMcpPrompt: (name, prompt, argsJson) => base.getMcpPrompt(name, prompt, argsJson),
-    ...(base.codeModeToolDescriptors
-      ? {
-          codeModeToolDescriptors: () => filteredDescriptors() ?? [],
-        }
-      : {}),
-    ...(base.requestFromCodeModeInnerCall
-      ? {
-          requestFromCodeModeInnerCall: (name: string, argumentsJson: string) =>
-            base.requestFromCodeModeInnerCall!(name, argumentsJson),
-        }
-      : {}),
-    ...(base.attachRequestMetadata
-      ? {
-          attachRequestMetadata: (request: ToolRequest, metadata: ToolRequestExecutionMetadata) =>
-            base.attachRequestMetadata!(request, {
-              ...metadata,
-              subagentSessionId,
-              subagentTitle,
-            }),
-        }
-      : {}),
-    ...(base.shouldExecuteInBackground
-      ? {
-          shouldExecuteInBackground: (request: ToolRequest) =>
-            base.shouldExecuteInBackground!(request),
-        }
-      : {}),
-    ...(base.backgroundStatusText
-      ? {
-          backgroundStatusText: (request: ToolRequest) => base.backgroundStatusText!(request),
-        }
-      : {}),
-  };
-}
-
-function filterSubagentToolDefinitions(
-  definitions: readonly ToolDefinition[],
-  codeModeDescriptors?: readonly import("@spiritagent/code-mode").CodeModeToolDescriptor[],
-): ToolDefinition[] {
-  return definitions.map((entry) => {
-    if (codeModeDescriptors && entry.name === EXECUTE_TOOL_NAME) {
-      const props = isJsonObject(entry.inputSchema.properties)
-        ? entry.inputSchema.properties
-        : undefined;
-      const backgroundTasksEnabled = props ? "background" in props : false;
-      const nonLazyTools = codeModeDescriptors.filter((descriptor) => !descriptor.lazy);
-      const hasLazyTools = codeModeDescriptors.some((descriptor) => descriptor.lazy);
-      return buildExecuteHostToolDefinition({
-        nonLazyTools,
-        hasLazyTools,
-        backgroundTasksEnabled,
-      });
-    }
-    return entry;
-  });
-}
-
-function latestAssistantMessage(history: LlmMessage[]): string | undefined {
-  for (let index = history.length - 1; index >= 0; index -= 1) {
-    const message = history[index];
-    const text = message ? llmMessageTextContent(message.content).trim() : "";
-    if (message?.role === "assistant" && text.length > 0) {
-      return truncateTextForSubagentSummary(text, 180);
-    }
-  }
-
-  return undefined;
-}
-
-function truncateTextForSubagentSummary(text: string, maxChars: number): string {
-  const chars = Array.from(text);
-  if (chars.length <= maxChars) {
-    return text;
-  }
-  return `${chars.slice(0, maxChars).join("")}...`;
-}
-
-function serializeRuntimeLlmMessageForArchive(message: LlmMessage): StoredLlmMessageArchiveEntry {
-  return {
-    role: message.role,
-    content: cloneLlmMessageContent(message.content),
-    ...(message.toolCallId !== undefined ? { toolCallId: message.toolCallId } : {}),
-    ...(message.toolCalls !== undefined
-      ? {
-          toolCalls: message.toolCalls.map((toolCall) => ({
-            id: toolCall.id,
-            name: toolCall.name,
-            argumentsJson: toolCall.argumentsJson,
-          })),
-        }
-      : {}),
-    ...(message.providerState !== undefined
-      ? { providerState: cloneLlmProviderState(message.providerState) }
-      : {}),
-  };
 }
