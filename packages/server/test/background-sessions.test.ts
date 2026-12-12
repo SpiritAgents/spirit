@@ -1193,7 +1193,7 @@ it("interrupts an ordinary target turn before continuing it", async () => {
     return response("Continued reply");
   });
   const internal = manager["sessions"].get(target.sessionId)!;
-  internal.turnActive = true;
+  internal.turns["turnActive"] = true;
   let releaseOperations!: () => void;
   internal.operations = new Promise<void>((resolve) => {
     releaseOperations = resolve;

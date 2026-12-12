@@ -1,0 +1,419 @@
+import type { PendingWorkspaceFile, ToolAgentActiveSkill } from "@spiritagent/agent-core";
+
+import type { ServerRuntimeResult } from "./runtime-factory.js";
+
+export type TurnStopReason = "completed" | "failed" | "cancelled";
+
+export type ServerTurnResult =
+  | {
+      kind: "completed";
+      assistantText: string;
+      toolExecutions: unknown[];
+    }
+  | {
+      kind: "failed";
+      error: string;
+      providerError?: import("@spiritagent/provider").ProviderErrorDetail;
+      toolExecutions: unknown[];
+    };
+
+/** The user message a turn belongs to, so the turn can be rewound to before it. */
+export interface TurnRewindTarget {
+  messageId: number;
+  messageIndex: number;
+  /** Timeline turns that precede the message. */
+  timelineTurns: number;
+}
+
+export interface QueuedUserTurn {
+  text: string;
+  clientTurnId?: string;
+  rewind?: TurnRewindTarget;
+  explicitImages: string[];
+  explicitWorkspaceFiles: PendingWorkspaceFile[];
+  activeSkills: ToolAgentActiveSkill[];
+}
+
+export interface SubmitUserTurnParams {
+  text: string;
+  clientTurnId?: string;
+  rewind?: TurnRewindTarget;
+  explicitImages?: string[];
+  explicitWorkspaceFiles?: PendingWorkspaceFile[];
+  activeSkills?: ToolAgentActiveSkill[];
+}
+
+export type SubmitUserTurnOutcome = { accepted: true } | { queued: true; position: number };
+
+/**
+ * Idle ticks (×25ms) with an active turn but no pending work before the turn
+ * is declared cancelled. Approval resolution flickers idle for one await
+ * boundary — far below this grace window.
+ */
+export const IDLE_GRACE_TICKS = 40;
+
+export interface SessionTurnSchedulerHost {
+  readonly sessionId: string;
+  getRuntimeResult(): ServerRuntimeResult;
+  serialize<T>(action: () => Promise<T>, allowClosing?: boolean): Promise<T>;
+  prepareUserTurnStart(
+    turn: QueuedUserTurn,
+    isStillCurrent: () => boolean,
+  ): Promise<{
+    activeSkills: ToolAgentActiveSkill[];
+    daemonTitled: boolean;
+  } | null>;
+  onUserTurnBroadcast(turn: QueuedUserTurn, presentationSequence: number): void;
+  onUserTurnStarted(turn: QueuedUserTurn, daemonTitled: boolean): void;
+  onActiveTurnFinished(
+    stopReason: TurnStopReason,
+    result?: ServerTurnResult,
+    clientTurnId?: string,
+  ): void;
+  onQueuedTurnFinished(
+    stopReason: TurnStopReason,
+    result?: ServerTurnResult,
+    clientTurnId?: string,
+  ): void;
+  onSnapshotChanged(): void;
+  onBusyChanged(isBusy: boolean): void;
+  onPersistError(error: unknown): void;
+  log?: (message: string) => void;
+}
+
+/**
+ * Single writer for a live server session's foreground turn identity, queue,
+ * start, finish, failure, and abort state transitions.
+ */
+export class SessionTurnScheduler {
+  /** Incremented per turn; stale completions drop their broadcast. */
+  private generation = 0;
+  /** A turn/compaction is in flight (set by the initiator, cleared on finish). */
+  private turnActive = false;
+  /** Caller-supplied turn id for the active foreground turn, echoed on `session.turnFinished`. */
+  private activeClientTurnIdValue: string | undefined;
+  /** Ticks spent idle while turnActive — guards against result-less endings. */
+  private idleTicksWhileActive = 0;
+  private queue: QueuedUserTurn[] = [];
+
+  constructor(private readonly host: SessionTurnSchedulerHost) {}
+
+  isTurnActive(): boolean {
+    return this.turnActive;
+  }
+
+  isBusy(): boolean {
+    return this.turnActive || this.host.getRuntimeResult().runtime.isBusy();
+  }
+
+  activeClientTurnId(): string | undefined {
+    return this.activeClientTurnIdValue;
+  }
+
+  turnGeneration(): number {
+    return this.generation;
+  }
+
+  queuedCount(): number {
+    return this.queue.length;
+  }
+
+  hasPendingInput(): boolean {
+    const { runtime } = this.host.getRuntimeResult();
+    return runtime.hasPendingApproval() || runtime.hasPendingQuestions();
+  }
+
+  assertIdleForeground(message = "session is busy; wait for the current turn to finish"): void {
+    if (this.isBusy() || this.hasPendingInput()) {
+      throw new Error(message);
+    }
+  }
+
+  async submitUserTurn(params: SubmitUserTurnParams): Promise<SubmitUserTurnOutcome> {
+    return this.host.serialize(() => this.submitUserTurnNow(params));
+  }
+
+  async submitUserTurnNow(params: SubmitUserTurnParams): Promise<SubmitUserTurnOutcome> {
+    const { runtime } = this.host.getRuntimeResult();
+    const text = params.text.trim();
+    const imageCount = params.explicitImages?.length ?? 0;
+    const fileCount = params.explicitWorkspaceFiles?.length ?? 0;
+    const pendingImageCount = runtime.pendingImagePaths().length;
+    const hasPayload = Boolean(text) || imageCount > 0 || fileCount > 0 || pendingImageCount > 0;
+    if (!hasPayload) {
+      throw new Error("empty user turn");
+    }
+
+    const clientTurnId = params.clientTurnId?.trim() || undefined;
+    const turn: QueuedUserTurn = {
+      text: params.text,
+      ...(clientTurnId ? { clientTurnId } : {}),
+      ...(params.rewind ? { rewind: params.rewind } : {}),
+      explicitImages: params.explicitImages ?? [],
+      explicitWorkspaceFiles: params.explicitWorkspaceFiles ?? [],
+      activeSkills: params.activeSkills ?? [],
+    };
+
+    if (this.isBusy()) {
+      // Busy sessions queue; the queue drains when the current turn lands.
+      this.queue.push(turn);
+      return { queued: true, position: this.queue.length };
+    }
+    if (this.hasPendingInput()) {
+      throw new Error("session has a pending approval or questionnaire; answer it first");
+    }
+
+    await this.startUserTurn(turn);
+    return { accepted: true };
+  }
+
+  async startUserTurn(turn: QueuedUserTurn): Promise<void> {
+    const runtimeResult = this.host.getRuntimeResult();
+    if (runtimeResult.unconfiguredError) {
+      throw runtimeResult.unconfiguredError;
+    }
+    if (runtimeResult.unconfiguredReason) {
+      throw new Error(runtimeResult.unconfiguredReason);
+    }
+    this.assertIdleForeground();
+
+    const generation = this.beginActiveTurn(turn.clientTurnId);
+    const isStillCurrent = (): boolean => this.generation === generation && this.turnActive;
+
+    try {
+      const prepared = await this.host.prepareUserTurnStart(turn, isStillCurrent);
+      if (!prepared || !isStillCurrent()) {
+        return;
+      }
+      await runtimeResult.refreshTurnConfig();
+      if (!isStillCurrent()) {
+        return;
+      }
+
+      const presentationSequence = runtimeResult.presentation.append({
+        kind: "user",
+        text: turn.text,
+        explicitWorkspaceFiles: turn.explicitWorkspaceFiles,
+        ...(turn.clientTurnId ? { clientTurnId: turn.clientTurnId } : {}),
+      });
+      this.host.onUserTurnBroadcast(turn, presentationSequence);
+
+      await runtimeResult.runtime.startUserTurnStreaming(
+        turn.text,
+        turn.explicitImages,
+        turn.explicitWorkspaceFiles,
+        prepared.activeSkills,
+      );
+      if (!isStillCurrent()) {
+        runtimeResult.runtime.abort();
+        return;
+      }
+
+      this.host.onUserTurnStarted(turn, prepared.daemonTitled);
+      // Push the busy edge immediately so clients see the turn start.
+      this.host.onSnapshotChanged();
+    } catch (error) {
+      if (this.generation === generation) {
+        this.clearActiveTurn();
+        throw error;
+      }
+    }
+  }
+
+  async startForegroundAction<T>(action: () => Promise<T>, clientTurnId?: string): Promise<T> {
+    this.assertIdleForeground();
+    const generation = this.beginActiveTurn(clientTurnId);
+    const isStillCurrent = (): boolean => this.generation === generation && this.turnActive;
+    try {
+      await this.host.getRuntimeResult().refreshTurnConfig();
+      if (!isStillCurrent()) {
+        throw new Error("Turn was cancelled.");
+      }
+      const result = await action();
+      if (!isStillCurrent()) {
+        this.host.getRuntimeResult().runtime.abort();
+      }
+      return result;
+    } catch (error) {
+      if (this.generation === generation) {
+        this.clearActiveTurn();
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * Harvests completed turn / compaction results, checks the idle grace window,
+   * drains queued user turns, and wakes pending background task notifications.
+   * Caller must invoke inside `host.serialize(...)` after `runtime.poll()`.
+   */
+  async advanceAfterPoll(): Promise<void> {
+    const runtimeResult = this.host.getRuntimeResult();
+    const { runtime } = runtimeResult;
+
+    const turnResult = runtime.takeCompletedTurnResult();
+    if (turnResult && this.turnActive) {
+      if (turnResult.kind !== "completed" && turnResult.kind !== "failed") {
+        return;
+      }
+      await this.finishTurn(
+        this.generation,
+        turnResult.kind === "failed" ? "failed" : "completed",
+        turnResult.kind === "failed"
+          ? (() => {
+              const providerId = turnResult.providerError?.providerId ?? runtimeResult.providerId;
+              const providerError =
+                turnResult.providerError || providerId
+                  ? {
+                      ...turnResult.providerError,
+                      ...(providerId ? { providerId } : {}),
+                    }
+                  : undefined;
+              return {
+                kind: "failed" as const,
+                error: turnResult.error,
+                ...(providerError ? { providerError } : {}),
+                toolExecutions: turnResult.toolExecutions,
+              };
+            })()
+          : {
+              kind: "completed",
+              assistantText: turnResult.assistantText,
+              toolExecutions: turnResult.toolExecutions,
+            },
+      );
+      return;
+    }
+
+    const compactionResult = runtime.takeCompletedManualHistoryCompactionResult();
+    if (compactionResult && this.turnActive) {
+      await this.finishTurn(this.generation, "completed");
+      return;
+    }
+
+    if (this.turnActive) {
+      const idle = !runtime.isBusy() && !this.hasPendingInput();
+      this.idleTicksWhileActive = idle ? this.idleTicksWhileActive + 1 : 0;
+      if (this.idleTicksWhileActive >= IDLE_GRACE_TICKS) {
+        // The turn machine went idle without producing a result (should not
+        // happen outside abort); release the session instead of hanging.
+        await this.finishTurn(this.generation, "cancelled");
+        return;
+      }
+    } else {
+      this.idleTicksWhileActive = 0;
+    }
+
+    await this.drainQueue();
+    if (
+      !this.isBusy() &&
+      !this.hasPendingInput() &&
+      runtime.hasPendingBackgroundTaskNotifications()
+    ) {
+      const generation = this.beginActiveTurn(undefined);
+      try {
+        if (!(await runtime.resumeBackgroundTaskNotifications())) {
+          if (this.generation === generation) {
+            this.clearActiveTurn();
+          }
+        }
+      } catch (error) {
+        if (this.generation === generation) {
+          this.clearActiveTurn();
+        }
+        throw error;
+      }
+      this.host.onSnapshotChanged();
+    }
+  }
+
+  async finishTurn(
+    generation: number,
+    stopReason: TurnStopReason,
+    result?: ServerTurnResult,
+  ): Promise<void> {
+    if (this.generation !== generation || !this.turnActive) {
+      return;
+    }
+    const clientTurnId = this.activeClientTurnIdValue;
+    this.clearActiveTurn();
+    await this.host.getRuntimeResult().persist();
+    this.host.onActiveTurnFinished(stopReason, result, clientTurnId);
+    await this.drainQueue();
+  }
+
+  async drainQueue(): Promise<void> {
+    if (this.queue.length === 0 || this.isBusy() || this.hasPendingInput()) {
+      return;
+    }
+    const next = this.queue.shift()!;
+    try {
+      await this.startUserTurn(next);
+    } catch (err) {
+      this.clearActiveTurn();
+      const message = err instanceof Error ? err.message : String(err);
+      this.host.onQueuedTurnFinished(
+        "failed",
+        {
+          kind: "failed",
+          error: message,
+          toolExecutions: [],
+        },
+        next.clientTurnId,
+      );
+      this.host.log?.(`drainQueue failed: ${message}`);
+      await this.drainQueue();
+    }
+  }
+
+  abort(): void {
+    const runtimeResult = this.host.getRuntimeResult();
+    this.generation += 1;
+    runtimeResult.runtime.abort();
+    const clientTurnId = this.activeClientTurnIdValue;
+    this.clearActiveTurn();
+    this.host.onActiveTurnFinished("cancelled", undefined, clientTurnId);
+    this.schedulePersistAndDrain();
+  }
+
+  async resetAfterReconfigure(): Promise<void> {
+    this.generation += 1;
+    this.clearActiveTurn();
+    this.host.onSnapshotChanged();
+    await this.drainQueue();
+  }
+
+  dispose(): void {
+    this.generation += 1;
+    this.queue = [];
+    this.clearActiveTurn();
+    this.host.getRuntimeResult().runtime.abort();
+  }
+
+  private beginActiveTurn(clientTurnId: string | undefined): number {
+    this.turnActive = true;
+    this.activeClientTurnIdValue = clientTurnId;
+    this.idleTicksWhileActive = 0;
+    this.generation += 1;
+    this.host.onBusyChanged(true);
+    return this.generation;
+  }
+
+  private clearActiveTurn(): void {
+    this.activeClientTurnIdValue = undefined;
+    this.turnActive = false;
+    this.idleTicksWhileActive = 0;
+    this.host.onBusyChanged(false);
+  }
+
+  private schedulePersistAndDrain(): void {
+    void this.host
+      .serialize(async () => {
+        await this.host.getRuntimeResult().persist();
+        await this.drainQueue();
+      })
+      .catch((error: unknown) => {
+        this.host.onPersistError(error);
+      });
+  }
+}
