@@ -111,22 +111,31 @@ async function detectSpiritDownloadArch(
   }
 }
 
-export async function resolveSpiritDownloadTarget(): Promise<SpiritDownloadTarget | null> {
+let cachedTargetKey: string | null = null;
+let cachedTargetPromise: Promise<SpiritDownloadTarget | null> | null = null;
+
+export function resolveSpiritDownloadTarget(): Promise<SpiritDownloadTarget | null> {
   const platform = detectSpiritDownloadPlatform();
   if (!platform) {
-    return null;
+    return Promise.resolve(null);
   }
 
-  const arch = await detectSpiritDownloadArch(platform);
-  return {
+  const uaKey =
+    typeof navigator !== "undefined" ? `${navigator.userAgent}|${navigator.platform}` : "";
+  if (cachedTargetPromise && cachedTargetKey === uaKey) {
+    return cachedTargetPromise;
+  }
+
+  cachedTargetKey = uaKey;
+  cachedTargetPromise = detectSpiritDownloadArch(platform).then((arch) => ({
     os: platformToOs(platform),
     arch,
     platform,
-  };
+  }));
+  return cachedTargetPromise;
 }
 
-export async function resolveSpiritPlatformDownloadUrl(): Promise<string> {
-  const target = await resolveSpiritDownloadTarget();
+export function resolveSpiritDownloadUrlForTarget(target: SpiritDownloadTarget | null): string {
   if (!target) {
     return SPIRIT_LATEST_RELEASE_URL;
   }
@@ -136,4 +145,11 @@ export async function resolveSpiritPlatformDownloadUrl(): Promise<string> {
   } catch {
     return SPIRIT_LATEST_RELEASE_URL;
   }
+}
+
+export async function resolveSpiritPlatformDownloadUrl(
+  target?: SpiritDownloadTarget | null,
+): Promise<string> {
+  const resolvedTarget = target === undefined ? await resolveSpiritDownloadTarget() : target;
+  return resolveSpiritDownloadUrlForTarget(resolvedTarget);
 }

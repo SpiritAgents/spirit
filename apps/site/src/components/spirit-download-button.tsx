@@ -8,7 +8,7 @@ import { useI18n } from "@/i18n/provider";
 import { SPIRIT_LATEST_RELEASE_URL } from "@/lib/github-links";
 import {
   resolveSpiritDownloadTarget,
-  resolveSpiritPlatformDownloadUrl,
+  resolveSpiritDownloadUrlForTarget,
 } from "@/lib/spirit-download-platform";
 import { cn } from "@spiritagent/ui/cn";
 
@@ -33,16 +33,13 @@ function useSpiritPlatformDownloadState() {
     let cancelled = false;
 
     void (async () => {
-      const [target, url] = await Promise.all([
-        resolveSpiritDownloadTarget(),
-        resolveSpiritPlatformDownloadUrl(),
-      ]);
+      const target = await resolveSpiritDownloadTarget();
 
       if (cancelled) {
         return;
       }
 
-      setHref(url);
+      setHref(resolveSpiritDownloadUrlForTarget(target));
       setLabel(
         target ? messages.common.downloadForPlatform(target.platform) : messages.common.download,
       );
@@ -56,6 +53,29 @@ function useSpiritPlatformDownloadState() {
   return { label, href };
 }
 
+function SpiritPlatformDownloadButton({
+  children,
+  className,
+  iconClassName,
+  ...props
+}: Omit<SpiritDownloadButtonProps, "downloadVariant">) {
+  const platformState = useSpiritPlatformDownloadState();
+
+  return (
+    <Button
+      asChild
+      size="sm"
+      className={cn(SPIRIT_DOWNLOAD_BUTTON_CLASSNAME, className)}
+      {...props}
+    >
+      <a href={platformState.href} rel="noopener noreferrer">
+        <Download className={cn("size-3.5", iconClassName)} aria-hidden strokeWidth={1.75} />
+        {children ?? platformState.label}
+      </a>
+    </Button>
+  );
+}
+
 export function SpiritDownloadButton({
   children,
   className,
@@ -64,7 +84,6 @@ export function SpiritDownloadButton({
   ...props
 }: SpiritDownloadButtonProps) {
   const { messages, localizedPath } = useI18n();
-  const platformState = useSpiritPlatformDownloadState();
 
   if (downloadVariant === "page") {
     return (
@@ -83,16 +102,8 @@ export function SpiritDownloadButton({
   }
 
   return (
-    <Button
-      asChild
-      size="sm"
-      className={cn(SPIRIT_DOWNLOAD_BUTTON_CLASSNAME, className)}
-      {...props}
-    >
-      <a href={platformState.href} rel="noopener noreferrer">
-        <Download className={cn("size-3.5", iconClassName)} aria-hidden strokeWidth={1.75} />
-        {children ?? platformState.label}
-      </a>
-    </Button>
+    <SpiritPlatformDownloadButton className={className} iconClassName={iconClassName} {...props}>
+      {children}
+    </SpiritPlatformDownloadButton>
   );
 }
