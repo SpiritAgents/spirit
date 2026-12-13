@@ -219,6 +219,140 @@ impl TuiShell {
     pub fn scroll_history_to_bottom(&mut self) {
         self.conversation.history_offset_from_bottom = 0;
     }
+
+    fn is_any_picker_active(&self) -> bool {
+        self.is_model_picker_active()
+            || self.is_language_picker_active()
+            || self.is_approval_picker_active()
+            || self.is_tui_picker_active()
+            || self.is_mode_picker_active()
+            || self.is_thread_picker_active()
+            || self.is_rewind_picker_active()
+            || self.is_fork_picker_active()
+            || self.is_subagent_picker_active()
+            || self.is_image_picker_active()
+    }
+
+    pub fn blocks_conversation_mouse_selection(&self) -> bool {
+        self.is_subagent_view_active()
+            || self.is_bottom_form_active()
+            || self.is_marketplace_view_active()
+            || self.is_any_picker_active()
+    }
+
+    fn step_active_picker_scroll(&mut self, up: bool) -> bool {
+        if self.is_model_picker_active() {
+            if up {
+                self.select_prev_model();
+            } else {
+                self.select_next_model();
+            }
+            return true;
+        }
+        if self.is_language_picker_active() {
+            if up {
+                self.select_prev_language();
+            } else {
+                self.select_next_language();
+            }
+            return true;
+        }
+        if self.is_approval_picker_active() {
+            if up {
+                self.select_prev_approval_level();
+            } else {
+                self.select_next_approval_level();
+            }
+            return true;
+        }
+        if self.is_tui_picker_active() {
+            if up {
+                self.select_prev_tui_mode();
+            } else {
+                self.select_next_tui_mode();
+            }
+            return true;
+        }
+        if self.is_mode_picker_active() {
+            if up {
+                self.select_prev_mode();
+            } else {
+                self.select_next_mode();
+            }
+            return true;
+        }
+        if self.is_thread_picker_active() {
+            if up {
+                self.select_prev_thread();
+            } else {
+                self.select_next_thread();
+            }
+            return true;
+        }
+        if self.is_rewind_picker_active() {
+            if up {
+                self.select_prev_rewind_target();
+            } else {
+                self.select_next_rewind_target();
+            }
+            return true;
+        }
+        if self.is_fork_picker_active() {
+            if up {
+                self.select_prev_fork_target();
+            } else {
+                self.select_next_fork_target();
+            }
+            return true;
+        }
+        if self.is_subagent_picker_active() {
+            if up {
+                self.select_prev_subagent();
+            } else {
+                self.select_next_subagent();
+            }
+            return true;
+        }
+        if self.is_image_picker_active() {
+            if up {
+                self.select_prev_image();
+            } else {
+                self.select_next_image();
+            }
+            return true;
+        }
+        false
+    }
+
+    pub fn scroll_active_overlay_up(&mut self, lines: usize) -> bool {
+        if self.is_subagent_view_active() {
+            self.scroll_subagent_view_up(lines);
+            return true;
+        }
+        if self.scroll_active_bottom_form_up(lines) {
+            return true;
+        }
+        if self.is_marketplace_view_active() {
+            self.marketplace_move_selection_prev();
+            return true;
+        }
+        self.step_active_picker_scroll(true)
+    }
+
+    pub fn scroll_active_overlay_down(&mut self, lines: usize) -> bool {
+        if self.is_subagent_view_active() {
+            self.scroll_subagent_view_down(lines);
+            return true;
+        }
+        if self.scroll_active_bottom_form_down(lines) {
+            return true;
+        }
+        if self.is_marketplace_view_active() {
+            self.marketplace_move_selection_next();
+            return true;
+        }
+        self.step_active_picker_scroll(false)
+    }
 }
 
 #[cfg(test)]
