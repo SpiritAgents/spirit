@@ -290,7 +290,12 @@
     "linkHome": "Início",
     "changelog": "Changelog",
     "openSourceLicenses": "Licenças de código aberto",
-    "copyrightLine": "© {{year}} {{product.name}}. Agente de IA de código aberto."
+    "copyrightLine": "© {{year}} {{product.name}}. Agente de IA de código aberto.",
+    "languageAria": "Idioma",
+    "themeAria": "Tema",
+    "themeSystem": "Sistema",
+    "themeLight": "Claro",
+    "themeDark": "Escuro"
   },
   "docs": {
     "metaTitle": "Documentação do {{product.name}}",

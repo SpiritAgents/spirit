@@ -290,7 +290,12 @@
     "linkHome": "Startseite",
     "changelog": "Changelog",
     "openSourceLicenses": "Open-Source-Lizenzen",
-    "copyrightLine": "© {{year}} {{product.name}}. Open-Source-KI-Agent."
+    "copyrightLine": "© {{year}} {{product.name}}. Open-Source-KI-Agent.",
+    "languageAria": "Sprache",
+    "themeAria": "Design",
+    "themeSystem": "System",
+    "themeLight": "Hell",
+    "themeDark": "Dunkel"
   },
   "docs": {
     "metaTitle": "{{product.name}} Dokumentation",

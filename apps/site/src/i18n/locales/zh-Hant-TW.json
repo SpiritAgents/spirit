@@ -290,7 +290,12 @@
     "linkHome": "首頁",
     "changelog": "變更日誌",
     "openSourceLicenses": "開放原始碼授權",
-    "copyrightLine": "© {{year}} {{product.name}}。開放原始碼 AI 智慧體。"
+    "copyrightLine": "© {{year}} {{product.name}}。開放原始碼 AI 智慧體。",
+    "languageAria": "語言",
+    "themeAria": "主題",
+    "themeSystem": "跟隨系統",
+    "themeLight": "淺色",
+    "themeDark": "深色"
   },
   "docs": {
     "metaTitle": "{{product.name}}文件",

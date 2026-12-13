@@ -290,7 +290,12 @@
     "linkHome": "ホーム",
     "changelog": "チェンジログ",
     "openSourceLicenses": "オープンソースライセンス",
-    "copyrightLine": "© {{year}} {{product.name}}. オープンソース AI エージェント。"
+    "copyrightLine": "© {{year}} {{product.name}}. オープンソース AI エージェント。",
+    "languageAria": "言語",
+    "themeAria": "テーマ",
+    "themeSystem": "システム",
+    "themeLight": "ライト",
+    "themeDark": "ダーク"
   },
   "docs": {
     "metaTitle": "{{product.name}}ドキュメント",

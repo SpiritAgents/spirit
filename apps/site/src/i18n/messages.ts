@@ -305,6 +305,11 @@ export type Messages = {
     changelog: string;
     openSourceLicenses: string;
     copyrightLine(year: number): string;
+    languageAria: string;
+    themeAria: string;
+    themeSystem: string;
+    themeLight: string;
+    themeDark: string;
   };
   desktop: {
     titleBar: DesktopTitleBarCopy;
