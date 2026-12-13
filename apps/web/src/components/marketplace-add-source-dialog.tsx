@@ -1,5 +1,5 @@
 import { LoaderCircle } from "@spiritagent/icons/loader-circle";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@spiritagent/ui/button";
@@ -43,28 +43,58 @@ export function MarketplaceAddSourceDialog({
   const [source, setSource] = useState("");
   const [gitRef, setGitRef] = useState("");
   const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const mountedRef = useRef(true);
 
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const isBusy = busy || submitting;
   const gitLike = isGitMarketplaceLocator(source);
 
-  const close = () => {
+  const resetAndClose = () => {
     setSource("");
     setGitRef("");
     setError("");
     onOpenChange(false);
   };
 
+  const handleRequestClose = () => {
+    if (isBusy) {
+      return;
+    }
+    resetAndClose();
+  };
+
   const submit = () => {
+    if (isBusy) {
+      return;
+    }
     const locator = source.trim();
     if (!locator) {
       setError(t("marketplace.addSourceSourceRequired"));
       return;
     }
+    setSubmitting(true);
+    setError("");
     void (async () => {
       try {
         await onSubmit({ locator, ...(gitRef.trim() ? { ref: gitRef.trim() } : {}) });
-        close();
+        if (mountedRef.current) {
+          resetAndClose();
+        }
       } catch (submitError) {
-        setError(submitError instanceof Error ? submitError.message : String(submitError));
+        if (mountedRef.current) {
+          setError(submitError instanceof Error ? submitError.message : String(submitError));
+        }
+      } finally {
+        if (mountedRef.current) {
+          setSubmitting(false);
+        }
       }
     })();
   };
@@ -74,7 +104,7 @@ export function MarketplaceAddSourceDialog({
       open={open}
       onOpenChange={(nextOpen) => {
         if (!nextOpen) {
-          close();
+          handleRequestClose();
         }
       }}
     >
@@ -89,6 +119,8 @@ export function MarketplaceAddSourceDialog({
             <DesktopFormInput
               id="marketplace-source"
               value={source}
+              disabled={isBusy}
+              aria-invalid={error ? true : undefined}
               onChange={(event) => {
                 setSource(event.target.value);
                 setError("");
@@ -109,6 +141,7 @@ export function MarketplaceAddSourceDialog({
               <DesktopFormInput
                 id="marketplace-git-ref"
                 value={gitRef}
+                disabled={isBusy}
                 onChange={(event) => setGitRef(event.target.value)}
                 placeholder={t("marketplace.addSourceGitRefPlaceholder")}
                 onKeyDown={(event) => {
@@ -121,18 +154,26 @@ export function MarketplaceAddSourceDialog({
             </div>
           ) : null}
           {error ? (
-            <p data-spirit-selectable="text" className="text-xs text-destructive">
+            <p role="alert" data-spirit-selectable="text" className="text-xs text-muted-foreground">
               {error}
             </p>
           ) : null}
         </div>
         <DialogFooter>
           <DialogFooterActions>
-            <Button type="button" variant="outline" size="sm" onClick={close} disabled={busy}>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleRequestClose}
+              disabled={isBusy}
+            >
               {t("common.cancel")}
             </Button>
-            <Button type="button" size="sm" onClick={submit} disabled={busy}>
-              {busy ? <LoaderCircle className="size-4 animate-spin" strokeWidth={1.75} /> : null}
+            <Button type="button" size="sm" onClick={submit} disabled={isBusy}>
+              {isBusy ? (
+                <LoaderCircle className="size-4 animate-spin" aria-hidden strokeWidth={1.75} />
+              ) : null}
               {t("marketplace.addMarketplace")}
             </Button>
           </DialogFooterActions>
