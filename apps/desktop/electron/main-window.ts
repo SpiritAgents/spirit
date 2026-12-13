@@ -34,6 +34,7 @@ import {
 } from "./desktop-config-flags.js";
 import { registerDesktopNotifications } from "./desktop-notifications.js";
 import type { ExtensionWebViewManager } from "./extension-web-view.js";
+import { resolveMainWindowInputShortcut } from "./main-window-shortcuts.js";
 import type { MainRuntimeState } from "./main-runtime-state.js";
 import { attachMainWindowNavigationGuard } from "./main-window-navigation-guard.js";
 import { flushPendingSpiritProtocolActions } from "./spirit-protocol-actions.js";
@@ -697,22 +698,34 @@ export async function createMainWindow(deps: MainWindowDeps): Promise<BrowserWin
   });
 
   // Windows has no system menu and the top-bar MenubarShortcut does not bind accelerators;
-  // F11/F12 are bound by the main process (macOS fullscreen still goes through the system menu role).
+  // F11/F12/Ctrl+Q/Ctrl+R/Ctrl+Shift+R are bound by the main process (macOS/Linux still go through native menu roles).
   const isDevChrome = Boolean(deps.devServerUrl) || !app.isPackaged;
   window.webContents.on("before-input-event", (event, input) => {
-    if (input.type !== "keyDown") {
+    const action = resolveMainWindowInputShortcut(input, {
+      platform: process.platform,
+      isDevChrome,
+    });
+    if (!action) {
       return;
     }
 
-    if (process.platform === "win32" && input.key === "F11") {
-      event.preventDefault();
-      toggleBrowserWindowFullScreen(window.webContents);
-      return;
-    }
-
-    if (isDevChrome && input.key === "F12") {
-      event.preventDefault();
-      window.webContents.toggleDevTools();
+    event.preventDefault();
+    switch (action) {
+      case "toggle-fullscreen":
+        toggleBrowserWindowFullScreen(window.webContents);
+        break;
+      case "toggle-dev-tools":
+        window.webContents.toggleDevTools();
+        break;
+      case "quit":
+        app.quit();
+        break;
+      case "reload":
+        window.webContents.reload();
+        break;
+      case "force-reload":
+        window.webContents.reloadIgnoringCache();
+        break;
     }
   });
 
