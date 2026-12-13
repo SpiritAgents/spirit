@@ -5,6 +5,7 @@ import "./setup";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
+import { applyWebHostPairingToken } from "@/adapters/web";
 import { DesktopTitleBar } from "@/components/desktop-title-bar";
 import { WebHostAuthGate } from "@/components/web-host-auth-gate";
 import { EditCommandStateProvider } from "@/contexts/edit-command-state-context";
@@ -138,28 +139,94 @@ describe("DesktopTitleBar", () => {
 });
 
 describe("WebHostAuthGate", () => {
-  test("renders device auth prompt and triggers onRetry when clicked", () => {
-    const onRetry = vi.fn();
-    render(<WebHostAuthGate busy={false} onRetry={onRetry} />);
+  test("renders device auth prompt with only Connect action (no redundant Retry button)", () => {
+    render(<WebHostAuthGate busy={false} onSubmitToken={() => true} />);
 
     expect(screen.getByText(i18n.t("app.deviceAuthRequiredTitle"))).toBeTruthy();
     expect(screen.getByText(i18n.t("app.deviceAuthRequiredDescription"))).toBeTruthy();
 
-    const retryButton = screen.getByRole("button", { name: i18n.t("app.retryConnection") });
-    expect((retryButton as HTMLButtonElement).disabled).toBe(false);
-
-    fireEvent.click(retryButton);
-    expect(onRetry).toHaveBeenCalledTimes(1);
+    const buttons = screen.getAllByRole("button");
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0]?.textContent).toBe(i18n.t("app.connectWithToken"));
   });
 
-  test("disables retry button while busy", () => {
-    const onRetry = vi.fn();
-    render(<WebHostAuthGate busy={true} onRetry={onRetry} />);
+  test("disables input and connect button while busy", () => {
+    const onSubmitToken = vi.fn(() => true);
+    render(<WebHostAuthGate busy={true} onSubmitToken={onSubmitToken} />);
 
-    const retryButton = screen.getByRole("button", { name: i18n.t("app.retryConnection") });
-    expect((retryButton as HTMLButtonElement).disabled).toBe(true);
+    const input = screen.getByLabelText(i18n.t("app.deviceAuthTokenLabel")) as HTMLInputElement;
+    const connectButton = screen.getByRole("button", {
+      name: i18n.t("app.connectWithToken"),
+    }) as HTMLButtonElement;
+    expect(input.disabled).toBe(true);
+    expect(connectButton.disabled).toBe(true);
 
-    fireEvent.click(retryButton);
-    expect(onRetry).not.toHaveBeenCalled();
+    fireEvent.click(connectButton);
+    expect(onSubmitToken).not.toHaveBeenCalled();
+  });
+
+  test("extracts and stores device token from a pasted pairing URL or raw token on connect", () => {
+    window.localStorage.clear();
+    const onBootstrap = vi.fn();
+    render(
+      <WebHostAuthGate
+        busy={false}
+        onSubmitToken={(rawInput) => {
+          if (!applyWebHostPairingToken(rawInput)) {
+            return false;
+          }
+          onBootstrap();
+          return true;
+        }}
+      />,
+    );
+
+    const input = screen.getByLabelText(i18n.t("app.deviceAuthTokenLabel"));
+    const connectButton = screen.getByRole("button", { name: i18n.t("app.connectWithToken") });
+    expect((connectButton as HTMLButtonElement).disabled).toBe(true);
+
+    fireEvent.change(input, {
+      target: { value: "http://127.0.0.1:4121/?token=test-pairing-token-1" },
+    });
+    expect((connectButton as HTMLButtonElement).disabled).toBe(false);
+
+    fireEvent.click(connectButton);
+    expect(window.localStorage.getItem("spirit-web-host-token")).toBe("test-pairing-token-1");
+    expect(onBootstrap).toHaveBeenCalledTimes(1);
+
+    fireEvent.change(input, { target: { value: "raw-token-2" } });
+    fireEvent.click(connectButton);
+    expect(window.localStorage.getItem("spirit-web-host-token")).toBe("raw-token-2");
+    expect(onBootstrap).toHaveBeenCalledTimes(2);
+  });
+
+  test("shows an accessible alert error when submitting a URL without a token parameter", () => {
+    window.localStorage.clear();
+    const onBootstrap = vi.fn();
+    render(
+      <WebHostAuthGate
+        busy={false}
+        onSubmitToken={(rawInput) => {
+          if (!applyWebHostPairingToken(rawInput)) {
+            return false;
+          }
+          onBootstrap();
+          return true;
+        }}
+      />,
+    );
+
+    const input = screen.getByLabelText(i18n.t("app.deviceAuthTokenLabel"));
+    const connectButton = screen.getByRole("button", { name: i18n.t("app.connectWithToken") });
+
+    fireEvent.change(input, { target: { value: "http://127.0.0.1:4121/" } });
+    fireEvent.click(connectButton);
+
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toBe(i18n.t("app.deviceAuthTokenInvalid"));
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    expect(input.getAttribute("aria-describedby")).toBe(alert.id);
+    expect(window.localStorage.getItem("spirit-web-host-token")).toBeNull();
+    expect(onBootstrap).not.toHaveBeenCalled();
   });
 });

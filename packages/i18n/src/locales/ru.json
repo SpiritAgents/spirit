@@ -715,7 +715,10 @@
     "modelPickerKnobOutOfRange": "Текущий выбор не поддерживается этой моделью. Выберите допустимый вариант.",
     "deviceAuthRequiredTitle": "Требуется авторизация устройства",
     "deviceAuthRequiredDescription": "Откройте ссылку для сопряжения или отсканируйте QR-код в настройках Spirit Desktop, чтобы авторизовать это устройство.",
-    "retryConnection": "Повторить"
+    "deviceAuthTokenLabel": "Токен или URL сопряжения",
+    "deviceAuthTokenPlaceholder": "Вставьте ссылку сопряжения или токен устройства",
+    "deviceAuthTokenInvalid": "Введите действительный токен устройства или ссылку сопряжения.",
+    "connectWithToken": "Подключиться"
   },
   "approval": {
     "title": {
