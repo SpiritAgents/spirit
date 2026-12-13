@@ -125,7 +125,15 @@ export const SessionListRow = memo(function SessionListRow({
   const renameInputRef = useRef<HTMLInputElement>(null);
   const skipBlurCommitRef = useRef(false);
   const sessionDragEnabled = Boolean(split) && !disabled && !isBusy && !renaming;
-  const hasIndicator = (isBusy && !isBlocked) || (!selected && (isBlocked || showCompletedUnseen));
+  const statusLabel =
+    isBusy && !isBlocked
+      ? t("common.running")
+      : !selected && isBlocked
+        ? t("threadSidebar.threadBlocked")
+        : !selected && showCompletedUnseen
+          ? t("threadSidebar.threadCompleted")
+          : null;
+  const hasIndicator = statusLabel !== null;
   const showGitTooltip = Boolean(gitBranch?.trim()) && gitTooltipContext !== null;
 
   useLayoutEffect(() => {
@@ -158,9 +166,16 @@ export const SessionListRow = memo(function SessionListRow({
 
   const leading =
     nested || hasIndicator ? (
-      <span className="flex w-3.5 shrink-0 items-center justify-center" aria-hidden>
+      <span
+        className="flex w-3.5 shrink-0 items-center justify-center"
+        aria-hidden={hasIndicator ? undefined : true}
+      >
         {isBusy && !isBlocked ? (
-          <Spinner className="size-3 shrink-0 text-foreground" aria-label={t("common.running")} />
+          <Spinner
+            className="size-3 shrink-0 text-foreground"
+            role="status"
+            aria-label={t("common.running")}
+          />
         ) : !selected && isBlocked ? (
           <SessionRowStatusDot tone="blocked" label={t("threadSidebar.threadBlocked")} />
         ) : !selected && showCompletedUnseen ? (
@@ -230,6 +245,7 @@ export const SessionListRow = memo(function SessionListRow({
         data-session-id={sessionId}
         disabled={disabled}
         draggable={sessionDragEnabled}
+        aria-label={statusLabel ? `${displayName}, ${statusLabel}` : undefined}
         aria-current={selected ? "true" : undefined}
         onClick={() => onSelectSession(sessionId)}
         onDragStart={handleSessionDragStart}
