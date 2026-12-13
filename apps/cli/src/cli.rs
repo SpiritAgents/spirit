@@ -4,7 +4,7 @@ use rust_i18n::t;
 use serde_json::{Map, Number, Value};
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::{self, Write};
+use std::io::{self, IsTerminal, Write};
 use std::{env, path::PathBuf};
 
 use crate::{
@@ -370,14 +370,132 @@ fn print_inspected_instances_models(instances: &[ProviderInspectedInstance]) {
     }
 }
 
-fn prompt_secret_from_stdin(label: &str) -> Result<String> {
-    eprint!("{}", t!("cli.model.prompt_credential", label = label));
-    io::stderr().flush()?;
+#[cfg(unix)]
+struct StdinEchoGuard {
+    fd: std::os::fd::RawFd,
+    original: libc::termios,
+    signal_ids: Vec<signal_hook::SigId>,
+}
+
+#[cfg(unix)]
+impl StdinEchoGuard {
+    fn disable_echo(fd: std::os::fd::RawFd) -> io::Result<Self> {
+        use signal_hook::consts::signal::{SIGHUP, SIGINT, SIGTERM};
+
+        let mut original = std::mem::MaybeUninit::<libc::termios>::uninit();
+        // SAFETY: `tcgetattr` initializes `original` when it returns 0 on a valid TTY fd.
+        if unsafe { libc::tcgetattr(fd, original.as_mut_ptr()) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: `tcgetattr` succeeded, so `original` is initialized.
+        let original = unsafe { original.assume_init() };
+        let mut no_echo = original;
+        no_echo.c_lflag &= !libc::ECHO;
+        // SAFETY: `no_echo` is a valid termios struct derived from `tcgetattr`.
+        if unsafe { libc::tcsetattr(fd, libc::TCSANOW, &no_echo) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let mut guard = Self {
+            fd,
+            original,
+            signal_ids: Vec::with_capacity(3),
+        };
+        for signal in [SIGINT, SIGTERM, SIGHUP] {
+            // SAFETY: Only calls POSIX async-signal-safe `libc::tcsetattr` and
+            // `signal_hook::low_level::emulate_default_handler`.
+            let id = unsafe {
+                signal_hook::low_level::register(signal, move || {
+                    let _ = libc::tcsetattr(fd, libc::TCSANOW, &original);
+                    let _ = signal_hook::low_level::emulate_default_handler(signal);
+                })?
+            };
+            guard.signal_ids.push(id);
+        }
+        Ok(guard)
+    }
+}
+
+#[cfg(unix)]
+impl Drop for StdinEchoGuard {
+    fn drop(&mut self) {
+        // SAFETY: restores the original termios saved by `disable_echo`.
+        let _ = unsafe { libc::tcsetattr(self.fd, libc::TCSANOW, &self.original) };
+        for id in self.signal_ids.drain(..) {
+            signal_hook::low_level::unregister(id);
+        }
+    }
+}
+
+#[cfg(windows)]
+struct StdinEchoGuard {
+    handle: windows_sys::Win32::Foundation::HANDLE,
+    original_mode: u32,
+}
+
+#[cfg(windows)]
+impl StdinEchoGuard {
+    fn disable_echo() -> io::Result<Self> {
+        use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+        use windows_sys::Win32::System::Console::{
+            ENABLE_ECHO_INPUT, GetConsoleMode, GetStdHandle, STD_INPUT_HANDLE, SetConsoleMode,
+        };
+
+        // SAFETY: Win32 console API calls on the standard input handle.
+        let handle = unsafe { GetStdHandle(STD_INPUT_HANDLE) };
+        if handle.is_null() || handle == INVALID_HANDLE_VALUE {
+            return Err(io::Error::last_os_error());
+        }
+        let mut original_mode: u32 = 0;
+        if unsafe { GetConsoleMode(handle, &mut original_mode) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let no_echo = original_mode & !ENABLE_ECHO_INPUT;
+        if unsafe { SetConsoleMode(handle, no_echo) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(Self {
+            handle,
+            original_mode,
+        })
+    }
+}
+
+#[cfg(windows)]
+impl Drop for StdinEchoGuard {
+    fn drop(&mut self) {
+        use windows_sys::Win32::System::Console::SetConsoleMode;
+        // SAFETY: restores the original console input mode.
+        let _ = unsafe { SetConsoleMode(self.handle, self.original_mode) };
+    }
+}
+
+fn read_secret_line_from_stdin() -> io::Result<String> {
+    let stdin = io::stdin();
     let mut input = String::new();
-    io::stdin()
-        .read_line(&mut input)
-        .context(t!("cli.model.api_key_read_failed").into_owned())?;
-    let trimmed = input.trim().to_string();
+    if !stdin.is_terminal() {
+        stdin.read_line(&mut input)?;
+        return Ok(input);
+    }
+
+    #[cfg(unix)]
+    let _echo_guard = {
+        use std::os::fd::AsRawFd;
+        StdinEchoGuard::disable_echo(stdin.as_raw_fd())?
+    };
+    #[cfg(windows)]
+    let _echo_guard = StdinEchoGuard::disable_echo()?;
+
+    let read_result = stdin.read_line(&mut input);
+    #[cfg(any(unix, windows))]
+    drop(_echo_guard);
+    // Echo was suppressed for Enter as well, so advance stderr to the next line.
+    let _ = writeln!(io::stderr());
+    read_result?;
+    Ok(input)
+}
+
+fn normalize_secret_input(raw: &str, label: &str) -> Result<String> {
+    let trimmed = raw.trim().to_string();
     if trimmed.is_empty() {
         return Err(anyhow!(
             "{}",
@@ -385,6 +503,14 @@ fn prompt_secret_from_stdin(label: &str) -> Result<String> {
         ));
     }
     Ok(trimmed)
+}
+
+fn prompt_secret_from_stdin(label: &str) -> Result<String> {
+    eprint!("{}", t!("cli.model.prompt_credential", label = label));
+    io::stderr().flush()?;
+    let input =
+        read_secret_line_from_stdin().context(t!("cli.model.api_key_read_failed").into_owned())?;
+    normalize_secret_input(&input, label)
 }
 
 fn run_cli_headless_authorization(
@@ -1702,5 +1828,76 @@ mod tests {
         let unchanged = persist_connected_active_model(&store, "acme", "acme-1").unwrap();
         assert_eq!(unchanged.active_model.name, "acme-1");
         assert_eq!(*store.saves.lock().unwrap(), 1);
+    }
+
+    #[test]
+    fn normalize_secret_input_trims_newline_and_rejects_empty() {
+        rust_i18n::set_locale("en-US");
+        assert_eq!(
+            normalize_secret_input("  token-value\r\n", "API Key").unwrap(),
+            "token-value"
+        );
+        assert!(normalize_secret_input("   \n", "API Key").is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn stdin_echo_guard_disables_tty_echo_and_restores_on_drop() {
+        use std::os::fd::RawFd;
+
+        // SAFETY: POSIX pseudo-terminal allocation (`posix_openpt` / `grantpt` / `unlockpt` / `ptsname`).
+        let (master, slave) = unsafe {
+            let master = libc::posix_openpt(libc::O_RDWR | libc::O_NOCTTY);
+            assert!(master >= 0, "posix_openpt failed");
+            assert_eq!(libc::grantpt(master), 0, "grantpt failed");
+            assert_eq!(libc::unlockpt(master), 0, "unlockpt failed");
+            let name_ptr = libc::ptsname(master);
+            assert!(!name_ptr.is_null(), "ptsname failed");
+            let slave = libc::open(name_ptr, libc::O_RDWR | libc::O_NOCTTY);
+            assert!(slave >= 0, "open pty slave failed");
+            (master, slave)
+        };
+
+        let read_lflag = |fd: RawFd| -> libc::tcflag_t {
+            let mut termios = std::mem::MaybeUninit::<libc::termios>::uninit();
+            // SAFETY: valid PTY slave fd.
+            assert_eq!(unsafe { libc::tcgetattr(fd, termios.as_mut_ptr()) }, 0);
+            // SAFETY: initialized by `tcgetattr`.
+            unsafe { termios.assume_init() }.c_lflag
+        };
+
+        // Ensure ECHO starts enabled on the PTY slave.
+        {
+            let mut initial = std::mem::MaybeUninit::<libc::termios>::uninit();
+            assert_eq!(unsafe { libc::tcgetattr(slave, initial.as_mut_ptr()) }, 0);
+            let mut initial = unsafe { initial.assume_init() };
+            initial.c_lflag |= libc::ECHO;
+            assert_eq!(
+                unsafe { libc::tcsetattr(slave, libc::TCSANOW, &initial) },
+                0
+            );
+        }
+        assert_ne!(read_lflag(slave) & libc::ECHO, 0);
+
+        {
+            let _guard = StdinEchoGuard::disable_echo(slave).expect("disable echo on PTY");
+            assert_eq!(
+                read_lflag(slave) & libc::ECHO,
+                0,
+                "ECHO must be cleared while StdinEchoGuard is held"
+            );
+        }
+
+        assert_ne!(
+            read_lflag(slave) & libc::ECHO,
+            0,
+            "ECHO must be restored when StdinEchoGuard drops"
+        );
+
+        // SAFETY: close allocated PTY descriptors.
+        unsafe {
+            libc::close(slave);
+            libc::close(master);
+        }
     }
 }
