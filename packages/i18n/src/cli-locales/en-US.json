@@ -518,6 +518,7 @@
   "cli.model.selector_failed": "%{err}. Available: %{available}",
   "cli.headless.prompt_empty": "Prompt cannot be empty",
   "cli.headless.timeout": "Headless turn timed out",
+  "cli.headless.interrupted": "Headless turn interrupted",
   "cli.headless.blocked_approval": "Headless mode stopped: tool approval is required. Re-run with --approval bypass-approval, or use the TUI.",
   "cli.headless.blocked_questions": "Headless mode stopped: ask_questions requires interactive input. Use the TUI.",
   "cli.headless.empty_response": "Headless turn finished without an assistant message",

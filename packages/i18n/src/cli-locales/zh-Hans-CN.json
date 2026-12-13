@@ -518,6 +518,7 @@
   "cli.model.selector_failed": "%{err}。可用: %{available}",
   "cli.headless.prompt_empty": "提示词不能为空",
   "cli.headless.timeout": "无头回合超时",
+  "cli.headless.interrupted": "无头回合已中断",
   "cli.headless.blocked_approval": "无头模式已停止：需要工具审批。请使用 --approval bypass-approval 重试，或改用 TUI。",
   "cli.headless.blocked_questions": "无头模式已停止：ask_questions 需要交互输入。请使用 TUI。",
   "cli.headless.empty_response": "无头回合结束但没有助手消息",

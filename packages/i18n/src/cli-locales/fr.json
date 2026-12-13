@@ -518,6 +518,7 @@
   "cli.model.selector_failed": "%{err}. Disponibles : %{available}",
   "cli.headless.prompt_empty": "L'invite ne peut pas être vide",
   "cli.headless.timeout": "La session en mode headless a expiré",
+  "cli.headless.interrupted": "La session en mode headless a été interrompue",
   "cli.headless.blocked_approval": "Mode headless arrêté : une approbation d'outil est requise. Relancez avec --approval bypass-approval, ou utilisez le TUI.",
   "cli.headless.blocked_questions": "Mode headless arrêté : ask_questions nécessite une saisie interactive. Utilisez le TUI.",
   "cli.headless.empty_response": "La session en mode headless s'est terminée sans message de l'assistant",

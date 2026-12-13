@@ -63,6 +63,7 @@ pub(crate) struct DaemonRuntime {
     pub(crate) plan_metadata: PlanMetadata,
     pub(crate) active_plan_path: Option<PathBuf>,
     daemon_failed: bool,
+    last_daemon_error: Option<String>,
     last_reconnect_attempt: Option<Instant>,
     reconnect_backoff: Duration,
     interactive_workspace_trust: bool,
@@ -175,6 +176,7 @@ impl DaemonRuntime {
             plan_metadata: bootstrap_plan_metadata(),
             active_plan_path: None,
             daemon_failed: false,
+            last_daemon_error: None,
             last_reconnect_attempt: None,
             reconnect_backoff: INITIAL_RECONNECT_BACKOFF,
             interactive_workspace_trust: false,
@@ -216,6 +218,7 @@ impl DaemonRuntime {
         let mut old = std::mem::replace(&mut self.client, new_client);
         old.close();
         self.daemon_failed = false;
+        self.last_daemon_error = None;
         self.pending_session_start_rpc_id = None;
         self.manual_tool_command_pending = false;
 
@@ -396,6 +399,7 @@ impl DaemonRuntime {
         self.session_has_turn = false;
         self.manual_tool_command_pending = false;
         self.session_transport_sync_pending = false;
+        self.last_daemon_error = None;
         self.pending_workspace_trust_requests.clear();
         if let Some(rpc_id) = self.pending_session_start_rpc_id.take() {
             self.client.discard_response(rpc_id);
@@ -530,6 +534,7 @@ impl DaemonRuntime {
             plan_metadata: bootstrap_plan_metadata(),
             active_plan_path: None,
             daemon_failed: false,
+            last_daemon_error: None,
             last_reconnect_attempt: None,
             reconnect_backoff: INITIAL_RECONNECT_BACKOFF,
             interactive_workspace_trust: false,

@@ -80,12 +80,26 @@ impl DaemonRuntime {
         self.remote_control_confirmation.take()
     }
 
+    pub(crate) fn is_daemon_failed(&self) -> bool {
+        self.daemon_failed
+    }
+
+    pub(crate) fn take_daemon_error(&mut self) -> Option<String> {
+        self.last_daemon_error.take()
+    }
+
     pub(crate) fn handle_daemon_error(&mut self, err: anyhow::Error) {
         let fatal = is_transport_failure(&err);
         let summary = err.to_string();
         if fatal {
             self.daemon_failed = true;
         }
+        let message = if fatal {
+            format!("daemon connection failed: {}", summary)
+        } else {
+            format!("daemon execution failed: {}", summary)
+        };
+        self.last_daemon_error = Some(message.clone());
         logging::log_event(&format!(
             "[daemon-runtime] {}: {}",
             if fatal {
@@ -113,11 +127,7 @@ impl DaemonRuntime {
             .events
             .push_back(RuntimeEvent::PushMessage(ThreadMessage::new(
                 crate::view::MessageRole::Agent,
-                if fatal {
-                    format!("daemon connection failed: {}", summary)
-                } else {
-                    format!("daemon execution failed: {}", summary)
-                },
+                message,
             )));
     }
 

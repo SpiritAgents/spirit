@@ -518,6 +518,7 @@
   "cli.model.selector_failed": "%{err}. Доступные: %{available}",
   "cli.headless.prompt_empty": "Запрос не может быть пустым",
   "cli.headless.timeout": "Тайм-аут сессии без интерфейса",
+  "cli.headless.interrupted": "Сессия без интерфейса была прервана",
   "cli.headless.blocked_approval": "Режим без интерфейса остановлен: требуется одобрение инструмента. Запустите снова с --approval bypass-approval, или используйте TUI.",
   "cli.headless.blocked_questions": "Режим без интерфейса остановлен: ask_questions требует интерактивного ввода. Используйте TUI.",
   "cli.headless.empty_response": "Сессия без интерфейса завершена без сообщения ассистента",
