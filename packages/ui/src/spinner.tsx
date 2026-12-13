@@ -12,7 +12,6 @@ export function Spinner({ className, strokeWidth = 1.75, ...props }: SpinnerProp
   return (
     <LoaderCircle
       data-slot="spinner"
-      aria-hidden={props["aria-label"] ? undefined : true}
       className={cn("size-4 animate-spin", className)}
       strokeWidth={strokeWidth}
       {...props}
