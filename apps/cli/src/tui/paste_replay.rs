@@ -347,7 +347,13 @@ pub fn paste_target(shell: &TuiShell) -> Option<PasteTarget> {
 }
 
 pub fn key_to_paste_unit(key: &KeyEvent) -> Option<char> {
-    if key.modifiers.contains(KeyModifiers::CONTROL) {
+    if key.modifiers.intersects(
+        KeyModifiers::CONTROL
+            | KeyModifiers::ALT
+            | KeyModifiers::SUPER
+            | KeyModifiers::HYPER
+            | KeyModifiers::META,
+    ) {
         return None;
     }
 
@@ -764,5 +770,33 @@ mod tests {
             ),
             PasteKeyHandling::Suppress
         );
+    }
+
+    #[test]
+    fn key_to_paste_unit_ignores_super_alt_and_control_chords() {
+        assert_eq!(
+            key_to_paste_unit(&KeyEvent::new(KeyCode::Char('b'), KeyModifiers::NONE)),
+            Some('b')
+        );
+        assert_eq!(
+            key_to_paste_unit(&KeyEvent::new(KeyCode::Char('B'), KeyModifiers::SHIFT)),
+            Some('B')
+        );
+        for modifiers in [
+            KeyModifiers::CONTROL,
+            KeyModifiers::ALT,
+            KeyModifiers::SUPER,
+            KeyModifiers::HYPER,
+            KeyModifiers::META,
+        ] {
+            assert_eq!(
+                key_to_paste_unit(&KeyEvent::new(KeyCode::Char('b'), modifiers)),
+                None
+            );
+            assert_eq!(
+                key_to_paste_unit(&KeyEvent::new(KeyCode::Enter, modifiers)),
+                None
+            );
+        }
     }
 }
