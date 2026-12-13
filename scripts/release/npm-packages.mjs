@@ -5,6 +5,7 @@ export const NPM_PACKAGE_DIRS = [
   "packages/product",
   "packages/provider",
   "packages/extension-sdk",
+  "packages/oauth",
   "packages/agent-core",
   // The existing toolkit/scaffolder cycle is staged as one publication group.
   "packages/extension-toolkit",
