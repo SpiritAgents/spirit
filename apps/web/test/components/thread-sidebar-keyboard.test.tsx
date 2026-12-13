@@ -153,7 +153,7 @@ test("pinned and no-workspace lists sit inside collapsible content and accept ro
   expect(document.activeElement).toBe(pinnedAlpha);
 
   const noWorkspaceHeader = screen.getByRole("button", { name: "No Workspace" });
-  const unboundNav = screen.getByRole("navigation", { name: "Workspace Threads" });
+  const unboundNav = screen.getByRole("navigation", { name: "No Workspace" });
   const unboundAlpha = screen.getByRole("button", { name: "Unbound Alpha" });
   const unboundBeta = screen.getByRole("button", { name: "Unbound Beta" });
 
@@ -203,7 +203,7 @@ test("entering pinned or no-workspace lists focuses the active session when sele
     </TooltipProvider>,
   );
 
-  const unboundNav = screen.getByRole("navigation", { name: "Workspace Threads" });
+  const unboundNav = screen.getByRole("navigation", { name: "No Workspace" });
   act(() => {
     unboundNav.focus();
   });
@@ -234,4 +234,52 @@ test("right-clicking section headers does not trigger the thread row context men
 
   fireEvent.contextMenu(screen.getByRole("button", { name: "Pinned" }));
   expect(screen.queryByRole("menu")).toBeNull();
+});
+
+test("session rows expose a roving-focus overflow menu for pin, rename, and delete", async () => {
+  const onTogglePinSession = vi.fn();
+  renderSidebar({ onTogglePinSession });
+
+  const pinnedNav = screen.getByRole("navigation", { name: "Pinned" });
+  const pinnedAlpha = screen.getByRole("button", { name: "Pinned Alpha" });
+  const pinnedBeta = screen.getByRole("button", { name: "Pinned Beta" });
+
+  act(() => {
+    pinnedNav.focus();
+  });
+  expect(document.activeElement).toBe(pinnedAlpha);
+
+  const alphaActionTrigger = pinnedAlpha.parentElement?.querySelector(
+    "[data-session-actions-trigger]",
+  ) as HTMLButtonElement | null;
+  const betaActionTrigger = pinnedBeta.parentElement?.querySelector(
+    "[data-session-actions-trigger]",
+  ) as HTMLButtonElement | null;
+  expect(alphaActionTrigger).not.toBeNull();
+  expect(betaActionTrigger).not.toBeNull();
+  expect(alphaActionTrigger?.tabIndex).toBe(0);
+  expect(betaActionTrigger?.tabIndex).toBe(-1);
+
+  fireEvent.pointerDown(alphaActionTrigger!, { button: 0, ctrlKey: false });
+  fireEvent.click(alphaActionTrigger!);
+
+  const unpinItem = await screen.findByRole("menuitem", { name: "Unpin" });
+  expect(screen.getByRole("menuitem", { name: "Rename" })).toBeTruthy();
+  expect(screen.getByRole("menuitem", { name: "Delete" })).toBeTruthy();
+
+  fireEvent.click(unpinItem);
+  expect(onTogglePinSession).toHaveBeenCalledWith("pinned-1", false);
+});
+
+test("workspace rows expose a roving-focus overflow menu to remove the workspace", async () => {
+  renderSidebar();
+
+  const workspaceTrigger = screen.getByRole("button", { name: "Workspace actions" });
+  fireEvent.pointerDown(workspaceTrigger, { button: 0, ctrlKey: false });
+  fireEvent.click(workspaceTrigger);
+
+  const removeItem = await screen.findByRole("menuitem", { name: "Remove" });
+  fireEvent.click(removeItem);
+
+  expect(await screen.findByRole("alertdialog")).toBeTruthy();
 });

@@ -464,7 +464,7 @@ export function useWorkspaceGroupReorder({
 
         if (
           event.target instanceof Element &&
-          event.target.closest("[data-workspace-new-thread]")
+          event.target.closest("[data-workspace-new-thread], [data-workspace-actions-trigger]")
         ) {
           return;
         }

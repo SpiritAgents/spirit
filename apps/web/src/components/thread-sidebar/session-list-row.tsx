@@ -2,6 +2,7 @@ import { memo, useLayoutEffect, useRef, type DragEvent, type KeyboardEvent } fro
 import { useTranslation } from "react-i18next";
 
 import { useOptionalSessionListGitTooltipContext } from "@/components/session-list-git-tooltip";
+import type { SessionListItem } from "@spiritagent/api/types";
 import { RovingFocusItem } from "@spiritagent/ui/roving-focus-group";
 import { Spinner } from "@spiritagent/ui/spinner";
 import { useOptionalConversationSplit } from "@/contexts/conversation-split-context";
@@ -12,6 +13,8 @@ import {
   setSidebarSessionDragData,
 } from "@/lib/sidebar-session-drag";
 import { cn } from "@spiritagent/ui/cn";
+
+import { SessionRowActionsMenu, type SessionRowActionsConfig } from "./row-action-menus";
 
 import {
   sessionRowHoverClass,
@@ -98,6 +101,8 @@ export type SessionListRowProps = {
   onRenameCommit?: () => void;
   onRenameCancel?: () => void;
   onRenameStart?: () => void;
+  session?: SessionListItem;
+  sessionActions?: SessionRowActionsConfig;
 };
 
 export const SessionListRow = memo(function SessionListRow({
@@ -118,6 +123,8 @@ export const SessionListRow = memo(function SessionListRow({
   onRenameCommit,
   onRenameCancel,
   onRenameStart,
+  session,
+  sessionActions,
 }: SessionListRowProps) {
   const { t } = useTranslation();
   const split = useOptionalConversationSplit();
@@ -142,6 +149,26 @@ export const SessionListRow = memo(function SessionListRow({
     });
     return () => cancelAnimationFrame(frameId);
   }, [renaming]);
+
+  const hasOverflowActions = Boolean(
+    session &&
+    sessionActions &&
+    (sessionActions.canTogglePinSession ||
+      sessionActions.canRenameSession ||
+      sessionActions.canDeleteSession),
+  );
+
+  const rowSurfaceClassName = cn(
+    "group/session-row flex h-8 w-full min-w-0 items-center overflow-hidden rounded-md",
+    "has-[[data-sidebar-row-primary]:focus-visible]:ring-2 has-[[data-sidebar-row-primary]:focus-visible]:ring-inset has-[[data-sidebar-row-primary]:focus-visible]:ring-ring/50",
+    sidebarInteractionMotionClass,
+    selected
+      ? sessionRowSelectedClass(translucency)
+      : cn(
+          sidebarItemDefaultTextClass,
+          renaming ? sessionRowRenamingClass(translucency) : sessionRowHoverClass(translucency),
+        ),
+  );
 
   const rowClassName = cn(
     "flex w-full min-w-0 items-center gap-2 overflow-hidden rounded-md px-2.5 text-left text-sm outline-none",
@@ -213,6 +240,57 @@ export const SessionListRow = memo(function SessionListRow({
             }
             skipBlurCommitRef.current = false;
           }}
+        />
+      </div>
+    );
+  }
+
+  if (hasOverflowActions && session && sessionActions) {
+    return (
+      <div data-session-id={sessionId} className={rowSurfaceClassName}>
+        <RovingFocusItem
+          asChild
+          tabStopId={`session:${sessionId}`}
+          active={selected}
+          focusable={!disabled}
+        >
+          <button
+            type="button"
+            data-session-id={sessionId}
+            data-sidebar-row-primary=""
+            disabled={disabled}
+            draggable={sessionDragEnabled}
+            aria-current={selected ? "true" : undefined}
+            onClick={() => onSelectSession(sessionId)}
+            onDragStart={handleSessionDragStart}
+            onDragEnd={handleSessionDragEnd}
+            onDoubleClick={(event) => {
+              if (!onRenameStart || disabled || isBusy) {
+                return;
+              }
+              event.preventDefault();
+              event.stopPropagation();
+              onRenameStart();
+            }}
+            className={cn(
+              "flex h-8 min-w-0 flex-1 items-center gap-2 overflow-hidden bg-transparent px-2.5 text-left text-sm outline-none",
+              sidebarInteractionMotionClass,
+            )}
+          >
+            {leading}
+            <span
+              className={cn("min-w-0 flex-1 basis-0 truncate", DESKTOP_SIDEBAR_TEXT_CLASS)}
+              title={showGitTooltip ? undefined : displayName}
+            >
+              {displayName}
+            </span>
+          </button>
+        </RovingFocusItem>
+        <SessionRowActionsMenu
+          session={session}
+          disabled={disabled}
+          translucency={translucency}
+          actions={sessionActions}
         />
       </div>
     );

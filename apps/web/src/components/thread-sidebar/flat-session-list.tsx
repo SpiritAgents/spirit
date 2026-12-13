@@ -1,6 +1,7 @@
 import { SessionListGitTooltip } from "@/components/session-list-git-tooltip";
 import type { SessionListItem } from "@spiritagent/api/types";
 
+import type { SessionRowActionsConfig } from "./row-action-menus";
 import { SessionListLoadMore, SessionListRow } from "./session-list-row";
 import type { SidebarSessionRenameState } from "./use-sidebar-session-rename";
 
@@ -13,6 +14,7 @@ type FlatSessionListProps = {
   unseenCompletedSessionIds?: ReadonlySet<string>;
   canRenameSession: boolean;
   rename: SidebarSessionRenameState;
+  sessionActions?: SessionRowActionsConfig;
   isSessionSelected: (sessionId: string) => boolean;
   onSelectSession: (sessionId: string) => void;
   onLoadMore: () => void;
@@ -27,6 +29,7 @@ export function FlatSessionList({
   unseenCompletedSessionIds,
   canRenameSession,
   rename,
+  sessionActions,
   isSessionSelected,
   onSelectSession,
   onLoadMore,
@@ -60,6 +63,8 @@ export function FlatSessionList({
                   ? () => rename.handleRenameStart(session)
                   : undefined
               }
+              session={session}
+              sessionActions={sessionActions}
             />
           </SessionListGitTooltip.Row>
         ))}

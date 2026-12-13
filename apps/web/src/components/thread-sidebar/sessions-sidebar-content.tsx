@@ -1,10 +1,13 @@
 import { X } from "@spiritagent/icons/x";
+import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 
+import { useHostApi } from "@/hooks/useHostApi";
 import { sidebarSessionsScrollInsetClass } from "@/lib/mask-styles";
 import { cn } from "@spiritagent/ui/cn";
 
 import { FlatSessionList } from "./flat-session-list";
+import type { SessionRowActionsConfig } from "./row-action-menus";
 import { SIDEBAR_SESSION_PAGE_SIZE } from "./session-grouping";
 import { SessionListNav } from "./session-list-nav";
 import { SidebarSectionCollapsible } from "@spiritagent/ui/chrome/thread-sidebar-primitives";
@@ -56,9 +59,45 @@ export function SessionsSidebarContent({
   onNewThreadInWorkspace,
 }: SessionsSidebarContentProps) {
   const { t } = useTranslation();
+  const { api, kind, ready: hostReady } = useHostApi();
   const showPinned = model.pinnedSessions.length > 0;
   const showWorkspaces = model.workspaceGroups.length > 0;
   const showUnbound = model.unboundSessions.length > 0;
+
+  const sessionActions = useMemo<SessionRowActionsConfig>(
+    () => ({
+      canTogglePinSession,
+      canRenameSession,
+      canDeleteSession,
+      renameSessionBusy,
+      deleteSessionBusy,
+      onRequestTogglePin: actions.handleTogglePin,
+      onRequestRename: actions.handleRenameStartFromMenu,
+      onRequestDelete: actions.handleContextMenuDelete,
+      onMenuCloseAutoFocus: actions.handleContextMenuCloseAutoFocus,
+    }),
+    [
+      actions.handleContextMenuCloseAutoFocus,
+      actions.handleContextMenuDelete,
+      actions.handleRenameStartFromMenu,
+      actions.handleTogglePin,
+      canDeleteSession,
+      canRenameSession,
+      canTogglePinSession,
+      deleteSessionBusy,
+      renameSessionBusy,
+    ],
+  );
+
+  const onRevealWorkspace = useMemo(
+    () =>
+      kind === "electron" && hostReady && api != null
+        ? (rootPath: string) => {
+            void api.revealWorkspaceEntry("", rootPath);
+          }
+        : undefined,
+    [api, hostReady, kind],
+  );
 
   return (
     <div className={cn("min-w-0 px-1.5", sidebarSessionsScrollInsetClass)}>
@@ -94,6 +133,7 @@ export function SessionsSidebarContent({
               unseenCompletedSessionIds={unseenCompletedSessionIds}
               canRenameSession={canRenameSession}
               rename={rename}
+              sessionActions={sessionActions}
               isSessionSelected={isSessionSelected}
               onSelectSession={onSelectSession}
               onLoadMore={model.loadMorePinnedSessions}
@@ -181,6 +221,12 @@ export function SessionsSidebarContent({
                   onRenameCancel={rename.handleRenameCancel}
                   onRenameStart={rename.handleRenameStart}
                   canRenameSession={canRenameSession}
+                  sessionActions={sessionActions}
+                  canRemoveWorkspace={canRemoveWorkspace}
+                  removeWorkspaceBusy={removeWorkspaceBusy}
+                  onRevealWorkspace={onRevealWorkspace}
+                  onRequestRemoveWorkspace={actions.handleWorkspaceContextMenuRemove}
+                  onMenuCloseAutoFocus={actions.handleContextMenuCloseAutoFocus}
                   groupNodeRef={(node) =>
                     model.workspaceGroupReorder.registerGroupNode(group.id, node)
                   }
@@ -222,7 +268,7 @@ export function SessionsSidebarContent({
           }
         >
           <SessionListNav
-            ariaLabel={t("threadSidebar.workspaceThreadsAria")}
+            ariaLabel={t("threadSidebar.noWorkspaceThreads")}
             canTogglePinSession={canTogglePinSession}
             canRenameSession={canRenameSession}
             canDeleteSession={canDeleteSession}
@@ -246,6 +292,7 @@ export function SessionsSidebarContent({
               unseenCompletedSessionIds={unseenCompletedSessionIds}
               canRenameSession={canRenameSession}
               rename={rename}
+              sessionActions={sessionActions}
               isSessionSelected={isSessionSelected}
               onSelectSession={onSelectSession}
               onLoadMore={model.loadMoreUnboundSessions}

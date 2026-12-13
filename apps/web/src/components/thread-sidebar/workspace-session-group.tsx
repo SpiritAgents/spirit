@@ -19,6 +19,7 @@ import { setSidebarSessionDragData } from "@/lib/sidebar-session-drag";
 import { cn } from "@spiritagent/ui/cn";
 import type { SessionListItem } from "@spiritagent/api/types";
 
+import { WorkspaceRowActionsMenu, type SessionRowActionsConfig } from "./row-action-menus";
 import { SessionListLoadMore, SessionListRow } from "./session-list-row";
 import {
   sessionRowHoverClass,
@@ -50,6 +51,12 @@ type WorkspaceSessionGroupCollapsibleProps = {
   onRenameCancel?: () => void;
   onRenameStart?: (session: SessionListItem) => void;
   canRenameSession?: boolean;
+  sessionActions?: SessionRowActionsConfig;
+  canRemoveWorkspace?: boolean;
+  removeWorkspaceBusy?: boolean;
+  onRevealWorkspace?: (rootPath: string) => void;
+  onRequestRemoveWorkspace?: (group: SessionWorkspaceGroup) => void;
+  onMenuCloseAutoFocus?: (event: Event) => void;
   groupNodeRef?(node: HTMLElement | null): void;
   headerPointerHandlers?: {
     onPointerDown(event: PointerEvent<HTMLElement>): void;
@@ -81,6 +88,12 @@ export const WorkspaceSessionGroupCollapsible = memo(function WorkspaceSessionGr
   onRenameCancel,
   onRenameStart,
   canRenameSession = false,
+  sessionActions,
+  canRemoveWorkspace = false,
+  removeWorkspaceBusy = false,
+  onRevealWorkspace,
+  onRequestRemoveWorkspace,
+  onMenuCloseAutoFocus,
   groupNodeRef,
   headerPointerHandlers,
   onHeaderClickCapture,
@@ -235,6 +248,17 @@ export const WorkspaceSessionGroupCollapsible = memo(function WorkspaceSessionGr
               </TooltipContent>
             </Tooltip>
           ) : null}
+          <WorkspaceRowActionsMenu
+            group={group}
+            disabled={disabled}
+            translucency={translucency}
+            rowHovered={workspaceRowHovered}
+            canRemoveWorkspace={canRemoveWorkspace}
+            removeWorkspaceBusy={removeWorkspaceBusy}
+            onRevealWorkspace={onRevealWorkspace}
+            onRequestRemoveWorkspace={onRequestRemoveWorkspace}
+            onMenuCloseAutoFocus={onMenuCloseAutoFocus}
+          />
         </div>
 
         <AnimatedCollapseContent className="min-w-0">
@@ -264,6 +288,8 @@ export const WorkspaceSessionGroupCollapsible = memo(function WorkspaceSessionGr
                         ? () => onRenameStart?.(session)
                         : undefined
                     }
+                    session={session}
+                    sessionActions={sessionActions}
                   />
                 </SessionListGitTooltip.Row>
               ))}
