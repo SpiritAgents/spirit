@@ -6,6 +6,7 @@ import { test } from "vitest";
 import { promisify } from "node:util";
 
 import {
+  defaultInteractiveShellArgs,
   defaultShellForPty,
   isWindowsPowerShellExecutable,
   prepareShellForHostExecution,
@@ -103,3 +104,38 @@ test("shellRunCommandArgs picks the run-command prefix per shell flavor", () => 
   assert.deepEqual(shellRunCommandArgs("/bin/zsh"), ["-c"]);
   assert.deepEqual(shellRunCommandArgs("/usr/bin/fish"), ["-c"]);
 });
+
+test("defaultInteractiveShellArgs enables login shell (-l) for POSIX/fish shells on darwin only", () => {
+  for (const shellPath of ["/bin/zsh", "/bin/bash", "/opt/homebrew/bin/fish", "/bin/sh"]) {
+    assert.deepEqual(defaultInteractiveShellArgs(shellPath, "darwin"), ["-l"], shellPath);
+    assert.deepEqual(defaultInteractiveShellArgs(shellPath, "linux"), [], shellPath);
+    assert.deepEqual(defaultInteractiveShellArgs(shellPath, "win32"), [], shellPath);
+  }
+  assert.deepEqual(defaultInteractiveShellArgs("/usr/local/bin/custom-wrapper", "darwin"), []);
+});
+
+test.skipIf(process.platform !== "darwin")(
+  "defaultShellForPty: macOS returns login args for default POSIX shell",
+  () => {
+    const prevOverride = process.env.SPIRIT_TERMINAL_SHELL;
+    const prevShell = process.env.SHELL;
+    delete process.env.SPIRIT_TERMINAL_SHELL;
+    process.env.SHELL = "/bin/zsh";
+    try {
+      const resolved = defaultShellForPty();
+      assert.equal(resolved.file, "/bin/zsh");
+      assert.deepEqual(resolved.args, ["-l"]);
+    } finally {
+      if (prevOverride === undefined) {
+        delete process.env.SPIRIT_TERMINAL_SHELL;
+      } else {
+        process.env.SPIRIT_TERMINAL_SHELL = prevOverride;
+      }
+      if (prevShell === undefined) {
+        delete process.env.SHELL;
+      } else {
+        process.env.SHELL = prevShell;
+      }
+    }
+  },
+);

@@ -17,6 +17,22 @@ const PTY_OUTPUT_FLUSH_MAX_CHARS = 64 * 1024;
 const PTY_BACKPRESSURE_HIGH_WATERMARK_CHARS = 256 * 1024;
 const PTY_PROCESS_TITLE_MIN_INTERVAL_MS = 2_000;
 const PTY_PROCESS_TITLE_ACTIVITY_DEBOUNCE_MS = 250;
+export const DEFAULT_PTY_COLS = 80;
+export const DEFAULT_PTY_ROWS = 24;
+
+export function clampPtyCols(raw: number): number {
+  if (typeof raw !== "number" || !Number.isFinite(raw)) {
+    return DEFAULT_PTY_COLS;
+  }
+  return Math.max(2, Math.min(512, Math.floor(raw)));
+}
+
+export function clampPtyRows(raw: number): number {
+  if (typeof raw !== "number" || !Number.isFinite(raw)) {
+    return DEFAULT_PTY_ROWS;
+  }
+  return Math.max(1, Math.min(256, Math.floor(raw)));
+}
 
 type PtySpawner = Pick<typeof import("node-pty"), "spawn">;
 
@@ -56,11 +72,21 @@ function resolveValidatedCwd(raw: string): string {
   return resolved;
 }
 
-function mergePtyEnv(extra: Record<string, string>): Record<string, string> {
-  const merged = { ...process.env } as Record<string, string>;
-  for (const [key, value] of Object.entries(extra)) {
+function buildPtyEnv(extra?: Record<string, string>): Record<string, string> {
+  const merged: Record<string, string> = {};
+  for (const [key, value] of Object.entries(process.env)) {
     if (typeof value === "string") {
       merged[key] = value;
+    }
+  }
+  if (!merged.COLORTERM) {
+    merged.COLORTERM = "truecolor";
+  }
+  if (extra) {
+    for (const [key, value] of Object.entries(extra)) {
+      if (typeof value === "string") {
+        merged[key] = value;
+      }
     }
   }
   return merged;
@@ -89,8 +115,8 @@ export class WorkspacePtyManager {
       env?: Record<string, string>;
     },
   ): { ok: true; id: string; shellDisplayName: string } | { ok: false; error: string } {
-    const cols = Math.max(2, Math.min(512, Math.floor(request.cols)));
-    const rows = Math.max(1, Math.min(256, Math.floor(request.rows)));
+    const cols = clampPtyCols(request.cols);
+    const rows = clampPtyRows(request.rows);
     let pty: import("node-pty").IPty;
     let shellFile = "";
     try {
@@ -117,7 +143,7 @@ export class WorkspacePtyManager {
         cols,
         rows,
         cwd,
-        env: request.env ? mergePtyEnv(request.env) : (process.env as Record<string, string>),
+        env: buildPtyEnv(request.env),
       };
       const preferConpty =
         process.platform === "win32" && process.env.SPIRIT_PTY_USE_WINPTY !== "1";
@@ -336,11 +362,16 @@ export class WorkspacePtyManager {
           }
         },
         resize: (c: number, r: number) => {
+          if (
+            typeof c !== "number" ||
+            !Number.isFinite(c) ||
+            typeof r !== "number" ||
+            !Number.isFinite(r)
+          ) {
+            return;
+          }
           try {
-            pty.resize(
-              Math.max(2, Math.min(512, Math.floor(c))),
-              Math.max(1, Math.min(256, Math.floor(r))),
-            );
+            pty.resize(clampPtyCols(c), clampPtyRows(r));
           } catch {
             /* ignore */
           }
