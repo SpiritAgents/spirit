@@ -244,3 +244,83 @@ test("streaming content growth smoothly chases the bottom while idle viewport re
     vi.restoreAllMocks();
   }
 });
+
+function dispatchTouch(target: EventTarget, type: "touchstart" | "touchmove", clientY: number) {
+  const event = new Event(type, { bubbles: true });
+  Object.defineProperty(event, "touches", {
+    value: [{ clientY }],
+  });
+  target.dispatchEvent(event);
+}
+
+test("downward touch drag scrolling up releases tail-follow during streaming while upward drag does not", () => {
+  let latestApi!: UseConversationStreamScrollTailResult;
+  let viewport!: HTMLDivElement;
+
+  render(
+    <Harness
+      isBusy={true}
+      onReady={(api, vp) => {
+        latestApi = api;
+        viewport = vp;
+      }}
+    />,
+  );
+
+  // Establish initial scroll position at bottom (scrollTop = 500) so lastScrollTop tracks 500.
+  setViewportMetrics(viewport, { scrollTop: 500, scrollHeight: 1200, clientHeight: 700 });
+  act(() => {
+    viewport.dispatchEvent(new Event("scroll"));
+  });
+  expect(latestApi.followingTail).toBe(true);
+
+  // Upward finger drag (decreasing clientY, which scrolls DOWN) must not arm touchActive.
+  act(() => {
+    dispatchTouch(viewport, "touchstart", 200);
+    dispatchTouch(viewport, "touchmove", 170);
+    viewport.scrollTop = 480;
+    viewport.dispatchEvent(new Event("scroll"));
+    window.dispatchEvent(new Event("touchend"));
+  });
+  expect(latestApi.followingTail).toBe(true);
+
+  // Restore scrollTop to bottom before testing a downward finger drag (scrolling UP toward older messages).
+  act(() => {
+    viewport.scrollTop = 500;
+    viewport.dispatchEvent(new Event("scroll"));
+  });
+
+  // Downward finger drag (increasing clientY >= threshold) followed by upward scrollTop movement must unstick.
+  act(() => {
+    dispatchTouch(viewport, "touchstart", 200);
+    dispatchTouch(viewport, "touchmove", 224);
+    viewport.scrollTop = 420;
+    viewport.dispatchEvent(new Event("scroll"));
+    window.dispatchEvent(new Event("touchend"));
+  });
+  expect(latestApi.followingTail).toBe(false);
+});
+
+test("releaseTailFollow keeps a stable callback reference across rerenders", () => {
+  const seenRefs: Array<() => void> = [];
+  const { rerender } = render(
+    <Harness
+      isBusy={false}
+      onReady={(api) => {
+        seenRefs.push(api.releaseTailFollow);
+      }}
+    />,
+  );
+
+  rerender(
+    <Harness
+      isBusy={true}
+      onReady={(api) => {
+        seenRefs.push(api.releaseTailFollow);
+      }}
+    />,
+  );
+
+  expect(seenRefs.length).toBeGreaterThanOrEqual(2);
+  expect(seenRefs[seenRefs.length - 1]).toBe(seenRefs[0]);
+});
