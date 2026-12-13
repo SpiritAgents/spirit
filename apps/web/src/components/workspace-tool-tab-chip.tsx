@@ -38,6 +38,18 @@ export function WorkspaceToolTabChip({
         toggleVariants({ variant: "default", size: "sm" }),
         "group/tab relative max-w-[9rem] shrink-0 items-stretch rounded-lg p-0 text-xs text-muted-foreground",
       )}
+      onMouseDown={(event) => {
+        if (event.button === 1) {
+          event.preventDefault();
+        }
+      }}
+      onAuxClick={(event) => {
+        if (event.button === 1) {
+          event.preventDefault();
+          event.stopPropagation();
+          onClose(tab.id);
+        }
+      }}
     >
       <RovingFocusItem asChild tabStopId={tab.id} active={selected}>
         <button
@@ -46,6 +58,7 @@ export function WorkspaceToolTabChip({
           id={`workspace-tool-tab-${tab.id}`}
           aria-selected={selected}
           aria-controls={`workspace-tool-panel-${tab.id}`}
+          title={displayTitle}
           className="flex min-w-0 flex-1 items-center gap-1 rounded-lg bg-transparent px-2 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50"
           onClick={() => onSelect(tab.id)}
         >
@@ -54,7 +67,11 @@ export function WorkspaceToolTabChip({
           )}
           <span
             data-slot="workspace-tool-tab-title"
-            className="flex min-w-0 flex-auto items-center gap-1.5 overflow-hidden group-hover/tab:workspace-tab-title-fade group-focus-within/tab:workspace-tab-title-fade"
+            className={cn(
+              "flex min-w-0 flex-auto items-center gap-1.5 overflow-hidden group-hover/tab:workspace-tab-title-fade group-focus-within/tab:workspace-tab-title-fade",
+              selected &&
+                "[@media(hover:none)]:workspace-tab-title-fade pointer-coarse:workspace-tab-title-fade",
+            )}
           >
             <span className="truncate">{displayTitle}</span>
             {tab.tabDirty ? (
@@ -70,8 +87,12 @@ export function WorkspaceToolTabChip({
       <RovingFocusAction tabStopId={tab.id}>
         <button
           type="button"
-          className="absolute right-1 top-1/2 flex size-5 -translate-y-1/2 items-center justify-center rounded-full bg-transparent p-0 opacity-0 outline-none pointer-events-none group-hover/tab:pointer-events-auto group-hover/tab:opacity-100 group-focus-within/tab:pointer-events-auto group-focus-within/tab:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/50"
-          aria-label={t("workspace.closeTab", { label })}
+          className={cn(
+            "absolute right-1 top-1/2 flex size-5 -translate-y-1/2 items-center justify-center rounded-full bg-transparent p-0 opacity-0 outline-none pointer-events-none group-hover/tab:pointer-events-auto group-hover/tab:opacity-100 group-focus-within/tab:pointer-events-auto group-focus-within/tab:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/50",
+            selected &&
+              "[@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100",
+          )}
+          aria-label={t("workspace.closeTab", { label: displayTitle })}
           onClick={(event) => {
             event.stopPropagation();
             onClose(tab.id);
