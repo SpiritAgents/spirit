@@ -1,6 +1,3 @@
-/** Matches `RADIX_OVERLAY_CLOSE_MS` in overlay-motion. */
-export const TOOLTIP_SWITCH_CONTENT_LINGER_MS = 100;
-
 function deriveAnchoredItemSwitchOpen(activeItem: unknown): boolean {
   return activeItem !== null;
 }

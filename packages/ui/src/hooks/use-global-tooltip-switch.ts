@@ -15,7 +15,6 @@ import {
 } from "./tooltip-item-interaction-store.js";
 import {
   GlobalTooltipSwitchStateModel,
-  TOOLTIP_SWITCH_CONTENT_LINGER_MS,
   isEventTargetWithinTooltipCompanionOverlays,
   isPointerOverTooltipCompanionOverlays,
   tooltipSwitchSlotKey,
@@ -198,7 +197,6 @@ export function useGlobalTooltipSwitch({
   const hoverOpenTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const hoverCloseTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const lingerClearTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const lingerContentClearTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const activeItemRef = useRef<unknown | null>(null);
   const activeSlotRef = useRef<TooltipSwitchSlotKey | null>(null);
   const pointerSlotRef = useRef<TooltipSwitchSlotKey | null>(null);
@@ -261,10 +259,6 @@ export function useGlobalTooltipSwitch({
       clearTimeout(lingerClearTimerRef.current);
       lingerClearTimerRef.current = undefined;
     }
-    if (lingerContentClearTimerRef.current !== undefined) {
-      clearTimeout(lingerContentClearTimerRef.current);
-      lingerContentClearTimerRef.current = undefined;
-    }
     lingerActiveItemRef.current = null;
     setLingerAnchorSlot(null);
     setLingerActiveItem(null);
@@ -299,11 +293,6 @@ export function useGlobalTooltipSwitch({
       setLingerAnchorSlot(null);
       interactionStore.setAnchorSlot(null);
     }, anchorLingerMs);
-    lingerContentClearTimerRef.current = setTimeout(() => {
-      lingerContentClearTimerRef.current = undefined;
-      lingerActiveItemRef.current = null;
-      setLingerActiveItem(null);
-    }, TOOLTIP_SWITCH_CONTENT_LINGER_MS);
   }, [
     clearHoverCloseTimer,
     clearHoverOpenTimer,
@@ -311,6 +300,30 @@ export function useGlobalTooltipSwitch({
     defaultAnchorLingerMs,
     interactionStore,
   ]);
+
+  useLayoutEffect(() => {
+    if (lingerActiveItem === null) {
+      return;
+    }
+    // The exit starts when the closed state is painted, after commitClose has run.
+    const exit = contentRef.current
+      ?.getAnimations?.()
+      .find((animation) => "animationName" in animation && animation.animationName === "exit");
+    const clearContent = () => {
+      lingerActiveItemRef.current = null;
+      setLingerActiveItem(null);
+    };
+    if (!exit) {
+      clearContent();
+      return;
+    }
+    exit.addEventListener("finish", clearContent);
+    exit.addEventListener("cancel", clearContent);
+    return () => {
+      exit.removeEventListener("finish", clearContent);
+      exit.removeEventListener("cancel", clearContent);
+    };
+  }, [lingerActiveItem]);
 
   const scheduleHoverClose = useCallback(() => {
     clearHoverOpenTimer();
@@ -855,9 +868,6 @@ export function useGlobalTooltipSwitch({
       clearHoverCloseTimer();
       if (lingerClearTimerRef.current !== undefined) {
         clearTimeout(lingerClearTimerRef.current);
-      }
-      if (lingerContentClearTimerRef.current !== undefined) {
-        clearTimeout(lingerContentClearTimerRef.current);
       }
       if (reconcileFrameRef.current !== null) {
         cancelAnimationFrame(reconcileFrameRef.current);

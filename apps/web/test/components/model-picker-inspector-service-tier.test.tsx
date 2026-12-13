@@ -656,7 +656,11 @@ test("option description tooltip sets inline pointerEvents none and Escape close
     const reopenedFastOption = screen.getByRole("option", { name: "Fast" });
     currentHit = reopenedFastOption;
     flushTooltipHover(reopenedFastOption);
-    expect(screen.getByRole("tooltip").getAttribute("data-state")).toBe("delayed-open");
+    const reopenedTooltip = screen.getByRole("tooltip");
+    expect(reopenedTooltip.getAttribute("data-state")).toBe("delayed-open");
+    // jsdom does not run CSS animations. Control the exit independently of the hover timer.
+    const exit = Object.assign(new EventTarget(), { animationName: "exit" });
+    Object.defineProperty(reopenedTooltip, "getAnimations", { value: () => [exit] });
 
     currentHit = document.body;
     act(() => {
@@ -666,12 +670,20 @@ test("option description tooltip sets inline pointerEvents none and Escape close
     const lingeringTooltip = screen.getByRole("tooltip");
     expect(lingeringTooltip.getAttribute("data-state")).toBe("closed");
     expect(lingeringTooltip.style.pointerEvents).toBe("none");
+    act(() => {
+      vi.advanceTimersByTime(120);
+    });
+    expect(screen.getByRole("tooltip")).toBe(lingeringTooltip);
 
     // Pressing Escape during exit linger still closes SelectContent.
     act(() => {
       fireEvent.keyDown(document, { key: "Escape" });
     });
     expect(screen.queryByRole("listbox")).toBeNull();
+    act(() => {
+      exit.dispatchEvent(new Event("finish"));
+    });
+    expect(screen.queryByRole("tooltip")).toBeNull();
   } finally {
     restoreHitTest();
     vi.useRealTimers();
