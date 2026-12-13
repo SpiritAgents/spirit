@@ -4,7 +4,12 @@ import { cn } from "@spiritagent/ui/cn";
 import { DESKTOP_CHROME_TOGGLE_ICON_BTN } from "@spiritagent/ui/chrome/chrome-tokens";
 
 export {
+  DESKTOP_FORM_INPUT_INNER,
+  DESKTOP_FORM_INPUT_SHELL,
   DESKTOP_GHOST_MENU_TRIGGER,
+  DESKTOP_OVERLAY_LIST_FILTER_INPUT,
+  DESKTOP_OVERLAY_LIST_FILTER_INPUT_GHOST,
+  DESKTOP_OVERLAY_LIST_FILTER_INPUT_SHELL,
   DESKTOP_SETTINGS_CARD_SURFACE,
   DESKTOP_SETTINGS_INSET_DIVIDER,
   DESKTOP_SETTINGS_INSET_DIVIDERS,
@@ -142,30 +147,8 @@ export const DESKTOP_ITEM_CARD_HOVER_BORDER = DESKTOP_OUTLINE_BORDER_HOVER;
 /** Select trigger: slightly smaller ring, consistent with the shadcn Select default */
 const DESKTOP_OUTLINE_FOCUS_VISIBLE_SELECT = "focus-visible:ring-2 focus-visible:ring-ring/50";
 
-/** Thin-border shell for text inputs/areas, inner field without ring. No hover/focus brightening anywhere: the text cursor already signals the input state. Under All-mode translucency the background turns see-through on the canvas (app-shell marker); portaled overlays (dialogs, menus) live outside the marker and stay solid. */
-export const DESKTOP_OVERLAY_LIST_FILTER_INPUT_SHELL = cn(
-  "overflow-hidden rounded-md bg-background",
-  DESKTOP_CONTENT_TRANSLUCENT_FILL,
-  DESKTOP_OUTLINE_BORDER,
-);
-
-export const DESKTOP_OVERLAY_LIST_FILTER_INPUT =
-  "h-7 min-h-7 w-full min-w-0 rounded-none border-0 bg-transparent px-2 py-1.5 text-xs shadow-none";
-
-/** ghost: transparent background consistent with popover; overrides the Input base class rest/hover/focus fill */
-export const DESKTOP_OVERLAY_LIST_FILTER_INPUT_GHOST = cn(
-  DESKTOP_OVERLAY_LIST_FILTER_INPUT,
-  "rounded-md !bg-transparent hover:!bg-transparent focus:!bg-transparent focus-visible:!bg-transparent dark:!bg-transparent",
-);
-
-/** Standard form input: consistent with the PendingApprovalCard guided input (h-8) */
-export const DESKTOP_FORM_INPUT_SHELL = DESKTOP_OVERLAY_LIST_FILTER_INPUT_SHELL;
-
-export const DESKTOP_FORM_INPUT_INNER =
-  "h-8 w-full min-w-0 rounded-none border-0 bg-transparent px-2.5 py-1 text-sm shadow-none dark:bg-transparent";
-
 export const DESKTOP_FORM_TEXTAREA_INNER =
-  "min-h-8 w-full min-w-0 flex-1 resize-none rounded-none border-0 bg-transparent px-2.5 py-2 text-[0.8rem] leading-4 shadow-none dark:bg-transparent";
+  "min-h-8 w-full min-w-0 flex-1 resize-none rounded-none border-0 bg-transparent px-2.5 py-2 text-[0.8rem] leading-4 shadow-none focus-visible:border-transparent focus-visible:ring-0 dark:bg-transparent";
 
 /** Select / custom trigger placed inside DESKTOP_FORM_INPUT_SHELL */
 export const DESKTOP_FORM_FIELD_TRIGGER_INNER =
