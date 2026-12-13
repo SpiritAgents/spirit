@@ -6,6 +6,7 @@ import "@xterm/xterm/css/xterm.css";
 
 import { Button } from "@spiritagent/ui/button";
 import { useI18n } from "@/i18n/provider";
+import { REDUCED_MOTION_QUERY } from "@/lib/use-media-query";
 import { mockCommandOutput, promptForWorkspace } from "@/lib/workspace-terminal-preview";
 import { cn } from "@spiritagent/ui/cn";
 
@@ -82,8 +83,9 @@ export function WorkspaceTerminalTab({ workspaceRoot }: WorkspaceTerminalTabProp
       return;
     }
 
+    const reducedMotionMedia = window.matchMedia(REDUCED_MOTION_QUERY);
     const terminal = new Terminal({
-      cursorBlink: true,
+      cursorBlink: !reducedMotionMedia.matches,
       fontSize: 12,
       lineHeight: 1.2,
       fontFamily: TERMINAL_FONT_FAMILY,
@@ -96,6 +98,11 @@ export function WorkspaceTerminalTab({ workspaceRoot }: WorkspaceTerminalTabProp
     terminal.loadAddon(fitAddon);
     terminal.open(element);
     fitAddon.fit();
+
+    const onReducedMotionChange = () => {
+      terminal.options.cursorBlink = !reducedMotionMedia.matches;
+    };
+    reducedMotionMedia.addEventListener("change", onReducedMotionChange);
 
     // Re-read the --terminal-* variables when the system theme flips (html.dark toggle)
     const themeObserver = new MutationObserver(() => {
@@ -152,6 +159,7 @@ export function WorkspaceTerminalTab({ workspaceRoot }: WorkspaceTerminalTabProp
 
     const teardown = (): void => {
       element.removeEventListener("contextmenu", onContextMenu, true);
+      reducedMotionMedia.removeEventListener("change", onReducedMotionChange);
       themeObserver.disconnect();
       unsubscribePty?.();
       unsubscribePty = undefined;

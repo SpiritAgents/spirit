@@ -10,9 +10,11 @@ import {
   TOOL_CARDS_DEMO_STREAM_CHAR_MS,
   TOOL_CARDS_DEMO_TOOL_GAP_MS,
   buildToolCardsDemoItems,
+  createCompletedToolCardsSnapshot,
   createInitialToolCardsSnapshot,
   type ToolCardsDemoSnapshot,
 } from "@/lib/landing-tool-cards-demo-script";
+import { usePrefersReducedMotion } from "@/lib/use-media-query";
 import { cn } from "@spiritagent/ui/cn";
 
 type LandingToolCardsDemoProps = {
@@ -23,6 +25,7 @@ export function LandingToolCardsDemo({ className }: LandingToolCardsDemoProps) {
   const { messages } = useI18n();
   const copy = messages.landing.trio.toolCards;
   const { ref, inView } = useLandingSectionInView(0.15);
+  const prefersReducedMotion = usePrefersReducedMotion();
   const [snapshot, setSnapshot] = useState<ToolCardsDemoSnapshot>(createInitialToolCardsSnapshot);
   const [enteringItemId, setEnteringItemId] = useState<string | null>(null);
   const timersRef = useRef<number[]>([]);
@@ -37,7 +40,16 @@ export function LandingToolCardsDemo({ className }: LandingToolCardsDemoProps) {
     }
   }
 
-  const items = useMemo(() => buildToolCardsDemoItems(snapshot, copy), [snapshot, copy]);
+  const effectiveSnapshot = useMemo(
+    () => (prefersReducedMotion ? createCompletedToolCardsSnapshot(copy) : snapshot),
+    [copy, prefersReducedMotion, snapshot],
+  );
+  const effectiveEnteringItemId = prefersReducedMotion ? null : enteringItemId;
+
+  const items = useMemo(
+    () => buildToolCardsDemoItems(effectiveSnapshot, copy),
+    [effectiveSnapshot, copy],
+  );
 
   useEffect(() => {
     const clearTimers = () => {
@@ -165,7 +177,7 @@ export function LandingToolCardsDemo({ className }: LandingToolCardsDemoProps) {
 
     clearTimers();
 
-    if (!inView) {
+    if (!inView || prefersReducedMotion) {
       animatedIdsRef.current.clear();
       return clearTimers;
     }
@@ -173,7 +185,7 @@ export function LandingToolCardsDemo({ className }: LandingToolCardsDemoProps) {
     startLoop();
 
     return clearTimers;
-  }, [inView, copy.assistantMessage]);
+  }, [inView, copy.assistantMessage, prefersReducedMotion]);
 
   return (
     <div
@@ -181,7 +193,7 @@ export function LandingToolCardsDemo({ className }: LandingToolCardsDemoProps) {
       aria-hidden
       className={cn("pointer-events-none h-full min-h-0 select-none", className)}
     >
-      <LandingToolCardsConversation items={items} enteringItemId={enteringItemId} />
+      <LandingToolCardsConversation items={items} enteringItemId={effectiveEnteringItemId} />
     </div>
   );
 }

@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/window-dialog";
 import { useI18n } from "@/i18n/provider";
 import { FONT_WEIGHT_MEDIUM, FONT_WEIGHT_NORMAL } from "@/lib/typography";
+import { usePrefersReducedMotion } from "@/lib/use-media-query";
 import { cn } from "@spiritagent/ui/cn";
 
 type ProviderRow = {
@@ -85,6 +86,7 @@ export function DesktopModelsPreview({
 }) {
   const { messages } = useI18n();
   const apiKeyInputId = useId();
+  const prefersReducedMotion = usePrefersReducedMotion();
   const rootRef = useRef<HTMLDivElement | null>(null);
   const timeoutsRef = useRef<number[]>([]);
   const resumeTimeoutRef = useRef<number | null>(null);
@@ -169,6 +171,9 @@ export function DesktopModelsPreview({
   const pauseDemoForUserInteraction = useCallback(() => {
     stopDemo(false);
     clearResumeTimer();
+    if (prefersReducedMotion) {
+      return;
+    }
     resumeTimeoutRef.current = window.setTimeout(() => {
       interruptedRef.current = false;
       resetConnectWizard();
@@ -179,7 +184,7 @@ export function DesktopModelsPreview({
       setDemoStep("idle");
       startDemoCycleRef.current?.();
     }, DEMO_RESUME_AFTER_IDLE_MS);
-  }, [clearResumeTimer, resetConnectWizard, stopDemo]);
+  }, [clearResumeTimer, prefersReducedMotion, resetConnectWizard, stopDemo]);
 
   useEffect(() => {
     const node = rootRef.current;
@@ -202,6 +207,14 @@ export function DesktopModelsPreview({
   }, [clearResumeTimer, pauseDemoForUserInteraction]);
 
   useEffect(() => {
+    if (prefersReducedMotion) {
+      interruptedRef.current = true;
+      clearDemoTimers();
+      clearResumeTimer();
+      startDemoCycleRef.current = null;
+      return;
+    }
+
     interruptedRef.current = false;
 
     const beginDemoCycle = () => {
@@ -317,7 +330,14 @@ export function DesktopModelsPreview({
       clearResumeTimer();
       startDemoCycleRef.current = null;
     };
-  }, [clearDemoTimers, clearResumeTimer, resetConnectWizard, scheduleDemo, startConnect]);
+  }, [
+    clearDemoTimers,
+    clearResumeTimer,
+    prefersReducedMotion,
+    resetConnectWizard,
+    scheduleDemo,
+    startConnect,
+  ]);
 
   const displayedConnectApiKey =
     demoStep === "typing" || demoStep === "submitting" ? demoTypingValue : connectApiKey;

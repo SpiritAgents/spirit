@@ -106,3 +106,17 @@ export function createInitialToolCardsSnapshot(): ToolCardsDemoSnapshot {
     assistantPending: false,
   };
 }
+
+export function createCompletedToolCardsSnapshot(copy: ToolCardsDemoCopy): ToolCardsDemoSnapshot {
+  const finalDelta = TOOL_CARDS_DEMO_DELTA_SEQUENCE[TOOL_CARDS_DEMO_DELTA_SEQUENCE.length - 1];
+  return {
+    showUser: true,
+    searchPhase: "succeeded",
+    readPhase: "succeeded",
+    editPhase: "succeeded",
+    editDelta: { added: finalDelta, removed: finalDelta },
+    showAssistant: true,
+    assistantText: copy.assistantMessage,
+    assistantPending: false,
+  };
+}
