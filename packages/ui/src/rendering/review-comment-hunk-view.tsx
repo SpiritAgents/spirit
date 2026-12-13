@@ -90,10 +90,11 @@ export function ReviewCommentHunkView({
   return (
     <ScrollArea
       className={cn(
-        "max-h-48 overflow-x-auto rounded-md border border-border/20",
+        "max-h-48 rounded-md border border-border/20",
         reviewDiffSurfaceClass(surface),
         className,
       )}
+      viewportClassName="max-h-[inherit]"
       type="always"
       scrollbars="both"
     >
