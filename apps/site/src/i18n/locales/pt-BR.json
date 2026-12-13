@@ -233,7 +233,11 @@
   },
   "landing": {
     "sectionAria": "Conteúdo do {{product.name}}",
-    "featureHeading": ["Seus modelos.", "Suas chaves.", "Seu controle."],
+    "featureHeading": [
+      "Seus modelos.",
+      "Suas chaves.",
+      "Seu controle."
+    ],
     "featureBody": "O {{product.name}} não te prende a uma stack hospedada. Traga uma chave de qualquer provedor, adicione uma vez e use o mesmo fluxo de agente em todos eles.",
     "agent": {
       "sectionAria": "Produtividade do {{product.name}}",
@@ -301,5 +305,11 @@
     "closeSearch": "Fechar busca",
     "previousPage": "Página anterior",
     "nextPage": "Próxima página"
+  },
+  "notFound": {
+    "title": "Página não encontrada",
+    "description": "A página que você procura não existe ou foi movida.",
+    "backHome": "Voltar ao início",
+    "browseDocs": "Explorar documentação"
   }
 }

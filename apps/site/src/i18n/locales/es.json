@@ -233,7 +233,11 @@
   },
   "landing": {
     "sectionAria": "Contenido de {{product.name}}",
-    "featureHeading": ["Tus modelos.", "Tus claves.", "Tu control."],
+    "featureHeading": [
+      "Tus modelos.",
+      "Tus claves.",
+      "Tu control."
+    ],
     "featureBody": "{{product.name}} no te encierra en una stack alojada. Trae una clave de cualquier proveedor, agrégala una vez, y usa el mismo flujo de trabajo del agente en todos ellos.",
     "agent": {
       "sectionAria": "Productividad de {{product.name}}",
@@ -301,5 +305,11 @@
     "closeSearch": "Cerrar búsqueda",
     "previousPage": "Página anterior",
     "nextPage": "Página siguiente"
+  },
+  "notFound": {
+    "title": "Página no encontrada",
+    "description": "La página que buscas no existe o se ha movido.",
+    "backHome": "Ir al inicio",
+    "browseDocs": "Explorar la documentación"
   }
 }

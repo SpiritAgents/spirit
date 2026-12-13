@@ -233,7 +233,11 @@
   },
   "landing": {
     "sectionAria": "{{product.name}}コンテンツ",
-    "featureHeading": ["あなたのモデル。", "あなたのキー。", "あなたのコントロール。"],
+    "featureHeading": [
+      "あなたのモデル。",
+      "あなたのキー。",
+      "あなたのコントロール。"
+    ],
     "featureBody": "{{product.name}}はホスト型スタックに縛り付けません。任意のプロバイダのキーを一度追加すれば、すべてのプロバイダで同じエージェントワークフローを使用できます。",
     "agent": {
       "sectionAria": "{{product.name}}の生産性",
@@ -301,5 +305,11 @@
     "closeSearch": "検索を閉じる",
     "previousPage": "前のページ",
     "nextPage": "次のページ"
+  },
+  "notFound": {
+    "title": "ページが見つかりません",
+    "description": "お探しのページは存在しないか、移動した可能性があります。",
+    "backHome": "ホームへ戻る",
+    "browseDocs": "ドキュメントを見る"
   }
 }

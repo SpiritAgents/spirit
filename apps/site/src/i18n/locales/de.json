@@ -233,7 +233,11 @@
   },
   "landing": {
     "sectionAria": "{{product.name}} Inhalt",
-    "featureHeading": ["Deine Modelle.", "Deine Schlüssel.", "Deine Kontrolle."],
+    "featureHeading": [
+      "Deine Modelle.",
+      "Deine Schlüssel.",
+      "Deine Kontrolle."
+    ],
     "featureBody": "{{product.name}} sperrt dich nicht in einen gehosteten Stack ein. Bring einen Schlüssel von einem beliebigen Anbieter mit, füge ihn einmal hinzu und verwende denselben Agent-Workflow überall.",
     "agent": {
       "sectionAria": "{{product.name}} Produktivität",
@@ -301,5 +305,11 @@
     "closeSearch": "Suche schließen",
     "previousPage": "Vorherige Seite",
     "nextPage": "Nächste Seite"
+  },
+  "notFound": {
+    "title": "Seite nicht gefunden",
+    "description": "Die gesuchte Seite existiert nicht oder wurde verschoben.",
+    "backHome": "Zur Startseite",
+    "browseDocs": "Dokumentation öffnen"
   }
 }

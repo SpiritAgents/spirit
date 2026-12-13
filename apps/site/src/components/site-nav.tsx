@@ -64,10 +64,10 @@ function GitHubMark(props: SVGProps<SVGSVGElement>) {
   );
 }
 
-export function SiteNav() {
+export function SiteNav({ docsChrome }: { docsChrome?: boolean } = {}) {
   const { messages, localizedPath } = useI18n();
   const pathname = usePathname();
-  const isDocs = /\/docs(?:\/|$)/.test(pathname);
+  const isDocs = docsChrome ?? /\/docs(?:\/|$)/.test(pathname);
   const nav = messages.hero.nav;
   const frameClass = isDocs ? DOCS_FRAME_CLASS : `${SITE_FRAME_CLASS} mx-auto`;
 
