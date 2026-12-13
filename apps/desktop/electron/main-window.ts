@@ -166,7 +166,7 @@ function readDisplayWorkAreas(): {
   }
 }
 
-/** Windows taskbar / window icon: `build/icon.png` (generated from the brand SVG at build time). */
+/** Window/taskbar icon: `build/icon.png` (generated from the brand SVG at build time). */
 export function resolveWindowIconPath(electronDir: string): string | undefined {
   const fromBuild = path.join(electronDir, "..", "..", "build", "icon.png");
   if (existsSync(fromBuild)) {
@@ -174,6 +174,28 @@ export function resolveWindowIconPath(electronDir: string): string | undefined {
   }
   const fromCwd = path.join(process.cwd(), "build", "icon.png");
   if (existsSync(fromCwd)) {
+    return fromCwd;
+  }
+  return undefined;
+}
+
+/**
+ * Windows Jump List icon: IShellLink::SetIconLocation only renders .ico/.exe/.dll paths on disk.
+ * Packaged builds embed icon.ico in process.execPath; dev builds resolve build/icon.ico on disk.
+ */
+export function resolveWindowsJumpListIconPath(
+  electronDir: string,
+  fileExists: (candidate: string) => boolean = existsSync,
+): string | undefined {
+  if (app.isPackaged) {
+    return process.execPath;
+  }
+  const fromBuild = path.join(electronDir, "..", "..", "build", "icon.ico");
+  if (fileExists(fromBuild)) {
+    return fromBuild;
+  }
+  const fromCwd = path.join(process.cwd(), "build", "icon.ico");
+  if (fileExists(fromCwd)) {
     return fromCwd;
   }
   return undefined;
