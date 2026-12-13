@@ -3,7 +3,11 @@ import type { ComposerChipNavigateMeta } from "@spiritagent/api/lib/composer-chi
 import {
   extractComposerChipMetadata,
   FORK_SLASH_ALIAS,
+  hasInlineAttachmentChipSegments,
+  hasSkillSegment,
+  isComposerPlainEmpty,
   segmentsToMessageText,
+  segmentsToPlainText,
   type ComposerLocalFileAttachmentView,
   type RichSegment,
 } from "@spiritagent/ui/composer";
@@ -209,13 +213,24 @@ export function useComposerSend({
         !event.ctrlKey &&
         !event.metaKey &&
         !event.nativeEvent.isComposing &&
+        event.nativeEvent.keyCode !== 229 &&
         runtime.busyAction !== "approve"
       ) {
+        if (hasComposerDraftContent(getLiveComposerSegments(), composerLocalFileAttachments)) {
+          return;
+        }
         event.preventDefault();
         submitApprovalAllowShortcut();
       }
     },
-    [handleComposerSuggestionKeyDown, pendingApproval, runtime, submitApprovalAllowShortcut],
+    [
+      composerLocalFileAttachments,
+      getLiveComposerSegments,
+      handleComposerSuggestionKeyDown,
+      pendingApproval,
+      runtime,
+      submitApprovalAllowShortcut,
+    ],
   );
 
   // Pane-level Enter → Allow: fires for any focus inside this pane (blank areas focus the pane
@@ -232,6 +247,7 @@ export function useComposerSend({
         event.ctrlKey ||
         event.metaKey ||
         event.nativeEvent.isComposing ||
+        event.nativeEvent.keyCode === 229 ||
         runtime.busyAction === "approve"
       ) {
         return;
@@ -261,4 +277,16 @@ export function useComposerSend({
     handleComposerKeyDown,
     handlePaneKeyDown,
   };
+}
+
+function hasComposerDraftContent(
+  segments: RichSegment[],
+  localFileAttachments: readonly ComposerLocalFileAttachmentView[],
+): boolean {
+  return (
+    !isComposerPlainEmpty(segmentsToPlainText(segments)) ||
+    localFileAttachments.length > 0 ||
+    hasInlineAttachmentChipSegments(segments) ||
+    hasSkillSegment(segments)
+  );
 }
