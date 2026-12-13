@@ -1,9 +1,24 @@
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { ThreadSidebarShell as SharedThreadSidebarShell } from "@spiritagent/ui/chrome/thread-sidebar-shell";
+import { DESKTOP_TRANSLUCENCY_SIDEBAR_TINT_CLASS } from "@spiritagent/ui/chrome/chrome-tokens";
+import { cn } from "@spiritagent/ui/cn";
 
 import { useThreadSidebarChrome } from "@/contexts/thread-sidebar-chrome-context";
 import { writeThreadSidebarWidthPx } from "@/lib/layout-prefs";
+
+const HIGHER_LAYER_OVERLAY_SELECTOR = [
+  '[data-slot="dialog-content"][data-state="open"]',
+  '[data-slot="alert-dialog-content"][data-state="open"]',
+  '[data-slot="dropdown-menu-content"][data-state="open"]',
+  '[data-slot="context-menu-content"][data-state="open"]',
+  '[data-slot="popover-content"][data-state="open"]',
+  '[data-slot="select-content"][data-state="open"]',
+  '[role="dialog"][data-state="open"]',
+  '[role="alertdialog"][data-state="open"]',
+  '[role="menu"][data-state="open"]',
+  '[role="listbox"][data-state="open"]',
+].join(", ");
 
 export type ThreadSidebarShellProps = {
   minWidthPx?: number;
@@ -24,18 +39,98 @@ export function ThreadSidebarShell({
   className,
 }: ThreadSidebarShellProps) {
   const { t } = useTranslation();
-  const { open, widthPx, setWidthPx, setResizing } = useThreadSidebarChrome();
+  const {
+    open,
+    widthPx,
+    effectiveWidthPx,
+    dockedMaxWidthPx,
+    compactViewport,
+    setWidthPx,
+    setResizing,
+    closeSidebar,
+  } = useThreadSidebarChrome();
+
+  useEffect(() => {
+    if (!compactViewport || !open) {
+      return;
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (
+        event.key !== "Escape" ||
+        event.defaultPrevented ||
+        event.isComposing ||
+        event.keyCode === 229 ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.altKey ||
+        event.shiftKey
+      ) {
+        return;
+      }
+      // Let higher-layer overlays (Dialog, AlertDialog, DropdownMenu, Popover, Select)
+      // dismiss before closing the compact sidebar drawer.
+      if (document.querySelector(HIGHER_LAYER_OVERLAY_SELECTOR) !== null) {
+        return;
+      }
+      // Intercept at document bubble phase (after in-drawer inputs/controls, before window-level
+      // surface Escape handlers such as Settings/Marketplace back navigation) and mark handled.
+      event.preventDefault();
+      closeSidebar();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [closeSidebar, compactViewport, open]);
+
+  if (compactViewport) {
+    const drawerWidth = `min(${widthPx}px, 85vw)`;
+    return (
+      <>
+        <div
+          data-spirit-surface="thread-sidebar-backdrop"
+          data-state={open ? "open" : "closed"}
+          className={cn(
+            "absolute inset-0 z-30 bg-black/20 transition-opacity duration-100 motion-reduce:transition-none motion-reduce:duration-0",
+            open ? "opacity-100" : "pointer-events-none opacity-0",
+          )}
+          onClick={open ? closeSidebar : undefined}
+          aria-hidden
+        />
+        <div
+          data-spirit-surface="thread-sidebar-shell"
+          data-overlay="true"
+          className={cn(
+            "absolute inset-y-0 left-0 z-40 flex h-full min-h-0 flex-row overflow-hidden",
+            useTranslucency ? DESKTOP_TRANSLUCENCY_SIDEBAR_TINT_CLASS : "bg-chrome-background",
+            open ? "border-r border-border/50 shadow-lg" : "pointer-events-none",
+            "transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none motion-reduce:duration-0",
+            className,
+          )}
+          style={{ width: open ? drawerWidth : "0px" }}
+          aria-hidden={!open}
+          inert={!open}
+        >
+          <div
+            data-spirit-surface="thread-sidebar"
+            className="h-full min-w-0 shrink-0 overflow-hidden"
+            style={{ width: drawerWidth }}
+          >
+            {children}
+          </div>
+        </div>
+      </>
+    );
+  }
 
   return (
     <SharedThreadSidebarShell
       open={open}
-      widthPx={widthPx}
+      widthPx={effectiveWidthPx}
       onWidthChange={setWidthPx}
       onWidthCommit={writeThreadSidebarWidthPx}
       onResizingChange={setResizing}
       resizeAriaLabel={t("threadSidebar.resizeWidth")}
       minWidthPx={minWidthPx}
-      maxWidthPx={maxWidthPx}
+      maxWidthPx={maxWidthPx ?? dockedMaxWidthPx}
       useTranslucency={useTranslucency}
       useContentTranslucency={useContentTranslucency}
       className={className}

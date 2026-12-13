@@ -8,7 +8,9 @@ import {
   type ReactNode,
 } from "react";
 
+import { useCompactViewport } from "@/hooks/useCompactViewport";
 import {
+  isCompactViewportWidth,
   readWorkspaceToolsFullScreen,
   readWorkspaceToolsFullScreenRestoreOpen,
   WORKSPACE_TOOLS_WIDTH_CSS_PROPERTY,
@@ -145,6 +147,7 @@ function applyExitFullScreenFlight(targetWidth: string, onSettle: () => void): v
 }
 
 export function WorkspaceToolsChromeProvider({ children }: WorkspaceToolsChromeProviderProps) {
+  const compactViewport = useCompactViewport();
   const [fullScreen, setFullScreenState] = useState(readWorkspaceToolsFullScreen);
   const [open, setOpenState] = useState(() => readWorkspaceToolsFullScreen());
   const [flight, setFlight] = useState<WorkspaceToolsWidthFlight | null>(null);
@@ -166,6 +169,22 @@ export function WorkspaceToolsChromeProvider({ children }: WorkspaceToolsChromeP
     setFlight(null);
   }, []);
 
+  const startEnterFullScreenFlight = useCallback(() => {
+    if (prefersReducedMotion()) {
+      clearShellWidthTransitionTimer();
+      setFlight(null);
+      return;
+    }
+    const shell = getWorkspaceToolsShell();
+    const rowWidthPx = shell ? measureWorkspaceToolsRowWidthPx(shell) : null;
+    if (shell && rowWidthPx !== null) {
+      setFlight({ kind: "enter", targetPx: rowWidthPx });
+      applyEnterFullScreenFlight(rowWidthPx, settleFlight);
+    } else {
+      setFlight(null);
+    }
+  }, [settleFlight]);
+
   const exitFullScreen = useCallback(
     (toOpen: boolean) => {
       restoreOpenRef.current = false;
@@ -177,21 +196,45 @@ export function WorkspaceToolsChromeProvider({ children }: WorkspaceToolsChromeP
         if (shell) {
           setFlight({ kind: "exit" });
           applyExitFullScreenFlight(
-            workspaceToolsShellWidthWhenOpen(toOpen, `var(${WORKSPACE_TOOLS_WIDTH_CSS_PROPERTY})`),
+            toOpen
+              ? workspaceToolsShellWidthWhenOpen(true, `var(${WORKSPACE_TOOLS_WIDTH_CSS_PROPERTY})`)
+              : "0px",
             settleFlight,
           );
         } else {
           setFlight(null);
         }
       }
-      updateFullScreen(false);
+      if (fullScreenRef.current) {
+        updateFullScreen(false);
+        writeWorkspaceToolsFullScreen(false);
+      }
       updateOpen(toOpen);
-      writeWorkspaceToolsFullScreen(false);
     },
     [settleFlight, updateFullScreen, updateOpen],
   );
 
+  const openCompactFullScreen = useCallback(
+    (focusOnOpen: boolean) => {
+      if (openRef.current) {
+        return;
+      }
+      if (focusOnOpen) {
+        requestFocusWorkspaceToolsPanelOnOpen();
+      }
+      startEnterFullScreenFlight();
+      updateOpen(true);
+    },
+    [startEnterFullScreenFlight, updateOpen],
+  );
+
   const enterFullScreen = useCallback(() => {
+    if (isCompactViewportWidth()) {
+      // Compact viewports enter real full-screen (conversation squeeze, pinned top chrome,
+      // floating bottom composer) without persisting the desktop full-screen preference.
+      openCompactFullScreen(true);
+      return;
+    }
     if (fullScreenRef.current) {
       return;
     }
@@ -200,28 +243,24 @@ export function WorkspaceToolsChromeProvider({ children }: WorkspaceToolsChromeP
     writeWorkspaceToolsFullScreen(true);
     writeWorkspaceToolsFullScreenRestoreOpen(wasOpen);
     requestFocusWorkspaceToolsPanelOnOpen();
-    if (prefersReducedMotion()) {
-      clearShellWidthTransitionTimer();
-      setFlight(null);
-    } else {
-      const shell = getWorkspaceToolsShell();
-      const rowWidthPx = shell ? measureWorkspaceToolsRowWidthPx(shell) : null;
-      if (shell && rowWidthPx !== null) {
-        setFlight({ kind: "enter", targetPx: rowWidthPx });
-        applyEnterFullScreenFlight(rowWidthPx, settleFlight);
-      } else {
-        setFlight(null);
-      }
-    }
+    startEnterFullScreenFlight();
     updateFullScreen(true);
     updateOpen(true);
-  }, [settleFlight, updateFullScreen, updateOpen]);
+  }, [openCompactFullScreen, startEnterFullScreenFlight, updateFullScreen, updateOpen]);
 
   const setOpen = useCallback(
     (updater: boolean | ((current: boolean) => boolean)) => {
       const current = openRef.current;
       const next = typeof updater === "function" ? updater(current) : updater;
       if (next === current) {
+        return;
+      }
+      if (isCompactViewportWidth()) {
+        if (next) {
+          openCompactFullScreen(false);
+        } else {
+          exitFullScreen(false);
+        }
         return;
       }
       if (fullScreenRef.current) {
@@ -232,13 +271,20 @@ export function WorkspaceToolsChromeProvider({ children }: WorkspaceToolsChromeP
       applyWorkspaceToolsShellWidthImmediate(next, settleFlight);
       updateOpen(next);
     },
-    [exitFullScreen, settleFlight, updateOpen],
+    [exitFullScreen, openCompactFullScreen, settleFlight, updateOpen],
   );
 
   const toggle = useCallback(() => {
+    if (isCompactViewportWidth()) {
+      if (openRef.current || fullScreenRef.current) {
+        exitFullScreen(false);
+      } else {
+        openCompactFullScreen(true);
+      }
+      return;
+    }
     if (fullScreenRef.current) {
-      // Cmd/Ctrl+Alt+B from full screen only drops back to the dock (open=true), even when the
-      // full-screen gesture started from collapsed; a second press collapses as usual.
+      // On desktop, toggling drops back to the dock before a second press collapses.
       exitFullScreen(true);
       return;
     }
@@ -248,30 +294,43 @@ export function WorkspaceToolsChromeProvider({ children }: WorkspaceToolsChromeP
     }
     applyWorkspaceToolsShellWidthImmediate(next, settleFlight);
     updateOpen(next);
-  }, [exitFullScreen, settleFlight, updateOpen]);
+  }, [exitFullScreen, openCompactFullScreen, settleFlight, updateOpen]);
 
   const openTools = useCallback(() => {
     if (fullScreenRef.current || openRef.current) {
       // Already open (docked or full screen); never rewrite the full-screen 100% width.
       return;
     }
+    if (isCompactViewportWidth()) {
+      openCompactFullScreen(false);
+      return;
+    }
     applyWorkspaceToolsShellWidthImmediate(true, settleFlight);
     updateOpen(true);
-  }, [settleFlight, updateOpen]);
+  }, [openCompactFullScreen, settleFlight, updateOpen]);
 
   const toggleFullScreen = useCallback(() => {
+    if (isCompactViewportWidth()) {
+      if (openRef.current || fullScreenRef.current) {
+        exitFullScreen(false);
+      } else {
+        openCompactFullScreen(true);
+      }
+      return;
+    }
     if (fullScreenRef.current) {
       exitFullScreen(restoreOpenRef.current);
       return;
     }
     enterFullScreen();
-  }, [enterFullScreen, exitFullScreen]);
+  }, [enterFullScreen, exitFullScreen, openCompactFullScreen]);
 
   const dismissForNewThread = useCallback(() => {
     // A new session is a new space: a full-screen panel collapses instantly (no reverse animation)
     // so the old space's tools do not linger. A docked panel is workspace-level and stays open, so
     // callers can invoke this on every new-thread path without checking the state first.
-    if (!fullScreenRef.current) {
+    const compactFullScreenOpen = isCompactViewportWidth() && openRef.current;
+    if (!fullScreenRef.current && !compactFullScreenOpen) {
       return;
     }
     restoreOpenRef.current = false;
@@ -281,10 +340,14 @@ export function WorkspaceToolsChromeProvider({ children }: WorkspaceToolsChromeP
       shell.style.removeProperty("transition");
     }
     setFlight(null);
-    updateFullScreen(false);
+    if (fullScreenRef.current) {
+      updateFullScreen(false);
+      writeWorkspaceToolsFullScreen(false);
+    }
     updateOpen(false);
-    writeWorkspaceToolsFullScreen(false);
   }, [updateFullScreen, updateOpen]);
+
+  const effectiveFullScreen = fullScreen || (compactViewport && open);
 
   const registerNewThreadChrome = useCallback(() => {
     setNewThreadChromeCount((count) => count + 1);
@@ -315,7 +378,7 @@ export function WorkspaceToolsChromeProvider({ children }: WorkspaceToolsChromeP
   return (
     <WorkspaceToolsChromeActionsContext.Provider value={actions}>
       <WorkspaceToolsChromeOpenContext.Provider value={open}>
-        <WorkspaceToolsChromeFullScreenContext.Provider value={fullScreen}>
+        <WorkspaceToolsChromeFullScreenContext.Provider value={effectiveFullScreen}>
           <WorkspaceToolsChromeFlightContext.Provider value={flight}>
             <WorkspaceToolsNewThreadChromeContext.Provider value={newThreadChromeCount > 0}>
               {children}

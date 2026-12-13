@@ -5,19 +5,31 @@ import {
   useEffect,
   useLayoutEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
 
+import { useWorkspaceToolsChromeOpen } from "@/contexts/workspace-tools-chrome-context";
+import { useViewportWidth } from "@/hooks/useCompactViewport";
 import { threadSidebarShellWidth } from "@/lib/desktop-chrome";
-import { readThreadSidebarWidthPx } from "@/lib/layout-prefs";
+import {
+  computeDockedThreadSidebarMaxWidthPx,
+  isCompactViewportWidth,
+  readThreadSidebarWidthPx,
+} from "@/lib/layout-prefs";
 
 type ThreadSidebarChromeContextValue = {
   open: boolean;
   widthPx: number;
+  effectiveWidthPx: number;
+  dockedMaxWidthPx: number;
+  compactViewport: boolean;
   setWidthPx(next: number): void;
   setResizing(next: boolean): void;
   toggle(): void;
+  openSidebar(): void;
+  closeSidebar(): void;
 };
 
 const ThreadSidebarChromeContext = createContext<ThreadSidebarChromeContextValue | null>(null);
@@ -36,9 +48,37 @@ export function ThreadSidebarChromeProvider({
   children,
   apiRef,
 }: ThreadSidebarChromeProviderProps) {
-  const [open, setOpen] = useState(true);
+  const viewportWidth = useViewportWidth();
+  const compactViewport = isCompactViewportWidth(viewportWidth);
+  const workspaceToolsOpen = useWorkspaceToolsChromeOpen();
+  const [open, setOpen] = useState(() => !isCompactViewportWidth());
   const [widthPx, setWidthPxState] = useState(readThreadSidebarWidthPx);
   const [resizing, setResizingState] = useState(false);
+  const openRef = useRef(open);
+  useLayoutEffect(() => {
+    openRef.current = open;
+  }, [open]);
+  const prevCompactRef = useRef(compactViewport);
+  const autoCollapsedForCompactRef = useRef(false);
+
+  const dockedMaxWidthPx = computeDockedThreadSidebarMaxWidthPx(viewportWidth, workspaceToolsOpen);
+  const effectiveWidthPx = Math.min(widthPx, dockedMaxWidthPx);
+
+  useEffect(() => {
+    const wasCompact = prevCompactRef.current;
+    prevCompactRef.current = compactViewport;
+    if (!wasCompact && compactViewport) {
+      if (openRef.current) {
+        autoCollapsedForCompactRef.current = true;
+        setOpen(false);
+      }
+      return;
+    }
+    if (wasCompact && !compactViewport && autoCollapsedForCompactRef.current) {
+      autoCollapsedForCompactRef.current = false;
+      setOpen(true);
+    }
+  }, [compactViewport]);
 
   const setWidthPx = useCallback((next: number) => {
     setWidthPxState(next);
@@ -49,11 +89,18 @@ export function ThreadSidebarChromeProvider({
   }, []);
 
   const toggle = useCallback(() => {
+    autoCollapsedForCompactRef.current = false;
     setOpen((current) => !current);
   }, []);
 
   const openSidebar = useCallback(() => {
+    autoCollapsedForCompactRef.current = false;
     setOpen(true);
+  }, []);
+
+  const closeSidebar = useCallback(() => {
+    autoCollapsedForCompactRef.current = false;
+    setOpen(false);
   }, []);
 
   useEffect(() => {
@@ -65,15 +112,16 @@ export function ThreadSidebarChromeProvider({
   useLayoutEffect(() => {
     const root = document.documentElement;
     // The workspace-tools full-screen pin (Win/Linux + macOS window fullscreen) anchors its
-    // fixed left offset to the main content's left edge, i.e. the sidebar shell's current width.
+    // fixed left offset to the main content's left edge, i.e. the sidebar shell's in-flow width.
+    // On compact viewports the sidebar renders as an overlay drawer taking 0px of flow width.
     root.style.setProperty(
       "--spirit-thread-sidebar-shell-width",
-      threadSidebarShellWidth(open, widthPx),
+      compactViewport ? "0px" : threadSidebarShellWidth(open, effectiveWidthPx),
     );
     // Keep the expanded sidebar width available independently so macOS windowed pinned chrome
     // interpolates cleanly between expanded-sidebar-right and collapsed-left endpoints.
-    root.style.setProperty("--spirit-thread-sidebar-width", `${widthPx}px`);
-  }, [open, widthPx]);
+    root.style.setProperty("--spirit-thread-sidebar-width", `${effectiveWidthPx}px`);
+  }, [compactViewport, effectiveWidthPx, open]);
 
   useLayoutEffect(() => {
     const root = document.documentElement;
@@ -91,11 +139,27 @@ export function ThreadSidebarChromeProvider({
     () => ({
       open,
       widthPx,
+      effectiveWidthPx,
+      dockedMaxWidthPx,
+      compactViewport,
       setWidthPx,
       setResizing,
       toggle,
+      openSidebar,
+      closeSidebar,
     }),
-    [open, setResizing, setWidthPx, toggle, widthPx],
+    [
+      closeSidebar,
+      compactViewport,
+      dockedMaxWidthPx,
+      effectiveWidthPx,
+      open,
+      openSidebar,
+      setResizing,
+      setWidthPx,
+      toggle,
+      widthPx,
+    ],
   );
 
   return (
