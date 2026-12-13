@@ -71,6 +71,7 @@ const expectedVersion =
 const versions = [
   ['product', 'packages/product/package.json', await readJsonVersion('packages/product/package.json')],
   ['provider', 'packages/provider/package.json', await readJsonVersion('packages/provider/package.json')],
+  ['extension-sdk', 'packages/extension-sdk/package.json', await readJsonVersion('packages/extension-sdk/package.json')],
   ['desktop', 'apps/desktop/package.json', await readJsonVersion('apps/desktop/package.json')],
   ['agent-core', 'packages/agent-core/package.json', await readJsonVersion('packages/agent-core/package.json')],
   ['acp-server', 'packages/acp-server/package.json', await readJsonVersion('packages/acp-server/package.json')],
