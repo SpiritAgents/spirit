@@ -249,6 +249,8 @@ export function PendingApprovalCard({
             value={approvalGuidance}
             onChange={(event) => onApprovalGuidanceChange(event.target.value)}
             onKeyDown={handleGuidanceKeyDown}
+            disabled={approveBusy}
+            aria-label={t("app.approvalGuidancePlaceholder")}
             placeholder={t("app.approvalGuidancePlaceholder")}
             className={DESKTOP_FORM_TEXTAREA_INNER}
           />
