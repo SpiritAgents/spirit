@@ -375,6 +375,7 @@
     "threadBlocked": "Waiting for input",
     "threadCompleted": "Background task completed",
     "loadMoreThreads": "See more",
+    "sessionsLoadError": "Could not load threads.",
     "resizeWidth": "Resize sidebar width",
     "workspaceActions": "Workspace actions",
     "sectionActions": "Section actions",
@@ -691,7 +692,11 @@
     "modelPickerKnobOutOfRange": "Current selection is not supported by this model. Choose a valid option.",
     "deviceAuthRequiredTitle": "Device Authorization Required",
     "deviceAuthRequiredDescription": "Open the pairing link or scan the QR code from Spirit Desktop Settings to authorize this device.",
-    "retryConnection": "Retry"
+    "retryConnection": "Retry",
+    "webHostReconnecting": "Connection to host lost. Reconnecting…",
+    "reconnect": "Reconnect",
+    "hostConnectionFailedTitle": "Could Not Connect to Host",
+    "hostConnectionFailedDescription": "Unable to reach the host runtime. Check that the host is running and try again."
   },
   "approval": {
     "title": {

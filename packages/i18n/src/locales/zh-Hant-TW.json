@@ -351,6 +351,7 @@
     "threadBlocked": "等待輸入",
     "threadCompleted": "背景任務完成",
     "loadMoreThreads": "查看更多",
+    "sessionsLoadError": "無法載入對話列表。",
     "resizeWidth": "調整側邊欄寬度",
     "workspaceActions": "工作區動作",
     "sectionActions": "區段動作",
@@ -667,7 +668,11 @@
     "modelPickerKnobOutOfRange": "此模型不支援目前的選項，請選擇有效選項。",
     "deviceAuthRequiredTitle": "需要裝置授權",
     "deviceAuthRequiredDescription": "開啟配對連結或掃描 Spirit Desktop 設定中的 QR 碼以授權此裝置。",
-    "retryConnection": "重試"
+    "retryConnection": "重試",
+    "webHostReconnecting": "與主機的連線已中斷，正在重新連線…",
+    "reconnect": "重新連線",
+    "hostConnectionFailedTitle": "無法連線到主機",
+    "hostConnectionFailedDescription": "無法存取主機執行階段。請確認主機正在執行後再試一次。"
   },
   "approval": {
     "title": {

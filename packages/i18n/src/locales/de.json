@@ -351,6 +351,7 @@
     "threadBlocked": "Warte auf Eingabe",
     "threadCompleted": "Hintergrundaufgabe abgeschlossen",
     "loadMoreThreads": "Mehr anzeigen",
+    "sessionsLoadError": "Threads konnten nicht geladen werden.",
     "resizeWidth": "Seitenleistenbreite anpassen",
     "workspaceActions": "Workspace-Aktionen",
     "sectionActions": "Bereichsaktionen",
@@ -667,7 +668,11 @@
     "modelPickerKnobOutOfRange": "Die aktuelle Auswahl wird von diesem Modell nicht unterstützt. Wähle eine gültige Option.",
     "deviceAuthRequiredTitle": "Geräteautorisierung erforderlich",
     "deviceAuthRequiredDescription": "Öffnen Sie den Kopplungslink oder scannen Sie den QR-Code in den Spirit Desktop-Einstellungen, um dieses Gerät zu autorisieren.",
-    "retryConnection": "Erneut versuchen"
+    "retryConnection": "Erneut versuchen",
+    "webHostReconnecting": "Verbindung zum Host verloren. Verbindung wird wiederhergestellt…",
+    "reconnect": "Erneut verbinden",
+    "hostConnectionFailedTitle": "Verbindung zum Host fehlgeschlagen",
+    "hostConnectionFailedDescription": "Die Host-Laufzeit ist nicht erreichbar. Prüfen Sie, ob der Host läuft, und versuchen Sie es erneut."
   },
   "approval": {
     "title": {

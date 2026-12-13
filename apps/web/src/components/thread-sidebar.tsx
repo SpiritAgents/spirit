@@ -26,6 +26,8 @@ function ThreadSidebarInner({
   mode = "sessions",
   userHomeDirectory,
   sessions,
+  sessionsLoadError = false,
+  onRetryLoadSessions,
   activeSessionId,
   onSelectSession,
   onNewThread,
@@ -113,6 +115,7 @@ function ThreadSidebarInner({
     extensionSettingsId,
     extensionSettingsItems.length,
     sessions.length,
+    sessionsLoadError,
     model.pinnedSessions.length,
     model.workspaceGroups.length,
     model.unboundSessions.length,
@@ -203,6 +206,8 @@ function ThreadSidebarInner({
               canDeleteSession={canDeleteSession}
               canRemoveWorkspace={canRemoveWorkspace}
               unseenCompletedSessionIds={unseenCompletedSessionIds}
+              sessionsLoadError={sessionsLoadError}
+              onRetryLoadSessions={onRetryLoadSessions}
               isSessionSelected={isSessionSelected}
               onSelectSession={onSelectSession}
               onNewThreadInWorkspace={onNewThreadInWorkspace}

@@ -19,7 +19,17 @@ export interface UseLiveUpdatesOptions {
   commitLocaleProviderState: (result: ProviderFetchResult) => void;
 }
 
-export function useLiveUpdates({ core, commitLocaleProviderState }: UseLiveUpdatesOptions) {
+export type WebEventStreamState = "idle" | "connected" | "reconnecting";
+
+export interface UseLiveUpdatesResult {
+  webEventStreamHealthy: boolean;
+  webHostReconnecting: boolean;
+}
+
+export function useLiveUpdates({
+  core,
+  commitLocaleProviderState,
+}: UseLiveUpdatesOptions): UseLiveUpdatesResult {
   const {
     api,
     snapshot,
@@ -37,40 +47,53 @@ export function useLiveUpdates({ core, commitLocaleProviderState }: UseLiveUpdat
     refreshSessions,
   } = core;
 
-  const webEventStreamHealthyRef = useRef(false);
+  const webEventStreamHasConnectedRef = useRef(false);
+  const webEventStreamStateRef = useRef<WebEventStreamState>("idle");
 
-  const subscribeWebEventStreamHealth = useCallback(
+  const subscribeWebEventStreamState = useCallback(
     (onStoreChange: () => void) => {
+      webEventStreamHasConnectedRef.current = false;
+      webEventStreamStateRef.current = "idle";
       if (!api || !isRemoteWebHostClient(api.kind) || !api.subscribeEventStreamHealth) {
-        webEventStreamHealthyRef.current = false;
         return () => {};
       }
-      return api.subscribeEventStreamHealth((healthy) => {
-        if (webEventStreamHealthyRef.current !== healthy) {
-          webEventStreamHealthyRef.current = healthy;
+      const unsubscribe = api.subscribeEventStreamHealth((healthy) => {
+        if (healthy) {
+          webEventStreamHasConnectedRef.current = true;
+        }
+        const nextState: WebEventStreamState = healthy
+          ? "connected"
+          : webEventStreamHasConnectedRef.current
+            ? "reconnecting"
+            : "idle";
+        if (webEventStreamStateRef.current !== nextState) {
+          webEventStreamStateRef.current = nextState;
           onStoreChange();
         }
       });
+      return () => {
+        unsubscribe();
+        webEventStreamHasConnectedRef.current = false;
+        webEventStreamStateRef.current = "idle";
+      };
     },
     [api],
   );
 
-  const getWebEventStreamHealthy = useCallback(
-    () =>
-      Boolean(
-        api &&
-        isRemoteWebHostClient(api.kind) &&
-        api.subscribeEventStreamHealth &&
-        webEventStreamHealthyRef.current,
-      ),
-    [api],
-  );
+  const getWebEventStreamState = useCallback((): WebEventStreamState => {
+    if (!api || !isRemoteWebHostClient(api.kind) || !api.subscribeEventStreamHealth) {
+      return "idle";
+    }
+    return webEventStreamStateRef.current;
+  }, [api]);
 
-  const webEventStreamHealthy = useSyncExternalStore(
-    subscribeWebEventStreamHealth,
-    getWebEventStreamHealthy,
-    () => false,
+  const webEventStreamState = useSyncExternalStore(
+    subscribeWebEventStreamState,
+    getWebEventStreamState,
+    (): WebEventStreamState => "idle",
   );
+  const webEventStreamHealthy = webEventStreamState === "connected";
+  const webHostReconnecting = webEventStreamState === "reconnecting";
 
   /**
    * Remote Web clients only: fallback poll loop while busy when the `/api/events` stream is
@@ -312,4 +335,9 @@ export function useLiveUpdates({ core, commitLocaleProviderState }: UseLiveUpdat
   }, [api, applySnapshot, refreshSessions, snapshotRef, webViewingSessionIdRef]);
 
   useDesktopNotifyRefresh(refreshFromHostPoll);
+
+  return {
+    webEventStreamHealthy,
+    webHostReconnecting,
+  };
 }

@@ -357,6 +357,7 @@
     "threadBlocked": "Ожидание ввода",
     "threadCompleted": "Фоновая задача выполнена",
     "loadMoreThreads": "Показать ещё",
+    "sessionsLoadError": "Не удалось загрузить треды.",
     "resizeWidth": "Изменить ширину боковой панели",
     "workspaceActions": "Действия с рабочим пространством",
     "sectionActions": "Действия с разделом",
@@ -677,7 +678,11 @@
     "modelPickerKnobOutOfRange": "Текущий выбор не поддерживается этой моделью. Выберите допустимый вариант.",
     "deviceAuthRequiredTitle": "Требуется авторизация устройства",
     "deviceAuthRequiredDescription": "Откройте ссылку для сопряжения или отсканируйте QR-код в настройках Spirit Desktop, чтобы авторизовать это устройство.",
-    "retryConnection": "Повторить"
+    "retryConnection": "Повторить",
+    "webHostReconnecting": "Соединение с хостом потеряно. Переподключение…",
+    "reconnect": "Переподключить",
+    "hostConnectionFailedTitle": "Не удалось подключиться к хосту",
+    "hostConnectionFailedDescription": "Не удалось связаться со средой выполнения хоста. Убедитесь, что хост запущен, и повторите попытку."
   },
   "approval": {
     "title": {

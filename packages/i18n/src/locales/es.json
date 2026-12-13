@@ -351,6 +351,7 @@
     "threadBlocked": "Esperando entrada",
     "threadCompleted": "Tarea en segundo plano completada",
     "loadMoreThreads": "Ver más",
+    "sessionsLoadError": "No se pudieron cargar los hilos.",
     "resizeWidth": "Ajustar ancho de la barra lateral",
     "workspaceActions": "Acciones del Workspace",
     "sectionActions": "Acciones de sección",
@@ -667,7 +668,11 @@
     "modelPickerKnobOutOfRange": "Este modelo no admite la selección actual. Elige una opción válida.",
     "deviceAuthRequiredTitle": "Autorización de dispositivo requerida",
     "deviceAuthRequiredDescription": "Abre el enlace de vinculación o escanea el código QR desde la configuración de Spirit Desktop para autorizar este dispositivo.",
-    "retryConnection": "Reintentar"
+    "retryConnection": "Reintentar",
+    "webHostReconnecting": "Se perdió la conexión con el host. Reconectando…",
+    "reconnect": "Reconectar",
+    "hostConnectionFailedTitle": "No se pudo conectar con el host",
+    "hostConnectionFailedDescription": "No se puede acceder al entorno de ejecución del host. Comprueba que esté en ejecución e inténtalo de nuevo."
   },
   "approval": {
     "title": {

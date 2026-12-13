@@ -1,7 +1,11 @@
+import { LoaderCircle } from "@spiritagent/icons/loader-circle";
 import { X } from "@spiritagent/icons/x";
+import { CircleAlert } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { sidebarSessionsScrollInsetClass } from "@/lib/mask-styles";
+import { Button } from "@spiritagent/ui/button";
 import { cn } from "@spiritagent/ui/cn";
 
 import { FlatSessionList } from "./flat-session-list";
@@ -30,6 +34,8 @@ type SessionsSidebarContentProps = {
   canDeleteSession: boolean;
   canRemoveWorkspace: boolean;
   unseenCompletedSessionIds?: ReadonlySet<string>;
+  sessionsLoadError?: boolean;
+  onRetryLoadSessions?: () => void | Promise<void>;
   isSessionSelected: (sessionId: string) => boolean;
   onSelectSession: (sessionId: string) => void;
   onNewThreadInWorkspace?: (workspaceRoot: string) => void;
@@ -51,17 +57,79 @@ export function SessionsSidebarContent({
   canDeleteSession,
   canRemoveWorkspace,
   unseenCompletedSessionIds,
+  sessionsLoadError = false,
+  onRetryLoadSessions,
   isSessionSelected,
   onSelectSession,
   onNewThreadInWorkspace,
 }: SessionsSidebarContentProps) {
   const { t } = useTranslation();
+  const [retryingSessions, setRetryingSessions] = useState(false);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const handleRetryLoadSessions = async () => {
+    if (!onRetryLoadSessions || retryingSessions || disabled) {
+      return;
+    }
+    setRetryingSessions(true);
+    try {
+      await onRetryLoadSessions();
+    } catch {
+      // Runtime owns error state; avoid unhandled rejections on retry.
+    } finally {
+      if (mountedRef.current) {
+        setRetryingSessions(false);
+      }
+    }
+  };
+
   const showPinned = model.pinnedSessions.length > 0;
   const showWorkspaces = model.workspaceGroups.length > 0;
   const showUnbound = model.unboundSessions.length > 0;
 
   return (
     <div className={cn("min-w-0 px-1.5", sidebarSessionsScrollInsetClass)}>
+      {sessionsLoadError ? (
+        <div
+          role="alert"
+          className="mx-1 my-2 flex flex-col gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-2.5 py-2 text-xs text-foreground"
+        >
+          <div className="flex items-start gap-1.5">
+            <CircleAlert
+              className="mt-0.5 size-3.5 shrink-0 text-destructive"
+              strokeWidth={1.75}
+              aria-hidden
+            />
+            <span className="min-w-0 leading-relaxed">{t("threadSidebar.sessionsLoadError")}</span>
+          </div>
+          {onRetryLoadSessions ? (
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              className="w-full"
+              disabled={disabled || retryingSessions}
+              onClick={() => void handleRetryLoadSessions()}
+            >
+              {retryingSessions ? (
+                <LoaderCircle
+                  className="size-3.5 animate-spin motion-reduce:animate-none"
+                  strokeWidth={1.75}
+                  aria-hidden
+                />
+              ) : null}
+              {t("common.retry")}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
       {showPinned ? (
         <SidebarSectionCollapsible
           label={t("threadSidebar.pinned")}

@@ -106,7 +106,14 @@ function confirmedSettingsFromSnapshot(
 }
 
 export function useDesktopRuntime(): DesktopRuntime {
-  const { api, error: hostError, kind, ready: hostReady } = useHostApi();
+  const {
+    api,
+    error: hostError,
+    kind,
+    ready: hostReady,
+    retrying: hostRetrying,
+    retry: retryHostApi,
+  } = useHostApi();
   const [snapshot, setSnapshot] = useState<DesktopSnapshot | null>(null);
   const [webViewingSessionId, setWebViewingSessionId] = useState("");
   const [runtimeError, setRuntimeError] = useState("");
@@ -969,6 +976,7 @@ export function useDesktopRuntime(): DesktopRuntime {
   const bootstrap = useCallback(
     async (request?: BootstrapRequest) => {
       if (!api) {
+        retryHostApi();
         return;
       }
 
@@ -1003,6 +1011,7 @@ export function useDesktopRuntime(): DesktopRuntime {
       refreshProviders,
       refreshSessions,
       restoreSessionUi,
+      retryHostApi,
       setBusyAction,
       syncWebViewingSessionId,
     ],
@@ -1070,7 +1079,7 @@ export function useDesktopRuntime(): DesktopRuntime {
     setAgentModeChipDismissed,
   });
 
-  useLiveUpdates({
+  const { webEventStreamHealthy, webHostReconnecting } = useLiveUpdates({
     core,
     commitLocaleProviderState: providers.commitLocaleProviderState,
   });
@@ -1098,6 +1107,7 @@ export function useDesktopRuntime(): DesktopRuntime {
   return {
     apiReady: hostReady,
     hostConnectionError: hostError,
+    hostRetrying,
     busyAction,
     paneWorkspaceBusySessionId,
     paneSendBusySessionId,
@@ -1151,6 +1161,8 @@ export function useDesktopRuntime(): DesktopRuntime {
     pickerProviderCatalog: providers.pickerProviderCatalog,
     summary,
     webHostAuthRequired,
+    webEventStreamHealthy,
+    webHostReconnecting,
     approvalGuidance,
     setActiveModel,
     setModelEffort: providers.setModelEffort,

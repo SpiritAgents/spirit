@@ -10,6 +10,10 @@ import { useShellOverlayState } from "@/components/app-shell/use-shell-overlay-s
 import { DesktopTitleBar } from "@/components/desktop-title-bar";
 import { LaunchSplash } from "@/components/launch-splash";
 import { WebHostAuthGate } from "@/components/web-host-auth-gate";
+import {
+  HostConnectionErrorScreen,
+  WebHostReconnectBanner,
+} from "@/components/web-host-connection-status";
 import { WorkspaceFileIcon } from "@spiritagent/ui/rendering/workspace-file-icon";
 import { WorkspaceMarkdownLinkProvider } from "@/components/workspace-markdown-link-context";
 import { AppNavigationHistoryProvider } from "@/contexts/app-navigation-history-context";
@@ -276,6 +280,8 @@ export default function App() {
   });
 
   const authGateBlocksLaunchSplash = runtime.webHostAuthRequired && runtime.hostKind === "web";
+  const startupConnectionError =
+    snapshot == null ? runtime.hostConnectionError.trim() || runtime.runtimeError.trim() : "";
   const overlays = useShellOverlayState({
     snapshot,
     onboardingCompleted: runtime.settings.onboardingCompleted,
@@ -440,46 +446,64 @@ export default function App() {
                               aria-orientation="horizontal"
                             />
                           ) : null}
-                          <AppMainFrame
-                            useTranslucency={useTranslucency}
-                            useContentTranslucency={useContentTranslucency}
-                            isElectronShell={isElectronShell}
-                            runtime={runtime}
-                            snapshot={snapshot}
-                            surfaceNav={surfaceNav}
-                            conversation={conversation}
-                            composer={composer}
-                            workspaceTools={workspaceTools}
-                            subagentViewActive={subagentViewActive}
-                            subagentViewer={subagentViewer}
-                            compactionDemo={compactionDemo}
-                            longConversationListDemo={longConversationListDemo}
-                            approvalPreviewDemo={approvalPreviewDemo}
-                            toolCardPreviewDemo={toolCardPreviewDemo}
-                            sidebarActiveSessionId={sidebarActiveSessionId}
-                            conversationSurfaceActive={conversationSurfaceActive}
-                            focusComposerReady={focusComposerReady}
-                            focusComposerEnabled={focusComposerEnabled}
-                            newThreadBusy={newThreadBusy}
-                            sessionMutationBusy={sessionMutationBusy}
-                            font={font}
-                            onFontChange={setFont}
-                            clickablePointerCursor={clickablePointerCursor}
-                            onClickablePointerCursorChange={setClickablePointerCursor}
-                            fontSmoothing={fontSmoothing}
-                            onFontSmoothingChange={setFontSmoothing}
-                            composerAutomationApiRef={composerAutomationApiRef}
-                            conversationAbortShortcutTargetRef={conversationAbortShortcutTargetRef}
-                            onMoveBackgroundShortcutTargetChange={
-                              handleMoveBackgroundShortcutTargetChange
-                            }
-                            registerBeginSideChat={registerBeginSideChat}
-                            onNewThread={handleNewThread}
-                            onNewThreadInWorkspace={handleNewThreadInWorkspace}
-                            onSelectSession={handleSelectSession}
-                            t={t}
-                            language={i18n.language}
-                          />
+                          {startupConnectionError ? (
+                            <HostConnectionErrorScreen
+                              error={startupConnectionError}
+                              busy={runtime.busyAction === "bootstrap" || runtime.hostRetrying}
+                              onRetry={() => void runtime.bootstrap()}
+                            />
+                          ) : (
+                            <>
+                              {runtime.webHostReconnecting && snapshot != null ? (
+                                <WebHostReconnectBanner
+                                  busy={runtime.busyAction === "bootstrap"}
+                                  onReconnect={() => void runtime.bootstrap()}
+                                />
+                              ) : null}
+                              <AppMainFrame
+                                useTranslucency={useTranslucency}
+                                useContentTranslucency={useContentTranslucency}
+                                isElectronShell={isElectronShell}
+                                runtime={runtime}
+                                snapshot={snapshot}
+                                surfaceNav={surfaceNav}
+                                conversation={conversation}
+                                composer={composer}
+                                workspaceTools={workspaceTools}
+                                subagentViewActive={subagentViewActive}
+                                subagentViewer={subagentViewer}
+                                compactionDemo={compactionDemo}
+                                longConversationListDemo={longConversationListDemo}
+                                approvalPreviewDemo={approvalPreviewDemo}
+                                toolCardPreviewDemo={toolCardPreviewDemo}
+                                sidebarActiveSessionId={sidebarActiveSessionId}
+                                conversationSurfaceActive={conversationSurfaceActive}
+                                focusComposerReady={focusComposerReady}
+                                focusComposerEnabled={focusComposerEnabled}
+                                newThreadBusy={newThreadBusy}
+                                sessionMutationBusy={sessionMutationBusy}
+                                font={font}
+                                onFontChange={setFont}
+                                clickablePointerCursor={clickablePointerCursor}
+                                onClickablePointerCursorChange={setClickablePointerCursor}
+                                fontSmoothing={fontSmoothing}
+                                onFontSmoothingChange={setFontSmoothing}
+                                composerAutomationApiRef={composerAutomationApiRef}
+                                conversationAbortShortcutTargetRef={
+                                  conversationAbortShortcutTargetRef
+                                }
+                                onMoveBackgroundShortcutTargetChange={
+                                  handleMoveBackgroundShortcutTargetChange
+                                }
+                                registerBeginSideChat={registerBeginSideChat}
+                                onNewThread={handleNewThread}
+                                onNewThreadInWorkspace={handleNewThreadInWorkspace}
+                                onSelectSession={handleSelectSession}
+                                t={t}
+                                language={i18n.language}
+                              />
+                            </>
+                          )}
                         </div>
 
                         <AppGlobalOverlays

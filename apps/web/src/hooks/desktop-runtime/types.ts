@@ -185,6 +185,7 @@ export interface DesktopRuntimeCore {
 export interface DesktopRuntime {
   apiReady: boolean;
   hostConnectionError: string;
+  hostRetrying: boolean;
   busyAction: BusyAction;
   paneWorkspaceBusySessionId: string | null;
   paneSendBusySessionId: string | null;
@@ -239,6 +240,8 @@ export interface DesktopRuntime {
   pickerProviderCatalog: ProviderPickerCatalogRow[];
   summary: DesktopRuntimeSummary;
   webHostAuthRequired: boolean;
+  webEventStreamHealthy: boolean;
+  webHostReconnecting: boolean;
   approvalGuidance: string;
   setActiveModel: (modelRef: ModelRef) => void;
   setModelEffort: (modelRef: ModelRef, effort: ModelEffortSelection) => Promise<boolean>;

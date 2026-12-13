@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { createHostApi, type HostApi } from "@/host-api";
 
@@ -14,39 +14,57 @@ export function useHostApi() {
   const [api, setApi] = useState<HostApi | null>(null);
   const [error, setError] = useState("");
   const [ready, setReady] = useState(false);
+  const [retrying, setRetrying] = useState(false);
+  const requestSeqRef = useRef(0);
+  const mountedRef = useRef(true);
 
-  useEffect(() => {
-    let cancelled = false;
+  const connect = useCallback(() => {
+    const seq = ++requestSeqRef.current;
 
     createHostApi()
       .then((nextApi) => {
-        if (cancelled) {
+        if (!mountedRef.current || seq !== requestSeqRef.current) {
           return;
         }
 
         setApi(nextApi);
         setReady(true);
         setError("");
+        setRetrying(false);
       })
       .catch((err) => {
-        if (cancelled) {
+        if (!mountedRef.current || seq !== requestSeqRef.current) {
           return;
         }
 
         setApi(null);
         setReady(false);
         setError(describeError(err));
+        setRetrying(false);
       });
+  }, []);
+
+  const retry = useCallback(() => {
+    setRetrying(true);
+    connect();
+  }, [connect]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    connect();
 
     return () => {
-      cancelled = true;
+      mountedRef.current = false;
+      requestSeqRef.current += 1;
     };
-  }, []);
+  }, [connect]);
 
   return {
     api,
     ready,
+    retrying,
     error,
     kind: api?.kind ?? null,
+    retry,
   };
 }

@@ -355,6 +355,7 @@
     "threadBlocked": "等待处理",
     "threadCompleted": "后台任务完成",
     "loadMoreThreads": "查看更多",
+    "sessionsLoadError": "无法加载对话列表。",
     "resizeWidth": "调整侧栏宽度",
     "workspaceActions": "工作区操作",
     "sectionActions": "分区操作",
@@ -668,7 +669,11 @@
     "modelPickerKnobOutOfRange": "当前所选值不受该模型支持，请选择有效选项。",
     "deviceAuthRequiredTitle": "需要设备授权",
     "deviceAuthRequiredDescription": "打开配对链接或扫描 Spirit Desktop 设置中的二维码以授权此设备。",
-    "retryConnection": "重试"
+    "retryConnection": "重试",
+    "webHostReconnecting": "与主机的连接已断开，正在重新连接…",
+    "reconnect": "重新连接",
+    "hostConnectionFailedTitle": "无法连接到主机",
+    "hostConnectionFailedDescription": "无法访问主机运行时。请确认主机正在运行后重试。"
   },
   "approval": {
     "title": {

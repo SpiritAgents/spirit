@@ -147,6 +147,8 @@ export function AppMainFrame({
                   mode={surfaceNav.settingsMode ? "settings" : "sessions"}
                   userHomeDirectory={snapshot?.userHomeDirectory ?? null}
                   sessions={runtime.sessions}
+                  sessionsLoadError={runtime.sessionsLoadError}
+                  onRetryLoadSessions={runtime.refreshSessions}
                   activeSessionId={sidebarActiveSessionId}
                   onNewThread={onNewThread}
                   onNewThreadInWorkspace={onNewThreadInWorkspace}

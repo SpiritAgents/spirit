@@ -22,6 +22,8 @@ export type ThreadSidebarProps = {
   /** User home directory, used to group home-directory sessions into the "no workspace" section. */
   userHomeDirectory?: string | null;
   sessions: SessionListItem[];
+  sessionsLoadError?: boolean;
+  onRetryLoadSessions?: () => void | Promise<void>;
   activeSessionId: string | null;
   onSelectSession: (sessionId: string) => void;
   onNewThread: () => void;

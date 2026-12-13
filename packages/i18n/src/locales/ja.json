@@ -351,6 +351,7 @@
     "threadBlocked": "入力待ち",
     "threadCompleted": "バックグラウンドタスク完了",
     "loadMoreThreads": "さらに表示",
+    "sessionsLoadError": "スレッドを読み込めませんでした。",
     "resizeWidth": "サイドバーの幅を変更",
     "workspaceActions": "ワークスペース操作",
     "sectionActions": "セクション操作",
@@ -667,7 +668,11 @@
     "modelPickerKnobOutOfRange": "現在の選択はこのモデルでサポートされていません。有効なオプションを選択してください。",
     "deviceAuthRequiredTitle": "デバイスの認証が必要です",
     "deviceAuthRequiredDescription": "このデバイスを認証するには、ペアリングリンクを開くか、Spirit Desktop の設定から QR コードをスキャンしてください。",
-    "retryConnection": "再試行"
+    "retryConnection": "再試行",
+    "webHostReconnecting": "ホストへの接続が切断されました。再接続しています…",
+    "reconnect": "再接続",
+    "hostConnectionFailedTitle": "ホストに接続できませんでした",
+    "hostConnectionFailedDescription": "ホストランタイムに接続できません。ホストが起動していることを確認して再試行してください。"
   },
   "approval": {
     "title": {
