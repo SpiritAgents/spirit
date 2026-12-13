@@ -127,6 +127,7 @@ function ComposerLocalFileCard({
         open={viewerOpen}
         onOpenChange={setViewerOpen}
         src={canPreview ? (attachment.previewDataUrl ?? null) : null}
+        titleLabel={attachment.name}
         onSave={saveLocalImageAs ? handleSaveImage : undefined}
         saving={saving}
         closeLabel={labels.closeImagePreview}
