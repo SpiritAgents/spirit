@@ -1084,3 +1084,157 @@ fn todo_strip_line_count_and_cursor_align_for_expanded_collapsed_and_empty_state
     assert!(all_done_lines[0].contains("Step two"));
     assert!(all_done_lines[0].ends_with("2/2"));
 }
+
+#[test]
+fn primary_and_body_styles_use_terminal_default_color_for_light_terminals() {
+    assert_eq!(conversation_body_text_style().fg, Some(Color::Reset));
+    assert_eq!(
+        input_text_style(false, MainInputMode::Agent, false).fg,
+        Some(Color::Reset)
+    );
+    assert_eq!(inline_picker_text_style(true).fg, Some(Color::Reset));
+    assert!(
+        inline_picker_text_style(true)
+            .add_modifier
+            .contains(Modifier::BOLD)
+    );
+    assert_eq!(bottom_form_field_style(true).fg, Some(Color::Reset));
+}
+
+#[test]
+fn no_color_strips_cell_colors_while_preserving_structural_modifiers() {
+    struct NoColorGuard;
+    impl Drop for NoColorGuard {
+        fn drop(&mut self) {
+            set_no_color_test_override(None);
+        }
+    }
+
+    let mut app = build_view_model(ThreadMessage::new(
+        MessageRole::Agent,
+        "# Heading\n\nBody with `code` and **bold**.",
+    ));
+    app.approval_level = crate::ports::ApprovalLevel::BypassApproval;
+    app.input = Cow::Borrowed("prompt");
+    app.input_cursor = app.input.chars().count();
+
+    set_no_color_test_override(Some(true));
+    let _guard = NoColorGuard;
+
+    let backend = ratatui::backend::TestBackend::new(80, 12);
+    let mut terminal = ratatui::Terminal::new(backend).expect("test terminal");
+    let mut runtime = UiRuntimeState::placeholder();
+    terminal
+        .draw(|frame| {
+            draw_ui(frame, &app, &mut runtime);
+        })
+        .expect("draw with NO_COLOR");
+
+    let buf = terminal.backend().buffer();
+    for cell in &buf.content {
+        assert_eq!(cell.fg, Color::Reset, "fg must be Reset under NO_COLOR");
+        assert_eq!(cell.bg, Color::Reset, "bg must be Reset under NO_COLOR");
+    }
+    assert!(
+        buf.content
+            .iter()
+            .any(|cell| cell.modifier.contains(Modifier::BOLD)),
+        "structural BOLD modifier should remain under NO_COLOR"
+    );
+}
+
+#[test]
+fn narrow_footer_prioritizes_mode_and_approval_with_accent_over_long_model_name() {
+    let mut app = build_view_model(ThreadMessage::new(MessageRole::Agent, "hi"));
+    app.approval_level = crate::ports::ApprovalLevel::BypassApproval;
+    let long_model = "provider/extremely-long-custom-model-identifier-2026";
+    app.config.to_mut().active_model = crate::model_registry::ModelRef {
+        provider_id: "custom".to_string(),
+        name: long_model.to_string(),
+    };
+
+    let expected_accent = approval_level_accent_color(app.approval_level);
+    assert!(
+        expected_accent.is_some(),
+        "BypassApproval should carry a distinct accent color"
+    );
+
+    // Width where full left + full right cannot both fit, but left + truncated model can.
+    let mid_line = build_footer_line(&app, 48);
+    let mid_text: String = mid_line.spans.iter().map(|s| s.content.as_ref()).collect();
+    let mode_label = rust_i18n::t!("ui.footer.mode.agent").into_owned();
+    let approval_label = approval_level_label(app.approval_level);
+    assert!(
+        mid_text.contains(&mode_label),
+        "mode must remain visible at width 48: {mid_text:?}"
+    );
+    assert!(
+        mid_text.contains(&approval_label),
+        "approval must remain visible at width 48: {mid_text:?}"
+    );
+    assert!(
+        mid_line
+            .spans
+            .iter()
+            .any(|s| s.content.contains(&approval_label) && s.style.fg == expected_accent),
+        "approval accent color must survive right-side truncation: {mid_line:?}"
+    );
+    assert!(
+        UnicodeWidthStr::width(mid_text.as_str()) <= 48,
+        "footer exceeded width 48: {mid_text:?}"
+    );
+
+    // Very narrow width where left itself truncates: mode/approval still shown and accented.
+    let narrow_line = build_footer_line(&app, 28);
+    let narrow_text: String = narrow_line
+        .spans
+        .iter()
+        .map(|s| s.content.as_ref())
+        .collect();
+    assert!(
+        narrow_text.contains(&mode_label),
+        "mode must remain visible at width 28: {narrow_text:?}"
+    );
+    assert!(
+        narrow_line
+            .spans
+            .iter()
+            .any(|s| s.style.fg == expected_accent),
+        "approval accent color must survive left truncation: {narrow_line:?}"
+    );
+    assert!(
+        UnicodeWidthStr::width(narrow_text.as_str()) <= 28,
+        "footer exceeded width 28: {narrow_text:?}"
+    );
+}
+
+#[test]
+fn pending_aux_status_label_uses_localized_keys_for_default_thinking_and_compacting() {
+    let thinking = PendingAssistantAux {
+        kind: AssistantAuxKind::Thinking,
+        status_text: "Thinking…".to_string(),
+        detail_text: None,
+    };
+    let compacting = PendingAssistantAux {
+        kind: AssistantAuxKind::Compacting,
+        status_text: String::new(),
+        detail_text: None,
+    };
+
+    assert_eq!(
+        pending_aux_status_label(&thinking, 0, false),
+        rust_i18n::t!("ui.aux.thinking_pending").into_owned()
+    );
+    assert_eq!(
+        pending_aux_status_label(&compacting, 0, false),
+        rust_i18n::t!("ui.aux.compacting_pending").into_owned()
+    );
+    assert_eq!(
+        rust_i18n::t!("ui.aux.thinking_pending", locale = "zh-Hans-CN").as_ref(),
+        "思考中…"
+    );
+    assert_eq!(
+        rust_i18n::t!("ui.aux.compacting_pending", locale = "zh-Hans-CN").as_ref(),
+        "压缩中…"
+    );
+}

@@ -25,6 +25,7 @@ mod theme;
 
 pub use conversation::PlainHistoryRows;
 pub(crate) use pickers::{approval_level_label, input_mode_label, tui_mode_label};
+pub(crate) use theme::apply_no_color_if_enabled;
 
 use conversation::*;
 use forms::*;
@@ -354,6 +355,7 @@ pub fn draw_ui(
     }
 
     clear_active_cli_ui_hooks();
+    apply_no_color_if_enabled(frame.buffer_mut());
     feedback
 }
 
@@ -737,6 +739,7 @@ fn draw_inline_ui(
     }
 
     clear_active_cli_ui_hooks();
+    apply_no_color_if_enabled(frame.buffer_mut());
     feedback
 }
 
