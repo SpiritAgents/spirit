@@ -37,6 +37,8 @@ const SHELL_TOOL_XTERM_SCROLLBACK = 5_000;
  * incrementally while xterm's scrollback cap bounds memory naturally.
  */
 const SHELL_TOOL_XTERM_DISPLAY_MAX_CHARS = 512 * 1024;
+const KEYBOARD_SCROLL_UP_KEYS = new Set(["ArrowUp", "PageUp", "Home"]);
+const USER_SCROLL_UP_WINDOW_MS = 250;
 
 export type ShellToolXtermOutputProps = {
   text: string;
@@ -88,9 +90,17 @@ function measureContentHeightPx(term: Terminal): number {
   return clampHeightPx(rows * rowHeightPx(term));
 }
 
-function isXtermViewportAtBottom(term: Terminal): boolean {
-  const { viewportY, baseY } = term.buffer.active;
-  return viewportY >= baseY;
+function quotedMessageIdFromElement(element: HTMLElement | null): number | undefined {
+  const row = element?.closest("[data-conversation-message-id]");
+  if (!(row instanceof HTMLElement)) {
+    return undefined;
+  }
+  const raw = row.dataset.conversationMessageId;
+  if (!raw?.trim()) {
+    return undefined;
+  }
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) ? parsed : undefined;
 }
 
 /**
@@ -208,18 +218,91 @@ export function ShellToolXtermOutput({
 
     // Releasing stick only counts user input (same approach as the conversation streaming bottom
     // anchor): scrolls triggered by content growth do not release it.
+    let pointerHeld = false;
+    let touchActive = false;
+    let lastUserScrollUpAt = -Infinity;
+    let lastViewportY = term.buffer.active.viewportY;
+
+    const recordUserScrollStart = (): void => {
+      lastViewportY = term.buffer.active.viewportY;
+    };
+
     const onWheel = (event: WheelEvent): void => {
-      if (event.deltaY < 0) {
+      if (event.deltaY < 0 && term.buffer.active.baseY > 0) {
         stickToBottomRef.current = false;
       }
     };
+    const onPointerDown = (event: PointerEvent): void => {
+      if (!pointerHeld) {
+        recordUserScrollStart();
+      }
+      if (event.button === 1 && term.buffer.active.baseY > 0) {
+        stickToBottomRef.current = false;
+        return;
+      }
+      if (event.pointerType !== "touch") {
+        pointerHeld = true;
+      }
+    };
+    const onMouseDown = (event: MouseEvent): void => {
+      if (!pointerHeld) {
+        recordUserScrollStart();
+      }
+      if (event.button === 1 && term.buffer.active.baseY > 0) {
+        stickToBottomRef.current = false;
+        return;
+      }
+      pointerHeld = true;
+    };
+    const onPointerEnd = (): void => {
+      if (pointerHeld) {
+        pointerHeld = false;
+        lastUserScrollUpAt = performance.now();
+      }
+    };
+    const onTouchStart = (): void => {
+      recordUserScrollStart();
+      touchActive = true;
+    };
+    const onTouchEnd = (): void => {
+      if (touchActive) {
+        touchActive = false;
+        lastUserScrollUpAt = performance.now();
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent): void => {
+      const isScrollUpKey =
+        KEYBOARD_SCROLL_UP_KEYS.has(event.key) || (event.key === " " && event.shiftKey);
+      if (!isScrollUpKey) {
+        return;
+      }
+      recordUserScrollStart();
+      lastUserScrollUpAt = performance.now();
+    };
     const scrollDisposable = term.onScroll(() => {
-      // Restore only, never release: keep following the tail after returning to the bottom
-      if (isXtermViewportAtBottom(term)) {
+      const { viewportY, baseY } = term.buffer.active;
+      const movedTowardTop = viewportY < lastViewportY;
+      const recentUserScroll = performance.now() - lastUserScrollUpAt <= USER_SCROLL_UP_WINDOW_MS;
+      lastViewportY = viewportY;
+      if (viewportY >= baseY) {
         stickToBottomRef.current = true;
+        return;
+      }
+      if (movedTowardTop && (pointerHeld || touchActive || recentUserScroll)) {
+        stickToBottomRef.current = false;
       }
     });
     host.addEventListener("wheel", onWheel, { passive: true });
+    host.addEventListener("pointerdown", onPointerDown, { passive: true });
+    host.addEventListener("mousedown", onMouseDown, { passive: true });
+    host.addEventListener("touchstart", onTouchStart, { passive: true });
+    host.addEventListener("keydown", onKeyDown, { capture: true, passive: true });
+    window.addEventListener("pointerup", onPointerEnd, { passive: true });
+    window.addEventListener("pointercancel", onPointerEnd, { passive: true });
+    window.addEventListener("mouseup", onPointerEnd, { passive: true });
+    window.addEventListener("blur", onPointerEnd, { passive: true });
+    window.addEventListener("touchend", onTouchEnd, { passive: true });
+    window.addEventListener("touchcancel", onTouchEnd, { passive: true });
 
     const selectionDisposable = term.onSelectionChange(() => {
       notifyEditCommandTargetsChanged();
@@ -255,6 +338,16 @@ export function ShellToolXtermOutput({
       }
       pendingScrollAfterFitRef.current = false;
       host.removeEventListener("wheel", onWheel);
+      host.removeEventListener("pointerdown", onPointerDown);
+      host.removeEventListener("mousedown", onMouseDown);
+      host.removeEventListener("touchstart", onTouchStart);
+      host.removeEventListener("keydown", onKeyDown, true);
+      window.removeEventListener("pointerup", onPointerEnd);
+      window.removeEventListener("pointercancel", onPointerEnd);
+      window.removeEventListener("mouseup", onPointerEnd);
+      window.removeEventListener("blur", onPointerEnd);
+      window.removeEventListener("touchend", onTouchEnd);
+      window.removeEventListener("touchcancel", onTouchEnd);
       unregisterEditCommand();
       selectionDisposable.dispose();
       scrollDisposable.dispose();
@@ -364,10 +457,12 @@ export function ShellToolXtermOutput({
         dismissQuoteMenu();
         return;
       }
+      const messageId = quotedMessageIdFromElement(hostRef.current);
       onAdd({
         id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
         selectedText,
         ...(quoteActions?.quoteSessionId ? { sessionId: quoteActions.quoteSessionId } : {}),
+        ...(messageId !== undefined ? { messageId } : {}),
         ...(quoteActions?.quoteOrigin ? { origin: quoteActions.quoteOrigin } : {}),
       });
       dismissQuoteMenu();
