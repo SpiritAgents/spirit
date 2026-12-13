@@ -83,8 +83,8 @@ test("the three reply buttons emit their decisions", () => {
   const onReply = vi.fn();
   renderDialog(hooksRequest(), onReply);
   fireEvent.click(screen.getByRole("button", { name: /Deny/ }));
-  fireEvent.click(screen.getByRole("button", { name: /Always trust/ }));
-  fireEvent.click(screen.getByRole("button", { name: /Allow once/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Always Trust/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Allow Once/ }));
   expect(onReply.mock.calls.map((call) => call[0])).toEqual(["deny", "alwaysTrust", "allowOnce"]);
 });
 

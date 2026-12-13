@@ -1533,7 +1533,7 @@ mod tests {
             r#"{"terminal":"zsh","workspace":"/repo","command":"ls","exitCode":9223372036854775808,"output":""}"#,
             r#"{"terminal":"zsh","workspace":"/repo","command":"ls","exitCode":0,"output":"","truncated":"yes"}"#,
             r#"{"terminal":"zsh","workspace":"/repo","command":"ls","exitCode":0,"output":"","outputPath":123}"#,
-            r#"{"terminal":"zsh","workspace":"/repo","command":"ls","exitCode":0,"output":"cut...<preview truncated>"#,
+            r#"{"terminal":"zsh","workspace":"/repo","command":"ls","exitCode":0,"output":"cut…<preview truncated>"#,
         ] {
             assert!(
                 super::parse_shell_tool_result(invalid).is_none(),
@@ -1586,7 +1586,7 @@ mod tests {
             super::build_tool_result_block(&request, "shell", Some("call-2"), &huge_json);
         let excerpt = huge_block.output_excerpt.expect("truncated excerpt");
         assert!(excerpt.starts_with(&"x".repeat(32)));
-        assert!(excerpt.ends_with("...<preview truncated>"));
+        assert!(excerpt.ends_with("…<preview truncated>"));
         assert!(!excerpt.contains("\"terminal\""));
     }
 

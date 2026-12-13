@@ -43,7 +43,7 @@
   "ui.tool.args_json": "Arguments JSON",
   "ui.tool.output": "Sortie",
   "ui.tool.more_lines_hidden": "… %{count} lignes supplémentaires masquées",
-  "tui.tool.preview_truncated": "...<aperçu tronqué>",
+  "tui.tool.preview_truncated": "…<aperçu tronqué>",
   "tui.tool.fallback_file": "fichier",
   "tui.tool.preview.read": "Lecture",
   "tui.tool.preview.ls": "Lister le dossier",

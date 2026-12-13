@@ -43,7 +43,7 @@
   "ui.tool.args_json": "Arguments JSON",
   "ui.tool.output": "Output",
   "ui.tool.more_lines_hidden": "… %{count} more lines hidden",
-  "tui.tool.preview_truncated": "...<preview truncated>",
+  "tui.tool.preview_truncated": "…<preview truncated>",
   "tui.tool.fallback_file": "file",
   "tui.tool.preview.read": "Read",
   "tui.tool.preview.ls": "List directory",

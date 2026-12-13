@@ -43,7 +43,7 @@
   "ui.tool.args_json": "Argumente JSON",
   "ui.tool.output": "Ausgabe",
   "ui.tool.more_lines_hidden": "… %{count} weitere Zeilen ausgeblendet",
-  "tui.tool.preview_truncated": "...<Vorschau gekürzt>",
+  "tui.tool.preview_truncated": "…<Vorschau gekürzt>",
   "tui.tool.fallback_file": "Datei",
   "tui.tool.preview.read": "Lesen",
   "tui.tool.preview.ls": "Verzeichnis auflisten",

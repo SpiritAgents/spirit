@@ -48,7 +48,11 @@ function sessionTitleButtonClass(interactive: boolean): string {
     "electron-no-drag min-w-0 w-full truncate rounded-sm p-0 text-left",
     DESKTOP_SIDEBAR_TEXT_CLASS,
     DESKTOP_CHROME_MUTED_TEXT,
-    interactive && cn(DESKTOP_SESSION_TITLE_HOVER_CLASS, "cursor-pointer"),
+    interactive &&
+      cn(
+        DESKTOP_SESSION_TITLE_HOVER_CLASS,
+        "cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+      ),
   );
 }
 
@@ -115,6 +119,15 @@ export function SessionChromeBreadcrumb({
   const wrap = (node: ReactNode) => (wrapSessionTitle ? wrapSessionTitle(node) : node);
   const nativeTitle = showNativeTitle && !wrapSessionTitle ? trimmedSessionTitle : undefined;
 
+  const sessionTitleContent = trimmedSessionTitleSuffix ? (
+    <span className="inline-flex min-w-0 max-w-full items-baseline gap-1.5">
+      <span className="min-w-0 truncate">{trimmedSessionTitle}</span>
+      <span className="shrink-0 text-foreground-subtle">{trimmedSessionTitleSuffix}</span>
+    </span>
+  ) : (
+    trimmedSessionTitle
+  );
+
   const sessionTitleNode = renaming ? (
     <input
       ref={renameInputRef}
@@ -141,30 +154,32 @@ export function SessionChromeBreadcrumb({
         {trimmedSessionTitle}
       </button>,
     )
-  ) : (
+  ) : titleInteractive ? (
     wrap(
       <button
         type="button"
-        className={sessionTitleButtonClass(titleInteractive)}
+        className={sessionTitleButtonClass(true)}
         title={nativeTitle}
-        onDoubleClick={(event: MouseEvent<HTMLButtonElement>) => {
-          if (!onRenameStart) {
-            return;
+        onKeyDown={(event: KeyboardEvent<HTMLButtonElement>) => {
+          if ((event.key === "Enter" || event.key === "F2") && !event.repeat) {
+            event.preventDefault();
+            onRenameStart?.();
           }
+        }}
+        onDoubleClick={(event: MouseEvent<HTMLButtonElement>) => {
           event.preventDefault();
           event.stopPropagation();
-          onRenameStart();
+          onRenameStart?.();
         }}
       >
-        {trimmedSessionTitleSuffix ? (
-          <span className="inline-flex min-w-0 max-w-full items-baseline gap-1.5">
-            <span className="min-w-0 truncate">{trimmedSessionTitle}</span>
-            <span className="shrink-0 text-foreground-subtle">{trimmedSessionTitleSuffix}</span>
-          </span>
-        ) : (
-          trimmedSessionTitle
-        )}
+        {sessionTitleContent}
       </button>,
+    )
+  ) : (
+    wrap(
+      <span className={cn("block", sessionTitleButtonClass(false))} title={nativeTitle}>
+        {sessionTitleContent}
+      </span>,
     )
   );
 
