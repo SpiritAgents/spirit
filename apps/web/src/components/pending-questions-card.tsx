@@ -173,9 +173,12 @@ export function PendingQuestionsCard({
           : desktopComposerSurfaceBackdropClass(useTranslucency),
       )}
     >
-      <CardHeader className="px-3 pb-[4.75px] pt-2.5">
-        <div className="flex items-center gap-2">
-          <CardTitle className="min-w-0 flex-1 truncate text-sm leading-tight">
+      <CardHeader className="grid-cols-[minmax(0,1fr)] px-3 pb-[4.75px] pt-2.5">
+        <div className="flex min-w-0 items-center gap-2">
+          <CardTitle
+            className="min-w-0 flex-1 line-clamp-2 break-words text-sm leading-tight"
+            title={question.title}
+          >
             {question.title}
           </CardTitle>
           <div className="flex shrink-0 items-center gap-0.5">
