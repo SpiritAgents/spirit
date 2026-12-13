@@ -103,7 +103,7 @@ type MarketplaceViewProps = {
   onUpdateExtension: (request: UpdateExtensionRequest) => Promise<DesktopMarketplaceUpdateResult>;
   onAddMarketplaceSource: (request: AddMarketplaceSourceRequest) => Promise<{ sourceId: string }>;
   onRemoveMarketplaceSource: (request: RemoveMarketplaceSourceRequest) => Promise<void>;
-  onPickMarketplaceDirectory: () => Promise<string | null>;
+  onPickMarketplaceDirectory?: () => Promise<string | null>;
   onDeleteExtension: (request: DeleteExtensionRequest) => Promise<void>;
   onSetExtensionEnabled: (request: SetExtensionEnabledRequest) => Promise<void>;
   onInvokeExtensionAction?: (request: InvokeExtensionActionRequest) => Promise<unknown>;
@@ -410,6 +410,9 @@ export function MarketplaceView({
   };
 
   const handleAddFromDisk = () => {
+    if (!onPickMarketplaceDirectory) {
+      return;
+    }
     void (async () => {
       const directory = await onPickMarketplaceDirectory();
       if (!directory) {
@@ -904,29 +907,43 @@ export function MarketplaceView({
                           <Blocks className="size-3.5 shrink-0" aria-hidden strokeWidth={1.75} />
                           {t("marketplace.importExtension")}
                         </DropdownMenuItem>
-                        <DropdownMenuSub>
-                          <DropdownMenuSubTrigger className="gap-2">
+                        {onPickMarketplaceDirectory ? (
+                          <DropdownMenuSub>
+                            <DropdownMenuSubTrigger className="gap-2">
+                              <Store className="size-3.5 shrink-0" aria-hidden strokeWidth={1.75} />
+                              {t("marketplace.addMarketplace")}
+                            </DropdownMenuSubTrigger>
+                            <DropdownMenuSubContent className="min-w-44 p-1">
+                              <DropdownMenuItem className="gap-2" onSelect={handleAddFromDisk}>
+                                <Folder
+                                  className="size-3.5 shrink-0"
+                                  aria-hidden
+                                  strokeWidth={1.75}
+                                />
+                                {t("marketplace.addFromDisk")}
+                              </DropdownMenuItem>
+                              <DropdownMenuItem
+                                className="gap-2"
+                                onSelect={() => setAddSourceOpen(true)}
+                              >
+                                <Globe
+                                  className="size-3.5 shrink-0"
+                                  aria-hidden
+                                  strokeWidth={1.75}
+                                />
+                                {t("marketplace.addFromUrl")}
+                              </DropdownMenuItem>
+                            </DropdownMenuSubContent>
+                          </DropdownMenuSub>
+                        ) : (
+                          <DropdownMenuItem
+                            className="gap-2"
+                            onSelect={() => setAddSourceOpen(true)}
+                          >
                             <Store className="size-3.5 shrink-0" aria-hidden strokeWidth={1.75} />
                             {t("marketplace.addMarketplace")}
-                          </DropdownMenuSubTrigger>
-                          <DropdownMenuSubContent className="min-w-44 p-1">
-                            <DropdownMenuItem className="gap-2" onSelect={handleAddFromDisk}>
-                              <Folder
-                                className="size-3.5 shrink-0"
-                                aria-hidden
-                                strokeWidth={1.75}
-                              />
-                              {t("marketplace.addFromDisk")}
-                            </DropdownMenuItem>
-                            <DropdownMenuItem
-                              className="gap-2"
-                              onSelect={() => setAddSourceOpen(true)}
-                            >
-                              <Globe className="size-3.5 shrink-0" aria-hidden strokeWidth={1.75} />
-                              {t("marketplace.addFromUrl")}
-                            </DropdownMenuItem>
-                          </DropdownMenuSubContent>
-                        </DropdownMenuSub>
+                          </DropdownMenuItem>
+                        )}
                       </DropdownMenuContent>
                     </DropdownMenu>
                   </div>

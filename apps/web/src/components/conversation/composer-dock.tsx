@@ -463,19 +463,23 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
                   }
                   void runtime.switchToNoWorkspaceBinding();
                 }}
-                onAddWorkspace={() => {
-                  void (async () => {
-                    const workspaceRoot = await runtime.pickWorkspaceDirectory();
-                    if (!workspaceRoot) {
-                      return;
-                    }
-                    if (useIsolatedPaneWorkspace && paneSessionId) {
-                      await runtime.switchPaneWorkspace(paneSessionId, workspaceRoot);
-                      return;
-                    }
-                    await runtime.switchWorkspaceRoot(workspaceRoot);
-                  })();
-                }}
+                onAddWorkspace={
+                  runtime.hostKind === "electron"
+                    ? () => {
+                        void (async () => {
+                          const workspaceRoot = await runtime.pickWorkspaceDirectory();
+                          if (!workspaceRoot) {
+                            return;
+                          }
+                          if (useIsolatedPaneWorkspace && paneSessionId) {
+                            await runtime.switchPaneWorkspace(paneSessionId, workspaceRoot);
+                            return;
+                          }
+                          await runtime.switchWorkspaceRoot(workspaceRoot);
+                        })();
+                      }
+                    : undefined
+                }
               />
               {isEmptySession ? (
                 <>

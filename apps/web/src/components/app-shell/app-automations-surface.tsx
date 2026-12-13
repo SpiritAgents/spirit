@@ -54,13 +54,16 @@ export function AppAutomationsSurface({
     invokeExtensionAction: runtime.invokeExtensionAction,
   };
 
-  const handleAddWorkspace = () => {
-    void runtime.pickWorkspaceDirectory?.().then((path) => {
-      if (path) {
-        void runtime.rememberWorkspaceRoot(path);
-      }
-    });
-  };
+  const handleAddWorkspace =
+    runtime.hostKind === "electron"
+      ? () => {
+          void runtime.pickWorkspaceDirectory?.().then((path) => {
+            if (path) {
+              void runtime.rememberWorkspaceRoot(path);
+            }
+          });
+        }
+      : undefined;
 
   return (
     <div
