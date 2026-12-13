@@ -26,7 +26,7 @@ export function ComposerChangesCard({
       type="button"
       data-spirit-surface="composer-changes-card"
       className={cn(
-        "inline-flex h-7 min-h-7 cursor-pointer items-center gap-1 rounded-full px-2.5 leading-none",
+        "inline-flex h-7 min-h-7 cursor-pointer items-center gap-1 rounded-full px-2.5 leading-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
         surfaceAppearance === "floating-frosted"
           ? desktopFloatingComposerChipSurfaceClass(useTranslucency)
           : desktopComposerChipSurfaceClass(useTranslucency),
