@@ -8,6 +8,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { useTranslation } from "react-i18next";
 import { registerLocaleFrameSync } from "@/lib/i18n";
 
+import { LoaderCircle } from "@spiritagent/icons/loader-circle";
 import { Button } from "@spiritagent/ui/button";
 import {
   useExtensionUiGrant,
@@ -413,8 +414,25 @@ export function ExtensionTabHost({
       data-extension-tab-instance={tab.instanceId}
       data-extension-tab-state={status}
     >
+      {status === "loading" ? (
+        <div
+          role="status"
+          aria-live="polite"
+          className="absolute inset-0 z-10 flex items-center justify-center gap-2 bg-background p-6 text-sm text-muted-foreground"
+        >
+          <LoaderCircle
+            className="size-4 animate-spin motion-reduce:animate-none"
+            strokeWidth={1.75}
+            aria-hidden
+          />
+          <span>{t("common.loading")}</span>
+        </div>
+      ) : null}
       {status === "error" ? (
-        <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-background p-6 text-center text-sm">
+        <div
+          role="alert"
+          className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-background p-6 text-center text-sm"
+        >
           <p className="text-muted-foreground">
             {t("workspace.extensionTabLoadError", {
               name: extensionTabDisplayName(contribution),

@@ -49,15 +49,19 @@ test("load failure exposes an explicit retryable error", () => {
     const { container } = render(
       <ExtensionTabHost tab={tab} contribution={contribution} active={false} />,
     );
+    expect(screen.getByRole("status").textContent).toContain("Loading");
     act(() => {
       vi.advanceTimersByTime(10_000);
     });
-    expect(
-      screen.getByText("Could not load Notes. Check the extension package and try again."),
-    ).toBeTruthy();
+    expect(screen.queryByRole("status")).toBeNull();
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toContain(
+      "Could not load Notes. Check the extension package and try again.",
+    );
     act(() => {
       fireEvent.click(screen.getByText("Retry"));
     });
+    expect(screen.getByRole("status")).toBeTruthy();
     expect(
       container
         .querySelector("[data-extension-tab-state]")

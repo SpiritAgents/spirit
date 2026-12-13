@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 import "./setup";
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { ExtensionViewHost } from "@/components/extension-view-host";
 import {
@@ -137,4 +137,24 @@ test("Web Host async UI grant posts EXTENSION_PAGE_CLOSED when closed after fram
     ),
   );
   postMessage.mockRestore();
+});
+test("shows loading status while pending and lets users retry after an error", () => {
+  const { frame } = open();
+  expect(screen.getByRole("status").textContent).toContain("Loading");
+
+  message(frame, EXTENSION_PAGE_ERROR);
+  expect(screen.queryByRole("status")).toBeNull();
+  expect(screen.getByRole("alert")).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getByRole("status")).toBeTruthy();
+
+  const retriedFrame = document.querySelector("iframe")!;
+  expect(retriedFrame).not.toBe(frame);
+  expect(retriedFrame.dataset.extensionPageState).toBe("loading");
+
+  message(retriedFrame, EXTENSION_PAGE_READY);
+  expect(screen.queryByRole("status")).toBeNull();
+  expect(retriedFrame.dataset.extensionPageState).toBe("ready");
 });

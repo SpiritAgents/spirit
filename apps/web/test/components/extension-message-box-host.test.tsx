@@ -84,3 +84,40 @@ test("executes reverse-RPC openExternal via window.open and replies once", () =>
   );
   expect(openSpy).toHaveBeenCalledTimes(1);
 });
+
+test("links dialog aria-describedby to DialogDescription and guards dismissal while submitting", () => {
+  const onReply = vi.fn(() => new Promise<void>(() => {}));
+  render(
+    <ExtensionMessageBoxHost
+      pendingRequests={[
+        {
+          requestId: "mb-2",
+          kind: "showMessageBox",
+          extensionId: "personal/demo",
+          messageBox: {
+            title: "Delete Resource",
+            message: "This action cannot be undone.",
+            buttons: ["Delete", "Cancel"],
+            defaultId: 0,
+            cancelId: 1,
+          },
+        },
+      ]}
+      onReply={onReply}
+    />,
+  );
+
+  const dialog = screen.getByRole("dialog");
+  const describedBy = dialog.getAttribute("aria-describedby");
+  expect(describedBy).toBeTruthy();
+  expect(document.getElementById(describedBy!)?.textContent).toBe("This action cannot be undone.");
+  expect(document.querySelector("[data-slot='dialog-close']")).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+  expect(onReply).toHaveBeenCalledTimes(1);
+  expect(document.querySelector("[data-slot='dialog-close']")).toBeNull();
+
+  // Escape must not trigger a cancel reply while a submission is in flight
+  fireEvent.keyDown(dialog, { key: "Escape" });
+  expect(onReply).toHaveBeenCalledTimes(1);
+});
