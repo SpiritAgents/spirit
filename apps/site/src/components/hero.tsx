@@ -1,10 +1,17 @@
-import { Fragment } from "react";
+"use client";
+
+import { Fragment, useState } from "react";
 
 import { LandingVisibleDesktopWindow } from "@/components/landing-visible-desktop-window";
 import { SiteGradientBackground } from "@/components/site-gradient-background";
 import { SpiritDownloadButton } from "@/components/spirit-download-button";
 import { useI18n } from "@/i18n/provider";
-import { useHeroShowsDesignModeWindow } from "@/lib/hero-desktop-variant";
+import {
+  DEFAULT_HERO_DESKTOP_VARIANT,
+  HERO_DESKTOP_VARIANTS,
+  isHeroDesignModeVariant,
+  type HeroDesktopVariant,
+} from "@/lib/hero-desktop-variant";
 import {
   HERO_DESKTOP_WINDOW_FRAME_CLASS,
   LANDING_DESKTOP_WINDOW_VIEWPORT_CLASS,
@@ -12,10 +19,12 @@ import {
 } from "@/lib/site-layout";
 import { SpiritDesktopWindow } from "./spirit-desktop-window";
 import { FONT_WEIGHT_MEDIUM } from "@/lib/typography";
+import { cn } from "@spiritagent/ui/cn";
 
 export function Hero() {
   const { messages } = useI18n();
-  const heroShowsDesignModeWindow = useHeroShowsDesignModeWindow();
+  const [heroVariant, setHeroVariant] = useState<HeroDesktopVariant>(DEFAULT_HERO_DESKTOP_VARIANT);
+  const heroShowsDesignModeWindow = isHeroDesignModeVariant(heroVariant);
 
   return (
     <section
@@ -45,12 +54,42 @@ export function Hero() {
             <p className="text-pretty text-[1.05rem] leading-snug text-foreground/74 sm:max-w-[50%] sm:text-[1.2rem]">
               {messages.hero.tagline}
             </p>
-            <div>
+            <div className="flex flex-wrap items-center justify-between gap-4">
               <SpiritDownloadButton
                 downloadVariant="platform"
                 className="h-10 gap-1.5 px-5 text-[15px]"
                 iconClassName="size-3.5"
               />
+              <div
+                role="group"
+                aria-label={messages.hero.previewModeAria}
+                className="inline-flex h-10 items-center rounded-full border border-foreground/10 bg-foreground/[0.03] p-1 dark:border-white/12 dark:bg-white/[0.04]"
+              >
+                {HERO_DESKTOP_VARIANTS.map((variant) => {
+                  const active = heroVariant === variant;
+                  const label =
+                    variant === "designMode"
+                      ? messages.hero.previewModeDesign
+                      : messages.hero.previewModeAgent;
+                  return (
+                    <button
+                      key={variant}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setHeroVariant(variant)}
+                      className={cn(
+                        "h-8 cursor-pointer rounded-full px-3.5 text-[13px] transition-colors",
+                        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+                        active
+                          ? "bg-background font-medium text-foreground shadow-xs dark:bg-foreground/14"
+                          : "text-foreground/65 hover:text-foreground",
+                      )}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
           <div

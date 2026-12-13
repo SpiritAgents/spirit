@@ -238,6 +238,9 @@ export type Messages = {
     };
     tagline: string;
     headline: string;
+    previewModeAria: string;
+    previewModeAgent: string;
+    previewModeDesign: string;
   };
   landing: {
     sectionAria: string;

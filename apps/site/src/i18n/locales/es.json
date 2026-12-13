@@ -215,7 +215,10 @@
       "closeMenu": "Cerrar menú"
     },
     "tagline": "Enraizado en tu espacio de trabajo, equipado con herramientas reales y listo para planificar, ejecutar y entregar contigo.",
-    "headline": "Un agente de IA de código abierto\ncreado para multiplicar tu productividad."
+    "headline": "Un agente de IA de código abierto\ncreado para multiplicar tu productividad.",
+    "previewModeAria": "Modo de vista previa principal",
+    "previewModeAgent": "Agente",
+    "previewModeDesign": "Modo Diseño"
   },
   "download": {
     "metaTitle": "Descargar {{product.name}}",

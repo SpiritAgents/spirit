@@ -215,7 +215,10 @@
       "closeMenu": "Fechar menu"
     },
     "tagline": "Enraizado no seu espaço de trabalho, equipado com ferramentas reais e pronto para planejar, executar e entregar junto com você.",
-    "headline": "Um agente de IA open source\nfeito para multiplicar sua produtividade."
+    "headline": "Um agente de IA open source\nfeito para multiplicar sua produtividade.",
+    "previewModeAria": "Modo de pré-visualização principal",
+    "previewModeAgent": "Agente",
+    "previewModeDesign": "Modo Design"
   },
   "download": {
     "metaTitle": "Baixar {{product.name}}",

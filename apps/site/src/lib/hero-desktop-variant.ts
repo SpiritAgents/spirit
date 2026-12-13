@@ -1,24 +1,9 @@
-"use client";
+export type HeroDesktopVariant = "agent" | "designMode";
 
-import { useSyncExternalStore } from "react";
+export const DEFAULT_HERO_DESKTOP_VARIANT: HeroDesktopVariant = "agent";
 
-export const HERO_DESIGN_MODE_PROBABILITY = 0.65;
+export const HERO_DESKTOP_VARIANTS: readonly HeroDesktopVariant[] = ["agent", "designMode"];
 
-let heroShowsDesignModeWindow: boolean | undefined;
-
-function getSnapshot() {
-  heroShowsDesignModeWindow ??= Math.random() < HERO_DESIGN_MODE_PROBABILITY;
-  return heroShowsDesignModeWindow;
-}
-
-function getServerSnapshot() {
-  return false;
-}
-
-function subscribe() {
-  return () => {};
-}
-
-export function useHeroShowsDesignModeWindow() {
-  return useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+export function isHeroDesignModeVariant(variant: HeroDesktopVariant): boolean {
+  return variant === "designMode";
 }

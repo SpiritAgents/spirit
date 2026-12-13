@@ -24,7 +24,7 @@ export function BrowserHeroPagePreview({
 }: BrowserHeroPagePreviewProps) {
   const { messages } = useI18n();
   const rootRef = useRef<HTMLDivElement>(null);
-  const headlineRef = useRef<HTMLDivElement>(null);
+  const headlineRef = useRef<HTMLParagraphElement>(null);
   const taglineRef = useRef<HTMLParagraphElement>(null);
   const ctaRef = useRef<HTMLDivElement>(null);
 
@@ -111,7 +111,7 @@ export function BrowserHeroPagePreview({
 
       <div className="shrink-0 px-4 py-6 sm:px-5 sm:py-8">
         <div className="relative">
-          <div
+          <p
             ref={headlineRef}
             data-design-target="headline"
             className={`relative text-[1.35rem] leading-[1.04] ${FONT_WEIGHT_MEDIUM} tracking-[-0.04em] sm:text-[1.65rem]`}
@@ -144,7 +144,7 @@ export function BrowserHeroPagePreview({
                 </span>
               ))}
             </span>
-          </div>
+          </p>
         </div>
 
         <p

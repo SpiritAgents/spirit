@@ -215,7 +215,10 @@
       "closeMenu": "メニューを閉じる"
     },
     "tagline": "ワークスペースに基づき、実際のツールを備え、あなたと一緒に計画、実行、出荷する準備ができています。",
-    "headline": "生産性を何倍にも高める\nオープンソースの AI エージェント。"
+    "headline": "生産性を何倍にも高める\nオープンソースの AI エージェント。",
+    "previewModeAria": "ヒーロープレビューモード",
+    "previewModeAgent": "エージェント",
+    "previewModeDesign": "デザインモード"
   },
   "download": {
     "metaTitle": "{{product.name}}のダウンロード",
