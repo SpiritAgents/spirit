@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { BrowserWindow, app, nativeTheme, shell } from "electron";
+import { BrowserWindow, app, nativeTheme, screen, shell } from "electron";
 
 import type { TranslucencyPreference } from "@spiritagent/api/lib/translucency";
 import { shouldBlockExtensionTabNavigation } from "@spiritagent/extensions/ui-protocol";
@@ -29,6 +29,15 @@ import { applyWebviewAttachPolicy } from "./webview-attach-policy.js";
 import { syncWindowsImmersiveDarkMode } from "./win-dwm.js";
 import { toggleBrowserWindowFullScreen } from "./window-fullscreen.js";
 import { registerWindowPresence } from "./window-presence.js";
+import {
+  MIN_WINDOW_HEIGHT,
+  MIN_WINDOW_WIDTH,
+  WINDOW_STATE_FILENAME,
+  readWindowStateFromFile,
+  registerWindowStatePersistence,
+  resolveInitialWindowBounds,
+  type DisplayWorkArea,
+} from "./window-state.js";
 import type { WorkspacePtyManager } from "./workspace-pty.js";
 
 /** Must match `titleBarOverlay.height` and the custom title bar CSS height (px). */
@@ -77,6 +86,32 @@ export function trafficLightPositionCachePath(): string {
 
 export function uiLayoutScaleCachePath(): string {
   return path.join(app.getPath("userData"), "ui-layout-scale.json");
+}
+
+export function windowStateCachePath(): string {
+  return path.join(app.getPath("userData"), WINDOW_STATE_FILENAME);
+}
+
+function readDisplayWorkAreas(): {
+  displays: DisplayWorkArea[];
+  primaryWorkArea?: DisplayWorkArea;
+} {
+  try {
+    const displays =
+      typeof screen.getAllDisplays === "function"
+        ? screen.getAllDisplays().map((display) => display.workArea)
+        : [];
+    const primary =
+      typeof screen.getPrimaryDisplay === "function" ? screen.getPrimaryDisplay() : undefined;
+    const primaryWorkArea =
+      primary?.workArea ??
+      (primary?.workAreaSize
+        ? { x: 0, y: 0, width: primary.workAreaSize.width, height: primary.workAreaSize.height }
+        : undefined);
+    return { displays, primaryWorkArea };
+  } catch {
+    return { displays: [] };
+  }
 }
 
 /** Windows taskbar / window icon: `build/icon.png` (generated from the brand SVG at build time). */
@@ -378,13 +413,24 @@ export async function createMainWindow(deps: MainWindowDeps): Promise<BrowserWin
       ? readTrafficLightPositionFromFile(trafficLightPositionCachePath())
       : undefined;
 
+  const windowStatePath = windowStateCachePath();
+  const { displays, primaryWorkArea } = readDisplayWorkAreas();
+  const initialBounds = resolveInitialWindowBounds(
+    readWindowStateFromFile(windowStatePath),
+    displays,
+    primaryWorkArea,
+  );
+
   const window = new BrowserWindow({
-    width: 1440,
-    height: 920,
+    ...(initialBounds.x !== undefined && initialBounds.y !== undefined
+      ? { x: initialBounds.x, y: initialBounds.y }
+      : {}),
+    width: initialBounds.width,
+    height: initialBounds.height,
     // Phone-class minimum (the standard 360x640 handset viewport), so
     // small-screen and phone-like layouts stay testable by resizing.
-    minWidth: 360,
-    minHeight: 640,
+    minWidth: MIN_WINDOW_WIDTH,
+    minHeight: MIN_WINDOW_HEIGHT,
     show: false,
     ...(windowIcon ? { icon: windowIcon } : {}),
     backgroundColor: initialBg,
@@ -421,6 +467,11 @@ export async function createMainWindow(deps: MainWindowDeps): Promise<BrowserWin
       spellcheck: false,
       webviewTag: true,
     },
+  });
+
+  registerWindowStatePersistence(window, {
+    filePath: windowStatePath,
+    initialBounds,
   });
 
   if (process.platform === "darwin" && !translucencyOnDisk) {
