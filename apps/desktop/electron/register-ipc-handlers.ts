@@ -32,6 +32,7 @@ import {
   isHttpUrl,
   revealMainWindowWhenLaunchSplashReady,
   showRendererCrashPage,
+  syncWin32TitleBarOverlayScale,
   trafficLightPositionCachePath,
   uiLayoutScaleCachePath,
   workspaceWindowIdForWebContents,
@@ -492,13 +493,17 @@ export function registerDesktopIpcHandlers(deps: DesktopIpcHandlerDeps): void {
     },
   );
 
-  // The renderer applies the zoom synchronously via webFrame; the main process only persists
-  // it so the next launch can set the zoom before the window is revealed.
-  trustedIpc.on("desktop:persist-ui-layout-scale", (_event, scale: unknown) => {
+  // The renderer applies the zoom synchronously via webFrame; the main process syncs the
+  // Win32 native titleBarOverlay height and persists the scale for the next launch.
+  trustedIpc.on("desktop:persist-ui-layout-scale", (event, scale: unknown) => {
     if (typeof scale !== "number" || !Number.isFinite(scale)) {
       return;
     }
     const clamped = clampUiLayoutScaleValue(scale);
+    const window = BrowserWindow.fromWebContents(event.sender);
+    if (window) {
+      syncWin32TitleBarOverlayScale(window, clamped);
+    }
     writeFile(uiLayoutScaleCachePath(), JSON.stringify({ scale: clamped })).catch((err) => {
       console.error("[spirit-desktop] persist ui layout scale failed", err);
     });
