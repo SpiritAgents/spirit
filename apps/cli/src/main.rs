@@ -1,11 +1,11 @@
-use anyhow::Result;
+use anyhow::{Result, anyhow};
 use clap::{ArgAction, CommandFactory, Parser, Subcommand};
 use crossterm::event::{
     self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEventKind,
 };
 use ratatui::Terminal;
 use std::{
-    io,
+    io::{self, IsTerminal, Read},
     time::{Duration, Instant},
 };
 
@@ -63,8 +63,9 @@ struct Cli {
     #[command(subcommand)]
     command: Option<Commands>,
 
-    /// Headless prompt (must be last). Remaining tokens after -p/--prompt are the prompt,
-    /// including values that look like flags (e.g. -a), so put -m/-a/-l before -p.
+    /// Headless prompt (must be last). Pass `-` to read from stdin; piped stdin is appended
+    /// automatically. Remaining tokens after -p/--prompt are the prompt, including values that
+    /// look like flags (e.g. -a), so put -m/-a/-l before -p.
     #[arg(
         short = 'p',
         long,
@@ -155,11 +156,22 @@ fn main() -> Result<()> {
         print!("{}", Cli::command().render_version());
         return Ok(());
     }
-    let prompt = if cli.prompt.is_empty() {
+    let raw_prompt = if cli.prompt.is_empty() {
         None
     } else {
         Some(cli.prompt.join(" "))
     };
+    let prompt = resolve_invocation_prompt(
+        raw_prompt.as_deref(),
+        cli.command.as_ref(),
+        io::stdin().is_terminal(),
+        io::stdout().is_terminal(),
+        || {
+            let mut buf = String::new();
+            io::stdin().read_to_string(&mut buf)?;
+            Ok(buf)
+        },
+    )?;
     let options = GlobalCliOptions {
         model: cli.model.clone(),
         approval: cli.approval,
@@ -209,6 +221,71 @@ fn main() -> Result<()> {
 
 fn should_bypass_daemon_bootstrap(prompt: Option<&str>, command: Option<&Commands>) -> bool {
     prompt.is_none() && matches!(command, Some(Commands::Serve))
+}
+
+const NON_TTY_INTERACTIVE_ERROR: &str = "Interactive mode requires a terminal (TTY). Pass -p/--prompt or pipe a prompt on stdin for non-interactive mode.";
+
+/// Resolves the headless prompt (including piped stdin and `-p -`) and rejects
+/// non-TTY interactive invocations before daemon bootstrap runs.
+fn resolve_invocation_prompt<F>(
+    raw_prompt: Option<&str>,
+    command: Option<&Commands>,
+    stdin_is_tty: bool,
+    stdout_is_tty: bool,
+    read_stdin: F,
+) -> Result<Option<String>>
+where
+    F: FnOnce() -> io::Result<String>,
+{
+    if let Some(prompt) = raw_prompt {
+        let trimmed = prompt.trim();
+        if trimmed == "-" {
+            let piped = read_stdin()?;
+            let body = piped.trim_end_matches(['\r', '\n']);
+            if body.trim().is_empty() {
+                return Err(anyhow!("Prompt cannot be empty"));
+            }
+            return Ok(Some(body.to_string()));
+        }
+        if !stdin_is_tty {
+            let piped = read_stdin()?;
+            let body = piped.trim_end_matches(['\r', '\n']);
+            if !body.trim().is_empty() {
+                if trimmed.is_empty() {
+                    return Ok(Some(body.to_string()));
+                }
+                return Ok(Some(format!("{trimmed}\n\n{body}")));
+            }
+        }
+        if trimmed.is_empty() {
+            return Err(anyhow!("Prompt cannot be empty"));
+        }
+        return Ok(Some(trimmed.to_string()));
+    }
+
+    match command {
+        None => {
+            if !stdin_is_tty {
+                let piped = read_stdin()?;
+                let body = piped.trim_end_matches(['\r', '\n']);
+                if !body.trim().is_empty() {
+                    return Ok(Some(body.to_string()));
+                }
+                return Err(anyhow!("{NON_TTY_INTERACTIVE_ERROR}"));
+            }
+            if !stdout_is_tty {
+                return Err(anyhow!("{NON_TTY_INTERACTIVE_ERROR}"));
+            }
+            Ok(None)
+        }
+        Some(Commands::Interactive { .. }) => {
+            if !stdin_is_tty || !stdout_is_tty {
+                return Err(anyhow!("{NON_TTY_INTERACTIVE_ERROR}"));
+            }
+            Ok(None)
+        }
+        Some(_) => Ok(None),
+    }
 }
 
 struct InlineViewportState {
@@ -1385,5 +1462,105 @@ mod tests {
             batched_text_char(&KeyEvent::new(KeyCode::Char('b'), KeyModifiers::NONE)),
             Some('b')
         );
+    }
+
+    #[test]
+    fn cli_accepts_stdin_dash_for_prompt() {
+        let short = Cli::try_parse_from(["spirit", "-p", "-"]).expect("parse -p -");
+        assert_eq!(short.prompt, vec!["-"]);
+
+        let long = Cli::try_parse_from(["spirit", "--prompt", "-"]).expect("parse --prompt -");
+        assert_eq!(long.prompt, vec!["-"]);
+    }
+
+    #[test]
+    fn resolve_invocation_prompt_handles_piped_stdin_and_non_tty_guards() {
+        // Explicit `-p -` reads prompt from stdin.
+        let dash = resolve_invocation_prompt(Some("-"), None, false, false, || {
+            Ok("  indented line\nsecond line\n".to_string())
+        })
+        .unwrap();
+        assert_eq!(dash.as_deref(), Some("  indented line\nsecond line"));
+
+        // Explicit `-p -` rejects empty stdin.
+        assert!(
+            resolve_invocation_prompt(Some("-"), None, false, false, || Ok("  \n".to_string()))
+                .is_err()
+        );
+
+        // `-p "review"` with piped stdin combines instruction and piped content.
+        let combined = resolve_invocation_prompt(Some("review this"), None, false, false, || {
+            Ok("diff --git a/x b/x\n+hello\n".to_string())
+        })
+        .unwrap();
+        assert_eq!(
+            combined.as_deref(),
+            Some("review this\n\ndiff --git a/x b/x\n+hello")
+        );
+
+        // `-p "hello"` with empty piped stdin (e.g. `< /dev/null`) keeps prompt cleanly.
+        let dev_null =
+            resolve_invocation_prompt(Some("hello"), None, false, false, || Ok(String::new()))
+                .unwrap();
+        assert_eq!(dev_null.as_deref(), Some("hello"));
+
+        // `-p "hello"` on a TTY never reads stdin.
+        let tty_prompt = resolve_invocation_prompt(Some("hello"), None, true, true, || {
+            panic!("must not read stdin when stdin is a TTY")
+        })
+        .unwrap();
+        assert_eq!(tty_prompt.as_deref(), Some("hello"));
+
+        // Piped stdin without subcommand runs headless with piped prompt.
+        let piped_bare = resolve_invocation_prompt(None, None, false, false, || {
+            Ok("summarize this\n".to_string())
+        })
+        .unwrap();
+        assert_eq!(piped_bare.as_deref(), Some("summarize this"));
+
+        // Empty piped stdin (`spirit < /dev/null`) or non-TTY stdout (`spirit > out.txt`) fails cleanly.
+        assert!(
+            resolve_invocation_prompt(None, None, false, true, || Ok(String::new()))
+                .unwrap_err()
+                .to_string()
+                .contains("TTY")
+        );
+        assert!(
+            resolve_invocation_prompt(None, None, true, false, || {
+                panic!("must not read stdin when stdin is a TTY")
+            })
+            .unwrap_err()
+            .to_string()
+            .contains("TTY")
+        );
+
+        // Explicit `spirit interactive` fails without both stdin and stdout TTYs.
+        assert!(
+            resolve_invocation_prompt(
+                None,
+                Some(&Commands::Interactive { tui: None }),
+                false,
+                true,
+                || Ok("ignored".to_string()),
+            )
+            .unwrap_err()
+            .to_string()
+            .contains("TTY")
+        );
+
+        // Non-interactive subcommands work without TTYs and never read stdin.
+        let non_interactive =
+            resolve_invocation_prompt(None, Some(&Commands::Serve), false, false, || {
+                panic!("must not read stdin for subcommands")
+            })
+            .unwrap();
+        assert_eq!(non_interactive, None);
+
+        // Interactive mode on a real TTY succeeds with None prompt.
+        let interactive_tty = resolve_invocation_prompt(None, None, true, true, || {
+            panic!("must not read stdin when launching interactive TTY")
+        })
+        .unwrap();
+        assert_eq!(interactive_tty, None);
     }
 }
