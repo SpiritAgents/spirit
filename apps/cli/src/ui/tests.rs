@@ -1321,3 +1321,168 @@ fn marketplace_catalog_renders_search_cursor_and_red_error_style() {
     }
     assert!(found_red_error, "marketplace error line was not rendered");
 }
+
+#[test]
+fn subagent_viewer_scrolls_approval_editor_clamps_cursor_wraps_footer_and_localizes_status() {
+    use crate::view::{
+        PendingSubagentApprovalView, SubagentApprovalInputView, SubagentSessionDetailView,
+        SubagentSessionSummaryView,
+    };
+    use ratatui::{Terminal, backend::TestBackend};
+
+    let view = SubagentSessionDetailView {
+        summary: SubagentSessionSummaryView {
+            session_id: "sub-1".to_string(),
+            title: "Worker".to_string(),
+            status: SubagentSessionStatus::Blocked,
+            latest_message: Some("Waiting for approval".to_string()),
+        },
+        messages: vec![
+            ThreadMessage::new(MessageRole::Agent, "history-line-1"),
+            ThreadMessage::new(MessageRole::Agent, "history-line-2"),
+            ThreadMessage::new(MessageRole::Agent, "history-line-3"),
+            ThreadMessage::new(MessageRole::Agent, "history-line-4"),
+            ThreadMessage::new(MessageRole::Agent, "history-line-5"),
+            ThreadMessage::new(MessageRole::Agent, "history-line-6"),
+            ThreadMessage::new(MessageRole::Agent, "history-line-7"),
+        ],
+        pending_aux: None,
+        final_output: None,
+        error: None,
+    };
+    let approval = PendingSubagentApprovalView {
+        session_id: "sub-1".to_string(),
+        session_title: "Worker".to_string(),
+        tool_name: "shell".to_string(),
+        prompt: "Run command?".to_string(),
+    };
+    let multiline_feedback = (0..10)
+        .map(|i| format!("fb-{i:02}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let approval_input = SubagentApprovalInputView {
+        cursor: multiline_feedback.chars().count(),
+        value: multiline_feedback,
+    };
+
+    // 1. Multiline approval editor scrolls active cursor line into view and clamps cursor inside editor box.
+    let mut terminal = Terminal::new(TestBackend::new(42, 18)).expect("test terminal");
+    terminal
+        .draw(|frame| {
+            let _ = draw_subagent_viewer(
+                frame,
+                frame.area(),
+                &view,
+                0,
+                false,
+                Some(&approval),
+                Some(&approval_input),
+                0,
+            );
+        })
+        .expect("draw_subagent_viewer succeeds");
+
+    let cursor = terminal
+        .get_cursor_position()
+        .expect("approval editor cursor set");
+    let buf = terminal.backend().buffer();
+    let mut screen = String::new();
+    for y in 0..buf.area.height {
+        for x in 0..buf.area.width {
+            screen.push_str(buf[(x, y)].symbol());
+        }
+        screen.push('\n');
+    }
+    assert!(
+        screen.contains("fb-09"),
+        "active approval feedback line should be scrolled into view:\n{screen}"
+    );
+    // Footer occupies inner bottom 2 rows (y = 15..16) plus outer border (y = 17).
+    // Approval editor border is at y = 14, so cursor.y must be <= 13 (strictly inside editor).
+    assert!(
+        cursor.y <= 13 && cursor.x >= 2 && cursor.x <= 39,
+        "approval cursor overflowed into border/footer: {cursor:?}\n{screen}"
+    );
+    let mut cursor_row = String::new();
+    for x in 0..buf.area.width {
+        cursor_row.push_str(buf[(x, cursor.y)].symbol());
+    }
+    assert!(
+        cursor_row.contains("fb-09"),
+        "cursor row {} should match scrolled line fb-09, got {cursor_row:?}",
+        cursor.y
+    );
+
+    // Footer wraps onto row 2 on narrow terminals so trailing hints remain visible.
+    let footer_row_2: String = (0..buf.area.width).map(|x| buf[(x, 16)].symbol()).collect();
+    assert!(
+        !footer_row_2.trim().is_empty(),
+        "narrow footer should wrap onto second footer row:\n{screen}"
+    );
+
+    // 2. When active approval clears while stale approval_input is passed, no blank approval gap is reserved.
+    let mut no_approval_terminal = Terminal::new(TestBackend::new(42, 14)).expect("test terminal");
+    no_approval_terminal
+        .draw(|frame| {
+            let _ = draw_subagent_viewer(
+                frame,
+                frame.area(),
+                &view,
+                0,
+                false,
+                None,
+                Some(&approval_input),
+                0,
+            );
+        })
+        .expect("draw_subagent_viewer without active approval succeeds");
+    let no_app_buf = no_approval_terminal.backend().buffer();
+    let mut no_app_screen = String::new();
+    for y in 0..no_app_buf.area.height {
+        for x in 0..no_app_buf.area.width {
+            no_app_screen.push_str(no_app_buf[(x, y)].symbol());
+        }
+        no_app_screen.push('\n');
+    }
+    assert!(
+        no_app_screen.contains("history-line-4") && no_app_screen.contains("history-line-7"),
+        "history should reclaim approval editor space when active_approval is None:\n{no_app_screen}"
+    );
+    let row_above_footer: String = (0..no_app_buf.area.width)
+        .map(|x| no_app_buf[(x, 10)].symbol())
+        .collect();
+    assert!(
+        row_above_footer.contains("history-line-7"),
+        "latest history row should sit directly above footer with no blank approval gap, got {row_above_footer:?}\n{no_app_screen}"
+    );
+    assert!(
+        !no_app_screen.contains("fb-09"),
+        "stale approval input must not render when active_approval is None"
+    );
+
+    // 3. Status badges are localized via CLI locale resources.
+    assert_eq!(
+        t!("tui.subagents.status.running", locale = "en-US"),
+        "Running"
+    );
+    assert_eq!(
+        t!("tui.subagents.status.completed", locale = "en-US"),
+        "Completed"
+    );
+    assert_eq!(
+        t!("tui.subagents.status.failed", locale = "en-US"),
+        "Failed"
+    );
+    assert_eq!(
+        t!("tui.subagents.status.blocked", locale = "en-US"),
+        "Blocked"
+    );
+    assert_eq!(
+        t!("tui.subagents.status.running", locale = "zh-Hans-CN"),
+        "运行中"
+    );
+    assert_eq!(
+        t!("tui.subagents.status.blocked", locale = "zh-Hans-CN"),
+        "已阻塞"
+    );
+}

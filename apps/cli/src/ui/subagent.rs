@@ -49,17 +49,23 @@ pub(in crate::ui) fn draw_subagent_viewer(
     let inner = block.inner(popup);
     let active_approval =
         pending_subagent_approval.filter(|approval| approval.session_id == view.summary.session_id);
-    let approval_input_height = approval_input
-        .map(|input| {
-            (input_visual_line_count(&input.value, inner.width.saturating_sub(2) as usize)
-                .max(1)
-                .saturating_add(2)) as u16
-        })
-        .unwrap_or(0)
-        .clamp(3, 6);
+    let show_approval_editor = active_approval.is_some() && approval_input.is_some();
+    let approval_input_height = if show_approval_editor {
+        approval_input
+            .map(|input| {
+                input_visual_line_count(&input.value, inner.width.saturating_sub(2) as usize)
+                    .max(1)
+                    .saturating_add(2)
+                    .min(usize::from(u16::MAX)) as u16
+            })
+            .unwrap_or(0)
+            .clamp(3, 6)
+    } else {
+        0
+    };
     let chunks = Layout::default()
         .direction(Direction::Vertical)
-        .constraints(if approval_input.is_some() {
+        .constraints(if show_approval_editor {
             vec![
                 Constraint::Length(3),
                 Constraint::Min(1),
@@ -75,12 +81,12 @@ pub(in crate::ui) fn draw_subagent_viewer(
         })
         .split(inner);
     let history_chunk = chunks[1];
-    let approval_chunk = if approval_input.is_some() {
+    let approval_chunk = if show_approval_editor {
         chunks.get(2).copied()
     } else {
         None
     };
-    let footer_chunk = if approval_input.is_some() {
+    let footer_chunk = if show_approval_editor {
         chunks[3]
     } else {
         chunks[2]
@@ -147,12 +153,21 @@ pub(in crate::ui) fn draw_subagent_viewer(
     if let (Some(editor), Some(editor_area), Some(approval)) =
         (approval_input, approval_chunk, active_approval)
     {
-        let editor_lines =
-            wrap_editor_text_lines(&editor.value, editor_area.width.saturating_sub(2) as usize)
-                .into_iter()
-                .map(Line::from)
-                .collect::<Vec<_>>();
-        let editor_widget = Paragraph::new(editor_lines).block(
+        let inner_width = editor_area.width.saturating_sub(2) as usize;
+        let inner_height = editor_area.height.saturating_sub(2);
+        let prefix: String = editor.value.chars().take(editor.cursor).collect();
+        let (cursor_row, cursor_col) = wrapped_text_cursor_position(&prefix, inner_width);
+        let cursor_row_u16 = cursor_row.min(usize::from(u16::MAX)) as u16;
+        let scroll_y = if inner_height == 0 {
+            0
+        } else {
+            cursor_row_u16.saturating_sub(inner_height.saturating_sub(1))
+        };
+        let editor_lines = wrap_editor_text_lines(&editor.value, inner_width)
+            .into_iter()
+            .map(Line::from)
+            .collect::<Vec<_>>();
+        let editor_widget = Paragraph::new(editor_lines).scroll((scroll_y, 0)).block(
             Block::default()
                 .borders(Borders::ALL)
                 .border_style(patch_style_border(
@@ -171,16 +186,20 @@ pub(in crate::ui) fn draw_subagent_viewer(
         );
         frame.render_widget(editor_widget, editor_area);
 
-        let prefix: String = editor.value.chars().take(editor.cursor).collect();
-        let (cursor_row, cursor_col) =
-            wrapped_text_cursor_position(&prefix, editor_area.width.saturating_sub(2) as usize);
-        frame.set_cursor_position((
-            editor_area.x + 1 + cursor_col as u16,
-            editor_area.y + 1 + cursor_row as u16,
-        ));
+        if inner_width > 0 && inner_height > 0 {
+            let visible_row = cursor_row_u16
+                .saturating_sub(scroll_y)
+                .min(inner_height.saturating_sub(1));
+            let visible_col = (cursor_col.min(usize::from(u16::MAX)) as u16)
+                .min(editor_area.width.saturating_sub(3));
+            frame.set_cursor_position((
+                editor_area.x + 1 + visible_col,
+                editor_area.y + 1 + visible_row,
+            ));
+        }
     }
 
-    let footer_text = if active_approval.is_some() && approval_input.is_some() {
+    let footer_text = if show_approval_editor {
         t!("tui.subagents.view.footer_input").into_owned()
     } else if active_approval.is_some() {
         t!("tui.subagents.view.footer_approval").into_owned()
@@ -206,7 +225,8 @@ pub(in crate::ui) fn draw_subagent_viewer(
                 subtle_aux_text_style(),
                 cli_ui_foreground_color(approval_panel_slot),
             ),
-        ))),
+        )))
+        .wrap(Wrap { trim: true }),
         footer_chunk,
     );
 
@@ -355,10 +375,10 @@ pub(in crate::ui) fn subagent_status_badge(
         base.add_modifier(Modifier::BOLD)
     };
     let label = match status {
-        SubagentSessionStatus::Running => "running",
-        SubagentSessionStatus::Completed => "completed",
-        SubagentSessionStatus::Failed => "failed",
-        SubagentSessionStatus::Blocked => "blocked",
+        SubagentSessionStatus::Running => t!("tui.subagents.status.running"),
+        SubagentSessionStatus::Completed => t!("tui.subagents.status.completed"),
+        SubagentSessionStatus::Failed => t!("tui.subagents.status.failed"),
+        SubagentSessionStatus::Blocked => t!("tui.subagents.status.blocked"),
     };
-    (label.to_string(), style)
+    (label.into_owned(), style)
 }
