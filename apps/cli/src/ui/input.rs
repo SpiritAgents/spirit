@@ -189,7 +189,8 @@ pub(in crate::ui) fn build_footer_line(app: &TuiViewModel<'_>, width: usize) -> 
 fn todo_strip_line_count(app: &TuiViewModel<'_>) -> usize {
     match &app.todo_strip {
         None => 0,
-        Some(strip) if strip.expanded => strip.items.len().saturating_add(1),
+        Some(strip) if strip.items.is_empty() => 0,
+        Some(strip) if strip.expanded => strip.items.len(),
         Some(_) => 1,
     }
 }
@@ -266,13 +267,23 @@ pub(in crate::ui) fn build_input_lines(
                     },
                 )));
             }
-        } else if let Some(first) = strip.items.first() {
-            let summary = format!(
-                "TODO {}  {}/{}",
-                truncate_to_width(&first.title, max_width.saturating_sub(12)),
-                strip.completed_count,
-                strip.items.len()
-            );
+        } else if let Some(active) = strip
+            .items
+            .iter()
+            .find(|entry| entry.status != "completed")
+            .or_else(|| strip.items.last())
+        {
+            let label = t!("ui.input.todo_label");
+            let progress = format!("  {}/{}", strip.completed_count, strip.items.len());
+            let reserved = UnicodeWidthStr::width(label.as_ref())
+                .saturating_add(1)
+                .saturating_add(UnicodeWidthStr::width(progress.as_str()));
+            let title = truncate_to_width(&active.title, max_width.saturating_sub(reserved));
+            let summary = if title.is_empty() {
+                format!("{label}{progress}")
+            } else {
+                format!("{label} {title}{progress}")
+            };
             lines.push(Line::from(Span::styled(
                 truncate_to_width(&summary, max_width),
                 Style::default().fg(Color::Cyan),

@@ -5,6 +5,7 @@
   "tui.task.stopped": "%{task} Остановлен",
   "tui.task.interrupted": "%{task} Прерван",
   "ui.input.subagent_pending_approval": "SubAgent ожидает подтверждения: %{session} / %{tool}",
+  "ui.input.todo_label": "Задачи",
   "ui.picker.tui.inline": "Встроенный",
   "ui.picker.tui.fullscreen": "Полноэкранный",
   "ui.picker.languages.en_US": "English (United States)",

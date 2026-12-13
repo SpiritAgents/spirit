@@ -5,6 +5,7 @@
   "tui.task.stopped": "%{task} 停止",
   "tui.task.interrupted": "%{task} 中斷",
   "ui.input.subagent_pending_approval": "子智慧體待確認: %{session} / %{tool}",
+  "ui.input.todo_label": "待辦",
   "ui.picker.tui.inline": "內嵌",
   "ui.picker.tui.fullscreen": "全螢幕",
   "ui.picker.languages.en_US": "English (United States)",

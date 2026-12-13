@@ -981,3 +981,106 @@ fn slice_row_by_display_cols_keeps_trailing_combining_marks_and_matches_zwj_sele
     assert_eq!(copied, reversed_text);
     assert!(copied.contains("cafe\u{0301}"));
 }
+
+#[test]
+fn todo_strip_line_count_and_cursor_align_for_expanded_collapsed_and_empty_states() {
+    use crate::view::{TodoStripItemView, TodoStripView};
+    use ratatui::{Terminal, backend::TestBackend};
+
+    let mut app = build_view_model(ThreadMessage::new(MessageRole::Agent, "welcome"));
+    app.input = Cow::Borrowed("typed-here");
+    app.input_cursor = app.input.chars().count();
+
+    // Empty todo strip (both collapsed and expanded) emits 0 strip lines.
+    for expanded in [false, true] {
+        app.todo_strip = Some(TodoStripView {
+            items: Vec::new(),
+            completed_count: 0,
+            expanded,
+        });
+        let lines = render_text_lines(build_input_lines(&app, 40, false));
+        assert_eq!(lines, vec!["typed-here"]);
+        assert_eq!(input_block_height(&app, 40, 24), 3);
+        assert_eq!(input_cursor_position(&app, 40), (0, 10));
+    }
+
+    // Expanded todo strip with 2 items emits 2 strip lines + 1 input line = 3 content lines (height 5).
+    app.todo_strip = Some(TodoStripView {
+        items: vec![
+            TodoStripItemView {
+                title: "First finished task".to_string(),
+                status: "completed".to_string(),
+            },
+            TodoStripItemView {
+                title: "Current active task".to_string(),
+                status: "in_progress".to_string(),
+            },
+        ],
+        completed_count: 1,
+        expanded: true,
+    });
+    let expanded_lines = render_text_lines(build_input_lines(&app, 40, false));
+    assert_eq!(expanded_lines.len(), 3);
+    assert_eq!(input_block_height(&app, 40, 24), 5);
+    assert_eq!(input_cursor_position(&app, 40), (2, 10));
+
+    // Verify rendered cursor lands directly on the row displaying "typed-here", not on the border.
+    let mut runtime = UiRuntimeState::default();
+    let mut terminal = Terminal::new(TestBackend::new(40, 14)).expect("test terminal");
+    terminal
+        .draw(|frame| {
+            let _ = draw_ui(frame, &app, &mut runtime);
+        })
+        .expect("draw_ui succeeds");
+    let cursor = terminal.get_cursor_position().expect("cursor position set");
+    let buf = terminal.backend().buffer();
+    let mut cursor_row_text = String::new();
+    for x in 0..buf.area.width {
+        cursor_row_text.push_str(buf[(x, cursor.y)].symbol());
+    }
+    assert!(
+        cursor_row_text.contains("typed-here"),
+        "cursor row {} should display input text, got {cursor_row_text:?}",
+        cursor.y
+    );
+
+    // Collapsed todo strip shows first non-completed item with localized label.
+    app.todo_strip.as_mut().unwrap().expanded = false;
+    let collapsed_lines = render_text_lines(build_input_lines(&app, 40, false));
+    assert_eq!(collapsed_lines.len(), 2);
+    assert_eq!(input_block_height(&app, 40, 24), 4);
+    assert_eq!(input_cursor_position(&app, 40), (1, 10));
+    assert!(
+        collapsed_lines[0].contains("Current active task"),
+        "collapsed strip should show first non-completed item, got {:?}",
+        collapsed_lines[0]
+    );
+    assert!(
+        !collapsed_lines[0].contains("First finished task"),
+        "collapsed strip should not show stale completed item: {:?}",
+        collapsed_lines[0]
+    );
+    assert!(collapsed_lines[0].ends_with("1/2"));
+    assert_eq!(t!("ui.input.todo_label", locale = "en-US"), "TODO");
+    assert_eq!(t!("ui.input.todo_label", locale = "zh-Hans-CN"), "待办");
+
+    // When all items are completed, collapsed strip falls back to the last item.
+    app.todo_strip = Some(TodoStripView {
+        items: vec![
+            TodoStripItemView {
+                title: "Step one".to_string(),
+                status: "completed".to_string(),
+            },
+            TodoStripItemView {
+                title: "Step two".to_string(),
+                status: "completed".to_string(),
+            },
+        ],
+        completed_count: 2,
+        expanded: false,
+    });
+    let all_done_lines = render_text_lines(build_input_lines(&app, 40, false));
+    assert_eq!(all_done_lines.len(), 2);
+    assert!(all_done_lines[0].contains("Step two"));
+    assert!(all_done_lines[0].ends_with("2/2"));
+}

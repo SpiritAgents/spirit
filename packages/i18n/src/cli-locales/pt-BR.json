@@ -5,6 +5,7 @@
   "tui.task.stopped": "%{task} Parado",
   "tui.task.interrupted": "%{task} Interrompido",
   "ui.input.subagent_pending_approval": "SubAgent pendente: %{session} / %{tool}",
+  "ui.input.todo_label": "Tarefas",
   "ui.picker.tui.inline": "Integrado",
   "ui.picker.tui.fullscreen": "Tela cheia",
   "ui.picker.languages.en_US": "English (United States)",
