@@ -259,6 +259,8 @@
     "contextLengthInvalid": "上下文長度必須為正整數。",
     "extensionSettingsDescription": "下列擴充功能的設定：{{id}}。",
     "noExtensionSettings": "此擴充功能已宣告獨立的設定頁面，但尚未宣告任何設定或密碼欄位。",
+    "extensionNumberInvalid": "請輸入有效的數字。",
+    "extensionSettingSaveFailed": "儲存設定失敗。",
     "dreamDescription": "在背景中總結目前工作區與分支的近期執行緒趨勢。",
     "debugMode": "除錯模式",
     "debugModeDescription": "後續收集對話將保留為可追蹤的記錄。",

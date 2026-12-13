@@ -259,6 +259,8 @@
     "contextLengthInvalid": "Die Kontextlänge muss eine positive ganze Zahl sein.",
     "extensionSettingsDescription": "Einstellungen für die Erweiterung {{id}}.",
     "noExtensionSettings": "Diese Erweiterung hat eine eigene Einstellungsseite deklariert, aber noch keine Einstellungen oder geheimen Slots deklariert.",
+    "extensionNumberInvalid": "Geben Sie eine gültige Zahl ein.",
+    "extensionSettingSaveFailed": "Einstellung konnte nicht gespeichert werden.",
     "dreamDescription": "Fasst aktuelle Thread-Trends für den aktuellen Arbeitsbereich und Branch im Hintergrund zusammen.",
     "debugMode": "Debug-Modus",
     "debugModeDescription": "Nachfolgende Sammlungsvorgänge werden als nachverfolgbare Aufzeichnungen gespeichert.",

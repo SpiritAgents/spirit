@@ -259,6 +259,8 @@
     "contextLengthInvalid": "コンテキスト長は正の整数でなければなりません。",
     "extensionSettingsDescription": "拡張機能{{id}}の設定。",
     "noExtensionSettings": "この拡張機能は独立した設定ページを宣言していますが、まだ設定やシークレットスロットを宣言していません。",
+    "extensionNumberInvalid": "有効な数値を入力してください。",
+    "extensionSettingSaveFailed": "設定を保存できませんでした。",
     "dreamDescription": "バックグラウンドで現在のワークスペースとブランチの最近のスレッドトレンドを要約します。",
     "debugMode": "デバッグモード",
     "debugModeDescription": "以降のコレクションセッションは追跡可能なレコードとして保持されます。",

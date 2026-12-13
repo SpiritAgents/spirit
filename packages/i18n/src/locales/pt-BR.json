@@ -259,6 +259,8 @@
     "contextLengthInvalid": "O tamanho do contexto deve ser um número inteiro positivo.",
     "extensionSettingsDescription": "Configurações para extensão {{id}}.",
     "noExtensionSettings": "Esta extensão declarou uma página de configurações independente, mas ainda não declarou nenhuma configuração ou slot de segredo.",
+    "extensionNumberInvalid": "Digite um número válido.",
+    "extensionSettingSaveFailed": "Não foi possível salvar a configuração.",
     "dreamDescription": "Resume as tendências recentes da thread para o workspace e branch atuais em segundo plano.",
     "debugMode": "Modo Debug",
     "debugModeDescription": "As sessões de coleta subsequentes serão mantidas como registros rastreáveis.",
