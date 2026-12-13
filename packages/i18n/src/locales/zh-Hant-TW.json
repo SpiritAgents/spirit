@@ -1286,5 +1286,10 @@
     "upgradePlan": "升級方案",
     "invalidUser": "目前的 ChatGPT 登入狀態已失效，請在設定中重新連接 ChatGPT 後繼續。",
     "scopeNotAuthorized": "此連線未獲得 ChatGPT 方案額度使用權限，請在設定中重新連接並允許使用方案額度。"
+  },
+  "contextMenu": {
+    "openLinkInNewTab": "在新分頁中開啟連結",
+    "copyLinkAddress": "複製連結位址",
+    "forward": "前進"
   }
 }

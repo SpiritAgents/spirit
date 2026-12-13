@@ -13,7 +13,7 @@ export function BrowserErrorBanner({ message, onDismiss }: BrowserErrorBannerPro
   return (
     <div
       role="alert"
-      className="flex shrink-0 items-center justify-between gap-2 border-b border-destructive/30 bg-destructive/10 px-2.5 py-1.5 text-xs text-destructive"
+      className="flex shrink-0 items-center justify-between gap-2 border-b border-border/50 bg-muted/40 px-2.5 py-1.5 text-xs text-muted-foreground"
     >
       <div className="flex min-w-0 items-center gap-1.5">
         <AlertCircle className="size-3.5 shrink-0" aria-hidden strokeWidth={1.75} />
@@ -23,7 +23,7 @@ export function BrowserErrorBanner({ message, onDismiss }: BrowserErrorBannerPro
         type="button"
         variant="ghost"
         size="icon-sm"
-        className="size-6 shrink-0 text-destructive hover:bg-destructive/15 hover:text-destructive"
+        className="size-6 shrink-0 text-muted-foreground hover:bg-muted hover:text-foreground"
         aria-label={t("ui.dismissError")}
         onClick={onDismiss}
       >

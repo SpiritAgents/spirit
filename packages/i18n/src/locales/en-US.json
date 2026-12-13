@@ -1311,5 +1311,10 @@
     "upgradePlan": "Upgrade Plan",
     "invalidUser": "Your ChatGPT sign-in is no longer valid. Reconnect ChatGPT in Settings to continue.",
     "scopeNotAuthorized": "ChatGPT plan usage permission is not authorized for this connection. Reconnect ChatGPT in Settings and allow plan usage."
+  },
+  "contextMenu": {
+    "openLinkInNewTab": "Open Link in New Tab",
+    "copyLinkAddress": "Copy Link Address",
+    "forward": "Forward"
   }
 }

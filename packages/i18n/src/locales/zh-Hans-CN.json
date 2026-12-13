@@ -1288,5 +1288,10 @@
     "upgradePlan": "升级订阅",
     "invalidUser": "当前 ChatGPT 登录状态已失效，请在设置中重新连接 ChatGPT 后继续。",
     "scopeNotAuthorized": "当前连接未获得 ChatGPT 订阅额度使用权限，请在设置中重新连接并允许使用套餐额度。"
+  },
+  "contextMenu": {
+    "openLinkInNewTab": "在新标签页中打开链接",
+    "copyLinkAddress": "复制链接地址",
+    "forward": "前进"
   }
 }

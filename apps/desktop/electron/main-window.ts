@@ -8,6 +8,7 @@ import type { TranslucencyPreference } from "@spiritagent/api/lib/translucency";
 import { shouldBlockExtensionTabNavigation } from "@spiritagent/extensions/ui-protocol";
 import i18nHost from "@spiritagent/i18n/host";
 
+import { attachMainWindowContextMenu } from "./context-menu.js";
 import {
   buildCrashLogText,
   buildIssueFeedbackUrl,
@@ -507,6 +508,7 @@ export async function createMainWindow(deps: MainWindowDeps): Promise<BrowserWin
   registerDesktopNotifications(window);
   registerDesktopAttention(window);
   registerWindowPresence(window);
+  attachMainWindowContextMenu(window);
 
   window.webContents.setWindowOpenHandler((details) => {
     const url = typeof details.url === "string" ? details.url.trim() : "";

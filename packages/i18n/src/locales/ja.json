@@ -1286,5 +1286,10 @@
     "upgradePlan": "プランをアップグレード",
     "invalidUser": "ChatGPT のサインインが無効になっています。続行するには設定から ChatGPT を再接続してください。",
     "scopeNotAuthorized": "この接続には ChatGPT プラン利用の権限がありません。設定から ChatGPT を再接続し、プラン利用を許可してください。"
+  },
+  "contextMenu": {
+    "openLinkInNewTab": "新しいタブでリンクを開く",
+    "copyLinkAddress": "リンクのアドレスをコピー",
+    "forward": "進む"
   }
 }
