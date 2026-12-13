@@ -53,17 +53,11 @@ struct Cli {
     approval: Option<ApprovalLevel>,
 
     /// UI language locale code (persisted).
-    #[arg(long = "language", short = 'l', value_name = "language")]
+    #[arg(long = "language", short = 'l', value_name = "language", global = true)]
     language: Option<String>,
 
     /// TUI layout for this process only (not persisted).
-    #[arg(
-        short = 't',
-        long = "tui",
-        value_enum,
-        value_name = "tui",
-        global = true
-    )]
+    #[arg(short = 't', long = "tui", value_enum, value_name = "tui")]
     tui: Option<TuiMode>,
 
     #[command(subcommand)]
@@ -104,33 +98,45 @@ enum Commands {
         #[command(subcommand)]
         action: GitCommand,
     },
-    Interactive,
+    /// Start the interactive terminal UI
+    Interactive {
+        /// TUI layout for this process only (not persisted).
+        #[arg(short = 't', long = "tui", value_enum, value_name = "tui")]
+        tui: Option<TuiMode>,
+    },
     /// Run the shared server daemon in the foreground (WebSocket backend for hosts)
     Serve,
+    /// List, configure, and switch models
     Model {
         #[command(subcommand)]
         action: Box<ModelCommand>,
     },
+    /// View and update CLI configuration
     Config {
         #[command(subcommand)]
         action: ConfigCommand,
     },
+    /// Manage and invoke MCP servers, tools, resources, and prompts
     Mcp {
         #[command(subcommand)]
         action: McpCommand,
     },
+    /// Manage installed extensions and marketplaces
     Extension {
         #[command(subcommand)]
         action: ExtensionCommand,
     },
+    /// List and validate Agent lifecycle hooks
     Hook {
         #[command(subcommand)]
         action: HookCommand,
     },
+    /// Configure and pair Remote Control devices
     Remote {
         #[command(subcommand)]
         action: RemoteCommand,
     },
+    /// Evaluate shell and file-read permission rules
     Permission {
         #[command(subcommand)]
         action: PermissionCommand,
@@ -180,7 +186,14 @@ fn main() -> Result<()> {
         Some(Commands::Task { action }) => handle_task_cli(action)?,
         Some(Commands::Git { action }) => handle_git_cli(action)?,
         Some(Commands::Serve) => run_serve()?,
-        Some(Commands::Interactive) | None => run_interactive(&options, &config)?,
+        Some(Commands::Interactive { tui }) => {
+            let mut interactive_options = options;
+            if let Some(mode) = tui {
+                interactive_options.tui = Some(mode);
+            }
+            run_interactive(&interactive_options, &config)?
+        }
+        None => run_interactive(&options, &config)?,
         Some(Commands::Model { action }) => handle_model_cli(*action)?,
         Some(Commands::Config { action }) => handle_config_cli(action)?,
         Some(Commands::Mcp { action }) => handle_mcp_cli(action)?,
@@ -1216,5 +1229,50 @@ mod tests {
             KeyCode::Char('b'),
             KeyModifiers::NONE
         )));
+    }
+
+    #[test]
+    fn cli_help_documents_all_subcommands_and_scopes_global_flags() {
+        let cmd = Cli::command();
+        cmd.clone().debug_assert();
+
+        fn assert_all_subcommands_documented(command: &clap::Command, path: &str) {
+            for sub in command.get_subcommands() {
+                if sub.get_name() == "help" {
+                    continue;
+                }
+                let sub_path = format!("{path} {}", sub.get_name());
+                assert!(
+                    sub.get_about()
+                        .is_some_and(|about| !about.to_string().trim().is_empty()),
+                    "subcommand `{sub_path}` is missing help description"
+                );
+                assert_all_subcommands_documented(sub, &sub_path);
+            }
+        }
+        assert_all_subcommands_documented(&cmd, "spirit");
+
+        // `--language` is global and accepted after subcommands.
+        let model_list =
+            Cli::try_parse_from(["spirit", "model", "list", "--language", "zh-Hans-CN"])
+                .expect("--language should be accepted after subcommands");
+        assert_eq!(model_list.language.as_deref(), Some("zh-Hans-CN"));
+
+        // `--tui` is accepted on root and `interactive`, but rejected on non-interactive subcommands.
+        let interactive_tui =
+            Cli::try_parse_from(["spirit", "interactive", "--tui", "inline"]).unwrap();
+        assert!(matches!(
+            interactive_tui.command,
+            Some(Commands::Interactive {
+                tui: Some(TuiMode::Inline)
+            })
+        ));
+        assert!(Cli::try_parse_from(["spirit", "model", "list", "--tui", "inline"]).is_err());
+        assert!(Cli::try_parse_from(["spirit", "git", "status", "--tui", "fullscreen"]).is_err());
+
+        // Trailing `-p` prompt still absorbs lookalike `-l` tokens.
+        let trailing = Cli::try_parse_from(["spirit", "-p", "explain", "-l", "flag"]).unwrap();
+        assert_eq!(trailing.prompt, vec!["explain", "-l", "flag"]);
+        assert!(trailing.language.is_none());
     }
 }

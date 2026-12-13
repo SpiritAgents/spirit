@@ -13,10 +13,12 @@ use crate::{
 
 #[derive(Subcommand)]
 pub enum HookCommand {
+    /// List configured Agent lifecycle hooks
     List {
         #[arg(long, value_name = "path")]
         workspace: Option<PathBuf>,
     },
+    /// Validate configured hook commands and script paths
     Validate {
         #[arg(long, value_name = "path")]
         workspace: Option<PathBuf>,

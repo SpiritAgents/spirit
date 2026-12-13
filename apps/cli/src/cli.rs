@@ -50,94 +50,116 @@ pub struct ModelAddCommand {
 
 #[derive(Subcommand)]
 pub enum ModelCommand {
+    /// List available models and their current knobs
     List,
+    /// Connect a provider or add a manual model
     Add(Box<ModelAddCommand>),
+    /// Remove a manually added model
     Remove {
         #[arg(value_name = "name")]
         name: String,
     },
+    /// Switch the active model
     Use {
         #[arg(value_name = "name")]
         name: String,
     },
+    /// Show the currently active model
     Current,
 }
 
 #[derive(Subcommand)]
 pub enum ConfigCommand {
+    /// Display the current configuration
     Show,
+    /// Set the default provider base URL
     SetBase {
         #[arg(value_name = "url")]
         url: String,
     },
+    /// Set the default image generation model
     SetImageModel {
         #[arg(value_name = "name")]
         name: String,
     },
+    /// Clear the configured image generation model
     ClearImageModel,
+    /// Set the default video generation model
     SetVideoModel {
         #[arg(value_name = "name")]
         name: String,
     },
+    /// Clear the configured video generation model
     ClearVideoModel,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Subcommand)]
 pub enum RemoteCommand {
+    /// Enable Remote Control and start the workbench host
     Enable {
         #[arg(long)]
         host: Option<String>,
         #[arg(long)]
         port: Option<u16>,
     },
+    /// Disable Remote Control
     Disable,
+    /// Show Remote Control status and paired devices
     Status,
+    /// Update Remote Control bind host or port
     Config {
         #[arg(long)]
         host: Option<String>,
         #[arg(long)]
         port: Option<u16>,
     },
+    /// Pair a new remote device interactively
     Pair {
         #[arg(long)]
         name: Option<String>,
         #[arg(long)]
         origin: Option<String>,
     },
+    /// List paired Remote Control devices
     List,
-    Rename {
-        device_id: String,
-        name: String,
-    },
-    Revoke {
-        device_id: String,
-    },
+    /// Rename a paired device
+    Rename { device_id: String, name: String },
+    /// Revoke access for a paired device
+    Revoke { device_id: String },
 }
 
 #[derive(Subcommand)]
 pub enum McpCommand {
+    /// List configured MCP servers
     List,
+    /// Show resolved MCP configuration files and entries
     Show,
+    /// Initialize a workspace MCP configuration template
     Init {
         #[arg(long, default_value_t = false)]
         force: bool,
     },
+    /// Enable a configured MCP server
     Enable {
         #[arg(value_name = "name")]
         name: String,
     },
+    /// Disable a configured MCP server
     Disable {
         #[arg(value_name = "name")]
         name: String,
     },
+    /// Inspect an MCP server's status and capabilities
     Inspect {
         #[arg(value_name = "name")]
         name: String,
     },
+    /// List tools exposed by an MCP server
     Tools {
         #[arg(value_name = "name")]
         name: String,
     },
+    /// Call a tool on an MCP server
     CallTool {
         #[arg(value_name = "name")]
         name: String,
@@ -146,20 +168,24 @@ pub enum McpCommand {
         #[arg(long, value_name = "args_json")]
         args_json: Option<String>,
     },
+    /// List resources exposed by an MCP server
     Resources {
         #[arg(value_name = "name")]
         name: String,
     },
+    /// List prompts exposed by an MCP server
     Prompts {
         #[arg(value_name = "name")]
         name: String,
     },
+    /// Read a resource from an MCP server
     ReadResource {
         #[arg(value_name = "name")]
         name: String,
         #[arg(value_name = "uri")]
         uri: String,
     },
+    /// Fetch a rendered prompt from an MCP server
     GetPrompt {
         #[arg(value_name = "name")]
         name: String,
@@ -190,11 +216,14 @@ pub fn handle_session_cli(action: SessionCommand) -> Result<()> {
 
 #[derive(Subcommand)]
 pub enum ExtensionCommand {
+    /// List installed extensions
     List,
+    /// Import an extension from a local ZIP archive
     Import {
         #[arg(value_name = "archive")]
         archive: String,
     },
+    /// Remove an installed extension by ID
     Remove {
         #[arg(value_name = "id")]
         id: String,

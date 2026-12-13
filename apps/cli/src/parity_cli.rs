@@ -15,18 +15,23 @@ use crate::{
 
 #[derive(Subcommand)]
 pub enum SkillCommand {
+    /// List available skills
     List {
+        /// Output the skill list as JSON
         #[arg(long, default_value_t = false)]
         json: bool,
     },
+    /// Enable a skill by name or ID
     Enable {
         #[arg(value_name = "name")]
         name: String,
     },
+    /// Disable a skill by name or ID
     Disable {
         #[arg(value_name = "name")]
         name: String,
     },
+    /// Show details and instructions for a skill
     Show {
         #[arg(value_name = "name")]
         name: String,
@@ -35,14 +40,18 @@ pub enum SkillCommand {
 
 #[derive(Subcommand)]
 pub enum AutomationCommand {
+    /// List configured automations
     List {
+        /// Output automations as JSON
         #[arg(long, default_value_t = false)]
         json: bool,
     },
+    /// Trigger an automation immediately
     Run {
         #[arg(value_name = "id")]
         id: String,
     },
+    /// Enable, disable, or toggle an automation
     Toggle {
         #[arg(value_name = "id")]
         id: String,
@@ -55,10 +64,13 @@ pub enum AutomationCommand {
 
 #[derive(Subcommand)]
 pub enum TaskCommand {
+    /// List discovered workspace tasks
     List {
+        /// Output workspace tasks as JSON
         #[arg(long, default_value_t = false)]
         json: bool,
     },
+    /// Run a workspace task by key or label
     Run {
         #[arg(value_name = "task")]
         task: String,
@@ -67,11 +79,15 @@ pub enum TaskCommand {
 
 #[derive(Subcommand)]
 pub enum GitCommand {
+    /// Show Git branch and working-tree status
     Status {
+        /// Output Git status as JSON
         #[arg(long, default_value_t = false)]
         json: bool,
     },
+    /// List Git worktrees for the current repository
     Worktrees {
+        /// Output Git worktrees as JSON
         #[arg(long, default_value_t = false)]
         json: bool,
     },
