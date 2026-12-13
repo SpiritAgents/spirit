@@ -162,12 +162,13 @@ export function MarketplaceDetailView({
                 </>
               ) : installUnsupported ? (
                 <Tooltip delayDuration={300} disableHoverableContent>
-                  <TooltipTrigger>
+                  <TooltipTrigger asChild>
                     <Button
                       type="button"
                       variant="default"
-                      disabled
-                      className="shrink-0 self-center"
+                      aria-disabled="true"
+                      className="shrink-0 cursor-default self-center opacity-50"
+                      onClick={(event) => event.preventDefault()}
                     >
                       {t("marketplace.install")}
                     </Button>
