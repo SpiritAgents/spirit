@@ -762,9 +762,13 @@ async function bootstrapPrimaryInstance(): Promise<void> {
   void syncStatusTray();
   void syncMacOSDockMenu();
 
-  app.on("activate", async () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      await openMainWindow();
+  app.on("activate", async (_event, hasVisibleWindows) => {
+    const liveWindows = BrowserWindow.getAllWindows().filter((window) => !window.isDestroyed());
+    const hasActiveVisibleWindow =
+      hasVisibleWindows === true &&
+      liveWindows.some((window) => window.isVisible() && !window.isMinimized());
+    if (liveWindows.length === 0 || !hasActiveVisibleWindow) {
+      await focusOrCreateSpiritDesktopWindows();
     }
   });
 }
