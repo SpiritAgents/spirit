@@ -9,7 +9,7 @@ import { describe, test } from "vitest";
 const desktopRoot = fileURLToPath(new URL("../..", import.meta.url));
 const mainJsUrl = pathToFileURL(path.join(desktopRoot, "dist-electron/electron/main.js")).href;
 
-function runMainBootProbe({ lockResult, triggerWhenReady, emitBeforeQuit }) {
+function runMainBootProbe({ lockResult, triggerWhenReady, emitBeforeQuit, uiLocale }) {
   const tempRoot = mkdtempSync(path.join(tmpdir(), "spirit-main-boot-order-"));
   const appDataDir = path.join(tempRoot, "appdata");
   const script = `
@@ -113,8 +113,14 @@ function runMainBootProbe({ lockResult, triggerWhenReady, emitBeforeQuit }) {
                 maximize() {}
                 on() {}
                 once() {}
-                loadURL() { return Promise.resolve(); }
-                loadFile() { return Promise.resolve(); }
+                loadURL() {
+                  timeline.push("electron:window.loadURL");
+                  return Promise.resolve();
+                }
+                loadFile() {
+                  timeline.push("electron:window.loadFile");
+                  return Promise.resolve();
+                }
                 setWindowButtonPosition() {}
                 setVibrancy() {}
                 setBackgroundMaterial() {}
@@ -130,7 +136,20 @@ function runMainBootProbe({ lockResult, triggerWhenReady, emitBeforeQuit }) {
               export const shell = { trashItem: noop, openPath: noop, showItemInFolder: noop, openExternal: noop };
               export const dialog = { showMessageBox: noop, showOpenDialog: noop, showSaveDialog: noop };
               export const clipboard = { readImage: () => ({ isEmpty: () => true }), availableFormats: () => [], readText: () => "" };
-              export const Menu = { buildFromTemplate: () => ({ getMenuItemById: () => null, popup: noop }), setApplicationMenu: noop, getApplicationMenu: () => null };
+              export const Menu = {
+                buildFromTemplate: (template) => ({
+                  template,
+                  getMenuItemById: () => null,
+                  popup: noop,
+                }),
+                setApplicationMenu: (menu) => {
+                  const labels = Array.isArray(menu?.template)
+                    ? menu.template.map((item) => item?.label).filter(Boolean)
+                    : [];
+                  timeline.push("electron:setApplicationMenu:" + JSON.stringify(labels));
+                },
+                getApplicationMenu: () => null,
+              };
               export const Tray = class { setToolTip() {} setContextMenu() {} setImage() {} on() {} destroy() {} };
               export const nativeImage = { createFromPath: () => ({ isEmpty: () => true, setTemplateImage: noop }), createFromDataURL: () => ({}), createEmpty: () => ({}) };
               export const Notification = class { static isSupported() { return false; } };
@@ -166,7 +185,11 @@ function runMainBootProbe({ lockResult, triggerWhenReady, emitBeforeQuit }) {
               }
               export function configFilePath() { return spiritDataDir() + "/config.json"; }
               export async function loadConfig() {
-                return { webHost: { enabled: false, host: "127.0.0.1", port: 18800 } };
+                timeline.push("storage:loadConfig");
+                return {
+                  ...( ${JSON.stringify(uiLocale ?? null)} ? { uiLocale: ${JSON.stringify(uiLocale ?? null)} } : {} ),
+                  webHost: { enabled: false, host: "127.0.0.1", port: 18800 },
+                };
               }
             \`,
           };
@@ -309,5 +332,41 @@ describe("Electron main boot order", () => {
       shutdownIndex > adapterIndex,
       `expected before-quit to shut down loaded host service: ${timeline.join(", ")}`,
     );
+  });
+
+  test("primary instance initializes uiLocale before building application menu and loading main window", () => {
+    const { timeline } = runMainBootProbe({
+      lockResult: true,
+      triggerWhenReady: true,
+      emitBeforeQuit: false,
+      uiLocale: "zh-Hans-CN",
+    });
+
+    const loadConfigIndex = timeline.indexOf("storage:loadConfig");
+    const menuIndex = timeline.findIndex((entry) =>
+      entry.startsWith("electron:setApplicationMenu:"),
+    );
+    const loadWindowIndex = timeline.findIndex(
+      (entry) => entry === "electron:window.loadFile" || entry === "electron:window.loadURL",
+    );
+
+    assert.ok(loadConfigIndex >= 0, `expected loadConfig in timeline: ${timeline.join(", ")}`);
+    assert.ok(
+      menuIndex > loadConfigIndex,
+      `expected setApplicationMenu after loadConfig: ${timeline.join(", ")}`,
+    );
+    assert.ok(
+      loadWindowIndex > loadConfigIndex,
+      `expected main window load after loadConfig: ${timeline.join(", ")}`,
+    );
+    if (process.platform !== "win32") {
+      const menuLabels = JSON.parse(
+        timeline[menuIndex].slice("electron:setApplicationMenu:".length),
+      );
+      assert.ok(
+        menuLabels.includes("文件") && menuLabels.includes("编辑"),
+        `expected Chinese application menu labels at cold boot, got: ${JSON.stringify(menuLabels)}`,
+      );
+    }
   });
 });
