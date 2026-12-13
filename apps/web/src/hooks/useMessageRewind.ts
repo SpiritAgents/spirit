@@ -31,6 +31,18 @@ import type { ConversationMessageSnapshot, MessageRewindDraftState } from "@spir
 
 type SubagentViewer = ReturnType<typeof useSubagentViewer>;
 
+const OPEN_NESTED_OVERLAY_SELECTOR = [
+  '[data-slot="popover-content"][data-state="open"]',
+  '[data-slot="dropdown-menu-content"][data-state="open"]',
+  '[data-slot="select-content"][data-state="open"]',
+  '[data-slot="dialog-content"][data-state="open"]',
+  '[data-slot="alert-dialog-content"][data-state="open"]',
+  '[role="dialog"][data-state="open"]',
+  '[role="alertdialog"][data-state="open"]',
+  '[role="menu"][data-state="open"]',
+  '[role="listbox"][data-state="open"]',
+].join(", ");
+
 export type UseMessageRewindOptions = {
   runtime: DesktopRuntime;
   messages: readonly ConversationMessageSnapshot[];
@@ -48,12 +60,75 @@ export function useMessageRewind({
 }: UseMessageRewindOptions) {
   const [rewindDraft, setRewindDraft] = useState<MessageRewindDraftState | null>(null);
   const rewindRichInputRef = useRef<ComposerRichInputHandle | null>(null);
+  const pendingFocusRestoreRef = useRef<{
+    messageId: number;
+    scope: HTMLElement | null;
+  } | null>(null);
+
+  const cancelMessageRewind = useCallback(() => {
+    if (!rewindDraft || runtime.busyAction === "rewind") {
+      return;
+    }
+    const activeEl = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const scope =
+      activeEl?.closest<HTMLElement>('[data-spirit-surface="conversation-scroll"]') ?? null;
+    pendingFocusRestoreRef.current = { messageId: rewindDraft.messageId, scope };
+    setRewindDraft(null);
+  }, [rewindDraft, runtime.busyAction]);
 
   useEffect(() => {
     if (rewindDraft && subagentViewer.active) {
       void subagentViewer.close();
     }
   }, [rewindDraft, subagentViewer]);
+
+  useEffect(() => {
+    if (!rewindDraft) {
+      return;
+    }
+    const handleWindowKeyDown = (event: KeyboardEvent) => {
+      if (
+        event.key !== "Escape" ||
+        event.defaultPrevented ||
+        event.isComposing ||
+        event.keyCode === 229 ||
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.shiftKey
+      ) {
+        return;
+      }
+      if (document.querySelector(OPEN_NESTED_OVERLAY_SELECTOR) !== null) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      cancelMessageRewind();
+    };
+    window.addEventListener("keydown", handleWindowKeyDown, true);
+    return () => {
+      window.removeEventListener("keydown", handleWindowKeyDown, true);
+    };
+  }, [cancelMessageRewind, rewindDraft]);
+
+  useLayoutEffect(() => {
+    if (rewindDraft !== null) {
+      return;
+    }
+    const pending = pendingFocusRestoreRef.current;
+    if (!pending) {
+      return;
+    }
+    pendingFocusRestoreRef.current = null;
+    const root: ParentNode = pending.scope && pending.scope.isConnected ? pending.scope : document;
+    const escapedId = String(pending.messageId).replace(/["\\]/g, "\\$&");
+    const row = root.querySelector<HTMLElement>(`[data-conversation-message-id="${escapedId}"]`);
+    const target =
+      row?.querySelector<HTMLElement>('[data-spirit-surface="message-bubble"][tabindex="0"]') ??
+      row?.querySelector<HTMLElement>('[role="button"][tabindex="0"]');
+    target?.focus();
+  }, [rewindDraft]);
 
   useLocalFileAttachmentPreviews(
     rewindDraft?.localFileAttachments ?? [],
@@ -260,6 +335,7 @@ export function useMessageRewind({
     setRewindDraft,
     rewindRichInputRef,
     startMessageRewind,
+    cancelMessageRewind,
     submitMessageRewind,
     removeRewindLocalFileAttachment,
     attachRewindLocalFilePath: routeRewindLocalFilePath,
