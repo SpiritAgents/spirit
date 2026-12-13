@@ -113,15 +113,16 @@ function createBufferedSignalChannel(channel: string): (callback: () => void) =>
   };
 }
 
-function createBufferedValueChannel<T>(
+function createBufferedParsedChannel<T>(
   channel: string,
-  guard: (value: unknown) => value is T,
+  parse: (value: unknown) => T | null,
 ): (callback: (value: T) => void) => () => void {
   const subscribers = new Set<(value: T) => void>();
   let pending: T | null = null;
 
-  ipcRenderer.on(channel, (_event, value: unknown) => {
-    if (!guard(value)) {
+  ipcRenderer.on(channel, (_event, raw: unknown) => {
+    const value = parse(raw);
+    if (value === null) {
       return;
     }
     if (subscribers.size > 0) {
@@ -146,6 +147,33 @@ function createBufferedValueChannel<T>(
   };
 }
 
+function createBufferedValueChannel<T>(
+  channel: string,
+  guard: (value: unknown) => value is T,
+): (callback: (value: T) => void) => () => void {
+  return createBufferedParsedChannel(channel, (value) => (guard(value) ? value : null));
+}
+
+function parseOpenUrlPayload(value: unknown): string | null {
+  if (!value || typeof value !== "object") {
+    return null;
+  }
+  const url = (value as { url?: unknown }).url;
+  if (typeof url !== "string") {
+    return null;
+  }
+  const trimmed = url.trim();
+  return trimmed ? trimmed : null;
+}
+
+function parseAutomationNotificationPayload(value: unknown): { automationId: string } | null {
+  if (!value || typeof value !== "object") {
+    return null;
+  }
+  const automationId = (value as { automationId?: unknown }).automationId;
+  return typeof automationId === "string" ? { automationId } : null;
+}
+
 function isUiLayoutZoomAction(value: unknown): value is UiLayoutZoomAction {
   return value === "in" || value === "out" || value === "reset";
 }
@@ -158,6 +186,12 @@ function isEditCommand(value: unknown): value is EditCommand {
 
 const subscribeNewSession = createBufferedSignalChannel("desktop:new-session");
 const subscribeOpenSettings = createBufferedSignalChannel("desktop:open-settings");
+const subscribeNotifyRefresh = createBufferedSignalChannel("desktop:notify-refresh");
+const subscribeOpenUrl = createBufferedParsedChannel("desktop:open-url", parseOpenUrlPayload);
+const subscribeAutomationNotification = createBufferedParsedChannel(
+  "desktop:automation-notification",
+  parseAutomationNotificationPayload,
+);
 const subscribeUiLayoutZoom = createBufferedValueChannel(
   "desktop:ui-layout-zoom",
   isUiLayoutZoomAction,
@@ -504,18 +538,7 @@ const spiritDesktopApi = {
   openEmailComposer(email) {
     return ipcRenderer.invoke("desktop:open-email-composer", { email });
   },
-  subscribeOpenUrl(callback) {
-    const onOpen = (_event: Electron.IpcRendererEvent, payload: { url?: string }) => {
-      const url = typeof payload?.url === "string" ? payload.url.trim() : "";
-      if (url) {
-        callback(url);
-      }
-    };
-    ipcRenderer.on("desktop:open-url", onOpen);
-    return () => {
-      ipcRenderer.removeListener("desktop:open-url", onOpen);
-    };
-  },
+  subscribeOpenUrl,
   ingestBrowserElementScreenshot(base64) {
     return ipcRenderer.invoke("desktop:ingest-browser-element-screenshot", { base64 });
   },
@@ -566,25 +589,8 @@ const spiritDesktopApi = {
       callback(fullScreen === true);
     });
   },
-  subscribeNotifyRefresh(callback) {
-    const onRefresh = () => {
-      callback();
-    };
-    ipcRenderer.on("desktop:notify-refresh", onRefresh);
-    return () => {
-      ipcRenderer.removeListener("desktop:notify-refresh", onRefresh);
-    };
-  },
-  subscribeAutomationNotification(callback) {
-    return subscribeIpcChannel<{ automationId?: string }>(
-      "desktop:automation-notification",
-      (payload) => {
-        if (typeof payload?.automationId === "string") {
-          callback({ automationId: payload.automationId });
-        }
-      },
-    );
-  },
+  subscribeNotifyRefresh,
+  subscribeAutomationNotification,
   subscribeNewSession,
   subscribeOpenSettings,
   subscribeUiLayoutZoom,

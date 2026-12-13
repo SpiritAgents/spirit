@@ -49,7 +49,12 @@ async function dispatchBoundAction(
     return;
   }
   if (options.focus) {
-    await deps.focusWindows();
+    try {
+      await deps.focusWindows();
+    } catch (error) {
+      console.error("[spirit-desktop] protocol window focus failed:", error);
+      return;
+    }
   }
   switch (action.kind) {
     case "focus":
