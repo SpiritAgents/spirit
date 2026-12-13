@@ -14,6 +14,7 @@ import { protectBrandTokens } from "@/components/no-translate";
 import { useI18n } from "@/i18n/provider";
 import type { DesignModeDemoState } from "@/lib/design-mode-demo-state";
 import {
+  WORKSPACE_TOOLS_DEFAULT_VIEWPORT_WIDTH_PX,
   WORKSPACE_TOOLS_MIN_WIDTH_PX,
   computeWorkspaceToolsMaxWidthPx,
   writeWorkspaceToolsWidthPx,
@@ -124,7 +125,9 @@ export function WorkspaceToolsDock({
   useLayoutEffect(() => {
     latestWidthPxRef.current = widthPx;
   }, [widthPx]);
-  const [viewportMaxWidthPx, setViewportMaxWidthPx] = useState(computeWorkspaceToolsMaxWidthPx);
+  const [viewportMaxWidthPx, setViewportMaxWidthPx] = useState(() =>
+    computeWorkspaceToolsMaxWidthPx(WORKSPACE_TOOLS_DEFAULT_VIEWPORT_WIDTH_PX),
+  );
   const maxWidthPx = maxWidthPxProp ?? viewportMaxWidthPx;
   const dockWidthPx = open ? widthPx + 4 : 0;
 
@@ -140,6 +143,7 @@ export function WorkspaceToolsDock({
     const onWindowResize = () => {
       setViewportMaxWidthPx(computeWorkspaceToolsMaxWidthPx());
     };
+    onWindowResize();
     window.addEventListener("resize", onWindowResize);
     return () => window.removeEventListener("resize", onWindowResize);
   }, [maxWidthPxProp]);

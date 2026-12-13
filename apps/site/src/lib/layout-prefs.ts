@@ -34,6 +34,7 @@ export function writeThreadSidebarWidthPx(_widthPx: number): void {
 }
 
 export const WORKSPACE_TOOLS_MIN_WIDTH_PX = 240;
+export const WORKSPACE_TOOLS_DEFAULT_VIEWPORT_WIDTH_PX = 1200;
 const WORKSPACE_TOOLS_DEFAULT_WIDTH_PX = WORKSPACE_TOOLS_MIN_WIDTH_PX;
 const WORKSPACE_TOOLS_VIEWPORT_MAX_WIDTH_RATIO = 0.62;
 
@@ -55,13 +56,17 @@ export function computeDesignModeWorkspaceToolsWidthPx(contentRowWidthPx: number
 }
 
 export function computeWorkspaceToolsMaxWidthPx(
-  viewportWidthPx = typeof window !== "undefined" ? window.innerWidth : 1200,
+  viewportWidthPx = typeof window !== "undefined"
+    ? window.innerWidth
+    : WORKSPACE_TOOLS_DEFAULT_VIEWPORT_WIDTH_PX,
 ): number {
   return Math.round(viewportWidthPx * WORKSPACE_TOOLS_VIEWPORT_MAX_WIDTH_RATIO);
 }
 
 export function readWorkspaceToolsWidthPx(
-  _viewportWidthPx = typeof window !== "undefined" ? window.innerWidth : 1200,
+  _viewportWidthPx = typeof window !== "undefined"
+    ? window.innerWidth
+    : WORKSPACE_TOOLS_DEFAULT_VIEWPORT_WIDTH_PX,
 ): number {
   return WORKSPACE_TOOLS_DEFAULT_WIDTH_PX;
 }
