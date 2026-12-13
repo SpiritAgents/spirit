@@ -102,7 +102,11 @@ where
 
             let line_full = line_width >= self.max_line_width;
             let pending_word_overflow = symbol_width > 0
-                && line_width + whitespace_width + word_width >= self.max_line_width;
+                && line_width
+                    .saturating_add(whitespace_width)
+                    .saturating_add(word_width)
+                    .saturating_add(symbol_width)
+                    > self.max_line_width;
 
             if line_full || pending_word_overflow {
                 let mut remaining_width = u16::saturating_sub(self.max_line_width, line_width);

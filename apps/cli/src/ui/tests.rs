@@ -389,3 +389,61 @@ fn plain_history_rows_selection_matches_visual_lines() {
         crate::conversation_select::selection_plain_text(&rendered_plain, sel)
     );
 }
+
+#[test]
+fn draw_ui_renders_wrapped_continuation_lines_without_right_edge_clipping() {
+    use ratatui::{Terminal, backend::TestBackend};
+
+    let long_prompt = "alpha beta gamma delta epsilon zeta tailtoken";
+    let app = build_view_model(ThreadMessage::new(MessageRole::User, long_prompt));
+    let mut runtime = UiRuntimeState::default();
+    let mut terminal = Terminal::new(TestBackend::new(22, 14)).expect("test terminal");
+    let mut feedback = UiRenderFeedback::default();
+
+    terminal
+        .draw(|frame| {
+            feedback = draw_ui(frame, &app, &mut runtime);
+        })
+        .expect("draw_ui succeeds");
+
+    let panel = feedback
+        .conversation_panel
+        .expect("conversation panel feedback");
+    let buf = terminal.backend().buffer();
+    let mut rendered_rows = Vec::new();
+    for y in panel.hit.y..panel.hit.y.saturating_add(panel.hit.h) {
+        let mut row = String::new();
+        for x in panel.hit.x..panel.hit.x.saturating_add(panel.hit.w) {
+            row.push_str(buf[(x, y)].symbol());
+        }
+        rendered_rows.push(row.replace('\u{00a0}', " ").trim_end().to_string());
+    }
+
+    assert!(
+        panel.plain_rows.len() >= 2,
+        "expected prompt to wrap onto continuation lines: {:?}",
+        (0..panel.plain_rows.len())
+            .filter_map(|i| panel.plain_rows.get_row(i))
+            .collect::<Vec<_>>()
+    );
+    for idx in 0..panel.plain_rows.len() {
+        let plain = panel.plain_rows.get_row(idx).unwrap();
+        assert!(
+            UnicodeWidthStr::width(plain) <= usize::from(panel.hit.w),
+            "plain row {idx} overflowed panel width {}: {plain:?}",
+            panel.hit.w
+        );
+        if idx >= panel.hit.scroll && idx < panel.hit.scroll + usize::from(panel.hit.h) {
+            let screen_row = &rendered_rows[idx - panel.hit.scroll];
+            assert_eq!(
+                screen_row,
+                plain.trim_end(),
+                "rendered buffer row {idx} clipped or diverged from wrapped plain row"
+            );
+        }
+    }
+    assert!(
+        rendered_rows.iter().any(|row| row.contains("tailtoken")),
+        "trailing token was clipped from rendered buffer: {rendered_rows:#?}"
+    );
+}
