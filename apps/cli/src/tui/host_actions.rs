@@ -36,13 +36,9 @@ impl TuiShell {
 
     fn ensure_cli_log_file(&self) -> Result<std::path::PathBuf> {
         let path = self.app_paths.log_file();
-        OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&path)
-            .with_context(|| {
-                t!("tui.log.file_access_failed", path = path.display()).into_owned()
-            })?;
+        logging::open_private_log_file(&path).with_context(|| {
+            t!("tui.log.file_access_failed", path = path.display()).into_owned()
+        })?;
         Ok(path)
     }
 

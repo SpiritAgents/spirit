@@ -362,57 +362,52 @@ pub(in crate::ui) fn pending_input_header_line_count(app: &TuiViewModel<'_>) -> 
     lines
 }
 
+pub(in crate::ui) fn format_input_cursor_diagnostics(
+    input_chars: usize,
+    input_cursor: usize,
+    max_width: usize,
+    input_cursor_row: u16,
+    input_cursor_col: u16,
+    visual_lines: usize,
+) -> String {
+    format!(
+        "[input] render chars={input_chars} cursor={input_cursor} width={max_width} row={input_cursor_row} col={input_cursor_col} visual_lines={visual_lines}"
+    )
+}
+
 pub(in crate::ui) fn maybe_log_input_cursor_diagnostics(
     app: &TuiViewModel<'_>,
     max_width: usize,
     input_cursor_row: u16,
     input_cursor_col: u16,
 ) {
+    if !logging::input_debug_logging_enabled() {
+        return;
+    }
     let input_chars = app.input.chars().count();
     let should_log = app.input.contains('\n') || input_chars >= 48 || !app.input.is_ascii();
     if !should_log {
         return;
     }
 
-    let preview = sanitize_input_log_preview(&app.input, 96);
-    let signature = format!(
-        "width={max_width}|chars={input_chars}|cursor={}|row={input_cursor_row}|col={input_cursor_col}|preview={preview}",
+    let visual_lines = wrap_editor_text_lines(&app.input, max_width).len();
+    let line = format_input_cursor_diagnostics(
+        input_chars,
         app.input_cursor,
+        max_width,
+        input_cursor_row,
+        input_cursor_col,
+        visual_lines,
     );
 
     INPUT_CURSOR_DEBUG_SIGNATURE.with(|last| {
         let mut last = last.borrow_mut();
-        if last.as_deref() == Some(signature.as_str()) {
+        if last.as_deref() == Some(line.as_str()) {
             return;
         }
-        *last = Some(signature);
-        logging::log_event(&format!(
-            "[input] render chars={} cursor={} width={} row={} col={} visual_lines={} preview={}",
-            input_chars,
-            app.input_cursor,
-            max_width,
-            input_cursor_row,
-            input_cursor_col,
-            wrap_editor_text_lines(&app.input, max_width).len(),
-            preview,
-        ));
+        logging::log_event(&line);
+        *last = Some(line);
     });
-}
-
-pub(in crate::ui) fn sanitize_input_log_preview(text: &str, max_chars: usize) -> String {
-    let mut preview = String::new();
-    for (emitted, ch) in text.chars().enumerate() {
-        if emitted >= max_chars {
-            preview.push('…');
-            break;
-        }
-        match ch {
-            '\n' => preview.push_str("\\n"),
-            '\r' => preview.push_str("\\r"),
-            _ => preview.push(ch),
-        }
-    }
-    preview
 }
 
 pub(in crate::ui) fn summarize_pending_images(paths: &[String], max_width: usize) -> String {

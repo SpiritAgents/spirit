@@ -868,3 +868,15 @@ fn inline_mode_caps_tall_input_without_crushing_overlay() {
         "inline cursor out of bounds: {cursor:?} in 40x{needed}"
     );
 }
+
+#[test]
+fn input_cursor_diagnostics_log_only_metadata_without_plaintext_preview() {
+    let line = format_input_cursor_diagnostics(64, 32, 80, 2, 10, 3);
+    assert!(line.contains("chars=64"));
+    assert!(line.contains("cursor=32"));
+    assert!(line.contains("width=80"));
+    assert!(line.contains("row=2"));
+    assert!(line.contains("col=10"));
+    assert!(line.contains("visual_lines=3"));
+    assert!(!line.contains("preview="));
+}

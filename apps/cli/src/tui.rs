@@ -3,7 +3,6 @@ use rust_i18n::t;
 use std::{
     collections::{BTreeMap, HashMap},
     env, fs,
-    fs::OpenOptions,
     path::Path,
     sync::Arc,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
@@ -1495,22 +1494,6 @@ fn should_log_input_edit(text: &str) -> bool {
     text.contains('\n')
         || text.chars().count() >= 16
         || text.chars().filter(|ch| !ch.is_ascii()).count() >= 8
-}
-
-fn truncate_input_log_preview(text: &str, max_chars: usize) -> String {
-    let mut preview = String::new();
-    for (emitted, ch) in text.chars().enumerate() {
-        if emitted >= max_chars {
-            preview.push('…');
-            break;
-        }
-        match ch {
-            '\n' => preview.push_str("\\n"),
-            '\r' => preview.push_str("\\r"),
-            _ => preview.push(ch),
-        }
-    }
-    preview
 }
 
 fn skill_entry_from_extension_slash(entry: CliExtensionSkillSlashEntry) -> SkillEntry {
