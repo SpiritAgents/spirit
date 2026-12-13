@@ -193,7 +193,8 @@
   "common": {
     "brand": "{{product.name}}",
     "download": "下載",
-    "downloadForPlatform": "下載{{platform}}版"
+    "downloadForPlatform": "下載{{platform}}版",
+    "skipToContent": "跳至主要內容"
   },
   "hero": {
     "sectionAria": "{{product.name}}",

@@ -4,6 +4,7 @@ import { createRelativeLink } from "fumadocs-ui/mdx";
 import { DocsBody, DocsDescription, DocsPage, DocsTitle } from "fumadocs-ui/layouts/docs/page";
 
 import { getMDXComponents } from "@/components/mdx";
+import { DocsPageContainer } from "@/components/docs-page-container";
 import { DocsTOC, DocsTOCPopover, DocsTOCProvider } from "@/components/docs-toc";
 import { getSiteOrigin } from "@/content/site-document";
 import { DEFAULT_LOCALE, getOgLocale, isSupportedLocale, SUPPORTED_LOCALES } from "@/i18n/config";
@@ -30,6 +31,7 @@ export default async function DocsPageRoute({ params }: PageProps) {
       toc={page.data.toc}
       className="max-w-none"
       slots={{
+        container: DocsPageContainer,
         toc: {
           provider: DocsTOCProvider,
           main: DocsTOC,

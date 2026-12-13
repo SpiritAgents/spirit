@@ -36,9 +36,13 @@ function subscribeToMegaRoot(callback: () => void): () => void {
   );
 }
 
-export function DocsMobileSidebarHeader({ className, ...props }: ComponentProps<"header">) {
+export function DocsMobileSidebarHeader({
+  className,
+  ref: _ref,
+  ...props
+}: ComponentProps<"header">) {
   return (
-    <header
+    <div
       id="nd-subnav"
       className={cn(
         "[grid-area:header] pointer-events-none z-30 md:hidden max-md:layout:[--fd-header-height:0px]",
@@ -47,7 +51,7 @@ export function DocsMobileSidebarHeader({ className, ...props }: ComponentProps<
       {...props}
     >
       <DocsMobileMega />
-    </header>
+    </div>
   );
 }
 

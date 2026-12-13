@@ -6,7 +6,8 @@
   "common": {
     "brand": "{{product.name}}",
     "download": "下载",
-    "downloadForPlatform": "下载{{platform}}版本"
+    "downloadForPlatform": "下载{{platform}}版本",
+    "skipToContent": "跳至主要内容"
   },
   "hero": {
     "sectionAria": "{{product.name}}",
