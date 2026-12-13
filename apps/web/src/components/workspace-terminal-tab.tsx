@@ -3,9 +3,12 @@ import { useTranslation } from "react-i18next";
 
 import "@xterm/xterm/css/xterm.css";
 
+import { Terminal as TerminalIcon } from "lucide-react";
+
 import { getElectronShellBridge } from "@/adapters/electron";
 
 import { Button } from "@spiritagent/ui/button";
+import { EmptyCard } from "@spiritagent/ui/empty";
 import { WorkspaceTerminalContextMenu } from "@/components/workspace-terminal-context-menu";
 import { TerminalSelectionMenu } from "@/components/workspace-terminal-selection-menu";
 import { createWorkspaceTerminalSession } from "@/lib/workspace-xterm";
@@ -116,17 +119,37 @@ export function WorkspaceTerminalTab({
   };
 
   if (!trimmed) {
-    return <p className="text-muted-foreground">{t("workspace.openWorkspaceToUse")}</p>;
+    return (
+      <div className="flex min-h-0 flex-1 items-center justify-center">
+        <EmptyCard
+          className="w-full"
+          role="status"
+          icon={<TerminalIcon strokeWidth={1.75} />}
+          title={t("workspace.noWorkspaceTitle")}
+          description={t("workspace.openWorkspaceToUse")}
+        />
+      </div>
+    );
   }
 
   if (!canEmbed) {
-    return <p className="text-muted-foreground">{t("workspace.terminalElectronOnly")}</p>;
+    return (
+      <div className="flex min-h-0 flex-1 items-center justify-center">
+        <EmptyCard
+          className="w-full"
+          role="status"
+          icon={<TerminalIcon strokeWidth={1.75} />}
+          title={t("workspace.terminalDesktopOnlyTitle")}
+          description={t("workspace.terminalDesktopOnly")}
+        />
+      </div>
+    );
   }
 
   return (
     <div className="relative flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-hidden">
       {embedError ? (
-        <div className="flex shrink-0 flex-col gap-2">
+        <div className="flex shrink-0 flex-col gap-2 p-4" role="alert">
           <p className="text-xs text-destructive">{embedError}</p>
           <div className="flex flex-wrap gap-2">
             <Button
