@@ -12,6 +12,10 @@ import type { ProcessToolCounts } from "@/lib/process-tool-category";
 import i18n from "@/lib/i18n";
 import type { ConversationMessageSnapshot, ToolBlockSnapshot } from "@spiritagent/api/types";
 
+vi.mock("@/hooks/useAppearance", () => ({
+  useAppearance: () => ({ resolvedDark: false }),
+}));
+
 beforeEach(async () => {
   await i18n.changeLanguage("en-US");
   vi.stubGlobal(
@@ -314,4 +318,96 @@ test("changing groupId resets approval auto-open state to the new group's awaits
   // Switching to group-b with awaitsUser=true must auto-open group-b.
   view.rerender(renderCard("group-b", true));
   expect(screen.getByRole("button", { expanded: true })).toBeTruthy();
+});
+
+test("renders assistant thinking above tool block when a tool message includes reasoning", () => {
+  const messages: ConversationMessageSnapshot[] = [
+    { id: 1, role: "user", content: "Inspect config", pending: false },
+    {
+      ...toolMessage(20, {
+        toolName: "read_file",
+        toolCallId: "c-20",
+        headline: "Read config.ts",
+      }),
+      aux: { thinking: "Checking configuration keys before editing." },
+    },
+  ];
+
+  const { container } = render(
+    <TooltipProvider>
+      <ProcessCardCollapsible
+        groupId="group-thinking-tool"
+        messageIndices={[1]}
+        messages={messages}
+        toolCounts={makeToolCounts({ explore: 1 })}
+        manualOpen
+        renderToolBlock={(message) => <p>{message.tool?.headline}</p>}
+        readManagedImagePreviewDataUrl={noopPreview}
+        readManagedVideoPreviewUrl={noopPreview}
+      />
+    </TooltipProvider>,
+  );
+
+  const itemWrapper = container.querySelector('[data-conversation-message-id="20"]');
+  expect(itemWrapper).not.toBeNull();
+
+  const thinkingToggle = screen.getByRole("button", { name: "Thought" });
+  const toolHeadline = screen.getByText("Read config.ts");
+  expect(itemWrapper?.contains(thinkingToggle)).toBe(true);
+  expect(itemWrapper?.contains(toolHeadline)).toBe(true);
+  expect(
+    thinkingToggle.compareDocumentPosition(toolHeadline) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+
+  fireEvent.click(thinkingToggle);
+  expect(screen.getByText("Checking configuration keys before editing.")).toBeTruthy();
+});
+
+test("stamps data-conversation-message-id on standalone thinking and tool items for quote links", () => {
+  const messages: ConversationMessageSnapshot[] = [
+    { id: 1, role: "user", content: "Investigate", pending: false },
+    {
+      id: 31,
+      role: "assistant",
+      content: "",
+      pending: false,
+      aux: { thinking: "First inspect the test runner." },
+    },
+    toolMessage(32, {
+      toolName: "shell",
+      toolCallId: "c-32",
+      headline: "Ran unit tests",
+    }),
+  ];
+
+  render(
+    <TooltipProvider>
+      <ProcessCardCollapsible
+        groupId="group-quote-ids"
+        messageIndices={[1, 2]}
+        messages={messages}
+        toolCounts={makeToolCounts({ run: 1 })}
+        manualOpen
+        renderToolBlock={(message) => <p>{message.tool?.headline}</p>}
+        readManagedImagePreviewDataUrl={noopPreview}
+        readManagedVideoPreviewUrl={noopPreview}
+      />
+    </TooltipProvider>,
+  );
+
+  const thinkingToggle = screen.getByRole("button", { name: "Thought" });
+  fireEvent.click(thinkingToggle);
+  const thinkingBody = screen.getByText("First inspect the test runner.");
+  expect(
+    thinkingBody
+      .closest("[data-conversation-message-id]")
+      ?.getAttribute("data-conversation-message-id"),
+  ).toBe("31");
+
+  const toolHeadline = screen.getByText("Ran unit tests");
+  expect(
+    toolHeadline
+      .closest("[data-conversation-message-id]")
+      ?.getAttribute("data-conversation-message-id"),
+  ).toBe("32");
 });
