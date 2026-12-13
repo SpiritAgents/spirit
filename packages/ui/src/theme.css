@@ -423,11 +423,10 @@ html.spirit-reduce-motion [data-slot="animated-collapse-content"] {
 }
 
 [data-slot="button-group"]:has(> [data-variant="outline"])
-  > :is(
+  > :where(
     :hover:not(:disabled):not([aria-disabled="true"]):not(
         [data-disabled]:not([data-disabled="false"])
       ),
-    :focus-visible,
     [aria-expanded="true"],
     [aria-pressed="true"],
     [data-state="open"]
@@ -436,6 +435,16 @@ html.spirit-reduce-motion [data-slot="animated-collapse-content"] {
   box-shadow:
     0 0 0 1px var(--outline-border-hover, var(--border)),
     0 0 0 1px var(--background);
+}
+
+/* Keep keyboard focus distinct from pointer hover/pressed states and preserve the
+   2px focus halo outside the 1px outline segment border (1px border + 2px ring). */
+[data-slot="button-group"]:has(> [data-variant="outline"]) > :focus-visible {
+  z-index: 2;
+  box-shadow:
+    0 0 0 1px var(--outline-border-hover, var(--border)),
+    0 0 0 1px var(--background),
+    0 0 0 3px var(--tw-ring-color, color-mix(in oklab, var(--ring) 50%, transparent));
 }
 
 [data-slot="button-group"]:has(> [data-variant="outline"])[data-orientation]
