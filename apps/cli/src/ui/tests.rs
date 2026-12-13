@@ -77,6 +77,7 @@ fn build_view_model(message: ThreadMessage) -> TuiViewModel<'static> {
         inline_mode: false,
         committed_history_messages: 0,
         committed_trailing_standalone_aux: false,
+        context_usage: None,
     }
 }
 
@@ -1485,4 +1486,104 @@ fn subagent_viewer_scrolls_approval_editor_clamps_cursor_wraps_footer_and_locali
         t!("tui.subagents.status.blocked", locale = "zh-Hans-CN"),
         "已阻塞"
     );
+}
+
+#[test]
+fn running_tool_card_renders_streaming_output_even_when_aux_details_collapsed() {
+    let block = ToolUiBlock {
+        metadata: serde_json::Map::new(),
+        tool_call_id: Some("shell-stream-1".to_string()),
+        parent_tool_call_id: None,
+        tool_name: "shell".to_string(),
+        provider_tool_label: None,
+        phase: ToolUiPhase::Running,
+        headline: "Running shell".to_string(),
+        detail_lines: vec!["cargo test".to_string()],
+        image_paths: Vec::new(),
+        video_paths: Vec::new(),
+        args_excerpt: Some("{\"command\":\"cargo test\"}".to_string()),
+        output_excerpt: Some("…\nrunning 3 tests\ntest ok".to_string()),
+        suppress_expand: None,
+    };
+    let rendered = render_text_lines(render_tool_card_lines(Style::default(), &block, false));
+    assert!(
+        rendered.iter().any(|line| line.contains("running 3 tests")),
+        "expected streaming shell output on running card, got: {rendered:?}"
+    );
+    assert!(
+        !rendered.iter().any(|line| line.contains("\"command\"")),
+        "args_excerpt should remain collapsed when show_aux_details is false"
+    );
+}
+
+#[test]
+fn footer_renders_context_usage_with_and_without_context_length() {
+    let mut app = build_view_model(ThreadMessage::new(MessageRole::Agent, "hi"));
+    let mut cfg = AppConfig {
+        active_model: crate::model_registry::ModelRef {
+            provider_id: "p1".to_string(),
+            name: "demo-model".to_string(),
+        },
+        ..Default::default()
+    };
+    app.config = Cow::Owned(cfg.clone());
+    app.context_usage = Some(crate::view::ContextUsageView {
+        input_tokens: 12_300,
+        output_tokens: 450,
+        total_tokens: 12_750,
+    });
+
+    let without_limit = render_text_lines(vec![build_footer_line(&app, 100)]);
+    assert!(
+        without_limit[0].contains("ctx 12.3k  |  demo-model"),
+        "unexpected footer without contextLength: {:?}",
+        without_limit[0]
+    );
+
+    cfg.providers.push(crate::model_registry::ProviderEntry {
+        id: "p1".to_string(),
+        manual_models: vec![crate::model_registry::ManualModelEntry {
+            name: "demo-model".to_string(),
+            profile: Some(serde_json::json!({ "contextLength": 128_000 })),
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+    app.config = Cow::Owned(cfg);
+    let baseline_line = build_footer_line(&app, 100);
+    let baseline_ctx_style = baseline_line
+        .spans
+        .iter()
+        .find(|span| span.content.contains("ctx "))
+        .expect("expected baseline context usage span in footer")
+        .style;
+    let with_limit = render_text_lines(vec![baseline_line]);
+    assert!(
+        with_limit[0].contains("ctx 12.3k/128k (10%)  |  demo-model"),
+        "unexpected footer with contextLength: {:?}",
+        with_limit[0]
+    );
+
+    // High context usage (85% and 98%) must remain neutral footer gray without yellow/red styling.
+    for input_tokens in [108_800_u64, 125_440_u64] {
+        app.context_usage = Some(crate::view::ContextUsageView {
+            input_tokens,
+            output_tokens: 450,
+            total_tokens: input_tokens + 450,
+        });
+        let line = build_footer_line(&app, 100);
+        let ctx_span = line
+            .spans
+            .iter()
+            .find(|span| span.content.contains("ctx "))
+            .expect("expected context usage span in footer");
+        assert_eq!(
+            ctx_span.style, baseline_ctx_style,
+            "context usage badge should stay neutral footer gray at {input_tokens} tokens"
+        );
+    }
+
+    // Narrow terminals must truncate without panicking.
+    let narrow = render_text_lines(vec![build_footer_line(&app, 20)]);
+    assert!(!narrow[0].is_empty());
 }

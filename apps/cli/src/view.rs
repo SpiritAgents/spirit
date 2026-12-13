@@ -87,6 +87,13 @@ pub enum AssistantAuxKind {
     Compacting,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ContextUsageView {
+    pub input_tokens: u64,
+    pub output_tokens: u64,
+    pub total_tokens: u64,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct AssistantAuxData {
     pub thinking: Option<String>,
@@ -501,6 +508,7 @@ pub struct TuiViewModel<'a> {
     pub inline_mode: bool,
     pub committed_history_messages: usize,
     pub committed_trailing_standalone_aux: bool,
+    pub context_usage: Option<ContextUsageView>,
 }
 
 impl<'a> TuiViewModel<'a> {

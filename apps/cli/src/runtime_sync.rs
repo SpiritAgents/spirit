@@ -20,8 +20,10 @@ use crate::{
     ports::SubagentSessionSummary,
     session::SessionModel,
     tool_ui::{tool_request_from_host_value, tool_request_from_streaming_preview},
-    view::{MessageRole, PendingAssistantAux, ThreadMessage},
+    view::{ContextUsageView, MessageRole, PendingAssistantAux, ThreadMessage},
 };
+
+const STREAMING_TOOL_OUTPUT_TAIL_LINES: usize = 20;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PendingApprovalKind {
@@ -45,11 +47,13 @@ pub(crate) struct RuntimeSyncState {
     pub(crate) pending_session_title: Option<String>,
     pub(crate) events: VecDeque<RuntimeEvent>,
     task_output: HashMap<String, TaskOutput>,
+    tool_output_stream: HashMap<String, TaskOutput>,
 }
 
 impl RuntimeSyncState {
     pub(crate) fn clear_task_output(&mut self) {
         self.task_output.clear();
+        self.tool_output_stream.clear();
     }
 
     pub(crate) fn new() -> Self {
@@ -67,6 +71,7 @@ impl RuntimeSyncState {
             pending_session_title: None,
             events: VecDeque::new(),
             task_output: HashMap::new(),
+            tool_output_stream: HashMap::new(),
         }
     }
 
@@ -138,6 +143,7 @@ impl RuntimeSyncState {
                     request,
                     parent_tool_call_id,
                 } => {
+                    self.tool_output_stream.remove(&tool_call_id);
                     if should_hide_tool_card(&tool_name) {
                         continue;
                     }
@@ -272,7 +278,14 @@ impl RuntimeSyncState {
                             t!("tui.tool.failed", output = error).into_owned(),
                         )));
                 }
-                BridgeRuntimeEvent::ContextUsageUpdated { .. } => {}
+                BridgeRuntimeEvent::ContextUsageUpdated { usage } => {
+                    self.events
+                        .push_back(RuntimeEvent::ContextUsageUpdated(ContextUsageView {
+                            input_tokens: usage.input_tokens,
+                            output_tokens: usage.output_tokens,
+                            total_tokens: usage.total_tokens,
+                        }));
+                }
                 BridgeRuntimeEvent::ProvidersChanged {
                     reason,
                     instance_id,
@@ -283,14 +296,42 @@ impl RuntimeSyncState {
                     });
                 }
                 BridgeRuntimeEvent::ToolExecutionUiUpdated {} => {}
-                // TODO(cli): project tool-execution-output-chunk into TUI shell tool cards.
-                BridgeRuntimeEvent::ToolExecutionOutputChunk { .. } => {}
+                BridgeRuntimeEvent::ToolExecutionOutputChunk {
+                    tool_call_id,
+                    tool_name,
+                    request,
+                    chunk,
+                } => {
+                    if should_hide_tool_card(&tool_name) {
+                        continue;
+                    }
+                    let output = self
+                        .tool_output_stream
+                        .entry(tool_call_id.clone())
+                        .or_default();
+                    output.append(&chunk);
+                    let excerpt = streaming_tool_output_excerpt(output);
+                    let parsed_request = tool_request_from_host_value(request)
+                        .unwrap_or_else(|_| ToolUiRequest::new(tool_name.clone(), Value::Null));
+                    let mut block =
+                        build_tool_running_block(&tool_name, &tool_call_id, None, &parsed_request);
+                    block.output_excerpt = excerpt;
+                    self.events.push_back(RuntimeEvent::UpsertToolMessage {
+                        message: ThreadMessage::with_tool_block(
+                            MessageRole::Agent,
+                            String::new(),
+                            block,
+                        ),
+                        insert: true,
+                    });
+                }
                 BridgeRuntimeEvent::Unknown => {
                     crate::logging::log_event(
                         "[runtime-sync] ignored unrecognized BridgeRuntimeEvent variant (protocol drift)",
                     );
                 }
                 BridgeRuntimeEvent::ToolExecutionFinished { execution } => {
+                    self.tool_output_stream.remove(&execution.tool_call_id);
                     if execution.tool_name == "execute"
                         && let Some(task) = execution
                             .host_ui
@@ -692,6 +733,30 @@ impl RuntimeSyncState {
                 t!("tui.tool.failed", output = error).into_owned(),
             )));
     }
+}
+
+fn streaming_tool_output_excerpt(output: &TaskOutput) -> Option<String> {
+    if output.text.trim().is_empty() {
+        return None;
+    }
+    let normalized = output.text.replace("\r\n", "\n");
+    let lines: Vec<&str> = normalized
+        .lines()
+        .map(|line| {
+            line.rsplit('\r')
+                .find(|segment| !segment.is_empty())
+                .unwrap_or("")
+        })
+        .collect();
+    let trimmed_head = output.truncated || lines.len() > STREAMING_TOOL_OUTPUT_TAIL_LINES;
+    let start = lines.len().saturating_sub(STREAMING_TOOL_OUTPUT_TAIL_LINES);
+    let mut tail = Vec::with_capacity(STREAMING_TOOL_OUTPUT_TAIL_LINES + usize::from(trimmed_head));
+    if trimmed_head {
+        tail.push("…");
+    }
+    tail.extend_from_slice(&lines[start..]);
+    let joined = tail.join("\n");
+    (!joined.trim().is_empty()).then_some(joined)
 }
 
 fn should_hide_tool_card(tool_name: &str) -> bool {
@@ -1193,5 +1258,85 @@ mod tests {
             Some("ls: /missing: No such file or directory\n")
         );
         assert!(!messages[1].content.contains("\"terminal\""));
+    }
+
+    #[test]
+    fn tool_execution_output_chunks_stream_rolling_tail_and_clear_on_finish() {
+        let mut sync = RuntimeSyncState::new();
+        let mut messages = Vec::new();
+
+        sync.apply_bridge_events(vec![BridgeRuntimeEvent::ToolCallStarted {
+            tool_call_id: "shell-1".to_string(),
+            tool_name: "shell".to_string(),
+            request: json!({ "name": "shell", "command": "cargo test" }),
+            parent_tool_call_id: None,
+        }]);
+        for idx in 1..=25 {
+            sync.apply_bridge_events(vec![BridgeRuntimeEvent::ToolExecutionOutputChunk {
+                tool_call_id: "shell-1".to_string(),
+                tool_name: "shell".to_string(),
+                request: json!({ "name": "shell", "command": "cargo test" }),
+                chunk: format!("line-{idx}\n"),
+            }]);
+        }
+        drain_into_messages(&mut sync, &mut messages);
+        assert_eq!(messages.len(), 1);
+        let running = messages[0].tool_block.as_ref().expect("running shell card");
+        assert_eq!(running.phase, ToolUiPhase::Running);
+        let excerpt = running
+            .output_excerpt
+            .as_deref()
+            .expect("streaming output excerpt");
+        assert!(excerpt.starts_with("…\n"));
+        assert!(!excerpt.contains("line-1\n"));
+        assert!(excerpt.contains("line-6"));
+        assert!(excerpt.ends_with("line-25"));
+        assert!(sync.tool_output_stream.contains_key("shell-1"));
+
+        sync.apply_bridge_events(vec![BridgeRuntimeEvent::ToolExecutionFinished {
+            execution: BridgeToolExecution {
+                host_ui: None,
+                tool_call_id: "shell-1".to_string(),
+                tool_name: "shell".to_string(),
+                request: json!({ "name": "shell", "command": "cargo test" }),
+                output: json!({
+                    "terminal": "zsh",
+                    "workspace": "/repo",
+                    "command": "cargo test",
+                    "exitCode": 0,
+                    "output": "ok\n",
+                })
+                .to_string(),
+                failed: false,
+            },
+        }]);
+        drain_into_messages(&mut sync, &mut messages);
+        assert!(!sync.tool_output_stream.contains_key("shell-1"));
+        let finished = messages[0]
+            .tool_block
+            .as_ref()
+            .expect("finished shell card");
+        assert_eq!(finished.phase, ToolUiPhase::Succeeded);
+        assert_eq!(finished.output_excerpt.as_deref(), Some("ok\n"));
+    }
+
+    #[test]
+    fn context_usage_updated_emits_runtime_event() {
+        let mut sync = RuntimeSyncState::new();
+        sync.apply_bridge_events(vec![BridgeRuntimeEvent::ContextUsageUpdated {
+            usage: crate::host_protocol::bridge::BridgeLlmTokenUsage {
+                input_tokens: 12_345,
+                output_tokens: 678,
+                total_tokens: 13_023,
+            },
+        }]);
+        assert!(matches!(
+            sync.events.pop_front(),
+            Some(RuntimeEvent::ContextUsageUpdated(ContextUsageView {
+                input_tokens: 12_345,
+                output_tokens: 678,
+                total_tokens: 13_023,
+            }))
+        ));
     }
 }

@@ -515,8 +515,7 @@ pub(crate) enum BridgeRuntimeEvent {
     ToolExecutionFinished { execution: BridgeToolExecution },
     #[serde(rename = "tool-execution-ui-updated")]
     ToolExecutionUiUpdated {},
-    /// Incremental shell stdout/stderr while `shell` runs in the background.
-    /// CLI TUI does not render chunks yet; Desktop projects them into tool cards.
+    /// Incremental shell stdout/stderr while `shell` runs.
     #[serde(rename = "tool-execution-output-chunk")]
     ToolExecutionOutputChunk {
         #[serde(alias = "toolCallId")]

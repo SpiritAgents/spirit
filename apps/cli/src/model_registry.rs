@@ -259,6 +259,24 @@ impl AppConfig {
         self.active_model.name.as_str()
     }
 
+    pub fn active_model_context_length(&self) -> Option<u64> {
+        let provider = self.find_provider_entry(&self.active_model.provider_id)?;
+        let model_name = self.active_model.name.as_str();
+        let pref_ctx = Self::find_model_preferences_in_provider(provider, model_name)
+            .and_then(|prefs| prefs.profile.as_ref())
+            .and_then(|profile| profile.get("contextLength"))
+            .and_then(Value::as_u64)
+            .filter(|&value| value > 0);
+        if pref_ctx.is_some() {
+            return pref_ctx;
+        }
+        Self::find_manual_model_in_provider(provider, model_name)
+            .and_then(|manual| manual.profile.as_ref())
+            .and_then(|profile| profile.get("contextLength"))
+            .and_then(Value::as_u64)
+            .filter(|&value| value > 0)
+    }
+
     /// Serializes non-provider config fields for `host.replaceConfig`, stripping `providers`
     /// so the CLI never overwrites or mutates `providers[]` outside `provider.*` RPCs.
     pub fn serialize_non_provider_config(&self) -> Result<Value> {

@@ -133,6 +133,7 @@ pub struct TuiShell {
     /// True when a `provider.changed` event arrived while a turn was busy;
     /// synced once idle so `session.replaceConfig` never aborts an active turn.
     pending_provider_config_sync: bool,
+    context_usage: Option<crate::view::ContextUsageView>,
 }
 
 impl TuiShell {
@@ -197,6 +198,7 @@ impl TuiShell {
             inline_scrollback: inline::InlineScrollback::new(),
             pending_tui_mode: None,
             pending_provider_config_sync: false,
+            context_usage: None,
         }
     }
 
@@ -297,6 +299,7 @@ impl TuiShell {
             inline_scrollback: inline::InlineScrollback::new(),
             pending_tui_mode: None,
             pending_provider_config_sync: false,
+            context_usage: None,
         };
 
         if let Err(err) = shell.runtime.prime_workspace_file_reference_index() {
@@ -620,6 +623,7 @@ impl TuiShell {
         self.pending_assistant_msg_index = None;
         self.last_completed_assistant_msg_index = None;
         self.last_turn_can_continue = false;
+        self.context_usage = None;
         if self.inline_mode {
             self.inline_scrollback.reset();
         }
@@ -806,6 +810,7 @@ impl TuiShell {
         self.pending_assistant_msg_index = None;
         self.last_completed_assistant_msg_index = None;
         self.last_turn_can_continue = false;
+        self.context_usage = None;
         self.session_notices.clear();
         self.clear_input_history();
     }
