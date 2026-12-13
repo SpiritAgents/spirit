@@ -1,4 +1,4 @@
-import { THREAD_SIDEBAR_MIN_WIDTH_PX } from "@/lib/desktop-chrome";
+import { THREAD_SIDEBAR_MIN_WIDTH_PX } from "@spiritagent/ui/chrome/chrome-tokens";
 
 const DEMO_WINDOW_LAYOUT_STORAGE_KEYS = [
   "spirit-desktop-session-sidebar-width-px",
@@ -35,7 +35,7 @@ export function writeThreadSidebarWidthPx(_widthPx: number): void {
 
 export const WORKSPACE_TOOLS_MIN_WIDTH_PX = 240;
 export const WORKSPACE_TOOLS_DEFAULT_VIEWPORT_WIDTH_PX = 1200;
-const WORKSPACE_TOOLS_DEFAULT_WIDTH_PX = WORKSPACE_TOOLS_MIN_WIDTH_PX;
+export const WORKSPACE_TOOLS_DEFAULT_WIDTH_PX = 280;
 const WORKSPACE_TOOLS_VIEWPORT_MAX_WIDTH_RATIO = 0.62;
 
 /** Design mode: conversation 5, workspace tools (browser) 7. */
