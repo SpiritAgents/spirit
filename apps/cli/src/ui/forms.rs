@@ -74,6 +74,17 @@ pub(in crate::ui) fn bottom_form_text_field_outer_height(
         .saturating_add(help_height)
 }
 
+fn display_text_value<'a>(value: &'a str, secret: bool) -> std::borrow::Cow<'a, str> {
+    if !secret || value.is_empty() {
+        return std::borrow::Cow::Borrowed(value);
+    }
+    let masked: String = value
+        .chars()
+        .map(|ch| if ch == '\n' { '\n' } else { '•' })
+        .collect();
+    std::borrow::Cow::Owned(masked)
+}
+
 pub(in crate::ui) fn bottom_form_field_outer_height(
     field: &BottomFormFieldView,
     field_width: usize,
@@ -86,15 +97,21 @@ pub(in crate::ui) fn bottom_form_field_outer_height(
                 .max(1) as u16
         }
         BottomFormFieldEditorView::Text {
-            value, placeholder, ..
-        } => bottom_form_text_field_outer_height(
-            &field.label,
-            &field.help,
             value,
             placeholder,
-            field_width,
-            text_inner_w,
-        ),
+            secret,
+            ..
+        } => {
+            let display_value = display_text_value(value, *secret);
+            bottom_form_text_field_outer_height(
+                &field.label,
+                &field.help,
+                &display_value,
+                placeholder,
+                field_width,
+                text_inner_w,
+            )
+        }
         BottomFormFieldEditorView::Choice { .. } => 3,
         BottomFormFieldEditorView::Checkbox { .. } => {
             let help_lines = if field.help.trim().is_empty() {
@@ -136,12 +153,20 @@ pub(in crate::ui) fn bottom_form_block_height(form: &BottomFormView, panel_width
         })
         .sum::<u32>();
     let field_gaps = form.fields.len().saturating_sub(1) as u32;
+    let error_height = form
+        .error_message
+        .as_deref()
+        .map(str::trim)
+        .filter(|msg| !msg.is_empty())
+        .map(|msg| bottom_form_footer_height(msg, content_w) as u32)
+        .unwrap_or(0);
     let footer_gap = if form.fields.is_empty() { 0 } else { 1 };
     let footer_height = bottom_form_footer_height(&form.footer_hint, content_w) as u32;
 
     fields_height
         .saturating_add(field_gaps)
         .saturating_add(footer_gap)
+        .saturating_add(error_height)
         .saturating_add(footer_height)
         .saturating_add(4) as u16
 }
@@ -611,6 +636,7 @@ pub(in crate::ui) fn draw_ask_questions_form(
                         cursor_chars: question.custom_input.cursor,
                         is_selected: row_selected,
                         disabled: false,
+                        secret: false,
                     },
                 )
             };
@@ -1175,11 +1201,26 @@ pub(in crate::ui) fn draw_bottom_form(
     let footer_lines =
         build_bottom_form_footer_lines(&form.footer_hint, content_area.width as usize);
     let footer_height = footer_lines.len().max(1) as u16;
+    let error_lines: Vec<Line<'static>> = form
+        .error_message
+        .as_deref()
+        .map(str::trim)
+        .filter(|msg| !msg.is_empty())
+        .map(|msg| {
+            build_bottom_form_footer_lines(msg, content_area.width as usize)
+                .into_iter()
+                .map(|line| patch_line_foreground(line, Some(Color::Red)))
+                .collect()
+        })
+        .unwrap_or_default();
     let footer_gap = if form.fields.is_empty() { 0 } else { 1 };
     let footer_y = content_area
         .y
         .saturating_add(content_area.height.saturating_sub(footer_height));
-    let fields_limit_y = footer_y.saturating_sub(footer_gap);
+    let rendered_error_height =
+        (error_lines.len() as u16).min(footer_y.saturating_sub(content_area.y));
+    let error_y = footer_y.saturating_sub(rendered_error_height);
+    let fields_limit_y = error_y.saturating_sub(footer_gap);
     let visible_height = fields_limit_y.saturating_sub(content_area.y) as usize;
     let effective_scroll = generic_bottom_form_effective_scroll(
         form,
@@ -1206,7 +1247,7 @@ pub(in crate::ui) fn draw_bottom_form(
                 placeholder,
                 cursor,
                 disabled,
-                ..
+                secret,
             } => draw_bottom_form_text_field(
                 frame,
                 field_area,
@@ -1218,6 +1259,7 @@ pub(in crate::ui) fn draw_bottom_form(
                     cursor_chars: *cursor,
                     is_selected: index == form.selected_field,
                     disabled: *disabled,
+                    secret: *secret,
                 },
             ),
             BottomFormFieldEditorView::Choice { options, selected } => {
@@ -1247,6 +1289,20 @@ pub(in crate::ui) fn draw_bottom_form(
         if index == form.selected_field {
             cursor = field_cursor;
         }
+    }
+
+    if rendered_error_height > 0 {
+        let error_area = Rect {
+            x: content_area.x,
+            y: error_y,
+            width: content_area.width,
+            height: rendered_error_height,
+        };
+        let visible_error_lines: Vec<Line<'static>> = error_lines
+            .into_iter()
+            .take(rendered_error_height as usize)
+            .collect();
+        frame.render_widget(Paragraph::new(visible_error_lines), error_area);
     }
 
     let footer_area = Rect {
@@ -1532,6 +1588,7 @@ pub(in crate::ui) struct DrawBottomFormTextFieldParams<'a> {
     pub cursor_chars: usize,
     pub is_selected: bool,
     pub disabled: bool,
+    pub secret: bool,
 }
 
 pub(in crate::ui) fn draw_bottom_form_text_field(
@@ -1547,7 +1604,9 @@ pub(in crate::ui) fn draw_bottom_form_text_field(
         cursor_chars,
         is_selected,
         disabled,
+        secret,
     } = params;
+    let display_value = display_text_value(value, secret);
     // Remaining rows from `next_y` to the bottom of `area` must stay clear of the bottom footer (shortcut hints) and must not draw outside the area.
     let bottom_exclusive = area.y.saturating_add(area.height);
     let mut next_y = area.y;
@@ -1589,9 +1648,10 @@ pub(in crate::ui) fn draw_bottom_form_text_field(
     }
 
     let text_inner_w = area.width.saturating_sub(2).max(1) as usize;
-    let body_natural = bottom_form_text_field_body_outer_height(value, placeholder, text_inner_w);
+    let body_natural =
+        bottom_form_text_field_body_outer_height(&display_value, placeholder, text_inner_w);
     let body_height = body_natural.min(bottom_exclusive.saturating_sub(next_y));
-    let inner_for_cursor = if body_height > 0 {
+    let cursor_position = if body_height > 0 {
         let body_area = Rect {
             x: area.x,
             y: next_y,
@@ -1609,15 +1669,45 @@ pub(in crate::ui) fn draw_bottom_form_text_field(
         let inner = block.inner(body_area);
         frame.render_widget(block, body_area);
 
-        let mut lines =
-            build_bottom_form_text_lines(value, placeholder, inner.width as usize, is_selected);
+        let lines = build_bottom_form_text_lines(
+            &display_value,
+            placeholder,
+            inner.width as usize,
+            is_selected,
+        );
         let max_inner_lines = usize::from(inner.height);
-        if lines.len() > max_inner_lines {
-            lines.truncate(max_inner_lines);
-        }
-        frame.render_widget(Paragraph::new(lines), inner);
+        let active_cursor = if is_selected && !disabled && inner.height > 0 && inner.width > 0 {
+            let prefix: String = display_value.chars().take(cursor_chars).collect();
+            Some(wrapped_text_cursor_position(&prefix, inner.width as usize))
+        } else {
+            None
+        };
+        let scroll_top = if let Some((cursor_row, _)) = active_cursor
+            && max_inner_lines > 0
+        {
+            let max_scroll = lines.len().saturating_sub(max_inner_lines);
+            cursor_row
+                .saturating_add(1)
+                .saturating_sub(max_inner_lines)
+                .min(max_scroll)
+        } else {
+            0
+        };
+        let visible_lines: Vec<Line<'static>> = lines
+            .into_iter()
+            .skip(scroll_top)
+            .take(max_inner_lines)
+            .collect();
+        frame.render_widget(Paragraph::new(visible_lines), inner);
         next_y = next_y.saturating_add(body_height);
-        Some(inner)
+
+        active_cursor.map(|(cursor_row, cursor_col)| {
+            let visible_row = cursor_row
+                .saturating_sub(scroll_top)
+                .min(max_inner_lines.saturating_sub(1));
+            let visible_col = cursor_col.min(inner.width.saturating_sub(1) as usize);
+            (inner.x + visible_col as u16, inner.y + visible_row as u16)
+        })
     } else {
         None
     };
@@ -1642,26 +1732,7 @@ pub(in crate::ui) fn draw_bottom_form_text_field(
         }
     }
 
-    if !is_selected || disabled {
-        return None;
-    }
-
-    let inner = inner_for_cursor?;
-    if inner.height == 0 {
-        return None;
-    }
-
-    let prefix: String = value.chars().take(cursor_chars).collect();
-    let (row, col) = wrapped_text_cursor_position(&prefix, inner.width as usize);
-    let row_u = u16::try_from(row).unwrap_or(u16::MAX);
-    if row_u >= inner.height {
-        return None;
-    }
-
-    Some((
-        inner.x + col.min(inner.width.saturating_sub(1) as usize) as u16,
-        inner.y + row_u,
-    ))
+    cursor_position
 }
 
 pub(in crate::ui) fn draw_bottom_form_choice_field(
@@ -1829,6 +1900,7 @@ mod tests {
                         cursor: 4,
                         placeholder: "my-server".to_string(),
                         disabled: false,
+                        secret: false,
                     },
                 },
                 BottomFormFieldView {
@@ -1853,6 +1925,7 @@ mod tests {
             selected_field,
             footer_hint: "Enter to save · Esc to cancel".to_string(),
             scroll_offset: 0,
+            error_message: None,
         }
     }
 
@@ -2004,6 +2077,7 @@ mod tests {
             selected_field: 11,
             footer_hint: "Space toggle · Enter save".to_string(),
             scroll_offset: 0,
+            error_message: None,
         };
         let mut terminal = Terminal::new(TestBackend::new(60, 12)).unwrap();
         let mut result = BottomFormRenderResult {
@@ -2038,6 +2112,7 @@ mod tests {
                 cursor: 0,
                 placeholder: String::new(),
                 disabled: false,
+                secret: false,
             },
         };
         // label (1) + bordered 3-line body (5) + help (1) = 7
@@ -2147,5 +2222,128 @@ mod tests {
             last_line.contains('└') && last_line.contains('┘'),
             "bottom border should stay intact: {last_line:?}"
         );
+    }
+
+    #[test]
+    fn secret_text_field_masks_value_and_keeps_placeholder_visible_when_empty() {
+        let mut terminal = Terminal::new(TestBackend::new(40, 6)).unwrap();
+        let mut secret_cursor = None;
+        terminal
+            .draw(|frame| {
+                secret_cursor = draw_bottom_form_text_field(
+                    frame,
+                    Rect::new(0, 0, 40, 5),
+                    DrawBottomFormTextFieldParams {
+                        label: "API Key",
+                        help: "",
+                        value: "sk-live-secret-9999",
+                        placeholder: "Enter API key",
+                        cursor_chars: 19,
+                        is_selected: true,
+                        disabled: false,
+                        secret: true,
+                    },
+                );
+            })
+            .unwrap();
+        let rendered = render_buffer_text(&terminal);
+        assert!(
+            !rendered.contains("sk-live"),
+            "secret value leaked in plaintext: {rendered}"
+        );
+        assert!(
+            rendered.contains(&"•".repeat(19)),
+            "expected 19 mask bullets: {rendered}"
+        );
+        assert_eq!(secret_cursor, Some((20, 2)));
+
+        let mut empty_terminal = Terminal::new(TestBackend::new(40, 6)).unwrap();
+        empty_terminal
+            .draw(|frame| {
+                draw_bottom_form_text_field(
+                    frame,
+                    Rect::new(0, 0, 40, 5),
+                    DrawBottomFormTextFieldParams {
+                        label: "API Key",
+                        help: "",
+                        value: "",
+                        placeholder: "Enter API key",
+                        cursor_chars: 0,
+                        is_selected: true,
+                        disabled: false,
+                        secret: true,
+                    },
+                );
+            })
+            .unwrap();
+        assert!(render_buffer_text(&empty_terminal).contains("Enter API key"));
+    }
+
+    #[test]
+    fn overflowing_text_field_scrolls_vertically_to_keep_cursor_visible() {
+        let value = "line 1\nline 2\nline 3\nline 4\nline 5";
+        let cursor_at_end = value.chars().count();
+        let mut terminal = Terminal::new(TestBackend::new(30, 5)).unwrap();
+        let mut cursor = None;
+        terminal
+            .draw(|frame| {
+                // Label takes 1 row, remaining 4 rows give a bordered box with inner height = 2.
+                cursor = draw_bottom_form_text_field(
+                    frame,
+                    Rect::new(0, 0, 30, 5),
+                    DrawBottomFormTextFieldParams {
+                        label: "Prompt",
+                        help: "",
+                        value,
+                        placeholder: "",
+                        cursor_chars: cursor_at_end,
+                        is_selected: true,
+                        disabled: false,
+                        secret: false,
+                    },
+                );
+            })
+            .unwrap();
+
+        let rendered = render_buffer_text(&terminal);
+        assert!(
+            rendered.contains("line 4") && rendered.contains("line 5"),
+            "overflowing field should scroll to show cursor lines: {rendered}"
+        );
+        assert!(
+            !rendered.contains("line 1"),
+            "top lines should scroll out of view when cursor is at bottom: {rendered}"
+        );
+        assert_eq!(
+            cursor,
+            Some((7, 3)),
+            "cursor must stay inside visible inner rows (y=2..=3): {cursor:?}"
+        );
+    }
+
+    #[test]
+    fn draw_bottom_form_renders_inline_error_message_above_footer_in_red() {
+        rust_i18n::set_locale("en-US");
+        let mut form = sample_multi_field_form(0);
+        form.error_message = Some("Server name is required.".to_string());
+        let mut terminal = Terminal::new(TestBackend::new(64, 24)).unwrap();
+        terminal
+            .draw(|frame| {
+                draw_bottom_form(frame, Rect::new(0, 0, 64, 24), &form);
+            })
+            .unwrap();
+
+        let rendered = render_buffer_text(&terminal);
+        assert!(
+            rendered.contains("Server name is required."),
+            "inline validation error must render inside form: {rendered}"
+        );
+        let has_red_cell = terminal
+            .backend()
+            .buffer()
+            .content
+            .iter()
+            .any(|cell| cell.fg == Color::Red && cell.symbol() != " ");
+        assert!(has_red_cell, "inline validation error should be styled red");
     }
 }

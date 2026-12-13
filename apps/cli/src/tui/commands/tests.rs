@@ -670,3 +670,57 @@ fn skills_and_extensions_forms_support_line_scrolling_and_overlays_block_backgro
     drop(shell);
     let _ = server.join().unwrap();
 }
+
+#[test]
+fn bottom_form_validation_errors_display_inline_and_clear_on_edit() {
+    rust_i18n::set_locale("en-US");
+    let (mut shell, server) = spawn_mock_rpc_shell(|_, _| json!({}));
+    let initial_msg_count = shell.messages.len();
+
+    shell.forms.active = Some(crate::shell::bottom_form::new_mcp_add_form());
+    shell.save_bottom_form();
+    assert_eq!(
+        shell.messages.len(),
+        initial_msg_count,
+        "validation failure must not push a hidden chat message behind the form"
+    );
+    let inline_err = shell
+        .forms
+        .active
+        .as_ref()
+        .and_then(|f| f.error_message.as_deref());
+    assert!(
+        inline_err.is_some_and(|e| !e.is_empty()),
+        "expected inline error_message on active form"
+    );
+
+    shell.bottom_form_insert_char('a');
+    assert_eq!(
+        shell
+            .forms
+            .active
+            .as_ref()
+            .and_then(|f| f.error_message.as_deref()),
+        None,
+        "editing a field should clear the stale inline error"
+    );
+
+    // Same for ModelAddManual validation errors.
+    shell.forms.active = Some(crate::shell::bottom_form::new_manual_model_add_form(
+        "inst-1".to_string(),
+        "Sample",
+    ));
+    shell.save_bottom_form();
+    assert_eq!(shell.messages.len(), initial_msg_count);
+    assert!(
+        shell
+            .forms
+            .active
+            .as_ref()
+            .and_then(|f| f.error_message.as_deref())
+            .is_some()
+    );
+
+    drop(shell);
+    let _ = server.join().unwrap();
+}
