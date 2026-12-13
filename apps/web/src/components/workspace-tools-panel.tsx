@@ -1097,10 +1097,7 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
         </DropdownMenu>
       </div>
 
-      <div
-        className="relative flex min-h-0 flex-1 flex-col overflow-hidden text-xs"
-        aria-live="polite"
-      >
+      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden text-xs">
         {tabs.map((item) => {
           if (item.kind === "mcp-app") {
             const selected =
