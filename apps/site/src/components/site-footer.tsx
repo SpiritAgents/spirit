@@ -5,11 +5,9 @@ import { product } from "@spiritagent/product";
 import { FONT_WEIGHT_NORMAL } from "@/lib/typography";
 
 import { protectBrandTokens } from "@/components/no-translate";
-import { usePathname } from "next/navigation";
 import { useI18n } from "@/i18n/provider";
-import { DOCS_FRAME_CLASS, SITE_FRAME_CLASS } from "@/lib/site-layout";
+import { SITE_FRAME_CLASS } from "@/lib/site-layout";
 import { SPIRIT_GITHUB_REPO_URL, SPIRIT_RELEASES_URL } from "@/lib/github-links";
-import { cn } from "@spiritagent/ui/cn";
 
 function XMark(props: SVGProps<SVGSVGElement>) {
   return (
@@ -52,8 +50,6 @@ const CURRENT_YEAR = new Date().getFullYear();
  * links default to the body color and shift to muted on hover.
  */
 export function SiteFooter() {
-  const pathname = usePathname();
-  const isDocs = /\/docs(?:\/|$)/.test(pathname);
   const { messages, localizedPath } = useI18n();
   const fm = messages.footer;
   const nav = messages.hero.nav;
@@ -85,11 +81,7 @@ export function SiteFooter() {
 
   return (
     <footer className="relative z-10 shrink-0 bg-background pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-16 sm:pt-20">
-      <div
-        className={cn(
-          isDocs ? DOCS_FRAME_CLASS : `${SITE_FRAME_CLASS} mx-auto px-5 sm:px-10 md:px-12`,
-        )}
-      >
+      <div className={`${SITE_FRAME_CLASS} mx-auto`}>
         <nav className="grid grid-cols-2 gap-x-8 gap-y-12" aria-label={fm.navAria}>
           {columns.map((col) => (
             <div key={col.id} className="min-w-0">
