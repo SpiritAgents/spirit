@@ -578,6 +578,10 @@
     "diagramZoomIn": "放大",
     "diagramZoomOut": "縮小",
     "diagramZoomReset": "重設縮放與平移",
+    "diagramPreviewTitle": "圖表預覽",
+    "mermaidChartLabel": "Mermaid 圖表",
+    "mermaidRenderError": "Mermaid 錯誤：{{error}}",
+    "mermaidRenderFailed": "渲染 Mermaid 圖表失敗",
     "typeMessage": "輸入訊息…",
     "emptyMessage": "空訊息",
     "doodle": {

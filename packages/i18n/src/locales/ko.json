@@ -578,6 +578,10 @@
     "diagramZoomIn": "확대",
     "diagramZoomOut": "축소",
     "diagramZoomReset": "확대/축소 및 이동 초기화",
+    "diagramPreviewTitle": "다이어그램 미리 보기",
+    "mermaidChartLabel": "Mermaid 다이어그램",
+    "mermaidRenderError": "Mermaid 오류: {{error}}",
+    "mermaidRenderFailed": "Mermaid 다이어그램을 렌더링하지 못했습니다",
     "typeMessage": "메시지를 입력하세요…",
     "emptyMessage": "빈 메시지",
     "doodle": {

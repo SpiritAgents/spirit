@@ -8,7 +8,7 @@ import type { CustomRendererProps } from "streamdown";
 import { LOCAL_IMAGE_FLOATING_ACTION_BUTTON_CLASS } from "../image-preview-dialog.js";
 import { SpiritMermaidChart } from "./spirit-mermaid-chart.js";
 import { Button } from "../button.js";
-import { Dialog, DialogClose, DialogContent } from "../dialog.js";
+import { Dialog, DialogClose, DialogContent, DialogTitle } from "../dialog.js";
 import { Spinner } from "../spinner.js";
 import { getSpiritMermaidConfig } from "./markdown-mermaid-theme.js";
 import { cn } from "../cn.js";
@@ -43,6 +43,9 @@ function MermaidPreviewDialog({
         showCloseButton={false}
         className="w-auto max-w-none gap-0 border-0 bg-transparent p-0 shadow-none ring-0 sm:max-w-none"
       >
+        <DialogTitle className="sr-only">
+          {t("app.diagramPreviewTitle", { defaultValue: "Diagram Preview" })}
+        </DialogTitle>
         <div
           data-spirit-mermaid-preview
           className={cn(

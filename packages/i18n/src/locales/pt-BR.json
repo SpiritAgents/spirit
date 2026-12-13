@@ -578,6 +578,10 @@
     "diagramZoomIn": "Aumentar Zoom",
     "diagramZoomOut": "Reduzir Zoom",
     "diagramZoomReset": "Redefinir Zoom e Pan",
+    "diagramPreviewTitle": "Pré-visualização do Diagrama",
+    "mermaidChartLabel": "Diagrama Mermaid",
+    "mermaidRenderError": "Erro do Mermaid: {{error}}",
+    "mermaidRenderFailed": "Falha ao renderizar o diagrama Mermaid",
     "typeMessage": "Digite uma mensagem…",
     "emptyMessage": "Mensagem vazia",
     "doodle": {
