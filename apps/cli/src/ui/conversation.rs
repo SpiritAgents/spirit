@@ -726,7 +726,6 @@ pub(in crate::ui) fn build_wrapped_history_cached(
     let mut message_ranges = Vec::with_capacity(grouped.len());
     let mut image_blocks = Vec::new();
     let mut visual_cursor = 0usize;
-    let mut logical_cursor = 0usize;
 
     if skipped > 0 {
         let skipped_line = Line::from(vec![
@@ -760,7 +759,6 @@ pub(in crate::ui) fn build_wrapped_history_cached(
             }),
         });
         visual_cursor += visual_len;
-        logical_cursor += 1;
     }
 
     let rendered_count = grouped.len();
@@ -769,7 +767,6 @@ pub(in crate::ui) fn build_wrapped_history_cached(
             && shares_assembled_execute_group(&grouped[idx], &grouped[idx + 1]);
         let has_trailing_blank = idx + 1 < rendered_count && !same_group_with_next;
         let entry = &grouped[idx];
-        let start_logical = logical_cursor;
         let start_visual = visual_cursor;
 
         if let Some(image_block) = entry.block.pending_image_block.as_ref() {
@@ -801,20 +798,15 @@ pub(in crate::ui) fn build_wrapped_history_cached(
             block: Arc::clone(&entry.block),
         });
         visual_cursor += seg_visual_len;
-        logical_cursor += entry.block.logical_line_count;
 
-        let end_logical = logical_cursor.saturating_sub(1);
         if let Some(message_id) = entry.message_id
-            && start_logical <= end_logical
+            && block_visual_len > 0
         {
             message_ranges.push(ConversationMessageRenderRange {
                 message_id,
-                start_line: start_logical,
-                end_line: end_logical,
+                start_line: start_visual,
+                end_line: start_visual + block_visual_len - 1,
             });
-        }
-        if has_trailing_blank {
-            logical_cursor += 1;
         }
     }
 
