@@ -116,3 +116,59 @@ test("submits a single-choice custom answer with Enter but not during IME compos
     single: { selectedOptionIds: [], customText: "Custom only" },
   });
 });
+
+test("displays step progress between navigation buttons for multi-question flows, exposes aria-pressed, and supports Mod+Enter in multi-select custom input", () => {
+  const onSubmit = vi.fn();
+  render(
+    <Harness
+      onSubmit={onSubmit}
+      onSkip={() => {}}
+      snapshot={{ ...pendingQuestions, toolCallId: "questions-step-a11y" }}
+    />,
+  );
+
+  const counter = screen.getByText("1 / 2");
+  const prevBtn = screen.getByRole("button", { name: "Previous question" });
+  const nextBtn = screen.getByRole("button", { name: "Next question" });
+  expect(prevBtn.compareDocumentPosition(counter) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(counter.compareDocumentPosition(nextBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+  const alphaBtn = screen.getByRole("button", { name: /Alpha$/ });
+  expect(alphaBtn.getAttribute("aria-pressed")).toBe("false");
+  fireEvent.click(alphaBtn);
+
+  expect(screen.getByText("2 / 2")).toBeTruthy();
+  const betaBtn = screen.getByRole("button", { name: /Beta$/ });
+  const gammaBtn = screen.getByRole("button", { name: /Gamma$/ });
+  expect(betaBtn.getAttribute("aria-pressed")).toBe("false");
+  expect(gammaBtn.getAttribute("aria-pressed")).toBe("false");
+  expect(betaBtn.querySelector("svg")).toBeNull();
+
+  fireEvent.click(betaBtn);
+  expect(betaBtn.getAttribute("aria-pressed")).toBe("true");
+  expect(betaBtn.querySelector("svg")).toBeNull();
+  expect(gammaBtn.getAttribute("aria-pressed")).toBe("false");
+
+  const customInput = screen.getByLabelText("Add details or an unlisted option");
+  fireEvent.change(customInput, { target: { value: "Extra detail" } });
+  fireEvent.keyDown(customInput, { key: "Enter", metaKey: true });
+  expect(onSubmit).toHaveBeenCalledWith({
+    single: { selectedOptionIds: ["alpha"], customText: "" },
+    multi: { selectedOptionIds: ["beta"], customText: "Extra detail" },
+  });
+});
+
+test("omits step counter for single-question prompts", () => {
+  render(
+    <Harness
+      onSubmit={() => {}}
+      onSkip={() => {}}
+      snapshot={{
+        ...pendingQuestions,
+        request: { questions: [pendingQuestions.request.questions[0]!] },
+      }}
+    />,
+  );
+
+  expect(screen.queryByText("1 / 1")).toBeNull();
+});
