@@ -65,8 +65,8 @@ export type CommandPayloads = {
   forgetWorkspace: { request: ForgetWorkspaceRequest };
   commitChanges: { request: CommitChangesRequest };
   updateConfig: { request: UpdateConfigRequest };
-  setLoopEnabled: { enabled: boolean };
-  setApprovalLevel: { approvalLevel: ApprovalLevel };
+  setLoopEnabled: { enabled: boolean; sessionId?: string };
+  setApprovalLevel: { approvalLevel: ApprovalLevel; sessionId?: string };
   setPendingGitBranch: { branch: string };
   setWorkLocation: { workLocation: WorkLocationKind };
   checkoutGitBranch: CheckoutGitBranchRequest;
@@ -120,8 +120,8 @@ export type CommandPayloads = {
   deleteSkill: { request: DeleteSkillRequest };
   submitGitChip: { request: SubmitGitChipRequest };
   submitStartImplementing: undefined;
-  exportSession: undefined;
-  compactHistory: undefined;
+  exportSession: { sessionId?: string } | undefined;
+  compactHistory: { sessionId?: string } | undefined;
   submitUserTurn: SubmitUserTurnRequest;
   abortConversation: import("./types.js").AbortConversationRequest | undefined;
   abortShell: { toolCallId: string };

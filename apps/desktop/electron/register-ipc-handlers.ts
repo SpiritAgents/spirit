@@ -189,8 +189,13 @@ export function registerDesktopIpcHandlers(deps: DesktopIpcHandlerDeps): void {
     ),
   );
 
-  trustedIpc.handle("desktop:export-session", async () => {
-    const result = (await deps.invokeHostCommand("exportSession")) as {
+  trustedIpc.handle("desktop:export-session", async (_event, request?: { sessionId?: string }) => {
+    const sessionId =
+      request && typeof request.sessionId === "string" ? request.sessionId.trim() : "";
+    const result = (await deps.invokeHostCommand(
+      "exportSession",
+      sessionId ? { sessionId } : undefined,
+    )) as {
       snapshot: DesktopSnapshot;
       path: string;
     };

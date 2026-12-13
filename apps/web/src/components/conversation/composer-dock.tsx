@@ -507,7 +507,10 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
                     approvalLevel={snapshot?.conversation.approvalLevel ?? "default"}
                     disabled={activeSessionReadOnly}
                     onApprovalLevelChange={(level) => {
-                      void runtime.setApprovalLevel(level);
+                      void runtime.setApprovalLevel(
+                        level,
+                        useIsolatedPaneWorkspace && paneSessionId ? paneSessionId : undefined,
+                      );
                     }}
                   />
                 </>
@@ -720,7 +723,10 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
                     approvalLevel={snapshot?.conversation.approvalLevel ?? "default"}
                     disabled={activeSessionReadOnly}
                     onApprovalLevelChange={(level) => {
-                      void runtime.setApprovalLevel(level);
+                      void runtime.setApprovalLevel(
+                        level,
+                        useIsolatedPaneWorkspace && paneSessionId ? paneSessionId : undefined,
+                      );
                     }}
                   />
                   <ComposerContextUsageRing usage={snapshot?.conversation.contextUsage} />

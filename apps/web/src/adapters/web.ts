@@ -381,8 +381,8 @@ export function createWebHostApi(): HostApi {
     submitStartImplementing() {
       return post<DesktopSnapshot>(baseUrl, "/api/start-implementing");
     },
-    compactHistory() {
-      return post<DesktopSnapshot>(baseUrl, "/api/compact");
+    compactHistory(request) {
+      return post<DesktopSnapshot>(baseUrl, "/api/compact", withWebViewingSessionId(request ?? {}));
     },
     submitUserTurn(request) {
       return post<DesktopSnapshot>(baseUrl, "/api/submit", withWebViewingSessionId(request)).then(
@@ -392,11 +392,19 @@ export function createWebHostApi(): HostApi {
         },
       );
     },
-    setLoopEnabled(enabled) {
-      return post<DesktopSnapshot>(baseUrl, "/api/loop", { enabled });
+    setLoopEnabled(enabled, sessionId) {
+      return post<DesktopSnapshot>(
+        baseUrl,
+        "/api/loop",
+        withWebViewingSessionId({ enabled, ...(sessionId ? { sessionId } : {}) }),
+      );
     },
-    setApprovalLevel(approvalLevel) {
-      return post<DesktopSnapshot>(baseUrl, "/api/approval", { approvalLevel });
+    setApprovalLevel(approvalLevel, sessionId) {
+      return post<DesktopSnapshot>(
+        baseUrl,
+        "/api/approval",
+        withWebViewingSessionId({ approvalLevel, ...(sessionId ? { sessionId } : {}) }),
+      );
     },
     setPendingGitBranch(branch) {
       return post<DesktopSnapshot>(baseUrl, "/api/git/pending-branch", { branch });
@@ -441,7 +449,7 @@ export function createWebHostApi(): HostApi {
       return post<DesktopSnapshot>(baseUrl, "/api/rewind-submit", request);
     },
     forkSession(request) {
-      return post<DesktopSnapshot>(baseUrl, "/api/fork-session", request);
+      return post<DesktopSnapshot>(baseUrl, "/api/fork-session", withWebViewingSessionId(request));
     },
     reorderQueuedUserTurn(request) {
       return post<DesktopSnapshot>(baseUrl, "/api/queue/reorder", request);

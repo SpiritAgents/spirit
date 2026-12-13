@@ -26,7 +26,11 @@ export const conversationRoutes: readonly StaticApiRoute[] = [
   {
     method: "POST",
     path: "/api/compact",
-    handler: ({ runHostCommand }) => runHostCommand("compactHistory"),
+    handler: ({ body, runHostCommand }) => {
+      const obj = optionalObject(body);
+      const sessionId = obj ? optionalString(obj, "sessionId", { trim: true }) : undefined;
+      return runHostCommand("compactHistory", sessionId ? { sessionId } : undefined);
+    },
   },
   {
     method: "POST",
@@ -55,7 +59,11 @@ export const conversationRoutes: readonly StaticApiRoute[] = [
     handler: ({ body, runHostCommand }) => {
       const obj = requireObject(body);
       const enabled = requireBoolean(obj, "enabled");
-      return runHostCommand("setLoopEnabled", { enabled });
+      const sessionId = optionalString(obj, "sessionId", { trim: true });
+      return runHostCommand("setLoopEnabled", {
+        enabled,
+        ...(sessionId ? { sessionId } : {}),
+      });
     },
   },
   {
@@ -76,7 +84,11 @@ export const conversationRoutes: readonly StaticApiRoute[] = [
         });
       }
       const approvalLevel = decodeApprovalLevel(obj.approvalLevel, "approvalLevel");
-      return runHostCommand("setApprovalLevel", { approvalLevel });
+      const sessionId = optionalString(obj, "sessionId", { trim: true });
+      return runHostCommand("setApprovalLevel", {
+        approvalLevel,
+        ...(sessionId ? { sessionId } : {}),
+      });
     },
   },
   {
@@ -114,10 +126,12 @@ export const conversationRoutes: readonly StaticApiRoute[] = [
       const obj = requireObject(body);
       const messageId = requireFiniteNumber(obj, "messageId");
       const listIndex = optionalFiniteNumber(obj, "listIndex");
+      const sessionId = optionalString(obj, "sessionId", { trim: true });
       return runHostCommand("forkSession", {
         request: {
           messageId,
           ...(listIndex !== undefined ? { listIndex } : {}),
+          ...(sessionId ? { sessionId } : {}),
         },
       });
     },

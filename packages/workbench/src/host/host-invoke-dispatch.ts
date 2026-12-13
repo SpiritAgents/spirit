@@ -73,12 +73,13 @@ export interface HostCommandDelegate {
   deleteSkill(request: CommandPayloads["deleteSkill"]["request"]): Promise<unknown>;
   submitGitChip(request: CommandPayloads["submitGitChip"]["request"]): Promise<unknown>;
   submitStartImplementing(): Promise<unknown>;
-  exportSession(): Promise<unknown>;
-  compactHistory(): Promise<unknown>;
+  exportSession(request?: CommandPayloads["exportSession"]): Promise<unknown>;
+  compactHistory(request?: CommandPayloads["compactHistory"]): Promise<unknown>;
   submitUserTurn(request: CommandPayloads["submitUserTurn"]): Promise<unknown>;
-  setLoopEnabled(enabled: boolean): Promise<unknown>;
+  setLoopEnabled(enabled: boolean, sessionId?: string): Promise<unknown>;
   setApprovalLevel(
     approvalLevel: CommandPayloads["setApprovalLevel"]["approvalLevel"],
+    sessionId?: string,
   ): Promise<unknown>;
   setPendingGitBranch(branch: string): Promise<unknown>;
   setWorkLocation(
@@ -294,11 +295,13 @@ const hostCommandDispatch = {
   deleteSkill: (host, payload) => host.deleteSkill(payload.request),
   submitGitChip: (host, payload) => host.submitGitChip(payload.request),
   submitStartImplementing: (host) => host.submitStartImplementing(),
-  exportSession: (host) => host.exportSession(),
-  compactHistory: (host) => host.compactHistory(),
+  exportSession: (host, payload) => host.exportSession(payload),
+  compactHistory: (host, payload) => host.compactHistory(payload),
   submitUserTurn: (host, payload) => host.submitUserTurn(payload),
-  setLoopEnabled: (host, payload) => host.setLoopEnabled(payload.enabled === true),
-  setApprovalLevel: (host, payload) => host.setApprovalLevel(payload.approvalLevel),
+  setLoopEnabled: (host, payload) =>
+    host.setLoopEnabled(payload.enabled === true, payload.sessionId),
+  setApprovalLevel: (host, payload) =>
+    host.setApprovalLevel(payload.approvalLevel, payload.sessionId),
   setPendingGitBranch: (host, payload) => host.setPendingGitBranch(payload.branch),
   setWorkLocation: (host, payload) => host.setWorkLocation(payload.workLocation),
   checkoutGitBranch: (host, payload) => host.checkoutGitBranch(payload),

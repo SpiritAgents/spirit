@@ -228,9 +228,13 @@ export function useConversationPaneController({
   const { forkSession } = runtime;
   const onForkMessage = useCallback(
     (message: ConversationMessageSnapshot, listIndex: number) => {
-      void forkSession({ messageId: message.id, listIndex });
+      void forkSession({
+        messageId: message.id,
+        listIndex,
+        ...(useIsolatedPane && sessionId ? { sessionId } : {}),
+      });
     },
-    [forkSession],
+    [forkSession, sessionId, useIsolatedPane],
   );
 
   const list: ConversationListSectionProps = {

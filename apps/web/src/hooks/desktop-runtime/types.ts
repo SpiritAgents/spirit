@@ -323,9 +323,9 @@ export interface DesktopRuntime {
   abortConversation: (request?: AbortConversationRequest) => Promise<boolean>;
   abortShell: (toolCallId: string) => Promise<boolean>;
   moveToBackground: (toolCallId: string) => Promise<boolean>;
-  setLoopEnabled: (enabled: boolean) => Promise<boolean>;
+  setLoopEnabled: (enabled: boolean, sessionId?: string) => Promise<boolean>;
   setSubagentViewerTarget: (parentToolCallId: string | null) => Promise<boolean>;
-  setApprovalLevel: (approvalLevel: ApprovalLevel) => Promise<boolean>;
+  setApprovalLevel: (approvalLevel: ApprovalLevel, sessionId?: string) => Promise<boolean>;
   setPendingGitBranch: (branch: string) => Promise<boolean>;
   setWorkLocation: (workLocation: WorkLocationKind) => Promise<boolean>;
   checkoutGitBranch: (

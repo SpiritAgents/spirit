@@ -59,6 +59,7 @@ export interface UseComposerSuggestionsOptions {
   snapshot: DesktopSnapshot | null;
   t: TFunction;
   activeSessionReadOnly: boolean;
+  isPaneIsolated?: boolean;
   paneSessionId?: string;
   composerSegments: RichSegment[];
   composerText: string;
@@ -77,6 +78,7 @@ export function useComposerSuggestions({
   snapshot,
   t,
   activeSessionReadOnly,
+  isPaneIsolated = false,
   paneSessionId,
   composerSegments,
   composerText,
@@ -311,15 +313,17 @@ export function useComposerSuggestions({
     [composerRichInputRef, setComposerText, slashQuery],
   );
 
+  const scopedPaneSessionId = isPaneIsolated && paneSessionId ? paneSessionId : undefined;
+
   const applyLoopSlash = useCallback(() => {
     setSlashSelectedIndex(-1);
     setDismissedSlashQueryKey(null);
     if (slashQuery) {
       composerRichInputRef.current?.removeSkillSlashQuery(slashQuery);
     }
-    void runtime.setLoopEnabled(true);
+    void runtime.setLoopEnabled(true, scopedPaneSessionId);
     composerRichInputRef.current?.insertLoopChip({ clearText: false });
-  }, [composerRichInputRef, runtime, slashQuery]);
+  }, [composerRichInputRef, runtime, scopedPaneSessionId, slashQuery]);
 
   const applyModeSlash = useCallback(
     (mode: "plan" | "ask" | "debug") => {
@@ -360,15 +364,21 @@ export function useComposerSuggestions({
     }
     setSlashSelectedIndex(-1);
     setDismissedSlashQueryKey(null);
-    void runtime.forkSession({ messageId }).then((ok) => {
-      if (ok) {
-        resetComposerAfterSend();
-      }
-    });
+    void runtime
+      .forkSession({
+        messageId,
+        ...(scopedPaneSessionId ? { sessionId: scopedPaneSessionId } : {}),
+      })
+      .then((ok) => {
+        if (ok) {
+          resetComposerAfterSend();
+        }
+      });
   }, [
     activeSessionReadOnly,
     resetComposerAfterSend,
     runtime,
+    scopedPaneSessionId,
     snapshot?.conversation.isBusy,
     snapshot?.conversation.messages,
   ]);
@@ -530,7 +540,10 @@ export function useComposerSuggestions({
         return;
       }
       if (item.kind === "export-session" || item.kind === "compact") {
-        void runtime.sendMessage({ text: item.alias });
+        void runtime.sendMessage({
+          text: item.alias,
+          ...(scopedPaneSessionId ? { sessionId: scopedPaneSessionId } : {}),
+        });
         return;
       }
       applySlashSuggestion(`${item.alias} `);
@@ -544,6 +557,7 @@ export function useComposerSuggestions({
       ensureConversationSurface,
       handleNewThread,
       runtime,
+      scopedPaneSessionId,
     ],
   );
 
