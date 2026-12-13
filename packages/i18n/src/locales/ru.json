@@ -885,6 +885,11 @@
       "back": "Назад",
       "candidates": "Кандидаты ссылок на контекст",
       "threadCandidates": "Кандидаты ссылок на треды"
+    },
+    "todoStatus": {
+      "completed": "Выполнено",
+      "inProgress": "В процессе",
+      "pending": "Ожидает"
     }
   },
   "queue": {

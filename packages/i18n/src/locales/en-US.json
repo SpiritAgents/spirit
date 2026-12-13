@@ -899,6 +899,11 @@
       "back": "Back",
       "candidates": "Context reference candidates",
       "threadCandidates": "Thread reference candidates"
+    },
+    "todoStatus": {
+      "completed": "Completed",
+      "inProgress": "In Progress",
+      "pending": "Pending"
     }
   },
   "queue": {

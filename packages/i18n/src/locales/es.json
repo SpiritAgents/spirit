@@ -875,6 +875,11 @@
       "back": "Atrás",
       "candidates": "Candidatos de referencia de contexto",
       "threadCandidates": "Candidatos de referencia de hilo"
+    },
+    "todoStatus": {
+      "completed": "Completado",
+      "inProgress": "En curso",
+      "pending": "Pendiente"
     }
   },
   "queue": {
