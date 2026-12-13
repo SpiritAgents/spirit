@@ -16,6 +16,8 @@ import {
 export type DesktopLayoutChromeBarProps = {
   toolbarAriaLabel: string;
   threadSidebarOpen: boolean;
+  /** ID of the sidebar panel controlled by the toggle button. */
+  threadSidebarPanelId?: string;
   /** Custom sidebar toggle slot (e.g. desktop Darwin-pinned toggle); falls back to built-in toggle when `onToggleThreadSidebar` is provided. */
   sidebarToggleSlot?: ReactNode;
   showThreadSidebarToggle?: boolean;
@@ -38,6 +40,8 @@ export type DesktopLayoutChromeBarProps = {
   trailingLeadingSlot?: ReactNode;
   showWorkspaceToggle: boolean;
   workspaceToolsOpen?: boolean;
+  /** ID of the workspace tools panel controlled by the toggle button. */
+  workspaceToolsPanelId?: string;
   onToggleWorkspaceTools?: () => void;
   workspaceToggleAriaLabel?: string;
   workspaceToggleTooltipContent?: ReactNode;
@@ -54,6 +58,7 @@ export type DesktopLayoutChromeBarProps = {
 export function DesktopLayoutChromeBar({
   toolbarAriaLabel,
   threadSidebarOpen,
+  threadSidebarPanelId = "thread-sidebar-panel",
   sidebarToggleSlot,
   showThreadSidebarToggle = true,
   onToggleThreadSidebar,
@@ -70,6 +75,7 @@ export function DesktopLayoutChromeBar({
   trailingLeadingSlot,
   showWorkspaceToggle,
   workspaceToolsOpen = false,
+  workspaceToolsPanelId = "workspace-tools-panel",
   onToggleWorkspaceTools,
   workspaceToggleAriaLabel,
   workspaceToggleTooltipContent,
@@ -99,7 +105,7 @@ export function DesktopLayoutChromeBar({
             onClick={onToggleThreadSidebar}
             aria-label={sidebarToggleAriaLabel}
             aria-expanded={threadSidebarOpen}
-            {...(threadSidebarOpen ? { "aria-controls": "thread-sidebar-panel" } : {})}
+            {...(threadSidebarOpen ? { "aria-controls": threadSidebarPanelId } : {})}
           >
             {threadSidebarOpen ? (
               <SidebarLeft className="size-3.5" aria-hidden strokeWidth={1.75} />
@@ -216,7 +222,7 @@ export function DesktopLayoutChromeBar({
                   onClick={() => onToggleWorkspaceTools?.()}
                   aria-label={workspaceToggleAriaLabel}
                   aria-expanded={workspaceToolsOpen}
-                  {...(workspaceToolsOpen ? { "aria-controls": "workspace-tools-panel" } : {})}
+                  {...(workspaceToolsOpen ? { "aria-controls": workspaceToolsPanelId } : {})}
                 >
                   {workspaceToolsOpen ? (
                     <SidebarRight className="size-3.5" aria-hidden strokeWidth={1.75} />

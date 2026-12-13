@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -823,6 +824,8 @@ function SpiritDesktopWindowBody({
     widthPx: threadSidebarWidthPx,
     openSidebar,
   } = useThreadSidebarChrome();
+  const threadSidebarPanelId = useId();
+  const workspaceToolsPanelId = useId();
 
   return (
     <div
@@ -873,6 +876,7 @@ function SpiritDesktopWindowBody({
               maxWidthPx={nestedPreview ? NESTED_THREAD_SIDEBAR_MAX_WIDTH_PX : undefined}
             >
               <ThreadSidebar
+                panelId={threadSidebarPanelId}
                 narrow={false}
                 mode={activeSurface === "settings" ? "settings" : "sessions"}
                 sessions={sessions}
@@ -916,6 +920,8 @@ function SpiritDesktopWindowBody({
                 <DesktopLayoutChromeBar
                   useTranslucency={useTranslucency}
                   baseToneClassName={contentBaseToneClassName}
+                  threadSidebarPanelId={threadSidebarPanelId}
+                  workspaceToolsPanelId={workspaceToolsPanelId}
                   showWorkspaceToggle={activeSurface === "conversation"}
                   workspaceToolsOpen={workspaceToolsOpen}
                   onToggleWorkspaceTools={() => setWorkspaceToolsOpen((open) => !open)}
@@ -1008,6 +1014,7 @@ function SpiritDesktopWindowBody({
               {activeSurface === "conversation" ? (
                 <div data-spirit-surface="workspace-dock" className="flex min-h-0">
                   <WorkspaceToolsDock
+                    panelId={workspaceToolsPanelId}
                     workspaceRoot={workspaceRoot}
                     branch={currentBranch}
                     listExplorerChildren={listExplorerChildren}
