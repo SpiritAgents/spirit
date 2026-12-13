@@ -565,7 +565,7 @@ html.dark,
 
 [data-docs-layout] #nd-page > h1,
 [data-docs-layout] .prose :is(h1, h2, h3, h4, h5, h6, [id]) {
-  scroll-margin-top: calc(var(--site-nav-height) + 2rem);
+  scroll-margin-top: calc(var(--site-nav-height) + var(--fd-toc-popover-height, 0px) + 2rem);
 }
 
 [data-docs-layout] .prose :is(h1, h2, h3, h4, h5, h6) :is(a, strong) {
