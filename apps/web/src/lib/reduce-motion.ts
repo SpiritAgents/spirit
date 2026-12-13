@@ -5,6 +5,8 @@ export const REDUCE_MOTION_STORAGE_KEY = "spirit-desktop-reduce-motion" as const
 
 export const REDUCE_MOTION_CLASS = "spirit-reduce-motion" as const;
 
+export const REDUCE_MOTION_ATTR = "data-spirit-reduce-motion" as const;
+
 export const REDUCE_MOTION_QUERY = "(prefers-reduced-motion: reduce)" as const;
 
 export type ReduceMotionPreference = "system" | "on" | "off";
@@ -67,6 +69,7 @@ export function applyReduceMotionToDocument(pref: ReduceMotionPreference): void 
     return;
   }
   document.documentElement.classList.toggle(REDUCE_MOTION_CLASS, resolveReduceMotion(pref));
+  document.documentElement.setAttribute(REDUCE_MOTION_ATTR, pref);
   notifyPrefersReducedMotion();
 }
 
