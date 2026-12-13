@@ -100,6 +100,7 @@ export function WorkspaceFilesPanel({
 
   const dragMove = useExplorerDragMove({
     api,
+    isElectron,
     workspaceRootLabel,
     invalidateDir: tree.invalidateDir,
     evictExplorerPathPrefix: tree.evictExplorerPathPrefix,

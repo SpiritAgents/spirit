@@ -51,23 +51,34 @@ export function useExplorerInlineEditing({
     setCreatingEntry((current) => (current ? { ...current, value, error: "" } : null));
   }, []);
 
+  const handleRenameValueChange = useCallback((value: string) => {
+    setRenameValue(value);
+    setRenameError("");
+  }, []);
+
   const handleRenameStart = useCallback(
     (target: WorkspaceExplorerContextTarget) => {
+      if (!isElectron) {
+        return;
+      }
       setCreatingEntry(null);
       clearFocusedDirectory();
       setRenamingPath(target.relativePath);
       setRenameValue(target.name);
       setRenameError("");
     },
-    [clearFocusedDirectory],
+    [clearFocusedDirectory, isElectron],
   );
 
   const handleRenameStartFromMenu = useCallback(
     (target: WorkspaceExplorerContextTarget) => {
+      if (!isElectron) {
+        return;
+      }
       pendingRenameFocusPathRef.current = target.relativePath;
       handleRenameStart(target);
     },
-    [handleRenameStart],
+    [handleRenameStart, isElectron],
   );
 
   const handleFileContextMenuCloseAutoFocus = useCallback((event: Event) => {
@@ -136,7 +147,7 @@ export function useExplorerInlineEditing({
     if (renameCommitInFlightRef.current) {
       return;
     }
-    if (!renamingPath || !api) {
+    if (!isElectron || !renamingPath || !api) {
       handleRenameCancel();
       return;
     }
@@ -164,6 +175,7 @@ export function useExplorerInlineEditing({
     evictExplorerPathPrefix,
     handleRenameCancel,
     invalidateDir,
+    isElectron,
     onWorkspaceEntryRenamed,
     renameValue,
     renamingPath,
@@ -172,7 +184,7 @@ export function useExplorerInlineEditing({
   return {
     renamingPath,
     renameValue,
-    setRenameValue,
+    setRenameValue: handleRenameValueChange,
     renameError,
     creatingEntry,
     handleRenameStartFromMenu,

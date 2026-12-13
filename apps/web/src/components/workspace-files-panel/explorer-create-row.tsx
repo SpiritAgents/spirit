@@ -1,5 +1,6 @@
 import { ChevronRight } from "@spiritagent/icons/chevron-right";
-import { useLayoutEffect, useRef, type KeyboardEvent } from "react";
+import { useId, useLayoutEffect, useRef, type KeyboardEvent } from "react";
+import { useTranslation } from "react-i18next";
 
 import { WorkspaceFileIcon } from "@spiritagent/ui/rendering/workspace-file-icon";
 import { cn } from "@spiritagent/ui/cn";
@@ -32,6 +33,8 @@ export function ExplorerCreateRow({
   onCommit,
   onCancel,
 }: ExplorerCreateRowProps) {
+  const { t } = useTranslation();
+  const createErrorId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const skipBlurCommitRef = useRef(false);
   const icon =
@@ -84,7 +87,9 @@ export function ExplorerCreateRow({
           type="text"
           className="min-w-0 flex-1 rounded border border-border/60 bg-background px-1 py-0 text-xs outline-none focus:border-ring"
           value={value}
+          aria-label={kind === "dir" ? t("workspace.createFolder") : t("workspace.createFile")}
           aria-invalid={error ? true : undefined}
+          aria-describedby={error ? createErrorId : undefined}
           onClick={(event) => event.stopPropagation()}
           onChange={(event) => onValueChange(event.target.value)}
           onBlur={() => {
@@ -98,7 +103,12 @@ export function ExplorerCreateRow({
         />
       </div>
       {error ? (
-        <p className="py-0.5 pl-1 text-destructive/90" style={{ paddingLeft }}>
+        <p
+          id={createErrorId}
+          role="alert"
+          className="py-0.5 pl-1 text-muted-foreground"
+          style={{ paddingLeft }}
+        >
           {error}
         </p>
       ) : null}

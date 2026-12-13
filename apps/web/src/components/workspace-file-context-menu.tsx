@@ -66,6 +66,7 @@ export function WorkspaceFileContextMenuContent({
   const revealLabel = useRevealInExplorerLabel();
   const resolved = target;
   const shellActionsEnabled = isElectron && Boolean(onReveal) && Boolean(resolved);
+  const renameEnabled = isElectron && Boolean(onRename) && Boolean(resolved);
   const deleteEnabled = isElectron && Boolean(onDelete) && Boolean(resolved);
 
   const menuItems: ContextMenuSectionItem[] = [];
@@ -152,7 +153,12 @@ export function WorkspaceFileContextMenuContent({
       section: "file-actions",
       item: (
         <ContextMenuItem
+          disabled={!renameEnabled}
+          title={!isElectron ? t("workspace.electronDesktopOnly") : undefined}
           onSelect={() => {
+            if (!renameEnabled) {
+              return;
+            }
             const entry = targetRef.current ?? target;
             if (entry) {
               onRename(entry);

@@ -47,6 +47,7 @@ export type ExplorerDirBodyEditingView = {
 };
 
 export type ExplorerDirBodyDragView = {
+  dragEnabled: boolean;
   dragOverDirectory: string | null;
   handleClearDragOverDirectory: (directoryRel: string) => void;
   handleDragStart: (
@@ -120,32 +121,44 @@ export function ExplorerDirBody({
 
   return (
     <div
-      onDragOver={(event) => {
-        event.stopPropagation();
-        if (
-          isExplorerFolderDropTarget(event.target) ||
-          isExplorerListChromeDragTarget(event.target)
-        ) {
-          event.preventDefault();
-          event.dataTransfer.dropEffect = "move";
-          return;
-        }
-        drag.handleDirectoryDragOver(event, rel);
-      }}
-      onDragLeave={(event) => {
-        if (
-          !isDragLeaveForCurrentTarget(event) ||
-          isExplorerFolderDropTarget(event.relatedTarget)
-        ) {
-          return;
-        }
-        event.stopPropagation();
-        drag.handleClearDragOverDirectory(rel);
-      }}
-      onDrop={(event) => {
-        event.stopPropagation();
-        drag.handleDirectoryDrop(event, rel);
-      }}
+      onDragOver={
+        drag.dragEnabled
+          ? (event) => {
+              event.stopPropagation();
+              if (
+                isExplorerFolderDropTarget(event.target) ||
+                isExplorerListChromeDragTarget(event.target)
+              ) {
+                event.preventDefault();
+                event.dataTransfer.dropEffect = "move";
+                return;
+              }
+              drag.handleDirectoryDragOver(event, rel);
+            }
+          : undefined
+      }
+      onDragLeave={
+        drag.dragEnabled
+          ? (event) => {
+              if (
+                !isDragLeaveForCurrentTarget(event) ||
+                isExplorerFolderDropTarget(event.relatedTarget)
+              ) {
+                return;
+              }
+              event.stopPropagation();
+              drag.handleClearDragOverDirectory(rel);
+            }
+          : undefined
+      }
+      onDrop={
+        drag.dragEnabled
+          ? (event) => {
+              event.stopPropagation();
+              drag.handleDirectoryDrop(event, rel);
+            }
+          : undefined
+      }
     >
       <ul className="list-none space-y-0.5 p-0">
         {creatingHere?.kind === "dir" ? (
@@ -215,8 +228,10 @@ export function ExplorerDirBody({
                       className={EXPLORER_ROW_ICON_CLASS}
                     />
                   }
-                  draggable
-                  onDragStart={(event) => drag.handleDragStart(event, target)}
+                  draggable={drag.dragEnabled}
+                  onDragStart={
+                    drag.dragEnabled ? (event) => drag.handleDragStart(event, target) : undefined
+                  }
                   onFocusRoot={onFocusRoot}
                 />
               </Fragment>
@@ -256,22 +271,36 @@ export function ExplorerDirBody({
                     />
                   )
                 }
-                dropHighlight={drag.dragOverDirectory === dirRel}
-                draggable
-                onDragStart={(event) => drag.handleDragStart(event, target)}
-                onDragOver={(event) => {
-                  event.stopPropagation();
-                  drag.handleDirectoryDragOver(event, dirRel);
-                }}
-                onDragLeave={(event) => {
-                  if (isDragLeaveForCurrentTarget(event)) {
-                    event.stopPropagation();
-                  }
-                }}
-                onDrop={(event) => {
-                  event.stopPropagation();
-                  drag.handleDirectoryDrop(event, dirRel);
-                }}
+                dropHighlight={drag.dragEnabled && drag.dragOverDirectory === dirRel}
+                draggable={drag.dragEnabled}
+                onDragStart={
+                  drag.dragEnabled ? (event) => drag.handleDragStart(event, target) : undefined
+                }
+                onDragOver={
+                  drag.dragEnabled
+                    ? (event) => {
+                        event.stopPropagation();
+                        drag.handleDirectoryDragOver(event, dirRel);
+                      }
+                    : undefined
+                }
+                onDragLeave={
+                  drag.dragEnabled
+                    ? (event) => {
+                        if (isDragLeaveForCurrentTarget(event)) {
+                          event.stopPropagation();
+                        }
+                      }
+                    : undefined
+                }
+                onDrop={
+                  drag.dragEnabled
+                    ? (event) => {
+                        event.stopPropagation();
+                        drag.handleDirectoryDrop(event, dirRel);
+                      }
+                    : undefined
+                }
                 onFocusRoot={onFocusRoot}
               >
                 {open ? (
