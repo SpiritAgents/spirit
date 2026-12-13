@@ -148,7 +148,10 @@ export function useAutomationRuntime({
   );
 
   const runAutomationMutation = useCallback(
-    async (operation: (host: HostApi) => Promise<DesktopSnapshot>) => {
+    async (
+      operation: (host: HostApi) => Promise<DesktopSnapshot>,
+      options?: { rethrow?: boolean },
+    ) => {
       if (!api) {
         return;
       }
@@ -158,7 +161,11 @@ export function useAutomationRuntime({
         applySnapshot(next);
         setRuntimeError("");
       } catch (error) {
-        setRuntimeError(describeError(error));
+        const message = describeError(error);
+        setRuntimeError(message);
+        if (options?.rethrow) {
+          throw new Error(message, { cause: error });
+        }
       } finally {
         setBusyAction("");
       }
@@ -174,7 +181,9 @@ export function useAutomationRuntime({
 
   const updateAutomation = useCallback(
     (automationId: string, patch: DesktopUpdateAutomationRequest) =>
-      runAutomationMutation((host) => host.updateAutomation(automationId, patch)),
+      runAutomationMutation((host) => host.updateAutomation(automationId, patch), {
+        rethrow: true,
+      }),
     [runAutomationMutation],
   );
 

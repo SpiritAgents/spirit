@@ -33,10 +33,7 @@ type AutomationDetailViewProps = {
   onBack(): void;
   onOpenSession(sessionId: string): void;
   getAutomation(automationId: string): Promise<DesktopAutomationDetail | undefined>;
-  updateAutomation(
-    automationId: string,
-    patch: DesktopUpdateAutomationRequest,
-  ): void | Promise<void>;
+  updateAutomation(automationId: string, patch: DesktopUpdateAutomationRequest): Promise<void>;
   onAddWorkspace?(): void | Promise<void>;
   settingsDisabled?: boolean;
 

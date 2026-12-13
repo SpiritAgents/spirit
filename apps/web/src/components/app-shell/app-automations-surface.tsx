@@ -86,7 +86,7 @@ export function AppAutomationsSurface({
                 surfaceNav.beginSessionNavigation(sessionId);
               }}
               getAutomation={runtime.getAutomation}
-              updateAutomation={(id, patch) => void runtime.updateAutomation(id, patch)}
+              updateAutomation={runtime.updateAutomation}
               settingsDisabled={!runtime.apiReady || runtime.busyAction === "automation"}
               triggerRuntime={automationTriggerRuntime}
               onAddWorkspace={handleAddWorkspace}

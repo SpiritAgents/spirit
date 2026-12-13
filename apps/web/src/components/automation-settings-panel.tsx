@@ -77,7 +77,9 @@ export function AutomationSettingsPanel({
   triggerRuntime,
 }: AutomationSettingsPanelProps) {
   const { t } = useTranslation();
-  const initializedForAutomationIdRef = useRef<string | null>(null);
+  const initializedSyncKeyRef = useRef<string | null>(null);
+  const currentAutomationIdRef = useRef(automationId);
+  const mountedRef = useRef(true);
   const [title, setTitle] = useState("");
   const [overview, setOverview] = useState("");
   const [trigger, setTrigger] = useState<DesktopAutomationTrigger>(defaultDesktopTimeTrigger());
@@ -86,25 +88,34 @@ export function AutomationSettingsPanel({
   const [modelRef, setModelRef] = useState<ModelRef>(emptyModelRef());
   const [effort, setEffort] = useState<ModelEffortSelection | undefined>();
   const [approvalLevel, setApprovalLevel] = useState<ApprovalLevel>("default");
+  const [saving, setSaving] = useState(false);
+  const [saveErrorState, setSaveErrorState] = useState<{
+    automationId: string;
+    message: string;
+  } | null>(null);
+  const [syncRevision, setSyncRevision] = useState(0);
+  const saveError = saveErrorState?.automationId === automationId ? saveErrorState.message : null;
 
   useEffect(() => {
-    if (initializedForAutomationIdRef.current !== automationId) {
-      initializedForAutomationIdRef.current = null;
-    }
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    currentAutomationIdRef.current = automationId;
   }, [automationId]);
 
   const selectedModel = pickerModels.find((model) => modelRefsEqual(model.ref, modelRef));
 
   useEffect(() => {
-    if (
-      !definition ||
-      !snapshot?.userHomeDirectory ||
-      initializedForAutomationIdRef.current === automationId
-    ) {
+    const syncKey = `${automationId}:${syncRevision}`;
+    if (!definition || !snapshot?.userHomeDirectory || initializedSyncKeyRef.current === syncKey) {
       return;
     }
 
-    initializedForAutomationIdRef.current = automationId;
+    initializedSyncKeyRef.current = syncKey;
     setTitle(definition.title);
     setOverview(definition.overview);
     setTrigger(definition.trigger);
@@ -116,7 +127,7 @@ export function AutomationSettingsPanel({
     setModelRef(definition.modelRef ?? emptyModelRef());
     setEffort(definition.effort);
     setApprovalLevel(definition.approvalLevel);
-  }, [automationId, definition, snapshot?.userHomeDirectory]);
+  }, [automationId, definition, snapshot?.userHomeDirectory, syncRevision]);
 
   const resolvedWorkspaceRoot =
     workspaceBinding === "none" ? (snapshot?.userHomeDirectory ?? workspaceRoot) : workspaceRoot;
@@ -176,6 +187,36 @@ export function AutomationSettingsPanel({
     isValidDesktopAutomationTrigger(trigger) &&
     patch !== null;
 
+  const controlsDisabled = Boolean(disabled) || saving;
+
+  const handleSave = async () => {
+    if (!patch || saving) {
+      return;
+    }
+    const savingAutomationId = automationId;
+    setSaving(true);
+    setSaveErrorState(null);
+    try {
+      await onSave(patch);
+      if (!mountedRef.current || currentAutomationIdRef.current !== savingAutomationId) {
+        return;
+      }
+      setSyncRevision((prev) => prev + 1);
+    } catch (error) {
+      if (!mountedRef.current || currentAutomationIdRef.current !== savingAutomationId) {
+        return;
+      }
+      setSaveErrorState({
+        automationId: savingAutomationId,
+        message: error instanceof Error ? error.message : String(error),
+      });
+    } finally {
+      if (mountedRef.current) {
+        setSaving(false);
+      }
+    }
+  };
+
   if (!definition) {
     return (
       <div className={automationSettingsCardClassName}>
@@ -189,9 +230,14 @@ export function AutomationSettingsPanel({
       <div className="flex flex-col gap-4">
         <input
           value={title}
-          onChange={(event) => setTitle(event.target.value)}
+          onChange={(event) => {
+            setTitle(event.target.value);
+            if (saveError) {
+              setSaveErrorState(null);
+            }
+          }}
           placeholder={t("automations.dialogTitlePlaceholder")}
-          disabled={disabled}
+          disabled={controlsDisabled}
           className={cn(
             "w-full border-0 bg-transparent text-lg text-foreground outline-none placeholder:text-foreground-subtle",
             FONT_WEIGHT_MEDIUM,
@@ -199,19 +245,29 @@ export function AutomationSettingsPanel({
         />
         <textarea
           value={overview}
-          onChange={(event) => setOverview(event.target.value)}
+          onChange={(event) => {
+            setOverview(event.target.value);
+            if (saveError) {
+              setSaveErrorState(null);
+            }
+          }}
           placeholder={t("automations.dialogOverviewPlaceholder")}
-          disabled={disabled}
+          disabled={controlsDisabled}
           rows={8}
           className={cn(
             "min-h-[12rem] w-full resize-none border-0 bg-transparent text-sm leading-relaxed text-foreground outline-none placeholder:text-foreground-subtle",
           )}
         />
+        {saveError ? (
+          <p role="alert" className="text-xs text-destructive">
+            {saveError}
+          </p>
+        ) : null}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="-ml-2 flex min-w-0 flex-1 flex-wrap items-center gap-1">
             <AutomationTriggerMenu
               trigger={trigger}
-              disabled={disabled}
+              disabled={controlsDisabled}
 
               onTriggerChange={setTrigger}
               runtime={triggerRuntime}
@@ -222,7 +278,7 @@ export function AutomationSettingsPanel({
                   currentWorkspaceRoot={resolvedWorkspaceRoot}
                   workspaceBinding={workspaceBinding}
                   availableWorkspaces={snapshot.availableWorkspaces}
-                  disabled={disabled}
+                  disabled={controlsDisabled}
                   onSelectWorkspace={(path) => {
                     setWorkspaceBinding("project");
                     setWorkspaceRoot(path);
@@ -243,7 +299,7 @@ export function AutomationSettingsPanel({
                   providerCatalog={pickerProviderCatalog}
                   activeModelRef={modelRef}
                   activeEffort={effort}
-                  disabled={disabled}
+                  disabled={controlsDisabled}
                   onModelSelect={(ref) => {
                     if (modelRefsEqual(ref, modelRef)) {
                       return;
@@ -263,7 +319,7 @@ export function AutomationSettingsPanel({
                 />
                 <ApprovalLevelMenu
                   approvalLevel={approvalLevel}
-                  disabled={disabled}
+                  disabled={controlsDisabled}
                   onApprovalLevelChange={setApprovalLevel}
                 />
               </>
@@ -273,14 +329,9 @@ export function AutomationSettingsPanel({
             type="button"
             size="sm"
             className="shrink-0"
-            disabled={disabled || !canSave}
+            disabled={controlsDisabled || !canSave}
             onClick={() => {
-              if (!patch) {
-                return;
-              }
-              void Promise.resolve(onSave(patch)).then(() => {
-                initializedForAutomationIdRef.current = null;
-              });
+              void handleSave();
             }}
           >
             {t("common.save")}
