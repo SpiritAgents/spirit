@@ -7,8 +7,8 @@ import {
   createPageI18n,
   getSpiritViewBridge,
   subscribePageContext,
-  type OAuthAuthorizationState,
-} from "@spiritagent/extension-toolkit/desktop-ui";
+} from "@spiritagent/extension-sdk";
+import type { OAuthAuthorizationState } from "@spiritagent/oauth/ui";
 import { cjkSpacingPlugin, FALLBACK_LANGUAGE } from "@spiritagent/i18n";
 import { resources } from "../locales.js";
 import { NotionAuthorizationView } from "./components/notion-authorization-view.js";

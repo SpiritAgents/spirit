@@ -8,7 +8,7 @@ import {
   createPageI18n,
   getSpiritViewBridge,
   subscribePageContext,
-} from "@spiritagent/extension-toolkit/desktop-ui";
+} from "@spiritagent/extension-sdk";
 import type { GitHubAuthorizationState } from "../extension.js";
 import { resources } from "../locales.js";
 import { GitHubAuthorizationView } from "./components/github-authorization-view.js";

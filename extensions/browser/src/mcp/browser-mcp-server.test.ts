@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 
 import { InMemoryTransport } from "@modelcontextprotocol/server";
-import type { SpiritDesktopActionHost } from "@spiritagent/extension-toolkit/desktop-ui";
+import type { SpiritDesktopActionHost } from "@spiritagent/extension-sdk";
 import { test } from "vitest";
 
 import { createBrowserMcpServer } from "./browser-mcp-server.js";

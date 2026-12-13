@@ -3,12 +3,11 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { test } from "vitest";
 import type {
-  OAuthAuthorizationState,
   SpiritDesktopActionContext,
   SpiritDesktopViewSession,
   SpiritExtensionContext,
-} from "@spiritagent/extension-toolkit/desktop-ui";
-import { OAUTH_MCP_MAX_REFRESH_WINDOW_MS } from "@spiritagent/extension-toolkit/oauth-mcp";
+} from "@spiritagent/extension-sdk";
+import { OAUTH_MCP_MAX_REFRESH_WINDOW_MS, type OAuthAuthorizationState } from "@spiritagent/oauth";
 
 import { createExaExtension } from "./extension.js";
 import {

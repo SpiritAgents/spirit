@@ -4,7 +4,7 @@ import type {
   SpiritDesktopActionHost,
   SpiritDesktopWebViewChange,
   SpiritDesktopWebViewListing,
-} from "@spiritagent/extension-toolkit/desktop-ui";
+} from "@spiritagent/extension-sdk";
 import { test, vi } from "vitest";
 
 import { accessSubjectForOpen, BrowserAutomation, browserAddress } from "./browser-automation.js";

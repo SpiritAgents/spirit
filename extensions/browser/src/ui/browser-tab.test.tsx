@@ -12,7 +12,7 @@ import {
   type SpiritDesktopWebViewPageApi,
   type SpiritDesktopWebViewState,
   type SpiritDesktopWebViewsPageApi,
-} from "@spiritagent/extension-toolkit/desktop-ui";
+} from "@spiritagent/extension-sdk";
 import { resources } from "../locales.js";
 import { BrowserTab } from "./components/browser-tab.js";
 

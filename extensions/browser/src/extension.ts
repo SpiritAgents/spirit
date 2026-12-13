@@ -4,7 +4,7 @@ import type {
   SpiritDesktopPageRequestContext,
   SpiritDesktopTabsHost,
   SpiritExtensionContext,
-} from "@spiritagent/extension-toolkit/desktop-ui";
+} from "@spiritagent/extension-sdk";
 import { normalizeBrowserUrl } from "./browser-url.js";
 import { createLocalListenersScanner, type LocalListenersScanner } from "./local-listeners.js";
 import { BROWSER_MCP_SERVER_NAME, createBrowserMcpServer } from "./mcp/browser-mcp-server.js";

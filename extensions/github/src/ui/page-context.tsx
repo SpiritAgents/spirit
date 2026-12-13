@@ -1,5 +1,5 @@
 import { createContext, useContext, type ReactNode } from "react";
-import type { SpiritDesktopTabPageContext } from "@spiritagent/extension-toolkit/desktop-ui";
+import type { SpiritDesktopTabPageContext } from "@spiritagent/extension-sdk";
 const PageContext = createContext<SpiritDesktopTabPageContext | null>(null);
 export function GitHubPageProvider({
   context,

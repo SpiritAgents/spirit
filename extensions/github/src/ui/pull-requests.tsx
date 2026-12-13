@@ -13,7 +13,7 @@ import {
   getSpiritTabBridge,
   subscribePageContext,
   type SpiritDesktopTabPageContext,
-} from "@spiritagent/extension-toolkit/desktop-ui";
+} from "@spiritagent/extension-sdk";
 import { resources } from "../locales.js";
 import type { GitHubPullRequestUrlRef } from "../pull-request-url.js";
 import { WorkspacePrTab } from "./components/workspace-pr-tab.js";

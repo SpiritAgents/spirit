@@ -4,7 +4,7 @@ import type {
   SpiritDesktopTabPageContext,
   SpiritDesktopWebViewPageApi,
   SpiritDesktopWebViewState,
-} from "@spiritagent/extension-toolkit/desktop-ui";
+} from "@spiritagent/extension-sdk";
 import { normalizeBrowserUrl } from "../../browser-url.js";
 import { warnBrowserError } from "../lib/browser-errors.js";
 

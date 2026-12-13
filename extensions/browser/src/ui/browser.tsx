@@ -9,7 +9,7 @@ import {
   getSpiritTabBridge,
   subscribePageContext,
   type SpiritDesktopTabPageContext,
-} from "@spiritagent/extension-toolkit/desktop-ui";
+} from "@spiritagent/extension-sdk";
 import { resources } from "../locales.js";
 import { BrowserTab } from "./components/browser-tab.js";
 import { warnBrowserError } from "./lib/browser-errors.js";

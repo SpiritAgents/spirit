@@ -4,7 +4,7 @@ import type {
   SpiritDesktopOpenLinkContext,
   SpiritDesktopPageRequestContext,
   SpiritDesktopViewSession,
-} from "@spiritagent/extension-toolkit/desktop-ui";
+} from "@spiritagent/extension-sdk";
 import type { AutomationTriggerProvider } from "@spiritagent/automations/trigger-provider";
 import { GITHUB_OAUTH_CLIENT_ID } from "./oauth-config.js";
 import { requestGitHubDeviceCode, pollGitHubDeviceToken } from "./device-flow.js";

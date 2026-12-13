@@ -481,6 +481,9 @@ importers:
       '@spiritagent/config':
         specifier: workspace:*
         version: link:../../packages/config
+      '@spiritagent/extension-sdk':
+        specifier: workspace:*
+        version: link:../../packages/extension-sdk
       '@spiritagent/extensions':
         specifier: workspace:*
         version: link:../../packages/extensions
@@ -679,9 +682,9 @@ importers:
       '@modelcontextprotocol/server':
         specifier: 2.4.0
         version: 2.4.0
-      '@spiritagent/extension-toolkit':
+      '@spiritagent/extension-sdk':
         specifier: workspace:*
-        version: link:../../packages/extension-toolkit
+        version: link:../../packages/extension-sdk
       '@spiritagent/i18n':
         specifier: workspace:*
         version: link:../../packages/i18n
@@ -746,15 +749,18 @@ importers:
 
   extensions/exa:
     dependencies:
-      '@spiritagent/extension-toolkit':
+      '@spiritagent/extension-sdk':
         specifier: workspace:*
-        version: link:../../packages/extension-toolkit
+        version: link:../../packages/extension-sdk
       '@spiritagent/i18n':
         specifier: workspace:*
         version: link:../../packages/i18n
       '@spiritagent/icons':
         specifier: workspace:*
         version: link:../../packages/icons
+      '@spiritagent/oauth':
+        specifier: workspace:*
+        version: link:../../packages/oauth
       '@spiritagent/ui':
         specifier: workspace:*
         version: link:../../packages/ui
@@ -828,9 +834,9 @@ importers:
       '@spiritagent/automations':
         specifier: workspace:*
         version: link:../../packages/automations
-      '@spiritagent/extension-toolkit':
+      '@spiritagent/extension-sdk':
         specifier: workspace:*
-        version: link:../../packages/extension-toolkit
+        version: link:../../packages/extension-sdk
       '@spiritagent/i18n':
         specifier: workspace:*
         version: link:../../packages/i18n
@@ -943,15 +949,18 @@ importers:
 
   extensions/linear:
     dependencies:
-      '@spiritagent/extension-toolkit':
+      '@spiritagent/extension-sdk':
         specifier: workspace:*
-        version: link:../../packages/extension-toolkit
+        version: link:../../packages/extension-sdk
       '@spiritagent/i18n':
         specifier: workspace:*
         version: link:../../packages/i18n
       '@spiritagent/icons':
         specifier: workspace:*
         version: link:../../packages/icons
+      '@spiritagent/oauth':
+        specifier: workspace:*
+        version: link:../../packages/oauth
       '@spiritagent/ui':
         specifier: workspace:*
         version: link:../../packages/ui
@@ -1022,15 +1031,18 @@ importers:
 
   extensions/notion:
     dependencies:
-      '@spiritagent/extension-toolkit':
+      '@spiritagent/extension-sdk':
         specifier: workspace:*
-        version: link:../../packages/extension-toolkit
+        version: link:../../packages/extension-sdk
       '@spiritagent/i18n':
         specifier: workspace:*
         version: link:../../packages/i18n
       '@spiritagent/icons':
         specifier: workspace:*
         version: link:../../packages/icons
+      '@spiritagent/oauth':
+        specifier: workspace:*
+        version: link:../../packages/oauth
       '@spiritagent/ui':
         specifier: workspace:*
         version: link:../../packages/ui
@@ -2168,15 +2180,18 @@ importers:
 
   extensions/vercel:
     dependencies:
-      '@spiritagent/extension-toolkit':
+      '@spiritagent/extension-sdk':
         specifier: workspace:*
-        version: link:../../packages/extension-toolkit
+        version: link:../../packages/extension-sdk
       '@spiritagent/i18n':
         specifier: workspace:*
         version: link:../../packages/i18n
       '@spiritagent/icons':
         specifier: workspace:*
         version: link:../../packages/icons
+      '@spiritagent/oauth':
+        specifier: workspace:*
+        version: link:../../packages/oauth
       '@spiritagent/ui':
         specifier: workspace:*
         version: link:../../packages/ui

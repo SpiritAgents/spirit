@@ -7,7 +7,7 @@ import type {
   SpiritDesktopTabPageContext,
   SpiritDesktopWebViewPageApi,
   SpiritDesktopWebViewsPageApi,
-} from "@spiritagent/extension-toolkit/desktop-ui";
+} from "@spiritagent/extension-sdk";
 import { useBrowserNavigation } from "../hooks/use-browser-navigation.js";
 import { DEVTOOLS_MIN_WIDTH_PX, useDevtoolsPanel } from "../hooks/use-devtools-panel.js";
 import { useElementPicker } from "../hooks/use-element-picker.js";

@@ -3,7 +3,7 @@ import { resizeCursor, useDragResizeCursor } from "@spiritagent/ui/resize-cursor
 import type {
   SpiritDesktopTabPageApi,
   SpiritDesktopWebViewPageApi,
-} from "@spiritagent/extension-toolkit/desktop-ui";
+} from "@spiritagent/extension-sdk";
 import { warnBrowserError } from "../lib/browser-errors.js";
 
 export const DEVTOOLS_SPLITTER_WIDTH_PX = 4;

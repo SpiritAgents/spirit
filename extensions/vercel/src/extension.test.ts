@@ -3,15 +3,15 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { test } from "vitest";
 import type {
-  OAuthAuthorizationState,
   SpiritDesktopActionContext,
   SpiritDesktopViewSession,
   SpiritExtensionContext,
-} from "@spiritagent/extension-toolkit/desktop-ui";
+} from "@spiritagent/extension-sdk";
 import {
   createOAuthMcpCredentialManager,
   OAUTH_MCP_MAX_REFRESH_WINDOW_MS,
-} from "@spiritagent/extension-toolkit/oauth-mcp";
+  type OAuthAuthorizationState,
+} from "@spiritagent/oauth";
 
 import { createVercelExtension } from "./extension.js";
 import {

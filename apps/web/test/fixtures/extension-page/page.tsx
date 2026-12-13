@@ -7,7 +7,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@spiritagent/ui/dropdown-menu";
-import type { SpiritDesktopViewPageApi } from "@spiritagent/extension-toolkit/desktop-ui";
+import type { SpiritDesktopViewPageApi } from "@spiritagent/extension-sdk";
 import "./style.css";
 
 const view = (window as unknown as { spirit: { view: SpiritDesktopViewPageApi } }).spirit.view;

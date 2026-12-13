@@ -4,7 +4,7 @@ import type {
   SpiritDesktopWebViewPageApi,
   SpiritDesktopWebViewState,
   SpiritDesktopWebViewsPageApi,
-} from "@spiritagent/extension-toolkit/desktop-ui";
+} from "@spiritagent/extension-sdk";
 import { warnBrowserError } from "../lib/browser-errors.js";
 
 export interface UseWebViewLifecycleOptions {

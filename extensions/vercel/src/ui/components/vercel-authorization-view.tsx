@@ -4,7 +4,7 @@ import { ExternalLink } from "lucide-react";
 import {
   deriveOAuthAuthorizationViewModel,
   type OAuthAuthorizationState,
-} from "@spiritagent/extension-toolkit/desktop-ui";
+} from "@spiritagent/oauth/ui";
 import { Button } from "@spiritagent/ui/button";
 import { DialogFooter, DialogFooterActions } from "@spiritagent/ui/dialog";
 import { Spinner } from "@spiritagent/ui/spinner";

@@ -1,4 +1,4 @@
-import type { SpiritExtensionContext } from "@spiritagent/extension-toolkit/desktop-ui";
+import type { SpiritExtensionContext } from "@spiritagent/extension-sdk";
 
 import { GITHUB_OAUTH_ACCESS_TOKEN_URL } from "./oauth-config.js";
 import { githubFetchDetached } from "./github-fetch.js";
