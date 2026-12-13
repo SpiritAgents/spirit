@@ -38,7 +38,7 @@ export function LandingTrioScaffold() {
   return (
     <section
       id="highlights"
-      className="relative overflow-hidden bg-background"
+      className="relative scroll-mt-(--site-nav-height) overflow-hidden bg-background"
       aria-label={messages.landing.trio.sectionAria}
     >
       <div
