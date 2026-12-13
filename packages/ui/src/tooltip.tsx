@@ -1,5 +1,6 @@
 import {
   Children,
+  cloneElement,
   createContext,
   isValidElement,
   memo,
@@ -303,6 +304,21 @@ function composeElementRef<T>(forwardedRef: Ref<T> | undefined, node: T | null) 
 
 function tooltipContentId(registrationId: string): string {
   return `spirit-tooltip-${registrationId}`;
+}
+
+function mergeAriaDescribedBy(...values: Array<string | undefined>): string | undefined {
+  const tokens = new Set<string>();
+  for (const value of values) {
+    if (!value) {
+      continue;
+    }
+    for (const token of value.trim().split(/\s+/)) {
+      if (token) {
+        tokens.add(token);
+      }
+    }
+  }
+  return tokens.size > 0 ? Array.from(tokens).join(" ") : undefined;
 }
 
 function GlobalTooltipContentHost() {
@@ -823,6 +839,7 @@ function TooltipTrigger({
   children,
   ref,
   className,
+  "aria-describedby": ariaDescribedByProp,
   onPointerEnter: onPointerEnterProp,
   onPointerDown: onPointerDownProp,
   onFocus: onFocusProp,
@@ -876,6 +893,7 @@ function TooltipTrigger({
         data-slot="tooltip-trigger"
         asChild={asChild}
         className={className}
+        aria-describedby={ariaDescribedByProp}
         {...(onPointerEnterProp === undefined ? {} : { onPointerEnter: onPointerEnterProp })}
         {...(onPointerDownProp === undefined ? {} : { onPointerDown: onPointerDownProp })}
         {...(onFocusProp === undefined ? {} : { onFocus: onFocusProp })}
@@ -893,6 +911,23 @@ function TooltipTrigger({
     registration.getItemId,
     registration.openDelayMs,
   );
+  const childAriaDescribedBy =
+    asChild && isValidElement<{ "aria-describedby"?: string }>(children)
+      ? children.props["aria-describedby"]
+      : undefined;
+  const mergedAriaDescribedBy = mergeAriaDescribedBy(
+    childAriaDescribedBy,
+    ariaDescribedByProp,
+    isAnchor ? tooltipContentId(registration.registrationId) : undefined,
+  );
+  // Radix Slot lets child props override slot props for non-event attributes, so
+  // pass the composed aria-describedby directly onto the cloned child when it differs.
+  const triggerChildren =
+    asChild &&
+    isValidElement<{ "aria-describedby"?: string }>(children) &&
+    mergedAriaDescribedBy !== childAriaDescribedBy
+      ? cloneElement(children, { "aria-describedby": mergedAriaDescribedBy })
+      : children;
   const Component = asChild ? Slot.Root : "span";
   return (
     <Component
@@ -900,7 +935,7 @@ function TooltipTrigger({
       ref={composedRef}
       data-slot="tooltip-trigger"
       data-pointer-hover={isPointerHover ? "" : undefined}
-      aria-describedby={isAnchor ? tooltipContentId(registration.registrationId) : undefined}
+      aria-describedby={mergedAriaDescribedBy}
       className={cn(!asChild && "inline-flex min-w-0", className)}
       onPointerEnter={(event: ReactPointerEvent<HTMLElement>) => {
         onPointerEnter(event);
@@ -921,7 +956,7 @@ function TooltipTrigger({
         onBlurProp?.(event as ReactFocusEvent<HTMLButtonElement>);
       }}
     >
-      {children}
+      {triggerChildren}
     </Component>
   );
 }
@@ -952,7 +987,7 @@ function TooltipContent({
     resolveClassNameRef.current = resolveClassName;
   }, [children, resolveClassName]);
   useLayoutEffect(() => {
-    store.bumpContentHostRevision();
+    store.bumpContentHostRevision(registrationId);
   });
 
   useEffect(() => {

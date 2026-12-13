@@ -23,7 +23,7 @@ export interface TooltipInteractionStore {
   isItemHighlighted(registrationId: string, itemId: string): boolean;
   subscribeContentHostRevision(listener: () => void): () => void;
   getContentHostRevision(): number;
-  bumpContentHostRevision(): void;
+  bumpContentHostRevision(registrationId?: string): void;
 }
 
 export function createTooltipInteractionStore(): TooltipInteractionStore {
@@ -125,7 +125,10 @@ export function createTooltipInteractionStore(): TooltipInteractionStore {
       return contentHostRevision;
     },
     /** TooltipContent children live in a ref; bump so the portaled host re-reads render(). */
-    bumpContentHostRevision() {
+    bumpContentHostRevision(registrationId) {
+      if (registrationId !== undefined && anchorSlot?.registrationId !== registrationId) {
+        return;
+      }
       contentHostRevision += 1;
       for (const listener of contentHostListeners) {
         listener();
