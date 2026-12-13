@@ -116,11 +116,19 @@ struct CachedWrappedBlock {
     parent_tool_call_id: Option<String>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum WrappedSegmentOrigin {
+    SkippedBanner,
+    Message(usize),
+    StandalonePendingAux,
+}
+
 #[derive(Clone, Debug)]
 struct WrappedHistorySegment {
     visual_start: usize,
     visual_len: usize,
     has_trailing_blank: bool,
+    origin: WrappedSegmentOrigin,
     block: Arc<CachedWrappedBlock>,
 }
 
@@ -203,6 +211,59 @@ impl CachedWrappedHistory {
         PlainHistoryRows {
             segments: Arc::clone(&self.segments),
             total_lines: self.total_visual_lines,
+        }
+    }
+
+    pub(in crate::ui) fn has_trailing_standalone_aux(&self) -> bool {
+        matches!(
+            self.segments.last().map(|seg| seg.origin),
+            Some(WrappedSegmentOrigin::StandalonePendingAux)
+        )
+    }
+
+    pub(in crate::ui) fn visual_line_end_for_committed(
+        &self,
+        committed_messages: usize,
+        committed_trailing_standalone_aux: bool,
+    ) -> usize {
+        if committed_messages == 0 && !committed_trailing_standalone_aux {
+            return 0;
+        }
+        let mut seen_uncommitted_message = false;
+        let mut last_committed: Option<usize> = None;
+        for (idx, seg) in self.segments.iter().enumerate() {
+            let committed =
+                match seg.origin {
+                    WrappedSegmentOrigin::SkippedBanner => committed_messages > 0,
+                    WrappedSegmentOrigin::Message(message_id) => {
+                        if message_id <= committed_messages {
+                            true
+                        } else {
+                            seen_uncommitted_message = true;
+                            false
+                        }
+                    }
+                    WrappedSegmentOrigin::StandalonePendingAux => !seen_uncommitted_message
+                        && (committed_trailing_standalone_aux
+                            || self.segments[idx + 1..].iter().any(|next| {
+                                matches!(
+                                    next.origin,
+                                    WrappedSegmentOrigin::Message(id) if id <= committed_messages
+                                )
+                            })),
+                };
+            if committed {
+                last_committed = Some(idx);
+            }
+        }
+        let Some(last_idx) = last_committed else {
+            return 0;
+        };
+        if last_idx + 1 == self.segments.len() {
+            self.total_visual_lines
+        } else {
+            let seg = &self.segments[last_idx];
+            seg.visual_start + seg.block.wrapped_lines.len()
         }
     }
 
@@ -685,6 +746,7 @@ pub(in crate::ui) fn build_wrapped_history_cached(
             visual_start: visual_cursor,
             visual_len,
             has_trailing_blank: false,
+            origin: WrappedSegmentOrigin::SkippedBanner,
             block: Arc::new(CachedWrappedBlock {
                 logical_line_count: 1,
                 wrapped_lines,
@@ -725,10 +787,15 @@ pub(in crate::ui) fn build_wrapped_history_cached(
 
         let block_visual_len = entry.block.wrapped_lines.len();
         let seg_visual_len = block_visual_len + usize::from(has_trailing_blank);
+        let origin = match entry.message_id {
+            Some(message_id) => WrappedSegmentOrigin::Message(message_id),
+            None => WrappedSegmentOrigin::StandalonePendingAux,
+        };
         segments.push(WrappedHistorySegment {
             visual_start: start_visual,
             visual_len: seg_visual_len,
             has_trailing_blank,
+            origin,
             block: Arc::clone(&entry.block),
         });
         visual_cursor += seg_visual_len;

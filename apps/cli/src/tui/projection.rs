@@ -103,7 +103,10 @@ impl TuiShell {
             conversation_sel_anchor: self.conversation.sel_anchor,
             conversation_sel_head: self.conversation.sel_head,
             inline_mode: self.inline_mode,
-            committed_history_lines: self.inline_scrollback.committed_count(),
+            committed_history_messages: self.inline_scrollback.committed_messages(),
+            committed_trailing_standalone_aux: self
+                .inline_scrollback
+                .committed_trailing_standalone_aux(),
         }
     }
 

@@ -499,7 +499,8 @@ pub struct TuiViewModel<'a> {
     pub conversation_sel_head: Option<(usize, usize)>,
     /// Inline TUI: completed lines go to the system scrollback; ratatui only draws the uncommitted live tail.
     pub inline_mode: bool,
-    pub committed_history_lines: usize,
+    pub committed_history_messages: usize,
+    pub committed_trailing_standalone_aux: bool,
 }
 
 impl<'a> TuiViewModel<'a> {

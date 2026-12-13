@@ -75,7 +75,8 @@ fn build_view_model(message: ThreadMessage) -> TuiViewModel<'static> {
         conversation_sel_anchor: None,
         conversation_sel_head: None,
         inline_mode: false,
-        committed_history_lines: 0,
+        committed_history_messages: 0,
+        committed_trailing_standalone_aux: false,
     }
 }
 

@@ -421,21 +421,29 @@ pub fn draw_ui(
     feedback
 }
 
-pub(crate) fn inline_history_visual_lines_range(
+pub(crate) fn inline_history_uncommitted_lines(
     app: &TuiViewModel<'_>,
     width: u16,
     runtime: &mut UiRuntimeState,
-    range: Option<std::ops::Range<usize>>,
-) -> (usize, Vec<Line<'static>>) {
+    slice_uncommitted: bool,
+) -> (bool, Vec<Line<'static>>) {
     set_active_cli_ui_hooks(app.cli_ui_hooks.to_vec());
     let wrapped = build_wrapped_history_cached(app, width.max(1), &mut runtime.conversation_cache);
     clear_active_cli_ui_hooks();
-    let total = wrapped.total_visual_lines;
-    let lines = match range {
-        Some(r) => wrapped.slice_visual_lines(r.start, r.len(), None),
-        None => Vec::new(),
+    let has_trailing_standalone = wrapped.has_trailing_standalone_aux();
+    let lines = if slice_uncommitted {
+        let start = wrapped
+            .visual_line_end_for_committed(
+                app.committed_history_messages,
+                app.committed_trailing_standalone_aux,
+            )
+            .min(wrapped.total_visual_lines);
+        let count = wrapped.total_visual_lines.saturating_sub(start);
+        wrapped.slice_visual_lines(start, count, None)
+    } else {
+        Vec::new()
     };
-    (total, lines)
+    (has_trailing_standalone, lines)
 }
 
 struct InlineChromeLayout {
@@ -541,7 +549,12 @@ fn inline_uncommitted_live_count(
     if inline_history_picker_active(app) {
         return total.min(u16::MAX as usize) as u16;
     }
-    let committed = app.committed_history_lines.min(total);
+    let committed = wrapped
+        .visual_line_end_for_committed(
+            app.committed_history_messages,
+            app.committed_trailing_standalone_aux,
+        )
+        .min(total);
     total.saturating_sub(committed).min(u16::MAX as usize) as u16
 }
 
@@ -662,7 +675,12 @@ fn draw_inline_ui(
     let committed = if history_picker {
         0
     } else {
-        app.committed_history_lines.min(total_lines)
+        wrapped
+            .visual_line_end_for_committed(
+                app.committed_history_messages,
+                app.committed_trailing_standalone_aux,
+            )
+            .min(total_lines)
     };
     let live_len = total_lines.saturating_sub(committed);
     let layout = measure_inline_chrome(
