@@ -81,12 +81,17 @@ const DEMO_CLOSE_PAUSE_MS = 560;
 
 export function DesktopModelsPreview({
   dialogContainer,
+  demoPlaybackActive = true,
 }: {
   dialogContainer?: HTMLElement | null;
+  demoPlaybackActive?: boolean;
 }) {
   const { messages } = useI18n();
   const apiKeyInputId = useId();
   const prefersReducedMotion = usePrefersReducedMotion();
+  const autoDemoAllowed = demoPlaybackActive && !prefersReducedMotion;
+  const autoDemoAllowedRef = useRef(autoDemoAllowed);
+  const autoDemoOwnsDialogRef = useRef(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const timeoutsRef = useRef<number[]>([]);
   const resumeTimeoutRef = useRef<number | null>(null);
@@ -100,6 +105,10 @@ export function DesktopModelsPreview({
   const [connectDialogOpen, setConnectDialogOpen] = useState(false);
   const [selectedProvider, setSelectedProvider] = useState<ProviderRow | null>(null);
   const [connectApiKey, setConnectApiKey] = useState("");
+
+  useEffect(() => {
+    autoDemoAllowedRef.current = autoDemoAllowed;
+  }, [autoDemoAllowed]);
 
   const filteredProviders = useMemo(() => {
     const query = providerQuery.trim().toLowerCase();
@@ -168,14 +177,22 @@ export function DesktopModelsPreview({
     [clearDemoTimers, clearResumeTimer],
   );
 
-  const pauseDemoForUserInteraction = useCallback(() => {
-    stopDemo(false);
+  const scheduleResumeIfEligible = useCallback(() => {
     clearResumeTimer();
-    if (prefersReducedMotion) {
+    if (!autoDemoAllowedRef.current) {
       return;
     }
     resumeTimeoutRef.current = window.setTimeout(() => {
+      resumeTimeoutRef.current = null;
+      if (!autoDemoAllowedRef.current) {
+        return;
+      }
+      const interactionRoot = dialogContainer ?? rootRef.current;
+      if (interactionRoot && interactionRoot.contains(document.activeElement)) {
+        return;
+      }
       interruptedRef.current = false;
+      autoDemoOwnsDialogRef.current = false;
       resetConnectWizard();
       setProviderQuery("");
       setProviderDialogOpen(false);
@@ -184,10 +201,16 @@ export function DesktopModelsPreview({
       setDemoStep("idle");
       startDemoCycleRef.current?.();
     }, DEMO_RESUME_AFTER_IDLE_MS);
-  }, [clearResumeTimer, prefersReducedMotion, resetConnectWizard, stopDemo]);
+  }, [clearResumeTimer, dialogContainer, resetConnectWizard]);
+
+  const pauseDemoForUserInteraction = useCallback(() => {
+    autoDemoOwnsDialogRef.current = false;
+    stopDemo(false);
+    scheduleResumeIfEligible();
+  }, [scheduleResumeIfEligible, stopDemo]);
 
   useEffect(() => {
-    const node = rootRef.current;
+    const node = dialogContainer ?? rootRef.current;
     if (!node) {
       return;
     }
@@ -199,29 +222,72 @@ export function DesktopModelsPreview({
       pauseDemoForUserInteraction();
     };
 
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (!event.isTrusted) {
+        return;
+      }
+      pauseDemoForUserInteraction();
+    };
+
+    const handleFocusIn = () => {
+      pauseDemoForUserInteraction();
+    };
+
+    const handleFocusOut = (event: FocusEvent) => {
+      const next = event.relatedTarget as Node | null;
+      if (next && node.contains(next)) {
+        return;
+      }
+      if (
+        interruptedRef.current &&
+        autoDemoAllowedRef.current &&
+        resumeTimeoutRef.current === null
+      ) {
+        scheduleResumeIfEligible();
+      }
+    };
+
     node.addEventListener("pointerdown", handlePointerDown, true);
+    node.addEventListener("keydown", handleKeyDown, true);
+    node.addEventListener("focusin", handleFocusIn, true);
+    node.addEventListener("focusout", handleFocusOut, true);
     return () => {
       node.removeEventListener("pointerdown", handlePointerDown, true);
+      node.removeEventListener("keydown", handleKeyDown, true);
+      node.removeEventListener("focusin", handleFocusIn, true);
+      node.removeEventListener("focusout", handleFocusOut, true);
       clearResumeTimer();
     };
-  }, [clearResumeTimer, pauseDemoForUserInteraction]);
+  }, [clearResumeTimer, dialogContainer, pauseDemoForUserInteraction, scheduleResumeIfEligible]);
 
   useEffect(() => {
-    if (prefersReducedMotion) {
+    if (!autoDemoAllowed) {
       interruptedRef.current = true;
       clearDemoTimers();
       clearResumeTimer();
       startDemoCycleRef.current = null;
+      if (autoDemoOwnsDialogRef.current) {
+        autoDemoOwnsDialogRef.current = false;
+        const frameId = window.requestAnimationFrame(() => {
+          resetConnectWizard();
+          setProviderQuery("");
+          setProviderDialogOpen(false);
+          setConnectDialogOpen(false);
+          setDisconnectTarget(null);
+        });
+        return () => window.cancelAnimationFrame(frameId);
+      }
       return;
     }
 
     interruptedRef.current = false;
 
     const beginDemoCycle = () => {
-      if (interruptedRef.current) {
+      if (interruptedRef.current || !autoDemoAllowedRef.current) {
         return;
       }
 
+      autoDemoOwnsDialogRef.current = true;
       resetConnectWizard();
       setProviderQuery("");
       setProviderDialogOpen(false);
@@ -229,15 +295,16 @@ export function DesktopModelsPreview({
       setDisconnectTarget(null);
 
       scheduleDemo(() => {
-        if (interruptedRef.current) {
+        if (interruptedRef.current || !autoDemoAllowedRef.current) {
           return;
         }
+        autoDemoOwnsDialogRef.current = true;
         setDemoStep("picker-open");
         setProviderDialogOpen(true);
       }, DEMO_PICKER_OPEN_MS);
 
       scheduleDemo(() => {
-        if (interruptedRef.current) {
+        if (interruptedRef.current || !autoDemoAllowedRef.current) {
           return;
         }
         setDemoStep("provider-selected");
@@ -245,9 +312,10 @@ export function DesktopModelsPreview({
 
       scheduleDemo(
         () => {
-          if (interruptedRef.current) {
+          if (interruptedRef.current || !autoDemoAllowedRef.current) {
             return;
           }
+          autoDemoOwnsDialogRef.current = true;
           startConnect(DEMO_PROVIDER);
           setDemoStep("connect-open");
         },
@@ -256,7 +324,7 @@ export function DesktopModelsPreview({
 
       scheduleDemo(
         () => {
-          if (interruptedRef.current) {
+          if (interruptedRef.current || !autoDemoAllowedRef.current) {
             return;
           }
           setDemoStep("typing");
@@ -269,7 +337,7 @@ export function DesktopModelsPreview({
       for (let index = 0; index < DEMO_API_KEY_MASK.length; index += 1) {
         scheduleDemo(
           () => {
-            if (interruptedRef.current) {
+            if (interruptedRef.current || !autoDemoAllowedRef.current) {
               return;
             }
             const nextValue = DEMO_API_KEY_MASK.slice(0, index + 1);
@@ -291,22 +359,23 @@ export function DesktopModelsPreview({
         DEMO_SUBMIT_PAUSE_MS;
 
       scheduleDemo(() => {
-        if (interruptedRef.current) {
+        if (interruptedRef.current || !autoDemoAllowedRef.current) {
           return;
         }
         setDemoStep("submitting");
       }, submitAt);
 
       scheduleDemo(() => {
-        if (interruptedRef.current) {
+        if (interruptedRef.current || !autoDemoAllowedRef.current) {
           return;
         }
+        autoDemoOwnsDialogRef.current = false;
         setConnectDialogOpen(false);
       }, submitAt + DEMO_CLOSE_PAUSE_MS);
 
       scheduleDemo(
         () => {
-          if (interruptedRef.current) {
+          if (interruptedRef.current || !autoDemoAllowedRef.current) {
             return;
           }
           resetConnectWizard();
@@ -331,9 +400,9 @@ export function DesktopModelsPreview({
       startDemoCycleRef.current = null;
     };
   }, [
+    autoDemoAllowed,
     clearDemoTimers,
     clearResumeTimer,
-    prefersReducedMotion,
     resetConnectWizard,
     scheduleDemo,
     startConnect,
@@ -483,6 +552,7 @@ export function DesktopModelsPreview({
                   pauseDemoForUserInteraction();
                   setProviderQuery(event.target.value);
                 }}
+                aria-label={messages.desktop.models.searchPlaceholder}
                 placeholder={messages.desktop.models.searchPlaceholder}
                 autoComplete="off"
                 className="pl-9 pr-3.5"

@@ -990,7 +990,10 @@ function SpiritDesktopWindowBody({
                       >
                         <div className="flex min-h-full flex-col justify-center">
                           <div className="mx-auto w-full max-w-2xl px-4 py-8 sm:px-6">
-                            <DesktopModelsPreview dialogContainer={windowRootElement} />
+                            <DesktopModelsPreview
+                              dialogContainer={windowRootElement}
+                              demoPlaybackActive={demoPlaybackActive}
+                            />
                           </div>
                         </div>
                       </ScrollArea>

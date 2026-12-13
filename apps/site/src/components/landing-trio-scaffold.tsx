@@ -64,7 +64,7 @@ export function LandingTrioScaffold() {
               ) : (
                 <LandingFeatureDemoBox frameClassName={LANDING_TRIO_DEMO_BOX_FRAME_CLASS}>
                   <p className="flex h-full items-center justify-center text-2xl text-foreground/45 sm:text-3xl">
-                    None.
+                    {placeholder.emptyLabel}
                   </p>
                 </LandingFeatureDemoBox>
               )}

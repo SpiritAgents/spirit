@@ -88,7 +88,8 @@
       },
       "placeholder": {
         "title": "Haven't figured this one out yet.",
-        "body": "Placeholder for now."
+        "body": "Placeholder for now.",
+        "emptyLabel": "None."
       }
     }
   },

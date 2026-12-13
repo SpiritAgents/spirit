@@ -275,7 +275,8 @@
       },
       "placeholder": {
         "title": "Je n'ai pas encore résolu celui-ci.",
-        "body": "Espace réservé pour l'instant."
+        "body": "Espace réservé pour l'instant.",
+        "emptyLabel": "Aucun."
       }
     }
   },
