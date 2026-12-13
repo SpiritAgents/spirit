@@ -4,6 +4,7 @@ export type WindowsToastPayload = {
   title: string;
   body?: string;
   tag?: string;
+  silent?: boolean;
   actions?: Array<{ type: "button"; text: string }>;
 };
 
@@ -77,7 +78,8 @@ export function buildWindowsToastXml(payload: WindowsToastPayload): string {
     })
     .join("");
   const launch = escapeToastXml(toastActivationArguments(payload, { type: "click" }));
-  return `<toast launch="${launch}" activationType="background"><visual><binding template="ToastGeneric">${textXml}</binding></visual><actions>${actionsXml}</actions></toast>`;
+  const audioXml = payload.silent === true ? '<audio silent="true" />' : "";
+  return `<toast launch="${launch}" activationType="background"><visual><binding template="ToastGeneric">${textXml}</binding></visual><actions>${actionsXml}</actions>${audioXml}</toast>`;
 }
 
 export function shouldUseWindowsToastXml(payload: WindowsToastPayload): boolean {
