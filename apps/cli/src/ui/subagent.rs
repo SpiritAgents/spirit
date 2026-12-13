@@ -126,7 +126,12 @@ pub(in crate::ui) fn draw_subagent_viewer(
         chunks[0],
     );
 
-    let history_lines = build_subagent_history_lines(view, show_aux_details, spinner_index);
+    let history_lines = build_subagent_history_lines(
+        view,
+        show_aux_details,
+        spinner_index,
+        Some(history_chunk.width.max(1) as usize),
+    );
     let (flat, _) = flatten_wrapped_history(history_lines, history_chunk.width.max(1), None);
     let history_view_height = history_chunk.height.max(1) as usize;
     let max_scroll = flat.len().saturating_sub(history_view_height);
@@ -212,6 +217,7 @@ pub(in crate::ui) fn build_subagent_history_lines(
     view: &SubagentSessionDetailView,
     show_aux_details: bool,
     spinner_index: u8,
+    wrap_width: Option<usize>,
 ) -> Vec<Line<'static>> {
     let messages = &view.messages;
     let animate = view.summary.status == SubagentSessionStatus::Running;
@@ -234,7 +240,7 @@ pub(in crate::ui) fn build_subagent_history_lines(
     let mut lines = Vec::new();
     let rendered_count = messages.len();
     for (idx, msg) in messages.iter().enumerate() {
-        let rendered = render_subagent_message_lines(msg, show_aux_details);
+        let rendered = render_subagent_message_lines(msg, show_aux_details, wrap_width);
         lines.extend(rendered);
         if idx + 1 < rendered_count {
             lines.push(Line::from(""));
@@ -285,6 +291,7 @@ pub(in crate::ui) fn render_subagent_pending_aux_lines(
 pub(in crate::ui) fn render_subagent_message_lines(
     msg: &ThreadMessage,
     show_aux_details: bool,
+    wrap_width: Option<usize>,
 ) -> Vec<Line<'static>> {
     let prefix_style = match msg.role {
         MessageRole::User => conversation_body_text_style(),
@@ -297,7 +304,7 @@ pub(in crate::ui) fn render_subagent_message_lines(
 
     let content_lines = match msg.role {
         MessageRole::User => plain_text_lines(&msg.content),
-        MessageRole::Agent => markdown_lines(&msg.content),
+        MessageRole::Agent => markdown_lines_with_width(&msg.content, wrap_width),
     };
 
     let mut out = Vec::new();

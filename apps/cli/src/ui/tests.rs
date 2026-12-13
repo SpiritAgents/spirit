@@ -448,3 +448,37 @@ fn draw_ui_renders_wrapped_continuation_lines_without_right_edge_clipping() {
         "trailing token was clipped from rendered buffer: {rendered_rows:#?}"
     );
 }
+
+#[test]
+fn narrow_history_renders_markdown_table_without_splitting_borders() {
+    let table = "| Tool | Description |\n| --- | --- |\n| **shell** | Executes workspace commands with `stdio` capture |";
+    let app = build_view_model(ThreadMessage::new(MessageRole::Agent, table));
+    let lines = render_cached_history_lines(&app, 38);
+
+    let top_borders: Vec<&String> = lines.iter().filter(|l| l.contains('┌')).collect();
+    let bottom_borders: Vec<&String> = lines.iter().filter(|l| l.contains('└')).collect();
+    assert_eq!(
+        top_borders.len(),
+        1,
+        "expected 1 intact top border: {lines:#?}"
+    );
+    assert_eq!(
+        bottom_borders.len(),
+        1,
+        "expected 1 intact bottom border: {lines:#?}"
+    );
+    assert!(
+        top_borders[0].trim_end().ends_with('┐'),
+        "top border was shattered by WordWrapper: {lines:#?}"
+    );
+    assert!(
+        bottom_borders[0].trim_end().ends_with('┘'),
+        "bottom border was shattered by WordWrapper: {lines:#?}"
+    );
+    for line in &lines {
+        assert!(
+            UnicodeWidthStr::width(line.as_str()) <= 38,
+            "visual line exceeded viewport width 38: {line:?}"
+        );
+    }
+}

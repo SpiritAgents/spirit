@@ -608,6 +608,7 @@ pub(in crate::ui) fn build_wrapped_history_cached(
                 app.show_aux_details,
                 app.thinking_spinner_index,
                 standalone_animate,
+                Some(wrap_width as usize),
             );
             let (wrapped_lines, plain_rows, logical_line_offsets) =
                 crate::conversation_select::flatten_wrapped_history_with_offsets(
@@ -658,7 +659,8 @@ pub(in crate::ui) fn build_wrapped_history_cached(
         let block = if let Some(hit) = cached_block {
             hit
         } else {
-            let mut rendered = render_message_lines(app, msg, global_idx);
+            let mut rendered =
+                render_message_lines_with_width(app, msg, global_idx, Some(wrap_width as usize));
             let pending_image_block = if app.inline_mode {
                 None
             } else {
@@ -1149,6 +1151,7 @@ pub(in crate::ui) fn render_standalone_pending_aux_lines(
     show_aux_details: bool,
     spinner_index: u8,
     animate: bool,
+    wrap_width: Option<usize>,
 ) -> Vec<Line<'static>> {
     let synthetic_subagent_status_text =
         parse_pending_subagent_status_text(&pending_aux.status_text);
@@ -1163,7 +1166,7 @@ pub(in crate::ui) fn render_standalone_pending_aux_lines(
     };
 
     if let Some(status_text) = synthetic_subagent_status_text {
-        let mut iter = markdown_lines(&status_text).into_iter();
+        let mut iter = markdown_lines_with_width(&status_text, wrap_width).into_iter();
         if let Some(first) = iter.next() {
             push_message_line(first);
         }
@@ -1183,10 +1186,20 @@ pub(in crate::ui) fn render_standalone_pending_aux_lines(
     out
 }
 
+#[cfg(test)]
 pub(in crate::ui) fn render_message_lines(
     app: &TuiViewModel<'_>,
     msg: &ThreadMessage,
     message_index: usize,
+) -> Vec<Line<'static>> {
+    render_message_lines_with_width(app, msg, message_index, None)
+}
+
+pub(in crate::ui) fn render_message_lines_with_width(
+    app: &TuiViewModel<'_>,
+    msg: &ThreadMessage,
+    message_index: usize,
+    wrap_width: Option<usize>,
 ) -> Vec<Line<'static>> {
     let message_id = message_index + 1;
     let selected_rewind_user_message =
@@ -1238,6 +1251,18 @@ pub(in crate::ui) fn render_message_lines(
         pending_aux = None;
     }
 
+    let slot_prefix = cli_ui_prefix(message_slot);
+    let slot_suffix = cli_ui_suffix(message_slot);
+    let hook_width_overhead = slot_prefix
+        .as_deref()
+        .map(|prefix| UnicodeWidthStr::width(prefix) + 1)
+        .unwrap_or(0)
+        + slot_suffix
+            .as_deref()
+            .map(|suffix| UnicodeWidthStr::width(suffix) + 1)
+            .unwrap_or(0);
+    let markdown_wrap_width = wrap_width.map(|w| w.saturating_sub(hook_width_overhead).max(1));
+
     let effective_message_body = if !message_body.trim().is_empty() {
         message_body.clone()
     } else {
@@ -1254,13 +1279,20 @@ pub(in crate::ui) fn render_message_lines(
                 plain_text_lines(&effective_message_body),
                 cli_ui_foreground_color(CliUiHookSlot::MessageUser),
             ),
-            MessageRole::Agent if selected_fork_assistant_message => markdown_lines_with_style(
-                &effective_message_body,
-                markdown_message_body_style(CliUiHookSlot::MessageAssistant, Some(Color::White)),
-            ),
-            MessageRole::Agent => markdown_lines_with_style(
+            MessageRole::Agent if selected_fork_assistant_message => {
+                markdown_lines_with_style_and_width(
+                    &effective_message_body,
+                    markdown_message_body_style(
+                        CliUiHookSlot::MessageAssistant,
+                        Some(Color::White),
+                    ),
+                    markdown_wrap_width,
+                )
+            }
+            MessageRole::Agent => markdown_lines_with_style_and_width(
                 &effective_message_body,
                 markdown_message_body_style(CliUiHookSlot::MessageAssistant, None),
+                markdown_wrap_width,
             ),
         }
     } else {
@@ -1301,9 +1333,6 @@ pub(in crate::ui) fn render_message_lines(
         } else {
             None
         };
-    let slot_prefix = cli_ui_prefix(message_slot);
-    let slot_suffix = cli_ui_suffix(message_slot);
-
     let mut has_rendered_visible_line = false;
     let mut push_message_line = |content_spans: Vec<Span<'static>>| {
         let mut spans = if msg.role == MessageRole::User {
