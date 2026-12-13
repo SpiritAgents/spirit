@@ -895,29 +895,30 @@ fn draw_aux_overlay(
     let Some(overlay) = overlay else {
         return;
     };
+    let picker_width = inline_picker_area(overlay).width as usize;
     if flags.show_model_picker {
-        let picker_lines = build_model_picker_lines(app, 5);
+        let picker_lines = build_model_picker_lines(app, 5, picker_width);
         draw_inline_picker(frame, overlay, picker_lines);
     } else if flags.show_approval_picker {
-        let picker_lines = build_approval_picker_lines(app, 5);
+        let picker_lines = build_approval_picker_lines(app, 5, picker_width);
         draw_inline_picker(frame, overlay, picker_lines);
     } else if flags.show_tui_picker {
-        let picker_lines = build_tui_picker_lines(app, 5);
+        let picker_lines = build_tui_picker_lines(app, 5, picker_width);
         draw_inline_picker(frame, overlay, picker_lines);
     } else if flags.show_mode_picker {
-        let picker_lines = build_mode_picker_lines(app, 5);
+        let picker_lines = build_mode_picker_lines(app, 5, picker_width);
         draw_inline_picker(frame, overlay, picker_lines);
     } else if flags.show_language_picker {
-        let picker_lines = build_language_picker_lines(app, 5);
+        let picker_lines = build_language_picker_lines(app, 5, picker_width);
         draw_inline_picker(frame, overlay, picker_lines);
     } else if flags.show_thread_picker {
-        let picker_lines = build_thread_picker_lines(app, 5);
+        let picker_lines = build_thread_picker_lines(app, 5, picker_width);
         draw_inline_picker(frame, overlay, picker_lines);
     } else if flags.show_subagent_picker {
-        let picker_lines = build_subagent_picker_lines(app, 5);
+        let picker_lines = build_subagent_picker_lines(app, 5, picker_width);
         draw_inline_picker(frame, overlay, picker_lines);
     } else if flags.show_image_picker {
-        let picker_lines = build_image_picker_lines(app, 5);
+        let picker_lines = build_image_picker_lines(app, 5, picker_width);
         draw_inline_picker(frame, overlay, picker_lines);
     } else if flags.show_suggestions {
         let use_inline_suggestions = suggestions_use_inline_picker(app);
