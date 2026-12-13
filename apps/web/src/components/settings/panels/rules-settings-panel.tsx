@@ -142,6 +142,7 @@ export function RulesSettingsPanel({
                   size="sm"
                   className="shrink-0 self-start sm:self-center"
                   disabled={rulesBusy}
+                  aria-label={`${t("common.delete")} ${ruleFileBaseName(item.shortLabel)}`}
                   onClick={() => setDeleteTarget(item)}
                 >
                   {t("common.delete")}

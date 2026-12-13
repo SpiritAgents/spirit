@@ -206,6 +206,7 @@ export function HooksSettingsPanel({
                   size="sm"
                   className="shrink-0 self-start sm:self-center"
                   disabled={hooksBusy}
+                  aria-label={`${t("common.delete")} ${item.event}: ${item.command}`}
                   onClick={() => setDeleteTarget(item)}
                 >
                   {t("common.delete")}

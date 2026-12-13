@@ -301,6 +301,7 @@ export function McpsSettingsPanel({
                     size="sm"
                     className="shrink-0 self-start sm:self-center"
                     disabled={mcpsBusy}
+                    aria-label={`${t("common.delete")} ${item.name}`}
                     onClick={() => setDeleteTarget({ name: item.name, scope: item.scope })}
                   >
                     {t("common.delete")}
