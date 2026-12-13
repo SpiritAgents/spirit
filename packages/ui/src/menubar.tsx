@@ -41,7 +41,7 @@ export function MenubarTrigger({
       data-slot="menubar-trigger"
       className={cn(
         "flex cursor-pointer items-center rounded-sm px-1.5 py-[2px] text-sm outline-none select-none",
-        "hover:bg-canvas-hover data-open:bg-canvas-hover",
+        "hover:bg-canvas-hover focus:bg-canvas-hover focus-visible:ring-2 focus-visible:ring-ring/50 data-open:bg-canvas-hover",
         className,
       )}
       {...props}

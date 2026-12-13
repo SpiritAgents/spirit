@@ -30,7 +30,7 @@ export function PopoverContent({
         className={cn(
           DESKTOP_OVERLAY_EDGE,
           DESKTOP_OVERLAY_SHADOW_LG,
-          "z-50 w-80 rounded-xl bg-popover p-0 text-sm text-popover-foreground backdrop-blur-sm",
+          "z-50 w-80 rounded-xl bg-popover p-0 text-sm text-popover-foreground outline-none backdrop-blur-sm",
           radixAnchoredOverlayMotion("popover"),
           className,
         )}
