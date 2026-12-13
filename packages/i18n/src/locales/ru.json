@@ -717,6 +717,7 @@
     "plan": "План",
     "planNotCreated": "План ещё не создан.",
     "unsavedChangesIndicator": "Несохранённые изменения",
+    "markdownViewMode": "Режим просмотра Markdown",
     "markdownPreview": "Предпросмотр Markdown",
     "preview": "Предпросмотр",
     "markdownEdit": "Редактирование Markdown",

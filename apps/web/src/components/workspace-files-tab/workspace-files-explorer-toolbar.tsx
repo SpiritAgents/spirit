@@ -142,7 +142,11 @@ export function WorkspaceFilesExplorerToolbar({
               loop
               defaultCurrentTabStopId={markdownViewMode}
             >
-              <div className="flex items-center gap-1" role="radiogroup">
+              <div
+                className="flex items-center gap-1"
+                role="radiogroup"
+                aria-label={t("workspace.markdownViewMode")}
+              >
                 <RovingFocusItem
                   asChild
                   tabStopId="preview"
@@ -205,7 +209,7 @@ export function WorkspaceFilesExplorerToolbar({
           {showStartImplementing ? (
             <button
               type="button"
-              className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground enabled:hover:bg-canvas-hover enabled:hover:text-chrome-emphasis disabled:opacity-50"
+              className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none enabled:hover:bg-canvas-hover enabled:hover:text-chrome-emphasis focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-50"
               disabled={startImplementingDisabled}
               aria-label={t("workspace.startImplementing")}
               title={t("workspace.startImplementing")}

@@ -161,7 +161,13 @@ export function ExplorerRow({
   );
 
   const rowTrigger = renaming ? (
-    <div className={rowClassName} style={rowStyle} role="treeitem">
+    <div
+      className={rowClassName}
+      style={rowStyle}
+      role="treeitem"
+      aria-selected={selected}
+      aria-expanded={target.kind === "dir" ? expanded : undefined}
+    >
       {leading}
       {icon}
       {renameInput}
@@ -174,7 +180,7 @@ export function ExplorerRow({
         draggable={draggable}
         className={rowClassName}
         style={rowStyle}
-        aria-current={selected ? "true" : undefined}
+        aria-selected={selected}
         aria-expanded={target.kind === "dir" ? expanded : undefined}
         data-explorer-context-path={target.relativePath}
         data-explorer-context-kind={target.kind}

@@ -707,6 +707,7 @@
     "plan": "Plan",
     "planNotCreated": "Plan wurde noch nicht erstellt.",
     "unsavedChangesIndicator": "Ungespeicherte Änderungen",
+    "markdownViewMode": "Markdown-Ansichtsmodus",
     "markdownPreview": "Markdown-Vorschau",
     "preview": "Vorschau",
     "markdownEdit": "Markdown-Bearbeitung",

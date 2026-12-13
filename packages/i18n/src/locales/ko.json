@@ -707,6 +707,7 @@
     "plan": "계획",
     "planNotCreated": "계획이 아직 생성되지 않았습니다.",
     "unsavedChangesIndicator": "저장되지 않은 변경 사항",
+    "markdownViewMode": "Markdown 보기 모드",
     "markdownPreview": "Markdown 미리보기",
     "preview": "미리보기",
     "markdownEdit": "Markdown 편집",
