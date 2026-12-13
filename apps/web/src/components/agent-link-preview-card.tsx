@@ -35,7 +35,7 @@ export function AgentLinkPreviewCard({
       target={target}
       rel={rel}
       onClick={onClick}
-      className="block bg-popover text-popover-foreground transition-none hover:brightness-[0.96] dark:hover:brightness-[0.92]"
+      className="block bg-popover text-popover-foreground transition-none hover:brightness-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50 dark:hover:brightness-[0.92]"
     >
       {showImage ? (
         <img
@@ -43,7 +43,7 @@ export function AgentLinkPreviewCard({
           src={imageUrl}
           alt=""
           referrerPolicy="no-referrer"
-          className="block h-auto w-full"
+          className="block max-h-44 w-full object-cover"
           onError={() => setFailedImageUrl(imageUrl)}
         />
       ) : null}
