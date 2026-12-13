@@ -1,91 +1,194 @@
-import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
+import { existsSync, statSync } from "node:fs";
 import path from "node:path";
 
 import { shell } from "electron";
 
 import { defaultShellForPty } from "@spiritagent/process/default-terminal-shell";
 
-function assertDirectory(cwd: string): string {
+export interface TerminalSpawnCandidate {
+  command: string;
+  args: string[];
+  options?: SpawnOptions;
+}
+
+export interface OpenSystemTerminalDeps {
+  platform?: NodeJS.Platform;
+  env?: NodeJS.ProcessEnv;
+  existsSync?: typeof existsSync;
+  statSync?: typeof statSync;
+  defaultShell?: () => { file: string; args: string[] };
+  spawn?: typeof spawn;
+  openPath?: (dir: string) => Promise<string> | void;
+}
+
+export function assertExistingDirectory(cwd: string, statFn: typeof statSync = statSync): string {
+  if (!cwd || !cwd.trim()) {
+    throw new Error("Workspace directory is required");
+  }
   const resolved = path.resolve(cwd);
-  if (!existsSync(resolved)) {
+  let stats: ReturnType<typeof statSync>;
+  try {
+    stats = statFn(resolved);
+  } catch {
     throw new Error("Workspace directory does not exist");
+  }
+  if (!stats.isDirectory()) {
+    throw new Error("Workspace path is not a directory");
   }
   return resolved;
 }
 
-/**
- * Open a directory in the system terminal (separate window, not embedded).
- * Windows: prefer `wt -d` (common install paths or PATH), using the same shell as the
- * integrated terminal (pwsh → powershell → cmd); on failure fall back to `cmd /c start`
- * to open the same shell in a new console.
- * macOS: `Terminal.app`, with the child process working directory set to the workspace.
- * Linux: gnome-terminal, konsole, `x-terminal-emulator` (cwd); if none are available, open the folder instead.
- */
-export function openSystemTerminalInDirectory(cwd: string): void {
-  const dir = assertDirectory(cwd);
+export function buildSystemTerminalCandidates(
+  dir: string,
+  options: {
+    platform: NodeJS.Platform;
+    env: NodeJS.ProcessEnv;
+    existsSync: typeof existsSync;
+    defaultShell: () => { file: string; args: string[] };
+  },
+): TerminalSpawnCandidate[] {
+  const { platform, env } = options;
 
-  if (process.platform === "win32") {
-    const { file: shellFile } = defaultShellForPty();
+  if (platform === "win32") {
+    const { file: shellFile } = options.defaultShell();
+    const localAppData = env.LOCALAPPDATA || env.LocalAppData || "";
+    const programFiles = env.ProgramFiles || "C:\\Program Files";
     const wtCandidates = [
-      path.join(process.env.LocalAppData || "", "Microsoft", "Windows Apps", "wt.exe"),
-      path.join(process.env.ProgramFiles || "C:\\Program Files", "Windows Terminal", "wt.exe"),
-    ];
-    const wtFromDisk = wtCandidates.find((p) => p.length > 0 && existsSync(p));
+      localAppData ? path.win32.join(localAppData, "Microsoft", "WindowsApps", "wt.exe") : "",
+      path.win32.join(programFiles, "Windows Terminal", "wt.exe"),
+    ].filter((candidate) => candidate.length > 0);
+    const wtFromDisk = wtCandidates.find((candidate) => options.existsSync(candidate));
     const comspec =
-      process.env.ComSpec ||
-      path.join(process.env.SystemRoot || "C:\\Windows", "System32", "cmd.exe");
+      env.ComSpec ||
+      env.COMSPEC ||
+      path.win32.join(env.SystemRoot || "C:\\Windows", "System32", "cmd.exe");
 
-    const fallback = (): void => {
-      spawn(comspec, ["/c", "start", "", "/D", dir, shellFile], {
+    return [
+      {
+        command: wtFromDisk ?? "wt.exe",
+        args: ["-d", dir, shellFile],
+        options: { windowsHide: true },
+      },
+      {
+        // Pass cwd via CreateProcessW and shellFile via an env var expanded inside quotes so
+        // spaces and cmd metacharacters (&, ^, %, parentheses) are never interpreted as syntax.
+        command: comspec,
+        args: ["/d", "/c", 'start "" "%SPIRIT_SYSTEM_TERMINAL_SHELL%"'],
+        options: {
+          cwd: dir,
+          env: {
+            ...env,
+            SPIRIT_SYSTEM_TERMINAL_SHELL: shellFile,
+          },
+          windowsHide: true,
+          windowsVerbatimArguments: true,
+        },
+      },
+    ];
+  }
+
+  if (platform === "darwin") {
+    return [
+      {
+        command: "open",
+        args: ["-a", "Terminal", "."],
+        options: { cwd: dir },
+      },
+    ];
+  }
+
+  const rawCandidates: TerminalSpawnCandidate[] = [
+    ...(env.TERMINAL?.trim()
+      ? [{ command: env.TERMINAL.trim(), args: [], options: { cwd: dir } }]
+      : []),
+    { command: "x-terminal-emulator", args: [], options: { cwd: dir } },
+    {
+      command: "ptyxis",
+      args: ["--new-window", "--working-directory", dir],
+      options: { cwd: dir },
+    },
+    { command: "kgx", args: ["--working-directory", dir], options: { cwd: dir } },
+    { command: "gnome-terminal", args: [`--working-directory=${dir}`], options: { cwd: dir } },
+    { command: "konsole", args: ["--workdir", dir], options: { cwd: dir } },
+    { command: "xfce4-terminal", args: [`--working-directory=${dir}`], options: { cwd: dir } },
+    { command: "kitty", args: ["--directory", dir], options: { cwd: dir } },
+    { command: "alacritty", args: ["--working-directory", dir], options: { cwd: dir } },
+    { command: "wezterm", args: ["start", "--cwd", dir], options: { cwd: dir } },
+    { command: "ghostty", args: [`--working-directory=${dir}`], options: { cwd: dir } },
+    { command: "tilix", args: [`--working-directory=${dir}`], options: { cwd: dir } },
+    { command: "terminator", args: [`--working-directory=${dir}`], options: { cwd: dir } },
+    { command: "xterm", args: [], options: { cwd: dir } },
+  ];
+
+  const seen = new Set<string>();
+  return rawCandidates.filter((candidate) => {
+    if (seen.has(candidate.command)) {
+      return false;
+    }
+    seen.add(candidate.command);
+    return true;
+  });
+}
+
+function trySpawnCandidates(
+  candidates: readonly TerminalSpawnCandidate[],
+  spawnFn: typeof spawn,
+  onAllFailed: () => void,
+): void {
+  const attempt = (index: number): void => {
+    if (index >= candidates.length) {
+      onAllFailed();
+      return;
+    }
+    const candidate = candidates[index];
+    let child: ChildProcess;
+    try {
+      child = spawnFn(candidate.command, candidate.args, {
         detached: true,
         stdio: "ignore",
-        windowsHide: true,
-      }).unref();
-    };
-
-    const exe = wtFromDisk ?? "wt.exe";
-    const child = spawn(exe, ["-d", dir, shellFile], {
-      detached: true,
-      stdio: "ignore",
-      windowsHide: true,
+        ...candidate.options,
+      });
+    } catch {
+      attempt(index + 1);
+      return;
+    }
+    child.once("error", () => {
+      attempt(index + 1);
     });
-    child.on("error", fallback);
     child.unref();
-    return;
-  }
+  };
 
-  if (process.platform === "darwin") {
-    spawn("open", ["-a", "Terminal", "."], {
-      cwd: dir,
-      detached: true,
-      stdio: "ignore",
-    }).unref();
-    return;
-  }
+  attempt(0);
+}
 
-  if (existsSync("/usr/bin/gnome-terminal")) {
-    spawn("/usr/bin/gnome-terminal", [`--working-directory=${dir}`], {
-      detached: true,
-      stdio: "ignore",
-    }).unref();
-    return;
-  }
-  if (existsSync("/usr/bin/konsole")) {
-    spawn("/usr/bin/konsole", ["--workdir", dir], {
-      detached: true,
-      stdio: "ignore",
-    }).unref();
-    return;
-  }
+/**
+ * Open a directory in the system terminal (separate window, not embedded).
+ * Windows: prefer `wt -d` (WindowsApps / Program Files / PATH), using the same shell as the
+ * integrated terminal (pwsh → powershell → cmd); on failure fall back to `cmd /d /c start`
+ * with `cwd` and quoted env indirection so spaces and shell metacharacters are preserved.
+ * macOS: `Terminal.app`, with the child process working directory set to the workspace.
+ * Linux: `$TERMINAL`, `x-terminal-emulator`, or modern/common Linux terminals; if none launch,
+ * fall back to opening the folder via `shell.openPath`.
+ */
+export function openSystemTerminalInDirectory(
+  cwd: string,
+  deps: OpenSystemTerminalDeps = {},
+): void {
+  const statFn = deps.statSync ?? statSync;
+  const dir = assertExistingDirectory(cwd, statFn);
+  const candidates = buildSystemTerminalCandidates(dir, {
+    platform: deps.platform ?? process.platform,
+    env: deps.env ?? process.env,
+    existsSync: deps.existsSync ?? existsSync,
+    defaultShell: deps.defaultShell ?? defaultShellForPty,
+  });
+  const spawnFn = deps.spawn ?? spawn;
+  const openPathFn = deps.openPath ?? ((target) => shell.openPath(target));
 
-  try {
-    spawn("x-terminal-emulator", [], {
-      cwd: dir,
-      detached: true,
-      stdio: "ignore",
-    }).unref();
-  } catch {
-    void shell.openPath(dir);
-  }
+  trySpawnCandidates(candidates, spawnFn, () => {
+    void Promise.resolve(openPathFn(dir)).catch((err) => {
+      console.warn("[spirit-desktop] failed to open directory fallback", err);
+    });
+  });
 }
