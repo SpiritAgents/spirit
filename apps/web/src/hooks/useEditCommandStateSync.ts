@@ -8,6 +8,7 @@ import {
   type EditCommandState,
 } from "@/lib/edit-command-state";
 import {
+  clearPinnedEditCommandTarget,
   dispatchEditCommand,
   queryFocusedEditCommandState,
   subscribeEditCommandTargetsChanged,
@@ -44,9 +45,15 @@ export function useEditCommandStateSync(): {
     const onFocusOrSelection = () => {
       flush();
     };
+    const onWindowBlur = () => {
+      clearPinnedEditCommandTarget();
+      flush();
+    };
     document.addEventListener("focusin", onFocusOrSelection, true);
     document.addEventListener("focusout", onFocusOrSelection, true);
     document.addEventListener("selectionchange", onFocusOrSelection);
+    window.addEventListener("focus", onFocusOrSelection);
+    window.addEventListener("blur", onWindowBlur);
     const unsubscribeTargets = subscribeEditCommandTargetsChanged(() => {
       flush();
     });
@@ -55,6 +62,8 @@ export function useEditCommandStateSync(): {
       document.removeEventListener("focusin", onFocusOrSelection, true);
       document.removeEventListener("focusout", onFocusOrSelection, true);
       document.removeEventListener("selectionchange", onFocusOrSelection);
+      window.removeEventListener("focus", onFocusOrSelection);
+      window.removeEventListener("blur", onWindowBlur);
       unsubscribeTargets();
     };
   }, [flush]);

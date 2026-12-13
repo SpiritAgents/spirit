@@ -1,4 +1,4 @@
-import { BrowserWindow, Menu, app, dialog } from "electron";
+import { BrowserWindow, Menu, app, dialog, webContents } from "electron";
 
 import { siteDocsUrl } from "../src/lib/docs-links.js";
 import {
@@ -9,6 +9,12 @@ import {
   type EditCommandState,
 } from "@spiritagent/api/desktop-bridge";
 import i18nHost from "@spiritagent/i18n/host";
+import {
+  dispatchEditMenuCommand,
+  resolveEditMenuRoutingTarget,
+  resolveEffectiveEditCommandState,
+  type EditMenuRoutingTarget,
+} from "./edit-menu-routing.js";
 import { setStartDictationMenuEnabled } from "./macos-appkit.js";
 import { PRODUCT_DISPLAY_NAME } from "./product-display-name.js";
 
@@ -24,6 +30,8 @@ function isHttpUrl(url: string): boolean {
 const isDevChrome = Boolean(process.env.VITE_DEV_SERVER_URL) || !app.isPackaged;
 
 let lastEditCommandState: EditCommandState = { ...DISABLED_EDIT_COMMAND_STATE };
+const trackedEditFocusWebContents = new WeakSet<Electron.WebContents>();
+let editFocusTrackingInstalled = false;
 
 function menuLabel(key: string, options?: Record<string, unknown>): string {
   return i18nHost.t(`titleBar.${key}`, options);
@@ -67,11 +75,24 @@ function sendUiLayoutZoom(action: UiLayoutZoomAction, win?: BrowserWindow): void
   }
 }
 
+function resolveCurrentEditMenuTarget(win?: BrowserWindow): EditMenuRoutingTarget {
+  const focusedContents = webContents.getFocusedWebContents();
+  const ownerWindow =
+    focusedContents && !focusedContents.isDestroyed()
+      ? BrowserWindow.fromWebContents(focusedContents)
+      : null;
+  const ownerWindowWebContentsId =
+    ownerWindow && !ownerWindow.isDestroyed() ? ownerWindow.webContents.id : null;
+  const fallbackHost = focusedWindow(win);
+  return resolveEditMenuRoutingTarget({
+    focusedContents,
+    ownerWindowWebContentsId,
+    fallbackHostContents: fallbackHost?.webContents,
+  });
+}
+
 function sendEditCommand(command: EditCommand, win?: BrowserWindow): void {
-  const target = focusedWindow(win);
-  if (target) {
-    target.webContents.send("desktop:edit-command", command);
-  }
+  dispatchEditMenuCommand(resolveCurrentEditMenuTarget(win), command);
 }
 
 function requestEditCommandStateRefresh(win?: BrowserWindow): void {
@@ -82,7 +103,10 @@ function requestEditCommandStateRefresh(win?: BrowserWindow): void {
 }
 
 function editMenuItems(win?: BrowserWindow): Electron.MenuItemConstructorOptions[] {
-  const state = lastEditCommandState;
+  const state = resolveEffectiveEditCommandState(
+    resolveCurrentEditMenuTarget(win).kind,
+    lastEditCommandState,
+  );
   return [
     {
       id: EDIT_MENU_ITEM_IDS.undo,
@@ -364,19 +388,51 @@ function buildLinuxApplicationMenuTemplate(): Electron.MenuItemConstructorOption
   ];
 }
 
+function trackEditFocusWebContents(contents: Electron.WebContents): void {
+  if (trackedEditFocusWebContents.has(contents) || contents.isDestroyed()) {
+    return;
+  }
+  trackedEditFocusWebContents.add(contents);
+  const sync = () => {
+    syncEditMenuStateForCurrentFocus();
+  };
+  contents.on("focus", sync);
+  contents.on("devtools-focused", sync);
+  contents.on("devtools-closed", sync);
+  contents.once("destroyed", sync);
+}
+
+function ensureEditFocusTracking(): void {
+  if (editFocusTrackingInstalled) {
+    return;
+  }
+  editFocusTrackingInstalled = true;
+  for (const contents of webContents.getAllWebContents()) {
+    trackEditFocusWebContents(contents);
+  }
+  app.on("web-contents-created", (_event, contents) => {
+    trackEditFocusWebContents(contents);
+  });
+}
+
 function attachEditMenuWillShow(menu: Electron.Menu): void {
   const edit = menu.getMenuItemById("edit-menu");
   edit?.submenu?.on("menu-will-show", () => {
-    setStartDictationMenuEnabled(lastEditCommandState.canDictate);
-    requestEditCommandStateRefresh();
+    const target = resolveCurrentEditMenuTarget();
+    const effective = resolveEffectiveEditCommandState(target.kind, lastEditCommandState);
+    applyEditCommandStateToMenu(effective);
+    if (target.kind === "host") {
+      requestEditCommandStateRefresh();
+    }
   });
 }
 
 function installApplicationMenu(template: Electron.MenuItemConstructorOptions[]): void {
+  ensureEditFocusTracking();
   const menu = Menu.buildFromTemplate(template);
   attachEditMenuWillShow(menu);
   Menu.setApplicationMenu(menu);
-  applyEditCommandStateToMenu(lastEditCommandState);
+  syncEditMenuStateForCurrentFocus();
 }
 
 /** macOS system menu bar: the standard application menu plus a "New Session" item under File. */
@@ -402,7 +458,6 @@ export function setDesktopApplicationMenu(): void {
 }
 
 function applyEditCommandStateToMenu(state: EditCommandState): void {
-  lastEditCommandState = state;
   const menu = Menu.getApplicationMenu();
   if (!menu) {
     return;
@@ -424,11 +479,19 @@ function applyEditCommandStateToMenu(state: EditCommandState): void {
   setStartDictationMenuEnabled(state.canDictate);
 }
 
+function syncEditMenuStateForCurrentFocus(): EditCommandState {
+  const target = resolveCurrentEditMenuTarget();
+  const effective = resolveEffectiveEditCommandState(target.kind, lastEditCommandState);
+  applyEditCommandStateToMenu(effective);
+  return effective;
+}
+
 export function rememberEditCommandState(value: unknown): EditCommandState | null {
   const state = parseEditCommandState(value);
   if (!state) {
     return null;
   }
-  applyEditCommandStateToMenu(state);
+  lastEditCommandState = state;
+  syncEditMenuStateForCurrentFocus();
   return state;
 }

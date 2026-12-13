@@ -41,6 +41,7 @@ export type RegisteredEditAdapter = {
 export type ResolvedEditTarget =
   | { kind: "none" }
   | { kind: "native"; element: HTMLElement }
+  | { kind: "embedded"; element: HTMLElement }
   | { kind: "readonly"; root: HTMLElement | null }
   | { kind: "lexical"; adapter: RegisteredEditAdapter }
   | { kind: "monaco"; adapter: RegisteredEditAdapter }
@@ -70,6 +71,10 @@ export function registerEditCommandTarget(adapter: RegisteredEditAdapter): () =>
     adapters.delete(adapter);
     notifyEditCommandTargetsChanged();
   };
+}
+
+export function clearPinnedEditCommandTarget(): void {
+  pinnedTarget = { kind: "none" };
 }
 
 export function resetEditCommandTargetsForTests(): void {
@@ -220,6 +225,14 @@ function readonlySelectionRoot(selection: Selection | null): HTMLElement | null 
   return asHtmlElement(node);
 }
 
+function isEmbeddedEditableHostElement(element: HTMLElement | null): boolean {
+  if (!element) {
+    return false;
+  }
+  const tag = element.tagName.toUpperCase();
+  return tag === "IFRAME" || tag === "WEBVIEW";
+}
+
 export function probeEditFocus(
   activeElement: Element | null,
   selection: Selection | null,
@@ -236,6 +249,7 @@ export function probeEditFocus(
     terminalFocused: Boolean(
       terminalAdapter || Boolean(active?.closest(TERMINAL_SURFACE_SELECTOR)),
     ),
+    embeddedFocused: isEmbeddedEditableHostElement(active),
     readonlyCopyableSelection: hasReadonlyCopyableSelection(selection),
   };
 }
@@ -261,6 +275,9 @@ export function resolveFocusedEditTarget(
   if (kind === "terminal") {
     const adapter = findAdapter("terminal", active);
     return adapter ? { kind: "terminal", adapter } : { kind: "none" };
+  }
+  if (kind === "embedded") {
+    return active ? { kind: "embedded", element: active } : { kind: "none" };
   }
   if (kind === "readonly") {
     return { kind: "readonly", root: readonlySelectionRoot(selection) };
@@ -338,6 +355,17 @@ export function queryFocusedEditCommandSource(options?: {
 
   if (target.kind === "native") {
     return queryNativeSource(target.element, selection, clipboardContent);
+  }
+
+  if (target.kind === "embedded") {
+    return {
+      kind: "embedded",
+      editable: true,
+      canUndo: true,
+      canRedo: true,
+      hasSelection: true,
+      ...clipboardSourceFlags(clipboardContent),
+    };
   }
 
   if (target.kind === "readonly") {
@@ -467,6 +495,10 @@ function dispatchReadonlyEditCommand(root: HTMLElement | null, command: EditComm
 }
 
 function pinIfPresent(target: ResolvedEditTarget): void {
+  if (target.kind === "embedded") {
+    pinnedTarget = { kind: "none" };
+    return;
+  }
   if (target.kind !== "none") {
     pinnedTarget = target;
   }
@@ -486,7 +518,7 @@ function pinnedTargetStillValid(target: ResolvedEditTarget): boolean {
 }
 
 function dispatchResolvedEditCommand(target: ResolvedEditTarget, command: EditCommand): boolean {
-  if (target.kind === "none") {
+  if (target.kind === "none" || target.kind === "embedded") {
     return false;
   }
   if (target.kind === "native") {
@@ -503,6 +535,10 @@ function dispatchResolvedEditCommand(target: ResolvedEditTarget, command: EditCo
 
 export function dispatchEditCommand(command: EditCommand): boolean {
   const current = resolveFocusedEditTarget();
+  if (current.kind === "embedded") {
+    pinnedTarget = { kind: "none" };
+    return false;
+  }
   if (current.kind !== "none") {
     pinnedTarget = current;
     return dispatchResolvedEditCommand(current, command);
