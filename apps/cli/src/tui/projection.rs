@@ -108,6 +108,7 @@ impl TuiShell {
                 .inline_scrollback
                 .committed_trailing_standalone_aux(),
             context_usage: self.context_usage,
+            daemon_reconnecting: self.runtime.is_reconnecting(),
         }
     }
 
