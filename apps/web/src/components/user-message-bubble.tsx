@@ -1,4 +1,4 @@
-import { createElement, useMemo, useState, type KeyboardEvent } from "react";
+import { createElement, useMemo, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import {
   GitCommit,
@@ -509,29 +509,36 @@ export function UserMessageBubble({
       "cursor-pointer transition-colors hover:bg-canvas-hover focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none dark:hover:bg-muted/80",
   );
 
-  const handleRewindKeyDown = (event: KeyboardEvent) => {
+  const handleRewindClick = (event: MouseEvent<HTMLDivElement>) => {
+    if (typeof window !== "undefined" && window.getSelection()?.toString().trim()) {
+      return;
+    }
+    const target = event.target;
+    if (
+      target instanceof Element &&
+      target.closest("a, button, [role='button']") !== event.currentTarget
+    ) {
+      return;
+    }
+    onRewindStart();
+  };
+
+  const handleRewindKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.target !== event.currentTarget) {
+      return;
+    }
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
       onRewindStart();
     }
   };
 
+  const rewindActionLabel = canStartRewind ? t("app.editAndRewindMessage") : undefined;
+
   return (
     <div className="flex w-full flex-col items-end gap-1.5">
       {hasAttachments ? (
-        <div
-          className={cn(
-            "w-full",
-            !showText && queued && "opacity-60",
-            !showText &&
-              canStartRewind &&
-              "cursor-pointer transition-colors hover:bg-canvas-hover focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none",
-          )}
-          role={!showText && canStartRewind ? "button" : undefined}
-          tabIndex={!showText && canStartRewind ? 0 : undefined}
-          onClick={!showText && canStartRewind ? onRewindStart : undefined}
-          onKeyDown={!showText && canStartRewind ? handleRewindKeyDown : undefined}
-        >
+        <div className={cn("w-full", !showText && queued && "opacity-60")}>
           <ComposerLocalFileStrip
             readOnly
             attachments={attachmentViews}
@@ -546,7 +553,8 @@ export function UserMessageBubble({
           className={cn(bubbleClassName, "max-w-full min-w-0")}
           role={canStartRewind ? "button" : undefined}
           tabIndex={canStartRewind ? 0 : undefined}
-          onClick={canStartRewind ? onRewindStart : undefined}
+          aria-label={rewindActionLabel}
+          onClick={canStartRewind ? handleRewindClick : undefined}
           onKeyDown={canStartRewind ? handleRewindKeyDown : undefined}
         >
           <pre className="m-0 max-w-full min-w-0 whitespace-pre-wrap font-sans text-sm leading-relaxed text-foreground [overflow-wrap:anywhere]">

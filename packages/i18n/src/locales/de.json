@@ -708,7 +708,8 @@
     "deviceAuthTokenLabel": "Kopplungstoken oder URL",
     "deviceAuthTokenPlaceholder": "Kopplungslink oder Gerätetoken einfügen",
     "deviceAuthTokenInvalid": "Geben Sie ein gültiges Gerätetoken oder einen Kopplungslink ein.",
-    "connectWithToken": "Verbinden"
+    "connectWithToken": "Verbinden",
+    "editAndRewindMessage": "Nachricht bearbeiten und zurückspulen"
   },
   "approval": {
     "title": {

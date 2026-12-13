@@ -708,7 +708,8 @@
     "deviceAuthTokenLabel": "Token o URL de vinculación",
     "deviceAuthTokenPlaceholder": "Pega el enlace de vinculación o el token del dispositivo",
     "deviceAuthTokenInvalid": "Introduce un token de dispositivo o un enlace de vinculación válido.",
-    "connectWithToken": "Conectar"
+    "connectWithToken": "Conectar",
+    "editAndRewindMessage": "Editar y rebobinar mensaje"
   },
   "approval": {
     "title": {

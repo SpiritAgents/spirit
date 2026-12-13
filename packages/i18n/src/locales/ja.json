@@ -708,7 +708,8 @@
     "deviceAuthTokenLabel": "ペアリングトークンまたは URL",
     "deviceAuthTokenPlaceholder": "ペアリングリンクまたはデバイストークンを貼り付け",
     "deviceAuthTokenInvalid": "有効なデバイストークンまたはペアリングリンクを入力してください。",
-    "connectWithToken": "接続"
+    "connectWithToken": "接続",
+    "editAndRewindMessage": "メッセージを編集して巻き戻す"
   },
   "approval": {
     "title": {

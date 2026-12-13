@@ -708,7 +708,8 @@
     "deviceAuthTokenLabel": "配对令牌或链接",
     "deviceAuthTokenPlaceholder": "粘贴配对链接或设备令牌",
     "deviceAuthTokenInvalid": "请输入有效的设备令牌或配对链接。",
-    "connectWithToken": "连接"
+    "connectWithToken": "连接",
+    "editAndRewindMessage": "编辑并回退消息"
   },
   "approval": {
     "title": {
