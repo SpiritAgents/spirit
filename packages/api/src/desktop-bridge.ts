@@ -149,6 +149,14 @@ export type DesktopPlatform =
 
 export type EditCommand = "undo" | "redo" | "cut" | "copy" | "paste" | "selectAll";
 
+export type EditPasteTarget = "none" | "text" | "rich";
+
+export type ClipboardContentKinds = {
+  hasText: boolean;
+  hasImage: boolean;
+  hasFile: boolean;
+};
+
 export type EditCommandState = {
   canUndo: boolean;
   canRedo: boolean;
@@ -157,6 +165,7 @@ export type EditCommandState = {
   canPaste: boolean;
   canSelectAll: boolean;
   canDictate: boolean;
+  pasteTarget: EditPasteTarget;
 };
 
 export const DISABLED_EDIT_COMMAND_STATE: EditCommandState = {
@@ -167,6 +176,7 @@ export const DISABLED_EDIT_COMMAND_STATE: EditCommandState = {
   canPaste: false,
   canSelectAll: false,
   canDictate: false,
+  pasteTarget: "none",
 };
 
 export const EDIT_MENU_ITEM_IDS = {
@@ -178,8 +188,25 @@ export const EDIT_MENU_ITEM_IDS = {
   selectAll: "edit-select-all",
 } as const;
 
+export function canPasteForTarget(
+  pasteTarget: EditPasteTarget,
+  clipboard: ClipboardContentKinds,
+): boolean {
+  if (pasteTarget === "none") {
+    return false;
+  }
+  if (pasteTarget === "rich") {
+    return clipboard.hasText || clipboard.hasImage || clipboard.hasFile;
+  }
+  return clipboard.hasText;
+}
+
 function isBooleanFlag(value: unknown): value is boolean {
   return value === true || value === false;
+}
+
+function isEditPasteTarget(value: unknown): value is EditPasteTarget {
+  return value === "none" || value === "text" || value === "rich";
 }
 
 export function parseEditCommandState(value: unknown): EditCommandState | null {
@@ -194,7 +221,8 @@ export function parseEditCommandState(value: unknown): EditCommandState | null {
     !isBooleanFlag(record.canCopy) ||
     !isBooleanFlag(record.canPaste) ||
     !isBooleanFlag(record.canSelectAll) ||
-    !isBooleanFlag(record.canDictate)
+    !isBooleanFlag(record.canDictate) ||
+    !isEditPasteTarget(record.pasteTarget)
   ) {
     return null;
   }
@@ -206,6 +234,7 @@ export function parseEditCommandState(value: unknown): EditCommandState | null {
     canPaste: record.canPaste,
     canSelectAll: record.canSelectAll,
     canDictate: record.canDictate,
+    pasteTarget: record.pasteTarget,
   };
 }
 

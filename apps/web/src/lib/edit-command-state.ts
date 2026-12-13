@@ -1,17 +1,21 @@
 import {
   DISABLED_EDIT_COMMAND_STATE,
   EDIT_MENU_ITEM_IDS,
+  canPasteForTarget,
   parseEditCommandState,
   type EditCommand,
   type EditCommandState,
+  type EditPasteTarget,
 } from "@spiritagent/api/desktop-bridge";
 
 export {
   DISABLED_EDIT_COMMAND_STATE,
   EDIT_MENU_ITEM_IDS,
+  canPasteForTarget,
   parseEditCommandState,
   type EditCommand,
   type EditCommandState,
+  type EditPasteTarget,
 };
 
 export const EDIT_COMMANDS = ["undo", "redo", "cut", "copy", "paste", "selectAll"] as const;
@@ -54,7 +58,8 @@ export function editCommandStateKey(state: EditCommandState): string {
     state.canPaste ? "1" : "0",
     state.canSelectAll ? "1" : "0",
     state.canDictate ? "1" : "0",
-  ].join("");
+    state.pasteTarget,
+  ].join(":");
 }
 
 /** Single-path focus classifier: first matching probe wins, no fallback stacking. */
@@ -123,27 +128,41 @@ export function deriveEditCommandState(source: EditCommandSource): EditCommandSt
   }
 
   if (source.kind === "terminal") {
+    const pasteTarget: EditPasteTarget = source.editable ? "text" : "none";
     return {
       ...DISABLED_EDIT_COMMAND_STATE,
       canCopy: source.hasSelection,
-      canPaste: source.editable && source.clipboardHasText,
+      canPaste: canPasteForTarget(pasteTarget, {
+        hasText: source.clipboardHasText,
+        hasImage: source.clipboardHasImage,
+        hasFile: source.clipboardHasFile,
+      }),
       canSelectAll: true,
       canDictate: source.editable,
+      pasteTarget,
     };
   }
+
+  // The composer also accepts image/file clipboards (attached via its paste pipeline);
+  // monaco, native inputs, and terminals insert text only.
+  const pasteTarget: EditPasteTarget = !source.editable
+    ? "none"
+    : source.kind === "lexical"
+      ? "rich"
+      : "text";
 
   return {
     canUndo: source.editable && source.canUndo,
     canRedo: source.editable && source.canRedo,
     canCut: source.editable && source.hasSelection,
     canCopy: source.hasSelection,
-    // The composer also accepts image/file clipboards (attached via its paste pipeline);
-    // monaco, native inputs, and terminals insert text only.
-    canPaste:
-      source.editable &&
-      (source.clipboardHasText ||
-        (source.kind === "lexical" && (source.clipboardHasImage || source.clipboardHasFile))),
+    canPaste: canPasteForTarget(pasteTarget, {
+      hasText: source.clipboardHasText,
+      hasImage: source.clipboardHasImage,
+      hasFile: source.clipboardHasFile,
+    }),
     canSelectAll: true,
     canDictate: source.editable,
+    pasteTarget,
   };
 }

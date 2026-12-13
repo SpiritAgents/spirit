@@ -1,4 +1,4 @@
-import { BrowserWindow, Menu, app, dialog, webContents } from "electron";
+import { BrowserWindow, Menu, app, clipboard, dialog, webContents } from "electron";
 
 import { siteDocsUrl } from "../src/lib/docs-links.js";
 import {
@@ -15,6 +15,7 @@ import {
   resolveEffectiveEditCommandState,
   type EditMenuRoutingTarget,
 } from "./edit-menu-routing.js";
+import { refreshEditCommandStatePasteability } from "./edit-menu-paste-sync.js";
 import { setStartDictationMenuEnabled } from "./macos-appkit.js";
 import { reloadMainWindow } from "./main-window.js";
 import { PRODUCT_DISPLAY_NAME } from "./product-display-name.js";
@@ -33,6 +34,7 @@ const isDevChrome = Boolean(process.env.VITE_DEV_SERVER_URL) || !app.isPackaged;
 let lastEditCommandState: EditCommandState = { ...DISABLED_EDIT_COMMAND_STATE };
 const trackedEditFocusWebContents = new WeakSet<Electron.WebContents>();
 let editFocusTrackingInstalled = false;
+let browserWindowFocusListenerInstalled = false;
 
 function menuLabel(key: string, options?: Record<string, unknown>): string {
   return i18nHost.t(`titleBar.${key}`, options);
@@ -434,12 +436,33 @@ function ensureEditFocusTracking(): void {
   });
 }
 
+function refreshPasteabilityFromClipboard(): void {
+  const refreshed = refreshEditCommandStatePasteability(lastEditCommandState, clipboard);
+  if (refreshed !== lastEditCommandState) {
+    lastEditCommandState = refreshed;
+    syncEditMenuStateForCurrentFocus();
+  }
+}
+
+function ensureBrowserWindowFocusEditSync(): void {
+  if (browserWindowFocusListenerInstalled) {
+    return;
+  }
+  browserWindowFocusListenerInstalled = true;
+  app.on("browser-window-focus", (_event, win) => {
+    refreshPasteabilityFromClipboard();
+    requestEditCommandStateRefresh(win);
+  });
+}
+
 function attachEditMenuWillShow(menu: Electron.Menu): void {
   const edit = menu.getMenuItemById("edit-menu");
   edit?.submenu?.on("menu-will-show", () => {
+    refreshPasteabilityFromClipboard();
     const target = resolveCurrentEditMenuTarget();
     const effective = resolveEffectiveEditCommandState(target.kind, lastEditCommandState);
     applyEditCommandStateToMenu(effective);
+    setStartDictationMenuEnabled(effective.canDictate);
     if (target.kind === "host") {
       requestEditCommandStateRefresh();
     }
@@ -448,6 +471,7 @@ function attachEditMenuWillShow(menu: Electron.Menu): void {
 
 function installApplicationMenu(template: Electron.MenuItemConstructorOptions[]): void {
   ensureEditFocusTracking();
+  ensureBrowserWindowFocusEditSync();
   const menu = Menu.buildFromTemplate(template);
   attachEditMenuWillShow(menu);
   Menu.setApplicationMenu(menu);

@@ -49,9 +49,15 @@ export function useEditCommandStateSync(): {
       clearPinnedEditCommandTarget();
       flush();
     };
+    const onVisibilityChange = () => {
+      if (!document.hidden) {
+        flush();
+      }
+    };
     document.addEventListener("focusin", onFocusOrSelection, true);
     document.addEventListener("focusout", onFocusOrSelection, true);
     document.addEventListener("selectionchange", onFocusOrSelection);
+    document.addEventListener("visibilitychange", onVisibilityChange);
     window.addEventListener("focus", onFocusOrSelection);
     window.addEventListener("blur", onWindowBlur);
     const unsubscribeTargets = subscribeEditCommandTargetsChanged(() => {
@@ -62,6 +68,7 @@ export function useEditCommandStateSync(): {
       document.removeEventListener("focusin", onFocusOrSelection, true);
       document.removeEventListener("focusout", onFocusOrSelection, true);
       document.removeEventListener("selectionchange", onFocusOrSelection);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       window.removeEventListener("focus", onFocusOrSelection);
       window.removeEventListener("blur", onWindowBlur);
       unsubscribeTargets();

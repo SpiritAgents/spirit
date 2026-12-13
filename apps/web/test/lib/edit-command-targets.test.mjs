@@ -51,6 +51,7 @@ test("resolveFocusedEditTarget prefers a focused monaco adapter", () => {
     canPaste: true,
     canSelectAll: true,
     canDictate: true,
+    pasteTarget: "text",
   });
   assert.equal(dispatchEditCommand("undo"), true);
   assert.equal(dispatched, "undo");
@@ -87,6 +88,7 @@ test("resolveFocusedEditTarget routes composer contenteditable to a lexical adap
       canPaste: false,
       canSelectAll: true,
       canDictate: true,
+      pasteTarget: "rich",
     },
   );
   assert.equal(
@@ -193,6 +195,7 @@ test("resolveFocusedEditTarget routes a focused shell-tool xterm to its terminal
     canPaste: false,
     canSelectAll: true,
     canDictate: false,
+    pasteTarget: "none",
   });
   assert.equal(dispatchEditCommand("copy"), true);
   assert.equal(dispatched, "copy");
