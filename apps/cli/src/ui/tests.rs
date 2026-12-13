@@ -1238,3 +1238,86 @@ fn pending_aux_status_label_uses_localized_keys_for_default_thinking_and_compact
         "压缩中…"
     );
 }
+
+#[test]
+fn marketplace_catalog_renders_search_cursor_and_red_error_style() {
+    use crate::view::{
+        MarketplaceFlowStep, MarketplaceSourceTabView, MarketplaceViewModel, SlashFlowItemView,
+        SlashFlowSearchView, SlashFlowView,
+    };
+    use ratatui::{Terminal, backend::TestBackend};
+
+    let mut app = build_view_model(ThreadMessage::new(MessageRole::Agent, "welcome"));
+    app.marketplace_view = Some(MarketplaceViewModel {
+        step: MarketplaceFlowStep::CatalogPicker,
+        error: Some("Failed to load catalog".to_string()),
+        sources: vec![MarketplaceSourceTabView {
+            label: "All".to_string(),
+        }],
+        active_source_index: 0,
+        detail: None,
+        slash: SlashFlowView {
+            search: Some(SlashFlowSearchView {
+                value: "demo".to_string(),
+                placeholder: "Type to filter".to_string(),
+            }),
+            empty_text: "No extensions".to_string(),
+            selected_index: 0,
+            items: vec![SlashFlowItemView {
+                label: "demo-ext".to_string(),
+                summary: "Demo extension".to_string(),
+                details: Vec::new(),
+                disabled: false,
+                muted: false,
+            }],
+            compact_items: false,
+        },
+    });
+
+    let mut runtime = UiRuntimeState::default();
+    let mut terminal = Terminal::new(TestBackend::new(60, 18)).expect("test terminal");
+    terminal
+        .draw(|frame| {
+            let _ = draw_ui(frame, &app, &mut runtime);
+        })
+        .expect("draw_ui succeeds");
+
+    let cursor = terminal
+        .get_cursor_position()
+        .expect("marketplace search cursor must be set");
+    let buf = terminal.backend().buffer();
+    let mut cursor_row = String::new();
+    for x in 0..buf.area.width {
+        cursor_row.push_str(buf[(x, cursor.y)].symbol());
+    }
+    assert!(
+        cursor_row.contains("demo"),
+        "cursor row {} should be the search line, got {cursor_row:?}",
+        cursor.y
+    );
+    let demo_end_x = cursor_row
+        .find("demo")
+        .map(|byte_idx| UnicodeWidthStr::width(&cursor_row[..byte_idx]) + 4)
+        .expect("demo offset") as u16;
+    assert_eq!(cursor.x, demo_end_x, "cursor should sit right after query");
+
+    // Verify error text is rendered with Color::Red foreground.
+    let mut found_red_error = false;
+    for y in 0..buf.area.height {
+        let mut row = String::new();
+        for x in 0..buf.area.width {
+            row.push_str(buf[(x, y)].symbol());
+        }
+        if let Some(byte_idx) = row.find("Failed to load catalog") {
+            let col = UnicodeWidthStr::width(&row[..byte_idx]) as u16;
+            assert_eq!(
+                buf[(col, y)].fg,
+                Color::Red,
+                "marketplace error should use Color::Red foreground"
+            );
+            found_red_error = true;
+            break;
+        }
+    }
+    assert!(found_red_error, "marketplace error line was not rendered");
+}
