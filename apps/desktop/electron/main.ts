@@ -32,6 +32,7 @@ import { setDesktopApplicationMenu } from "./application-menu.js";
 import { installMainStderrCapture } from "./crash-report.js";
 import { refreshDesktopAttention, setDesktopAttentionPending } from "./desktop-attention.js";
 import { createDesktopConfigFlagsReader } from "./desktop-config-flags.js";
+import { createDesktopWebHostSyncController } from "./desktop-web-host-sync.js";
 import {
   registerWindowsToastActivationHandler,
   setApprovalNotificationHandler,
@@ -365,14 +366,19 @@ function shouldStartDesktopWebHostFromEnv(): boolean {
   return process.env.SPIRIT_DESKTOP_WEB_HOST === "1";
 }
 
-async function syncInitialDesktopWebHost(): Promise<void> {
-  const config = await loadConfig();
+function resolveEffectiveDesktopWebHostConfig(
+  config: DesktopWebHostConfigFile,
+): DesktopWebHostConfigFile {
   if (shouldStartDesktopWebHostFromEnv()) {
     const { host, port } = resolveDesktopWebHostFromEnv();
-    await syncDesktopWebHostWithConfig({ ...config.webHost, enabled: true, host, port });
-    return;
+    return { ...config, enabled: true, host, port };
   }
-  await syncDesktopWebHostWithConfig(config.webHost);
+  return config;
+}
+
+async function syncInitialDesktopWebHost(): Promise<void> {
+  const config = await loadConfig();
+  await syncDesktopWebHostWithConfig(resolveEffectiveDesktopWebHostConfig(config.webHost));
 }
 
 async function startDesktopRemoteControlSync(): Promise<void> {
@@ -380,7 +386,7 @@ async function startDesktopRemoteControlSync(): Promise<void> {
   const refreshRemoteConfig = () => {
     void (async () => {
       const config = await loadConfig();
-      await syncDesktopWebHostWithConfig(config.webHost);
+      await syncDesktopWebHostWithConfig(resolveEffectiveDesktopWebHostConfig(config.webHost));
       await runtimeState.requireDesktopHostService().refreshDesktopRemoteControlConfig();
     })();
   };
@@ -532,7 +538,7 @@ async function invokeMainDesktopHostCommand(
     (command === "bootstrap" || command === "updateConfig") && isDesktopSnapshot(result);
   if (shouldSyncWebHost) {
     const config = await loadConfig();
-    await syncDesktopWebHostWithConfig(config.webHost);
+    await syncDesktopWebHostWithConfig(resolveEffectiveDesktopWebHostConfig(config.webHost));
     // Toggling the tray must take effect immediately; it does not go through trailing-edge coalescing.
     void syncStatusTray();
   }
@@ -547,54 +553,35 @@ async function invokeMainDesktopHostCommand(
   return result;
 }
 
-async function syncDesktopWebHostWithConfig(config: DesktopWebHostConfigFile): Promise<void> {
-  const wasEnabled = runtimeState.desktopWebHostConfig?.enabled === true;
-  runtimeState.desktopWebHostConfig = config;
-
-  if (!config.enabled) {
-    setDesktopWebHostRuntimeStatus({
-      state: "disabled",
-      host: config.host,
-      port: config.port,
-    });
-    return;
-  }
-
-  setDesktopWebHostRuntimeStatus({
-    state: "starting",
-    host: config.host,
-    port: config.port,
-  });
-
-  try {
-    await ensureDesktopWorkbenchProcess(config);
-    setDesktopWebHostRuntimeStatus({
-      state: "running",
-      host: config.host,
-      port: config.port,
-      url: `http://${config.host}:${config.port}`,
-    });
-  } catch (error) {
-    if (!wasEnabled) {
-      await callDesktopRemoteControl(spiritDataDir(), "remote.disable").catch(() => undefined);
-    }
-    const message = error instanceof Error ? error.message : String(error);
+const desktopWebHostSync = createDesktopWebHostSyncController({
+  setRuntimeStatus: setDesktopWebHostRuntimeStatus,
+  ensureWorkbenchProcess: ensureDesktopWorkbenchProcess,
+  stopWorkbenchProcess: () => stopWorkbenchChild(runtimeState.desktopWorkbenchProcess),
+  disableRemoteControl: async () => {
+    await callDesktopRemoteControl(spiritDataDir(), "remote.disable");
+  },
+  onError: (error) => {
     console.error("[spirit-desktop] start desktop web host failed", error);
-    setDesktopWebHostRuntimeStatus({
-      state: "error",
-      host: config.host,
-      port: config.port,
-      error: message,
-    });
-  }
+  },
+});
+
+async function syncDesktopWebHostWithConfig(config: DesktopWebHostConfigFile): Promise<void> {
+  runtimeState.desktopWebHostConfig = config;
+  await desktopWebHostSync.sync(config);
 }
 
-async function ensureDesktopWorkbenchProcess(config: DesktopWebHostConfigFile): Promise<void> {
+async function ensureDesktopWorkbenchProcess(
+  config: DesktopWebHostConfigFile,
+  isSuperseded: () => boolean,
+): Promise<void> {
+  if (isSuperseded()) {
+    return;
+  }
   const available = await callDesktopRemoteControl<{ hostAvailable?: boolean }>(
     spiritDataDir(),
     "remote.getState",
   );
-  if (available.hostAvailable) return;
+  if (available.hostAvailable || isSuperseded()) return;
 
   if (!runtimeState.desktopWorkbenchProcess.child) {
     const require = createRequire(import.meta.url);
@@ -622,11 +609,19 @@ async function ensureDesktopWorkbenchProcess(config: DesktopWebHostConfigFile): 
 
   const deadline = Date.now() + 15_000;
   while (Date.now() < deadline) {
+    if (isSuperseded()) {
+      await stopWorkbenchChild(runtimeState.desktopWorkbenchProcess);
+      return;
+    }
     const current = await callDesktopRemoteControl<{ hostAvailable?: boolean }>(
       spiritDataDir(),
       "remote.getState",
     );
     if (current.hostAvailable) return;
+    if (isSuperseded()) {
+      await stopWorkbenchChild(runtimeState.desktopWorkbenchProcess);
+      return;
+    }
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
   await stopWorkbenchChild(runtimeState.desktopWorkbenchProcess);
@@ -781,7 +776,11 @@ app.on("before-quit", (event) => {
   disposeStatusTray();
   disposeMacOSDockMenu();
   runtimeState.disposeSubscriptions();
-  if (runtimeState.beginShutdown(() => app.quit())) {
+  if (
+    runtimeState.beginShutdown(() => app.quit(), {
+      beforeHostShutdown: () => desktopWebHostSync.shutdown(),
+    })
+  ) {
     event.preventDefault();
   }
 });
