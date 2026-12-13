@@ -648,6 +648,7 @@
     "sideChat": "Side Chat",
     "splitRight": "Split Right",
     "splitDown": "Split Down",
+    "resizeSplitPanes": "Resize split panes",
     "resizeSplitIntersection": "Resize split intersection",
     "closePane": "Close",
     "conversationPaneMenu": "Conversation pane menu",

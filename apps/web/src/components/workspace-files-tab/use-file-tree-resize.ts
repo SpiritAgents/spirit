@@ -6,15 +6,18 @@ import {
   useMemo,
   useRef,
   useState,
+  type KeyboardEvent,
   type PointerEvent,
 } from "react";
 
 import {
+  WORKSPACE_FILES_TREE_DEFAULT_WIDTH_PX,
   WORKSPACE_FILES_TREE_MIN_WIDTH_PX,
   computeWorkspaceFilesTreeMaxWidthPx,
   readWorkspaceFilesTreeWidthPx,
   writeWorkspaceFilesTreeWidthPx,
 } from "@/lib/layout-prefs";
+import { computeWindowSplitterNextValue } from "@/lib/window-splitter-keyboard";
 
 export function useFileTreeResize() {
   const splitContainerRef = useRef<HTMLDivElement>(null);
@@ -123,6 +126,41 @@ export function useFileTreeResize() {
     [fileTreeDragCursor],
   );
 
+  const commitFileTreeWidth = useCallback(
+    (nextWidth: number) => {
+      const clamped = clampFileTreeWidth(nextWidth);
+      latestFileTreeWidthPxRef.current = clamped;
+      setFileTreeWidthPx(clamped);
+      const containerWidth = splitContainerRef.current?.clientWidth ?? 0;
+      writeWorkspaceFilesTreeWidthPx(clamped, containerWidth > 0 ? containerWidth : undefined);
+    },
+    [clampFileTreeWidth],
+  );
+
+  const onFileTreeResizeKeyDown = useCallback(
+    (event: KeyboardEvent<HTMLDivElement>) => {
+      const next = computeWindowSplitterNextValue(event.key, event.shiftKey, {
+        orientation: "vertical",
+        value: fileTreeWidthPx,
+        min: WORKSPACE_FILES_TREE_MIN_WIDTH_PX,
+        max: maxFileTreeWidthPx,
+        step: 16,
+        largeStep: 48,
+        defaultValue: WORKSPACE_FILES_TREE_DEFAULT_WIDTH_PX,
+      });
+      if (next === null) {
+        return;
+      }
+      event.preventDefault();
+      commitFileTreeWidth(next);
+    },
+    [commitFileTreeWidth, fileTreeWidthPx, maxFileTreeWidthPx],
+  );
+
+  const onFileTreeResizeDoubleClick = useCallback(() => {
+    commitFileTreeWidth(WORKSPACE_FILES_TREE_DEFAULT_WIDTH_PX);
+  }, [commitFileTreeWidth]);
+
   return {
     fileTreeWidthPx,
     maxFileTreeWidthPx,
@@ -131,5 +169,7 @@ export function useFileTreeResize() {
     onFileTreeResizePointerDown,
     onFileTreeResizePointerMove,
     endFileTreeResize,
+    onFileTreeResizeKeyDown,
+    onFileTreeResizeDoubleClick,
   };
 }

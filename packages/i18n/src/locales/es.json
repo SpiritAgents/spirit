@@ -624,6 +624,7 @@
     "sideChat": "Chat lateral",
     "splitRight": "Dividir a la derecha",
     "splitDown": "Dividir abajo",
+    "resizeSplitPanes": "Redimensionar los paneles divididos",
     "resizeSplitIntersection": "Redimensionar la intersección dividida",
     "closePane": "Cerrar",
     "conversationPaneMenu": "Menú del panel de conversación",

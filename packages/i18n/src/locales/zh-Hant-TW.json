@@ -624,6 +624,7 @@
     "sideChat": "側邊對話",
     "splitRight": "向右分割",
     "splitDown": "向下分割",
+    "resizeSplitPanes": "調整分割窗格大小",
     "resizeSplitIntersection": "調整分割交點大小",
     "closePane": "關閉",
     "conversationPaneMenu": "對話面板選單",

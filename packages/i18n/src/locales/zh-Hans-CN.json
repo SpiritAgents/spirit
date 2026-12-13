@@ -625,6 +625,7 @@
     "sideChat": "侧边对话",
     "splitRight": "向右拆分",
     "splitDown": "向下拆分",
+    "resizeSplitPanes": "调整分屏大小",
     "resizeSplitIntersection": "调整分屏交点大小",
     "closePane": "关闭",
     "conversationPaneMenu": "对话面板菜单",

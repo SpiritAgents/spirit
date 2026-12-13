@@ -66,6 +66,7 @@ import {
 } from "@/lib/desktop-chrome";
 import { desktopTranslucencyTintClass } from "@/lib/desktop-translucency-surface";
 import {
+  WORKSPACE_TOOLS_DEFAULT_WIDTH_RATIO,
   WORKSPACE_TOOLS_MIN_WIDTH_PX,
   WORKSPACE_TOOLS_WIDTH_CSS_PROPERTY,
   computeWorkspaceToolsMaxWidthPx,
@@ -76,6 +77,7 @@ import {
 } from "@/lib/layout-prefs";
 
 import { cn } from "@spiritagent/ui/cn";
+import { computeWindowSplitterNextValue } from "@/lib/window-splitter-keyboard";
 import {
   registerWorkspaceNewToolTabShortcut,
   unregisterWorkspaceNewToolTabShortcut,
@@ -342,7 +344,7 @@ function WorkspaceToolsDockShell({
     setWorkspacePanelRegionActive(true);
   }, [open, fullScreen]);
   const [viewportMaxWidthPx, setViewportMaxWidthPx] = useState(computeWorkspaceToolsMaxWidthPx);
-  const maxWidthPx = maxWidthPxProp ?? viewportMaxWidthPx;
+  const maxWidthPx = Math.max(minWidthPx, maxWidthPxProp ?? viewportMaxWidthPx);
   const widthPx = Math.min(
     maxWidthPx,
     Math.max(minWidthPx, Math.round(window.innerWidth * widthRatio)),
@@ -367,7 +369,10 @@ function WorkspaceToolsDockShell({
 
   const clampWidth = useCallback(
     (value: number) =>
-      Math.min(maxWidthPxProp ?? computeWorkspaceToolsMaxWidthPx(), Math.max(minWidthPx, value)),
+      Math.min(
+        Math.max(minWidthPx, maxWidthPxProp ?? computeWorkspaceToolsMaxWidthPx()),
+        Math.max(minWidthPx, value),
+      ),
     [minWidthPx, maxWidthPxProp],
   );
 
@@ -434,6 +439,51 @@ function WorkspaceToolsDockShell({
     [dragCursor, onResizingChange, onWidthRatioChange],
   );
 
+  const commitWidthPx = useCallback(
+    (nextPx: number) => {
+      const clamped = clampWidth(nextPx);
+      const viewportWidth = Math.max(1, window.innerWidth);
+      const nextRatio = clamped / viewportWidth;
+      latestWidthPxRef.current = clamped;
+      applyDragWidthPx(clamped);
+      onWidthRatioChange(nextRatio);
+      writeWorkspaceToolsWidthRatio(nextRatio);
+    },
+    [applyDragWidthPx, clampWidth, onWidthRatioChange],
+  );
+
+  const onResizeKeyDown = useCallback(
+    (event: React.KeyboardEvent<HTMLDivElement>) => {
+      if (fillMode || !open) {
+        return;
+      }
+      const defaultWidthPx = Math.round(window.innerWidth * WORKSPACE_TOOLS_DEFAULT_WIDTH_RATIO);
+      const next = computeWindowSplitterNextValue(event.key, event.shiftKey, {
+        orientation: "vertical",
+        value: widthPx,
+        min: minWidthPx,
+        max: maxWidthPx,
+        step: 16,
+        largeStep: 48,
+        defaultValue: defaultWidthPx,
+        invert: true,
+      });
+      if (next === null) {
+        return;
+      }
+      event.preventDefault();
+      commitWidthPx(next);
+    },
+    [commitWidthPx, fillMode, maxWidthPx, minWidthPx, open, widthPx],
+  );
+
+  const onResizeDoubleClick = useCallback(() => {
+    if (fillMode || !open) {
+      return;
+    }
+    commitWidthPx(Math.round(window.innerWidth * WORKSPACE_TOOLS_DEFAULT_WIDTH_RATIO));
+  }, [commitWidthPx, fillMode, open]);
+
   // Full screen: the enter flight transitions between definite px endpoints (a percentage would be
   // cyclic against the content-sized dock wrapper), then settles to 100% so window resizes follow.
   const enterFlightPx = widthFlight?.kind === "enter" ? widthFlight.targetPx : null;
@@ -479,10 +529,15 @@ function WorkspaceToolsDockShell({
       >
         <div
           role="separator"
+          tabIndex={open && !fillMode ? 0 : -1}
           aria-orientation="vertical"
           aria-label={t("workspace.resizeToolsWidth")}
+          aria-valuenow={widthPx}
+          aria-valuemin={minWidthPx}
+          aria-valuemax={maxWidthPx}
+          aria-hidden={fillMode || undefined}
           className={cn(
-            "group z-10 shrink-0 touch-none select-none",
+            "group z-10 shrink-0 touch-none select-none outline-none",
             "before:absolute before:inset-y-0 before:-left-1 before:w-3 before:content-['']",
             "transition-opacity duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
             // fillMode: overlay the panel's left edge so the 1px slot does not sit next to the
@@ -498,11 +553,14 @@ function WorkspaceToolsDockShell({
           onPointerMove={onResizePointerMove}
           onPointerUp={endResize}
           onPointerCancel={endResize}
+          onKeyDown={onResizeKeyDown}
+          onDoubleClick={onResizeDoubleClick}
         >
           <div
             className={cn(
               "pointer-events-none absolute inset-y-0 left-0 w-px",
               DESKTOP_PANE_SPLIT_LINE_CLASS,
+              "group-focus-visible:bg-ring group-focus-visible:ring-1 group-focus-visible:ring-ring/50",
             )}
             aria-hidden
           />

@@ -624,6 +624,7 @@
     "sideChat": "사이드 채팅",
     "splitRight": "오른쪽으로 분할",
     "splitDown": "아래로 분할",
+    "resizeSplitPanes": "분할 창 크기 조정",
     "resizeSplitIntersection": "분할 교차점 크기 조정",
     "closePane": "닫기",
     "conversationPaneMenu": "대화창 메뉴",

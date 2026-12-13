@@ -6,6 +6,7 @@ import { GitChangesSection } from "@/components/git-changes-section";
 import { GitCommitGraph } from "@/components/git-commit-graph";
 import type { WorkspaceEditorViewMode } from "@/lib/workspace-editor-navigation";
 import {
+  GIT_CHANGES_DEFAULT_RATIO,
   GIT_CHANGES_MIN_PX,
   GIT_HISTORY_HEADER_PX,
   GIT_HISTORY_MIN_PX,
@@ -13,6 +14,7 @@ import {
   readGitChangesPaneRatio,
   writeGitChangesPaneRatio,
 } from "@/lib/layout-prefs";
+import { computeWindowSplitterNextValue } from "@/lib/window-splitter-keyboard";
 import {
   GIT_CHANGES_HISTORY_SPLIT_SHELL_DIVIDER_ATTR,
   GIT_HISTORY_HEADER_SHELL_DIVIDER_ATTR,
@@ -109,8 +111,10 @@ export function WorkspaceGitTab({
     if (!container) {
       return Math.max(GIT_CHANGES_MIN_PX, height);
     }
-    const max =
-      container.clientHeight - GIT_HISTORY_MIN_PX - GIT_HISTORY_HEADER_PX - GIT_SPLITTER_PX;
+    const max = Math.max(
+      GIT_CHANGES_MIN_PX,
+      container.clientHeight - GIT_HISTORY_MIN_PX - GIT_HISTORY_HEADER_PX - GIT_SPLITTER_PX,
+    );
     return Math.min(max, Math.max(GIT_CHANGES_MIN_PX, height));
   }, []);
 
@@ -231,6 +235,63 @@ export function WorkspaceGitTab({
     },
     [splitDragCursor],
   );
+
+  const maxChangesPaneHeightPx = Math.max(
+    GIT_CHANGES_MIN_PX,
+    splitContainerHeightPx > 0
+      ? splitContainerHeightPx - GIT_HISTORY_MIN_PX - GIT_HISTORY_HEADER_PX - GIT_SPLITTER_PX
+      : GIT_CHANGES_MIN_PX,
+  );
+  const currentChangesPaneHeightPx = Math.round(changesPaneHeightPx ?? GIT_CHANGES_MIN_PX);
+
+  const commitChangesPaneHeight = useCallback(
+    (nextHeight: number) => {
+      const containerHeight = splitContainerRef.current?.clientHeight ?? splitContainerHeightPx;
+      const clamped = clampChangesPaneHeight(nextHeight);
+      latestChangesPaneHeightPxRef.current = clamped;
+      setChangesPaneHeightPx(clamped);
+      if (containerHeight > 0) {
+        writeGitChangesPaneRatio(clamped / containerHeight, containerHeight);
+      }
+    },
+    [clampChangesPaneHeight, splitContainerHeightPx],
+  );
+
+  const onSplitResizeKeyDown = useCallback(
+    (event: React.KeyboardEvent<HTMLDivElement>) => {
+      const containerHeight = splitContainerRef.current?.clientHeight ?? splitContainerHeightPx;
+      const defaultHeight =
+        containerHeight > 0 ? containerHeight * GIT_CHANGES_DEFAULT_RATIO : GIT_CHANGES_MIN_PX;
+      const next = computeWindowSplitterNextValue(event.key, event.shiftKey, {
+        orientation: "horizontal",
+        value: currentChangesPaneHeightPx,
+        min: GIT_CHANGES_MIN_PX,
+        max: maxChangesPaneHeightPx,
+        step: 16,
+        largeStep: 48,
+        defaultValue: defaultHeight,
+      });
+      if (next === null) {
+        return;
+      }
+      event.preventDefault();
+      commitChangesPaneHeight(next);
+    },
+    [
+      commitChangesPaneHeight,
+      currentChangesPaneHeightPx,
+      maxChangesPaneHeightPx,
+      splitContainerHeightPx,
+    ],
+  );
+
+  const onSplitResizeDoubleClick = useCallback(() => {
+    const containerHeight = splitContainerRef.current?.clientHeight ?? splitContainerHeightPx;
+    if (containerHeight <= 0) {
+      return;
+    }
+    commitChangesPaneHeight(containerHeight * GIT_CHANGES_DEFAULT_RATIO);
+  }, [commitChangesPaneHeight, splitContainerHeightPx]);
 
   const needsPush = gitSnapshot?.needsPush === true;
   const hasChanges = gitSnapshot?.hasChanges === true;
@@ -432,17 +493,21 @@ export function WorkspaceGitTab({
       <div
         ref={changesHistorySplitterRef}
         role="separator"
+        tabIndex={0}
         aria-orientation="horizontal"
         aria-label={t("workspace.git.resizeChangesHistory")}
+        aria-valuenow={currentChangesPaneHeightPx}
+        aria-valuemin={GIT_CHANGES_MIN_PX}
+        aria-valuemax={Math.round(maxChangesPaneHeightPx)}
         className={cn(
-          "group relative z-10 h-1 shrink-0 touch-none select-none",
+          "group relative z-10 h-1 shrink-0 touch-none select-none outline-none",
           "before:absolute before:inset-x-0 before:-top-1 before:h-3 before:content-['']",
         )}
         style={{
           cursor: resizeCursor(
-            changesPaneHeightPx ?? GIT_CHANGES_MIN_PX,
+            currentChangesPaneHeightPx,
             GIT_CHANGES_MIN_PX,
-            splitContainerHeightPx - GIT_HISTORY_MIN_PX - GIT_HISTORY_HEADER_PX - GIT_SPLITTER_PX,
+            maxChangesPaneHeightPx,
             "down",
           ),
         }}
@@ -450,7 +515,14 @@ export function WorkspaceGitTab({
         onPointerMove={onSplitResizePointerMove}
         onPointerUp={endSplitResize}
         onPointerCancel={endSplitResize}
-      />
+        onKeyDown={onSplitResizeKeyDown}
+        onDoubleClick={onSplitResizeDoubleClick}
+      >
+        <div
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-px bg-transparent transition-colors group-focus-visible:bg-ring group-focus-visible:ring-1 group-focus-visible:ring-ring/50"
+          aria-hidden
+        />
+      </div>
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         <div
           ref={historyHeaderRef}
