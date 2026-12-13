@@ -9,6 +9,7 @@ import { useSidebar } from "fumadocs-ui/components/sidebar/base";
 
 import { SiteCompactMega } from "@/components/site-compact-mega";
 import { useI18n } from "@/i18n/provider";
+import { observeUntilElement } from "@/lib/docs-toc-helpers";
 import {
   DOCS_FRAME_CLASS,
   DOCS_MOBILE_MEGA_ROOT_ID,
@@ -25,9 +26,11 @@ import { useMediaQuery } from "@/lib/use-media-query";
 import { cn } from "@spiritagent/ui/cn";
 
 function subscribeToMegaRoot(callback: () => void): () => void {
-  const observer = new MutationObserver(callback);
-  observer.observe(document.documentElement, { childList: true, subtree: true });
-  return () => observer.disconnect();
+  return observeUntilElement(
+    document.body ?? document.documentElement,
+    () => document.getElementById(DOCS_MOBILE_MEGA_ROOT_ID),
+    callback,
+  );
 }
 
 export function DocsMobileSidebarHeader({ className, ...props }: ComponentProps<"header">) {

@@ -5,6 +5,14 @@ import type { TOCProps, TOCProviderProps } from "fumadocs-ui/layouts/docs/page/s
 import { useEffect, useState } from "react";
 
 import { useI18n } from "@/i18n/provider";
+import {
+  computeReadingOffsetPx,
+  DEFAULT_SITE_NAV_HEIGHT_PX,
+  DOCS_TOC_READING_GAP_PX,
+  parseCssLengthPx,
+  resolveActiveHeadingId,
+  type HeadingPosition,
+} from "@/lib/docs-toc-helpers";
 import { FONT_WEIGHT_NORMAL } from "@/lib/typography";
 import { cn } from "@spiritagent/ui/cn";
 
@@ -16,13 +24,21 @@ function tocItemId(url: string) {
   return url.startsWith("#") ? url.slice(1) : url;
 }
 
-function readingOffset() {
-  const probe = document.createElement("div");
-  probe.style.cssText = "position:absolute;visibility:hidden;height:var(--site-nav-height)";
-  document.body.append(probe);
-  const nav = probe.getBoundingClientRect().height;
-  probe.remove();
-  return (nav > 0 ? nav : 60) + 32;
+function readNavReadingOffset() {
+  const rootStyle = window.getComputedStyle(document.documentElement);
+  const rawNavHeight = rootStyle.getPropertyValue("--site-nav-height");
+  const rootFontSize = Number.parseFloat(rootStyle.fontSize);
+  const parsed = parseCssLengthPx(rawNavHeight, rootFontSize);
+  if (parsed !== null) {
+    return parsed + DOCS_TOC_READING_GAP_PX;
+  }
+  const headerHeight = document.querySelector("header")?.getBoundingClientRect().height ?? 0;
+  return computeReadingOffsetPx(
+    headerHeight > 0 ? `${headerHeight}px` : "",
+    rootFontSize,
+    DEFAULT_SITE_NAV_HEIGHT_PX,
+    DOCS_TOC_READING_GAP_PX,
+  );
 }
 
 function useDocsActiveHeadingId() {
@@ -31,31 +47,55 @@ function useDocsActiveHeadingId() {
 
   useEffect(() => {
     const ids = items.map((item) => tocItemId(item.url));
+    if (ids.length === 0) {
+      return;
+    }
+
+    let offset = readNavReadingOffset();
+    let frameId: number | null = null;
 
     const update = () => {
-      const offset = readingOffset();
-      let current = ids[0] ?? null;
+      const headings: HeadingPosition[] = [];
       for (const id of ids) {
         const el = document.getElementById(id);
         if (!el) continue;
-        const slack = Math.max(el.offsetHeight, 16);
-        if (el.getBoundingClientRect().top <= offset + slack) current = id;
+        headings.push({
+          id,
+          top: el.getBoundingClientRect().top,
+          height: el.offsetHeight,
+        });
       }
-      setActiveId(current);
+      setActiveId(resolveActiveHeadingId(headings, offset, ids[0] ?? null));
     };
 
-    update();
-    window.addEventListener("scroll", update, { passive: true, capture: true });
-    window.addEventListener("resize", update);
-    window.addEventListener("hashchange", update);
+    const scheduleUpdate = () => {
+      if (frameId !== null) return;
+      frameId = window.requestAnimationFrame(() => {
+        frameId = null;
+        update();
+      });
+    };
+
+    const onResize = () => {
+      offset = readNavReadingOffset();
+      scheduleUpdate();
+    };
+
+    scheduleUpdate();
+    window.addEventListener("scroll", scheduleUpdate, { passive: true, capture: true });
+    window.addEventListener("resize", onResize);
+    window.addEventListener("hashchange", scheduleUpdate);
     return () => {
-      window.removeEventListener("scroll", update, { capture: true });
-      window.removeEventListener("resize", update);
-      window.removeEventListener("hashchange", update);
+      if (frameId !== null) {
+        window.cancelAnimationFrame(frameId);
+      }
+      window.removeEventListener("scroll", scheduleUpdate, { capture: true });
+      window.removeEventListener("resize", onResize);
+      window.removeEventListener("hashchange", scheduleUpdate);
     };
   }, [items]);
 
-  return activeId;
+  return items.length === 0 ? null : activeId;
 }
 
 function DocsTOCList() {
@@ -66,11 +106,13 @@ function DocsTOCList() {
     <nav className="flex flex-col">
       {items.map((item) => {
         const id = tocItemId(item.url);
+        const isActive = activeId === id;
         return (
           <a
             key={item.url}
             href={item.url}
-            data-active={activeId === id}
+            data-active={isActive}
+            aria-current={isActive ? "location" : undefined}
             className={cn(
               `py-1.5 text-sm text-muted-foreground hover:text-foreground data-[active=true]:text-foreground ${FONT_WEIGHT_NORMAL}`,
               item.depth === 3 && "ps-3",
