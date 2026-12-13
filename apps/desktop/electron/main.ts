@@ -56,6 +56,7 @@ import {
 } from "./main-window.js";
 import {
   imagePreviewMimeType,
+  pruneClipboardPasteDir,
   resolveManagedGeneratedAssetPath,
   videoPreviewMimeType,
 } from "./media-preview-assets.js";
@@ -761,6 +762,9 @@ async function bootstrapPrimaryInstance(): Promise<void> {
   }
   void syncStatusTray();
   void syncMacOSDockMenu();
+  void pruneClipboardPasteDir().catch((err) => {
+    console.warn("[spirit-desktop] failed to prune clipboard-paste directory", err);
+  });
 
   app.on("activate", async () => {
     if (BrowserWindow.getAllWindows().length === 0) {
