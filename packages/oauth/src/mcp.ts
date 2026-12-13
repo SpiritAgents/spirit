@@ -3,13 +3,12 @@ import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 
 import type {
-  OAuthAuthorizationState,
   SpiritDesktopActionContext,
   SpiritDesktopViewSession,
   SpiritExtensionContext,
-} from "./desktop-ui.js";
+} from "@spiritagent/extension-sdk";
 
-export type { OAuthAuthorizationState } from "./desktop-ui.js";
+import type { OAuthAuthorizationState } from "./ui.js";
 
 export const OAUTH_MCP_DEFAULT_CREDENTIAL_SLOT = "oauthCredentials";
 export const OAUTH_MCP_MAX_REFRESH_WINDOW_MS = 10 * 60 * 1000;

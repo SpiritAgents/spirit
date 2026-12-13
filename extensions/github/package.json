@@ -23,7 +23,7 @@
   },
   "dependencies": {
     "@spiritagent/automations": "workspace:*",
-    "@spiritagent/extension-toolkit": "workspace:*",
+    "@spiritagent/extension-sdk": "workspace:*",
     "@spiritagent/i18n": "workspace:*",
     "@spiritagent/icons": "workspace:*",
     "@spiritagent/ui": "workspace:*",

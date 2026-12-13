@@ -2,7 +2,7 @@
 
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import type { SpiritDesktopWebViewPageApi } from "@spiritagent/extension-toolkit/desktop-ui";
+import type { SpiritDesktopWebViewPageApi } from "@spiritagent/extension-sdk";
 import { readInitialUrl, useBrowserNavigation } from "./use-browser-navigation.js";
 
 afterEach(() => {

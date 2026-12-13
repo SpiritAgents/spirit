@@ -2,7 +2,7 @@ import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 
 import { fromJsonSchema, McpServer } from "@modelcontextprotocol/server";
-import type { SpiritDesktopActionHost } from "@spiritagent/extension-toolkit/desktop-ui";
+import type { SpiritDesktopActionHost } from "@spiritagent/extension-sdk";
 
 import {
   accessSubjectForOpen,

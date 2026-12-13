@@ -4,7 +4,7 @@ import type {
   SpiritDesktopOpenLinkContext,
   SpiritDesktopPageRequestContext,
   SpiritExtensionContext,
-} from "@spiritagent/extension-toolkit/desktop-ui";
+} from "@spiritagent/extension-sdk";
 import { createBrowserExtension } from "./extension.js";
 
 function createHarness() {

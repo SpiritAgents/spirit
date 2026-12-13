@@ -4,11 +4,11 @@ import { createConnection } from "node:net";
 import { afterEach, test, vi } from "vitest";
 
 import type {
-  OAuthAuthorizationState,
   SpiritDesktopActionContext,
   SpiritDesktopViewSession,
   SpiritExtensionContext,
-} from "./desktop-ui.js";
+} from "@spiritagent/extension-sdk";
+
 import {
   InvalidOAuthMcpCredentialsError,
   OAUTH_MCP_DEFAULT_CREDENTIAL_SLOT,
@@ -30,7 +30,8 @@ import {
   refreshOAuthMcpAccessToken,
   revokeOAuthMcpToken,
   type OAuthMcpConfig,
-} from "./oauth-mcp.js";
+} from "./mcp.js";
+import type { OAuthAuthorizationState } from "./ui.js";
 
 const NOW = 1_800_000_000_000;
 

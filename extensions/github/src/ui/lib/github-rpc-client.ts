@@ -1,4 +1,4 @@
-import type { SpiritDesktopTabPageApi } from "@spiritagent/extension-toolkit/desktop-ui";
+import type { SpiritDesktopTabPageApi } from "@spiritagent/extension-sdk";
 import type { GitHubService } from "../../service.js";
 
 export type GitHubTabRpcClient = Omit<GitHubService, "getGitHubPullRequestForCurrentBranch"> & {

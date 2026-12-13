@@ -3,7 +3,7 @@ import { truncateOuterHtml } from "@spiritagent/ui/composer";
 import type {
   SpiritDesktopTabPageApi,
   SpiritDesktopWebViewPageApi,
-} from "@spiritagent/extension-toolkit/desktop-ui";
+} from "@spiritagent/extension-sdk";
 import {
   buildPickerInjectScript,
   PICKER_INJECT_CSS,

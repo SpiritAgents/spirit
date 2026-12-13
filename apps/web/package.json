@@ -42,6 +42,7 @@
     "@spiritagent/brand": "workspace:*",
     "@spiritagent/code-completion": "workspace:*",
     "@spiritagent/config": "workspace:*",
+    "@spiritagent/extension-sdk": "workspace:*",
     "@spiritagent/extensions": "workspace:*",
     "@spiritagent/hooks": "workspace:*",
     "@spiritagent/i18n": "workspace:*",

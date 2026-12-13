@@ -4,7 +4,7 @@ import type {
   SpiritExtensionContext,
   SpiritDesktopActionContext,
   SpiritDesktopViewSession,
-} from "@spiritagent/extension-toolkit/desktop-ui";
+} from "@spiritagent/extension-sdk";
 import { GITHUB_CREDENTIAL_SLOT } from "./credentials.js";
 import { createGitHubExtension, type GitHubAuthorizationState } from "./extension.js";
 

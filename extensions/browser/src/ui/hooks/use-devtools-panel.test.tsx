@@ -2,7 +2,7 @@
 
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { SpiritDesktopWebViewPageApi } from "@spiritagent/extension-toolkit/desktop-ui";
+import type { SpiritDesktopWebViewPageApi } from "@spiritagent/extension-sdk";
 import {
   clampDevtoolsWidthPx,
   DEVTOOLS_MIN_WIDTH_PX,

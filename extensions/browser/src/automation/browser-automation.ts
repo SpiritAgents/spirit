@@ -4,7 +4,7 @@ import type {
   SpiritDesktopWebViewDebugger,
   SpiritDesktopWebViewListing,
   SpiritDesktopWebViewState,
-} from "@spiritagent/extension-toolkit/desktop-ui";
+} from "@spiritagent/extension-sdk";
 
 import { normalizeBrowserUrl } from "../browser-url.js";
 import { PageController } from "./page-controller.js";

@@ -23,14 +23,6 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
-    "./desktop-ui": {
-      "types": "./dist/desktop-ui.d.ts",
-      "default": "./dist/desktop-ui.js"
-    },
-    "./oauth-mcp": {
-      "types": "./dist/oauth-mcp.d.ts",
-      "default": "./dist/oauth-mcp.js"
-    },
     "./scaffold": {
       "types": "./dist/scaffold/index.d.ts",
       "default": "./dist/scaffold/index.js"
@@ -44,7 +36,7 @@
     "access": "public"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "build": "node ../../scripts/clean-package-dist.mjs && tsc -p tsconfig.build.json",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "prepublishOnly": "pnpm run build && node ../../scripts/publish/assert-no-workspace-deps.mjs"

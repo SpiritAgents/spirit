@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { RefreshCw } from "lucide-react";
 import { Button } from "@spiritagent/ui/button";
 import { cn } from "@spiritagent/ui/cn";
-import type { SpiritDesktopTabPageApi } from "@spiritagent/extension-toolkit/desktop-ui";
+import type { SpiritDesktopTabPageApi } from "@spiritagent/extension-sdk";
 import { toLocalHostUrl } from "../../browser-url.js";
 import type { LocalListeningEndpoint } from "../../local-listeners.js";
 import { warnBrowserError } from "../lib/browser-errors.js";

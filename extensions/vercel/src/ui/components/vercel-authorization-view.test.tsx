@@ -4,10 +4,8 @@ import { afterEach, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { I18nextProvider } from "react-i18next";
 import i18next from "i18next";
-import {
-  createPageI18n,
-  type OAuthAuthorizationState,
-} from "@spiritagent/extension-toolkit/desktop-ui";
+import { createPageI18n } from "@spiritagent/extension-sdk";
+import type { OAuthAuthorizationState } from "@spiritagent/oauth/ui";
 
 import { resources } from "../../locales.js";
 import { VercelAuthorizationView } from "./vercel-authorization-view.js";

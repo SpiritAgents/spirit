@@ -6,7 +6,7 @@ import type {
   SpiritDesktopWebViewPageApi,
   SpiritDesktopWebViewState,
   SpiritDesktopWebViewsPageApi,
-} from "@spiritagent/extension-toolkit/desktop-ui";
+} from "@spiritagent/extension-sdk";
 import { useWebViewLifecycle } from "./use-webview-lifecycle.js";
 
 afterEach(() => {

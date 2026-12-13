@@ -1,12 +1,9 @@
-import type { SpiritExtensionContext } from "@spiritagent/extension-toolkit/desktop-ui";
-import {
-  createOAuthMcpExtension,
-  type OAuthMcpExtensionDependencies,
-} from "@spiritagent/extension-toolkit/oauth-mcp";
+import type { SpiritExtensionContext } from "@spiritagent/extension-sdk";
+import { createOAuthMcpExtension, type OAuthMcpExtensionDependencies } from "@spiritagent/oauth";
 
 import { VERCEL_OAUTH_CONFIG } from "./oauth-config.js";
 
-export type { OAuthAuthorizationState as VercelAuthorizationState } from "@spiritagent/extension-toolkit/desktop-ui";
+export type { OAuthAuthorizationState as VercelAuthorizationState } from "@spiritagent/oauth/ui";
 export type VercelExtensionDependencies = OAuthMcpExtensionDependencies;
 
 export function createVercelExtension(

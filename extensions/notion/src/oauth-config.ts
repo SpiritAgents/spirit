@@ -1,7 +1,4 @@
-import {
-  OAUTH_MCP_DEFAULT_CREDENTIAL_SLOT,
-  type OAuthMcpConfig,
-} from "@spiritagent/extension-toolkit/oauth-mcp";
+import { OAUTH_MCP_DEFAULT_CREDENTIAL_SLOT, type OAuthMcpConfig } from "@spiritagent/oauth";
 
 /**
  * Spirit's Client ID Metadata Document, published by apps/site. The URL is the extension author's

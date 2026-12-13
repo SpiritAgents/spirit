@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { test } from "node:test";
 
-import { findIntraPackageCycles } from "./check-domain-boundaries.mjs";
+import { findIntraPackageCycles, runDomainBoundaryChecks } from "./check-domain-boundaries.mjs";
 import { extractModuleSpecifiers } from "./lib/ts-module-specifiers.mjs";
 
 function writeFixture(root, relPath, content) {
@@ -126,6 +126,168 @@ test("findIntraPackageCycles allows baseline allowlist entries and flags expansi
     const cleaned = findIntraPackageCycles(root, baseline);
     assert.deepEqual(cleaned.violations, []);
     assert.equal(cleaned.detected.length, 0);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("runDomainBoundaryChecks rejects extension runtime deps on extension-toolkit, SDK runtime deps, Node builtins in browser-safe closures, and Node oauth root in extension UI", () => {
+  const root = mkdtempSync(join(tmpdir(), "spirit-boundaries-ext-"));
+  try {
+    writeFixture(
+      root,
+      "packages/extension-toolkit/package.json",
+      JSON.stringify({ name: "@spiritagent/extension-toolkit" }),
+    );
+    writeFixture(
+      root,
+      "packages/extension-sdk/package.json",
+      JSON.stringify({
+        name: "@spiritagent/extension-sdk",
+        dependencies: { "some-node-pkg": "1.0.0" },
+      }),
+    );
+    writeFixture(
+      root,
+      "packages/extension-sdk/src/bad.ts",
+      `import { randomBytes } from "node:crypto";\nexport const id = randomBytes(4);\n`,
+    );
+    writeFixture(
+      root,
+      "packages/extension-sdk/src/bad-type.ts",
+      `import type { IncomingMessage } from "node:http";\nexport type Req = IncomingMessage;\n`,
+    );
+    writeFixture(
+      root,
+      "packages/oauth/package.json",
+      JSON.stringify({ name: "@spiritagent/oauth" }),
+    );
+    writeFixture(
+      root,
+      "packages/oauth/src/ui.ts",
+      `import type { ServerResponse } from "node:http";\nexport { helperValue } from "./ui-helper.js";\nexport type Res = ServerResponse;\n`,
+    );
+    writeFixture(
+      root,
+      "packages/oauth/src/ui-helper.ts",
+      `import { createHash } from "node:crypto";\nexport const helperValue = createHash;\n`,
+    );
+    writeFixture(
+      root,
+      "extensions/demo/package.json",
+      JSON.stringify({
+        name: "@spiritagent/demo-ext",
+        dependencies: {
+          "@spiritagent/extension-toolkit": "workspace:*",
+          "@spiritagent/oauth": "workspace:*",
+        },
+      }),
+    );
+    writeFixture(
+      root,
+      "extensions/demo/src/index.ts",
+      `import type { Foo } from "@spiritagent/extension-toolkit";\nexport type Bar = Foo;\n`,
+    );
+    writeFixture(
+      root,
+      "extensions/demo/src/ui/authorize.tsx",
+      `import { createOAuthMcpExtension } from "@spiritagent/oauth";\nimport { readFileSync } from "node:fs";\nexport const bad = [createOAuthMcpExtension, readFileSync];\n`,
+    );
+    writeFixture(
+      root,
+      "extensions/demo/src/ui/good.tsx",
+      `import { deriveOAuthAuthorizationViewModel } from "@spiritagent/oauth/ui";\nexport const good = deriveOAuthAuthorizationViewModel;\n`,
+    );
+    // devDependencies alone (for authoring CLI usage) with no src/ import must be allowed.
+    writeFixture(
+      root,
+      "extensions/dev-only/package.json",
+      JSON.stringify({
+        name: "@spiritagent/dev-only-ext",
+        devDependencies: { "@spiritagent/extension-toolkit": "workspace:*" },
+      }),
+    );
+    writeFixture(root, "extensions/dev-only/src/index.ts", `export const ok = true;\n`);
+
+    const { errors } = runDomainBoundaryChecks(root);
+    assert.ok(
+      errors.some((e) =>
+        e.includes(
+          "@spiritagent/extension-sdk must remain zero-dependency; found runtime dependencies: some-node-pkg",
+        ),
+      ),
+      `expected extension-sdk zero-dependency error, got: ${errors.join("\n")}`,
+    );
+    assert.ok(
+      errors.some((e) =>
+        e.includes(
+          "@spiritagent/demo-ext must not declare a runtime dependency on @spiritagent/extension-toolkit",
+        ),
+      ),
+      `expected runtime dependency error, got: ${errors.join("\n")}`,
+    );
+    assert.ok(
+      errors.some((e) =>
+        e.includes(
+          "extensions/demo/src/index.ts: extensions must not import @spiritagent/extension-toolkit",
+        ),
+      ),
+      `expected extension source import error, got: ${errors.join("\n")}`,
+    );
+    assert.ok(
+      errors.some((e) =>
+        e.includes(
+          "packages/extension-sdk/src/bad.ts: runtime-neutral contract must not import node:crypto",
+        ),
+      ),
+      `expected extension-sdk Node builtin error, got: ${errors.join("\n")}`,
+    );
+    assert.ok(
+      errors.some((e) =>
+        e.includes(
+          "packages/extension-sdk/src/bad-type.ts: runtime-neutral contract must not import node:http",
+        ),
+      ),
+      `expected extension-sdk type-only Node builtin error, got: ${errors.join("\n")}`,
+    );
+    assert.ok(
+      errors.some((e) =>
+        e.includes("packages/oauth/src/ui.ts: runtime-neutral contract must not import node:http"),
+      ),
+      `expected oauth/ui type-only Node builtin error, got: ${errors.join("\n")}`,
+    );
+    assert.ok(
+      errors.some((e) =>
+        e.includes(
+          "packages/oauth/src/ui-helper.ts (reachable from packages/oauth/src/ui.ts): runtime-neutral contract must not import node:crypto",
+        ),
+      ),
+      `expected oauth/ui transitive helper Node builtin error, got: ${errors.join("\n")}`,
+    );
+    assert.ok(
+      errors.some((e) =>
+        e.includes(
+          "extensions/demo/src/ui/authorize.tsx: extension UI must not import Node-only @spiritagent/oauth; use @spiritagent/oauth/ui",
+        ),
+      ),
+      `expected extension UI oauth root error, got: ${errors.join("\n")}`,
+    );
+    assert.ok(
+      errors.some((e) =>
+        e.includes(
+          "extensions/demo/src/ui/authorize.tsx: extension UI must not import Node builtin node:fs",
+        ),
+      ),
+      `expected extension UI Node builtin error, got: ${errors.join("\n")}`,
+    );
+    assert.ok(
+      !errors.some((e) => e.includes("good.tsx")),
+      `browser-safe @spiritagent/oauth/ui import should pass, got: ${errors.join("\n")}`,
+    );
+    assert.ok(
+      !errors.some((e) => e.includes("dev-only")),
+      `devDependencies-only CLI usage should not fail, got: ${errors.join("\n")}`,
+    );
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

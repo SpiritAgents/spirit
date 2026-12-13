@@ -1,19 +1,20 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 
+import type {
+  SpiritDesktopPageApi,
+  SpiritDesktopTabPageApi,
+  SpiritDesktopViewPageApi,
+  SpiritDesktopWebViewsPageApi,
+} from "./contracts.js";
 import {
   createPageI18n,
-  deriveOAuthAuthorizationViewModel,
   getSpiritBridge,
   getSpiritTabBridge,
   getSpiritViewBridge,
   subscribePageContext,
   type PageI18nInstance,
-  type SpiritDesktopPageApi,
-  type SpiritDesktopTabPageApi,
-  type SpiritDesktopViewPageApi,
-  type SpiritDesktopWebViewsPageApi,
-} from "./desktop-ui.js";
+} from "./page-runtime.js";
 
 test("getSpiritBridge, getSpiritViewBridge, and getSpiritTabBridge resolve bridges and throw when missing", () => {
   assert.throws(() => getSpiritBridge({}), /window\.spirit.*not available/);
@@ -192,78 +193,4 @@ test("subscribePageContext propagates errors from onContext without invoking onC
 
   assert.throws(() => listener!({ locale: "en-US" }), /render failed/);
   assert.equal(invocations, 1);
-});
-
-test("deriveOAuthAuthorizationViewModel maps all authorization phases and error overrides", () => {
-  assert.deepEqual(deriveOAuthAuthorizationViewModel({ phase: "loading" }), {
-    phase: "loading",
-    canDisconnect: false,
-  });
-
-  assert.deepEqual(
-    deriveOAuthAuthorizationViewModel({
-      phase: "waiting",
-      authorizationUrl: "https://auth.example.test/authorize",
-    }),
-    {
-      phase: "waiting",
-      authorizationUrl: "https://auth.example.test/authorize",
-      canDisconnect: false,
-    },
-  );
-
-  assert.deepEqual(
-    deriveOAuthAuthorizationViewModel(
-      {
-        phase: "waiting",
-        authorizationUrl: "https://auth.example.test/authorize",
-      },
-      "Failed to launch browser.",
-    ),
-    {
-      phase: "waiting",
-      authorizationUrl: "https://auth.example.test/authorize",
-      errorMessage: "Failed to launch browser.",
-      canDisconnect: false,
-    },
-  );
-
-  assert.deepEqual(deriveOAuthAuthorizationViewModel({ phase: "connected" }), {
-    phase: "connected",
-    canDisconnect: true,
-  });
-
-  assert.deepEqual(
-    deriveOAuthAuthorizationViewModel({ phase: "connected", accountLabel: "demo-user" }),
-    {
-      phase: "connected",
-      accountLabel: "demo-user",
-      canDisconnect: true,
-    },
-  );
-
-  assert.deepEqual(
-    deriveOAuthAuthorizationViewModel(
-      { phase: "error", message: "Authorization denied." },
-      "Ignored secondary error.",
-    ),
-    {
-      phase: "error",
-      errorMessage: "Authorization denied.",
-      canDisconnect: false,
-    },
-  );
-
-  assert.deepEqual(
-    deriveOAuthAuthorizationViewModel({
-      phase: "error",
-      message: "Stored credentials invalid.",
-      canDisconnect: true,
-    }),
-    {
-      phase: "error",
-      errorMessage: "Stored credentials invalid.",
-      canDisconnect: true,
-    },
-  );
 });
