@@ -28,18 +28,35 @@ export function resolveMarkdownFragmentTarget(
   return target instanceof HTMLElement ? target : null;
 }
 
+function prefersReducedMotion(): boolean {
+  if (
+    typeof document !== "undefined" &&
+    document.documentElement.classList.contains("spirit-reduce-motion")
+  ) {
+    return true;
+  }
+  if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
+    return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  }
+  return false;
+}
+
 export function scrollMarkdownFragmentIntoView(fragmentHref: string, anchor: HTMLElement): boolean {
   if (!isMarkdownFragmentHref(fragmentHref)) {
     return false;
   }
-  const scrollRoot =
-    anchor.closest("[data-radix-scroll-area-viewport]") ??
-    anchor.closest("[data-spirit-markdown-root]") ??
-    document;
-  const target = resolveMarkdownFragmentTarget(fragmentHref, scrollRoot);
+  const markdownRoot = anchor.closest("[data-spirit-markdown-root]");
+  const scrollViewport = anchor.closest("[data-radix-scroll-area-viewport]");
+  const target =
+    (markdownRoot ? resolveMarkdownFragmentTarget(fragmentHref, markdownRoot) : null) ??
+    (scrollViewport ? resolveMarkdownFragmentTarget(fragmentHref, scrollViewport) : null) ??
+    resolveMarkdownFragmentTarget(fragmentHref, document);
   if (!target) {
     return false;
   }
-  target.scrollIntoView({ behavior: "smooth", block: "start" });
+  target.scrollIntoView({
+    behavior: prefersReducedMotion() ? "auto" : "smooth",
+    block: "start",
+  });
   return true;
 }
