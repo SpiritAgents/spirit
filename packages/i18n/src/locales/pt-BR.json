@@ -994,7 +994,8 @@
     "pendingApprovalSend": "Aguardando aprovação ou questionário; não é possível enviar nova mensagem diretamente.",
     "queuedUserTurnNotFound": "Mensagem na fila não encontrada.",
     "completeQuestionnaire": "Por favor, preencha o questionário primeiro.",
-    "marketplaceSourceRequired": "É necessária uma URL ou caminho de origem do marketplace."
+    "marketplaceSourceRequired": "É necessária uma URL ou caminho de origem do marketplace.",
+    "copyToClipboardFailed": "Não foi possível copiar a mensagem para a área de transferência."
   },
   "developmentRenderError": {
     "title": "Erro de renderização",

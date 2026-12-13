@@ -994,7 +994,8 @@
     "pendingApprovalSend": "正在等待審核或問卷，無法直接發送新訊息。",
     "queuedUserTurnNotFound": "找不到佇列的訊息。",
     "completeQuestionnaire": "請先完成問卷。",
-    "marketplaceSourceRequired": "需要市場來源的 URL 或路徑。"
+    "marketplaceSourceRequired": "需要市場來源的 URL 或路徑。",
+    "copyToClipboardFailed": "無法將訊息複製到剪貼簿。"
   },
   "developmentRenderError": {
     "title": "算繪失敗",

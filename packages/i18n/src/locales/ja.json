@@ -994,7 +994,8 @@
     "pendingApprovalSend": "現在承認または質問票を待機中です。新しいメッセージを直接送信できません。",
     "queuedUserTurnNotFound": "キューに入れられたメッセージが見つかりませんでした。",
     "completeQuestionnaire": "最初に質問票を完了してください。",
-    "marketplaceSourceRequired": "マーケットプレイスソースの URL またはパスが必要です。"
+    "marketplaceSourceRequired": "マーケットプレイスソースの URL またはパスが必要です。",
+    "copyToClipboardFailed": "メッセージをクリップボードにコピーできませんでした。"
   },
   "developmentRenderError": {
     "title": "レンダリングエラー",

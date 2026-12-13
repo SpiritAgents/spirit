@@ -37,6 +37,7 @@ import {
   resolveTurnActionsToolbarHostIndex,
   shouldClearAssistantTurnHover,
 } from "@/lib/message-turn-actions-ui";
+import { copyTextToClipboard } from "@/lib/copy-text-to-clipboard";
 import { canCopyAssistantTurn, formatAssistantTurnCopyText } from "@/lib/message-turn-copy";
 import { cn } from "@spiritagent/ui/cn";
 import type { EditorFileTarget } from "@/lib/workspace-editor-navigation";
@@ -544,10 +545,7 @@ export function ConversationList({
     if (!text.trim()) {
       return false;
     }
-    return navigator.clipboard.writeText(text).then(
-      () => true,
-      () => false,
-    );
+    return copyTextToClipboard(text);
   }, []);
   const handleModelEffortSelect = useCallback(
     (ref: ModelRef, effort: ModelEffortSelection) => {

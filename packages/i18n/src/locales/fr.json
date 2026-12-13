@@ -994,7 +994,8 @@
     "pendingApprovalSend": "En attente d'approbation ou de questionnaire ; impossible d'envoyer un nouveau message directement.",
     "queuedUserTurnNotFound": "Le message en file d'attente est introuvable.",
     "completeQuestionnaire": "Veuillez d'abord remplir le questionnaire.",
-    "marketplaceSourceRequired": "Une URL ou un chemin de source de marché est requis."
+    "marketplaceSourceRequired": "Une URL ou un chemin de source de marché est requis.",
+    "copyToClipboardFailed": "Impossible de copier le message dans le presse-papiers."
   },
   "developmentRenderError": {
     "title": "Erreur de rendu",

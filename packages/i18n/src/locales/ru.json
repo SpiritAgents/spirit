@@ -1004,7 +1004,8 @@
     "pendingApprovalSend": "Ожидается подтверждение или анкета; нельзя отправить новое сообщение.",
     "queuedUserTurnNotFound": "Поставленное в очередь сообщение не найдено.",
     "completeQuestionnaire": "Сначала заполните анкету.",
-    "marketplaceSourceRequired": "Требуется URL или путь источника маркетплейса."
+    "marketplaceSourceRequired": "Требуется URL или путь источника маркетплейса.",
+    "copyToClipboardFailed": "Не удалось скопировать сообщение в буфер обмена."
   },
   "developmentRenderError": {
     "title": "Ошибка отрисовки",
