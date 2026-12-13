@@ -432,6 +432,15 @@ fn reconnect_with_client_recovers_from_failed_state_and_reattaches_session() {
     assert!(!runtime.daemon_failed);
     assert_eq!(runtime.session_id.as_deref(), Some("sess-recover"));
     assert!(runtime.sync.desktop_timeline_resync_pending);
+    let reconnect_events = runtime.drain_events();
+    assert!(
+        reconnect_events.iter().any(|event| matches!(
+            event,
+            RuntimeEvent::PushMessage(msg)
+                if msg.content == rust_i18n::t!("tui.daemon.reconnected").as_ref()
+        )),
+        "expected localized reconnected notice after recovering from daemon_failed"
+    );
     assert!(runtime.list_stored_sessions().unwrap().is_empty());
     runtime.client.close();
 

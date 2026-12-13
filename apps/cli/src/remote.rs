@@ -216,30 +216,42 @@ pub(crate) fn enable_remote_control(runtime: &mut DaemonRuntime) -> Result<Value
 }
 
 pub(crate) fn format_remote_state(state: &Value) -> String {
-    let mut lines = vec![format!(
-        "Remote Control: {} ({}:{})",
-        if state["enabled"].as_bool() == Some(true) {
-            "enabled"
-        } else {
-            "disabled"
-        },
-        state["host"].as_str().unwrap_or(DEFAULT_REMOTE_HOST),
-        state["port"]
-            .as_u64()
-            .unwrap_or(u64::from(DEFAULT_REMOTE_PORT)),
-    )];
+    let status = if state["enabled"].as_bool() == Some(true) {
+        t!("cli.remote.status_enabled").into_owned()
+    } else {
+        t!("cli.remote.status_disabled").into_owned()
+    };
+    let host = state["host"].as_str().unwrap_or(DEFAULT_REMOTE_HOST);
+    let port = state["port"]
+        .as_u64()
+        .unwrap_or(u64::from(DEFAULT_REMOTE_PORT));
+    let mut lines = vec![
+        t!(
+            "cli.remote.status_header",
+            status = status,
+            host = host,
+            port = port
+        )
+        .into_owned(),
+    ];
     let devices = state["devices"].as_array().cloned().unwrap_or_default();
-    lines.push(format!("Devices: {}", devices.len()));
+    lines.push(t!("cli.remote.devices_count", count = devices.len()).into_owned());
+    let unknown = t!("cli.remote.unknown").into_owned();
+    let unnamed = t!("cli.remote.unnamed_device").into_owned();
+    let never = t!("cli.remote.never").into_owned();
     for device in devices {
-        lines.push(format!(
-            "- {} | {} | created {} | last {} | IP {} | UA {}",
-            device["id"].as_str().unwrap_or("unknown"),
-            device["name"].as_str().unwrap_or("Unnamed Device"),
-            device["createdAt"].as_str().unwrap_or("unknown"),
-            device["lastConnectedAt"].as_str().unwrap_or("never"),
-            device["lastIp"].as_str().unwrap_or("unknown"),
-            device["lastUserAgent"].as_str().unwrap_or("unknown"),
-        ));
+        lines.push(
+            t!(
+                "cli.remote.device_line",
+                id = device["id"].as_str().unwrap_or(&unknown),
+                name = device["name"].as_str().unwrap_or(&unnamed),
+                created = device["createdAt"].as_str().unwrap_or(&unknown),
+                last = device["lastConnectedAt"].as_str().unwrap_or(&never),
+                ip = device["lastIp"].as_str().unwrap_or(&unknown),
+                ua = device["lastUserAgent"].as_str().unwrap_or(&unknown),
+            )
+            .into_owned(),
+        );
     }
     lines.join("\n")
 }
@@ -255,7 +267,7 @@ fn pair_interactive(
 ) -> Result<()> {
     use std::io::IsTerminal;
     if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
-        return Err(anyhow!("remote pair requires an interactive terminal"));
+        return Err(anyhow!("{}", t!("cli.remote.pair_requires_tty")));
     }
     let state = call(runtime, "remote.getState", json!({}))?;
     if state["enabled"].as_bool() == Some(true) {
@@ -285,17 +297,19 @@ fn pair_interactive(
         let state = call(runtime, "remote.getState", json!({}))?;
         let pending = &state["pendingPairing"];
         if pending["id"].as_str() != enrollment["pairingId"].as_str() {
-            return Err(anyhow!("pairing was cancelled"));
+            return Err(anyhow!("{}", t!("cli.remote.pair_cancelled")));
         }
         if pending["request"].is_object() {
+            let unknown = t!("cli.remote.unknown").into_owned();
             println!(
-                "Access request: UA {} | IP {}",
-                pending["request"]["userAgent"]
-                    .as_str()
-                    .unwrap_or("unknown"),
-                pending["request"]["ip"].as_str().unwrap_or("unknown"),
+                "{}",
+                t!(
+                    "cli.remote.pair_access_request",
+                    ua = pending["request"]["userAgent"].as_str().unwrap_or(&unknown),
+                    ip = pending["request"]["ip"].as_str().unwrap_or(&unknown),
+                )
             );
-            print!("Allow this device? [y/N] ");
+            print!("{}", t!("cli.remote.pair_confirm_prompt"));
             std::io::stdout().flush()?;
             let mut answer = String::new();
             std::io::stdin().read_line(&mut answer)?;
@@ -305,7 +319,7 @@ fn pair_interactive(
                     "remote.approvePairing",
                     json!({ "pairingId": enrollment["pairingId"], "ownerClientId": owner }),
                 )?;
-                println!("Device approved.");
+                println!("{}", t!("cli.remote.pair_approved"));
                 return Ok(());
             }
             enrollment = call(

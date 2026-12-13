@@ -281,4 +281,34 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn cli_localization_keys_translate_in_non_english_locales() {
+        let keys = [
+            "ui.aux.thinking_progress",
+            "ui.aux.compacting_progress",
+            "tui.daemon.connection_failed",
+            "tui.daemon.execution_failed",
+            "tui.daemon.reconnected",
+            "cli.remote.status_header",
+            "cli.remote.devices_count",
+            "cli.remote.pair_confirm_prompt",
+            "cli.remote.pair_approved",
+            "cli.skill.detail.name",
+            "cli.git.branch_header",
+            "cli.git.worktree",
+            "cli.session.export.session",
+        ];
+        for key in keys {
+            let en = rust_i18n::t!(key, locale = "en-US");
+            let zh = rust_i18n::t!(key, locale = "zh-Hans-CN");
+            assert_ne!(en.as_ref(), key, "missing en-US translation for {key}");
+            assert_ne!(zh.as_ref(), key, "missing zh-Hans-CN translation for {key}");
+            assert_ne!(
+                en.as_ref(),
+                zh.as_ref(),
+                "expected localized zh-Hans-CN string for {key}"
+            );
+        }
+    }
 }

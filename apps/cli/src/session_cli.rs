@@ -160,12 +160,12 @@ fn format_exported_session(exported: &Value) -> String {
         .pointer("/session/workspaceRoot")
         .and_then(Value::as_str)
         .unwrap_or("");
-    let mut lines = vec![format!("Session: {id}")];
+    let mut lines = vec![t!("cli.session.export.session", id = id).into_owned()];
     if !title.is_empty() {
-        lines.push(format!("Title: {title}"));
+        lines.push(t!("cli.session.export.title", title = title).into_owned());
     }
     if !workspace.is_empty() {
-        lines.push(format!("Workspace: {workspace}"));
+        lines.push(t!("cli.session.export.workspace", workspace = workspace).into_owned());
     }
     if let Some(messages) = exported
         .pointer("/archive/llmHistory")
