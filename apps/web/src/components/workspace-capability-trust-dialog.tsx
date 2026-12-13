@@ -82,7 +82,7 @@ function WorkspaceCapabilityTrustDialogBody({
   onReply(decision: WorkspaceCapabilityTrustDecision): void;
 }) {
   const { t } = useTranslation();
-  const { api } = useHostApi();
+  const { api, kind } = useHostApi();
   const hasHooks = pending.hooks.length > 0;
   const tasks = pending.tasks;
   const hasTasks = (tasks?.items.length ?? 0) > 0;
@@ -99,7 +99,7 @@ function WorkspaceCapabilityTrustDialogBody({
         ? "workspaceTrust.riskBoth"
         : "workspaceTrust.risk"
       : "workspaceTrust.riskTasks";
-  const openPathInDefaultApp = api?.openPathInDefaultApp;
+  const openPathInDefaultApp = kind === "electron" ? api?.openPathInDefaultApp : undefined;
   const hooksChanged = hasHooks && pending.hashChanged;
   const tasksChanged = hasTasks && tasks?.hashChanged === true;
   const mcpChanged = hasMcp && mcp?.hashChanged === true;
@@ -152,7 +152,7 @@ function WorkspaceCapabilityTrustDialogBody({
                     <button
                       type="button"
                       disabled={!canOpen || busy}
-                      title={t("workspaceTrust.openHookScript")}
+                      title={canOpen ? t("workspaceTrust.openHookScript") : undefined}
                       className={cn(
                         "w-full min-w-0 rounded-md border border-border/40 bg-muted/15 px-2.5 py-2 text-left outline-none",
                         "focus-visible:ring-2 focus-visible:ring-ring/50",
@@ -202,7 +202,7 @@ function WorkspaceCapabilityTrustDialogBody({
                     <button
                       type="button"
                       disabled={!canOpen || busy}
-                      title={t("workspaceTrust.openTaskFile")}
+                      title={canOpen ? t("workspaceTrust.openTaskFile") : undefined}
                       className={cn(
                         "w-full min-w-0 rounded-md border border-border/40 bg-muted/15 px-2.5 py-2 text-left outline-none",
                         "focus-visible:ring-2 focus-visible:ring-ring/50",
@@ -252,7 +252,7 @@ function WorkspaceCapabilityTrustDialogBody({
                     <button
                       type="button"
                       disabled={!canOpen || busy}
-                      title={t("workspaceTrust.openMcpFile")}
+                      title={canOpen ? t("workspaceTrust.openMcpFile") : undefined}
                       className={cn(
                         "w-full min-w-0 rounded-md border border-border/40 bg-muted/15 px-2.5 py-2 text-left outline-none",
                         "focus-visible:ring-2 focus-visible:ring-ring/50",
