@@ -180,6 +180,10 @@ impl TuiShell {
         if let Some(offset) = feedback.subagent_history_offset_from_bottom {
             self.subagent.history_offset_from_bottom = offset;
         }
+
+        if let Some(width) = feedback.input_inner_width {
+            self.input.set_wrap_width(width);
+        }
     }
 
     pub fn has_conversation_selection(&self) -> bool {

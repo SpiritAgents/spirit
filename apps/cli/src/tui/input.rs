@@ -2,16 +2,138 @@ use std::{
     io::{self, Write},
     time::{Duration, Instant},
 };
+use unicode_width::UnicodeWidthChar;
 
 use crate::view::MainInputMode;
 
 const INTERRUPT_ESCAPE_ARM_WINDOW: Duration = Duration::from_millis(800);
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CharClass {
+    Newline,
+    Whitespace,
+    Word,
+    Punctuation,
+}
+
+fn classify_char(ch: char) -> CharClass {
+    if ch == '\n' {
+        CharClass::Newline
+    } else if ch.is_whitespace() {
+        CharClass::Whitespace
+    } else if ch.is_alphanumeric() || ch == '_' {
+        CharClass::Word
+    } else {
+        CharClass::Punctuation
+    }
+}
+
+fn char_to_byte_index(text: &str, char_index: usize) -> usize {
+    text.char_indices()
+        .nth(char_index)
+        .map(|(index, _)| index)
+        .unwrap_or(text.len())
+}
+
+fn word_boundary_left(chars: &[char], cursor: usize) -> usize {
+    let mut i = cursor.min(chars.len());
+    if i == 0 {
+        return 0;
+    }
+    if classify_char(chars[i - 1]) == CharClass::Newline {
+        return i - 1;
+    }
+    while i > 0 && classify_char(chars[i - 1]) == CharClass::Whitespace {
+        i -= 1;
+    }
+    if i == 0 || classify_char(chars[i - 1]) == CharClass::Newline {
+        return i;
+    }
+    let class = classify_char(chars[i - 1]);
+    while i > 0 && classify_char(chars[i - 1]) == class {
+        i -= 1;
+    }
+    i
+}
+
+fn word_boundary_right(chars: &[char], cursor: usize) -> usize {
+    let len = chars.len();
+    let mut i = cursor.min(len);
+    if i >= len {
+        return len;
+    }
+    if classify_char(chars[i]) == CharClass::Newline {
+        return i + 1;
+    }
+    while i < len && classify_char(chars[i]) == CharClass::Whitespace {
+        i += 1;
+    }
+    if i >= len || classify_char(chars[i]) == CharClass::Newline {
+        return i;
+    }
+    let class = classify_char(chars[i]);
+    while i < len && classify_char(chars[i]) == class {
+        i += 1;
+    }
+    i
+}
+
+/// Computes `(char_index, display_col)` stops for each visual row of `text`,
+/// matching `ui::text::wrap_editor_text_lines`. When `max_width` is `None`,
+/// only explicit `\n` breaks create rows.
+fn visual_line_cursor_stops(text: &str, max_width: Option<usize>) -> Vec<Vec<(usize, usize)>> {
+    let width = max_width.map(|w| w.max(1));
+    let chars: Vec<char> = text.chars().collect();
+    let mut rows: Vec<Vec<(usize, usize)>> = vec![Vec::new()];
+    let mut col = 0usize;
+
+    for (idx, &ch) in chars.iter().enumerate() {
+        if ch == '\n' {
+            rows.last_mut().expect("visual row").push((idx, col));
+            rows.push(Vec::new());
+            col = 0;
+            continue;
+        }
+
+        let ch_width = UnicodeWidthChar::width(ch).unwrap_or(0);
+        if let Some(w) = width {
+            if ch_width > w {
+                rows.last_mut().expect("visual row").push((idx, col));
+                continue;
+            }
+            if ch_width > 0 && col > 0 && col + ch_width > w {
+                rows.push(Vec::new());
+                col = 0;
+            }
+        }
+
+        rows.last_mut().expect("visual row").push((idx, col));
+        if ch_width > 0 {
+            col += ch_width;
+        }
+    }
+
+    if let Some(w) = width
+        && !chars.is_empty()
+        && col == w
+    {
+        rows.push(vec![(chars.len(), 0)]);
+    } else {
+        rows.last_mut()
+            .expect("visual row")
+            .push((chars.len(), col));
+    }
+
+    rows
+}
 
 pub(crate) struct InputState {
     pub(crate) value: String,
     pub(crate) cursor: usize,
     pub(crate) mode: MainInputMode,
     pub(crate) shell_mode_active: bool,
+    wrap_width: Option<usize>,
+    preferred_col: Option<usize>,
     history: Vec<String>,
     history_index: Option<usize>,
     history_draft: Option<String>,
@@ -24,10 +146,16 @@ impl InputState {
             cursor: 0,
             mode: MainInputMode::Agent,
             shell_mode_active: false,
+            wrap_width: None,
+            preferred_col: None,
             history: Vec::new(),
             history_index: None,
             history_draft: None,
         }
+    }
+
+    pub(crate) fn set_wrap_width(&mut self, width: usize) {
+        self.wrap_width = Some(width.max(1));
     }
 
     pub(crate) fn len_chars(&self) -> usize {
@@ -35,16 +163,13 @@ impl InputState {
     }
 
     pub(crate) fn cursor_byte_index(&self) -> usize {
-        self.value
-            .char_indices()
-            .nth(self.cursor)
-            .map(|(index, _)| index)
-            .unwrap_or_else(|| self.value.len())
+        char_to_byte_index(&self.value, self.cursor)
     }
 
     pub(crate) fn set_value(&mut self, value: String) {
         self.value = value;
         self.cursor = self.len_chars();
+        self.preferred_col = None;
     }
 
     pub(crate) fn set_value_with_edit_reset(&mut self, value: String) {
@@ -54,6 +179,149 @@ impl InputState {
 
     pub(crate) fn prepare_for_user_edit(&mut self) {
         self.cancel_history_navigation();
+        self.preferred_col = None;
+    }
+
+    pub(crate) fn clear_preferred_col(&mut self) {
+        self.preferred_col = None;
+    }
+
+    pub(crate) fn move_cursor_up(&mut self) -> bool {
+        let rows = visual_line_cursor_stops(&self.value, self.wrap_width);
+        let cursor = self.cursor.min(self.len_chars());
+        let Some((cur_row, cur_col)) = rows.iter().enumerate().find_map(|(r, stops)| {
+            stops
+                .iter()
+                .find(|&&(idx, _)| idx == cursor)
+                .map(|&(_, col)| (r, col))
+        }) else {
+            return false;
+        };
+        if cur_row == 0 {
+            return false;
+        }
+        let target_col = self.preferred_col.unwrap_or(cur_col);
+        self.preferred_col = Some(target_col);
+        if let Some(&(target_idx, _)) = rows[cur_row - 1]
+            .iter()
+            .min_by_key(|&&(_, col)| col.abs_diff(target_col))
+        {
+            self.cursor = target_idx;
+            return true;
+        }
+        false
+    }
+
+    pub(crate) fn move_cursor_down(&mut self) -> bool {
+        let rows = visual_line_cursor_stops(&self.value, self.wrap_width);
+        let cursor = self.cursor.min(self.len_chars());
+        let Some((cur_row, cur_col)) = rows.iter().enumerate().find_map(|(r, stops)| {
+            stops
+                .iter()
+                .find(|&&(idx, _)| idx == cursor)
+                .map(|&(_, col)| (r, col))
+        }) else {
+            return false;
+        };
+        if cur_row + 1 >= rows.len() {
+            return false;
+        }
+        let target_col = self.preferred_col.unwrap_or(cur_col);
+        self.preferred_col = Some(target_col);
+        if let Some(&(target_idx, _)) = rows[cur_row + 1]
+            .iter()
+            .min_by_key(|&&(_, col)| col.abs_diff(target_col))
+        {
+            self.cursor = target_idx;
+            return true;
+        }
+        false
+    }
+
+    pub(crate) fn line_start_char_index(&self) -> usize {
+        let chars: Vec<char> = self.value.chars().collect();
+        let mut i = self.cursor.min(chars.len());
+        while i > 0 && chars[i - 1] != '\n' {
+            i -= 1;
+        }
+        i
+    }
+
+    pub(crate) fn line_end_char_index(&self) -> usize {
+        let chars: Vec<char> = self.value.chars().collect();
+        let mut i = self.cursor.min(chars.len());
+        while i < chars.len() && chars[i] != '\n' {
+            i += 1;
+        }
+        i
+    }
+
+    pub(crate) fn move_cursor_line_start(&mut self) {
+        self.cursor = self.line_start_char_index();
+        self.preferred_col = None;
+    }
+
+    pub(crate) fn move_cursor_line_end(&mut self) {
+        self.cursor = self.line_end_char_index();
+        self.preferred_col = None;
+    }
+
+    pub(crate) fn move_cursor_word_left(&mut self) {
+        let chars: Vec<char> = self.value.chars().collect();
+        self.cursor = word_boundary_left(&chars, self.cursor);
+        self.preferred_col = None;
+    }
+
+    pub(crate) fn move_cursor_word_right(&mut self) {
+        let chars: Vec<char> = self.value.chars().collect();
+        self.cursor = word_boundary_right(&chars, self.cursor);
+        self.preferred_col = None;
+    }
+
+    fn delete_char_range(&mut self, start_char: usize, end_char: usize) -> bool {
+        if start_char >= end_char {
+            return false;
+        }
+        self.prepare_for_user_edit();
+        let start_byte = char_to_byte_index(&self.value, start_char);
+        let end_byte = char_to_byte_index(&self.value, end_char);
+        self.value.drain(start_byte..end_byte);
+        self.cursor = start_char;
+        true
+    }
+
+    pub(crate) fn delete_word_backward(&mut self) -> bool {
+        let chars: Vec<char> = self.value.chars().collect();
+        let end = self.cursor.min(chars.len());
+        let start = word_boundary_left(&chars, end);
+        self.delete_char_range(start, end)
+    }
+
+    pub(crate) fn delete_word_forward(&mut self) -> bool {
+        let chars: Vec<char> = self.value.chars().collect();
+        let start = self.cursor.min(chars.len());
+        let end = word_boundary_right(&chars, start);
+        self.delete_char_range(start, end)
+    }
+
+    pub(crate) fn delete_to_line_start(&mut self) -> bool {
+        let end = self.cursor.min(self.len_chars());
+        let start = self.line_start_char_index();
+        self.delete_char_range(start, end)
+    }
+
+    pub(crate) fn delete_to_line_end(&mut self) -> bool {
+        let chars: Vec<char> = self.value.chars().collect();
+        let start = self.cursor.min(chars.len());
+        if start >= chars.len() {
+            return false;
+        }
+        let end = if chars[start] == '\n' {
+            start + 1
+        } else {
+            self.line_end_char_index()
+        };
+        self.delete_char_range(start, end)
     }
 
     pub(crate) fn push_history_entry(&mut self, entry: String) {
@@ -180,6 +448,7 @@ impl TuiShell {
         if self.input.cursor > 0 {
             self.input.cursor -= 1;
         }
+        self.input.clear_preferred_col();
     }
 
     pub fn move_cursor_right(&mut self) {
@@ -187,14 +456,47 @@ impl TuiShell {
         if self.input.cursor < len {
             self.input.cursor += 1;
         }
+        self.input.clear_preferred_col();
+    }
+
+    pub fn move_cursor_up(&mut self) -> bool {
+        self.input.move_cursor_up()
+    }
+
+    pub fn move_cursor_down(&mut self) -> bool {
+        self.input.move_cursor_down()
     }
 
     pub fn move_cursor_home(&mut self) {
-        self.input.cursor = 0;
+        self.input.move_cursor_line_start();
     }
 
     pub fn move_cursor_end(&mut self) {
-        self.input.cursor = self.input_len_chars();
+        self.input.move_cursor_line_end();
+    }
+
+    pub fn move_cursor_word_left(&mut self) {
+        self.input.move_cursor_word_left();
+    }
+
+    pub fn move_cursor_word_right(&mut self) {
+        self.input.move_cursor_word_right();
+    }
+
+    pub fn delete_word_backward(&mut self) -> bool {
+        self.input.delete_word_backward()
+    }
+
+    pub fn delete_word_forward(&mut self) -> bool {
+        self.input.delete_word_forward()
+    }
+
+    pub fn delete_to_line_start(&mut self) -> bool {
+        self.input.delete_to_line_start()
+    }
+
+    pub fn delete_to_line_end(&mut self) -> bool {
+        self.input.delete_to_line_end()
     }
 
     pub fn insert_char_at_cursor(&mut self, ch: char) {
@@ -861,5 +1163,119 @@ mod tests {
 
         drop(shell);
         server.join().unwrap();
+    }
+
+    #[test]
+    fn up_down_moves_across_multiline_lines_before_recalling_history() {
+        let mut input = InputState::new();
+        input.push_history_entry("previous prompt".to_string());
+        input.set_value("line one\nline two\nline three".to_string());
+
+        // Cursor starts at end of "line three" (col 10)
+        assert!(input.move_cursor_up());
+        // Moves to end of "line two" (col 8, clamped from preferred_col 10)
+        assert_eq!(input.cursor, "line one\nline two".chars().count());
+        assert_eq!(input.value, "line one\nline two\nline three");
+
+        // Second Up moves to "line one"
+        assert!(input.move_cursor_up());
+        assert_eq!(input.cursor, "line one".chars().count());
+
+        // Third Up is on first line: returns false so caller recalls history
+        assert!(!input.move_cursor_up());
+        assert!(input.recall_previous_history());
+        assert_eq!(input.value, "previous prompt");
+
+        // Down on single-line history returns false so caller restores multiline draft
+        assert!(!input.move_cursor_down());
+        assert!(input.recall_next_history());
+        assert_eq!(input.value, "line one\nline two\nline three");
+    }
+
+    #[test]
+    fn up_down_moves_across_wrapped_lines_and_preserves_preferred_column() {
+        let mut input = InputState::new();
+        input.set_wrap_width(6);
+        input.set_value("abcdef\n\n123456".to_string());
+        // Visual rows at width 6:
+        // row 0: "abcdef" (0..6, '\n' at 6)
+        // row 1: "" ('\n' at 7)
+        // row 2: "123456" (8..14)
+        // row 3: "" (14, trailing empty row because last line fills width 6)
+        input.cursor = 11; // '4' at row 2, col 3
+
+        assert!(input.move_cursor_up());
+        assert_eq!(input.cursor, 7); // empty middle row 1, col 0
+
+        assert!(input.move_cursor_up());
+        assert_eq!(input.cursor, 3); // row 0, col 3 ('d') — preferred col restored!
+
+        assert!(input.move_cursor_down());
+        assert_eq!(input.cursor, 7);
+
+        assert!(input.move_cursor_down());
+        assert_eq!(input.cursor, 11);
+
+        // Soft-wrapped single logical line with CJK wide chars
+        input.set_wrap_width(8);
+        input.set_value("你好你好世界".to_string());
+        // row 0: "你好你好" (0..4, cols 0,2,4,6)
+        // row 1: "世界" (4..6, cols 0,2,4)
+        input.cursor = 5; // between 世 and 界 (row 1, col 2)
+        assert!(input.move_cursor_up());
+        assert_eq!(input.cursor, 1); // between 你 and 好 (row 0, col 2)
+        assert!(!input.move_cursor_up());
+        assert!(input.move_cursor_down());
+        assert_eq!(input.cursor, 5);
+        assert!(!input.move_cursor_down());
+    }
+
+    #[test]
+    fn readline_line_and_word_navigation_and_deletion_work() {
+        let mut input = InputState::new();
+        input.set_value("first line\nhello world foo".to_string());
+
+        // Ctrl+A / Home moves to start of current logical line
+        input.move_cursor_line_start();
+        assert_eq!(input.cursor, "first line\n".chars().count());
+
+        // Ctrl+E / End moves to end of current logical line
+        input.move_cursor_line_end();
+        assert_eq!(input.cursor, input.len_chars());
+
+        // Word left / right
+        input.move_cursor_word_left();
+        assert_eq!(input.cursor, "first line\nhello world ".chars().count());
+        input.move_cursor_word_left();
+        assert_eq!(input.cursor, "first line\nhello ".chars().count());
+        input.move_cursor_word_right();
+        assert_eq!(input.cursor, "first line\nhello world".chars().count());
+
+        // Ctrl+W / Alt+Backspace deletes previous word
+        assert!(input.delete_word_backward());
+        assert_eq!(input.value, "first line\nhello  foo");
+        assert_eq!(input.cursor, "first line\nhello ".chars().count());
+
+        // Ctrl+K deletes to end of current logical line
+        assert!(input.delete_to_line_end());
+        assert_eq!(input.value, "first line\nhello ");
+
+        // Ctrl+U deletes to start of current logical line without touching previous line
+        assert!(input.delete_to_line_start());
+        assert_eq!(input.value, "first line\n");
+        assert_eq!(input.cursor, "first line\n".chars().count());
+
+        // Ctrl+K at newline joins lines
+        input.cursor = "first line".chars().count();
+        assert!(input.delete_to_line_end());
+        assert_eq!(input.value, "first line");
+
+        // Alt+d / Ctrl+Delete deletes word forward including punctuation/unicode boundaries
+        input.set_value("src/main.rs 你好 世界".to_string());
+        input.cursor = 0;
+        assert!(input.delete_word_forward());
+        assert_eq!(input.value, "/main.rs 你好 世界");
+        assert!(input.delete_word_forward());
+        assert_eq!(input.value, "main.rs 你好 世界");
     }
 }

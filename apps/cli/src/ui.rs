@@ -63,6 +63,7 @@ pub struct UiRenderFeedback {
     pub subagent_history_offset_from_bottom: Option<usize>,
     /// Inline: the row after the last drawn content block (ratatui `Rect::bottom`, excluding that row).
     pub inline_content_bottom: Option<u16>,
+    pub input_inner_width: Option<usize>,
 }
 
 /// Inclusive visual row bounds of a rendered message in wrapped conversation history.
@@ -229,6 +230,7 @@ pub fn draw_ui(
         .split(frame.area());
     let content_area = root_chunks[0];
     let input_inner_width = content_area.width.saturating_sub(2) as usize;
+    feedback.input_inner_width = Some(input_inner_width);
     let input_height = input_block_height(app, input_inner_width, content_area.height);
     let bottom_form_height = app
         .bottom_form
@@ -600,6 +602,7 @@ fn draw_inline_ui(
     set_active_cli_ui_hooks(app.cli_ui_hooks.to_vec());
     let flags = SurfaceFlags::from_view_model(app);
     let area = frame.area();
+    feedback.input_inner_width = Some(area.width.saturating_sub(2) as usize);
     let history_picker = inline_history_picker_active(app);
     let wrapped =
         build_wrapped_history_cached(app, area.width.max(1), &mut runtime.conversation_cache);
