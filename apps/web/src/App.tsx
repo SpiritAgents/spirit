@@ -188,10 +188,13 @@ export default function App() {
     conversationAbortShortcutTargetRef,
   });
 
+  const shellUnderlayHiddenRef = useRef(false);
   const workspaceTools = useWorkspaceToolsController({
     runtime,
     snapshot,
     activeSessionId,
+    onEnsureConversationSurface: surfaceNav.handleEnsureConversationSurface,
+    shellUnderlayHiddenRef,
   });
 
   useEffect(() => {
@@ -286,6 +289,9 @@ export default function App() {
     focusWorkspaceToolTab: workspaceTools.focusWorkspaceToolTab,
   });
 
+  useLayoutEffect(() => {
+    shellUnderlayHiddenRef.current = overlays.shellUnderlayHidden;
+  }, [overlays.shellUnderlayHidden]);
   const conversationSurfaceActive = surfaceNav.activeSurface === "conversation";
   // In-page settle (session switch, split layout, launch overlay) stays separate
   // from which surface is showing, so re-entering the conversation page focuses
