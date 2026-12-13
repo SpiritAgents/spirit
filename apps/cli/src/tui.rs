@@ -201,6 +201,19 @@ impl TuiShell {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn set_test_prompt_slash_commands(
+        &mut self,
+        commands: Vec<slash::PromptSlashCommand>,
+    ) {
+        self.slash.prompt_commands = commands;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_test_skill_entries(&mut self, entries: Vec<SkillEntry>) {
+        self.skill_entries = entries;
+    }
+
     fn create(inline_mode: bool) -> Result<Self> {
         clipboard::cleanup_stale_clipboard_images();
         let app_paths: Arc<dyn AppPaths> = Arc::new(DefaultAppPaths::new());

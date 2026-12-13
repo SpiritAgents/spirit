@@ -942,7 +942,7 @@ fn handle_main_input_key(
         KeyCode::Down => {
             let _ = shell.recall_next_input();
         }
-        KeyCode::Tab if suggestion_mode => shell.apply_selected_suggestion(),
+        KeyCode::Tab if suggestion_mode => shell.complete_selected_suggestion(),
         KeyCode::PageUp if !shell.is_inline_mode() => shell.scroll_history_up(8),
         KeyCode::PageDown if !shell.is_inline_mode() => shell.scroll_history_down(8),
         KeyCode::Home

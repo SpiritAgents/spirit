@@ -3,10 +3,7 @@ use super::super::*;
 
 impl TuiShell {
     pub(crate) fn handle_sessions_slash(&mut self, message: &str) {
-        let tail = message
-            .strip_prefix("/session")
-            .map(str::trim)
-            .unwrap_or("");
+        let tail = slash::strip_command_prefix(message, "/session");
         if tail.is_empty() || tail == "load" {
             self.open_thread_picker();
             return;
@@ -23,10 +20,7 @@ impl TuiShell {
     }
 
     pub(crate) fn handle_subagents_slash(&mut self, message: &str) {
-        let tail = message
-            .strip_prefix("/subagent")
-            .map(str::trim)
-            .unwrap_or("");
+        let tail = slash::strip_command_prefix(message, "/subagent");
 
         if tail.is_empty() || tail == "list" {
             self.open_subagent_picker();
@@ -51,7 +45,7 @@ impl TuiShell {
     }
 
     pub(crate) fn handle_image_slash(&mut self, message: &str) {
-        let tail = message.strip_prefix("/image").map(str::trim).unwrap_or("");
+        let tail = slash::strip_command_prefix(message, "/image");
 
         if tail == "clear" {
             let cleared = self.runtime.clear_pending_images();

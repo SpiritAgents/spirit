@@ -50,10 +50,7 @@ impl TuiShell {
     }
 
     pub(crate) fn handle_extensions_slash(&mut self, message: &str) {
-        let tail = message
-            .strip_prefix("/extension")
-            .map(str::trim)
-            .unwrap_or("");
+        let tail = slash::strip_command_prefix(message, "/extension");
         if tail.is_empty() {
             if let Err(err) = self.refresh_extensions_from_disk() {
                 self.push_agent_message(t!("tui.extensions.read_failed", err = err).into_owned());
@@ -215,7 +212,7 @@ impl TuiShell {
     }
 
     pub(crate) fn handle_hooks_slash(&mut self, message: &str) {
-        let tail = message.strip_prefix("/hook").map(str::trim).unwrap_or("");
+        let tail = slash::strip_command_prefix(message, "/hook");
 
         if tail.is_empty() || tail == "list" {
             self.push_hooks_overview();

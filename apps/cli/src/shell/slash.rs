@@ -125,10 +125,26 @@ pub(crate) fn slash_commands_for_shell(shell: &TuiShell) -> Vec<String> {
 }
 
 pub(crate) fn current_query(input: &str) -> Option<&str> {
-    if !input.starts_with('/') || input.contains('\n') {
+    if input.contains('\n') {
         return None;
     }
-    Some(input)
+    let trimmed = input.trim_start();
+    if !trimmed.starts_with('/') {
+        return None;
+    }
+    Some(trimmed)
+}
+
+fn starts_with_case_insensitive(value: &str, prefix: &str) -> bool {
+    value.to_lowercase().starts_with(&prefix.to_lowercase())
+}
+
+fn matches_contextual_command(query: &str, command: &str) -> bool {
+    query.eq_ignore_ascii_case(command)
+        || (query.len() > command.len()
+            && query.is_char_boundary(command.len())
+            && query[..command.len()].eq_ignore_ascii_case(command)
+            && query[command.len()..].starts_with(' '))
 }
 
 pub(crate) fn compute_suggestions(
@@ -139,7 +155,7 @@ pub(crate) fn compute_suggestions(
     let mut suggestions = slash_commands
         .iter()
         .filter(|cmd| command_visible(shell, cmd))
-        .filter(|cmd| cmd.starts_with(query))
+        .filter(|cmd| starts_with_case_insensitive(cmd, query))
         .map(|cmd| command_suggestion(cmd))
         .collect::<Vec<_>>();
 
@@ -188,93 +204,90 @@ fn primary_help_suggestion(primary: &str, query: &str) -> InputSuggestion {
 }
 
 fn contextual_suggestions(shell: &mut TuiShell, query: &str) -> Vec<InputSuggestion> {
-    if query == "/model" || query.starts_with("/model ") {
+    if matches_contextual_command(query, "/model") {
         return vec![primary_help_suggestion("/model", query)];
     }
 
-    if shell.can_continue_last_turn() && (query == "/continue" || query.starts_with("/continue ")) {
+    if shell.can_continue_last_turn() && matches_contextual_command(query, "/continue") {
         return vec![primary_help_suggestion("/continue", query)];
     }
 
-    if query == "/loop" || query.starts_with("/loop ") {
+    if matches_contextual_command(query, "/loop") {
         return vec![primary_help_suggestion("/loop", query)];
     }
 
-    if shell.has_active_plan()
-        && (query == START_IMPLEMENTING_SLASH
-            || query.starts_with(format!("{START_IMPLEMENTING_SLASH} ").as_str()))
-    {
+    if shell.has_active_plan() && matches_contextual_command(query, START_IMPLEMENTING_SLASH) {
         return vec![primary_help_suggestion(START_IMPLEMENTING_SLASH, query)];
     }
 
-    if query == "/session" || query.starts_with("/session ") {
+    if matches_contextual_command(query, "/session") {
         return vec![primary_help_suggestion("/session", query)];
     }
 
-    if query == "/rewind" || query.starts_with("/rewind ") {
+    if matches_contextual_command(query, "/rewind") {
         return vec![primary_help_suggestion("/rewind", query)];
     }
-    if query == "/fork" || query.starts_with("/fork ") {
+    if matches_contextual_command(query, "/fork") {
         return vec![primary_help_suggestion("/fork", query)];
     }
 
-    if query == "/subagent" || query.starts_with("/subagent ") {
+    if matches_contextual_command(query, "/subagent") {
         return vec![primary_help_suggestion("/subagent", query)];
     }
 
-    if query == "/image" || query.starts_with("/image ") {
+    if matches_contextual_command(query, "/image") {
         return vec![primary_help_suggestion("/image", query)];
     }
 
-    if query == "/mcp" || query.starts_with("/mcp ") {
+    if matches_contextual_command(query, "/mcp") {
         return vec![primary_help_suggestion("/mcp", query)];
     }
 
-    if query == "/hook" || query.starts_with("/hook ") {
+    if matches_contextual_command(query, "/hook") {
         return vec![primary_help_suggestion("/hook", query)];
     }
 
-    if query == "/rule" || query.starts_with("/rule ") {
+    if matches_contextual_command(query, "/rule") {
         return vec![primary_help_suggestion("/rule", query)];
     }
 
-    if query == "/skill" || query.starts_with("/skill ") {
+    if matches_contextual_command(query, "/skill") {
         return vec![primary_help_suggestion("/skill", query)];
     }
 
-    if query == "/extension" || query.starts_with("/extension ") {
+    if matches_contextual_command(query, "/extension") {
         return vec![primary_help_suggestion("/extension", query)];
     }
 
-    if query == "/automation" || query.starts_with("/automation ") {
+    if matches_contextual_command(query, "/automation") {
         return vec![primary_help_suggestion("/automation", query)];
     }
 
-    if query == "/task" || query.starts_with("/task ") {
+    if matches_contextual_command(query, "/task") {
         return vec![primary_help_suggestion("/task", query)];
     }
 
-    if query == "/git" || query.starts_with("/git ") {
+    if matches_contextual_command(query, "/git") {
         return vec![primary_help_suggestion("/git", query)];
     }
 
-    if query == "/log" || query.starts_with("/log ") {
+    if matches_contextual_command(query, "/log") {
         return vec![primary_help_suggestion("/log", query)];
     }
 
-    if query == "/language" || query.starts_with("/language ") {
+    if matches_contextual_command(query, "/language") {
         return vec![primary_help_suggestion("/language", query)];
     }
-    if query == "/approval" || query.starts_with("/approval ") {
+    if matches_contextual_command(query, "/approval") {
         return vec![primary_help_suggestion("/approval", query)];
     }
-    if query == "/remote" || query.starts_with("/remote ") {
+    if matches_contextual_command(query, "/remote") {
         return vec![primary_help_suggestion("/remote", query)];
     }
-    if query == "/tui" || query.starts_with("/tui ") {
+    if matches_contextual_command(query, "/tui") {
         return vec![primary_help_suggestion("/tui", query)];
     }
-    if query == "/mode" || query.starts_with("/mode ") {
+    if matches_contextual_command(query, "/mode") {
         return vec![primary_help_suggestion("/mode", query)];
     }
 
@@ -286,7 +299,9 @@ fn skill_alias_suggestions(shell: &mut TuiShell, query: &str) -> Vec<InputSugges
         .enabled_skill_entries()
         .filter_map(|entry| {
             let alias = skill_slash_alias(&entry.source.name);
-            if !alias.starts_with(query) || is_reserved_skill_alias(shell, &alias) {
+            if !starts_with_case_insensitive(&alias, query)
+                || is_reserved_skill_alias(shell, &alias)
+            {
                 return None;
             }
 
@@ -302,28 +317,43 @@ fn skill_alias_suggestions(shell: &mut TuiShell, query: &str) -> Vec<InputSugges
 
 fn prompt_alias_suggestions(shell: &mut TuiShell, query: &str) -> Vec<InputSuggestion> {
     let mut commands = shell.prompt_slash_commands().to_vec();
-    commands.retain(|command| command.alias.starts_with(query));
+    commands.retain(|command| starts_with_case_insensitive(&command.alias, query));
     commands.into_iter().map(prompt_suggestion).collect()
+}
+
+pub(crate) fn strip_command_prefix<'a>(message: &'a str, command: &str) -> &'a str {
+    let trimmed = message.trim_start();
+    if trimmed.len() >= command.len()
+        && trimmed.is_char_boundary(command.len())
+        && trimmed[..command.len()].eq_ignore_ascii_case(command)
+        && trimmed[command.len()..]
+            .chars()
+            .next()
+            .is_none_or(char::is_whitespace)
+    {
+        trimmed[command.len()..].trim()
+    } else {
+        ""
+    }
 }
 
 pub(crate) fn resolve_prompt_slash_command(
     shell: &TuiShell,
     command: &str,
 ) -> Option<PromptSlashCommand> {
-    let normalized = command.trim();
+    let normalized = command.trim().to_lowercase();
     shell
         .prompt_slash_commands()
         .iter()
+        .find(|candidate| candidate.alias.to_lowercase() == normalized)
         .cloned()
-        .into_iter()
-        .find(|candidate| candidate.alias == normalized)
 }
 
 pub(crate) fn resolve_skill_slash_command(shell: &TuiShell, command: &str) -> Option<String> {
-    let normalized = command.trim();
+    let normalized = command.trim().to_lowercase();
     shell.enabled_skill_entries().find_map(|entry| {
         let alias = skill_slash_alias(&entry.source.name);
-        if alias == normalized && !is_reserved_skill_alias(shell, &alias) {
+        if alias.to_lowercase() == normalized && !is_reserved_skill_alias(shell, &alias) {
             Some(entry.source.name.clone())
         } else {
             None
@@ -340,11 +370,14 @@ pub(crate) fn skill_slash_alias(skill_name: &str) -> String {
 }
 
 fn is_reserved_skill_alias(shell: &TuiShell, alias: &str) -> bool {
-    RESERVED_SLASH_COMMANDS.contains(&alias)
+    let alias_lower = alias.to_lowercase();
+    RESERVED_SLASH_COMMANDS
+        .iter()
+        .any(|reserved| reserved.to_lowercase() == alias_lower)
         || shell
             .prompt_slash_commands()
             .iter()
-            .any(|command| command.alias == alias)
+            .any(|command| command.alias.to_lowercase() == alias_lower)
 }
 
 fn prompt_suggestion(command: PromptSlashCommand) -> InputSuggestion {
@@ -427,6 +460,7 @@ pub(crate) fn help_text(has_active_plan: bool, can_continue_last_turn: bool) -> 
         "- /clear".to_string(),
         "- /new".to_string(),
         "- /quit".to_string(),
+        "- /exit".to_string(),
     ];
 
     if can_continue_last_turn {
@@ -467,6 +501,9 @@ pub(crate) fn help_text(has_active_plan: bool, can_continue_last_turn: bool) -> 
         t!("tui.help.skill_usage").into_owned(),
         t!("tui.help.log_variants").into_owned(),
         format!("- /language [{}]", locale::available_ui_locales_csv()),
+        "- /approval [default|bypass-approval]".to_string(),
+        "- /remote [enable|disable|status|config|pair|list|rename|revoke]".to_string(),
+        "- /tui [inline|fullscreen]".to_string(),
         "".to_string(),
         t!("tui.help.notes_header").into_owned(),
     ]);
@@ -523,7 +560,7 @@ pub(crate) fn handle_command(shell: &mut TuiShell, message: &str) {
         return;
     };
 
-    match cmd {
+    match cmd.to_ascii_lowercase().as_str() {
         "/quit" | "/exit" => {
             shell.push_agent_message(crate::locale::product_text("tui.quit.message").into_owned());
             shell.request_quit();
@@ -566,5 +603,218 @@ pub(crate) fn handle_command(shell: &mut TuiShell, message: &str) {
                 shell.push_agent_message(t!("tui.slash.unknown_command").into_owned());
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::daemon::{
+        client::DaemonClient,
+        ws::test_support::{
+            SERVER_OPCODE_CLOSE, SERVER_OPCODE_TEXT, accept_ws_handshake, read_client_frame,
+            write_server_frame,
+        },
+    };
+    use serde_json::{Value, json};
+    use std::{net::TcpListener, thread};
+
+    fn spawn_test_shell() -> (TuiShell, thread::JoinHandle<()>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            accept_ws_handshake(&mut socket).unwrap();
+            loop {
+                let Ok(frame) = read_client_frame(&mut socket) else {
+                    break;
+                };
+                if frame.opcode == SERVER_OPCODE_CLOSE {
+                    break;
+                }
+                let req: Value = serde_json::from_slice(&frame.payload).unwrap();
+                let id = req["id"].as_u64().unwrap();
+                let resp = json!({ "jsonrpc": "2.0", "id": id, "result": {} }).to_string();
+                write_server_frame(&mut socket, SERVER_OPCODE_TEXT, resp.as_bytes(), true).unwrap();
+            }
+        });
+        let client = DaemonClient::connect("127.0.0.1", port, "token").unwrap();
+        (
+            TuiShell::test_over_client(client, "sess-slash-test"),
+            server,
+        )
+    }
+
+    #[test]
+    fn current_query_trims_leading_whitespace_and_rejects_multiline() {
+        assert_eq!(current_query("/model"), Some("/model"));
+        assert_eq!(current_query("  /Model"), Some("/Model"));
+        assert_eq!(current_query("\t/help"), Some("/help"));
+        assert_eq!(current_query("  hello /model"), None);
+        assert_eq!(current_query("/model\nlist"), None);
+    }
+
+    #[test]
+    fn help_text_includes_every_default_slash_command() {
+        let text = help_text(true, true);
+        for cmd in default_commands() {
+            assert!(
+                text.contains(&cmd),
+                "expected /help output to list {cmd}, got:\n{text}"
+            );
+        }
+        assert!(text.contains(START_IMPLEMENTING_SLASH));
+    }
+
+    #[test]
+    fn slash_autocomplete_matches_case_insensitively_and_splits_tab_from_enter() {
+        let (mut shell, server) = spawn_test_shell();
+        let initial_messages = shell.view_model().messages.len();
+
+        // Leading whitespace + mixed-case prefix matches /model.
+        shell.insert_text_at_cursor("  /Mod");
+        shell.refresh_suggestions();
+        let labels: Vec<String> = shell
+            .view_model()
+            .slash_suggestions
+            .iter()
+            .map(|item| item.label.clone())
+            .collect();
+        assert!(
+            labels.contains(&"/model".to_string()),
+            "expected /model in suggestions for '  /Mod', got {labels:?}"
+        );
+
+        // Tab completes to "/model " without executing.
+        shell.complete_selected_suggestion();
+        assert_eq!(shell.view_model().input.as_ref(), "/model ");
+        assert_eq!(shell.view_model().messages.len(), initial_messages);
+
+        // Contextual mixed-case "/Model add" shows /model usage; Tab must not submit.
+        shell.move_cursor_end();
+        while !shell.view_model().input.is_empty() {
+            shell.backspace_at_cursor();
+        }
+        shell.insert_text_at_cursor("/Model add");
+        shell.refresh_suggestions();
+        assert_eq!(shell.view_model().slash_suggestions.len(), 1);
+        assert_eq!(shell.view_model().slash_suggestions[0].label, "/model");
+        shell.complete_selected_suggestion();
+        assert_eq!(shell.view_model().input.as_ref(), "/Model add");
+        assert_eq!(shell.view_model().messages.len(), initial_messages);
+
+        // Tab on exact "/Help" completes to "/help" without executing; Enter executes /help.
+        shell.move_cursor_end();
+        while !shell.view_model().input.is_empty() {
+            shell.backspace_at_cursor();
+        }
+        shell.insert_text_at_cursor("  /Help");
+        shell.refresh_suggestions();
+        assert_eq!(shell.view_model().slash_suggestions.len(), 1);
+        assert_eq!(shell.view_model().slash_suggestions[0].label, "/help");
+        shell.complete_selected_suggestion();
+        assert_eq!(shell.view_model().input.as_ref(), "/help");
+        assert_eq!(shell.view_model().messages.len(), initial_messages);
+
+        shell.apply_selected_suggestion();
+        let vm = shell.view_model();
+        assert!(
+            vm.messages.len() > initial_messages,
+            "Enter on completed /help should execute the command"
+        );
+        let help_msg = &vm.messages.last().unwrap().content;
+        for cmd in ["/exit", "/approval", "/remote", "/tui"] {
+            assert!(
+                help_msg.contains(cmd),
+                "expected /help reply to include {cmd}, got:\n{help_msg}"
+            );
+        }
+
+        drop(shell);
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn strip_command_prefix_handles_mixed_case_and_word_boundaries() {
+        assert_eq!(strip_command_prefix("/Image clear", "/image"), "clear");
+        assert_eq!(strip_command_prefix("  /Mcp add", "/mcp"), "add");
+        assert_eq!(
+            strip_command_prefix("/Extension marketplace demo", "/extension"),
+            "marketplace demo"
+        );
+        assert_eq!(
+            strip_command_prefix("/Rewind 2 new prompt", "/rewind"),
+            "2 new prompt"
+        );
+        assert_eq!(strip_command_prefix("/Fork extra", "/fork"), "extra");
+        assert_eq!(
+            strip_command_prefix("/Session load abc", "/session"),
+            "load abc"
+        );
+        assert_eq!(
+            strip_command_prefix("/Subagent open s1", "/subagent"),
+            "open s1"
+        );
+        assert_eq!(strip_command_prefix("/Hook add", "/hook"), "add");
+        assert_eq!(strip_command_prefix("/modelx foo", "/model"), "");
+    }
+
+    #[test]
+    fn mixed_case_commands_and_aliases_preserve_arguments_and_resolve() {
+        use crate::mcp_types::McpDiscoveredPrompt;
+
+        let (mut shell, server) = spawn_test_shell();
+
+        // /Image clear preserves the "clear" argument instead of falling back to usage.
+        handle_command(&mut shell, "/Image clear");
+        let last_msg = shell.view_model().messages.last().unwrap().content.clone();
+        assert_eq!(
+            last_msg,
+            t!("tui.image_queue.cleared", count = 0).into_owned()
+        );
+
+        // /Fork extra preserves "extra" and reports usage instead of opening the picker.
+        handle_command(&mut shell, "/Fork extra");
+        assert!(!shell.is_fork_picker_active());
+        let fork_msg = shell.view_model().messages.last().unwrap().content.clone();
+        assert_eq!(fork_msg, t!("tui.session.fork.usage").into_owned());
+
+        // Prompt and skill alias resolution match mixed-case and Unicode aliases case-insensitively.
+        shell.set_test_prompt_slash_commands(vec![PromptSlashCommand {
+            alias: "/Demo_ÜberPrompt".to_string(),
+            server: "demo".to_string(),
+            prompt: McpDiscoveredPrompt {
+                name: "ÜberPrompt".to_string(),
+                title: None,
+                description: None,
+                arguments: Vec::new(),
+            },
+        }]);
+        let resolved_prompt = resolve_prompt_slash_command(&shell, "/demo_überprompt");
+        assert!(resolved_prompt.is_some());
+        assert_eq!(resolved_prompt.unwrap().alias, "/Demo_ÜberPrompt");
+
+        shell.set_test_skill_entries(vec![crate::skills::SkillEntry {
+            source: crate::skills::SkillSource {
+                id: "skill-1".to_string(),
+                scope: crate::skills::SkillScope::Workspace,
+                root_kind: crate::skills::SkillRootKind::Extension,
+                name: "MySkill".to_string(),
+                description: "Demo skill".to_string(),
+                short_label: "skills/myskill/SKILL.md".to_string(),
+                path: std::path::PathBuf::from("skills/myskill/SKILL.md"),
+            },
+            enabled: true,
+            content: String::new(),
+            preview: crate::skills::SkillPreview {
+                excerpt: String::new(),
+                truncated: false,
+            },
+        }]);
+        let resolved_skill = resolve_skill_slash_command(&shell, "/myskill");
+        assert_eq!(resolved_skill.as_deref(), Some("MySkill"));
+
+        drop(shell);
+        server.join().unwrap();
     }
 }

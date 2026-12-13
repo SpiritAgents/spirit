@@ -517,7 +517,15 @@ impl TuiShell {
         }
     }
 
+    pub fn complete_selected_suggestion(&mut self) {
+        self.apply_selected_suggestion_with_submit(false);
+    }
+
     pub fn apply_selected_suggestion(&mut self) {
+        self.apply_selected_suggestion_with_submit(true);
+    }
+
+    fn apply_selected_suggestion_with_submit(&mut self, allow_submit: bool) {
         if let Some(selected) = self
             .slash
             .suggestions
@@ -526,9 +534,9 @@ impl TuiShell {
         {
             match self.current_input_suggestion_kind() {
                 Some(InputSuggestionKind::Slash) => {
-                    let current = self.input.value.trim_end();
+                    let current = self.input.value.trim();
                     let replacement = selected.replacement.trim_end();
-                    if current == replacement {
+                    if allow_submit && current.to_lowercase() == replacement.to_lowercase() {
                         self.submit_input();
                         return;
                     }
