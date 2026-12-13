@@ -134,19 +134,16 @@ export function ExecuteToolGroup({
       </div>
       {expandable ? (
         <AnimatedCollapseContent className="min-w-0">
-          {hasChildren ? (
-            <div className="space-y-3 pt-3">
-              {visibleChildren.map((child, index) => (
-                <div key={child.toolCallId ?? `${toolCallId}:${index}`}>
-                  {renderChildTool(child)}
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="pt-1.5">
-              <ExecuteToolExpandedBody tool={tool} open={open} />
-            </div>
-          )}
+          <div className={hasChildren ? "space-y-3 pt-3" : "pt-1.5"}>
+            {hasChildren
+              ? visibleChildren.map((child, index) => (
+                  <div key={child.toolCallId ?? `${toolCallId}:${index}`}>
+                    {renderChildTool(child)}
+                  </div>
+                ))
+              : null}
+            {hasOutputPanel ? <ExecuteToolExpandedBody tool={tool} open={open} /> : null}
+          </div>
         </AnimatedCollapseContent>
       ) : null}
     </AnimatedCollapse>

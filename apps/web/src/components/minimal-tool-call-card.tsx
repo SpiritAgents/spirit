@@ -339,7 +339,7 @@ function ProviderToolExpandedBody({
         </div>
       ) : shimmerActive ? (
         <p className="text-[13px] leading-relaxed text-muted-foreground/70 spirit-thinking-shimmer-text">
-          Waiting for output…
+          {t("tool.waitingForOutput")}
         </p>
       ) : null}
     </div>
@@ -639,7 +639,16 @@ function ShellToolExpandedBody({
             {shellOutput ? (
               <div className={commandLine ? "mt-2" : undefined}>
                 {shellOutput.text.length > 0 ? (
-                  <Suspense fallback={null}>
+                  <Suspense
+                    fallback={
+                      <pre
+                        data-spirit-selectable="text"
+                        className="min-h-24 max-h-96 overflow-hidden whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-muted-foreground"
+                      >
+                        {shellOutput.text}
+                      </pre>
+                    }
+                  >
                     <ShellToolXtermOutput text={shellOutput.text} followTail={followTail} />
                   </Suspense>
                 ) : (
@@ -744,7 +753,14 @@ export function ExecuteToolExpandedBody({
         <div className="space-y-1">
           <div className="overflow-hidden rounded-md border border-border/20 bg-muted/15 p-2 text-xs leading-relaxed text-muted-foreground">
             {executeOutput.text.length > 0 ? (
-              <ScrollArea className="max-h-96">
+              <ScrollArea
+                type="hover"
+                scrollHideDelay={450}
+                className="pr-2 [&>[data-radix-scroll-area-viewport]]:max-h-96 [&>[data-radix-scroll-area-viewport]]:overscroll-contain"
+                onWheel={(event) => {
+                  event.stopPropagation();
+                }}
+              >
                 <pre
                   data-spirit-selectable="text"
                   className="whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-muted-foreground"
@@ -782,6 +798,7 @@ export function MinimalToolCallCard({
   onOpenPlan?: () => void;
   onAbortShell?: (toolCallId: string) => void;
 }) {
+  const { t } = useTranslation();
   const summary = getToolCallSummaryParts(tool);
   const shimmerActive = toolCallPhaseShowsShimmer(tool.phase);
   const isShell = tool.toolName === "shell";
@@ -856,7 +873,7 @@ export function MinimalToolCallCard({
     <button
       type="button"
       aria-expanded={open}
-      aria-label={open ? "Collapse tool details" : "Expand tool details"}
+      aria-label={open ? t("tool.collapseDetails") : t("tool.expandDetails")}
       onClick={(event) => toggleFileDiffExpand(event)}
       className={cn(
         "shrink-0 outline-none",
@@ -944,7 +961,7 @@ export function MinimalToolCallCard({
       <button
         type="button"
         aria-expanded={open}
-        aria-label={open ? "Collapse tool details" : "Expand tool details"}
+        aria-label={open ? t("tool.collapseDetails") : t("tool.expandDetails")}
         onClick={(event) => {
           event.stopPropagation();
           setOpen((value) => !value);
@@ -987,7 +1004,7 @@ export function MinimalToolCallCard({
         <button
           type="button"
           aria-expanded={open}
-          aria-label={open ? "Collapse tool details" : "Expand tool details"}
+          aria-label={open ? t("tool.collapseDetails") : t("tool.expandDetails")}
           onClick={(event) => toggleFileDiffExpand(event)}
           className={cn(
             "shrink-0 outline-none",
