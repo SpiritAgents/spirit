@@ -21,18 +21,18 @@ export function DocsSearch() {
       aria-label={messages.docs.search}
       className={cn(
         "group inline-flex cursor-pointer items-center justify-center rounded-md outline-none",
-        "size-8 text-foreground sm:h-8 sm:w-auto sm:gap-2 sm:px-2 sm:text-[13px] sm:text-foreground/50",
+        "size-8 text-foreground sm:h-8 sm:w-auto sm:gap-2 sm:px-2 sm:text-[13px] sm:text-foreground/70",
         FONT_WEIGHT_NORMAL,
         "sm:hover:text-foreground",
         "focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-offset-2 focus-visible:ring-offset-background",
       )}
     >
       <Search
-        className="size-4 opacity-50 transition-opacity group-hover:opacity-100 sm:hidden"
+        className="size-4 opacity-70 transition-opacity group-hover:opacity-100 sm:hidden"
         strokeWidth={1.75}
       />
       <span className="hidden sm:inline">{messages.docs.search}</span>
-      <Kbd className="hidden bg-foreground/8 text-foreground/45 sm:inline-flex">
+      <Kbd className="hidden bg-foreground/8 text-foreground/70 sm:inline-flex">
         {hotKey.map((item, index) => (
           <span key={index}>{item.display}</span>
         ))}

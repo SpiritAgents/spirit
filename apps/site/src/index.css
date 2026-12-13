@@ -30,7 +30,8 @@
 }
 
 :root {
-  --site-muted: rgb(0 0 0 / 50%);
+  --site-muted: rgb(0 0 0 / 60%);
+  --muted-foreground: rgb(0 0 0 / 60%);
   /* Glass Logo: black-alpha glass in light mode (white alpha is invisible on a white background) */
   --spirit-glass-fill-0: rgba(0, 0, 0, 0.06);
   --spirit-glass-fill-40: rgba(0, 0, 0, 0.018);
@@ -132,7 +133,7 @@ html.dark,
 [data-spirit-appearance="dark"] {
   /* Web body uses pure white. Desktop / embedded preview use #e4e4e4, which looks washed-out on the web. */
   --foreground: #ffffff;
-  --site-muted: rgb(255 255 255 / 50%);
+  --site-muted: rgb(255 255 255 / 60%);
   --spirit-glass-fill-0: rgba(255, 255, 255, 0.16);
   --spirit-glass-fill-40: rgba(255, 255, 255, 0.04);
   --spirit-glass-fill-100: rgba(220, 230, 255, 0.02);
@@ -502,6 +503,7 @@ html.dark,
   --fd-layout-width: var(--site-frame-width);
   --color-fd-background: var(--background);
   --color-fd-card: var(--card);
+  --color-fd-muted-foreground: var(--muted-foreground);
   padding-top: var(--site-nav-height);
   background: var(--background);
 }

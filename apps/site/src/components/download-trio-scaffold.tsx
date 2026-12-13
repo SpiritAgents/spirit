@@ -74,7 +74,7 @@ export function DownloadTrioScaffold() {
                 </LandingFeatureDemoBox>
               ) : (
                 <LandingFeatureDemoBox frameClassName={LANDING_TRIO_DEMO_BOX_FRAME_CLASS}>
-                  <p className="flex h-full items-center justify-center text-2xl text-foreground/45 sm:text-3xl">
+                  <p className="flex h-full items-center justify-center text-2xl text-foreground/70 sm:text-3xl">
                     {copy.inReview}
                   </p>
                 </LandingFeatureDemoBox>
@@ -100,8 +100,8 @@ export function DownloadTrioScaffold() {
                     size="sm"
                     disabled
                     className={cn(
-                      "h-9 rounded-full border border-foreground/12 bg-foreground/10 px-4 text-[13px] text-foreground/50",
-                      "disabled:opacity-60",
+                      "h-9 rounded-full border border-foreground/15 bg-foreground/10 px-4 text-[13px] text-foreground/75",
+                      "disabled:opacity-100",
                     )}
                   >
                     {copy.comingSoonJoke}
