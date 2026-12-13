@@ -121,13 +121,13 @@ function runMainBootProbe({ lockResult, triggerWhenReady, emitBeforeQuit }) {
                 restore() {}
               }
               export const ipcMain = { on: noop, handle: noop };
-              export const nativeTheme = { shouldUseDarkColors: false, themeSource: "system", on: noop };
+              export const nativeTheme = { shouldUseDarkColors: false, shouldUseDarkColorsForSystemIntegratedUI: false, themeSource: "system", on: noop, off: noop };
               export const protocol = { registerSchemesAsPrivileged: noop, handle: noop };
               export const shell = { trashItem: noop, openPath: noop, showItemInFolder: noop, openExternal: noop };
               export const dialog = { showMessageBox: noop, showOpenDialog: noop, showSaveDialog: noop };
               export const clipboard = { readImage: () => ({ isEmpty: () => true }) };
               export const Menu = { buildFromTemplate: () => ({ getMenuItemById: () => null, popup: noop }), setApplicationMenu: noop, getApplicationMenu: () => null };
-              export const Tray = class { setToolTip() {} setContextMenu() {} on() {} destroy() {} };
+              export const Tray = class { setToolTip() {} setContextMenu() {} setImage() {} on() {} destroy() {} };
               export const nativeImage = { createFromPath: () => ({ isEmpty: () => true, setTemplateImage: noop }), createFromDataURL: () => ({}), createEmpty: () => ({}) };
               export const Notification = class { static isSupported() { return false; } };
               export const powerMonitor = { on: noop };

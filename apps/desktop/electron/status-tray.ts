@@ -1,14 +1,22 @@
-import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { Menu, Tray, app, nativeImage, type MenuItemConstructorOptions } from "electron";
+import {
+  Menu,
+  Tray,
+  app,
+  nativeImage,
+  nativeTheme,
+  type MenuItemConstructorOptions,
+  type NativeImage,
+} from "electron";
 
 import { loadConfig } from "@spiritagent/sessions/host/storage";
 import i18nHost from "@spiritagent/i18n/host";
 import type { SessionListItem } from "@spiritagent/api/types";
 
 import { buildRecentSessionMenuItems } from "./session-menu-items.js";
+import { resolveTrayIconPath, shouldUseDarkWindowsTaskbar } from "./tray-icon.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -21,6 +29,8 @@ export type StatusTrayDeps = {
 };
 
 let tray: Tray | undefined;
+let currentTrayIconPath: string | undefined;
+let nativeThemeListenerAttached = false;
 let depsStore: StatusTrayDeps | undefined;
 let syncInFlight: Promise<void> | undefined;
 /** True after quit; an in-flight sync must not ensureTray after awaiting. */
@@ -28,18 +38,35 @@ let disposed = false;
 /** Incremented on dispose to invalidate stale syncs before they complete. */
 let syncGeneration = 0;
 
-function resolveTrayIconPath(): string | undefined {
-  const fileName = process.platform === "win32" ? "iconTemplate-32.png" : "iconTemplate.png";
-  const candidates = [
-    path.join(__dirname, "..", "..", "build", "tray", fileName),
-    path.join(process.cwd(), "build", "tray", fileName),
-  ];
-  for (const candidate of candidates) {
-    if (existsSync(candidate)) {
-      return candidate;
-    }
+function resolveCurrentTrayIconPath(): string | undefined {
+  return resolveTrayIconPath({
+    platform: process.platform,
+    useDarkTaskbar: shouldUseDarkWindowsTaskbar(nativeTheme),
+    searchDirs: [
+      path.join(__dirname, "..", "..", "build", "tray"),
+      path.join(process.cwd(), "build", "tray"),
+    ],
+  });
+}
+
+function createTrayImage(iconPath: string): NativeImage | string {
+  const image = nativeImage.createFromPath(iconPath);
+  if (process.platform === "darwin") {
+    image.setTemplateImage(true);
   }
-  return undefined;
+  return image.isEmpty() ? iconPath : image;
+}
+
+function handleNativeThemeUpdated(): void {
+  if (disposed || process.platform !== "win32" || !tray) {
+    return;
+  }
+  const nextIconPath = resolveCurrentTrayIconPath();
+  if (!nextIconPath || nextIconPath === currentTrayIconPath) {
+    return;
+  }
+  tray.setImage(createTrayImage(nextIconPath));
+  currentTrayIconPath = nextIconPath;
 }
 
 function buildTrayMenu(sessions: readonly SessionListItem[], deps: StatusTrayDeps): Menu {
@@ -85,6 +112,11 @@ function buildTrayMenu(sessions: readonly SessionListItem[], deps: StatusTrayDep
 }
 
 function destroyTray(): void {
+  if (nativeThemeListenerAttached) {
+    nativeTheme.off("updated", handleNativeThemeUpdated);
+    nativeThemeListenerAttached = false;
+  }
+  currentTrayIconPath = undefined;
   if (!tray) {
     return;
   }
@@ -94,18 +126,23 @@ function destroyTray(): void {
 
 function ensureTray(iconPath: string, menu: Menu): Tray {
   if (!tray) {
-    const image = nativeImage.createFromPath(iconPath);
-    if (process.platform === "darwin") {
-      image.setTemplateImage(true);
-    }
-    tray = new Tray(image.isEmpty() ? iconPath : image);
+    tray = new Tray(createTrayImage(iconPath));
+    currentTrayIconPath = iconPath;
     tray.setToolTip(i18nHost.t("tray.tooltip"));
     if (process.platform === "win32") {
       tray.on("click", () => {
         tray?.popUpContextMenu();
       });
+      if (!nativeThemeListenerAttached) {
+        nativeTheme.on("updated", handleNativeThemeUpdated);
+        nativeThemeListenerAttached = true;
+      }
     }
   } else {
+    if (iconPath !== currentTrayIconPath) {
+      tray.setImage(createTrayImage(iconPath));
+      currentTrayIconPath = iconPath;
+    }
     tray.setToolTip(i18nHost.t("tray.tooltip"));
   }
   tray.setContextMenu(menu);
@@ -142,7 +179,7 @@ async function syncStatusTrayUnlocked(deps: StatusTrayDeps, generation: number):
     return;
   }
 
-  const iconPath = resolveTrayIconPath();
+  const iconPath = resolveCurrentTrayIconPath();
   if (!iconPath) {
     console.warn("[spirit-desktop] status tray icon missing under build/tray");
     destroyTray();

@@ -3,7 +3,8 @@
  * - build/icon.png (512)          — macOS packaging icon + Windows window/taskbar icon; source logo-dark.svg, natively opaque canvas
  * - build/icon.ico (16/32/48/256) — Windows/Linux electron-builder; same source
  * - build/icon.icns               — macOS only; multi-resolution ICNS for the branded dev bundle; electron-builder mac still uses build/icon.png
- * - build/tray/iconTemplate.png (22) / @2x (44) / -32 (32) — macOS Template + Windows tray; source glyph constant
+ * - build/tray/iconTemplate.png (22) / @2x (44) — macOS Template tray icon; source glyph constant
+ * - build/tray/tray-win-dark-taskbar-32.png / tray-win-light-taskbar-32.png (32) — Windows dark/light taskbar tray variants; source glyph constant
  * - build/background.png (540x408) / @2x (1080x816) — DMG window background; source dmg-background.svg (540x380)
  *
  * The DMG window height includes the Finder title bar (~28pt), so the background image needs a 28px white band at the bottom,
@@ -52,7 +53,8 @@ export function expectedBrandAssetOutputs(rootDir = desktopRoot, platform = proc
     path.join(outBuildDir, "icon.ico"),
     path.join(outTrayDir, "iconTemplate.png"),
     path.join(outTrayDir, "iconTemplate@2x.png"),
-    path.join(outTrayDir, "iconTemplate-32.png"),
+    path.join(outTrayDir, "tray-win-dark-taskbar-32.png"),
+    path.join(outTrayDir, "tray-win-light-taskbar-32.png"),
     path.join(outBuildDir, "background.png"),
     path.join(outBuildDir, "background@2x.png"),
   ];
@@ -119,7 +121,7 @@ function renderAppIconPng(size) {
 }
 
 /** Tray icon: scale the glyph to a 0.82 padding ratio and center it (same as the original gen-tray-icons) */
-function buildTraySquareSvg(size) {
+export function buildTraySquareSvg(size, fill = "#000000") {
   const padRatio = 0.82;
   const scale =
     (size * padRatio) / Math.max(SPIRIT_GLASS_LOGO_VIEWBOX.width, SPIRIT_GLASS_LOGO_VIEWBOX.height);
@@ -130,7 +132,7 @@ function buildTraySquareSvg(size) {
   return `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
   <g transform="translate(${offsetX.toFixed(3)},${offsetY.toFixed(3)}) scale(${scale.toFixed(6)})">
-    <path d="${SPIRIT_GLASS_LOGO_PATH}" fill="#000000"/>
+    <path d="${SPIRIT_GLASS_LOGO_PATH}" fill="${fill}"/>
   </g>
 </svg>`;
 }
@@ -175,13 +177,15 @@ async function genMacIcns() {
 
 async function genTrayIcons() {
   fs.mkdirSync(trayDir, { recursive: true });
-  for (const [fileName, size] of [
-    ["iconTemplate.png", 22],
-    ["iconTemplate@2x.png", 44],
-    ["iconTemplate-32.png", 32],
+  fs.rmSync(path.join(trayDir, "iconTemplate-32.png"), { force: true });
+  for (const [fileName, size, fill] of [
+    ["iconTemplate.png", 22, "#000000"],
+    ["iconTemplate@2x.png", 44, "#000000"],
+    ["tray-win-dark-taskbar-32.png", 32, "#ffffff"],
+    ["tray-win-light-taskbar-32.png", 32, "#000000"],
   ]) {
     const outPath = path.join(trayDir, fileName);
-    await sharp(Buffer.from(buildTraySquareSvg(size), "utf8"))
+    await sharp(Buffer.from(buildTraySquareSvg(size, fill), "utf8"))
       .png()
       .toFile(outPath);
     console.log(`Wrote ${path.relative(desktopRoot, outPath)} (${size}x${size})`);
