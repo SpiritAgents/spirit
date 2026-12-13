@@ -12,7 +12,6 @@
   box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05);
   -webkit-backdrop-filter: blur(24px);
   backdrop-filter: blur(24px);
-  cursor: pointer;
   transition:
     opacity 200ms ease-out,
     background-color 200ms ease-out,
@@ -27,13 +26,17 @@
   }
 }
 
-:is(.dark) .spirit-floating-action-button {
+html.spirit-clickable-pointer .spirit-floating-action-button:not(:disabled) {
+  cursor: pointer;
+}
+
+:is(.dark, [data-spirit-appearance="dark"]) .spirit-floating-action-button {
   border-color: color-mix(in oklab, white 12%, transparent);
   background: color-mix(in oklab, var(--input) 30%, transparent);
 }
 
 @supports (backdrop-filter: blur(1px)) {
-  :is(.dark) .spirit-floating-action-button {
+  :is(.dark, [data-spirit-appearance="dark"]) .spirit-floating-action-button {
     background: color-mix(in oklab, var(--input) 25%, transparent);
   }
 }
@@ -44,8 +47,22 @@
   color: var(--foreground);
 }
 
-:is(.dark) .spirit-floating-action-button:hover:not(:disabled) {
+:is(.dark, [data-spirit-appearance="dark"]) .spirit-floating-action-button:hover:not(:disabled) {
   background: color-mix(in oklab, var(--input) 40%, transparent);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .spirit-floating-action-button,
+  :is(.dark, [data-spirit-appearance="dark"]) .spirit-floating-action-button {
+    background: var(--background);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .spirit-floating-action-button:hover:not(:disabled),
+  :is(.dark, [data-spirit-appearance="dark"]) .spirit-floating-action-button:hover:not(:disabled) {
+    background: var(--muted);
+  }
 }
 
 .spirit-floating-action-button:disabled {
