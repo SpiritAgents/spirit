@@ -223,6 +223,9 @@
     "acp": "ACP",
     "copyInstall": "설치 명령 복사",
     "copied": "복사됨",
+    "allReleases": "모든 릴리스",
+    "otherDownloadsAria": "Desktop 다운로드 옵션",
+    "cliPlatformAria": "CLI 설치 명령 플랫폼",
     "comingSoonJoke": "Coming soon™",
     "inReview": "검토 중",
     "cliFooter": "Agent  |  기본 승인  |  루프 꺼짐          gpt-5"

@@ -223,6 +223,9 @@
     "acp": "ACP",
     "copyInstall": "Скопировать команду установки",
     "copied": "Скопировано",
+    "allReleases": "Все релизы",
+    "otherDownloadsAria": "Варианты загрузки Desktop",
+    "cliPlatformAria": "Платформа команды установки CLI",
     "comingSoonJoke": "Скоро™",
     "inReview": "На проверке",
     "cliFooter": "Agent  |  Default Approval  |  Loop Off          gpt-5"

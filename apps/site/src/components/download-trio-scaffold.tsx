@@ -1,3 +1,8 @@
+"use client";
+
+import { ArrowUpRight } from "lucide-react";
+import { useState, useSyncExternalStore } from "react";
+
 import { LandingFeatureDemoBox } from "@/components/landing-feature-demo-box";
 import { DownloadCliTerminalPreview } from "@/components/download-cli-terminal-preview";
 import { DownloadCopyInstallButton } from "@/components/download-copy-install-button";
@@ -5,17 +10,37 @@ import { SpiritDesktopWindow } from "@/components/spirit-desktop-window";
 import { SpiritDownloadButton } from "@/components/spirit-download-button";
 import { Button } from "@spiritagent/ui/button";
 import { useI18n } from "@/i18n/provider";
+import { SPIRIT_RELEASES_URL } from "@/lib/github-links";
 import {
   LANDING_FEATURE_FRAME_CLASS,
   LANDING_TRIO_DEMO_BOX_FRAME_CLASS,
   LANDING_TRIO_GRID_CLASS,
 } from "@/lib/site-layout";
+import {
+  defaultSpiritCliShell,
+  resolveSpiritCliInstallCommandForShell,
+  type SpiritCliShell,
+} from "@/lib/spirit-cli-install-command";
+import { SPIRIT_DESKTOP_DOWNLOAD_OPTIONS } from "@/lib/spirit-download-urls";
 import { FONT_WEIGHT_MEDIUM } from "@/lib/typography";
 import { cn } from "@spiritagent/ui/cn";
+
+const CLI_SHELL_OPTIONS: readonly { id: SpiritCliShell; label: string }[] = [
+  { id: "unix", label: "macOS / Linux" },
+  { id: "powershell", label: "Windows (PowerShell)" },
+];
 
 export function DownloadTrioScaffold() {
   const { messages } = useI18n();
   const copy = messages.download;
+  const detectedCliShell = useSyncExternalStore(
+    () => () => {},
+    () => defaultSpiritCliShell("auto"),
+    () => "unix" as SpiritCliShell,
+  );
+  const [selectedCliShell, setSelectedCliShell] = useState<SpiritCliShell | null>(null);
+  const activeCliShell = selectedCliShell ?? detectedCliShell;
+  const cliCommand = resolveSpiritCliInstallCommandForShell(activeCliShell);
 
   const items = [
     {
@@ -80,20 +105,78 @@ export function DownloadTrioScaffold() {
                 </LandingFeatureDemoBox>
               )}
 
-              <div className="flex flex-col items-start gap-3">
+              <div className="flex w-full min-w-0 flex-col items-start gap-3">
                 <h2
                   className={`text-[1.35rem] leading-[1.06] ${FONT_WEIGHT_MEDIUM} tracking-[-0.04em] text-foreground sm:text-[1.5rem]`}
                 >
                   {item.title}
                 </h2>
                 {item.demo === "desktop" ? (
-                  <SpiritDownloadButton
-                    downloadVariant="platform"
-                    className="h-9 gap-1.5 px-4 text-[13px]"
-                    iconClassName="size-3.5"
-                  />
+                  <>
+                    <SpiritDownloadButton
+                      downloadVariant="platform"
+                      className="h-9 gap-1.5 px-4 text-[13px]"
+                      iconClassName="size-3.5"
+                    />
+                    <div
+                      role="group"
+                      aria-label={copy.otherDownloadsAria}
+                      className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-foreground/65"
+                    >
+                      {SPIRIT_DESKTOP_DOWNLOAD_OPTIONS.map((option) => (
+                        <a
+                          key={option.id}
+                          href={option.url}
+                          rel="noopener noreferrer"
+                          className="rounded-xs underline-offset-4 transition-colors hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                        >
+                          {option.label}
+                        </a>
+                      ))}
+                      <a
+                        href={SPIRIT_RELEASES_URL}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-0.5 rounded-xs underline-offset-4 transition-colors hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                      >
+                        {copy.allReleases}
+                        <ArrowUpRight className="size-3 shrink-0" aria-hidden strokeWidth={1.75} />
+                      </a>
+                    </div>
+                  </>
                 ) : item.demo === "cli" ? (
-                  <DownloadCopyInstallButton className="h-9 max-w-[70%] gap-1.5 px-4 text-[13px]" />
+                  <>
+                    <DownloadCopyInstallButton
+                      command={cliCommand}
+                      className="h-9 max-w-full gap-1.5 px-4 text-[13px]"
+                    />
+                    <div
+                      role="group"
+                      aria-label={copy.cliPlatformAria}
+                      className="inline-flex flex-wrap items-center gap-1.5 text-xs"
+                    >
+                      {CLI_SHELL_OPTIONS.map((option) => {
+                        const selected = activeCliShell === option.id;
+                        return (
+                          <button
+                            key={option.id}
+                            type="button"
+                            aria-pressed={selected}
+                            onClick={() => setSelectedCliShell(option.id)}
+                            className={cn(
+                              "cursor-pointer rounded-full px-2.5 py-1 transition-colors",
+                              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+                              selected
+                                ? "bg-foreground/[0.08] font-medium text-foreground dark:bg-foreground/12"
+                                : "text-foreground/65 hover:bg-foreground/[0.04] hover:text-foreground",
+                            )}
+                          >
+                            {option.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </>
                 ) : (
                   <Button
                     type="button"

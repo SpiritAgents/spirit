@@ -226,6 +226,9 @@
     "acp": "ACP",
     "copyInstall": "Copier la commande d'installation",
     "copied": "Copié",
+    "allReleases": "Toutes les versions",
+    "otherDownloadsAria": "Options de téléchargement Desktop",
+    "cliPlatformAria": "Plateforme de commande d'installation CLI",
     "comingSoonJoke": "Bientôt™",
     "inReview": "En cours d'examen",
     "cliFooter": "Agent  |  Approbation par défaut  |  Boucle désactivée          gpt-5"

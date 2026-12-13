@@ -1,17 +1,30 @@
 import { detectSpiritDownloadPlatform } from "@/lib/spirit-download-platform";
+import {
+  defaultSpiritCliShellForPlatform,
+  resolveSpiritCliInstallCommandForShell,
+  SPIRIT_CLI_INSTALL_CURL,
+  SPIRIT_CLI_INSTALL_POWERSHELL,
+  type SpiritCliShell,
+} from "@/lib/spirit-cli-shell";
 
-export const SPIRIT_CLI_INSTALL_CURL = `curl -fsSL ${product.websiteOrigin}/install | bash`;
+export {
+  defaultSpiritCliShellForPlatform,
+  resolveSpiritCliInstallCommandForShell,
+  SPIRIT_CLI_INSTALL_CURL,
+  SPIRIT_CLI_INSTALL_POWERSHELL,
+  type SpiritCliShell,
+};
 
-export const SPIRIT_CLI_INSTALL_POWERSHELL = `irm ${product.websiteOrigin}/install.ps1 | iex`;
+export function defaultSpiritCliShell(
+  platform: ReturnType<typeof detectSpiritDownloadPlatform> | "auto" = "auto",
+): SpiritCliShell {
+  const resolved = platform === "auto" ? detectSpiritDownloadPlatform() : platform;
+  return defaultSpiritCliShellForPlatform(resolved);
+}
 
 /** Returns the one-liner install command for the current (or given) platform. */
 export function resolveSpiritCliInstallCommand(
   platform: ReturnType<typeof detectSpiritDownloadPlatform> | "auto" = "auto",
 ): string {
-  const resolved = platform === "auto" ? detectSpiritDownloadPlatform() : platform;
-  if (resolved === "Windows") {
-    return SPIRIT_CLI_INSTALL_POWERSHELL;
-  }
-  return SPIRIT_CLI_INSTALL_CURL;
+  return resolveSpiritCliInstallCommandForShell(defaultSpiritCliShell(platform));
 }
-import { product } from "@spiritagent/product";

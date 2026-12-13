@@ -285,6 +285,9 @@ export type Messages = {
     acp: string;
     copyInstall: string;
     copied: string;
+    allReleases: string;
+    otherDownloadsAria: string;
+    cliPlatformAria: string;
     comingSoonJoke: string;
     inReview: string;
     cliFooter: string;

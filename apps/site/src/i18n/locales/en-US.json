@@ -40,6 +40,9 @@
     "acp": "ACP",
     "copyInstall": "Copy install command",
     "copied": "Copied",
+    "allReleases": "All Releases",
+    "otherDownloadsAria": "Desktop Download Options",
+    "cliPlatformAria": "CLI Install Command Platform",
     "comingSoonJoke": "Coming soon™",
     "inReview": "In review",
     "cliFooter": "Agent  |  Default Approval  |  Loop Off          gpt-5"

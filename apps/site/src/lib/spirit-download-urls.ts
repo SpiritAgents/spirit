@@ -36,3 +36,56 @@ export function spiritDesktopDownloadUrl(
   return new URL(key.split("/").map(encodeURIComponent).join("/"), `${product.downloadOrigin}/`)
     .href;
 }
+
+export type SpiritDesktopDownloadOption = {
+  id: string;
+  os: SpiritDownloadOs;
+  arch: SpiritDownloadArch;
+  label: string;
+  url: string;
+};
+
+export const SPIRIT_DESKTOP_DOWNLOAD_OPTIONS: readonly SpiritDesktopDownloadOption[] = [
+  {
+    id: "darwin-arm64",
+    os: "darwin",
+    arch: "arm64",
+    label: "macOS (Apple Silicon)",
+    url: spiritDesktopDownloadUrl("darwin", "arm64"),
+  },
+  {
+    id: "darwin-x64",
+    os: "darwin",
+    arch: "x64",
+    label: "macOS (Intel)",
+    url: spiritDesktopDownloadUrl("darwin", "x64"),
+  },
+  {
+    id: "windows-x64",
+    os: "windows",
+    arch: "x64",
+    label: "Windows (x64)",
+    url: spiritDesktopDownloadUrl("windows", "x64"),
+  },
+  {
+    id: "windows-arm64",
+    os: "windows",
+    arch: "arm64",
+    label: "Windows (ARM64)",
+    url: spiritDesktopDownloadUrl("windows", "arm64"),
+  },
+  {
+    id: "linux-x64",
+    os: "linux",
+    arch: "x64",
+    label: "Linux (x64)",
+    url: spiritDesktopDownloadUrl("linux", "x64"),
+  },
+  {
+    id: "linux-arm64",
+    os: "linux",
+    arch: "arm64",
+    label: "Linux (ARM64)",
+    url: spiritDesktopDownloadUrl("linux", "arm64"),
+  },
+];

@@ -40,6 +40,9 @@
     "acp": "ACP",
     "copyInstall": "复制安装命令",
     "copied": "已复制",
+    "allReleases": "所有版本",
+    "otherDownloadsAria": "桌面版下载选项",
+    "cliPlatformAria": "CLI 安装命令平台",
     "comingSoonJoke": "即将推出",
     "inReview": "审核中",
     "cliFooter": "智能体  |  默认审批  |  Loop 关          gpt-5"

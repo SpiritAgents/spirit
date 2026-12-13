@@ -1,6 +1,13 @@
-import { Copy } from "@spiritagent/icons/copy";
 import { Check } from "@spiritagent/icons/check";
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Copy } from "@spiritagent/icons/copy";
+import {
+  type PointerEvent,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 import { Button } from "@spiritagent/ui/button";
 import { useI18n } from "@/i18n/provider";
@@ -12,7 +19,7 @@ import {
 import { cn } from "@spiritagent/ui/cn";
 
 const BUTTON_CLASSNAME =
-  "h-9 max-w-full cursor-pointer rounded-full border border-foreground/12 bg-primary px-4 font-mono text-primary-foreground hover:bg-primary/90";
+  "relative h-9 max-w-full cursor-pointer rounded-full border border-foreground/12 bg-primary px-4 font-mono text-primary-foreground hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-offset-2 focus-visible:ring-offset-background";
 
 const EDGE_EPSILON_PX = 1;
 const MASK_FADE_MS = 150;
@@ -41,6 +48,7 @@ function scrollEaseLinearOut(t: number): number {
 
 type DownloadCopyInstallButtonProps = {
   className?: string;
+  command?: string;
 };
 
 function prefersReducedMotion(): boolean {
@@ -54,14 +62,20 @@ function scrollDurationMs(distancePx: number): number {
   );
 }
 
-export function DownloadCopyInstallButton({ className }: DownloadCopyInstallButtonProps) {
+export function DownloadCopyInstallButton({
+  className,
+  command: commandOverride,
+}: DownloadCopyInstallButtonProps) {
   const { messages } = useI18n();
-  const [copied, setCopied] = useState(false);
-  const command = useSyncExternalStore(
+  const [copiedCommand, setCopiedCommand] = useState<string | null>(null);
+  const autoCommand = useSyncExternalStore(
     () => () => {},
     resolveSpiritCliInstallCommand,
     () => SPIRIT_CLI_INSTALL_CURL,
   );
+  const command = commandOverride ?? autoCommand;
+  const copied = copiedCommand === command;
+
   const [overflowPx, setOverflowPx] = useState(0);
   const [offsetPx, setOffsetPx] = useState(0);
   const [maskAnimated, setMaskAnimated] = useState(false);
@@ -70,13 +84,15 @@ export function DownloadCopyInstallButton({ className }: DownloadCopyInstallButt
   const textRef = useRef<HTMLSpanElement>(null);
   const offsetRef = useRef(0);
   const rafRef = useRef<number | null>(null);
+  const isHoveredRef = useRef(false);
+  const isFocusedRef = useRef(false);
   const previousCommandRef = useRef(command);
 
   useEffect(() => {
     if (!copied) {
       return;
     }
-    const timer = window.setTimeout(() => setCopied(false), 1500);
+    const timer = window.setTimeout(() => setCopiedCommand(null), 1500);
     return () => window.clearTimeout(timer);
   }, [copied]);
 
@@ -92,6 +108,7 @@ export function DownloadCopyInstallButton({ className }: DownloadCopyInstallButt
       setOverflowPx(next);
       if (offsetRef.current > next) {
         offsetRef.current = next;
+        viewport.scrollLeft = next;
         setOffsetPx(next);
       }
     };
@@ -99,6 +116,14 @@ export function DownloadCopyInstallButton({ className }: DownloadCopyInstallButt
     const commandChanged = previousCommandRef.current !== command;
     previousCommandRef.current = command;
     if (commandChanged) {
+      if (rafRef.current != null) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+      viewport.scrollLeft = 0;
+      offsetRef.current = 0;
+      setOffsetPx(0);
+      setMaskAnimated(false);
       measure();
     }
     void document.fonts.ready.then(measure);
@@ -126,6 +151,9 @@ export function DownloadCopyInstallButton({ className }: DownloadCopyInstallButt
 
   const setOffsetImmediate = (value: number) => {
     offsetRef.current = value;
+    if (viewportRef.current) {
+      viewportRef.current.scrollLeft = value;
+    }
     setOffsetPx(value);
   };
 
@@ -142,8 +170,7 @@ export function DownloadCopyInstallButton({ className }: DownloadCopyInstallButt
     const tick = (now: number) => {
       const t = Math.min(1, (now - startedAt) / durationMs);
       const next = start + delta * scrollEaseLinearOut(t);
-      offsetRef.current = next;
-      setOffsetPx(next);
+      setOffsetImmediate(next);
       if (t < 1) {
         rafRef.current = requestAnimationFrame(tick);
         return;
@@ -154,7 +181,7 @@ export function DownloadCopyInstallButton({ className }: DownloadCopyInstallButt
     rafRef.current = requestAnimationFrame(tick);
   };
 
-  const handlePointerEnter = () => {
+  const startReveal = () => {
     if (overflowPx <= EDGE_EPSILON_PX) {
       return;
     }
@@ -166,16 +193,58 @@ export function DownloadCopyInstallButton({ className }: DownloadCopyInstallButt
     animateOffsetTo(overflowPx, scrollDurationMs(overflowPx));
   };
 
-  const handlePointerLeave = () => {
+  const resetReveal = () => {
     stopScrollAnimation();
     setMaskAnimated(false);
     setOffsetImmediate(0);
   };
 
+  const handlePointerEnter = (event: PointerEvent<HTMLButtonElement>) => {
+    if (event.pointerType === "touch") {
+      return;
+    }
+    isHoveredRef.current = true;
+    startReveal();
+  };
+
+  const handlePointerLeave = (event: PointerEvent<HTMLButtonElement>) => {
+    if (event.pointerType === "touch") {
+      return;
+    }
+    isHoveredRef.current = false;
+    if (!isFocusedRef.current) {
+      resetReveal();
+    }
+  };
+
+  const handleFocus = () => {
+    isFocusedRef.current = true;
+    startReveal();
+  };
+
+  const handleBlur = () => {
+    isFocusedRef.current = false;
+    if (!isHoveredRef.current) {
+      resetReveal();
+    }
+  };
+
+  const handleViewportScroll = () => {
+    const viewport = viewportRef.current;
+    if (!viewport || rafRef.current != null) {
+      return;
+    }
+    const current = viewport.scrollLeft;
+    if (Math.abs(current - offsetRef.current) >= 0.5) {
+      offsetRef.current = current;
+      setOffsetPx(current);
+    }
+  };
+
   const handleCopy = async () => {
     try {
       await navigator.clipboard.writeText(command);
-      setCopied(true);
+      setCopiedCommand(command);
     } catch {
       // Fallback for restricted clipboard contexts.
       const textarea = document.createElement("textarea");
@@ -188,7 +257,7 @@ export function DownloadCopyInstallButton({ className }: DownloadCopyInstallButt
       const copiedWithExecCommand = document.execCommand("copy");
       document.body.removeChild(textarea);
       if (copiedWithExecCommand) {
-        setCopied(true);
+        setCopiedCommand(command);
       }
     }
   };
@@ -197,39 +266,56 @@ export function DownloadCopyInstallButton({ className }: DownloadCopyInstallButt
   const showRightMask = overflowPx - offsetPx > EDGE_EPSILON_PX;
 
   return (
-    <Button
-      type="button"
-      size="sm"
-      className={cn(BUTTON_CLASSNAME, className)}
-      aria-label={copied ? messages.download.copied : messages.download.copyInstall}
-      onPointerEnter={handlePointerEnter}
-      onPointerLeave={handlePointerLeave}
-      onClick={() => {
-        void handleCopy();
-      }}
-    >
-      {copied ? (
-        <Check className="size-3.5 shrink-0" aria-hidden strokeWidth={1.75} />
-      ) : (
-        <Copy className="size-3.5 shrink-0" aria-hidden strokeWidth={1.75} />
-      )}
-      <span
-        ref={viewportRef}
-        className="min-w-0 overflow-hidden"
-        style={horizontalEdgeFadeMaskStyle(showLeftMask, showRightMask, {
-          animate: maskAnimated,
-          durationMs: MASK_FADE_MS,
-          rightDurationMs: MASK_FADE_RIGHT_MS,
-        })}
+    <div className="inline-flex max-w-full min-w-0 items-center">
+      <Button
+        type="button"
+        size="sm"
+        className={cn(BUTTON_CLASSNAME, className)}
+        aria-label={`${messages.download.copyInstall}: ${command}`}
+        title={command}
+        onPointerEnter={handlePointerEnter}
+        onPointerLeave={handlePointerLeave}
+        onFocus={handleFocus}
+        onBlur={handleBlur}
+        onClick={() => {
+          void handleCopy();
+        }}
       >
         <span
-          ref={textRef}
-          className="inline-block whitespace-nowrap will-change-transform"
-          style={{ transform: `translate3d(${-offsetPx}px, 0, 0)` }}
+          aria-hidden={copied}
+          className={cn("inline-flex min-w-0 items-center gap-1.5", copied && "invisible")}
         >
-          {command}
+          <Copy className="size-3.5 shrink-0" aria-hidden strokeWidth={1.75} />
+          <span
+            ref={viewportRef}
+            tabIndex={-1}
+            onScroll={handleViewportScroll}
+            className="min-w-0 touch-pan-x overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            style={horizontalEdgeFadeMaskStyle(showLeftMask, showRightMask, {
+              animate: maskAnimated,
+              durationMs: MASK_FADE_MS,
+              rightDurationMs: MASK_FADE_RIGHT_MS,
+            })}
+          >
+            <span ref={textRef} className="inline-block whitespace-nowrap">
+              {command}
+            </span>
+          </span>
         </span>
+        <span
+          aria-hidden={!copied}
+          className={cn(
+            "pointer-events-none absolute inset-0 inline-flex items-center justify-center gap-1.5 font-sans",
+            !copied && "invisible",
+          )}
+        >
+          <Check className="size-3.5 shrink-0" aria-hidden strokeWidth={1.75} />
+          <span>{messages.download.copied}</span>
+        </span>
+      </Button>
+      <span role="status" aria-live="polite" className="sr-only">
+        {copied ? messages.download.copied : ""}
       </span>
-    </Button>
+    </div>
   );
 }

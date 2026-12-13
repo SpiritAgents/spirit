@@ -226,6 +226,9 @@
     "acp": "ACP",
     "copyInstall": "インストールコマンドをコピー",
     "copied": "コピーしました",
+    "allReleases": "すべてのリリース",
+    "otherDownloadsAria": "デスクトップ版ダウンロードオプション",
+    "cliPlatformAria": "CLI インストールコマンドのプラットフォーム",
     "comingSoonJoke": "近日公開™",
     "inReview": "審査中",
     "cliFooter": "エージェント | デフォルト承認 | ループオフ          gpt-5"

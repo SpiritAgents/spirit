@@ -226,6 +226,9 @@
     "acp": "ACP",
     "copyInstall": "Installationsbefehl kopieren",
     "copied": "Kopiert",
+    "allReleases": "Alle Versionen",
+    "otherDownloadsAria": "Desktop-Download-Optionen",
+    "cliPlatformAria": "Plattform für CLI-Installationsbefehl",
     "comingSoonJoke": "Demnächst™",
     "inReview": "In Prüfung",
     "cliFooter": "Agent  |  Standardfreigabe  |  Schleife aus          gpt-5"

@@ -223,6 +223,9 @@
     "acp": "ACP",
     "copyInstall": "複製安裝指令",
     "copied": "已複製",
+    "allReleases": "所有版本",
+    "otherDownloadsAria": "桌面版下載選項",
+    "cliPlatformAria": "CLI 安裝指令平台",
     "comingSoonJoke": "即將推出™",
     "inReview": "審核中",
     "cliFooter": "智慧體  |  預設核准  |  迴圈關閉          gpt-5"

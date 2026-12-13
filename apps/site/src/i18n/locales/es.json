@@ -226,6 +226,9 @@
     "acp": "ACP",
     "copyInstall": "Copiar comando de instalación",
     "copied": "Copiado",
+    "allReleases": "Todas las versiones",
+    "otherDownloadsAria": "Opciones de descarga de escritorio",
+    "cliPlatformAria": "Plataforma del comando de instalación CLI",
     "comingSoonJoke": "Próximamente™",
     "inReview": "En revisión",
     "cliFooter": "Agent  |  Aprobación predeterminada  |  Loop Off          gpt-5"
