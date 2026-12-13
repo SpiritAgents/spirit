@@ -138,6 +138,9 @@ pub(in crate::ui) fn markdown_lines_with_style(
         if rendered.len() == 1 && rendered[0].is_empty() {
             continue;
         }
+        if !out.is_empty() {
+            out.push(Vec::new());
+        }
         out.extend(rendered.iter().cloned());
     }
     if out.is_empty() { vec![vec![]] } else { out }
@@ -315,16 +318,20 @@ fn render_markdown_node<'a>(
 ) {
     match &node.data.borrow().value {
         NodeValue::Document => {
-            for child in node.children() {
-                render_markdown_node(child, builder, style, list_depth, false);
-            }
+            render_container_blocks(node, builder, style, list_depth);
+        }
+        NodeValue::BlockQuote => {
+            builder.end_line();
+            builder.enter_quote();
+            render_container_blocks(node, builder, style, list_depth);
+            builder.exit_quote();
         }
         NodeValue::Paragraph => {
             for child in node.children() {
                 render_markdown_node(child, builder, style, list_depth, in_table_cell);
             }
             if !in_table_cell {
-                builder.new_line();
+                builder.end_line();
             }
         }
         NodeValue::Heading(heading) => {
@@ -340,7 +347,7 @@ fn render_markdown_node<'a>(
                 render_markdown_node(child, builder, h_style, list_depth, in_table_cell);
             }
             if !in_table_cell {
-                builder.new_line();
+                builder.end_line();
             }
         }
         NodeValue::Text(text) => {
@@ -353,13 +360,10 @@ fn render_markdown_node<'a>(
             ));
         }
         NodeValue::CodeBlock(code) => {
-            builder.new_line();
             let code_style = Style::default().fg(Color::Cyan);
             for line in code.literal.lines() {
-                builder.push_span(Span::styled(format!("  {}", line), code_style));
-                builder.new_line();
+                builder.push_line_styled(format!("  {}", line), code_style);
             }
-            builder.new_line();
         }
         NodeValue::Strong => {
             let strong_style = style.add_modifier(Modifier::BOLD);
@@ -381,28 +385,37 @@ fn render_markdown_node<'a>(
         }
         NodeValue::SoftBreak | NodeValue::LineBreak => {
             if !in_table_cell {
-                builder.new_line();
+                builder.end_line();
             } else {
                 builder.push_span(Span::raw(" "));
             }
         }
         NodeValue::ThematicBreak => {
-            builder.push_span(Span::styled(
+            builder.push_line_styled(
                 "--------------------------------".to_string(),
                 style.fg(Color::DarkGray),
-            ));
-            builder.new_line();
+            );
         }
         NodeValue::List(list) => {
-            let mut idx = 0usize;
+            let mut idx = list.start;
+            let mut first_item = true;
             for item in node.children() {
-                idx += 1;
+                if !first_item && !list.tight {
+                    builder.request_blank_line();
+                }
+                first_item = false;
                 let indent = "  ".repeat(list_depth);
                 let marker = match list.list_type {
                     ListType::Bullet => "- ".to_string(),
-                    ListType::Ordered => format!("{}. ", idx),
+                    ListType::Ordered => {
+                        let m = format!("{}. ", idx);
+                        idx = idx.saturating_add(1);
+                        m
+                    }
                 };
-                builder.push_span(Span::raw(indent));
+                if !indent.is_empty() {
+                    builder.push_span(Span::raw(indent));
+                }
                 builder.push_span(Span::styled(
                     marker,
                     Style::default()
@@ -410,20 +423,46 @@ fn render_markdown_node<'a>(
                         .add_modifier(Modifier::BOLD),
                 ));
                 render_markdown_node(item, builder, style, list_depth + 1, false);
-                builder.new_line();
+                builder.end_line();
             }
         }
         NodeValue::Item(_) => {
-            for child in node.children() {
-                render_markdown_node(child, builder, style, list_depth, in_table_cell);
-            }
+            render_list_item_children(node, builder, style, list_depth, in_table_cell);
         }
-        NodeValue::Link(_) => {
+        NodeValue::TaskItem(checked) => {
+            let (checkbox, checkbox_style) = if checked.is_some() {
+                (
+                    "[x] ",
+                    Style::default()
+                        .fg(Color::Green)
+                        .add_modifier(Modifier::BOLD),
+                )
+            } else {
+                ("[ ] ", Style::default().fg(Color::DarkGray))
+            };
+            builder.push_span(Span::styled(checkbox, checkbox_style));
+            render_list_item_children(node, builder, style, list_depth, in_table_cell);
+        }
+        NodeValue::Link(link) => {
             let link_style = style
                 .fg(Color::Blue)
                 .add_modifier(Modifier::UNDERLINED | Modifier::BOLD);
-            for child in node.children() {
-                render_markdown_node(child, builder, link_style, list_depth, in_table_cell);
+            let label = extract_inline_plain_text(node);
+            let url = link.url.trim();
+            if label.is_empty() {
+                if !url.is_empty() {
+                    builder.push_span(Span::styled(url.to_string(), link_style));
+                }
+            } else {
+                for child in node.children() {
+                    render_markdown_node(child, builder, link_style, list_depth, in_table_cell);
+                }
+                let redundant_url = url.is_empty()
+                    || label == url
+                    || url.strip_prefix("mailto:") == Some(label.as_str());
+                if !redundant_url {
+                    builder.push_span(Span::styled(format!(" ({url})"), style.fg(Color::DarkGray)));
+                }
             }
         }
         NodeValue::Table(_) => {
@@ -435,6 +474,45 @@ fn render_markdown_node<'a>(
                 render_markdown_node(child, builder, style, list_depth, in_table_cell);
             }
         }
+    }
+}
+
+fn render_container_blocks<'a>(
+    node: &'a AstNode<'a>,
+    builder: &mut MdBuilder,
+    style: Style,
+    list_depth: usize,
+) {
+    let mut first = true;
+    for child in node.children() {
+        if !first {
+            builder.request_blank_line();
+        }
+        first = false;
+        render_markdown_node(child, builder, style, list_depth, false);
+        builder.end_line();
+    }
+}
+
+fn render_list_item_children<'a>(
+    node: &'a AstNode<'a>,
+    builder: &mut MdBuilder,
+    style: Style,
+    list_depth: usize,
+    in_table_cell: bool,
+) {
+    let mut first = true;
+    for child in node.children() {
+        let is_nested_list = matches!(child.data.borrow().value, NodeValue::List(_));
+        if !first && !is_nested_list {
+            builder.request_blank_line();
+            if matches!(child.data.borrow().value, NodeValue::Paragraph) && list_depth > 0 {
+                builder.push_span(Span::raw("  ".repeat(list_depth)));
+            }
+        }
+        first = false;
+        render_markdown_node(child, builder, style, list_depth, in_table_cell);
+        builder.end_line();
     }
 }
 
@@ -536,7 +614,7 @@ fn render_bordered_table<'a>(table_node: &'a AstNode<'a>, builder: &mut MdBuilde
     let column_widths = compute_column_widths(&rows);
     let border_style = table_border_style();
 
-    builder.new_line();
+    builder.end_line();
     builder.push_line_styled(
         horizontal_border('┌', '┬', '┐', &column_widths),
         border_style,
@@ -561,45 +639,103 @@ fn render_bordered_table<'a>(table_node: &'a AstNode<'a>, builder: &mut MdBuilde
         horizontal_border('└', '┴', '┘', &column_widths),
         border_style,
     );
-    builder.new_line();
+}
+
+fn quote_prefix_spans(depth: usize) -> Vec<Span<'static>> {
+    let gutter_style = Style::default().fg(Color::DarkGray);
+    (0..depth)
+        .map(|_| Span::styled("│ ", gutter_style))
+        .collect()
+}
+
+fn blank_line_spans(depth: usize) -> Vec<Span<'static>> {
+    if depth == 0 {
+        return Vec::new();
+    }
+    let gutter_style = Style::default().fg(Color::DarkGray);
+    let mut spans = Vec::with_capacity(depth);
+    for _ in 0..(depth - 1) {
+        spans.push(Span::styled("│ ", gutter_style));
+    }
+    spans.push(Span::styled("│", gutter_style));
+    spans
 }
 
 struct MdBuilder {
     lines: Vec<Vec<Span<'static>>>,
+    current_line: Vec<Span<'static>>,
+    quote_depth: usize,
+    pending_blank_depth: Option<usize>,
 }
 
 impl MdBuilder {
     fn new() -> Self {
         Self {
-            lines: vec![Vec::new()],
+            lines: Vec::new(),
+            current_line: Vec::new(),
+            quote_depth: 0,
+            pending_blank_depth: None,
+        }
+    }
+
+    fn enter_quote(&mut self) {
+        self.quote_depth = self.quote_depth.saturating_add(1);
+    }
+
+    fn exit_quote(&mut self) {
+        self.quote_depth = self.quote_depth.saturating_sub(1);
+    }
+
+    fn flush_pending_blank(&mut self) {
+        if let Some(depth) = self.pending_blank_depth.take()
+            && !self.lines.is_empty()
+        {
+            self.lines.push(blank_line_spans(depth));
         }
     }
 
     fn push_span(&mut self, span: Span<'static>) {
-        if let Some(last) = self.lines.last_mut() {
-            last.push(span);
+        if self.current_line.is_empty() {
+            self.flush_pending_blank();
+            if self.quote_depth > 0 {
+                self.current_line
+                    .extend(quote_prefix_spans(self.quote_depth));
+            }
         }
+        self.current_line.push(span);
     }
 
     fn push_line_styled(&mut self, text: String, style: Style) {
-        self.lines.push(vec![Span::styled(text, style)]);
+        self.push_line_spans(vec![Span::styled(text, style)]);
     }
 
     fn push_line_spans(&mut self, spans: Vec<Span<'static>>) {
-        self.lines.push(spans);
+        self.end_line();
+        self.flush_pending_blank();
+        let mut line = quote_prefix_spans(self.quote_depth);
+        line.extend(spans);
+        self.lines.push(line);
     }
 
-    fn new_line(&mut self) {
-        if self.lines.last().map(|l| l.is_empty()).unwrap_or(false) {
-            return;
+    fn end_line(&mut self) {
+        if !self.current_line.is_empty() {
+            let line = std::mem::take(&mut self.current_line);
+            self.lines.push(line);
         }
-        self.lines.push(Vec::new());
+    }
+
+    fn request_blank_line(&mut self) {
+        self.end_line();
+        if !self.lines.is_empty() {
+            self.pending_blank_depth = Some(
+                self.pending_blank_depth
+                    .map_or(self.quote_depth, |existing| existing.min(self.quote_depth)),
+            );
+        }
     }
 
     fn into_lines(mut self) -> Vec<Vec<Span<'static>>> {
-        while self.lines.len() > 1 && self.lines.last().is_some_and(|l| l.is_empty()) {
-            self.lines.pop();
-        }
+        self.end_line();
         if self.lines.is_empty() {
             vec![vec![]]
         } else {
@@ -726,5 +862,118 @@ Final paragraph with [link](https://example.com) and ~~strike~~.";
         let blocks = split_markdown_blocks(doc);
         assert_eq!(blocks.len(), 3);
         assert!(blocks[1].contains("line 1\n\nline 2"));
+    }
+
+    fn plain_lines(lines: &[Vec<ratatui::text::Span<'static>>]) -> Vec<String> {
+        lines
+            .iter()
+            .map(|line| {
+                line.iter()
+                    .map(|span| span.content.as_ref())
+                    .collect::<String>()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn link_renders_visible_url_unless_redundant() {
+        let rendered = plain_lines(&markdown_lines(
+            "Read [Spirit docs](https://example.com/docs), visit https://example.com, email user@example.com, or [empty](https://example.com/empty) and [](https://example.com/bare).",
+        ));
+        assert_eq!(
+            rendered,
+            vec![
+                "Read Spirit docs (https://example.com/docs), visit https://example.com, email user@example.com, or empty (https://example.com/empty) and https://example.com/bare."
+            ]
+        );
+    }
+
+    #[test]
+    fn task_list_renders_checked_and_unchecked_checkboxes() {
+        let doc = "- [x] Completed task\n- [X] Uppercase checked\n- [ ] Pending task\n  - [x] Nested done";
+        let rendered = plain_lines(&markdown_lines(doc));
+        assert_eq!(
+            rendered,
+            vec![
+                "- [x] Completed task",
+                "- [x] Uppercase checked",
+                "- [ ] Pending task",
+                "  - [x] Nested done",
+            ]
+        );
+    }
+
+    #[test]
+    fn blockquotes_render_gutter_for_single_multi_paragraph_and_nested() {
+        let doc = "> First paragraph\n>\n> Second paragraph\n>\n> > Nested quote";
+        let rendered = plain_lines(&markdown_lines(doc));
+        assert_eq!(
+            rendered,
+            vec![
+                "│ First paragraph",
+                "│",
+                "│ Second paragraph",
+                "│",
+                "│ │ Nested quote",
+            ]
+        );
+    }
+
+    #[test]
+    fn ordered_lists_honor_non_one_start_offset() {
+        assert_eq!(
+            plain_lines(&markdown_lines("5. Fifth item\n6. Sixth item")),
+            vec!["5. Fifth item", "6. Sixth item"]
+        );
+        assert_eq!(
+            plain_lines(&markdown_lines("0. Zero item\n1. One item")),
+            vec!["0. Zero item", "1. One item"]
+        );
+        assert_eq!(
+            plain_lines(&markdown_lines("5. Fifth item\n\n6. Sixth item")),
+            vec!["5. Fifth item", "", "6. Sixth item"]
+        );
+    }
+
+    #[test]
+    fn block_elements_preserve_blank_separator_lines_without_leading_or_trailing_blanks() {
+        let doc = "# Heading\n\nFirst paragraph.\n\n```rs\nlet a = 1;\n```\n\n> Quoted line\n\n- Item A\n- Item B\n\nFinal paragraph.";
+        let rendered = plain_lines(&markdown_lines(doc));
+        assert_eq!(
+            rendered,
+            vec![
+                "Heading",
+                "",
+                "First paragraph.",
+                "",
+                "  let a = 1;",
+                "",
+                "│ Quoted line",
+                "",
+                "- Item A",
+                "- Item B",
+                "",
+                "Final paragraph.",
+            ]
+        );
+    }
+
+    #[test]
+    fn rich_document_block_cache_matches_whole_document_parse() {
+        let doc = "# Overview\n\n\
+See [guide](https://example.com/guide) and https://example.com.\n\n\
+> Quote line 1\n>\n> > Deep quote\n\n\
+- [x] Done\n\
+- [ ] Todo\n\n\
+4. Fourth\n\
+5. Fifth\n\n\
+- Loose A\n\n\
+- Loose B\n\n\
+```txt\nalpha\n\nbeta\n```";
+        let style = conversation_body_text_style();
+        assert_eq!(
+            markdown_lines_with_style(doc, style),
+            parse_markdown_uncached(doc, style)
+        );
     }
 }
