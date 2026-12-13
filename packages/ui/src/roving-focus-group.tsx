@@ -41,10 +41,20 @@ export const RovingFocusGroup = forwardRef<HTMLDivElement, RovingFocusGroupProps
     );
     const currentTabStopId =
       currentTabStopIdProp === undefined ? currentTabStopIdState : currentTabStopIdProp;
+    const currentTabStopIdRef = useRef<string | null>(currentTabStopId);
+    useLayoutEffect(() => {
+      currentTabStopIdRef.current = currentTabStopId;
+    }, [currentTabStopId]);
     const setCurrentTabStopId = useCallback(
       (tabStopId: string) => {
         if (currentTabStopIdProp === undefined) {
+          if (currentTabStopIdRef.current === tabStopId) {
+            return;
+          }
+          currentTabStopIdRef.current = tabStopId;
           setCurrentTabStopIdState(tabStopId);
+        } else if (currentTabStopIdProp === tabStopId) {
+          return;
         }
         onCurrentTabStopIdChange?.(tabStopId);
       },
@@ -60,7 +70,7 @@ export const RovingFocusGroup = forwardRef<HTMLDivElement, RovingFocusGroupProps
         <RovingFocusPrimitive.Root
           {...props}
           ref={ref}
-          currentTabStopId={currentTabStopIdProp}
+          currentTabStopId={currentTabStopId}
           defaultCurrentTabStopId={defaultCurrentTabStopId}
           onCurrentTabStopIdChange={(tabStopId) => {
             if (tabStopId !== null) {
@@ -100,12 +110,7 @@ export const RovingFocusItem = forwardRef<HTMLSpanElement, RovingFocusItemProps>
         active={_active}
         tabStopId={tabStopId}
         focusable={focusable}
-        onFocus={(event) => {
-          onFocus?.(event);
-          if (tabStopId !== undefined) {
-            context?.setCurrentTabStopId(tabStopId);
-          }
-        }}
+        onFocus={onFocus}
         data-roving-focus-item=""
         data-roving-focus-id={tabStopId}
         data-roving-focus-focusable={focusable ? undefined : "false"}
