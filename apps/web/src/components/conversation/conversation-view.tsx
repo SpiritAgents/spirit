@@ -184,7 +184,6 @@ export type BranchCheckoutSectionProps = {
   onOpenChange: (open: boolean) => void;
   branchCheckoutBlockedByChanges: boolean;
   commitBusy: boolean;
-  onCancel: () => void;
   onConfirmCheckout: () => void;
   onDiscardAndCheckout: () => void;
 };
@@ -1114,7 +1113,6 @@ export function ConversationView({
                   branchCheckoutBlockedByChanges={branchCheckout.branchCheckoutBlockedByChanges}
                   git={snapshot?.git}
                   commitBusy={branchCheckout.commitBusy}
-                  onCancel={branchCheckout.onCancel}
                   onConfirmCheckout={branchCheckout.onConfirmCheckout}
                   onDiscardAndCheckout={branchCheckout.onDiscardAndCheckout}
                 />

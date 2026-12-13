@@ -246,7 +246,6 @@ export function useComposerController({
     branchCheckoutDialogOpen: send.branchCheckoutDialogOpen,
     branchCheckoutBlockedByChanges: send.branchCheckoutBlockedByChanges,
     handleBranchCheckoutDialogOpenChange: send.handleBranchCheckoutDialogOpenChange,
-    cancelBranchCheckoutDialog: send.cancelBranchCheckoutDialog,
     composerRichInputRef,
     handleComposerAgentModeChange,
     slashQuery: suggestions.slashQuery,

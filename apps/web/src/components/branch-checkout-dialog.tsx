@@ -9,7 +9,6 @@ export type BranchCheckoutDialogProps = {
   branchCheckoutBlockedByChanges: boolean;
   git: DesktopSnapshot["git"] | undefined;
   commitBusy: boolean;
-  onCancel: () => void;
   onConfirmCheckout: () => void;
   onDiscardAndCheckout: () => void;
 };
@@ -20,7 +19,6 @@ export function BranchCheckoutDialog({
   branchCheckoutBlockedByChanges,
   git,
   commitBusy,
-  onCancel: _onCancel,
   onConfirmCheckout,
   onDiscardAndCheckout,
 }: BranchCheckoutDialogProps) {
