@@ -79,6 +79,7 @@ export function ComposerScrollToBottomButton({
       data-spirit-surface="composer-scroll-to-bottom"
       className={cn(
         "inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-full leading-none",
+        "outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
         "transition-opacity duration-150 ease-out motion-reduce:transition-none",
         shown ? "opacity-100" : "pointer-events-none opacity-0",
         desktopComposerChipSurfaceClass(useTranslucency),

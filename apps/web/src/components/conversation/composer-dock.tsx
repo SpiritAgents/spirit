@@ -307,7 +307,7 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
       }
 
       const scrollToBottom = showScrollToBottom
-        ? chrome.querySelector<HTMLElement>('[data-spirit-surface="composer-scroll-to-bottom"]')
+        ? dock.querySelector<HTMLElement>('[data-spirit-surface="composer-scroll-to-bottom"]')
         : null;
       if (scrollToBottom) {
         const radius = readElementUniformBorderRadius(scrollToBottom);
@@ -432,310 +432,310 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
         )}
       >
         {isEmptySession ? <Doodle>{doodleText}</Doodle> : null}
-        <div className="space-y-2">
-          {showWorkspaceBindingControls ? (
-            <div className="flex flex-wrap items-center gap-1 pl-1">
-              <EmptyStateWorkspaceSelector
-                currentWorkspaceRoot={snapshot?.workspaceRoot ?? ""}
-                workspaceBinding={snapshot?.workspaceBinding ?? "project"}
-                availableWorkspaces={snapshot?.availableWorkspaces ?? []}
-                disabled={workspaceControlsDisabled}
-                onSelectWorkspace={(workspaceRoot) => {
-                  if (
-                    snapshot?.workspaceBinding === "project" &&
-                    snapshot.workspaceRoot &&
-                    sameWorkspacePath(snapshot.workspaceRoot, workspaceRoot)
-                  ) {
-                    return;
-                  }
-                  if (useIsolatedPaneWorkspace && paneSessionId) {
-                    void runtime.switchPaneWorkspace(paneSessionId, workspaceRoot);
-                    return;
-                  }
-                  void runtime.switchWorkspaceRoot(workspaceRoot);
-                }}
-                onSelectNoWorkspace={() => {
-                  if (snapshot?.workspaceBinding === "none") {
-                    return;
-                  }
-                  if (useIsolatedPaneWorkspace && paneSessionId) {
-                    void runtime.switchPaneToNoWorkspaceBinding(paneSessionId);
-                    return;
-                  }
-                  void runtime.switchToNoWorkspaceBinding();
-                }}
-                onAddWorkspace={
-                  runtime.hostKind === "electron"
-                    ? () => {
-                        void (async () => {
-                          const workspaceRoot = await runtime.pickWorkspaceDirectory();
-                          if (!workspaceRoot) {
-                            return;
-                          }
-                          if (useIsolatedPaneWorkspace && paneSessionId) {
-                            await runtime.switchPaneWorkspace(paneSessionId, workspaceRoot);
-                            return;
-                          }
-                          await runtime.switchWorkspaceRoot(workspaceRoot);
-                        })();
-                      }
-                    : undefined
-                }
-              />
-              {isEmptySession ? (
-                <>
-                  <BranchSelectMenu
-                    branches={snapshot?.git.branches ?? []}
-                    selectedBranch={snapshot?.git.selectedBranch}
-                    currentBranch={snapshot?.git.branch}
-                    disabled={gitControlsDisabled}
-                    onBranchChange={(branch) => {
-                      if (useIsolatedPaneWorkspace && paneSessionId) {
-                        void runtime.setPanePendingGitBranch(paneSessionId, branch);
-                        return;
-                      }
-                      void runtime.setPendingGitBranch(branch);
-                    }}
-                  />
-                  <WorkLocationMenu
-                    workLocation={snapshot?.git.workLocation ?? "local"}
-                    disabled={gitControlsDisabled || snapshot?.git.isRepository !== true}
-                    onWorkLocationChange={(workLocation) => {
-                      if (useIsolatedPaneWorkspace && paneSessionId) {
-                        void runtime.setPaneWorkLocation(paneSessionId, workLocation);
-                        return;
-                      }
-                      void runtime.setWorkLocation(workLocation);
-                    }}
-                  />
-                  <ApprovalLevelMenu
-                    approvalLevel={snapshot?.conversation.approvalLevel ?? "default"}
-                    disabled={activeSessionReadOnly}
-                    onApprovalLevelChange={(level) => {
-                      void runtime.setApprovalLevel(
-                        level,
-                        useIsolatedPaneWorkspace && paneSessionId ? paneSessionId : undefined,
-                      );
-                    }}
-                  />
-                </>
-              ) : null}
+        <div className="relative">
+          {/*
+            Without Changes, the scroll-to-bottom overlay is anchored above the outer dock card
+            stack (including PendingApprovalCard / PendingQuestionsCard) so it never overlaps
+            blocking cards and does not affect dock height or scroll-bed compensation.
+          */}
+          {!isEmptySession && !(showChangesCardEffective && changesLineDelta) ? (
+            <div
+              className="pointer-events-none absolute inset-x-0 bottom-full z-20 mb-2 flex justify-center"
+              data-spirit-layout="composer-scroll-to-bottom-overlay"
+            >
+              <div className="pointer-events-auto">
+                <ComposerScrollToBottomButton
+                  visible={showScrollToBottom}
+                  onClick={() => onScrollToBottom?.()}
+                  useTranslucency={useTranslucency}
+                />
+              </div>
             </div>
           ) : null}
+          <div className="space-y-2">
+            {showWorkspaceBindingControls ? (
+              <div className="flex flex-wrap items-center gap-1 pl-1">
+                <EmptyStateWorkspaceSelector
+                  currentWorkspaceRoot={snapshot?.workspaceRoot ?? ""}
+                  workspaceBinding={snapshot?.workspaceBinding ?? "project"}
+                  availableWorkspaces={snapshot?.availableWorkspaces ?? []}
+                  disabled={workspaceControlsDisabled}
+                  onSelectWorkspace={(workspaceRoot) => {
+                    if (
+                      snapshot?.workspaceBinding === "project" &&
+                      snapshot.workspaceRoot &&
+                      sameWorkspacePath(snapshot.workspaceRoot, workspaceRoot)
+                    ) {
+                      return;
+                    }
+                    if (useIsolatedPaneWorkspace && paneSessionId) {
+                      void runtime.switchPaneWorkspace(paneSessionId, workspaceRoot);
+                      return;
+                    }
+                    void runtime.switchWorkspaceRoot(workspaceRoot);
+                  }}
+                  onSelectNoWorkspace={() => {
+                    if (snapshot?.workspaceBinding === "none") {
+                      return;
+                    }
+                    if (useIsolatedPaneWorkspace && paneSessionId) {
+                      void runtime.switchPaneToNoWorkspaceBinding(paneSessionId);
+                      return;
+                    }
+                    void runtime.switchToNoWorkspaceBinding();
+                  }}
+                  onAddWorkspace={
+                    runtime.hostKind === "electron"
+                      ? () => {
+                          void (async () => {
+                            const workspaceRoot = await runtime.pickWorkspaceDirectory();
+                            if (!workspaceRoot) {
+                              return;
+                            }
+                            if (useIsolatedPaneWorkspace && paneSessionId) {
+                              await runtime.switchPaneWorkspace(paneSessionId, workspaceRoot);
+                              return;
+                            }
+                            await runtime.switchWorkspaceRoot(workspaceRoot);
+                          })();
+                        }
+                      : undefined
+                  }
+                />
+                {isEmptySession ? (
+                  <>
+                    <BranchSelectMenu
+                      branches={snapshot?.git.branches ?? []}
+                      selectedBranch={snapshot?.git.selectedBranch}
+                      currentBranch={snapshot?.git.branch}
+                      disabled={gitControlsDisabled}
+                      onBranchChange={(branch) => {
+                        if (useIsolatedPaneWorkspace && paneSessionId) {
+                          void runtime.setPanePendingGitBranch(paneSessionId, branch);
+                          return;
+                        }
+                        void runtime.setPendingGitBranch(branch);
+                      }}
+                    />
+                    <WorkLocationMenu
+                      workLocation={snapshot?.git.workLocation ?? "local"}
+                      disabled={gitControlsDisabled || snapshot?.git.isRepository !== true}
+                      onWorkLocationChange={(workLocation) => {
+                        if (useIsolatedPaneWorkspace && paneSessionId) {
+                          void runtime.setPaneWorkLocation(paneSessionId, workLocation);
+                          return;
+                        }
+                        void runtime.setWorkLocation(workLocation);
+                      }}
+                    />
+                    <ApprovalLevelMenu
+                      approvalLevel={snapshot?.conversation.approvalLevel ?? "default"}
+                      disabled={activeSessionReadOnly}
+                      onApprovalLevelChange={(level) => {
+                        void runtime.setApprovalLevel(
+                          level,
+                          useIsolatedPaneWorkspace && paneSessionId ? paneSessionId : undefined,
+                        );
+                      }}
+                    />
+                  </>
+                ) : null}
+              </div>
+            ) : null}
 
-          <ComposerRewindWarningsBanner
-            warnings={rewindWarnings}
-            sessionKey={paneSessionId ?? snapshot?.activeSession?.sessionId ?? ""}
-          />
+            <ComposerRewindWarningsBanner
+              warnings={rewindWarnings}
+              sessionKey={paneSessionId ?? snapshot?.activeSession?.sessionId ?? ""}
+            />
 
-          {!floatingComposerActive && showPendingApprovalInComposer && pendingApproval ? (
-            <PendingApprovalCard
-              pendingApproval={pendingApproval}
-              approvalGuidance={runtime.approvalGuidance}
-              approveBusy={runtime.busyAction === "approve"}
-              useTranslucency={useTranslucency}
-              onApprovalGuidanceChange={runtime.setApprovalGuidance}
-              onSubmitApproval={(decision) => {
-                if (decision.kind === "allow") {
+            {!floatingComposerActive && showPendingApprovalInComposer && pendingApproval ? (
+              <PendingApprovalCard
+                pendingApproval={pendingApproval}
+                approvalGuidance={runtime.approvalGuidance}
+                approveBusy={runtime.busyAction === "approve"}
+                useTranslucency={useTranslucency}
+                onApprovalGuidanceChange={runtime.setApprovalGuidance}
+                onSubmitApproval={(decision) => {
+                  if (decision.kind === "allow") {
+                    void runtime.submitApproval(
+                      {
+                        kind: "allow",
+                        ...(decision.remember ? { remember: decision.remember } : {}),
+                      },
+                      approvalSessionId,
+                      pendingApproval.requestId,
+                    );
+                    return;
+                  }
+                  if (decision.kind === "deny") {
+                    void runtime.submitApproval(
+                      { kind: "deny" },
+                      approvalSessionId,
+                      pendingApproval.requestId,
+                    );
+                    return;
+                  }
                   void runtime.submitApproval(
                     {
-                      kind: "allow",
-                      ...(decision.remember ? { remember: decision.remember } : {}),
+                      kind: "guidance",
+                      userMessage: decision.userMessage ?? "",
                     },
                     approvalSessionId,
                     pendingApproval.requestId,
                   );
-                  return;
-                }
-                if (decision.kind === "deny") {
-                  void runtime.submitApproval(
-                    { kind: "deny" },
-                    approvalSessionId,
-                    pendingApproval.requestId,
-                  );
-                  return;
-                }
-                void runtime.submitApproval(
-                  {
-                    kind: "guidance",
-                    userMessage: decision.userMessage ?? "",
-                  },
-                  approvalSessionId,
-                  pendingApproval.requestId,
-                );
-              }}
-            />
-          ) : null}
+                }}
+              />
+            ) : null}
 
-          {!floatingComposerActive && showPendingQuestionsInComposer && pendingQuestions ? (
-            <PendingQuestionsCard
-              pendingQuestions={pendingQuestions}
-              questionDrafts={questionDraftsOverride ?? runtime.questionDrafts}
-              questionsBusy={runtime.busyAction === "questions"}
-              useTranslucency={useTranslucency}
-              onUpdateDraft={onUpdateQuestionDraft ?? runtime.updateQuestionDraft}
-              onSubmitQuestions={() => {
-                if (onSubmitQuestions) {
-                  onSubmitQuestions();
-                  return;
-                }
-                void runtime.submitQuestions(questionsSessionId, pendingQuestions);
-              }}
-              onSkipQuestions={() => {
-                if (onSkipQuestions) {
-                  onSkipQuestions();
-                  return;
-                }
-                void runtime.skipQuestions(questionsSessionId, pendingQuestions);
-              }}
-            />
-          ) : null}
+            {!floatingComposerActive && showPendingQuestionsInComposer && pendingQuestions ? (
+              <PendingQuestionsCard
+                pendingQuestions={pendingQuestions}
+                questionDrafts={questionDraftsOverride ?? runtime.questionDrafts}
+                questionsBusy={runtime.busyAction === "questions"}
+                useTranslucency={useTranslucency}
+                onUpdateDraft={onUpdateQuestionDraft ?? runtime.updateQuestionDraft}
+                onSubmitQuestions={() => {
+                  if (onSubmitQuestions) {
+                    onSubmitQuestions();
+                    return;
+                  }
+                  void runtime.submitQuestions(questionsSessionId, pendingQuestions);
+                }}
+                onSkipQuestions={() => {
+                  if (onSkipQuestions) {
+                    onSkipQuestions();
+                    return;
+                  }
+                  void runtime.skipQuestions(questionsSessionId, pendingQuestions);
+                }}
+              />
+            ) : null}
 
-          <div className="relative" ref={composerRootRef}>
-            <div className="relative z-10 flex flex-col" ref={composerChromeRef}>
-              {/*
-                Changes row: the button shares the row with Changes in document flow (row height
-                is held up by Changes).
-                Without Changes, the button is absolutely overlaid above the chrome and does not
-                count toward the dock height → it does not participate in scroll-bed compensation
-                (toggling with followingTail won't change padding, avoiding a "hitch" when sliding
-                to the bottom).
-              */}
-              {!isEmptySession && showChangesCardEffective && changesLineDelta ? (
-                <div className="relative z-20 mb-2 flex shrink-0 items-center gap-2 self-start">
-                  <ComposerChangesCard
-                    delta={changesLineDelta}
-                    onOpenGitTab={onOpenGitTab}
-                    useTranslucency={useTranslucency}
-                  />
-                  <ComposerScrollToBottomButton
-                    visible={showScrollToBottom}
-                    onClick={() => onScrollToBottom?.()}
-                    useTranslucency={useTranslucency}
-                  />
-                </div>
-              ) : null}
-              {!isEmptySession && !(showChangesCardEffective && changesLineDelta) ? (
-                <div
-                  className="pointer-events-none absolute inset-x-0 bottom-full z-20 mb-2 flex justify-center"
-                  data-spirit-layout="composer-scroll-to-bottom-overlay"
-                >
-                  <div className="pointer-events-auto">
+            <div className="relative" ref={composerRootRef}>
+              <div className="relative z-10 flex flex-col" ref={composerChromeRef}>
+                {/* Changes row: the button shares the row with Changes in document flow (row height is held up by Changes). */}
+                {!isEmptySession && showChangesCardEffective && changesLineDelta ? (
+                  <div className="relative z-20 mb-2 flex shrink-0 items-center gap-2 self-start">
+                    <ComposerChangesCard
+                      delta={changesLineDelta}
+                      onOpenGitTab={onOpenGitTab}
+                      useTranslucency={useTranslucency}
+                    />
                     <ComposerScrollToBottomButton
                       visible={showScrollToBottom}
                       onClick={() => onScrollToBottom?.()}
                       useTranslucency={useTranslucency}
                     />
                   </div>
-                </div>
-              ) : null}
-              {snapshot?.conversation.todos && showTodoCard ? (
-                <div className="relative z-20 mx-4 -mb-px shrink-0">
-                  <ComposerTodoCard
-                    todos={snapshot.conversation.todos}
-                    sessionKey={snapshot.activeSession?.sessionId ?? ""}
-                    useTranslucency={useTranslucency}
-                  />
-                </div>
-              ) : null}
-              <BoundComposerSurface
-                runtime={runtime}
-                snapshot={snapshot}
-                dock={{
-                  composerSegments,
-                  onComposerSegmentsChange,
-                  onSubmitComposerMessage,
-                  composerBrowserElementAttachments,
-                  onComposerBrowserElementAttachmentsChange,
-                  composerPlaceholder,
-                  composerAgentModeChipPlaceholder,
-                  composerLocalFileAttachments,
-                  onComposerAgentModeChange,
-                  onComposerKeyDown,
-                  onComposerCursorCodeUnitsChange,
-                  composerCanSend,
-                  composerHasPayload,
-                  conversationInterruptible,
-                  composerBusy,
-                  onPickLocalFileFromPalette,
-                  onInsertMentionTrigger,
-                  onInsertCommandTriggerFromPalette,
-                  onRemoveLocalFileAttachment,
-                  onComposerPaste,
-                  onComposerDragOver,
-                  onComposerDrop,
-                }}
-                paneSessionId={paneSessionId}
-                useIsolatedPaneWorkspace={useIsolatedPaneWorkspace}
-                activeSessionReadOnly={activeSessionReadOnly}
-                useTranslucency={useTranslucency}
-                richInputRef={localRichInputRef}
-                disableModelPickerShortcut={floatingComposerActive}
-              />
-            </div>
-            <ComposerSuggestionDropdown
-              active={!floatingComposerActive && Boolean(activeFileReferenceQuery)}
-              anchor={fileReferenceAnchor}
-              composerRootRef={composerRootRef}
-              ariaLabel={
-                fileReferenceMenuView === "sessions"
-                  ? t("composer.atReference.threadCandidates")
-                  : t("composer.atReference.candidates")
-              }
-              onDismiss={onDismissFileReferenceSuggestions}
-            >
-              {!floatingComposerActive && activeFileReferenceQuery ? (
-                <WorkspaceFileReferenceMenu
-                  items={atReferenceMenuItems}
-                  selectedIndex={fileReferenceSelectedIndex}
-                  onSelectedIndexChange={onFileReferenceSelectedIndexChange}
-                  onApplyFile={onApplyFileReferenceSuggestion}
-                  onApplySession={onApplySessionReferenceSuggestion}
-                  onOpenSessions={onOpenAtReferenceSessions}
-                  onBack={onBackAtReferenceMenu}
+                ) : null}
+                {snapshot?.conversation.todos && showTodoCard ? (
+                  <div className="relative z-20 mx-4 -mb-px shrink-0">
+                    <ComposerTodoCard
+                      todos={snapshot.conversation.todos}
+                      sessionKey={snapshot.activeSession?.sessionId ?? ""}
+                      useTranslucency={useTranslucency}
+                    />
+                  </div>
+                ) : null}
+                <BoundComposerSurface
+                  runtime={runtime}
+                  snapshot={snapshot}
+                  dock={{
+                    composerSegments,
+                    onComposerSegmentsChange,
+                    onSubmitComposerMessage,
+                    composerBrowserElementAttachments,
+                    onComposerBrowserElementAttachmentsChange,
+                    composerPlaceholder,
+                    composerAgentModeChipPlaceholder,
+                    composerLocalFileAttachments,
+                    onComposerAgentModeChange,
+                    onComposerKeyDown,
+                    onComposerCursorCodeUnitsChange,
+                    composerCanSend,
+                    composerHasPayload,
+                    conversationInterruptible,
+                    composerBusy,
+                    onPickLocalFileFromPalette,
+                    onInsertMentionTrigger,
+                    onInsertCommandTriggerFromPalette,
+                    onRemoveLocalFileAttachment,
+                    onComposerPaste,
+                    onComposerDragOver,
+                    onComposerDrop,
+                  }}
+                  paneSessionId={paneSessionId}
+                  useIsolatedPaneWorkspace={useIsolatedPaneWorkspace}
+                  activeSessionReadOnly={activeSessionReadOnly}
+                  useTranslucency={useTranslucency}
+                  richInputRef={localRichInputRef}
+                  disableModelPickerShortcut={floatingComposerActive}
                 />
-              ) : null}
-            </ComposerSuggestionDropdown>
-            <ComposerSuggestionDropdown
-              active={!floatingComposerActive && Boolean(slashQuery)}
-              anchor={slashAnchor}
-              composerRootRef={composerRootRef}
-              ariaLabel={t("composer.commands")}
-              onDismiss={onDismissSlashSuggestions}
-            >
-              {!floatingComposerActive && slashQuery ? (
-                <SkillSlashMenu
-                  suggestions={slashSuggestions}
-                  selectedIndex={slashSelectedIndex}
-                  onSelectedIndexChange={onSlashSelectedIndexChange}
-                  onApplySuggestion={onApplySlashSuggestionItem}
-                />
-              ) : null}
-            </ComposerSuggestionDropdown>
-            {!isEmptySession ? (
-              <div
-                className={cn(
-                  "pointer-events-none relative z-0 -mt-4 pt-[calc(1rem+0.375rem)] pb-[max(0.75rem,env(safe-area-inset-bottom,0px))]",
-                  desktopTranslucencyTintInnerClass(useTranslucency),
-                  CONVERSATION_GUTTER_NEG_X,
-                  CONVERSATION_GUTTER_X,
-                )}
-              >
-                <div className="pointer-events-auto relative z-[11] flex items-center justify-between gap-3 pr-3 pl-1">
-                  <ApprovalLevelMenu
-                    approvalLevel={snapshot?.conversation.approvalLevel ?? "default"}
-                    disabled={activeSessionReadOnly}
-                    onApprovalLevelChange={(level) => {
-                      void runtime.setApprovalLevel(
-                        level,
-                        useIsolatedPaneWorkspace && paneSessionId ? paneSessionId : undefined,
-                      );
-                    }}
-                  />
-                  <ComposerContextUsageRing usage={snapshot?.conversation.contextUsage} />
-                </div>
               </div>
-            ) : null}
+              <ComposerSuggestionDropdown
+                active={!floatingComposerActive && Boolean(activeFileReferenceQuery)}
+                anchor={fileReferenceAnchor}
+                composerRootRef={composerRootRef}
+                ariaLabel={
+                  fileReferenceMenuView === "sessions"
+                    ? t("composer.atReference.threadCandidates")
+                    : t("composer.atReference.candidates")
+                }
+                onDismiss={onDismissFileReferenceSuggestions}
+              >
+                {!floatingComposerActive && activeFileReferenceQuery ? (
+                  <WorkspaceFileReferenceMenu
+                    items={atReferenceMenuItems}
+                    selectedIndex={fileReferenceSelectedIndex}
+                    onSelectedIndexChange={onFileReferenceSelectedIndexChange}
+                    onApplyFile={onApplyFileReferenceSuggestion}
+                    onApplySession={onApplySessionReferenceSuggestion}
+                    onOpenSessions={onOpenAtReferenceSessions}
+                    onBack={onBackAtReferenceMenu}
+                  />
+                ) : null}
+              </ComposerSuggestionDropdown>
+              <ComposerSuggestionDropdown
+                active={!floatingComposerActive && Boolean(slashQuery)}
+                anchor={slashAnchor}
+                composerRootRef={composerRootRef}
+                ariaLabel={t("composer.commands")}
+                onDismiss={onDismissSlashSuggestions}
+              >
+                {!floatingComposerActive && slashQuery ? (
+                  <SkillSlashMenu
+                    suggestions={slashSuggestions}
+                    selectedIndex={slashSelectedIndex}
+                    onSelectedIndexChange={onSlashSelectedIndexChange}
+                    onApplySuggestion={onApplySlashSuggestionItem}
+                  />
+                ) : null}
+              </ComposerSuggestionDropdown>
+              {!isEmptySession ? (
+                <div
+                  className={cn(
+                    "pointer-events-none relative z-0 -mt-4 pt-[calc(1rem+0.375rem)] pb-[max(0.75rem,env(safe-area-inset-bottom,0px))]",
+                    desktopTranslucencyTintInnerClass(useTranslucency),
+                    CONVERSATION_GUTTER_NEG_X,
+                    CONVERSATION_GUTTER_X,
+                  )}
+                >
+                  <div className="pointer-events-auto relative z-[11] flex items-center justify-between gap-3 pr-3 pl-1">
+                    <ApprovalLevelMenu
+                      approvalLevel={snapshot?.conversation.approvalLevel ?? "default"}
+                      disabled={activeSessionReadOnly}
+                      onApprovalLevelChange={(level) => {
+                        void runtime.setApprovalLevel(
+                          level,
+                          useIsolatedPaneWorkspace && paneSessionId ? paneSessionId : undefined,
+                        );
+                      }}
+                    />
+                    <ComposerContextUsageRing usage={snapshot?.conversation.contextUsage} />
+                  </div>
+                </div>
+              ) : null}
+            </div>
           </div>
         </div>
       </div>
