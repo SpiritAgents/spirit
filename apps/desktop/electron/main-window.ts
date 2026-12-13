@@ -49,6 +49,12 @@ import {
   resolveInitialWindowBounds,
   type DisplayWorkArea,
 } from "./window-state.js";
+import {
+  LAUNCH_SPLASH_REVEAL_FAILSAFE_MS,
+  loadInitialRendererEntry,
+  revealWindowSafely,
+  scheduleLaunchSplashRevealFailsafe,
+} from "./window-reveal.js";
 import type { WorkspacePtyManager } from "./workspace-pty.js";
 
 /** Must match `titleBarOverlay.height` and the custom title bar CSS height (px) at scale=1. */
@@ -191,14 +197,9 @@ export function focusSpiritDesktopWindows(): void {
 
 /** First launch: reveal only after the renderer's LaunchSplash is ready, avoiding the pure-black empty frame before React mounts. */
 export function revealMainWindowWhenLaunchSplashReady(window: BrowserWindow): void {
-  if (window.isDestroyed() || window.isVisible()) {
-    return;
-  }
-  window.show();
-  if (process.platform === "darwin") {
-    app.focus({ steal: true });
-  }
-  window.focus();
+  revealWindowSafely(window, {
+    focusApp: () => app.focus({ steal: true }),
+  });
 }
 
 function isNativeTranslucencyEnabled(pref: TranslucencyPreference): boolean {
@@ -363,9 +364,20 @@ export function showRendererCrashPage(
     detachNavigationInterceptor();
     console.error("[spirit-desktop] failed to load crash page", err);
   });
+  // Ensure the crash page is never trapped behind `show: false` if the failure happened before
+  // the renderer could emit `desktop:launch-splash-ready`.
+  revealMainWindowWhenLaunchSplashReady(window);
 }
 
-function registerRendererCrashPage(window: BrowserWindow, deps: MainWindowDeps): void {
+interface RendererCrashPageState {
+  isCrashPageShown(): boolean;
+  markCrashPageShown(): void;
+}
+
+function registerRendererCrashPage(
+  window: BrowserWindow,
+  deps: MainWindowDeps,
+): RendererCrashPageState {
   let forceCrashedForUnresponsive = false;
   let unresponsiveTimer: NodeJS.Timeout | undefined;
 
@@ -474,6 +486,13 @@ function registerRendererCrashPage(window: BrowserWindow, deps: MainWindowDeps):
   window.once("closed", () => {
     clearUnresponsiveTimer();
   });
+
+  return {
+    isCrashPageShown: () => isWindowShowingCrashPage(window),
+    markCrashPageShown: () => {
+      markCrashPageShown(window, true);
+    },
+  };
 }
 
 export interface MainWindowDeps {
@@ -573,34 +592,6 @@ export async function createMainWindow(deps: MainWindowDeps): Promise<BrowserWin
     }
   }
 
-  if (deps.devServerUrl) {
-    await window.loadURL(deps.devServerUrl);
-  } else {
-    await window.loadFile(path.join(deps.rendererDistDir(), "index.html"));
-  }
-
-  // Native Chromium page zoom re-rasterizes canvas content (terminal WebGL, Monaco) at the
-  // zoomed resolution; applied before the window is revealed so no unzoomed frame shows.
-  windowUiLayoutScale.set(window, storedUiLayoutScale);
-  if (storedUiLayoutScale !== 1) {
-    window.webContents.setZoomFactor(storedUiLayoutScale);
-  }
-
-  await syncBrowserWindowFrameFromRendererStorage(window, deps.configFlags);
-  flushPendingSpiritProtocolActions();
-
-  if (process.platform === "darwin") {
-    const broadcastWindowFullscreen = () => {
-      if (window.isDestroyed()) {
-        return;
-      }
-      window.webContents.send("desktop:window-fullscreen-changed", window.isFullScreen());
-    };
-    window.on("enter-full-screen", broadcastWindowFullscreen);
-    window.on("leave-full-screen", broadcastWindowFullscreen);
-    broadcastWindowFullscreen();
-  }
-
   const webContents = window.webContents;
   const webContentsId = webContents.id;
   window.once("closed", () => {
@@ -614,7 +605,15 @@ export async function createMainWindow(deps: MainWindowDeps): Promise<BrowserWin
     deps.workspacePtyManager.disposeAllForWebContents(webContentsId);
     deps.extensionWebViewManager.disposeAllForWebContents(window.webContents);
   });
-  registerRendererCrashPage(window, deps);
+  // Register crash handlers and the bounded launch-splash reveal failsafe BEFORE starting the
+  // initial navigation so early crashes or load failures cannot leave a hidden window deadlocked.
+  const crashPageState = registerRendererCrashPage(window, deps);
+  scheduleLaunchSplashRevealFailsafe(window, LAUNCH_SPLASH_REVEAL_FAILSAFE_MS, {
+    focusApp: () => app.focus({ steal: true }),
+    onFailsafeTimeout: () => {
+      console.warn("[spirit-desktop] launch splash ready timed out; revealing window via failsafe");
+    },
+  });
   window.webContents.on("did-finish-load", () => {
     // A freshly loaded renderer bootstraps its own full snapshot; drop the delta baseline so
     // the next push is a full snapshot and no delta is applied against bootstrapping state.
@@ -681,6 +680,55 @@ export async function createMainWindow(deps: MainWindowDeps): Promise<BrowserWin
       window.webContents.toggleDevTools();
     }
   });
+
+  const initialLoadSucceeded = await loadInitialRendererEntry({
+    load: () =>
+      deps.devServerUrl
+        ? window.loadURL(deps.devServerUrl)
+        : window.loadFile(path.join(deps.rendererDistDir(), "index.html")),
+    isWindowDestroyed: () => window.isDestroyed(),
+    isCrashPageShown: crashPageState.isCrashPageShown,
+    onLoadFailed: (err) => {
+      const message = err instanceof Error ? err.message : String(err);
+      recordCrashLog("main", `initial renderer load failed: ${message}`);
+      console.error("[spirit-desktop] initial renderer load failed", err);
+      crashPageState.markCrashPageShown();
+      showRendererCrashPage(
+        window,
+        {
+          trigger: "renderer-error",
+          reason: "initial-load-failed",
+        },
+        deps.configFlags,
+      );
+    },
+  });
+
+  if (process.platform === "darwin") {
+    const broadcastWindowFullscreen = () => {
+      if (window.isDestroyed()) {
+        return;
+      }
+      window.webContents.send("desktop:window-fullscreen-changed", window.isFullScreen());
+    };
+    window.on("enter-full-screen", broadcastWindowFullscreen);
+    window.on("leave-full-screen", broadcastWindowFullscreen);
+    if (initialLoadSucceeded) {
+      broadcastWindowFullscreen();
+    }
+  }
+
+  if (initialLoadSucceeded) {
+    // Native Chromium page zoom re-rasterizes canvas content (terminal WebGL, Monaco) at the
+    // zoomed resolution; applied before the window is revealed so no unzoomed frame shows.
+    windowUiLayoutScale.set(window, storedUiLayoutScale);
+    if (storedUiLayoutScale !== 1) {
+      window.webContents.setZoomFactor(storedUiLayoutScale);
+    }
+
+    await syncBrowserWindowFrameFromRendererStorage(window, deps.configFlags);
+    flushPendingSpiritProtocolActions();
+  }
 
   return window;
 }
