@@ -807,14 +807,14 @@ export function MarketplaceView({
                   block: they center against the whole marketplace viewport. */}
               {!listEmpty ? null : catalog.length === 0 ? (
                 <EmptyCard
-                  className="absolute inset-0 flex flex-col items-center justify-center"
+                  className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center"
                   icon={<Blocks strokeWidth={1.75} />}
                   title={t("marketplace.empty")}
                   description={t("marketplace.emptyDescription")}
                 />
               ) : (
                 <EmptyCard
-                  className="absolute inset-0 flex flex-col items-center justify-center"
+                  className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center"
                   icon={<Search strokeWidth={1.75} />}
                   title={t("marketplace.noMatchesTitle", { query: searchText.trim() })}
                   description={t("marketplace.noMatchesDescription")}
