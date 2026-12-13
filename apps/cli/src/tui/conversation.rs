@@ -57,6 +57,10 @@ impl ConversationUiState {
         self.history_offset_from_bottom = max_scroll.saturating_sub(next_top_line);
     }
 
+    pub(crate) fn has_selection(&self) -> bool {
+        self.sel_anchor.is_some() || self.sel_head.is_some() || self.dragging
+    }
+
     pub(crate) fn clear_selection(&mut self) {
         self.sel_anchor = None;
         self.sel_head = None;
@@ -176,6 +180,10 @@ impl TuiShell {
         if let Some(offset) = feedback.subagent_history_offset_from_bottom {
             self.subagent.history_offset_from_bottom = offset;
         }
+    }
+
+    pub fn has_conversation_selection(&self) -> bool {
+        self.conversation.has_selection()
     }
 
     pub fn clear_conversation_selection(&mut self) {

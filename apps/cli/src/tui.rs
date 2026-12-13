@@ -378,6 +378,14 @@ impl TuiShell {
     }
 
     pub fn refresh_suggestions(&mut self) {
+        if self.is_suggestions_dismissed() {
+            self.slash.suggestions.clear();
+            self.slash.selected_suggestion = 0;
+            self.file_reference_index_loading = false;
+            return;
+        }
+        self.slash.dismissed_input = None;
+
         if self.input.shell_mode_active {
             self.slash.suggestions.clear();
             self.slash.selected_suggestion = 0;

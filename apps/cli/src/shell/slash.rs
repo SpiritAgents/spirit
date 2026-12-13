@@ -14,6 +14,7 @@ pub(crate) struct SlashState {
     pub(crate) prompt_commands: Vec<PromptSlashCommand>,
     pub(crate) suggestions: Vec<InputSuggestion>,
     pub(crate) selected_suggestion: usize,
+    pub(crate) dismissed_input: Option<String>,
 }
 
 impl SlashState {
@@ -23,6 +24,7 @@ impl SlashState {
             prompt_commands: Vec::new(),
             suggestions: Vec::new(),
             selected_suggestion: 0,
+            dismissed_input: None,
         }
     }
 }
