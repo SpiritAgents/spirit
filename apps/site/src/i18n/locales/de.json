@@ -138,7 +138,8 @@
       "saveAria": "Speichern",
       "closeAria": "Schließen",
       "noWorkspace": "Verbinde einen Arbeitsbereich, um Dateien zu durchsuchen",
-      "saveShortcutTitle": "Strg+S / Cmd+S"
+      "saveShortcutTitle": "Strg+S / Cmd+S",
+      "planPreviewBadge": "Vorschau"
     },
     "tools": {
       "filesTab": "Dateien",
@@ -292,6 +293,13 @@
     "searchNoResults": "Keine Ergebnisse",
     "onThisPage": "Auf dieser Seite",
     "openMenu": "Dokumentationsmenü öffnen",
-    "closeMenu": "Dokumentationsmenü schließen"
+    "closeMenu": "Dokumentationsmenü schließen",
+    "noHeadings": "Keine Überschriften",
+    "copyCode": "Code kopieren",
+    "copiedCode": "Code kopiert",
+    "copyAnchorLink": "Ankerlink kopieren",
+    "closeSearch": "Suche schließen",
+    "previousPage": "Vorherige Seite",
+    "nextPage": "Nächste Seite"
   }
 }

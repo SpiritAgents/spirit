@@ -230,7 +230,8 @@
       "unsavedCloseConfirm": "有未保存的更改，仍要关闭吗？",
       "saveAria": "保存",
       "saveShortcutTitle": "Ctrl+S / Cmd+S",
-      "closeAria": "关闭"
+      "closeAria": "关闭",
+      "planPreviewBadge": "预览"
     },
     "tools": {
       "filesTab": "文件",
@@ -285,6 +286,13 @@
     "searchNoResults": "没有结果",
     "onThisPage": "本页目录",
     "openMenu": "打开文档菜单",
-    "closeMenu": "关闭文档菜单"
+    "closeMenu": "关闭文档菜单",
+    "noHeadings": "无标题",
+    "copyCode": "复制代码",
+    "copiedCode": "已复制代码",
+    "copyAnchorLink": "复制标题链接",
+    "closeSearch": "关闭搜索",
+    "previousPage": "上一页",
+    "nextPage": "下一页"
   }
 }

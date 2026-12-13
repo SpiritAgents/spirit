@@ -157,6 +157,7 @@ type DesktopFilesCopy = {
   saveAria: string;
   saveShortcutTitle: string;
   closeAria: string;
+  planPreviewBadge: string;
 };
 
 type DesktopToolsCopy = {
@@ -321,8 +322,15 @@ export type Messages = {
     searchPlaceholder: string;
     searchNoResults: string;
     onThisPage: string;
+    noHeadings: string;
     openMenu: string;
     closeMenu: string;
+    copyCode: string;
+    copiedCode: string;
+    copyAnchorLink: string;
+    closeSearch: string;
+    previousPage: string;
+    nextPage: string;
   };
 };
 

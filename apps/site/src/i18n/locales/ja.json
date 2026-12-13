@@ -138,7 +138,8 @@
       "saveAria": "保存",
       "closeAria": "閉じる",
       "noWorkspace": "ワークスペースを接続してファイルを閲覧",
-      "saveShortcutTitle": "Ctrl+S / Cmd+S"
+      "saveShortcutTitle": "Ctrl+S / Cmd+S",
+      "planPreviewBadge": "プレビュー"
     },
     "tools": {
       "filesTab": "ファイル",
@@ -292,6 +293,13 @@
     "searchNoResults": "結果なし",
     "onThisPage": "このページ内",
     "openMenu": "ドキュメントメニューを開く",
-    "closeMenu": "ドキュメントメニューを閉じる"
+    "closeMenu": "ドキュメントメニューを閉じる",
+    "noHeadings": "見出しがありません",
+    "copyCode": "コードをコピー",
+    "copiedCode": "コードをコピーしました",
+    "copyAnchorLink": "見出しリンクをコピー",
+    "closeSearch": "検索を閉じる",
+    "previousPage": "前のページ",
+    "nextPage": "次のページ"
   }
 }

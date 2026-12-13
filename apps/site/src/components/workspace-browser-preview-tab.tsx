@@ -7,6 +7,7 @@ import { BrowserHeroPagePreview } from "@/components/browser-hero-page-preview";
 import { DesignModeDemoCursor } from "@/components/design-mode-demo-cursor";
 import { Button } from "@spiritagent/ui/button";
 import { Input } from "@spiritagent/ui/input";
+import { useI18n } from "@/i18n/provider";
 import type { DesignModeDemoState, BrowserTargetRects } from "@/lib/design-mode-demo-state";
 import { hitTestBrowserPickerTargetFromPoint } from "@/lib/design-mode-demo-state";
 import { desktopTranslucencyBrowserTintClass } from "@/lib/desktop-translucency-surface";
@@ -26,6 +27,8 @@ export function WorkspaceBrowserPreviewTab({
   onDesignModeUserInteract,
   useTranslucency = false,
 }: WorkspaceBrowserPreviewTabProps) {
+  const { messages } = useI18n();
+  const toolsCopy = messages.desktop.tools;
   const pageSlotRef = useRef<HTMLDivElement>(null);
   const userPausedDemoRef = useRef(false);
   const [targetRects, setTargetRects] = useState<BrowserTargetRects>({});
@@ -131,7 +134,7 @@ export function WorkspaceBrowserPreviewTab({
           variant="ghost"
           size="icon-sm"
           className="size-7 shrink-0"
-          aria-label="Back"
+          aria-label={toolsCopy.browserBack}
           disabled
         >
           <ArrowLeft className="size-3.5" aria-hidden strokeWidth={1.75} />
@@ -141,7 +144,7 @@ export function WorkspaceBrowserPreviewTab({
           variant="ghost"
           size="icon-sm"
           className="size-7 shrink-0"
-          aria-label="Forward"
+          aria-label={toolsCopy.browserForward}
           disabled
         >
           <ArrowRight className="size-3.5" aria-hidden strokeWidth={1.75} />
@@ -151,7 +154,7 @@ export function WorkspaceBrowserPreviewTab({
           variant="ghost"
           size="icon-sm"
           className="size-7 shrink-0"
-          aria-label="Reload"
+          aria-label={toolsCopy.browserReload}
           disabled
         >
           <RefreshCw className="size-3.5" aria-hidden strokeWidth={1.75} />
@@ -159,7 +162,7 @@ export function WorkspaceBrowserPreviewTab({
         <Input
           value={DESIGN_MODE_BROWSER_URL}
           readOnly
-          aria-label="Address bar"
+          aria-label={toolsCopy.browserAddressBar}
           className={cn(
             "h-7 min-w-0 flex-1 border-0 bg-transparent px-2 text-xs shadow-none",
             "focus-visible:border-0 focus-visible:ring-0 dark:bg-transparent",
@@ -170,7 +173,7 @@ export function WorkspaceBrowserPreviewTab({
           variant="ghost"
           size="icon-sm"
           className={cn("size-7 shrink-0", pickerActive && "bg-accent text-accent-foreground")}
-          aria-label="Toggle element picker"
+          aria-label={toolsCopy.browserPickerToggle}
           aria-pressed={pickerActive}
           onClick={handlePickerToggle}
         >

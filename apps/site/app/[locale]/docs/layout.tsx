@@ -33,6 +33,14 @@ export default async function DocsSectionLayout({
             "Search(search dialog)": docsCopy.searchPlaceholder,
             "No results found(search dialog)": docsCopy.searchNoResults,
             "Search(search trigger)": docsCopy.search,
+            "Close Search(search dialog)(aria-label)": docsCopy.closeSearch,
+            "Copy Text(code block)(aria-label)": docsCopy.copyCode,
+            "Copied Text(code block)(aria-label)": docsCopy.copiedCode,
+            "Copy Anchor Link(heading anchor)(aria-label)": docsCopy.copyAnchorLink,
+            "Previous Page(pagination)": docsCopy.previousPage,
+            "Next Page(pagination)": docsCopy.nextPage,
+            "On this page(table of contents)": docsCopy.onThisPage,
+            "No Headings(table of contents)": docsCopy.noHeadings,
           },
         }}
       >

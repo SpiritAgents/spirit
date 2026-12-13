@@ -135,7 +135,8 @@
       "saveAria": "儲存",
       "closeAria": "關閉",
       "noWorkspace": "連線工作區以瀏覽檔案",
-      "saveShortcutTitle": "Ctrl+S / Cmd+S"
+      "saveShortcutTitle": "Ctrl+S / Cmd+S",
+      "planPreviewBadge": "預覽"
     },
     "tools": {
       "filesTab": "檔案",
@@ -285,6 +286,13 @@
     "searchNoResults": "沒有結果",
     "onThisPage": "本頁內容",
     "openMenu": "開啟文件選單",
-    "closeMenu": "關閉文件選單"
+    "closeMenu": "關閉文件選單",
+    "noHeadings": "無標題",
+    "copyCode": "複製程式碼",
+    "copiedCode": "已複製程式碼",
+    "copyAnchorLink": "複製標題連結",
+    "closeSearch": "關閉搜尋",
+    "previousPage": "上一頁",
+    "nextPage": "下一頁"
   }
 }

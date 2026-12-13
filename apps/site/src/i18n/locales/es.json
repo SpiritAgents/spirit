@@ -138,7 +138,8 @@
       "saveAria": "Guardar",
       "closeAria": "Cerrar",
       "noWorkspace": "Conecta un espacio de trabajo para explorar archivos",
-      "saveShortcutTitle": "Ctrl+S / Cmd+S"
+      "saveShortcutTitle": "Ctrl+S / Cmd+S",
+      "planPreviewBadge": "Vista previa"
     },
     "tools": {
       "filesTab": "Archivos",
@@ -292,6 +293,13 @@
     "searchNoResults": "Sin resultados",
     "onThisPage": "En esta página",
     "openMenu": "Abrir menú de documentación",
-    "closeMenu": "Cerrar menú de documentación"
+    "closeMenu": "Cerrar menú de documentación",
+    "noHeadings": "Sin encabezados",
+    "copyCode": "Copiar código",
+    "copiedCode": "Código copiado",
+    "copyAnchorLink": "Copiar enlace de ancla",
+    "closeSearch": "Cerrar búsqueda",
+    "previousPage": "Página anterior",
+    "nextPage": "Página siguiente"
   }
 }
