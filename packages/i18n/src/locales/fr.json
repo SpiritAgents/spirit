@@ -33,7 +33,8 @@
     "done": "Terminé",
     "appearanceTitle": "Apparence",
     "connectTitle": "Connecter un fournisseur",
-    "attributionTitle": "Attribution"
+    "attributionTitle": "Attribution",
+    "saveFailed": "Impossible de terminer la configuration. Veuillez réessayer."
   },
   "settings": {
     "title": "Paramètres",

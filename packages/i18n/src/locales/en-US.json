@@ -33,7 +33,8 @@
     "done": "Done",
     "appearanceTitle": "Appearance",
     "connectTitle": "Connect a Provider",
-    "attributionTitle": "Attribution"
+    "attributionTitle": "Attribution",
+    "saveFailed": "Failed to finish setup. Please try again."
   },
   "settings": {
     "title": "Settings",

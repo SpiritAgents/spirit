@@ -33,7 +33,8 @@
     "done": "Готово",
     "appearanceTitle": "Внешний вид",
     "connectTitle": "Подключить провайдера",
-    "attributionTitle": "Атрибуция"
+    "attributionTitle": "Атрибуция",
+    "saveFailed": "Не удалось завершить настройку. Пожалуйста, попробуйте снова."
   },
   "settings": {
     "title": "Настройки",
