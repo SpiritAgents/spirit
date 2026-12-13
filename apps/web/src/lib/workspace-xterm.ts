@@ -125,8 +125,23 @@ export function createWorkspaceTerminalSession(
   let resizePtyDisposable: { dispose(): void } | undefined;
   let unsubPty: (() => void) | undefined;
   let sessionAlive = true;
+  let creating = true;
   let activePtyId: string | null = null;
   let untrackTheme: (() => void) | undefined;
+  type EarlyInteractivePtyEvent =
+    | { kind: "data"; data: string }
+    | { kind: "title"; title: string }
+    | { kind: "exit"; exitCode: number };
+  const pendingEventsById = new Map<string, EarlyInteractivePtyEvent[]>();
+
+  const recordEarlyEvent = (id: string, event: EarlyInteractivePtyEvent): void => {
+    const queue = pendingEventsById.get(id);
+    if (queue) {
+      queue.push(event);
+    } else {
+      pendingEventsById.set(id, [event]);
+    }
+  };
 
   const term = new Terminal({
     cursorBlink: true,
@@ -159,7 +174,7 @@ export function createWorkspaceTerminalSession(
     kind: "terminal",
     root: container,
     query: () => ({
-      editable: true,
+      editable: activePtyId !== null,
       canUndo: false,
       canRedo: false,
       hasSelection: term.hasSelection(),
@@ -169,7 +184,7 @@ export function createWorkspaceTerminalSession(
         copyTerminalSelection(term);
         return;
       }
-      if (command === "paste") {
+      if (command === "paste" && activePtyId !== null) {
         pasteTerminalClipboard(term);
         return;
       }
@@ -187,22 +202,32 @@ export function createWorkspaceTerminalSession(
     isSuspended: isResizeSuspended,
   });
 
+  const handleExit = (exitCode: number): void => {
+    term.write(`\r\n\x1b[90m[${shellExitedMessage(exitCode)}]\x1b[0m\r\n`);
+    activePtyId = null;
+    notifyEditCommandTargetsChanged();
+  };
+
   unsubPty = bridge.ptySubscribe({
     onData: (payload) => {
       if (payload.id === activePtyId) {
         term.write(payload.data);
+      } else if (creating) {
+        recordEarlyEvent(payload.id, { kind: "data", data: payload.data });
       }
     },
     onProcessTitle: (payload) => {
-      if (payload.id !== activePtyId) {
-        return;
+      if (payload.id === activePtyId) {
+        onTitleChange?.(payload.title);
+      } else if (creating) {
+        recordEarlyEvent(payload.id, { kind: "title", title: payload.title });
       }
-      onTitleChange?.(payload.title);
     },
     onExit: (payload) => {
       if (payload.id === activePtyId) {
-        term.write(`\r\n\x1b[90m[${shellExitedMessage(payload.exitCode)}]\x1b[0m\r\n`);
-        activePtyId = null;
+        handleExit(payload.exitCode);
+      } else if (creating) {
+        recordEarlyEvent(payload.id, { kind: "exit", exitCode: payload.exitCode });
       }
     },
   });
@@ -222,6 +247,8 @@ export function createWorkspaceTerminalSession(
       return;
     }
     sessionAlive = false;
+    creating = false;
+    pendingEventsById.clear();
     selectionDisposable.dispose();
     unregisterEditCommand();
     unsubPty?.();
@@ -247,6 +274,8 @@ export function createWorkspaceTerminalSession(
         rows: term.rows,
       });
     } catch (err) {
+      creating = false;
+      pendingEventsById.clear();
       if (!sessionAlive) {
         return;
       }
@@ -255,7 +284,9 @@ export function createWorkspaceTerminalSession(
       return;
     }
 
+    creating = false;
     if (!sessionAlive) {
+      pendingEventsById.clear();
       if (created.ok) {
         void bridge.ptyKill(created.id);
       }
@@ -263,13 +294,17 @@ export function createWorkspaceTerminalSession(
     }
 
     if (!created.ok) {
+      pendingEventsById.clear();
       onEmbedError(created.error);
       teardown();
       return;
     }
 
+    const earlyEvents = pendingEventsById.get(created.id) ?? [];
+    pendingEventsById.clear();
     ptyId = created.id;
     activePtyId = created.id;
+    notifyEditCommandTargetsChanged();
     onTitleChange?.(created.shellDisplayName);
     term.onData((data) => {
       bridge.ptyWrite(created.id, data);
@@ -279,6 +314,17 @@ export function createWorkspaceTerminalSession(
       bridge.ptyResize(created.id, cols, rows);
     });
     resizeController?.scheduleFit();
+
+    for (const event of earlyEvents) {
+      if (event.kind === "data") {
+        term.write(event.data);
+      } else if (event.kind === "title") {
+        onTitleChange?.(event.title);
+      } else {
+        handleExit(event.exitCode);
+        break;
+      }
+    }
 
     queueMicrotask(() => {
       if (sessionAlive) {

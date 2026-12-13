@@ -1,11 +1,17 @@
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 
+import {
+  notifyEditCommandTargetsChanged,
+  registerEditCommandTarget,
+} from "@/lib/edit-command-targets";
 import { configureWorkspaceTerminalLinks } from "@/lib/workspace-terminal-links";
 import { attachWorkspaceTerminalResizeObserver } from "@/lib/workspace-terminal-resize";
 import { readTerminalThemeFromDocument, trackTerminalTheme } from "@/lib/workspace-terminal-theme";
 import {
+  copyTerminalSelection,
   loadWorkspaceTerminalWebgl,
+  pasteTerminalClipboard,
   WORKSPACE_TERMINAL_FONT_FAMILY,
   type WorkspaceTerminalPtyBridge,
 } from "@/lib/workspace-xterm";
@@ -64,6 +70,17 @@ export function createWorkspaceTaskTerminalSession(
   let killRequestedDuringStart = false;
   let activePtyId: string | null = null;
   let settleExit: ((exitCode: number) => void) | undefined;
+  type EarlyPtyEvent = { kind: "data"; data: string } | { kind: "exit"; exitCode: number };
+  const pendingEventsById = new Map<string, EarlyPtyEvent[]>();
+
+  const recordEarlyEvent = (id: string, event: EarlyPtyEvent): void => {
+    const queue = pendingEventsById.get(id);
+    if (queue) {
+      queue.push(event);
+    } else {
+      pendingEventsById.set(id, [event]);
+    }
+  };
 
   const term = new Terminal({
     cursorBlink: true,
@@ -89,6 +106,33 @@ export function createWorkspaceTaskTerminalSession(
   const webglAddon = loadWorkspaceTerminalWebgl(term);
   fitAddon.fit();
 
+  const selectionDisposable = term.onSelectionChange(() => {
+    notifyEditCommandTargetsChanged();
+  });
+  const unregisterEditCommand = registerEditCommandTarget({
+    kind: "terminal",
+    root: container,
+    query: () => ({
+      editable: activePtyId !== null,
+      canUndo: false,
+      canRedo: false,
+      hasSelection: term.hasSelection(),
+    }),
+    dispatch: (command) => {
+      if (command === "copy") {
+        copyTerminalSelection(term);
+        return;
+      }
+      if (command === "paste" && activePtyId !== null) {
+        pasteTerminalClipboard(term);
+        return;
+      }
+      if (command === "selectAll") {
+        term.selectAll();
+      }
+    },
+  });
+
   const resizeController = attachWorkspaceTerminalResizeObserver({
     container,
     terminal: term,
@@ -108,19 +152,28 @@ export function createWorkspaceTaskTerminalSession(
     }
   });
 
+  const handleExit = (exitCode: number): void => {
+    activePtyId = null;
+    notifyEditCommandTargetsChanged();
+    term.write(`\r\n\x1b[90m[${exitedMessage(exitCode)}]\x1b[0m\r\n`);
+    const settle = settleExit;
+    settleExit = undefined;
+    settle?.(exitCode);
+  };
+
   const unsubPty = bridge.ptySubscribe({
     onData: (payload) => {
       if (payload.id === activePtyId) {
         term.write(payload.data);
+      } else if (starting) {
+        recordEarlyEvent(payload.id, { kind: "data", data: payload.data });
       }
     },
     onExit: (payload) => {
       if (payload.id === activePtyId) {
-        activePtyId = null;
-        term.write(`\r\n\x1b[90m[${exitedMessage(payload.exitCode)}]\x1b[0m\r\n`);
-        const settle = settleExit;
-        settleExit = undefined;
-        settle?.(payload.exitCode);
+        handleExit(payload.exitCode);
+      } else if (starting) {
+        recordEarlyEvent(payload.id, { kind: "exit", exitCode: payload.exitCode });
       }
     },
   });
@@ -137,6 +190,7 @@ export function createWorkspaceTaskTerminalSession(
     }
     starting = true;
     killRequestedDuringStart = false;
+    pendingEventsById.clear();
     let created: Awaited<ReturnType<WorkspaceTerminalPtyBridge["ptyCreate"]>>;
     let shouldKill = false;
     try {
@@ -148,14 +202,20 @@ export function createWorkspaceTaskTerminalSession(
         args: invocation.args,
         ...(opts.env !== undefined ? { env: opts.env } : {}),
       });
+    } catch (err) {
+      pendingEventsById.clear();
+      throw err;
     } finally {
       shouldKill = killRequestedDuringStart;
       killRequestedDuringStart = false;
       starting = false;
     }
     if (!created.ok) {
+      pendingEventsById.clear();
       throw new Error(created.error);
     }
+    const earlyEvents = pendingEventsById.get(created.id) ?? [];
+    pendingEventsById.clear();
     if (!sessionAlive) {
       void bridge.ptyKill(created.id);
       throw new Error("task terminal session is disposed");
@@ -164,12 +224,31 @@ export function createWorkspaceTaskTerminalSession(
       settleExit = resolve;
     });
     activePtyId = created.id;
+    notifyEditCommandTargetsChanged();
+    const alreadyExited = earlyEvents.some((event) => event.kind === "exit");
     if (shouldKill) {
-      void bridge.ptyKill(created.id);
+      if (!alreadyExited) {
+        void bridge.ptyKill(created.id);
+        return exitPromise;
+      }
+      for (const event of earlyEvents) {
+        if (event.kind === "exit") {
+          handleExit(event.exitCode);
+          break;
+        }
+      }
       return exitPromise;
     }
     if (opts.echoLine !== undefined) {
       term.write(`${opts.echoLine}\r\n`);
+    }
+    for (const event of earlyEvents) {
+      if (event.kind === "data") {
+        term.write(event.data);
+      } else {
+        handleExit(event.exitCode);
+        break;
+      }
     }
     return exitPromise;
   };
@@ -179,6 +258,7 @@ export function createWorkspaceTaskTerminalSession(
       return;
     }
     sessionAlive = false;
+    pendingEventsById.clear();
     const ptyId = activePtyId;
     activePtyId = null;
     // Settle a pending start() before unsubscribing: disposal is user termination and the
@@ -189,6 +269,8 @@ export function createWorkspaceTaskTerminalSession(
     if (ptyId !== null) {
       void bridge.ptyKill(ptyId);
     }
+    selectionDisposable.dispose();
+    unregisterEditCommand();
     unsubPty();
     dataDisposable.dispose();
     resizeDisposable.dispose();

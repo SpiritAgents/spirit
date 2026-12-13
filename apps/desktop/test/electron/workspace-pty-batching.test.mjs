@@ -213,3 +213,26 @@ test("does not poll pty.process while idle and throttles process-title checks du
     assert.equal(titleEvents[0].payload.title, "node");
   });
 });
+
+test("does not retain a dead session if onExit fires synchronously during listener attach", async () => {
+  await withTempCwd(async (cwd) => {
+    const fake = createFakePty("sh");
+    const syncExitPty = {
+      ...fake.pty,
+      onExit(listener) {
+        listener({ exitCode: 1, signal: undefined });
+        return { dispose: () => {} };
+      },
+    };
+    const manager = new WorkspacePtyManager({
+      loadPty: () => ({ spawn: () => syncExitPty }),
+    });
+    const webContents = createFakeWebContents();
+    const created = manager.createSession(webContents, { cwd, cols: 80, rows: 24 });
+    assert.equal(created.ok, true);
+    assert.equal(manager.assertOwner(webContents, created.id), null);
+    const exitEvents = webContents.sent.filter((e) => e.channel === "desktop:pty-exit");
+    assert.equal(exitEvents.length, 1);
+    assert.equal(exitEvents[0].payload.exitCode, 1);
+  });
+});

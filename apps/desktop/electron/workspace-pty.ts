@@ -318,41 +318,43 @@ export class WorkspacePtyManager {
       }
     });
 
-    this.sessions.set(id, {
-      webContentsId: wcId,
-      kill: () => {
-        drainAllOutputSync();
-        disposed = true;
-        clearFlushTimer();
-        clearProcessTitleTimer();
-        pendingChunks = [];
-        pendingChars = 0;
-        paused = false;
-        try {
-          pty.kill();
-        } catch {
-          /* ignore */
-        }
-      },
-      resize: (c: number, r: number) => {
-        try {
-          pty.resize(
-            Math.max(2, Math.min(512, Math.floor(c))),
-            Math.max(1, Math.min(256, Math.floor(r))),
-          );
-        } catch {
-          /* ignore */
-        }
-      },
-      write: (data: string) => {
-        try {
-          pty.write(data);
-          scheduleProcessTitleCheck();
-        } catch {
-          /* ignore */
-        }
-      },
-    });
+    if (!disposed) {
+      this.sessions.set(id, {
+        webContentsId: wcId,
+        kill: () => {
+          drainAllOutputSync();
+          disposed = true;
+          clearFlushTimer();
+          clearProcessTitleTimer();
+          pendingChunks = [];
+          pendingChars = 0;
+          paused = false;
+          try {
+            pty.kill();
+          } catch {
+            /* ignore */
+          }
+        },
+        resize: (c: number, r: number) => {
+          try {
+            pty.resize(
+              Math.max(2, Math.min(512, Math.floor(c))),
+              Math.max(1, Math.min(256, Math.floor(r))),
+            );
+          } catch {
+            /* ignore */
+          }
+        },
+        write: (data: string) => {
+          try {
+            pty.write(data);
+            scheduleProcessTitleCheck();
+          } catch {
+            /* ignore */
+          }
+        },
+      });
+    }
 
     return { ok: true, id, shellDisplayName: shellDisplayNameForResolvedShell(shellFile) };
   }
