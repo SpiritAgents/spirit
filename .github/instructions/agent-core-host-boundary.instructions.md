@@ -50,6 +50,8 @@ or extension return values.
 | Package           | Ownership                                                                                                                                                                                                                                                                                                                                                                     |
 | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `provider`        | Production provider contract root export (zero runtime deps: neutral messages, stream events, capability facets, semantic knobs, errors, context) plus opt-in subpaths (`presets/*` for reusable industry-standard protocols and `model-knowledge` for read-only model metadata). No AI SDK types on the contract boundary                                                    |
+| `extension-sdk`   | Zero-dependency, runtime-neutral extension runtime contracts (`SpiritExtensionContext`, desktop host/page/tab/view/WebView APIs, extension-hosted MCP transport contracts) and browser-safe page bridge, i18n, and context subscription helpers                                                                                                                               |
+| `oauth`           | Shared OAuth 2.1 PKCE runtime, loopback callback listener with state and RFC 9207 `iss` verification, token lifecycle/revocation, atomic secret credential management, background refresh scheduling, MCP extension authorization adapter, and browser-safe `@spiritagent/oauth/ui` authorization view model                                                                  |
 | `provider-host`   | Shared Provider Registry domain package: instance resolution, `<dataDir>/provider-models/` profile archive, unified semantic knob resolution, and provider connect and headless authorization orchestration                                                                                                                                                                   |
 | `api`             | Runtime-neutral DTOs, Host commands, events, snapshots, tool payloads, approval and work-location contracts                                                                                                                                                                                                                                                                   |
 | `config`          | `config.json` (`schemaVersion: 1`) shell schema, atomic I/O and locking, data paths, user-intent `providers[]` entries (`manualModels`, sparse `modelPreferences`), and credential slot channels (`value` / `env` / `keyring` / internal keyring `provider::{instanceId}::{slot}`). Does not depend on `agent-core` or own transport resolution, OAuth flows, or preset types |
@@ -98,6 +100,12 @@ contracts from `agent-core`.
   second MCP stack.
 - `extensions` collects contributions but does not own Tasks, Rules, Skills,
   MCP configuration, Hooks, or Provider registry semantics.
+- `@spiritagent/extension-toolkit` is an authoring/CLI package (`init`, `check`,
+  `pack`, `publish`, marketplace schemas); extensions must never declare a
+  runtime dependency on it or import it from extension source code. Runtime
+  extension contracts and page helpers belong in `@spiritagent/extension-sdk`,
+  and shared OAuth flows belong in `@spiritagent/oauth` (with browser-safe
+  authorization UI state in `@spiritagent/oauth/ui`).
 - `server` must not import `workbench`, `http`, or `web`.
 - Domain Node entry points must not import Electron or React. React is limited
   to declared browser presentation entry points such as `sessions/src/lib`

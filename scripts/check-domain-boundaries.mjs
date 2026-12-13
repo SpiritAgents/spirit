@@ -316,6 +316,11 @@ export function runDomainBoundaryChecks(rootDir = defaultRoot) {
           .concat(Object.keys(manifest.devDependencies ?? {}))
           .concat(Object.keys(manifest.peerDependencies ?? {})),
       ),
+      runtimeDependencies: new Set(
+        Object.keys(manifest.dependencies ?? {})
+          .concat(Object.keys(manifest.peerDependencies ?? {}))
+          .concat(Object.keys(manifest.optionalDependencies ?? {})),
+      ),
     });
   }
 
@@ -325,7 +330,20 @@ export function runDomainBoundaryChecks(rootDir = defaultRoot) {
     }
   }
 
-  for (const [name, { collection, dependencies }] of packages) {
+  for (const [name, { collection, dependencies, runtimeDependencies }] of packages) {
+    if (name === "@spiritagent/extension-sdk" && runtimeDependencies.size > 0) {
+      errors.push(
+        `${name} must remain zero-dependency; found runtime dependencies: ${[...runtimeDependencies].sort().join(", ")}`,
+      );
+    }
+    if (
+      (collection === "extensions" || collection === "extensions/providers") &&
+      runtimeDependencies.has("@spiritagent/extension-toolkit")
+    ) {
+      errors.push(
+        `${name} must not declare a runtime dependency on @spiritagent/extension-toolkit; use @spiritagent/extension-sdk or @spiritagent/oauth`,
+      );
+    }
     for (const dependency of dependencies) {
       if (UI_FREE_DOMAIN_PACKAGES.has(name) && FORBIDDEN_UI_PACKAGES.includes(dependency)) {
         errors.push(`${name} must not depend on ${dependency}`);
@@ -370,12 +388,38 @@ export function runDomainBoundaryChecks(rootDir = defaultRoot) {
   const nodeDomainPackages = new Set(
     [...packages.keys()].filter((pkgName) => !BROWSER_ONLY_PACKAGES.has(pkgName)),
   );
+  const extensionUiPathPattern = /^extensions\/(?:providers\/)?[^/]+\/src\/ui\//u;
   const reactPresentationPaths = [
-    /^extensions\/(?:providers\/)?[^/]+\/src\/ui\//u,
+    extensionUiPathPattern,
     /^packages\/extensions\/src\/extension-ui-kit\//u,
     /^packages\/sessions\/src\/lib\//u,
   ];
   const nodeBuiltins = new Set(builtinModules);
+  const oauthUiReachableFiles = new Set();
+  const oauthPkg = packages.get("@spiritagent/oauth");
+  if (oauthPkg) {
+    const oauthSrcFiles = sourceFiles(path.join(oauthPkg.pkgRoot, "src")).filter(
+      (file) => !/\.test\.[cm]?[jt]sx?$/u.test(file),
+    );
+    const oauthFileSet = new Set(oauthSrcFiles);
+    const uiEntry = path.join(oauthPkg.pkgRoot, "src", "ui.ts");
+    if (oauthFileSet.has(uiEntry)) {
+      const queue = [uiEntry];
+      oauthUiReachableFiles.add(uiEntry);
+      while (queue.length > 0) {
+        const current = queue.pop();
+        const specifiers = extractModuleSpecifiers(fs.readFileSync(current, "utf8"));
+        for (const entry of specifiers) {
+          if (entry.typeOnly) continue;
+          const target = resolveLocalModule(current, entry.specifier, oauthPkg.pkgRoot, oauthFileSet);
+          if (target && !oauthUiReachableFiles.has(target)) {
+            oauthUiReachableFiles.add(target);
+            queue.push(target);
+          }
+        }
+      }
+    }
+  }
   // The session database has one writer per data directory: the Spirit Server daemon.
   // Every other package reaches session data through daemon RPC.
   const sessionStoreOwners = new Set(["@spiritagent/server"]);
@@ -391,12 +435,21 @@ export function runDomainBoundaryChecks(rootDir = defaultRoot) {
     return target.startsWith(sessionStoreDirectory);
   }
 
-  for (const [name, { directory, pkgRoot }] of packages) {
+  for (const [name, { collection, directory, pkgRoot }] of packages) {
     const domain = directory;
     for (const file of sourceFiles(path.join(pkgRoot, "src"))) {
       const relative = path.relative(root, file).replaceAll(path.sep, "/");
       const source = fs.readFileSync(file, "utf8");
       for (const { specifier, typeOnly } of extractModuleSpecifiers(source)) {
+        if (
+          (collection === "extensions" || collection === "extensions/providers") &&
+          (specifier === "@spiritagent/extension-toolkit" ||
+            specifier.startsWith("@spiritagent/extension-toolkit/"))
+        ) {
+          errors.push(
+            `${relative}: extensions must not import @spiritagent/extension-toolkit (${specifier}); use @spiritagent/extension-sdk or @spiritagent/oauth`,
+          );
+        }
         if (
           UI_FREE_DOMAIN_PACKAGES.has(name) &&
           FORBIDDEN_UI_PACKAGES.some(
@@ -439,6 +492,35 @@ export function runDomainBoundaryChecks(rootDir = defaultRoot) {
         ) {
           errors.push(`${relative}: only the daemon may use the session store`);
         }
+        const isTestFile = /\.test\.[cm]?[jt]sx?$/u.test(file);
+        const builtin = specifier.startsWith("node:") ? specifier.slice(5) : specifier;
+        if (!isTestFile && extensionUiPathPattern.test(relative)) {
+          if (specifier === "@spiritagent/oauth") {
+            errors.push(
+              `${relative}: extension UI must not import Node-only @spiritagent/oauth; use @spiritagent/oauth/ui`,
+            );
+          }
+          if (nodeBuiltins.has(builtin)) {
+            errors.push(`${relative}: extension UI must not import Node builtin ${specifier}`);
+          }
+        }
+        if (
+          !isTestFile &&
+          (domain === "api" ||
+            domain === "provider" ||
+            domain === "extension-sdk" ||
+            oauthUiReachableFiles.has(file))
+        ) {
+          // Note: @spiritagent/provider/presets/* may use node:crypto; root contract stays Node-free.
+          const isProviderPreset = relative.startsWith("packages/provider/src/presets/");
+          if (!isProviderPreset && nodeBuiltins.has(builtin)) {
+            const label =
+              oauthUiReachableFiles.has(file) && relative !== "packages/oauth/src/ui.ts"
+                ? `${relative} (reachable from packages/oauth/src/ui.ts)`
+                : relative;
+            errors.push(`${label}: runtime-neutral contract must not import ${specifier}`);
+          }
+        }
         if (!nodeDomainPackages.has(name) || typeOnly) continue;
         if (specifier === "electron" || specifier.startsWith("electron/")) {
           errors.push(`${relative}: Node domain must not import Electron`);
@@ -451,16 +533,6 @@ export function runDomainBoundaryChecks(rootDir = defaultRoot) {
           !reactPresentationPaths.some((pattern) => pattern.test(relative))
         ) {
           errors.push(`${relative}: React is limited to declared browser presentation entry points`);
-        }
-        if ((domain === "api" || domain === "provider") && !/\.test\.[cm]?[jt]sx?$/u.test(file)) {
-          // Note: @spiritagent/provider/presets/* may use node:crypto; root contract stays Node-free.
-          const isProviderPreset = relative.startsWith("packages/provider/src/presets/");
-          if (!isProviderPreset) {
-            const builtin = specifier.startsWith("node:") ? specifier.slice(5) : specifier;
-            if (nodeBuiltins.has(builtin)) {
-              errors.push(`${relative}: runtime-neutral contract must not import ${specifier}`);
-            }
-          }
         }
       }
     }
