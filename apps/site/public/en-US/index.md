@@ -41,7 +41,7 @@ Placeholder for now.
 
 - [Docs](/en-US/docs)
 - [Changelog](https://github.com/SpiritAgents/spirit/releases)
-- [Open source licenses](/notice.md)
+- [Open Source Licenses](/notice.md)
 
 © 2026 Spirit. Open source AI agent.
 
