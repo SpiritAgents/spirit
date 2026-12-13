@@ -46,6 +46,7 @@ import {
 } from "./media-preview-assets.js";
 import { openSystemTerminalInDirectory } from "./open-system-terminal.js";
 import { PRODUCT_DISPLAY_NAME } from "./product-display-name.js";
+import { safeSendToWindow } from "./safe-window-send.js";
 import { listSystemFonts } from "./system-fonts.js";
 import { toggleBrowserWindowFullScreen } from "./window-fullscreen.js";
 import type { WorkspacePtyManager } from "./workspace-pty.js";
@@ -64,20 +65,19 @@ export function registerHostEventSubscriptions(deps: HostEventSubscriptionDeps):
       for (const window of BrowserWindow.getAllWindows()) {
         // A crashed webContents cannot receive IPC (sending throws EPIPE); the crash page
         // reload re-enables delivery, so skipping here is safe.
-        if (window.isDestroyed() || window.webContents.isCrashed()) {
+        if (
+          window.isDestroyed() ||
+          window.webContents.isDestroyed() ||
+          window.webContents.isCrashed()
+        ) {
           continue;
         }
         const webContents = window.webContents;
         const previous = runtimeState.lastLivePushByWebContents.get(webContents);
         const delta = previous ? diffLiveSnapshots(previous, snapshot) : undefined;
         const payload: DesktopLiveUpdate = delta ?? { kind: "full", snapshot };
-        try {
-          webContents.send("desktop:dream-updated", payload);
+        if (safeSendToWindow(window, "desktop:dream-updated", payload)) {
           runtimeState.lastLivePushByWebContents.set(webContents, snapshot);
-        } catch {
-          // The renderer may die between the isCrashed() check above and the send; the next
-          // emit retries against the unchanged baseline, and a reloaded renderer resets the
-          // baseline via did-finish-load.
         }
       }
     }),
@@ -86,9 +86,7 @@ export function registerHostEventSubscriptions(deps: HostEventSubscriptionDeps):
   runtimeState.registerSubscription(
     desktopHostService.subscribeDesktopAutomationsUpdates((snapshot) => {
       for (const window of BrowserWindow.getAllWindows()) {
-        if (!window.isDestroyed()) {
-          window.webContents.send("desktop:automations-updated", snapshot);
-        }
+        safeSendToWindow(window, "desktop:automations-updated", snapshot);
       }
     }),
   );
@@ -96,9 +94,7 @@ export function registerHostEventSubscriptions(deps: HostEventSubscriptionDeps):
   runtimeState.registerSubscription(
     desktopHostService.subscribeDesktopTasksUpdates((items) => {
       for (const window of BrowserWindow.getAllWindows()) {
-        if (!window.isDestroyed()) {
-          window.webContents.send("desktop:tasks-updated", items);
-        }
+        safeSendToWindow(window, "desktop:tasks-updated", items);
       }
     }),
   );
@@ -112,9 +108,10 @@ export function registerHostEventSubscriptions(deps: HostEventSubscriptionDeps):
       for (const window of BrowserWindow.getAllWindows()) {
         if (
           !window.isDestroyed() &&
+          !window.webContents.isDestroyed() &&
           workspaceWindowIdForWebContents(window.webContents) === windowId
         ) {
-          window.webContents.send("desktop:workspace-tool-tabs-updated", snapshot);
+          safeSendToWindow(window, "desktop:workspace-tool-tabs-updated", snapshot);
         }
       }
     }),
@@ -125,9 +122,10 @@ export function registerHostEventSubscriptions(deps: HostEventSubscriptionDeps):
       for (const window of BrowserWindow.getAllWindows()) {
         if (
           !window.isDestroyed() &&
+          !window.webContents.isDestroyed() &&
           workspaceWindowIdForWebContents(window.webContents) === event.windowId
         ) {
-          window.webContents.send("desktop:extension-tab-event", event);
+          safeSendToWindow(window, "desktop:extension-tab-event", event);
         }
       }
     }),
@@ -138,9 +136,10 @@ export function registerHostEventSubscriptions(deps: HostEventSubscriptionDeps):
       for (const window of BrowserWindow.getAllWindows()) {
         if (
           !window.isDestroyed() &&
+          !window.webContents.isDestroyed() &&
           workspaceWindowIdForWebContents(window.webContents) === event.windowId
         ) {
-          window.webContents.send("desktop:extension-web-view-event", event);
+          safeSendToWindow(window, "desktop:extension-web-view-event", event);
         }
       }
     }),
