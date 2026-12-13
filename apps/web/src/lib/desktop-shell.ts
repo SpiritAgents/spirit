@@ -22,6 +22,18 @@ export function isNativeTranslucencySupported(): boolean {
   return isNativeTranslucencyPlatform(desktopShellPlatform());
 }
 
+/** Platforms where Electron `status-tray.ts` creates a native menu-bar / system-tray icon. */
+export function isStatusTrayPlatform(
+  platform: DesktopPlatform | undefined,
+): platform is "win32" | "darwin" {
+  return platform === "win32" || platform === "darwin";
+}
+
+/** Whether the current host supports a native status-bar / system-tray icon (macOS & Windows Electron only). */
+export function isStatusTraySupported(): boolean {
+  return isStatusTrayPlatform(desktopShellPlatform());
+}
+
 /** True only in the Spirit Electron window (preload injects the native shell bridge). */
 export function isElectronChrome(): boolean {
   return isElectronHostBridgeAvailable();
