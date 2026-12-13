@@ -57,6 +57,7 @@ function applyUiLayoutZoomAction(
 }
 
 export type UseDesktopKeyboardShortcutsOptions = {
+  disabled?: boolean;
   runtime: DesktopRuntime;
   activeSurfaceRef: MutableRefObject<AppSurface>;
   conversationAbortShortcutEligibleRef: MutableRefObject<boolean>;
@@ -77,6 +78,7 @@ export type UseDesktopKeyboardShortcutsOptions = {
 };
 
 export function useDesktopKeyboardShortcuts({
+  disabled = false,
   runtime,
   activeSurfaceRef,
   conversationAbortShortcutEligibleRef,
@@ -105,6 +107,9 @@ export function useDesktopKeyboardShortcuts({
     workspaceToolTabsRef.current = workspaceToolTabs;
   }, [workspaceToolTabs, workspaceToolsOpen]);
   useEffect(() => {
+    if (disabled) {
+      return;
+    }
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) {
         return;
@@ -121,12 +126,15 @@ export function useDesktopKeyboardShortcuts({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [disabled]);
 
   // Cmd+B must run in capture: Lexical's $handleKeyDown preventDefaults exact
   // Mod+B (bold) on the editor root before any window bubble listener can toggle.
   // Other host shortcuts stay on bubble so inner surfaces can veto via preventDefault.
   useEffect(() => {
+    if (disabled) {
+      return;
+    }
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) {
         return;
@@ -150,11 +158,14 @@ export function useDesktopKeyboardShortcuts({
     };
     window.addEventListener("keydown", onKeyDown, { capture: true });
     return () => window.removeEventListener("keydown", onKeyDown, { capture: true });
-  }, [moveBackgroundShortcutTargetRef, runtime, threadSidebarChromeApiRef]);
+  }, [disabled, moveBackgroundShortcutTargetRef, runtime, threadSidebarChromeApiRef]);
 
   // Cmd+Opt+B is not stolen by Lexical (isBold requires an exact modifier match).
   // Capture here is pairing with Cmd+B, not a necessity for the same bug.
   useEffect(() => {
+    if (disabled) {
+      return;
+    }
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) {
         return;
@@ -174,12 +185,15 @@ export function useDesktopKeyboardShortcuts({
     };
     window.addEventListener("keydown", onKeyDown, { capture: true });
     return () => window.removeEventListener("keydown", onKeyDown, { capture: true });
-  }, [activeSurfaceRef, toggleWorkspaceTools]);
+  }, [activeSurfaceRef, disabled, toggleWorkspaceTools]);
 
   // Cmd/Ctrl+Shift+M — enter/exit workspace tools full screen. Registered in the renderer
   // (not the Electron View menu) and limited to the conversation surface; Esc never exits.
   // Capture phase pairs with the Cmd+Opt+B handler above.
   useEffect(() => {
+    if (disabled) {
+      return;
+    }
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) {
         return;
@@ -199,9 +213,12 @@ export function useDesktopKeyboardShortcuts({
     };
     window.addEventListener("keydown", onKeyDown, { capture: true });
     return () => window.removeEventListener("keydown", onKeyDown, { capture: true });
-  }, [activeSurfaceRef, toggleWorkspaceToolsFullScreen]);
+  }, [activeSurfaceRef, disabled, toggleWorkspaceToolsFullScreen]);
 
   useEffect(() => {
+    if (disabled) {
+      return;
+    }
     const onKeyDown = (event: KeyboardEvent) => {
       const action = resolveModTNewToolTabShortcutAction(
         {
@@ -223,9 +240,12 @@ export function useDesktopKeyboardShortcuts({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [activeSurfaceRef]);
+  }, [activeSurfaceRef, disabled]);
 
   useEffect(() => {
+    if (disabled) {
+      return;
+    }
     const onKeyDown = (event: KeyboardEvent) => {
       const action = resolveModBackslashSplitShortcutAction(
         {
@@ -249,10 +269,13 @@ export function useDesktopKeyboardShortcuts({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [activeSurfaceRef]);
+  }, [activeSurfaceRef, disabled]);
 
   // Physical Ctrl+C — abort the in-flight turn; composer may still have draft text.
   useEffect(() => {
+    if (disabled) {
+      return;
+    }
     const onKeyDown = (event: KeyboardEvent) => {
       if (
         !shouldTriggerConversationAbortShortcut(event, {
@@ -274,12 +297,13 @@ export function useDesktopKeyboardShortcuts({
     activeSurfaceRef,
     conversationAbortShortcutEligibleRef,
     conversationAbortShortcutTargetRef,
+    disabled,
     runtime,
   ]);
 
   // Cmd/Ctrl+N — global new session (macOS menu accelerator handles this; skip here).
   useEffect(() => {
-    if (desktopShellPlatform() === "darwin") {
+    if (disabled || desktopShellPlatform() === "darwin") {
       return;
     }
     const onKeyDown = (event: KeyboardEvent) => {
@@ -297,19 +321,22 @@ export function useDesktopKeyboardShortcuts({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [handleNewThread]);
+  }, [disabled, handleNewThread]);
 
   useEffect(() => {
+    if (disabled) {
+      return;
+    }
     const shell = getElectronShellBridge();
     if (!shell) {
       return;
     }
     return shell.subscribeNewSession(handleNewThread);
-  }, [handleNewThread]);
+  }, [disabled, handleNewThread]);
 
   // Cmd/Ctrl+, — open settings (macOS menu accelerator handles this; skip here).
   useEffect(() => {
-    if (desktopShellPlatform() === "darwin") {
+    if (disabled || desktopShellPlatform() === "darwin") {
       return;
     }
     const onKeyDown = (event: KeyboardEvent) => {
@@ -332,17 +359,23 @@ export function useDesktopKeyboardShortcuts({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [activeSurfaceRef, handleOpenSettings]);
+  }, [activeSurfaceRef, disabled, handleOpenSettings]);
 
   useEffect(() => {
+    if (disabled) {
+      return;
+    }
     const shell = getElectronShellBridge();
     if (!shell) {
       return;
     }
     return shell.subscribeOpenSettings(handleOpenSettings);
-  }, [handleOpenSettings]);
+  }, [disabled, handleOpenSettings]);
 
   useEffect(() => {
+    if (disabled) {
+      return;
+    }
     const onKeyDown = (event: KeyboardEvent) => {
       const action = resolveModBracketHistoryShortcutAction({
         defaultPrevented: event.defaultPrevented,
@@ -365,9 +398,12 @@ export function useDesktopKeyboardShortcuts({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [handleGoBack, handleGoForward]);
+  }, [disabled, handleGoBack, handleGoForward]);
 
   useEffect(() => {
+    if (disabled) {
+      return;
+    }
     const onKeyDown = (event: KeyboardEvent) => {
       if (
         !shouldTriggerSettingsEscapeShortcut(event, {
@@ -381,9 +417,12 @@ export function useDesktopKeyboardShortcuts({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [activeSurfaceRef, handleCloseSettings]);
+  }, [activeSurfaceRef, disabled, handleCloseSettings]);
 
   useEffect(() => {
+    if (disabled) {
+      return;
+    }
     const onKeyDown = (event: KeyboardEvent) => {
       const action = resolveModPShortcutAction({
         defaultPrevented: event.defaultPrevented,
@@ -403,12 +442,15 @@ export function useDesktopKeyboardShortcuts({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [setActionPickerOpen, setFilePickerOpen]);
+  }, [disabled, setActionPickerOpen, setFilePickerOpen]);
 
   // Cmd/Ctrl+1..9 — sessions by sidebar visual order, or workspace tabs when
   // the last pointer/focus is inside the open right panel. Fires even in
   // editable targets. Embedded Browser webview keys stay in the guest.
   useEffect(() => {
+    if (disabled) {
+      return;
+    }
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target;
       setWorkspacePanelRegionActive(
@@ -456,11 +498,11 @@ export function useDesktopKeyboardShortcuts({
       window.removeEventListener("pointerdown", onPointerDown, true);
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [focusWorkspaceToolTab, handleSelectSession]);
+  }, [disabled, focusWorkspaceToolTab, handleSelectSession]);
 
   // Cmd/Ctrl+= / - / 0 — UI layout zoom (macOS menu accelerator handles this; skip here).
   useEffect(() => {
-    if (desktopShellPlatform() === "darwin") {
+    if (disabled || desktopShellPlatform() === "darwin") {
       return;
     }
     const onKeyDown = (event: KeyboardEvent) => {
@@ -486,9 +528,12 @@ export function useDesktopKeyboardShortcuts({
     };
     window.addEventListener("keydown", onKeyDown, { capture: true });
     return () => window.removeEventListener("keydown", onKeyDown, { capture: true });
-  }, [uiLayoutScaleApi]);
+  }, [disabled, uiLayoutScaleApi]);
 
   useEffect(() => {
+    if (disabled) {
+      return;
+    }
     const shell = getElectronShellBridge();
     if (!shell) {
       return;
@@ -496,5 +541,5 @@ export function useDesktopKeyboardShortcuts({
     return shell.subscribeUiLayoutZoom((action) => {
       applyUiLayoutZoomAction(action, uiLayoutScaleApi);
     });
-  }, [uiLayoutScaleApi]);
+  }, [disabled, uiLayoutScaleApi]);
 }

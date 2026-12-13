@@ -43,8 +43,10 @@ export function AppGlobalOverlays({
   workspaceTools,
   shellUnderlayHidden,
 }: AppGlobalOverlaysProps) {
-  const actionPickerMounted = useLatchedOpen(composer.actionPickerOpen);
-  const filePickerMounted = useLatchedOpen(composer.filePickerOpen);
+  const actionPickerOpen = !shellUnderlayHidden && composer.actionPickerOpen;
+  const filePickerOpen = !shellUnderlayHidden && composer.filePickerOpen;
+  const actionPickerMounted = useLatchedOpen(actionPickerOpen);
+  const filePickerMounted = useLatchedOpen(filePickerOpen);
 
   return (
     <>
@@ -64,7 +66,7 @@ export function AppGlobalOverlays({
       <Suspense fallback={null}>
         {actionPickerMounted ? (
           <ActionPickerDialog
-            open={composer.actionPickerOpen}
+            open={actionPickerOpen}
             onOpenChange={composer.setActionPickerOpen}
             onSelect={composer.runActionPaletteItem}
             onSavePatch={runtime.saveSettingsPatch}
@@ -81,7 +83,7 @@ export function AppGlobalOverlays({
       <Suspense fallback={null}>
         {filePickerMounted ? (
           <WorkspaceFilePickerDialog
-            open={composer.filePickerOpen}
+            open={filePickerOpen}
             onOpenChange={composer.setFilePickerOpen}
             workspaceRoot={snapshot?.workspaceRoot ?? ""}
             workspaceBinding={snapshot?.workspaceBinding ?? "project"}
