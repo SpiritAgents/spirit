@@ -8,6 +8,7 @@ import { ensureInitialLocaleLoaded, getStoredLanguage } from "./lib/i18n";
 import { FALLBACK_LANGUAGE } from "@spiritagent/i18n/ui-locale";
 import App from "./App";
 import { RendererErrorBoundary } from "./components/renderer-error-boundary";
+import { DialogLabelsProvider } from "@spiritagent/ui/dialog";
 import { UiPortalProvider } from "@spiritagent/ui/portal";
 import { installScrollHoverKeepalive } from "@spiritagent/ui/scroll-hover-keepalive";
 import { Toaster } from "@/components/ui/sonner";
@@ -60,20 +61,26 @@ if (!rootElement) {
 function WorkbenchRoot() {
   const { t } = useTranslation();
   const modelPickerLabels = useMemo(() => desktopModelPickerLabels(t), [t]);
+  const dialogLabels = useMemo(() => ({ close: t("common.close") }), [t]);
 
   return (
     <StrictMode>
       <AppearanceProvider>
         <ModelPickerRuntimeProvider value={desktopModelPickerRuntime}>
           <ModelPickerLabelsProvider value={modelPickerLabels}>
-            <UiPortalProvider getContainer={getUiLayoutPortalContainer}>
-              <Toaster position="bottom-right" />
-              <TooltipProvider delayDuration={300} getPortalContainer={getUiLayoutPortalContainer}>
-                <WorkspaceToolsChromeProvider>
-                  <App />
-                </WorkspaceToolsChromeProvider>
-              </TooltipProvider>
-            </UiPortalProvider>
+            <DialogLabelsProvider value={dialogLabels}>
+              <UiPortalProvider getContainer={getUiLayoutPortalContainer}>
+                <Toaster position="bottom-right" />
+                <TooltipProvider
+                  delayDuration={300}
+                  getPortalContainer={getUiLayoutPortalContainer}
+                >
+                  <WorkspaceToolsChromeProvider>
+                    <App />
+                  </WorkspaceToolsChromeProvider>
+                </TooltipProvider>
+              </UiPortalProvider>
+            </DialogLabelsProvider>
           </ModelPickerLabelsProvider>
         </ModelPickerRuntimeProvider>
       </AppearanceProvider>

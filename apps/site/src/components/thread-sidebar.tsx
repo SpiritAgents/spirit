@@ -983,7 +983,7 @@ function ThreadSidebarInner({
           }
         }}
       >
-        <DialogContent className="sm:max-w-md" showCloseButton>
+        <DialogContent className="sm:max-w-md" showCloseButton closeLabel={t("common.close")}>
           <DialogHeader>
             <DialogTitle>
               {t("threadSidebar.deleteThreadConfirmTitle", {
@@ -1037,7 +1037,7 @@ function ThreadSidebarInner({
           }
         }}
       >
-        <DialogContent className="sm:max-w-md" showCloseButton>
+        <DialogContent className="sm:max-w-md" showCloseButton closeLabel={t("common.close")}>
           <DialogHeader>
             <DialogTitle>
               {t("threadSidebar.removeWorkspaceConfirmTitle", {
