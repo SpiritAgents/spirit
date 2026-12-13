@@ -497,7 +497,9 @@ export function ComposerSurface({
           !e.shiftKey &&
           !e.ctrlKey &&
           !e.metaKey &&
-          !e.nativeEvent.isComposing;
+          !e.altKey &&
+          !e.nativeEvent.isComposing &&
+          e.nativeEvent.keyCode !== 229;
         // When a slash/file suggestion already preventDefault'ed, submission must not proceed
         if (plainEnter) {
           if (e.defaultPrevented) {
