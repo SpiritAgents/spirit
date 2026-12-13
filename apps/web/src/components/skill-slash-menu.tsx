@@ -14,6 +14,7 @@ import type { SkillSlashSuggestion, SkillSlashSuggestionKind } from "@spiritagen
 type SkillSlashMenuProps = {
   suggestions: SkillSlashSuggestion[];
   selectedIndex: number;
+  onSelectedIndexChange?: (index: number) => void;
   onApplySuggestion(suggestion: SkillSlashSuggestion): void;
 };
 
@@ -25,13 +26,19 @@ function SlashSuggestionIcon({ kind }: { kind: SkillSlashSuggestionKind }) {
 export function SkillSlashMenu({
   suggestions,
   selectedIndex,
+  onSelectedIndexChange,
   onApplySuggestion,
 }: SkillSlashMenuProps) {
   const { t } = useTranslation();
   const menuRef = useRef<HTMLDivElement | null>(null);
-  const { highlightedIndex, menuPointerHandlers, getItemPointerHandlers } =
-    useComposerSuggestionMenuHighlight(selectedIndex, suggestions.length);
-  useComposerSuggestionMenuKeyboardScroll(selectedIndex, menuRef, "data-skill-slash-index");
+  const { highlightedIndex, isPointerSelection, menuPointerHandlers, getItemPointerHandlers } =
+    useComposerSuggestionMenuHighlight(selectedIndex, suggestions.length, onSelectedIndexChange);
+  useComposerSuggestionMenuKeyboardScroll(
+    selectedIndex,
+    menuRef,
+    "data-skill-slash-index",
+    isPointerSelection,
+  );
 
   if (suggestions.length === 0) {
     return <div className="px-2 py-2.5 text-xs text-muted-foreground">{t("app.noMatches")}</div>;

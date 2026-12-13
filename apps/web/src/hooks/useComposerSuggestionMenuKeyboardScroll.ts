@@ -11,9 +11,10 @@ export function useComposerSuggestionMenuKeyboardScroll(
   selectedIndex: number,
   menuRef: RefObject<HTMLElement | null>,
   itemDataAttribute: ComposerSuggestionItemDataAttribute,
+  skipScroll = false,
 ) {
   useLayoutEffect(() => {
-    if (selectedIndex < 0 || !menuRef.current) {
+    if (skipScroll || selectedIndex < 0 || !menuRef.current) {
       return;
     }
 
@@ -30,5 +31,5 @@ export function useComposerSuggestionMenuKeyboardScroll(
     }
 
     scrollIntoViewportWithPadding(viewport, item, menuRef.current.parentElement);
-  }, [itemDataAttribute, menuRef, selectedIndex]);
+  }, [itemDataAttribute, menuRef, selectedIndex, skipScroll]);
 }

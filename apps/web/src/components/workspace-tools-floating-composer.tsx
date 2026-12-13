@@ -924,6 +924,7 @@ export function WorkspaceToolsFloatingComposer({
               <WorkspaceFileReferenceMenu
                 items={composerDock.atReferenceMenuItems}
                 selectedIndex={composerDock.fileReferenceSelectedIndex}
+                onSelectedIndexChange={composerDock.onFileReferenceSelectedIndexChange}
                 onApplyFile={composerDock.onApplyFileReferenceSuggestion}
                 onApplySession={composerDock.onApplySessionReferenceSuggestion}
                 onOpenSessions={composerDock.onOpenAtReferenceSessions}
@@ -943,6 +944,7 @@ export function WorkspaceToolsFloatingComposer({
               <SkillSlashMenu
                 suggestions={composerDock.slashSuggestions}
                 selectedIndex={composerDock.slashSelectedIndex}
+                onSelectedIndexChange={composerDock.onSlashSelectedIndexChange}
                 onApplySuggestion={composerDock.onApplySlashSuggestionItem}
               />
             ) : null}

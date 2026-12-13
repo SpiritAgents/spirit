@@ -15,6 +15,7 @@ import { cn } from "@spiritagent/ui/cn";
 type WorkspaceFileReferenceMenuProps = {
   items: AtReferenceMenuItem[];
   selectedIndex: number;
+  onSelectedIndexChange?: (index: number) => void;
   onApplyFile(path: string, options?: { isPlan?: boolean }): void;
   onApplySession(session: { path: string; title: string; sessionId?: string }): void;
   onOpenSessions(): void;
@@ -24,6 +25,7 @@ type WorkspaceFileReferenceMenuProps = {
 export function WorkspaceFileReferenceMenu({
   items,
   selectedIndex,
+  onSelectedIndexChange,
   onApplyFile,
   onApplySession,
   onOpenSessions,
@@ -31,12 +33,13 @@ export function WorkspaceFileReferenceMenu({
 }: WorkspaceFileReferenceMenuProps) {
   const { t } = useTranslation();
   const menuRef = useRef<HTMLDivElement | null>(null);
-  const { highlightedIndex, menuPointerHandlers, getItemPointerHandlers } =
-    useComposerSuggestionMenuHighlight(selectedIndex, items.length);
+  const { highlightedIndex, isPointerSelection, menuPointerHandlers, getItemPointerHandlers } =
+    useComposerSuggestionMenuHighlight(selectedIndex, items.length, onSelectedIndexChange);
   useComposerSuggestionMenuKeyboardScroll(
     selectedIndex,
     menuRef,
     "data-workspace-file-reference-index",
+    isPointerSelection,
   );
 
   if (items.length === 0) {
