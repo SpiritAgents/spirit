@@ -12,8 +12,8 @@ export function HomePage() {
   return (
     <>
       <SiteNav />
-      <Hero />
       <main className="relative z-10">
+        <Hero />
         <LandingAgentScaffold />
         <LandingContentScaffold />
         <LandingTrioScaffold />
