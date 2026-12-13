@@ -20,6 +20,7 @@ import { callDesktopRemoteControl } from "@spiritagent/sessions/host/remote-cont
 import { spiritDataDir } from "@spiritagent/sessions/host/storage";
 
 import { rememberEditCommandState } from "./application-menu.js";
+import { readClipboardFilePathsFromReader } from "./clipboard-file-paths.js";
 import { recordRendererError, type RendererErrorReport } from "./crash-report.js";
 import { clampUiLayoutScaleValue, type DesktopConfigFlagsReader } from "./desktop-config-flags.js";
 import { buildRemoteControlParams, createDesktopInvokeDispatcher } from "./desktop-ipc-dispatch.js";
@@ -240,6 +241,14 @@ export function registerDesktopIpcHandlers(deps: DesktopIpcHandlerDeps): void {
       await writeFile(filePath, Buffer.from(base64, "base64"));
       return filePath;
     },
+  );
+
+  trustedIpc.on(
+    "desktop:read-clipboard-file-paths",
+    (event) => {
+      event.returnValue = readClipboardFilePathsFromReader(clipboard, process.platform);
+    },
+    { returnValue: [] },
   );
 
   trustedIpc.handle("desktop:ingest-clipboard-image", async () => {

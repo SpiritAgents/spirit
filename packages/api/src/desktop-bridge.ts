@@ -269,6 +269,7 @@ export interface DesktopShellBridge {
   readClipboardText(): string;
   writeClipboardText(text: string): void;
   readClipboardContentKinds(): { hasText: boolean; hasImage: boolean; hasFile: boolean };
+  readClipboardFilePaths(): string[];
   pasteIntoFocusedContent(): void;
   getWindowFullScreen(): Promise<boolean>;
   subscribeWindowFullScreen(callback: (fullScreen: boolean) => void): () => void;

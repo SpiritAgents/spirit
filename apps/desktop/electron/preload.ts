@@ -526,6 +526,12 @@ const spiritDesktopApi = {
       hasFile: formats.includes("text/uri-list"),
     };
   },
+  readClipboardFilePaths() {
+    const result = ipcRenderer.sendSync("desktop:read-clipboard-file-paths");
+    return Array.isArray(result)
+      ? result.filter((entry): entry is string => typeof entry === "string" && entry.length > 0)
+      : [];
+  },
   pasteIntoFocusedContent() {
     ipcRenderer.send("desktop:paste-into-focused-content");
   },
