@@ -160,6 +160,8 @@ export function escapeCrashPageHtml(text: string): string {
 export interface CrashPageCopy {
   title: string;
   description: string;
+  /** Label of the reload button (e.g. "Reload"); the button renders only when reload is provided too. */
+  reloadLabel?: string;
   /** Label of the feedback button (e.g. "Report on GitHub"); the button renders only when feedback is provided too. */
   reportLabel?: string;
   /** BCP-47 tag of the UI locale; used for the page's lang attribute. */
@@ -179,6 +181,14 @@ export interface CrashPageAppearance {
 export interface CrashPageFeedback {
   url: string;
 }
+
+/** Reload button target: sentinel navigation URL intercepted by main's `will-navigate` handler. */
+export interface CrashPageReload {
+  url: string;
+}
+
+/** Sentinel HTTPS URL (RFC 2606 `.invalid`) intercepted by `will-navigate` to reload the real app entry. */
+export const CRASH_PAGE_RELOAD_URL = "https://reload.spirit-crash.invalid/";
 
 export interface CrashFeedbackEnvironment {
   version: string;
@@ -256,6 +266,7 @@ Reported from the in-app crash page.
  * so it follows the button foreground in both light and dark mode.
  */
 const GITHUB_INVERTOCAT_SVG = `<svg viewBox="0 0 98 96" aria-hidden="true"><path fill="currentColor" d="M41.4395 69.3848C28.8066 67.8535 19.9062 58.7617 19.9062 46.9902C19.9062 42.2051 21.6289 37.0371 24.5 33.5918C23.2559 30.4336 23.4473 23.7344 24.8828 20.959C28.7109 20.4805 33.8789 22.4902 36.9414 25.2656C40.5781 24.1172 44.4062 23.543 49.0957 23.543C53.7852 23.543 57.6133 24.1172 61.0586 25.1699C64.0254 22.4902 69.2891 20.4805 73.1172 20.959C74.457 23.543 74.6484 30.2422 73.4043 33.4961C76.4668 37.1328 78.0937 42.0137 78.0937 46.9902C78.0937 58.7617 69.1934 67.6621 56.3691 69.2891C59.623 71.3945 61.8242 75.9883 61.8242 81.252L61.8242 91.2051C61.8242 94.0762 64.2168 95.7031 67.0879 94.5547C84.4102 87.9512 98 70.6289 98 49.1914C98 22.1074 75.9883 6.69539e-07 48.9043 4.309e-07C21.8203 1.92261e-07 -1.9479e-07 22.1074 -4.3343e-07 49.1914C-6.20631e-07 70.4375 13.4941 88.0469 31.6777 94.6504C34.2617 95.6074 36.75 93.8848 36.75 91.3008L36.75 83.6445C35.4102 84.2188 33.6875 84.6016 32.1562 84.6016C25.8398 84.6016 22.1074 81.1563 19.4277 74.7441C18.375 72.1602 17.2266 70.6289 15.0254 70.3418C13.877 70.2461 13.4941 69.7676 13.4941 69.1934C13.4941 68.0449 15.4082 67.1836 17.3223 67.1836C20.0977 67.1836 22.4902 68.9063 24.9785 72.4473C26.8926 75.2227 28.9023 76.4668 31.2949 76.4668C33.6875 76.4668 35.2187 75.6055 37.4199 73.4043C39.0469 71.7773 40.291 70.3418 41.4395 69.3848Z"/></svg>`;
+const RELOAD_ICON_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>`;
 
 // Mirror SpiritGlassLogo inline so the crash page needs neither React nor the workbench stylesheet.
 const { width: logoWidth, height: logoHeight } = SPIRIT_GLASS_LOGO_VIEWBOX;
@@ -300,6 +311,7 @@ export function buildCrashPageHtml(
   logText: string,
   appearance: CrashPageAppearance = {},
   feedback?: CrashPageFeedback,
+  reload?: CrashPageReload,
 ): string {
   const title = escapeCrashPageHtml(copy.title);
   const description = escapeCrashPageHtml(copy.description);
@@ -308,10 +320,16 @@ export function buildCrashPageHtml(
   const bodyBackground = appearance.translucency
     ? "color-mix(in srgb, var(--background) 70%, transparent)"
     : "var(--background)";
+  const reloadButton =
+    reload && copy.reloadLabel
+      ? `<a class="action-button reload-button" href="${escapeCrashPageHtml(reload.url)}">${RELOAD_ICON_SVG}<span>${escapeCrashPageHtml(copy.reloadLabel)}</span></a>`
+      : "";
   const reportButton =
     feedback && copy.reportLabel
-      ? `<a class="report-button" href="${escapeCrashPageHtml(feedback.url)}">${GITHUB_INVERTOCAT_SVG}<span>${escapeCrashPageHtml(copy.reportLabel)}</span></a>`
+      ? `<a class="action-button report-button${reloadButton ? " secondary" : ""}" href="${escapeCrashPageHtml(feedback.url)}">${GITHUB_INVERTOCAT_SVG}<span>${escapeCrashPageHtml(copy.reportLabel)}</span></a>`
       : "";
+  const actionsHtml =
+    reloadButton || reportButton ? `<div class="actions">${reloadButton}${reportButton}</div>` : "";
   return `<!doctype html>
 <html lang="${lang}">
 <head>
@@ -356,6 +374,13 @@ export function buildCrashPageHtml(
     background: ${bodyBackground};
     color: var(--foreground);
   }
+  .titlebar-drag-region {
+    position: fixed;
+    inset: 0 0 auto 0;
+    height: 38px;
+    -webkit-app-region: drag;
+    app-region: drag;
+  }
   .spirit-glass-logo {
     flex-shrink: 0;
     margin-bottom: 8px;
@@ -393,16 +418,27 @@ export function buildCrashPageHtml(
     line-height: 1.55;
     white-space: pre-wrap;
     word-break: break-word;
+    -webkit-app-region: no-drag;
+    app-region: no-drag;
+  }
+  .actions {
+    margin-top: 16px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    -webkit-app-region: no-drag;
+    app-region: no-drag;
   }
   /* Default button from src/components/ui/button.tsx: bg-primary text-primary-foreground hover:bg-primary/80, h-8 px-2.5 rounded-lg (var(--radius)) text-sm font-normal. */
-  a.report-button {
-    margin-top: 16px;
+  a.action-button {
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 6px;
     height: 32px;
-    padding: 0 10px;
+    padding: 0 12px;
     border-radius: var(--radius);
     background: var(--primary);
     color: var(--primary-foreground);
@@ -410,14 +446,27 @@ export function buildCrashPageHtml(
     text-decoration: none;
     cursor: pointer;
     transition: background-color 120ms ease;
+    -webkit-app-region: no-drag;
+    app-region: no-drag;
   }
-  a.report-button:hover {
+  a.action-button:hover {
     background: color-mix(in srgb, var(--primary) 80%, transparent);
   }
-  a.report-button:active {
+  a.action-button:active {
     background: color-mix(in srgb, var(--primary) 70%, transparent);
   }
-  a.report-button svg {
+  a.action-button.secondary {
+    background: var(--card);
+    color: var(--foreground);
+    border: 1px solid var(--border);
+  }
+  a.action-button.secondary:hover {
+    background: color-mix(in srgb, var(--foreground) 8%, var(--card));
+  }
+  a.action-button.secondary:active {
+    background: color-mix(in srgb, var(--foreground) 14%, var(--card));
+  }
+  a.action-button svg {
     width: 16px;
     height: 16px;
     flex-shrink: 0;
@@ -425,11 +474,12 @@ export function buildCrashPageHtml(
 </style>
 </head>
 <body>
+<div class="titlebar-drag-region" aria-hidden="true"></div>
 ${CRASH_LOGO_SVG}
 <h1>${title}</h1>
 <p class="description">${description}</p>
 <pre>${log}</pre>
-${reportButton}
+${actionsHtml}
 </body>
 </html>`;
 }
@@ -439,6 +489,7 @@ export function crashPageDataUrl(
   logText: string,
   appearance: CrashPageAppearance = {},
   feedback?: CrashPageFeedback,
+  reload?: CrashPageReload,
 ): string {
-  return `data:text/html;charset=utf-8,${encodeURIComponent(buildCrashPageHtml(copy, logText, appearance, feedback))}`;
+  return `data:text/html;charset=utf-8,${encodeURIComponent(buildCrashPageHtml(copy, logText, appearance, feedback, reload))}`;
 }

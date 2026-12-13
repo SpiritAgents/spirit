@@ -30,6 +30,7 @@ import type { DesktopHostServiceModule, MainRuntimeState } from "./main-runtime-
 import {
   applyNativeWindowBackdrop,
   isHttpUrl,
+  reloadMainWindow,
   revealMainWindowWhenLaunchSplashReady,
   showRendererCrashPage,
   trafficLightPositionCachePath,
@@ -370,10 +371,18 @@ export function registerDesktopIpcHandlers(deps: DesktopIpcHandlerDeps): void {
         event.sender.toggleDevTools();
         break;
       case "reload":
-        event.sender.reload();
+        if (win) {
+          reloadMainWindow(win);
+        } else {
+          event.sender.reload();
+        }
         break;
       case "forceReload":
-        event.sender.reloadIgnoringCache();
+        if (win) {
+          reloadMainWindow(win, { ignoreCache: true });
+        } else {
+          event.sender.reloadIgnoringCache();
+        }
         break;
       case "showAbout": {
         const target = win ?? BrowserWindow.getFocusedWindow();

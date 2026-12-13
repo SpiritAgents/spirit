@@ -10,6 +10,7 @@ import {
 } from "@spiritagent/api/desktop-bridge";
 import i18nHost from "@spiritagent/i18n/host";
 import { setStartDictationMenuEnabled } from "./macos-appkit.js";
+import { reloadMainWindow } from "./main-window.js";
 import { PRODUCT_DISPLAY_NAME } from "./product-display-name.js";
 
 function isHttpUrl(url: string): boolean {
@@ -191,8 +192,26 @@ function viewMenuItems(win?: BrowserWindow): Electron.MenuItemConstructorOptions
   return [
     ...(isDevChrome
       ? ([
-          { role: "reload" as const, label: menuLabel("reload") },
-          { role: "forceReload" as const, label: menuLabel("forceReload") },
+          {
+            label: menuLabel("reload"),
+            accelerator: commandOrControlAccelerator("Command+R"),
+            click: (_item, focused) => {
+              const target = focused instanceof BrowserWindow ? focused : focusedWindow(win);
+              if (target) {
+                reloadMainWindow(target);
+              }
+            },
+          },
+          {
+            label: menuLabel("forceReload"),
+            accelerator: commandOrControlAccelerator("Shift+Command+R"),
+            click: (_item, focused) => {
+              const target = focused instanceof BrowserWindow ? focused : focusedWindow(win);
+              if (target) {
+                reloadMainWindow(target, { ignoreCache: true });
+              }
+            },
+          },
           { role: "toggleDevTools" as const, label: menuLabel("devTools") },
           { type: "separator" as const },
         ] satisfies Electron.MenuItemConstructorOptions[])
