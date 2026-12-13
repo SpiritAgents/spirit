@@ -660,6 +660,14 @@ export function useComposerSuggestions({
 
   const handleComposerSuggestionKeyDown = useCallback(
     (event: ReactKeyboardEvent<HTMLTextAreaElement>) => {
+      if (
+        event.nativeEvent.isComposing ||
+        event.keyCode === 229 ||
+        event.nativeEvent.keyCode === 229
+      ) {
+        return;
+      }
+
       if (slashQuery) {
         if (event.key === "Escape") {
           event.preventDefault();
