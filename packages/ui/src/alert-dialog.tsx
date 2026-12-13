@@ -1,5 +1,5 @@
 import { AlertDialog as AlertDialogPrimitive } from "radix-ui";
-import type { KeyboardEvent, ReactNode } from "react";
+import { useRef, type KeyboardEvent, type ReactNode } from "react";
 
 import { Button } from "./button.js";
 import { DESKTOP_OVERLAY_EDGE, DESKTOP_OVERLAY_SHADOW_LG } from "./chrome.js";
@@ -13,9 +13,20 @@ const ALERT_DIALOG_INTERACTIVE_SELECTOR = "button, a, input, textarea, select, [
 function shouldSubmitAlertDialogPrimary(
   content: HTMLElement,
   event: KeyboardEvent<HTMLDivElement>,
+  variant: "destructive" | "default",
   busy: boolean,
 ): boolean {
-  if (event.key !== "Enter" || event.repeat || busy) {
+  if (
+    variant === "destructive" ||
+    event.key !== "Enter" ||
+    event.repeat ||
+    event.defaultPrevented ||
+    event.metaKey ||
+    event.ctrlKey ||
+    event.altKey ||
+    event.shiftKey ||
+    busy
+  ) {
     return false;
   }
   if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
@@ -55,6 +66,7 @@ export function AlertDialog({
   onConfirm,
 }: AlertDialogProps) {
   const portalContainer = useUiPortalContainer();
+  const actionButtonRef = useRef<HTMLButtonElement>(null);
 
   return (
     <AlertDialogPrimitive.Root
@@ -75,20 +87,24 @@ export function AlertDialog({
         <AlertDialogPrimitive.Content
           data-slot="alert-dialog-content"
           className={cn(
-            "fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-xl bg-popover p-4 text-sm text-popover-foreground outline-none sm:max-w-md",
+            "fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-xl bg-popover p-4 text-sm text-popover-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/50 sm:max-w-md",
             DESKTOP_OVERLAY_EDGE,
             DESKTOP_OVERLAY_SHADOW_LG,
             modalContentMotion,
           )}
           onOpenAutoFocus={(event) => {
-            event.preventDefault();
-            const content = event.currentTarget;
-            if (content instanceof HTMLElement) {
-              content.focus({ preventScroll: true });
+            if (variant === "destructive") {
+              // Keep Radix's WAI-ARIA Alert Dialog default: focus Cancel first for destructive actions.
+              return;
+            }
+            const actionButton = actionButtonRef.current;
+            if (actionButton && !actionButton.disabled) {
+              event.preventDefault();
+              actionButton.focus({ preventScroll: true });
             }
           }}
           onKeyDown={(event) => {
-            if (!shouldSubmitAlertDialogPrimary(event.currentTarget, event, busy)) {
+            if (!shouldSubmitAlertDialogPrimary(event.currentTarget, event, variant, busy)) {
               return;
             }
             event.preventDefault();
@@ -116,6 +132,7 @@ export function AlertDialog({
               </Button>
             </AlertDialogPrimitive.Cancel>
             <Button
+              ref={actionButtonRef}
               type="button"
               data-slot="alert-dialog-action"
               size="sm"
