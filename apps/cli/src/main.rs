@@ -161,6 +161,10 @@ fn main() -> Result<()> {
         tui: cli.tui,
     };
 
+    if should_bypass_daemon_bootstrap(prompt.as_deref(), cli.command.as_ref()) {
+        return run_serve();
+    }
+
     let config = bootstrap_config(&options)?;
 
     // --prompt always wins (including when combined with `interactive`).
@@ -188,6 +192,10 @@ fn main() -> Result<()> {
     }
 
     Ok(())
+}
+
+fn should_bypass_daemon_bootstrap(prompt: Option<&str>, command: Option<&Commands>) -> bool {
+    prompt.is_none() && matches!(command, Some(Commands::Serve))
 }
 
 struct InlineViewportState {
@@ -1120,5 +1128,25 @@ mod tests {
                 action: SessionCommand::Export { ref id, json: true }
             }) if id == "abc"
         ));
+    }
+
+    #[test]
+    fn serve_subcommand_bypasses_daemon_bootstrap_unless_prompt_is_present() {
+        let serve = Cli::try_parse_from(["spirit", "serve"]).unwrap();
+        assert!(should_bypass_daemon_bootstrap(None, serve.command.as_ref()));
+
+        assert!(!should_bypass_daemon_bootstrap(
+            Some("hello"),
+            serve.command.as_ref()
+        ));
+
+        let interactive = Cli::try_parse_from(["spirit"]).unwrap();
+        assert!(!should_bypass_daemon_bootstrap(
+            None,
+            interactive.command.as_ref()
+        ));
+
+        let git = Cli::try_parse_from(["spirit", "git", "status"]).unwrap();
+        assert!(!should_bypass_daemon_bootstrap(None, git.command.as_ref()));
     }
 }
