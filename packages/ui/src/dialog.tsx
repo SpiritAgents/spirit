@@ -1,13 +1,37 @@
 import { X } from "@spiritagent/icons/x";
 
 import { Dialog as DialogPrimitive } from "radix-ui";
-import type { ComponentProps } from "react";
+import { createContext, useContext, type ComponentProps, type ReactNode } from "react";
 
 import { Button } from "./button.js";
 import { DESKTOP_OVERLAY_EDGE, DESKTOP_OVERLAY_SHADOW_LG } from "./chrome.js";
 import { cn } from "./cn.js";
 import { modalContentMotion, modalOverlayMotion } from "./overlay-motion.js";
 import { useUiPortalContainer } from "./portal.js";
+
+export type DialogLabels = {
+  close: string;
+};
+
+const DEFAULT_DIALOG_LABELS: DialogLabels = {
+  close: "Close",
+};
+
+const DialogLabelsContext = createContext<DialogLabels>(DEFAULT_DIALOG_LABELS);
+
+export function DialogLabelsProvider({
+  value,
+  children,
+}: {
+  value: DialogLabels;
+  children: ReactNode;
+}) {
+  return <DialogLabelsContext.Provider value={value}>{children}</DialogLabelsContext.Provider>;
+}
+
+export function useDialogLabels(): DialogLabels {
+  return useContext(DialogLabelsContext);
+}
 
 export const dialogOverlayClassName = cn("fixed inset-0 z-50 bg-black/20", modalOverlayMotion);
 
@@ -57,13 +81,18 @@ export function DialogContent({
   className,
   children,
   showCloseButton = true,
+  closeLabel,
   overlayClassName,
   forceMount,
   ...props
 }: ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean;
+  closeLabel?: string;
   overlayClassName?: string;
 }) {
+  const { close: defaultCloseLabel } = useDialogLabels();
+  const resolvedCloseLabel = closeLabel ?? defaultCloseLabel;
+
   return (
     <DialogPortal {...(forceMount === undefined ? {} : { forceMount })}>
       <DialogOverlay className={overlayClassName} />
@@ -80,9 +109,10 @@ export function DialogContent({
               variant="ghost"
               size="icon-sm"
               className="absolute top-2 right-2 text-muted-foreground"
+              title={resolvedCloseLabel}
             >
-              <X className="size-3.5" strokeWidth={1.75} />
-              <span className="sr-only">Close</span>
+              <X className="size-3.5" aria-hidden strokeWidth={1.75} />
+              <span className="sr-only">{resolvedCloseLabel}</span>
             </Button>
           </DialogClose>
         ) : null}
@@ -102,13 +132,18 @@ export function DialogFooter({
   layout = "actions",
   inset = false,
   showCloseButton = false,
+  closeLabel,
   children,
   ...props
 }: ComponentProps<"div"> & {
   layout?: "actions" | "split";
   inset?: boolean;
   showCloseButton?: boolean;
+  closeLabel?: string;
 }) {
+  const { close: defaultCloseLabel } = useDialogLabels();
+  const resolvedCloseLabel = closeLabel ?? defaultCloseLabel;
+
   return (
     <div
       data-slot="dialog-footer"
@@ -125,7 +160,7 @@ export function DialogFooter({
       {children}
       {showCloseButton ? (
         <DialogPrimitive.Close asChild>
-          <Button variant="outline">Close</Button>
+          <Button variant="outline">{resolvedCloseLabel}</Button>
         </DialogPrimitive.Close>
       ) : null}
     </div>
