@@ -4,7 +4,10 @@ import { useTranslation } from "react-i18next";
 
 import { WorkspaceFilesPanel } from "@/components/workspace-files-panel";
 import { WorkspaceFilesSearchPanel } from "@/components/workspace-files-search-panel";
-import { DESKTOP_SHELL_LAYOUT_TRANSITION } from "@/lib/desktop-chrome";
+import {
+  DESKTOP_SHELL_LAYOUT_TRANSITION,
+  DESKTOP_SPLIT_LINE_HIGHLIGHT_CLASS,
+} from "@/lib/desktop-chrome";
 import { WORKSPACE_FILES_TREE_MIN_WIDTH_PX } from "@/lib/layout-prefs";
 import { cn } from "@spiritagent/ui/cn";
 import type { EditorFileRevealLocation } from "@/lib/workspace-editor-navigation";
@@ -175,7 +178,10 @@ export function WorkspaceFilesSidebarPane({
           onDoubleClick={onFileTreeResizeDoubleClick}
         >
           <div
-            className="pointer-events-none absolute inset-y-0 left-0 w-px bg-transparent transition-colors group-hover:bg-border/55 group-focus-visible:bg-ring group-focus-visible:ring-1 group-focus-visible:ring-ring/50"
+            className={cn(
+              "pointer-events-none absolute inset-y-0 left-0 w-px bg-transparent",
+              DESKTOP_SPLIT_LINE_HIGHLIGHT_CLASS,
+            )}
             aria-hidden
           />
         </div>

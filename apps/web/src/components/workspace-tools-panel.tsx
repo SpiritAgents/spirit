@@ -573,7 +573,6 @@ function WorkspaceToolsDockShell({
             className={cn(
               "pointer-events-none absolute inset-y-0 left-0 w-px",
               DESKTOP_PANE_SPLIT_LINE_CLASS,
-              "group-focus-visible:bg-ring group-focus-visible:ring-1 group-focus-visible:ring-ring/50",
             )}
             aria-hidden
           />

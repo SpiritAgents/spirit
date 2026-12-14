@@ -9,17 +9,20 @@ export const DESKTOP_SIDEBAR_TEXT_CLASS = cn("text-xs", FONT_WEIGHT_NORMAL);
 export const DESKTOP_SHELL_LAYOUT_TRANSITION =
   "transition-[width,margin,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none motion-reduce:duration-0";
 
+/** Keep resize feedback on the hairline, leaving the wider hit target transparent. */
+export const DESKTOP_SPLIT_LINE_HIGHLIGHT_CLASS =
+  "transition-colors group-hover:bg-border/55 group-focus-visible:bg-border/55";
+
 /** Pane split line on a solid surface (session sidebar Off, workspace tools). */
-export const DESKTOP_PANE_SPLIT_LINE_CLASS =
-  "bg-border/40 transition-colors group-hover:bg-border/55";
+export const DESKTOP_PANE_SPLIT_LINE_CLASS = cn("bg-border/40", DESKTOP_SPLIT_LINE_HIGHLIGHT_CLASS);
 
 /** Session-sidebar split when only the sidebar is translucent against a solid main. */
 export const DESKTOP_SIDEBAR_ONLY_SPLIT_LINE_CLASS =
-  "bg-border/55 transition-colors group-hover:bg-border/70";
+  "bg-border/55 transition-colors group-hover:bg-border/70 group-focus-visible:bg-border/70";
 
 /** Session-sidebar split in All-mode translucency (hairline on tinted surfaces). */
 export const DESKTOP_ALL_TRANSLUCENCY_SPLIT_LINE_CLASS =
-  "bg-black/5 transition-colors group-hover:bg-black/10 dark:bg-white/5 dark:group-hover:bg-white/9";
+  "bg-black/5 transition-colors group-hover:bg-black/10 group-focus-visible:bg-black/10 dark:bg-white/5 dark:group-hover:bg-white/9 dark:group-focus-visible:bg-white/9";
 
 /** Sidebar: a light tint under translucency so the system material stays legible. */
 export const DESKTOP_TRANSLUCENCY_SIDEBAR_TINT_CLASS = "bg-background/45";

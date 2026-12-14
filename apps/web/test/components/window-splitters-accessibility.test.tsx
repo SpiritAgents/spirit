@@ -84,6 +84,19 @@ import { computeWindowSplitterNextValue } from "@/lib/window-splitter-keyboard";
 import type { WorkspaceToolTab } from "@/lib/workspace-tool-tabs";
 import { UiTestProviders } from "./ui-test-providers";
 
+function expectHairlineFeedback(separator: HTMLElement) {
+  const line = separator.firstElementChild!;
+  const dimension = separator.getAttribute("aria-orientation") === "vertical" ? "w-px" : "h-px";
+  expect(Array.from(line.classList)).toEqual(
+    expect.arrayContaining([
+      dimension,
+      "group-hover:bg-border/55",
+      "group-focus-visible:bg-border/55",
+    ]),
+  );
+  expect(separator.outerHTML).not.toContain("focus-visible:ring");
+}
+
 const noopListExplorerChildren = vi.fn(async () => ({ entries: [] }));
 const noopReadTextFile = vi.fn(async () => ({ text: "" }));
 const noopWriteTextFile = vi.fn(async () => {});
@@ -247,6 +260,7 @@ describe("Window splitter accessibility", () => {
     await screen.findByTestId("files-tab-body");
 
     const separator = screen.getByRole("separator", { name: /resize tools width/i });
+    expectHairlineFeedback(separator);
     expect(separator.getAttribute("tabindex")).toBe("0");
     expect(separator.getAttribute("aria-orientation")).toBe("vertical");
     expect(separator.getAttribute("aria-valuemin")).toBe(String(WORKSPACE_TOOLS_MIN_WIDTH_PX));
@@ -319,6 +333,10 @@ describe("Window splitter accessibility", () => {
 
     const splitDividers = screen.getAllByRole("separator", { name: /resize split panes/i });
     expect(splitDividers).toHaveLength(3);
+    for (const divider of splitDividers) {
+      // The shell already paints the active line for both hover and focus.
+      expect(divider.childElementCount).toBe(0);
+    }
 
     const rootDivider = container.querySelector<HTMLElement>(
       '[data-split-id="root-h"] [role="separator"]',
@@ -344,8 +362,13 @@ describe("Window splitter accessibility", () => {
     expect(junction.getAttribute("aria-valuenow")).toBe("50");
     expect(junction.getAttribute("aria-valuetext")).toBe("50%, 50%");
 
-    fireEvent.focus(junction);
-    expect(mockSplitState.setSplitResizeHighlight).toHaveBeenCalled();
+    act(() => junction.focus());
+    expect(mockSplitState.setSplitResizeHighlight).toHaveBeenCalledWith(
+      expect.arrayContaining(["root-h", "left-v", "right-v"]),
+    );
+    fireEvent.pointerLeave(junction);
+    expect(mockSplitState.setSplitResizeHighlight).not.toHaveBeenCalledWith(null);
+    expect(junction.className).not.toContain("focus-visible:ring");
 
     fireEvent.keyDown(junction, { key: "ArrowDown" });
     expect(mockSplitState.updateRatios).toHaveBeenCalledWith(
@@ -356,6 +379,8 @@ describe("Window splitter accessibility", () => {
       ],
       { persist: false },
     );
+    act(() => junction.blur());
+    expect(mockSplitState.setSplitResizeHighlight).toHaveBeenLastCalledWith(null);
   });
 
   test("WorkspaceFilesSidebarPane separator exposes ARIA semantics and resizes via keyboard and double-click", () => {
@@ -410,6 +435,7 @@ describe("Window splitter accessibility", () => {
     );
 
     const separator = screen.getByRole("separator", { name: /resize file tree width/i });
+    expectHairlineFeedback(separator);
     expect(separator.getAttribute("tabindex")).toBe("0");
     expect(separator.getAttribute("aria-orientation")).toBe("vertical");
     expect(separator.getAttribute("aria-valuemin")).toBe(String(WORKSPACE_FILES_TREE_MIN_WIDTH_PX));
@@ -473,6 +499,7 @@ describe("Window splitter accessibility", () => {
       const separator = screen.getByRole("separator", {
         name: /resize changes and history height/i,
       });
+      expectHairlineFeedback(separator);
       expect(separator.getAttribute("tabindex")).toBe("0");
       expect(separator.getAttribute("aria-orientation")).toBe("horizontal");
       expect(separator.getAttribute("aria-valuemin")).toBe(String(GIT_CHANGES_MIN_PX));

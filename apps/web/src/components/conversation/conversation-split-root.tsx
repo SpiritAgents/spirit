@@ -230,7 +230,7 @@ function SplitDivider({
         aria-valuemin={Math.round(MIN_RATIO * 100)}
         aria-valuemax={Math.round(MAX_RATIO * 100)}
         className={cn(
-          "group relative z-20 touch-none select-none outline-none",
+          "relative z-20 touch-none select-none outline-none",
           direction === "horizontal"
             ? "h-full w-1 shrink-0 before:absolute before:inset-y-0 before:-left-1 before:w-3 before:content-['']"
             : "h-1 w-full shrink-0 before:absolute before:inset-x-0 before:-top-1 before:h-3 before:content-['']",
@@ -247,15 +247,7 @@ function SplitDivider({
         onBlur={() => setIsFocused(false)}
         onKeyDown={onKeyDown}
         onDoubleClick={onDoubleClick}
-      >
-        <div
-          className={cn(
-            "pointer-events-none absolute bg-transparent transition-colors group-focus-visible:bg-ring group-focus-visible:ring-1 group-focus-visible:ring-ring/50",
-            direction === "horizontal" ? "inset-y-0 left-0 w-px" : "inset-x-0 top-0 h-px",
-          )}
-          aria-hidden
-        />
-      </div>
+      />
     </div>
   );
 }
@@ -379,7 +371,7 @@ function SplitJunctionHandle({
       aria-valuemax={Math.round(MAX_RATIO * 100)}
       aria-valuetext={`${Math.round(junction.xRatio * 100)}%, ${Math.round(junction.yRatio * 100)}%`}
       className={cn(
-        "absolute z-30 touch-none select-none outline-none focus-visible:rounded-full focus-visible:bg-ring focus-visible:ring-1 focus-visible:ring-ring/50",
+        "absolute z-30 touch-none select-none outline-none",
         "before:absolute before:-inset-2 before:content-['']",
       )}
       style={{
@@ -394,8 +386,8 @@ function SplitJunctionHandle({
       onPointerUp={endDrag}
       onPointerCancel={endDrag}
       onPointerEnter={() => onHighlight(splitIdsForJunction(junction))}
-      onPointerLeave={() => {
-        if (!draggingRef.current) {
+      onPointerLeave={(event) => {
+        if (!draggingRef.current && !event.currentTarget.matches(":focus")) {
           onHighlight(null);
         }
       }}

@@ -19,7 +19,10 @@ import {
   GIT_CHANGES_HISTORY_SPLIT_SHELL_DIVIDER_ATTR,
   GIT_HISTORY_HEADER_SHELL_DIVIDER_ATTR,
 } from "@spiritagent/ui/rendering/workspace-tools-panel-edge";
-import { DESKTOP_SHELL_SECTION_HEADER_MIN_HEIGHT_CLASS } from "@/lib/desktop-chrome";
+import {
+  DESKTOP_SHELL_SECTION_HEADER_MIN_HEIGHT_CLASS,
+  DESKTOP_SPLIT_LINE_HIGHLIGHT_CLASS,
+} from "@/lib/desktop-chrome";
 import { useWorkspaceToolsShellHorizontalDivider } from "@spiritagent/ui/rendering/use-workspace-tools-shell-horizontal-divider";
 import { cn } from "@spiritagent/ui/cn";
 import type { GitCommitAttachment } from "@spiritagent/ui/composer";
@@ -519,7 +522,10 @@ export function WorkspaceGitTab({
         onDoubleClick={onSplitResizeDoubleClick}
       >
         <div
-          className="pointer-events-none absolute inset-x-0 bottom-0 h-px bg-transparent transition-colors group-focus-visible:bg-ring group-focus-visible:ring-1 group-focus-visible:ring-ring/50"
+          className={cn(
+            "pointer-events-none absolute inset-x-0 bottom-0 h-px bg-transparent",
+            DESKTOP_SPLIT_LINE_HIGHLIGHT_CLASS,
+          )}
           aria-hidden
         />
       </div>

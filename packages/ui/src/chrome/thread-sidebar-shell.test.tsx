@@ -65,7 +65,36 @@ describe("ThreadSidebarShell SSR hydration parity", () => {
 });
 
 describe("ThreadSidebarShell resize handle", () => {
-  it("exposes WAI-ARIA window splitter attributes, focus styling, and Arrow/Home/End resizing", () => {
+  it.each([
+    { useTranslucency: false, useContentTranslucency: false },
+    { useTranslucency: true, useContentTranslucency: false },
+    { useTranslucency: true, useContentTranslucency: true },
+  ])("keeps focus on the same hairline as hover with %o", (appearance) => {
+    renderShell(
+      <ThreadSidebarShell
+        {...appearance}
+        open
+        widthPx={260}
+        onWidthChange={() => {}}
+        resizeAriaLabel="Resize sidebar"
+      >
+        <div>Sidebar content</div>
+      </ThreadSidebarShell>,
+    );
+
+    const handle = container!.querySelector<HTMLElement>('[role="separator"]')!;
+    const line = handle.querySelector<HTMLElement>('[data-spirit-edge="thread-sidebar-divider"]')!;
+    expect(handle.className).not.toContain("focus-visible:");
+    expect(line.classList.contains("w-px")).toBe(true);
+    const classes = Array.from(line.classList);
+    const hover = classes.filter((name) => name.includes("group-hover:"));
+    expect(hover.length).toBeGreaterThan(0);
+    expect(classes.filter((name) => name.includes("group-focus-visible:"))).toEqual(
+      hover.map((name) => name.replace("group-hover:", "group-focus-visible:")),
+    );
+  });
+
+  it("exposes WAI-ARIA window splitter attributes and Arrow/Home/End resizing", () => {
     const onWidthChange = vi.fn();
     const onWidthCommit = vi.fn();
 
@@ -90,7 +119,6 @@ describe("ThreadSidebarShell resize handle", () => {
     expect(separator?.getAttribute("aria-valuemin")).toBe("200");
     expect(separator?.getAttribute("aria-valuemax")).toBe("420");
     expect(separator?.getAttribute("aria-valuenow")).toBe("260");
-    expect(separator?.className.split(/\s+/)).toContain("focus-visible:ring-2");
 
     act(() => {
       separator?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));

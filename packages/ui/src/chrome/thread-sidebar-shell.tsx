@@ -206,7 +206,7 @@ export function ThreadSidebarShell({
         aria-valuenow={clampedWidthPx}
         aria-hidden={!open}
         className={cn(
-          "group absolute inset-y-0 right-0 z-10 w-1 touch-none select-none outline-none focus-visible:bg-ring/30 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50",
+          "group absolute inset-y-0 right-0 z-10 w-1 touch-none select-none outline-none",
           !open && "pointer-events-none",
           "before:absolute before:inset-y-0 before:-right-1 before:w-3 before:content-['']",
         )}
@@ -220,7 +220,7 @@ export function ThreadSidebarShell({
         <div
           data-spirit-edge="thread-sidebar-divider"
           className={cn(
-            "pointer-events-none absolute inset-y-0 right-0 w-px group-focus-visible:w-0.5 group-focus-visible:bg-ring",
+            "pointer-events-none absolute inset-y-0 right-0 w-px",
             useContentTranslucency
               ? DESKTOP_ALL_TRANSLUCENCY_SPLIT_LINE_CLASS
               : useTranslucency
