@@ -8,13 +8,15 @@ import { RovingFocusGroup, RovingFocusItem } from "@spiritagent/ui/roving-focus-
 /** Compact Settings picker is a uniform 0.625 scale of the OOBE default (112×76, gap-4=16px, gap-2=8px). */
 const APPEARANCE_PREVIEW_SIZE = {
   default: {
-    group: "gap-4",
-    card: "h-[76px] w-28 rounded-lg",
+    group: "w-full gap-2 sm:gap-4",
+    item: "min-w-0 flex-1 max-w-28",
+    card: "aspect-[28/19] w-full rounded-lg",
     stack: "gap-2",
-    label: "text-xs",
+    label: "max-w-full text-xs",
   },
   compact: {
-    group: "gap-[10px]",
+    group: "max-w-full flex-wrap gap-[10px]",
+    item: "shrink-0",
     card: "h-[47.5px] w-[70px] rounded-md",
     stack: "gap-[5px]",
     label: "text-[11px] leading-tight",
@@ -87,16 +89,17 @@ function AppearancePreviewCard({
         onClick={onSelect}
         className={cn(
           "group/appearance-card flex cursor-pointer flex-col items-center outline-none",
+          sizeClasses.item,
           sizeClasses.stack,
         )}
       >
         <div
           className={cn(
-            "relative overflow-hidden border transition-[border-color] duration-150",
+            "relative overflow-hidden border transition-[border-color] duration-150 group-focus-visible/appearance-card:ring-2 group-focus-visible/appearance-card:ring-ring/50",
             sizeClasses.card,
             selected
               ? "border-primary"
-              : "border-border/60 group-hover/appearance-card:border-border group-focus-visible/appearance-card:ring-2 group-focus-visible/appearance-card:ring-ring/50",
+              : "border-border/60 group-hover/appearance-card:border-border",
           )}
         >
           <div
