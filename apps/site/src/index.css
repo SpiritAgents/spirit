@@ -211,10 +211,6 @@ html.dark,
       -apple-system, BlinkMacSystemFont, "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic",
       "Segoe UI", sans-serif;
   }
-
-  pre {
-    font-family: var(--font-sans);
-  }
 }
 
 @layer components {

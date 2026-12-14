@@ -4,15 +4,6 @@ import { product } from "@spiritagent/product";
 import { useI18n } from "@/i18n/provider";
 import { cn } from "@spiritagent/ui/cn";
 
-/**
- * Inline mono — site `pre { font-family: var(--font-sans) }` overrides Tailwind `font-mono`.
- */
-const CLI_MONO_STYLE = {
-  fontFamily:
-    'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace',
-  fontVariantLigatures: "none",
-} as const;
-
 /** Exact 5x10 Braille dot mark from apps/cli/src/ui/conversation.rs `EMPTY_STATE_GLYPH_LINES`. */
 const EMPTY_STATE_GLYPH_LINES = ["⣷⣦⣤⣀", "⢸⣿⣿⣿⣿⣶⣤⣄⡀", "⢸⣿⣿⡿⠛⠛⠛⠉⠉⠁", "⠈⣿⡿⠁", " ⡟"] as const;
 
@@ -87,18 +78,16 @@ export function DownloadCliTerminalPreview({ className }: DownloadCliTerminalPre
   return (
     <div
       className={cn(
-        "notranslate relative flex h-full min-h-0 flex-col overflow-hidden rounded-md border border-foreground/12 bg-background shadow-[0_18px_48px_-12px_rgba(0,0,0,0.18)] dark:border-white/12 dark:bg-[#0a0a0a] dark:shadow-[0_18px_48px_rgba(0,0,0,0.55)]",
+        "notranslate relative flex h-full min-h-0 flex-col overflow-hidden rounded-md border border-foreground/12 bg-background font-mono [font-variant-ligatures:none] shadow-[0_18px_48px_-12px_rgba(0,0,0,0.18)] dark:border-white/12 dark:bg-[#0a0a0a] dark:shadow-[0_18px_48px_rgba(0,0,0,0.55)]",
         className,
       )}
       translate="no"
       aria-hidden
-      style={CLI_MONO_STYLE}
     >
       {/* Hidden monospace width probe — drives whole-cell composer width reflow. */}
       <span
         ref={cellProbeRef}
-        className="pointer-events-none absolute top-0 left-0 -z-10 text-[10px] leading-none whitespace-pre opacity-0"
-        style={CLI_MONO_STYLE}
+        className="pointer-events-none absolute top-0 left-0 -z-10 font-mono text-[10px] leading-none whitespace-pre opacity-0"
         aria-hidden
         translate="no"
       >
@@ -109,8 +98,7 @@ export function DownloadCliTerminalPreview({ className }: DownloadCliTerminalPre
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-hidden px-3 pt-2">
         <pre
           translate="no"
-          className="m-0 text-left text-[11px] leading-[1.05] tracking-normal whitespace-pre text-foreground"
-          style={CLI_MONO_STYLE}
+          className="m-0 font-mono text-left text-[11px] leading-[1.05] tracking-normal whitespace-pre text-foreground"
         >
           {EMPTY_STATE_GLYPH_TEXT}
         </pre>
@@ -124,8 +112,7 @@ export function DownloadCliTerminalPreview({ className }: DownloadCliTerminalPre
       <div ref={inputRowRef} className="shrink-0 overflow-hidden px-2.5 pt-1 pb-2">
         <pre
           translate="no"
-          className="m-0 text-[10px] leading-none tracking-normal whitespace-pre text-foreground/55"
-          style={CLI_MONO_STYLE}
+          className="m-0 font-mono text-[10px] leading-none tracking-normal whitespace-pre text-foreground/55"
         >
           {composerLines.top}
           {"\n"}
