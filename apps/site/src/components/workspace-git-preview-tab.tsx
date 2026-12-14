@@ -43,10 +43,6 @@ function splitChangePath(path: string): { fileName: string; dirLabel: string } {
   };
 }
 
-function previewNoop(): void {
-  return undefined;
-}
-
 export function WorkspaceGitPreviewTab({ branch = "main" }: { branch?: string }) {
   const { messages } = useI18n();
   const copy = messages.desktop.tools;
@@ -57,8 +53,8 @@ export function WorkspaceGitPreviewTab({ branch = "main" }: { branch?: string })
         <p className={`truncate text-xs ${FONT_WEIGHT_NORMAL} text-foreground/90`}>{branch}</p>
         <button
           type="button"
-          className={`shrink-0 rounded-md px-2 py-1 text-[11px] ${FONT_WEIGHT_NORMAL} text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground dark:hover:bg-foreground/10`}
-          onClick={previewNoop}
+          disabled
+          className={`shrink-0 cursor-default rounded-md px-2 py-1 text-[11px] ${FONT_WEIGHT_NORMAL} text-muted-foreground/60`}
         >
           {copy.gitRefresh}
         </button>
@@ -72,8 +68,8 @@ export function WorkspaceGitPreviewTab({ branch = "main" }: { branch?: string })
             </p>
             <button
               type="button"
-              className={`rounded-md px-2 py-1 text-[11px] ${FONT_WEIGHT_NORMAL} text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground dark:hover:bg-foreground/10`}
-              onClick={previewNoop}
+              disabled
+              className={`cursor-default rounded-md px-2 py-1 text-[11px] ${FONT_WEIGHT_NORMAL} text-muted-foreground/60`}
             >
               {copy.gitStageAll}
             </button>
@@ -85,14 +81,9 @@ export function WorkspaceGitPreviewTab({ branch = "main" }: { branch?: string })
                 const Icon = workspaceExplorerIconForPath(change.path);
                 return (
                   <li key={change.path} className="min-w-0">
-                    <button
-                      type="button"
-                      className={cn(
-                        "flex w-full min-w-0 cursor-pointer items-center gap-1.5 px-2 py-1 text-left text-xs",
-                        "hover:bg-muted/30",
-                      )}
+                    <div
+                      className="flex w-full min-w-0 items-center gap-1.5 px-2 py-1 text-left text-xs"
                       title={change.path}
-                      onClick={previewNoop}
                     >
                       <Icon
                         className="size-3.5 shrink-0 opacity-70"
@@ -100,9 +91,11 @@ export function WorkspaceGitPreviewTab({ branch = "main" }: { branch?: string })
                         strokeWidth={1.75}
                       />
                       <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
-                        <span className="shrink-0 truncate text-foreground/90">{fileName}</span>
+                        <span className="min-w-0 shrink truncate text-foreground/90">
+                          {fileName}
+                        </span>
                         {dirLabel ? (
-                          <span className="min-w-0 truncate text-[10px] text-muted-foreground">
+                          <span className="min-w-0 flex-1 truncate text-[10px] text-muted-foreground">
                             {dirLabel}
                           </span>
                         ) : null}
@@ -115,7 +108,7 @@ export function WorkspaceGitPreviewTab({ branch = "main" }: { branch?: string })
                       >
                         {change.code.trim() || "·"}
                       </span>
-                    </button>
+                    </div>
                   </li>
                 );
               })}
@@ -133,14 +126,7 @@ export function WorkspaceGitPreviewTab({ branch = "main" }: { branch?: string })
             <ul className="min-w-0 space-y-0.5 pb-1">
               {PREVIEW_COMMITS.map((commit) => (
                 <li key={commit.hash} className="min-w-0">
-                  <button
-                    type="button"
-                    className={cn(
-                      "flex w-full min-w-0 cursor-pointer items-start gap-2 px-2 py-1.5 text-left text-xs",
-                      "hover:bg-muted/30",
-                    )}
-                    onClick={previewNoop}
-                  >
+                  <div className="flex w-full min-w-0 items-start gap-2 px-2 py-1.5 text-left text-xs">
                     <GitCommitHorizontal
                       className="mt-0.5 size-3.5 shrink-0 text-muted-foreground/70"
                       aria-hidden
@@ -154,7 +140,7 @@ export function WorkspaceGitPreviewTab({ branch = "main" }: { branch?: string })
                         {commit.hash}
                       </span>
                     </span>
-                  </button>
+                  </div>
                 </li>
               ))}
             </ul>
