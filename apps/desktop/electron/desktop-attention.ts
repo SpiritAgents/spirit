@@ -1,29 +1,51 @@
 import { BrowserWindow, app } from "electron";
 
+export type DesktopAttentionLevel = "none" | "informational" | "critical";
+
+export interface DesktopAttentionRequest {
+  level: DesktopAttentionLevel;
+  blockKey?: string;
+}
+
+export interface DesktopAttentionStateInput {
+  away: boolean;
+  pendingApproval: boolean;
+  pendingQuestions: boolean;
+  pendingTaskComplete: boolean;
+  attentionBlockKey?: string;
+  attentionSuppressedForKey?: string;
+}
+
 let mainWindowRef: BrowserWindow | undefined;
 let pendingApproval = false;
 let pendingQuestions = false;
 let pendingTaskComplete = false;
-let flashFrameActive = false;
+let activeAttentionLevel: DesktopAttentionLevel = "none";
+let activeAttentionBlockKey: string | undefined;
 let dockBounceId: number | undefined;
 let attentionBlockKey: string | undefined;
 /** Once the user has seen this block in the foreground, do not request taskbar attention again for the same block. */
 let attentionSuppressedForKey: string | undefined;
 
-function shouldRequestAttention(away: boolean): boolean {
-  if (!away) {
-    return false;
+export function resolveDesktopAttentionRequest(
+  state: DesktopAttentionStateInput,
+): DesktopAttentionRequest {
+  if (!state.away) {
+    return { level: "none" };
   }
-  if (pendingTaskComplete) {
-    return true;
+  const hasBlockingPending = state.pendingApproval || state.pendingQuestions;
+  const blockSuppressed =
+    Boolean(state.attentionBlockKey) && state.attentionSuppressedForKey === state.attentionBlockKey;
+  if (hasBlockingPending && !blockSuppressed) {
+    return {
+      level: "critical",
+      ...(state.attentionBlockKey ? { blockKey: state.attentionBlockKey } : {}),
+    };
   }
-  if (!(pendingApproval || pendingQuestions)) {
-    return false;
+  if (state.pendingTaskComplete) {
+    return { level: "informational" };
   }
-  if (attentionBlockKey && attentionSuppressedForKey === attentionBlockKey) {
-    return false;
-  }
-  return true;
+  return { level: "none" };
 }
 
 export function registerDesktopAttention(mainWindow: BrowserWindow): void {
@@ -60,7 +82,7 @@ export function setDesktopAttentionPending(flags: {
   }
 }
 
-/** Sync taskbar flash when user is away and something needs attention. */
+/** Sync taskbar flash or macOS Dock bounce when user is away and something needs attention. */
 export function refreshDesktopAttention(away: boolean): void {
   if (!away) {
     pendingTaskComplete = false;
@@ -69,29 +91,52 @@ export function refreshDesktopAttention(away: boolean): void {
     }
   }
 
-  const active = shouldRequestAttention(away);
-  if (active === flashFrameActive) {
+  const next = resolveDesktopAttentionRequest({
+    away,
+    pendingApproval,
+    pendingQuestions,
+    pendingTaskComplete,
+    attentionBlockKey,
+    attentionSuppressedForKey,
+  });
+
+  const levelChanged = next.level !== activeAttentionLevel;
+  const blockChanged =
+    next.level === "critical" &&
+    next.blockKey !== undefined &&
+    next.blockKey !== activeAttentionBlockKey;
+
+  if (!levelChanged && !blockChanged) {
     return;
   }
 
-  flashFrameActive = active;
-  const window = mainWindowRef;
-  if (!window || window.isDestroyed()) {
-    return;
-  }
-
-  if (process.platform === "win32" || process.platform === "linux") {
-    window.flashFrame(active);
-    return;
-  }
+  activeAttentionLevel = next.level;
+  activeAttentionBlockKey = next.level === "critical" ? next.blockKey : undefined;
 
   if (process.platform === "darwin" && app.dock) {
     if (dockBounceId !== undefined) {
       app.dock.cancelBounce(dockBounceId);
       dockBounceId = undefined;
     }
-    if (active) {
-      dockBounceId = app.dock.bounce("informational");
+    if (next.level !== "none") {
+      dockBounceId = app.dock.bounce(next.level);
     }
+    return;
+  }
+
+  const window =
+    mainWindowRef && !mainWindowRef.isDestroyed()
+      ? mainWindowRef
+      : BrowserWindow.getAllWindows().find((candidate) => !candidate.isDestroyed());
+  if (!window) {
+    return;
+  }
+
+  if (process.platform === "win32" || process.platform === "linux") {
+    const active = next.level !== "none";
+    if (active && blockChanged) {
+      window.flashFrame(false);
+    }
+    window.flashFrame(active);
   }
 }

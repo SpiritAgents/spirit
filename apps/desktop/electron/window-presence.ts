@@ -2,6 +2,17 @@ import { BrowserWindow, powerMonitor } from "electron";
 
 import { refreshDesktopAttention } from "./desktop-attention.js";
 
+export interface PresenceWindowLike {
+  isDestroyed(): boolean;
+  isMinimized(): boolean;
+  isVisible(): boolean;
+  isFocused(): boolean;
+  webContents?: {
+    isDestroyed(): boolean;
+    isDevToolsFocused?: () => boolean;
+  };
+}
+
 let mainWindowRef: BrowserWindow | undefined;
 let screenLocked = false;
 let screenLockTrackingRegistered = false;
@@ -18,6 +29,8 @@ export function registerWindowPresence(mainWindow: BrowserWindow): void {
   mainWindow.on("restore", recomputeAway);
   mainWindow.on("hide", recomputeAway);
   mainWindow.on("show", recomputeAway);
+  mainWindow.webContents?.on("devtools-focused", recomputeAway);
+  mainWindow.webContents?.on("devtools-closed", recomputeAway);
   recomputeAway();
 }
 
@@ -41,18 +54,37 @@ export function registerScreenLockPresence(): void {
   });
 }
 
+export function computeAppAwayFromUser(
+  windows: readonly PresenceWindowLike[],
+  isScreenLocked: boolean,
+): boolean {
+  if (isScreenLocked) {
+    return true;
+  }
+  for (const window of windows) {
+    if (window.isDestroyed()) {
+      continue;
+    }
+    if (!window.isMinimized() && window.isVisible() && window.isFocused()) {
+      return false;
+    }
+    const wc = window.webContents;
+    if (wc && !wc.isDestroyed() && typeof wc.isDevToolsFocused === "function") {
+      if (wc.isDevToolsFocused()) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
 export function isAppAwayFromUser(): boolean {
-  if (screenLocked) {
-    return true;
-  }
-  const window = mainWindowRef;
-  if (!window || window.isDestroyed()) {
-    return true;
-  }
-  if (window.isMinimized()) {
-    return true;
-  }
-  return !window.isFocused();
+  const allWindows = BrowserWindow.getAllWindows();
+  const candidates: PresenceWindowLike[] =
+    mainWindowRef && !allWindows.includes(mainWindowRef)
+      ? [mainWindowRef, ...allWindows]
+      : allWindows;
+  return computeAppAwayFromUser(candidates, screenLocked);
 }
 
 export function getAppAwayFromUser(): boolean {
