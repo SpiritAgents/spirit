@@ -712,6 +712,20 @@ export function ConversationList({
   scrollMarginRef.current = scrollMargin;
   const virtualizerRef = useRef(virtualizer);
   virtualizerRef.current = virtualizer;
+  const quoteScrollRequestRef = useRef(quoteScrollRequest);
+  quoteScrollRequestRef.current = quoteScrollRequest;
+  const quoteScrollCallbacksRef = useRef({
+    cancelSendTop,
+    releaseTailFollow,
+    onProcessGroupManualOpenChange,
+    onQuoteScrollHandled,
+  });
+  quoteScrollCallbacksRef.current = {
+    cancelSendTop,
+    releaseTailFollow,
+    onProcessGroupManualOpenChange,
+    onQuoteScrollHandled,
+  };
 
   useLayoutEffect(() => {
     if (!registerSendTopAnchorResolver) {
@@ -828,45 +842,50 @@ export function ConversationList({
     return () => observer.disconnect();
   }, [scrollElement, sessionId, conversationListScopeKey, conversationListRemountEpoch]);
 
+  const quoteScrollNonce = quoteScrollRequest?.nonce ?? null;
   useEffect(() => {
-    if (!quoteScrollRequest) {
+    if (quoteScrollNonce === null) {
       return;
     }
+    const request = quoteScrollRequestRef.current;
+    if (!request) {
+      return;
+    }
+    const {
+      cancelSendTop: cancelSendTopCurrent,
+      releaseTailFollow: releaseTailFollowCurrent,
+      onProcessGroupManualOpenChange: onProcessGroupManualOpenChangeCurrent,
+      onQuoteScrollHandled: onQuoteScrollHandledCurrent,
+    } = quoteScrollCallbacksRef.current;
     const found = findRenderIndexForMessageId(
-      messages,
-      conversationRenderItems,
-      quoteScrollRequest.messageId,
+      messagesRef.current,
+      conversationRenderItemsRef.current,
+      request.messageId,
     );
     if (!found) {
-      onQuoteScrollHandled?.();
+      onQuoteScrollHandledCurrent?.();
       return;
     }
     if (found.processGroupId) {
-      onProcessGroupManualOpenChange(found.processGroupId, true);
+      onProcessGroupManualOpenChangeCurrent(found.processGroupId, true);
     }
     suppressTailPinRef.current = true;
-    cancelSendTop?.();
-    releaseTailFollow?.();
-    virtualizer.scrollToIndex(found.renderIndex, {
+    cancelSendTopCurrent?.();
+    releaseTailFollowCurrent?.();
+    virtualizerRef.current.scrollToIndex(found.renderIndex, {
       align: "start",
-      behavior: quoteScrollRequest.behavior,
+      behavior: request.behavior,
     });
-    const delayMs = quoteScrollRequest.behavior === "smooth" ? 450 : 50;
+    const delayMs = request.behavior === "smooth" ? 450 : 50;
     const timer = window.setTimeout(() => {
       suppressTailPinRef.current = false;
-      onQuoteScrollHandled?.();
+      onQuoteScrollHandledCurrent?.();
     }, delayMs);
-    return () => window.clearTimeout(timer);
-  }, [
-    cancelSendTop,
-    conversationRenderItems,
-    messages,
-    onProcessGroupManualOpenChange,
-    onQuoteScrollHandled,
-    quoteScrollRequest,
-    releaseTailFollow,
-    virtualizer,
-  ]);
+    return () => {
+      window.clearTimeout(timer);
+      suppressTailPinRef.current = false;
+    };
+  }, [quoteScrollNonce]);
 
   const renderRow = (renderIndex: number): ReactNode => {
     const renderItem = conversationRenderItems[renderIndex];
