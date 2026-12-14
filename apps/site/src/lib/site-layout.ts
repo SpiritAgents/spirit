@@ -53,9 +53,9 @@ export const LANDING_FEATURE_FRAME_CLASS = SITE_FRAME_CLASS;
 export const LANDING_FEATURE_GRID_CLASS =
   "grid gap-12 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] lg:items-center";
 
-/** Hero demo frame — default matches landing demos; only on wide layouts nudges height so 1440p hints at scroll. */
+/** Hero demo frame — compact minimum on phones, taller on sm+ and wide screens so 1440p hints at scroll. */
 export const HERO_DESKTOP_WINDOW_FRAME_CLASS =
-  "h-[min(84vh,46rem)] min-h-[36rem] @min-[80rem]:h-[min(86vh,58rem)] @min-[80rem]:min-h-[40rem]";
+  "h-[min(72vh,46rem)] min-h-[24rem] sm:h-[min(84vh,46rem)] sm:min-h-[36rem] @min-[80rem]:h-[min(86vh,58rem)] @min-[80rem]:min-h-[40rem]";
 
 export const LANDING_DESKTOP_WINDOW_VIEWPORT_CLASS = "h-full min-h-0";
 

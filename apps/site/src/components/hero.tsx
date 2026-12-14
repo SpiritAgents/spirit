@@ -1,3 +1,5 @@
+import { Fragment } from "react";
+
 import { LandingVisibleDesktopWindow } from "@/components/landing-visible-desktop-window";
 import { SiteGradientBackground } from "@/components/site-gradient-background";
 import { SpiritDownloadButton } from "@/components/spirit-download-button";
@@ -21,17 +23,23 @@ export function Hero() {
       className="relative min-h-dvh w-full bg-background"
       aria-label={messages.hero.sectionAria}
     >
-      <div className="relative z-10 flex justify-center pt-48">
-        <div className={`${SITE_FRAME_CLASS} @container flex flex-col gap-18`}>
+      <div className="relative z-10 flex justify-center pt-28 sm:pt-36 lg:pt-48">
+        <div className={`${SITE_FRAME_CLASS} @container flex flex-col gap-10 sm:gap-14 lg:gap-18`}>
           <div className="w-full space-y-5 text-left">
             <h1
               id="site-hero-title"
               className={`text-[2.75rem] leading-[1.01] ${FONT_WEIGHT_MEDIUM} tracking-[-0.045em] text-foreground sm:text-[3.5rem]`}
             >
               {messages.hero.headline.split("\n").map((line, index) => (
-                <span key={index} className="block">
+                <Fragment key={index}>
+                  {index > 0 ? (
+                    <>
+                      {" "}
+                      <br />
+                    </>
+                  ) : null}
                   {line}
-                </span>
+                </Fragment>
               ))}
             </h1>
             <p className="text-pretty text-[1.05rem] leading-snug text-foreground/74 sm:max-w-[50%] sm:text-[1.2rem]">
