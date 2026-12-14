@@ -34,7 +34,10 @@ export function ComposerContextUsageRing({ usage }: { usage?: ConversationContex
     return null;
   }
 
-  const dashOffset = RING_CIRCUMFERENCE * (1 - usage.percent / 100);
+  const clampedPercent = Number.isFinite(usage.percent)
+    ? Math.min(100, Math.max(0, usage.percent))
+    : 0;
+  const dashOffset = RING_CIRCUMFERENCE * (1 - clampedPercent / 100);
   const ariaLabel = t("composer.contextUsageAria", {
     percent: usage.percent,
     inputTokens: usage.inputTokens,
