@@ -518,6 +518,7 @@
   "cli.model.selector_failed": "%{err}. Disponibles: %{available}",
   "cli.headless.prompt_empty": "El prompt no puede estar vacío",
   "cli.headless.timeout": "Se agotó el tiempo de espera del turno headless",
+  "cli.headless.interrupted": "El turno headless fue interrumpido",
   "cli.headless.blocked_approval": "Modo headless detenido: se requiere aprobación de herramientas. Vuelva a ejecutar con --approval bypass-approval, o use la TUI.",
   "cli.headless.blocked_questions": "Modo headless detenido: ask_questions requiere entrada interactiva. Use la TUI.",
   "cli.headless.empty_response": "El turno headless finalizó sin un mensaje del asistente",

@@ -518,6 +518,7 @@
   "cli.model.selector_failed": "%{err}。利用可能: %{available}",
   "cli.headless.prompt_empty": "プロンプトを空にできません",
   "cli.headless.timeout": "ヘッドレスタスクがタイムアウトしました",
+  "cli.headless.interrupted": "ヘッドレスタスクが中断されました",
   "cli.headless.blocked_approval": "ヘッドレスモードが停止しました: ツールの承認が必要です。--approval bypass-approval を付けて再実行するか、TUI を使用してください。",
   "cli.headless.blocked_questions": "ヘッドレスモードが停止しました: ask_questions はインタラクティブ入力が必要です。TUI を使用してください。",
   "cli.headless.empty_response": "ヘッドレスタスクがアシスタントメッセージなしで終了しました",

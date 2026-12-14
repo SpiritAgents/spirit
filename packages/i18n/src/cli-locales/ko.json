@@ -518,6 +518,7 @@
   "cli.model.selector_failed": "%{err}. 사용 가능: %{available}",
   "cli.headless.prompt_empty": "프롬프트는 비워둘 수 없습니다.",
   "cli.headless.timeout": "Headless 턴이 시간 초과되었습니다.",
+  "cli.headless.interrupted": "Headless 턴이 중단되었습니다.",
   "cli.headless.blocked_approval": "Headless 모드가 중지됨: 도구 승인이 필요합니다. --approval bypass-approval 옵션을 추가하여 다시 실행하거나 TUI를 사용하세요.",
   "cli.headless.blocked_questions": "Headless 모드가 중지됨: ask_questions는 대화형 입력이 필요합니다. TUI를 사용하세요.",
   "cli.headless.empty_response": "Headless 턴이 어시스턴트 메시지 없이 종료되었습니다.",

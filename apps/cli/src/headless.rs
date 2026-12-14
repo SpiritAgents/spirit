@@ -1,9 +1,13 @@
 use anyhow::{Result, anyhow};
 use rust_i18n::t;
 use std::{
+    sync::atomic::{AtomicBool, Ordering},
     thread,
     time::{Duration, Instant},
 };
+
+#[cfg(unix)]
+use std::sync::Arc;
 
 use crate::{
     adapters::{DaemonConfigStore, DefaultAppPaths},
@@ -17,6 +21,129 @@ use crate::{
 const POLL_INTERVAL: Duration = Duration::from_millis(50);
 const DEFAULT_TURN_TIMEOUT: Duration = Duration::from_secs(60 * 30);
 
+#[cfg(unix)]
+struct HeadlessSignalGuard {
+    interrupted: Arc<AtomicBool>,
+    signal_ids: Vec<signal_hook::SigId>,
+}
+
+#[cfg(unix)]
+impl HeadlessSignalGuard {
+    fn install() -> Result<Self> {
+        use signal_hook::consts::signal::{SIGHUP, SIGINT, SIGTERM};
+
+        let interrupted = Arc::new(AtomicBool::new(false));
+        let mut signal_ids = Vec::with_capacity(3);
+        for signal in [SIGINT, SIGTERM, SIGHUP] {
+            let flag = Arc::clone(&interrupted);
+            // First signal interrupts the poll loop so the daemon turn can be aborted cleanly;
+            // a second signal falls back to the OS default disposition so a wedged process exits.
+            // SAFETY: Only calls async-signal-safe `AtomicBool::swap` and
+            // `signal_hook::low_level::emulate_default_handler`.
+            let id = unsafe {
+                signal_hook::low_level::register(signal, move || {
+                    if flag.swap(true, Ordering::SeqCst) {
+                        let _ = signal_hook::low_level::emulate_default_handler(signal);
+                    }
+                })?
+            };
+            signal_ids.push(id);
+        }
+        Ok(Self {
+            interrupted,
+            signal_ids,
+        })
+    }
+
+    fn flag(&self) -> &AtomicBool {
+        &self.interrupted
+    }
+}
+
+#[cfg(unix)]
+impl Drop for HeadlessSignalGuard {
+    fn drop(&mut self) {
+        for id in self.signal_ids.drain(..) {
+            signal_hook::low_level::unregister(id);
+        }
+    }
+}
+
+#[cfg(windows)]
+static WINDOWS_HEADLESS_INTERRUPTED: AtomicBool = AtomicBool::new(false);
+
+#[cfg(windows)]
+unsafe extern "system" fn windows_headless_ctrl_handler(ctrl_type: u32) -> i32 {
+    use windows_sys::Win32::System::Console::{
+        CTRL_BREAK_EVENT, CTRL_C_EVENT, CTRL_CLOSE_EVENT, CTRL_LOGOFF_EVENT, CTRL_SHUTDOWN_EVENT,
+    };
+
+    match ctrl_type {
+        CTRL_C_EVENT | CTRL_BREAK_EVENT | CTRL_CLOSE_EVENT | CTRL_LOGOFF_EVENT
+        | CTRL_SHUTDOWN_EVENT => {
+            WINDOWS_HEADLESS_INTERRUPTED.store(true, Ordering::SeqCst);
+            1
+        }
+        _ => 0,
+    }
+}
+
+#[cfg(windows)]
+struct HeadlessSignalGuard {
+    registered: bool,
+}
+
+#[cfg(windows)]
+impl HeadlessSignalGuard {
+    fn install() -> Result<Self> {
+        use windows_sys::Win32::System::Console::SetConsoleCtrlHandler;
+
+        WINDOWS_HEADLESS_INTERRUPTED.store(false, Ordering::SeqCst);
+        let ok = unsafe { SetConsoleCtrlHandler(Some(windows_headless_ctrl_handler), 1) };
+        if ok == 0 {
+            return Err(anyhow!(
+                "failed to register Windows console control handler: {}",
+                std::io::Error::last_os_error()
+            ));
+        }
+        Ok(Self { registered: true })
+    }
+
+    fn flag(&self) -> &AtomicBool {
+        &WINDOWS_HEADLESS_INTERRUPTED
+    }
+}
+
+#[cfg(windows)]
+impl Drop for HeadlessSignalGuard {
+    fn drop(&mut self) {
+        use windows_sys::Win32::System::Console::SetConsoleCtrlHandler;
+
+        if self.registered {
+            let _ = unsafe { SetConsoleCtrlHandler(Some(windows_headless_ctrl_handler), 0) };
+            self.registered = false;
+        }
+    }
+}
+
+#[cfg(not(any(unix, windows)))]
+struct HeadlessSignalGuard {
+    interrupted: AtomicBool,
+}
+
+#[cfg(not(any(unix, windows)))]
+impl HeadlessSignalGuard {
+    fn install() -> Result<Self> {
+        Ok(Self {
+            interrupted: AtomicBool::new(false),
+        })
+    }
+
+    fn flag(&self) -> &AtomicBool {
+        &self.interrupted
+    }
+}
+
 /// Run a single non-interactive turn. stdout receives only the final assistant text.
 pub fn run_headless_prompt(
     prompt: &str,
@@ -28,21 +155,25 @@ pub fn run_headless_prompt(
         return Err(anyhow!("{}", t!("cli.headless.prompt_empty")));
     }
 
+    let signal_guard = HeadlessSignalGuard::install()?;
     let app_paths = DefaultAppPaths::new();
     let workspace_root = app_paths.workspace_root();
     let config = DaemonConfigStore.load()?;
     let mut runtime = DaemonRuntime::new(config, workspace_root)?;
-    let result = run_headless_session(&mut runtime, trimmed, options);
+    let result = run_headless_session(&mut runtime, trimmed, options, signal_guard.flag());
     // Also drops the session when the run failed before it submitted a turn.
     runtime.close_session();
-    result
+    let final_assistant = result?;
+    println!("{final_assistant}");
+    Ok(())
 }
 
 fn run_headless_session(
     runtime: &mut DaemonRuntime,
     prompt: &str,
     options: &GlobalCliOptions,
-) -> Result<()> {
+    interrupted: &AtomicBool,
+) -> Result<String> {
     if let Some(approval) = options.approval {
         runtime.set_approval_level(approval)?;
     }
@@ -50,17 +181,31 @@ fn run_headless_session(
     runtime.run_session_start("startup")?;
     runtime.submit_user_turn(prompt.to_string(), None, None)?;
 
-    run_daemon_headless_turn(runtime, Instant::now() + DEFAULT_TURN_TIMEOUT)
+    run_daemon_headless_turn(runtime, Instant::now() + DEFAULT_TURN_TIMEOUT, interrupted)
 }
 
-fn run_daemon_headless_turn(runtime: &mut DaemonRuntime, deadline: Instant) -> Result<()> {
+fn run_daemon_headless_turn(
+    runtime: &mut DaemonRuntime,
+    deadline: Instant,
+    interrupted: &AtomicBool,
+) -> Result<String> {
     let mut pending_assistant = String::new();
     let mut final_assistant = String::new();
     let mut has_pending_assistant = false;
     let mut runtime_error_hint: Option<String> = None;
 
     loop {
+        if interrupted.load(Ordering::Relaxed) {
+            if !runtime.is_daemon_failed() {
+                runtime.abort();
+            }
+            return Err(anyhow!("{}", t!("cli.headless.interrupted")));
+        }
+
         if Instant::now() > deadline {
+            if !runtime.is_daemon_failed() {
+                runtime.abort();
+            }
             return Err(anyhow!("{}", t!("cli.headless.timeout")));
         }
 
@@ -103,6 +248,14 @@ fn run_daemon_headless_turn(runtime: &mut DaemonRuntime, deadline: Instant) -> R
             }
         }
 
+        if let Some(err) = runtime.take_daemon_error() {
+            return Err(anyhow!("{}", t!("cli.headless.runtime_failed", err = err)));
+        }
+        if runtime.is_daemon_failed() {
+            let err = runtime_error_hint.unwrap_or_else(|| "daemon connection lost".to_string());
+            return Err(anyhow!("{}", t!("cli.headless.runtime_failed", err = err)));
+        }
+
         if runtime.has_pending_tool_approval() {
             runtime.respond_to_pending_tool_approval("n");
             return Err(anyhow!("{}", t!("cli.headless.blocked_approval")));
@@ -119,6 +272,14 @@ fn run_daemon_headless_turn(runtime: &mut DaemonRuntime, deadline: Instant) -> R
         thread::sleep(POLL_INTERVAL);
     }
 
+    if let Some(err) = runtime.take_daemon_error() {
+        return Err(anyhow!("{}", t!("cli.headless.runtime_failed", err = err)));
+    }
+    if runtime.is_daemon_failed() {
+        let err = runtime_error_hint.unwrap_or_else(|| "daemon connection lost".to_string());
+        return Err(anyhow!("{}", t!("cli.headless.runtime_failed", err = err)));
+    }
+
     if final_assistant.trim().is_empty() && !pending_assistant.trim().is_empty() {
         final_assistant = pending_assistant;
     }
@@ -128,6 +289,207 @@ fn run_daemon_headless_turn(runtime: &mut DaemonRuntime, deadline: Instant) -> R
         }
         return Err(anyhow!("{}", t!("cli.headless.empty_response")));
     }
-    println!("{final_assistant}");
-    Ok(())
+    Ok(final_assistant)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::run_daemon_headless_turn;
+    use crate::daemon::{
+        DaemonRuntime,
+        client::DaemonClient,
+        ws::test_support::{
+            SERVER_OPCODE_CLOSE, SERVER_OPCODE_TEXT, accept_ws_handshake, read_client_frame,
+            write_server_frame,
+        },
+    };
+    use serde_json::{Value, json};
+    use std::{
+        net::TcpListener,
+        sync::{
+            Arc,
+            atomic::{AtomicBool, Ordering},
+        },
+        thread,
+        time::{Duration, Instant},
+    };
+
+    fn busy_snapshot(is_busy: bool) -> Value {
+        json!({
+            "approvalLevel": "default",
+            "loopEnabled": false,
+            "isBusy": is_busy,
+            "hasPendingApproval": false,
+            "hasPendingManualApproval": false,
+            "hasPendingQuestions": false,
+            "pendingImagePaths": [],
+            "pendingMcpResources": [],
+            "childSessions": [],
+        })
+    }
+
+    #[test]
+    fn mid_stream_daemon_disconnect_fails_even_after_partial_output() {
+        rust_i18n::set_locale("en-US");
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            accept_ws_handshake(&mut socket).unwrap();
+
+            for frame in [
+                json!({
+                    "jsonrpc": "2.0",
+                    "method": "session.snapshot",
+                    "params": { "sessionId": "sess-1", "snapshot": busy_snapshot(true) }
+                }),
+                json!({
+                    "jsonrpc": "2.0",
+                    "method": "runtime.event",
+                    "params": { "sessionId": "sess-1", "event": { "kind": "begin-assistant-response" } }
+                }),
+                json!({
+                    "jsonrpc": "2.0",
+                    "method": "runtime.event",
+                    "params": { "sessionId": "sess-1", "event": { "kind": "assistant-chunk", "text": "Partial answer before crash" } }
+                }),
+            ] {
+                let text = frame.to_string();
+                write_server_frame(&mut socket, SERVER_OPCODE_TEXT, text.as_bytes(), true).unwrap();
+            }
+            // Drop socket abruptly mid-stream without completing the turn.
+            drop(socket);
+        });
+
+        let client = DaemonClient::connect("127.0.0.1", port, "token").unwrap();
+        let mut runtime = DaemonRuntime::test_over_client(client, "sess-1");
+        runtime.sync.is_busy_cache = true;
+        let interrupted = AtomicBool::new(false);
+
+        let err = run_daemon_headless_turn(
+            &mut runtime,
+            Instant::now() + Duration::from_secs(5),
+            &interrupted,
+        )
+        .expect_err("mid-stream disconnect must fail instead of returning partial text");
+        assert!(
+            err.to_string().contains("daemon connection failed"),
+            "expected daemon failure message, got: {err}"
+        );
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn interrupt_flag_aborts_busy_turn_and_returns_error() {
+        rust_i18n::set_locale("en-US");
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let saw_abort = Arc::new(AtomicBool::new(false));
+        let saw_abort_server = Arc::clone(&saw_abort);
+
+        let server = thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            accept_ws_handshake(&mut socket).unwrap();
+            loop {
+                let Ok(frame) = read_client_frame(&mut socket) else {
+                    break;
+                };
+                if frame.opcode == SERVER_OPCODE_CLOSE {
+                    break;
+                }
+                let req: Value = serde_json::from_slice(&frame.payload).unwrap();
+                let id = req["id"].as_u64().unwrap();
+                let method = req["method"].as_str().unwrap_or("");
+                if method == "session.abort" {
+                    saw_abort_server.store(true, Ordering::SeqCst);
+                }
+                let result = if method == "session.poll" {
+                    json!({ "snapshot": busy_snapshot(false) })
+                } else {
+                    json!({ "ok": true })
+                };
+                let resp = json!({ "jsonrpc": "2.0", "id": id, "result": result }).to_string();
+                write_server_frame(&mut socket, SERVER_OPCODE_TEXT, resp.as_bytes(), true).unwrap();
+            }
+        });
+
+        let client = DaemonClient::connect("127.0.0.1", port, "token").unwrap();
+        let mut runtime = DaemonRuntime::test_over_client(client, "sess-1");
+        runtime.sync.is_busy_cache = true;
+        let interrupted = AtomicBool::new(true);
+
+        let err = run_daemon_headless_turn(
+            &mut runtime,
+            Instant::now() + Duration::from_secs(5),
+            &interrupted,
+        )
+        .expect_err("interrupted turn must fail");
+        assert!(
+            err.to_string().contains("interrupted"),
+            "expected interrupted message, got: {err}"
+        );
+        assert!(
+            saw_abort.load(Ordering::SeqCst),
+            "expected session.abort RPC on interrupt"
+        );
+        drop(runtime);
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn completed_turn_returns_final_assistant_text() {
+        rust_i18n::set_locale("en-US");
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            accept_ws_handshake(&mut socket).unwrap();
+            for frame in [
+                json!({
+                    "jsonrpc": "2.0",
+                    "method": "runtime.event",
+                    "params": { "sessionId": "sess-1", "event": { "kind": "begin-assistant-response" } }
+                }),
+                json!({
+                    "jsonrpc": "2.0",
+                    "method": "runtime.event",
+                    "params": { "sessionId": "sess-1", "event": { "kind": "assistant-chunk", "text": "Hello " } }
+                }),
+                json!({
+                    "jsonrpc": "2.0",
+                    "method": "runtime.event",
+                    "params": { "sessionId": "sess-1", "event": { "kind": "assistant-chunk", "text": "world" } }
+                }),
+                json!({
+                    "jsonrpc": "2.0",
+                    "method": "runtime.event",
+                    "params": { "sessionId": "sess-1", "event": { "kind": "assistant-response-completed" } }
+                }),
+                json!({
+                    "jsonrpc": "2.0",
+                    "method": "session.snapshot",
+                    "params": { "sessionId": "sess-1", "snapshot": busy_snapshot(false) }
+                }),
+            ] {
+                let text = frame.to_string();
+                write_server_frame(&mut socket, SERVER_OPCODE_TEXT, text.as_bytes(), true).unwrap();
+            }
+            let _ = read_client_frame(&mut socket);
+        });
+
+        let client = DaemonClient::connect("127.0.0.1", port, "token").unwrap();
+        let mut runtime = DaemonRuntime::test_over_client(client, "sess-1");
+        runtime.sync.is_busy_cache = true;
+        let interrupted = AtomicBool::new(false);
+
+        let output = run_daemon_headless_turn(
+            &mut runtime,
+            Instant::now() + Duration::from_secs(5),
+            &interrupted,
+        )
+        .expect("completed turn should succeed");
+        assert_eq!(output, "Hello world");
+        drop(runtime);
+        server.join().unwrap();
+    }
 }

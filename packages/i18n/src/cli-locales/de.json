@@ -518,6 +518,7 @@
   "cli.model.selector_failed": "%{err}. Verfügbar: %{available}",
   "cli.headless.prompt_empty": "Eingabe darf nicht leer sein",
   "cli.headless.timeout": "Headless-Durchlauf zeitlich abgelaufen",
+  "cli.headless.interrupted": "Headless-Durchlauf unterbrochen",
   "cli.headless.blocked_approval": "Headless-Modus gestoppt: Tool-Freigabe erforderlich. Mit --approval bypass-approval erneut ausführen oder das TUI verwenden.",
   "cli.headless.blocked_questions": "Headless-Modus gestoppt: ask_questions erfordert interaktive Eingabe. Bitte das TUI verwenden.",
   "cli.headless.empty_response": "Headless-Durchlauf ohne Assistentennachricht beendet",

@@ -518,6 +518,7 @@
   "cli.model.selector_failed": "%{err}. Disponíveis: %{available}",
   "cli.headless.prompt_empty": "O prompt não pode estar vazio",
   "cli.headless.timeout": "A execução no modo headless expirou",
+  "cli.headless.interrupted": "A execução no modo headless foi interrompida",
   "cli.headless.blocked_approval": "Modo headless interrompido: é necessária aprovação de ferramenta. Execute novamente com --approval bypass-approval, ou use o TUI.",
   "cli.headless.blocked_questions": "Modo headless interrompido: ask_questions requer entrada interativa. Use o TUI.",
   "cli.headless.empty_response": "Execução headless finalizada sem uma mensagem do assistente",
