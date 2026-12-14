@@ -35,15 +35,20 @@ type FilteredOverlayMenuProps = {
   variant?: "filtered-list" | "workspace-panel";
   contentClassName?: string;
   footer?: ReactNode;
+  onCloseAutoFocus?: (event: Event) => void;
 };
+
+const FOCUSABLE_MENU_ITEM_SELECTOR = [
+  '[role="menuitem"]:not([data-disabled]):not([aria-disabled="true"])',
+  '[role="menuitemcheckbox"]:not([data-disabled]):not([aria-disabled="true"])',
+  '[role="menuitemradio"]:not([data-disabled]):not([aria-disabled="true"])',
+].join(", ");
 
 function collectFocusableMenuItems(container: HTMLElement | null): HTMLElement[] {
   if (!container) {
     return [];
   }
-  return Array.from(
-    container.querySelectorAll<HTMLElement>('[role="menuitem"]:not([data-disabled])'),
-  );
+  return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_MENU_ITEM_SELECTOR));
 }
 
 function focusMenuItem(item: HTMLElement | undefined): void {
@@ -87,6 +92,7 @@ export function FilteredOverlayMenu({
   variant = "filtered-list",
   contentClassName,
   footer,
+  onCloseAutoFocus,
 }: FilteredOverlayMenuProps) {
   const showFilter = onFilterChange != null;
   const filterInputRef = useRef<HTMLInputElement>(null);
@@ -109,9 +115,12 @@ export function FilteredOverlayMenu({
   };
 
   const handleListKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (!showFilter) {
+      return;
+    }
     const item =
       event.target instanceof Element
-        ? event.target.closest<HTMLElement>('[role="menuitem"]:not([data-disabled])')
+        ? event.target.closest<HTMLElement>(FOCUSABLE_MENU_ITEM_SELECTOR)
         : null;
     if (!item) {
       return;
@@ -122,9 +131,13 @@ export function FilteredOverlayMenu({
       return;
     }
     if (event.key === "ArrowDown") {
+      const nextItem = items[index + 1];
+      if (!nextItem) {
+        return;
+      }
       event.preventDefault();
       event.stopPropagation();
-      focusMenuItem(items[index + 1]);
+      focusMenuItem(nextItem);
       return;
     }
     if (event.key === "ArrowUp") {
@@ -177,9 +190,7 @@ export function FilteredOverlayMenu({
         className={contentClasses}
         onOpenAutoFocus={focusFilterInput}
         onEntryFocus={focusFilterInput}
-        onCloseAutoFocus={(event) => {
-          event.preventDefault();
-        }}
+        {...(onCloseAutoFocus === undefined ? {} : { onCloseAutoFocus })}
       >
         {showFilter ? (
           <div className={DESKTOP_OVERLAY_LIST_FILTER_HEADER}>
