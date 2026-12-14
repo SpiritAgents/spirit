@@ -56,7 +56,7 @@ export function WorkspacePlanPreviewTab({
         <div className="mb-2 flex shrink-0 items-center gap-2 border-b border-border/30 pb-2">
           <span className={`truncate ${FONT_WEIGHT_NORMAL} text-foreground`}>{planFileName}</span>
           <span className="shrink-0 rounded-md border border-border/40 px-1.5 py-0.5 text-[10px] text-muted-foreground">
-            Preview
+            {messages.desktop.files.planPreviewBadge}
           </span>
         </div>
         <ScrollArea className="min-h-0 flex-1" type="hover" scrollHideDelay={450}>
@@ -100,7 +100,7 @@ export function WorkspacePlanPreviewTab({
           <div className="mb-2 flex shrink-0 items-center gap-2 border-b border-border/30 pb-2">
             <span className={`truncate ${FONT_WEIGHT_NORMAL} text-foreground`}>{planFileName}</span>
             <span className="shrink-0 rounded-md border border-border/40 px-1.5 py-0.5 text-[10px] text-muted-foreground">
-              Preview
+              {messages.desktop.files.planPreviewBadge}
             </span>
           </div>
           <ScrollArea className="min-h-0 flex-1" type="hover" scrollHideDelay={450}>

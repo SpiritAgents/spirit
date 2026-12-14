@@ -135,7 +135,8 @@
       "saveAria": "Сохранить",
       "closeAria": "Закрыть",
       "noWorkspace": "Подключите рабочую область, чтобы просматривать файлы",
-      "saveShortcutTitle": "Ctrl+S / Cmd+S"
+      "saveShortcutTitle": "Ctrl+S / Cmd+S",
+      "planPreviewBadge": "Предпросмотр"
     },
     "tools": {
       "filesTab": "Файлы",
@@ -289,6 +290,13 @@
     "searchNoResults": "Ничего не найдено",
     "onThisPage": "На этой странице",
     "openMenu": "Открыть меню документации",
-    "closeMenu": "Закрыть меню документации"
+    "closeMenu": "Закрыть меню документации",
+    "noHeadings": "Нет заголовков",
+    "copyCode": "Копировать код",
+    "copiedCode": "Код скопирован",
+    "copyAnchorLink": "Копировать ссылку на раздел",
+    "closeSearch": "Закрыть поиск",
+    "previousPage": "Предыдущая страница",
+    "nextPage": "Следующая страница"
   }
 }

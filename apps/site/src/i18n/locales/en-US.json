@@ -233,7 +233,8 @@
       "unsavedCloseConfirm": "There are unsaved changes. Close anyway?",
       "saveAria": "Save",
       "saveShortcutTitle": "Ctrl+S / Cmd+S",
-      "closeAria": "Close"
+      "closeAria": "Close",
+      "planPreviewBadge": "Preview"
     },
     "tools": {
       "filesTab": "Files",
@@ -288,6 +289,13 @@
     "searchNoResults": "No results",
     "onThisPage": "On this page",
     "openMenu": "Open docs menu",
-    "closeMenu": "Close docs menu"
+    "closeMenu": "Close docs menu",
+    "noHeadings": "No Headings",
+    "copyCode": "Copy Code",
+    "copiedCode": "Copied Code",
+    "copyAnchorLink": "Copy Anchor Link",
+    "closeSearch": "Close Search",
+    "previousPage": "Previous Page",
+    "nextPage": "Next Page"
   }
 }
