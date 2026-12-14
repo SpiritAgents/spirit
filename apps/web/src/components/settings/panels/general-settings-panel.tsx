@@ -11,7 +11,7 @@ import {
 } from "@spiritagent/ui/select";
 import { Switch } from "@spiritagent/ui/switch";
 import { DESKTOP_SETTINGS_CARD_SURFACE } from "@/lib/desktop-chrome";
-import { desktopShellPlatform } from "@/lib/desktop-shell";
+import { desktopShellPlatform, isElectronChrome, isStatusTrayPlatform } from "@/lib/desktop-shell";
 import { cn } from "@spiritagent/ui/cn";
 import {
   changeLanguage,
@@ -23,19 +23,14 @@ import {
 
 const generalSelectTriggerClassName = "w-full sm:w-fit sm:max-w-full";
 
-function platformKey(base: string): string {
-  const platform = desktopShellPlatform();
-  if (platform === "darwin" || platform === "win32" || platform === "linux") {
-    return `${base}.${platform}`;
-  }
-  return `${base}.linux`;
-}
-
 export function GeneralSettingsPanel({
   settings,
   onSavePatch,
 }: Pick<SettingsViewProps, "settings" | "onSavePatch">) {
   const { t } = useTranslation();
+  const electronHost = isElectronChrome();
+  const platform = desktopShellPlatform();
+  const trayPlatform = isStatusTrayPlatform(platform) ? platform : undefined;
   return (
     <div
       className={cn(
@@ -70,32 +65,36 @@ export function GeneralSettingsPanel({
           </SelectContent>
         </Select>
       </SettingsRow>
-      <SettingsRow
-        label={t("settings.systemNotifications")}
-        description={t("settings.systemNotificationsDescription")}
-        htmlFor="settings-system-notifications"
-      >
-        <div className="flex justify-end">
-          <Switch
-            id="settings-system-notifications"
-            checked={settings.systemNotifications}
-            onCheckedChange={(value) => void onSavePatch({ systemNotifications: value === true })}
-          />
-        </div>
-      </SettingsRow>
-      <SettingsRow
-        label={t(platformKey("settings.trayIcon"))}
-        description={t(platformKey("settings.trayIconDescription"))}
-        htmlFor="settings-tray-icon"
-      >
-        <div className="flex justify-end">
-          <Switch
-            id="settings-tray-icon"
-            checked={settings.trayIcon}
-            onCheckedChange={(value) => void onSavePatch({ trayIcon: value === true })}
-          />
-        </div>
-      </SettingsRow>
+      {electronHost ? (
+        <SettingsRow
+          label={t("settings.systemNotifications")}
+          description={t("settings.systemNotificationsDescription")}
+          htmlFor="settings-system-notifications"
+        >
+          <div className="flex justify-end">
+            <Switch
+              id="settings-system-notifications"
+              checked={settings.systemNotifications}
+              onCheckedChange={(value) => void onSavePatch({ systemNotifications: value === true })}
+            />
+          </div>
+        </SettingsRow>
+      ) : null}
+      {trayPlatform ? (
+        <SettingsRow
+          label={t(`settings.trayIcon.${trayPlatform}`)}
+          description={t(`settings.trayIconDescription.${trayPlatform}`)}
+          htmlFor="settings-tray-icon"
+        >
+          <div className="flex justify-end">
+            <Switch
+              id="settings-tray-icon"
+              checked={settings.trayIcon}
+              onCheckedChange={(value) => void onSavePatch({ trayIcon: value === true })}
+            />
+          </div>
+        </SettingsRow>
+      ) : null}
     </div>
   );
 }
