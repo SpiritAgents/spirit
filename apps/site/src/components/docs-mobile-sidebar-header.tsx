@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import type { ComponentProps, ReactNode } from "react";
 import { useEffect, useEffectEvent, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
+import Link from "next/link";
 import { useTreeContext } from "fumadocs-ui/contexts/tree";
 import { useSidebar } from "fumadocs-ui/components/sidebar/base";
 
@@ -23,6 +24,7 @@ import {
   SITE_NAV_COMPACT_QUERY,
   SITE_NAV_MENU_OPEN_EVENT,
 } from "@/lib/site-layout";
+import { isInternalNextRouteHref } from "@/lib/site-link";
 import { getSiteNavMenus } from "@/lib/site-nav-menus";
 import { FONT_WEIGHT_NORMAL } from "@/lib/typography";
 import { useMediaQuery } from "@/lib/use-media-query";
@@ -138,31 +140,30 @@ function DocsMobileMegaLink({
     "data-[active=true]:bg-foreground/5",
   );
 
-  if (item.external) {
+  if (isInternalNextRouteHref(item.url, item.external)) {
     return (
-      <a
+      <Link
         href={item.url}
         onClick={onNavigate}
-        target="_blank"
-        rel="noopener noreferrer"
-        data-active={false}
+        data-active={active}
+        aria-current={active ? "page" : undefined}
         className={linkClassName}
       >
         {item.name}
-      </a>
+      </Link>
     );
   }
 
   return (
-    <Link
+    <a
       href={item.url}
       onClick={onNavigate}
-      data-active={active}
-      aria-current={active ? "page" : undefined}
+      {...(item.external ? { target: "_blank", rel: "noopener noreferrer" } : {})}
+      data-active={false}
       className={linkClassName}
     >
       {item.name}
-    </Link>
+    </a>
   );
 }
 

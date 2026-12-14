@@ -5,9 +5,11 @@ import { product } from "@spiritagent/product";
 import { FONT_WEIGHT_NORMAL } from "@/lib/typography";
 
 import { protectBrandTokens } from "@/components/no-translate";
+import Link from "next/link";
 import { SiteFooterControls } from "@/components/site-footer-controls";
 import { useI18n } from "@/i18n/provider";
 import { SITE_FRAME_CLASS } from "@/lib/site-layout";
+import { isInternalNextRouteHref } from "@/lib/site-link";
 import { SPIRIT_GITHUB_REPO_URL, SPIRIT_RELEASES_URL } from "@/lib/github-links";
 
 function XMark(props: SVGProps<SVGSVGElement>) {
@@ -104,6 +106,11 @@ export function SiteFooter() {
                         {/* BYOK: Safari mistranslates to nonsense like “比OK”; drop when quality improves. */}
                         {protectBrandTokens(item.label)}
                       </a>
+                    ) : isInternalNextRouteHref(item.href, item.external) ? (
+                      <Link href={item.href} className={itemClassName}>
+                        {/* BYOK: Safari mistranslates to nonsense like “比OK”; drop when quality improves. */}
+                        {protectBrandTokens(item.label)}
+                      </Link>
                     ) : (
                       <a href={item.href} className={itemClassName}>
                         {/* BYOK: Safari mistranslates to nonsense like “比OK”; drop when quality improves. */}

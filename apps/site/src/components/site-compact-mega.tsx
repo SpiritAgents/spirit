@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 
 import { protectBrandTokens } from "@/components/no-translate";
@@ -13,6 +14,7 @@ import {
   SITE_MEGA_PANEL_HEIGHT_TRANSITION,
   SITE_NAV_COMPACT_COLLAPSE_QUERY,
 } from "@/lib/site-layout";
+import { isInternalNextRouteHref } from "@/lib/site-link";
 import { SITE_NAV_MENU_KEYS, type SiteNavMenu, type SiteNavMenuKey } from "@/lib/site-nav-menus";
 import { FONT_WEIGHT_NORMAL } from "@/lib/typography";
 import { cn } from "@spiritagent/ui/cn";
@@ -396,14 +398,20 @@ function CompactNestedPanel({
       <ul className="mt-4 flex flex-col items-start gap-2">
         {menu.links.map((link) => (
           <li key={link.href}>
-            <a
-              href={link.href}
-              onClick={onNavigate}
-              {...(link.external ? { target: "_blank", rel: "noopener noreferrer" } : {})}
-              className={MEGA_ITEM_CLASS}
-            >
-              {protectBrandTokens(link.label)}
-            </a>
+            {isInternalNextRouteHref(link.href, link.external) ? (
+              <Link href={link.href} onClick={onNavigate} className={MEGA_ITEM_CLASS}>
+                {protectBrandTokens(link.label)}
+              </Link>
+            ) : (
+              <a
+                href={link.href}
+                onClick={onNavigate}
+                {...(link.external ? { target: "_blank", rel: "noopener noreferrer" } : {})}
+                className={MEGA_ITEM_CLASS}
+              >
+                {protectBrandTokens(link.label)}
+              </a>
+            )}
           </li>
         ))}
       </ul>

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type SVGProps } from "react";
+import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { FONT_WEIGHT_NORMAL } from "@/lib/typography";
 
@@ -23,6 +24,7 @@ import {
 } from "@/lib/site-layout";
 import { getSiteNavMenus, SITE_NAV_MENU_KEYS, type SiteNavMenuKey } from "@/lib/site-nav-menus";
 import { shouldCloseOnBlurOut } from "@/lib/focus-management";
+import { isInternalNextRouteHref } from "@/lib/site-link";
 import { SPIRIT_GITHUB_REPO_URL } from "@/lib/github-links";
 import { cn } from "@spiritagent/ui/cn";
 
@@ -204,7 +206,7 @@ export function SiteNav({ docsChrome }: { docsChrome?: boolean } = {}) {
         <div>
           <div className={cn("flex items-center justify-between gap-3 py-3.5 sm:py-4", frameClass)}>
             <div className="flex min-w-0 items-center gap-6 sm:gap-7">
-              <a
+              <Link
                 href={localizedPath()}
                 aria-label={messages.hero.homeAria}
                 className="shrink-0 rounded-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-offset-2 focus-visible:ring-offset-background"
@@ -214,7 +216,7 @@ export function SiteNav({ docsChrome }: { docsChrome?: boolean } = {}) {
                 >
                   <NoTranslate>{messages.common.brand}</NoTranslate>
                 </span>
-              </a>
+              </Link>
               <nav className="hidden md:block" aria-label={messages.hero.primaryNavAria}>
                 <ul className="flex list-none items-center gap-5">
                   {menus.map((menu) => (
@@ -354,25 +356,39 @@ export function SiteNav({ docsChrome }: { docsChrome?: boolean } = {}) {
                       {menu.explore}
                     </p>
                     <ul className="mt-4 flex flex-col items-start gap-2">
-                      {menu.links.map((link) => (
-                        <li key={link.href}>
-                          <a
-                            href={link.href}
-                            onClick={() => setOpenMenu(null)}
-                            {...(link.external
-                              ? { target: "_blank", rel: "noopener noreferrer" }
-                              : {})}
-                            className={cn(
-                              `block w-fit rounded-sm text-[28px] ${FONT_WEIGHT_NORMAL} leading-[1.2] tracking-[-0.01em] text-foreground`,
-                              "transition-colors duration-150 hover:text-foreground/60",
-                              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+                      {menu.links.map((link) => {
+                        const linkClassName = cn(
+                          `block w-fit rounded-sm text-[28px] ${FONT_WEIGHT_NORMAL} leading-[1.2] tracking-[-0.01em] text-foreground`,
+                          "transition-colors duration-150 hover:text-foreground/60",
+                          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+                        );
+                        return (
+                          <li key={link.href}>
+                            {isInternalNextRouteHref(link.href, link.external) ? (
+                              <Link
+                                href={link.href}
+                                onClick={() => setOpenMenu(null)}
+                                className={linkClassName}
+                              >
+                                {/* BYOK: Safari mistranslates to nonsense like “比OK”; drop when quality improves. */}
+                                {protectBrandTokens(link.label)}
+                              </Link>
+                            ) : (
+                              <a
+                                href={link.href}
+                                onClick={() => setOpenMenu(null)}
+                                {...(link.external
+                                  ? { target: "_blank", rel: "noopener noreferrer" }
+                                  : {})}
+                                className={linkClassName}
+                              >
+                                {/* BYOK: Safari mistranslates to nonsense like “比OK”; drop when quality improves. */}
+                                {protectBrandTokens(link.label)}
+                              </a>
                             )}
-                          >
-                            {/* BYOK: Safari mistranslates to nonsense like “比OK”; drop when quality improves. */}
-                            {protectBrandTokens(link.label)}
-                          </a>
-                        </li>
-                      ))}
+                          </li>
+                        );
+                      })}
                     </ul>
                   </div>
                 );
