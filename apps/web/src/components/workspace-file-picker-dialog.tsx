@@ -83,14 +83,14 @@ export function WorkspaceFilePickerDialog({
     }
   }, [open, onValidateRecentFiles]);
 
+  const workspaceSearchEnabled = workspaceBinding === "project" && workspaceRoot.trim().length > 0;
+
   const suggestions = useMemo(() => {
     if (!open) {
       return [];
     }
 
     const trimmed = query.trim();
-    const workspaceSearchEnabled =
-      workspaceBinding === "project" && workspaceRoot.trim().length > 0;
     const indexSuggestions =
       workspaceSearchEnabled && indexReady
         ? searchWorkspaceFiles(toWorkspaceFileReferenceQueryInput(trimmed))
@@ -101,7 +101,7 @@ export function WorkspaceFilePickerDialog({
       indexSuggestions,
       recentFiles,
     );
-  }, [indexReady, open, query, recentFiles, searchWorkspaceFiles, workspaceBinding, workspaceRoot]);
+  }, [indexReady, open, query, recentFiles, searchWorkspaceFiles, workspaceSearchEnabled]);
 
   const trimmedQuery = query.trim();
   const absolutePathCandidate = looksLikeAbsolutePath(trimmedQuery)
@@ -275,7 +275,7 @@ export function WorkspaceFilePickerDialog({
             : null}
           {showEmpty ? (
             <CommandEmpty>
-              {!indexReady
+              {workspaceSearchEnabled && !indexReady
                 ? t("workspace.filePickerIndexing")
                 : absolutePathCandidate && absolutePathExists === false
                   ? t("workspace.filePickerAbsolutePathNotFound")

@@ -387,7 +387,6 @@ export function useConversationPaneController({
       onOpenChange: composer.handleBranchCheckoutDialogOpenChange,
       branchCheckoutBlockedByChanges: composer.branchCheckoutBlockedByChanges,
       commitBusy: composer.commitBusy,
-      onCancel: composer.cancelBranchCheckoutDialog,
       onConfirmCheckout: composer.confirmBranchCheckoutAndSend,
       onDiscardAndCheckout: composer.discardBranchChangesAndCheckoutSend,
     },

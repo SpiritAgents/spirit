@@ -186,12 +186,6 @@ export function useComposerSend({
     }
   }, []);
 
-  const cancelBranchCheckoutDialog = useCallback(() => {
-    pendingComposerSendRef.current = null;
-    setBranchCheckoutBlockedByChanges(false);
-    setBranchCheckoutDialogOpen(false);
-  }, []);
-
   const submitApprovalAllowShortcut = useCallback(() => {
     void runtime.submitApproval(
       { kind: "allow" },
@@ -270,7 +264,6 @@ export function useComposerSend({
     branchCheckoutDialogOpen,
     branchCheckoutBlockedByChanges,
     handleBranchCheckoutDialogOpenChange,
-    cancelBranchCheckoutDialog,
     submitComposerMessage,
     confirmBranchCheckoutAndSend,
     discardBranchChangesAndCheckoutSend,
