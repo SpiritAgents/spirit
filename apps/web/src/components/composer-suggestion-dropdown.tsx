@@ -13,7 +13,7 @@ import {
   DESKTOP_OVERLAY_LIST_WIDTH,
   stopOverlayScrollPropagation,
 } from "@/lib/desktop-chrome";
-import { RADIX_OVERLAY_CLOSE_MS, runAfterRadixOverlayClose } from "@spiritagent/ui/overlay-motion";
+import { RADIX_OVERLAY_CLOSE_MS } from "@spiritagent/ui/overlay-motion";
 import { scaleRootFixedAnchorStyle } from "@spiritagent/ui/rendering/scale-root-fixed-anchor-style";
 import { cn } from "@spiritagent/ui/cn";
 
@@ -27,6 +27,8 @@ type ComposerSuggestionDropdownProps = {
   contentClassName?: string;
 };
 
+const COMPOSER_EDITABLE_SELECTOR = '[contenteditable="true"], textarea, [role="textbox"]';
+
 function isTargetWithinComposer(
   target: EventTarget | null,
   composerRoot: HTMLElement | null,
@@ -34,10 +36,19 @@ function isTargetWithinComposer(
   return Boolean(target instanceof Node && composerRoot?.contains(target));
 }
 
+function isComposerEditableTarget(
+  target: EventTarget | null,
+  composerRoot: HTMLElement | null,
+): boolean {
+  if (!isTargetWithinComposer(target, composerRoot)) {
+    return false;
+  }
+  const element = target instanceof Element ? target : (target as Node).parentElement;
+  return Boolean(element?.closest(COMPOSER_EDITABLE_SELECTOR));
+}
+
 function focusComposerEditable(composerRoot: HTMLElement | null): void {
-  const editable = composerRoot?.querySelector<HTMLElement>(
-    '[contenteditable="true"], textarea, [role="textbox"]',
-  );
+  const editable = composerRoot?.querySelector<HTMLElement>(COMPOSER_EDITABLE_SELECTOR);
   if (!editable || document.activeElement === editable) {
     return;
   }
@@ -150,11 +161,10 @@ export function ComposerSuggestionDropdown({
 
   const handleOpenChange = (next: boolean) => {
     if (!next) {
-      if (active) {
-        return;
-      }
       setRadixOpen(false);
-      runAfterRadixOverlayClose(onDismiss);
+      if (active) {
+        onDismiss();
+      }
       return;
     }
     setRadixOpen(true);
@@ -185,6 +195,13 @@ export function ComposerSuggestionDropdown({
           // When opened by keyboard, Radix moves focus to the first menuitem by default; the
           // suggestion menu is navigated via Composer shortcuts, so this must be prevented
           event.preventDefault();
+        }}
+        onEscapeKeyDown={(event) => {
+          // Escape inside the composer editable is owned by handleComposerSuggestionKeyDown
+          // (e.g. stepping back from the @-mention threads subview before dismissing).
+          if (isComposerEditableTarget(event.target, composerRootRef.current)) {
+            event.preventDefault();
+          }
         }}
         onPointerDownOutside={preventComposerOutsideDismiss}
         onInteractOutside={preventComposerOutsideDismiss}
