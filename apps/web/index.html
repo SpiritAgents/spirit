@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-Hans-CN">
+<html lang="en-US" dir="ltr">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
@@ -8,8 +8,55 @@
     <title>{{product.name}}</title>
     <script>
       (function () {
-        if (!window.spiritDesktop) return;
         var root = document.documentElement;
+        try {
+          var storedLang = localStorage.getItem("spirit-desktop-language");
+          var resolvedLang = localStorage.getItem("spirit-desktop-resolved-language");
+          var candidate =
+            storedLang && storedLang !== "system" ? storedLang : resolvedLang || "en-US";
+          var normalized = String(candidate)
+            .trim()
+            .split(/[@.]/)[0]
+            .replace(/_/g, "-")
+            .toLowerCase();
+          var subtags = normalized ? normalized.split("-") : [];
+          var primary = subtags[0] || "";
+          var rtlLangs = {
+            ar: 1,
+            he: 1,
+            iw: 1,
+            fa: 1,
+            ur: 1,
+            ps: 1,
+            sd: 1,
+            ug: 1,
+            yi: 1,
+            dv: 1,
+            ckb: 1,
+            syr: 1,
+            nqo: 1,
+          };
+          var rtlScripts = { arab: 1, hebr: 1, syrc: 1, thaa: 1, nkoo: 1, adlm: 1 };
+          var isRtl = false;
+          if (/^[a-z]{2,3}$/.test(primary)) {
+            var scriptMatched = false;
+            for (var i = 1; i < subtags.length; i++) {
+              var subtag = subtags[i];
+              if (subtag.length === 1) break;
+              if (/^[a-z]{4}$/.test(subtag)) {
+                isRtl = Boolean(rtlScripts[subtag]);
+                scriptMatched = true;
+                break;
+              }
+            }
+            if (!scriptMatched) {
+              isRtl = Boolean(rtlLangs[primary]);
+            }
+          }
+          if (candidate) root.lang = candidate;
+          root.dir = isRtl ? "rtl" : "ltr";
+        } catch (_langErr) {}
+        if (!window.spiritDesktop) return;
         root.classList.add("spirit-desktop-native", "spirit-launch-splash-active");
         var platform = window.spiritDesktop.platform;
         var translucency = platform === "win32" || platform === "darwin";

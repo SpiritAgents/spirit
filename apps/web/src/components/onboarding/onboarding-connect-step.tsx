@@ -132,7 +132,7 @@ export function OnboardingConnectControls({
       <div className="w-full max-w-md shrink-0 px-2 pb-2">
         <div className={cn(DESKTOP_OVERLAY_LIST_FILTER_INPUT_SHELL, "relative")}>
           <Search
-            className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+            className="pointer-events-none absolute top-1/2 start-2.5 size-4 -translate-y-1/2 text-muted-foreground"
             aria-hidden
             strokeWidth={1.75}
           />
@@ -150,7 +150,7 @@ export function OnboardingConnectControls({
             }}
             placeholder={t("common.search")}
             autoComplete="off"
-            className={cn(DESKTOP_OVERLAY_LIST_FILTER_INPUT, "pl-8")}
+            className={cn(DESKTOP_OVERLAY_LIST_FILTER_INPUT, "ps-8")}
           />
         </div>
       </div>

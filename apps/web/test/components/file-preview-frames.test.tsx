@@ -37,7 +37,7 @@ test("FileDiffPreviewFrame lets long filenames shrink/truncate while keeping del
   expect(dirEl.className).toContain("flex-1");
   expect(dirEl.className).toContain("truncate");
 
-  const deltaBadge = trigger.querySelector("span.ml-auto");
+  const deltaBadge = trigger.querySelector("span.ms-auto");
   expect(deltaBadge).not.toBeNull();
   expect(deltaBadge?.className).toContain("shrink-0");
   expect(deltaBadge?.textContent).toContain("+2");

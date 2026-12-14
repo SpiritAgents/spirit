@@ -91,12 +91,12 @@ export function MarketplaceDetailView({
             variant="ghost"
             size="sm"
             className={cn(
-              "-ml-2 h-8 gap-1 text-muted-foreground hover:text-chrome-emphasis",
+              "-ms-2 h-8 gap-1 text-muted-foreground hover:text-chrome-emphasis",
               instantHoverMotionClass,
             )}
             onClick={onBack}
           >
-            <ArrowLeft className="size-4" aria-hidden strokeWidth={1.75} />
+            <ArrowLeft className="size-4 rtl:scale-x-[-1]" aria-hidden strokeWidth={1.75} />
             {t("common.back")}
           </Button>
         </div>
@@ -117,7 +117,7 @@ export function MarketplaceDetailView({
         >
           {/* Detail top bar: icon and text vertically centered; body compressed to a title row + single-line summary (author merged into the summary prefix) */}
           <div className="flex min-w-0 items-center">
-            <div className="flex min-w-0 flex-1 items-center gap-3 pr-3">
+            <div className="flex min-w-0 flex-1 items-center gap-3 pe-3">
               <div className="flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-md border border-border/50 bg-muted text-muted-foreground">
                 {item.iconUrl ? (
                   <img src={item.iconUrl} alt="" className="size-full object-cover" aria-hidden />

@@ -67,8 +67,8 @@ export function SessionListLoadMore({
           event.stopPropagation();
         }}
         className={cn(
-          "w-full py-1 text-left text-[0.65rem] text-chrome-secondary-label outline-none",
-          nested ? "pr-2.5 pl-8" : "px-2.5",
+          "w-full py-1 text-start text-[0.65rem] text-chrome-secondary-label outline-none",
+          nested ? "pe-2.5 ps-8" : "px-2.5",
           "rounded-md hover:text-chrome-emphasis/75",
           "focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50",
           disabled && "pointer-events-none opacity-50",
@@ -152,7 +152,7 @@ export const SessionListRow = memo(function SessionListRow({
   }, [renaming]);
 
   const rowClassName = cn(
-    "flex w-full min-w-0 items-center gap-2 overflow-hidden rounded-md px-2.5 text-left text-sm outline-none",
+    "flex w-full min-w-0 items-center gap-2 overflow-hidden rounded-md px-2.5 text-start text-sm outline-none",
     "focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50",
     sidebarInteractionMotionClass,
     "h-8",

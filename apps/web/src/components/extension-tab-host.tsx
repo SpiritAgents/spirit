@@ -6,7 +6,7 @@ import { openExtensionDetails } from "@/lib/extension-navigation";
 import { extensionTabDisplayName } from "@/lib/extension-tab-contributions";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { registerLocaleFrameSync } from "@/lib/i18n";
+import { getLocaleDirection, registerLocaleFrameSync } from "@/lib/i18n";
 
 import { LoaderCircle } from "@spiritagent/icons/loader-circle";
 import { Button } from "@spiritagent/ui/button";
@@ -116,6 +116,7 @@ export function ExtensionTabHost({
   const buildContextPayload = useCallback(
     (localeOverride?: string) => {
       const chrome = collectHostDocumentChrome();
+      const locale = localeOverride ?? i18n.resolvedLanguage ?? i18n.language;
       return {
         type: SPIRIT_EXTENSION_TAB_CONTEXT,
         extensionId: tab.extensionId,
@@ -133,7 +134,8 @@ export function ExtensionTabHost({
         authorizationConfigured,
         sessionKey: sessionKey ?? "",
         visible: active,
-        locale: localeOverride ?? i18n.resolvedLanguage ?? i18n.language,
+        locale,
+        dir: getLocaleDirection(locale),
         theme: { ...chrome, cssText: collectHostThemeCssText(), useTranslucency },
       };
     },

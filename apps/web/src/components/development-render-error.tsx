@@ -71,7 +71,11 @@ export function DevelopmentRenderError({ error }: { error: Error }) {
               />
               <div data-spirit-selectable="text" className="min-w-0 wrap-anywhere">
                 <p className="line-clamp-3 text-sm font-medium">{summary}</p>
-                {source && <p className="mt-1.5 font-mono text-xs text-foreground/65">{source}</p>}
+                {source && (
+                  <p dir="ltr" className="mt-1.5 font-mono text-xs text-foreground/65">
+                    {source}
+                  </p>
+                )}
               </div>
             </div>
             <div className="relative isolate flex flex-wrap items-center justify-between gap-1 border-t bg-muted/40 px-2 py-1.5">
@@ -89,7 +93,7 @@ export function DevelopmentRenderError({ error }: { error: Error }) {
                   strokeWidth={1.75}
                   className={cn(
                     "transition-transform duration-150 motion-reduce:transition-none",
-                    expanded && "rotate-90",
+                    expanded ? "rotate-90" : "rtl:rotate-180",
                   )}
                 />
                 {t("developmentRenderError.stackTrace")}
@@ -115,6 +119,7 @@ export function DevelopmentRenderError({ error }: { error: Error }) {
             </div>
             <AnimatedCollapseContent>
               <pre
+                dir="ltr"
                 tabIndex={0}
                 data-spirit-selectable="text"
                 className="max-h-[32dvh] overflow-auto border-t p-4 font-mono text-xs leading-relaxed whitespace-pre-wrap wrap-anywhere"

@@ -115,9 +115,9 @@ export function RemoteControlPairingDialogs({
             </div>
           ) : null}
           {enrollment ? (
-            <div className="relative -mt-2 mx-auto w-full min-w-0 max-w-56">
-              <p className="w-full truncate pr-7 text-sm text-muted-foreground">{enrollment.url}</p>
-              <div className="absolute inset-y-0 right-0 flex items-center bg-popover">
+            <div dir="ltr" className="relative -mt-2 mx-auto w-full min-w-0 max-w-56">
+              <p className="w-full truncate pe-7 text-sm text-muted-foreground">{enrollment.url}</p>
+              <div className="absolute inset-y-0 end-0 flex items-center bg-popover">
                 <Button
                   type="button"
                   variant="ghost"

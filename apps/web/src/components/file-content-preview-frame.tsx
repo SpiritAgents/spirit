@@ -51,7 +51,7 @@ export function FileContentPreviewFrame({
       <div className="overflow-hidden rounded-md border border-outline-border">
         <AnimatedCollapseTrigger
           className={cn(
-            "group/file-content-frame flex w-full min-w-0 items-center gap-1.5 px-2 py-1.5 text-left text-xs",
+            "group/file-content-frame flex w-full min-w-0 items-center gap-1.5 px-2 py-1.5 text-start text-xs",
             // Same default fill as outline controls (background + translucent layer); hover
             // stays on canvas-hover.
             "bg-background outline-none hover:bg-canvas-hover",
@@ -70,15 +70,20 @@ export function FileContentPreviewFrame({
               className={cn(
                 "absolute hidden size-3.5 transition-transform duration-150 motion-reduce:transition-none",
                 "group-hover/file-content-frame:inline-flex group-focus-visible/file-content-frame:inline-flex",
-                open && "rotate-90",
+                open ? "rotate-90" : "rtl:rotate-180",
               )}
               aria-hidden
               strokeWidth={1.75}
             />
           </span>
-          <span className="min-w-0 shrink truncate text-foreground/90">{fileName}</span>
+          <span dir="ltr" className="min-w-0 shrink truncate text-foreground/90">
+            {fileName}
+          </span>
           {dirLabel ? (
-            <span className="min-w-0 flex-1 truncate text-[10px] text-muted-foreground">
+            <span
+              dir="ltr"
+              className="min-w-0 flex-1 truncate text-[10px] text-muted-foreground rtl:text-right"
+            >
               {dirLabel}
             </span>
           ) : null}

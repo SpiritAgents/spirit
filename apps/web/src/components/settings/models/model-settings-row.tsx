@@ -51,7 +51,7 @@ export function ModelSettingsRowButton({
         >
           <button
             type="button"
-            className="flex min-w-0 flex-1 appearance-none flex-col gap-2 bg-transparent py-3 text-left outline-none enabled:cursor-pointer focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50 sm:flex-row sm:items-center sm:justify-between sm:gap-4"
+            className="flex min-w-0 flex-1 appearance-none flex-col gap-2 bg-transparent py-3 text-start outline-none enabled:cursor-pointer focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50 sm:flex-row sm:items-center sm:justify-between sm:gap-4"
             disabled={disabled}
             title={showNativeTitle ? rowAriaLabel : undefined}
             aria-label={rowAriaLabel}
@@ -84,7 +84,7 @@ export function ModelSettingsRowButton({
       <button
         type="button"
         className={cn(
-          "flex w-full appearance-none flex-col gap-2 bg-transparent px-4 py-3 text-left outline-none enabled:cursor-pointer enabled:hover:bg-canvas-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-5",
+          "flex w-full appearance-none flex-col gap-2 bg-transparent px-4 py-3 text-start outline-none enabled:cursor-pointer enabled:hover:bg-canvas-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-5",
           isHighlighted && "bg-muted/30",
         )}
         disabled={disabled}

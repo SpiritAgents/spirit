@@ -80,6 +80,7 @@ export function DiffCodeScrollView({
   return (
     <ScrollArea
       ref={scrollAreaRef}
+      dir="ltr"
       type="always"
       scrollbars="both"
       overscroll="contain-x"

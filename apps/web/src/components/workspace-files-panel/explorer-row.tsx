@@ -12,6 +12,7 @@ import type { WorkspaceExplorerContextTarget } from "@/components/workspace-file
 import { RovingFocusItem } from "@spiritagent/ui/roving-focus-group";
 import { cn } from "@spiritagent/ui/cn";
 
+import { isElementRtl } from "@/lib/direction";
 import { EXPLORER_ROW_TRIGGER_CLASS, explorerRowPaddingLeft, focusRenameInput } from "./helpers";
 
 export const EXPLORER_ROW_LEADING_SPACER = (
@@ -120,16 +121,19 @@ export function ExplorerRow({
     }
     event.preventDefault();
     event.stopPropagation();
+    const rtl = isElementRtl(event.currentTarget);
+    const expandKey = rtl ? "ArrowLeft" : "ArrowRight";
+    const collapseKey = rtl ? "ArrowRight" : "ArrowLeft";
     if (target.kind === "dir") {
-      if (event.key === "ArrowRight" && !expanded) {
+      if (event.key === expandKey && !expanded) {
         onClick();
         return;
       }
-      if (event.key === "ArrowLeft" && expanded) {
+      if (event.key === collapseKey && expanded) {
         onClick();
         return;
       }
-      if (event.key === "ArrowRight" && expanded) {
+      if (event.key === expandKey && expanded) {
         const listItem = event.currentTarget.closest("li");
         const firstChild = Array.from(
           listItem?.querySelectorAll<HTMLElement>("[data-roving-focus-item]") ?? [],
@@ -138,7 +142,7 @@ export function ExplorerRow({
         return;
       }
     }
-    if (event.key === "ArrowLeft") {
+    if (event.key === collapseKey) {
       const listItem = event.currentTarget.closest("li");
       const parentListItem = listItem?.parentElement?.closest("li");
       const parentTrigger = Array.from(parentListItem?.children ?? []).find((child) =>
@@ -158,8 +162,8 @@ export function ExplorerRow({
     dropHighlight && "bg-primary/15",
   );
   const labelClassName = cn("min-w-0 truncate", ignored && "text-foreground/60");
-  const paddingLeft = `${explorerRowPaddingLeft(depth)}px`;
-  const rowStyle = { paddingLeft };
+  const paddingInlineStart = `${explorerRowPaddingLeft(depth)}px`;
+  const rowStyle = { paddingInlineStart };
 
   const renameInput = (
     <input
@@ -230,8 +234,8 @@ export function ExplorerRow({
         <p
           id={renameErrorId}
           role="alert"
-          className="py-0.5 pl-1 text-muted-foreground"
-          style={{ paddingLeft }}
+          className="py-0.5 ps-1 text-muted-foreground"
+          style={{ paddingInlineStart }}
         >
           {renameError}
         </p>

@@ -128,7 +128,7 @@ export function MessageTurnActions({
     <div
       className={cn(
         "group/turn-actions flex items-center justify-start gap-0.5 pt-1",
-        hasActionButtons && "-ml-1.5",
+        hasActionButtons && "-ms-1.5",
       )}
       onFocus={() => setFocusWithin(true)}
       onBlur={(event) => {
@@ -220,7 +220,7 @@ export function MessageTurnActions({
         <span
           className={cn(
             "select-none text-xs leading-none tabular-nums text-muted-foreground",
-            hasActionButtons && "ml-1",
+            hasActionButtons && "ms-1",
             !turnActionsRevealed && "pointer-events-none opacity-0",
           )}
         >

@@ -97,10 +97,7 @@ export function AutomationHistoryTable({ runs, onOpenSession }: AutomationHistor
               {headerGroup.headers.map((header) => (
                 <TableHead
                   key={header.id}
-                  className={cn(
-                    "text-foreground/80",
-                    header.column.id === "status" && "text-right",
-                  )}
+                  className={cn("text-foreground/80", header.column.id === "status" && "text-end")}
                 >
                   {header.isPlaceholder
                     ? null
@@ -146,7 +143,7 @@ export function AutomationHistoryTable({ runs, onOpenSession }: AutomationHistor
                       key={cell.id}
                       className={cn(
                         "text-foreground/80",
-                        cell.column.id === "status" && "text-right",
+                        cell.column.id === "status" && "text-end",
                       )}
                     >
                       {flexRender(cell.column.columnDef.cell, cell.getContext())}

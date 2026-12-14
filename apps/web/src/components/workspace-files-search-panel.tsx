@@ -265,10 +265,10 @@ export function WorkspaceFilesSearchPanel({
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder={t("workspace.fileSearchPlaceholder")}
-            className={cn(DESKTOP_FORM_INPUT_INNER, "pl-2 pr-[5.5rem]")}
+            className={cn(DESKTOP_FORM_INPUT_INNER, "ps-2 pe-[5.5rem]")}
             aria-label={t("workspace.fileSearch")}
           />
-          <div className="absolute inset-y-0 right-1 flex items-center gap-0.5">
+          <div className="absolute inset-y-0 end-1 flex items-center gap-0.5">
             <Tooltip delayDuration={300} disableHoverableContent>
               <TooltipTrigger asChild>
                 <Button
@@ -387,7 +387,7 @@ export function WorkspaceFilesSearchPanel({
                           type="button"
                           aria-expanded={isExpanded}
                           title={row.relativePath}
-                          className="flex w-full min-w-0 items-center gap-1 rounded-md px-2 py-1 text-left text-xs outline-none hover:bg-canvas-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50"
+                          className="flex w-full min-w-0 items-center gap-1 rounded-md px-2 py-1 text-start text-xs outline-none hover:bg-canvas-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50"
                           onClick={() => toggleExpanded(row.normalizedPath)}
                         >
                           {isExpanded ? (
@@ -398,7 +398,7 @@ export function WorkspaceFilesSearchPanel({
                             />
                           ) : (
                             <ChevronRight
-                              className="size-3 shrink-0 opacity-70"
+                              className="size-3 shrink-0 opacity-70 rtl:rotate-180"
                               aria-hidden
                               strokeWidth={1.75}
                             />
@@ -412,7 +412,10 @@ export function WorkspaceFilesSearchPanel({
                           ) : (
                             <WorkspaceFileIcon name={headerName} className="opacity-80" />
                           )}
-                          <span className="min-w-0 flex-1 truncate font-normal">
+                          <span
+                            dir="ltr"
+                            className="min-w-0 flex-1 truncate font-normal rtl:text-right"
+                          >
                             {pathBasename(row.relativePath)}
                           </span>
                           <span className="shrink-0 text-muted-foreground">{row.matchCount}</span>
@@ -467,12 +470,12 @@ const WorkspaceSearchMatchRow = memo(function WorkspaceSearchMatchRow({
           type="button"
           title={match.lineText.trim()}
           className={cn(
-            "flex w-full min-w-0 items-center rounded py-1 pl-7 pr-2 text-left text-xs outline-none",
+            "flex w-full min-w-0 items-center rounded py-1 ps-7 pe-2 text-start text-xs outline-none",
             "text-foreground/90 hover:bg-canvas-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50",
           )}
           onClick={() => onOpen(match)}
         >
-          <span className="min-w-0 flex-1 truncate">
+          <span dir="ltr" className="min-w-0 flex-1 truncate">
             {segments.map((segment, index) =>
               segment.highlighted ? (
                 <mark key={index} className="rounded-sm bg-primary/20 text-foreground">

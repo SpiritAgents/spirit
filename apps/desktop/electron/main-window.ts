@@ -7,6 +7,7 @@ import { BrowserWindow, app, nativeTheme, screen, shell } from "electron";
 import type { TranslucencyPreference } from "@spiritagent/api/lib/translucency";
 import { shouldBlockExtensionTabNavigation } from "@spiritagent/extensions/ui-protocol";
 import i18nHost from "@spiritagent/i18n/host";
+import { getLocaleDirection } from "@spiritagent/i18n/ui-locale";
 
 import { attachMainWindowContextMenu } from "./context-menu.js";
 import {
@@ -358,6 +359,7 @@ export function showRendererCrashPage(
       ...(canReload ? { reloadLabel: i18nHost.t("titleBar.reload") } : {}),
       reportLabel: i18nHost.t("crashPage.reportOnGitHub"),
       lang: i18nHost.language,
+      dir: getLocaleDirection(i18nHost.language),
     },
     logText,
     {

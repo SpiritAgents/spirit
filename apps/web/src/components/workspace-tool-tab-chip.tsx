@@ -88,7 +88,7 @@ export function WorkspaceToolTabChip({
         <button
           type="button"
           className={cn(
-            "absolute right-1 top-1/2 flex size-5 -translate-y-1/2 items-center justify-center rounded-full bg-transparent p-0 opacity-0 outline-none pointer-events-none group-hover/tab:pointer-events-auto group-hover/tab:opacity-100 group-focus-within/tab:pointer-events-auto group-focus-within/tab:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/50",
+            "absolute end-1 top-1/2 flex size-5 -translate-y-1/2 items-center justify-center rounded-full bg-transparent p-0 opacity-0 outline-none pointer-events-none group-hover/tab:pointer-events-auto group-hover/tab:opacity-100 group-focus-within/tab:pointer-events-auto group-focus-within/tab:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/50",
             selected &&
               "[@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100",
           )}

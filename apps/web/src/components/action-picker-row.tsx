@@ -45,7 +45,7 @@ const actionPickerPrimaryTitleClass = cn(
 );
 
 const actionPickerMetaClass = cn(
-  "ml-auto min-w-0 truncate text-xs text-muted-foreground",
+  "ms-auto min-w-0 truncate text-xs text-muted-foreground",
   DESKTOP_COMMAND_PALETTE_ITEM_TONE,
 );
 
@@ -102,7 +102,7 @@ export function ActionPickerRow({ item, currentValueLabel }: ActionPickerRowProp
         <span className={actionPickerMetaClass}>{currentValueLabel}</span>
         <ChevronRight
           className={cn(
-            "size-3.5 shrink-0 text-popover-foreground",
+            "size-3.5 shrink-0 text-popover-foreground rtl:scale-x-[-1]",
             DESKTOP_COMMAND_PALETTE_ITEM_TONE,
           )}
           aria-hidden

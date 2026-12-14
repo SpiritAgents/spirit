@@ -636,7 +636,7 @@ describe("responsive shell layout", () => {
       const tabsBar = document.querySelector<HTMLElement>(
         '[data-spirit-surface="workspace-tool-tabs"]',
       );
-      expect(tabsBar?.style.marginLeft).toBe(
+      expect(tabsBar?.style.marginInlineStart).toBe(
         "calc(var(--spirit-macos-traffic-lights-inset-left) + 6rem)",
       );
     } finally {

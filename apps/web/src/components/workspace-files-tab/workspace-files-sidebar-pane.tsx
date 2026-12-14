@@ -9,6 +9,7 @@ import {
   DESKTOP_SPLIT_LINE_HIGHLIGHT_CLASS,
 } from "@/lib/desktop-chrome";
 import { WORKSPACE_FILES_TREE_MIN_WIDTH_PX } from "@/lib/layout-prefs";
+import { useIsRtl } from "@/lib/direction";
 import { cn } from "@spiritagent/ui/cn";
 import type { EditorFileRevealLocation } from "@/lib/workspace-editor-navigation";
 import type {
@@ -79,6 +80,7 @@ export function WorkspaceFilesSidebarPane({
   onFileTreeResizeDoubleClick,
 }: WorkspaceFilesSidebarPaneProps) {
   const { t } = useTranslation();
+  const isRtl = useIsRtl();
 
   return (
     <>
@@ -88,7 +90,7 @@ export function WorkspaceFilesSidebarPane({
           !isResizingFileTree && DESKTOP_SHELL_LAYOUT_TRANSITION,
           fileTreeOpen
             ? hasSelectedEntry
-              ? "border-r border-border/40"
+              ? "border-e border-border/40"
               : "min-w-0 flex-1"
             : "w-0",
         )}
@@ -96,7 +98,7 @@ export function WorkspaceFilesSidebarPane({
       >
         <div
           className={cn(
-            "relative flex h-full min-h-0 w-full flex-col overflow-hidden pr-2",
+            "relative flex h-full min-h-0 w-full flex-col overflow-hidden pe-2",
             !fileTreeOpen && "pointer-events-none select-none",
           )}
           aria-hidden={!fileTreeOpen}
@@ -159,15 +161,15 @@ export function WorkspaceFilesSidebarPane({
             Math.round(maxFileTreeWidthPx),
           )}
           className={cn(
-            "group relative z-10 -ml-px w-1 shrink-0 touch-none select-none self-stretch outline-none",
-            "before:absolute before:inset-y-0 before:-right-1 before:w-3 before:content-['']",
+            "group relative z-10 -ms-px w-1 shrink-0 touch-none select-none self-stretch outline-none",
+            "before:absolute before:inset-y-0 before:-end-1 before:w-3 before:content-['']",
           )}
           style={{
             cursor: resizeCursor(
               fileTreeWidthPx,
               WORKSPACE_FILES_TREE_MIN_WIDTH_PX,
               maxFileTreeWidthPx,
-              "right",
+              isRtl ? "left" : "right",
             ),
           }}
           onPointerDown={onFileTreeResizePointerDown}
@@ -179,7 +181,7 @@ export function WorkspaceFilesSidebarPane({
         >
           <div
             className={cn(
-              "pointer-events-none absolute inset-y-0 left-0 w-px bg-transparent",
+              "pointer-events-none absolute inset-y-0 start-0 w-px bg-transparent",
               DESKTOP_SPLIT_LINE_HIGHLIGHT_CLASS,
             )}
             aria-hidden

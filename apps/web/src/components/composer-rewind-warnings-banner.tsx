@@ -45,7 +45,7 @@ export function ComposerRewindWarningsBanner({
           variant="ghost"
           size="icon-xs"
           aria-label={t("common.close")}
-          className="-mr-1 -mt-0.5 shrink-0 text-amber-900/80 hover:bg-amber-500/15 hover:text-amber-900 focus-visible:ring-2 focus-visible:ring-ring/50 dark:text-amber-100/80 dark:hover:text-amber-100"
+          className="-me-1 -mt-0.5 shrink-0 text-amber-900/80 hover:bg-amber-500/15 hover:text-amber-900 focus-visible:ring-2 focus-visible:ring-ring/50 dark:text-amber-100/80 dark:hover:text-amber-100"
           onClick={() => setDismissedKey(bannerKey)}
         >
           <X className="size-3.5" aria-hidden strokeWidth={1.75} />

@@ -125,7 +125,7 @@ export function MoveToBackgroundButton({
 const summaryClass = "text-[13px] leading-relaxed text-muted-foreground";
 
 const toolCallDetailScrollAreaClass =
-  "w-full rounded-md border border-border/20 bg-muted/15 pr-2 [&>[data-radix-scroll-area-viewport]]:max-h-96 [&>[data-radix-scroll-area-viewport]]:overscroll-contain";
+  "w-full rounded-md border border-border/20 bg-muted/15 pe-2 [&>[data-radix-scroll-area-viewport]]:max-h-96 [&>[data-radix-scroll-area-viewport]]:overscroll-contain";
 
 const toolCallDetailPreClass =
   "whitespace-pre-wrap break-words p-2 font-mono text-xs leading-relaxed text-muted-foreground";
@@ -133,6 +133,7 @@ const toolCallDetailPreClass =
 function ToolCallDetailScrollPre({ children }: { children: string }) {
   return (
     <ScrollArea
+      dir="ltr"
       type="hover"
       scrollHideDelay={450}
       className={toolCallDetailScrollAreaClass}
@@ -140,7 +141,7 @@ function ToolCallDetailScrollPre({ children }: { children: string }) {
         event.stopPropagation();
       }}
     >
-      <pre data-spirit-selectable="text" className={toolCallDetailPreClass}>
+      <pre dir="ltr" data-spirit-selectable="text" className={toolCallDetailPreClass}>
         {children}
       </pre>
     </ScrollArea>
@@ -374,7 +375,7 @@ function GenericToolExpandedBody({ tool }: { tool: ToolBlockSnapshot }) {
           <AskQuestionsAnswerGroups groups={askQuestionsGroups} />
         </div>
         {detailLines.length > 0 ? (
-          <ul className="list-disc space-y-0.5 pl-3.5 text-[13px] leading-relaxed text-muted-foreground">
+          <ul className="list-disc space-y-0.5 ps-3.5 text-[13px] leading-relaxed text-muted-foreground">
             {detailLines.map((line, index) => (
               <li key={`${index}:${line}`}>{line}</li>
             ))}
@@ -393,7 +394,7 @@ function GenericToolExpandedBody({ tool }: { tool: ToolBlockSnapshot }) {
           <TodoItemsList items={todoSnapshotTodos} />
         </div>
         {detailLines.length > 0 ? (
-          <ul className="list-disc space-y-0.5 pl-3.5 text-[13px] leading-relaxed text-muted-foreground">
+          <ul className="list-disc space-y-0.5 ps-3.5 text-[13px] leading-relaxed text-muted-foreground">
             {detailLines.map((line, index) => (
               <li key={`${index}:${line}`}>{line}</li>
             ))}
@@ -422,6 +423,7 @@ function GenericToolExpandedBody({ tool }: { tool: ToolBlockSnapshot }) {
               {t("tool.output")}
             </p>
             <pre
+              dir="ltr"
               data-spirit-selectable="text"
               className="overflow-x-auto overscroll-x-contain whitespace-pre-wrap break-words rounded-md border border-border/20 bg-muted/15 p-2 font-mono text-xs leading-relaxed text-muted-foreground"
             >
@@ -430,7 +432,7 @@ function GenericToolExpandedBody({ tool }: { tool: ToolBlockSnapshot }) {
           </div>
         ) : null}
         {detailLines.length > 0 ? (
-          <ul className="list-disc space-y-0.5 pl-3.5 text-[13px] leading-relaxed text-muted-foreground">
+          <ul className="list-disc space-y-0.5 ps-3.5 text-[13px] leading-relaxed text-muted-foreground">
             {detailLines.map((line, index) => (
               <li key={`${index}:${line}`}>{line}</li>
             ))}
@@ -444,6 +446,7 @@ function GenericToolExpandedBody({ tool }: { tool: ToolBlockSnapshot }) {
     <div className="space-y-2">
       {tool.outputExcerpt ? (
         <pre
+          dir="ltr"
           data-spirit-selectable="text"
           className="overflow-x-auto overscroll-x-contain whitespace-pre-wrap break-words rounded-md border border-border/20 bg-muted/15 p-2 font-mono text-xs leading-relaxed text-muted-foreground"
         >
@@ -451,7 +454,7 @@ function GenericToolExpandedBody({ tool }: { tool: ToolBlockSnapshot }) {
         </pre>
       ) : null}
       {detailLines.length > 0 ? (
-        <ul className="list-disc space-y-0.5 pl-3.5 text-[13px] leading-relaxed text-muted-foreground">
+        <ul className="list-disc space-y-0.5 ps-3.5 text-[13px] leading-relaxed text-muted-foreground">
           {detailLines.map((line, index) => (
             <li key={`${index}:${line}`}>{line}</li>
           ))}
@@ -470,6 +473,7 @@ function FileToolDiffScrollView({ diff }: { diff: FileToolDiffSource }) {
   if (lines.length === 0) {
     return (
       <pre
+        dir="ltr"
         data-spirit-selectable="text"
         className="overflow-x-auto overscroll-x-contain whitespace-pre rounded-md border border-border/20 bg-background p-2 font-mono text-xs leading-relaxed text-muted-foreground"
       >
@@ -642,6 +646,7 @@ function ShellToolExpandedBody({
                   <Suspense
                     fallback={
                       <pre
+                        dir="ltr"
                         data-spirit-selectable="text"
                         className="min-h-24 max-h-96 overflow-hidden whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-muted-foreground"
                       >
@@ -665,7 +670,7 @@ function ShellToolExpandedBody({
         </div>
       ) : null}
       {detailLines.length > 0 ? (
-        <ul className="list-disc space-y-0.5 pl-3.5 text-[13px] leading-relaxed text-muted-foreground">
+        <ul className="list-disc space-y-0.5 ps-3.5 text-[13px] leading-relaxed text-muted-foreground">
           {detailLines.map((line, index) => (
             <li key={`${index}:${line}`}>{line}</li>
           ))}
@@ -673,6 +678,7 @@ function ShellToolExpandedBody({
       ) : null}
       {showArgsExcerpt ? (
         <pre
+          dir="ltr"
           data-spirit-selectable="text"
           className="overflow-x-auto overscroll-x-contain whitespace-pre-wrap break-words rounded-md border border-border/20 bg-muted/15 p-2 font-mono text-xs leading-relaxed text-muted-foreground"
         >
@@ -754,14 +760,16 @@ export function ExecuteToolExpandedBody({
           <div className="overflow-hidden rounded-md border border-border/20 bg-muted/15 p-2 text-xs leading-relaxed text-muted-foreground">
             {executeOutput.text.length > 0 ? (
               <ScrollArea
+                dir="ltr"
                 type="hover"
                 scrollHideDelay={450}
-                className="pr-2 [&>[data-radix-scroll-area-viewport]]:max-h-96 [&>[data-radix-scroll-area-viewport]]:overscroll-contain"
+                className="pe-2 [&>[data-radix-scroll-area-viewport]]:max-h-96 [&>[data-radix-scroll-area-viewport]]:overscroll-contain"
                 onWheel={(event) => {
                   event.stopPropagation();
                 }}
               >
                 <pre
+                  dir="ltr"
                   data-spirit-selectable="text"
                   className="whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-muted-foreground"
                 >
@@ -881,7 +889,7 @@ export function MinimalToolCallCard({
       )}
     >
       <ChevronRight
-        className={cn(TOOL_CARD_EXPAND_CHEVRON_CLASS, open && "rotate-90")}
+        className={cn(TOOL_CARD_EXPAND_CHEVRON_CLASS, open ? "rotate-90" : "rtl:rotate-180")}
         aria-hidden
         strokeWidth={1.75}
       />
@@ -907,7 +915,7 @@ export function MinimalToolCallCard({
             }
           }}
           className={cn(
-            "w-full min-w-0 overflow-hidden text-left outline-none",
+            "w-full min-w-0 overflow-hidden text-start outline-none",
             "cursor-pointer focus-visible:ring-2 focus-visible:ring-ring/50",
             clickableToolCardTriggerClass,
           )}
@@ -951,7 +959,7 @@ export function MinimalToolCallCard({
         type="button"
         onClick={() => onOpenSubagentViewer?.(subagentToolCallId)}
         className={cn(
-          "min-w-0 overflow-hidden text-left outline-none",
+          "min-w-0 overflow-hidden text-start outline-none",
           "cursor-pointer focus-visible:ring-2 focus-visible:ring-ring/50",
           clickableToolCardTriggerClass,
         )}
@@ -972,7 +980,7 @@ export function MinimalToolCallCard({
         )}
       >
         <ChevronRight
-          className={cn(TOOL_CARD_EXPAND_CHEVRON_CLASS, open && "rotate-90")}
+          className={cn(TOOL_CARD_EXPAND_CHEVRON_CLASS, open ? "rotate-90" : "rtl:rotate-180")}
           aria-hidden
           strokeWidth={1.75}
         />
@@ -992,7 +1000,7 @@ export function MinimalToolCallCard({
           }
         }}
         className={cn(
-          "min-w-0 overflow-hidden text-left outline-none",
+          "min-w-0 overflow-hidden text-start outline-none",
           "cursor-pointer focus-visible:ring-2 focus-visible:ring-ring/50",
           clickableToolCardTriggerClass,
         )}
@@ -1022,13 +1030,13 @@ export function MinimalToolCallCard({
       aria-expanded={open}
       onClick={() => setOpen((value) => !value)}
       className={cn(
-        "group flex w-full min-w-0 items-center gap-1 text-left outline-none",
+        "group flex w-full min-w-0 items-center gap-1 text-start outline-none",
         "cursor-pointer focus-visible:ring-2 focus-visible:ring-ring/50",
       )}
     >
       <span className="min-w-0 overflow-hidden">{summaryRow}</span>
       <ChevronRight
-        className={cn(TOOL_CARD_EXPAND_CHEVRON_CLASS, open && "rotate-90")}
+        className={cn(TOOL_CARD_EXPAND_CHEVRON_CLASS, open ? "rotate-90" : "rtl:rotate-180")}
         aria-hidden
         strokeWidth={1.75}
       />

@@ -145,7 +145,7 @@ export function SettingsSidebarHeader({
         )}
         onClick={onBackToSessions}
       >
-        <ArrowLeft className="size-3.5" aria-hidden strokeWidth={1.75} />
+        <ArrowLeft className="size-3.5 rtl:scale-x-[-1]" aria-hidden strokeWidth={1.75} />
         <span className={cn(narrow && "sr-only")}>{t("common.back")}</span>
       </Button>
     </div>

@@ -142,7 +142,7 @@ function WorkspaceCapabilityTrustDialogBody({
           <ScrollArea
             type="always"
             overscroll="contain"
-            className="pr-3 [&>[data-radix-scroll-area-viewport]]:max-h-40"
+            className="pe-3 [&>[data-radix-scroll-area-viewport]]:max-h-40"
           >
             <ul className="grid gap-1.5">
               {pending.hooks.map((hook) => {
@@ -154,7 +154,7 @@ function WorkspaceCapabilityTrustDialogBody({
                       disabled={!canOpen || busy}
                       title={canOpen ? t("workspaceTrust.openHookScript") : undefined}
                       className={cn(
-                        "w-full min-w-0 rounded-md border border-border/40 bg-muted/15 px-2.5 py-2 text-left outline-none",
+                        "w-full min-w-0 rounded-md border border-border/40 bg-muted/15 px-2.5 py-2 text-start outline-none",
                         "focus-visible:ring-2 focus-visible:ring-ring/50",
                         canOpen && "cursor-pointer",
                         canOpen && clickableToolCardTriggerClass,
@@ -168,6 +168,7 @@ function WorkspaceCapabilityTrustDialogBody({
                     >
                       <div className="text-xs font-normal text-foreground/80">{hook.event}</div>
                       <div
+                        dir="ltr"
                         data-spirit-selectable="text"
                         className="break-all font-mono text-[0.65rem] text-muted-foreground"
                       >
@@ -192,7 +193,7 @@ function WorkspaceCapabilityTrustDialogBody({
           <ScrollArea
             type="always"
             overscroll="contain"
-            className="pr-3 [&>[data-radix-scroll-area-viewport]]:max-h-40"
+            className="pe-3 [&>[data-radix-scroll-area-viewport]]:max-h-40"
           >
             <ul className="grid gap-1.5">
               {tasks.items.map((item) => {
@@ -204,7 +205,7 @@ function WorkspaceCapabilityTrustDialogBody({
                       disabled={!canOpen || busy}
                       title={canOpen ? t("workspaceTrust.openTaskFile") : undefined}
                       className={cn(
-                        "w-full min-w-0 rounded-md border border-border/40 bg-muted/15 px-2.5 py-2 text-left outline-none",
+                        "w-full min-w-0 rounded-md border border-border/40 bg-muted/15 px-2.5 py-2 text-start outline-none",
                         "focus-visible:ring-2 focus-visible:ring-ring/50",
                         canOpen && "cursor-pointer",
                         canOpen && clickableToolCardTriggerClass,
@@ -218,6 +219,7 @@ function WorkspaceCapabilityTrustDialogBody({
                     >
                       <div className="text-xs font-normal text-foreground/80">{item.label}</div>
                       <div
+                        dir="ltr"
                         data-spirit-selectable="text"
                         className="break-all font-mono text-[0.65rem] text-muted-foreground"
                       >
@@ -242,7 +244,7 @@ function WorkspaceCapabilityTrustDialogBody({
           <ScrollArea
             type="always"
             overscroll="contain"
-            className="pr-3 [&>[data-radix-scroll-area-viewport]]:max-h-40"
+            className="pe-3 [&>[data-radix-scroll-area-viewport]]:max-h-40"
           >
             <ul className="grid gap-1.5">
               {mcp.items.map((item) => {
@@ -254,7 +256,7 @@ function WorkspaceCapabilityTrustDialogBody({
                       disabled={!canOpen || busy}
                       title={canOpen ? t("workspaceTrust.openMcpFile") : undefined}
                       className={cn(
-                        "w-full min-w-0 rounded-md border border-border/40 bg-muted/15 px-2.5 py-2 text-left outline-none",
+                        "w-full min-w-0 rounded-md border border-border/40 bg-muted/15 px-2.5 py-2 text-start outline-none",
                         "focus-visible:ring-2 focus-visible:ring-ring/50",
                         canOpen && "cursor-pointer",
                         canOpen && clickableToolCardTriggerClass,
@@ -270,6 +272,7 @@ function WorkspaceCapabilityTrustDialogBody({
                         {item.name} ({item.transport})
                       </div>
                       <div
+                        dir="ltr"
                         data-spirit-selectable="text"
                         className="break-all font-mono text-[0.65rem] text-muted-foreground"
                       >

@@ -5,6 +5,7 @@ import { DESKTOP_TRANSLUCENCY_SIDEBAR_TINT_CLASS } from "@spiritagent/ui/chrome/
 import { cn } from "@spiritagent/ui/cn";
 
 import { useThreadSidebarChrome } from "@/contexts/thread-sidebar-chrome-context";
+import { useIsRtl } from "@/lib/direction";
 import { writeThreadSidebarWidthPx } from "@/lib/layout-prefs";
 import { overlaySidebarTranslucencyMaskStyle } from "@/lib/mask-styles";
 import { prefersReducedMotion } from "@/lib/reduce-motion";
@@ -44,6 +45,7 @@ export function ThreadSidebarShell({
   className,
 }: ThreadSidebarShellProps) {
   const { t } = useTranslation();
+  const isRtl = useIsRtl();
   const {
     open,
     effectiveWidthPx,
@@ -128,7 +130,9 @@ export function ThreadSidebarShell({
             open ? "opacity-100" : "pointer-events-none opacity-0",
           )}
           style={
-            useTranslucency ? overlaySidebarTranslucencyMaskStyle(open, overlayWidth) : undefined
+            useTranslucency
+              ? overlaySidebarTranslucencyMaskStyle(open, overlayWidth, isRtl)
+              : undefined
           }
           onClick={open ? closeSidebar : undefined}
           aria-hidden
@@ -137,9 +141,9 @@ export function ThreadSidebarShell({
           data-spirit-surface="thread-sidebar-shell"
           data-overlay="true"
           className={cn(
-            "absolute inset-y-0 left-0 z-40 flex h-full min-h-0 flex-row overflow-hidden",
+            "absolute inset-y-0 start-0 z-40 flex h-full min-h-0 flex-row overflow-hidden",
             useTranslucency ? DESKTOP_TRANSLUCENCY_SIDEBAR_TINT_CLASS : "bg-chrome-background",
-            open ? "border-r border-border/50 shadow-lg" : "pointer-events-none",
+            open ? "border-e border-border/50 shadow-lg" : "pointer-events-none",
             "transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none motion-reduce:duration-0",
             className,
           )}

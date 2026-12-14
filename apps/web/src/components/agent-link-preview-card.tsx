@@ -48,7 +48,7 @@ export function AgentLinkPreviewCard({
         />
       ) : null}
       {preview?.title || preview?.description ? (
-        <div className="px-3 pt-2.5 text-left">
+        <div className="px-3 pt-2.5 text-start">
           {preview.title ? (
             <div className="line-clamp-2 text-[13px] font-normal leading-snug">{preview.title}</div>
           ) : null}
@@ -59,7 +59,7 @@ export function AgentLinkPreviewCard({
           ) : null}
         </div>
       ) : null}
-      <div className="flex items-center justify-between gap-3 px-3 pb-2.5 pt-2 text-left">
+      <div className="flex items-center justify-between gap-3 px-3 pb-2.5 pt-2 text-start">
         <div
           data-agent-link-preview-footer
           className="flex min-w-0 items-center gap-1.5 text-muted-foreground"
@@ -73,7 +73,7 @@ export function AgentLinkPreviewCard({
         </div>
         <ArrowUpRight
           aria-hidden
-          className="size-3.5 shrink-0 text-muted-foreground"
+          className="size-3.5 shrink-0 text-muted-foreground rtl:scale-x-[-1]"
           strokeWidth={1.75}
         />
       </div>

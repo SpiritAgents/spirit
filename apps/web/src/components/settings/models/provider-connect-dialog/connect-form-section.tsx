@@ -165,7 +165,7 @@ export function ConnectFormSection({
         className="max-h-[min(28rem,calc(100dvh-14rem))]"
         type="hover"
       >
-        <div className="grid gap-4 py-1 pr-1">
+        <div className="grid gap-4 py-1 pe-1">
           {visibleFields.map((field) => (
             <ConnectFormField
               key={field.key}

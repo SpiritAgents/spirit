@@ -79,7 +79,7 @@ export function WorkspaceFilesExplorerToolbar({
     <div
       ref={toolbarRef}
       className={cn(
-        "flex shrink-0 items-center gap-1 py-1.5 pl-1 pr-2",
+        "flex shrink-0 items-center gap-1 py-1.5 ps-1 pe-2",
         DESKTOP_SHELL_SECTION_HEADER_MIN_HEIGHT_CLASS,
         fileOpen && "justify-between",
       )}

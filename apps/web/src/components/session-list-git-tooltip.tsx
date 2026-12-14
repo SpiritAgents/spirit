@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { Tooltip, TooltipContent, useOptionalTooltipContext } from "@spiritagent/ui/tooltip";
 import { resolveSessionWorkLocation } from "@spiritagent/ui/workspace-grouping";
 import { WORK_LOCATION_ICONS } from "@/components/work-location-menu";
+import { useIsRtl } from "@/lib/direction";
 import type { SessionListItem } from "@spiritagent/api/types";
 
 export type SessionGitTooltipItem = {
@@ -56,6 +57,7 @@ function SessionListGitTooltipRoot({
   closeDelayMs = 120,
   anchorLingerMs = 220,
 }: SessionListGitTooltipProps) {
+  const isRtl = useIsRtl();
   return (
     <Tooltip<SessionGitTooltipItem>
       getItemId={(item) => item.sessionId}
@@ -67,7 +69,7 @@ function SessionListGitTooltipRoot({
       {children}
       <TooltipContent
         appearance="detail"
-        side="right"
+        side={isRtl ? "left" : "right"}
         sideOffset={8}
         className="flex w-fit max-w-xs flex-col items-start gap-1 px-3 py-2 text-xs"
       >

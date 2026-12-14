@@ -227,7 +227,7 @@ export function RemoteControlPanel({
           <div className="flex w-full flex-col gap-1 sm:items-end">
             <DesktopFormInput
               id="settings-remote-control-host"
-              className="sm:text-right"
+              className="sm:text-end"
               value={hostDraft}
               aria-invalid={hostError ? true : undefined}
               aria-describedby={hostError ? "settings-remote-control-host-error" : undefined}
@@ -266,7 +266,7 @@ export function RemoteControlPanel({
               <p
                 id="settings-remote-control-host-error"
                 role="alert"
-                className="text-xs text-muted-foreground sm:text-right"
+                className="text-xs text-muted-foreground sm:text-end"
               >
                 {hostError}
               </p>
@@ -277,7 +277,7 @@ export function RemoteControlPanel({
           <div className="flex w-full flex-col gap-1 sm:items-end">
             <DesktopFormInput
               id="settings-remote-control-port"
-              className="sm:text-right"
+              className="sm:text-end"
               type="number"
               min={1}
               max={65535}
@@ -319,7 +319,7 @@ export function RemoteControlPanel({
               <p
                 id="settings-remote-control-port-error"
                 role="alert"
-                className="text-xs text-muted-foreground sm:text-right"
+                className="text-xs text-muted-foreground sm:text-end"
               >
                 {portError}
               </p>

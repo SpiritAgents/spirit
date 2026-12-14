@@ -25,6 +25,7 @@ import {
   DESKTOP_OVERLAY_SHORT_LIST_PADDING,
 } from "@/lib/desktop-chrome";
 import { DESKTOP_MENU_TRIGGER_TEXT_CLASS } from "@/lib/desktop-typography";
+import { useIsRtl } from "@/lib/direction";
 import { cn } from "@spiritagent/ui/cn";
 
 type BranchSelectMenuProps = {
@@ -72,6 +73,7 @@ export function BranchSelectMenu({
   onBranchChange,
 }: BranchSelectMenuProps) {
   const { t } = useTranslation();
+  const isRtl = useIsRtl();
   const tooltipActions = useOptionalTooltipStableActions();
   const [menuOpen, setMenuOpen] = useState(false);
   const activeBranch = selectedBranch ?? currentBranch;
@@ -144,7 +146,7 @@ export function BranchSelectMenu({
             event.stopPropagation();
           }}
         >
-          <div className={cn(DESKTOP_OVERLAY_SHORT_LIST_PADDING, "pr-2")}>
+          <div className={cn(DESKTOP_OVERLAY_SHORT_LIST_PADDING, "pe-2")}>
             <Tooltip<string>
               getItemId={(branch) => branch}
               delayDuration={300}
@@ -160,7 +162,7 @@ export function BranchSelectMenu({
                   />
                 ))}
               </Tooltip.Zone>
-              <TooltipContent side="right" sideOffset={8}>
+              <TooltipContent side={isRtl ? "left" : "right"} sideOffset={8}>
                 {(activeItem) => (typeof activeItem === "string" ? activeItem : null)}
               </TooltipContent>
             </Tooltip>

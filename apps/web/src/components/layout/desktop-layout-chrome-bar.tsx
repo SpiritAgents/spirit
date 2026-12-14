@@ -248,21 +248,21 @@ export function DesktopLayoutChromeBar({
         <>
           <div
             data-workspace-tools-pinned-sidebar-toggle={workspaceToolsChromePinned ? "" : undefined}
-            className="mr-1"
+            className="me-1"
           >
             <ThreadSidebarToggleButton />
           </div>
           {workspaceToolsChromePinned ? (
-            <div className="mr-1 h-7 w-7 shrink-0" aria-hidden />
+            <div className="me-1 h-7 w-7 shrink-0" aria-hidden />
           ) : null}
           <div
             data-workspace-tools-pinned-nav-controls={workspaceToolsChromePinned ? "" : undefined}
-            className="mr-1"
+            className="me-1"
           >
             <AppHistoryNavigationButtons />
           </div>
           {workspaceToolsChromePinned ? (
-            <div className="mr-1 h-7 w-[3.625rem] shrink-0" aria-hidden />
+            <div className="me-1 h-7 w-[3.625rem] shrink-0" aria-hidden />
           ) : null}
         </>
       ) : null}

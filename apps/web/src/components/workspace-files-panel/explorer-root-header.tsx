@@ -9,6 +9,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@spiritagent/ui/tooltip
 import { prefersReducedMotion } from "@/lib/reduce-motion";
 import { cn } from "@spiritagent/ui/cn";
 
+import { isElementRtl } from "@/lib/direction";
 import { EXPLORER_DIR_CHEVRON_CLASS, EXPLORER_ROOT_CREATE_BUTTON_CLASS } from "./helpers";
 import type { CreatingEntryState } from "./types";
 
@@ -81,8 +82,8 @@ export function ExplorerRootHeader({
           ref={rootTriggerRef}
           type="button"
           className={cn(
-            "flex min-w-0 flex-1 items-center gap-1 px-1 py-0.5 text-left",
-            isElectron && "pr-11",
+            "flex min-w-0 flex-1 items-center gap-1 px-1 py-0.5 text-start",
+            isElectron && "pe-11",
           )}
           aria-expanded={rootOpen}
           aria-current={rootFocused ? "true" : undefined}
@@ -91,10 +92,13 @@ export function ExplorerRootHeader({
           data-explorer-context-name={rootTarget.name}
           onClick={onRootClick}
           onKeyDown={(event) => {
-            if (event.key === "ArrowLeft" && rootOpen) {
+            const rtl = isElementRtl(event.currentTarget);
+            const expandKey = rtl ? "ArrowLeft" : "ArrowRight";
+            const collapseKey = rtl ? "ArrowRight" : "ArrowLeft";
+            if (event.key === collapseKey && rootOpen) {
               event.preventDefault();
               onSetRootOpen(false);
-            } else if (event.key === "ArrowRight") {
+            } else if (event.key === expandKey) {
               event.preventDefault();
               if (!rootOpen) {
                 onSetRootOpen(true);
@@ -110,14 +114,20 @@ export function ExplorerRootHeader({
           {rootOpen ? (
             <ChevronDown className={EXPLORER_DIR_CHEVRON_CLASS} aria-hidden strokeWidth={1.75} />
           ) : (
-            <ChevronRight className={EXPLORER_DIR_CHEVRON_CLASS} aria-hidden strokeWidth={1.75} />
+            <ChevronRight
+              className={cn(EXPLORER_DIR_CHEVRON_CLASS, "rtl:rotate-180")}
+              aria-hidden
+              strokeWidth={1.75}
+            />
           )}
-          <span className="min-w-0 truncate">{rootLabel}</span>
+          <span dir="ltr" className="min-w-0 truncate">
+            {rootLabel}
+          </span>
         </button>
         {isElectron && (treeCreateActionsVisible || createTooltipAnchorLocked) ? (
           <div
             className={cn(
-              "absolute inset-y-0 right-0.5 flex items-center gap-0",
+              "absolute inset-y-0 end-0.5 flex items-center gap-0",
               createTooltipAnchorLocked &&
                 !treeCreateActionsVisible &&
                 "pointer-events-none opacity-0",

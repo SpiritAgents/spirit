@@ -136,7 +136,7 @@ export function DreamSettingsPanel({
 
         <div className="py-4">
           <p className={DESKTOP_LIST_ITEM_PRIMARY_CLASS}>{t("settings.collectorStatus")}</p>
-          <div className="mt-2 grid gap-1 text-sm text-muted-foreground sm:text-right">
+          <div className="mt-2 grid gap-1 text-sm text-muted-foreground sm:text-end">
             <p>
               {t("settings.status")}
               <span className={cn(FONT_WEIGHT_NORMAL, "text-foreground")}>

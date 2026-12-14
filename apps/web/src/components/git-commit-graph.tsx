@@ -17,6 +17,7 @@ import { useVirtualizer, type VirtualItem } from "@tanstack/react-virtual";
 import { GitCommit } from "lucide-react";
 
 import { Button } from "@spiritagent/ui/button";
+import { useIsRtl } from "@/lib/direction";
 import {
   Tooltip,
   TooltipContent,
@@ -497,7 +498,9 @@ function CommitGraphRowDetail({ row }: { row: GitCommitGraphRow }) {
 
   return (
     <div className="space-y-2">
-      <p className="text-sm font-normal leading-snug">{row.commit.subject}</p>
+      <p dir="auto" className="text-sm font-normal leading-snug">
+        {row.commit.subject}
+      </p>
       <p className="text-[11px]">
         <span className="font-normal">{row.commit.author}</span>{" "}
         <span className="text-muted-foreground">{row.commit.authoredAt}</span>
@@ -507,6 +510,7 @@ function CommitGraphRowDetail({ row }: { row: GitCommitGraphRow }) {
           {row.commit.refs.map((ref) => (
             <span
               key={`${row.commit.oid}:${ref}`}
+              dir="ltr"
               className="rounded bg-primary/15 px-1 py-0 text-[10px]"
             >
               {ref}
@@ -517,7 +521,8 @@ function CommitGraphRowDetail({ row }: { row: GitCommitGraphRow }) {
       <div className="group inline-flex w-fit cursor-default items-center gap-2 text-[11px] hover:cursor-pointer">
         <button
           type="button"
-          className="truncate border-0 bg-transparent p-0 text-left text-[11px] text-muted-foreground"
+          dir="ltr"
+          className="truncate border-0 bg-transparent p-0 text-start text-[11px] text-muted-foreground"
           onClick={() => void copySha()}
           aria-label={t("workspace.git.copySha")}
         >
@@ -593,6 +598,7 @@ export function GitCommitGraph({
   className,
 }: GitCommitGraphProps) {
   const { t } = useTranslation();
+  const isRtl = useIsRtl();
 
   const rows = history?.rows ?? [];
   const graphWidth = useMemo(() => computeGraphWidth(rows), [rows]);
@@ -719,6 +725,7 @@ export function GitCommitGraph({
 
   const graphBody = (
     <div
+      dir="ltr"
       className="relative min-w-0 pr-1"
       onContextMenuCapture={onAddCommitToThread ? handleCommitContextMenuCapture : undefined}
     >
@@ -755,7 +762,7 @@ export function GitCommitGraph({
         </Tooltip.Zone>
         <TooltipContent
           appearance="detail"
-          side="right"
+          side={isRtl ? "left" : "right"}
           align="start"
           sideOffset={6}
           collisionPadding={12}

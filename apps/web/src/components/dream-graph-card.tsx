@@ -173,7 +173,7 @@ function DreamInfoNode({ data }: NodeProps<Node<DreamNodeData>>) {
       <PopoverTrigger asChild>
         <div
           className={cn(
-            "max-w-[13rem] select-none overflow-hidden rounded-md border border-border/35 bg-background/45 px-3 py-2 text-left backdrop-blur-xl transition-colors dark:border-white/10 dark:bg-background/30 supports-[backdrop-filter]:bg-background/30 dark:supports-[backdrop-filter]:bg-background/20",
+            "max-w-[13rem] select-none overflow-hidden rounded-md border border-border/35 bg-background/45 px-3 py-2 text-start backdrop-blur-xl transition-colors dark:border-white/10 dark:bg-background/30 supports-[backdrop-filter]:bg-background/30 dark:supports-[backdrop-filter]:bg-background/20",
             data.interactive
               ? "cursor-pointer hover:bg-background/60 dark:hover:bg-background/40"
               : "cursor-grab hover:bg-background/60 active:cursor-grabbing dark:hover:bg-background/40",
@@ -582,7 +582,7 @@ export function DreamGraphCard({
     <div className={cn(DESKTOP_CANVAS_CARD_SURFACE, "overflow-hidden")}>
       <div className="relative w-full" style={{ height: `${String(graphHeight)}px` }}>
         {loading ? (
-          <div className="absolute right-3 top-3 z-10 flex items-center gap-2 rounded-full border border-border/50 bg-background/75 px-3 py-1 text-xs text-muted-foreground backdrop-blur-sm">
+          <div className="absolute end-3 top-3 z-10 flex items-center gap-2 rounded-full border border-border/50 bg-background/75 px-3 py-1 text-xs text-muted-foreground backdrop-blur-sm">
             <LoaderCircle className="size-3.5 animate-spin" aria-hidden strokeWidth={1.75} />
             {t("dreams.loading")}
           </div>

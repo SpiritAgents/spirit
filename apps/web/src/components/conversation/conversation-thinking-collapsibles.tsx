@@ -126,13 +126,13 @@ export function AssistantThinkingCollapsible({
       className="min-w-0 py-0.5"
     >
       {interactive ? (
-        <AnimatedCollapseTrigger className="group flex w-full min-w-0 cursor-pointer items-center gap-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50">
+        <AnimatedCollapseTrigger className="group flex w-full min-w-0 cursor-pointer items-center gap-1 text-start outline-none focus-visible:ring-2 focus-visible:ring-ring/50">
           <ThinkingLabelWithShimmer active={thinkingActive} />
           <ChevronRight
             className={cn(
               TOOL_CARD_EXPAND_CHEVRON_CLASS,
               "motion-reduce:transition-none",
-              expanded && "rotate-90",
+              expanded ? "rotate-90" : "rtl:rotate-180",
             )}
             aria-hidden
             strokeWidth={1.75}
@@ -215,13 +215,13 @@ export function AssistantCompactionCollapsible({
       className="min-w-0 py-0.5"
     >
       {interactive ? (
-        <AnimatedCollapseTrigger className="group flex w-full min-w-0 cursor-pointer items-center gap-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50">
+        <AnimatedCollapseTrigger className="group flex w-full min-w-0 cursor-pointer items-center gap-1 text-start outline-none focus-visible:ring-2 focus-visible:ring-ring/50">
           <CompactionLabelWithShimmer active={compactionActive} />
           <ChevronRight
             className={cn(
               TOOL_CARD_EXPAND_CHEVRON_CLASS,
               "motion-reduce:transition-none",
-              expanded && "rotate-90",
+              expanded ? "rotate-90" : "rtl:rotate-180",
             )}
             aria-hidden
             strokeWidth={1.75}

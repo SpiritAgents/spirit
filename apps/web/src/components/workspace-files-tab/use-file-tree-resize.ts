@@ -18,8 +18,10 @@ import {
   writeWorkspaceFilesTreeWidthPx,
 } from "@/lib/layout-prefs";
 import { computeWindowSplitterNextValue } from "@/lib/window-splitter-keyboard";
+import { useIsRtl } from "@/lib/direction";
 
 export function useFileTreeResize() {
+  const isRtl = useIsRtl();
   const splitContainerRef = useRef<HTMLDivElement>(null);
   const fileTreeDragRef = useRef<{ startX: number; startWidth: number } | null>(null);
   const latestFileTreeWidthPxRef = useRef(readWorkspaceFilesTreeWidthPx());
@@ -80,12 +82,12 @@ export function useFileTreeResize() {
           fileTreeWidthPx,
           WORKSPACE_FILES_TREE_MIN_WIDTH_PX,
           maxFileTreeWidthPx,
-          "right",
+          isRtl ? "left" : "right",
         ),
       );
       event.currentTarget.setPointerCapture(event.pointerId);
     },
-    [fileTreeDragCursor, fileTreeWidthPx, maxFileTreeWidthPx],
+    [fileTreeDragCursor, fileTreeWidthPx, isRtl, maxFileTreeWidthPx],
   );
 
   const onFileTreeResizePointerMove = useCallback(
@@ -94,15 +96,20 @@ export function useFileTreeResize() {
       if (!drag) {
         return;
       }
-      const delta = event.clientX - drag.startX;
+      const delta = isRtl ? drag.startX - event.clientX : event.clientX - drag.startX;
       const next = clampFileTreeWidth(drag.startWidth + delta);
       fileTreeDragCursor.update(
-        resizeCursor(next, WORKSPACE_FILES_TREE_MIN_WIDTH_PX, maxFileTreeWidthPx, "right"),
+        resizeCursor(
+          next,
+          WORKSPACE_FILES_TREE_MIN_WIDTH_PX,
+          maxFileTreeWidthPx,
+          isRtl ? "left" : "right",
+        ),
       );
       latestFileTreeWidthPxRef.current = next;
       setFileTreeWidthPx(next);
     },
-    [clampFileTreeWidth, fileTreeDragCursor, maxFileTreeWidthPx],
+    [clampFileTreeWidth, fileTreeDragCursor, isRtl, maxFileTreeWidthPx],
   );
 
   const endFileTreeResize = useCallback(
@@ -150,6 +157,7 @@ export function useFileTreeResize() {
         step: 16,
         largeStep: 48,
         defaultValue: WORKSPACE_FILES_TREE_DEFAULT_WIDTH_PX,
+        invert: isRtl,
       });
       if (next === null) {
         return;
@@ -157,7 +165,7 @@ export function useFileTreeResize() {
       event.preventDefault();
       commitFileTreeWidth(next);
     },
-    [commitFileTreeWidth, fileTreeWidthPx, maxFileTreeWidthPx],
+    [commitFileTreeWidth, fileTreeWidthPx, isRtl, maxFileTreeWidthPx],
   );
 
   const onFileTreeResizeDoubleClick = useCallback(() => {

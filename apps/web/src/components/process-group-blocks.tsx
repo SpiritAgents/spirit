@@ -73,13 +73,13 @@ function ProcessGroupReasoningBlock({
     <AnimatedCollapse open={open} onOpenChange={setOpen} className="min-w-0 py-0.5">
       <AnimatedCollapseTrigger
         className={cn(
-          "group flex w-full min-w-0 items-center gap-1 text-left outline-none",
+          "group flex w-full min-w-0 items-center gap-1 text-start outline-none",
           "cursor-pointer focus-visible:ring-2 focus-visible:ring-ring/50",
         )}
       >
         <ReasoningLabel active={labelActive} activeLabel={activeLabel} idleLabel={idleLabel} />
         <ChevronRight
-          className={cn(TOOL_CARD_EXPAND_CHEVRON_CLASS, open && "rotate-90")}
+          className={cn(TOOL_CARD_EXPAND_CHEVRON_CLASS, open ? "rotate-90" : "rtl:rotate-180")}
           aria-hidden
           strokeWidth={1.75}
         />

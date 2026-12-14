@@ -1114,11 +1114,17 @@ export function McpAppGlobalHostProvider({
           </DialogHeader>
           {displayedToolCallApproval ? (
             <div className="space-y-2">
-              <div className="rounded-md border border-border bg-muted/40 px-2.5 py-1.5 font-mono text-xs text-foreground">
+              <div
+                dir="ltr"
+                className="rounded-md border border-border bg-muted/40 px-2.5 py-1.5 font-mono text-xs text-foreground"
+              >
                 {displayedToolCallApproval.server} / {displayedToolCallApproval.tool}
               </div>
               {displayedToolCallApproval.argumentsJson ? (
-                <pre className="max-h-40 overflow-y-auto overscroll-y-contain rounded-md border border-border bg-muted/40 p-2.5 font-mono text-xs whitespace-pre-wrap break-words text-foreground">
+                <pre
+                  dir="ltr"
+                  className="max-h-40 overflow-y-auto overscroll-y-contain rounded-md border border-border bg-muted/40 p-2.5 font-mono text-xs whitespace-pre-wrap break-words text-foreground"
+                >
                   {displayedToolCallApproval.argumentsJson}
                 </pre>
               ) : null}

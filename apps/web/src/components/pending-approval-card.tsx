@@ -99,7 +99,7 @@ export function PendingApprovalCard({
       type="button"
       size="icon-sm"
       variant="outline"
-      className="h-auto w-8 self-stretch rounded-none border-0 border-l border-border/60 bg-transparent text-muted-foreground shadow-none hover:bg-canvas-hover hover:text-chrome-emphasis disabled:bg-transparent"
+      className="h-auto w-8 self-stretch rounded-none border-0 border-s border-border/60 bg-transparent text-muted-foreground shadow-none hover:bg-canvas-hover hover:text-chrome-emphasis disabled:bg-transparent"
       onClick={() =>
         onSubmitApproval({
           kind: "guidance",
@@ -146,7 +146,7 @@ export function PendingApprovalCard({
               <CardDescription className="text-xs leading-relaxed text-foreground">
                 <ScrollArea
                   type="always"
-                  className="pr-3 [&>[data-radix-scroll-area-viewport]]:max-h-24 [&>[data-radix-scroll-area-viewport]]:overscroll-contain"
+                  className="pe-3 [&>[data-radix-scroll-area-viewport]]:max-h-24 [&>[data-radix-scroll-area-viewport]]:overscroll-contain"
                 >
                   <div className="whitespace-pre-wrap">{pendingApproval.prompt}</div>
                 </ScrollArea>
@@ -202,7 +202,7 @@ export function PendingApprovalCard({
           <CardDescription className="text-xs leading-normal">
             <ScrollArea
               type="always"
-              className="pr-3 [&>[data-radix-scroll-area-viewport]]:max-h-24 [&>[data-radix-scroll-area-viewport]]:overscroll-contain"
+              className="pe-3 [&>[data-radix-scroll-area-viewport]]:max-h-24 [&>[data-radix-scroll-area-viewport]]:overscroll-contain"
             >
               <div className="whitespace-pre-wrap">{pendingApproval.prompt}</div>
             </ScrollArea>
@@ -221,7 +221,7 @@ export function PendingApprovalCard({
             {t("app.allow")}
             <Kbd
               aria-label={t("composer.sendEnterKey")}
-              className="ml-auto h-auto min-w-0 shrink-0 bg-transparent px-0 text-inherit"
+              className="ms-auto h-auto min-w-0 shrink-0 bg-transparent px-0 text-inherit"
             >
               <CornerDownLeft className="size-3" aria-hidden strokeWidth={1.75} />
             </Kbd>

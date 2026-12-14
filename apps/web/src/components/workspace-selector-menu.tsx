@@ -23,6 +23,7 @@ import {
   DESKTOP_OVERLAY_LIST_ITEM_SELECTED,
 } from "@/lib/desktop-chrome";
 import { useTruncatedElement } from "@/hooks/use-truncated-element";
+import { useIsRtl } from "@/lib/direction";
 import {
   resolveWorkspaceSelectorLabel,
   sameWorkspacePath,
@@ -101,6 +102,7 @@ export function WorkspaceSelectorMenu({
   triggerClassName,
 }: WorkspaceSelectorMenuProps) {
   const { t } = useTranslation();
+  const isRtl = useIsRtl();
   const tooltipActions = useOptionalTooltipStableActions();
   const [menuOpen, setMenuOpen] = useState(false);
   const [workspaceFilter, setWorkspaceFilter] = useState("");
@@ -229,7 +231,7 @@ export function WorkspaceSelectorMenu({
               );
             })}
           </Tooltip.Zone>
-          <TooltipContent side="right" sideOffset={8}>
+          <TooltipContent side={isRtl ? "left" : "right"} sideOffset={8}>
             {(activeItem) => {
               if (!activeItem || typeof activeItem !== "object") {
                 return null;

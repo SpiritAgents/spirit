@@ -134,7 +134,7 @@ export function ComposerTodoCard({
       <button
         type="button"
         onClick={toggleExpanded}
-        className="flex w-full items-center gap-2 rounded-t-[inherit] px-3 py-2 text-left text-sm text-foreground outline-none hover:bg-canvas-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50"
+        className="flex w-full items-center gap-2 rounded-t-[inherit] px-3 py-2 text-start text-sm text-foreground outline-none hover:bg-canvas-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50"
         aria-expanded={expanded}
         aria-controls={listId}
       >

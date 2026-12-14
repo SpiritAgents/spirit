@@ -322,7 +322,28 @@ export function paneDropZoneGridCellClass(
   return PANE_DROP_ZONE_GRID_CLASS[zone];
 }
 
+function mirrorRectInHost(hostRect: DOMRect, rect: MarqueeRect, rtl: boolean): MarqueeRect {
+  if (!rtl) {
+    return rect;
+  }
+  const offsetFromLeft = rect.x - Math.round(hostRect.left);
+  return {
+    ...rect,
+    x: Math.round(hostRect.left + hostRect.width) - offsetFromLeft - rect.width,
+  };
+}
+
 export function paneDropZoneRect(
+  hostRect: DOMRect,
+  zone: PaneDropZone,
+  visibleZones: readonly PaneDropZone[] = PANE_DROP_ZONE_ORDER,
+  rtl = false,
+): MarqueeRect {
+  const raw = paneDropZoneRectLtr(hostRect, zone, visibleZones);
+  return mirrorRectInHost(hostRect, raw, rtl);
+}
+
+function paneDropZoneRectLtr(
   hostRect: DOMRect,
   zone: PaneDropZone,
   visibleZones: readonly PaneDropZone[] = PANE_DROP_ZONE_ORDER,
@@ -485,6 +506,7 @@ export function paneDropIndicatorRect(
   hostRect: DOMRect,
   zone: PaneDropZone,
   visibleZones: readonly PaneDropZone[],
+  rtl = false,
 ): MarqueeRect {
   if (zone === "swap") {
     return {
@@ -495,7 +517,7 @@ export function paneDropIndicatorRect(
     };
   }
   if (visibleZoneLayout(visibleZones) === "sidebar-split") {
-    return sidebarSplitIndicatorRect(hostRect, zone);
+    return mirrorRectInHost(hostRect, sidebarSplitIndicatorRect(hostRect, zone), rtl);
   }
-  return paneDropZoneRect(hostRect, zone, visibleZones);
+  return paneDropZoneRect(hostRect, zone, visibleZones, rtl);
 }

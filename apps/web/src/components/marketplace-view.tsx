@@ -534,7 +534,7 @@ export function MarketplaceView({
         // outer bleed (sm), and sm:even moves the right column's bleed to the
         // right side — column widths stay equal and the inter-column gap
         // survives between washes.
-        "flex -ml-2 w-[calc(100%+1rem)] items-center rounded-lg hover:bg-canvas-hover has-[[data-marketplace-row-primary]:focus-visible]:ring-2 has-[[data-marketplace-row-primary]:focus-visible]:ring-inset has-[[data-marketplace-row-primary]:focus-visible]:ring-ring/50 sm:w-[calc(100%+0.5rem)] sm:even:ml-0",
+        "flex -ms-2 w-[calc(100%+1rem)] items-center rounded-lg hover:bg-canvas-hover has-[[data-marketplace-row-primary]:focus-visible]:ring-2 has-[[data-marketplace-row-primary]:focus-visible]:ring-inset has-[[data-marketplace-row-primary]:focus-visible]:ring-ring/50 sm:w-[calc(100%+0.5rem)] sm:even:ms-0",
         item.installed && !item.enabled && "opacity-55",
       )}
     >
@@ -546,7 +546,7 @@ export function MarketplaceView({
           // pl-2 is the wash's left cushion: on bleeding rows the icon lands
           // exactly on the container edge; on right-column rows it insets the
           // icon within the cell instead.
-          className="flex min-w-0 flex-1 items-center gap-3 py-2.5 pl-2 pr-3 text-left outline-none"
+          className="flex min-w-0 flex-1 items-center gap-3 py-2.5 ps-2 pe-3 text-start outline-none"
         >
           <div className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-md border border-border/50 bg-muted text-muted-foreground">
             {item.iconUrl ? (
@@ -567,7 +567,7 @@ export function MarketplaceView({
           </span>
         </button>
       </RovingFocusItem>
-      <div className="flex shrink-0 items-center gap-1.5 pr-2">
+      <div className="flex shrink-0 items-center gap-1.5 pe-2">
         {item.installed ? (
           <>
             <MarketplaceInstalledExtensionActions
@@ -852,7 +852,7 @@ export function MarketplaceView({
                       )}
                     >
                       <Search
-                        className="pointer-events-none absolute left-3 top-1/2 z-10 size-3.5 -translate-y-1/2 text-muted-foreground"
+                        className="pointer-events-none absolute start-3 top-1/2 z-10 size-3.5 -translate-y-1/2 text-muted-foreground"
                         aria-hidden
                         strokeWidth={1.75}
                       />
@@ -862,7 +862,7 @@ export function MarketplaceView({
                         onChange={(event) => setSearchText(event.target.value)}
                         aria-label={t("marketplace.searchPlaceholder")}
                         placeholder={t("marketplace.searchPlaceholder")}
-                        className={cn(DESKTOP_FORM_INPUT_INNER, "pl-9 pr-3.5")}
+                        className={cn(DESKTOP_FORM_INPUT_INNER, "ps-9 pe-3.5")}
                       />
                     </div>
                     <DropdownMenu>

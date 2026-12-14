@@ -30,6 +30,7 @@ import type { FocusedPaneComposerControls } from "@/lib/focused-pane-composer-co
 import { cn } from "@spiritagent/ui/cn";
 import type { FontPreference } from "@/lib/font";
 import { overlaySidebarTranslucencyMaskStyle } from "@/lib/mask-styles";
+import { useIsRtl } from "@/lib/direction";
 import type { MoveBackgroundShortcutTarget } from "@/lib/move-background-shortcut";
 import type { DesktopSnapshot } from "@spiritagent/api/types";
 
@@ -80,6 +81,7 @@ export function MainFrameContent({
   children: ReactNode;
 }) {
   const { open, overlayMode, overlayWidth } = useThreadSidebarChrome();
+  const isRtl = useIsRtl();
   const overlayTranslucencyMaskActive = overlayMode && useTranslucency;
 
   return (
@@ -93,7 +95,7 @@ export function MainFrameContent({
       )}
       style={
         overlayTranslucencyMaskActive
-          ? overlaySidebarTranslucencyMaskStyle(open, overlayWidth)
+          ? overlaySidebarTranslucencyMaskStyle(open, overlayWidth, isRtl)
           : undefined
       }
     >

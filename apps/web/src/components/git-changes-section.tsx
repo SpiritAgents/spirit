@@ -79,7 +79,7 @@ const ChangeRow = memo(function ChangeRow({
         type="button"
         disabled={!clickable}
         className={cn(
-          "flex w-full min-w-0 items-center gap-1.5 px-2 py-1 text-left text-xs",
+          "flex w-full min-w-0 items-center gap-1.5 px-2 py-1 text-start text-xs",
           clickable && "cursor-pointer hover:bg-canvas-hover",
         )}
         title={change.path}
@@ -87,14 +87,18 @@ const ChangeRow = memo(function ChangeRow({
       >
         <WorkspaceFileIcon name={fileName} />
         <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
-          <span className="shrink-0 truncate text-foreground/90">{fileName}</span>
+          <span dir="ltr" className="shrink-0 truncate text-foreground/90">
+            {fileName}
+          </span>
           {dirLabel ? (
-            <span className="min-w-0 truncate text-[10px] text-muted-foreground">{dirLabel}</span>
+            <span dir="ltr" className="min-w-0 truncate text-[10px] text-muted-foreground">
+              {dirLabel}
+            </span>
           ) : null}
         </div>
         <span
           className={cn(
-            "ml-1 shrink-0 text-[10px] font-normal tabular-nums",
+            "ms-1 shrink-0 text-[10px] font-normal tabular-nums",
             gitChangeStatusClassName(change.code),
           )}
           title={gitChangeStatusTitle(change.code)}

@@ -51,7 +51,7 @@ export function ModelCapabilitiesCombobox({
             disabled={disabled}
             className={cn(
               DESKTOP_FORM_FIELD_TRIGGER_INNER,
-              "flex min-w-0 items-center justify-between gap-2 py-1 pr-2 pl-1.5 text-sm transition-colors outline-none",
+              "flex min-w-0 items-center justify-between gap-2 py-1 pe-2 ps-1.5 text-sm transition-colors outline-none",
               "disabled:cursor-default disabled:opacity-50",
             )}
           >
