@@ -133,7 +133,10 @@ impl TuiShell {
             workspace_trust_form::select_prev_row(form);
             return true;
         }
-        if matches!(form.kind, BottomFormKind::Rules) {
+        if matches!(
+            form.kind,
+            BottomFormKind::Rules | BottomFormKind::Skills | BottomFormKind::Extensions
+        ) {
             form.scroll_offset = form.scroll_offset.saturating_sub(lines);
             return true;
         }
@@ -154,7 +157,10 @@ impl TuiShell {
             workspace_trust_form::select_next_row(form);
             return true;
         }
-        if matches!(form.kind, BottomFormKind::Rules) {
+        if matches!(
+            form.kind,
+            BottomFormKind::Rules | BottomFormKind::Skills | BottomFormKind::Extensions
+        ) {
             form.scroll_offset = form.scroll_offset.saturating_add(lines);
             return true;
         }
@@ -645,12 +651,12 @@ impl TuiShell {
     }
 
     fn save_rules_bottom_form(&mut self) {
-        let Some(form) = self.forms.active.as_ref() else {
+        let Some(form) = self.forms.active.take() else {
             return;
         };
 
         let mut enabled_overrides = BTreeMap::new();
-        for (rule_id, enabled) in bottom_form::rules_form_overrides(form) {
+        for (rule_id, enabled) in bottom_form::rules_form_overrides(&form) {
             enabled_overrides.insert(rule_id, enabled);
         }
 
@@ -662,7 +668,6 @@ impl TuiShell {
                         content: t!("tui.rules.saved", path = path.display()).into_owned(),
                         tool_block: None,
                     });
-                    self.forms.active = None;
                 }
                 Err(err) => {
                     self.messages.push(ThreadMessage {
@@ -683,11 +688,11 @@ impl TuiShell {
     }
 
     fn save_extensions_bottom_form(&mut self) {
-        let Some(form) = self.forms.active.as_ref() else {
+        let Some(form) = self.forms.active.take() else {
             return;
         };
 
-        let changed: Vec<(String, bool)> = bottom_form::extensions_form_toggles(form)
+        let changed: Vec<(String, bool)> = bottom_form::extensions_form_toggles(&form)
             .into_iter()
             .filter(|(id, checked)| {
                 self.extension_entries()
@@ -709,27 +714,22 @@ impl TuiShell {
             }
         }
 
-        match self.refresh_extensions_from_disk() {
-            Ok(()) => {
-                self.forms.active = None;
-            }
-            Err(err) => {
-                self.messages.push(ThreadMessage {
-                    role: MessageRole::Agent,
-                    content: t!("tui.extensions.refresh_failed", err = err).into_owned(),
-                    tool_block: None,
-                });
-            }
+        if let Err(err) = self.refresh_extensions_from_disk() {
+            self.messages.push(ThreadMessage {
+                role: MessageRole::Agent,
+                content: t!("tui.extensions.refresh_failed", err = err).into_owned(),
+                tool_block: None,
+            });
         }
     }
 
     fn save_skills_bottom_form(&mut self) {
-        let Some(form) = self.forms.active.as_ref() else {
+        let Some(form) = self.forms.active.take() else {
             return;
         };
 
         let mut enabled_overrides = BTreeMap::new();
-        for (skill_id, enabled) in bottom_form::skills_form_overrides(form) {
+        for (skill_id, enabled) in bottom_form::skills_form_overrides(&form) {
             enabled_overrides.insert(skill_id, enabled);
         }
 
@@ -741,7 +741,6 @@ impl TuiShell {
                         content: t!("tui.skills.saved", path = path.display()).into_owned(),
                         tool_block: None,
                     });
-                    self.forms.active = None;
                 }
                 Err(err) => {
                     self.messages.push(ThreadMessage {

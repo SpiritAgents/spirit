@@ -571,3 +571,102 @@ fn history_pickers_confirm_dispatches_daemon_rpc_and_reports_failures() {
     assert_eq!(calls[1].1["messageId"], 3);
     assert_eq!(calls[2].0, "session.exportArchive");
 }
+
+#[test]
+fn dismissing_rules_skills_and_extensions_forms_closes_even_when_save_rpc_fails() {
+    rust_i18n::set_locale("en-US");
+    let (mut shell, server) = spawn_mock_rpc_shell_fallible(|method, _| {
+        if matches!(
+            method,
+            "host.writeRuleState"
+                | "host.writeSkillState"
+                | "host.setExtensionEnabled"
+                | "host.listExtensions"
+        ) {
+            return Err(json!({ "code": -32000, "message": "daemon write error" }));
+        }
+        Ok(json!({}))
+    });
+
+    shell.forms.active = Some(crate::shell::bottom_form::new_rules_form(&[]));
+    shell.dismiss_bottom_form();
+    assert!(
+        !shell.is_bottom_form_active(),
+        "Esc in Rules form must not trap user when save RPC fails"
+    );
+    assert!(
+        shell
+            .messages
+            .last()
+            .is_some_and(|m| m.content.contains("daemon write error"))
+    );
+
+    shell.forms.active = Some(crate::shell::bottom_form::new_skills_form(&[]));
+    shell.dismiss_bottom_form();
+    assert!(
+        !shell.is_bottom_form_active(),
+        "Esc in Skills form must not trap user when save RPC fails"
+    );
+    assert!(
+        shell
+            .messages
+            .last()
+            .is_some_and(|m| m.content.contains("daemon write error"))
+    );
+
+    shell.forms.active = Some(crate::shell::bottom_form::new_extensions_form(&[]));
+    shell.dismiss_bottom_form();
+    assert!(
+        !shell.is_bottom_form_active(),
+        "Esc in Extensions form must not trap user when refresh/save RPC fails"
+    );
+    assert!(
+        shell
+            .messages
+            .last()
+            .is_some_and(|m| m.content.contains("Failed to read extension list"))
+    );
+
+    drop(shell);
+    let _ = server.join().unwrap();
+}
+
+#[test]
+fn skills_and_extensions_forms_support_line_scrolling_and_overlays_block_background_mouse() {
+    let (mut shell, server) = spawn_mock_rpc_shell(|_, _| json!({}));
+
+    assert!(!shell.blocks_conversation_mouse_selection());
+
+    // Skills form scrolls by line offset (just like Rules).
+    shell.forms.active = Some(crate::shell::bottom_form::new_skills_form(&[]));
+    assert!(shell.blocks_conversation_mouse_selection());
+    assert!(shell.scroll_active_overlay_down(3));
+    assert_eq!(shell.forms.active.as_ref().unwrap().scroll_offset, 3);
+    assert!(shell.scroll_active_overlay_up(2));
+    assert_eq!(shell.forms.active.as_ref().unwrap().scroll_offset, 1);
+
+    // Extensions form scrolls by line offset too.
+    shell.forms.active = Some(crate::shell::bottom_form::new_extensions_form(&[]));
+    assert!(shell.blocks_conversation_mouse_selection());
+    assert!(shell.scroll_active_overlay_down(4));
+    assert_eq!(shell.forms.active.as_ref().unwrap().scroll_offset, 4);
+    assert!(shell.scroll_active_overlay_up(1));
+    assert_eq!(shell.forms.active.as_ref().unwrap().scroll_offset, 3);
+    shell.forms.active = None;
+
+    // Active picker consumes mouse scroll and blocks background selection.
+    shell.open_approval_picker();
+    assert!(shell.blocks_conversation_mouse_selection());
+    let before_idx = shell.view_model().approval_picker_index;
+    assert!(shell.scroll_active_overlay_down(3));
+    assert_ne!(shell.view_model().approval_picker_index, before_idx);
+    assert!(shell.scroll_active_overlay_up(3));
+    assert_eq!(shell.view_model().approval_picker_index, before_idx);
+    shell.cancel_approval_picker();
+
+    assert!(!shell.blocks_conversation_mouse_selection());
+    assert!(!shell.scroll_active_overlay_up(3));
+
+    drop(shell);
+    let _ = server.join().unwrap();
+}

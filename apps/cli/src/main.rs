@@ -506,30 +506,32 @@ fn process_event_batch(
 fn handle_mouse_event(shell: &mut TuiShell, mouse: crossterm::event::MouseEvent) {
     match mouse.kind {
         MouseEventKind::ScrollUp => {
-            if shell.is_subagent_view_active() {
-                shell.scroll_subagent_view_up(3)
-            } else if !shell.scroll_active_bottom_form_up(3) {
-                shell.scroll_history_up(3)
+            if !shell.scroll_active_overlay_up(3) {
+                shell.scroll_history_up(3);
             }
         }
         MouseEventKind::ScrollDown => {
-            if shell.is_subagent_view_active() {
-                shell.scroll_subagent_view_down(3)
-            } else if !shell.scroll_active_bottom_form_down(3) {
-                shell.scroll_history_down(3)
+            if !shell.scroll_active_overlay_down(3) {
+                shell.scroll_history_down(3);
             }
         }
         MouseEventKind::Down(MouseButton::Left) => {
-            shell.conversation_left_down(mouse.column, mouse.row);
+            if !shell.blocks_conversation_mouse_selection() {
+                shell.conversation_left_down(mouse.column, mouse.row);
+            }
         }
         MouseEventKind::Drag(MouseButton::Left) => {
-            shell.conversation_left_drag(mouse.column, mouse.row);
+            if !shell.blocks_conversation_mouse_selection() {
+                shell.conversation_left_drag(mouse.column, mouse.row);
+            }
         }
         MouseEventKind::Up(MouseButton::Left) => {
             shell.conversation_left_up();
         }
         MouseEventKind::Up(MouseButton::Right) => {
-            if let Err(e) = shell.copy_conversation_selection() {
+            if !shell.blocks_conversation_mouse_selection()
+                && let Err(e) = shell.copy_conversation_selection()
+            {
                 logging::log_event(&format!("clipboard copy failed: {}", e));
             }
         }
