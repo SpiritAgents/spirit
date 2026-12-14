@@ -42,7 +42,7 @@ export function ContextMenuContent({
         className={cn(
           DESKTOP_OVERLAY_LIST_DROPDOWN_SURFACE,
           DESKTOP_OVERLAY_SHORT_MENU_MIN_WIDTH,
-          "z-50 p-1",
+          "z-50 max-h-[var(--radix-context-menu-content-available-height)] overflow-x-hidden overflow-y-auto p-1",
           radixAnchoredOverlayMotion("context-menu"),
           className,
         )}
