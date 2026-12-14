@@ -222,7 +222,7 @@ export function SessionsSidebarContent({
           }
         >
           <SessionListNav
-            ariaLabel={t("threadSidebar.workspaceThreadsAria")}
+            ariaLabel={t("threadSidebar.noWorkspaceThreads")}
             canTogglePinSession={canTogglePinSession}
             canRenameSession={canRenameSession}
             canDeleteSession={canDeleteSession}

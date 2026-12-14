@@ -153,7 +153,7 @@ test("pinned and no-workspace lists sit inside collapsible content and accept ro
   expect(document.activeElement).toBe(pinnedAlpha);
 
   const noWorkspaceHeader = screen.getByRole("button", { name: "No Workspace" });
-  const unboundNav = screen.getByRole("navigation", { name: "Workspace Threads" });
+  const unboundNav = screen.getByRole("navigation", { name: "No Workspace" });
   const unboundAlpha = screen.getByRole("button", { name: "Unbound Alpha" });
   const unboundBeta = screen.getByRole("button", { name: "Unbound Beta" });
 
@@ -203,7 +203,7 @@ test("entering pinned or no-workspace lists focuses the active session when sele
     </TooltipProvider>,
   );
 
-  const unboundNav = screen.getByRole("navigation", { name: "Workspace Threads" });
+  const unboundNav = screen.getByRole("navigation", { name: "No Workspace" });
   act(() => {
     unboundNav.focus();
   });
@@ -234,4 +234,38 @@ test("right-clicking section headers does not trigger the thread row context men
 
   fireEvent.contextMenu(screen.getByRole("button", { name: "Pinned" }));
   expect(screen.queryByRole("menu")).toBeNull();
+});
+
+test("Shift+F10 and ContextMenu key open the row context menu on focused session and workspace rows", async () => {
+  const onTogglePinSession = vi.fn();
+  renderSidebar({ onTogglePinSession });
+
+  const pinnedNav = screen.getByRole("navigation", { name: "Pinned" });
+  const pinnedAlpha = screen.getByRole("button", { name: "Pinned Alpha" });
+
+  act(() => {
+    pinnedNav.focus();
+  });
+  expect(document.activeElement).toBe(pinnedAlpha);
+
+  // Opening via Shift+F10 works without adding visible overflow buttons.
+  fireEvent.keyDown(pinnedAlpha, { key: "F10", shiftKey: true });
+
+  const unpinItem = await screen.findByRole("menuitem", { name: "Unpin" });
+  expect(screen.getByRole("menuitem", { name: "Rename" })).toBeTruthy();
+  expect(screen.getByRole("menuitem", { name: "Delete" })).toBeTruthy();
+
+  fireEvent.click(unpinItem);
+  expect(onTogglePinSession).toHaveBeenCalledWith("pinned-1", false);
+
+  // ContextMenu key also opens the workspace group context menu.
+  const workspaceRow = screen.getByRole("button", { name: "alpha" });
+  act(() => {
+    workspaceRow.focus();
+  });
+  fireEvent.keyDown(workspaceRow, { key: "ContextMenu" });
+
+  const removeItem = await screen.findByRole("menuitem", { name: "Remove" });
+  fireEvent.click(removeItem);
+  expect(await screen.findByRole("alertdialog")).toBeTruthy();
 });
