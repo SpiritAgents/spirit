@@ -680,3 +680,191 @@ fn inline_marketplace_hides_footer_and_suggestions_consistently_with_fullscreen(
         "inline marketplace should not render suggestions: {rows:#?}"
     );
 }
+
+#[test]
+fn input_block_height_caps_tall_multiline_input_to_viewport_and_max() {
+    let mut app = build_view_model(ThreadMessage::new(MessageRole::Agent, "welcome"));
+    let tall_prompt = (0..30)
+        .map(|idx| format!("line-{idx:02}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    app.input = Cow::Owned(tall_prompt);
+
+    assert_eq!(input_block_height(&app, 40, 40), MAX_INPUT_BLOCK_HEIGHT);
+    assert_eq!(input_block_height(&app, 40, 16), 8);
+    assert_eq!(input_block_height(&app, 40, 5), 3);
+    assert_eq!(input_block_height(&app, 40, 2), 2);
+    assert_eq!(input_block_height(&app, 40, 0), 0);
+}
+
+#[test]
+fn draw_ui_scrolls_capped_multiline_input_and_clamps_cursor_within_box() {
+    use ratatui::{Terminal, backend::TestBackend};
+
+    let tall_prompt = (0..30)
+        .map(|idx| format!("line-{idx:02}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut app = build_view_model(ThreadMessage::new(MessageRole::Agent, "HISTORY_VISIBLE"));
+    app.input = Cow::Owned(tall_prompt);
+    app.input_cursor = app.input.chars().count();
+
+    let mut runtime = UiRuntimeState::default();
+    let mut terminal = Terminal::new(TestBackend::new(40, 24)).expect("test terminal");
+    let mut feedback = UiRenderFeedback::default();
+
+    terminal
+        .draw(|frame| {
+            feedback = draw_ui(frame, &app, &mut runtime);
+        })
+        .expect("draw_ui succeeds");
+
+    let panel_hit = feedback
+        .conversation_panel
+        .as_ref()
+        .expect("conversation panel must stay visible")
+        .hit;
+    assert!(
+        panel_hit.h >= 8,
+        "capped input must leave viewport space for conversation history, got h={}",
+        panel_hit.h
+    );
+
+    let buf_text = |terminal: &Terminal<TestBackend>| -> String {
+        let buf = terminal.backend().buffer();
+        let mut out = String::new();
+        for y in 0..buf.area.height {
+            for x in 0..buf.area.width {
+                out.push_str(buf[(x, y)].symbol());
+            }
+            out.push('\n');
+        }
+        out
+    };
+
+    let screen = buf_text(&terminal);
+    assert!(
+        screen.contains("HISTORY_VISIBLE"),
+        "conversation history missing:\n{screen}"
+    );
+    assert!(
+        screen.contains("line-29"),
+        "active cursor line should be scrolled into view:\n{screen}"
+    );
+    assert!(
+        !screen.contains("line-00"),
+        "scrolled input should hide earliest lines when cursor is at bottom:\n{screen}"
+    );
+
+    let cursor_end = terminal.get_cursor_position().expect("cursor position set");
+    assert!(
+        cursor_end.y > panel_hit.y + panel_hit.h && cursor_end.y < 24 - 1,
+        "cursor y must stay inside input inner bounds, got {cursor_end:?} with panel={panel_hit:?}"
+    );
+    assert!(
+        cursor_end.x >= 1 && cursor_end.x < 39,
+        "cursor x must stay inside input inner bounds, got {cursor_end:?}"
+    );
+
+    // Move cursor to top line and ensure input scrolls back up.
+    app.input_cursor = 0;
+    terminal
+        .draw(|frame| {
+            feedback = draw_ui(frame, &app, &mut runtime);
+        })
+        .expect("draw_ui at top succeeds");
+    let top_screen = buf_text(&terminal);
+    assert!(
+        top_screen.contains("line-00"),
+        "top line should be visible when cursor returns to start:\n{top_screen}"
+    );
+    let cursor_top = terminal
+        .get_cursor_position()
+        .expect("top cursor position set");
+    assert!(
+        cursor_top.y < cursor_end.y,
+        "cursor at top ({cursor_top:?}) should be above bottom cursor ({cursor_end:?})"
+    );
+
+    // Degenerate 2-row terminal must not panic or place cursor out of bounds.
+    let mut tiny = Terminal::new(TestBackend::new(40, 2)).expect("tiny terminal");
+    tiny.draw(|frame| {
+        let _ = draw_ui(frame, &app, &mut runtime);
+    })
+    .expect("tiny draw_ui succeeds");
+}
+
+#[test]
+fn inline_mode_caps_tall_input_without_crushing_overlay() {
+    use ratatui::{Terminal, backend::TestBackend};
+
+    let tall_prompt = (0..30)
+        .map(|idx| format!("line-{idx:02}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut app = build_view_model(ThreadMessage::new(MessageRole::Agent, "welcome"));
+    app.inline_mode = true;
+    app.input = Cow::Owned(tall_prompt);
+    app.input_cursor = app.input.chars().count();
+    app.input_suggestion_kind = Some(InputSuggestionKind::Slash);
+    app.slash_suggestions = Cow::Owned(vec![InputSuggestion {
+        label: "/help".to_string(),
+        replacement: "/help".to_string(),
+        summary: "Show available commands".to_string(),
+        details: Vec::new(),
+    }]);
+
+    let flags = SurfaceFlags::from_view_model(&app);
+    let layout = measure_inline_chrome(&app, 40, 16, 0, &flags);
+    assert!(
+        layout.input_height <= 8,
+        "inline input height should stay capped on 16-row viewport, got {}",
+        layout.input_height
+    );
+    assert!(
+        layout.overlay_h > 0,
+        "inline overlay must not be crushed to 0 rows by tall input, got {}",
+        layout.overlay_h
+    );
+
+    let mut runtime = UiRuntimeState::default();
+    let needed = inline_needed_viewport_height(&app, 40, 16, &mut runtime);
+    assert!(needed <= 16);
+    let redrawn = measure_inline_chrome(&app, 40, needed, 0, &flags);
+    assert_eq!(
+        redrawn.input_height, layout.input_height,
+        "inline layout must be idempotent at needed height"
+    );
+    assert_eq!(redrawn.overlay_h, layout.overlay_h);
+
+    let mut terminal = Terminal::new(TestBackend::new(40, needed)).expect("inline terminal");
+    terminal
+        .draw(|frame| {
+            let _ = draw_ui(frame, &app, &mut runtime);
+        })
+        .expect("inline draw_ui succeeds");
+
+    let buf = terminal.backend().buffer();
+    let mut screen = String::new();
+    for y in 0..buf.area.height {
+        for x in 0..buf.area.width {
+            screen.push_str(buf[(x, y)].symbol());
+        }
+        screen.push('\n');
+    }
+    assert!(
+        screen.contains("line-29"),
+        "active cursor line must be visible in inline mode:\n{screen}"
+    );
+    assert!(
+        screen.contains("/help"),
+        "suggestion overlay must remain visible in inline mode:\n{screen}"
+    );
+    let cursor = terminal
+        .get_cursor_position()
+        .expect("inline cursor position set");
+    assert!(
+        cursor.y < needed && cursor.x >= 1 && cursor.x < 39,
+        "inline cursor out of bounds: {cursor:?} in 40x{needed}"
+    );
+}

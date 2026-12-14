@@ -229,7 +229,7 @@ pub fn draw_ui(
         .split(frame.area());
     let content_area = root_chunks[0];
     let input_inner_width = content_area.width.saturating_sub(2) as usize;
-    let input_height = input_block_height(app, input_inner_width);
+    let input_height = input_block_height(app, input_inner_width, content_area.height);
     let bottom_form_height = app
         .bottom_form
         .as_ref()
@@ -507,19 +507,24 @@ fn measure_inline_chrome(
     flags: &SurfaceFlags,
 ) -> InlineChromeLayout {
     let input_inner_width = width.saturating_sub(2) as usize;
-    let input_height = input_block_height(app, input_inner_width);
+    let footer_h: u16 = if flags.show_footer() { 1 } else { 0 };
+    let usable_h = viewport_h.saturating_sub(footer_h);
+    let desired_input = input_block_desired_height(app, input_inner_width)
+        .min(MAX_INPUT_BLOCK_HEIGHT)
+        .min(usable_h);
+    let capped_input = input_block_height(app, input_inner_width, viewport_h).min(usable_h);
     let bottom_form_height = app
         .bottom_form
         .as_ref()
-        .map(|f| bottom_form_display_height(f, width, viewport_h, input_height))
+        .map(|f| bottom_form_display_height(f, width, viewport_h, capped_input))
         .unwrap_or(0);
 
-    let overlay_h = if flags.show_bottom_form {
+    let overlay_desired = if flags.show_bottom_form {
         bottom_form_height
     } else if flags.show_marketplace {
         app.marketplace_view
             .as_ref()
-            .map(|view| marketplace_panel_height(view, viewport_h, width, input_height))
+            .map(|view| marketplace_panel_height(view, viewport_h, width, capped_input))
             .unwrap_or(0)
     } else if flags.show_picker {
         7
@@ -528,12 +533,15 @@ fn measure_inline_chrome(
     } else {
         0
     };
-    let footer_h: u16 = if flags.show_footer() { 1 } else { 0 };
-    let overlay_h = overlay_h.min(
-        viewport_h
-            .saturating_sub(input_height)
-            .saturating_sub(footer_h),
-    );
+    let other_needed = live_count
+        .saturating_add(overlay_desired)
+        .saturating_add(footer_h);
+    let input_height = if desired_input.saturating_add(other_needed) <= viewport_h {
+        desired_input
+    } else {
+        capped_input
+    };
+    let overlay_h = overlay_desired.min(usable_h.saturating_sub(input_height));
     let reserved_below_live = input_height
         .saturating_add(overlay_h)
         .saturating_add(footer_h);
@@ -735,37 +743,38 @@ fn draw_input_block(
     area: Rect,
     show_bottom_form: bool,
 ) {
-    let (input_cursor_row, input_cursor_col) =
-        input_cursor_position(app, area.width.saturating_sub(2) as usize);
-    maybe_log_input_cursor_diagnostics(
-        app,
-        area.width.saturating_sub(2) as usize,
-        input_cursor_row,
-        input_cursor_col,
-    );
+    let inner_width = area.width.saturating_sub(2) as usize;
+    let inner_height = area.height.saturating_sub(2);
+    let (input_cursor_row, input_cursor_col) = input_cursor_position(app, inner_width);
+    let scroll_y = input_vertical_scroll(input_cursor_row, inner_height);
+    maybe_log_input_cursor_diagnostics(app, inner_width, input_cursor_row, input_cursor_col);
     let input_border_style =
         input_block_border_style(app.shell_mode_active, app.input_mode, show_bottom_form);
-    let input = Paragraph::new(build_input_lines(
-        app,
-        area.width.saturating_sub(2) as usize,
-        show_bottom_form,
-    ))
-    .block(
-        Block::default()
-            .borders(Borders::ALL)
-            .border_type(BorderType::Rounded)
-            .border_style(input_border_style),
-    );
+    let input = Paragraph::new(build_input_lines(app, inner_width, show_bottom_form))
+        .scroll((scroll_y, 0))
+        .block(
+            Block::default()
+                .borders(Borders::ALL)
+                .border_type(BorderType::Rounded)
+                .border_style(input_border_style),
+        );
     frame.render_widget(input, area);
 }
 
 fn set_main_input_cursor(frame: &mut ratatui::Frame<'_>, app: &TuiViewModel<'_>, input_area: Rect) {
-    let (input_cursor_row, input_cursor_col) =
-        input_cursor_position(app, input_area.width.saturating_sub(2) as usize);
-    let max_cursor_offset = input_area.width.saturating_sub(3) as usize;
-    let cursor_offset = input_cursor_col.min(max_cursor_offset as u16) as usize;
-    let cursor_x = input_area.x + 1 + cursor_offset as u16;
-    let cursor_y = input_area.y + 1 + input_cursor_row;
+    let inner_width = input_area.width.saturating_sub(2);
+    let inner_height = input_area.height.saturating_sub(2);
+    if inner_width == 0 || inner_height == 0 {
+        return;
+    }
+    let (input_cursor_row, input_cursor_col) = input_cursor_position(app, usize::from(inner_width));
+    let scroll_y = input_vertical_scroll(input_cursor_row, inner_height);
+    let visible_row = input_cursor_row
+        .saturating_sub(scroll_y)
+        .min(inner_height.saturating_sub(1));
+    let visible_col = input_cursor_col.min(inner_width.saturating_sub(1));
+    let cursor_x = input_area.x + 1 + visible_col;
+    let cursor_y = input_area.y + 1 + visible_row;
     frame.set_cursor_position((cursor_x, cursor_y));
 }
 

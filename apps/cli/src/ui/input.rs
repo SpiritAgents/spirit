@@ -194,12 +194,33 @@ fn todo_strip_line_count(app: &TuiViewModel<'_>) -> usize {
     }
 }
 
-pub(in crate::ui) fn input_block_height(app: &TuiViewModel<'_>, max_width: usize) -> u16 {
+pub(in crate::ui) const MAX_INPUT_BLOCK_HEIGHT: u16 = 12;
+
+pub(in crate::ui) fn input_block_desired_height(app: &TuiViewModel<'_>, max_width: usize) -> u16 {
     let content_lines = todo_strip_line_count(app)
         .saturating_add(pending_input_header_line_count(app))
         .saturating_add(input_visual_line_count(&app.input, max_width))
         .max(1);
-    content_lines.saturating_add(2) as u16
+    content_lines.saturating_add(2).min(usize::from(u16::MAX)) as u16
+}
+
+pub(in crate::ui) fn input_block_height(
+    app: &TuiViewModel<'_>,
+    max_width: usize,
+    viewport_height: u16,
+) -> u16 {
+    let desired = input_block_desired_height(app, max_width);
+    let max_height = MAX_INPUT_BLOCK_HEIGHT
+        .min((viewport_height / 2).max(3))
+        .min(viewport_height);
+    desired.min(max_height)
+}
+
+pub(in crate::ui) fn input_vertical_scroll(cursor_row: u16, visible_rows: u16) -> u16 {
+    if visible_rows == 0 {
+        return 0;
+    }
+    cursor_row.saturating_sub(visible_rows.saturating_sub(1))
 }
 
 pub(in crate::ui) fn input_cursor_position(app: &TuiViewModel<'_>, max_width: usize) -> (u16, u16) {
@@ -208,8 +229,9 @@ pub(in crate::ui) fn input_cursor_position(app: &TuiViewModel<'_>, max_width: us
     (
         todo_strip_line_count(app)
             .saturating_add(pending_input_header_line_count(app))
-            .saturating_add(row) as u16,
-        col as u16,
+            .saturating_add(row)
+            .min(usize::from(u16::MAX)) as u16,
+        col.min(usize::from(u16::MAX)) as u16,
     )
 }
 
