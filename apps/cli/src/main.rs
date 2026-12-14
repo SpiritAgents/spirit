@@ -469,7 +469,7 @@ fn process_event_batch(
                     && !shell.is_bottom_form_active()
                     && pending_text.is_empty()
                     && matches!(key.code, KeyCode::Char('!'))
-                    && !key.modifiers.contains(KeyModifiers::CONTROL)
+                    && !has_text_disqualifying_modifier(key.modifiers)
                     && shell.can_enter_shell_mode()
                 {
                     flush_pending_text(shell, &mut pending_text);
@@ -554,9 +554,26 @@ fn flush_pending_text(shell: &mut TuiShell, pending_text: &mut String) {
     pending_text.clear();
 }
 
+fn has_text_disqualifying_modifier(modifiers: KeyModifiers) -> bool {
+    modifiers.intersects(
+        KeyModifiers::CONTROL
+            | KeyModifiers::ALT
+            | KeyModifiers::SUPER
+            | KeyModifiers::HYPER
+            | KeyModifiers::META,
+    )
+}
+
+fn is_move_to_background_key(key: &KeyEvent) -> bool {
+    matches!(key.code, KeyCode::Char(ch) if ch.eq_ignore_ascii_case(&'b'))
+        && (key.modifiers.contains(KeyModifiers::CONTROL)
+            || key.modifiers.contains(KeyModifiers::SUPER))
+        && !key.modifiers.contains(KeyModifiers::ALT)
+}
+
 fn batched_text_char(key: &KeyEvent) -> Option<char> {
     match key.code {
-        KeyCode::Char(ch) if !key.modifiers.contains(KeyModifiers::CONTROL) => Some(ch),
+        KeyCode::Char(ch) if !has_text_disqualifying_modifier(key.modifiers) => Some(ch),
         _ => None,
     }
 }
@@ -717,13 +734,13 @@ fn handle_model_picker_key(shell: &mut TuiShell, key: KeyEvent) {
         KeyCode::Down => shell.select_next_model(),
         KeyCode::Left => shell.cycle_selected_model_effort(false),
         KeyCode::Right => shell.cycle_selected_model_effort(true),
-        KeyCode::Char('t') if !key.modifiers.contains(KeyModifiers::CONTROL) => {
+        KeyCode::Char('t') if !has_text_disqualifying_modifier(key.modifiers) => {
             shell.toggle_selected_model_thinking();
         }
-        KeyCode::Char('s') if !key.modifiers.contains(KeyModifiers::CONTROL) => {
+        KeyCode::Char('s') if !has_text_disqualifying_modifier(key.modifiers) => {
             shell.cycle_selected_model_service_tier();
         }
-        KeyCode::Char('m') if !key.modifiers.contains(KeyModifiers::CONTROL) => {
+        KeyCode::Char('m') if !has_text_disqualifying_modifier(key.modifiers) => {
             shell.cycle_selected_model_mode();
         }
         KeyCode::Enter => shell.confirm_model_picker(),
@@ -756,7 +773,7 @@ fn handle_subagent_view_key(shell: &mut TuiShell, key: KeyEvent) {
             }
         }
         KeyCode::Char(ch)
-            if !key.modifiers.contains(KeyModifiers::CONTROL)
+            if !has_text_disqualifying_modifier(key.modifiers)
                 && shell.has_active_subagent_viewer_approval()
                 && !shell.is_subagent_approval_input_active()
                 && matches!(ch.to_ascii_lowercase(), 'y' | 'n' | 't') =>
@@ -794,7 +811,7 @@ fn handle_subagent_view_key(shell: &mut TuiShell, key: KeyEvent) {
             shell.move_subagent_approval_cursor_end()
         }
         KeyCode::Char(ch)
-            if !key.modifiers.contains(KeyModifiers::CONTROL)
+            if !has_text_disqualifying_modifier(key.modifiers)
                 && shell.is_subagent_approval_input_active() =>
         {
             shell.insert_subagent_approval_char(ch)
@@ -834,8 +851,7 @@ fn handle_marketplace_key(shell: &mut TuiShell, key: KeyEvent) {
             shell.marketplace_backspace_filter()
         }
         KeyCode::Char(ch)
-            if !key.modifiers.contains(KeyModifiers::CONTROL)
-                && !key.modifiers.contains(KeyModifiers::ALT)
+            if !has_text_disqualifying_modifier(key.modifiers)
                 && shell.marketplace_filter_accepts_input() =>
         {
             shell.marketplace_insert_filter_char(ch);
@@ -884,7 +900,7 @@ fn handle_bottom_form_key(
         }
         KeyCode::Backspace => shell.bottom_form_backspace(),
         KeyCode::Delete => shell.bottom_form_delete(),
-        KeyCode::Char(ch) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
+        KeyCode::Char(ch) if !has_text_disqualifying_modifier(key.modifiers) => {
             shell.bottom_form_insert_char(ch)
         }
         _ => {}
@@ -935,12 +951,7 @@ fn handle_main_input_key(
             }
         }
         KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => shell.request_quit(),
-        KeyCode::Char(ch)
-            if ch.eq_ignore_ascii_case(&'b')
-                && (key.modifiers.contains(KeyModifiers::CONTROL)
-                    || key.modifiers.contains(KeyModifiers::SUPER))
-                && !key.modifiers.contains(KeyModifiers::ALT) =>
-        {
+        _ if is_move_to_background_key(&key) => {
             shell.move_foreground_tool_to_background();
         }
         KeyCode::Char('o') if key.modifiers.contains(KeyModifiers::CONTROL) => {
@@ -997,7 +1008,7 @@ fn handle_main_input_key(
             shell.clamp_cursor();
             shell.refresh_suggestions();
         }
-        KeyCode::Char(ch) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
+        KeyCode::Char(ch) if !has_text_disqualifying_modifier(key.modifiers) => {
             shell.insert_char_at_cursor(ch);
             shell.clamp_cursor();
             shell.refresh_suggestions();
@@ -1152,5 +1163,58 @@ mod tests {
 
         let git = Cli::try_parse_from(["spirit", "git", "status"]).unwrap();
         assert!(!should_bypass_daemon_bootstrap(None, git.command.as_ref()));
+    }
+
+    #[test]
+    fn batched_text_char_rejects_shortcut_modifiers_and_allows_plain_and_shifted_text() {
+        let plain_b = KeyEvent::new(KeyCode::Char('b'), KeyModifiers::NONE);
+        let shifted_b = KeyEvent::new(KeyCode::Char('B'), KeyModifiers::SHIFT);
+        let shifted_bang = KeyEvent::new(KeyCode::Char('!'), KeyModifiers::SHIFT);
+        assert_eq!(batched_text_char(&plain_b), Some('b'));
+        assert_eq!(batched_text_char(&shifted_b), Some('B'));
+        assert_eq!(batched_text_char(&shifted_bang), Some('!'));
+
+        for modifiers in [
+            KeyModifiers::CONTROL,
+            KeyModifiers::ALT,
+            KeyModifiers::SUPER,
+            KeyModifiers::HYPER,
+            KeyModifiers::META,
+            KeyModifiers::SUPER | KeyModifiers::SHIFT,
+            KeyModifiers::ALT | KeyModifiers::SHIFT,
+        ] {
+            let chord = KeyEvent::new(KeyCode::Char('b'), modifiers);
+            assert_eq!(
+                batched_text_char(&chord),
+                None,
+                "expected {:?} chord not to batch as text",
+                modifiers
+            );
+            assert!(has_text_disqualifying_modifier(modifiers));
+        }
+    }
+
+    #[test]
+    fn super_b_bypasses_text_batching_and_matches_move_to_background() {
+        let super_b = KeyEvent::new(KeyCode::Char('b'), KeyModifiers::SUPER);
+        let super_shift_b = KeyEvent::new(
+            KeyCode::Char('B'),
+            KeyModifiers::SUPER | KeyModifiers::SHIFT,
+        );
+        let ctrl_b = KeyEvent::new(KeyCode::Char('b'), KeyModifiers::CONTROL);
+        let alt_b = KeyEvent::new(KeyCode::Char('b'), KeyModifiers::ALT);
+        let super_alt_b =
+            KeyEvent::new(KeyCode::Char('b'), KeyModifiers::SUPER | KeyModifiers::ALT);
+
+        assert_eq!(batched_text_char(&super_b), None);
+        assert!(is_move_to_background_key(&super_b));
+        assert!(is_move_to_background_key(&super_shift_b));
+        assert!(is_move_to_background_key(&ctrl_b));
+        assert!(!is_move_to_background_key(&alt_b));
+        assert!(!is_move_to_background_key(&super_alt_b));
+        assert!(!is_move_to_background_key(&KeyEvent::new(
+            KeyCode::Char('b'),
+            KeyModifiers::NONE
+        )));
     }
 }
