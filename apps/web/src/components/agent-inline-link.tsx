@@ -35,7 +35,7 @@ export function AgentInlineLink({
           <a
             href={href}
             className={cn(
-              "group inline no-underline",
+              "group inline rounded-sm no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
               muted
                 ? "text-muted-foreground hover:text-chrome-emphasis/80"
                 : "text-foreground hover:text-chrome-emphasis/80",

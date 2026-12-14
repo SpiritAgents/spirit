@@ -7,6 +7,7 @@ import { expect, test, vi } from "vitest";
 
 import { AgentLinkFavicon } from "@/components/agent-link-favicon";
 import { AgentInlineLink } from "@/components/agent-inline-link";
+import { AgentLinkPreviewCard } from "@/components/agent-link-preview-card";
 import { AgentLinkPreviewProvider } from "@/components/agent-link-preview-context";
 import { TooltipProvider } from "@spiritagent/ui/tooltip";
 import {
@@ -191,4 +192,34 @@ test("failed metadata loads are cached per URL and retain a fixed-size Globe", a
     expect(container.querySelectorAll("[data-agent-link-favicon='fallback']")).toHaveLength(3),
   );
   expect(fetchDocument).toHaveBeenCalledTimes(1);
+});
+
+test("preview card constrains OG image height and inline link exposes a keyboard focus ring", async () => {
+  const fetchDocument = vi.fn(async () => previewDocument(""));
+  const preview = parseAgentLinkPreviewDocument(
+    previewDocument(
+      '<meta property="og:title" content="Spirit Docs"><meta property="og:image" content="https://cdn.example.com/tall-og.png">',
+    ),
+  );
+  const { container } = render(
+    <TooltipProvider>
+      <AgentLinkPreviewProvider fetchDocument={fetchDocument}>
+        <AgentInlineLink href="https://spirit.dev/docs">Spirit Docs</AgentInlineLink>
+      </AgentLinkPreviewProvider>
+      <AgentLinkPreviewCard href="https://spirit.dev/docs" preview={preview} resolvedDark={false} />
+    </TooltipProvider>,
+  );
+
+  await waitFor(() => expect(fetchDocument).toHaveBeenCalledTimes(1));
+
+  const inlineLink = screen.getByRole("link", { name: "Spirit Docs" });
+  expect(inlineLink.className).toContain("focus-visible:outline-none");
+  expect(inlineLink.className).toContain("focus-visible:ring-2");
+  expect(inlineLink.className).toContain("focus-visible:ring-ring/50");
+
+  const ogImage = container.querySelector("[data-agent-link-og-image]");
+  expect(ogImage).not.toBeNull();
+  expect(ogImage!.className).toContain("max-h-44");
+  expect(ogImage!.className).toContain("w-full");
+  expect(ogImage!.className).toContain("object-cover");
 });
