@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { ModelCatalogDetailPanel } from "./model-catalog-detail-panel.js";
 import { modelCatalogHasDetailBody } from "./model-catalog-detail.js";
@@ -47,12 +47,11 @@ import type {
   ModelCatalogEntry,
 } from "./types.js";
 
+// Above ModelPickerMenu's z-[200] detail tooltip surface.
+const INSPECTOR_SELECT_CONTENT_CLASS = "z-[210]";
+
 function modelInspectorRef(model: ModelPickerModelProfile): ModelRef {
   return model.ref;
-}
-
-function formatServiceTierInputLimit(value: number): string {
-  return value >= 1024 ? `${formatCompactTokenCount(value / 1024)}K` : String(value);
 }
 
 export function modelPickerInspectorNeedsWideLayout(
@@ -121,6 +120,11 @@ export function ModelPickerInspectorPanel({
   onServiceTierChange,
 }: ModelPickerInspectorPanelProps) {
   const labels = useModelPickerLabels();
+  const controlIdPrefix = useId();
+  const serviceTierSelectId = `${controlIdPrefix}-service-tier`;
+  const thinkingResetSelectId = `${controlIdPrefix}-thinking-reset`;
+  const effortSelectId = `${controlIdPrefix}-effort`;
+  const modeSelectId = `${controlIdPrefix}-mode`;
   const isList = density === "list";
   const modelRef = modelInspectorRef(model);
   const modelKey = modelRefKey(modelRef);
@@ -219,7 +223,7 @@ export function ModelPickerInspectorPanel({
   const serviceTierLimitMessage = limitedUnavailableTier
     ? labels.serviceTierInputLimit({
         tierLabel: declaredServiceTierDisplayLabel(limitedUnavailableTier, labels.serviceTierValue),
-        tokensLabel: formatServiceTierInputLimit(
+        tokensLabel: formatCompactTokenCount(
           declaredServiceTierMaxInputTokens(model, limitedUnavailableTier.id, catalogEntry)!,
         ),
       })
@@ -281,7 +285,10 @@ export function ModelPickerInspectorPanel({
     (serviceTierProfiles.length > 0 || serviceTierInvalid) &&
     displayedServiceTierLabel !== undefined ? (
       <div className="flex items-center justify-between gap-2">
-        <Label className={cn(labelClass, serviceTierInvalid && "text-destructive")}>
+        <Label
+          htmlFor={serviceTierSelectId}
+          className={cn(labelClass, serviceTierInvalid && "text-destructive")}
+        >
           {labels.serviceTier}
         </Label>
         <Select
@@ -293,13 +300,14 @@ export function ModelPickerInspectorPanel({
           }}
         >
           <SelectTrigger
+            id={serviceTierSelectId}
             aria-invalid={serviceTierInvalid || undefined}
             data-out-of-range={serviceTierInvalid ? "true" : undefined}
             className={cn(selectTriggerClass, serviceTierInvalid && invalidTriggerClass)}
           >
             <SelectValue>{displayedServiceTierLabel}</SelectValue>
           </SelectTrigger>
-          <SelectContent className="z-[210]">
+          <SelectContent className={INSPECTOR_SELECT_CONTENT_CLASS}>
             {hasDescribedSelectTier ? (
               <Tooltip<ModelServiceTierProfile>
                 getItemId={(tier) => tier.id}
@@ -371,7 +379,9 @@ export function ModelPickerInspectorPanel({
         </div>
       ) : showThinkingReset ? (
         <div className="flex items-center justify-between gap-2">
-          <Label className={cn(labelClass, "text-destructive")}>{labels.thinking}</Label>
+          <Label htmlFor={thinkingResetSelectId} className={cn(labelClass, "text-destructive")}>
+            {labels.thinking}
+          </Label>
           <Select
             value={
               model.thinkingEnabled === undefined ? "__invalid__" : String(model.thinkingEnabled)
@@ -383,6 +393,7 @@ export function ModelPickerInspectorPanel({
             }}
           >
             <SelectTrigger
+              id={thinkingResetSelectId}
               aria-invalid
               data-out-of-range="true"
               className={cn(selectTriggerClass, invalidTriggerClass)}
@@ -395,7 +406,7 @@ export function ModelPickerInspectorPanel({
                     : labels.serviceTierValue("default")}
               </SelectValue>
             </SelectTrigger>
-            <SelectContent className="z-[110]">
+            <SelectContent className={INSPECTOR_SELECT_CONTENT_CLASS}>
               <SelectItem value="__clear__">{labels.serviceTierValue("default")}</SelectItem>
             </SelectContent>
           </Select>
@@ -406,7 +417,10 @@ export function ModelPickerInspectorPanel({
       ) : null}
       {showEffort ? (
         <div className="flex items-center justify-between gap-2">
-          <Label className={cn(labelClass, effortInvalid && "text-destructive")}>
+          <Label
+            htmlFor={effortSelectId}
+            className={cn(labelClass, effortInvalid && "text-destructive")}
+          >
             {labels.effort}
           </Label>
           <Select
@@ -416,6 +430,7 @@ export function ModelPickerInspectorPanel({
             }}
           >
             <SelectTrigger
+              id={effortSelectId}
               aria-invalid={effortInvalid || undefined}
               data-out-of-range={effortInvalid ? "true" : undefined}
               className={cn(selectTriggerClass, effortInvalid && invalidTriggerClass)}
@@ -425,7 +440,7 @@ export function ModelPickerInspectorPanel({
                   modelEffortOptionLabel(displayedEffort)}
               </SelectValue>
             </SelectTrigger>
-            <SelectContent className="z-[110]">
+            <SelectContent className={INSPECTOR_SELECT_CONTENT_CLASS}>
               {effortOptions.length > 0 ? (
                 effortOptions.map((option) => (
                   <SelectItem key={option.value} value={option.value}>
@@ -441,7 +456,12 @@ export function ModelPickerInspectorPanel({
       ) : null}
       {showMode && displayedMode !== undefined ? (
         <div className="flex items-center justify-between gap-2">
-          <Label className={cn(labelClass, modeInvalid && "text-destructive")}>{labels.mode}</Label>
+          <Label
+            htmlFor={modeSelectId}
+            className={cn(labelClass, modeInvalid && "text-destructive")}
+          >
+            {labels.mode}
+          </Label>
           <Select
             value={displayedMode}
             onValueChange={(value) => {
@@ -449,13 +469,14 @@ export function ModelPickerInspectorPanel({
             }}
           >
             <SelectTrigger
+              id={modeSelectId}
               aria-invalid={modeInvalid || undefined}
               data-out-of-range={modeInvalid ? "true" : undefined}
               className={cn(selectTriggerClass, modeInvalid && invalidTriggerClass)}
             >
               <SelectValue>{labels.modeValue(displayedMode)}</SelectValue>
             </SelectTrigger>
-            <SelectContent className="z-[110]">
+            <SelectContent className={INSPECTOR_SELECT_CONTENT_CLASS}>
               {modeOptions.length > 0 ? (
                 modeOptions.map((mode) => (
                   <SelectItem key={mode} value={mode}>
