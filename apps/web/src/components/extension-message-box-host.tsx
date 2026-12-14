@@ -108,16 +108,31 @@ export function ExtensionMessageBoxHost({
       });
   };
 
+  const isSubmitting = displayed !== undefined && submittingId === displayed.requestId;
+
   return (
     <Dialog
       open={open}
       onOpenChange={(nextOpen) => {
-        if (!nextOpen) {
+        if (!nextOpen && !isSubmitting) {
           replyWithIndex(cancelId);
         }
       }}
     >
-      <DialogContent className="sm:max-w-md" aria-describedby={undefined}>
+      <DialogContent
+        className="sm:max-w-md"
+        showCloseButton={!isSubmitting}
+        onEscapeKeyDown={(event) => {
+          if (isSubmitting) {
+            event.preventDefault();
+          }
+        }}
+        onPointerDownOutside={(event) => {
+          if (isSubmitting) {
+            event.preventDefault();
+          }
+        }}
+      >
         {box ? (
           <>
             <DialogHeader>
@@ -135,7 +150,7 @@ export function ExtensionMessageBoxHost({
                     type="button"
                     size="sm"
                     variant={index === defaultId ? "default" : "outline"}
-                    disabled={submittingId === displayed.requestId}
+                    disabled={isSubmitting}
                     onClick={() => replyWithIndex(index)}
                   >
                     {label}

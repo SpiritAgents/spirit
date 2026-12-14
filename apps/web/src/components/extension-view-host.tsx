@@ -1,3 +1,4 @@
+import { LoaderCircle } from "@spiritagent/icons/loader-circle";
 import { openExtensionDetails } from "@/lib/extension-navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -64,6 +65,7 @@ export function ExtensionViewHost({
   const [openRequest, setOpenRequest] = useState(getOpenExtensionView);
   const [dialogOpen, setDialogOpen] = useState(Boolean(openRequest));
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [attempt, setAttempt] = useState(0);
   const [frameHeight, setFrameHeight] = useState<number>();
   const [grantedUrlState, setGrantedUrlState] = useState<{ key: string; url: string } | null>(null);
   const iframeRef = useRef<HTMLIFrameElement>(null);
@@ -192,6 +194,7 @@ export function ExtensionViewHost({
     if (identity) {
       setStatus("loading");
       setFrameHeight(undefined);
+      setAttempt(0);
     }
   }
   useEffect(() => {
@@ -288,7 +291,7 @@ export function ExtensionViewHost({
   }, [identity, onRequest, sendContext]);
 
   const identityKey = identity
-    ? `${identity.extensionId}\u0000${identity.contributionId}\u0000${identity.instanceId}\u0000${identity.channelId}`
+    ? `${identity.extensionId}\u0000${identity.contributionId}\u0000${identity.instanceId}\u0000${identity.channelId}\u0000${attempt}`
     : "";
   useEffect(() => {
     if (!identity || !requestUiGrant) {
@@ -368,31 +371,65 @@ export function ExtensionViewHost({
                 name: resolvedTitle,
               })}
             </p>
-            <Button
-              variant="outline"
-              onClick={() => openRequest && dismissOpenExtensionView(openRequest.requestId)}
-            >
-              {t("common.close")}
-            </Button>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setStatus("loading");
+                  setFrameHeight(undefined);
+                  setAttempt((value) => value + 1);
+                }}
+              >
+                {t("common.retry")}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => openRequest && dismissOpenExtensionView(openRequest.requestId)}
+              >
+                {t("common.close")}
+              </Button>
+            </div>
           </div>
         ) : null}
-        {identity && frameSrc ? (
-          <iframe
-            key={identity.instanceId}
-            ref={iframeRef}
-            title={resolvedTitle}
-            sandbox="allow-scripts"
-            src={frameSrc}
-            className="w-full border-0 bg-transparent"
-            data-extension-page-state={status}
-            style={{
-              height: frameHeight ?? 160,
-              maxHeight: openRequest?.height ?? "calc(100vh - 8rem)",
-              visibility: status === "ready" ? "visible" : "hidden",
-              ...(status === "error" ? { display: "none" } : {}),
-            }}
-            onError={() => setStatus("error")}
-          />
+        {identity ? (
+          <div className={status === "error" ? "hidden" : "relative w-full"}>
+            {status === "loading" ? (
+              <div
+                role="status"
+                aria-live="polite"
+                className="absolute inset-0 z-10 flex items-center justify-center gap-2 bg-background text-sm text-muted-foreground"
+                style={{ minHeight: frameHeight ?? 160 }}
+              >
+                <LoaderCircle
+                  className="size-4 animate-spin motion-reduce:animate-none"
+                  strokeWidth={1.75}
+                  aria-hidden
+                />
+                <span>{t("common.loading")}</span>
+              </div>
+            ) : null}
+            {frameSrc ? (
+              <iframe
+                key={`${identity.instanceId}:${attempt}`}
+                ref={iframeRef}
+                title={resolvedTitle}
+                sandbox="allow-scripts"
+                src={frameSrc}
+                className="w-full border-0 bg-transparent"
+                data-extension-page-state={status}
+                style={{
+                  height: frameHeight ?? 160,
+                  maxHeight: openRequest?.height ?? "calc(100vh - 8rem)",
+                  visibility: status === "ready" ? "visible" : "hidden",
+                }}
+                onError={() => setStatus("error")}
+              />
+            ) : (
+              <div style={{ height: frameHeight ?? 160 }} aria-hidden />
+            )}
+          </div>
         ) : null}
       </DialogContent>
     </Dialog>
