@@ -1,7 +1,8 @@
 import { Check } from "@spiritagent/icons/check";
 import { ChevronDown } from "@spiritagent/icons/chevron-down";
 import { LoaderCircle } from "@spiritagent/icons/loader-circle";
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Circle } from "lucide-react";
 
 import type { ConversationTodoSnapshot } from "@spiritagent/api/types";
@@ -11,6 +12,7 @@ import {
   desktopComposerSurfaceBackdropClass,
   desktopFloatingComposerSurfaceBackdropClass,
 } from "@/lib/desktop-translucency-surface";
+import { readStorageItem, writeStorageItem } from "@/lib/safe-storage";
 import { cn } from "@spiritagent/ui/cn";
 
 type ComposerTodoCardProps = {
@@ -72,12 +74,10 @@ export function ComposerTodoCard({
   surfaceAppearance = "default",
   dockedFlush = false,
 }: ComposerTodoCardProps) {
+  const listId = useId();
   const expansionKey = `${sessionKey}\u0000${todos.items.length}`;
   const readExpanded = () => {
-    if (typeof window === "undefined") {
-      return true;
-    }
-    const stored = window.localStorage.getItem(storageKey(sessionKey));
+    const stored = readStorageItem(storageKey(sessionKey));
     if (stored === "0") {
       return false;
     }
@@ -107,9 +107,7 @@ export function ComposerTodoCard({
   const toggleExpanded = () => {
     setExpansion((current) => {
       const next = !current.expanded;
-      if (typeof window !== "undefined") {
-        window.localStorage.setItem(storageKey(sessionKey), next ? "1" : "0");
-      }
+      writeStorageItem(storageKey(sessionKey), next ? "1" : "0");
       return { key: expansionKey, expanded: next };
     });
   };
@@ -124,7 +122,7 @@ export function ComposerTodoCard({
     <div
       data-spirit-surface="composer-todo-card"
       className={cn(
-        "overflow-hidden rounded-t-2xl rounded-b-none transition-[max-height] duration-300 ease-out",
+        "overflow-hidden rounded-t-2xl rounded-b-none transition-[max-height] duration-300 ease-out motion-reduce:transition-none",
         DESKTOP_COMPOSER_EDGE,
         dockedFlush && "border-b-0",
         DESKTOP_ELEVATION_SHADOW_SM,
@@ -136,8 +134,9 @@ export function ComposerTodoCard({
       <button
         type="button"
         onClick={toggleExpanded}
-        className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-foreground hover:bg-canvas-hover"
+        className="flex w-full items-center gap-2 rounded-t-[inherit] px-3 py-2 text-left text-sm text-foreground outline-none hover:bg-canvas-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50"
         aria-expanded={expanded}
+        aria-controls={listId}
       >
         <StatusIcon
           status={
@@ -156,20 +155,26 @@ export function ComposerTodoCard({
         ) : null}
         <ChevronDown
           className={cn(
-            "size-4 shrink-0 text-muted-foreground transition-transform duration-300",
+            "size-4 shrink-0 text-muted-foreground transition-transform duration-300 motion-reduce:transition-none",
             expanded ? "rotate-180" : "rotate-0",
           )}
+          aria-hidden
           strokeWidth={1.75}
         />
       </button>
       <div
+        id={listId}
+        aria-hidden={!expanded}
         className={cn(
-          "grid transition-[grid-template-rows] duration-300 ease-out",
+          "grid transition-[grid-template-rows] duration-300 ease-out motion-reduce:transition-none",
           expanded ? "grid-rows-[1fr]" : "grid-rows-[0fr]",
         )}
       >
-        <div className="overflow-hidden">
-          <TodoItemsList items={todos.items} className="px-3 pb-2.5 pt-0" />
+        <div className="min-h-0 overflow-hidden">
+          <TodoItemsList
+            items={todos.items}
+            className="max-h-56 overflow-y-auto overscroll-contain px-3 pt-0 pb-2.5"
+          />
         </div>
       </div>
     </div>
@@ -177,16 +182,36 @@ export function ComposerTodoCard({
 }
 
 function StatusIcon({ status }: { status: "pending" | "in-progress" | "completed" }) {
-  if (status === "completed") {
-    return <Check className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" strokeWidth={2.5} />;
-  }
-  if (status === "in-progress") {
-    return (
-      <LoaderCircle
-        className="mt-0.5 size-3.5 shrink-0 animate-spin text-foreground/80"
-        strokeWidth={1.75}
-      />
-    );
-  }
-  return <Circle className="mt-0.5 size-3.5 shrink-0 text-muted-foreground/55" strokeWidth={1.5} />;
+  const { t } = useTranslation();
+  const statusLabel =
+    status === "completed"
+      ? t("composer.todoStatus.completed")
+      : status === "in-progress"
+        ? t("composer.todoStatus.inProgress")
+        : t("composer.todoStatus.pending");
+
+  return (
+    <>
+      {status === "completed" ? (
+        <Check
+          className="mt-0.5 size-3.5 shrink-0 text-muted-foreground"
+          aria-hidden
+          strokeWidth={2.5}
+        />
+      ) : status === "in-progress" ? (
+        <LoaderCircle
+          className="mt-0.5 size-3.5 shrink-0 animate-spin text-foreground/80 motion-reduce:animate-none"
+          aria-hidden
+          strokeWidth={1.75}
+        />
+      ) : (
+        <Circle
+          className="mt-0.5 size-3.5 shrink-0 text-muted-foreground/55"
+          aria-hidden
+          strokeWidth={1.5}
+        />
+      )}
+      <span className="sr-only">{`${statusLabel} `}</span>
+    </>
+  );
 }

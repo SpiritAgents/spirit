@@ -908,6 +908,11 @@
       "back": "Retour",
       "candidates": "Candidats de référence de contexte",
       "threadCandidates": "Candidats de référence de fil"
+    },
+    "todoStatus": {
+      "completed": "Terminé",
+      "inProgress": "En cours",
+      "pending": "En attente"
     }
   },
   "queue": {

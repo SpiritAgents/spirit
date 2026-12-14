@@ -908,6 +908,11 @@
       "back": "뒤로",
       "candidates": "컨텍스트 참조 후보",
       "threadCandidates": "스레드 참조 후보"
+    },
+    "todoStatus": {
+      "completed": "완료",
+      "inProgress": "진행 중",
+      "pending": "대기 중"
     }
   },
   "queue": {

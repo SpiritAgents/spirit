@@ -908,6 +908,11 @@
       "back": "返回",
       "candidates": "上下文參照候選",
       "threadCandidates": "執行緒參照候選"
+    },
+    "todoStatus": {
+      "completed": "已完成",
+      "inProgress": "進行中",
+      "pending": "待處理"
     }
   },
   "queue": {

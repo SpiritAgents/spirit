@@ -908,6 +908,11 @@
       "back": "Zurück",
       "candidates": "Kontext-Referenzkandidaten",
       "threadCandidates": "Thread-Referenzkandidaten"
+    },
+    "todoStatus": {
+      "completed": "Abgeschlossen",
+      "inProgress": "In Bearbeitung",
+      "pending": "Ausstehend"
     }
   },
   "queue": {

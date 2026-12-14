@@ -908,6 +908,11 @@
       "back": "戻る",
       "candidates": "コンテキスト参照候補",
       "threadCandidates": "スレッド参照候補"
+    },
+    "todoStatus": {
+      "completed": "完了",
+      "inProgress": "進行中",
+      "pending": "未着手"
     }
   },
   "queue": {
