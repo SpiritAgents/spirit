@@ -4,6 +4,7 @@ import { parseHTML } from "linkedom";
 import { test } from "vitest";
 
 import {
+  CRASH_PAGE_RELOAD_URL,
   buildCrashLogText,
   buildCrashPageHtml,
   buildIssueFeedbackUrl,
@@ -70,4 +71,39 @@ test("buildIssueFeedbackUrl caps the embedded log tail", () => {
 
 test("escapeCrashPageHtml escapes all html metacharacters", () => {
   assert.equal(escapeCrashPageHtml(`a&b<c>d"e`), "a&amp;b&lt;c&gt;d&quot;e");
+});
+
+test("crash page includes draggable top bar and Reload recovery action alongside feedback link", () => {
+  const html = buildCrashPageHtml(
+    {
+      title: "Spirit has Crashed",
+      description: "Renderer exited.",
+      reloadLabel: "Reload",
+      reportLabel: "Report on GitHub",
+    },
+    "Reason: crashed",
+    {},
+    { url: "https://github.com/SpiritAgents/spirit/issues/new?title=test" },
+    { url: CRASH_PAGE_RELOAD_URL },
+  );
+  assert.match(html, /-webkit-app-region:\s*drag/);
+  assert.match(html, /-webkit-app-region:\s*no-drag/);
+
+  const { document } = parseHTML(html);
+  const dragRegion = document.querySelector("body > .titlebar-drag-region");
+  assert.ok(dragRegion);
+  assert.equal(dragRegion.getAttribute("aria-hidden"), "true");
+
+  const reloadLink = document.querySelector(".actions a.reload-button");
+  assert.ok(reloadLink);
+  assert.equal(reloadLink.getAttribute("href"), CRASH_PAGE_RELOAD_URL);
+  assert.equal(reloadLink.textContent?.trim(), "Reload");
+
+  const reportLink = document.querySelector(".actions a.report-button");
+  assert.ok(reportLink);
+  assert.equal(
+    reportLink.getAttribute("href"),
+    "https://github.com/SpiritAgents/spirit/issues/new?title=test",
+  );
+  assert.equal(reportLink.textContent?.trim(), "Report on GitHub");
 });

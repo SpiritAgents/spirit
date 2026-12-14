@@ -9,6 +9,15 @@ import { shouldBlockExtensionTabNavigation } from "@spiritagent/extensions/ui-pr
 import i18nHost from "@spiritagent/i18n/host";
 
 import {
+  attachCrashPageNavigationListener,
+  hasWindowCrashRecovery,
+  isWindowShowingCrashPage,
+  markCrashPageShown,
+  registerWindowCrashRecovery,
+  reloadOrRecoverWindow,
+} from "./crash-recovery.js";
+import {
+  CRASH_PAGE_RELOAD_URL,
   buildCrashLogText,
   buildIssueFeedbackUrl,
   crashPageDataUrl,
@@ -243,6 +252,10 @@ async function syncBrowserWindowFrameFromRendererStorage(
   return prefs;
 }
 
+export function reloadMainWindow(window: BrowserWindow, options?: { ignoreCache?: boolean }): void {
+  reloadOrRecoverWindow(window, options);
+}
+
 export function showRendererCrashPage(
   window: BrowserWindow,
   details: CrashSceneDetails,
@@ -251,6 +264,8 @@ export function showRendererCrashPage(
   if (window.isDestroyed() || window.webContents.isDestroyed()) {
     return;
   }
+  markCrashPageShown(window, true);
+  const canReload = hasWindowCrashRecovery(window);
   const logText = buildCrashLogText(details);
   console.error(
     `[spirit-desktop] renderer ${details.trigger} (reason=${details.reason}); showing crash page`,
@@ -277,6 +292,7 @@ export function showRendererCrashPage(
           ? "crashPage.rendererErrorDescription"
           : "crashPage.description",
       ),
+      ...(canReload ? { reloadLabel: i18nHost.t("titleBar.reload") } : {}),
       reportLabel: i18nHost.t("crashPage.reportOnGitHub"),
       lang: i18nHost.language,
     },
@@ -287,67 +303,115 @@ export function showRendererCrashPage(
       ),
     },
     { url: feedbackUrl },
+    canReload ? { url: CRASH_PAGE_RELOAD_URL } : undefined,
   );
-  // The crash page has no scripts, so the feedback link navigates in-window; intercept it
-  // and hand the issue URL to the external browser instead.
-  const interceptFeedbackNavigation = (event: Electron.Event, navUrl: string): void => {
-    if (navUrl !== feedbackUrl) {
-      return;
-    }
-    event.preventDefault();
-    void shell.openExternal(feedbackUrl).catch((err) => {
-      console.error("[spirit-desktop] failed to open crash feedback URL", err);
-    });
-  };
-  window.webContents.on("will-navigate", interceptFeedbackNavigation);
-  window.webContents.once("destroyed", () => {
-    window.webContents.removeListener("will-navigate", interceptFeedbackNavigation);
+  // The crash page has no scripts, so its action links navigate in-window; intercept them
+  // in main after removing any prior crash-page interceptor so repeated crashes never stack listeners.
+  const detachNavigationInterceptor = attachCrashPageNavigationListener(window, {
+    feedbackUrl,
+    ...(canReload ? { reloadUrl: CRASH_PAGE_RELOAD_URL } : {}),
+    onOpenFeedback: (targetUrl) => {
+      void shell.openExternal(targetUrl).catch((err) => {
+        console.error("[spirit-desktop] failed to open crash feedback URL", err);
+      });
+    },
+    ...(canReload
+      ? {
+          onReload: () => {
+            reloadOrRecoverWindow(window);
+          },
+        }
+      : {}),
   });
   window.webContents.loadURL(url).catch((err) => {
-    window.webContents.removeListener("will-navigate", interceptFeedbackNavigation);
+    detachNavigationInterceptor();
     console.error("[spirit-desktop] failed to load crash page", err);
   });
 }
 
-function registerRendererCrashPage(
-  window: BrowserWindow,
-  configFlags: DesktopConfigFlagsReader,
-): void {
-  let crashPageShown = false;
+function registerRendererCrashPage(window: BrowserWindow, deps: MainWindowDeps): void {
   let forceCrashedForUnresponsive = false;
   let unresponsiveTimer: NodeJS.Timeout | undefined;
+
+  const clearUnresponsiveTimer = () => {
+    if (unresponsiveTimer) {
+      clearTimeout(unresponsiveTimer);
+      unresponsiveTimer = undefined;
+    }
+  };
+
+  registerWindowCrashRecovery(window, async () => {
+    clearUnresponsiveTimer();
+    forceCrashedForUnresponsive = false;
+    if (window.isDestroyed() || window.webContents.isDestroyed()) {
+      return;
+    }
+    try {
+      if (deps.devServerUrl) {
+        await window.loadURL(deps.devServerUrl);
+      } else {
+        await window.loadFile(path.join(deps.rendererDistDir(), "index.html"));
+      }
+      if (window.isDestroyed() || isWindowShowingCrashPage(window)) {
+        return;
+      }
+      const storedUiLayoutScale = readUiLayoutScaleFromFile(uiLayoutScaleCachePath());
+      if (storedUiLayoutScale !== 1) {
+        window.webContents.setZoomFactor(storedUiLayoutScale);
+      }
+      await syncBrowserWindowFrameFromRendererStorage(window, deps.configFlags);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      recordCrashLog("main", `renderer reload from crash page failed: ${message}`);
+      console.error("[spirit-desktop] failed to reload renderer from crash page", err);
+      if (!window.isDestroyed() && !isWindowShowingCrashPage(window)) {
+        showRendererCrashPage(
+          window,
+          {
+            trigger: "renderer-error",
+            reason: "reload-failed",
+          },
+          deps.configFlags,
+        );
+      }
+    }
+  });
 
   window.webContents.on("render-process-gone", (_event, details) => {
     recordCrashLog(
       "main",
       `render-process-gone reason=${details.reason} exitCode=${details.exitCode}`,
     );
+    const wasForceCrashed = forceCrashedForUnresponsive;
+    forceCrashedForUnresponsive = false;
     const unexpected =
-      details.reason !== "clean-exit" &&
-      (details.reason !== "killed" || forceCrashedForUnresponsive);
-    if (!unexpected || crashPageShown) {
+      details.reason !== "clean-exit" && (details.reason !== "killed" || wasForceCrashed);
+    if (!unexpected || isWindowShowingCrashPage(window)) {
       return;
     }
-    crashPageShown = true;
     showRendererCrashPage(
       window,
       {
-        trigger: forceCrashedForUnresponsive ? "unresponsive" : "render-process-gone",
-        reason: forceCrashedForUnresponsive ? "unresponsive" : details.reason,
+        trigger: wasForceCrashed ? "unresponsive" : "render-process-gone",
+        reason: wasForceCrashed ? "unresponsive" : details.reason,
         exitCode: details.exitCode,
       },
-      configFlags,
+      deps.configFlags,
     );
   });
 
   window.webContents.on("unresponsive", () => {
     recordCrashLog("main", "renderer became unresponsive");
-    if (crashPageShown || unresponsiveTimer) {
+    if (isWindowShowingCrashPage(window) || unresponsiveTimer) {
       return;
     }
     unresponsiveTimer = setTimeout(() => {
       unresponsiveTimer = undefined;
-      if (window.isDestroyed() || window.webContents.isDestroyed() || crashPageShown) {
+      if (
+        window.isDestroyed() ||
+        window.webContents.isDestroyed() ||
+        isWindowShowingCrashPage(window)
+      ) {
         return;
       }
       forceCrashedForUnresponsive = true;
@@ -360,10 +424,7 @@ function registerRendererCrashPage(
   });
 
   window.webContents.on("responsive", () => {
-    if (unresponsiveTimer) {
-      clearTimeout(unresponsiveTimer);
-      unresponsiveTimer = undefined;
-    }
+    clearUnresponsiveTimer();
   });
 
   window.webContents.on("console-message", (event) => {
@@ -375,10 +436,7 @@ function registerRendererCrashPage(
   });
 
   window.once("closed", () => {
-    if (unresponsiveTimer) {
-      clearTimeout(unresponsiveTimer);
-      unresponsiveTimer = undefined;
-    }
+    clearUnresponsiveTimer();
   });
 }
 
@@ -523,7 +581,7 @@ export async function createMainWindow(deps: MainWindowDeps): Promise<BrowserWin
     deps.workspacePtyManager.disposeAllForWebContents(webContentsId);
     deps.extensionWebViewManager.disposeAllForWebContents(window.webContents);
   });
-  registerRendererCrashPage(window, deps.configFlags);
+  registerRendererCrashPage(window, deps);
   window.webContents.on("did-finish-load", () => {
     // A freshly loaded renderer bootstraps its own full snapshot; drop the delta baseline so
     // the next push is a full snapshot and no delta is applied against bootstrapping state.
@@ -550,6 +608,9 @@ export async function createMainWindow(deps: MainWindowDeps): Promise<BrowserWin
 
   window.webContents.on("did-start-navigation", (details) => {
     if (details.isMainFrame && !details.isSameDocument) {
+      if (!details.url.startsWith("data:")) {
+        markCrashPageShown(window, false);
+      }
       deps.workspacePtyManager.disposeAllForWebContents(webContentsId);
       deps.extensionWebViewManager.disposeAllForWebContents(window.webContents);
     }
