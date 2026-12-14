@@ -26,6 +26,9 @@ if (typeof window.matchMedia !== "function") {
 
 const { createWorkspaceTaskTerminalSession } =
   await import("../../src/lib/workspace-task-terminal.ts");
+const { createWorkspaceTerminalSession } = await import("../../src/lib/workspace-xterm.ts");
+const { queryFocusedEditCommandState, resetEditCommandTargetsForTests } =
+  await import("../../src/lib/edit-command-targets.ts");
 
 function createFakeBridge() {
   const bridge = {
@@ -354,4 +357,135 @@ test("two sequential runs print the exit line exactly once each", async () => {
     "\r\n\x1b[90m[Exited with code 2]\x1b[0m\r\n",
   ]);
   session.dispose();
+});
+
+test("replays output and exit emitted before ptyCreate resolves without hanging", async () => {
+  const bridge = createFakeBridge();
+  let resolveCreate;
+  bridge.deferNextCreate = new Promise((resolve) => {
+    resolveCreate = resolve;
+  });
+  const { session, writes } = createSession(bridge);
+
+  const exitPromise = session.start(INVOCATION, {
+    cwd: "/tmp",
+    echoLine: "$ echo fast",
+  });
+  // Unrelated PTY output from another terminal must not leak into this session.
+  bridge.emitData("pty-other", "unrelated-output");
+  bridge.emitExit("pty-other", 99);
+  // Fast task emits output and exits before the invoke response arrives.
+  bridge.emitData("pty-fast", "fast-output");
+  bridge.emitExit("pty-fast", 7);
+
+  resolveCreate({ ok: true, id: "pty-fast", shellDisplayName: "fake-shell" });
+  assert.equal(await exitPromise, 7);
+  assert.equal(session.isRunning(), false);
+  assert.equal(writes.includes("unrelated-output"), false);
+  const echoIndex = writes.findIndex(
+    (data) => typeof data === "string" && data.includes("$ echo fast"),
+  );
+  const outputIndex = writes.indexOf("fast-output");
+  const exitIndex = writes.findIndex(
+    (data) => typeof data === "string" && data.includes("Exited with code 7"),
+  );
+  assert.ok(echoIndex >= 0 && outputIndex > echoIndex && exitIndex > outputIndex);
+
+  // Subsequent runs remain usable after a fast exit.
+  const nextRun = session.start(INVOCATION, { cwd: "/tmp" });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  bridge.emitExit("pty-1", 0);
+  assert.equal(await nextRun, 0);
+  session.dispose();
+});
+
+test("kill while ptyCreate is pending settles immediately if process already exited", async () => {
+  const bridge = createFakeBridge();
+  let resolveCreate;
+  bridge.deferNextCreate = new Promise((resolve) => {
+    resolveCreate = resolve;
+  });
+  const { session } = createSession(bridge);
+
+  const pending = session.start(INVOCATION, { cwd: "/tmp", echoLine: "$ echo race" });
+  session.kill();
+  bridge.emitExit("pty-already-done", 3);
+
+  resolveCreate({ ok: true, id: "pty-already-done", shellDisplayName: "fake-shell" });
+  assert.equal(await pending, 3);
+  assert.equal(session.isRunning(), false);
+  assert.deepEqual(bridge.killed, []);
+  session.dispose();
+});
+
+test("task terminal registers a terminal edit command target for copy, paste, and selectAll", async () => {
+  resetEditCommandTargetsForTests();
+  const bridge = createFakeBridge();
+  const { session, container } = createSession(bridge);
+  container.classList.add("workspace-terminal-xterm");
+  const focusable = document.createElement("textarea");
+  container.appendChild(focusable);
+
+  const idleState = queryFocusedEditCommandState({
+    activeElement: focusable,
+    clipboardHasText: true,
+  });
+  assert.equal(idleState.canSelectAll, true);
+  assert.equal(idleState.canPaste, false);
+
+  const exitPromise = session.start(INVOCATION, { cwd: "/tmp" });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const runningState = queryFocusedEditCommandState({
+    activeElement: focusable,
+    clipboardHasText: true,
+  });
+  assert.equal(runningState.canSelectAll, true);
+  assert.equal(runningState.canPaste, true);
+
+  bridge.emitExit("pty-1", 0);
+  await exitPromise;
+  const exitedState = queryFocusedEditCommandState({
+    activeElement: focusable,
+    clipboardHasText: true,
+  });
+  assert.equal(exitedState.canSelectAll, true);
+  assert.equal(exitedState.canPaste, false);
+
+  session.dispose();
+  container.remove();
+});
+
+test("interactive workspace terminal replays early output and title emitted before ptyCreate resolves", async () => {
+  const bridge = createFakeBridge();
+  let resolveCreate;
+  bridge.deferNextCreate = new Promise((resolve) => {
+    resolveCreate = resolve;
+  });
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const titles = [];
+  const session = createWorkspaceTerminalSession({
+    container,
+    cwd: "/tmp",
+    bridge,
+    onTitleChange: (title) => titles.push(title),
+    onEmbedError: () => {},
+    shellExitedMessage: (exitCode) => `Exited with code ${exitCode}`,
+  });
+  const writes = [];
+  const originalWrite = session.terminal.write.bind(session.terminal);
+  session.terminal.write = (data, callback) => {
+    writes.push(data);
+    return originalWrite(data, callback);
+  };
+
+  bridge.emitData("pty-early", "prompt$ ");
+  bridge.subscriber?.onProcessTitle?.({ id: "pty-early", title: "zsh" });
+  resolveCreate({ ok: true, id: "pty-early", shellDisplayName: "zsh" });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+
+  assert.ok(writes.includes("prompt$ "));
+  assert.ok(titles.includes("zsh"));
+  session.dispose();
+  container.remove();
 });
