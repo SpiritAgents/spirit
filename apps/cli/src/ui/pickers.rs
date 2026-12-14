@@ -72,6 +72,102 @@ pub(in crate::ui) fn draw_inline_picker(
     frame.render_widget(picker_widget, inline_picker_area(area));
 }
 
+fn truncate_styled_line_to_width(spans: Vec<Span<'static>>, max_width: usize) -> Line<'static> {
+    if max_width == 0 {
+        return Line::default();
+    }
+    let total_width: usize = spans
+        .iter()
+        .map(|span| UnicodeWidthStr::width(span.content.as_ref()))
+        .sum();
+    if total_width <= max_width {
+        return Line::from(spans);
+    }
+    if max_width == 1 {
+        let style = spans.first().map(|span| span.style).unwrap_or_default();
+        return Line::from(Span::styled("…", style));
+    }
+
+    let budget = max_width - 1;
+    let mut out = Vec::new();
+    let mut used = 0usize;
+    let mut last_style = Style::default();
+    for span in spans {
+        if span.content.is_empty() {
+            continue;
+        }
+        last_style = span.style;
+        let span_width = UnicodeWidthStr::width(span.content.as_ref());
+        if used + span_width <= budget {
+            used += span_width;
+            out.push(span);
+            continue;
+        }
+        let mut partial = String::new();
+        for ch in span.content.chars() {
+            let ch_width = UnicodeWidthChar::width(ch).unwrap_or(0);
+            if used + ch_width > budget {
+                break;
+            }
+            partial.push(ch);
+            used += ch_width;
+        }
+        if !partial.is_empty() {
+            out.push(Span::styled(partial, span.style));
+        }
+        break;
+    }
+    out.push(Span::styled("…", last_style));
+    Line::from(out)
+}
+
+fn build_picker_footer_line(
+    selected: usize,
+    total: usize,
+    extra_hints: &[String],
+    max_width: usize,
+) -> Line<'static> {
+    let mut parts = Vec::with_capacity(extra_hints.len() + 2);
+    parts.push(format!("{}/{}", selected + 1, total));
+    parts.extend(extra_hints.iter().cloned());
+    parts.push(t!("ui.picker.footer_hint").into_owned());
+    let text = format!("  {}", parts.join("  "));
+    let style = inline_picker_meta_style(false);
+    Line::from(Span::styled(truncate_to_width(&text, max_width), style))
+}
+
+fn build_titled_row_with_suffix(
+    prefix: &'static str,
+    title: &str,
+    suffix: &str,
+    row_style: Style,
+    meta_style: Style,
+    max_width: usize,
+) -> Line<'static> {
+    let prefix_w = UnicodeWidthStr::width(prefix);
+    let suffix_w = UnicodeWidthStr::width(suffix);
+    if !suffix.is_empty() && max_width > prefix_w + suffix_w + 1 {
+        let title_budget = max_width - prefix_w - suffix_w;
+        let title_text = truncate_to_width(title, title_budget);
+        return truncate_styled_line_to_width(
+            vec![
+                Span::styled(prefix, row_style),
+                Span::styled(title_text, row_style),
+                Span::styled(suffix.to_string(), meta_style),
+            ],
+            max_width,
+        );
+    }
+    truncate_styled_line_to_width(
+        vec![
+            Span::styled(prefix, row_style),
+            Span::styled(title.to_string(), row_style),
+            Span::styled(suffix.to_string(), meta_style),
+        ],
+        max_width,
+    )
+}
+
 pub(in crate::ui) fn suggestions_use_inline_picker(app: &TuiViewModel<'_>) -> bool {
     matches!(
         app.input_suggestion_kind,
@@ -126,6 +222,7 @@ pub(in crate::ui) fn build_suggestion_lines(
         return build_file_reference_suggestion_lines(
             app,
             max_items,
+            max_width,
             default_style,
             selected_style,
         );
@@ -171,14 +268,20 @@ pub(in crate::ui) fn build_suggestion_lines(
         let summary = suggestion_summary(suggestion);
 
         if summary.is_empty() || max_width == 0 {
-            lines.push(Line::from(Span::styled(command_text, command_style)));
+            lines.push(Line::from(Span::styled(
+                truncate_to_width(&command_text, max_width),
+                command_style,
+            )));
             continue;
         }
 
         let command_width = UnicodeWidthStr::width(command_text.as_str());
         let summary_width = max_width.saturating_sub(command_column_width + description_gap);
         if summary_width == 0 {
-            lines.push(Line::from(Span::styled(command_text, command_style)));
+            lines.push(Line::from(Span::styled(
+                truncate_to_width(&command_text, max_width),
+                command_style,
+            )));
             continue;
         }
 
@@ -187,11 +290,18 @@ pub(in crate::ui) fn build_suggestion_lines(
             .saturating_add(description_gap);
         let summary_text = truncate_to_width(&summary, summary_width);
 
-        lines.push(Line::from(vec![
-            Span::styled(command_text, command_style),
-            Span::styled(" ".repeat(spacing), summary_style),
-            Span::styled(summary_text, summary_style),
-        ]));
+        lines.push(truncate_styled_line_to_width(
+            vec![
+                Span::styled(command_text, command_style),
+                Span::styled(" ".repeat(spacing), summary_style),
+                Span::styled(summary_text, summary_style),
+            ],
+            max_width,
+        ));
+    }
+
+    if total > max_items {
+        lines.push(build_picker_footer_line(selected, total, &[], max_width));
     }
 
     if total == 1 {
@@ -213,6 +323,7 @@ pub(in crate::ui) fn build_suggestion_lines(
 pub(in crate::ui) fn build_file_reference_suggestion_lines(
     app: &TuiViewModel<'_>,
     max_items: usize,
+    max_width: usize,
     default_style: Style,
     selected_style: Style,
 ) -> Vec<Line<'static>> {
@@ -235,10 +346,20 @@ pub(in crate::ui) fn build_file_reference_suggestion_lines(
             default_style
         };
         let prefix = picker_selection_prefix(is_selected);
-        lines.push(Line::from(Span::styled(
-            format!("{}{}", prefix, path.label),
-            style,
-        )));
+        let prefix_w = UnicodeWidthStr::width(prefix);
+        let label = if max_width > prefix_w {
+            truncate_from_left_to_width(&path.label, max_width - prefix_w)
+        } else {
+            String::new()
+        };
+        lines.push(truncate_styled_line_to_width(
+            vec![Span::styled(prefix, style), Span::styled(label, style)],
+            max_width,
+        ));
+    }
+
+    if total > 0 {
+        lines.push(build_picker_footer_line(selected, total, &[], max_width));
     }
 
     lines
@@ -471,6 +592,7 @@ pub(in crate::ui) fn suggestion_usage_lines(suggestion: &InputSuggestion) -> Vec
 pub(in crate::ui) fn build_model_picker_lines(
     app: &TuiViewModel<'_>,
     max_items: usize,
+    max_width: usize,
 ) -> Vec<Line<'static>> {
     let models = &app.model_picker_items;
     if models.is_empty() {
@@ -531,12 +653,65 @@ pub(in crate::ui) fn build_model_picker_lines(
             meta_suffix.push_str(&tags.join(" "));
         }
 
-        lines.push(Line::from(vec![
-            Span::styled(picker_selection_prefix(is_selected), row_style),
-            Span::styled(model.display_title.clone(), row_style),
-            Span::styled(meta_suffix, meta_style),
-            Span::styled(active_suffix, meta_style),
-        ]));
+        let prefix = picker_selection_prefix(is_selected);
+        let prefix_w = UnicodeWidthStr::width(prefix);
+        let title_w = UnicodeWidthStr::width(model.display_title.as_str());
+        let active_w = UnicodeWidthStr::width(active_suffix.as_str());
+        let meta_w = UnicodeWidthStr::width(meta_suffix.as_str());
+        let rendered_meta =
+            if !active_suffix.is_empty() && prefix_w + title_w + meta_w + active_w > max_width {
+                let remaining = max_width.saturating_sub(prefix_w + title_w + active_w);
+                if remaining >= 2 {
+                    truncate_to_width(&meta_suffix, remaining)
+                } else {
+                    String::new()
+                }
+            } else {
+                meta_suffix
+            };
+
+        lines.push(truncate_styled_line_to_width(
+            vec![
+                Span::styled(prefix, row_style),
+                Span::styled(model.display_title.clone(), row_style),
+                Span::styled(rendered_meta, meta_style),
+                Span::styled(active_suffix, meta_style),
+            ],
+            max_width,
+        ));
+    }
+
+    let selected_model = &models[selected];
+    let mut knob_hints = Vec::new();
+    if !selected_model.supported_efforts.is_empty() {
+        knob_hints.push(t!("ui.picker.models.hint_effort").into_owned());
+    }
+    if selected_model.thinking_switchable {
+        knob_hints.push(t!("ui.picker.models.hint_thinking").into_owned());
+    }
+    if !selected_model.supported_service_tiers.is_empty() {
+        knob_hints.push(t!("ui.picker.models.hint_tier").into_owned());
+    }
+    if !selected_model.supported_modes.is_empty() {
+        knob_hints.push(t!("ui.picker.models.hint_mode").into_owned());
+    }
+    lines.push(build_picker_footer_line(
+        selected,
+        total,
+        &knob_hints,
+        max_width,
+    ));
+
+    if let Some(error) = selected_model
+        .knobs_error
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        lines.push(Line::from(Span::styled(
+            truncate_to_width(&format!("  {error}"), max_width),
+            Style::default().fg(Color::Red),
+        )));
     }
 
     lines
@@ -545,6 +720,7 @@ pub(in crate::ui) fn build_model_picker_lines(
 pub(in crate::ui) fn build_thread_picker_lines(
     app: &TuiViewModel<'_>,
     max_items: usize,
+    max_width: usize,
 ) -> Vec<Line<'static>> {
     if app.thread_picker_sessions.is_empty() {
         return vec![Line::from(t!("ui.picker.sessions.empty").into_owned())];
@@ -573,20 +749,28 @@ pub(in crate::ui) fn build_thread_picker_lines(
         let is_selected = idx == selected;
         let row_style = inline_picker_text_style(is_selected);
         let meta_style = inline_picker_meta_style(is_selected);
-        let relative = relative_time.format(session.modified_at_unix_ms, now_ms);
-        lines.push(Line::from(vec![
-            Span::styled(picker_selection_prefix(is_selected), row_style),
-            Span::styled(session.display_name.clone(), row_style),
-            Span::styled(format!(" {relative}"), meta_style),
-        ]));
+        let relative = format!(
+            " {}",
+            relative_time.format(session.modified_at_unix_ms, now_ms)
+        );
+        lines.push(build_titled_row_with_suffix(
+            picker_selection_prefix(is_selected),
+            &session.display_name,
+            &relative,
+            row_style,
+            meta_style,
+            max_width,
+        ));
     }
 
+    lines.push(build_picker_footer_line(selected, total, &[], max_width));
     lines
 }
 
 pub(in crate::ui) fn build_subagent_picker_lines(
     app: &TuiViewModel<'_>,
     max_items: usize,
+    max_width: usize,
 ) -> Vec<Line<'static>> {
     if app.subagent_sessions.is_empty() {
         return vec![Line::from(t!("ui.picker.subagents.empty").into_owned())];
@@ -610,13 +794,18 @@ pub(in crate::ui) fn build_subagent_picker_lines(
         let (status_label, _) = subagent_status_badge(item.status, false);
         let row_style = inline_picker_text_style(is_selected);
         let meta_style = inline_picker_meta_style(is_selected);
-        lines.push(Line::from(vec![
-            Span::styled(picker_selection_prefix(is_selected), row_style),
-            Span::styled(item.title.clone(), row_style),
-            Span::styled(format!("  [{status_label}]"), meta_style),
-        ]));
+        let badge = format!("  [{status_label}]");
+        lines.push(build_titled_row_with_suffix(
+            picker_selection_prefix(is_selected),
+            &item.title,
+            &badge,
+            row_style,
+            meta_style,
+            max_width,
+        ));
     }
 
+    lines.push(build_picker_footer_line(selected, total, &[], max_width));
     lines
 }
 
@@ -656,6 +845,7 @@ pub(crate) fn input_mode_label(mode: crate::view::MainInputMode) -> String {
 pub(in crate::ui) fn build_approval_picker_lines(
     app: &TuiViewModel<'_>,
     max_items: usize,
+    max_width: usize,
 ) -> Vec<Line<'static>> {
     let options = crate::ports::ApprovalLevel::ALL;
     let selected = app
@@ -668,40 +858,69 @@ pub(in crate::ui) fn build_approval_picker_lines(
     for (idx, level) in options.iter().copied().enumerate().take(end).skip(start) {
         let is_selected = idx == selected;
         let row_style = inline_picker_text_style(is_selected);
-        lines.push(Line::from(vec![
-            Span::styled(picker_selection_prefix(is_selected), row_style),
-            Span::styled(approval_level_label(level), row_style),
-        ]));
+        let meta_style = inline_picker_meta_style(is_selected);
+        let active_suffix = if level == app.approval_level {
+            t!("ui.picker.languages.current_suffix").into_owned()
+        } else {
+            String::new()
+        };
+        lines.push(build_titled_row_with_suffix(
+            picker_selection_prefix(is_selected),
+            &approval_level_label(level),
+            &active_suffix,
+            row_style,
+            meta_style,
+            max_width,
+        ));
     }
 
+    lines.push(build_picker_footer_line(selected, total, &[], max_width));
     lines
 }
 
 pub(in crate::ui) fn build_tui_picker_lines(
     app: &TuiViewModel<'_>,
     max_items: usize,
+    max_width: usize,
 ) -> Vec<Line<'static>> {
     let options = crate::ports::TuiMode::ALL;
     let selected = app.tui_picker_index.min(options.len().saturating_sub(1));
     let total = options.len();
     let (start, end) = inline_picker_bounds(total, selected, max_items);
+    let current_mode = if app.inline_mode {
+        crate::ports::TuiMode::Inline
+    } else {
+        crate::ports::TuiMode::Fullscreen
+    };
 
     let mut lines = Vec::new();
     for (idx, mode) in options.iter().copied().enumerate().take(end).skip(start) {
         let is_selected = idx == selected;
         let row_style = inline_picker_text_style(is_selected);
-        lines.push(Line::from(vec![
-            Span::styled(picker_selection_prefix(is_selected), row_style),
-            Span::styled(tui_mode_label(mode), row_style),
-        ]));
+        let meta_style = inline_picker_meta_style(is_selected);
+        let active_suffix = if mode == current_mode {
+            t!("ui.picker.languages.current_suffix").into_owned()
+        } else {
+            String::new()
+        };
+        lines.push(build_titled_row_with_suffix(
+            picker_selection_prefix(is_selected),
+            &tui_mode_label(mode),
+            &active_suffix,
+            row_style,
+            meta_style,
+            max_width,
+        ));
     }
 
+    lines.push(build_picker_footer_line(selected, total, &[], max_width));
     lines
 }
 
 pub(in crate::ui) fn build_mode_picker_lines(
     app: &TuiViewModel<'_>,
     max_items: usize,
+    max_width: usize,
 ) -> Vec<Line<'static>> {
     let options = crate::view::MainInputMode::ALL;
     let selected = app.mode_picker_index.min(options.len().saturating_sub(1));
@@ -718,19 +937,24 @@ pub(in crate::ui) fn build_mode_picker_lines(
         } else {
             String::new()
         };
-        lines.push(Line::from(vec![
-            Span::styled(picker_selection_prefix(is_selected), row_style),
-            Span::styled(input_mode_label(mode), row_style),
-            Span::styled(active_suffix, meta_style),
-        ]));
+        lines.push(build_titled_row_with_suffix(
+            picker_selection_prefix(is_selected),
+            &input_mode_label(mode),
+            &active_suffix,
+            row_style,
+            meta_style,
+            max_width,
+        ));
     }
 
+    lines.push(build_picker_footer_line(selected, total, &[], max_width));
     lines
 }
 
 pub(in crate::ui) fn build_language_picker_lines(
     app: &TuiViewModel<'_>,
     max_items: usize,
+    max_width: usize,
 ) -> Vec<Line<'static>> {
     let locales = crate::locale::supported_ui_locales();
     let selected = app
@@ -751,19 +975,24 @@ pub(in crate::ui) fn build_language_picker_lines(
         };
         let row_style = inline_picker_text_style(is_selected);
         let meta_style = inline_picker_meta_style(is_selected);
-        lines.push(Line::from(vec![
-            Span::styled(picker_selection_prefix(is_selected), row_style),
-            Span::styled(crate::locale::language_display_name(locale_code), row_style),
-            Span::styled(format!(" ({locale_code}){active_suffix}"), meta_style),
-        ]));
+        lines.push(truncate_styled_line_to_width(
+            vec![
+                Span::styled(picker_selection_prefix(is_selected), row_style),
+                Span::styled(crate::locale::language_display_name(locale_code), row_style),
+                Span::styled(format!(" ({locale_code}){active_suffix}"), meta_style),
+            ],
+            max_width,
+        ));
     }
 
+    lines.push(build_picker_footer_line(selected, total, &[], max_width));
     lines
 }
 
 pub(in crate::ui) fn build_image_picker_lines(
     app: &TuiViewModel<'_>,
     max_items: usize,
+    max_width: usize,
 ) -> Vec<Line<'static>> {
     if app.image_picker_files.is_empty() {
         return vec![Line::from(t!("ui.picker.images.empty").into_owned())];
@@ -785,11 +1014,265 @@ pub(in crate::ui) fn build_image_picker_lines(
     {
         let is_selected = idx == selected;
         let row_style = inline_picker_text_style(is_selected);
-        lines.push(Line::from(vec![
-            Span::styled(picker_selection_prefix(is_selected), row_style),
-            Span::styled(name.clone(), row_style),
-        ]));
+        let prefix = picker_selection_prefix(is_selected);
+        let prefix_w = UnicodeWidthStr::width(prefix);
+        let label = if max_width > prefix_w {
+            truncate_from_left_to_width(name, max_width - prefix_w)
+        } else {
+            String::new()
+        };
+        lines.push(truncate_styled_line_to_width(
+            vec![
+                Span::styled(prefix, row_style),
+                Span::styled(label, row_style),
+            ],
+            max_width,
+        ));
     }
 
+    lines.push(build_picker_footer_line(selected, total, &[], max_width));
     lines
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        ports::{ApprovalLevel, SubagentSessionStatus},
+        view::{InputSuggestion, ModelPickerItemView, SubagentSessionSummaryView},
+    };
+    use ratatui::{Terminal, backend::TestBackend};
+    use std::borrow::Cow;
+
+    fn line_plain_text(line: &Line<'_>) -> String {
+        line.spans
+            .iter()
+            .map(|span| span.content.as_ref())
+            .collect()
+    }
+
+    fn base_view_model<'a>(config: &'a crate::model_registry::AppConfig) -> TuiViewModel<'a> {
+        TuiViewModel {
+            input: Cow::Borrowed(""),
+            input_cursor: 0,
+            input_mode: MainInputMode::Agent,
+            shell_mode_active: false,
+            pending_image_paths: Cow::Borrowed(&[]),
+            pending_mcp_resources: Cow::Borrowed(&[]),
+            loop_enabled: false,
+            approval_level: ApprovalLevel::Default,
+            history_truncated_before: 0,
+            messages: Cow::Borrowed(&[]),
+            assistant_aux_by_message: Cow::Owned(std::collections::HashMap::new()),
+            config: Cow::Borrowed(config),
+            show_aux_details: false,
+            input_suggestion_kind: None,
+            input_suggestion_loading: false,
+            slash_suggestions: Cow::Borrowed(&[]),
+            selected_suggestion: 0,
+            rewind_picker: None,
+            fork_picker: None,
+            model_picker_active: false,
+            model_picker_index: 0,
+            model_picker_items: Cow::Borrowed(&[]),
+            language_picker_active: false,
+            language_picker_index: 0,
+            approval_picker_active: false,
+            approval_picker_index: 0,
+            tui_picker_active: false,
+            tui_picker_index: 0,
+            mode_picker_active: false,
+            mode_picker_index: 0,
+            thread_picker_active: false,
+            thread_picker_index: 0,
+            thread_picker_sessions: Cow::Borrowed(&[]),
+            subagent_picker_active: false,
+            subagent_picker_index: 0,
+            subagent_sessions: Vec::new(),
+            subagent_view: None,
+            subagent_history_offset_from_bottom: 0,
+            pending_subagent_approval: None,
+            subagent_approval_input: None,
+            image_picker_active: false,
+            image_picker_index: 0,
+            image_picker_files: Cow::Borrowed(&[]),
+            marketplace_view: None,
+            bottom_form: None,
+            history_offset_from_bottom: 0,
+            pending_response_active: false,
+            move_background_hint_visible: false,
+            pending_assistant_msg_index: None,
+            pending_aux: None,
+            thinking_spinner_index: 0,
+            persisted_standalone_pending_aux: None,
+            persisted_standalone_pending_aux_anchor: None,
+            cli_ui_hooks: Cow::Borrowed(&[]),
+            todo_strip: None,
+            conversation_sel_anchor: None,
+            conversation_sel_head: None,
+            inline_mode: true,
+            committed_history_lines: 0,
+        }
+    }
+
+    #[test]
+    fn model_picker_truncates_rows_shows_knob_hints_and_surfaces_knobs_error() {
+        rust_i18n::set_locale("en-US");
+        let mut config = crate::model_registry::AppConfig::default();
+        config.active_model.provider_id = "provider-a".to_string();
+        config.active_model.name = "model-1".to_string();
+
+        let models: Vec<ModelPickerItemView> = (1..=6)
+            .map(|i| ModelPickerItemView {
+                provider_id: "provider-a".to_string(),
+                provider_label: "Provider Workspace Long Name".to_string(),
+                name: format!("model-{i}"),
+                display_title: format!("Very Long Model Display Title Number {i}"),
+                instance_status: "ready".to_string(),
+                unavailable_reason: None,
+                profile_source: "catalog".to_string(),
+                effort: Some("high".to_string()),
+                supported_efforts: vec!["low".to_string(), "high".to_string()],
+                thinking_enabled: Some(true),
+                thinking_switchable: true,
+                thinking_default_on: true,
+                service_tier: Some("fast".to_string()),
+                supported_service_tiers: vec!["fast".to_string()],
+                mode: Some("balanced".to_string()),
+                supported_modes: vec!["balanced".to_string()],
+                knobs_error: (i == 5).then(|| "Invalid effort knob for profile".to_string()),
+            })
+            .collect();
+
+        let mut app = base_view_model(&config);
+        app.model_picker_active = true;
+        app.model_picker_items = Cow::Borrowed(&models);
+        app.model_picker_index = 4; // 5th item (1-based 5/6)
+
+        let width = 44usize;
+        let lines = build_model_picker_lines(&app, 5, width);
+        assert_eq!(lines.len(), 7, "5 items + 1 hint + 1 knobs_error = 7 rows");
+        for line in &lines {
+            let text = line_plain_text(line);
+            assert!(
+                UnicodeWidthStr::width(text.as_str()) <= width,
+                "row exceeded max_width {width}: {text:?}"
+            );
+        }
+
+        // Render into a 7-row inline picker and confirm the selected item and error stay visible
+        let mut terminal = Terminal::new(TestBackend::new((width + 1) as u16, 7)).unwrap();
+        terminal
+            .draw(|frame| {
+                draw_inline_picker(frame, Rect::new(0, 0, (width + 1) as u16, 7), lines.clone());
+            })
+            .unwrap();
+        let buffer = terminal.backend().buffer();
+        let screen: String = (0..7)
+            .map(|y| {
+                (0..(width + 1) as u16)
+                    .map(|x| buffer[(x, y)].symbol())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(
+            screen.contains("❯ "),
+            "selected marker pushed off-screen: {screen}"
+        );
+        assert!(screen.contains("5/6"), "index/total hint missing: {screen}");
+        assert!(
+            screen.contains("←/→ Effort") && screen.contains("t Thinking"),
+            "model knob hints missing: {screen}"
+        );
+        assert!(
+            screen.contains("Invalid effort knob"),
+            "knobs_error must be surfaced: {screen}"
+        );
+    }
+
+    #[test]
+    fn approval_and_tui_pickers_show_current_suffix_and_counts() {
+        rust_i18n::set_locale("en-US");
+        let config = crate::model_registry::AppConfig::default();
+        let mut app = base_view_model(&config);
+        app.approval_level = ApprovalLevel::BypassApproval;
+        app.inline_mode = true;
+
+        let approval_lines = build_approval_picker_lines(&app, 5, 60);
+        let approval_text: Vec<String> = approval_lines.iter().map(line_plain_text).collect();
+        assert!(
+            approval_text.iter().any(|l| l.contains("(current)")),
+            "approval picker should mark current level: {approval_text:?}"
+        );
+        assert!(
+            approval_text.last().unwrap().contains("1/2"),
+            "approval picker should show index/total: {approval_text:?}"
+        );
+
+        let tui_lines = build_tui_picker_lines(&app, 5, 60);
+        let tui_text: Vec<String> = tui_lines.iter().map(line_plain_text).collect();
+        assert!(
+            tui_text
+                .iter()
+                .any(|l| l.contains("Inline") && l.contains("(current)")),
+            "tui picker should mark current mode: {tui_text:?}"
+        );
+        assert!(
+            tui_text.last().unwrap().contains("1/2"),
+            "tui picker should show index/total: {tui_text:?}"
+        );
+    }
+
+    #[test]
+    fn file_reference_and_subagent_pickers_truncate_within_max_width() {
+        rust_i18n::set_locale("en-US");
+        let config = crate::model_registry::AppConfig::default();
+        let mut app = base_view_model(&config);
+        let suggestions = vec![
+            InputSuggestion::simple(
+                "packages/very/deeply/nested/workspace/directory/target_component.ts".to_string(),
+            ),
+            InputSuggestion::simple("apps/cli/src/ui/pickers.rs".to_string()),
+        ];
+        app.input_suggestion_kind = Some(InputSuggestionKind::FileReference);
+        app.slash_suggestions = Cow::Borrowed(&suggestions);
+        app.selected_suggestion = 0;
+
+        let file_lines = build_suggestion_lines(&app, 10, 32);
+        for line in &file_lines {
+            let text = line_plain_text(line);
+            assert!(
+                UnicodeWidthStr::width(text.as_str()) <= 32,
+                "file suggestion exceeded width: {text:?}"
+            );
+        }
+        assert!(
+            line_plain_text(&file_lines[0]).contains("target_component.ts"),
+            "left truncation should keep filename visible: {:?}",
+            line_plain_text(&file_lines[0])
+        );
+        assert!(line_plain_text(file_lines.last().unwrap()).contains("1/2"));
+
+        app.subagent_sessions = vec![SubagentSessionSummaryView {
+            session_id: "sub-1".to_string(),
+            title: "Extremely long subagent task title that would otherwise wrap across rows"
+                .to_string(),
+            status: SubagentSessionStatus::Running,
+            latest_message: None,
+        }];
+        let sub_lines = build_subagent_picker_lines(&app, 5, 36);
+        for line in &sub_lines {
+            let text = line_plain_text(line);
+            assert!(
+                UnicodeWidthStr::width(text.as_str()) <= 36,
+                "subagent row exceeded width: {text:?}"
+            );
+        }
+        assert!(
+            line_plain_text(&sub_lines[0]).contains("[running]"),
+            "status badge should stay visible on truncated row: {:?}",
+            line_plain_text(&sub_lines[0])
+        );
+    }
 }
