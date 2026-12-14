@@ -1676,7 +1676,9 @@ pub(in crate::ui) fn render_tool_card_lines(
         }
     }
 
-    if expand_details
+    let show_output = !tool.suppress_expand.unwrap_or(false)
+        && (expand_details || tool.phase == ToolUiPhase::Running);
+    if show_output
         && let Some(ref output) = tool.output_excerpt
         && !output.trim().is_empty()
     {

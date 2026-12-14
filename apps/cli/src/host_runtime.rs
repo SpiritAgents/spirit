@@ -4,7 +4,7 @@ use serde_json::{Map, Value, json};
 use crate::{
     ask_questions::AskQuestionsRequest,
     host_protocol::{BridgeToolApprovalPrompt, BridgeToolApprovalRequest},
-    view::{ThreadMessage, ToolUiBlock, ToolUiPhase},
+    view::{ContextUsageView, ThreadMessage, ToolUiBlock, ToolUiPhase},
 };
 
 #[derive(Clone, Debug)]
@@ -47,6 +47,7 @@ pub enum RuntimeEvent {
         reason: String,
         instance_id: Option<String>,
     },
+    ContextUsageUpdated(ContextUsageView),
 }
 
 const FINISH_TASK_DEFAULT_OUTPUT: &str = "Task marked complete.";

@@ -94,7 +94,6 @@ pub(in crate::ui) fn build_footer_line(app: &TuiViewModel<'_>, width: usize) -> 
     } else {
         None
     };
-
     let mut left_segments: Vec<(String, Style)> = vec![
         (left_prefix, footer_style),
         (approval_label.to_string(), approval_style),
@@ -104,7 +103,12 @@ pub(in crate::ui) fn build_footer_line(app: &TuiViewModel<'_>, width: usize) -> 
         left_segments.push((suffix, footer_style));
     }
 
-    let right_label = app.config.active_model_name();
+    let model_label = app.config.active_model_name();
+    let right_label = match format_context_usage_badge(app) {
+        Some(ctx_text) if !model_label.is_empty() => format!("{ctx_text}  |  {model_label}"),
+        Some(ctx_text) => ctx_text,
+        None => model_label.to_string(),
+    };
     let side_padding = if width >= 12 {
         2
     } else if width >= 6 {
@@ -129,7 +133,7 @@ pub(in crate::ui) fn build_footer_line(app: &TuiViewModel<'_>, width: usize) -> 
         .iter()
         .map(|(text, _)| UnicodeWidthStr::width(text.as_str()))
         .sum();
-    let right_width = UnicodeWidthStr::width(right_label);
+    let right_width = UnicodeWidthStr::width(right_label.as_str());
 
     let (left_budget, right_budget) = if right_width == 0 {
         (content_width, 0)
@@ -150,7 +154,7 @@ pub(in crate::ui) fn build_footer_line(app: &TuiViewModel<'_>, width: usize) -> 
     let (left_spans, left_width) =
         truncate_styled_segments_to_width(&left_segments, left_budget, footer_style);
     let right_text = if right_budget > 0 {
-        truncate_to_width(right_label, right_budget)
+        truncate_to_width(right_label.as_str(), right_budget)
     } else {
         String::new()
     };
@@ -222,6 +226,43 @@ fn truncate_styled_segments_to_width(
 
     out.push(Span::styled("…".to_string(), ellipsis_style));
     (out, used + 1)
+}
+
+fn format_compact_tokens(tokens: u64) -> String {
+    if tokens >= 1_000_000 {
+        let formatted = format!("{:.1}", tokens as f64 / 1_000_000.0);
+        format!("{}M", formatted.trim_end_matches(".0"))
+    } else if tokens >= 100_000 {
+        format!("{}k", (tokens + 500) / 1_000)
+    } else if tokens >= 1_000 {
+        let formatted = format!("{:.1}", tokens as f64 / 1_000.0);
+        format!("{}k", formatted.trim_end_matches(".0"))
+    } else {
+        tokens.to_string()
+    }
+}
+
+fn format_context_usage_badge(app: &TuiViewModel<'_>) -> Option<String> {
+    let usage = app.context_usage?;
+    let tokens = if usage.input_tokens > 0 {
+        usage.input_tokens
+    } else {
+        usage.total_tokens
+    };
+    if tokens == 0 {
+        return None;
+    }
+    if let Some(limit) = app.config.active_model_context_length() {
+        let pct = ((tokens as f64 / limit as f64) * 100.0).round() as u64;
+        Some(format!(
+            "ctx {}/{} ({}%)",
+            format_compact_tokens(tokens),
+            format_compact_tokens(limit),
+            pct
+        ))
+    } else {
+        Some(format!("ctx {}", format_compact_tokens(tokens)))
+    }
 }
 
 fn todo_strip_line_count(app: &TuiViewModel<'_>) -> usize {

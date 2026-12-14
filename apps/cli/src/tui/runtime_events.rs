@@ -155,6 +155,9 @@ pub(super) fn apply_runtime_events(shell: &mut TuiShell) -> bool {
                     providers_changed_sync_config = true;
                 }
             }
+            RuntimeEvent::ContextUsageUpdated(usage) => {
+                shell.context_usage = Some(usage);
+            }
         }
     }
 

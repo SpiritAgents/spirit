@@ -107,6 +107,7 @@ impl TuiShell {
             committed_trailing_standalone_aux: self
                 .inline_scrollback
                 .committed_trailing_standalone_aux(),
+            context_usage: self.context_usage,
         }
     }
 
