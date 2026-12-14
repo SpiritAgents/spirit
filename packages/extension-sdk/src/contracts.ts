@@ -148,6 +148,7 @@ export interface SpiritDesktopTabPageContext {
   sessionKey: string;
   visible: boolean;
   locale: string;
+  dir?: "ltr" | "rtl";
   theme: {
     htmlClassName: string;
     htmlStyle: string;
@@ -164,6 +165,7 @@ export interface SpiritDesktopViewPageContext {
   params?: unknown;
   visible: boolean;
   locale: string;
+  dir?: "ltr" | "rtl";
   theme: SpiritDesktopTabPageContext["theme"];
 }
 

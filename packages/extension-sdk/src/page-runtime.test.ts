@@ -12,6 +12,7 @@ import {
   getSpiritBridge,
   getSpiritTabBridge,
   getSpiritViewBridge,
+  resolvePageDirection,
   subscribePageContext,
   type PageI18nInstance,
 } from "./page-runtime.js";
@@ -193,4 +194,77 @@ test("subscribePageContext propagates errors from onContext without invoking onC
 
   assert.throws(() => listener!({ locale: "en-US" }), /render failed/);
   assert.equal(invocations, 1);
+});
+
+test("resolvePageDirection handles explicit dir overrides, RTL language/script subtags, and LTR fallbacks", () => {
+  assert.equal(resolvePageDirection("ar"), "rtl");
+  assert.equal(resolvePageDirection("ar-SA"), "rtl");
+  assert.equal(resolvePageDirection("he-IL"), "rtl");
+  assert.equal(resolvePageDirection("fa-IR"), "rtl");
+  assert.equal(resolvePageDirection("ur-PK"), "rtl");
+  assert.equal(resolvePageDirection("az-Arab"), "rtl");
+  assert.equal(resolvePageDirection("ar-Latn"), "ltr");
+  assert.equal(resolvePageDirection("en-US"), "ltr");
+  assert.equal(resolvePageDirection("en-u-ca-arab"), "ltr");
+  assert.equal(resolvePageDirection(undefined), "ltr");
+  assert.equal(resolvePageDirection("en-US", "rtl"), "rtl");
+  assert.equal(resolvePageDirection("ar", "ltr"), "ltr");
+});
+
+test("createPageI18n and subscribePageContext sync documentElement.lang and documentElement.dir when document exists", async () => {
+  const prevDocument = (globalThis as { document?: unknown }).document;
+  const mockDocumentElement = { lang: "", dir: "" };
+  (globalThis as { document?: unknown }).document = { documentElement: mockDocumentElement };
+  try {
+    const i18n: PageI18nInstance = {
+      language: "en-US",
+      use() {
+        return this;
+      },
+      async init(options) {
+        this.language = options.lng;
+      },
+      async changeLanguage(lng: string) {
+        this.language = lng;
+      },
+    };
+
+    await createPageI18n({
+      instance: i18n,
+      resources: { "en-US": { translation: {} }, ar: { translation: {} } },
+      locale: "ar-SA",
+    });
+    assert.equal(mockDocumentElement.lang, "ar-SA");
+    assert.equal(mockDocumentElement.dir, "rtl");
+
+    type Context = { locale: string; dir?: "ltr" | "rtl" };
+    let listener: ((context: Context) => void) | undefined;
+    subscribePageContext(
+      {
+        onContextChange(fn: (context: Context) => void) {
+          listener = fn;
+          fn({ locale: "en-US" });
+          return () => {};
+        },
+      },
+      i18n,
+      () => {},
+    );
+    assert.equal(mockDocumentElement.lang, "en-US");
+    assert.equal(mockDocumentElement.dir, "ltr");
+
+    listener!({ locale: "fa-IR" });
+    assert.equal(mockDocumentElement.lang, "fa-IR");
+    assert.equal(mockDocumentElement.dir, "rtl");
+
+    listener!({ locale: "en-US", dir: "rtl" });
+    assert.equal(mockDocumentElement.lang, "en-US");
+    assert.equal(mockDocumentElement.dir, "rtl");
+  } finally {
+    if (prevDocument === undefined) {
+      delete (globalThis as { document?: unknown }).document;
+    } else {
+      (globalThis as { document?: unknown }).document = prevDocument;
+    }
+  }
 });
