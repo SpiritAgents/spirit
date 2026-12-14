@@ -5,6 +5,7 @@
   "tui.task.stopped": "%{task} Arrêté",
   "tui.task.interrupted": "%{task} Interrompu",
   "ui.input.subagent_pending_approval": "SubAgent en attente : %{session} / %{tool}",
+  "ui.input.todo_label": "Tâches",
   "ui.picker.tui.inline": "Intégré",
   "ui.picker.tui.fullscreen": "Plein écran",
   "ui.picker.languages.en_US": "English (United States)",

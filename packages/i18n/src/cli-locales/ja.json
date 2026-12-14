@@ -5,6 +5,7 @@
   "tui.task.stopped": "%{task} 停止",
   "tui.task.interrupted": "%{task} 中断",
   "ui.input.subagent_pending_approval": "SubAgent 承認待ち: %{session} / %{tool}",
+  "ui.input.todo_label": "TODO",
   "ui.picker.tui.inline": "インライン",
   "ui.picker.tui.fullscreen": "フルスクリーン",
   "ui.picker.languages.en_US": "English (United States)",
