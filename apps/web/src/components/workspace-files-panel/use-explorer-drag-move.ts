@@ -14,6 +14,7 @@ import type { PendingMoveTarget } from "./types";
 
 export type UseExplorerDragMoveParams = {
   api: HostApi | null;
+  isElectron: boolean;
   workspaceRootLabel: string;
   invalidateDir: (relativePath: string) => void;
   evictExplorerPathPrefix: (prefixRel: string) => void;
@@ -22,6 +23,7 @@ export type UseExplorerDragMoveParams = {
 
 export function useExplorerDragMove({
   api,
+  isElectron,
   workspaceRootLabel,
   invalidateDir,
   evictExplorerPathPrefix,
@@ -54,7 +56,7 @@ export function useExplorerDragMove({
 
   const handleConfirmMove = useCallback(async () => {
     const pending = moveTarget;
-    if (!pending || !api) {
+    if (!isElectron || !pending || !api) {
       return;
     }
     setMoveBusy(true);
@@ -83,28 +85,36 @@ export function useExplorerDragMove({
     dismissMoveDialog,
     evictExplorerPathPrefix,
     invalidateDir,
+    isElectron,
     moveTarget,
     onWorkspaceEntryMoved,
   ]);
 
   const handleDragStart = useCallback(
     (event: DragEvent<HTMLButtonElement>, target: WorkspaceExplorerContextTarget) => {
+      if (!isElectron) {
+        event.preventDefault();
+        return;
+      }
       event.dataTransfer.setData(
         WORKSPACE_ENTRY_DRAG_MIME,
         JSON.stringify({ relativePath: target.relativePath, kind: target.kind }),
       );
       event.dataTransfer.effectAllowed = "move";
     },
-    [],
+    [isElectron],
   );
 
   const handleDirectoryDragOver = useCallback(
     (event: DragEvent<HTMLElement>, directoryRel: string) => {
+      if (!isElectron) {
+        return;
+      }
       event.preventDefault();
       event.dataTransfer.dropEffect = "move";
       setDragOverDirectory(directoryRel);
     },
-    [],
+    [isElectron],
   );
 
   const handleClearDragOverDirectory = useCallback((directoryRel: string) => {
@@ -113,6 +123,9 @@ export function useExplorerDragMove({
 
   const handleDirectoryDrop = useCallback(
     (event: DragEvent<HTMLElement>, targetDirectoryRel: string) => {
+      if (!isElectron) {
+        return;
+      }
       event.preventDefault();
       setDragOverDirectory(null);
       const raw = event.dataTransfer.getData(WORKSPACE_ENTRY_DRAG_MIME);
@@ -143,10 +156,11 @@ export function useExplorerDragMove({
       setMoveError("");
       setMoveDialogOpen(true);
     },
-    [workspaceRootLabel],
+    [isElectron, workspaceRootLabel],
   );
 
   return {
+    dragEnabled: isElectron,
     dragOverDirectory,
     handleClearDragOverDirectory,
     moveTarget,

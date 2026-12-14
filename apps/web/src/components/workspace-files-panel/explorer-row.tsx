@@ -1,4 +1,12 @@
-import { useLayoutEffect, useRef, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
+import {
+  useId,
+  useLayoutEffect,
+  useRef,
+  type DragEvent,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
+import { useTranslation } from "react-i18next";
 
 import type { WorkspaceExplorerContextTarget } from "@/components/workspace-file-context-menu";
 import { RovingFocusItem } from "@spiritagent/ui/roving-focus-group";
@@ -62,6 +70,8 @@ export function ExplorerRow({
   ignored = false,
   label,
 }: ExplorerRowProps) {
+  const { t } = useTranslation();
+  const renameErrorId = useId();
   const rowLabel = label ?? target.name;
   const renameInputRef = useRef<HTMLInputElement>(null);
   const skipBlurCommitRef = useRef(false);
@@ -146,7 +156,9 @@ export function ExplorerRow({
       type="text"
       className="min-w-0 flex-1 rounded border border-border/60 bg-background px-1 py-0 text-xs outline-none focus:border-ring"
       value={renameValue}
+      aria-label={t("workspace.rename")}
       aria-invalid={renameError ? true : undefined}
+      aria-describedby={renameError ? renameErrorId : undefined}
       onClick={(event) => event.stopPropagation()}
       onChange={(event) => onRenameValueChange(event.target.value)}
       onBlur={() => {
@@ -171,7 +183,7 @@ export function ExplorerRow({
       <button
         type="button"
         role="treeitem"
-        draggable={draggable}
+        draggable={draggable || undefined}
         className={rowClassName}
         style={rowStyle}
         aria-current={selected ? "true" : undefined}
@@ -198,7 +210,12 @@ export function ExplorerRow({
     <li className="min-w-0">
       {rowTrigger}
       {renaming && renameError ? (
-        <p className="py-0.5 pl-1 text-destructive/90" style={{ paddingLeft }}>
+        <p
+          id={renameErrorId}
+          role="alert"
+          className="py-0.5 pl-1 text-muted-foreground"
+          style={{ paddingLeft }}
+        >
           {renameError}
         </p>
       ) : null}
