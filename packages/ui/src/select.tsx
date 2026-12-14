@@ -61,7 +61,7 @@ export function SelectContent({
           "z-50",
           radixAnchoredOverlayMotion("select"),
           position === "popper" &&
-            "min-w-[var(--radix-select-trigger-width)] data-side=bottom:translate-y-1 data-side=top:-translate-y-1",
+            "min-w-[var(--radix-select-trigger-width)] data-[side=bottom]:translate-y-1 data-[side=top]:-translate-y-1",
           className,
         )}
         {...props}
