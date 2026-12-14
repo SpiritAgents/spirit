@@ -107,3 +107,57 @@ test("crash page includes draggable top bar and Reload recovery action alongside
   );
   assert.equal(reportLink.textContent?.trim(), "Report on GitHub");
 });
+
+test("crash page emits lang and dir attributes and isolates technical logs as LTR", () => {
+  const rtlHtml = buildCrashPageHtml(
+    {
+      title: "Crash",
+      description: "Renderer exited.",
+      lang: "ar-SA",
+    },
+    "Error: stack trace",
+  );
+  const { document: rtlDoc } = parseHTML(rtlHtml);
+  assert.equal(rtlDoc.documentElement.getAttribute("lang"), "ar-SA");
+  assert.equal(rtlDoc.documentElement.getAttribute("dir"), "rtl");
+  assert.equal(rtlDoc.querySelector("pre")?.getAttribute("dir"), "ltr");
+  assert.match(rtlHtml, /html\[dir="rtl"\]\s+h1\s*\{\s*letter-spacing:\s*0;/u);
+
+  const ltrHtml = buildCrashPageHtml(
+    {
+      title: "Crash",
+      description: "Renderer exited.",
+      lang: "en-US",
+    },
+    "Error: stack trace",
+  );
+  const { document: ltrDoc } = parseHTML(ltrHtml);
+  assert.equal(ltrDoc.documentElement.getAttribute("lang"), "en-US");
+  assert.equal(ltrDoc.documentElement.getAttribute("dir"), "ltr");
+  assert.equal(ltrDoc.querySelector("pre")?.getAttribute("dir"), "ltr");
+
+  const overrideHtml = buildCrashPageHtml(
+    {
+      title: "Crash",
+      description: "Renderer exited.",
+      lang: "en-US",
+      dir: "rtl",
+    },
+    "Error: stack trace",
+  );
+  const { document: overrideDoc } = parseHTML(overrideHtml);
+  assert.equal(overrideDoc.documentElement.getAttribute("dir"), "rtl");
+
+  for (const [lang, expectedDir] of [
+    ["ar-Latn", "ltr"],
+    ["en-US-x-arab", "ltr"],
+    ["az-Arab", "rtl"],
+  ]) {
+    const html = buildCrashPageHtml(
+      { title: "Crash", description: "Renderer exited.", lang },
+      "Error: stack trace",
+    );
+    const { document: doc } = parseHTML(html);
+    assert.equal(doc.documentElement.getAttribute("dir"), expectedDir, `lang=${lang}`);
+  }
+});

@@ -107,13 +107,13 @@ export function ExecuteToolGroup({
             aria-expanded={open}
             onClick={() => setOpenByUser(!open)}
             className={cn(
-              "flex min-w-0 flex-1 items-center gap-1 text-left outline-none",
+              "flex min-w-0 flex-1 items-center gap-1 text-start outline-none",
               "cursor-pointer focus-visible:ring-2 focus-visible:ring-ring/50",
             )}
           >
             {summaryContent}
             <ChevronRight
-              className={cn(TOOL_CARD_EXPAND_CHEVRON_CLASS, open && "rotate-90")}
+              className={cn(TOOL_CARD_EXPAND_CHEVRON_CLASS, open ? "rotate-90" : "rtl:rotate-180")}
               aria-hidden
               strokeWidth={1.75}
             />

@@ -69,7 +69,7 @@ export const DESKTOP_OVERLAY_LIST_WIDTH =
 export const DESKTOP_OVERLAY_LIST_CONTENT = "max-h-none overflow-hidden p-0 text-xs";
 
 export const DESKTOP_OVERLAY_LIST_FILTER_HEADER =
-  "shrink-0 border-b border-outline-border p-1 pr-1.5";
+  "shrink-0 border-b border-outline-border p-1 pe-1.5";
 
 /** Menu rule: inset from the item row so it does not meet the overlay chrome. */
 export const DESKTOP_OVERLAY_MENU_SEPARATOR = "mx-1 my-1 h-px bg-outline-border";
@@ -104,12 +104,12 @@ export const DESKTOP_OVERLAY_LIST_SCROLL_AREA =
 export const DESKTOP_OVERLAY_LIST_WORKSPACE_SCROLL_AREA =
   "flex min-h-0 flex-auto flex-col [&>[data-radix-scroll-area-viewport]]:h-auto [&>[data-radix-scroll-area-viewport]]:min-h-0 [&>[data-radix-scroll-area-viewport]]:flex-auto [&>[data-radix-scroll-area-viewport]]:overscroll-contain";
 
-export const DESKTOP_OVERLAY_LIST_LIST_PADDING = "p-1 pr-1.5";
+export const DESKTOP_OVERLAY_LIST_LIST_PADDING = "p-1 pe-1.5";
 
 export const DESKTOP_OVERLAY_LIST_LIST_GAP = "gap-0.5";
 
 export const DESKTOP_OVERLAY_LIST_GROUP_LABEL =
-  "px-2 py-1.5 text-[11px] font-normal tracking-wide text-muted-foreground";
+  "px-2 py-1.5 text-[11px] font-normal tracking-wide rtl:tracking-normal text-muted-foreground";
 
 /** Ghost Select trigger inside popovers (Effort, etc.): no border wash, keep side padding */
 export const DESKTOP_GHOST_SELECT_TRIGGER =
@@ -142,7 +142,7 @@ export const DESKTOP_OVERLAY_LIST_ITEM_DESTRUCTIVE_FOCUS =
 
 export const DESKTOP_SELECT_ITEM = cn(
   DESKTOP_OVERLAY_LIST_DROPDOWN_ITEM,
-  "pr-8 [&>span:not(.absolute)]:inline-flex [&>span:not(.absolute)]:items-center [&>span:not(.absolute)]:gap-1.5",
+  "pe-8 [&>span:not(.absolute)]:inline-flex [&>span:not(.absolute)]:items-center [&>span:not(.absolute)]:gap-1.5",
 );
 
 export const DESKTOP_SELECT_CONTENT = cn(
@@ -169,7 +169,7 @@ export const DESKTOP_OVERLAY_LIST_ITEM_PRIMARY =
 
 export const DESKTOP_OVERLAY_LIST_ITEM_SECONDARY = "truncate text-[11px] text-muted-foreground";
 
-export const DESKTOP_OVERLAY_LIST_SUB_TRIGGER = "items-center gap-1.5 px-2.5 py-1.5 pr-2 text-xs";
+export const DESKTOP_OVERLAY_LIST_SUB_TRIGGER = "items-center gap-1.5 px-2.5 py-1.5 pe-2 text-xs";
 
 export const DESKTOP_OVERLAY_LIST_WORKSPACE_PANEL =
   "flex max-h-[min(24rem,var(--radix-dropdown-menu-content-available-height))] w-[min(14rem,calc(100vw-1.25rem))] flex-col overflow-hidden p-0 text-xs";
@@ -191,7 +191,7 @@ export const DESKTOP_COMPOSER_GHOST_HOVER = cn(
 
 /** Ghost dropdown trigger: pill hover wash with uniform horizontal padding */
 export const DESKTOP_GHOST_MENU_TRIGGER = cn(
-  "inline-flex h-7 max-w-full min-w-0 items-center gap-1.5 rounded-full border-0 bg-transparent px-2 text-left outline-none",
+  "inline-flex h-7 max-w-full min-w-0 items-center gap-1.5 rounded-full border-0 bg-transparent px-2 text-start outline-none",
   "hover:bg-canvas-hover aria-expanded:bg-canvas-hover focus-visible:ring-2 focus-visible:ring-ring/50",
   "disabled:pointer-events-none disabled:opacity-50",
   instantHoverMotionClass,
@@ -283,15 +283,15 @@ export function desktopFloatingComposerChipSurfaceClass(useTranslucency: boolean
   ].join(" ");
 }
 
-export const DESKTOP_GIT_ACTION_BTN = cn("border-r-0 shadow-none", instantHoverMotionClass);
+export const DESKTOP_GIT_ACTION_BTN = cn("border-e-0 shadow-none", instantHoverMotionClass);
 
 /** Middle vertical line of the Git ButtonGroup (`ButtonGroupSeparator`); geometry only, color is `bg-outline-border` */
 export const DESKTOP_GIT_ACTION_SPLIT = cn(
   "!my-0 !mx-0 h-auto w-px min-w-px max-w-px shrink-0 self-stretch !border-0 !bg-outline-border !p-0",
 );
 
-/** Dropdown trigger on the right side of the Git ButtonGroup */
+/** Dropdown trigger on the trailing side of the Git ButtonGroup */
 export const DESKTOP_GIT_ACTION_MENU_TRIGGER = cn(
   DESKTOP_GIT_ACTION_BTN,
-  "w-6 min-w-6 max-w-6 rounded-l-none rounded-r-md px-0",
+  "w-6 min-w-6 max-w-6 rounded-s-none rounded-e-md px-0",
 );

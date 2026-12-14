@@ -6,13 +6,13 @@ import { cn } from "../cn.js";
 export const SIDEBAR_SCROLL_EDGE_FADE_PX = 32;
 
 export const sidebarSectionHeaderTriggerClass =
-  "group flex w-full min-w-0 items-center overflow-hidden rounded-md px-2.5 py-1 text-left text-[0.65rem] text-chrome-secondary-label outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50";
+  "group flex w-full min-w-0 items-center overflow-hidden rounded-md px-2.5 py-1 text-start text-[0.65rem] text-chrome-secondary-label outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50";
 
 export const sidebarSectionChevronClass =
   "hidden size-3 shrink-0 text-muted-foreground/55 transition-transform duration-150 group-hover:inline-flex group-focus-visible:inline-flex";
 
 export const sidebarItemShortcutClass =
-  "ml-auto hidden text-[0.65rem] text-chrome-secondary-label group-hover:inline group-focus-visible:inline";
+  "ms-auto hidden text-[0.65rem] text-chrome-secondary-label group-hover:inline group-focus-visible:inline";
 
 export const sidebarInteractionMotionClass = "!transition-[opacity,transform] duration-150";
 

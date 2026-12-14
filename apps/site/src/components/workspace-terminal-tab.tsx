@@ -340,6 +340,7 @@ export function WorkspaceTerminalTab({ workspaceRoot }: WorkspaceTerminalTabProp
       ) : null}
       <div
         ref={containerRef}
+        dir="ltr"
         className={cn(
           "workspace-terminal-xterm min-h-0 min-w-0 flex-1 overflow-hidden rounded-md border border-border/40 bg-background",
           embedError ? "hidden" : "block",

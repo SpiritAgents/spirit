@@ -143,7 +143,7 @@ function WindowDialogContent({
         {showCloseButton ? (
           <Button
             variant="ghost"
-            className="absolute top-2 right-2 text-muted-foreground"
+            className="absolute top-2 end-2 text-muted-foreground"
             size="icon-sm"
             onClick={() => onOpenChange(false)}
           >

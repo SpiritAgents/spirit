@@ -24,6 +24,7 @@ export function EditFileLineDeltaBadge({
 
   return (
     <span
+      dir="ltr"
       className={cn(
         "inline-flex shrink-0 items-center gap-1 font-sans text-xs font-normal leading-none",
         className,

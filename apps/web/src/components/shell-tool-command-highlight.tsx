@@ -59,6 +59,7 @@ export function ShellToolCommandHighlight({ command }: { command: string }) {
   const result = useShikiToolCodeHighlight(command, "shell");
   return (
     <pre
+      dir="ltr"
       data-spirit-selectable="text"
       className={cn(
         "min-w-0 flex-1 whitespace-pre-wrap break-words font-mono text-xs leading-relaxed",
@@ -78,6 +79,7 @@ export function JsonToolArgumentsHighlight({ argumentsJson }: { argumentsJson: s
   const result = useShikiToolCodeHighlight(argumentsJson, "json");
   return (
     <pre
+      dir="ltr"
       data-spirit-selectable="text"
       className={cn(
         "min-w-0 flex-1 whitespace-pre-wrap break-words font-mono text-xs leading-relaxed",

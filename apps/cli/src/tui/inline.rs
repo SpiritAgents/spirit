@@ -684,6 +684,7 @@ mod tests {
                 committed_trailing_standalone_aux: sb.committed_trailing_standalone_aux(),
                 context_usage: None,
                 daemon_reconnecting: false,
+                direction: crate::locale::TextDirection::Ltr,
             }
         }
 
@@ -837,6 +838,7 @@ mod tests {
                 committed_trailing_standalone_aux: sb.committed_trailing_standalone_aux(),
                 context_usage: None,
                 daemon_reconnecting: false,
+                direction: crate::locale::TextDirection::Ltr,
             }
         }
 

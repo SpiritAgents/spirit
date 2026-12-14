@@ -50,7 +50,12 @@ export function WorkspaceGitPreviewTab({ branch = "main" }: { branch?: string })
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
       <div className="mb-2 flex shrink-0 items-center justify-between gap-2 px-0.5">
-        <p className={`truncate text-xs ${FONT_WEIGHT_NORMAL} text-foreground/90`}>{branch}</p>
+        <p
+          dir="ltr"
+          className={`truncate text-start text-xs ${FONT_WEIGHT_NORMAL} text-foreground/90`}
+        >
+          {branch}
+        </p>
         <button
           type="button"
           disabled
@@ -82,7 +87,7 @@ export function WorkspaceGitPreviewTab({ branch = "main" }: { branch?: string })
                 return (
                   <li key={change.path} className="min-w-0">
                     <div
-                      className="flex w-full min-w-0 items-center gap-1.5 px-2 py-1 text-left text-xs"
+                      className="flex w-full min-w-0 items-center gap-1.5 px-2 py-1 text-start text-xs"
                       title={change.path}
                     >
                       <Icon
@@ -91,18 +96,22 @@ export function WorkspaceGitPreviewTab({ branch = "main" }: { branch?: string })
                         strokeWidth={1.75}
                       />
                       <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
-                        <span className="min-w-0 shrink truncate text-foreground/90">
+                        <span dir="ltr" className="min-w-0 shrink truncate text-foreground/90">
                           {fileName}
                         </span>
                         {dirLabel ? (
-                          <span className="min-w-0 flex-1 truncate text-[10px] text-muted-foreground">
+                          <span
+                            dir="ltr"
+                            className="min-w-0 flex-1 truncate text-[10px] text-muted-foreground"
+                          >
                             {dirLabel}
                           </span>
                         ) : null}
                       </div>
                       <span
+                        dir="ltr"
                         className={cn(
-                          `ml-1 shrink-0 font-mono text-[10px] ${FONT_WEIGHT_NORMAL} tabular-nums`,
+                          `ms-1 shrink-0 font-mono text-[10px] ${FONT_WEIGHT_NORMAL} tabular-nums`,
                           statusCodeClass(change.code),
                         )}
                       >
@@ -126,7 +135,7 @@ export function WorkspaceGitPreviewTab({ branch = "main" }: { branch?: string })
             <ul className="min-w-0 space-y-0.5 pb-1">
               {PREVIEW_COMMITS.map((commit) => (
                 <li key={commit.hash} className="min-w-0">
-                  <div className="flex w-full min-w-0 items-start gap-2 px-2 py-1.5 text-left text-xs">
+                  <div className="flex w-full min-w-0 items-start gap-2 px-2 py-1.5 text-start text-xs">
                     <GitCommitHorizontal
                       className="mt-0.5 size-3.5 shrink-0 text-muted-foreground/70"
                       aria-hidden
@@ -136,7 +145,7 @@ export function WorkspaceGitPreviewTab({ branch = "main" }: { branch?: string })
                       <span className={`block truncate ${FONT_WEIGHT_NORMAL} text-foreground/90`}>
                         {commit.summary}
                       </span>
-                      <span className="font-mono text-[10px] text-muted-foreground">
+                      <span dir="ltr" className="font-mono text-[10px] text-muted-foreground">
                         {commit.hash}
                       </span>
                     </span>

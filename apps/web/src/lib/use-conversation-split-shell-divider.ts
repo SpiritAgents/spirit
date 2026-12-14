@@ -7,6 +7,7 @@ import {
   conversationSplitShellLocalLength,
   getConversationSplitShell,
 } from "@/lib/conversation-split-shell-edge";
+import { useIsRtl } from "@/lib/direction";
 
 type ConversationSplitShellLineOrientation = "horizontal" | "vertical";
 
@@ -42,14 +43,16 @@ export function useConversationSplitShellDivider(
     layoutKey,
   }: UseConversationSplitShellDividerOptions,
 ) {
+  const isRtl = useIsRtl();
   const watchRefs = useMemo(() => (boundsRef ? [boundsRef] : undefined), [boundsRef]);
+  const resolvedLayoutKey = `${isRtl ? "rtl" : "ltr"}:${layoutKey ?? ""}`;
 
   return useShellDivider(anchorRef, {
     getShell: getConversationSplitShell,
     dividerAttr: CONVERSATION_SPLIT_SHELL_DIVIDER_ATTR,
     dividerAttrValue: splitId,
     orientation: lineOrientation,
-    edge: lineOrientation === "vertical" ? "left" : "top",
+    edge: lineOrientation === "vertical" ? (isRtl ? "right" : "left") : "top",
     enabled: enabled && Boolean(splitId.trim()),
     active,
     className: SHELL_LINE_BASE_CLASS,
@@ -64,6 +67,6 @@ export function useConversationSplitShellDivider(
     localLengthFromViewportDelta: conversationSplitShellLocalLength,
     onUnmountBehavior: "remove",
     syncRegistry: shellDividerSyncFns,
-    layoutKey,
+    layoutKey: resolvedLayoutKey,
   });
 }

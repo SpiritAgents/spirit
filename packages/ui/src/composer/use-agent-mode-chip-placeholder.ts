@@ -12,8 +12,38 @@ const AGENT_MODE_CHIP_SELECTOR =
   "[data-chip-kind='plan'],[data-chip-kind='ask'],[data-chip-kind='debug']";
 
 /** getBoundingClientRect deltas are already local CSS px under native Chromium page zoom. */
-function shellLocalLeftFromViewportDelta(delta: number): number {
+function shellLocalInsetFromViewportDelta(delta: number): number {
   return delta;
+}
+
+function isEditorRtl(editorEl: HTMLElement): boolean {
+  const view =
+    editorEl.ownerDocument.defaultView ?? (typeof window !== "undefined" ? window : null);
+  const computed = view ? view.getComputedStyle(editorEl).direction : "";
+  if (computed === "rtl" || computed === "ltr") {
+    return computed === "rtl";
+  }
+  return editorEl.ownerDocument.documentElement.dir === "rtl";
+}
+
+function measureRangeCaretInsetStart(
+  range: Range,
+  shellRect: DOMRect,
+  chipEndInShell: number,
+  isRtl: boolean,
+): number | null {
+  if (range.getClientRects().length === 0) {
+    return null;
+  }
+  const rect = range.getBoundingClientRect();
+  if (rect.width === 0 && rect.height === 0) {
+    return null;
+  }
+  const insetStart = isRtl ? shellRect.right - rect.right : rect.left - shellRect.left;
+  if (insetStart < chipEndInShell - 1 || insetStart > shellRect.width) {
+    return null;
+  }
+  return shellLocalInsetFromViewportDelta(insetStart);
 }
 
 function isLexicalChipDomNode(node: Node): boolean {
@@ -73,12 +103,13 @@ function placeReadOnlyRangeInTextSegment(
   return false;
 }
 
-function measureReadOnlyDomCaretLeft(
+function measureReadOnlyDomCaretInsetStart(
   editorEl: HTMLElement,
   segments: RichSegment[],
   caret: SegmentCaret,
   shellRect: DOMRect,
-  chipRightInShell: number,
+  chipEndInShell: number,
+  isRtl: boolean,
 ): number | null {
   const paragraph = editorEl.querySelector(":scope > p");
   if (!(paragraph instanceof HTMLElement)) {
@@ -129,100 +160,111 @@ function measureReadOnlyDomCaretLeft(
     return null;
   }
 
-  const left = range.getBoundingClientRect().left - shellRect.left;
-  return left >= chipRightInShell - 1 ? shellLocalLeftFromViewportDelta(left) : null;
+  return measureRangeCaretInsetStart(range, shellRect, chipEndInShell, isRtl);
 }
 
-function measureAgentModeChipPlaceholderLeft(
+export function measureAgentModeChipPlaceholderInsetStart(
   shell: HTMLElement,
   editorEl: HTMLElement,
   segments: RichSegment[],
 ): {
-  left: number | null;
-  source: "no-chip" | "selection" | "dom-caret" | "chip-right-fallback" | "default-padding";
+  insetStart: number | null;
+  source: "no-chip" | "selection" | "dom-caret" | "chip-end-fallback" | "default-padding";
   chipWidth: number | null;
-  selectionLeftInShell: number | null;
-  chipRightInShell: number | null;
+  selectionInsetStartInShell: number | null;
+  chipEndInShell: number | null;
   publishable: boolean;
 } {
   const chip = editorEl.querySelector(AGENT_MODE_CHIP_SELECTOR);
   if (!(chip instanceof HTMLElement)) {
     return {
-      left: null,
+      insetStart: null,
       source: "no-chip",
       chipWidth: null,
-      selectionLeftInShell: null,
-      chipRightInShell: null,
+      selectionInsetStartInShell: null,
+      chipEndInShell: null,
       publishable: false,
     };
   }
 
+  const isRtl = isEditorRtl(editorEl);
   const shellRect = shell.getBoundingClientRect();
   const editorRect = editorEl.getBoundingClientRect();
-  const editorPaddingLeft = parseFloat(getComputedStyle(editorEl).paddingLeft) || 0;
-  const defaultPlaceholderLeft =
-    editorPaddingLeft + shellLocalLeftFromViewportDelta(editorRect.left - shellRect.left);
+  const computedEditor = getComputedStyle(editorEl);
+  const editorPaddingStart =
+    parseFloat(isRtl ? computedEditor.paddingRight : computedEditor.paddingLeft) || 0;
+  const defaultPlaceholderStart =
+    editorPaddingStart +
+    shellLocalInsetFromViewportDelta(
+      isRtl ? shellRect.right - editorRect.right : editorRect.left - shellRect.left,
+    );
   const chipRect = chip.getBoundingClientRect();
-  const chipRightInShell = chipRect.right - shellRect.left;
+  const chipEndInShell = isRtl ? shellRect.right - chipRect.left : chipRect.right - shellRect.left;
   const chipWidth = chipRect.width;
 
   const selection = window.getSelection();
   if (selection && selection.rangeCount > 0 && editorEl.contains(selection.anchorNode)) {
-    const selectionLeftInShell =
-      selection.getRangeAt(0).cloneRange().getBoundingClientRect().left - shellRect.left;
-    if (selectionLeftInShell >= chipRightInShell - 1) {
+    const selectionRange = selection.getRangeAt(0).cloneRange();
+    const selectionInsetStartInShell = measureRangeCaretInsetStart(
+      selectionRange,
+      shellRect,
+      chipEndInShell,
+      isRtl,
+    );
+    if (selectionInsetStartInShell !== null) {
       return {
-        left: shellLocalLeftFromViewportDelta(selectionLeftInShell),
+        insetStart: selectionInsetStartInShell,
         source: "selection",
         chipWidth,
-        selectionLeftInShell,
-        chipRightInShell,
+        selectionInsetStartInShell,
+        chipEndInShell,
         publishable: true,
       };
     }
   }
 
   const caret = caretAfterAgentModeChip(segments);
-  const domCaretLeft = measureReadOnlyDomCaretLeft(
+  const domCaretInsetStart = measureReadOnlyDomCaretInsetStart(
     editorEl,
     segments,
     caret,
     shellRect,
-    chipRightInShell,
+    chipEndInShell,
+    isRtl,
   );
-  if (domCaretLeft !== null) {
+  if (domCaretInsetStart !== null) {
     return {
-      left: domCaretLeft,
+      insetStart: domCaretInsetStart,
       source: "dom-caret",
       chipWidth,
-      selectionLeftInShell: domCaretLeft,
-      chipRightInShell,
+      selectionInsetStartInShell: domCaretInsetStart,
+      chipEndInShell,
       publishable: true,
     };
   }
 
   if (chipWidth > 0) {
     return {
-      left: shellLocalLeftFromViewportDelta(chipRightInShell),
-      source: "chip-right-fallback",
+      insetStart: shellLocalInsetFromViewportDelta(chipEndInShell),
+      source: "chip-end-fallback",
       chipWidth,
-      selectionLeftInShell: null,
-      chipRightInShell,
+      selectionInsetStartInShell: null,
+      chipEndInShell,
       publishable: false,
     };
   }
 
   return {
-    left: defaultPlaceholderLeft,
+    insetStart: defaultPlaceholderStart,
     source: "default-padding",
     chipWidth,
-    selectionLeftInShell: null,
-    chipRightInShell,
+    selectionInsetStartInShell: null,
+    chipEndInShell,
     publishable: false,
   };
 }
 
-export function useAgentModeChipPlaceholderLeft(options: {
+export function useAgentModeChipPlaceholderInsetStart(options: {
   editor: LexicalEditor;
   shellRef: RefObject<HTMLDivElement | null>;
   contentEditableRef: RefObject<HTMLDivElement | null>;
@@ -251,7 +293,7 @@ export function useAgentModeChipPlaceholderLeft(options: {
   const [measuredPlaceholder, setMeasuredPlaceholder] = useState<{
     epoch: number;
     kind: AgentModeChipKind | null;
-    left: number;
+    insetStart: number;
   } | null>(null);
   const pinnedAgentModeChipKind = currentAgentModeSegment(segments);
 
@@ -267,16 +309,19 @@ export function useAgentModeChipPlaceholderLeft(options: {
     }
 
     const measure = (targetSegments: RichSegment[]) => {
-      const measured = measureAgentModeChipPlaceholderLeft(shell, editorEl, targetSegments);
-      const nextLeft = measured.left;
-      if (nextLeft === null || !measured.publishable) {
+      const measured = measureAgentModeChipPlaceholderInsetStart(shell, editorEl, targetSegments);
+      const nextInsetStart = measured.insetStart;
+      if (nextInsetStart === null || !measured.publishable) {
         return;
       }
       const chipKind = currentAgentModeSegment(targetSegments) ?? null;
       setMeasuredPlaceholder((prev) =>
-        prev && prev.epoch === placeholderEpoch && prev.kind === chipKind && prev.left === nextLeft
+        prev &&
+        prev.epoch === placeholderEpoch &&
+        prev.kind === chipKind &&
+        prev.insetStart === nextInsetStart
           ? prev
-          : { epoch: placeholderEpoch, kind: chipKind, left: nextLeft },
+          : { epoch: placeholderEpoch, kind: chipKind, insetStart: nextInsetStart },
       );
     };
 
@@ -313,5 +358,5 @@ export function useAgentModeChipPlaceholderLeft(options: {
   if (pinnedAgentModeChipKind && measuredPlaceholder.kind !== pinnedAgentModeChipKind) {
     return null;
   }
-  return measuredPlaceholder.left;
+  return measuredPlaceholder.insetStart;
 }

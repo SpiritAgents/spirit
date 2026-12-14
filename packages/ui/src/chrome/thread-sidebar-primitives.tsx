@@ -72,7 +72,7 @@ export function SidebarSectionCollapsible({
       <span className="inline-flex min-w-0 max-w-full items-center gap-1">
         <span className="truncate">{label}</span>
         <ChevronRight
-          className={cn(sidebarSectionChevronClass, expanded && "rotate-90")}
+          className={cn(sidebarSectionChevronClass, expanded ? "rotate-90" : "rtl:rotate-180")}
           aria-hidden
           strokeWidth={1.75}
         />
@@ -169,8 +169,8 @@ export function SessionListLoadMore({
         event.stopPropagation();
       }}
       className={cn(
-        "w-full py-1 text-left text-[0.65rem] text-chrome-secondary-label outline-none",
-        nested ? "pr-2.5 pl-8" : "px-2.5",
+        "w-full py-1 text-start text-[0.65rem] text-chrome-secondary-label outline-none",
+        nested ? "pe-2.5 ps-8" : "px-2.5",
         "rounded-md hover:text-chrome-emphasis/75",
         "focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50",
         disabled && "pointer-events-none opacity-50",
@@ -281,7 +281,7 @@ export const SessionListRow = memo(function SessionListRow({
   }, [renaming]);
 
   const rowClassName = cn(
-    "flex w-full min-w-0 items-center gap-2 overflow-hidden rounded-md px-2.5 text-left text-sm outline-none",
+    "flex w-full min-w-0 items-center gap-2 overflow-hidden rounded-md px-2.5 text-start text-sm outline-none",
     "focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50",
     sidebarInteractionMotionClass,
     "h-8",
@@ -344,6 +344,7 @@ export const SessionListRow = memo(function SessionListRow({
         {leading}
         <input
           ref={renameInputRef}
+          dir="auto"
           value={renameValue}
           className={cn(SESSION_TITLE_RENAME_INPUT_CLASS, "flex-1 basis-0")}
           aria-label={labels.renameThread ?? "Rename Thread"}
@@ -454,7 +455,7 @@ export const WorkspaceSessionGroupShell = memo(function WorkspaceSessionGroupShe
     <AnimatedCollapseTrigger
       disabled={disabled}
       className={cn(
-        "flex h-8 min-w-0 flex-1 items-center gap-2 overflow-hidden px-2.5 text-left text-sm",
+        "flex h-8 min-w-0 flex-1 items-center gap-2 overflow-hidden px-2.5 text-start text-sm",
         "bg-transparent outline-none",
         sidebarInteractionMotionClass,
       )}
@@ -492,7 +493,7 @@ export const WorkspaceSessionGroupShell = memo(function WorkspaceSessionGroupShe
             showHoverChrome
               ? "inline-flex"
               : "hidden group-hover/workspace-row:inline-flex group-has-[button:focus-visible]/workspace-row:inline-flex",
-            expanded && "rotate-90",
+            expanded ? "rotate-90" : "rtl:rotate-180",
           )}
           aria-hidden
           strokeWidth={1.75}

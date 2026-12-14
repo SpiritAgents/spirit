@@ -454,7 +454,7 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
           ) : null}
           <div className="space-y-2">
             {showWorkspaceBindingControls ? (
-              <div className="flex flex-wrap items-center gap-1 pl-1">
+              <div className="flex flex-wrap items-center gap-1 ps-1">
                 <EmptyStateWorkspaceSelector
                   currentWorkspaceRoot={snapshot?.workspaceRoot ?? ""}
                   workspaceBinding={snapshot?.workspaceBinding ?? "project"}
@@ -724,7 +724,7 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
                     CONVERSATION_GUTTER_X,
                   )}
                 >
-                  <div className="pointer-events-auto relative z-[11] flex items-center justify-between gap-3 pr-3 pl-1">
+                  <div className="pointer-events-auto relative z-[11] flex items-center justify-between gap-3 pe-3 ps-1">
                     <ApprovalLevelMenu
                       approvalLevel={snapshot?.conversation.approvalLevel ?? "default"}
                       disabled={activeSessionReadOnly}

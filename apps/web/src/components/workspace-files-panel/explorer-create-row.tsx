@@ -39,7 +39,11 @@ export function ExplorerCreateRow({
   const skipBlurCommitRef = useRef(false);
   const icon =
     kind === "dir" ? (
-      <ChevronRight className={EXPLORER_DIR_CHEVRON_CLASS} aria-hidden strokeWidth={1.75} />
+      <ChevronRight
+        className={cn(EXPLORER_DIR_CHEVRON_CLASS, "rtl:rotate-180")}
+        aria-hidden
+        strokeWidth={1.75}
+      />
     ) : (
       <WorkspaceFileIcon name="untitled.txt" className={EXPLORER_ROW_ICON_CLASS} />
     );
@@ -81,8 +85,8 @@ export function ExplorerCreateRow({
     }
   };
 
-  const paddingLeft = `${explorerRowPaddingLeft(depth)}px`;
-  const rowStyle = { paddingLeft };
+  const paddingInlineStart = `${explorerRowPaddingLeft(depth)}px`;
+  const rowStyle = { paddingInlineStart };
 
   return (
     <li className="min-w-0">
@@ -117,8 +121,8 @@ export function ExplorerCreateRow({
         <p
           id={createErrorId}
           role="alert"
-          className="py-0.5 pl-1 text-muted-foreground"
-          style={{ paddingLeft }}
+          className="py-0.5 ps-1 text-muted-foreground"
+          style={{ paddingInlineStart }}
         >
           {error}
         </p>

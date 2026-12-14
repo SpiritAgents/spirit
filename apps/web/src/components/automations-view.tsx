@@ -318,7 +318,7 @@ function AutomationListRow({
         data-automation-id={item.id}
         onClick={onOpen}
         className={cn(
-          "flex w-full flex-col gap-1 px-4 py-4 text-left",
+          "flex w-full flex-col gap-1 px-4 py-4 text-start",
           DESKTOP_OUTLINE_FILL_HOVER,
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50",
         )}

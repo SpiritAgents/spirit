@@ -186,7 +186,7 @@ export function SiteNav({ docsChrome }: { docsChrome?: boolean } = {}) {
       <a
         href={`#${MAIN_CONTENT_ID}`}
         className={cn(
-          "sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-3 focus:z-50",
+          "sr-only focus:not-sr-only focus:fixed focus:start-4 focus:top-3 focus:z-50",
           "focus:inline-flex focus:h-9 focus:items-center focus:rounded-full focus:bg-primary focus:px-4 focus:text-[13px] focus:text-primary-foreground focus:shadow-md",
           "focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:ring-offset-background",
         )}

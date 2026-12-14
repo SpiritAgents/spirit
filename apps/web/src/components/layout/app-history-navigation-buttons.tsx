@@ -43,7 +43,7 @@ export function AppHistoryNavigationButtons({ className }: { className?: string 
               }}
               aria-label={t("app.goBack")}
             >
-              <ChevronLeft className="size-3.5" aria-hidden strokeWidth={1.75} />
+              <ChevronLeft className="size-3.5 rtl:scale-x-[-1]" aria-hidden strokeWidth={1.75} />
             </Button>
           </span>
         </TooltipTrigger>
@@ -66,7 +66,7 @@ export function AppHistoryNavigationButtons({ className }: { className?: string 
               }}
               aria-label={t("app.goForward")}
             >
-              <ChevronRight className="size-3.5" aria-hidden strokeWidth={1.75} />
+              <ChevronRight className="size-3.5 rtl:scale-x-[-1]" aria-hidden strokeWidth={1.75} />
             </Button>
           </span>
         </TooltipTrigger>

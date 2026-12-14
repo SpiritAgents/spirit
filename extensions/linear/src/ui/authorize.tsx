@@ -2,10 +2,12 @@ import { useEffect, useState } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
+import { Direction } from "radix-ui";
 import i18next from "i18next";
 import {
   createPageI18n,
   getSpiritViewBridge,
+  resolvePageDirection,
   subscribePageContext,
 } from "@spiritagent/extension-sdk";
 import type { OAuthAuthorizationState } from "@spiritagent/oauth/ui";
@@ -21,11 +23,15 @@ async function start() {
     instance: i18next.createInstance(),
     resources,
     locale: initial.locale,
+    dir: initial.dir,
     fallbackLocale: FALLBACK_LANGUAGE,
     plugins: [cjkSpacingPlugin],
   });
   function App() {
     const [state, setState] = useState(initial.params as OAuthAuthorizationState);
+    const [dir, setDir] = useState<"ltr" | "rtl">(() =>
+      resolvePageDirection(initial.locale, initial.dir),
+    );
     useEffect(
       () =>
         subscribePageContext(
@@ -33,6 +39,7 @@ async function start() {
           i18n,
           (context) => {
             setState(context.params as OAuthAuthorizationState);
+            setDir(resolvePageDirection(context.locale, context.dir));
           },
           { flush: flushSync },
         ),
@@ -40,13 +47,15 @@ async function start() {
     );
     useEffect(() => view.mounted(), []);
     return (
-      <I18nextProvider i18n={i18n}>
-        <LinearAuthorizationView
-          state={state}
-          close={view.close}
-          openExternal={view.openExternal}
-        />
-      </I18nextProvider>
+      <Direction.DirectionProvider dir={dir}>
+        <I18nextProvider i18n={i18n}>
+          <LinearAuthorizationView
+            state={state}
+            close={view.close}
+            openExternal={view.openExternal}
+          />
+        </I18nextProvider>
+      </Direction.DirectionProvider>
     );
   }
   createRoot(document.getElementById("root")!, {

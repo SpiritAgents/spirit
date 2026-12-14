@@ -13,6 +13,7 @@ import {
   type RefObject,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { Direction } from "radix-ui";
 
 import { ReviewCommentHunkView } from "@spiritagent/ui/rendering/review-comment-hunk-view";
 import {
@@ -210,7 +211,7 @@ function PrChangedFileHeaderButton({
     <button
       type="button"
       className={cn(
-        "flex w-full min-w-0 items-center gap-2 px-3 py-3 text-left outline-none cursor-pointer",
+        "flex w-full min-w-0 items-center gap-2 px-3 py-3 text-start outline-none cursor-pointer",
         "focus-visible:ring-2 focus-visible:ring-ring/60",
       )}
       style={{ height: PR_CHANGED_FILE_HEADER_HEIGHT }}
@@ -221,14 +222,14 @@ function PrChangedFileHeaderButton({
       <ChevronRight
         className={cn(
           "size-3 shrink-0 text-muted-foreground/55 transition-all duration-150",
-          open && "rotate-90",
+          open ? "rotate-90" : "rtl:rotate-180",
         )}
         aria-hidden
         strokeWidth={1.75}
       />
       <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
         <span className="min-w-0 truncate text-xs leading-relaxed text-foreground">
-          {displayPath}
+          <bdi dir="ltr">{displayPath}</bdi>
         </span>
         <EditFileLineDeltaBadge
           delta={{ added: additions, removed: deletions }}
@@ -361,6 +362,8 @@ export function WorkspacePrChangesView({
 }: WorkspacePrChangesViewProps) {
   const { readPrChangesTreeWidthPx, writePrChangesTreeWidthPx } = useGitHubLayoutPreferences();
   const { t } = useTranslation();
+  const dir = Direction.useDirection();
+  const treeResizeGrowDirection = dir === "rtl" ? "left" : "right";
   const splitContainerRef = useRef<HTMLDivElement>(null);
   // The view mounts while files load, when the split container is not rendered yet; the
   // callback ref + state lets the width observer attach when it appears.
@@ -433,11 +436,16 @@ export function WorkspacePrChangesView({
       setIsResizingTree(true);
       treeDragRef.current = { startX: event.clientX, startWidth: treeWidthPx };
       treeDragCursor.start(
-        resizeCursor(treeWidthPx, PR_CHANGES_TREE_MIN_WIDTH_PX, maxTreeWidthPx, "right"),
+        resizeCursor(
+          treeWidthPx,
+          PR_CHANGES_TREE_MIN_WIDTH_PX,
+          maxTreeWidthPx,
+          treeResizeGrowDirection,
+        ),
       );
       event.currentTarget.setPointerCapture(event.pointerId);
     },
-    [maxTreeWidthPx, treeDragCursor, treeWidthPx],
+    [maxTreeWidthPx, treeDragCursor, treeResizeGrowDirection, treeWidthPx],
   );
 
   const onTreeResizePointerMove = useCallback(
@@ -446,15 +454,15 @@ export function WorkspacePrChangesView({
       if (!drag) {
         return;
       }
-      const delta = event.clientX - drag.startX;
+      const delta = dir === "rtl" ? drag.startX - event.clientX : event.clientX - drag.startX;
       const next = clampTreeWidth(drag.startWidth + delta);
       treeDragCursor.update(
-        resizeCursor(next, PR_CHANGES_TREE_MIN_WIDTH_PX, maxTreeWidthPx, "right"),
+        resizeCursor(next, PR_CHANGES_TREE_MIN_WIDTH_PX, maxTreeWidthPx, treeResizeGrowDirection),
       );
       latestTreeWidthPxRef.current = next;
       setTreeWidthPx(next);
     },
-    [clampTreeWidth, maxTreeWidthPx, treeDragCursor],
+    [clampTreeWidth, dir, maxTreeWidthPx, treeDragCursor, treeResizeGrowDirection],
   );
 
   const endTreeResize = useCallback(
@@ -538,7 +546,7 @@ export function WorkspacePrChangesView({
       )}
     >
       <aside
-        className="flex min-h-0 shrink-0 flex-col border-r border-border/40"
+        className="flex min-h-0 shrink-0 flex-col border-e border-border/40"
         style={{ width: treeWidthPx }}
       >
         <ScrollArea className="h-full min-h-0 flex-1" type="auto">
@@ -550,11 +558,16 @@ export function WorkspacePrChangesView({
         aria-orientation="vertical"
         aria-label={t("workspace.prChangesResizeTreeWidth")}
         className={cn(
-          "group relative z-10 -ml-px w-1 shrink-0 touch-none select-none self-stretch",
-          "before:absolute before:inset-y-0 before:-right-1 before:w-3 before:content-['']",
+          "group relative z-10 -ms-px w-1 shrink-0 touch-none select-none self-stretch",
+          "before:absolute before:inset-y-0 before:-end-1 before:w-3 before:content-['']",
         )}
         style={{
-          cursor: resizeCursor(treeWidthPx, PR_CHANGES_TREE_MIN_WIDTH_PX, maxTreeWidthPx, "right"),
+          cursor: resizeCursor(
+            treeWidthPx,
+            PR_CHANGES_TREE_MIN_WIDTH_PX,
+            maxTreeWidthPx,
+            treeResizeGrowDirection,
+          ),
         }}
         onPointerDown={onTreeResizePointerDown}
         onPointerMove={onTreeResizePointerMove}
@@ -562,22 +575,22 @@ export function WorkspacePrChangesView({
         onPointerCancel={endTreeResize}
       >
         <div
-          className="pointer-events-none absolute inset-y-0 left-0 w-px bg-transparent transition-colors group-hover:bg-border/55"
+          className="pointer-events-none absolute inset-y-0 start-0 w-px bg-transparent transition-colors group-hover:bg-border/55"
           aria-hidden
         />
       </div>
       {/* The tree resize handle above is a 4px strip that overlaps the tree border by 1px. The
-          list runs beneath its other 3px (-ml / pl), so row rules can start flush against the
+          list runs beneath its other 3px (-ms / ps), so row rules can start flush against the
           tree border while every row stays where the handle leaves it. */}
       <ScrollArea
         ref={cardsScrollRef}
-        className="-ml-[3px] h-full min-h-0 min-w-0 flex-1"
+        className="-ms-[3px] h-full min-h-0 min-w-0 flex-1"
         type="auto"
       >
         {/* overflow-y-clip keeps the shifted dock clip boxes from extending the scroll range. */}
         <div
           ref={cardsListRef}
-          className="spirit-row-rules overflow-y-clip pl-[3px] [--spirit-rule-inset-start:-3px]"
+          className="spirit-row-rules overflow-y-clip ps-[3px] [--spirit-rule-inset-start:-3px]"
           data-trailing-rule={hasMore ? undefined : ""}
         >
           {files.map((file) => (

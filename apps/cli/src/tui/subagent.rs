@@ -146,7 +146,10 @@ impl TuiShell {
 
     pub fn move_subagent_approval_cursor_left(&mut self) {
         if self.is_subagent_approval_input_active() && self.subagent.approval_input_cursor > 0 {
-            self.subagent.approval_input_cursor -= 1;
+            self.subagent.approval_input_cursor = crate::bidi::prev_grapheme_char_index(
+                &self.subagent.approval_input,
+                self.subagent.approval_input_cursor,
+            );
         }
     }
 
@@ -154,7 +157,40 @@ impl TuiShell {
         if self.is_subagent_approval_input_active()
             && self.subagent.approval_input_cursor < self.subagent_approval_input_len_chars()
         {
-            self.subagent.approval_input_cursor += 1;
+            self.subagent.approval_input_cursor = crate::bidi::next_grapheme_char_index(
+                &self.subagent.approval_input,
+                self.subagent.approval_input_cursor,
+            );
+        }
+    }
+
+    pub fn move_subagent_approval_cursor_visual_left(&mut self) {
+        let dir = crate::bidi::detect_paragraph_direction(
+            crate::bidi::active_paragraph_slice(
+                &self.subagent.approval_input,
+                self.subagent.approval_input_cursor,
+            ),
+            crate::locale::current_ui_direction(),
+        );
+        if dir.is_rtl() {
+            self.move_subagent_approval_cursor_right();
+        } else {
+            self.move_subagent_approval_cursor_left();
+        }
+    }
+
+    pub fn move_subagent_approval_cursor_visual_right(&mut self) {
+        let dir = crate::bidi::detect_paragraph_direction(
+            crate::bidi::active_paragraph_slice(
+                &self.subagent.approval_input,
+                self.subagent.approval_input_cursor,
+            ),
+            crate::locale::current_ui_direction(),
+        );
+        if dir.is_rtl() {
+            self.move_subagent_approval_cursor_left();
+        } else {
+            self.move_subagent_approval_cursor_right();
         }
     }
 
@@ -185,9 +221,15 @@ impl TuiShell {
             return;
         }
 
-        self.subagent.approval_input_cursor -= 1;
-        let idx = self.subagent_approval_cursor_byte_index();
-        self.subagent.approval_input.remove(idx);
+        let end = crate::bidi::clamp_char_to_grapheme_boundary(
+            &self.subagent.approval_input,
+            self.subagent.approval_input_cursor,
+        );
+        let start = crate::bidi::prev_grapheme_char_index(&self.subagent.approval_input, end);
+        let start_byte = crate::bidi::char_to_byte_index(&self.subagent.approval_input, start);
+        let end_byte = crate::bidi::char_to_byte_index(&self.subagent.approval_input, end);
+        self.subagent.approval_input.drain(start_byte..end_byte);
+        self.subagent.approval_input_cursor = start;
     }
 
     pub fn delete_subagent_approval_input(&mut self) {
@@ -197,8 +239,15 @@ impl TuiShell {
             return;
         }
 
-        let idx = self.subagent_approval_cursor_byte_index();
-        self.subagent.approval_input.remove(idx);
+        let start = crate::bidi::clamp_char_to_grapheme_boundary(
+            &self.subagent.approval_input,
+            self.subagent.approval_input_cursor,
+        );
+        let end = crate::bidi::next_grapheme_char_index(&self.subagent.approval_input, start);
+        let start_byte = crate::bidi::char_to_byte_index(&self.subagent.approval_input, start);
+        let end_byte = crate::bidi::char_to_byte_index(&self.subagent.approval_input, end);
+        self.subagent.approval_input.drain(start_byte..end_byte);
+        self.subagent.approval_input_cursor = start;
     }
 
     pub fn paste_text_into_subagent_approval(&mut self, text: &str) {

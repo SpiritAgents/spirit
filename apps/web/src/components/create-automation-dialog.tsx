@@ -254,7 +254,7 @@ export function CreateAutomationDialog({
           ) : null}
         </div>
         <DialogFooter layout="split" inset>
-          <div className="-ml-2 flex min-w-0 flex-1 flex-wrap items-center gap-1">
+          <div className="-ms-2 flex min-w-0 flex-1 flex-wrap items-center gap-1">
             <AutomationTriggerMenu
               trigger={trigger}
               disabled={controlsDisabled}

@@ -215,6 +215,7 @@ export function DownloadCopyInstallButton({ className }: DownloadCopyInstallButt
       )}
       <span
         ref={viewportRef}
+        dir="ltr"
         className="min-w-0 overflow-hidden"
         style={horizontalEdgeFadeMaskStyle(showLeftMask, showRightMask, {
           animate: maskAnimated,

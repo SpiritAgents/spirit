@@ -32,7 +32,7 @@ export function DocsSearch() {
         strokeWidth={1.75}
       />
       <span className="hidden sm:inline">{messages.docs.search}</span>
-      <Kbd className="hidden bg-foreground/8 text-foreground/45 sm:inline-flex">
+      <Kbd dir="ltr" className="hidden bg-foreground/8 text-foreground/45 sm:inline-flex">
         {hotKey.map((item, index) => (
           <span key={index}>{item.display}</span>
         ))}

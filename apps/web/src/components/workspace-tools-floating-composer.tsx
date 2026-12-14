@@ -789,7 +789,7 @@ export function WorkspaceToolsFloatingComposer({
             ) : null}
 
             {showChangesCard && changesLineDelta ? (
-              <div className="pointer-events-none absolute bottom-full left-0 z-20 mb-2 flex shrink-0 items-center gap-2 self-start">
+              <div className="pointer-events-none absolute bottom-full start-0 z-20 mb-2 flex shrink-0 items-center gap-2 self-start">
                 <div
                   ref={changesShellRef}
                   data-floating-changes-shell=""

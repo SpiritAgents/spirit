@@ -1,3 +1,5 @@
+import { isDocumentRtl } from "./direction";
+
 /**
  * First-run onboarding (OOBE) gating: decides whether to show the wizard based only on the host snapshot and persisted flags.
  */
@@ -241,7 +243,18 @@ function hasHorizontalScrollRoom(target: EventTarget | null | undefined, deltaX:
       }
       if (scrollableX) {
         const scrollLeft = current.scrollLeft ?? 0;
-        const canScroll = deltaX > 0 ? scrollLeft + clientWidth < scrollWidth - 1 : scrollLeft > 1;
+        const isRtl =
+          typeof window !== "undefined" &&
+          typeof Element !== "undefined" &&
+          current instanceof Element &&
+          window.getComputedStyle(current).direction === "rtl";
+        const canScroll = isRtl
+          ? deltaX > 0
+            ? scrollLeft < -1
+            : scrollLeft > -(scrollWidth - clientWidth) + 1
+          : deltaX > 0
+            ? scrollLeft + clientWidth < scrollWidth - 1
+            : scrollLeft > 1;
         if (canScroll) {
           return true;
         }
@@ -290,7 +303,12 @@ export function createOnboardingTrackpadSwipeTracker() {
     event: OnboardingTrackpadWheelEventLike,
     options?: {
       now?: number;
-      doc?: Pick<Document, "querySelector"> | null;
+      doc?:
+        | (Pick<Document, "querySelector"> & {
+            documentElement?: { dir?: string } | null;
+            defaultView?: Pick<Window, "getComputedStyle"> | null;
+          })
+        | null;
     },
   ): OnboardingSwipeDirection | null => {
     if (
@@ -413,7 +431,9 @@ export function createOnboardingTrackpadSwipeTracker() {
         lastEventAt: now,
         minAbsDeltaX: Math.abs(deltaX),
       };
-      return direction > 0 ? "forward" : "backward";
+      const rtl = doc ? isDocumentRtl(doc as Document) : false;
+      const isForward = rtl ? direction < 0 : direction > 0;
+      return isForward ? "forward" : "backward";
     }
 
     return null;

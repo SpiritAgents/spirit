@@ -138,7 +138,7 @@ export const WorkspaceSessionGroupCollapsible = memo(function WorkspaceSessionGr
             <AnimatedCollapseTrigger
               disabled={disabled}
               className={cn(
-                "flex h-8 min-w-0 flex-1 items-center gap-2 overflow-hidden px-2.5 text-left text-sm",
+                "flex h-8 min-w-0 flex-1 items-center gap-2 overflow-hidden px-2.5 text-start text-sm",
                 "bg-transparent outline-none",
                 sidebarInteractionMotionClass,
               )}
@@ -176,7 +176,7 @@ export const WorkspaceSessionGroupCollapsible = memo(function WorkspaceSessionGr
                     showWorkspaceRowHoverChrome
                       ? "inline-flex"
                       : "hidden group-hover/workspace-row:inline-flex group-has-[button:focus-visible]/workspace-row:inline-flex",
-                    expanded && "rotate-90",
+                    expanded ? "rotate-90" : "rtl:rotate-180",
                   )}
                   aria-hidden
                   strokeWidth={1.75}
@@ -200,7 +200,7 @@ export const WorkspaceSessionGroupCollapsible = memo(function WorkspaceSessionGr
                     data-workspace-new-thread=""
                     draggable={workspaceNewThreadDragEnabled}
                     className={cn(
-                      "mr-0.5 size-6 shrink-0 focus-visible:ring-2 focus-visible:ring-inset",
+                      "me-0.5 size-6 shrink-0 focus-visible:ring-2 focus-visible:ring-inset",
                       // Visibility keeps keyboard/tooltip anchors in-flow without fading.
                       workspaceRowHovered || plusTooltipAnchorLocked
                         ? "pointer-events-auto visible"

@@ -133,8 +133,18 @@ export function ChipShell({
 }
 
 /** Label text only: must stay `inline` (never inline-flex / user-select:none) so chip selection tint stays native. */
-export function ChipLabel({ children }: { children: ReactNode }) {
-  return <span data-chip-label="">{children}</span>;
+export function ChipLabel({
+  dir,
+  children,
+}: {
+  dir?: "ltr" | "rtl" | "auto" | undefined;
+  children: ReactNode;
+}) {
+  return (
+    <span data-chip-label="" dir={dir}>
+      {children}
+    </span>
+  );
 }
 
 /** Dedicated to icon-less chips (e.g. skill): a selection band covering the left margin + left padding. Icon chips are handled by the ChipIcon spacer and must not stack with it (that would push the icon baseline down). */
@@ -147,7 +157,7 @@ export function ChipLeadingSpacer() {
       style={{
         lineHeight: 0,
         letterSpacing: "calc(var(--chip-pad, 0px) + var(--chip-mx, 0px) - 1em)",
-        marginLeft: "calc(-1 * (var(--chip-pad, 0px) + var(--chip-mx, 0px)))",
+        marginInlineStart: "calc(-1 * (var(--chip-pad, 0px) + var(--chip-mx, 0px)))",
       }}
     >
       {CHIP_ICON_SPACER_GLYPH}
@@ -182,7 +192,7 @@ function ChipTrailingSpacer() {
       style={{
         lineHeight: 0,
         letterSpacing: "calc(var(--chip-pad, 0px) - 1em + var(--chip-mx, 0px))",
-        marginRight: "calc(-1 * (var(--chip-pad, 0px) + var(--chip-mx, 0px)))",
+        marginInlineEnd: "calc(-1 * (var(--chip-pad, 0px) + var(--chip-mx, 0px)))",
       }}
     >
       {CHIP_ICON_SPACER_GLYPH}
@@ -233,7 +243,7 @@ export function ChipIcon({
         style={{
           lineHeight: 0,
           letterSpacing: "calc(var(--chip-pad, 0px) + var(--chip-mx, 0px) + 4px)",
-          marginLeft: "calc(-1 * (var(--chip-pad, 0px) + var(--chip-mx, 0px)))",
+          marginInlineStart: "calc(-1 * (var(--chip-pad, 0px) + var(--chip-mx, 0px)))",
         }}
       >
         {CHIP_ICON_SPACER_GLYPH}
@@ -244,7 +254,11 @@ export function ChipIcon({
           "relative inline-flex h-[1em] w-[1em] shrink-0 items-center justify-center",
           className,
         )}
-        style={{ marginLeft: "calc(-1em - 4px)", marginRight: "4px", verticalAlign: "-0.75px" }}
+        style={{
+          marginInlineStart: "calc(-1em - 4px)",
+          marginInlineEnd: "4px",
+          verticalAlign: "-0.75px",
+        }}
       >
         {children}
       </span>

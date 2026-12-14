@@ -2,7 +2,12 @@ import type { ReactNode } from "react";
 import { notFound } from "next/navigation";
 
 import { AppProviders } from "@/components/app-providers";
-import { isSupportedLocale, SUPPORTED_LOCALES, type AppLocale } from "@/i18n/config";
+import {
+  getLocaleDirection,
+  isSupportedLocale,
+  SUPPORTED_LOCALES,
+  type AppLocale,
+} from "@/i18n/config";
 import { THEME_BOOT_SCRIPT } from "@/lib/theme-boot";
 
 import "streamdown/styles.css";
@@ -26,9 +31,10 @@ export default async function LocaleLayout({
   }
 
   const locale = localeParam as AppLocale;
+  const dir = getLocaleDirection(locale);
 
   return (
-    <html lang={locale} suppressHydrationWarning>
+    <html lang={locale} dir={dir} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
       </head>

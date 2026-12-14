@@ -30,6 +30,7 @@ import {
 } from "@/lib/use-conversation-split-shell-divider";
 import { cn } from "@spiritagent/ui/cn";
 import { computeWindowSplitterNextValue } from "@/lib/window-splitter-keyboard";
+import { useIsRtl } from "@/lib/direction";
 
 type ConversationSplitRootProps = {
   useTranslucency: boolean;
@@ -97,8 +98,9 @@ function SplitDivider({
   const [isHovered, setIsHovered] = useState(false);
   const [isFocused, setIsFocused] = useState(false);
   const dragRef = useRef<{ start: number; startRatio: number } | null>(null);
+  const isRtl = useIsRtl();
   const dragCursor = useDragResizeCursor();
-  const grow = direction === "horizontal" ? "right" : "down";
+  const grow = direction === "horizontal" ? (isRtl ? "left" : "right") : "down";
   const orientation = direction === "horizontal" ? "vertical" : "horizontal";
   const lineActive = highlighted || isResizing || isHovered || isFocused;
 
@@ -120,7 +122,8 @@ function SplitDivider({
       const rect = container.getBoundingClientRect();
       const startRatio =
         direction === "horizontal"
-          ? (event.clientX - rect.left) / Math.max(rect.width, 1)
+          ? (isRtl ? rect.right - event.clientX : event.clientX - rect.left) /
+            Math.max(rect.width, 1)
           : (event.clientY - rect.top) / Math.max(rect.height, 1);
       dragRef.current = {
         start: direction === "horizontal" ? event.clientX : event.clientY,
@@ -131,7 +134,7 @@ function SplitDivider({
       onResizeBegin();
       event.currentTarget.setPointerCapture(event.pointerId);
     },
-    [direction, dragCursor, grow, onResizeBegin],
+    [direction, dragCursor, grow, isRtl, onResizeBegin],
   );
 
   const onPointerMove = useCallback(
@@ -144,7 +147,8 @@ function SplitDivider({
       const rect = container.getBoundingClientRect();
       const nextRatio =
         direction === "horizontal"
-          ? (event.clientX - rect.left) / Math.max(rect.width, 1)
+          ? (isRtl ? rect.right - event.clientX : event.clientX - rect.left) /
+            Math.max(rect.width, 1)
           : (event.clientY - rect.top) / Math.max(rect.height, 1);
       const clamped = clampSplitRatio(nextRatio);
       dragCursor.update(resizeCursor(clamped, MIN_RATIO, MAX_RATIO, grow));
@@ -153,7 +157,7 @@ function SplitDivider({
         syncAllConversationSplitShellDividers();
       });
     },
-    [direction, dragCursor, grow, onRatioPreview],
+    [direction, dragCursor, grow, isRtl, onRatioPreview],
   );
 
   const endResize = useCallback(
@@ -200,6 +204,7 @@ function SplitDivider({
         step: 0.05,
         largeStep: 0.1,
         defaultValue: 0.5,
+        invert: direction === "horizontal" && isRtl,
       });
       if (next === null) {
         return;
@@ -207,7 +212,7 @@ function SplitDivider({
       event.preventDefault();
       applyDiscreteRatio(next);
     },
-    [applyDiscreteRatio, orientation, ratio],
+    [applyDiscreteRatio, direction, isRtl, orientation, ratio],
   );
 
   const onDoubleClick = useCallback(() => {
@@ -235,7 +240,7 @@ function SplitDivider({
         className={cn(
           "relative z-20 touch-none select-none outline-none",
           direction === "horizontal"
-            ? "h-full w-1 shrink-0 before:absolute before:inset-y-0 before:-left-1 before:w-3 before:content-['']"
+            ? "h-full w-1 shrink-0 before:absolute before:inset-y-0 before:-start-1 before:w-3 before:content-['']"
             : "h-1 w-full shrink-0 before:absolute before:inset-x-0 before:-top-1 before:h-3 before:content-['']",
           isResizing ? "transition-none" : undefined,
         )}
@@ -269,18 +274,25 @@ function SplitJunctionHandle({
   onDragEnd: () => void;
 }) {
   const { t } = useTranslation();
+  const isRtl = useIsRtl();
   const draggingRef = useRef(false);
   const dragCursor = useDragResizeCursor();
-  const cursorAt = useCallback((element: HTMLDivElement, clientX: number, clientY: number) => {
-    const rect = element.parentElement?.getBoundingClientRect();
-    if (!rect) return "move";
-    return junctionResizeCursor(
-      clampSplitRatio((clientX - rect.left) / Math.max(rect.width, 1)),
-      clampSplitRatio((clientY - rect.top) / Math.max(rect.height, 1)),
-      MIN_RATIO,
-      MAX_RATIO,
-    );
-  }, []);
+  const cursorAt = useCallback(
+    (element: HTMLDivElement, clientX: number, clientY: number) => {
+      const rect = element.parentElement?.getBoundingClientRect();
+      if (!rect) return "move";
+      return junctionResizeCursor(
+        clampSplitRatio(
+          (isRtl ? rect.right - clientX : clientX - rect.left) / Math.max(rect.width, 1),
+        ),
+        clampSplitRatio((clientY - rect.top) / Math.max(rect.height, 1)),
+        MIN_RATIO,
+        MAX_RATIO,
+        isRtl ? "left" : "right",
+      );
+    },
+    [isRtl],
+  );
 
   const onPointerDown = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -327,14 +339,15 @@ function SplitJunctionHandle({
         return;
       }
       const step = event.shiftKey ? 0.1 : 0.05;
+      const horizontalSign = isRtl ? -1 : 1;
       let nextX = junction.xRatio;
       let nextY = junction.yRatio;
       switch (event.key) {
         case "ArrowLeft":
-          nextX = clampSplitRatio(junction.xRatio - step);
+          nextX = clampSplitRatio(junction.xRatio - step * horizontalSign);
           break;
         case "ArrowRight":
-          nextX = clampSplitRatio(junction.xRatio + step);
+          nextX = clampSplitRatio(junction.xRatio + step * horizontalSign);
           break;
         case "ArrowUp":
           nextY = clampSplitRatio(junction.yRatio - step);
@@ -363,7 +376,7 @@ function SplitJunctionHandle({
       event.preventDefault();
       onKeyboardResize(junction, nextX, nextY);
     },
-    [junction, onKeyboardResize],
+    [isRtl, junction, onKeyboardResize],
   );
 
   const onDoubleClick = useCallback(() => {
@@ -384,8 +397,14 @@ function SplitJunctionHandle({
         "before:absolute before:-inset-2 before:content-['']",
       )}
       style={{
-        cursor: junctionResizeCursor(junction.xRatio, junction.yRatio, MIN_RATIO, MAX_RATIO),
-        left: `calc(${junction.xRatio * 100}% - 4px)`,
+        cursor: junctionResizeCursor(
+          junction.xRatio,
+          junction.yRatio,
+          MIN_RATIO,
+          MAX_RATIO,
+          isRtl ? "left" : "right",
+        ),
+        insetInlineStart: `calc(${junction.xRatio * 100}% - 4px)`,
         top: `calc(${junction.yRatio * 100}% - 4px)`,
         width: 8,
         height: 8,
@@ -429,7 +448,10 @@ function SplitLayoutRenderer({
     const isThreadSidebarAnchorPane = split.threadSidebarAnchorPaneId === node.paneId;
     const paneReorderEnabled = split.paneCount > 1;
     return (
-      <>
+      <div
+        data-spirit-anchor-pane={isAnchorPane ? "true" : undefined}
+        className="flex min-h-0 min-w-0 flex-1 overflow-hidden"
+      >
         {renderPane({
           paneId: node.paneId,
           sessionId: node.sessionId,
@@ -463,7 +485,7 @@ function SplitLayoutRenderer({
           paneDragSourcePaneId: split.paneDragSourcePaneId,
           sidebarSessionDragActive: split.sidebarSessionDragActive,
         })}
-      </>
+      </div>
     );
   }
 
@@ -486,6 +508,7 @@ function SplitLayoutSplitRenderer({
   renderPane: ConversationSplitRootProps["renderPane"];
 }) {
   const split = useConversationSplit();
+  const isRtl = useIsRtl();
   const splitContainerRef = useRef<HTMLDivElement | null>(null);
   const firstPaneRef = useRef<HTMLDivElement | null>(null);
   const secondPaneRef = useRef<HTMLDivElement | null>(null);
@@ -523,7 +546,9 @@ function SplitLayoutSplitRenderer({
         return;
       }
       const rect = container.getBoundingClientRect();
-      const xRatio = clampSplitRatio((clientX - rect.left) / Math.max(rect.width, 1));
+      const xRatio = clampSplitRatio(
+        (isRtl ? rect.right - clientX : clientX - rect.left) / Math.max(rect.width, 1),
+      );
       const yRatio = clampSplitRatio((clientY - rect.top) / Math.max(rect.height, 1));
       const updates: { splitId: string; ratio: number }[] = [];
       for (const splitId of junction.xSplitIds) {
@@ -537,7 +562,7 @@ function SplitLayoutSplitRenderer({
         syncAllConversationSplitShellDividers();
       });
     },
-    [split],
+    [isRtl, split],
   );
 
   const handleJunctionKeyboardResize = useCallback(

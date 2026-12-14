@@ -66,7 +66,7 @@ export function BreadcrumbSeparator({ className, children, ...props }: Component
       className={cn("text-muted-foreground [&>svg]:size-3.5", className)}
       {...props}
     >
-      {children ?? <ChevronRight strokeWidth={1.75} />}
+      {children ?? <ChevronRight className="rtl:scale-x-[-1]" strokeWidth={1.75} />}
     </li>
   );
 }

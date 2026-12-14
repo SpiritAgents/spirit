@@ -10,13 +10,16 @@ import {
 import type { LspWriteDiagnosticsUi } from "@spiritagent/agent-core";
 
 import { stopOverlayScrollPropagation } from "@/lib/desktop-chrome";
+import { useIsRtl } from "@/lib/direction";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@spiritagent/ui/tooltip";
 import { cn } from "@spiritagent/ui/cn";
 
 function LspDiagnosticsDetailPanel({ diagnostics }: { diagnostics: LspWriteDiagnosticsUi }) {
   return (
     <div className="space-y-2">
-      <p className="text-[10px] font-normal text-muted-foreground/70">{diagnostics.relativePath}</p>
+      <p dir="ltr" className="text-[10px] font-normal text-muted-foreground/70">
+        {diagnostics.relativePath}
+      </p>
       <ul
         className="max-h-64 space-y-1.5 overflow-y-auto overscroll-y-contain text-xs leading-relaxed"
         onWheel={stopOverlayScrollPropagation}
@@ -97,12 +100,13 @@ export function FileToolLspDiagnosticsHover({
   diagnostics: LspWriteDiagnosticsUi;
   children: ReactNode;
 }) {
+  const isRtl = useIsRtl();
   return (
     <Tooltip delayDuration={300}>
       <Tooltip.Zone className="min-w-0">{children}</Tooltip.Zone>
       <TooltipContent
         appearance="detail"
-        side="right"
+        side={isRtl ? "left" : "right"}
         align="start"
         sideOffset={8}
         collisionPadding={16}

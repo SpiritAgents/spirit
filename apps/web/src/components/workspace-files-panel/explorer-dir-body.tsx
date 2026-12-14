@@ -107,7 +107,7 @@ export function ExplorerDirBody({
     return null;
   }
   if (state.status === "error") {
-    return <p className="py-1 pl-1 text-destructive/90">{state.message}</p>;
+    return <p className="py-1 ps-1 text-destructive/90">{state.message}</p>;
   }
 
   const firstFileIndex = state.entries.findIndex((entry) => entry.kind === "file");
@@ -265,7 +265,7 @@ export function ExplorerDirBody({
                     />
                   ) : (
                     <ChevronRight
-                      className={EXPLORER_DIR_CHEVRON_CLASS}
+                      className={`${EXPLORER_DIR_CHEVRON_CLASS} rtl:rotate-180`}
                       aria-hidden
                       strokeWidth={1.75}
                     />

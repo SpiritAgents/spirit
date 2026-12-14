@@ -210,24 +210,34 @@ pub(in crate::ui) fn patch_line_foreground(
         return line;
     };
 
+    let alignment = line.alignment;
     let spans: Vec<Span<'static>> = line
         .spans
         .into_iter()
         .map(|span| Span::styled(span.content, span.style.fg(color)))
         .collect();
-    Line::from(spans)
+    let mut out = Line::from(spans);
+    if let Some(align) = alignment {
+        out = out.alignment(align);
+    }
+    out
 }
 
 pub(in crate::ui) fn patch_line_style(
     line: Line<'static>,
     map: impl Fn(Style) -> Style + Copy,
 ) -> Line<'static> {
+    let alignment = line.alignment;
     let spans: Vec<Span<'static>> = line
         .spans
         .into_iter()
         .map(|span| Span::styled(span.content, map(span.style)))
         .collect();
-    Line::from(spans)
+    let mut out = Line::from(spans);
+    if let Some(align) = alignment {
+        out = out.alignment(align);
+    }
+    out
 }
 
 pub(in crate::ui) fn patch_lines_style(

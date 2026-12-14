@@ -1,8 +1,9 @@
 import type { RefObject } from "react";
 
+import { useDirection } from "../direction.js";
 import { useShellDivider } from "./use-shell-divider.js";
 import {
-  getWorkspaceToolsShellDividerLeftPx,
+  getWorkspaceToolsShellDividerInsetBounds,
   getWorkspaceToolsShellSplit,
   shellLocalLengthFromViewportDelta,
 } from "./workspace-tools-panel-edge.js";
@@ -19,7 +20,7 @@ type UseWorkspaceToolsShellHorizontalDividerOptions = {
   layoutKey?: string | number;
 };
 
-const WORKSPACE_TOOLS_DIVIDER_CLASS = "pointer-events-none absolute right-0 z-20 h-px bg-border/40";
+const WORKSPACE_TOOLS_DIVIDER_CLASS = "pointer-events-none absolute z-20 h-px bg-border/40";
 
 function serializeLayoutDeps(deps: readonly unknown[]): string {
   return deps
@@ -35,10 +36,7 @@ function serializeLayoutDeps(deps: readonly unknown[]): string {
 }
 
 function getWorkspaceToolsInsetBounds(shellSplit: HTMLElement) {
-  return {
-    leftPx: getWorkspaceToolsShellDividerLeftPx(shellSplit),
-    rightPx: 0,
-  };
+  return getWorkspaceToolsShellDividerInsetBounds(shellSplit);
 }
 
 /**
@@ -59,12 +57,14 @@ export function useWorkspaceToolsShellHorizontalDivider(
   }: UseWorkspaceToolsShellHorizontalDividerOptions,
   layoutDeps: readonly unknown[] = [],
 ) {
-  const resolvedLayoutKey =
+  const dir = useDirection();
+  const baseLayoutKey =
     layoutKey !== undefined
       ? layoutKey
       : layoutDeps.length > 0
         ? serializeLayoutDeps(layoutDeps)
         : undefined;
+  const resolvedLayoutKey = baseLayoutKey !== undefined ? `${dir}:${String(baseLayoutKey)}` : dir;
 
   useShellDivider(anchorRef, {
     getShell: getWorkspaceToolsShellSplit,

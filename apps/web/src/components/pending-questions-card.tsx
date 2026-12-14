@@ -38,7 +38,7 @@ const questionRowTextClass = "text-card-foreground";
 
 const questionOptionClass = cn(
   questionRowLayoutClass,
-  "text-left outline-none transition-none leading-snug",
+  "text-start outline-none transition-none leading-snug",
   questionRowBleedClass,
   questionOptionSurfaceClass,
   instantHoverMotionClass,
@@ -195,7 +195,7 @@ export function PendingQuestionsCard({
               disabled={questionsBusy || currentIndex <= 0}
               onClick={() => updateCurrentIndex((index) => index - 1)}
             >
-              <ChevronLeft strokeWidth={1.75} />
+              <ChevronLeft className="rtl:scale-x-[-1]" strokeWidth={1.75} />
               <span className="sr-only">{t("app.previousQuestion")}</span>
             </Button>
             {questions.length > 1 ? (
@@ -219,7 +219,7 @@ export function PendingQuestionsCard({
               disabled={questionsBusy || currentIndex >= questions.length - 1}
               onClick={() => updateCurrentIndex((index) => index + 1)}
             >
-              <ChevronRight strokeWidth={1.75} />
+              <ChevronRight className="rtl:scale-x-[-1]" strokeWidth={1.75} />
               <span className="sr-only">{t("app.nextQuestion")}</span>
             </Button>
             <Button

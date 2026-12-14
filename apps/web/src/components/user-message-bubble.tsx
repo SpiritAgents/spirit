@@ -580,7 +580,10 @@ export function UserMessageBubble({
           onClick={canStartRewind ? handleRewindClick : undefined}
           onKeyDown={canStartRewind ? handleRewindKeyDown : undefined}
         >
-          <pre className="m-0 max-w-full min-w-0 whitespace-pre-wrap font-sans text-sm leading-relaxed text-foreground [overflow-wrap:anywhere]">
+          <pre
+            dir="auto"
+            className="m-0 max-w-full min-w-0 whitespace-pre-wrap font-sans text-sm leading-relaxed text-foreground [overflow-wrap:anywhere]"
+          >
             {partsWithMeta.map(({ part, meta }, i) => {
               if (part.kind === "element") {
                 return (

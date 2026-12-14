@@ -3,8 +3,9 @@
 import "./lib/renderer-error-reporting";
 import { StrictMode, useMemo } from "react";
 import { createRoot } from "react-dom/client";
+import { Direction } from "radix-ui";
 
-import { ensureInitialLocaleLoaded, getStoredLanguage } from "./lib/i18n";
+import { ensureInitialLocaleLoaded, getLocaleDirection, getStoredLanguage } from "./lib/i18n";
 import { FALLBACK_LANGUAGE } from "@spiritagent/i18n/ui-locale";
 import App from "./App";
 import { RendererErrorBoundary } from "./components/renderer-error-boundary";
@@ -65,31 +66,37 @@ if (!rootElement) {
 }
 
 function WorkbenchRoot() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const direction = getLocaleDirection(i18n.resolvedLanguage ?? i18n.language);
   const modelPickerLabels = useMemo(() => desktopModelPickerLabels(t), [t]);
   const dialogLabels = useMemo(() => ({ close: t("common.close") }), [t]);
 
   return (
     <StrictMode>
-      <AppearanceProvider>
-        <ModelPickerRuntimeProvider value={desktopModelPickerRuntime}>
-          <ModelPickerLabelsProvider value={modelPickerLabels}>
-            <DialogLabelsProvider value={dialogLabels}>
-              <UiPortalProvider getContainer={getUiLayoutPortalContainer}>
-                <Toaster position="bottom-right" />
-                <TooltipProvider
-                  delayDuration={300}
-                  getPortalContainer={getUiLayoutPortalContainer}
-                >
-                  <WorkspaceToolsChromeProvider>
-                    <App />
-                  </WorkspaceToolsChromeProvider>
-                </TooltipProvider>
-              </UiPortalProvider>
-            </DialogLabelsProvider>
-          </ModelPickerLabelsProvider>
-        </ModelPickerRuntimeProvider>
-      </AppearanceProvider>
+      <Direction.DirectionProvider dir={direction}>
+        <AppearanceProvider>
+          <ModelPickerRuntimeProvider value={desktopModelPickerRuntime}>
+            <ModelPickerLabelsProvider value={modelPickerLabels}>
+              <DialogLabelsProvider value={dialogLabels}>
+                <UiPortalProvider getContainer={getUiLayoutPortalContainer}>
+                  <Toaster
+                    dir={direction}
+                    position={direction === "rtl" ? "bottom-left" : "bottom-right"}
+                  />
+                  <TooltipProvider
+                    delayDuration={300}
+                    getPortalContainer={getUiLayoutPortalContainer}
+                  >
+                    <WorkspaceToolsChromeProvider>
+                      <App />
+                    </WorkspaceToolsChromeProvider>
+                  </TooltipProvider>
+                </UiPortalProvider>
+              </DialogLabelsProvider>
+            </ModelPickerLabelsProvider>
+          </ModelPickerRuntimeProvider>
+        </AppearanceProvider>
+      </Direction.DirectionProvider>
     </StrictMode>
   );
 }

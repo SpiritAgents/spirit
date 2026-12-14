@@ -167,7 +167,7 @@ export function FontSelect({
               className={cn(fontSelectTriggerClassName, triggerClassName)}
             >
               <span
-                className="min-w-0 truncate text-left"
+                className="min-w-0 truncate text-start"
                 style={
                   value === SYSTEM_FONT_ID
                     ? undefined

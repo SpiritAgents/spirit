@@ -559,12 +559,12 @@ fn automation_trigger_label(trigger: &Value) -> String {
 }
 
 fn truncate_for_preview(text: &str, max_chars: usize) -> String {
-    let chars = text.chars().collect::<Vec<_>>();
-    if chars.len() <= max_chars {
+    let (prefix, truncated) = crate::bidi::truncate_graphemes(text, max_chars);
+    if !truncated {
         return text.to_string();
     }
 
-    let mut out = chars.into_iter().take(max_chars).collect::<String>();
+    let mut out = prefix.to_string();
     out.push_str(t!("tui.tool.preview_truncated").as_ref());
     out
 }

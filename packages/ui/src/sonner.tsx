@@ -3,17 +3,28 @@ import { Toaster as SonnerToaster, type ToasterProps } from "sonner";
 
 import { DESKTOP_OVERLAY_EDGE, DESKTOP_OVERLAY_SHADOW } from "./chrome.js";
 import { cn } from "./cn.js";
+import { useDirection } from "./direction.js";
 
 export function Toaster({
   className,
   theme = "system",
+  dir,
+  position,
   style,
   toastOptions,
   ...props
 }: ToasterProps) {
+  const radixDir = useDirection();
+  const resolvedDir = dir ?? radixDir;
+  const effectiveDirection = resolvedDir === "auto" ? radixDir : resolvedDir;
+  const resolvedPosition =
+    position ?? (effectiveDirection === "rtl" ? "bottom-left" : "bottom-right");
+
   return (
     <SonnerToaster
       theme={theme}
+      dir={resolvedDir}
+      position={resolvedPosition}
       className={cn("toaster group", className)}
       style={
         {

@@ -198,7 +198,7 @@ function MermaidPanZoom({
           className={cn(
             "spirit-mermaid-pan-zoom-controls absolute z-[1] flex flex-col gap-1 rounded-md border border-border bg-background/80 p-1 supports-[backdrop-filter]:bg-background/70 supports-[backdrop-filter]:backdrop-blur-sm",
             DESKTOP_REDUCED_TRANSPARENCY_OPAQUE_CLASS,
-            fullscreen ? "bottom-4 left-4" : "bottom-2 left-2",
+            fullscreen ? "bottom-4 start-4" : "bottom-2 start-2",
             controlsAlwaysVisible && "opacity-100",
           )}
         >
@@ -235,6 +235,7 @@ function MermaidPanZoom({
       ) : null}
       <div
         ref={contentRef}
+        dir="ltr"
         role="application"
         className={cn(
           "spirit-mermaid-pan-zoom-content flex w-full flex-1 origin-center items-center justify-center",

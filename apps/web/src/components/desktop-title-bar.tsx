@@ -134,7 +134,7 @@ function TitleBarAppIcon({ useTranslucency }: { useTranslucency: boolean }) {
   const iconPx = useTranslucency ? TITLE_BAR_ICON_TRANSLUCENCY_PX : TITLE_BAR_ICON_PX;
   return (
     <span
-      className="electron-no-drag ml-1 inline-flex shrink-0 items-center justify-center"
+      className="electron-no-drag ms-1 inline-flex shrink-0 items-center justify-center"
       style={{ width: iconPx, height: iconPx }}
     >
       <img
@@ -321,28 +321,34 @@ export function DesktopTitleBar({
         partialBorder ? "border-b-0" : "border-b",
         titleBarSurfaceClass(useTranslucency, !partialBorder),
       )}
+      style={{
+        // Bound titlebar controls inside Chromium's titleBarOverlay safe area so menu items
+        // never collide with physical caption buttons in either LTR or RTL layouts.
+        paddingLeft: "env(titlebar-area-x, 0px)",
+        paddingRight: "calc(100% - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100%))",
+      }}
     >
       {partialBorder ? (
         <>
           {solidTrailingTitleBar ? (
             <div
-              className="pointer-events-none absolute inset-y-0 right-0 bg-background"
-              style={{ left: sidebarShellRightInsetPx }}
+              className="pointer-events-none absolute inset-y-0 end-0 bg-background"
+              style={{ insetInlineStart: sidebarShellRightInsetPx }}
               aria-hidden
             />
           ) : null}
           <div
             className={cn(
-              "pointer-events-none absolute bottom-0 right-0 h-px",
+              "pointer-events-none absolute bottom-0 end-0 h-px",
               solidTrailingTitleBar ? "bg-border/55" : "bg-black/5 dark:bg-white/5",
             )}
-            style={{ left: sidebarShellRightInsetPx }}
+            style={{ insetInlineStart: sidebarShellRightInsetPx }}
             aria-hidden
           />
         </>
       ) : null}
       <div
-        className="flex h-full min-h-0 w-fit shrink-0 items-center gap-1 pl-2"
+        className="flex h-full min-h-0 w-fit shrink-0 items-center gap-1 ps-2"
         style={
           threadSidebarOpen && !compactViewport
             ? { minWidth: threadSidebarShellWidth(true, threadSidebarWidthPx) }

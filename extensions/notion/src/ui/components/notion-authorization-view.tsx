@@ -42,7 +42,7 @@ export function NotionAuthorizationView({
                 void openExternal(waitingUrl).catch((error) => setExternalError(String(error)));
               }}
             >
-              <ExternalLink className="size-4" aria-hidden strokeWidth={1.75} />
+              <ExternalLink className="size-4 rtl:scale-x-[-1]" aria-hidden strokeWidth={1.75} />
             </Button>
           </div>
         ) : viewModel.phase === "loading" ? (

@@ -86,7 +86,7 @@ export function TextSelectionActionMenuSegmentedItems({
           key={segment.label}
           onSelect={segment.onSelect}
           onMouseDown={(event) => event.preventDefault()}
-          className={cn("w-auto rounded-none", index > 0 && "border-border border-l")}
+          className={cn("w-auto rounded-none", index > 0 && "border-border border-s")}
         >
           {segment.label}
         </DropdownMenuItem>

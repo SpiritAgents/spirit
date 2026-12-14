@@ -21,6 +21,7 @@ export function LandingEditorShell({
 }: LandingEditorShellProps) {
   return (
     <div
+      dir="ltr"
       className={cn(
         "relative isolate flex h-full min-h-0 w-full flex-col overflow-hidden rounded-[10px] border border-foreground/12 bg-background shadow-[0_24px_64px_-16px_rgba(0,0,0,0.18)] ring-0 dark:shadow-[0_24px_64px_rgba(0,0,0,0.48)] dark:ring-1 dark:ring-black/35",
         className,

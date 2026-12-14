@@ -1,5 +1,10 @@
 use super::*;
-use crate::word_wrap::{LineComposer, WordWrapper};
+use crate::{
+    bidi,
+    locale::TextDirection,
+    word_wrap::{LineComposer, WordWrapper},
+};
+use ratatui::layout::Alignment;
 
 /// Row count of `lines` rendered with `Wrap { trim: true }` at `width`,
 /// measured with the vendored WordWrapper — the repo's authoritative wrapping
@@ -21,13 +26,14 @@ pub(in crate::ui) fn draw_marketplace_view(
     frame: &mut ratatui::Frame<'_>,
     area: Rect,
     view: &MarketplaceViewModel,
+    direction: TextDirection,
 ) {
     frame.render_widget(Clear, area);
     match view.step {
         crate::view::MarketplaceFlowStep::CatalogPicker => {
-            draw_marketplace_catalog_picker(frame, area, view);
+            draw_marketplace_catalog_picker(frame, area, view, direction);
         }
-        _ => draw_marketplace_detail_page(frame, area, view),
+        _ => draw_marketplace_detail_page(frame, area, view, direction),
     }
 }
 
@@ -78,6 +84,7 @@ fn marketplace_detail_actions_height(view: &MarketplaceViewModel, width: u16) ->
         &view.slash,
         width.saturating_sub(1) as usize,
         view.slash.compact_items,
+        TextDirection::Ltr,
     )
     .len() as u16;
     header + items
@@ -89,6 +96,7 @@ pub(in crate::ui) fn draw_marketplace_catalog_picker(
     frame: &mut ratatui::Frame<'_>,
     area: Rect,
     view: &MarketplaceViewModel,
+    direction: TextDirection,
 ) {
     // The source bar hides when no source tab is visible (all sources empty).
     let source_bar_height: u16 = if view.sources.is_empty() { 0 } else { 1 };
@@ -99,7 +107,12 @@ pub(in crate::ui) fn draw_marketplace_catalog_picker(
 
     if source_bar_height > 0 {
         // Same inset as the list body below, so the bar starts where the "❯" indicator does.
-        draw_marketplace_source_bar(frame, inline_picker_area(chunks[0]), view);
+        draw_marketplace_source_bar(
+            frame,
+            inline_picker_area_for_dir(chunks[0], direction),
+            view,
+            direction,
+        );
     }
 
     // The slash-flow body renders a plain Paragraph with no scrolling, so the
@@ -108,7 +121,7 @@ pub(in crate::ui) fn draw_marketplace_catalog_picker(
     // rows are uniform three-line cards (label + summary + blank separator;
     // compact mode skips details).
     let header_height = slash_flow_header_height(&view.slash, view.error.as_deref());
-    let body_height = inline_picker_area(chunks[1])
+    let body_height = inline_picker_area_for_dir(chunks[1], direction)
         .height
         .saturating_sub(header_height);
     let max_items = (usize::from(body_height) / 3).max(1);
@@ -119,9 +132,10 @@ pub(in crate::ui) fn draw_marketplace_catalog_picker(
     windowed.selected_index = view.slash.selected_index - start;
     draw_slash_flow_body(
         frame,
-        inline_picker_area(chunks[1]),
+        inline_picker_area_for_dir(chunks[1], direction),
         &windowed,
         view.error.as_deref(),
+        direction,
     );
 }
 
@@ -131,24 +145,44 @@ fn draw_marketplace_source_bar(
     frame: &mut ratatui::Frame<'_>,
     area: Rect,
     view: &MarketplaceViewModel,
+    direction: TextDirection,
 ) {
-    let mut spans = vec![Span::styled(
-        t!("tui.marketplace.source_bar_label").into_owned(),
-        subtle_aux_text_style(),
-    )];
-    for (index, source) in view.sources.iter().enumerate() {
-        let active = index == view.active_source_index;
-        spans.push(Span::raw("  "));
-        spans.push(Span::styled(
-            source.label.clone(),
-            if active {
-                inline_picker_text_style(true)
-            } else {
-                subtle_aux_text_style()
-            },
-        ));
+    let label = t!("tui.marketplace.source_bar_label").into_owned();
+    let mut spans = Vec::new();
+    if direction.is_rtl() {
+        for (index, source) in view.sources.iter().enumerate().rev() {
+            let active = index == view.active_source_index;
+            spans.push(Span::styled(
+                source.label.clone(),
+                if active {
+                    inline_picker_text_style(true)
+                } else {
+                    subtle_aux_text_style()
+                },
+            ));
+            spans.push(Span::raw("  "));
+        }
+        spans.push(Span::styled(label, subtle_aux_text_style()));
+        frame.render_widget(
+            Paragraph::new(Line::from(spans).alignment(Alignment::Right)),
+            area,
+        );
+    } else {
+        spans.push(Span::styled(label, subtle_aux_text_style()));
+        for (index, source) in view.sources.iter().enumerate() {
+            let active = index == view.active_source_index;
+            spans.push(Span::raw("  "));
+            spans.push(Span::styled(
+                source.label.clone(),
+                if active {
+                    inline_picker_text_style(true)
+                } else {
+                    subtle_aux_text_style()
+                },
+            ));
+        }
+        frame.render_widget(Paragraph::new(Line::from(spans)), area);
     }
-    frame.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
 /// Borderless detail page, matching the catalog's minimal style: overview on
@@ -158,8 +192,9 @@ pub(in crate::ui) fn draw_marketplace_detail_page(
     frame: &mut ratatui::Frame<'_>,
     area: Rect,
     view: &MarketplaceViewModel,
+    direction: TextDirection,
 ) {
-    let content = inline_picker_area(area);
+    let content = inline_picker_area_for_dir(area, direction);
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
@@ -175,8 +210,15 @@ pub(in crate::ui) fn draw_marketplace_detail_page(
         view,
         primary_text_style(),
         subtle_aux_text_style(),
+        direction,
     );
-    draw_slash_flow_body(frame, chunks[2], &view.slash, view.error.as_deref());
+    draw_slash_flow_body(
+        frame,
+        chunks[2],
+        &view.slash,
+        view.error.as_deref(),
+        direction,
+    );
 }
 
 /// Overview content lines of the detail page. Shared by the renderer and the
@@ -253,10 +295,13 @@ pub(in crate::ui) fn render_marketplace_overview(
     view: &MarketplaceViewModel,
     title_style: Style,
     subtle_style: Style,
+    direction: TextDirection,
 ) {
+    let alignment = crate::bidi::text_direction_to_alignment(direction);
     let Some(detail) = view.detail.as_ref() else {
         frame.render_widget(
             Paragraph::new(t!("tui.marketplace.detail_not_found").into_owned())
+                .alignment(alignment)
                 .wrap(Wrap { trim: true }),
             area,
         );
@@ -264,7 +309,12 @@ pub(in crate::ui) fn render_marketplace_overview(
     };
 
     let lines = build_marketplace_overview_lines(detail, title_style, subtle_style);
-    frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: true }), area);
+    frame.render_widget(
+        Paragraph::new(lines)
+            .alignment(alignment)
+            .wrap(Wrap { trim: true }),
+        area,
+    );
 }
 
 /// Header rows of a slash flow body: the search line (plus its blank spacer)
@@ -284,7 +334,9 @@ pub(in crate::ui) fn draw_slash_flow_body(
     area: Rect,
     flow: &crate::view::SlashFlowView,
     error: Option<&str>,
+    direction: TextDirection,
 ) {
+    let is_rtl = direction.is_rtl();
     let subtle_style = subtle_aux_text_style();
     let title_style = primary_text_style();
     let header_height = slash_flow_header_height(flow, error);
@@ -296,9 +348,14 @@ pub(in crate::ui) fn draw_slash_flow_body(
     if header_height > 0 {
         let mut header_lines = Vec::new();
         if let Some(search) = flow.search.as_ref() {
-            let label = t!("tui.marketplace.search_label").into_owned();
+            let raw_label = t!("tui.marketplace.search_label").into_owned();
+            let rendered_label = if is_rtl {
+                format!(" {}", raw_label.trim_end())
+            } else {
+                raw_label.clone()
+            };
             let max_line_width = chunks[0].width as usize;
-            let label_width = UnicodeWidthStr::width(label.as_str());
+            let label_width = UnicodeWidthStr::width(rendered_label.as_str());
             let value_budget = max_line_width.saturating_sub(label_width);
             let is_empty = search.value.is_empty();
             let displayed_value = if is_empty {
@@ -306,39 +363,74 @@ pub(in crate::ui) fn draw_slash_flow_body(
             } else {
                 truncate_from_left_to_width(&search.value, value_budget)
             };
-            header_lines.push(Line::from(vec![
-                Span::styled(label, subtle_style),
-                Span::styled(
-                    displayed_value.clone(),
-                    if is_empty {
-                        subtle_style.add_modifier(Modifier::DIM)
-                    } else {
-                        title_style
-                    },
-                ),
-            ]));
+            let value_style = if is_empty {
+                subtle_style.add_modifier(Modifier::DIM)
+            } else {
+                title_style
+            };
+            let value_dir = bidi::detect_paragraph_direction(&displayed_value, direction);
+            let value_spans = bidi::reorder_spans_for_display(
+                vec![Span::styled(displayed_value.clone(), value_style)],
+                value_dir,
+                bidi::bidi_display_mode(),
+            );
+            if is_rtl {
+                let mut spans = value_spans;
+                spans.push(Span::styled(" ", subtle_style));
+                let label_core = raw_label.trim_end().to_string();
+                let label_dir = bidi::detect_paragraph_direction(&label_core, direction);
+                spans.extend(bidi::reorder_spans_for_display(
+                    vec![Span::styled(label_core, subtle_style)],
+                    label_dir,
+                    bidi::bidi_display_mode(),
+                ));
+                header_lines.push(Line::from(spans).alignment(Alignment::Right));
+            } else {
+                let mut spans = vec![Span::styled(rendered_label, subtle_style)];
+                spans.extend(value_spans);
+                header_lines.push(Line::from(spans));
+            }
             header_lines.push(Line::from(""));
             if chunks[0].width > 0 && chunks[0].height > 0 {
-                let cursor_offset = if is_empty {
-                    label_width
+                let cursor_x = if is_rtl {
+                    let value_w = if is_empty {
+                        0
+                    } else {
+                        UnicodeWidthStr::width(displayed_value.as_str())
+                    };
+                    let right_edge = chunks[0]
+                        .x
+                        .saturating_add(chunks[0].width.saturating_sub(1));
+                    let from_right = label_width
+                        .saturating_add(value_w)
+                        .min(usize::from(u16::MAX)) as u16;
+                    right_edge.saturating_sub(from_right).max(chunks[0].x)
                 } else {
-                    label_width.saturating_add(UnicodeWidthStr::width(displayed_value.as_str()))
+                    let cursor_offset = if is_empty {
+                        label_width
+                    } else {
+                        label_width.saturating_add(UnicodeWidthStr::width(displayed_value.as_str()))
+                    };
+                    let max_x = chunks[0]
+                        .x
+                        .saturating_add(chunks[0].width.saturating_sub(1));
+                    chunks[0]
+                        .x
+                        .saturating_add(cursor_offset.min(usize::from(u16::MAX)) as u16)
+                        .min(max_x)
                 };
-                let max_x = chunks[0]
-                    .x
-                    .saturating_add(chunks[0].width.saturating_sub(1));
-                let cursor_x = chunks[0]
-                    .x
-                    .saturating_add(cursor_offset.min(usize::from(u16::MAX)) as u16)
-                    .min(max_x);
                 frame.set_cursor_position((cursor_x, chunks[0].y));
             }
         }
         if let Some(error) = error {
-            header_lines.push(Line::from(Span::styled(
+            let mut line = Line::from(Span::styled(
                 truncate_to_width(error, chunks[0].width.saturating_sub(1) as usize),
                 Style::default().fg(Color::Red),
-            )));
+            ));
+            if is_rtl {
+                line = line.alignment(Alignment::Right);
+            }
+            header_lines.push(line);
         }
         frame.render_widget(Paragraph::new(header_lines), chunks[0]);
     }
@@ -347,6 +439,7 @@ pub(in crate::ui) fn draw_slash_flow_body(
         flow,
         chunks[1].width.saturating_sub(1) as usize,
         flow.compact_items,
+        direction,
     );
     frame.render_widget(
         Paragraph::new(body_lines).wrap(Wrap { trim: false }),
@@ -358,12 +451,22 @@ pub(in crate::ui) fn build_slash_flow_lines(
     flow: &crate::view::SlashFlowView,
     width: usize,
     compact_items: bool,
+    direction: TextDirection,
 ) -> Vec<Line<'static>> {
+    let is_rtl = direction.is_rtl();
+    let align_line = |line: Line<'static>| -> Line<'static> {
+        if is_rtl {
+            line.alignment(Alignment::Right)
+        } else {
+            line
+        }
+    };
+
     if flow.items.is_empty() {
-        return vec![Line::from(Span::styled(
+        return vec![align_line(Line::from(Span::styled(
             flow.empty_text.clone(),
             subtle_aux_text_style(),
-        ))];
+        )))];
     }
 
     flow.items
@@ -380,29 +483,39 @@ pub(in crate::ui) fn build_slash_flow_lines(
             } else {
                 inline_picker_text_style(false)
             };
-            let mut lines = vec![Line::from(vec![
-                Span::styled(picker_selection_prefix(is_selected), label_style),
-                Span::styled(
-                    truncate_to_width(&item.label, width.saturating_sub(2)),
-                    label_style,
-                ),
-            ])];
+            let marker = picker_selection_prefix_for_dir(is_selected, direction);
+            let title_text = truncate_to_width(&item.label, width.saturating_sub(2));
+            let title_line = if is_rtl {
+                Line::from(vec![
+                    Span::styled(title_text, label_style),
+                    Span::styled(marker, label_style),
+                ])
+                .alignment(Alignment::Right)
+            } else {
+                Line::from(vec![
+                    Span::styled(marker, label_style),
+                    Span::styled(title_text, label_style),
+                ])
+            };
+            let mut lines = vec![title_line];
 
             if !item.summary.trim().is_empty() {
                 let summary_indent = "  ";
                 let summary_width = width.saturating_sub(summary_indent.len());
-                lines.push(Line::from(Span::styled(
-                    format!(
-                        "{}{}",
-                        summary_indent,
-                        truncate_to_width(&item.summary, summary_width)
-                    ),
+                let summary_text = truncate_to_width(&item.summary, summary_width);
+                let formatted = if is_rtl {
+                    format!("{summary_text}{summary_indent}")
+                } else {
+                    format!("{summary_indent}{summary_text}")
+                };
+                lines.push(align_line(Line::from(Span::styled(
+                    formatted,
                     if item.disabled {
                         Style::default().fg(Color::Rgb(115, 115, 115))
                     } else {
                         inline_picker_meta_style(is_selected)
                     },
-                )));
+                ))));
             }
 
             if !compact_items {
@@ -410,10 +523,16 @@ pub(in crate::ui) fn build_slash_flow_lines(
                     if detail.trim().is_empty() {
                         continue;
                     }
-                    lines.push(Line::from(Span::styled(
-                        format!("  {}", truncate_to_width(detail, width.saturating_sub(2))),
+                    let detail_text = truncate_to_width(detail, width.saturating_sub(2));
+                    let formatted = if is_rtl {
+                        format!("{detail_text}  ")
+                    } else {
+                        format!("  {detail_text}")
+                    };
+                    lines.push(align_line(Line::from(Span::styled(
+                        formatted,
                         Style::default().fg(Color::Rgb(145, 145, 145)),
-                    )));
+                    ))));
                 }
             }
 

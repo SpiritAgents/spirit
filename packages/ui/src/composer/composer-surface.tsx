@@ -580,7 +580,7 @@ export function ComposerSurface({
         style={contentLayerLockedStyle}
         className={cn(
           isMorphingOrCollapsed && morphExpandedWidthPx
-            ? "relative left-1/2 -translate-x-1/2"
+            ? "relative start-1/2 -translate-x-1/2 rtl:translate-x-1/2"
             : "w-full",
         )}
       >
@@ -604,7 +604,7 @@ export function ComposerSurface({
               isSingleLinePill
                 ? showAddContextButton
                   ? "grid-cols-[auto_minmax(0,1fr)_auto_auto] p-1.5"
-                  : "grid-cols-[minmax(0,1fr)_auto_auto] py-1.5 pr-1.5 pl-3"
+                  : "grid-cols-[minmax(0,1fr)_auto_auto] py-1.5 pe-1.5 ps-3"
                 : showAddContextButton
                   ? "grid-cols-[auto_minmax(0,1fr)_auto]"
                   : "grid-cols-[minmax(0,1fr)_auto]",
@@ -631,7 +631,7 @@ export function ComposerSurface({
               {richInputElement}
             </div>
             {showAddContextButton && !isSingleLinePill ? (
-              <div className="col-start-1 row-start-2 shrink-0 pt-0.5 pb-2 pl-1.5">
+              <div className="col-start-1 row-start-2 shrink-0 pt-0.5 pb-2 ps-1.5">
                 <div ref={addContextMeasureRef} className="shrink-0">
                   {addContextNode}
                 </div>
@@ -642,11 +642,11 @@ export function ComposerSurface({
                 "min-w-0",
                 isSingleLinePill
                   ? showAddContextButton
-                    ? "col-start-3 row-start-1 ml-1 max-w-[13rem] justify-self-end"
-                    : "col-start-2 row-start-1 ml-1 max-w-[13rem] justify-self-end"
+                    ? "col-start-3 row-start-1 ms-1 max-w-[13rem] justify-self-end"
+                    : "col-start-2 row-start-1 ms-1 max-w-[13rem] justify-self-end"
                   : showAddContextButton
                     ? "col-start-2 row-start-2 max-w-full justify-self-start pt-0.5 pb-2"
-                    : "col-start-1 row-start-2 max-w-full justify-self-start pt-0.5 pb-2 pl-1.5",
+                    : "col-start-1 row-start-2 max-w-full justify-self-start pt-0.5 pb-2 ps-1.5",
               )}
             >
               <div ref={modelPickerMeasureRef} className="min-w-0 max-w-full">
@@ -658,11 +658,11 @@ export function ComposerSurface({
                 "shrink-0 justify-self-end",
                 isSingleLinePill
                   ? showAddContextButton
-                    ? "col-start-4 row-start-1 ml-1"
-                    : "col-start-3 row-start-1 ml-1"
+                    ? "col-start-4 row-start-1 ms-1"
+                    : "col-start-3 row-start-1 ms-1"
                   : showAddContextButton
-                    ? "col-start-3 row-start-2 pt-0.5 pr-2 pb-2 pl-2"
-                    : "col-start-2 row-start-2 pt-0.5 pr-2 pb-2 pl-2",
+                    ? "col-start-3 row-start-2 pt-0.5 pe-2 pb-2 ps-2"
+                    : "col-start-2 row-start-2 pt-0.5 pe-2 pb-2 ps-2",
               )}
             >
               <div ref={actionButtonMeasureRef} className="shrink-0">
@@ -677,7 +677,7 @@ export function ComposerSurface({
                 + glyph exactly on the input text edge (px-3); pr-2 evens the send circle's right
                 gap with the bar's bottom gap (pb-2). */}
             <div
-              className="cursor-text pt-0.5 pr-2 pb-2 pl-1.5"
+              className="cursor-text pt-0.5 pe-2 pb-2 ps-1.5"
               onMouseDown={handleComposerChromeMouseDown}
             >
               <div className="flex w-full max-w-full items-center justify-between gap-2">

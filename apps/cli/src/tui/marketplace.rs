@@ -258,7 +258,7 @@ impl TuiShell {
     }
 
     pub fn marketplace_backspace_filter(&mut self) {
-        self.marketplace.catalog_filter.pop();
+        crate::bidi::pop_last_grapheme(&mut self.marketplace.catalog_filter);
         self.marketplace_sync_current_step_selection();
     }
 

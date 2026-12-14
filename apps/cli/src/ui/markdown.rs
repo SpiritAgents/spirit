@@ -4,6 +4,7 @@ use comrak::{
     parse_document,
 };
 use ratatui::{
+    layout::Alignment,
     style::{Color, Modifier, Style},
     text::{Line, Span},
 };
@@ -13,9 +14,11 @@ use std::{
     hash::{Hash, Hasher},
     sync::Arc,
 };
+use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
 use super::theme::conversation_body_text_style;
+use crate::{bidi, conversation_select::LogicalHistoryLine, locale::TextDirection};
 
 const MARKDOWN_CACHE_CAPACITY: usize = 1024;
 const MARKDOWN_CACHE_EVICT_TARGET: usize = 768;
@@ -28,10 +31,17 @@ struct MarkdownCacheKey {
     fg: Option<Color>,
     add_modifier: Modifier,
     max_width: Option<usize>,
+    direction: TextDirection,
+    bidi_mode: bidi::BidiDisplayMode,
 }
 
 impl MarkdownCacheKey {
-    fn new(text: &str, body_style: Style, max_width: Option<usize>) -> Self {
+    fn new(
+        text: &str,
+        body_style: Style,
+        max_width: Option<usize>,
+        direction: TextDirection,
+    ) -> Self {
         let mut hasher = DefaultHasher::new();
         text.hash(&mut hasher);
         Self {
@@ -40,11 +50,13 @@ impl MarkdownCacheKey {
             fg: body_style.fg,
             add_modifier: body_style.add_modifier,
             max_width,
+            direction,
+            bidi_mode: bidi::bidi_display_mode(),
         }
     }
 }
 
-type CachedMarkdownLines = Arc<Vec<Vec<Span<'static>>>>;
+type CachedMarkdownLines = Arc<Vec<LogicalHistoryLine>>;
 
 struct MarkdownLruCache {
     entries: HashMap<MarkdownCacheKey, (u64, CachedMarkdownLines)>,
@@ -68,7 +80,7 @@ impl MarkdownLruCache {
         self.clock
     }
 
-    fn get(&mut self, key: &MarkdownCacheKey) -> Option<Arc<Vec<Vec<Span<'static>>>>> {
+    fn get(&mut self, key: &MarkdownCacheKey) -> Option<CachedMarkdownLines> {
         let tick = self.next_tick();
         if let Some((last_used, value)) = self.entries.get_mut(key) {
             *last_used = tick;
@@ -77,7 +89,7 @@ impl MarkdownLruCache {
         None
     }
 
-    fn insert(&mut self, key: MarkdownCacheKey, value: Arc<Vec<Vec<Span<'static>>>>) {
+    fn insert(&mut self, key: MarkdownCacheKey, value: CachedMarkdownLines) {
         if self.entries.len() >= MARKDOWN_CACHE_CAPACITY {
             self.evict_lru();
         }
@@ -113,6 +125,7 @@ pub(in crate::ui) fn markdown_lines(text: &str) -> Vec<Vec<Span<'static>>> {
     markdown_lines_with_style_and_width(text, conversation_body_text_style(), None)
 }
 
+#[cfg(test)]
 pub(in crate::ui) fn markdown_lines_with_width(
     text: &str,
     max_width: Option<usize>,
@@ -128,13 +141,56 @@ pub(in crate::ui) fn markdown_lines_with_style(
     markdown_lines_with_style_and_width(text, body_style, None)
 }
 
+#[cfg(test)]
 pub(in crate::ui) fn markdown_lines_with_style_and_width(
     text: &str,
     body_style: Style,
     max_width: Option<usize>,
 ) -> Vec<Vec<Span<'static>>> {
+    markdown_lines_for_direction(text, body_style, max_width, TextDirection::Ltr)
+        .into_iter()
+        .map(|line| line.spans)
+        .collect()
+}
+
+pub(in crate::ui) fn markdown_history_lines_with_width_and_direction(
+    text: &str,
+    max_width: Option<usize>,
+    direction: TextDirection,
+) -> Vec<LogicalHistoryLine> {
+    markdown_history_lines_for_direction(text, conversation_body_text_style(), max_width, direction)
+}
+
+#[cfg(test)]
+pub(in crate::ui) fn markdown_lines_with_width_and_direction(
+    text: &str,
+    max_width: Option<usize>,
+    direction: TextDirection,
+) -> Vec<Line<'static>> {
+    markdown_lines_for_direction(text, conversation_body_text_style(), max_width, direction)
+}
+
+#[cfg(test)]
+pub(in crate::ui) fn markdown_lines_for_direction(
+    text: &str,
+    body_style: Style,
+    max_width: Option<usize>,
+    direction: TextDirection,
+) -> Vec<Line<'static>> {
+    markdown_history_lines_for_direction(text, body_style, max_width, direction)
+        .into_iter()
+        .map(|entry| entry.line)
+        .collect()
+}
+
+pub(in crate::ui) fn markdown_history_lines_for_direction(
+    text: &str,
+    body_style: Style,
+    max_width: Option<usize>,
+    direction: TextDirection,
+) -> Vec<LogicalHistoryLine> {
     if text.is_empty() {
-        return vec![vec![]];
+        return vec![LogicalHistoryLine::plain(Line::default())];
     }
 
     let max_width = max_width.map(|w| w.max(1));
@@ -142,7 +198,7 @@ pub(in crate::ui) fn markdown_lines_with_style_and_width(
     // Documents containing link reference definitions (e.g. `[id]: https://...`) have cross-block
     // resolution semantics; cache them whole rather than splitting into blocks.
     if contains_link_reference_definition(text) {
-        return parse_or_get_cached_block(text, body_style, max_width)
+        return parse_or_get_cached_block(text, body_style, max_width, direction)
             .as_ref()
             .clone();
     }
@@ -150,39 +206,46 @@ pub(in crate::ui) fn markdown_lines_with_style_and_width(
     let blocks = split_markdown_blocks(text);
     if blocks.len() <= 1 {
         let slice = blocks.first().copied().unwrap_or(text);
-        return parse_or_get_cached_block(slice, body_style, max_width)
+        return parse_or_get_cached_block(slice, body_style, max_width, direction)
             .as_ref()
             .clone();
     }
 
     let mut out = Vec::new();
     for block in blocks {
-        let rendered = parse_or_get_cached_block(block, body_style, max_width);
+        let rendered = parse_or_get_cached_block(block, body_style, max_width, direction);
         // An empty single-line sentinel from a whitespace-only block shouldn't add spurious rows.
-        if rendered.len() == 1 && rendered[0].is_empty() {
+        if rendered.len() == 1 && rendered[0].line.spans.is_empty() {
             continue;
         }
         if !out.is_empty() {
-            out.push(Vec::new());
+            out.push(LogicalHistoryLine::plain(Line::default()));
         }
         out.extend(rendered.iter().cloned());
     }
-    if out.is_empty() { vec![vec![]] } else { out }
+    if out.is_empty() {
+        vec![LogicalHistoryLine::plain(Line::default())]
+    } else {
+        out
+    }
 }
 
 fn parse_or_get_cached_block(
     text: &str,
     body_style: Style,
     max_width: Option<usize>,
-) -> Arc<Vec<Vec<Span<'static>>>> {
-    let key = MarkdownCacheKey::new(text, body_style, max_width);
+    direction: TextDirection,
+) -> CachedMarkdownLines {
+    let key = MarkdownCacheKey::new(text, body_style, max_width, direction);
     MARKDOWN_CACHE.with(|cache| {
         let mut cache = cache.borrow_mut();
         if let Some(hit) = cache.get(&key) {
             return hit;
         }
 
-        let parsed = Arc::new(parse_markdown_uncached(text, body_style, max_width));
+        let parsed = Arc::new(parse_markdown_uncached_with_dir(
+            text, body_style, max_width, direction,
+        ));
         #[cfg(test)]
         {
             cache.parse_count += 1;
@@ -192,15 +255,28 @@ fn parse_or_get_cached_block(
     })
 }
 
+#[cfg(test)]
 fn parse_markdown_uncached(
     text: &str,
     body_style: Style,
     max_width: Option<usize>,
 ) -> Vec<Vec<Span<'static>>> {
+    parse_markdown_uncached_with_dir(text, body_style, max_width, TextDirection::Ltr)
+        .into_iter()
+        .map(|entry| entry.line.spans)
+        .collect()
+}
+
+fn parse_markdown_uncached_with_dir(
+    text: &str,
+    body_style: Style,
+    max_width: Option<usize>,
+    direction: TextDirection,
+) -> Vec<LogicalHistoryLine> {
     let arena = Arena::new();
     let root = parse_document(&arena, text, &markdown_options());
 
-    let mut builder = MdBuilder::new();
+    let mut builder = MdBuilder::new(direction);
     render_markdown_node(root, &mut builder, body_style, 0, false, max_width);
     builder.into_lines()
 }
@@ -400,9 +476,10 @@ fn render_markdown_node<'a>(
             ));
         }
         NodeValue::CodeBlock(code) => {
+            // Fenced/indented code blocks always remain strictly LTR even in RTL UI.
             let code_style = Style::default().fg(Color::Cyan);
             for line in code.literal.lines() {
-                builder.push_line_styled(format!("  {}", line), code_style);
+                builder.push_ltr_line_styled(format!("  {}", line), code_style);
             }
         }
         NodeValue::Strong => {
@@ -460,49 +537,91 @@ fn render_markdown_node<'a>(
         NodeValue::List(list) => {
             let mut idx = list.start;
             let mut first_item = true;
+            let is_rtl = builder.direction.is_rtl();
             for item in node.children() {
                 if !first_item && !list.tight {
                     builder.request_blank_line();
                 }
                 first_item = false;
                 let indent = "  ".repeat(list_depth);
+                let marker_style = Style::default()
+                    .fg(Color::Yellow)
+                    .add_modifier(Modifier::BOLD);
                 let marker = match list.list_type {
-                    ListType::Bullet => "- ".to_string(),
+                    ListType::Bullet => {
+                        if is_rtl {
+                            " -".to_string()
+                        } else {
+                            "- ".to_string()
+                        }
+                    }
                     ListType::Ordered => {
-                        let m = format!("{}. ", idx);
+                        let m = if is_rtl {
+                            format!(" .{idx}")
+                        } else {
+                            format!("{idx}. ")
+                        };
                         idx = idx.saturating_add(1);
                         m
                     }
                 };
-                if !indent.is_empty() {
-                    builder.push_span(Span::raw(indent));
+                if is_rtl {
+                    let mut trailing = vec![Span::styled(marker, marker_style)];
+                    if !indent.is_empty() {
+                        trailing.push(Span::raw(indent));
+                    }
+                    builder.push_pending_rtl_suffix(trailing);
+                    render_markdown_node(item, builder, style, list_depth + 1, false, max_width);
+                    builder.end_line();
+                } else {
+                    if !indent.is_empty() {
+                        builder.push_span(Span::raw(indent));
+                    }
+                    builder.push_span(Span::styled(marker, marker_style));
+                    render_markdown_node(item, builder, style, list_depth + 1, false, max_width);
+                    builder.end_line();
                 }
-                builder.push_span(Span::styled(
-                    marker,
-                    Style::default()
-                        .fg(Color::Yellow)
-                        .add_modifier(Modifier::BOLD),
-                ));
-                render_markdown_node(item, builder, style, list_depth + 1, false, max_width);
-                builder.end_line();
             }
         }
         NodeValue::Item(_) => {
             render_list_item_children(node, builder, style, list_depth, in_table_cell, max_width);
         }
         NodeValue::TaskItem(checked) => {
+            let is_rtl = builder.direction.is_rtl();
             let (checkbox, checkbox_style) = if checked.is_some() {
                 (
-                    "[x] ",
+                    if is_rtl { " [x]" } else { "[x] " },
                     Style::default()
                         .fg(Color::Green)
                         .add_modifier(Modifier::BOLD),
                 )
             } else {
-                ("[ ] ", Style::default().fg(Color::DarkGray))
+                (
+                    if is_rtl { " [ ]" } else { "[ ] " },
+                    Style::default().fg(Color::DarkGray),
+                )
             };
-            builder.push_span(Span::styled(checkbox, checkbox_style));
-            render_list_item_children(node, builder, style, list_depth, in_table_cell, max_width);
+            if is_rtl {
+                builder.prepend_pending_rtl_suffix(Span::styled(checkbox, checkbox_style));
+                render_list_item_children(
+                    node,
+                    builder,
+                    style,
+                    list_depth,
+                    in_table_cell,
+                    max_width,
+                );
+            } else {
+                builder.push_span(Span::styled(checkbox, checkbox_style));
+                render_list_item_children(
+                    node,
+                    builder,
+                    style,
+                    list_depth,
+                    in_table_cell,
+                    max_width,
+                );
+            }
         }
         NodeValue::Link(link) => {
             let link_style = style
@@ -577,7 +696,11 @@ fn render_list_item_children<'a>(
         if !first && !is_nested_list {
             builder.request_blank_line();
             if matches!(child.data.borrow().value, NodeValue::Paragraph) && list_depth > 0 {
-                builder.push_span(Span::raw("  ".repeat(list_depth)));
+                if builder.direction.is_rtl() {
+                    builder.push_pending_rtl_suffix(vec![Span::raw("  ".repeat(list_depth))]);
+                } else {
+                    builder.push_span(Span::raw("  ".repeat(list_depth)));
+                }
             }
         }
         first = false;
@@ -908,13 +1031,21 @@ fn push_aligned_cell_spans(
     width: usize,
     alignment: TableAlignment,
     row_style: Style,
+    direction: TextDirection,
 ) {
     let visible_width = spans_display_width(cell_line);
     let pad_total = width.saturating_sub(visible_width);
     let (left_pad, right_pad) = match alignment {
         TableAlignment::Right => (pad_total, 0),
         TableAlignment::Center => (pad_total / 2, pad_total - (pad_total / 2)),
-        TableAlignment::None | TableAlignment::Left => (0, pad_total),
+        TableAlignment::Left => (0, pad_total),
+        TableAlignment::None => {
+            if direction.is_rtl() {
+                (pad_total, 0)
+            } else {
+                (0, pad_total)
+            }
+        }
     };
     if left_pad > 0 {
         out.push(Span::styled(" ".repeat(left_pad), row_style));
@@ -931,22 +1062,48 @@ fn build_table_subrow_spans(
     column_widths: &[usize],
     alignments: &[TableAlignment],
     row_style: Style,
+    direction: TextDirection,
 ) -> Vec<Span<'static>> {
     let border_style = table_border_style();
     let mut spans = Vec::new();
     spans.push(Span::styled("│".to_string(), border_style));
-    for (index, width) in column_widths.iter().enumerate() {
+    let indices: Vec<usize> = if direction.is_rtl() {
+        (0..column_widths.len()).rev().collect()
+    } else {
+        (0..column_widths.len()).collect()
+    };
+    let bidi_mode = bidi::bidi_display_mode();
+    for index in indices {
+        let width = column_widths[index];
         let cell_line = wrapped_cells
             .get(index)
             .and_then(|lines| lines.get(subrow_index))
             .map(Vec::as_slice)
             .unwrap_or(&[]);
+        let reordered_cell: Vec<Span<'static>>;
+        let display_cell: &[Span<'static>] =
+            if bidi_mode == bidi::BidiDisplayMode::Visual && !cell_line.is_empty() {
+                let cell_plain: String = cell_line.iter().map(|s| s.content.as_ref()).collect();
+                let cell_dir = bidi::detect_paragraph_direction(&cell_plain, direction);
+                reordered_cell =
+                    bidi::reorder_spans_for_display(cell_line.to_vec(), cell_dir, bidi_mode);
+                &reordered_cell
+            } else {
+                cell_line
+            };
         let alignment = alignments
             .get(index)
             .copied()
             .unwrap_or(TableAlignment::None);
         spans.push(Span::raw(" ".to_string()));
-        push_aligned_cell_spans(&mut spans, cell_line, *width, alignment, row_style);
+        push_aligned_cell_spans(
+            &mut spans,
+            display_cell,
+            width,
+            alignment,
+            row_style,
+            direction,
+        );
         spans.push(Span::raw(" ".to_string()));
         spans.push(Span::styled("│".to_string(), border_style));
     }
@@ -1080,10 +1237,16 @@ fn render_bordered_table<'a>(
         .any(|cells| cells.iter().any(|lines| lines.len() > 1));
 
     let border_style = table_border_style();
+    let direction = builder.direction;
+    let visual_column_widths: Vec<usize> = if direction.is_rtl() {
+        column_widths.iter().copied().rev().collect()
+    } else {
+        column_widths.clone()
+    };
 
     builder.end_line();
-    builder.push_line_styled(
-        horizontal_border('┌', '┬', '┐', &column_widths),
+    builder.push_preordered_line_styled(
+        horizontal_border('┌', '┬', '┐', &visual_column_widths),
         border_style,
     );
 
@@ -1095,25 +1258,26 @@ fn render_bordered_table<'a>(
         };
         let row_height = wrapped_cells.iter().map(Vec::len).max().unwrap_or(1);
         for subrow_index in 0..row_height {
-            builder.push_line_spans(build_table_subrow_spans(
+            builder.push_preordered_line_spans(build_table_subrow_spans(
                 wrapped_cells,
                 subrow_index,
                 &column_widths,
                 alignments,
                 row_style,
+                direction,
             ));
         }
         let is_last_row = row_index + 1 >= rows.len();
         if !is_last_row && (row_index == 0 || any_body_row_wrapped) {
-            builder.push_line_styled(
-                horizontal_border('├', '┼', '┤', &column_widths),
+            builder.push_preordered_line_styled(
+                horizontal_border('├', '┼', '┤', &visual_column_widths),
                 border_style,
             );
         }
     }
 
-    builder.push_line_styled(
-        horizontal_border('└', '┴', '┘', &column_widths),
+    builder.push_preordered_line_styled(
+        horizontal_border('└', '┴', '┘', &visual_column_widths),
         border_style,
     );
 }
@@ -1125,34 +1289,80 @@ fn quote_prefix_spans(depth: usize) -> Vec<Span<'static>> {
         .collect()
 }
 
-fn blank_line_spans(depth: usize) -> Vec<Span<'static>> {
+fn quote_suffix_spans(depth: usize) -> Vec<Span<'static>> {
+    let gutter_style = Style::default().fg(Color::DarkGray);
+    (0..depth)
+        .map(|_| Span::styled(" │", gutter_style))
+        .collect()
+}
+
+fn blank_line_spans(depth: usize, direction: TextDirection) -> Vec<Span<'static>> {
     if depth == 0 {
         return Vec::new();
     }
     let gutter_style = Style::default().fg(Color::DarkGray);
     let mut spans = Vec::with_capacity(depth);
-    for _ in 0..(depth - 1) {
-        spans.push(Span::styled("│ ", gutter_style));
+    if direction.is_rtl() {
+        spans.push(Span::styled("│", gutter_style));
+        for _ in 0..(depth - 1) {
+            spans.push(Span::styled(" │", gutter_style));
+        }
+    } else {
+        for _ in 0..(depth - 1) {
+            spans.push(Span::styled("│ ", gutter_style));
+        }
+        spans.push(Span::styled("│", gutter_style));
     }
-    spans.push(Span::styled("│", gutter_style));
     spans
 }
 
+fn spans_grapheme_count(spans: &[Span<'_>]) -> usize {
+    spans
+        .iter()
+        .map(|s| s.content.graphemes(true).count())
+        .sum()
+}
+
 struct MdBuilder {
-    lines: Vec<Vec<Span<'static>>>,
+    direction: TextDirection,
+    lines: Vec<LogicalHistoryLine>,
     current_line: Vec<Span<'static>>,
+    pending_rtl_suffix: Vec<Span<'static>>,
     quote_depth: usize,
     pending_blank_depth: Option<usize>,
 }
 
 impl MdBuilder {
-    fn new() -> Self {
+    fn new(direction: TextDirection) -> Self {
         Self {
+            direction,
             lines: Vec::new(),
             current_line: Vec::new(),
+            pending_rtl_suffix: Vec::new(),
             quote_depth: 0,
             pending_blank_depth: None,
         }
+    }
+
+    fn line_with_dir(&self, spans: Vec<Span<'static>>, dir: TextDirection) -> Line<'static> {
+        let mut line = Line::from(spans);
+        if dir.is_rtl() {
+            line = line.alignment(Alignment::Right);
+        } else if self.direction.is_rtl() {
+            line = line.alignment(Alignment::Left);
+        }
+        line
+    }
+
+    fn push_pending_rtl_suffix(&mut self, spans: Vec<Span<'static>>) {
+        if !self.pending_rtl_suffix.is_empty() {
+            self.end_line();
+        }
+        self.pending_rtl_suffix = spans;
+    }
+
+    fn prepend_pending_rtl_suffix(&mut self, span: Span<'static>) {
+        self.pending_rtl_suffix.insert(0, span);
     }
 
     fn enter_quote(&mut self) {
@@ -1167,14 +1377,26 @@ impl MdBuilder {
         if let Some(depth) = self.pending_blank_depth.take()
             && !self.lines.is_empty()
         {
-            self.lines.push(blank_line_spans(depth));
+            let spans = blank_line_spans(depth, self.direction);
+            let chrome = if self.direction.is_rtl() {
+                spans_grapheme_count(&spans)
+            } else {
+                0
+            };
+            let line = self.line_with_dir(spans, self.direction);
+            let entry = if chrome > 0 {
+                LogicalHistoryLine::with_rtl_chrome(line, chrome)
+            } else {
+                LogicalHistoryLine::plain(line)
+            };
+            self.lines.push(entry);
         }
     }
 
     fn push_span(&mut self, span: Span<'static>) {
         if self.current_line.is_empty() {
             self.flush_pending_blank();
-            if self.quote_depth > 0 {
+            if self.quote_depth > 0 && self.direction.is_ltr() {
                 self.current_line
                     .extend(quote_prefix_spans(self.quote_depth));
             }
@@ -1186,18 +1408,100 @@ impl MdBuilder {
         self.push_line_spans(vec![Span::styled(text, style)]);
     }
 
+    fn push_preordered_line_styled(&mut self, text: String, style: Style) {
+        self.push_preordered_line_spans(vec![Span::styled(text, style)]);
+    }
+
+    fn push_ltr_line_styled(&mut self, text: String, style: Style) {
+        self.end_line();
+        self.flush_pending_blank();
+        let mut line = if self.quote_depth > 0 {
+            quote_prefix_spans(self.quote_depth)
+        } else {
+            Vec::new()
+        };
+        line.push(Span::styled(text, style));
+        let rendered = self.line_with_dir(line, TextDirection::Ltr);
+        self.lines.push(LogicalHistoryLine::plain(rendered));
+    }
+
     fn push_line_spans(&mut self, spans: Vec<Span<'static>>) {
         self.end_line();
         self.flush_pending_blank();
-        let mut line = quote_prefix_spans(self.quote_depth);
+        let mut line = if self.direction.is_ltr() {
+            quote_prefix_spans(self.quote_depth)
+        } else {
+            Vec::new()
+        };
         line.extend(spans);
-        self.lines.push(line);
+        let mut chrome = 0usize;
+        if self.direction.is_rtl() && self.quote_depth > 0 {
+            let quote_spans = quote_suffix_spans(self.quote_depth);
+            chrome = spans_grapheme_count(&quote_spans);
+            line.extend(quote_spans);
+        }
+        let rendered = self.line_with_dir(line, self.direction);
+        let entry = if chrome > 0 {
+            LogicalHistoryLine::with_rtl_chrome(rendered, chrome)
+        } else {
+            LogicalHistoryLine::plain(rendered)
+        };
+        self.lines.push(entry);
+    }
+
+    fn push_preordered_line_spans(&mut self, spans: Vec<Span<'static>>) {
+        self.end_line();
+        self.flush_pending_blank();
+        let mut line = if self.direction.is_ltr() {
+            quote_prefix_spans(self.quote_depth)
+        } else {
+            Vec::new()
+        };
+        line.extend(spans);
+        if self.direction.is_rtl() && self.quote_depth > 0 {
+            line.extend(quote_suffix_spans(self.quote_depth));
+        }
+        let rendered = self.line_with_dir(line, self.direction);
+        self.lines.push(LogicalHistoryLine::preordered(rendered));
     }
 
     fn end_line(&mut self) {
         if !self.current_line.is_empty() {
-            let line = std::mem::take(&mut self.current_line);
-            self.lines.push(line);
+            let mut line = std::mem::take(&mut self.current_line);
+            let mut chrome = 0usize;
+            if self.direction.is_rtl() {
+                if !self.pending_rtl_suffix.is_empty() {
+                    let suffix = std::mem::take(&mut self.pending_rtl_suffix);
+                    chrome = chrome.saturating_add(spans_grapheme_count(&suffix));
+                    line.extend(suffix);
+                }
+                if self.quote_depth > 0 {
+                    let quote_spans = quote_suffix_spans(self.quote_depth);
+                    chrome = chrome.saturating_add(spans_grapheme_count(&quote_spans));
+                    line.extend(quote_spans);
+                }
+            }
+            let rendered = self.line_with_dir(line, self.direction);
+            let entry = if chrome > 0 {
+                LogicalHistoryLine::with_rtl_chrome(rendered, chrome)
+            } else {
+                LogicalHistoryLine::plain(rendered)
+            };
+            self.lines.push(entry);
+        } else if self.direction.is_rtl() && !self.pending_rtl_suffix.is_empty() {
+            self.flush_pending_blank();
+            let mut line = std::mem::take(&mut self.pending_rtl_suffix);
+            let mut chrome = spans_grapheme_count(&line);
+            if self.quote_depth > 0 {
+                let quote_spans = quote_suffix_spans(self.quote_depth);
+                chrome = chrome.saturating_add(spans_grapheme_count(&quote_spans));
+                line.extend(quote_spans);
+            }
+            let rendered = self.line_with_dir(line, self.direction);
+            self.lines
+                .push(LogicalHistoryLine::with_rtl_chrome(rendered, chrome));
+        } else {
+            self.pending_rtl_suffix.clear();
         }
     }
 
@@ -1211,10 +1515,12 @@ impl MdBuilder {
         }
     }
 
-    fn into_lines(mut self) -> Vec<Vec<Span<'static>>> {
+    fn into_lines(mut self) -> Vec<LogicalHistoryLine> {
         self.end_line();
         if self.lines.is_empty() {
-            vec![vec![]]
+            vec![LogicalHistoryLine::plain(
+                self.line_with_dir(Vec::new(), self.direction),
+            )]
         } else {
             self.lines
         }
@@ -1631,6 +1937,161 @@ See [guide](https://example.com/guide) and https://example.com.\n\n\
             joined.matches(warn).count(),
             4,
             "VS16 emoji must stay intact: {rendered:#?}"
+        );
+    }
+
+    #[test]
+    fn rtl_markdown_mirrors_chrome_reverses_tables_keeps_code_ltr_and_separates_cache() {
+        use crate::locale::TextDirection;
+        use ratatui::layout::Alignment;
+
+        let doc = "# عنوان\n\n\
+فقرة نصية.\n\n\
+> اقتباس\n\n\
+- عنصر قائمة\n\
+- [x] مهمة منجزة\n\n\
+```rust\nlet x = 1;\n```\n\n\
+| أول | ثاني |\n\
+| --- | --- |\n\
+| أ | ب |";
+
+        let rtl_lines =
+            super::markdown_lines_with_width_and_direction(doc, Some(50), TextDirection::Rtl);
+        let plain = |line: &ratatui::text::Line<'_>| -> String {
+            line.spans.iter().map(|s| s.content.as_ref()).collect()
+        };
+
+        // Heading and prose are right-aligned in RTL.
+        let heading = rtl_lines
+            .iter()
+            .find(|l| plain(l).contains("عنوان"))
+            .expect("heading line");
+        assert_eq!(heading.alignment, Some(Alignment::Right));
+
+        let prose = rtl_lines
+            .iter()
+            .find(|l| plain(l).contains("فقرة"))
+            .expect("prose line");
+        assert_eq!(prose.alignment, Some(Alignment::Right));
+
+        // Blockquote gutter `│` sits on the trailing (right) side in RTL.
+        let quote = rtl_lines
+            .iter()
+            .find(|l| plain(l).contains("اقتباس"))
+            .expect("blockquote line");
+        assert_eq!(quote.alignment, Some(Alignment::Right));
+        assert!(
+            plain(quote).trim_end().ends_with('│'),
+            "RTL blockquote should place vertical bar on trailing right edge: {:?}",
+            plain(quote)
+        );
+
+        // Bullet and task markers sit on the trailing (right) side in RTL.
+        let bullet = rtl_lines
+            .iter()
+            .find(|l| plain(l).contains("عنصر قائمة"))
+            .expect("bullet line");
+        assert_eq!(bullet.alignment, Some(Alignment::Right));
+        assert!(
+            plain(bullet).ends_with(" -"),
+            "RTL bullet should be trailing: {:?}",
+            plain(bullet)
+        );
+
+        let task = rtl_lines
+            .iter()
+            .find(|l| plain(l).contains("مهمة منجزة"))
+            .expect("task line");
+        assert_eq!(task.alignment, Some(Alignment::Right));
+        assert!(
+            plain(task).ends_with(" [x] -"),
+            "RTL task checkbox should be trailing: {:?}",
+            plain(task)
+        );
+
+        // Fenced code blocks stay strictly Left-aligned even inside an RTL document.
+        let code_line = rtl_lines
+            .iter()
+            .find(|l| plain(l).contains("let x = 1;"))
+            .expect("code block line");
+        assert_eq!(
+            code_line.alignment,
+            Some(Alignment::Left),
+            "code block must stay strictly LTR inside RTL markdown"
+        );
+
+        // Bordered GFM table reverses columns in RTL so col 0 ("أول") sits on the right of col 1 ("ثاني").
+        let header_row = rtl_lines
+            .iter()
+            .find(|l| {
+                let s = plain(l);
+                s.contains("أول") && s.contains("ثاني")
+            })
+            .expect("RTL table header row");
+        assert_eq!(header_row.alignment, Some(Alignment::Right));
+        let header_plain = plain(header_row);
+        let pos_col1 = header_plain.find("ثاني").expect("col 1");
+        let pos_col0 = header_plain.find("أول").expect("col 0");
+        assert!(
+            pos_col1 < pos_col0,
+            "RTL table should reverse columns (col 1 left of col 0): {header_plain:?}"
+        );
+
+        // Cache key must separate LTR and RTL renders of identical markdown.
+        let ltr_lines =
+            super::markdown_lines_with_width_and_direction(doc, Some(50), TextDirection::Ltr);
+        let ltr_header = ltr_lines
+            .iter()
+            .find(|l| {
+                let s = plain(l);
+                s.contains("أول") && s.contains("ثاني")
+            })
+            .expect("LTR table header row");
+        let ltr_header_plain = plain(ltr_header);
+        assert!(
+            ltr_header_plain.find("أول").unwrap() < ltr_header_plain.find("ثاني").unwrap(),
+            "LTR table must keep original column order (cache must not bleed RTL): {ltr_header_plain:?}"
+        );
+    }
+
+    #[test]
+    fn rtl_markdown_list_items_preserve_markers_before_block_children() {
+        use crate::locale::TextDirection;
+        use ratatui::layout::Alignment;
+
+        let doc = "- ```rust\n  let x = 1;\n  ```\n\n\
+1. > اقتباس\n\n\
+- [x]\n  | أ | ب |\n  | - | - |\n  | 1 | 2 |";
+
+        let rtl_lines =
+            super::markdown_lines_with_width_and_direction(doc, Some(40), TextDirection::Rtl);
+        let plain: Vec<(Option<Alignment>, String)> = rtl_lines
+            .iter()
+            .map(|l| {
+                (
+                    l.alignment,
+                    l.spans.iter().map(|s| s.content.as_ref()).collect(),
+                )
+            })
+            .collect();
+
+        assert!(
+            plain
+                .iter()
+                .any(|(align, s)| *align == Some(Alignment::Right) && s == " -"),
+            "RTL list item starting with code block must flush bullet marker: {plain:?}"
+        );
+        assert!(
+            plain
+                .iter()
+                .any(|(align, s)| *align == Some(Alignment::Right) && s == " .1"),
+            "RTL ordered item starting with blockquote must flush numeric marker: {plain:?}"
+        );
+        assert!(
+            plain
+                .iter()
+                .any(|(align, s)| *align == Some(Alignment::Right) && s == " [x] -"),
+            "RTL task item starting with table must flush checkbox + bullet marker: {plain:?}"
         );
     }
 }

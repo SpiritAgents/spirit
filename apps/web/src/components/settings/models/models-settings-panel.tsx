@@ -3,6 +3,7 @@ import { Search } from "@spiritagent/icons/search";
 import { AlertTriangle, Layers, RefreshCw } from "lucide-react";
 import { useCallback, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
+import { useIsRtl } from "@/lib/direction";
 
 import {
   ModelCatalogDetailPanel,
@@ -169,6 +170,7 @@ export function ModelsSettingsPanel({
   | "onOpenExternalUrl"
 >) {
   const { t, i18n } = useTranslation();
+  const isRtl = useIsRtl();
   const [providerDialogOpen, setProviderDialogOpen] = useState(false);
   const [providerQuery, setProviderQuery] = useState("");
   const providerSearchInputRef = useRef<HTMLInputElement>(null);
@@ -946,7 +948,7 @@ export function ModelsSettingsPanel({
                     </RovingFocusGroup>
                     <TooltipContent
                       appearance="detail"
-                      side="right"
+                      side={isRtl ? "left" : "right"}
                       align="start"
                       sideOffset={8}
                       collisionPadding={16}
@@ -1259,7 +1261,7 @@ export function ModelsSettingsPanel({
           <div className="grid gap-3 py-1">
             <div className="relative">
               <Search
-                className="pointer-events-none absolute left-3 top-1/2 z-10 size-3.5 -translate-y-1/2 text-muted-foreground"
+                className="pointer-events-none absolute start-3 top-1/2 z-10 size-3.5 -translate-y-1/2 text-muted-foreground"
                 aria-hidden
                 strokeWidth={1.75}
               />
@@ -1270,7 +1272,7 @@ export function ModelsSettingsPanel({
                 onKeyDown={handleProviderSearchKeyDown}
                 placeholder={t("common.search")}
                 autoComplete="off"
-                className="pl-9 pr-3.5"
+                className="ps-9 pe-3.5"
               />
             </div>
             <ProviderFeaturedSection

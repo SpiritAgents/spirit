@@ -6,6 +6,7 @@ import { Clock } from "lucide-react";
 import { TEXT_LINK_POPOVER_CLASS } from "@spiritagent/ui/link";
 
 import { ExtensionTabIcon } from "@/components/extension-tab-icon";
+import { useIsRtl } from "@/lib/direction";
 import { needsCjkSpaceBetween } from "@spiritagent/ui/cjk";
 import {
   DropdownMenu,
@@ -189,6 +190,7 @@ function ContributedTriggerItem({
   onOpenChange?: (open: boolean) => void;
 }) {
   const { t } = useTranslation();
+  const isRtl = useIsRtl();
   const authorization = contribution.authorization;
   const needsAuthorization = authorization && authorization.configured === false;
   const content = (
@@ -208,7 +210,7 @@ function ContributedTriggerItem({
             </DropdownMenuItem>
           </span>
         </TooltipTrigger>
-        <TooltipContent side="right" sideOffset={8}>
+        <TooltipContent side={isRtl ? "left" : "right"} sideOffset={8}>
           <span>
             {renderAuthorizationRequiredHint(
               t("automations.trigger.authorizationRequired", { name: contribution.name }),

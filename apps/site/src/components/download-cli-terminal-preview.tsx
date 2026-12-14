@@ -1,4 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Direction } from "radix-ui";
 import { product } from "@spiritagent/product";
 
 import { useI18n } from "@/i18n/provider";
@@ -40,6 +41,7 @@ type DownloadCliTerminalPreviewProps = {
  */
 export function DownloadCliTerminalPreview({ className }: DownloadCliTerminalPreviewProps) {
   const { messages } = useI18n();
+  const dir = Direction.useDirection();
   const copy = messages.download;
 
   const inputRowRef = useRef<HTMLDivElement>(null);
@@ -77,6 +79,7 @@ export function DownloadCliTerminalPreview({ className }: DownloadCliTerminalPre
 
   return (
     <div
+      dir="ltr"
       className={cn(
         "notranslate relative flex h-full min-h-0 flex-col overflow-hidden rounded-md border border-foreground/12 bg-background font-mono [font-variant-ligatures:none] shadow-[0_18px_48px_-12px_rgba(0,0,0,0.18)] dark:border-white/12 dark:bg-[#0a0a0a] dark:shadow-[0_18px_48px_rgba(0,0,0,0.55)]",
         className,
@@ -124,6 +127,7 @@ export function DownloadCliTerminalPreview({ className }: DownloadCliTerminalPre
           {composerLines.bottom}
         </pre>
         <div
+          dir={dir}
           translate="yes"
           className="mt-1 overflow-hidden text-[8px] leading-tight whitespace-pre text-foreground/35"
         >

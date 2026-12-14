@@ -1,5 +1,8 @@
 import {
+  createContext,
+  createElement,
   startTransition,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -8,7 +11,9 @@ import {
   type ComponentType,
 } from "react";
 import { math } from "@streamdown/math";
-import { Streamdown, type BlockProps } from "streamdown";
+import { Block, detectTextDirection, Streamdown, type BlockProps } from "streamdown";
+
+import { DirectionProvider, useDirection } from "../direction.js";
 
 import type { ReadManagedImagePreviewDataUrl } from "./markdown-image.js";
 import type { ReadManagedVideoPreviewUrl } from "./markdown-video.js";
@@ -60,6 +65,7 @@ export type SpiritStreamdownMarkdownProps = {
   linkComponent?: ComponentType<MarkdownLinkComponentProps>;
   enableMermaid?: boolean;
   enableMath?: boolean;
+  dir?: ComponentProps<typeof Streamdown>["dir"];
 };
 
 function createStreamingLatch(initialStreaming: boolean) {
@@ -88,6 +94,18 @@ function createCommittedContentTracker(initialContent: string) {
   };
 }
 
+const StreamdownBlockComponentContext = createContext<ComponentType<BlockProps>>(Block);
+
+function DirectionAwareStreamdownBlock(props: BlockProps) {
+  const inheritedDir = useDirection();
+  const innerBlock = useContext(StreamdownBlockComponentContext);
+  return (
+    <DirectionProvider dir={props.dir ?? inheritedDir}>
+      {createElement(innerBlock, props)}
+    </DirectionProvider>
+  );
+}
+
 export function SpiritStreamdownMarkdown({
   resolvedDark,
   content,
@@ -109,8 +127,10 @@ export function SpiritStreamdownMarkdown({
   linkComponent,
   enableMermaid = true,
   enableMath = true,
+  dir = "auto",
 }: SpiritStreamdownMarkdownProps) {
   const onMarkdownLinkClick = useWorkspaceMarkdownLinkClick();
+  const inheritedDir = useDirection();
 
   // Keep Streamdown in per-block mode once an instance has streamed so finishing a stream
   // (`streaming: true -> false`) does not switch Streamdown from block list to monolithic static
@@ -204,26 +224,34 @@ export function SpiritStreamdownMarkdown({
     linkComponent,
   ]);
 
+  const resolvedStaticDir =
+    streamdownMode === "static" ? (dir === "auto" ? detectTextDirection(content) : dir) : undefined;
+
   return (
     <div data-spirit-markdown-root data-spirit-selectable="text" className="min-w-0">
       <MarkdownStreamingContext.Provider value={linkStreaming}>
-        <Streamdown
-          className={markdownMessageRootClassName(tone, className, size)}
-          mode={streamdownMode}
-          plugins={streamdownPlugins}
-          remarkPlugins={remarkPlugins}
-          components={components}
-          urlTransform={streamdownUrlTransform}
-          rehypePlugins={streamdownRehypePlugins}
-          controls={spiritStreamdownControls}
-          lineNumbers={false}
-          parseIncompleteMarkdown={streaming}
-          isAnimating={isAnimating}
-          animated={animated}
-          BlockComponent={BlockComponent}
-        >
-          {content}
-        </Streamdown>
+        <StreamdownBlockComponentContext.Provider value={BlockComponent ?? Block}>
+          <DirectionProvider dir={resolvedStaticDir ?? inheritedDir}>
+            <Streamdown
+              dir={dir}
+              className={markdownMessageRootClassName(tone, className, size)}
+              mode={streamdownMode}
+              plugins={streamdownPlugins}
+              remarkPlugins={remarkPlugins}
+              components={components}
+              urlTransform={streamdownUrlTransform}
+              rehypePlugins={streamdownRehypePlugins}
+              controls={spiritStreamdownControls}
+              lineNumbers={false}
+              parseIncompleteMarkdown={streaming}
+              isAnimating={isAnimating}
+              animated={animated}
+              BlockComponent={DirectionAwareStreamdownBlock}
+            >
+              {content}
+            </Streamdown>
+          </DirectionProvider>
+        </StreamdownBlockComponentContext.Provider>
       </MarkdownStreamingContext.Provider>
     </div>
   );

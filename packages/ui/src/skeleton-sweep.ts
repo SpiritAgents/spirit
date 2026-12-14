@@ -195,7 +195,9 @@ function tick(ts: number): void {
   const start = measurement.left - bandPx;
   const end = measurement.right;
   const eased = cubicBezierProgress(progress, ...SKELETON_SHIMMER_EASE);
-  paint(measurement.items, start + (end - start) * eased, bandPx);
+  const isRtl = typeof document !== "undefined" && document.documentElement?.dir === "rtl";
+  const x = isRtl ? end - (end - start) * eased : start + (end - start) * eased;
+  paint(measurement.items, x, bandPx);
   rafId = globalThis.requestAnimationFrame(tick);
 }
 

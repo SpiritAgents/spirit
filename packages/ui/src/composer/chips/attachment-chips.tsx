@@ -70,7 +70,7 @@ export function ElementChip({ attachment }: { attachment: BrowserElementAttachme
         <path d="M21.293 8.293a1 1 0 0 1 0 1.414l-1.586 1.586a1 1 0 0 1-1.414 0l-5.586-5.586a1 1 0 0 1 0-1.414l1.586-1.586a1 1 0 0 1 1.414 0z" />
         <circle cx="11" cy="13" r="2" />
       </ChipIconSvg>
-      <ChipLabel>{`<${attachment.tagName}>`}</ChipLabel>
+      <ChipLabel dir="ltr">{`<${attachment.tagName}>`}</ChipLabel>
     </NavigableChipShell>
   );
 }
@@ -136,7 +136,7 @@ export function PrDiffChip({ attachment }: { attachment: PrDiffAttachment }) {
       <ChipIconSvg className={PR_DIFF_CHIP_ICON_CLASS}>
         {prDiffIconPaths(attachment.status)}
       </ChipIconSvg>
-      <ChipLabel>
+      <ChipLabel dir="ltr">
         {formatPrDiffChipLabel(attachment.filename, attachment.lineStart, attachment.lineEnd)}
       </ChipLabel>
     </NavigableChipShell>
@@ -160,7 +160,7 @@ export function GitCommitChip({ attachment }: { attachment: GitCommitAttachment 
         <line x1="1.05" y1="12" x2="7" y2="12" />
         <line x1="17.01" y1="12" x2="22.96" y2="12" />
       </ChipIconSvg>
-      <ChipLabel>{formatGitCommitChipLabel(attachment.subject)}</ChipLabel>
+      <ChipLabel dir="ltr">{formatGitCommitChipLabel(attachment.subject)}</ChipLabel>
     </NavigableChipShell>
   );
 }
@@ -185,7 +185,7 @@ export function TerminalSnippetChip({ attachment }: { attachment: TerminalSnippe
         <polyline points="4 17 10 11 4 5" />
         <line x1="12" x2="20" y1="19" y2="19" />
       </ChipIconSvg>
-      <ChipLabel>
+      <ChipLabel dir="ltr">
         {formatTerminalChipLabel(attachment.terminalName, attachment.lineStart, attachment.lineEnd)}
       </ChipLabel>
     </NavigableChipShell>
@@ -218,7 +218,7 @@ export function FileSnippetChip({ attachment }: { attachment: FileSnippetAttachm
           size={WORKSPACE_FILE_ICON_CHIP_SIZE_PX}
         />
       </ChipIcon>
-      <ChipLabel>
+      <ChipLabel dir="ltr">
         {formatFileSnippetChipLabel(attachment.filePath, attachment.lineStart, attachment.lineEnd)}
       </ChipLabel>
     </NavigableChipShell>
@@ -246,7 +246,7 @@ export function MessageQuoteChip({ attachment }: { attachment: MessageQuoteAttac
           strokeWidth={1.75}
         />
       </ChipIcon>
-      <ChipLabel>{formatMessageQuoteChipLabel(attachment.selectedText)}</ChipLabel>
+      <ChipLabel dir="auto">{formatMessageQuoteChipLabel(attachment.selectedText)}</ChipLabel>
     </NavigableChipShell>
   );
 }

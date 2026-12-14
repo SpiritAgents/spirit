@@ -42,6 +42,7 @@ export class RendererErrorBoundary extends Component<
       // readable error if the IPC bridge is unavailable (for example, web hosts).
       return (
         <pre
+          dir="ltr"
           role="alert"
           className="m-0 min-h-screen overflow-auto bg-background p-6 text-sm whitespace-pre-wrap text-foreground"
         >

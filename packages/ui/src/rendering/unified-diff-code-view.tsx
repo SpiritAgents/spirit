@@ -202,6 +202,7 @@ function VirtualizedUnifiedDiffCodeView({
   return (
     <div
       ref={rootRef}
+      dir="ltr"
       data-diff-virtualized="true"
       className={cn(
         "tool-call-diff unified-diff-root min-w-0",
@@ -263,6 +264,7 @@ export function UnifiedDiffCodeView({
 
   return (
     <div
+      dir="ltr"
       className={cn(
         "tool-call-diff unified-diff-root min-w-0",
         gutter === "unified" && "tool-call-diff--single-gutter",

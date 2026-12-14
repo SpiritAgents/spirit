@@ -29,6 +29,7 @@ export function Switch({
           "pointer-events-none block rounded-full bg-background shadow-sm transition-[translate,transform,background-color] duration-150",
           "group-data-[size=default]/switch:size-[14.4px] group-data-[size=sm]/switch:size-[10px]",
           "group-data-[size=default]/switch:data-checked:translate-x-[13.6px] group-data-[size=sm]/switch:data-checked:translate-x-[10px]",
+          "rtl:group-data-[size=default]/switch:data-checked:-translate-x-[13.6px] rtl:group-data-[size=sm]/switch:data-checked:-translate-x-[10px]",
           "data-unchecked:translate-x-0",
           "dark:data-unchecked:bg-primary",
         )}

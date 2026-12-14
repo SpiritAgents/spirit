@@ -39,7 +39,7 @@ export function PreviewImageGenerationToolCard({ tool }: { tool: ToolBlockSnapsh
   const cardClassName = cn(
     "group/image-card relative aspect-square w-full overflow-hidden rounded-md border border-border/45 bg-muted/20 transition-colors duration-200",
     canInteract &&
-      "block cursor-zoom-in text-left hover:border-border/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+      "block cursor-zoom-in text-start hover:border-border/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
     tool.phase === "failed" && "border-destructive/45 bg-destructive/5",
   );
 
@@ -64,7 +64,7 @@ export function PreviewImageGenerationToolCard({ tool }: { tool: ToolBlockSnapsh
           <span
             aria-hidden
             className={cn(
-              "pointer-events-none absolute right-3 bottom-3 z-10 inline-flex items-center justify-center",
+              "pointer-events-none absolute end-3 bottom-3 z-10 inline-flex items-center justify-center",
               IMAGE_PREVIEW_FLOATING_ACTION_BUTTON_CLASS,
               floatingActionCardRevealClass,
             )}
@@ -94,7 +94,10 @@ export function PreviewImageGenerationToolCard({ tool }: { tool: ToolBlockSnapsh
       )}
 
       {tool.phase === "failed" && tool.outputExcerpt ? (
-        <pre className="mt-2 whitespace-pre-wrap rounded-md border border-destructive/20 bg-destructive/5 p-2 font-mono text-xs leading-relaxed text-destructive">
+        <pre
+          dir="ltr"
+          className="mt-2 whitespace-pre-wrap rounded-md border border-destructive/20 bg-destructive/5 p-2 font-mono text-xs leading-relaxed text-destructive"
+        >
           {tool.outputExcerpt}
         </pre>
       ) : null}

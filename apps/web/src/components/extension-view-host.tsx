@@ -2,7 +2,7 @@ import { LoaderCircle } from "@spiritagent/icons/loader-circle";
 import { openExtensionDetails } from "@/lib/extension-navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { registerLocaleFrameSync } from "@/lib/i18n";
+import { getLocaleDirection, registerLocaleFrameSync } from "@/lib/i18n";
 
 import { Button } from "@spiritagent/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@spiritagent/ui/dialog";
@@ -153,12 +153,14 @@ export function ExtensionViewHost({
   const buildContextPayload = useCallback(
     (localeOverride?: string) => {
       if (!identity) return null;
+      const locale = localeOverride ?? i18n.resolvedLanguage ?? i18n.language;
       return {
         type: EXTENSION_PAGE_CONTEXT,
         ...identity,
         params: openRequest?.params ?? null,
         visible: dialogOpen,
-        locale: localeOverride ?? i18n.resolvedLanguage ?? i18n.language,
+        locale,
+        dir: getLocaleDirection(locale),
         theme: { ...collectHostDocumentChrome(), cssText: collectHostThemeCssText() },
       };
     },

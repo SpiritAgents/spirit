@@ -36,13 +36,15 @@ function PrCommitRow({
       {commit.url && onOpenExternal ? (
         <button
           type="button"
-          className="block w-full truncate text-left text-xs leading-relaxed text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+          className="block w-full truncate text-start text-xs leading-relaxed text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
           onClick={openCommit}
         >
-          {commit.subject}
+          <bdi dir="auto">{commit.subject}</bdi>
         </button>
       ) : (
-        <p className="truncate text-xs leading-relaxed text-foreground">{commit.subject}</p>
+        <p className="truncate text-xs leading-relaxed text-foreground">
+          <bdi dir="auto">{commit.subject}</bdi>
+        </p>
       )}
       <div className="flex min-w-0 items-center gap-2">
         <img
@@ -51,7 +53,7 @@ function PrCommitRow({
           className="size-5 shrink-0 rounded-full bg-muted object-cover"
         />
         <span className="truncate text-xs font-normal text-foreground/80">
-          {commit.authorLogin}
+          <bdi dir="ltr">{commit.authorLogin}</bdi>
         </span>
         <time
           className="shrink-0 text-[11px] text-muted-foreground/75 dark:text-muted-foreground/65"

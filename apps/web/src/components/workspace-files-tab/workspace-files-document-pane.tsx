@@ -92,7 +92,7 @@ export function WorkspaceFilesDocumentPane({
   const { t } = useTranslation();
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden pl-2">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden ps-2">
       <div className="min-h-0 min-w-0 flex-1 overflow-hidden">
         {doc?.status === "loading" ? (
           <div className="h-full min-h-0 w-full" />

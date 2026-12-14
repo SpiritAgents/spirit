@@ -52,6 +52,7 @@ export function ReviewCommentHunkView({
     }
     return (
       <pre
+        dir="ltr"
         className={cn(
           "w-full overflow-x-auto whitespace-pre border border-border/20 p-2 font-mono text-xs leading-relaxed text-muted-foreground",
           reviewDiffSurfaceClass(surface),
@@ -89,6 +90,7 @@ export function ReviewCommentHunkView({
 
   return (
     <ScrollArea
+      dir="ltr"
       className={cn(
         "max-h-48 rounded-md border border-border/20",
         reviewDiffSurfaceClass(surface),

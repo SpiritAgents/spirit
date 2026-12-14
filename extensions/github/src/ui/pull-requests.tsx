@@ -4,6 +4,7 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { I18nextProvider } from "react-i18next";
+import { Direction } from "radix-ui";
 import { GitPullRequest, GitPullRequestClosed, GitPullRequestDraft } from "lucide-react";
 import { cjkSpacingPlugin, FALLBACK_LANGUAGE } from "@spiritagent/i18n";
 import { WorkspaceMarkdownLinkProvider } from "@spiritagent/ui/rendering";
@@ -11,6 +12,7 @@ import type { PullRequestChipStatus } from "@spiritagent/ui/composer";
 import {
   createPageI18n,
   getSpiritTabBridge,
+  resolvePageDirection,
   subscribePageContext,
   type SpiritDesktopTabPageContext,
 } from "@spiritagent/extension-sdk";
@@ -47,6 +49,7 @@ async function start() {
     instance: i18next.createInstance(),
     resources,
     locale: initial.locale,
+    dir: initial.dir,
     fallbackLocale: FALLBACK_LANGUAGE,
     plugins: [cjkSpacingPlugin],
   });
@@ -100,53 +103,56 @@ async function start() {
       document.addEventListener("click", handleLink);
       return () => document.removeEventListener("click", handleLink);
     }, [openLink]);
+    const dir = resolvePageDirection(context.locale, context.dir);
     return (
-      <I18nextProvider i18n={i18n}>
-        <GitHubPageProvider context={context}>
-          <GitHubLayoutProvider initial={initialLayout} save={saveLayout} onError={reportError}>
-            <WorkspaceMarkdownLinkProvider
-              onLinkClick={(url, event) => {
-                event.preventDefault();
-                openLink(url);
-                return true;
-              }}
-            >
-              <div
-                data-workspace-tools-split
-                className="relative flex h-full min-h-0 flex-col overflow-hidden"
+      <Direction.DirectionProvider dir={dir}>
+        <I18nextProvider i18n={i18n}>
+          <GitHubPageProvider context={context}>
+            <GitHubLayoutProvider initial={initialLayout} save={saveLayout} onError={reportError}>
+              <WorkspaceMarkdownLinkProvider
+                onLinkClick={(url, event) => {
+                  event.preventDefault();
+                  openLink(url);
+                  return true;
+                }}
               >
-                {error ? (
-                  <p role="alert" className="px-3 pt-2 text-xs text-destructive">
-                    {error}
-                  </p>
-                ) : null}
-                <WorkspacePrTab
-                  key={`${context.workspaceRoot}:${context.authorizationConfigured}`}
-                  {...api}
-                  gitSnapshot={context.workspace}
-                  isActive={context.visible}
-                  prTabEnabled
-                  onAuthorize={() => {
-                    void page.openExtensionDetails().catch(reportError);
-                  }}
-                  onOpenExternal={external}
-                  prRevealEnabled={Boolean(reveal)}
-                  prRevealNonce={reveal ? (context.navigationRevision ?? 0) + 1 : 0}
-                  prRevealRequest={reveal}
-                  onPrDiffAddToThread={(attachment) => {
-                    void page.addAttachment({ kind: "prDiff", ...attachment }).catch(reportError);
-                  }}
-                  onTitleChange={(title) =>
-                    page.setChrome({ title: title ?? i18n.t("workspace.prTab") })
-                  }
-                  onPrStatusChange={(status) => page.setChrome({ icon: statusIcon(status) })}
-                  className="min-h-0 flex-1"
-                />
-              </div>
-            </WorkspaceMarkdownLinkProvider>
-          </GitHubLayoutProvider>
-        </GitHubPageProvider>
-      </I18nextProvider>
+                <div
+                  data-workspace-tools-split
+                  className="relative flex h-full min-h-0 flex-col overflow-hidden"
+                >
+                  {error ? (
+                    <p role="alert" className="px-3 pt-2 text-xs text-destructive">
+                      {error}
+                    </p>
+                  ) : null}
+                  <WorkspacePrTab
+                    key={`${context.workspaceRoot}:${context.authorizationConfigured}`}
+                    {...api}
+                    gitSnapshot={context.workspace}
+                    isActive={context.visible}
+                    prTabEnabled
+                    onAuthorize={() => {
+                      void page.openExtensionDetails().catch(reportError);
+                    }}
+                    onOpenExternal={external}
+                    prRevealEnabled={Boolean(reveal)}
+                    prRevealNonce={reveal ? (context.navigationRevision ?? 0) + 1 : 0}
+                    prRevealRequest={reveal}
+                    onPrDiffAddToThread={(attachment) => {
+                      void page.addAttachment({ kind: "prDiff", ...attachment }).catch(reportError);
+                    }}
+                    onTitleChange={(title) =>
+                      page.setChrome({ title: title ?? i18n.t("workspace.prTab") })
+                    }
+                    onPrStatusChange={(status) => page.setChrome({ icon: statusIcon(status) })}
+                    className="min-h-0 flex-1"
+                  />
+                </div>
+              </WorkspaceMarkdownLinkProvider>
+            </GitHubLayoutProvider>
+          </GitHubPageProvider>
+        </I18nextProvider>
+      </Direction.DirectionProvider>
     );
   }
   createRoot(document.getElementById("root")!, {

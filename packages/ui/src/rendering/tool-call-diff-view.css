@@ -1,5 +1,6 @@
 /* unified diff: scoped to tool card / PR review containers, aligned with Spirit Desktop's background and subtle diff styling */
 .tool-call-diff {
+  direction: ltr;
   --diff-text-color: var(--foreground);
   --diff-font-family: var(--font-mono, ui-monospace, monospace);
   --diff-code-insert-background-color: color-mix(in oklab, #6ee7b7 7%, transparent);

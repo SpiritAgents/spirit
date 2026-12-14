@@ -44,7 +44,7 @@ function ModelCatalogDetailFieldSection({
       >
         {label}
       </span>
-      <span className="text-right leading-5 text-foreground/90">{value}</span>
+      <span className="text-end leading-5 text-foreground/90">{value}</span>
     </section>
   );
 }

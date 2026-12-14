@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef } from "react";
 
 import { useConversationSplit } from "@/contexts/conversation-split-context";
+import { isElementRtl } from "@/lib/direction";
 import { applyOverlayBox, applyOverlayBoxGeometry, hideOverlayBox } from "@/lib/pane-overlay-box";
 import {
   paneDropIndicatorRect,
@@ -79,6 +80,7 @@ export function ConversationPaneDropIndicator() {
       host.getBoundingClientRect(),
       paneDropTarget.zone,
       visibleZones,
+      isElementRtl(host),
     );
 
     if (!motionEnabledRef.current) {

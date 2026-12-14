@@ -1,14 +1,25 @@
 use super::*;
-use crate::subagent_display::{
-    has_active_subagent_tool_in_messages,
-    parse_pending_subagent_status_text as parse_subagent_status_text,
-    strip_subagent_spinner_prefix,
+use crate::{
+    bidi,
+    conversation_select::{
+        LogicalHistoryLine, LogicalLineMeta, WrappedRowMeta, apply_selection_to_wrapped_lines,
+        flatten_wrapped_history_with_meta, slice_history_row_by_meta,
+    },
+    locale::TextDirection,
+    subagent_display::{
+        has_active_subagent_tool_in_messages,
+        parse_pending_subagent_status_text as parse_subagent_status_text,
+        strip_subagent_spinner_prefix,
+    },
 };
+use ratatui::layout::Alignment;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
+use unicode_segmentation::UnicodeSegmentation;
 
 const TOOL_CARD_RAIL_SYMBOL: &str = "▌ ";
+const TOOL_CARD_RAIL_SYMBOL_RTL: &str = " ▐";
 const INNER_TOOL_CARD_GUTTER: &str = "  │ ";
 const TOOL_IMAGE_MAX_ROWS: u16 = 12;
 const TOOL_IMAGE_MEDIUM_ROWS: u16 = 8;
@@ -110,6 +121,7 @@ struct CachedWrappedBlock {
     logical_line_count: usize,
     wrapped_lines: Vec<Line<'static>>,
     plain_rows: Vec<String>,
+    row_metas: Vec<WrappedRowMeta>,
     logical_line_offsets: Vec<usize>,
     pending_image_block: Option<PendingHistoryImageRenderBlock>,
     tool_call_id: Option<String>,
@@ -137,6 +149,7 @@ struct WrappedHistorySegment {
 pub struct PlainHistoryRows {
     segments: Arc<Vec<WrappedHistorySegment>>,
     total_lines: usize,
+    wrap_width: u16,
 }
 
 impl PlainHistoryRows {
@@ -148,7 +161,7 @@ impl PlainHistoryRows {
         self.total_lines == 0
     }
 
-    pub fn get_row(&self, line_idx: usize) -> Option<&str> {
+    fn get_row_with_meta(&self, line_idx: usize) -> Option<(&str, WrappedRowMeta)> {
         if line_idx >= self.total_lines {
             return None;
         }
@@ -162,12 +175,20 @@ impl PlainHistoryRows {
         let seg = self.segments.get(seg_idx)?;
         let local = line_idx.checked_sub(seg.visual_start)?;
         if local < seg.block.plain_rows.len() {
-            seg.block.plain_rows.get(local).map(String::as_str)
+            let meta = seg.block.row_metas.get(local).copied().unwrap_or_default();
+            seg.block
+                .plain_rows
+                .get(local)
+                .map(|row| (row.as_str(), meta))
         } else if seg.has_trailing_blank && local == seg.block.plain_rows.len() {
-            Some("")
+            Some(("", WrappedRowMeta::default()))
         } else {
             None
         }
+    }
+
+    pub fn get_row(&self, line_idx: usize) -> Option<&str> {
+        self.get_row_with_meta(line_idx).map(|(row, _)| row)
     }
 
     pub fn selection_plain_text(&self, sel: NormRange) -> String {
@@ -177,7 +198,7 @@ impl PlainHistoryRows {
         let end = sel.line_end.min(self.total_lines.saturating_sub(1));
         let mut chunks: Vec<String> = Vec::with_capacity(end.saturating_sub(sel.line_start) + 1);
         for line_idx in sel.line_start..=end {
-            let Some(row) = self.get_row(line_idx) else {
+            let Some((row, meta)) = self.get_row_with_meta(line_idx) else {
                 break;
             };
             let cs = if line_idx == sel.line_start {
@@ -190,8 +211,12 @@ impl PlainHistoryRows {
             } else {
                 usize::MAX
             };
-            chunks.push(crate::conversation_select::slice_row_by_display_cols(
-                row, cs, ce,
+            chunks.push(slice_history_row_by_meta(
+                row,
+                meta,
+                self.wrap_width,
+                cs,
+                ce,
             ));
         }
         chunks.join("\n")
@@ -202,6 +227,7 @@ impl PlainHistoryRows {
 pub(in crate::ui) struct CachedWrappedHistory {
     segments: Arc<Vec<WrappedHistorySegment>>,
     pub(in crate::ui) total_visual_lines: usize,
+    pub(in crate::ui) wrap_width: u16,
     pub(in crate::ui) message_ranges: Arc<Vec<ConversationMessageRenderRange>>,
     pub(in crate::ui) image_blocks: Arc<Vec<HistoryImageRenderBlock>>,
 }
@@ -211,6 +237,7 @@ impl CachedWrappedHistory {
         PlainHistoryRows {
             segments: Arc::clone(&self.segments),
             total_lines: self.total_visual_lines,
+            wrap_width: self.wrap_width,
         }
     }
 
@@ -279,6 +306,7 @@ impl CachedWrappedHistory {
         }
         let end = start.saturating_add(count).min(self.total_visual_lines);
         let mut out = Vec::with_capacity(end - start);
+        let mut out_metas = Vec::with_capacity(end - start);
         let first_seg = match self
             .segments
             .binary_search_by_key(&start, |seg| seg.visual_start)
@@ -305,9 +333,15 @@ impl CachedWrappedHistory {
                         .iter()
                         .cloned(),
                 );
+                out_metas.extend(
+                    seg.block.row_metas[local_start..content_end]
+                        .iter()
+                        .copied(),
+                );
             }
             if seg.has_trailing_blank && local_end > content_len && local_start <= content_len {
                 out.push(Line::from(""));
+                out_metas.push(WrappedRowMeta::default());
             }
         }
 
@@ -323,7 +357,7 @@ impl CachedWrappedHistory {
                 col_end_excl: sel.col_end_excl,
             };
             if sel.line_end >= start && sel.line_start < end {
-                crate::conversation_select::apply_selection_to_wrapped_lines(&mut out, shifted);
+                apply_selection_to_wrapped_lines(&mut out, &out_metas, shifted, self.wrap_width);
             }
         }
         out
@@ -461,6 +495,8 @@ fn compute_message_block_key(
     app.show_aux_details.hash(&mut h);
     hooks_hash.hash(&mut h);
     locale_str.hash(&mut h);
+    app.direction.hash(&mut h);
+    bidi::bidi_display_mode().hash(&mut h);
 
     let message_id = global_idx + 1;
     let selected_rewind =
@@ -544,6 +580,8 @@ pub(in crate::ui) fn build_wrapped_history_cached(
     app.show_aux_details.hash(&mut assembly_hasher);
     hooks_hash.hash(&mut assembly_hasher);
     locale_str.hash(&mut assembly_hasher);
+    app.direction.hash(&mut assembly_hasher);
+    bidi::bidi_display_mode().hash(&mut assembly_hasher);
     skipped.hash(&mut assembly_hasher);
     start_index.hash(&mut assembly_hasher);
     standalone_insert_before.hash(&mut assembly_hasher);
@@ -603,21 +641,21 @@ pub(in crate::ui) fn build_wrapped_history_cached(
 
     let standalone_block: Option<Arc<CachedWrappedBlock>> = if render_standalone_pending_aux {
         effective_standalone_pending_aux.map(|pending_aux| {
-            let rendered = render_standalone_pending_aux_lines(
+            let rendered = render_standalone_pending_aux_history_lines(
                 pending_aux,
                 app.show_aux_details,
                 app.thinking_spinner_index,
                 standalone_animate,
                 Some(wrap_width as usize),
+                app.direction,
             );
-            let (wrapped_lines, plain_rows, logical_line_offsets) =
-                crate::conversation_select::flatten_wrapped_history_with_offsets(
-                    &rendered, wrap_width,
-                );
+            let (wrapped_lines, plain_rows, row_metas, logical_line_offsets) =
+                flatten_wrapped_history_with_meta(&rendered, wrap_width);
             Arc::new(CachedWrappedBlock {
                 logical_line_count: rendered.len(),
                 wrapped_lines,
                 plain_rows,
+                row_metas,
                 logical_line_offsets,
                 pending_image_block: None,
                 tool_call_id: None,
@@ -659,8 +697,12 @@ pub(in crate::ui) fn build_wrapped_history_cached(
         let block = if let Some(hit) = cached_block {
             hit
         } else {
-            let mut rendered =
-                render_message_lines_with_width(app, msg, global_idx, Some(wrap_width as usize));
+            let mut rendered = render_message_history_lines_with_width(
+                app,
+                msg,
+                global_idx,
+                Some(wrap_width as usize),
+            );
             let pending_image_block = if app.inline_mode {
                 None
             } else {
@@ -668,21 +710,21 @@ pub(in crate::ui) fn build_wrapped_history_cached(
                     let nested = tool.parent_tool_call_id.is_some();
                     let mut image_block = pending_image_block_for_tool(tool, max_width)?;
                     image_block.line_offset_in_block = rendered.len();
-                    rendered.extend(render_tool_image_placeholder_lines(
+                    rendered.extend(render_tool_image_placeholder_history_lines(
                         image_block.reserved_rows,
                         nested,
+                        app.direction,
                     ));
                     Some(image_block)
                 })
             };
-            let (wrapped_lines, plain_rows, logical_line_offsets) =
-                crate::conversation_select::flatten_wrapped_history_with_offsets(
-                    &rendered, wrap_width,
-                );
+            let (wrapped_lines, plain_rows, row_metas, logical_line_offsets) =
+                flatten_wrapped_history_with_meta(&rendered, wrap_width);
             let built = Arc::new(CachedWrappedBlock {
                 logical_line_count: rendered.len(),
                 wrapped_lines,
                 plain_rows,
+                row_metas,
                 logical_line_offsets,
                 pending_image_block,
                 tool_call_id: msg
@@ -728,20 +770,34 @@ pub(in crate::ui) fn build_wrapped_history_cached(
     let mut visual_cursor = 0usize;
 
     if skipped > 0 {
-        let skipped_line = Line::from(vec![
-            Span::styled("… ", Style::default().fg(Color::DarkGray)),
-            Span::styled(
-                t!("ui.history.skipped_messages", count = skipped).into_owned(),
-                Style::default()
-                    .fg(Color::DarkGray)
-                    .add_modifier(Modifier::ITALIC),
-            ),
-        ]);
-        let (wrapped_lines, plain_rows, logical_line_offsets) =
-            crate::conversation_select::flatten_wrapped_history_with_offsets(
-                &[skipped_line],
-                wrap_width,
-            );
+        let skipped_text = t!("ui.history.skipped_messages", count = skipped).into_owned();
+        let skipped_line = if app.direction.is_rtl() {
+            LogicalHistoryLine::with_rtl_chrome(
+                Line::from(vec![
+                    Span::styled(
+                        skipped_text,
+                        Style::default()
+                            .fg(Color::DarkGray)
+                            .add_modifier(Modifier::ITALIC),
+                    ),
+                    Span::styled(" …", Style::default().fg(Color::DarkGray)),
+                ])
+                .alignment(Alignment::Right),
+                2,
+            )
+        } else {
+            LogicalHistoryLine::plain(Line::from(vec![
+                Span::styled("… ", Style::default().fg(Color::DarkGray)),
+                Span::styled(
+                    skipped_text,
+                    Style::default()
+                        .fg(Color::DarkGray)
+                        .add_modifier(Modifier::ITALIC),
+                ),
+            ]))
+        };
+        let (wrapped_lines, plain_rows, row_metas, logical_line_offsets) =
+            flatten_wrapped_history_with_meta(&[skipped_line], wrap_width);
         let visual_len = wrapped_lines.len();
         segments.push(WrappedHistorySegment {
             visual_start: visual_cursor,
@@ -752,6 +808,7 @@ pub(in crate::ui) fn build_wrapped_history_cached(
                 logical_line_count: 1,
                 wrapped_lines,
                 plain_rows,
+                row_metas,
                 logical_line_offsets,
                 pending_image_block: None,
                 tool_call_id: None,
@@ -813,6 +870,7 @@ pub(in crate::ui) fn build_wrapped_history_cached(
     let assembled = CachedWrappedHistory {
         segments: Arc::new(segments),
         total_visual_lines: visual_cursor,
+        wrap_width,
         message_ranges: Arc::new(message_ranges),
         image_blocks: Arc::new(image_blocks),
     };
@@ -889,7 +947,11 @@ fn tool_image_x_offset(nested: bool) -> u16 {
     (base + extra) as u16
 }
 
-fn render_tool_image_placeholder_lines(rows: u16, nested: bool) -> Vec<Line<'static>> {
+fn render_tool_image_placeholder_history_lines(
+    rows: u16,
+    nested: bool,
+    direction: TextDirection,
+) -> Vec<LogicalHistoryLine> {
     let rail = patch_style_foreground(
         Style::default().fg(Color::Rgb(96, 110, 130)),
         cli_ui_border_color(CliUiHookSlot::MessageTool)
@@ -900,13 +962,26 @@ fn render_tool_image_placeholder_lines(rows: u16, nested: bool) -> Vec<Line<'sta
     (0..rows)
         .map(|_| {
             let mut spans = Vec::with_capacity(4);
-            if nested {
-                spans.push(Span::raw("  "));
-                spans.push(Span::styled("│ ", rail));
+            if direction.is_rtl() {
+                spans.push(Span::styled(TOOL_CARD_RAIL_SYMBOL_RTL, rail));
+                spans.push(Span::raw(indent));
+                if nested {
+                    spans.push(Span::styled(" │", rail));
+                    spans.push(Span::raw("  "));
+                }
+                LogicalHistoryLine::with_rtl_chrome(
+                    Line::from(spans).alignment(Alignment::Right),
+                    if nested { 8 } else { 4 },
+                )
+            } else {
+                if nested {
+                    spans.push(Span::raw("  "));
+                    spans.push(Span::styled("│ ", rail));
+                }
+                spans.push(Span::raw(indent));
+                spans.push(Span::styled(TOOL_CARD_RAIL_SYMBOL, rail));
+                LogicalHistoryLine::plain(Line::from(spans))
             }
-            spans.push(Span::raw(indent));
-            spans.push(Span::styled(TOOL_CARD_RAIL_SYMBOL, rail));
-            Line::from(spans)
         })
         .collect()
 }
@@ -1019,6 +1094,14 @@ pub(in crate::ui) fn should_hide_pending_assistant_placeholder(
 
 pub(in crate::ui) fn user_message_prefix_text() -> &'static str {
     "❯\u{00a0}"
+}
+
+pub(in crate::ui) fn user_message_prefix_text_for_dir(direction: TextDirection) -> &'static str {
+    if direction.is_rtl() {
+        "\u{00a0}❮"
+    } else {
+        "❯\u{00a0}"
+    }
 }
 
 pub(in crate::ui) fn message_gutter_padding() -> &'static str {
@@ -1138,13 +1221,14 @@ pub(in crate::ui) fn render_pending_aux_lines(
     }
 }
 
-pub(in crate::ui) fn render_standalone_pending_aux_lines(
+pub(in crate::ui) fn render_standalone_pending_aux_history_lines(
     pending_aux: &PendingAssistantAux,
     show_aux_details: bool,
     spinner_index: u8,
     animate: bool,
     wrap_width: Option<usize>,
-) -> Vec<Line<'static>> {
+    direction: TextDirection,
+) -> Vec<LogicalHistoryLine> {
     let synthetic_subagent_status_text =
         parse_pending_subagent_status_text(&pending_aux.status_text);
     let detail_text = if synthetic_subagent_status_text.is_none() && show_aux_details {
@@ -1154,17 +1238,19 @@ pub(in crate::ui) fn render_standalone_pending_aux_lines(
     };
     let mut out = Vec::new();
     let mut push_message_line = |content_spans: Vec<Span<'static>>| {
-        out.push(Line::from(content_spans));
+        let mut line = Line::from(content_spans);
+        if direction.is_rtl() {
+            line = line.alignment(Alignment::Right);
+        }
+        out.push(LogicalHistoryLine::plain(line));
     };
 
     if let Some(status_text) = synthetic_subagent_status_text {
-        let mut iter = markdown_lines_with_width(&status_text, wrap_width).into_iter();
-        if let Some(first) = iter.next() {
-            push_message_line(first);
-        }
-        for line in iter {
-            push_message_line(line);
-        }
+        out.extend(markdown_history_lines_with_width_and_direction(
+            &status_text,
+            wrap_width,
+            direction,
+        ));
     } else {
         render_pending_aux_lines(
             &mut push_message_line,
@@ -1184,15 +1270,18 @@ pub(in crate::ui) fn render_message_lines(
     msg: &ThreadMessage,
     message_index: usize,
 ) -> Vec<Line<'static>> {
-    render_message_lines_with_width(app, msg, message_index, None)
+    render_message_history_lines_with_width(app, msg, message_index, None)
+        .into_iter()
+        .map(|entry| entry.line)
+        .collect()
 }
 
-pub(in crate::ui) fn render_message_lines_with_width(
+pub(in crate::ui) fn render_message_history_lines_with_width(
     app: &TuiViewModel<'_>,
     msg: &ThreadMessage,
     message_index: usize,
     wrap_width: Option<usize>,
-) -> Vec<Line<'static>> {
+) -> Vec<LogicalHistoryLine> {
     let message_id = message_index + 1;
     let selected_rewind_user_message =
         msg.role == MessageRole::User && app.is_rewind_selected_message(message_id);
@@ -1218,8 +1307,13 @@ pub(in crate::ui) fn render_message_lines_with_width(
     };
 
     if let Some(ref tool) = msg.tool_block {
-        return maybe_picker_deemphasize_lines(
-            render_tool_card_lines(prefix_style, tool, app.show_aux_details),
+        return maybe_picker_deemphasize_history_lines(
+            render_tool_card_history_lines_with_dir(
+                prefix_style,
+                tool,
+                app.show_aux_details,
+                app.direction,
+            ),
             picker_deemphasized_message,
         );
     }
@@ -1265,18 +1359,36 @@ pub(in crate::ui) fn render_message_lines_with_width(
         synthetic_subagent_status_text.clone().unwrap_or_default()
     };
     let has_message_body = !effective_message_body.trim().is_empty();
-    let content_lines = if has_message_body {
+    let content_lines: Vec<LogicalHistoryLine> = if has_message_body {
         match msg.role {
             MessageRole::User if selected_rewind_user_message => patch_lines_foreground(
                 plain_text_lines(&effective_message_body),
                 Some(Color::Reset),
-            ),
+            )
+            .into_iter()
+            .map(|spans| {
+                let mut line = Line::from(spans);
+                if app.direction.is_rtl() {
+                    line = line.alignment(Alignment::Right);
+                }
+                LogicalHistoryLine::plain(line)
+            })
+            .collect(),
             MessageRole::User => patch_lines_foreground(
                 plain_text_lines(&effective_message_body),
                 cli_ui_foreground_color(CliUiHookSlot::MessageUser),
-            ),
+            )
+            .into_iter()
+            .map(|spans| {
+                let mut line = Line::from(spans);
+                if app.direction.is_rtl() {
+                    line = line.alignment(Alignment::Right);
+                }
+                LogicalHistoryLine::plain(line)
+            })
+            .collect(),
             MessageRole::Agent if selected_fork_assistant_message => {
-                markdown_lines_with_style_and_width(
+                markdown_history_lines_for_direction(
                     &effective_message_body,
                     markdown_message_body_style(
                         CliUiHookSlot::MessageAssistant,
@@ -1284,12 +1396,14 @@ pub(in crate::ui) fn render_message_lines_with_width(
                     )
                     .add_modifier(Modifier::BOLD),
                     markdown_wrap_width,
+                    app.direction,
                 )
             }
-            MessageRole::Agent => markdown_lines_with_style_and_width(
+            MessageRole::Agent => markdown_history_lines_for_direction(
                 &effective_message_body,
                 markdown_message_body_style(CliUiHookSlot::MessageAssistant, None),
                 markdown_wrap_width,
+                app.direction,
             ),
         }
     } else {
@@ -1330,29 +1444,90 @@ pub(in crate::ui) fn render_message_lines_with_width(
         } else {
             None
         };
+    let ui_dir = app.direction;
     let mut has_rendered_visible_line = false;
-    let mut push_message_line = |content_spans: Vec<Span<'static>>| {
-        let mut spans = if msg.role == MessageRole::User {
-            if has_rendered_visible_line {
-                vec![Span::raw(message_gutter_padding())]
+    let mut push_aligned_line = |content_spans: Vec<Span<'static>>,
+                                 explicit_alignment: Option<Alignment>,
+                                 content_meta: LogicalLineMeta| {
+        let line_is_rtl = match explicit_alignment {
+            Some(Alignment::Left) => false,
+            Some(Alignment::Right) => true,
+            _ => ui_dir.is_rtl(),
+        };
+        let mut spans = Vec::new();
+        if line_is_rtl {
+            if let Some(suffix) = slot_suffix.as_ref() {
+                spans.push(Span::styled(suffix.clone(), prefix_style));
+                spans.push(Span::raw(" "));
+            }
+            spans.extend(content_spans);
+            let mut chrome_graphemes = content_meta.rtl_trailing_chrome_graphemes.unwrap_or(0);
+            if let Some(prefix) = slot_prefix.as_ref() {
+                spans.push(Span::raw(" "));
+                spans.push(Span::styled(prefix.clone(), prefix_style));
+                chrome_graphemes =
+                    chrome_graphemes.saturating_add(1 + prefix.graphemes(true).count());
+            }
+            if msg.role == MessageRole::User {
+                if has_rendered_visible_line {
+                    let gutter = message_gutter_padding();
+                    spans.push(Span::raw(gutter));
+                    chrome_graphemes =
+                        chrome_graphemes.saturating_add(gutter.graphemes(true).count());
+                } else {
+                    has_rendered_visible_line = true;
+                    let prefix_text = user_message_prefix_text_for_dir(TextDirection::Rtl);
+                    spans.push(Span::styled(prefix_text, prefix_style));
+                    chrome_graphemes =
+                        chrome_graphemes.saturating_add(prefix_text.graphemes(true).count());
+                }
             } else {
                 has_rendered_visible_line = true;
-                vec![Span::styled(user_message_prefix_text(), prefix_style)]
             }
+            let line = Line::from(spans).alignment(Alignment::Right);
+            let entry = if content_meta.preordered {
+                LogicalHistoryLine::preordered(line)
+            } else if chrome_graphemes > 0 {
+                LogicalHistoryLine::with_rtl_chrome(line, chrome_graphemes)
+            } else {
+                LogicalHistoryLine::plain(line)
+            };
+            out.push(entry);
         } else {
-            has_rendered_visible_line = true;
-            Vec::new()
-        };
-        if let Some(prefix) = slot_prefix.as_ref() {
-            spans.push(Span::styled(prefix.clone(), prefix_style));
-            spans.push(Span::raw(" "));
+            if msg.role == MessageRole::User {
+                if has_rendered_visible_line {
+                    spans.push(Span::raw(message_gutter_padding()));
+                } else {
+                    has_rendered_visible_line = true;
+                    spans.push(Span::styled(user_message_prefix_text(), prefix_style));
+                }
+            } else {
+                has_rendered_visible_line = true;
+            }
+            if let Some(prefix) = slot_prefix.as_ref() {
+                spans.push(Span::styled(prefix.clone(), prefix_style));
+                spans.push(Span::raw(" "));
+            }
+            spans.extend(content_spans);
+            if let Some(suffix) = slot_suffix.as_ref() {
+                spans.push(Span::raw(" "));
+                spans.push(Span::styled(suffix.clone(), prefix_style));
+            }
+            let mut line = Line::from(spans);
+            if let Some(align) = explicit_alignment {
+                line = line.alignment(align);
+            }
+            out.push(LogicalHistoryLine {
+                line,
+                meta: LogicalLineMeta {
+                    preordered: content_meta.preordered,
+                    rtl_trailing_chrome_graphemes: None,
+                },
+            });
         }
-        spans.extend(content_spans);
-        if let Some(suffix) = slot_suffix.as_ref() {
-            spans.push(Span::raw(" "));
-            spans.push(Span::styled(suffix.clone(), prefix_style));
-        }
-        out.push(Line::from(spans));
+    };
+    let mut push_message_line = |content_spans: Vec<Span<'static>>| {
+        push_aligned_line(content_spans, None, LogicalLineMeta::default());
     };
 
     if let Some(compaction_text) = stored_compaction_text {
@@ -1403,28 +1578,33 @@ pub(in crate::ui) fn render_message_lines_with_width(
 
     let mut iter = content_lines.into_iter();
     if let Some(first) = iter.next() {
-        push_message_line(first);
+        push_aligned_line(first.line.spans, first.line.alignment, first.meta);
     } else if msg.role == MessageRole::User {
-        push_message_line(vec![Span::styled(
-            t!("tui.user.empty_message").into_owned(),
-            Style::default().fg(Color::DarkGray),
-        )]);
+        push_aligned_line(
+            vec![Span::styled(
+                t!("tui.user.empty_message").into_owned(),
+                Style::default().fg(Color::DarkGray),
+            )],
+            None,
+            LogicalLineMeta::default(),
+        );
     }
 
-    for line in iter {
-        push_message_line(line);
+    for entry in iter {
+        push_aligned_line(entry.line.spans, entry.line.alignment, entry.meta);
     }
 
     if let Some(notice) = finish_task_notice {
         for segment in notice.lines() {
-            push_message_line(vec![Span::styled(
-                segment.to_string(),
-                subtle_aux_text_style(),
-            )]);
+            push_aligned_line(
+                vec![Span::styled(segment.to_string(), subtle_aux_text_style())],
+                None,
+                LogicalLineMeta::default(),
+            );
         }
     }
 
-    maybe_picker_deemphasize_lines(out, picker_deemphasized_message)
+    maybe_picker_deemphasize_history_lines(out, picker_deemphasized_message)
 }
 
 pub(in crate::ui) fn should_picker_deemphasize_message(
@@ -1442,15 +1622,28 @@ pub(in crate::ui) fn should_picker_deemphasize_message(
     false
 }
 
-pub(in crate::ui) fn maybe_picker_deemphasize_lines(
-    lines: Vec<Line<'static>>,
+fn maybe_picker_deemphasize_history_lines(
+    lines: Vec<LogicalHistoryLine>,
     enabled: bool,
-) -> Vec<Line<'static>> {
+) -> Vec<LogicalHistoryLine> {
     if !enabled {
         return lines;
     }
 
-    patch_lines_style(lines, |style| style.add_modifier(Modifier::DIM))
+    lines
+        .into_iter()
+        .map(|entry| {
+            let line =
+                patch_lines_style(vec![entry.line], |style| style.add_modifier(Modifier::DIM))
+                    .into_iter()
+                    .next()
+                    .unwrap_or_default();
+            LogicalHistoryLine {
+                line,
+                meta: entry.meta,
+            }
+        })
+        .collect()
 }
 
 pub(in crate::ui) fn parse_pending_subagent_status_text(text: &str) -> Option<String> {
@@ -1496,18 +1689,51 @@ pub(in crate::ui) fn tool_phase_label(phase: ToolUiPhase) -> (String, Color) {
     }
 }
 
+fn reorder_slot_for_visual(
+    text: String,
+    style: Style,
+    fallback_dir: TextDirection,
+) -> Vec<Span<'static>> {
+    let mode = bidi::bidi_display_mode();
+    if mode == bidi::BidiDisplayMode::Logical {
+        return vec![Span::styled(text, style)];
+    }
+    let dir = bidi::detect_paragraph_direction(&text, fallback_dir);
+    bidi::reorder_spans_for_display(vec![Span::styled(text, style)], dir, mode)
+}
+
+#[cfg(test)]
 pub(in crate::ui) fn render_tool_card_lines(
     prefix_style: Style,
     tool: &ToolUiBlock,
     show_aux_details: bool,
 ) -> Vec<Line<'static>> {
+    render_tool_card_history_lines_with_dir(
+        prefix_style,
+        tool,
+        show_aux_details,
+        TextDirection::Ltr,
+    )
+    .into_iter()
+    .map(|entry| entry.line)
+    .collect()
+}
+
+pub(in crate::ui) fn render_tool_card_history_lines_with_dir(
+    prefix_style: Style,
+    tool: &ToolUiBlock,
+    show_aux_details: bool,
+    direction: TextDirection,
+) -> Vec<LogicalHistoryLine> {
+    let is_rtl = direction.is_rtl();
     let (phase_label, phase_color) = tool_phase_label(tool.phase);
     let rail = patch_style_foreground(
         Style::default().fg(Color::Rgb(96, 110, 130)),
         cli_ui_border_color(CliUiHookSlot::MessageTool)
             .or(cli_ui_accent_color(CliUiHookSlot::MessageTool)),
     );
-    let rail_sym = "▌ ";
+    let rail_sym = TOOL_CARD_RAIL_SYMBOL;
+    let rail_sym_rtl = TOOL_CARD_RAIL_SYMBOL_RTL;
     let indent = message_gutter_padding();
     let expand_details = !tool.suppress_expand.unwrap_or(false)
         && (show_aux_details
@@ -1516,7 +1742,7 @@ pub(in crate::ui) fn render_tool_card_lines(
                 ToolUiPhase::Preview | ToolUiPhase::PendingApproval | ToolUiPhase::Failed
             ));
 
-    let mut out = Vec::new();
+    let mut out: Vec<LogicalHistoryLine> = Vec::new();
 
     let shell_pending_reason = if tool.tool_name == "shell"
         && tool.phase == ToolUiPhase::PendingApproval
@@ -1535,92 +1761,136 @@ pub(in crate::ui) fn render_tool_card_lines(
         .filter(|label| !label.is_empty())
         .unwrap_or(&tool.tool_name);
 
-    let mut title_spans = vec![
-        Span::styled(
-            "[tool] ",
-            patch_style_foreground(
-                Style::default()
-                    .fg(Color::Magenta)
-                    .add_modifier(Modifier::BOLD),
-                cli_ui_accent_color(CliUiHookSlot::MessageTool),
-            ),
-        ),
-        Span::styled(
-            display_name.to_string(),
-            patch_style_foreground(
-                conversation_body_text_style().add_modifier(Modifier::BOLD),
-                cli_ui_foreground_color(CliUiHookSlot::MessageTool),
-            ),
-        ),
-        Span::raw(" · "),
-        Span::styled(
-            phase_label.to_string(),
-            patch_style_foreground(
-                Style::default()
-                    .fg(phase_color)
-                    .add_modifier(Modifier::BOLD),
-                cli_ui_accent_color(CliUiHookSlot::MessageTool),
-            ),
-        ),
-    ];
-    if let Some(prefix) = cli_ui_prefix(CliUiHookSlot::MessageTool) {
-        title_spans.push(Span::raw(" "));
-        title_spans.push(Span::styled(prefix, prefix_style));
-    }
-    if let Some(suffix) = cli_ui_suffix(CliUiHookSlot::MessageTool) {
-        title_spans.push(Span::raw(" "));
-        title_spans.push(Span::styled(suffix, prefix_style));
-    }
-    if let Some(reason) = shell_pending_reason.as_ref() {
-        title_spans.push(Span::raw(" "));
-        title_spans.push(Span::styled(
-            reason.clone(),
-            patch_style_foreground(
-                conversation_body_text_style().add_modifier(Modifier::BOLD),
-                cli_ui_foreground_color(CliUiHookSlot::MessageTool),
-            ),
-        ));
-    } else if let Some(ref id) = tool
+    let tool_badge_style = patch_style_foreground(
+        Style::default()
+            .fg(Color::Magenta)
+            .add_modifier(Modifier::BOLD),
+        cli_ui_accent_color(CliUiHookSlot::MessageTool),
+    );
+    let tool_name_style = patch_style_foreground(
+        conversation_body_text_style().add_modifier(Modifier::BOLD),
+        cli_ui_foreground_color(CliUiHookSlot::MessageTool),
+    );
+    let phase_style = patch_style_foreground(
+        Style::default()
+            .fg(phase_color)
+            .add_modifier(Modifier::BOLD),
+        cli_ui_accent_color(CliUiHookSlot::MessageTool),
+    );
+    let short_call_id = tool
         .tool_call_id
         .as_ref()
         .filter(|id| !manual_shell::is_local_tool_call_id(id))
-    {
-        let short = if id.chars().count() > 14 {
-            let mut t = id.chars().take(14).collect::<String>();
-            t.push('…');
-            t
-        } else {
-            id.to_string()
-        };
-        title_spans.push(Span::raw(" "));
-        title_spans.push(Span::styled(
-            format!("({})", short),
-            Style::default().fg(Color::DarkGray),
+        .map(|id| {
+            let (prefix, truncated) = bidi::truncate_graphemes(id, 14);
+            if truncated {
+                format!("{prefix}…")
+            } else {
+                id.to_string()
+            }
+        });
+
+    if is_rtl {
+        let mut title_spans = Vec::new();
+        if let Some(reason) = shell_pending_reason.as_ref() {
+            title_spans.extend(reorder_slot_for_visual(
+                reason.clone(),
+                tool_name_style,
+                direction,
+            ));
+            title_spans.push(Span::raw(" "));
+        } else if let Some(short) = short_call_id.as_ref() {
+            title_spans.push(Span::styled(
+                format!("({short})"),
+                Style::default().fg(Color::DarkGray),
+            ));
+            title_spans.push(Span::raw(" "));
+        }
+        if let Some(suffix) = cli_ui_suffix(CliUiHookSlot::MessageTool) {
+            title_spans.extend(reorder_slot_for_visual(suffix, prefix_style, direction));
+            title_spans.push(Span::raw(" "));
+        }
+        if let Some(prefix) = cli_ui_prefix(CliUiHookSlot::MessageTool) {
+            title_spans.extend(reorder_slot_for_visual(prefix, prefix_style, direction));
+            title_spans.push(Span::raw(" "));
+        }
+        title_spans.extend(reorder_slot_for_visual(
+            phase_label.to_string(),
+            phase_style,
+            direction,
         ));
+        title_spans.push(Span::raw(" · "));
+        title_spans.extend(reorder_slot_for_visual(
+            display_name.to_string(),
+            tool_name_style,
+            direction,
+        ));
+        title_spans.push(Span::styled(" [tool]", tool_badge_style));
+        out.push(LogicalHistoryLine::preordered(
+            Line::from(title_spans).alignment(Alignment::Right),
+        ));
+    } else {
+        let mut title_spans = vec![
+            Span::styled("[tool] ", tool_badge_style),
+            Span::styled(display_name.to_string(), tool_name_style),
+            Span::raw(" · "),
+            Span::styled(phase_label.to_string(), phase_style),
+        ];
+        if let Some(prefix) = cli_ui_prefix(CliUiHookSlot::MessageTool) {
+            title_spans.push(Span::raw(" "));
+            title_spans.push(Span::styled(prefix, prefix_style));
+        }
+        if let Some(suffix) = cli_ui_suffix(CliUiHookSlot::MessageTool) {
+            title_spans.push(Span::raw(" "));
+            title_spans.push(Span::styled(suffix, prefix_style));
+        }
+        if let Some(reason) = shell_pending_reason.as_ref() {
+            title_spans.push(Span::raw(" "));
+            title_spans.push(Span::styled(reason.clone(), tool_name_style));
+        } else if let Some(short) = short_call_id.as_ref() {
+            title_spans.push(Span::raw(" "));
+            title_spans.push(Span::styled(
+                format!("({short})"),
+                Style::default().fg(Color::DarkGray),
+            ));
+        }
+        out.push(LogicalHistoryLine::plain(Line::from(title_spans)));
     }
-    out.push(Line::from(title_spans));
+
+    let rtl_rail_graphemes = rail_sym_rtl.graphemes(true).count() + indent.graphemes(true).count();
+    let push_chrome_row = |out: &mut Vec<LogicalHistoryLine>, content: Span<'static>| {
+        if is_rtl {
+            out.push(LogicalHistoryLine::with_rtl_chrome(
+                Line::from(vec![
+                    content,
+                    Span::styled(rail_sym_rtl, rail),
+                    Span::raw(indent),
+                ])
+                .alignment(Alignment::Right),
+                rtl_rail_graphemes,
+            ));
+        } else {
+            out.push(LogicalHistoryLine::plain(Line::from(vec![
+                Span::raw(indent),
+                Span::styled(rail_sym, rail),
+                content,
+            ])));
+        }
+    };
 
     if shell_pending_reason.is_none() {
-        out.push(Line::from(vec![
-            Span::raw(indent),
-            Span::styled(rail_sym, rail),
-            Span::styled(
-                tool.headline.clone(),
-                patch_style_foreground(
-                    conversation_body_text_style().add_modifier(Modifier::BOLD),
-                    cli_ui_foreground_color(CliUiHookSlot::MessageTool),
-                ),
-            ),
-        ]));
+        push_chrome_row(
+            &mut out,
+            Span::styled(tool.headline.clone(), tool_name_style),
+        );
     }
 
     for line in &tool.detail_lines {
         if line.is_empty() {
             continue;
         }
-        out.push(Line::from(vec![
-            Span::raw(indent),
-            Span::styled(rail_sym, rail),
+        push_chrome_row(
+            &mut out,
             Span::styled(
                 line.clone(),
                 patch_style_foreground(
@@ -1628,7 +1898,7 @@ pub(in crate::ui) fn render_tool_card_lines(
                     cli_ui_foreground_color(CliUiHookSlot::MessageTool),
                 ),
             ),
-        ]));
+        );
     }
 
     for path in tool
@@ -1641,9 +1911,8 @@ pub(in crate::ui) fn render_tool_card_lines(
         if tool.detail_lines.iter().any(|line| line.trim() == prefixed) {
             continue;
         }
-        out.push(Line::from(vec![
-            Span::raw(indent),
-            Span::styled(rail_sym, rail),
+        push_chrome_row(
+            &mut out,
             Span::styled(
                 prefixed,
                 patch_style_foreground(
@@ -1651,28 +1920,32 @@ pub(in crate::ui) fn render_tool_card_lines(
                     cli_ui_foreground_color(CliUiHookSlot::MessageTool),
                 ),
             ),
-        ]));
+        );
     }
 
+    // Args JSON and command/tool output stay strictly LTR even inside an RTL UI.
     if expand_details
         && let Some(ref args) = tool.args_excerpt
         && !args.trim().is_empty()
     {
-        out.push(Line::from(vec![
-            Span::raw(indent),
-            Span::styled(rail_sym, rail),
+        push_chrome_row(
+            &mut out,
             Span::styled(
                 t!("ui.tool.args_json").into_owned(),
                 Style::default().fg(Color::DarkGray),
             ),
-        ]));
+        );
         for seg in args.lines() {
-            out.push(Line::from(vec![
+            let mut line = Line::from(vec![
                 Span::raw(indent),
                 Span::raw("  "),
                 Span::styled(rail_sym, rail),
                 Span::styled(seg.to_string(), Style::default().fg(Color::Cyan)),
-            ]));
+            ]);
+            if is_rtl {
+                line = line.alignment(Alignment::Left);
+            }
+            out.push(LogicalHistoryLine::plain(line));
         }
     }
 
@@ -1682,49 +1955,75 @@ pub(in crate::ui) fn render_tool_card_lines(
         && let Some(ref output) = tool.output_excerpt
         && !output.trim().is_empty()
     {
-        out.push(Line::from(vec![
-            Span::raw(indent),
-            Span::styled(rail_sym, rail),
+        push_chrome_row(
+            &mut out,
             Span::styled(
                 t!("ui.tool.output").into_owned(),
                 Style::default().fg(Color::DarkGray),
             ),
-        ]));
+        );
         let lines: Vec<&str> = output.lines().take(48).collect();
         for seg in lines.iter() {
-            out.push(Line::from(vec![
+            let mut line = Line::from(vec![
                 Span::raw(indent),
                 Span::raw("  "),
                 Span::styled(rail_sym, rail),
                 Span::styled((*seg).to_string(), conversation_body_text_style()),
-            ]));
+            ]);
+            if is_rtl {
+                line = line.alignment(Alignment::Left);
+            }
+            out.push(LogicalHistoryLine::plain(line));
         }
         let total_ln = output.lines().count();
         if total_ln > 48 {
-            out.push(Line::from(vec![
-                Span::raw(indent),
-                Span::raw("  "),
-                Span::styled(
-                    t!(
-                        "ui.tool.more_lines_hidden",
-                        count = total_ln.saturating_sub(48)
-                    )
-                    .into_owned(),
-                    Style::default()
-                        .fg(Color::DarkGray)
-                        .add_modifier(Modifier::ITALIC),
-                ),
-            ]));
+            let more_span = Span::styled(
+                t!(
+                    "ui.tool.more_lines_hidden",
+                    count = total_ln.saturating_sub(48)
+                )
+                .into_owned(),
+                Style::default()
+                    .fg(Color::DarkGray)
+                    .add_modifier(Modifier::ITALIC),
+            );
+            if is_rtl {
+                out.push(LogicalHistoryLine::with_rtl_chrome(
+                    Line::from(vec![more_span, Span::raw("  "), Span::raw(indent)])
+                        .alignment(Alignment::Right),
+                    2 + indent.graphemes(true).count(),
+                ));
+            } else {
+                out.push(LogicalHistoryLine::plain(Line::from(vec![
+                    Span::raw(indent),
+                    Span::raw("  "),
+                    more_span,
+                ])));
+            }
         }
     }
 
     if tool.parent_tool_call_id.is_some() {
-        for line in &mut out {
-            let mut nested_spans = Vec::with_capacity(line.spans.len() + 2);
-            nested_spans.push(Span::raw("  "));
-            nested_spans.push(Span::styled("│ ", rail));
-            nested_spans.append(&mut line.spans);
-            line.spans = nested_spans;
+        for entry in &mut out {
+            if entry.line.alignment == Some(Alignment::Right) {
+                entry.line.spans.push(Span::styled(" │", rail));
+                entry.line.spans.push(Span::raw("  "));
+                if !entry.meta.preordered {
+                    entry.meta.rtl_trailing_chrome_graphemes = Some(
+                        entry
+                            .meta
+                            .rtl_trailing_chrome_graphemes
+                            .unwrap_or(0)
+                            .saturating_add(4),
+                    );
+                }
+            } else {
+                let mut nested_spans = Vec::with_capacity(entry.line.spans.len() + 2);
+                nested_spans.push(Span::raw("  "));
+                nested_spans.push(Span::styled("│ ", rail));
+                nested_spans.append(&mut entry.line.spans);
+                entry.line.spans = nested_spans;
+            }
         }
     }
 

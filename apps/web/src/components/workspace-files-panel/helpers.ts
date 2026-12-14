@@ -6,7 +6,7 @@ import { cn } from "@spiritagent/ui/cn";
 export const WORKSPACE_ENTRY_DRAG_MIME = "application/spirit-workspace-entry";
 
 export const EXPLORER_ROW_TRIGGER_CLASS = cn(
-  "flex w-full min-w-0 items-center gap-1 rounded px-1 py-0.5 text-left",
+  "flex w-full min-w-0 items-center gap-1 rounded px-1 py-0.5 text-start",
   "text-foreground/90 hover:bg-canvas-hover",
 );
 

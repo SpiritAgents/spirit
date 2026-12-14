@@ -29,9 +29,13 @@ export function ThreadSidebarToggleButton({ className }: { className?: string })
           {...(threadSidebarOpen ? { "aria-controls": "thread-sidebar-panel" } : {})}
         >
           {threadSidebarOpen ? (
-            <SidebarLeft className="size-3.5" aria-hidden strokeWidth={1.75} />
+            <SidebarLeft className="size-3.5 rtl:scale-x-[-1]" aria-hidden strokeWidth={1.75} />
           ) : (
-            <SidebarLeftCollapsed className="size-3.5" aria-hidden strokeWidth={1.75} />
+            <SidebarLeftCollapsed
+              className="size-3.5 rtl:scale-x-[-1]"
+              aria-hidden
+              strokeWidth={1.75}
+            />
           )}
         </Button>
       </TooltipTrigger>

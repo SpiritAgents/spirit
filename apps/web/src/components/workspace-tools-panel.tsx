@@ -95,6 +95,7 @@ import { useThreadSidebarChrome } from "@/contexts/thread-sidebar-chrome-context
 import { useMcpAppWorkspaceTabBridge } from "@/contexts/mcp-app-contexts";
 import { setWorkspacePanelRegionActive } from "@/lib/desktop-keyboard-shortcut-eligibility";
 import { isDarwinElectronShell } from "@/lib/desktop-shell";
+import { useIsRtl } from "@/lib/direction";
 
 import { useDarwinWindowFullscreen } from "@/hooks/useDarwinWindowFullscreen";
 import { useWorkspaceToolsShellHorizontalDivider } from "@spiritagent/ui/rendering/use-workspace-tools-shell-horizontal-divider";
@@ -325,6 +326,7 @@ function WorkspaceToolsDockShell({
   onResizingChange: (resizing: boolean) => void;
 }) {
   const { t } = useTranslation();
+  const isRtl = useIsRtl();
   const open = useWorkspaceToolsChromeOpen();
   const fullScreen = useWorkspaceToolsChromeFullScreen();
   const widthFlight = useWorkspaceToolsChromeWidthFlight();
@@ -412,10 +414,12 @@ function WorkspaceToolsDockShell({
       dragRef.current = { startX: event.clientX, startWidth: currentWidthPx };
       latestWidthPxRef.current = currentWidthPx;
       applyDragWidthPx(currentWidthPx);
-      dragCursor.start(resizeCursor(currentWidthPx, minWidthPx, maxWidthPx, "left"));
+      dragCursor.start(
+        resizeCursor(currentWidthPx, minWidthPx, maxWidthPx, isRtl ? "right" : "left"),
+      );
       event.currentTarget.setPointerCapture(event.pointerId);
     },
-    [applyDragWidthPx, dragCursor, fillMode, maxWidthPx, minWidthPx, onResizingChange],
+    [applyDragWidthPx, dragCursor, fillMode, isRtl, maxWidthPx, minWidthPx, onResizingChange],
   );
 
   const onResizePointerMove = useCallback(
@@ -424,13 +428,13 @@ function WorkspaceToolsDockShell({
       if (!drag || fillMode) {
         return;
       }
-      const delta = drag.startX - event.clientX;
+      const delta = isRtl ? event.clientX - drag.startX : drag.startX - event.clientX;
       const next = clampWidth(drag.startWidth + delta);
-      dragCursor.update(resizeCursor(next, minWidthPx, maxWidthPx, "left"));
+      dragCursor.update(resizeCursor(next, minWidthPx, maxWidthPx, isRtl ? "right" : "left"));
       latestWidthPxRef.current = next;
       applyDragWidthPx(next);
     },
-    [applyDragWidthPx, clampWidth, dragCursor, fillMode, maxWidthPx, minWidthPx],
+    [applyDragWidthPx, clampWidth, dragCursor, fillMode, isRtl, maxWidthPx, minWidthPx],
   );
 
   const endResize = useCallback(
@@ -486,7 +490,7 @@ function WorkspaceToolsDockShell({
         step: 16,
         largeStep: 48,
         defaultValue: defaultWidthPx,
-        invert: true,
+        invert: !isRtl,
       });
       if (next === null) {
         return;
@@ -494,7 +498,7 @@ function WorkspaceToolsDockShell({
       event.preventDefault();
       commitWidthPx(next);
     },
-    [commitWidthPx, fillMode, maxWidthPx, minWidthPx, open, widthPx],
+    [commitWidthPx, fillMode, isRtl, maxWidthPx, minWidthPx, open, widthPx],
   );
 
   const onResizeDoubleClick = useCallback(() => {
@@ -518,6 +522,7 @@ function WorkspaceToolsDockShell({
     <div
       id="workspace-tools-panel-shell"
       ref={shellRef}
+      data-workspace-tools-open={open ? "true" : "false"}
       className={cn(
         // Viewport units follow native zoom without a React width update or permanent transition.
         // Expand/collapse/full-screen is handled by the chrome context, which temporarily
@@ -558,17 +563,19 @@ function WorkspaceToolsDockShell({
           aria-hidden={fillMode || undefined}
           className={cn(
             "group z-10 shrink-0 touch-none select-none outline-none",
-            "before:absolute before:inset-y-0 before:-left-1 before:w-3 before:content-['']",
+            "before:absolute before:inset-y-0 before:-start-1 before:w-3 before:content-['']",
             "transition-opacity duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
-            // fillMode: overlay the panel's left edge so the 1px slot does not sit next to the
+            // fillMode: overlay the panel's start edge so the 1px slot does not sit next to the
             // sidebar hairline. opacity-0 still leaves an in-flow w-px hole that shows the
             // window material under translucency and reads as a thicker divider.
-            fillMode ? "absolute inset-y-0 left-0 w-px" : "relative w-px",
+            fillMode ? "absolute inset-y-0 start-0 w-px" : "relative w-px",
             fullScreen && "opacity-0",
             fillMode && "pointer-events-none",
             desktopTranslucencyTintClass(useTranslucency),
           )}
-          style={{ cursor: resizeCursor(widthPx, minWidthPx, maxWidthPx, "left") }}
+          style={{
+            cursor: resizeCursor(widthPx, minWidthPx, maxWidthPx, isRtl ? "right" : "left"),
+          }}
           onPointerDown={onResizePointerDown}
           onPointerMove={onResizePointerMove}
           onPointerUp={endResize}
@@ -578,7 +585,7 @@ function WorkspaceToolsDockShell({
         >
           <div
             className={cn(
-              "pointer-events-none absolute inset-y-0 left-0 w-px",
+              "pointer-events-none absolute inset-y-0 start-0 w-px",
               DESKTOP_PANE_SPLIT_LINE_CLASS,
             )}
             aria-hidden
@@ -952,15 +959,20 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
   // transition lives in styles.css. Sidebar open on macOS windowed: the pinned cluster floats
   // over the sidebar, not the panel, so no extra inset. Empty session omits the new-thread
   // button, so the plus slot is not reserved.
+  const isRtl = useIsRtl();
   const plusSlot = !threadSidebarOpen && hasNewThreadChrome;
-  const toolTabsPaddingLeft = !workspaceToolsFullScreen
+  const toolTabsMarginInlineStart = !workspaceToolsFullScreen
     ? undefined
     : pinSidebarToggleOnDarwin
       ? threadSidebarOpen && !compactViewport
         ? undefined
-        : plusSlot
-          ? "calc(var(--spirit-macos-traffic-lights-inset-left) + 8rem)"
-          : "calc(var(--spirit-macos-traffic-lights-inset-left) + 6rem)"
+        : isRtl
+          ? plusSlot
+            ? "calc(var(--spirit-macos-rtl-sidebar-toggle-inset-right) + 7.75rem)"
+            : "calc(var(--spirit-macos-rtl-sidebar-toggle-inset-right) + 5.75rem)"
+          : plusSlot
+            ? "calc(var(--spirit-macos-traffic-lights-inset-left) + 8rem)"
+            : "calc(var(--spirit-macos-traffic-lights-inset-left) + 6rem)"
       : plusSlot
         ? "8.375rem"
         : "6.375rem";
@@ -971,7 +983,9 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
         ref={toolTabsBarRef}
         data-spirit-surface="workspace-tool-tabs"
         className="flex h-8 shrink-0 items-center gap-1 px-1"
-        style={toolTabsPaddingLeft ? { marginLeft: toolTabsPaddingLeft } : undefined}
+        style={
+          toolTabsMarginInlineStart ? { marginInlineStart: toolTabsMarginInlineStart } : undefined
+        }
       >
         <ScrollArea
           scrollbars="horizontal"
@@ -1140,7 +1154,7 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
                 <DropdownMenuItem
                   disabled={terminalDisabled}
                   className={cn(
-                    "flex w-full cursor-pointer select-none items-center gap-2 rounded-sm text-left outline-none",
+                    "flex w-full cursor-pointer select-none items-center gap-2 rounded-sm text-start outline-none",
                     DESKTOP_OVERLAY_LIST_ITEM,
                     "text-popover-foreground",
                   )}
@@ -1161,7 +1175,7 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
                     <TooltipTrigger asChild>
                       <span className="flex w-full min-w-0">{item}</span>
                     </TooltipTrigger>
-                    <TooltipContent side="left" sideOffset={6}>
+                    <TooltipContent side={isRtl ? "right" : "left"} sideOffset={6}>
                       {t("workspace.terminalDesktopOnly")}
                     </TooltipContent>
                   </Tooltip>
@@ -1178,7 +1192,7 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
                 key={`${entry.extension.id}:${entry.contribution.id}`}
                 data-workspace-extension-tab={`${entry.extension.id}:${entry.contribution.id}`}
                 className={cn(
-                  "flex w-full cursor-pointer select-none items-center gap-2 rounded-sm text-left outline-none",
+                  "flex w-full cursor-pointer select-none items-center gap-2 rounded-sm text-start outline-none",
                   DESKTOP_OVERLAY_LIST_ITEM,
                   "text-popover-foreground",
                 )}
@@ -1457,7 +1471,7 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
                     disabled={terminalDisabled}
                     data-workspace-empty-open-tab={kind}
                     onClick={() => handleAddTab(kind)}
-                    className="h-9 w-full justify-start gap-2.5 rounded-lg border-0 bg-transparent px-3 text-left text-sm font-normal text-foreground shadow-none !transition-none hover:bg-canvas-hover hover:text-foreground"
+                    className="h-9 w-full justify-start gap-2.5 rounded-lg border-0 bg-transparent px-3 text-start text-sm font-normal text-foreground shadow-none !transition-none hover:bg-canvas-hover hover:text-foreground"
                   >
                     <Icon className="size-4 shrink-0" aria-hidden strokeWidth={1.75} />
                     <span className="min-w-0 flex-1 truncate">{t(meta.labelKey)}</span>
@@ -1484,7 +1498,7 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
                   variant="ghost"
                   data-workspace-empty-open-extension-tab={`${entry.extension.id}:${entry.contribution.id}`}
                   onClick={() => handleOpenExtensionContribution(entry)}
-                  className="h-9 w-full justify-start gap-2.5 rounded-lg border-0 bg-transparent px-3 text-left text-sm font-normal text-foreground shadow-none !transition-none hover:bg-canvas-hover hover:text-foreground"
+                  className="h-9 w-full justify-start gap-2.5 rounded-lg border-0 bg-transparent px-3 text-start text-sm font-normal text-foreground shadow-none !transition-none hover:bg-canvas-hover hover:text-foreground"
                 >
                   <ExtensionTabIcon
                     extensionId={entry.extension.id}

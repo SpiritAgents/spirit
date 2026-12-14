@@ -9,6 +9,7 @@ type ExtensionPageContext = ExtensionPageIdentity & {
   initialParams?: unknown;
   params?: unknown;
   locale: string;
+  dir?: "ltr" | "rtl";
   scope: unknown;
   workspaceRoot: string;
   sessionKey: string;
@@ -59,9 +60,52 @@ function ready(): Promise<ExtensionPageContext> {
   return readyPromise;
 }
 
+const RTL_LANGUAGE_SUBTAGS = new Set([
+  "ar",
+  "he",
+  "iw",
+  "fa",
+  "ur",
+  "ps",
+  "sd",
+  "ug",
+  "yi",
+  "dv",
+  "ckb",
+  "syr",
+  "nqo",
+]);
+const RTL_SCRIPT_SUBTAGS = new Set(["arab", "hebr", "syrc", "thaa", "nkoo", "adlm"]);
+
+function resolveDocumentDirection(locale: string, dir?: "ltr" | "rtl"): "ltr" | "rtl" {
+  if (dir === "ltr" || dir === "rtl") {
+    return dir;
+  }
+  const normalized = locale.trim().split(/[@.]/u)[0]?.replace(/_/g, "-").toLowerCase();
+  if (!normalized) {
+    return "ltr";
+  }
+  const subtags = normalized.split("-");
+  const primary = subtags[0];
+  if (!primary || !/^[a-z]{2,3}$/u.test(primary)) {
+    return "ltr";
+  }
+  for (let index = 1; index < subtags.length; index += 1) {
+    const subtag = subtags[index]!;
+    if (subtag.length === 1) {
+      break;
+    }
+    if (/^[a-z]{4}$/u.test(subtag)) {
+      return RTL_SCRIPT_SUBTAGS.has(subtag) ? "rtl" : "ltr";
+    }
+  }
+  return RTL_LANGUAGE_SUBTAGS.has(primary) ? "rtl" : "ltr";
+}
+
 function applyContext(context: ExtensionPageContext): void {
   currentContext = context;
   document.documentElement.lang = context.locale;
+  document.documentElement.dir = resolveDocumentDirection(context.locale, context.dir);
   document.documentElement.className = context.theme.htmlClassName;
   document.documentElement.setAttribute("style", context.theme.htmlStyle);
   let style = document.getElementById("spirit-extension-host-theme");

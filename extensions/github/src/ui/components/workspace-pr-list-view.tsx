@@ -418,7 +418,7 @@ export const WorkspacePrListView = forwardRef<WorkspacePrListViewHandle, Workspa
         <div ref={searchBarRef} className="electron-no-drag shrink-0 px-1.5 py-1.5">
           <div className="relative min-w-0">
             <Search
-              className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground"
+              className="pointer-events-none absolute top-1/2 start-2 size-3.5 -translate-y-1/2 text-muted-foreground"
               aria-hidden
               strokeWidth={1.75}
             />
@@ -428,7 +428,7 @@ export const WorkspacePrListView = forwardRef<WorkspacePrListViewHandle, Workspa
               placeholder={t("workspace.prListSearchPlaceholder")}
               aria-label={t("workspace.prListSearchPlaceholder")}
               className={cn(
-                "h-7 min-w-0 w-full border-0 bg-transparent py-0 pl-7 pr-2 text-xs shadow-none",
+                "h-7 min-w-0 w-full border-0 bg-transparent py-0 ps-7 pe-2 text-xs shadow-none",
                 "focus-visible:border-0 focus-visible:ring-0 dark:bg-transparent",
               )}
             />

@@ -54,7 +54,7 @@ export function WorkspaceFilesEditorPane({
   const monacoContainerRef = useRef<HTMLDivElement>(null);
 
   return (
-    <div ref={monacoContainerRef} className="relative h-full min-h-0 w-full">
+    <div ref={monacoContainerRef} dir="ltr" className="relative h-full min-h-0 w-full">
       <WorkspaceMonacoEditor
         key={selectedEntryKey}
         ref={editorRef}

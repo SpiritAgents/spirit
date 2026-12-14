@@ -172,6 +172,7 @@ export function WorkspaceTerminalTab({
       <WorkspaceTerminalContextMenu terminal={terminal}>
         <div
           ref={containerRef}
+          dir="ltr"
           className={cn(
             "workspace-terminal-xterm min-h-0 min-w-0 flex-1 overflow-hidden",
             desktopTranslucencyTerminalTintClass(useTranslucency),

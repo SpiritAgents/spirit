@@ -153,7 +153,7 @@ function MiniAppPreview({ dark }: { dark: boolean }) {
   const c = dark
     ? {
         bg: "bg-zinc-950",
-        sidebar: "border-r border-white/10 bg-zinc-900/80",
+        sidebar: "border-e border-white/10 bg-zinc-900/80",
         sidebarBar: "bg-white/12",
         bar: "bg-white/18",
         barSoft: "bg-white/14",
@@ -161,7 +161,7 @@ function MiniAppPreview({ dark }: { dark: boolean }) {
       }
     : {
         bg: "bg-zinc-50",
-        sidebar: "border-r border-black/5 bg-white/80",
+        sidebar: "border-e border-black/5 bg-white/80",
         sidebarBar: "bg-black/8",
         bar: "bg-black/10",
         barSoft: "bg-black/8",

@@ -856,9 +856,11 @@ function SpiritDesktopWindowBody({
         {useTranslucency ? (
           <div
             aria-hidden
-            className="pointer-events-none absolute top-0 right-0 z-20 h-px dark:bg-white/8"
+            className="pointer-events-none absolute top-0 end-0 z-20 h-px dark:bg-white/8"
             style={{
-              left: threadSidebarOpen ? threadSidebarShellWidth(true, threadSidebarWidthPx) : 0,
+              insetInlineStart: threadSidebarOpen
+                ? threadSidebarShellWidth(true, threadSidebarWidthPx)
+                : 0,
             }}
           />
         ) : null}

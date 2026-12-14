@@ -259,6 +259,220 @@ test("locale catalogs preserve interpolation and rich-text placeholders", () => 
   assert.throws(() => parseMarketplaceIndex(doc), /preserve interpolation variables/);
 });
 
+test("locale catalogs accept CLDR plural variants for plural groups while rejecting invalid keys and placeholders", () => {
+  const withPlurals = () => {
+    const doc = validIndex();
+    const entry = (doc["extensions"] as Record<string, unknown>[])[0]!;
+    const english = structuredClone(
+      (entry["messages"] as Record<string, Record<string, unknown>>)["en-US"]!,
+    );
+    english["tasks"] = {
+      count_one: "{{count}} task in {{project}}",
+      count_other: "{{count}} tasks in {{project}}",
+    };
+    entry["messages"] = {
+      "en-US": english,
+      ar: {
+        ...structuredClone(english),
+        tasks: {
+          count_zero: "لا مهام في {{project}}",
+          count_one: "مهمة واحدة في {{project}}",
+          count_two: "مهمتان في {{project}}",
+          count_few: "{{count}} مهام في {{project}}",
+          count_many: "{{count}} مهمة في {{project}}",
+          count_other: "{{count}} مهمة في {{project}}",
+        },
+      },
+      ru: {
+        ...structuredClone(english),
+        tasks: {
+          count_one: "{{count}} задача в {{project}}",
+          count_few: "{{count}} задачи в {{project}}",
+          count_many: "{{count}} задач в {{project}}",
+          count_other: "{{count}} задач в {{project}}",
+        },
+      },
+    };
+    return doc;
+  };
+
+  const parsed = parseMarketplaceIndex(withPlurals());
+  assert.ok(parsed.extensions[0]?.messages["ar"]);
+  assert.ok(parsed.extensions[0]?.messages["ru"]);
+
+  // Rejects missing default plural form.
+  const missingOther = withPlurals();
+  const arTasksMissing = (
+    (missingOther["extensions"] as Record<string, unknown>[])[0]!["messages"] as Record<
+      string,
+      { tasks: Record<string, string> }
+    >
+  )["ar"]!.tasks;
+  delete arTasksMissing["count_other"];
+  assert.throws(() => parseMarketplaceIndex(missingOther), /same message keys/);
+
+  // Rejects bare key alongside plural group.
+  const bareKey = withPlurals();
+  (
+    (bareKey["extensions"] as Record<string, unknown>[])[0]!["messages"] as Record<
+      string,
+      { tasks: Record<string, string> }
+    >
+  )["ar"]!.tasks["count"] = "{{count}} في {{project}}";
+  assert.throws(() => parseMarketplaceIndex(bareKey), /same message keys/);
+
+  // Rejects plural suffix for a base not declared as a plural group in defaultLocale.
+  const unknownPluralBase = withPlurals();
+  (
+    (unknownPluralBase["extensions"] as Record<string, unknown>[])[0]!["messages"] as Record<
+      string,
+      { tasks: Record<string, string> }
+    >
+  )["ar"]!.tasks["extra_few"] = "{{count}}";
+  assert.throws(() => parseMarketplaceIndex(unknownPluralBase), /same message keys/);
+
+  // Rejects bogus placeholder in plural variant.
+  const bogusPlaceholder = withPlurals();
+  (
+    (bogusPlaceholder["extensions"] as Record<string, unknown>[])[0]!["messages"] as Record<
+      string,
+      { tasks: Record<string, string> }
+    >
+  )["ar"]!.tasks["count_few"] = "{{count}} مهام في {{project}} {{bogus}}";
+  assert.throws(() => parseMarketplaceIndex(bogusPlaceholder), /preserve interpolation variables/);
+
+  // Rejects missing required non-count placeholder in plural variant.
+  const missingProject = withPlurals();
+  (
+    (missingProject["extensions"] as Record<string, unknown>[])[0]!["messages"] as Record<
+      string,
+      { tasks: Record<string, string> }
+    >
+  )["ar"]!.tasks["count_two"] = "مهمتان";
+  assert.throws(() => parseMarketplaceIndex(missingProject), /preserve interpolation variables/);
+
+  // Rejects missing {{count}} in open-ended plural forms (_few, _many, _other) when defaultLocale _other uses {{count}}.
+  for (const openEndedForm of ["count_few", "count_many", "count_other"] as const) {
+    const missingCount = withPlurals();
+    (
+      (missingCount["extensions"] as Record<string, unknown>[])[0]!["messages"] as Record<
+        string,
+        { tasks: Record<string, string> }
+      >
+    )["ar"]!.tasks[openEndedForm] = "مهام في {{project}}";
+    assert.throws(
+      () => parseMarketplaceIndex(missingCount),
+      /preserve interpolation variables/,
+      `expected ${openEndedForm} without {{count}} to throw`,
+    );
+  }
+});
+
+test("locale catalogs preserve non-plural suffix keys and check rich-text tag multiplicity in plurals", () => {
+  // Non-plural catalog with bare key + _other key (e.g. status + status_other) must remain valid.
+  const statusDoc = validIndex();
+  const statusEntry = (statusDoc["extensions"] as Record<string, unknown>[])[0]!;
+  const statusEn = structuredClone(
+    (statusEntry["messages"] as Record<string, Record<string, unknown>>)["en-US"]!,
+  );
+  statusEn["status"] = "Status";
+  statusEn["status_other"] = "Other status";
+  statusEn["reason_other"] = "Other reason";
+  statusEntry["messages"] = {
+    "en-US": statusEn,
+    ar: {
+      ...structuredClone(statusEn),
+      status: "الحالة",
+      status_other: "حالة أخرى",
+      reason_other: "سبب آخر",
+    },
+  };
+  assert.ok(parseMarketplaceIndex(statusDoc).extensions[0]?.messages["ar"]);
+
+  // Other locales must not invent plural forms for non-plural status_other or standalone reason_other.
+  const inventedStatusFew = structuredClone(statusDoc);
+  (
+    (inventedStatusFew["extensions"] as Record<string, unknown>[])[0]!["messages"] as Record<
+      string,
+      Record<string, unknown>
+    >
+  )["ar"]!["status_few"] = "حالات";
+  assert.throws(() => parseMarketplaceIndex(inventedStatusFew), /same message keys/);
+
+  const inventedReasonFew = structuredClone(statusDoc);
+  (
+    (inventedReasonFew["extensions"] as Record<string, unknown>[])[0]!["messages"] as Record<
+      string,
+      Record<string, unknown>
+    >
+  )["ar"]!["reason_few"] = "أسباب";
+  assert.throws(() => parseMarketplaceIndex(inventedReasonFew), /same message keys/);
+
+  // A single _other key containing {{count}} still forms a valid plural group (e.g. zh defaultLocale).
+  const singleOtherPluralDoc = validIndex();
+  const singleOtherEntry = (singleOtherPluralDoc["extensions"] as Record<string, unknown>[])[0]!;
+  const zhDefault = structuredClone(
+    (singleOtherEntry["messages"] as Record<string, Record<string, unknown>>)["en-US"]!,
+  );
+  zhDefault["items"] = { total_other: "{{count}} 项" };
+  singleOtherEntry["defaultLocale"] = "zh-Hans-CN";
+  singleOtherEntry["messages"] = {
+    "zh-Hans-CN": zhDefault,
+    "en-US": {
+      ...structuredClone(zhDefault),
+      items: {
+        total_one: "1 item",
+        total_other: "{{count}} items",
+      },
+    },
+  };
+  assert.ok(parseMarketplaceIndex(singleOtherPluralDoc).extensions[0]?.messages["en-US"]);
+
+  // Plural validation enforces token multiplicity (e.g. rejects unbalanced extra <strong> tags).
+  const richTextDoc = validIndex();
+  const richTextEntry = (richTextDoc["extensions"] as Record<string, unknown>[])[0]!;
+  const richEn = structuredClone(
+    (richTextEntry["messages"] as Record<string, Record<string, unknown>>)["en-US"]!,
+  );
+  richEn["tasks"] = {
+    count_one: "<strong>{{count}}</strong> task",
+    count_other: "<strong>{{count}}</strong> tasks",
+  };
+  richTextEntry["messages"] = {
+    "en-US": richEn,
+    ar: {
+      ...structuredClone(richEn),
+      tasks: {
+        count_one: "<strong>مهمة واحدة</strong>",
+        count_few: "<strong>{{count}}</strong> مهام",
+        count_other: "<strong>{{count}}</strong> مهمة",
+      },
+    },
+  };
+  assert.ok(parseMarketplaceIndex(richTextDoc).extensions[0]?.messages["ar"]);
+
+  const unbalancedExtraTag = structuredClone(richTextDoc);
+  (
+    (unbalancedExtraTag["extensions"] as Record<string, unknown>[])[0]!["messages"] as Record<
+      string,
+      { tasks: Record<string, string> }
+    >
+  )["ar"]!.tasks["count_few"] = "<strong>{{count}}</strong><strong> مهام";
+  assert.throws(
+    () => parseMarketplaceIndex(unbalancedExtraTag),
+    /preserve interpolation variables/,
+  );
+
+  const missingClosingTag = structuredClone(richTextDoc);
+  (
+    (missingClosingTag["extensions"] as Record<string, unknown>[])[0]!["messages"] as Record<
+      string,
+      { tasks: Record<string, string> }
+    >
+  )["ar"]!.tasks["count_other"] = "<strong>{{count}} مهمة";
+  assert.throws(() => parseMarketplaceIndex(missingClosingTag), /preserve interpolation variables/);
+});
+
 test("MCP requiresProviderInstance and authorization scope are parsed and validated", () => {
   const doc = validIndex();
   const entry = (doc["extensions"] as Record<string, unknown>[])[0]!;

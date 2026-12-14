@@ -276,7 +276,7 @@ function MessageCardImpl({
           isUser ? "space-y-2" : "space-y-3",
           isUser
             ? rewindSelected
-              ? "ml-auto w-full max-w-[min(100%,36rem)]"
+              ? "ms-auto w-full max-w-[min(100%,36rem)]"
               : "max-w-[min(85%,32rem)]"
             : "w-full",
         )}

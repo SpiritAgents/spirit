@@ -9,6 +9,7 @@ import {
   SPIRIT_GLASS_LOGO_PATH,
   SPIRIT_GLASS_LOGO_VIEWBOX,
 } from "@spiritagent/brand/src/constants.js";
+import { getLocaleDirection } from "@spiritagent/i18n/ui-locale";
 import { product } from "@spiritagent/product";
 
 export type CrashPageTrigger = "render-process-gone" | "unresponsive" | "renderer-error";
@@ -166,6 +167,8 @@ export interface CrashPageCopy {
   reportLabel?: string;
   /** BCP-47 tag of the UI locale; used for the page's lang attribute. */
   lang?: string;
+  /** Writing direction of the UI locale; defaults to inferring from `lang`. */
+  dir?: "ltr" | "rtl";
 }
 
 export interface CrashPageAppearance {
@@ -316,7 +319,9 @@ export function buildCrashPageHtml(
   const title = escapeCrashPageHtml(copy.title);
   const description = escapeCrashPageHtml(copy.description);
   const log = escapeCrashPageHtml(logText);
-  const lang = escapeCrashPageHtml(copy.lang ?? "en-US");
+  const rawLang = copy.lang ?? "en-US";
+  const lang = escapeCrashPageHtml(rawLang);
+  const dir = copy.dir ?? getLocaleDirection(rawLang);
   const bodyBackground = appearance.translucency
     ? "color-mix(in srgb, var(--background) 70%, transparent)"
     : "var(--background)";
@@ -331,7 +336,7 @@ export function buildCrashPageHtml(
   const actionsHtml =
     reloadButton || reportButton ? `<div class="actions">${reloadButton}${reportButton}</div>` : "";
   return `<!doctype html>
-<html lang="${lang}">
+<html lang="${lang}" dir="${dir}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -394,6 +399,9 @@ export function buildCrashPageHtml(
     font-weight: 500;
     letter-spacing: -0.025em;
     text-align: center;
+  }
+  html[dir="rtl"] h1 {
+    letter-spacing: 0;
   }
   p.description {
     margin: 0;
@@ -478,7 +486,7 @@ export function buildCrashPageHtml(
 ${CRASH_LOGO_SVG}
 <h1>${title}</h1>
 <p class="description">${description}</p>
-<pre>${log}</pre>
+<pre dir="ltr">${log}</pre>
 ${actionsHtml}
 </body>
 </html>`;

@@ -85,7 +85,7 @@ export function AppearanceSettingsPanel({
               ariaLabel={t("settings.translucency")}
             />
           ) : (
-            <p className="text-sm text-muted-foreground sm:text-right">—</p>
+            <p className="text-sm text-muted-foreground sm:text-end">—</p>
           )}
         </SettingsRow>
 

@@ -143,15 +143,17 @@ export function BrowserNewTabPage({
                 <button
                   type="button"
                   className={cn(
-                    "w-full rounded-md border border-border/50 px-2.5 py-2 text-left",
+                    "w-full rounded-md border border-border/50 px-2.5 py-2 text-start",
                     "hover:bg-canvas-hover",
                   )}
                   onClick={() => onNavigate(url)}
                 >
-                  <span className="block truncate font-normal text-foreground">{displayTitle}</span>
+                  <span className="block truncate font-normal text-foreground">
+                    <bdi dir={item.title ? "auto" : "ltr"}>{displayTitle}</bdi>
+                  </span>
                   {displaySubtitle ? (
                     <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
-                      {displaySubtitle}
+                      <bdi dir="ltr">{displaySubtitle}</bdi>
                     </span>
                   ) : null}
                 </button>

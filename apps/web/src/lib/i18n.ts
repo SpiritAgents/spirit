@@ -7,24 +7,29 @@ import { cjkSpacingPlugin } from "@spiritagent/i18n/cjk-interpolation";
 import { defaultResources, loadLocaleResource } from "@spiritagent/i18n/resources";
 import {
   FALLBACK_LANGUAGE,
+  getLocaleDirection,
   isLanguagePreference,
   isValidLanguage,
   resolveUiLocalePreference,
   SYSTEM_LANGUAGE,
   type LanguagePreference,
+  type TextDirection,
   type ValidLanguage,
 } from "@spiritagent/i18n/ui-locale";
 import { flushDesktopRendererStorage } from "./desktop-renderer-storage";
 import { readStorageItem, writeStorageItem } from "./safe-storage";
 
 export {
+  getLocaleDirection,
   LANGUAGE_PREFERENCE_OPTIONS,
   LOCALE_LABEL_KEYS,
   SYSTEM_LANGUAGE,
   isLanguagePreference,
+  type TextDirection,
 } from "@spiritagent/i18n/ui-locale";
 
 export const LANGUAGE_STORAGE_KEY = "spirit-desktop-language" as const;
+export const RESOLVED_LANGUAGE_STORAGE_KEY = "spirit-desktop-resolved-language" as const;
 
 export type LocaleSwitchPrepareResult = {
   /** Synchronous state commit executed inside the same React `flushSync` batch as `i18n.changeLanguage`. */
@@ -91,9 +96,23 @@ export function setStoredLanguage(lang: string): void {
   flushDesktopRendererStorage();
 }
 
+export function applyDocumentLanguage(
+  lang: string,
+  doc: Document | undefined = typeof document !== "undefined" ? document : undefined,
+): TextDirection {
+  const dir = getLocaleDirection(lang);
+  if (doc) {
+    doc.documentElement.lang = lang;
+    doc.documentElement.dir = dir;
+  }
+  return dir;
+}
+
 function setDocumentLanguage(lang: ValidLanguage): void {
-  if (typeof document !== "undefined") {
-    document.documentElement.lang = lang;
+  applyDocumentLanguage(lang);
+  if (readStorageItem(RESOLVED_LANGUAGE_STORAGE_KEY) !== lang) {
+    writeStorageItem(RESOLVED_LANGUAGE_STORAGE_KEY, lang);
+    flushDesktopRendererStorage();
   }
 }
 

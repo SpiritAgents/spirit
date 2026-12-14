@@ -30,3 +30,35 @@ export function getWorkspaceToolsShellDividerLeftPx(shellSplit: HTMLElement): nu
   const viewportDelta = resizeLineRect ? Math.max(0, resizeLineRect.right - shellRect.left) : 1;
   return shellLocalLengthFromViewportDelta(viewportDelta);
 }
+
+/**
+ * Horizontal inset bounds for workspace-tools shell dividers.
+ * In LTR the tools panel sits on the right (resize line on its left edge);
+ * in RTL the tools panel sits on the left (resize line on its right edge).
+ */
+export function getWorkspaceToolsShellDividerInsetBounds(shellSplit: HTMLElement): {
+  leftPx: number;
+  rightPx: number;
+} {
+  const view =
+    shellSplit.ownerDocument.defaultView ?? (typeof window !== "undefined" ? window : null);
+  const computedDir = view ? view.getComputedStyle(shellSplit).direction : "";
+  const isRtl =
+    computedDir === "rtl" || computedDir === "ltr"
+      ? computedDir === "rtl"
+      : shellSplit.ownerDocument.documentElement.dir === "rtl";
+  if (!isRtl) {
+    return {
+      leftPx: getWorkspaceToolsShellDividerLeftPx(shellSplit),
+      rightPx: 0,
+    };
+  }
+  const shellRect = shellSplit.getBoundingClientRect();
+  const resizeLine = document.querySelector<HTMLElement>(WORKSPACE_TOOLS_RESIZE_LINE_SELECTOR);
+  const resizeLineRect = resizeLine?.getBoundingClientRect();
+  const viewportDelta = resizeLineRect ? Math.max(0, shellRect.right - resizeLineRect.left) : 1;
+  return {
+    leftPx: 0,
+    rightPx: shellLocalLengthFromViewportDelta(viewportDelta),
+  };
+}

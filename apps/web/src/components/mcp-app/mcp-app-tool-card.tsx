@@ -125,7 +125,7 @@ export function McpAppToolCard({ tool }: { tool: ToolBlockSnapshot }) {
           size="xs"
           onClick={() => pane.setDisplayMode(appKey, "inline")}
         >
-          <Minimize2 className="mr-1 size-3" strokeWidth={1.75} />
+          <Minimize2 className="me-1 size-3" strokeWidth={1.75} />
           {t("mcpApp.returnInline")}
         </Button>
       </div>
@@ -196,7 +196,7 @@ export function McpAppToolCard({ tool }: { tool: ToolBlockSnapshot }) {
                 <ChevronRight
                   className={cn(
                     "size-3.5 transition-transform duration-150",
-                    inlineExpanded && "rotate-90",
+                    inlineExpanded ? "rotate-90" : "rtl:rotate-180",
                   )}
                   aria-hidden
                   strokeWidth={1.75}

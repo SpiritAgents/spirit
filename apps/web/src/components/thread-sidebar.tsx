@@ -170,7 +170,7 @@ function ThreadSidebarInner({
       >
         <ScrollArea
           overscroll="contain"
-          className="h-full min-h-0 [&>[data-slot=scroll-area-scrollbar]]:mr-px"
+          className="h-full min-h-0 [&>[data-slot=scroll-area-scrollbar]]:me-px"
           type="hover"
           scrollHideDelay={450}
           style={sidebarScrollAreaMaskStyle(scrollEdgeFades.top, scrollEdgeFades.bottom)}

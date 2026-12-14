@@ -114,7 +114,7 @@ export const DESKTOP_OVERLAY_LIST_WIDTH =
   "w-max min-w-[max(11rem,var(--radix-dropdown-menu-trigger-width))] max-w-[min(14rem,calc(100vw-1.25rem))]";
 
 export const DESKTOP_OVERLAY_LIST_FILTER_HEADER =
-  "shrink-0 border-b border-outline-border p-1 pr-1.5";
+  "shrink-0 border-b border-outline-border p-1 pe-1.5";
 
 /** Canvas All-mode see-through fill (outline controls + cards). Light /30, dark /10 via `--content-translucent-fill`. Portaled overlays sit outside the marker and stay solid. */
 export const DESKTOP_CONTENT_TRANSLUCENT_FILL = "content-translucent:bg-content-translucent-fill";
@@ -166,7 +166,7 @@ export const DESKTOP_FORM_FIELD_TRIGGER_INNER =
 export const DESKTOP_OVERLAY_LIST_SCROLL_AREA =
   "max-h-[min(17rem,var(--radix-dropdown-menu-content-available-height))] [&>[data-radix-scroll-area-viewport]]:max-h-[min(17rem,var(--radix-dropdown-menu-content-available-height))] [&>[data-radix-scroll-area-viewport]]:overscroll-contain";
 
-export const DESKTOP_OVERLAY_LIST_LIST_PADDING = "p-1 pr-1.5";
+export const DESKTOP_OVERLAY_LIST_LIST_PADDING = "p-1 pe-1.5";
 
 export const DESKTOP_OVERLAY_LIST_LIST_GAP = "gap-0.5";
 
@@ -197,7 +197,7 @@ export const DESKTOP_OVERLAY_LIST_ITEM_PRIMARY = DESKTOP_OVERLAY_ITEM_PRIMARY_CL
 
 export const DESKTOP_OVERLAY_LIST_ITEM_SECONDARY = "truncate text-[11px] text-muted-foreground";
 
-export const DESKTOP_OVERLAY_LIST_SUB_TRIGGER = "items-center gap-1.5 px-2.5 py-1.5 pr-2 text-xs";
+export const DESKTOP_OVERLAY_LIST_SUB_TRIGGER = "items-center gap-1.5 px-2.5 py-1.5 pe-2 text-xs";
 
 /** Prevents the wheel from propagating to the conversation/list behind the overlay */
 export function stopOverlayScrollPropagation(event: { stopPropagation(): void }): void {

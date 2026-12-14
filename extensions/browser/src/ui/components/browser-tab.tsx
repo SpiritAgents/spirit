@@ -2,11 +2,12 @@ import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { cn } from "@spiritagent/ui/cn";
 import { resizeCursor } from "@spiritagent/ui/resize-cursor";
-import type {
-  SpiritDesktopTabPageApi,
-  SpiritDesktopTabPageContext,
-  SpiritDesktopWebViewPageApi,
-  SpiritDesktopWebViewsPageApi,
+import {
+  resolvePageDirection,
+  type SpiritDesktopTabPageApi,
+  type SpiritDesktopTabPageContext,
+  type SpiritDesktopWebViewPageApi,
+  type SpiritDesktopWebViewsPageApi,
 } from "@spiritagent/extension-sdk";
 import { useBrowserNavigation } from "../hooks/use-browser-navigation.js";
 import { DEVTOOLS_MIN_WIDTH_PX, useDevtoolsPanel } from "../hooks/use-devtools-panel.js";
@@ -49,8 +50,10 @@ export function BrowserTab({
     onError: navigation.reportNavigationError,
   });
 
+  const pageDir = resolvePageDirection(context.locale, context.dir);
   const devtools = useDevtoolsPanel({
     initialDevtoolsWidth,
+    dir: pageDir,
     showNewTab: navigation.showNewTab,
     visible: context.visible,
     webViewReady,
@@ -116,14 +119,14 @@ export function BrowserTab({
                   aria-label={t("ui.resizeDevtoolsWidth")}
                   className={cn(
                     "group relative z-20 w-1 shrink-0 touch-none select-none",
-                    "before:absolute before:inset-y-0 before:-left-1 before:w-3 before:content-['']",
+                    "before:absolute before:inset-y-0 before:-start-1 before:w-3 before:content-['']",
                   )}
                   style={{
                     cursor: resizeCursor(
                       devtools.devtoolsWidthPx,
                       DEVTOOLS_MIN_WIDTH_PX,
                       devtools.maxDevtoolsWidthPx,
-                      "left",
+                      devtools.resizeGrowDirection,
                     ),
                   }}
                   onPointerDown={devtools.onResizePointerDown}
@@ -132,7 +135,7 @@ export function BrowserTab({
                   onPointerCancel={devtools.onResizePointerEnd}
                 >
                   <div
-                    className="pointer-events-none absolute inset-y-0 right-0 w-px bg-border/40 transition-colors group-hover:bg-border/55"
+                    className="pointer-events-none absolute inset-y-0 end-0 w-px bg-border/40 transition-colors group-hover:bg-border/55"
                     aria-hidden
                   />
                 </div>

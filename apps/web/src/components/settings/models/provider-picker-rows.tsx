@@ -62,7 +62,7 @@ export function ProviderPickerRowButton({
     <RovingFocusItem asChild tabStopId={row.id}>
       <button
         type="button"
-        className="flex w-full items-center gap-2.5 rounded-md px-3 py-2.5 text-left text-sm outline-none hover:bg-overlay-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50"
+        className="flex w-full items-center gap-2.5 rounded-md px-3 py-2.5 text-start text-sm outline-none hover:bg-overlay-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50"
         onClick={() => onSelect(row.contribution)}
       >
         <ProviderIcon

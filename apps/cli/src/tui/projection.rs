@@ -109,6 +109,7 @@ impl TuiShell {
                 .committed_trailing_standalone_aux(),
             context_usage: self.context_usage,
             daemon_reconnecting: self.runtime.is_reconnecting(),
+            direction: crate::locale::current_ui_direction(),
         }
     }
 

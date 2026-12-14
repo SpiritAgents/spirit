@@ -3,7 +3,10 @@
 
 import { ImageResponse } from "next/og";
 
+import { getLocaleDirection } from "@/i18n/config";
+
 import { loadOgFonts } from "./fonts";
+import { getOgTemplateLayout } from "./layout";
 import { getOgLogoDataUri } from "./logo";
 import { OG_HEIGHT, OG_WIDTH, type OgModel } from "./model";
 
@@ -18,6 +21,7 @@ export function getOgSourceText(model: OgModel): string {
 
 export async function renderOgImage(model: OgModel): Promise<ImageResponse> {
   const { fonts, fontFamily, text } = await loadOgFonts(getOgSourceText(model), model.locale);
+  const layout = getOgTemplateLayout(getLocaleDirection(model.locale));
   const logoSize = model.kind === "home" ? 107 : model.kind === "section" ? 72 : 57;
   const logo = await getOgLogoDataUri(logoSize);
 
@@ -46,6 +50,7 @@ export async function renderOgImage(model: OgModel): Promise<ImageResponse> {
           width: "100%",
           height: "100%",
           display: "flex",
+          flexDirection: layout.sectionFlexDirection,
           alignItems: "center",
           justifyContent: "center",
           backgroundColor: "#000",
@@ -54,7 +59,15 @@ export async function renderOgImage(model: OgModel): Promise<ImageResponse> {
         }}
       >
         <img src={logo} width={72} height={72} alt="" />
-        <div style={{ display: "block", fontSize: 48, lineHeight: 1.2, whiteSpace: "nowrap" }}>
+        <div
+          style={{
+            display: "block",
+            fontSize: 48,
+            lineHeight: 1.2,
+            whiteSpace: "nowrap",
+            direction: layout.direction,
+          }}
+        >
           {text}
         </div>
       </div>,
@@ -74,6 +87,8 @@ export async function renderOgImage(model: OgModel): Promise<ImageResponse> {
     lineHeight: 1.2,
     textOverflow: "ellipsis",
     wordBreak: "break-word",
+    textAlign: layout.textAlign,
+    direction: layout.direction,
   } as const;
 
   return new ImageResponse(
@@ -93,15 +108,16 @@ export async function renderOgImage(model: OgModel): Promise<ImageResponse> {
         width={57}
         height={57}
         alt=""
-        style={{ position: "absolute", left: 46, top: 39 }}
+        style={{ position: "absolute", ...layout.logoAnchor, top: 39 }}
       />
       <div
         style={{
           position: "absolute",
-          left: 61,
+          ...layout.contentAnchor,
           bottom: 116,
           display: "flex",
           flexDirection: "column",
+          alignItems: layout.contentAlignItems,
           maxWidth: 1050,
         }}
       >
@@ -115,6 +131,8 @@ export async function renderOgImage(model: OgModel): Promise<ImageResponse> {
               lineHeight: 1.2,
               textOverflow: "ellipsis",
               whiteSpace: "nowrap",
+              textAlign: layout.textAlign,
+              direction: layout.direction,
             }}
           >
             {eyebrow}

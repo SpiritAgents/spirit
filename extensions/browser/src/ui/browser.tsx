@@ -34,6 +34,7 @@ async function start() {
     instance: i18next.createInstance(),
     resources,
     locale: initial.locale,
+    dir: initial.dir,
     fallbackLocale: FALLBACK_LANGUAGE,
     plugins: [cjkSpacingPlugin],
   });

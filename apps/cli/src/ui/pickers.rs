@@ -1,6 +1,9 @@
 use super::subagent::subagent_status_badge;
 use super::*;
+use crate::locale::TextDirection;
+use ratatui::layout::Alignment;
 use rust_i18n::t;
+use unicode_segmentation::UnicodeSegmentation;
 
 pub(in crate::ui) fn inline_picker_bounds(
     total: usize,
@@ -51,25 +54,67 @@ pub(in crate::ui) fn picker_selection_prefix(is_selected: bool) -> &'static str 
     if is_selected { "❯ " } else { "  " }
 }
 
-pub(in crate::ui) fn inline_picker_area(area: Rect) -> Rect {
-    let offset = (if area.width >= 12 { 1 } else { 0 }).min(area.width.saturating_sub(1));
-
-    Rect {
-        x: area.x.saturating_add(offset),
-        y: area.y,
-        width: area.width.saturating_sub(offset),
-        height: area.height,
+pub(in crate::ui) fn picker_selection_prefix_for_dir(
+    is_selected: bool,
+    direction: TextDirection,
+) -> &'static str {
+    if direction.is_rtl() {
+        if is_selected { " ❮" } else { "  " }
+    } else {
+        picker_selection_prefix(is_selected)
     }
 }
 
+pub(in crate::ui) fn inline_picker_area(area: Rect) -> Rect {
+    inline_picker_area_for_dir(area, TextDirection::Ltr)
+}
+
+pub(in crate::ui) fn inline_picker_area_for_dir(area: Rect, direction: TextDirection) -> Rect {
+    let offset = (if area.width >= 12 { 1 } else { 0 }).min(area.width.saturating_sub(1));
+
+    if direction.is_rtl() {
+        Rect {
+            x: area.x,
+            y: area.y,
+            width: area.width.saturating_sub(offset),
+            height: area.height,
+        }
+    } else {
+        Rect {
+            x: area.x.saturating_add(offset),
+            y: area.y,
+            width: area.width.saturating_sub(offset),
+            height: area.height,
+        }
+    }
+}
+
+#[cfg(test)]
 pub(in crate::ui) fn draw_inline_picker(
     frame: &mut ratatui::Frame<'_>,
     area: Rect,
     lines: Vec<Line<'static>>,
 ) {
+    draw_inline_picker_with_dir(frame, area, lines, TextDirection::Ltr);
+}
+
+pub(in crate::ui) fn draw_inline_picker_with_dir(
+    frame: &mut ratatui::Frame<'_>,
+    area: Rect,
+    lines: Vec<Line<'static>>,
+    direction: TextDirection,
+) {
     let picker_widget = Paragraph::new(lines).wrap(Wrap { trim: false });
     frame.render_widget(Clear, area);
-    frame.render_widget(picker_widget, inline_picker_area(area));
+    frame.render_widget(picker_widget, inline_picker_area_for_dir(area, direction));
+}
+
+fn align_picker_line(line: Line<'static>, direction: TextDirection) -> Line<'static> {
+    if direction.is_rtl() {
+        line.alignment(Alignment::Right)
+    } else {
+        line
+    }
 }
 
 fn truncate_styled_line_to_width(spans: Vec<Span<'static>>, max_width: usize) -> Line<'static> {
@@ -104,13 +149,13 @@ fn truncate_styled_line_to_width(spans: Vec<Span<'static>>, max_width: usize) ->
             continue;
         }
         let mut partial = String::new();
-        for ch in span.content.chars() {
-            let ch_width = UnicodeWidthChar::width(ch).unwrap_or(0);
-            if used + ch_width > budget {
+        for g in span.content.graphemes(true) {
+            let g_width = UnicodeWidthStr::width(g);
+            if used + g_width > budget {
                 break;
             }
-            partial.push(ch);
-            used += ch_width;
+            partial.push_str(g);
+            used += g_width;
         }
         if !partial.is_empty() {
             out.push(Span::styled(partial, span.style));
@@ -126,14 +171,38 @@ fn build_picker_footer_line(
     total: usize,
     extra_hints: &[String],
     max_width: usize,
+    direction: TextDirection,
 ) -> Line<'static> {
     let mut parts = Vec::with_capacity(extra_hints.len() + 2);
     parts.push(format!("{}/{}", selected + 1, total));
     parts.extend(extra_hints.iter().cloned());
     parts.push(t!("ui.picker.footer_hint").into_owned());
-    let text = format!("  {}", parts.join("  "));
+    let text = if direction.is_rtl() {
+        parts.reverse();
+        format!("{}  ", parts.join("  "))
+    } else {
+        format!("  {}", parts.join("  "))
+    };
     let style = inline_picker_meta_style(false);
-    Line::from(Span::styled(truncate_to_width(&text, max_width), style))
+    align_picker_line(
+        Line::from(Span::styled(truncate_to_width(&text, max_width), style)),
+        direction,
+    )
+}
+
+fn format_rtl_marked_label(label: &str, marker: &str, max_width: usize) -> String {
+    if max_width == 0 {
+        return String::new();
+    }
+    let marker_w = UnicodeWidthStr::width(marker);
+    if max_width <= marker_w {
+        return truncate_from_left_to_width(marker, max_width);
+    }
+    format!(
+        "{}{}",
+        truncate_to_width(label, max_width - marker_w),
+        marker
+    )
 }
 
 fn build_titled_row_with_suffix(
@@ -143,29 +212,73 @@ fn build_titled_row_with_suffix(
     row_style: Style,
     meta_style: Style,
     max_width: usize,
+    direction: TextDirection,
 ) -> Line<'static> {
+    if max_width == 0 {
+        return align_picker_line(Line::default(), direction);
+    }
     let prefix_w = UnicodeWidthStr::width(prefix);
+    if direction.is_rtl() {
+        if max_width <= prefix_w {
+            return align_picker_line(
+                Line::from(Span::styled(
+                    truncate_from_left_to_width(prefix, max_width),
+                    row_style,
+                )),
+                direction,
+            );
+        }
+        let trimmed_suffix = suffix.trim_start();
+        let rtl_suffix = if trimmed_suffix.is_empty() {
+            String::new()
+        } else {
+            format!("{trimmed_suffix} ")
+        };
+        let rtl_suffix_w = UnicodeWidthStr::width(rtl_suffix.as_str());
+        let spans = if !rtl_suffix.is_empty() && max_width > prefix_w + rtl_suffix_w + 1 {
+            let title_budget = max_width - prefix_w - rtl_suffix_w;
+            let title_text = truncate_to_width(title, title_budget);
+            vec![
+                Span::styled(rtl_suffix, meta_style),
+                Span::styled(title_text, row_style),
+                Span::styled(prefix, row_style),
+            ]
+        } else {
+            let title_budget = max_width - prefix_w;
+            let title_text = truncate_to_width(title, title_budget);
+            let title_w = UnicodeWidthStr::width(title_text.as_str());
+            let remaining = title_budget.saturating_sub(title_w);
+            let mut spans = Vec::with_capacity(3);
+            if !trimmed_suffix.is_empty() && remaining >= 2 {
+                spans.push(Span::styled(
+                    format!("{} ", truncate_to_width(trimmed_suffix, remaining - 1)),
+                    meta_style,
+                ));
+            }
+            spans.push(Span::styled(title_text, row_style));
+            spans.push(Span::styled(prefix, row_style));
+            spans
+        };
+        return align_picker_line(Line::from(spans), direction);
+    }
+
     let suffix_w = UnicodeWidthStr::width(suffix);
-    if !suffix.is_empty() && max_width > prefix_w + suffix_w + 1 {
+    let spans = if !suffix.is_empty() && max_width > prefix_w + suffix_w + 1 {
         let title_budget = max_width - prefix_w - suffix_w;
         let title_text = truncate_to_width(title, title_budget);
-        return truncate_styled_line_to_width(
-            vec![
-                Span::styled(prefix, row_style),
-                Span::styled(title_text, row_style),
-                Span::styled(suffix.to_string(), meta_style),
-            ],
-            max_width,
-        );
-    }
-    truncate_styled_line_to_width(
+        vec![
+            Span::styled(prefix, row_style),
+            Span::styled(title_text, row_style),
+            Span::styled(suffix.to_string(), meta_style),
+        ]
+    } else {
         vec![
             Span::styled(prefix, row_style),
             Span::styled(title.to_string(), row_style),
             Span::styled(suffix.to_string(), meta_style),
-        ],
-        max_width,
-    )
+        ]
+    };
+    align_picker_line(truncate_styled_line_to_width(spans, max_width), direction)
 }
 
 pub(in crate::ui) fn suggestions_use_inline_picker(app: &TuiViewModel<'_>) -> bool {
@@ -187,20 +300,27 @@ pub(in crate::ui) fn build_suggestion_lines(
     let default_style = subtle_aux_text_style();
     let selected_style = inline_picker_text_style(true);
 
+    let dir = app.direction;
     match app.input_suggestion_kind {
         Some(InputSuggestionKind::Slash) => {}
         Some(InputSuggestionKind::FileReference) if app.input_suggestion_loading => {
-            return vec![Line::from(Span::styled(
-                t!("tui.file_reference.indexing").into_owned(),
-                default_style,
-            ))];
+            return vec![align_picker_line(
+                Line::from(Span::styled(
+                    t!("tui.file_reference.indexing").into_owned(),
+                    default_style,
+                )),
+                dir,
+            )];
         }
         Some(InputSuggestionKind::FileReference) => {}
         None => {
-            return vec![Line::from(Span::styled(
-                t!("ui.suggestion.hint.trigger").into_owned(),
-                default_style,
-            ))];
+            return vec![align_picker_line(
+                Line::from(Span::styled(
+                    t!("ui.suggestion.hint.trigger").into_owned(),
+                    default_style,
+                )),
+                dir,
+            )];
         }
     }
 
@@ -212,7 +332,10 @@ pub(in crate::ui) fn build_suggestion_lines(
             }
             None => t!("ui.suggestion.empty.generic").into_owned(),
         };
-        return vec![Line::from(Span::styled(message, default_style))];
+        return vec![align_picker_line(
+            Line::from(Span::styled(message, default_style)),
+            dir,
+        )];
     }
 
     if matches!(
@@ -236,7 +359,12 @@ pub(in crate::ui) fn build_suggestion_lines(
         .iter()
         .map(|suggestion| {
             UnicodeWidthStr::width(
-                format!("{}{}", picker_selection_prefix(true), suggestion.label).as_str(),
+                format!(
+                    "{}{}",
+                    picker_selection_prefix_for_dir(true, dir),
+                    suggestion.label
+                )
+                .as_str(),
             )
         })
         .max()
@@ -260,28 +388,39 @@ pub(in crate::ui) fn build_suggestion_lines(
         let is_selected = idx == selected;
         let command_style = inline_picker_text_style(is_selected);
         let summary_style = inline_picker_meta_style(is_selected);
-        let command_text = format!(
-            "{}{}",
-            picker_selection_prefix(is_selected),
-            suggestion.label
-        );
+        let marker = picker_selection_prefix_for_dir(is_selected, dir);
+        let command_text = if dir.is_rtl() {
+            format!("{}{}", suggestion.label, marker)
+        } else {
+            format!("{}{}", marker, suggestion.label)
+        };
         let summary = suggestion_summary(suggestion);
 
         if summary.is_empty() || max_width == 0 {
-            lines.push(Line::from(Span::styled(
-                truncate_to_width(&command_text, max_width),
-                command_style,
-            )));
+            let truncated = if dir.is_rtl() {
+                format_rtl_marked_label(&suggestion.label, marker, max_width)
+            } else {
+                truncate_to_width(&command_text, max_width)
+            };
+            lines.push(align_picker_line(
+                Line::from(Span::styled(truncated, command_style)),
+                dir,
+            ));
             continue;
         }
 
         let command_width = UnicodeWidthStr::width(command_text.as_str());
         let summary_width = max_width.saturating_sub(command_column_width + description_gap);
         if summary_width == 0 {
-            lines.push(Line::from(Span::styled(
-                truncate_to_width(&command_text, max_width),
-                command_style,
-            )));
+            let truncated = if dir.is_rtl() {
+                format_rtl_marked_label(&suggestion.label, marker, max_width)
+            } else {
+                truncate_to_width(&command_text, max_width)
+            };
+            lines.push(align_picker_line(
+                Line::from(Span::styled(truncated, command_style)),
+                dir,
+            ));
             continue;
         }
 
@@ -290,18 +429,33 @@ pub(in crate::ui) fn build_suggestion_lines(
             .saturating_add(description_gap);
         let summary_text = truncate_to_width(&summary, summary_width);
 
-        lines.push(truncate_styled_line_to_width(
+        let spans = if dir.is_rtl() {
+            vec![
+                Span::styled(summary_text, summary_style),
+                Span::styled(" ".repeat(spacing), summary_style),
+                Span::styled(command_text, command_style),
+            ]
+        } else {
             vec![
                 Span::styled(command_text, command_style),
                 Span::styled(" ".repeat(spacing), summary_style),
                 Span::styled(summary_text, summary_style),
-            ],
-            max_width,
+            ]
+        };
+        lines.push(align_picker_line(
+            truncate_styled_line_to_width(spans, max_width),
+            dir,
         ));
     }
 
     if total > max_items {
-        lines.push(build_picker_footer_line(selected, total, &[], max_width));
+        lines.push(build_picker_footer_line(
+            selected,
+            total,
+            &[],
+            max_width,
+            dir,
+        ));
     }
 
     if total == 1 {
@@ -309,10 +463,13 @@ pub(in crate::ui) fn build_suggestion_lines(
         if !details.is_empty() {
             lines.push(Line::from(Span::styled("", default_style)));
             for detail in details {
-                lines.push(Line::from(Span::styled(
-                    inline_suggestion_detail_line(detail),
-                    default_style,
-                )));
+                lines.push(align_picker_line(
+                    Line::from(Span::styled(
+                        inline_suggestion_detail_line(detail),
+                        default_style,
+                    )),
+                    dir,
+                ));
             }
         }
     }
@@ -327,6 +484,7 @@ pub(in crate::ui) fn build_file_reference_suggestion_lines(
     default_style: Style,
     selected_style: Style,
 ) -> Vec<Line<'static>> {
+    let dir = app.direction;
     let selected = app.selected_suggestion;
     let total = app.slash_suggestions.len();
     let (start, end) = inline_picker_bounds(total, selected, max_items);
@@ -345,21 +503,33 @@ pub(in crate::ui) fn build_file_reference_suggestion_lines(
         } else {
             default_style
         };
-        let prefix = picker_selection_prefix(is_selected);
+        let prefix = picker_selection_prefix_for_dir(is_selected, dir);
         let prefix_w = UnicodeWidthStr::width(prefix);
+        // File paths always stay LTR and truncate from the left to keep the filename visible.
         let label = if max_width > prefix_w {
             truncate_from_left_to_width(&path.label, max_width - prefix_w)
         } else {
             String::new()
         };
-        lines.push(truncate_styled_line_to_width(
-            vec![Span::styled(prefix, style), Span::styled(label, style)],
-            max_width,
+        let spans = if dir.is_rtl() {
+            vec![Span::styled(label, style), Span::styled(prefix, style)]
+        } else {
+            vec![Span::styled(prefix, style), Span::styled(label, style)]
+        };
+        lines.push(align_picker_line(
+            truncate_styled_line_to_width(spans, max_width),
+            dir,
         ));
     }
 
     if total > 0 {
-        lines.push(build_picker_footer_line(selected, total, &[], max_width));
+        lines.push(build_picker_footer_line(
+            selected,
+            total,
+            &[],
+            max_width,
+            dir,
+        ));
     }
 
     lines
@@ -653,8 +823,70 @@ pub(in crate::ui) fn build_model_picker_lines(
             meta_suffix.push_str(&tags.join(" "));
         }
 
-        let prefix = picker_selection_prefix(is_selected);
+        let dir = app.direction;
+        let prefix = picker_selection_prefix_for_dir(is_selected, dir);
         let prefix_w = UnicodeWidthStr::width(prefix);
+        if dir.is_rtl() {
+            if max_width == 0 {
+                lines.push(align_picker_line(Line::default(), dir));
+                continue;
+            }
+            if max_width <= prefix_w {
+                lines.push(align_picker_line(
+                    Line::from(Span::styled(
+                        truncate_from_left_to_width(prefix, max_width),
+                        row_style,
+                    )),
+                    dir,
+                ));
+                continue;
+            }
+            let trimmed_active = active_suffix.trim_start();
+            let rtl_active = if trimmed_active.is_empty() {
+                String::new()
+            } else {
+                format!("{trimmed_active} ")
+            };
+            let rtl_active_w = UnicodeWidthStr::width(rtl_active.as_str());
+            let trimmed_meta = meta_suffix.trim_start();
+            let mut spans = Vec::with_capacity(4);
+            if !rtl_active.is_empty() && max_width > prefix_w + rtl_active_w + 1 {
+                let title_budget = max_width - prefix_w - rtl_active_w;
+                let title_text = truncate_to_width(&model.display_title, title_budget);
+                let title_w = UnicodeWidthStr::width(title_text.as_str());
+                let remaining = title_budget.saturating_sub(title_w);
+                spans.push(Span::styled(rtl_active, meta_style));
+                if !trimmed_meta.is_empty() && remaining >= 2 {
+                    spans.push(Span::styled(
+                        format!("{} ", truncate_to_width(trimmed_meta, remaining - 1)),
+                        meta_style,
+                    ));
+                }
+                spans.push(Span::styled(title_text, row_style));
+                spans.push(Span::styled(prefix, row_style));
+            } else {
+                let title_budget = max_width - prefix_w;
+                let title_text = truncate_to_width(&model.display_title, title_budget);
+                let title_w = UnicodeWidthStr::width(title_text.as_str());
+                let remaining = title_budget.saturating_sub(title_w);
+                if !trimmed_active.is_empty() && remaining >= 2 {
+                    spans.push(Span::styled(
+                        format!("{} ", truncate_to_width(trimmed_active, remaining - 1)),
+                        meta_style,
+                    ));
+                } else if !trimmed_meta.is_empty() && remaining >= 2 {
+                    spans.push(Span::styled(
+                        format!("{} ", truncate_to_width(trimmed_meta, remaining - 1)),
+                        meta_style,
+                    ));
+                }
+                spans.push(Span::styled(title_text, row_style));
+                spans.push(Span::styled(prefix, row_style));
+            }
+            lines.push(align_picker_line(Line::from(spans), dir));
+            continue;
+        }
+
         let title_w = UnicodeWidthStr::width(model.display_title.as_str());
         let active_w = UnicodeWidthStr::width(active_suffix.as_str());
         let meta_w = UnicodeWidthStr::width(meta_suffix.as_str());
@@ -670,14 +902,15 @@ pub(in crate::ui) fn build_model_picker_lines(
                 meta_suffix
             };
 
-        lines.push(truncate_styled_line_to_width(
-            vec![
-                Span::styled(prefix, row_style),
-                Span::styled(model.display_title.clone(), row_style),
-                Span::styled(rendered_meta, meta_style),
-                Span::styled(active_suffix, meta_style),
-            ],
-            max_width,
+        let spans = vec![
+            Span::styled(prefix, row_style),
+            Span::styled(model.display_title.clone(), row_style),
+            Span::styled(rendered_meta, meta_style),
+            Span::styled(active_suffix, meta_style),
+        ];
+        lines.push(align_picker_line(
+            truncate_styled_line_to_width(spans, max_width),
+            dir,
         ));
     }
 
@@ -700,6 +933,7 @@ pub(in crate::ui) fn build_model_picker_lines(
         total,
         &knob_hints,
         max_width,
+        app.direction,
     ));
 
     if let Some(error) = selected_model
@@ -708,10 +942,18 @@ pub(in crate::ui) fn build_model_picker_lines(
         .map(str::trim)
         .filter(|s| !s.is_empty())
     {
-        lines.push(Line::from(Span::styled(
-            truncate_to_width(&format!("  {error}"), max_width),
-            Style::default().fg(Color::Red),
-        )));
+        let err_text = if app.direction.is_rtl() {
+            format!("{error}  ")
+        } else {
+            format!("  {error}")
+        };
+        lines.push(align_picker_line(
+            Line::from(Span::styled(
+                truncate_to_width(&err_text, max_width),
+                Style::default().fg(Color::Red),
+            )),
+            app.direction,
+        ));
     }
 
     lines
@@ -754,16 +996,23 @@ pub(in crate::ui) fn build_thread_picker_lines(
             relative_time.format(session.modified_at_unix_ms, now_ms)
         );
         lines.push(build_titled_row_with_suffix(
-            picker_selection_prefix(is_selected),
+            picker_selection_prefix_for_dir(is_selected, app.direction),
             &session.display_name,
             &relative,
             row_style,
             meta_style,
             max_width,
+            app.direction,
         ));
     }
 
-    lines.push(build_picker_footer_line(selected, total, &[], max_width));
+    lines.push(build_picker_footer_line(
+        selected,
+        total,
+        &[],
+        max_width,
+        app.direction,
+    ));
     lines
 }
 
@@ -773,7 +1022,10 @@ pub(in crate::ui) fn build_subagent_picker_lines(
     max_width: usize,
 ) -> Vec<Line<'static>> {
     if app.subagent_sessions.is_empty() {
-        return vec![Line::from(t!("ui.picker.subagents.empty").into_owned())];
+        return vec![align_picker_line(
+            Line::from(t!("ui.picker.subagents.empty").into_owned()),
+            app.direction,
+        )];
     }
 
     let selected = app
@@ -796,16 +1048,23 @@ pub(in crate::ui) fn build_subagent_picker_lines(
         let meta_style = inline_picker_meta_style(is_selected);
         let badge = format!("  [{status_label}]");
         lines.push(build_titled_row_with_suffix(
-            picker_selection_prefix(is_selected),
+            picker_selection_prefix_for_dir(is_selected, app.direction),
             &item.title,
             &badge,
             row_style,
             meta_style,
             max_width,
+            app.direction,
         ));
     }
 
-    lines.push(build_picker_footer_line(selected, total, &[], max_width));
+    lines.push(build_picker_footer_line(
+        selected,
+        total,
+        &[],
+        max_width,
+        app.direction,
+    ));
     lines
 }
 
@@ -865,16 +1124,23 @@ pub(in crate::ui) fn build_approval_picker_lines(
             String::new()
         };
         lines.push(build_titled_row_with_suffix(
-            picker_selection_prefix(is_selected),
+            picker_selection_prefix_for_dir(is_selected, app.direction),
             &approval_level_label(level),
             &active_suffix,
             row_style,
             meta_style,
             max_width,
+            app.direction,
         ));
     }
 
-    lines.push(build_picker_footer_line(selected, total, &[], max_width));
+    lines.push(build_picker_footer_line(
+        selected,
+        total,
+        &[],
+        max_width,
+        app.direction,
+    ));
     lines
 }
 
@@ -904,16 +1170,23 @@ pub(in crate::ui) fn build_tui_picker_lines(
             String::new()
         };
         lines.push(build_titled_row_with_suffix(
-            picker_selection_prefix(is_selected),
+            picker_selection_prefix_for_dir(is_selected, app.direction),
             &tui_mode_label(mode),
             &active_suffix,
             row_style,
             meta_style,
             max_width,
+            app.direction,
         ));
     }
 
-    lines.push(build_picker_footer_line(selected, total, &[], max_width));
+    lines.push(build_picker_footer_line(
+        selected,
+        total,
+        &[],
+        max_width,
+        app.direction,
+    ));
     lines
 }
 
@@ -938,16 +1211,23 @@ pub(in crate::ui) fn build_mode_picker_lines(
             String::new()
         };
         lines.push(build_titled_row_with_suffix(
-            picker_selection_prefix(is_selected),
+            picker_selection_prefix_for_dir(is_selected, app.direction),
             &input_mode_label(mode),
             &active_suffix,
             row_style,
             meta_style,
             max_width,
+            app.direction,
         ));
     }
 
-    lines.push(build_picker_footer_line(selected, total, &[], max_width));
+    lines.push(build_picker_footer_line(
+        selected,
+        total,
+        &[],
+        max_width,
+        app.direction,
+    ));
     lines
 }
 
@@ -956,6 +1236,7 @@ pub(in crate::ui) fn build_language_picker_lines(
     max_items: usize,
     max_width: usize,
 ) -> Vec<Line<'static>> {
+    let dir = app.direction;
     let locales = crate::locale::supported_ui_locales();
     let selected = app
         .language_picker_index
@@ -975,17 +1256,65 @@ pub(in crate::ui) fn build_language_picker_lines(
         };
         let row_style = inline_picker_text_style(is_selected);
         let meta_style = inline_picker_meta_style(is_selected);
-        lines.push(truncate_styled_line_to_width(
-            vec![
-                Span::styled(picker_selection_prefix(is_selected), row_style),
-                Span::styled(crate::locale::language_display_name(locale_code), row_style),
-                Span::styled(format!(" ({locale_code}){active_suffix}"), meta_style),
-            ],
-            max_width,
+        let prefix = picker_selection_prefix_for_dir(is_selected, dir);
+        let display_name = crate::locale::language_display_name(locale_code);
+        if dir.is_rtl() {
+            let prefix_w = UnicodeWidthStr::width(prefix);
+            if max_width == 0 {
+                lines.push(align_picker_line(Line::default(), dir));
+                continue;
+            }
+            if max_width <= prefix_w {
+                lines.push(align_picker_line(
+                    Line::from(Span::styled(
+                        truncate_from_left_to_width(prefix, max_width),
+                        row_style,
+                    )),
+                    dir,
+                ));
+                continue;
+            }
+            let title_budget = max_width - prefix_w;
+            let title_text = truncate_to_width(&display_name, title_budget);
+            let title_w = UnicodeWidthStr::width(title_text.as_str());
+            let remaining = title_budget.saturating_sub(title_w);
+            let trimmed_active = active_suffix.trim_start();
+            let meta_core = if trimmed_active.is_empty() {
+                format!("({locale_code})")
+            } else {
+                format!("{trimmed_active} ({locale_code})")
+            };
+            let mut spans = Vec::with_capacity(3);
+            if remaining >= 2 {
+                spans.push(Span::styled(
+                    format!("{} ", truncate_to_width(&meta_core, remaining - 1)),
+                    meta_style,
+                ));
+            }
+            spans.push(Span::styled(title_text, row_style));
+            spans.push(Span::styled(prefix, row_style));
+            lines.push(align_picker_line(Line::from(spans), dir));
+            continue;
+        }
+
+        let spans = vec![
+            Span::styled(prefix, row_style),
+            Span::styled(display_name, row_style),
+            Span::styled(format!(" ({locale_code}){active_suffix}"), meta_style),
+        ];
+        lines.push(align_picker_line(
+            truncate_styled_line_to_width(spans, max_width),
+            dir,
         ));
     }
 
-    lines.push(build_picker_footer_line(selected, total, &[], max_width));
+    lines.push(build_picker_footer_line(
+        selected,
+        total,
+        &[],
+        max_width,
+        dir,
+    ));
     lines
 }
 
@@ -994,8 +1323,12 @@ pub(in crate::ui) fn build_image_picker_lines(
     max_items: usize,
     max_width: usize,
 ) -> Vec<Line<'static>> {
+    let dir = app.direction;
     if app.image_picker_files.is_empty() {
-        return vec![Line::from(t!("ui.picker.images.empty").into_owned())];
+        return vec![align_picker_line(
+            Line::from(t!("ui.picker.images.empty").into_owned()),
+            dir,
+        )];
     }
 
     let selected = app
@@ -1014,23 +1347,37 @@ pub(in crate::ui) fn build_image_picker_lines(
     {
         let is_selected = idx == selected;
         let row_style = inline_picker_text_style(is_selected);
-        let prefix = picker_selection_prefix(is_selected);
+        let prefix = picker_selection_prefix_for_dir(is_selected, dir);
         let prefix_w = UnicodeWidthStr::width(prefix);
         let label = if max_width > prefix_w {
             truncate_from_left_to_width(name, max_width - prefix_w)
         } else {
             String::new()
         };
-        lines.push(truncate_styled_line_to_width(
+        let spans = if dir.is_rtl() {
+            vec![
+                Span::styled(label, row_style),
+                Span::styled(prefix, row_style),
+            ]
+        } else {
             vec![
                 Span::styled(prefix, row_style),
                 Span::styled(label, row_style),
-            ],
-            max_width,
+            ]
+        };
+        lines.push(align_picker_line(
+            truncate_styled_line_to_width(spans, max_width),
+            dir,
         ));
     }
 
-    lines.push(build_picker_footer_line(selected, total, &[], max_width));
+    lines.push(build_picker_footer_line(
+        selected,
+        total,
+        &[],
+        max_width,
+        dir,
+    ));
     lines
 }
 
@@ -1115,6 +1462,7 @@ mod tests {
             committed_trailing_standalone_aux: false,
             context_usage: None,
             daemon_reconnecting: false,
+            direction: crate::locale::TextDirection::Ltr,
         }
     }
 
@@ -1276,6 +1624,144 @@ mod tests {
             line_plain_text(&sub_lines[0]).contains("[Running]"),
             "status badge should stay visible on truncated row: {:?}",
             line_plain_text(&sub_lines[0])
+        );
+    }
+
+    #[test]
+    fn rtl_inline_picker_mirrors_selection_marker_and_keeps_file_paths_ltr() {
+        rust_i18n::set_locale("en-US");
+        let config = crate::model_registry::AppConfig::default();
+        let mut app = base_view_model(&config);
+        app.direction = TextDirection::Rtl;
+        app.approval_level = ApprovalLevel::BypassApproval;
+
+        let approval_lines = build_approval_picker_lines(&app, 5, 60);
+        let first_row = line_plain_text(&approval_lines[0]);
+        assert!(
+            first_row.ends_with(" ❮"),
+            "selected RTL picker row must place ❮ on trailing right edge: {first_row:?}"
+        );
+        assert_eq!(approval_lines[0].alignment, Some(Alignment::Right));
+
+        let mut terminal = Terminal::new(TestBackend::new(60, 8)).unwrap();
+        terminal
+            .draw(|frame| {
+                draw_inline_picker_with_dir(
+                    frame,
+                    Rect::new(0, 0, 60, 8),
+                    approval_lines.clone(),
+                    TextDirection::Rtl,
+                );
+            })
+            .unwrap();
+        let buf = terminal.backend().buffer();
+        let row0: String = (0..60).map(|x| buf[(x, 0)].symbol()).collect();
+        let marker_x = row0
+            .char_indices()
+            .find(|&(_, c)| c == '❮')
+            .map(|(byte_i, _)| row0[..byte_i].chars().count())
+            .expect("RTL picker should render ❮ marker");
+        assert!(
+            marker_x >= 50,
+            "RTL picker marker ❮ should sit near physical right edge (x={marker_x}): {row0:?}"
+        );
+
+        // File-reference rows keep LTR path truncation on the left while mirroring selection marker.
+        let suggestions = vec![InputSuggestion::simple(
+            "packages/very/deeply/nested/workspace/directory/target_component.ts".to_string(),
+        )];
+        app.input_suggestion_kind = Some(InputSuggestionKind::FileReference);
+        app.slash_suggestions = Cow::Borrowed(&suggestions);
+        app.selected_suggestion = 0;
+        let file_lines = build_suggestion_lines(&app, 10, 34);
+        let file_row = line_plain_text(&file_lines[0]);
+        assert!(
+            file_row.contains("target_component.ts") && file_row.ends_with(" ❮"),
+            "RTL file suggestion must keep filename via left truncation and trailing ❮: {file_row:?}"
+        );
+    }
+
+    #[test]
+    fn rtl_picker_rows_preserve_marker_and_primary_title_under_narrow_widths() {
+        rust_i18n::set_locale("en-US");
+        let config = crate::model_registry::AppConfig::default();
+        let mut app = base_view_model(&config);
+        app.direction = TextDirection::Rtl;
+
+        // 1. Non-active model row with long metadata at 42 cols preserves title and trailing ` ❮`.
+        let models = vec![ModelPickerItemView {
+            provider_id: "p1".to_string(),
+            provider_label: "Very Long Provider Name".to_string(),
+            name: "very-long-internal-model-identifier-v99".to_string(),
+            display_title: "Primary Model".to_string(),
+            effort: Some("high".to_string()),
+            supported_efforts: vec!["high".to_string()],
+            thinking_enabled: Some(true),
+            thinking_switchable: true,
+            ..Default::default()
+        }];
+        app.model_picker_items = Cow::Borrowed(&models);
+        app.model_picker_index = 0;
+        let model_lines = build_model_picker_lines(&app, 5, 42);
+        let model_row = line_plain_text(&model_lines[0]);
+        assert!(
+            UnicodeWidthStr::width(model_row.as_str()) <= 42,
+            "RTL model row exceeded width 42: {model_row:?}"
+        );
+        assert!(
+            model_row.contains("Primary Model") && model_row.ends_with(" ❮"),
+            "RTL non-active model row must preserve primary title and trailing ❮: {model_row:?}"
+        );
+
+        // 2. Language picker at narrow width preserves display name and trailing ` ❮`.
+        app.language_picker_index = 0;
+        let lang_lines = build_language_picker_lines(&app, 5, 18);
+        let lang_row = line_plain_text(&lang_lines[0]);
+        assert!(
+            UnicodeWidthStr::width(lang_row.as_str()) <= 18,
+            "RTL language row exceeded width 18: {lang_row:?}"
+        );
+        assert!(
+            lang_row.ends_with(" ❮") && lang_row.contains("English"),
+            "RTL language row must preserve language name and trailing ❮: {lang_row:?}"
+        );
+
+        // 3. `build_titled_row_with_suffix` with no leading space in suffix & narrow width.
+        let titled = build_titled_row_with_suffix(
+            " ❮",
+            "Very Long Session Title",
+            "(active)",
+            inline_picker_text_style(true),
+            inline_picker_meta_style(true),
+            20,
+            TextDirection::Rtl,
+        );
+        let titled_plain = line_plain_text(&titled);
+        assert!(
+            UnicodeWidthStr::width(titled_plain.as_str()) <= 20,
+            "RTL titled row exceeded width 20: {titled_plain:?}"
+        );
+        assert!(
+            titled_plain.ends_with(" ❮"),
+            "RTL titled row must preserve trailing ❮ even when suffix lacks leading space: {titled_plain:?}"
+        );
+
+        // 4. Narrow RTL slash suggestion (no summary) preserves trailing ` ❮`.
+        let slash = vec![InputSuggestion::simple(
+            "/very-long-slash-command-name".to_string(),
+        )];
+        app.input_suggestion_kind = Some(InputSuggestionKind::Slash);
+        app.slash_suggestions = Cow::Borrowed(&slash);
+        app.selected_suggestion = 0;
+        let slash_lines = build_suggestion_lines(&app, 5, 16);
+        let slash_row = line_plain_text(&slash_lines[0]);
+        assert!(
+            UnicodeWidthStr::width(slash_row.as_str()) <= 16,
+            "RTL slash row exceeded width 16: {slash_row:?}"
+        );
+        assert!(
+            slash_row.ends_with(" ❮"),
+            "RTL slash suggestion must preserve trailing ❮ when truncated: {slash_row:?}"
         );
     }
 }

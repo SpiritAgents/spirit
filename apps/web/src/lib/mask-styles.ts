@@ -60,8 +60,10 @@ export function topScrollFadeMaskStyle(
 export function overlaySidebarTranslucencyMaskStyle(
   open: boolean,
   drawerWidth: string,
+  rtl = false,
 ): CSSProperties {
+  const inset = open ? drawerWidth : "0px";
   return {
-    clipPath: `inset(0px 0px 0px ${open ? drawerWidth : "0px"})`,
+    clipPath: rtl ? `inset(0px ${inset} 0px 0px)` : `inset(0px 0px 0px ${inset})`,
   };
 }

@@ -46,7 +46,7 @@ export function AgentInlineLink({
             <AgentLinkFavicon
               preview={preview}
               resolvedDark={resolvedDark}
-              className="mr-1 inline-block size-3.5 align-[-0.125em]"
+              className="me-1 inline-block size-3.5 align-[-0.125em]"
             />
             <span className="underline underline-offset-2">{children}</span>
           </a>

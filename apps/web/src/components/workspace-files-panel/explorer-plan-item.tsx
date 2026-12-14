@@ -1,6 +1,7 @@
 import { ListTodo } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
+import { isElementRtl } from "@/lib/direction";
 import { RovingFocusItem } from "@spiritagent/ui/roving-focus-group";
 import { cn } from "@spiritagent/ui/cn";
 
@@ -29,16 +30,17 @@ export function ExplorerPlanItem({
             type="button"
             role="treeitem"
             className={cn(
-              "flex w-full min-w-0 items-center gap-1 rounded px-1 py-0.5 text-left",
+              "flex w-full min-w-0 items-center gap-1 rounded px-1 py-0.5 text-start",
               "text-foreground/90 hover:bg-canvas-hover",
               hasOpenHandler && "cursor-pointer",
               selected && "bg-canvas-hover",
             )}
-            style={{ paddingLeft: "4px" }}
+            style={{ paddingInlineStart: "4px" }}
             aria-current={selected ? "true" : undefined}
             onClick={onSelect}
             onKeyDown={(event) => {
-              if (event.key === "ArrowLeft") {
+              const collapseKey = isElementRtl(event.currentTarget) ? "ArrowRight" : "ArrowLeft";
+              if (event.key === collapseKey) {
                 event.preventDefault();
                 event.stopPropagation();
                 onFocusRoot();

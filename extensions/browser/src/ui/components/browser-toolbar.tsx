@@ -44,7 +44,7 @@ export function BrowserToolbar({
         disabled={showNewTab}
         onClick={onGoBack}
       >
-        <ArrowLeft className="size-3.5" aria-hidden strokeWidth={1.75} />
+        <ArrowLeft className="size-3.5 rtl:scale-x-[-1]" aria-hidden strokeWidth={1.75} />
       </Button>
       <Button
         type="button"
@@ -55,7 +55,7 @@ export function BrowserToolbar({
         disabled={showNewTab ? !hasLastVisitedUrl : !canGoForward}
         onClick={onGoForward}
       >
-        <ArrowRight className="size-3.5" aria-hidden strokeWidth={1.75} />
+        <ArrowRight className="size-3.5 rtl:scale-x-[-1]" aria-hidden strokeWidth={1.75} />
       </Button>
       <Button
         type="button"
@@ -69,6 +69,7 @@ export function BrowserToolbar({
         <RefreshCw className="size-3.5" aria-hidden strokeWidth={1.75} />
       </Button>
       <Input
+        dir="ltr"
         value={addressDraft}
         aria-label={t("ui.addressBar")}
         placeholder={t("ui.addressBarPlaceholder")}

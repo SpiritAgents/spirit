@@ -15,7 +15,7 @@ export function SkillChip({ alias }: SkillChipProps) {
       aria-label={alias}
     >
       <ChipLeadingSpacer />
-      <ChipLabel>{alias}</ChipLabel>
+      <ChipLabel dir="ltr">{alias}</ChipLabel>
     </NavigableChipShell>
   );
 }

@@ -696,7 +696,7 @@ function ThreadSidebarInner({
             )}
             onClick={onBackToSessions}
           >
-            <ArrowLeft className="size-4" aria-hidden strokeWidth={1.75} />
+            <ArrowLeft className="size-4 rtl:scale-x-[-1]" aria-hidden strokeWidth={1.75} />
             <span className={cn(narrow && "sr-only")}>{t("common.back")}</span>
           </Button>
         </div>
@@ -721,7 +721,11 @@ function ThreadSidebarInner({
             <Compose className="size-3.5" aria-hidden strokeWidth={1.75} />
             <span className={cn(narrow && "sr-only")}>{t("threadSidebar.newThread")}</span>
             {!narrow && (
-              <span className="ml-auto text-[0.65rem] text-chrome-secondary-label" aria-hidden>
+              <span
+                dir="ltr"
+                className="ms-auto text-[0.65rem] text-chrome-secondary-label"
+                aria-hidden
+              >
                 {newThreadShortcutLabel}
               </span>
             )}

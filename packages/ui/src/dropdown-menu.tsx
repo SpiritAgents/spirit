@@ -130,7 +130,7 @@ export function DropdownMenuItem({
       className={cn(
         DESKTOP_OVERLAY_LIST_DROPDOWN_ITEM_LAYOUT,
         showFocusHighlight && DESKTOP_OVERLAY_LIST_ITEM_FOCUS,
-        inset && "pl-8",
+        inset && "ps-8",
         variant === "destructive" && DESKTOP_OVERLAY_LIST_ITEM_DESTRUCTIVE,
         variant === "destructive" &&
           showFocusHighlight &&
@@ -155,11 +155,11 @@ export function DropdownMenuCheckboxItem({
   return (
     <DropdownMenuPrimitive.CheckboxItem
       data-slot="dropdown-menu-checkbox-item"
-      className={cn(DESKTOP_OVERLAY_LIST_DROPDOWN_ITEM, "pr-8", className)}
+      className={cn(DESKTOP_OVERLAY_LIST_DROPDOWN_ITEM, "pe-8", className)}
       {...(checked === undefined ? {} : { checked })}
       {...props}
     >
-      <span className="absolute right-2 flex size-3.5 items-center justify-center">
+      <span className="absolute end-2 flex size-3.5 items-center justify-center">
         <DropdownMenuPrimitive.ItemIndicator>
           <Check className="size-3.5" strokeWidth={1.75} />
         </DropdownMenuPrimitive.ItemIndicator>
@@ -186,7 +186,8 @@ export function DropdownMenuShortcut({ className, ...props }: ComponentProps<"sp
   return (
     <span
       data-slot="dropdown-menu-shortcut"
-      className={cn("ml-auto text-[11px] tracking-wide text-muted-foreground", className)}
+      dir="ltr"
+      className={cn("ms-auto text-[11px] tracking-wide text-muted-foreground", className)}
       {...props}
     />
   );
@@ -206,13 +207,13 @@ export function DropdownMenuSubTrigger({
         DESKTOP_OVERLAY_LIST_DROPDOWN_ITEM,
         DESKTOP_OVERLAY_LIST_SUB_TRIGGER,
         "data-open:bg-overlay-hover data-open:text-accent-foreground data-open:[&_svg]:text-inherit data-open:[&_[data-slot$='-shortcut']]:text-inherit",
-        inset && "pl-8",
+        inset && "ps-8",
         className,
       )}
       {...props}
     >
       {children}
-      <ChevronRight className="ml-auto size-3.5" strokeWidth={1.75} />
+      <ChevronRight className="ms-auto size-3.5 rtl:scale-x-[-1]" strokeWidth={1.75} />
     </DropdownMenuPrimitive.SubTrigger>
   );
 }

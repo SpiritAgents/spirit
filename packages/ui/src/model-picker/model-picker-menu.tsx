@@ -8,6 +8,7 @@ import {
   modelPickerInspectorNeedsWideLayout,
 } from "./model-picker-inspector-panel.js";
 import { FilteredOverlayMenu, FilteredOverlayMenuTrigger } from "../filtered-overlay-menu.js";
+import { useDirection } from "../direction.js";
 import { DropdownMenuItem } from "../dropdown-menu.js";
 import { Kbd, KbdGroup } from "../kbd.js";
 import {
@@ -282,6 +283,8 @@ export function ModelPickerMenu({
       .filter((group) => group.items.length > 0);
   }, [displayTitleByModelName, modelFilter, modelGroups]);
 
+  const dir = useDirection();
+  const detailTooltipSide = dir === "rtl" ? "left" : "right";
   const handleModelFilterChange = useCallback(
     (next: string) => {
       if (next !== modelFilter) {
@@ -508,7 +511,7 @@ export function ModelPickerMenu({
           </Tooltip.Zone>
           <TooltipContent
             appearance="detail"
-            side="right"
+            side={detailTooltipSide}
             align="start"
             sideOffset={8}
             collisionPadding={16}

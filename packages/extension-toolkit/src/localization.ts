@@ -25,6 +25,18 @@ export function parseLocalizableText(value: unknown, fieldName: string): Localiz
   return { message: value.message.trim() };
 }
 
+const PLURAL_SUFFIX_PATTERN = /_(zero|one|two|few|many|other)$/;
+const OPEN_ENDED_PLURAL_FORMS = new Set(["few", "many", "other"]);
+const COUNT_PLACEHOLDER_PATTERN = /^\{\{\s*count\s*\}\}$/u;
+
+function countTokenOccurrences(tokens: readonly string[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const token of tokens) {
+    counts.set(token, (counts.get(token) ?? 0) + 1);
+  }
+  return counts;
+}
+
 export function parseExtensionLocalization(
   value: Record<string, unknown>,
   fieldName: string,
@@ -48,20 +60,173 @@ export function parseExtensionLocalization(
     throw new Error(`${fieldName}.messages is missing the default locale "${defaultLocale}".`);
   }
 
-  const expectedKeys = Object.keys(flattenMessageCatalog(messages[defaultLocale]!)).sort();
+  const defaultFlat = flattenMessageCatalog(messages[defaultLocale]!);
   const expectedPlaceholders = messagePlaceholders(messages[defaultLocale]!);
-  for (const [locale, catalog] of Object.entries(messages)) {
-    const keys = Object.keys(flattenMessageCatalog(catalog)).sort();
-    if (JSON.stringify(keys) !== JSON.stringify(expectedKeys)) {
-      throw new Error(
-        `${fieldName}.messages.${locale} must expose the same message keys as "${defaultLocale}".`,
-      );
+  const defaultNonPluralKeys: string[] = [];
+  const candidatePluralGroups = new Map<string, Set<string>>();
+
+  for (const key of Object.keys(defaultFlat)) {
+    const match = key.match(PLURAL_SUFFIX_PATTERN);
+    if (!match) {
+      defaultNonPluralKeys.push(key);
+      continue;
     }
+    const base = key.slice(0, -match[0].length);
+    if (!base || base.endsWith(".")) {
+      defaultNonPluralKeys.push(key);
+      continue;
+    }
+    const forms = candidatePluralGroups.get(base) ?? new Set<string>();
+    forms.add(match[1]!);
+    candidatePluralGroups.set(base, forms);
+  }
+
+  // Only treat a candidate base as a CLDR plural group when defaultLocale has no bare base key
+  // and declares an actual plural set (an `_other` form alongside either another plural form
+  // or a `{{count}}` placeholder). Otherwise preserve all keys as regular non-plural messages.
+  const defaultPluralGroups = new Map<string, Set<string>>();
+  for (const [base, forms] of candidatePluralGroups) {
+    const otherKey = `${base}_other`;
+    const otherHasCount =
+      forms.has("other") &&
+      (expectedPlaceholders[otherKey] ?? []).some((token) => COUNT_PLACEHOLDER_PATTERN.test(token));
+    const isPluralGroup =
+      !(base in defaultFlat) && forms.has("other") && (forms.size >= 2 || otherHasCount);
+    if (isPluralGroup) {
+      defaultPluralGroups.set(base, forms);
+    } else {
+      for (const form of forms) {
+        defaultNonPluralKeys.push(`${base}_${form}`);
+      }
+    }
+  }
+  const defaultNonPluralKeySet = new Set(defaultNonPluralKeys);
+
+  // Track per-token multiplicity bounds and open-ended `{{count}}` requirements per plural group.
+  const pluralMaxTokenCounts = new Map<string, Map<string, number>>();
+  const pluralMinNonCountTokenCounts = new Map<string, Map<string, number>>();
+  const pluralRequiredOpenEndedCountTokens = new Map<string, Map<string, number>>();
+  for (const [base, forms] of defaultPluralGroups) {
+    const formCounts = [...forms].map((form) =>
+      countTokenOccurrences(expectedPlaceholders[`${base}_${form}`] ?? []),
+    );
+    const otherCounts = countTokenOccurrences(expectedPlaceholders[`${base}_other`] ?? []);
+    const allTokens = new Set<string>();
+    for (const counts of formCounts) {
+      for (const token of counts.keys()) {
+        allTokens.add(token);
+      }
+    }
+
+    const maxCounts = new Map<string, number>();
+    const minNonCountCounts = new Map<string, number>();
+    for (const token of allTokens) {
+      let max = 0;
+      let min = Number.POSITIVE_INFINITY;
+      for (const counts of formCounts) {
+        const count = counts.get(token) ?? 0;
+        if (count > max) max = count;
+        if (count < min) min = count;
+      }
+      maxCounts.set(token, max);
+      if (!COUNT_PLACEHOLDER_PATTERN.test(token) && min > 0) {
+        minNonCountCounts.set(token, min);
+      }
+    }
+
+    const requiredOpenEndedCounts = new Map<string, number>();
+    for (const [token, count] of otherCounts) {
+      if (COUNT_PLACEHOLDER_PATTERN.test(token) && count > 0) {
+        requiredOpenEndedCounts.set(token, count);
+      }
+    }
+
+    pluralMaxTokenCounts.set(base, maxCounts);
+    pluralMinNonCountTokenCounts.set(base, minNonCountCounts);
+    pluralRequiredOpenEndedCountTokens.set(base, requiredOpenEndedCounts);
+  }
+
+  for (const [locale, catalog] of Object.entries(messages)) {
+    const flat = flattenMessageCatalog(catalog);
     const placeholders = messagePlaceholders(catalog);
-    for (const [key, expected] of Object.entries(expectedPlaceholders)) {
-      if (JSON.stringify(placeholders[key]) !== JSON.stringify(expected)) {
+
+    for (const key of defaultNonPluralKeys) {
+      if (!(key in flat)) {
+        throw new Error(
+          `${fieldName}.messages.${locale} must expose the same message keys as "${defaultLocale}".`,
+        );
+      }
+      if (JSON.stringify(placeholders[key]) !== JSON.stringify(expectedPlaceholders[key])) {
         throw new Error(
           `${fieldName}.messages.${locale}.${key} must preserve interpolation variables and rich-text tags.`,
+        );
+      }
+    }
+
+    for (const [base, requiredForms] of defaultPluralGroups) {
+      if (base in flat) {
+        throw new Error(
+          `${fieldName}.messages.${locale} must expose the same message keys as "${defaultLocale}".`,
+        );
+      }
+      for (const form of requiredForms) {
+        if (!(`${base}_${form}` in flat)) {
+          throw new Error(
+            `${fieldName}.messages.${locale} must expose the same message keys as "${defaultLocale}".`,
+          );
+        }
+      }
+    }
+
+    for (const key of Object.keys(flat)) {
+      if (defaultNonPluralKeySet.has(key)) {
+        continue;
+      }
+      const pluralMatch = key.match(PLURAL_SUFFIX_PATTERN);
+      if (pluralMatch) {
+        const base = key.slice(0, -pluralMatch[0].length);
+        const form = pluralMatch[1]!;
+        if (!defaultPluralGroups.has(base)) {
+          throw new Error(
+            `${fieldName}.messages.${locale} must expose the same message keys as "${defaultLocale}".`,
+          );
+        }
+        const maxCounts = pluralMaxTokenCounts.get(base)!;
+        const minNonCountCounts = pluralMinNonCountTokenCounts.get(base)!;
+        const requiredOpenEndedCounts = pluralRequiredOpenEndedCountTokens.get(base)!;
+        const actualCounts = countTokenOccurrences(placeholders[key] ?? []);
+
+        let invalid = false;
+        for (const [token, count] of actualCounts) {
+          if (count > (maxCounts.get(token) ?? 0)) {
+            invalid = true;
+            break;
+          }
+        }
+        if (!invalid) {
+          for (const [token, minCount] of minNonCountCounts) {
+            if ((actualCounts.get(token) ?? 0) < minCount) {
+              invalid = true;
+              break;
+            }
+          }
+        }
+        if (!invalid && OPEN_ENDED_PLURAL_FORMS.has(form)) {
+          for (const [token, minCount] of requiredOpenEndedCounts) {
+            if ((actualCounts.get(token) ?? 0) < minCount) {
+              invalid = true;
+              break;
+            }
+          }
+        }
+        if (invalid) {
+          throw new Error(
+            `${fieldName}.messages.${locale}.${key} must preserve interpolation variables and rich-text tags.`,
+          );
+        }
+      } else {
+        throw new Error(
+          `${fieldName}.messages.${locale} must expose the same message keys as "${defaultLocale}".`,
         );
       }
     }

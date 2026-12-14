@@ -1,6 +1,7 @@
 /* Streamdown code block: single thin border aligned with the legacy pre */
 
 [data-streamdown="code-block"] {
+  direction: ltr;
   position: relative;
   isolation: isolate;
   z-index: 0;

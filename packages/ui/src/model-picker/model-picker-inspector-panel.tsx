@@ -37,6 +37,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from ".
 import { Switch } from "../switch.js";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../tooltip.js";
 import { cn } from "../cn.js";
+import { useDirection } from "../direction.js";
 import { DESKTOP_GHOST_SELECT_TRIGGER, DESKTOP_OVERLAY_LIST_DETAIL_LABEL } from "../chrome.js";
 import type {
   ModelEffortSelection,
@@ -119,6 +120,8 @@ export function ModelPickerInspectorPanel({
   onThinkingEnabledChange,
   onServiceTierChange,
 }: ModelPickerInspectorPanelProps) {
+  const dir = useDirection();
+  const tierTooltipSide = dir === "rtl" ? "left" : "right";
   const labels = useModelPickerLabels();
   const controlIdPrefix = useId();
   const serviceTierSelectId = `${controlIdPrefix}-service-tier`;
@@ -316,7 +319,7 @@ export function ModelPickerInspectorPanel({
               >
                 <Tooltip.Zone className="contents">{renderSelectTierItems()}</Tooltip.Zone>
                 <TooltipContent
-                  side="right"
+                  side={tierTooltipSide}
                   sideOffset={8}
                   className="z-[250]"
                   onEscapeKeyDown={() => setServiceTierSelectOpen(false)}

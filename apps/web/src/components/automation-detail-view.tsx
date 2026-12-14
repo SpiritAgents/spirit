@@ -178,7 +178,7 @@ export function AutomationDetailView({
               {t("automations.detailBack")}
             </button>
             <ChevronRight
-              className="size-3.5 text-muted-foreground/70"
+              className="size-3.5 text-muted-foreground/70 rtl:scale-x-[-1]"
               aria-hidden
               strokeWidth={1.75}
             />

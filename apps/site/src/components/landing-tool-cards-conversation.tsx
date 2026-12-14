@@ -10,7 +10,7 @@ import { cn } from "@spiritagent/ui/cn";
 import { DESKTOP_ELEVATION_SHADOW_SM } from "@/lib/desktop-translucency-surface";
 
 const userBubbleClass = cn(
-  "rounded-2xl rounded-br-md border border-ring/30 bg-background px-3 py-2.5 dark:border-border/50 dark:bg-muted",
+  "rounded-2xl rounded-ee-md border border-ring/30 bg-background px-3 py-2.5 dark:border-border/50 dark:bg-muted",
   DESKTOP_ELEVATION_SHADOW_SM,
 );
 
