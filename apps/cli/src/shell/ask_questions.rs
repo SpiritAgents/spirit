@@ -147,6 +147,116 @@ pub(crate) fn select_next_row(form: &mut BottomFormView) {
     }
 }
 
+fn switch_prev_tab(form: &mut BottomFormView) {
+    if submit_selected(form) {
+        set_submit_selected(form, false);
+        return;
+    }
+    if form.selected_field > 0 {
+        form.selected_field -= 1;
+        form.scroll_offset = 0;
+    }
+}
+
+fn switch_next_tab(form: &mut BottomFormView) {
+    if submit_selected(form) {
+        return;
+    }
+    if form.selected_field + 1 < form.fields.len() {
+        form.selected_field += 1;
+        form.scroll_offset = 0;
+    } else {
+        set_submit_selected(form, true);
+    }
+}
+
+pub(crate) fn move_visual_left(form: &mut BottomFormView, ui_dir: crate::locale::TextDirection) {
+    clear_validation(form);
+    if submit_selected(form) {
+        if ui_dir.is_rtl() {
+            switch_next_tab(form);
+        } else {
+            switch_prev_tab(form);
+        }
+        return;
+    }
+    if is_custom_input_row(form) {
+        let text_dir = current_question(form)
+            .map(|q| crate::bidi::detect_paragraph_direction(&q.custom_input.value, ui_dir))
+            .unwrap_or(ui_dir);
+        let question = question_mut(form);
+        if text_dir.is_rtl() {
+            let len = question.custom_input.value.chars().count();
+            if question.custom_input.cursor < len {
+                question.custom_input.cursor = crate::bidi::next_grapheme_char_index(
+                    &question.custom_input.value,
+                    question.custom_input.cursor,
+                );
+                return;
+            }
+        } else if question.custom_input.cursor > 0 {
+            question.custom_input.cursor = crate::bidi::prev_grapheme_char_index(
+                &question.custom_input.value,
+                question.custom_input.cursor,
+            );
+            return;
+        }
+        if !question.custom_input.value.is_empty() && !question.options.is_empty() {
+            return;
+        }
+    }
+    if ui_dir.is_rtl() {
+        switch_next_tab(form);
+    } else {
+        switch_prev_tab(form);
+    }
+}
+
+pub(crate) fn move_visual_right(form: &mut BottomFormView, ui_dir: crate::locale::TextDirection) {
+    clear_validation(form);
+    if submit_selected(form) {
+        if ui_dir.is_rtl() {
+            switch_prev_tab(form);
+        } else {
+            switch_next_tab(form);
+        }
+        return;
+    }
+    if is_custom_input_row(form) {
+        let text_dir = current_question(form)
+            .map(|q| crate::bidi::detect_paragraph_direction(&q.custom_input.value, ui_dir))
+            .unwrap_or(ui_dir);
+        let question = question_mut(form);
+        if text_dir.is_rtl() {
+            if question.custom_input.cursor > 0 {
+                question.custom_input.cursor = crate::bidi::prev_grapheme_char_index(
+                    &question.custom_input.value,
+                    question.custom_input.cursor,
+                );
+                return;
+            }
+        } else {
+            let len = question.custom_input.value.chars().count();
+            if question.custom_input.cursor < len {
+                question.custom_input.cursor = crate::bidi::next_grapheme_char_index(
+                    &question.custom_input.value,
+                    question.custom_input.cursor,
+                );
+                return;
+            }
+        }
+        if !question.custom_input.value.is_empty() && !question.options.is_empty() {
+            return;
+        }
+    }
+    if ui_dir.is_rtl() {
+        switch_prev_tab(form);
+    } else {
+        switch_next_tab(form);
+    }
+}
+
+#[cfg(test)]
 pub(crate) fn move_left(form: &mut BottomFormView) {
     clear_validation(form);
     if submit_selected(form) {
@@ -156,19 +266,20 @@ pub(crate) fn move_left(form: &mut BottomFormView) {
     if is_custom_input_row(form) {
         let question = question_mut(form);
         if question.custom_input.cursor > 0 {
-            question.custom_input.cursor -= 1;
+            question.custom_input.cursor = crate::bidi::prev_grapheme_char_index(
+                &question.custom_input.value,
+                question.custom_input.cursor,
+            );
             return;
         }
         if !question.custom_input.value.is_empty() && !question.options.is_empty() {
             return;
         }
     }
-    if form.selected_field > 0 {
-        form.selected_field -= 1;
-        form.scroll_offset = 0;
-    }
+    switch_prev_tab(form);
 }
 
+#[cfg(test)]
 pub(crate) fn move_right(form: &mut BottomFormView) {
     clear_validation(form);
     if submit_selected(form) {
@@ -178,19 +289,17 @@ pub(crate) fn move_right(form: &mut BottomFormView) {
         let question = question_mut(form);
         let len = question.custom_input.value.chars().count();
         if question.custom_input.cursor < len {
-            question.custom_input.cursor += 1;
+            question.custom_input.cursor = crate::bidi::next_grapheme_char_index(
+                &question.custom_input.value,
+                question.custom_input.cursor,
+            );
             return;
         }
         if !question.custom_input.value.is_empty() && !question.options.is_empty() {
             return;
         }
     }
-    if form.selected_field + 1 < form.fields.len() {
-        form.selected_field += 1;
-        form.scroll_offset = 0;
-    } else {
-        set_submit_selected(form, true);
-    }
+    switch_next_tab(form);
 }
 
 pub(crate) fn move_home(form: &mut BottomFormView) {
@@ -267,10 +376,12 @@ pub(crate) fn backspace(form: &mut BottomFormView) {
     if input.cursor == 0 {
         return;
     }
-    let end = char_cursor_to_byte_index(&input.value, input.cursor);
-    let start = char_cursor_to_byte_index(&input.value, input.cursor.saturating_sub(1));
+    let end_char = crate::bidi::clamp_char_to_grapheme_boundary(&input.value, input.cursor);
+    let start_char = crate::bidi::prev_grapheme_char_index(&input.value, end_char);
+    let end = char_cursor_to_byte_index(&input.value, end_char);
+    let start = char_cursor_to_byte_index(&input.value, start_char);
     input.value.replace_range(start..end, "");
-    input.cursor -= 1;
+    input.cursor = start_char;
 }
 
 pub(crate) fn delete(form: &mut BottomFormView) {
@@ -282,9 +393,12 @@ pub(crate) fn delete(form: &mut BottomFormView) {
     if input.cursor >= input.value.chars().count() {
         return;
     }
-    let start = char_cursor_to_byte_index(&input.value, input.cursor);
-    let end = char_cursor_to_byte_index(&input.value, input.cursor.saturating_add(1));
+    let start_char = crate::bidi::clamp_char_to_grapheme_boundary(&input.value, input.cursor);
+    let end_char = crate::bidi::next_grapheme_char_index(&input.value, start_char);
+    let start = char_cursor_to_byte_index(&input.value, start_char);
+    let end = char_cursor_to_byte_index(&input.value, end_char);
     input.value.replace_range(start..end, "");
+    input.cursor = start_char;
 }
 
 pub(crate) fn activate(form: &mut BottomFormView) -> Result<AskQuestionsActivateOutcome, String> {
@@ -391,7 +505,9 @@ fn clear_option_selections(question: &mut AskQuestionsQuestionView) {
 }
 
 fn is_custom_input_row(form: &BottomFormView) -> bool {
-    current_question(form).is_some_and(|question| question.selected_row >= question.options.len())
+    !submit_selected(form)
+        && current_question(form)
+            .is_some_and(|question| question.selected_row >= question.options.len())
 }
 
 fn question_mut(form: &mut BottomFormView) -> &mut AskQuestionsQuestionView {
@@ -598,5 +714,72 @@ mod tests {
         assert_eq!(form.selected_field, 1);
         move_left(&mut form);
         assert_eq!(form.selected_field, 0);
+    }
+
+    #[test]
+    fn rtl_submit_focus_and_open_ended_ltr_input_respect_physical_arrow_keys() {
+        use crate::locale::TextDirection;
+
+        // 1. RTL UI (`[Submit] [2:Q2] [1:Q1]`): focusing `[Submit]` while Q2's underlying
+        // `selected_row` is custom input with LTR text must still let Right Arrow leave `[Submit]`
+        // back to Q2 and prevent typing into Q2 while `[Submit]` is focused.
+        let mut form = build_form(vec![
+            single_select_question("q1", "First"),
+            single_select_question("q2", "Second"),
+        ]);
+        // Navigate physically left from Q1 -> Q2 -> focus custom input -> type LTR "yes" -> Enter to [Submit]
+        move_visual_left(&mut form, TextDirection::Rtl);
+        assert_eq!(form.selected_field, 1);
+        select_next_row(&mut form);
+        select_next_row(&mut form);
+        assert!(is_custom_input_row(&form));
+        insert_text(&mut form, "yes");
+        let _ = activate(&mut form).expect("advance to submit");
+        assert!(submit_selected(&form));
+        assert!(!is_custom_input_row(&form));
+
+        // Typing/backspace while on [Submit] must not mutate Q2's custom input.
+        insert_char(&mut form, '!');
+        backspace(&mut form);
+        assert_eq!(current_question(&form).unwrap().custom_input.value, "yes");
+
+        // Visual Left on [Submit] (far left in RTL) stays on [Submit]; Visual Right leaves [Submit] -> Q2.
+        move_visual_left(&mut form, TextDirection::Rtl);
+        assert!(submit_selected(&form));
+        move_visual_right(&mut form, TextDirection::Rtl);
+        assert!(!submit_selected(&form));
+        assert_eq!(form.selected_field, 1);
+
+        // 2. Open-ended questions (`options.is_empty()`) with LTR text in RTL UI:
+        // intra-input arrows follow LTR text direction, while input-edge cross-tab navigation
+        // follows RTL physical tab order (`[Submit] [2:Q2] [1:Q1]`).
+        let open_q = |id: &str, title: &str| AskQuestionsQuestionSpec {
+            id: id.to_string(),
+            title: title.to_string(),
+            allow_multiple: false,
+            options: Vec::new(),
+        };
+        let mut open_form = build_form(vec![open_q("q1", "One"), open_q("q2", "Two")]);
+        insert_text(&mut open_form, "ab");
+        assert_eq!(current_question(&open_form).unwrap().custom_input.cursor, 2);
+
+        // Visual Left inside LTR "ab" steps cursor leftward (2 -> 1 -> 0).
+        move_visual_left(&mut open_form, TextDirection::Rtl);
+        assert_eq!(open_form.selected_field, 0);
+        assert_eq!(current_question(&open_form).unwrap().custom_input.cursor, 1);
+        move_visual_left(&mut open_form, TextDirection::Rtl);
+        assert_eq!(open_form.selected_field, 0);
+        assert_eq!(current_question(&open_form).unwrap().custom_input.cursor, 0);
+
+        // Visual Left at left edge (cursor 0) switches physically left to Q2 (index 1 in RTL).
+        move_visual_left(&mut open_form, TextDirection::Rtl);
+        assert_eq!(open_form.selected_field, 1);
+        assert!(!submit_selected(&open_form));
+
+        // On Q2 with LTR "ok" at right edge (cursor 2), Visual Right switches physically right back to Q1.
+        insert_text(&mut open_form, "ok");
+        assert_eq!(current_question(&open_form).unwrap().custom_input.cursor, 2);
+        move_visual_right(&mut open_form, TextDirection::Rtl);
+        assert_eq!(open_form.selected_field, 0);
     }
 }

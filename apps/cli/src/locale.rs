@@ -6,6 +6,66 @@ use crate::model_registry::AppConfig;
 
 pub const DEFAULT_UI_LOCALE: &str = "en-US";
 pub const ENV_UI_LANG: &str = "SPIRIT_UI_LANG";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum TextDirection {
+    #[default]
+    Ltr,
+    Rtl,
+}
+
+impl TextDirection {
+    pub const fn is_rtl(self) -> bool {
+        matches!(self, Self::Rtl)
+    }
+
+    pub const fn is_ltr(self) -> bool {
+        matches!(self, Self::Ltr)
+    }
+}
+
+const RTL_PRIMARY_SUBTAGS: [&str; 13] = [
+    "ar", "he", "iw", "fa", "ur", "ps", "sd", "ug", "yi", "dv", "ckb", "syr", "nqo",
+];
+
+const RTL_SCRIPT_SUBTAGS: [&str; 6] = ["arab", "hebr", "syrc", "thaa", "nkoo", "adlm"];
+
+/// Returns `true` when the given BCP 47 / POSIX locale tag uses right-to-left script direction.
+/// Explicit 4-letter script subtags (e.g. `ku-Arab`, `ar-Latn`) take precedence over the primary language.
+pub fn is_rtl_locale(locale: &str) -> bool {
+    let cleaned = strip_posix_locale_suffix(locale).replace('_', "-");
+    if cleaned.is_empty() {
+        return false;
+    }
+    let lower = cleaned.to_ascii_lowercase();
+    let subtags: Vec<&str> = lower.split('-').filter(|s| !s.is_empty()).collect();
+    let Some(&primary) = subtags.first() else {
+        return false;
+    };
+
+    if let Some(&script) = subtags[1..]
+        .iter()
+        .take_while(|s| s.len() > 1)
+        .find(|s| s.len() == 4 && s.bytes().all(|b| b.is_ascii_alphabetic()))
+    {
+        return RTL_SCRIPT_SUBTAGS.contains(&script);
+    }
+
+    RTL_PRIMARY_SUBTAGS.contains(&primary)
+}
+
+pub fn locale_direction(locale: &str) -> TextDirection {
+    if is_rtl_locale(locale) {
+        TextDirection::Rtl
+    } else {
+        TextDirection::Ltr
+    }
+}
+
+pub fn current_ui_direction() -> TextDirection {
+    locale_direction(rust_i18n::locale().as_ref())
+}
+
 pub const SUPPORTED_UI_LOCALES: [&str; 10] = [
     "en-US",
     "zh-Hans-CN",
@@ -308,6 +368,95 @@ mod tests {
                 en.as_ref(),
                 zh.as_ref(),
                 "expected localized zh-Hans-CN string for {key}"
+            );
+        }
+    }
+
+    #[test]
+    fn rtl_locale_detection_handles_languages_scripts_and_explicit_overrides() {
+        use super::{TextDirection, is_rtl_locale, locale_direction};
+        for tag in [
+            "ar",
+            "ar-SA",
+            "ar_EG.UTF-8",
+            "AR-001",
+            "he",
+            "he-IL",
+            "iw",
+            "fa",
+            "fa-IR",
+            "ur",
+            "ur-PK",
+            "ps",
+            "sd",
+            "ug",
+            "yi",
+            "dv",
+            "ckb",
+            "syr",
+            "nqo",
+        ] {
+            assert!(is_rtl_locale(tag), "expected RTL language tag: {tag}");
+            assert_eq!(locale_direction(tag), TextDirection::Rtl);
+        }
+
+        for tag in [
+            "ku-Arab",
+            "az-Arab-IR",
+            "ms-Arab",
+            "ug-Arab-CN",
+            "ff-Adlm",
+            "xx-Hebr",
+            "xx-Syrc",
+            "xx-Thaa",
+            "xx-Nkoo",
+        ] {
+            assert!(is_rtl_locale(tag), "expected RTL script tag: {tag}");
+            assert_eq!(locale_direction(tag), TextDirection::Rtl);
+        }
+
+        // Explicit non-RTL 4-letter script subtag overrides RTL primary language.
+        for tag in ["ar-Latn", "fa-Latn", "ug-Latn", "ur-Latn", "ku-Latn"] {
+            assert!(
+                !is_rtl_locale(tag),
+                "explicit Latin script must override RTL language: {tag}"
+            );
+            assert_eq!(locale_direction(tag), TextDirection::Ltr);
+        }
+
+        // BCP 47 extensions / private-use subtags after a singleton (-u-, -t-, -x-) must not be
+        // mistaken for a script subtag.
+        for tag in [
+            "ar-u-nu-latn",
+            "fa-u-ca-gregory-nu-latn",
+            "ar-x-latn",
+            "ku-Arab-IQ-u-nu-latn",
+        ] {
+            assert!(
+                is_rtl_locale(tag),
+                "BCP 47 extension subtag must not override RTL direction: {tag}"
+            );
+            assert_eq!(locale_direction(tag), TextDirection::Rtl);
+        }
+        for tag in [
+            "en-u-nu-arab",
+            "fr-u-nu-hebr",
+            "en-x-arab",
+            "ar-Latn-u-nu-arab",
+        ] {
+            assert!(
+                !is_rtl_locale(tag),
+                "BCP 47 extension subtag must not force RTL on LTR/Latin locale: {tag}"
+            );
+            assert_eq!(locale_direction(tag), TextDirection::Ltr);
+        }
+
+        // All existing supported locales remain LTR.
+        for &loc in super::supported_ui_locales() {
+            assert_eq!(
+                locale_direction(loc),
+                TextDirection::Ltr,
+                "existing locale {loc} should remain LTR"
             );
         }
     }

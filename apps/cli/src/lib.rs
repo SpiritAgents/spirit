@@ -1,6 +1,7 @@
 pub mod adapters;
 pub mod ask_questions;
 mod background_task_display;
+pub mod bidi;
 pub mod chat_archive;
 pub mod cli;
 pub mod cli_bootstrap;

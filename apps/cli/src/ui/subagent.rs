@@ -1,5 +1,7 @@
 use super::conversation::*;
 use super::*;
+use crate::{bidi, locale::TextDirection};
+use ratatui::layout::Alignment;
 
 #[allow(clippy::too_many_arguments)]
 pub(in crate::ui) fn draw_subagent_viewer(
@@ -11,7 +13,10 @@ pub(in crate::ui) fn draw_subagent_viewer(
     pending_subagent_approval: Option<&PendingSubagentApprovalView>,
     approval_input: Option<&SubagentApprovalInputView>,
     spinner_index: u8,
+    direction: TextDirection,
 ) -> Option<usize> {
+    let is_rtl = direction.is_rtl();
+    let alignment = bidi::text_direction_to_alignment(direction);
     let popup = area;
     frame.render_widget(Clear, popup);
 
@@ -27,23 +32,39 @@ pub(in crate::ui) fn draw_subagent_viewer(
     let panel_prefix = cli_ui_prefix(approval_panel_slot);
     let panel_suffix = cli_ui_suffix(approval_panel_slot);
     let mut title_spans = Vec::new();
-    if let Some(prefix) = panel_prefix.as_ref() {
-        title_spans.push(Span::styled(prefix.clone(), panel_title_style));
-        title_spans.push(Span::raw(" "));
-    }
-    title_spans.push(Span::styled(
-        format!("SubAgent: {}", view.summary.title),
-        panel_title_style,
-    ));
-    if let Some(suffix) = panel_suffix.as_ref() {
-        title_spans.push(Span::raw(" "));
-        title_spans.push(Span::styled(suffix.clone(), panel_title_style));
+    if is_rtl {
+        if let Some(suffix) = panel_suffix.as_ref() {
+            title_spans.push(Span::styled(suffix.clone(), panel_title_style));
+            title_spans.push(Span::raw(" "));
+        }
+        title_spans.push(Span::styled(
+            format!("SubAgent: {}", view.summary.title),
+            panel_title_style,
+        ));
+        if let Some(prefix) = panel_prefix.as_ref() {
+            title_spans.push(Span::raw(" "));
+            title_spans.push(Span::styled(prefix.clone(), panel_title_style));
+        }
+    } else {
+        if let Some(prefix) = panel_prefix.as_ref() {
+            title_spans.push(Span::styled(prefix.clone(), panel_title_style));
+            title_spans.push(Span::raw(" "));
+        }
+        title_spans.push(Span::styled(
+            format!("SubAgent: {}", view.summary.title),
+            panel_title_style,
+        ));
+        if let Some(suffix) = panel_suffix.as_ref() {
+            title_spans.push(Span::raw(" "));
+            title_spans.push(Span::styled(suffix.clone(), panel_title_style));
+        }
     }
 
     let block = Block::default()
         .borders(Borders::ALL)
         .border_style(panel_border_style)
-        .title(Line::from(title_spans));
+        .title(Line::from(title_spans))
+        .title_alignment(alignment);
     frame.render_widget(block.clone(), popup);
 
     let inner = block.inner(popup);
@@ -128,7 +149,9 @@ pub(in crate::ui) fn draw_subagent_viewer(
     }
 
     frame.render_widget(
-        Paragraph::new(header_lines).wrap(Wrap { trim: true }),
+        Paragraph::new(header_lines)
+            .alignment(alignment)
+            .wrap(Wrap { trim: true }),
         chunks[0],
     );
 
@@ -137,8 +160,12 @@ pub(in crate::ui) fn draw_subagent_viewer(
         show_aux_details,
         spinner_index,
         Some(history_chunk.width.max(1) as usize),
+        direction,
     );
-    let (flat, _) = flatten_wrapped_history(history_lines, history_chunk.width.max(1), None);
+    let (flat, _, _, _) = crate::conversation_select::flatten_wrapped_history_with_meta(
+        &history_lines,
+        history_chunk.width.max(1),
+    );
     let history_view_height = history_chunk.height.max(1) as usize;
     let max_scroll = flat.len().saturating_sub(history_view_height);
     let offset_bottom = offset_from_bottom.min(max_scroll);
@@ -155,17 +182,22 @@ pub(in crate::ui) fn draw_subagent_viewer(
     {
         let inner_width = editor_area.width.saturating_sub(2) as usize;
         let inner_height = editor_area.height.saturating_sub(2);
-        let prefix: String = editor.value.chars().take(editor.cursor).collect();
-        let (cursor_row, cursor_col) = wrapped_text_cursor_position(&prefix, inner_width);
+        let dir_mode = bidi::ParagraphDirectionMode::Auto(direction);
+        let (cursor_row, cursor_col) = wrapped_text_cursor_position_with_dir(
+            &editor.value,
+            editor.cursor,
+            inner_width,
+            dir_mode,
+        );
         let cursor_row_u16 = cursor_row.min(usize::from(u16::MAX)) as u16;
         let scroll_y = if inner_height == 0 {
             0
         } else {
             cursor_row_u16.saturating_sub(inner_height.saturating_sub(1))
         };
-        let editor_lines = wrap_editor_text_lines(&editor.value, inner_width)
+        let editor_lines = wrap_editor_text_lines_with_dir(&editor.value, inner_width, dir_mode)
             .into_iter()
-            .map(Line::from)
+            .map(|(line, line_dir)| bidi::format_line_for_direction(Line::from(line), line_dir))
             .collect::<Vec<_>>();
         let editor_widget = Paragraph::new(editor_lines).scroll((scroll_y, 0)).block(
             Block::default()
@@ -182,7 +214,8 @@ pub(in crate::ui) fn draw_subagent_viewer(
                     )
                     .into_owned(),
                     panel_title_style,
-                ))),
+                )))
+                .title_alignment(alignment),
         );
         frame.render_widget(editor_widget, editor_area);
 
@@ -226,6 +259,7 @@ pub(in crate::ui) fn draw_subagent_viewer(
                 cli_ui_foreground_color(approval_panel_slot),
             ),
         )))
+        .alignment(alignment)
         .wrap(Wrap { trim: true }),
         footer_chunk,
     );
@@ -238,7 +272,9 @@ pub(in crate::ui) fn build_subagent_history_lines(
     show_aux_details: bool,
     spinner_index: u8,
     wrap_width: Option<usize>,
-) -> Vec<Line<'static>> {
+    direction: TextDirection,
+) -> Vec<crate::conversation_select::LogicalHistoryLine> {
+    use crate::conversation_select::LogicalHistoryLine;
     let messages = &view.messages;
     let animate = view.summary.status == SubagentSessionStatus::Running;
     if messages.is_empty() {
@@ -248,34 +284,40 @@ pub(in crate::ui) fn build_subagent_history_lines(
                 show_aux_details,
                 spinner_index,
                 animate,
+                direction,
             );
         }
 
-        return vec![Line::from(Span::styled(
+        let mut empty = Line::from(Span::styled(
             t!("tui.subagents.view.empty").into_owned(),
             subtle_aux_text_style(),
-        ))];
+        ));
+        if direction.is_rtl() {
+            empty = empty.alignment(Alignment::Right);
+        }
+        return vec![LogicalHistoryLine::plain(empty)];
     }
 
     let mut lines = Vec::new();
     let rendered_count = messages.len();
     for (idx, msg) in messages.iter().enumerate() {
-        let rendered = render_subagent_message_lines(msg, show_aux_details, wrap_width);
+        let rendered = render_subagent_message_lines(msg, show_aux_details, wrap_width, direction);
         lines.extend(rendered);
         if idx + 1 < rendered_count {
-            lines.push(Line::from(""));
+            lines.push(LogicalHistoryLine::plain(Line::from("")));
         }
     }
 
     if let Some(pending_aux) = view.pending_aux.as_ref() {
         if !lines.is_empty() {
-            lines.push(Line::from(""));
+            lines.push(LogicalHistoryLine::plain(Line::from("")));
         }
         lines.extend(render_subagent_pending_aux_lines(
             pending_aux,
             show_aux_details,
             spinner_index,
             animate,
+            direction,
         ));
     }
 
@@ -287,7 +329,9 @@ pub(in crate::ui) fn render_subagent_pending_aux_lines(
     show_aux_details: bool,
     spinner_index: u8,
     animate: bool,
-) -> Vec<Line<'static>> {
+    direction: TextDirection,
+) -> Vec<crate::conversation_select::LogicalHistoryLine> {
+    use crate::conversation_select::LogicalHistoryLine;
     let detail_text = if show_aux_details {
         pending_aux.detail_text.as_deref()
     } else {
@@ -295,7 +339,11 @@ pub(in crate::ui) fn render_subagent_pending_aux_lines(
     };
     let mut out = Vec::new();
     let mut push_message_line = |content_spans: Vec<Span<'static>>| {
-        out.push(Line::from(content_spans));
+        let mut line = Line::from(content_spans);
+        if direction.is_rtl() {
+            line = line.alignment(Alignment::Right);
+        }
+        out.push(LogicalHistoryLine::plain(line));
     };
 
     render_pending_aux_lines(
@@ -312,44 +360,105 @@ pub(in crate::ui) fn render_subagent_message_lines(
     msg: &ThreadMessage,
     show_aux_details: bool,
     wrap_width: Option<usize>,
-) -> Vec<Line<'static>> {
+    direction: TextDirection,
+) -> Vec<crate::conversation_select::LogicalHistoryLine> {
+    use crate::conversation_select::LogicalHistoryLine;
     let prefix_style = match msg.role {
         MessageRole::User => conversation_body_text_style(),
         MessageRole::Agent => assistant_message_prefix_style(),
     };
 
     if let Some(ref tool) = msg.tool_block {
-        return render_tool_card_lines(prefix_style, tool, show_aux_details);
+        return render_tool_card_history_lines_with_dir(
+            prefix_style,
+            tool,
+            show_aux_details,
+            direction,
+        );
     }
 
-    let content_lines = match msg.role {
-        MessageRole::User => plain_text_lines(&msg.content),
-        MessageRole::Agent => markdown_lines_with_width(&msg.content, wrap_width),
+    let content_lines: Vec<LogicalHistoryLine> = match msg.role {
+        MessageRole::User => plain_text_lines(&msg.content)
+            .into_iter()
+            .map(|spans| {
+                let mut line = Line::from(spans);
+                if direction.is_rtl() {
+                    line = line.alignment(Alignment::Right);
+                }
+                LogicalHistoryLine::plain(line)
+            })
+            .collect(),
+        MessageRole::Agent => {
+            markdown_history_lines_with_width_and_direction(&msg.content, wrap_width, direction)
+        }
     };
 
     let mut out = Vec::new();
     let mut has_rendered_visible_line = false;
-    let mut push_message_line = |content_spans: Vec<Span<'static>>| {
-        let mut spans = if msg.role == MessageRole::User {
-            if has_rendered_visible_line {
-                vec![Span::raw(message_gutter_padding())]
+    let mut push_message_line = |entry: LogicalHistoryLine| {
+        let LogicalHistoryLine { line, meta } = entry;
+        let line_is_rtl = match line.alignment {
+            Some(Alignment::Left) => false,
+            Some(Alignment::Right) => true,
+            _ => direction.is_rtl(),
+        };
+        let mut chrome_graphemes = meta.rtl_trailing_chrome_graphemes.unwrap_or(0);
+        let mut spans = if line_is_rtl {
+            let mut s = line.spans;
+            if msg.role == MessageRole::User {
+                if has_rendered_visible_line {
+                    s.push(Span::raw(message_gutter_padding()));
+                    chrome_graphemes = chrome_graphemes.saturating_add(2);
+                } else {
+                    has_rendered_visible_line = true;
+                    s.push(Span::styled(
+                        user_message_prefix_text_for_dir(TextDirection::Rtl),
+                        prefix_style,
+                    ));
+                    chrome_graphemes = chrome_graphemes.saturating_add(2);
+                }
             } else {
                 has_rendered_visible_line = true;
-                vec![Span::styled(user_message_prefix_text(), prefix_style)]
+            }
+            s
+        } else {
+            let mut s = if msg.role == MessageRole::User {
+                if has_rendered_visible_line {
+                    vec![Span::raw(message_gutter_padding())]
+                } else {
+                    has_rendered_visible_line = true;
+                    vec![Span::styled(user_message_prefix_text(), prefix_style)]
+                }
+            } else {
+                has_rendered_visible_line = true;
+                Vec::new()
+            };
+            s.extend(line.spans);
+            s
+        };
+        let mut built = Line::from(std::mem::take(&mut spans));
+        if line_is_rtl {
+            built = built.alignment(Alignment::Right);
+            if meta.preordered {
+                out.push(LogicalHistoryLine::preordered(built));
+            } else if chrome_graphemes > 0 {
+                out.push(LogicalHistoryLine::with_rtl_chrome(built, chrome_graphemes));
+            } else {
+                out.push(LogicalHistoryLine::plain(built));
             }
         } else {
-            has_rendered_visible_line = true;
-            Vec::new()
-        };
-        spans.extend(content_spans);
-        out.push(Line::from(spans));
+            if let Some(align) = line.alignment {
+                built = built.alignment(align);
+            }
+            out.push(LogicalHistoryLine::plain(built));
+        }
     };
 
     let mut iter = content_lines.into_iter();
     if let Some(first) = iter.next() {
         push_message_line(first);
     } else if msg.role == MessageRole::User {
-        push_message_line(Vec::new());
+        push_message_line(LogicalHistoryLine::plain(Line::default()));
     }
 
     for line in iter {

@@ -2,129 +2,17 @@ use std::{
     io::{self, Write},
     time::{Duration, Instant},
 };
-use unicode_width::UnicodeWidthChar;
 
-use crate::view::MainInputMode;
+use crate::{bidi, locale::TextDirection, view::MainInputMode};
 
 const INTERRUPT_ESCAPE_ARM_WINDOW: Duration = Duration::from_millis(800);
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum CharClass {
-    Newline,
-    Whitespace,
-    Word,
-    Punctuation,
-}
-
-fn classify_char(ch: char) -> CharClass {
-    if ch == '\n' {
-        CharClass::Newline
-    } else if ch.is_whitespace() {
-        CharClass::Whitespace
-    } else if ch.is_alphanumeric() || ch == '_' {
-        CharClass::Word
-    } else {
-        CharClass::Punctuation
-    }
-}
-
 fn char_to_byte_index(text: &str, char_index: usize) -> usize {
-    text.char_indices()
-        .nth(char_index)
-        .map(|(index, _)| index)
-        .unwrap_or(text.len())
+    bidi::char_to_byte_index(text, char_index)
 }
 
-fn word_boundary_left(chars: &[char], cursor: usize) -> usize {
-    let mut i = cursor.min(chars.len());
-    if i == 0 {
-        return 0;
-    }
-    if classify_char(chars[i - 1]) == CharClass::Newline {
-        return i - 1;
-    }
-    while i > 0 && classify_char(chars[i - 1]) == CharClass::Whitespace {
-        i -= 1;
-    }
-    if i == 0 || classify_char(chars[i - 1]) == CharClass::Newline {
-        return i;
-    }
-    let class = classify_char(chars[i - 1]);
-    while i > 0 && classify_char(chars[i - 1]) == class {
-        i -= 1;
-    }
-    i
-}
-
-fn word_boundary_right(chars: &[char], cursor: usize) -> usize {
-    let len = chars.len();
-    let mut i = cursor.min(len);
-    if i >= len {
-        return len;
-    }
-    if classify_char(chars[i]) == CharClass::Newline {
-        return i + 1;
-    }
-    while i < len && classify_char(chars[i]) == CharClass::Whitespace {
-        i += 1;
-    }
-    if i >= len || classify_char(chars[i]) == CharClass::Newline {
-        return i;
-    }
-    let class = classify_char(chars[i]);
-    while i < len && classify_char(chars[i]) == class {
-        i += 1;
-    }
-    i
-}
-
-/// Computes `(char_index, display_col)` stops for each visual row of `text`,
-/// matching `ui::text::wrap_editor_text_lines`. When `max_width` is `None`,
-/// only explicit `\n` breaks create rows.
 fn visual_line_cursor_stops(text: &str, max_width: Option<usize>) -> Vec<Vec<(usize, usize)>> {
-    let width = max_width.map(|w| w.max(1));
-    let chars: Vec<char> = text.chars().collect();
-    let mut rows: Vec<Vec<(usize, usize)>> = vec![Vec::new()];
-    let mut col = 0usize;
-
-    for (idx, &ch) in chars.iter().enumerate() {
-        if ch == '\n' {
-            rows.last_mut().expect("visual row").push((idx, col));
-            rows.push(Vec::new());
-            col = 0;
-            continue;
-        }
-
-        let ch_width = UnicodeWidthChar::width(ch).unwrap_or(0);
-        if let Some(w) = width {
-            if ch_width > w {
-                rows.last_mut().expect("visual row").push((idx, col));
-                continue;
-            }
-            if ch_width > 0 && col > 0 && col + ch_width > w {
-                rows.push(Vec::new());
-                col = 0;
-            }
-        }
-
-        rows.last_mut().expect("visual row").push((idx, col));
-        if ch_width > 0 {
-            col += ch_width;
-        }
-    }
-
-    if let Some(w) = width
-        && !chars.is_empty()
-        && col == w
-    {
-        rows.push(vec![(chars.len(), 0)]);
-    } else {
-        rows.last_mut()
-            .expect("visual row")
-            .push((chars.len(), col));
-    }
-
-    rows
+    bidi::visual_line_cursor_stops(text, max_width)
 }
 
 pub(crate) struct InputState {
@@ -267,14 +155,12 @@ impl InputState {
     }
 
     pub(crate) fn move_cursor_word_left(&mut self) {
-        let chars: Vec<char> = self.value.chars().collect();
-        self.cursor = word_boundary_left(&chars, self.cursor);
+        self.cursor = bidi::word_boundary_prev(&self.value, self.cursor);
         self.preferred_col = None;
     }
 
     pub(crate) fn move_cursor_word_right(&mut self) {
-        let chars: Vec<char> = self.value.chars().collect();
-        self.cursor = word_boundary_right(&chars, self.cursor);
+        self.cursor = bidi::word_boundary_next(&self.value, self.cursor);
         self.preferred_col = None;
     }
 
@@ -291,16 +177,14 @@ impl InputState {
     }
 
     pub(crate) fn delete_word_backward(&mut self) -> bool {
-        let chars: Vec<char> = self.value.chars().collect();
-        let end = self.cursor.min(chars.len());
-        let start = word_boundary_left(&chars, end);
+        let end = bidi::clamp_char_to_grapheme_boundary(&self.value, self.cursor);
+        let start = bidi::word_boundary_prev(&self.value, end);
         self.delete_char_range(start, end)
     }
 
     pub(crate) fn delete_word_forward(&mut self) -> bool {
-        let chars: Vec<char> = self.value.chars().collect();
-        let start = self.cursor.min(chars.len());
-        let end = word_boundary_right(&chars, start);
+        let start = bidi::clamp_char_to_grapheme_boundary(&self.value, self.cursor);
+        let end = bidi::word_boundary_next(&self.value, start);
         self.delete_char_range(start, end)
     }
 
@@ -444,19 +328,42 @@ impl TuiShell {
         self.refresh_suggestions();
     }
 
-    pub fn move_cursor_left(&mut self) {
-        if self.input.cursor > 0 {
-            self.input.cursor -= 1;
+    pub fn active_input_direction(&self) -> TextDirection {
+        if self.input.shell_mode_active || self.input.value.trim_start().starts_with('/') {
+            return TextDirection::Ltr;
         }
+        bidi::detect_paragraph_direction(
+            bidi::active_paragraph_slice(&self.input.value, self.input.cursor),
+            crate::locale::current_ui_direction(),
+        )
+    }
+
+    pub fn move_cursor_left(&mut self) {
+        self.input.cursor = bidi::prev_grapheme_char_index(&self.input.value, self.input.cursor);
         self.input.clear_preferred_col();
     }
 
     pub fn move_cursor_right(&mut self) {
-        let len = self.input_len_chars();
-        if self.input.cursor < len {
-            self.input.cursor += 1;
-        }
+        self.input.cursor = bidi::next_grapheme_char_index(&self.input.value, self.input.cursor);
         self.input.clear_preferred_col();
+    }
+
+    /// Visual left arrow: moves logically backward in LTR text and logically forward in RTL text.
+    pub fn move_cursor_visual_left(&mut self) {
+        if self.active_input_direction().is_rtl() {
+            self.move_cursor_right();
+        } else {
+            self.move_cursor_left();
+        }
+    }
+
+    /// Visual right arrow: moves logically forward in LTR text and logically backward in RTL text.
+    pub fn move_cursor_visual_right(&mut self) {
+        if self.active_input_direction().is_rtl() {
+            self.move_cursor_left();
+        } else {
+            self.move_cursor_right();
+        }
     }
 
     pub fn move_cursor_up(&mut self) -> bool {
@@ -481,6 +388,22 @@ impl TuiShell {
 
     pub fn move_cursor_word_right(&mut self) {
         self.input.move_cursor_word_right();
+    }
+
+    pub fn move_cursor_visual_word_left(&mut self) {
+        if self.active_input_direction().is_rtl() {
+            self.move_cursor_word_right();
+        } else {
+            self.move_cursor_word_left();
+        }
+    }
+
+    pub fn move_cursor_visual_word_right(&mut self) {
+        if self.active_input_direction().is_rtl() {
+            self.move_cursor_word_left();
+        } else {
+            self.move_cursor_word_right();
+        }
     }
 
     pub fn delete_word_backward(&mut self) -> bool {
@@ -547,9 +470,12 @@ impl TuiShell {
             return;
         }
         self.input.prepare_for_user_edit();
-        self.move_cursor_left();
-        let idx = self.cursor_byte_index();
-        self.input.value.remove(idx);
+        let end = bidi::clamp_char_to_grapheme_boundary(&self.input.value, self.input.cursor);
+        let start = bidi::prev_grapheme_char_index(&self.input.value, end);
+        let start_byte = char_to_byte_index(&self.input.value, start);
+        let end_byte = char_to_byte_index(&self.input.value, end);
+        self.input.value.drain(start_byte..end_byte);
+        self.input.cursor = start;
     }
 
     pub fn delete_at_cursor(&mut self) {
@@ -557,8 +483,12 @@ impl TuiShell {
             return;
         }
         self.input.prepare_for_user_edit();
-        let idx = self.cursor_byte_index();
-        self.input.value.remove(idx);
+        let start = bidi::clamp_char_to_grapheme_boundary(&self.input.value, self.input.cursor);
+        let end = bidi::next_grapheme_char_index(&self.input.value, start);
+        let start_byte = char_to_byte_index(&self.input.value, start);
+        let end_byte = char_to_byte_index(&self.input.value, end);
+        self.input.value.drain(start_byte..end_byte);
+        self.input.cursor = start;
     }
 
     pub fn recall_previous_input(&mut self) -> bool {
@@ -588,7 +518,8 @@ impl TuiShell {
     }
 
     pub fn clamp_cursor(&mut self) {
-        self.input.cursor = self.input.cursor.min(self.input_len_chars());
+        self.input.cursor =
+            bidi::clamp_char_to_grapheme_boundary(&self.input.value, self.input.cursor);
     }
 
     pub fn can_interrupt_current_turn(&self) -> bool {
@@ -1302,5 +1233,143 @@ mod tests {
             "[input] insert_text inserted_chars=42 cursor_before=0 cursor_after=42 total_chars=42"
         );
         assert!(!line.contains("preview="));
+    }
+
+    #[test]
+    fn rtl_arabic_harakat_cursor_deletion_and_word_boundaries() {
+        // "مَرْحَبًا بِكَ" contains combining harakat (fatha, sukun, fathatan, kasra).
+        let mut input = InputState::new();
+        input.set_value("مَرْحَبًا بِكَ".to_string());
+        let end_chars = input.len_chars();
+        assert_eq!(input.cursor, end_chars);
+
+        // Moving left once via prev_grapheme_char_index skips the entire final cluster "كَ" (2 chars).
+        let after_one_left = crate::bidi::prev_grapheme_char_index(&input.value, input.cursor);
+        assert_eq!(end_chars - after_one_left, 2);
+
+        // Word left jumps across "بِكَ" as a single word (not stopping on harakat).
+        input.cursor = end_chars;
+        input.move_cursor_word_left();
+        assert_eq!(
+            &input.value[input.cursor_byte_index()..],
+            "بِكَ",
+            "word_left should land at start of second Arabic word"
+        );
+
+        // Delete word backward removes "مَرْحَبًا " cleanly without leaving orphaned marks.
+        assert!(input.delete_word_backward());
+        assert_eq!(input.value, "بِكَ");
+        assert_eq!(input.cursor, 0);
+
+        // Delete word forward removes "بِكَ" cleanly as one word without splitting harakat.
+        assert!(input.delete_word_forward());
+        assert_eq!(input.value, "");
+        assert_eq!(input.cursor, 0);
+    }
+
+    #[test]
+    fn rtl_visual_navigation_flips_in_rtl_forms_and_keeps_secrets_ltr() {
+        use crate::locale::TextDirection;
+        use crate::shell::{ask_questions, bottom_form};
+        use crate::view::{
+            BottomFormFieldEditorView, BottomFormFieldView, BottomFormKind, BottomFormView,
+        };
+
+        let mut form = BottomFormView {
+            kind: BottomFormKind::McpAdd,
+            title: "Form".to_string(),
+            fields: vec![
+                BottomFormFieldView {
+                    label: "Name".to_string(),
+                    help: String::new(),
+                    editor: BottomFormFieldEditorView::Text {
+                        value: "مرحبا".to_string(),
+                        cursor: 1,
+                        placeholder: String::new(),
+                        disabled: false,
+                        secret: false,
+                    },
+                },
+                BottomFormFieldView {
+                    label: "Token".to_string(),
+                    help: String::new(),
+                    editor: BottomFormFieldEditorView::Text {
+                        value: "abcd".to_string(),
+                        cursor: 2,
+                        placeholder: String::new(),
+                        disabled: false,
+                        secret: true,
+                    },
+                },
+                BottomFormFieldView {
+                    label: "Mode".to_string(),
+                    help: String::new(),
+                    editor: BottomFormFieldEditorView::Choice {
+                        options: vec!["A".to_string(), "B".to_string(), "C".to_string()],
+                        selected: 0,
+                    },
+                },
+            ],
+            selected_field: 0,
+            scroll_offset: 0,
+            footer_hint: String::new(),
+            error_message: None,
+        };
+
+        // RTL text: visual Left advances logical cursor (1 -> 2), visual Right retreats (2 -> 1).
+        bottom_form::move_visual_left(&mut form, TextDirection::Rtl);
+        assert!(matches!(
+            form.fields[0].editor,
+            BottomFormFieldEditorView::Text { cursor: 2, .. }
+        ));
+        bottom_form::move_visual_right(&mut form, TextDirection::Rtl);
+        assert!(matches!(
+            form.fields[0].editor,
+            BottomFormFieldEditorView::Text { cursor: 1, .. }
+        ));
+
+        // Secret text stays LTR even in RTL UI: visual Left retreats (2 -> 1).
+        form.selected_field = 1;
+        bottom_form::move_visual_left(&mut form, TextDirection::Rtl);
+        assert!(matches!(
+            form.fields[1].editor,
+            BottomFormFieldEditorView::Text { cursor: 1, .. }
+        ));
+
+        // Choice field in RTL renders options R->L, so visual Left advances selected (0 -> 1).
+        form.selected_field = 2;
+        bottom_form::move_visual_left(&mut form, TextDirection::Rtl);
+        assert!(matches!(
+            form.fields[2].editor,
+            BottomFormFieldEditorView::Choice { selected: 1, .. }
+        ));
+
+        // AskQuestions tabs in RTL flow R->L, so visual Left moves from tab 0 -> tab 1.
+        let mut aq = ask_questions::new_form(
+            Some("req-1".to_string()),
+            "tc-1",
+            "ask_questions",
+            crate::ask_questions::AskQuestionsRequest {
+                title: Some("Questions".to_string()),
+                questions: vec![
+                    crate::ask_questions::AskQuestionsQuestionSpec {
+                        id: "q1".to_string(),
+                        title: "Q1".to_string(),
+                        allow_multiple: false,
+                        options: vec![],
+                    },
+                    crate::ask_questions::AskQuestionsQuestionSpec {
+                        id: "q2".to_string(),
+                        title: "Q2".to_string(),
+                        allow_multiple: false,
+                        options: vec![],
+                    },
+                ],
+            },
+        );
+        ask_questions::move_visual_left(&mut aq, TextDirection::Rtl);
+        assert_eq!(aq.selected_field, 1);
+        ask_questions::move_visual_right(&mut aq, TextDirection::Rtl);
+        assert_eq!(aq.selected_field, 0);
     }
 }

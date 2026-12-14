@@ -79,6 +79,7 @@ fn build_view_model(message: ThreadMessage) -> TuiViewModel<'static> {
         committed_trailing_standalone_aux: false,
         context_usage: None,
         daemon_reconnecting: false,
+        direction: crate::locale::TextDirection::Ltr,
     }
 }
 
@@ -1380,6 +1381,7 @@ fn subagent_viewer_scrolls_approval_editor_clamps_cursor_wraps_footer_and_locali
                 Some(&approval),
                 Some(&approval_input),
                 0,
+                crate::locale::TextDirection::Ltr,
             );
         })
         .expect("draw_subagent_viewer succeeds");
@@ -1435,6 +1437,7 @@ fn subagent_viewer_scrolls_approval_editor_clamps_cursor_wraps_footer_and_locali
                 None,
                 Some(&approval_input),
                 0,
+                crate::locale::TextDirection::Ltr,
             );
         })
         .expect("draw_subagent_viewer without active approval succeeds");
@@ -1598,5 +1601,826 @@ fn footer_shows_reconnecting_indicator_when_daemon_disconnected() {
         footer[0].contains("Reconnecting…"),
         "expected reconnecting status in footer, got: {:?}",
         footer[0]
+    );
+}
+
+#[test]
+fn rtl_footer_mirrors_primary_and_secondary_slots_and_truncates_gracefully() {
+    use ratatui::{Terminal, backend::TestBackend};
+    rust_i18n::set_locale("en-US");
+    let mut app = build_view_model(ThreadMessage::new(MessageRole::Agent, "hi"));
+    app.direction = crate::locale::TextDirection::Rtl;
+    let cfg = AppConfig {
+        active_model: crate::model_registry::ModelRef {
+            provider_id: "p1".to_string(),
+            name: "demo-model".to_string(),
+        },
+        ..Default::default()
+    };
+    app.config = Cow::Owned(cfg);
+    app.context_usage = Some(crate::view::ContextUsageView {
+        input_tokens: 12_300,
+        output_tokens: 450,
+        total_tokens: 12_750,
+    });
+
+    let mut terminal = Terminal::new(TestBackend::new(100, 1)).expect("test terminal");
+    terminal
+        .draw(|frame| {
+            let line = build_footer_line(&app, 100);
+            frame.render_widget(ratatui::widgets::Paragraph::new(line), frame.area());
+        })
+        .expect("draw RTL footer");
+
+    let buf = terminal.backend().buffer();
+    let row: String = (0..100).map(|x| buf[(x, 0)].symbol()).collect();
+    let ctx_x = row.find("ctx 12.3k").expect("ctx in RTL footer");
+    let model_x = row.find("demo-model").expect("model in RTL footer");
+    let loop_x = row.find("Loop Off").expect("loop in RTL footer");
+    let mode_x = row.find("Agent").expect("mode in RTL footer");
+    assert!(
+        ctx_x < 10 && model_x < 30 && loop_x > 40 && mode_x > loop_x && mode_x > 80,
+        "RTL footer must place secondary (ctx | model) on physical left and reversed primary (Loop | Approval | Agent) on physical right: {row:?}"
+    );
+
+    // Narrow width keeps primary mode intact without panicking.
+    let narrow = render_text_lines(vec![build_footer_line(&app, 20)]);
+    assert!(
+        narrow[0].contains("Agent"),
+        "narrow RTL footer should prioritize primary mode badge: {:?}",
+        narrow[0]
+    );
+}
+
+#[test]
+fn rtl_conversation_and_tool_cards_mirror_chrome_while_keeping_code_and_json_ltr() {
+    use ratatui::{Terminal, backend::TestBackend};
+    rust_i18n::set_locale("en-US");
+    let user_msg = ThreadMessage::new(MessageRole::User, "مرحبا بالعالم");
+    let tool_req = crate::host_runtime::ToolUiRequest::new(
+        "shell",
+        serde_json::json!({ "command": "ls -la" }),
+    );
+    let tool_json = serde_json::json!({
+        "terminal": "zsh",
+        "workspace": "/repo",
+        "command": "ls -la",
+        "exitCode": 0,
+        "output": "src/main.rs\nCargo.toml\n",
+    })
+    .to_string();
+    let tool_block = crate::host_runtime::build_tool_result_block(
+        &tool_req,
+        "shell",
+        Some("sh-rtl"),
+        &tool_json,
+    );
+    let tool_msg = ThreadMessage::with_tool_block(
+        MessageRole::Agent,
+        crate::host_runtime::format_tool_ui_message(&tool_req, "shell", &tool_json),
+        tool_block,
+    );
+
+    let mut app = build_view_model(user_msg);
+    app.messages.to_mut().push(tool_msg);
+    app.show_aux_details = true;
+    app.direction = crate::locale::TextDirection::Rtl;
+
+    let mut terminal = Terminal::new(TestBackend::new(60, 20)).expect("test terminal");
+    let mut runtime = UiRuntimeState::default();
+    let mut feedback = UiRenderFeedback::default();
+    terminal
+        .draw(|frame| {
+            feedback = draw_ui(frame, &app, &mut runtime);
+        })
+        .expect("draw RTL conversation UI");
+
+    let buf = terminal.backend().buffer();
+    let mut screen_rows = Vec::new();
+    for y in 0..buf.area.height {
+        let row: String = (0..buf.area.width).map(|x| buf[(x, y)].symbol()).collect();
+        screen_rows.push(row);
+    }
+    let screen = screen_rows.join("\n");
+
+    // User message has `❮` on the physical right edge (not `❯` on the left).
+    let user_row = screen_rows
+        .iter()
+        .find(|r| r.contains("مرحبا بالعالم"))
+        .expect("RTL user message row");
+    assert!(
+        user_row.trim_end().ends_with('❮'),
+        "RTL user message should end with ❮ on physical right: {user_row:?}\n{screen}"
+    );
+
+    // Tool card title uses right-edge rail `▐`.
+    let tool_title_row = screen_rows
+        .iter()
+        .find(|r| r.contains("▐"))
+        .expect("RTL tool rail row");
+    assert!(
+        tool_title_row.trim_end().ends_with('▐'),
+        "RTL tool card should place rail ▐ on right edge: {tool_title_row:?}\n{screen}"
+    );
+
+    // Tool args JSON and shell output remain strictly left-aligned (LTR) inside RTL UI.
+    let args_row = screen_rows
+        .iter()
+        .find(|r| r.contains("\"command\""))
+        .expect("tool args JSON row");
+    let args_x = args_row.find("\"command\"").expect("JSON field start");
+    assert!(
+        args_x <= 12,
+        "tool args JSON must stay left-aligned in RTL UI (x={args_x}): {args_row:?}\n{screen}"
+    );
+    let output_row = screen_rows
+        .iter()
+        .find(|r| r.contains("src/main.rs"))
+        .expect("tool output row");
+    let output_x = output_row.find("src/main.rs").expect("output start");
+    assert!(
+        output_x <= 10,
+        "tool output must stay left-aligned in RTL UI (x={output_x}): {output_row:?}\n{screen}"
+    );
+
+    // Selection on right-aligned RTL user message returns clean logical text without leading padding.
+    let panel = feedback
+        .conversation_panel
+        .as_ref()
+        .expect("conversation panel");
+    let user_plain_idx = (0..panel.plain_rows.len())
+        .find(|&i| {
+            panel
+                .plain_rows
+                .get_row(i)
+                .is_some_and(|r| r.contains("مرحبا بالعالم"))
+        })
+        .expect("plain user row");
+    let sel = normalize_selection(
+        CellPointer {
+            line: user_plain_idx,
+            col: 0,
+        },
+        CellPointer {
+            line: user_plain_idx,
+            col: 59,
+        },
+    );
+    let copied = panel.plain_rows.selection_plain_text(sel);
+    assert!(
+        copied.contains("مرحبا بالعالم") && !copied.starts_with("   "),
+        "RTL selection should copy clean logical text without leading padding: {copied:?}"
+    );
+}
+
+#[test]
+fn rtl_input_box_cursor_anchors_right_moves_left_and_keeps_shell_mode_ltr() {
+    use ratatui::{Terminal, backend::TestBackend};
+    rust_i18n::set_locale("en-US");
+    let mut app = build_view_model(ThreadMessage::new(MessageRole::Agent, "hi"));
+    app.direction = crate::locale::TextDirection::Rtl;
+
+    // 1. Empty RTL input anchors cursor at right edge of inner input area.
+    let mut terminal = Terminal::new(TestBackend::new(60, 14)).expect("test terminal");
+    let mut runtime = UiRuntimeState::default();
+    terminal
+        .draw(|frame| {
+            let _ = draw_ui(frame, &app, &mut runtime);
+        })
+        .expect("draw empty RTL input");
+    let empty_cursor = terminal.get_cursor_position().expect("empty RTL cursor");
+    assert!(
+        empty_cursor.x >= 55,
+        "empty RTL input cursor should anchor at right edge (got {empty_cursor:?})"
+    );
+
+    // 2. Typing 5 Arabic chars moves cursor 5 columns to the left.
+    app.input = Cow::Borrowed("مرحبا");
+    app.input_cursor = 5;
+    terminal
+        .draw(|frame| {
+            let _ = draw_ui(frame, &app, &mut runtime);
+        })
+        .expect("draw Arabic RTL input");
+    let typed_cursor = terminal.get_cursor_position().expect("typed RTL cursor");
+    assert_eq!(
+        empty_cursor.x.saturating_sub(typed_cursor.x),
+        5,
+        "RTL cursor should move 5 columns leftward for 5 Arabic chars (empty={empty_cursor:?}, typed={typed_cursor:?})"
+    );
+
+    // 3. Shell mode `!` forces LTR even when UI direction is RTL.
+    app.shell_mode_active = true;
+    app.input = Cow::Borrowed("ls -la");
+    app.input_cursor = 6;
+    terminal
+        .draw(|frame| {
+            let _ = draw_ui(frame, &app, &mut runtime);
+        })
+        .expect("draw shell mode in RTL UI");
+    let shell_cursor = terminal.get_cursor_position().expect("shell mode cursor");
+    assert!(
+        shell_cursor.x <= 15,
+        "shell mode cursor must stay LTR near left edge (got {shell_cursor:?})"
+    );
+}
+
+#[test]
+fn visual_bidi_display_mode_reorders_rtl_conversation_runs_deterministically() {
+    use ratatui::{Terminal, backend::TestBackend};
+    struct ResetBidiModeGuard;
+    impl Drop for ResetBidiModeGuard {
+        fn drop(&mut self) {
+            crate::bidi::set_bidi_display_mode_test_override(None);
+        }
+    }
+
+    let _guard = ResetBidiModeGuard;
+    crate::bidi::set_bidi_display_mode_test_override(Some(crate::bidi::BidiDisplayMode::Visual));
+
+    let mut app = build_view_model(ThreadMessage::new(MessageRole::Agent, "أب (hi)"));
+    app.direction = crate::locale::TextDirection::Rtl;
+
+    let mut terminal = Terminal::new(TestBackend::new(40, 12)).expect("test terminal");
+    let mut runtime = UiRuntimeState::default();
+    terminal
+        .draw(|frame| {
+            let _ = draw_ui(frame, &app, &mut runtime);
+        })
+        .expect("draw visual BiDi mode");
+
+    let buf = terminal.backend().buffer();
+    let mut screen = String::new();
+    for y in 0..buf.area.height {
+        for x in 0..buf.area.width {
+            screen.push_str(buf[(x, y)].symbol());
+        }
+        screen.push('\n');
+    }
+    assert!(
+        screen.contains("(hi) بأ"),
+        "Visual BiDi mode should render reordered RTL run `(hi) بأ`:\n{screen}"
+    );
+}
+
+#[test]
+fn visual_bidi_mode_preserves_rtl_tables_tool_headers_and_list_markers() {
+    use ratatui::{Terminal, backend::TestBackend};
+    struct ResetBidiModeGuard;
+    impl Drop for ResetBidiModeGuard {
+        fn drop(&mut self) {
+            crate::bidi::set_bidi_display_mode_test_override(None);
+        }
+    }
+
+    let _guard = ResetBidiModeGuard;
+    rust_i18n::set_locale("en-US");
+    crate::bidi::set_bidi_display_mode_test_override(Some(crate::bidi::BidiDisplayMode::Visual));
+
+    let doc = "- عنصر قائمة\n\
+1. عنصر مرتب\n\
+- [x] مهمة منجزة\n\n\
+| أول | ثاني |\n\
+| --- | --- |\n\
+| أ | ب |";
+    let tool_req =
+        crate::host_runtime::ToolUiRequest::new("shell", serde_json::json!({ "command": "ls" }));
+    let tool_json = serde_json::json!({
+        "terminal": "zsh",
+        "workspace": "/repo",
+        "command": "ls",
+        "exitCode": 0,
+        "output": "ok\n",
+    })
+    .to_string();
+    let tool_block = crate::host_runtime::build_tool_result_block(
+        &tool_req,
+        "shell",
+        Some("sh-rtl"),
+        &tool_json,
+    );
+    let tool_msg = ThreadMessage::with_tool_block(
+        MessageRole::Agent,
+        crate::host_runtime::format_tool_ui_message(&tool_req, "shell", &tool_json),
+        tool_block,
+    );
+
+    let mut app = build_view_model(ThreadMessage::new(MessageRole::Agent, doc));
+    app.messages.to_mut().push(tool_msg);
+    app.direction = crate::locale::TextDirection::Rtl;
+
+    let mut terminal = Terminal::new(TestBackend::new(60, 32)).expect("test terminal");
+    let mut runtime = UiRuntimeState::default();
+    terminal
+        .draw(|frame| {
+            let _ = draw_ui(frame, &app, &mut runtime);
+        })
+        .expect("draw Visual RTL history");
+
+    let buf = terminal.backend().buffer();
+    let rows: Vec<String> = (0..buf.area.height)
+        .map(|y| (0..buf.area.width).map(|x| buf[(x, y)].symbol()).collect())
+        .collect();
+    let screen = rows.join("\n");
+
+    // 1. Bordered table horizontal rules keep exact ┌...┬...┐ orientation (not reversed ┐...┌).
+    let top_border = rows
+        .iter()
+        .find(|r| r.contains('┌') && r.contains('┐'))
+        .unwrap_or_else(|| panic!("top table border missing:\n{screen}"));
+    assert!(
+        top_border.find('┌').unwrap() < top_border.find('┐').unwrap(),
+        "top table border must not be reversed in Visual mode: {top_border:?}\n{screen}"
+    );
+
+    // Table header row reorders cells per-cell ("يناث" left of "لوأ") without doubling right border.
+    let header_row = rows
+        .iter()
+        .find(|r| r.contains("يناث") && r.contains("لوأ"))
+        .unwrap_or_else(|| {
+            panic!("Visual per-cell reordered RTL table header row missing:\n{screen}")
+        });
+    assert!(
+        header_row.find("يناث").unwrap() < header_row.find("لوأ").unwrap(),
+        "Visual RTL table must keep col 1 left of col 0: {header_row:?}\n{screen}"
+    );
+    assert!(
+        !header_row.contains("│ │"),
+        "Visual RTL table must not strip/double trailing border │: {header_row:?}\n{screen}"
+    );
+    assert_eq!(
+        header_row.matches('│').count(),
+        3,
+        "2-column bordered table row must have exactly 3 │ borders: {header_row:?}\n{screen}"
+    );
+
+    // 2. Pre-mirrored RTL tool card header stays un-double-mirrored with intact brackets.
+    let tool_header = rows
+        .iter()
+        .find(|r| r.contains("[tool]") && r.contains("shell"))
+        .unwrap_or_else(|| panic!("RTL tool header row missing:\n{screen}"));
+    assert!(
+        tool_header.find("(sh-rtl)").unwrap() < tool_header.find("shell").unwrap()
+            && tool_header.find("shell").unwrap() < tool_header.find("[tool]").unwrap(),
+        "Visual RTL tool card header must keep (id) ... shell [tool] order: {tool_header:?}\n{screen}"
+    );
+
+    // 3. Trailing list/ordered/task markers stay on the physical right edge (un-mirrored).
+    let bullet_row = rows
+        .iter()
+        .find(|r| r.contains("ةمئاق"))
+        .unwrap_or_else(|| panic!("Visual RTL bullet row missing:\n{screen}"));
+    assert!(
+        bullet_row.trim_end().ends_with(" -"),
+        "Visual RTL bullet marker must stay trailing on right: {bullet_row:?}\n{screen}"
+    );
+    let ordered_row = rows
+        .iter()
+        .find(|r| r.contains("بترم"))
+        .unwrap_or_else(|| panic!("Visual RTL ordered row missing:\n{screen}"));
+    assert!(
+        ordered_row.trim_end().ends_with(" .1"),
+        "Visual RTL ordered marker must stay trailing on right: {ordered_row:?}\n{screen}"
+    );
+    let task_row = rows
+        .iter()
+        .find(|r| r.contains("ةزجنم"))
+        .unwrap_or_else(|| panic!("Visual RTL task row missing:\n{screen}"));
+    assert!(
+        task_row.trim_end().ends_with(" [x] -"),
+        "Visual RTL task checkbox must stay trailing and un-mirrored on right: {task_row:?}\n{screen}"
+    );
+
+    // 4. Switching back to Logical mode must not serve Visual-cached table cells.
+    crate::bidi::set_bidi_display_mode_test_override(Some(crate::bidi::BidiDisplayMode::Logical));
+    let logical_lines = super::markdown::markdown_lines_with_width_and_direction(
+        doc,
+        Some(50),
+        crate::locale::TextDirection::Rtl,
+    );
+    let logical_plain: Vec<String> = logical_lines
+        .iter()
+        .map(|l| l.spans.iter().map(|s| s.content.as_ref()).collect())
+        .collect();
+    assert!(
+        logical_plain
+            .iter()
+            .any(|r| r.contains("ثاني") && r.contains("أول")),
+        "Logical markdown cache must stay separate from Visual table cells: {logical_plain:?}"
+    );
+}
+
+#[test]
+fn rtl_selection_highlight_and_copy_align_on_chrome_tables_and_logical_vs_visual_modes() {
+    struct ResetBidiModeGuard;
+    impl Drop for ResetBidiModeGuard {
+        fn drop(&mut self) {
+            crate::bidi::set_bidi_display_mode_test_override(None);
+        }
+    }
+
+    let _guard = ResetBidiModeGuard;
+    rust_i18n::set_locale("en-US");
+
+    for mode in [
+        crate::bidi::BidiDisplayMode::Logical,
+        crate::bidi::BidiDisplayMode::Visual,
+    ] {
+        crate::bidi::set_bidi_display_mode_test_override(Some(mode));
+
+        let mut app = build_view_model(ThreadMessage::new(MessageRole::User, "مرحبا"));
+        app.messages.to_mut().push(ThreadMessage::new(
+            MessageRole::Agent,
+            "> اقتباس\n\n| أول | ثاني |\n| --- | --- |\n| أ | ب |",
+        ));
+        app.direction = crate::locale::TextDirection::Rtl;
+
+        let width: u16 = 40;
+        let mut cache = ConversationRenderCache::default();
+        let cached = build_wrapped_history_cached(&app, width, &mut cache);
+        let plain_rows = cached.plain_rows();
+
+        // 1. User message `"مرحبا ❮"` (width 7 -> align_offset = 33; body at 33..38, suffix " ❮" at 38..40).
+        let user_row_idx = (0..plain_rows.len())
+            .find(|&i| plain_rows.get_row(i).is_some_and(|r| r.contains("مرحبا")))
+            .expect("RTL user row");
+
+        // Selecting ONLY trailing " ❮" (cols 38..40) must copy " ❮" (not "مر") and highlight only " ❮".
+        let sel_chrome = normalize_selection(
+            CellPointer {
+                line: user_row_idx,
+                col: 38,
+            },
+            CellPointer {
+                line: user_row_idx,
+                col: 39,
+            },
+        );
+        assert_eq!(
+            plain_rows.selection_plain_text(sel_chrome),
+            " ❮",
+            "mode={mode:?}: selecting trailing ❮ must copy chrome, not shifted body"
+        );
+
+        // Selecting visual right 2 cols of "مرحبا" (cols 36..38 -> 'م' at 37, 'ر' at 36)
+        // must copy logical "مر" AND highlight 'م' and 'ر' in BOTH Logical and Visual modes.
+        let sel_head = normalize_selection(
+            CellPointer {
+                line: user_row_idx,
+                col: 36,
+            },
+            CellPointer {
+                line: user_row_idx,
+                col: 37,
+            },
+        );
+        assert_eq!(
+            plain_rows.selection_plain_text(sel_head),
+            "مر",
+            "mode={mode:?}: visual right half of مرحبا must copy logical مر"
+        );
+        let highlighted_line = &cached.slice_visual_lines(user_row_idx, 1, Some(sel_head))[0];
+        let highlighted_chars: String = highlighted_line
+            .spans
+            .iter()
+            .filter(|s| s.style.add_modifier.contains(Modifier::REVERSED))
+            .map(|s| s.content.as_ref())
+            .collect();
+        let expected_highlight = match mode {
+            crate::bidi::BidiDisplayMode::Logical => "مر",
+            crate::bidi::BidiDisplayMode::Visual => "رم",
+        };
+        assert_eq!(
+            highlighted_chars, expected_highlight,
+            "mode={mode:?}: REVERSED highlight must cover the exact same characters ('م' and 'ر') as copied text"
+        );
+
+        // 2. Blockquote `"اقتباس │"` (width 8 -> align_offset = 32; body at 32..38, suffix " │" at 38..40).
+        let quote_row_idx = (0..plain_rows.len())
+            .find(|&i| plain_rows.get_row(i).is_some_and(|r| r.contains("اقتباس")))
+            .expect("RTL blockquote row");
+        let sel_quote_head = normalize_selection(
+            CellPointer {
+                line: quote_row_idx,
+                col: 36,
+            },
+            CellPointer {
+                line: quote_row_idx,
+                col: 37,
+            },
+        );
+        assert_eq!(
+            plain_rows.selection_plain_text(sel_quote_head),
+            "اق",
+            "mode={mode:?}: blockquote body selection must not shift by trailing │"
+        );
+
+        // 3. Bordered RTL table header row: left column ("ثاني"/"يناث") must not swap to right column ("أول"/"لوأ").
+        let table_row_idx = (0..plain_rows.len())
+            .find(|&i| {
+                plain_rows
+                    .get_row(i)
+                    .is_some_and(|r| r.contains('│') && (r.contains("ثاني") || r.contains("يناث")))
+            })
+            .expect("RTL table header row");
+        let table_row = plain_rows.get_row(table_row_idx).unwrap();
+        let row_w = UnicodeWidthStr::width(table_row);
+        let align_offset = usize::from(width).saturating_sub(row_w);
+        // Left column text sits at `align_offset + 2 .. align_offset + 6` ("│ " + 4-col word).
+        let sel_left_col = normalize_selection(
+            CellPointer {
+                line: table_row_idx,
+                col: align_offset + 2,
+            },
+            CellPointer {
+                line: table_row_idx,
+                col: align_offset + 5,
+            },
+        );
+        let copied_left = plain_rows.selection_plain_text(sel_left_col);
+        let expected_left = match mode {
+            crate::bidi::BidiDisplayMode::Logical => "ثاني",
+            crate::bidi::BidiDisplayMode::Visual => "يناث",
+        };
+        assert_eq!(
+            copied_left, expected_left,
+            "mode={mode:?}: selecting RTL table left column must not swap to right column"
+        );
+    }
+}
+
+#[test]
+fn rtl_workspace_trust_and_expanded_todos_preserve_trailing_markers_under_narrow_width() {
+    use ratatui::{Terminal, backend::TestBackend};
+    rust_i18n::set_locale("en-US");
+
+    // 1. Workspace trust form under narrow width preserves trailing ` ❮` on selected option.
+    let trust_req = crate::host_protocol::WorkspaceCapabilityTrustRequest {
+        workspace_root: "/very/long/workspace/path".to_string(),
+        content_hash: "abc123".to_string(),
+        hash_changed: false,
+        hooks: Vec::new(),
+    };
+    let form = crate::shell::workspace_trust::new_form("trust-1", &trust_req);
+    let mut terminal = Terminal::new(TestBackend::new(24, 14)).expect("test terminal");
+    terminal
+        .draw(|frame| {
+            let _ = draw_bottom_form_with_dir(
+                frame,
+                frame.area(),
+                &form,
+                crate::locale::TextDirection::Rtl,
+            );
+        })
+        .expect("draw narrow RTL workspace trust form");
+    let buf = terminal.backend().buffer();
+    let rows: Vec<String> = (0..buf.area.height)
+        .map(|y| (0..buf.area.width).map(|x| buf[(x, y)].symbol()).collect())
+        .collect();
+    assert!(
+        rows.iter().any(|r| r.contains('❮')),
+        "narrow RTL workspace trust form must preserve selected ❮ marker:\n{}",
+        rows.join("\n")
+    );
+
+    // 2. Expanded todo items under narrow width preserve trailing status markers (`✓`, `◐`, `○`).
+    let mut app = build_view_model(ThreadMessage::new(MessageRole::Agent, "hi"));
+    app.direction = crate::locale::TextDirection::Rtl;
+    app.todo_strip = Some(crate::view::TodoStripView {
+        expanded: true,
+        completed_count: 1,
+        items: vec![
+            crate::view::TodoStripItemView {
+                title: "A very long completed task title that overflows width".to_string(),
+                status: "completed".to_string(),
+            },
+            crate::view::TodoStripItemView {
+                title: "A very long active task title that overflows width".to_string(),
+                status: "in_progress".to_string(),
+            },
+            crate::view::TodoStripItemView {
+                title: "A very long pending task title that overflows width".to_string(),
+                status: "pending".to_string(),
+            },
+        ],
+    });
+    let lines = render_text_lines(build_input_lines(&app, 18, false));
+    assert!(
+        lines[0].ends_with(" ✓") && UnicodeWidthStr::width(lines[0].as_str()) <= 18,
+        "RTL expanded completed todo must preserve trailing ✓: {:?}",
+        lines[0]
+    );
+    assert!(
+        lines[1].ends_with(" ◐") && UnicodeWidthStr::width(lines[1].as_str()) <= 18,
+        "RTL expanded active todo must preserve trailing ◐: {:?}",
+        lines[1]
+    );
+    assert!(
+        lines[2].ends_with(" ○") && UnicodeWidthStr::width(lines[2].as_str()) <= 18,
+        "RTL expanded pending todo must preserve trailing ○: {:?}",
+        lines[2]
+    );
+}
+
+#[test]
+fn rtl_editor_direction_matches_cursor_for_shell_slash_wrapped_paragraphs_and_visual_ltr() {
+    use ratatui::layout::Alignment;
+    struct ResetBidiModeGuard;
+    impl Drop for ResetBidiModeGuard {
+        fn drop(&mut self) {
+            crate::bidi::set_bidi_display_mode_test_override(None);
+        }
+    }
+    let _guard = ResetBidiModeGuard;
+
+    // 1. Shell mode and `/` slash commands force LTR cursor even when Arabic follows a newline.
+    let mut app = build_view_model(ThreadMessage::new(MessageRole::Agent, "hi"));
+    app.direction = crate::locale::TextDirection::Rtl;
+    app.shell_mode_active = true;
+    app.input = Cow::Borrowed("echo\nمرحبا");
+    app.input_cursor = app.input.chars().count();
+    let shell_lines = build_input_lines(&app, 40, false);
+    assert_eq!(shell_lines[1].alignment, Some(Alignment::Left));
+    let (shell_row, shell_col) = input_cursor_position(&app, 40);
+    assert_eq!(shell_row, 1);
+    assert!(
+        shell_col <= 10,
+        "shell mode Arabic line cursor must stay left-aligned LTR (got col={shell_col})"
+    );
+
+    app.shell_mode_active = false;
+    app.input = Cow::Borrowed("/cmd\nمرحبا");
+    app.input_cursor = app.input.chars().count();
+    let slash_lines = build_input_lines(&app, 40, false);
+    assert_eq!(slash_lines[1].alignment, Some(Alignment::Left));
+    let (slash_row, slash_col) = input_cursor_position(&app, 40);
+    assert_eq!(slash_row, 1);
+    assert!(
+        slash_col <= 10,
+        "slash command Arabic line cursor must stay left-aligned LTR (got col={slash_col})"
+    );
+
+    // 2. Wrapped Arabic paragraph ending in an English word keeps RTL alignment on wrapped row 1.
+    app.input = Cow::Borrowed("مرحبا بالعالم hello");
+    app.input_cursor = app.input.chars().count();
+    let wrapped_lines = build_input_lines(&app, 14, false);
+    assert!(
+        wrapped_lines.len() >= 2,
+        "expected wrapping at width 14: {wrapped_lines:?}"
+    );
+    assert_eq!(wrapped_lines[0].alignment, Some(Alignment::Right));
+    assert_eq!(
+        wrapped_lines[1].alignment,
+        Some(Alignment::Right),
+        "continuation row of RTL paragraph must inherit RTL direction even when containing only Latin words"
+    );
+    let row1_plain: String = wrapped_lines[1]
+        .spans
+        .iter()
+        .map(|s| s.content.as_ref())
+        .collect();
+    let row1_w = UnicodeWidthStr::width(row1_plain.as_str());
+    let expected_align_offset = 14usize.saturating_sub(row1_w);
+    // Start of "hello" on right-aligned row 1 sits at `expected_align_offset` (col 9).
+    app.input_cursor = app
+        .input
+        .chars()
+        .count()
+        .saturating_sub(row1_plain.chars().count());
+    let (row1_start_row, row1_start_col) = input_cursor_position(&app, 14);
+    assert_eq!(row1_start_row, 1);
+    assert_eq!(
+        usize::from(row1_start_col),
+        expected_align_offset,
+        "RTL paragraph continuation row start must align with right-aligned LTR run"
+    );
+    // Logical end after trailing LTR run "hello" sits at the run's visual right edge (clamped to width - 1).
+    app.input_cursor = app.input.chars().count();
+    let (wrap_row, wrap_col) = input_cursor_position(&app, 14);
+    assert_eq!(wrap_row, 1);
+    assert_eq!(
+        usize::from(wrap_col),
+        expected_align_offset
+            .saturating_add(row1_w)
+            .min(14usize.saturating_sub(1)),
+        "RTL paragraph continuation cursor must sit at the visual right edge of trailing LTR run"
+    );
+
+    // 3. Visual mode reorders LTR editor lines that contain embedded RTL characters.
+    crate::bidi::set_bidi_display_mode_test_override(Some(crate::bidi::BidiDisplayMode::Visual));
+    app.direction = crate::locale::TextDirection::Ltr;
+    app.input = Cow::Borrowed("hello أب");
+    let visual_ltr_lines = render_text_lines(build_input_lines(&app, 40, false));
+    assert_eq!(
+        visual_ltr_lines[0], "hello بأ",
+        "Visual mode must reorder embedded RTL inside LTR editor lines"
+    );
+}
+
+#[test]
+fn wrapped_text_cursor_position_with_dir_handles_crlf_and_width_one_wide_chars() {
+    use crate::{bidi::ParagraphDirectionMode, locale::TextDirection};
+
+    // CRLF breaks onto row 1 and cursor at char 4 ('ج') maps cleanly to row 1 right edge.
+    let crlf = "أب\r\nجد";
+    assert_eq!(
+        wrap_editor_text_lines(crlf, 10),
+        vec!["أب".to_string(), "جد".to_string()]
+    );
+    let (row, col) = wrapped_text_cursor_position_with_dir(
+        crlf,
+        4,
+        10,
+        ParagraphDirectionMode::Auto(TextDirection::Rtl),
+    );
+    assert_eq!((row, col), (1, 9));
+
+    // Width-1 editor with wide CJK char stays in sync with `wrap_editor_text_lines`.
+    let wide = "你A";
+    assert_eq!(wrap_editor_text_lines(wide, 1).len(), 3);
+    let (end_row, end_col) = wrapped_text_cursor_position_with_dir(
+        wide,
+        wide.chars().count(),
+        1,
+        ParagraphDirectionMode::Auto(TextDirection::Rtl),
+    );
+    assert_eq!((end_row, end_col), (2, 0));
+}
+
+#[test]
+fn rtl_marketplace_search_bar_spaces_label_aligns_cursor_and_reorders_visual_mode() {
+    use ratatui::{Terminal, backend::TestBackend};
+    struct ResetBidiModeGuard;
+    impl Drop for ResetBidiModeGuard {
+        fn drop(&mut self) {
+            crate::bidi::set_bidi_display_mode_test_override(None);
+        }
+    }
+
+    let _guard = ResetBidiModeGuard;
+    rust_i18n::set_locale("en-US");
+
+    let mut flow = crate::view::SlashFlowView {
+        search: Some(crate::view::SlashFlowSearchView {
+            placeholder: "Filter plugins".to_string(),
+            value: String::new(),
+        }),
+        empty_text: "Empty".to_string(),
+        selected_index: 0,
+        items: Vec::new(),
+        compact_items: false,
+    };
+
+    // 1. Empty RTL search bar: label renders " Search" flush at right border with separating space,
+    // and cursor sits left of that space (not glued onto 'S').
+    let mut terminal = Terminal::new(TestBackend::new(40, 6)).expect("test terminal");
+    terminal
+        .draw(|frame| {
+            draw_slash_flow_body(
+                frame,
+                frame.area(),
+                &flow,
+                None,
+                crate::locale::TextDirection::Rtl,
+            );
+        })
+        .expect("draw empty RTL marketplace search");
+    let buf = terminal.backend().buffer();
+    let row0: String = (0..40).map(|x| buf[(x, 0)].symbol()).collect();
+    assert!(
+        row0.ends_with(" Search"),
+        "RTL marketplace search label must be flush right with leading space separator: {row0:?}"
+    );
+    assert!(
+        row0.contains("Filter plugins Search"),
+        "placeholder and label must be separated by a space: {row0:?}"
+    );
+    let cursor = terminal.get_cursor_position().expect("search cursor");
+    let s_x = row0.find("Search").expect("Search label x") as u16;
+    assert_eq!(
+        cursor.x,
+        s_x.saturating_sub(2),
+        "empty RTL search cursor must leave 1-cell space before 'Search' (cursor={cursor:?}, s_x={s_x}, row={row0:?})"
+    );
+
+    // 2. Non-empty RTL query in Visual mode reorders query runs and separates from label.
+    crate::bidi::set_bidi_display_mode_test_override(Some(crate::bidi::BidiDisplayMode::Visual));
+    flow.search.as_mut().unwrap().value = "أب (hi)".to_string();
+    terminal
+        .draw(|frame| {
+            draw_slash_flow_body(
+                frame,
+                frame.area(),
+                &flow,
+                None,
+                crate::locale::TextDirection::Rtl,
+            );
+        })
+        .expect("draw visual RTL marketplace search");
+    let buf = terminal.backend().buffer();
+    let visual_row0: String = (0..40).map(|x| buf[(x, 0)].symbol()).collect();
+    assert!(
+        visual_row0.ends_with("(hi) بأ Search"),
+        "Visual RTL marketplace search bar must reorder query and keep space before Search: {visual_row0:?}"
     );
 }

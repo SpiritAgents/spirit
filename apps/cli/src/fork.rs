@@ -26,8 +26,8 @@ pub fn fallback_session_display_name(messages: &[ConversationMessageSnapshot]) -
     let Some(seed) = seed else {
         return "Thread".to_string();
     };
-    let truncated = seed.chars().take(28).collect::<String>();
-    if seed.chars().count() > 28 {
+    let (truncated, was_truncated) = crate::bidi::truncate_graphemes(seed, 28);
+    if was_truncated {
         format!("{}…", truncated)
     } else {
         seed.to_string()

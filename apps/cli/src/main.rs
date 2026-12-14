@@ -837,8 +837,14 @@ fn handle_model_picker_key(shell: &mut TuiShell, key: KeyEvent) {
         KeyCode::Esc => shell.cancel_model_picker(),
         KeyCode::Up => shell.select_prev_model(),
         KeyCode::Down => shell.select_next_model(),
-        KeyCode::Left => shell.cycle_selected_model_effort(false),
-        KeyCode::Right => shell.cycle_selected_model_effort(true),
+        KeyCode::Left => {
+            let is_rtl = spirit::locale::current_ui_direction().is_rtl();
+            shell.cycle_selected_model_effort(is_rtl);
+        }
+        KeyCode::Right => {
+            let is_rtl = spirit::locale::current_ui_direction().is_rtl();
+            shell.cycle_selected_model_effort(!is_rtl);
+        }
         KeyCode::Char('t') if !has_text_disqualifying_modifier(key.modifiers) => {
             shell.toggle_selected_model_thinking();
         }
@@ -904,10 +910,10 @@ fn handle_subagent_view_key(shell: &mut TuiShell, key: KeyEvent) {
             shell.delete_subagent_approval_input()
         }
         KeyCode::Left if shell.is_subagent_approval_input_active() => {
-            shell.move_subagent_approval_cursor_left()
+            shell.move_subagent_approval_cursor_visual_left()
         }
         KeyCode::Right if shell.is_subagent_approval_input_active() => {
-            shell.move_subagent_approval_cursor_right()
+            shell.move_subagent_approval_cursor_visual_right()
         }
         KeyCode::Home if shell.is_subagent_approval_input_active() => {
             shell.move_subagent_approval_cursor_home()
@@ -939,8 +945,22 @@ fn handle_marketplace_key(shell: &mut TuiShell, key: KeyEvent) {
         KeyCode::Up => shell.marketplace_move_selection_prev(),
         KeyCode::Down => shell.marketplace_move_selection_next(),
         // The source bar switches sources directly; the list keeps focus.
-        KeyCode::Left => shell.marketplace_switch_source(-1),
-        KeyCode::Right => shell.marketplace_switch_source(1),
+        KeyCode::Left => {
+            let delta = if spirit::locale::current_ui_direction().is_rtl() {
+                1
+            } else {
+                -1
+            };
+            shell.marketplace_switch_source(delta);
+        }
+        KeyCode::Right => {
+            let delta = if spirit::locale::current_ui_direction().is_rtl() {
+                -1
+            } else {
+                1
+            };
+            shell.marketplace_switch_source(delta);
+        }
         KeyCode::Char('r') if key.modifiers.contains(KeyModifiers::CONTROL) => {
             if let Err(err) = shell.refresh_marketplace_catalog() {
                 shell.push_agent_message(format!("{}", err));
@@ -1159,16 +1179,16 @@ fn handle_main_input_key(
             if key.modifiers.contains(KeyModifiers::ALT)
                 || key.modifiers.contains(KeyModifiers::CONTROL) =>
         {
-            shell.move_cursor_word_left();
+            shell.move_cursor_visual_word_left();
         }
         KeyCode::Right
             if key.modifiers.contains(KeyModifiers::ALT)
                 || key.modifiers.contains(KeyModifiers::CONTROL) =>
         {
-            shell.move_cursor_word_right();
+            shell.move_cursor_visual_word_right();
         }
-        KeyCode::Left => shell.move_cursor_left(),
-        KeyCode::Right => shell.move_cursor_right(),
+        KeyCode::Left => shell.move_cursor_visual_left(),
+        KeyCode::Right => shell.move_cursor_visual_right(),
         KeyCode::Home => shell.move_cursor_home(),
         KeyCode::End => shell.move_cursor_end(),
         KeyCode::Enter if should_insert_newline => {

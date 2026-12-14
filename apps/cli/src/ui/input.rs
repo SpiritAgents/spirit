@@ -1,6 +1,9 @@
 use super::*;
+use crate::{bidi, locale::TextDirection};
+use ratatui::layout::Alignment;
 use rust_i18n::t;
 use std::{cell::RefCell, path::Path};
+use unicode_segmentation::UnicodeSegmentation;
 
 thread_local! {
     static INPUT_CURSOR_DEBUG_SIGNATURE: RefCell<Option<String>> = const { RefCell::new(None) };
@@ -179,17 +182,74 @@ pub(in crate::ui) fn build_footer_line(app: &TuiViewModel<'_>, width: usize) -> 
     if side_padding > 0 {
         spans.push(Span::styled(" ".repeat(side_padding), footer_style));
     }
-    spans.extend(left_spans);
-    if gap > 0 {
-        spans.push(Span::styled(" ".repeat(gap), footer_style));
-    }
-    if !right_text.is_empty() {
-        spans.push(Span::styled(right_text, footer_style));
+    if app.direction.is_rtl() {
+        // Mirror footer slots in RTL: secondary telemetry (ctx | model) anchors left,
+        // primary status (mode | approval | loop | hint) anchors right while keeping
+        // the same narrow-terminal truncation priority.
+        if !right_text.is_empty() {
+            spans.push(Span::styled(right_text, footer_style));
+        }
+        if gap > 0 {
+            spans.push(Span::styled(" ".repeat(gap), footer_style));
+        }
+        let rtl_primary = reorder_footer_primary_segments_for_rtl(&left_spans);
+        spans.extend(rtl_primary);
+    } else {
+        spans.extend(left_spans);
+        if gap > 0 {
+            spans.push(Span::styled(" ".repeat(gap), footer_style));
+        }
+        if !right_text.is_empty() {
+            spans.push(Span::styled(right_text, footer_style));
+        }
     }
     if side_padding > 0 {
         spans.push(Span::styled(" ".repeat(side_padding), footer_style));
     }
     Line::from(spans)
+}
+
+/// Reverses `  |  `-delimited footer status items for RTL visual order so the mode badge anchors
+/// at the rightmost edge (e.g. `hint  |  loop  |  approval  |  mode`).
+fn reorder_footer_primary_segments_for_rtl(spans: &[Span<'static>]) -> Vec<Span<'static>> {
+    const SEP: &str = "  |  ";
+    let mut groups: Vec<Vec<Span<'static>>> = vec![Vec::new()];
+    let mut sep_style = subtle_aux_text_style();
+
+    for span in spans {
+        let content = span.content.as_ref();
+        if !content.contains(SEP) {
+            if !content.is_empty() {
+                groups.last_mut().expect("footer group").push(span.clone());
+            }
+            continue;
+        }
+        sep_style = span.style;
+        let parts: Vec<&str> = content.split(SEP).collect();
+        for (idx, part) in parts.iter().enumerate() {
+            if idx > 0 {
+                groups.push(Vec::new());
+            }
+            if !part.is_empty() {
+                groups
+                    .last_mut()
+                    .expect("footer group")
+                    .push(Span::styled((*part).to_string(), span.style));
+            }
+        }
+    }
+
+    groups.retain(|g| !g.is_empty());
+    groups.reverse();
+
+    let mut out = Vec::with_capacity(spans.len() + groups.len());
+    for (idx, group) in groups.into_iter().enumerate() {
+        if idx > 0 {
+            out.push(Span::styled(SEP.to_string(), sep_style));
+        }
+        out.extend(group);
+    }
+    out
 }
 
 fn truncate_styled_segments_to_width(
@@ -222,15 +282,15 @@ fn truncate_styled_segments_to_width(
     let mut used = 0usize;
     'outer: for (text, style) in segments {
         let mut chunk = String::new();
-        for g in Span::raw(text.as_str()).styled_graphemes(Style::default()) {
-            let g_width = UnicodeWidthStr::width(g.symbol);
+        for g in text.graphemes(true) {
+            let g_width = UnicodeWidthStr::width(g);
             if used + g_width + 1 > max_width {
                 if !chunk.is_empty() {
                     out.push(Span::styled(chunk, *style));
                 }
                 break 'outer;
             }
-            chunk.push_str(g.symbol);
+            chunk.push_str(g);
             used += g_width;
         }
         if !chunk.is_empty() {
@@ -317,9 +377,18 @@ pub(in crate::ui) fn input_vertical_scroll(cursor_row: u16, visible_rows: u16) -
     cursor_row.saturating_sub(visible_rows.saturating_sub(1))
 }
 
+fn main_input_direction_mode(app: &TuiViewModel<'_>) -> bidi::ParagraphDirectionMode {
+    if app.shell_mode_active || app.input.trim_start().starts_with('/') {
+        bidi::ParagraphDirectionMode::Forced(TextDirection::Ltr)
+    } else {
+        bidi::ParagraphDirectionMode::Auto(app.direction)
+    }
+}
+
 pub(in crate::ui) fn input_cursor_position(app: &TuiViewModel<'_>, max_width: usize) -> (u16, u16) {
-    let prefix: String = app.input.chars().take(app.input_cursor).collect();
-    let (row, col) = wrapped_text_cursor_position(&prefix, max_width);
+    let dir_mode = main_input_direction_mode(app);
+    let (row, col) =
+        wrapped_text_cursor_position_with_dir(&app.input, app.input_cursor, max_width, dir_mode);
     (
         todo_strip_line_count(app)
             .saturating_add(pending_input_header_line_count(app))
@@ -334,6 +403,14 @@ pub(in crate::ui) fn build_input_lines(
     max_width: usize,
     bottom_form_open: bool,
 ) -> Vec<Line<'static>> {
+    let is_rtl = app.direction.is_rtl();
+    let align_chrome = |line: Line<'static>| -> Line<'static> {
+        if is_rtl {
+            line.alignment(Alignment::Right)
+        } else {
+            line
+        }
+    };
     let mut lines = Vec::new();
 
     if let Some(strip) = &app.todo_strip {
@@ -350,15 +427,30 @@ pub(in crate::ui) fn build_input_lines(
                 } else {
                     "○"
                 };
-                let text = format!("{marker} {}", item.title);
-                lines.push(Line::from(Span::styled(
-                    truncate_to_width(&text, max_width),
+                let rendered = if is_rtl {
+                    let suffix = format!(" {marker}");
+                    let suffix_w = UnicodeWidthStr::width(suffix.as_str());
+                    if max_width == 0 {
+                        String::new()
+                    } else if max_width <= suffix_w {
+                        truncate_from_left_to_width(&suffix, max_width)
+                    } else {
+                        format!(
+                            "{}{suffix}",
+                            truncate_to_width(&item.title, max_width - suffix_w)
+                        )
+                    }
+                } else {
+                    truncate_to_width(&format!("{marker} {}", item.title), max_width)
+                };
+                lines.push(align_chrome(Line::from(Span::styled(
+                    rendered,
                     if item.status == "completed" {
                         Style::default().fg(Color::DarkGray)
                     } else {
                         primary_text_style()
                     },
-                )));
+                ))));
             }
         } else if let Some(active) = strip
             .items
@@ -368,19 +460,28 @@ pub(in crate::ui) fn build_input_lines(
         {
             let label = t!("ui.input.todo_label");
             let progress = format!("  {}/{}", strip.completed_count, strip.items.len());
-            let reserved = UnicodeWidthStr::width(label.as_ref())
-                .saturating_add(1)
-                .saturating_add(UnicodeWidthStr::width(progress.as_str()));
+            let label_w = UnicodeWidthStr::width(label.as_ref());
+            let progress_w = UnicodeWidthStr::width(progress.as_str());
+            let reserved = label_w.saturating_add(1).saturating_add(progress_w);
             let title = truncate_to_width(&active.title, max_width.saturating_sub(reserved));
-            let summary = if title.is_empty() {
-                format!("{label}{progress}")
+            let summary = if is_rtl {
+                let count_badge = format!("{}/{}", strip.completed_count, strip.items.len());
+                if !title.is_empty() {
+                    format!("{count_badge}  {title} {label}")
+                } else if label_w.saturating_add(progress_w) <= max_width {
+                    format!("{count_badge}  {label}")
+                } else {
+                    truncate_to_width(label.as_ref(), max_width)
+                }
+            } else if title.is_empty() {
+                truncate_to_width(&format!("{label}{progress}"), max_width)
             } else {
-                format!("{label} {title}{progress}")
+                truncate_to_width(&format!("{label} {title}{progress}"), max_width)
             };
-            lines.push(Line::from(Span::styled(
-                truncate_to_width(&summary, max_width),
+            lines.push(align_chrome(Line::from(Span::styled(
+                summary,
                 Style::default().fg(Color::Cyan),
-            )));
+            ))));
         }
     }
 
@@ -391,7 +492,7 @@ pub(in crate::ui) fn build_input_lines(
             tool = approval.tool_name
         )
         .into_owned();
-        lines.push(Line::from(Span::styled(
+        lines.push(align_chrome(Line::from(Span::styled(
             truncate_to_width(&summary, max_width),
             deemphasize_pending_style(
                 Style::default()
@@ -399,17 +500,17 @@ pub(in crate::ui) fn build_input_lines(
                     .add_modifier(Modifier::BOLD),
                 bottom_form_open,
             ),
-        )));
-        lines.push(Line::from(Span::styled(
+        ))));
+        lines.push(align_chrome(Line::from(Span::styled(
             truncate_to_width(&approval.prompt, max_width),
             deemphasize_pending_style(Style::default().fg(Color::LightYellow), bottom_form_open),
-        )));
+        ))));
     }
 
     if !app.pending_image_paths.is_empty() {
         let count = app.pending_image_paths.len();
         let summary = format!("{}", t!("ui.pending.images.summary", count = count));
-        lines.push(Line::from(Span::styled(
+        lines.push(align_chrome(Line::from(Span::styled(
             truncate_to_width(&summary, max_width),
             deemphasize_pending_style(
                 Style::default()
@@ -417,17 +518,17 @@ pub(in crate::ui) fn build_input_lines(
                     .add_modifier(Modifier::BOLD),
                 bottom_form_open,
             ),
-        )));
-        lines.push(Line::from(Span::styled(
+        ))));
+        lines.push(align_chrome(Line::from(Span::styled(
             summarize_pending_images(&app.pending_image_paths, max_width),
             deemphasize_pending_style(Style::default().fg(Color::Cyan), bottom_form_open),
-        )));
+        ))));
     }
 
     if !app.pending_mcp_resources.is_empty() {
         let count = app.pending_mcp_resources.len();
         let summary = format!("{}", t!("ui.pending.mcp_resources.summary", count = count));
-        lines.push(Line::from(Span::styled(
+        lines.push(align_chrome(Line::from(Span::styled(
             truncate_to_width(&summary, max_width),
             deemphasize_pending_style(
                 Style::default()
@@ -435,18 +536,20 @@ pub(in crate::ui) fn build_input_lines(
                     .add_modifier(Modifier::BOLD),
                 bottom_form_open,
             ),
-        )));
-        lines.push(Line::from(Span::styled(
+        ))));
+        lines.push(align_chrome(Line::from(Span::styled(
             summarize_pending_mcp_resources(&app.pending_mcp_resources, max_width),
             deemphasize_pending_style(Style::default().fg(Color::LightYellow), bottom_form_open),
-        )));
+        ))));
     }
 
-    for line in wrap_editor_text_lines(&app.input, max_width) {
-        lines.push(Line::from(Span::styled(
-            line,
-            input_text_style(app.shell_mode_active, app.input_mode, bottom_form_open),
-        )));
+    let dir_mode = main_input_direction_mode(app);
+    let editor_style = input_text_style(app.shell_mode_active, app.input_mode, bottom_form_open);
+    for (line, line_dir) in wrap_editor_text_lines_with_dir(&app.input, max_width, dir_mode) {
+        lines.push(bidi::format_line_for_direction(
+            Line::from(Span::styled(line, editor_style)),
+            line_dir,
+        ));
     }
 
     lines

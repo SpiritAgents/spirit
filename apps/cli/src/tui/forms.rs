@@ -231,33 +231,35 @@ impl TuiShell {
     }
 
     pub fn bottom_form_move_left(&mut self) {
+        let ui_dir = crate::locale::current_ui_direction();
         let Some(form) = self.forms.active.as_mut() else {
             return;
         };
         if matches!(form.kind, BottomFormKind::AskQuestions { .. }) {
-            ask_questions::move_left(form);
+            ask_questions::move_visual_left(form, ui_dir);
             return;
         }
         if matches!(form.kind, BottomFormKind::WorkspaceCapabilityTrust { .. }) {
             return;
         }
         form.error_message = None;
-        bottom_form::move_left(form);
+        bottom_form::move_visual_left(form, ui_dir);
     }
 
     pub fn bottom_form_move_right(&mut self) {
+        let ui_dir = crate::locale::current_ui_direction();
         let Some(form) = self.forms.active.as_mut() else {
             return;
         };
         if matches!(form.kind, BottomFormKind::AskQuestions { .. }) {
-            ask_questions::move_right(form);
+            ask_questions::move_visual_right(form, ui_dir);
             return;
         }
         if matches!(form.kind, BottomFormKind::WorkspaceCapabilityTrust { .. }) {
             return;
         }
         form.error_message = None;
-        bottom_form::move_right(form);
+        bottom_form::move_visual_right(form, ui_dir);
     }
 
     pub fn bottom_form_move_home(&mut self) {

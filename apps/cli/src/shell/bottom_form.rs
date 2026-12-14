@@ -504,6 +504,64 @@ pub(crate) fn select_prev_field(form: &mut BottomFormView) {
     }
 }
 
+pub(crate) fn move_visual_left(form: &mut BottomFormView, ui_dir: crate::locale::TextDirection) {
+    let selected = form.selected_field.min(form.fields.len().saturating_sub(1));
+    let Some(field) = form.fields.get(selected) else {
+        return;
+    };
+    let should_flip = match &field.editor {
+        BottomFormFieldEditorView::Text {
+            value,
+            cursor,
+            secret,
+            ..
+        } => {
+            !*secret
+                && crate::bidi::detect_paragraph_direction(
+                    crate::bidi::active_paragraph_slice(value, *cursor),
+                    ui_dir,
+                )
+                .is_rtl()
+        }
+        BottomFormFieldEditorView::Choice { .. } => ui_dir.is_rtl(),
+        _ => false,
+    };
+    if should_flip {
+        move_right(form);
+    } else {
+        move_left(form);
+    }
+}
+
+pub(crate) fn move_visual_right(form: &mut BottomFormView, ui_dir: crate::locale::TextDirection) {
+    let selected = form.selected_field.min(form.fields.len().saturating_sub(1));
+    let Some(field) = form.fields.get(selected) else {
+        return;
+    };
+    let should_flip = match &field.editor {
+        BottomFormFieldEditorView::Text {
+            value,
+            cursor,
+            secret,
+            ..
+        } => {
+            !*secret
+                && crate::bidi::detect_paragraph_direction(
+                    crate::bidi::active_paragraph_slice(value, *cursor),
+                    ui_dir,
+                )
+                .is_rtl()
+        }
+        BottomFormFieldEditorView::Choice { .. } => ui_dir.is_rtl(),
+        _ => false,
+    };
+    if should_flip {
+        move_left(form);
+    } else {
+        move_right(form);
+    }
+}
+
 pub(crate) fn move_left(form: &mut BottomFormView) {
     let selected = form.selected_field.min(form.fields.len().saturating_sub(1));
     let Some(field) = form.fields.get_mut(selected) else {
@@ -521,10 +579,7 @@ pub(crate) fn move_left(form: &mut BottomFormView) {
             if *disabled {
                 return;
             }
-            *cursor = (*cursor).min(value.chars().count());
-            if *cursor > 0 {
-                *cursor -= 1;
-            }
+            *cursor = crate::bidi::prev_grapheme_char_index(value, *cursor);
         }
         BottomFormFieldEditorView::Choice { options, selected } => {
             if options.is_empty() {
@@ -572,7 +627,7 @@ pub(crate) fn move_right(form: &mut BottomFormView) {
             if *disabled {
                 return;
             }
-            *cursor = (*cursor + 1).min(value.chars().count());
+            *cursor = crate::bidi::next_grapheme_char_index(value, *cursor);
         }
         BottomFormFieldEditorView::Choice { options, selected } => {
             if options.is_empty() {
@@ -715,10 +770,12 @@ pub(crate) fn backspace(form: &mut BottomFormView) {
     if *cursor == 0 {
         return;
     }
-    let end = char_cursor_to_byte_index(value, *cursor);
-    let start = char_cursor_to_byte_index(value, cursor.saturating_sub(1));
+    let end_char = crate::bidi::clamp_char_to_grapheme_boundary(value, *cursor);
+    let start_char = crate::bidi::prev_grapheme_char_index(value, end_char);
+    let end = char_cursor_to_byte_index(value, end_char);
+    let start = char_cursor_to_byte_index(value, start_char);
     value.replace_range(start..end, "");
-    *cursor -= 1;
+    *cursor = start_char;
     sync_model_add_text_edit(form);
 }
 
@@ -738,9 +795,12 @@ pub(crate) fn delete(form: &mut BottomFormView) {
     if *cursor >= value.chars().count() {
         return;
     }
-    let start = char_cursor_to_byte_index(value, *cursor);
-    let end = char_cursor_to_byte_index(value, cursor.saturating_add(1));
+    let start_char = crate::bidi::clamp_char_to_grapheme_boundary(value, *cursor);
+    let end_char = crate::bidi::next_grapheme_char_index(value, start_char);
+    let start = char_cursor_to_byte_index(value, start_char);
+    let end = char_cursor_to_byte_index(value, end_char);
     value.replace_range(start..end, "");
+    *cursor = start_char;
     sync_model_add_text_edit(form);
 }
 
@@ -1648,5 +1708,38 @@ mod tests {
         let form = new_hook_add_form(false);
         let request = to_hook_save_request(&form).expect("parse hook request");
         assert_eq!(request.scope, "user");
+    }
+
+    #[test]
+    fn move_visual_left_right_uses_active_paragraph_direction_in_multiline_text_field() {
+        let mut form = new_hook_add_form(true);
+        form.selected_field = HOOK_ADD_FIELD_COMMAND;
+        // Paragraph 0 is English (LTR), paragraph 1 is Arabic (RTL).
+        let text = "abc\nمرحبا";
+        if let BottomFormFieldEditorView::Text { value, cursor, .. } =
+            &mut form.fields[HOOK_ADD_FIELD_COMMAND].editor
+        {
+            *value = text.to_string();
+            *cursor = 5; // inside Arabic paragraph 1 (after 'م')
+        }
+        // In RTL paragraph 1, visual left moves logically forward (5 -> 6).
+        super::move_visual_left(&mut form, crate::locale::TextDirection::Ltr);
+        if let BottomFormFieldEditorView::Text { cursor, .. } =
+            &form.fields[HOOK_ADD_FIELD_COMMAND].editor
+        {
+            assert_eq!(*cursor, 6);
+        }
+        // Moving into LTR paragraph 0 (cursor = 2): visual left moves logically backward (2 -> 1).
+        if let BottomFormFieldEditorView::Text { cursor, .. } =
+            &mut form.fields[HOOK_ADD_FIELD_COMMAND].editor
+        {
+            *cursor = 2;
+        }
+        super::move_visual_left(&mut form, crate::locale::TextDirection::Rtl);
+        if let BottomFormFieldEditorView::Text { cursor, .. } =
+            &form.fields[HOOK_ADD_FIELD_COMMAND].editor
+        {
+            assert_eq!(*cursor, 1);
+        }
     }
 }

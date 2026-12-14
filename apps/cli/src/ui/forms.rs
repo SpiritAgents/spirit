@@ -1,4 +1,6 @@
 use super::*;
+use crate::{bidi, locale::TextDirection};
+use ratatui::layout::Alignment;
 use rust_i18n::t;
 
 pub(in crate::ui) struct BottomFormRenderResult {
@@ -485,7 +487,9 @@ pub(in crate::ui) fn draw_ask_questions_form(
     frame: &mut ratatui::Frame<'_>,
     area: Rect,
     form: &BottomFormView,
+    direction: TextDirection,
 ) -> BottomFormRenderResult {
+    let alignment = bidi::text_direction_to_alignment(direction);
     let outer_border_style = patch_style_border(
         subtle_aux_text_style(),
         cli_ui_border_color(CliUiHookSlot::QuestionsPanel)
@@ -499,7 +503,8 @@ pub(in crate::ui) fn draw_ask_questions_form(
     let outer_block = Block::default()
         .borders(Borders::ALL)
         .border_style(outer_border_style)
-        .title(Line::from(Span::styled(title, outer_title_style)));
+        .title(Line::from(Span::styled(title, outer_title_style)))
+        .title_alignment(alignment);
     let inner_area = outer_block.inner(area);
     frame.render_widget(outer_block, area);
 
@@ -528,7 +533,8 @@ pub(in crate::ui) fn draw_ask_questions_form(
     )
     .into_owned();
     frame.render_widget(
-        Paragraph::new(Line::from(Span::styled(meta_text, subtle_aux_text_style()))),
+        Paragraph::new(Line::from(Span::styled(meta_text, subtle_aux_text_style())))
+            .alignment(alignment),
         Rect {
             x: content_area.x,
             y: content_area.y,
@@ -588,7 +594,7 @@ pub(in crate::ui) fn draw_ask_questions_form(
             }
         }
         frame.render_widget(
-            Paragraph::new(title_lines),
+            Paragraph::new(title_lines).alignment(alignment),
             Rect {
                 x: content_area.x,
                 y: title_y,
@@ -623,9 +629,16 @@ pub(in crate::ui) fn draw_ask_questions_form(
             let row_selected =
                 !ask_questions_form::submit_selected(form) && row_index == question.selected_row;
             let row_cursor = if let Some(option) = question.options.get(row_index) {
-                draw_ask_questions_option_row(frame, row_area, question, option, row_selected)
+                draw_ask_questions_option_row_with_dir(
+                    frame,
+                    row_area,
+                    question,
+                    option,
+                    row_selected,
+                    direction,
+                )
             } else {
-                draw_bottom_form_text_field(
+                draw_bottom_form_text_field_with_dir(
                     frame,
                     row_area,
                     DrawBottomFormTextFieldParams {
@@ -638,6 +651,7 @@ pub(in crate::ui) fn draw_ask_questions_form(
                         disabled: false,
                         secret: false,
                     },
+                    direction,
                 )
             };
             if row_selected {
@@ -653,7 +667,8 @@ pub(in crate::ui) fn draw_ask_questions_form(
             Paragraph::new(Line::from(Span::styled(
                 truncate_to_width(message, content_area.width as usize),
                 Style::default().fg(Color::Red),
-            ))),
+            )))
+            .alignment(alignment),
             Rect {
                 x: content_area.x,
                 y: validation_y,
@@ -665,9 +680,10 @@ pub(in crate::ui) fn draw_ask_questions_form(
 
     if content_area.height >= 2 {
         frame.render_widget(
-            Paragraph::new(build_ask_questions_tab_line(
+            Paragraph::new(build_ask_questions_tab_line_with_dir(
                 form,
                 content_area.width as usize,
+                direction,
             )),
             Rect {
                 x: content_area.x,
@@ -712,14 +728,17 @@ pub(in crate::ui) fn draw_workspace_trust_form(
     frame: &mut ratatui::Frame<'_>,
     area: Rect,
     form: &BottomFormView,
+    direction: TextDirection,
 ) -> BottomFormRenderResult {
+    let alignment = bidi::text_direction_to_alignment(direction);
     let outer_border_style = subtle_aux_text_style();
     let outer_title_style = subtle_aux_text_style();
     let title = truncate_to_width(&form.title, area.width.saturating_sub(4) as usize);
     let outer_block = Block::default()
         .borders(Borders::ALL)
         .border_style(outer_border_style)
-        .title(Line::from(Span::styled(title, outer_title_style)));
+        .title(Line::from(Span::styled(title, outer_title_style)))
+        .title_alignment(alignment);
     let inner_area = outer_block.inner(area);
     frame.render_widget(outer_block, area);
 
@@ -760,7 +779,8 @@ pub(in crate::ui) fn draw_workspace_trust_form(
                 Paragraph::new(Line::from(Span::styled(
                     truncate_to_width(&field.label, content_area.width as usize),
                     primary_text_style().add_modifier(Modifier::BOLD),
-                ))),
+                )))
+                .alignment(alignment),
                 Rect {
                     x: content_area.x,
                     y: cursor_y,
@@ -798,7 +818,7 @@ pub(in crate::ui) fn draw_workspace_trust_form(
                 })
                 .collect::<Vec<_>>();
             frame.render_widget(
-                Paragraph::new(rendered),
+                Paragraph::new(rendered).alignment(alignment),
                 Rect {
                     x: content_area.x,
                     y: cursor_y,
@@ -819,17 +839,27 @@ pub(in crate::ui) fn draw_workspace_trust_form(
         }
         let selected_row = index == selected;
         let label = workspace_trust_form::option_label(index);
-        let prefix = picker_selection_prefix(selected_row);
+        let prefix = picker_selection_prefix_for_dir(selected_row, direction);
+        let max_w = content_area.width as usize;
+        let row_text = if direction.is_rtl() {
+            let prefix_w = UnicodeWidthStr::width(prefix);
+            if max_w == 0 {
+                String::new()
+            } else if max_w <= prefix_w {
+                truncate_from_left_to_width(prefix, max_w)
+            } else {
+                format!("{}{prefix}", truncate_to_width(&label, max_w - prefix_w))
+            }
+        } else {
+            truncate_to_width(&format!("{prefix}{label}"), max_w)
+        };
         let row_style = if selected_row {
             primary_text_style().add_modifier(Modifier::BOLD)
         } else {
             subtle_aux_text_style()
         };
         frame.render_widget(
-            Paragraph::new(Line::from(Span::styled(
-                truncate_to_width(&format!("{prefix}{label}"), content_area.width as usize),
-                row_style,
-            ))),
+            Paragraph::new(Line::from(Span::styled(row_text, row_style))).alignment(alignment),
             Rect {
                 x: content_area.x,
                 y: row_y,
@@ -843,7 +873,7 @@ pub(in crate::ui) fn draw_workspace_trust_form(
         .y
         .saturating_add(content_area.height.saturating_sub(footer_height));
     frame.render_widget(
-        Paragraph::new(footer_lines),
+        Paragraph::new(footer_lines).alignment(alignment),
         Rect {
             x: content_area.x,
             y: footer_y,
@@ -858,13 +888,15 @@ pub(in crate::ui) fn draw_workspace_trust_form(
     }
 }
 
-pub(in crate::ui) fn draw_ask_questions_option_row(
+pub(in crate::ui) fn draw_ask_questions_option_row_with_dir(
     frame: &mut ratatui::Frame<'_>,
     area: Rect,
     question: &AskQuestionsQuestionView,
     option: &AskQuestionsOptionView,
     is_selected_row: bool,
+    direction: TextDirection,
 ) -> Option<(u16, u16)> {
+    let alignment = bidi::text_direction_to_alignment(direction);
     // Consistent with the Agent main input area: the border uses `input_block_border_style` (i.e. body gray), and filled/selected text uses white.
     // Only with keyboard focus and unchecked is the whole row (including glyphs) body gray, slightly dimmer than selected white.
     let border_style = if option.selected || is_selected_row {
@@ -892,10 +924,12 @@ pub(in crate::ui) fn draw_ask_questions_option_row(
     } else {
         "( )"
     };
-    let mut lines = vec![Line::from(Span::styled(
-        format!("{} {}", marker, option.label),
-        label_style,
-    ))];
+    let row_text = if direction.is_rtl() {
+        format!("{} {}", option.label, marker)
+    } else {
+        format!("{} {}", marker, option.label)
+    };
+    let mut lines = vec![Line::from(Span::styled(row_text, label_style))];
     if let Some(summary) = option
         .summary
         .as_ref()
@@ -910,18 +944,31 @@ pub(in crate::ui) fn draw_ask_questions_option_row(
     if lines.len() > max_lines {
         lines.truncate(max_lines);
     }
-    frame.render_widget(Paragraph::new(lines), inner);
+    frame.render_widget(Paragraph::new(lines).alignment(alignment), inner);
 
     if is_selected_row {
-        Some((inner.x + 1, inner.y))
+        if direction.is_rtl() {
+            Some((inner.x + inner.width.saturating_sub(2), inner.y))
+        } else {
+            Some((inner.x + 1, inner.y))
+        }
     } else {
         None
     }
 }
 
+#[cfg(test)]
 pub(in crate::ui) fn build_ask_questions_tab_line(
     form: &BottomFormView,
     max_width: usize,
+) -> Line<'static> {
+    build_ask_questions_tab_line_with_dir(form, max_width, TextDirection::Ltr)
+}
+
+pub(in crate::ui) fn build_ask_questions_tab_line_with_dir(
+    form: &BottomFormView,
+    max_width: usize,
+    direction: TextDirection,
 ) -> Line<'static> {
     let selected_question = form.selected_field.min(form.fields.len().saturating_sub(1));
     let submit_is_selected = ask_questions_form::submit_selected(form);
@@ -970,16 +1017,23 @@ pub(in crate::ui) fn build_ask_questions_tab_line(
         })
         .collect();
 
-    let mut spans = Vec::new();
+    let mut tab_spans = Vec::new();
     let mut used_width = 0usize;
     let tabs_budget = max_width.saturating_sub(submit_width + 1);
 
     if !tabs.is_empty() && tabs_budget > 0 {
         let total_tabs_width: usize = tabs.iter().map(|t| t.width).sum();
         if total_tabs_width <= tabs_budget {
-            for tab in &tabs {
-                spans.push(Span::styled(tab.text.clone(), tab.style));
-                used_width += tab.width;
+            if direction.is_rtl() {
+                for tab in tabs.iter().rev() {
+                    tab_spans.push(Span::styled(tab.text.clone(), tab.style));
+                    used_width += tab.width;
+                }
+            } else {
+                for tab in &tabs {
+                    tab_spans.push(Span::styled(tab.text.clone(), tab.style));
+                    used_width += tab.width;
+                }
             }
         } else {
             let anchor = if submit_is_selected {
@@ -1011,106 +1065,119 @@ pub(in crate::ui) fn build_ask_questions_tab_line(
                         break;
                     }
                 }
-                if start > 0 {
-                    spans.push(Span::styled("‹ ", subtle_aux_text_style()));
-                    used_width += 2;
-                }
-                for tab in &tabs[start..=end] {
-                    spans.push(Span::styled(tab.text.clone(), tab.style));
-                    used_width += tab.width;
-                }
-                if end + 1 < tabs.len() {
-                    spans.push(Span::styled(" ›", subtle_aux_text_style()));
-                    used_width += 2;
+                if direction.is_rtl() {
+                    if end + 1 < tabs.len() {
+                        tab_spans.push(Span::styled("‹ ", subtle_aux_text_style()));
+                        used_width += 2;
+                    }
+                    for tab in tabs[start..=end].iter().rev() {
+                        tab_spans.push(Span::styled(tab.text.clone(), tab.style));
+                        used_width += tab.width;
+                    }
+                    if start > 0 {
+                        tab_spans.push(Span::styled(" ›", subtle_aux_text_style()));
+                        used_width += 2;
+                    }
+                } else {
+                    if start > 0 {
+                        tab_spans.push(Span::styled("‹ ", subtle_aux_text_style()));
+                        used_width += 2;
+                    }
+                    for tab in &tabs[start..=end] {
+                        tab_spans.push(Span::styled(tab.text.clone(), tab.style));
+                        used_width += tab.width;
+                    }
+                    if end + 1 < tabs.len() {
+                        tab_spans.push(Span::styled(" ›", subtle_aux_text_style()));
+                        used_width += 2;
+                    }
                 }
             } else {
-                let left_ind = if anchor > 0 && tabs_budget >= 6 { 2 } else { 0 };
-                let right_ind = if anchor + 1 < tabs.len() && tabs_budget >= 6 {
-                    2
+                let has_prev = anchor > 0 && tabs_budget >= 6;
+                let has_next = anchor + 1 < tabs.len() && tabs_budget >= 6;
+                let ind_w = usize::from(has_prev) * 2 + usize::from(has_next) * 2;
+                let label_budget = tabs_budget.saturating_sub(ind_w);
+                if direction.is_rtl() {
+                    if has_next {
+                        tab_spans.push(Span::styled("‹ ", subtle_aux_text_style()));
+                        used_width += 2;
+                    }
+                    if label_budget > 0 {
+                        let text = truncate_to_width(&tabs[anchor].text, label_budget);
+                        used_width += UnicodeWidthStr::width(text.as_str());
+                        tab_spans.push(Span::styled(text, tabs[anchor].style));
+                    }
+                    if has_prev {
+                        tab_spans.push(Span::styled(" ›", subtle_aux_text_style()));
+                        used_width += 2;
+                    }
                 } else {
-                    0
-                };
-                let label_budget = tabs_budget.saturating_sub(left_ind + right_ind);
-                if left_ind > 0 {
-                    spans.push(Span::styled("‹ ", subtle_aux_text_style()));
-                    used_width += left_ind;
-                }
-                if label_budget > 0 {
-                    let text = truncate_to_width(&tabs[anchor].text, label_budget);
-                    used_width += UnicodeWidthStr::width(text.as_str());
-                    spans.push(Span::styled(text, tabs[anchor].style));
-                }
-                if right_ind > 0 {
-                    spans.push(Span::styled(" ›", subtle_aux_text_style()));
-                    used_width += right_ind;
+                    if has_prev {
+                        tab_spans.push(Span::styled("‹ ", subtle_aux_text_style()));
+                        used_width += 2;
+                    }
+                    if label_budget > 0 {
+                        let text = truncate_to_width(&tabs[anchor].text, label_budget);
+                        used_width += UnicodeWidthStr::width(text.as_str());
+                        tab_spans.push(Span::styled(text, tabs[anchor].style));
+                    }
+                    if has_next {
+                        tab_spans.push(Span::styled(" ›", subtle_aux_text_style()));
+                        used_width += 2;
+                    }
                 }
             }
         }
     }
 
-    if !spans.is_empty() && used_width + 1 < max_width {
-        spans.push(Span::styled(" ", subtle_aux_text_style()));
-        used_width += 1;
-    }
-
-    let remaining = max_width.saturating_sub(used_width);
-    if submit_width <= remaining || spans.is_empty() {
-        let rendered_submit = if max_width == 0 {
+    let remaining = max_width.saturating_sub(
+        used_width + usize::from(!tab_spans.is_empty() && used_width + 1 < max_width),
+    );
+    let rendered_submit = if submit_width <= remaining || tab_spans.is_empty() {
+        if max_width == 0 {
             String::new()
         } else if submit_width <= remaining {
             submit_text
         } else {
             truncate_to_width(&submit_text, remaining.max(1).min(max_width))
-        };
+        }
+    } else {
+        String::new()
+    };
+
+    if direction.is_rtl() {
+        let mut spans = Vec::with_capacity(tab_spans.len() + 2);
+        if !rendered_submit.is_empty() {
+            spans.push(Span::styled(rendered_submit, submit_style));
+            if !tab_spans.is_empty() {
+                spans.push(Span::styled(" ", subtle_aux_text_style()));
+            }
+        }
+        spans.extend(tab_spans);
+        Line::from(spans).alignment(Alignment::Right)
+    } else {
+        let mut spans = tab_spans;
+        if !spans.is_empty() && !rendered_submit.is_empty() {
+            spans.push(Span::styled(" ", subtle_aux_text_style()));
+        }
         if !rendered_submit.is_empty() {
             spans.push(Span::styled(rendered_submit, submit_style));
         }
+        Line::from(spans)
     }
-
-    Line::from(spans)
 }
 
-/// Character-wrapped visual rows for one logical line (no `\n`), aligned with `wrapped_single_line_cursor_position`.
+/// Grapheme-wrapped visual rows for one logical line (no `\n`), aligned with `bidi::visual_line_cursor_stops`.
 pub(in crate::ui) fn bottom_form_wrap_logical_line(line: &str, max_width: usize) -> Vec<String> {
-    let width = max_width.max(1);
-    if line.is_empty() {
-        return vec![String::new()];
-    }
-    let mut out: Vec<String> = vec![String::new()];
-    let mut col = 0usize;
-
-    for ch in line.chars() {
-        let ch_width = UnicodeWidthChar::width(ch).unwrap_or(0);
-        if ch_width > width {
-            continue;
-        }
-
-        if ch_width > 0 && col > 0 && col + ch_width > width {
-            out.push(String::new());
-            col = 0;
-        }
-
-        out.last_mut()
-            .expect("bottom_form_wrap_logical_line")
-            .push(ch);
-
-        if ch_width > 0 {
-            col += ch_width;
-        }
-    }
-
-    if !line.is_empty() && col == width {
-        out.push(String::new());
-    }
-
-    out
+    bidi::wrap_graphemes_to_width(line, max_width)
 }
 
-pub(in crate::ui) fn build_bottom_form_text_lines(
+pub(in crate::ui) fn build_bottom_form_text_lines_with_dir(
     value: &str,
     placeholder: &str,
     max_width: usize,
     is_selected: bool,
+    dir_mode: bidi::ParagraphDirectionMode,
 ) -> Vec<Line<'static>> {
     let (text, is_placeholder) = if value.is_empty() {
         (placeholder, true)
@@ -1124,17 +1191,47 @@ pub(in crate::ui) fn build_bottom_form_text_lines(
     } else {
         subtle_aux_text_style()
     };
+    let placeholder_dir = match dir_mode {
+        bidi::ParagraphDirectionMode::Forced(dir) | bidi::ParagraphDirectionMode::Auto(dir) => dir,
+    };
 
     let mut lines: Vec<Line<'static>> = Vec::new();
-    for logical in text.split('\n') {
+    for raw_logical in text.split('\n') {
+        let logical = raw_logical.strip_suffix('\r').unwrap_or(raw_logical);
+        let para_dir = if is_placeholder {
+            placeholder_dir
+        } else {
+            bidi::resolve_paragraph_direction(logical, dir_mode)
+        };
         for v in bottom_form_wrap_logical_line(logical, max_width) {
-            lines.push(Line::from(Span::styled(v, style)));
+            lines.push(bidi::format_line_for_direction(
+                Line::from(Span::styled(v, style)),
+                para_dir,
+            ));
         }
     }
     if lines.is_empty() {
-        lines.push(Line::from(Span::styled(String::new(), style)));
+        lines.push(bidi::format_line_for_direction(
+            Line::from(Span::styled(String::new(), style)),
+            placeholder_dir,
+        ));
     }
     lines
+}
+
+pub(in crate::ui) fn build_bottom_form_text_lines(
+    value: &str,
+    placeholder: &str,
+    max_width: usize,
+    is_selected: bool,
+) -> Vec<Line<'static>> {
+    build_bottom_form_text_lines_with_dir(
+        value,
+        placeholder,
+        max_width,
+        is_selected,
+        bidi::ParagraphDirectionMode::Forced(TextDirection::Ltr),
+    )
 }
 
 pub(in crate::ui) fn build_bottom_form_footer_lines(
@@ -1161,31 +1258,43 @@ pub(in crate::ui) fn bottom_form_footer_height(text: &str, max_width: usize) -> 
     build_bottom_form_footer_lines(text, max_width).len().max(1) as u16
 }
 
+#[cfg(test)]
 pub(in crate::ui) fn draw_bottom_form(
     frame: &mut ratatui::Frame<'_>,
     area: Rect,
     form: &BottomFormView,
 ) -> BottomFormRenderResult {
+    draw_bottom_form_with_dir(frame, area, form, TextDirection::Ltr)
+}
+
+pub(in crate::ui) fn draw_bottom_form_with_dir(
+    frame: &mut ratatui::Frame<'_>,
+    area: Rect,
+    form: &BottomFormView,
+    direction: TextDirection,
+) -> BottomFormRenderResult {
     if matches!(
         form.kind,
         BottomFormKind::Rules | BottomFormKind::Skills | BottomFormKind::Extensions
     ) {
-        return draw_rules_bottom_form(frame, area, form);
+        return draw_rules_bottom_form(frame, area, form, direction);
     }
     if matches!(form.kind, BottomFormKind::AskQuestions { .. }) {
-        return draw_ask_questions_form(frame, area, form);
+        return draw_ask_questions_form(frame, area, form, direction);
     }
     if matches!(form.kind, BottomFormKind::WorkspaceCapabilityTrust { .. }) {
-        return draw_workspace_trust_form(frame, area, form);
+        return draw_workspace_trust_form(frame, area, form, direction);
     }
 
+    let alignment = bidi::text_direction_to_alignment(direction);
     let outer_border_style = subtle_aux_text_style();
     let outer_title_style = subtle_aux_text_style();
     let title = truncate_to_width(&form.title, area.width.saturating_sub(4) as usize);
     let outer_block = Block::default()
         .borders(Borders::ALL)
         .border_style(outer_border_style)
-        .title(Line::from(Span::styled(title, outer_title_style)));
+        .title(Line::from(Span::styled(title, outer_title_style)))
+        .title_alignment(alignment);
     let inner_area = outer_block.inner(area);
     frame.render_widget(outer_block, area);
 
@@ -1239,7 +1348,7 @@ pub(in crate::ui) fn draw_bottom_form(
         let field = &form.fields[index];
         let field_cursor = match &field.editor {
             BottomFormFieldEditorView::Section { text } => {
-                draw_bottom_form_section_field(frame, field_area, text);
+                draw_bottom_form_section_field(frame, field_area, text, direction);
                 None
             }
             BottomFormFieldEditorView::Text {
@@ -1248,7 +1357,7 @@ pub(in crate::ui) fn draw_bottom_form(
                 cursor,
                 disabled,
                 secret,
-            } => draw_bottom_form_text_field(
+            } => draw_bottom_form_text_field_with_dir(
                 frame,
                 field_area,
                 DrawBottomFormTextFieldParams {
@@ -1261,20 +1370,22 @@ pub(in crate::ui) fn draw_bottom_form(
                     disabled: *disabled,
                     secret: *secret,
                 },
+                direction,
             ),
             BottomFormFieldEditorView::Choice { options, selected } => {
-                draw_bottom_form_choice_field(
+                draw_bottom_form_choice_field_with_dir(
                     frame,
                     field_area,
                     &field.label,
                     options,
                     *selected,
                     index == form.selected_field,
+                    direction,
                 )
             }
             BottomFormFieldEditorView::Checkbox {
                 checked, disabled, ..
-            } => draw_bottom_form_checkbox_field(
+            } => draw_bottom_form_checkbox_field_with_dir(
                 frame,
                 field_area,
                 &field.label,
@@ -1282,6 +1393,7 @@ pub(in crate::ui) fn draw_bottom_form(
                 *checked,
                 *disabled,
                 index == form.selected_field,
+                direction,
             ),
             BottomFormFieldEditorView::AskQuestion { .. } => None,
         };
@@ -1302,7 +1414,10 @@ pub(in crate::ui) fn draw_bottom_form(
             .into_iter()
             .take(rendered_error_height as usize)
             .collect();
-        frame.render_widget(Paragraph::new(visible_error_lines), error_area);
+        frame.render_widget(
+            Paragraph::new(visible_error_lines).alignment(alignment),
+            error_area,
+        );
     }
 
     let footer_area = Rect {
@@ -1311,7 +1426,10 @@ pub(in crate::ui) fn draw_bottom_form(
         width: content_area.width,
         height: footer_height,
     };
-    frame.render_widget(Paragraph::new(footer_lines), footer_area);
+    frame.render_widget(
+        Paragraph::new(footer_lines).alignment(alignment),
+        footer_area,
+    );
 
     BottomFormRenderResult {
         cursor,
@@ -1323,7 +1441,9 @@ pub(in crate::ui) fn draw_rules_bottom_form(
     frame: &mut ratatui::Frame<'_>,
     area: Rect,
     form: &BottomFormView,
+    direction: TextDirection,
 ) -> BottomFormRenderResult {
+    let alignment = bidi::text_direction_to_alignment(direction);
     let outer_border_style = patch_style_border(
         subtle_aux_text_style(),
         cli_ui_border_color(CliUiHookSlot::BottomForm)
@@ -1337,7 +1457,8 @@ pub(in crate::ui) fn draw_rules_bottom_form(
     let outer_block = Block::default()
         .borders(Borders::ALL)
         .border_style(outer_border_style)
-        .title(Line::from(Span::styled(title, outer_title_style)));
+        .title(Line::from(Span::styled(title, outer_title_style)))
+        .title_alignment(alignment);
     let inner_area = outer_block.inner(area);
     frame.render_widget(outer_block, area);
 
@@ -1349,7 +1470,8 @@ pub(in crate::ui) fn draw_rules_bottom_form(
         };
     }
 
-    let layout = build_rules_bottom_form_layout(form, content_area.width as usize);
+    let layout =
+        build_rules_bottom_form_layout_with_dir(form, content_area.width as usize, direction);
     let footer_height = layout.footer_lines.len().max(1) as u16;
     let footer_gap = if layout.content_lines.is_empty() {
         0
@@ -1399,7 +1521,10 @@ pub(in crate::ui) fn draw_rules_bottom_form(
             width: content_area.width,
             height: footer_height,
         };
-        frame.render_widget(Paragraph::new(layout.footer_lines), footer_area);
+        frame.render_widget(
+            Paragraph::new(layout.footer_lines).alignment(alignment),
+            footer_area,
+        );
 
         return BottomFormRenderResult {
             cursor: None,
@@ -1413,7 +1538,10 @@ pub(in crate::ui) fn draw_rules_bottom_form(
         width: content_area.width,
         height: footer_height,
     };
-    frame.render_widget(Paragraph::new(layout.footer_lines), footer_area);
+    frame.render_widget(
+        Paragraph::new(layout.footer_lines).alignment(alignment),
+        footer_area,
+    );
 
     BottomFormRenderResult {
         cursor: None,
@@ -1425,6 +1553,14 @@ fn build_rules_bottom_form_layout(
     form: &BottomFormView,
     max_width: usize,
 ) -> RulesBottomFormLayout {
+    build_rules_bottom_form_layout_with_dir(form, max_width, TextDirection::Ltr)
+}
+
+fn build_rules_bottom_form_layout_with_dir(
+    form: &BottomFormView,
+    max_width: usize,
+    direction: TextDirection,
+) -> RulesBottomFormLayout {
     let mut content_lines = Vec::new();
     let mut field_ranges = vec![None; form.fields.len()];
     let checkbox_column_width = form
@@ -1432,7 +1568,7 @@ fn build_rules_bottom_form_layout(
         .iter()
         .filter_map(|field| match &field.editor {
             BottomFormFieldEditorView::Checkbox { checked, .. } => Some(UnicodeWidthStr::width(
-                rules_checkbox_label_text(&field.label, *checked).as_str(),
+                rules_checkbox_label_text_for_dir(&field.label, *checked, direction).as_str(),
             )),
             _ => None,
         })
@@ -1450,7 +1586,11 @@ fn build_rules_bottom_form_layout(
                         .into_iter()
                         .map(|span| span.content.into_owned())
                         .collect::<String>();
-                    content_lines.push(Line::from(Span::styled(text, section_style)));
+                    let mut out_line = Line::from(Span::styled(text, section_style));
+                    if direction.is_rtl() {
+                        out_line = out_line.alignment(Alignment::Right);
+                    }
+                    content_lines.push(out_line);
                 }
             }
             BottomFormFieldEditorView::Checkbox {
@@ -1459,7 +1599,7 @@ fn build_rules_bottom_form_layout(
                 path,
                 ..
             } => {
-                content_lines.push(build_rules_checkbox_header_line(
+                content_lines.push(build_rules_checkbox_header_line_with_dir(
                     &field.label,
                     path.as_deref(),
                     *checked,
@@ -1467,9 +1607,20 @@ fn build_rules_bottom_form_layout(
                     index == form.selected_field,
                     checkbox_column_width,
                     max_width,
+                    direction,
                 ));
                 if !field.help.trim().is_empty() {
-                    content_lines.extend(build_bottom_form_footer_lines(&field.help, max_width));
+                    content_lines.extend(
+                        build_bottom_form_footer_lines(&field.help, max_width)
+                            .into_iter()
+                            .map(|line| {
+                                if direction.is_rtl() {
+                                    line.alignment(Alignment::Right)
+                                } else {
+                                    line
+                                }
+                            }),
+                    );
                 }
             }
             BottomFormFieldEditorView::Text { .. }
@@ -1496,7 +1647,8 @@ fn build_rules_bottom_form_layout(
     }
 }
 
-pub(in crate::ui) fn build_rules_checkbox_header_line(
+#[allow(clippy::too_many_arguments)]
+pub(in crate::ui) fn build_rules_checkbox_header_line_with_dir(
     label: &str,
     path: Option<&str>,
     checked: bool,
@@ -1504,6 +1656,7 @@ pub(in crate::ui) fn build_rules_checkbox_header_line(
     is_selected: bool,
     checkbox_column_width: usize,
     max_width: usize,
+    direction: TextDirection,
 ) -> Line<'static> {
     let label_style = if disabled {
         subtle_aux_text_style().add_modifier(Modifier::DIM)
@@ -1517,18 +1670,25 @@ pub(in crate::ui) fn build_rules_checkbox_header_line(
     } else {
         subtle_aux_text_style()
     };
-    let left_text = rules_checkbox_label_text(label, checked);
+    let align = |line: Line<'static>| -> Line<'static> {
+        if direction.is_rtl() {
+            line.alignment(Alignment::Right)
+        } else {
+            line
+        }
+    };
+    let primary_text = rules_checkbox_label_text_for_dir(label, checked, direction);
 
     let Some(path_text) = path.filter(|value| !value.is_empty()) else {
-        return Line::from(Span::styled(left_text, label_style));
+        return align(Line::from(Span::styled(primary_text, label_style)));
     };
 
-    let left_width = UnicodeWidthStr::width(left_text.as_str());
-    if max_width == 0 || left_width >= max_width {
-        return Line::from(Span::styled(
-            truncate_to_width(&left_text, max_width.max(1)),
+    let primary_width = UnicodeWidthStr::width(primary_text.as_str());
+    if max_width == 0 || primary_width >= max_width {
+        return align(Line::from(Span::styled(
+            truncate_to_width(&primary_text, max_width.max(1)),
             label_style,
-        ));
+        )));
     }
 
     let description_gap = if max_width >= 40 {
@@ -1538,33 +1698,52 @@ pub(in crate::ui) fn build_rules_checkbox_header_line(
     } else {
         2
     };
-    let base_column = checkbox_column_width.max(left_width);
+    let base_column = checkbox_column_width.max(primary_width);
     let available_for_path = max_width.saturating_sub(base_column + description_gap);
     if available_for_path == 0 {
-        return Line::from(Span::styled(left_text, label_style));
+        return align(Line::from(Span::styled(primary_text, label_style)));
     }
 
+    // Paths always stay LTR and truncate from the left to keep the filename visible.
     let rendered_path = truncate_from_left_to_width(path_text, available_for_path);
     let gap = base_column
-        .saturating_sub(left_width)
+        .saturating_sub(primary_width)
         .saturating_add(description_gap);
 
-    Line::from(vec![
-        Span::styled(left_text, label_style),
-        Span::styled(" ".repeat(gap), subtle_aux_text_style()),
-        Span::styled(rendered_path, path_style),
-    ])
+    if direction.is_rtl() {
+        Line::from(vec![
+            Span::styled(rendered_path, path_style),
+            Span::styled(" ".repeat(gap), subtle_aux_text_style()),
+            Span::styled(primary_text, label_style),
+        ])
+        .alignment(Alignment::Right)
+    } else {
+        Line::from(vec![
+            Span::styled(primary_text, label_style),
+            Span::styled(" ".repeat(gap), subtle_aux_text_style()),
+            Span::styled(rendered_path, path_style),
+        ])
+    }
 }
 
-pub(in crate::ui) fn rules_checkbox_label_text(label: &str, checked: bool) -> String {
+pub(in crate::ui) fn rules_checkbox_label_text_for_dir(
+    label: &str,
+    checked: bool,
+    direction: TextDirection,
+) -> String {
     let checkbox_text = if checked { "[x]" } else { "[ ]" };
-    format!("{} {}", checkbox_text, label)
+    if direction.is_rtl() {
+        format!("{label} {checkbox_text}")
+    } else {
+        format!("{checkbox_text} {label}")
+    }
 }
 
 pub(in crate::ui) fn draw_bottom_form_section_field(
     frame: &mut ratatui::Frame<'_>,
     area: Rect,
     text: &str,
+    direction: TextDirection,
 ) {
     let lines = build_bottom_form_footer_lines(text, area.width as usize)
         .into_iter()
@@ -1577,7 +1756,10 @@ pub(in crate::ui) fn draw_bottom_form_section_field(
         .collect::<Vec<_>>();
     let max_lines = usize::from(area.height);
     let lines: Vec<Line<'static>> = lines.into_iter().take(max_lines).collect();
-    frame.render_widget(Paragraph::new(lines), area);
+    frame.render_widget(
+        Paragraph::new(lines).alignment(bidi::text_direction_to_alignment(direction)),
+        area,
+    );
 }
 
 pub(in crate::ui) struct DrawBottomFormTextFieldParams<'a> {
@@ -1591,11 +1773,22 @@ pub(in crate::ui) struct DrawBottomFormTextFieldParams<'a> {
     pub secret: bool,
 }
 
+#[cfg(test)]
 pub(in crate::ui) fn draw_bottom_form_text_field(
     frame: &mut ratatui::Frame<'_>,
     area: Rect,
     params: DrawBottomFormTextFieldParams<'_>,
 ) -> Option<(u16, u16)> {
+    draw_bottom_form_text_field_with_dir(frame, area, params, TextDirection::Ltr)
+}
+
+pub(in crate::ui) fn draw_bottom_form_text_field_with_dir(
+    frame: &mut ratatui::Frame<'_>,
+    area: Rect,
+    params: DrawBottomFormTextFieldParams<'_>,
+    direction: TextDirection,
+) -> Option<(u16, u16)> {
+    let alignment = bidi::text_direction_to_alignment(direction);
     let DrawBottomFormTextFieldParams {
         label,
         help,
@@ -1607,6 +1800,11 @@ pub(in crate::ui) fn draw_bottom_form_text_field(
         secret,
     } = params;
     let display_value = display_text_value(value, secret);
+    let field_dir_mode = if secret {
+        bidi::ParagraphDirectionMode::Forced(TextDirection::Ltr)
+    } else {
+        bidi::ParagraphDirectionMode::Auto(direction)
+    };
     // Remaining rows from `next_y` to the bottom of `area` must stay clear of the bottom footer (shortcut hints) and must not draw outside the area.
     let bottom_exclusive = area.y.saturating_add(area.height);
     let mut next_y = area.y;
@@ -1635,7 +1833,7 @@ pub(in crate::ui) fn draw_bottom_form_text_field(
             let take_n = label_height as usize;
             let truncated: Vec<Line<'static>> = label_lines.into_iter().take(take_n).collect();
             frame.render_widget(
-                Paragraph::new(truncated),
+                Paragraph::new(truncated).alignment(alignment),
                 Rect {
                     x: area.x,
                     y: next_y,
@@ -1669,16 +1867,21 @@ pub(in crate::ui) fn draw_bottom_form_text_field(
         let inner = block.inner(body_area);
         frame.render_widget(block, body_area);
 
-        let lines = build_bottom_form_text_lines(
+        let lines: Vec<Line<'static>> = build_bottom_form_text_lines_with_dir(
             &display_value,
             placeholder,
             inner.width as usize,
             is_selected,
+            field_dir_mode,
         );
         let max_inner_lines = usize::from(inner.height);
         let active_cursor = if is_selected && !disabled && inner.height > 0 && inner.width > 0 {
-            let prefix: String = display_value.chars().take(cursor_chars).collect();
-            Some(wrapped_text_cursor_position(&prefix, inner.width as usize))
+            Some(wrapped_text_cursor_position_with_dir(
+                &display_value,
+                cursor_chars,
+                inner.width as usize,
+                field_dir_mode,
+            ))
         } else {
             None
         };
@@ -1721,7 +1924,7 @@ pub(in crate::ui) fn draw_bottom_form_text_field(
             let truncated: Vec<Line<'static>> =
                 help_lines.into_iter().take(help_height as usize).collect();
             frame.render_widget(
-                Paragraph::new(truncated),
+                Paragraph::new(truncated).alignment(alignment),
                 Rect {
                     x: area.x,
                     y: next_y,
@@ -1735,6 +1938,7 @@ pub(in crate::ui) fn draw_bottom_form_text_field(
     cursor_position
 }
 
+#[cfg(test)]
 pub(in crate::ui) fn draw_bottom_form_choice_field(
     frame: &mut ratatui::Frame<'_>,
     area: Rect,
@@ -1743,6 +1947,28 @@ pub(in crate::ui) fn draw_bottom_form_choice_field(
     selected: usize,
     is_selected: bool,
 ) -> Option<(u16, u16)> {
+    draw_bottom_form_choice_field_with_dir(
+        frame,
+        area,
+        label,
+        options,
+        selected,
+        is_selected,
+        TextDirection::Ltr,
+    )
+}
+
+pub(in crate::ui) fn draw_bottom_form_choice_field_with_dir(
+    frame: &mut ratatui::Frame<'_>,
+    area: Rect,
+    label: &str,
+    options: &[String],
+    selected: usize,
+    is_selected: bool,
+    direction: TextDirection,
+) -> Option<(u16, u16)> {
+    let is_rtl = direction.is_rtl();
+    let alignment = bidi::text_direction_to_alignment(direction);
     let block = Block::default()
         .borders(Borders::ALL)
         .border_style(bottom_form_field_style(is_selected));
@@ -1750,41 +1976,57 @@ pub(in crate::ui) fn draw_bottom_form_choice_field(
     frame.render_widget(block, area);
 
     if options.is_empty() {
-        let label_prefix = format!("{}  ", label);
+        let label_prefix = if is_rtl {
+            format!("  {}", label)
+        } else {
+            format!("{}  ", label)
+        };
         frame.render_widget(
             Paragraph::new(Line::from(Span::styled(
                 label_prefix,
                 subtle_aux_text_style(),
-            ))),
+            )))
+            .alignment(alignment),
             inner,
         );
         return None;
     }
 
-    let label_prefix = format!("{}  ", label);
-    let label_width = UnicodeWidthStr::width(label_prefix.as_str());
+    let label_text = if is_rtl {
+        format!("  {}", label)
+    } else {
+        format!("{}  ", label)
+    };
+    let label_width = UnicodeWidthStr::width(label_text.as_str());
     let options_viewport_width = (inner.width as usize).saturating_sub(label_width);
     let safe_selected = selected.min(options.len().saturating_sub(1));
 
     const OPTION_GAP: &str = "   ";
     let gap_width = UnicodeWidthStr::width(OPTION_GAP);
     let mut option_runs = Vec::with_capacity(options.len() * 2);
-    let mut option_segments: Vec<(usize, usize)> = Vec::with_capacity(options.len());
+    let mut option_segments: Vec<(usize, usize)> = vec![(0, 0); options.len()];
     let mut cursor = 0usize;
 
-    for (index, option) in options.iter().enumerate() {
-        if index > 0 {
+    let visual_indices: Vec<usize> = if is_rtl {
+        (0..options.len()).rev().collect()
+    } else {
+        (0..options.len()).collect()
+    };
+
+    for (visual_pos, index) in visual_indices.into_iter().enumerate() {
+        if visual_pos > 0 {
             option_runs.push((OPTION_GAP.to_string(), subtle_aux_text_style()));
             cursor = cursor.saturating_add(gap_width);
         }
 
+        let option = &options[index];
         let option_style = if is_selected && index == safe_selected {
             primary_text_style()
         } else {
             subtle_aux_text_style()
         };
         let width = UnicodeWidthStr::width(option.as_str());
-        option_segments.push((cursor, width));
+        option_segments[index] = (cursor, width);
         option_runs.push((option.clone(), option_style));
         cursor = cursor.saturating_add(width);
     }
@@ -1800,21 +2042,49 @@ pub(in crate::ui) fn draw_bottom_form_choice_field(
     let visible_option_spans =
         slice_styled_runs_from_display_column(&option_runs, scroll_start, options_viewport_width);
 
-    let mut spans = vec![Span::styled(label_prefix, subtle_aux_text_style())];
-    spans.extend(visible_option_spans);
-    frame.render_widget(Paragraph::new(Line::from(spans)), inner);
+    if is_rtl {
+        let visible_options_width: usize = visible_option_spans
+            .iter()
+            .map(|s| UnicodeWidthStr::width(s.content.as_ref()))
+            .sum();
+        let mut spans = visible_option_spans;
+        spans.push(Span::styled(label_text, subtle_aux_text_style()));
+        frame.render_widget(
+            Paragraph::new(Line::from(spans).alignment(Alignment::Right)),
+            inner,
+        );
 
-    if is_selected {
-        let cursor_col = label_width.saturating_add(selected_start.saturating_sub(scroll_start));
-        Some((
-            inner.x + cursor_col.min(inner.width.saturating_sub(1) as usize) as u16,
-            inner.y,
-        ))
+        if is_selected {
+            let total_line_w = visible_options_width.saturating_add(label_width);
+            let align_offset = (inner.width as usize).saturating_sub(total_line_w);
+            let cursor_col =
+                align_offset.saturating_add(selected_start.saturating_sub(scroll_start));
+            Some((
+                inner.x + cursor_col.min(inner.width.saturating_sub(1) as usize) as u16,
+                inner.y,
+            ))
+        } else {
+            None
+        }
     } else {
-        None
+        let mut spans = vec![Span::styled(label_text, subtle_aux_text_style())];
+        spans.extend(visible_option_spans);
+        frame.render_widget(Paragraph::new(Line::from(spans)), inner);
+
+        if is_selected {
+            let cursor_col =
+                label_width.saturating_add(selected_start.saturating_sub(scroll_start));
+            Some((
+                inner.x + cursor_col.min(inner.width.saturating_sub(1) as usize) as u16,
+                inner.y,
+            ))
+        } else {
+            None
+        }
     }
 }
 
+#[cfg(test)]
 pub(in crate::ui) fn draw_bottom_form_checkbox_field(
     frame: &mut ratatui::Frame<'_>,
     area: Rect,
@@ -1824,6 +2094,30 @@ pub(in crate::ui) fn draw_bottom_form_checkbox_field(
     disabled: bool,
     is_selected: bool,
 ) -> Option<(u16, u16)> {
+    draw_bottom_form_checkbox_field_with_dir(
+        frame,
+        area,
+        label,
+        help,
+        checked,
+        disabled,
+        is_selected,
+        TextDirection::Ltr,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(in crate::ui) fn draw_bottom_form_checkbox_field_with_dir(
+    frame: &mut ratatui::Frame<'_>,
+    area: Rect,
+    label: &str,
+    help: &str,
+    checked: bool,
+    disabled: bool,
+    is_selected: bool,
+    direction: TextDirection,
+) -> Option<(u16, u16)> {
+    let alignment = bidi::text_direction_to_alignment(direction);
     let block = Block::default()
         .borders(Borders::ALL)
         .border_style(bottom_form_field_style(is_selected));
@@ -1838,10 +2132,12 @@ pub(in crate::ui) fn draw_bottom_form_checkbox_field(
     } else {
         subtle_aux_text_style()
     };
-    let mut lines = vec![Line::from(Span::styled(
-        format!("{} {}", checkbox_text, label),
-        checkbox_style,
-    ))];
+    let row_text = if direction.is_rtl() {
+        format!("{label} {checkbox_text}")
+    } else {
+        format!("{checkbox_text} {label}")
+    };
+    let mut lines = vec![Line::from(Span::styled(row_text, checkbox_style))];
     if !help.trim().is_empty() {
         lines.extend(build_bottom_form_footer_lines(help, inner.width as usize));
     }
@@ -1849,10 +2145,14 @@ pub(in crate::ui) fn draw_bottom_form_checkbox_field(
     if lines.len() > max_lines {
         lines.truncate(max_lines);
     }
-    frame.render_widget(Paragraph::new(lines), inner);
+    frame.render_widget(Paragraph::new(lines).alignment(alignment), inner);
 
     if is_selected && !disabled {
-        Some((inner.x + 1, inner.y))
+        if direction.is_rtl() {
+            Some((inner.x + inner.width.saturating_sub(2), inner.y))
+        } else {
+            Some((inner.x + 1, inner.y))
+        }
     } else {
         None
     }
@@ -2345,5 +2645,210 @@ mod tests {
             .iter()
             .any(|cell| cell.fg == Color::Red && cell.symbol() != " ");
         assert!(has_red_cell, "inline validation error should be styled red");
+    }
+
+    #[test]
+    fn rtl_bottom_form_mirrors_title_checkbox_choice_and_text_cursor() {
+        rust_i18n::set_locale("en-US");
+        let form = BottomFormView {
+            kind: BottomFormKind::McpAdd,
+            title: "FormTitle".to_string(),
+            fields: vec![
+                BottomFormFieldView {
+                    label: "Name".to_string(),
+                    help: String::new(),
+                    editor: BottomFormFieldEditorView::Text {
+                        value: "مرحبا".to_string(),
+                        cursor: 5,
+                        placeholder: String::new(),
+                        disabled: false,
+                        secret: false,
+                    },
+                },
+                BottomFormFieldView {
+                    label: "Mode".to_string(),
+                    help: String::new(),
+                    editor: BottomFormFieldEditorView::Choice {
+                        options: vec!["First".to_string(), "Second".to_string()],
+                        selected: 0,
+                    },
+                },
+                BottomFormFieldView {
+                    label: "Enable".to_string(),
+                    help: String::new(),
+                    editor: BottomFormFieldEditorView::Checkbox {
+                        id: "enable".to_string(),
+                        checked: true,
+                        disabled: false,
+                        path: None,
+                    },
+                },
+            ],
+            selected_field: 0,
+            scroll_offset: 0,
+            footer_hint: "Enter Submit".to_string(),
+            error_message: None,
+        };
+
+        let mut terminal = Terminal::new(TestBackend::new(64, 24)).unwrap();
+        let mut render_result = None;
+        terminal
+            .draw(|frame| {
+                render_result = Some(draw_bottom_form_with_dir(
+                    frame,
+                    Rect::new(0, 0, 64, 24),
+                    &form,
+                    TextDirection::Rtl,
+                ));
+            })
+            .unwrap();
+        let rendered = render_buffer_text(&terminal);
+        let rows: Vec<&str> = rendered.lines().collect();
+
+        // Outer border title is right-aligned in RTL.
+        let title_pos = rows[0].find("FormTitle").expect("title on top border");
+        assert!(
+            title_pos > 32,
+            "RTL form title should be right-aligned (pos={title_pos}): {:?}",
+            rows[0]
+        );
+
+        // Choice field places First to the right of Second (R->L order) and label to the right of options.
+        let choice_row = rows
+            .iter()
+            .find(|r| r.contains("First") && r.contains("Second"))
+            .expect("choice row");
+        assert!(
+            choice_row.find("Second").unwrap() < choice_row.find("First").unwrap(),
+            "RTL choice options should render R->L: {choice_row:?}"
+        );
+
+        // Checkbox places [x] to the right of the label.
+        let checkbox_row = rows
+            .iter()
+            .find(|r| r.contains("[x]") && r.contains("Enable"))
+            .expect("checkbox row");
+        assert!(
+            checkbox_row.find("Enable").unwrap() < checkbox_row.find("[x]").unwrap(),
+            "RTL checkbox should place [x] on trailing right side: {checkbox_row:?}"
+        );
+
+        // RTL text cursor at end of 5-char Arabic word sits 5 cells left of right inner edge (not near left edge).
+        let cursor = render_result.unwrap().cursor.expect("text cursor");
+        assert!(
+            cursor.0 > 40,
+            "RTL text field cursor should stay on right half (x={}):\n{rendered}",
+            cursor.0
+        );
+
+        // Secret text field in RTL UI stays LTR with cursor near left inner edge.
+        let mut secret_terminal = Terminal::new(TestBackend::new(40, 5)).unwrap();
+        let mut secret_cursor = None;
+        secret_terminal
+            .draw(|frame| {
+                secret_cursor = draw_bottom_form_text_field_with_dir(
+                    frame,
+                    Rect::new(0, 0, 40, 5),
+                    DrawBottomFormTextFieldParams {
+                        label: "Key",
+                        help: "",
+                        value: "abcd",
+                        placeholder: "",
+                        cursor_chars: 4,
+                        is_selected: true,
+                        disabled: false,
+                        secret: true,
+                    },
+                    TextDirection::Rtl,
+                );
+            })
+            .unwrap();
+        assert_eq!(
+            secret_cursor.map(|(x, _)| x),
+            Some(5),
+            "secret field must stay LTR with cursor at x=5: {secret_cursor:?}"
+        );
+    }
+
+    #[test]
+    fn rtl_rules_and_ask_questions_forms_mirror_columns_and_tab_bar() {
+        rust_i18n::set_locale("en-US");
+        let rules_form = BottomFormView {
+            kind: BottomFormKind::Rules,
+            title: "Rules".to_string(),
+            fields: vec![BottomFormFieldView {
+                label: "workspace-rule".to_string(),
+                help: String::new(),
+                editor: BottomFormFieldEditorView::Checkbox {
+                    id: "rule-1".to_string(),
+                    checked: true,
+                    disabled: false,
+                    path: Some("src/rules/demo.md".to_string()),
+                },
+            }],
+            selected_field: 0,
+            scroll_offset: 0,
+            footer_hint: "Space Toggle".to_string(),
+            error_message: None,
+        };
+        let layout = build_rules_bottom_form_layout_with_dir(&rules_form, 60, TextDirection::Rtl);
+        let row_plain: String = layout.content_lines[0]
+            .spans
+            .iter()
+            .map(|s| s.content.as_ref())
+            .collect();
+        let path_pos = row_plain.find("src/rules/demo.md").expect("LTR path hint");
+        let checkbox_pos = row_plain.find("[x]").expect("checkbox");
+        assert!(
+            path_pos < checkbox_pos,
+            "RTL rules row should put LTR path on physical left and checkbox+label on right: {row_plain:?}"
+        );
+
+        // AskQuestions RTL tab bar puts Submit on physical left and flows tabs R->L.
+        let aq_form = crate::shell::ask_questions::new_form(
+            Some("req-rtl".to_string()),
+            "tc-rtl",
+            "ask_questions",
+            crate::ask_questions::AskQuestionsRequest {
+                title: Some("Questions".to_string()),
+                questions: vec![
+                    crate::ask_questions::AskQuestionsQuestionSpec {
+                        id: "q1".to_string(),
+                        title: "TabOne".to_string(),
+                        allow_multiple: false,
+                        options: vec![],
+                    },
+                    crate::ask_questions::AskQuestionsQuestionSpec {
+                        id: "q2".to_string(),
+                        title: "TabTwo".to_string(),
+                        allow_multiple: false,
+                        options: vec![],
+                    },
+                ],
+            },
+        );
+        let tab_line = build_ask_questions_tab_line_with_dir(&aq_form, 60, TextDirection::Rtl);
+        assert_eq!(tab_line.alignment, Some(Alignment::Right));
+        let tab_plain: String = tab_line.spans.iter().map(|s| s.content.as_ref()).collect();
+        let pos_submit = tab_plain.find("Submit").expect("Submit tab");
+        let pos_two = tab_plain.find("2:TabTwo").expect("second tab");
+        let pos_one = tab_plain.find("1:TabOne").expect("first tab");
+        assert!(
+            pos_submit < pos_two && pos_two < pos_one,
+            "RTL AskQuestions tabs must order [Submit] [2:TabTwo] [1:TabOne] left-to-right: {tab_plain:?}"
+        );
+
+        // Overflowing RTL tabs place `‹` on the left when more tabs exist after the selected tab.
+        let narrow_tab_line =
+            build_ask_questions_tab_line_with_dir(&aq_form, 24, TextDirection::Rtl);
+        let narrow_plain: String = narrow_tab_line
+            .spans
+            .iter()
+            .map(|s| s.content.as_ref())
+            .collect();
+        assert!(
+            narrow_plain.contains("‹ ") && narrow_plain.contains("1:TabOne"),
+            "narrow RTL AskQuestions tab bar should show ‹ overflow indicator for next tab: {narrow_plain:?}"
+        );
     }
 }

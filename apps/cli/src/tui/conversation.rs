@@ -520,6 +520,7 @@ mod tests {
                 committed_trailing_standalone_aux: false,
                 context_usage: None,
                 daemon_reconnecting: false,
+                direction: crate::locale::TextDirection::Ltr,
             };
 
             let mut feedback = UiRenderFeedback::default();

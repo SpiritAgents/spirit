@@ -11,7 +11,7 @@ use ratatui::{
 use ratatui_image::picker::Picker;
 use ratatui_image::{Resize, StatefulImage, protocol::StatefulProtocol};
 use rust_i18n::t;
-use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+use unicode_width::UnicodeWidthStr;
 
 mod conversation;
 mod forms;
@@ -37,8 +37,10 @@ use subagent::*;
 use text::*;
 use theme::*;
 
+#[cfg(test)]
+use crate::conversation_select::flatten_wrapped_history;
 use crate::{
-    conversation_select::{CellPointer, NormRange, flatten_wrapped_history, normalize_selection},
+    conversation_select::{CellPointer, NormRange, normalize_selection},
     logging,
     ports::SubagentSessionStatus,
     session::PendingMcpResource,
@@ -311,6 +313,7 @@ pub fn draw_ui(
         history_view_height,
         &wrapped.image_blocks,
         runtime,
+        app.direction,
     );
     feedback.conversation_panel = Some(ConversationPanelRenderFeedback {
         hit: ConversationPanelHit {
@@ -351,6 +354,7 @@ pub fn draw_ui(
             app.pending_subagent_approval.as_ref(),
             app.subagent_approval_input.as_ref(),
             app.thinking_spinner_index,
+            app.direction,
         );
     }
 
@@ -735,6 +739,7 @@ fn draw_inline_ui(
             app.pending_subagent_approval.as_ref(),
             app.subagent_approval_input.as_ref(),
             app.thinking_spinner_index,
+            app.direction,
         );
     }
 
@@ -792,9 +797,10 @@ fn draw_aux_overlay(
     flags: &SurfaceFlags,
     feedback: &mut UiRenderFeedback,
 ) {
+    let dir = app.direction;
     if flags.show_bottom_form {
         if let (Some(form), Some(overlay)) = (&app.bottom_form, overlay) {
-            let render = draw_bottom_form(frame, overlay, form);
+            let render = draw_bottom_form_with_dir(frame, overlay, form, dir);
             if let Some(scroll_offset) = render.scroll_offset {
                 feedback.bottom_form_scroll_offset = Some(scroll_offset);
             }
@@ -806,7 +812,7 @@ fn draw_aux_overlay(
     }
     if flags.show_marketplace {
         if let (Some(view), Some(overlay)) = (&app.marketplace_view, overlay) {
-            draw_marketplace_view(frame, overlay, view);
+            draw_marketplace_view(frame, overlay, view, dir);
         }
         return;
     }
@@ -817,35 +823,35 @@ fn draw_aux_overlay(
     let Some(overlay) = overlay else {
         return;
     };
-    let picker_width = inline_picker_area(overlay).width as usize;
+    let picker_width = inline_picker_area_for_dir(overlay, dir).width as usize;
     if flags.show_model_picker {
         let picker_lines = build_model_picker_lines(app, 5, picker_width);
-        draw_inline_picker(frame, overlay, picker_lines);
+        draw_inline_picker_with_dir(frame, overlay, picker_lines, dir);
     } else if flags.show_approval_picker {
         let picker_lines = build_approval_picker_lines(app, 5, picker_width);
-        draw_inline_picker(frame, overlay, picker_lines);
+        draw_inline_picker_with_dir(frame, overlay, picker_lines, dir);
     } else if flags.show_tui_picker {
         let picker_lines = build_tui_picker_lines(app, 5, picker_width);
-        draw_inline_picker(frame, overlay, picker_lines);
+        draw_inline_picker_with_dir(frame, overlay, picker_lines, dir);
     } else if flags.show_mode_picker {
         let picker_lines = build_mode_picker_lines(app, 5, picker_width);
-        draw_inline_picker(frame, overlay, picker_lines);
+        draw_inline_picker_with_dir(frame, overlay, picker_lines, dir);
     } else if flags.show_language_picker {
         let picker_lines = build_language_picker_lines(app, 5, picker_width);
-        draw_inline_picker(frame, overlay, picker_lines);
+        draw_inline_picker_with_dir(frame, overlay, picker_lines, dir);
     } else if flags.show_thread_picker {
         let picker_lines = build_thread_picker_lines(app, 5, picker_width);
-        draw_inline_picker(frame, overlay, picker_lines);
+        draw_inline_picker_with_dir(frame, overlay, picker_lines, dir);
     } else if flags.show_subagent_picker {
         let picker_lines = build_subagent_picker_lines(app, 5, picker_width);
-        draw_inline_picker(frame, overlay, picker_lines);
+        draw_inline_picker_with_dir(frame, overlay, picker_lines, dir);
     } else if flags.show_image_picker {
         let picker_lines = build_image_picker_lines(app, 5, picker_width);
-        draw_inline_picker(frame, overlay, picker_lines);
+        draw_inline_picker_with_dir(frame, overlay, picker_lines, dir);
     } else if flags.show_suggestions {
         let use_inline_suggestions = suggestions_use_inline_picker(app);
         let suggestion_content_width = if use_inline_suggestions {
-            inline_picker_area(overlay).width as usize
+            inline_picker_area_for_dir(overlay, dir).width as usize
         } else {
             overlay.width.saturating_sub(2) as usize
         };
@@ -855,7 +861,7 @@ fn draw_aux_overlay(
             suggestion_content_width,
         );
         if use_inline_suggestions {
-            draw_inline_picker(frame, overlay, suggestions);
+            draw_inline_picker_with_dir(frame, overlay, suggestions, dir);
         } else {
             let suggestion_frame_style = patch_style_border(
                 conversation_body_text_style(),
@@ -871,7 +877,8 @@ fn draw_aux_overlay(
                         .title(Line::from(Span::styled(
                             suggestion_title,
                             suggestion_frame_style,
-                        ))),
+                        )))
+                        .title_alignment(crate::bidi::text_direction_to_alignment(dir)),
                 )
                 .wrap(Wrap { trim: true });
             frame.render_widget(suggestions_widget, overlay);
@@ -886,6 +893,7 @@ fn render_history_tool_images(
     history_view_height: usize,
     image_blocks: &[HistoryImageRenderBlock],
     runtime: &mut UiRuntimeState,
+    direction: crate::locale::TextDirection,
 ) {
     for block in image_blocks {
         let visual_top = block.visual_top_line;
@@ -902,8 +910,13 @@ fn render_history_tool_images(
             continue;
         }
 
+        let render_x = if direction.is_rtl() {
+            history_area.x
+        } else {
+            history_area.x.saturating_add(x_offset)
+        };
         let render_area = Rect {
-            x: history_area.x.saturating_add(x_offset),
+            x: render_x,
             y: history_area.y.saturating_add(local_top),
             width: render_width,
             height: block
