@@ -88,7 +88,7 @@ export function buildWindowsJumpListCategories(input: {
         return [
           {
             type: "task" as const,
-            title: truncateJumpListTitle(session.displayName),
+            title: truncateJumpListTitle(session.displayName?.trim() || sessionId),
             program: input.execPath,
             args: buildJumpListLaunchArgs(buildJumpListSessionLaunchArgs(sessionId), devMainScript),
             iconPath: input.iconPath,

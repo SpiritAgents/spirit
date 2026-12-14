@@ -17,6 +17,19 @@ function resolveDevMainScript(): string | undefined {
   return path.resolve(entry);
 }
 
+const WINDOWS_JUMP_LIST_ICON_EXTENSIONS = new Set([".ico", ".exe", ".dll"]);
+
+export function resolveSupportedJumpListIconPath(
+  iconPath: string | undefined,
+  execPath = process.execPath,
+): string {
+  const trimmed = iconPath?.trim();
+  if (trimmed && WINDOWS_JUMP_LIST_ICON_EXTENSIONS.has(path.extname(trimmed).toLowerCase())) {
+    return trimmed;
+  }
+  return execPath;
+}
+
 export async function syncWindowsJumpList(
   listSessions: () => Promise<unknown>,
   iconPath?: string,
@@ -25,7 +38,7 @@ export async function syncWindowsJumpList(
     return;
   }
 
-  const resolvedIcon = iconPath?.trim() || process.execPath;
+  const resolvedIcon = resolveSupportedJumpListIconPath(iconPath, process.execPath);
   let sessions: SessionListItem[] = [];
   try {
     const listed = await listSessions();

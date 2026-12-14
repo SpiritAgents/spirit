@@ -7,6 +7,8 @@ beforeBuild: scripts/electron-builder-before-build.mjs
 files:
   - package.json
   - dist-electron/**/*
+  - build/icon.png
+  - build/icon.ico
   - build/tray/**/*
   - "!**/target/**/*"
   - from: ../.desktop-pack-node-modules/node_modules

@@ -53,7 +53,7 @@ import { createMainRuntimeState, type DesktopHostServiceModule } from "./main-ru
 import {
   createMainWindow,
   focusSpiritDesktopWindows,
-  resolveWindowIconPath,
+  resolveWindowsJumpListIconPath,
   workspaceWindowIdForWebContents,
 } from "./main-window.js";
 import {
@@ -542,7 +542,7 @@ function refreshWindowsJumpList(): void {
   runtimeState.scheduleWindowsJumpListRefresh(WINDOWS_JUMP_LIST_REFRESH_COALESCE_MS, () => {
     void syncWindowsJumpList(
       () => runtimeState.requireDesktopHostService().invokeDesktopHostCommand("listSessions"),
-      resolveWindowIconPath(__dirname),
+      resolveWindowsJumpListIconPath(__dirname),
     );
   });
 }
