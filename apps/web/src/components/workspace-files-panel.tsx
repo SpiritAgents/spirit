@@ -1,3 +1,4 @@
+import { FolderOpen } from "lucide-react";
 import { useCallback, useRef, useState, type FocusEvent, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -6,6 +7,7 @@ import {
   type WorkspaceExplorerContextTarget,
 } from "@/components/workspace-file-context-menu";
 import { ContextMenu, ContextMenuTrigger } from "@spiritagent/ui/context-menu";
+import { EmptyCard } from "@spiritagent/ui/empty";
 import { RovingFocusGroup } from "@spiritagent/ui/roving-focus-group";
 import { ScrollArea } from "@spiritagent/ui/scroll-area";
 import { useHostApi } from "@/hooks/useHostApi";
@@ -179,7 +181,17 @@ export function WorkspaceFilesPanel({
   }, [clearFocusedDirectory, onOpenPlan]);
 
   if (!workspaceRoot.trim()) {
-    return <p className="text-muted-foreground">{t("workspace.connectToShowFiles")}</p>;
+    return (
+      <div className="flex min-h-0 flex-1 items-center justify-center">
+        <EmptyCard
+          className="w-full"
+          role="status"
+          icon={<FolderOpen strokeWidth={1.75} />}
+          title={t("workspace.noWorkspaceTitle")}
+          description={t("workspace.connectToShowFiles")}
+        />
+      </div>
+    );
   }
 
   const rootTarget: WorkspaceExplorerContextTarget = {

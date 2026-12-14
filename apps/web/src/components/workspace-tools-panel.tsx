@@ -1,3 +1,4 @@
+import { getElectronShellBridge } from "@/adapters/electron";
 import { openExtensionDetails } from "@/lib/extension-navigation";
 import { Globe } from "@spiritagent/icons/globe";
 import { Plus } from "@spiritagent/icons/plus";
@@ -731,13 +732,18 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
     }
   }
 
+  const canEmbedTerminal = Boolean(getElectronShellBridge());
+
   const handleAddTab = useCallback(
     (kind: WorkspaceToolTabKind) => {
+      if (kind === "terminal" && !canEmbedTerminal) {
+        return;
+      }
       const next = addWorkspaceToolTab(tabs, kind);
       onTabsChange(next.tabs);
       onActiveTabIdChange(next.activeId);
     },
-    [onActiveTabIdChange, onTabsChange, tabs],
+    [canEmbedTerminal, onActiveTabIdChange, onTabsChange, tabs],
   );
 
   const handleAddExtensionTab = useCallback(
@@ -1110,21 +1116,41 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
             {(["files", "terminal", "git"] as const).map((kind) => {
               const meta = TAB_KIND_META[kind];
               const Icon = meta.icon;
+              const terminalDisabled = kind === "terminal" && !canEmbedTerminal;
+              const item = (
+                <DropdownMenuItem
+                  disabled={terminalDisabled}
+                  className={cn(
+                    "flex w-full cursor-pointer select-none items-center gap-2 rounded-sm text-left outline-none",
+                    DESKTOP_OVERLAY_LIST_ITEM,
+                    "text-popover-foreground",
+                  )}
+                  onSelect={() => {
+                    if (terminalDisabled) {
+                      return;
+                    }
+                    handleAddTab(kind);
+                  }}
+                >
+                  <Icon className="size-4 shrink-0" aria-hidden strokeWidth={1.75} />
+                  <span className="min-w-0 flex-1 truncate">{t(meta.labelKey)}</span>
+                </DropdownMenuItem>
+              );
+              if (terminalDisabled) {
+                return (
+                  <Tooltip key={kind} delayDuration={300} disableHoverableContent>
+                    <TooltipTrigger asChild>
+                      <span className="flex w-full min-w-0">{item}</span>
+                    </TooltipTrigger>
+                    <TooltipContent side="left" sideOffset={6}>
+                      {t("workspace.terminalDesktopOnly")}
+                    </TooltipContent>
+                  </Tooltip>
+                );
+              }
               return (
                 <span key={kind} className="flex w-full min-w-0">
-                  <DropdownMenuItem
-                    className={cn(
-                      "flex w-full cursor-pointer select-none items-center gap-2 rounded-sm text-left outline-none",
-                      DESKTOP_OVERLAY_LIST_ITEM,
-                      "text-popover-foreground",
-                    )}
-                    onSelect={() => {
-                      handleAddTab(kind);
-                    }}
-                  >
-                    <Icon className="size-4 shrink-0" aria-hidden strokeWidth={1.75} />
-                    <span className="min-w-0 flex-1 truncate">{t(meta.labelKey)}</span>
-                  </DropdownMenuItem>
+                  {item}
                 </span>
               );
             })}
@@ -1243,10 +1269,6 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
             );
           }
           const selected = item.id === activeTabId;
-          const panelPadding =
-            isWorkspaceToolTabKind(item, "files") || isWorkspaceToolTabKind(item, "terminal")
-              ? "p-0"
-              : "p-0";
           const planRevealEnabled =
             isWorkspaceToolTabKind(item, "files") &&
             planRevealTabId != null &&
@@ -1270,8 +1292,7 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
               inert={!selected}
               aria-hidden={!selected}
               className={cn(
-                "absolute inset-0 flex min-h-0 flex-col overflow-hidden",
-                panelPadding,
+                "absolute inset-0 flex min-h-0 flex-col overflow-hidden p-0",
                 !selected && "invisible",
               )}
             >
@@ -1408,11 +1429,13 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
               {(["files", "terminal", "git"] as const).map((kind) => {
                 const meta = TAB_KIND_META[kind];
                 const Icon = meta.icon;
-                return (
+                const terminalDisabled = kind === "terminal" && !canEmbedTerminal;
+                const button = (
                   <Button
                     key={kind}
                     type="button"
                     variant="ghost"
+                    disabled={terminalDisabled}
                     data-workspace-empty-open-tab={kind}
                     onClick={() => handleAddTab(kind)}
                     className="h-9 w-full justify-start gap-2.5 rounded-lg border-0 bg-transparent px-3 text-left text-sm font-normal text-foreground shadow-none !transition-none hover:bg-canvas-hover hover:text-foreground"
@@ -1421,6 +1444,19 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
                     <span className="min-w-0 flex-1 truncate">{t(meta.labelKey)}</span>
                   </Button>
                 );
+                if (terminalDisabled) {
+                  return (
+                    <Tooltip key={kind} delayDuration={300} disableHoverableContent>
+                      <TooltipTrigger asChild>
+                        <span className="flex w-full min-w-0">{button}</span>
+                      </TooltipTrigger>
+                      <TooltipContent side="bottom" sideOffset={4}>
+                        {t("workspace.terminalDesktopOnly")}
+                      </TooltipContent>
+                    </Tooltip>
+                  );
+                }
+                return button;
               })}
               {extensionContributions.map((entry) => (
                 <Button

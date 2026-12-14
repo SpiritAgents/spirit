@@ -3,7 +3,11 @@ import { useTranslation } from "react-i18next";
 
 import "@xterm/xterm/css/xterm.css";
 
+import { Terminal as TerminalIcon } from "lucide-react";
+
 import { getElectronShellBridge } from "@/adapters/electron";
+
+import { EmptyCard } from "@spiritagent/ui/empty";
 
 import { desktopTranslucencyTerminalTintClass } from "@/lib/desktop-translucency-surface";
 import { disposeTaskTerminal, registerTaskTerminal } from "@/lib/task-terminal-registry";
@@ -46,6 +50,8 @@ export function WorkspaceTaskTerminalTab({
     tRef.current = t;
   });
 
+  const canEmbed = Boolean(getElectronShellBridge());
+
   useEffect(() => {
     const el = containerRef.current;
     const shell = getElectronShellBridge();
@@ -66,6 +72,20 @@ export function WorkspaceTaskTerminalTab({
       disposeTaskTerminal(tabId);
     };
   }, [tabId, taskKey]);
+
+  if (!canEmbed) {
+    return (
+      <div className="flex min-h-0 flex-1 items-center justify-center">
+        <EmptyCard
+          className="w-full"
+          role="status"
+          icon={<TerminalIcon strokeWidth={1.75} />}
+          title={t("workspace.terminalDesktopOnlyTitle")}
+          description={t("workspace.terminalDesktopOnly")}
+        />
+      </div>
+    );
+  }
 
   return (
     <WorkspaceTerminalContextMenu terminal={terminal}>
