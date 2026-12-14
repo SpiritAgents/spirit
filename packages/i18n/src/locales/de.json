@@ -676,7 +676,6 @@
     "approvalPreviewDemoShowReasons": "Begründungen anzeigen",
     "subagentViewerEmpty": "Dieser Subagent hat noch keine sichtbaren Nachrichten.",
     "cancelRewind": "Zurückspulen abbrechen",
-    "notGitRepoLabel": "Kein Git-Repository",
     "readOnlySession": "Debug-Sitzung ist schreibgeschützt. Nachrichten können nicht gesendet werden…",
     "previousQuestion": "Vorherige Frage",
     "nextQuestion": "Nächste Frage",

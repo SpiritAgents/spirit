@@ -676,7 +676,6 @@
     "approvalPreviewDemoShowReasons": "Show Reason Notes",
     "subagentViewerEmpty": "This subagent has no visible messages yet.",
     "cancelRewind": "Cancel Rewind Edit",
-    "notGitRepoLabel": "Not a Git Repo",
     "readOnlySession": "Debug session is read-only. Cannot send messages…",
     "previousQuestion": "Previous question",
     "nextQuestion": "Next question",

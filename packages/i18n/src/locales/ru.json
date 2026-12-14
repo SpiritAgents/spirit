@@ -686,7 +686,6 @@
     "approvalPreviewDemoShowReasons": "Показывать причины",
     "subagentViewerEmpty": "У этого subagent пока нет видимых сообщений.",
     "cancelRewind": "Отменить перемотку",
-    "notGitRepoLabel": "Не Git-репозиторий",
     "readOnlySession": "Сессия отладки открыта только для чтения. Нельзя отправлять сообщения…",
     "previousQuestion": "Предыдущий вопрос",
     "nextQuestion": "Следующий вопрос",

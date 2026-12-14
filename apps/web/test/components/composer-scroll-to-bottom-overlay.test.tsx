@@ -78,16 +78,20 @@ function createRuntime(): DesktopRuntime {
   } as unknown as DesktopRuntime;
 }
 
-function createSnapshot(): DesktopSnapshot {
+function createSnapshot(
+  gitOverride?: Partial<DesktopSnapshot["git"]>,
+  workspaceBinding: DesktopSnapshot["workspaceBinding"] = "project",
+): DesktopSnapshot {
   return {
     activeSession: { sessionId: "session-1" },
-    workspaceRoot: "/workspace",
-    workspaceBinding: "project",
-    availableWorkspaces: ["/workspace"],
+    workspaceRoot: workspaceBinding === "none" ? "" : "/workspace",
+    workspaceBinding,
+    availableWorkspaces: [{ path: "/workspace", label: "workspace" }],
     git: {
       isRepository: false,
       branches: [],
       workLocation: "local",
+      ...gitOverride,
     },
     conversation: {
       messages: [],
@@ -109,22 +113,30 @@ function createSnapshot(): DesktopSnapshot {
 function DockHarness({
   pendingApproval,
   pendingQuestions,
+  isEmptySession = false,
+  showWorkspaceBindingControls = false,
+  git,
+  workspaceBinding = "project",
 }: {
   pendingApproval?: PendingToolApprovalSnapshot;
   pendingQuestions?: PendingQuestionsSnapshot;
+  isEmptySession?: boolean;
+  showWorkspaceBindingControls?: boolean;
+  git?: Partial<DesktopSnapshot["git"]>;
+  workspaceBinding?: DesktopSnapshot["workspaceBinding"];
 }) {
   const richInputRef = useRef<ComposerRichInputHandle | null>(null);
   const runtime = createRuntime();
-  const snapshot = createSnapshot();
+  const snapshot = createSnapshot(git, workspaceBinding);
 
   return (
     <TooltipProvider>
       <UiTestProviders>
         <FocusedPaneComposerProvider>
           <ComposerDock
-            isEmptySession={false}
+            isEmptySession={isEmptySession}
             doodleText=""
-            showWorkspaceBindingControls={false}
+            showWorkspaceBindingControls={showWorkspaceBindingControls}
             composerSegments={emptySegments()}
             onComposerSegmentsChange={() => {}}
             composerLocalFileAttachments={[]}
@@ -233,5 +245,65 @@ describe("ComposerScrollToBottomButton and ComposerDock overlay positioning", ()
     expect(anchorRoot?.className).toContain("relative");
     expect(anchorRoot?.contains(questionsCard!)).toBe(true);
     expect(overlay?.nextElementSibling?.contains(questionsCard!)).toBe(true);
+  });
+
+  test("hides branch and work-location triggers when the workspace is not a Git repository and shows them for Git repositories", () => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    try {
+      const { rerender } = render(
+        <DockHarness
+          isEmptySession
+          showWorkspaceBindingControls
+          workspaceBinding="none"
+          git={{ isRepository: false }}
+        />,
+      );
+
+      expect(screen.queryByRole("button", { name: "Select Branch" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Select Work Location" })).toBeNull();
+      expect(screen.getByRole("button", { name: "Select Approval Level" })).toBeTruthy();
+
+      rerender(
+        <DockHarness
+          isEmptySession
+          showWorkspaceBindingControls
+          workspaceBinding="project"
+          git={{ isRepository: false }}
+        />,
+      );
+
+      expect(screen.queryByRole("button", { name: "Select Branch" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Select Work Location" })).toBeNull();
+      expect(screen.getByRole("button", { name: "Select Approval Level" })).toBeTruthy();
+
+      rerender(
+        <DockHarness
+          isEmptySession
+          showWorkspaceBindingControls
+          workspaceBinding="project"
+          git={{
+            isRepository: true,
+            branch: "main",
+            branches: ["main", "feat/demo"],
+            workLocation: "local",
+          }}
+        />,
+      );
+
+      const branchTrigger = screen.getByRole("button", { name: "Select Branch" });
+      const workLocationTrigger = screen.getByRole("button", { name: "Select Work Location" });
+      expect(branchTrigger.textContent).toContain("main");
+      expect(workLocationTrigger.textContent).toContain("Local");
+      expect(screen.getByRole("button", { name: "Select Approval Level" })).toBeTruthy();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

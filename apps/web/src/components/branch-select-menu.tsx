@@ -74,10 +74,9 @@ export function BranchSelectMenu({
   const { t } = useTranslation();
   const tooltipActions = useOptionalTooltipStableActions();
   const [menuOpen, setMenuOpen] = useState(false);
-  const isRepository = branches.length > 0 || Boolean(currentBranch);
   const activeBranch = selectedBranch ?? currentBranch;
-  const label = isRepository ? (activeBranch ?? t("error.noBranch")) : t("app.notGitRepoLabel");
-  const triggerDisabled = disabled || !isRepository;
+  const label = activeBranch ?? t("error.noBranch");
+  const triggerDisabled = disabled || branches.length === 0;
   const suppressTooltip = menuOpen || triggerDisabled;
   const { ref: labelRef, isTruncated: isLabelTruncated } =
     useTruncatedElement<HTMLSpanElement>(label);

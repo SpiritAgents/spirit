@@ -676,7 +676,6 @@
     "approvalPreviewDemoShowReasons": "显示原因说明",
     "subagentViewerEmpty": "子智能体尚未产生可见消息。",
     "cancelRewind": "取消回溯编辑",
-    "notGitRepoLabel": "非 Git 仓库",
     "readOnlySession": "调试会话只读，无法发送消息…",
     "previousQuestion": "上一题",
     "nextQuestion": "下一题",

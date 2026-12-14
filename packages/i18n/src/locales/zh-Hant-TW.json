@@ -676,7 +676,6 @@
     "approvalPreviewDemoShowReasons": "顯示原因說明",
     "subagentViewerEmpty": "此子智慧體暫無可見訊息。",
     "cancelRewind": "取消回溯編輯",
-    "notGitRepoLabel": "非 Git 倉庫",
     "readOnlySession": "除錯對話為唯讀，無法傳送訊息…",
     "previousQuestion": "上一題",
     "nextQuestion": "下一題",

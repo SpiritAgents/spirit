@@ -676,7 +676,6 @@
     "approvalPreviewDemoShowReasons": "Mostrar motivos",
     "subagentViewerEmpty": "Este subagente aún no tiene mensajes visibles.",
     "cancelRewind": "Cancelar Edición Retrocedida",
-    "notGitRepoLabel": "No es un repositorio Git",
     "readOnlySession": "La sesión de depuración es de solo lectura. No se pueden enviar mensajes…",
     "previousQuestion": "Pregunta anterior",
     "nextQuestion": "Siguiente pregunta",

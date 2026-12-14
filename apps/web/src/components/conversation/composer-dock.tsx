@@ -504,30 +504,34 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
                 />
                 {isEmptySession ? (
                   <>
-                    <BranchSelectMenu
-                      branches={snapshot?.git.branches ?? []}
-                      selectedBranch={snapshot?.git.selectedBranch}
-                      currentBranch={snapshot?.git.branch}
-                      disabled={gitControlsDisabled}
-                      onBranchChange={(branch) => {
-                        if (useIsolatedPaneWorkspace && paneSessionId) {
-                          void runtime.setPanePendingGitBranch(paneSessionId, branch);
-                          return;
-                        }
-                        void runtime.setPendingGitBranch(branch);
-                      }}
-                    />
-                    <WorkLocationMenu
-                      workLocation={snapshot?.git.workLocation ?? "local"}
-                      disabled={gitControlsDisabled || snapshot?.git.isRepository !== true}
-                      onWorkLocationChange={(workLocation) => {
-                        if (useIsolatedPaneWorkspace && paneSessionId) {
-                          void runtime.setPaneWorkLocation(paneSessionId, workLocation);
-                          return;
-                        }
-                        void runtime.setWorkLocation(workLocation);
-                      }}
-                    />
+                    {snapshot?.git.isRepository === true ? (
+                      <>
+                        <BranchSelectMenu
+                          branches={snapshot.git.branches}
+                          selectedBranch={snapshot.git.selectedBranch}
+                          currentBranch={snapshot.git.branch}
+                          disabled={gitControlsDisabled}
+                          onBranchChange={(branch) => {
+                            if (useIsolatedPaneWorkspace && paneSessionId) {
+                              void runtime.setPanePendingGitBranch(paneSessionId, branch);
+                              return;
+                            }
+                            void runtime.setPendingGitBranch(branch);
+                          }}
+                        />
+                        <WorkLocationMenu
+                          workLocation={snapshot.git.workLocation ?? "local"}
+                          disabled={gitControlsDisabled}
+                          onWorkLocationChange={(workLocation) => {
+                            if (useIsolatedPaneWorkspace && paneSessionId) {
+                              void runtime.setPaneWorkLocation(paneSessionId, workLocation);
+                              return;
+                            }
+                            void runtime.setWorkLocation(workLocation);
+                          }}
+                        />
+                      </>
+                    ) : null}
                     <ApprovalLevelMenu
                       approvalLevel={snapshot?.conversation.approvalLevel ?? "default"}
                       disabled={activeSessionReadOnly}

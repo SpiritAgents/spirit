@@ -676,7 +676,6 @@
     "approvalPreviewDemoShowReasons": "이유 메모 표시",
     "subagentViewerEmpty": "이 서브에이전트에 표시할 메시지가 아직 없습니다.",
     "cancelRewind": "되돌리기 편집 취소",
-    "notGitRepoLabel": "Git 저장소가 아님",
     "readOnlySession": "디버그 세션은 읽기 전용입니다. 메시지를 보낼 수 없습니다…",
     "previousQuestion": "이전 질문",
     "nextQuestion": "다음 질문",

@@ -676,7 +676,6 @@
     "approvalPreviewDemoShowReasons": "理由メモを表示",
     "subagentViewerEmpty": "このサブエージェントにはまだ表示可能なメッセージがありません。",
     "cancelRewind": "巻き戻し編集をキャンセル",
-    "notGitRepoLabel": "Git リポジトリではありません",
     "readOnlySession": "デバッグセッションは読み取り専用です。メッセージを送信できません…",
     "previousQuestion": "前の質問",
     "nextQuestion": "次の質問",

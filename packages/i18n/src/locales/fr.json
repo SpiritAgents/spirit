@@ -676,7 +676,6 @@
     "approvalPreviewDemoShowReasons": "Afficher les motifs",
     "subagentViewerEmpty": "Ce sous-agent n'a pas encore de messages visibles.",
     "cancelRewind": "Annuler l'édition de rembobinage",
-    "notGitRepoLabel": "Pas un dépôt Git",
     "readOnlySession": "La session de débogage est en lecture seule. Impossible d'envoyer des messages…",
     "previousQuestion": "Question précédente",
     "nextQuestion": "Question suivante",
