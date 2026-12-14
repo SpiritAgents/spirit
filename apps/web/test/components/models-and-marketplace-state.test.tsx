@@ -438,4 +438,74 @@ describe("MarketplaceView state safety", () => {
     dialog = screen.getByRole("alertdialog");
     expect(dialog.textContent).toContain("Beta Extension");
   });
+
+  test("keeps empty-state overlays pointer-events-none so source tabs stay clickable", () => {
+    const filledSource: DesktopMarketplaceSource = {
+      id: "filled-src",
+      name: "filled-src",
+      displayName: "Filled Source",
+      kind: "local",
+      locator: "/filled-src",
+      internal: false,
+    };
+    const emptySource: DesktopMarketplaceSource = {
+      id: "empty-src",
+      name: "empty-src",
+      displayName: "Empty Source",
+      kind: "local",
+      locator: "/empty-src",
+      internal: false,
+    };
+    const extA = makeCatalogEntry("ext-a", "Alpha Extension", "filled-src");
+
+    render(
+      <TooltipProvider>
+        <UiTestProviders>
+          <MarketplaceView
+            snapshot={{
+              marketplaceSources: [filledSource, emptySource],
+              marketplaceCatalogs: {
+                "filled-src": [extA],
+                "empty-src": [],
+              },
+              marketplaceCatalogAll: [extA],
+            }}
+            extensionsBusy={false}
+            onImportExtension={vi.fn(async () => {})}
+            onInstallMarketplaceExtension={vi.fn() as never}
+            onUpdateExtension={vi.fn() as never}
+            onAddMarketplaceSource={vi.fn() as never}
+            onRemoveMarketplaceSource={vi.fn(async () => {})}
+            onPickMarketplaceDirectory={vi.fn(async () => null)}
+            onDeleteExtension={vi.fn(async () => {})}
+            onSetExtensionEnabled={vi.fn(async () => {})}
+          />
+        </UiTestProviders>
+      </TooltipProvider>,
+    );
+
+    const searchInput = screen.getByPlaceholderText(/search extensions/i);
+    fireEvent.change(searchInput, { target: { value: "zzz-no-match-xyz" } });
+
+    const noMatchesHeading = screen.getByText(/zzz-no-match-xyz/);
+    const noMatchesOverlay = noMatchesHeading.closest(".absolute.inset-0");
+    expect(noMatchesOverlay).not.toBeNull();
+    expect(noMatchesOverlay?.classList.contains("pointer-events-none")).toBe(true);
+
+    // Clear search and switch to the empty source tab; empty-catalog overlay must also pass pointer events through.
+    fireEvent.change(searchInput, { target: { value: "" } });
+    const emptyTab = screen.getByRole("tab", { name: /Empty Source/i });
+    fireEvent.click(emptyTab);
+    expect(emptyTab.getAttribute("aria-selected")).toBe("true");
+
+    const emptyCatalogHeading = screen.getByText("No Extensions");
+    const emptyCatalogOverlay = emptyCatalogHeading.closest(".absolute.inset-0");
+    expect(emptyCatalogOverlay).not.toBeNull();
+    expect(emptyCatalogOverlay?.classList.contains("pointer-events-none")).toBe(true);
+
+    const allTab = screen.getByRole("tab", { name: /^all$/i });
+    fireEvent.click(allTab);
+    expect(allTab.getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByText("Alpha Extension")).toBeTruthy();
+  });
 });
