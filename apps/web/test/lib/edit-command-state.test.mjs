@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 
-import { classifyEditFocus, deriveEditCommandState } from "../../src/lib/edit-command-state.ts";
+import {
+  classifyEditFocus,
+  deriveEditCommandState,
+  editCommandStateKey,
+} from "../../src/lib/edit-command-state.ts";
 
 const emptyProbe = {
   monacoFocused: false,
@@ -172,6 +176,7 @@ test("deriveEditCommandState disables cut and paste when the target is read-only
       canPaste: false,
       canSelectAll: true,
       canDictate: false,
+      pasteTarget: "none",
     },
   );
 });
@@ -190,6 +195,7 @@ test("deriveEditCommandState treats readonly surfaces as copy-only", () => {
       canPaste: false,
       canSelectAll: true,
       canDictate: false,
+      pasteTarget: "none",
     },
   );
   assert.deepEqual(
@@ -211,6 +217,7 @@ test("deriveEditCommandState treats readonly surfaces as copy-only", () => {
       canPaste: false,
       canSelectAll: true,
       canDictate: false,
+      pasteTarget: "none",
     },
   );
 });
@@ -235,6 +242,7 @@ test("deriveEditCommandState treats terminals as copy and paste only", () => {
       canPaste: true,
       canSelectAll: true,
       canDictate: true,
+      pasteTarget: "text",
     },
   );
   assert.deepEqual(
@@ -256,6 +264,24 @@ test("deriveEditCommandState treats terminals as copy and paste only", () => {
       canPaste: false,
       canSelectAll: true,
       canDictate: true,
+      pasteTarget: "text",
     },
   );
+});
+
+test("editCommandStateKey distinguishes pasteTarget even when clipboard is empty", () => {
+  const emptyBase = {
+    editable: true,
+    canUndo: false,
+    canRedo: false,
+    hasSelection: false,
+    clipboardHasText: false,
+    clipboardHasImage: false,
+    clipboardHasFile: false,
+  };
+  const monacoState = deriveEditCommandState({ kind: "monaco", ...emptyBase });
+  const composerState = deriveEditCommandState({ kind: "lexical", ...emptyBase });
+  assert.equal(monacoState.pasteTarget, "text");
+  assert.equal(composerState.pasteTarget, "rich");
+  assert.notEqual(editCommandStateKey(monacoState), editCommandStateKey(composerState));
 });

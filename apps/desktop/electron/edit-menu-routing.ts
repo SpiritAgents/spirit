@@ -31,6 +31,7 @@ export const NATIVE_EDIT_COMMAND_STATE: EditCommandState = {
   canPaste: true,
   canSelectAll: true,
   canDictate: true,
+  pasteTarget: "rich",
 };
 
 function hasFocusedSubframe(contents: NativeEditWebContents): boolean {
