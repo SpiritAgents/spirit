@@ -94,3 +94,20 @@ export function getLocalePath(locale: AppLocale, suffix = ""): string {
 
   return `/${locale}/${suffix}`;
 }
+
+export function switchLocalePath(
+  pathname: string,
+  nextLocale: AppLocale,
+  search = "",
+  hash = "",
+): string {
+  const normalizedPath = pathname.startsWith("/") ? pathname : `/${pathname}`;
+  const [, firstSegment = "", ...restSegments] = normalizedPath.split("/");
+  const restPath = restSegments.filter((segment) => segment.length > 0).join("/");
+
+  const nextPathname = isSupportedLocale(firstSegment)
+    ? getLocalePath(nextLocale, restPath)
+    : getLocalePath(nextLocale, normalizedPath === "/" ? "" : normalizedPath);
+
+  return `${nextPathname}${search}${hash}`;
+}

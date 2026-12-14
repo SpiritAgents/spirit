@@ -290,7 +290,12 @@
     "linkHome": "Главная",
     "changelog": "История изменений",
     "openSourceLicenses": "Лицензии с открытым исходным кодом",
-    "copyrightLine": "© {{year}} {{product.name}}. ИИ-агент с открытым исходным кодом."
+    "copyrightLine": "© {{year}} {{product.name}}. ИИ-агент с открытым исходным кодом.",
+    "languageAria": "Язык",
+    "themeAria": "Тема",
+    "themeSystem": "Системная",
+    "themeLight": "Светлая",
+    "themeDark": "Тёмная"
   },
   "docs": {
     "metaTitle": "Документация {{product.name}}",

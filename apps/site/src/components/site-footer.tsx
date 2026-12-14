@@ -5,6 +5,7 @@ import { product } from "@spiritagent/product";
 import { FONT_WEIGHT_NORMAL } from "@/lib/typography";
 
 import { protectBrandTokens } from "@/components/no-translate";
+import { SiteFooterControls } from "@/components/site-footer-controls";
 import { useI18n } from "@/i18n/provider";
 import { SITE_FRAME_CLASS } from "@/lib/site-layout";
 import { SPIRIT_GITHUB_REPO_URL, SPIRIT_RELEASES_URL } from "@/lib/github-links";
@@ -121,33 +122,36 @@ export function SiteFooter() {
             <p className="order-2 text-left font-sans text-xs text-foreground/40 sm:order-1">
               {protectBrandTokens(fm.copyrightLine(CURRENT_YEAR))}
             </p>
-            <ul
-              className="order-1 flex list-none flex-wrap items-center justify-end gap-3 sm:order-2"
-              aria-label={fm.externalAria}
-            >
-              <li>
-                <a
-                  href={product.xUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label="X"
-                  className={externalIconLinkClassName}
-                >
-                  <XMark className="size-4" aria-hidden />
-                </a>
-              </li>
-              <li>
-                <a
-                  href={SPIRIT_GITHUB_REPO_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label="GitHub"
-                  className={externalIconLinkClassName}
-                >
-                  <GitHubMark className="size-4" aria-hidden />
-                </a>
-              </li>
-            </ul>
+            <div className="order-1 flex flex-wrap items-center justify-start gap-3 sm:order-2 sm:justify-end">
+              <SiteFooterControls />
+              <ul
+                className="flex list-none flex-wrap items-center gap-3"
+                aria-label={fm.externalAria}
+              >
+                <li>
+                  <a
+                    href={product.xUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label="X"
+                    className={externalIconLinkClassName}
+                  >
+                    <XMark className="size-4" aria-hidden />
+                  </a>
+                </li>
+                <li>
+                  <a
+                    href={SPIRIT_GITHUB_REPO_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label="GitHub"
+                    className={externalIconLinkClassName}
+                  >
+                    <GitHubMark className="size-4" aria-hidden />
+                  </a>
+                </li>
+              </ul>
+            </div>
           </div>
         </div>
       </div>

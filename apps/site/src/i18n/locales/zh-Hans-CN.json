@@ -103,7 +103,12 @@
     "linkHome": "首页",
     "changelog": "更新日志",
     "openSourceLicenses": "开源许可",
-    "copyrightLine": "© {{year}} {{product.name}}。开源 AI 智能体。"
+    "copyrightLine": "© {{year}} {{product.name}}。开源 AI 智能体。",
+    "languageAria": "语言",
+    "themeAria": "主题",
+    "themeSystem": "跟随系统",
+    "themeLight": "浅色",
+    "themeDark": "深色"
   },
   "desktop": {
     "titleBar": {

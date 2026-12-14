@@ -103,7 +103,12 @@
     "linkHome": "Home",
     "changelog": "Changelog",
     "openSourceLicenses": "Open source licenses",
-    "copyrightLine": "© {{year}} {{product.name}}. Open source AI agent."
+    "copyrightLine": "© {{year}} {{product.name}}. Open source AI agent.",
+    "languageAria": "Language",
+    "themeAria": "Theme",
+    "themeSystem": "System",
+    "themeLight": "Light",
+    "themeDark": "Dark"
   },
   "desktop": {
     "titleBar": {
