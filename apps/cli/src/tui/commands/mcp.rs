@@ -4,7 +4,7 @@ use super::split_first_token;
 
 impl TuiShell {
     pub(crate) fn handle_mcp_slash(&mut self, message: &str) {
-        let tail = message.strip_prefix("/mcp").map(str::trim).unwrap_or("");
+        let tail = slash::strip_command_prefix(message, "/mcp");
 
         if tail.is_empty() || tail == "list" {
             self.push_mcp_overview();

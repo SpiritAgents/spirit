@@ -26,7 +26,7 @@ impl HistoryPickerKind {
 impl TuiShell {
     pub(crate) fn handle_rewind_slash(&mut self, message: &str) {
         self.discard_last_matching_user_command(message);
-        let tail = message.strip_prefix("/rewind").map(str::trim).unwrap_or("");
+        let tail = slash::strip_command_prefix(message, "/rewind");
         if tail.is_empty() {
             self.open_rewind_picker();
             return;
@@ -123,7 +123,7 @@ impl TuiShell {
 
     pub(crate) fn handle_fork_slash(&mut self, message: &str) {
         self.discard_last_matching_user_command(message);
-        let tail = message.strip_prefix("/fork").map(str::trim).unwrap_or("");
+        let tail = slash::strip_command_prefix(message, "/fork");
         if !tail.is_empty() {
             self.push_agent_message(t!("tui.session.fork.usage").into_owned());
             return;
