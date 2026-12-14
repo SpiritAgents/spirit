@@ -108,7 +108,7 @@ export function DialogContent({
             <Button
               variant="ghost"
               size="icon-sm"
-              className="absolute top-2 right-2 text-muted-foreground"
+              className="absolute top-2 end-2 text-muted-foreground"
               title={resolvedCloseLabel}
             >
               <X className="size-3.5" aria-hidden strokeWidth={1.75} />

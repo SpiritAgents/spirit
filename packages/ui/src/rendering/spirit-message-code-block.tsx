@@ -173,7 +173,7 @@ export function SpiritMessageCodeBlock({
 
   return (
     <CodeBlockContainer isIncomplete={isIncomplete} language={language}>
-      <ScrollArea scrollbars="horizontal" overscroll="contain" className="w-full">
+      <ScrollArea dir="ltr" scrollbars="horizontal" overscroll="contain" className="w-full">
         <HighlightedCodeBody result={displayResult} />
       </ScrollArea>
     </CodeBlockContainer>

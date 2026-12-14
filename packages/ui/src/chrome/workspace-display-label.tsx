@@ -88,7 +88,11 @@ export function WorkspaceDisplayLabel({
     return null;
   }
   return (
-    <span className={cn("min-w-0 truncate", className)} title={label}>
+    <span
+      dir={workspaceBinding === "project" ? "ltr" : undefined}
+      className={cn("min-w-0 truncate", className)}
+      title={label}
+    >
       {label}
     </span>
   );

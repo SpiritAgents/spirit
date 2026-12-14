@@ -76,8 +76,8 @@
 [data-streamdown="mermaid-block"] > div:has([data-streamdown="mermaid-block-actions"]) {
   position: absolute !important;
   top: 0.5rem !important;
-  right: 0.5rem !important;
-  left: auto !important;
+  inset-inline-end: 0.5rem !important;
+  inset-inline-start: auto !important;
   bottom: auto !important;
   height: auto !important;
   min-height: 0 !important;
@@ -118,9 +118,9 @@
 [data-streamdown="mermaid-block"] [data-streamdown="mermaid"] .spirit-mermaid-pan-zoom-controls {
   position: absolute !important;
   bottom: 0.5rem !important;
-  left: 0.5rem !important;
+  inset-inline-start: 0.5rem !important;
   top: auto !important;
-  right: auto !important;
+  inset-inline-end: auto !important;
   z-index: 1;
   display: flex !important;
   flex-direction: column !important;
@@ -228,7 +228,8 @@ html.spirit-clickable-pointer
 [data-spirit-mermaid-preview] .spirit-mermaid-pan-zoom-controls {
   opacity: 1 !important;
   bottom: 0.75rem !important;
-  left: 0.75rem !important;
+  inset-inline-start: 0.75rem !important;
+  inset-inline-end: auto !important;
   border-radius: var(--radius-md) !important;
   border: 1px solid color-mix(in oklab, var(--border) 50%, transparent) !important;
   background: color-mix(in oklab, var(--background) 55%, transparent) !important;

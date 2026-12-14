@@ -171,7 +171,15 @@ export function ContextMenuTrigger({
     }
     event.preventDefault();
     const rect = target.getBoundingClientRect();
-    const clientX = Math.round(rect.left + Math.min(rect.width / 2, 24));
+    const view =
+      target.ownerDocument.defaultView ?? (typeof window !== "undefined" ? window : null);
+    const computedDir = view ? view.getComputedStyle(target).direction : "";
+    const isRtl =
+      computedDir === "rtl" || computedDir === "ltr"
+        ? computedDir === "rtl"
+        : target.ownerDocument.documentElement.dir === "rtl";
+    const inset = Math.min(rect.width / 2, 24);
+    const clientX = Math.round(isRtl ? rect.right - inset : rect.left + inset);
     const clientY = Math.round(rect.bottom);
     target.dispatchEvent(
       new MouseEvent("contextmenu", {
@@ -233,7 +241,7 @@ export function ContextMenuItem({
       className={cn(
         DESKTOP_OVERLAY_LIST_DROPDOWN_ITEM,
         "gap-1.5 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-3.5",
-        inset && "pl-8",
+        inset && "ps-8",
         variant === "destructive" &&
           cn(DESKTOP_OVERLAY_LIST_ITEM_DESTRUCTIVE, DESKTOP_OVERLAY_LIST_ITEM_DESTRUCTIVE_FOCUS),
         className,

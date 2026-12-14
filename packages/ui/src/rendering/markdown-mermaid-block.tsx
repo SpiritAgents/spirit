@@ -58,10 +58,7 @@ function MermaidPreviewDialog({
               type="button"
               variant="ghost"
               size="icon"
-              className={cn(
-                "absolute top-3 right-3 z-[1]",
-                LOCAL_IMAGE_FLOATING_ACTION_BUTTON_CLASS,
-              )}
+              className={cn("absolute top-3 end-3 z-[1]", LOCAL_IMAGE_FLOATING_ACTION_BUTTON_CLASS)}
               title={closeLabel}
               aria-label={closeLabel}
             >
@@ -113,7 +110,7 @@ export function MarkdownMermaidBlock({
         data-streamdown="mermaid-block"
       >
         <div
-          className="pointer-events-none absolute top-2 right-2 z-[1]"
+          className="pointer-events-none absolute top-2 end-2 z-[1]"
           data-streamdown="mermaid-block-actions"
         >
           <Button

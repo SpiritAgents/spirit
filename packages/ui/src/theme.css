@@ -367,13 +367,13 @@ html.spirit-reduce-motion [data-slot="animated-collapse-content"] {
 }
 
 [data-slot="button-group"][data-orientation="horizontal"] > :not(:first-child) {
-  border-top-left-radius: 0;
-  border-bottom-left-radius: 0;
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
 }
 
 [data-slot="button-group"][data-orientation="horizontal"] > :not(:last-child) {
-  border-top-right-radius: 0;
-  border-bottom-right-radius: 0;
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
 }
 
 [data-slot="button-group"][data-orientation="vertical"] > :not(:first-child) {
@@ -388,7 +388,7 @@ html.spirit-reduce-motion [data-slot="animated-collapse-content"] {
 
 [data-slot="button-group"][data-orientation="horizontal"]:not(:has(> [data-variant="outline"]))
   > :not(:first-child) {
-  border-left-width: 0;
+  border-inline-start-width: 0;
 }
 
 [data-slot="button-group"][data-orientation="vertical"]:not(:has(> [data-variant="outline"]))
@@ -420,14 +420,13 @@ html.spirit-reduce-motion [data-slot="animated-collapse-content"] {
   > :has(+ :is([data-slot="button"], [data-slot="button-group-text"]))::after {
   top: 0;
   bottom: 0;
-  right: -1px;
+  inset-inline-end: -1px;
   width: 1px;
 }
 
 [data-slot="button-group"]:has(> [data-variant="outline"])[data-orientation="vertical"]
   > :has(+ :is([data-slot="button"], [data-slot="button-group-text"]))::after {
-  left: 0;
-  right: 0;
+  inset-inline: 0;
   bottom: -1px;
   height: 1px;
 }
@@ -480,4 +479,14 @@ html.spirit-reduce-motion [data-slot="animated-collapse-content"] {
     )
   )::after {
   background-color: transparent;
+}
+
+/* Non-zero letter-spacing disconnects Arabic cursive ligatures in Chromium; reset tracking
+   utilities under RTL while leaving explicit LTR islands (e.g. keyboard shortcuts) untouched. */
+[dir="rtl"]
+  :where(.tracking-tighter, .tracking-tight, .tracking-wide, .tracking-wider, .tracking-widest):not(
+    [dir="ltr"],
+    [dir="ltr"] *
+  ) {
+  letter-spacing: 0;
 }

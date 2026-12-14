@@ -98,7 +98,7 @@ export function SelectItem({
       className={cn(DESKTOP_SELECT_ITEM, className)}
       {...props}
     >
-      <span className="absolute right-2 flex size-3.5 items-center justify-center">
+      <span className="absolute end-2 flex size-3.5 items-center justify-center">
         <SelectPrimitive.ItemIndicator>
           <Check className="size-3.5" strokeWidth={1.75} />
         </SelectPrimitive.ItemIndicator>

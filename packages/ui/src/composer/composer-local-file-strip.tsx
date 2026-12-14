@@ -104,7 +104,7 @@ function ComposerLocalFileCard({
           <div className="size-full overflow-hidden rounded-[inherit]">{thumbnail}</div>
         )}
         {removable ? (
-          <div className="pointer-events-none absolute top-1 right-1 z-10">
+          <div className="pointer-events-none absolute top-1 end-1 z-10">
             <Button
               type="button"
               variant="ghost"
@@ -153,7 +153,7 @@ export function ComposerLocalFileStrip({
   }
 
   return (
-    <div className={className ?? "flex flex-wrap gap-2 pl-2 pr-3 pt-2 pb-1"}>
+    <div className={className ?? "flex flex-wrap gap-2 ps-2 pe-3 pt-2 pb-1"}>
       {attachments.map((attachment) => (
         <ComposerLocalFileCard
           key={attachment.id}

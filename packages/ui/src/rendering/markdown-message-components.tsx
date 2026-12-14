@@ -127,10 +127,19 @@ export function createMarkdownMessageComponents(
         id={slugifyMarkdownHeadingChildren(children)}
         className={cn(
           compact
-            ? cn("mt-2.5 mb-1.5 text-base tracking-tight first:mt-0", FONT_WEIGHT_MEDIUM)
+            ? cn(
+                "mt-2.5 mb-1.5 text-base tracking-tight rtl:tracking-normal first:mt-0",
+                FONT_WEIGHT_MEDIUM,
+              )
             : muted
-              ? cn("mt-3 mb-2 text-xl tracking-tight first:mt-0", FONT_WEIGHT_MEDIUM)
-              : cn("mt-4 mb-2 text-2xl tracking-tight first:mt-0", FONT_WEIGHT_MEDIUM),
+              ? cn(
+                  "mt-3 mb-2 text-xl tracking-tight rtl:tracking-normal first:mt-0",
+                  FONT_WEIGHT_MEDIUM,
+                )
+              : cn(
+                  "mt-4 mb-2 text-2xl tracking-tight rtl:tracking-normal first:mt-0",
+                  FONT_WEIGHT_MEDIUM,
+                ),
           headingText,
           className,
         )}
@@ -144,10 +153,19 @@ export function createMarkdownMessageComponents(
         id={slugifyMarkdownHeadingChildren(children)}
         className={cn(
           compact
-            ? cn("mt-2 mb-1 text-sm tracking-tight first:mt-0", FONT_WEIGHT_MEDIUM)
+            ? cn(
+                "mt-2 mb-1 text-sm tracking-tight rtl:tracking-normal first:mt-0",
+                FONT_WEIGHT_MEDIUM,
+              )
             : muted
-              ? cn("mt-3 mb-1.5 text-lg tracking-tight first:mt-0", FONT_WEIGHT_MEDIUM)
-              : cn("mt-3.5 mb-1.5 text-xl tracking-tight first:mt-0", FONT_WEIGHT_MEDIUM),
+              ? cn(
+                  "mt-3 mb-1.5 text-lg tracking-tight rtl:tracking-normal first:mt-0",
+                  FONT_WEIGHT_MEDIUM,
+                )
+              : cn(
+                  "mt-3.5 mb-1.5 text-xl tracking-tight rtl:tracking-normal first:mt-0",
+                  FONT_WEIGHT_MEDIUM,
+                ),
           headingText,
           className,
         )}
@@ -227,13 +245,13 @@ export function createMarkdownMessageComponents(
     ),
     ul: ({ className, ...props }: HTMLAttributes<HTMLUListElement>) => (
       <ul
-        className={cn("mb-2 list-disc space-y-1 pl-5 last:mb-0", bodyText, className)}
+        className={cn("mb-2 list-disc space-y-1 ps-5 last:mb-0", bodyText, className)}
         {...props}
       />
     ),
     ol: ({ className, ...props }: HTMLAttributes<HTMLOListElement>) => (
       <ol
-        className={cn("mb-2 list-decimal space-y-1 pl-5 last:mb-0", bodyText, className)}
+        className={cn("mb-2 list-decimal space-y-1 ps-5 last:mb-0", bodyText, className)}
         {...props}
       />
     ),
@@ -243,7 +261,7 @@ export function createMarkdownMessageComponents(
     blockquote: ({ className, ...props }: HTMLAttributes<HTMLQuoteElement>) => (
       <blockquote
         className={cn(
-          "mb-2 border-l-2 border-muted-foreground/35 py-0.5 pl-3 text-sm leading-relaxed text-muted-foreground last:mb-0",
+          "mb-2 border-s-2 border-muted-foreground/35 py-0.5 ps-3 text-sm leading-relaxed text-muted-foreground last:mb-0",
           className,
         )}
         {...props}
@@ -265,8 +283,9 @@ export function createMarkdownMessageComponents(
     del: ({ className, ...props }: HTMLAttributes<HTMLElement>) => (
       <del className={cn("line-through text-muted-foreground", className)} {...props} />
     ),
-    code: ({ className, children, ...props }: HTMLAttributes<HTMLElement>) => (
+    code: ({ className, children, dir = "ltr", ...props }: HTMLAttributes<HTMLElement>) => (
       <code
+        dir={dir}
         className={cn(
           "break-words font-mono text-[0.85em] leading-relaxed",
           inlineCodeText,
@@ -281,13 +300,15 @@ export function createMarkdownMessageComponents(
         {children}
       </code>
     ),
-    pre: ({ className, children, ...props }: HTMLAttributes<HTMLPreElement>) => (
+    pre: ({ className, children, dir = "ltr", ...props }: HTMLAttributes<HTMLPreElement>) => (
       <ScrollArea
+        dir="ltr"
         scrollbars="horizontal"
         overscroll="contain"
         className="mb-2 max-w-full last:mb-0"
       >
         <pre
+          dir={dir}
           className={cn(
             "w-max min-w-full rounded-md border p-3 font-mono leading-relaxed",
             compact ? "text-[11px]" : "text-xs",
@@ -324,7 +345,7 @@ export function createMarkdownMessageComponents(
     th: ({ className, ...props }: HTMLAttributes<HTMLTableCellElement>) => (
       <th
         className={cn(
-          "border border-border/50 px-2 py-1.5 text-left",
+          "border border-border/50 px-2 py-1.5 text-start",
           FONT_WEIGHT_NORMAL,
           muted ? "text-muted-foreground" : defaultText,
           className,
@@ -367,7 +388,7 @@ export function createMarkdownMessageComponents(
           <input
             type="checkbox"
             readOnly
-            className={cn("mr-1.5 align-middle", className)}
+            className={cn("me-1.5 align-middle", className)}
             {...props}
           />
         );

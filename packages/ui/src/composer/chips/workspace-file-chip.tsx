@@ -50,7 +50,9 @@ export function WorkspaceFileChip({
           />
         )}
       </ChipIcon>
-      <ChipLabel>{isPlan ? planLabel : workspaceFileBasename(normalized)}</ChipLabel>
+      <ChipLabel dir={isPlan ? undefined : "ltr"}>
+        {isPlan ? planLabel : workspaceFileBasename(normalized)}
+      </ChipLabel>
     </NavigableChipShell>
   );
 }

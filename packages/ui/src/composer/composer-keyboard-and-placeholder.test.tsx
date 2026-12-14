@@ -195,7 +195,7 @@ describe("Composer keyboard and placeholder behavior", () => {
     }
   });
 
-  it("blocks Alt+Enter and IME keyCode 229 submission and constrains multiline placeholder with right-3", () => {
+  it("blocks Alt+Enter and IME keyCode 229 submission and constrains multiline placeholder with start-3 and end-3", () => {
     const onSubmit = vi.fn();
     const container = renderTree(
       <TooltipProvider>
@@ -228,8 +228,8 @@ describe("Composer keyboard and placeholder behavior", () => {
       (span) => span.textContent === "Ask a detailed question",
     );
     expect(placeholderEl).toBeDefined();
-    expect(placeholderEl?.className).toContain("left-3");
-    expect(placeholderEl?.className).toContain("right-3");
+    expect(placeholderEl?.className).toContain("start-3");
+    expect(placeholderEl?.className).toContain("end-3");
 
     const editor = container.querySelector<HTMLElement>('[contenteditable="true"]')!;
     expect(editor).not.toBeNull();

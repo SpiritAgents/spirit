@@ -16,9 +16,10 @@ import { ContentEditable } from "@lexical/react/LexicalContentEditable";
 import { HistoryPlugin } from "@lexical/react/LexicalHistoryPlugin";
 import { LexicalErrorBoundary } from "@lexical/react/LexicalErrorBoundary";
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
-import type { LexicalEditor } from "lexical";
+import { $getRoot, type LexicalEditor } from "lexical";
 
 import { cn } from "../cn.js";
+import { useDirection } from "../direction.js";
 import type { DesktopAgentMode } from "./agent-mode.js";
 import type { BrowserElementAttachment } from "./browser-element-attachment.js";
 import {
@@ -28,6 +29,7 @@ import {
 import type { RichSegment } from "./composer-segment-model.js";
 import { ComposerChipLabelsProvider } from "./lexical/chip-labels-context.js";
 import { COMPOSER_LEXICAL_NODES } from "./lexical/composer-lexical-config.js";
+import { composerHostSyncTagsForEditor } from "./lexical/host-sync.js";
 import { AgentModeChipPlugin } from "./lexical/plugins/agent-mode-chip-plugin.js";
 import { ComposerClipboardPlugin } from "./lexical/plugins/composer-clipboard-plugin.js";
 import { ComposerCommandsPlugin } from "./lexical/plugins/composer-commands-plugin.js";
@@ -36,7 +38,7 @@ import { ComposerOnChangePlugin } from "./lexical/plugins/composer-on-change-plu
 import { ComposerSegmentsHydratePlugin } from "./lexical/plugins/composer-segments-hydrate-plugin.js";
 import { LoopChipPlugin } from "./lexical/plugins/loop-chip-plugin.js";
 import { SlashSelectionPlugin } from "./lexical/plugins/slash-selection-plugin.js";
-import { useAgentModeChipPlaceholderLeft } from "./use-agent-mode-chip-placeholder.js";
+import { useAgentModeChipPlaceholderInsetStart } from "./use-agent-mode-chip-placeholder.js";
 import { useComposerKeyDownCommand } from "./use-composer-keydown-command.js";
 import {
   useComposerRichInputHandle,
@@ -64,8 +66,8 @@ export type {
    ghost controls (model / workspace / branch) at full `--muted-foreground`. */
 const COMPOSER_PLACEHOLDER_BASE_CLASS =
   "pointer-events-none absolute text-sm leading-relaxed text-foreground-subtle select-none";
-const COMPOSER_PLACEHOLDER_CLASS = `${COMPOSER_PLACEHOLDER_BASE_CLASS} top-2.5 right-3`;
-const COMPOSER_PLACEHOLDER_COMPACT_CLASS = `${COMPOSER_PLACEHOLDER_BASE_CLASS} top-[2.5px] right-1.5 truncate`;
+const COMPOSER_PLACEHOLDER_CLASS = `${COMPOSER_PLACEHOLDER_BASE_CLASS} top-2.5 end-3`;
+const COMPOSER_PLACEHOLDER_COMPACT_CLASS = `${COMPOSER_PLACEHOLDER_BASE_CLASS} top-[2.5px] end-1.5 truncate`;
 
 type Props = {
   /** Controlled rich segments; parent is source of truth. */
@@ -216,6 +218,7 @@ const ComposerLexicalInputCore = forwardRef<ComposerRichInputHandle, ComposerLex
       sync.handleEditorChange(editor);
     }, [editor, sync.handleEditorChange]);
 
+    const uiDir = useDirection();
     const isEmpty = composerShowsPlaceholder(sync.segments, {
       composing: isComposing,
       attachmentCount: elementAttachments?.length ?? 0,
@@ -227,7 +230,38 @@ const ComposerLexicalInputCore = forwardRef<ComposerRichInputHandle, ComposerLex
         attachmentCount: elementAttachments?.length ?? 0,
       }) && Boolean(agentModeChipPlaceholder);
 
-    const effectiveChipPlaceholderLeft = useAgentModeChipPlaceholderLeft({
+    // Empty `<p dir="auto">` resolves to LTR per the HTML spec even inside `<html dir="rtl">`.
+    // Pin root direction to `"rtl"` while empty or chip-only under an RTL UI so the caret aligns
+    // with the RTL placeholder, then clear back to `null` (`dir="auto"`) once text is entered.
+    const preferRtlRootDirection = uiDir === "rtl" && (isEmpty || showAgentModeChipPlaceholder);
+    useEffect(() => {
+      const nextDir = preferRtlRootDirection ? "rtl" : null;
+      let needsUpdate = false;
+      editor.getEditorState().read(() => {
+        if ($getRoot().getDirection() !== nextDir) {
+          needsUpdate = true;
+        }
+      });
+      if (!needsUpdate) {
+        return;
+      }
+      skipEditorSyncRef.current = true;
+      try {
+        editor.update(
+          () => {
+            $getRoot().setDirection(nextDir);
+          },
+          {
+            discrete: true,
+            tag: [...composerHostSyncTagsForEditor(editor), "history-merge"],
+          },
+        );
+      } finally {
+        skipEditorSyncRef.current = false;
+      }
+    }, [editor, preferRtlRootDirection, skipEditorSyncRef]);
+
+    const effectiveChipPlaceholderInsetStart = useAgentModeChipPlaceholderInsetStart({
       editor,
       shellRef,
       contentEditableRef,
@@ -246,18 +280,18 @@ const ComposerLexicalInputCore = forwardRef<ComposerRichInputHandle, ComposerLex
         {showDefaultPlaceholder ? (
           <span
             aria-hidden
-            className={cn(placeholderClass, compactSingleLine ? "left-1" : "left-3")}
+            className={cn(placeholderClass, compactSingleLine ? "start-1" : "start-3")}
           >
             {placeholder}
           </span>
         ) : null}
         {showAgentModeChipPlaceholder &&
         agentModeChipPlaceholder &&
-        effectiveChipPlaceholderLeft !== null ? (
+        effectiveChipPlaceholderInsetStart !== null ? (
           <span
             aria-hidden
             className={placeholderClass}
-            style={{ left: effectiveChipPlaceholderLeft }}
+            style={{ insetInlineStart: effectiveChipPlaceholderInsetStart }}
           >
             {agentModeChipPlaceholder}
           </span>
@@ -275,7 +309,7 @@ const ComposerLexicalInputCore = forwardRef<ComposerRichInputHandle, ComposerLex
               className={cn(
                 "spirit-scroll block max-h-[12rem] w-full overflow-y-auto overscroll-y-contain rounded-none border-0 bg-transparent text-sm leading-relaxed outline-none",
                 compactSingleLine
-                  ? "min-h-7 py-[2.5px] pr-1.5 pl-1"
+                  ? "min-h-7 py-[2.5px] pe-1.5 ps-1"
                   : "min-h-[3rem] px-3 pt-2.5 pb-1.5 md:min-h-[3.5rem]",
                 "whitespace-pre-wrap break-words",
                 className,

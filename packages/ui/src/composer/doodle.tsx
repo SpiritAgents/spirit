@@ -12,7 +12,7 @@ export function Doodle({ className, children, ...props }: React.ComponentProps<"
     <div data-spirit-surface="doodle" className={cn("mb-6", className)} {...props}>
       <p
         className={cn(
-          "text-center text-2xl tracking-tight text-foreground sm:text-3xl",
+          "text-center text-2xl tracking-tight rtl:tracking-normal text-foreground sm:text-3xl",
           FONT_WEIGHT_MEDIUM,
         )}
         data-testid="doodle"

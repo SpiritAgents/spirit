@@ -101,16 +101,20 @@ export function DesktopLayoutChromeBar({
             type="button"
             variant="ghost"
             size="icon"
-            className={cn(DESKTOP_CHROME_TOGGLE_ICON_BTN, "mr-1")}
+            className={cn(DESKTOP_CHROME_TOGGLE_ICON_BTN, "me-1")}
             onClick={onToggleThreadSidebar}
             aria-label={sidebarToggleAriaLabel}
             aria-expanded={threadSidebarOpen}
             {...(threadSidebarOpen ? { "aria-controls": threadSidebarPanelId } : {})}
           >
             {threadSidebarOpen ? (
-              <SidebarLeft className="size-3.5" aria-hidden strokeWidth={1.75} />
+              <SidebarLeft className="size-3.5 rtl:scale-x-[-1]" aria-hidden strokeWidth={1.75} />
             ) : (
-              <SidebarLeftCollapsed className="size-3.5" aria-hidden strokeWidth={1.75} />
+              <SidebarLeftCollapsed
+                className="size-3.5 rtl:scale-x-[-1]"
+                aria-hidden
+                strokeWidth={1.75}
+              />
             )}
           </Button>
         </TooltipTrigger>
@@ -154,8 +158,8 @@ export function DesktopLayoutChromeBar({
                   "shrink-0 overflow-hidden",
                   DESKTOP_SHELL_LAYOUT_TRANSITION,
                   threadSidebarOpen
-                    ? "pointer-events-none mr-0 w-0 opacity-0"
-                    : "mr-1 w-7 opacity-100",
+                    ? "pointer-events-none me-0 w-0 opacity-0"
+                    : "me-1 w-7 opacity-100",
                 )}
                 aria-hidden={threadSidebarOpen}
               >
@@ -185,7 +189,7 @@ export function DesktopLayoutChromeBar({
             {workspaceToolsChromePinned && !threadSidebarOpen ? (
               <div
                 className={cn(
-                  "mr-1 h-7 w-7 shrink-0 overflow-hidden",
+                  "me-1 h-7 w-7 shrink-0 overflow-hidden",
                   DESKTOP_SHELL_LAYOUT_TRANSITION,
                 )}
                 aria-hidden
@@ -225,9 +229,17 @@ export function DesktopLayoutChromeBar({
                   {...(workspaceToolsOpen ? { "aria-controls": workspaceToolsPanelId } : {})}
                 >
                   {workspaceToolsOpen ? (
-                    <SidebarRight className="size-3.5" aria-hidden strokeWidth={1.75} />
+                    <SidebarRight
+                      className="size-3.5 rtl:scale-x-[-1]"
+                      aria-hidden
+                      strokeWidth={1.75}
+                    />
                   ) : (
-                    <SidebarRightCollapsed className="size-3.5" aria-hidden strokeWidth={1.75} />
+                    <SidebarRightCollapsed
+                      className="size-3.5 rtl:scale-x-[-1]"
+                      aria-hidden
+                      strokeWidth={1.75}
+                    />
                   )}
                 </Button>
               </TooltipTrigger>

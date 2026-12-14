@@ -22,11 +22,17 @@ export function resizeCursor(
   return grow === "right" || grow === "left" ? "col-resize" : "row-resize";
 }
 
-export function junctionResizeCursor(xRatio: number, yRatio: number, min: number, max: number) {
+export function junctionResizeCursor(
+  xRatio: number,
+  yRatio: number,
+  min: number,
+  max: number,
+  xGrow: "right" | "left" = "right",
+) {
   const xPinned = xRatio <= min || xRatio >= max;
   const yPinned = yRatio <= min || yRatio >= max;
   if (xPinned && yPinned) return "default";
-  if (xPinned) return resizeCursor(xRatio, min, max, "right");
+  if (xPinned) return resizeCursor(xRatio, min, max, xGrow);
   if (yPinned) return resizeCursor(yRatio, min, max, "down");
   return "move";
 }

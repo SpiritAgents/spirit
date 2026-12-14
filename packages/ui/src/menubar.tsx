@@ -94,7 +94,7 @@ export function MenubarItem({
       className={cn(
         DESKTOP_OVERLAY_LIST_DROPDOWN_ITEM,
         "gap-1.5 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-3.5",
-        inset && "pl-8",
+        inset && "ps-8",
         variant === "destructive" &&
           cn(DESKTOP_OVERLAY_LIST_ITEM_DESTRUCTIVE, DESKTOP_OVERLAY_LIST_ITEM_DESTRUCTIVE_FOCUS),
         className,
@@ -121,7 +121,8 @@ export function MenubarShortcut({ className, ...props }: ComponentProps<"span">)
   return (
     <span
       data-slot="menubar-shortcut"
-      className={cn("ml-auto text-[11px] tracking-wide text-muted-foreground", className)}
+      dir="ltr"
+      className={cn("ms-auto text-[11px] tracking-wide text-muted-foreground", className)}
       {...props}
     />
   );

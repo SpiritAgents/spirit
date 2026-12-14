@@ -11,6 +11,7 @@ import {
 } from "react";
 
 import { cn } from "../cn.js";
+import { useDirection } from "../direction.js";
 import { resizeCursor, useDragResizeCursor } from "../resize-cursor.js";
 import {
   DESKTOP_ALL_TRANSLUCENCY_SPLIT_LINE_CLASS,
@@ -55,6 +56,9 @@ export function ThreadSidebarShell({
   children,
   className,
 }: ThreadSidebarShellProps) {
+  const dir = useDirection();
+  const isRtl = dir === "rtl";
+  const growDirection = isRtl ? "left" : "right";
   const [isResizing, setIsResizing] = useState(false);
   const dragRef = useRef<{ startX: number; startWidth: number } | null>(null);
   const dragCursor = useDragResizeCursor();
@@ -111,10 +115,10 @@ export function ThreadSidebarShell({
       event.preventDefault();
       setIsResizing(true);
       dragRef.current = { startX: event.clientX, startWidth: widthPx };
-      dragCursor.start(resizeCursor(widthPx, minWidthPx, maxWidthPx, "right"));
+      dragCursor.start(resizeCursor(widthPx, minWidthPx, maxWidthPx, growDirection));
       event.currentTarget.setPointerCapture(event.pointerId);
     },
-    [dragCursor, maxWidthPx, minWidthPx, open, widthPx],
+    [dragCursor, growDirection, maxWidthPx, minWidthPx, open, widthPx],
   );
 
   const onResizePointerMove = useCallback(
@@ -123,13 +127,13 @@ export function ThreadSidebarShell({
       if (!open || !drag) {
         return;
       }
-      const delta = event.clientX - drag.startX;
+      const delta = isRtl ? drag.startX - event.clientX : event.clientX - drag.startX;
       const next = clampWidth(drag.startWidth + delta);
-      dragCursor.update(resizeCursor(next, minWidthPx, maxWidthPx, "right"));
+      dragCursor.update(resizeCursor(next, minWidthPx, maxWidthPx, growDirection));
       latestWidthPxRef.current = next;
       onWidthChange(next);
     },
-    [clampWidth, dragCursor, maxWidthPx, minWidthPx, onWidthChange, open],
+    [clampWidth, dragCursor, growDirection, isRtl, maxWidthPx, minWidthPx, onWidthChange, open],
   );
 
   const endResize = useCallback(
@@ -158,10 +162,10 @@ export function ThreadSidebarShell({
       let next: number | null = null;
       switch (event.key) {
         case "ArrowLeft":
-          next = clampWidth(widthPx - step);
+          next = clampWidth(isRtl ? widthPx + step : widthPx - step);
           break;
         case "ArrowRight":
-          next = clampWidth(widthPx + step);
+          next = clampWidth(isRtl ? widthPx - step : widthPx + step);
           break;
         case "Home":
           next = minWidthPx;
@@ -179,7 +183,7 @@ export function ThreadSidebarShell({
         onWidthCommit?.(next);
       }
     },
-    [clampWidth, maxWidthPx, minWidthPx, onWidthChange, onWidthCommit, open, widthPx],
+    [clampWidth, isRtl, maxWidthPx, minWidthPx, onWidthChange, onWidthCommit, open, widthPx],
   );
 
   const clampedWidthPx = Math.round(clampWidth(widthPx));
@@ -210,11 +214,11 @@ export function ThreadSidebarShell({
         aria-valuenow={clampedWidthPx}
         aria-hidden={!open}
         className={cn(
-          "group absolute inset-y-0 right-0 z-10 w-1 touch-none select-none outline-none",
+          "group absolute inset-y-0 end-0 z-10 w-1 touch-none select-none outline-none",
           !open && "pointer-events-none",
-          "before:absolute before:inset-y-0 before:-right-1 before:w-3 before:content-['']",
+          "before:absolute before:inset-y-0 before:-end-1 before:w-3 before:content-['']",
         )}
-        style={{ cursor: resizeCursor(widthPx, minWidthPx, maxWidthPx, "right") }}
+        style={{ cursor: resizeCursor(widthPx, minWidthPx, maxWidthPx, growDirection) }}
         onPointerDown={onResizePointerDown}
         onPointerMove={onResizePointerMove}
         onPointerUp={endResize}
@@ -224,7 +228,7 @@ export function ThreadSidebarShell({
         <div
           data-spirit-edge="thread-sidebar-divider"
           className={cn(
-            "pointer-events-none absolute inset-y-0 right-0 w-px",
+            "pointer-events-none absolute inset-y-0 end-0 w-px",
             useContentTranslucency
               ? DESKTOP_ALL_TRANSLUCENCY_SPLIT_LINE_CLASS
               : useTranslucency

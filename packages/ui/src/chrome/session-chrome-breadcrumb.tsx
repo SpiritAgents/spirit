@@ -45,7 +45,7 @@ export type SessionChromeBreadcrumbProps = {
 
 function sessionTitleButtonClass(interactive: boolean): string {
   return cn(
-    "electron-no-drag min-w-0 w-full truncate rounded-sm p-0 text-left",
+    "electron-no-drag min-w-0 w-full truncate rounded-sm p-0 text-start",
     DESKTOP_SIDEBAR_TEXT_CLASS,
     DESKTOP_CHROME_MUTED_TEXT,
     interactive &&
@@ -139,6 +139,7 @@ export function SessionChromeBreadcrumb({
   const sessionTitleNode = renaming ? (
     <input
       ref={renameInputRef}
+      dir="auto"
       value={renameValue}
       className={cn(SESSION_TITLE_RENAME_INPUT_CLASS, "electron-no-drag w-full")}
       aria-label={renameAriaLabel}

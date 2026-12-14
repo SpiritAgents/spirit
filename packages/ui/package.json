@@ -142,6 +142,10 @@
       "types": "./dist/portal.d.ts",
       "default": "./dist/portal.js"
     },
+    "./direction": {
+      "types": "./dist/direction.d.ts",
+      "default": "./dist/direction.js"
+    },
     "./alert-dialog": {
       "types": "./dist/alert-dialog.d.ts",
       "default": "./dist/alert-dialog.js"
