@@ -666,9 +666,34 @@ async function ensureDesktopWorkbenchProcess(
   throw new Error("Workbench Host startup timed out.");
 }
 
+async function initializeHostLocale(): Promise<void> {
+  let preference: string | undefined;
+  try {
+    const config = await loadConfig();
+    if (typeof config.uiLocale === "string" && config.uiLocale.trim()) {
+      preference = config.uiLocale.trim();
+    }
+  } catch {
+    // Fall back to OS preferred languages when config.json cannot be read yet.
+  }
+  try {
+    await i18nHost.changeLanguage(
+      resolveUiLocalePreference(preference, [
+        ...app.getPreferredSystemLanguages(),
+        app.getLocale(),
+      ]),
+    );
+  } catch {
+    // ignore locale bootstrap errors
+  }
+}
+
 async function bootstrapPrimaryInstance(): Promise<void> {
   const desktopHostService = await runtimeState.loadDesktopHostService();
   desktopHostService.setDesktopExtensionHostAdapter(desktopExtensionHostAdapter);
+  // Load the configured/system UI locale before building native menus, the main window
+  // (including its crash page), the Windows Jump List, tray, and Dock menu.
+  await initializeHostLocale();
   setApprovalNotificationHandler(handleApprovalNotificationAction);
   setNotificationReplyHandler(handleNotificationReply);
   registerScreenLockPresence();
@@ -781,21 +806,6 @@ async function bootstrapPrimaryInstance(): Promise<void> {
     openSession: openSessionFromQuickMenu,
   });
 
-  try {
-    const config = await loadConfig();
-    const preference =
-      typeof config.uiLocale === "string" && config.uiLocale.trim()
-        ? config.uiLocale.trim()
-        : undefined;
-    await i18nHost.changeLanguage(
-      resolveUiLocalePreference(preference, [
-        ...app.getPreferredSystemLanguages(),
-        app.getLocale(),
-      ]),
-    );
-  } catch {
-    // ignore locale bootstrap errors
-  }
   void syncStatusTray();
   void syncMacOSDockMenu();
   void pruneClipboardPasteDir().catch((err) => {
