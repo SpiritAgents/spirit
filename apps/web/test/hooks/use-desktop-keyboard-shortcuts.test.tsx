@@ -1,0 +1,206 @@
+/**
+ * @vitest-environment jsdom
+ */
+import "../components/setup";
+
+import { fireEvent, render } from "@testing-library/react";
+import { useRef } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { WorkspaceToolsChromeProvider } from "@/contexts/workspace-tools-chrome-context";
+import type { AppSurface } from "@/hooks/useAppSurfaceNavigation";
+import type { DesktopRuntime } from "@/hooks/useDesktopRuntime";
+import { useDesktopKeyboardShortcuts } from "@/hooks/useDesktopKeyboardShortcuts";
+import {
+  registerThreadSidebarDigitShortcut,
+  unregisterThreadSidebarDigitShortcut,
+} from "@/lib/thread-sidebar-digit-shortcut-bridge";
+
+function createHarnessProps(overrides: Partial<Parameters<typeof Harness>[0]> = {}) {
+  return {
+    disabled: false,
+    onToggleSidebar: vi.fn(),
+    onNewThread: vi.fn(),
+    onSelectSession: vi.fn(),
+    onOpenSettings: vi.fn(),
+    onCloseSettings: vi.fn(),
+    onGoBack: vi.fn(() => true),
+    onGoForward: vi.fn(() => true),
+    onSetActionPickerOpen: vi.fn(),
+    onSetFilePickerOpen: vi.fn(),
+    onZoomIn: vi.fn(),
+    onZoomOut: vi.fn(),
+    onResetScale: vi.fn(),
+    onFocusWorkspaceToolTab: vi.fn(() => true),
+    ...overrides,
+  };
+}
+
+function Harness({
+  disabled,
+  onToggleSidebar,
+  onNewThread,
+  onSelectSession,
+  onOpenSettings,
+  onCloseSettings,
+  onGoBack,
+  onGoForward,
+  onSetActionPickerOpen,
+  onSetFilePickerOpen,
+  onZoomIn,
+  onZoomOut,
+  onResetScale,
+  onFocusWorkspaceToolTab,
+}: {
+  disabled: boolean;
+  onToggleSidebar: () => void;
+  onNewThread: () => void;
+  onSelectSession: (sessionId: string) => void;
+  onOpenSettings: () => void;
+  onCloseSettings: () => void;
+  onGoBack: () => boolean;
+  onGoForward: () => boolean;
+  onSetActionPickerOpen: (open: boolean) => void;
+  onSetFilePickerOpen: (open: boolean) => void;
+  onZoomIn: () => void;
+  onZoomOut: () => void;
+  onResetScale: () => void;
+  onFocusWorkspaceToolTab: (tabId: string) => boolean;
+}) {
+  const activeSurfaceRef = useRef<AppSurface>("conversation");
+  const abortEligibleRef = useRef(false);
+  const sidebarApiRef = useRef({ openSidebar: vi.fn(), toggle: onToggleSidebar });
+
+  useDesktopKeyboardShortcuts({
+    disabled,
+    runtime: {
+      abortConversation: vi.fn(),
+      moveToBackground: vi.fn(),
+    } as unknown as DesktopRuntime,
+    activeSurfaceRef,
+    conversationAbortShortcutEligibleRef: abortEligibleRef,
+    threadSidebarChromeApiRef: sidebarApiRef,
+    handleNewThread: onNewThread,
+    handleSelectSession: onSelectSession,
+    handleOpenSettings: onOpenSettings,
+    handleCloseSettings: onCloseSettings,
+    handleGoBack: onGoBack,
+    handleGoForward: onGoForward,
+    setActionPickerOpen: onSetActionPickerOpen,
+    setFilePickerOpen: onSetFilePickerOpen,
+    uiLayoutScaleApi: {
+      zoomIn: onZoomIn,
+      zoomOut: onZoomOut,
+      resetScale: onResetScale,
+    },
+    workspaceToolTabs: [],
+    focusWorkspaceToolTab: onFocusWorkspaceToolTab,
+  });
+
+  return null;
+}
+
+describe("useDesktopKeyboardShortcuts", () => {
+  beforeEach(() => {
+    registerThreadSidebarDigitShortcut({
+      resolveVisibleSessions: () => [{ sessionId: "session-1" }],
+    });
+  });
+
+  afterEach(() => {
+    unregisterThreadSidebarDigitShortcut();
+    Object.defineProperty(window, "spiritDesktop", {
+      configurable: true,
+      writable: true,
+      value: undefined,
+    });
+  });
+
+  it("suppresses global keyboard and Electron menu shortcuts while disabled (e.g. OOBE / LaunchSplash)", () => {
+    const callbacks: {
+      newSession: (() => void) | null;
+      openSettings: (() => void) | null;
+    } = {
+      newSession: null,
+      openSettings: null,
+    };
+    const subscribeNewSession = vi.fn((cb: () => void) => {
+      callbacks.newSession = cb;
+      return () => {
+        callbacks.newSession = null;
+      };
+    });
+    const subscribeOpenSettings = vi.fn((cb: () => void) => {
+      callbacks.openSettings = cb;
+      return () => {
+        callbacks.openSettings = null;
+      };
+    });
+    const subscribeUiLayoutZoom = vi.fn(() => () => {});
+    Object.defineProperty(window, "spiritDesktop", {
+      configurable: true,
+      writable: true,
+      value: {
+        platform: "linux",
+        subscribeNewSession,
+        subscribeOpenSettings,
+        subscribeUiLayoutZoom,
+      },
+    });
+
+    const props = createHarnessProps({ disabled: true });
+    const { rerender } = render(
+      <WorkspaceToolsChromeProvider>
+        <Harness {...props} />
+      </WorkspaceToolsChromeProvider>,
+    );
+
+    expect(subscribeNewSession).not.toHaveBeenCalled();
+    expect(subscribeOpenSettings).not.toHaveBeenCalled();
+    expect(subscribeUiLayoutZoom).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(window, { key: "P", ctrlKey: true, shiftKey: true });
+    fireEvent.keyDown(window, { key: "p", ctrlKey: true });
+    fireEvent.keyDown(window, { key: "b", ctrlKey: true });
+    fireEvent.keyDown(window, { key: "n", ctrlKey: true });
+    fireEvent.keyDown(window, { key: ",", ctrlKey: true });
+    fireEvent.keyDown(window, { key: "1", code: "Digit1", ctrlKey: true });
+    fireEvent.keyDown(window, { key: "=", ctrlKey: true });
+
+    expect(props.onSetActionPickerOpen).not.toHaveBeenCalled();
+    expect(props.onSetFilePickerOpen).not.toHaveBeenCalled();
+    expect(props.onToggleSidebar).not.toHaveBeenCalled();
+    expect(props.onNewThread).not.toHaveBeenCalled();
+    expect(props.onOpenSettings).not.toHaveBeenCalled();
+    expect(props.onSelectSession).not.toHaveBeenCalled();
+    expect(props.onZoomIn).not.toHaveBeenCalled();
+
+    rerender(
+      <WorkspaceToolsChromeProvider>
+        <Harness {...props} disabled={false} />
+      </WorkspaceToolsChromeProvider>,
+    );
+
+    expect(subscribeNewSession).toHaveBeenCalledTimes(1);
+    expect(subscribeOpenSettings).toHaveBeenCalledTimes(1);
+    expect(subscribeUiLayoutZoom).toHaveBeenCalledTimes(1);
+
+    fireEvent.keyDown(window, { key: "P", ctrlKey: true, shiftKey: true });
+    fireEvent.keyDown(window, { key: "p", ctrlKey: true });
+    fireEvent.keyDown(window, { key: "b", ctrlKey: true });
+    fireEvent.keyDown(window, { key: "n", ctrlKey: true });
+    fireEvent.keyDown(window, { key: ",", ctrlKey: true });
+    fireEvent.keyDown(window, { key: "1", code: "Digit1", ctrlKey: true });
+    fireEvent.keyDown(window, { key: "=", ctrlKey: true });
+    callbacks.newSession?.();
+    callbacks.openSettings?.();
+
+    expect(props.onSetActionPickerOpen).toHaveBeenCalledWith(true);
+    expect(props.onSetFilePickerOpen).toHaveBeenCalledWith(true);
+    expect(props.onToggleSidebar).toHaveBeenCalledTimes(1);
+    expect(props.onNewThread).toHaveBeenCalledTimes(2);
+    expect(props.onOpenSettings).toHaveBeenCalledTimes(2);
+    expect(props.onSelectSession).toHaveBeenCalledWith("session-1");
+    expect(props.onZoomIn).toHaveBeenCalledTimes(1);
+  });
+});

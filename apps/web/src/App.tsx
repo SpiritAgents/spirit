@@ -255,7 +255,18 @@ export default function App() {
     [beginSessionNavigation],
   );
 
+  const authGateBlocksLaunchSplash = runtime.webHostAuthRequired && runtime.hostKind === "web";
+  const overlays = useShellOverlayState({
+    snapshot,
+    onboardingCompleted: runtime.settings.onboardingCompleted,
+    hostConnectionError: runtime.hostConnectionError,
+    runtimeError: runtime.runtimeError,
+    authGateBlocksLaunchSplash,
+    saveSettingsPatch: runtime.saveSettingsPatch,
+  });
+
   useDesktopKeyboardShortcuts({
+    disabled: overlays.shellUnderlayHidden || authGateBlocksLaunchSplash,
     runtime,
     activeSurfaceRef: surfaceNav.activeSurfaceRef,
     conversationAbortShortcutEligibleRef: conversation.conversationAbortShortcutEligibleRef,
@@ -273,16 +284,6 @@ export default function App() {
     uiLayoutScaleApi: uiLayoutScale,
     workspaceToolTabs: workspaceTools.visibleWorkspaceToolTabs,
     focusWorkspaceToolTab: workspaceTools.focusWorkspaceToolTab,
-  });
-
-  const authGateBlocksLaunchSplash = runtime.webHostAuthRequired && runtime.hostKind === "web";
-  const overlays = useShellOverlayState({
-    snapshot,
-    onboardingCompleted: runtime.settings.onboardingCompleted,
-    hostConnectionError: runtime.hostConnectionError,
-    runtimeError: runtime.runtimeError,
-    authGateBlocksLaunchSplash,
-    saveSettingsPatch: runtime.saveSettingsPatch,
   });
 
   const conversationSurfaceActive = surfaceNav.activeSurface === "conversation";
