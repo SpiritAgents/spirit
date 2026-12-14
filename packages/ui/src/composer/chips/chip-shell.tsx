@@ -1,4 +1,10 @@
-import { useRef, type PointerEvent, type MouseEvent, type ReactNode } from "react";
+import {
+  useRef,
+  type KeyboardEvent,
+  type MouseEvent,
+  type PointerEvent,
+  type ReactNode,
+} from "react";
 
 import { pointerMovedBeyondChipNavigateThreshold } from "./chip-navigate-threshold.js";
 
@@ -59,31 +65,66 @@ export function ChipShell({
     event.stopPropagation();
     const origin = pointerOriginRef.current;
     pointerOriginRef.current = null;
-    if (!origin || !onNavigate) {
+    if (!onNavigate) {
       return;
     }
-    if (pointerMovedBeyondChipNavigateThreshold(origin, { x: event.clientX, y: event.clientY })) {
+    if (origin) {
+      if (pointerMovedBeyondChipNavigateThreshold(origin, { x: event.clientX, y: event.clientY })) {
+        return;
+      }
+    } else if (event.detail !== 0) {
+      // Ignore mouseup clicks whose pointerdown started outside the chip (e.g. text selection).
       return;
     }
     onNavigate();
+  };
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLSpanElement>) => {
+    if (
+      !navigable ||
+      !onNavigate ||
+      event.repeat ||
+      event.defaultPrevented ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.altKey ||
+      event.shiftKey
+    ) {
+      return;
+    }
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      event.stopPropagation();
+      onNavigate();
+    }
   };
 
   return (
     <span
       contentEditable={false}
       data-spirit-chip="true"
-      {...(navigable ? { "data-chip-navigable": "" } : {})}
+      {...(navigable
+        ? {
+            "data-chip-navigable": "",
+            role: "button",
+            tabIndex: trailingSpacer ? undefined : 0,
+            "aria-label": ariaLabel,
+          }
+        : {})}
       data-chip-kind={chipKind}
       data-element-chip={elementChip}
       data-element-id={elementId}
       data-element-tag={elementTag}
       data-element-html={elementHtml}
       data-element-url={elementUrl}
-      className={className}
+      className={cn(
+        className,
+        navigable && "outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+      )}
       title={title}
-      aria-label={ariaLabel}
       onPointerDown={handlePointerDown}
       onClick={handleClick}
+      onKeyDown={handleKeyDown}
     >
       {children}
       {trailingSpacer ? <ChipTrailingSpacer /> : null}
