@@ -18,6 +18,7 @@ import { BoundComposerSurface } from "@/components/conversation/bound-composer-s
 import { Doodle } from "@spiritagent/ui/composer";
 import { ComposerChangesCard } from "@/components/composer-changes-card";
 import { ComposerContextUsageRing } from "@/components/composer-context-usage-ring";
+import { ComposerRewindWarningsBanner } from "@/components/composer-rewind-warnings-banner";
 import { ComposerScrollToBottomButton } from "@/components/composer-scroll-to-bottom-button";
 import { ComposerSuggestionDropdown } from "@/components/composer-suggestion-dropdown";
 import { ComposerTodoCard } from "@/components/composer-todo-card";
@@ -515,14 +516,10 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
             </div>
           ) : null}
 
-          {rewindWarnings.length > 0 ? (
-            <div className="rounded-md border border-amber-500/35 bg-amber-500/10 px-2.5 py-2 text-xs leading-relaxed text-amber-900 dark:text-amber-100">
-              <p>{t("app.rewindComplete", { count: rewindWarnings.length })}</p>
-              <p className="mt-1 truncate" title={rewindWarnings[0]?.message}>
-                {rewindWarnings[0]?.path}: {rewindWarnings[0]?.message}
-              </p>
-            </div>
-          ) : null}
+          <ComposerRewindWarningsBanner
+            warnings={rewindWarnings}
+            sessionKey={paneSessionId ?? snapshot?.activeSession?.sessionId ?? ""}
+          />
 
           {!floatingComposerActive && showPendingApprovalInComposer && pendingApproval ? (
             <PendingApprovalCard
