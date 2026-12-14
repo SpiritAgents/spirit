@@ -75,11 +75,14 @@ export function PendingApprovalCard({
 
   const handleGuidanceKeyDown = (event: ReactKeyboardEvent<HTMLTextAreaElement>) => {
     if (
+      event.defaultPrevented ||
       event.key !== "Enter" ||
       event.shiftKey ||
       event.ctrlKey ||
       event.metaKey ||
-      event.nativeEvent.isComposing
+      event.altKey ||
+      event.nativeEvent.isComposing ||
+      event.nativeEvent.keyCode === 229
     ) {
       return;
     }

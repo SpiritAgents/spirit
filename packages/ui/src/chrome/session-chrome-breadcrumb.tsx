@@ -100,7 +100,15 @@ export function SessionChromeBreadcrumb({
   }
 
   const handleRenameKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
+    if (
+      event.defaultPrevented ||
+      event.nativeEvent.isComposing ||
+      event.nativeEvent.keyCode === 229 ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.altKey ||
+      event.shiftKey
+    ) {
       return;
     }
     if (event.key === "Enter") {
@@ -161,7 +169,19 @@ export function SessionChromeBreadcrumb({
         className={sessionTitleButtonClass(true)}
         title={nativeTitle}
         onKeyDown={(event: KeyboardEvent<HTMLButtonElement>) => {
-          if ((event.key === "Enter" || event.key === "F2") && !event.repeat) {
+          if (
+            event.defaultPrevented ||
+            event.repeat ||
+            event.nativeEvent.isComposing ||
+            event.nativeEvent.keyCode === 229 ||
+            event.ctrlKey ||
+            event.metaKey ||
+            event.altKey ||
+            event.shiftKey
+          ) {
+            return;
+          }
+          if (event.key === "Enter" || event.key === "F2") {
             event.preventDefault();
             onRenameStart?.();
           }

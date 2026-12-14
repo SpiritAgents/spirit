@@ -144,6 +144,18 @@ export function ImageGenerationToolCard({
         onKeyDown={
           canInteract
             ? (event) => {
+                if (
+                  event.defaultPrevented ||
+                  event.repeat ||
+                  event.nativeEvent.isComposing ||
+                  event.nativeEvent.keyCode === 229 ||
+                  event.ctrlKey ||
+                  event.metaKey ||
+                  event.altKey ||
+                  event.shiftKey
+                ) {
+                  return;
+                }
                 if (event.key === "Enter" || event.key === " ") {
                   event.preventDefault();
                   setViewerOpen(true);

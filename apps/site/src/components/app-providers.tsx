@@ -2,6 +2,7 @@
 
 import { useEffect, type ReactNode } from "react";
 
+import { installMacControlEnterActivationGuard } from "@spiritagent/ui/context-menu";
 import { installScrollHoverKeepalive } from "@spiritagent/ui/scroll-hover-keepalive";
 
 import { ThemeProvider } from "@/components/theme-provider";
@@ -13,6 +14,7 @@ export function AppProviders({ locale, children }: { locale: AppLocale; children
   useEffect(() => {
     clearDemoWindowLayoutPrefs();
     installScrollHoverKeepalive();
+    return installMacControlEnterActivationGuard();
   }, []);
 
   return (

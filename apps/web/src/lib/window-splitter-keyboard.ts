@@ -53,7 +53,7 @@ export function computeWindowSplitterNextValue(
   if (key === "End") {
     return clamp(effectiveMax);
   }
-  if (key === "Enter") {
+  if (key === "Enter" && !shiftKey) {
     return clamp(defaultValue);
   }
 

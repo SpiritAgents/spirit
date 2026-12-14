@@ -526,7 +526,17 @@ export function UserMessageBubble({
   };
 
   const handleRewindKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.target !== event.currentTarget) {
+    if (
+      event.target !== event.currentTarget ||
+      event.defaultPrevented ||
+      event.repeat ||
+      event.nativeEvent.isComposing ||
+      event.nativeEvent.keyCode === 229 ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.altKey ||
+      event.shiftKey
+    ) {
       return;
     }
     if (event.key === "Enter" || event.key === " ") {

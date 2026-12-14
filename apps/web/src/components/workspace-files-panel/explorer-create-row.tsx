@@ -57,6 +57,17 @@ export function ExplorerCreateRow({
   }, []);
 
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (
+      event.defaultPrevented ||
+      event.nativeEvent.isComposing ||
+      event.nativeEvent.keyCode === 229 ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.altKey ||
+      event.shiftKey
+    ) {
+      return;
+    }
     if (event.key === "Enter") {
       event.preventDefault();
       skipBlurCommitRef.current = true;

@@ -467,7 +467,14 @@ function WorkspaceToolsDockShell({
 
   const onResizeKeyDown = useCallback(
     (event: React.KeyboardEvent<HTMLDivElement>) => {
-      if (fillMode || !open) {
+      if (
+        fillMode ||
+        !open ||
+        event.defaultPrevented ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.altKey
+      ) {
         return;
       }
       const defaultWidthPx = Math.round(window.innerWidth * WORKSPACE_TOOLS_DEFAULT_WIDTH_RATIO);

@@ -139,6 +139,9 @@ export function useFileTreeResize() {
 
   const onFileTreeResizeKeyDown = useCallback(
     (event: KeyboardEvent<HTMLDivElement>) => {
+      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) {
+        return;
+      }
       const next = computeWindowSplitterNextValue(event.key, event.shiftKey, {
         orientation: "vertical",
         value: fileTreeWidthPx,

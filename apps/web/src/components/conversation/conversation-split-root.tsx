@@ -189,6 +189,9 @@ function SplitDivider({
 
   const onKeyDown = useCallback(
     (event: ReactKeyboardEvent<HTMLDivElement>) => {
+      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) {
+        return;
+      }
       const next = computeWindowSplitterNextValue(event.key, event.shiftKey, {
         orientation,
         value: ratio,
@@ -320,6 +323,9 @@ function SplitJunctionHandle({
 
   const onKeyDown = useCallback(
     (event: ReactKeyboardEvent<HTMLDivElement>) => {
+      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) {
+        return;
+      }
       const step = event.shiftKey ? 0.1 : 0.05;
       let nextX = junction.xRatio;
       let nextY = junction.yRatio;
@@ -345,6 +351,9 @@ function SplitJunctionHandle({
           nextY = MAX_RATIO;
           break;
         case "Enter":
+          if (event.shiftKey) {
+            return;
+          }
           nextX = 0.5;
           nextY = 0.5;
           break;

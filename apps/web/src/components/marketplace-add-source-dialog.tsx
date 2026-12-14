@@ -128,6 +128,17 @@ export function MarketplaceAddSourceDialog({
               placeholder={t("marketplace.addSourceSourcePlaceholder")}
               autoFocus
               onKeyDown={(event) => {
+                if (
+                  event.defaultPrevented ||
+                  event.nativeEvent.isComposing ||
+                  event.nativeEvent.keyCode === 229 ||
+                  event.ctrlKey ||
+                  event.metaKey ||
+                  event.altKey ||
+                  event.shiftKey
+                ) {
+                  return;
+                }
                 if (event.key === "Enter") {
                   event.preventDefault();
                   submit();
@@ -145,6 +156,17 @@ export function MarketplaceAddSourceDialog({
                 onChange={(event) => setGitRef(event.target.value)}
                 placeholder={t("marketplace.addSourceGitRefPlaceholder")}
                 onKeyDown={(event) => {
+                  if (
+                    event.defaultPrevented ||
+                    event.nativeEvent.isComposing ||
+                    event.nativeEvent.keyCode === 229 ||
+                    event.ctrlKey ||
+                    event.metaKey ||
+                    event.altKey ||
+                    event.shiftKey
+                  ) {
+                    return;
+                  }
                   if (event.key === "Enter") {
                     event.preventDefault();
                     submit();

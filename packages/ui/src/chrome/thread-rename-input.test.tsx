@@ -108,6 +108,10 @@ describe.each(TARGETS)("$name rename input", (target) => {
     expect(imeKeyCodeEnter.defaultPrevented).toBe(false);
     expect(onRenameCommit).not.toHaveBeenCalled();
 
+    const ctrlEnter = dispatchKeyDown(input, { key: "Enter", ctrlKey: true });
+    expect(ctrlEnter.defaultPrevented).toBe(false);
+    expect(onRenameCommit).not.toHaveBeenCalled();
+
     const realEnter = dispatchKeyDown(input, { key: "Enter" });
     expect(realEnter.defaultPrevented).toBe(true);
     expect(onRenameCommit).toHaveBeenCalledTimes(1);

@@ -58,6 +58,19 @@ describe("SessionChromeBreadcrumb", () => {
     expect(onRenameStart).not.toHaveBeenCalled();
 
     act(() => {
+      button?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true }),
+      );
+      button?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", metaKey: true, bubbles: true }),
+      );
+      button?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "F2", ctrlKey: true, bubbles: true }),
+      );
+    });
+    expect(onRenameStart).not.toHaveBeenCalled();
+
+    act(() => {
       button?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     });
     expect(onRenameStart).toHaveBeenCalledTimes(1);

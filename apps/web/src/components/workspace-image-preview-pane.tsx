@@ -142,7 +142,17 @@ export function WorkspaceImagePreviewPane({
         key: event.key,
       });
       if (!action) {
-        if (event.key === "Enter" || event.key === " ") {
+        if (
+          !event.defaultPrevented &&
+          !event.repeat &&
+          !event.nativeEvent.isComposing &&
+          event.nativeEvent.keyCode !== 229 &&
+          !event.ctrlKey &&
+          !event.metaKey &&
+          !event.altKey &&
+          !event.shiftKey &&
+          (event.key === "Enter" || event.key === " ")
+        ) {
           event.preventDefault();
           zoomInByClick();
         }

@@ -6,6 +6,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { ThreadSidebar } from "@/components/thread-sidebar";
+import { installMacControlEnterActivationGuard } from "@spiritagent/ui/context-menu";
 import { TooltipProvider } from "@spiritagent/ui/tooltip";
 import type { SessionListItem } from "@spiritagent/api/types";
 
@@ -268,4 +269,75 @@ test("Shift+F10 and ContextMenu key open the row context menu on focused session
   const removeItem = await screen.findByRole("menuitem", { name: "Remove" });
   fireEvent.click(removeItem);
   expect(await screen.findByRole("alertdialog")).toBeTruthy();
+});
+
+test("macOS Control+Enter opens row context menus without activating session, workspace, or section header buttons", async () => {
+  const platformSpy = vi.spyOn(window.navigator, "platform", "get").mockReturnValue("MacIntel");
+  const disposeGuard = installMacControlEnterActivationGuard(document);
+  try {
+    const onSelectSession = vi.fn();
+    renderSidebar({ onSelectSession });
+
+    const pinnedNav = screen.getByRole("navigation", { name: "Pinned" });
+    const pinnedAlpha = screen.getByRole("button", { name: "Pinned Alpha" });
+    act(() => {
+      pinnedNav.focus();
+    });
+    expect(document.activeElement).toBe(pinnedAlpha);
+
+    const sessionKeyDown = new KeyboardEvent("keydown", {
+      key: "Enter",
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    act(() => {
+      pinnedAlpha.dispatchEvent(sessionKeyDown);
+    });
+    expect(sessionKeyDown.defaultPrevented).toBe(true);
+    expect(onSelectSession).not.toHaveBeenCalled();
+    expect(await screen.findByRole("menuitem", { name: "Unpin" })).toBeTruthy();
+
+    fireEvent.keyDown(document.activeElement ?? pinnedAlpha, { key: "Escape" });
+
+    const workspaceRow = screen.getByRole("button", { name: "alpha" });
+    const expandedBefore = workspaceRow.getAttribute("aria-expanded");
+    act(() => {
+      workspaceRow.focus();
+    });
+    const workspaceKeyDown = new KeyboardEvent("keydown", {
+      key: "Enter",
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    act(() => {
+      workspaceRow.dispatchEvent(workspaceKeyDown);
+    });
+    expect(workspaceKeyDown.defaultPrevented).toBe(true);
+    expect(workspaceRow.getAttribute("aria-expanded")).toBe(expandedBefore);
+    expect(await screen.findByRole("menuitem", { name: "Remove" })).toBeTruthy();
+
+    fireEvent.keyDown(document.activeElement ?? workspaceRow, { key: "Escape" });
+
+    // Non-context-menu sidebar buttons (like Pinned section header) also prevent default on Control+Enter.
+    const pinnedHeader = screen.getByRole("button", { name: "Pinned" });
+    act(() => {
+      pinnedHeader.focus();
+    });
+    const headerKeyDown = new KeyboardEvent("keydown", {
+      key: "Enter",
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    act(() => {
+      pinnedHeader.dispatchEvent(headerKeyDown);
+    });
+    expect(headerKeyDown.defaultPrevented).toBe(true);
+    expect(screen.queryByRole("menu")).toBeNull();
+  } finally {
+    disposeGuard();
+    platformSpy.mockRestore();
+  }
 });

@@ -262,6 +262,9 @@ export function WorkspaceGitTab({
 
   const onSplitResizeKeyDown = useCallback(
     (event: React.KeyboardEvent<HTMLDivElement>) => {
+      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) {
+        return;
+      }
       const containerHeight = splitContainerRef.current?.clientHeight ?? splitContainerHeightPx;
       const defaultHeight =
         containerHeight > 0 ? containerHeight * GIT_CHANGES_DEFAULT_RATIO : GIT_CHANGES_MIN_PX;

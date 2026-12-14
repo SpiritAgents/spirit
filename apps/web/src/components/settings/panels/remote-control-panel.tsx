@@ -239,6 +239,17 @@ export function RemoteControlPanel({
               }}
               onBlur={commitHostDraft}
               onKeyDown={(event) => {
+                if (
+                  event.defaultPrevented ||
+                  event.nativeEvent.isComposing ||
+                  event.nativeEvent.keyCode === 229 ||
+                  event.ctrlKey ||
+                  event.metaKey ||
+                  event.altKey ||
+                  event.shiftKey
+                ) {
+                  return;
+                }
                 if (event.key === "Enter") {
                   event.preventDefault();
                   commitHostDraft();
@@ -281,6 +292,17 @@ export function RemoteControlPanel({
               }}
               onBlur={commitPortDraft}
               onKeyDown={(event) => {
+                if (
+                  event.defaultPrevented ||
+                  event.nativeEvent.isComposing ||
+                  event.nativeEvent.keyCode === 229 ||
+                  event.ctrlKey ||
+                  event.metaKey ||
+                  event.altKey ||
+                  event.shiftKey
+                ) {
+                  return;
+                }
                 if (event.key === "Enter") {
                   event.preventDefault();
                   commitPortDraft();

@@ -10,6 +10,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@spiritagent/ui/card";
 import { Input } from "@spiritagent/ui/input";
 import type { QuestionDraft } from "@/hooks/useDesktopRuntime";
 import { DESKTOP_CHROME_TOGGLE_ICON_BTN, instantHoverMotionClass } from "@/lib/desktop-chrome";
+import { isMacDesktopPlatform } from "@/lib/desktop-shell";
 import {
   DESKTOP_COMPOSER_EDGE,
   DESKTOP_ELEVATION_SHADOW_SM,
@@ -286,10 +287,24 @@ export function PendingQuestionsCard({
               }))
             }
             onKeyDown={(event) => {
-              if (event.key !== "Enter" || event.nativeEvent.isComposing || event.keyCode === 229) {
+              if (
+                event.defaultPrevented ||
+                event.key !== "Enter" ||
+                event.nativeEvent.isComposing ||
+                event.keyCode === 229 ||
+                event.altKey ||
+                event.shiftKey
+              ) {
                 return;
               }
-              if (question.allowMultiple && !event.metaKey && !event.ctrlKey) {
+              if (question.allowMultiple) {
+                const modPressed = isMacDesktopPlatform()
+                  ? event.metaKey && !event.ctrlKey
+                  : event.metaKey || event.ctrlKey;
+                if (!modPressed) {
+                  return;
+                }
+              } else if (event.metaKey || event.ctrlKey) {
                 return;
               }
               event.preventDefault();

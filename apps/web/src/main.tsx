@@ -8,6 +8,7 @@ import { ensureInitialLocaleLoaded, getStoredLanguage } from "./lib/i18n";
 import { FALLBACK_LANGUAGE } from "@spiritagent/i18n/ui-locale";
 import App from "./App";
 import { RendererErrorBoundary } from "./components/renderer-error-boundary";
+import { installMacControlEnterActivationGuard } from "@spiritagent/ui/context-menu";
 import { DialogLabelsProvider } from "@spiritagent/ui/dialog";
 import { UiPortalProvider } from "@spiritagent/ui/portal";
 import { installScrollHoverKeepalive } from "@spiritagent/ui/scroll-hover-keepalive";
@@ -51,6 +52,7 @@ if (typeof document !== "undefined") {
   applyReduceMotionToDocument(getStoredReduceMotion());
   startReduceMotionSystemListener();
   installScrollHoverKeepalive();
+  installMacControlEnterActivationGuard();
   if (typeof window !== "undefined") {
     installDocumentDropNavigationGuard(window);
   }
