@@ -22,7 +22,7 @@ export function buildSessionMenuItem(
   session: SessionListItem,
   onOpen: (sessionId: string) => void,
 ): MenuItemConstructorOptions {
-  const title = truncateJumpListTitle(session.displayName || session.sessionId);
+  const title = truncateJumpListTitle(session.displayName.trim() || session.sessionId);
   if (process.platform === "darwin") {
     const workspaceLabel = deriveWorkspaceLabel(session.workspaceRoot);
     if (workspaceLabel) {
@@ -46,18 +46,20 @@ export function buildSessionMenuItem(
   };
 }
 
-/** The 5 most recent sessions plus a "More" submenu (up to 10), shared by Tray / Dock. */
+/** The 5 most recent sessions plus an optional "More" submenu for the next 10, shared by Tray / Dock. */
 export function buildRecentSessionMenuItems(
   sessions: readonly SessionListItem[],
   onOpen: (sessionId: string) => void,
 ): MenuItemConstructorOptions[] {
-  const recent = pickRecentSessions(sessions, TRAY_RECENT_LIMIT);
-  const more = pickRecentSessions(sessions, TRAY_MORE_LIMIT);
-  return [
-    ...recent.map((session) => buildSessionMenuItem(session, onOpen)),
-    {
+  const sorted = pickRecentSessions(sessions, TRAY_RECENT_LIMIT + TRAY_MORE_LIMIT);
+  const recent = sorted.slice(0, TRAY_RECENT_LIMIT);
+  const more = sorted.slice(TRAY_RECENT_LIMIT, TRAY_RECENT_LIMIT + TRAY_MORE_LIMIT);
+  const items = recent.map((session) => buildSessionMenuItem(session, onOpen));
+  if (more.length > 0) {
+    items.push({
       label: i18nHost.t("tray.more"),
       submenu: more.map((session) => buildSessionMenuItem(session, onOpen)),
-    },
-  ];
+    });
+  }
+  return items;
 }

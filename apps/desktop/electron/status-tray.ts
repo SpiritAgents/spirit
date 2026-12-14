@@ -69,18 +69,26 @@ function handleNativeThemeUpdated(): void {
   currentTrayIconPath = nextIconPath;
 }
 
-function buildTrayMenu(sessions: readonly SessionListItem[], deps: StatusTrayDeps): Menu {
+export function buildTrayMenuTemplate(
+  sessions: readonly SessionListItem[],
+  deps: StatusTrayDeps,
+): MenuItemConstructorOptions[] {
   const openSession = (sessionId: string) => {
     void deps.openSession(sessionId);
   };
+  const recentItems = buildRecentSessionMenuItems(sessions, openSession);
 
-  const template: MenuItemConstructorOptions[] = [
-    {
-      label: i18nHost.t("tray.recent"),
-      enabled: false,
-    },
-    ...buildRecentSessionMenuItems(sessions, openSession),
-    { type: "separator" },
+  return [
+    ...(recentItems.length > 0
+      ? [
+          {
+            label: i18nHost.t("tray.recent"),
+            enabled: false,
+          },
+          ...recentItems,
+          { type: "separator" as const },
+        ]
+      : []),
     {
       label: i18nHost.t("tray.newThread"),
       click: () => {
@@ -107,8 +115,10 @@ function buildTrayMenu(sessions: readonly SessionListItem[], deps: StatusTrayDep
       },
     },
   ];
+}
 
-  return Menu.buildFromTemplate(template);
+function buildTrayMenu(sessions: readonly SessionListItem[], deps: StatusTrayDeps): Menu {
+  return Menu.buildFromTemplate(buildTrayMenuTemplate(sessions, deps));
 }
 
 function destroyTray(): void {
