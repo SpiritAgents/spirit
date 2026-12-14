@@ -105,8 +105,12 @@ function runMainBootProbe({ lockResult, triggerWhenReady, emitBeforeQuit }) {
                 isDestroyed() { return false; }
                 isVisible() { return false; }
                 isMinimized() { return false; }
+                isMaximized() { return false; }
                 isFullScreen() { return false; }
                 isFocused() { return true; }
+                getBounds() { return { x: 0, y: 0, width: 1280, height: 800 }; }
+                getNormalBounds() { return { x: 0, y: 0, width: 1280, height: 800 }; }
+                maximize() {}
                 on() {}
                 once() {}
                 loadURL() { return Promise.resolve(); }
@@ -131,7 +135,10 @@ function runMainBootProbe({ lockResult, triggerWhenReady, emitBeforeQuit }) {
               export const nativeImage = { createFromPath: () => ({ isEmpty: () => true, setTemplateImage: noop }), createFromDataURL: () => ({}), createEmpty: () => ({}) };
               export const Notification = class { static isSupported() { return false; } };
               export const powerMonitor = { on: noop };
-              export const screen = { getPrimaryDisplay: () => ({ workAreaSize: { width: 1280, height: 800 } }) };
+              export const screen = {
+                getAllDisplays: () => [{ workArea: { x: 0, y: 0, width: 1280, height: 800 }, workAreaSize: { width: 1280, height: 800 } }],
+                getPrimaryDisplay: () => ({ workArea: { x: 0, y: 0, width: 1280, height: 800 }, workAreaSize: { width: 1280, height: 800 } }),
+              };
               export const net = { fetch: async () => new Response() };
               export const session = { defaultSession: { webRequest: { onHeadersReceived: noop } } };
               export const webContents = { fromId: () => null, getAllWebContents: () => [] };
