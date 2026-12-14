@@ -260,6 +260,7 @@ export const SessionListRow = memo(function SessionListRow({
     if (!renaming) {
       return;
     }
+    skipBlurCommitRef.current = false;
     const input = renameInputRef.current;
     if (!input) {
       return;
@@ -298,6 +299,9 @@ export const SessionListRow = memo(function SessionListRow({
     ) : null;
 
   const handleRenameKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
+      return;
+    }
     if (event.key === "Enter") {
       event.preventDefault();
       skipBlurCommitRef.current = true;
@@ -306,6 +310,7 @@ export const SessionListRow = memo(function SessionListRow({
     }
     if (event.key === "Escape") {
       event.preventDefault();
+      skipBlurCommitRef.current = true;
       onRenameCancel?.();
     }
   };
