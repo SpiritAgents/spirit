@@ -1,5 +1,5 @@
 import { resizeCursor } from "@spiritagent/ui/resize-cursor";
-import type { PointerEvent } from "react";
+import type { KeyboardEvent, PointerEvent } from "react";
 import { useTranslation } from "react-i18next";
 
 import { WorkspaceFilesPanel } from "@/components/workspace-files-panel";
@@ -43,6 +43,8 @@ export type WorkspaceFilesSidebarPaneProps = {
   onFileTreeResizePointerDown: (event: PointerEvent<HTMLDivElement>) => void;
   onFileTreeResizePointerMove: (event: PointerEvent<HTMLDivElement>) => void;
   endFileTreeResize: (event: PointerEvent<HTMLDivElement>) => void;
+  onFileTreeResizeKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void;
+  onFileTreeResizeDoubleClick: () => void;
 };
 
 export function WorkspaceFilesSidebarPane({
@@ -70,6 +72,8 @@ export function WorkspaceFilesSidebarPane({
   onFileTreeResizePointerDown,
   onFileTreeResizePointerMove,
   endFileTreeResize,
+  onFileTreeResizeKeyDown,
+  onFileTreeResizeDoubleClick,
 }: WorkspaceFilesSidebarPaneProps) {
   const { t } = useTranslation();
 
@@ -142,10 +146,17 @@ export function WorkspaceFilesSidebarPane({
       {fileTreeOpen && hasSelectedEntry ? (
         <div
           role="separator"
+          tabIndex={0}
           aria-orientation="vertical"
           aria-label={t("workspace.resizeFileTreeWidth")}
+          aria-valuenow={Math.round(fileTreeWidthPx)}
+          aria-valuemin={WORKSPACE_FILES_TREE_MIN_WIDTH_PX}
+          aria-valuemax={Math.max(
+            WORKSPACE_FILES_TREE_MIN_WIDTH_PX,
+            Math.round(maxFileTreeWidthPx),
+          )}
           className={cn(
-            "group relative z-10 -ml-px w-1 shrink-0 touch-none select-none self-stretch",
+            "group relative z-10 -ml-px w-1 shrink-0 touch-none select-none self-stretch outline-none",
             "before:absolute before:inset-y-0 before:-right-1 before:w-3 before:content-['']",
           )}
           style={{
@@ -160,9 +171,11 @@ export function WorkspaceFilesSidebarPane({
           onPointerMove={onFileTreeResizePointerMove}
           onPointerUp={endFileTreeResize}
           onPointerCancel={endFileTreeResize}
+          onKeyDown={onFileTreeResizeKeyDown}
+          onDoubleClick={onFileTreeResizeDoubleClick}
         >
           <div
-            className="pointer-events-none absolute inset-y-0 left-0 w-px bg-transparent transition-colors group-hover:bg-border/55"
+            className="pointer-events-none absolute inset-y-0 left-0 w-px bg-transparent transition-colors group-hover:bg-border/55 group-focus-visible:bg-ring group-focus-visible:ring-1 group-focus-visible:ring-ring/50"
             aria-hidden
           />
         </div>

@@ -628,6 +628,7 @@
     "sideChat": "サイドチャット",
     "splitRight": "右に分割",
     "splitDown": "下に分割",
+    "resizeSplitPanes": "分割ペインをリサイズ",
     "resizeSplitIntersection": "分割の交点をリサイズ",
     "closePane": "閉じる",
     "conversationPaneMenu": "会話ペインメニュー",

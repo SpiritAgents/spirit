@@ -3,6 +3,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type KeyboardEvent as ReactKeyboardEvent,
   type RefObject,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
@@ -28,6 +29,7 @@ import {
   syncAllConversationSplitShellDividers,
 } from "@/lib/use-conversation-split-shell-divider";
 import { cn } from "@spiritagent/ui/cn";
+import { computeWindowSplitterNextValue } from "@/lib/window-splitter-keyboard";
 
 type ConversationSplitRootProps = {
   useTranslucency: boolean;
@@ -88,14 +90,17 @@ function SplitDivider({
   onRatioPreview: (ratio: number) => void;
   onRatioCommit: () => void;
 }) {
+  const { t } = useTranslation();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const separatorRef = useRef<HTMLDivElement | null>(null);
   const [isResizing, setIsResizing] = useState(false);
   const [isHovered, setIsHovered] = useState(false);
+  const [isFocused, setIsFocused] = useState(false);
   const dragRef = useRef<{ start: number; startRatio: number } | null>(null);
   const dragCursor = useDragResizeCursor();
   const grow = direction === "horizontal" ? "right" : "down";
-  const lineActive = highlighted || isResizing || isHovered;
+  const orientation = direction === "horizontal" ? "vertical" : "horizontal";
+  const lineActive = highlighted || isResizing || isHovered || isFocused;
 
   useConversationSplitShellDivider(separatorRef, {
     splitId,
@@ -169,6 +174,43 @@ function SplitDivider({
     [dragCursor, onRatioCommit],
   );
 
+  const applyDiscreteRatio = useCallback(
+    (nextRatio: number) => {
+      const clamped = clampSplitRatio(nextRatio);
+      onResizeBegin();
+      onRatioPreview(clamped);
+      onRatioCommit();
+      requestAnimationFrame(() => {
+        syncAllConversationSplitShellDividers();
+      });
+    },
+    [onRatioCommit, onRatioPreview, onResizeBegin],
+  );
+
+  const onKeyDown = useCallback(
+    (event: ReactKeyboardEvent<HTMLDivElement>) => {
+      const next = computeWindowSplitterNextValue(event.key, event.shiftKey, {
+        orientation,
+        value: ratio,
+        min: MIN_RATIO,
+        max: MAX_RATIO,
+        step: 0.05,
+        largeStep: 0.1,
+        defaultValue: 0.5,
+      });
+      if (next === null) {
+        return;
+      }
+      event.preventDefault();
+      applyDiscreteRatio(next);
+    },
+    [applyDiscreteRatio, orientation, ratio],
+  );
+
+  const onDoubleClick = useCallback(() => {
+    applyDiscreteRatio(0.5);
+  }, [applyDiscreteRatio]);
+
   return (
     <div
       ref={containerRef}
@@ -181,9 +223,14 @@ function SplitDivider({
       <div
         ref={separatorRef}
         role="separator"
-        aria-orientation={direction === "horizontal" ? "vertical" : "horizontal"}
+        tabIndex={0}
+        aria-orientation={orientation}
+        aria-label={t("app.resizeSplitPanes")}
+        aria-valuenow={Math.round(ratio * 100)}
+        aria-valuemin={Math.round(MIN_RATIO * 100)}
+        aria-valuemax={Math.round(MAX_RATIO * 100)}
         className={cn(
-          "group relative z-20 touch-none select-none",
+          "group relative z-20 touch-none select-none outline-none",
           direction === "horizontal"
             ? "h-full w-1 shrink-0 before:absolute before:inset-y-0 before:-left-1 before:w-3 before:content-['']"
             : "h-1 w-full shrink-0 before:absolute before:inset-x-0 before:-top-1 before:h-3 before:content-['']",
@@ -196,7 +243,19 @@ function SplitDivider({
         onPointerMove={onPointerMove}
         onPointerUp={endResize}
         onPointerCancel={endResize}
-      />
+        onFocus={() => setIsFocused(true)}
+        onBlur={() => setIsFocused(false)}
+        onKeyDown={onKeyDown}
+        onDoubleClick={onDoubleClick}
+      >
+        <div
+          className={cn(
+            "pointer-events-none absolute bg-transparent transition-colors group-focus-visible:bg-ring group-focus-visible:ring-1 group-focus-visible:ring-ring/50",
+            direction === "horizontal" ? "inset-y-0 left-0 w-px" : "inset-x-0 top-0 h-px",
+          )}
+          aria-hidden
+        />
+      </div>
     </div>
   );
 }
@@ -204,11 +263,13 @@ function SplitDivider({
 function SplitJunctionHandle({
   junction,
   onResize,
+  onKeyboardResize,
   onHighlight,
   onDragEnd,
 }: {
   junction: SplitJunctionSpec;
   onResize: (junction: SplitJunctionSpec, clientX: number, clientY: number) => void;
+  onKeyboardResize: (junction: SplitJunctionSpec, xRatio: number, yRatio: number) => void;
   onHighlight: (splitIds: Iterable<string> | null) => void;
   onDragEnd: () => void;
 }) {
@@ -265,12 +326,60 @@ function SplitJunctionHandle({
     [dragCursor, onDragEnd, onHighlight],
   );
 
+  const onKeyDown = useCallback(
+    (event: ReactKeyboardEvent<HTMLDivElement>) => {
+      const step = event.shiftKey ? 0.1 : 0.05;
+      let nextX = junction.xRatio;
+      let nextY = junction.yRatio;
+      switch (event.key) {
+        case "ArrowLeft":
+          nextX = clampSplitRatio(junction.xRatio - step);
+          break;
+        case "ArrowRight":
+          nextX = clampSplitRatio(junction.xRatio + step);
+          break;
+        case "ArrowUp":
+          nextY = clampSplitRatio(junction.yRatio - step);
+          break;
+        case "ArrowDown":
+          nextY = clampSplitRatio(junction.yRatio + step);
+          break;
+        case "Home":
+          nextX = MIN_RATIO;
+          nextY = MIN_RATIO;
+          break;
+        case "End":
+          nextX = MAX_RATIO;
+          nextY = MAX_RATIO;
+          break;
+        case "Enter":
+          nextX = 0.5;
+          nextY = 0.5;
+          break;
+        default:
+          return;
+      }
+      event.preventDefault();
+      onKeyboardResize(junction, nextX, nextY);
+    },
+    [junction, onKeyboardResize],
+  );
+
+  const onDoubleClick = useCallback(() => {
+    onKeyboardResize(junction, 0.5, 0.5);
+  }, [junction, onKeyboardResize]);
+
   return (
     <div
       role="separator"
+      tabIndex={0}
       aria-label={t("app.resizeSplitIntersection")}
+      aria-valuenow={Math.round(junction.xRatio * 100)}
+      aria-valuemin={Math.round(MIN_RATIO * 100)}
+      aria-valuemax={Math.round(MAX_RATIO * 100)}
+      aria-valuetext={`${Math.round(junction.xRatio * 100)}%, ${Math.round(junction.yRatio * 100)}%`}
       className={cn(
-        "absolute z-30 touch-none select-none",
+        "absolute z-30 touch-none select-none outline-none focus-visible:rounded-full focus-visible:bg-ring focus-visible:ring-1 focus-visible:ring-ring/50",
         "before:absolute before:-inset-2 before:content-['']",
       )}
       style={{
@@ -290,6 +399,14 @@ function SplitJunctionHandle({
           onHighlight(null);
         }
       }}
+      onFocus={() => onHighlight(splitIdsForJunction(junction))}
+      onBlur={() => {
+        if (!draggingRef.current) {
+          onHighlight(null);
+        }
+      }}
+      onKeyDown={onKeyDown}
+      onDoubleClick={onDoubleClick}
     />
   );
 }
@@ -422,6 +539,26 @@ function SplitLayoutSplitRenderer({
     [split],
   );
 
+  const handleJunctionKeyboardResize = useCallback(
+    (junction: SplitJunctionSpec, xRatio: number, yRatio: number) => {
+      const clampedX = clampSplitRatio(xRatio);
+      const clampedY = clampSplitRatio(yRatio);
+      const updates: { splitId: string; ratio: number }[] = [];
+      for (const splitId of junction.xSplitIds) {
+        updates.push({ splitId, ratio: clampedX });
+      }
+      for (const splitId of junction.ySplitIds) {
+        updates.push({ splitId, ratio: clampedY });
+      }
+      split.updateRatios(updates, { persist: false });
+      split.persistLayoutBinding();
+      requestAnimationFrame(() => {
+        syncAllConversationSplitShellDividers();
+      });
+    },
+    [split],
+  );
+
   const isHorizontal = node.direction === "horizontal";
   const firstFlex = node.ratio;
   const secondFlex = 1 - node.ratio;
@@ -474,6 +611,7 @@ function SplitLayoutSplitRenderer({
           key={junction.id}
           junction={junction}
           onResize={handleJunctionResize}
+          onKeyboardResize={handleJunctionKeyboardResize}
           onHighlight={split.setSplitResizeHighlight}
           onDragEnd={() => split.persistLayoutBinding()}
         />

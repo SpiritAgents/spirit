@@ -638,6 +638,7 @@
     "sideChat": "Боковой чат",
     "splitRight": "Разделить справа",
     "splitDown": "Разделить снизу",
+    "resizeSplitPanes": "Изменить размер разделённых панелей",
     "resizeSplitIntersection": "Изменить размер пересечения разделений",
     "closePane": "Закрыть",
     "conversationPaneMenu": "Меню панели беседы",

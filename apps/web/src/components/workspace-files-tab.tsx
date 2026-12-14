@@ -147,6 +147,8 @@ export function WorkspaceFilesTab({
     onFileTreeResizePointerDown,
     onFileTreeResizePointerMove,
     endFileTreeResize,
+    onFileTreeResizeKeyDown,
+    onFileTreeResizeDoubleClick,
   } = useFileTreeResize();
 
   const {
@@ -348,6 +350,8 @@ export function WorkspaceFilesTab({
           onFileTreeResizePointerDown={onFileTreeResizePointerDown}
           onFileTreeResizePointerMove={onFileTreeResizePointerMove}
           endFileTreeResize={endFileTreeResize}
+          onFileTreeResizeKeyDown={onFileTreeResizeKeyDown}
+          onFileTreeResizeDoubleClick={onFileTreeResizeDoubleClick}
         />
         {selectedEntry ? (
           <WorkspaceFilesDocumentPane

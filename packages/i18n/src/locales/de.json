@@ -628,6 +628,7 @@
     "sideChat": "Seitenchat",
     "splitRight": "Rechts teilen",
     "splitDown": "Unten teilen",
+    "resizeSplitPanes": "Geteilte Bereiche in der Größe ändern",
     "resizeSplitIntersection": "Schnittpunkt der Teilung ändern",
     "closePane": "Schließen",
     "conversationPaneMenu": "Menü des Konversationsbereichs",
