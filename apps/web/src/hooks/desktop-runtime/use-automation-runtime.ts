@@ -181,7 +181,9 @@ export function useAutomationRuntime({
 
   const updateAutomation = useCallback(
     (automationId: string, patch: DesktopUpdateAutomationRequest) =>
-      runAutomationMutation((host) => host.updateAutomation(automationId, patch)),
+      runAutomationMutation((host) => host.updateAutomation(automationId, patch), {
+        rethrow: true,
+      }),
     [runAutomationMutation],
   );
 
