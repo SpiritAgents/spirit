@@ -8,6 +8,7 @@ const emptyProbe = {
   composerFocused: false,
   nativeEditableFocused: false,
   terminalFocused: false,
+  embeddedFocused: false,
   readonlyCopyableSelection: false,
 };
 
@@ -58,11 +59,44 @@ test("classifyEditFocus uses a single priority path", () => {
     classifyEditFocus({
       ...emptyProbe,
       terminalFocused: true,
+      embeddedFocused: true,
       readonlyCopyableSelection: true,
     }),
     "terminal",
   );
+  assert.equal(
+    classifyEditFocus({
+      ...emptyProbe,
+      embeddedFocused: true,
+      readonlyCopyableSelection: true,
+    }),
+    "embedded",
+  );
   assert.equal(classifyEditFocus({ ...emptyProbe, readonlyCopyableSelection: true }), "readonly");
+});
+
+test("deriveEditCommandState keeps all edit commands enabled for embedded targets", () => {
+  assert.deepEqual(
+    deriveEditCommandState({
+      kind: "embedded",
+      editable: false,
+      canUndo: false,
+      canRedo: false,
+      hasSelection: false,
+      clipboardHasText: false,
+      clipboardHasImage: false,
+      clipboardHasFile: false,
+    }),
+    {
+      canUndo: true,
+      canRedo: true,
+      canCut: true,
+      canCopy: true,
+      canPaste: true,
+      canSelectAll: true,
+      canDictate: true,
+    },
+  );
 });
 
 test("deriveEditCommandState enables composer paste for image and file clipboards", () => {

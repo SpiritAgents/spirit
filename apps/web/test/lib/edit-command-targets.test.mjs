@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "vitest";
 
 import {
+  clearPinnedEditCommandTarget,
   dispatchEditCommand,
   queryFocusedEditCommandState,
   registerEditCommandTarget,
@@ -195,4 +196,82 @@ test("resolveFocusedEditTarget routes a focused shell-tool xterm to its terminal
   });
   assert.equal(dispatchEditCommand("copy"), true);
   assert.equal(dispatched, "copy");
+});
+
+test("focusing an iframe or webview resolves embedded state and clears pinned host target", () => {
+  const surface = document.createElement("div");
+  surface.dataset.spiritSurface = "composer-surface";
+  const editable = document.createElement("div");
+  editable.contentEditable = "true";
+  editable.tabIndex = 0;
+  surface.append(editable);
+
+  const iframe = document.createElement("iframe");
+  iframe.tabIndex = 0;
+  const webview = document.createElement("webview");
+  webview.tabIndex = 0;
+  document.body.append(surface, iframe, webview);
+
+  const dispatched = [];
+  registerEditCommandTarget({
+    kind: "lexical",
+    root: surface,
+    query: () => ({
+      editable: true,
+      canUndo: true,
+      canRedo: false,
+      hasSelection: true,
+    }),
+    dispatch: (command) => {
+      dispatched.push(command);
+    },
+  });
+
+  // Pin the composer first.
+  editable.focus();
+  queryFocusedEditCommandState({ clipboardHasText: true });
+
+  // Focus moves into an extension/MCP iframe.
+  iframe.focus();
+  assert.equal(
+    resolveFocusedEditTarget(document.activeElement, window.getSelection()).kind,
+    "embedded",
+  );
+  assert.deepEqual(queryFocusedEditCommandState({ clipboardHasText: false }), {
+    canUndo: true,
+    canRedo: true,
+    canCut: true,
+    canCopy: true,
+    canPaste: true,
+    canSelectAll: true,
+    canDictate: true,
+  });
+  assert.equal(dispatchEditCommand("paste"), false);
+  assert.deepEqual(dispatched, []);
+
+  // Even after focus leaves to an unrelated non-editable element, the stale composer stays cleared.
+  const decoy = document.createElement("button");
+  document.body.append(decoy);
+  decoy.focus();
+  assert.equal(dispatchEditCommand("undo"), false);
+  assert.deepEqual(dispatched, []);
+
+  // Re-pin composer, then move focus into a <webview>.
+  editable.focus();
+  queryFocusedEditCommandState({ clipboardHasText: true });
+  webview.focus();
+  assert.equal(
+    resolveFocusedEditTarget(document.activeElement, window.getSelection()).kind,
+    "embedded",
+  );
+  assert.equal(dispatchEditCommand("cut"), false);
+  assert.deepEqual(dispatched, []);
+
+  // Re-pin composer, then simulate window blur clearing pinned target (e.g. DevTools focus).
+  editable.focus();
+  queryFocusedEditCommandState({ clipboardHasText: true });
+  decoy.focus();
+  clearPinnedEditCommandTarget();
+  assert.equal(dispatchEditCommand("paste"), false);
+  assert.deepEqual(dispatched, []);
 });

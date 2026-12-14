@@ -22,6 +22,7 @@ export type EditCommandSourceKind =
   | "monaco"
   | "native"
   | "terminal"
+  | "embedded"
   | "readonly";
 
 export type EditCommandSource = {
@@ -40,6 +41,7 @@ export type EditFocusProbe = {
   composerFocused: boolean;
   nativeEditableFocused: boolean;
   terminalFocused: boolean;
+  embeddedFocused: boolean;
   readonlyCopyableSelection: boolean;
 };
 
@@ -69,6 +71,9 @@ export function classifyEditFocus(probe: EditFocusProbe): EditCommandSourceKind 
   if (probe.terminalFocused) {
     return "terminal";
   }
+  if (probe.embeddedFocused) {
+    return "embedded";
+  }
   if (probe.readonlyCopyableSelection) {
     return "readonly";
   }
@@ -95,6 +100,18 @@ export function editCommandDisabled(state: EditCommandState, command: EditComman
 export function deriveEditCommandState(source: EditCommandSource): EditCommandState {
   if (source.kind === "none") {
     return { ...DISABLED_EDIT_COMMAND_STATE };
+  }
+
+  if (source.kind === "embedded") {
+    return {
+      canUndo: true,
+      canRedo: true,
+      canCut: true,
+      canCopy: true,
+      canPaste: true,
+      canSelectAll: true,
+      canDictate: true,
+    };
   }
 
   if (source.kind === "readonly") {
