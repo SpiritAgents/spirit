@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use anyhow::Result;
+use anyhow::{Result, anyhow};
 use clap::Subcommand;
 use rust_i18n::t;
 
@@ -38,6 +38,7 @@ pub fn handle_hooks_cli(action: HookCommand) -> Result<()> {
             let mut runtime = DaemonRuntime::new_host_only(workspace_root.clone())?;
             let report = runtime.validate_hooks(Some(workspace_root.to_string_lossy().as_ref()))?;
             print_hooks_validation_report(&report);
+            hooks_validation_error(&report)?;
         }
     }
     Ok(())
@@ -99,6 +100,69 @@ fn print_hooks_validation_report(report: &HooksValidationReport) {
         println!(
             "  - [{status}] {}:{}#{} ({}) -> {}",
             entry.scope, entry.event, entry.index, entry.command, entry.resolved_path,
+        );
+    }
+}
+
+fn hooks_validation_error(report: &HooksValidationReport) -> Result<()> {
+    let missing_count = report.entries.iter().filter(|entry| !entry.exists).count();
+    if missing_count == 0 {
+        return Ok(());
+    }
+    Err(anyhow!(
+        "hook validation failed: {missing_count} of {} hook command(s) missing",
+        report.entries.len()
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::hooks_validation_error;
+    use crate::hooks_types::{HooksValidationEntry, HooksValidationReport};
+    use serde_json::Map;
+
+    fn sample_report(entries: Vec<HooksValidationEntry>) -> HooksValidationReport {
+        HooksValidationReport {
+            user_config_path: "/home/.spirit/hooks.json".to_string(),
+            workspace_config_path: Some("/repo/.spirit/hooks.json".to_string()),
+            summary: Map::new(),
+            entries,
+        }
+    }
+
+    fn sample_entry(command: &str, exists: bool) -> HooksValidationEntry {
+        HooksValidationEntry {
+            scope: "workspace".to_string(),
+            event: "preToolUse".to_string(),
+            index: 0,
+            command: command.to_string(),
+            resolved_path: format!("/repo/{command}"),
+            exists,
+        }
+    }
+
+    #[test]
+    fn validation_succeeds_when_empty_or_all_hooks_exist() {
+        assert!(hooks_validation_error(&sample_report(Vec::new())).is_ok());
+        assert!(
+            hooks_validation_error(&sample_report(vec![
+                sample_entry("hooks/a.sh", true),
+                sample_entry("hooks/b.sh", true),
+            ]))
+            .is_ok()
+        );
+    }
+
+    #[test]
+    fn validation_fails_when_any_hook_command_is_missing() {
+        let err = hooks_validation_error(&sample_report(vec![
+            sample_entry("hooks/ok.sh", true),
+            sample_entry("hooks/missing.sh", false),
+        ]))
+        .expect_err("missing hook must fail validation");
+        assert!(
+            err.to_string().contains("1 of 2"),
+            "unexpected validation error: {err}"
         );
     }
 }
