@@ -43,7 +43,7 @@ describe("locale key parity with en-US", () => {
   );
 
   it("includes every en-US non-plural key, plural group, and placeholder in all locales", () => {
-    expect(nonEnglishLocales.length).toBe(9);
+    expect(nonEnglishLocales.length).toBe(10);
 
     for (const locale of nonEnglishLocales) {
       const flat = flattenStrings(resources[locale].translation as Record<string, unknown>);

@@ -17,7 +17,7 @@ const REQUIRED_PROVIDER_AUTH_KEYS = [
 describe("provider auth locale resources", () => {
   it("defines all vendor-neutral providerAuth error and waiting keys across every locale", () => {
     const locales = Object.keys(resources) as Array<keyof typeof resources>;
-    assert.equal(locales.length, 10);
+    assert.equal(locales.length, 11);
 
     for (const locale of locales) {
       const settings = resources[locale].translation.settings as Record<string, unknown>;
