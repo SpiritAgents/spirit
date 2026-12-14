@@ -41,6 +41,7 @@ export function TurnErrorMessageCard({
   return (
     <div className={cn("w-full max-w-[min(32rem,100%)] py-1", className)}>
       <div
+        role={isRetrying ? "status" : "alert"}
         className="flex items-center gap-3 overflow-hidden rounded-md border border-border/45 bg-muted/20 px-4 py-3"
         data-spirit-surface="turn-error-card"
         data-spirit-turn-error-retrying={isRetrying ? "true" : "false"}
