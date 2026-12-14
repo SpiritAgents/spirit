@@ -15,6 +15,7 @@ import {
   DESKTOP_PANE_SPLIT_LINE_CLASS,
   DESKTOP_SIDEBAR_ONLY_SPLIT_LINE_CLASS,
   DESKTOP_TRANSLUCENCY_SIDEBAR_TINT_CLASS,
+  THREAD_SIDEBAR_MAX_WIDTH_PX,
   THREAD_SIDEBAR_MIN_WIDTH_PX,
   computeThreadSidebarMaxWidthPx,
   threadSidebarShellWidth,
@@ -57,7 +58,7 @@ export function ThreadSidebarShell({
   useLayoutEffect(() => {
     latestWidthPxRef.current = widthPx;
   }, [widthPx]);
-  const [viewportMaxWidthPx, setViewportMaxWidthPx] = useState(computeThreadSidebarMaxWidthPx);
+  const [viewportMaxWidthPx, setViewportMaxWidthPx] = useState(THREAD_SIDEBAR_MAX_WIDTH_PX);
   const maxWidthPx = maxWidthPxProp ?? viewportMaxWidthPx;
 
   useEffect(() => {
@@ -67,6 +68,7 @@ export function ThreadSidebarShell({
     const onWindowResize = () => {
       setViewportMaxWidthPx(computeThreadSidebarMaxWidthPx());
     };
+    onWindowResize();
     window.addEventListener("resize", onWindowResize);
     return () => window.removeEventListener("resize", onWindowResize);
   }, [maxWidthPxProp]);
