@@ -165,6 +165,12 @@ html[dir="rtl"] :is(h1, h2, h3, h4, h5, h6) {
   letter-spacing: 0;
 }
 
+html:lang(ar) {
+  --spirit-ui-font-stack:
+    -apple-system, BlinkMacSystemFont, "SF Arabic", "Geeza Pro", "Segoe UI", Tahoma,
+    "Noto Sans Arabic", system-ui, sans-serif;
+}
+
 /* The Windows custom-drawn title bar sits outside the scale root (inside desktop-chrome-root); the native titleBarOverlay is unaffected */
 /* macOS hiddenInset: transparent drag band along the top edge; section backgrounds extend to the window top, content uses padding to avoid the traffic lights */
 html.spirit-desktop-darwin {

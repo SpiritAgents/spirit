@@ -1,0 +1,35 @@
+{
+  "metadata": {
+    "displayName": "مخصّص",
+    "description": "استخدم أي نموذج.",
+    "keywords": {
+      "custom": "مخصّص",
+      "endpoint": "نقطة نهاية",
+      "provider": "مزوّد"
+    }
+  },
+  "provider": {
+    "displayName": "مخصّص",
+    "fields": {
+      "protocol": {
+        "label": "البروتوكول",
+        "description": "اختر بروتوكول الاتصال الذي تدعمه نقطة النهاية الخاصة بك.",
+        "options": {
+          "chatCompletions": "Chat Completions",
+          "responses": "Responses",
+          "messages": "Messages"
+        }
+      },
+      "baseUrl": {
+        "label": "عنوان URL الأساسي",
+        "description": "عنوان URL الجذري لنقطة نهاية HTTP أو HTTPS.",
+        "placeholder": "https://api.example.com/v1"
+      },
+      "apiKey": {
+        "label": "مفتاح API",
+        "description": "رمز سري اختياري يُرسَل مع الطلبات.",
+        "placeholder": "أدخل مفتاح API"
+      }
+    }
+  }
+}

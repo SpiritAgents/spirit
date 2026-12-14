@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Groq",
+    "description": "استخدم أي نموذج عبر Groq API.",
+    "keywords": {
+      "groq": "groq",
+      "inference": "استنتاج",
+      "provider": "مزوّد"
+    }
+  },
+  "provider": {
+    "displayName": "Groq",
+    "fields": {
+      "apiKey": {
+        "label": "مفتاح API",
+        "description": "مفتاح API الخاص بك لـ Groq.",
+        "placeholder": "gsk_"
+      }
+    }
+  }
+}

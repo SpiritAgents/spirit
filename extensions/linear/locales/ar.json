@@ -1,0 +1,35 @@
+{
+  "metadata": {
+    "displayName": "Linear",
+    "description": "العمل على المشكلات والمشاريع.",
+    "keywords": {
+      "issues": "مشكلات",
+      "projects": "مشاريع",
+      "cycles": "دورات"
+    }
+  },
+  "authorization": {
+    "oauth": {
+      "displayName": "OAuth"
+    }
+  },
+  "mcp": {
+    "linear": {
+      "displayName": "Linear"
+    }
+  },
+  "views": {
+    "authorize": {
+      "title": "Linear"
+    }
+  },
+  "linear": {
+    "waiting": "في انتظار التفويض عبر المتصفح",
+    "openAuthorizationPage": "فتح صفحة تفويض Linear",
+    "connected": "متصل بـ Linear",
+    "disconnect": "قطع الاتصال"
+  },
+  "common": {
+    "cancel": "إلغاء"
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "metadata": {
+    "displayName": "Nebius Token Factory",
+    "description": "استخدم أي نموذج عبر Nebius Token Factory.",
+    "keywords": {
+      "nebius": "nebius",
+      "tokenFactory": "token factory",
+      "provider": "مزوّد"
+    }
+  },
+  "provider": {
+    "displayName": "Nebius Token Factory",
+    "fields": {
+      "protocol": {
+        "label": "البروتوكول",
+        "description": "اختر بروتوكول الاتصال المستخدم لطلبات Nebius Token Factory.",
+        "options": {
+          "chatCompletions": "Chat Completions",
+          "responses": "Responses"
+        }
+      },
+      "apiKey": {
+        "label": "مفتاح API",
+        "description": "مفتاح Nebius Token Factory API الخاص بك.",
+        "placeholder": "أدخل مفتاح API"
+      }
+    }
+  }
+}

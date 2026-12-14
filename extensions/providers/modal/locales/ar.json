@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Modal",
+    "description": "استخدم أي نموذج عبر Modal API.",
+    "keywords": {
+      "modal": "modal",
+      "inference": "استنتاج",
+      "provider": "مزوّد"
+    }
+  },
+  "provider": {
+    "displayName": "Modal",
+    "fields": {
+      "apiKey": {
+        "label": "مفتاح API",
+        "description": "مفتاح Modal API الخاص بك.",
+        "placeholder": "أدخل مفتاح API"
+      }
+    }
+  }
+}

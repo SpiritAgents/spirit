@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Meituan",
+    "description": "استخدم نماذج LongCat عبر Meituan LongCat API.",
+    "keywords": {
+      "meituan": "meituan",
+      "longcat": "longcat",
+      "provider": "مزوّد"
+    }
+  },
+  "provider": {
+    "displayName": "Meituan",
+    "fields": {
+      "apiKey": {
+        "label": "مفتاح API",
+        "description": "مفتاح Meituan LongCat API الخاص بك.",
+        "placeholder": "أدخل مفتاح LongCat API"
+      }
+    }
+  }
+}

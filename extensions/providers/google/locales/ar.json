@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Google",
+    "description": "استخدم نماذج Gemini عبر Google API.",
+    "keywords": {
+      "google": "google",
+      "gemini": "gemini",
+      "provider": "مزوّد"
+    }
+  },
+  "provider": {
+    "displayName": "Google",
+    "fields": {
+      "apiKey": {
+        "label": "مفتاح API",
+        "description": "مفتاح API الخاص بك لـ Google AI Studio (Gemini).",
+        "placeholder": "AIza"
+      }
+    }
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Hugging Face",
+    "description": "استخدم أي نموذج عبر Hugging Face.",
+    "keywords": {
+      "huggingface": "huggingface",
+      "inference": "استنتاج",
+      "provider": "مزوّد"
+    }
+  },
+  "provider": {
+    "displayName": "Hugging Face",
+    "fields": {
+      "apiKey": {
+        "label": "رمز الوصول",
+        "description": "رمز الوصول الخاص بك في Hugging Face مع صلاحية Inference Providers.",
+        "placeholder": "hf_"
+      }
+    }
+  }
+}

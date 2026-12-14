@@ -97,12 +97,19 @@ describe("locale direction metadata and helpers", () => {
     }
   });
 
-  it("keeps matchLocaleTag and resolveUiLocalePreference behavior intact for LTR locales", () => {
+  it("keeps matchLocaleTag and resolveUiLocalePreference behavior intact for LTR and RTL locales", () => {
+    expect(LOCALE_DIRECTION.ar).toBe("rtl");
     expect(matchLocaleTag("en-GB")).toBe("en-US");
     expect(matchLocaleTag("zh_CN")).toBe("zh-Hans-CN");
     expect(matchLocaleTag("zh-HK")).toBe("zh-Hant-TW");
     expect(matchLocaleTag("pt")).toBe("pt-BR");
+    expect(matchLocaleTag("ar")).toBe("ar");
+    expect(matchLocaleTag("ar-SA")).toBe("ar");
+    expect(matchLocaleTag("ar-EG")).toBe("ar");
     expect(resolveUiLocalePreference("ja", ["en-US"])).toBe("ja");
+    expect(resolveUiLocalePreference("ar", ["en-US"])).toBe("ar");
     expect(resolveUiLocalePreference(SYSTEM_LANGUAGE, ["ru-RU"])).toBe("ru");
+    expect(resolveUiLocalePreference(SYSTEM_LANGUAGE, ["ar-SA"])).toBe("ar");
+    expect(resolveUiLocalePreference(SYSTEM_LANGUAGE, ["ar-EG"])).toBe("ar");
   });
 });

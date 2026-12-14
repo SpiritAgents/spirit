@@ -16,10 +16,10 @@ test("hero desktop variant defaults deterministically to agent mode", () => {
   assert.equal(isHeroDesignModeVariant("designMode"), true);
 });
 
-test("all 10 site locales define hero preview mode switcher labels", () => {
+test("all 11 site locales define hero preview mode switcher labels", () => {
   const localesDir = new URL("../src/i18n/locales/", import.meta.url);
   const files = readdirSync(localesDir).filter((name) => name.endsWith(".json"));
-  assert.equal(files.length, 10);
+  assert.equal(files.length, 11);
 
   for (const file of files) {
     const parsed = JSON.parse(readFileSync(new URL(file, localesDir), "utf8")) as {

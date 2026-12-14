@@ -1,0 +1,37 @@
+{
+  "metadata": {
+    "displayName": "SiliconFlow",
+    "description": "استخدم أي نموذج عبر SiliconFlow API.",
+    "keywords": {
+      "siliconflow": "siliconflow",
+      "inference": "استنتاج",
+      "provider": "مزوّد"
+    }
+  },
+  "provider": {
+    "displayName": "SiliconFlow",
+    "fields": {
+      "site": {
+        "label": "منطقة API",
+        "description": "اختر نقطة نهاية SiliconFlow API الإقليمية.",
+        "options": {
+          "intl": "دولي (api.siliconflow.com)",
+          "cn": "الصين (api.siliconflow.cn)"
+        }
+      },
+      "protocol": {
+        "label": "البروتوكول",
+        "description": "اختر بروتوكول الاتصال المستخدم لطلبات SiliconFlow.",
+        "options": {
+          "chatCompletions": "Chat Completions",
+          "messages": "Messages"
+        }
+      },
+      "apiKey": {
+        "label": "مفتاح API",
+        "description": "مفتاح SiliconFlow API الخاص بك.",
+        "placeholder": "sk-"
+      }
+    }
+  }
+}

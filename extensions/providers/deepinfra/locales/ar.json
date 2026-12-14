@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "DeepInfra",
+    "description": "استخدم أي نموذج عبر DeepInfra API.",
+    "keywords": {
+      "deepinfra": "deepinfra",
+      "inference": "استنتاج",
+      "provider": "مزوّد"
+    }
+  },
+  "provider": {
+    "displayName": "DeepInfra",
+    "fields": {
+      "apiKey": {
+        "label": "مفتاح API",
+        "description": "مفتاح API الخاص بك لـ DeepInfra.",
+        "placeholder": "أدخل مفتاح API لـ DeepInfra"
+      }
+    }
+  }
+}

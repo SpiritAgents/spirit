@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Together AI",
+    "description": "استخدم أي نموذج عبر Together AI API.",
+    "keywords": {
+      "together": "together",
+      "inference": "استنتاج",
+      "provider": "مزوّد"
+    }
+  },
+  "provider": {
+    "displayName": "Together AI",
+    "fields": {
+      "apiKey": {
+        "label": "مفتاح API",
+        "description": "مفتاح Together AI API الخاص بك.",
+        "placeholder": "tgp_v1_"
+      }
+    }
+  }
+}

@@ -19,6 +19,7 @@ const LOCALE_LOADERS: Readonly<Record<Exclude<ValidLanguage, "en-US">, LocaleLoa
   es: () => import("./locales/es.json", { with: { type: "json" } }),
   "pt-BR": () => import("./locales/pt-BR.json", { with: { type: "json" } }),
   ru: () => import("./locales/ru.json", { with: { type: "json" } }),
+  ar: () => import("./locales/ar.json", { with: { type: "json" } }),
 };
 
 const loadedLocaleCache = new Map<ValidLanguage, Promise<TranslationResource>>([

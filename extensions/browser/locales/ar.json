@@ -1,0 +1,40 @@
+{
+  "metadata": {
+    "displayName": "المتصفح",
+    "description": "تصفح الويب.",
+    "keywords": {
+      "browser": "متصفح",
+      "preview": "معاينة",
+      "devtools": "أدوات المطور"
+    }
+  },
+  "mcp": {
+    "browser": {
+      "displayName": "المتصفح"
+    }
+  },
+  "settings": {
+    "devtoolsWidth": {
+      "title": "عرض DevTools"
+    }
+  },
+  "tabs": {
+    "browser": {
+      "name": "المتصفح"
+    }
+  },
+  "ui": {
+    "newTabTitle": "علامة تبويب جديدة",
+    "refreshPorts": "تحديث",
+    "scanningPorts": "جارٍ فحص صفحات الويب المحلية…",
+    "noLocalPorts": "لم تستجب أي صفحات ويب محلية.",
+    "addressBar": "العنوان",
+    "addressBarPlaceholder": "أدخل عنوان URL",
+    "back": "للخلف",
+    "forward": "للأمام",
+    "reload": "إعادة التحميل",
+    "pickerToggle": "اختيار / تحديد بإطار",
+    "resizeDevtoolsWidth": "تغيير عرض DevTools",
+    "dismissError": "إغلاق الخطأ"
+  }
+}

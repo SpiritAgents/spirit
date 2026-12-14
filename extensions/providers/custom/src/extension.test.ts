@@ -183,7 +183,7 @@ describe("custom provider extension", () => {
 
     const localesDir = path.join(extRoot, "locales");
     const localeFiles = readdirSync(localesDir).filter((file) => file.endsWith(".json"));
-    assert.equal(localeFiles.length, 10);
+    assert.equal(localeFiles.length, 11);
     for (const file of localeFiles) {
       const locale = JSON.parse(readFileSync(path.join(localesDir, file), "utf8")) as {
         provider: { fields: Record<string, unknown> };

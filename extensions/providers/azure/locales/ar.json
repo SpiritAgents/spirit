@@ -1,0 +1,26 @@
+{
+  "metadata": {
+    "displayName": "Azure",
+    "description": "استخدم أي نموذج عبر Azure.",
+    "keywords": {
+      "azure": "azure",
+      "openai": "openai",
+      "provider": "مزوّد"
+    }
+  },
+  "provider": {
+    "displayName": "Azure",
+    "fields": {
+      "resourceName": {
+        "label": "اسم المورد",
+        "description": "اسم مورد Azure OpenAI الخاص بك (المستخدم في https://{resourceName}.openai.azure.com).",
+        "placeholder": "my-azure-resource"
+      },
+      "apiKey": {
+        "label": "مفتاح API",
+        "description": "مفتاح API الخاص بك لـ Azure OpenAI.",
+        "placeholder": "أدخل مفتاح API لـ Azure"
+      }
+    }
+  }
+}

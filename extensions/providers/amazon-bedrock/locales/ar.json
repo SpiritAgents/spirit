@@ -1,0 +1,50 @@
+{
+  "metadata": {
+    "displayName": "Amazon Bedrock",
+    "description": "استخدم أي نموذج عبر Amazon Bedrock.",
+    "keywords": {
+      "bedrock": "bedrock",
+      "aws": "aws",
+      "provider": "مزوّد"
+    }
+  },
+  "provider": {
+    "displayName": "Amazon Bedrock",
+    "fields": {
+      "authMode": {
+        "label": "وضع المصادقة",
+        "description": "اختر كيفية مصادقة الطلبات إلى Amazon Bedrock.",
+        "options": {
+          "iam": "مفاتيح وصول IAM",
+          "profile": "ملف تعريف AWS",
+          "bearer": "رمز Bearer API"
+        }
+      },
+      "awsRegion": {
+        "label": "منطقة AWS",
+        "description": "منطقة AWS التي تستضيف نقاط نهاية Bedrock الخاصة بك.",
+        "placeholder": "us-east-1"
+      },
+      "accessKeyId": {
+        "label": "معرّف مفتاح الوصول",
+        "description": "معرّف مفتاح وصول IAM لتوقيع SigV4.",
+        "placeholder": "AKIA"
+      },
+      "secretAccessKey": {
+        "label": "مفتاح الوصول السري",
+        "description": "مفتاح الوصول السري لـ IAM لتوقيع SigV4.",
+        "placeholder": "أدخل مفتاح الوصول السري"
+      },
+      "awsProfile": {
+        "label": "ملف تعريف AWS",
+        "description": "اسم ملف تعريف اختياري من ملف بيانات اعتماد AWS المشترك (القيمة الافتراضية AWS_PROFILE أو default).",
+        "placeholder": "default"
+      },
+      "bearerToken": {
+        "label": "رمز Bearer",
+        "description": "مفتاح Amazon Bedrock API لمصادقة Bearer.",
+        "placeholder": "أدخل رمز Bearer"
+      }
+    }
+  }
+}

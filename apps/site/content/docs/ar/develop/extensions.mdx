@@ -1,0 +1,613 @@
+---
+title: الإضافات
+description: إنشاء الإضافات باستخدام معالج npm create أو يدويًا، وتشغيل متجر الإضافات الخاص بك.
+---
+
+الإضافة عبارة عن مجلد يحتوي على ملف `{{product.workspaceDataFolderName}}/extension.json` — وهو تفريغ بيان {{product.name|mdx}} — إلى جانب ملف `package.json` قياسي خاص بـ npm. يثبّت {{product.name|mdx}} الإضافات على مستوى المستخدم داخل شجرة مجلدات موحّدة تديرها الخدمة الخلفية (Daemon)، وليس داخل مجلد `{{product.workspaceDataFolderName}}/` في مساحة العمل، ويحدّد نطاق كل تثبيت بالمتجر الذي جاء منه؛ فتكون هوية التثبيت هي `(source id, name)`.
+
+```text
+{spiritDataDir}/extensions/<sourceId>/<name>/
+```
+
+يعلن الحقل `supportedHosts` عن العملاء القادرين على عرض إسهامات واجهة المستخدم الخاصة بالإضافة — وهو ليس بوابة منع للتثبيت.
+
+يختلف ذلك عن [المهارات](../customize/skills.mdx) (مجلدات `SKILL.md`) و[MCP](../customize/mcp.mdx) (الخوادم الخارجية) و[الخطافات](../customize/hooks.mdx) (سكربتات `hooks.json`). فالحقل `contributes.cli.hooks` ينسّق مواضع واجهة CLI TUI ولا يمثّل `hooks.json`. ومع ذلك، يمكن للإضافة أن _تحزم_ تلك الملفات نفسها عندما تعلن عن `mcp` أو `hooks` أو `skills` أو `rules`.
+
+تمتلك كل إضافة مثبّتة مفتاح تفعيل؛ يمكنك تعطيلها أو إزالتها لإيقاف إسهاماتها. ويُعدّ تشغيل الإضافة موافقةً على تشغيل خوادم MCP وخطافات الوكيل والمهارات والقواعد التي أعلنتها.
+
+## إنشاء إضافة
+
+<Tabs items={["سطر الأوامر", "يدويًا"]}>
+<Tab value="سطر الأوامر">
+
+أنشئ هيكل إضافة جديدة باستخدام معالج الإنشاء:
+
+<Tabs items={["npm", "pnpm", "Bun", "Yarn", "Deno"]}>
+<Tab value="npm">
+
+```bash
+npm create @spiritagent/extension
+```
+
+</Tab>
+<Tab value="pnpm">
+
+```bash
+pnpm create @spiritagent/extension
+```
+
+</Tab>
+<Tab value="Bun">
+
+```bash
+bun create @spiritagent/extension
+```
+
+</Tab>
+<Tab value="Yarn">
+
+```bash
+yarn create @spiritagent/extension
+```
+
+</Tab>
+<Tab value="Deno">
+
+```bash
+deno init --npm @spiritagent/extension
+```
+
+</Tab>
+</Tabs>
+
+يسألك المعالج عن اسم الإضافة (بصيغة kebab-case)، واسم العرض، ووصف من سطر واحد، والقدرات المراد توليد هيكلها. ثم يكتب `package.json` و`icon.svg` و`{{product.workspaceDataFolderName}}/extension.json`، بالإضافة إلى ملفات القدرات التي اخترتها (`skills/<name>/SKILL.md` و`AGENTS.md` و`mcp.json` و`hooks.json` و`styles.css` و`index.mjs`)، ويطبع عند الانتهاء إدخال متجر جاهزًا للصق.
+
+ولأغراض الأتمتة البرمجية، يملك كل سؤال خيارًا مقابلًا في سطر الأوامر: `[target-dir]` و`--name` و`--display-name` و`--description` و`--capabilities <csv>`، بالإضافة إلى `--yes` لتخطي التأكيد.
+
+تحقق من صحة الناتج في أي وقت:
+
+```bash
+npx @spiritagent/extension-toolkit check ./my-extension
+```
+
+</Tab>
+<Tab value="يدويًا">
+
+لا يحتاج مجلد الإضافة إلا إلى ملفين أساسيين — `{{product.workspaceDataFolderName}}/extension.json` و`package.json` — بالإضافة إلى ملفات القدرات التي تعلنها الإضافة:
+
+```text
+my-extension/
+  {{product.workspaceDataFolderName}}/
+    extension.json        # تفريغ بيان {{product.name}} (إلزامي)
+  package.json            # ملف npm قياسي؛ لا يُقرأ منه سوى `main`
+  icon.svg                # اختياري؛ SVG فقط ومن دون وسم <script>
+  index.mjs               # اختياري؛ نقطة دخول activate المشار إليها في `main`
+  mcp.json                # عند الإعلان عن mcp
+  hooks.json              # عند الإعلان عن hooks (خطافات الوكيل)
+  AGENTS.md                 # عند الإعلان عن rules
+  skills/<name>/SKILL.md  # عند الإعلان عن skills
+  styles.css              # عند الإعلان عن CSS لـ Desktop (يُشار إلى مساره من البيان)
+  cli-hooks.json          # عند الإعلان عن خطافات CLI (يُشار إلى مساره من البيان)
+```
+
+لا يحمل `package.json` أي حقول خاصة بـ {{product.name|mdx}} — إذ تبقى الحقول `name` و`version` و`description` و`author` و`homepage` و`license` و`main` و`keywords` حقول npm خالصة. ولا يقرأ المضيف سوى `main` بوصفها نقطة دخول الوحدة للدالة [`activate`](#activate).
+
+حقول `{{product.workspaceDataFolderName}}/extension.json`:
+
+| الحقل           | الوصف                                                                                                                                    |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `schemaVersion` | إلزامي. يجب أن يكون `1`                                                                                                                  |
+| `name`          | إلزامي. بصيغة kebab-case؛ وهو معرّف الإدخال داخل المتجر                                                                                  |
+| `version`       | إلزامي. إصدار Semver بالصيغة `major.minor.patch`؛ ولا تُدعم لواحق ما قبل الإصدار (`pre-release`)                                         |
+| `sourceId`      | إلزامي. معرّف مصدر المتجر المالك. يمكن لحزم ZIP إعلان أي قيمة ذاتيًا (مثل `"self-declared"`)؛ ويعيد مسار التثبيت كتابتها                 |
+| `displayName`   | إلزامي. الاسم الظاهر للمستخدم                                                                                                            |
+| `description`   | إلزامي. ملخص من سطر واحد                                                                                                                 |
+| `icon`          | اختياري. مسار ملف SVG نسبي لجذر الإضافة                                                                                                  |
+| `author`        | اختياري. كائن `{ name, email?, url? }` أو نص بصيغة npm مثل `"Name <email> (url)"`                                                        |
+| `category`      | اختياري. سلسلة نصية مفردة                                                                                                                |
+| `keywords`      | اختياري. مصفوفة سلاسل نصية لكلمات البحث المفتاحية                                                                                        |
+| `homepage`      | اختياري. رابط المشروع                                                                                                                    |
+| `manifest`      | إلزامي. إعلان وقت التشغيل — راجع [البيان](#the-manifest)                                                                                 |
+
+لا يحمل ملف التفريغ حقل `source` ولا حقول التنظيم مثل `featured` — فهذه تخص إدخال المتجر.
+
+يجب أن تكون الملفات المُعلَن عنها موجودة وصالحة: فالإعلان عن `mcp` أو `hooks` أو `skills` أو `rules` دون الملف المقابل يُفشل التحقق والتثبيت. أما الملفات الموجودة دون الإعلان عنها فتُتجاهَل ولا تُحمَّل أبدًا.
+
+</Tab>
+</Tabs>
+
+## البيان [#the-manifest]
+
+كائن `manifest` هو إعلان وقت التشغيل للإضافة: أي مضيفين تدعم، ومتى تتفعّل، وبماذا تُسهم. في إدخال المتجر يعتمد مشغّل المتجر هذا البيان، أما في حزمة ZIP فيكون مُعلَنًا ذاتيًا ومحكومًا بتأكيد المراجعة.
+
+### القدرات
+
+| القيمة                     | سلوك وقت التشغيل                                                                                                            |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `system-prompt`            | مطلوبة مع `main` للإسهام بمقطع في مطالبة النظام                                                                             |
+| `ui`                       | يجب إقرانها بـ `contributes.ui` (تُعرَض على كل من Desktop وWeb Host)                                                        |
+| `composer-attachments`     | تتيح لتبويبات مساحة العمل على Desktop وWeb Host إرفاق مقتطفات أو فروق في محرر الإدخال النشط                                 |
+| `cli-ui`                   | يجب إقرانها بـ `contributes.cli`                                                                                            |
+| `provider`                 | يجب إقرانها بـ `contributes.providers`؛ تنفّذ عقد وقت التشغيل `@spiritagent/provider`                                       |
+| `desktop-webview-debugger` | مع `desktop-webview-control`، تتيح للخلفية فتح جلسة CDP على نطاق الصفحة على عروض الويب لتبويباتها (Desktop/Electron فقط)    |
+| `mcp`                      | يجب إقرانها بـ `contributes.mcp`؛ تحمّل `mcp.json` من جذر الحزمة                                                            |
+| `hooks`                    | يجب إقرانها بـ `contributes.hooks`؛ تحمّل `hooks.json` من جذر الحزمة                                                        |
+| `skills`                   | يجب إقرانها بـ `contributes.skills`؛ تحمّل `skills/<name>/SKILL.md`                                                         |
+| `rules`                    | يجب إقرانها بـ `contributes.rules`؛ تحمّل `AGENTS.md` من جذر الحزمة                                                         |
+| `settings`                 | للإعلان فقط؛ وتأتي الإعدادات من `settingsSchema`                                                                            |
+| `secret-storage`           | تُستخدَم مع `secretSlots`                                                                                                   |
+| `automation-triggers`      | تُستخدَم مع `contributes.automationTriggers`                                                                                |
+
+يجب وجود كل من القدرات `ui` و`cli-ui` و`provider` و`mcp` و`hooks` و`skills` و`rules` وإدخال `contributes` المقابل لها معًا، أو غيابهما معًا.
+
+### أحداث التفعيل
+
+| الحدث                  | متى يُطلَق                                    |
+| ---------------------- | --------------------------------------------- |
+| `onStartup`            | عند تهيئة المضيف (محظور على إضافات المزوّدين) |
+| `onExtensionInstalled` | بعد اكتمال التثبيت                            |
+| `onSessionOpened`      | عندما تصبح الجلسة نشطة                        |
+| `onSessionReset`       | عند إعادة ضبط الجلسة                          |
+| `onUserMessage`        | عندما يرسل المستخدم رسالة                     |
+| `onToolCall`           | عندما توشك أداة على التنفيذ                   |
+| `onToolResult`         | عند توفر نتيجة أداة                           |
+| `onApprovalResolved`   | عند حسم قرار موافقة                           |
+
+يستدعي المضيف `activate` عندما تدرج الإضافة الحدث وتملك ملف `main` قابلًا للقراءة. **يُحظر** على إضافات المزوّدين (ذات القدرة `provider`) الإعلان عن `onStartup` — إذ تتفعّل كسولًا عند الطلب (عند تنفيذ دور، أو تحديث الكتالوج، أو اختبار اتصال، أو التفويض، أو تشغيل خادم MCP محكوم بشرط).
+
+### `contributes.ui`
+
+تتطلب القدرة `ui`.
+
+| الحقل                    | الوصف                                                                                                                                      |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `css[].path`             | إلزامي. مسار ملف CSS نسبي لجذر الحزمة                                                                                                      |
+| `css[].media`            | اختياري. استعلام وسائط CSS (`media query`)                                                                                                 |
+| `settingsPage`           | اختياري. القيمة `true` أو `{}` أو `{ title }` — يضيف إدخال إعدادات في Desktop وWeb Host                                                    |
+| `views[].id`             | إلزامي. معرّف بصيغة kebab-case فريد داخل الإضافة                                                                                           |
+| `views[].path`           | إلزامي. صفحة HTML (`.html`) نسبية لجذر الحزمة                                                                                              |
+| `views[].title`          | اختياري. عنوان مربع الحوار                                                                                                                 |
+| `views[].width`          | اختياري. عرض مربع الحوار                                                                                                                   |
+| `views[].height`         | اختياري. أقصى ارتفاع لمربع الحوار؛ اتركه محذوفًا ليلائم محتوى العرض، ويصبح إطار iframe قابلًا للتمرير إذا زاد ارتفاع العرض                  |
+| `views[].chrome`         | اختياري. إطار مربع الحوار: `default` (عنوان + إغلاق)، أو `close-only` (إخفاء العنوان مع إبقاء الإغلاق)، أو `none` (إخفاء كليهما). الافتراضي `default` |
+| `tabs[].id`              | إلزامي. معرّف بصيغة kebab-case فريد داخل الإضافة                                                                                           |
+| `tabs[].name`            | إلزامي. اسم عرض التبويب                                                                                                                    |
+| `tabs[].path`            | إلزامي. صفحة HTML (`.html`) نسبية لجذر الحزمة                                                                                              |
+| `tabs[].icon`            | إلزامي. `{ type: "spirit", name }` أو `{ type: "file", path, monochrome? }`                                                                |
+| `tabs[].defaultScope`    | اختياري. `window-shared` أو `workspace` أو `session`                                                                                       |
+| `tabs[].authorization`   | اختياري. معرّف تفويض من `contributes.authorizations` يتطلبه التبويب                                                                        |
+| `linkHandlers[].id`      | إلزامي. معرّف بصيغة kebab-case فريد داخل الإضافة                                                                                           |
+| `linkHandlers[].origins` | إلزامي. مصفوفة غير فارغة من أصول `http:` أو `https:` دقيقة (مثل `["https://github.com"]`)                                                  |
+| `linkHandlers[].tab`     | إلزامي. قيمة `tabs[].id` مُعلَن عنها في الإضافة نفسها لفتح الروابط المطابقة                                                                |
+
+تُعدّ العروض (Views) والتبويبات (Tabs) صفحات HTML محزومة تحمل شيفرة JavaScript وCSS وتبعياتها الخاصة. يوفّر المضيف الكائن `window.spirit.page`، كما تستخدم العروض `window.spirit.view.close(result)`. انتظر `ready()`، ثم ارسم الواجهة، ثم استدعِ `mounted()`. واشترك في `onContextChange()` لتلقّي تحديثات المعاملات واللغة والسمة. لا يوفّر المضيف خريطة استيراد (`import map`) لـ React. ويمكن للتبويبات التي تطلب أيضًا `composer-attachments` إدراج فروق أو مقتطفات مباشرةً في محرر الإدخال الخاص بالمحادثة النشطة.
+
+**التكافؤ بين Desktop وWeb Host:** يُعدّ كل من **Desktop** و**Web Host** عميلَي واجهة إضافات من الدرجة الأولى. على Web Host، يقدّم `packages/http` أصول العروض والتبويبات وأيقوناتها مباشرةً من `{spiritDataDir}/extensions/` داخل إطارات `sandbox="allow-scripts"` ذات أصل معتم (دون `allow-same-origin`، مع فرض سياسة CSP وفحوصات منع الخروج من المسار ضمن صلاحيات مصادَق عليها ومحددة النطاق) ويعيد توجيه حركة العروض والتبويبات والإجراءات إلى الخدمة الخلفية (Daemon). وتوزّع الخدمة الخلفية واجهات المضيف (`ui.open` و`tabs.*` و`showMessageBox` و`openExternal` و`automationTriggers.*`) عبر استدعاء RPC عكسي موجَّه حسب القدرات إلى عميل الواجهة البادئ. وحده `webViews.*` محصور فيزيائيًا بـ Electron (إذ لا تملك المتصفحات مكافئًا لعنصر `<webview>`) ويفشل بخطأ صريح على Web Host مع استمرار عمل بقية الإضافة بشكل طبيعي.
+
+تختلف العروض المشروطة المملوكة للإضافة (`contributes.ui.views`، التي تُفتَح عبر `host.ui.open` أو `spirit/ui/open`) عن تطبيقات **MCP Apps** القياسية: فتطبيقات MCP Apps هي موارد HTML من نوع `ui://` يقدّمها أي خادم MCP وتُعرَض داخل بطاقات أدوات معزولة أو نوافذ PiP أو بملء الشاشة أو في تبويبات **MCP App** داخل مساحة العمل دون الحاجة إلى الإعلان عن عرض واجهة إضافة. راجع [MCP Apps](../customize/mcp.mdx#mcp-apps).
+
+### `contributes.cli`
+
+تتطلب القدرة `cli-ui`. يكون `hooks` كائنًا يحوي `path` وليس مصفوفة مضمّنة:
+
+```json
+{
+  "hooks": { "path": "cli-hooks.json" }
+}
+```
+
+يجب أن تكون بنية الملف `{ "hooks": [ ... ] }`.
+
+| الحقل     | الوصف                                                                    |
+| --------- | ------------------------------------------------------------------------ |
+| `slot`    | إلزامي. أحد المواضع المدرجة أدناه                                        |
+| `variant` | اختياري. `default` أو `accented` أو `muted` أو `warning` أو `success` أو `danger` |
+| `tokens`  | اختياري. `{ foreground?, border?, accent? }`                             |
+| `prefix`  | اختياري. سلسلة نصية                                                      |
+| `suffix`  | اختياري. سلسلة نصية                                                      |
+
+المواضع المتاحة: `message.user` و`message.assistant` و`message.tool` و`assistant.thinking` و`input.frame` و`bottom_form` و`bottom_form.section` و`slash_suggestions` و`approval.panel` و`questions.panel`.
+
+أدوار الرموز اللونية (`tokens`): `default` و`primary` و`secondary` و`muted` و`accent` و`success` و`warning` و`danger`.
+
+```json
+{
+  "hooks": [
+    {
+      "slot": "input.frame",
+      "variant": "accented",
+      "tokens": { "border": "accent" },
+      "prefix": "[",
+      "suffix": "]"
+    }
+  ]
+}
+```
+
+### حزم MCP والخطافات والمهارات والقواعد المضمَّنة
+
+تتطلب القدرة المقابلة. تأخذ الحقول `contributes.mcp` و`contributes.hooks` و`contributes.skills` و`contributes.rules` القيمة `true` أو `{}`. وتكون المسارات قياسية ثابتة؛ ولا يُسمح بمسارات مخصّصة.
+
+| الإسهام       | القدرة   | الملف                                                                                     |
+| ------------- | -------- | ----------------------------------------------------------------------------------------- |
+| MCP           | `mcp`    | `mcp.json` في جذر الحزمة (بنفس مخطط MCP الخاص بالمستخدم/مساحة العمل)                      |
+| خطافات الوكيل | `hooks`  | `hooks.json` في جذر الحزمة (بنفس مخطط خطافات الوكيل؛ وليس `contributes.cli.hooks`)        |
+| المهارات      | `skills` | `skills/<name>/SKILL.md`                                                                  |
+| القواعد       | `rules`  | `AGENTS.md` في جذر الحزمة                                                                 |
+
+تفشل عملية التثبيت إذا كان ملف مُعلَن عنه مفقودًا أو غير صالح. وتُتجاهَل الملفات الموجودة في الحزمة دون الإعلان عنها ولا تُحمَّل أبدًا.
+
+تُحَلّ قيم `command` و`cwd` النسبية نسبةً إلى جذر الإضافة. وإذا أغفل خادم MCP من نوع `stdio` الحقل `cwd`، فإنه يعتمد جذر الإضافة افتراضيًا. وتبقى الأوامر المحلولة عبر `PATH` فقط كما هي.
+
+يمكن لترويسات HTTP في خوادم MCP المضمَّنة استخدام `${extension-secret:SLOT}` و`${extension-secret:SLOT:FIELD}` للأسرار الإلزامية، أو `${extension-secret?:SLOT}` و`${extension-secret?:SLOT:FIELD}` للأسرار الاختيارية (عند عدم ضبط سر اختياري، تُحذَف الترويسة بأمان بدلًا من تخطّي الخادم). راجع [مراجع أسرار الإضافات في MCP](../customize/mcp.mdx#extension-secret-references).
+
+تُركَّب هذه الإسهامات فوق جلسة الوكيل عند تفعيل الإضافة، ولا تظهر في **الإعدادات ← MCPs | الخطافات | المهارات | القواعد**. وعند تعارض الأسماء، تكون الأولوية لمساحة العمل، ثم المستخدم، ثم الإضافة.
+
+أثناء `tools/call`، يمكن لخادم MCP مضمَّن إرسال طلب JSON-RPC باسم `spirit/ui/open` مع `{ viewId, params }` عندما يعلن العميل `experimental["spirit/ui"]`. ولا يفتح {{product.name|mdx}} إلا عرضًا أعلنته الإضافة نفسها في `contributes.ui.views`، بينما تُرفَض خوادم MCP الخاصة بالمستخدم ومساحة العمل. يبقى مربع الحوار مفتوحًا ما دام استدعاء `tools/call` جاريًا، ويعيد `close(result)` النتيجة على الطلب نفسه. وتردّ المضيفات التي لا تملك واجهة رسومية بـ `{ "kind": "unavailable", "reason": "host-has-no-ui" }`، وينبغي للأداة حينها التراجع بسلاسة. أما لواجهات الأدوات التفاعلية التي يقدّمها خادم MCP مباشرةً بدلًا من عروض الإضافة المشروطة، فاستخدم تطبيقات [MCP Apps](../customize/mcp.mdx#mcp-apps) القياسية (موارد `ui://`).
+
+### خوادم MCP المستضافة داخل الإضافة
+
+يعمل الخادم المُعرَّف في `mcp.json` بالقيمة `"transport": { "type": "extension" }` داخل الإضافة في الخدمة الخلفية (Daemon) بدلًا من تشغيله كعملية منفصلة أو عبر عنوان URL. صدّر دالة مصنع تحت اسم الخادم ضمن `mcpServers`؛ يستدعيها {{product.name|mdx}} مرة واحدة لكل اتصال عميل MCP ويربط الخادم المُعاد بناقل يطابق بنية `Transport` في حزمة تطوير MCP SDK، بحيث يعمل `McpServer` من الحزمة كما هو دون تعديل.
+
+```json
+{
+  "servers": {
+    "notes": { "displayName": "Notes", "transport": { "type": "extension" } }
+  }
+}
+```
+
+```js
+import { McpServer } from "@modelcontextprotocol/server";
+
+export const mcpServers = {
+  notes: ({ host }) => {
+    const server = new McpServer({ name: "notes", version: "1.0.0" });
+    // server.registerTool(...)
+    return server;
+  },
+};
+```
+
+تعمل الخلفيات البرمجية للإضافات داخل الخدمة الخلفية الدائمة الواحدة، وتستدعي واجهات المضيف الرسومية (`ui.open` و`tabs.*` و`showMessageBox` و`openExternal`) عبر استدعاء RPC عكسي موجَّه حسب القدرات إلى عميل الواجهة البادئ (Desktop أو Web Host). ويقتصر `webViews.*` على Electron (Desktop) فقط؛ أما استدعاءات الواجهات غير المدعومة لدى العميل الطالب (مثل جلسات CLI الصرفة أو ACP) فتفشل بخطأ صريح.
+
+**التقييد بمثيل المزوّد (`requiresProviderInstance`):** يمكن لإضافة مزوّد إعلان `"requiresProviderInstance": "<providerId>"` على إدخال MCP بناقل `extension` داخل `contributes.mcp[]`. يسجّل المضيف خادم MCP ذاك ويحمّله كسولًا بمجرد توفر مثيل واحد على الأقل من إسهام ذلك المزوّد مع بيانات اعتماد مُعدَّة — دون أي تفرّع برمجي في المضيف اعتمادًا على هوية الإضافة.
+
+### أدوات MCP المحصورة بمزوّد (`spirit/provider`)
+
+يمكن لخادم MCP يُراد إظهاره فقط عندما يكون مزوّد معيّن نشطًا أن يعلن عن امتداد MCP المسمّى `spirit/provider` (الذي يعلن عنه {{product.name|mdx}} ضمن `capabilities.experimental["spirit/provider"]`):
+
+- **الإعداد الافتراضي على مستوى الخادم:** أعِد `capabilities.experimental["spirit/provider"] = { "provider": "<providerId>" }` من `initialize` لحصر كل أدوات وموارد الخادم (وإخفاء الخادم من `<mcp_catalog>` لدى بقية المزوّدين).
+- **الإعلان على مستوى الأداة:** اضبط `_meta["spirit/provider"] = { "provider": "<providerId>" }` على أداة فردية في `tools/list` لحصر تلك الأداة بصورة مستقلة.
+- **ربط الملكية وسياق المثيل النشط:** بالنسبة لخوادم MCP المُساهَم بها من الإضافات، يربط {{product.name|mdx}} المزوّد المُعلَن بالإضافة المالكة للخادم `(extensionId, providerId)`، ويصفّي `<mcp_catalog>` وCode Mode والتنفيذ لكل جلسة، ويرفق `_meta["spirit/provider"] = { "instanceId": "<activeInstanceId>" }` بطلب `tools/call` حتى تستهدف المزوّدات متعددة المثيلات بيانات اعتماد المثيل النشط ونقطة نهايته. أما الخوادم التي لا تعلن `spirit/provider` فتبقى متاحة لجميع المزوّدين.
+
+### الموافقات لكل مورد (`spirit/access`)
+
+يمكن لأي أداة MCP إعلان `_meta["spirit/access"]` حتى يوافق المستخدم على المورد مرة واحدة لكل جلسة بدلًا من كل استدعاء:
+
+| الإعلان                                                | الأثر                                                                                                                               |
+| ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `{ "scope": "tab", "argument": "tabId" }`              | يستخدم الاستدعاء المورد المسمّى بهذا الوسيط النصي. يطلب الاستدعاء الأول على مفتاح معيّن الموافقة؛ وبعدها تعمل كل أدوات الخادم بنفس النطاق والمفتاح دون مطالبة |
+| `{ "scope": "tab", "creates": true }`                  | يطلب كل استدعاء الموافقة، وتُعتمَد المفاتيح التي تدرجها النتيجة في `_meta["spirit/access"].granted` لبقية الجلسة                     |
+| `"paths": [{ "argument": "paths", "access": "read" }]` | تُفوَّض وسائط المسارات (سلسلة نصية أو مصفوفة سلاسل) كما في `read_file` وتُمرَّر كمسارات مطلقة قانونية                              |
+
+قبل طرح السؤال، يرسل {{product.name|mdx}} الطلب `spirit/access/resolve` مع `{ name, arguments }`. أجب بـ `{ subject }` — وهو النص المختصر الظاهر في مطالبة الموافقة («السماح لـ {{product.name|mdx}} باستخدام `{subject}`؟») — أو بخطأ عندما لا يكون المورد موجودًا، ما يُفشل الاستدعاء دون مطالبة. تبقى الموافقات في الذاكرة للجلسة الجذرية وتُشارَك مع وكلائها الفرعيين. ويُرفَض أي استدعاء يحتاج إلى عدة موافقات معًا في وقت واحد (مثل مورد جديد وملف خارجي).
+
+### مصحّح عروض الويب في Desktop
+
+مع القدرة `desktop-webview-debugger`، يُعيد `host.webViews.attachDebugger(viewId)` جلسة Chrome DevTools Protocol على عرض ويب أنشأه أحد تبويبات الإضافة؛ وتجد الدالتان `host.webViews.list()` و`onChange()` تلك العروض، بينما تدير `host.tabs.list()` و`host.tabs.open({ activate: false })` التبويبات في الخلفية. لا تتاح إلا نطاقات الصفحة: تُرفَض نطاقات المتصفح والهدف والتخزين والإدخال، ويمرّ التنقل عبر `webViews.navigate` لتطبيق سياسة العناوين (URL). وطالما كانت الجلسة متصلة، يستمر التبويب المخفي في الرسم فتعمل لقطات الشاشة في الخلفية، وتُحفَظ التنزيلات في تخزين يديره {{product.name|mdx}} يمكن لأداة `read_file` قراءته دون موافقة؛ كما تسردها `downloads()`.
+
+### `settingsSchema`
+
+| الحقل          | الوصف                                                                 |
+| -------------- | --------------------------------------------------------------------- |
+| `key`          | إلزامي. يطابق النمط `[a-z0-9]+(?:[._-][a-z0-9]+)*`                    |
+| `type`         | إلزامي. `string` أو `boolean` أو `number` أو `select`                 |
+| `title`        | إلزامي. تسمية واجهة المستخدم                                          |
+| `description`  | اختياري                                                               |
+| `placeholder`  | اختياري                                                               |
+| `required`     | اختياري. قيمة منطقية (`Boolean`)                                      |
+| `defaultValue` | اختياري. يجب أن يطابق `type`                                          |
+| `options`      | إلزامي عند `select`. مصفوفة من `{ value, label, description? }`       |
+
+القيم المسموحة هي `string` أو `number` أو `boolean` أو `null`. وتُفرغ القيمة `null` إعدادًا غير إلزامي.
+
+### `secretSlots`
+
+الحقل `secretSlots` مصفوفة سلاسل نصية لمفاتيح بيانات اعتماد خاصة بالإضافة؛ وهو لا ينشئ محررًا عامًا في الإعدادات أبدًا. وحدها الخلفية البرمجية للإضافة تستطيع قراءة هذه القيم أو كتابتها عبر `secrets.get/has/set/update/delete`.
+
+```jsonc
+{
+  "requestedCapabilities": ["secret-storage"],
+  "secretSlots": ["oauthAccessToken", "refreshToken"],
+}
+```
+
+ترفض `set` السلاسل الفارغة، وتحفظ ما عداها حرفيًا بما في ذلك المسافات وفواصل الأسطر الختامية. وتقوم `update(slot, current => next)` بتسلسل دورة القراءة والتعديل والكتابة عبر عمليات مضيف الإضافات؛ فإعادة `undefined` تحذف السر، بينما إعادة القيمة الحالية لا تُجري أي كتابة. استخدمها لتدوير بيانات الاعتماد أو أي حالة يجب ألّا يكتب فوقها كاتب متزامن. يؤدي تحديث الإضافة إلى حذف المواضع التي أزالها البيان الجديد، كما تحذف الإزالة الكاملة جميع بيانات الاعتماد المُعلَن عنها قبل إزالة ملفات الإضافة؛ أما التعطيل فيحتفظ بها.
+
+### `authorizations`
+
+أعلن عن تفويض عندما تملك الإضافة مسار بيانات اعتماد تفاعليًا. اضبط `scope` على `"extension"` (الافتراضي — يعرض إجراء تفويض في صفحة تفاصيل الإضافة) أو `"provider-instance"` (يُحذَف من صفحة تفاصيل الإضافة ويُطلَق مباشرةً داخل مسار ربط المزوّد عند الإشارة إليه في `contributes.providers[].authorization`). وتعني الحالة `configured` أن جميع المواضع المشار إليها موجودة، لا أن بيانات الاعتماد البعيدة لا تزال صالحة.
+
+```jsonc
+{
+  "contributes": {
+    "authorizations": [
+      {
+        "id": "oauth",
+        "action": "authorize",
+        "scope": "extension",
+        "secretSlots": ["oauthAccessToken"],
+      },
+    ],
+  },
+}
+```
+
+لنطاق `scope: "extension"`، نفّذ الإجراء ضمن `actions`. تعيد `host.ui.open(viewId, params)` جلسة عرض مملوكة مع `result` و`close(result)` على كل من Desktop وWeb Host، ولا يمكنها فتح أو إغلاق عرض يخص إضافة أخرى. وتدعم `host.openExternal(url)` بروتوكول HTTPS وكذلك HTTP على العنوان المحلي (`loopback`).
+
+ولنطاق `scope: "provider-instance"`، نفّذ `authorize(ctx)` على `ProviderImplementation` الخاص بالمزوّد لإنتاج خطوات غير مقترنة بواجهة محددة (`open-url` و`device-code` و`completed` و`failed`) بحيث يتمكن كل من Desktop وWeb Host وRust CLI وACP `--setup` من إتمام تسجيل الدخول وتخزين بيانات الاعتماد لكل مثيل. ولا تعمل استدعاءات معاودة OAuth المحلية (`loopback`) إلا عندما يعمل المتصفح على الجهاز نفسه الذي تعمل عليه عملية التفويض (`ctx.loopbackAvailable`).
+
+```js
+export const actions = {
+  async authorize(context) {
+    const session = await context.host.ui.open("authorize", { product: "example" });
+    const result = await session.result;
+    if (result?.accessToken) {
+      await context.secrets.set("oauthAccessToken", result.accessToken);
+    }
+    return result;
+  },
+};
+```
+
+يجب أن تبقى الأسرار في الخلفية البرمجية: لا تُعدها من الإجراءات، ولا تضعها في معاملات العروض أو اللقطات أو السجلات.
+
+### `contributes.providers`
+
+تتطلب القدرة `provider`. كل مزوّد نماذج في {{product.name|mdx}} — سواء أكان مدمجًا (`built-in/<id>`) أم من طرف ثالث — هو إضافة قياسية دون أي امتيازات خاصة من المضيف.
+
+```jsonc
+{
+  "manifest": {
+    "supportedHosts": ["desktop", "cli"],
+    "activationEvents": [],
+    "requestedCapabilities": ["provider", "mcp"],
+    "contributes": {
+      "providers": [
+        {
+          "id": "example-provider",
+          "displayName": { "message": "provider.displayName" },
+          "icon": { "type": "file", "path": "icon.svg", "monochrome": true },
+          "capabilities": ["chat", "jsonSchema", "catalog"],
+          "models": { "catalog": true, "manual": false },
+          "credentialSlots": [{ "key": "apiKey", "envHint": "EXAMPLE_API_KEY", "required": true }],
+          "configSchema": { "type": "object", "properties": {}, "additionalProperties": false },
+          "connectForm": { "fields": [] },
+          "authorization": "oauth",
+          "setupView": "setup",
+          "catalogTtl": "24h"
+        }
+      ],
+      "mcp": [
+        {
+          "name": "example-search",
+          "displayName": { "message": "mcp.search.displayName" },
+          "transport": "extension",
+          "requiresProviderInstance": "example-provider"
+        }
+      ]
+    }
+  }
+}
+```
+
+المتطلبات الرئيسية لإضافات المزوّدين:
+
+- **بيانات وصفية ساكنة ونموذج اتصال عابر للعملاء:** أعلن عن `capabilities` (`chat` و`jsonSchema` و`imageGeneration` و`videoGeneration` و`catalog`) و`models` (`{ catalog, manual }`) و`credentialSlots` و`configSchema` الساكنة ونموذج الاتصال الإعلاني `connectForm` (`string` و`secret` و`select` و`boolean` و`number` و`url` و`text` مع خيار `visibleWhen`). لا ينفّذ فتح منتقي الاتصال أي شيفرة JavaScript من الإضافة. ويعمل خيار `setupView` الذي يشير إلى `contributes.ui.views[].id` على كل من Desktop وWeb Host، غير أن `connectForm` يظل إلزاميًا دائمًا لدعم Rust CLI وACP `--setup`.
+- **عقد وقت التشغيل (`@spiritagent/provider`):** صدّر `providers: { [providerId]: ProviderImplementation }` من `activate()`. اعتمد على الحزمة الجذرية عديمة التبعيات وقت التشغيل `@spiritagent/provider` لأنواع العقد، ويمكنك اختياريًا حزم `@spiritagent/provider/presets/*` (`chat-completions` و`responses` و`messages` و`openai-images`) أو `@spiritagent/provider/model-knowledge`. مرّر `ctx.fetch` دائمًا إلى عملاء HTTP وحزم SDK، واستخدم `ctx.assets` بدلًا من قراءة مسارات مساحة العمل مباشرةً.
+- **حظر `onStartup`:** يُحظر على إضافات المزوّدين إعلان `onStartup` في `activationEvents` (يُرفَض ذلك وقت البناء والتثبيت). فهي تتفعّل كسولًا عندما يُنفّذ مثيل مُعدّ دورًا، أو يحدّث كتالوجه، أو يختبر اتصالًا، أو يجري تفويضًا، أو يشغّل خادم MCP محكومًا بشرط.
+- **حظر الإضافات الثنائية `.node` وحزمة مكتفية ذاتيًا:** تعتمد واجهة Node/V8 ABI الخاصة بالخدمة الخلفية على مشغّلها، لذا تُحظر ملفات `.node` الثنائية وتُرفَض وقت البناء. احزم كل إضافة مزوّد كحزمة ESM مصغَّرة ومكتفية ذاتيًا لا تُخرج إلى الخارج سوى وحدات `node:*`.
+
+### `automationTriggers`
+
+يُسهم مشغّل الأتمتة بعنصر قائمة أصيل، ومخطط إعدادات مرئي للنموذج، ومزوّد خلفي. ويكون نوعه المحفوظ بالصيغة `extension:<sourceId>/<extensionName>/<contributionId>`.
+
+```jsonc
+{
+  "requestedCapabilities": ["automation-triggers"],
+  "contributes": {
+    "automationTriggers": [
+      {
+        "id": "repository-activity",
+        "name": "Repository Activity",
+        "description": "React to new repository activity.",
+        "icon": { "type": "spirit", "name": "globe" },
+        "configuration": "menu",
+        "inputSchema": {
+          "type": "object",
+          "properties": { "repository": { "type": "string" } },
+          "required": ["repository"],
+          "additionalProperties": false,
+        },
+      },
+    ],
+  },
+}
+```
+
+احذف `configuration` لمشغّل يتحقق من `{}` فورًا. ومع `"menu"`، نفّذ `menu({ path, query, page, signal })` وأعِد عُقد `submenu` أو `select` أصيلة؛ ويتولّى المضيف البحث والترقيم والتحميل والأخطاء وإعادة المحاولة. يعيد `select` إعدادًا غير سري ويجري التحقق منه دائمًا قبل الحفظ.
+
+```js
+export const automationTriggers = {
+  "repository-activity": {
+    validate({ config }) {
+      return { config, label: `${config.repository} · activity` };
+    },
+    menu({ path }) {
+      if (path.length === 0) {
+        return { items: [{ action: "submenu", id: "example", label: "Example" }] };
+      }
+      return {
+        items: [
+          { action: "select", id: "created", label: "Created", config: { repository: "example" } },
+        ],
+      };
+    },
+    poll({ triggers, signal }) {
+      return {
+        results: triggers.map((trigger) => ({
+          automationId: trigger.automationId,
+          checkpoint: { initialized: true },
+        })),
+      };
+    },
+  },
+};
+```
+
+يؤسس الاستطلاع الأول بلا حالة نقطةَ أساس. وتحتاج الأحداث إلى معرّف `id` ثابت، وملخص `summary` بالإنجليزية، وكائن `context` اختياري بصيغة JSON، ونقطة تحقق `checkpoint` لكل حدث. وتجري عمليتا إنشاء التشغيل وتقديم نقطة التحقق بصورة ذرية حتى لا تؤدي إعادات التشغيل إلى استهلاك الحدث نفسه مرتين. وتعرض أداة `create_automation` الإسهامات المفعَّلة كفروع `oneOf` مغلقة وتطبّق مسار التحقق `validate` نفسه الذي تستخدمه الواجهة.
+
+## `activate`
+
+يُحمَّل الملف `main` عبر `import` ديناميكي. صدّر إحدى الصيغ الآتية:
+
+- `export function activate(ctx) { ... }`
+- `export default function activate(ctx) { ... }`
+- `export default { activate }`
+
+### `ctx`
+
+| الحقل             | الوصف                                                                                                                                      |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `extension`       | `{ id, name, version, directoryPath, manifestPath, main }`                                                                                 |
+| `host`            | واجهة المضيف عبر RPC عكسي موجَّه حسب القدرات (`ui.open` و`tabs.*` و`showMessageBox` و`openExternal` و`automationTriggers.*` على Desktop وWeb Host؛ و`webViews.*` على Desktop/Electron فقط؛ مع خطأ صريح عند عدم التوافر) |
+| `log`             | `(message: string) => void`                                                                                                                |
+| `settings`        | `get(key)` و`getAll()` و`set(key, value)` و`setAll(values)`                                                                                |
+| `secrets`         | `get(key)` و`has(key)` و`set(key, value)` و`update(key, updater)` و`delete(key)` — يجب إعلان المفاتيح في `secretSlots`                    |
+| `activationEvent` | اختياري. `{ type, detail? }`                                                                                                               |
+
+### القيمة المُعادة
+
+أعِد كائنًا، أو صدّر الحقول نفسها مباشرةً من الوحدة.
+
+| الحقل             | الوصف                                                                    |
+| ----------------- | ------------------------------------------------------------------------ |
+| `systemPrompt`    | مقطع ساكن لمطالبة النظام                                                 |
+| `getSystemPrompt` | `() => string \| Promise<string>`. يُستخدَم بدلًا من `systemPrompt` عند وجوده |
+| `onEvent`         | `(event) => void`                                                        |
+| `mcpServers`      | دوال مصنع لخوادم MCP بناقل `extension`، مفهرسة باسم الخادم               |
+| `providers`       | خريطة `ProviderImplementation` مفهرسة بقيم `contributes.providers[].id`  |
+| `dispose`         | `() => void`. تُستدعى عند الإزالة أو إعادة التحميل                       |
+
+### `host.showMessageBox`
+
+| الحقل       | الوصف                                                     |
+| ----------- | --------------------------------------------------------- |
+| `title`     | إلزامي. سلسلة نصية                                        |
+| `message`   | إلزامي. سلسلة نصية                                        |
+| `detail`    | اختياري. سلسلة نصية                                       |
+| `buttons`   | اختياري. مصفوفة سلاسل نصية                                |
+| `cancelId`  | اختياري. رقم                                              |
+| `defaultId` | اختياري. رقم                                              |
+| `noLink`    | اختياري. قيمة منطقية (`Boolean`)                          |
+| `type`      | اختياري. `none` أو `info` أو `error` أو `question` أو `warning` |
+
+```js
+export function activate(ctx) {
+  return {
+    async getSystemPrompt() {
+      const region = await ctx.settings.get("region");
+      return `Prefer the ${region ?? "default"} region when the user asks about deployments.`;
+    },
+    onEvent(event) {
+      ctx.log(`received ${event.type}`);
+    },
+    dispose() {
+      ctx.log("example-extension disposed");
+    },
+  };
+}
+```
+
+## التوزيع بصيغة ZIP
+
+احزم مجلد الإضافة في صيغة ZIP القابلة للمشاركة (المحتوى بالإضافة إلى `{{product.workspaceDataFolderName}}/extension.json`):
+
+```bash
+npx @spiritagent/extension-toolkit pack ./my-extension
+```
+
+يتحقق الأمر من الحزمة أولًا ثم يكتب `<name>-<version>.zip` في المجلد الحالي. ويستورد المستخدمون ملف ZIP من صفحة **الإضافات** أو عبر `spirit extension import`؛ فيُدرَج ضمن متجرهم الشخصي. راجع [الإضافات](../customize/extensions.mdx).
+
+ولإدراج الإضافة في متجر بدلًا من ذلك، راجع [النشر في متجر](#publish-to-a-marketplace).
+
+## تشغيل متجر خاص
+
+المتجر عبارة عن مجلد قابل للتقديم يحتوي على فهرس `{{product.workspaceDataFolderName}}/marketplace.json`: قد يكون مستودع Git أو موقعًا ساكنًا أو مجلدًا محليًا. يضيفه المستخدمون عبر `spirit extension marketplace add <url|path>` أو من صفحة **الإضافات** في Desktop، ثم يتصفحون إدخالاته ويثبّتونها.
+
+<Tabs items={["مستودع القالب", "يدويًا"]}>
+<Tab value="مستودع القالب">
+
+[استخدم هذا القالب](https://github.com/new?template_owner=SpiritAgents&template_name=extension-template) لإنشاء مستودع متجرك الخاص انطلاقًا من `SpiritAgents/extension-template`.
+
+يأتي القالب ببنية السجل وإضافتين مثاليتين ومسار CI يتحقق من السجل عند كل دفع وطلب دمج. لنشر إضافة:
+
+1. أنشئ هيكلها عبر `npm create @spiritagent/extension`.
+2. شغّل `npx @spiritagent/extension-toolkit publish ./my-extension /path/to/your-marketplace-clone` — ينسخ الإضافة إلى `extensions/` ويدمج الإدخال في `{{product.workspaceDataFolderName}}/marketplace.json`. راجع [النشر في متجر](#publish-to-a-marketplace).
+3. ادفع التغييرات — وسيتمكن المستخدمون من إضافة المتجر عبر رابط Git الخاص به.
+
+</Tab>
+<Tab value="يدويًا">
+
+يحوي جذر المتجر ملف الفهرس بالإضافة إلى مجلد محتوى واحد لكل إضافة:
+
+```text
+my-marketplace/
+  {{product.workspaceDataFolderName}}/
+    marketplace.json  # الفهرس
+  extensions/
+    my-extension/     # مجلد المحتوى (حزمة npm قياسية + ملفات القدرات)
+      icon.svg
+      package.json
+      ...
+```
+
+تُحَلّ المسارات النسبية داخل `marketplace.json` نسبةً إلى جذر المتجر، ويجب ألّا تحتوي على مقاطع `..` أو مسارات مطلقة.
+
+حقول الإدخال حسب المجموعة:
+
+- **الهوية** — `name` (بصيغة kebab-case؛ معرّف الإدخال)، و`version` (Semver دون لواحق ما قبل الإصدار)، و`source`: إما مسار نسبي للجذر مثل `"./extensions/my-extension"` للمحتوى المحلي، أو `{ "source": "npm", "package": "@scope/name@1.0.0" }` لتثبيت إصدار npm دقيق (يجري التحقق من السلامة مقابل تجزئة SRI في packument وقت التثبيت).
+- **العرض** — `displayName` و`description` و`icon` (مسار SVG نسبي للجذر) و`category` و`keywords` و`homepage` و`author`.
+- **الإعلان** — `manifest`: إعلان وقت التشغيل الموصوف في [البيان](#the-manifest). يعتمد المتجر هذا الإعلان؛ ولا يمكن لحزمة أن تقرّ قدراتها من تلقاء نفسها.
+- **التنظيم** — `featured`.
+
+يمكن للأداة `extension-toolkit publish` دمج الإدخال نيابةً عنك — راجع [النشر في متجر](#publish-to-a-marketplace).
+
+تحقق من صحة السجل محليًا دون اتصال بالإنترنت (المخطط، وأسماء kebab-case، وإصدارات Semver دون pre-release، وصيغة مصدر npm، وملفات الإسهامات المُعلَن عنها للمصادر المحلية، وقواعد الأيقونات):
+
+```bash
+npx -y @spiritagent/extension-toolkit marketplace check .
+```
+
+</Tab>
+</Tabs>
+
+### المتاجر المحلية
+
+يصلح أي مجلد محلي يحتوي على `{{product.workspaceDataFolderName}}/marketplace.json` للعمل كمتجر — أضفه عبر `spirit extension marketplace add <path>` أو من خيار **الإضافة من القرص** (**Add from Disk**) في Desktop. تُقرأ المتاجر المحلية من موضعها مباشرةً ولا تحتاج إلى CI، مما يجعلها حلقة التطوير المثالية لمؤلفي الإضافات: عدّل، أعد التثبيت، وكرّر.
+
+### النشر في متجر [#publish-to-a-marketplace]
+
+يدمج الأمر `extension-toolkit publish` ملف `{{product.workspaceDataFolderName}}/extension.json` الخاص بالإضافة داخل ملف `{{product.workspaceDataFolderName}}/marketplace.json` الخاص بالمتجر، وينسخ المحتوى الذي يتطلبه مصدر الإدخال:
+
+```bash
+npx @spiritagent/extension-toolkit publish ./my-extension ./my-marketplace
+```
+
+- الوسيط الأول هو مجلد الإضافة؛ والثاني هو جذر المتجر — أي مجلد محلي يحتوي على `{{product.workspaceDataFolderName}}/marketplace.json`: مثل نسخة مستودع القالب، أو المتجر الشخصي في `{spiritDataDir}/marketplaces/personal`، ونحو ذلك.
+- `--source local` (الافتراضي): ينسخ الحزمة كاملة إلى `extensions/<name>/` داخل المتجر — بما في ذلك `{{product.workspaceDataFolderName}}/extension.json` مع استبعاد `node_modules` و`.git` — ويوجه حقل `source` في الإدخال إليها.
+- `--source npm`: يثبّت `name@version` من `package.json` الخاص بالإضافة كمصدر npm في الإدخال؛ ولا يُنسَخ إلى `extensions/<name>/` سوى الأيقونة المُعلَن عنها (تستضيف المتاجر الأيقونات ذاتيًا). أما نشر حزمة npm نفسها فيبقى مسؤوليتك عبر npm CLI.
+- `--dry-run`: يطبع الإدخال والإجراءات المخططة دون كتابة أي ملفات.
+- قواعد الدمج: يُستبدَل أي إدخال يحمل الاسم نفسه في موضعه، وإلا يُضاف الإدخال في النهاية. وتحتفظ حقول التنظيم مثل `featured` دائمًا بقيم المتجر الأصلية.
+- يُنفَّذ التحقق نفسه الذي يجريه `check` أولًا؛ وعند الفشل لا يُكتَب أي شيء.

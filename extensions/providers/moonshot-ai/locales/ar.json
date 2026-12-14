@@ -1,0 +1,34 @@
+{
+  "metadata": {
+    "displayName": "Moonshot AI",
+    "description": "استخدم نماذج Kimi عبر Moonshot AI API.",
+    "keywords": {
+      "moonshot": "moonshot",
+      "kimi": "kimi",
+      "provider": "مزوّد"
+    }
+  },
+  "provider": {
+    "displayName": "Moonshot AI",
+    "fields": {
+      "site": {
+        "label": "منطقة API",
+        "description": "اختر نقطة نهاية Moonshot AI API الإقليمية.",
+        "options": {
+          "intl": "دولي (api.moonshot.ai)",
+          "cn": "الصين (api.moonshot.cn)"
+        }
+      },
+      "apiKey": {
+        "label": "مفتاح API",
+        "description": "مفتاح Moonshot AI API الخاص بك.",
+        "placeholder": "sk-"
+      }
+    }
+  },
+  "mcp": {
+    "search": {
+      "displayName": "بحث Moonshot"
+    }
+  }
+}

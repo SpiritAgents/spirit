@@ -1,0 +1,45 @@
+{
+  "metadata": {
+    "displayName": "Cloudflare AI Gateway",
+    "description": "استخدم أي نموذج عبر Cloudflare AI Gateway.",
+    "keywords": {
+      "cloudflare": "cloudflare",
+      "gateway": "بوابة",
+      "provider": "مزوّد"
+    }
+  },
+  "provider": {
+    "displayName": "Cloudflare AI Gateway",
+    "fields": {
+      "accountId": {
+        "label": "معرّف الحساب",
+        "description": "معرّف حساب Cloudflare المكوّن من 32 محرفًا ست عشريًا.",
+        "placeholder": "0123456789abcdef0123456789abcdef"
+      },
+      "gatewayId": {
+        "label": "معرّف البوابة",
+        "description": "اسم اختياري لبوابة AI Gateway يتم توجيهه عبر ترويسة cf-aig-gateway-id.",
+        "placeholder": "my-ai-gateway"
+      },
+      "protocol": {
+        "label": "البروتوكول",
+        "description": "بروتوكول الاتصال المستخدم للتواصل مع Cloudflare AI Gateway.",
+        "options": {
+          "chatCompletions": "Chat Completions",
+          "responses": "Responses",
+          "messages": "Messages"
+        }
+      },
+      "apiKey": {
+        "label": "رمز Cloudflare API",
+        "description": "رمز Cloudflare API اختياري للفوترة الموحّدة أو البوابات المُصادَق عليها.",
+        "placeholder": "أدخل رمز Cloudflare API"
+      },
+      "providerToken": {
+        "label": "رمز المزوّد الأساسي",
+        "description": "مفتاح API اختياري للمزوّد الأساسي عند عدم استخدام الفوترة الموحّدة في Cloudflare.",
+        "placeholder": "أدخل مفتاح المزوّد الأساسي"
+      }
+    }
+  }
+}

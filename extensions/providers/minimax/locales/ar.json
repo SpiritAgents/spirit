@@ -1,0 +1,29 @@
+{
+  "metadata": {
+    "displayName": "MiniMax",
+    "description": "استخدم نماذج MiniMax عبر MiniMax API.",
+    "keywords": {
+      "minimax": "minimax",
+      "multimodal": "متعدد الوسائط",
+      "provider": "مزوّد"
+    }
+  },
+  "provider": {
+    "displayName": "MiniMax",
+    "fields": {
+      "site": {
+        "label": "منطقة API",
+        "description": "اختر نقطة نهاية MiniMax API الإقليمية.",
+        "options": {
+          "intl": "دولي (api.minimax.io)",
+          "cn": "الصين (api.minimax.cn)"
+        }
+      },
+      "apiKey": {
+        "label": "مفتاح API",
+        "description": "مفتاح MiniMax API الخاص بك.",
+        "placeholder": "أدخل مفتاح MiniMax API الخاص بك"
+      }
+    }
+  }
+}

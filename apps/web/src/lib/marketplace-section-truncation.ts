@@ -36,13 +36,19 @@ export function truncateMarketplaceSection(
 }
 
 /**
- * Join the see-more entry's extension names. CJK enumeration uses "、", other
- * locales ", ". Intl.ListFormat is not used: its unit/conjunction styles are
- * inconsistent across the app's locales (zh-Hans-CN unit joins with no separator
- * at all; de/fr/es unit-long inject a conjunction that would duplicate the
- * label template's own "and").
+ * Join the see-more entry's extension names. CJK enumeration uses "、", Arabic
+ * uses "، ", and other locales use ", ". Intl.ListFormat is not used: its
+ * unit/conjunction styles are inconsistent across the app's locales (zh-Hans-CN
+ * unit joins with no separator at all; de/fr/es unit-long inject a conjunction
+ * that would duplicate the label template's own "and").
  */
 export function joinMarketplaceSectionNames(names: readonly string[], language: string): string {
-  const separator = language.startsWith("zh") || language.startsWith("ja") ? "、" : ", ";
+  const primary = language.trim().replace(/_/g, "-").toLowerCase().split("-")[0];
+  let separator = ", ";
+  if (primary === "zh" || primary === "ja") {
+    separator = "、";
+  } else if (primary === "ar") {
+    separator = "، ";
+  }
   return names.join(separator);
 }

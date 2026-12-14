@@ -1,0 +1,36 @@
+{
+  "metadata": {
+    "displayName": "Vercel",
+    "description": "العمل على المشاريع وعمليات النشر والسجلات.",
+    "keywords": {
+      "deployments": "عمليات نشر",
+      "projects": "مشاريع",
+      "logs": "سجلات"
+    }
+  },
+  "authorization": {
+    "oauth": {
+      "displayName": "OAuth"
+    }
+  },
+  "mcp": {
+    "vercel": {
+      "displayName": "Vercel"
+    }
+  },
+  "views": {
+    "authorize": {
+      "title": "Vercel"
+    }
+  },
+  "vercel": {
+    "waiting": "في انتظار التفويض عبر المتصفح",
+    "openAuthorizationPage": "فتح صفحة تفويض Vercel",
+    "connected": "متصل بـ Vercel",
+    "connectedAs": "متصل باسم @{{username}}",
+    "disconnect": "قطع الاتصال"
+  },
+  "common": {
+    "cancel": "إلغاء"
+  }
+}

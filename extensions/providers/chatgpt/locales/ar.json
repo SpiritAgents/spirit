@@ -1,0 +1,19 @@
+{
+  "metadata": {
+    "displayName": "ChatGPT",
+    "description": "استخدم نماذج GPT مع اشتراكك في ChatGPT.",
+    "keywords": {
+      "chatgpt": "chatgpt",
+      "oauth": "oauth",
+      "provider": "مزوّد"
+    }
+  },
+  "auth": {
+    "oauth": {
+      "displayName": "تسجيل الدخول باستخدام ChatGPT"
+    }
+  },
+  "provider": {
+    "displayName": "ChatGPT"
+  }
+}

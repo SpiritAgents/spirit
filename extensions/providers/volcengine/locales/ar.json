@@ -1,0 +1,29 @@
+{
+  "metadata": {
+    "displayName": "Volcengine",
+    "description": "استخدم نماذج Doubao وغيرها عبر Volcengine API.",
+    "keywords": {
+      "volcengine": "volcengine",
+      "ark": "ark",
+      "provider": "مزوّد"
+    }
+  },
+  "provider": {
+    "displayName": "Volcengine",
+    "fields": {
+      "protocol": {
+        "label": "البروتوكول",
+        "description": "بروتوكول الاتصال المستخدم عند التواصل مع Volcengine Ark.",
+        "options": {
+          "chatCompletions": "Chat Completions",
+          "responses": "Responses"
+        }
+      },
+      "apiKey": {
+        "label": "مفتاح API",
+        "description": "مفتاح Volcengine Ark API الخاص بك.",
+        "placeholder": "أدخل مفتاح Volcengine Ark API"
+      }
+    }
+  }
+}

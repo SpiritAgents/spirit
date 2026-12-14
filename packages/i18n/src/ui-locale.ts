@@ -13,6 +13,7 @@ export const VALID_LANGUAGES = [
   "es",
   "pt-BR",
   "ru",
+  "ar",
 ] as const;
 
 export type ValidLanguage = (typeof VALID_LANGUAGES)[number];
@@ -55,6 +56,7 @@ export const LOCALE_DIRECTION: Readonly<Record<ValidLanguage, TextDirection>> = 
   es: "ltr",
   "pt-BR": "ltr",
   ru: "ltr",
+  ar: "rtl",
 };
 
 /**
@@ -110,6 +112,7 @@ export const LOCALE_LABEL_KEYS: Record<LanguagePreference, string> = {
   es: "settings.langEs",
   "pt-BR": "settings.langPtBR",
   ru: "settings.langRu",
+  ar: "settings.langAr",
 };
 
 export function isValidLanguage(v: string): v is ValidLanguage {

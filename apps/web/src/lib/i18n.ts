@@ -17,6 +17,7 @@ import {
   type ValidLanguage,
 } from "@spiritagent/i18n/ui-locale";
 import { flushDesktopRendererStorage } from "./desktop-renderer-storage";
+import { applyFontToDocument, getStoredFont } from "./font";
 import { readStorageItem, writeStorageItem } from "./safe-storage";
 
 export {
@@ -110,6 +111,7 @@ export function applyDocumentLanguage(
 
 function setDocumentLanguage(lang: ValidLanguage): void {
   applyDocumentLanguage(lang);
+  applyFontToDocument(getStoredFont());
   if (readStorageItem(RESOLVED_LANGUAGE_STORAGE_KEY) !== lang) {
     writeStorageItem(RESOLVED_LANGUAGE_STORAGE_KEY, lang);
     flushDesktopRendererStorage();

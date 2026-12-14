@@ -92,8 +92,8 @@ function buildDreamSubtitle(
   return parts.join(" · ");
 }
 
-function formatDreamTimestamp(updatedAtUnixMs: number): string {
-  return new Intl.DateTimeFormat("zh-Hans-CN", {
+function formatDreamTimestamp(updatedAtUnixMs: number, locale?: string): string {
+  return new Intl.DateTimeFormat(locale || i18n.resolvedLanguage || i18n.language || undefined, {
     month: "2-digit",
     day: "2-digit",
     hour: "2-digit",
@@ -149,7 +149,7 @@ function fallbackDreamSummaries(input: {
 }
 
 function DreamInfoNode({ data }: NodeProps<Node<DreamNodeData>>) {
-  const { t } = useTranslation();
+  const { t, i18n: activeI18n } = useTranslation();
   const interaction = useContext(DreamGraphInteractionContext);
   const dream = data.dream;
   const dreamId = dream?.id;
@@ -206,7 +206,10 @@ function DreamInfoNode({ data }: NodeProps<Node<DreamNodeData>>) {
           <div className="border-b border-border/60 px-4 py-3">
             <p className="line-clamp-2 text-sm font-normal text-foreground">{dream.title}</p>
             <p className="mt-1 text-[11px] text-muted-foreground">
-              {formatDreamTimestamp(dream.updatedAtUnixMs)}
+              {formatDreamTimestamp(
+                dream.updatedAtUnixMs,
+                activeI18n.resolvedLanguage ?? activeI18n.language,
+              )}
             </p>
             {tags.length > 0 ? (
               <div className="mt-2 flex flex-wrap gap-1.5">

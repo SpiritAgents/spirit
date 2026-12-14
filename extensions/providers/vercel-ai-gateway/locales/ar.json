@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Vercel AI Gateway",
+    "description": "استخدم أي نموذج عبر Vercel AI Gateway.",
+    "keywords": {
+      "vercel": "vercel",
+      "gateway": "بوابة",
+      "provider": "مزوّد"
+    }
+  },
+  "provider": {
+    "displayName": "Vercel AI Gateway",
+    "fields": {
+      "apiKey": {
+        "label": "مفتاح API",
+        "description": "مفتاح Vercel AI Gateway API الخاص بك.",
+        "placeholder": "vck_"
+      }
+    }
+  }
+}

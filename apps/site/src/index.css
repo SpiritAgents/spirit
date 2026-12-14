@@ -211,6 +211,12 @@ html.dark,
       -apple-system, BlinkMacSystemFont, "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic",
       "Segoe UI", sans-serif;
   }
+
+  html:lang(ar) {
+    --font-sans:
+      -apple-system, BlinkMacSystemFont, "SF Arabic", "Geeza Pro", "Segoe UI", Tahoma,
+      "Noto Sans Arabic", sans-serif;
+  }
 }
 
 @layer components {
