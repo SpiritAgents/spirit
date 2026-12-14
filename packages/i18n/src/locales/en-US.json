@@ -708,7 +708,8 @@
     "deviceAuthTokenLabel": "Pairing Token or URL",
     "deviceAuthTokenPlaceholder": "Paste pairing link or device token",
     "deviceAuthTokenInvalid": "Enter a valid device token or pairing link.",
-    "connectWithToken": "Connect"
+    "connectWithToken": "Connect",
+    "editAndRewindMessage": "Edit and Rewind Message"
   },
   "approval": {
     "title": {

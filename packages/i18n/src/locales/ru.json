@@ -718,7 +718,8 @@
     "deviceAuthTokenLabel": "Токен или URL сопряжения",
     "deviceAuthTokenPlaceholder": "Вставьте ссылку сопряжения или токен устройства",
     "deviceAuthTokenInvalid": "Введите действительный токен устройства или ссылку сопряжения.",
-    "connectWithToken": "Подключиться"
+    "connectWithToken": "Подключиться",
+    "editAndRewindMessage": "Изменить сообщение и откатить"
   },
   "approval": {
     "title": {

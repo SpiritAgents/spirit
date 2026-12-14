@@ -708,7 +708,8 @@
     "deviceAuthTokenLabel": "配對權杖或連結",
     "deviceAuthTokenPlaceholder": "貼上配對連結或裝置權杖",
     "deviceAuthTokenInvalid": "請輸入有效的裝置權杖或配對連結。",
-    "connectWithToken": "連線"
+    "connectWithToken": "連線",
+    "editAndRewindMessage": "編輯並回退訊息"
   },
   "approval": {
     "title": {

@@ -708,7 +708,8 @@
     "deviceAuthTokenLabel": "Jeton ou URL d’association",
     "deviceAuthTokenPlaceholder": "Collez le lien d’association ou le jeton de l’appareil",
     "deviceAuthTokenInvalid": "Saisissez un jeton d’appareil ou un lien d’association valide.",
-    "connectWithToken": "Se connecter"
+    "connectWithToken": "Se connecter",
+    "editAndRewindMessage": "Modifier et revenir à ce message"
   },
   "approval": {
     "title": {

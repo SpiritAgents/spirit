@@ -708,7 +708,8 @@
     "deviceAuthTokenLabel": "Token ou URL de pareamento",
     "deviceAuthTokenPlaceholder": "Cole o link de pareamento ou o token do dispositivo",
     "deviceAuthTokenInvalid": "Insira um token de dispositivo ou link de pareamento válido.",
-    "connectWithToken": "Conectar"
+    "connectWithToken": "Conectar",
+    "editAndRewindMessage": "Editar e retroceder mensagem"
   },
   "approval": {
     "title": {
