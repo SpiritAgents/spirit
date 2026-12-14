@@ -12,6 +12,7 @@ import { messagesByLocale, type Messages } from "@/i18n/messages";
 import { getSiteOrigin } from "@/content/site-document";
 import { getRootSectionTitle } from "@/lib/og/content";
 import { getOgMetadataFields } from "@/lib/og/model";
+import { buildAlternateLanguages } from "@/lib/seo-helpers.mjs";
 
 export type SitePage = "home" | "download" | "docs";
 
@@ -52,13 +53,14 @@ export function buildPageMetadata(localeParam: string, page: SitePage): Metadata
   const canonicalUrl = `${siteOrigin}${canonicalPath}`;
   const markdownUrl = `${siteOrigin}${canonicalPath}/index.md`;
 
-  const languages: Record<string, string> = {};
-  if (page === "home") {
-    languages["x-default"] = `${siteOrigin}/`;
-  }
-  for (const supportedLocale of SUPPORTED_LOCALES) {
-    languages[supportedLocale] = `${siteOrigin}${getLocalePath(supportedLocale, pathSuffix)}`;
-  }
+  const languages = buildAlternateLanguages({
+    siteOrigin,
+    entries: SUPPORTED_LOCALES.map((supportedLocale) => ({
+      locale: supportedLocale,
+      path: getLocalePath(supportedLocale, pathSuffix),
+    })),
+    xDefaultPath: page === "home" ? "/" : getLocalePath(DEFAULT_LOCALE, pathSuffix),
+  });
 
   const ogModel =
     page === "home"

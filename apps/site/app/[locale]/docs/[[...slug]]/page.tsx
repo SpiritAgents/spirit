@@ -5,10 +5,13 @@ import { DocsBody, DocsDescription, DocsPage, DocsTitle } from "fumadocs-ui/layo
 
 import { getMDXComponents } from "@/components/mdx";
 import { DocsTOC, DocsTOCPopover, DocsTOCProvider } from "@/components/docs-toc";
-import { isSupportedLocale } from "@/i18n/config";
+import { getSiteOrigin } from "@/content/site-document";
+import { DEFAULT_LOCALE, getOgLocale, isSupportedLocale, SUPPORTED_LOCALES } from "@/i18n/config";
+import { messagesByLocale } from "@/i18n/messages";
 import { FONT_WEIGHT_MEDIUM, FONT_WEIGHT_NORMAL } from "@/lib/typography";
 import { getOgMetadataFields } from "@/lib/og/model";
 import { resolveOgModel } from "@/lib/og/resolver";
+import { buildAlternateLanguages, formatDocsPageTitle } from "@/lib/seo-helpers.mjs";
 import { source, toRelativeLinkPage } from "@/lib/source";
 
 type PageProps = {
@@ -57,30 +60,50 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   const page = source.getPage(slug, locale);
   if (!page) notFound();
 
+  const appLocale = isSupportedLocale(locale) ? locale : DEFAULT_LOCALE;
+  const siteOrigin = getSiteOrigin();
+  const canonicalUrl = `${siteOrigin}${page.url}`;
+  const fullTitle = formatDocsPageTitle(
+    page.data.title,
+    messagesByLocale[appLocale].docs.metaTitle,
+  );
   const ogModel = resolveOgModel(locale, ["docs", ...(slug ?? [])]);
   const ogFields = ogModel ? getOgMetadataFields(ogModel) : { openGraph: {}, twitter: {} };
 
+  const alternateEntries = SUPPORTED_LOCALES.flatMap((supportedLocale) => {
+    const localized = source.getPage(slug, supportedLocale);
+    return localized ? [{ locale: supportedLocale, path: localized.url }] : [];
+  });
+  const defaultLocalePage = source.getPage(slug, DEFAULT_LOCALE);
+  const languages = buildAlternateLanguages({
+    siteOrigin,
+    entries: alternateEntries,
+    xDefaultPath: defaultLocalePage?.url ?? page.url,
+  });
+
   return {
-    title: page.data.title,
+    title: fullTitle,
     description: page.data.description,
     alternates: isSupportedLocale(locale)
       ? {
-          canonical: page.url,
+          canonical: canonicalUrl,
+          languages,
           types: {
-            "text/markdown": `${page.url}.md`,
+            "text/markdown": `${canonicalUrl}.md`,
           },
         }
       : undefined,
     openGraph: {
       type: "article",
-      title: page.data.title,
+      title: fullTitle,
       description: page.data.description,
-      url: page.url,
+      url: canonicalUrl,
+      locale: getOgLocale(appLocale),
       ...ogFields.openGraph,
     },
     twitter: {
       card: "summary",
-      title: page.data.title,
+      title: fullTitle,
       description: page.data.description,
       ...ogFields.twitter,
     },
