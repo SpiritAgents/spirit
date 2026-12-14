@@ -482,3 +482,65 @@ fn narrow_history_renders_markdown_table_without_splitting_borders() {
         );
     }
 }
+
+#[test]
+fn message_ranges_record_visual_row_bounds_for_wrapped_history() {
+    let mut app = build_view_model(ThreadMessage::new(
+        MessageRole::User,
+        "First prompt that wraps across multiple visual rows on a narrow viewport",
+    ));
+    app.history_truncated_before = 3;
+    app.messages.to_mut().push(ThreadMessage::new(
+        MessageRole::Agent,
+        "Long assistant response alpha beta gamma delta epsilon zeta eta theta iota kappa lambda",
+    ));
+    app.messages.to_mut().push(ThreadMessage::new(
+        MessageRole::User,
+        "Second user target marker",
+    ));
+
+    let mut cache = ConversationRenderCache::default();
+    let wrapped = build_wrapped_history_cached(&app, 24, &mut cache);
+    let plain_rows = wrapped.plain_rows();
+
+    assert_eq!(wrapped.message_ranges.len(), 3);
+    let first = wrapped.message_ranges[0];
+    let second = wrapped.message_ranges[1];
+    let third = wrapped.message_ranges[2];
+
+    assert_eq!(first.message_id, 4);
+    assert_eq!(second.message_id, 5);
+    assert_eq!(third.message_id, 6);
+
+    // Every range must cover multiple visual rows when wrapped and align exactly with plain_rows.
+    assert!(
+        first.end_line > first.start_line,
+        "first message wrapped across multiple visual rows: {first:?}"
+    );
+    assert!(
+        second.end_line > second.start_line,
+        "second message wrapped across multiple visual rows: {second:?}"
+    );
+    assert_eq!(
+        third.start_line,
+        second.end_line + 2,
+        "third message must start after wrapped second message and blank separator: {second:?} -> {third:?}"
+    );
+    assert!(
+        third.end_line < wrapped.total_visual_lines,
+        "third range must stay within total visual lines"
+    );
+
+    let first_start = plain_rows.get_row(first.start_line).unwrap();
+    assert!(
+        first_start.contains("First prompt"),
+        "expected first message at visual row {}, got {first_start:?}",
+        first.start_line
+    );
+    let third_start = plain_rows.get_row(third.start_line).unwrap();
+    assert!(
+        third_start.contains("Second user"),
+        "expected third message at visual row {}, got {third_start:?}",
+        third.start_line
+    );
+}

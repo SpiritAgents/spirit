@@ -410,4 +410,177 @@ mod tests {
         assert_eq!(next_top_line, 55);
         assert_eq!(60usize.saturating_sub(next_top_line), 5);
     }
+
+    #[test]
+    fn rewind_navigation_keeps_selected_message_on_screen_with_wrapped_history() {
+        use crate::{
+            model_registry::AppConfig,
+            ports::ApprovalLevel,
+            ui::{UiRenderFeedback, UiRuntimeState, draw_ui},
+            view::{MainInputMode, MessageRole, RewindPickerView, ThreadMessage, TuiViewModel},
+        };
+        use ratatui::{Terminal, backend::TestBackend};
+        use std::{borrow::Cow, collections::HashMap};
+
+        let messages = vec![
+            ThreadMessage::new(MessageRole::User, "TURN_ONE_MARKER"),
+            ThreadMessage::new(
+                MessageRole::Agent,
+                "Wrapped assistant paragraph one with many words so it expands across many visual rows inside a narrow conversation panel.",
+            ),
+            ThreadMessage::new(MessageRole::User, "TURN_TWO_MARKER"),
+            ThreadMessage::new(
+                MessageRole::Agent,
+                "Wrapped assistant paragraph two with many words so logical and visual line indices diverge sharply before the later prompts.",
+            ),
+            ThreadMessage::new(MessageRole::User, "TURN_THREE_MARKER"),
+            ThreadMessage::new(
+                MessageRole::Agent,
+                "Wrapped assistant paragraph three with additional text to ensure the history exceeds the terminal viewport height.",
+            ),
+            ThreadMessage::new(MessageRole::User, "TURN_FOUR_MARKER"),
+        ];
+
+        let mut state = ConversationUiState::default();
+        let mut runtime = UiRuntimeState::default();
+        let mut terminal = Terminal::new(TestBackend::new(28, 12)).expect("test terminal");
+
+        let draw_and_capture = |terminal: &mut Terminal<TestBackend>,
+                                runtime: &mut UiRuntimeState,
+                                state: &mut ConversationUiState,
+                                selected_message_id: usize|
+         -> String {
+            let app = TuiViewModel {
+                input: Cow::Borrowed(""),
+                input_cursor: 0,
+                input_mode: MainInputMode::Agent,
+                shell_mode_active: false,
+                pending_image_paths: Cow::Owned(vec![]),
+                pending_mcp_resources: Cow::Owned(vec![]),
+                loop_enabled: false,
+                approval_level: ApprovalLevel::Default,
+                history_truncated_before: 0,
+                messages: Cow::Borrowed(&messages),
+                assistant_aux_by_message: Cow::Owned(HashMap::new()),
+                config: Cow::Owned(AppConfig::default()),
+                show_aux_details: false,
+                input_suggestion_kind: None,
+                input_suggestion_loading: false,
+                slash_suggestions: Cow::Owned(vec![]),
+                selected_suggestion: 0,
+                rewind_picker: Some(RewindPickerView {
+                    selected_message_id,
+                    selectable_message_ids: vec![1, 3, 5, 7],
+                }),
+                fork_picker: None,
+                model_picker_active: false,
+                model_picker_index: 0,
+                model_picker_items: Cow::Owned(vec![]),
+                language_picker_active: false,
+                language_picker_index: 0,
+                approval_picker_active: false,
+                approval_picker_index: 0,
+                tui_picker_active: false,
+                tui_picker_index: 0,
+                mode_picker_active: false,
+                mode_picker_index: 0,
+                thread_picker_active: false,
+                thread_picker_index: 0,
+                thread_picker_sessions: Cow::Owned(vec![]),
+                subagent_picker_active: false,
+                subagent_picker_index: 0,
+                subagent_sessions: vec![],
+                subagent_view: None,
+                subagent_history_offset_from_bottom: 0,
+                pending_subagent_approval: None,
+                subagent_approval_input: None,
+                image_picker_active: false,
+                image_picker_index: 0,
+                image_picker_files: Cow::Owned(vec![]),
+                marketplace_view: None,
+                bottom_form: None,
+                history_offset_from_bottom: state.history_offset_from_bottom,
+                pending_response_active: false,
+                move_background_hint_visible: false,
+                pending_assistant_msg_index: None,
+                pending_aux: None,
+                thinking_spinner_index: 0,
+                persisted_standalone_pending_aux: None,
+                persisted_standalone_pending_aux_anchor: None,
+                cli_ui_hooks: Cow::Owned(vec![]),
+                todo_strip: None,
+                conversation_sel_anchor: None,
+                conversation_sel_head: None,
+                inline_mode: false,
+                committed_history_lines: 0,
+            };
+
+            let mut feedback = UiRenderFeedback::default();
+            terminal
+                .draw(|frame| {
+                    feedback = draw_ui(frame, &app, runtime);
+                })
+                .expect("draw_ui succeeds");
+            let panel = feedback
+                .conversation_panel
+                .expect("conversation panel feedback");
+            state.history_offset_from_bottom = panel.history_offset_from_bottom;
+            state.note_panel(panel.hit, panel.plain_rows, panel.message_ranges);
+
+            let buf = terminal.backend().buffer();
+            let mut rendered = String::new();
+            for y in panel.hit.y..panel.hit.y.saturating_add(panel.hit.h) {
+                for x in panel.hit.x..panel.hit.x.saturating_add(panel.hit.w) {
+                    rendered.push_str(buf[(x, y)].symbol());
+                }
+                rendered.push('\n');
+            }
+            rendered
+        };
+
+        let targets = [
+            (7usize, "TURN_FOUR_MARKER"),
+            (5usize, "TURN_THREE_MARKER"),
+            (3usize, "TURN_TWO_MARKER"),
+            (1usize, "TURN_ONE_MARKER"),
+        ];
+
+        // Start at bottom on the latest user turn.
+        let initial_screen =
+            draw_and_capture(&mut terminal, &mut runtime, &mut state, targets[0].0);
+        assert!(
+            initial_screen.contains(targets[0].1),
+            "initial target missing from viewport:\n{initial_screen}"
+        );
+
+        // Step up through all earlier turns.
+        for pair in targets.windows(2) {
+            state.anchor_rewind_message_to_current_row(pair[0].0, pair[1].0);
+            let screen = draw_and_capture(&mut terminal, &mut runtime, &mut state, pair[1].0);
+            assert!(
+                screen.contains(pair[1].1),
+                "stepping up from {} to {} hid target off-screen:\n{screen}",
+                pair[0].0,
+                pair[1].0
+            );
+        }
+
+        // Step back down through all later turns.
+        let forward_targets = [
+            (1usize, "TURN_ONE_MARKER"),
+            (3usize, "TURN_TWO_MARKER"),
+            (5usize, "TURN_THREE_MARKER"),
+            (7usize, "TURN_FOUR_MARKER"),
+        ];
+        for pair in forward_targets.windows(2) {
+            state.anchor_rewind_message_to_current_row(pair[0].0, pair[1].0);
+            let screen = draw_and_capture(&mut terminal, &mut runtime, &mut state, pair[1].0);
+            assert!(
+                screen.contains(pair[1].1),
+                "stepping down from {} to {} hid target off-screen:\n{screen}",
+                pair[0].0,
+                pair[1].0
+            );
+        }
+    }
 }

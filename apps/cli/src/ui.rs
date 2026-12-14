@@ -65,6 +65,7 @@ pub struct UiRenderFeedback {
     pub inline_content_bottom: Option<u16>,
 }
 
+/// Inclusive visual row bounds of a rendered message in wrapped conversation history.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ConversationMessageRenderRange {
     pub message_id: usize,
