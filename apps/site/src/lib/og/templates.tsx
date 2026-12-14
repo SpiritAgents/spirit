@@ -5,6 +5,7 @@ import { ImageResponse } from "next/og";
 
 import { getLocaleDirection } from "@/i18n/config";
 
+import { shapeRtlLineForSatori } from "./arabic";
 import { loadOgFonts } from "./fonts";
 import { getOgTemplateLayout } from "./layout";
 import { getOgLogoDataUri } from "./logo";
@@ -22,6 +23,8 @@ export function getOgSourceText(model: OgModel): string {
 export async function renderOgImage(model: OgModel): Promise<ImageResponse> {
   const { fonts, fontFamily, text } = await loadOgFonts(getOgSourceText(model), model.locale);
   const layout = getOgTemplateLayout(getLocaleDirection(model.locale));
+  const formatLeaf = (value: string) =>
+    layout.direction === "rtl" ? shapeRtlLineForSatori(value) : value;
   const logoSize = model.kind === "home" ? 107 : model.kind === "section" ? 72 : 57;
   const logo = await getOgLogoDataUri(logoSize);
 
@@ -68,7 +71,7 @@ export async function renderOgImage(model: OgModel): Promise<ImageResponse> {
             direction: layout.direction,
           }}
         >
-          {text}
+          {formatLeaf(text)}
         </div>
       </div>,
       { width: OG_WIDTH, height: OG_HEIGHT, fonts, headers: { "Cache-Control": CACHE_CONTROL } },
@@ -135,17 +138,17 @@ export async function renderOgImage(model: OgModel): Promise<ImageResponse> {
               direction: layout.direction,
             }}
           >
-            {eyebrow}
+            {formatLeaf(eyebrow)}
           </div>
         ) : null}
         {explicitTitleLines.length > 1 ? (
           explicitTitleLines.slice(0, 2).map((line, index) => (
             <div key={index} style={{ ...titleStyle, lineClamp: 1 }}>
-              {line}
+              {formatLeaf(line)}
             </div>
           ))
         ) : (
-          <div style={{ ...titleStyle, lineClamp: 2 }}>{title}</div>
+          <div style={{ ...titleStyle, lineClamp: 2 }}>{formatLeaf(title)}</div>
         )}
       </div>
     </div>,

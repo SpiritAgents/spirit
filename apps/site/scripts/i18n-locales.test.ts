@@ -30,7 +30,8 @@ const defaultKeys = collectLeafKeys(defaultMessages).sort();
 
 test("all site locale JSON files match en-US key structure", () => {
   assert.ok(localeNames.includes(DEFAULT_LOCALE));
-  assert.equal(localeNames.length, 10);
+  assert.ok(localeNames.includes("ar"));
+  assert.equal(localeNames.length, 11);
 
   for (const locale of localeNames) {
     const messages = readLocaleJson(locale);

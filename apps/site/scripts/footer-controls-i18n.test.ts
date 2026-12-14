@@ -17,7 +17,7 @@ const localeNames = readdirSync(LOCALES_DIR)
   .sort();
 
 test("all site locales provide non-empty footer theme and language switcher labels", () => {
-  assert.equal(localeNames.length, 10);
+  assert.equal(localeNames.length, 11);
 
   for (const locale of localeNames) {
     const data = JSON.parse(readFileSync(new URL(`${locale}.json`, LOCALES_DIR), "utf8")) as {

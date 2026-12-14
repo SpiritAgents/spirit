@@ -42,6 +42,7 @@ await expectPng("/og/zh-Hant-TW/docs");
 await expectPng("/og/ja/docs");
 await expectPng("/og/ko/docs");
 await expectPng("/og/ru/docs");
+await expectPng("/og/ar/docs");
 
 await expectNotFound("/og/en-US/blog");
 await expectNotFound("/og/en-US/blog/a-nonexistent-blog-entry");

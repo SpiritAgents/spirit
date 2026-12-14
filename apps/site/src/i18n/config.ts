@@ -9,6 +9,7 @@ export const SUPPORTED_LOCALES = [
   "es",
   "pt-BR",
   "ru",
+  "ar",
 ] as const;
 
 export type AppLocale = (typeof SUPPORTED_LOCALES)[number];
@@ -74,6 +75,7 @@ const OG_LOCALE: Record<AppLocale, string> = {
   es: "es_ES",
   "pt-BR": "pt_BR",
   ru: "ru_RU",
+  ar: "ar_AR",
 };
 
 const LOCALE_LABELS: Record<AppLocale, string> = {
@@ -87,6 +89,7 @@ const LOCALE_LABELS: Record<AppLocale, string> = {
   es: "Español",
   "pt-BR": "Português (Brasil)",
   ru: "Русский",
+  ar: "العربية",
 };
 
 export function isSupportedLocale(value: string | null | undefined): value is AppLocale {
@@ -123,6 +126,7 @@ function matchLanguageTag(tag: string): AppLocale | null {
   if (normalized.startsWith("fr")) return "fr";
   if (normalized.startsWith("es")) return "es";
   if (normalized.startsWith("ru")) return "ru";
+  if (normalized.startsWith("ar")) return "ar";
   if (normalized.startsWith("en")) return "en-US";
   return null;
 }

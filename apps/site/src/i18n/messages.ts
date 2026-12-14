@@ -1,5 +1,6 @@
 import type { AppLocale } from "@/i18n/config";
 import { hydrateMessages } from "@/i18n/hydrate";
+import ar from "@/i18n/locales/ar.json";
 import de from "@/i18n/locales/de.json";
 import enUS from "@/i18n/locales/en-US.json";
 import es from "@/i18n/locales/es.json";
@@ -361,4 +362,5 @@ export const messagesByLocale: Record<AppLocale, Messages> = {
   es: hydrateMessages(es),
   "pt-BR": hydrateMessages(ptBR),
   ru: hydrateMessages(ru),
+  ar: hydrateMessages(ar),
 };

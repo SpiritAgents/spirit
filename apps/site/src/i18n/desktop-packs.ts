@@ -1,3 +1,4 @@
+import desktopAr from "../../../../packages/i18n/src/locales/ar.json";
 import desktopDe from "../../../../packages/i18n/src/locales/de.json";
 import desktopEnUS from "../../../../packages/i18n/src/locales/en-US.json";
 import desktopEs from "../../../../packages/i18n/src/locales/es.json";
@@ -20,6 +21,7 @@ const DESKTOP_PACKS = {
   es: desktopEs,
   "pt-BR": desktopPtBR,
   ru: desktopRu,
+  ar: desktopAr,
 } as const;
 
 export function getDesktopPack(locale: string): Record<string, unknown> {
