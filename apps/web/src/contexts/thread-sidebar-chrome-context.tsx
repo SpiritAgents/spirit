@@ -5,7 +5,6 @@ import {
   useEffect,
   useLayoutEffect,
   useMemo,
-  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -19,12 +18,23 @@ import {
   readThreadSidebarWidthPx,
 } from "@/lib/layout-prefs";
 
+export function threadSidebarOverlayWidthExpression(widthPx: number): string {
+  return `min(${widthPx}px, 85vw)`;
+}
+
 type ThreadSidebarChromeContextValue = {
   open: boolean;
   widthPx: number;
   effectiveWidthPx: number;
   dockedMaxWidthPx: number;
   compactViewport: boolean;
+  /** True once the sidebar renders as a floating overlay drawer (false while playing the docked auto-collapse). */
+  overlayMode: boolean;
+  /** True while an open docked sidebar is finishing its 300ms collapse after crossing below the compact breakpoint. */
+  dockedAutoCollapsing: boolean;
+  /** CSS width expression used by the floating overlay drawer (and its translucency occlusion mask). */
+  overlayWidth: string;
+  finishDockedAutoCollapse(): void;
   setWidthPx(next: number): void;
   setResizing(next: boolean): void;
   toggle(): void;
@@ -54,31 +64,32 @@ export function ThreadSidebarChromeProvider({
   const [open, setOpen] = useState(() => !isCompactViewportWidth());
   const [widthPx, setWidthPxState] = useState(readThreadSidebarWidthPx);
   const [resizing, setResizingState] = useState(false);
-  const openRef = useRef(open);
-  useLayoutEffect(() => {
-    openRef.current = open;
-  }, [open]);
-  const prevCompactRef = useRef(compactViewport);
-  const autoCollapsedForCompactRef = useRef(false);
+  const [dockedAutoCollapsing, setDockedAutoCollapsing] = useState(false);
+  const [prevCompactViewport, setPrevCompactViewport] = useState(compactViewport);
 
+  if (prevCompactViewport !== compactViewport) {
+    setPrevCompactViewport(compactViewport);
+    if (compactViewport) {
+      if (open) {
+        // Collapse through the docked shell first so narrowing plays the normal docked collapse
+        // animation without snapping to an overlay drawer or flashing the backdrop.
+        setOpen(false);
+        setDockedAutoCollapsing(true);
+      }
+    } else if (dockedAutoCollapsing) {
+      // Widening back stays closed; any in-flight docked collapse simply finishes in docked mode.
+      setDockedAutoCollapsing(false);
+    }
+  }
+
+  const overlayMode = compactViewport && !dockedAutoCollapsing;
   const dockedMaxWidthPx = computeDockedThreadSidebarMaxWidthPx(viewportWidth, workspaceToolsOpen);
   const effectiveWidthPx = Math.min(widthPx, dockedMaxWidthPx);
+  const overlayWidth = threadSidebarOverlayWidthExpression(widthPx);
 
-  useEffect(() => {
-    const wasCompact = prevCompactRef.current;
-    prevCompactRef.current = compactViewport;
-    if (!wasCompact && compactViewport) {
-      if (openRef.current) {
-        autoCollapsedForCompactRef.current = true;
-        setOpen(false);
-      }
-      return;
-    }
-    if (wasCompact && !compactViewport && autoCollapsedForCompactRef.current) {
-      autoCollapsedForCompactRef.current = false;
-      setOpen(true);
-    }
-  }, [compactViewport]);
+  const finishDockedAutoCollapse = useCallback(() => {
+    setDockedAutoCollapsing(false);
+  }, []);
 
   const setWidthPx = useCallback((next: number) => {
     setWidthPxState(next);
@@ -89,17 +100,17 @@ export function ThreadSidebarChromeProvider({
   }, []);
 
   const toggle = useCallback(() => {
-    autoCollapsedForCompactRef.current = false;
+    setDockedAutoCollapsing(false);
     setOpen((current) => !current);
   }, []);
 
   const openSidebar = useCallback(() => {
-    autoCollapsedForCompactRef.current = false;
+    setDockedAutoCollapsing(false);
     setOpen(true);
   }, []);
 
   const closeSidebar = useCallback(() => {
-    autoCollapsedForCompactRef.current = false;
+    setDockedAutoCollapsing(false);
     setOpen(false);
   }, []);
 
@@ -116,12 +127,12 @@ export function ThreadSidebarChromeProvider({
     // On compact viewports the sidebar renders as an overlay drawer taking 0px of flow width.
     root.style.setProperty(
       "--spirit-thread-sidebar-shell-width",
-      compactViewport ? "0px" : threadSidebarShellWidth(open, effectiveWidthPx),
+      overlayMode ? "0px" : threadSidebarShellWidth(open, effectiveWidthPx),
     );
     // Keep the expanded sidebar width available independently so macOS windowed pinned chrome
     // interpolates cleanly between expanded-sidebar-right and collapsed-left endpoints.
     root.style.setProperty("--spirit-thread-sidebar-width", `${effectiveWidthPx}px`);
-  }, [compactViewport, effectiveWidthPx, open]);
+  }, [effectiveWidthPx, open, overlayMode]);
 
   useLayoutEffect(() => {
     const root = document.documentElement;
@@ -142,6 +153,10 @@ export function ThreadSidebarChromeProvider({
       effectiveWidthPx,
       dockedMaxWidthPx,
       compactViewport,
+      overlayMode,
+      dockedAutoCollapsing,
+      overlayWidth,
+      finishDockedAutoCollapse,
       setWidthPx,
       setResizing,
       toggle,
@@ -151,10 +166,14 @@ export function ThreadSidebarChromeProvider({
     [
       closeSidebar,
       compactViewport,
+      dockedAutoCollapsing,
       dockedMaxWidthPx,
       effectiveWidthPx,
+      finishDockedAutoCollapse,
       open,
       openSidebar,
+      overlayMode,
+      overlayWidth,
       setResizing,
       setWidthPx,
       toggle,

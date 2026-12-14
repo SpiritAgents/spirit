@@ -64,6 +64,8 @@ function SidebarProbe() {
         {JSON.stringify({
           open: chrome.open,
           compactViewport: chrome.compactViewport,
+          overlayMode: chrome.overlayMode,
+          dockedAutoCollapsing: chrome.dockedAutoCollapsing,
           effectiveWidthPx: chrome.effectiveWidthPx,
           dockedMaxWidthPx: chrome.dockedMaxWidthPx,
         })}
@@ -225,18 +227,111 @@ describe("responsive shell layout", () => {
     }
   });
 
-  it("auto-collapses an open desktop sidebar when resizing below the compact breakpoint and restores when widening back", () => {
+  it("plays the docked collapse animation without flashing the overlay backdrop when narrowing, then enters overlay mode on manual reopen and stays closed when widening back", () => {
     setViewportWidth(1200);
 
     render(
       <WorkspaceToolsChromeProvider>
         <ThreadSidebarChromeProvider>
           <SidebarProbe />
+          <ThreadSidebarShell>
+            <div>Sidebar Content</div>
+          </ThreadSidebarShell>
         </ThreadSidebarChromeProvider>
       </WorkspaceToolsChromeProvider>,
     );
 
+    const dockedShell = document.querySelector<HTMLElement>(
+      '[data-spirit-surface="thread-sidebar-shell"]',
+    );
+    expect(dockedShell).not.toBeNull();
+    expect(dockedShell?.getAttribute("data-overlay")).toBeNull();
+    expect(dockedShell?.style.width).toBe("200px");
     expect(JSON.parse(screen.getByTestId("sidebar-state").textContent ?? "{}").open).toBe(true);
+
+    // Narrowing below the compact breakpoint collapses via the existing docked shell (no overlay snap or backdrop).
+    act(() => {
+      setViewportWidth(390);
+    });
+    expect(JSON.parse(screen.getByTestId("sidebar-state").textContent ?? "{}")).toMatchObject({
+      open: false,
+      compactViewport: true,
+      overlayMode: false,
+      dockedAutoCollapsing: true,
+    });
+    const collapsingShell = document.querySelector<HTMLElement>(
+      '[data-spirit-surface="thread-sidebar-shell"]',
+    );
+    expect(collapsingShell).toBe(dockedShell);
+    expect(collapsingShell?.getAttribute("data-overlay")).toBeNull();
+    expect(collapsingShell?.style.width).toBe("0px");
+    expect(document.querySelector('[data-spirit-surface="thread-sidebar-backdrop"]')).toBeNull();
+
+    // Once the docked width collapse finishes, it settles invisibly at 0px into closed overlay mode.
+    act(() => {
+      const event = new Event("transitionend", { bubbles: true });
+      Object.defineProperty(event, "propertyName", { value: "width" });
+      collapsingShell!.dispatchEvent(event);
+    });
+    expect(JSON.parse(screen.getByTestId("sidebar-state").textContent ?? "{}")).toMatchObject({
+      open: false,
+      compactViewport: true,
+      overlayMode: true,
+      dockedAutoCollapsing: false,
+    });
+    const overlayShell = document.querySelector<HTMLElement>(
+      '[data-spirit-surface="thread-sidebar-shell"]',
+    );
+    expect(overlayShell?.getAttribute("data-overlay")).toBe("true");
+    expect(overlayShell?.style.width).toBe("0px");
+    expect(
+      document
+        .querySelector('[data-spirit-surface="thread-sidebar-backdrop"]')
+        ?.getAttribute("data-state"),
+    ).toBe("closed");
+
+    // Manually reopening in compact mode opens the floating overlay drawer.
+    fireEvent.click(screen.getByRole("button", { name: "toggle-sidebar" }));
+    expect(overlayShell?.style.width).toBe("min(200px, 85vw)");
+    expect(
+      document
+        .querySelector('[data-spirit-surface="thread-sidebar-backdrop"]')
+        ?.getAttribute("data-state"),
+    ).toBe("open");
+
+    // Closing and widening back above the compact breakpoint does NOT auto-reopen the sidebar.
+    fireEvent.click(screen.getByRole("button", { name: "toggle-sidebar" }));
+    expect(overlayShell?.style.width).toBe("0px");
+
+    act(() => {
+      setViewportWidth(1024);
+    });
+    expect(JSON.parse(screen.getByTestId("sidebar-state").textContent ?? "{}")).toMatchObject({
+      open: false,
+      compactViewport: false,
+      overlayMode: false,
+      dockedAutoCollapsing: false,
+    });
+    const widenedShell = document.querySelector<HTMLElement>(
+      '[data-spirit-surface="thread-sidebar-shell"]',
+    );
+    expect(widenedShell?.getAttribute("data-overlay")).toBeNull();
+    expect(widenedShell?.style.width).toBe("0px");
+  });
+
+  it("stays closed when widening back after an auto-collapse without manual reopen", () => {
+    setViewportWidth(1200);
+
+    render(
+      <WorkspaceToolsChromeProvider>
+        <ThreadSidebarChromeProvider>
+          <SidebarProbe />
+          <ThreadSidebarShell>
+            <div>Sidebar Content</div>
+          </ThreadSidebarShell>
+        </ThreadSidebarChromeProvider>
+      </WorkspaceToolsChromeProvider>,
+    );
 
     act(() => {
       setViewportWidth(390);
@@ -250,8 +345,10 @@ describe("responsive shell layout", () => {
       setViewportWidth(1024);
     });
     expect(JSON.parse(screen.getByTestId("sidebar-state").textContent ?? "{}")).toMatchObject({
-      open: true,
+      open: false,
       compactViewport: false,
+      overlayMode: false,
+      dockedAutoCollapsing: false,
     });
   });
 

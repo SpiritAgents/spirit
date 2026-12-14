@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from "react";
+import { useCallback, useEffect, type ReactNode, type TransitionEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { ThreadSidebarShell as SharedThreadSidebarShell } from "@spiritagent/ui/chrome/thread-sidebar-shell";
 import { DESKTOP_TRANSLUCENCY_SIDEBAR_TINT_CLASS } from "@spiritagent/ui/chrome/chrome-tokens";
@@ -6,6 +6,10 @@ import { cn } from "@spiritagent/ui/cn";
 
 import { useThreadSidebarChrome } from "@/contexts/thread-sidebar-chrome-context";
 import { writeThreadSidebarWidthPx } from "@/lib/layout-prefs";
+import { prefersReducedMotion } from "@/lib/reduce-motion";
+
+/** Slightly longer than SharedThreadSidebarShell's 300ms width collapse transition. */
+const DOCKED_AUTO_COLLAPSE_SETTLE_FALLBACK_MS = 360;
 
 const HIGHER_LAYER_OVERLAY_SELECTOR = [
   '[data-slot="dialog-content"][data-state="open"]',
@@ -41,17 +45,47 @@ export function ThreadSidebarShell({
   const { t } = useTranslation();
   const {
     open,
-    widthPx,
     effectiveWidthPx,
     dockedMaxWidthPx,
-    compactViewport,
+    overlayMode,
+    dockedAutoCollapsing,
+    overlayWidth,
+    finishDockedAutoCollapse,
     setWidthPx,
     setResizing,
     closeSidebar,
   } = useThreadSidebarChrome();
 
   useEffect(() => {
-    if (!compactViewport || !open) {
+    if (!dockedAutoCollapsing) {
+      return;
+    }
+    if (prefersReducedMotion()) {
+      finishDockedAutoCollapse();
+      return;
+    }
+    const timer = window.setTimeout(
+      finishDockedAutoCollapse,
+      DOCKED_AUTO_COLLAPSE_SETTLE_FALLBACK_MS,
+    );
+    return () => window.clearTimeout(timer);
+  }, [dockedAutoCollapsing, finishDockedAutoCollapse]);
+
+  const handleDockedTransitionEnd = useCallback(
+    (event: TransitionEvent<HTMLDivElement>) => {
+      if (
+        dockedAutoCollapsing &&
+        event.target === event.currentTarget &&
+        event.propertyName === "width"
+      ) {
+        finishDockedAutoCollapse();
+      }
+    },
+    [dockedAutoCollapsing, finishDockedAutoCollapse],
+  );
+
+  useEffect(() => {
+    if (!overlayMode || !open) {
       return;
     }
     const onKeyDown = (event: KeyboardEvent) => {
@@ -79,10 +113,9 @@ export function ThreadSidebarShell({
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [closeSidebar, compactViewport, open]);
+  }, [closeSidebar, open, overlayMode]);
 
-  if (compactViewport) {
-    const drawerWidth = `min(${widthPx}px, 85vw)`;
+  if (overlayMode) {
     return (
       <>
         <div
@@ -105,14 +138,14 @@ export function ThreadSidebarShell({
             "transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none motion-reduce:duration-0",
             className,
           )}
-          style={{ width: open ? drawerWidth : "0px" }}
+          style={{ width: open ? overlayWidth : "0px" }}
           aria-hidden={!open}
           inert={!open}
         >
           <div
             data-spirit-surface="thread-sidebar"
             className="h-full min-w-0 shrink-0 overflow-hidden"
-            style={{ width: drawerWidth }}
+            style={{ width: overlayWidth }}
           >
             {children}
           </div>
@@ -128,6 +161,7 @@ export function ThreadSidebarShell({
       onWidthChange={setWidthPx}
       onWidthCommit={writeThreadSidebarWidthPx}
       onResizingChange={setResizing}
+      onTransitionEnd={dockedAutoCollapsing ? handleDockedTransitionEnd : undefined}
       resizeAriaLabel={t("threadSidebar.resizeWidth")}
       minWidthPx={minWidthPx}
       maxWidthPx={maxWidthPx ?? dockedMaxWidthPx}

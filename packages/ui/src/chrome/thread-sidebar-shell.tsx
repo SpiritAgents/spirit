@@ -7,6 +7,7 @@ import {
   type KeyboardEvent,
   type PointerEvent,
   type ReactNode,
+  type TransitionEvent,
 } from "react";
 
 import { cn } from "../cn.js";
@@ -34,6 +35,7 @@ export type ThreadSidebarShellProps = {
   useTranslucency?: boolean;
   /** All-mode content tint; when false with native material on, the split uses the stronger Sidebar-only line. */
   useContentTranslucency?: boolean;
+  onTransitionEnd?: (event: TransitionEvent<HTMLDivElement>) => void;
   children: ReactNode;
   className?: string;
 };
@@ -49,6 +51,7 @@ export function ThreadSidebarShell({
   maxWidthPx: maxWidthPxProp,
   useTranslucency = false,
   useContentTranslucency = false,
+  onTransitionEnd,
   children,
   className,
 }: ThreadSidebarShellProps) {
@@ -195,6 +198,7 @@ export function ThreadSidebarShell({
         className,
       )}
       style={{ width: shellWidth }}
+      onTransitionEnd={onTransitionEnd}
     >
       <div
         role="separator"
