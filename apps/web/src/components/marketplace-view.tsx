@@ -715,7 +715,7 @@ export function MarketplaceView({
                       defaultCurrentTabStopId={resolvedActiveSourceId}
                     >
                       <div
-                        className="flex items-center gap-1 overflow-x-visible whitespace-nowrap pb-3 pt-6"
+                        className="-mx-1 flex items-center gap-1 overflow-x-auto overscroll-x-contain whitespace-nowrap px-1 pb-3 pt-6"
                         role="tablist"
                         aria-label={t("marketplace.tabsLabel")}
                       >
@@ -798,9 +798,11 @@ export function MarketplaceView({
                         // No category sections at all: the flat list is not
                         // truncated — with nothing sectioned below it, a long list
                         // hides nothing.
-                        <div className="grid w-full grid-cols-1 gap-2 sm:grid-cols-2">
-                          {restExtensions.map(renderExtensionRow)}
-                        </div>
+                        <RovingFocusGrid asChild>
+                          <div className="grid w-full grid-cols-1 gap-2 sm:grid-cols-2">
+                            {restExtensions.map(renderExtensionRow)}
+                          </div>
+                        </RovingFocusGrid>
                       ) : null}
                     </>
                   )}
@@ -858,6 +860,7 @@ export function MarketplaceView({
                         ref={searchInputRef}
                         value={searchText}
                         onChange={(event) => setSearchText(event.target.value)}
+                        aria-label={t("marketplace.searchPlaceholder")}
                         placeholder={t("marketplace.searchPlaceholder")}
                         className={cn(DESKTOP_FORM_INPUT_INNER, "pl-9 pr-3.5")}
                       />
