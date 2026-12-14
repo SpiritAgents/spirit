@@ -28,6 +28,7 @@ import {
 import { registerDesktopAttention } from "./desktop-attention.js";
 import type { DesktopConfigFlagsReader } from "./desktop-config-flags.js";
 import {
+  clampUiLayoutScaleValue,
   readTrafficLightPositionFromFile,
   readUiLayoutScaleFromFile,
 } from "./desktop-config-flags.js";
@@ -50,8 +51,40 @@ import {
 } from "./window-state.js";
 import type { WorkspacePtyManager } from "./workspace-pty.js";
 
-/** Must match `titleBarOverlay.height` and the custom title bar CSS height (px). */
+/** Must match `titleBarOverlay.height` and the custom title bar CSS height (px) at scale=1. */
 const TITLE_BAR_OVERLAY_HEIGHT = 32;
+const windowDarkContent = new WeakMap<BrowserWindow, boolean>();
+const windowUiLayoutScale = new WeakMap<BrowserWindow, number>();
+
+export function computeWin32TitleBarOverlayHeight(scale: number): number {
+  const normalized = Number.isFinite(scale) ? clampUiLayoutScaleValue(scale) : 1;
+  return Math.round(TITLE_BAR_OVERLAY_HEIGHT * normalized);
+}
+
+function win32TitleBarOverlayOptions(
+  darkContent: boolean,
+  scale: number,
+): Electron.TitleBarOverlayOptions {
+  return {
+    height: computeWin32TitleBarOverlayHeight(scale),
+    color: "#00000000",
+    symbolColor: darkContent ? "#f5f5f5" : "#1f1f1f",
+  };
+}
+
+export function syncWin32TitleBarOverlayScale(window: BrowserWindow, scale: number): void {
+  const normalized = Number.isFinite(scale) ? clampUiLayoutScaleValue(scale) : 1;
+  windowUiLayoutScale.set(window, normalized);
+  if (process.platform !== "win32" || window.isDestroyed()) {
+    return;
+  }
+  const darkContent = windowDarkContent.get(window) ?? nativeTheme.shouldUseDarkColors;
+  try {
+    window.setTitleBarOverlay(win32TitleBarOverlayOptions(darkContent, normalized));
+  } catch {
+    // Ignore when the overlay is not enabled or the platform does not support it
+  }
+}
 /** Matches the Void dark `--background` (#000000) in `src/styles.css`; used when translucency is off. */
 const WIN32_APP_BACKGROUND_DARK = "#000000";
 const WIN32_APP_BACKGROUND_LIGHT = "#fafafa";
@@ -192,6 +225,7 @@ export function applyNativeWindowBackdrop(
   configFlags: DesktopConfigFlagsReader,
   translucencyOverride?: boolean,
 ): void {
+  windowDarkContent.set(window, darkContent);
   const translucencyEnabled =
     translucencyOverride ?? isNativeTranslucencyEnabled(configFlags.readTranslucency());
 
@@ -220,13 +254,14 @@ export function applyNativeWindowBackdrop(
   syncWindowsImmersiveDarkMode(window, darkContent);
 
   try {
+    const scale =
+      windowUiLayoutScale.get(window) ??
+      (typeof window.webContents?.getZoomFactor === "function"
+        ? window.webContents.getZoomFactor()
+        : 1);
     // Transparent overlay: background and bottom border are painted by the page showing
     // through, and the system only draws the three button glyphs.
-    window.setTitleBarOverlay({
-      height: TITLE_BAR_OVERLAY_HEIGHT,
-      color: "#00000000",
-      symbolColor: darkContent ? "#f5f5f5" : "#1f1f1f",
-    });
+    window.setTitleBarOverlay(win32TitleBarOverlayOptions(darkContent, scale));
   } catch {
     // Ignore when the overlay is not enabled or the platform does not support it
   }
@@ -471,6 +506,7 @@ export async function createMainWindow(deps: MainWindowDeps): Promise<BrowserWin
     process.platform === "darwin"
       ? readTrafficLightPositionFromFile(trafficLightPositionCachePath())
       : undefined;
+  const storedUiLayoutScale = readUiLayoutScaleFromFile(uiLayoutScaleCachePath());
 
   const windowStatePath = windowStateCachePath();
   const { displays, primaryWorkArea } = readDisplayWorkAreas();
@@ -511,11 +547,7 @@ export async function createMainWindow(deps: MainWindowDeps): Promise<BrowserWin
           : undefined,
     titleBarOverlay:
       process.platform === "win32"
-        ? {
-            height: TITLE_BAR_OVERLAY_HEIGHT,
-            color: "#00000000",
-            symbolColor: initialDark ? "#f5f5f5" : "#1f1f1f",
-          }
+        ? win32TitleBarOverlayOptions(initialDark, storedUiLayoutScale)
         : undefined,
     webPreferences: {
       preload: preloadPath,
@@ -549,7 +581,7 @@ export async function createMainWindow(deps: MainWindowDeps): Promise<BrowserWin
 
   // Native Chromium page zoom re-rasterizes canvas content (terminal WebGL, Monaco) at the
   // zoomed resolution; applied before the window is revealed so no unzoomed frame shows.
-  const storedUiLayoutScale = readUiLayoutScaleFromFile(uiLayoutScaleCachePath());
+  windowUiLayoutScale.set(window, storedUiLayoutScale);
   if (storedUiLayoutScale !== 1) {
     window.webContents.setZoomFactor(storedUiLayoutScale);
   }

@@ -8,6 +8,9 @@ export const DEFAULT_UI_LAYOUT_SCALE = 1;
 export const UI_LAYOUT_SCALE_MIN = 0.8;
 export const UI_LAYOUT_SCALE_MAX = 1.25;
 export const UI_LAYOUT_SCALE_STEP = 0.1;
+export const UI_LAYOUT_SCALE_STEPS = [0.8, 0.9, 1, 1.1, 1.2, 1.25] as const;
+
+const UI_LAYOUT_SCALE_EPSILON = 1e-6;
 
 export function clampUiLayoutScale(scale: number): number {
   if (!Number.isFinite(scale)) {
@@ -122,8 +125,21 @@ export function applyUiLayoutScale(scale: number): void {
 
 export function stepUiLayoutScale(current: number, direction: "in" | "out"): number {
   const base = clampUiLayoutScale(current);
-  const stepped = direction === "in" ? base + UI_LAYOUT_SCALE_STEP : base - UI_LAYOUT_SCALE_STEP;
-  return clampUiLayoutScale(stepped);
+  if (direction === "in") {
+    for (const stop of UI_LAYOUT_SCALE_STEPS) {
+      if (stop > base + UI_LAYOUT_SCALE_EPSILON) {
+        return stop;
+      }
+    }
+    return UI_LAYOUT_SCALE_MAX;
+  }
+  for (let index = UI_LAYOUT_SCALE_STEPS.length - 1; index >= 0; index -= 1) {
+    const stop = UI_LAYOUT_SCALE_STEPS[index]!;
+    if (stop < base - UI_LAYOUT_SCALE_EPSILON) {
+      return stop;
+    }
+  }
+  return UI_LAYOUT_SCALE_MIN;
 }
 
 export function resolveUiLayoutZoomShortcutAction(input: {
