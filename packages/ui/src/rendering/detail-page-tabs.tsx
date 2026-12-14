@@ -1,4 +1,4 @@
-import { useRef, type ReactNode, type RefObject } from "react";
+import { useId, useRef, useState, type ReactNode, type RefObject } from "react";
 
 import { PR_SUBTAB_SHELL_DIVIDER_ATTR } from "./workspace-tools-panel-edge.js";
 import { useWorkspaceToolsShellHorizontalDivider } from "./use-workspace-tools-shell-horizontal-divider.js";
@@ -60,8 +60,24 @@ export function DetailPageTabs<T extends string>({
   shellDividerWatchRefs,
   shellDividerLayoutDeps = [],
 }: DetailPageTabsProps<T>) {
-  const tabPanelId = `detail-page-tabpanel-${activeTab}`;
+  const idPrefix = useId();
+  const tabIdFor = (id: T) => `${idPrefix}-tab-${id}`;
+  const tabPanelId = `${idPrefix}-tabpanel-${activeTab}`;
   const tabBarRef = useRef<HTMLDivElement>(null);
+  const [focusedTabState, setFocusedTabState] = useState<{
+    syncedActiveTab: T;
+    tabStopId: T;
+  }>({ syncedActiveTab: activeTab, tabStopId: activeTab });
+
+  const currentTabStopId =
+    focusedTabState.syncedActiveTab === activeTab ? focusedTabState.tabStopId : activeTab;
+
+  const handleCurrentTabStopIdChange = (tabStopId: string | null) => {
+    if (tabStopId === null) {
+      return;
+    }
+    setFocusedTabState({ syncedActiveTab: activeTab, tabStopId: tabStopId as T });
+  };
 
   useWorkspaceToolsShellHorizontalDivider(
     tabBarRef,
@@ -80,7 +96,13 @@ export function DetailPageTabs<T extends string>({
         ref={tabBarRef}
         className={cn("shrink-0 w-full", !edgeToPanelDivider && "border-b border-border/40")}
       >
-        <RovingFocusGroup asChild orientation="horizontal" loop defaultCurrentTabStopId={activeTab}>
+        <RovingFocusGroup
+          asChild
+          orientation="horizontal"
+          loop
+          currentTabStopId={currentTabStopId}
+          onCurrentTabStopIdChange={handleCurrentTabStopIdChange}
+        >
           <div
             className={cn("flex flex-wrap px-3 pb-3", tabListClassBySize[size], tabListClassName)}
             role="tablist"
@@ -88,7 +110,7 @@ export function DetailPageTabs<T extends string>({
           >
             {tabs.map(({ id, label }) => {
               const selected = activeTab === id;
-              const tabId = `detail-page-tab-${id}`;
+              const tabId = tabIdFor(id);
 
               return (
                 <RovingFocusItem asChild key={id} tabStopId={id} active={selected}>
@@ -99,6 +121,7 @@ export function DetailPageTabs<T extends string>({
                     aria-selected={selected}
                     aria-controls={selected ? tabPanelId : undefined}
                     className={cn(
+                      "outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
                       tabButtonClassBySize[size],
                       selected
                         ? "font-normal text-foreground underline decoration-foreground/80"
@@ -117,7 +140,7 @@ export function DetailPageTabs<T extends string>({
       <div
         id={tabPanelId}
         role="tabpanel"
-        aria-labelledby={`detail-page-tab-${activeTab}`}
+        aria-labelledby={tabIdFor(activeTab)}
         className={contentClassName}
       >
         {children}
