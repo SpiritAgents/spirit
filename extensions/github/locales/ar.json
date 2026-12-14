@@ -1,0 +1,178 @@
+{
+  "metadata": {
+    "displayName": "GitHub",
+    "description": "العمل على طلبات الدمج والأتمتة.",
+    "keywords": {
+      "pullRequests": "طلبات الدمج",
+      "repositories": "المستودعات",
+      "automations": "الأتمتة"
+    }
+  },
+  "settings": {
+    "prOverviewRatio": {
+      "title": "نسبة عرض ملخص طلب الدمج"
+    },
+    "prFilesWidth": {
+      "title": "عرض قائمة الملفات المعدلة"
+    }
+  },
+  "authorization": {
+    "oauth": {
+      "displayName": "OAuth"
+    }
+  },
+  "mcp": {
+    "github": {
+      "displayName": "GitHub"
+    }
+  },
+  "automation": {
+    "activity": {
+      "name": "GitHub",
+      "description": "طلبات دمج أو مشكلات جديدة في مستودع."
+    }
+  },
+  "views": {
+    "authorize": {
+      "title": "GitHub"
+    }
+  },
+  "tabs": {
+    "pullRequests": {
+      "name": "طلبات الدمج"
+    }
+  },
+  "workspace": {
+    "prTab": "طلب دمج",
+    "prElectronOnly": "تتوفر طلبات الدمج فقط في إصدار سطح المكتب المبني على Electron.",
+    "prGitHubAuthChecking": "جارٍ التحقق من الاتصال بـ GitHub…",
+    "prUnauthorized": "غير مفوض",
+    "prAuthorizationDescription": "قم بتفويض GitHub لاستخدام طلبات الدمج.",
+    "prAuthorize": "تفويض",
+    "prNoRepo": "مساحة العمل ليست مستودع Git.",
+    "prNoGitHubOrigin": "لم يتم العثور على مصدر GitHub بعيد (origin) لهذا المستودع.",
+    "prNoOpenPullRequest": "لا يوجد طلب دمج مفتوح للفرع {{branch}}.",
+    "prListSearchPlaceholder": "البحث في طلبات الدمج",
+    "prListTabsAria": "قائمة طلبات الدمج",
+    "prListTabOpen": "مفتوحة ({{count}})",
+    "prListTabClosed": "مغلقة ({{count}})",
+    "prListLoading": "جارٍ تحميل طلبات الدمج…",
+    "prListLoadingMore": "جارٍ تحميل المزيد من طلبات الدمج…",
+    "prListLoadMore": "تحميل المزيد من طلبات الدمج",
+    "prListEmpty": "لا توجد طلبات دمج",
+    "prListEmptyDescription": "ستظهر طلبات الدمج {{state}} في هذا المستودع هنا.",
+    "prStateOpen": "المفتوحة",
+    "prStateClosed": "المغلقة",
+    "prListSearchEmpty": "لا توجد نتائج لـ «{{query}}»",
+    "prListSearchEmptyDescription": "تحقق من الإملاء أو جرب عبارة بحث أخرى.",
+    "prListTasksCount_zero": "لا توجد مهام",
+    "prListTasksCount_one": "مهمة واحدة",
+    "prListTasksCount_two": "مهمتان",
+    "prListTasksCount_few": "{{count}} مهام",
+    "prListTasksCount_many": "{{count}} مهمة",
+    "prListTasksCount_other": "{{count}} مهمة",
+    "prListTasksPartial": "{{completed}} من {{total}} مهام",
+    "prListTasksDone": "تم إنجاز {{count}} من المهام",
+    "prListTasksProgressAria": "تم إنجاز {{completed}} من أصل {{total}} من المهام",
+    "prListTasksDoneAria": "تم إنجاز جميع المهام ({{count}})",
+    "prListOpenDetailAria": "فتح طلب الدمج #{{number}}: {{title}}",
+    "prLoading": "جارٍ تحميل طلب الدمج…",
+    "prLoadingDetail": "جارٍ تحميل التفاصيل…",
+    "prShowDetail": "عرض التفاصيل",
+    "prOpenOnGitHub": "فتح على GitHub",
+    "prLabels": "التسميات: {{labels}}",
+    "prNoDescription": "لا يوجد وصف.",
+    "prDetailUnavailable": "تعذر تحميل تفاصيل طلب الدمج.",
+    "prDetailTabsAria": "تفاصيل طلب الدمج",
+    "prResizeOverviewTabs": "تغيير ارتفاع الملخص وعلامات التبويب",
+    "prTabConversations": "المحادثات",
+    "prTabCommits": "الإيداعات",
+    "prTabChecks": "الفحوصات",
+    "prTabChanges": "التغييرات",
+    "prConversationEmpty": "لا يوجد نشاط محادثة بعد.",
+    "prIssueCommentFallback": "أضاف تعليقًا",
+    "prReviewApproved": "وافق على هذه التغييرات",
+    "prReviewChangesRequested": "طلب تغييرات",
+    "prReviewCommented": "أضاف مراجعة",
+    "prReviewDismissed": "استبعد مراجعة",
+    "prReviewThreadOnFile": "تعليق على {{path}}",
+    "prReviewThreadFallback": "أضاف تعليق مراجعة",
+    "prReviewThreadExpand": "عرض سلسلة المحادثة",
+    "prReviewThreadCollapse": "إخفاء سلسلة المحادثة",
+    "prConversationLoadMore": "تحميل المزيد من النشاط",
+    "prConversationLoadingMore": "جارٍ تحميل المزيد من النشاط…",
+    "prChangesLoading": "جارٍ تحميل الملفات المعدلة…",
+    "prChangesEmpty": "لا توجد ملفات معدلة في طلب الدمج هذا.",
+    "prChangesFileExpand": "عرض فروقات الملف",
+    "prChangesFileCollapse": "إخفاء فروقات الملف",
+    "prChangesNoPatch": "الفروقات غير متاحة لهذا الملف (كبير جدًا أو ثنائي).",
+    "prChangesFileTreeAria": "الملفات المعدلة",
+    "prChangesResizeTreeWidth": "تغيير عرض شجرة الملفات المعدلة",
+    "prChangesHasMore": "تتوفر ملفات معدلة إضافية على GitHub.",
+    "prCommitsLoading": "جارٍ تحميل الإيداعات…",
+    "prCommitsEmpty": "لا توجد إيداعات في طلب الدمج هذا.",
+    "prCommitsHasMore": "تتوفر إيداعات إضافية على GitHub.",
+    "prChecksLoading": "جارٍ تحميل الفحوصات…",
+    "prChecksEmpty": "لم يتم الإبلاغ عن أي فحوصات لطلب الدمج هذا.",
+    "prChecksHasMore": "تتوفر فحوصات إضافية على GitHub.",
+    "prChecksLoadingMore": "جارٍ تحميل المزيد من الفحوصات…",
+    "prChecksLoadMore": "تحميل المزيد من الفحوصات",
+    "prCheckStateSuccess": "ناجح",
+    "prCheckStateFailure": "فاشل",
+    "prCheckStateInProgress": "قيد التنفيذ",
+    "prCheckStatePending": "لم يبدأ",
+    "prChangesViewOnGitHub": "عرض على GitHub",
+    "prFileStatusAdded": "مضاف",
+    "prFileStatusRemoved": "محذوف",
+    "prFileStatusModified": "معدل",
+    "prFileStatusRenamed": "معاد تسميته",
+    "prFileStatusCopied": "منسوخ",
+    "prDescriptionHeading": "الوصف",
+    "prDraft": "مسودة",
+    "prOpen": "مفتوح",
+    "prClosed": "مغلق",
+    "prMerged": "مدمج",
+    "prMergedThisPullRequest": "دمج طلب الدمج هذا",
+    "prMergeable": "قابل للدمج",
+    "prConflicts": "يحتوي على تعارضات",
+    "prMergeStatusUnknown": "حالة الدمج غير معروفة",
+    "prMergeSquash": "ضغط ودمج",
+    "prMergeRebase": "إعادة أساس ودمج",
+    "prMerging": "جارٍ الدمج…",
+    "prMergeFailed": "فشل دمج طلب الدمج",
+    "prMergeNotMergeable": "لا يمكن دمج طلب الدمج هذا بعد",
+    "prMergeConflicts": "تعارضات الدمج",
+    "prMergeMoreActions": "خيارات دمج إضافية",
+    "prMarkReadyForReview": "جاهز للمراجعة",
+    "prMarkingReady": "جارٍ التعيين كجاهز…",
+    "prMarkReadyFailed": "فشل تعيين طلب الدمج كجاهز للمراجعة",
+    "addSelectionToThread": "إضافة إلى المحادثة"
+  },
+  "github": {
+    "connect": "ربط GitHub",
+    "disconnect": "قطع الاتصال",
+    "connectedAs": "متصل باسم @{{login}}",
+    "waiting": "في انتظار التفويض",
+    "openDevicePage": "فتح صفحة التحقق في GitHub",
+    "desktopOnly": "يتوفر تكامل GitHub فقط في تطبيق سطح المكتب.",
+    "oauthUnavailable": "تفويض GitHub غير متاح حتى يتم إعداد تطبيق OAuth الخاص بـ Spirit."
+  },
+  "common": {
+    "back": "رجوع",
+    "cancel": "إلغاء"
+  },
+  "app": {
+    "merge": "دمج"
+  },
+  "automations": {
+    "trigger": {
+      "github": "GitHub",
+      "repository": "المستودع",
+      "repositorySearchPlaceholder": "البحث في المستودعات",
+      "repositoryEmpty": "لم يتم العثور على مستودعات",
+      "repositoryLoadFailed": "فشل تحميل المستودعات. حاول مرة أخرى.",
+      "pullRequestCreated": "تم إنشاء طلب دمج",
+      "issueCreated": "تم إنشاء مشكلة"
+    }
+  }
+}

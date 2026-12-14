@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Cerebras",
+    "description": "استخدم أي نموذج عبر Cerebras API.",
+    "keywords": {
+      "cerebras": "cerebras",
+      "inference": "استنتاج",
+      "provider": "مزوّد"
+    }
+  },
+  "provider": {
+    "displayName": "Cerebras",
+    "fields": {
+      "apiKey": {
+        "label": "مفتاح API",
+        "description": "مفتاح API الخاص بك لـ Cerebras.",
+        "placeholder": "csk-"
+      }
+    }
+  }
+}

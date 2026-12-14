@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Mistral",
+    "description": "استخدم نماذج Mistral عبر Mistral API.",
+    "keywords": {
+      "mistral": "mistral",
+      "chat": "دردشة",
+      "provider": "مزوّد"
+    }
+  },
+  "provider": {
+    "displayName": "Mistral",
+    "fields": {
+      "apiKey": {
+        "label": "مفتاح API",
+        "description": "مفتاح Mistral API الخاص بك.",
+        "placeholder": "أدخل مفتاح API"
+      }
+    }
+  }
+}

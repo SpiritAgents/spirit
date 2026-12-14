@@ -1,0 +1,44 @@
+{
+  "metadata": {
+    "displayName": "Alibaba",
+    "description": "استخدم نماذج Qwen وغيرها عبر Alibaba API.",
+    "keywords": {
+      "alibaba": "alibaba",
+      "qwen": "qwen",
+      "provider": "مزوّد"
+    }
+  },
+  "provider": {
+    "displayName": "Alibaba",
+    "fields": {
+      "billingPlan": {
+        "label": "خطة الفوترة",
+        "description": "اختر بين نقاط النهاية الإقليمية القياسية وخطة Token Plan.",
+        "options": {
+          "standard": "قياسي",
+          "tokenPlan": "Token Plan"
+        }
+      },
+      "site": {
+        "label": "منطقة API",
+        "description": "اختر منطقة MaaS في Alibaba Cloud.",
+        "options": {
+          "cnBeijing": "الصين (بكين — cn-beijing)",
+          "apSoutheast1": "سنغافورة (ap-southeast-1)",
+          "usVirginia": "شرق الولايات المتحدة (فرجينيا — us-virginia)",
+          "euCentral1": "ألمانيا (فرانكفورت — eu-central-1)"
+        }
+      },
+      "workspaceId": {
+        "label": "معرّف مساحة العمل",
+        "description": "النطاق الفرعي لمساحة عمل Model Studio لنقاط نهاية MaaS الإقليمية. مطلوب لمنطقتَي ap-southeast-1 وeu-central-1.",
+        "placeholder": "llm-xxxxxxxx"
+      },
+      "apiKey": {
+        "label": "مفتاح API",
+        "description": "مفتاح API الخاص بك لـ Alibaba Cloud DashScope.",
+        "placeholder": "sk-"
+      }
+    }
+  }
+}

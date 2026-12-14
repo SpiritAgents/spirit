@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Cohere",
+    "description": "استخدم نماذج Command وغيرها عبر Cohere API.",
+    "keywords": {
+      "cohere": "cohere",
+      "command": "command",
+      "provider": "مزوّد"
+    }
+  },
+  "provider": {
+    "displayName": "Cohere",
+    "fields": {
+      "apiKey": {
+        "label": "مفتاح API",
+        "description": "مفتاح API الخاص بك لـ Cohere.",
+        "placeholder": "أدخل مفتاح API"
+      }
+    }
+  }
+}

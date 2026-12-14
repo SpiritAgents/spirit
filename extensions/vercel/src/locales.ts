@@ -1,3 +1,4 @@
+import ar from "../locales/ar.json" with { type: "json" };
 import de from "../locales/de.json" with { type: "json" };
 import enUS from "../locales/en-US.json" with { type: "json" };
 import es from "../locales/es.json" with { type: "json" };
@@ -20,4 +21,5 @@ export const resources = {
   es: { translation: es },
   "pt-BR": { translation: ptBR },
   ru: { translation: ru },
+  ar: { translation: ar },
 } as const;

@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Meta",
+    "description": "استخدم نماذج Muse عبر Meta API.",
+    "keywords": {
+      "meta": "meta",
+      "muse": "muse",
+      "provider": "مزوّد"
+    }
+  },
+  "provider": {
+    "displayName": "Meta",
+    "fields": {
+      "apiKey": {
+        "label": "مفتاح API",
+        "description": "مفتاح Meta AI API الخاص بك.",
+        "placeholder": "أدخل مفتاح Meta AI API الخاص بك"
+      }
+    }
+  }
+}

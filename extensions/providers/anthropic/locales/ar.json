@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Anthropic",
+    "description": "استخدم نماذج Claude عبر Anthropic API.",
+    "keywords": {
+      "anthropic": "anthropic",
+      "claude": "claude",
+      "provider": "مزوّد"
+    }
+  },
+  "provider": {
+    "displayName": "Anthropic",
+    "fields": {
+      "apiKey": {
+        "label": "مفتاح API",
+        "description": "مفتاح API الخاص بك لـ Anthropic.",
+        "placeholder": "sk-ant-"
+      }
+    }
+  }
+}

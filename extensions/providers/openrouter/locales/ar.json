@@ -1,0 +1,30 @@
+{
+  "metadata": {
+    "displayName": "OpenRouter",
+    "description": "استخدم أي نموذج عبر OpenRouter.",
+    "keywords": {
+      "openrouter": "openrouter",
+      "router": "موجّه",
+      "provider": "مزوّد"
+    }
+  },
+  "provider": {
+    "displayName": "OpenRouter",
+    "fields": {
+      "protocol": {
+        "label": "البروتوكول",
+        "description": "اختر بروتوكول الاتصال المستخدم لطلبات OpenRouter.",
+        "options": {
+          "chatCompletions": "Chat Completions",
+          "responses": "Responses",
+          "messages": "Messages"
+        }
+      },
+      "apiKey": {
+        "label": "مفتاح API",
+        "description": "مفتاح OpenRouter API الخاص بك.",
+        "placeholder": "sk-or-"
+      }
+    }
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "metadata": {
+    "displayName": "BytePlus",
+    "description": "استخدم نماذج Dola وغيرها عبر BytePlus API.",
+    "keywords": {
+      "byteplus": "byteplus",
+      "ark": "ark",
+      "provider": "مزوّد"
+    }
+  },
+  "provider": {
+    "displayName": "BytePlus",
+    "fields": {
+      "protocol": {
+        "label": "البروتوكول",
+        "description": "بروتوكول الاتصال المستخدم للتواصل مع BytePlus ModelArk.",
+        "options": {
+          "chatCompletions": "Chat Completions",
+          "responses": "Responses"
+        }
+      },
+      "apiKey": {
+        "label": "مفتاح API",
+        "description": "مفتاح API الخاص بك لـ BytePlus ModelArk.",
+        "placeholder": "أدخل مفتاح API لـ BytePlus"
+      }
+    }
+  }
+}

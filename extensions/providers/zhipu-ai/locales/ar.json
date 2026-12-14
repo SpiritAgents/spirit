@@ -1,0 +1,34 @@
+{
+  "metadata": {
+    "displayName": "Zhipu AI",
+    "description": "استخدم نماذج GLM عبر Zhipu AI API.",
+    "keywords": {
+      "zhipu": "zhipu",
+      "glm": "glm",
+      "provider": "مزوّد"
+    }
+  },
+  "provider": {
+    "displayName": "Zhipu AI",
+    "fields": {
+      "billingPlan": {
+        "label": "خطة الفوترة",
+        "description": "اختر نقاط النهاية القياسية بنظام الدفع حسب الاستخدام أو GLM Coding Plan.",
+        "options": {
+          "standard": "قياسي (open.bigmodel.cn/api/paas/v4)",
+          "glmCodingPlan": "GLM Coding Plan (open.bigmodel.cn/api/coding/paas/v4)"
+        }
+      },
+      "apiKey": {
+        "label": "مفتاح API",
+        "description": "مفتاح Zhipu AI API الخاص بك.",
+        "placeholder": "أدخل مفتاح Zhipu AI API الخاص بك"
+      }
+    }
+  },
+  "mcp": {
+    "search": {
+      "displayName": "بحث Zhipu AI"
+    }
+  }
+}

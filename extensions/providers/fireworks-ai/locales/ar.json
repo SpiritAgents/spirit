@@ -1,0 +1,30 @@
+{
+  "metadata": {
+    "displayName": "Fireworks AI",
+    "description": "استخدم أي نموذج عبر Fireworks AI API.",
+    "keywords": {
+      "fireworks": "fireworks",
+      "inference": "استنتاج",
+      "provider": "مزوّد"
+    }
+  },
+  "provider": {
+    "displayName": "Fireworks AI",
+    "fields": {
+      "protocol": {
+        "label": "البروتوكول",
+        "description": "اختر بروتوكول الاتصال المستخدم لطلبات Fireworks AI.",
+        "options": {
+          "chatCompletions": "Chat Completions",
+          "responses": "Responses",
+          "messages": "Messages"
+        }
+      },
+      "apiKey": {
+        "label": "مفتاح API",
+        "description": "مفتاح API الخاص بك لـ Fireworks AI.",
+        "placeholder": "fw_"
+      }
+    }
+  }
+}

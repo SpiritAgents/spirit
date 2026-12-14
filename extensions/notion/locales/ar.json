@@ -1,0 +1,35 @@
+{
+  "metadata": {
+    "displayName": "Notion",
+    "description": "العمل على الصفحات وقواعد البيانات.",
+    "keywords": {
+      "pages": "صفحات",
+      "databases": "قواعد بيانات",
+      "docs": "مستندات"
+    }
+  },
+  "authorization": {
+    "oauth": {
+      "displayName": "OAuth"
+    }
+  },
+  "mcp": {
+    "notion": {
+      "displayName": "Notion"
+    }
+  },
+  "views": {
+    "authorize": {
+      "title": "Notion"
+    }
+  },
+  "notion": {
+    "waiting": "في انتظار التفويض عبر المتصفح",
+    "openAuthorizationPage": "فتح صفحة تفويض Notion",
+    "connected": "متصل بـ Notion",
+    "disconnect": "قطع الاتصال"
+  },
+  "common": {
+    "cancel": "إلغاء"
+  }
+}

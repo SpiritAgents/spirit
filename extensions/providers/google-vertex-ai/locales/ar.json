@@ -1,0 +1,50 @@
+{
+  "metadata": {
+    "displayName": "Google Vertex AI",
+    "description": "استخدم نماذج Gemini وغيرها عبر Google Vertex AI.",
+    "keywords": {
+      "vertex": "vertex",
+      "google": "google",
+      "provider": "مزوّد"
+    }
+  },
+  "provider": {
+    "displayName": "Google Vertex AI",
+    "fields": {
+      "authMode": {
+        "label": "وضع المصادقة",
+        "description": "اختر كيفية مصادقة الطلبات إلى Google Vertex AI.",
+        "options": {
+          "serviceAccount": "حساب خدمة",
+          "adc": "بيانات الاعتماد الافتراضية للتطبيق (ADC)",
+          "express": "مفتاح Express API"
+        }
+      },
+      "project": {
+        "label": "معرّف مشروع GCP",
+        "description": "معرّف مشروع Google Cloud الذي تم تفعيل Vertex AI فيه.",
+        "placeholder": "my-gcp-project"
+      },
+      "location": {
+        "label": "الموقع",
+        "description": "منطقة Vertex AI أو نقطة النهاية العالمية.",
+        "placeholder": "us-central1"
+      },
+      "clientEmail": {
+        "label": "البريد الإلكتروني لحساب الخدمة",
+        "description": "البريد الإلكتروني للعميل من مفتاح حساب خدمة Google Cloud الخاص بك.",
+        "placeholder": "service-account@project.iam.gserviceaccount.com"
+      },
+      "privateKey": {
+        "label": "المفتاح الخاص",
+        "description": "مفتاح PEM الخاص من ملف JSON لحساب خدمة Google Cloud الخاص بك.",
+        "placeholder": "-----BEGIN PRIVATE KEY-----"
+      },
+      "apiKey": {
+        "label": "مفتاح Express API",
+        "description": "مفتاح Vertex AI Express API للوصول دون تحديد مشروع.",
+        "placeholder": "أدخل مفتاح API لـ Vertex AI"
+      }
+    }
+  }
+}

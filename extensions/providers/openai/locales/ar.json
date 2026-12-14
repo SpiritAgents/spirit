@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "OpenAI",
+    "description": "استخدم نماذج GPT عبر OpenAI API.",
+    "keywords": {
+      "openai": "openai",
+      "responses": "responses",
+      "provider": "مزوّد"
+    }
+  },
+  "provider": {
+    "displayName": "OpenAI",
+    "fields": {
+      "apiKey": {
+        "label": "مفتاح API",
+        "description": "مفتاح OpenAI API الخاص بك.",
+        "placeholder": "sk-proj-"
+      }
+    }
+  }
+}

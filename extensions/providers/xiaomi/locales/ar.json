@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Xiaomi",
+    "description": "استخدم نماذج MiMo عبر Xiaomi API.",
+    "keywords": {
+      "xiaomi": "xiaomi",
+      "mimo": "mimo",
+      "provider": "مزوّد"
+    }
+  },
+  "provider": {
+    "displayName": "Xiaomi",
+    "fields": {
+      "apiKey": {
+        "label": "مفتاح API",
+        "description": "مفتاح Xiaomi MiMo API الخاص بك.",
+        "placeholder": "أدخل مفتاح Xiaomi MiMo API"
+      }
+    }
+  }
+}

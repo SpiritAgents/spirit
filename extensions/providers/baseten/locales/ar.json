@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "Baseten",
+    "description": "استخدم أي نموذج عبر Baseten API.",
+    "keywords": {
+      "baseten": "baseten",
+      "inference": "استنتاج",
+      "provider": "مزوّد"
+    }
+  },
+  "provider": {
+    "displayName": "Baseten",
+    "fields": {
+      "apiKey": {
+        "label": "مفتاح API",
+        "description": "مفتاح API الخاص بك لـ Baseten.",
+        "placeholder": "أدخل مفتاح API"
+      }
+    }
+  }
+}

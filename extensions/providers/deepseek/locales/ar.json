@@ -1,0 +1,26 @@
+{
+  "metadata": {
+    "displayName": "DeepSeek",
+    "description": "استخدم نماذج DeepSeek عبر DeepSeek API.",
+    "keywords": {
+      "deepseek": "deepseek",
+      "reasoning": "استدلال",
+      "provider": "مزوّد"
+    }
+  },
+  "provider": {
+    "displayName": "DeepSeek",
+    "fields": {
+      "apiKey": {
+        "label": "مفتاح API",
+        "description": "مفتاح API الخاص بك لـ DeepSeek.",
+        "placeholder": "sk-"
+      }
+    }
+  },
+  "mcp": {
+    "search": {
+      "displayName": "بحث DeepSeek"
+    }
+  }
+}

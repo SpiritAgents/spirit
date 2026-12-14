@@ -1,0 +1,42 @@
+{
+  "metadata": {
+    "displayName": "StepFun",
+    "description": "استخدم نماذج Step عبر StepFun API.",
+    "keywords": {
+      "stepfun": "stepfun",
+      "multimodal": "متعدد الوسائط",
+      "provider": "مزوّد"
+    }
+  },
+  "provider": {
+    "displayName": "StepFun",
+    "fields": {
+      "billingPlan": {
+        "label": "خطة الفوترة",
+        "description": "اختر نقاط النهاية القياسية بنظام الدفع حسب الاستخدام أو Step Plan.",
+        "options": {
+          "standard": "قياسي",
+          "stepPlan": "Step Plan"
+        }
+      },
+      "site": {
+        "label": "منطقة API",
+        "description": "اختر نقطة نهاية StepFun API الإقليمية.",
+        "options": {
+          "intl": "دولي (api.stepfun.ai)",
+          "cn": "الصين (api.stepfun.com)"
+        }
+      },
+      "apiKey": {
+        "label": "مفتاح API",
+        "description": "مفتاح StepFun API الخاص بك.",
+        "placeholder": "sk-"
+      }
+    }
+  },
+  "mcp": {
+    "search": {
+      "displayName": "بحث StepFun"
+    }
+  }
+}

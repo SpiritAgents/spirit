@@ -1,0 +1,35 @@
+{
+  "metadata": {
+    "displayName": "Exa",
+    "description": "البحث وجلب المحتوى.",
+    "keywords": {
+      "search": "بحث",
+      "fetch": "جلب",
+      "web": "ويب"
+    }
+  },
+  "authorization": {
+    "oauth": {
+      "displayName": "OAuth"
+    }
+  },
+  "mcp": {
+    "exa": {
+      "displayName": "Exa"
+    }
+  },
+  "views": {
+    "authorize": {
+      "title": "Exa"
+    }
+  },
+  "exa": {
+    "waiting": "في انتظار التفويض عبر المتصفح",
+    "openAuthorizationPage": "فتح صفحة تفويض Exa",
+    "connected": "متصل بـ Exa",
+    "disconnect": "قطع الاتصال"
+  },
+  "common": {
+    "cancel": "إلغاء"
+  }
+}

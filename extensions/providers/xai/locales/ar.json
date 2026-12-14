@@ -1,0 +1,21 @@
+{
+  "metadata": {
+    "displayName": "SpaceXSI",
+    "description": "استخدم نماذج Grok عبر SpaceXSI API.",
+    "keywords": {
+      "xai": "xai",
+      "grok": "grok",
+      "provider": "مزوّد"
+    }
+  },
+  "provider": {
+    "displayName": "SpaceXSI",
+    "fields": {
+      "apiKey": {
+        "label": "مفتاح API",
+        "description": "مفتاح SpaceXSI API الخاص بك.",
+        "placeholder": "xai-"
+      }
+    }
+  }
+}

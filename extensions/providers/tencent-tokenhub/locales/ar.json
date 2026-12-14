@@ -1,0 +1,29 @@
+{
+  "metadata": {
+    "displayName": "Tencent TokenHub",
+    "description": "استخدم نماذج Hy وغيرها عبر Tencent TokenHub.",
+    "keywords": {
+      "tencent": "tencent",
+      "tokenhub": "tokenhub",
+      "provider": "مزوّد"
+    }
+  },
+  "provider": {
+    "displayName": "Tencent TokenHub",
+    "fields": {
+      "site": {
+        "label": "منطقة API",
+        "description": "اختر نقطة نهاية Tencent TokenHub API الإقليمية.",
+        "options": {
+          "cn": "غوانغتشو (tokenhub.tencentmaas.com)",
+          "intl": "سنغافورة (tokenhub-intl.tencentmaas.com)"
+        }
+      },
+      "apiKey": {
+        "label": "مفتاح API",
+        "description": "مفتاح Tencent TokenHub API الخاص بك.",
+        "placeholder": "أدخل مفتاح API"
+      }
+    }
+  }
+}

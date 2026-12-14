@@ -1,0 +1,34 @@
+{
+  "metadata": {
+    "displayName": "Kimi Code",
+    "description": "استخدم نماذج Kimi مع اشتراكك في Kimi.",
+    "keywords": {
+      "kimi": "kimi",
+      "coding": "برمجة",
+      "provider": "مزوّد"
+    }
+  },
+  "provider": {
+    "displayName": "Kimi Code",
+    "fields": {
+      "site": {
+        "label": "منطقة API",
+        "description": "اختر نقطة النهاية الإقليمية لـ Kimi Code API.",
+        "options": {
+          "intl": "دولي (api.kimi.ai)",
+          "cn": "الصين (api.kimi.com)"
+        }
+      },
+      "apiKey": {
+        "label": "مفتاح API",
+        "description": "مفتاح API الخاص بك لـ Kimi Code.",
+        "placeholder": "sk-kimi-"
+      }
+    }
+  },
+  "mcp": {
+    "search": {
+      "displayName": "بحث Kimi Code"
+    }
+  }
+}
