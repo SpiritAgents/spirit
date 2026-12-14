@@ -1,15 +1,27 @@
-import { cloneElement, isValidElement, type ReactElement, type ReactNode } from "react";
+import {
+  isValidElement,
+  useMemo,
+  type FocusEvent as ReactFocusEvent,
+  type PointerEvent as ReactPointerEvent,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 
 import type { LspWriteDiagnosticsUi } from "@spiritagent/agent-core";
 
-import { Tooltip, TooltipContent, useTooltipContext } from "@spiritagent/ui/tooltip";
+import { stopOverlayScrollPropagation } from "@/lib/desktop-chrome";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@spiritagent/ui/tooltip";
 import { cn } from "@spiritagent/ui/cn";
 
 function LspDiagnosticsDetailPanel({ diagnostics }: { diagnostics: LspWriteDiagnosticsUi }) {
   return (
     <div className="space-y-2">
       <p className="text-[10px] font-normal text-muted-foreground/70">{diagnostics.relativePath}</p>
-      <ul className="max-h-64 space-y-1.5 overflow-y-auto overscroll-y-contain text-xs leading-relaxed">
+      <ul
+        className="max-h-64 space-y-1.5 overflow-y-auto overscroll-y-contain text-xs leading-relaxed"
+        onWheel={stopOverlayScrollPropagation}
+        onTouchMove={stopOverlayScrollPropagation}
+      >
         {diagnostics.items.map((item, index) => (
           <li
             key={`${item.severity}:${item.line}:${item.column}:${index}`}
@@ -39,34 +51,46 @@ function LspDiagnosticsDetailPanel({ diagnostics }: { diagnostics: LspWriteDiagn
 }
 
 export function FileToolLspDiagnosticsHoverTrigger({
-  diagnostics,
+  itemId,
   children,
 }: {
   itemId: string;
   diagnostics: LspWriteDiagnosticsUi;
-  children: ReactElement<{ className?: string; onPointerEnter?: () => void }>;
+  children: ReactElement<{
+    className?: string;
+    tabIndex?: number;
+    onPointerEnter?: (event: ReactPointerEvent<HTMLElement>) => void;
+    onFocus?: (event: ReactFocusEvent<HTMLElement>) => void;
+    onBlur?: (event: ReactFocusEvent<HTMLElement>) => void;
+  }>;
 }) {
-  const { getTriggerProps } = useTooltipContext<LspWriteDiagnosticsUi>();
-  const { onPointerEnter } = getTriggerProps(diagnostics);
+  const switchItem = useMemo(() => ({ id: itemId }), [itemId]);
 
   if (!isValidElement(children)) {
     return children;
   }
 
+  const needsFocusableTextTrigger =
+    (children.type === "p" || children.type === "span") && children.props.tabIndex === undefined;
+
   return (
-    <Tooltip.Item item={diagnostics}>
-      {cloneElement(children, {
-        onPointerEnter: () => {
-          onPointerEnter();
-        },
-      })}
-    </Tooltip.Item>
+    <TooltipTrigger
+      asChild
+      item={switchItem}
+      {...(needsFocusableTextTrigger
+        ? {
+            tabIndex: 0,
+            className: "rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+          }
+        : {})}
+    >
+      {children}
+    </TooltipTrigger>
   );
 }
 
 export function FileToolLspDiagnosticsHover({
-  itemId,
-  diagnostics: _diagnostics,
+  diagnostics,
   children,
 }: {
   itemId: string;
@@ -74,11 +98,7 @@ export function FileToolLspDiagnosticsHover({
   children: ReactNode;
 }) {
   return (
-    <Tooltip<LspWriteDiagnosticsUi>
-      getItemId={() => itemId}
-      delayDuration={300}
-      disableHoverableContent
-    >
+    <Tooltip delayDuration={300}>
       <Tooltip.Zone className="min-w-0">{children}</Tooltip.Zone>
       <TooltipContent
         appearance="detail"
@@ -88,10 +108,7 @@ export function FileToolLspDiagnosticsHover({
         collisionPadding={16}
         className="z-[100] w-80 max-w-[min(20rem,calc(100vw-2rem))] p-3"
       >
-        {(activeItem) => {
-          const active = activeItem as LspWriteDiagnosticsUi | null;
-          return active ? <LspDiagnosticsDetailPanel diagnostics={active} /> : null;
-        }}
+        <LspDiagnosticsDetailPanel diagnostics={diagnostics} />
       </TooltipContent>
     </Tooltip>
   );
