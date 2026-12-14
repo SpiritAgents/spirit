@@ -15,6 +15,8 @@ use serde_json::{Value, json};
 use std::{
     collections::{HashSet, VecDeque},
     path::{Path, PathBuf},
+    sync::mpsc,
+    thread,
     time::{Duration, Instant},
 };
 
@@ -66,6 +68,7 @@ pub(crate) struct DaemonRuntime {
     last_daemon_error: Option<String>,
     last_reconnect_attempt: Option<Instant>,
     reconnect_backoff: Duration,
+    pending_reconnect: Option<mpsc::Receiver<Result<DaemonClient>>>,
     interactive_workspace_trust: bool,
     pending_workspace_trust_requests: VecDeque<PendingWorkspaceCapabilityTrustRequest>,
     pending_session_start_rpc_id: Option<u64>,
@@ -179,6 +182,7 @@ impl DaemonRuntime {
             last_daemon_error: None,
             last_reconnect_attempt: None,
             reconnect_backoff: INITIAL_RECONNECT_BACKOFF,
+            pending_reconnect: None,
             interactive_workspace_trust: false,
             pending_workspace_trust_requests: VecDeque::new(),
             pending_session_start_rpc_id: None,
@@ -296,11 +300,16 @@ impl DaemonRuntime {
         }
         self.last_reconnect_attempt = None;
         self.reconnect_backoff = INITIAL_RECONNECT_BACKOFF;
+        self.pending_reconnect = None;
         logging::log_event(&format!(
             "[daemon-runtime] reconnected session={}",
             self.session_id.as_deref().unwrap_or("<host-only>")
         ));
         Ok(())
+    }
+
+    pub fn is_reconnecting(&self) -> bool {
+        self.daemon_failed
     }
 
     fn classify_reconnect_error(err: anyhow::Error) -> anyhow::Error {
@@ -311,12 +320,122 @@ impl DaemonRuntime {
         }
     }
 
+    fn finish_reconnect_with_client(&mut self, client: DaemonClient) -> Result<()> {
+        match self.reconnect_with_client(client) {
+            Ok(()) => Ok(()),
+            Err(err) => {
+                self.reconnect_backoff = Self::next_reconnect_backoff(self.reconnect_backoff);
+                Err(Self::classify_reconnect_error(err))
+            }
+        }
+    }
+
+    fn spawn_background_reconnect(&mut self) {
+        let (tx, rx) = mpsc::channel();
+        let workspace_root = self.workspace_root.clone();
+        match thread::Builder::new()
+            .name("spirit-daemon-reconnect".to_string())
+            .spawn(move || {
+                let result = Self::connect_daemon_client(&workspace_root);
+                let _ = tx.send(result);
+            }) {
+            Ok(_) => {
+                self.pending_reconnect = Some(rx);
+            }
+            Err(err) => {
+                logging::log_event(&format!(
+                    "[daemon-runtime] failed to spawn reconnect thread: {err}"
+                ));
+                self.reconnect_backoff = Self::next_reconnect_backoff(self.reconnect_backoff);
+            }
+        }
+    }
+
+    /// Non-blocking reconnect driver for the TUI poll loop: kicks off
+    /// `connect_daemon_client` on a background thread and attaches the client on a
+    /// subsequent tick once connected so the TUI never freezes during daemon startup.
+    pub(super) fn poll_background_reconnect(&mut self) -> bool {
+        if !self.daemon_failed {
+            self.pending_reconnect = None;
+            return false;
+        }
+        if let Some(rx) = self.pending_reconnect.take() {
+            return match rx.try_recv() {
+                Ok(Ok(client)) => match self.finish_reconnect_with_client(client) {
+                    Ok(()) => true,
+                    Err(err) => {
+                        logging::log_event(&format!(
+                            "[daemon-runtime] background reconnect attach failed: {err}"
+                        ));
+                        false
+                    }
+                },
+                Ok(Err(err)) => {
+                    self.last_reconnect_attempt = Some(Instant::now());
+                    self.reconnect_backoff = Self::next_reconnect_backoff(self.reconnect_backoff);
+                    logging::log_event(&format!(
+                        "[daemon-runtime] background reconnect failed: {err}"
+                    ));
+                    false
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    self.pending_reconnect = Some(rx);
+                    false
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.last_reconnect_attempt = Some(Instant::now());
+                    self.reconnect_backoff = Self::next_reconnect_backoff(self.reconnect_backoff);
+                    false
+                }
+            };
+        }
+
+        let now = Instant::now();
+        if let Some(last) = self.last_reconnect_attempt
+            && now.duration_since(last) < self.reconnect_backoff
+        {
+            return false;
+        }
+        self.last_reconnect_attempt = Some(now);
+        self.spawn_background_reconnect();
+        true
+    }
+
     /// Attempts to reconnect to a running (or freshly spawned) daemon when the
     /// connection is in a failed state. When `force` is false, honors exponential backoff.
     pub(crate) fn try_reconnect(&mut self, force: bool) -> Result<()> {
         if !self.daemon_failed {
             return Ok(());
         }
+        if let Some(rx) = self.pending_reconnect.take() {
+            let result = if force {
+                rx.recv()
+                    .map_err(|_| anyhow!("daemon reconnect thread ended"))
+                    .and_then(|res| res)
+            } else {
+                match rx.try_recv() {
+                    Ok(res) => res,
+                    Err(mpsc::TryRecvError::Empty) => {
+                        self.pending_reconnect = Some(rx);
+                        return Err(
+                            RpcFailure::Transport(anyhow!("daemon reconnect in progress")).into(),
+                        );
+                    }
+                    Err(mpsc::TryRecvError::Disconnected) => {
+                        Err(anyhow!("daemon reconnect thread ended"))
+                    }
+                }
+            };
+            return match result {
+                Ok(client) => self.finish_reconnect_with_client(client),
+                Err(err) => {
+                    self.last_reconnect_attempt = Some(Instant::now());
+                    self.reconnect_backoff = Self::next_reconnect_backoff(self.reconnect_backoff);
+                    Err(Self::classify_reconnect_error(err))
+                }
+            };
+        }
+
         let now = Instant::now();
         if !force
             && let Some(last) = self.last_reconnect_attempt
@@ -326,13 +445,7 @@ impl DaemonRuntime {
         }
         self.last_reconnect_attempt = Some(now);
         match Self::connect_daemon_client(&self.workspace_root) {
-            Ok(client) => match self.reconnect_with_client(client) {
-                Ok(()) => Ok(()),
-                Err(err) => {
-                    self.reconnect_backoff = Self::next_reconnect_backoff(self.reconnect_backoff);
-                    Err(Self::classify_reconnect_error(err))
-                }
-            },
+            Ok(client) => self.finish_reconnect_with_client(client),
             Err(err) => {
                 self.reconnect_backoff = Self::next_reconnect_backoff(self.reconnect_backoff);
                 Err(Self::classify_reconnect_error(err))
@@ -506,6 +619,7 @@ impl DaemonRuntime {
     /// Leaves the daemon session when the client exits; a session that never
     /// received a turn is dropped from the store. Best effort.
     pub fn close_session(&mut self) {
+        self.pending_reconnect = None;
         if self.daemon_failed {
             return;
         }
@@ -537,6 +651,7 @@ impl DaemonRuntime {
             last_daemon_error: None,
             last_reconnect_attempt: None,
             reconnect_backoff: INITIAL_RECONNECT_BACKOFF,
+            pending_reconnect: None,
             interactive_workspace_trust: false,
             pending_workspace_trust_requests: VecDeque::new(),
             pending_session_start_rpc_id: None,

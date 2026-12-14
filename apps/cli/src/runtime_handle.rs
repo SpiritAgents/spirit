@@ -407,6 +407,10 @@ impl RuntimeHandle {
         self.backend.has_pending_manual_tool_command()
     }
 
+    pub fn is_reconnecting(&self) -> bool {
+        self.backend.is_reconnecting()
+    }
+
     pub fn poll(&mut self) -> bool {
         self.backend.poll()
     }

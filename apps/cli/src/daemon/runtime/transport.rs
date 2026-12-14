@@ -381,10 +381,10 @@ impl DaemonRuntime {
 
     /// The daemon pumps server-side; the client-side loop only drains pushes
     /// and picks up completed manual tool results. When the daemon connection
-    /// dropped, retries reconnecting with exponential backoff.
+    /// dropped, retries reconnecting asynchronously with exponential backoff.
     pub fn poll(&mut self) -> bool {
         if self.daemon_failed {
-            return self.try_reconnect(false).is_ok();
+            return self.poll_background_reconnect();
         }
         let mut changed = self.pump_notifications();
         if self.manual_tool_command_pending {

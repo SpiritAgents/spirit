@@ -339,7 +339,8 @@ pub(crate) fn ensure_remote_host(runtime: &mut DaemonRuntime) -> Result<()> {
         .unwrap_or_else(spirit_data_dir);
     let log_dir = data_dir.join("server");
     fs::create_dir_all(&log_dir)?;
-    let log_file = fs::File::create(log_dir.join("workbench.log"))?;
+    let log_path = log_dir.join("workbench.log");
+    let log_file = fs::File::create(&log_path)?;
     let log_err = log_file.try_clone()?;
     let mut command = Command::new(node);
     apply_workbench_data_dir(&mut command, &data_dir);
@@ -380,12 +381,25 @@ pub(crate) fn ensure_remote_host(runtime: &mut DaemonRuntime) -> Result<()> {
         if current["hostAvailable"].as_bool() == Some(true) {
             return Ok(());
         }
+        if let Some(status) = child
+            .try_wait()
+            .context("poll Spirit Workbench Host status")?
+        {
+            let recheck = call(runtime, "remote.getState", json!({}))?;
+            if recheck["hostAvailable"].as_bool() == Some(true) {
+                return Ok(());
+            }
+            return Err(anyhow!(
+                "Workbench Host exited during startup ({status}).{}",
+                crate::daemon::format_log_tail_suffix(&log_path)
+            ));
+        }
         if Instant::now() >= deadline {
             let _ = child.kill();
             let _ = child.wait();
             return Err(anyhow!(
-                "Workbench Host startup timed out. Log: {}",
-                log_dir.join("workbench.log").display()
+                "Workbench Host startup timed out.{}",
+                crate::daemon::format_log_tail_suffix(&log_path)
             ));
         }
         thread::sleep(Duration::from_millis(100));

@@ -166,6 +166,43 @@ pub(crate) fn resolve_server_data_dir() -> PathBuf {
         .unwrap_or_else(spirit_data_dir)
 }
 
+const LOG_TAIL_MAX_LINES: usize = 12;
+const LOG_TAIL_MAX_BYTES: usize = 2048;
+
+/// Reads the trailing non-empty lines of a startup log file (bounded by line count and UTF-8 bytes).
+pub(crate) fn read_log_tail(path: &Path, max_lines: usize, max_bytes: usize) -> Option<String> {
+    let contents = fs::read_to_string(path).ok()?;
+    let trimmed = contents.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let lines: Vec<&str> = trimmed
+        .lines()
+        .map(str::trim_end)
+        .filter(|line| !line.trim().is_empty())
+        .collect();
+    if lines.is_empty() {
+        return None;
+    }
+    let start = lines.len().saturating_sub(max_lines);
+    let mut tail = lines[start..].join("\n");
+    if tail.len() > max_bytes {
+        let mut cut = tail.len().saturating_sub(max_bytes);
+        while cut < tail.len() && !tail.is_char_boundary(cut) {
+            cut += 1;
+        }
+        tail = format!("…{}", &tail[cut..]);
+    }
+    Some(tail)
+}
+
+pub(crate) fn format_log_tail_suffix(path: &Path) -> String {
+    match read_log_tail(path, LOG_TAIL_MAX_LINES, LOG_TAIL_MAX_BYTES) {
+        Some(tail) => format!("\nLast log output ({}):\n{tail}", path.display()),
+        None => format!(" Log: {}", path.display()),
+    }
+}
+
 /// Attaches to a running daemon or spawns one (`node entry.js serve`,
 /// detached, stderr → `{dataDir}/server/daemon.log`).
 pub(crate) fn ensure_daemon(workspace_root: &Path) -> Result<(DaemonInstance, String)> {
@@ -178,7 +215,8 @@ pub(crate) fn ensure_daemon(workspace_root: &Path) -> Result<(DaemonInstance, St
     let node = resolve_node_path();
     let log_dir = data_dir.join("server");
     fs::create_dir_all(&log_dir)?;
-    let log_file = fs::File::create(log_dir.join("daemon.log"))?;
+    let log_path = log_dir.join("daemon.log");
+    let log_file = fs::File::create(&log_path)?;
     let log_err = log_file.try_clone()?;
 
     let mut command = Command::new(node);
@@ -203,26 +241,54 @@ pub(crate) fn ensure_daemon(workspace_root: &Path) -> Result<(DaemonInstance, St
         const DETACHED_PROCESS: u32 = 0x0000_0008;
         command.creation_flags(CREATE_NEW_PROCESS_GROUP | DETACHED_PROCESS);
     }
-    let child = command.spawn().context("spawn spirit-server daemon")?;
+    let mut child = command.spawn().context("spawn spirit-server daemon")?;
     let child_pid = child.id();
-    // Deliberately not holding/waiting the child: the daemon outlives the CLI.
-    drop(child);
 
-    let deadline = Instant::now() + SPAWN_TIMEOUT;
-    let mut poll_interval = INITIAL_SPAWN_POLL_INTERVAL;
-    loop {
-        if let Some(instance) = read_instances(&data_dir)
+    // Hold `child` only during the startup wait so `try_wait()` can detect immediate
+    // crashes and reap the exited process; on success, dropping `child` leaves the
+    // detached daemon running after the CLI exits.
+    let instance = wait_for_daemon_startup(&mut child, &log_path, SPAWN_TIMEOUT, || {
+        read_instances(&data_dir)
             .into_iter()
             .find(|instance| instance.pid == child_pid)
-            && probe(&instance)
+            .filter(probe)
+            .or_else(|| find_live_instance(&data_dir))
+    })?;
+    Ok((instance, read_server_token(&data_dir)?))
+}
+
+fn wait_for_daemon_startup<T, F>(
+    child: &mut std::process::Child,
+    log_path: &Path,
+    timeout: Duration,
+    mut probe_ready: F,
+) -> Result<T>
+where
+    F: FnMut() -> Option<T>,
+{
+    let deadline = Instant::now() + timeout;
+    let mut poll_interval = INITIAL_SPAWN_POLL_INTERVAL;
+    loop {
+        if let Some(ready) = probe_ready() {
+            return Ok(ready);
+        }
+        if let Some(status) = child
+            .try_wait()
+            .context("poll spirit-server daemon status")?
         {
-            return Ok((instance, read_server_token(&data_dir)?));
+            if let Some(ready) = probe_ready() {
+                return Ok(ready);
+            }
+            return Err(anyhow!(
+                "daemon exited during startup ({status}).{}",
+                format_log_tail_suffix(log_path)
+            ));
         }
         if Instant::now() > deadline {
             return Err(anyhow!(
-                "daemon startup timed out ({}s). Log: {}",
-                SPAWN_TIMEOUT.as_secs(),
-                log_dir.join("daemon.log").display()
+                "daemon startup timed out ({}s).{}",
+                timeout.as_secs(),
+                format_log_tail_suffix(log_path)
             ));
         }
         thread::sleep(poll_interval);
@@ -234,9 +300,38 @@ pub(crate) fn ensure_daemon(workspace_root: &Path) -> Result<(DaemonInstance, St
 mod tests {
     use super::{
         INITIAL_SPAWN_POLL_INTERVAL, MAX_SPAWN_POLL_INTERVAL, is_process_alive,
-        next_spawn_poll_interval,
+        next_spawn_poll_interval, read_log_tail, wait_for_daemon_startup,
     };
-    use std::time::Duration;
+    use std::{
+        fs,
+        path::PathBuf,
+        process::{Command, Stdio},
+        sync::atomic::{AtomicU64, Ordering},
+        time::{Duration, Instant},
+    };
+
+    struct TestDir(PathBuf);
+
+    impl TestDir {
+        fn new(label: &str) -> Self {
+            static COUNTER: AtomicU64 = AtomicU64::new(0);
+            let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+            let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../../target")
+                .join(format!(
+                    "spirit-resolve-test-{label}-{}-{n}",
+                    std::process::id()
+                ));
+            fs::create_dir_all(&path).expect("create test dir");
+            Self(path)
+        }
+    }
+
+    impl Drop for TestDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
 
     #[test]
     fn is_process_alive_detects_current_process_and_rejects_zero() {
@@ -256,5 +351,66 @@ mod tests {
         let p3 = next_spawn_poll_interval(p2);
         assert_eq!(p3, MAX_SPAWN_POLL_INTERVAL);
         assert_eq!(next_spawn_poll_interval(p3), MAX_SPAWN_POLL_INTERVAL);
+    }
+
+    #[test]
+    fn read_log_tail_bounds_lines_and_utf8_bytes() {
+        let dir = TestDir::new("log-tail");
+        let log_path = dir.0.join("daemon.log");
+        fs::write(&log_path, "line1\n\nline2\nline3\n中文结束\n").expect("write log");
+
+        let tail = read_log_tail(&log_path, 2, 1024).expect("non-empty tail");
+        assert_eq!(tail, "line3\n中文结束");
+
+        let byte_capped = read_log_tail(&log_path, 10, 8).expect("byte-capped tail");
+        assert!(byte_capped.starts_with('…'));
+        assert!(byte_capped.ends_with("结束"));
+    }
+
+    #[test]
+    fn wait_for_daemon_startup_fails_fast_on_immediate_exit_with_log_tail() {
+        let dir = TestDir::new("fail-fast");
+        let log_path = dir.0.join("daemon.log");
+        fs::write(&log_path, "fatal: missing config\n").expect("write log");
+
+        #[cfg(unix)]
+        let mut child = Command::new("sh")
+            .args(["-c", "exit 42"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn failing child");
+        #[cfg(windows)]
+        let mut child = Command::new("cmd")
+            .args(["/C", "exit 42"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn failing child");
+
+        let started = Instant::now();
+        let err = wait_for_daemon_startup::<(), _>(
+            &mut child,
+            &log_path,
+            Duration::from_secs(15),
+            || None,
+        )
+        .expect_err("exited child must fail startup");
+        assert!(
+            started.elapsed() < Duration::from_secs(3),
+            "expected fail-fast startup, took {:?}",
+            started.elapsed()
+        );
+        let msg = err.to_string();
+        assert!(
+            msg.contains("daemon exited during startup"),
+            "unexpected error: {msg}"
+        );
+        assert!(
+            msg.contains("fatal: missing config"),
+            "expected log tail in error: {msg}"
+        );
     }
 }

@@ -78,6 +78,7 @@ fn build_view_model(message: ThreadMessage) -> TuiViewModel<'static> {
         committed_history_messages: 0,
         committed_trailing_standalone_aux: false,
         context_usage: None,
+        daemon_reconnecting: false,
     }
 }
 
@@ -1586,4 +1587,16 @@ fn footer_renders_context_usage_with_and_without_context_length() {
     // Narrow terminals must truncate without panicking.
     let narrow = render_text_lines(vec![build_footer_line(&app, 20)]);
     assert!(!narrow[0].is_empty());
+}
+
+#[test]
+fn footer_shows_reconnecting_indicator_when_daemon_disconnected() {
+    let mut app = build_view_model(ThreadMessage::new(MessageRole::Agent, "hi"));
+    app.daemon_reconnecting = true;
+    let footer = render_text_lines(vec![build_footer_line(&app, 100)]);
+    assert!(
+        footer[0].contains("Reconnecting…"),
+        "expected reconnecting status in footer, got: {:?}",
+        footer[0]
+    );
 }

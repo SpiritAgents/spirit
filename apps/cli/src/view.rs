@@ -512,6 +512,7 @@ pub struct TuiViewModel<'a> {
     pub committed_history_messages: usize,
     pub committed_trailing_standalone_aux: bool,
     pub context_usage: Option<ContextUsageView>,
+    pub daemon_reconnecting: bool,
 }
 
 impl<'a> TuiViewModel<'a> {

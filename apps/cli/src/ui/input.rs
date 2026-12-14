@@ -75,22 +75,33 @@ pub(in crate::ui) fn build_footer_line(app: &TuiViewModel<'_>, width: usize) -> 
         .unwrap_or(footer_style);
     let left_prefix = format!("{}  |  ", mode_label);
     let left_after_approval = format!("  |  {}", loop_label);
-    let left_suffix = if app.rewind_picker.is_some() {
-        Some(format!("  |  {}", t!("ui.footer.rewind_hint")))
+    let left_suffix = if app.daemon_reconnecting {
+        Some((
+            "  |  Reconnecting…".to_string(),
+            Style::default().fg(Color::Yellow),
+        ))
+    } else if app.rewind_picker.is_some() {
+        Some((format!("  |  {}", t!("ui.footer.rewind_hint")), footer_style))
     } else if app.fork_picker.is_some() {
-        Some(format!("  |  {}", t!("ui.footer.fork_hint")))
+        Some((format!("  |  {}", t!("ui.footer.fork_hint")), footer_style))
     } else if app.move_background_hint_visible {
         let shortcut = if cfg!(target_os = "macos") {
             "Ctrl+B / ⌘B"
         } else {
             "Ctrl+B"
         };
-        Some(format!(
-            "  |  {}",
-            t!("ui.footer.move_background_hint", shortcut = shortcut)
+        Some((
+            format!(
+                "  |  {}",
+                t!("ui.footer.move_background_hint", shortcut = shortcut)
+            ),
+            footer_style,
         ))
     } else if app.pending_response_active && app.pending_aux_state().is_some() {
-        Some(format!("  |  {}", t!("ui.footer.interrupt_reply_hint")))
+        Some((
+            format!("  |  {}", t!("ui.footer.interrupt_reply_hint")),
+            footer_style,
+        ))
     } else {
         None
     };
@@ -99,8 +110,8 @@ pub(in crate::ui) fn build_footer_line(app: &TuiViewModel<'_>, width: usize) -> 
         (approval_label.to_string(), approval_style),
         (left_after_approval, footer_style),
     ];
-    if let Some(suffix) = left_suffix {
-        left_segments.push((suffix, footer_style));
+    if let Some((suffix, style)) = left_suffix {
+        left_segments.push((suffix, style));
     }
 
     let model_label = app.config.active_model_name();

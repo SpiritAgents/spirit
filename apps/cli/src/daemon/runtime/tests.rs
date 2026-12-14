@@ -1676,3 +1676,79 @@ fn provider_changed_notification_emits_providers_changed_runtime_event() {
     runtime.client.close();
     server.join().unwrap();
 }
+
+#[test]
+fn poll_background_reconnect_is_non_blocking_and_recovers_when_ready() {
+    let listener1 = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port1 = listener1.local_addr().unwrap().port();
+    let server1 = thread::spawn(move || {
+        let (mut socket, _) = listener1.accept().unwrap();
+        accept_ws_handshake(&mut socket).unwrap();
+        drop(socket);
+    });
+    let client1 = DaemonClient::connect("127.0.0.1", port1, "token").unwrap();
+    let mut runtime = test_runtime_over_client(client1, "sess-bg-reconnect");
+    runtime.daemon_failed = true;
+    server1.join().unwrap();
+
+    // Inject an in-flight background reconnect channel; poll() must not block while empty.
+    let (tx, rx) = std::sync::mpsc::channel();
+    runtime.pending_reconnect = Some(rx);
+    assert!(runtime.is_reconnecting());
+    let started = std::time::Instant::now();
+    assert!(!runtime.poll());
+    assert!(started.elapsed() < Duration::from_millis(200));
+    assert!(runtime.pending_reconnect.is_some());
+
+    // Simulate a failed background attempt -> clears pending_reconnect and doubles backoff.
+    let initial_backoff = runtime.reconnect_backoff;
+    tx.send(Err(anyhow::anyhow!("connection refused"))).unwrap();
+    assert!(!runtime.poll());
+    assert!(runtime.daemon_failed);
+    assert!(runtime.pending_reconnect.is_none());
+    assert_eq!(
+        runtime.reconnect_backoff,
+        DaemonRuntime::next_reconnect_backoff(initial_backoff)
+    );
+
+    // Simulate a succeeding background reconnect -> poll() attaches and clears daemon_failed.
+    let listener2 = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port2 = listener2.local_addr().unwrap().port();
+    let server2 = thread::spawn(move || {
+        let (mut socket, _) = listener2.accept().unwrap();
+        accept_ws_handshake(&mut socket).unwrap();
+        loop {
+            let frame = read_client_frame(&mut socket).unwrap();
+            if frame.opcode == SERVER_OPCODE_CLOSE {
+                break;
+            }
+            let req: Value = serde_json::from_slice(&frame.payload).unwrap();
+            let id = req["id"].as_u64().unwrap();
+            let method = req["method"].as_str().unwrap_or("");
+            let result = match method {
+                "server.setLlmClientVersion" => json!({ "ok": true }),
+                "session.create" => {
+                    json!({ "sessionId": "sess-bg-reconnect", "workspaceRoot": "/workspace" })
+                }
+                "session.attach" => json!({ "snapshot": minimal_snapshot_json() }),
+                other => panic!("unexpected RPC method: {other}"),
+            };
+            let resp = json!({ "jsonrpc": "2.0", "id": id, "result": result }).to_string();
+            write_server_frame(&mut socket, SERVER_OPCODE_TEXT, resp.as_bytes(), true).unwrap();
+        }
+    });
+
+    let (tx2, rx2) = std::sync::mpsc::channel();
+    runtime.pending_reconnect = Some(rx2);
+    let client2 = DaemonClient::connect("127.0.0.1", port2, "token").unwrap();
+    tx2.send(Ok(client2)).unwrap();
+
+    assert!(runtime.poll());
+    assert!(!runtime.daemon_failed);
+    assert!(!runtime.is_reconnecting());
+    assert!(runtime.pending_reconnect.is_none());
+    assert_eq!(runtime.reconnect_backoff, INITIAL_RECONNECT_BACKOFF);
+
+    runtime.client.close();
+    server2.join().unwrap();
+}

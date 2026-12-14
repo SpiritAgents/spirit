@@ -12,8 +12,34 @@ use std::{
         mpsc::{self, Receiver, Sender},
     },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
+
+const HANDSHAKE_RPC_TIMEOUT: Duration = Duration::from_secs(5);
+const DEFAULT_RPC_TIMEOUT: Duration = Duration::from_secs(30);
+const LONG_RPC_TIMEOUT: Duration = Duration::from_secs(120);
+
+fn rpc_timeout_for_method(method: &str) -> Duration {
+    match method {
+        "server.health" | "server.initialize" => HANDSHAKE_RPC_TIMEOUT,
+        "session.compactHistory"
+        | "session.startManualToolCommand"
+        | "session.continueManualToolCommand"
+        | "host.installMarketplaceExtension"
+        | "host.updateExtension"
+        | "host.runTask" => LONG_RPC_TIMEOUT,
+        other if other.starts_with("provider.") => LONG_RPC_TIMEOUT,
+        _ => DEFAULT_RPC_TIMEOUT,
+    }
+}
+
+fn format_timeout_duration(timeout: Duration) -> String {
+    if timeout < Duration::from_secs(1) {
+        format!("{}ms", timeout.as_millis())
+    } else {
+        format!("{}s", timeout.as_secs())
+    }
+}
 
 use super::resolve::is_loopback_host;
 use super::ws::{WsReadEvent, WsStream};
@@ -306,6 +332,15 @@ impl DaemonClient {
         method: &str,
         params: Value,
     ) -> std::result::Result<Value, RpcFailure> {
+        self.call_with_timeout(method, params, rpc_timeout_for_method(method))
+    }
+
+    pub(crate) fn call_with_timeout(
+        &mut self,
+        method: &str,
+        params: Value,
+        timeout: Duration,
+    ) -> std::result::Result<Value, RpcFailure> {
         if let Some(err) = self.pending_error.take() {
             return Err(RpcFailure::Transport(err));
         }
@@ -314,12 +349,29 @@ impl DaemonClient {
             return response;
         }
 
+        let deadline = Instant::now() + timeout;
         loop {
-            let message = self
-                .rx
-                .recv()
-                .map_err(|_| RpcFailure::Transport(anyhow!("daemon reader thread ended")))?
-                .map_err(RpcFailure::Transport)?;
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                self.discarded_response_ids.insert(id);
+                return Err(RpcFailure::Transport(anyhow!(
+                    "daemon RPC '{method}' timed out after {}",
+                    format_timeout_duration(timeout)
+                )));
+            }
+            let message = match self.rx.recv_timeout(remaining) {
+                Ok(result) => result.map_err(RpcFailure::Transport)?,
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    self.discarded_response_ids.insert(id);
+                    return Err(RpcFailure::Transport(anyhow!(
+                        "daemon RPC '{method}' timed out after {}",
+                        format_timeout_duration(timeout)
+                    )));
+                }
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    return Err(RpcFailure::Transport(anyhow!("daemon reader thread ended")));
+                }
+            };
             if let Some(response_id) = message.get("id").and_then(Value::as_u64) {
                 let parsed = Self::parse_rpc_response(&message);
                 if response_id == id {
@@ -693,6 +745,63 @@ mod tests {
             received_note.and_then(|v| v["method"].as_str().map(str::to_string)),
             Some("runtime.event".to_string())
         );
+        client.close();
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn call_with_timeout_fails_fast_and_discards_late_response() {
+        use super::super::ws::test_support::{
+            SERVER_OPCODE_CLOSE, SERVER_OPCODE_TEXT, accept_ws_handshake, read_client_frame,
+            write_server_frame,
+        };
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            accept_ws_handshake(&mut socket).unwrap();
+            let frame1 = read_client_frame(&mut socket).unwrap();
+            let req1: Value = serde_json::from_slice(&frame1.payload).unwrap();
+            let id1 = req1["id"].as_u64().unwrap();
+            // Intentionally delay past the client timeout before replying.
+            thread::sleep(Duration::from_millis(120));
+            let late_resp =
+                json!({ "jsonrpc": "2.0", "id": id1, "result": { "stale": true } }).to_string();
+            let _ = write_server_frame(&mut socket, SERVER_OPCODE_TEXT, late_resp.as_bytes(), true);
+
+            let frame2 = read_client_frame(&mut socket).unwrap();
+            if frame2.opcode != SERVER_OPCODE_CLOSE {
+                let req2: Value = serde_json::from_slice(&frame2.payload).unwrap();
+                let id2 = req2["id"].as_u64().unwrap();
+                let ok_resp =
+                    json!({ "jsonrpc": "2.0", "id": id2, "result": { "fresh": true } }).to_string();
+                let _ =
+                    write_server_frame(&mut socket, SERVER_OPCODE_TEXT, ok_resp.as_bytes(), true);
+                let _ = read_client_frame(&mut socket);
+            }
+        });
+
+        let mut client = DaemonClient::connect("127.0.0.1", port, "token").unwrap();
+        let started = Instant::now();
+        let err = client
+            .call_with_timeout("wedged.method", json!({}), Duration::from_millis(40))
+            .expect_err("wedged RPC must time out");
+        assert!(started.elapsed() < Duration::from_secs(1));
+        assert!(err.is_transport());
+        assert!(
+            err.to_string().contains("timed out"),
+            "unexpected timeout error: {err}"
+        );
+
+        // Subsequent RPC succeeds and drops the stale timed-out response instead of leaking it.
+        let fresh = client
+            .call_with_timeout("healthy.method", json!({}), Duration::from_secs(2))
+            .expect("second RPC should succeed");
+        assert_eq!(fresh["fresh"], json!(true));
+        assert!(client.responses.is_empty());
+
         client.close();
         server.join().unwrap();
     }
