@@ -10,12 +10,17 @@ import {
 } from "@spiritagent/api/desktop-bridge";
 import i18nHost from "@spiritagent/i18n/host";
 import {
+  buildLinuxFileShortcutItems,
+  buildViewZoomMenuItems,
+  type UiLayoutZoomAction,
+} from "./application-menu-shortcuts.js";
+import { refreshEditCommandStatePasteability } from "./edit-menu-paste-sync.js";
+import {
   dispatchEditMenuCommand,
   resolveEditMenuRoutingTarget,
   resolveEffectiveEditCommandState,
   type EditMenuRoutingTarget,
 } from "./edit-menu-routing.js";
-import { refreshEditCommandStatePasteability } from "./edit-menu-paste-sync.js";
 import { setStartDictationMenuEnabled } from "./macos-appkit.js";
 import { reloadMainWindow } from "./main-window.js";
 import { PRODUCT_DISPLAY_NAME } from "./product-display-name.js";
@@ -68,8 +73,6 @@ function sendOpenSettings(win?: BrowserWindow): void {
     target.webContents.send("desktop:open-settings");
   }
 }
-
-type UiLayoutZoomAction = "in" | "out" | "reset";
 
 function sendUiLayoutZoom(action: UiLayoutZoomAction, win?: BrowserWindow): void {
   const target = focusedWindow(win);
@@ -243,27 +246,17 @@ function viewMenuItems(win?: BrowserWindow): Electron.MenuItemConstructorOptions
         ] satisfies Electron.MenuItemConstructorOptions[])
       : []),
     // UI layout scale — not Electron webContents zoomIn/zoomOut/resetZoom roles.
-    {
-      label: menuLabel("zoomIn"),
-      accelerator: commandOrControlAccelerator("Command+Plus"),
-      click: () => {
-        sendUiLayoutZoom("in", win);
+    ...buildViewZoomMenuItems({
+      platform: process.platform,
+      labels: {
+        zoomIn: menuLabel("zoomIn"),
+        zoomOut: menuLabel("zoomOut"),
+        zoomReset: menuLabel("zoomReset"),
       },
-    },
-    {
-      label: menuLabel("zoomOut"),
-      accelerator: commandOrControlAccelerator("Command+-"),
-      click: () => {
-        sendUiLayoutZoom("out", win);
+      onZoom: (action) => {
+        sendUiLayoutZoom(action, win);
       },
-    },
-    {
-      label: menuLabel("zoomReset"),
-      accelerator: commandOrControlAccelerator("Command+0"),
-      click: () => {
-        sendUiLayoutZoom("reset", win);
-      },
-    },
+    }),
     { type: "separator" },
     { role: "togglefullscreen", label: menuLabel("toggleFullscreen") },
   ];
@@ -293,25 +286,19 @@ function appMenuItems(): Electron.MenuItemConstructorOptions[] {
 }
 
 function linuxFileMenuItems(): Electron.MenuItemConstructorOptions[] {
-  return [
-    {
-      label: menuLabel("newThread"),
-      accelerator: "Control+N",
-      click: () => {
-        sendNewSession();
-      },
+  return buildLinuxFileShortcutItems({
+    labels: {
+      newThread: menuLabel("newThread"),
+      settings: menuLabel("settings"),
+      quit: menuLabel("quit"),
     },
-    { type: "separator" },
-    {
-      label: menuLabel("settings"),
-      accelerator: "Control+,",
-      click: () => {
-        sendOpenSettings();
-      },
+    onNewSession: () => {
+      sendNewSession();
     },
-    { type: "separator" },
-    { role: "quit", label: menuLabel("quit") },
-  ];
+    onOpenSettings: () => {
+      sendOpenSettings();
+    },
+  });
 }
 
 function editSubmenu(win?: BrowserWindow): Electron.MenuItemConstructorOptions {

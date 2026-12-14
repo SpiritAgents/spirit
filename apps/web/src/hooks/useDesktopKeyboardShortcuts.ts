@@ -14,12 +14,13 @@ import {
   isModShortcutPressed,
 } from "@/lib/desktop-shell";
 import {
-  isEditableShortcutTarget,
+  isNativeMenuShortcutOwnerPlatform,
   parseModDigitIndex,
   resolveModBackslashSplitShortcutAction,
   resolveModBracketHistoryShortcutAction,
   resolveModCommaSettingsShortcutAction,
   resolveModDigitShortcutAction,
+  resolveModNNewSessionShortcutAction,
   resolveModPShortcutAction,
   resolveModTNewToolTabShortcutAction,
   setWorkspacePanelRegionActive,
@@ -301,19 +302,21 @@ export function useDesktopKeyboardShortcuts({
     runtime,
   ]);
 
-  // Cmd/Ctrl+N — global new session (macOS menu accelerator handles this; skip here).
+  // Cmd/Ctrl+N — global new session (macOS menu owns the accelerator; Linux menu uses registerAccelerator: false so renderer guards apply).
   useEffect(() => {
-    if (disabled || desktopShellPlatform() === "darwin") {
+    if (disabled || isNativeMenuShortcutOwnerPlatform(desktopShellPlatform())) {
       return;
     }
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented) {
-        return;
-      }
-      if (!isModShortcutPressed(event) || event.key.toLowerCase() !== "n") {
-        return;
-      }
-      if (isEditableShortcutTarget(event.target as HTMLElement | null)) {
+      const action = resolveModNNewSessionShortcutAction({
+        defaultPrevented: event.defaultPrevented,
+        key: event.key,
+        shiftKey: event.shiftKey,
+        altKey: event.altKey,
+        modPressed: isModShortcutPressed(event),
+        target: event.target,
+      });
+      if (!action) {
         return;
       }
       event.preventDefault();
@@ -334,9 +337,9 @@ export function useDesktopKeyboardShortcuts({
     return shell.subscribeNewSession(handleNewThread);
   }, [disabled, handleNewThread]);
 
-  // Cmd/Ctrl+, — open settings (macOS menu accelerator handles this; skip here).
+  // Cmd/Ctrl+, — open settings (macOS menu owns the accelerator; Linux menu uses registerAccelerator: false so renderer guards apply).
   useEffect(() => {
-    if (disabled || desktopShellPlatform() === "darwin") {
+    if (disabled || isNativeMenuShortcutOwnerPlatform(desktopShellPlatform())) {
       return;
     }
     const onKeyDown = (event: KeyboardEvent) => {
@@ -500,9 +503,9 @@ export function useDesktopKeyboardShortcuts({
     };
   }, [disabled, focusWorkspaceToolTab, handleSelectSession]);
 
-  // Cmd/Ctrl+= / - / 0 — UI layout zoom (macOS menu accelerator handles this; skip here).
+  // Cmd/Ctrl+= / - / 0 — UI layout zoom (macOS menu owns the accelerators; Linux menu uses registerAccelerator: false so renderer guards apply).
   useEffect(() => {
-    if (disabled || desktopShellPlatform() === "darwin") {
+    if (disabled || isNativeMenuShortcutOwnerPlatform(desktopShellPlatform())) {
       return;
     }
     const onKeyDown = (event: KeyboardEvent) => {

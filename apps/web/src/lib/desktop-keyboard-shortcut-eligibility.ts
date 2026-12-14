@@ -1,3 +1,5 @@
+import type { DesktopPlatform } from "@spiritagent/api/desktop-bridge";
+
 export type ConversationAbortShortcutContext = {
   activeSurface: "conversation" | "settings" | "marketplace" | "automations" | "automation-detail";
   conversationAbortShortcutEligible: boolean;
@@ -91,6 +93,33 @@ function hasOpenDialogInDocument(): boolean {
   }
   // Radix Dialog and AlertDialog emit data-state="open" on open content nodes.
   return document.querySelector(OPEN_DIALOG_SELECTOR) !== null;
+}
+
+/**
+ * Whether the native OS application menu owns the keyboard accelerators for New Thread,
+ * Settings, and UI layout zoom (`darwin` only; Windows removes the native menu and Linux sets
+ * `registerAccelerator: false` on those menu items so renderer shortcut guards apply consistently).
+ */
+export function isNativeMenuShortcutOwnerPlatform(platform: DesktopPlatform | undefined): boolean {
+  return platform === "darwin";
+}
+
+/** Mod+N opens a new thread when focus is not inside an editable field. */
+export function resolveModNNewSessionShortcutAction(
+  event: Pick<KeyboardEventLike, "defaultPrevented" | "key" | "shiftKey" | "altKey" | "target"> & {
+    modPressed: boolean;
+  },
+): "new-session" | null {
+  if (event.defaultPrevented || !event.modPressed || event.shiftKey || event.altKey) {
+    return null;
+  }
+  if (event.key.toLowerCase() !== "n") {
+    return null;
+  }
+  if (isEditableShortcutTarget(event.target as HTMLElement | null)) {
+    return null;
+  }
+  return "new-session";
 }
 
 /** Mod+, opens settings when not already on the settings surface. */
