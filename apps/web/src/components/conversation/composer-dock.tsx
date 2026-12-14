@@ -172,7 +172,7 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
     onSubmitQuestions,
     onSkipQuestions,
     fileReferenceSelectedIndex,
-    onFileReferenceSelectedIndexChange: _onFileReferenceSelectedIndexChange,
+    onFileReferenceSelectedIndexChange,
     fileReferenceMenuView,
     atReferenceMenuItems,
     onApplyFileReferenceSuggestion,
@@ -184,7 +184,7 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
     slashQuery,
     slashSuggestions,
     slashSelectedIndex,
-    onSlashSelectedIndexChange: _onSlashSelectedIndexChange,
+    onSlashSelectedIndexChange,
     onApplySlashSuggestionItem,
     onDismissSlashSuggestions,
     composerCursorCodeUnits,
@@ -688,6 +688,7 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
                 <WorkspaceFileReferenceMenu
                   items={atReferenceMenuItems}
                   selectedIndex={fileReferenceSelectedIndex}
+                  onSelectedIndexChange={onFileReferenceSelectedIndexChange}
                   onApplyFile={onApplyFileReferenceSuggestion}
                   onApplySession={onApplySessionReferenceSuggestion}
                   onOpenSessions={onOpenAtReferenceSessions}
@@ -706,6 +707,7 @@ export const ComposerDock = forwardRef<HTMLDivElement, ComposerDockProps>(functi
                 <SkillSlashMenu
                   suggestions={slashSuggestions}
                   selectedIndex={slashSelectedIndex}
+                  onSelectedIndexChange={onSlashSelectedIndexChange}
                   onApplySuggestion={onApplySlashSuggestionItem}
                 />
               ) : null}

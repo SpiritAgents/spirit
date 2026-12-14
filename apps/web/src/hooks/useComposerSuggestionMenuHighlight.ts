@@ -1,9 +1,15 @@
 import { useState } from "react";
 
 /**
- * The keyboard default selection only serves non-mouse users; once the pointer enters the menu it is mutually exclusive with it, and after leaving the menu all highlight disappears (the keyboard item is not restored).
+ * Keeps visual highlight and keyboard selection synchronized: hovering an item updates the
+ * active selection index so Enter/Tab commits the hovered item, while leaving the menu clears
+ * the visual highlight until the next pointer or keyboard interaction.
  */
-export function useComposerSuggestionMenuHighlight(selectedIndex: number, itemCount: number) {
+export function useComposerSuggestionMenuHighlight(
+  selectedIndex: number,
+  itemCount: number,
+  onSelectedIndexChange?: (index: number) => void,
+) {
   const selectionKey = `${itemCount}:${selectedIndex}`;
   const [pointerHighlight, setPointerHighlight] = useState<{
     selectionKey: string;
@@ -16,9 +22,11 @@ export function useComposerSuggestionMenuHighlight(selectedIndex: number, itemCo
       : { selectionKey, hoveredIndex: null, dismissed: false };
 
   const highlightedIndex = current.dismissed ? -1 : (current.hoveredIndex ?? selectedIndex);
+  const isPointerSelection = current.hoveredIndex !== null && !current.dismissed;
 
   return {
     highlightedIndex,
+    isPointerSelection,
     menuPointerHandlers: {
       onMouseLeave: () => {
         setPointerHighlight({ selectionKey, hoveredIndex: null, dismissed: true });
@@ -26,7 +34,15 @@ export function useComposerSuggestionMenuHighlight(selectedIndex: number, itemCo
     },
     getItemPointerHandlers: (index: number) => ({
       onMouseEnter: () => {
-        setPointerHighlight({ selectionKey, hoveredIndex: index, dismissed: false });
+        const nextSelectionKey = onSelectedIndexChange ? `${itemCount}:${index}` : selectionKey;
+        setPointerHighlight({
+          selectionKey: nextSelectionKey,
+          hoveredIndex: index,
+          dismissed: false,
+        });
+        if (index !== selectedIndex) {
+          onSelectedIndexChange?.(index);
+        }
       },
     }),
   };
