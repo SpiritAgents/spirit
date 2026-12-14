@@ -2,8 +2,11 @@
 
 import "./setup";
 
-import { act, render } from "@testing-library/react";
+import { act, fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+
+import { MessageQuoteActionsProvider } from "@/components/message-quote-actions-context";
+import type { MessageQuoteAttachment } from "@spiritagent/ui/composer";
 
 type MockTerminalInstance = {
   options: Record<string, unknown>;
@@ -14,7 +17,10 @@ type MockTerminalInstance = {
   writes: string[];
   resetCount: number;
   scrollToBottomCount: number;
+  selectionText: string;
+  clearSelectionCount: number;
   disposed: boolean;
+  emitScroll: () => void;
 };
 
 type MockFitAddonInstance = {
@@ -35,7 +41,11 @@ vi.mock("@xterm/xterm", () => {
     writes: string[] = [];
     resetCount = 0;
     scrollToBottomCount = 0;
+    selectionText = "";
+    clearSelectionCount = 0;
     disposed = false;
+    private readonly scrollListeners = new Set<() => void>();
+    private readonly selectionListeners = new Set<() => void>();
 
     constructor(options: Record<string, unknown>) {
       this.options = { ...options };
@@ -66,25 +76,48 @@ vi.mock("@xterm/xterm", () => {
       this.scrollToBottomCount += 1;
     }
 
-    onScroll(): { dispose: () => void } {
-      return { dispose: () => {} };
+    onScroll(listener: () => void): { dispose: () => void } {
+      this.scrollListeners.add(listener);
+      return {
+        dispose: () => {
+          this.scrollListeners.delete(listener);
+        },
+      };
     }
 
-    onSelectionChange(): { dispose: () => void } {
-      return { dispose: () => {} };
+    emitScroll(): void {
+      for (const listener of this.scrollListeners) {
+        listener();
+      }
+    }
+
+    onSelectionChange(listener: () => void): { dispose: () => void } {
+      this.selectionListeners.add(listener);
+      return {
+        dispose: () => {
+          this.selectionListeners.delete(listener);
+        },
+      };
     }
 
     hasSelection(): boolean {
-      return false;
+      return this.selectionText.length > 0;
     }
 
     getSelection(): string {
-      return "";
+      return this.selectionText;
+    }
+
+    getSelectionPosition(): null {
+      return null;
     }
 
     selectAll(): void {}
 
-    clearSelection(): void {}
+    clearSelection(): void {
+      this.selectionText = "";
+      this.clearSelectionCount += 1;
+    }
 
     dispose(): void {
       this.disposed = true;
@@ -257,4 +290,122 @@ test("coalesces ResizeObserver and write fit() calls into a single RAF and cance
   unmount();
   expect(canceledRafIds).toContain(pendingId);
   expect(scheduledRafs.size).toBe(0);
+});
+
+test("includes ancestor conversation messageId when quoting a shell output selection", () => {
+  const added: MessageQuoteAttachment[] = [];
+
+  const rendered = render(
+    <MessageQuoteActionsProvider
+      value={{
+        quoteSessionId: "session-42",
+        onMessageQuoteAddToThread: (attachment) => {
+          added.push(attachment);
+        },
+      }}
+    >
+      <div data-conversation-message-id="42">
+        <ShellToolXtermOutput text={"error: build failed\n"} />
+      </div>
+    </MessageQuoteActionsProvider>,
+  );
+
+  const term = terminalInstances[0]!;
+  const host = rendered.getByLabelText("Shell output");
+  term.selectionText = "error: build failed";
+
+  act(() => {
+    fireEvent.mouseUp(host, { clientX: 120, clientY: 80 });
+    flushRafFrames();
+  });
+
+  const addMenuItem = rendered.getByRole("menuitem", { name: "Add to Thread" });
+  fireEvent.click(addMenuItem);
+
+  expect(added).toHaveLength(1);
+  expect(added[0]).toMatchObject({
+    selectedText: "error: build failed",
+    sessionId: "session-42",
+    messageId: 42,
+  });
+  expect(term.clearSelectionCount).toBe(1);
+});
+
+test("pauses followTail when dragging the scrollbar upward and resumes after returning to bottom", () => {
+  const rendered = render(<ShellToolXtermOutput text={"line 1\n"} followTail />);
+  const term = terminalInstances[0]!;
+  const host = rendered.getByLabelText("Shell output");
+
+  act(() => {
+    flushRafFrames();
+  });
+  expect(term.scrollToBottomCount).toBe(1);
+
+  term.buffer.active.baseY = 50;
+  term.buffer.active.viewportY = 50;
+
+  // User drags the scrollbar upward away from the bottom.
+  act(() => {
+    fireEvent.pointerDown(host, { button: 0, pointerType: "mouse" });
+    term.buffer.active.viewportY = 30;
+    term.emitScroll();
+  });
+
+  rendered.rerender(<ShellToolXtermOutput text={"line 1\nline 2\n"} followTail />);
+  act(() => {
+    flushRafFrames();
+  });
+  expect(term.scrollToBottomCount).toBe(1);
+
+  // Returning to the bottom re-arms followTail.
+  act(() => {
+    term.buffer.active.viewportY = 50;
+    term.emitScroll();
+    fireEvent.pointerUp(window);
+  });
+
+  rendered.rerender(<ShellToolXtermOutput text={"line 1\nline 2\nline 3\n"} followTail />);
+  act(() => {
+    flushRafFrames();
+  });
+  expect(term.scrollToBottomCount).toBe(2);
+});
+
+test("pauses followTail on PageUp keyboard scroll without releasing on programmatic content growth", () => {
+  const rendered = render(<ShellToolXtermOutput text={"line 1\n"} followTail />);
+  const term = terminalInstances[0]!;
+  const host = rendered.getByLabelText("Shell output");
+
+  act(() => {
+    flushRafFrames();
+  });
+  expect(term.scrollToBottomCount).toBe(1);
+
+  // Programmatic content growth increases baseY without user input; followTail stays sticky.
+  term.buffer.active.baseY = 55;
+  term.buffer.active.viewportY = 50;
+  act(() => {
+    term.emitScroll();
+  });
+
+  rendered.rerender(<ShellToolXtermOutput text={"line 1\nline 2\n"} followTail />);
+  act(() => {
+    flushRafFrames();
+  });
+  expect(term.scrollToBottomCount).toBe(2);
+
+  // Keyboard PageUp moves viewport upward and pauses followTail.
+  term.buffer.active.baseY = 55;
+  term.buffer.active.viewportY = 55;
+  act(() => {
+    fireEvent.keyDown(host, { key: "PageUp" });
+    term.buffer.active.viewportY = 35;
+    term.emitScroll();
+  });
+
+  rendered.rerender(<ShellToolXtermOutput text={"line 1\nline 2\nline 3\n"} followTail />);
+  act(() => {
+    flushRafFrames();
+  });
+  expect(term.scrollToBottomCount).toBe(2);
 });
