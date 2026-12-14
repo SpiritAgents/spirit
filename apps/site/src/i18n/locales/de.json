@@ -215,7 +215,10 @@
       "closeMenu": "Menü schließen"
     },
     "tagline": "Verwurzelt in Ihrem Arbeitsbereich, ausgestattet mit echten Werkzeugen und bereit, gemeinsam mit Ihnen zu planen, auszuführen und auszuliefern.",
-    "headline": "Ein Open-Source-KI-Agent,\nder Ihre Produktivität vervielfacht."
+    "headline": "Ein Open-Source-KI-Agent,\nder Ihre Produktivität vervielfacht.",
+    "previewModeAria": "Hero-Vorschaumodus",
+    "previewModeAgent": "Agent",
+    "previewModeDesign": "Design-Modus"
   },
   "download": {
     "metaTitle": "{{product.name}} herunterladen",

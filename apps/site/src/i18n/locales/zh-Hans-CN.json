@@ -28,7 +28,10 @@
       "closeMenu": "关闭菜单"
     },
     "tagline": "扎根于你的工作区，配备真实工具，随时与你一起规划、执行并交付成果。",
-    "headline": "开源 AI 智能体\n旨在成倍提升您的生产力。"
+    "headline": "开源 AI 智能体\n旨在成倍提升您的生产力。",
+    "previewModeAria": "首屏预览模式",
+    "previewModeAgent": "智能体",
+    "previewModeDesign": "设计模式"
   },
   "download": {
     "metaTitle": "下载{{product.name}}",

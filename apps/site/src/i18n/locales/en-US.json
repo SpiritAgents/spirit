@@ -28,7 +28,10 @@
       "closeMenu": "Close menu"
     },
     "tagline": "Grounded in your workspace, equipped with real tools, and ready to plan, execute, and ship alongside you.",
-    "headline": "An open-source AI agent\nbuilt to multiply your productivity."
+    "headline": "An open-source AI agent\nbuilt to multiply your productivity.",
+    "previewModeAria": "Hero Preview Mode",
+    "previewModeAgent": "Agent",
+    "previewModeDesign": "Design Mode"
   },
   "download": {
     "metaTitle": "Download {{product.name}}",
