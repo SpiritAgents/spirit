@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ApprovalLevelMenu } from "@/components/approval-level-menu";
@@ -28,6 +28,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@spiritagent/ui/dialog";
+import { Label } from "@spiritagent/ui/label";
 import {
   isValidDesktopAutomationTrigger,
   type DesktopAutomationTrigger,
@@ -75,6 +76,8 @@ export function CreateAutomationDialog({
   triggerRuntime,
 }: CreateAutomationDialogProps) {
   const { t } = useTranslation();
+  const titleInputId = useId();
+  const overviewInputId = useId();
   const [title, setTitle] = useState("");
   const [overview, setOverview] = useState("");
   const [trigger, setTrigger] = useState<DesktopAutomationTrigger>(defaultDesktopTimeTrigger());
@@ -83,8 +86,26 @@ export function CreateAutomationDialog({
   const [modelRef, setModelRef] = useState<ModelRef>(emptyModelRef());
   const [effort, setEffort] = useState<ModelEffortSelection | undefined>();
   const [approvalLevel, setApprovalLevel] = useState<ApprovalLevel>("default");
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [wasOpen, setWasOpen] = useState(open);
+
+  if (wasOpen !== open) {
+    setWasOpen(open);
+    if (!open) {
+      setSubmitError(null);
+    }
+  }
 
   const initializedForOpenRef = useRef(false);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!open) {
@@ -114,16 +135,63 @@ export function CreateAutomationDialog({
   const resolvedWorkspaceRoot =
     workspaceBinding === "none" ? (snapshot?.userHomeDirectory ?? "") : workspaceRoot;
 
+  const selectedModel = pickerModels.find((model) => modelRefsEqual(model.ref, modelRef));
+  const modelUnavailable =
+    pickerModelsLoaded && !isEmptyModelRef(modelRef) && selectedModel === undefined;
+
   const canSubmit =
     title.trim().length > 0 &&
     overview.trim().length > 0 &&
     (workspaceBinding === "none" || workspaceRoot.trim().length > 0) &&
     resolvedWorkspaceRoot.trim().length > 0 &&
     !isEmptyModelRef(modelRef) &&
+    selectedModel !== undefined &&
     isValidDesktopAutomationTrigger(trigger);
 
+  const controlsDisabled = Boolean(disabled) || submitting;
+
+  const handleOpenChange = (nextOpen: boolean) => {
+    if (!nextOpen && submitting) {
+      return;
+    }
+    if (!nextOpen) {
+      setSubmitError(null);
+    }
+    onOpenChange(nextOpen);
+  };
+
+  const handleSubmit = async () => {
+    if (!selectedModel || !canSubmit || submitting) {
+      return;
+    }
+    setSubmitting(true);
+    setSubmitError(null);
+    try {
+      await onSubmit({
+        title: title.trim(),
+        overview: overview.trim(),
+        trigger,
+        workspaceRoot: resolvedWorkspaceRoot,
+        modelRef,
+        ...(effort !== undefined ? { effort } : {}),
+        approvalLevel,
+      });
+      if (mountedRef.current) {
+        onOpenChange(false);
+      }
+    } catch (error) {
+      if (mountedRef.current) {
+        setSubmitError(error instanceof Error ? error.message : String(error));
+      }
+    } finally {
+      if (mountedRef.current) {
+        setSubmitting(false);
+      }
+    }
+  };
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent
         className="flex max-h-[min(90vh,40rem)] max-w-2xl flex-col gap-0 p-0 sm:max-w-2xl"
         showCloseButton
@@ -132,32 +200,64 @@ export function CreateAutomationDialog({
           <DialogTitle>{t("automations.dialogTitle")}</DialogTitle>
         </DialogHeader>
         <div className="flex min-h-0 flex-1 flex-col gap-4 px-6 pt-6 pb-4">
-          <input
-            value={title}
-            onChange={(event) => setTitle(event.target.value)}
-            placeholder={t("automations.dialogTitlePlaceholder")}
-            disabled={disabled}
-            className={cn(
-              "w-full border-0 bg-transparent text-lg text-foreground outline-none placeholder:text-foreground-subtle",
-              FONT_WEIGHT_MEDIUM,
-            )}
-          />
-          <textarea
-            value={overview}
-            onChange={(event) => setOverview(event.target.value)}
-            placeholder={t("automations.dialogOverviewPlaceholder")}
-            disabled={disabled}
-            rows={8}
-            className={cn(
-              "min-h-[12rem] w-full resize-none border-0 bg-transparent text-sm leading-relaxed text-foreground outline-none placeholder:text-foreground-subtle",
-            )}
-          />
+          <div>
+            <Label htmlFor={titleInputId} className="sr-only">
+              {t("automations.dialogTitlePlaceholder")}
+            </Label>
+            <input
+              id={titleInputId}
+              value={title}
+              onChange={(event) => {
+                setTitle(event.target.value);
+                if (submitError) {
+                  setSubmitError(null);
+                }
+              }}
+              placeholder={t("automations.dialogTitlePlaceholder")}
+              disabled={controlsDisabled}
+              className={cn(
+                "w-full border-0 bg-transparent text-lg text-foreground outline-none placeholder:text-foreground-subtle",
+                FONT_WEIGHT_MEDIUM,
+              )}
+            />
+          </div>
+          <div>
+            <Label htmlFor={overviewInputId} className="sr-only">
+              {t("automations.dialogOverviewPlaceholder")}
+            </Label>
+            <textarea
+              id={overviewInputId}
+              value={overview}
+              onChange={(event) => {
+                setOverview(event.target.value);
+                if (submitError) {
+                  setSubmitError(null);
+                }
+              }}
+              placeholder={t("automations.dialogOverviewPlaceholder")}
+              disabled={controlsDisabled}
+              rows={8}
+              className={cn(
+                "min-h-[12rem] w-full resize-none border-0 bg-transparent text-sm leading-relaxed text-foreground outline-none placeholder:text-foreground-subtle",
+              )}
+            />
+          </div>
+          {modelUnavailable ? (
+            <p role="status" className="text-xs text-muted-foreground">
+              {t("settings.modelUnavailableHint")}
+            </p>
+          ) : null}
+          {submitError ? (
+            <p role="alert" className="text-xs text-destructive">
+              {submitError}
+            </p>
+          ) : null}
         </div>
         <DialogFooter layout="split" inset>
           <div className="-ml-2 flex min-w-0 flex-1 flex-wrap items-center gap-1">
             <AutomationTriggerMenu
               trigger={trigger}
-              disabled={disabled}
+              disabled={controlsDisabled}
 
               onTriggerChange={setTrigger}
               runtime={triggerRuntime}
@@ -168,7 +268,7 @@ export function CreateAutomationDialog({
                   currentWorkspaceRoot={resolvedWorkspaceRoot}
                   workspaceBinding={workspaceBinding}
                   availableWorkspaces={snapshot.availableWorkspaces}
-                  disabled={disabled}
+                  disabled={controlsDisabled}
                   onSelectWorkspace={(path) => {
                     setWorkspaceBinding("project");
                     setWorkspaceRoot(path);
@@ -186,7 +286,7 @@ export function CreateAutomationDialog({
                   providerCatalog={pickerProviderCatalog}
                   activeModelRef={modelRef}
                   activeEffort={effort}
-                  disabled={disabled}
+                  disabled={controlsDisabled}
                   onModelSelect={(ref) => {
                     setModelRef(ref);
                     const profile = pickerModels.find((model) => modelRefsEqual(model.ref, ref));
@@ -199,7 +299,7 @@ export function CreateAutomationDialog({
                 />
                 <ApprovalLevelMenu
                   approvalLevel={approvalLevel}
-                  disabled={disabled}
+                  disabled={controlsDisabled}
                   onApprovalLevelChange={setApprovalLevel}
                 />
               </>
@@ -209,31 +309,16 @@ export function CreateAutomationDialog({
             <Button
               type="button"
               variant="outline"
-              onClick={() => onOpenChange(false)}
-              disabled={disabled}
+              onClick={() => handleOpenChange(false)}
+              disabled={controlsDisabled}
             >
               {t("common.cancel")}
             </Button>
             <Button
               type="button"
-              disabled={disabled || !canSubmit}
+              disabled={controlsDisabled || !canSubmit}
               onClick={() => {
-                const selectedModel = pickerModels.find((model) =>
-                  modelRefsEqual(model.ref, modelRef),
-                );
-                if (!selectedModel) {
-                  return;
-                }
-                void onSubmit({
-                  title: title.trim(),
-                  overview: overview.trim(),
-                  trigger,
-                  workspaceRoot: resolvedWorkspaceRoot,
-                  modelRef,
-                  ...(effort !== undefined ? { effort } : {}),
-                  approvalLevel,
-                });
-                onOpenChange(false);
+                void handleSubmit();
               }}
             >
               {t("common.create")}

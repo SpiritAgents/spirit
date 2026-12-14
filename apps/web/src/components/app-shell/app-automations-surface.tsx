@@ -123,7 +123,7 @@ export function AppAutomationsSurface({
               pickerProviderCatalog={runtime.pickerProviderCatalog}
               disabled={!runtime.apiReady || runtime.busyAction === "automation"}
               triggerRuntime={automationTriggerRuntime}
-              onSubmit={(request) => void runtime.createAutomation(request)}
+              onSubmit={runtime.createAutomation}
               onAddWorkspace={handleAddWorkspace}
             />
           ) : null}

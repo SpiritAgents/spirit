@@ -175,7 +175,7 @@ export function useAutomationRuntime({
 
   const createAutomation = useCallback(
     (request: DesktopCreateAutomationRequest) =>
-      runAutomationMutation((host) => host.createAutomation(request)),
+      runAutomationMutation((host) => host.createAutomation(request), { rethrow: true }),
     [runAutomationMutation],
   );
 
