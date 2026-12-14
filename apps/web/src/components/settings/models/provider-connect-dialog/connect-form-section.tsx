@@ -15,7 +15,10 @@ import {
 } from "@spiritagent/ui/select";
 import { Switch } from "@spiritagent/ui/switch";
 import { Textarea } from "@spiritagent/ui/textarea";
-import { DESKTOP_FORM_FIELD_TRIGGER_INNER, DESKTOP_FORM_INPUT_SHELL } from "@/lib/desktop-chrome";
+import {
+  DESKTOP_FORM_FIELD_TRIGGER_INNER,
+  DESKTOP_FORM_FIELD_TRIGGER_SHELL,
+} from "@/lib/desktop-chrome";
 import { resolveConnectFormText, type ConnectFormFieldDto } from "@/lib/provider-model-profiles";
 
 type ConnectFormFieldProps = {
@@ -63,7 +66,7 @@ function ConnectFormField({ providerId, field, value, disabled, onChange }: Conn
     return (
       <div className="grid gap-1.5">
         {header}
-        <div className={DESKTOP_FORM_INPUT_SHELL}>
+        <div className={DESKTOP_FORM_FIELD_TRIGGER_SHELL}>
           <Select
             value={stringValue}
             disabled={disabled}

@@ -185,7 +185,10 @@ test("renders minimalist connect form for all 7 declarative field kinds and visi
   expect(screen.queryByText("Authenticate with a static token.")).toBeNull();
 
   // Visible under default authMode="token": project, token, endpoint, timeoutSec, strictTls
-  expect(screen.getByLabelText("Project Name")).toBeTruthy();
+  const projectName = screen.getByLabelText("Project Name");
+  const authMode = screen.getByRole("combobox", { name: "Auth Mode" });
+  expect(projectName.parentElement!.className).not.toContain("has-[:focus-visible]:ring-2");
+  expect(authMode.parentElement!.className).toContain("has-[:focus-visible]:ring-2");
   expect(screen.getByLabelText("Access Token")).toBeTruthy();
   expect(screen.getByLabelText("Endpoint URL")).toBeTruthy();
   expect(screen.getByLabelText("Timeout Seconds")).toBeTruthy();

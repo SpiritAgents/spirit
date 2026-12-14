@@ -1,5 +1,6 @@
 import { DESKTOP_OVERLAY_ITEM_PRIMARY_CLASS } from "@/lib/desktop-typography";
 import { DESKTOP_OVERLAY_LIGHT_SHADOW } from "@/lib/desktop-translucency-surface";
+import { DESKTOP_FORM_INPUT_SHELL } from "@spiritagent/ui/chrome";
 import { cn } from "@spiritagent/ui/cn";
 import { DESKTOP_CHROME_TOGGLE_ICON_BTN } from "@spiritagent/ui/chrome/chrome-tokens";
 
@@ -149,9 +150,15 @@ export const DESKTOP_ITEM_CARD_HOVER_BORDER = DESKTOP_OUTLINE_BORDER_HOVER;
 const DESKTOP_OUTLINE_FOCUS_VISIBLE_SELECT = "focus-visible:ring-2 focus-visible:ring-ring/50";
 
 export const DESKTOP_FORM_TEXTAREA_INNER =
-  "min-h-8 w-full min-w-0 flex-1 resize-none rounded-none border-0 bg-transparent px-2.5 py-2 text-[0.8rem] leading-4 shadow-none focus-visible:border-transparent focus-visible:ring-0 dark:bg-transparent";
+  "min-h-8 w-full min-w-0 flex-1 resize-none rounded-none border-0 bg-transparent px-2.5 py-2 text-[0.8rem] leading-4 shadow-none dark:bg-transparent";
 
-/** Select / custom trigger placed inside DESKTOP_FORM_INPUT_SHELL */
+/** Select and menu triggers have no caret, so the shell provides their focus indicator. */
+export const DESKTOP_FORM_FIELD_TRIGGER_SHELL = cn(
+  DESKTOP_FORM_INPUT_SHELL,
+  "has-[:focus-visible]:border-outline-border-hover has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring/50",
+  "has-[[aria-invalid=true]:focus-visible]:border-destructive",
+);
+
 export const DESKTOP_FORM_FIELD_TRIGGER_INNER =
   "h-8 min-h-8 w-full rounded-none border-0 bg-transparent px-2.5 shadow-none focus-visible:border-transparent focus-visible:ring-0 dark:bg-transparent";
 

@@ -74,34 +74,29 @@ export const DESKTOP_OVERLAY_LIST_FILTER_HEADER =
 /** Menu rule: inset from the item row so it does not meet the overlay chrome. */
 export const DESKTOP_OVERLAY_MENU_SEPARATOR = "mx-1 my-1 h-px bg-outline-border";
 
+/** Text fields use the caret for focus. Keep the visible border on the shell for validation. */
 export const DESKTOP_OVERLAY_LIST_FILTER_INPUT_SHELL = cn(
   "overflow-hidden rounded-md bg-background",
   DESKTOP_CONTENT_TRANSLUCENT_FILL,
   DESKTOP_OUTLINE_BORDER,
-  "has-[:focus-visible]:border-outline-border-hover has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring/50",
-  "has-[[aria-invalid=true]]:border-destructive has-[[aria-invalid=true]:focus-visible]:border-destructive",
+  "has-[[aria-invalid=true]]:border-destructive",
 );
 
-const DESKTOP_OVERLAY_LIST_FILTER_INPUT_BASE =
+export const DESKTOP_OVERLAY_LIST_FILTER_INPUT =
   "h-7 min-h-7 w-full min-w-0 rounded-none border-0 bg-transparent px-2 py-1.5 text-xs shadow-none";
 
-export const DESKTOP_OVERLAY_LIST_FILTER_INPUT = cn(
-  DESKTOP_OVERLAY_LIST_FILTER_INPUT_BASE,
-  "focus-visible:border-transparent focus-visible:ring-0",
-);
-
 export const DESKTOP_OVERLAY_LIST_FILTER_INPUT_GHOST = cn(
-  DESKTOP_OVERLAY_LIST_FILTER_INPUT_BASE,
+  DESKTOP_OVERLAY_LIST_FILTER_INPUT,
   "rounded-md !bg-transparent hover:!bg-transparent focus:!bg-transparent focus-visible:!bg-transparent dark:!bg-transparent",
 );
 
 export const DESKTOP_FORM_INPUT_SHELL = DESKTOP_OVERLAY_LIST_FILTER_INPUT_SHELL;
 
 export const DESKTOP_FORM_INPUT_INNER =
-  "h-8 w-full min-w-0 rounded-none border-0 bg-transparent px-2.5 py-1 text-sm shadow-none focus-visible:border-transparent focus-visible:ring-0 dark:bg-transparent";
+  "h-8 w-full min-w-0 rounded-none border-0 bg-transparent px-2.5 py-1 text-sm shadow-none dark:bg-transparent";
 
 export const DESKTOP_FORM_TEXTAREA_INNER =
-  "min-h-9 w-full min-w-0 flex-1 resize-none rounded-none border-0 bg-transparent px-2.5 py-2 text-sm shadow-none focus-visible:border-transparent focus-visible:ring-0 dark:bg-transparent";
+  "min-h-9 w-full min-w-0 flex-1 resize-none rounded-none border-0 bg-transparent px-2.5 py-2 text-sm shadow-none dark:bg-transparent";
 
 export const DESKTOP_OVERLAY_LIST_SCROLL_AREA =
   "max-h-[min(17rem,var(--radix-dropdown-menu-content-available-height))] [&>[data-radix-scroll-area-viewport]]:max-h-[min(17rem,var(--radix-dropdown-menu-content-available-height))] [&>[data-radix-scroll-area-viewport]]:overscroll-contain";

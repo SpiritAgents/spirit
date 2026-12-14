@@ -8,7 +8,10 @@ import {
   DropdownMenuContent,
   DropdownMenuTrigger,
 } from "@spiritagent/ui/dropdown-menu";
-import { DESKTOP_FORM_FIELD_TRIGGER_INNER, DESKTOP_FORM_INPUT_SHELL } from "@/lib/desktop-chrome";
+import {
+  DESKTOP_FORM_FIELD_TRIGGER_INNER,
+  DESKTOP_FORM_FIELD_TRIGGER_SHELL,
+} from "@/lib/desktop-chrome";
 import { cn } from "@spiritagent/ui/cn";
 import {
   modelCapabilityOptions,
@@ -41,7 +44,7 @@ export function ModelCapabilitiesCombobox({
 
   return (
     <DropdownMenu>
-      <div className={DESKTOP_FORM_INPUT_SHELL}>
+      <div className={DESKTOP_FORM_FIELD_TRIGGER_SHELL}>
         <DropdownMenuTrigger asChild disabled={disabled}>
           <button
             type="button"
