@@ -1,8 +1,13 @@
 "use client";
 
+import { ChevronDown } from "lucide-react";
 import { TOCProvider, TOCScrollArea, useTOCItems } from "fumadocs-ui/components/toc";
-import type { TOCProps, TOCProviderProps } from "fumadocs-ui/layouts/docs/page/slots/toc";
-import { useEffect, useState } from "react";
+import type {
+  TOCPopoverProps,
+  TOCProps,
+  TOCProviderProps,
+} from "fumadocs-ui/layouts/docs/page/slots/toc";
+import { createContext, useContext, useEffect, useId, useRef, useState } from "react";
 
 import { useI18n } from "@/i18n/provider";
 import {
@@ -16,32 +21,34 @@ import {
 import { FONT_WEIGHT_NORMAL } from "@/lib/typography";
 import { cn } from "@spiritagent/ui/cn";
 
-export function DocsTOCProvider(props: TOCProviderProps) {
-  return <TOCProvider {...props} />;
-}
+const DocsActiveHeadingContext = createContext<string | null>(null);
 
 function tocItemId(url: string) {
   return url.startsWith("#") ? url.slice(1) : url;
 }
 
-function readNavReadingOffset() {
+function readNavReadingOffset(): number {
   const rootStyle = window.getComputedStyle(document.documentElement);
   const rawNavHeight = rootStyle.getPropertyValue("--site-nav-height");
   const rootFontSize = Number.parseFloat(rootStyle.fontSize);
+  const popoverHeight =
+    document.getElementById("nd-toc-popover")?.getBoundingClientRect().height ?? 0;
   const parsed = parseCssLengthPx(rawNavHeight, rootFontSize);
   if (parsed !== null) {
-    return parsed + DOCS_TOC_READING_GAP_PX;
+    return parsed + popoverHeight + DOCS_TOC_READING_GAP_PX;
   }
   const headerHeight = document.querySelector("header")?.getBoundingClientRect().height ?? 0;
-  return computeReadingOffsetPx(
-    headerHeight > 0 ? `${headerHeight}px` : "",
-    rootFontSize,
-    DEFAULT_SITE_NAV_HEIGHT_PX,
-    DOCS_TOC_READING_GAP_PX,
+  return (
+    computeReadingOffsetPx(
+      headerHeight > 0 ? `${headerHeight}px` : "",
+      rootFontSize,
+      DEFAULT_SITE_NAV_HEIGHT_PX,
+      DOCS_TOC_READING_GAP_PX,
+    ) + popoverHeight
   );
 }
 
-function useDocsActiveHeadingId() {
+function DocsActiveHeadingSync({ children }: { children: React.ReactNode }) {
   const items = useTOCItems();
   const [activeId, setActiveId] = useState<string | null>(null);
 
@@ -95,15 +102,27 @@ function useDocsActiveHeadingId() {
     };
   }, [items]);
 
-  return items.length === 0 ? null : activeId;
+  return (
+    <DocsActiveHeadingContext.Provider value={items.length === 0 ? null : activeId}>
+      {children}
+    </DocsActiveHeadingContext.Provider>
+  );
 }
 
-function DocsTOCList() {
+export function DocsTOCProvider({ children, ...props }: TOCProviderProps) {
+  return (
+    <TOCProvider {...props}>
+      <DocsActiveHeadingSync>{children}</DocsActiveHeadingSync>
+    </TOCProvider>
+  );
+}
+
+function DocsTOCList({ ariaLabel, onSelect }: { ariaLabel: string; onSelect?: () => void }) {
   const items = useTOCItems();
-  const activeId = useDocsActiveHeadingId();
+  const activeId = useContext(DocsActiveHeadingContext);
 
   return (
-    <nav className="flex flex-col">
+    <nav className="flex flex-col" aria-label={ariaLabel}>
       {items.map((item) => {
         const id = tocItemId(item.url);
         const isActive = activeId === id;
@@ -113,6 +132,7 @@ function DocsTOCList() {
             href={item.url}
             data-active={isActive}
             aria-current={isActive ? "location" : undefined}
+            onClick={onSelect}
             className={cn(
               `rounded-sm py-1.5 text-sm text-muted-foreground hover:text-foreground data-[active=true]:text-foreground ${FONT_WEIGHT_NORMAL}`,
               "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50",
@@ -144,13 +164,116 @@ export function DocsTOC({ container }: TOCProps) {
         {messages.docs.onThisPage}
       </h3>
       <TOCScrollArea>
-        <DocsTOCList />
+        <DocsTOCList ariaLabel={messages.docs.onThisPage} />
       </TOCScrollArea>
     </div>
   );
 }
 
-/** Narrow viewports hide the sidebar TOC; do not fall back to an in-page popover. */
-export function DocsTOCPopover() {
-  return null;
+/** Collapsible section TOC bar for viewports narrower than `xl` (1280px). */
+export function DocsTOCPopover({ container }: TOCPopoverProps) {
+  const items = useTOCItems();
+  const activeId = useContext(DocsActiveHeadingContext);
+  const { messages } = useI18n();
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const panelId = useId();
+
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+
+    const onPointerDown = (event: PointerEvent) => {
+      if (
+        rootRef.current &&
+        event.target instanceof Node &&
+        !rootRef.current.contains(event.target)
+      ) {
+        setOpen(false);
+      }
+    };
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
+    };
+
+    window.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
+
+  useEffect(() => {
+    const media = window.matchMedia("(min-width: 1280px)");
+    const onChange = () => {
+      if (media.matches) {
+        setOpen(false);
+      }
+    };
+    media.addEventListener("change", onChange);
+    return () => media.removeEventListener("change", onChange);
+  }, []);
+
+  if (items.length === 0) {
+    return null;
+  }
+
+  const activeItem = items.find((item) => tocItemId(item.url) === activeId);
+
+  return (
+    <div
+      id="nd-toc-popover"
+      data-toc-popover=""
+      {...container}
+      ref={rootRef}
+      className={cn(
+        "sticky top-(--fd-docs-row-2) z-10 [grid-area:toc-popover] h-(--fd-toc-popover-height) xl:hidden max-xl:layout:[--fd-toc-popover-height:--spacing(10)]",
+        container?.className,
+      )}
+    >
+      <div className="bg-background/95 backdrop-blur-sm">
+        <button
+          ref={triggerRef}
+          type="button"
+          aria-expanded={open}
+          aria-controls={panelId}
+          onClick={() => setOpen((current) => !current)}
+          className={cn(
+            `flex h-10 w-full cursor-pointer items-center justify-between gap-2 px-0 text-start text-sm text-foreground lg:px-6 ${FONT_WEIGHT_NORMAL}`,
+            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset",
+          )}
+        >
+          <span className="flex min-w-0 items-center gap-2">
+            <span className="shrink-0 text-site-muted">{messages.docs.onThisPage}</span>
+            {activeItem && !open ? (
+              <span className="truncate text-foreground">{activeItem.title}</span>
+            ) : null}
+          </span>
+          <ChevronDown
+            className={cn(
+              "size-4 shrink-0 text-site-muted transition-transform duration-200 motion-reduce:transition-none",
+              open && "rotate-180",
+            )}
+            aria-hidden
+            strokeWidth={1.75}
+          />
+        </button>
+        {open ? (
+          <div
+            id={panelId}
+            className="max-h-[50vh] overflow-y-auto overscroll-contain border-t border-border/40 px-0 py-2 lg:px-6"
+          >
+            <DocsTOCList ariaLabel={messages.docs.onThisPage} onSelect={() => setOpen(false)} />
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
 }

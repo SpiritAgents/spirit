@@ -29,7 +29,6 @@ export default async function DocsPageRoute({ params }: PageProps) {
     <DocsPage
       toc={page.data.toc}
       className="max-w-none"
-      tableOfContentPopover={{ enabled: false }}
       slots={{
         toc: {
           provider: DocsTOCProvider,
