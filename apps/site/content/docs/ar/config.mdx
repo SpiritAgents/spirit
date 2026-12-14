@@ -1,0 +1,226 @@
+---
+title: التكوين
+description: "مجلدات البيانات، وملف config.json الإصدار v1، ومجلد {{product.workspaceDataFolderName}}/، ومتغيّرات البيئة."
+---
+
+تتبع بيانات المستخدم المشتركة فئة البناء (build quality)، وليس مجلد بيانات التطبيقات الافتراضي في نظام التشغيل.
+
+## مجلد البيانات
+
+يمكن تجاوزه عبر `SPIRIT_DATA_DIR`. كما يمكن للخادم استخدام `SPIRIT_SERVER_DATA_DIR` (وتكون له الأولوية على المتغيّر الأول).
+
+| فئة البناء | macOS / Linux | Windows |
+| --- | --- | --- |
+| Stable | `~/{{product.stable.userDataFolderName}}` | `%USERPROFILE%\{{product.stable.userDataFolderName}}` |
+| Dev | `~/{{product.dev.userDataFolderName}}` | `%USERPROFILE%\{{product.dev.userDataFolderName}}` |
+
+تغيير جذري (Breaking change): لا تُقرأ مجلدات بيانات المنصات القديمة ولا تُرحَّل تلقائياً. وتبقى تجاوزات مجلد البيانات الصريحة مدعومةً. كما تبقى ذاكرة التخزين المؤقّت لـ Electron وتخزين المتصفح وحالة النوافذ داخل مجلد التطبيقات الخاص بالمنصة.
+
+الملفات النمطية:
+
+```
+{spiritDataDir}/
+  config.json
+  mcp.json
+  hooks.json
+  tasks.json
+  workspace-capability-trust.json
+  AGENTS.md
+  skills/
+  sessions.db
+  sessions/
+  plans/
+  extensions/
+  provider-models/
+  automations/
+  dreams/
+  dream-logs/
+  server.token
+  server/instances/
+```
+
+تُخزَّن الجلسات في `sessions.db` (قاعدة بيانات SQLite) وفي `sessions/` (ملفات مستقلة لكل جلسة). راجع [الجلسات](./agent/sessions.mdx). وتتشارك الإضافات المثبّتة شجرة `extensions/` واحدةً موحّدة، بينما تُحفَظ فهارس نماذج المزوّدين لكل نسخة تحت `provider-models/`.
+
+تستخدم الملفات الثنائية لـ CLI متغيّر `SPIRIT_HOME`. على أنظمة Unix، قد يشترك التثبيت المستقر (Stable) ومجلد البيانات المشتركة في المجلد الأب نفسه، بينما تبقى `bin/` و`cli/` مخصّصة لملفات التثبيت فقط. لا يحدّد إعداد المثبّت مجلد البيانات المشتركة.
+
+## ملف config.json الإصدار v1
+
+تكون قيمة `schemaVersion` دائماً `1` (ما قبل 1.0.0)، وتُرفَض أي قيمة أخرى.
+
+الحقول الأساسية في المستوى الأعلى:
+
+- `providers` — نسخ المزوّدين المتصلة (نية المستخدم فقط: ربط الإضافة، وتكوين الاتصال، وقنوات بيانات الاعتماد، وحقل `manualModels` الاختياري، وخريطة `modelPreferences` المتفرّقة لعناصر التحكّم الدلالية وتجاوزات `profile` الاختيارية)
+- `activeModel`
+- `imageGenerationModel` / `videoGenerationModel` / `secondaryLanguageModel`
+- `permission` — قواعد قائمة السماح للصلاحيات
+- `webHost` — إعدادات مضيف [التحكّم عن بُعد](./customize/remote-control.mdx) وسجلات الأجهزة المقترنة
+
+يمثّل `activeModel` وفتحات النماذج الأخرى مراجع نماذج بالصيغة: `{ "providerId": "…", "name": "…" }`، حيث يشير `providerId` إلى أحد معرّفات `providers[].id` (معرّف النسخة)، ويُحلّ `name` مقابل فهرس المزوّد لتلك النسخة أو مقابل `manualModels`.
+
+تُحفَظ المفاتيح غير المعروفة في المستوى الأعلى من `config.json` كما هي (pass-through) عبر عمليات دمج الأقسام وكتابتها، بحيث تبقى إعدادات الأدوات غير المرتبطة أو الإعدادات المستقبلية سليمةً بعد التحديثات.
+
+### إدخالات المزوّدين
+
+يخزّن `config.json` **نية المستخدم** فقط للمزوّدين — ولا يخزّن أبداً لقطات الفهارس، أو القدرات المُنشَأة، أو محوّلات بروتوكول الاتصال. توجد عضوية النماذج المستندة إلى الفهرس وترتيبها وبياناتها الوصفية الموضوعية في `{spiritDataDir}/provider-models/<instanceId>.json`.
+
+```json
+{
+  "schemaVersion": 1,
+  "providers": [
+    {
+      "id": "openai",
+      "extensionId": "built-in/openai",
+      "provider": "openai",
+      "label": "OpenAI (Work)",
+      "enabled": true,
+      "config": {
+        "baseUrl": "https://api.openai.com/v1",
+        "webSearchEnabled": true
+      },
+      "credentials": {
+        "apiKey": { "env": "OPENAI_API_KEY" }
+      },
+      "modelPreferences": {
+        "gpt-x": {
+          "effort": "high",
+          "thinkingEnabled": true,
+          "serviceTier": "priority",
+          "mode": "pro"
+        }
+      }
+    },
+    {
+      "id": "custom",
+      "extensionId": "built-in/custom",
+      "provider": "custom",
+      "label": "Local Gateway",
+      "config": {
+        "protocol": "chat-completions",
+        "baseUrl": "http://127.0.0.1:8000/v1"
+      },
+      "manualModels": [
+        {
+          "name": "my-local-model",
+          "profile": {
+            "capabilities": ["languageModel"]
+          }
+        }
+      ]
+    }
+  ],
+  "activeModel": { "providerId": "openai", "name": "gpt-x" }
+}
+```
+
+الحقول على مستوى النسخة:
+
+- `id` (مطلوب) — معرّف فريد للنسخة، تشير إليه مراجع النماذج وحسابات سلسلة المفاتيح الداخلية. تأخذ النسخة الأولى من المزوّد افتراضياً معرّف `provider` الخاص به (مثل `openai`)؛ وتزداد النسخ الإضافية تلقائياً (`openai-2`) أو تستخدم اسماً مختصراً بصيغة kebab-case
+- `extensionId` (مطلوب) — معرّف الإضافة المالكة (`<sourceId>/<name>`، مثل `built-in/openai`)
+- `provider` (مطلوب) — معرّف مساهمة المزوّد المُعلَن في تلك الإضافة
+- `label` — اسم عرض اختياري للمستخدم
+- `enabled` — قيمة منطقية اختيارية (الافتراضي `true`)
+- `config` — كائن JSON غير شفّاف يُتحقَّق منه مقابل مخطّط `configSchema` الثابت لمساهمة المزوّد من دون تفعيل الإضافة (يخزّن الخيارات المملوكة للإضافة مثل الموقع أو خطة الفوترة أو البروتوكول أو عنوان URL الأساسي أو مفاتيح الأدوات المدمجة لكل نسخة)
+- `credentials` — خريطة قنوات الفتحات (راجع [قنوات بيانات الاعتماد](#قنوات-بيانات-الاعتماد))
+- `manualModels` — مصفوفة اختيارية من النماذج المُعلَنة يدوياً من المستخدم (`{ "name": "…", "profile"?: { … } }`) للمزوّدين اليدويين أو الهجينين (تُحذَف عند فراغها، ولا تخزّن أبداً لقطات الفهرس). تنطبق إزالة نموذج يدوي على `manualModels` فقط — فحذف آخر نموذج يدوي يُبقي النسخة قائمةً، بينما حذف النسخة نفسها يزيل جميع بيانات اعتمادها من سلسلة المفاتيح الداخلية. ولا يمكن حذف نماذج الفهرس أو إخفاؤها عبر التكوين
+- `modelPreferences` — خريطة متفرّقة اختيارية مفهرسة بالاسم الدقيق للنموذج لتخزين تجاوزات المستخدم لكل نموذج (تُحذَف عند فراغها). لا تضيف إدخالات التفضيلات أي نماذج إلى قائمة المتاح؛ وإذا أُزيل نموذج من فهرس المصدر، تُحفَظ تفضيلاته وتُستعاد تلقائياً إذا عاد النموذج
+
+إذا أشارت نسخة إلى إضافة مفقودة أو معطّلة أو فشل تفعيلها، يستمر تحميل `config.json` ويُحافَظ على الإدخال، وتُوسَم النسخة بالحالة `unavailable` مع إرشادات الاستعادة بدلاً من إفشال التكوين بأكمله.
+
+حقول التفضيل داخل `modelPreferences[name]` (جميعها اختيارية):
+
+- `effort` — مستوى الجهد الموحّد: `default` أو `none` أو `minimal` أو `low` أو `medium` أو `high` أو `xhigh` أو `max` (يدمج جهد الاستدلال وجهد الإخراج القديمين؛ القيمة `default` أو الحذف لا يرسلان شيئاً)
+- `thinkingEnabled` — تفضيل منطقي للتشغيل/الإيقاف عندما يعلن ملف تعريف النموذج عن تفكير قابل للتبديل
+- `serviceTier` — معرّف فئة الخدمة المُعلَن في ملف تعريف النموذج (تُحلّ الفئات المشروطة بـ `maxInputTokens` لكل طلب على حدة بواسطة المضيف من دون تعديل `config.json`)
+- `mode` — معرّف الوضع المُعلَن في ملف تعريف النموذج (مثل `standard` أو `pro`، بدلاً من `reasoningMode` القديم)
+- `profile` — تجاوز جزئي اختياري لملف التعريف يعلنه المستخدم (`capabilities` و`contextLength` و`outputLimit` و`effort` و`thinking` و`serviceTiers` و`modes` و`applyPatch`)
+
+تقبل إدخالات النماذج اليدوية داخل `manualModels[]` الحقل `name` (مطلوب) وإعلان `profile` اختيارياً.
+
+يؤدّي اختيار قيمة لإحدى أدوات التحكّم خارج ملف التعريف المحلول إلى فشل فوري وقت الطلب مع رسالة خطأ تشير إلى المنتقي — ولا يعيد {{product.name|mdx}} أبداً كتابة اختيارك المحفوظ بصمت. وقد أُزيل الحقل القديم `providers[].models` وحقول المزوّد القديمة (`apiBase` و`transportKind` و`sdk` و`headers` و`body` و`providerTools` و`fileUpload` و`imageApi` و`videoApi` و`options` والحقول المسطّحة `apiKey` / `apiKeyEnv` / `apiKeyKeyring` وحقول القدرات القابلة للتوريث و`agents.providerTools`).
+
+### قنوات بيانات الاعتماد
+
+لا يلزم تخزين بيانات الاعتماد في `config.json` — فمسار الربط يحفظ الأسرار افتراضياً في [سلسلة مفاتيح](./security.mdx) نظام التشغيل. تعلن كل إضافة مزوّد فتحات `credentialSlots` الصالحة لديها (وقد لا تطلب المزوّدات التي تستخدم نقاط نهاية بلا مفتاح أو بيانات اعتماد محيطة مثل Vertex ADC أي فتحة إلزامية).
+
+```json
+{
+  "credentials": {
+    "accessKeyId": { "env": "AWS_ACCESS_KEY_ID" },
+    "secretAccessKey": { "keyring": { "service": "…", "account": "…" } }
+  }
+}
+```
+
+تُحلّ كل فتحة وفق هذا الترتيب:
+
+1. `value` — سلسلة نصية عادية (غير مستحسنة؛ ملاذ استثنائي فقط)
+2. `env` — اسم متغيّر بيئة يُقرأ منه السر
+3. `keyring` — `{ "service": "…", "account": "…" }`، وهو إدخال في سلسلة مفاتيح خارجية
+4. سلسلة المفاتيح الداخلية — خيار احتياطي ضمني يكتبه مسار الربط أو التفويض تحت الحساب `provider::{instanceId}::{slot}` (اسم الخدمة `Spirit`، مع تقسيم `::shard::N` للقيم الكبيرة وقفل بين العمليات لتحديثات OAuth المتزامنة)
+
+لم تَعُد الحقول المسطّحة `apiKey` و`apiKeyEnv` و`apiKeyKeyring` مدعومةً؛ استخدم `credentials.apiKey` بدلاً منها.
+
+### أرشيف ملفات تعريف النماذج
+
+تمثّل فهارس المزوّدين لكل نسخة في `{spiritDataDir}/provider-models/<instanceId>.json` (بمدة صلاحية افتراضية 24 ساعة، وتُبطَل عند تغيّر بصمة بيانات الاعتماد) المصدر الوحيد للحقيقة بشأن عضوية النماذج المستندة إلى الفهرس وأسمائها وترتيبها وحقائقها الموضوعية (`capabilities` و`contextLength` و`outputLimit` و`effort` و`thinking` و`serviceTiers` و`modes` و`applyPatch` وحقل `pricing` للعرض فقط).
+
+- **النماذج الفعلية:** نماذج الفهرس الصالحة + النماذج الصريحة في `manualModels`، مع تراكب `modelPreferences`.
+- **تحديث الفهرس لا يعدّل `config.json` أبداً.** عندما يضيف فهرس المصدر نموذجاً جديداً، يصبح متاحاً تلقائياً عند التحديث (وتتحدّث العملاء المتصلة عبر إشعارات الخادم) من دون الكتابة في `config.json`. ويمسح الفهرس الفارغ الصالح أعضاء الفهرس مع الإبقاء على `manualModels`.
+- **ترتيب حلّ ملف التعريف:** `modelPreferences[name].profile` (تجاوز المستخدم) → ملف تعريف الفهرس المؤرشف → `manualModels[].profile` → دالة `describeModel(name)` في الإضافة → الحالة الصريحة `unknown`.
+- **النماذج المُزالة من الفهرس وحفظ التفضيلات:** عندما يتوقّف فهرس المصدر عن إدراج نموذج، يختفي من قوائم الاختيار، مع الاحتفاظ بإدخاله في `modelPreferences` واستعادته تلقائياً عند عودته. وتبقى فتحات الأدوار والجلسات السابقة التي تشير إلى ذلك النموذج قابلةً للقراءة وتعرض تنبيهاً بعدم التوفّر بدلاً من التبديل الصامت إلى نموذج آخر.
+- **القدرات غير المعروفة** حالة صريحة: تعرض الواجهة شارةً واضحة، ولا تُرسَل أي عناصر تحكّم دلالية، ويُتخطّى تجريد الوسائط، ويُستبعَد النموذج من قوائم النماذج القابلة للاختيار للوكلاء الفرعيين.
+
+### التحكّم عن بُعد (`webHost`)
+
+يخزّن [التحكّم عن بُعد](./customize/remote-control.mdx) تكوينه وجرد الأجهزة المقترنة تحت قسم `webHost` في المستوى الأعلى من `config.json`:
+
+- `enabled` — ما إذا كان التحكّم عن بُعد مفعّلاً (الافتراضي `false`)
+- `host` — عنوان الاستماع (الافتراضي `"127.0.0.1"`)
+- `port` — منفذ الاستماع (الافتراضي `7788`)
+- `hasCompletedPairing` — ما إذا كان جهاز بعيد واحد على الأقل قد أتمّ الإقران
+- `devices` — الأجهزة البعيدة الموافَق عليها (`id` و`name` وتجزئة SHA-256 في `tokenHash` وبيانات الاتصال الوصفية؛ لا تُخزَّن رموز الحامل الخام أبداً)
+
+### حقل `permission`
+
+يحدّد `permission` بدقّة ما يُسمَح به لأوامر الصدفة ومسارات الملفات الفردية، فوق [مستوى موافقة](./agent/approvals.mdx) الجلسة. تكون المفاتيح أسماء الأدوات (`shell` و`read_file`)، وتربط القيم أنماط البدل (wildcard) بالإجراء `allow` أو `ask` أو `deny`.
+
+```json
+{
+  "permission": {
+    "shell": {
+      "git *": "allow",
+      "rm -rf *": "deny"
+    }
+  }
+}
+```
+
+قيمة `deny` مطلقة — لا يتجاوزها أي مستوى موافقة أو خطاف أو ذاكرة جلسة. تجد صياغة الأنماط ودلالات المسارات وقائمة الإجراءات الكاملة في [الموافقات](./agent/approvals.mdx). وللتحقّق من القواعد من دون تنفيذ أي أمر: `spirit permission check --shell "git status"`.
+
+أصبح الملف القديم `tool-permissions.json` (الذي كان يكتبه زر «الوثوق دائماً») مهجوراً: لم يَعُد الكود يقرأه أو يكتبه، ولا يوجد ترحيل تلقائي. الملفات المتبقية غير فعّالة ويمكنك حذفها يدوياً.
+
+## مجلد مساحة العمل `{{product.workspaceDataFolderName}}/`
+
+| المسار | الدور |
+| --- | --- |
+| `{{product.workspaceDataFolderName}}/AGENTS.md` | [قاعدة](./customize/rules.mdx) مساحة العمل |
+| `{{product.workspaceDataFolderName}}/skills/` | [مهارات](./customize/skills.mdx) مساحة العمل |
+| `{{product.workspaceDataFolderName}}/mcp.json` | [MCP](./customize/mcp.mdx) لمساحة العمل |
+| `{{product.workspaceDataFolderName}}/hooks.json` | [خطافات](./customize/hooks.mdx) مساحة العمل |
+| `{{product.workspaceDataFolderName}}/tasks.json` | [مهام](./customize/tasks.mdx) مساحة العمل |
+
+تُستخدَم أيضاً المسارات: `{workspace}/AGENTS.md` و`{workspace}/.agents/skills/` و`{workspace}/.vscode/tasks.json` و`~/.agents/AGENTS.md` و`~/.agents/skills/` و`{workspace}/plans/`.
+
+## متغيّرات البيئة
+
+| المتغيّر | الدور |
+| --- | --- |
+| `SPIRIT_DATA_DIR` | مجلد البيانات |
+| `SPIRIT_SERVER_DATA_DIR` | مجلد بيانات الخادم (له الأولوية) |
+| `SPIRIT_PRODUCT_QUALITY` | فئة البناء (`stable` أو `dev`) |
+| `SPIRIT_ACP_DATA_DIR` / `SPIRIT_ACP_WORKSPACE` | [ACP](./acp.mdx) |
+| `SPIRIT_HOME` / `SPIRIT_VERSION` / `SPIRIT_DOWNLOAD_HOST` | مثبّت CLI |
+| `SPIRIT_WEB_HOST` / `SPIRIT_WEB_PORT` / `SPIRIT_DESKTOP_WEB_HOST` | مضيف [التحكّم عن بُعد](./customize/remote-control.mdx) |
+| `SPIRIT_TERMINAL_SHELL` | صدفة PTY في Desktop |
+
+أُزيلت التجاوزات القديمة على مستوى العملية `SPIRIT_API_KEY` و`SPIRIT_API_BASE` — اربط متغيّرات البيئة لكل نسخة مزوّد عبر `credentials.<slot>.env` بدلاً من ذلك.

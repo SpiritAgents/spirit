@@ -1,0 +1,62 @@
+---
+title: تثبيت CLI
+description: "ثبّت واجهة CLI لـ {{product.name}} باستخدام نص التثبيت وSPIRIT_HOME وSPIRIT_VERSION."
+---
+
+واجهة CLI هي مضيف طرفي يوفّر واجهة TUI تفاعلية ووضع `-p` غير التفاعلي، ويتصل بالخادم المحلي نفسه الذي يستخدمه [Desktop](./desktop.mdx).
+
+## نص التثبيت
+
+على macOS وLinux:
+
+```bash
+curl -fsSL {{product.websiteOrigin}}/install | bash
+```
+
+على Windows (PowerShell):
+
+```powershell
+irm {{product.websiteOrigin}}/install.ps1 | iex
+```
+
+ينزّل النص البرمجي الإصدار من `{{product.downloadOrigin|host}}`، ويتحقّق من تجزئة SHA-256 مقابل ملف `SHA256SUMS.txt` في إصدار GitHub المطابق (ويتوقّف عند عدم التطابق)، ثم يفكّ ضغطه ويضيف `spirit` إلى متغيّر `PATH`.
+
+افتح طرفيةً جديدةً، ثم نفّذ:
+
+```bash
+spirit --version
+```
+
+## مسار التثبيت
+
+تستخدم الملفات الثنائية لـ CLI متغيّر `SPIRIT_HOME`. على أنظمة Unix، قد يشترك التثبيت المستقر (Stable) ومجلد البيانات المشتركة في المجلد الأب نفسه، بينما تبقى المجلدات `bin/` و`cli/` مخصّصة لملفات التثبيت فقط. لا يحدّد إعداد المثبّت مجلد البيانات المشتركة.
+
+| | المسار الافتراضي | التجاوز |
+| --- | --- | --- |
+| الملفات الثنائية لـ CLI | Unix: `~/.spirit` · Windows: `%LOCALAPPDATA%\Spirit` | `SPIRIT_HOME` |
+| الجلسات والتكوين ومؤشّرات سلسلة المفاتيح | Stable: `~/{{product.stable.userDataFolderName}}` · Dev: `~/{{product.dev.userDataFolderName}}` · Windows: `%USERPROFILE%\{{product.stable.userDataFolderName}}` / `%USERPROFILE%\{{product.dev.userDataFolderName}}` | `SPIRIT_DATA_DIR` |
+
+على Unix، ينشئ النص البرمجي رابطاً رمزياً من `$SPIRIT_HOME/bin/spirit` → `$SPIRIT_HOME/cli/current/bin/spirit` ويضيف السطر `export PATH="$SPIRIT_HOME/bin:$PATH"` إلى `~/.profile` و`~/.bashrc` و`~/.zshrc` (بالعلامة `# spirit cli`).
+
+## تثبيت إصدار محدّد أو خادم مرآة
+
+| المتغيّر | القيمة الافتراضية | الدور |
+| --- | --- | --- |
+| `SPIRIT_HOME` | `~/.spirit` أو `%LOCALAPPDATA%\Spirit` | جذر تثبيت الملفات الثنائية لـ CLI |
+| `SPIRIT_VERSION` | `latest` | مقطع الإصدار في رابط التنزيل |
+| `SPIRIT_DOWNLOAD_HOST` | `{{product.downloadOrigin|host}}` | مضيف شبكة CDN |
+
+```bash
+SPIRIT_VERSION=0.1.0 curl -fsSL {{product.websiteOrigin}}/install | bash
+```
+
+يمكنك أيضاً تنزيل أرشيف CLI من [صفحة التنزيل](/ar/download) أو [إصدارات GitHub]({{product.repositoryUrl}}/releases/latest) وفكّ ضغطه يدوياً.
+
+## التشغيل الأول
+
+```bash
+cd /path/to/your/project
+spirit
+```
+
+يفتح هذا الأمر واجهة TUI. افتح معالج الربط التفاعلي عبر `/model add`، أو أضف نموذجاً من الصدفة باستخدام `spirit model add <name> --provider <id> --credential-env apiKey=<ENV_VAR>`. راجع [البدء السريع](../quickstart.mdx).

@@ -1,0 +1,13 @@
+{
+  "title": "الوكيل",
+  "pages": [
+    "tools",
+    "modes",
+    "prompting",
+    "approvals",
+    "loop",
+    "sessions",
+    "subagents",
+    "ask-questions"
+  ]
+}

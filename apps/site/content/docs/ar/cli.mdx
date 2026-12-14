@@ -1,0 +1,64 @@
+---
+title: CLI
+description: "واجهة TUI، والوضع غير التفاعلي -p، ومتغيّرات البيئة، والخادم المشترك."
+---
+
+واجهة CLI هي مضيف طرفي. ثبّتها عبر [نص التثبيت](./install/cli.mdx). وهي تتصل بالخادم المحلي نفسه الذي يستخدمه [Desktop](./desktop.mdx).
+
+## واجهة TUI
+
+```bash
+cd /path/to/your/project
+spirit
+```
+
+يدعم التخطيط وضعَي `inline` أو `fullscreen` (عبر `-t` / `--tui` أو `/tui`). وتطابق الأوضاع والموافقات والحلقة (Loop) ما يوفّره Desktop.
+
+أوامر الشرطة المائلة المدمجة: `/help` و`/clear` و`/new` و`/quit` و`/exit` و`/continue` و`/loop` و`/model` و`/compact` و`/session` و`/rewind` و`/fork` و`/subagent` و`/image` و`/mcp` و`/hook` و`/rule` و`/skill` و`/extension` و`/log` و`/language` و`/approval` و`/remote` و`/tui` و`/mode` و`/agent` و`/plan` و`/ask` و`/debug` (إضافةً إلى `/start-implementing` عند وجود خطة نشطة، والأسماء المستعارة لمطالبات المهارات وMCP).
+
+تُحفَظ الجلسات تلقائياً مع تقدّم المحادثة، لذا لا يوجد أمر حفظ مستقل. يفتح `/session load` منتقي الجلسات، أو يحمّل جلسةً مباشرةً عند تمرير معرّف الجلسة أو عنوانها.
+
+## الوضع غير التفاعلي
+
+```bash
+spirit -p "your prompt here"
+```
+
+يُطبَع النص النهائي للمساعد فقط إلى المخرج القياسي (`stdout`). ضع الخيارات `-m` و`-a` و`-l` **قبل** `-p`. تفشل العملية إذا احتاج أي استدعاء إلى موافقة أو إلى [ask_questions](./agent/ask-questions.mdx). وتنتهي مهلة التشغيل غير التفاعلي بعد 30 دقيقة.
+
+## متغيّرات البيئة
+
+| المتغيّر | الدور |
+| --- | --- |
+| `SPIRIT_DATA_DIR` | مجلد البيانات (المخزن نفسه المستخدم في Desktop) |
+| `SPIRIT_HOME` | جذر تثبيت الملفات الثنائية لـ CLI (المجلدان `bin/` و`cli/`)؛ مستقل عن إعدادات البيانات المشتركة |
+
+أُزيلت التجاوزات القديمة `SPIRIT_API_KEY` و`SPIRIT_API_BASE` — اربط بيانات اعتماد المزوّد لكل نسخة عبر `--credential-env <slot>=<ENV_VAR>` أو `credentials.<slot>.env` في `config.json`. راجع [التكوين](./config.mdx).
+
+## الخادم المشترك
+
+يتصل `spirit` عبر WebSocket بخادم {{product.name|mdx}} Server daemon. وتُدار الجلسات والبث والأدوات وقائمة انتظار الموافقات داخل هذا الخادم. يوجد رمز الحامل (bearer token) في `{spiritDataDir}/server.token` (بصلاحية `0600`). يرتبط الخادم افتراضياً بالعنوان `127.0.0.1` على منفذ عشوائي.
+
+يشغّل الأمر `spirit serve` الخادم في الواجهة الأمامية. لا يُعَدّ الربط البعيد على `0.0.0.0` مسار منتج مفتوحاً. راجع [الأمان](./security.mdx).
+
+## الأوامر
+
+```
+spirit [-v] [-m model] [-a approval] [-l language] [-t inline|fullscreen] [-p prompt]
+spirit interactive
+spirit serve
+spirit skill
+spirit session list [--json]
+spirit session export <id> --json
+spirit model list|add|remove|use|current
+spirit config show|set-base|set-image-model|clear-image-model|set-video-model|clear-video-model
+spirit mcp list|show|init|enable|disable|inspect|tools|call-tool|resources|prompts|read-resource|get-prompt
+spirit hook list|validate
+spirit permission check --shell <command>|--read-file <path>
+spirit extension list|import|remove|install|update|marketplace add|list|remove
+spirit remote enable|disable|status|config|pair|list|rename|revoke
+```
+
+يعرض `spirit session list` الجلسات المحفوظة (المعرّف وآخر نشاط والعنوان ومساحة العمل)؛ مرّر `--json` للحصول على مخرج JSON. ويطبع `spirit session export <id> --json` الجلسة المحفوظة كاملةً بصيغة JSON؛ كما يُقبَل جزء بادئ من المعرّف ما دام غير ملتبس. راجع [الجلسات](./agent/sessions.mdx) لمعرفة كيفية تخزين الجلسات.
+
+راجع [التحكّم عن بُعد](./customize/remote-control.mdx) لإقران أجهزة المتصفح البعيدة وإدارتها عبر `spirit remote`.

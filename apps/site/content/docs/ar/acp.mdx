@@ -1,0 +1,52 @@
+---
+title: ACP
+description: "مُنفَّذ لعملاء ACP باسم spirit-acp، ولم تُدرِج صفحة التنزيل قناةً له بعد."
+---
+
+جرى تنفيذ بروتوكول ACP (Agent Client Protocol) باسم `spirit-acp` (`@spiritagent/acp-server`). وهو يتواصل عبر stdio ndJSON، ويتشارك مجلد البيانات وسلسلة المفاتيح نفسها مع Desktop وCLI، كما يدعم `--setup` للمصادقة التفاعلية عبر الطرفية (Terminal Auth).
+
+**لا تدرج صفحة التنزيل العامة بروتوكول ACP بعد.** لا يزال {{product.name|mdx}} في طور التجهيز لإدراجه في سجل ACP.
+
+## الإعداد وتكوين العميل
+
+نفّذ الإعداد التفاعلي للمزوّد مرّةً واحدة (يكتب في التكوين المشترك وسلسلة مفاتيح النظام):
+
+```bash
+npx @spiritagent/acp-server --setup
+```
+
+إذا كانت الحزمة `@spiritagent/acp-server` مثبّتةً على مستوى النظام، يمكنك تشغيل `spirit-acp --setup` مباشرةً وتوجيه عميل ACP (مثل Zed) إلى الملف التنفيذي `spirit-acp`:
+
+```json
+"agent_servers": {
+  "{{product.name}}": {
+    "command": "spirit-acp",
+    "args": []
+  }
+}
+```
+
+وللتطوير المحلي داخل المستودع الموحّد، وجّه العميل إلى نقطة دخول stdio المبنية بدلاً من ذلك:
+
+```json
+"agent_servers": {
+  "{{product.name}}": {
+    "command": "node",
+    "args": ["path/to/packages/acp-server/dist/src/stdio-entry.js"]
+  }
+}
+```
+
+أجرِ المصادقة عبر **التشغيل في الطرفية (Run in terminal)**، وأكمل `--setup`، ثم نفّذ `authenticate` و`session/new`.
+
+## القدرات
+
+- **دورة حياة الجلسة:** `session/new` و`session/load` و`session/prompt` (بما في ذلك إدخال الصور) و`session/cancel` و`session/close` و`session/delete` و`session/set_mode`، إضافةً إلى `authenticate` و`logout`
+- **الصلاحيات والمهارات:** تمرّ موافقات الأدوات عبر `request_permission` في ACP، وتُعلَن المهارات المفعّلة في مساحة العمل والمستخدم بوصفها أوامر شرطة مائلة عبر `available_commands_update`
+
+## متغيّرات البيئة
+
+| المتغيّر | الدور |
+| --- | --- |
+| `SPIRIT_ACP_WORKSPACE` | جذر مساحة العمل (يُفتَرض مجلد العمل الحالي للعميل) |
+| `SPIRIT_ACP_DATA_DIR` | مجلد البيانات؛ وإلا يُستخدَم `SPIRIT_DATA_DIR` ثم المسار الافتراضي للنظام |
