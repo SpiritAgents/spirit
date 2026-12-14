@@ -13,6 +13,7 @@ export function BreadcrumbList({ className, ...props }: ComponentProps<"ol">) {
   return (
     <ol
       data-slot="breadcrumb-list"
+      data-spirit-no-plus-lighter=""
       className={cn("flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground", className)}
       {...props}
     />

@@ -99,6 +99,9 @@
   /* Hint-level text (input placeholders, non-interactive hints): one step below
      --muted-foreground, which stays reserved for functional secondary controls */
   --foreground-subtle: color-mix(in oklab, var(--muted-foreground) 75%, transparent);
+  /* Translucent gray text blending: light mode uses dark ink, where additive plus-lighter
+     would wash out or erase text on light surfaces, so light mode stays normal. */
+  --spirit-translucent-text-blend: normal;
   --skeleton-shimmer: color-mix(in oklab, white 78%, transparent);
   --accent: oklch(0.97 0 0);
   --accent-foreground: oklch(0.205 0 0);
@@ -167,6 +170,7 @@ html.dark,
   --muted-foreground: color-mix(in oklab, white 60%, transparent);
   /* Dark step-down of --foreground-subtle; see :root */
   --foreground-subtle: color-mix(in oklab, var(--muted-foreground) 65%, transparent);
+  --spirit-translucent-text-blend: plus-lighter;
   --skeleton-shimmer: color-mix(in oklab, white 18%, transparent);
   --accent: #181818;
   --accent-foreground: #d4d4d4;
@@ -212,6 +216,30 @@ html.dark,
 [data-spirit-content-translucency="true"] {
   --settings-card-fill: var(--content-translucent-fill);
   --settings-card-divider: color-mix(in oklab, var(--border) 35%, transparent);
+}
+
+/* Desktop native translucency (macOS Vibrancy / Windows Mica): Chromium composites
+   mix-blend-mode: plus-lighter before OS material, clamping output alpha toward 1 and turning
+   translucent white text over bg-background/45 or /70 into darker opaque gray (#999999).
+   Default to normal until the Desktop backdrop detector confirms an element sits over an
+   opaque in-page backdrop (`data-spirit-native-translucent-backdrop="false"`). */
+html.spirit-desktop-native.spirit-desktop-translucency:is(.dark, [data-spirit-appearance="dark"]),
+html.spirit-desktop-native.spirit-desktop-translucency :is(.dark, [data-spirit-appearance="dark"]) {
+  --spirit-translucent-text-blend: normal;
+}
+
+[data-spirit-native-translucent-backdrop="true"] {
+  --spirit-translucent-text-blend: normal;
+}
+
+html.spirit-desktop-native.spirit-desktop-translucency:is(.dark, [data-spirit-appearance="dark"])
+  [data-spirit-native-translucent-backdrop="false"],
+html.spirit-desktop-native.spirit-desktop-translucency
+  :is(.dark, [data-spirit-appearance="dark"])
+  [data-spirit-native-translucent-backdrop="false"],
+html.spirit-desktop-native.spirit-desktop-translucency
+  :is(.dark, [data-spirit-appearance="dark"])[data-spirit-native-translucent-backdrop="false"] {
+  --spirit-translucent-text-blend: plus-lighter;
 }
 
 @theme inline {
@@ -274,6 +302,77 @@ html.dark,
 
   &::-webkit-scrollbar {
     display: none;
+  }
+}
+
+/* Opt-in plus-lighter blending for custom translucent light text on dark or colored in-page
+   surfaces; still honors light mode, data-spirit-no-plus-lighter, mix-blend-normal, and
+   Desktop native-translucent backdrop detection. */
+@utility text-translucent-blend {
+  :where(&):where(:not([data-spirit-no-plus-lighter])) {
+    mix-blend-mode: var(--spirit-translucent-text-blend);
+  }
+}
+
+@layer utilities {
+  /* Automatic plus-lighter blending for Spirit's translucent gray text utilities in dark mode.
+     :where() keeps specificity at (0,0,0) so an explicit `mix-blend-normal` always overrides it.
+     Excludes layout `<aside>` containers and elements painting their own solid box background,
+     where additive blending would make dark backgrounds see-through instead of blending text. */
+  :where(
+    .text-muted-foreground,
+    .text-foreground-subtle,
+    .text-chrome-secondary-label,
+    [class^="text-muted-foreground/"],
+    [class*=" text-muted-foreground/"],
+    [class^="dark:text-muted-foreground/"],
+    [class*=" dark:text-muted-foreground/"],
+    [class^="text-foreground-subtle/"],
+    [class*=" text-foreground-subtle/"],
+    [class^="dark:text-foreground-subtle/"],
+    [class*=" dark:text-foreground-subtle/"],
+    [class^="text-chrome-secondary-label/"],
+    [class*=" text-chrome-secondary-label/"],
+    [class^="dark:text-chrome-secondary-label/"],
+    [class*=" dark:text-chrome-secondary-label/"],
+    [data-spirit-translucent-text="true"]
+  ):where(
+    :not(
+      aside,
+      [data-spirit-no-plus-lighter],
+      [class~="bg-background"],
+      [class^="bg-background/"],
+      [class*=" bg-background/"],
+      [class~="bg-card"],
+      [class^="bg-card/"],
+      [class*=" bg-card/"],
+      [class~="bg-popover"],
+      [class^="bg-popover/"],
+      [class*=" bg-popover/"],
+      [class~="bg-muted"],
+      [class^="bg-muted/"],
+      [class*=" bg-muted/"],
+      [class~="bg-secondary"],
+      [class^="bg-secondary/"],
+      [class*=" bg-secondary/"],
+      [class~="bg-accent"],
+      [class^="bg-accent/"],
+      [class*=" bg-accent/"],
+      [class~="bg-chrome-background"],
+      [class^="bg-chrome-background/"],
+      [class*=" bg-chrome-background/"],
+      [class~="bg-composer-surface"],
+      [class^="bg-composer-surface/"],
+      [class*=" bg-composer-surface/"]
+    )
+  ) {
+    mix-blend-mode: var(--spirit-translucent-text-blend);
+  }
+
+  :where(.placeholder\:text-foreground-subtle, .placeholder\:text-muted-foreground):where(
+      :not([data-spirit-no-plus-lighter])
+    )::placeholder {
+    mix-blend-mode: var(--spirit-translucent-text-blend);
   }
 }
 
