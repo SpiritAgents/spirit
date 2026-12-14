@@ -43,6 +43,7 @@ pub fn resolve_ui_locale_with_override(config: &AppConfig, cli_override: Option<
             env::var(ENV_UI_LANG)
                 .ok()
                 .as_deref()
+                .map(strip_posix_locale_suffix)
                 .and_then(parse_ui_locale)
         })
         .or_else(|| config.ui_locale.as_deref().and_then(parse_ui_locale))
@@ -58,13 +59,10 @@ pub fn normalize_ui_locale(locale: &str) -> String {
     parse_ui_locale(locale).unwrap_or_else(|| DEFAULT_UI_LOCALE.to_string())
 }
 
-/// Strictly accepts one of the canonical BCP 47 identifiers in `SUPPORTED_UI_LOCALES`.
+/// Accepts canonical UI locale codes and standard BCP 47 / POSIX aliases
+/// (case-insensitive, `-` or `_` separated) and returns the canonical locale ID.
 pub fn parse_ui_locale(locale: &str) -> Option<String> {
-    let trimmed = locale.trim();
-    SUPPORTED_UI_LOCALES
-        .iter()
-        .find(|&&candidate| candidate == trimmed)
-        .map(|candidate| (*candidate).to_string())
+    match_system_locale_tag(locale)
 }
 
 /// Negotiates an external OS/POSIX/BCP 47 locale tag to a supported canonical UI locale.
@@ -74,45 +72,59 @@ pub fn match_system_locale_tag(tag: &str) -> Option<String> {
         return None;
     }
     let lower = normalized.to_ascii_lowercase();
+    let subtags: Vec<&str> = lower.split('-').collect();
+    if subtags
+        .iter()
+        .any(|subtag| subtag.is_empty() || !subtag.chars().all(|c| c.is_ascii_alphanumeric()))
+    {
+        return None;
+    }
     if let Some(exact) = SUPPORTED_UI_LOCALES
         .iter()
         .find(|candidate| candidate.to_ascii_lowercase() == lower)
     {
         return Some((*exact).to_string());
     }
-    if lower.starts_with("zh-hant")
-        || lower.starts_with("zh-tw")
-        || lower.starts_with("zh-hk")
-        || lower.starts_with("zh-mo")
-    {
-        return Some("zh-Hant-TW".to_string());
+    let primary = *subtags.first()?;
+    match primary {
+        "zh" => {
+            if subtags[1..].contains(&"hant") {
+                Some("zh-Hant-TW".to_string())
+            } else if subtags[1..].contains(&"hans") {
+                Some("zh-Hans-CN".to_string())
+            } else if subtags[1..]
+                .iter()
+                .any(|subtag| matches!(*subtag, "tw" | "hk" | "mo"))
+            {
+                Some("zh-Hant-TW".to_string())
+            } else {
+                Some("zh-Hans-CN".to_string())
+            }
+        }
+        "en" => Some("en-US".to_string()),
+        "pt" => Some("pt-BR".to_string()),
+        _ => SUPPORTED_UI_LOCALES
+            .iter()
+            .find(|&&candidate| candidate == primary)
+            .map(|candidate| (*candidate).to_string()),
     }
-    if lower.starts_with("zh") {
-        return Some("zh-Hans-CN".to_string());
-    }
-    if lower == "en" || lower.starts_with("en-") {
-        return Some("en-US".to_string());
-    }
-    if lower == "pt" || lower.starts_with("pt-") {
-        return Some("pt-BR".to_string());
-    }
-    let primary = lower.split('-').next()?;
-    SUPPORTED_UI_LOCALES
-        .iter()
-        .find(|&&candidate| candidate == primary)
-        .map(|candidate| (*candidate).to_string())
+}
+
+fn strip_posix_locale_suffix(raw: &str) -> &str {
+    raw.trim()
+        .split('@')
+        .next()
+        .unwrap_or("")
+        .split('.')
+        .next()
+        .unwrap_or("")
 }
 
 fn detect_system_ui_locale() -> Option<String> {
     for key in ["LC_ALL", "LC_MESSAGES", "LANG"] {
         if let Ok(value) = env::var(key) {
-            let tag = value
-                .trim()
-                .split('.')
-                .next()
-                .unwrap_or("")
-                .replace('_', "-");
-            if let Some(locale) = match_system_locale_tag(&tag) {
+            let tag = strip_posix_locale_suffix(&value);
+            if let Some(locale) = match_system_locale_tag(tag) {
                 return Some(locale);
             }
         }
@@ -141,7 +153,7 @@ pub fn language_display_name(locale: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::match_system_locale_tag;
+    use super::{match_system_locale_tag, parse_ui_locale, strip_posix_locale_suffix};
 
     #[test]
     fn match_system_locale_tag_negotiates_bcp47_tags() {
@@ -152,6 +164,10 @@ mod tests {
         );
         assert_eq!(
             match_system_locale_tag("zh-Hans").as_deref(),
+            Some("zh-Hans-CN")
+        );
+        assert_eq!(
+            match_system_locale_tag("zh-Hans-HK").as_deref(),
             Some("zh-Hans-CN")
         );
         assert_eq!(
@@ -181,5 +197,47 @@ mod tests {
         assert_eq!(match_system_locale_tag("fr-CA").as_deref(), Some("fr"));
         assert_eq!(match_system_locale_tag("es-ES").as_deref(), Some("es"));
         assert_eq!(match_system_locale_tag("ru-RU").as_deref(), Some("ru"));
+    }
+
+    #[test]
+    fn parse_ui_locale_accepts_standard_aliases_and_rejects_invalid_tags() {
+        assert_eq!(parse_ui_locale("zh").as_deref(), Some("zh-Hans-CN"));
+        assert_eq!(parse_ui_locale("zh-CN").as_deref(), Some("zh-Hans-CN"));
+        assert_eq!(parse_ui_locale("zh_cn").as_deref(), Some("zh-Hans-CN"));
+        assert_eq!(parse_ui_locale("zh-TW").as_deref(), Some("zh-Hant-TW"));
+        assert_eq!(parse_ui_locale("zh-hk").as_deref(), Some("zh-Hant-TW"));
+        assert_eq!(parse_ui_locale("en").as_deref(), Some("en-US"));
+        assert_eq!(parse_ui_locale("en-us").as_deref(), Some("en-US"));
+        assert_eq!(parse_ui_locale("EN_GB").as_deref(), Some("en-US"));
+        assert_eq!(parse_ui_locale("pt").as_deref(), Some("pt-BR"));
+        assert_eq!(parse_ui_locale("pt_pt").as_deref(), Some("pt-BR"));
+        assert_eq!(parse_ui_locale("JA").as_deref(), Some("ja"));
+        assert_eq!(parse_ui_locale("de-AT").as_deref(), Some("de"));
+
+        // Reject non-matching prefixes, malformed subtags, and unknown languages.
+        assert_eq!(parse_ui_locale(""), None);
+        assert_eq!(parse_ui_locale("   "), None);
+        assert_eq!(parse_ui_locale("zhfoo"), None);
+        assert_eq!(parse_ui_locale("en-"), None);
+        assert_eq!(parse_ui_locale("en--us"), None);
+        assert_eq!(parse_ui_locale("zh.TW"), None);
+        assert_eq!(parse_ui_locale("en/US"), None);
+        assert_eq!(parse_ui_locale("klingon"), None);
+    }
+
+    #[test]
+    fn strip_posix_locale_suffix_handles_charset_and_modifier() {
+        assert_eq!(
+            match_system_locale_tag(strip_posix_locale_suffix("zh_CN.UTF-8")).as_deref(),
+            Some("zh-Hans-CN")
+        );
+        assert_eq!(
+            match_system_locale_tag(strip_posix_locale_suffix("de_DE.UTF-8@euro")).as_deref(),
+            Some("de")
+        );
+        assert_eq!(
+            match_system_locale_tag(strip_posix_locale_suffix("zh_TW@traditional")).as_deref(),
+            Some("zh-Hant-TW")
+        );
     }
 }
