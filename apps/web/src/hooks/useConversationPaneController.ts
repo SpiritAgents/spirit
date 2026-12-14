@@ -390,7 +390,7 @@ export function useConversationPaneController({
     conversationScrollBedPaddingPx: conversation.conversationScrollBedPaddingPx,
     conversationScrollOccludeMaskStyle: conversation.conversationScrollOccludeMaskStyle,
     rewindDraft: messageRewind.rewindDraft,
-    onRewindDraftClear: () => messageRewind.setRewindDraft(null),
+    onRewindDraftClear: messageRewind.cancelMessageRewind,
     onExitSubagentViewer: paneSubagentViewActive
       ? () => {
           void subagentViewer.close();
