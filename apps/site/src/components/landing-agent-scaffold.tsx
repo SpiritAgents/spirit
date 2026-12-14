@@ -11,13 +11,13 @@ export function LandingAgentScaffold() {
   return (
     <section
       id="agent"
-      className="relative overflow-hidden bg-background"
+      className="relative scroll-mt-(--site-nav-height) overflow-hidden bg-background"
       aria-label={messages.landing.agent.sectionAria}
     >
       <div
         className={`${LANDING_FEATURE_FRAME_CLASS} mx-auto flex flex-col py-28 sm:py-32 lg:py-40`}
       >
-        <section className={LANDING_FEATURE_GRID_CLASS}>
+        <div className={LANDING_FEATURE_GRID_CLASS}>
           <div className="flex h-full items-center">
             <div className="max-w-xl space-y-4">
               <h2
@@ -45,7 +45,7 @@ export function LandingAgentScaffold() {
               viewportClassName="flex h-full min-h-0 w-full flex-1 flex-col"
             />
           </LandingFeatureDemoBox>
-        </section>
+        </div>
       </div>
     </section>
   );
