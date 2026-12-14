@@ -14,6 +14,8 @@ import { desktopTranslucencyTintClass } from "@/lib/desktop-translucency-surface
 export function DesktopLayoutChromeBar({
   useTranslucency,
   baseToneClassName,
+  threadSidebarPanelId,
+  workspaceToolsPanelId,
   showWorkspaceToggle,
   workspaceToolsOpen = false,
   onToggleWorkspaceTools,
@@ -25,6 +27,8 @@ export function DesktopLayoutChromeBar({
 }: {
   useTranslucency: boolean;
   baseToneClassName?: string;
+  threadSidebarPanelId?: string;
+  workspaceToolsPanelId?: string;
   showWorkspaceToggle: boolean;
   workspaceToolsOpen?: boolean;
   onToggleWorkspaceTools?: () => void;
@@ -44,6 +48,7 @@ export function DesktopLayoutChromeBar({
     <SharedDesktopLayoutChromeBar
       toolbarAriaLabel={t("app.sidebarAndTools")}
       threadSidebarOpen={threadSidebarOpen}
+      threadSidebarPanelId={threadSidebarPanelId}
       onToggleThreadSidebar={onToggleThreadSidebar}
       sidebarToggleAriaLabel={sidebarToggleLabel}
       sidebarToggleTooltipContent={
@@ -70,6 +75,7 @@ export function DesktopLayoutChromeBar({
       }
       showWorkspaceToggle={showWorkspaceToggle}
       workspaceToolsOpen={workspaceToolsOpen}
+      workspaceToolsPanelId={workspaceToolsPanelId}
       onToggleWorkspaceTools={onToggleWorkspaceTools}
       workspaceToggleAriaLabel={workspaceToggleLabel}
       workspaceToggleTooltipContent={

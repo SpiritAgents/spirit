@@ -55,6 +55,7 @@ import {
 import {
   memo,
   useCallback,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -82,6 +83,7 @@ const newThreadShortcutLabel = shortcutLabel("N");
 
 type ThreadSidebarProps = {
   className?: string;
+  panelId?: string;
   /** Narrow rail: restyle/collapse the list without swapping the whole subtree. */
   narrow: boolean;
   mode?: "sessions" | "settings";
@@ -251,13 +253,14 @@ function SessionListNav({
   const { t } = useTranslation();
 
   const nav = (
-    <nav
+    <div
+      role="group"
       className="flex min-w-0 flex-col gap-0.5"
       aria-label={ariaLabel}
       onContextMenuCapture={canDeleteSession ? onSessionContextMenuCapture : undefined}
     >
       {children}
-    </nav>
+    </div>
   );
 
   if (!canDeleteSession) {
@@ -382,6 +385,7 @@ function WorkspaceListNav({
 
 function ThreadSidebarInner({
   className,
+  panelId,
   narrow,
   mode = "sessions",
   userHomeDirectory,
@@ -412,6 +416,8 @@ function ThreadSidebarInner({
 }: ThreadSidebarProps) {
   const { t } = useTranslation();
   const { messages } = useI18n();
+  const fallbackPanelId = useId();
+  const resolvedPanelId = panelId ?? fallbackPanelId;
   const rowLabels = useMemo<SessionListRowLabels>(
     () => ({
       running: t("common.running"),
@@ -661,14 +667,16 @@ function ThreadSidebarInner({
   }, []);
 
   return (
-    <aside
+    <div
+      role="region"
+      data-slot="thread-sidebar-panel"
       className={cn(
         "flex h-full w-full min-w-0 flex-col overflow-hidden text-chrome-secondary-label",
         translucency ? "bg-transparent" : "bg-chrome-background",
         className,
       )}
       data-narrow={narrow || undefined}
-      id="thread-sidebar-panel"
+      id={resolvedPanelId}
       aria-label={
         settingsMode ? t("threadSidebar.settingsNavAria") : t("threadSidebar.threadNavAria")
       }
@@ -781,7 +789,8 @@ function ThreadSidebarInner({
           style={sidebarScrollAreaMaskStyle(scrollEdgeFades.top, scrollEdgeFades.bottom)}
         >
           {settingsMode ? (
-            <nav
+            <div
+              role="group"
               className="flex min-w-0 flex-col gap-0.5 p-1.5"
               aria-label={messages.desktop.threadSidebar.settingsTabsAria}
             >
@@ -815,7 +824,7 @@ function ThreadSidebarInner({
                   </button>
                 );
               })}
-            </nav>
+            </div>
           ) : (
             <div className="min-w-0 px-1.5 pb-1.5">
               {workspaceGroups.length > 0 ? (
@@ -1084,7 +1093,7 @@ function ThreadSidebarInner({
           </div>
         </DialogContent>
       </Dialog>
-    </aside>
+    </div>
   );
 }
 

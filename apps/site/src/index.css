@@ -442,12 +442,12 @@ html.dark,
   --foreground: #e4e4e4;
 }
 
-[data-spirit-preview-shell="darwin"] #thread-sidebar-panel {
+[data-spirit-preview-shell="darwin"] [data-slot="thread-sidebar-panel"] {
   position: relative;
   padding-top: var(--spirit-macos-titlebar-inset);
 }
 
-[data-spirit-preview-shell="darwin"] #thread-sidebar-panel::before {
+[data-spirit-preview-shell="darwin"] [data-slot="thread-sidebar-panel"]::before {
   content: "";
   position: absolute;
   z-index: 0;

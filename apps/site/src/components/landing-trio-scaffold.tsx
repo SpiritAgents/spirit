@@ -69,11 +69,11 @@ export function LandingTrioScaffold() {
                 </LandingFeatureDemoBox>
               )}
               <div className="space-y-2">
-                <h3
+                <h2
                   className={`text-[1.35rem] leading-[1.06] ${FONT_WEIGHT_MEDIUM} tracking-[-0.04em] text-foreground sm:text-[1.5rem]`}
                 >
                   {item.id === "completion" ? <NoTranslate>{item.title}</NoTranslate> : item.title}
-                </h3>
+                </h2>
                 <p className="text-[0.95rem] leading-relaxed text-foreground/66 sm:text-[1.05rem]">
                   {item.body}
                 </p>

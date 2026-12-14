@@ -39,6 +39,8 @@ export type SessionChromeBreadcrumbProps = {
   wrapSessionTitle?: (node: ReactNode) => ReactNode;
   /** Show native title attributes when no custom tooltip wrapper is supplied. */
   showNativeTitle?: boolean;
+  /** Render inside a `<nav aria-label="breadcrumb">` landmark. Set to `false` inside embedded site previews. */
+  navigationLandmark?: boolean;
 };
 
 function sessionTitleButtonClass(interactive: boolean): string {
@@ -64,6 +66,7 @@ export function SessionChromeBreadcrumb({
   onRenameStart,
   wrapSessionTitle,
   showNativeTitle = false,
+  navigationLandmark = true,
 }: SessionChromeBreadcrumbProps) {
   const renameInputRef = useRef<HTMLInputElement>(null);
   const skipBlurCommitRef = useRef(false);
@@ -160,35 +163,44 @@ export function SessionChromeBreadcrumb({
     )
   );
 
-  return (
-    <Breadcrumb className={cn("min-w-0", renaming && !trimmedSubagentPromptText && "flex-1")}>
-      <BreadcrumbList className={cn("flex-nowrap gap-1.5 sm:gap-2", DESKTOP_SIDEBAR_TEXT_CLASS)}>
-        <BreadcrumbItem
-          className={cn(
-            "min-w-0",
-            renaming && !trimmedSubagentPromptText
-              ? "max-w-full flex-1"
-              : trimmedSubagentPromptText
-                ? "max-w-[min(12rem,30vw)] shrink"
-                : "max-w-[min(20rem,40vw)]",
-          )}
-        >
-          {sessionTitleNode}
-        </BreadcrumbItem>
-        {trimmedSubagentPromptText ? (
-          <>
-            <BreadcrumbSeparator />
-            <BreadcrumbItem className="min-w-0 max-w-[min(20rem,40vw)] flex-1">
-              <BreadcrumbPage
-                className={cn("min-w-0 truncate", FONT_WEIGHT_NORMAL, DESKTOP_CHROME_ACTIVE_TEXT)}
-                title={showNativeTitle ? trimmedSubagentPromptText : undefined}
-              >
-                {trimmedSubagentPromptText}
-              </BreadcrumbPage>
-            </BreadcrumbItem>
-          </>
-        ) : null}
-      </BreadcrumbList>
-    </Breadcrumb>
+  const breadcrumbClassName = cn("min-w-0", renaming && !trimmedSubagentPromptText && "flex-1");
+  const list = (
+    <BreadcrumbList className={cn("flex-nowrap gap-1.5 sm:gap-2", DESKTOP_SIDEBAR_TEXT_CLASS)}>
+      <BreadcrumbItem
+        className={cn(
+          "min-w-0",
+          renaming && !trimmedSubagentPromptText
+            ? "max-w-full flex-1"
+            : trimmedSubagentPromptText
+              ? "max-w-[min(12rem,30vw)] shrink"
+              : "max-w-[min(20rem,40vw)]",
+        )}
+      >
+        {sessionTitleNode}
+      </BreadcrumbItem>
+      {trimmedSubagentPromptText ? (
+        <>
+          <BreadcrumbSeparator />
+          <BreadcrumbItem className="min-w-0 max-w-[min(20rem,40vw)] flex-1">
+            <BreadcrumbPage
+              className={cn("min-w-0 truncate", FONT_WEIGHT_NORMAL, DESKTOP_CHROME_ACTIVE_TEXT)}
+              title={showNativeTitle ? trimmedSubagentPromptText : undefined}
+            >
+              {trimmedSubagentPromptText}
+            </BreadcrumbPage>
+          </BreadcrumbItem>
+        </>
+      ) : null}
+    </BreadcrumbList>
   );
+
+  if (!navigationLandmark) {
+    return (
+      <div data-slot="breadcrumb" className={breadcrumbClassName}>
+        {list}
+      </div>
+    );
+  }
+
+  return <Breadcrumb className={breadcrumbClassName}>{list}</Breadcrumb>;
 }

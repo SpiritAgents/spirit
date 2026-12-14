@@ -24,7 +24,7 @@ export function BrowserHeroPagePreview({
 }: BrowserHeroPagePreviewProps) {
   const { messages } = useI18n();
   const rootRef = useRef<HTMLDivElement>(null);
-  const headlineRef = useRef<HTMLHeadingElement>(null);
+  const headlineRef = useRef<HTMLDivElement>(null);
   const taglineRef = useRef<HTMLParagraphElement>(null);
   const ctaRef = useRef<HTMLDivElement>(null);
 
@@ -81,17 +81,17 @@ export function BrowserHeroPagePreview({
       ref={rootRef}
       className="relative flex h-full min-h-0 flex-col bg-background text-foreground"
     >
-      <header className="flex shrink-0 items-center justify-between border-b border-border/40 px-4 py-2.5">
+      <div className="flex shrink-0 items-center justify-between border-b border-border/40 px-4 py-2.5">
         <span className={`text-xs ${FONT_WEIGHT_NORMAL} tracking-tight`}>
           <NoTranslate>{messages.common.brand}</NoTranslate>
         </span>
-        <nav
+        <div
           className="hidden items-center gap-3 text-[10px] text-chrome-secondary-label sm:flex"
           aria-hidden
         >
           <span>{messages.hero.nav.features}</span>
           <span>{messages.hero.nav.resources}</span>
-        </nav>
+        </div>
         <div className="flex items-center gap-2">
           <a
             href={SPIRIT_GITHUB_REPO_URL}
@@ -107,11 +107,11 @@ export function BrowserHeroPagePreview({
             {messages.common.download}
           </span>
         </div>
-      </header>
+      </div>
 
       <div className="shrink-0 px-4 py-6 sm:px-5 sm:py-8">
         <div className="relative">
-          <h1
+          <div
             ref={headlineRef}
             data-design-target="headline"
             className={`relative text-[1.35rem] leading-[1.04] ${FONT_WEIGHT_MEDIUM} tracking-[-0.04em] sm:text-[1.65rem]`}
@@ -144,7 +144,7 @@ export function BrowserHeroPagePreview({
                 </span>
               ))}
             </span>
-          </h1>
+          </div>
         </div>
 
         <p

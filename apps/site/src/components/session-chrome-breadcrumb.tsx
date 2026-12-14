@@ -17,6 +17,7 @@ export function SessionChromeBreadcrumb({
       subagentPromptText={subagentPromptText}
       onExitSubagentViewer={onExitSubagentViewer}
       showNativeTitle
+      navigationLandmark={false}
     />
   );
 }

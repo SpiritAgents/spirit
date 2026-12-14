@@ -67,9 +67,9 @@ export function WorkspaceGitPreviewTab({ branch = "main" }: { branch?: string })
       <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-hidden">
         <section className="flex min-h-0 flex-1 flex-col overflow-hidden">
           <div className="mb-1 flex shrink-0 items-center justify-between gap-2 px-0.5">
-            <h3 className={`text-[11px] ${FONT_WEIGHT_NORMAL} tracking-wide text-muted-foreground`}>
+            <p className={`text-[11px] ${FONT_WEIGHT_NORMAL} tracking-wide text-muted-foreground`}>
               {copy.gitChangesHeading}
-            </h3>
+            </p>
             <button
               type="button"
               className={`rounded-md px-2 py-1 text-[11px] ${FONT_WEIGHT_NORMAL} text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground dark:hover:bg-foreground/10`}
@@ -124,11 +124,11 @@ export function WorkspaceGitPreviewTab({ branch = "main" }: { branch?: string })
         </section>
 
         <section className="flex min-h-0 flex-[1.1] flex-col overflow-hidden border-t border-border/40 pt-2">
-          <h3
+          <p
             className={`mb-1 shrink-0 px-0.5 text-[11px] ${FONT_WEIGHT_NORMAL} tracking-wide text-muted-foreground`}
           >
             {copy.gitHistoryHeading}
-          </h3>
+          </p>
           <ScrollArea className="min-h-0 flex-1" type="hover" scrollHideDelay={450}>
             <ul className="min-w-0 space-y-0.5 pb-1">
               {PREVIEW_COMMITS.map((commit) => (

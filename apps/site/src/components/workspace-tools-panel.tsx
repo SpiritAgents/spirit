@@ -1,7 +1,7 @@
 import type { SpiritIconComponent } from "@spiritagent/icons";
 import { Globe } from "@spiritagent/icons/globe";
 import { resizeCursor, useDragResizeCursor } from "@spiritagent/ui/resize-cursor";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { FONT_WEIGHT_NORMAL } from "@/lib/typography";
 
 import { FileText, GitBranch, Terminal } from "lucide-react";
@@ -35,6 +35,7 @@ import type { PlanSnapshot, WorkspaceExplorerListResult } from "@/types/spirit-d
 export type WorkspaceToolsTab = "files" | "terminal" | "git";
 
 export type WorkspaceToolsDockProps = {
+  panelId?: string;
   workspaceRoot: string;
   branch?: string;
   listExplorerChildren: (relativePath: string) => Promise<WorkspaceExplorerListResult>;
@@ -80,6 +81,7 @@ const DESIGN_TAB_META: Record<
 };
 
 export function WorkspaceToolsDock({
+  panelId,
   workspaceRoot,
   branch,
   listExplorerChildren,
@@ -101,6 +103,8 @@ export function WorkspaceToolsDock({
   onDesignModeUserInteract,
 }: WorkspaceToolsDockProps) {
   const { messages } = useI18n();
+  const fallbackPanelId = useId();
+  const resolvedPanelId = panelId ?? fallbackPanelId;
   const toolsCopy = messages.desktop.tools;
   const [legacyTab, setLegacyTab] = useState<WorkspaceToolsTab>("files");
   const [designTabsState] = useState(() => {
@@ -299,8 +303,9 @@ export function WorkspaceToolsDock({
         />
       </div>
 
-      <aside
-        id="workspace-tools-panel"
+      <div
+        role="region"
+        id={resolvedPanelId}
         className={cn(
           "flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden text-foreground",
           useTranslucency
@@ -409,7 +414,7 @@ export function WorkspaceToolsDock({
             ? renderDesignTabPanel(activeDesignTab)
             : renderLegacyTabPanel()}
         </div>
-      </aside>
+      </div>
     </div>
   );
 }

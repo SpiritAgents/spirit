@@ -5,8 +5,8 @@ import { FONT_WEIGHT_MEDIUM, FONT_WEIGHT_NORMAL } from "@/lib/typography";
 import { cn } from "@spiritagent/ui/cn";
 
 const markdownComponents = {
-  h1: ({ className, ...props }: HTMLAttributes<HTMLHeadingElement>) => (
-    <h1
+  h1: ({ className, ...props }: HTMLAttributes<HTMLParagraphElement>) => (
+    <p
       className={cn(
         `mt-3 mb-2 text-lg ${FONT_WEIGHT_MEDIUM} tracking-tight text-foreground first:mt-0`,
         className,
@@ -14,8 +14,8 @@ const markdownComponents = {
       {...props}
     />
   ),
-  h2: ({ className, ...props }: HTMLAttributes<HTMLHeadingElement>) => (
-    <h2
+  h2: ({ className, ...props }: HTMLAttributes<HTMLParagraphElement>) => (
+    <p
       className={cn(
         `mt-3 mb-1.5 text-base ${FONT_WEIGHT_MEDIUM} tracking-tight text-foreground first:mt-0`,
         className,
@@ -23,8 +23,8 @@ const markdownComponents = {
       {...props}
     />
   ),
-  h3: ({ className, ...props }: HTMLAttributes<HTMLHeadingElement>) => (
-    <h3
+  h3: ({ className, ...props }: HTMLAttributes<HTMLParagraphElement>) => (
+    <p
       className={cn(
         `mt-2 mb-1 text-sm ${FONT_WEIGHT_MEDIUM} text-foreground first:mt-0`,
         className,
@@ -32,8 +32,8 @@ const markdownComponents = {
       {...props}
     />
   ),
-  h4: ({ className, ...props }: HTMLAttributes<HTMLHeadingElement>) => (
-    <h4
+  h4: ({ className, ...props }: HTMLAttributes<HTMLParagraphElement>) => (
+    <p
       className={cn(
         `mt-2 mb-1 text-sm ${FONT_WEIGHT_NORMAL} text-foreground first:mt-0`,
         className,

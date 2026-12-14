@@ -74,7 +74,9 @@ export function DownloadTrioScaffold() {
                   frameClassName={LANDING_TRIO_DEMO_BOX_FRAME_CLASS}
                   innerClassName="overflow-hidden"
                 >
-                  <DownloadCliTerminalPreview className="pointer-events-none select-none" />
+                  <div aria-hidden="true" inert className="h-full w-full">
+                    <DownloadCliTerminalPreview className="pointer-events-none select-none" />
+                  </div>
                 </LandingFeatureDemoBox>
               ) : (
                 <LandingFeatureDemoBox frameClassName={LANDING_TRIO_DEMO_BOX_FRAME_CLASS}>

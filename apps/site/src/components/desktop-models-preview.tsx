@@ -6,7 +6,7 @@ import {
   DESKTOP_SETTINGS_INSET_DIVIDERS,
 } from "@spiritagent/ui/chrome";
 import { Sparkles } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { NoTranslate } from "@/components/no-translate";
 import { Button } from "@spiritagent/ui/button";
@@ -84,6 +84,7 @@ export function DesktopModelsPreview({
   dialogContainer?: HTMLElement | null;
 }) {
   const { messages } = useI18n();
+  const apiKeyInputId = useId();
   const rootRef = useRef<HTMLDivElement | null>(null);
   const timeoutsRef = useRef<number[]>([]);
   const resumeTimeoutRef = useRef<number | null>(null);
@@ -330,9 +331,9 @@ export function DesktopModelsPreview({
   return (
     <div ref={rootRef} className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className={`text-xl ${FONT_WEIGHT_MEDIUM} tracking-tight text-foreground`}>
+        <p className={`text-xl ${FONT_WEIGHT_MEDIUM} tracking-tight text-foreground`}>
           {messages.desktop.models.heading}
-        </h1>
+        </p>
         <Button type="button" size="sm" onClick={openProviderPicker}>
           {messages.desktop.models.connectProvider}
         </Button>
@@ -534,13 +535,13 @@ export function DesktopModelsPreview({
 
           <div className="grid gap-1.5 py-1">
             <div className="flex items-center gap-0.5">
-              <Label htmlFor="connect-api-key">{messages.desktop.models.apiKeyLabel}</Label>
+              <Label htmlFor={apiKeyInputId}>{messages.desktop.models.apiKeyLabel}</Label>
               <span aria-hidden="true" className="text-xs text-muted-foreground">
                 *
               </span>
             </div>
             <Input
-              id="connect-api-key"
+              id={apiKeyInputId}
               type={demoStep === "typing" || demoStep === "submitting" ? "text" : "password"}
               value={displayedConnectApiKey}
               disabled={demoConnectButtonBusy}
