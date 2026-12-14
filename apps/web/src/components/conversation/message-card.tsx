@@ -17,7 +17,7 @@ import {
   AssistantThinkingCollapsible,
 } from "@/components/conversation/conversation-thinking-collapsibles";
 import { TurnErrorMessageCard } from "@/components/conversation/turn-error-message-card";
-import { QueuedUserMessageHoverActions } from "@/components/queued-user-message-hover-actions";
+import { QueuedUserMessageActions } from "@/components/queued-user-message-actions";
 import { ToolCallCollapsible } from "@/components/tool-call/tool-call-collapsible";
 import type { DesktopAgentMode } from "@spiritagent/ui/composer";
 import { segmentsToAttachments } from "@spiritagent/ui/composer";
@@ -344,7 +344,7 @@ function MessageCardImpl({
         ) : null}
         {isUser && !rewindSelected ? (
           isQueuedUser && message.queueId && onQueueMoveUp && onQueueSendNow && onQueueDelete ? (
-            <QueuedUserMessageHoverActions
+            <QueuedUserMessageActions
               queueId={message.queueId}
               canMoveUp={queuedCanMoveUp}
               busy={queueActionBusy}
@@ -361,7 +361,7 @@ function MessageCardImpl({
                 readLocalImagePreviewDataUrl={readLocalImagePreviewDataUrl}
                 saveLocalImageAs={saveLocalImageAs}
               />
-            </QueuedUserMessageHoverActions>
+            </QueuedUserMessageActions>
           ) : (
             <UserMessageBubble
               message={message}
