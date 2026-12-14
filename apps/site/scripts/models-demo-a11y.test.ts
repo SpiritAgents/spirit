@@ -8,8 +8,13 @@ const readComponent = (rel: string) =>
 test("DesktopModelsPreview gates auto-demo on reduced motion + visibility and pauses on keyboard/focus", () => {
   const modelsPreview = readComponent("desktop-models-preview.tsx");
   const desktopWindow = readComponent("spirit-desktop-window.tsx");
+  const mediaQueryHook = readFileSync(
+    new URL("../src/lib/use-media-query.ts", import.meta.url),
+    "utf8",
+  );
 
-  assert.ok(modelsPreview.includes("(prefers-reduced-motion: reduce)"));
+  assert.ok(modelsPreview.includes("usePrefersReducedMotion()"));
+  assert.ok(mediaQueryHook.includes("(prefers-reduced-motion: reduce)"));
   assert.ok(modelsPreview.includes("demoPlaybackActive"));
   assert.ok(desktopWindow.includes("demoPlaybackActive={demoPlaybackActive}"));
   assert.ok(modelsPreview.includes('"keydown"'));

@@ -50,19 +50,11 @@
   },
   "landing": {
     "sectionAria": "{{product.name}} content",
-    "featureHeading": [
-      "Your models.",
-      "Your keys.",
-      "Your control."
-    ],
+    "featureHeading": ["Your models.", "Your keys.", "Your control."],
     "featureBody": "{{product.name}} does not lock you into a hosted stack. Bring a key from any provider, add it once, and use the same agent workflow across all of them.",
     "agent": {
       "sectionAria": "{{product.name}} productivity",
-      "featureHeading": [
-        "Plan with context.",
-        "Execute with tools.",
-        "Ship in your workspace."
-      ],
+      "featureHeading": ["Plan with context.", "Execute with tools.", "Ship in your workspace."],
       "featureBody": "{{product.name}} plans before it acts: generate mockups, write structured plans, and execute against your repo without leaving the desktop shell."
     },
     "ctaSectionAria": "Download {{product.name}}",

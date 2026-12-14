@@ -81,7 +81,10 @@ pub(in crate::ui) fn build_footer_line(app: &TuiViewModel<'_>, width: usize) -> 
             Style::default().fg(Color::Yellow),
         ))
     } else if app.rewind_picker.is_some() {
-        Some((format!("  |  {}", t!("ui.footer.rewind_hint")), footer_style))
+        Some((
+            format!("  |  {}", t!("ui.footer.rewind_hint")),
+            footer_style,
+        ))
     } else if app.fork_picker.is_some() {
         Some((format!("  |  {}", t!("ui.footer.fork_hint")), footer_style))
     } else if app.move_background_hint_visible {

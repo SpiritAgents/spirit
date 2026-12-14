@@ -148,7 +148,7 @@ test("slash autocomplete ignores Enter and navigation keys during IME compositio
     result.current.handleComposerSuggestionKeyDown(committedEnter.event);
   });
   expect(committedEnter.preventDefault).toHaveBeenCalledOnce();
-  expect(runtime.setLoopEnabled).toHaveBeenCalledWith(true);
+  expect(runtime.setLoopEnabled).toHaveBeenCalledWith(true, undefined);
   expect(handle.insertLoopChip).toHaveBeenCalledOnce();
 });
 

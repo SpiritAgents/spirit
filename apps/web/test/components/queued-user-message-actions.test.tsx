@@ -34,7 +34,7 @@ test("renders a keyboard-focusable menu trigger and opens actions via keyboard",
     </QueuedUserMessageActions>,
   );
 
-  const trigger = getByRole("button", { name: "Queued message actions" });
+  const trigger = getByRole("button", { name: "Queued Message Actions" });
   expect(trigger.getAttribute("aria-haspopup")).toBe("menu");
   expect(trigger.getAttribute("aria-expanded")).toBe("false");
 
@@ -42,10 +42,10 @@ test("renders a keyboard-focusable menu trigger and opens actions via keyboard",
   expect(document.activeElement).toBe(trigger);
 
   fireEvent.keyDown(trigger, { key: "Enter" });
-  const menu = await findByRole("menu", { name: "Queued message actions" });
+  const menu = await findByRole("menu", { name: "Queued Message Actions" });
   expect(trigger.getAttribute("aria-expanded")).toBe("true");
-  expect(getByRole("menuitem", { name: "Move up" })).toBeTruthy();
-  expect(getByRole("menuitem", { name: "Send now" })).toBeTruthy();
+  expect(getByRole("menuitem", { name: "Move Up" })).toBeTruthy();
+  expect(getByRole("menuitem", { name: "Send Now" })).toBeTruthy();
   expect(getByRole("menuitem", { name: "Delete" })).toBeTruthy();
 
   fireEvent.keyDown(menu, { key: "Escape" });
@@ -72,14 +72,14 @@ test("invokes move up, send now, and delete actions from pointer activation", as
     </QueuedUserMessageActions>,
   );
 
-  const trigger = getByRole("button", { name: "Queued message actions" });
+  const trigger = getByRole("button", { name: "Queued Message Actions" });
 
   fireEvent.pointerDown(trigger, { button: 0 });
-  fireEvent.click(await findByRole("menuitem", { name: "Move up" }));
+  fireEvent.click(await findByRole("menuitem", { name: "Move Up" }));
   expect(onMoveUp).toHaveBeenCalledWith("queue-42");
 
   fireEvent.pointerDown(trigger, { button: 0 });
-  fireEvent.click(await findByRole("menuitem", { name: "Send now" }));
+  fireEvent.click(await findByRole("menuitem", { name: "Send Now" }));
   expect(onSendNow).toHaveBeenCalledWith("queue-42");
 
   fireEvent.pointerDown(trigger, { button: 0 });
@@ -104,11 +104,11 @@ test("disables Move up when canMoveUp is false and disables all items while busy
     </QueuedUserMessageActions>,
   );
 
-  const trigger = getByRole("button", { name: "Queued message actions" });
+  const trigger = getByRole("button", { name: "Queued Message Actions" });
   fireEvent.pointerDown(trigger, { button: 0 });
 
-  const moveUp = await findByRole("menuitem", { name: "Move up" });
-  const sendNow = getByRole("menuitem", { name: "Send now" });
+  const moveUp = await findByRole("menuitem", { name: "Move Up" });
+  const sendNow = getByRole("menuitem", { name: "Send Now" });
   const del = getByRole("menuitem", { name: "Delete" });
 
   expect(moveUp.getAttribute("aria-disabled")).toBe("true");
@@ -129,8 +129,8 @@ test("disables Move up when canMoveUp is false and disables all items while busy
   );
 
   expect((trigger as HTMLButtonElement).disabled).toBe(false);
-  expect(getByRole("menuitem", { name: "Move up" }).getAttribute("aria-disabled")).toBe("true");
-  expect(getByRole("menuitem", { name: "Send now" }).getAttribute("aria-disabled")).toBe("true");
+  expect(getByRole("menuitem", { name: "Move Up" }).getAttribute("aria-disabled")).toBe("true");
+  expect(getByRole("menuitem", { name: "Send Now" }).getAttribute("aria-disabled")).toBe("true");
   expect(getByRole("menuitem", { name: "Delete" }).getAttribute("aria-disabled")).toBe("true");
 });
 
@@ -200,10 +200,10 @@ test("queued user MessageCard exposes a focusable actions trigger inside the mes
 
   const row = container.querySelector('[data-conversation-message-id="105"]');
   expect(row).not.toBeNull();
-  const trigger = getByRole("button", { name: "Queued message actions" });
+  const trigger = getByRole("button", { name: "Queued Message Actions" });
   expect(row?.contains(trigger)).toBe(true);
 
   fireEvent.pointerDown(trigger, { button: 0 });
-  fireEvent.click(await findByRole("menuitem", { name: "Send now" }));
+  fireEvent.click(await findByRole("menuitem", { name: "Send Now" }));
   expect(onQueueSendNow).toHaveBeenCalledWith("queue-105");
 });

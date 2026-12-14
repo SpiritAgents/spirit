@@ -237,11 +237,7 @@
   },
   "landing": {
     "sectionAria": "{{product.name}} Inhalt",
-    "featureHeading": [
-      "Deine Modelle.",
-      "Deine Schlüssel.",
-      "Deine Kontrolle."
-    ],
+    "featureHeading": ["Deine Modelle.", "Deine Schlüssel.", "Deine Kontrolle."],
     "featureBody": "{{product.name}} sperrt dich nicht in einen gehosteten Stack ein. Bring einen Schlüssel von einem beliebigen Anbieter mit, füge ihn einmal hinzu und verwende denselben Agent-Workflow überall.",
     "agent": {
       "sectionAria": "{{product.name}} Produktivität",

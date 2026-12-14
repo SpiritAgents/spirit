@@ -6,7 +6,6 @@ import { usePathname } from "next/navigation";
 import type { ComponentProps, ReactNode } from "react";
 import { useEffect, useEffectEvent, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import Link from "next/link";
 import { useTreeContext } from "fumadocs-ui/contexts/tree";
 import { useSidebar } from "fumadocs-ui/components/sidebar/base";
 

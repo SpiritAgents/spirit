@@ -53,7 +53,7 @@ test("docs layout defines single main/header landmarks, labeled TOC nav, and sit
   assert.match(mobileHeader, /<div[\s\S]*id="nd-subnav"/);
 
   assert.match(docsToc, /if\s*\(items\.length === 0\)\s*\{\s*return null;\s*\}/);
-  assert.match(docsToc, /<nav\s+aria-labelledby=\{labelledBy\}/);
+  assert.match(docsToc, /<nav[\s\S]*?aria-labelledby=\{labelledBy\}/);
   assert.doesNotMatch(docsToc, /<h3\b/);
 
   assert.match(siteNav, /href=\{`#\$\{MAIN_CONTENT_ID\}`\}/);

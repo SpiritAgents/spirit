@@ -46,7 +46,7 @@ test("marks timeout invalid with role=alert and clears stale createError when di
     />,
   );
 
-  fireEvent.click(screen.getByRole("button", { name: "Add hook" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add Hook" }));
 
   const timeoutInput = screen.getByLabelText("Timeout (seconds)");
   fireEvent.change(timeoutInput, { target: { value: "0" } });
@@ -60,7 +60,7 @@ test("marks timeout invalid with role=alert and clears stale createError when di
 
   // Close and reopen the dialog; stale validation error must be cleared.
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-  fireEvent.click(screen.getByRole("button", { name: "Add hook" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add Hook" }));
 
   expect(screen.queryByRole("alert")).toBeNull();
   const reopenedTimeout = screen.getByLabelText("Timeout (seconds)");
@@ -83,7 +83,7 @@ test("disables Cancel and blocks dismissing Add Hook dialog while hooksBusy is t
     />,
   );
 
-  fireEvent.click(screen.getByRole("button", { name: "Add hook" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add Hook" }));
   expect(screen.getByRole("dialog")).toBeTruthy();
 
   rerender(

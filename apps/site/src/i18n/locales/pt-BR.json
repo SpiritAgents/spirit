@@ -237,11 +237,7 @@
   },
   "landing": {
     "sectionAria": "Conteúdo do {{product.name}}",
-    "featureHeading": [
-      "Seus modelos.",
-      "Suas chaves.",
-      "Seu controle."
-    ],
+    "featureHeading": ["Seus modelos.", "Suas chaves.", "Seu controle."],
     "featureBody": "O {{product.name}} não te prende a uma stack hospedada. Traga uma chave de qualquer provedor, adicione uma vez e use o mesmo fluxo de agente em todos eles.",
     "agent": {
       "sectionAria": "Produtividade do {{product.name}}",
