@@ -11,6 +11,7 @@ mod timeline;
 mod transport;
 
 use anyhow::{Result, anyhow};
+use rust_i18n::t;
 use serde_json::{Value, json};
 use std::{
     collections::{HashSet, VecDeque},
@@ -207,6 +208,7 @@ impl DaemonRuntime {
     }
 
     fn reconnect_with_client(&mut self, new_client: DaemonClient) -> Result<()> {
+        let was_failed = self.daemon_failed;
         let previous_session_id = self.session_id.take();
         let saved_timeline = if self.timeline.is_pending() {
             Some((
@@ -296,6 +298,16 @@ impl DaemonRuntime {
                 self.sync.desktop_timeline_resync_pending = false;
             } else {
                 self.sync.desktop_timeline_resync_pending = true;
+            }
+            if was_failed {
+                self.sync
+                    .events
+                    .push_back(crate::host_runtime::RuntimeEvent::PushMessage(
+                        crate::view::ThreadMessage::new(
+                            crate::view::MessageRole::Agent,
+                            t!("tui.daemon.reconnected").into_owned(),
+                        ),
+                    ));
             }
         }
         self.last_reconnect_attempt = None;

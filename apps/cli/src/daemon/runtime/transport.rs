@@ -1,4 +1,5 @@
 use anyhow::{Result, anyhow};
+use rust_i18n::t;
 use serde_json::{Value, json};
 use std::time::Duration;
 
@@ -95,9 +96,9 @@ impl DaemonRuntime {
             self.daemon_failed = true;
         }
         let message = if fatal {
-            format!("daemon connection failed: {}", summary)
+            t!("tui.daemon.connection_failed", error = summary).into_owned()
         } else {
-            format!("daemon execution failed: {}", summary)
+            t!("tui.daemon.execution_failed", error = summary).into_owned()
         };
         self.last_daemon_error = Some(message.clone());
         logging::log_event(&format!(

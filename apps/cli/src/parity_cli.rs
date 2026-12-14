@@ -557,16 +557,30 @@ pub(crate) fn resolve_and_format_skill_detail(
             || entry.source.name == trimmed
             || entry.source.name.eq_ignore_ascii_case(trimmed)
     }) {
-        let state = if entry.enabled { "enabled" } else { "disabled" };
+        let state = if entry.enabled {
+            t!("cli.skill.state_enabled").into_owned()
+        } else {
+            t!("cli.skill.state_disabled").into_owned()
+        };
         let mut lines = vec![
-            format!("Name: {}", entry.source.name),
-            format!("ID: {}", entry.source.id),
-            format!("Scope: {}", scope_label(entry.source.scope)),
-            format!("State: {}", state),
-            format!("Path: {}", entry.source.path.display()),
+            t!("cli.skill.detail.name", name = entry.source.name).into_owned(),
+            t!("cli.skill.detail.id", id = entry.source.id).into_owned(),
+            t!(
+                "cli.skill.detail.scope",
+                scope = scope_label(entry.source.scope)
+            )
+            .into_owned(),
+            t!("cli.skill.detail.state", state = state).into_owned(),
+            t!("cli.skill.detail.path", path = entry.source.path.display()).into_owned(),
         ];
         if !entry.source.description.trim().is_empty() {
-            lines.push(format!("Description: {}", entry.source.description.trim()));
+            lines.push(
+                t!(
+                    "cli.skill.detail.description",
+                    description = entry.source.description.trim()
+                )
+                .into_owned(),
+            );
         }
         if !entry.content.trim().is_empty() {
             lines.push(String::new());
@@ -580,14 +594,28 @@ pub(crate) fn resolve_and_format_skill_detail(
         .find(|entry| entry.id == trimmed || entry.name.eq_ignore_ascii_case(trimmed))
     {
         let mut lines = vec![
-            format!("Name: {}", entry.name),
-            format!("ID: {}", entry.id),
-            "Scope: extension".to_string(),
-            "State: enabled".to_string(),
-            format!("Path: {}", entry.path.display()),
+            t!("cli.skill.detail.name", name = entry.name).into_owned(),
+            t!("cli.skill.detail.id", id = entry.id).into_owned(),
+            t!(
+                "cli.skill.detail.scope",
+                scope = t!("cli.skill.scope_extension")
+            )
+            .into_owned(),
+            t!(
+                "cli.skill.detail.state",
+                state = t!("cli.skill.state_enabled")
+            )
+            .into_owned(),
+            t!("cli.skill.detail.path", path = entry.path.display()).into_owned(),
         ];
         if !entry.description.trim().is_empty() {
-            lines.push(format!("Description: {}", entry.description.trim()));
+            lines.push(
+                t!(
+                    "cli.skill.detail.description",
+                    description = entry.description.trim()
+                )
+                .into_owned(),
+            );
         }
         if !entry.content.trim().is_empty() {
             lines.push(String::new());
@@ -710,8 +738,9 @@ pub(crate) fn format_git_status(resp: &GitStatusResponse) -> String {
         return t!("cli.git.not_repository").into_owned();
     }
     let mut lines = Vec::new();
-    let branch = resp.branch.as_deref().unwrap_or("(detached)");
-    let mut header = format!("Branch: {branch}");
+    let detached = t!("cli.git.detached").into_owned();
+    let branch = resp.branch.as_deref().unwrap_or(&detached);
+    let mut header = t!("cli.git.branch_header", branch = branch).into_owned();
     if let (Some(remote), Some(upstream)) = (
         resp.upstream_remote.as_deref(),
         resp.upstream_branch.as_deref(),
@@ -719,24 +748,39 @@ pub(crate) fn format_git_status(resp: &GitStatusResponse) -> String {
         header.push_str(&format!(" -> {remote}/{upstream}"));
     }
     if resp.ahead_count > 0 || resp.behind_count > 0 {
-        header.push_str(&format!(
-            " (ahead {}, behind {})",
-            resp.ahead_count, resp.behind_count
+        header.push_str(&t!(
+            "cli.git.ahead_behind",
+            ahead = resp.ahead_count,
+            behind = resp.behind_count
         ));
     }
     lines.push(header);
     if resp.is_worktree {
         let wt_name = resp.worktree_name.as_deref().unwrap_or("worktree");
         if let Some(primary) = resp.primary_repo_root.as_deref() {
-            lines.push(format!("Worktree: {wt_name} (primary: {primary})"));
+            lines.push(
+                t!(
+                    "cli.git.worktree_with_primary",
+                    name = wt_name,
+                    primary = primary
+                )
+                .into_owned(),
+            );
         } else {
-            lines.push(format!("Worktree: {wt_name}"));
+            lines.push(t!("cli.git.worktree", name = wt_name).into_owned());
         }
     }
     if let Some(delta) = resp.working_tree_line_delta.as_ref()
         && (delta.added > 0 || delta.removed > 0)
     {
-        lines.push(format!("Diff: +{} -{}", delta.added, delta.removed));
+        lines.push(
+            t!(
+                "cli.git.diff_delta",
+                added = delta.added,
+                removed = delta.removed
+            )
+            .into_owned(),
+        );
     }
     if !resp.has_changes && resp.changes.is_empty() {
         lines.push(t!("cli.git.clean").into_owned());
@@ -774,14 +818,18 @@ pub(crate) fn format_git_worktrees(resp: &GitWorktreesResponse) -> String {
                 .map(|name| format!("[{name}]"))
                 .unwrap_or_else(|| {
                     if entry.is_bare {
-                        "(bare)".to_string()
+                        t!("cli.git.bare").into_owned()
                     } else {
-                        "(detached)".to_string()
+                        t!("cli.git.detached").into_owned()
                     }
                 });
             let is_main =
                 entry.is_main || resp.primary_repo_root.as_deref() == Some(entry.path.as_str());
-            let main_tag = if is_main { " (main)" } else { "" };
+            let main_tag = if is_main {
+                t!("cli.git.main_tag").into_owned()
+            } else {
+                String::new()
+            };
             format!("{marker} {}  {branch}{main_tag}", entry.path)
         })
         .collect::<Vec<_>>()
