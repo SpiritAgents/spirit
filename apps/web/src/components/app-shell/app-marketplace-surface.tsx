@@ -54,7 +54,9 @@ export function AppMarketplaceSurface({
           onUpdateExtension={runtime.updateExtension}
           onAddMarketplaceSource={runtime.addMarketplaceSource}
           onRemoveMarketplaceSource={runtime.removeMarketplaceSource}
-          onPickMarketplaceDirectory={runtime.pickWorkspaceDirectory}
+          onPickMarketplaceDirectory={
+            runtime.hostKind === "electron" ? runtime.pickWorkspaceDirectory : undefined
+          }
           onDeleteExtension={runtime.deleteExtension}
           onSetExtensionEnabled={runtime.setExtensionEnabled}
           onInvokeExtensionAction={runtime.invokeExtensionAction}

@@ -8,7 +8,7 @@ export type EmptyStateWorkspaceSelectorProps = {
   disabled?: boolean;
   onSelectWorkspace(workspaceRoot: string): void;
   onSelectNoWorkspace(): void;
-  onAddWorkspace(): void;
+  onAddWorkspace?(): void;
 };
 
 export function EmptyStateWorkspaceSelector({
