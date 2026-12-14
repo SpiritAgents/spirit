@@ -745,6 +745,7 @@
     "plan": "Plan",
     "planNotCreated": "Plan 还没有创建。",
     "unsavedChangesIndicator": "未保存",
+    "markdownViewMode": "Markdown 视图模式",
     "markdownPreview": "Markdown 预览",
     "preview": "预览",
     "markdownEdit": "Markdown 编辑",

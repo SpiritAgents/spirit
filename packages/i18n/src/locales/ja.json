@@ -745,6 +745,7 @@
     "plan": "計画",
     "planNotCreated": "計画はまだ作成されていません。",
     "unsavedChangesIndicator": "未保存の変更",
+    "markdownViewMode": "Markdown 表示モード",
     "markdownPreview": "Markdown プレビュー",
     "preview": "プレビュー",
     "markdownEdit": "Markdown 編集",
