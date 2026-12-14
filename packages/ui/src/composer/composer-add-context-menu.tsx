@@ -57,12 +57,14 @@ export function ComposerAddContextMenu({
   const labels = useComposerLabels();
   const [menuOpen, setMenuOpen] = useState(false);
   const pendingActionRef = useRef<PendingAddContextAction | null>(null);
+  const skipCloseAutoFocusRef = useRef(false);
   const suppressTooltip = menuOpen || disabled;
 
   const handleMenuOpenChange = useCallback(
     (open: boolean) => {
       setMenuOpen(open);
       if (open) {
+        skipCloseAutoFocusRef.current = false;
         return;
       }
       const action = pendingActionRef.current;
@@ -70,6 +72,7 @@ export function ComposerAddContextMenu({
         return;
       }
       pendingActionRef.current = null;
+      skipCloseAutoFocusRef.current = true;
       switch (action) {
         case "files":
           void onPickLocalFile();
@@ -120,7 +123,10 @@ export function ComposerAddContextMenu({
         side="top"
         sideOffset={10}
         onCloseAutoFocus={(event) => {
-          event.preventDefault();
+          if (skipCloseAutoFocusRef.current) {
+            skipCloseAutoFocusRef.current = false;
+            event.preventDefault();
+          }
         }}
         className={cn(
           "flex w-max max-w-[min(15rem,calc(100vw-1.25rem))] flex-col",

@@ -64,7 +64,7 @@ export type {
    ghost controls (model / workspace / branch) at full `--muted-foreground`. */
 const COMPOSER_PLACEHOLDER_BASE_CLASS =
   "pointer-events-none absolute text-sm leading-relaxed text-foreground-subtle select-none";
-const COMPOSER_PLACEHOLDER_CLASS = `${COMPOSER_PLACEHOLDER_BASE_CLASS} top-2.5`;
+const COMPOSER_PLACEHOLDER_CLASS = `${COMPOSER_PLACEHOLDER_BASE_CLASS} top-2.5 right-3`;
 const COMPOSER_PLACEHOLDER_COMPACT_CLASS = `${COMPOSER_PLACEHOLDER_BASE_CLASS} top-[2.5px] right-1.5 truncate`;
 
 type Props = {
