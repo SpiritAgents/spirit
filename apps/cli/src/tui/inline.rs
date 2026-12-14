@@ -682,6 +682,8 @@ mod tests {
                 inline_mode: true,
                 committed_history_messages: sb.committed_messages(),
                 committed_trailing_standalone_aux: sb.committed_trailing_standalone_aux(),
+                context_usage: None,
+                daemon_reconnecting: false,
             }
         }
 
@@ -833,6 +835,8 @@ mod tests {
                 inline_mode: true,
                 committed_history_messages: sb.committed_messages(),
                 committed_trailing_standalone_aux: sb.committed_trailing_standalone_aux(),
+                context_usage: None,
+                daemon_reconnecting: false,
             }
         }
 

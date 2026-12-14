@@ -83,14 +83,13 @@ test("attachment-only rewindable UserMessageBubble does not wrap interactive att
     </UiTestProviders>,
   );
 
-  // Only the dedicated message-bubble placeholder should carry the rewind role="button",
-  // not an outer wrapper around ComposerLocalFileStrip's interactive preview controls.
-  const rewindButtons = container.querySelectorAll(
-    '[role="button"][aria-label="Edit and Rewind Message"]',
-  );
-  expect(rewindButtons).toHaveLength(1);
-  expect(rewindButtons[0]?.getAttribute("data-spirit-surface")).toBe("message-bubble");
-  for (const button of rewindButtons) {
-    expect(button.querySelector("button")).toBeNull();
-  }
+  // Attachment-only rewindable messages omit the spurious Empty message bubble and expose
+  // a dedicated non-nested rewind button rather than wrapping ComposerLocalFileStrip in role="button".
+  expect(container.querySelector('[data-spirit-surface="message-bubble"]')).toBeNull();
+  expect(container.querySelector('[role="button"]')).toBeNull();
+  const rewindButton = screen.getByRole("button", { name: "Edit and Rewind Message" });
+  expect(rewindButton.tagName).toBe("BUTTON");
+  expect(rewindButton.querySelector("button")).toBeNull();
+  fireEvent.click(rewindButton);
+  expect(onRewindStart).toHaveBeenCalledTimes(1);
 });

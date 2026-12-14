@@ -10,6 +10,7 @@ import {
   MessageCircle,
   MessageCircleMore,
   PenTool,
+  RotateCcw,
   Terminal,
   FileText,
 } from "lucide-react";
@@ -430,6 +431,7 @@ export function UserMessageBubble({
   readLocalImagePreviewDataUrl,
   saveLocalImageAs,
 }: UserMessageBubbleProps) {
+  const { t } = useTranslation();
   const contentParts = useMemo(() => parseMessageContentParts(message.content), [message.content]);
   const alignedMeta = useMemo(
     () => alignChipNavigateMetaToParts(contentParts, message.chipNavigateMeta),
@@ -546,6 +548,17 @@ export function UserMessageBubble({
             saveLocalImageAs={saveLocalImageAs}
           />
         </div>
+      ) : null}
+      {!showText && hasAttachments && canStartRewind ? (
+        <button
+          type="button"
+          className="inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-canvas-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+          aria-label={rewindActionLabel}
+          onClick={onRewindStart}
+        >
+          <RotateCcw className="size-3 shrink-0" aria-hidden strokeWidth={1.75} />
+          <span>{rewindActionLabel}</span>
+        </button>
       ) : null}
       {showText ? (
         <div

@@ -50,11 +50,11 @@ test("attachment-only user message renders attachment strip without an Empty mes
     ],
   };
 
-  const { container, getByLabelText, queryByText } = renderBubble(message);
+  const { container, getByTitle, queryByText } = renderBubble(message);
 
   expect(container.querySelector('[data-spirit-surface="message-bubble"]')).toBeNull();
   expect(queryByText("Empty message")).toBeNull();
-  expect(getByLabelText("screenshot.png")).toBeTruthy();
+  expect(getByTitle("screenshot.png")).toBeTruthy();
 });
 
 test("user message with both attachment and text renders attachment strip and text bubble", () => {
@@ -72,11 +72,11 @@ test("user message with both attachment and text renders attachment strip and te
     ],
   };
 
-  const { container, getByLabelText, getByText, queryByText } = renderBubble(message);
+  const { container, getByTitle, getByText, queryByText } = renderBubble(message);
 
   expect(container.querySelector('[data-spirit-surface="message-bubble"]')).not.toBeNull();
   expect(getByText("Please inspect this log")).toBeTruthy();
-  expect(getByLabelText("trace.log")).toBeTruthy();
+  expect(getByTitle("trace.log")).toBeTruthy();
   expect(queryByText("Empty message")).toBeNull();
 });
 
@@ -97,13 +97,13 @@ test("attachment-only rewindable user message triggers rewind from the attachmen
     ],
   };
 
-  const { container } = renderBubble(message, { canStartRewind: true, onRewindStart });
+  const { container, getByRole } = renderBubble(message, { canStartRewind: true, onRewindStart });
 
-  const rewindTrigger = container.querySelector('[role="button"]');
-  expect(rewindTrigger).not.toBeNull();
+  const rewindTrigger = getByRole("button", { name: "Edit and Rewind Message" });
+  expect(rewindTrigger).toBeTruthy();
   expect(container.querySelector('[data-spirit-surface="message-bubble"]')).toBeNull();
 
-  fireEvent.keyDown(rewindTrigger!, { key: "Enter" });
+  fireEvent.click(rewindTrigger);
   expect(onRewindStart).toHaveBeenCalledOnce();
 });
 

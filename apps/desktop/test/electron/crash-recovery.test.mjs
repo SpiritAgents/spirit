@@ -104,6 +104,8 @@ function runMainWindowCrashRecoveryProbe() {
                 isMinimized() { return false; }
                 isFullScreen() { return false; }
                 isFocused() { return true; }
+                isMaximized() { return false; }
+                getBounds() { return { x: 100, y: 100, width: 1200, height: 800 }; }
                 setVibrancy() {}
                 setBackgroundMaterial() {}
                 setBackgroundColor() {}
@@ -119,11 +121,18 @@ function runMainWindowCrashRecoveryProbe() {
                 }
               }
 
+              export const clipboard = { availableFormats: () => [], readText: () => "", readImage: () => ({ isEmpty: () => true }) };
+              export const Menu = { buildFromTemplate: () => ({ getMenuItemById: () => null, popup: noop }), setApplicationMenu: noop, getApplicationMenu: () => null };
+              export const screen = {
+                getAllDisplays: () => [{ workArea: { x: 0, y: 0, width: 1280, height: 800 }, workAreaSize: { width: 1280, height: 800 } }],
+                getPrimaryDisplay: () => ({ workArea: { x: 0, y: 0, width: 1280, height: 800 }, workAreaSize: { width: 1280, height: 800 } }),
+              };
+              export const webContents = { fromId: () => null, getAllWebContents: () => [], getFocusedWebContents: () => null };
               export const nativeTheme = { shouldUseDarkColors: true, themeSource: "system", on: noop };
               export const shell = { openExternal: async (url) => { log.push("shell.openExternal:" + url); } };
               export const Notification = class { static isSupported() { return false; } };
               export const powerMonitor = { on: noop };
-              export default { app, BrowserWindow, nativeTheme, shell, Notification, powerMonitor };
+              export default { app, BrowserWindow, clipboard, Menu, screen, webContents, nativeTheme, shell, Notification, powerMonitor };
             \`,
           };
         }
@@ -148,7 +157,9 @@ function runMainWindowCrashRecoveryProbe() {
       extensionWebViewManager: { disposeAllForWebContents: () => {} },
     });
 
-    // 1. First renderer crash shows crash page with one will-navigate listener.
+    const baselineListeners = win.webContents.listenerCount("will-navigate");
+
+    // 1. First renderer crash shows crash page with one crash-page will-navigate listener.
     win.webContents.emit("render-process-gone", {}, { reason: "crashed", exitCode: 1 });
     const listenersAfterFirstCrash = win.webContents.listenerCount("will-navigate");
 
@@ -177,6 +188,7 @@ function runMainWindowCrashRecoveryProbe() {
     process.stdout.write(JSON.stringify({
       log,
       reloadPrevented,
+      baselineListeners,
       listenersAfterFirstCrash,
       listenersAfterRepeatedCrash,
       listenersAfterReload,
@@ -275,10 +287,10 @@ describe("main-window crash page reload and listener cleanup", () => {
   test("reloads real app entry, resets crashPageShown for future crashes, and avoids listener leaks", () => {
     const result = runMainWindowCrashRecoveryProbe();
     assert.equal(result.reloadPrevented, true);
-    assert.equal(result.listenersAfterFirstCrash, 1);
-    assert.equal(result.listenersAfterRepeatedCrash, 1);
-    assert.equal(result.listenersAfterReload, 0);
-    assert.equal(result.listenersAfterSecondCrash, 1);
+    assert.equal(result.listenersAfterFirstCrash, result.baselineListeners + 1);
+    assert.equal(result.listenersAfterRepeatedCrash, result.baselineListeners + 1);
+    assert.equal(result.listenersAfterReload, result.baselineListeners);
+    assert.equal(result.listenersAfterSecondCrash, result.baselineListeners + 1);
 
     const crashLoads = result.log.filter((entry) => entry === "wc.loadURL:crash-page");
     assert.equal(crashLoads.length, 3, `expected 3 crash page loads: ${result.log.join(", ")}`);

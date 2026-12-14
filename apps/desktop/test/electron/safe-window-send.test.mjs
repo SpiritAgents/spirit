@@ -49,8 +49,13 @@ function runHostEventBroadcastProbe() {
               export const nativeTheme = { shouldUseDarkColors: false, themeSource: "system", on: noop };
               export const shell = { openExternal: noop, openPath: noop, showItemInFolder: noop };
               export const Notification = class { static isSupported() { return false; } };
+              export const screen = {
+                getAllDisplays: () => [{ workArea: { x: 0, y: 0, width: 1280, height: 800 }, workAreaSize: { width: 1280, height: 800 } }],
+                getPrimaryDisplay: () => ({ workArea: { x: 0, y: 0, width: 1280, height: 800 }, workAreaSize: { width: 1280, height: 800 } }),
+              };
+              export const webContents = { fromId: () => null, getAllWebContents: () => [], getFocusedWebContents: () => null };
               export const powerMonitor = { on: noop };
-              export default { BrowserWindow, app, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, shell, Notification, powerMonitor };
+              export default { BrowserWindow, app, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, shell, Notification, screen, webContents, powerMonitor };
             \`,
           };
         }

@@ -151,7 +151,7 @@ function runActivateProbe() {
               };
               export const net = { fetch: async () => new Response() };
               export const session = { defaultSession: { webRequest: { onHeadersReceived: noop } } };
-              export const webContents = { fromId: () => null, getAllWebContents: () => [] };
+              export const webContents = { fromId: () => null, getAllWebContents: () => [], getFocusedWebContents: () => null };
               export default { app, BrowserWindow, ipcMain, nativeTheme, protocol, shell, dialog, clipboard, Menu, Tray, nativeImage, Notification, powerMonitor, screen, net, session, webContents };
             \`,
           };

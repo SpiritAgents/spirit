@@ -1111,7 +1111,10 @@ mod tests {
             conversation_sel_anchor: None,
             conversation_sel_head: None,
             inline_mode: true,
-            committed_history_lines: 0,
+            committed_history_messages: 0,
+            committed_trailing_standalone_aux: false,
+            context_usage: None,
+            daemon_reconnecting: false,
         }
     }
 
@@ -1270,7 +1273,7 @@ mod tests {
             );
         }
         assert!(
-            line_plain_text(&sub_lines[0]).contains("[running]"),
+            line_plain_text(&sub_lines[0]).contains("[Running]"),
             "status badge should stay visible on truncated row: {:?}",
             line_plain_text(&sub_lines[0])
         );

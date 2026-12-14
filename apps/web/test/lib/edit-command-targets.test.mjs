@@ -248,6 +248,7 @@ test("focusing an iframe or webview resolves embedded state and clears pinned ho
     canPaste: true,
     canSelectAll: true,
     canDictate: true,
+    pasteTarget: "rich",
   });
   assert.equal(dispatchEditCommand("paste"), false);
   assert.deepEqual(dispatched, []);

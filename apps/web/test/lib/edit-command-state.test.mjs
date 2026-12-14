@@ -99,6 +99,7 @@ test("deriveEditCommandState keeps all edit commands enabled for embedded target
       canPaste: true,
       canSelectAll: true,
       canDictate: true,
+      pasteTarget: "rich",
     },
   );
 });

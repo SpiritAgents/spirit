@@ -116,6 +116,7 @@ export function deriveEditCommandState(source: EditCommandSource): EditCommandSt
       canPaste: true,
       canSelectAll: true,
       canDictate: true,
+      pasteTarget: "rich",
     };
   }
 
