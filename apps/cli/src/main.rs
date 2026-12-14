@@ -970,13 +970,85 @@ fn handle_main_input_key(
         KeyCode::Char('o') if key.modifiers.contains(KeyModifiers::CONTROL) => {
             shell.toggle_aux_details()
         }
+        KeyCode::Char(ch)
+            if ch.eq_ignore_ascii_case(&'a')
+                && key.modifiers.contains(KeyModifiers::CONTROL)
+                && !key.modifiers.contains(KeyModifiers::ALT) =>
+        {
+            shell.move_cursor_home();
+        }
+        KeyCode::Char(ch)
+            if ch.eq_ignore_ascii_case(&'e')
+                && key.modifiers.contains(KeyModifiers::CONTROL)
+                && !key.modifiers.contains(KeyModifiers::ALT) =>
+        {
+            shell.move_cursor_end();
+        }
+        KeyCode::Char(ch)
+            if ch.eq_ignore_ascii_case(&'w')
+                && key.modifiers.contains(KeyModifiers::CONTROL)
+                && !key.modifiers.contains(KeyModifiers::ALT) =>
+        {
+            if shell.delete_word_backward() {
+                shell.clamp_cursor();
+                shell.refresh_suggestions();
+            }
+        }
+        KeyCode::Char(ch)
+            if ch.eq_ignore_ascii_case(&'u')
+                && key.modifiers.contains(KeyModifiers::CONTROL)
+                && !key.modifiers.contains(KeyModifiers::ALT) =>
+        {
+            if shell.delete_to_line_start() {
+                shell.clamp_cursor();
+                shell.refresh_suggestions();
+            }
+        }
+        KeyCode::Char(ch)
+            if ch.eq_ignore_ascii_case(&'k')
+                && key.modifiers.contains(KeyModifiers::CONTROL)
+                && !key.modifiers.contains(KeyModifiers::ALT) =>
+        {
+            if shell.delete_to_line_end() {
+                shell.clamp_cursor();
+                shell.refresh_suggestions();
+            }
+        }
+        KeyCode::Char(ch)
+            if ch.eq_ignore_ascii_case(&'b')
+                && key.modifiers.contains(KeyModifiers::ALT)
+                && !key.modifiers.contains(KeyModifiers::CONTROL) =>
+        {
+            shell.move_cursor_word_left();
+        }
+        KeyCode::Char(ch)
+            if ch.eq_ignore_ascii_case(&'f')
+                && key.modifiers.contains(KeyModifiers::ALT)
+                && !key.modifiers.contains(KeyModifiers::CONTROL) =>
+        {
+            shell.move_cursor_word_right();
+        }
+        KeyCode::Char(ch)
+            if ch.eq_ignore_ascii_case(&'d')
+                && key.modifiers.contains(KeyModifiers::ALT)
+                && !key.modifiers.contains(KeyModifiers::CONTROL) =>
+        {
+            if shell.delete_word_forward() {
+                shell.clamp_cursor();
+                shell.refresh_suggestions();
+            }
+        }
         KeyCode::Up if suggestion_mode => shell.select_prev_suggestion(),
         KeyCode::Down if suggestion_mode => shell.select_next_suggestion(),
         KeyCode::Up => {
-            let _ = shell.recall_previous_input();
+            if !shell.move_cursor_up() {
+                let _ = shell.recall_previous_input();
+            }
         }
         KeyCode::Down => {
-            let _ = shell.recall_next_input();
+            if !shell.move_cursor_down() {
+                let _ = shell.recall_next_input();
+            }
         }
         KeyCode::Tab if suggestion_mode => shell.complete_selected_suggestion(),
         KeyCode::PageUp if !shell.is_inline_mode() => shell.scroll_history_up(8),
@@ -990,6 +1062,18 @@ fn handle_main_input_key(
             if key.modifiers.contains(KeyModifiers::CONTROL) && !shell.is_inline_mode() =>
         {
             shell.scroll_history_to_bottom()
+        }
+        KeyCode::Left
+            if key.modifiers.contains(KeyModifiers::ALT)
+                || key.modifiers.contains(KeyModifiers::CONTROL) =>
+        {
+            shell.move_cursor_word_left();
+        }
+        KeyCode::Right
+            if key.modifiers.contains(KeyModifiers::ALT)
+                || key.modifiers.contains(KeyModifiers::CONTROL) =>
+        {
+            shell.move_cursor_word_right();
         }
         KeyCode::Left => shell.move_cursor_left(),
         KeyCode::Right => shell.move_cursor_right(),
@@ -1008,6 +1092,12 @@ fn handle_main_input_key(
             shell.confirm_selected_file_reference();
         }
         KeyCode::Enter => shell.submit_input(),
+        KeyCode::Backspace if key.modifiers.contains(KeyModifiers::ALT) => {
+            if shell.delete_word_backward() {
+                shell.clamp_cursor();
+                shell.refresh_suggestions();
+            }
+        }
         KeyCode::Backspace if shell.should_exit_shell_mode_on_backspace() => {
             shell.exit_shell_mode();
         }
@@ -1015,6 +1105,15 @@ fn handle_main_input_key(
             shell.backspace_at_cursor();
             shell.clamp_cursor();
             shell.refresh_suggestions();
+        }
+        KeyCode::Delete
+            if key.modifiers.contains(KeyModifiers::ALT)
+                || key.modifiers.contains(KeyModifiers::CONTROL) =>
+        {
+            if shell.delete_word_forward() {
+                shell.clamp_cursor();
+                shell.refresh_suggestions();
+            }
         }
         KeyCode::Delete => {
             shell.delete_at_cursor();
@@ -1274,5 +1373,17 @@ mod tests {
         let trailing = Cli::try_parse_from(["spirit", "-p", "explain", "-l", "flag"]).unwrap();
         assert_eq!(trailing.prompt, vec!["explain", "-l", "flag"]);
         assert!(trailing.language.is_none());
+    }
+
+    #[test]
+    fn alt_word_shortcuts_are_not_swallowed_by_text_batching() {
+        for ch in ['b', 'f', 'd'] {
+            let key = KeyEvent::new(KeyCode::Char(ch), KeyModifiers::ALT);
+            assert_eq!(batched_text_char(&key), None);
+        }
+        assert_eq!(
+            batched_text_char(&KeyEvent::new(KeyCode::Char('b'), KeyModifiers::NONE)),
+            Some('b')
+        );
     }
 }
