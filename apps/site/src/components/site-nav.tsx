@@ -21,6 +21,7 @@ import {
   SITE_NAV_MENU_OPEN_EVENT,
 } from "@/lib/site-layout";
 import { getSiteNavMenus, SITE_NAV_MENU_KEYS, type SiteNavMenuKey } from "@/lib/site-nav-menus";
+import { shouldCloseOnBlurOut } from "@/lib/focus-management";
 import { SPIRIT_GITHUB_REPO_URL } from "@/lib/github-links";
 import { cn } from "@spiritagent/ui/cn";
 
@@ -182,6 +183,12 @@ export function SiteNav() {
       <header
         className="fixed inset-x-0 top-0 z-40 bg-background"
         onMouseLeave={() => setOpenMenu(null)}
+        onBlur={(event) => {
+          if (!openMenu) return;
+          if (shouldCloseOnBlurOut(event.currentTarget, event.relatedTarget)) {
+            setOpenMenu(null);
+          }
+        }}
       >
         <div>
           <div className={cn("flex items-center justify-between py-3.5 sm:py-4", frameClass)}>

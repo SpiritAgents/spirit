@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { ArrowLeft } from "lucide-react";
 
 import { protectBrandTokens } from "@/components/no-translate";
+import { getFocusableElements, getNextTrappedFocusTarget } from "@/lib/focus-management";
 import {
   DOCS_MOBILE_MEGA_CLOSE_EVENT,
   DOCS_MOBILE_MEGA_OPEN_EVENT,
@@ -64,6 +65,11 @@ export function SiteCompactMega({
     features: null,
     resources: null,
   });
+  const previouslyFocusedRef = useRef<HTMLElement | null>(null);
+  const lastDrilldownKeyRef = useRef<SiteNavMenuKey | null>(null);
+  const previousActivePanelRef = useRef<CompactPanelKey>("root");
+  const skipFocusRestoreRef = useRef(false);
+  const wasOpenRef = useRef(false);
   const overlayTarget = useSyncExternalStore(
     () => () => {},
     () => document.body,
@@ -138,12 +144,104 @@ export function SiteCompactMega({
 
   useEffect(() => {
     if (!open) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (open) {
+      if (!wasOpenRef.current) {
+        previouslyFocusedRef.current =
+          document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        skipFocusRestoreRef.current = false;
+        wasOpenRef.current = true;
+      }
+      return;
+    }
+
+    if (wasOpenRef.current) {
+      wasOpenRef.current = false;
+      const shouldRestore = !skipFocusRestoreRef.current;
+      skipFocusRestoreRef.current = false;
+      lastDrilldownKeyRef.current = null;
+      if (shouldRestore) {
+        const trigger =
+          previouslyFocusedRef.current?.isConnected === true
+            ? previouslyFocusedRef.current
+            : document.querySelector<HTMLElement>('button[aria-controls="site-compact-mega"]');
+        trigger?.focus();
+      }
+      previouslyFocusedRef.current = null;
+    }
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) {
+      previousActivePanelRef.current = "root";
+      return;
+    }
+
+    const fromPanel = previousActivePanelRef.current;
+    previousActivePanelRef.current = activePanel;
+
+    const frameId = window.requestAnimationFrame(() => {
+      const activeEl = panelRefs.current[activePanel];
+      if (!activeEl) return;
+
+      if (activePanel === "root" && fromPanel !== "root" && lastDrilldownKeyRef.current) {
+        const trigger = activeEl.querySelector<HTMLElement>(
+          `[data-compact-mega-trigger="${lastDrilldownKeyRef.current}"]`,
+        );
+        if (trigger) {
+          trigger.focus();
+          return;
+        }
+      }
+
+      const focusables = getFocusableElements(activeEl);
+      focusables[0]?.focus();
+    });
+
+    return () => window.cancelAnimationFrame(frameId);
+  }, [open, activePanel]);
+
+  useEffect(() => {
+    if (!open) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape") {
+        event.preventDefault();
+        onClose();
+        return;
+      }
+
+      if (event.key !== "Tab") return;
+
+      const activePanelEl = panelRefs.current[activePanel];
+      const panelFocusables = getFocusableElements(activePanelEl);
+      const toggleButton = document.querySelector<HTMLElement>(
+        'button[aria-controls="site-compact-mega"]',
+      );
+      const toggleVisible =
+        toggleButton !== null &&
+        toggleButton.getClientRects().length > 0 &&
+        !toggleButton.hasAttribute("disabled");
+      const trapElements = toggleVisible ? [toggleButton, ...panelFocusables] : panelFocusables;
+      const nextTarget = getNextTrappedFocusTarget(
+        trapElements,
+        document.activeElement instanceof HTMLElement ? document.activeElement : null,
+        event.shiftKey,
+      );
+      if (nextTarget) {
+        event.preventDefault();
+        nextTarget.focus();
+      }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, onClose]);
+  }, [open, activePanel, onClose]);
 
   useEffect(() => {
     const media = window.matchMedia(collapseQuery);
@@ -158,6 +256,9 @@ export function SiteCompactMega({
     <>
       <div
         id="site-compact-mega"
+        role={open ? "dialog" : undefined}
+        aria-modal={open ? true : undefined}
+        aria-label={open ? exploreLabel : undefined}
         className="overflow-hidden"
         style={{
           height: open ? panelHeights[activePanel] : 0,
@@ -190,14 +291,20 @@ export function SiteCompactMega({
                     menus={menus}
                     exploreLabel={exploreLabel}
                     rootExtra={rootExtra}
-                    onOpenMenu={setPanel}
+                    onOpenMenu={(menuKey) => {
+                      lastDrilldownKeyRef.current = menuKey;
+                      setPanel(menuKey);
+                    }}
                   />
                 ) : (
                   <CompactNestedPanel
                     menu={menu}
                     backLabel={backLabel}
                     onBack={() => setPanel("root")}
-                    onNavigate={onClose}
+                    onNavigate={() => {
+                      skipFocusRestoreRef.current = true;
+                      onClose();
+                    }}
                   />
                 )}
               </div>
@@ -245,6 +352,7 @@ function CompactRootPanel({
               <li key={menu.key}>
                 <button
                   type="button"
+                  data-compact-mega-trigger={menu.key}
                   onClick={() => onOpenMenu(menu.key)}
                   className={MEGA_ITEM_CLASS}
                 >
