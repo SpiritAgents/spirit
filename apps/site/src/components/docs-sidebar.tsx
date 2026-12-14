@@ -11,6 +11,7 @@ import { cn } from "@spiritagent/ui/cn";
 const sidebarItemClass = cn(
   `flex items-center rounded-sm px-2 py-1.5 text-sm text-foreground ${FONT_WEIGHT_NORMAL}`,
   "transition-none hover:bg-foreground/5 data-[active=true]:text-foreground",
+  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50",
 );
 
 const folderTriggerClass = cn(sidebarItemClass, "w-full cursor-pointer [&_[data-icon]]:size-3.5");

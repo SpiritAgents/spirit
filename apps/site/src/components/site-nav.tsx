@@ -196,7 +196,7 @@ export function SiteNav() {
               <a
                 href={localizedPath()}
                 aria-label={messages.hero.homeAria}
-                className="shrink-0 text-foreground"
+                className="shrink-0 rounded-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-offset-2 focus-visible:ring-offset-background"
               >
                 <span
                   className={`whitespace-nowrap text-[15px] ${FONT_WEIGHT_NORMAL} leading-none tracking-[-0.02em] text-foreground/96`}

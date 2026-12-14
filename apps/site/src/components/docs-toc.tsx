@@ -114,7 +114,8 @@ function DocsTOCList() {
             data-active={isActive}
             aria-current={isActive ? "location" : undefined}
             className={cn(
-              `py-1.5 text-sm text-muted-foreground hover:text-foreground data-[active=true]:text-foreground ${FONT_WEIGHT_NORMAL}`,
+              `rounded-sm py-1.5 text-sm text-muted-foreground hover:text-foreground data-[active=true]:text-foreground ${FONT_WEIGHT_NORMAL}`,
+              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50",
               item.depth === 3 && "ps-3",
               item.depth >= 4 && "ps-5",
             )}

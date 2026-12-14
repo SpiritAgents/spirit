@@ -164,8 +164,8 @@ export function WorkspaceBrowserPreviewTab({
           readOnly
           aria-label={toolsCopy.browserAddressBar}
           className={cn(
-            "h-7 min-w-0 flex-1 border-0 bg-transparent px-2 text-xs shadow-none",
-            "focus-visible:border-0 focus-visible:ring-0 dark:bg-transparent",
+            "h-7 min-w-0 flex-1 rounded-sm border-0 bg-transparent px-2 text-xs shadow-none dark:bg-transparent",
+            "focus-visible:border-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50",
           )}
         />
         <Button
