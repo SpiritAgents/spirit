@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
 import {
   buildPostSendComposerSegments,
   composerAttachmentViewFromPath,
@@ -112,6 +121,15 @@ export function useComposerDraftState({
     paneComposerSegmentsRef.current = paneComposerSegments;
   }, [paneComposerSegments]);
 
+  const setPaneComposerSegmentsSync = useCallback<Dispatch<SetStateAction<RichSegment[]>>>(
+    (action) => {
+      const next = typeof action === "function" ? action(paneComposerSegmentsRef.current) : action;
+      paneComposerSegmentsRef.current = next;
+      setPaneComposerSegments(next);
+    },
+    [],
+  );
+
   const getLiveComposerSegments = useCallback(
     () =>
       isPaneIsolated
@@ -121,7 +139,7 @@ export function useComposerDraftState({
   );
 
   const setComposerSegments = isPaneIsolated
-    ? setPaneComposerSegments
+    ? setPaneComposerSegmentsSync
     : runtime.setComposerSegments;
 
   const composerText = useMemo(
