@@ -66,7 +66,7 @@ pub fn current_ui_direction() -> TextDirection {
     locale_direction(rust_i18n::locale().as_ref())
 }
 
-pub const SUPPORTED_UI_LOCALES: [&str; 10] = [
+pub const SUPPORTED_UI_LOCALES: [&str; 11] = [
     "en-US",
     "zh-Hans-CN",
     "zh-Hant-TW",
@@ -77,6 +77,7 @@ pub const SUPPORTED_UI_LOCALES: [&str; 10] = [
     "es",
     "pt-BR",
     "ru",
+    "ar",
 ];
 
 pub fn product_text(key: &str) -> std::borrow::Cow<'_, str> {
@@ -207,6 +208,7 @@ pub fn language_display_name(locale: &str) -> String {
         "es" => t!("ui.picker.languages.es").into_owned(),
         "pt-BR" => t!("ui.picker.languages.pt_BR").into_owned(),
         "ru" => t!("ui.picker.languages.ru").into_owned(),
+        "ar" => t!("ui.picker.languages.ar").into_owned(),
         _ => t!("ui.picker.languages.en_US").into_owned(),
     }
 }
@@ -257,6 +259,9 @@ mod tests {
         assert_eq!(match_system_locale_tag("fr-CA").as_deref(), Some("fr"));
         assert_eq!(match_system_locale_tag("es-ES").as_deref(), Some("es"));
         assert_eq!(match_system_locale_tag("ru-RU").as_deref(), Some("ru"));
+        assert_eq!(match_system_locale_tag("ar").as_deref(), Some("ar"));
+        assert_eq!(match_system_locale_tag("ar-SA").as_deref(), Some("ar"));
+        assert_eq!(match_system_locale_tag("ar_EG").as_deref(), Some("ar"));
     }
 
     #[test]
@@ -273,6 +278,9 @@ mod tests {
         assert_eq!(parse_ui_locale("pt_pt").as_deref(), Some("pt-BR"));
         assert_eq!(parse_ui_locale("JA").as_deref(), Some("ja"));
         assert_eq!(parse_ui_locale("de-AT").as_deref(), Some("de"));
+        assert_eq!(parse_ui_locale("ar").as_deref(), Some("ar"));
+        assert_eq!(parse_ui_locale("ar-SA").as_deref(), Some("ar"));
+        assert_eq!(parse_ui_locale("AR_eg").as_deref(), Some("ar"));
 
         // Reject non-matching prefixes, malformed subtags, and unknown languages.
         assert_eq!(parse_ui_locale(""), None);
@@ -299,6 +307,33 @@ mod tests {
             match_system_locale_tag(strip_posix_locale_suffix("zh_TW@traditional")).as_deref(),
             Some("zh-Hant-TW")
         );
+        assert_eq!(
+            match_system_locale_tag(strip_posix_locale_suffix("ar_EG.UTF-8")).as_deref(),
+            Some("ar")
+        );
+    }
+
+    #[test]
+    fn arabic_locale_is_supported_negotiated_rtl_and_named() {
+        use super::{TextDirection, language_display_name, locale_direction};
+
+        assert!(super::supported_ui_locales().contains(&"ar"));
+        assert_eq!(super::supported_ui_locales().len(), 11);
+        assert_eq!(match_system_locale_tag("ar").as_deref(), Some("ar"));
+        assert_eq!(match_system_locale_tag("ar-SA").as_deref(), Some("ar"));
+        assert_eq!(
+            match_system_locale_tag(strip_posix_locale_suffix("ar_EG.UTF-8")).as_deref(),
+            Some("ar")
+        );
+        assert_eq!(locale_direction("ar"), TextDirection::Rtl);
+        assert_eq!(language_display_name("ar"), "العربية");
+        for &loc in super::supported_ui_locales() {
+            assert_eq!(
+                rust_i18n::t!("ui.picker.languages.ar", locale = loc).as_ref(),
+                "العربية",
+                "locale {loc} must expose العربية in ui.picker.languages.ar"
+            );
+        }
     }
 
     #[test]
@@ -362,14 +397,29 @@ mod tests {
         for key in keys {
             let en = rust_i18n::t!(key, locale = "en-US");
             let zh = rust_i18n::t!(key, locale = "zh-Hans-CN");
+            let ar = rust_i18n::t!(key, locale = "ar");
             assert_ne!(en.as_ref(), key, "missing en-US translation for {key}");
             assert_ne!(zh.as_ref(), key, "missing zh-Hans-CN translation for {key}");
+            assert_ne!(ar.as_ref(), key, "missing ar translation for {key}");
             assert_ne!(
                 en.as_ref(),
                 zh.as_ref(),
                 "expected localized zh-Hans-CN string for {key}"
             );
+            // `Worktree` stays canonical in Arabic per glossary, so check `ar != en` for all other keys.
+            if key != "cli.git.worktree" {
+                assert_ne!(
+                    en.as_ref(),
+                    ar.as_ref(),
+                    "expected localized ar string for {key}"
+                );
+            }
         }
+        assert_ne!(
+            rust_i18n::t!("cli.git.worktree_with_primary", locale = "en-US").as_ref(),
+            rust_i18n::t!("cli.git.worktree_with_primary", locale = "ar").as_ref(),
+            "expected localized ar string for cli.git.worktree_with_primary"
+        );
     }
 
     #[test]
@@ -451,12 +501,17 @@ mod tests {
             assert_eq!(locale_direction(tag), TextDirection::Ltr);
         }
 
-        // All existing supported locales remain LTR.
+        // Supported locales map to their expected direction: Arabic is RTL, all others remain LTR.
         for &loc in super::supported_ui_locales() {
+            let expected = if loc == "ar" {
+                TextDirection::Rtl
+            } else {
+                TextDirection::Ltr
+            };
             assert_eq!(
                 locale_direction(loc),
-                TextDirection::Ltr,
-                "existing locale {loc} should remain LTR"
+                expected,
+                "supported locale {loc} should resolve to {expected:?}"
             );
         }
     }
