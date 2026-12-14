@@ -100,7 +100,7 @@ export function createMarkdownMessageComponents(
       <LinkComponent
         className={cn("break-words", className)}
         muted={muted}
-        streaming={effectiveStreaming}
+        {...(linkComponent ? { streaming: effectiveStreaming } : {})}
         href={href}
         target={isFragmentLink ? undefined : "_blank"}
         rel={isFragmentLink ? undefined : "noopener noreferrer"}
@@ -189,6 +189,38 @@ export function createMarkdownMessageComponents(
       >
         {children}
       </h4>
+    ),
+    h5: ({ className, children, ...props }: HTMLAttributes<HTMLHeadingElement>) => (
+      <h5
+        id={slugifyMarkdownHeadingChildren(children)}
+        className={cn(
+          compact
+            ? cn("mt-1.5 mb-1 text-xs first:mt-0", FONT_WEIGHT_MEDIUM)
+            : muted
+              ? cn("mt-2 mb-1 text-xs first:mt-0", FONT_WEIGHT_MEDIUM)
+              : cn("mt-2 mb-1 text-sm first:mt-0", FONT_WEIGHT_MEDIUM),
+          headingText,
+          className,
+        )}
+        {...props}
+      >
+        {children}
+      </h5>
+    ),
+    h6: ({ className, children, ...props }: HTMLAttributes<HTMLHeadingElement>) => (
+      <h6
+        id={slugifyMarkdownHeadingChildren(children)}
+        className={cn(
+          compact
+            ? cn("mt-1.5 mb-1 text-xs first:mt-0", FONT_WEIGHT_MEDIUM)
+            : cn("mt-2 mb-1 text-xs first:mt-0", FONT_WEIGHT_MEDIUM),
+          headingText,
+          className,
+        )}
+        {...props}
+      >
+        {children}
+      </h6>
     ),
     p: ({ className, ...props }: HTMLAttributes<HTMLParagraphElement>) => (
       <p className={cn("mb-2 last:mb-0", bodyText, className)} {...props} />
