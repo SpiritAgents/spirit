@@ -1030,6 +1030,9 @@ export class SessionManager {
             session.createParams.workLocation = "local";
             delete session.createParams.worktreePath;
             delete session.createParams.worktreeBranch;
+            restored.workLocation = "local";
+            delete restored.worktreePath;
+            delete restored.worktreeBranch;
           }),
         );
       }

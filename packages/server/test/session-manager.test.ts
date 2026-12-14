@@ -757,4 +757,187 @@ describe("SessionManager", () => {
       }
     });
   });
+
+  it("preserves generated and manual session titles across replaceConfig model switches", async () => {
+    await withMockKeyring(async () => {
+      const dataDir = freshDataDir();
+      writeFileSync(
+        join(dataDir, "config.json"),
+        JSON.stringify({
+          schemaVersion: 1,
+          providers: [
+            {
+              id: "provider-a",
+              extensionId: "built-in/custom",
+              provider: "custom",
+              config: { protocol: "responses", baseUrl: "https://fixture.invalid/v1" },
+              credentials: { apiKey: { value: "test-key" } },
+              manualModels: [{ name: "model-a" }, { name: "model-b" }],
+            },
+          ],
+          activeModel: { providerId: "provider-a", name: "model-a" },
+        }),
+      );
+
+      const titleUpdates: string[] = [];
+      let resolveLlmTitle!: (title: string) => void;
+      const llmTitleReady = new Promise<string>((resolve) => {
+        resolveLlmTitle = resolve;
+      });
+      let turnWaiter: ((reason: string, result?: unknown) => void) | undefined;
+      const waitForTurn = () =>
+        new Promise<void>((resolve, reject) => {
+          turnWaiter = (reason, result) => {
+            turnWaiter = undefined;
+            if (reason === "completed") {
+              resolve();
+            } else {
+              reject(new Error(`${reason}: ${JSON.stringify(result)}`));
+            }
+          };
+        });
+
+      const manager = new SessionManager(dataDir, {
+        broadcastRuntimeEvent: () => {},
+        broadcastTurnFinished: (_sessionId, reason, result) => turnWaiter?.(reason, result),
+        broadcastSnapshot: () => {},
+        broadcastTrustRequest: () => {},
+        broadcastFileChange: () => {},
+        broadcastTitleUpdated: (_sessionId, title) => {
+          titleUpdates.push(title);
+          if (title === "Generated Thread Title") {
+            resolveLlmTitle(title);
+          }
+        },
+      });
+
+      const providerRuntime = (
+        manager as unknown as {
+          providerRuntime: {
+            registry: {
+              generateJsonSchema: () => Promise<{ value: { title: string } }>;
+            };
+          };
+        }
+      ).providerRuntime;
+      providerRuntime.registry.generateJsonSchema = async () => ({
+        value: { title: "Generated Thread Title" },
+      });
+
+      let requestCount = 0;
+      setLlmFetchTransportOverrideForTests(async (_input, init) => {
+        const body = JSON.parse(String(init?.body)) as { model?: string };
+        requestCount += 1;
+        const message = {
+          type: "message",
+          id: `msg-title-${requestCount}`,
+          role: "assistant",
+          status: "completed",
+          content: [{ type: "output_text", text: "ok", annotations: [] }],
+        };
+        const completed = {
+          id: `resp-title-${requestCount}`,
+          object: "response",
+          created_at: 0,
+          model: body.model ?? "model-a",
+          status: "completed",
+          output: [message],
+          usage: {
+            input_tokens: 10,
+            output_tokens: 2,
+            total_tokens: 12,
+            input_tokens_details: { cached_tokens: 0 },
+            output_tokens_details: { reasoning_tokens: 0 },
+          },
+        };
+        const events = [
+          {
+            type: "response.created",
+            response: { ...completed, status: "in_progress", output: [] },
+          },
+          {
+            type: "response.output_item.added",
+            output_index: 0,
+            item: { ...message, status: "in_progress", content: [] },
+          },
+          {
+            type: "response.output_text.delta",
+            item_id: message.id,
+            output_index: 0,
+            content_index: 0,
+            delta: "ok",
+          },
+          {
+            type: "response.output_text.done",
+            item_id: message.id,
+            output_index: 0,
+            content_index: 0,
+            text: "ok",
+          },
+          { type: "response.output_item.done", output_index: 0, item: message },
+          { type: "response.completed", response: completed },
+        ];
+        return new Response(events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(""), {
+          status: 200,
+          headers: { "Content-Type": "text/event-stream; charset=utf-8" },
+        });
+      });
+
+      try {
+        const created = await manager.createSession({
+          workspaceRoot: tmpdir(),
+          hostKind: "desktop",
+          modelRef: { providerId: "provider-a", name: "model-a" },
+        });
+
+        const firstTurn = waitForTurn();
+        await manager.submitUserTurn(created.sessionId, {
+          text: "Initial question for the thread",
+        });
+        await firstTurn;
+        await llmTitleReady;
+
+        const store = openSessionStore(dataDir);
+        assert.equal(manager.getSession(created.sessionId)?.title, "Generated Thread Title");
+        assert.equal(store.getSession(created.sessionId)?.title, "Generated Thread Title");
+        assert.equal(store.getSession(created.sessionId)?.titleSource, "llm");
+
+        // Switching to a different model triggers reconfigure; the next turn must keep the AI title.
+        await manager.replaceConfig(created.sessionId, {
+          providerId: "provider-a",
+          name: "model-b",
+        });
+        const secondTurn = waitForTurn();
+        await manager.submitUserTurn(created.sessionId, {
+          text: "Follow-up after switching models",
+        });
+        await secondTurn;
+
+        assert.equal(manager.getSession(created.sessionId)?.title, "Generated Thread Title");
+        assert.equal(store.getSession(created.sessionId)?.title, "Generated Thread Title");
+        assert.equal(store.getSession(created.sessionId)?.titleSource, "llm");
+        assert.deepEqual(titleUpdates, ["Initial question for the thr…", "Generated Thread Title"]);
+
+        // Manual renames must also survive subsequent model switches and turns.
+        await manager.rename(created.sessionId, "Manual Thread Title");
+        await manager.replaceConfig(created.sessionId, {
+          providerId: "provider-a",
+          name: "model-a",
+        });
+        const thirdTurn = waitForTurn();
+        await manager.submitUserTurn(created.sessionId, {
+          text: "Another message after manual rename",
+        });
+        await thirdTurn;
+
+        assert.equal(manager.getSession(created.sessionId)?.title, "Manual Thread Title");
+        assert.equal(store.getSession(created.sessionId)?.title, "Manual Thread Title");
+        assert.equal(store.getSession(created.sessionId)?.titleSource, "manual");
+      } finally {
+        setLlmFetchTransportOverrideForTests(undefined);
+        await manager.shutdown();
+        rmSync(dataDir, { recursive: true, force: true });
+      }
+    });
+  });
 });

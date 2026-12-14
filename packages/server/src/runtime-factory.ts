@@ -360,7 +360,7 @@ export async function createServerRuntime(
     });
     const sessionKind = saved?.kind ?? options.sessionKind ?? "default";
     const origin = saved?.origin ?? options.origin;
-    const title = options.title ?? saved?.title;
+    const initialTitle = options.title ?? saved?.title;
     let modelRef = options.modelRef ?? saved?.modelRef;
     const prepared = await prepareServerRuntime({
       ...options,
@@ -384,23 +384,49 @@ export async function createServerRuntime(
     };
     configurePreparedRuntime(prepared);
     const runtime = new AgentRuntime(prepared.runtimeOptions);
-    const workLocation = options.workLocation ?? saved?.workLocation ?? "local";
-    const worktreePath = options.worktreePath ?? saved?.worktreePath;
-    const worktreeBranch = options.worktreeBranch ?? saved?.worktreeBranch;
-    const bind = (environment: PreparedServerRuntime): ServerRuntimeResult => {
+    const initialWorkLocation = options.workLocation ?? saved?.workLocation ?? "local";
+    const initialWorktreePath = options.worktreePath ?? saved?.worktreePath;
+    const initialWorktreeBranch = options.worktreeBranch ?? saved?.worktreeBranch;
+    const bind = (
+      environment: PreparedServerRuntime,
+      previous?: ServerRuntimeResult,
+      nextOptions?: ServerRuntimeOptions,
+    ): ServerRuntimeResult => {
       activeNestedAgentsTracker = environment.runtimeOptions.nestedAgentsTracker;
       const bindings = environment.bind(runtime);
       executors.add(bindings.toolExecutor);
+      const workspaceRoot =
+        nextOptions?.workspaceRoot ?? previous?.workspaceRoot ?? options.workspaceRoot;
+      const workLocation =
+        nextOptions?.workLocation ?? previous?.workLocation ?? initialWorkLocation;
+      const worktreePath =
+        nextOptions?.worktreePath !== undefined
+          ? nextOptions.worktreePath
+          : previous
+            ? previous.worktreePath
+            : initialWorktreePath;
+      const worktreeBranch =
+        nextOptions?.worktreeBranch !== undefined
+          ? nextOptions.worktreeBranch
+          : previous
+            ? previous.worktreeBranch
+            : initialWorktreeBranch;
+      const currentTitle =
+        nextOptions?.title !== undefined
+          ? nextOptions.title
+          : previous
+            ? previous.title
+            : initialTitle;
       result = {
         ...bindings,
         sessionKind,
         ...(origin ? { origin } : {}),
-        workspaceRoot: options.workspaceRoot,
+        workspaceRoot,
         workLocation,
         ...(worktreePath ? { worktreePath } : {}),
         ...(worktreeBranch ? { worktreeBranch } : {}),
         sessionId,
-        ...(title ? { title } : {}),
+        ...(currentTitle ? { title: currentTitle } : {}),
         ...(environment.providerId ? { providerId: environment.providerId } : {}),
         restoredFromDisk: saved?.initialized === true,
         isInitialized: () => initialized || runtime.history().length > 0,
@@ -421,9 +447,7 @@ export async function createServerRuntime(
           executors.add(fresh.toolExecutor);
           ownedDisposables.add(fresh.disposeOwnedResources);
           runtime.replaceHostOptions(fresh.runtimeOptions);
-          const rebound = bind(fresh);
-          rebound.workspaceRoot = next.workspaceRoot;
-          return rebound;
+          return bind(fresh, result, next);
         },
         dispose: async () => {
           if (closed) return;

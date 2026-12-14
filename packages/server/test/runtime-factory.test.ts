@@ -8,6 +8,7 @@ import { test } from "vitest";
 
 import { McpService, SPIRIT_PROVIDER_KEY } from "@spiritagent/agent-core";
 import { setKeyringStoreForTests } from "@spiritagent/config/credentials";
+import { openSessionStore } from "@spiritagent/sessions/store/session-store";
 
 import { ExtensionMcpHub } from "../src/extension-mcp-hub.js";
 import { DaemonExtensionRuntime } from "../src/extension-runtime.js";
@@ -930,11 +931,22 @@ export function activate() {
       turnDone = resolve;
       void sessionManager!.submitUserTurn(managed.sessionId, { text: "after worktree" });
     });
+    const beforeReplace = openSessionStore(spiritDataDir).getSession(managed.sessionId);
+    assert.equal(beforeReplace?.workLocation, "worktree");
+    assert.ok(beforeReplace?.worktreePath);
+    assert.ok(beforeReplace?.worktreeBranch);
+
     await sessionManager.replaceConfig(managed.sessionId);
     await new Promise<void>((resolve) => {
       turnDone = resolve;
       void sessionManager!.submitUserTurn(managed.sessionId, { text: "after replaceConfig" });
     });
+
+    const afterReplace = openSessionStore(spiritDataDir).getSession(managed.sessionId);
+    assert.equal(afterReplace?.workLocation, "worktree");
+    assert.equal(afterReplace?.worktreePath, beforeReplace?.worktreePath);
+    assert.equal(afterReplace?.worktreeBranch, beforeReplace?.worktreeBranch);
+    assert.equal(afterReplace?.title, beforeReplace?.title);
 
     const captured = readFileSync(captureFilePath, "utf8")
       .trim()
