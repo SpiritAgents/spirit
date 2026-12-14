@@ -191,7 +191,7 @@ export function SiteNav() {
         }}
       >
         <div>
-          <div className={cn("flex items-center justify-between py-3.5 sm:py-4", frameClass)}>
+          <div className={cn("flex items-center justify-between gap-3 py-3.5 sm:py-4", frameClass)}>
             <div className="flex min-w-0 items-center gap-6 sm:gap-7">
               <a
                 href={localizedPath()}
@@ -240,7 +240,7 @@ export function SiteNav() {
                 </ul>
               </nav>
             </div>
-            <div className="flex shrink-0 items-center gap-4 sm:gap-5">
+            <div className="flex shrink-0 items-center gap-2 min-[400px]:gap-3.5 sm:gap-5">
               {isDocs ? <DocsSearch /> : null}
               <a
                 href={GITHUB_REPO_URL}
@@ -251,7 +251,17 @@ export function SiteNav() {
               >
                 <GitHubMark className="size-4" />
               </a>
-              <SpiritDownloadButton className="h-8 gap-1 rounded-full px-3 text-[13px] [&_svg]:size-3" />
+              <SpiritDownloadButton
+                className={cn(
+                  "h-8 gap-1 rounded-full px-3 text-[13px] [&_svg]:size-3",
+                  isDocs &&
+                    "max-[400px]:size-8 max-[400px]:rounded-md max-[400px]:bg-transparent max-[400px]:px-0 max-[400px]:text-foreground/50 max-[400px]:shadow-none max-[400px]:transition-colors max-[400px]:hover:bg-canvas-hover max-[400px]:hover:text-foreground max-[400px]:dark:hover:bg-canvas-hover max-[400px]:[&_svg]:size-4",
+                )}
+              >
+                <span className={cn(isDocs && "max-[400px]:sr-only")}>
+                  {messages.common.download}
+                </span>
+              </SpiritDownloadButton>
               {isDocs ? (
                 <button
                   type="button"
