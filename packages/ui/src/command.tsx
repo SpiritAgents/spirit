@@ -37,15 +37,17 @@ export function CommandDialog({
 }) {
   return (
     <Dialog {...props}>
-      <DialogHeader className="sr-only">
-        {title ? <DialogTitle>{title}</DialogTitle> : null}
-        {description ? <DialogDescription>{description}</DialogDescription> : null}
-      </DialogHeader>
       <DialogContent
         className={cn("overflow-hidden rounded-xl p-0", className)}
         showCloseButton={false}
         {...(onEscapeKeyDown === undefined ? {} : { onEscapeKeyDown })}
       >
+        {title || description ? (
+          <DialogHeader className="sr-only">
+            {title ? <DialogTitle>{title}</DialogTitle> : null}
+            {description ? <DialogDescription>{description}</DialogDescription> : null}
+          </DialogHeader>
+        ) : null}
         {children}
       </DialogContent>
     </Dialog>
