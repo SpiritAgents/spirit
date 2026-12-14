@@ -203,21 +203,45 @@ export function MarkdownImage({
     };
   }, [localFilePath, managedRef, readLocalImagePreviewDataUrl, readManagedImagePreviewDataUrl]);
 
+  const normalizedAlt = typeof alt === "string" ? alt.trim() : "";
+  const placeholderClassName =
+    "my-3 flex min-h-28 w-full flex-col items-center justify-center gap-1 rounded-md border border-dashed border-border/50 bg-muted/20 px-3 text-center text-xs text-muted-foreground";
+
   if (srcKind === "invalid" || loadState === "unavailable") {
+    const statusText =
+      managedRef && !readManagedImagePreviewDataUrl
+        ? t("error.hostNotSupported")
+        : t("error.unavailable");
     return (
-      <div className="my-3 flex min-h-28 w-full items-center justify-center rounded-md border border-dashed border-border/50 bg-muted/20 px-3 text-xs text-muted-foreground">
-        {managedRef && !readManagedImagePreviewDataUrl
-          ? t("error.hostNotSupported")
-          : t("error.unavailable")}
-      </div>
+      <span
+        role="img"
+        aria-label={normalizedAlt ? `${normalizedAlt} — ${statusText}` : statusText}
+        className={placeholderClassName}
+      >
+        <span aria-hidden>{statusText}</span>
+        {normalizedAlt ? (
+          <span aria-hidden className="max-w-full truncate text-foreground-subtle">
+            {normalizedAlt}
+          </span>
+        ) : null}
+      </span>
     );
   }
 
   if (loadState === "loading") {
+    const loadingText = t("error.loading");
+    const statusLabel = normalizedAlt ? `${normalizedAlt} — ${loadingText}` : loadingText;
     return (
-      <div className="my-3 flex min-h-28 w-full items-center justify-center rounded-md border border-dashed border-border/50 bg-muted/20 px-3 text-xs text-muted-foreground">
-        {t("error.loading")}
-      </div>
+      <span role="status" className={placeholderClassName}>
+        {normalizedAlt ? (
+          <>
+            <span className="sr-only">{statusLabel}</span>
+            <span aria-hidden>{loadingText}</span>
+          </>
+        ) : (
+          loadingText
+        )}
+      </span>
     );
   }
 
