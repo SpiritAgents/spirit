@@ -33,7 +33,7 @@ pub(in crate::ui) fn horizontal_viewport_scroll_start(
 
 pub(in crate::ui) fn inline_picker_text_style(is_selected: bool) -> Style {
     if is_selected {
-        Style::default().fg(Color::White)
+        primary_text_style().add_modifier(Modifier::BOLD)
     } else {
         subtle_aux_text_style()
     }
@@ -185,7 +185,7 @@ pub(in crate::ui) fn build_suggestion_lines(
     max_width: usize,
 ) -> Vec<Line<'static>> {
     let default_style = subtle_aux_text_style();
-    let selected_style = Style::default().fg(Color::White);
+    let selected_style = inline_picker_text_style(true);
 
     match app.input_suggestion_kind {
         Some(InputSuggestionKind::Slash) => {}

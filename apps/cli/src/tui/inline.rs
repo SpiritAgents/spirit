@@ -492,6 +492,7 @@ fn insert_scrollback_lines<B: Backend>(
         terminal
             .insert_before(height, |buf| {
                 Paragraph::new(chunk).render(buf.area, buf);
+                crate::ui::apply_no_color_if_enabled(buf);
                 clear_wide_char_continuation_cells(buf);
             })
             .map_err(|err| anyhow!("{err}"))?;

@@ -531,9 +531,7 @@ pub(in crate::ui) fn draw_ask_questions_form(
     };
 
     let title_style = patch_style_foreground(
-        Style::default()
-            .fg(Color::White)
-            .add_modifier(Modifier::BOLD),
+        primary_text_style().add_modifier(Modifier::BOLD),
         cli_ui_foreground_color(CliUiHookSlot::QuestionsPanel),
     );
     let mut title_lines = build_bottom_form_footer_lines(
@@ -735,9 +733,7 @@ pub(in crate::ui) fn draw_workspace_trust_form(
             frame.render_widget(
                 Paragraph::new(Line::from(Span::styled(
                     truncate_to_width(&field.label, content_area.width as usize),
-                    Style::default()
-                        .fg(Color::White)
-                        .add_modifier(Modifier::BOLD),
+                    primary_text_style().add_modifier(Modifier::BOLD),
                 ))),
                 Rect {
                     x: content_area.x,
@@ -799,9 +795,7 @@ pub(in crate::ui) fn draw_workspace_trust_form(
         let label = workspace_trust_form::option_label(index);
         let prefix = picker_selection_prefix(selected_row);
         let row_style = if selected_row {
-            Style::default()
-                .fg(Color::White)
-                .add_modifier(Modifier::BOLD)
+            primary_text_style().add_modifier(Modifier::BOLD)
         } else {
             subtle_aux_text_style()
         };
@@ -1100,7 +1094,7 @@ pub(in crate::ui) fn build_bottom_form_text_lines(
     let style = if is_placeholder {
         subtle_aux_text_style()
     } else if is_selected {
-        Style::default().fg(Color::White)
+        primary_text_style()
     } else {
         subtle_aux_text_style()
     };
@@ -1458,7 +1452,7 @@ pub(in crate::ui) fn build_rules_checkbox_header_line(
     let label_style = if disabled {
         subtle_aux_text_style().add_modifier(Modifier::DIM)
     } else if is_selected {
-        Style::default().fg(Color::White)
+        primary_text_style()
     } else {
         subtle_aux_text_style()
     };
@@ -1562,9 +1556,7 @@ pub(in crate::ui) fn draw_bottom_form_text_field(
         let budget = bottom_exclusive.saturating_sub(next_y);
         if budget > 0 {
             let label_style = if is_selected {
-                Style::default()
-                    .fg(Color::White)
-                    .add_modifier(Modifier::BOLD)
+                primary_text_style().add_modifier(Modifier::BOLD)
             } else {
                 subtle_aux_text_style().add_modifier(Modifier::BOLD)
             };
@@ -1716,7 +1708,7 @@ pub(in crate::ui) fn draw_bottom_form_choice_field(
         }
 
         let option_style = if is_selected && index == safe_selected {
-            Style::default().fg(Color::White)
+            primary_text_style()
         } else {
             subtle_aux_text_style()
         };
@@ -1771,7 +1763,7 @@ pub(in crate::ui) fn draw_bottom_form_checkbox_field(
     let checkbox_style = if disabled {
         subtle_aux_text_style().add_modifier(Modifier::DIM)
     } else if is_selected {
-        Style::default().fg(Color::White)
+        primary_text_style()
     } else {
         subtle_aux_text_style()
     };
@@ -1797,7 +1789,7 @@ pub(in crate::ui) fn draw_bottom_form_checkbox_field(
 
 pub(in crate::ui) fn bottom_form_field_style(is_selected: bool) -> Style {
     if is_selected {
-        Style::default().fg(Color::White)
+        primary_text_style()
     } else {
         subtle_aux_text_style()
     }

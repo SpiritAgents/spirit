@@ -41,7 +41,7 @@ pub(in crate::ui) fn input_text_style(
         return Style::default().fg(Color::Rgb(184, 134, 11));
     }
     match input_mode {
-        MainInputMode::Agent => Style::default().fg(Color::White),
+        MainInputMode::Agent => primary_text_style(),
         MainInputMode::Plan => Style::default().fg(Color::Yellow),
         MainInputMode::Ask => Style::default().fg(Color::Cyan),
         MainInputMode::Debug => Style::default().fg(Color::Magenta),
@@ -75,42 +75,35 @@ pub(in crate::ui) fn build_footer_line(app: &TuiViewModel<'_>, width: usize) -> 
         .unwrap_or(footer_style);
     let left_prefix = format!("{}  |  ", mode_label);
     let left_after_approval = format!("  |  {}", loop_label);
-    let (left_suffix, left_suffix_plain) = if app.rewind_picker.is_some() {
-        let hint = t!("ui.footer.rewind_hint");
-        (
-            Some(Span::styled(format!("  |  {}", hint), footer_style)),
-            format!("  |  {}", hint),
-        )
+    let left_suffix = if app.rewind_picker.is_some() {
+        Some(format!("  |  {}", t!("ui.footer.rewind_hint")))
     } else if app.fork_picker.is_some() {
-        let hint = t!("ui.footer.fork_hint");
-        (
-            Some(Span::styled(format!("  |  {}", hint), footer_style)),
-            format!("  |  {}", hint),
-        )
+        Some(format!("  |  {}", t!("ui.footer.fork_hint")))
     } else if app.move_background_hint_visible {
         let shortcut = if cfg!(target_os = "macos") {
             "Ctrl+B / ⌘B"
         } else {
             "Ctrl+B"
         };
-        let hint = t!("ui.footer.move_background_hint", shortcut = shortcut);
-        (
-            Some(Span::styled(format!("  |  {}", hint), footer_style)),
-            format!("  |  {}", hint),
-        )
+        Some(format!(
+            "  |  {}",
+            t!("ui.footer.move_background_hint", shortcut = shortcut)
+        ))
     } else if app.pending_response_active && app.pending_aux_state().is_some() {
-        let hint = t!("ui.footer.interrupt_reply_hint");
-        (
-            Some(Span::styled(format!("  |  {}", hint), footer_style)),
-            format!("  |  {}", hint),
-        )
+        Some(format!("  |  {}", t!("ui.footer.interrupt_reply_hint")))
     } else {
-        (None, String::new())
+        None
     };
-    let left_plain = format!(
-        "{}{}{}{}",
-        left_prefix, approval_label, left_after_approval, left_suffix_plain
-    );
+
+    let mut left_segments: Vec<(String, Style)> = vec![
+        (left_prefix, footer_style),
+        (approval_label.to_string(), approval_style),
+        (left_after_approval, footer_style),
+    ];
+    if let Some(suffix) = left_suffix {
+        left_segments.push((suffix, footer_style));
+    }
+
     let right_label = app.config.active_model_name();
     let side_padding = if width >= 12 {
         2
@@ -129,61 +122,106 @@ pub(in crate::ui) fn build_footer_line(app: &TuiViewModel<'_>, width: usize) -> 
         return Line::from(Span::styled(" ".repeat(width), footer_style));
     }
 
+    const MIN_TRUNCATED_RIGHT_WIDTH: usize = 8;
+    let core_left_width = UnicodeWidthStr::width(left_segments[0].0.as_str())
+        + UnicodeWidthStr::width(left_segments[1].0.as_str());
+    let full_left_width: usize = left_segments
+        .iter()
+        .map(|(text, _)| UnicodeWidthStr::width(text.as_str()))
+        .sum();
     let right_width = UnicodeWidthStr::width(right_label);
-    if right_width >= content_width {
-        let text = truncate_to_width(right_label, content_width);
-        let used_width = UnicodeWidthStr::width(text.as_str());
-        return Line::from(vec![
-            Span::styled(" ".repeat(side_padding), footer_style),
-            Span::styled(text, footer_style),
-            Span::styled(
-                " ".repeat(width.saturating_sub(side_padding + used_width)),
-                footer_style,
-            ),
-        ]);
+
+    let (left_budget, right_budget) = if right_width == 0 {
+        (content_width, 0)
+    } else if full_left_width + 1 + right_width <= content_width {
+        (full_left_width, right_width)
+    } else if full_left_width + 1 + right_width.min(MIN_TRUNCATED_RIGHT_WIDTH) <= content_width {
+        // Keep full left status and truncate the right model name first.
+        (full_left_width, content_width - full_left_width - 1)
+    } else if core_left_width + 1 + right_width.min(MIN_TRUNCATED_RIGHT_WIDTH) <= content_width {
+        // Keep mode + approval intact alongside a short truncated model name.
+        let right_b = right_width.min(MIN_TRUNCATED_RIGHT_WIDTH);
+        (content_width - right_b - 1, right_b)
+    } else {
+        // Narrow terminals prioritize left mode/approval status over the model name.
+        (content_width, 0)
+    };
+
+    let (left_spans, left_width) =
+        truncate_styled_segments_to_width(&left_segments, left_budget, footer_style);
+    let right_text = if right_budget > 0 {
+        truncate_to_width(right_label, right_budget)
+    } else {
+        String::new()
+    };
+    let rendered_right_width = UnicodeWidthStr::width(right_text.as_str());
+    let gap = content_width.saturating_sub(left_width + rendered_right_width);
+
+    let mut spans = Vec::with_capacity(left_spans.len() + 4);
+    if side_padding > 0 {
+        spans.push(Span::styled(" ".repeat(side_padding), footer_style));
+    }
+    spans.extend(left_spans);
+    if gap > 0 {
+        spans.push(Span::styled(" ".repeat(gap), footer_style));
+    }
+    if !right_text.is_empty() {
+        spans.push(Span::styled(right_text, footer_style));
+    }
+    if side_padding > 0 {
+        spans.push(Span::styled(" ".repeat(side_padding), footer_style));
+    }
+    Line::from(spans)
+}
+
+fn truncate_styled_segments_to_width(
+    segments: &[(String, Style)],
+    max_width: usize,
+    ellipsis_style: Style,
+) -> (Vec<Span<'static>>, usize) {
+    if max_width == 0 {
+        return (Vec::new(), 0);
     }
 
-    let max_left_width = content_width.saturating_sub(right_width + 1);
-    let left_text = truncate_to_width(&left_plain, max_left_width.max(1));
-    let left_width = UnicodeWidthStr::width(left_text.as_str());
-
-    if left_width + 1 > content_width.saturating_sub(right_width) {
-        let text = truncate_to_width(right_label, content_width);
-        let used_width = UnicodeWidthStr::width(text.as_str());
-        return Line::from(vec![
-            Span::styled(" ".repeat(side_padding), footer_style),
-            Span::styled(text, footer_style),
-            Span::styled(
-                " ".repeat(width.saturating_sub(side_padding + used_width)),
-                footer_style,
-            ),
-        ]);
+    let total_width: usize = segments
+        .iter()
+        .map(|(text, _)| UnicodeWidthStr::width(text.as_str()))
+        .sum();
+    if total_width <= max_width {
+        let spans = segments
+            .iter()
+            .filter(|(text, _)| !text.is_empty())
+            .map(|(text, style)| Span::styled(text.clone(), *style))
+            .collect();
+        return (spans, total_width);
     }
 
-    let gap = content_width.saturating_sub(left_width + right_width);
-    if left_text == left_plain {
-        let mut left_spans = vec![
-            Span::styled(" ".repeat(side_padding), footer_style),
-            Span::styled(left_prefix, footer_style),
-            Span::styled(approval_label, approval_style),
-            Span::styled(left_after_approval, footer_style),
-        ];
-        if let Some(suffix) = left_suffix {
-            left_spans.push(suffix);
+    if max_width == 1 {
+        return (vec![Span::styled("…".to_string(), ellipsis_style)], 1);
+    }
+
+    let mut out = Vec::new();
+    let mut used = 0usize;
+    'outer: for (text, style) in segments {
+        let mut chunk = String::new();
+        for g in Span::raw(text.as_str()).styled_graphemes(Style::default()) {
+            let g_width = UnicodeWidthStr::width(g.symbol);
+            if used + g_width + 1 > max_width {
+                if !chunk.is_empty() {
+                    out.push(Span::styled(chunk, *style));
+                }
+                break 'outer;
+            }
+            chunk.push_str(g.symbol);
+            used += g_width;
         }
-        left_spans.push(Span::styled(" ".repeat(gap), footer_style));
-        left_spans.push(Span::styled(right_label.to_string(), footer_style));
-        left_spans.push(Span::styled(" ".repeat(side_padding), footer_style));
-        return Line::from(left_spans);
+        if !chunk.is_empty() {
+            out.push(Span::styled(chunk, *style));
+        }
     }
 
-    Line::from(vec![
-        Span::styled(" ".repeat(side_padding), footer_style),
-        Span::styled(left_text, footer_style),
-        Span::styled(" ".repeat(gap), footer_style),
-        Span::styled(right_label.to_string(), footer_style),
-        Span::styled(" ".repeat(side_padding), footer_style),
-    ])
+    out.push(Span::styled("…".to_string(), ellipsis_style));
+    (out, used + 1)
 }
 
 fn todo_strip_line_count(app: &TuiViewModel<'_>) -> usize {
@@ -263,7 +301,7 @@ pub(in crate::ui) fn build_input_lines(
                     if item.status == "completed" {
                         Style::default().fg(Color::DarkGray)
                     } else {
-                        Style::default().fg(Color::White)
+                        primary_text_style()
                     },
                 )));
             }

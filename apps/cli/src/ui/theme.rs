@@ -22,12 +22,48 @@ pub(in crate::ui) fn clear_active_cli_ui_hooks() {
     ACTIVE_CLI_UI_HOOKS.with(|hooks| hooks.borrow_mut().clear());
 }
 
+#[cfg(test)]
+thread_local! {
+    static NO_COLOR_TEST_OVERRIDE: RefCell<Option<bool>> = const { RefCell::new(None) };
+}
+
+/// Honors the NO_COLOR specification (https://no-color.org/): any non-empty `NO_COLOR` env var
+/// disables foreground/background ANSI colors while preserving structural text modifiers.
+pub(crate) fn no_color_enabled() -> bool {
+    #[cfg(test)]
+    if let Some(override_value) = NO_COLOR_TEST_OVERRIDE.with(|cell| *cell.borrow()) {
+        return override_value;
+    }
+    std::env::var_os("NO_COLOR").is_some_and(|value| !value.is_empty())
+}
+
+#[cfg(test)]
+pub(crate) fn set_no_color_test_override(value: Option<bool>) {
+    NO_COLOR_TEST_OVERRIDE.with(|cell| {
+        *cell.borrow_mut() = value;
+    });
+}
+
+pub(crate) fn apply_no_color_if_enabled(buf: &mut ratatui::buffer::Buffer) {
+    if !no_color_enabled() {
+        return;
+    }
+    for cell in &mut buf.content {
+        cell.set_fg(Color::Reset);
+        cell.set_bg(Color::Reset);
+    }
+}
+
+pub(in crate::ui) fn primary_text_style() -> Style {
+    Style::default().fg(Color::Reset)
+}
+
 pub(in crate::ui) fn subtle_aux_text_style() -> Style {
     Style::default().fg(Color::Rgb(128, 128, 128))
 }
 
 pub(in crate::ui) fn conversation_body_text_style() -> Style {
-    Style::default().fg(Color::Rgb(170, 170, 170))
+    Style::default().fg(Color::Reset)
 }
 
 fn active_cli_ui_hook(slot: CliUiHookSlot) -> Option<CliUiHookView> {
@@ -45,7 +81,7 @@ fn cli_ui_token_color(role: CliUiHookTokenRole) -> Option<Color> {
     match role {
         CliUiHookTokenRole::Default => None,
         CliUiHookTokenRole::Primary => Some(Color::Cyan),
-        CliUiHookTokenRole::Secondary => Some(Color::Rgb(190, 195, 205)),
+        CliUiHookTokenRole::Secondary => Some(Color::DarkGray),
         CliUiHookTokenRole::Muted => Some(Color::DarkGray),
         CliUiHookTokenRole::Accent => Some(Color::Magenta),
         CliUiHookTokenRole::Success => Some(Color::Green),

@@ -173,7 +173,7 @@ pub(in crate::ui) fn draw_marketplace_detail_page(
         frame,
         chunks[0],
         view,
-        Style::default().fg(Color::Rgb(225, 225, 225)),
+        primary_text_style(),
         subtle_aux_text_style(),
     );
     draw_slash_flow_body(frame, chunks[2], &view.slash, view.error.as_deref());
@@ -199,7 +199,7 @@ fn build_marketplace_overview_lines(
                     t!("tui.marketplace.installed_version", version = installed).into_owned()
                 })
                 .unwrap_or_else(|| t!("tui.marketplace.not_installed").into_owned()),
-            Style::default().fg(Color::Rgb(215, 215, 215)),
+            primary_text_style(),
         ),
     ])];
 
@@ -232,13 +232,13 @@ fn build_marketplace_overview_lines(
         )];
         capability_spans.push(Span::styled(
             detail.supported_hosts.join(", "),
-            Style::default().fg(Color::Rgb(185, 185, 185)),
+            conversation_body_text_style(),
         ));
         if !detail.requested_capabilities.is_empty() {
             capability_spans.push(Span::raw("  ·  "));
             capability_spans.push(Span::styled(
                 detail.requested_capabilities.join(", "),
-                Style::default().fg(Color::Rgb(185, 185, 185)),
+                conversation_body_text_style(),
             ));
         }
         lines.push(Line::from(capability_spans));
@@ -286,7 +286,7 @@ pub(in crate::ui) fn draw_slash_flow_body(
     error: Option<&str>,
 ) {
     let subtle_style = subtle_aux_text_style();
-    let title_style = Style::default().fg(Color::Rgb(225, 225, 225));
+    let title_style = primary_text_style();
     let header_height = slash_flow_header_height(flow, error);
     let chunks = Layout::default()
         .direction(Direction::Vertical)
@@ -319,7 +319,7 @@ pub(in crate::ui) fn draw_slash_flow_body(
         if let Some(error) = error {
             header_lines.push(Line::from(Span::styled(
                 truncate_to_width(error, chunks[0].width.saturating_sub(1) as usize),
-                Style::default().fg(Color::Rgb(220, 220, 220)),
+                primary_text_style(),
             )));
         }
         frame.render_widget(

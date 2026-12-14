@@ -1048,8 +1048,8 @@ pub(in crate::ui) fn pending_aux_status_label(
     let stripped = strip_subagent_spinner_prefix(&pending_aux.status_text);
     let body = if stripped.is_empty() || stripped == "Thinking…" || stripped == "Compacting…" {
         match pending_aux.kind {
-            AssistantAuxKind::Compacting => "Compacting…".to_string(),
-            AssistantAuxKind::Thinking => "Thinking…".to_string(),
+            AssistantAuxKind::Compacting => t!("ui.aux.compacting_pending").into_owned(),
+            AssistantAuxKind::Thinking => t!("ui.aux.thinking_pending").into_owned(),
         }
     } else {
         stripped
@@ -1204,12 +1204,16 @@ pub(in crate::ui) fn render_message_lines_with_width(
         MessageRole::Agent => CliUiHookSlot::MessageAssistant,
     };
     let prefix_style = match msg.role {
-        MessageRole::User if selected_rewind_user_message => Style::default().fg(Color::White),
+        MessageRole::User if selected_rewind_user_message => {
+            primary_text_style().add_modifier(Modifier::BOLD)
+        }
         MessageRole::User => patch_style_foreground(
             conversation_body_text_style(),
             cli_ui_accent_color(CliUiHookSlot::MessageUser),
         ),
-        MessageRole::Agent if selected_fork_assistant_message => Style::default().fg(Color::White),
+        MessageRole::Agent if selected_fork_assistant_message => {
+            primary_text_style().add_modifier(Modifier::BOLD)
+        }
         MessageRole::Agent => assistant_message_prefix_style(),
     };
 
@@ -1265,7 +1269,7 @@ pub(in crate::ui) fn render_message_lines_with_width(
         match msg.role {
             MessageRole::User if selected_rewind_user_message => patch_lines_foreground(
                 plain_text_lines(&effective_message_body),
-                Some(Color::White),
+                Some(Color::Reset),
             ),
             MessageRole::User => patch_lines_foreground(
                 plain_text_lines(&effective_message_body),
@@ -1276,8 +1280,9 @@ pub(in crate::ui) fn render_message_lines_with_width(
                     &effective_message_body,
                     markdown_message_body_style(
                         CliUiHookSlot::MessageAssistant,
-                        Some(Color::White),
-                    ),
+                        Some(Color::Reset),
+                    )
+                    .add_modifier(Modifier::BOLD),
                     markdown_wrap_width,
                 )
             }
@@ -1543,9 +1548,7 @@ pub(in crate::ui) fn render_tool_card_lines(
         Span::styled(
             display_name.to_string(),
             patch_style_foreground(
-                Style::default()
-                    .fg(Color::Rgb(170, 170, 170))
-                    .add_modifier(Modifier::BOLD),
+                conversation_body_text_style().add_modifier(Modifier::BOLD),
                 cli_ui_foreground_color(CliUiHookSlot::MessageTool),
             ),
         ),
@@ -1573,9 +1576,7 @@ pub(in crate::ui) fn render_tool_card_lines(
         title_spans.push(Span::styled(
             reason.clone(),
             patch_style_foreground(
-                Style::default()
-                    .fg(Color::Rgb(170, 170, 170))
-                    .add_modifier(Modifier::BOLD),
+                conversation_body_text_style().add_modifier(Modifier::BOLD),
                 cli_ui_foreground_color(CliUiHookSlot::MessageTool),
             ),
         ));
@@ -1606,9 +1607,7 @@ pub(in crate::ui) fn render_tool_card_lines(
             Span::styled(
                 tool.headline.clone(),
                 patch_style_foreground(
-                    Style::default()
-                        .fg(Color::Rgb(170, 170, 170))
-                        .add_modifier(Modifier::BOLD),
+                    conversation_body_text_style().add_modifier(Modifier::BOLD),
                     cli_ui_foreground_color(CliUiHookSlot::MessageTool),
                 ),
             ),
@@ -1625,7 +1624,7 @@ pub(in crate::ui) fn render_tool_card_lines(
             Span::styled(
                 line.clone(),
                 patch_style_foreground(
-                    Style::default().fg(Color::Rgb(190, 195, 205)),
+                    conversation_body_text_style(),
                     cli_ui_foreground_color(CliUiHookSlot::MessageTool),
                 ),
             ),
@@ -1648,7 +1647,7 @@ pub(in crate::ui) fn render_tool_card_lines(
             Span::styled(
                 prefixed,
                 patch_style_foreground(
-                    Style::default().fg(Color::Rgb(190, 195, 205)),
+                    conversation_body_text_style(),
                     cli_ui_foreground_color(CliUiHookSlot::MessageTool),
                 ),
             ),
