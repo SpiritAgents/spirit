@@ -43,7 +43,7 @@
   "ui.tool.args_json": "Аргументы JSON",
   "ui.tool.output": "Вывод",
   "ui.tool.more_lines_hidden": "… скрыто ещё %{count} строк",
-  "tui.tool.preview_truncated": "...<предпросмотр обрезан>",
+  "tui.tool.preview_truncated": "…<предпросмотр обрезан>",
   "tui.tool.fallback_file": "файл",
   "tui.tool.preview.read": "Чтение",
   "tui.tool.preview.ls": "Список каталога",

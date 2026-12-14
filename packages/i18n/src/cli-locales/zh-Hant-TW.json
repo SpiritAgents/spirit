@@ -43,7 +43,7 @@
   "ui.tool.args_json": "參數 JSON",
   "ui.tool.output": "輸出",
   "ui.tool.more_lines_hidden": "… 尚有 %{count} 行隱藏",
-  "tui.tool.preview_truncated": "...<預覽已截斷>",
+  "tui.tool.preview_truncated": "…<預覽已截斷>",
   "tui.tool.fallback_file": "檔案",
   "tui.tool.preview.read": "讀取",
   "tui.tool.preview.ls": "列出目錄",

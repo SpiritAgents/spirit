@@ -43,7 +43,7 @@
   "ui.tool.args_json": "引数 JSON",
   "ui.tool.output": "出力",
   "ui.tool.more_lines_hidden": "…あと%{count}行",
-  "tui.tool.preview_truncated": "...<プレビューを省略>",
+  "tui.tool.preview_truncated": "…<プレビューを省略>",
   "tui.tool.fallback_file": "ファイル",
   "tui.tool.preview.read": "読み取り",
   "tui.tool.preview.ls": "ディレクトリ一覧",

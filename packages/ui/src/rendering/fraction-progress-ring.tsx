@@ -44,18 +44,20 @@ export function FractionProgressRing({
         className={trackClassName}
         strokeWidth={RING_STROKE_PX}
       />
-      <circle
-        cx={RING_SIZE_PX / 2}
-        cy={RING_SIZE_PX / 2}
-        r={RING_RADIUS}
-        fill="none"
-        className={strokeClassName}
-        strokeWidth={RING_STROKE_PX}
-        strokeLinecap="round"
-        strokeDasharray={RING_CIRCUMFERENCE}
-        strokeDashoffset={dashOffset}
-        transform={`rotate(-90 ${RING_SIZE_PX / 2} ${RING_SIZE_PX / 2})`}
-      />
+      {ratio > 0 ? (
+        <circle
+          cx={RING_SIZE_PX / 2}
+          cy={RING_SIZE_PX / 2}
+          r={RING_RADIUS}
+          fill="none"
+          className={strokeClassName}
+          strokeWidth={RING_STROKE_PX}
+          strokeLinecap="round"
+          strokeDasharray={RING_CIRCUMFERENCE}
+          strokeDashoffset={dashOffset}
+          transform={`rotate(-90 ${RING_SIZE_PX / 2} ${RING_SIZE_PX / 2})`}
+        />
+      ) : null}
     </svg>
   );
 }

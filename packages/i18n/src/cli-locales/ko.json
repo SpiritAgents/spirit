@@ -43,7 +43,7 @@
   "ui.tool.args_json": "인수 JSON",
   "ui.tool.output": "출력",
   "ui.tool.more_lines_hidden": "… %{count}개 줄 더 숨김",
-  "tui.tool.preview_truncated": "...<미리보기 생략됨>",
+  "tui.tool.preview_truncated": "…<미리보기 생략됨>",
   "tui.tool.fallback_file": "파일",
   "tui.tool.preview.read": "읽기",
   "tui.tool.preview.ls": "디렉터리 목록",
