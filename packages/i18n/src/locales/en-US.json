@@ -288,6 +288,8 @@
     "contextLengthInvalid": "Context length must be a positive integer.",
     "extensionSettingsDescription": "Settings for extension {{id}}.",
     "noExtensionSettings": "This extension has declared an independent settings page, but has not yet declared any settings or secret slots.",
+    "extensionNumberInvalid": "Enter a valid number.",
+    "extensionSettingSaveFailed": "Failed to save setting.",
     "dreamDescription": "Summarize recent thread trends for the current workspace and branch in the background.",
     "debugMode": "Debug Mode",
     "debugModeDescription": "Subsequent collection sessions will be kept as traceable records.",

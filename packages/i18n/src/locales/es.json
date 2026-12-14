@@ -288,6 +288,8 @@
     "contextLengthInvalid": "La longitud de contexto debe ser un número entero positivo.",
     "extensionSettingsDescription": "Ajustes para la extensión {{id}}.",
     "noExtensionSettings": "Esta extensión ha declarado una página de ajustes independiente, pero aún no ha declarado ningún ajuste o slot secreto.",
+    "extensionNumberInvalid": "Introduce un número válido.",
+    "extensionSettingSaveFailed": "No se pudo guardar la configuración.",
     "dreamDescription": "Resume las tendencias recientes de los hilos para el workspace y la rama actual en segundo plano.",
     "debugMode": "Modo de depuración",
     "debugModeDescription": "Las sesiones de recopilación posteriores se conservarán como registros trazables.",

@@ -288,6 +288,8 @@
     "contextLengthInvalid": "La longueur du contexte doit être un entier positif.",
     "extensionSettingsDescription": "Paramètres pour l'extension {{id}}.",
     "noExtensionSettings": "Cette extension a déclaré une page de paramètres indépendante, mais n'a encore déclaré aucun paramètre ou emplacement secret.",
+    "extensionNumberInvalid": "Saisissez un nombre valide.",
+    "extensionSettingSaveFailed": "Échec de l’enregistrement du paramètre.",
     "dreamDescription": "Résumez en arrière-plan les tendances récentes des fils pour l'espace de travail et la branche actuels.",
     "debugMode": "Mode débogage",
     "debugModeDescription": "Les sessions de collecte suivantes seront conservées comme enregistrements traçables.",

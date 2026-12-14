@@ -288,6 +288,8 @@
     "contextLengthInvalid": "컨텍스트 길이는 양의 정수여야 합니다.",
     "extensionSettingsDescription": "확장 {{id}}의 설정입니다.",
     "noExtensionSettings": "이 확장은 독립적인 설정 페이지를 선언했지만 아직 설정이나 비밀 슬롯을 선언하지 않았습니다.",
+    "extensionNumberInvalid": "유효한 숫자를 입력하세요.",
+    "extensionSettingSaveFailed": "설정을 저장하지 못했습니다.",
     "dreamDescription": "백그라운드에서 현재 워크스페이스 및 브랜치의 최근 스레드 동향을 요약합니다.",
     "debugMode": "디버그 모드",
     "debugModeDescription": "이후 수집 세션이 추적 가능한 기록으로 유지됩니다.",

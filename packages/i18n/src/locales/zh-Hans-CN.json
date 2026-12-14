@@ -288,6 +288,8 @@
     "contextLengthInvalid": "上下文长度必须是正整数。",
     "extensionSettingsDescription": "扩展{{id}}的设置。",
     "noExtensionSettings": "此扩展已声明独立设置页，但尚未声明设置项或 secret slot。",
+    "extensionNumberInvalid": "请输入有效的数字。",
+    "extensionSettingSaveFailed": "保存设置失败。",
     "dreamDescription": "后台汇总当前工作区与分支的近期线程动向。",
     "debugMode": "调试模式",
     "debugModeDescription": "后续收集会话保留为可追踪记录。",
