@@ -4,6 +4,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type KeyboardEvent,
   type PointerEvent,
   type ReactNode,
 } from "react";
@@ -77,6 +78,13 @@ export function ThreadSidebarShell({
     setIsResizing(false);
   }
 
+  useEffect(() => {
+    if (!open) {
+      dragRef.current = null;
+      dragCursor.end();
+    }
+  }, [dragCursor, open]);
+
   useLayoutEffect(() => {
     onResizingChange?.(isResizing);
   }, [isResizing, onResizingChange]);
@@ -94,19 +102,22 @@ export function ThreadSidebarShell({
 
   const onResizePointerDown = useCallback(
     (event: PointerEvent<HTMLDivElement>) => {
+      if (!open) {
+        return;
+      }
       event.preventDefault();
       setIsResizing(true);
       dragRef.current = { startX: event.clientX, startWidth: widthPx };
       dragCursor.start(resizeCursor(widthPx, minWidthPx, maxWidthPx, "right"));
       event.currentTarget.setPointerCapture(event.pointerId);
     },
-    [dragCursor, maxWidthPx, minWidthPx, widthPx],
+    [dragCursor, maxWidthPx, minWidthPx, open, widthPx],
   );
 
   const onResizePointerMove = useCallback(
     (event: PointerEvent<HTMLDivElement>) => {
       const drag = dragRef.current;
-      if (!drag) {
+      if (!open || !drag) {
         return;
       }
       const delta = event.clientX - drag.startX;
@@ -115,7 +126,7 @@ export function ThreadSidebarShell({
       latestWidthPxRef.current = next;
       onWidthChange(next);
     },
-    [clampWidth, dragCursor, maxWidthPx, minWidthPx, onWidthChange],
+    [clampWidth, dragCursor, maxWidthPx, minWidthPx, onWidthChange, open],
   );
 
   const endResize = useCallback(
@@ -135,6 +146,40 @@ export function ThreadSidebarShell({
     [dragCursor, onWidthCommit],
   );
 
+  const onResizeKeyDown = useCallback(
+    (event: KeyboardEvent<HTMLDivElement>) => {
+      if (!open || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) {
+        return;
+      }
+      const step = event.shiftKey ? 48 : 16;
+      let next: number | null = null;
+      switch (event.key) {
+        case "ArrowLeft":
+          next = clampWidth(widthPx - step);
+          break;
+        case "ArrowRight":
+          next = clampWidth(widthPx + step);
+          break;
+        case "Home":
+          next = minWidthPx;
+          break;
+        case "End":
+          next = maxWidthPx;
+          break;
+        default:
+          return;
+      }
+      event.preventDefault();
+      if (next !== widthPx) {
+        latestWidthPxRef.current = next;
+        onWidthChange(next);
+        onWidthCommit?.(next);
+      }
+    },
+    [clampWidth, maxWidthPx, minWidthPx, onWidthChange, onWidthCommit, open, widthPx],
+  );
+
+  const clampedWidthPx = Math.round(clampWidth(widthPx));
   const shellWidth = threadSidebarShellWidth(open, widthPx);
   const innerWidth = `${widthPx}px`;
 
@@ -153,11 +198,15 @@ export function ThreadSidebarShell({
     >
       <div
         role="separator"
+        tabIndex={open ? 0 : -1}
         aria-orientation="vertical"
         aria-label={resizeAriaLabel}
+        aria-valuemin={minWidthPx}
+        aria-valuemax={maxWidthPx}
+        aria-valuenow={clampedWidthPx}
         aria-hidden={!open}
         className={cn(
-          "group absolute inset-y-0 right-0 z-10 w-1 touch-none select-none",
+          "group absolute inset-y-0 right-0 z-10 w-1 touch-none select-none outline-none focus-visible:bg-ring/30 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50",
           !open && "pointer-events-none",
           "before:absolute before:inset-y-0 before:-right-1 before:w-3 before:content-['']",
         )}
@@ -166,11 +215,12 @@ export function ThreadSidebarShell({
         onPointerMove={onResizePointerMove}
         onPointerUp={endResize}
         onPointerCancel={endResize}
+        onKeyDown={onResizeKeyDown}
       >
         <div
           data-spirit-edge="thread-sidebar-divider"
           className={cn(
-            "pointer-events-none absolute inset-y-0 right-0 w-px",
+            "pointer-events-none absolute inset-y-0 right-0 w-px group-focus-visible:w-0.5 group-focus-visible:bg-ring",
             useContentTranslucency
               ? DESKTOP_ALL_TRANSLUCENCY_SPLIT_LINE_CLASS
               : useTranslucency
