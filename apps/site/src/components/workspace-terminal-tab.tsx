@@ -5,8 +5,8 @@ import { Terminal, type ITheme } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 
 import { Button } from "@spiritagent/ui/button";
-import type { Messages } from "@/i18n/messages";
 import { useI18n } from "@/i18n/provider";
+import { mockCommandOutput, promptForWorkspace } from "@/lib/workspace-terminal-preview";
 import { cn } from "@spiritagent/ui/cn";
 
 export type WorkspaceTerminalTabProps = {
@@ -37,7 +37,9 @@ function writeClipboard(text: string): void {
     bridge.writeClipboardText(text);
     return;
   }
-  void navigator.clipboard.writeText(text);
+  if (navigator.clipboard?.writeText) {
+    void navigator.clipboard.writeText(text).catch(() => {});
+  }
 }
 
 function readClipboardSync(): string | null {
@@ -50,96 +52,6 @@ function readClipboardSync(): string | null {
     }
   }
   return null;
-}
-
-function promptForWorkspace(workspaceRoot: string): string {
-  return `PS ${workspaceRoot}> `;
-}
-
-function mockCommandOutput(
-  command: string,
-  workspaceRoot: string,
-  copy: Messages["desktop"]["shell"],
-): string[] {
-  const normalized = command.trim().toLowerCase();
-  if (!normalized) {
-    return [];
-  }
-
-  if (normalized === "help") {
-    return [
-      copy.helpTitle,
-      copy.helpDir,
-      copy.helpTree,
-      copy.helpGitStatus,
-      copy.helpBuild,
-      copy.helpClear,
-      "",
-      copy.currentWorkspace(workspaceRoot),
-    ];
-  }
-
-  if (normalized === "dir" || normalized === "ls") {
-    return [
-      "Directory: D:\\spiritagent.app",
-      "",
-      "Mode                LastWriteTime         Name",
-      "d----        2026/04/07     09:00         public",
-      "d----        2026/04/07     09:00         src",
-      "d----        2026/04/07     09:00         SPIRIT",
-      "-a---        2026/04/07     09:00         package.json",
-      "-a---        2026/04/07     09:00         vite.config.ts",
-    ];
-  }
-
-  if (normalized === "tree") {
-    return [
-      ".\\",
-      "|-- public",
-      "|   `-- favicon.svg",
-      "|-- src",
-      "|   |-- App.tsx",
-      "|   |-- index.css",
-      "|   `-- components",
-      "|       |-- hero.tsx",
-      "|       `-- spirit-desktop-window.tsx",
-      "`-- SPIRIT",
-    ];
-  }
-
-  if (normalized === "git status") {
-    return [
-      "On branch main",
-      "Your branch is up to date with 'origin/main'.",
-      "",
-      "Changes not staged for commit:",
-      "  modified: src/components/hero.tsx",
-      "  modified: src/index.css",
-      "  modified: package.json",
-      "",
-      "no changes added to commit",
-    ];
-  }
-
-  if (normalized === "npm run build" || normalized === "npm build") {
-    return [
-      "> spiritagent.app@0.0.0 build D:\\spiritagent.app",
-      "> vite build",
-      "",
-      "vite v8 building for production...",
-      "transforming modules...",
-      "rendering chunks...",
-      "dist/index.html                 0.62 kB",
-      "dist/assets/index-preview.js  411.20 kB",
-      "built in 2.31s",
-    ];
-  }
-
-  if (normalized === "clear" || normalized === "cls") {
-    return ["__CLEAR__"];
-  }
-
-  return [copy.unsupportedCommand(command.trim()), copy.typeHelp];
 }
 
 export function WorkspaceTerminalTab({ workspaceRoot }: WorkspaceTerminalTabProps) {
@@ -194,6 +106,12 @@ export function WorkspaceTerminalTab({ workspaceRoot }: WorkspaceTerminalTabProp
       attributeFilter: ["class"],
     });
 
+    let resizeObserver: ResizeObserver | undefined;
+    let unsubscribePty: (() => void) | undefined;
+    let terminalDisposed = false;
+    let ptyId: string | undefined;
+    let alive = true;
+
     const onContextMenu = (event: MouseEvent): void => {
       event.preventDefault();
       event.stopPropagation();
@@ -208,19 +126,18 @@ export function WorkspaceTerminalTab({ workspaceRoot }: WorkspaceTerminalTabProp
         terminal.paste(sync);
         return;
       }
-      void navigator.clipboard.readText().then((text) => {
-        if (text) {
-          terminal.paste(text);
-        }
-      });
+      if (navigator.clipboard?.readText) {
+        void navigator.clipboard
+          .readText()
+          .then((text) => {
+            if (alive && !terminalDisposed && text) {
+              terminal.paste(text);
+            }
+          })
+          .catch(() => {});
+      }
     };
     element.addEventListener("contextmenu", onContextMenu, true);
-
-    let resizeObserver: ResizeObserver | undefined;
-    let unsubscribePty: (() => void) | undefined;
-    let terminalDisposed = false;
-    let ptyId: string | undefined;
-    let alive = true;
 
     const disposeTerminal = (): void => {
       if (terminalDisposed) {
