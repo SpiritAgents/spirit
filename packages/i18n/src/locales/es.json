@@ -695,6 +695,8 @@
     "exportSessionOpenFailed": "No se pudo abrir automáticamente el archivo exportado: {{error}}",
     "saveImageAsUnsupportedFormat": "Solo se pueden guardar los formatos de imagen comunes.",
     "saveImageAsFileMissing": "El archivo de imagen que se va a guardar no existe.",
+    "saveImageAsFilterImage": "Imagen",
+    "saveImageAsFilterAllFiles": "Todos los archivos",
     "switchBranchConfirmTitle": "¿Cambiar a \"{{branch}}\"?",
     "switchBranchConfirmDescription": "El hilo cambiará a esta rama antes de enviar.",
     "discardAndSwitchConfirmTitle": "¿Descartar cambios y cambiar a \"{{branch}}\"?",

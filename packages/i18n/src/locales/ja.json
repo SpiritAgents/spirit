@@ -695,6 +695,8 @@
     "exportSessionOpenFailed": "エクスポートしたファイルを自動で開けませんでした: {{error}}",
     "saveImageAsUnsupportedFormat": "保存できるのは一般的な画像形式のみです。",
     "saveImageAsFileMissing": "保存する画像ファイルが存在しません。",
+    "saveImageAsFilterImage": "画像",
+    "saveImageAsFilterAllFiles": "すべてのファイル",
     "switchBranchConfirmTitle": "「{{branch}}」に切り替えますか？",
     "switchBranchConfirmDescription": "送信前にこのブランチへ切り替えます。",
     "discardAndSwitchConfirmTitle": "変更を破棄して「{{branch}}」に切り替えますか？",

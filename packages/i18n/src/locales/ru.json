@@ -705,6 +705,8 @@
     "exportSessionOpenFailed": "Не удалось автоматически открыть экспортированный файл: {{error}}",
     "saveImageAsUnsupportedFormat": "Можно сохранять только распространённые форматы изображений.",
     "saveImageAsFileMissing": "Файл изображения для сохранения не существует.",
+    "saveImageAsFilterImage": "Изображение",
+    "saveImageAsFilterAllFiles": "Все файлы",
     "switchBranchConfirmTitle": "Переключиться на «{{branch}}»?",
     "switchBranchConfirmDescription": "Тред переключится на эту ветку перед отправкой.",
     "discardAndSwitchConfirmTitle": "Отменить изменения и переключиться на «{{branch}}»?",

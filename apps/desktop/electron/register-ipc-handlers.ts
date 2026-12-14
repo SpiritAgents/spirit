@@ -1,4 +1,4 @@
-import { copyFile, mkdir, stat, writeFile } from "node:fs/promises";
+import { copyFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import {
@@ -40,12 +40,14 @@ import {
   workspaceWindowIdForWebContents,
 } from "./main-window.js";
 import {
+  assertReadableImageFileForSave,
   buildSaveImageDialogOptions,
   imagePreviewMimeType,
   managedGeneratedVideoRefFromPath,
   readImagePreviewDataUrlFromPath,
   readLocalVideoPreviewUrlFromPath,
   resolveManagedGeneratedAssetPath,
+  writeClipboardPastePng,
 } from "./media-preview-assets.js";
 import { openSystemTerminalInDirectory } from "./open-system-terminal.js";
 import { PRODUCT_DISPLAY_NAME } from "./product-display-name.js";
@@ -241,11 +243,7 @@ export function registerDesktopIpcHandlers(deps: DesktopIpcHandlerDeps): void {
       if (!base64) {
         return null;
       }
-      const dir = path.join(spiritDataDir(), "clipboard-paste");
-      await mkdir(dir, { recursive: true });
-      const filePath = path.join(dir, `element-${Date.now()}.png`);
-      await writeFile(filePath, Buffer.from(base64, "base64"));
-      return filePath;
+      return writeClipboardPastePng("element", Buffer.from(base64, "base64"));
     },
   );
 
@@ -262,11 +260,7 @@ export function registerDesktopIpcHandlers(deps: DesktopIpcHandlerDeps): void {
     if (image.isEmpty()) {
       return null;
     }
-    const dir = path.join(spiritDataDir(), "clipboard-paste");
-    await mkdir(dir, { recursive: true });
-    const filePath = path.join(dir, `paste-${Date.now()}.png`);
-    await writeFile(filePath, image.toPNG());
-    return filePath;
+    return writeClipboardPastePng("paste", image.toPNG());
   });
 
   trustedIpc.handle("desktop:list-system-fonts", () => listSystemFonts());
@@ -325,10 +319,7 @@ export function registerDesktopIpcHandlers(deps: DesktopIpcHandlerDeps): void {
         throw new Error(i18nHost.t("app.saveImageAsUnsupportedFormat"));
       }
 
-      const sourceStat = await stat(sourcePath);
-      if (!sourceStat.isFile()) {
-        throw new Error(i18nHost.t("app.saveImageAsFileMissing"));
-      }
+      await assertReadableImageFileForSave(sourcePath);
 
       const targetWindow = BrowserWindow.fromWebContents(event.sender);
       const saveResult = targetWindow

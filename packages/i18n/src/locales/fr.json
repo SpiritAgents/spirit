@@ -695,6 +695,8 @@
     "exportSessionOpenFailed": "Échec de l'ouverture automatique du fichier exporté : {{error}}",
     "saveImageAsUnsupportedFormat": "Seuls les formats d'image courants peuvent être enregistrés.",
     "saveImageAsFileMissing": "Le fichier image à enregistrer n'existe pas.",
+    "saveImageAsFilterImage": "Image",
+    "saveImageAsFilterAllFiles": "Tous les fichiers",
     "switchBranchConfirmTitle": "Basculer vers « {{branch}} » ?",
     "switchBranchConfirmDescription": "Le fil basculera vers cette branche avant l'envoi.",
     "discardAndSwitchConfirmTitle": "Annuler les modifications et basculer vers « {{branch}} » ?",

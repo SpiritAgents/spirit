@@ -695,6 +695,8 @@
     "exportSessionOpenFailed": "Falha ao abrir automaticamente o arquivo exportado: {{error}}",
     "saveImageAsUnsupportedFormat": "Somente formatos de imagem comuns podem ser salvos.",
     "saveImageAsFileMissing": "O arquivo de imagem a ser salvo não existe.",
+    "saveImageAsFilterImage": "Imagem",
+    "saveImageAsFilterAllFiles": "Todos os arquivos",
     "switchBranchConfirmTitle": "Mudar para \"{{branch}}\"?",
     "switchBranchConfirmDescription": "A thread mudará para este branch antes de enviar.",
     "discardAndSwitchConfirmTitle": "Descartar alterações e mudar para \"{{branch}}\"?",

@@ -695,6 +695,8 @@
     "exportSessionOpenFailed": "自動開啟匯出檔案失敗: {{error}}",
     "saveImageAsUnsupportedFormat": "目前僅支援另存常見圖片格式。",
     "saveImageAsFileMissing": "要另存的圖片檔案不存在。",
+    "saveImageAsFilterImage": "圖片",
+    "saveImageAsFilterAllFiles": "所有檔案",
     "switchBranchConfirmTitle": "切換到「{{branch}}」？",
     "switchBranchConfirmDescription": "傳送前會先切換到此分支。",
     "discardAndSwitchConfirmTitle": "捨棄變更並切換到「{{branch}}」？",
