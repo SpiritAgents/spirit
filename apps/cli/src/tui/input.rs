@@ -564,6 +564,36 @@ impl TuiShell {
         }
     }
 
+    pub fn dismiss_input_suggestions(&mut self) -> bool {
+        if !self.is_input_suggestion_active() {
+            return false;
+        }
+        self.slash.dismissed_input = Some(self.input.value.clone());
+        self.slash.suggestions.clear();
+        self.slash.selected_suggestion = 0;
+        self.file_reference_index_loading = false;
+        true
+    }
+
+    pub fn handle_main_input_escape(&mut self) -> bool {
+        if self.dismiss_input_suggestions() {
+            return true;
+        }
+        if self.has_conversation_selection() {
+            self.clear_conversation_selection();
+            return true;
+        }
+        if self.input.shell_mode_active {
+            self.exit_shell_mode();
+            return true;
+        }
+        false
+    }
+
+    pub(super) fn is_suggestions_dismissed(&self) -> bool {
+        self.slash.dismissed_input.as_deref() == Some(self.input.value.as_str())
+    }
+
     pub(super) fn current_input_suggestion_kind(&self) -> Option<InputSuggestionKind> {
         if self.current_file_reference_query().is_some() {
             return Some(InputSuggestionKind::FileReference);
@@ -575,7 +605,7 @@ impl TuiShell {
     }
 
     pub(super) fn current_slash_query(&self) -> Option<&str> {
-        if self.input.shell_mode_active {
+        if self.input.shell_mode_active || self.is_suggestions_dismissed() {
             return None;
         }
         slash::current_query(&self.input.value)
@@ -584,7 +614,7 @@ impl TuiShell {
     pub(super) fn current_file_reference_query(
         &self,
     ) -> Option<file_reference::ActiveReferenceQuery> {
-        if self.input.shell_mode_active {
+        if self.input.shell_mode_active || self.is_suggestions_dismissed() {
             return None;
         }
         file_reference::current_query(&self.input.value, self.input.cursor)
@@ -630,6 +660,50 @@ impl TuiShell {
 #[cfg(test)]
 mod tests {
     use super::InputState;
+    use super::TuiShell;
+    use crate::daemon::{
+        client::DaemonClient,
+        ws::test_support::{
+            SERVER_OPCODE_CLOSE, SERVER_OPCODE_TEXT, accept_ws_handshake, read_client_frame,
+            write_server_frame,
+        },
+    };
+    use serde_json::{Value, json};
+    use std::{net::TcpListener, thread};
+
+    fn spawn_idle_shell() -> (TuiShell, thread::JoinHandle<()>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            accept_ws_handshake(&mut socket).unwrap();
+            loop {
+                let Ok(frame) = read_client_frame(&mut socket) else {
+                    break;
+                };
+                if frame.opcode == SERVER_OPCODE_CLOSE {
+                    break;
+                }
+                let req: Value = serde_json::from_slice(&frame.payload).unwrap();
+                let id = req["id"].as_u64().unwrap();
+                let method = req["method"].as_str().unwrap_or("");
+                let result = match method {
+                    "workspace.fileReferenceSuggestions" => json!({
+                        "suggestions": ["src/main.rs"],
+                        "indexReady": true
+                    }),
+                    _ => json!({}),
+                };
+                let resp = json!({ "jsonrpc": "2.0", "id": id, "result": result }).to_string();
+                write_server_frame(&mut socket, SERVER_OPCODE_TEXT, resp.as_bytes(), true).unwrap();
+            }
+        });
+        let client = DaemonClient::connect("127.0.0.1", port, "token").unwrap();
+        (
+            TuiShell::test_over_client(client, "sess-input-test"),
+            server,
+        )
+    }
 
     #[test]
     fn cursor_byte_index_handles_multibyte_input() {
@@ -677,5 +751,107 @@ mod tests {
 
         assert!(!input.recall_next_history());
         assert_eq!(input.value, "second entry!");
+    }
+
+    #[test]
+    fn escape_never_quits_and_preserves_idle_draft() {
+        let (mut shell, server) = spawn_idle_shell();
+        shell.insert_text_at_cursor("unsent draft");
+
+        assert!(!shell.handle_main_input_escape());
+        assert!(!shell.should_quit());
+        assert_eq!(shell.view_model().input.as_ref(), "unsent draft");
+
+        drop(shell);
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn escape_dismisses_slash_and_file_suggestions_without_quitting() {
+        let (mut shell, server) = spawn_idle_shell();
+
+        shell.insert_text_at_cursor("/mod");
+        shell.refresh_suggestions();
+        assert!(shell.is_input_suggestion_active());
+        assert!(shell.has_slash_suggestions());
+        assert!(shell.view_model().input_suggestion_kind.is_some());
+
+        assert!(shell.handle_main_input_escape());
+        assert!(!shell.should_quit());
+        assert!(!shell.is_input_suggestion_active());
+        assert!(!shell.has_slash_suggestions());
+        assert!(shell.view_model().input_suggestion_kind.is_none());
+        assert_eq!(shell.view_model().input.as_ref(), "/mod");
+
+        // Background refresh while draft is unchanged keeps suggestions dismissed.
+        shell.refresh_suggestions();
+        assert!(!shell.is_input_suggestion_active());
+
+        // Subsequent Esc is a no-op and never quits.
+        assert!(!shell.handle_main_input_escape());
+        assert!(!shell.should_quit());
+
+        // Editing the input re-enables suggestions.
+        shell.insert_char_at_cursor('e');
+        shell.refresh_suggestions();
+        assert!(shell.is_input_suggestion_active());
+        assert!(shell.has_slash_suggestions());
+
+        // File reference suggestions also dismiss cleanly.
+        shell.set_input("inspect @main".to_string());
+        shell.refresh_suggestions();
+        assert!(shell.is_file_reference_mode_active());
+        assert!(shell.handle_main_input_escape());
+        assert!(!shell.is_file_reference_mode_active());
+        assert!(!shell.is_input_suggestion_active());
+        assert!(!shell.should_quit());
+
+        drop(shell);
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn escape_layers_suggestions_then_selection_then_shell_mode() {
+        let (mut shell, server) = spawn_idle_shell();
+
+        // Layer 1 (suggestions) -> Layer 2 (selection) -> no-op
+        shell.insert_text_at_cursor("/help");
+        shell.refresh_suggestions();
+        shell.conversation.sel_anchor = Some((0, 0));
+        shell.conversation.sel_head = Some((0, 4));
+
+        assert!(shell.handle_main_input_escape());
+        assert!(!shell.is_input_suggestion_active());
+        assert!(shell.has_conversation_selection());
+        assert!(!shell.should_quit());
+
+        assert!(shell.handle_main_input_escape());
+        assert!(!shell.has_conversation_selection());
+        assert!(!shell.should_quit());
+
+        assert!(!shell.handle_main_input_escape());
+        assert!(!shell.should_quit());
+
+        // Layer 2 (selection) -> Layer 3 (shell mode) -> no-op
+        shell.set_input(String::new());
+        shell.enter_shell_mode();
+        shell.insert_text_at_cursor("ls -la");
+        shell.conversation.sel_anchor = Some((1, 0));
+        shell.conversation.sel_head = Some((1, 3));
+
+        assert!(shell.handle_main_input_escape());
+        assert!(!shell.has_conversation_selection());
+        assert!(shell.view_model().shell_mode_active);
+        assert!(!shell.should_quit());
+
+        assert!(shell.handle_main_input_escape());
+        assert!(!shell.view_model().shell_mode_active);
+        assert!(!shell.should_quit());
+
+        assert!(!shell.handle_main_input_escape());
+        assert!(!shell.should_quit());
+
+        drop(shell);
+        server.join().unwrap();
     }
 }

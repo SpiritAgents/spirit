@@ -908,7 +908,9 @@ fn handle_main_input_key(
     }
 
     match key.code {
-        KeyCode::Esc => shell.request_quit(),
+        KeyCode::Esc => {
+            shell.handle_main_input_escape();
+        }
         KeyCode::Char(ch)
             if ch.eq_ignore_ascii_case(&'c')
                 && key.modifiers.contains(KeyModifiers::CONTROL)
