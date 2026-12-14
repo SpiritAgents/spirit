@@ -616,6 +616,10 @@
     "diagramZoomIn": "Увеличить",
     "diagramZoomOut": "Уменьшить",
     "diagramZoomReset": "Сбросить масштаб и положение",
+    "diagramPreviewTitle": "Предпросмотр диаграммы",
+    "mermaidChartLabel": "Диаграмма Mermaid",
+    "mermaidRenderError": "Ошибка Mermaid: {{error}}",
+    "mermaidRenderFailed": "Не удалось отобразить диаграмму Mermaid",
     "typeMessage": "Введите сообщение…",
     "emptyMessage": "Пустое сообщение",
     "doodle": {

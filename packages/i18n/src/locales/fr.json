@@ -606,6 +606,10 @@
     "diagramZoomIn": "Zoom avant",
     "diagramZoomOut": "Zoom arrière",
     "diagramZoomReset": "Réinitialiser le zoom et le déplacement",
+    "diagramPreviewTitle": "Aperçu du diagramme",
+    "mermaidChartLabel": "Diagramme Mermaid",
+    "mermaidRenderError": "Erreur Mermaid : {{error}}",
+    "mermaidRenderFailed": "Échec du rendu du diagramme Mermaid",
     "typeMessage": "Tapez un message…",
     "emptyMessage": "Message vide",
     "doodle": {

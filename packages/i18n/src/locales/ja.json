@@ -606,6 +606,10 @@
     "diagramZoomIn": "拡大",
     "diagramZoomOut": "縮小",
     "diagramZoomReset": "ズームとパンをリセット",
+    "diagramPreviewTitle": "図のプレビュー",
+    "mermaidChartLabel": "Mermaid 図",
+    "mermaidRenderError": "Mermaid エラー: {{error}}",
+    "mermaidRenderFailed": "Mermaid 図のレンダリングに失敗しました",
     "typeMessage": "メッセージを入力…",
     "emptyMessage": "空のメッセージ",
     "doodle": {

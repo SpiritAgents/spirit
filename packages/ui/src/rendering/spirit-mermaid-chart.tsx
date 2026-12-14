@@ -16,6 +16,7 @@ import { Spinner } from "../spinner.js";
 import { useAsyncBlockScrollAnchor } from "./async-block-height.js";
 import { loadSpiritMermaidPlugin } from "./markdown-mermaid-theme.js";
 import { cn } from "../cn.js";
+import { DESKTOP_REDUCED_TRANSPARENCY_OPAQUE_CLASS } from "../chrome.js";
 
 const DEFAULT_MERMAID_PLACEHOLDER_HEIGHT_PX = 200;
 const MAX_MERMAID_SVG_CACHE_ENTRIES = 120;
@@ -74,6 +75,7 @@ function MermaidPanZoom({
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
+  const activePointerIdRef = useRef<number | null>(null);
   const dragStartRef = useRef({ x: 0, y: 0 });
   const panStartRef = useRef({ x: 0, y: 0 });
 
@@ -92,10 +94,13 @@ function MermaidPanZoom({
 
   const handleWheel = useCallback(
     (event: WheelEvent) => {
+      if (!fullscreen && !event.ctrlKey && !event.metaKey) {
+        return;
+      }
       event.preventDefault();
       adjustZoom(event.deltaY > 0 ? -zoomStep : zoomStep);
     },
-    [adjustZoom],
+    [adjustZoom, fullscreen],
   );
 
   const handlePointerDown = useCallback(
@@ -103,37 +108,60 @@ function MermaidPanZoom({
       if (event.button !== 0 || event.isPrimary === false) {
         return;
       }
-      setIsDragging(true);
+      activePointerIdRef.current = event.pointerId;
       dragStartRef.current = { x: event.clientX, y: event.clientY };
       panStartRef.current = pan;
-      event.currentTarget.setPointerCapture(event.pointerId);
+      setIsDragging(true);
+      if (typeof event.currentTarget.setPointerCapture === "function") {
+        try {
+          event.currentTarget.setPointerCapture(event.pointerId);
+        } catch {
+          // Synthetic pointer events without an active browser pointer cannot be captured.
+        }
+      }
     },
     [pan],
   );
 
-  const handlePointerMove = useCallback(
-    (event: PointerEvent) => {
-      if (!isDragging) {
-        return;
-      }
-      event.preventDefault();
-      const dx = event.clientX - dragStartRef.current.x;
-      const dy = event.clientY - dragStartRef.current.y;
-      setPan({
-        x: panStartRef.current.x + dx,
-        y: panStartRef.current.y + dy,
-      });
-    },
-    [isDragging],
-  );
+  const handlePointerMove = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
+    if (activePointerIdRef.current !== event.pointerId) {
+      return;
+    }
+    event.preventDefault();
+    const dx = event.clientX - dragStartRef.current.x;
+    const dy = event.clientY - dragStartRef.current.y;
+    setPan({
+      x: panStartRef.current.x + dx,
+      y: panStartRef.current.y + dy,
+    });
+  }, []);
 
-  const handlePointerEnd = useCallback((event: PointerEvent) => {
+  const endDrag = useCallback((pointerId?: number) => {
+    const activeId = activePointerIdRef.current;
+    if (activeId === null) {
+      return;
+    }
+    if (pointerId !== undefined && activeId !== pointerId) {
+      return;
+    }
+    activePointerIdRef.current = null;
     setIsDragging(false);
     const target = contentRef.current;
-    if (target instanceof HTMLElement) {
-      target.releasePointerCapture(event.pointerId);
+    if (
+      target instanceof HTMLElement &&
+      typeof target.hasPointerCapture === "function" &&
+      target.hasPointerCapture(activeId)
+    ) {
+      target.releasePointerCapture(activeId);
     }
   }, []);
+
+  const handlePointerEnd = useCallback(
+    (event: React.PointerEvent<HTMLDivElement>) => {
+      endDrag(event.pointerId);
+    },
+    [endDrag],
+  );
 
   useEffect(() => {
     const container = containerRef.current;
@@ -145,21 +173,15 @@ function MermaidPanZoom({
   }, [handleWheel]);
 
   useEffect(() => {
-    const content = contentRef.current;
-    if (!content || !isDragging) {
+    if (!isDragging) {
       return;
     }
+    const previousUserSelect = document.body.style.userSelect;
     document.body.style.userSelect = "none";
-    content.addEventListener("pointermove", handlePointerMove, { passive: false });
-    content.addEventListener("pointerup", handlePointerEnd);
-    content.addEventListener("pointercancel", handlePointerEnd);
     return () => {
-      document.body.style.userSelect = "";
-      content.removeEventListener("pointermove", handlePointerMove);
-      content.removeEventListener("pointerup", handlePointerEnd);
-      content.removeEventListener("pointercancel", handlePointerEnd);
+      document.body.style.userSelect = previousUserSelect;
     };
-  }, [handlePointerEnd, handlePointerMove, isDragging]);
+  }, [isDragging]);
 
   return (
     <div
@@ -175,13 +197,14 @@ function MermaidPanZoom({
         <div
           className={cn(
             "spirit-mermaid-pan-zoom-controls absolute z-[1] flex flex-col gap-1 rounded-md border border-border bg-background/80 p-1 supports-[backdrop-filter]:bg-background/70 supports-[backdrop-filter]:backdrop-blur-sm",
+            DESKTOP_REDUCED_TRANSPARENCY_OPAQUE_CLASS,
             fullscreen ? "bottom-4 left-4" : "bottom-2 left-2",
             controlsAlwaysVisible && "opacity-100",
           )}
         >
           <button
             type="button"
-            className="flex items-center justify-center rounded p-1.5 text-foreground transition-colors hover:bg-canvas-hover disabled:cursor-default disabled:opacity-50"
+            className="flex items-center justify-center rounded p-1.5 text-foreground transition-colors hover:bg-canvas-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-default disabled:opacity-50"
             disabled={zoom >= maxZoom}
             onClick={() => adjustZoom(zoomStep)}
             title={zoomInLabel}
@@ -191,7 +214,7 @@ function MermaidPanZoom({
           </button>
           <button
             type="button"
-            className="flex items-center justify-center rounded p-1.5 text-foreground transition-colors hover:bg-canvas-hover disabled:cursor-default disabled:opacity-50"
+            className="flex items-center justify-center rounded p-1.5 text-foreground transition-colors hover:bg-canvas-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-default disabled:opacity-50"
             disabled={zoom <= minZoom}
             onClick={() => adjustZoom(-zoomStep)}
             title={zoomOutLabel}
@@ -201,7 +224,7 @@ function MermaidPanZoom({
           </button>
           <button
             type="button"
-            className="flex items-center justify-center rounded p-1.5 text-foreground transition-colors hover:bg-canvas-hover"
+            className="flex items-center justify-center rounded p-1.5 text-foreground transition-colors hover:bg-canvas-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
             onClick={resetView}
             title={zoomResetLabel}
             aria-label={zoomResetLabel}
@@ -214,7 +237,10 @@ function MermaidPanZoom({
         ref={contentRef}
         role="application"
         className={cn(
-          "flex w-full flex-1 origin-center items-center justify-center transition-transform duration-150 ease-out",
+          "spirit-mermaid-pan-zoom-content flex w-full flex-1 origin-center items-center justify-center",
+          isDragging
+            ? "transition-none"
+            : "transition-transform duration-150 ease-out motion-reduce:transition-none",
           fullscreen && "h-full",
         )}
         style={{
@@ -224,6 +250,10 @@ function MermaidPanZoom({
           willChange: "transform",
         }}
         onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerEnd}
+        onPointerCancel={handlePointerEnd}
+        onLostPointerCapture={handlePointerEnd}
       >
         {children}
       </div>
@@ -250,6 +280,7 @@ export function SpiritMermaidChart({
   className?: string;
   eager?: boolean;
 }) {
+  const { t } = useTranslation();
   const scrollAnchor = useAsyncBlockScrollAnchor();
   const chartId = useId().replace(/:/g, "");
   const renderSeqRef = useRef(0);
@@ -265,13 +296,18 @@ export function SpiritMermaidChart({
     retryKey: number;
     svg: string;
     error: string | null;
+    hasError?: boolean;
   } | null>(null);
 
   const activeRendered =
     rendered && rendered.cacheKey === cacheKey && rendered.retryKey === retryKey ? rendered : null;
   const svg = cachedSvg ?? activeRendered?.svg ?? "";
-  const error = cachedSvg !== undefined ? null : (activeRendered?.error ?? null);
-  const loading = shouldRender && !svg && !error;
+  const hasError = cachedSvg !== undefined ? false : Boolean(activeRendered?.hasError);
+  const errorMessage = hasError
+    ? activeRendered?.error ||
+      t("app.mermaidRenderFailed", { defaultValue: "Failed to render Mermaid chart" })
+    : null;
+  const loading = shouldRender && !svg && !hasError;
 
   const reservedHeightPx = fullscreen
     ? undefined
@@ -324,8 +360,8 @@ export function SpiritMermaidChart({
             cacheKey,
             retryKey,
             svg: "",
-            error:
-              renderError instanceof Error ? renderError.message : "Failed to render Mermaid chart",
+            error: renderError instanceof Error && renderError.message ? renderError.message : "",
+            hasError: true,
           });
         }
       }
@@ -391,16 +427,21 @@ export function SpiritMermaidChart({
     );
   }
 
-  if (error && !svg) {
+  if (hasError && errorMessage !== null && !svg) {
     return (
       <div className={cn("rounded-md bg-destructive/10 p-4", className)} ref={containerRef}>
-        <p className="font-mono text-destructive text-sm">Mermaid Error: {error}</p>
+        <p className="font-mono text-destructive text-sm">
+          {t("app.mermaidRenderError", {
+            error: errorMessage,
+            defaultValue: "Mermaid Error: {{error}}",
+          })}
+        </p>
         <button
           type="button"
-          className="mt-2 text-muted-foreground text-xs underline"
+          className="mt-2 rounded-sm text-muted-foreground text-xs underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
           onClick={() => setRetryKey((key) => key + 1)}
         >
-          Retry
+          {t("common.retry", { defaultValue: "Retry" })}
         </button>
       </div>
     );
@@ -418,7 +459,7 @@ export function SpiritMermaidChart({
         controlsAlwaysVisible={controlsAlwaysVisible}
       >
         <div
-          aria-label="Mermaid chart"
+          aria-label={t("app.mermaidChartLabel", { defaultValue: "Mermaid Diagram" })}
           className={cn(
             "flex w-full justify-center",
             fullscreen && "size-full items-center",

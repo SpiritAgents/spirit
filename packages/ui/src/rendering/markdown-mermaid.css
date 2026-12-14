@@ -200,6 +200,14 @@
 [data-streamdown="mermaid-block"]
   [data-streamdown="mermaid"]
   .spirit-mermaid-pan-zoom-controls
+  > button:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px color-mix(in oklab, var(--ring) 50%, transparent);
+}
+
+[data-streamdown="mermaid-block"]
+  [data-streamdown="mermaid"]
+  .spirit-mermaid-pan-zoom-controls
   > button:disabled {
   cursor: default;
   opacity: 0.5;
@@ -256,6 +264,27 @@
 [data-spirit-mermaid-preview] .spirit-mermaid-pan-zoom-controls > button:hover:not(:disabled) {
   background: color-mix(in oklab, var(--muted) 50%, transparent);
   color: var(--foreground);
+}
+
+[data-spirit-mermaid-preview] .spirit-mermaid-pan-zoom-controls > button:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px color-mix(in oklab, var(--ring) 50%, transparent);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  [data-streamdown="mermaid-block"]
+    [data-streamdown="mermaid"]
+    .spirit-mermaid-pan-zoom-controls.spirit-reduced-transparency-opaque,
+  [data-spirit-mermaid-preview]
+    .spirit-mermaid-pan-zoom-controls.spirit-reduced-transparency-opaque {
+    background: var(--background) !important;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+html.spirit-reduce-motion .spirit-mermaid-pan-zoom-content {
+  transition: none !important;
 }
 
 /* Do not set relative: otherwise pan-zoom would reference mermaid instead of mermaid-block, adding an extra layer of padding */
