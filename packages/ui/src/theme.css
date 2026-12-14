@@ -288,8 +288,12 @@ html.dark,
   background-position: var(--skeleton-shimmer-local-x, -999px) 50%;
 }
 
+html.spirit-reduce-motion [data-slot="skeleton"] {
+  background-image: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  [data-slot="skeleton"] {
+  html:not([data-spirit-reduce-motion="off"]) [data-slot="skeleton"] {
     background-image: none;
   }
 }
@@ -344,6 +348,12 @@ html.dark,
    left the animation class in place to replay as soon as the setting was turned off. */
 html.spirit-reduce-motion [data-slot="animated-collapse-content"] {
   animation-duration: 0s !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html:not([data-spirit-reduce-motion="off"]) [data-slot="animated-collapse-content"] {
+    animation-duration: 0s !important;
+  }
 }
 
 /*
