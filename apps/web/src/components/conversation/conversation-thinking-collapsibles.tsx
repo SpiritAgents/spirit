@@ -104,8 +104,8 @@ export function AssistantThinkingCollapsible({
     prevAutoExpandedRef.current = autoExpanded;
   }, [autoExpanded]);
 
-  const expanded = autoExpanded || manualOpen;
-  const interactive = !autoExpanded;
+  const expanded = showThinkingBody && (autoExpanded || manualOpen);
+  const interactive = showThinkingBody && !autoExpanded;
 
   if (!thinking && !reasoningLive) {
     return null;
@@ -125,23 +125,24 @@ export function AssistantThinkingCollapsible({
       }}
       className="min-w-0 py-0.5"
     >
-      <AnimatedCollapseTrigger
-        className={cn(
-          "group flex w-full min-w-0 items-center gap-1 text-left outline-none",
-          interactive
-            ? "cursor-pointer focus-visible:ring-2 focus-visible:ring-ring/50"
-            : "cursor-default",
-        )}
-      >
-        <ThinkingLabelWithShimmer active={thinkingActive} />
-        {interactive ? (
+      {interactive ? (
+        <AnimatedCollapseTrigger className="group flex w-full min-w-0 cursor-pointer items-center gap-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50">
+          <ThinkingLabelWithShimmer active={thinkingActive} />
           <ChevronRight
-            className={cn(TOOL_CARD_EXPAND_CHEVRON_CLASS, expanded && "rotate-90")}
+            className={cn(
+              TOOL_CARD_EXPAND_CHEVRON_CLASS,
+              "motion-reduce:transition-none",
+              expanded && "rotate-90",
+            )}
             aria-hidden
             strokeWidth={1.75}
           />
-        ) : null}
-      </AnimatedCollapseTrigger>
+        </AnimatedCollapseTrigger>
+      ) : (
+        <div className="flex w-full min-w-0 items-center gap-1">
+          <ThinkingLabelWithShimmer active={thinkingActive} />
+        </div>
+      )}
       {showThinkingBody ? (
         <AnimatedCollapseContent className="min-w-0">
           <div className="overflow-hidden pt-1.5 [&_p:last-child]:mb-0 [&_ul:last-child]:mb-0 [&_ol:last-child]:mb-0 [&_blockquote:last-child]:mb-0 [&_pre:last-child]:mb-0">
@@ -199,8 +200,8 @@ export function AssistantCompactionCollapsible({
     prevAutoExpandedRef.current = autoExpanded;
   }, [autoExpanded]);
 
-  const expanded = autoExpanded || manualOpen;
-  const interactive = !autoExpanded;
+  const expanded = showCompactionBody && (autoExpanded || manualOpen);
+  const interactive = showCompactionBody && !autoExpanded;
 
   return (
     <AnimatedCollapse
@@ -213,23 +214,24 @@ export function AssistantCompactionCollapsible({
       }}
       className="min-w-0 py-0.5"
     >
-      <AnimatedCollapseTrigger
-        className={cn(
-          "group flex w-full min-w-0 items-center gap-1 text-left outline-none",
-          interactive
-            ? "cursor-pointer focus-visible:ring-2 focus-visible:ring-ring/50"
-            : "cursor-default",
-        )}
-      >
-        <CompactionLabelWithShimmer active={compactionActive} />
-        {interactive ? (
+      {interactive ? (
+        <AnimatedCollapseTrigger className="group flex w-full min-w-0 cursor-pointer items-center gap-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50">
+          <CompactionLabelWithShimmer active={compactionActive} />
           <ChevronRight
-            className={cn(TOOL_CARD_EXPAND_CHEVRON_CLASS, expanded && "rotate-90")}
+            className={cn(
+              TOOL_CARD_EXPAND_CHEVRON_CLASS,
+              "motion-reduce:transition-none",
+              expanded && "rotate-90",
+            )}
             aria-hidden
             strokeWidth={1.75}
           />
-        ) : null}
-      </AnimatedCollapseTrigger>
+        </AnimatedCollapseTrigger>
+      ) : (
+        <div className="flex w-full min-w-0 items-center gap-1">
+          <CompactionLabelWithShimmer active={compactionActive} />
+        </div>
+      )}
       {showCompactionBody ? (
         <AnimatedCollapseContent className="min-w-0">
           <div className="overflow-hidden pt-1.5 [&_p:last-child]:mb-0 [&_ul:last-child]:mb-0 [&_ol:last-child]:mb-0 [&_blockquote:last-child]:mb-0 [&_pre:last-child]:mb-0">
