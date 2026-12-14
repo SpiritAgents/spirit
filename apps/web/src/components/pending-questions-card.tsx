@@ -194,6 +194,15 @@ export function PendingQuestionsCard({
               <ChevronLeft strokeWidth={1.75} />
               <span className="sr-only">{t("app.previousQuestion")}</span>
             </Button>
+            {questions.length > 1 ? (
+              <span
+                data-spirit-slot="question-step-counter"
+                aria-live="polite"
+                className="px-1 select-none text-xs tabular-nums text-muted-foreground"
+              >
+                {currentIndex + 1} / {questions.length}
+              </span>
+            ) : null}
             <Button
               type="button"
               variant="ghost"
@@ -238,6 +247,7 @@ export function PendingQuestionsCard({
                 <button
                   key={option.id}
                   type="button"
+                  aria-pressed={selected}
                   className={cn(questionOptionClass, selected && "bg-overlay-hover")}
                   disabled={questionsBusy}
                   onClick={() =>
@@ -273,16 +283,16 @@ export function PendingQuestionsCard({
               }))
             }
             onKeyDown={(event) => {
-              if (
-                event.key !== "Enter" ||
-                question.allowMultiple ||
-                event.nativeEvent.isComposing
-              ) {
+              if (event.key !== "Enter" || event.nativeEvent.isComposing || event.keyCode === 229) {
+                return;
+              }
+              if (question.allowMultiple && !event.metaKey && !event.ctrlKey) {
                 return;
               }
               event.preventDefault();
               handleContinue();
             }}
+            aria-label={t("app.customAnswerPlaceholder")}
             placeholder={t("app.customAnswerPlaceholder")}
             className={questionInputInnerClass}
             disabled={questionsBusy}
