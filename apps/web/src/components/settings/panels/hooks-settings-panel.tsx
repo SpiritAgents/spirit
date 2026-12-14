@@ -83,6 +83,7 @@ export function HooksSettingsPanel({
   const [matcher, setMatcher] = useState("");
   const [failClosed, setFailClosed] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
+  const [timeoutInvalid, setTimeoutInvalid] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const items = useMemo(
@@ -100,6 +101,8 @@ export function HooksSettingsPanel({
     setTimeoutValue("30");
     setMatcher("");
     setFailClosed(false);
+    setCreateError(null);
+    setTimeoutInvalid(false);
   };
 
   async function handleCreate() {
@@ -109,9 +112,11 @@ export function HooksSettingsPanel({
     }
     const parsedTimeout = timeout.trim() ? Number(timeout) : undefined;
     if (parsedTimeout !== undefined && (!Number.isFinite(parsedTimeout) || parsedTimeout <= 0)) {
+      setTimeoutInvalid(true);
       setCreateError(t("settings.hooksTimeoutInvalid"));
       return;
     }
+    setTimeoutInvalid(false);
     setCreateError(null);
     try {
       await onSaveHookEntry({
@@ -229,7 +234,9 @@ export function HooksSettingsPanel({
           <>
             {t("settings.deleteHookConfirmDescription")}
             {deleteError ? (
-              <span className="mt-2 block text-destructive">{deleteError}</span>
+              <span role="alert" className="mt-2 block text-destructive">
+                {deleteError}
+              </span>
             ) : null}
           </>
         }
@@ -260,6 +267,9 @@ export function HooksSettingsPanel({
       <Dialog
         open={addDialogOpen}
         onOpenChange={(open) => {
+          if (!open && hooksBusy) {
+            return;
+          }
           setAddDialogOpen(open);
           if (!open) {
             resetForm();
@@ -287,6 +297,7 @@ export function HooksSettingsPanel({
               <Select
                 value={event}
                 onValueChange={(value) => setEvent(value as DesktopHookEventName)}
+                disabled={hooksBusy}
               >
                 <SelectTrigger id="hook-event">
                   <SelectValue />
@@ -305,7 +316,13 @@ export function HooksSettingsPanel({
               <DesktopFormInput
                 id="hook-command"
                 value={command}
-                onChange={(e) => setCommand(e.target.value)}
+                disabled={hooksBusy}
+                onChange={(e) => {
+                  setCommand(e.target.value);
+                  if (!timeoutInvalid) {
+                    setCreateError(null);
+                  }
+                }}
                 placeholder="hooks/my-hook.sh"
                 autoComplete="off"
               />
@@ -315,19 +332,28 @@ export function HooksSettingsPanel({
               <DesktopFormInput
                 id="hook-timeout"
                 value={timeout}
+                disabled={hooksBusy}
+                aria-invalid={timeoutInvalid ? true : undefined}
+                aria-describedby={timeoutInvalid && createError ? "hook-create-error" : undefined}
                 onChange={(e) => {
                   setTimeoutValue(e.target.value);
+                  setTimeoutInvalid(false);
                   setCreateError(null);
                 }}
                 autoComplete="off"
               />
             </div>
-            {createError ? <p className="text-xs text-destructive">{createError}</p> : null}
+            {createError ? (
+              <p id="hook-create-error" role="alert" className="text-xs text-destructive">
+                {createError}
+              </p>
+            ) : null}
             <div className="grid gap-2">
               <Label htmlFor="hook-matcher">{t("settings.hooksMatcher")}</Label>
               <DesktopFormInput
                 id="hook-matcher"
                 value={matcher}
+                disabled={hooksBusy}
                 onChange={(e) => setMatcher(e.target.value)}
                 placeholder="shell"
                 autoComplete="off"
@@ -349,6 +375,7 @@ export function HooksSettingsPanel({
                 type="button"
                 variant="outline"
                 size="sm"
+                disabled={hooksBusy}
                 onClick={() => setAddDialogOpen(false)}
               >
                 {t("common.cancel")}
