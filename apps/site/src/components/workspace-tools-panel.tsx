@@ -384,7 +384,8 @@ export function WorkspaceToolsDock({
                   aria-selected={selected}
                   tabIndex={selected ? 0 : -1}
                   className={cn(
-                    `flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-t-md border border-transparent px-2 py-2 text-xs ${FONT_WEIGHT_NORMAL} transition-colors`,
+                    `flex min-w-0 flex-auto items-center justify-center gap-1.5 rounded-t-md border border-transparent px-2 py-2 text-xs ${FONT_WEIGHT_NORMAL} transition-colors`,
+                    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50",
                     instantHoverMotionClass,
                     selected
                       ? cn(
