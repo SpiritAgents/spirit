@@ -4,7 +4,13 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "vitest";
 
-import { WorkspacePtyManager } from "../../dist-electron/electron/workspace-pty.js";
+import {
+  DEFAULT_PTY_COLS,
+  DEFAULT_PTY_ROWS,
+  WorkspacePtyManager,
+  clampPtyCols,
+  clampPtyRows,
+} from "../../dist-electron/electron/workspace-pty.js";
 
 function createFakeWebContents() {
   const sent = [];
@@ -128,6 +134,76 @@ test("createSession returns an error result for missing, non-directory, or blank
         rows: 24,
       });
       assert.deepEqual(created, { ok: false, error: "cwd is not a valid directory" });
+    }
+  });
+});
+
+test("createSession defaults non-finite cols/rows to 80x24, sets COLORTERM=truecolor, and ignores non-finite resize", async () => {
+  assert.equal(clampPtyCols(Number.NaN), DEFAULT_PTY_COLS);
+  assert.equal(clampPtyCols(Number.POSITIVE_INFINITY), DEFAULT_PTY_COLS);
+  assert.equal(clampPtyCols(undefined), DEFAULT_PTY_COLS);
+  assert.equal(clampPtyCols(1), 2);
+  assert.equal(clampPtyCols(999), 512);
+  assert.equal(clampPtyRows(Number.NaN), DEFAULT_PTY_ROWS);
+  assert.equal(clampPtyRows(Number.NEGATIVE_INFINITY), DEFAULT_PTY_ROWS);
+  assert.equal(clampPtyRows(0), 1);
+  assert.equal(clampPtyRows(999), 256);
+
+  await withTempCwd(async (cwd) => {
+    const prevColorTerm = process.env.COLORTERM;
+    delete process.env.COLORTERM;
+    const spawnCalls = [];
+    const resizeCalls = [];
+    const fakePty = {
+      process: "zsh",
+      onData: () => ({ dispose() {} }),
+      onExit: () => ({ dispose() {} }),
+      pause: () => {},
+      resume: () => {},
+      write: () => {},
+      resize: (cols, rows) => {
+        resizeCalls.push({ cols, rows });
+      },
+      kill: () => {},
+    };
+    const manager = new WorkspacePtyManager({
+      loadPty: () => ({
+        spawn(file, args, options) {
+          spawnCalls.push({ file, args, options });
+          return fakePty;
+        },
+      }),
+    });
+
+    try {
+      const webContents = createFakeWebContents();
+      const created = manager.createSession(webContents, {
+        cwd,
+        cols: Number.NaN,
+        rows: Number.POSITIVE_INFINITY,
+      });
+      assert.equal(created.ok, true);
+      assert.equal(spawnCalls.length, 1);
+      assert.equal(spawnCalls[0].options.cols, DEFAULT_PTY_COLS);
+      assert.equal(spawnCalls[0].options.rows, DEFAULT_PTY_ROWS);
+      assert.equal(spawnCalls[0].options.env.COLORTERM, "truecolor");
+      if (process.platform === "darwin") {
+        assert.deepEqual(spawnCalls[0].args, ["-l"]);
+      }
+
+      // Non-finite resize calls are ignored; finite ones are clamped cleanly.
+      manager.resize(webContents, created.id, Number.NaN, 30);
+      manager.resize(webContents, created.id, 100, Number.POSITIVE_INFINITY);
+      assert.equal(resizeCalls.length, 0);
+
+      manager.resize(webContents, created.id, 120.8, 40.2);
+      assert.deepEqual(resizeCalls, [{ cols: 120, rows: 40 }]);
+    } finally {
+      if (prevColorTerm === undefined) {
+        delete process.env.COLORTERM;
+      } else {
+        process.env.COLORTERM = prevColorTerm;
+      }
     }
   });
 });

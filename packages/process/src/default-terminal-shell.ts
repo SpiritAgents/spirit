@@ -19,9 +19,37 @@ function firstExistingFile(candidates: string[]): string | undefined {
   return undefined;
 }
 
+/** POSIX / interactive login-capable shells that accept `-l` on macOS GUI launches. */
+const MACOS_LOGIN_SHELL_NAMES = new Set([
+  "ash",
+  "bash",
+  "csh",
+  "dash",
+  "fish",
+  "ksh",
+  "mksh",
+  "sh",
+  "tcsh",
+  "zsh",
+]);
+
+export function defaultInteractiveShellArgs(
+  shellFile: string,
+  platform: NodeJS.Platform = process.platform,
+): string[] {
+  if (platform !== "darwin") {
+    return [];
+  }
+  const base = path.basename(shellFile).toLowerCase();
+  // Packaged macOS GUI launches inherit launchd's minimal PATH; starting an interactive
+  // login shell ensures ~/.zprofile, /etc/zprofile, ~/.bash_profile, etc. are sourced.
+  return MACOS_LOGIN_SHELL_NAMES.has(base) ? ["-l"] : [];
+}
+
 /**
  * Host default shell (shared by the integrated terminal, system terminal, and shell tool).
  * Windows: prefer pwsh (PowerShell 7+), then Windows PowerShell, finally cmd.
+ * macOS: spawn interactive POSIX/fish shells as login shells (`-l`) so user PATH profiles load.
  * The SPIRIT_TERMINAL_SHELL environment variable can specify a full executable path.
  */
 export function defaultShellForPty(): { file: string; args: string[] } {
@@ -30,7 +58,7 @@ export function defaultShellForPty(): { file: string; args: string[] } {
     if (!existsSync(override)) {
       throw new Error(`SPIRIT_TERMINAL_SHELL does not exist: ${override}`);
     }
-    return { file: override, args: [] };
+    return { file: override, args: defaultInteractiveShellArgs(override) };
   }
 
   if (process.platform === "win32") {
@@ -53,8 +81,8 @@ export function defaultShellForPty(): { file: string; args: string[] } {
     return { file: comspec, args: [] };
   }
 
-  const shellPath = process.env.SHELL || "/bin/bash";
-  return { file: shellPath, args: [] };
+  const shellPath = process.env.SHELL || (process.platform === "darwin" ? "/bin/zsh" : "/bin/bash");
+  return { file: shellPath, args: defaultInteractiveShellArgs(shellPath) };
 }
 
 export function shellDisplayNameForResolvedShell(file: string): string {
