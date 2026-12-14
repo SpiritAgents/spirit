@@ -1,4 +1,4 @@
-import type { MutableRefObject } from "react";
+import { useCallback, type MutableRefObject } from "react";
 import type { TFunction } from "i18next";
 
 import { AppAutomationsSurface } from "@/components/app-shell/app-automations-surface";
@@ -14,6 +14,7 @@ import { ThreadSidebarShell } from "@/components/thread-sidebar-shell";
 import { ConversationSplitProvider } from "@/contexts/conversation-split-context";
 import { FocusedPaneComposerProvider } from "@/contexts/focused-pane-composer-context";
 import { McpAppWorkspaceTabBridgeProvider } from "@/contexts/mcp-app-workspace-tab-bridge";
+import { useThreadSidebarChrome } from "@/contexts/thread-sidebar-chrome-context";
 import type { useAppSurfaceNavigation } from "@/hooks/useAppSurfaceNavigation";
 import type { useApprovalPreviewDemo } from "@/hooks/useApprovalPreviewDemo";
 import type { useCompactionUiDemo } from "@/hooks/useCompactionUiDemo";
@@ -107,8 +108,71 @@ export function AppMainFrame({
   t,
   language,
 }: AppMainFrameProps) {
+  const { compactViewport, closeSidebar } = useThreadSidebarChrome();
+
+  const closeSidebarIfCompact = useCallback(() => {
+    if (compactViewport) {
+      closeSidebar();
+    }
+  }, [closeSidebar, compactViewport]);
+
+  const handleSidebarNewThread = useCallback(() => {
+    closeSidebarIfCompact();
+    onNewThread();
+  }, [closeSidebarIfCompact, onNewThread]);
+
+  const handleSidebarNewThreadInWorkspace = useCallback(
+    (workspaceRoot: string) => {
+      closeSidebarIfCompact();
+      onNewThreadInWorkspace(workspaceRoot);
+    },
+    [closeSidebarIfCompact, onNewThreadInWorkspace],
+  );
+
+  const handleSidebarSelectSession = useCallback(
+    (sessionId: string) => {
+      closeSidebarIfCompact();
+      onSelectSession(sessionId);
+    },
+    [closeSidebarIfCompact, onSelectSession],
+  );
+
+  const handleSidebarOpenMarketplace = useCallback(() => {
+    closeSidebarIfCompact();
+    surfaceNav.handleOpenMarketplace();
+  }, [closeSidebarIfCompact, surfaceNav]);
+
+  const handleSidebarOpenAutomations = useCallback(() => {
+    closeSidebarIfCompact();
+    surfaceNav.handleOpenAutomations();
+  }, [closeSidebarIfCompact, surfaceNav]);
+
+  const handleSidebarOpenSettings = useCallback(() => {
+    closeSidebarIfCompact();
+    surfaceNav.handleOpenSettings();
+  }, [closeSidebarIfCompact, surfaceNav]);
+
+  const handleSidebarSettingsTabChange = useCallback(
+    (tab: Parameters<typeof surfaceNav.handleSettingsTabChange>[0]) => {
+      closeSidebarIfCompact();
+      surfaceNav.handleSettingsTabChange(tab);
+    },
+    [closeSidebarIfCompact, surfaceNav],
+  );
+
+  const handleSidebarExtensionSettingsChange = useCallback(
+    (extensionId: string) => {
+      closeSidebarIfCompact();
+      surfaceNav.handleExtensionSettingsChange(extensionId);
+    },
+    [closeSidebarIfCompact, surfaceNav],
+  );
+
   return (
-    <div data-spirit-surface="main-frame" className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
+    <div
+      data-spirit-surface="main-frame"
+      className="relative isolate flex min-h-0 min-w-0 flex-1 overflow-hidden"
+    >
       <McpAppWorkspaceTabBridgeProvider
         openMcpAppTab={workspaceTools.openMcpAppTab}
         closeMcpAppTab={workspaceTools.closeMcpAppTab}
@@ -148,20 +212,20 @@ export function AppMainFrame({
                   userHomeDirectory={snapshot?.userHomeDirectory ?? null}
                   sessions={runtime.sessions}
                   activeSessionId={sidebarActiveSessionId}
-                  onNewThread={onNewThread}
-                  onNewThreadInWorkspace={onNewThreadInWorkspace}
-                  onSelectSession={onSelectSession}
-                  onOpenMarketplace={surfaceNav.handleOpenMarketplace}
-                  onOpenAutomations={surfaceNav.handleOpenAutomations}
-                  onOpenSettings={surfaceNav.handleOpenSettings}
+                  onNewThread={handleSidebarNewThread}
+                  onNewThreadInWorkspace={handleSidebarNewThreadInWorkspace}
+                  onSelectSession={handleSidebarSelectSession}
+                  onOpenMarketplace={handleSidebarOpenMarketplace}
+                  onOpenAutomations={handleSidebarOpenAutomations}
+                  onOpenSettings={handleSidebarOpenSettings}
                   onBackToSessions={surfaceNav.handleCloseSettings}
                   marketplaceActive={surfaceNav.marketplaceMode}
                   automationsActive={surfaceNav.automationsMode}
                   settingsTab={surfaceNav.settingsTab}
                   extensionSettingsId={surfaceNav.extensionSettingsId}
                   extensionSettingsItems={surfaceNav.extensionSettingsItems}
-                  onSettingsTabChange={surfaceNav.handleSettingsTabChange}
-                  onExtensionSettingsChange={surfaceNav.handleExtensionSettingsChange}
+                  onSettingsTabChange={handleSidebarSettingsTabChange}
+                  onExtensionSettingsChange={handleSidebarExtensionSettingsChange}
                   translucency={useTranslucency}
                   newThreadBusy={newThreadBusy}
                   deleteSessionBusy={sessionMutationBusy}

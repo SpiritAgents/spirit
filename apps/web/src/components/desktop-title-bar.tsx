@@ -302,7 +302,11 @@ export function DesktopTitleBar({
   onOpenSettings,
 }: DesktopTitleBarProps) {
   const headerRef = useRef<HTMLElement>(null);
-  const { open: threadSidebarOpen, widthPx: threadSidebarWidthPx } = useThreadSidebarChrome();
+  const {
+    open: threadSidebarOpen,
+    effectiveWidthPx: threadSidebarWidthPx,
+    compactViewport,
+  } = useThreadSidebarChrome();
   /** Under Blur, the trailing divider is anchored to the sidebar shell's right edge; it moves in sync with collapse/expand. */
   const partialBorder = useTranslucency;
   const solidTrailingTitleBar = useTranslucency && !useContentTranslucency;
@@ -340,7 +344,7 @@ export function DesktopTitleBar({
       <div
         className="flex h-full min-h-0 w-fit shrink-0 items-center gap-1 pl-2"
         style={
-          threadSidebarOpen
+          threadSidebarOpen && !compactViewport
             ? { minWidth: threadSidebarShellWidth(true, threadSidebarWidthPx) }
             : undefined
         }

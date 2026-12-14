@@ -18,7 +18,7 @@ export function useThreadSidebarShellRightInsetPx(
     const sync = () => {
       const anchor = anchorRef.current;
       const shell = document.querySelector(THREAD_SIDEBAR_SHELL_SELECTOR);
-      if (!anchor || !shell) {
+      if (!anchor || !shell || shell.getAttribute("data-overlay") === "true") {
         setInsetPx(0);
         return;
       }

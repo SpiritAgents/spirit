@@ -46,10 +46,38 @@ export const WORKSPACE_TOOLS_VIEWPORT_MAX_WIDTH_RATIO = 0.62;
 export const WORKSPACE_TOOLS_DEFAULT_WIDTH_RATIO = WORKSPACE_TOOLS_DEFAULT_WIDTH_PX / 1200;
 export const WORKSPACE_TOOLS_WIDTH_CSS_PROPERTY = "--spirit-workspace-tools-width";
 
+export const COMPACT_VIEWPORT_BREAKPOINT_PX = 768;
+export const CONVERSATION_MIN_WIDTH_PX = 320;
+
+export function isCompactViewportWidth(
+  viewportWidthPx = typeof window !== "undefined" ? window.innerWidth : 1200,
+): boolean {
+  return viewportWidthPx > 0 && viewportWidthPx < COMPACT_VIEWPORT_BREAKPOINT_PX;
+}
+
+export function computeDockedThreadSidebarMaxWidthPx(
+  viewportWidthPx = typeof window !== "undefined" ? window.innerWidth : 1200,
+  workspaceToolsOpen = false,
+): number {
+  const baseMax = computeThreadSidebarMaxWidthPx();
+  const reservedToolsPx = workspaceToolsOpen
+    ? WORKSPACE_TOOLS_MIN_WIDTH_PX + WORKSPACE_TOOLS_RESIZE_SEPARATOR_PX
+    : 0;
+  const conversationBudgetMax = viewportWidthPx - CONVERSATION_MIN_WIDTH_PX - reservedToolsPx;
+  return Math.max(THREAD_SIDEBAR_MIN_WIDTH_PX, Math.min(baseMax, conversationBudgetMax));
+}
+
 export function computeWorkspaceToolsMaxWidthPx(
   viewportWidthPx = typeof window !== "undefined" ? window.innerWidth : 1200,
+  reservedSidebarWidthPx = 0,
 ): number {
-  return Math.round(viewportWidthPx * WORKSPACE_TOOLS_VIEWPORT_MAX_WIDTH_RATIO);
+  const ratioMax = Math.round(viewportWidthPx * WORKSPACE_TOOLS_VIEWPORT_MAX_WIDTH_RATIO);
+  const conversationBudgetMax =
+    viewportWidthPx -
+    reservedSidebarWidthPx -
+    CONVERSATION_MIN_WIDTH_PX -
+    WORKSPACE_TOOLS_RESIZE_SEPARATOR_PX;
+  return Math.max(WORKSPACE_TOOLS_MIN_WIDTH_PX, Math.min(ratioMax, conversationBudgetMax));
 }
 
 function clampWorkspaceToolsWidthRatio(ratio: number, viewportWidthPx: number): number {
@@ -90,7 +118,7 @@ export function workspaceToolsWidthExpression(
 ): string {
   const maxWidth =
     maxWidthPx === undefined
-      ? `round(nearest, ${WORKSPACE_TOOLS_VIEWPORT_MAX_WIDTH_RATIO * 100}vw, 1px)`
+      ? `min(round(nearest, ${WORKSPACE_TOOLS_VIEWPORT_MAX_WIDTH_RATIO * 100}vw, 1px), max(${minWidthPx}px, calc(100vw - var(--spirit-thread-sidebar-shell-width, 0px) - ${CONVERSATION_MIN_WIDTH_PX + WORKSPACE_TOOLS_RESIZE_SEPARATOR_PX}px)))`
       : `${maxWidthPx}px`;
   return `min(${maxWidth}, max(${minWidthPx}px, round(nearest, ${widthRatio * 100}vw, 1px)))`;
 }

@@ -1,0 +1,552 @@
+/**
+ * @vitest-environment jsdom
+ */
+import "./setup";
+
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { TooltipProvider } from "@spiritagent/ui/tooltip";
+
+import { ThreadSidebarShell } from "@/components/thread-sidebar-shell";
+import { WorkspaceToolsDock } from "@/components/workspace-tools-panel";
+import {
+  ThreadSidebarChromeProvider,
+  useThreadSidebarChrome,
+} from "@/contexts/thread-sidebar-chrome-context";
+import {
+  WorkspaceToolsChromeProvider,
+  useWorkspaceToolsChrome,
+  useWorkspaceToolsChromeActions,
+  useWorkspaceToolsChromeFullScreen,
+  useWorkspaceToolsChromeOpen,
+} from "@/contexts/workspace-tools-chrome-context";
+import i18n from "@/lib/i18n";
+import {
+  COMPACT_VIEWPORT_BREAKPOINT_PX,
+  CONVERSATION_MIN_WIDTH_PX,
+  WORKSPACE_TOOLS_MIN_WIDTH_PX,
+  WORKSPACE_TOOLS_RESIZE_SEPARATOR_PX,
+  computeDockedThreadSidebarMaxWidthPx,
+  computeWorkspaceToolsMaxWidthPx,
+  isCompactViewportWidth,
+  readWorkspaceToolsFullScreen,
+  workspaceToolsWidthExpression,
+  writeWorkspaceToolsFullScreen,
+} from "@/lib/layout-prefs";
+
+vi.mock("@spiritagent/ui/rendering/use-workspace-tools-shell-horizontal-divider", () => ({
+  useWorkspaceToolsShellHorizontalDivider: () => {},
+}));
+
+vi.mock("@/components/workspace-tools-floating-composer", () => ({
+  WorkspaceToolsFloatingComposer: ({ visible }: { visible: boolean }) => (
+    <div data-spirit-surface="workspace-tools-floating-composer" data-visible={String(visible)} />
+  ),
+}));
+
+function setViewportWidth(width: number): void {
+  Object.defineProperty(window, "innerWidth", {
+    configurable: true,
+    writable: true,
+    value: width,
+  });
+  window.dispatchEvent(new Event("resize"));
+}
+
+function SidebarProbe() {
+  const chrome = useThreadSidebarChrome();
+  return (
+    <div>
+      <button type="button" onClick={chrome.toggle}>
+        toggle-sidebar
+      </button>
+      <span data-testid="sidebar-state">
+        {JSON.stringify({
+          open: chrome.open,
+          compactViewport: chrome.compactViewport,
+          effectiveWidthPx: chrome.effectiveWidthPx,
+          dockedMaxWidthPx: chrome.dockedMaxWidthPx,
+        })}
+      </span>
+    </div>
+  );
+}
+
+function ToolsProbe() {
+  const open = useWorkspaceToolsChromeOpen();
+  const fullScreen = useWorkspaceToolsChromeFullScreen();
+  const { chromePinned } = useWorkspaceToolsChrome();
+  const { setOpen, toggle, enterFullScreen } = useWorkspaceToolsChromeActions();
+  return (
+    <div>
+      <button type="button" onClick={() => setOpen((current) => !current)}>
+        toggle-tools
+      </button>
+      <button type="button" onClick={toggle}>
+        chrome-toggle-tools
+      </button>
+      <button type="button" onClick={enterFullScreen}>
+        enter-fullscreen
+      </button>
+      <span data-testid="tools-open">{String(open)}</span>
+      <span data-testid="tools-fullscreen">{String(fullScreen)}</span>
+      <span data-testid="tools-chrome-pinned">{String(chromePinned)}</span>
+    </div>
+  );
+}
+
+describe("responsive shell layout", () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    setViewportWidth(1200);
+    Object.defineProperty(window, "matchMedia", {
+      configurable: true,
+      writable: true,
+      value: vi.fn().mockImplementation((query: string) => ({
+        matches: false,
+        media: query,
+        onchange: null,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    });
+  });
+
+  afterEach(() => {
+    setViewportWidth(1200);
+    document.documentElement.style.removeProperty("--spirit-thread-sidebar-shell-width");
+    document.documentElement.style.removeProperty("--spirit-thread-sidebar-width");
+  });
+
+  it("clamps docked sidebar and workspace tools widths to preserve minimum conversation width", () => {
+    expect(isCompactViewportWidth(390)).toBe(true);
+    expect(isCompactViewportWidth(COMPACT_VIEWPORT_BREAKPOINT_PX - 1)).toBe(true);
+    expect(isCompactViewportWidth(COMPACT_VIEWPORT_BREAKPOINT_PX)).toBe(false);
+
+    const sidebarMaxAt768WithTools = computeDockedThreadSidebarMaxWidthPx(768, true);
+    expect(sidebarMaxAt768WithTools).toBe(
+      768 -
+        CONVERSATION_MIN_WIDTH_PX -
+        WORKSPACE_TOOLS_MIN_WIDTH_PX -
+        WORKSPACE_TOOLS_RESIZE_SEPARATOR_PX,
+    );
+
+    const toolsMaxAt800WithSidebar = computeWorkspaceToolsMaxWidthPx(800, 200);
+    expect(
+      800 - 200 - toolsMaxAt800WithSidebar - WORKSPACE_TOOLS_RESIZE_SEPARATOR_PX,
+    ).toBeGreaterThanOrEqual(CONVERSATION_MIN_WIDTH_PX);
+
+    expect(workspaceToolsWidthExpression(0.35)).toContain(
+      "var(--spirit-thread-sidebar-shell-width, 0px)",
+    );
+    expect(workspaceToolsWidthExpression(0.35)).toContain(
+      `${CONVERSATION_MIN_WIDTH_PX + WORKSPACE_TOOLS_RESIZE_SEPARATOR_PX}px`,
+    );
+  });
+
+  it("auto-collapses the thread sidebar into an overlay drawer on compact viewports and closes on backdrop or Escape", () => {
+    setViewportWidth(390);
+
+    render(
+      <WorkspaceToolsChromeProvider>
+        <ThreadSidebarChromeProvider>
+          <SidebarProbe />
+          <ThreadSidebarShell>
+            <div>Sidebar Content</div>
+          </ThreadSidebarShell>
+        </ThreadSidebarChromeProvider>
+      </WorkspaceToolsChromeProvider>,
+    );
+
+    const shell = document.querySelector<HTMLElement>(
+      '[data-spirit-surface="thread-sidebar-shell"]',
+    );
+    expect(shell).not.toBeNull();
+    expect(shell?.getAttribute("data-overlay")).toBe("true");
+    expect(shell?.style.width).toBe("0px");
+    expect(
+      document.documentElement.style.getPropertyValue("--spirit-thread-sidebar-shell-width"),
+    ).toBe("0px");
+
+    const backdrop = document.querySelector<HTMLElement>(
+      '[data-spirit-surface="thread-sidebar-backdrop"]',
+    );
+    expect(backdrop).not.toBeNull();
+    expect(backdrop?.getAttribute("data-state")).toBe("closed");
+    expect(backdrop?.className).toContain("bg-black/20");
+    expect(backdrop?.className).toContain("transition-opacity");
+    expect(backdrop?.className).toContain("duration-100");
+    expect(backdrop?.className).toContain("opacity-0");
+    expect(backdrop?.className).toContain("pointer-events-none");
+
+    fireEvent.click(screen.getByRole("button", { name: "toggle-sidebar" }));
+    expect(shell?.style.width).toBe("min(200px, 85vw)");
+    expect(backdrop?.getAttribute("data-state")).toBe("open");
+    expect(backdrop?.className).toContain("opacity-100");
+    expect(backdrop?.className).not.toContain("pointer-events-none");
+    expect(
+      document.documentElement.style.getPropertyValue("--spirit-thread-sidebar-shell-width"),
+    ).toBe("0px");
+
+    fireEvent.click(backdrop!);
+    expect(shell?.style.width).toBe("0px");
+    expect(backdrop?.getAttribute("data-state")).toBe("closed");
+
+    // Register a window-level Settings Escape handler before opening the drawer (matching App mount order).
+    let settingsClosed = false;
+    const onSettingsEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented) {
+        event.preventDefault();
+        settingsClosed = true;
+      }
+    };
+    window.addEventListener("keydown", onSettingsEscape);
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "toggle-sidebar" }));
+      expect(shell?.style.width).toBe("min(200px, 85vw)");
+
+      // 1st Escape closes the topmost overlay sidebar drawer while keeping Settings open.
+      act(() => {
+        fireEvent.keyDown(document.body, { key: "Escape" });
+      });
+      expect(shell?.style.width).toBe("0px");
+      expect(settingsClosed).toBe(false);
+
+      // 2nd Escape reaches the window-level Settings handler now that the drawer is closed.
+      act(() => {
+        fireEvent.keyDown(document.body, { key: "Escape" });
+      });
+      expect(settingsClosed).toBe(true);
+    } finally {
+      window.removeEventListener("keydown", onSettingsEscape);
+    }
+  });
+
+  it("auto-collapses an open desktop sidebar when resizing below the compact breakpoint and restores when widening back", () => {
+    setViewportWidth(1200);
+
+    render(
+      <WorkspaceToolsChromeProvider>
+        <ThreadSidebarChromeProvider>
+          <SidebarProbe />
+        </ThreadSidebarChromeProvider>
+      </WorkspaceToolsChromeProvider>,
+    );
+
+    expect(JSON.parse(screen.getByTestId("sidebar-state").textContent ?? "{}").open).toBe(true);
+
+    act(() => {
+      setViewportWidth(390);
+    });
+    expect(JSON.parse(screen.getByTestId("sidebar-state").textContent ?? "{}")).toMatchObject({
+      open: false,
+      compactViewport: true,
+    });
+
+    act(() => {
+      setViewportWidth(1024);
+    });
+    expect(JSON.parse(screen.getByTestId("sidebar-state").textContent ?? "{}")).toMatchObject({
+      open: true,
+      compactViewport: false,
+    });
+  });
+
+  it("enters real full-screen mode on compact viewports with floating composer and exits back to closed", () => {
+    setViewportWidth(390);
+
+    render(
+      <TooltipProvider>
+        <WorkspaceToolsChromeProvider>
+          <ThreadSidebarChromeProvider>
+            <ToolsProbe />
+            <WorkspaceToolsDock
+              workspaceRoot="/workspace"
+              listExplorerChildren={async () => ({ entries: [] })}
+              readWorkspaceTextFile={async () => ({ text: "" })}
+              writeWorkspaceTextFile={async () => {}}
+              readHostTextFile={async () => ({ text: "" })}
+              writeHostTextFile={async () => {}}
+              plan={{ path: "", exists: false }}
+              tabs={[{ id: "files-1", kind: "built-in", builtInKind: "files" }]}
+              activeTabId="files-1"
+              onTabsChange={() => {}}
+              onActiveTabIdChange={() => {}}
+              widthRatio={0.35}
+              onWidthRatioChange={() => {}}
+              readGitWorkingTree={async () => ({
+                isRepository: false,
+                changes: [],
+              })}
+              readGitHistory={async () => ({
+                isRepository: false,
+                commits: [],
+                rows: [],
+                hasMore: false,
+                logCommits: [],
+              })}
+              readGitCommitMessage={async () => ({
+                isRepository: false,
+                oid: "",
+                subject: "",
+                author: "",
+                authoredAt: "",
+                fullMessage: "",
+              })}
+              submitGitChip={async () => false}
+            />
+          </ThreadSidebarChromeProvider>
+        </WorkspaceToolsChromeProvider>
+      </TooltipProvider>,
+    );
+
+    const shell = document.getElementById("workspace-tools-panel-shell");
+    const floatingComposer = document.querySelector<HTMLElement>(
+      '[data-spirit-surface="workspace-tools-floating-composer"]',
+    );
+    expect(shell?.style.width).toBe("0px");
+    expect(screen.getByTestId("tools-fullscreen").textContent).toBe("false");
+    expect(floatingComposer?.getAttribute("data-visible")).toBe("false");
+
+    fireEvent.click(screen.getByRole("button", { name: "chrome-toggle-tools" }));
+    expect(shell?.style.width).toBe("100%");
+    expect(screen.getByTestId("tools-open").textContent).toBe("true");
+    expect(screen.getByTestId("tools-fullscreen").textContent).toBe("true");
+    expect(screen.getByTestId("tools-chrome-pinned").textContent).toBe("true");
+    expect(floatingComposer?.getAttribute("data-visible")).toBe("true");
+    // Compact full-screen does not overwrite the desktop persisted full-screen preference.
+    expect(readWorkspaceToolsFullScreen()).toBe(false);
+
+    // Clicking the real full-screen toggle button (Shift+Cmd+M) closes cleanly on compact viewports.
+    const exitFullScreenBtn = screen.getByRole("button", {
+      name: i18n.t("workspace.exitFullScreen"),
+    });
+    fireEvent.click(exitFullScreenBtn);
+    expect(screen.getByTestId("tools-open").textContent).toBe("false");
+    expect(screen.getByTestId("tools-fullscreen").textContent).toBe("false");
+    expect(floatingComposer?.getAttribute("data-visible")).toBe("false");
+    expect(shell?.style.width).toBe("0px");
+  });
+
+  it("elevates docked tools to real full-screen when narrowing below 768px and returns to docked when widening back", () => {
+    setViewportWidth(1200);
+
+    render(
+      <TooltipProvider>
+        <WorkspaceToolsChromeProvider>
+          <ThreadSidebarChromeProvider>
+            <ToolsProbe />
+            <WorkspaceToolsDock
+              workspaceRoot="/workspace"
+              listExplorerChildren={async () => ({ entries: [] })}
+              readWorkspaceTextFile={async () => ({ text: "" })}
+              writeWorkspaceTextFile={async () => {}}
+              readHostTextFile={async () => ({ text: "" })}
+              writeHostTextFile={async () => {}}
+              plan={{ path: "", exists: false }}
+              tabs={[{ id: "files-1", kind: "built-in", builtInKind: "files" }]}
+              activeTabId="files-1"
+              onTabsChange={() => {}}
+              onActiveTabIdChange={() => {}}
+              widthRatio={0.35}
+              onWidthRatioChange={() => {}}
+              readGitWorkingTree={async () => ({
+                isRepository: false,
+                changes: [],
+              })}
+              readGitHistory={async () => ({
+                isRepository: false,
+                commits: [],
+                rows: [],
+                hasMore: false,
+                logCommits: [],
+              })}
+              readGitCommitMessage={async () => ({
+                isRepository: false,
+                oid: "",
+                subject: "",
+                author: "",
+                authoredAt: "",
+                fullMessage: "",
+              })}
+              submitGitChip={async () => false}
+            />
+          </ThreadSidebarChromeProvider>
+        </WorkspaceToolsChromeProvider>
+      </TooltipProvider>,
+    );
+
+    const shell = document.getElementById("workspace-tools-panel-shell");
+    const floatingComposer = document.querySelector<HTMLElement>(
+      '[data-spirit-surface="workspace-tools-floating-composer"]',
+    );
+
+    // Open docked on desktop
+    fireEvent.click(screen.getByRole("button", { name: "chrome-toggle-tools" }));
+    expect(screen.getByTestId("tools-open").textContent).toBe("true");
+    expect(screen.getByTestId("tools-fullscreen").textContent).toBe("false");
+    expect(floatingComposer?.getAttribute("data-visible")).toBe("false");
+
+    // Narrowing below 768px transitions seamlessly into full-screen with floating composer
+    act(() => {
+      setViewportWidth(640);
+    });
+    expect(screen.getByTestId("tools-open").textContent).toBe("true");
+    expect(screen.getByTestId("tools-fullscreen").textContent).toBe("true");
+    expect(shell?.style.width).toBe("100%");
+    expect(floatingComposer?.getAttribute("data-visible")).toBe("true");
+
+    // Widening back above 768px returns to docked side-by-side mode
+    act(() => {
+      setViewportWidth(1200);
+    });
+    expect(screen.getByTestId("tools-open").textContent).toBe("true");
+    expect(screen.getByTestId("tools-fullscreen").textContent).toBe("false");
+    expect(floatingComposer?.getAttribute("data-visible")).toBe("false");
+  });
+
+  it("handles persisted full-screen state on compact viewports and clears it on close", () => {
+    setViewportWidth(390);
+    writeWorkspaceToolsFullScreen(true);
+
+    render(
+      <TooltipProvider>
+        <WorkspaceToolsChromeProvider>
+          <ThreadSidebarChromeProvider>
+            <ToolsProbe />
+            <WorkspaceToolsDock
+              workspaceRoot="/workspace"
+              listExplorerChildren={async () => ({ entries: [] })}
+              readWorkspaceTextFile={async () => ({ text: "" })}
+              writeWorkspaceTextFile={async () => {}}
+              readHostTextFile={async () => ({ text: "" })}
+              writeHostTextFile={async () => {}}
+              plan={{ path: "", exists: false }}
+              tabs={[{ id: "files-1", kind: "built-in", builtInKind: "files" }]}
+              activeTabId="files-1"
+              onTabsChange={() => {}}
+              onActiveTabIdChange={() => {}}
+              widthRatio={0.35}
+              onWidthRatioChange={() => {}}
+              readGitWorkingTree={async () => ({
+                isRepository: false,
+                changes: [],
+              })}
+              readGitHistory={async () => ({
+                isRepository: false,
+                commits: [],
+                rows: [],
+                hasMore: false,
+                logCommits: [],
+              })}
+              readGitCommitMessage={async () => ({
+                isRepository: false,
+                oid: "",
+                subject: "",
+                author: "",
+                authoredAt: "",
+                fullMessage: "",
+              })}
+              submitGitChip={async () => false}
+            />
+          </ThreadSidebarChromeProvider>
+        </WorkspaceToolsChromeProvider>
+      </TooltipProvider>,
+    );
+
+    const shell = document.getElementById("workspace-tools-panel-shell");
+    const split = shell?.querySelector<HTMLElement>("[data-workspace-tools-split]");
+    const floatingComposer = document.querySelector<HTMLElement>(
+      '[data-spirit-surface="workspace-tools-floating-composer"]',
+    );
+    expect(screen.getByTestId("tools-fullscreen").textContent).toBe("true");
+    expect(floatingComposer?.getAttribute("data-visible")).toBe("true");
+
+    fireEvent.click(screen.getByRole("button", { name: "chrome-toggle-tools" }));
+    expect(screen.getByTestId("tools-open").textContent).toBe("false");
+    expect(screen.getByTestId("tools-fullscreen").textContent).toBe("false");
+    expect(readWorkspaceToolsFullScreen()).toBe(false);
+    expect(shell?.style.width).toBe("0px");
+    expect(split?.style.width).toBe("");
+
+    fireEvent.click(screen.getByRole("button", { name: "enter-fullscreen" }));
+    expect(screen.getByTestId("tools-open").textContent).toBe("true");
+    expect(screen.getByTestId("tools-fullscreen").textContent).toBe("true");
+    expect(readWorkspaceToolsFullScreen()).toBe(false);
+    expect(shell?.style.width).toBe("100%");
+    expect(split?.style.width).toBe("");
+  });
+
+  it("preserves macOS windowed traffic-lights clearance on compact WorkspaceToolsDock tab bar when open", () => {
+    setViewportWidth(390);
+    Object.defineProperty(window, "spiritDesktop", {
+      configurable: true,
+      writable: true,
+      value: { platform: "darwin" },
+    });
+
+    try {
+      render(
+        <TooltipProvider>
+          <WorkspaceToolsChromeProvider>
+            <ThreadSidebarChromeProvider>
+              <ToolsProbe />
+              <WorkspaceToolsDock
+                workspaceRoot="/workspace"
+                listExplorerChildren={async () => ({ entries: [] })}
+                readWorkspaceTextFile={async () => ({ text: "" })}
+                writeWorkspaceTextFile={async () => {}}
+                readHostTextFile={async () => ({ text: "" })}
+                writeHostTextFile={async () => {}}
+                plan={{ path: "", exists: false }}
+                tabs={[]}
+                activeTabId=""
+                onTabsChange={() => {}}
+                onActiveTabIdChange={() => {}}
+                widthRatio={0.35}
+                onWidthRatioChange={() => {}}
+                readGitWorkingTree={async () => ({
+                  isRepository: false,
+                  changes: [],
+                })}
+                readGitHistory={async () => ({
+                  isRepository: false,
+                  commits: [],
+                  rows: [],
+                  hasMore: false,
+                  logCommits: [],
+                })}
+                readGitCommitMessage={async () => ({
+                  isRepository: false,
+                  oid: "",
+                  subject: "",
+                  author: "",
+                  authoredAt: "",
+                  fullMessage: "",
+                })}
+                submitGitChip={async () => false}
+              />
+            </ThreadSidebarChromeProvider>
+          </WorkspaceToolsChromeProvider>
+        </TooltipProvider>,
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: "chrome-toggle-tools" }));
+      const tabsBar = document.querySelector<HTMLElement>(
+        '[data-spirit-surface="workspace-tool-tabs"]',
+      );
+      expect(tabsBar?.style.marginLeft).toBe(
+        "calc(var(--spirit-macos-traffic-lights-inset-left) + 6rem)",
+      );
+    } finally {
+      Object.defineProperty(window, "spiritDesktop", {
+        configurable: true,
+        writable: true,
+        value: undefined,
+      });
+    }
+  });
+});

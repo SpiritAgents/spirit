@@ -328,9 +328,15 @@ function WorkspaceToolsDockShell({
   const open = useWorkspaceToolsChromeOpen();
   const fullScreen = useWorkspaceToolsChromeFullScreen();
   const widthFlight = useWorkspaceToolsChromeWidthFlight();
+  const {
+    open: threadSidebarOpen,
+    effectiveWidthPx: threadSidebarWidthPx,
+    compactViewport,
+  } = useThreadSidebarChrome();
   // Fill mode: split/aside track the shell's (possibly animating) width instead of fixed px, so
   // full-screen flights and the settled 100% state never show a full shell with underfilled content.
   const fillMode = fullScreen || widthFlight !== null;
+  const sidebarOccupiedWidthPx = !compactViewport && threadSidebarOpen ? threadSidebarWidthPx : 0;
   const dragRef = useRef<{ startX: number; startWidth: number } | null>(null);
   const dragCursor = useDragResizeCursor();
   const shellRef = useRef<HTMLDivElement>(null);
@@ -344,7 +350,9 @@ function WorkspaceToolsDockShell({
     asideRef.current?.focus({ preventScroll: true });
     setWorkspacePanelRegionActive(true);
   }, [open, fullScreen]);
-  const [viewportMaxWidthPx, setViewportMaxWidthPx] = useState(computeWorkspaceToolsMaxWidthPx);
+  const [viewportMaxWidthPx, setViewportMaxWidthPx] = useState(() =>
+    computeWorkspaceToolsMaxWidthPx(undefined, sidebarOccupiedWidthPx),
+  );
   const maxWidthPx = Math.max(minWidthPx, maxWidthPxProp ?? viewportMaxWidthPx);
   const widthPx = Math.min(
     maxWidthPx,
@@ -356,11 +364,12 @@ function WorkspaceToolsDockShell({
       return;
     }
     const onWindowResize = () => {
-      setViewportMaxWidthPx(computeWorkspaceToolsMaxWidthPx());
+      setViewportMaxWidthPx(computeWorkspaceToolsMaxWidthPx(undefined, sidebarOccupiedWidthPx));
     };
+    onWindowResize();
     window.addEventListener("resize", onWindowResize);
     return () => window.removeEventListener("resize", onWindowResize);
-  }, [maxWidthPxProp]);
+  }, [maxWidthPxProp, sidebarOccupiedWidthPx]);
 
   useEffect(() => {
     if (!open) {
@@ -371,10 +380,13 @@ function WorkspaceToolsDockShell({
   const clampWidth = useCallback(
     (value: number) =>
       Math.min(
-        Math.max(minWidthPx, maxWidthPxProp ?? computeWorkspaceToolsMaxWidthPx()),
+        Math.max(
+          minWidthPx,
+          maxWidthPxProp ?? computeWorkspaceToolsMaxWidthPx(undefined, sidebarOccupiedWidthPx),
+        ),
         Math.max(minWidthPx, value),
       ),
-    [minWidthPx, maxWidthPxProp],
+    [minWidthPx, maxWidthPxProp, sidebarOccupiedWidthPx],
   );
 
   const applyDragWidthPx = useCallback(
@@ -655,9 +667,10 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
   const workspaceToolsOpen = useWorkspaceToolsChromeOpen();
   const workspaceToolsFullScreen = useWorkspaceToolsChromeFullScreen();
   const hasNewThreadChrome = useWorkspaceToolsNewThreadChrome();
-  const { open: threadSidebarOpen } = useThreadSidebarChrome();
+  const { open: threadSidebarOpen, compactViewport } = useThreadSidebarChrome();
   const darwinElectron = isDarwinElectronShell();
   const darwinWindowFullscreen = useDarwinWindowFullscreen(darwinElectron);
+  const pinSidebarToggleOnDarwin = darwinElectron && !darwinWindowFullscreen;
   const workspaceToolsOpenRef = useRef(workspaceToolsOpen);
   useLayoutEffect(() => {
     workspaceToolsOpenRef.current = workspaceToolsOpen;
@@ -936,8 +949,8 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
   const plusSlot = !threadSidebarOpen && hasNewThreadChrome;
   const toolTabsPaddingLeft = !workspaceToolsFullScreen
     ? undefined
-    : darwinElectron && !darwinWindowFullscreen
-      ? threadSidebarOpen
+    : pinSidebarToggleOnDarwin
+      ? threadSidebarOpen && !compactViewport
         ? undefined
         : plusSlot
           ? "calc(var(--spirit-macos-traffic-lights-inset-left) + 8rem)"
