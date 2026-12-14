@@ -14,7 +14,11 @@ import {
   type DesktopWorkspaceBinding,
   type HostMetadataSummary,
 } from "@spiritagent/sessions/host/storage";
-import { applyGitRevision, readWorkspaceGitSnapshot } from "@spiritagent/workspace/git";
+import {
+  applyGitRevision,
+  readPrimaryRepoRoot,
+  readWorkspaceGitSnapshot,
+} from "@spiritagent/workspace/git";
 import type { SessionRegistry } from "@spiritagent/sessions/host/session-registry";
 import type { DesktopToolExecutor } from "@spiritagent/sessions/host/tool-executor";
 import type {
@@ -62,11 +66,12 @@ export interface HostInitializationContext {
   resetStreamingPlacementState(full: boolean): void;
   seedBuiltInExtensions(): Promise<void>;
   refreshExtensionsList(options?: { metadataOnly?: boolean }): Promise<void>;
-  refreshRuntime(): Promise<void>;
+  refreshRuntime(options?: { skipPlanSync?: boolean }): Promise<void>;
   refreshLspSnapshot(): Promise<void>;
   deactivateExtensions(): Promise<void>;
   invalidateExtensionWarmup(): void;
   scheduleExtensionWarmup(trigger: ExtensionWarmupTrigger): void;
+  notifyWorkspaceStartup?(workspaceRoot: string): void;
   loadDesktopPlanSnapshot(planPath: string, existsHint?: boolean): Promise<PlanSnapshot>;
   /** Fires once per full (re)initialization, after the workspace root lands in state. */
   evaluateWorkspaceTasksTrust(reason: string): void;
@@ -90,10 +95,15 @@ export async function ensureInitializedCommand(
     ? path.resolve(workspaceRootOverride.trim())
     : undefined;
 
+  const wasInitialized = ctx.initialized();
   const loadedConfig = await loadConfig();
   applyLlmClientVersionFromApp();
-  await ensureBuiltInSkills(spiritDataDir());
-  await ensurePersonalMarketplace(spiritDataDir());
+  if (!wasInitialized) {
+    await Promise.all([
+      ensureBuiltInSkills(spiritDataDir()),
+      ensurePersonalMarketplace(spiritDataDir()),
+    ]);
+  }
   const previousState = ctx.state();
   const previousBinding = normalizeWorkspaceBinding(
     previousState?.workspaceBinding ?? loadedConfig.workspaceBinding,
@@ -114,17 +124,20 @@ export async function ensureInitializedCommand(
         loadedConfig.recentWorkspaces?.[0] ??
         discoverWorkspaceRoot());
 
-  if (
-    options.fastPath === true &&
-    ctx.initialized() &&
+  const sameWorkspaceAndBinding = Boolean(
+    wasInitialized &&
     previousState?.workspaceRoot &&
     sameWorkspaceRoot(previousState.workspaceRoot, workspaceRoot) &&
-    previousBinding === workspaceBinding
-  ) {
+    previousBinding === workspaceBinding,
+  );
+
+  if (options.fastPath === true && sameWorkspaceAndBinding) {
     return;
   }
 
-  const git = await readWorkspaceGitSnapshot(workspaceRoot);
+  // Kick off git status immediately so it overlaps with config/metadata/runtime work.
+  const gitPromise = readWorkspaceGitSnapshot(workspaceRoot);
+
   let lastProjectWorkspaceRoot = loadedConfig.lastProjectWorkspaceRoot;
   if (
     workspaceBinding === "none" &&
@@ -136,16 +149,16 @@ export async function ensureInitializedCommand(
   }
 
   const preserveRecent = workspaceBinding === "none" || options.preserveRecentWorkspaces === true;
+  const primaryRepoRoot = preserveRecent
+    ? undefined
+    : await readPrimaryRepoRoot(workspaceRoot).catch(() => undefined);
   const config = {
     ...loadedConfig,
     workspaceBinding,
     ...(lastProjectWorkspaceRoot ? { lastProjectWorkspaceRoot } : {}),
     recentWorkspaces: preserveRecent
       ? (loadedConfig.recentWorkspaces ?? [])
-      : mergeRecentWorkspaceRoots(
-          loadedConfig.recentWorkspaces,
-          git.primaryRepoRoot ?? workspaceRoot,
-        ),
+      : mergeRecentWorkspaceRoots(loadedConfig.recentWorkspaces, primaryRepoRoot ?? workspaceRoot),
   } satisfies DesktopConfigFile;
 
   const recentWorkspacesChanged =
@@ -158,16 +171,13 @@ export async function ensureInitializedCommand(
     normalizeWorkspaceBinding(loadedConfig.workspaceBinding) !== workspaceBinding;
   const lastProjectChanged =
     loadedConfig.lastProjectWorkspaceRoot !== config.lastProjectWorkspaceRoot;
-  if (recentWorkspacesChanged || bindingChanged || lastProjectChanged) {
-    await saveConfig(config);
-  }
+  const saveConfigPromise =
+    recentWorkspacesChanged || bindingChanged || lastProjectChanged
+      ? saveConfig(config)
+      : Promise.resolve();
 
-  if (
-    ctx.initialized() &&
-    previousState?.workspaceRoot &&
-    sameWorkspaceRoot(previousState.workspaceRoot, workspaceRoot) &&
-    previousBinding === workspaceBinding
-  ) {
+  if (sameWorkspaceAndBinding) {
+    const [git] = await Promise.all([gitPromise, saveConfigPromise]);
     const currentState = ctx.state();
     if (!currentState) {
       return;
@@ -183,15 +193,15 @@ export async function ensureInitializedCommand(
     return;
   }
 
-  // Seed built-ins only on a full (re)initialization — first launch or a
-  // workspace/binding switch. Production built-in updates ship with app
-  // updates (which restart the host), so recopying on every ensure only
-  // churned the install tree (pump ticks ensure every 25ms while busy).
-  await ctx.seedBuiltInExtensions();
-
-  const metadata = await loadHostMetadata(workspaceRoot, config.agentMode ?? "agent", {
-    workspaceBinding,
-  });
+  // Seed built-ins only once on first launch; production built-in updates ship with
+  // app updates (which restart the host) and are global to spiritDataDir, not per-workspace.
+  const [, , metadata] = await Promise.all([
+    saveConfigPromise,
+    wasInitialized ? Promise.resolve() : ctx.seedBuiltInExtensions(),
+    loadHostMetadata(workspaceRoot, config.agentMode ?? "agent", {
+      workspaceBinding,
+    }),
+  ]);
   const plan = await ctx.loadDesktopPlanSnapshot(
     metadata.planMetadata.path,
     metadata.planMetadata.exists,
@@ -203,7 +213,9 @@ export async function ensureInitializedCommand(
   );
   if (switchingWorkspace) {
     await ctx.deactivateExtensions();
-    ctx.invalidateExtensionWarmup();
+    if (!wasInitialized) {
+      ctx.invalidateExtensionWarmup();
+    }
   }
 
   if (switchingWorkspace) {
@@ -220,11 +232,22 @@ export async function ensureInitializedCommand(
     ctx.sessionRegistry().requireActive().workspaceRoot = workspaceRoot;
   }
 
-  ctx.setState({
+  const nextState: InitializationState = {
     workspaceRoot,
     workspaceBinding,
     config,
-    git: applyGitRevision(git, 0, { reset: true }),
+    git: applyGitRevision(
+      {
+        isRepository: false,
+        hasChanges: false,
+        branches: [],
+        aheadCount: 0,
+        behindCount: 0,
+        needsPush: false,
+      },
+      0,
+      { reset: true },
+    ),
     metadata,
     plan,
     extensionsList: state?.extensionsList ?? [],
@@ -241,16 +264,28 @@ export async function ensureInitializedCommand(
       rules: [],
     },
     ephemeralSessions: state?.ephemeralSessions ?? [],
-  });
+  };
+  ctx.setState(nextState);
   ctx.setInitialized(true);
-  ctx.evaluateWorkspaceTasksTrust("startup");
-  await ctx.refreshExtensionsList({ metadataOnly: true });
-  await ctx.refreshLspSnapshot();
+
   const skipRuntimeRefresh = switchingWorkspace && options.deferRuntimeRefresh === true;
-  if (!skipRuntimeRefresh) {
-    await ctx.refreshRuntime();
+  if (!wasInitialized) {
+    await Promise.all([
+      ctx.refreshExtensionsList({ metadataOnly: true }),
+      ctx.refreshLspSnapshot(),
+    ]);
   }
+  const [git] = await Promise.all([
+    gitPromise,
+    skipRuntimeRefresh ? Promise.resolve() : ctx.refreshRuntime({ skipPlanSync: true }),
+  ]);
+  nextState.git = applyGitRevision(git, 0, { reset: true });
+  ctx.evaluateWorkspaceTasksTrust("startup");
   if (options.deferExtensionWarmup !== true) {
-    ctx.scheduleExtensionWarmup({ type: "startup", workspaceRoot });
+    if (wasInitialized && ctx.notifyWorkspaceStartup) {
+      ctx.notifyWorkspaceStartup(workspaceRoot);
+    } else {
+      ctx.scheduleExtensionWarmup({ type: "startup", workspaceRoot });
+    }
   }
 }

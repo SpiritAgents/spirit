@@ -137,7 +137,17 @@ function childSummaryIdentity(summary: RuntimeSubagentSessionSummary): string {
 }
 
 interface SessionAttachResult {
-  session: { sessionId: string; workspaceRoot: string; model: string; providerId?: string };
+  session: {
+    sessionId: string;
+    workspaceRoot: string;
+    model: string;
+    providerId?: string;
+    approvalLevel?: "default" | "bypass-approval";
+    agentMode?: "agent" | "plan" | "ask" | "debug";
+    restoredFromDisk?: boolean;
+    initialized?: boolean;
+    webFetchEnabled?: boolean;
+  };
   snapshot: BridgeRuntimeSnapshot<DesktopToolRequest>;
 }
 
@@ -350,6 +360,7 @@ export async function closeSharedDesktopServerClient(): Promise<void> {
 function buildRemoteDesktopRuntime(
   client: ServerRpcClient,
   sessionId: string,
+  restoredFromDisk: boolean,
   input: Pick<
     RemoteDesktopRuntimeInput,
     | "archive"
@@ -371,6 +382,7 @@ function buildRemoteDesktopRuntime(
     input.onRemoteUserTurnSubmitted,
     input.onFileChange,
     input.onSessionTitleUpdated,
+    restoredFromDisk,
   );
 }
 
@@ -380,19 +392,39 @@ async function applyRemoteSessionPreferences(
     RemoteDesktopRuntimeInput,
     "approvalLevel" | "archive" | "agentMode" | "webToolExposure"
   >,
+  attached: SessionAttachResult,
 ): Promise<void> {
-  await runtime.clientCall("session.setApprovalLevel", { approvalLevel: input.approvalLevel });
+  const updates: Promise<unknown>[] = [];
+  const currentApprovalLevel = attached.session.approvalLevel ?? attached.snapshot.approvalLevel;
+  if (currentApprovalLevel !== input.approvalLevel) {
+    updates.push(
+      runtime.clientCall("session.setApprovalLevel", { approvalLevel: input.approvalLevel }),
+    );
+  }
   // When Attach reuses an existing daemon session, the mode must be re-synced; otherwise the UI/host config
   // has switched to Plan while the daemon still keeps the Agent from creation (no create_plan / system still says You are in Agent mode).
-  await runtime.clientCall("session.setMode", { mode: input.agentMode });
+  if (attached.session.agentMode !== input.agentMode) {
+    updates.push(runtime.clientCall("session.setMode", { mode: input.agentMode }));
+  }
   // Same re-sync rationale as setMode: the daemon session resolves the toggles at creation,
   // so a reused session can lag behind a config.json edit made while it was running.
-  if (input.webToolExposure) {
-    await runtime.clientCall("session.setWebToolExposure", {
-      webFetchEnabled: input.webToolExposure.webFetchEnabled,
-    });
+  if (
+    input.webToolExposure &&
+    attached.session.webFetchEnabled !== input.webToolExposure.webFetchEnabled
+  ) {
+    updates.push(
+      runtime.clientCall("session.setWebToolExposure", {
+        webFetchEnabled: input.webToolExposure.webFetchEnabled,
+      }),
+    );
   }
-  if (typeof input.archive.loopEnabled === "boolean") {
+  if (updates.length > 0) {
+    await Promise.all(updates);
+  }
+  if (
+    typeof input.archive.loopEnabled === "boolean" &&
+    attached.snapshot.loopEnabled !== input.archive.loopEnabled
+  ) {
     runtime.setLoopEnabled(input.archive.loopEnabled);
   }
 }
@@ -463,6 +495,7 @@ export async function openRemoteDesktopRuntime(
     ...(input.effort !== undefined ? { effort: input.effort } : {}),
     agentMode: input.agentMode,
     approvalLevel: input.approvalLevel,
+    ...(input.webToolExposure ? { webFetchEnabled: input.webToolExposure.webFetchEnabled } : {}),
     ...(input.title?.trim() ? { title: input.title.trim() } : {}),
     workLocation: input.workLocation,
     ...(input.worktreePath ? { worktreePath: input.worktreePath } : {}),
@@ -488,11 +521,24 @@ export async function openRemoteDesktopRuntime(
     throw new Error(`The session belongs to a different workspace: ${daemonWorkspaceRoot}`);
   }
   const synced = await syncDaemonSessionModelIfNeeded(client, input, attached);
-  const runtime = buildRemoteDesktopRuntime(client, created.sessionId, input);
+  const restoredFromDisk =
+    created.restoredFromDisk === true || synced.session.restoredFromDisk === true;
+  const isFreshEmptyDraft =
+    !restoredFromDisk &&
+    synced.session.initialized === false &&
+    !synced.snapshot.isBusy &&
+    !synced.snapshot.hasPendingApproval &&
+    !synced.snapshot.hasPendingQuestions &&
+    (synced.snapshot.childSessions?.length ?? 0) === 0 &&
+    (synced.snapshot.pendingImagePaths?.length ?? 0) === 0 &&
+    (synced.snapshot.pendingMcpResources?.length ?? 0) === 0;
+  const runtime = buildRemoteDesktopRuntime(client, created.sessionId, restoredFromDisk, input);
   try {
-    await runtime.initializeFromSnapshot(synced.snapshot, input.restorePresentation);
+    await runtime.initializeFromSnapshot(synced.snapshot, input.restorePresentation, {
+      skipArchiveExport: isFreshEmptyDraft,
+    });
     // The daemon session may be older than this host's settings, so they are applied again.
-    await applyRemoteSessionPreferences(runtime, input);
+    await applyRemoteSessionPreferences(runtime, input, synced);
     return runtime;
   } catch (error) {
     await runtime.close().catch(() => undefined);
@@ -553,6 +599,7 @@ export class RemoteDesktopRuntime {
     }) => void,
     private readonly onFileChange?: (change: unknown) => void,
     private readonly onSessionTitleUpdated?: (sessionId: string, title: string) => void,
+    readonly restoredFromDisk = false,
   ) {
     this.archive = structuredClone(archive);
     this.archiveMessages = structuredClone(archive.messages);
@@ -566,9 +613,17 @@ export class RemoteDesktopRuntime {
   async initializeFromSnapshot(
     snapshot: BridgeRuntimeSnapshot<DesktopToolRequest>,
     restorePresentation = false,
+    options?: { skipArchiveExport?: boolean },
   ): Promise<void> {
     this.restoringPresentation = restorePresentation;
     this.snapshot = snapshot;
+    if (options?.skipArchiveExport === true) {
+      this.restoredPresentation = undefined;
+      if (this.receivedDuringRestore.length === 0) {
+        this.restoringPresentation = false;
+      }
+      return;
+    }
     await this.refreshArchive();
     this.restoredPresentation = this.archive as PresentationArchive;
     if (

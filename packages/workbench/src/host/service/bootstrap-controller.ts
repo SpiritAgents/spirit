@@ -44,11 +44,13 @@ export class BootstrapController {
       seedBuiltInExtensions: async () => {
         await this.ctx.extensions.callDaemonExtensionRpc("host.ensureBuiltInExtensions", {});
       },
-      refreshRuntime: () => this.ctx.runtime.refreshRuntime(),
+      refreshRuntime: (options) => this.ctx.runtime.refreshRuntime(options),
       refreshLspSnapshot: () => this.ctx.runtime.refreshLspSnapshot(),
       deactivateExtensions: async () => {},
       invalidateExtensionWarmup: () => this.ctx.extensions.invalidateExtensionWarmup(),
       scheduleExtensionWarmup: (trigger) => this.ctx.extensions.scheduleExtensionWarmup(trigger),
+      notifyWorkspaceStartup: (workspaceRoot) =>
+        this.ctx.extensions.notifyWorkspaceStartup(workspaceRoot),
       loadDesktopPlanSnapshot,
       evaluateWorkspaceTasksTrust: (reason) => {
         void this.ctx.automationsTasks.evaluateWorkspaceTasksTrust(reason);
@@ -72,8 +74,9 @@ export class BootstrapController {
 
   async bootstrap(request?: BootstrapRequest): Promise<DesktopSnapshot> {
     const requestedLocale = request?.locale?.trim() || undefined;
+    let wasInitialized = false;
     const snapshot = await this.ctx.runSerialized(async () => {
-      const wasInitialized = Boolean(this.ctx.state());
+      wasInitialized = Boolean(this.ctx.state());
       const allowLocaleChange = !wasInitialized || !request?.isolateSession;
       if (allowLocaleChange && requestedLocale && i18n.language !== requestedLocale) {
         await i18n.changeLanguage(requestedLocale);
@@ -92,7 +95,9 @@ export class BootstrapController {
       }
       this.ctx.automationsTasks.startDreamCollectorMonitorIfNeeded();
       this.ctx.automationsTasks.startAutomationSchedulerMonitorIfNeeded();
-      await this.ctx.automationsTasks.refreshAutomationsListCache();
+      if (!wasInitialized) {
+        await this.ctx.automationsTasks.refreshAutomationsListCache();
+      }
       if (request?.isolateSession) {
         this.ctx.runtime.clearSubagentViewerTarget();
         const state = this.ctx.requireState();
@@ -114,10 +119,14 @@ export class BootstrapController {
       return this.ctx.runtime.buildSnapshot();
     }, "bootstrap");
     await this.ctx.extensions.prepareWorkspaceToolTabsRestore();
-    this.ctx.extensions.scheduleExtensionWarmup({
-      type: "startup",
-      workspaceRoot: snapshot.workspaceRoot,
-    });
+    if (wasInitialized) {
+      this.ctx.extensions.notifyWorkspaceStartup(snapshot.workspaceRoot);
+    } else {
+      this.ctx.extensions.scheduleExtensionWarmup({
+        type: "startup",
+        workspaceRoot: snapshot.workspaceRoot,
+      });
+    }
     return snapshot;
   }
 }

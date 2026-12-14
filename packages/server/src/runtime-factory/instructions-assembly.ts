@@ -92,9 +92,9 @@ export async function createRuntimeInstructionState(
       }
     : undefined;
 
-  const refreshExtensionPromptSnapshot = async (): Promise<void> => {
+  const refreshExtensionPromptSnapshot = async (): Promise<readonly HostInstalledExtension[]> => {
     if (isDreamCollector || !extensionManager) {
-      return;
+      return [];
     }
     const installed = await extensionManager.list();
     const collected = await extensionManager.collectSystemPromptContributions({
@@ -107,6 +107,7 @@ export async function createRuntimeInstructionState(
       extensionName: entry.extensionName,
       content: entry.content,
     }));
+    return installed;
   };
 
   const resolveExtensionSystemPrompts = (): ToolAgentExtensionSystemPrompt[] => {
@@ -146,7 +147,9 @@ export async function createRuntimeInstructionState(
     );
   };
 
-  const applyExtensionInstructionOverlay = async (): Promise<void> => {
+  const applyExtensionInstructionOverlay = async (
+    preloadedInstalled?: readonly HostInstalledExtension[],
+  ): Promise<void> => {
     if (!extensionManager) {
       enabledRules.length = 0;
       enabledRules.push(...baseEnabledRules);
@@ -154,7 +157,7 @@ export async function createRuntimeInstructionState(
       enabledSkillCatalog.push(...baseEnabledSkillCatalog);
       return;
     }
-    const installed = await extensionManager.list();
+    const installed = preloadedInstalled ?? (await extensionManager.list());
     const isProviderInstanceConfigured =
       await providerRuntime.buildProviderInstanceConfiguredPredicate(installed);
     const overlay = overlayExtensionRulesAndSkills(
@@ -181,20 +184,22 @@ export async function createRuntimeInstructionState(
     };
     toolExecutor.setAgentModeToolExposure("agent");
   } else {
-    await refreshExtensionPromptSnapshot();
-    const metadata = await loadHostInstructionMetadata(
-      { workspaceRoot, spiritDataDir },
-      {
-        agentMode: options.agentMode ?? "agent",
-        activePlanPath: options.activePlanPath ?? "",
-      },
-    );
+    const [installed, metadata] = await Promise.all([
+      refreshExtensionPromptSnapshot(),
+      loadHostInstructionMetadata(
+        { workspaceRoot, spiritDataDir },
+        {
+          agentMode: options.agentMode ?? "agent",
+          activePlanPath: options.activePlanPath ?? "",
+        },
+      ),
+    ]);
     baseEnabledRules = [...metadata.rules.enabledRules];
     baseEnabledSkillCatalog = [...metadata.skills.enabledSkillCatalog];
     disabledAgentsPaths = metadata.rules.entries
       .filter((entry) => entry.exists && !entry.enabled)
       .map((entry) => entry.source.path);
-    await applyExtensionInstructionOverlay();
+    await applyExtensionInstructionOverlay(installed);
     currentPlanMetadata = metadata.planMetadata;
     toolExecutor.setAgentModeToolExposure(options.agentMode ?? "agent");
   }
@@ -242,8 +247,10 @@ export async function createRuntimeInstructionState(
     setActivePlanPath,
     setAgentMode,
     reloadHostMetadata,
-    refreshExtensionPromptSnapshot,
-    applyExtensionInstructionOverlay,
+    refreshExtensionPromptSnapshot: async () => {
+      await refreshExtensionPromptSnapshot();
+    },
+    applyExtensionInstructionOverlay: () => applyExtensionInstructionOverlay(),
     resolveExtensionSystemPrompts,
   };
 }

@@ -268,3 +268,66 @@ test("git source: unknown ref and first-clone failure are errors", async () => {
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("offlineOnly reads cached git clones and http snapshots without network or git fetch", async () => {
+  const dataDir = await makeTempDir();
+  const { root, upstream } = await makeUpstreamRegistry();
+  try {
+    const gitRecord = await addMarketplaceSource(
+      contextFor(dataDir, { pathExists: () => false }),
+      upstream,
+    );
+    let gitCalls = 0;
+    const offlineGit = await readMarketplaceSourceIndex(
+      {
+        ...contextFor(dataDir),
+        offlineOnly: true,
+        gitRunner: async () => {
+          gitCalls += 1;
+          throw new Error("gitRunner must not be invoked in offlineOnly mode");
+        },
+      },
+      gitRecord,
+    );
+    assert.equal(gitCalls, 0);
+    assert.equal(offlineGit.index.name, "fixture-registry");
+
+    let fetchCalls = 0;
+    const httpRecord = await addMarketplaceSource(
+      contextFor(dataDir, {
+        fetchImpl: async () => {
+          fetchCalls += 1;
+          return {
+            ok: true,
+            status: 200,
+            text: async () =>
+              JSON.stringify({
+                ...FIXTURE_INDEX,
+                name: "http-offline-registry",
+              }),
+            arrayBuffer: async () => new ArrayBuffer(0),
+          };
+        },
+      }),
+      "https://example.invalid/marketplace.json",
+    );
+    assert.equal(fetchCalls, 1);
+
+    const offlineHttp = await readMarketplaceSourceIndex(
+      {
+        ...contextFor(dataDir),
+        offlineOnly: true,
+        fetchImpl: async () => {
+          fetchCalls += 1;
+          throw new Error("fetchImpl must not be invoked in offlineOnly mode");
+        },
+      },
+      httpRecord,
+    );
+    assert.equal(fetchCalls, 1);
+    assert.equal(offlineHttp.index.name, "http-offline-registry");
+  } finally {
+    await rm(dataDir, { recursive: true, force: true });
+    await rm(root, { recursive: true, force: true });
+  }
+});

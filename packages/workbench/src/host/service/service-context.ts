@@ -138,11 +138,18 @@ export interface WorkbenchServiceContext {
 
   // Runtime & snapshot operations
   runtime: {
-    refreshRuntime(options?: { refreshDaemonConfig?: boolean }): Promise<void>;
+    refreshRuntime(options?: {
+      refreshDaemonConfig?: boolean;
+      skipPlanSync?: boolean;
+    }): Promise<void>;
     refreshActiveModelTransportConfig(): Promise<void>;
     refreshRuntimeForBundle(
       bundle: SessionBundle,
-      options?: { inferencePreferenceOnly?: boolean; refreshDaemonConfig?: boolean },
+      options?: {
+        inferencePreferenceOnly?: boolean;
+        refreshDaemonConfig?: boolean;
+        skipPlanSync?: boolean;
+      },
     ): Promise<void>;
     flushDeferredRuntimeRefreshIfIdle(bundle?: SessionBundle): Promise<void>;
     ensureToolExecutor(
@@ -298,6 +305,7 @@ export interface WorkbenchServiceContext {
     refreshSharedMcpConfigAfterExtensionMutation(): Promise<void>;
     invalidateExtensionWarmup(): void;
     scheduleExtensionWarmup(trigger: ExtensionWarmupTrigger): void;
+    notifyWorkspaceStartup(workspaceRoot: string): void;
     extensionsLoading(): boolean;
     dispatchExtensionEvent(
       event: HostExtensionEvent,

@@ -296,6 +296,9 @@ export function createSessionRpcHandler(deps: SessionRpcDeps) {
           ...(approvalLevel === "bypass-approval" || approvalLevel === "default"
             ? { approvalLevel }
             : {}),
+          ...(typeof params["webFetchEnabled"] === "boolean"
+            ? { webFetchEnabled: params["webFetchEnabled"] }
+            : {}),
           ...(modelRef &&
           typeof modelRef === "object" &&
           typeof (modelRef as Record<string, unknown>)["providerId"] === "string" &&

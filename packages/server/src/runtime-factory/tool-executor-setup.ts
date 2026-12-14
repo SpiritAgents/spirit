@@ -172,9 +172,9 @@ export async function setupRuntimeToolExecutor(
   toolExecutor.setSubagentExposure(!isSubagent);
 
   if (!isDreamCollector) {
-    // Wait (bounded) for initial MCP discovery so LaunchSplash finishes with MCP catalogs
-    // already populated, while subsequent sessions on the warm workspace return immediately.
-    await mcpService.waitForInitialToolingCache();
+    // Kick off MCP discovery in the background so session creation and workspace switches
+    // never block behind cold MCP server startups; turns and state exports await settlement.
+    mcpService.ensureToolingCacheInBackground();
   }
 
   let currentApprovalLevel = input.approvalLevel;

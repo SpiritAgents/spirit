@@ -31,10 +31,21 @@ export function httpIndexSnapshotPath(spiritDataDir: string, sourceId: string): 
 export async function readHttpIndexSource(
   spiritDataDir: string,
   record: MarketplaceSourceRecord,
-  options?: { fetchImpl?: MarketplaceIndexFetch },
+  options?: { fetchImpl?: MarketplaceIndexFetch; offlineOnly?: boolean },
 ): Promise<{ raw: string; warning?: string }> {
   const fetchImpl = options?.fetchImpl ?? defaultFetch;
   const snapshotPath = httpIndexSnapshotPath(spiritDataDir, record.id);
+
+  if (options?.offlineOnly === true) {
+    try {
+      const raw = await readFile(snapshotPath, "utf8");
+      return { raw };
+    } catch {
+      throw new Error(
+        `No cached snapshot is available offline for marketplace "${record.name}" (${record.locator}).`,
+      );
+    }
+  }
 
   try {
     const response = await fetchImpl(record.locator);

@@ -130,6 +130,8 @@ export interface ServerSessionInfo {
   worktreeBranch?: string;
   attachmentCount: number;
   restoredFromDisk: boolean;
+  initialized?: boolean;
+  webFetchEnabled?: boolean;
 }
 
 export interface WorkspaceCapabilityTrustRequestPayload {
@@ -254,6 +256,7 @@ export interface CreateSessionParams {
   worktreePath?: string;
   worktreeBranch?: string;
   approvalLevel?: ApprovalLevel;
+  webFetchEnabled?: boolean;
   modelRef?: ModelRef;
   effort?: EffortToken;
   agentMode?: AgentMode;
@@ -582,6 +585,7 @@ export class SessionManager {
           }),
       hostKind: params.hostKind,
       approvalLevel: params.approvalLevel ?? "default",
+      ...(params.webFetchEnabled !== undefined ? { webFetchEnabled: params.webFetchEnabled } : {}),
       agentMode: params.agentMode ?? "agent",
       ...(params.sessionKind ? { sessionKind: params.sessionKind } : {}),
       ...(params.dreamScope ? { dreamScope: params.dreamScope } : {}),
@@ -597,7 +601,9 @@ export class SessionManager {
         this.requestWorkspaceCapabilityTrust(sessionId, request),
       ...(this.callbacks.log ? { log: this.callbacks.log } : {}),
     });
-    if (params.agentMode) await runtimeResult.setAgentMode(params.agentMode);
+    if (params.agentMode && runtimeResult.agentModeSnapshot() !== params.agentMode) {
+      await runtimeResult.setAgentMode(params.agentMode);
+    }
     this.attachDesktopMcpUiOpener(sessionId, runtimeResult, params.hostKind);
     this.attachMcpAccessGrants(sessionId, runtimeResult);
 
@@ -618,6 +624,8 @@ export class SessionManager {
       queuedTurns: 0,
       attachmentCount: 0,
       restoredFromDisk: runtimeResult.restoredFromDisk,
+      initialized: runtimeResult.isInitialized(),
+      webFetchEnabled: runtimeResult.transportConfig.webFetchEnabled !== false,
       workLocation: runtimeResult.workLocation,
       ...(runtimeResult.worktreePath ? { worktreePath: runtimeResult.worktreePath } : {}),
       ...(runtimeResult.worktreeBranch ? { worktreeBranch: runtimeResult.worktreeBranch } : {}),
@@ -657,6 +665,12 @@ export class SessionManager {
         this.serializeSession(getSession(), action, allowClosing),
       prepareUserTurnStart: async (turn, isStillCurrent) => {
         const session = getSession();
+        if (session.info.sessionKind !== "dream-collector") {
+          await session.runtimeResult.mcpService.waitForInitialToolingCache();
+          if (!isStillCurrent()) {
+            return null;
+          }
+        }
         await session.runtimeResult.toolExecutor.refreshCaches();
         if (!isStillCurrent()) {
           return null;
@@ -1248,6 +1262,9 @@ export class SessionManager {
       ...session.info,
       isBusy: session.turns.isBusy(),
       agentMode: session.runtimeResult.agentModeSnapshot(),
+      approvalLevel: session.runtimeResult.approvalLevelSnapshot(),
+      initialized: session.runtimeResult.isInitialized(),
+      webFetchEnabled: session.runtimeResult.transportConfig.webFetchEnabled !== false,
       queuedTurns: session.turns.queuedCount(),
       attachmentCount: this.attachments.get(session.info.sessionId)?.size ?? 0,
     };

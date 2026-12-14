@@ -371,7 +371,10 @@ export class RuntimeController {
     });
   }
 
-  async refreshRuntime(options?: { refreshDaemonConfig?: boolean }): Promise<void> {
+  async refreshRuntime(options?: {
+    refreshDaemonConfig?: boolean;
+    skipPlanSync?: boolean;
+  }): Promise<void> {
     const bundle = this.ctx.activeBundle();
     const hadRuntime = bundle.runtime !== undefined;
     await this.refreshRuntimeForBundle(bundle, options);
@@ -387,7 +390,11 @@ export class RuntimeController {
 
   async refreshRuntimeForBundle(
     bundle: SessionBundle,
-    options: { inferencePreferenceOnly?: boolean; refreshDaemonConfig?: boolean } = {},
+    options: {
+      inferencePreferenceOnly?: boolean;
+      refreshDaemonConfig?: boolean;
+      skipPlanSync?: boolean;
+    } = {},
   ): Promise<void> {
     return this.runtimeRefreshQueue.enqueue(() =>
       this.refreshRuntimeForBundleExclusive(bundle, options),
@@ -547,18 +554,20 @@ export class RuntimeController {
     bundle.messages = bundle.messageTimeline.toMessages();
   }
 
-  private async refreshActiveApiKeyReadiness(effectiveActiveModel: ModelRef): Promise<void> {
+  private async fetchActiveApiKeyReadiness(effectiveActiveModel: ModelRef): Promise<boolean> {
     const listed = effectiveActiveModel.providerId
       ? await this.ctx.providers.providerListInstances().catch(() => ({ instances: [] }))
       : { instances: [] };
-    this.ctx.setActiveApiKeyConfigured(
-      isProviderModelReady(listed.instances, effectiveActiveModel),
-    );
+    return isProviderModelReady(listed.instances, effectiveActiveModel);
   }
 
   private async refreshRuntimeForBundleExclusive(
     bundle: SessionBundle,
-    options: { inferencePreferenceOnly?: boolean; refreshDaemonConfig?: boolean } = {},
+    options: {
+      inferencePreferenceOnly?: boolean;
+      refreshDaemonConfig?: boolean;
+      skipPlanSync?: boolean;
+    } = {},
   ): Promise<void> {
     const state = this.ctx.requireState();
     if (bundle.activeSession?.kind === "ephemeral") {
@@ -588,7 +597,7 @@ export class RuntimeController {
     if (hadRuntime && !inferencePreferenceOnly) {
       await this.runSessionEndForBundle(bundle, "switch");
     }
-    if (isActiveBundle && !inferencePreferenceOnly) {
+    if (isActiveBundle && !inferencePreferenceOnly && options.skipPlanSync !== true) {
       await this.syncPlanStateForBundle(bundle);
     }
     const effectiveActiveModel = resolveEffectivePaneActiveModel(bundle, state);
@@ -604,8 +613,12 @@ export class RuntimeController {
     );
 
     try {
-      const runtime = await openRemoteDesktopRuntime(remoteRuntimeInput);
-      runtime.setLoopEnabled(bundle.loopEnabled);
+      const [runtime, apiKeyConfigured] = await Promise.all([
+        openRemoteDesktopRuntime(remoteRuntimeInput),
+        isActiveBundle
+          ? this.fetchActiveApiKeyReadiness(effectiveActiveModel)
+          : Promise.resolve(undefined),
+      ]);
       bundle.runtime = runtime;
       bundle.storedInDaemon = true;
       if (bundle.deferredRuntimeRefreshWhileBusy === deferred) {
@@ -623,11 +636,20 @@ export class RuntimeController {
       await this.persistSessionBundle(bundle);
       // The new runtime is attached to the same daemon session, so the old one only stops listening.
       await previousRuntime?.dispose();
-      if (isActiveBundle) {
-        await this.refreshActiveApiKeyReadiness(effectiveActiveModel);
+      if (isActiveBundle && apiKeyConfigured !== undefined) {
+        this.ctx.setActiveApiKeyConfigured(apiKeyConfigured);
         this.ctx.setLastRuntimeError("");
       }
-      await this.refreshTodoSnapshotForBundle(bundle);
+      if (
+        !runtime.restoredFromDisk &&
+        !hadRuntime &&
+        bundle.draft &&
+        bundle.messages.length === 0
+      ) {
+        bundle.cachedTodoSnapshot = { items: [] };
+      } else {
+        await this.refreshTodoSnapshotForBundle(bundle);
+      }
       bundle.runtimeActivationSignature = this.ctx.sessions.runtimeActivationSignature(bundle);
     } catch (error) {
       console.error("[desktop-host] runtime refresh failed", {

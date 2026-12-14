@@ -890,3 +890,107 @@ test("McpService discovers tools, resources, and prompts concurrently per server
     rmSync(workspaceRoot, { recursive: true, force: true });
   }
 });
+
+test("McpService shares global extension MCP tooling cache across distinct workspaces", async () => {
+  const http = await import("node:http");
+  const wsA = mkdtempSync(join(tmpdir(), "spirit-mcp-ext-share-a-"));
+  const wsB = mkdtempSync(join(tmpdir(), "spirit-mcp-ext-share-b-"));
+  let initializeCount = 0;
+
+  const server = http.createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) {
+      chunks.push(Buffer.from(chunk));
+    }
+    const body = chunks.length
+      ? (JSON.parse(Buffer.concat(chunks).toString("utf8")) as { id?: number; method?: string })
+      : {};
+    if (body.method === "initialize") {
+      initializeCount += 1;
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: body.id,
+          result: {
+            protocolVersion: "2025-03-26",
+            capabilities: { tools: {} },
+            serverInfo: { name: "ext-shared", version: "1.0.0" },
+          },
+        }),
+      );
+      return;
+    }
+    if (body.method === "notifications/initialized") {
+      res.writeHead(202);
+      res.end();
+      return;
+    }
+    if (body.method === "tools/list") {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: body.id,
+          result: {
+            tools: [
+              {
+                name: "shared_ping",
+                description: "Shared extension MCP tool",
+                inputSchema: { type: "object", properties: {} },
+              },
+            ],
+          },
+        }),
+      );
+      return;
+    }
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({ jsonrpc: "2.0", id: body.id, result: {} }));
+  });
+
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+
+  const makeService = (workspaceRoot: string) =>
+    new McpService(workspaceRoot, true, {
+      configSource: {
+        scopeKey: wsA,
+        read: () => ({ user: { servers: {} }, workspace: { servers: {} } }),
+      },
+      extraConfigs: () => ({
+        servers: {
+          ext_shared: {
+            transport: { type: "http", url: `http://127.0.0.1:${address.port}/mcp` },
+          },
+        },
+        extensionServerOwnership: {
+          ext_shared: { extensionId: "personal/ext-shared", viewIds: [] },
+        },
+      }),
+    });
+
+  const serviceA = makeService(wsA);
+  const serviceB = makeService(wsB);
+  try {
+    await serviceA.waitForInitialToolingCache(5_000);
+    assert.equal(initializeCount, 1);
+    assert.equal(serviceA.catalogSnapshot().servers[0]?.tools[0]?.name, "shared_ping");
+
+    // Second workspace must hit the shared global cache without connecting again.
+    await serviceB.waitForInitialToolingCache(5_000);
+    assert.equal(initializeCount, 1);
+    assert.equal(serviceB.catalogSnapshot().servers[0]?.tools[0]?.name, "shared_ping");
+
+    // Forced refresh must bypass the shared cache and reconnect live.
+    await serviceB.startBackgroundRefresh();
+    assert.equal(initializeCount, 2);
+  } finally {
+    await serviceA.dispose();
+    await serviceB.dispose();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    rmSync(wsA, { recursive: true, force: true });
+    rmSync(wsB, { recursive: true, force: true });
+  }
+});

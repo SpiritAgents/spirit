@@ -128,7 +128,30 @@ export function gitBranchLabelForBasicInfo(
   return snapshot.branch?.trim() || DETACHED_GIT_HEAD_BASIC_INFO_LABEL;
 }
 
+function isInsideDotGitPath(workspaceRoot: string): boolean {
+  const segments = path.resolve(workspaceRoot).split(path.sep);
+  return segments.includes(".git");
+}
+
 export async function readGitBranchLabelForBasicInfo(workspaceRoot: string): Promise<string> {
+  if (!process.env.GIT_DIR && !isInsideDotGitPath(workspaceRoot)) {
+    const gitDirInfo = await resolveGitDirInfo(workspaceRoot);
+    if (!gitDirInfo) {
+      return NOT_A_GIT_REPOSITORY_BASIC_INFO_LABEL;
+    }
+    try {
+      const head = (await readFile(path.join(gitDirInfo.gitDir, "HEAD"), "utf8")).trim();
+      if (head.startsWith("ref: refs/heads/")) {
+        const branch = head.slice("ref: refs/heads/".length).trim();
+        return branch || DETACHED_GIT_HEAD_BASIC_INFO_LABEL;
+      }
+      if (/^[0-9a-f]{40,64}$/iu.test(head)) {
+        return DETACHED_GIT_HEAD_BASIC_INFO_LABEL;
+      }
+    } catch {
+      // Fall back to git subprocesses for unusual repository layouts.
+    }
+  }
   try {
     const { stdout: repoFlag } = await runGit(workspaceRoot, [
       "rev-parse",
@@ -789,10 +812,26 @@ export async function readGitWorkspaceSnapshot(repoRoot: string): Promise<GitWor
   });
 
   try {
-    const [{ stdout: statusOutput }, gitDirInfo] = await Promise.all([
-      runGit(repoRoot, ["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"]),
-      resolveGitDirInfo(repoRoot),
-    ]);
+    let gitDirInfo: GitDirInfo | undefined;
+    let statusOutput: string;
+    if (!process.env.GIT_DIR) {
+      gitDirInfo = await resolveGitDirInfo(repoRoot);
+      if (!gitDirInfo) {
+        return emptySnapshot();
+      }
+      ({ stdout: statusOutput } = await runGit(repoRoot, [
+        "status",
+        "--porcelain=v2",
+        "--branch",
+        "-z",
+        "--untracked-files=all",
+      ]));
+    } else {
+      [{ stdout: statusOutput }, gitDirInfo] = await Promise.all([
+        runGit(repoRoot, ["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"]),
+        resolveGitDirInfo(repoRoot),
+      ]);
+    }
 
     const parsedStatus = parseGitStatusPorcelainV2(statusOutput);
     const [rawBranches, remotes] = await Promise.all([

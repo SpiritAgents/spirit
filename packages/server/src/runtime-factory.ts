@@ -120,6 +120,8 @@ export interface ServerRuntimeOptions {
   /** Extensions/todo surfaces differ per host; a session inherits its creator's kind. */
   hostKind: ServerClientKind;
   approvalLevel: ApprovalLevel;
+  /** Optional web_fetch exposure override applied at runtime creation. */
+  webFetchEnabled?: boolean;
   /** Restrict host file reads and writes strictly to `workspaceRoot` (+ own session logs) even under bypass-approval. */
   restrictFilesystemToWorkspace?: boolean;
   agentMode?: AgentMode;
@@ -582,6 +584,10 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
       transportConfig,
     } = providerSession;
 
+    if (options.webFetchEnabled !== undefined) {
+      transportConfig.webFetchEnabled = options.webFetchEnabled;
+    }
+
     // 2. Local tool service, LSP bindings, approval level, and tool definitions.
     const extensionManager = isDreamCollector ? undefined : extensionRuntime.manager;
     const extensionStateStore = isDreamCollector ? undefined : extensionRuntime.stateStore;
@@ -610,35 +616,35 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
       ...(options.onFileChange ? { onFileChange: options.onFileChange } : {}),
     });
 
-    // 3. Rules, skills, plan metadata, and extension system prompts.
-    const instructions = await createRuntimeInstructionState({
-      workspaceRoot,
-      spiritDataDir,
-      isDreamCollector,
-      ...(options.agentMode ? { agentMode: options.agentMode } : {}),
-      ...(options.activePlanPath !== undefined ? { activePlanPath: options.activePlanPath } : {}),
-      mcpService,
-      ...(activeMcpProvider ? { activeMcpProvider } : {}),
-      toolExecutor,
-      ...(extensionManager ? { extensionManager } : {}),
-      ...(extensionStateStore ? { extensionStateStore } : {}),
-      extensionHostBridge,
-      providerRuntime,
-      log,
-    });
+    // 3 & 4. Rules, skills, plan metadata, extension prompts, and basic info in parallel.
+    const [instructions, basicInfo] = await Promise.all([
+      createRuntimeInstructionState({
+        workspaceRoot,
+        spiritDataDir,
+        isDreamCollector,
+        ...(options.agentMode ? { agentMode: options.agentMode } : {}),
+        ...(options.activePlanPath !== undefined ? { activePlanPath: options.activePlanPath } : {}),
+        mcpService,
+        ...(activeMcpProvider ? { activeMcpProvider } : {}),
+        toolExecutor,
+        ...(extensionManager ? { extensionManager } : {}),
+        ...(extensionStateStore ? { extensionStateStore } : {}),
+        extensionHostBridge,
+        providerRuntime,
+        log,
+      }),
+      buildRuntimeBasicInfo({
+        workspaceRoot,
+        spiritDataDir,
+        sessionId,
+        isDreamCollector,
+        ...(options.dreamScope ? { dreamScope: options.dreamScope } : {}),
+        service: wiredExecutor.service,
+        ...(options.basicInfoHost ? { basicInfoHost: options.basicInfoHost } : {}),
+      }),
+    ]);
     updateActivePlanPath = instructions.setActivePlanPath;
     await toolExecutor.refreshCaches();
-
-    // 4. Basic info block & hook runner.
-    const basicInfo = await buildRuntimeBasicInfo({
-      workspaceRoot,
-      spiritDataDir,
-      sessionId,
-      isDreamCollector,
-      ...(options.dreamScope ? { dreamScope: options.dreamScope } : {}),
-      service: wiredExecutor.service,
-      ...(options.basicInfoHost ? { basicInfoHost: options.basicInfoHost } : {}),
-    });
     const hookSessionContext = {
       sessionId,
       conversationPath: null as string | null,
@@ -831,7 +837,12 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
           await runSessionEndHook(hookRunner, { ...hookSessionContext }, reason);
         },
         reloadHostMetadata: instructions.reloadHostMetadata,
-        exportState: async () => exportRuntimeStateSnapshot(runtime, promptContextDeps),
+        exportState: async () => {
+          if (!isDreamCollector) {
+            await mcpService.waitForInitialToolingCache();
+          }
+          return exportRuntimeStateSnapshot(runtime, promptContextDeps);
+        },
         setWebToolExposure: (next) => {
           if (next.webFetchEnabled !== undefined) {
             transportConfig.webFetchEnabled = next.webFetchEnabled;

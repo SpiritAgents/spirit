@@ -489,21 +489,22 @@ export class GitWorkspaceController {
     }
 
     if (switchingWorkspace) {
-      this.ctx.extensions.invalidateExtensionWarmup();
       this.ctx.setLastRuntimeError("");
       this.ctx.setToolExecutor(undefined);
       this.ctx.runtime.resetStreamingPlacementState(true);
     }
 
     state.workspaceRoot = resolved;
-    state.git = applyGitRevision(await readWorkspaceGitSnapshot(resolved), 0, { reset: true });
     bundle.workspaceRoot = resolved;
     this.ctx.automationsTasks.syncTasksWatcher();
-    void this.ctx.automationsTasks.evaluateWorkspaceTasksTrust("adopt");
-    void this.ctx.conversation.evaluateWorkspaceMcpTrust();
+
+    const gitPromise = readWorkspaceGitSnapshot(resolved);
     await this.ctx.runtime.syncPlanStateForBundle(bundle);
 
     if (options?.deferHeavyWork) {
+      state.git = applyGitRevision(await gitPromise, 0, { reset: true });
+      void this.ctx.automationsTasks.evaluateWorkspaceTasksTrust("adopt");
+      void this.ctx.conversation.evaluateWorkspaceMcpTrust();
       await this.ctx.sessions.ensureVisiblePaneScopedGit();
       void this.ctx.runSerialized(async () => {
         await this.completeWorkspaceAdoptionFollowUp(bundle, resolved, switchingWorkspace);
@@ -511,10 +512,15 @@ export class GitWorkspaceController {
       return;
     }
 
-    await this.ctx.runtime.refreshRuntimeForBundle(bundle);
+    const [git] = await Promise.all([
+      gitPromise,
+      this.ctx.runtime.refreshRuntimeForBundle(bundle, { skipPlanSync: true }),
+    ]);
+    state.git = applyGitRevision(git, 0, { reset: true });
+    void this.ctx.automationsTasks.evaluateWorkspaceTasksTrust("adopt");
+    void this.ctx.conversation.evaluateWorkspaceMcpTrust();
     if (switchingWorkspace) {
-      await this.ctx.extensions.refreshExtensionsList({ metadataOnly: true });
-      this.ctx.extensions.scheduleExtensionWarmup({ type: "startup", workspaceRoot: resolved });
+      this.ctx.extensions.notifyWorkspaceStartup(resolved);
     }
     await this.ctx.sessions.ensureVisiblePaneScopedGit();
   }
@@ -524,10 +530,9 @@ export class GitWorkspaceController {
     workspaceRoot: string,
     switchingWorkspace: boolean,
   ): Promise<void> {
-    await this.ctx.runtime.refreshRuntimeForBundle(bundle);
+    await this.ctx.runtime.refreshRuntimeForBundle(bundle, { skipPlanSync: true });
     if (switchingWorkspace) {
-      await this.ctx.extensions.refreshExtensionsList({ metadataOnly: true });
-      this.ctx.extensions.scheduleExtensionWarmup({ type: "startup", workspaceRoot });
+      this.ctx.extensions.notifyWorkspaceStartup(workspaceRoot);
     }
   }
 
@@ -550,14 +555,10 @@ export class GitWorkspaceController {
     }
 
     if (switchingWorkspace) {
-      this.ctx.extensions.invalidateExtensionWarmup();
       this.ctx.setLastRuntimeError("");
       this.ctx.setToolExecutor(undefined);
       this.ctx.runtime.resetStreamingPlacementState(true);
     }
-
-    const git = applyGitRevision(await readWorkspaceGitSnapshot(home), 0, { reset: true });
-    git.workLocation = bundle.workLocation;
 
     let lastProjectWorkspaceRoot = state.config.lastProjectWorkspaceRoot;
     if (
@@ -570,23 +571,25 @@ export class GitWorkspaceController {
 
     state.workspaceBinding = "none";
     state.workspaceRoot = home;
-    state.git = git;
     bundle.workspaceRoot = home;
     bundle.workspaceBinding = "none";
     bundle.scopedGit = undefined;
     this.ctx.automationsTasks.syncTasksWatcher();
-    void this.ctx.automationsTasks.evaluateWorkspaceTasksTrust("adopt");
 
     state.config = {
       ...state.config,
       workspaceBinding: "none",
       ...(lastProjectWorkspaceRoot ? { lastProjectWorkspaceRoot } : {}),
     };
-    await saveConfig(state.config);
 
-    await this.ctx.runtime.syncPlanStateForBundle(bundle);
+    const gitPromise = readWorkspaceGitSnapshot(home);
+    await Promise.all([saveConfig(state.config), this.ctx.runtime.syncPlanStateForBundle(bundle)]);
 
     if (options?.deferHeavyWork) {
+      const git = applyGitRevision(await gitPromise, 0, { reset: true });
+      git.workLocation = bundle.workLocation;
+      state.git = git;
+      void this.ctx.automationsTasks.evaluateWorkspaceTasksTrust("adopt");
       await this.ctx.sessions.ensureVisiblePaneScopedGit();
       void this.ctx.runSerialized(async () => {
         await this.completeWorkspaceAdoptionFollowUp(bundle, home, switchingWorkspace);
@@ -594,10 +597,16 @@ export class GitWorkspaceController {
       return;
     }
 
-    await this.ctx.runtime.refreshRuntimeForBundle(bundle);
+    const [rawGit] = await Promise.all([
+      gitPromise,
+      this.ctx.runtime.refreshRuntimeForBundle(bundle, { skipPlanSync: true }),
+    ]);
+    const git = applyGitRevision(rawGit, 0, { reset: true });
+    git.workLocation = bundle.workLocation;
+    state.git = git;
+    void this.ctx.automationsTasks.evaluateWorkspaceTasksTrust("adopt");
     if (switchingWorkspace) {
-      await this.ctx.extensions.refreshExtensionsList({ metadataOnly: true });
-      this.ctx.extensions.scheduleExtensionWarmup({ type: "startup", workspaceRoot: home });
+      this.ctx.extensions.notifyWorkspaceStartup(home);
     }
     await this.ctx.sessions.ensureVisiblePaneScopedGit();
   }

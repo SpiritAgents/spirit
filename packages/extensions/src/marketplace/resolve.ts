@@ -25,6 +25,8 @@ export interface MarketplaceHostContext {
   locale?: string | (() => string);
   fetchImpl?: MarketplaceIndexFetch;
   gitRunner?: MarketplaceGitRunner;
+  /** Read local cached clones/snapshots only without performing git fetch or HTTP requests. */
+  offlineOnly?: boolean;
 }
 
 export interface MarketplaceResolvedEntry {

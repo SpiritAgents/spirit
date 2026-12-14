@@ -227,6 +227,8 @@ export function createWorkbenchControllers(core: WorkbenchHostCore): WorkbenchCo
       invalidateExtensionWarmup: () => controllers.extensionsMcp.invalidateExtensionWarmup(),
       scheduleExtensionWarmup: (trigger) =>
         controllers.extensionsMcp.scheduleExtensionWarmup(trigger),
+      notifyWorkspaceStartup: (workspaceRoot) =>
+        controllers.extensionsMcp.notifyWorkspaceStartup(workspaceRoot),
       extensionsLoading: () => controllers.extensionsMcp.extensionsLoading(),
       dispatchExtensionEvent: (event, options) =>
         controllers.extensionsMcp.dispatchExtensionEvent(event, options),

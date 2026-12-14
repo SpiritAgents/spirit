@@ -273,6 +273,10 @@ export class WorkspaceToolTabsStore {
     });
   }
 
+  isRestoreReady(): boolean {
+    return this.restoreReady;
+  }
+
   async markRestoreReady(contexts: WorkspaceToolTabsRestoreContexts): Promise<void> {
     await this.enqueue(async () => {
       await this.ensureLoaded();

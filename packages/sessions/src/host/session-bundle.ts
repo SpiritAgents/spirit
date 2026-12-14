@@ -185,7 +185,8 @@ export function createEmptySessionBundle(
 ): SessionBundle {
   const messages: ConversationMessageSnapshot[] = [];
   const id = options.id ?? createSessionId();
-  return {
+  let nextMessageId = 1;
+  const bundle: SessionBundle = {
     id,
     draft: true,
     sessionKind: options.sessionKind ?? "default",
@@ -196,8 +197,20 @@ export function createEmptySessionBundle(
     workspaceRoot,
     messages,
     messageTimeline: TimelineCtor.fromMessages(messages, {
-      allocateMessageId: () => 1,
-      reserveMessageId: () => {},
+      allocateMessageId: () => {
+        const allocated = Math.max(nextMessageId, bundle.messageIdCounter);
+        nextMessageId = allocated + 1;
+        bundle.messageIdCounter = nextMessageId;
+        return allocated;
+      },
+      reserveMessageId: (messageId) => {
+        if (messageId >= nextMessageId) {
+          nextMessageId = messageId + 1;
+        }
+        if (messageId >= bundle.messageIdCounter) {
+          bundle.messageIdCounter = messageId + 1;
+        }
+      },
     }),
     archiveHistory: [],
     archiveSubagentSessions: [],
@@ -217,6 +230,7 @@ export function createEmptySessionBundle(
     subagentDesktopMessagesBySessionId: new Map(),
     subagentConversationProjections: new Map(),
   };
+  return bundle;
 }
 
 export function draftActiveSession(

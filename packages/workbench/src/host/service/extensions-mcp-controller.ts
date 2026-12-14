@@ -923,8 +923,7 @@ export class ExtensionsMcpController {
     this.lastRelocalizedExtensionsLocaleState = locale;
   }
 
-  async refreshExtensionsList(options?: { metadataOnly?: boolean }): Promise<void> {
-    const state = this.ctx.requireState();
+  private async loadExtensionsListData(options?: { metadataOnly?: boolean }) {
     const locale = i18n.language;
     const extensions = await this.listInstalledExtensionsMetadata(locale);
     const nextExtensionsList = this.ctx.automationsTasks.withAutomationTriggerOverrides(
@@ -934,6 +933,7 @@ export class ExtensionsMcpController {
     const marketplaceContext = {
       spiritDataDir: spiritDataDir(),
       locale: () => locale,
+      ...(options?.metadataOnly === true ? { offlineOnly: true } : {}),
     };
     const sources = await listAllMarketplaceSources(marketplaceContext);
     const nextMarketplaceSources = sources.map((source) => ({
@@ -968,7 +968,10 @@ export class ExtensionsMcpController {
               sourceId: source.id,
               rawItems: [] as readonly MarketplaceCatalogItem[],
               entries: [] as DesktopMarketplaceCatalogEntry[],
-              warning: `Failed to read marketplace "${source.displayName}": ${error instanceof Error ? error.message : String(error)}`,
+              warning:
+                options?.metadataOnly === true
+                  ? undefined
+                  : `Failed to read marketplace "${source.displayName}": ${error instanceof Error ? error.message : String(error)}`,
             };
           }
         }),
@@ -989,20 +992,44 @@ export class ExtensionsMcpController {
         warnings.push(result.warning);
       }
     }
-    state.extensionsList = nextExtensionsList;
-    state.marketplaceSources = nextMarketplaceSources;
-    this.lastMarketplaceCatalogItemsBySource = results.every((result) => result.ok)
-      ? rawItemsBySource
-      : undefined;
-    state.marketplaceCatalogs = catalogs;
-    state.marketplaceCatalogAll = Object.values(catalogs)
-      .flat()
-      .sort((left, right) => compareMarketplaceDisplayOrder(left, right, locale));
-    state.marketplaceWarnings = warnings;
-    state.extensionCss = extensionCss;
-    state.extensionInstructionContributions = extensionInstructionContributions;
-    this.lastRelocalizedExtensionsLocaleState = locale;
+    return {
+      locale,
+      extensionsList: nextExtensionsList,
+      marketplaceSources: nextMarketplaceSources,
+      rawItemsBySource: results.every((result) => result.ok) ? rawItemsBySource : undefined,
+      marketplaceCatalogs: catalogs,
+      marketplaceCatalogAll: Object.values(catalogs)
+        .flat()
+        .sort((left, right) => compareMarketplaceDisplayOrder(left, right, locale)),
+      marketplaceWarnings: warnings,
+      extensionCss,
+      extensionInstructionContributions,
+    };
+  }
+
+  private async applyExtensionsListData(
+    loaded: Awaited<ReturnType<ExtensionsMcpController["loadExtensionsListData"]>>,
+  ): Promise<void> {
+    const state = this.ctx.state();
+    if (!state) {
+      return;
+    }
+    state.extensionsList = loaded.extensionsList;
+    state.marketplaceSources = loaded.marketplaceSources;
+    this.lastMarketplaceCatalogItemsBySource = loaded.rawItemsBySource;
+    state.marketplaceCatalogs = loaded.marketplaceCatalogs;
+    state.marketplaceCatalogAll = loaded.marketplaceCatalogAll;
+    state.marketplaceWarnings = loaded.marketplaceWarnings;
+    state.extensionCss = loaded.extensionCss;
+    state.extensionInstructionContributions = loaded.extensionInstructionContributions;
+    this.lastRelocalizedExtensionsLocaleState = loaded.locale;
     await this.ctx.extensions.reconcileWorkspaceToolTabs(state.extensionsList);
+  }
+
+  async refreshExtensionsList(options?: { metadataOnly?: boolean }): Promise<void> {
+    this.ctx.requireState();
+    const loaded = await this.loadExtensionsListData(options);
+    await this.applyExtensionsListData(loaded);
   }
 
   async collectExtensionSystemPrompts(): Promise<ToolAgentExtensionSystemPrompt[]> {
@@ -1040,30 +1067,38 @@ export class ExtensionsMcpController {
   scheduleExtensionWarmup(trigger: ExtensionWarmupTrigger): void {
     this.extensionWarmup.schedule(trigger, {
       collectSystemPrompts: () => this.collectExtensionSystemPrompts(),
-      refreshExtensionsListFull: () =>
-        this.ctx.runSerialized(() => this.refreshExtensionsList(), "extension-warmup-refresh"),
+      refreshExtensionsListFull: async () => {
+        // Perform disk/network marketplace and extension reads outside `runSerialized` so
+        // background warmup never blocks user-initiated workspace switches or commands.
+        const loaded = await this.loadExtensionsListData();
+        await this.ctx.runSerialized(
+          () => this.applyExtensionsListData(loaded),
+          "extension-warmup-refresh",
+        );
+      },
       dispatchEvent: (event) => this.dispatchExtensionEvent(event),
-      applyWarmupToRuntime: () => this.applyExtensionWarmupToRuntime(),
+      // Daemon sessions resolve extension prompts and MCP directly during session creation,
+      // so background warmup does not need to rebuild the attached remote runtime wrapper.
+      applyWarmupToRuntime: async () => {},
       emitSnapshotUpdate: () => this.ctx.runtime.emitLiveSnapshotUpdate(),
     });
+  }
+
+  notifyWorkspaceStartup(workspaceRoot: string): void {
+    if (this.extensionWarmup.warmupReady || this.extensionWarmup.extensionsLoading) {
+      void this.dispatchExtensionEvent({
+        type: "onStartup",
+        detail: { workspaceRoot },
+      });
+      return;
+    }
+    this.scheduleExtensionWarmup({ type: "startup", workspaceRoot });
   }
 
   private async refreshExtensionSystemPromptsCache(): Promise<void> {
     await this.extensionWarmup.refreshSystemPromptsCache({
       collectSystemPrompts: () => this.collectExtensionSystemPrompts(),
     });
-  }
-
-  private async applyExtensionWarmupToRuntime(): Promise<void> {
-    await this.ctx.runSerialized(async () => {
-      const bundle = this.ctx.activeBundle();
-      if (bundle.runtime?.isBusy() || this.ctx.sessions.isBundleConversationBusy(bundle)) {
-        deferRuntimeRefreshWhileBusy(bundle);
-        return;
-      }
-      await this.ctx.runtime.refreshRuntimeForBundle(bundle);
-      this.ctx.setLastRuntimeError("");
-    }, "extension-warmup-apply");
   }
 
   async dispatchExtensionEvent(

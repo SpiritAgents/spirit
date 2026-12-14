@@ -100,6 +100,8 @@ interface LoadedMcpConfig {
   raw: McpConfigFile;
   resolved: Record<string, ResolvedMcpServerConfig>;
   serverScopes: Record<string, McpConfigScope>;
+  /** Server names contributed globally by extensions (not overridden by workspace mcp.json). */
+  globalExtraServers: ReadonlySet<string>;
 }
 
 export interface McpExtraConfigFile extends McpConfigFile {
@@ -153,6 +155,7 @@ export class McpService {
     raw: { servers: {} },
     resolved: {},
     serverScopes: {},
+    globalExtraServers: new Set(),
   };
   private configDigestStore = mcpConfigDigest({ servers: {} });
   private diskConfigDigestStore: string | undefined;
@@ -473,9 +476,15 @@ export class McpService {
   async refreshConfig(): Promise<boolean> {
     try {
       const extra = await this.loadExtraConfig();
-      const { merged, serverScopes, user } = this.loadMergedConfig();
+      const { merged, serverScopes } = this.loadMergedConfig();
       const nextDiskDigest = mcpConfigDigest(merged);
       const raw = mergeMcpConfigFiles(extra, merged);
+      const globalExtraServers = new Set<string>();
+      for (const serverName of Object.keys(extra.servers)) {
+        if (!(serverName in serverScopes)) {
+          globalExtraServers.add(serverName);
+        }
+      }
       const previousOwnership = this.extensionServerOwnershipStore;
       const previousResolved = this.loadedConfigStore.resolved;
       this.extensionServerOwnershipStore = retainUnoverlaidExtensionOwnership(
@@ -484,8 +493,6 @@ export class McpService {
         merged.servers,
       );
       const nextDigest = mcpConfigDigest(raw);
-      const nextUserDigest = this.userConfigDigest(user);
-      invalidateSharedUserMcpToolingCacheIfDigestMismatch(nextUserDigest);
       const configChanged = nextDigest !== this.configDigestStore;
       if (configChanged) {
         this.statusStore.replaceConfig(raw);
@@ -508,11 +515,21 @@ export class McpService {
         .digest("hex");
       const effectiveChanged =
         configChanged || nextResolvedDigest !== this.resolvedConfigDigestStore;
+      const resolvedRecord = Object.fromEntries(resolvedEntries);
+      const nextUserDigest = this.computeSharedUserToolingDigest(
+        raw,
+        resolvedRecord,
+        serverScopes,
+        globalExtraServers,
+        this.extensionServerOwnershipStore,
+      );
+      invalidateSharedUserMcpToolingCacheIfDigestMismatch(nextUserDigest);
 
       this.loadedConfigStore = {
         raw,
-        resolved: Object.fromEntries(resolvedEntries),
+        resolved: resolvedRecord,
         serverScopes,
+        globalExtraServers,
       };
       this.pruneStaleServerProviderScopes(previousResolved, previousOwnership);
       this.diskConfigDigestStore = nextDiskDigest;
@@ -1284,10 +1301,25 @@ export class McpService {
     }
   }
 
+  private isSharedGlobalServer(
+    serverName: string,
+    serverScopes: Record<string, McpConfigScope>,
+    globalExtraServers: ReadonlySet<string>,
+  ): boolean {
+    const scope = serverScopes[serverName];
+    return scope === "user" || (scope === undefined && globalExtraServers.has(serverName));
+  }
+
   private invalidateToolingCacheForServer(serverName: string): void {
     this.toolingInvalidationVersion += 1;
     this.toolingCacheInitialized = false;
-    if (this.loadedConfigStore.serverScopes[serverName] === "user") {
+    if (
+      this.isSharedGlobalServer(
+        serverName,
+        this.loadedConfigStore.serverScopes,
+        this.loadedConfigStore.globalExtraServers,
+      )
+    ) {
       invalidateSharedUserMcpToolingCache();
     }
     if (this.disposed) {
@@ -1300,8 +1332,11 @@ export class McpService {
     this.launchBackgroundRefresh(true);
   }
 
-  private async refreshToolingCaches(): Promise<void> {
+  private async refreshToolingCaches(force = false): Promise<void> {
     const startVersion = this.toolingInvalidationVersion;
+    if (force) {
+      invalidateSharedUserMcpToolingCache();
+    }
     await this.refreshConfig();
     const userServers: ResolvedMcpServerConfig[] = [];
     const workspaceServers: ResolvedMcpServerConfig[] = [];
@@ -1309,8 +1344,13 @@ export class McpService {
       if (!server.enabled) {
         continue;
       }
-      const scope = this.loadedConfigStore.serverScopes[server.name] ?? "workspace";
-      if (scope === "user") {
+      if (
+        this.isSharedGlobalServer(
+          server.name,
+          this.loadedConfigStore.serverScopes,
+          this.loadedConfigStore.globalExtraServers,
+        )
+      ) {
         userServers.push(server);
       } else {
         workspaceServers.push(server);
@@ -1322,12 +1362,19 @@ export class McpService {
     const prompts = new Map<string, McpPromptCatalogEntry[]>();
     const serverProviderScopes = new Map<string, McpProviderScope>();
 
-    const { user: userConfigFile } = this.loadMergedConfig();
-    const currentUserDigest = this.userConfigDigest(userConfigFile);
+    const currentUserDigest = this.computeSharedUserToolingDigest(
+      this.loadedConfigStore.raw,
+      this.loadedConfigStore.resolved,
+      this.loadedConfigStore.serverScopes,
+      this.loadedConfigStore.globalExtraServers,
+      this.extensionServerOwnershipStore,
+    );
 
     let userCacheHit = false;
     const cachedUser =
-      userServers.length > 0 ? readSharedUserMcpToolingCache(currentUserDigest) : undefined;
+      !force && userServers.length > 0
+        ? readSharedUserMcpToolingCache(currentUserDigest)
+        : undefined;
     if (cachedUser) {
       userCacheHit = true;
       indexEntries.push(...cachedUser.indexEntries);
@@ -1422,14 +1469,19 @@ export class McpService {
         }
         userServerStates.set(item.serverName, item.status);
       }
-      writeSharedUserMcpToolingCache({
-        digest: currentUserDigest,
-        indexEntries: [...userIndexEntries],
-        resourceEntries: [...userResourceEntries],
-        prompts: new Map(userPrompts),
-        serverProviderScopes: new Map(userProviderScopes),
-        serverStates: new Map(userServerStates),
-      });
+      if (
+        this.toolingInvalidationVersion === startVersion &&
+        userResults.every((item) => item.status.state === "ready")
+      ) {
+        writeSharedUserMcpToolingCache({
+          digest: currentUserDigest,
+          indexEntries: [...userIndexEntries],
+          resourceEntries: [...userResourceEntries],
+          prompts: new Map(userPrompts),
+          serverProviderScopes: new Map(userProviderScopes),
+          serverStates: new Map(userServerStates),
+        });
+      }
       indexEntries.push(...userIndexEntries);
       resourceEntries.push(...userResourceEntries);
       for (const [serverName, entries] of userPrompts) {
@@ -1541,7 +1593,7 @@ export class McpService {
     if (Object.keys(this.loadedConfigStore.resolved).length === 0) {
       this.primeStatusStoreFromDisk();
     }
-    const refreshPromise = this.refreshToolingCaches();
+    const refreshPromise = this.refreshToolingCaches(force);
     const settledPromise = refreshPromise.finally(() => {
       if (this.toolingRefreshPromise === refreshPromise) {
         this.toolingRefreshPromise = undefined;
@@ -1580,6 +1632,7 @@ export class McpService {
         raw,
         resolved: {},
         serverScopes,
+        globalExtraServers: new Set(),
       };
       if (nextDigest !== this.configDigestStore) {
         this.statusStore.replaceConfig(raw);
@@ -1591,6 +1644,7 @@ export class McpService {
         raw: { servers: {} },
         resolved: {},
         serverScopes: {},
+        globalExtraServers: new Set(),
       };
       this.statusStore.replaceConfig({ servers: {} });
       this.configDigestStore = mcpConfigDigest({ servers: {} });
@@ -1611,8 +1665,51 @@ export class McpService {
     };
   }
 
-  private userConfigDigest(config: McpConfigFile): string {
+  private computeSharedUserToolingDigest(
+    raw: McpConfigFile,
+    resolved: Record<string, ResolvedMcpServerConfig>,
+    serverScopes: Record<string, McpConfigScope>,
+    globalExtraServers: ReadonlySet<string>,
+    ownership: Record<string, ExtensionMcpServerOwnership>,
+  ): string {
     const mode = this.serviceOptions.enableMcpApps === true ? "mcp-apps" : "headless";
-    return `${this.serviceOptions.configSource?.scopeKey ?? ""}\0${mode}\0${mcpConfigDigest(config)}`;
+    const entries = Object.entries(resolved)
+      .filter(
+        ([name, server]) =>
+          server.enabled && this.isSharedGlobalServer(name, serverScopes, globalExtraServers),
+      )
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([name, server]) => {
+        const rawTransport = raw.servers[name]?.transport;
+        const transportKey =
+          server.transport.type === "stdio"
+            ? {
+                type: "stdio",
+                command: server.transport.command,
+                args: server.transport.args,
+                env: server.transport.env,
+                // Exclude defaulted workspace cwd so user/extension stdio servers share tooling across workspaces.
+                ...(rawTransport?.type === "stdio" && rawTransport.cwd !== undefined
+                  ? { cwd: server.transport.cwd }
+                  : {}),
+              }
+            : server.transport.type === "extension"
+              ? {
+                  ...server.transport,
+                  available: Boolean(
+                    this.serviceOptions.extensionTransports?.isAvailable(server.transport),
+                  ),
+                }
+              : server.transport;
+        return {
+          name,
+          displayName: server.displayName,
+          capabilities: server.capabilities,
+          transport: transportKey,
+          owner: ownership[name]?.extensionId ?? null,
+        };
+      });
+    const payload = createHash("sha256").update(JSON.stringify(entries)).digest("hex");
+    return `${this.serviceOptions.configSource?.scopeKey ?? ""}\0${mode}\0${payload}`;
   }
 }

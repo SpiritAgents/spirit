@@ -448,6 +448,9 @@ export class ExtensionUiTabsController {
   }
 
   async prepareWorkspaceToolTabsRestore(): Promise<void> {
+    if (this.workspaceToolTabs.isRestoreReady()) {
+      return;
+    }
     const state = this.ctx.requireState();
     const sessions = await this.ctx.sessions.listSessions();
     const sessionKeys = new Set(sessions.map((session) => session.sessionId));

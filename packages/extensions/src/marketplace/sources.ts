@@ -29,6 +29,8 @@ export interface MarketplaceSourceManagerContext {
   pathIsFile?: (candidate: string) => boolean;
   /** Base for resolving relative local paths; defaults to process.cwd(). */
   cwd?: string;
+  /** Read local cached clones/snapshots only without performing git fetch or HTTP requests. */
+  offlineOnly?: boolean;
   now?: () => number;
 }
 
@@ -142,7 +144,12 @@ export async function readMarketplaceSourceIndex(
       const { repoDir, warning } = await ensureGitSourceClone(
         context.spiritDataDir,
         record,
-        context.gitRunner ? { gitRunner: context.gitRunner } : undefined,
+        context.gitRunner || context.offlineOnly
+          ? {
+              ...(context.gitRunner ? { gitRunner: context.gitRunner } : {}),
+              ...(context.offlineOnly ? { offlineOnly: true } : {}),
+            }
+          : undefined,
       );
       const indexPath = path.join(
         repoDir,
@@ -171,7 +178,12 @@ export async function readMarketplaceSourceIndex(
       const { raw, warning } = await readHttpIndexSource(
         context.spiritDataDir,
         record,
-        context.fetchImpl ? { fetchImpl: context.fetchImpl } : undefined,
+        context.fetchImpl || context.offlineOnly
+          ? {
+              ...(context.fetchImpl ? { fetchImpl: context.fetchImpl } : {}),
+              ...(context.offlineOnly ? { offlineOnly: true } : {}),
+            }
+          : undefined,
       );
       return {
         source: record,

@@ -47,10 +47,19 @@ function describeGitError(error: unknown): string {
 export async function ensureGitSourceClone(
   spiritDataDir: string,
   record: MarketplaceSourceRecord,
-  options?: { gitRunner?: MarketplaceGitRunner },
+  options?: { gitRunner?: MarketplaceGitRunner; offlineOnly?: boolean },
 ): Promise<{ repoDir: string; warning?: string }> {
   const git = options?.gitRunner ?? defaultGitRunner;
   const repoDir = gitSourceRepoDir(spiritDataDir, record.id);
+
+  if (options?.offlineOnly === true) {
+    if (!existsSync(repoDir)) {
+      throw new Error(
+        `Marketplace repository ${record.locator} has no local clone available offline.`,
+      );
+    }
+    return { repoDir };
+  }
 
   if (!existsSync(repoDir)) {
     try {

@@ -157,18 +157,16 @@ describe("Workbench provider readiness parity (send gate & background preflight)
         );
       }
 
-      // 2) Send gate via RuntimeController.refreshActiveApiKeyReadiness
-      let sendGateReadyFromRuntime: boolean | undefined;
+      // 2) Send gate via RuntimeController.fetchActiveApiKeyReadiness
       const runtimeCtx = {
         providers: {
           providerListInstances: async () => listResponse,
         },
-        setActiveApiKeyConfigured: (ready: boolean) => {
-          sendGateReadyFromRuntime = ready;
-        },
       } as unknown as WorkbenchServiceContext;
       const runtimeController = new RuntimeController(runtimeCtx);
-      await (runtimeController as any).refreshActiveApiKeyReadiness(testCase.modelRef);
+      const sendGateReadyFromRuntime: boolean = await (
+        runtimeController as any
+      ).fetchActiveApiKeyReadiness(testCase.modelRef);
       assert.equal(sendGateReadyFromRuntime, testCase.expectedReady);
 
       // 3) Send gate via ProvidersConfigController busy-turn sync path
