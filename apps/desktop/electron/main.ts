@@ -109,7 +109,11 @@ if (!gotSpiritSingleInstanceLock) {
 
   app.on("second-instance", (_event, argv) => {
     if (!handleWindowsLaunchArgv(argv)) {
-      focusSpiritDesktopWindows();
+      if (primaryBootstrapReady) {
+        void focusOrCreateSpiritDesktopWindows();
+      } else {
+        focusSpiritDesktopWindows();
+      }
     }
   });
 }
@@ -139,8 +143,14 @@ function rendererDistPath(): string {
   return resolveRendererDistPath(__dirname);
 }
 
+let primaryBootstrapReady = false;
+let pendingMainWindow: Promise<BrowserWindow> | undefined;
+
 function openMainWindow(): Promise<BrowserWindow> {
-  return createMainWindow({
+  if (pendingMainWindow) {
+    return pendingMainWindow;
+  }
+  const promise = createMainWindow({
     electronDir: __dirname,
     devServerUrl: DEV_SERVER_URL,
     rendererDistDir: rendererDistPath,
@@ -148,7 +158,13 @@ function openMainWindow(): Promise<BrowserWindow> {
     runtimeState,
     workspacePtyManager,
     extensionWebViewManager,
+  }).finally(() => {
+    if (pendingMainWindow === promise) {
+      pendingMainWindow = undefined;
+    }
   });
+  pendingMainWindow = promise;
+  return promise;
 }
 
 async function focusOrCreateSpiritDesktopWindows(): Promise<void> {
@@ -674,9 +690,6 @@ async function bootstrapPrimaryInstance(): Promise<void> {
     focusWindows: focusOrCreateSpiritDesktopWindows,
     openSession: handleSpiritOpenSessionFromProtocol,
   });
-  if (!hasPendingSpiritProtocolAction()) {
-    handleWindowsLaunchArgv(process.argv);
-  }
   setDesktopApplicationMenu();
 
   desktopHostService.setDesktopNotificationAdapter({
@@ -733,6 +746,10 @@ async function bootstrapPrimaryInstance(): Promise<void> {
 
   await startDesktopRemoteControlSync();
   await openMainWindow();
+  primaryBootstrapReady = true;
+  if (!hasPendingSpiritProtocolAction()) {
+    handleWindowsLaunchArgv(process.argv);
+  }
   refreshWindowsJumpList();
 
   const openSessionFromQuickMenu = async (sessionId: string) => {
