@@ -193,7 +193,8 @@
   "common": {
     "brand": "{{product.name}}",
     "download": "Скачать",
-    "downloadForPlatform": "Скачать для {{platform}}"
+    "downloadForPlatform": "Скачать для {{platform}}",
+    "skipToContent": "Перейти к основному содержимому"
   },
   "hero": {
     "sectionAria": "{{product.name}}",

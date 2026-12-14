@@ -1,3 +1,6 @@
+/** Shared skip-link target ID for the page's primary `<main>` landmark. */
+export const MAIN_CONTENT_ID = "main-content";
+
 /** Shared max width for landing and docs frames. */
 export const SITE_FRAME_CLASS = "w-full max-w-(--site-frame-width)";
 

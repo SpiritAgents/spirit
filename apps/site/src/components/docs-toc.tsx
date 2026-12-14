@@ -117,12 +117,24 @@ export function DocsTOCProvider({ children, ...props }: TOCProviderProps) {
   );
 }
 
-function DocsTOCList({ ariaLabel, onSelect }: { ariaLabel: string; onSelect?: () => void }) {
+function DocsTOCList({
+  ariaLabel,
+  labelledBy,
+  onSelect,
+}: {
+  ariaLabel?: string;
+  labelledBy?: string;
+  onSelect?: () => void;
+}) {
   const items = useTOCItems();
   const activeId = useContext(DocsActiveHeadingContext);
 
   return (
-    <nav className="flex flex-col" aria-label={ariaLabel}>
+    <nav
+      aria-label={labelledBy ? undefined : ariaLabel}
+      aria-labelledby={labelledBy}
+      className="flex flex-col"
+    >
       {items.map((item) => {
         const id = tocItemId(item.url);
         const isActive = activeId === id;
@@ -150,6 +162,12 @@ function DocsTOCList({ ariaLabel, onSelect }: { ariaLabel: string; onSelect?: ()
 
 export function DocsTOC({ container }: TOCProps) {
   const { messages } = useI18n();
+  const items = useTOCItems();
+  const headingId = useId();
+
+  if (items.length === 0) {
+    return null;
+  }
 
   return (
     <div
@@ -160,11 +178,11 @@ export function DocsTOC({ container }: TOCProps) {
         container?.className,
       )}
     >
-      <h3 className={`text-sm text-site-muted ${FONT_WEIGHT_NORMAL}`}>
+      <p id={headingId} className={`text-sm text-site-muted ${FONT_WEIGHT_NORMAL}`}>
         {messages.docs.onThisPage}
-      </h3>
+      </p>
       <TOCScrollArea>
-        <DocsTOCList ariaLabel={messages.docs.onThisPage} />
+        <DocsTOCList labelledBy={headingId} />
       </TOCScrollArea>
     </div>
   );

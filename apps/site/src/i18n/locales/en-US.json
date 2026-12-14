@@ -6,7 +6,8 @@
   "common": {
     "brand": "{{product.name}}",
     "download": "Download",
-    "downloadForPlatform": "Download for {{platform}}"
+    "downloadForPlatform": "Download for {{platform}}",
+    "skipToContent": "Skip to Main Content"
   },
   "hero": {
     "sectionAria": "{{product.name}}",

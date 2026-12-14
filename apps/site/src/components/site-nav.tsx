@@ -14,6 +14,7 @@ import {
   DOCS_MOBILE_MEGA_ROOT_ID,
   DOCS_MOBILE_MEGA_OPEN_EVENT,
   DOCS_MOBILE_MEGA_CLOSE_EVENT,
+  MAIN_CONTENT_ID,
   requestDocsMegaToggle,
   SITE_FRAME_CLASS,
   SITE_MEGA_PANEL_DURATION_MS,
@@ -180,6 +181,16 @@ export function SiteNav({ docsChrome }: { docsChrome?: boolean } = {}) {
 
   return (
     <>
+      <a
+        href={`#${MAIN_CONTENT_ID}`}
+        className={cn(
+          "sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-3 focus:z-50",
+          "focus:inline-flex focus:h-9 focus:items-center focus:rounded-full focus:bg-primary focus:px-4 focus:text-[13px] focus:text-primary-foreground focus:shadow-md",
+          "focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:ring-offset-background",
+        )}
+      >
+        {messages.common.skipToContent}
+      </a>
       <header
         className="fixed inset-x-0 top-0 z-40 bg-background"
         onMouseLeave={() => setOpenMenu(null)}

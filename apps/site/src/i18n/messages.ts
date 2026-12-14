@@ -216,6 +216,7 @@ export type Messages = {
     brand: string;
     download: string;
     downloadForPlatform(platform: string): string;
+    skipToContent: string;
   };
   hero: {
     sectionAria: string;
