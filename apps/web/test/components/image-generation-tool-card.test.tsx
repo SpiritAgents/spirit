@@ -46,3 +46,53 @@ test("shows the shared-cache entry a sibling consumer fetched while this card wa
   // This card's own read resolves late; the shared entry keeps showing regardless.
   resolveOwnRead(null);
 });
+
+test("exposes an accessible name, focus-visible ring, and reduced-motion guards on interactive previews", () => {
+  const imagePath = "/workspace/a11y-preview-test/picture.png";
+  rememberLocalFilePreviewDataUrl(imagePath, "data:image/png;base64,YWJj");
+
+  const rendered = render(
+    <ImageGenerationToolCard
+      tool={toolFor(imagePath)}
+      readLocalImagePreviewDataUrl={async () => null}
+      saveLocalImageAs={async () => true}
+    />,
+  );
+
+  const button = rendered.getByRole("button", { name: "View Large Image" });
+  expect(button.className).toContain("focus-visible:ring-2");
+  expect(button.className).toContain("motion-reduce:transition-none");
+
+  const img = rendered.container.querySelector("img");
+  expect(img).not.toBeNull();
+  expect(img?.className).toContain("motion-reduce:transition-none");
+  expect(img?.className).toContain("motion-reduce:group-hover/image-card:scale-100");
+});
+
+test("renders a compact alert card with wrapped error output instead of an empty square box on failure", () => {
+  const failedTool = {
+    callId: "call-failed",
+    name: "generate_image",
+    phase: "failed",
+    outputExcerpt: "https://example.invalid/very-long-unbroken-error-token-1234567890",
+  } as unknown as ToolBlockSnapshot;
+
+  const rendered = render(
+    <ImageGenerationToolCard
+      tool={failedTool}
+      readLocalImagePreviewDataUrl={async () => null}
+      saveLocalImageAs={async () => true}
+    />,
+  );
+
+  const alert = rendered.getByRole("alert");
+  expect(alert.textContent).toContain("Image generation failed");
+  expect(alert.className).not.toContain("destructive");
+  expect(rendered.container.querySelector(".aspect-square")).toBeNull();
+  expect(rendered.queryByText("Preview unavailable")).toBeNull();
+
+  const pre = alert.querySelector("pre");
+  expect(pre?.textContent).toContain("very-long-unbroken-error-token");
+  expect(pre?.className).toContain("break-words");
+  expect(pre?.className).toContain("overflow-x-auto");
+});

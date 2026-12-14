@@ -83,6 +83,7 @@ export function ImageGenerationToolCard({
 
   const loading = tool.phase === "running" || previewState === "loading";
   const canInteract = Boolean(previewDataUrl && previewableImagePath);
+  const isFailedWithoutPreview = tool.phase === "failed" && !previewDataUrl && !loading;
 
   const handleSaveImage = async () => {
     if (!imagePath || saving) {
@@ -97,14 +98,47 @@ export function ImageGenerationToolCard({
     }
   };
 
+  if (isFailedWithoutPreview) {
+    return (
+      <div className="w-full max-w-[min(28rem,100%)] py-1">
+        <div
+          role="alert"
+          className="rounded-md border border-border/45 bg-muted/20 px-3 py-2.5 text-muted-foreground"
+        >
+          <p className="text-[13px] font-normal leading-relaxed text-muted-foreground">
+            {t("tool.imageGenFailed")}
+          </p>
+          {imagePath ? (
+            <p
+              className="mt-1.5 truncate font-mono text-[11px] text-muted-foreground"
+              title={imagePath}
+            >
+              {imagePath}
+            </p>
+          ) : null}
+          {tool.outputExcerpt ? (
+            <pre
+              data-spirit-selectable="text"
+              className="mt-1.5 overflow-x-auto whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-muted-foreground"
+            >
+              {tool.outputExcerpt}
+            </pre>
+          ) : null}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="w-full max-w-[min(28rem,100%)] py-1">
       <div
         className={cn(
-          "group/image-card relative aspect-square overflow-hidden rounded-md border border-border/45 bg-muted/20 transition-colors duration-200",
-          canInteract && "cursor-zoom-in hover:border-border/70",
+          "group/image-card relative aspect-square overflow-hidden rounded-md border border-border/45 bg-muted/20 transition-colors duration-200 motion-reduce:transition-none",
+          canInteract &&
+            "cursor-zoom-in outline-none hover:border-border/70 focus-visible:ring-2 focus-visible:ring-ring/50",
         )}
         role={canInteract ? "button" : undefined}
+        aria-label={canInteract ? t("app.viewLargeImage") : undefined}
         tabIndex={canInteract ? 0 : undefined}
         onClick={canInteract ? () => setViewerOpen(true) : undefined}
         onKeyDown={
@@ -122,7 +156,7 @@ export function ImageGenerationToolCard({
           <img
             src={previewDataUrl}
             alt=""
-            className="size-full object-cover transition-transform duration-300 group-hover/image-card:scale-[1.015]"
+            className="size-full object-cover transition-transform duration-300 group-hover/image-card:scale-[1.015] motion-reduce:transition-none motion-reduce:group-hover/image-card:scale-100"
             draggable={false}
           />
         ) : (
@@ -144,7 +178,11 @@ export function ImageGenerationToolCard({
         </p>
       ) : null}
       {tool.phase === "failed" && tool.outputExcerpt ? (
-        <pre className="mt-2 whitespace-pre-wrap rounded-md border border-border/45 bg-muted/20 p-2 font-mono text-xs leading-relaxed text-muted-foreground">
+        <pre
+          role="alert"
+          data-spirit-selectable="text"
+          className="mt-2 overflow-x-auto whitespace-pre-wrap break-words rounded-md border border-border/45 bg-muted/20 p-2 font-mono text-xs leading-relaxed text-muted-foreground"
+        >
           {tool.outputExcerpt}
         </pre>
       ) : null}

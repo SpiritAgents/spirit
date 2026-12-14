@@ -87,10 +87,42 @@ export function VideoGenerationToolCard({
   }, [previewSourcePath, readLocalVideoPreviewUrl, readManagedVideoPreviewUrl]);
 
   const loading = tool.phase === "running" || previewState === "loading";
+  const isFailedWithoutPreview = tool.phase === "failed" && !previewUrl && !loading;
+
+  if (isFailedWithoutPreview) {
+    return (
+      <div className="w-full max-w-[min(28rem,100%)] py-1">
+        <div
+          role="alert"
+          className="rounded-md border border-border/45 bg-muted/20 px-3 py-2.5 text-muted-foreground"
+        >
+          <p className="text-[13px] font-normal leading-relaxed text-muted-foreground">
+            {t("tool.videoGenFailed")}
+          </p>
+          {videoPath ? (
+            <p
+              className="mt-1.5 truncate font-mono text-[11px] text-muted-foreground"
+              title={videoPath}
+            >
+              {videoPath}
+            </p>
+          ) : null}
+          {tool.outputExcerpt ? (
+            <pre
+              data-spirit-selectable="text"
+              className="mt-1.5 overflow-x-auto whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-muted-foreground"
+            >
+              {tool.outputExcerpt}
+            </pre>
+          ) : null}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="w-full max-w-[min(28rem,100%)] py-1">
-      <div className="relative aspect-square overflow-hidden rounded-md border border-border/45 bg-muted/20 transition-colors duration-200">
+      <div className="relative aspect-video overflow-hidden rounded-md border border-border/45 bg-muted/20 transition-colors duration-200 motion-reduce:transition-none">
         {previewUrl ? (
           <video
             src={previewUrl}
@@ -117,7 +149,11 @@ export function VideoGenerationToolCard({
         </p>
       ) : null}
       {tool.phase === "failed" && tool.outputExcerpt ? (
-        <pre className="mt-2 whitespace-pre-wrap rounded-md border border-border/45 bg-muted/20 p-2 font-mono text-xs leading-relaxed text-muted-foreground">
+        <pre
+          role="alert"
+          data-spirit-selectable="text"
+          className="mt-2 overflow-x-auto whitespace-pre-wrap break-words rounded-md border border-border/45 bg-muted/20 p-2 font-mono text-xs leading-relaxed text-muted-foreground"
+        >
           {tool.outputExcerpt}
         </pre>
       ) : null}
