@@ -305,7 +305,7 @@ export function WorkspacePrDetailView({
               className={cn(
                 "min-w-0",
                 actionMode && onMerge && onMarkReady
-                  ? "pr-[calc(theme(spacing.28)+0.25rem)]"
+                  ? "pe-[calc(theme(spacing.28)+0.25rem)]"
                   : null,
               )}
             >
@@ -319,8 +319,11 @@ export function WorkspacePrDetailView({
                     onOpenExternal(detail.url);
                   }}
                 >
-                  {detail.title}{" "}
-                  <span className="text-[13px] font-normal text-muted-foreground">
+                  <bdi dir="auto">{detail.title}</bdi>{" "}
+                  <span
+                    dir="ltr"
+                    className="inline-block text-[13px] font-normal text-muted-foreground"
+                  >
                     #{detail.number}
                   </span>
                 </a>
@@ -335,19 +338,19 @@ export function WorkspacePrDetailView({
                   <PullRequestStatusBadge detail={detail} />
                 )}
                 <span className="inline-flex flex-wrap items-center gap-x-1">
-                  <span>@{detail.authorLogin}</span>
-                  <span>{detail.headRef}</span>
+                  <span dir="ltr">@{detail.authorLogin}</span>
+                  <span dir="ltr">{detail.headRef}</span>
                   <ArrowRight
-                    className="size-2.5 shrink-0 text-foreground-subtle"
+                    className="size-2.5 shrink-0 text-foreground-subtle rtl:scale-x-[-1]"
                     aria-hidden
                     strokeWidth={1.75}
                   />
-                  <span>{detail.baseRef}</span>
+                  <span dir="ltr">{detail.baseRef}</span>
                 </span>
               </div>
             </div>
             {actionMode && onMerge && onMarkReady ? (
-              <div className="absolute right-0 top-1/2 -translate-y-1/2">
+              <div className="absolute end-0 top-1/2 -translate-y-1/2">
                 <WorkspacePrActions
                   mode={actionMode}
                   busy={actionBusy}

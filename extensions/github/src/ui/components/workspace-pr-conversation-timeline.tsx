@@ -30,7 +30,7 @@ import type {
 
 const NODE_COLUMN_PX = 20;
 const ROW_AVATAR_SIZE_PX = 20;
-/** Matches avatar (size-5) + gap-2 — aligns card with username start without ml + w-full overflow. */
+/** Matches avatar (size-5) + gap-2 — aligns card with username start without ms + w-full overflow. */
 const COMMENT_CARD_INDENT_SPACER_CLASS = "w-7 shrink-0";
 const COMMENT_CARD_SURFACE_CLASS = cn(
   "rounded-lg border border-ring/30 bg-background px-3 py-2 dark:border-border/50 dark:bg-muted",
@@ -44,7 +44,7 @@ const FILE_THREAD_DIFF_CLASS =
   "max-h-48 w-full rounded-none border-x-0 border-t border-b-0 border-border/20";
 const FILE_THREAD_BODY_CLASS = "space-y-2 px-3 py-2";
 /** Nested reply text indent (same offset as card spacer). */
-const COMMENT_CARD_INDENT_CLASS = "ml-7";
+const COMMENT_CARD_INDENT_CLASS = "ms-7";
 /** Vertical gap between timeline rows (commits, comments, reviews). */
 const TIMELINE_ITEMS_CLASS = "space-y-4";
 
@@ -58,9 +58,7 @@ function PrConversationTimelineShell({ node, children }: { node: ReactNode; chil
   return (
     <div className="relative flex gap-2">
       <div className="relative shrink-0" style={{ width: NODE_COLUMN_PX }}>
-        <div className="absolute left-1/2 top-0 flex -translate-x-1/2 justify-center pt-0.5">
-          {node}
-        </div>
+        <div className="absolute inset-x-0 top-0 flex justify-center pt-0.5">{node}</div>
       </div>
       <div className="min-w-0 flex-1">{children}</div>
     </div>
@@ -81,7 +79,9 @@ function PrConversationCommentHeader({
   return (
     <div className="flex min-w-0 items-center gap-2">
       <PrConversationTimelineAvatar login={login} avatarUrl={avatarUrl} />
-      <span className="truncate text-xs font-normal text-foreground/80">{login}</span>
+      <span className="truncate text-xs font-normal text-foreground/80">
+        <bdi dir="ltr">{login}</bdi>
+      </span>
       <time
         className="shrink-0 text-[11px] text-muted-foreground/75 dark:text-muted-foreground/65"
         dateTime={createdAt}
@@ -148,14 +148,14 @@ function PrConversationTimelineRow({
   return (
     <div className="relative flex gap-2">
       <div className="relative shrink-0" style={{ width: NODE_COLUMN_PX }}>
-        <div className="absolute left-1/2 top-0 flex -translate-x-1/2 justify-center pt-0.5">
-          {node}
-        </div>
+        <div className="absolute inset-x-0 top-0 flex justify-center pt-0.5">{node}</div>
       </div>
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 items-center gap-2">
           <PrConversationTimelineAvatar login={login} avatarUrl={avatarUrl} />
-          <p className="truncate text-xs leading-relaxed text-muted-foreground">{headline}</p>
+          <p className="truncate text-xs leading-relaxed text-muted-foreground">
+            <bdi dir="auto">{headline}</bdi>
+          </p>
           <time
             className="shrink-0 text-[11px] text-muted-foreground/75 dark:text-muted-foreground/65"
             dateTime={createdAt}
@@ -163,7 +163,7 @@ function PrConversationTimelineRow({
             {formatRelativeTime(createdAt, i18n.language)}
           </time>
         </div>
-        {children ? <div className="mt-1.5 pl-7">{children}</div> : null}
+        {children ? <div className="mt-1.5 ps-7">{children}</div> : null}
       </div>
     </div>
   );
@@ -277,7 +277,7 @@ function ReviewFileThreadCard({ thread }: { thread: GitHubPullRequestConversatio
         <AnimatedCollapse open={open} onOpenChange={setOpen} className="min-w-0">
           <button
             type="button"
-            className="flex w-full min-w-0 items-center gap-1 px-3 py-2 text-left outline-none cursor-pointer focus-visible:ring-2 focus-visible:ring-ring/50"
+            className="flex w-full min-w-0 items-center gap-1 px-3 py-2 text-start outline-none cursor-pointer focus-visible:ring-2 focus-visible:ring-ring/50"
             aria-expanded={open}
             aria-label={
               open ? t("workspace.prReviewThreadCollapse") : t("workspace.prReviewThreadExpand")
@@ -287,14 +287,16 @@ function ReviewFileThreadCard({ thread }: { thread: GitHubPullRequestConversatio
             <ChevronRight
               className={cn(
                 "size-3 shrink-0 text-muted-foreground/55 transition-all duration-150",
-                open && "rotate-90",
+                open ? "rotate-90" : "rtl:rotate-180",
               )}
               aria-hidden
               strokeWidth={1.75}
             />
             <span className="min-w-0 truncate font-mono text-[11px] text-muted-foreground/75 dark:text-muted-foreground/65">
-              {thread.path}
-              {thread.line != null ? `:${thread.line}` : ""}
+              <bdi dir="ltr">
+                {thread.path}
+                {thread.line != null ? `:${thread.line}` : ""}
+              </bdi>
             </span>
           </button>
           <AnimatedCollapseContent>
@@ -357,7 +359,9 @@ function MergeTimelineRow({ item }: { item: GitHubPullRequestConversationMerged 
     >
       <div className="flex min-w-0 items-center gap-2">
         <PrConversationTimelineAvatar login={item.authorLogin} avatarUrl={item.avatarUrl} />
-        <span className="truncate text-xs font-normal text-foreground/80">{item.authorLogin}</span>
+        <span className="truncate text-xs font-normal text-foreground/80">
+          <bdi dir="ltr">{item.authorLogin}</bdi>
+        </span>
         <span className="truncate text-xs leading-relaxed text-muted-foreground">
           {t("workspace.prMergedThisPullRequest")}
         </span>
@@ -426,10 +430,10 @@ export function PrConversationTimeline({
   }
 
   return (
-    <div className={cn("relative pr-1", className)}>
+    <div className={cn("relative pe-1", className)}>
       <div
         className="pointer-events-none absolute bottom-2 top-2 w-px bg-border/40"
-        style={{ left: NODE_COLUMN_PX / 2 - 0.5 }}
+        style={{ insetInlineStart: NODE_COLUMN_PX / 2 - 0.5 }}
         aria-hidden
       />
       <div className={TIMELINE_ITEMS_CLASS}>

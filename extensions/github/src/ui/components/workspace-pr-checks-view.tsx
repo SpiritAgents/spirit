@@ -72,10 +72,10 @@ function PrCheckRow({
     <div className="flex min-w-0 items-center gap-2 px-3 py-3">
       <CheckStateIcon state={check.state} label={stateLabel} />
       <span className="min-w-0 flex-1 truncate text-xs font-normal text-foreground/80">
-        {check.name}
+        <bdi dir="auto">{check.name}</bdi>
       </span>
       <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground/75 dark:text-muted-foreground/65">
-        {check.state === "pending" ? "—" : timeLabel}
+        {check.state === "pending" ? "—" : <bdi dir="ltr">{timeLabel}</bdi>}
       </span>
     </div>
   );
@@ -84,7 +84,7 @@ function PrCheckRow({
     return (
       <button
         type="button"
-        className="block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+        className="block w-full text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
         onClick={() => onOpenExternal(check.url!)}
       >
         {row}

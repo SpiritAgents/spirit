@@ -122,7 +122,7 @@ export function WorkspacePrActions({
         >
           <DropdownMenuItem
             className={cn(
-              "flex w-full cursor-pointer select-none items-center gap-2 rounded-sm text-left outline-none",
+              "flex w-full cursor-pointer select-none items-center gap-2 rounded-sm text-start outline-none",
               DESKTOP_OVERLAY_LIST_ITEM,
               "text-popover-foreground",
             )}
@@ -133,7 +133,7 @@ export function WorkspacePrActions({
           </DropdownMenuItem>
           <DropdownMenuItem
             className={cn(
-              "flex w-full cursor-pointer select-none items-center gap-2 rounded-sm text-left outline-none",
+              "flex w-full cursor-pointer select-none items-center gap-2 rounded-sm text-start outline-none",
               DESKTOP_OVERLAY_LIST_ITEM,
               "text-popover-foreground",
             )}

@@ -1,5 +1,6 @@
 /** @vitest-environment jsdom */
 
+import type { PointerEvent } from "react";
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { SpiritDesktopWebViewPageApi } from "@spiritagent/extension-sdk";
@@ -150,4 +151,95 @@ test("useDevtoolsPanel handles F12 toggle, closes on New Tab, and logs layout sa
 
   rerender({ showNewTab: true });
   expect(result.current.devtoolsOpen).toBe(false);
+});
+
+test("useDevtoolsPanel reverses horizontal drag delta and resize grow direction in RTL", async () => {
+  const webView = createWebViewMock();
+  const page = { request: vi.fn(async () => undefined) };
+  const slot = document.createElement("div");
+  vi.spyOn(slot, "getBoundingClientRect").mockReturnValue({
+    width: 1000,
+    height: 600,
+    top: 0,
+    left: 0,
+    right: 1000,
+    bottom: 600,
+    x: 0,
+    y: 0,
+    toJSON: () => ({}),
+  });
+  const webViewRef = { current: webView };
+  const pageSlotRef = { current: slot };
+  const devtoolsRegionRef = { current: document.createElement("div") };
+
+  const ltr = renderHook(() =>
+    useDevtoolsPanel({
+      initialDevtoolsWidth: 320,
+      dir: "ltr",
+      showNewTab: false,
+      visible: true,
+      webViewReady: true,
+      page,
+      webViewRef,
+      pageSlotRef,
+      devtoolsRegionRef,
+    }),
+  );
+  expect(ltr.result.current.resizeGrowDirection).toBe("left");
+
+  const handle = document.createElement("div");
+  handle.setPointerCapture = vi.fn();
+  handle.releasePointerCapture = vi.fn();
+  handle.hasPointerCapture = vi.fn(() => true);
+
+  act(() => {
+    ltr.result.current.onResizePointerDown({
+      clientX: 680,
+      pointerId: 1,
+      preventDefault: vi.fn(),
+      currentTarget: handle,
+    } as unknown as PointerEvent<HTMLDivElement>);
+  });
+  act(() => {
+    // Dragging left (-40px) expands DevTools in LTR.
+    ltr.result.current.onResizePointerMove({
+      clientX: 640,
+      pointerId: 1,
+      currentTarget: handle,
+    } as unknown as PointerEvent<HTMLDivElement>);
+  });
+  expect(ltr.result.current.devtoolsWidthPx).toBe(360);
+
+  const rtl = renderHook(() =>
+    useDevtoolsPanel({
+      initialDevtoolsWidth: 320,
+      dir: "rtl",
+      showNewTab: false,
+      visible: true,
+      webViewReady: true,
+      page,
+      webViewRef,
+      pageSlotRef,
+      devtoolsRegionRef,
+    }),
+  );
+  expect(rtl.result.current.resizeGrowDirection).toBe("right");
+
+  act(() => {
+    rtl.result.current.onResizePointerDown({
+      clientX: 320,
+      pointerId: 2,
+      preventDefault: vi.fn(),
+      currentTarget: handle,
+    } as unknown as PointerEvent<HTMLDivElement>);
+  });
+  act(() => {
+    // Dragging right (+40px) expands DevTools in RTL (panel sits on inline-end / left edge).
+    rtl.result.current.onResizePointerMove({
+      clientX: 360,
+      pointerId: 2,
+      currentTarget: handle,
+    } as unknown as PointerEvent<HTMLDivElement>);
+  });
+  expect(rtl.result.current.devtoolsWidthPx).toBe(360);
 });

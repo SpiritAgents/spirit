@@ -34,15 +34,17 @@ function PrChangesTreeNodeRow({
         <button
           type="button"
           className={cn(
-            "flex w-full min-w-0 items-center gap-1.5 rounded px-1 py-0.5 text-left text-xs outline-none cursor-pointer focus-visible:ring-2 focus-visible:ring-ring/50",
+            "flex w-full min-w-0 items-center gap-1.5 rounded px-1 py-0.5 text-start text-xs outline-none cursor-pointer focus-visible:ring-2 focus-visible:ring-ring/50",
             TREE_ROW_HOVER_CLASS,
           )}
-          style={{ paddingLeft: depth * 12 + 4 }}
+          style={{ paddingInlineStart: depth * 12 + 4 }}
           onClick={() => onSelectFile(node.path)}
         >
           <span className="inline-block w-4 shrink-0" aria-hidden />
           <WorkspaceFileIcon path={node.path} />
-          <span className="min-w-0 truncate">{node.name}</span>
+          <span className="min-w-0 truncate">
+            <bdi dir="ltr">{node.name}</bdi>
+          </span>
         </button>
       </li>
     );
@@ -53,19 +55,25 @@ function PrChangesTreeNodeRow({
       <button
         type="button"
         className={cn(
-          "flex w-full min-w-0 items-center gap-1 rounded px-1 py-0.5 text-left text-xs outline-none cursor-pointer focus-visible:ring-2 focus-visible:ring-ring/50",
+          "flex w-full min-w-0 items-center gap-1 rounded px-1 py-0.5 text-start text-xs outline-none cursor-pointer focus-visible:ring-2 focus-visible:ring-ring/50",
           TREE_ROW_HOVER_CLASS,
         )}
-        style={{ paddingLeft: depth * 12 + 4 }}
+        style={{ paddingInlineStart: depth * 12 + 4 }}
         onClick={() => setOpen((value) => !value)}
       >
         {open ? (
           <ChevronDown className="size-3.5 shrink-0 opacity-60" aria-hidden strokeWidth={1.75} />
         ) : (
-          <ChevronRight className="size-3.5 shrink-0 opacity-60" aria-hidden strokeWidth={1.75} />
+          <ChevronRight
+            className="size-3.5 shrink-0 opacity-60 rtl:scale-x-[-1]"
+            aria-hidden
+            strokeWidth={1.75}
+          />
         )}
         <Folder className="size-3.5 shrink-0 opacity-70" aria-hidden strokeWidth={1.75} />
-        <span className="min-w-0 truncate">{node.name}</span>
+        <span className="min-w-0 truncate">
+          <bdi dir="ltr">{node.name}</bdi>
+        </span>
       </button>
       {open ? (
         <ul role="group" className="list-none space-y-0.5 p-0">

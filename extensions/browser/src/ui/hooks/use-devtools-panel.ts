@@ -21,6 +21,7 @@ export function clampDevtoolsWidthPx(totalWidth: number, widthPx: number): numbe
 
 export interface UseDevtoolsPanelOptions {
   initialDevtoolsWidth?: number;
+  dir?: "ltr" | "rtl";
   showNewTab: boolean;
   visible: boolean;
   webViewReady: boolean;
@@ -32,6 +33,7 @@ export interface UseDevtoolsPanelOptions {
 
 export function useDevtoolsPanel({
   initialDevtoolsWidth,
+  dir = "ltr",
   showNewTab,
   visible,
   webViewReady,
@@ -183,17 +185,19 @@ export function useDevtoolsPanel({
     pageSlotWidthPx - DEVTOOLS_MIN_WIDTH_PX - DEVTOOLS_SPLITTER_WIDTH_PX,
   );
 
+  const growDirection = dir === "rtl" ? ("right" as const) : ("left" as const);
+
   const onResizePointerDown = useCallback(
     (event: PointerEvent<HTMLDivElement>) => {
       event.preventDefault();
       devtoolsDragRef.current = { startX: event.clientX, startWidth: devtoolsWidthPx };
       webViewRef.current?.setInteractive(false);
       devtoolsDragCursor.start(
-        resizeCursor(devtoolsWidthPx, DEVTOOLS_MIN_WIDTH_PX, maxDevtoolsWidthPx, "left"),
+        resizeCursor(devtoolsWidthPx, DEVTOOLS_MIN_WIDTH_PX, maxDevtoolsWidthPx, growDirection),
       );
       event.currentTarget.setPointerCapture(event.pointerId);
     },
-    [devtoolsDragCursor, devtoolsWidthPx, maxDevtoolsWidthPx, webViewRef],
+    [devtoolsDragCursor, devtoolsWidthPx, growDirection, maxDevtoolsWidthPx, webViewRef],
   );
 
   const onResizePointerMove = useCallback(
@@ -202,16 +206,16 @@ export function useDevtoolsPanel({
       if (!drag) {
         return;
       }
-      const delta = drag.startX - event.clientX;
+      const delta = dir === "rtl" ? event.clientX - drag.startX : drag.startX - event.clientX;
       const next = applyDevtoolsWidth(drag.startWidth + delta);
       const totalWidth = pageSlotRef.current?.getBoundingClientRect().width ?? 0;
       const max = Math.max(
         DEVTOOLS_MIN_WIDTH_PX,
         totalWidth - DEVTOOLS_MIN_WIDTH_PX - DEVTOOLS_SPLITTER_WIDTH_PX,
       );
-      devtoolsDragCursor.update(resizeCursor(next, DEVTOOLS_MIN_WIDTH_PX, max, "left"));
+      devtoolsDragCursor.update(resizeCursor(next, DEVTOOLS_MIN_WIDTH_PX, max, growDirection));
     },
-    [applyDevtoolsWidth, devtoolsDragCursor, pageSlotRef],
+    [applyDevtoolsWidth, devtoolsDragCursor, dir, growDirection, pageSlotRef],
   );
 
   const onResizePointerEnd = useCallback(
@@ -238,6 +242,7 @@ export function useDevtoolsPanel({
     devtoolsOpen,
     devtoolsWidthPx,
     maxDevtoolsWidthPx,
+    resizeGrowDirection: growDirection,
     toggleDevtools,
     onResizePointerDown,
     onResizePointerMove,

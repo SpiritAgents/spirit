@@ -52,7 +52,9 @@ export function WorkspacePrListRow({ item, onSelect }: WorkspacePrListRowProps) 
     <div className="flex min-w-0 items-center gap-2 px-3 py-3">
       <PullRequestListIcon item={item} />
       <div className="min-w-0 flex-1 space-y-1.5">
-        <p className="truncate text-xs text-foreground">{item.title}</p>
+        <p className="truncate text-xs text-foreground">
+          <bdi dir="auto">{item.title}</bdi>
+        </p>
         <div className="flex min-w-0 items-center gap-2">
           <span className="inline-flex min-w-0 max-w-[45%] items-center gap-1">
             <img
@@ -61,10 +63,13 @@ export function WorkspacePrListRow({ item, onSelect }: WorkspacePrListRowProps) 
               className="size-3 shrink-0 rounded-full bg-muted object-cover"
             />
             <span className="truncate text-xs font-normal text-foreground/80">
-              {item.authorLogin}
+              <bdi dir="ltr">{item.authorLogin}</bdi>
             </span>
           </span>
-          <span className="shrink-0 text-[11px] text-muted-foreground/75 dark:text-muted-foreground/65">
+          <span
+            dir="ltr"
+            className="shrink-0 text-[11px] text-muted-foreground/75 dark:text-muted-foreground/65"
+          >
             #{item.number}
           </span>
           <time
@@ -86,7 +91,7 @@ export function WorkspacePrListRow({ item, onSelect }: WorkspacePrListRowProps) 
   return (
     <button
       type="button"
-      className="block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+      className="block w-full text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
       onClick={() => onSelect(item)}
       aria-label={t("workspace.prListOpenDetailAria", {
         number: item.number,

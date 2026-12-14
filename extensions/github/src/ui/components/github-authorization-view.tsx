@@ -22,6 +22,7 @@ export function GitHubAuthorizationView({
         {state.phase === "challenge" ? (
           <div className="space-y-4">
             <p
+              dir="ltr"
               data-spirit-selectable="text"
               className="text-3xl tracking-widest font-medium text-foreground"
             >
@@ -40,7 +41,7 @@ export function GitHubAuthorizationView({
                 );
               }}
             >
-              <ExternalLink className="size-4" aria-hidden strokeWidth={1.75} />
+              <ExternalLink className="size-4 rtl:scale-x-[-1]" aria-hidden strokeWidth={1.75} />
             </Button>
           </div>
         ) : state.phase === "loading" ? (
