@@ -23,6 +23,7 @@ import { toolCardFileNameDetailClass } from "@/lib/file-tool-lsp-diagnostics-dis
 import { formatProcessGroupSummary } from "@/lib/process-summary-format";
 import type { ProcessToolCounts } from "@/lib/process-tool-category";
 import { isAssistantReasoningLive } from "@/lib/conversation-thinking-ui";
+import { isGenericPendingThinkingStatusText } from "@/lib/subagent-display";
 import { cn } from "@spiritagent/ui/cn";
 import type { ConversationMessageSnapshot, PendingAssistantAux } from "@spiritagent/api/types";
 
@@ -246,43 +247,42 @@ export function ProcessCardCollapsible({
                 return null;
               }
 
-              const thinkingNode = message.aux?.thinking?.trim() ? (
-                <ProcessGroupThinkingBlock
-                  message={message}
-                  thinkingActive={isAssistantReasoningLive(
-                    message,
-                    pendingAuxState,
-                    messages,
-                    messageIndex,
-                  )}
-                  readManagedImagePreviewDataUrl={readManagedImagePreviewDataUrl}
-                  readManagedVideoPreviewUrl={readManagedVideoPreviewUrl}
-                  readLocalImagePreviewDataUrl={readLocalImagePreviewDataUrl}
-                  readLocalVideoPreviewUrl={readLocalVideoPreviewUrl}
-                  localImageBaseDir={localImageBaseDir}
-                  localImageAllowedRootDir={localImageAllowedRootDir}
-                />
-              ) : null;
+              const thinkingText = message.aux?.thinking?.trim() ?? "";
+              const thinkingNode =
+                thinkingText && !isGenericPendingThinkingStatusText(thinkingText) ? (
+                  <ProcessGroupThinkingBlock
+                    message={message}
+                    thinkingActive={isAssistantReasoningLive(
+                      message,
+                      pendingAuxState,
+                      messages,
+                      messageIndex,
+                    )}
+                    readManagedImagePreviewDataUrl={readManagedImagePreviewDataUrl}
+                    readManagedVideoPreviewUrl={readManagedVideoPreviewUrl}
+                    readLocalImagePreviewDataUrl={readLocalImagePreviewDataUrl}
+                    readLocalVideoPreviewUrl={readLocalVideoPreviewUrl}
+                    localImageBaseDir={localImageBaseDir}
+                    localImageAllowedRootDir={localImageAllowedRootDir}
+                  />
+                ) : null;
 
-              const standaloneThinking = !message.tool && !message.content.trim() && thinkingNode;
+              const toolNode = message.tool ? renderToolBlock(message, messageIndex) : null;
 
-              if (standaloneThinking) {
-                return <div key={`${groupId}-${messageIndex}-aux`}>{thinkingNode}</div>;
+              if (!thinkingNode && !toolNode) {
+                return null;
               }
 
-              if (message.tool) {
-                return (
-                  <div key={`${groupId}-${messageIndex}-tool`}>
-                    {renderToolBlock(message, messageIndex)}
-                  </div>
-                );
-              }
-
-              if (thinkingNode) {
-                return <div key={`${groupId}-${messageIndex}-inline-aux`}>{thinkingNode}</div>;
-              }
-
-              return null;
+              return (
+                <div
+                  key={`${groupId}-${messageIndex}`}
+                  data-conversation-message-id={String(message.id)}
+                  className={thinkingNode && toolNode ? "space-y-3" : undefined}
+                >
+                  {thinkingNode}
+                  {toolNode}
+                </div>
+              );
             })}
           </div>
         </AnimatedCollapseContent>
