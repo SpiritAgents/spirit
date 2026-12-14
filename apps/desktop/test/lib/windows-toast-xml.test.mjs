@@ -81,3 +81,19 @@ test("approval toast body clicks carry the owning session ID", () => {
     sessionId,
   });
 });
+
+test("buildWindowsToastXml emits silent audio element only when silent is true", () => {
+  const silentXml = buildWindowsToastXml({
+    title: "Approval",
+    silent: true,
+    actions: [{ type: "button", text: "Allow" }],
+  });
+  assert.match(silentXml, /<audio silent="true" \/><\/toast>$/);
+
+  const loudXml = buildWindowsToastXml({
+    title: "Approval",
+    silent: false,
+    actions: [{ type: "button", text: "Allow" }],
+  });
+  assert.doesNotMatch(loudXml, /<audio/);
+});

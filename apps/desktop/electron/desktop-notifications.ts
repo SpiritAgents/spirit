@@ -47,9 +47,9 @@ let mainWindowRef: BrowserWindow | undefined;
 let approvalHandler: ApprovalNotificationHandler | undefined;
 let openHandler: NotificationOpenHandler | undefined;
 let replyHandler: NotificationReplyHandler | undefined;
-let permissionRequested = false;
+let permissionGranted = false;
 let windowsActivationHandlerRegistered = false;
-let approvalActionInFlight = false;
+const approvalActionsInFlight = new Set<string>();
 
 const activeTags = new Map<string, Notification>();
 
@@ -73,6 +73,16 @@ function openNotificationTarget(context: DesktopNotificationContext): void {
   void Promise.resolve(openHandler(context)).catch(() => undefined);
 }
 
+function approvalInFlightKey(context: DesktopNotificationContext): string {
+  if (context.requestId) {
+    return `request:${context.requestId}`;
+  }
+  if (context.sessionId) {
+    return `session:${context.sessionId}`;
+  }
+  return "__default__";
+}
+
 function handleApprovalActionIndex(
   index: number | undefined,
   context: DesktopNotificationContext,
@@ -81,15 +91,16 @@ function handleApprovalActionIndex(
     openNotificationTarget(context);
     return;
   }
+  const key = approvalInFlightKey(context);
   void (async () => {
-    if (approvalActionInFlight) {
+    if (approvalActionsInFlight.has(key)) {
       return;
     }
-    approvalActionInFlight = true;
+    approvalActionsInFlight.add(key);
     try {
       await approvalHandler?.(index === 0 ? "allow" : "deny", context);
     } finally {
-      approvalActionInFlight = false;
+      approvalActionsInFlight.delete(key);
     }
   })();
 }
@@ -144,13 +155,21 @@ async function ensureNotificationPermission(): Promise<boolean> {
   if (process.platform !== "darwin") {
     return true;
   }
+  if (permissionGranted) {
+    return true;
+  }
   const notificationWithPermission = Notification as typeof Notification & {
     requestPermission?: () => Promise<"granted" | "denied" | "default">;
   };
-  if (!permissionRequested && typeof notificationWithPermission.requestPermission === "function") {
-    permissionRequested = true;
+  if (typeof notificationWithPermission.requestPermission === "function") {
     try {
-      await notificationWithPermission.requestPermission();
+      const status = await notificationWithPermission.requestPermission();
+      if (status === "denied") {
+        return false;
+      }
+      if (status === "granted") {
+        permissionGranted = true;
+      }
     } catch {
       // ignore permission errors
     }
@@ -203,6 +222,7 @@ export async function showDesktopNotification(
     title: payload.title,
     body: payload.body,
     tag,
+    silent: payload.silent === true,
     actions: buttonActions.map((action) => ({ type: "button" as const, text: action.text })),
   };
   const useWindowsToastXml =
