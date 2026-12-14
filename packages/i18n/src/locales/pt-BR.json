@@ -1186,7 +1186,10 @@
     "execute_succeeded": "Executado",
     "backgroundTaskName_execute": "Executar",
     "executeOutputEmpty": "(sem saída)",
-    "executeOutputTruncated": "A saída foi truncada."
+    "executeOutputTruncated": "A saída foi truncada.",
+    "waitingForOutput": "Aguardando saída…",
+    "expandDetails": "Expandir detalhes da ferramenta",
+    "collapseDetails": "Recolher detalhes da ferramenta"
   },
   "process": {
     "separator": ", ",

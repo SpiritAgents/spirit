@@ -1186,7 +1186,10 @@
     "execute_succeeded": "Ausgeführt",
     "backgroundTaskName_execute": "Ausführen",
     "executeOutputEmpty": "(keine Ausgabe)",
-    "executeOutputTruncated": "Ausgabe wurde gekürzt."
+    "executeOutputTruncated": "Ausgabe wurde gekürzt.",
+    "waitingForOutput": "Warte auf Ausgabe…",
+    "expandDetails": "Tool-Details einblenden",
+    "collapseDetails": "Tool-Details ausblenden"
   },
   "process": {
     "separator": ", ",
