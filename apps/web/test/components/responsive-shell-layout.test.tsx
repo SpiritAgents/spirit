@@ -7,6 +7,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@spiritagent/ui/tooltip";
 
+import { MainFrameContent } from "@/components/app-shell/app-main-frame";
 import { ThreadSidebarShell } from "@/components/thread-sidebar-shell";
 import { WorkspaceToolsDock } from "@/components/workspace-tools-panel";
 import {
@@ -645,5 +646,89 @@ describe("responsive shell layout", () => {
         value: undefined,
       });
     }
+  });
+
+  it("masks main-frame content and backdrop behind the overlay sidebar only when translucency and overlay mode are both active", () => {
+    setViewportWidth(390);
+
+    const { rerender } = render(
+      <WorkspaceToolsChromeProvider>
+        <ThreadSidebarChromeProvider>
+          <SidebarProbe />
+          <ThreadSidebarShell useTranslucency>
+            <div>Sidebar Content</div>
+          </ThreadSidebarShell>
+          <MainFrameContent useTranslucency>
+            <div>Conversation Content</div>
+          </MainFrameContent>
+        </ThreadSidebarChromeProvider>
+      </WorkspaceToolsChromeProvider>,
+    );
+
+    const content = document.querySelector<HTMLElement>(
+      '[data-spirit-surface="main-frame-content"]',
+    );
+    const backdrop = document.querySelector<HTMLElement>(
+      '[data-spirit-surface="thread-sidebar-backdrop"]',
+    );
+
+    // Closed in compact overlay mode with translucency: ready at 0px inset so open animates smoothly.
+    expect(content?.getAttribute("data-sidebar-translucency-mask")).toBe("true");
+    expect(content?.style.clipPath).toBe("inset(0px 0px 0px 0px)");
+    expect(backdrop?.getAttribute("data-translucency-mask")).toBe("true");
+    expect(backdrop?.style.clipPath).toBe("inset(0px 0px 0px 0px)");
+
+    // Opening the translucent overlay sidebar masks both content and backdrop by the drawer width.
+    fireEvent.click(screen.getByRole("button", { name: "toggle-sidebar" }));
+    expect(content?.style.clipPath).toBe("inset(0px 0px 0px min(200px, 85vw))");
+    expect(backdrop?.style.clipPath).toBe("inset(0px 0px 0px min(200px, 85vw))");
+
+    // Turning off translucency disables the mask immediately.
+    rerender(
+      <WorkspaceToolsChromeProvider>
+        <ThreadSidebarChromeProvider>
+          <SidebarProbe />
+          <ThreadSidebarShell useTranslucency={false}>
+            <div>Sidebar Content</div>
+          </ThreadSidebarShell>
+          <MainFrameContent useTranslucency={false}>
+            <div>Conversation Content</div>
+          </MainFrameContent>
+        </ThreadSidebarChromeProvider>
+      </WorkspaceToolsChromeProvider>,
+    );
+    expect(content?.getAttribute("data-sidebar-translucency-mask")).toBeNull();
+    expect(content?.style.clipPath).toBe("");
+    expect(backdrop?.getAttribute("data-translucency-mask")).toBeNull();
+    expect(backdrop?.style.clipPath).toBe("");
+
+    // Re-enabling translucency and widening to docked (non-overlay) mode removes the mask.
+    rerender(
+      <WorkspaceToolsChromeProvider>
+        <ThreadSidebarChromeProvider>
+          <SidebarProbe />
+          <ThreadSidebarShell useTranslucency>
+            <div>Sidebar Content</div>
+          </ThreadSidebarShell>
+          <MainFrameContent useTranslucency>
+            <div>Conversation Content</div>
+          </MainFrameContent>
+        </ThreadSidebarChromeProvider>
+      </WorkspaceToolsChromeProvider>,
+    );
+    expect(content?.style.clipPath).toBe("inset(0px 0px 0px min(200px, 85vw))");
+
+    act(() => {
+      setViewportWidth(1200);
+    });
+    expect(content?.getAttribute("data-sidebar-translucency-mask")).toBeNull();
+    expect(content?.style.clipPath).toBe("");
+
+    // Narrowing while open plays docked auto-collapse without activating the overlay mask yet.
+    act(() => {
+      setViewportWidth(390);
+    });
+    expect(content?.getAttribute("data-sidebar-translucency-mask")).toBeNull();
+    expect(content?.style.clipPath).toBe("");
   });
 });

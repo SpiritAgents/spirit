@@ -48,3 +48,20 @@ export function topScrollFadeMaskStyle(
     ...(options?.animate !== false ? { transition: "--list-mask-top-alpha 150ms" } : {}),
   } as CSSProperties;
 }
+
+/**
+ * Left-edge geometric occlusion mask for the compact floating sidebar under Sidebar/All
+ * system translucency. Clips the underlying content layer and dimmed backdrop behind the
+ * drawer so native window material (Vibrancy / Glass / Mica) shows through the translucent
+ * sidebar tint instead of overlapping conversation or settings content beneath it. Uses
+ * compositor-only `clip-path: inset` (same rationale as `scroll-top-band-occlusion.ts`) so
+ * it interpolates on the exact 300ms curve as the drawer width with zero re-raster lag.
+ */
+export function overlaySidebarTranslucencyMaskStyle(
+  open: boolean,
+  drawerWidth: string,
+): CSSProperties {
+  return {
+    clipPath: `inset(0px 0px 0px ${open ? drawerWidth : "0px"})`,
+  };
+}

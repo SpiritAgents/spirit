@@ -1,4 +1,4 @@
-import { useCallback, type MutableRefObject } from "react";
+import { useCallback, type MutableRefObject, type ReactNode } from "react";
 import type { TFunction } from "i18next";
 
 import { AppAutomationsSurface } from "@/components/app-shell/app-automations-surface";
@@ -27,7 +27,9 @@ import type { useToolCardPreviewDemo } from "@/hooks/useToolCardPreviewDemo";
 import type { useWorkspaceToolsController } from "@/hooks/useWorkspaceToolsController";
 import type { ConversationAbortShortcutTarget } from "@/lib/conversation-abort-shortcut";
 import type { FocusedPaneComposerControls } from "@/lib/focused-pane-composer-controls";
+import { cn } from "@spiritagent/ui/cn";
 import type { FontPreference } from "@/lib/font";
+import { overlaySidebarTranslucencyMaskStyle } from "@/lib/mask-styles";
 import type { MoveBackgroundShortcutTarget } from "@/lib/move-background-shortcut";
 import type { DesktopSnapshot } from "@spiritagent/api/types";
 
@@ -68,6 +70,36 @@ export interface AppMainFrameProps {
   onSelectSession: (sessionId: string) => void;
   t: TFunction;
   language: string;
+}
+
+export function MainFrameContent({
+  useTranslucency,
+  children,
+}: {
+  useTranslucency: boolean;
+  children: ReactNode;
+}) {
+  const { open, overlayMode, overlayWidth } = useThreadSidebarChrome();
+  const overlayTranslucencyMaskActive = overlayMode && useTranslucency;
+
+  return (
+    <div
+      data-spirit-surface="main-frame-content"
+      data-sidebar-translucency-mask={overlayTranslucencyMaskActive ? "true" : undefined}
+      className={cn(
+        "flex min-h-0 min-w-0 flex-1 overflow-hidden",
+        overlayTranslucencyMaskActive &&
+          "transition-[clip-path] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none motion-reduce:duration-0",
+      )}
+      style={
+        overlayTranslucencyMaskActive
+          ? overlaySidebarTranslucencyMaskStyle(open, overlayWidth)
+          : undefined
+      }
+    >
+      {children}
+    </div>
+  );
 }
 
 export function AppMainFrame({
@@ -239,66 +271,68 @@ export function AppMainFrame({
                 />
               </ThreadSidebarShell>
 
-              {surfaceNav.settingsMode ? (
-                <AppSettingsSurface
-                  useTranslucency={useTranslucency}
-                  useContentTranslucency={useContentTranslucency}
-                  isElectronShell={isElectronShell}
-                  runtime={runtime}
-                  snapshot={snapshot}
-                  surfaceNav={surfaceNav}
-                  font={font}
-                  onFontChange={onFontChange}
-                  clickablePointerCursor={clickablePointerCursor}
-                  onClickablePointerCursorChange={onClickablePointerCursorChange}
-                  fontSmoothing={fontSmoothing}
-                  onFontSmoothingChange={onFontSmoothingChange}
-                  compactionDemo={compactionDemo}
-                  longConversationListDemo={longConversationListDemo}
-                  approvalPreviewDemo={approvalPreviewDemo}
-                  toolCardPreviewDemo={toolCardPreviewDemo}
-                />
-              ) : surfaceNav.automationsMode ? (
-                <AppAutomationsSurface
-                  useTranslucency={useTranslucency}
-                  useContentTranslucency={useContentTranslucency}
-                  isElectronShell={isElectronShell}
-                  runtime={runtime}
-                  snapshot={snapshot}
-                  surfaceNav={surfaceNav}
-                />
-              ) : surfaceNav.marketplaceMode ? (
-                <AppMarketplaceSurface
-                  useTranslucency={useTranslucency}
-                  useContentTranslucency={useContentTranslucency}
-                  runtime={runtime}
-                  snapshot={snapshot}
-                  surfaceNav={surfaceNav}
-                />
-              ) : null}
+              <MainFrameContent useTranslucency={useTranslucency}>
+                {surfaceNav.settingsMode ? (
+                  <AppSettingsSurface
+                    useTranslucency={useTranslucency}
+                    useContentTranslucency={useContentTranslucency}
+                    isElectronShell={isElectronShell}
+                    runtime={runtime}
+                    snapshot={snapshot}
+                    surfaceNav={surfaceNav}
+                    font={font}
+                    onFontChange={onFontChange}
+                    clickablePointerCursor={clickablePointerCursor}
+                    onClickablePointerCursorChange={onClickablePointerCursorChange}
+                    fontSmoothing={fontSmoothing}
+                    onFontSmoothingChange={onFontSmoothingChange}
+                    compactionDemo={compactionDemo}
+                    longConversationListDemo={longConversationListDemo}
+                    approvalPreviewDemo={approvalPreviewDemo}
+                    toolCardPreviewDemo={toolCardPreviewDemo}
+                  />
+                ) : surfaceNav.automationsMode ? (
+                  <AppAutomationsSurface
+                    useTranslucency={useTranslucency}
+                    useContentTranslucency={useContentTranslucency}
+                    isElectronShell={isElectronShell}
+                    runtime={runtime}
+                    snapshot={snapshot}
+                    surfaceNav={surfaceNav}
+                  />
+                ) : surfaceNav.marketplaceMode ? (
+                  <AppMarketplaceSurface
+                    useTranslucency={useTranslucency}
+                    useContentTranslucency={useContentTranslucency}
+                    runtime={runtime}
+                    snapshot={snapshot}
+                    surfaceNav={surfaceNav}
+                  />
+                ) : null}
 
-              {surfaceNav.preserveConversationSurface ? (
-                <AppConversationSurface
-                  useContentTranslucency={useContentTranslucency}
-                  hidden={surfaceNav.settingsMode}
-                  runtime={runtime}
-                  snapshot={snapshot}
-                  conversation={conversation}
-                  composer={composer}
-                  workspaceTools={workspaceTools}
-                  subagentViewActive={subagentViewActive}
-                  subagentViewer={subagentViewer}
-                  compactionDemo={compactionDemo}
-                  longConversationListDemo={longConversationListDemo}
-                  approvalPreviewDemo={approvalPreviewDemo}
-                  toolCardPreviewDemo={toolCardPreviewDemo}
-                  newThreadBusy={newThreadBusy}
-                  sessionMutationBusy={sessionMutationBusy}
-                  onNewThread={onNewThread}
-                  t={t}
-                  language={language}
-                />
-              ) : null}
+                {surfaceNav.preserveConversationSurface ? (
+                  <AppConversationSurface
+                    useContentTranslucency={useContentTranslucency}
+                    hidden={surfaceNav.settingsMode}
+                    runtime={runtime}
+                    snapshot={snapshot}
+                    conversation={conversation}
+                    composer={composer}
+                    workspaceTools={workspaceTools}
+                    subagentViewActive={subagentViewActive}
+                    subagentViewer={subagentViewer}
+                    compactionDemo={compactionDemo}
+                    longConversationListDemo={longConversationListDemo}
+                    approvalPreviewDemo={approvalPreviewDemo}
+                    toolCardPreviewDemo={toolCardPreviewDemo}
+                    newThreadBusy={newThreadBusy}
+                    sessionMutationBusy={sessionMutationBusy}
+                    onNewThread={onNewThread}
+                    t={t}
+                    language={language}
+                  />
+                ) : null}
+              </MainFrameContent>
             </ConversationSplitProvider>
           </FocusedPaneComposerProvider>
         </McpAppGlobalHostProvider>

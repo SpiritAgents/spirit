@@ -6,6 +6,7 @@ import { cn } from "@spiritagent/ui/cn";
 
 import { useThreadSidebarChrome } from "@/contexts/thread-sidebar-chrome-context";
 import { writeThreadSidebarWidthPx } from "@/lib/layout-prefs";
+import { overlaySidebarTranslucencyMaskStyle } from "@/lib/mask-styles";
 import { prefersReducedMotion } from "@/lib/reduce-motion";
 
 /** Slightly longer than SharedThreadSidebarShell's 300ms width collapse transition. */
@@ -121,10 +122,14 @@ export function ThreadSidebarShell({
         <div
           data-spirit-surface="thread-sidebar-backdrop"
           data-state={open ? "open" : "closed"}
+          data-translucency-mask={useTranslucency ? "true" : undefined}
           className={cn(
             "absolute inset-0 z-30 bg-black/20 transition-opacity duration-100 motion-reduce:transition-none motion-reduce:duration-0",
             open ? "opacity-100" : "pointer-events-none opacity-0",
           )}
+          style={
+            useTranslucency ? overlaySidebarTranslucencyMaskStyle(open, overlayWidth) : undefined
+          }
           onClick={open ? closeSidebar : undefined}
           aria-hidden
         />

@@ -315,6 +315,20 @@ html.spirit-reduce-motion [data-spirit-surface="layout-chrome"] {
   transition: margin-left 300ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+/* Compact overlay sidebar under Sidebar/All translucency: clip the dimmed backdrop on the
+ * exact 300ms width curve of the drawer while keeping the 100ms opacity fade on the
+ * unoccluded content area to the right. */
+[data-spirit-surface="thread-sidebar-backdrop"][data-translucency-mask="true"] {
+  transition:
+    opacity 100ms ease,
+    clip-path 300ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html.spirit-reduce-motion
+  [data-spirit-surface="thread-sidebar-backdrop"][data-translucency-mask="true"] {
+  transition: none;
+}
+
 /* Fullscreen right-panel floating composer: slides up from below the bottom edge and retracts
  * off-screen on the exact Sidebar / workspace-tools 300ms curve. Only transform (never opacity)
  * animates so CSS backdrop-filter composites cleanly on every frame. */
