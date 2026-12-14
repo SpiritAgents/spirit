@@ -217,49 +217,15 @@ pub fn draw_ui(
     }
     let mut feedback = UiRenderFeedback::default();
     set_active_cli_ui_hooks(app.cli_ui_hooks.to_vec());
-    let show_model_picker = app.model_picker_active;
-    let show_language_picker = app.language_picker_active;
-    let show_approval_picker = app.approval_picker_active;
-    let show_tui_picker = app.tui_picker_active;
-    let show_mode_picker = app.mode_picker_active;
-    let show_thread_picker = app.thread_picker_active;
-    let show_subagent_picker = app.subagent_picker_active;
-    let show_image_picker = app.image_picker_active;
-    let show_marketplace = app.marketplace_view.is_some();
-    let show_rewind_picker = app.rewind_picker.is_some();
-    let show_bottom_form = app.bottom_form.is_some();
-    let show_inline_picker = show_model_picker
-        || show_language_picker
-        || show_thread_picker
-        || show_subagent_picker
-        || show_approval_picker
-        || show_tui_picker
-        || show_mode_picker
-        || show_image_picker;
-
-    let show_picker = show_model_picker
-        || show_language_picker
-        || show_approval_picker
-        || show_tui_picker
-        || show_mode_picker
-        || show_thread_picker
-        || show_subagent_picker
-        || show_image_picker;
-
-    let show_suggestions = app.input_suggestion_kind.is_some()
-        && !show_picker
-        && !show_rewind_picker
-        && !show_bottom_form;
+    let flags = SurfaceFlags::from_view_model(app);
 
     let root_chunks = Layout::default()
         .direction(Direction::Vertical)
-        .constraints(
-            if show_suggestions || show_bottom_form || show_inline_picker {
-                vec![Constraint::Min(0)]
-            } else {
-                vec![Constraint::Min(0), Constraint::Length(1)]
-            },
-        )
+        .constraints(if flags.show_footer() {
+            vec![Constraint::Min(0), Constraint::Length(1)]
+        } else {
+            vec![Constraint::Min(0)]
+        })
         .split(frame.area());
     let content_area = root_chunks[0];
     let input_inner_width = content_area.width.saturating_sub(2) as usize;
@@ -282,32 +248,25 @@ pub fn draw_ui(
 
     let chunks = Layout::default()
         .direction(Direction::Vertical)
-        .constraints(if show_inline_picker {
-            vec![
-                Constraint::Min(5),
-                Constraint::Length(input_height),
-                Constraint::Length(7),
-            ]
-        } else if show_picker {
-            vec![
-                Constraint::Min(5),
-                Constraint::Length(input_height),
-                Constraint::Length(7),
-                Constraint::Length(1),
-            ]
-        } else if show_marketplace {
-            vec![
-                Constraint::Min(0),
-                Constraint::Length(input_height),
-                Constraint::Length(marketplace_height),
-            ]
-        } else if show_bottom_form {
+        .constraints(if flags.show_bottom_form {
             vec![
                 Constraint::Min(0),
                 Constraint::Length(input_height),
                 Constraint::Length(bottom_form_height),
             ]
-        } else if show_suggestions {
+        } else if flags.show_marketplace {
+            vec![
+                Constraint::Min(0),
+                Constraint::Length(input_height),
+                Constraint::Length(marketplace_height),
+            ]
+        } else if flags.show_picker {
+            vec![
+                Constraint::Min(5),
+                Constraint::Length(input_height),
+                Constraint::Length(7),
+            ]
+        } else if flags.show_suggestions {
             vec![
                 Constraint::Min(5),
                 Constraint::Length(input_height),
@@ -364,44 +323,18 @@ pub fn draw_ui(
         history_offset_from_bottom: offset_bottom,
     });
 
-    draw_input_block(frame, app, chunks[1], show_bottom_form);
+    draw_input_block(frame, app, chunks[1], flags.show_bottom_form);
 
-    let overlay_area = if show_inline_picker
-        || show_picker
-        || show_marketplace
-        || show_bottom_form
-        || show_suggestions
-    {
+    let overlay_area = if flags.has_overlay() {
         Some(chunks[2])
     } else {
         None
     };
-    draw_aux_overlay(
-        frame,
-        app,
-        chunks[1],
-        overlay_area,
-        &AuxOverlayFlags {
-            show_model_picker,
-            show_language_picker,
-            show_approval_picker,
-            show_tui_picker,
-            show_mode_picker,
-            show_thread_picker,
-            show_subagent_picker,
-            show_image_picker,
-            show_marketplace,
-            show_picker,
-            show_bottom_form,
-            show_suggestions,
-        },
-        &mut feedback,
-    );
+    draw_aux_overlay(frame, app, chunks[1], overlay_area, &flags, &mut feedback);
 
-    if !show_suggestions && !show_bottom_form && !show_marketplace && !show_inline_picker {
-        let help_idx = if show_picker { 3 } else { 2 };
-        let footer = Paragraph::new(build_footer_line(app, chunks[help_idx].width as usize));
-        frame.render_widget(footer, chunks[help_idx]);
+    if flags.show_footer() {
+        let footer = Paragraph::new(build_footer_line(app, chunks[2].width as usize));
+        frame.render_widget(footer, chunks[2]);
         frame.render_widget(Clear, root_chunks[1]);
     }
 
@@ -465,7 +398,8 @@ impl InlineChromeLayout {
     }
 }
 
-struct InlineSurfaceFlags {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct SurfaceFlags {
     show_model_picker: bool,
     show_language_picker: bool,
     show_approval_picker: bool,
@@ -474,63 +408,62 @@ struct InlineSurfaceFlags {
     show_thread_picker: bool,
     show_subagent_picker: bool,
     show_image_picker: bool,
-    show_marketplace: bool,
     show_picker: bool,
-    show_inline_picker: bool,
+    show_marketplace: bool,
     show_bottom_form: bool,
     show_suggestions: bool,
 }
 
-fn inline_surface_flags(app: &TuiViewModel<'_>) -> InlineSurfaceFlags {
-    let show_model_picker = app.model_picker_active;
-    let show_language_picker = app.language_picker_active;
-    let show_approval_picker = app.approval_picker_active;
-    let show_tui_picker = app.tui_picker_active;
-    let show_mode_picker = app.mode_picker_active;
-    let show_thread_picker = app.thread_picker_active;
-    let show_subagent_picker = app.subagent_picker_active;
-    let show_image_picker = app.image_picker_active;
-    let show_marketplace = app.marketplace_view.is_some();
-    let show_rewind_picker = app.rewind_picker.is_some();
-    let show_fork_picker = app.fork_picker.is_some();
-    let show_bottom_form = app.bottom_form.is_some();
-    let show_inline_picker = show_model_picker
-        || show_language_picker
-        || show_thread_picker
-        || show_subagent_picker
-        || show_approval_picker
-        || show_tui_picker
-        || show_mode_picker
-        || show_image_picker;
+impl SurfaceFlags {
+    fn from_view_model(app: &TuiViewModel<'_>) -> Self {
+        let show_bottom_form = app.bottom_form.is_some();
+        let show_marketplace = !show_bottom_form && app.marketplace_view.is_some();
+        let allow_picker = !show_bottom_form && !show_marketplace;
+        let show_model_picker = allow_picker && app.model_picker_active;
+        let show_language_picker = allow_picker && app.language_picker_active;
+        let show_approval_picker = allow_picker && app.approval_picker_active;
+        let show_tui_picker = allow_picker && app.tui_picker_active;
+        let show_mode_picker = allow_picker && app.mode_picker_active;
+        let show_thread_picker = allow_picker && app.thread_picker_active;
+        let show_subagent_picker = allow_picker && app.subagent_picker_active;
+        let show_image_picker = allow_picker && app.image_picker_active;
+        let show_picker = show_model_picker
+            || show_language_picker
+            || show_approval_picker
+            || show_tui_picker
+            || show_mode_picker
+            || show_thread_picker
+            || show_subagent_picker
+            || show_image_picker;
+        let show_history_picker = app.rewind_picker.is_some() || app.fork_picker.is_some();
+        let show_suggestions = app.input_suggestion_kind.is_some()
+            && !show_bottom_form
+            && !show_marketplace
+            && !show_picker
+            && !show_history_picker;
 
-    let show_picker = show_model_picker
-        || show_language_picker
-        || show_approval_picker
-        || show_tui_picker
-        || show_mode_picker
-        || show_thread_picker
-        || show_subagent_picker
-        || show_image_picker;
+        Self {
+            show_model_picker,
+            show_language_picker,
+            show_approval_picker,
+            show_tui_picker,
+            show_mode_picker,
+            show_thread_picker,
+            show_subagent_picker,
+            show_image_picker,
+            show_picker,
+            show_marketplace,
+            show_bottom_form,
+            show_suggestions,
+        }
+    }
 
-    let show_suggestions = app.input_suggestion_kind.is_some()
-        && !show_picker
-        && !show_rewind_picker
-        && !show_fork_picker
-        && !show_bottom_form;
-    InlineSurfaceFlags {
-        show_model_picker,
-        show_language_picker,
-        show_approval_picker,
-        show_tui_picker,
-        show_mode_picker,
-        show_thread_picker,
-        show_subagent_picker,
-        show_image_picker,
-        show_marketplace,
-        show_picker,
-        show_inline_picker,
-        show_bottom_form,
-        show_suggestions,
+    fn has_overlay(&self) -> bool {
+        self.show_bottom_form || self.show_marketplace || self.show_picker || self.show_suggestions
+    }
+
+    fn show_footer(&self) -> bool {
+        !self.has_overlay()
     }
 }
 
@@ -559,19 +492,11 @@ fn inline_uncommitted_live_count(
     total.saturating_sub(committed).min(u16::MAX as usize) as u16
 }
 
-fn inline_shows_empty_state(
-    app: &TuiViewModel<'_>,
-    live_count: u16,
-    flags: &InlineSurfaceFlags,
-) -> bool {
+fn inline_shows_empty_state(app: &TuiViewModel<'_>, live_count: u16, flags: &SurfaceFlags) -> bool {
     live_count == 0
         && should_render_empty_state(app)
         && !inline_history_picker_active(app)
-        && !flags.show_picker
-        && !flags.show_inline_picker
-        && !flags.show_marketplace
-        && !flags.show_bottom_form
-        && !flags.show_suggestions
+        && !flags.has_overlay()
 }
 
 fn measure_inline_chrome(
@@ -579,7 +504,7 @@ fn measure_inline_chrome(
     width: u16,
     viewport_h: u16,
     live_count: u16,
-    flags: &InlineSurfaceFlags,
+    flags: &SurfaceFlags,
 ) -> InlineChromeLayout {
     let input_inner_width = width.saturating_sub(2) as usize;
     let input_height = input_block_height(app, input_inner_width);
@@ -589,23 +514,21 @@ fn measure_inline_chrome(
         .map(|f| bottom_form_display_height(f, width, viewport_h, input_height))
         .unwrap_or(0);
 
-    let overlay_h = if flags.show_inline_picker || flags.show_picker {
-        7
+    let overlay_h = if flags.show_bottom_form {
+        bottom_form_height
     } else if flags.show_marketplace {
         app.marketplace_view
             .as_ref()
             .map(|view| marketplace_panel_height(view, viewport_h, width, input_height))
             .unwrap_or(0)
-    } else if flags.show_bottom_form {
-        bottom_form_height
+    } else if flags.show_picker {
+        7
     } else if flags.show_suggestions {
         SLASH_SUGGESTION_BLOCK_HEIGHT
     } else {
         0
     };
-    let show_footer =
-        !flags.show_suggestions && !flags.show_bottom_form && !flags.show_inline_picker;
-    let footer_h: u16 = if show_footer { 1 } else { 0 };
+    let footer_h: u16 = if flags.show_footer() { 1 } else { 0 };
     let overlay_h = overlay_h.min(
         viewport_h
             .saturating_sub(input_height)
@@ -652,7 +575,7 @@ pub(crate) fn inline_needed_viewport_height(
     if app.subagent_view.is_some() {
         return term_rows.max(1);
     }
-    let flags = inline_surface_flags(app);
+    let flags = SurfaceFlags::from_view_model(app);
     let live_count = inline_uncommitted_live_count(app, term_width, runtime);
     measure_inline_chrome(app, term_width, term_rows, live_count, &flags)
         .total()
@@ -667,7 +590,7 @@ fn draw_inline_ui(
 ) -> UiRenderFeedback {
     let mut feedback = UiRenderFeedback::default();
     set_active_cli_ui_hooks(app.cli_ui_hooks.to_vec());
-    let flags = inline_surface_flags(app);
+    let flags = SurfaceFlags::from_view_model(app);
     let area = frame.area();
     let history_picker = inline_history_picker_active(app);
     let wrapped =
@@ -778,27 +701,7 @@ fn draw_inline_ui(
         let footer = Paragraph::new(build_footer_line(app, footer_area.width as usize));
         frame.render_widget(footer, footer_area);
     }
-    draw_aux_overlay(
-        frame,
-        app,
-        input_area,
-        overlay_area,
-        &AuxOverlayFlags {
-            show_model_picker: flags.show_model_picker,
-            show_language_picker: flags.show_language_picker,
-            show_approval_picker: flags.show_approval_picker,
-            show_tui_picker: flags.show_tui_picker,
-            show_mode_picker: flags.show_mode_picker,
-            show_thread_picker: flags.show_thread_picker,
-            show_subagent_picker: flags.show_subagent_picker,
-            show_image_picker: flags.show_image_picker,
-            show_marketplace: flags.show_marketplace,
-            show_picker: flags.show_picker,
-            show_bottom_form: flags.show_bottom_form,
-            show_suggestions: flags.show_suggestions,
-        },
-        &mut feedback,
-    );
+    draw_aux_overlay(frame, app, input_area, overlay_area, &flags, &mut feedback);
 
     let mut content_bottom = input_area.bottom();
     if let Some(footer) = footer_area {
@@ -824,21 +727,6 @@ fn draw_inline_ui(
 
     clear_active_cli_ui_hooks();
     feedback
-}
-
-struct AuxOverlayFlags {
-    show_model_picker: bool,
-    show_language_picker: bool,
-    show_approval_picker: bool,
-    show_tui_picker: bool,
-    show_mode_picker: bool,
-    show_thread_picker: bool,
-    show_subagent_picker: bool,
-    show_image_picker: bool,
-    show_marketplace: bool,
-    show_picker: bool,
-    show_bottom_form: bool,
-    show_suggestions: bool,
 }
 
 fn draw_input_block(
@@ -886,7 +774,7 @@ fn draw_aux_overlay(
     app: &TuiViewModel<'_>,
     input_area: Rect,
     overlay: Option<Rect>,
-    flags: &AuxOverlayFlags,
+    flags: &SurfaceFlags,
     feedback: &mut UiRenderFeedback,
 ) {
     if flags.show_bottom_form {

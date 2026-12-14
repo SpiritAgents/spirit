@@ -449,6 +449,65 @@ fn draw_ui_renders_wrapped_continuation_lines_without_right_edge_clipping() {
     );
 }
 
+fn test_marketplace_view() -> MarketplaceViewModel {
+    MarketplaceViewModel {
+        step: crate::view::MarketplaceFlowStep::CatalogPicker,
+        error: None,
+        sources: vec![],
+        active_source_index: 0,
+        detail: None,
+        slash: crate::view::SlashFlowView {
+            search: None,
+            empty_text: "No marketplace entries".to_string(),
+            selected_index: 0,
+            items: vec![],
+            compact_items: false,
+        },
+    }
+}
+
+fn buffer_rows(buf: &ratatui::buffer::Buffer) -> Vec<String> {
+    (0..buf.area.height)
+        .map(|y| {
+            (0..buf.area.width)
+                .map(|x| buf[(x, y)].symbol())
+                .collect::<String>()
+        })
+        .collect()
+}
+
+#[test]
+fn fullscreen_fork_picker_suppresses_suggestions_and_shows_fork_footer() {
+    let mut app = build_view_model(ThreadMessage::new(MessageRole::Agent, "Assistant reply"));
+    app.fork_picker = Some(crate::view::ForkPickerView {
+        selected_message_id: 1,
+        selectable_message_ids: vec![1],
+    });
+    app.input_suggestion_kind = Some(InputSuggestionKind::Slash);
+    app.slash_suggestions = Cow::Owned(vec![InputSuggestion::simple("/unique-stale-suggestion")]);
+
+    let backend = ratatui::backend::TestBackend::new(120, 20);
+    let mut terminal = ratatui::Terminal::new(backend).expect("test terminal");
+    let mut runtime = UiRuntimeState::placeholder();
+    terminal
+        .draw(|frame| {
+            draw_ui(frame, &app, &mut runtime);
+        })
+        .expect("draw fullscreen fork picker");
+
+    let rows = buffer_rows(terminal.backend().buffer());
+    assert!(
+        rows.iter()
+            .all(|row| !row.contains("/unique-stale-suggestion")),
+        "suggestions must stay hidden while /fork picker is active: {rows:#?}"
+    );
+    let fork_hint = rust_i18n::t!("ui.footer.fork_hint").into_owned();
+    assert!(
+        rows.iter().any(|row| row.contains(&fork_hint)),
+        "expected fork footer hint {fork_hint:?} to remain visible: {rows:#?}"
+    );
+}
+
 #[test]
 fn narrow_history_renders_markdown_table_without_splitting_borders() {
     let table = "| Tool | Description |\n| --- | --- |\n| **shell** | Executes workspace commands with `stdio` capture |";
@@ -542,5 +601,82 @@ fn message_ranges_record_visual_row_bounds_for_wrapped_history() {
         third_start.contains("Second user"),
         "expected third message at visual row {}, got {third_start:?}",
         third.start_line
+    );
+}
+
+#[test]
+fn fullscreen_marketplace_clears_bottom_row_and_hides_footer_and_suggestions() {
+    let mut app = build_view_model(ThreadMessage::new(MessageRole::Agent, "Hello"));
+    app.marketplace_view = Some(test_marketplace_view());
+    app.input_suggestion_kind = Some(InputSuggestionKind::Slash);
+    app.slash_suggestions = Cow::Owned(vec![InputSuggestion::simple("/stale-cmd")]);
+
+    let backend = ratatui::backend::TestBackend::new(80, 20);
+    let mut terminal = ratatui::Terminal::new(backend).expect("test terminal");
+    let mut runtime = UiRuntimeState::placeholder();
+    terminal
+        .draw(|frame| {
+            // Pre-fill the bottom row to simulate stale cells from a previous frame.
+            let bottom = Rect::new(0, 19, 80, 1);
+            frame.render_widget(Paragraph::new("STALE_BOTTOM_ARTIFACT"), bottom);
+            draw_ui(frame, &app, &mut runtime);
+        })
+        .expect("draw fullscreen marketplace");
+
+    let rows = buffer_rows(terminal.backend().buffer());
+    assert!(
+        !rows[19].contains("STALE_BOTTOM_ARTIFACT"),
+        "bottom row must not retain stale uncleared cells under marketplace: {:?}",
+        rows[19]
+    );
+    assert!(
+        rows.iter().all(|row| !row.contains("/stale-cmd")),
+        "suggestions must stay hidden under marketplace: {rows:#?}"
+    );
+    assert!(
+        rows.iter()
+            .any(|row| row.contains("No marketplace entries")),
+        "marketplace content should render: {rows:#?}"
+    );
+}
+
+#[test]
+fn inline_marketplace_hides_footer_and_suggestions_consistently_with_fullscreen() {
+    let mut app = build_view_model(ThreadMessage::new(MessageRole::Agent, "Hello"));
+    app.inline_mode = true;
+    app.marketplace_view = Some(test_marketplace_view());
+    app.input_suggestion_kind = Some(InputSuggestionKind::Slash);
+    app.slash_suggestions = Cow::Owned(vec![InputSuggestion::simple("/stale-inline")]);
+
+    let flags = SurfaceFlags::from_view_model(&app);
+    assert!(flags.show_marketplace);
+    assert!(!flags.show_suggestions);
+    assert!(!flags.show_footer());
+
+    let layout = measure_inline_chrome(&app, 80, 20, 1, &flags);
+    assert_eq!(layout.footer_h, 0, "inline marketplace must hide footer");
+    assert!(
+        layout.overlay_h > 0,
+        "inline marketplace must reserve overlay height"
+    );
+
+    let backend = ratatui::backend::TestBackend::new(80, 20);
+    let mut terminal = ratatui::Terminal::new(backend).expect("test terminal");
+    let mut runtime = UiRuntimeState::placeholder();
+    terminal
+        .draw(|frame| {
+            draw_ui(frame, &app, &mut runtime);
+        })
+        .expect("draw inline marketplace");
+
+    let rows = buffer_rows(terminal.backend().buffer());
+    let mode_label = rust_i18n::t!("ui.footer.mode.agent").into_owned();
+    assert!(
+        rows.iter().all(|row| !row.contains(&mode_label)),
+        "inline marketplace should not render footer mode label: {rows:#?}"
+    );
+    assert!(
+        rows.iter().all(|row| !row.contains("/stale-inline")),
+        "inline marketplace should not render suggestions: {rows:#?}"
     );
 }
