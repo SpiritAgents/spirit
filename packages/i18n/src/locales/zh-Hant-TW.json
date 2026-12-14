@@ -705,7 +705,10 @@
     "modelPickerKnobOutOfRange": "此模型不支援目前的選項，請選擇有效選項。",
     "deviceAuthRequiredTitle": "需要裝置授權",
     "deviceAuthRequiredDescription": "開啟配對連結或掃描 Spirit Desktop 設定中的 QR 碼以授權此裝置。",
-    "retryConnection": "重試"
+    "deviceAuthTokenLabel": "配對權杖或連結",
+    "deviceAuthTokenPlaceholder": "貼上配對連結或裝置權杖",
+    "deviceAuthTokenInvalid": "請輸入有效的裝置權杖或配對連結。",
+    "connectWithToken": "連線"
   },
   "approval": {
     "title": {

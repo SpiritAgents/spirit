@@ -705,7 +705,10 @@
     "modelPickerKnobOutOfRange": "現在の選択はこのモデルでサポートされていません。有効なオプションを選択してください。",
     "deviceAuthRequiredTitle": "デバイスの認証が必要です",
     "deviceAuthRequiredDescription": "このデバイスを認証するには、ペアリングリンクを開くか、Spirit Desktop の設定から QR コードをスキャンしてください。",
-    "retryConnection": "再試行"
+    "deviceAuthTokenLabel": "ペアリングトークンまたは URL",
+    "deviceAuthTokenPlaceholder": "ペアリングリンクまたはデバイストークンを貼り付け",
+    "deviceAuthTokenInvalid": "有効なデバイストークンまたはペアリングリンクを入力してください。",
+    "connectWithToken": "接続"
   },
   "approval": {
     "title": {

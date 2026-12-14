@@ -705,7 +705,10 @@
     "modelPickerKnobOutOfRange": "A seleção atual não é compatível com este modelo. Escolha uma opção válida.",
     "deviceAuthRequiredTitle": "Autorização de dispositivo necessária",
     "deviceAuthRequiredDescription": "Abra o link de pareamento ou escaneie o código QR nas Configurações do Spirit Desktop para autorizar este dispositivo.",
-    "retryConnection": "Tentar novamente"
+    "deviceAuthTokenLabel": "Token ou URL de pareamento",
+    "deviceAuthTokenPlaceholder": "Cole o link de pareamento ou o token do dispositivo",
+    "deviceAuthTokenInvalid": "Insira um token de dispositivo ou link de pareamento válido.",
+    "connectWithToken": "Conectar"
   },
   "approval": {
     "title": {

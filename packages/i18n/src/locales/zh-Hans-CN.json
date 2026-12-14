@@ -705,7 +705,10 @@
     "modelPickerKnobOutOfRange": "当前所选值不受该模型支持，请选择有效选项。",
     "deviceAuthRequiredTitle": "需要设备授权",
     "deviceAuthRequiredDescription": "打开配对链接或扫描 Spirit Desktop 设置中的二维码以授权此设备。",
-    "retryConnection": "重试"
+    "deviceAuthTokenLabel": "配对令牌或链接",
+    "deviceAuthTokenPlaceholder": "粘贴配对链接或设备令牌",
+    "deviceAuthTokenInvalid": "请输入有效的设备令牌或配对链接。",
+    "connectWithToken": "连接"
   },
   "approval": {
     "title": {

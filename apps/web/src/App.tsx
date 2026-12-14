@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { ComposerLabelsProvider, WorkspaceFileIconProvider } from "@spiritagent/ui/composer";
 
 import { getElectronShellBridge } from "@/adapters/electron";
+import { applyWebHostPairingToken } from "@/adapters/web";
 import { AppGlobalOverlays } from "@/components/app-shell/app-global-overlays";
 import { AppMainFrame } from "@/components/app-shell/app-main-frame";
 import { useShellOverlayState } from "@/components/app-shell/use-shell-overlay-state";
@@ -353,7 +354,13 @@ export default function App() {
     return (
       <WebHostAuthGate
         busy={runtime.busyAction === "bootstrap"}
-        onRetry={() => void runtime.bootstrap()}
+        onSubmitToken={(rawInput) => {
+          if (!applyWebHostPairingToken(rawInput)) {
+            return false;
+          }
+          void runtime.bootstrap();
+          return true;
+        }}
       />
     );
   }

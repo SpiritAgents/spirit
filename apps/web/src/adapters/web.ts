@@ -836,6 +836,40 @@ function clearWebHostToken(): void {
   }
 }
 
+export function extractWebHostPairingToken(rawInput: string): string | null {
+  const trimmed = rawInput.trim();
+  if (!trimmed) {
+    return null;
+  }
+  if (/^https?:\/\//i.test(trimmed) || trimmed.startsWith("?")) {
+    try {
+      const parsed = new URL(
+        trimmed.startsWith("?") ? `http://localhost/${trimmed}` : trimmed,
+        typeof window !== "undefined" ? window.location.href : "http://localhost/",
+      );
+      return parsed.searchParams.get("token")?.trim() || null;
+    } catch {
+      return null;
+    }
+  }
+  if (trimmed.includes("token=")) {
+    const queryPart = trimmed.includes("?") ? trimmed.slice(trimmed.indexOf("?") + 1) : trimmed;
+    const hashIndex = queryPart.indexOf("#");
+    const params = new URLSearchParams(hashIndex >= 0 ? queryPart.slice(0, hashIndex) : queryPart);
+    return params.get("token")?.trim() || null;
+  }
+  return /\s/.test(trimmed) ? null : trimmed;
+}
+
+export function applyWebHostPairingToken(rawInput: string): boolean {
+  const token = extractWebHostPairingToken(rawInput);
+  if (!token) {
+    return false;
+  }
+  storeWebHostToken(token);
+  return true;
+}
+
 function consumeWebHostQueryToken(): void {
   if (typeof window === "undefined") {
     return;

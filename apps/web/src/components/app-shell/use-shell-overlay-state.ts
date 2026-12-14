@@ -58,6 +58,16 @@ export function useShellOverlayState({
   const [launchSplashPhase, setLaunchSplashPhase] = useState<ShellOverlayPhase>("gone");
   const [onboardingPhase, setOnboardingPhase] = useState<ShellOverlayPhase>("gone");
   const onboardingDonePromiseRef = useRef<Promise<boolean> | null>(null);
+  const [prevAuthGateBlocksLaunchSplash, setPrevAuthGateBlocksLaunchSplash] = useState(
+    authGateBlocksLaunchSplash,
+  );
+  if (prevAuthGateBlocksLaunchSplash !== authGateBlocksLaunchSplash) {
+    setPrevAuthGateBlocksLaunchSplash(authGateBlocksLaunchSplash);
+    if (authGateBlocksLaunchSplash) {
+      setLaunchSplashPhase("gone");
+      setOnboardingPhase("gone");
+    }
+  }
 
   // Snapshot is the source of truth once ready. Before that, a sync on-disk read (same pattern as
   // translucency) is the only allowed source: the settings default onboardingCompleted:false must
@@ -67,17 +77,21 @@ export function useShellOverlayState({
     snapshotOnboardingCompleted: onboardingCompleted,
     storedOnboardingCompleted: snapshot == null ? readStoredOnboardingCompleted() : undefined,
   });
-  const onboardingVisible = resolveOnboardingVisible({
-    snapshotReady: onboardingCompletedKnown.known,
-    onboardingCompleted: onboardingCompletedKnown.completed,
-    dismissedThisSession: onboardingDismissed,
-  });
-  const launchSplashActive = resolveLaunchSplashActive({
-    snapshotReady: snapshot != null,
-    onboardingVisible,
-    hasHostError: Boolean(hostConnectionError.trim()),
-    hasRuntimeError: Boolean(runtimeError.trim()),
-  });
+  const onboardingVisible =
+    !authGateBlocksLaunchSplash &&
+    resolveOnboardingVisible({
+      snapshotReady: onboardingCompletedKnown.known,
+      onboardingCompleted: onboardingCompletedKnown.completed,
+      dismissedThisSession: onboardingDismissed,
+    });
+  const launchSplashActive =
+    !authGateBlocksLaunchSplash &&
+    resolveLaunchSplashActive({
+      snapshotReady: snapshot != null,
+      onboardingVisible,
+      hasHostError: Boolean(hostConnectionError.trim()),
+      hasRuntimeError: Boolean(runtimeError.trim()),
+    });
 
   /**
    * The child's onPhaseChange writes back only in a layout effect; the parent state initial value is gone.
@@ -87,13 +101,15 @@ export function useShellOverlayState({
    * When active/visible is true and the child has not entered leaving yet, treat the overlay as still up (pending counts as running).
    */
   const launchSplashOverlayUp =
-    launchSplashPhase === "running" ||
-    launchSplashPhase === "leaving" ||
-    (launchSplashActive && launchSplashPhase === "gone");
+    !authGateBlocksLaunchSplash &&
+    (launchSplashPhase === "running" ||
+      launchSplashPhase === "leaving" ||
+      (launchSplashActive && launchSplashPhase === "gone"));
   const onboardingOverlayUp =
-    onboardingPhase === "running" ||
-    onboardingPhase === "leaving" ||
-    (onboardingVisible && onboardingPhase === "gone");
+    !authGateBlocksLaunchSplash &&
+    (onboardingPhase === "running" ||
+      onboardingPhase === "leaving" ||
+      (onboardingVisible && onboardingPhase === "gone"));
 
   /**
    * Hide app-body while a fullscreen overlay (LaunchSplash / OOBE) is mounted: visual hiding uses the

@@ -705,7 +705,10 @@
     "modelPickerKnobOutOfRange": "Current selection is not supported by this model. Choose a valid option.",
     "deviceAuthRequiredTitle": "Device Authorization Required",
     "deviceAuthRequiredDescription": "Open the pairing link or scan the QR code from Spirit Desktop Settings to authorize this device.",
-    "retryConnection": "Retry"
+    "deviceAuthTokenLabel": "Pairing Token or URL",
+    "deviceAuthTokenPlaceholder": "Paste pairing link or device token",
+    "deviceAuthTokenInvalid": "Enter a valid device token or pairing link.",
+    "connectWithToken": "Connect"
   },
   "approval": {
     "title": {

@@ -705,7 +705,10 @@
     "modelPickerKnobOutOfRange": "현재 선택은 이 모델에서 지원되지 않습니다. 유효한 옵션을 선택하세요.",
     "deviceAuthRequiredTitle": "기기 인증 필요",
     "deviceAuthRequiredDescription": "이 기기를 인증하려면 페어링 링크를 열거나 Spirit Desktop 설정에서 QR 코드를 스캔하세요.",
-    "retryConnection": "다시 시도"
+    "deviceAuthTokenLabel": "페어링 토큰 또는 URL",
+    "deviceAuthTokenPlaceholder": "페어링 링크 또는 기기 토큰 붙여넣기",
+    "deviceAuthTokenInvalid": "유효한 기기 토큰 또는 페어링 링크를 입력하세요.",
+    "connectWithToken": "연결"
   },
   "approval": {
     "title": {

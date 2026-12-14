@@ -88,6 +88,8 @@ export function useWorkspaceToolsController({
   const browserTabEnabled = runtime.hostKind === "electron";
   const runtimeApiReady = runtime.apiReady;
   const runtimeHostKind = runtime.hostKind;
+  const webHostAuthRequired = runtime.webHostAuthRequired;
+  const snapshotReady = snapshot != null;
   const fetchWorkspaceToolTabs = runtime.getWorkspaceToolTabs;
   const subscribeWorkspaceToolTabsUpdates = runtime.subscribeWorkspaceToolTabsUpdates;
   const persistWorkspaceToolTabs = runtime.syncWorkspaceToolTabs;
@@ -414,7 +416,7 @@ export function useWorkspaceToolsController({
   useEffect(() => {
     workspaceToolsHostReadyRef.current = false;
     workspaceToolsHostRevisionRef.current = -1;
-    if (!runtimeApiReady || !runtimeHostKind) {
+    if (!runtimeApiReady || !runtimeHostKind || !snapshotReady || webHostAuthRequired) {
       return;
     }
     let disposed = false;
@@ -458,13 +460,20 @@ export function useWorkspaceToolsController({
   }, [
     runtimeApiReady,
     runtimeHostKind,
+    snapshotReady,
+    webHostAuthRequired,
     fetchWorkspaceToolTabs,
     subscribeWorkspaceToolTabsUpdates,
     setWorkspaceToolsOpen,
   ]);
 
   useEffect(() => {
-    if (!runtimeHostKind || !workspaceToolsHostReadyRef.current) {
+    if (
+      !runtimeHostKind ||
+      !snapshotReady ||
+      webHostAuthRequired ||
+      !workspaceToolsHostReadyRef.current
+    ) {
       return;
     }
     const persistableTabs = workspaceToolTabs.filter(
@@ -490,7 +499,14 @@ export function useWorkspaceToolsController({
       workspaceToolsHostSignatureRef.current = "";
       console.error("[workspace-tabs] failed to persist Desktop tabs", error);
     });
-  }, [activeWorkspaceToolTabId, runtimeHostKind, persistWorkspaceToolTabs, workspaceToolTabs]);
+  }, [
+    activeWorkspaceToolTabId,
+    runtimeHostKind,
+    snapshotReady,
+    webHostAuthRequired,
+    persistWorkspaceToolTabs,
+    workspaceToolTabs,
+  ]);
 
   const activeTab = findWorkspaceToolTab(workspaceToolTabs, activeWorkspaceToolTabId);
   const tabVisibilityContext = {

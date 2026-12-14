@@ -705,7 +705,10 @@
     "modelPickerKnobOutOfRange": "Este modelo no admite la selección actual. Elige una opción válida.",
     "deviceAuthRequiredTitle": "Autorización de dispositivo requerida",
     "deviceAuthRequiredDescription": "Abre el enlace de vinculación o escanea el código QR desde la configuración de Spirit Desktop para autorizar este dispositivo.",
-    "retryConnection": "Reintentar"
+    "deviceAuthTokenLabel": "Token o URL de vinculación",
+    "deviceAuthTokenPlaceholder": "Pega el enlace de vinculación o el token del dispositivo",
+    "deviceAuthTokenInvalid": "Introduce un token de dispositivo o un enlace de vinculación válido.",
+    "connectWithToken": "Conectar"
   },
   "approval": {
     "title": {
