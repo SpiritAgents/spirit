@@ -1234,7 +1234,10 @@
     "execute_succeeded": "실행됨",
     "backgroundTaskName_execute": "실행",
     "executeOutputEmpty": "(출력 없음)",
-    "executeOutputTruncated": "출력이 잘렸습니다."
+    "executeOutputTruncated": "출력이 잘렸습니다.",
+    "waitingForOutput": "출력 대기 중…",
+    "expandDetails": "도구 세부 정보 펼치기",
+    "collapseDetails": "도구 세부 정보 접기"
   },
   "process": {
     "separator": ", ",

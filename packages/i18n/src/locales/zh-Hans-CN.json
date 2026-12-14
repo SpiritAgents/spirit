@@ -1234,7 +1234,10 @@
     "execute_succeeded": "执行",
     "backgroundTaskName_execute": "执行",
     "executeOutputEmpty": "（无输出）",
-    "executeOutputTruncated": "输出已截断。"
+    "executeOutputTruncated": "输出已截断。",
+    "waitingForOutput": "等待输出…",
+    "expandDetails": "展开工具详情",
+    "collapseDetails": "收起工具详情"
   },
   "process": {
     "separator": "，",

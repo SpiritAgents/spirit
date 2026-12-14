@@ -1234,7 +1234,10 @@
     "execute_succeeded": "Exécuté",
     "backgroundTaskName_execute": "Exécuter",
     "executeOutputEmpty": "(aucune sortie)",
-    "executeOutputTruncated": "La sortie a été tronquée."
+    "executeOutputTruncated": "La sortie a été tronquée.",
+    "waitingForOutput": "En attente de la sortie…",
+    "expandDetails": "Développer les détails de l’outil",
+    "collapseDetails": "Réduire les détails de l’outil"
   },
   "process": {
     "separator": ", ",

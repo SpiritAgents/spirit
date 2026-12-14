@@ -1248,7 +1248,10 @@
     "execute_succeeded": "Выполнено",
     "backgroundTaskName_execute": "Выполнение",
     "executeOutputEmpty": "(нет вывода)",
-    "executeOutputTruncated": "Вывод был усечён."
+    "executeOutputTruncated": "Вывод был усечён.",
+    "waitingForOutput": "Ожидание вывода…",
+    "expandDetails": "Развернуть подробности инструмента",
+    "collapseDetails": "Свернуть подробности инструмента"
   },
   "process": {
     "separator": ", ",

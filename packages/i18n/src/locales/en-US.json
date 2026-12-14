@@ -1234,7 +1234,10 @@
     "execute_succeeded": "Executed",
     "backgroundTaskName_execute": "Execute",
     "executeOutputEmpty": "(no output)",
-    "executeOutputTruncated": "Output was truncated."
+    "executeOutputTruncated": "Output was truncated.",
+    "waitingForOutput": "Waiting for output…",
+    "expandDetails": "Expand Tool Details",
+    "collapseDetails": "Collapse Tool Details"
   },
   "process": {
     "separator": ", ",

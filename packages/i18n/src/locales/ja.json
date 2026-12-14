@@ -1234,7 +1234,10 @@
     "execute_succeeded": "実行済み",
     "backgroundTaskName_execute": "実行",
     "executeOutputEmpty": "(出力なし)",
-    "executeOutputTruncated": "出力は切り詰められました。"
+    "executeOutputTruncated": "出力は切り詰められました。",
+    "waitingForOutput": "出力を待機中…",
+    "expandDetails": "ツールの詳細を展開",
+    "collapseDetails": "ツールの詳細を折りたたむ"
   },
   "process": {
     "separator": ", ",

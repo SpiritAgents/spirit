@@ -5,6 +5,7 @@ import "./setup";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 
+import { MinimalToolCallCard } from "@/components/minimal-tool-call-card";
 import { ExecuteChildToolsProvider } from "@/components/tool-call/execute-child-tools-context";
 import { ExecuteToolGroup } from "@/components/tool-call/execute-tool-group";
 import { ToolCallCollapsible } from "@/components/tool-call/tool-call-collapsible";
@@ -333,4 +334,72 @@ test("execute expandability predicates match ExecuteToolExpandedBody across deta
   };
   expect(executeToolHasExpandableOutput(notificationWithError)).toBe(true);
   expect(toolHasExpandableContent(notificationWithError)).toBe(true);
+});
+
+test("caps execute output ScrollArea viewport height and overscroll when no child tools exist", () => {
+  const executeWithOutput: ToolBlockSnapshot = {
+    ...executeTool,
+    phase: "succeeded",
+    outputExcerpt: "final script stdout",
+  };
+  const { container } = render(
+    <TooltipProvider>
+      <ExecuteChildToolsProvider value={new Map()}>
+        <ExecuteToolGroup
+          tool={executeWithOutput}
+          renderChildTool={(tool) => <p>{tool.headline}</p>}
+        />
+      </ExecuteChildToolsProvider>
+    </TooltipProvider>,
+  );
+
+  fireEvent.click(screen.getByRole("button", { expanded: false }));
+  expect(screen.getByText("final script stdout")).toBeTruthy();
+  const scrollAreaRoot = container.querySelector('[data-slot="scroll-area"]');
+  expect(scrollAreaRoot?.className).toContain("[&>[data-radix-scroll-area-viewport]]:max-h-96");
+  expect(scrollAreaRoot?.className).toContain(
+    "[&>[data-radix-scroll-area-viewport]]:overscroll-contain",
+  );
+});
+
+test("localizes provider waiting message and tool detail expand/collapse aria-labels", async () => {
+  await i18n.changeLanguage("zh-Hans-CN");
+  try {
+    const runningProviderTool: ToolBlockSnapshot = {
+      toolCallId: "prov-1",
+      toolName: "web_search",
+      phase: "running",
+      headline: "Searching web",
+      providerToolLabel: "Web Search",
+      argsExcerpt: '{"query":"spirit"}',
+      detailLines: [],
+    };
+    const subagentTool: ToolBlockSnapshot = {
+      toolCallId: "sub-1",
+      toolName: "subagent",
+      phase: "succeeded",
+      headline: "Subagent",
+      outputExcerpt: "done",
+      detailLines: [],
+    };
+
+    render(
+      <TooltipProvider>
+        <MinimalToolCallCard tool={runningProviderTool} />
+        <MinimalToolCallCard tool={subagentTool} onOpenSubagentViewer={() => {}} />
+      </TooltipProvider>,
+    );
+
+    const providerTrigger = screen
+      .getAllByRole("button", { expanded: false })
+      .find((btn) => btn.textContent?.includes("Web Search"));
+    fireEvent.click(providerTrigger!);
+    expect(screen.getByText("等待输出…")).toBeTruthy();
+
+    const expandBtn = screen.getByRole("button", { name: "展开工具详情" });
+    fireEvent.click(expandBtn);
+    expect(screen.getByRole("button", { name: "收起工具详情" })).toBeTruthy();
+  } finally {
+    await i18n.changeLanguage("en-US");
+  }
 });
