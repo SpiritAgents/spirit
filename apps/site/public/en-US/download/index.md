@@ -8,7 +8,7 @@ Download Spirit for Desktop, install the CLI, or watch for ACP.
 
 ## CLI
 
-Copy install command
+Copy Install Command
 
 ```bash
 curl -fsSL https://spirit.dev/install | bash
@@ -16,6 +16,6 @@ curl -fsSL https://spirit.dev/install | bash
 
 ## ACP
 
-Coming soon™
+Coming Soon™
 
 [Spirit](/en-US) · [Download](/en-US/download)

@@ -25,8 +25,8 @@
       "exploreFeatures": "Explore Features",
       "exploreResources": "Explore Resources",
       "back": "Back",
-      "openMenu": "Open menu",
-      "closeMenu": "Close menu"
+      "openMenu": "Open Menu",
+      "closeMenu": "Close Menu"
     },
     "tagline": "Grounded in your workspace, equipped with real tools, and ready to plan, execute, and ship alongside you.",
     "headline": "An open-source AI agent\nbuilt to multiply your productivity.",
@@ -42,10 +42,10 @@
     "desktop": "Desktop",
     "cli": "CLI",
     "acp": "ACP",
-    "copyInstall": "Copy install command",
+    "copyInstall": "Copy Install Command",
     "copied": "Copied",
-    "comingSoonJoke": "Coming soon™",
-    "inReview": "In review",
+    "comingSoonJoke": "Coming Soon™",
+    "inReview": "In Review",
     "cliFooter": "Agent  |  Default Approval  |  Loop Off          gpt-5"
   },
   "landing": {
@@ -96,7 +96,7 @@
   },
   "footer": {
     "navAria": "Footer",
-    "externalAria": "External links",
+    "externalAria": "External Links",
     "columns": {
       "features": "Features",
       "resources": "Resources"
@@ -104,7 +104,7 @@
     "agent": "Agent",
     "linkHome": "Home",
     "changelog": "Changelog",
-    "openSourceLicenses": "Open source licenses",
+    "openSourceLicenses": "Open Source Licenses",
     "copyrightLine": "© {{year}} {{product.name}}. Open source AI agent.",
     "languageAria": "Language",
     "themeAria": "Theme",
@@ -137,7 +137,7 @@
       "threadsSidebarAria": "Threads and Settings Sidebar",
       "back": "Back",
       "settingsHeading": "Settings",
-      "pageNavigation": "Page navigation",
+      "pageNavigation": "Page Navigation",
       "newThread": "New Thread",
       "extensionsButton": "Extensions",
       "workspacesHeading": "Workspaces",
@@ -234,12 +234,12 @@
       "modeCommitHint": "Create a single local commit.",
       "modeCommitAndPush": "Commit & Push",
       "modeCommitAndPushHint": "Commit and immediately push to the remote of the current branch.",
-      "title": "Commit changes",
+      "title": "Commit Changes",
       "currentBranch": "Current branch: {{branch}}",
-      "messageLabel": "Commit message",
+      "messageLabel": "Commit Message",
       "messagePlaceholder": "Commit message; will be auto-generated if left empty",
       "modeLabel": "Mode",
-      "modeAria": "Commit mode",
+      "modeAria": "Commit Mode",
       "cancel": "Cancel",
       "submitCommit": "Commit",
       "submitCommitAndPush": "Commit & Push"
@@ -263,14 +263,14 @@
       "browserForward": "Forward",
       "browserReload": "Reload",
       "browserAddressBar": "Address",
-      "browserPickerToggle": "Pick / marquee",
+      "browserPickerToggle": "Pick / Marquee",
       "resizeAria": "Resize Tools Width",
       "panelAria": "Workspace Tools",
       "tabListAria": "Tool Tabs",
       "gitChangesHeading": "Changes",
       "gitHistoryHeading": "History",
       "gitRefresh": "Refresh",
-      "gitStageAll": "Stage all"
+      "gitStageAll": "Stage All"
     },
     "shell": {
       "helpTitle": "Mock shell commands:",
@@ -305,9 +305,9 @@
     "search": "Search",
     "searchPlaceholder": "Search docs",
     "searchNoResults": "No results",
-    "onThisPage": "On this page",
-    "openMenu": "Open docs menu",
-    "closeMenu": "Close docs menu",
+    "onThisPage": "On This Page",
+    "openMenu": "Open Docs Menu",
+    "closeMenu": "Close Docs Menu",
     "noHeadings": "No Headings",
     "copyCode": "Copy Code",
     "copiedCode": "Copied Code",
