@@ -21,6 +21,7 @@ import {
 } from "@spiritagent/ui/composer";
 import { getElectronShellBridge } from "@/adapters/electron";
 import type { DesktopRuntime } from "@/hooks/useDesktopRuntime";
+import { resolveComposerClipboardPasteAction } from "@/lib/composer-clipboard-paste";
 import {
   isComposerFileDropAccepted,
   resolveComposerDropAbsolutePaths,
@@ -150,14 +151,24 @@ export function useComposerAttachments({
         return;
       }
 
-      const hasClipboardImage = Array.from(event.clipboardData?.items ?? []).some(
-        (item) => item.kind === "file" && item.type.startsWith("image/"),
-      );
-      if (!hasClipboardImage) {
+      const action = resolveComposerClipboardPasteAction(event.clipboardData, {
+        getPathForFile: runtime.getPathForDroppedFile,
+        readClipboardFilePaths: () => getElectronShellBridge()?.readClipboardFilePaths() ?? [],
+      });
+      if (action.kind === "none") {
         return;
       }
 
       event.preventDefault();
+      if (action.kind === "files") {
+        void (async () => {
+          for (const filePath of action.paths) {
+            await attachLocalFilePath(filePath);
+          }
+        })();
+        return;
+      }
+
       void runtime.ingestClipboardImage().then((filePath) => {
         if (filePath) {
           void attachLocalFilePath(filePath);
