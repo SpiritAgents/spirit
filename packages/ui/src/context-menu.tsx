@@ -1,5 +1,5 @@
 import { ContextMenu as ContextMenuPrimitive } from "radix-ui";
-import { Fragment, type ComponentProps, type ReactNode } from "react";
+import { Fragment, type ComponentProps, type KeyboardEvent, type ReactNode } from "react";
 
 import {
   DESKTOP_OVERLAY_LIST_DROPDOWN_ITEM,
@@ -13,17 +13,66 @@ import { cn } from "./cn.js";
 import { radixAnchoredOverlayMotion } from "./overlay-motion.js";
 import { useUiPortalContainer } from "./portal.js";
 
+function isKeyboardContextMenuShortcut(event: KeyboardEvent<HTMLElement>): boolean {
+  if (event.defaultPrevented || event.repeat || event.nativeEvent.isComposing) {
+    return false;
+  }
+  if (event.key === "ContextMenu") {
+    return !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey;
+  }
+  return event.key === "F10" && event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey;
+}
+
+function isEditableContextMenuTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) {
+    return false;
+  }
+  return (
+    target.tagName === "INPUT" ||
+    target.tagName === "TEXTAREA" ||
+    target.tagName === "SELECT" ||
+    target.isContentEditable
+  );
+}
+
 export function ContextMenu(props: ComponentProps<typeof ContextMenuPrimitive.Root>) {
   return <ContextMenuPrimitive.Root data-slot="context-menu" {...props} />;
 }
 
 export function ContextMenuTrigger({
   className,
+  disabled,
+  onKeyDown,
   ...props
 }: ComponentProps<typeof ContextMenuPrimitive.Trigger>) {
+  const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    onKeyDown?.(event as never);
+    if (disabled || !isKeyboardContextMenuShortcut(event)) {
+      return;
+    }
+    const target = event.target instanceof HTMLElement ? event.target : event.currentTarget;
+    if (isEditableContextMenuTarget(target)) {
+      return;
+    }
+    event.preventDefault();
+    const rect = target.getBoundingClientRect();
+    const clientX = Math.round(rect.left + Math.min(rect.width / 2, 24));
+    const clientY = Math.round(rect.bottom);
+    target.dispatchEvent(
+      new MouseEvent("contextmenu", {
+        bubbles: true,
+        cancelable: true,
+        clientX,
+        clientY,
+      }),
+    );
+  };
+
   return (
     <ContextMenuPrimitive.Trigger
       data-slot="context-menu-trigger"
+      disabled={disabled}
+      onKeyDown={handleKeyDown}
       className={cn("select-none", className)}
       {...props}
     />
