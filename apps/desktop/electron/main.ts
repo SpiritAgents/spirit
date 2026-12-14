@@ -12,6 +12,7 @@ import { resolveDesktopWebHostFromEnv } from "@spiritagent/http/http-host";
 import i18nHost from "@spiritagent/i18n/host";
 import { resolveUiLocalePreference } from "@spiritagent/i18n/ui-locale";
 import { MCP_APP_DESKTOP_SANDBOX_URL } from "@spiritagent/mcp";
+import { product } from "@spiritagent/product";
 import {
   callDesktopRemoteControl,
   subscribeDesktopRemoteControl,
@@ -68,7 +69,9 @@ import { resolveRendererDistPath } from "./renderer-dist.js";
 import {
   bindSpiritProtocolActionHandlers,
   handleSpiritNewSessionRequest,
-  handleSpiritOpenSessionRequest,
+  handleSpiritProtocolAction,
+  handleSpiritProtocolUrl,
+  hasPendingSpiritProtocolAction,
 } from "./spirit-protocol-actions.js";
 import { bindStatusTrayDeps, disposeStatusTray, syncStatusTray } from "./status-tray.js";
 import {
@@ -96,6 +99,11 @@ if (!gotSpiritSingleInstanceLock) {
 } else {
   const configuredDataDir = resolveConfiguredSpiritDataDir();
   setSpiritDataDirOverride(configuredDataDir);
+
+  app.on("open-url", (event, url) => {
+    event.preventDefault();
+    handleSpiritProtocolUrl(url);
+  });
 
   app.on("second-instance", (_event, argv) => {
     if (!handleWindowsLaunchArgv(argv)) {
@@ -391,16 +399,29 @@ async function startDesktopRemoteControlSync(): Promise<void> {
   runtimeState.registerSubscription(unsubscribe);
 }
 
+function registerDefaultSpiritProtocolClient(): void {
+  try {
+    if (process.defaultApp) {
+      const entryArg = process.argv[1];
+      if (entryArg) {
+        app.setAsDefaultProtocolClient(product.urlProtocol, process.execPath, [
+          path.resolve(entryArg),
+        ]);
+      }
+      return;
+    }
+    app.setAsDefaultProtocolClient(product.urlProtocol);
+  } catch (error) {
+    console.warn("[spirit-desktop] failed to register default protocol client", error);
+  }
+}
+
 function handleWindowsLaunchArgv(argv: readonly string[]): boolean {
   const parsed = parseWindowsLaunchArgv(argv);
   if (!parsed) {
     return false;
   }
-  if (parsed.kind === "new-session") {
-    handleSpiritNewSessionRequest();
-    return true;
-  }
-  void handleSpiritOpenSessionRequest(parsed.sessionId);
+  void handleSpiritProtocolAction(parsed);
   return true;
 }
 
@@ -652,11 +673,14 @@ async function bootstrapPrimaryInstance(): Promise<void> {
     resolveExtensionPageRuntimePath: () =>
       path.join(rendererDistPath(), "extension-ui", "page-runtime.js"),
   });
+  registerDefaultSpiritProtocolClient();
   bindSpiritProtocolActionHandlers({
-    focusWindows: focusSpiritDesktopWindows,
+    focusWindows: focusOrCreateSpiritDesktopWindows,
     openSession: handleSpiritOpenSessionFromProtocol,
   });
-  handleWindowsLaunchArgv(process.argv);
+  if (!hasPendingSpiritProtocolAction()) {
+    handleWindowsLaunchArgv(process.argv);
+  }
   setDesktopApplicationMenu();
 
   desktopHostService.setDesktopNotificationAdapter({
