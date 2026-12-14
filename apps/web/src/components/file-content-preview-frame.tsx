@@ -68,7 +68,7 @@ export function FileContentPreviewFrame({
             />
             <ChevronRight
               className={cn(
-                "absolute hidden size-3.5 transition-transform duration-150",
+                "absolute hidden size-3.5 transition-transform duration-150 motion-reduce:transition-none",
                 "group-hover/file-content-frame:inline-flex group-focus-visible/file-content-frame:inline-flex",
                 open && "rotate-90",
               )}
@@ -76,9 +76,11 @@ export function FileContentPreviewFrame({
               strokeWidth={1.75}
             />
           </span>
-          <span className="shrink-0 truncate text-foreground/90">{fileName}</span>
+          <span className="min-w-0 shrink truncate text-foreground/90">{fileName}</span>
           {dirLabel ? (
-            <span className="min-w-0 truncate text-[10px] text-muted-foreground">{dirLabel}</span>
+            <span className="min-w-0 flex-1 truncate text-[10px] text-muted-foreground">
+              {dirLabel}
+            </span>
           ) : null}
         </AnimatedCollapseTrigger>
         <AnimatedCollapseContent>

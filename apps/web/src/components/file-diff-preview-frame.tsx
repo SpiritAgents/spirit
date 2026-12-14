@@ -70,7 +70,7 @@ export function FileDiffPreviewFrame({
             />
             <ChevronRight
               className={cn(
-                "absolute hidden size-3.5 transition-transform duration-150",
+                "absolute hidden size-3.5 transition-transform duration-150 motion-reduce:transition-none",
                 "group-hover/file-diff-frame:inline-flex group-focus-visible/file-diff-frame:inline-flex",
                 open && "rotate-90",
               )}
@@ -78,11 +78,13 @@ export function FileDiffPreviewFrame({
               strokeWidth={1.75}
             />
           </span>
-          <span className="shrink-0 truncate text-foreground/90">{fileName}</span>
+          <span className="min-w-0 shrink truncate text-foreground/90">{fileName}</span>
           {dirLabel ? (
-            <span className="min-w-0 truncate text-[10px] text-muted-foreground">{dirLabel}</span>
+            <span className="min-w-0 flex-1 truncate text-[10px] text-muted-foreground">
+              {dirLabel}
+            </span>
           ) : null}
-          <EditFileLineDeltaBadge delta={delta} className="ml-auto" />
+          <EditFileLineDeltaBadge delta={delta} className="ml-auto shrink-0" />
         </AnimatedCollapseTrigger>
         <AnimatedCollapseContent>
           {/* The shared diff body: hugs short diffs, caps tall ones, transparent rows let the
