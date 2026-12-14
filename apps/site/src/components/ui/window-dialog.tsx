@@ -4,6 +4,7 @@ import { RADIX_OVERLAY_CLOSE_MS } from "@spiritagent/ui/overlay-motion";
 import * as React from "react";
 import { createPortal } from "react-dom";
 
+import { useI18n } from "@/i18n/provider";
 import { FONT_WEIGHT_NORMAL } from "@/lib/typography";
 import { cn } from "@spiritagent/ui/cn";
 import { Button } from "@spiritagent/ui/button";
@@ -84,30 +85,18 @@ function WindowDialogContent({
   children,
   showCloseButton = true,
   hasDescription = true,
+  closeLabel,
 }: {
   container: HTMLElement | null | undefined;
   className?: string;
   children: React.ReactNode;
   showCloseButton?: boolean;
   hasDescription?: boolean;
+  closeLabel?: string;
 }) {
+  const { messages } = useI18n();
   const { present, state, titleId, descriptionId, onOpenChange } = useWindowDialogContext();
-
-  React.useEffect(() => {
-    if (!present) {
-      return;
-    }
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        onOpenChange(false);
-      }
-    };
-
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [onOpenChange, present]);
+  const resolvedCloseLabel = closeLabel ?? messages.desktop.files.closeAria;
 
   if (!present || !container) {
     return null;
@@ -133,6 +122,7 @@ function WindowDialogContent({
         aria-modal="false"
         aria-labelledby={titleId}
         aria-describedby={hasDescription ? descriptionId : undefined}
+        tabIndex={-1}
         data-state={state}
         data-slot="window-dialog-content"
         className={cn(
@@ -140,6 +130,13 @@ function WindowDialogContent({
           "absolute max-h-[calc(100%-2rem)] overflow-y-auto text-sm outline-none",
           className,
         )}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            onOpenChange(false);
+          }
+        }}
         onClick={(event) => event.stopPropagation()}
       >
         {children}
@@ -151,7 +148,7 @@ function WindowDialogContent({
             onClick={() => onOpenChange(false)}
           >
             <X className="size-3.5" strokeWidth={1.75} />
-            <span className="sr-only">Close</span>
+            <span className="sr-only">{resolvedCloseLabel}</span>
           </Button>
         ) : null}
       </div>

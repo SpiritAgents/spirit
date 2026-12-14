@@ -275,7 +275,8 @@
       },
       "placeholder": {
         "title": "Ainda não descobri isso.",
-        "body": "Placeholder por enquanto."
+        "body": "Placeholder por enquanto.",
+        "emptyLabel": "Nenhum."
       }
     }
   },

@@ -275,7 +275,8 @@
       },
       "placeholder": {
         "title": "這個還沒搞清楚。",
-        "body": "暫為佔位。"
+        "body": "暫為佔位。",
+        "emptyLabel": "無。"
       }
     }
   },

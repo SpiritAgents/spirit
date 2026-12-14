@@ -276,6 +276,7 @@ export type Messages = {
       placeholder: {
         title: string;
         body: string;
+        emptyLabel: string;
       };
     };
   };

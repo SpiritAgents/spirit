@@ -275,7 +275,8 @@
       },
       "placeholder": {
         "title": "Todavía no he resuelto esto.",
-        "body": "Marcador de posición por ahora."
+        "body": "Marcador de posición por ahora.",
+        "emptyLabel": "Ninguno."
       }
     }
   },
