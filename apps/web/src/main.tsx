@@ -35,6 +35,7 @@ import {
   startReduceMotionSystemListener,
 } from "./lib/reduce-motion";
 import { applyAppearanceToDocument, getStoredAppearance } from "./lib/appearance";
+import { installDocumentDropNavigationGuard } from "./lib/prevent-document-drop-navigation";
 import { getUiLayoutPortalContainer } from "./lib/ui-layout-scale";
 import "katex/dist/katex.min.css";
 import "streamdown/styles.css";
@@ -50,6 +51,9 @@ if (typeof document !== "undefined") {
   applyReduceMotionToDocument(getStoredReduceMotion());
   startReduceMotionSystemListener();
   installScrollHoverKeepalive();
+  if (typeof window !== "undefined") {
+    installDocumentDropNavigationGuard(window);
+  }
 }
 
 const rootElement = document.getElementById("app");

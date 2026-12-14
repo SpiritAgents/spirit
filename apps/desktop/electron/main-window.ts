@@ -35,6 +35,7 @@ import {
 import { registerDesktopNotifications } from "./desktop-notifications.js";
 import type { ExtensionWebViewManager } from "./extension-web-view.js";
 import type { MainRuntimeState } from "./main-runtime-state.js";
+import { attachMainWindowNavigationGuard } from "./main-window-navigation-guard.js";
 import { flushPendingSpiritProtocolActions } from "./spirit-protocol-actions.js";
 import { applyWebviewAttachPolicy } from "./webview-attach-policy.js";
 import { syncWindowsImmersiveDarkMode } from "./win-dwm.js";
@@ -99,6 +100,8 @@ const MACOS_WINDOW_VIBRANCY = "under-window" as const;
 const RENDERER_APPEARANCE_STORAGE_KEY = "spirit-desktop-appearance";
 /** Grace period for an unresponsive renderer to recover before it is replaced by the crash page. */
 const RENDERER_UNRESPONSIVE_GRACE_MS = 10_000;
+/** Tracks the active crash-page feedback URL per window so its external-open handler isn't flagged as untrusted. */
+const activeCrashFeedbackUrls = new WeakMap<Electron.WebContents, string>();
 
 type RendererAppearancePrefs = {
   dark: boolean;
@@ -344,6 +347,7 @@ export function showRendererCrashPage(
   );
   // The crash page has no scripts, so its action links navigate in-window; intercept them
   // in main after removing any prior crash-page interceptor so repeated crashes never stack listeners.
+  activeCrashFeedbackUrls.set(window.webContents, feedbackUrl);
   const detachNavigationInterceptor = attachCrashPageNavigationListener(window, {
     feedbackUrl,
     ...(canReload ? { reloadUrl: CRASH_PAGE_RELOAD_URL } : {}),
@@ -360,7 +364,11 @@ export function showRendererCrashPage(
         }
       : {}),
   });
+  window.webContents.once("destroyed", () => {
+    activeCrashFeedbackUrls.delete(window.webContents);
+  });
   window.webContents.loadURL(url).catch((err) => {
+    activeCrashFeedbackUrls.delete(window.webContents);
     detachNavigationInterceptor();
     console.error("[spirit-desktop] failed to load crash page", err);
   });
@@ -592,6 +600,11 @@ export async function createMainWindow(deps: MainWindowDeps): Promise<BrowserWin
     }
   }
 
+  attachMainWindowNavigationGuard(window.webContents, {
+    devServerUrl: deps.devServerUrl,
+    rendererDistDir: deps.rendererDistDir,
+    getCrashFeedbackUrl: () => activeCrashFeedbackUrls.get(window.webContents),
+  });
   const webContents = window.webContents;
   const webContentsId = webContents.id;
   window.once("closed", () => {

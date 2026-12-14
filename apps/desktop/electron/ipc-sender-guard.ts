@@ -20,9 +20,12 @@ interface TrustedIpcEventLike {
   senderFrame: TrustedIpcSenderFrameLike | null | undefined;
 }
 
-interface TrustedIpcSenderOptions {
+export interface TrustedRendererUrlOptions {
   devServerUrl?: string;
   rendererDistDir: string;
+}
+
+interface TrustedIpcSenderOptions extends TrustedRendererUrlOptions {
   isMainWindowWebContents: (sender: TrustedIpcSenderLike) => boolean;
 }
 
@@ -37,7 +40,10 @@ function canonicalPathForComparison(filePath: string): string {
   return process.platform === "win32" ? canonical.toLowerCase() : canonical;
 }
 
-function isTrustedRendererUrl(frameUrl: string, options: TrustedIpcSenderOptions): boolean {
+export function isTrustedRendererUrl(
+  frameUrl: string,
+  options: TrustedRendererUrlOptions,
+): boolean {
   const trimmed = frameUrl.trim();
   if (!trimmed) {
     return false;
