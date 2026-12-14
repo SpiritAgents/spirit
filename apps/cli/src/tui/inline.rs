@@ -292,41 +292,86 @@ pub fn leave_inline_prompt<B: Backend + io::Write>(
     Ok(())
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum InlineScrollbackPlan {
+    NoOp,
+    Clamp {
+        messages: usize,
+        trailing_standalone_aux: bool,
+    },
+    Commit {
+        messages: usize,
+        trailing_standalone_aux: bool,
+    },
+}
+
 pub(super) struct InlineScrollback {
-    committed: usize,
+    committed_messages: usize,
+    committed_trailing_standalone_aux: bool,
 }
 
 impl InlineScrollback {
     pub fn new() -> Self {
-        Self { committed: 0 }
+        Self {
+            committed_messages: 0,
+            committed_trailing_standalone_aux: false,
+        }
     }
 
     pub fn reset(&mut self) {
-        self.committed = 0;
+        self.committed_messages = 0;
+        self.committed_trailing_standalone_aux = false;
     }
 
-    pub fn committed_count(&self) -> usize {
-        self.committed
+    pub fn committed_messages(&self) -> usize {
+        self.committed_messages
     }
 
-    fn uncommitted_range(&self, total: usize, busy: bool) -> Option<std::ops::Range<usize>> {
+    pub fn committed_trailing_standalone_aux(&self) -> bool {
+        self.committed_trailing_standalone_aux
+    }
+
+    fn plan(
+        &self,
+        message_count: usize,
+        has_trailing_standalone_aux: bool,
+        busy: bool,
+    ) -> InlineScrollbackPlan {
+        if message_count < self.committed_messages {
+            // The main-screen scrollback cannot retract already-inserted messages; after a shrink
+            // (e.g. /rewind or /compact) clamp the boundary without re-inserting from 0.
+            return InlineScrollbackPlan::Clamp {
+                messages: message_count,
+                trailing_standalone_aux: has_trailing_standalone_aux,
+            };
+        }
         if busy {
-            return None;
+            return InlineScrollbackPlan::NoOp;
         }
-        if total < self.committed {
-            // The main-screen scrollback cannot retract already-inserted lines; after a shrink we
-            // must not re-insert them from 0.
-            return None;
+        if message_count > self.committed_messages {
+            return InlineScrollbackPlan::Commit {
+                messages: message_count,
+                trailing_standalone_aux: has_trailing_standalone_aux,
+            };
         }
-        if total > self.committed {
-            Some(self.committed..total)
+        if has_trailing_standalone_aux && !self.committed_trailing_standalone_aux {
+            InlineScrollbackPlan::Commit {
+                messages: message_count,
+                trailing_standalone_aux: true,
+            }
+        } else if !has_trailing_standalone_aux && self.committed_trailing_standalone_aux {
+            InlineScrollbackPlan::Clamp {
+                messages: message_count,
+                trailing_standalone_aux: false,
+            }
         } else {
-            None
+            InlineScrollbackPlan::NoOp
         }
     }
 
-    fn mark_committed(&mut self, total: usize) {
-        self.committed = total;
+    fn mark_committed(&mut self, messages: usize, trailing_standalone_aux: bool) {
+        self.committed_messages = messages;
+        self.committed_trailing_standalone_aux = trailing_standalone_aux;
     }
 }
 
@@ -383,30 +428,51 @@ impl TuiShell {
             .max(1);
         let mut ui_state =
             std::mem::replace(&mut self.ui_runtime_state, UiRuntimeState::placeholder());
-        let (total, busy) = {
+        let (message_count, has_trailing_standalone, busy) = {
             let app = self.view_model();
+            let message_count = app
+                .history_truncated_before
+                .saturating_add(app.messages.len());
             let busy = app.pending_response_active;
-            let (total, _) =
-                crate::ui::inline_history_visual_lines_range(&app, width, &mut ui_state, None);
-            (total, busy)
+            let (has_trailing_standalone, _) =
+                crate::ui::inline_history_uncommitted_lines(&app, width, &mut ui_state, false);
+            (message_count, has_trailing_standalone, busy)
         };
-        if total < self.inline_scrollback.committed_count() {
-            self.ui_runtime_state = ui_state;
-            self.inline_scrollback.mark_committed(total);
-            return Ok(true);
+        match self
+            .inline_scrollback
+            .plan(message_count, has_trailing_standalone, busy)
+        {
+            InlineScrollbackPlan::NoOp => {
+                self.ui_runtime_state = ui_state;
+                Ok(false)
+            }
+            InlineScrollbackPlan::Clamp {
+                messages,
+                trailing_standalone_aux,
+            } => {
+                self.ui_runtime_state = ui_state;
+                self.inline_scrollback
+                    .mark_committed(messages, trailing_standalone_aux);
+                Ok(true)
+            }
+            InlineScrollbackPlan::Commit {
+                messages,
+                trailing_standalone_aux,
+            } => {
+                let (_, uncommitted_lines) = {
+                    let app = self.view_model();
+                    crate::ui::inline_history_uncommitted_lines(&app, width, &mut ui_state, true)
+                };
+                self.ui_runtime_state = ui_state;
+                let inserted = !uncommitted_lines.is_empty();
+                if inserted {
+                    insert_scrollback_lines(terminal, uncommitted_lines)?;
+                }
+                self.inline_scrollback
+                    .mark_committed(messages, trailing_standalone_aux);
+                Ok(inserted)
+            }
         }
-        let Some(range) = self.inline_scrollback.uncommitted_range(total, busy) else {
-            self.ui_runtime_state = ui_state;
-            return Ok(false);
-        };
-        let (_, uncommitted_lines) = {
-            let app = self.view_model();
-            crate::ui::inline_history_visual_lines_range(&app, width, &mut ui_state, Some(range))
-        };
-        self.ui_runtime_state = ui_state;
-        insert_scrollback_lines(terminal, uncommitted_lines)?;
-        self.inline_scrollback.mark_committed(total);
-        Ok(true)
     }
 }
 
@@ -459,35 +525,380 @@ fn clear_wide_char_continuation_cells(buf: &mut Buffer) {
 #[cfg(test)]
 mod tests {
     use super::{
-        InlineLeaveAction, InlineScrollback, inline_leave_action, inline_viewport_resize_target,
-        next_inline_viewport_height, should_suppress_inline_append,
+        InlineLeaveAction, InlineScrollback, InlineScrollbackPlan, inline_leave_action,
+        inline_viewport_resize_target, next_inline_viewport_height, should_suppress_inline_append,
     };
+    use crate::{
+        ui::{UiRuntimeState, inline_history_uncommitted_lines},
+        view::{AssistantAuxData, MessageRole, ThreadMessage, TuiViewModel},
+    };
+    use std::borrow::Cow;
+    use std::collections::HashMap;
 
     #[test]
-    fn idle_commits_only_new_lines() {
+    fn idle_commits_only_new_messages() {
         let mut scrollback = InlineScrollback::new();
-        assert_eq!(scrollback.uncommitted_range(5, false), Some(0..5));
-        scrollback.mark_committed(5);
-        assert_eq!(scrollback.committed_count(), 5);
-        assert_eq!(scrollback.uncommitted_range(5, false), None);
-        assert_eq!(scrollback.uncommitted_range(8, true), None);
-        assert_eq!(scrollback.uncommitted_range(8, false), Some(5..8));
-        scrollback.mark_committed(8);
-        assert_eq!(scrollback.uncommitted_range(8, false), None);
+        assert_eq!(
+            scrollback.plan(2, false, false),
+            InlineScrollbackPlan::Commit {
+                messages: 2,
+                trailing_standalone_aux: false
+            }
+        );
+        scrollback.mark_committed(2, false);
+        assert_eq!(scrollback.committed_messages(), 2);
+        assert_eq!(scrollback.plan(2, false, false), InlineScrollbackPlan::NoOp);
+        assert_eq!(scrollback.plan(4, false, true), InlineScrollbackPlan::NoOp);
+        assert_eq!(
+            scrollback.plan(4, false, false),
+            InlineScrollbackPlan::Commit {
+                messages: 4,
+                trailing_standalone_aux: false
+            }
+        );
+        scrollback.mark_committed(4, false);
+        assert_eq!(scrollback.plan(4, false, false), InlineScrollbackPlan::NoOp);
     }
 
     #[test]
-    fn history_shrink_does_not_reinsert() {
+    fn history_shrink_clamps_without_reinserting() {
         let mut scrollback = InlineScrollback::new();
-        scrollback.mark_committed(10);
-        assert_eq!(scrollback.uncommitted_range(3, false), None);
-        scrollback.mark_committed(3);
-        assert_eq!(scrollback.committed_count(), 3);
-        assert_eq!(scrollback.uncommitted_range(3, false), None);
-        assert_eq!(scrollback.uncommitted_range(5, false), Some(3..5));
+        scrollback.mark_committed(5, false);
+        assert_eq!(
+            scrollback.plan(2, false, false),
+            InlineScrollbackPlan::Clamp {
+                messages: 2,
+                trailing_standalone_aux: false
+            }
+        );
+        scrollback.mark_committed(2, false);
+        assert_eq!(scrollback.committed_messages(), 2);
+        assert_eq!(scrollback.plan(2, false, false), InlineScrollbackPlan::NoOp);
+        assert_eq!(
+            scrollback.plan(3, false, false),
+            InlineScrollbackPlan::Commit {
+                messages: 3,
+                trailing_standalone_aux: false
+            }
+        );
         scrollback.reset();
-        assert_eq!(scrollback.committed_count(), 0);
-        assert_eq!(scrollback.uncommitted_range(3, false), Some(0..3));
+        assert_eq!(scrollback.committed_messages(), 0);
+        assert_eq!(
+            scrollback.plan(2, false, false),
+            InlineScrollbackPlan::Commit {
+                messages: 2,
+                trailing_standalone_aux: false
+            }
+        );
+    }
+
+    #[test]
+    fn ctrl_o_toggle_and_width_shrink_do_not_duplicate_committed_messages() {
+        let messages = vec![
+            ThreadMessage::new(MessageRole::User, "Hello world from inline mode"),
+            ThreadMessage::new(
+                MessageRole::Agent,
+                "This is a long assistant response that will wrap into multiple visual lines when the terminal width shrinks.",
+            ),
+        ];
+        let mut aux_map = HashMap::new();
+        aux_map.insert(
+            1,
+            AssistantAuxData {
+                thinking: Some("Line 1 of detailed thinking\nLine 2\nLine 3\nLine 4".to_string()),
+                ..AssistantAuxData::default()
+            },
+        );
+        let config = crate::model_registry::AppConfig::default();
+        let mut runtime = UiRuntimeState::default();
+        let mut scrollback = InlineScrollback::new();
+
+        fn make_app<'a>(
+            msgs: &'a [ThreadMessage],
+            aux_map: &'a HashMap<usize, AssistantAuxData>,
+            config: &'a crate::model_registry::AppConfig,
+            show_aux_details: bool,
+            sb: &InlineScrollback,
+        ) -> TuiViewModel<'a> {
+            TuiViewModel {
+                input: Cow::Borrowed(""),
+                input_cursor: 0,
+                input_mode: crate::view::MainInputMode::Agent,
+                shell_mode_active: false,
+                pending_image_paths: Cow::Borrowed(&[]),
+                pending_mcp_resources: Cow::Borrowed(&[]),
+                loop_enabled: false,
+                approval_level: crate::ports::ApprovalLevel::Default,
+                history_truncated_before: 0,
+                messages: Cow::Borrowed(msgs),
+                assistant_aux_by_message: Cow::Borrowed(aux_map),
+                config: Cow::Borrowed(config),
+                show_aux_details,
+                input_suggestion_kind: None,
+                input_suggestion_loading: false,
+                slash_suggestions: Cow::Borrowed(&[]),
+                selected_suggestion: 0,
+                rewind_picker: None,
+                fork_picker: None,
+                model_picker_active: false,
+                model_picker_index: 0,
+                model_picker_items: Cow::Borrowed(&[]),
+                language_picker_active: false,
+                language_picker_index: 0,
+                approval_picker_active: false,
+                approval_picker_index: 0,
+                tui_picker_active: false,
+                tui_picker_index: 0,
+                mode_picker_active: false,
+                mode_picker_index: 0,
+                thread_picker_active: false,
+                thread_picker_index: 0,
+                thread_picker_sessions: Cow::Borrowed(&[]),
+                subagent_picker_active: false,
+                subagent_picker_index: 0,
+                subagent_sessions: Vec::new(),
+                subagent_view: None,
+                subagent_history_offset_from_bottom: 0,
+                pending_subagent_approval: None,
+                subagent_approval_input: None,
+                image_picker_active: false,
+                image_picker_index: 0,
+                image_picker_files: Cow::Borrowed(&[]),
+                marketplace_view: None,
+                bottom_form: None,
+                history_offset_from_bottom: 0,
+                pending_response_active: false,
+                move_background_hint_visible: false,
+                pending_assistant_msg_index: None,
+                pending_aux: None,
+                thinking_spinner_index: 0,
+                persisted_standalone_pending_aux: None,
+                persisted_standalone_pending_aux_anchor: None,
+                cli_ui_hooks: Cow::Borrowed(&[]),
+                todo_strip: None,
+                conversation_sel_anchor: None,
+                conversation_sel_head: None,
+                inline_mode: true,
+                committed_history_messages: sb.committed_messages(),
+                committed_trailing_standalone_aux: sb.committed_trailing_standalone_aux(),
+            }
+        }
+
+        // 1. Initial idle commit at width 80 with aux details collapsed
+        let app = make_app(&messages, &aux_map, &config, false, &scrollback);
+        let (trailing, initial_lines) =
+            inline_history_uncommitted_lines(&app, 80, &mut runtime, true);
+        assert!(!initial_lines.is_empty());
+        assert_eq!(
+            scrollback.plan(messages.len(), trailing, false),
+            InlineScrollbackPlan::Commit {
+                messages: 2,
+                trailing_standalone_aux: false
+            }
+        );
+        scrollback.mark_committed(2, trailing);
+
+        // 2. Toggle Ctrl+O (expand aux details): must NOT plan a commit or produce uncommitted lines
+        let app_expanded = make_app(&messages, &aux_map, &config, true, &scrollback);
+        let (trailing_exp, expanded_uncommitted) =
+            inline_history_uncommitted_lines(&app_expanded, 80, &mut runtime, true);
+        assert_eq!(
+            scrollback.plan(messages.len(), trailing_exp, false),
+            InlineScrollbackPlan::NoOp
+        );
+        assert!(
+            expanded_uncommitted.is_empty(),
+            "Ctrl+O expansion must not re-emit already-committed messages"
+        );
+
+        // 3. Shrink terminal width from 80 -> 28: must NOT plan a commit or produce uncommitted lines
+        let (trailing_narrow, narrow_uncommitted) =
+            inline_history_uncommitted_lines(&app_expanded, 28, &mut runtime, true);
+        assert_eq!(
+            scrollback.plan(messages.len(), trailing_narrow, false),
+            InlineScrollbackPlan::NoOp
+        );
+        assert!(
+            narrow_uncommitted.is_empty(),
+            "terminal width shrink must not re-emit already-committed messages"
+        );
+
+        // 4. Add a new message after resize + Ctrl+O: only the new message (and separator) commits
+        let mut extended = messages.clone();
+        extended.push(ThreadMessage::new(MessageRole::User, "NEW_MESSAGE_ONLY"));
+        let app_extended = make_app(&extended, &aux_map, &config, true, &scrollback);
+        let (trailing_ext, next_lines) =
+            inline_history_uncommitted_lines(&app_extended, 28, &mut runtime, true);
+        assert_eq!(
+            scrollback.plan(extended.len(), trailing_ext, false),
+            InlineScrollbackPlan::Commit {
+                messages: 3,
+                trailing_standalone_aux: false
+            }
+        );
+        let joined: String = next_lines
+            .iter()
+            .map(|l| {
+                l.spans
+                    .iter()
+                    .map(|s| s.content.as_ref())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(joined.contains("NEW_MESSAGE_ONLY"), "got: {joined:?}");
+        assert!(
+            !joined.contains("Hello world from inline mode"),
+            "earlier message must not be duplicated: {joined:?}"
+        );
+        assert!(
+            !joined.contains("long assistant response"),
+            "earlier assistant message must not be duplicated: {joined:?}"
+        );
+    }
+
+    #[test]
+    fn truncated_history_window_tracks_global_message_ids_without_duplication() {
+        let config = crate::model_registry::AppConfig::default();
+        let aux_map = HashMap::new();
+        let mut runtime = UiRuntimeState::default();
+        let mut scrollback = InlineScrollback::new();
+
+        fn make_truncated_app<'a>(
+            history_truncated_before: usize,
+            msgs: &'a [ThreadMessage],
+            aux_map: &'a HashMap<usize, AssistantAuxData>,
+            config: &'a crate::model_registry::AppConfig,
+            sb: &InlineScrollback,
+        ) -> TuiViewModel<'a> {
+            TuiViewModel {
+                input: Cow::Borrowed(""),
+                input_cursor: 0,
+                input_mode: crate::view::MainInputMode::Agent,
+                shell_mode_active: false,
+                pending_image_paths: Cow::Borrowed(&[]),
+                pending_mcp_resources: Cow::Borrowed(&[]),
+                loop_enabled: false,
+                approval_level: crate::ports::ApprovalLevel::Default,
+                history_truncated_before,
+                messages: Cow::Borrowed(msgs),
+                assistant_aux_by_message: Cow::Borrowed(aux_map),
+                config: Cow::Borrowed(config),
+                show_aux_details: false,
+                input_suggestion_kind: None,
+                input_suggestion_loading: false,
+                slash_suggestions: Cow::Borrowed(&[]),
+                selected_suggestion: 0,
+                rewind_picker: None,
+                fork_picker: None,
+                model_picker_active: false,
+                model_picker_index: 0,
+                model_picker_items: Cow::Borrowed(&[]),
+                language_picker_active: false,
+                language_picker_index: 0,
+                approval_picker_active: false,
+                approval_picker_index: 0,
+                tui_picker_active: false,
+                tui_picker_index: 0,
+                mode_picker_active: false,
+                mode_picker_index: 0,
+                thread_picker_active: false,
+                thread_picker_index: 0,
+                thread_picker_sessions: Cow::Borrowed(&[]),
+                subagent_picker_active: false,
+                subagent_picker_index: 0,
+                subagent_sessions: Vec::new(),
+                subagent_view: None,
+                subagent_history_offset_from_bottom: 0,
+                pending_subagent_approval: None,
+                subagent_approval_input: None,
+                image_picker_active: false,
+                image_picker_index: 0,
+                image_picker_files: Cow::Borrowed(&[]),
+                marketplace_view: None,
+                bottom_form: None,
+                history_offset_from_bottom: 0,
+                pending_response_active: false,
+                move_background_hint_visible: false,
+                pending_assistant_msg_index: None,
+                pending_aux: None,
+                thinking_spinner_index: 0,
+                persisted_standalone_pending_aux: None,
+                persisted_standalone_pending_aux_anchor: None,
+                cli_ui_hooks: Cow::Borrowed(&[]),
+                todo_strip: None,
+                conversation_sel_anchor: None,
+                conversation_sel_head: None,
+                inline_mode: true,
+                committed_history_messages: sb.committed_messages(),
+                committed_trailing_standalone_aux: sb.committed_trailing_standalone_aux(),
+            }
+        }
+
+        // Window starting at global index 10 with 2 visible messages -> global count = 12 (ids 11, 12)
+        let window1 = vec![
+            ThreadMessage::new(MessageRole::User, "TRUNCATED_MSG_10"),
+            ThreadMessage::new(MessageRole::Agent, "TRUNCATED_MSG_11"),
+        ];
+        let app1 = make_truncated_app(10, &window1, &aux_map, &config, &scrollback);
+        let total1 = app1
+            .history_truncated_before
+            .saturating_add(app1.messages.len());
+        assert_eq!(total1, 12);
+        let (trailing1, lines1) = inline_history_uncommitted_lines(&app1, 60, &mut runtime, true);
+        assert!(!lines1.is_empty());
+        assert_eq!(
+            scrollback.plan(total1, trailing1, false),
+            InlineScrollbackPlan::Commit {
+                messages: 12,
+                trailing_standalone_aux: false
+            }
+        );
+        scrollback.mark_committed(total1, trailing1);
+
+        // Narrowing terminal with history_truncated_before > 0 produces zero uncommitted lines
+        let app1_narrow = make_truncated_app(10, &window1, &aux_map, &config, &scrollback);
+        let (trailing1_n, lines1_n) =
+            inline_history_uncommitted_lines(&app1_narrow, 24, &mut runtime, true);
+        assert_eq!(
+            scrollback.plan(total1, trailing1_n, false),
+            InlineScrollbackPlan::NoOp
+        );
+        assert!(lines1_n.is_empty());
+
+        // Window slides forward by 1 (history_truncated_before = 11, visible = [MSG_11, MSG_12], total = 13)
+        let window2 = vec![
+            ThreadMessage::new(MessageRole::Agent, "TRUNCATED_MSG_11"),
+            ThreadMessage::new(MessageRole::User, "TRUNCATED_MSG_12_NEW"),
+        ];
+        let app2 = make_truncated_app(11, &window2, &aux_map, &config, &scrollback);
+        let total2 = app2
+            .history_truncated_before
+            .saturating_add(app2.messages.len());
+        assert_eq!(total2, 13);
+        let (trailing2, lines2) = inline_history_uncommitted_lines(&app2, 24, &mut runtime, true);
+        assert_eq!(
+            scrollback.plan(total2, trailing2, false),
+            InlineScrollbackPlan::Commit {
+                messages: 13,
+                trailing_standalone_aux: false
+            }
+        );
+        let joined: String = lines2
+            .iter()
+            .map(|l| {
+                l.spans
+                    .iter()
+                    .map(|s| s.content.as_ref())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(joined.contains("TRUNCATED_MSG_12_NEW"), "got: {joined:?}");
+        assert!(
+            !joined.contains("TRUNCATED_MSG_11"),
+            "already-committed message must not re-emit after window slide: {joined:?}"
+        );
     }
 
     #[test]
