@@ -296,18 +296,21 @@ pub(in crate::ui) fn draw_slash_flow_body(
     if header_height > 0 {
         let mut header_lines = Vec::new();
         if let Some(search) = flow.search.as_ref() {
+            let label = t!("tui.marketplace.search_label").into_owned();
+            let max_line_width = chunks[0].width as usize;
+            let label_width = UnicodeWidthStr::width(label.as_str());
+            let value_budget = max_line_width.saturating_sub(label_width);
+            let is_empty = search.value.is_empty();
+            let displayed_value = if is_empty {
+                truncate_to_width(&search.placeholder, value_budget)
+            } else {
+                truncate_from_left_to_width(&search.value, value_budget)
+            };
             header_lines.push(Line::from(vec![
+                Span::styled(label, subtle_style),
                 Span::styled(
-                    t!("tui.marketplace.search_label").into_owned(),
-                    subtle_style,
-                ),
-                Span::styled(
-                    if search.value.trim().is_empty() {
-                        search.placeholder.clone()
-                    } else {
-                        search.value.clone()
-                    },
-                    if search.value.trim().is_empty() {
+                    displayed_value.clone(),
+                    if is_empty {
                         subtle_style.add_modifier(Modifier::DIM)
                     } else {
                         title_style
@@ -315,17 +318,29 @@ pub(in crate::ui) fn draw_slash_flow_body(
                 ),
             ]));
             header_lines.push(Line::from(""));
+            if chunks[0].width > 0 && chunks[0].height > 0 {
+                let cursor_offset = if is_empty {
+                    label_width
+                } else {
+                    label_width.saturating_add(UnicodeWidthStr::width(displayed_value.as_str()))
+                };
+                let max_x = chunks[0]
+                    .x
+                    .saturating_add(chunks[0].width.saturating_sub(1));
+                let cursor_x = chunks[0]
+                    .x
+                    .saturating_add(cursor_offset.min(usize::from(u16::MAX)) as u16)
+                    .min(max_x);
+                frame.set_cursor_position((cursor_x, chunks[0].y));
+            }
         }
         if let Some(error) = error {
             header_lines.push(Line::from(Span::styled(
                 truncate_to_width(error, chunks[0].width.saturating_sub(1) as usize),
-                primary_text_style(),
+                Style::default().fg(Color::Red),
             )));
         }
-        frame.render_widget(
-            Paragraph::new(header_lines).wrap(Wrap { trim: true }),
-            chunks[0],
-        );
+        frame.render_widget(Paragraph::new(header_lines), chunks[0]);
     }
 
     let body_lines = build_slash_flow_lines(

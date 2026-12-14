@@ -201,6 +201,14 @@ impl TuiShell {
         self.subagent.approval_input.remove(idx);
     }
 
+    pub fn paste_text_into_subagent_approval(&mut self, text: &str) {
+        if self.active_view_pending_subagent_approval().is_none() || text.is_empty() {
+            return;
+        }
+        self.begin_subagent_approval_input();
+        self.insert_text_into_subagent_approval(text);
+    }
+
     pub fn paste_subagent_approval_from_clipboard(&mut self) -> Result<(), String> {
         if self.active_view_pending_subagent_approval().is_none() {
             return Ok(());
@@ -211,8 +219,7 @@ impl TuiShell {
             .get_text()
             .map_err(|e| e.to_string())?;
         let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
-        self.begin_subagent_approval_input();
-        self.insert_text_into_subagent_approval(&normalized);
+        self.paste_text_into_subagent_approval(&normalized);
         Ok(())
     }
 

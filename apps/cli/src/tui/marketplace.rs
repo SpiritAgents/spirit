@@ -157,6 +157,12 @@ impl TuiShell {
 
     /// Left/Right switches the source directly; the list keeps focus.
     pub fn marketplace_switch_source(&mut self, delta: isize) {
+        if !matches!(
+            self.marketplace_current_step(),
+            Some(MarketplaceFlowStep::CatalogPicker)
+        ) {
+            return;
+        }
         let len = self.marketplace.sources.len();
         if len == 0 {
             return;
@@ -227,11 +233,28 @@ impl TuiShell {
     }
 
     pub fn marketplace_insert_filter_char(&mut self, ch: char) {
-        if ch == '\n' || ch == '\r' {
+        if !self.marketplace_filter_accepts_input() || ch == '\n' || ch == '\r' {
             return;
         }
         self.marketplace.catalog_filter.push(ch);
         self.marketplace_sync_current_step_selection();
+    }
+
+    pub fn marketplace_insert_filter_text(&mut self, text: &str) {
+        if !self.marketplace_filter_accepts_input() {
+            return;
+        }
+        let mut changed = false;
+        for ch in text.chars() {
+            if ch == '\n' || ch == '\r' {
+                continue;
+            }
+            self.marketplace.catalog_filter.push(ch);
+            changed = true;
+        }
+        if changed {
+            self.marketplace_sync_current_step_selection();
+        }
     }
 
     pub fn marketplace_backspace_filter(&mut self) {
@@ -973,5 +996,83 @@ mod tests {
         let custom = sample_source("acme", "Acme Plugins", false);
         assert!(!marketplace_source_tab_label(&all).is_empty());
         assert_eq!(marketplace_source_tab_label(&custom), "Acme Plugins");
+    }
+
+    #[test]
+    fn switch_source_is_noop_on_detail_actions_and_filter_paste_strips_newlines() {
+        rust_i18n::set_locale("en-US");
+        let (mut shell, server) = spawn_marketplace_shell(|method, params| match method {
+            "host.listMarketplaceSources" => json!([
+                {
+                    "id": "built-in",
+                    "name": "built-in",
+                    "displayName": "Built-in",
+                    "kind": "internal",
+                    "locator": "",
+                    "addedAtUnixMs": 0,
+                    "internal": true
+                },
+                {
+                    "id": "community",
+                    "name": "community",
+                    "displayName": "Community",
+                    "kind": "git",
+                    "locator": "https://example.invalid/community",
+                    "addedAtUnixMs": 1,
+                    "internal": false
+                }
+            ]),
+            "host.listMarketplaceCatalog" => {
+                let source = params["sourceId"].as_str().unwrap_or("");
+                json!({
+                    "items": [{
+                        "id": format!("{source}/helper"),
+                        "sourceId": "built-in",
+                        "sourceName": "Built-in",
+                        "name": "helper",
+                        "displayName": "Helper",
+                        "description": "Utility extension",
+                        "version": "1.0.0",
+                        "installed": false,
+                        "updateAvailable": false,
+                        "builtIn": true
+                    }]
+                })
+            }
+            other => panic!("unexpected RPC: {other}"),
+        });
+
+        shell.open_marketplace_view(None);
+        assert_eq!(
+            shell.marketplace_current_step(),
+            Some(MarketplaceFlowStep::CatalogPicker)
+        );
+        shell.marketplace_insert_filter_text("hel\r\nper");
+        assert_eq!(shell.marketplace.catalog_filter, "helper");
+
+        // Open detail page for the selected extension.
+        shell.marketplace_submit_selection();
+        assert_eq!(
+            shell.marketplace_current_step(),
+            Some(MarketplaceFlowStep::DetailActions)
+        );
+        let active_source = shell.marketplace.active_source_index;
+        let current_ext = shell.marketplace.current_extension_id.clone();
+        assert!(current_ext.is_some());
+
+        // Left/Right on DetailActions must not switch sources or clear current_extension_id.
+        shell.marketplace_switch_source(1);
+        shell.marketplace_switch_source(-1);
+        assert_eq!(shell.marketplace.active_source_index, active_source);
+        assert_eq!(shell.marketplace.current_extension_id, current_ext);
+
+        // Pasting filter text on DetailActions must be ignored.
+        shell.marketplace_insert_filter_text("ignored");
+        assert_eq!(shell.marketplace.catalog_filter, "helper");
+
+        drop(shell);
+        // Only the initial open RPCs (listMarketplaceSources + listMarketplaceCatalog) ran.
+        let calls = server.join().unwrap();
+        assert_eq!(calls.len(), 2);
     }
 }

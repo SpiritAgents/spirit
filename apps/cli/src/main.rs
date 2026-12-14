@@ -523,10 +523,25 @@ fn process_event_batch(
                 handle_mouse_event(shell, *mouse);
             }
             Event::Paste(text) => {
-                if shell.has_active_overlay()
-                    || shell.is_subagent_view_active()
-                    || shell.is_marketplace_view_active()
-                {
+                if shell.is_subagent_view_active() {
+                    if shell.has_active_subagent_viewer_approval() {
+                        let normalized = normalize_pasted_text(text);
+                        bracketed_paste_chars += normalized.chars().count();
+                        bracketed_paste_lines += normalized.lines().count().max(1);
+                        shell.paste_text_into_subagent_approval(&normalized);
+                    }
+                    continue;
+                }
+                if shell.is_marketplace_view_active() {
+                    if shell.marketplace_filter_accepts_input() {
+                        let normalized = normalize_pasted_text(text);
+                        bracketed_paste_chars += normalized.chars().count();
+                        bracketed_paste_lines += normalized.lines().count().max(1);
+                        shell.marketplace_insert_filter_text(&normalized);
+                    }
+                    continue;
+                }
+                if shell.has_active_overlay() {
                     continue;
                 }
                 let normalized = normalize_pasted_text(text);
@@ -937,7 +952,7 @@ fn handle_marketplace_key(shell: &mut TuiShell, key: KeyEvent) {
         {
             shell.marketplace_clear_filter();
         }
-        KeyCode::Backspace | KeyCode::Delete if shell.marketplace_filter_accepts_input() => {
+        KeyCode::Backspace if shell.marketplace_filter_accepts_input() => {
             shell.marketplace_backspace_filter()
         }
         KeyCode::Char(ch)
