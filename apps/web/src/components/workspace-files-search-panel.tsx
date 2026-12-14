@@ -158,11 +158,14 @@ export function WorkspaceFilesSearchPanel({
         setMatches(result.matches);
         setResultsTruncated(result.truncated === true);
         const matchesByPath = new Map<string, WorkspaceContentSearchMatch[]>();
+        const nextExpanded = new Set<string>();
         for (const group of groupWorkspaceSearchMatches(result.matches)) {
-          matchesByPath.set(group.relativePath, group.matches);
+          const normalizedPath = normalizeWorkspaceEntryRel(group.relativePath);
+          matchesByPath.set(normalizedPath, group.matches);
+          nextExpanded.add(normalizedPath);
         }
         onSearchSessionChange?.({ query: debouncedQuery, matchesByPath });
-        setExpandedPaths(new Set(matchesByPath.keys()));
+        setExpandedPaths(nextExpanded);
       })
       .catch((error: unknown) => {
         if (cancelled) {
@@ -228,12 +231,13 @@ export function WorkspaceFilesSearchPanel({
   });
 
   const toggleExpanded = useCallback((relativePath: string) => {
+    const normalizedPath = normalizeWorkspaceEntryRel(relativePath);
     setExpandedPaths((prev) => {
       const next = new Set(prev);
-      if (next.has(relativePath)) {
-        next.delete(relativePath);
+      if (next.has(normalizedPath)) {
+        next.delete(normalizedPath);
       } else {
-        next.add(relativePath);
+        next.add(normalizedPath);
       }
       return next;
     });
@@ -323,29 +327,31 @@ export function WorkspaceFilesSearchPanel({
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-hidden">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         {searching ? (
-          <p className="px-3 py-2 text-xs text-muted-foreground">
+          <p role="status" className="shrink-0 px-3 py-2 text-xs text-muted-foreground">
             {t("workspace.fileSearchSearching")}
           </p>
         ) : null}
         {searchError ? (
-          <p className="px-3 py-2 text-xs text-destructive/90">{searchError}</p>
+          <p role="alert" className="shrink-0 px-3 py-2 text-xs text-destructive/90">
+            {searchError}
+          </p>
         ) : null}
         {!searching && !searchError && resultsTruncated ? (
-          <p className="px-3 py-1.5 text-xs text-muted-foreground">
+          <p role="status" className="shrink-0 px-3 py-1.5 text-xs text-muted-foreground">
             {t("workspace.fileSearchResultsTruncated", {
               shown: matches.length,
             })}
           </p>
         ) : null}
         {!searching && !searchError && debouncedQuery && groups.length === 0 ? (
-          <p className="px-3 py-2 text-xs text-muted-foreground">
+          <p role="status" className="shrink-0 px-3 py-2 text-xs text-muted-foreground">
             {t("workspace.fileSearchNoResults")}
           </p>
         ) : null}
 
-        <ScrollArea ref={scrollAreaRef} overscroll="contain" className="h-full min-h-0 w-full">
+        <ScrollArea ref={scrollAreaRef} overscroll="contain" className="min-h-0 w-full flex-1">
           <RovingFocusGroup
             asChild
             ref={rovingContainerRef}
@@ -367,6 +373,7 @@ export function WorkspaceFilesSearchPanel({
                 if (row.kind === "header") {
                   const headerName = pathBasename(row.relativePath);
                   const PlanTabIcon = resolveWorkspaceFilesTabIcon(headerName);
+                  const isExpanded = expandedPaths.has(row.normalizedPath);
                   return (
                     <div
                       key={`header:${row.normalizedPath}`}
@@ -378,10 +385,12 @@ export function WorkspaceFilesSearchPanel({
                       <RovingFocusItem asChild tabStopId={`header:${row.normalizedPath}`}>
                         <button
                           type="button"
-                          className="flex w-full min-w-0 items-center gap-1 rounded-md px-2 py-1 text-left text-xs hover:bg-canvas-hover"
+                          aria-expanded={isExpanded}
+                          title={row.relativePath}
+                          className="flex w-full min-w-0 items-center gap-1 rounded-md px-2 py-1 text-left text-xs outline-none hover:bg-canvas-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50"
                           onClick={() => toggleExpanded(row.normalizedPath)}
                         >
-                          {expandedPaths.has(row.normalizedPath) ? (
+                          {isExpanded ? (
                             <ChevronDown
                               className="size-3 shrink-0 opacity-70"
                               aria-hidden
@@ -456,9 +465,10 @@ const WorkspaceSearchMatchRow = memo(function WorkspaceSearchMatchRow({
       <RovingFocusItem asChild tabStopId={tabStopId}>
         <button
           type="button"
+          title={match.lineText.trim()}
           className={cn(
-            "flex w-full min-w-0 items-center rounded py-1 pl-7 pr-2 text-left text-xs",
-            "text-foreground/90 hover:bg-canvas-hover",
+            "flex w-full min-w-0 items-center rounded py-1 pl-7 pr-2 text-left text-xs outline-none",
+            "text-foreground/90 hover:bg-canvas-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50",
           )}
           onClick={() => onOpen(match)}
         >
