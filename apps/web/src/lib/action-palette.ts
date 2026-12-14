@@ -175,6 +175,7 @@ const LOCALE_SEARCH_ALIASES: Record<LanguagePreference, string> = {
   es: "Spanish",
   "pt-BR": "Brazilian Portuguese Portuguese Brazil",
   ru: "Russian",
+  ar: "Arabic",
 };
 
 function matchesQuery(haystack: string, query: string): boolean {

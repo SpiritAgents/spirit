@@ -16,8 +16,8 @@ import {
   DESKTOP_SELECT_TRIGGER,
 } from "@/lib/desktop-chrome";
 import {
+  getSystemFontStack,
   SYSTEM_FONT_ID,
-  SYSTEM_FONT_STACK,
   toFontPreferenceStack,
   type FontPreference,
 } from "@/lib/font";
@@ -55,7 +55,7 @@ export function FontSelect({
   disabled,
   triggerClassName,
 }: FontSelectProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState("");
   const [loadedFonts, setLoadedFonts] = useState<string[]>([]);
@@ -115,14 +115,18 @@ export function FontSelect({
 
   const allOptions = useMemo<FontOption[]>(
     () => [
-      { id: SYSTEM_FONT_ID, label: t("settings.fontSystem"), fontFamily: SYSTEM_FONT_STACK },
+      {
+        id: SYSTEM_FONT_ID,
+        label: t("settings.fontSystem"),
+        fontFamily: getSystemFontStack(i18n.language),
+      },
       ...fontOptions.map((font) => ({
         id: font,
         label: font,
-        fontFamily: toFontPreferenceStack(font),
+        fontFamily: toFontPreferenceStack(font, i18n.language),
       })),
     ],
-    [fontOptions, t],
+    [fontOptions, i18n.language, t],
   );
 
   const normalizedFilter = filter.trim().toLowerCase();
@@ -171,7 +175,7 @@ export function FontSelect({
                 style={
                   value === SYSTEM_FONT_ID
                     ? undefined
-                    : { fontFamily: toFontPreferenceStack(value) }
+                    : { fontFamily: toFontPreferenceStack(value, i18n.language) }
                 }
               >
                 {currentLabel}

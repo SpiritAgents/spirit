@@ -10,10 +10,74 @@
       (function () {
         var root = document.documentElement;
         try {
-          var storedLang = localStorage.getItem("spirit-desktop-language");
-          var resolvedLang = localStorage.getItem("spirit-desktop-resolved-language");
-          var candidate =
-            storedLang && storedLang !== "system" ? storedLang : resolvedLang || "en-US";
+          var matchInstalled = function (tag) {
+            var norm = String(tag || "")
+              .trim()
+              .split(/[@.]/)[0]
+              .replace(/_/g, "-")
+              .toLowerCase();
+            if (!norm) return "";
+            var p = norm.split("-")[0];
+            if (p === "zh") {
+              if (
+                norm.indexOf("zh-hant") === 0 ||
+                norm.indexOf("zh-tw") === 0 ||
+                norm.indexOf("zh-hk") === 0 ||
+                norm.indexOf("zh-mo") === 0
+              ) {
+                return "zh-Hant-TW";
+              }
+              return "zh-Hans-CN";
+            }
+            if (p === "en") return "en-US";
+            if (p === "pt") return "pt-BR";
+            if (
+              p === "ja" ||
+              p === "ko" ||
+              p === "de" ||
+              p === "fr" ||
+              p === "es" ||
+              p === "ru" ||
+              p === "ar"
+            ) {
+              return p;
+            }
+            return "";
+          };
+          var storedLang = null;
+          var resolvedLang = null;
+          try {
+            storedLang = localStorage.getItem("spirit-desktop-language");
+            resolvedLang = localStorage.getItem("spirit-desktop-resolved-language");
+          } catch (_storageErr) {}
+          var candidate = storedLang && storedLang !== "system" ? storedLang : null;
+          if (!candidate) {
+            var navTags = [];
+            if (typeof navigator !== "undefined") {
+              if (Array.isArray(navigator.languages)) {
+                for (var j = 0; j < navigator.languages.length; j++) {
+                  if (typeof navigator.languages[j] === "string" && navigator.languages[j].trim()) {
+                    navTags.push(navigator.languages[j]);
+                  }
+                }
+              }
+              if (typeof navigator.language === "string" && navigator.language.trim()) {
+                navTags.push(navigator.language);
+              }
+            }
+            if (navTags.length > 0) {
+              for (var k = 0; k < navTags.length; k++) {
+                var matched = matchInstalled(navTags[k]);
+                if (matched) {
+                  candidate = matched;
+                  break;
+                }
+              }
+            } else if (resolvedLang) {
+              candidate = resolvedLang;
+            }
+          }
+          if (!candidate) candidate = "en-US";
           var normalized = String(candidate)
             .trim()
             .split(/[@.]/)[0]

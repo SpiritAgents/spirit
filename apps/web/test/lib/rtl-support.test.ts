@@ -5,6 +5,13 @@ import { describe, expect, test } from "vitest";
 import { parseHTML } from "linkedom";
 
 import { applyDocumentLanguage } from "@/lib/i18n";
+import {
+  ARABIC_SYSTEM_FONT_STACK,
+  getSystemFontStack,
+  SYSTEM_FONT_STACK,
+  toFontPreferenceStack,
+} from "@/lib/font";
+import { formatSettingsTime } from "@/components/settings/formatters";
 import { computeSidebarShellInlineEndInsetPx } from "@/hooks/useThreadSidebarShellRightInsetPx";
 import { overlaySidebarTranslucencyMaskStyle } from "@/lib/mask-styles";
 import {
@@ -162,6 +169,7 @@ describe("Web static HTML and stylesheet RTL invariants", () => {
     storedLang?: string | null;
     resolvedLang?: string | null;
     navigatorLanguages?: string[];
+    storageThrows?: boolean;
   }) {
     const html = readFileSync(path.resolve(import.meta.dirname, "../../index.html"), "utf8");
     const match = html.match(/<script>([\s\S]*?)<\/script>/u);
@@ -179,14 +187,20 @@ describe("Web static HTML and stylesheet RTL invariants", () => {
       dataset: {} as Record<string, string>,
       classList: { add: () => {} },
     };
+    const navLanguages = input.navigatorLanguages ?? ["en-US"];
     const sandbox = {
       document: { documentElement: root },
       localStorage: {
-        getItem: (key: string) => storage.get(key) ?? null,
+        getItem: (key: string) => {
+          if (input.storageThrows) {
+            throw new DOMException("Storage access is denied.", "SecurityError");
+          }
+          return storage.get(key) ?? null;
+        },
       },
       navigator: {
-        languages: input.navigatorLanguages ?? ["en-US"],
-        language: input.navigatorLanguages?.[0] ?? "en-US",
+        languages: navLanguages,
+        language: navLanguages[0] ?? "",
       },
       window: {},
     };
@@ -200,18 +214,77 @@ describe("Web static HTML and stylesheet RTL invariants", () => {
     expect(html).toContain('root.dir = isRtl ? "rtl" : "ltr"');
   });
 
-  test("index.html boot script avoids RTL flash on unsupported RTL OS locales and follows BCP 47 script precedence", () => {
-    // Unsupported RTL OS locale with no persisted resolved locale stays LTR pre-paint.
+  test("index.html boot script applies RTL pre-paint for supported Arabic OS locales, avoids flash on unsupported RTL OS locales, and follows BCP 47 script precedence", () => {
+    // Supported Arabic OS locales apply RTL pre-paint on first launch with no stored resolved locale.
     expect(runIndexHtmlBootScript({ navigatorLanguages: ["ar-SA"] })).toMatchObject({
+      lang: "ar",
+      dir: "rtl",
+    });
+    expect(
+      runIndexHtmlBootScript({ storedLang: "system", navigatorLanguages: ["ar"] }),
+    ).toMatchObject({
+      lang: "ar",
+      dir: "rtl",
+    });
+    expect(runIndexHtmlBootScript({ navigatorLanguages: ["he-IL", "ar-EG"] })).toMatchObject({
+      lang: "ar",
+      dir: "rtl",
+    });
+
+    // Unsupported RTL OS locales with no persisted resolved locale stay LTR pre-paint.
+    expect(runIndexHtmlBootScript({ navigatorLanguages: ["he-IL"] })).toMatchObject({
+      lang: "en-US",
+      dir: "ltr",
+    });
+    expect(runIndexHtmlBootScript({ navigatorLanguages: ["fa-IR"] })).toMatchObject({
       lang: "en-US",
       dir: "ltr",
     });
 
-    // Persisted resolved RTL locale applies RTL pre-paint under system preference.
+    // Preference order and explicit stored locales are respected.
+    expect(runIndexHtmlBootScript({ navigatorLanguages: ["en-US", "ar-SA"] })).toMatchObject({
+      lang: "en-US",
+      dir: "ltr",
+    });
+    expect(
+      runIndexHtmlBootScript({ storedLang: "en-US", navigatorLanguages: ["ar-SA"] }),
+    ).toMatchObject({
+      lang: "en-US",
+      dir: "ltr",
+    });
+    expect(runIndexHtmlBootScript({ storedLang: "ar" })).toMatchObject({
+      lang: "ar",
+      dir: "rtl",
+    });
+
+    // Live navigator.languages takes precedence over stale resolvedLang under system preference,
+    // matching runtime detectSystemLanguage(); resolvedLang is only a fallback when navigator is empty.
     expect(
       runIndexHtmlBootScript({
         storedLang: "system",
         resolvedLang: "ar",
+        navigatorLanguages: ["en-US"],
+      }),
+    ).toMatchObject({ lang: "en-US", dir: "ltr" });
+    expect(
+      runIndexHtmlBootScript({
+        storedLang: "system",
+        resolvedLang: "ar",
+        navigatorLanguages: ["he-IL"],
+      }),
+    ).toMatchObject({ lang: "en-US", dir: "ltr" });
+    expect(
+      runIndexHtmlBootScript({
+        storedLang: "system",
+        resolvedLang: "ar",
+        navigatorLanguages: [],
+      }),
+    ).toMatchObject({ lang: "ar", dir: "rtl" });
+
+    // Blocked localStorage (SecurityError) still runs navigator.languages RTL detection.
+    expect(
+      runIndexHtmlBootScript({
+        storageThrows: true,
         navigatorLanguages: ["ar-SA"],
       }),
     ).toMatchObject({ lang: "ar", dir: "rtl" });
@@ -223,13 +296,40 @@ describe("Web static HTML and stylesheet RTL invariants", () => {
     expect(runIndexHtmlBootScript({ storedLang: "ar_EG.UTF-8" }).dir).toBe("rtl");
   });
 
-  test("styles.css defines RTL tracking reset and macOS hiddenInset RTL rules", () => {
+  test("styles.css defines RTL tracking reset, Arabic font stack, and macOS hiddenInset RTL rules", () => {
     const css = readFileSync(path.resolve(import.meta.dirname, "../../src/styles.css"), "utf8");
     expect(css).toContain('html[dir="rtl"]');
+    expect(css).toContain("html:lang(ar)");
+    expect(css).toContain('"SF Arabic"');
+    expect(css).toContain('"Noto Sans Arabic"');
     expect(css).toContain("--tracking-tight: 0em;");
     expect(css).toContain("--spirit-macos-rtl-sidebar-toggle-inset-right");
     expect(css).toContain("margin-left: var(--spirit-macos-traffic-lights-inset-left);");
     expect(css).toContain('> :not([data-spirit-surface="conversation-surface"])');
     expect(css).toContain('[data-spirit-anchor-pane="true"]');
+  });
+
+  test("Arabic system font stack helper and locale-aware time formatters avoid hardcoded zh-Hans-CN", () => {
+    expect(getSystemFontStack("ar")).toBe(ARABIC_SYSTEM_FONT_STACK);
+    expect(getSystemFontStack("ar-SA")).toBe(ARABIC_SYSTEM_FONT_STACK);
+    expect(getSystemFontStack("en-US")).toBe(SYSTEM_FONT_STACK);
+    expect(toFontPreferenceStack("Custom Sans", "ar")).toBe(
+      `"Custom Sans", ${ARABIC_SYSTEM_FONT_STACK}`,
+    );
+
+    const sampleMs = Date.UTC(2026, 0, 15, 14, 30, 0);
+    expect(formatSettingsTime(sampleMs, "ar")).toBe(
+      new Date(sampleMs).toLocaleString("ar", { hour12: false }),
+    );
+    expect(formatSettingsTime(sampleMs, "en-US")).toBe(
+      new Date(sampleMs).toLocaleString("en-US", { hour12: false }),
+    );
+    expect(formatSettingsTime(undefined, "ar")).toBe("—");
+
+    const dreamCardSource = readFileSync(
+      path.resolve(import.meta.dirname, "../../src/components/dream-graph-card.tsx"),
+      "utf8",
+    );
+    expect(dreamCardSource).not.toContain('Intl.DateTimeFormat("zh-Hans-CN"');
   });
 });

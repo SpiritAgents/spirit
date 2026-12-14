@@ -19,13 +19,20 @@ test("matchLocaleTag maps common OS tags onto installed packs", () => {
   assert.equal(matchLocaleTag("ja-JP"), "ja");
   assert.equal(matchLocaleTag("pt"), "pt-BR");
   assert.equal(matchLocaleTag("pt-BR"), "pt-BR");
+  assert.equal(matchLocaleTag("ar"), "ar");
+  assert.equal(matchLocaleTag("ar-SA"), "ar");
+  assert.equal(matchLocaleTag("ar-EG"), "ar");
+  assert.equal(matchLocaleTag("ar_AE"), "ar");
   assert.equal(matchLocaleTag("it-IT"), undefined);
 });
 
 test("resolveUiLocalePreference follows system unless an installed language is stored", () => {
   assert.equal(resolveUiLocalePreference("zh-Hans-CN", ["en-US"]), "zh-Hans-CN");
   assert.equal(resolveUiLocalePreference("en-US", ["zh-Hans-CN"]), "en-US");
+  assert.equal(resolveUiLocalePreference("ar", ["en-US"]), "ar");
   assert.equal(resolveUiLocalePreference(SYSTEM_LANGUAGE, ["ja-JP"]), "ja");
+  assert.equal(resolveUiLocalePreference(SYSTEM_LANGUAGE, ["ar-SA"]), "ar");
   assert.equal(resolveUiLocalePreference(undefined, ["de-DE"]), "de");
+  assert.equal(resolveUiLocalePreference(undefined, ["ar-EG"]), "ar");
   assert.equal(resolveUiLocalePreference("", ["ko-KR"]), "ko");
 });
