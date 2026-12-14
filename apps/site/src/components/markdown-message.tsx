@@ -50,7 +50,7 @@ const markdownComponents = {
   ul: ({ className, ...props }: HTMLAttributes<HTMLUListElement>) => (
     <ul
       className={cn(
-        "mb-2 list-disc space-y-1 pl-5 text-sm leading-relaxed text-foreground/95 last:mb-0",
+        "mb-2 list-disc space-y-1 ps-5 text-sm leading-relaxed text-foreground/95 last:mb-0",
         className,
       )}
       {...props}
@@ -59,7 +59,7 @@ const markdownComponents = {
   ol: ({ className, ...props }: HTMLAttributes<HTMLOListElement>) => (
     <ol
       className={cn(
-        "mb-2 list-decimal space-y-1 pl-5 text-sm leading-relaxed text-foreground/95 last:mb-0",
+        "mb-2 list-decimal space-y-1 ps-5 text-sm leading-relaxed text-foreground/95 last:mb-0",
         className,
       )}
       {...props}
@@ -71,7 +71,7 @@ const markdownComponents = {
   blockquote: ({ className, ...props }: HTMLAttributes<HTMLQuoteElement>) => (
     <blockquote
       className={cn(
-        "mb-2 border-l-2 border-muted-foreground/35 py-0.5 pl-3 text-sm leading-relaxed text-muted-foreground last:mb-0",
+        "mb-2 border-s-2 border-muted-foreground/35 py-0.5 ps-3 text-sm leading-relaxed text-muted-foreground last:mb-0",
         className,
       )}
       {...props}
@@ -110,6 +110,7 @@ const markdownComponents = {
   ),
   code: ({ className, children, ...props }: HTMLAttributes<HTMLElement>) => (
     <code
+      dir="ltr"
       className={cn(
         "break-words font-mono text-[0.85em] leading-relaxed text-foreground",
         "rounded-md border border-border/40 bg-muted/60 px-1 py-px",
@@ -123,6 +124,7 @@ const markdownComponents = {
   ),
   pre: ({ className, children, ...props }: HTMLAttributes<HTMLPreElement>) => (
     <pre
+      dir="ltr"
       className={cn(
         "mb-2 max-w-full overflow-x-auto rounded-md border border-border/40 bg-muted/30 p-3 font-mono text-xs leading-relaxed text-foreground last:mb-0",
         className,
@@ -151,7 +153,7 @@ const markdownComponents = {
   th: ({ className, ...props }: HTMLAttributes<HTMLTableCellElement>) => (
     <th
       className={cn(
-        `border border-border/50 px-2 py-1.5 text-left ${FONT_WEIGHT_NORMAL} text-foreground`,
+        `border border-border/50 px-2 py-1.5 text-start ${FONT_WEIGHT_NORMAL} text-foreground`,
         className,
       )}
       {...props}
@@ -172,7 +174,7 @@ const markdownComponents = {
         <input
           type="checkbox"
           readOnly
-          className={cn("mr-1.5 align-middle", className)}
+          className={cn("me-1.5 align-middle", className)}
           {...props}
         />
       );

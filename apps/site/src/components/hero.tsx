@@ -34,7 +34,7 @@ export function Hero() {
     >
       <div className="relative z-10 flex justify-center pt-28 sm:pt-36 lg:pt-48">
         <div className={`${SITE_FRAME_CLASS} @container flex flex-col gap-10 sm:gap-14 lg:gap-18`}>
-          <div className="w-full space-y-5 text-left">
+          <div className="w-full space-y-5 text-start">
             <h1
               id="site-hero-title"
               className={`text-[2.75rem] leading-[1.01] ${FONT_WEIGHT_MEDIUM} tracking-[-0.045em] text-foreground sm:text-[3.5rem]`}

@@ -2,6 +2,7 @@ import type { SpiritIconComponent } from "@spiritagent/icons";
 import { Globe } from "@spiritagent/icons/globe";
 import { resizeCursor, useDragResizeCursor } from "@spiritagent/ui/resize-cursor";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Direction } from "radix-ui";
 import { FONT_WEIGHT_NORMAL } from "@/lib/typography";
 
 import { FileText, GitBranch, Terminal } from "lucide-react";
@@ -123,6 +124,8 @@ export function WorkspaceToolsDock({
   });
   const [activeDesignTabId, setActiveDesignTabId] = useState(designTabsState.activeTabId);
   const [isResizing, setIsResizing] = useState(false);
+  const isRtl = Direction.useDirection() === "rtl";
+  const resizeEdge = isRtl ? "right" : "left";
   const dragRef = useRef<{ startX: number; startWidth: number } | null>(null);
   const dragCursor = useDragResizeCursor();
   const latestWidthPxRef = useRef(widthPx);
@@ -166,10 +169,10 @@ export function WorkspaceToolsDock({
       event.preventDefault();
       setIsResizing(true);
       dragRef.current = { startX: event.clientX, startWidth: widthPx };
-      dragCursor.start(resizeCursor(widthPx, WORKSPACE_TOOLS_MIN_WIDTH_PX, maxWidthPx, "left"));
+      dragCursor.start(resizeCursor(widthPx, WORKSPACE_TOOLS_MIN_WIDTH_PX, maxWidthPx, resizeEdge));
       event.currentTarget.setPointerCapture(event.pointerId);
     },
-    [dragCursor, maxWidthPx, widthPx],
+    [dragCursor, maxWidthPx, resizeEdge, widthPx],
   );
 
   const onResizePointerMove = useCallback(
@@ -178,12 +181,12 @@ export function WorkspaceToolsDock({
       if (!drag) {
         return;
       }
-      const delta = drag.startX - event.clientX;
+      const delta = isRtl ? event.clientX - drag.startX : drag.startX - event.clientX;
       const next = clampWidth(drag.startWidth + delta);
-      dragCursor.update(resizeCursor(next, WORKSPACE_TOOLS_MIN_WIDTH_PX, maxWidthPx, "left"));
+      dragCursor.update(resizeCursor(next, WORKSPACE_TOOLS_MIN_WIDTH_PX, maxWidthPx, resizeEdge));
       onWidthPxChange(next);
     },
-    [clampWidth, dragCursor, maxWidthPx, onWidthPxChange],
+    [clampWidth, dragCursor, isRtl, maxWidthPx, onWidthPxChange, resizeEdge],
   );
 
   const endResize = useCallback(
@@ -288,9 +291,11 @@ export function WorkspaceToolsDock({
         aria-label={toolsCopy.resizeAria}
         className={cn(
           "group relative z-10 w-1 shrink-0 touch-none select-none",
-          "before:absolute before:inset-y-0 before:-left-1 before:w-3 before:content-['']",
+          "before:absolute before:inset-y-0 before:-start-1 before:w-3 before:content-['']",
         )}
-        style={{ cursor: resizeCursor(widthPx, WORKSPACE_TOOLS_MIN_WIDTH_PX, maxWidthPx, "left") }}
+        style={{
+          cursor: resizeCursor(widthPx, WORKSPACE_TOOLS_MIN_WIDTH_PX, maxWidthPx, resizeEdge),
+        }}
         onPointerDown={onResizePointerDown}
         onPointerMove={onResizePointerMove}
         onPointerUp={endResize}
@@ -298,7 +303,7 @@ export function WorkspaceToolsDock({
       >
         <div
           className={cn(
-            "pointer-events-none absolute inset-y-0 left-0 w-px transition-colors",
+            "pointer-events-none absolute inset-y-0 start-0 w-px transition-colors",
             useTranslucency
               ? "bg-black/5 group-hover:bg-black/10 dark:bg-white/10 dark:group-hover:bg-white/14"
               : "bg-border/40 group-hover:bg-border/55",
@@ -319,7 +324,7 @@ export function WorkspaceToolsDock({
         aria-label={toolsCopy.panelAria}
       >
         {dockMode === "designMode" ? (
-          <div className="flex shrink-0 items-end gap-0 border-b border-border/40 pt-1.5 pb-0 pl-1 pr-1">
+          <div className="flex shrink-0 items-end gap-0 border-b border-border/40 pt-1.5 pb-0 px-1">
             <div
               role="tablist"
               aria-label={toolsCopy.tabListAria}
@@ -350,7 +355,7 @@ export function WorkspaceToolsDock({
                       aria-selected={selected}
                       tabIndex={selected ? 0 : -1}
                       title={displayTitle ?? toolsCopy[meta.labelKey]}
-                      className={`flex min-w-0 flex-1 items-center gap-1 rounded-t-md bg-transparent py-2 pl-2 pr-2 text-xs ${FONT_WEIGHT_NORMAL} outline-none`}
+                      className={`flex min-w-0 flex-1 items-center gap-1 rounded-t-md bg-transparent py-2 px-2 text-xs ${FONT_WEIGHT_NORMAL} outline-none`}
                       onClick={() => setActiveDesignTabId(item.id)}
                     >
                       <Icon

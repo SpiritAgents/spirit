@@ -52,7 +52,7 @@ export function LandingTrioScaffold() {
                   frameClassName={LANDING_TRIO_DEMO_BOX_FRAME_CLASS}
                   innerClassName="overflow-hidden"
                 >
-                  <LandingCodeCompletionDemo className="absolute top-5 left-5 h-[118%] w-[128%] origin-top-left sm:top-6 sm:left-6" />
+                  <LandingCodeCompletionDemo className="absolute top-5 left-5 h-[118%] w-[128%] sm:top-6 sm:left-6" />
                 </LandingFeatureDemoBox>
               ) : item.demo === "toolCards" ? (
                 <LandingFeatureDemoBox

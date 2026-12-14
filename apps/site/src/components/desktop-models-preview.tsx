@@ -462,7 +462,7 @@ export function DesktopModelsPreview({
               {card.models.map((modelName) => (
                 <div
                   key={modelName}
-                  className="flex w-full flex-col gap-2 px-4 py-3 text-left sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-5"
+                  className="flex w-full flex-col gap-2 px-4 py-3 text-start sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-5"
                 >
                   <div className="min-w-0 flex-1">
                     <span className={`text-sm ${FONT_WEIGHT_NORMAL} text-foreground`}>
@@ -542,7 +542,7 @@ export function DesktopModelsPreview({
           <div className="grid gap-3 py-1">
             <div className="relative">
               <Search
-                className="pointer-events-none absolute left-3 top-1/2 z-10 size-3.5 -translate-y-1/2 text-muted-foreground"
+                className="pointer-events-none absolute start-3 top-1/2 z-10 size-3.5 -translate-y-1/2 text-muted-foreground"
                 aria-hidden
                 strokeWidth={1.75}
               />
@@ -555,7 +555,7 @@ export function DesktopModelsPreview({
                 aria-label={messages.desktop.models.searchPlaceholder}
                 placeholder={messages.desktop.models.searchPlaceholder}
                 autoComplete="off"
-                className="pl-9 pr-3.5"
+                className="ps-9 pe-3.5"
               />
             </div>
             <ScrollArea className="h-[min(28rem,calc(100dvh-6rem))] rounded-md border border-border/40">
@@ -570,7 +570,7 @@ export function DesktopModelsPreview({
                       key={row.id}
                       type="button"
                       className={cn(
-                        "flex w-full items-center gap-2.5 rounded-md px-3 py-2.5 text-left text-sm transition-colors hover:bg-muted/60",
+                        "flex w-full items-center gap-2.5 rounded-md px-3 py-2.5 text-start text-sm transition-colors hover:bg-muted/60",
                         row.id === DEMO_PROVIDER.id &&
                           isDemoProviderHighlighted &&
                           "bg-muted/60 text-foreground",
@@ -632,6 +632,7 @@ export function DesktopModelsPreview({
             </div>
             <Input
               id={apiKeyInputId}
+              dir="ltr"
               type={demoStep === "typing" || demoStep === "submitting" ? "text" : "password"}
               value={displayedConnectApiKey}
               disabled={demoConnectButtonBusy}

@@ -80,7 +80,7 @@ function AssistantThinkingCollapsible({ message }: { message: ConversationMessag
       <AnimatedCollapseTrigger
         disabled={!interactive}
         className={cn(
-          "group flex w-full min-w-0 items-center gap-1 text-left outline-none",
+          "group flex w-full min-w-0 items-center gap-1 text-start outline-none",
           interactive
             ? "cursor-pointer focus-visible:ring-2 focus-visible:ring-ring/50"
             : "cursor-default",
@@ -92,7 +92,7 @@ function AssistantThinkingCollapsible({ message }: { message: ConversationMessag
             className={cn(
               "size-3 shrink-0 text-muted-foreground/55 transition-all duration-150",
               "opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100",
-              expanded && "rotate-90",
+              expanded ? "rotate-90" : "rtl:rotate-180",
             )}
             aria-hidden
             strokeWidth={1.75}
@@ -162,16 +162,22 @@ function PreviewToolExpandedBody({ tool }: { tool: ToolBlockSnapshot }) {
   return (
     <div className="space-y-2">
       {tool.outputExcerpt ? (
-        <pre className={toolCallDetailPreClass}>{tool.outputExcerpt}</pre>
+        <pre dir="ltr" className={toolCallDetailPreClass}>
+          {tool.outputExcerpt}
+        </pre>
       ) : null}
       {detailLines.length > 0 ? (
-        <ul className="list-disc space-y-0.5 pl-3.5 text-xs leading-relaxed text-muted-foreground">
+        <ul className="list-disc space-y-0.5 ps-3.5 text-xs leading-relaxed text-muted-foreground">
           {detailLines.map((line, index) => (
             <li key={`${index}:${line}`}>{line}</li>
           ))}
         </ul>
       ) : null}
-      {showArgsExcerpt ? <pre className={toolCallDetailPreClass}>{tool.argsExcerpt}</pre> : null}
+      {showArgsExcerpt ? (
+        <pre dir="ltr" className={toolCallDetailPreClass}>
+          {tool.argsExcerpt}
+        </pre>
+      ) : null}
     </div>
   );
 }
@@ -217,7 +223,7 @@ function PreviewToolCallCard({ tool }: { tool: ToolBlockSnapshot }) {
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
         className={cn(
-          "group flex w-full min-w-0 items-center gap-1 text-left outline-none",
+          "group flex w-full min-w-0 items-center gap-1 text-start outline-none",
           "cursor-pointer focus-visible:ring-2 focus-visible:ring-ring/50",
         )}
       >
@@ -232,7 +238,7 @@ function PreviewToolCallCard({ tool }: { tool: ToolBlockSnapshot }) {
           className={cn(
             "size-3 shrink-0 text-muted-foreground/55 transition-all duration-150",
             "opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100",
-            open && "rotate-90",
+            open ? "rotate-90" : "rtl:rotate-180",
           )}
           aria-hidden
           strokeWidth={1.75}
@@ -305,7 +311,7 @@ export function PreviewMessageCard({
   const { messages } = useI18n();
   const isUser = message.role === "user";
   const userBubble = cn(
-    "rounded-2xl rounded-br-md border border-ring/30 bg-background px-3 py-2.5 dark:border-border/50 dark:bg-muted",
+    "rounded-2xl rounded-ee-md border border-ring/30 bg-background px-3 py-2.5 dark:border-border/50 dark:bg-muted",
     DESKTOP_ELEVATION_SHADOW_SM,
   );
 
@@ -335,7 +341,7 @@ export function PreviewMessageCard({
           <AssistantThinkingCollapsible message={message} />
         ) : null}
         {!isUser && message.aux?.compaction ? (
-          <div className="border-l border-dashed border-muted-foreground/35 py-0.5 pl-2.5">
+          <div className="border-s border-dashed border-muted-foreground/35 py-0.5 ps-2.5">
             <p className={`text-xs ${FONT_WEIGHT_NORMAL} tracking-wide text-muted-foreground`}>
               {messages.desktop.conversation.compaction}
             </p>

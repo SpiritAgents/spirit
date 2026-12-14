@@ -7,7 +7,7 @@ import { DocsNavTitle } from "@/components/docs-nav-title";
 import { docsSidebarComponents } from "@/components/docs-sidebar";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteNav } from "@/components/site-nav";
-import { DEFAULT_LOCALE, isSupportedLocale } from "@/i18n/config";
+import { DEFAULT_LOCALE, getLocaleDirection, isSupportedLocale } from "@/i18n/config";
 import { messagesByLocale } from "@/i18n/messages";
 import { source } from "@/lib/source";
 
@@ -20,12 +20,14 @@ export default async function DocsSectionLayout({
 }) {
   const { locale } = await params;
   const appLocale = isSupportedLocale(locale) ? locale : DEFAULT_LOCALE;
+  const dir = getLocaleDirection(appLocale);
   const docsCopy = messagesByLocale[appLocale].docs;
   const tree = isSupportedLocale(locale) ? source.getPageTree(locale) : source.getPageTree();
 
   return (
     <div data-docs-layout="">
       <RootProvider
+        dir={dir}
         theme={{ enabled: false }}
         i18n={{
           locale: appLocale,

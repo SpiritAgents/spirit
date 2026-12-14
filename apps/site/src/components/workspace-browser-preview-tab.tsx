@@ -137,7 +137,7 @@ export function WorkspaceBrowserPreviewTab({
           aria-label={toolsCopy.browserBack}
           disabled
         >
-          <ArrowLeft className="size-3.5" aria-hidden strokeWidth={1.75} />
+          <ArrowLeft className="size-3.5 rtl:scale-x-[-1]" aria-hidden strokeWidth={1.75} />
         </Button>
         <Button
           type="button"
@@ -147,7 +147,7 @@ export function WorkspaceBrowserPreviewTab({
           aria-label={toolsCopy.browserForward}
           disabled
         >
-          <ArrowRight className="size-3.5" aria-hidden strokeWidth={1.75} />
+          <ArrowRight className="size-3.5 rtl:scale-x-[-1]" aria-hidden strokeWidth={1.75} />
         </Button>
         <Button
           type="button"
@@ -160,6 +160,7 @@ export function WorkspaceBrowserPreviewTab({
           <RefreshCw className="size-3.5" aria-hidden strokeWidth={1.75} />
         </Button>
         <Input
+          dir="ltr"
           value={DESIGN_MODE_BROWSER_URL}
           readOnly
           aria-label={toolsCopy.browserAddressBar}

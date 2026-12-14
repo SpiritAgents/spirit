@@ -9,7 +9,7 @@ export function ThreadSidebarShortcutKbd() {
   const keys = modLetterShortcutKbdKeys("B");
 
   return (
-    <KbdGroup>
+    <KbdGroup dir="ltr">
       {isMacDesktopPlatform() ? (
         keys.map((key) => <Kbd key={key}>{key}</Kbd>)
       ) : (
@@ -27,7 +27,7 @@ export function NewThreadShortcutKbd() {
   const keys = modLetterShortcutKbdKeys("N");
 
   return (
-    <KbdGroup>
+    <KbdGroup dir="ltr">
       {isMacDesktopPlatform() ? (
         keys.map((key) => <Kbd key={key}>{key}</Kbd>)
       ) : (
@@ -45,7 +45,7 @@ export function WorkspaceToolsShortcutKbd() {
   const keys = modAltLetterShortcutKbdKeys("B");
 
   return (
-    <KbdGroup>
+    <KbdGroup dir="ltr">
       {isMacDesktopPlatform() ? (
         keys.map((key) => <Kbd key={key}>{key}</Kbd>)
       ) : (

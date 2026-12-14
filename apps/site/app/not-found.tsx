@@ -3,7 +3,7 @@ import { product } from "@spiritagent/product";
 
 import { AppProviders } from "@/components/app-providers";
 import { SiteNotFound } from "@/components/site-not-found";
-import { DEFAULT_LOCALE } from "@/i18n/config";
+import { DEFAULT_LOCALE, getLocaleDirection } from "@/i18n/config";
 import { messagesByLocale } from "@/i18n/messages";
 import { THEME_BOOT_SCRIPT } from "@/lib/theme-boot";
 
@@ -19,7 +19,7 @@ export const metadata: Metadata = {
 
 export default function RootNotFound() {
   return (
-    <html lang={DEFAULT_LOCALE} suppressHydrationWarning>
+    <html lang={DEFAULT_LOCALE} dir={getLocaleDirection(DEFAULT_LOCALE)} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
       </head>

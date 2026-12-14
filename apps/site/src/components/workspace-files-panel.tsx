@@ -122,7 +122,7 @@ export function WorkspaceFilesPanel({
       return null;
     }
     if (state.status === "error") {
-      return <p className="py-1 pl-1 text-destructive/90">{state.message}</p>;
+      return <p className="py-1 ps-1 text-destructive/90">{state.message}</p>;
     }
     return (
       <ul className="list-none space-y-0.5 p-0">
@@ -135,7 +135,7 @@ export function WorkspaceFilesPanel({
           if (!isDir) {
             const selected = selectedRelativePath === childRel;
             const fileClassName = cn(
-              "flex w-full min-w-0 items-center gap-1.5 rounded px-1 py-0.5 text-left text-foreground/90",
+              "flex w-full min-w-0 items-center gap-1.5 rounded px-1 py-0.5 text-start text-foreground/90",
               onOpenFile && "cursor-pointer hover:bg-foreground/[0.06] dark:hover:bg-foreground/10",
               selected && "bg-foreground/[0.08] dark:bg-foreground/12",
             );
@@ -145,19 +145,26 @@ export function WorkspaceFilesPanel({
                   <button
                     type="button"
                     className={fileClassName}
-                    style={{ paddingLeft: `${depth * 12 + 4}px` }}
+                    style={{ paddingInlineStart: `${depth * 12 + 4}px` }}
                     aria-current={selected ? "true" : undefined}
                     onClick={() => onOpenFile(childRel)}
                   >
                     <span className="inline-block w-4 shrink-0" aria-hidden />
                     <Icon className="size-3.5 shrink-0 opacity-70" aria-hidden strokeWidth={1.75} />
-                    <span className="min-w-0 truncate">{entry.name}</span>
+                    <span dir="ltr" className="min-w-0 truncate">
+                      {entry.name}
+                    </span>
                   </button>
                 ) : (
-                  <div className={fileClassName} style={{ paddingLeft: `${depth * 12 + 4}px` }}>
+                  <div
+                    className={fileClassName}
+                    style={{ paddingInlineStart: `${depth * 12 + 4}px` }}
+                  >
                     <span className="inline-block w-4 shrink-0" aria-hidden />
                     <Icon className="size-3.5 shrink-0 opacity-70" aria-hidden strokeWidth={1.75} />
-                    <span className="min-w-0 truncate text-muted-foreground">{entry.name}</span>
+                    <span dir="ltr" className="min-w-0 truncate text-muted-foreground">
+                      {entry.name}
+                    </span>
                   </div>
                 )}
               </li>
@@ -169,10 +176,10 @@ export function WorkspaceFilesPanel({
               <button
                 type="button"
                 className={cn(
-                  "flex w-full min-w-0 items-center gap-1 rounded px-1 py-0.5 text-left",
+                  "flex w-full min-w-0 items-center gap-1 rounded px-1 py-0.5 text-start",
                   "text-foreground/90 hover:bg-foreground/[0.06] dark:hover:bg-foreground/10",
                 )}
-                style={{ paddingLeft: `${depth * 12 + 4}px` }}
+                style={{ paddingInlineStart: `${depth * 12 + 4}px` }}
                 aria-expanded={open}
                 onClick={() => onToggleDir(childRel)}
               >
@@ -184,13 +191,15 @@ export function WorkspaceFilesPanel({
                   />
                 ) : (
                   <ChevronRight
-                    className="size-3.5 shrink-0 opacity-60"
+                    className="size-3.5 shrink-0 opacity-60 rtl:scale-x-[-1]"
                     aria-hidden
                     strokeWidth={1.75}
                   />
                 )}
                 <Icon className="size-3.5 shrink-0 opacity-70" aria-hidden strokeWidth={1.75} />
-                <span className={`min-w-0 truncate ${FONT_WEIGHT_NORMAL}`}>{entry.name}</span>
+                <span dir="ltr" className={`min-w-0 truncate ${FONT_WEIGHT_NORMAL}`}>
+                  {entry.name}
+                </span>
               </button>
               {open ? <div className="min-w-0">{renderDirBody(childRel, depth + 1)}</div> : null}
             </li>
@@ -206,7 +215,7 @@ export function WorkspaceFilesPanel({
         <button
           type="button"
           className={cn(
-            `mb-1 flex w-full min-w-0 shrink-0 items-center gap-1 rounded px-1 py-1 text-left ${FONT_WEIGHT_NORMAL}`,
+            `mb-1 flex w-full min-w-0 shrink-0 items-center gap-1 rounded px-1 py-1 text-start ${FONT_WEIGHT_NORMAL}`,
             "text-foreground hover:bg-foreground/[0.06] dark:hover:bg-foreground/10",
             onOpenPlan && "cursor-pointer",
             selectedEntryKey === "plan" && "bg-foreground/[0.08] dark:bg-foreground/12",
@@ -216,13 +225,15 @@ export function WorkspaceFilesPanel({
           title={plan.path}
         >
           <ListTodo className="size-3.5 shrink-0 opacity-70" aria-hidden strokeWidth={1.75} />
-          <span className="min-w-0 truncate">{plan.path.split(/[/\\]/u).pop() ?? plan.path}</span>
+          <span dir="ltr" className="min-w-0 truncate">
+            {plan.path.split(/[/\\]/u).pop() ?? plan.path}
+          </span>
         </button>
       ) : null}
       <button
         type="button"
         className={cn(
-          `mb-1 flex w-full min-w-0 shrink-0 items-center gap-1 rounded px-1 py-1 text-left ${FONT_WEIGHT_NORMAL}`,
+          `mb-1 flex w-full min-w-0 shrink-0 items-center gap-1 rounded px-1 py-1 text-start ${FONT_WEIGHT_NORMAL}`,
           "text-foreground hover:bg-foreground/[0.06] dark:hover:bg-foreground/10",
         )}
         aria-expanded={rootOpen}
@@ -231,14 +242,20 @@ export function WorkspaceFilesPanel({
         {rootOpen ? (
           <ChevronDown className="size-3.5 shrink-0 opacity-60" aria-hidden strokeWidth={1.75} />
         ) : (
-          <ChevronRight className="size-3.5 shrink-0 opacity-60" aria-hidden strokeWidth={1.75} />
+          <ChevronRight
+            className="size-3.5 shrink-0 opacity-60 rtl:scale-x-[-1]"
+            aria-hidden
+            strokeWidth={1.75}
+          />
         )}
         <Folder className="size-3.5 shrink-0 opacity-70" aria-hidden strokeWidth={1.75} />
-        <span className="min-w-0 truncate">{rootLabel}</span>
+        <span dir="ltr" className="min-w-0 truncate">
+          {rootLabel}
+        </span>
       </button>
       {rootOpen ? (
         <div
-          className="spirit-scroll min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden pr-0.5"
+          className="spirit-scroll min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden pe-0.5"
           role="tree"
           aria-label={messages.desktop.files.fileListAria}
           aria-busy={cache[""]?.status === "loading" ? true : undefined}

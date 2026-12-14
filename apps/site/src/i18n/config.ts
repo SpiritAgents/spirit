@@ -13,7 +13,55 @@ export const SUPPORTED_LOCALES = [
 
 export type AppLocale = (typeof SUPPORTED_LOCALES)[number];
 
+export type TextDirection = "ltr" | "rtl";
+
 export const DEFAULT_LOCALE: AppLocale = "en-US";
+
+/** BCP 47 primary language subtags whose default script is right-to-left. */
+const RTL_LANGUAGE_SUBTAGS = new Set([
+  "ar",
+  "ckb",
+  "dv",
+  "fa",
+  "he",
+  "iw",
+  "nqo",
+  "ps",
+  "sd",
+  "syr",
+  "ug",
+  "ur",
+  "yi",
+]);
+
+/** BCP 47 script subtags written right-to-left (normalized lowercase). */
+const RTL_SCRIPT_SUBTAGS = new Set(["adlm", "arab", "hebr", "nkoo", "syrc", "thaa"]);
+
+/**
+ * Returns whether a BCP 47 / POSIX locale tag uses a right-to-left writing system.
+ * Respects explicit 4-letter script subtags (e.g. `az-Arab` -> RTL, `ar-Latn` -> LTR)
+ * and falls back to the primary language subtag when no script is specified.
+ */
+export function isRtlLocale(locale: string | null | undefined): boolean {
+  if (typeof locale !== "string") return false;
+  const normalized = locale.trim().split(/[@.]/u)[0]?.replace(/_/g, "-").toLowerCase();
+  if (!normalized) return false;
+  const subtags = normalized.split("-");
+  const primary = subtags[0];
+  if (!primary || !/^[a-z]{2,3}$/u.test(primary)) return false;
+  for (let index = 1; index < subtags.length; index += 1) {
+    const subtag = subtags[index];
+    if (subtag.length === 1) break;
+    if (/^[a-z]{4}$/u.test(subtag)) {
+      return RTL_SCRIPT_SUBTAGS.has(subtag);
+    }
+  }
+  return RTL_LANGUAGE_SUBTAGS.has(primary);
+}
+
+export function getLocaleDirection(locale: string | null | undefined): TextDirection {
+  return isRtlLocale(locale) ? "rtl" : "ltr";
+}
 
 const OG_LOCALE: Record<AppLocale, string> = {
   "en-US": "en_US",

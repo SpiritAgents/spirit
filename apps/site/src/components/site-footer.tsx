@@ -126,7 +126,7 @@ export function SiteFooter() {
 
         <div className="mt-16 pt-2">
           <div className="relative flex flex-col gap-4 sm:min-h-7 sm:flex-row sm:items-center sm:justify-between">
-            <p className="order-2 text-left font-sans text-xs text-foreground/40 sm:order-1">
+            <p className="order-2 text-start font-sans text-xs text-foreground/40 sm:order-1">
               {protectBrandTokens(fm.copyrightLine(CURRENT_YEAR))}
             </p>
             <div className="order-1 flex flex-wrap items-center justify-start gap-3 sm:order-2 sm:justify-end">

@@ -56,7 +56,7 @@ export function DownloadTrioScaffold() {
                   <div
                     aria-hidden="true"
                     inert
-                    className="pointer-events-none absolute top-5 left-5 h-[182%] w-[182%] origin-top-left scale-[0.55] select-none sm:top-6 sm:left-6"
+                    className="pointer-events-none absolute top-5 start-5 h-[182%] w-[182%] origin-top-left rtl:origin-top-right scale-[0.55] select-none sm:top-6 sm:start-6"
                   >
                     <SpiritDesktopWindow
                       useTranslucency

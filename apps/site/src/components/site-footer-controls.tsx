@@ -6,6 +6,7 @@ import { Monitor, Moon, Sun } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import { useRef, useSyncExternalStore, type KeyboardEvent } from "react";
+import { Direction } from "radix-ui";
 
 import {
   getLocaleLabel,
@@ -42,6 +43,8 @@ export function SiteThemeSwitcher() {
   const { messages } = useI18n();
   const fm = messages.footer;
   const { theme, setTheme } = useTheme();
+  const dir = Direction.useDirection();
+  const isRtl = dir === "rtl";
   const hydrated = useHydrated();
   const buttonRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
@@ -50,10 +53,16 @@ export function SiteThemeSwitcher() {
 
   const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
     let nextIndex: number | null = null;
-    if (event.key === "ArrowRight" || event.key === "ArrowDown") {
+    if (event.key === "ArrowDown") {
       nextIndex = (index + 1) % THEME_OPTIONS.length;
-    } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
+    } else if (event.key === "ArrowUp") {
       nextIndex = (index - 1 + THEME_OPTIONS.length) % THEME_OPTIONS.length;
+    } else if (event.key === "ArrowRight") {
+      const step = isRtl ? -1 : 1;
+      nextIndex = (index + step + THEME_OPTIONS.length) % THEME_OPTIONS.length;
+    } else if (event.key === "ArrowLeft") {
+      const step = isRtl ? 1 : -1;
+      nextIndex = (index + step + THEME_OPTIONS.length) % THEME_OPTIONS.length;
     } else if (event.key === "Home") {
       nextIndex = 0;
     } else if (event.key === "End") {
@@ -130,7 +139,7 @@ export function SiteLocaleSwitcher() {
     <div className="relative inline-flex h-7 items-center rounded-full bg-secondary text-secondary-foreground/85 transition-colors duration-150 hover:bg-[color-mix(in_oklab,var(--secondary)_96%,black)] hover:text-secondary-foreground focus-within:ring-2 focus-within:ring-ring/50 motion-reduce:transition-none dark:hover:bg-[color-mix(in_oklab,var(--secondary)_92%,white)]">
       <span
         aria-hidden
-        className="pointer-events-none inline-flex items-center gap-1.5 pr-2 pl-2.5 font-sans text-xs whitespace-nowrap"
+        className="pointer-events-none inline-flex items-center gap-1.5 pe-2 ps-2.5 font-sans text-xs whitespace-nowrap"
       >
         <Globe className="size-3.5 shrink-0 text-secondary-foreground/60" strokeWidth={1.75} />
         <span>{getLocaleLabel(locale)}</span>

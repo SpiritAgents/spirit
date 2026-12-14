@@ -68,6 +68,7 @@ export function LandingEditFileLineDeltaBadge({
 
   return (
     <span
+      dir="ltr"
       className={cn(
         `inline-flex shrink-0 items-center gap-1 font-sans text-xs ${FONT_WEIGHT_NORMAL} leading-none`,
         className,

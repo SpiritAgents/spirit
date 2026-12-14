@@ -54,7 +54,9 @@ export function WorkspacePlanPreviewTab({
     return (
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         <div className="mb-2 flex shrink-0 items-center gap-2 border-b border-border/30 pb-2">
-          <span className={`truncate ${FONT_WEIGHT_NORMAL} text-foreground`}>{planFileName}</span>
+          <span dir="ltr" className={`truncate ${FONT_WEIGHT_NORMAL} text-foreground`}>
+            {planFileName}
+          </span>
           <span className="shrink-0 rounded-md border border-border/40 px-1.5 py-0.5 text-[10px] text-muted-foreground">
             {messages.desktop.files.planPreviewBadge}
           </span>
@@ -80,7 +82,7 @@ export function WorkspacePlanPreviewTab({
         className={cn(
           "flex min-h-0 min-w-0 flex-col overflow-hidden",
           showPlanPreview
-            ? "w-[min(40%,13rem)] shrink-0 border-r border-border/40 pr-2"
+            ? "w-[min(40%,13rem)] shrink-0 border-e border-border/40 pe-2"
             : "min-w-0 flex-1",
         )}
       >
@@ -96,9 +98,11 @@ export function WorkspacePlanPreviewTab({
         />
       </div>
       {showPlanPreview ? (
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden pl-2">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden ps-2">
           <div className="mb-2 flex shrink-0 items-center gap-2 border-b border-border/30 pb-2">
-            <span className={`truncate ${FONT_WEIGHT_NORMAL} text-foreground`}>{planFileName}</span>
+            <span dir="ltr" className={`truncate ${FONT_WEIGHT_NORMAL} text-foreground`}>
+              {planFileName}
+            </span>
             <span className="shrink-0 rounded-md border border-border/40 px-1.5 py-0.5 text-[10px] text-muted-foreground">
               {messages.desktop.files.planPreviewBadge}
             </span>
