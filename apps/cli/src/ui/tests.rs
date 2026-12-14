@@ -880,3 +880,104 @@ fn input_cursor_diagnostics_log_only_metadata_without_plaintext_preview() {
     assert!(line.contains("visual_lines=3"));
     assert!(!line.contains("preview="));
 }
+
+#[test]
+fn slice_styled_runs_skips_combining_marks_and_pads_split_wide_cells() {
+    use ratatui::style::Style;
+
+    let combining = vec![("ae\u{0301}bc".to_string(), Style::default())];
+    let sliced = slice_styled_runs_from_display_column(&combining, 2, 2);
+    let text: String = sliced.iter().map(|s| s.content.as_ref()).collect();
+    assert_eq!(text, "bc");
+
+    let cjk = vec![("你好ab".to_string(), Style::default())];
+    let split = slice_styled_runs_from_display_column(&cjk, 1, 4);
+    let split_text: String = split.iter().map(|s| s.content.as_ref()).collect();
+    assert_eq!(split_text, " 好a");
+    assert_eq!(UnicodeWidthStr::width(split_text.as_str()), 4);
+
+    let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}";
+    let zwj = vec![(format!("{family}xy"), Style::default())];
+    let split_zwj = slice_styled_runs_from_display_column(&zwj, 1, 3);
+    let split_zwj_text: String = split_zwj.iter().map(|s| s.content.as_ref()).collect();
+    assert_eq!(split_zwj_text, " xy");
+}
+
+#[test]
+fn truncate_helpers_preserve_combining_marks_and_zwj_graphemes() {
+    let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}";
+    // Combining mark belonging to a dropped base char must not attach to the ellipsis.
+    assert_eq!(truncate_from_left_to_width("ae\u{0301}bc", 3), "…bc");
+    assert_eq!(
+        truncate_from_left_to_width(&format!("ab{family}y"), 4),
+        format!("…{family}y")
+    );
+    assert_eq!(truncate_from_left_to_width(&format!("x{family}y"), 3), "…y");
+    assert_eq!(
+        truncate_to_width(&format!("{family}abc"), 3),
+        format!("{family}…")
+    );
+    assert_eq!(truncate_to_width(&format!("{family}abc"), 2), "…");
+}
+
+#[test]
+fn wrap_editor_text_lines_syncs_zwj_vs16_and_keeps_wide_chars_at_width_one() {
+    let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}";
+    let warn = "\u{26A0}\u{FE0F}";
+
+    let zwj_text = format!("{family}ab");
+    assert_eq!(
+        wrap_editor_text_lines(&zwj_text, 4),
+        vec![format!("{family}ab"), String::new()]
+    );
+    assert_eq!(wrapped_text_cursor_position(&zwj_text, 4), (1, 0));
+
+    let vs16_text = format!("{warn}{warn}{warn}");
+    assert_eq!(
+        wrap_editor_text_lines(&vs16_text, 4),
+        vec![format!("{warn}{warn}"), warn.to_string()]
+    );
+    assert_eq!(wrapped_text_cursor_position(&vs16_text, 4), (1, 2));
+
+    // At width 1, wide characters must not be silently dropped.
+    assert_eq!(
+        wrap_editor_text_lines("你A", 1),
+        vec!["你".to_string(), "A".to_string(), String::new()]
+    );
+}
+
+#[test]
+fn slice_row_by_display_cols_keeps_trailing_combining_marks_and_matches_zwj_selection() {
+    let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}";
+
+    assert_eq!(
+        crate::conversation_select::slice_row_by_display_cols("cafe\u{0301}", 0, 4),
+        "cafe\u{0301}"
+    );
+    assert_eq!(
+        crate::conversation_select::slice_row_by_display_cols(&format!("{family}ab"), 2, 4),
+        "ab"
+    );
+    assert_eq!(
+        crate::conversation_select::slice_row_by_display_cols(&format!("{family}ab"), 1, 3),
+        format!("{family}a")
+    );
+
+    // End-to-end parity: highlighted graphemes in wrapped lines match copied plain text.
+    let sample = format!("{family} cafe\u{0301} 你好");
+    let sel = normalize_selection(
+        CellPointer { line: 0, col: 3 },
+        CellPointer { line: 0, col: 9 },
+    );
+    let (highlighted, plain_rows) =
+        flatten_wrapped_history(vec![Line::from(sample)], 40, Some(sel));
+    let reversed_text: String = highlighted[0]
+        .spans
+        .iter()
+        .filter(|span| span.style.add_modifier.contains(Modifier::REVERSED))
+        .map(|span| span.content.as_ref())
+        .collect();
+    let copied = crate::conversation_select::selection_plain_text(&plain_rows, sel);
+    assert_eq!(copied, reversed_text);
+    assert!(copied.contains("cafe\u{0301}"));
+}

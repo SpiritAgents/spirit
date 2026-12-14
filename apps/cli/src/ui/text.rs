@@ -1,5 +1,5 @@
 use ratatui::{layout::Rect, style::Style, text::Span};
-use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+use unicode_width::UnicodeWidthStr;
 
 pub(in crate::ui) fn input_visual_line_count(text: &str, max_width: usize) -> usize {
     wrap_editor_text_lines(text, max_width).len().max(1)
@@ -17,34 +17,33 @@ pub(in crate::ui) fn wrapped_text_cursor_position(text: &str, max_width: usize) 
 
 pub(in crate::ui) fn wrap_editor_text_lines(text: &str, max_width: usize) -> Vec<String> {
     let width = max_width.max(1);
-    let mut lines = vec![String::new()];
+    let mut lines = Vec::new();
     let mut col = 0usize;
 
-    for ch in text.chars() {
-        if ch == '\n' {
-            lines.push(String::new());
-            col = 0;
-            continue;
-        }
+    for logical_line in text.split('\n') {
+        lines.push(String::new());
+        col = 0;
 
-        let ch_width = UnicodeWidthChar::width(ch).unwrap_or(0);
-        if ch_width > width {
-            continue;
-        }
+        for g in Span::raw(logical_line).styled_graphemes(Style::default()) {
+            let g_width = UnicodeWidthStr::width(g.symbol);
 
-        if ch_width > 0 && col > 0 && col + ch_width > width {
-            lines.push(String::new());
-            col = 0;
-        }
+            if g_width > 0 && col > 0 && col + g_width > width {
+                lines.push(String::new());
+                col = 0;
+            }
 
-        lines.last_mut().expect("wrap_editor_text_lines").push(ch);
+            lines
+                .last_mut()
+                .expect("wrap_editor_text_lines")
+                .push_str(g.symbol);
 
-        if ch_width > 0 {
-            col += ch_width;
+            if g_width > 0 {
+                col += g_width;
+            }
         }
     }
 
-    if !text.is_empty() && col == width {
+    if !text.is_empty() && col >= width {
         lines.push(String::new());
     }
 
@@ -67,12 +66,12 @@ pub(in crate::ui) fn truncate_to_width(text: &str, max_width: usize) -> String {
 
     let mut out = String::new();
     let mut used = 0usize;
-    for ch in text.chars() {
-        let width = UnicodeWidthChar::width(ch).unwrap_or(0);
+    for g in Span::raw(text).styled_graphemes(Style::default()) {
+        let width = UnicodeWidthStr::width(g.symbol);
         if used + width + 1 > max_width {
             break;
         }
-        out.push(ch);
+        out.push_str(g.symbol);
         used += width;
     }
     out.push('…');
@@ -90,19 +89,29 @@ pub(in crate::ui) fn truncate_from_left_to_width(text: &str, max_width: usize) -
         return "…".to_string();
     }
 
+    let span = Span::raw(text);
+    let graphemes: Vec<&str> = span
+        .styled_graphemes(Style::default())
+        .map(|g| g.symbol)
+        .collect();
     let mut collected = Vec::new();
     let mut used_width = 1;
-    for ch in text.chars().rev() {
-        let ch_width = UnicodeWidthChar::width(ch).unwrap_or(0);
-        if used_width + ch_width > max_width {
+    for &grapheme in graphemes.iter().rev() {
+        let g_width = UnicodeWidthStr::width(grapheme);
+        if used_width + g_width > max_width {
             break;
         }
-        collected.push(ch);
-        used_width += ch_width;
+        collected.push(grapheme);
+        used_width += g_width;
     }
     collected.reverse();
 
-    format!("…{}", collected.into_iter().collect::<String>())
+    let mut out = String::with_capacity('…'.len_utf8() + text.len());
+    out.push('…');
+    for grapheme in collected {
+        out.push_str(grapheme);
+    }
+    out
 }
 
 pub(in crate::ui) fn slice_styled_runs_from_display_column(
@@ -120,29 +129,51 @@ pub(in crate::ui) fn slice_styled_runs_from_display_column(
 
     for (text, style) in runs {
         let mut chunk = String::new();
-        for ch in text.chars() {
-            let ch_width = UnicodeWidthChar::width(ch).unwrap_or(0);
-            if ch_width == 0 {
-                chunk.push(ch);
+        for g in Span::raw(text.as_str()).styled_graphemes(Style::default()) {
+            let g_width = UnicodeWidthStr::width(g.symbol);
+            if skipping > 0 {
+                if g_width == 0 {
+                    continue;
+                }
+                if skipping >= g_width {
+                    skipping -= g_width;
+                    continue;
+                }
+                // `start_col` landed inside a multi-cell glyph: pad the visible right half with spaces
+                // so downstream display columns stay aligned without emitting a broken glyph.
+                let pad = (g_width - skipping).min(remaining);
+                skipping = 0;
+                for _ in 0..pad {
+                    chunk.push(' ');
+                }
+                remaining -= pad;
+                if remaining == 0 {
+                    if !chunk.is_empty() {
+                        out.push(Span::styled(chunk, *style));
+                    }
+                    return out;
+                }
                 continue;
             }
 
-            if skipping >= ch_width {
-                skipping -= ch_width;
+            if g_width == 0 {
+                chunk.push_str(g.symbol);
                 continue;
             }
-            if skipping > 0 {
-                skipping = 0;
-            }
-            if ch_width > remaining {
+            if g_width > remaining {
                 if !chunk.is_empty() {
-                    out.push(Span::styled(chunk.clone(), *style));
-                    chunk.clear();
+                    out.push(Span::styled(chunk, *style));
                 }
                 return out;
             }
-            chunk.push(ch);
-            remaining -= ch_width;
+            chunk.push_str(g.symbol);
+            remaining -= g_width;
+            if remaining == 0 {
+                if !chunk.is_empty() {
+                    out.push(Span::styled(chunk, *style));
+                }
+                return out;
+            }
         }
 
         if !chunk.is_empty() {

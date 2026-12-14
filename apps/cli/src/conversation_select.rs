@@ -4,7 +4,7 @@ use ratatui::{
     style::{Modifier, Style},
     text::{Line, Span, StyledGrapheme},
 };
-use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+use unicode_width::UnicodeWidthStr;
 
 use crate::word_wrap::{LineComposer, WordWrapper};
 
@@ -332,14 +332,17 @@ pub fn flatten_wrapped_history(
 }
 
 pub(crate) fn slice_row_by_display_cols(row: &str, start: usize, end_excl: usize) -> String {
+    if start >= end_excl {
+        return String::new();
+    }
     let mut out = String::new();
     let mut col = 0usize;
-    for ch in row.chars() {
-        let w = UnicodeWidthChar::width(ch).unwrap_or(0);
+    for g in Span::raw(row).styled_graphemes(Style::default()) {
+        let w = UnicodeWidthStr::width(g.symbol);
         let c0 = col;
         let c1 = col.saturating_add(w);
         if c1 > start && c0 < end_excl {
-            out.push(ch);
+            out.push_str(g.symbol);
         }
         col = c1;
     }
