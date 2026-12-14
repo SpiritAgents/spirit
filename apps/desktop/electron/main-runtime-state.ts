@@ -1,7 +1,7 @@
 import type { DesktopSnapshot } from "@spiritagent/api/types";
 import type { DesktopWebHostConfigFile } from "@spiritagent/sessions/host/storage";
 
-import type { WorkbenchChildState } from "./workbench-child.js";
+import { stopWorkbenchChild, type WorkbenchChildState } from "./workbench-child.js";
 
 export type DesktopHostServiceModule = typeof import("@spiritagent/workbench/host/service");
 
@@ -25,10 +25,13 @@ export interface MainRuntimeState {
   clearRefreshTimers(): void;
 
   /**
-   * Begins async host-service shutdown if needed.
+   * Begins async host-service and owned workbench-child shutdown if needed.
    * Returns `true` when the caller should prevent immediate quit and wait for shutdown to finish.
    */
-  beginShutdown(onComplete: () => void): boolean;
+  beginShutdown(
+    onComplete: () => void,
+    options?: { beforeHostShutdown?: () => Promise<void> },
+  ): boolean;
 }
 
 export function createMainRuntimeState(): MainRuntimeState {
@@ -128,16 +131,29 @@ export function createMainRuntimeState(): MainRuntimeState {
       }
     },
 
-    beginShutdown(onComplete: () => void): boolean {
+    beginShutdown(
+      onComplete: () => void,
+      options?: { beforeHostShutdown?: () => Promise<void> },
+    ): boolean {
+      const hasOwnedWorkbenchChild = Boolean(state.desktopWorkbenchProcess.child);
       if (
-        !desktopHostServiceModule ||
+        (!desktopHostServiceModule && !hasOwnedWorkbenchChild) ||
         (quittingAfterDesktopWebHostStop && desktopHostShutdownComplete)
       ) {
         return false;
       }
       quittingAfterDesktopWebHostStop = true;
       const hostService = desktopHostServiceModule;
-      desktopHostShutdownPromise ??= hostService.shutdownDesktopHostService().finally(() => {
+      desktopHostShutdownPromise ??= (async () => {
+        try {
+          await options?.beforeHostShutdown?.();
+        } finally {
+          await stopWorkbenchChild(state.desktopWorkbenchProcess);
+          if (hostService) {
+            await hostService.shutdownDesktopHostService();
+          }
+        }
+      })().finally(() => {
         desktopHostShutdownComplete = true;
       });
       void Promise.resolve(desktopHostShutdownPromise).finally(() => {
