@@ -342,9 +342,14 @@ export function useConversationStreamScrollTail({
       pointerDragTracking = false;
     };
     const onTouchStart = (event: TouchEvent) => {
-      touchDragTracking = true;
+      const startY = event.touches[0]?.clientY;
       touchActive = false;
-      touchDragStartY = event.touches[0]?.clientY ?? 0;
+      if (startY === undefined) {
+        touchDragTracking = false;
+        return;
+      }
+      touchDragTracking = true;
+      touchDragStartY = startY;
     };
     const onTouchMove = (event: TouchEvent) => {
       if (!touchDragTracking) {
@@ -354,7 +359,7 @@ export function useConversationStreamScrollTail({
       if (y === undefined) {
         return;
       }
-      if (touchDragStartY - y >= UNSTICK_DRAG_THRESHOLD_PX) {
+      if (y - touchDragStartY >= UNSTICK_DRAG_THRESHOLD_PX) {
         touchActive = true;
       }
     };
@@ -599,11 +604,15 @@ export function useConversationStreamScrollTail({
     syncScrollToBottomVisibility,
   ]);
 
+  const releaseTailFollow = useCallback(() => {
+    setStickToBottom(false);
+  }, [setStickToBottom]);
+
   return {
     pinScrollToTail: scrollToTail,
     followingTail,
     showScrollToBottom: !followingTail && scrollToBottomAllowed,
-    releaseTailFollow: () => setStickToBottom(false),
+    releaseTailFollow,
     enterSendTopTurn,
     syncScrollToBottomVisibility,
   };
