@@ -73,7 +73,12 @@ function AnimatedCollapse({
   );
 }
 
-function AnimatedCollapseTrigger({ className, children, ...props }: ComponentProps<"button">) {
+function AnimatedCollapseTrigger({
+  className,
+  children,
+  onClick,
+  ...props
+}: ComponentProps<"button">) {
   const { open, onOpenChange, contentId } = useAnimatedCollapseContext("AnimatedCollapseTrigger");
 
   return (
@@ -81,9 +86,14 @@ function AnimatedCollapseTrigger({ className, children, ...props }: ComponentPro
       type="button"
       aria-expanded={open}
       aria-controls={contentId}
-      onClick={() => onOpenChange(!open)}
       className={className}
       {...props}
+      onClick={(event) => {
+        onClick?.(event);
+        if (!event.defaultPrevented) {
+          onOpenChange(!open);
+        }
+      }}
     >
       {children}
     </button>
