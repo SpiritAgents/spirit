@@ -1,11 +1,11 @@
 use comrak::{
     Arena, Options,
-    nodes::{AstNode, ListType, NodeValue},
+    nodes::{AstNode, ListType, NodeValue, TableAlignment},
     parse_document,
 };
 use ratatui::{
     style::{Color, Modifier, Style},
-    text::Span,
+    text::{Line, Span},
 };
 use std::{
     cell::RefCell,
@@ -19,6 +19,7 @@ use super::theme::conversation_body_text_style;
 
 const MARKDOWN_CACHE_CAPACITY: usize = 1024;
 const MARKDOWN_CACHE_EVICT_TARGET: usize = 768;
+const MIN_BORDERED_TABLE_COL_WIDTH: usize = 4;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 struct MarkdownCacheKey {
@@ -26,10 +27,11 @@ struct MarkdownCacheKey {
     text: String,
     fg: Option<Color>,
     add_modifier: Modifier,
+    max_width: Option<usize>,
 }
 
 impl MarkdownCacheKey {
-    fn new(text: &str, body_style: Style) -> Self {
+    fn new(text: &str, body_style: Style, max_width: Option<usize>) -> Self {
         let mut hasher = DefaultHasher::new();
         text.hash(&mut hasher);
         Self {
@@ -37,6 +39,7 @@ impl MarkdownCacheKey {
             text: text.to_string(),
             fg: body_style.fg,
             add_modifier: body_style.add_modifier,
+            max_width,
         }
     }
 }
@@ -105,35 +108,56 @@ thread_local! {
     static MARKDOWN_CACHE: RefCell<MarkdownLruCache> = RefCell::new(MarkdownLruCache::new());
 }
 
+#[cfg(test)]
 pub(in crate::ui) fn markdown_lines(text: &str) -> Vec<Vec<Span<'static>>> {
-    markdown_lines_with_style(text, conversation_body_text_style())
+    markdown_lines_with_style_and_width(text, conversation_body_text_style(), None)
 }
 
+pub(in crate::ui) fn markdown_lines_with_width(
+    text: &str,
+    max_width: Option<usize>,
+) -> Vec<Vec<Span<'static>>> {
+    markdown_lines_with_style_and_width(text, conversation_body_text_style(), max_width)
+}
+
+#[cfg(test)]
 pub(in crate::ui) fn markdown_lines_with_style(
     text: &str,
     body_style: Style,
+) -> Vec<Vec<Span<'static>>> {
+    markdown_lines_with_style_and_width(text, body_style, None)
+}
+
+pub(in crate::ui) fn markdown_lines_with_style_and_width(
+    text: &str,
+    body_style: Style,
+    max_width: Option<usize>,
 ) -> Vec<Vec<Span<'static>>> {
     if text.is_empty() {
         return vec![vec![]];
     }
 
+    let max_width = max_width.map(|w| w.max(1));
+
     // Documents containing link reference definitions (e.g. `[id]: https://...`) have cross-block
     // resolution semantics; cache them whole rather than splitting into blocks.
     if contains_link_reference_definition(text) {
-        return parse_or_get_cached_block(text, body_style).as_ref().clone();
+        return parse_or_get_cached_block(text, body_style, max_width)
+            .as_ref()
+            .clone();
     }
 
     let blocks = split_markdown_blocks(text);
     if blocks.len() <= 1 {
         let slice = blocks.first().copied().unwrap_or(text);
-        return parse_or_get_cached_block(slice, body_style)
+        return parse_or_get_cached_block(slice, body_style, max_width)
             .as_ref()
             .clone();
     }
 
     let mut out = Vec::new();
     for block in blocks {
-        let rendered = parse_or_get_cached_block(block, body_style);
+        let rendered = parse_or_get_cached_block(block, body_style, max_width);
         // An empty single-line sentinel from a whitespace-only block shouldn't add spurious rows.
         if rendered.len() == 1 && rendered[0].is_empty() {
             continue;
@@ -146,15 +170,19 @@ pub(in crate::ui) fn markdown_lines_with_style(
     if out.is_empty() { vec![vec![]] } else { out }
 }
 
-fn parse_or_get_cached_block(text: &str, body_style: Style) -> Arc<Vec<Vec<Span<'static>>>> {
-    let key = MarkdownCacheKey::new(text, body_style);
+fn parse_or_get_cached_block(
+    text: &str,
+    body_style: Style,
+    max_width: Option<usize>,
+) -> Arc<Vec<Vec<Span<'static>>>> {
+    let key = MarkdownCacheKey::new(text, body_style, max_width);
     MARKDOWN_CACHE.with(|cache| {
         let mut cache = cache.borrow_mut();
         if let Some(hit) = cache.get(&key) {
             return hit;
         }
 
-        let parsed = Arc::new(parse_markdown_uncached(text, body_style));
+        let parsed = Arc::new(parse_markdown_uncached(text, body_style, max_width));
         #[cfg(test)]
         {
             cache.parse_count += 1;
@@ -164,12 +192,16 @@ fn parse_or_get_cached_block(text: &str, body_style: Style) -> Arc<Vec<Vec<Span<
     })
 }
 
-fn parse_markdown_uncached(text: &str, body_style: Style) -> Vec<Vec<Span<'static>>> {
+fn parse_markdown_uncached(
+    text: &str,
+    body_style: Style,
+    max_width: Option<usize>,
+) -> Vec<Vec<Span<'static>>> {
     let arena = Arena::new();
     let root = parse_document(&arena, text, &markdown_options());
 
     let mut builder = MdBuilder::new();
-    render_markdown_node(root, &mut builder, body_style, 0, false);
+    render_markdown_node(root, &mut builder, body_style, 0, false, max_width);
     builder.into_lines()
 }
 
@@ -315,20 +347,21 @@ fn render_markdown_node<'a>(
     style: Style,
     list_depth: usize,
     in_table_cell: bool,
+    max_width: Option<usize>,
 ) {
     match &node.data.borrow().value {
         NodeValue::Document => {
-            render_container_blocks(node, builder, style, list_depth);
+            render_container_blocks(node, builder, style, list_depth, max_width);
         }
         NodeValue::BlockQuote => {
             builder.end_line();
             builder.enter_quote();
-            render_container_blocks(node, builder, style, list_depth);
+            render_container_blocks(node, builder, style, list_depth, max_width);
             builder.exit_quote();
         }
         NodeValue::Paragraph => {
             for child in node.children() {
-                render_markdown_node(child, builder, style, list_depth, in_table_cell);
+                render_markdown_node(child, builder, style, list_depth, in_table_cell, max_width);
             }
             if !in_table_cell {
                 builder.end_line();
@@ -344,7 +377,14 @@ fn render_markdown_node<'a>(
                     Modifier::empty()
                 });
             for child in node.children() {
-                render_markdown_node(child, builder, h_style, list_depth, in_table_cell);
+                render_markdown_node(
+                    child,
+                    builder,
+                    h_style,
+                    list_depth,
+                    in_table_cell,
+                    max_width,
+                );
             }
             if !in_table_cell {
                 builder.end_line();
@@ -368,19 +408,40 @@ fn render_markdown_node<'a>(
         NodeValue::Strong => {
             let strong_style = style.add_modifier(Modifier::BOLD);
             for child in node.children() {
-                render_markdown_node(child, builder, strong_style, list_depth, in_table_cell);
+                render_markdown_node(
+                    child,
+                    builder,
+                    strong_style,
+                    list_depth,
+                    in_table_cell,
+                    max_width,
+                );
             }
         }
         NodeValue::Emph => {
             let emph_style = style.add_modifier(Modifier::ITALIC);
             for child in node.children() {
-                render_markdown_node(child, builder, emph_style, list_depth, in_table_cell);
+                render_markdown_node(
+                    child,
+                    builder,
+                    emph_style,
+                    list_depth,
+                    in_table_cell,
+                    max_width,
+                );
             }
         }
         NodeValue::Strikethrough => {
             let strike_style = style.add_modifier(Modifier::CROSSED_OUT);
             for child in node.children() {
-                render_markdown_node(child, builder, strike_style, list_depth, in_table_cell);
+                render_markdown_node(
+                    child,
+                    builder,
+                    strike_style,
+                    list_depth,
+                    in_table_cell,
+                    max_width,
+                );
             }
         }
         NodeValue::SoftBreak | NodeValue::LineBreak => {
@@ -422,12 +483,12 @@ fn render_markdown_node<'a>(
                         .fg(Color::Yellow)
                         .add_modifier(Modifier::BOLD),
                 ));
-                render_markdown_node(item, builder, style, list_depth + 1, false);
+                render_markdown_node(item, builder, style, list_depth + 1, false, max_width);
                 builder.end_line();
             }
         }
         NodeValue::Item(_) => {
-            render_list_item_children(node, builder, style, list_depth, in_table_cell);
+            render_list_item_children(node, builder, style, list_depth, in_table_cell, max_width);
         }
         NodeValue::TaskItem(checked) => {
             let (checkbox, checkbox_style) = if checked.is_some() {
@@ -441,7 +502,7 @@ fn render_markdown_node<'a>(
                 ("[ ] ", Style::default().fg(Color::DarkGray))
             };
             builder.push_span(Span::styled(checkbox, checkbox_style));
-            render_list_item_children(node, builder, style, list_depth, in_table_cell);
+            render_list_item_children(node, builder, style, list_depth, in_table_cell, max_width);
         }
         NodeValue::Link(link) => {
             let link_style = style
@@ -455,7 +516,14 @@ fn render_markdown_node<'a>(
                 }
             } else {
                 for child in node.children() {
-                    render_markdown_node(child, builder, link_style, list_depth, in_table_cell);
+                    render_markdown_node(
+                        child,
+                        builder,
+                        link_style,
+                        list_depth,
+                        in_table_cell,
+                        max_width,
+                    );
                 }
                 let redundant_url = url.is_empty()
                     || label == url
@@ -465,13 +533,13 @@ fn render_markdown_node<'a>(
                 }
             }
         }
-        NodeValue::Table(_) => {
-            render_bordered_table(node, builder, style);
+        NodeValue::Table(table) => {
+            render_bordered_table(node, &table.alignments, builder, style, max_width);
         }
         NodeValue::TableRow(_) | NodeValue::TableCell => {}
         _ => {
             for child in node.children() {
-                render_markdown_node(child, builder, style, list_depth, in_table_cell);
+                render_markdown_node(child, builder, style, list_depth, in_table_cell, max_width);
             }
         }
     }
@@ -482,6 +550,7 @@ fn render_container_blocks<'a>(
     builder: &mut MdBuilder,
     style: Style,
     list_depth: usize,
+    max_width: Option<usize>,
 ) {
     let mut first = true;
     for child in node.children() {
@@ -489,7 +558,7 @@ fn render_container_blocks<'a>(
             builder.request_blank_line();
         }
         first = false;
-        render_markdown_node(child, builder, style, list_depth, false);
+        render_markdown_node(child, builder, style, list_depth, false, max_width);
         builder.end_line();
     }
 }
@@ -500,6 +569,7 @@ fn render_list_item_children<'a>(
     style: Style,
     list_depth: usize,
     in_table_cell: bool,
+    max_width: Option<usize>,
 ) {
     let mut first = true;
     for child in node.children() {
@@ -511,24 +581,9 @@ fn render_list_item_children<'a>(
             }
         }
         first = false;
-        render_markdown_node(child, builder, style, list_depth, in_table_cell);
+        render_markdown_node(child, builder, style, list_depth, in_table_cell, max_width);
         builder.end_line();
     }
-}
-
-fn collect_table_rows<'a>(table_node: &'a AstNode<'a>) -> Vec<Vec<String>> {
-    table_node
-        .children()
-        .filter_map(|row_node| match &row_node.data.borrow().value {
-            NodeValue::TableRow(_) => Some(
-                row_node
-                    .children()
-                    .map(|cell| extract_inline_plain_text(cell))
-                    .collect(),
-            ),
-            _ => None,
-        })
-        .collect()
 }
 
 fn extract_inline_plain_text<'a>(node: &'a AstNode<'a>) -> String {
@@ -550,42 +605,348 @@ fn extract_inline_plain_text_inner<'a>(node: &'a AstNode<'a>, out: &mut String) 
     }
 }
 
-fn compute_column_widths(rows: &[Vec<String>]) -> Vec<usize> {
-    let column_count = rows.iter().map(|row| row.len()).max().unwrap_or(0);
+struct TableRowData {
+    is_header: bool,
+    cells: Vec<Vec<Span<'static>>>,
+}
+
+fn collect_table_rows<'a>(table_node: &'a AstNode<'a>, style: Style) -> Vec<TableRowData> {
+    table_node
+        .children()
+        .filter_map(|row_node| match &row_node.data.borrow().value {
+            NodeValue::TableRow(is_header) => {
+                let row_style = if *is_header {
+                    style.add_modifier(Modifier::BOLD)
+                } else {
+                    style
+                };
+                let cells = row_node
+                    .children()
+                    .map(|cell| collect_table_cell_spans(cell, row_style))
+                    .collect();
+                Some(TableRowData {
+                    is_header: *is_header,
+                    cells,
+                })
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+fn collect_table_cell_spans<'a>(node: &'a AstNode<'a>, style: Style) -> Vec<Span<'static>> {
+    let mut raw_spans = Vec::new();
+    collect_inline_styled_spans(node, style, &mut raw_spans);
+    normalize_cell_spans(raw_spans)
+}
+
+fn collect_inline_styled_spans<'a>(
+    node: &'a AstNode<'a>,
+    style: Style,
+    out: &mut Vec<(String, Style, bool)>,
+) {
+    match &node.data.borrow().value {
+        NodeValue::Text(text) => out.push((text.to_string(), style, false)),
+        NodeValue::Code(code) => {
+            let literal = code.literal.replace(['\r', '\n'], " ");
+            out.push((format!("`{literal}`"), style.fg(Color::Magenta), true));
+        }
+        NodeValue::Strong => {
+            let strong_style = style.add_modifier(Modifier::BOLD);
+            for child in node.children() {
+                collect_inline_styled_spans(child, strong_style, out);
+            }
+        }
+        NodeValue::Emph => {
+            let emph_style = style.add_modifier(Modifier::ITALIC);
+            for child in node.children() {
+                collect_inline_styled_spans(child, emph_style, out);
+            }
+        }
+        NodeValue::Strikethrough => {
+            let strike_style = style.add_modifier(Modifier::CROSSED_OUT);
+            for child in node.children() {
+                collect_inline_styled_spans(child, strike_style, out);
+            }
+        }
+        NodeValue::Link(_) => {
+            let link_style = style
+                .fg(Color::Blue)
+                .add_modifier(Modifier::UNDERLINED | Modifier::BOLD);
+            for child in node.children() {
+                collect_inline_styled_spans(child, link_style, out);
+            }
+        }
+        NodeValue::SoftBreak | NodeValue::LineBreak => {
+            out.push((" ".to_string(), style, false));
+        }
+        _ => {
+            for child in node.children() {
+                collect_inline_styled_spans(child, style, out);
+            }
+        }
+    }
+}
+
+fn normalize_cell_spans(raw_spans: Vec<(String, Style, bool)>) -> Vec<Span<'static>> {
+    let mut chars: Vec<(char, Style)> = Vec::new();
+    let mut prev_space = true;
+
+    for (text, style, preserve_spaces) in raw_spans {
+        if preserve_spaces {
+            for ch in text.chars() {
+                chars.push((ch, style));
+                prev_space = false;
+            }
+            continue;
+        }
+        for ch in text.chars() {
+            if ch.is_whitespace() {
+                if !prev_space {
+                    chars.push((' ', style));
+                    prev_space = true;
+                }
+            } else {
+                chars.push((ch, style));
+                prev_space = false;
+            }
+        }
+    }
+
+    while chars.last().is_some_and(|(ch, _)| *ch == ' ') {
+        chars.pop();
+    }
+
+    coalesce_styled_chars(chars)
+}
+
+fn coalesce_styled_chars(chars: Vec<(char, Style)>) -> Vec<Span<'static>> {
+    let mut spans: Vec<Span<'static>> = Vec::new();
+    for (ch, style) in chars {
+        if let Some(last) = spans.last_mut()
+            && last.style == style
+        {
+            last.content.to_mut().push(ch);
+            continue;
+        }
+        spans.push(Span::styled(ch.to_string(), style));
+    }
+    spans
+}
+
+fn spans_display_width(spans: &[Span<'static>]) -> usize {
+    spans
+        .iter()
+        .map(|span| UnicodeWidthStr::width(span.content.as_ref()))
+        .sum()
+}
+
+fn compute_column_widths(rows: &[TableRowData]) -> Vec<usize> {
+    let column_count = rows.iter().map(|row| row.cells.len()).max().unwrap_or(0);
     let mut widths = vec![0usize; column_count];
     for row in rows {
-        for (index, cell) in row.iter().enumerate() {
-            widths[index] = widths[index].max(UnicodeWidthStr::width(cell.as_str()));
+        for (index, cell) in row.cells.iter().enumerate() {
+            widths[index] = widths[index].max(spans_display_width(cell));
         }
     }
     widths.into_iter().map(|width| width.max(1)).collect()
 }
 
-fn pad_cell(text: &str, width: usize) -> String {
-    let visible_width = UnicodeWidthStr::width(text);
-    if visible_width >= width {
-        text.to_string()
-    } else {
-        format!("{text}{}", " ".repeat(width - visible_width))
+fn fit_bordered_column_widths(
+    natural_widths: &[usize],
+    max_width: Option<usize>,
+) -> Option<Vec<usize>> {
+    let column_count = natural_widths.len();
+    if column_count == 0 {
+        return None;
     }
+    let Some(limit) = max_width else {
+        return Some(natural_widths.to_vec());
+    };
+
+    // Total width of a bordered table: (C + 1) borders + 2 padding spaces per column + sum(widths)
+    let chrome_width = column_count.saturating_mul(3).saturating_add(1);
+    let natural_content: usize = natural_widths.iter().sum();
+    if chrome_width.saturating_add(natural_content) <= limit {
+        return Some(natural_widths.to_vec());
+    }
+
+    if limit <= chrome_width {
+        return None;
+    }
+    let available_content = limit - chrome_width;
+    let floors: Vec<usize> = natural_widths
+        .iter()
+        .map(|&w| w.clamp(1, MIN_BORDERED_TABLE_COL_WIDTH))
+        .collect();
+    let min_required: usize = floors.iter().sum();
+    if available_content < min_required {
+        return None;
+    }
+
+    let mut widths = natural_widths.to_vec();
+    let mut total = natural_content;
+    while total > available_content {
+        let Some((idx, _)) = widths
+            .iter()
+            .enumerate()
+            .filter(|(i, w)| **w > floors[*i])
+            .max_by_key(|(_, w)| **w)
+        else {
+            break;
+        };
+        widths[idx] -= 1;
+        total -= 1;
+    }
+    Some(widths)
+}
+
+fn coalesce_styled_graphemes(graphemes: Vec<(&str, Style)>) -> Vec<Span<'static>> {
+    let mut spans: Vec<Span<'static>> = Vec::new();
+    for (symbol, style) in graphemes {
+        if let Some(last) = spans.last_mut()
+            && last.style == style
+        {
+            last.content.to_mut().push_str(symbol);
+            continue;
+        }
+        spans.push(Span::styled(symbol.to_string(), style));
+    }
+    spans
+}
+
+fn wrap_styled_spans(spans: &[Span<'static>], max_width: usize) -> Vec<Vec<Span<'static>>> {
+    let max_width = max_width.max(1);
+    let line = Line::from(spans.to_vec());
+    let styled_graphemes: Vec<(&str, Style)> = line
+        .styled_graphemes(Style::default())
+        .map(|g| (g.symbol, g.style))
+        .collect();
+    if styled_graphemes.is_empty() {
+        return vec![Vec::new()];
+    }
+
+    let mut lines: Vec<Vec<(&str, Style)>> = Vec::new();
+    let mut current: Vec<(&str, Style)> = Vec::new();
+    let mut current_width = 0usize;
+
+    let mut idx = 0usize;
+    while idx < styled_graphemes.len() {
+        // Consume optional space separator between words.
+        let mut space_token: Option<(&str, Style)> = None;
+        while idx < styled_graphemes.len() && styled_graphemes[idx].0 == " " {
+            if space_token.is_none() {
+                space_token = Some(styled_graphemes[idx]);
+            }
+            idx += 1;
+        }
+        if idx >= styled_graphemes.len() {
+            break;
+        }
+
+        let word_start = idx;
+        while idx < styled_graphemes.len() && styled_graphemes[idx].0 != " " {
+            idx += 1;
+        }
+        let word = &styled_graphemes[word_start..idx];
+        let word_width: usize = word
+            .iter()
+            .map(|(symbol, _)| UnicodeWidthStr::width(*symbol))
+            .sum();
+
+        let needs_space = !current.is_empty() && space_token.is_some();
+        let space_width = usize::from(needs_space);
+
+        if current_width + space_width + word_width <= max_width {
+            if let Some(space) = space_token.filter(|_| needs_space) {
+                current.push(space);
+                current_width += 1;
+            }
+            current.extend_from_slice(word);
+            current_width += word_width;
+            continue;
+        }
+
+        if !current.is_empty() {
+            lines.push(std::mem::take(&mut current));
+            current_width = 0;
+        }
+
+        if word_width <= max_width {
+            current.extend_from_slice(word);
+            current_width = word_width;
+            continue;
+        }
+
+        // Break words wider than `max_width` on grapheme cluster boundaries so VS16/ZWJ emoji
+        // and combining marks stay intact and measured widths match `spans_display_width`.
+        for &(symbol, style) in word {
+            let g_width = UnicodeWidthStr::width(symbol);
+            if g_width > 0 && current_width > 0 && current_width + g_width > max_width {
+                lines.push(std::mem::take(&mut current));
+                current_width = 0;
+            }
+            current.push((symbol, style));
+            current_width += g_width;
+        }
+    }
+
+    if !current.is_empty() || lines.is_empty() {
+        lines.push(current);
+    }
+
+    lines.into_iter().map(coalesce_styled_graphemes).collect()
 }
 
 fn table_border_style() -> Style {
     Style::default().fg(Color::DarkGray)
 }
 
-fn build_table_row_spans(
-    cells: &[String],
+fn push_aligned_cell_spans(
+    out: &mut Vec<Span<'static>>,
+    cell_line: &[Span<'static>],
+    width: usize,
+    alignment: TableAlignment,
+    row_style: Style,
+) {
+    let visible_width = spans_display_width(cell_line);
+    let pad_total = width.saturating_sub(visible_width);
+    let (left_pad, right_pad) = match alignment {
+        TableAlignment::Right => (pad_total, 0),
+        TableAlignment::Center => (pad_total / 2, pad_total - (pad_total / 2)),
+        TableAlignment::None | TableAlignment::Left => (0, pad_total),
+    };
+    if left_pad > 0 {
+        out.push(Span::styled(" ".repeat(left_pad), row_style));
+    }
+    out.extend(cell_line.iter().cloned());
+    if right_pad > 0 {
+        out.push(Span::styled(" ".repeat(right_pad), row_style));
+    }
+}
+
+fn build_table_subrow_spans(
+    wrapped_cells: &[Vec<Vec<Span<'static>>>],
+    subrow_index: usize,
     column_widths: &[usize],
+    alignments: &[TableAlignment],
     row_style: Style,
 ) -> Vec<Span<'static>> {
     let border_style = table_border_style();
     let mut spans = Vec::new();
     spans.push(Span::styled("│".to_string(), border_style));
     for (index, width) in column_widths.iter().enumerate() {
-        let cell = cells.get(index).map(String::as_str).unwrap_or("");
+        let cell_line = wrapped_cells
+            .get(index)
+            .and_then(|lines| lines.get(subrow_index))
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        let alignment = alignments
+            .get(index)
+            .copied()
+            .unwrap_or(TableAlignment::None);
         spans.push(Span::raw(" ".to_string()));
-        spans.push(Span::styled(pad_cell(cell, *width), row_style));
+        push_aligned_cell_spans(&mut spans, cell_line, *width, alignment, row_style);
         spans.push(Span::raw(" ".to_string()));
         spans.push(Span::styled("│".to_string(), border_style));
     }
@@ -605,13 +966,119 @@ fn horizontal_border(left: char, middle: char, right: char, column_widths: &[usi
     line
 }
 
-fn render_bordered_table<'a>(table_node: &'a AstNode<'a>, builder: &mut MdBuilder, style: Style) {
-    let rows = collect_table_rows(table_node);
+fn render_stacked_table(
+    rows: &[TableRowData],
+    column_count: usize,
+    max_width: usize,
+    builder: &mut MdBuilder,
+    style: Style,
+) {
+    let border_style = table_border_style();
+    let max_width = max_width.max(1);
+    let header_cells = rows
+        .first()
+        .filter(|row| row.is_header)
+        .map(|row| row.cells.as_slice());
+    let body_rows = if header_cells.is_some() {
+        &rows[1..]
+    } else {
+        rows
+    };
+
+    builder.end_line();
+
+    if body_rows.is_empty() {
+        if let Some(headers) = header_cells {
+            for cell in headers {
+                for line in wrap_styled_spans(cell, max_width) {
+                    builder.push_line_spans(line);
+                }
+            }
+        }
+        builder.end_line();
+        return;
+    }
+
+    let separator = "─".repeat(max_width.min(20));
+    for (card_index, row) in body_rows.iter().enumerate() {
+        if card_index > 0 {
+            builder.push_line_styled(separator.clone(), border_style);
+        }
+        for col in 0..column_count {
+            let mut combined: Vec<Span<'static>> = Vec::new();
+            if let Some(headers) = header_cells
+                && let Some(header) = headers.get(col)
+                && !header.is_empty()
+            {
+                combined.extend(header.iter().cloned());
+                combined.push(Span::styled(
+                    ": ".to_string(),
+                    style.add_modifier(Modifier::BOLD),
+                ));
+            }
+            if let Some(cell) = row.cells.get(col) {
+                combined.extend(cell.iter().cloned());
+            }
+            if combined.is_empty() {
+                continue;
+            }
+            for line in wrap_styled_spans(&combined, max_width) {
+                builder.push_line_spans(line);
+            }
+        }
+    }
+
+    builder.end_line();
+}
+
+fn render_bordered_table<'a>(
+    table_node: &'a AstNode<'a>,
+    alignments: &[TableAlignment],
+    builder: &mut MdBuilder,
+    style: Style,
+    max_width: Option<usize>,
+) {
+    let rows = collect_table_rows(table_node, style);
     if rows.is_empty() {
         return;
     }
 
-    let column_widths = compute_column_widths(&rows);
+    let natural_widths = compute_column_widths(&rows);
+    if natural_widths.is_empty() {
+        return;
+    }
+
+    let Some(column_widths) = fit_bordered_column_widths(&natural_widths, max_width) else {
+        render_stacked_table(
+            &rows,
+            natural_widths.len(),
+            max_width.unwrap_or(1),
+            builder,
+            style,
+        );
+        return;
+    };
+
+    let wrapped_rows: Vec<Vec<Vec<Vec<Span<'static>>>>> = rows
+        .iter()
+        .map(|row| {
+            column_widths
+                .iter()
+                .enumerate()
+                .map(|(col_idx, &width)| {
+                    row.cells
+                        .get(col_idx)
+                        .map(|cell| wrap_styled_spans(cell, width))
+                        .unwrap_or_else(|| vec![Vec::new()])
+                })
+                .collect()
+        })
+        .collect();
+    let any_body_row_wrapped = wrapped_rows
+        .iter()
+        .skip(1)
+        .any(|cells| cells.iter().any(|lines| lines.len() > 1));
+
     let border_style = table_border_style();
 
     builder.end_line();
@@ -620,14 +1087,24 @@ fn render_bordered_table<'a>(table_node: &'a AstNode<'a>, builder: &mut MdBuilde
         border_style,
     );
 
-    for (row_index, row) in rows.iter().enumerate() {
-        let row_style = if row_index == 0 {
+    for (row_index, (row, wrapped_cells)) in rows.iter().zip(wrapped_rows.iter()).enumerate() {
+        let row_style = if row.is_header || row_index == 0 {
             style.add_modifier(Modifier::BOLD)
         } else {
             style
         };
-        builder.push_line_spans(build_table_row_spans(row, &column_widths, row_style));
-        if row_index == 0 && rows.len() > 1 {
+        let row_height = wrapped_cells.iter().map(Vec::len).max().unwrap_or(1);
+        for subrow_index in 0..row_height {
+            builder.push_line_spans(build_table_subrow_spans(
+                wrapped_cells,
+                subrow_index,
+                &column_widths,
+                alignments,
+                row_style,
+            ));
+        }
+        let is_last_row = row_index + 1 >= rows.len();
+        if !is_last_row && (row_index == 0 || any_body_row_wrapped) {
             builder.push_line_styled(
                 horizontal_border('├', '┼', '┤', &column_widths),
                 border_style,
@@ -748,8 +1225,11 @@ impl MdBuilder {
 mod markdown_table_tests {
     use super::{
         MARKDOWN_CACHE, MARKDOWN_CACHE_CAPACITY, conversation_body_text_style, markdown_lines,
-        markdown_lines_with_style, parse_markdown_uncached, split_markdown_blocks,
+        markdown_lines_with_style, markdown_lines_with_style_and_width, markdown_lines_with_width,
+        parse_markdown_uncached, split_markdown_blocks,
     };
+    use ratatui::style::{Color, Modifier};
+    use unicode_width::UnicodeWidthStr;
 
     #[test]
     fn pipe_rows_without_separator_stay_plain_text() {
@@ -784,7 +1264,7 @@ First **bold** paragraph with `inline` code.\n\n\
 Final paragraph with [link](https://example.com) and ~~strike~~.";
 
         let style = conversation_body_text_style();
-        let expected = parse_markdown_uncached(doc, style);
+        let expected = parse_markdown_uncached(doc, style, None);
         let actual = markdown_lines_with_style(doc, style);
         assert_eq!(actual, expected);
     }
@@ -795,7 +1275,7 @@ Final paragraph with [link](https://example.com) and ~~strike~~.";
         let style = conversation_body_text_style();
         assert_eq!(
             markdown_lines_with_style(doc, style),
-            parse_markdown_uncached(doc, style)
+            parse_markdown_uncached(doc, style, None)
         );
     }
 
@@ -889,6 +1369,43 @@ Final paragraph with [link](https://example.com) and ~~strike~~.";
     }
 
     #[test]
+    fn bordered_table_wraps_columns_to_fit_viewport_width_without_overflow() {
+        let doc = "| Command | Description |\n| --- | --- |\n| `cargo test` | Runs the full unit and integration test suite across packages |\n| `cargo fmt` | Formats Rust source files |";
+        let max_width = 40;
+        let lines = markdown_lines_with_width(doc, Some(max_width));
+        let rendered = plain_lines(&lines);
+
+        let table_lines: Vec<&String> = rendered.iter().filter(|l| !l.is_empty()).collect();
+        assert!(
+            table_lines
+                .first()
+                .is_some_and(|l| l.starts_with('┌') && l.ends_with('┐')),
+            "expected intact top border: {table_lines:#?}"
+        );
+        assert!(
+            table_lines
+                .last()
+                .is_some_and(|l| l.starts_with('└') && l.ends_with('┘')),
+            "expected intact bottom border: {table_lines:#?}"
+        );
+        for line in &table_lines {
+            let width = UnicodeWidthStr::width(line.as_str());
+            assert!(
+                width <= max_width,
+                "table row width {width} exceeded max_width {max_width}: {line:?}"
+            );
+        }
+        let widths: Vec<usize> = table_lines
+            .iter()
+            .map(|l| UnicodeWidthStr::width(l.as_str()))
+            .collect();
+        assert!(
+            widths.iter().all(|&w| w == widths[0]),
+            "all bordered rows must share identical display width: {widths:?}\n{table_lines:#?}"
+        );
+    }
+
+    #[test]
     fn task_list_renders_checked_and_unchecked_checkboxes() {
         let doc = "- [x] Completed task\n- [X] Uppercase checked\n- [ ] Pending task\n  - [x] Nested done";
         let rendered = plain_lines(&markdown_lines(doc));
@@ -973,7 +1490,147 @@ See [guide](https://example.com/guide) and https://example.com.\n\n\
         let style = conversation_body_text_style();
         assert_eq!(
             markdown_lines_with_style(doc, style),
-            parse_markdown_uncached(doc, style)
+            parse_markdown_uncached(doc, style, None)
+        );
+    }
+
+    #[test]
+    fn bordered_table_falls_back_to_stacked_cards_when_viewport_is_too_narrow() {
+        let doc = "| Name | Role | Status | Notes |\n| --- | --- | --- | --- |\n| **Alpha** | `worker` | Ready | Handles requests |\n| ~~Beta~~ | `backup` | Idle | Standby node |";
+        let max_width = 22;
+        let lines = markdown_lines_with_width(doc, Some(max_width));
+        let rendered = plain_lines(&lines);
+
+        assert!(
+            rendered
+                .iter()
+                .all(|l| !l.contains('┌') && !l.contains('│')),
+            "narrow 4-col table should fall back to stacked cards: {rendered:#?}"
+        );
+        for line in &rendered {
+            let width = UnicodeWidthStr::width(line.as_str());
+            assert!(
+                width <= max_width,
+                "stacked card line width {width} exceeded {max_width}: {line:?}"
+            );
+        }
+        assert!(rendered.iter().any(|l| l.contains("Name: Alpha")));
+        assert!(rendered.iter().any(|l| l.contains("Role: `worker`")));
+        assert!(rendered.iter().any(|l| l.contains("Name: Beta")));
+    }
+
+    #[test]
+    fn table_cells_preserve_inline_bold_code_italic_and_strikethrough_styles() {
+        let doc = "| Feature | Details |\n| --- | --- |\n| **Bold** & *Italic* | `inline_code` and ~~removed~~ |";
+
+        for max_width in [Some(80), Some(32), Some(14)] {
+            let lines = markdown_lines_with_width(doc, max_width);
+            let all_spans: Vec<&ratatui::text::Span<'static>> =
+                lines.iter().flat_map(|line| line.iter()).collect();
+
+            assert!(
+                all_spans.iter().any(|s| {
+                    s.content.contains("Bold") && s.style.add_modifier.contains(Modifier::BOLD)
+                }),
+                "missing BOLD style at width {max_width:?}: {all_spans:#?}"
+            );
+            assert!(
+                all_spans.iter().any(|s| {
+                    s.content.contains("Italic") && s.style.add_modifier.contains(Modifier::ITALIC)
+                }),
+                "missing ITALIC style at width {max_width:?}: {all_spans:#?}"
+            );
+            assert!(
+                all_spans
+                    .iter()
+                    .any(|s| s.content.contains("inline") && s.style.fg == Some(Color::Magenta)),
+                "missing inline code Magenta style at width {max_width:?}: {all_spans:#?}"
+            );
+            assert!(
+                all_spans.iter().any(|s| {
+                    s.content.contains("removed")
+                        && s.style.add_modifier.contains(Modifier::CROSSED_OUT)
+                }),
+                "missing CROSSED_OUT style at width {max_width:?}: {all_spans:#?}"
+            );
+        }
+    }
+
+    #[test]
+    fn wrapped_cjk_table_cells_keep_borders_aligned() {
+        let doc = "| 项目 | 说明 |\n| --- | --- |\n| 终端 | 支持中文宽度换行与边框对齐测试 |";
+        let max_width = 28;
+        let lines = markdown_lines_with_width(doc, Some(max_width));
+        let rendered: Vec<String> = plain_lines(&lines)
+            .into_iter()
+            .filter(|l| !l.is_empty())
+            .collect();
+        let expected_width = UnicodeWidthStr::width(rendered[0].as_str());
+        assert!(expected_width <= max_width);
+        for line in &rendered {
+            assert_eq!(
+                UnicodeWidthStr::width(line.as_str()),
+                expected_width,
+                "CJK table row misaligned: {rendered:#?}"
+            );
+        }
+    }
+
+    #[test]
+    fn markdown_cache_keys_distinguish_wrap_widths() {
+        let doc = "| Col A | Col B |\n| --- | --- |\n| value | a very long description that wraps at narrow widths |";
+        let style = conversation_body_text_style();
+        let wide = plain_lines(&markdown_lines_with_style_and_width(doc, style, Some(80)));
+        let narrow = plain_lines(&markdown_lines_with_style_and_width(doc, style, Some(30)));
+        let wide_max = wide
+            .iter()
+            .map(|l| UnicodeWidthStr::width(l.as_str()))
+            .max()
+            .unwrap_or(0);
+        let narrow_max = narrow
+            .iter()
+            .map(|l| UnicodeWidthStr::width(l.as_str()))
+            .max()
+            .unwrap_or(0);
+        assert!(wide_max > 30);
+        assert!(narrow_max <= 30);
+    }
+
+    #[test]
+    fn wrapped_vs16_and_zwj_emoji_table_cells_stay_aligned_and_intact() {
+        let warn = "\u{26A0}\u{FE0F}";
+        let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}";
+        let doc = format!(
+            "| Icon | Note |\n| --- | --- |\n| {warn}{warn}{warn} | {family}{family}{family} family alert {warn} |"
+        );
+        let max_width = 24;
+        let lines = markdown_lines_with_width(&doc, Some(max_width));
+        let rendered: Vec<String> = plain_lines(&lines)
+            .into_iter()
+            .filter(|l| !l.is_empty())
+            .collect();
+        let expected_width = UnicodeWidthStr::width(rendered[0].as_str());
+        assert!(
+            expected_width <= max_width,
+            "table width {expected_width} exceeded {max_width}: {rendered:#?}"
+        );
+        for line in &rendered {
+            assert_eq!(
+                UnicodeWidthStr::width(line.as_str()),
+                expected_width,
+                "emoji table row misaligned: {rendered:#?}"
+            );
+        }
+        let joined = rendered.join("\n");
+        assert_eq!(
+            joined.matches(family).count(),
+            3,
+            "ZWJ emoji must not be split mid-grapheme: {rendered:#?}"
+        );
+        assert_eq!(
+            joined.matches(warn).count(),
+            4,
+            "VS16 emoji must stay intact: {rendered:#?}"
         );
     }
 }
