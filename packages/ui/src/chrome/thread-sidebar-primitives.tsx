@@ -254,7 +254,15 @@ export const SessionListRow = memo(function SessionListRow({
 }: SessionListRowProps) {
   const renameInputRef = useRef<HTMLInputElement>(null);
   const skipBlurCommitRef = useRef(false);
-  const hasIndicator = (isBusy && !isBlocked) || (!selected && (isBlocked || showCompletedUnseen));
+  const statusLabel =
+    isBusy && !isBlocked
+      ? labels.running
+      : !selected && isBlocked
+        ? labels.blocked
+        : !selected && showCompletedUnseen
+          ? labels.completed
+          : null;
+  const hasIndicator = statusLabel !== null;
 
   useLayoutEffect(() => {
     if (!renaming) {
@@ -287,9 +295,16 @@ export const SessionListRow = memo(function SessionListRow({
 
   const leading =
     nested || hasIndicator ? (
-      <span className="flex w-3.5 shrink-0 items-center justify-center" aria-hidden>
+      <span
+        className="flex w-3.5 shrink-0 items-center justify-center"
+        aria-hidden={hasIndicator ? undefined : true}
+      >
         {isBusy && !isBlocked ? (
-          <Spinner className="size-3 shrink-0 text-foreground" aria-label={labels.running} />
+          <Spinner
+            className="size-3 shrink-0 text-foreground"
+            role="status"
+            aria-label={labels.running}
+          />
         ) : !selected && isBlocked ? (
           <SessionRowStatusDot tone="blocked" label={labels.blocked} />
         ) : !selected && showCompletedUnseen ? (
@@ -344,6 +359,7 @@ export const SessionListRow = memo(function SessionListRow({
       data-session-path={sessionPath}
       disabled={disabled}
       draggable={draggable}
+      aria-label={statusLabel ? `${displayName}, ${statusLabel}` : undefined}
       aria-current={selected ? "true" : undefined}
       onClick={onSelect}
       onDragStart={onDragStart}
