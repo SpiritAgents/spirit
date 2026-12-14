@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 
+import { observeNativeTranslucentBackdrop } from "@spiritagent/ui/translucent-text-blend";
 import { getElectronShellBridge } from "@/adapters/electron";
 import {
   desktopNativeThemeForAppearance,
@@ -79,6 +80,13 @@ export function useDesktopShellEffects({
       });
     }
   }, [useTranslucency, isElectronShell]);
+
+  useEffect(() => {
+    if (typeof document === "undefined" || !isElectronShell || !useTranslucency) {
+      return;
+    }
+    return observeNativeTranslucentBackdrop(document);
+  }, [isElectronShell, useTranslucency]);
 
   useEffect(() => {
     if (typeof document === "undefined") {
