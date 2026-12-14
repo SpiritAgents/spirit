@@ -1,6 +1,8 @@
 "use client";
 
 import type { Item, Node } from "fumadocs-core/page-tree";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
 import type { ComponentProps, ReactNode } from "react";
 import { useEffect, useEffectEvent, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
@@ -9,6 +11,7 @@ import { useSidebar } from "fumadocs-ui/components/sidebar/base";
 
 import { SiteCompactMega } from "@/components/site-compact-mega";
 import { useI18n } from "@/i18n/provider";
+import { isSameDocsPath } from "@/lib/docs-nav-active";
 import { observeUntilElement } from "@/lib/docs-toc-helpers";
 import {
   DOCS_FRAME_CLASS,
@@ -51,6 +54,7 @@ export function DocsMobileSidebarHeader({ className, ...props }: ComponentProps<
 function DocsMobileMega() {
   const { open, setOpen } = useSidebar();
   const { root } = useTreeContext();
+  const pathname = usePathname();
   const { messages, localizedPath } = useI18n();
   const megaRoot = useSyncExternalStore(
     subscribeToMegaRoot,
@@ -101,30 +105,72 @@ function DocsMobileMega() {
       backLabel={messages.hero.nav.back}
       frameClass={DOCS_FRAME_CLASS}
       collapseQuery={DOCS_SIDEBAR_DRAWER_COLLAPSE_QUERY}
-      rootExtra={<DocsMobileMegaNodes nodes={root.children} onNavigate={() => setOpen(false)} />}
+      rootExtra={
+        <DocsMobileMegaNodes
+          nodes={root.children}
+          pathname={pathname}
+          onNavigate={() => setOpen(false)}
+        />
+      }
     />,
     megaRoot,
   );
 }
 
-function DocsMobileMegaLink({ item, onNavigate }: { item: Item; onNavigate: () => void }) {
+function DocsMobileMegaLink({
+  item,
+  pathname,
+  onNavigate,
+}: {
+  item: Item;
+  pathname: string | null;
+  onNavigate: () => void;
+}) {
+  const active = !item.external && isSameDocsPath(pathname, item.url);
+  const linkClassName = cn(
+    `block w-fit rounded-md px-2.5 py-0.5 text-[28px] ${FONT_WEIGHT_NORMAL} leading-[1.2] tracking-[-0.01em] text-foreground`,
+    "transition-colors duration-150 hover:text-foreground/60",
+    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50",
+    "data-[active=true]:bg-foreground/5",
+  );
+
+  if (item.external) {
+    return (
+      <a
+        href={item.url}
+        onClick={onNavigate}
+        target="_blank"
+        rel="noopener noreferrer"
+        data-active={false}
+        className={linkClassName}
+      >
+        {item.name}
+      </a>
+    );
+  }
+
   return (
-    <a
+    <Link
       href={item.url}
       onClick={onNavigate}
-      {...(item.external ? { target: "_blank", rel: "noopener noreferrer" } : {})}
-      className={cn(
-        `block w-fit rounded-sm text-[28px] ${FONT_WEIGHT_NORMAL} leading-[1.2] tracking-[-0.01em] text-foreground`,
-        "transition-colors duration-150 hover:text-foreground/60",
-        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
-      )}
+      data-active={active}
+      aria-current={active ? "page" : undefined}
+      className={linkClassName}
     >
       {item.name}
-    </a>
+    </Link>
   );
 }
 
-function DocsMobileMegaNodes({ nodes, onNavigate }: { nodes: Node[]; onNavigate: () => void }) {
+function DocsMobileMegaNodes({
+  nodes,
+  pathname,
+  onNavigate,
+}: {
+  nodes: Node[];
+  pathname: string | null;
+  onNavigate: () => void;
+}) {
   const parts: ReactNode[] = [];
   let batch: Item[] = [];
 
@@ -136,7 +182,7 @@ function DocsMobileMegaNodes({ nodes, onNavigate }: { nodes: Node[]; onNavigate:
       <ul key={key} className="mt-4 flex flex-col items-start gap-2 first:mt-0">
         {items.map((item) => (
           <li key={item.url}>
-            <DocsMobileMegaLink item={item} onNavigate={onNavigate} />
+            <DocsMobileMegaLink item={item} pathname={pathname} onNavigate={onNavigate} />
           </li>
         ))}
       </ul>,
@@ -168,11 +214,11 @@ function DocsMobileMegaNodes({ nodes, onNavigate }: { nodes: Node[]; onNavigate:
         {node.index ? (
           <ul className="mt-4 flex flex-col items-start gap-2">
             <li>
-              <DocsMobileMegaLink item={node.index} onNavigate={onNavigate} />
+              <DocsMobileMegaLink item={node.index} pathname={pathname} onNavigate={onNavigate} />
             </li>
           </ul>
         ) : null}
-        <DocsMobileMegaNodes nodes={node.children} onNavigate={onNavigate} />
+        <DocsMobileMegaNodes nodes={node.children} pathname={pathname} onNavigate={onNavigate} />
       </div>,
     );
   });
