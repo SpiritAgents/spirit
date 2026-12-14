@@ -240,4 +240,45 @@ mod tests {
             Some("zh-Hant-TW")
         );
     }
+
+    #[test]
+    fn subagent_input_footer_and_mouse_help_copy_match_runtime_behavior_in_all_locales() {
+        for &loc in super::supported_ui_locales() {
+            let footer_input = rust_i18n::t!("tui.subagents.view.footer_input", locale = loc);
+            assert!(
+                !footer_input.contains("|  Y ")
+                    && !footer_input.contains("|  N ")
+                    && !footer_input.contains("|  T "),
+                "locale {loc} footer_input must not advertise disabled Y/N/T hotkeys: {footer_input:?}"
+            );
+            assert!(
+                footer_input.contains("Ctrl+O"),
+                "locale {loc} footer_input should keep Ctrl+O hint: {footer_input:?}"
+            );
+
+            let mouse_help = rust_i18n::t!("tui.help.mouse", locale = loc);
+            let fullscreen_term = rust_i18n::t!("ui.picker.tui.fullscreen", locale = loc);
+            let inline_term = rust_i18n::t!("ui.picker.tui.inline", locale = loc);
+            // Russian inflects adjectives in prepositional case ("полноэкранном" / "встроенном")
+            if loc == "ru" {
+                assert!(
+                    mouse_help.contains("полноэкранном") && mouse_help.contains("встроенном"),
+                    "locale ru mouse help must scope Fullscreen vs Inline: {mouse_help:?}"
+                );
+            } else {
+                assert!(
+                    mouse_help
+                        .to_lowercase()
+                        .contains(&fullscreen_term.to_lowercase()),
+                    "locale {loc} mouse help must scope to fullscreen ({fullscreen_term}): {mouse_help:?}"
+                );
+                assert!(
+                    mouse_help
+                        .to_lowercase()
+                        .contains(&inline_term.to_lowercase()),
+                    "locale {loc} mouse help must mention inline mode ({inline_term}): {mouse_help:?}"
+                );
+            }
+        }
+    }
 }
