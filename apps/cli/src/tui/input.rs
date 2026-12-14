@@ -506,7 +506,7 @@ impl TuiShell {
         self.input.value.insert(idx, ch);
         self.input.cursor += 1;
         if ch == '\n' {
-            self.log_input_edit("insert_char", &ch.to_string(), cursor_before);
+            self.log_input_edit("insert_char", 1, cursor_before);
         }
     }
 
@@ -519,9 +519,10 @@ impl TuiShell {
         let cursor_before = self.input.cursor;
         let idx = self.cursor_byte_index();
         self.input.value.insert_str(idx, text);
-        self.input.cursor += text.chars().count();
+        let inserted_chars = text.chars().count();
+        self.input.cursor += inserted_chars;
         if should_log_input_edit(text) {
-            self.log_input_edit("insert_text", text, cursor_before);
+            self.log_input_edit("insert_text", inserted_chars, cursor_before);
         }
     }
 
@@ -942,15 +943,29 @@ impl TuiShell {
         self.input.set_value_with_edit_reset(value);
     }
 
-    fn log_input_edit(&self, action: &str, text: &str, cursor_before: usize) {
-        logging::log_event(&format!(
-            "[input] {} inserted_chars={} cursor_before={} cursor_after={} total_chars={} preview={}",
+    fn format_input_edit_log(
+        action: &str,
+        inserted_chars: usize,
+        cursor_before: usize,
+        cursor_after: usize,
+        total_chars: usize,
+    ) -> String {
+        format!(
+            "[input] {} inserted_chars={} cursor_before={} cursor_after={} total_chars={}",
+            action, inserted_chars, cursor_before, cursor_after, total_chars,
+        )
+    }
+
+    fn log_input_edit(&self, action: &str, inserted_chars: usize, cursor_before: usize) {
+        if !logging::input_debug_logging_enabled() {
+            return;
+        }
+        logging::log_event(&Self::format_input_edit_log(
             action,
-            text.chars().count(),
+            inserted_chars,
             cursor_before,
             self.input.cursor,
             self.input_len_chars(),
-            truncate_input_log_preview(text, 80),
         ));
     }
 
@@ -1277,5 +1292,15 @@ mod tests {
         assert_eq!(input.value, "/main.rs 你好 世界");
         assert!(input.delete_word_forward());
         assert_eq!(input.value, "main.rs 你好 世界");
+    }
+
+    #[test]
+    fn input_edit_log_omits_plaintext_preview() {
+        let line = super::TuiShell::format_input_edit_log("insert_text", 42, 0, 42, 42);
+        assert_eq!(
+            line,
+            "[input] insert_text inserted_chars=42 cursor_before=0 cursor_after=42 total_chars=42"
+        );
+        assert!(!line.contains("preview="));
     }
 }
