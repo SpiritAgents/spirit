@@ -251,20 +251,22 @@ export class DesktopHostService {
   submitStartImplementing(): Promise<Api.DesktopSnapshot> {
     return this.controllers.conversation.submitStartImplementing();
   }
-  compactHistory(): Promise<Api.DesktopSnapshot> {
-    return this.controllers.conversation.compactHistory();
+  compactHistory(request?: { sessionId?: string }): Promise<Api.DesktopSnapshot> {
+    return this.controllers.conversation.compactHistory(request);
   }
-  exportSession(): Promise<{ snapshot: Api.DesktopSnapshot; path: string }> {
-    return this.controllers.conversation.exportSession();
+  exportSession(request?: {
+    sessionId?: string;
+  }): Promise<{ snapshot: Api.DesktopSnapshot; path: string }> {
+    return this.controllers.conversation.exportSession(request);
   }
   submitUserTurn(request: Api.SubmitUserTurnRequest): Promise<Api.DesktopSnapshot> {
     return this.controllers.conversation.submitUserTurn(request);
   }
-  setLoopEnabled(enabled: boolean): Promise<Api.DesktopSnapshot> {
-    return this.controllers.conversation.setLoopEnabled(enabled);
+  setLoopEnabled(enabled: boolean, sessionId?: string): Promise<Api.DesktopSnapshot> {
+    return this.controllers.conversation.setLoopEnabled(enabled, sessionId);
   }
-  setApprovalLevel(approvalLevel: ApprovalLevel): Promise<Api.DesktopSnapshot> {
-    return this.controllers.conversation.setApprovalLevel(approvalLevel);
+  setApprovalLevel(approvalLevel: ApprovalLevel, sessionId?: string): Promise<Api.DesktopSnapshot> {
+    return this.controllers.conversation.setApprovalLevel(approvalLevel, sessionId);
   }
   setPendingGitBranch(branch: string): Promise<Api.DesktopSnapshot> {
     return this.controllers.conversation.setPendingGitBranch(branch);

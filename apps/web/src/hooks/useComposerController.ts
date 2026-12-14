@@ -79,6 +79,7 @@ export function useComposerController({
     snapshot,
     t,
     activeSessionReadOnly,
+    isPaneIsolated: draft.isPaneIsolated,
     paneSessionId,
     composerSegments: draft.composerSegments,
     composerText: draft.composerText,

@@ -176,11 +176,11 @@ export interface HostApi {
   deleteSkill(request: DeleteSkillRequest): Promise<DesktopSnapshot>;
   submitGitChip(request: SubmitGitChipRequest): Promise<DesktopSnapshot>;
   submitStartImplementing(): Promise<DesktopSnapshot>;
-  exportSession?(): Promise<DesktopSnapshot>;
-  compactHistory(): Promise<DesktopSnapshot>;
+  exportSession?(request?: { sessionId?: string }): Promise<DesktopSnapshot>;
+  compactHistory(request?: { sessionId?: string }): Promise<DesktopSnapshot>;
   submitUserTurn(request: SubmitUserTurnRequest): Promise<DesktopSnapshot>;
-  setLoopEnabled(enabled: boolean): Promise<DesktopSnapshot>;
-  setApprovalLevel(approvalLevel: ApprovalLevel): Promise<DesktopSnapshot>;
+  setLoopEnabled(enabled: boolean, sessionId?: string): Promise<DesktopSnapshot>;
+  setApprovalLevel(approvalLevel: ApprovalLevel, sessionId?: string): Promise<DesktopSnapshot>;
   setPendingGitBranch(branch: string): Promise<DesktopSnapshot>;
   setWorkLocation(workLocation: WorkLocationKind): Promise<DesktopSnapshot>;
   checkoutGitBranch(request: CheckoutGitBranchRequest): Promise<DesktopSnapshot>;

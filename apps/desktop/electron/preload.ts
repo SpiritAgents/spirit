@@ -246,7 +246,6 @@ const REQUEST_WRAPPED_COMMANDS = [
 
 const VOID_COMMANDS = [
   "submitStartImplementing",
-  "compactHistory",
   "mergeWorktreeToMain",
   "pushGitBranch",
   "refreshGitSnapshot",
@@ -302,14 +301,23 @@ const spiritDesktopApi = {
   inspectMcpServer(name) {
     return invokeDesktopCommand("inspectMcpServer", { name });
   },
-  exportSession() {
-    return ipcRenderer.invoke("desktop:export-session");
+  exportSession(request) {
+    return ipcRenderer.invoke("desktop:export-session", request);
   },
-  setLoopEnabled(enabled) {
-    return invokeDesktopCommand("setLoopEnabled", { enabled });
+  compactHistory(request) {
+    return invokeDesktopCommand("compactHistory", request);
   },
-  setApprovalLevel(approvalLevel) {
-    return invokeDesktopCommand("setApprovalLevel", { approvalLevel });
+  setLoopEnabled(enabled, sessionId) {
+    return invokeDesktopCommand("setLoopEnabled", {
+      enabled,
+      ...(sessionId ? { sessionId } : {}),
+    });
+  },
+  setApprovalLevel(approvalLevel, sessionId) {
+    return invokeDesktopCommand("setApprovalLevel", {
+      approvalLevel,
+      ...(sessionId ? { sessionId } : {}),
+    });
   },
   setPendingGitBranch(branch) {
     return invokeDesktopCommand("setPendingGitBranch", { branch });

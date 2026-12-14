@@ -138,7 +138,10 @@ export function buildBoundComposerSurfaceProps({
     onModelServiceTierSelect: runtime.setModelServiceTier,
     onAgentModeChange: dock.onComposerAgentModeChange,
     onLoopEnabledChange: (enabled) => {
-      void runtime.setLoopEnabled(enabled);
+      void runtime.setLoopEnabled(
+        enabled,
+        useIsolatedPaneWorkspace && paneSessionId ? paneSessionId : undefined,
+      );
     },
     richInputRef,
     onKeyDown: dock.onComposerKeyDown,

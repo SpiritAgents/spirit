@@ -130,6 +130,12 @@ export function useSessionRuntime({
         await pending.promise;
       }
 
+      const slashTargetSessionId = waitedForReset
+        ? isRemoteWebHostClient(api.kind)
+          ? webViewingSessionIdRef.current.trim() || webViewingSessionId.trim() || undefined
+          : undefined
+        : request.sessionId?.trim() || undefined;
+
       if (isExportSessionSlashInput(text)) {
         if (hasLocalFiles) {
           setRuntimeError(i18n.t("error.attachmentsNotSupportedWithSlash"));
@@ -142,9 +148,13 @@ export function useSessionRuntime({
 
         setBusyAction("send");
         try {
-          const next = await api.exportSession();
+          const next = await api.exportSession(
+            slashTargetSessionId ? { sessionId: slashTargetSessionId } : undefined,
+          );
           applySnapshot(next);
-          resetComposerAfterSend(settingsRef.current.agentMode);
+          if (!slashTargetSessionId) {
+            resetComposerAfterSend(settingsRef.current.agentMode);
+          }
           setRuntimeError("");
           void refreshSessions();
           return true;
@@ -163,9 +173,13 @@ export function useSessionRuntime({
 
         setBusyAction("send");
         try {
-          const next = await api.compactHistory();
+          const next = await api.compactHistory(
+            slashTargetSessionId ? { sessionId: slashTargetSessionId } : undefined,
+          );
           applySnapshot(next);
-          resetComposerAfterSend(settingsRef.current.agentMode);
+          if (!slashTargetSessionId) {
+            resetComposerAfterSend(settingsRef.current.agentMode);
+          }
           setRuntimeError("");
           void refreshSessions();
           return true;
@@ -381,12 +395,12 @@ export function useSessionRuntime({
   );
 
   const setLoopEnabled = useCallback(
-    async (enabled: boolean): Promise<boolean> => {
+    async (enabled: boolean, sessionId?: string): Promise<boolean> => {
       if (!api) {
         return false;
       }
       try {
-        const next = await api.setLoopEnabled(enabled);
+        const next = await api.setLoopEnabled(enabled, sessionId);
         applySnapshot(next);
         setRuntimeError("");
         void refreshSessions();
@@ -425,12 +439,12 @@ export function useSessionRuntime({
   );
 
   const setApprovalLevel = useCallback(
-    async (approvalLevel: ApprovalLevel): Promise<boolean> => {
+    async (approvalLevel: ApprovalLevel, sessionId?: string): Promise<boolean> => {
       if (!api) {
         return false;
       }
       try {
-        const next = await api.setApprovalLevel(approvalLevel);
+        const next = await api.setApprovalLevel(approvalLevel, sessionId);
         applySnapshot(next);
         setRuntimeError("");
         void refreshSessions();

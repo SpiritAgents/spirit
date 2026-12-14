@@ -353,4 +353,67 @@ describe("createDesktopHttpHost route dispatch and payload validation", () => {
       },
     ]);
   });
+
+  it("forwards optional sessionId on loop, approval level, fork, and compact routes", async () => {
+    const { baseUrl, authHeaders, dispatched } = await startTestHost();
+
+    expect(
+      (
+        await fetch(`${baseUrl}/api/loop`, {
+          method: "POST",
+          headers: authHeaders,
+          body: JSON.stringify({ enabled: true, sessionId: "sess-pane-2" }),
+        })
+      ).status,
+    ).toBe(200);
+
+    expect(
+      (
+        await fetch(`${baseUrl}/api/approval`, {
+          method: "POST",
+          headers: authHeaders,
+          body: JSON.stringify({ approvalLevel: "bypass-approval", sessionId: "sess-pane-2" }),
+        })
+      ).status,
+    ).toBe(200);
+
+    expect(
+      (
+        await fetch(`${baseUrl}/api/fork-session`, {
+          method: "POST",
+          headers: authHeaders,
+          body: JSON.stringify({ messageId: 42, sessionId: "sess-pane-2" }),
+        })
+      ).status,
+    ).toBe(200);
+
+    expect(
+      (
+        await fetch(`${baseUrl}/api/compact`, {
+          method: "POST",
+          headers: authHeaders,
+          body: JSON.stringify({ sessionId: "sess-pane-2" }),
+        })
+      ).status,
+    ).toBe(200);
+
+    expect(dispatched).toEqual([
+      {
+        command: "setLoopEnabled",
+        payload: { enabled: true, sessionId: "sess-pane-2" },
+      },
+      {
+        command: "setApprovalLevel",
+        payload: { approvalLevel: "bypass-approval", sessionId: "sess-pane-2" },
+      },
+      {
+        command: "forkSession",
+        payload: { request: { messageId: 42, sessionId: "sess-pane-2" } },
+      },
+      {
+        command: "compactHistory",
+        payload: { sessionId: "sess-pane-2" },
+      },
+    ]);
+  });
 });

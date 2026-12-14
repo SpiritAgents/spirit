@@ -270,124 +270,145 @@ export class ConversationController {
     });
   }
 
-  async compactHistory(): Promise<DesktopSnapshot> {
+  async compactHistory(request?: { sessionId?: string }): Promise<DesktopSnapshot> {
     return this.ctx.runSerialized(async () => {
       await this.ctx.ensureInitialized(undefined, { fastPath: true });
-      const runtime = this.ctx.requireRuntime();
-      if (this.ctx.activeBundle().activeSession?.readOnly) {
-        throw new Error(i18n.t("error.readonlySessionCompact"));
-      }
-      if (runtime.currentPendingApproval() || runtime.currentPendingQuestions()) {
-        throw new Error(i18n.t("error.pendingApprovalCompact"));
-      }
-      if (runtime.isBusy()) {
-        throw new Error(i18n.t("error.runtimeBusy"));
-      }
+      await withOptionalPaneSessionActivation(
+        this.ctx.sessions.paneSessionScopeContext(),
+        request?.sessionId,
+        async () => {
+          const runtime = this.ctx.requireRuntime();
+          if (this.ctx.activeBundle().activeSession?.readOnly) {
+            throw new Error(i18n.t("error.readonlySessionCompact"));
+          }
+          if (runtime.currentPendingApproval() || runtime.currentPendingQuestions()) {
+            throw new Error(i18n.t("error.pendingApprovalCompact"));
+          }
+          if (runtime.isBusy()) {
+            throw new Error(i18n.t("error.runtimeBusy"));
+          }
 
-      await runtime.startManualHistoryCompaction();
-      try {
-        await runtime.poll();
-        this.ctx.runtime
-          .activeOrchestration()
-          .runtimeEvents.applyRuntimeHostEvents(runtime.drainEvents());
-      } catch (error) {
-        runtime.abort();
-        this.ctx.activeBundle().messageTimeline.abortActiveAssistantSegment();
-        this.ctx.runtime
-          .activeOrchestration()
-          .runtimeEvents.applyRuntimeHostEvents(runtime.drainEvents());
-        throw error;
-      }
+          await runtime.startManualHistoryCompaction();
+          try {
+            await runtime.poll();
+            this.ctx.runtime
+              .activeOrchestration()
+              .runtimeEvents.applyRuntimeHostEvents(runtime.drainEvents());
+          } catch (error) {
+            runtime.abort();
+            this.ctx.activeBundle().messageTimeline.abortActiveAssistantSegment();
+            this.ctx.runtime
+              .activeOrchestration()
+              .runtimeEvents.applyRuntimeHostEvents(runtime.drainEvents());
+            throw error;
+          }
 
-      this.ctx.runtime.activeOrchestration().runtimeEvents.consumeCompletedTurnResult();
-      this.ctx.runtime.activeOrchestration().runtimeEvents.syncPendingToolStates();
-      this.ctx.runtime
-        .activeOrchestration()
-        .runtimeEvents.syncAssistantPrefixFromHistoryBeforeToolRow();
-      await this.ctx.runtime.flushDeferredRuntimeRefreshIfIdle();
+          this.ctx.runtime.activeOrchestration().runtimeEvents.consumeCompletedTurnResult();
+          this.ctx.runtime.activeOrchestration().runtimeEvents.syncPendingToolStates();
+          this.ctx.runtime
+            .activeOrchestration()
+            .runtimeEvents.syncAssistantPrefixFromHistoryBeforeToolRow();
+          await this.ctx.runtime.flushDeferredRuntimeRefreshIfIdle();
+        },
+      );
       return this.ctx.runtime.buildSnapshot();
     });
   }
 
-  async exportSession(): Promise<{ snapshot: DesktopSnapshot; path: string }> {
+  async exportSession(request?: {
+    sessionId?: string;
+  }): Promise<{ snapshot: DesktopSnapshot; path: string }> {
     return this.ctx.runSerialized(async () => {
       await this.ctx.ensureInitialized(undefined, { fastPath: true });
 
-      const state = this.ctx.requireState();
-      const runtime = this.ctx.requireRuntime();
-      const remoteState = await runtime.exportState();
-      const extensionSystemPrompts = await this.ctx.extensions.collectExtensionSystemPrompts();
-      const overlay = overlayExtensionRulesAndSkills(
-        state.metadata.rules.enabledRules,
-        state.metadata.skills.enabledSkillCatalog,
-        state.extensionInstructionContributions,
-      );
-      const rulesSystemPrompt = buildRulesSystemMessage(overlay.rules);
-      const skillsCatalogSystemPrompt = buildSkillsCatalogSystemMessage(overlay.skills);
-      const toolExecutor = await this.ctx.runtime.ensureToolExecutor(undefined, {
-        ensureMcpToolingReady: true,
-      });
-      const mcpCatalogSystemPrompt = buildMcpCatalogSystemMessage(
-        toolExecutor.mcpToolCatalogSnapshot(),
-      );
-      const agentModeSystemPrompt = buildAgentModeSystemMessage(state.metadata.planMetadata);
-      const extensionsSystemPrompt = buildExtensionsSystemMessage(extensionSystemPrompts);
-      const dreamsSystemPrompt = buildDreamsSystemMessage(
-        await buildDreamContextText({
-          workspaceRoot: state.workspaceRoot,
-          gitBranch: state.git.branch,
-        }),
-      );
-      const basicInfoSystemPrompt = buildBasicInfoSystemMessage(
-        buildDesktopRuntimeBasicInfo(
-          state.workspaceRoot,
-          toolExecutor,
-          gitBranchLabelForBasicInfo(state.git),
-          this.ctx.activeBundle().id,
-        ),
-      );
-      const exportedAtUnixSecs = Math.floor(Date.now() / 1000);
-      const filePath = path.join(
-        tmpdir(),
-        `spirit-llm-export-${exportedAtUnixSecs}-${process.pid}.json`,
-      );
-      const exportPayload = {
-        export_version: 2,
-        exported_at_unix_secs: exportedAtUnixSecs,
-        active_model: modelRefKey(state.config.activeModel),
-        working_directory: state.workspaceRoot,
-        system_prompts: remoteState?.systemPrompts ?? {
-          tool_agent: buildToolAgentHostPrompt(
-            state.config.activeModel.name,
-            resolveModelProfile(state.config, state.config.activeModel)?.providerId,
-          ),
-          ...(rulesSystemPrompt === undefined ? {} : { rules: rulesSystemPrompt }),
-          ...(skillsCatalogSystemPrompt === undefined
-            ? {}
-            : { skillsCatalog: skillsCatalogSystemPrompt }),
-          ...(mcpCatalogSystemPrompt === undefined ? {} : { mcpCatalog: mcpCatalogSystemPrompt }),
-          agentMode: agentModeSystemPrompt,
-          ...(extensionsSystemPrompt === undefined ? {} : { extensions: extensionsSystemPrompt }),
-          ...(dreamsSystemPrompt === undefined ? {} : { dreams: dreamsSystemPrompt }),
-          ...(basicInfoSystemPrompt === undefined ? {} : { basicInfo: basicInfoSystemPrompt }),
-          hostUi: buildDesktopUiMarkdownPromptSection(),
+      const filePath = await withOptionalPaneSessionActivation(
+        this.ctx.sessions.paneSessionScopeContext(),
+        request?.sessionId,
+        async () => {
+          const state = this.ctx.requireState();
+          const runtime = this.ctx.requireRuntime();
+          const remoteState = await runtime.exportState();
+          const extensionSystemPrompts = await this.ctx.extensions.collectExtensionSystemPrompts();
+          const overlay = overlayExtensionRulesAndSkills(
+            state.metadata.rules.enabledRules,
+            state.metadata.skills.enabledSkillCatalog,
+            state.extensionInstructionContributions,
+          );
+          const rulesSystemPrompt = buildRulesSystemMessage(overlay.rules);
+          const skillsCatalogSystemPrompt = buildSkillsCatalogSystemMessage(overlay.skills);
+          const toolExecutor = await this.ctx.runtime.ensureToolExecutor(undefined, {
+            ensureMcpToolingReady: true,
+          });
+          const mcpCatalogSystemPrompt = buildMcpCatalogSystemMessage(
+            toolExecutor.mcpToolCatalogSnapshot(),
+          );
+          const agentModeSystemPrompt = buildAgentModeSystemMessage(state.metadata.planMetadata);
+          const extensionsSystemPrompt = buildExtensionsSystemMessage(extensionSystemPrompts);
+          const dreamsSystemPrompt = buildDreamsSystemMessage(
+            await buildDreamContextText({
+              workspaceRoot: state.workspaceRoot,
+              gitBranch: state.git.branch,
+            }),
+          );
+          const basicInfoSystemPrompt = buildBasicInfoSystemMessage(
+            buildDesktopRuntimeBasicInfo(
+              state.workspaceRoot,
+              toolExecutor,
+              gitBranchLabelForBasicInfo(state.git),
+              this.ctx.activeBundle().id,
+            ),
+          );
+          const exportedAtUnixSecs = Math.floor(Date.now() / 1000);
+          const outputPath = path.join(
+            tmpdir(),
+            `spirit-llm-export-${exportedAtUnixSecs}-${process.pid}.json`,
+          );
+          const exportPayload = {
+            export_version: 2,
+            exported_at_unix_secs: exportedAtUnixSecs,
+            active_model: modelRefKey(state.config.activeModel),
+            working_directory: state.workspaceRoot,
+            system_prompts: remoteState?.systemPrompts ?? {
+              tool_agent: buildToolAgentHostPrompt(
+                state.config.activeModel.name,
+                resolveModelProfile(state.config, state.config.activeModel)?.providerId,
+              ),
+              ...(rulesSystemPrompt === undefined ? {} : { rules: rulesSystemPrompt }),
+              ...(skillsCatalogSystemPrompt === undefined
+                ? {}
+                : { skillsCatalog: skillsCatalogSystemPrompt }),
+              ...(mcpCatalogSystemPrompt === undefined
+                ? {}
+                : { mcpCatalog: mcpCatalogSystemPrompt }),
+              agentMode: agentModeSystemPrompt,
+              ...(extensionsSystemPrompt === undefined
+                ? {}
+                : { extensions: extensionsSystemPrompt }),
+              ...(dreamsSystemPrompt === undefined ? {} : { dreams: dreamsSystemPrompt }),
+              ...(basicInfoSystemPrompt === undefined ? {} : { basicInfo: basicInfoSystemPrompt }),
+              hostUi: buildDesktopUiMarkdownPromptSection(),
+            },
+            note: i18n.t("error.exportSessionNote"),
+            message_count: remoteState?.apiMessages.length ?? runtime.history().length,
+            messages: remoteState?.apiMessages ?? exportNeutralHistory([...runtime.history()]),
+            api_request_trace_count:
+              remoteState?.requestTrace.length ?? runtime.requestTrace().length,
+            api_request_trace: remoteState?.requestTrace ?? [...runtime.requestTrace()],
+          };
+
+          await writeFile(outputPath, `${JSON.stringify(exportPayload, null, 2)}\n`, "utf8");
+
+          await this.appendInlineAssistantReply(
+            "/export-session",
+            [i18n.t("error.exportSessionExported"), outputPath].join("\n"),
+          );
+
+          return outputPath;
         },
-        note: i18n.t("error.exportSessionNote"),
-        message_count: remoteState?.apiMessages.length ?? runtime.history().length,
-        messages: remoteState?.apiMessages ?? exportNeutralHistory([...runtime.history()]),
-        api_request_trace_count: remoteState?.requestTrace.length ?? runtime.requestTrace().length,
-        api_request_trace: remoteState?.requestTrace ?? [...runtime.requestTrace()],
-      };
-
-      await writeFile(filePath, `${JSON.stringify(exportPayload, null, 2)}\n`, "utf8");
-
-      const snapshot = await this.appendInlineAssistantReply(
-        "/export-session",
-        [i18n.t("error.exportSessionExported"), filePath].join("\n"),
       );
 
       return {
-        snapshot,
+        snapshot: this.ctx.runtime.buildSnapshot(),
         path: filePath,
       };
     });
@@ -470,29 +491,44 @@ export class ConversationController {
     }, "submit-user-turn");
   }
 
-  async setLoopEnabled(enabled: boolean): Promise<DesktopSnapshot> {
+  async setLoopEnabled(enabled: boolean, sessionId?: string): Promise<DesktopSnapshot> {
     return this.ctx.runSerialized(async () => {
       await this.ctx.ensureInitialized(undefined, { fastPath: true });
-      const bundle = this.ctx.activeBundle();
+      const targetSessionId = sessionId?.trim();
+      const bundle = targetSessionId
+        ? this.ctx.sessionRegistry.get(targetSessionId)
+        : this.ctx.activeBundle();
+      if (!bundle) {
+        throw new Error("Session not found.");
+      }
       bundle.loopEnabled = enabled;
       const toolExecutor = await this.ctx.runtime.ensureToolExecutor(bundle);
       toolExecutor.setLoopToolExposure(enabled);
       bundle.runtime?.setLoopEnabled(enabled);
-      await this.ctx.runtime.persistCurrentSessionIfNeeded();
+      await this.ctx.runtime.persistSessionBundle(bundle);
       return this.ctx.runtime.buildSnapshot();
     });
   }
 
-  async setApprovalLevel(approvalLevel: ApprovalLevel): Promise<DesktopSnapshot> {
+  async setApprovalLevel(
+    approvalLevel: ApprovalLevel,
+    sessionId?: string,
+  ): Promise<DesktopSnapshot> {
     return this.ctx.runSerialized(async () => {
       await this.ctx.ensureInitialized(undefined, { fastPath: true });
       const normalized = normalizeApprovalLevel(approvalLevel);
-      const bundle = this.ctx.activeBundle();
+      const targetSessionId = sessionId?.trim();
+      const bundle = targetSessionId
+        ? this.ctx.sessionRegistry.get(targetSessionId)
+        : this.ctx.activeBundle();
+      if (!bundle) {
+        throw new Error("Session not found.");
+      }
       bundle.approvalLevel = normalized;
       const toolExecutor = await this.ctx.runtime.ensureToolExecutor(bundle);
       toolExecutor.setApprovalLevel(normalized);
       await bundle.runtime?.setApprovalLevel(normalized);
-      await this.ctx.runtime.persistCurrentSessionIfNeeded();
+      await this.ctx.runtime.persistSessionBundle(bundle);
       return this.ctx.runtime.buildSnapshot();
     });
   }

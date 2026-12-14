@@ -882,6 +882,8 @@ export interface ForkSessionRequest {
   messageId: number;
   /** Visible list index; disambiguates duplicate `messageId`s in the timeline. */
   listIndex?: number;
+  /** Target a loaded split pane session instead of the foreground session. */
+  sessionId?: string;
 }
 
 export interface SubmitUserTurnRequest {

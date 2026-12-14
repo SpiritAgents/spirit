@@ -6,7 +6,7 @@ import type { ForkSessionRequest } from "@spiritagent/api/types";
 import type { DesktopSnapshot } from "@spiritagent/api/types";
 import { normalizeTimelineSnapshotForPersistence } from "./chat-schema.js";
 import type { RemoteDesktopRuntime } from "./remote-runtime.js";
-import type { SessionBundle } from "./session-bundle.js";
+import { isSessionBundleBusy, type SessionBundle } from "./session-bundle.js";
 import type { SessionActivationContext } from "./session-activation.js";
 import {
   ensureStoredSessionBundleRegistered,
@@ -104,19 +104,26 @@ export async function forkSessionCommand(
     await ctx.ensureInitialized(undefined, { fastPath: true });
     ctx.clearSubagentViewerTarget();
 
-    if (ctx.isActiveSessionReadOnly()) {
+    const targetSessionId = request.sessionId?.trim();
+    const sourceBundle = targetSessionId
+      ? ctx.sessionRegistry().get(targetSessionId)
+      : ctx.sessionRegistry().getActive();
+    if (!sourceBundle?.activeSession) {
+      throw new Error(targetSessionId ? "Session not found." : i18n.t("error.hostNotInitialized"));
+    }
+
+    const isSourceForeground = ctx.sessionRegistry().getActive() === sourceBundle;
+    if (
+      sourceBundle.activeSession.readOnly ||
+      (isSourceForeground && ctx.isActiveSessionReadOnly())
+    ) {
       throw new Error(i18n.t("error.forkReadOnlySession"));
     }
-    if (ctx.isConversationBusy()) {
+    if (isSessionBundleBusy(sourceBundle) || (isSourceForeground && ctx.isConversationBusy())) {
       throw new Error(i18n.t("error.runtimeBusy"));
     }
     if (!Number.isFinite(request.messageId)) {
       throw new Error(i18n.t("error.invalidMessageId"));
-    }
-
-    const sourceBundle = ctx.sessionRegistry().getActive();
-    if (!sourceBundle?.activeSession) {
-      throw new Error(i18n.t("error.hostNotInitialized"));
     }
 
     const sourceMessages = sourceBundle.messageTimeline.toMessages();
@@ -138,7 +145,10 @@ export async function forkSessionCommand(
     const forkDisplayName = deriveForkedSessionDisplayName(sourceBundle.activeSession.displayName);
     const forkSessionId = await importForkedSession(ctx, {
       sourceBundle,
-      sourceArchive: sourceArchiveForFork(sourceBundle, ctx.requireRuntime()),
+      sourceArchive: sourceArchiveForFork(
+        sourceBundle,
+        isSourceForeground ? (sourceBundle.runtime ?? ctx.requireRuntime()) : sourceBundle.runtime,
+      ),
       anchorIndex,
       title: forkDisplayName,
     });

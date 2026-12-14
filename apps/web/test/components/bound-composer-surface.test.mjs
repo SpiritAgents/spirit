@@ -35,8 +35,8 @@ function createFixtures(overrides = {}) {
     },
     setModelThinkingEnabled: () => {},
     setModelServiceTier: () => {},
-    setLoopEnabled: async (enabled) => {
-      calls.push(["setLoopEnabled", enabled]);
+    setLoopEnabled: async (enabled, sessionId) => {
+      calls.push(["setLoopEnabled", enabled, sessionId]);
     },
     saveLocalImageAs: async () => {},
     ...overrides.runtime,
@@ -110,7 +110,7 @@ describe("buildBoundComposerSurfaceProps", () => {
       ["switchPaneModel", "sess-pane-2", modelB],
       ["setModelEffort", modelB, "high"],
       ["setModelMode", modelB, "fast"],
-      ["setLoopEnabled", false],
+      ["setLoopEnabled", false, "sess-pane-2"],
       ["cursor", 7],
       ["switchPaneModel", "sess-pane-2", modelB],
       ["switchPaneModel", "sess-pane-2", modelB],
@@ -142,6 +142,7 @@ describe("buildBoundComposerSurfaceProps", () => {
     props.onModelSelect(modelB);
     props.onModelEffortSelect(modelB, "medium"); // effortOk=false -> no switch
     props.onModelModeSelect(activeA, "standard"); // same as active -> no switch
+    props.onLoopEnabledChange(true);
 
     await Promise.resolve();
 
@@ -150,6 +151,7 @@ describe("buildBoundComposerSurfaceProps", () => {
       ["setActiveModel", modelB],
       ["setModelEffort", modelB, "medium"],
       ["setModelMode", activeA, "standard"],
+      ["setLoopEnabled", true, undefined],
     ]);
   });
 });
