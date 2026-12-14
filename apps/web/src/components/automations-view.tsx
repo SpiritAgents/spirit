@@ -30,6 +30,7 @@ import {
 } from "@spiritagent/ui/context-menu";
 import { AlertDialog } from "@spiritagent/ui/alert-dialog";
 import { EmptyCard } from "@spiritagent/ui/empty";
+import { ScrollArea } from "@spiritagent/ui/scroll-area";
 import type { DesktopAutomationListItem, DesktopSnapshot } from "@spiritagent/api/types";
 import { buildAutomationTriggerFormatLabels } from "@/lib/automation-trigger-i18n";
 import { formatDesktopAutomationTriggerLabel } from "@/lib/automation-trigger";
@@ -66,6 +67,8 @@ export function AutomationsView({
     useState<DesktopAutomationListItem | null>(null);
   const contextMenuAutomationRef = useRef<DesktopAutomationListItem | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<DesktopAutomationListItem | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const automationById = useMemo(() => {
     const map = new Map<string, DesktopAutomationListItem>();
@@ -101,27 +104,31 @@ export function AutomationsView({
     }
   }, []);
 
-  const handleContextMenuDelete = useCallback((automation: DesktopAutomationListItem) => {
+  const handleRequestDelete = useCallback((automation: DesktopAutomationListItem) => {
     contextMenuAutomationRef.current = null;
     setContextMenuAutomation(null);
+    setDeleteError(null);
     setDeleteTarget(automation);
   }, []);
 
+  const deleteBusy = automationBusy || deleting;
+
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-      {/* Shares the conversation message list's max width and gutter: full width up to
-          the cap, then proportional side margins on narrower windows. */}
-      <div
-        className={cn(
-          "mx-auto flex w-full min-h-0 flex-1 flex-col py-8",
-          CONVERSATION_GUTTER_X,
-          CONVERSATION_MESSAGE_LIST_MAX_W,
-        )}
+    <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+      <ScrollArea
+        overscroll="contain"
+        className="min-h-0 flex-1"
+        type="hover"
+        scrollHideDelay={450}
       >
+        {/* Shares the conversation message list's max width and gutter: full width up to
+            the cap, then proportional side margins on narrower windows. */}
         <div
-          className={
-            items.length === 0 ? "relative min-h-0 flex-1" : "flex min-h-0 flex-1 flex-col gap-4"
-          }
+          className={cn(
+            "mx-auto flex w-full flex-col gap-4 py-8",
+            CONVERSATION_GUTTER_X,
+            CONVERSATION_MESSAGE_LIST_MAX_W,
+          )}
         >
           <div className="relative z-10 flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0 flex-1 space-y-1">
@@ -153,26 +160,16 @@ export function AutomationsView({
             </div>
           </div>
 
-          <AutomationListNav
-            canDeleteAutomation={canDeleteAutomation}
-            contextMenuAutomation={contextMenuAutomation}
-            contextMenuAutomationRef={contextMenuAutomationRef}
-            deleteAutomationBusy={automationBusy}
-            onAutomationContextMenuCapture={handleAutomationContextMenuCapture}
-            onContextMenuOpenChange={handleContextMenuOpenChange}
-            onRequestDelete={handleContextMenuDelete}
-            className={
-              items.length === 0 ? "absolute inset-0 flex items-center justify-center" : undefined
-            }
-          >
-            {items.length === 0 ? (
-              <EmptyCard
-                className="w-full"
-                icon={<Clock strokeWidth={1.75} />}
-                title={t("automations.empty")}
-                description={t("automations.emptyDescription")}
-              />
-            ) : (
+          {items.length > 0 ? (
+            <AutomationListNav
+              canDeleteAutomation={canDeleteAutomation}
+              contextMenuAutomation={contextMenuAutomation}
+              contextMenuAutomationRef={contextMenuAutomationRef}
+              deleteAutomationBusy={deleteBusy}
+              onAutomationContextMenuCapture={handleAutomationContextMenuCapture}
+              onContextMenuOpenChange={handleContextMenuOpenChange}
+              onRequestDelete={handleRequestDelete}
+            >
               <RovingFocusGroup asChild orientation="vertical">
                 <div
                   className={cn(
@@ -185,36 +182,62 @@ export function AutomationsView({
                     <AutomationListRow
                       key={item.id}
                       item={item}
-
                       onOpen={() => onOpenAutomation(item.id)}
                     />
                   ))}
                 </div>
               </RovingFocusGroup>
-            )}
-          </AutomationListNav>
+            </AutomationListNav>
+          ) : null}
         </div>
-      </div>
+      </ScrollArea>
+
+      {items.length === 0 ? (
+        <EmptyCard
+          className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center"
+          icon={<Clock strokeWidth={1.75} />}
+          title={t("automations.empty")}
+          description={t("automations.emptyDescription")}
+        />
+      ) : null}
 
       <AlertDialog
         open={deleteTarget !== null}
         onOpenChange={(open) => {
-          if (!open) {
+          if (!open && !deleteBusy) {
             setDeleteTarget(null);
+            setDeleteError(null);
           }
         }}
         title={t("automations.deleteAutomationConfirmTitle", { name: deleteTarget?.title ?? "" })}
-        description={t("automations.deleteAutomationConfirmDescription")}
+        description={
+          <>
+            {t("automations.deleteAutomationConfirmDescription")}
+            {deleteError ? (
+              <span role="alert" className="mt-2 block text-destructive">
+                {deleteError}
+              </span>
+            ) : null}
+          </>
+        }
         confirmLabel={t("common.delete")}
         cancelLabel={t("common.cancel")}
-        busy={automationBusy}
+        busy={deleteBusy}
         onConfirm={async () => {
           const target = deleteTarget;
           if (!target || !onDeleteAutomation) {
             return;
           }
-          await onDeleteAutomation(target.id);
-          setDeleteTarget(null);
+          setDeleting(true);
+          setDeleteError(null);
+          try {
+            await onDeleteAutomation(target.id);
+            setDeleteTarget(null);
+          } catch (error) {
+            setDeleteError(error instanceof Error ? error.message : String(error));
+          } finally {
+            setDeleting(false);
+          }
         }}
       />
     </div>
@@ -229,7 +252,6 @@ type AutomationListNavProps = {
   onAutomationContextMenuCapture(event: MouseEvent<HTMLElement>): void;
   onContextMenuOpenChange(open: boolean): void;
   onRequestDelete(automation: DesktopAutomationListItem): void;
-  className?: string;
   children: ReactNode;
 };
 
@@ -241,16 +263,12 @@ function AutomationListNav({
   onAutomationContextMenuCapture,
   onContextMenuOpenChange,
   onRequestDelete,
-  className,
   children,
 }: AutomationListNavProps) {
   const { t } = useTranslation();
 
   const list = (
-    <div
-      className={className}
-      onContextMenuCapture={canDeleteAutomation ? onAutomationContextMenuCapture : undefined}
-    >
+    <div onContextMenuCapture={canDeleteAutomation ? onAutomationContextMenuCapture : undefined}>
       {children}
     </div>
   );
@@ -283,11 +301,9 @@ function AutomationListNav({
 
 function AutomationListRow({
   item,
-
   onOpen,
 }: {
   item: DesktopAutomationListItem;
-
   onOpen: () => void;
 }) {
   const { t } = useTranslation();
