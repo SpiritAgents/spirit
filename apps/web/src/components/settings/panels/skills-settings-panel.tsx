@@ -122,43 +122,47 @@ export function SkillsSettingsPanel({
           orientation="vertical"
           className={cn(DESKTOP_SETTINGS_CARD_SURFACE, "divide-y divide-settings-card-divider")}
         >
-          {items.map((item) => (
-            <div
-              key={item.id}
-              className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-start sm:justify-between sm:gap-4"
-            >
-              <div className={cn("min-w-0 flex-1 space-y-1", !item.enabled && "opacity-50")}>
-                <SettingsListItemHeading
-                  title={formatTitleFromId(item.name, {
-                    casingOverrides: WELL_KNOWN_CASING_OVERRIDES,
-                  })}
-                  path={item.shortLabel}
-                  directoryLabel={skillDirectoryLabel(item.shortLabel)}
-                />
-                {markdownToPlainText(item.description) ? (
-                  <p className="text-xs text-muted-foreground">
-                    {markdownToPlainText(item.description)}
-                  </p>
-                ) : null}
-              </div>
-              <RovingFocusItem
-                asChild
-                tabStopId={`skill:${item.rootKind}:${item.name}`}
-                focusable={!skillsBusy}
+          {items.map((item) => {
+            const skillTitle = formatTitleFromId(item.name, {
+              casingOverrides: WELL_KNOWN_CASING_OVERRIDES,
+            });
+            return (
+              <div
+                key={item.id}
+                className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-start sm:justify-between sm:gap-4"
               >
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  className="shrink-0 self-start sm:self-center"
-                  disabled={skillsBusy}
-                  onClick={() => setDeleteTarget({ name: item.name, rootKind: item.rootKind })}
+                <div className={cn("min-w-0 flex-1 space-y-1", !item.enabled && "opacity-50")}>
+                  <SettingsListItemHeading
+                    title={skillTitle}
+                    path={item.shortLabel}
+                    directoryLabel={skillDirectoryLabel(item.shortLabel)}
+                  />
+                  {markdownToPlainText(item.description) ? (
+                    <p className="text-xs text-muted-foreground">
+                      {markdownToPlainText(item.description)}
+                    </p>
+                  ) : null}
+                </div>
+                <RovingFocusItem
+                  asChild
+                  tabStopId={`skill:${item.rootKind}:${item.name}`}
+                  focusable={!skillsBusy}
                 >
-                  {t("common.delete")}
-                </Button>
-              </RovingFocusItem>
-            </div>
-          ))}
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    className="shrink-0 self-start sm:self-center"
+                    disabled={skillsBusy}
+                    aria-label={`${t("common.delete")} ${skillTitle}`}
+                    onClick={() => setDeleteTarget({ name: item.name, rootKind: item.rootKind })}
+                  >
+                    {t("common.delete")}
+                  </Button>
+                </RovingFocusItem>
+              </div>
+            );
+          })}
         </RovingFocusGroup>
       )}
 
