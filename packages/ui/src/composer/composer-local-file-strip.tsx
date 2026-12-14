@@ -1,5 +1,5 @@
 import { X } from "@spiritagent/icons/x";
-import { useState, type KeyboardEvent, type MouseEvent } from "react";
+import { useState, type MouseEvent } from "react";
 
 import { File } from "lucide-react";
 
@@ -47,10 +47,27 @@ function ComposerLocalFileCard({
   const canPreview = canPreviewComposerLocalFileAttachment(attachment) && !imageLoadFailed;
   const removable = !readOnly && Boolean(onRemove);
 
-  const openPreview = (event: MouseEvent | KeyboardEvent) => {
+  const openPreview = (event: MouseEvent<HTMLButtonElement>) => {
     event.stopPropagation();
     setViewerOpen(true);
   };
+
+  const previewAriaLabel = attachment.name
+    ? `${labels.viewLargeImage}: ${attachment.name}`
+    : labels.viewLargeImage;
+
+  const thumbnail = showImage ? (
+    <img
+      src={attachment.previewDataUrl ?? undefined}
+      alt=""
+      className="size-full object-cover"
+      onError={() => setImageLoadFailed(true)}
+    />
+  ) : (
+    <div className="flex size-full items-center justify-center text-muted-foreground">
+      <File className="size-5 shrink-0" aria-hidden strokeWidth={1.75} />
+    </div>
+  );
 
   const handleSaveImage = async () => {
     if (!saveLocalImageAs || saving) {
@@ -69,37 +86,22 @@ function ComposerLocalFileCard({
     <>
       <div
         className={cn(
-          "group relative shrink-0 overflow-hidden rounded-lg border border-border/30 bg-input/40 dark:border-white/[0.07] dark:bg-white/[0.03]",
+          "group relative shrink-0 rounded-lg border border-border/30 bg-input/40 dark:border-white/[0.07] dark:bg-white/[0.03]",
           MEDIA_THUMB_SIZE_CLASS,
-          canPreview && "cursor-zoom-in",
         )}
         title={attachment.name}
-        role={canPreview ? "button" : undefined}
-        tabIndex={canPreview ? 0 : undefined}
-        aria-label={canPreview ? labels.viewLargeImage : attachment.name}
-        onClick={canPreview ? openPreview : undefined}
-        onKeyDown={
-          canPreview
-            ? (event) => {
-                if (event.key === "Enter" || event.key === " ") {
-                  event.preventDefault();
-                  openPreview(event);
-                }
-              }
-            : undefined
-        }
       >
-        {showImage ? (
-          <img
-            src={attachment.previewDataUrl ?? undefined}
-            alt=""
-            className="size-full object-cover"
-            onError={() => setImageLoadFailed(true)}
-          />
+        {canPreview ? (
+          <button
+            type="button"
+            className="block size-full cursor-zoom-in overflow-hidden rounded-[inherit] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+            aria-label={previewAriaLabel}
+            onClick={openPreview}
+          >
+            {thumbnail}
+          </button>
         ) : (
-          <div className="flex size-full items-center justify-center text-muted-foreground">
-            <File className="size-5 shrink-0" aria-hidden strokeWidth={1.75} />
-          </div>
+          <div className="size-full overflow-hidden rounded-[inherit]">{thumbnail}</div>
         )}
         {removable ? (
           <div className="pointer-events-none absolute top-1 right-1 z-10">
