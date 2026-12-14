@@ -184,6 +184,7 @@ pub struct BottomFormView {
     pub selected_field: usize,
     pub scroll_offset: usize,
     pub footer_hint: String,
+    pub error_message: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -229,6 +230,8 @@ pub enum BottomFormFieldEditorView {
         cursor: usize,
         /// When true, field is shown read-only and skipped in field navigation.
         disabled: bool,
+        /// When true, field value is masked on screen (e.g. API keys / tokens).
+        secret: bool,
     },
     Choice {
         options: Vec<String>,

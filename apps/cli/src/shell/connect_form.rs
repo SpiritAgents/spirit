@@ -140,6 +140,7 @@ fn build_text_field(
     help: String,
     placeholder: String,
     value: String,
+    secret: bool,
 ) -> BottomFormFieldView {
     let cursor = value.chars().count();
     BottomFormFieldView {
@@ -150,6 +151,7 @@ fn build_text_field(
             placeholder,
             cursor,
             disabled: false,
+            secret,
         },
     }
 }
@@ -213,6 +215,7 @@ pub(crate) fn new_model_add_form(catalog: Vec<ProviderContributionSummary>) -> B
         selected_field: 0,
         scroll_offset: 0,
         footer_hint: t!("form.model.footer_hint").into_owned(),
+        error_message: None,
     };
     rebuild_model_add_fields(&mut form, None);
     form
@@ -231,17 +234,20 @@ pub(crate) fn new_manual_model_add_form(
                 String::new(),
                 t!("form.model.field.model_name.placeholder").into_owned(),
                 String::new(),
+                false,
             ),
             build_text_field(
                 t!("form.model.field.context_length.label").into_owned(),
                 t!("form.model.field.context_length.help").into_owned(),
                 t!("form.model.field.context_length.placeholder").into_owned(),
                 String::new(),
+                false,
             ),
         ],
         selected_field: 0,
         scroll_offset: 0,
         footer_hint: t!("form.model.footer_hint").into_owned(),
+        error_message: None,
     }
 }
 
@@ -424,6 +430,7 @@ fn rebuild_model_add_fields(
                 help,
                 placeholder,
                 value_as_display_string(current),
+                field.kind == ConnectFormFieldKind::Secret,
             ),
         };
         next_fields.push(view);
@@ -441,6 +448,7 @@ fn rebuild_model_add_fields(
             String::new(),
             t!("form.model.field.model_name.placeholder").into_owned(),
             manual_model_name.clone(),
+            false,
         ));
         next_bindings.push(ModelAddFieldBinding::ManualModelName);
 
@@ -449,6 +457,7 @@ fn rebuild_model_add_fields(
             t!("form.model.field.context_length.help").into_owned(),
             t!("form.model.field.context_length.placeholder").into_owned(),
             manual_context_length.clone(),
+            false,
         ));
         next_bindings.push(ModelAddFieldBinding::ManualContextLength);
     }
@@ -794,6 +803,7 @@ pub(crate) fn new_provider_auth_form(
         selected_field: 0,
         scroll_offset: 0,
         footer_hint: t!("form.model.auth.footer").into_owned(),
+        error_message: None,
     };
     if let Some(step) = step {
         provider_auth_form_apply_step(&mut form, step);
@@ -1361,5 +1371,71 @@ mod tests {
                 context_length: Some(131072),
             }
         );
+    }
+
+    #[test]
+    fn secret_connect_field_maps_to_masked_text_editor() {
+        rust_i18n::set_locale("en-US");
+        let provider = ProviderContributionSummary {
+            extension_id: "built-in/sample-secret".to_string(),
+            provider_id: "sample-secret".to_string(),
+            display_name: "Sample Secret".to_string(),
+            default_display_name: "Sample Secret".to_string(),
+            icon_data_url: None,
+            icon_monochrome: false,
+            featured: false,
+            capabilities: vec!["chat".to_string()],
+            models: ProviderModelsSupport {
+                catalog: true,
+                manual: false,
+            },
+            credential_slots: Vec::new(),
+            config_schema: None,
+            connect_form: ConnectFormDefinition {
+                fields: vec![
+                    ConnectFormField {
+                        key: "apiKey".to_string(),
+                        kind: ConnectFormFieldKind::Secret,
+                        target: ConnectFormFieldTarget::Credential,
+                        label: "API Key".to_string(),
+                        description: None,
+                        placeholder: Some("sk-...".to_string()),
+                        required: true,
+                        default: None,
+                        options: Vec::new(),
+                        help_url: None,
+                        visible_when: None,
+                        env_hint: None,
+                    },
+                    ConnectFormField {
+                        key: "baseUrl".to_string(),
+                        kind: ConnectFormFieldKind::Url,
+                        target: ConnectFormFieldTarget::Config,
+                        label: "Base URL".to_string(),
+                        description: None,
+                        placeholder: None,
+                        required: false,
+                        default: None,
+                        options: Vec::new(),
+                        help_url: None,
+                        visible_when: None,
+                        env_hint: None,
+                    },
+                ],
+            },
+            authorization: None,
+            setup_view: None,
+            catalog_ttl_ms: None,
+        };
+
+        let form = new_model_add_form(vec![provider]);
+        assert!(matches!(
+            form.fields[1].editor,
+            BottomFormFieldEditorView::Text { secret: true, .. }
+        ));
+        assert!(matches!(
+            form.fields[2].editor,
+            BottomFormFieldEditorView::Text { secret: false, .. }
+        ));
     }
 }

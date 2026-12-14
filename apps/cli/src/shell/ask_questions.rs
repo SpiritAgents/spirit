@@ -70,6 +70,7 @@ pub(crate) fn new_form(
         selected_field: 0,
         scroll_offset: 0,
         footer_hint: String::new(),
+        error_message: None,
     }
 }
 

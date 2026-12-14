@@ -241,6 +241,7 @@ impl TuiShell {
         if matches!(form.kind, BottomFormKind::WorkspaceCapabilityTrust { .. }) {
             return;
         }
+        form.error_message = None;
         bottom_form::move_left(form);
     }
 
@@ -255,6 +256,7 @@ impl TuiShell {
         if matches!(form.kind, BottomFormKind::WorkspaceCapabilityTrust { .. }) {
             return;
         }
+        form.error_message = None;
         bottom_form::move_right(form);
     }
 
@@ -302,6 +304,7 @@ impl TuiShell {
             }
             return;
         }
+        form.error_message = None;
         bottom_form::insert_char(form, ch);
     }
 
@@ -323,6 +326,7 @@ impl TuiShell {
             }
             return;
         }
+        form.error_message = None;
         bottom_form::insert_text(form, text);
     }
 
@@ -337,6 +341,7 @@ impl TuiShell {
         if matches!(form.kind, BottomFormKind::WorkspaceCapabilityTrust { .. }) {
             return;
         }
+        form.error_message = None;
         bottom_form::backspace(form);
     }
 
@@ -351,6 +356,7 @@ impl TuiShell {
         if matches!(form.kind, BottomFormKind::WorkspaceCapabilityTrust { .. }) {
             return;
         }
+        form.error_message = None;
         bottom_form::delete(form);
     }
 
@@ -557,19 +563,17 @@ impl TuiShell {
                         self.forms.active = None;
                     }
                     Err(err) => {
-                        self.messages.push(ThreadMessage {
-                            role: MessageRole::Agent,
-                            content: t!("tui.hooks.add_failed", err = err).into_owned(),
-                            tool_block: None,
-                        });
+                        if let Some(active) = self.forms.active.as_mut() {
+                            active.error_message =
+                                Some(t!("tui.hooks.add_failed", err = err).into_owned());
+                        }
                     }
                 },
                 Err(err) => {
-                    self.messages.push(ThreadMessage {
-                        role: MessageRole::Agent,
-                        content: t!("tui.hooks.add_failed", err = err).into_owned(),
-                        tool_block: None,
-                    });
+                    if let Some(active) = self.forms.active.as_mut() {
+                        active.error_message =
+                            Some(t!("tui.hooks.add_failed", err = err).into_owned());
+                    }
                 }
             }
             return;
@@ -579,11 +583,10 @@ impl TuiShell {
             let parsed = match bottom_form::parse_manual_model_add(form) {
                 Ok(v) => v,
                 Err(err) => {
-                    self.messages.push(ThreadMessage {
-                        role: MessageRole::Agent,
-                        content: t!("tui.model_add.validation_failed", err = err).into_owned(),
-                        tool_block: None,
-                    });
+                    if let Some(active) = self.forms.active.as_mut() {
+                        active.error_message =
+                            Some(t!("tui.model_add.validation_failed", err = err).into_owned());
+                    }
                     return;
                 }
             };
@@ -596,11 +599,10 @@ impl TuiShell {
             let parsed = match bottom_form::parse_model_add_connection(form) {
                 Ok(v) => v,
                 Err(err) => {
-                    self.messages.push(ThreadMessage {
-                        role: MessageRole::Agent,
-                        content: t!("tui.model_add.validation_failed", err = err).into_owned(),
-                        tool_block: None,
-                    });
+                    if let Some(active) = self.forms.active.as_mut() {
+                        active.error_message =
+                            Some(t!("tui.model_add.validation_failed", err = err).into_owned());
+                    }
                     return;
                 }
             };
@@ -632,20 +634,18 @@ impl TuiShell {
                         self.sync_mcp_status();
                     }
                     Err(err) => {
-                        self.messages.push(ThreadMessage {
-                            role: MessageRole::Agent,
-                            content: t!("tui.bottom_form.add_failed", err = err).into_owned(),
-                            tool_block: None,
-                        });
+                        if let Some(active) = self.forms.active.as_mut() {
+                            active.error_message =
+                                Some(t!("tui.bottom_form.add_failed", err = err).into_owned());
+                        }
                     }
                 }
             }
             Err(err) => {
-                self.messages.push(ThreadMessage {
-                    role: MessageRole::Agent,
-                    content: t!("tui.bottom_form.add_failed", err = err).into_owned(),
-                    tool_block: None,
-                });
+                if let Some(active) = self.forms.active.as_mut() {
+                    active.error_message =
+                        Some(t!("tui.bottom_form.add_failed", err = err).into_owned());
+                }
             }
         }
     }
@@ -1243,11 +1243,10 @@ impl TuiShell {
                 }
             }
             (Err(err), _) | (_, Err(err)) => {
-                self.messages.push(ThreadMessage {
-                    role: MessageRole::Agent,
-                    content: t!("tui.mcp.prompt_apply_failed", err = err).into_owned(),
-                    tool_block: None,
-                });
+                if let Some(active) = self.forms.active.as_mut() {
+                    active.error_message =
+                        Some(t!("tui.mcp.prompt_apply_failed", err = err).into_owned());
+                }
             }
         }
     }

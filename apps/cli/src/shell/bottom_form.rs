@@ -59,6 +59,7 @@ pub(crate) fn new_mcp_add_form() -> BottomFormView {
                     placeholder: t!("form.mcp.field.name.placeholder").into_owned(),
                     cursor: 0,
                     disabled: false,
+                    secret: false,
                 },
             },
             BottomFormFieldView {
@@ -99,6 +100,7 @@ pub(crate) fn new_mcp_add_form() -> BottomFormView {
                     placeholder: String::new(),
                     cursor: 0,
                     disabled: false,
+                    secret: false,
                 },
             },
             BottomFormFieldView {
@@ -109,12 +111,14 @@ pub(crate) fn new_mcp_add_form() -> BottomFormView {
                     placeholder: String::new(),
                     cursor: 0,
                     disabled: false,
+                    secret: false,
                 },
             },
         ],
         selected_field: MCP_ADD_FIELD_NAME,
         scroll_offset: 0,
         footer_hint: t!("form.mcp.footer_hint").into_owned(),
+        error_message: None,
     };
     sync_mcp_add_form_fields(&mut form);
     form
@@ -147,6 +151,7 @@ pub(crate) fn new_remote_pair_form(enrollment: &Value) -> BottomFormView {
                     placeholder: String::new(),
                     cursor: 0,
                     disabled: true,
+                    secret: false,
                 },
             },
             BottomFormFieldView {
@@ -168,6 +173,7 @@ pub(crate) fn new_remote_pair_form(enrollment: &Value) -> BottomFormView {
         selected_field: 3,
         scroll_offset: 0,
         footer_hint: t!("form.remote.footer").into_owned(),
+        error_message: None,
     }
 }
 
@@ -246,6 +252,7 @@ pub(crate) fn new_hook_add_form(workspace_scope_available: bool) -> BottomFormVi
                     placeholder: t!("form.hooks.field.command.placeholder").into_owned(),
                     cursor: DEFAULT_HOOK_COMMAND.chars().count(),
                     disabled: false,
+                    secret: false,
                 },
             },
             BottomFormFieldView {
@@ -256,6 +263,7 @@ pub(crate) fn new_hook_add_form(workspace_scope_available: bool) -> BottomFormVi
                     placeholder: t!("form.hooks.field.timeout.placeholder").into_owned(),
                     cursor: DEFAULT_HOOK_TIMEOUT.chars().count(),
                     disabled: false,
+                    secret: false,
                 },
             },
             BottomFormFieldView {
@@ -266,6 +274,7 @@ pub(crate) fn new_hook_add_form(workspace_scope_available: bool) -> BottomFormVi
                     placeholder: t!("form.hooks.field.matcher.placeholder").into_owned(),
                     cursor: 0,
                     disabled: false,
+                    secret: false,
                 },
             },
             BottomFormFieldView {
@@ -282,6 +291,7 @@ pub(crate) fn new_hook_add_form(workspace_scope_available: bool) -> BottomFormVi
         selected_field: HOOK_ADD_FIELD_COMMAND,
         scroll_offset: 0,
         footer_hint: t!("form.hooks.footer_hint").into_owned(),
+        error_message: None,
     }
 }
 
@@ -314,6 +324,7 @@ pub(crate) fn new_rules_form(entries: &[RuleEntry]) -> BottomFormView {
         selected_field: 0,
         scroll_offset: 0,
         footer_hint: t!("form.rules.footer_hint").into_owned(),
+        error_message: None,
     };
     ensure_selectable_field(&mut form);
     form
@@ -341,6 +352,7 @@ pub(crate) fn new_skills_form(entries: &[SkillEntry]) -> BottomFormView {
         selected_field: 0,
         scroll_offset: 0,
         footer_hint: t!("form.skills.footer_hint").into_owned(),
+        error_message: None,
     };
     ensure_selectable_field(&mut form);
     form
@@ -361,6 +373,7 @@ pub(crate) fn new_extensions_form(entries: &[CliExtensionEntry]) -> BottomFormVi
         selected_field: 0,
         scroll_offset: 0,
         footer_hint: t!("form.extensions.footer_hint").into_owned(),
+        error_message: None,
     };
     ensure_selectable_field(&mut form);
     form
@@ -416,6 +429,7 @@ pub(crate) fn new_mcp_prompt_form(
                     },
                     cursor: 0,
                     disabled: false,
+                    secret: false,
                 },
             }
         })
@@ -429,6 +443,7 @@ pub(crate) fn new_mcp_prompt_form(
             placeholder: t!("form.prompt.field.user_message.placeholder").into_owned(),
             cursor: initial_user_message.unwrap_or_default().chars().count(),
             disabled: false,
+            secret: false,
         },
     });
 
@@ -443,6 +458,7 @@ pub(crate) fn new_mcp_prompt_form(
         selected_field: 0,
         scroll_offset: 0,
         footer_hint: t!("form.prompt.footer_hint").into_owned(),
+        error_message: None,
     };
     ensure_selectable_field(&mut form);
     form
