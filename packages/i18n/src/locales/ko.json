@@ -1040,7 +1040,8 @@
     "pendingApprovalSend": "승인 또는 설문지를 기다리는 중입니다. 새 메시지를 직접 보낼 수 없습니다.",
     "queuedUserTurnNotFound": "대기 중인 메시지를 찾을 수 없습니다.",
     "completeQuestionnaire": "먼저 설문지를 완료해주세요.",
-    "marketplaceSourceRequired": "마켓플레이스 소스 URL 또는 경로가 필요합니다."
+    "marketplaceSourceRequired": "마켓플레이스 소스 URL 또는 경로가 필요합니다.",
+    "copyToClipboardFailed": "메시지를 클립보드에 복사할 수 없습니다."
   },
   "developmentRenderError": {
     "title": "렌더링 오류",

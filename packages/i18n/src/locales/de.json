@@ -1040,7 +1040,8 @@
     "pendingApprovalSend": "Warte auf Genehmigung oder Fragebogen; neue Nachricht kann nicht gesendet werden.",
     "queuedUserTurnNotFound": "Die in die Warteschlange gestellte Nachricht wurde nicht gefunden.",
     "completeQuestionnaire": "Bitte füllen Sie den Fragebogen zuerst aus.",
-    "marketplaceSourceRequired": "Eine Marketplace-Quell-URL oder ein Pfad ist erforderlich."
+    "marketplaceSourceRequired": "Eine Marketplace-Quell-URL oder ein Pfad ist erforderlich.",
+    "copyToClipboardFailed": "Nachricht konnte nicht in die Zwischenablage kopiert werden."
   },
   "developmentRenderError": {
     "title": "Darstellungsfehler",

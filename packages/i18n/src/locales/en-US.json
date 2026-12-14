@@ -1040,7 +1040,8 @@
     "pendingApprovalSend": "Currently waiting for approval or questionnaire; cannot send a new message directly.",
     "queuedUserTurnNotFound": "Queued message was not found.",
     "completeQuestionnaire": "Please complete the questionnaire first.",
-    "marketplaceSourceRequired": "A marketplace source URL or path is required."
+    "marketplaceSourceRequired": "A marketplace source URL or path is required.",
+    "copyToClipboardFailed": "Could not copy message to clipboard."
   },
   "developmentRenderError": {
     "title": "Render Error",

@@ -1040,7 +1040,8 @@
     "pendingApprovalSend": "当前正在等待审批或问卷，无法直接发送新消息。",
     "queuedUserTurnNotFound": "未找到该排队消息。",
     "completeQuestionnaire": "请先完成问卷。",
-    "marketplaceSourceRequired": "需要市场来源的 URL 或路径。"
+    "marketplaceSourceRequired": "需要市场来源的 URL 或路径。",
+    "copyToClipboardFailed": "无法将消息复制到剪贴板。"
   },
   "developmentRenderError": {
     "title": "渲染出错",

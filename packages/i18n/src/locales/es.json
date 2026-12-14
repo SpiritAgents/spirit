@@ -1040,7 +1040,8 @@
     "pendingApprovalSend": "Actualmente esperando aprobación o cuestionario; no se puede enviar un nuevo mensaje directamente.",
     "queuedUserTurnNotFound": "Mensaje en cola no encontrado.",
     "completeQuestionnaire": "Complete primero el cuestionario.",
-    "marketplaceSourceRequired": "Se requiere una URL o ruta de origen del mercado."
+    "marketplaceSourceRequired": "Se requiere una URL o ruta de origen del mercado.",
+    "copyToClipboardFailed": "No se pudo copiar el mensaje al portapapeles."
   },
   "developmentRenderError": {
     "title": "Error de renderizado",

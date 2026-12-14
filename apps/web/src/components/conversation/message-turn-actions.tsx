@@ -8,6 +8,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@spiritagent/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@spiritagent/ui/tooltip";
 import { DESKTOP_INSTANT_HOVER_OVERLAY } from "@/lib/desktop-chrome";
+import { showDesktopErrorToast } from "@/lib/desktop-error-toast";
 import { formatRelativeTime } from "@spiritagent/ui/rendering/format-relative-time";
 import { MESSAGE_TURN_ACTION_HIDDEN_CLASSES } from "@/lib/message-turn-actions-ui";
 import { cn } from "@spiritagent/ui/cn";
@@ -44,14 +45,19 @@ export function MessageTurnActions({
 }) {
   const { t, i18n } = useTranslation();
   const [copied, setCopied] = useState(false);
+  const [focusWithin, setFocusWithin] = useState(false);
   const [, setRelativeTimeTick] = useState(0);
   const copyResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mountedRef = useRef(true);
 
   const hasCompletedAt =
     typeof completedAt === "string" && Number.isFinite(Date.parse(completedAt));
+  const turnActionsRevealed = turnActionsHoverRevealed || focusWithin;
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
       if (copyResetTimerRef.current !== null) {
         clearTimeout(copyResetTimerRef.current);
       }
@@ -59,7 +65,7 @@ export function MessageTurnActions({
   }, []);
 
   useEffect(() => {
-    if (!hasCompletedAt || !turnActionsHoverRevealed) {
+    if (!hasCompletedAt || !turnActionsRevealed) {
       return;
     }
     const intervalId = setInterval(() => {
@@ -68,7 +74,7 @@ export function MessageTurnActions({
     return () => {
       clearInterval(intervalId);
     };
-  }, [hasCompletedAt, turnActionsHoverRevealed]);
+  }, [hasCompletedAt, turnActionsRevealed]);
 
   const showContinue = showContinueButton && Boolean(continueTarget);
   const hasActionButtons = showCopy || showFork || showContinue;
@@ -76,7 +82,7 @@ export function MessageTurnActions({
     return null;
   }
 
-  const turnActionsHidden = !turnActionsAlwaysVisible && !turnActionsHoverRevealed;
+  const turnActionsHidden = !turnActionsAlwaysVisible && !turnActionsRevealed;
 
   const turnActionButtonClass = cn(
     "shrink-0 text-muted-foreground hover:!text-muted-foreground focus-visible:!text-muted-foreground",
@@ -89,24 +95,47 @@ export function MessageTurnActions({
   );
 
   const handleCopyClick = () => {
-    void Promise.resolve(onCopy()).then((ok) => {
-      if (ok === false) {
-        return;
-      }
-      setCopied(true);
-      if (copyResetTimerRef.current !== null) {
-        clearTimeout(copyResetTimerRef.current);
-      }
-      copyResetTimerRef.current = setTimeout(() => {
-        setCopied(false);
-        copyResetTimerRef.current = null;
-      }, 1500);
-    });
+    void Promise.resolve()
+      .then(() => onCopy())
+      .then(
+        (ok) => {
+          if (!mountedRef.current) {
+            return;
+          }
+          if (ok === false) {
+            showDesktopErrorToast(t("error.copyToClipboardFailed"), "turn-copy-failed");
+            return;
+          }
+          setCopied(true);
+          if (copyResetTimerRef.current !== null) {
+            clearTimeout(copyResetTimerRef.current);
+          }
+          copyResetTimerRef.current = setTimeout(() => {
+            setCopied(false);
+            copyResetTimerRef.current = null;
+          }, 1500);
+        },
+        () => {
+          if (!mountedRef.current) {
+            return;
+          }
+          showDesktopErrorToast(t("error.copyToClipboardFailed"), "turn-copy-failed");
+        },
+      );
   };
 
   return (
     <div
-      className={cn("flex items-center justify-start gap-0.5 pt-1", hasActionButtons && "-ml-1.5")}
+      className={cn(
+        "group/turn-actions flex items-center justify-start gap-0.5 pt-1",
+        hasActionButtons && "-ml-1.5",
+      )}
+      onFocus={() => setFocusWithin(true)}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+          setFocusWithin(false);
+        }
+      }}
     >
       {showCopy ? (
         <Tooltip delayDuration={300} disableHoverableContent>
@@ -192,7 +221,7 @@ export function MessageTurnActions({
           className={cn(
             "select-none text-xs leading-none tabular-nums text-muted-foreground",
             hasActionButtons && "ml-1",
-            !turnActionsHoverRevealed && "pointer-events-none opacity-0",
+            !turnActionsRevealed && "pointer-events-none opacity-0",
           )}
         >
           {formatRelativeTime(completedAt, i18n.language, {
