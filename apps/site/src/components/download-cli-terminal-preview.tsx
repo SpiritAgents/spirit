@@ -117,7 +117,7 @@ export function DownloadCliTerminalPreview({ className }: DownloadCliTerminalPre
           {composerLines.top}
           {"\n"}
           {"│"}
-          <span className="animate-pulse text-foreground">█</span>
+          <span className="animate-pulse text-foreground motion-reduce:animate-none">█</span>
           {composerLines.trailingSpaces}
           {"│"}
           {"\n"}

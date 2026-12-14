@@ -67,6 +67,7 @@ import {
   isNestedDesktopPreview,
   useDesktopPreviewDensity,
 } from "@/contexts/desktop-preview-density-context";
+import { usePrefersReducedMotion } from "@/lib/use-media-query";
 import { cn } from "@spiritagent/ui/cn";
 import type { ConversationMessageSnapshot } from "@/types/spirit-desktop";
 
@@ -137,6 +138,87 @@ function buildDefaultEndSnapshot(
   ];
 }
 
+function buildAgentPlanEndSnapshot(
+  copy: Messages["desktop"]["conversation"]["agentDemo"],
+): ConversationMessageSnapshot[] {
+  return [
+    {
+      id: 1,
+      role: "user",
+      content: copy.demoUserPrompt,
+      pending: false,
+    },
+    {
+      id: 2,
+      role: "assistant",
+      content: "",
+      aux: { thinking: copy.demoThinkingText },
+      pending: false,
+    },
+    {
+      id: 3,
+      role: "assistant",
+      content: "",
+      tool: buildAgentImageSucceededTool("tool-static-agent-image", copy),
+      pending: false,
+    },
+    {
+      id: 4,
+      role: "assistant",
+      content: "",
+      tool: buildAgentCreatePlanSucceededTool("tool-static-agent-plan", copy),
+      pending: false,
+    },
+    {
+      id: 5,
+      role: "assistant",
+      content: copy.demoAssistantResponse,
+      pending: false,
+    },
+  ];
+}
+
+function buildDesignModeEndSnapshot(
+  copy: Messages["desktop"]["conversation"]["designDemo"],
+): ConversationMessageSnapshot[] {
+  return [
+    {
+      id: 1,
+      role: "user",
+      content: copy.demoUserPrompt,
+      browserElements: [
+        {
+          id: "design-mode-headline",
+          tagName: "h1",
+          url: DESIGN_MODE_BROWSER_URL,
+          pageUrl: DESIGN_MODE_BROWSER_URL,
+        },
+      ],
+      pending: false,
+    },
+    {
+      id: 2,
+      role: "assistant",
+      content: "",
+      aux: { thinking: copy.demoThinkingText },
+      pending: false,
+    },
+    {
+      id: 3,
+      role: "assistant",
+      content: "",
+      tool: buildDesignModeEditSucceededTool("tool-static-design-edit", copy),
+      pending: false,
+    },
+    {
+      id: 4,
+      role: "assistant",
+      content: copy.demoAssistantResponse,
+      pending: false,
+    },
+  ];
+}
+
 const DEMO_START_DELAY_MS = 900;
 const DEMO_TYPE_SPEED_MS = 30;
 const DEMO_SEND_DELAY_MS = 260;
@@ -173,6 +255,7 @@ export function DesktopConversationPreview({
   designModeUserInteractRef,
 }: DesktopConversationPreviewProps) {
   const { messages: i18nMessages } = useI18n();
+  const prefersReducedMotion = usePrefersReducedMotion();
   const previewDensity = useDesktopPreviewDensity();
   const nestedPreview = isNestedDesktopPreview(previewDensity);
   const conversationCopy = i18nMessages.desktop.conversation;
@@ -427,7 +510,11 @@ export function DesktopConversationPreview({
   }, [messages]);
 
   useEffect(() => {
-    if ((demoVariant !== "agentPlan" && demoVariant !== "designMode") || !demoPlaybackActive) {
+    if (
+      (demoVariant !== "agentPlan" && demoVariant !== "designMode") ||
+      !demoPlaybackActive ||
+      prefersReducedMotion
+    ) {
       return;
     }
     const node = rootRef.current;
@@ -462,6 +549,7 @@ export function DesktopConversationPreview({
     clearResumeTimer,
     demoVariant,
     demoPlaybackActive,
+    prefersReducedMotion,
     resetConversation,
     resumeTimeoutRef,
     rootRef,
@@ -474,7 +562,7 @@ export function DesktopConversationPreview({
     }
 
     designModeUserInteractRef.current = () => {
-      if (!demoPlaybackActive) {
+      if (!demoPlaybackActive || prefersReducedMotion) {
         return;
       }
       stopDemo(false);
@@ -494,6 +582,7 @@ export function DesktopConversationPreview({
     demoPlaybackActive,
     demoVariant,
     designModeUserInteractRef,
+    prefersReducedMotion,
     resetConversation,
     resumeTimeoutRef,
     stopDemo,
@@ -534,6 +623,45 @@ export function DesktopConversationPreview({
       clearResumeTimer();
       queueMicrotask(resetIfCurrent);
       startDemoCycleRef.current = null;
+      return;
+    }
+
+    if (prefersReducedMotion) {
+      interruptedRef.current = true;
+      demoActiveRef.current = false;
+      clearDemoTimers();
+      clearManualResponseTimer();
+      clearResumeTimer();
+      startDemoCycleRef.current = null;
+      const staticMessages =
+        demoVariant === "agentPlan"
+          ? buildAgentPlanEndSnapshot(agentDemoCopy)
+          : demoVariant === "designMode"
+            ? buildDesignModeEndSnapshot(designDemoCopy)
+            : buildDefaultEndSnapshot(conversationCopy);
+      nextMessageIdRef.current = staticMessages.length + 1;
+      queueMicrotask(() => {
+        if (demoResetGenerationRef.current !== resetGeneration) {
+          return;
+        }
+        setComposer("");
+        setBrowserElementAttachments([]);
+        setBusy(false);
+        setMessages(staticMessages);
+        if (demoVariant === "agentPlan") {
+          onPlanContentUpdateRef.current?.(agentDemoCopy.planMarkdown);
+          onPlanRevealRef.current?.();
+          onWorkspaceToolsOpenRef.current?.();
+        } else if (demoVariant === "designMode") {
+          onDesignModeStateChangeRef.current?.({
+            pickerActive: false,
+            hoverTarget: null,
+            selectedTarget: null,
+            showCursor: false,
+            headlineVariant: "improved",
+          });
+        }
+      });
       return;
     }
 
@@ -1223,6 +1351,7 @@ export function DesktopConversationPreview({
     demoVariant,
     designDemoCopy,
     nextMessageIdRef,
+    prefersReducedMotion,
     resetConversation,
     scheduleDemo,
     scheduleThinkingStream,

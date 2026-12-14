@@ -14,6 +14,7 @@ import {
   getCompletionDemoGhostText,
 } from "@/lib/landing-code-completion-demo-script";
 import { preloadLandingCodeHighlighter } from "@/lib/landing-code-completion-highlighter";
+import { usePrefersReducedMotion } from "@/lib/use-media-query";
 import { cn } from "@spiritagent/ui/cn";
 
 type LandingCodeCompletionDemoProps = {
@@ -22,15 +23,25 @@ type LandingCodeCompletionDemoProps = {
 
 export function LandingCodeCompletionDemo({ className }: LandingCodeCompletionDemoProps) {
   const { ref, inView } = useLandingSectionInView(0.15);
+  const prefersReducedMotion = usePrefersReducedMotion();
   const [acceptedCount, setAcceptedCount] = useState(0);
   const [ghostVisible, setGhostVisible] = useState(false);
   const [resetFading, setResetFading] = useState(false);
   const timersRef = useRef<number[]>([]);
 
-  const solidText = useMemo(() => buildCompletionDemoSolidText(acceptedCount), [acceptedCount]);
+  const effectiveAcceptedCount = prefersReducedMotion
+    ? COMPLETION_DEMO_STEPS.length
+    : acceptedCount;
+  const effectiveGhostVisible = prefersReducedMotion ? false : ghostVisible;
+  const effectiveResetFading = prefersReducedMotion ? false : resetFading;
+
+  const solidText = useMemo(
+    () => buildCompletionDemoSolidText(effectiveAcceptedCount),
+    [effectiveAcceptedCount],
+  );
   const ghostText = useMemo(
-    () => getCompletionDemoGhostText(acceptedCount, ghostVisible),
-    [acceptedCount, ghostVisible],
+    () => getCompletionDemoGhostText(effectiveAcceptedCount, effectiveGhostVisible),
+    [effectiveAcceptedCount, effectiveGhostVisible],
   );
   const [previousInView, setPreviousInView] = useState(inView);
   if (previousInView !== inView) {
@@ -50,7 +61,7 @@ export function LandingCodeCompletionDemo({ className }: LandingCodeCompletionDe
     timersRef.current.forEach((id) => window.clearTimeout(id));
     timersRef.current = [];
 
-    if (!inView) {
+    if (!inView || prefersReducedMotion) {
       return;
     }
 
@@ -103,7 +114,7 @@ export function LandingCodeCompletionDemo({ className }: LandingCodeCompletionDe
       timersRef.current.forEach((id) => window.clearTimeout(id));
       timersRef.current = [];
     };
-  }, [inView]);
+  }, [inView, prefersReducedMotion]);
 
   return (
     <div ref={ref} aria-hidden className={cn("pointer-events-none select-none", className)}>
@@ -111,7 +122,7 @@ export function LandingCodeCompletionDemo({ className }: LandingCodeCompletionDe
         active={inView}
         solidText={solidText}
         ghostText={ghostText}
-        resetFading={resetFading}
+        resetFading={effectiveResetFading}
         className="h-full w-full"
       />
     </div>
