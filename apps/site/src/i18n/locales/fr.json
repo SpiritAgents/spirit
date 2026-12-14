@@ -233,7 +233,11 @@
   },
   "landing": {
     "sectionAria": "Contenu de {{product.name}}",
-    "featureHeading": ["Vos modèles.", "Vos clés.", "Votre contrôle."],
+    "featureHeading": [
+      "Vos modèles.",
+      "Vos clés.",
+      "Votre contrôle."
+    ],
     "featureBody": "{{product.name}} ne vous enferme pas dans une stack hébergée. Apportez une clé de n'importe quel fournisseur, ajoutez-la une fois, et utilisez le même workflow d'agent sur tous.",
     "agent": {
       "sectionAria": "Productivité de {{product.name}}",
@@ -301,5 +305,11 @@
     "closeSearch": "Fermer la recherche",
     "previousPage": "Page précédente",
     "nextPage": "Page suivante"
+  },
+  "notFound": {
+    "title": "Page introuvable",
+    "description": "La page que vous recherchez n'existe pas ou a été déplacée.",
+    "backHome": "Retour à l'accueil",
+    "browseDocs": "Parcourir la documentation"
   }
 }

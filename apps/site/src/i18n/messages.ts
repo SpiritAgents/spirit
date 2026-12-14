@@ -332,6 +332,12 @@ export type Messages = {
     previousPage: string;
     nextPage: string;
   };
+  notFound: {
+    title: string;
+    description: string;
+    backHome: string;
+    browseDocs: string;
+  };
 };
 
 export const messagesByLocale: Record<AppLocale, Messages> = {
