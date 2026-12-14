@@ -33,7 +33,8 @@
     "done": "完了",
     "appearanceTitle": "外観",
     "connectTitle": "プロバイダに接続",
-    "attributionTitle": "アトリビューション"
+    "attributionTitle": "アトリビューション",
+    "saveFailed": "セットアップを完了できませんでした。もう一度お試しください。"
   },
   "settings": {
     "title": "設定",

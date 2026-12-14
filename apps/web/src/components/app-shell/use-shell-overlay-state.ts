@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 
 import { getElectronShellBridge } from "@/adapters/electron";
 import type { DesktopRuntime } from "@/hooks/useDesktopRuntime";
@@ -39,7 +39,7 @@ export interface ShellOverlayState {
   shellUnderlayHidden: boolean;
   setLaunchSplashPhase: (phase: ShellOverlayPhase) => void;
   setOnboardingPhase: (phase: ShellOverlayPhase) => void;
-  handleOnboardingDone: () => void;
+  handleOnboardingDone: () => Promise<boolean>;
 }
 
 /**
@@ -57,6 +57,7 @@ export function useShellOverlayState({
   const [onboardingDismissed, setOnboardingDismissed] = useState(false);
   const [launchSplashPhase, setLaunchSplashPhase] = useState<ShellOverlayPhase>("gone");
   const [onboardingPhase, setOnboardingPhase] = useState<ShellOverlayPhase>("gone");
+  const onboardingDonePromiseRef = useRef<Promise<boolean> | null>(null);
 
   // Snapshot is the source of truth once ready. Before that, a sync on-disk read (same pattern as
   // translucency) is the only allowed source: the settings default onboardingCompleted:false must
@@ -135,11 +136,26 @@ export function useShellOverlayState({
     getElectronShellBridge()?.notifyLaunchSplashReady();
   }, [authGateBlocksLaunchSplash, launchSplashActive, onboardingPhase, onboardingVisible]);
 
-  const handleOnboardingDone = useCallback(() => {
-    void (async () => {
-      await saveSettingsPatch({ onboardingCompleted: true });
-      setOnboardingDismissed(true);
+  const handleOnboardingDone = useCallback(async (): Promise<boolean> => {
+    if (onboardingDonePromiseRef.current) {
+      return onboardingDonePromiseRef.current;
+    }
+    const task = (async (): Promise<boolean> => {
+      try {
+        const saved = await saveSettingsPatch({ onboardingCompleted: true });
+        if (saved === false) {
+          return false;
+        }
+        setOnboardingDismissed(true);
+        return true;
+      } catch {
+        return false;
+      } finally {
+        onboardingDonePromiseRef.current = null;
+      }
     })();
+    onboardingDonePromiseRef.current = task;
+    return task;
   }, [saveSettingsPatch]);
 
   return {

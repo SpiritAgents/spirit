@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -58,7 +59,7 @@ const SHIMMER_FINISH_BEFORE_ITERATION_MS = 120;
 
 /** Reads the remaining time until the current shimmer sweep round ends (Web Animations API, slightly ahead of the iteration boundary). */
 function readShimmerRemainingMs(el: HTMLElement): number {
-  const anim = el.getAnimations()[0];
+  const anim = typeof el.getAnimations === "function" ? el.getAnimations()[0] : undefined;
   if (anim != null && anim.currentTime != null) {
     const timing = anim.effect?.getComputedTiming();
     const duration =
@@ -106,7 +107,7 @@ type OnboardingWizardProps = {
   onProviderAuthCancel: (request: ProviderAuthCancelRequest) => Promise<{ ok: true }>;
   onOpenExternalUrl?: (url: string) => Promise<void>;
   /** Clicking Done: the host persists onboardingCompleted and closes the wizard. */
-  onDone: () => void;
+  onDone: () => Promise<boolean | void> | void;
   /** Phase changes during the mount lifetime (so the host does not reveal app-body early, before leaving). */
   onPhaseChange?: (phase: ShellOverlayPhase) => void;
 };
@@ -143,8 +144,21 @@ export function OnboardingWizard({
   onDone,
   onPhaseChange,
 }: OnboardingWizardProps) {
+  const { t } = useTranslation();
+  const headingId = useId();
+  const activeStepContainerRef = useRef<HTMLDivElement>(null);
   const [phase, setPhase] = useState<WizardPhase>(() => (active ? "running" : "gone"));
   const [step, setStep] = useState<OnboardingStep>(1);
+  const [doneBusy, setDoneBusy] = useState(false);
+  const [doneError, setDoneError] = useState<string | null>(null);
+  const doneBusyRef = useRef(false);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   /**
    * Most recent navigation direction. Must be independent state rather than derived from
    * leavingStep: a derived value would fall back once the exiting node is cleared, renaming the
@@ -194,10 +208,11 @@ export function OnboardingWizard({
 
   const goToStep = useCallback(
     (next: OnboardingStep) => {
-      if (next === step) {
+      if (next === step || doneBusyRef.current) {
         return;
       }
       const nextDirection: StepDirection = next > step ? "forward" : "backward";
+      setDoneError(null);
       setHasManualNavigation(true);
       setDirection(nextDirection);
       setLeavingStep({
@@ -209,6 +224,44 @@ export function OnboardingWizard({
     },
     [step],
   );
+
+  const handleDone = useCallback(async () => {
+    if (doneBusyRef.current) {
+      return;
+    }
+    doneBusyRef.current = true;
+    setDoneBusy(true);
+    setDoneError(null);
+    try {
+      const result = await onDone();
+      if (mountedRef.current && result === false) {
+        setDoneError(t("onboarding.saveFailed"));
+      }
+    } catch (error) {
+      if (mountedRef.current) {
+        setDoneError(
+          error instanceof Error && error.message.trim()
+            ? error.message
+            : t("onboarding.saveFailed"),
+        );
+      }
+    } finally {
+      doneBusyRef.current = false;
+      if (mountedRef.current) {
+        setDoneBusy(false);
+      }
+    }
+  }, [onDone, t]);
+
+  useEffect(() => {
+    if (!active || phase !== "running") {
+      return;
+    }
+    const heading = activeStepContainerRef.current?.querySelector<HTMLElement>(
+      `[data-oobe-step="${step}"] h1`,
+    );
+    heading?.focus({ preventScroll: true });
+  }, [active, phase, step]);
 
   const swipeTrackerRef = useRef<ReturnType<typeof createOnboardingTrackpadSwipeTracker> | null>(
     null,
@@ -226,12 +279,12 @@ export function OnboardingWizard({
       if (step < 4) {
         goToStep((step + 1) as OnboardingStep);
       } else {
-        onDone();
+        void handleDone();
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [active, goToStep, onDone, phase, step]);
+  }, [active, goToStep, handleDone, phase, step]);
 
   useEffect(() => {
     if (!active || phase !== "running" || !isMacDesktopPlatform()) {
@@ -278,12 +331,14 @@ export function OnboardingWizard({
     target: OnboardingStep,
     options?: Pick<LeavingStepState, "connectBottomFade"> & { leaving?: boolean },
   ): ReactNode => {
+    const activeHeadingId = options?.leaving ? undefined : headingId;
     switch (target) {
       case 1:
-        return <OnboardingWelcomeStep onContinue={() => goToStep(2)} />;
+        return <OnboardingWelcomeStep headingId={activeHeadingId} onContinue={() => goToStep(2)} />;
       case 2:
         return (
           <OnboardingAppearanceStep
+            headingId={activeHeadingId}
             settings={settings}
             onSavePatch={onSavePatch}
             onBack={() => goToStep(1)}
@@ -293,6 +348,7 @@ export function OnboardingWizard({
       case 3:
         return (
           <OnboardingConnectStep
+            headingId={activeHeadingId}
             modelsBusy={modelsBusy}
             providerCatalog={providerCatalog}
             onProviderConnect={onProviderConnect}
@@ -312,10 +368,13 @@ export function OnboardingWizard({
       case 4:
         return (
           <OnboardingAttributionStep
+            headingId={activeHeadingId}
             settings={settings}
             onSavePatch={onSavePatch}
             onBack={() => goToStep(3)}
-            onDone={onDone}
+            onDone={() => void handleDone()}
+            doneBusy={doneBusy}
+            doneError={doneError}
           />
         );
     }
@@ -324,6 +383,9 @@ export function OnboardingWizard({
   return (
     <div
       data-spirit-surface="onboarding-wizard"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby={headingId}
       aria-hidden={exiting}
       className={cn(
         // z-40: below Radix overlays (Dialog/Select etc. at z-50) so dialogs inside the wizard can
@@ -335,11 +397,12 @@ export function OnboardingWizard({
         exiting ? "pointer-events-none opacity-0" : "opacity-100",
       )}
     >
-      <div className="relative min-h-0 flex-1">
+      <div ref={activeStepContainerRef} className="relative min-h-0 flex-1">
         {leavingStep !== null ? (
           <div
             key={`oobe-leaving-${leavingStep.step}`}
             aria-hidden
+            inert
             className={cn(
               "pointer-events-none absolute inset-0",
               leavingStep.direction === "forward"
@@ -355,6 +418,7 @@ export function OnboardingWizard({
         ) : null}
         <div
           key={`oobe-step-${step}`}
+          data-oobe-step={step}
           className={cn(
             "absolute inset-0",
             hasManualNavigation &&
@@ -372,14 +436,18 @@ export function OnboardingWizard({
 
 /** Shared layout + bottom navigation row for Step 2/3. */
 function OnboardingStepShell({
+  headingId,
   title,
   children,
   footer,
+  error,
   contentLayout = "spread",
 }: {
+  headingId?: string;
   title: string;
   children: ReactNode;
   footer: ReactNode;
+  error?: string | null;
   /**
    * spread: title top-aligned, content area flex-1 (Step 3's long list).
    * centered: title and content vertically centered as a group, title directly above the content (Step 2).
@@ -390,13 +458,23 @@ function OnboardingStepShell({
     return (
       <div className="flex h-full min-h-0 flex-col items-center px-8 pb-8">
         <div className="flex min-h-0 w-full flex-1 flex-col items-center justify-center">
-          <h1 {...oobeBlockProps(0)} className={cn("shrink-0", DESKTOP_PAGE_TITLE_CLASS)}>
+          <h1
+            id={headingId}
+            tabIndex={-1}
+            {...oobeBlockProps(0)}
+            className={cn("shrink-0 outline-none", DESKTOP_PAGE_TITLE_CLASS)}
+          >
             {title}
           </h1>
           <div {...oobeBlockProps(1)} className="flex w-full flex-col items-center pt-8">
             {children}
           </div>
         </div>
+        {error ? (
+          <p role="alert" className="pt-3 text-center text-xs text-destructive">
+            {error}
+          </p>
+        ) : null}
         <div {...oobeBlockProps(2)} className="flex shrink-0 items-center gap-3 pt-6">
           {footer}
         </div>
@@ -406,12 +484,22 @@ function OnboardingStepShell({
 
   return (
     <div className="flex h-full min-h-0 flex-col items-center px-8 pt-14 pb-8">
-      <h1 {...oobeBlockProps(0)} className={cn("shrink-0", DESKTOP_PAGE_TITLE_CLASS)}>
+      <h1
+        id={headingId}
+        tabIndex={-1}
+        {...oobeBlockProps(0)}
+        className={cn("shrink-0 outline-none", DESKTOP_PAGE_TITLE_CLASS)}
+      >
         {title}
       </h1>
       <div {...oobeBlockProps(1)} className="flex min-h-0 w-full flex-1 flex-col items-center pt-8">
         {children}
       </div>
+      {error ? (
+        <p role="alert" className="pt-3 text-center text-xs text-destructive">
+          {error}
+        </p>
+      ) : null}
       <div {...oobeBlockProps(2)} className="flex shrink-0 items-center gap-3 pt-6">
         {footer}
       </div>
@@ -420,7 +508,13 @@ function OnboardingStepShell({
 }
 
 /** Step 1: centered brand icon and product name; the title and Continue fade in at a fixed timing of 0.5s / 1s after entry; the shimmer finishes its current round independently. */
-function OnboardingWelcomeStep({ onContinue }: { onContinue: () => void }) {
+function OnboardingWelcomeStep({
+  headingId,
+  onContinue,
+}: {
+  headingId?: string;
+  onContinue: () => void;
+}) {
   const { t } = useTranslation();
   const [titleVisible, setTitleVisible] = useState(false);
   const [continueVisible, setContinueVisible] = useState(false);
@@ -481,16 +575,17 @@ function OnboardingWelcomeStep({ onContinue }: { onContinue: () => void }) {
           />
         </div>
       </div>
-      <p
+      <h1
+        id={headingId}
+        tabIndex={-1}
         className={cn(
-          "mt-5 text-3xl font-normal tracking-tight text-foreground",
+          "mt-5 text-3xl font-normal tracking-tight text-foreground outline-none",
           "transition-opacity duration-200 ease-out",
           titleVisible ? "opacity-100" : "pointer-events-none opacity-0",
         )}
-        aria-hidden={!titleVisible}
       >
         {t("onboarding.welcomeTitle")}
-      </p>
+      </h1>
       <Button
         type="button"
         onClick={onContinue}
@@ -510,11 +605,13 @@ function OnboardingWelcomeStep({ onContinue }: { onContinue: () => void }) {
 
 /** Step 2: appearance (light/dark/system, translucency, language). Subscribed in place; App does not need to pass it down. */
 function OnboardingAppearanceStep({
+  headingId,
   settings,
   onSavePatch,
   onBack,
   onContinue,
 }: {
+  headingId?: string;
   settings: SettingsFormState;
   onSavePatch: (patch: Partial<SettingsFormState>) => Promise<boolean | void>;
   onBack: () => void;
@@ -524,6 +621,7 @@ function OnboardingAppearanceStep({
   const { appearance, setAppearance } = useAppearance();
   return (
     <OnboardingStepShell
+      headingId={headingId}
       contentLayout="centered"
       title={t("onboarding.appearanceTitle")}
       footer={
@@ -549,6 +647,7 @@ function OnboardingAppearanceStep({
 
 /** Step 3: connect providers (skippable). */
 function OnboardingConnectStep({
+  headingId,
   modelsBusy,
   providerCatalog,
   onProviderConnect,
@@ -564,6 +663,7 @@ function OnboardingConnectStep({
   pinnedBottomFade,
   freezeBottomFade = false,
 }: {
+  headingId?: string;
   modelsBusy: boolean;
   providerCatalog: readonly ProviderContributionSummaryDto[];
   onProviderConnect: (request: ProviderConnectRequest) => Promise<ProviderConnectResponse>;
@@ -589,6 +689,7 @@ function OnboardingConnectStep({
   const { t } = useTranslation();
   return (
     <OnboardingStepShell
+      headingId={headingId}
       title={t("onboarding.connectTitle")}
       footer={
         <>
@@ -621,27 +722,47 @@ function OnboardingConnectStep({
 
 /** Step 4: Attribution (optional, on by default). */
 function OnboardingAttributionStep({
+  headingId,
   settings,
   onSavePatch,
   onBack,
   onDone,
+  doneBusy,
+  doneError,
 }: {
+  headingId?: string;
   settings: SettingsFormState;
   onSavePatch: (patch: Partial<SettingsFormState>) => Promise<boolean | void>;
   onBack: () => void;
   onDone: () => void;
+  doneBusy: boolean;
+  doneError: string | null;
 }) {
   const { t } = useTranslation();
   return (
     <OnboardingStepShell
+      headingId={headingId}
       contentLayout="centered"
       title={t("onboarding.attributionTitle")}
+      error={doneError}
       footer={
         <>
-          <Button type="button" variant="outline" className="min-w-28" onClick={onBack}>
+          <Button
+            type="button"
+            variant="outline"
+            className="min-w-28"
+            disabled={doneBusy}
+            onClick={onBack}
+          >
             {t("onboarding.back")}
           </Button>
-          <Button type="button" className="min-w-28" onClick={onDone}>
+          <Button
+            type="button"
+            className="min-w-28"
+            disabled={doneBusy}
+            aria-busy={doneBusy || undefined}
+            onClick={onDone}
+          >
             {t("onboarding.done")}
           </Button>
         </>

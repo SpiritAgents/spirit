@@ -33,7 +33,8 @@
     "done": "完成",
     "appearanceTitle": "外观",
     "connectTitle": "连接提供商",
-    "attributionTitle": "署名"
+    "attributionTitle": "署名",
+    "saveFailed": "完成设置失败，请重试。"
   },
   "settings": {
     "title": "设置",

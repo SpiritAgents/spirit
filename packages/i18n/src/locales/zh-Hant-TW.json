@@ -33,7 +33,8 @@
     "done": "完成",
     "appearanceTitle": "外觀",
     "connectTitle": "連接一個提供者",
-    "attributionTitle": "署名"
+    "attributionTitle": "署名",
+    "saveFailed": "完成設定失敗，請重試。"
   },
   "settings": {
     "title": "設定",

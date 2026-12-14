@@ -33,7 +33,8 @@
     "done": "Listo",
     "appearanceTitle": "Apariencia",
     "connectTitle": "Conectar un Proveedor",
-    "attributionTitle": "Atribución"
+    "attributionTitle": "Atribución",
+    "saveFailed": "No se pudo finalizar la configuración. Inténtalo de nuevo."
   },
   "settings": {
     "title": "Configuración",

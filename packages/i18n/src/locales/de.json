@@ -33,7 +33,8 @@
     "done": "Fertig",
     "appearanceTitle": "Erscheinungsbild",
     "connectTitle": "Anbieter verbinden",
-    "attributionTitle": "Attribution"
+    "attributionTitle": "Attribution",
+    "saveFailed": "Einrichtung konnte nicht abgeschlossen werden. Bitte versuche es erneut."
   },
   "settings": {
     "title": "Einstellungen",
