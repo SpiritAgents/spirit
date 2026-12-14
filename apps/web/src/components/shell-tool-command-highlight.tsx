@@ -27,17 +27,29 @@ function useShikiToolCodeHighlight(code: string, language: BundledLanguage): Tok
       return;
     }
 
+    let cancelled = false;
+
     const syncResult = spiritShikiCodePlugin.highlight(
       { code: normalizedCode, language, themes: SHIKI_HIGHLIGHT_THEMES },
-      (highlighted) => {
-        setHighlighted({ key: requestKey, result: highlighted as TokensResult });
+      (highlightedResult) => {
+        if (cancelled) {
+          return;
+        }
+        setHighlighted({ key: requestKey, result: highlightedResult as TokensResult });
       },
     );
     if (syncResult) {
       queueMicrotask(() => {
+        if (cancelled) {
+          return;
+        }
         setHighlighted({ key: requestKey, result: syncResult as TokensResult });
       });
     }
+
+    return () => {
+      cancelled = true;
+    };
   }, [normalizedCode, requestKey, supportsLanguage, language]);
 
   return highlighted.key === requestKey ? highlighted.result : plainResult;
