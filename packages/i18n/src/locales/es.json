@@ -1290,5 +1290,10 @@
     "upgradePlan": "Mejorar plan",
     "invalidUser": "Tu inicio de sesión en ChatGPT ya no es válido. Vuelve a conectar ChatGPT en Ajustes para continuar.",
     "scopeNotAuthorized": "Esta conexión no tiene permiso para usar el plan de ChatGPT. Vuelve a conectar ChatGPT en Ajustes y permite el uso del plan."
+  },
+  "contextMenu": {
+    "openLinkInNewTab": "Abrir enlace en una nueva pestaña",
+    "copyLinkAddress": "Copiar dirección del enlace",
+    "forward": "Adelante"
   }
 }

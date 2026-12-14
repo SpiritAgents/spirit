@@ -1290,5 +1290,10 @@
     "upgradePlan": "요금제 업그레이드",
     "invalidUser": "ChatGPT 로그인이 더 이상 유효하지 않습니다. 계속하려면 설정에서 ChatGPT를 다시 연결해 주세요.",
     "scopeNotAuthorized": "이 연결에 ChatGPT 요금제 사용 권한이 승인되지 않았습니다. 설정에서 ChatGPT를 다시 연결하고 요금제 사용을 허용해 주세요."
+  },
+  "contextMenu": {
+    "openLinkInNewTab": "새 탭에서 링크 열기",
+    "copyLinkAddress": "링크 주소 복사",
+    "forward": "앞으로"
   }
 }

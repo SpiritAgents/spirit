@@ -3,9 +3,29 @@ import { EventEmitter } from "node:events";
 
 import { beforeEach, expect, test, vi } from "vitest";
 
-const electronMock = vi.hoisted(() => ({ guests: new Map() }));
+const electronMock = vi.hoisted(() => ({
+  guests: new Map(),
+  lastBuiltTemplate: null,
+  popupCalls: 0,
+  clipboardWrites: [],
+}));
 vi.mock("electron", () => ({
   BrowserWindow: { fromWebContents: () => null },
+  Menu: {
+    buildFromTemplate: (template) => {
+      electronMock.lastBuiltTemplate = template;
+      return {
+        popup: () => {
+          electronMock.popupCalls += 1;
+        },
+      };
+    },
+  },
+  clipboard: {
+    writeText: (text) => {
+      electronMock.clipboardWrites.push(text);
+    },
+  },
   webContents: { fromId: (id) => electronMock.guests.get(id) },
 }));
 
@@ -99,6 +119,9 @@ const owner = {
 
 beforeEach(() => {
   electronMock.guests.clear();
+  electronMock.lastBuiltTemplate = null;
+  electronMock.popupCalls = 0;
+  electronMock.clipboardWrites = [];
 });
 
 test("manager attaches only an owned webview guest and tears it down with its host", async () => {
@@ -138,6 +161,9 @@ test("manager attaches only an owned webview guest and tears it down with its ho
   const permissionCallback = vi.fn();
   permissionHandler(guest, "media", permissionCallback);
   expect(permissionCallback).toHaveBeenCalledWith(false);
+  const clipboardCallback = vi.fn();
+  permissionHandler(guest, "clipboard-sanitized-write", clipboardCallback);
+  expect(clipboardCallback).toHaveBeenCalledWith(true);
   for (const eventName of ["will-navigate", "will-redirect"]) {
     const blocked = { url: "file:///etc/passwd", preventDefault: vi.fn() };
     guest.emit(eventName, blocked);
@@ -487,4 +513,151 @@ test("backend debugger sessions never release a debugger they did not attach", a
   const handle = await manager.attachDebuggerBackend(owner.extensionId, created.viewId);
   await handle.detach();
   expect(guest.debugger.detach).toHaveBeenCalledOnce();
+});
+
+test("did-fail-load ignores subframe failures and ERR_ABORTED while recording main-frame errors", async () => {
+  const host = { id: 10 };
+  const guest = new FakeGuest(45, host);
+  electronMock.guests.set(guest.id, guest);
+  const publish = vi.fn();
+  const manager = new ExtensionWebViewManager({
+    resolveOwner: async () => owner,
+    publish,
+    downloadsDir: (viewId) => `/downloads/${viewId}`,
+  });
+
+  const created = await manager.handleRenderer(
+    host,
+    {
+      operation: "create",
+      extensionId: owner.extensionId,
+      contributionId: owner.contributionId,
+      instanceId: owner.instanceId,
+      url: "https://example.com/",
+    },
+    "main",
+  );
+  await manager.handleRenderer(host, {
+    operation: "attach",
+    viewId: created.viewId,
+    guestWebContentsId: guest.id,
+  });
+
+  publish.mockClear();
+  // Subframe error must not overwrite main-frame error state.
+  guest.emit("did-fail-load", {}, -105, "ERR_NAME_NOT_RESOLVED", "https://ads.example/", false);
+  expect(publish).not.toHaveBeenCalled();
+  assert.equal((await manager.getStateBackend(owner.extensionId, created.viewId)).error, undefined);
+
+  // Main-frame ERR_ABORTED (-3) from redirects/superseded loads must be ignored.
+  guest.emit("did-fail-load", {}, -3, "ERR_ABORTED", "https://example.com/", true);
+  expect(publish).not.toHaveBeenCalled();
+  assert.equal((await manager.getStateBackend(owner.extensionId, created.viewId)).error, undefined);
+
+  // Superseded navigate() throwing ERR_ABORTED must not pollute error state.
+  guest.loadURL = vi.fn(async () => {
+    const err = new Error("ERR_ABORTED (-3) loading 'https://example.com/superseded'");
+    err.code = "ERR_ABORTED";
+    err.errno = -3;
+    throw err;
+  });
+  const afterAbortedNav = await manager.handleRenderer(
+    host,
+    { operation: "navigate", viewId: created.viewId, url: "https://example.com/superseded" },
+    "main",
+  );
+  assert.equal(afterAbortedNav.error, undefined);
+
+  // Real main-frame failure records error, and subsequent load clears it.
+  guest.emit("did-fail-load", {}, -106, "ERR_INTERNET_DISCONNECTED", "https://example.com/", true);
+  assert.equal(
+    (await manager.getStateBackend(owner.extensionId, created.viewId)).error,
+    "ERR_INTERNET_DISCONNECTED",
+  );
+  guest.emit("did-start-loading");
+  assert.equal((await manager.getStateBackend(owner.extensionId, created.viewId)).error, undefined);
+});
+
+test("webview guest context-menu exposes link, navigation, and DevTools actions", async () => {
+  const host = { id: 11 };
+  const guest = new FakeGuest(46, host);
+  guest.navigationHistory.canGoBack.mockReturnValue(true);
+  electronMock.guests.set(guest.id, guest);
+  const publish = vi.fn();
+  const manager = new ExtensionWebViewManager({
+    resolveOwner: async () => owner,
+    publish,
+    downloadsDir: (viewId) => `/downloads/${viewId}`,
+  });
+
+  const created = await manager.handleRenderer(
+    host,
+    {
+      operation: "create",
+      extensionId: owner.extensionId,
+      contributionId: owner.contributionId,
+      instanceId: owner.instanceId,
+      url: "https://example.com/",
+    },
+    "main",
+  );
+  await manager.handleRenderer(host, {
+    operation: "attach",
+    viewId: created.viewId,
+    guestWebContentsId: guest.id,
+  });
+
+  publish.mockClear();
+  guest.emit(
+    "context-menu",
+    {},
+    {
+      isEditable: false,
+      selectionText: "hello",
+      linkURL: "https://example.com/docs",
+      editFlags: {
+        canUndo: false,
+        canRedo: false,
+        canCut: false,
+        canCopy: true,
+        canPaste: false,
+        canSelectAll: true,
+      },
+    },
+  );
+
+  assert.equal(electronMock.popupCalls, 1);
+  assert.ok(Array.isArray(electronMock.lastBuiltTemplate));
+  const copyLink = electronMock.lastBuiltTemplate.find(
+    (item) => item.label === "Copy Link Address",
+  );
+  const openLink = electronMock.lastBuiltTemplate.find(
+    (item) => item.label === "Open Link in New Tab",
+  );
+  assert.ok(copyLink && openLink);
+  copyLink.click();
+  assert.deepEqual(electronMock.clipboardWrites, ["https://example.com/docs"]);
+  openLink.click();
+  expect(publish).toHaveBeenCalledWith(
+    expect.objectContaining({
+      kind: "new-window",
+      viewId: created.viewId,
+      url: "https://example.com/docs",
+    }),
+  );
+
+  // Clicking Back/Forward/Reload after the guest closes while the menu is open must be a safe no-op.
+  const backItem = electronMock.lastBuiltTemplate.find((item) => item.label === "Back");
+  const forwardItem = electronMock.lastBuiltTemplate.find((item) => item.label === "Forward");
+  const reloadItem = electronMock.lastBuiltTemplate.find((item) => item.label === "Reload");
+  assert.ok(backItem && forwardItem && reloadItem);
+  guest.close();
+  assert.doesNotThrow(() => {
+    backItem.click();
+    forwardItem.click();
+    reloadItem.click();
+  });
+  expect(guest.navigationHistory.goBack).not.toHaveBeenCalled();
+  expect(guest.navigationHistory.goForward).not.toHaveBeenCalled();
+  expect(guest.reload).not.toHaveBeenCalled();
 });

@@ -1290,5 +1290,10 @@
     "upgradePlan": "Changer d’abonnement",
     "invalidUser": "Votre connexion ChatGPT n’est plus valide. Reconnectez ChatGPT dans les paramètres pour continuer.",
     "scopeNotAuthorized": "L’utilisation de l’abonnement ChatGPT n’est pas autorisée pour cette connexion. Reconnectez ChatGPT dans les paramètres et accordez l’autorisation."
+  },
+  "contextMenu": {
+    "openLinkInNewTab": "Ouvrir le lien dans un nouvel onglet",
+    "copyLinkAddress": "Copier l’adresse du lien",
+    "forward": "Suivant"
   }
 }

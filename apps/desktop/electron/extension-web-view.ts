@@ -15,10 +15,26 @@ import type {
   DesktopExtensionWebViewListing,
   DesktopExtensionWebViewOwner,
 } from "@spiritagent/sessions/host/extension-web-view-contracts";
+import { popupWebViewContextMenu } from "./context-menu.js";
 import { ExtensionWebViewDebuggerSession } from "./extension-web-view-debugger.js";
 import { toggleBrowserWindowFullScreen } from "./window-fullscreen.js";
 
 const WEBVIEW_PARTITION_KEY_PATTERN = /^[A-Za-z0-9._-]{1,128}$/u;
+/** Chromium ERR_ABORTED: fired on normal redirects or superseded navigations, not load failures. */
+const CHROMIUM_ERR_ABORTED = -3;
+
+function isAbortedLoadError(error: unknown): boolean {
+  if (typeof error === "object" && error !== null) {
+    const err = error as { code?: unknown; errno?: unknown; message?: unknown };
+    if (err.code === "ERR_ABORTED" || err.errno === CHROMIUM_ERR_ABORTED) {
+      return true;
+    }
+    if (typeof err.message === "string" && err.message.includes("ERR_ABORTED")) {
+      return true;
+    }
+  }
+  return false;
+}
 
 type WebViewRecord = {
   owner: DesktopExtensionWebViewOwner;
@@ -366,8 +382,8 @@ export class ExtensionWebViewManager {
     const initialState = { ...record.state };
     const guest = requireOwnedWebviewGuest(sender, request.guestWebContentsId);
     record.guest = guest;
-    guest.session.setPermissionRequestHandler((_contents, _permission, callback) =>
-      callback(false),
+    guest.session.setPermissionRequestHandler((_contents, permission, callback) =>
+      callback(permission === "clipboard-sanitized-write"),
     );
     guest.setWindowOpenHandler((details) => {
       const targetUrl = typeof details?.url === "string" ? details.url.trim() : "";
@@ -417,15 +433,50 @@ export class ExtensionWebViewManager {
       }
     });
     const publish = () => this.publishState(record);
-    guest.on("did-start-loading", publish);
+    const clearErrorAndPublish = () => {
+      record.state.error = undefined;
+      publish();
+    };
+    guest.on("did-start-loading", clearErrorAndPublish);
     guest.on("did-stop-loading", publish);
-    guest.on("did-navigate", publish);
+    guest.on("did-navigate", clearErrorAndPublish);
     guest.on("did-navigate-in-page", publish);
     guest.on("page-title-updated", publish);
-    guest.on("did-fail-load", (_event, _code, description) => {
+    guest.on("did-fail-load", (_event, errorCode, description, _validatedUrl, isMainFrame) => {
+      if (!isMainFrame || errorCode === CHROMIUM_ERR_ABORTED) {
+        return;
+      }
       record.state.error = description;
       record.state.isLoading = false;
       publish();
+    });
+    guest.on("context-menu", (_event, params) => {
+      if (guest.isDestroyed()) {
+        return;
+      }
+      const canControl = record.owner.capabilities.has("desktop-webview-control");
+      popupWebViewContextMenu(record.host, guest, params, {
+        canControl,
+        canGoBack: guest.navigationHistory.canGoBack(),
+        canGoForward: guest.navigationHistory.canGoForward(),
+        goBack: () => {
+          if (!guest.isDestroyed() && guest.navigationHistory.canGoBack()) {
+            guest.navigationHistory.goBack();
+          }
+        },
+        goForward: () => {
+          if (!guest.isDestroyed() && guest.navigationHistory.canGoForward()) {
+            guest.navigationHistory.goForward();
+          }
+        },
+        reload: () => {
+          if (!guest.isDestroyed()) {
+            guest.reload();
+          }
+        },
+        openLink: canControl ? (url) => this.publishNewWindow(record, url) : undefined,
+        toggleDevTools: canControl ? () => this.publishDevToolsToggle(record) : undefined,
+      });
     });
     guest.once("destroyed", () => {
       record.debuggerSession?.end("target closed");
@@ -459,8 +510,10 @@ export class ExtensionWebViewManager {
     try {
       await guest.loadURL(url);
     } catch (error) {
-      record.state.error = error instanceof Error ? error.message : String(error);
-      record.state.isLoading = false;
+      if (!isAbortedLoadError(error)) {
+        record.state.error = error instanceof Error ? error.message : String(error);
+        record.state.isLoading = false;
+      }
     }
     this.refreshState(record);
     this.publishState(record);

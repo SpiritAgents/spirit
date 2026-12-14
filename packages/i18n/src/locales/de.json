@@ -1290,5 +1290,10 @@
     "upgradePlan": "Tarif upgraden",
     "invalidUser": "Deine ChatGPT-Anmeldung ist nicht mehr gültig. Verbinde ChatGPT in den Einstellungen erneut, um fortzufahren.",
     "scopeNotAuthorized": "Die Berechtigung zur ChatGPT-Tarifnutzung ist für diese Verbindung nicht erteilt. Verbinde ChatGPT in den Einstellungen erneut und erlaube die Tarifnutzung."
+  },
+  "contextMenu": {
+    "openLinkInNewTab": "Link in neuem Tab öffnen",
+    "copyLinkAddress": "Linkadresse kopieren",
+    "forward": "Vorwärts"
   }
 }
