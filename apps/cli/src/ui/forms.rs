@@ -512,7 +512,31 @@ pub(in crate::ui) fn draw_ask_questions_form(
         },
     );
 
-    let title_lines = build_bottom_form_footer_lines(
+    let validation_height = if ask_questions_form::validation_message(form).is_some() {
+        1
+    } else {
+        0
+    };
+    let tabs_y = content_area
+        .y
+        .saturating_add(content_area.height.saturating_sub(1));
+    let validation_y = tabs_y.saturating_sub(validation_height);
+    let title_y = content_area.y.saturating_add(1);
+    let has_rows = ask_questions_form::question_row_count(question) > 0;
+    let available_above_footer = validation_y.saturating_sub(title_y);
+    let max_title_height = if has_rows && available_above_footer > 4 {
+        available_above_footer.saturating_sub(4)
+    } else {
+        available_above_footer
+    };
+
+    let title_style = patch_style_foreground(
+        Style::default()
+            .fg(Color::White)
+            .add_modifier(Modifier::BOLD),
+        cli_ui_foreground_color(CliUiHookSlot::QuestionsPanel),
+    );
+    let mut title_lines = build_bottom_form_footer_lines(
         ask_questions_title_text(form).as_str(),
         content_area.width as usize,
     )
@@ -523,42 +547,36 @@ pub(in crate::ui) fn draw_ask_questions_form(
             .into_iter()
             .map(|span| span.content.into_owned())
             .collect::<String>();
-        Line::from(Span::styled(
-            text,
-            patch_style_foreground(
-                Style::default()
-                    .fg(Color::White)
-                    .add_modifier(Modifier::BOLD),
-                cli_ui_foreground_color(CliUiHookSlot::QuestionsPanel),
-            ),
-        ))
+        Line::from(Span::styled(text, title_style))
     })
     .collect::<Vec<_>>();
-    let title_height = title_lines.len().max(1) as u16;
-    frame.render_widget(
-        Paragraph::new(title_lines),
-        Rect {
-            x: content_area.x,
-            y: content_area.y.saturating_add(1),
-            width: content_area.width,
-            height: title_height,
-        },
-    );
+    let title_height = (title_lines.len().max(1) as u16).min(max_title_height);
+    if title_height > 0 {
+        if title_lines.len() > title_height as usize {
+            title_lines.truncate(title_height as usize);
+            if let Some(last_line) = title_lines.last_mut() {
+                let text = last_line
+                    .spans
+                    .iter()
+                    .map(|span| span.content.as_ref())
+                    .collect::<String>();
+                let truncated = truncate_to_width(&format!("{text}…"), content_area.width as usize);
+                *last_line = Line::from(Span::styled(truncated, title_style));
+            }
+        }
+        frame.render_widget(
+            Paragraph::new(title_lines),
+            Rect {
+                x: content_area.x,
+                y: title_y,
+                width: content_area.width,
+                height: title_height,
+            },
+        );
+    }
 
-    let validation_height = if ask_questions_form::validation_message(form).is_some() {
-        1
-    } else {
-        0
-    };
-    let tabs_y = content_area
-        .y
-        .saturating_add(content_area.height.saturating_sub(1));
-    let validation_y = tabs_y.saturating_sub(validation_height);
-    let rows_start_y = content_area
-        .y
-        .saturating_add(1)
-        .saturating_add(title_height);
-    let rows_start_y = if ask_questions_form::question_row_count(question) > 0 {
+    let rows_start_y = title_y.saturating_add(title_height);
+    let rows_start_y = if has_rows {
         rows_start_y.saturating_add(1)
     } else {
         rows_start_y
@@ -604,7 +622,9 @@ pub(in crate::ui) fn draw_ask_questions_form(
         }
     }
 
-    if let Some(message) = ask_questions_form::validation_message(form) {
+    if let Some(message) = ask_questions_form::validation_message(form)
+        && validation_y > content_area.y
+    {
         frame.render_widget(
             Paragraph::new(Line::from(Span::styled(
                 truncate_to_width(message, content_area.width as usize),
@@ -619,18 +639,20 @@ pub(in crate::ui) fn draw_ask_questions_form(
         );
     }
 
-    frame.render_widget(
-        Paragraph::new(build_ask_questions_tab_line(
-            form,
-            content_area.width as usize,
-        )),
-        Rect {
-            x: content_area.x,
-            y: tabs_y,
-            width: content_area.width,
-            height: 1,
-        },
-    );
+    if content_area.height >= 2 {
+        frame.render_widget(
+            Paragraph::new(build_ask_questions_tab_line(
+                form,
+                content_area.width as usize,
+            )),
+            Rect {
+                x: content_area.x,
+                y: tabs_y,
+                width: content_area.width,
+                height: 1,
+            },
+        );
+    }
 
     BottomFormRenderResult {
         cursor,
@@ -882,38 +904,128 @@ pub(in crate::ui) fn build_ask_questions_tab_line(
     max_width: usize,
 ) -> Line<'static> {
     let selected_question = form.selected_field.min(form.fields.len().saturating_sub(1));
+    let submit_is_selected = ask_questions_form::submit_selected(form);
     let submit_text = format!(" {} ", t!("form.ask_questions.submit_tab"));
     let submit_width = UnicodeWidthStr::width(submit_text.as_str());
-    let mut spans = Vec::new();
-    let mut used_width = 0usize;
+    let submit_style = if submit_is_selected {
+        conversation_body_text_style()
+    } else if ask_questions_form::answered_question_count(form) == form.fields.len() {
+        input_text_style(false, MainInputMode::Agent, false)
+    } else {
+        subtle_aux_text_style()
+    };
 
-    for (index, field) in form.fields.iter().enumerate() {
-        let answered = match &field.editor {
-            BottomFormFieldEditorView::AskQuestion { question } => {
-                ask_questions_form::question_answered(question)
-            }
-            _ => false,
-        };
-        let short_label = truncate_to_width(&field.label, 14);
-        let tab_text = format!(" {}:{} ", index + 1, short_label);
-        let tab_width = UnicodeWidthStr::width(tab_text.as_str());
-        if used_width + tab_width + 1 + submit_width > max_width && !spans.is_empty() {
-            break;
-        }
+    struct QuestionTab {
+        text: String,
+        width: usize,
+        style: Style,
+    }
 
-        let style = if !ask_questions_form::submit_selected(form) && index == selected_question {
-            if answered {
+    let tabs: Vec<QuestionTab> = form
+        .fields
+        .iter()
+        .enumerate()
+        .map(|(index, field)| {
+            let answered = match &field.editor {
+                BottomFormFieldEditorView::AskQuestion { question } => {
+                    ask_questions_form::question_answered(question)
+                }
+                _ => false,
+            };
+            let short_label = truncate_to_width(&field.label, 14);
+            let text = format!(" {}:{} ", index + 1, short_label);
+            let width = UnicodeWidthStr::width(text.as_str());
+            let style = if !submit_is_selected && index == selected_question {
+                if answered {
+                    input_text_style(false, MainInputMode::Agent, false)
+                } else {
+                    conversation_body_text_style()
+                }
+            } else if answered {
                 input_text_style(false, MainInputMode::Agent, false)
             } else {
-                conversation_body_text_style()
+                subtle_aux_text_style()
+            };
+            QuestionTab { text, width, style }
+        })
+        .collect();
+
+    let mut spans = Vec::new();
+    let mut used_width = 0usize;
+    let tabs_budget = max_width.saturating_sub(submit_width + 1);
+
+    if !tabs.is_empty() && tabs_budget > 0 {
+        let total_tabs_width: usize = tabs.iter().map(|t| t.width).sum();
+        if total_tabs_width <= tabs_budget {
+            for tab in &tabs {
+                spans.push(Span::styled(tab.text.clone(), tab.style));
+                used_width += tab.width;
             }
-        } else if answered {
-            input_text_style(false, MainInputMode::Agent, false)
         } else {
-            subtle_aux_text_style()
-        };
-        spans.push(Span::styled(tab_text, style));
-        used_width += tab_width;
+            let anchor = if submit_is_selected {
+                tabs.len() - 1
+            } else {
+                selected_question
+            };
+            let window_width = |start: usize, end: usize| -> usize {
+                let w: usize = tabs[start..=end].iter().map(|t| t.width).sum();
+                let left_ind = if start > 0 { 2 } else { 0 };
+                let right_ind = if end + 1 < tabs.len() { 2 } else { 0 };
+                w + left_ind + right_ind
+            };
+
+            if window_width(anchor, anchor) <= tabs_budget {
+                let mut start = anchor;
+                let mut end = anchor;
+                loop {
+                    let mut grew = false;
+                    if end + 1 < tabs.len() && window_width(start, end + 1) <= tabs_budget {
+                        end += 1;
+                        grew = true;
+                    }
+                    if start > 0 && window_width(start - 1, end) <= tabs_budget {
+                        start -= 1;
+                        grew = true;
+                    }
+                    if !grew {
+                        break;
+                    }
+                }
+                if start > 0 {
+                    spans.push(Span::styled("‹ ", subtle_aux_text_style()));
+                    used_width += 2;
+                }
+                for tab in &tabs[start..=end] {
+                    spans.push(Span::styled(tab.text.clone(), tab.style));
+                    used_width += tab.width;
+                }
+                if end + 1 < tabs.len() {
+                    spans.push(Span::styled(" ›", subtle_aux_text_style()));
+                    used_width += 2;
+                }
+            } else {
+                let left_ind = if anchor > 0 && tabs_budget >= 6 { 2 } else { 0 };
+                let right_ind = if anchor + 1 < tabs.len() && tabs_budget >= 6 {
+                    2
+                } else {
+                    0
+                };
+                let label_budget = tabs_budget.saturating_sub(left_ind + right_ind);
+                if left_ind > 0 {
+                    spans.push(Span::styled("‹ ", subtle_aux_text_style()));
+                    used_width += left_ind;
+                }
+                if label_budget > 0 {
+                    let text = truncate_to_width(&tabs[anchor].text, label_budget);
+                    used_width += UnicodeWidthStr::width(text.as_str());
+                    spans.push(Span::styled(text, tabs[anchor].style));
+                }
+                if right_ind > 0 {
+                    spans.push(Span::styled(" ›", subtle_aux_text_style()));
+                    used_width += right_ind;
+                }
+            }
+        }
     }
 
     if !spans.is_empty() && used_width + 1 < max_width {
@@ -921,19 +1033,18 @@ pub(in crate::ui) fn build_ask_questions_tab_line(
         used_width += 1;
     }
 
-    if submit_width <= max_width.saturating_sub(used_width) || spans.is_empty() {
-        let style = if ask_questions_form::submit_selected(form) {
-            conversation_body_text_style()
-        } else if ask_questions_form::answered_question_count(form) == form.fields.len() {
-            input_text_style(false, MainInputMode::Agent, false)
+    let remaining = max_width.saturating_sub(used_width);
+    if submit_width <= remaining || spans.is_empty() {
+        let rendered_submit = if max_width == 0 {
+            String::new()
+        } else if submit_width <= remaining {
+            submit_text
         } else {
-            subtle_aux_text_style()
+            truncate_to_width(&submit_text, remaining.max(1).min(max_width))
         };
-        spans.push(Span::styled(submit_text.clone(), style));
-    }
-
-    if spans.is_empty() {
-        spans.push(Span::styled(submit_text, subtle_aux_text_style()));
+        if !rendered_submit.is_empty() {
+            spans.push(Span::styled(rendered_submit, submit_style));
+        }
     }
 
     Line::from(spans)
@@ -1939,5 +2050,110 @@ mod tests {
         };
         // label (1) + bordered 3-line body (5) + help (1) = 7
         assert_eq!(bottom_form_field_outer_height(&wrapped_text, 40, 38), 7);
+    }
+
+    #[test]
+    fn ask_questions_tab_line_windows_around_selected_question_on_overflow() {
+        use crate::ask_questions::{
+            AskQuestionsOptionSpec, AskQuestionsQuestionSpec, AskQuestionsRequest,
+        };
+
+        let questions = (1..=6)
+            .map(|i| AskQuestionsQuestionSpec {
+                id: format!("q{i}"),
+                title: format!("Topic {i}"),
+                allow_multiple: false,
+                options: vec![AskQuestionsOptionSpec {
+                    id: "opt".to_string(),
+                    label: "Choice".to_string(),
+                    summary: None,
+                }],
+            })
+            .collect();
+        let mut form = ask_questions_form::new_form(
+            Some("req-1".to_string()),
+            "call-1",
+            "ask_questions",
+            AskQuestionsRequest {
+                title: Some("Questions".to_string()),
+                questions,
+            },
+        );
+
+        form.selected_field = 4; // 5:Topic 5
+        let line = build_ask_questions_tab_line(&form, 34);
+        let rendered: String = line
+            .spans
+            .iter()
+            .map(|span| span.content.as_ref())
+            .collect();
+        assert!(
+            UnicodeWidthStr::width(rendered.as_str()) <= 34,
+            "tab line exceeded max_width: {rendered:?}"
+        );
+        assert!(
+            rendered.contains("5:Topic 5"),
+            "active tab must remain visible: {rendered:?}"
+        );
+        assert!(
+            rendered.contains('‹'),
+            "left overflow indicator expected: {rendered:?}"
+        );
+    }
+
+    #[test]
+    fn draw_ask_questions_form_clamps_long_title_so_validation_and_tabs_never_overlap() {
+        use crate::ask_questions::{
+            AskQuestionsOptionSpec, AskQuestionsQuestionSpec, AskQuestionsRequest,
+        };
+
+        let long_title = "Very long question title ".repeat(12);
+        let mut form = ask_questions_form::new_form(
+            Some("req-2".to_string()),
+            "call-2",
+            "ask_questions",
+            AskQuestionsRequest {
+                title: Some("Header".to_string()),
+                questions: vec![AskQuestionsQuestionSpec {
+                    id: "q1".to_string(),
+                    title: long_title,
+                    allow_multiple: false,
+                    options: vec![AskQuestionsOptionSpec {
+                        id: "opt1".to_string(),
+                        label: "First Option".to_string(),
+                        summary: None,
+                    }],
+                }],
+            },
+        );
+        if let BottomFormKind::AskQuestions {
+            validation_message, ..
+        } = &mut form.kind
+        {
+            *validation_message = Some("VALIDATION_MARKER".to_string());
+        }
+
+        let mut terminal = Terminal::new(TestBackend::new(40, 10)).unwrap();
+        terminal
+            .draw(|frame| {
+                draw_bottom_form(frame, Rect::new(0, 0, 40, 10), &form);
+            })
+            .unwrap();
+
+        let rendered = render_buffer_text(&terminal);
+        assert!(
+            rendered.contains("VALIDATION_MARKER"),
+            "validation row must remain visible: {rendered}"
+        );
+        assert!(
+            rendered.contains("1:Very long"),
+            "tab row must remain visible: {rendered}"
+        );
+        // Bottom border row (row 9) must stay intact (not overwritten by overflowing title)
+        let last_line = rendered.lines().last().unwrap_or("");
+        assert!(
+            last_line.contains('└') && last_line.contains('┘'),
+            "bottom border should stay intact: {last_line:?}"
+        );
     }
 }

@@ -152,6 +152,16 @@ pub(crate) fn move_left(form: &mut BottomFormView) {
         set_submit_selected(form, false);
         return;
     }
+    if is_custom_input_row(form) {
+        let question = question_mut(form);
+        if question.custom_input.cursor > 0 {
+            question.custom_input.cursor -= 1;
+            return;
+        }
+        if !question.custom_input.value.is_empty() && !question.options.is_empty() {
+            return;
+        }
+    }
     if form.selected_field > 0 {
         form.selected_field -= 1;
         form.scroll_offset = 0;
@@ -162,6 +172,17 @@ pub(crate) fn move_right(form: &mut BottomFormView) {
     clear_validation(form);
     if submit_selected(form) {
         return;
+    }
+    if is_custom_input_row(form) {
+        let question = question_mut(form);
+        let len = question.custom_input.value.chars().count();
+        if question.custom_input.cursor < len {
+            question.custom_input.cursor += 1;
+            return;
+        }
+        if !question.custom_input.value.is_empty() && !question.options.is_empty() {
+            return;
+        }
     }
     if form.selected_field + 1 < form.fields.len() {
         form.selected_field += 1;
@@ -530,5 +551,51 @@ mod tests {
         assert_eq!(result.answers.len(), 1);
         assert_eq!(result.answers[0].question_id, "q1");
         assert_eq!(result.answers[0].selected_option_ids, vec!["a".to_string()]);
+    }
+
+    #[test]
+    fn custom_input_left_right_moves_cursor_without_switching_tabs() {
+        let mut form = build_form(vec![
+            single_select_question("q1", "First"),
+            single_select_question("q2", "Second"),
+        ]);
+
+        // Move down to the custom input row (after 2 options)
+        select_next_row(&mut form);
+        select_next_row(&mut form);
+        assert!(is_custom_input_row(&form));
+
+        insert_text(&mut form, "abc");
+        assert_eq!(current_question(&form).unwrap().custom_input.cursor, 3);
+        assert_eq!(form.selected_field, 0);
+
+        // Left moves cursor inside custom input instead of switching tabs
+        move_left(&mut form);
+        assert_eq!(form.selected_field, 0);
+        assert_eq!(current_question(&form).unwrap().custom_input.cursor, 2);
+
+        move_left(&mut form);
+        move_left(&mut form);
+        assert_eq!(current_question(&form).unwrap().custom_input.cursor, 0);
+
+        // Additional Left at cursor 0 with non-empty custom text keeps focus on current question
+        move_left(&mut form);
+        assert_eq!(form.selected_field, 0);
+        assert_eq!(current_question(&form).unwrap().custom_input.cursor, 0);
+
+        // Right moves cursor forward and inserts in the middle
+        move_right(&mut form);
+        insert_char(&mut form, 'X');
+        assert_eq!(current_question(&form).unwrap().custom_input.value, "aXbc");
+        assert_eq!(current_question(&form).unwrap().custom_input.cursor, 2);
+        assert!(!submit_selected(&form));
+
+        // Moving back up to an option row restores tab switching with Right/Left
+        select_prev_row(&mut form);
+        assert!(!is_custom_input_row(&form));
+        move_right(&mut form);
+        assert_eq!(form.selected_field, 1);
+        move_left(&mut form);
+        assert_eq!(form.selected_field, 0);
     }
 }
