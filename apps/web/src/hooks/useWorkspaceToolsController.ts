@@ -1,5 +1,13 @@
 import { toast } from "sonner";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MutableRefObject,
+} from "react";
 
 import { getElectronShellBridge } from "@/adapters/electron";
 import { useWorkspaceToolsChromeActions } from "@/contexts/workspace-tools-chrome-context";
@@ -32,17 +40,22 @@ import {
 } from "@/lib/workspace-editor-navigation";
 
 import { resolveWorkspaceGitTab } from "@/lib/workspace-git-navigation";
+import { openWorkspaceUrlWithFallback } from "@/lib/workspace-url-navigation";
 import type { DesktopSnapshot } from "@spiritagent/api/types";
 
 export type UseWorkspaceToolsControllerOptions = {
   runtime: DesktopRuntime;
   snapshot: DesktopSnapshot | null;
   activeSessionId: string | null;
+  onEnsureConversationSurface?: () => void;
+  shellUnderlayHiddenRef?: MutableRefObject<boolean>;
 };
 
 export function useWorkspaceToolsController({
   runtime,
   snapshot,
+  onEnsureConversationSurface,
+  shellUnderlayHiddenRef,
 }: UseWorkspaceToolsControllerOptions) {
   const { setOpen: setWorkspaceToolsOpen, enterFullScreen: enterWorkspaceToolsFullScreen } =
     useWorkspaceToolsChromeActions();
@@ -303,27 +316,29 @@ export function useWorkspaceToolsController({
   const openExtensionLink = runtime.openExtensionLink;
   const openWorkspaceUrl = useCallback(
     (url: string, sourceTabId?: string) => {
-      const trimmed = url.trim();
-      if (!trimmed || !URL.canParse(trimmed)) {
-        return;
-      }
-      const parsed = new URL(trimmed);
-      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-        return;
-      }
-      void openExtensionLink({ url: parsed.href, sourceTabId })
-        .then((handled) => {
-          if (handled) {
+      void openWorkspaceUrlWithFallback(
+        url,
+        {
+          openExtensionLink,
+          openExternalUrl,
+          isShellUnderlayHidden: () => shellUnderlayHiddenRef?.current === true,
+          onRevealWorkspaceTools: () => {
+            onEnsureConversationSurface?.();
             setWorkspaceToolsOpen(true);
-            return;
-          }
-          return openExternalUrl(parsed.href);
-        })
-        .catch((error: unknown) =>
-          toast.error(error instanceof Error ? error.message : String(error)),
-        );
+          },
+        },
+        sourceTabId,
+      ).catch((error: unknown) =>
+        toast.error(error instanceof Error ? error.message : String(error)),
+      );
     },
-    [openExtensionLink, openExternalUrl, setWorkspaceToolsOpen],
+    [
+      onEnsureConversationSurface,
+      openExtensionLink,
+      openExternalUrl,
+      setWorkspaceToolsOpen,
+      shellUnderlayHiddenRef,
+    ],
   );
 
   const openWorkspacePlan = useCallback(() => {
