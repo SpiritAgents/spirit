@@ -1,7 +1,7 @@
 {
   "metadata": {
     "displayName": "Spirit",
-    "description": "Steuert Spirit-Workspaces, Sitzungen und App-Funktionen.",
+    "description": "Steuert Spirit-App-Funktionen.",
     "keywords": {
       "spirit": "spirit",
       "workspace": "workspace",

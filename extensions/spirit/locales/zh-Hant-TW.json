@@ -1,7 +1,7 @@
 {
   "metadata": {
     "displayName": "Spirit",
-    "description": "控制 Spirit 工作區、工作階段與應用程式功能。",
+    "description": "控制 Spirit 應用程式功能。",
     "keywords": {
       "spirit": "spirit",
       "workspace": "工作區",

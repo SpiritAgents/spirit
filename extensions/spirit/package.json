@@ -2,7 +2,7 @@
   "name": "@spiritagent/extension-spirit",
   "version": "1.0.0-alpha.0",
   "private": true,
-  "description": "Built-in Spirit extension for controlling workspaces, sessions, and app features",
+  "description": "Built-in Spirit extension to control Spirit app features",
   "license": "MIT",
   "type": "module",
   "exports": {
