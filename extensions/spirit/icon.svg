@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
   <style>.background{fill:#fff}.glyph{fill:#000}@media(prefers-color-scheme:dark){.background{fill:#000}.glyph{fill:#fff}}</style>
   <rect class="background" width="100" height="100"/>
-  <path class="glyph" transform="translate(21.14 18) scale(0.4076433121)" d="M0 0L141.409 69.4512L70.7825 78.2408C61.5778 79.3863 53.5378 85.016 49.3132 93.2737L16.8979 156.635L0 0Z"/>
+  <path class="glyph" transform="translate(26.4121 20.9656) scale(0.40625)" d="M0 0L141.409 69.4512L70.7825 78.2408C61.5778 79.3863 53.5378 85.016 49.3132 93.2737L16.8979 156.635L0 0Z"/>
 </svg>
