@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "sourceId": "built-in",
+  "name": "spirit",
+  "version": "1.0.0",
+  "defaultLocale": "en-US",
+  "displayName": { "message": "metadata.displayName" },
+  "description": { "message": "metadata.description" },
+  "icon": ".spirit/icon.svg",
+  "author": {
+    "name": "Spirit",
+    "email": "hi@spirit.dev",
+    "url": "https://spirit.dev"
+  },
+  "homepage": "https://spirit.dev",
+  "category": "productivity",
+  "keywords": [
+    { "message": "metadata.keywords.spirit" },
+    { "message": "metadata.keywords.workspace" },
+    { "message": "metadata.keywords.session" }
+  ],
+  "manifest": {
+    "supportedHosts": ["desktop", "cli"],
+    "requestedCapabilities": ["mcp", "workspaces", "sessions"],
+    "contributes": {
+      "mcp": [
+        {
+          "name": "spirit",
+          "displayName": { "message": "mcp.spirit.displayName" },
+          "transport": "extension"
+        }
+      ]
+    }
+  }
+}

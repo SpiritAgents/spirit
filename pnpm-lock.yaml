@@ -2181,6 +2181,28 @@ importers:
         specifier: ^5.1.0
         version: 5.1.0(@types/node@26.6.6)(happy-dom@21.0.4)(jsdom@30.0.1(@noble/hashes@2.2.0))(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0))
 
+  extensions/spirit:
+    dependencies:
+      '@modelcontextprotocol/server':
+        specifier: 2.4.0
+        version: 2.4.0
+      '@spiritagent/extension-sdk':
+        specifier: workspace:*
+        version: link:../../packages/extension-sdk
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.6
+        version: 26.6.6
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+      vite:
+        specifier: 8.3.8
+        version: 8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0)
+      vitest:
+        specifier: ^5.1.0
+        version: 5.1.0(@types/node@26.6.6)(happy-dom@21.0.4)(jsdom@30.0.1(@noble/hashes@2.2.0))(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.7)(yaml@2.9.0))
+
   extensions/vercel:
     dependencies:
       '@spiritagent/extension-sdk':
@@ -2586,6 +2608,9 @@ importers:
       '@spiritagent/exa':
         specifier: workspace:*
         version: link:../../extensions/exa
+      '@spiritagent/extension-spirit':
+        specifier: workspace:*
+        version: link:../../extensions/spirit
       '@spiritagent/github':
         specifier: workspace:*
         version: link:../../extensions/github

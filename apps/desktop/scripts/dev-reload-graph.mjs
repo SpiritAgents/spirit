@@ -9,50 +9,37 @@ const RENDERER_ONLY_PACKAGES = new Set([
   "@spiritagent/ui",
   "@spiritagent/web",
 ]);
-const EXTENSION_BUILD_PACKAGES = [
-  "@spiritagent/browser",
-  "@spiritagent/exa",
-  "@spiritagent/github",
-  "@spiritagent/linear",
-  "@spiritagent/notion",
-  "@spiritagent/vercel",
-];
-const EXTENSION_BUILD_PACKAGE_NAMES = new Set(EXTENSION_BUILD_PACKAGES);
-
-function discoverProviderExtensionPackages(repoRoot) {
-  const providersDir = path.join(repoRoot, "extensions", "providers");
-  if (!fs.existsSync(providersDir)) return [];
-  const names = [];
-  for (const entry of fs.readdirSync(providersDir, { withFileTypes: true })) {
-    if (!entry.isDirectory()) continue;
-    const manifestPath = path.join(providersDir, entry.name, "package.json");
-    if (!fs.existsSync(manifestPath)) continue;
-    const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
-    if (typeof manifest.name === "string") names.push(manifest.name);
+function discoverExtensionPackageDirs(repoRoot) {
+  const dirsByName = new Map();
+  for (const collection of [
+    path.join(repoRoot, "extensions"),
+    path.join(repoRoot, "extensions", "providers"),
+  ]) {
+    if (!fs.existsSync(collection)) continue;
+    for (const entry of fs.readdirSync(collection, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const packageDir = path.join(collection, entry.name);
+      const manifestPath = path.join(packageDir, "package.json");
+      if (!fs.existsSync(manifestPath)) continue;
+      const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+      if (typeof manifest.name === "string") {
+        dirsByName.set(manifest.name, packageDir);
+      }
+    }
   }
-  return names.sort();
+  return dirsByName;
 }
 
 function allExtensionBuildPackages(repoRoot) {
-  return [...EXTENSION_BUILD_PACKAGES, ...discoverProviderExtensionPackages(repoRoot)];
+  return [...discoverExtensionPackageDirs(repoRoot).keys()].sort();
 }
 
 export function workspacePackageDir(repoRoot, name) {
+  const extensionDir = discoverExtensionPackageDirs(repoRoot).get(name);
+  if (extensionDir) {
+    return extensionDir;
+  }
   const unscoped = name.slice(SPIRIT_SCOPE.length);
-  if (EXTENSION_BUILD_PACKAGE_NAMES.has(name)) {
-    return path.join(repoRoot, "extensions", unscoped);
-  }
-  if (unscoped.startsWith("provider-") && unscoped !== "provider-host") {
-    const providerDir = path.join(
-      repoRoot,
-      "extensions",
-      "providers",
-      unscoped.slice("provider-".length),
-    );
-    if (fs.existsSync(path.join(providerDir, "package.json"))) {
-      return providerDir;
-    }
-  }
   const appDir = path.join(repoRoot, "apps", unscoped);
   if (fs.existsSync(path.join(appDir, "package.json"))) {
     return appDir;

@@ -42,6 +42,7 @@
     "@spiritagent/browser": "workspace:*",
     "@spiritagent/config": "workspace:*",
     "@spiritagent/exa": "workspace:*",
+    "@spiritagent/extension-spirit": "workspace:*",
     "@spiritagent/extension-toolkit": "workspace:*",
     "@spiritagent/github": "workspace:*",
     "@spiritagent/i18n": "workspace:*",

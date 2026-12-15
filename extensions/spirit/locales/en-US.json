@@ -1,0 +1,24 @@
+{
+  "metadata": {
+    "displayName": "Spirit",
+    "description": "Control Spirit workspaces, sessions, and app features.",
+    "keywords": {
+      "spirit": "spirit",
+      "workspace": "workspace",
+      "session": "session"
+    }
+  },
+  "mcp": {
+    "spirit": {
+      "displayName": "Spirit"
+    }
+  },
+  "approval": {
+    "moveWorkspace": {
+      "title": "Allow {{product.name}} to move this session to {{workspace}}?"
+    },
+    "moveWorkspaceNone": {
+      "title": "Allow {{product.name}} to move this session to No Workspace?"
+    }
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "metadata": {
+    "displayName": "Spirit",
+    "description": "控制 Spirit 工作区、会话与应用功能。",
+    "keywords": {
+      "spirit": "spirit",
+      "workspace": "工作区",
+      "session": "会话"
+    }
+  },
+  "mcp": {
+    "spirit": {
+      "displayName": "Spirit"
+    }
+  },
+  "approval": {
+    "moveWorkspace": {
+      "title": "是否允许 {{product.name}} 将此会话移动到 {{workspace}}？"
+    },
+    "moveWorkspaceNone": {
+      "title": "是否允许 {{product.name}} 将此会话移动到无工作区？"
+    }
+  }
+}

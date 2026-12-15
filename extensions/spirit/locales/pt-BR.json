@@ -1,0 +1,24 @@
+{
+  "metadata": {
+    "displayName": "Spirit",
+    "description": "Controle workspaces, sessões e recursos do Spirit.",
+    "keywords": {
+      "spirit": "spirit",
+      "workspace": "workspace",
+      "session": "sessão"
+    }
+  },
+  "mcp": {
+    "spirit": {
+      "displayName": "Spirit"
+    }
+  },
+  "approval": {
+    "moveWorkspace": {
+      "title": "Permitir ao {{product.name}} mover esta sessão para {{workspace}}?"
+    },
+    "moveWorkspaceNone": {
+      "title": "Permitir ao {{product.name}} mover esta sessão para Sem Workspace?"
+    }
+  }
+}
