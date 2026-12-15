@@ -218,8 +218,8 @@ describe("diffLiveSnapshots", () => {
     expect(delta?.totalCount).toBe(3);
   });
 
-  it("piggybacks sessionListRevision, git, and workspaceContentInvalidation on the delta", () => {
-    const prev = makeSnapshot();
+  it("piggybacks snapshotRevision, sessionListRevision, git, and workspaceContentInvalidation on the delta", () => {
+    const prev = makeSnapshot({ snapshotEpoch: "epoch-1", snapshotRevision: 1 });
     const updatedGit = makeGit("feat/test", true);
     const invalidation = {
       revision: 9,
@@ -227,6 +227,8 @@ describe("diffLiveSnapshots", () => {
       paths: ["src/index.ts"],
     };
     const next = makeSnapshot({
+      snapshotEpoch: "epoch-1",
+      snapshotRevision: 2,
       sessionListRevision: 4,
       git: updatedGit,
       workspaceContentInvalidation: invalidation,
@@ -234,9 +236,13 @@ describe("diffLiveSnapshots", () => {
 
     const delta = diffLiveSnapshots(prev, next);
     expect(delta).toBeDefined();
+    expect(delta?.snapshotRevision).toBe(2);
     expect(delta?.sessionListRevision).toBe(4);
     expect(delta?.git).toEqual(updatedGit);
     expect(delta?.workspaceContentInvalidation).toEqual(invalidation);
+
+    const epochChanged = makeSnapshot({ snapshotEpoch: "epoch-2", snapshotRevision: 1 });
+    expect(diffLiveSnapshots(prev, epochChanged)).toBeUndefined();
   });
 
   it("diffs split-pane conversations incrementally and falls back when pane set or metadata changes", () => {

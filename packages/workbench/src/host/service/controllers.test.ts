@@ -14,6 +14,7 @@ import { loadConfig, setSpiritDataDirOverride } from "@spiritagent/sessions/host
 import { ConversationController } from "./conversation-controller.js";
 import { ExtensionsMcpController } from "./extensions-mcp-controller.js";
 import { GitWorkspaceController } from "./git-workspace-controller.js";
+import { ProvidersConfigController } from "./providers-config-controller.js";
 import { RemoteControlController } from "./remote-control-controller.js";
 import type { HostState, WorkbenchServiceContext } from "./service-context.js";
 
@@ -761,5 +762,37 @@ describe("GitWorkspaceController daemon workspace sync", () => {
     } finally {
       controller.shutdown();
     }
+  });
+});
+
+describe("ProvidersConfigController.syncLocale snapshot ordering", () => {
+  it("emits the live snapshot update before building the returned snapshot", async () => {
+    const order: string[] = [];
+    let rev = 0;
+    const ctx = {
+      runSerialized: async <T>(work: () => Promise<T>) => work(),
+      state: () => ({ workspaceRoot: "/tmp/ws" }) as unknown as HostState,
+      extensions: {
+        relocalizeExtensionsForLocale: async () => {
+          order.push("relocalize");
+        },
+      },
+      runtime: {
+        emitLiveSnapshotUpdate: () => {
+          rev += 1;
+          order.push(`emit:${rev}`);
+        },
+        buildSnapshot: () => {
+          rev += 1;
+          order.push(`build:${rev}`);
+          return { snapshotRevision: rev } as unknown as DesktopSnapshot;
+        },
+      },
+    } as unknown as WorkbenchServiceContext;
+
+    const controller = new ProvidersConfigController(ctx);
+    const snapshot = await controller.syncLocale({ locale: "en-US" });
+    assert.deepEqual(order, ["relocalize", "emit:1", "build:2"]);
+    assert.equal(snapshot.snapshotRevision, 2);
   });
 });

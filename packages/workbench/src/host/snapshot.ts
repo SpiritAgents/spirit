@@ -34,6 +34,8 @@ import {
 } from "./snapshot-slices.js";
 
 export interface BuildDesktopSnapshotInput {
+  snapshotEpoch?: string;
+  snapshotRevision?: number;
   sessionListRevision: number;
   mcpAppSandboxUrl?: string;
   workspaceRoot: string;
@@ -89,6 +91,8 @@ export function buildDesktopSnapshot(input: BuildDesktopSnapshotInput): DesktopS
   const paneSessions = dedupeActivePaneSessions(input.paneSessions, input.activeSession?.sessionId);
 
   return {
+    ...(input.snapshotEpoch !== undefined ? { snapshotEpoch: input.snapshotEpoch } : {}),
+    ...(input.snapshotRevision !== undefined ? { snapshotRevision: input.snapshotRevision } : {}),
     sessionListRevision: input.sessionListRevision,
     ...(input.mcpAppSandboxUrl ? { mcpAppSandboxUrl: input.mcpAppSandboxUrl } : {}),
     workspaceRoot: input.workspaceRoot,

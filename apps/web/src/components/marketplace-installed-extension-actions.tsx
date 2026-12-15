@@ -55,7 +55,7 @@ export function MarketplaceInstalledExtensionActions({
       !providerInstanceAuthorizationIds?.has(authorization.id),
   );
   const pendingAuthorizations = authorizations.filter(
-    (authorization) => authorization.configured !== true,
+    (authorization) => authorization.configured === false,
   );
   const configuredAuthorizations = authorizations.filter(
     (authorization) => authorization.configured === true,

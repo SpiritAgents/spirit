@@ -202,4 +202,22 @@ describe("buildDesktopSnapshot structural sharing and active pane deduplication"
       setDesktopWebHostRuntimeStatus(previousStatus);
     }
   });
+
+  test("preserves snapshotEpoch and snapshotRevision when provided", () => {
+    const input = createSnapshotInput();
+    const first = buildDesktopSnapshot({
+      ...input,
+      snapshotEpoch: "epoch-a",
+      snapshotRevision: 1,
+    });
+    const second = buildDesktopSnapshot({
+      ...input,
+      snapshotEpoch: "epoch-a",
+      snapshotRevision: 2,
+    });
+    assert.equal(first.snapshotEpoch, "epoch-a");
+    assert.equal(first.snapshotRevision, 1);
+    assert.equal(second.snapshotEpoch, "epoch-a");
+    assert.equal(second.snapshotRevision, 2);
+  });
 });

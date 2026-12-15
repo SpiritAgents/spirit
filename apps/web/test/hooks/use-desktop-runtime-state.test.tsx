@@ -55,15 +55,24 @@ function makeSnapshot(overrides?: {
   workspaceRoot?: string;
   displayName?: string;
   revision?: number;
+  snapshotEpoch?: string;
+  snapshotRevision?: number;
   sessionListRevision?: number;
   activeModel?: { providerId: string; name: string };
   dreamEnabled?: boolean;
   lspEnabled?: boolean;
+  extensionsList?: DesktopSnapshot["extensionsList"];
+  marketplaceCatalogAll?: DesktopSnapshot["marketplaceCatalogAll"];
+  paneSessions?: DesktopSnapshot["paneSessions"];
   pendingQuestions?: DesktopSnapshot["conversation"]["pendingQuestions"];
 }): DesktopSnapshot {
   const sessionId = overrides?.sessionId ?? "session-1";
   const activeModel = overrides?.activeModel ?? { providerId: "prov-1", name: "model-a" };
   return {
+    ...(overrides?.snapshotEpoch !== undefined ? { snapshotEpoch: overrides.snapshotEpoch } : {}),
+    ...(overrides?.snapshotRevision !== undefined
+      ? { snapshotRevision: overrides.snapshotRevision }
+      : {}),
     runtimeReady: true,
     workspaceRoot: overrides?.workspaceRoot ?? "/workspace",
     workspaceBinding: "project",
@@ -74,6 +83,11 @@ function makeSnapshot(overrides?: {
       displayName: overrides?.displayName ?? "Initial Title",
       readOnly: false,
     },
+    ...(overrides?.extensionsList ? { extensionsList: overrides.extensionsList } : {}),
+    ...(overrides?.marketplaceCatalogAll
+      ? { marketplaceCatalogAll: overrides.marketplaceCatalogAll }
+      : {}),
+    ...(overrides?.paneSessions ? { paneSessions: overrides.paneSessions } : {}),
     config: {
       activeModel,
       models: [
@@ -779,5 +793,142 @@ describe("useDesktopRuntime and useSessionRuntime state integrity", () => {
     });
     expect(latest.snapshot?.activeSession?.sessionId).toBe("session-forked");
     expect(latest.snapshot?.activeSession?.displayName).toBe("Forked Thread");
+  });
+
+  test("preserves warmed snapshot pushed during bootstrap refreshProviders and resets ordering across host epochs", async () => {
+    const metadataOnlyExtension = {
+      id: "built-in/demo-ext",
+      displayName: "Demo Extension",
+      version: "1.0.0",
+      enabled: true,
+      supportedHosts: ["desktop"],
+      authorizations: [{ id: "oauth", displayName: "OAuth", action: "authorize" }],
+    };
+    const warmedExtension = {
+      ...metadataOnlyExtension,
+      authorizations: [
+        { id: "oauth", displayName: "OAuth", action: "authorize", configured: true },
+      ],
+    };
+    const bootstrapSnapshot = makeSnapshot({
+      snapshotEpoch: "epoch-1",
+      snapshotRevision: 1,
+      revision: 1,
+      extensionsList: [metadataOnlyExtension] as DesktopSnapshot["extensionsList"],
+    });
+    const warmedPushSnapshot = makeSnapshot({
+      snapshotEpoch: "epoch-1",
+      snapshotRevision: 2,
+      revision: 1,
+      extensionsList: [warmedExtension] as DesktopSnapshot["extensionsList"],
+    });
+
+    const { api, emitDreamSnapshot } = createMockHostApi("electron", bootstrapSnapshot);
+    const catalogDeferred = createDeferred<{ items: [] }>();
+    api.providerListCatalog = vi.fn(
+      () => catalogDeferred.promise,
+    ) as unknown as HostApi["providerListCatalog"];
+    mockHostApi = api;
+    mockHostReady = true;
+
+    const harness = mountRuntime();
+    await flushMicrotasks();
+
+    // Bootstrap IPC resolved, and bootstrap() is now suspended awaiting refreshProviders(locale).
+    // Extension warmup completes and pushes a newer snapshot with configured: true (same conversation.revision).
+    act(() => {
+      emitDreamSnapshot(warmedPushSnapshot);
+    });
+    expect(harness.runtime.snapshot?.extensionsList?.[0]?.authorizations?.[0]?.configured).toBe(
+      true,
+    );
+
+    // refreshProviders finishes and bootstrap() invokes applySnapshot(bootstrapSnapshot);
+    // the stale revision=1 snapshot must not clobber revision=2.
+    await act(async () => {
+      catalogDeferred.resolve({ items: [] });
+      await Promise.resolve();
+    });
+    await flushMicrotasks();
+
+    expect(harness.runtime.snapshot?.snapshotRevision).toBe(2);
+    expect(harness.runtime.snapshot?.extensionsList?.[0]?.authorizations?.[0]?.configured).toBe(
+      true,
+    );
+
+    // After a host restart (new snapshotEpoch), revision=1 from the new host must be accepted.
+    const restartedSnapshot = makeSnapshot({
+      snapshotEpoch: "epoch-2",
+      snapshotRevision: 1,
+      revision: 1,
+      displayName: "Restarted Host",
+    });
+    act(() => {
+      emitDreamSnapshot(restartedSnapshot);
+    });
+    expect(harness.runtime.snapshot?.snapshotEpoch).toBe("epoch-2");
+    expect(harness.runtime.snapshot?.snapshotRevision).toBe(1);
+    expect(harness.runtime.snapshot?.activeSession?.displayName).toBe("Restarted Host");
+  });
+
+  test("syncs remote Web Host viewingSessionId before awaiting refreshProviders during bootstrap", async () => {
+    const webBootstrapSnapshot = makeSnapshot({
+      snapshotEpoch: "epoch-web",
+      snapshotRevision: 5,
+      sessionId: "session-web",
+      displayName: "Web Session",
+      revision: 1,
+    });
+    const hostPushWithWebPane = makeSnapshot({
+      snapshotEpoch: "epoch-web",
+      snapshotRevision: 6,
+      sessionId: "session-host",
+      displayName: "Host Session",
+      revision: 1,
+      paneSessions: {
+        "session-web": {
+          activeSession: {
+            sessionId: "session-web",
+            displayName: "Web Session Warmed",
+            readOnly: false,
+          },
+          conversation: {
+            revision: 1,
+            isBusy: false,
+            messages: [],
+          },
+          isForegroundActive: false,
+        },
+      } as unknown as DesktopSnapshot["paneSessions"],
+    });
+
+    const { api, emitDreamSnapshot } = createMockHostApi("web", webBootstrapSnapshot);
+    const catalogDeferred = createDeferred<{ items: [] }>();
+    api.providerListCatalog = vi.fn(
+      () => catalogDeferred.promise,
+    ) as unknown as HostApi["providerListCatalog"];
+    mockHostApi = api;
+    mockHostReady = true;
+
+    const harness = mountRuntime();
+    await flushMicrotasks();
+
+    // Live push arrives while bootstrap() is still awaiting refreshProviders: viewingSessionId
+    // is already synced to session-web, so the push projects the web pane cleanly.
+    act(() => {
+      emitDreamSnapshot(hostPushWithWebPane);
+    });
+    expect(harness.runtime.viewingSessionId).toBe("session-web");
+    expect(harness.runtime.snapshot?.activeSession?.sessionId).toBe("session-web");
+    expect(harness.runtime.snapshot?.activeSession?.displayName).toBe("Web Session Warmed");
+
+    await act(async () => {
+      catalogDeferred.resolve({ items: [] });
+      await Promise.resolve();
+    });
+    await flushMicrotasks();
+
+    expect(harness.runtime.snapshot?.snapshotRevision).toBe(6);
+    expect(harness.runtime.snapshot?.activeSession?.displayName).toBe("Web Session Warmed");
   });
 });

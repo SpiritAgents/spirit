@@ -134,6 +134,7 @@ export function applyConversationDelta(
   }
   return {
     ...current,
+    ...(delta.snapshotRevision !== undefined ? { snapshotRevision: delta.snapshotRevision } : {}),
     ...(delta.sessionListRevision !== undefined
       ? { sessionListRevision: delta.sessionListRevision }
       : {}),

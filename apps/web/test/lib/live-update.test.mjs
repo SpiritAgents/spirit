@@ -48,18 +48,33 @@ test("diffLiveSnapshots returns undefined on structural top-level changes outsid
   assert.equal(diffLiveSnapshots(prev, next), undefined);
 });
 
-test("diffLiveSnapshots piggybacks sessionListRevision and git changes without full fallback", () => {
-  const prev = snapshot({ top: { sessionListRevision: 1, git: { isRepo: true, dirty: false } } });
+test("diffLiveSnapshots piggybacks snapshotRevision, sessionListRevision and git changes without full fallback", () => {
+  const prev = snapshot({
+    top: {
+      snapshotEpoch: "epoch-1",
+      snapshotRevision: 1,
+      sessionListRevision: 1,
+      git: { isRepo: true, dirty: false },
+    },
+  });
   const next = snapshot({
-    top: { sessionListRevision: 2, git: { isRepo: true, dirty: true } },
+    top: {
+      snapshotEpoch: "epoch-1",
+      snapshotRevision: 2,
+      sessionListRevision: 2,
+      git: { isRepo: true, dirty: true },
+    },
     conversation: { revision: 2 },
   });
   const delta = diffLiveSnapshots(prev, next);
   assert.ok(delta);
+  assert.equal(delta.snapshotRevision, 2);
   assert.equal(delta.sessionListRevision, 2);
   assert.deepEqual(delta.git, { isRepo: true, dirty: true });
   const applied = applyConversationDelta(prev, delta);
   assert.ok(applied);
+  assert.equal(applied.snapshotEpoch, "epoch-1");
+  assert.equal(applied.snapshotRevision, 2);
   assert.equal(applied.sessionListRevision, 2);
   assert.deepEqual(applied.git, { isRepo: true, dirty: true });
 });

@@ -358,9 +358,8 @@ export class ProvidersConfigController {
       } else {
         await this.ctx.extensions.relocalizeExtensionsForLocale();
       }
-      const snapshot = this.ctx.runtime.buildSnapshot();
       this.ctx.runtime.emitLiveSnapshotUpdate();
-      return snapshot;
+      return this.ctx.runtime.buildSnapshot();
     }, "sync-locale");
   }
 

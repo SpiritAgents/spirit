@@ -454,6 +454,16 @@ export function useDesktopRuntime(): DesktopRuntime {
       const previous = snapshotRef.current;
       if (
         previous &&
+        !options?.fromLocaleCommit &&
+        next.snapshotEpoch === previous.snapshotEpoch &&
+        next.snapshotRevision !== undefined &&
+        previous.snapshotRevision !== undefined &&
+        next.snapshotRevision < previous.snapshotRevision
+      ) {
+        return;
+      }
+      if (
+        previous &&
         next.activeSession?.sessionId === previous.activeSession?.sessionId &&
         next.conversation.revision < previous.conversation.revision
       ) {
@@ -976,12 +986,12 @@ export function useDesktopRuntime(): DesktopRuntime {
       try {
         const locale = request?.locale ?? i18n.resolvedLanguage ?? i18n.language;
         const next = await api.bootstrap({ ...request, locale });
-        await refreshProviders(locale);
         if (isRemoteWebHostClient(api.kind)) {
           syncWebViewingSessionId(next.activeSession?.sessionId);
         }
+        await refreshProviders(locale);
         applySnapshot(next);
-        restoreSessionUi(next);
+        restoreSessionUi(snapshotRef.current ?? next);
         setRuntimeError("");
         setWebHostAuthRequired(false);
         void refreshSessions();

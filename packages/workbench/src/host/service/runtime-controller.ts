@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import path from "node:path";
 
 import type {
@@ -165,6 +166,8 @@ export class RuntimeController {
   private lastLiveSnapshotEmitAtMs = 0;
   private debugLiveSnapshotEmitCount = 0;
   private debugLiveSnapshotEmitWindowStartedAtMs = 0;
+  private readonly snapshotEpoch = randomUUID();
+  private snapshotRevision = 0;
   private lastSessionListNotifyAtMs = 0;
   private sessionListRevision = 0;
   private subagentViewerTargetToolCallId: string | null = null;
@@ -949,7 +952,11 @@ export class RuntimeController {
     const pendingExtensionUi = this.ctx.extensions.pendingExtensionUi();
     const pendingExtensionHostRequests = this.ctx.extensions.pendingExtensionHostRequests();
 
+    const snapshotRevision = ++this.snapshotRevision;
+
     return buildDesktopSnapshot({
+      snapshotEpoch: this.snapshotEpoch,
+      snapshotRevision,
       sessionListRevision: this.sessionListRevision,
       ...(mcpAppSandboxUrl ? { mcpAppSandboxUrl } : {}),
       workspaceRoot: state.workspaceRoot,

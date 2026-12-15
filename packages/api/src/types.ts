@@ -1322,6 +1322,10 @@ export interface McpAppUpdateModelContextRequest {
 }
 
 export interface DesktopSnapshot {
+  /** Host instance identifier; pairs with `snapshotRevision` so host restarts reset ordering cleanly. */
+  snapshotEpoch?: string;
+  /** Monotonic host snapshot counter within `snapshotEpoch`; prevents stale responses from overwriting newer live pushes. */
+  snapshotRevision?: number;
   /** Monotonic host revision for sidebar session metadata and activity. */
   sessionListRevision: number;
   /** Cross-origin sandbox proxy URL for mounting interactive MCP Apps (`io.modelcontextprotocol/ui`). */
@@ -1445,6 +1449,8 @@ export interface DesktopConversationDelta {
    * pane or changing a pane's non-conversation fields forces a full push instead.
    */
   paneDeltas?: Record<string, ConversationMessagesDelta>;
+  /** Optional updated snapshotRevision piggybacked without forcing a full snapshot push. */
+  snapshotRevision?: number;
   /** Optional updated sessionListRevision piggybacked without forcing a full snapshot push. */
   sessionListRevision?: number;
   /** Optional updated git snapshot piggybacked without forcing a full snapshot push. */

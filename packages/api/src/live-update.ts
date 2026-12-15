@@ -314,6 +314,7 @@ export function diffLiveSnapshots(
     return undefined;
   }
   let paneDeltas: Record<string, ConversationMessagesDelta> | undefined;
+  let nextSnapshotRevision: number | undefined;
   let nextSessionListRevision: number | undefined;
   let nextGit: DesktopGitSnapshot | undefined;
   let nextWorkspaceInvalidation: WorkspaceContentInvalidation | undefined;
@@ -343,6 +344,10 @@ export function diffLiveSnapshots(
       if (result) {
         paneDeltas = result;
       }
+      return true;
+    }
+    if (key === "snapshotRevision" && typeof bv === "number") {
+      nextSnapshotRevision = bv;
       return true;
     }
     if (key === "sessionListRevision" && typeof bv === "number") {
@@ -385,6 +390,7 @@ export function diffLiveSnapshots(
     sessionId,
     ...foreground,
     ...(paneDeltas ? { paneDeltas } : {}),
+    ...(nextSnapshotRevision !== undefined ? { snapshotRevision: nextSnapshotRevision } : {}),
     ...(nextSessionListRevision !== undefined
       ? { sessionListRevision: nextSessionListRevision }
       : {}),
