@@ -640,3 +640,94 @@ test("marketplace catalog keeps installed personal extensions and drops them aft
     await rm(preparedRoot, { recursive: true, force: true });
   }
 });
+
+test("ensureBuiltInExtensions upgrades remaining built-in entries even if a replaced extension's deactivate throws", async () => {
+  const spiritDataDir = await mkdtemp(join(tmpdir(), "spirit-builtin-deactivate-err-"));
+  const registryRoot = await mkdtemp(join(tmpdir(), "spirit-builtin-reg-"));
+
+  async function writeTwoEntryRegistry(versionA: string, versionB: string): Promise<void> {
+    for (const [name, version] of [
+      ["extension-alpha", versionA],
+      ["extension-beta", versionB],
+    ] as const) {
+      const extDir = join(registryRoot, "extensions", name);
+      await mkdir(extDir, { recursive: true });
+      await writeFile(
+        join(extDir, "package.json"),
+        `${JSON.stringify({ name, version }, null, 2)}\n`,
+        "utf8",
+      );
+    }
+    await mkdir(join(registryRoot, ".spirit"), { recursive: true });
+    await writeFile(
+      join(registryRoot, ".spirit", "marketplace.json"),
+      `${JSON.stringify(
+        {
+          schemaVersion: 1,
+          name: "built-in",
+          displayName: "Built-in",
+          extensions: [
+            {
+              name: "extension-alpha",
+              version: versionA,
+              source: "./extensions/extension-alpha",
+              ...localizedTestFields("Alpha", "Alpha fixture"),
+              manifest: { supportedHosts: ["desktop"] },
+            },
+            {
+              name: "extension-beta",
+              version: versionB,
+              source: "./extensions/extension-beta",
+              ...localizedTestFields("Beta", "Beta fixture"),
+              manifest: { supportedHosts: ["desktop"] },
+            },
+          ],
+        },
+        null,
+        2,
+      )}\n`,
+      "utf8",
+    );
+  }
+
+  try {
+    await writeTwoEntryRegistry("1.0.0", "1.0.0");
+    const manager = createHostExtensionManager({ spiritDataDir });
+    await ensureBuiltInExtensions({ spiritDataDir, manager, registryRoot });
+
+    // Upgrade both built-ins while deactivating the first throws (simulating a broken dependent's dispose()).
+    await writeTwoEntryRegistry("2.0.0", "2.0.0");
+    const deactivated: string[] = [];
+    await assert.rejects(
+      () =>
+        ensureBuiltInExtensions({
+          spiritDataDir,
+          registryRoot,
+          manager: {
+            list: (options) => manager.list(options),
+            async deactivate(id) {
+              deactivated.push(id);
+              if (id === "built-in/extension-alpha") {
+                throw new Error("dependent dispose failed");
+              }
+            },
+          },
+        }),
+      /dependent dispose failed/,
+    );
+
+    assert.deepEqual(deactivated, ["built-in/extension-alpha", "built-in/extension-beta"]);
+    const installed = await manager.list();
+    assert.equal(
+      installed.find((item) => item.id === "built-in/extension-alpha")?.manifest.version,
+      "2.0.0",
+    );
+    assert.equal(
+      installed.find((item) => item.id === "built-in/extension-beta")?.manifest.version,
+      "2.0.0",
+    );
+  } finally {
+    await rm(spiritDataDir, { recursive: true, force: true });
+    await rm(registryRoot, { recursive: true, force: true });
+  }
+});

@@ -9,6 +9,7 @@ import { configFilePath, SPIRIT_CONFIG_SCHEMA_VERSION } from "@spiritagent/confi
 import { installPreparedExtensionDirectory } from "@spiritagent/extensions";
 import { openSessionStore } from "@spiritagent/sessions/store/session-store";
 
+import { DaemonExtensionRuntime } from "../src/extension-runtime.js";
 import { HOST_METHODS, HostService, type HostCheckPermissionResult } from "../src/host-service.js";
 import type { SessionManager } from "../src/session-manager.js";
 
@@ -485,6 +486,92 @@ test("host.mcp rejects removed applyWorkspaceMcpTrust action", async () => {
         }),
       /unknown mcp action: applyWorkspaceMcpTrust/u,
     );
+  });
+});
+
+test("host.setExtensionEnabled still refreshes sessions when cascading dependent dispose throws", async () => {
+  await withTempDir(async (dir) => {
+    const preparedRoot = join(dir, "prepared");
+    let refreshed = 0;
+    const extensionRuntime = new DaemonExtensionRuntime({ spiritDataDir: dir });
+    const service = new HostService(
+      dir,
+      {
+        refreshExtensions: async () => {
+          refreshed += 1;
+        },
+      } as unknown as SessionManager,
+      undefined,
+      { extensionRuntime },
+    );
+
+    const writePkg = async (
+      name: string,
+      manifest: Record<string, unknown>,
+      mainCode: string,
+    ): Promise<string> => {
+      const pkgDir = join(preparedRoot, name);
+      await mkdir(join(pkgDir, ".spirit"), { recursive: true });
+      await writeFile(
+        join(pkgDir, "package.json"),
+        `${JSON.stringify({ name, version: "1.0.0", main: "index.mjs" }, null, 2)}\n`,
+        "utf8",
+      );
+      await writeFile(
+        join(pkgDir, ".spirit", "extension.json"),
+        `${JSON.stringify(
+          {
+            schemaVersion: 1,
+            name,
+            version: "1.0.0",
+            sourceId: "personal",
+            defaultLocale: "en-US",
+            messages: {
+              "en-US": {
+                metadata: { displayName: name, description: `${name} extension.` },
+              },
+            },
+            displayName: { message: "metadata.displayName" },
+            description: { message: "metadata.description" },
+            manifest,
+          },
+          null,
+          2,
+        )}\n`,
+        "utf8",
+      );
+      await writeFile(join(pkgDir, "index.mjs"), mainCode, "utf8");
+      const installed = await extensionRuntime.manager.installPreparedDirectory({
+        preparedDirectoryPath: pkgDir,
+      });
+      return installed.id;
+    };
+
+    try {
+      const providerId = await writePkg(
+        "srv-provider",
+        { supportedHosts: ["desktop"], exports: { "srv.api": { version: "1.0.0" } } },
+        `export function activate() { return { exports: { "srv.api": {} } }; }`,
+      );
+      const consumerId = await writePkg(
+        "srv-consumer",
+        { supportedHosts: ["desktop"], consumes: { "srv.api": "^1.0.0" } },
+        `export function activate() { return { dispose() { throw new Error("cascade dispose boom"); } }; }`,
+      );
+
+      await extensionRuntime.manager.run({ id: consumerId, host: {} });
+      await assert.rejects(
+        () =>
+          service.handle("host.setExtensionEnabled", {
+            id: providerId,
+            enabled: false,
+          }),
+        /cascade dispose boom/,
+      );
+      assert.equal(refreshed, 1);
+    } finally {
+      await extensionRuntime.dispose();
+    }
   });
 });
 

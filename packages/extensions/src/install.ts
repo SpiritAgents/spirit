@@ -449,7 +449,8 @@ export async function installPreparedExtensionDirectory(
     }
   }
 
-  const installedAtUnixMs = Date.now();
+  const previousInstalledAtUnixMs = registryEntries.get(manifest.id)?.installedAtUnixMs ?? 0;
+  const installedAtUnixMs = Math.max(Date.now(), previousInstalledAtUnixMs + 1);
   const contentHash = request.contentHash?.trim() || undefined;
   await updateExtensionRegistry(paths.extensionsIndexFile, (entries) => {
     entries.set(manifest.id, {

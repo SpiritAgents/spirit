@@ -93,26 +93,36 @@ export const extensionHandlers: HostRpcHandlerMap = {
       "extension archive is empty",
     );
     const fileName = optionalNonEmptyString(params, "fileName");
-    const item = await ctx.getExtensionRuntime().manager.importArchive({
-      archiveBase64,
-      ...(fileName ? { fileName } : {}),
-    });
-    await ctx.sessions?.refreshExtensions?.();
+    let item;
+    try {
+      item = await ctx.getExtensionRuntime().manager.importArchive({
+        archiveBase64,
+        ...(fileName ? { fileName } : {}),
+      });
+    } finally {
+      await ctx.sessions?.refreshExtensions?.();
+    }
     return serializeListedHostExtension(item);
   },
 
   "host.deleteExtension": async (params, ctx) => {
     const id = requireNonEmptyString(params, "id", "missing extension id");
-    await ctx.getExtensionRuntime().manager.remove(id);
-    await ctx.sessions?.refreshExtensions?.();
+    try {
+      await ctx.getExtensionRuntime().manager.remove(id);
+    } finally {
+      await ctx.sessions?.refreshExtensions?.();
+    }
     return { id };
   },
 
   "host.setExtensionEnabled": async (params, ctx) => {
     const id = requireNonEmptyString(params, "id", "missing extension id");
     const enabled = requireBoolean(params, "enabled");
-    await ctx.getExtensionRuntime().manager.setEnabled(id, enabled);
-    await ctx.sessions?.refreshExtensions?.();
+    try {
+      await ctx.getExtensionRuntime().manager.setEnabled(id, enabled);
+    } finally {
+      await ctx.sessions?.refreshExtensions?.();
+    }
     return { id, enabled };
   },
 
@@ -145,8 +155,11 @@ export const extensionHandlers: HostRpcHandlerMap = {
   },
 
   "host.ensureBuiltInExtensions": async (_params, ctx) => {
-    await ctx.getExtensionRuntime().ensureSeeded();
-    await ctx.sessions?.refreshHostedMcpServers?.();
+    try {
+      await ctx.getExtensionRuntime().ensureSeeded();
+    } finally {
+      await ctx.sessions?.refreshHostedMcpServers?.();
+    }
     return { ok: true };
   },
 
@@ -156,7 +169,11 @@ export const extensionHandlers: HostRpcHandlerMap = {
       spiritDataDir: ctx.spiritDataDir,
       extensionId: id,
     });
-    await refreshHostExtensions(ctx);
+    try {
+      await ctx.getExtensionRuntime().manager.deactivate(item.id);
+    } finally {
+      await refreshHostExtensions(ctx);
+    }
     return serializeListedHostExtension(item);
   },
 
@@ -192,7 +209,11 @@ export const extensionHandlers: HostRpcHandlerMap = {
       name,
       marketplace ? { marketplace } : undefined,
     );
-    await refreshHostExtensions(ctx);
+    try {
+      await ctx.getExtensionRuntime().manager.deactivate(item.id);
+    } finally {
+      await refreshHostExtensions(ctx);
+    }
     return { status: "installed", extension: await serializeListedHostExtension(item) };
   },
 
@@ -205,7 +226,11 @@ export const extensionHandlers: HostRpcHandlerMap = {
     if (!updated) {
       return { status: "up-to-date", id };
     }
-    await refreshHostExtensions(ctx);
+    try {
+      await ctx.getExtensionRuntime().manager.deactivate(updated.id);
+    } finally {
+      await refreshHostExtensions(ctx);
+    }
     return { status: "updated", extension: await serializeListedHostExtension(updated) };
   },
 
