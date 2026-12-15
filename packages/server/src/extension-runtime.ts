@@ -65,6 +65,7 @@ export class DaemonExtensionRuntime {
           manager: this.manager,
           ...(this.builtInRegistryRoot ? { registryRoot: this.builtInRegistryRoot } : {}),
         });
+        await this.manager.refreshContributionPoints();
         this.seeded = true;
       })();
       this.seedPromise = pending;

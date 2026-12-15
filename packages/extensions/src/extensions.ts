@@ -1,3 +1,4 @@
+import { createHostExtensionContributionPointStore } from "./contribution-points.js";
 import {
   importExtensionArchive,
   installPreparedExtensionDirectory,
@@ -36,7 +37,16 @@ import {
   type ExtensionManagementContext,
 } from "./storage.js";
 
-export { buildHostExtensionManifestFromDump } from "./manifest/parse.js";
+export {
+  buildHostExtensionManifestFromDump,
+  collectManifestContributionPointFileIcons,
+} from "./manifest/parse.js";
+export {
+  createHostExtensionContributionPointStore,
+  createScopedContributionPointsRegistry,
+  type ContributionPointRegistryLogger,
+  type HostExtensionContributionPointStore,
+} from "./contribution-points.js";
 export { CorruptExtensionRegistryError } from "./registry.js";
 export {
   importExtensionArchive,
@@ -87,7 +97,13 @@ export {
   type HostExtensionConnectForm,
   type HostExtensionConnectFormField,
   type HostExtensionConnectFormSelectOption,
+  type HostExtensionContributionPointDefinition,
+  type HostExtensionContributionPointEntry,
+  type HostExtensionContributionPointMode,
+  type HostExtensionContributionPointRegistryDefinition,
+  type HostExtensionContributionPointsRegistry,
   type HostExtensionContributionSet,
+  type HostExtensionCustomContributionValue,
   type HostExtensionDesktopContributionSet,
   type HostExtensionDesktopCssDefinition,
   type HostExtensionDesktopLinkHandlerDefinition,
@@ -150,15 +166,51 @@ export function createHostExtensionManager(
     context.stateStore ?? createFileExtensionStateStore(context),
   );
   const managerContext: ExtensionManagementContext = { ...context, stateStore };
+  const contributionPointsStore = createHostExtensionContributionPointStore(managerContext.logger);
+  const reconcileStaleActivatedExtensions = async (
+    listed: readonly { id: string; enabled: boolean; installedAtUnixMs: number }[],
+  ): Promise<void> => {
+    const listedById = new Map(listed.map((item) => [item.id, item] as const));
+    for (const [id, activeEntry] of Array.from(activatedExtensions.entries())) {
+      const current = listedById.get(id);
+      if (
+        !current ||
+        !current.enabled ||
+        current.installedAtUnixMs !== activeEntry.installedAtUnixMs
+      ) {
+        try {
+          await deactivateExtensionById(activatedExtensions, id);
+        } catch (error) {
+          managerContext.logger?.error(
+            `[extension:${id}] dispose during contribution point sync failed`,
+            error,
+          );
+        }
+      }
+    }
+  };
+  const syncContributionPoints = async (): Promise<void> => {
+    const listed = await listInstalledExtensions(managerContext);
+    await reconcileStaleActivatedExtensions(listed);
+    contributionPointsStore.sync(listed);
+  };
 
   return {
+    contributionPoints: contributionPointsStore,
+    async refreshContributionPoints() {
+      await syncContributionPoints();
+    },
     getPaths() {
       return resolveExtensionPaths(managerContext);
     },
     async list(options) {
-      return listInstalledExtensions(
+      const listed = await listInstalledExtensions(
         options?.locale ? { ...managerContext, locale: options.locale } : managerContext,
       );
+      if (!options?.locale) {
+        contributionPointsStore.sync(listed);
+      }
+      return listed;
     },
     async get(id, options) {
       const normalizedId = id.trim();
@@ -171,14 +223,21 @@ export function createHostExtensionManager(
       return installed.find((item) => item.id === normalizedId);
     },
     async importArchive(request) {
-      return importExtensionArchive(managerContext, request);
+      const installed = await importExtensionArchive(managerContext, request);
+      await deactivateExtensionById(activatedExtensions, installed.id);
+      await syncContributionPoints();
+      return installed;
     },
     async installPreparedDirectory(request) {
-      return installPreparedExtensionDirectory(managerContext, request);
+      const installed = await installPreparedExtensionDirectory(managerContext, request);
+      await deactivateExtensionById(activatedExtensions, installed.id);
+      await syncContributionPoints();
+      return installed;
     },
     async remove(id) {
       await deactivateExtensionById(activatedExtensions, id);
       await removeInstalledExtension(managerContext, id);
+      await syncContributionPoints();
     },
     async setEnabled(id, enabled) {
       // Persist before disposing the live instance: a dispose failure must not leave a disabled extension running.
@@ -186,15 +245,23 @@ export function createHostExtensionManager(
       if (!enabled) {
         await deactivateExtensionById(activatedExtensions, id);
       }
+      await syncContributionPoints();
     },
     async run(request) {
-      await runInstalledExtension(managerContext, activatedExtensions, stateStore, request);
+      await runInstalledExtension(
+        managerContext,
+        activatedExtensions,
+        stateStore,
+        contributionPointsStore,
+        request,
+      );
     },
     async invokeTabRequest(request) {
       return invokeExtensionPageRequest(
         managerContext,
         activatedExtensions,
         stateStore,
+        contributionPointsStore,
         request,
         "tab",
       );
@@ -204,21 +271,46 @@ export function createHostExtensionManager(
         managerContext,
         activatedExtensions,
         stateStore,
+        contributionPointsStore,
         request,
         "view",
       );
     },
     async createMcpServer(request) {
-      return createExtensionMcpServer(managerContext, activatedExtensions, stateStore, request);
+      return createExtensionMcpServer(
+        managerContext,
+        activatedExtensions,
+        stateStore,
+        contributionPointsStore,
+        request,
+      );
     },
     async activateProvider(request) {
-      return activateExtensionProvider(managerContext, activatedExtensions, stateStore, request);
+      return activateExtensionProvider(
+        managerContext,
+        activatedExtensions,
+        stateStore,
+        contributionPointsStore,
+        request,
+      );
     },
     async openLink(request) {
-      return openExtensionLink(managerContext, activatedExtensions, stateStore, request);
+      return openExtensionLink(
+        managerContext,
+        activatedExtensions,
+        stateStore,
+        contributionPointsStore,
+        request,
+      );
     },
     async invokeAction(request) {
-      return invokeExtensionAction(managerContext, activatedExtensions, stateStore, request);
+      return invokeExtensionAction(
+        managerContext,
+        activatedExtensions,
+        stateStore,
+        contributionPointsStore,
+        request,
+      );
     },
     async getAuthorizationConfigurations(id) {
       const extension = await requireInstalledExtension(managerContext, id);
@@ -229,6 +321,7 @@ export function createHostExtensionManager(
         managerContext,
         activatedExtensions,
         stateStore,
+        contributionPointsStore,
         request,
       );
     },
@@ -237,6 +330,7 @@ export function createHostExtensionManager(
         managerContext,
         activatedExtensions,
         stateStore,
+        contributionPointsStore,
         request,
       );
     },
@@ -245,6 +339,7 @@ export function createHostExtensionManager(
         managerContext,
         activatedExtensions,
         stateStore,
+        contributionPointsStore,
         request,
       );
     },
@@ -261,14 +356,27 @@ export function createHostExtensionManager(
         managerContext,
         activatedExtensions,
         stateStore,
+        contributionPointsStore,
         request,
       );
     },
     async dispatchEvent(request) {
-      await dispatchExtensionEvent(managerContext, activatedExtensions, stateStore, request);
+      await dispatchExtensionEvent(
+        managerContext,
+        activatedExtensions,
+        stateStore,
+        contributionPointsStore,
+        request,
+      );
     },
     async dispatchWebViewEvent(request) {
-      await dispatchExtensionWebViewEvent(managerContext, activatedExtensions, stateStore, request);
+      await dispatchExtensionWebViewEvent(
+        managerContext,
+        activatedExtensions,
+        stateStore,
+        contributionPointsStore,
+        request,
+      );
     },
     async deactivateAll() {
       await deactivateAllExtensions(activatedExtensions);

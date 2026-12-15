@@ -3159,6 +3159,7 @@ export class SessionManager {
 
   /** Re-read installed extensions into every live session (post install/remove). */
   async refreshExtensions(): Promise<void> {
+    await this.extensionRuntime.manager.refreshContributionPoints();
     await this.refreshHostedMcpServers();
     await this.mcpRegistry.refreshAllConfigs();
     for (const session of this.sessions.values()) {

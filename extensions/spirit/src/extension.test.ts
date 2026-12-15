@@ -46,6 +46,12 @@ test("activate registers the spirit MCP server factory", () => {
     product: { name: "Spirit" },
     locale: "en-US",
     host,
+    contributionPoints: {
+      list: () => [],
+      onDidChange: () => () => {},
+      getDefinition: () => undefined,
+      listDefinitions: () => [],
+    },
     signal: abortController.signal,
     log: () => {},
     settings: {} as SpiritExtensionContext["settings"],

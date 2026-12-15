@@ -393,6 +393,36 @@ export interface DesktopMarketplaceSource {
   internal: boolean;
 }
 
+export type DesktopExtensionContributionPointMode = "list" | "declarative";
+
+/** A contribution point declared by this extension (shown on the declaring extension's Detail UI). */
+export interface DesktopExtensionRegisteredContributionPoint {
+  id: string;
+  mode: DesktopExtensionContributionPointMode;
+  displayName: string;
+  description?: string;
+  icon?: DesktopExtensionDesktopTabRuntimeIcon;
+}
+
+/** One entry inside a resolved custom contribution made by an extension. */
+export interface DesktopExtensionCustomContributionItem {
+  displayName?: string;
+  description?: string;
+  icon?: DesktopExtensionDesktopTabRuntimeIcon;
+}
+
+/** A custom contribution made by an extension to a dot-namespaced contribution point. */
+export interface DesktopExtensionCustomContribution {
+  pointId: string;
+  mode: DesktopExtensionContributionPointMode;
+  ownerExtensionId?: string;
+  ownerExtensionDisplayName?: string;
+  pointDisplayName?: string;
+  pointDescription?: string;
+  pointIcon?: DesktopExtensionDesktopTabRuntimeIcon;
+  items?: DesktopExtensionCustomContributionItem[];
+}
+
 /** A marketplace catalog row: registry entry fields plus install state. */
 export interface DesktopMarketplaceCatalogEntry {
   /** Composite identity: `<sourceId>/<name>`. */
@@ -424,6 +454,8 @@ export interface DesktopMarketplaceCatalogEntry {
   desktopLinkHandlers?: DesktopExtensionLinkHandler[];
   cliHooks?: DesktopExtensionCliUiHookEntry[];
   instructionContributions?: DesktopExtensionInstructionContributionSummary;
+  registeredContributionPoints?: DesktopExtensionRegisteredContributionPoint[];
+  customContributions?: DesktopExtensionCustomContribution[];
   installed: boolean;
   enabled?: boolean;
   installedVersion?: string;
@@ -808,6 +840,8 @@ export interface DesktopExtensionListItem {
   desktopLinkHandlers?: DesktopExtensionLinkHandler[];
   cliHooks?: DesktopExtensionCliUiHookEntry[];
   instructionContributions?: DesktopExtensionInstructionContributionSummary;
+  registeredContributionPoints?: DesktopExtensionRegisteredContributionPoint[];
+  customContributions?: DesktopExtensionCustomContribution[];
   settingsSchema?: DesktopExtensionSettingDefinition[];
   settingsValues?: Record<string, DesktopExtensionSettingValue>;
   archiveFileName?: string;

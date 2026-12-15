@@ -788,13 +788,14 @@ export class ExtensionsMcpController {
 
   private async refreshExtensionAuthorizationState(extensionId: string): Promise<void> {
     const state = this.ctx.requireState();
-    const installed = (await this.listInstalledExtensionsMetadata()).find(
-      (item) => item.id === extensionId,
-    );
+    const allInstalled = await this.listInstalledExtensionsMetadata();
+    const installed = allInstalled.find((item) => item.id === extensionId);
     if (!installed) return;
-    const [updated] = await buildDesktopExtensionListItems(this.daemonExtensionStateReader(), [
-      installed,
-    ]);
+    const [updated] = await buildDesktopExtensionListItems(
+      this.daemonExtensionStateReader(),
+      [installed],
+      { ownerLookupExtensions: allInstalled },
+    );
     if (!updated) return;
     state.extensionsList = state.extensionsList.map((item) =>
       item.id === extensionId ? updated : item,
@@ -862,20 +863,35 @@ export class ExtensionsMcpController {
       );
       rawBySource = Object.fromEntries(readEntries);
     }
-    const sourceEntries = await Promise.all(
-      Object.entries(rawBySource).map(async ([sourceId, items]) => {
-        const localized = await buildDesktopMarketplaceCatalogEntries(items, nextExtensionsList, {
-          locale,
-          cachedIconUrls,
-        });
-        localized.sort((left, right) => compareMarketplaceDisplayOrder(left, right, locale));
-        return [sourceId, localized] as const;
-      }),
+    const allRawItems = Object.values(rawBySource).flat();
+    const projectedAll = await buildDesktopMarketplaceCatalogEntries(
+      allRawItems,
+      nextExtensionsList,
+      {
+        locale,
+        cachedIconUrls,
+      },
     );
     const marketplaceCatalogs: Record<string, DesktopMarketplaceCatalogEntry[]> =
-      Object.fromEntries(sourceEntries);
-    const marketplaceCatalogAll = Object.values(marketplaceCatalogs)
-      .flat()
+      Object.fromEntries(
+        Object.keys(rawBySource).map((sourceId) => [
+          sourceId,
+          [] as DesktopMarketplaceCatalogEntry[],
+        ]),
+      );
+    for (const entry of projectedAll) {
+      const bucket = marketplaceCatalogs[entry.sourceId];
+      if (bucket) {
+        bucket.push(entry);
+      } else {
+        marketplaceCatalogs[entry.sourceId] = [entry];
+      }
+    }
+    for (const entries of Object.values(marketplaceCatalogs)) {
+      entries.sort((left, right) => compareMarketplaceDisplayOrder(left, right, locale));
+    }
+    const marketplaceCatalogAll = projectedAll
+      .slice()
       .sort((left, right) => compareMarketplaceDisplayOrder(left, right, locale));
     return {
       extensionsList: nextExtensionsList,
@@ -936,21 +952,15 @@ export class ExtensionsMcpController {
       ...(source.ref ? { ref: source.ref } : {}),
       internal: source.id === "built-in" || source.id === "personal",
     }));
-    const [results, extensionCss, extensionInstructionContributions] = await Promise.all([
+    const [rawReads, extensionCss, extensionInstructionContributions] = await Promise.all([
       Promise.all(
         sources.map(async (source) => {
           try {
             const read = await readMarketplaceCatalogForSource(marketplaceContext, source);
-            const entries = await buildDesktopMarketplaceCatalogEntries(
-              read.items,
-              nextExtensionsList,
-              { locale },
-            );
             return {
               ok: true,
               sourceId: source.id,
               rawItems: read.items as readonly MarketplaceCatalogItem[],
-              entries,
               warning: read.warning,
             };
           } catch (error) {
@@ -958,7 +968,6 @@ export class ExtensionsMcpController {
               ok: false,
               sourceId: source.id,
               rawItems: [] as readonly MarketplaceCatalogItem[],
-              entries: [] as DesktopMarketplaceCatalogEntry[],
               warning:
                 options?.metadataOnly === true
                   ? undefined
@@ -973,24 +982,37 @@ export class ExtensionsMcpController {
           this.extensionStateStore.loadSecret?.(extensionId, key) ?? Promise.resolve(undefined),
       }),
     ]);
+    const projectedAll = await buildDesktopMarketplaceCatalogEntries(
+      rawReads.flatMap((result) => result.rawItems),
+      nextExtensionsList,
+      { locale },
+    );
     const rawItemsBySource: Record<string, readonly MarketplaceCatalogItem[]> = {};
     const catalogs: Record<string, DesktopMarketplaceCatalogEntry[]> = {};
     const warnings: string[] = [];
-    for (const result of results) {
+    for (const result of rawReads) {
       rawItemsBySource[result.sourceId] = result.rawItems;
-      catalogs[result.sourceId] = result.entries;
+      catalogs[result.sourceId] = [];
       if (result.warning) {
         warnings.push(result.warning);
+      }
+    }
+    for (const entry of projectedAll) {
+      const bucket = catalogs[entry.sourceId];
+      if (bucket) {
+        bucket.push(entry);
+      } else {
+        catalogs[entry.sourceId] = [entry];
       }
     }
     return {
       locale,
       extensionsList: nextExtensionsList,
       marketplaceSources: nextMarketplaceSources,
-      rawItemsBySource: results.every((result) => result.ok) ? rawItemsBySource : undefined,
+      rawItemsBySource: rawReads.every((result) => result.ok) ? rawItemsBySource : undefined,
       marketplaceCatalogs: catalogs,
-      marketplaceCatalogAll: Object.values(catalogs)
-        .flat()
+      marketplaceCatalogAll: projectedAll
+        .slice()
         .sort((left, right) => compareMarketplaceDisplayOrder(left, right, locale)),
       marketplaceWarnings: warnings,
       extensionCss,
