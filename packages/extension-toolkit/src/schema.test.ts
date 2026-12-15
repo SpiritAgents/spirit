@@ -4,7 +4,9 @@ import { test } from "vitest";
 import {
   EXTENSION_HOST_KINDS,
   MARKETPLACE_HOST_KINDS,
+  assertExtensionApiId,
   assertMarketplaceExtensionName,
+  normalizeManifestConsumes,
   parseExtensionDump,
   parseHookContributionPresentations,
   parseMarketplaceIndex,
@@ -699,5 +701,108 @@ test("shared contribution presentation validators support default and custom tex
   assert.throws(
     () => parseRuleContributionPresentation([], "contributes.rules"),
     /contributes\.rules must be an object\./,
+  );
+});
+
+test("manifest.exports and manifest.consumes validate apiId, versions, ranges, and self-consumption", () => {
+  assert.equal(assertExtensionApiId("automations.engine", "apiId"), "automations.engine");
+  assert.equal(assertExtensionApiId("my-ext.v1.api-core", "apiId"), "my-ext.v1.api-core");
+  for (const badId of [
+    "",
+    "automations",
+    ".automations.engine",
+    "automations.engine.",
+    "automations..engine",
+    "Automations.engine",
+    "automations.my_api",
+    "automations.-engine",
+    " automations.engine",
+  ]) {
+    assert.throws(() => assertExtensionApiId(badId, "apiId"), /dot-namespaced/, badId);
+  }
+
+  const entry = validEntry();
+  (entry["manifest"] as Record<string, unknown>)["exports"] = {
+    "automations.engine": { version: "1.2.3" },
+  };
+  (entry["manifest"] as Record<string, unknown>)["consumes"] = {
+    "storage.cache": "^1.0.0",
+    "telemetry.metrics": { range: ">=2.0.0 <3.0.0", optional: true },
+  };
+
+  const index = parseMarketplaceIndex({ ...validIndex(), extensions: [entry] });
+  assert.deepEqual(index.extensions[0]?.manifest.exports, {
+    "automations.engine": { version: "1.2.3" },
+  });
+  assert.deepEqual(index.extensions[0]?.manifest.consumes, {
+    "storage.cache": "^1.0.0",
+    "telemetry.metrics": { range: ">=2.0.0 <3.0.0", optional: true },
+  });
+
+  assert.deepEqual(
+    normalizeManifestConsumes(
+      {
+        "storage.cache": "^1.0.0",
+        "telemetry.metrics": { range: ">=2.0.0 <3.0.0", optional: true },
+        "billing.client": { range: "~1.4.0" },
+      },
+      "manifest.consumes",
+    ),
+    {
+      "storage.cache": { range: "^1.0.0", optional: false },
+      "telemetry.metrics": { range: ">=2.0.0 <3.0.0", optional: true },
+      "billing.client": { range: "~1.4.0", optional: false },
+    },
+  );
+
+  // Reject self-consumption
+  const selfConsuming = validEntry();
+  (selfConsuming["manifest"] as Record<string, unknown>)["exports"] = {
+    "automations.engine": { version: "1.0.0" },
+  };
+  (selfConsuming["manifest"] as Record<string, unknown>)["consumes"] = {
+    "automations.engine": "^1.0.0",
+  };
+  assert.throws(
+    () => parseMarketplaceIndex({ ...validIndex(), extensions: [selfConsuming] }),
+    /cannot both export and consume the same extension API: automations\.engine/,
+  );
+
+  // Reject invalid export version
+  const badExportVersion = validEntry();
+  (badExportVersion["manifest"] as Record<string, unknown>)["exports"] = {
+    "automations.engine": { version: "1.0.0-alpha" },
+  };
+  assert.throws(
+    () => parseMarketplaceIndex({ ...validIndex(), extensions: [badExportVersion] }),
+    /without pre-release/,
+  );
+
+  // Reject invalid consumes range (shorthand and object)
+  const badConsumeRange = validEntry();
+  (badConsumeRange["manifest"] as Record<string, unknown>)["consumes"] = {
+    "storage.cache": "invalid-range",
+  };
+  assert.throws(
+    () => parseMarketplaceIndex({ ...validIndex(), extensions: [badConsumeRange] }),
+    /valid semver range/,
+  );
+
+  const badConsumeObjectRange = validEntry();
+  (badConsumeObjectRange["manifest"] as Record<string, unknown>)["consumes"] = {
+    "storage.cache": { range: "1.0.0 ||", optional: true },
+  };
+  assert.throws(
+    () => parseMarketplaceIndex({ ...validIndex(), extensions: [badConsumeObjectRange] }),
+    /valid semver range/,
+  );
+
+  const badConsumeOptional = validEntry();
+  (badConsumeOptional["manifest"] as Record<string, unknown>)["consumes"] = {
+    "storage.cache": { range: "^1.0.0", optional: "yes" },
+  };
+  assert.throws(
+    () => parseMarketplaceIndex({ ...validIndex(), extensions: [badConsumeOptional] }),
+    /optional must be a boolean/,
   );
 });

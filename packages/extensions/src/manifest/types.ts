@@ -376,6 +376,15 @@ export interface HostExtensionSettingDefinition {
   options?: HostExtensionSettingOption[];
 }
 
+export interface HostExtensionExportDeclaration {
+  version: string;
+}
+
+export interface HostExtensionConsumeDeclaration {
+  range: string;
+  optional: boolean;
+}
+
 export interface HostExtensionAuthor {
   name: string;
   email?: string;
@@ -414,6 +423,8 @@ export interface HostExtensionManifest {
   contributes?: HostExtensionContributionSet;
   settingsSchema?: HostExtensionSettingDefinition[];
   secretSlots?: string[];
+  exports?: Record<string, HostExtensionExportDeclaration>;
+  consumes?: Record<string, HostExtensionConsumeDeclaration>;
 }
 
 export interface HostMarketplaceCatalogItem extends HostInstalledExtension {
@@ -523,6 +534,12 @@ export interface HostExtensionSecretsAccessor {
   delete(key: string): Promise<void>;
 }
 
+export interface HostExtensionApisAccessor {
+  get<T = unknown>(apiId: string): T | undefined;
+  resolve<T = unknown>(apiId: string): Promise<T | undefined>;
+  getVersion(apiId: string): string | undefined;
+}
+
 export interface HostExtensionActivationContext<THostApi> {
   signal: AbortSignal;
   extension: HostExtensionRuntimeInfo;
@@ -530,6 +547,7 @@ export interface HostExtensionActivationContext<THostApi> {
   readonly locale: string;
   host: THostApi;
   contributionPoints: HostExtensionContributionPointsRegistry;
+  apis: HostExtensionApisAccessor;
   log(message: string): void;
   settings: HostExtensionSettingsAccessor;
   secrets: HostExtensionSecretsAccessor;
@@ -560,6 +578,7 @@ export interface HostExtensionTabRequestContext<THostApi> {
   readonly locale: string;
   host: THostApi;
   contributionPoints: HostExtensionContributionPointsRegistry;
+  apis: HostExtensionApisAccessor;
   contributionId: string;
   instanceId: string;
   method: string;
@@ -610,6 +629,7 @@ export interface HostExtensionActionExecutionContext<THostApi> {
   readonly locale: string;
   host: THostApi;
   contributionPoints: HostExtensionContributionPointsRegistry;
+  apis: HostExtensionApisAccessor;
   actionId: string;
   params?: unknown;
   log(message: string): void;
@@ -709,6 +729,8 @@ export interface HostActivatedExtension {
   mcpServers?: Record<string, HostExtensionMcpServerFactory>;
   /** Provider implementations keyed by `contributes.providers[].id`. */
   providers?: Record<string, ProviderImplementation>;
+  /** Versioned runtime APIs exposed to dependent extensions keyed by `manifest.exports` API ID. */
+  exports?: Record<string, unknown>;
   dispose?(): Promise<void> | void;
 }
 
@@ -848,5 +870,6 @@ export interface HostExtensionManager {
   dispatchWebViewEvent<THostApi>(
     request: DispatchExtensionWebViewEventRequest<THostApi>,
   ): Promise<void>;
+  deactivate(id: string): Promise<void>;
   deactivateAll(): Promise<void>;
 }

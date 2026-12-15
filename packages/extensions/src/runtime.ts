@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -7,6 +8,11 @@ import type {
   AutomationTriggerPollOutput,
   AutomationTriggerValidation,
 } from "@spiritagent/automations/trigger-provider";
+import {
+  compareMarketplaceVersions,
+  parseMarketplaceVersion,
+  satisfiesSemverRange,
+} from "@spiritagent/extension-toolkit";
 import { product } from "@spiritagent/product";
 
 import {
@@ -31,6 +37,8 @@ import {
   type HostActivatedExtension,
   type HostExtensionActivationContext,
   type HostExtensionActivationEventName,
+  type HostExtensionApisAccessor,
+  type HostExtensionConsumeDeclaration,
   type HostExtensionContributionPointsRegistry,
   type HostExtensionEvent,
   type HostExtensionManifest,
@@ -60,13 +68,39 @@ function resolveRuntimeLocale(localeSource: ExtensionManagementContext["locale"]
   return resolveExtensionContextLocale(localeSource)?.trim() || "en-US";
 }
 
+const activationStackStorage = new AsyncLocalStorage<readonly string[]>();
+
+class CircularExtensionDependencyError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "CircularExtensionDependencyError";
+  }
+}
+
+export interface ResolvedConsumedExtensionApi {
+  providerId: string;
+  providerEntry: ActivatedExtensionCacheEntry;
+  version: string;
+  api: unknown;
+}
+
 export interface ActivatedExtensionCacheEntry {
   lifecycle: AbortController;
   activation?: Promise<void>;
+  activationSettled: boolean;
+  deactivating: boolean;
+  deactivation?: Promise<void> | undefined;
+  /** Provider IDs this entry is currently awaiting during activation (for concurrent cycle detection). */
+  activatingDependencies: Set<string>;
+  /** Active stack while this extension's activation is running; cleared once settled. */
+  currentActivationStack?: readonly string[] | undefined;
   id: string;
   installedAtUnixMs: number;
   activationEvents: readonly HostExtensionActivationEventName[];
   runtimeInfo: HostExtensionRuntimeInfo;
+  consumedApis: Map<string, ResolvedConsumedExtensionApi>;
+  dependents: Set<string>;
+  apis: HostExtensionApisAccessor;
   activatedExtension?: HostActivatedExtension;
   onEvent?: HostActivatedExtension["onEvent"];
   dispose?: HostActivatedExtension["dispose"];
@@ -196,6 +230,7 @@ export async function openExtensionLink<THostApi>(
       contributionPoints,
       entry.lifecycle.signal,
     ),
+    apis: entry.apis,
     actionId: request.actionId,
     url: request.url,
     ...(request.sourceTabId ? { sourceTabId: request.sourceTabId } : {}),
@@ -394,6 +429,7 @@ export async function invokeExtensionAction<THostApi>(
       contributionPoints,
       entry.lifecycle.signal,
     ),
+    apis: entry.apis,
     actionId,
     ...(request.params === undefined ? {} : { params: request.params }),
     log: (message) => {
@@ -451,6 +487,7 @@ export async function invokeExtensionPageRequest<THostApi>(
       contributionPoints,
       entry.lifecycle.signal,
     ),
+    apis: entry.apis,
     contributionId: request.contributionId,
     instanceId: request.instanceId,
     method: request.method,
@@ -593,26 +630,353 @@ export async function collectExtensionSystemPromptContributions<THostApi>(
 export async function deactivateAllExtensions(
   activatedExtensions: Map<string, ActivatedExtensionCacheEntry>,
 ): Promise<void> {
-  for (const entry of activatedExtensions.values()) {
-    entry.lifecycle.abort();
-    await entry.dispose?.();
+  let firstError: unknown;
+  for (const id of Array.from(activatedExtensions.keys())) {
+    try {
+      await deactivateExtensionById(activatedExtensions, id);
+    } catch (error) {
+      firstError ??= error;
+    }
   }
   activatedExtensions.clear();
+  if (firstError !== undefined) {
+    throw firstError;
+  }
 }
 
 export async function deactivateExtensionById(
   activatedExtensions: Map<string, ActivatedExtensionCacheEntry>,
   id: string,
+  visiting = new Set<string>(),
 ): Promise<void> {
   const normalizedId = id.trim();
+  if (!normalizedId || visiting.has(normalizedId)) {
+    return;
+  }
   const entry = activatedExtensions.get(normalizedId);
   if (!entry) {
     return;
   }
+  if (entry.deactivation) {
+    await entry.deactivation;
+    return;
+  }
 
-  entry.lifecycle.abort();
-  await entry.dispose?.();
-  activatedExtensions.delete(normalizedId);
+  entry.deactivating = true;
+  visiting.add(normalizedId);
+  const runDeactivation = (async () => {
+    let firstError: unknown;
+    try {
+      // Drain active dependents until none remain so teardown runs strictly in reverse
+      // topological order even when concurrent activations or teardowns overlap.
+      while (entry.dependents.size > 0) {
+        const pendingDependents = Array.from(entry.dependents).filter(
+          (dependentId) => !visiting.has(dependentId),
+        );
+        if (pendingDependents.length === 0) {
+          break;
+        }
+        for (const dependentId of pendingDependents) {
+          try {
+            await deactivateExtensionById(activatedExtensions, dependentId, visiting);
+          } catch (error) {
+            firstError ??= error;
+          } finally {
+            entry.dependents.delete(dependentId);
+          }
+        }
+      }
+
+      // Abort before dispose() (so apis.resolve() rejects with AbortError), while keeping
+      // consumedApis intact until dispose() finishes so dependents can read apis.get()/getVersion().
+      entry.lifecycle.abort();
+      try {
+        await entry.dispose?.();
+      } catch (error) {
+        firstError ??= error;
+      }
+    } finally {
+      detachConsumedApis(entry, activatedExtensions);
+      entry.dependents.clear();
+      if (activatedExtensions.get(normalizedId) === entry) {
+        activatedExtensions.delete(normalizedId);
+      }
+      visiting.delete(normalizedId);
+    }
+    if (firstError !== undefined) {
+      throw firstError;
+    }
+  })();
+  entry.deactivation = runDeactivation;
+  await runDeactivation;
+}
+
+function detachConsumedApis(
+  consumerEntry: ActivatedExtensionCacheEntry,
+  activatedExtensions: Map<string, ActivatedExtensionCacheEntry>,
+): void {
+  for (const resolved of consumerEntry.consumedApis.values()) {
+    resolved.providerEntry.dependents.delete(consumerEntry.id);
+    const current = activatedExtensions.get(resolved.providerId);
+    if (current === resolved.providerEntry) {
+      current.dependents.delete(consumerEntry.id);
+    }
+  }
+  consumerEntry.consumedApis.clear();
+}
+
+function bindConsumedApi(
+  consumerEntry: ActivatedExtensionCacheEntry,
+  apiId: string,
+  providerEntry: ActivatedExtensionCacheEntry,
+  version: string,
+  api: unknown,
+): void {
+  if (consumerEntry.deactivating || consumerEntry.lifecycle.signal.aborted) {
+    consumerEntry.lifecycle.signal.throwIfAborted();
+    throw new Error(`Extension "${consumerEntry.id}" is being deactivated.`);
+  }
+  if (providerEntry.deactivating || providerEntry.lifecycle.signal.aborted) {
+    providerEntry.lifecycle.signal.throwIfAborted();
+    throw new Error(`Extension "${providerEntry.id}" is being deactivated.`);
+  }
+  const previous = consumerEntry.consumedApis.get(apiId);
+  if (previous && previous.providerEntry !== providerEntry) {
+    previous.providerEntry.dependents.delete(consumerEntry.id);
+  }
+  consumerEntry.consumedApis.set(apiId, {
+    providerId: providerEntry.id,
+    providerEntry,
+    version,
+    api,
+  });
+  providerEntry.dependents.add(consumerEntry.id);
+}
+
+function assertDeclaredConsume(
+  target: HostInstalledExtension,
+  apiId: string,
+): HostExtensionConsumeDeclaration {
+  const consumes = target.manifest.consumes;
+  if (!consumes || !Object.prototype.hasOwnProperty.call(consumes, apiId)) {
+    throw new Error(
+      `Extension "${target.id}" cannot access undeclared extension API "${apiId}". Declare it under manifest.consumes.`,
+    );
+  }
+  return consumes[apiId]!;
+}
+
+function getLiveResolvedConsumedApi(
+  entry: ActivatedExtensionCacheEntry,
+  apiId: string,
+  activatedExtensions: Map<string, ActivatedExtensionCacheEntry>,
+): ResolvedConsumedExtensionApi | undefined {
+  const resolved = entry.consumedApis.get(apiId);
+  if (!resolved) {
+    return undefined;
+  }
+  const provider = activatedExtensions.get(resolved.providerId);
+  if (provider !== resolved.providerEntry || provider.lifecycle.signal.aborted) {
+    return undefined;
+  }
+  return resolved;
+}
+
+function findActivatingDependencyCycle(
+  startId: string,
+  activatingStack: readonly string[],
+  activatedExtensions: Map<string, ActivatedExtensionCacheEntry>,
+): string[] | undefined {
+  const visited = new Set<string>();
+  const dfs = (currentId: string, path: string[]): string[] | undefined => {
+    if (visited.has(currentId)) {
+      return undefined;
+    }
+    visited.add(currentId);
+    const current = activatedExtensions.get(currentId);
+    if (!current || current.activationSettled) {
+      return undefined;
+    }
+    for (const nextId of current.activatingDependencies) {
+      const cycleIndex = activatingStack.indexOf(nextId);
+      if (cycleIndex >= 0) {
+        return [...activatingStack.slice(cycleIndex), ...path, nextId];
+      }
+      const nested = dfs(nextId, [...path, nextId]);
+      if (nested) {
+        return nested;
+      }
+    }
+    return undefined;
+  };
+  return dfs(startId, [startId]);
+}
+
+async function resolveSingleConsumedApi<THostApi>(
+  context: ExtensionManagementContext,
+  consumerTarget: HostInstalledExtension,
+  consumerEntry: ActivatedExtensionCacheEntry,
+  apiId: string,
+  consumeDecl: HostExtensionConsumeDeclaration,
+  activatedExtensions: Map<string, ActivatedExtensionCacheEntry>,
+  stateStore: ExtensionStateStore,
+  options: {
+    host: THostApi;
+    contributionPoints: HostExtensionContributionPointStore;
+    locale?: ExtensionManagementContext["locale"];
+    logger?: Pick<Console, "error" | "log">;
+  },
+  activatingStack: readonly string[],
+): Promise<unknown> {
+  const installed = await listInstalledExtensions(context);
+  const allProviders = installed.filter(
+    (candidate) =>
+      candidate.enabled &&
+      !candidate.loadError &&
+      candidate.id !== consumerTarget.id &&
+      candidate.manifest.exports !== undefined &&
+      Object.prototype.hasOwnProperty.call(candidate.manifest.exports, apiId),
+  );
+
+  const compatibleProviders = allProviders
+    .filter((candidate) =>
+      satisfiesSemverRange(candidate.manifest.exports![apiId]!.version, consumeDecl.range),
+    )
+    .sort((left, right) => {
+      const byVersion = compareMarketplaceVersions(
+        parseMarketplaceVersion(right.manifest.exports![apiId]!.version),
+        parseMarketplaceVersion(left.manifest.exports![apiId]!.version),
+      );
+      if (byVersion !== 0) {
+        return byVersion;
+      }
+      return left.id.localeCompare(right.id, "en");
+    });
+
+  if (compatibleProviders.length === 0) {
+    if (consumeDecl.optional) {
+      return undefined;
+    }
+    if (allProviders.length === 0) {
+      throw new Error(
+        `Missing required extension API "${apiId}" (range "${consumeDecl.range}") for extension "${consumerTarget.id}".`,
+      );
+    }
+    const available = allProviders
+      .map((provider) => `${provider.id}@${provider.manifest.exports![apiId]!.version}`)
+      .sort((left, right) => left.localeCompare(right, "en"))
+      .join(", ");
+    throw new Error(
+      `Incompatible version for required extension API "${apiId}" (required "${consumeDecl.range}", available: ${available}) for extension "${consumerTarget.id}".`,
+    );
+  }
+
+  const chosen = compatibleProviders[0]!;
+  const chosenVersion = chosen.manifest.exports![apiId]!.version;
+  consumerEntry.activatingDependencies.add(chosen.id);
+  try {
+    const providerEntry = await ensureActivatedExtension(
+      context,
+      chosen,
+      activatedExtensions,
+      stateStore,
+      {
+        host: options.host,
+        contributionPoints: options.contributionPoints,
+        locale: options.locale,
+        ...(options.logger ? { logger: options.logger } : {}),
+        log: (message) => options.logger?.log(`[extension:${chosen.id}] ${message}`),
+      },
+      activatingStack,
+    );
+    const runtimeExports = providerEntry.activatedExtension?.exports;
+    if (
+      !runtimeExports ||
+      !Object.prototype.hasOwnProperty.call(runtimeExports, apiId) ||
+      runtimeExports[apiId] === undefined
+    ) {
+      throw new Error(
+        `Extension "${chosen.id}" declares exported API "${apiId}" in its manifest, but activate() did not return exports["${apiId}"].`,
+      );
+    }
+    const api = runtimeExports[apiId];
+    bindConsumedApi(consumerEntry, apiId, providerEntry, chosenVersion, api);
+    return api;
+  } catch (error) {
+    if (
+      error instanceof CircularExtensionDependencyError ||
+      consumerEntry.deactivating ||
+      consumerEntry.lifecycle.signal.aborted
+    ) {
+      throw error;
+    }
+    if (consumeDecl.optional) {
+      options.logger?.error(
+        `[extension:${consumerTarget.id}] optional dependency "${apiId}" from "${chosen.id}" failed to activate`,
+        error,
+      );
+      return undefined;
+    }
+    throw error;
+  } finally {
+    consumerEntry.activatingDependencies.delete(chosen.id);
+  }
+}
+
+function createApisAccessor<THostApi>(
+  context: ExtensionManagementContext,
+  target: HostInstalledExtension,
+  entry: ActivatedExtensionCacheEntry,
+  activatedExtensions: Map<string, ActivatedExtensionCacheEntry>,
+  stateStore: ExtensionStateStore,
+  options: {
+    host: THostApi;
+    contributionPoints: HostExtensionContributionPointStore;
+    locale?: ExtensionManagementContext["locale"];
+    logger?: Pick<Console, "error" | "log">;
+  },
+): HostExtensionApisAccessor {
+  return {
+    get<T = unknown>(apiId: string): T | undefined {
+      assertDeclaredConsume(target, apiId);
+      const resolved = getLiveResolvedConsumedApi(entry, apiId, activatedExtensions);
+      return resolved ? (resolved.api as T) : undefined;
+    },
+    getVersion(apiId: string): string | undefined {
+      assertDeclaredConsume(target, apiId);
+      const resolved = getLiveResolvedConsumedApi(entry, apiId, activatedExtensions);
+      return resolved?.version;
+    },
+    async resolve<T = unknown>(apiId: string): Promise<T | undefined> {
+      const consumeDecl = assertDeclaredConsume(target, apiId);
+      entry.lifecycle.signal.throwIfAborted();
+      if (entry.deactivating) {
+        throw new Error(`Extension "${target.id}" is being deactivated.`);
+      }
+      const existing = getLiveResolvedConsumedApi(entry, apiId, activatedExtensions);
+      if (existing) {
+        return existing.api as T;
+      }
+      const liveStack = activationStackStorage.getStore();
+      const stack = liveStack
+        ? liveStack[liveStack.length - 1] === target.id
+          ? liveStack
+          : [...liveStack, target.id]
+        : (entry.currentActivationStack ?? [target.id]);
+      const api = await resolveSingleConsumedApi(
+        context,
+        target,
+        entry,
+        apiId,
+        consumeDecl,
+        activatedExtensions,
+        stateStore,
+        options,
+        stack,
+      );
+      return api as T | undefined;
+    },
+  };
 }
 
 type BindableExtensionHost = {
@@ -687,20 +1051,53 @@ async function ensureActivatedExtension<THostApi>(
     log: (message: string) => void;
     activationEvent?: HostExtensionEvent;
   },
+  activatingStack: readonly string[] = [],
 ): Promise<ActivatedExtensionCacheEntry> {
   if (!options.contributionPoints.initialized) {
     options.contributionPoints.sync(await listInstalledExtensions(context));
   }
-  const cached = activatedExtensions.get(target.id);
-  if (cached && cached.installedAtUnixMs === target.installedAtUnixMs) {
-    await cached.activation;
-    cached.lifecycle.signal.throwIfAborted();
-    return cached;
+  const inheritedStack = activationStackStorage.getStore();
+  const effectiveStack = activatingStack.length > 0 ? activatingStack : (inheritedStack ?? []);
+
+  if (effectiveStack.includes(target.id)) {
+    const cycleStart = effectiveStack.indexOf(target.id);
+    const cyclePath = [...effectiveStack.slice(cycleStart), target.id].join(" -> ");
+    throw new CircularExtensionDependencyError(
+      `Circular extension dependency detected: ${cyclePath}`,
+    );
   }
-  if (cached) {
-    cached.lifecycle.abort();
-    await cached.dispose?.();
-    activatedExtensions.delete(target.id);
+
+  while (true) {
+    const cached = activatedExtensions.get(target.id);
+    if (!cached) {
+      break;
+    }
+    if (cached.deactivating) {
+      await cached.deactivation?.catch(() => undefined);
+      if (cached.installedAtUnixMs === target.installedAtUnixMs) {
+        cached.lifecycle.signal.throwIfAborted();
+        throw new Error(`Extension "${target.id}" was deactivated during activation.`);
+      }
+      continue;
+    }
+    if (cached.installedAtUnixMs === target.installedAtUnixMs) {
+      if (!cached.activationSettled && effectiveStack.length > 0) {
+        const cycle = findActivatingDependencyCycle(cached.id, effectiveStack, activatedExtensions);
+        if (cycle) {
+          throw new CircularExtensionDependencyError(
+            `Circular extension dependency detected: ${cycle.join(" -> ")}`,
+          );
+        }
+      }
+      await cached.activation;
+      if (cached.deactivating || activatedExtensions.get(target.id) !== cached) {
+        cached.lifecycle.signal.throwIfAborted();
+        continue;
+      }
+      cached.lifecycle.signal.throwIfAborted();
+      return cached;
+    }
+    await deactivateExtensionById(activatedExtensions, target.id);
   }
   const mainEntry = target.manifest.main;
   if (!mainEntry)
@@ -708,22 +1105,62 @@ async function ensureActivatedExtension<THostApi>(
   const mainFilePath = path.join(target.directoryPath, ...mainEntry.split("/"));
   if (!existsSync(mainFilePath))
     throw new Error(`The extension main file does not exist: ${mainEntry}`);
+
+  const nextStack = [...effectiveStack, target.id];
   const entry: ActivatedExtensionCacheEntry = {
     id: target.id,
     installedAtUnixMs: target.installedAtUnixMs,
     activationEvents: target.manifest.activationEvents ?? [],
     runtimeInfo: createRuntimeInfo(target),
     lifecycle: new AbortController(),
+    activationSettled: false,
+    deactivating: false,
+    activatingDependencies: new Set<string>(),
+    currentActivationStack: nextStack,
+    consumedApis: new Map<string, ResolvedConsumedExtensionApi>(),
+    dependents: new Set<string>(),
+    apis: undefined as unknown as HostExtensionApisAccessor,
   };
+  entry.apis = createApisAccessor(context, target, entry, activatedExtensions, stateStore, {
+    host: options.host,
+    contributionPoints: options.contributionPoints,
+    locale: options.locale,
+    ...(options.logger ? { logger: options.logger } : {}),
+  });
+
   // Publish the lifetime before awaiting module activation so disable/remove can cancel it.
   activatedExtensions.set(target.id, entry);
-  entry.activation = (async () => {
+  entry.activation = activationStackStorage.run(nextStack, async () => {
+    if (target.manifest.consumes) {
+      for (const [apiId, consumeDecl] of Object.entries(target.manifest.consumes)) {
+        entry.lifecycle.signal.throwIfAborted();
+        await resolveSingleConsumedApi(
+          context,
+          target,
+          entry,
+          apiId,
+          consumeDecl,
+          activatedExtensions,
+          stateStore,
+          {
+            host: options.host,
+            contributionPoints: options.contributionPoints,
+            locale: options.locale,
+            ...(options.logger ? { logger: options.logger } : {}),
+          },
+          nextStack,
+        );
+      }
+    }
+
+    entry.lifecycle.signal.throwIfAborted();
     const activated = await activateExtension(target, mainFilePath, {
       host: bindHostForExtension(options.host, target),
       contributionPoints: createScopedContributionPointsRegistry(
         options.contributionPoints,
         entry.lifecycle.signal,
       ),
+      apis: entry.apis,
       locale: options.locale,
       ...(options.logger ? { logger: options.logger } : {}),
       log: options.log,
@@ -736,14 +1173,43 @@ async function ensureActivatedExtension<THostApi>(
       await activated?.dispose?.();
       entry.lifecycle.signal.throwIfAborted();
     }
+    if (target.manifest.exports) {
+      const runtimeExports = activated?.exports;
+      for (const apiId of Object.keys(target.manifest.exports)) {
+        if (
+          !runtimeExports ||
+          !Object.prototype.hasOwnProperty.call(runtimeExports, apiId) ||
+          runtimeExports[apiId] === undefined
+        ) {
+          entry.lifecycle.abort();
+          try {
+            await activated?.dispose?.();
+          } catch (disposeError) {
+            options.logger?.error(
+              `[extension:${target.id}] dispose failed after missing declared export "${apiId}"`,
+              disposeError,
+            );
+          }
+          throw new Error(
+            `Extension "${target.id}" declares exported API "${apiId}" in its manifest, but activate() did not return exports["${apiId}"].`,
+          );
+        }
+      }
+    }
     if (activated) entry.activatedExtension = activated;
     if (activated?.onEvent) entry.onEvent = activated.onEvent;
     if (activated?.dispose) entry.dispose = activated.dispose;
-  })();
+    entry.activationSettled = true;
+    entry.currentActivationStack = undefined;
+  });
   try {
     await entry.activation;
     return entry;
   } catch (error) {
+    entry.activationSettled = true;
+    entry.currentActivationStack = undefined;
+    entry.activatingDependencies.clear();
+    detachConsumedApis(entry, activatedExtensions);
     entry.lifecycle.abort();
     if (activatedExtensions.get(target.id) === entry) activatedExtensions.delete(target.id);
     throw error;
@@ -788,6 +1254,7 @@ async function activateExtension<THostApi>(
   options: {
     host: THostApi;
     contributionPoints: HostExtensionContributionPointsRegistry;
+    apis: HostExtensionApisAccessor;
     locale?: ExtensionManagementContext["locale"];
     signal: AbortSignal;
     logger?: Pick<Console, "error" | "log">;
@@ -821,6 +1288,7 @@ async function activateExtension<THostApi>(
       },
       host: options.host,
       contributionPoints: options.contributionPoints,
+      apis: options.apis,
       signal: options.signal,
       log: options.log,
       settings: options.settings,
@@ -830,6 +1298,9 @@ async function activateExtension<THostApi>(
 
     return resolveActivatedExtension(activationResult) ?? resolveActivatedExtension(loadedModule);
   } catch (error) {
+    if (error instanceof CircularExtensionDependencyError) {
+      throw error;
+    }
     options.logger?.error(`[extension:${target.id}] activate failed`, error);
     throw new Error(
       `Failed to execute extension: ${target.manifest.displayName} (${error instanceof Error ? error.message : String(error)})`,
@@ -880,9 +1351,11 @@ function resolveActivatedExtension(value: unknown): HostActivatedExtension | und
   const dispose = typeof value.dispose === "function" ? value.dispose : undefined;
   const mcpServers = resolveActivatedMcpServers(value.mcpServers);
   const providers = resolveActivatedProviders(value.providers);
+  const exportsMap = resolveActivatedExports(value.exports);
   if (
     !mcpServers &&
     !providers &&
+    !exportsMap &&
     !actions &&
     !automationTriggers &&
     !systemPrompt &&
@@ -915,7 +1388,16 @@ function resolveActivatedExtension(value: unknown): HostActivatedExtension | und
     dispose ? { dispose: dispose as HostActivatedExtension["dispose"] } : {},
     mcpServers ? { mcpServers } : {},
     providers ? { providers } : {},
+    exportsMap ? { exports: exportsMap } : {},
   ) as HostActivatedExtension;
+}
+
+function resolveActivatedExports(value: unknown): HostActivatedExtension["exports"] {
+  if (!isRecord(value)) {
+    return undefined;
+  }
+  const entries = Object.entries(value).filter(([, exportedApi]) => exportedApi !== undefined);
+  return entries.length > 0 ? Object.fromEntries(entries) : undefined;
 }
 
 function resolveActivatedProviders(value: unknown): HostActivatedExtension["providers"] {

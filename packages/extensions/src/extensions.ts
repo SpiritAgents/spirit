@@ -84,6 +84,7 @@ export {
   type HostExtensionActionHandler,
   type HostExtensionActivationContext,
   type HostExtensionActivationEventName,
+  type HostExtensionApisAccessor,
   type HostExtensionAuthor,
   type HostExtensionAuthorizationDefinition,
   type HostExtensionAuthorizationScope,
@@ -97,6 +98,7 @@ export {
   type HostExtensionConnectForm,
   type HostExtensionConnectFormField,
   type HostExtensionConnectFormSelectOption,
+  type HostExtensionConsumeDeclaration,
   type HostExtensionContributionPointDefinition,
   type HostExtensionContributionPointEntry,
   type HostExtensionContributionPointMode,
@@ -115,6 +117,7 @@ export {
   type HostExtensionDesktopViewChrome,
   type HostExtensionDesktopViewDefinition,
   type HostExtensionEvent,
+  type HostExtensionExportDeclaration,
   type HostExtensionInstallSource,
   type HostExtensionJsonSchema,
   type HostExtensionManager,
@@ -377,6 +380,9 @@ export function createHostExtensionManager(
         contributionPointsStore,
         request,
       );
+    },
+    async deactivate(id) {
+      await deactivateExtensionById(activatedExtensions, id);
     },
     async deactivateAll() {
       await deactivateAllExtensions(activatedExtensions);

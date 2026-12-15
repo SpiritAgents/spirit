@@ -11,7 +11,11 @@ import { isSpiritIconName } from "@spiritagent/icons/names";
 import { product } from "@spiritagent/product";
 import { assertMarketplaceIconPath } from "./icon.js";
 import { assertRegistryRelativePath } from "./paths.js";
-import { isMarketplaceVersionString, parseMarketplaceVersion } from "./semver.js";
+import {
+  isMarketplaceVersionString,
+  isValidSemverRange,
+  parseMarketplaceVersion,
+} from "./semver.js";
 import {
   assertExtensionMessageReferences,
   parseExtensionLocalization,
@@ -29,6 +33,8 @@ export const EXTENSION_DUMP_FILE_NAME = "extension.json";
 
 export const MARKETPLACE_EXTENSION_NAME_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u;
 export const MARKETPLACE_CONTRIBUTION_POINT_ID_PATTERN =
+  /^[a-z0-9]+(?:-[a-z0-9]+)*(?:\.[a-z0-9]+(?:-[a-z0-9]+)*)+$/u;
+export const EXTENSION_API_ID_PATTERN =
   /^[a-z0-9]+(?:-[a-z0-9]+)*(?:\.[a-z0-9]+(?:-[a-z0-9]+)*)+$/u;
 export const MARKETPLACE_CONTRIBUTION_POINT_MODES = ["list", "declarative"] as const;
 export type MarketplaceContributionPointMode =
@@ -95,6 +101,24 @@ export interface MarketplaceNpmSource {
 /** Dual form: registry-root-relative path string (local) or pinned npm object. */
 export type MarketplaceExtensionSource = string | MarketplaceNpmSource;
 
+export interface MarketplaceExtensionExportDeclaration {
+  version: string;
+}
+
+export interface MarketplaceExtensionConsumeObjectDeclaration {
+  range: string;
+  optional?: boolean;
+}
+
+export type MarketplaceExtensionConsumeDeclaration =
+  | string
+  | MarketplaceExtensionConsumeObjectDeclaration;
+
+export interface NormalizedExtensionConsumeDeclaration {
+  range: string;
+  optional: boolean;
+}
+
 /**
  * Registry-entry manifest (the runtime declaration). Deep per-field parsing
  * of ui (css, settingsPage, views, tabs) / cli / providers / settingsSchema / secretSlots runs at install
@@ -109,6 +133,8 @@ export interface MarketplaceExtensionManifest {
   contributes?: MarketplaceManifestContributes;
   settingsSchema?: unknown[];
   secretSlots?: string[];
+  exports?: Record<string, MarketplaceExtensionExportDeclaration>;
+  consumes?: Record<string, MarketplaceExtensionConsumeDeclaration>;
 }
 
 export interface MarketplaceManifestContributes {
@@ -269,6 +295,116 @@ export function assertMarketplaceExtensionName(name: unknown, fieldName: string)
   return value;
 }
 
+export function assertExtensionApiId(apiId: unknown, fieldName: string): string {
+  if (typeof apiId !== "string" || !EXTENSION_API_ID_PATTERN.test(apiId)) {
+    throw new Error(
+      `${fieldName} must be a dot-namespaced kebab-case API id (e.g. "automations.engine"): ${String(apiId)}`,
+    );
+  }
+  return apiId;
+}
+
+export function parseManifestExports(
+  value: unknown,
+  fieldName: string,
+): Record<string, MarketplaceExtensionExportDeclaration> | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  if (!isRecord(value)) {
+    throw new Error(`${fieldName} must be an object.`);
+  }
+  const result: Record<string, MarketplaceExtensionExportDeclaration> = {};
+  for (const [apiId, spec] of Object.entries(value)) {
+    const entryField = `${fieldName}["${apiId}"]`;
+    assertExtensionApiId(apiId, entryField);
+    if (!isRecord(spec)) {
+      throw new Error(`${entryField} must be an object with a version field.`);
+    }
+    const version = requiredString(spec.version, `${entryField}.version`);
+    parseMarketplaceVersion(version, `${entryField}.version`);
+    result[apiId] = { version };
+  }
+  return Object.keys(result).length > 0 ? result : undefined;
+}
+
+export function parseManifestConsumes(
+  value: unknown,
+  fieldName: string,
+): Record<string, MarketplaceExtensionConsumeDeclaration> | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  if (!isRecord(value)) {
+    throw new Error(`${fieldName} must be an object.`);
+  }
+  const result: Record<string, MarketplaceExtensionConsumeDeclaration> = {};
+  for (const [apiId, spec] of Object.entries(value)) {
+    const entryField = `${fieldName}["${apiId}"]`;
+    assertExtensionApiId(apiId, entryField);
+    if (typeof spec === "string") {
+      const range = requiredString(spec, entryField);
+      if (!isValidSemverRange(range)) {
+        throw new Error(`${entryField} must be a valid semver range, got: ${spec}`);
+      }
+      result[apiId] = range;
+      continue;
+    }
+    if (!isRecord(spec)) {
+      throw new Error(
+        `${entryField} must be a semver range string or an object with a range field.`,
+      );
+    }
+    const range = requiredString(spec.range, `${entryField}.range`);
+    if (!isValidSemverRange(range)) {
+      throw new Error(
+        `${entryField}.range must be a valid semver range, got: ${String(spec.range)}`,
+      );
+    }
+    const optional = optionalBoolean(spec.optional, `${entryField}.optional`);
+    result[apiId] = {
+      range,
+      ...(optional === undefined ? {} : { optional }),
+    };
+  }
+  return Object.keys(result).length > 0 ? result : undefined;
+}
+
+export function normalizeManifestConsumes(
+  value: unknown,
+  fieldName: string,
+): Record<string, NormalizedExtensionConsumeDeclaration> | undefined {
+  const parsed = parseManifestConsumes(value, fieldName);
+  if (!parsed) {
+    return undefined;
+  }
+  const normalized: Record<string, NormalizedExtensionConsumeDeclaration> = {};
+  for (const [apiId, spec] of Object.entries(parsed)) {
+    normalized[apiId] =
+      typeof spec === "string"
+        ? { range: spec, optional: false }
+        : { range: spec.range, optional: spec.optional ?? false };
+  }
+  return normalized;
+}
+
+export function assertNoSelfConsumption(
+  exportsDecl: Readonly<Record<string, unknown>> | undefined,
+  consumesDecl: Readonly<Record<string, unknown>> | undefined,
+  fieldName: string,
+): void {
+  if (!exportsDecl || !consumesDecl) {
+    return;
+  }
+  for (const apiId of Object.keys(consumesDecl)) {
+    if (Object.prototype.hasOwnProperty.call(exportsDecl, apiId)) {
+      throw new Error(
+        `${fieldName} cannot both export and consume the same extension API: ${apiId}`,
+      );
+    }
+  }
+}
+
 const NPM_PACKAGE_NAME_PATTERN = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/u;
 
 export interface ParsedNpmPackageSpecifier {
@@ -415,6 +551,10 @@ function parseManifest(value: unknown, fieldName: string): MarketplaceExtensionM
     throw new Error(`${fieldName}.secretSlots must be an array of strings.`);
   }
 
+  const exportsDecl = parseManifestExports(value.exports, `${fieldName}.exports`);
+  const consumesDecl = parseManifestConsumes(value.consumes, `${fieldName}.consumes`);
+  assertNoSelfConsumption(exportsDecl, consumesDecl, fieldName);
+
   assertDeclarationConsistency(requestedCapabilities, contributes, activationEvents, fieldName);
 
   return {
@@ -425,6 +565,8 @@ function parseManifest(value: unknown, fieldName: string): MarketplaceExtensionM
     ...(contributes ? { contributes } : {}),
     ...(value.settingsSchema ? { settingsSchema: value.settingsSchema as unknown[] } : {}),
     ...(value.secretSlots ? { secretSlots: value.secretSlots as string[] } : {}),
+    ...(exportsDecl ? { exports: exportsDecl } : {}),
+    ...(consumesDecl ? { consumes: consumesDecl } : {}),
   };
 }
 

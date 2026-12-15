@@ -90,7 +90,7 @@ function builtInEntryContentDir(entry: MarketplaceExtensionEntry, registryRoot?:
 
 export interface EnsureBuiltInExtensionsRequest {
   spiritDataDir: string;
-  manager: Pick<HostExtensionManager, "list">;
+  manager: Pick<HostExtensionManager, "list"> & Partial<Pick<HostExtensionManager, "deactivate">>;
   /** Test-only override for the built-in registry root. */
   registryRoot?: string;
 }
@@ -390,6 +390,7 @@ async function ensureBuiltInExtensionsInner(
   const source = builtInMarketplaceSourceRecord(index, request.registryRoot);
   const registryRoot = builtInRegistryRoot(request.registryRoot);
   const seeded: HostInstalledExtension[] = [];
+  let firstDeactivateError: unknown;
 
   for (const entry of index.extensions) {
     const id = composeExtensionId(source.id, entry.name);
@@ -403,12 +404,16 @@ async function ensureBuiltInExtensionsInner(
       ) {
         continue;
       }
-      seeded.push(
-        await installMarketplaceExtensionEntry(
-          { spiritDataDir },
-          { source, registryRoot, entry, replaceExisting: true, contentHash },
-        ),
+      const replaced = await installMarketplaceExtensionEntry(
+        { spiritDataDir },
+        { source, registryRoot, entry, replaceExisting: true, contentHash },
       );
+      seeded.push(replaced);
+      try {
+        await request.manager.deactivate?.(replaced.id);
+      } catch (error) {
+        firstDeactivateError ??= error;
+      }
       continue;
     }
     if (entry.defaultInstalled === false || removed.has(id.toLowerCase())) {
@@ -423,6 +428,9 @@ async function ensureBuiltInExtensionsInner(
     );
   }
 
+  if (firstDeactivateError !== undefined) {
+    throw firstDeactivateError;
+  }
   return seeded;
 }
 
