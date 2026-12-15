@@ -482,6 +482,46 @@ html.dark,
   .font-sans {
     font-family: var(--font-sans);
   }
+
+  /* Match @spiritagent/ui/theme.css plus-lighter blending for Site's own translucent muted text. */
+  :where(
+    .text-site-muted,
+    [class^="text-site-muted/"],
+    [class*=" text-site-muted/"],
+    [class^="dark:text-site-muted/"],
+    [class*=" dark:text-site-muted/"]
+  ):where(
+    :not(
+      aside,
+      [data-spirit-no-plus-lighter],
+      [class~="bg-background"],
+      [class^="bg-background/"],
+      [class*=" bg-background/"],
+      [class~="bg-card"],
+      [class^="bg-card/"],
+      [class*=" bg-card/"],
+      [class~="bg-popover"],
+      [class^="bg-popover/"],
+      [class*=" bg-popover/"],
+      [class~="bg-muted"],
+      [class^="bg-muted/"],
+      [class*=" bg-muted/"],
+      [class~="bg-secondary"],
+      [class^="bg-secondary/"],
+      [class*=" bg-secondary/"],
+      [class~="bg-accent"],
+      [class^="bg-accent/"],
+      [class*=" bg-accent/"],
+      [class~="bg-chrome-background"],
+      [class^="bg-chrome-background/"],
+      [class*=" bg-chrome-background/"],
+      [class~="bg-composer-surface"],
+      [class^="bg-composer-surface/"],
+      [class*=" bg-composer-surface/"]
+    )
+  ) {
+    mix-blend-mode: var(--spirit-translucent-text-blend);
+  }
 }
 
 /* Docs: SiteNav is fixed; offset Fumadocs sticky chrome by the bar height. */

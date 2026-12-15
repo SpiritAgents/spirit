@@ -325,6 +325,7 @@ export function buildCrashPageHtml(
   const bodyBackground = appearance.translucency
     ? "color-mix(in srgb, var(--background) 70%, transparent)"
     : "var(--background)";
+  const darkTranslucentTextBlend = appearance.translucency ? "normal" : "plus-lighter";
   const reloadButton =
     reload && copy.reloadLabel
       ? `<a class="action-button reload-button" href="${escapeCrashPageHtml(reload.url)}">${RELOAD_ICON_SVG}<span>${escapeCrashPageHtml(copy.reloadLabel)}</span></a>`
@@ -348,6 +349,7 @@ export function buildCrashPageHtml(
     --background: oklch(1 0 0);
     --foreground: #2b2b2b;
     --muted-foreground: color-mix(in oklab, black 50%, transparent);
+    --translucent-text-blend: normal;
     --card: oklch(1 0 0);
     --border: oklch(0.922 0 0);
     --primary: oklch(0.205 0 0);
@@ -359,6 +361,7 @@ export function buildCrashPageHtml(
       --background: #000000;
       --foreground: #e4e4e4;
       --muted-foreground: color-mix(in oklab, white 60%, transparent);
+      --translucent-text-blend: ${darkTranslucentTextBlend};
       --card: #090909;
       --border: #272727;
       --primary: #ffffff;
@@ -410,6 +413,7 @@ export function buildCrashPageHtml(
     font-size: 14px;
     line-height: 1.6;
     color: var(--muted-foreground);
+    mix-blend-mode: var(--translucent-text-blend);
   }
   pre {
     margin: 24px 0 0;

@@ -260,6 +260,7 @@ export function createMarkdownMessageComponents(
     ),
     blockquote: ({ className, ...props }: HTMLAttributes<HTMLQuoteElement>) => (
       <blockquote
+        data-spirit-no-plus-lighter=""
         className={cn(
           "mb-2 border-s-2 border-muted-foreground/35 py-0.5 ps-3 text-sm leading-relaxed text-muted-foreground last:mb-0",
           className,
@@ -438,7 +439,7 @@ export function markdownMessageRootClassName(
         ? "text-xs leading-relaxed text-foreground/80"
         : "text-xs leading-relaxed text-foreground"
       : tone === "muted"
-        ? "font-sans text-sm leading-relaxed text-muted-foreground"
+        ? "font-sans text-sm leading-relaxed text-muted-foreground mix-blend-normal"
         : "text-foreground",
     className,
   );

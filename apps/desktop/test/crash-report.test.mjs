@@ -161,3 +161,27 @@ test("crash page emits lang and dir attributes and isolates technical logs as LT
     assert.equal(doc.documentElement.getAttribute("dir"), expectedDir, `lang=${lang}`);
   }
 });
+
+test("crash page uses plus-lighter on dark muted text only when native translucency is off", () => {
+  const opaqueHtml = buildCrashPageHtml(
+    { title: "Crash", description: "Renderer exited." },
+    "Log",
+    { translucency: false },
+  );
+  assert.match(opaqueHtml, /--translucent-text-blend:\s*plus-lighter;/u);
+  assert.match(
+    opaqueHtml,
+    /p\.description\s*\{[\s\S]*mix-blend-mode:\s*var\(--translucent-text-blend\);/u,
+  );
+
+  const translucentHtml = buildCrashPageHtml(
+    { title: "Crash", description: "Renderer exited." },
+    "Log",
+    { translucency: true },
+  );
+  assert.doesNotMatch(translucentHtml, /--translucent-text-blend:\s*plus-lighter;/u);
+  assert.match(
+    translucentHtml,
+    /@media\s*\(prefers-color-scheme:\s*dark\)\s*\{[\s\S]*--translucent-text-blend:\s*normal;/u,
+  );
+});

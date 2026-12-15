@@ -38,6 +38,7 @@ export function EmptyCard({
       ) : null}
       {children ? (
         <div
+          data-spirit-no-plus-lighter=""
           className={cn("text-sm text-muted-foreground", (icon || title || description) && "mt-3")}
         >
           {children}
