@@ -18,13 +18,17 @@ export class WorkspaceMcpServiceCache {
     private readonly extensionTransports?: McpExtensionTransportProvider,
   ) {}
 
-  forWorkspace(workspaceRoot: string, options?: { enableMcpApps?: boolean }): McpService {
+  forWorkspace(
+    workspaceRoot: string,
+    options?: { enableMcpApps?: boolean; includeWorkspace?: boolean },
+  ): McpService {
     const resolvedRoot = path.resolve(workspaceRoot);
     const enableMcpApps = options?.enableMcpApps === true;
-    const key = `${resolvedRoot}|${enableMcpApps ? "mcp-apps" : "headless"}`;
+    const includeWorkspace = options?.includeWorkspace !== false;
+    const key = `${resolvedRoot}|${enableMcpApps ? "mcp-apps" : "headless"}|${includeWorkspace ? "ws" : "no-ws"}`;
     let service = this.cache.get(key);
     if (!service) {
-      service = createHostMcpService(resolvedRoot, this.spiritDataDir, true, {
+      service = createHostMcpService(resolvedRoot, this.spiritDataDir, includeWorkspace, {
         ...(this.extraConfigs ? { extraConfigs: this.extraConfigs } : {}),
         ...(this.extensionTransports ? { extensionTransports: this.extensionTransports } : {}),
         enableMcpApps,
@@ -32,6 +36,24 @@ export class WorkspaceMcpServiceCache {
       this.cache.set(key, service);
     }
     return service;
+  }
+
+  async refreshWorkspaceConfig(workspaceRoot: string): Promise<void> {
+    const prefix = `${path.resolve(workspaceRoot)}|`;
+    const targets: McpService[] = [];
+    for (const [key, service] of this.cache.entries()) {
+      if (key.startsWith(prefix)) {
+        targets.push(service);
+      }
+    }
+    await Promise.all(
+      targets.map(async (service) => {
+        const changed = await service.refreshConfig();
+        if (changed) {
+          service.startBackgroundRefreshInBackground(true);
+        }
+      }),
+    );
   }
 
   async refreshAllConfigs(): Promise<void> {

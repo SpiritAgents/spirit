@@ -117,9 +117,6 @@ describe("ConversationController typed runtime delegation & capability trust que
       automationsTasks: {
         applyTasksCapabilityTrustDecision: async () => {},
       },
-      remoteControl: {
-        notifyDaemonWorkspaceMcpTrust: async () => {},
-      },
       extensions: {
         mcpServiceMap: () => new Map(),
       },

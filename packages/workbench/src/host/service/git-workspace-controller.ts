@@ -611,7 +611,6 @@ export class GitWorkspaceController {
     if (options?.deferHeavyWork) {
       state.git = applyGitRevision(await gitPromise, 0, { reset: true });
       void this.ctx.automationsTasks.evaluateWorkspaceTasksTrust("adopt");
-      void this.ctx.conversation.evaluateWorkspaceMcpTrust();
       await this.ctx.sessions.ensureVisiblePaneScopedGit();
       void this.ctx.runSerialized(async () => {
         await this.completeWorkspaceAdoptionFollowUp(bundle, resolved, switchingWorkspace);
@@ -625,7 +624,6 @@ export class GitWorkspaceController {
     ]);
     state.git = applyGitRevision(git, 0, { reset: true });
     void this.ctx.automationsTasks.evaluateWorkspaceTasksTrust("adopt");
-    void this.ctx.conversation.evaluateWorkspaceMcpTrust();
     if (switchingWorkspace) {
       this.ctx.extensions.notifyWorkspaceStartup(resolved);
     }

@@ -183,9 +183,6 @@ export function createWorkbenchControllers(core: WorkbenchHostCore): WorkbenchCo
         controllers.conversation.pendingWorkspaceCapabilityTrust(),
       requestTasksCapabilityTrust: (payload, workspaceRoot) =>
         controllers.conversation.requestTasksCapabilityTrust(payload, workspaceRoot),
-      evaluateWorkspaceMcpTrust: () => controllers.conversation.evaluateWorkspaceMcpTrust(),
-      applyMcpCapabilityTrustDecision: (waiter, decision) =>
-        controllers.conversation.applyMcpCapabilityTrustDecision(waiter, decision),
     },
 
     providers: {
@@ -304,15 +301,6 @@ export function createWorkbenchControllers(core: WorkbenchHostCore): WorkbenchCo
         controllers.automationsTasks.evaluateWorkspaceTasksTrust(reason),
       applyTasksCapabilityTrustDecision: (waiter, decision) =>
         controllers.automationsTasks.applyTasksCapabilityTrustDecision(waiter, decision),
-    },
-
-    remoteControl: {
-      notifyDaemonWorkspaceMcpTrust: (workspaceRoot, contentHash, decision) =>
-        controllers.remoteControl.notifyDaemonWorkspaceMcpTrust(
-          workspaceRoot,
-          contentHash,
-          decision,
-        ),
     },
   };
 

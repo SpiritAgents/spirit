@@ -7,8 +7,6 @@ import {
   setMcpServerEnabled,
 } from "@spiritagent/mcp/config-files";
 import {
-  applyWorkspaceMcpTrustDecision,
-  computeWorkspaceMcpContentHash,
   readWorkspaceMcpRawText,
   syncWorkspaceMcpTrustAfterHostEdit,
 } from "@spiritagent/mcp/trust";
@@ -18,14 +16,11 @@ import {
   optionalEnum,
   optionalRecord,
   optionalString,
-  requireEnum,
-  requireNonEmptyString,
   requireWorkspaceRoot,
 } from "./params.js";
 import type { HostRpcHandlerMap } from "./types.js";
 
 const MCP_SCOPES = ["workspace", "user"] as const;
-const WORKSPACE_MCP_TRUST_DECISIONS = ["allowOnce", "deny", "alwaysTrust"] as const;
 
 export const mcpHandlers: HostRpcHandlerMap = {
   "host.mcp": async (params, ctx) => {
@@ -160,29 +155,6 @@ export const mcpHandlers: HostRpcHandlerMap = {
         });
         await ctx.sessions.mcpRegistry.refreshAllConfigs();
         return { path: result };
-      }
-      case "applyWorkspaceMcpTrust": {
-        const contentHash = requireNonEmptyString(inner, "contentHash");
-        const decision = requireEnum(
-          inner,
-          "decision",
-          WORKSPACE_MCP_TRUST_DECISIONS,
-          "invalid workspace capability trust decision",
-        );
-        const rawText = readWorkspaceMcpRawText(workspaceRoot);
-        if (rawText === undefined || computeWorkspaceMcpContentHash(rawText) !== contentHash) {
-          return { applied: false };
-        }
-        await applyWorkspaceMcpTrustDecision({
-          spiritDataDir: ctx.spiritDataDir,
-          workspaceRoot,
-          contentHash,
-          decision,
-        });
-        if (decision !== "deny") {
-          await ctx.sessions.mcpRegistry.refreshAllConfigs();
-        }
-        return { applied: true };
       }
       default:
         throw new Error(`unknown mcp action: ${action}`);

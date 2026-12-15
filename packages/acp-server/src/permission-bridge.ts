@@ -13,6 +13,11 @@ export interface WorkspaceTrustRequestPayload {
   contentHash: string;
   hashChanged: boolean;
   hooks: Array<{ event: string; command: string; resolvedPath: string }>;
+  mcp?: {
+    contentHash: string;
+    hashChanged: boolean;
+    items: Array<{ name: string; transport: string; detail: string; sourcePath: string }>;
+  };
 }
 
 export type WorkspaceTrustDecision = "allowOnce" | "deny" | "alwaysTrust";
@@ -116,17 +121,47 @@ export async function handleWorkspaceTrustRequest(
   request: WorkspaceTrustRequestPayload,
 ): Promise<WorkspaceTrustDecision> {
   try {
-    const hookLines = request.hooks.map((hook) => `- [${hook.event}] ${hook.command}`).join("\n");
-    const header = request.hashChanged
-      ? `Workspace hooks in ${request.workspaceRoot} changed and require trust approval:`
-      : `Workspace hooks in ${request.workspaceRoot} require trust approval:`;
-    const body = hookLines ? `${header}\n${hookLines}` : header;
+    const sections: string[] = [];
+    const hasHooks = request.hooks.length > 0;
+    const mcpItems = request.mcp?.items ?? [];
+    const hasMcp = mcpItems.length > 0;
+    const anyChanged = request.hashChanged || request.mcp?.hashChanged === true;
+
+    const capabilityLabel =
+      hasHooks && hasMcp
+        ? "Workspace capabilities"
+        : hasMcp
+          ? "Workspace MCP servers"
+          : "Workspace hooks";
+    const header = anyChanged
+      ? `${capabilityLabel} in ${request.workspaceRoot} changed and require trust approval:`
+      : `${capabilityLabel} in ${request.workspaceRoot} require trust approval:`;
+    sections.push(header);
+
+    if (hasHooks) {
+      sections.push(request.hooks.map((hook) => `- [${hook.event}] ${hook.command}`).join("\n"));
+    }
+    if (hasMcp) {
+      sections.push(
+        mcpItems
+          .map((server) => `- [mcp:${server.transport}] ${server.name}: ${server.detail}`)
+          .join("\n"),
+      );
+    }
+
+    const body = sections.join("\n");
+    const title =
+      hasHooks && hasMcp
+        ? "Trust Workspace Capabilities"
+        : hasMcp
+          ? "Trust Workspace MCP Servers"
+          : "Trust Workspace Hooks";
 
     const response = await connection.requestPermission({
       sessionId,
       toolCall: {
         toolCallId: `trust_${Date.now()}`,
-        title: "Trust Workspace Hooks",
+        title,
         kind: "execute",
         status: "pending",
         content: [

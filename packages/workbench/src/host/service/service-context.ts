@@ -258,11 +258,6 @@ export interface WorkbenchServiceContext {
       payload: NonNullable<WorkspaceCapabilityTrustRequest["tasks"]>,
       workspaceRoot: string,
     ): void;
-    evaluateWorkspaceMcpTrust(): Promise<void>;
-    applyMcpCapabilityTrustDecision(
-      waiter: { workspaceRoot: string; contentHash: string },
-      decision: WorkspaceCapabilityTrustDecision,
-    ): Promise<void>;
   };
 
   // Providers, config & code completion operations
@@ -391,15 +386,6 @@ export interface WorkbenchServiceContext {
     evaluateWorkspaceTasksTrust(reason: string): Promise<void>;
     applyTasksCapabilityTrustDecision(
       waiter: { workspaceRoot: string; contentHash: string },
-      decision: WorkspaceCapabilityTrustDecision,
-    ): Promise<void>;
-  };
-
-  // Remote control operations
-  remoteControl: {
-    notifyDaemonWorkspaceMcpTrust(
-      workspaceRoot: string,
-      contentHash: string,
       decision: WorkspaceCapabilityTrustDecision,
     ): Promise<void>;
   };

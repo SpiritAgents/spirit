@@ -42,8 +42,27 @@ import {
 import { readCurrentGitBranch } from "@spiritagent/workspace/git-workspace";
 import { extractActivePlanPathFromLlmHistory } from "@spiritagent/instructions";
 import type { ApprovalLevel } from "@spiritagent/api/approval-level";
+import type {
+  WorkspaceCapabilityTrustDecision,
+  WorkspaceCapabilityTrustRequest,
+} from "@spiritagent/api/workspace-trust";
 import type { HostDreamScope, HostDreamSourceSessionRef } from "@spiritagent/automations/dreams";
 import { isEmptyModelRef, modelRefKey, modelRefsEqual, type ModelRef } from "@spiritagent/config";
+import {
+  applyWorkspaceCapabilityTrustDecision,
+  canonicalizeWorkspaceRoot,
+} from "@spiritagent/config/workspace-trust";
+import {
+  computeWorkspaceHooksContentHash,
+  evaluateWorkspaceHooksTrustGate,
+  loadHooksConfig,
+} from "@spiritagent/hooks";
+import {
+  applyWorkspaceMcpTrustDecision,
+  computeWorkspaceMcpContentHash,
+  evaluateWorkspaceMcpTrustGate,
+  readWorkspaceMcpRawText,
+} from "@spiritagent/mcp/trust";
 import {
   createBackgroundTaskOwner,
   createSessionId,
@@ -135,14 +154,15 @@ export interface ServerSessionInfo {
   webFetchEnabled?: boolean;
 }
 
-export interface WorkspaceCapabilityTrustRequestPayload {
-  workspaceRoot: string;
-  contentHash: string;
-  hashChanged: boolean;
-  hooks: Array<{ event: string; command: string; resolvedPath: string }>;
-}
+export type WorkspaceCapabilityTrustRequestPayload = WorkspaceCapabilityTrustRequest;
 
-export type WorkspaceCapabilityTrustDecision = "allowOnce" | "deny" | "alwaysTrust";
+export type { WorkspaceCapabilityTrustDecision };
+
+export interface SessionWorkspaceTrustOutcome {
+  allowWorkspaceHooks: boolean;
+  allowWorkspaceMcp: boolean;
+  untrustedCapabilitiesSkipped: boolean;
+}
 
 interface PendingTrustRequest {
   sessionId: string;
@@ -566,6 +586,7 @@ export class SessionManager {
     if (params.sessionKind !== "dream-collector") {
       await this.ensureExtensionsReady();
     }
+    const isNoWorkspace = this.workspaceCatalog.isNoWorkspaceRoot(params.workspaceRoot);
     const runtimeResult = await createServerRuntime({
       workspaceRoot: params.workspaceRoot,
       spiritDataDir: this.spiritDataDir,
@@ -591,11 +612,13 @@ export class SessionManager {
         : {
             mcpService: this.mcpRegistry.forWorkspace(params.workspaceRoot, {
               enableMcpApps: supportsMcpAppsForHostKind(params.hostKind),
+              includeWorkspace: !isNoWorkspace,
             }),
             extensionRuntime: this.extensionRuntime,
             providerRuntime: this.providerRuntime,
             extensionHostBridge: this.extensionHostBridge,
           }),
+      includeWorkspaceScope: !isNoWorkspace,
       hostKind: params.hostKind,
       approvalLevel: params.approvalLevel ?? "default",
       ...(params.webFetchEnabled !== undefined ? { webFetchEnabled: params.webFetchEnabled } : {}),
@@ -2323,7 +2346,12 @@ export class SessionManager {
   }
 
   async runSessionStart(sessionId: string, source: "startup" | "resume" | "open"): Promise<void> {
-    await this.requireSession(sessionId).runtimeResult.runSessionStart(source);
+    const session = this.requireSession(sessionId);
+    const trust = await this.ensureSessionWorkspaceTrust(sessionId, session.info.workspaceRoot);
+    if (trust.allowWorkspaceMcp) {
+      await session.runtimeResult.toolExecutor.refreshCaches();
+    }
+    await session.runtimeResult.runSessionStart(source);
   }
 
   async runSessionEnd(sessionId: string, reason: "abort" | "close" | "switch"): Promise<void> {
@@ -2445,11 +2473,168 @@ export class SessionManager {
     this.callbacks.broadcastSnapshot(sessionId, this.snapshotForSession(session));
   }
 
+  /**
+   * Evaluates both Workspace Hooks and Workspace MCP trust for `workspaceRoot`, issuing at most
+   * one combined `workspace.trustRequested` prompt to connected clients (routed to the parent
+   * session when called for a subagent), re-verifying file hashes after user reply, and
+   * refreshing workspace MCP configs when trusted.
+   */
+  async ensureSessionWorkspaceTrust(
+    sessionId: string,
+    workspaceRoot: string,
+  ): Promise<SessionWorkspaceTrustOutcome> {
+    if (this.workspaceCatalog.isNoWorkspaceRoot(workspaceRoot)) {
+      return {
+        allowWorkspaceHooks: false,
+        allowWorkspaceMcp: false,
+        untrustedCapabilitiesSkipped: false,
+      };
+    }
+
+    const loadedHooks = loadHooksConfig({
+      spiritDataDir: this.spiritDataDir,
+      workspaceRoot,
+    });
+    const [hooksGate, mcpGate] = await Promise.all([
+      evaluateWorkspaceHooksTrustGate({
+        spiritDataDir: this.spiritDataDir,
+        workspaceRoot,
+        loaded: loadedHooks,
+      }),
+      evaluateWorkspaceMcpTrustGate({
+        spiritDataDir: this.spiritDataDir,
+        workspaceRoot,
+      }),
+    ]);
+
+    const hooksNeedsPrompt = hooksGate.status === "needsPrompt";
+    const mcpNeedsPrompt = mcpGate.status === "needsPrompt";
+
+    if (!hooksNeedsPrompt && !mcpNeedsPrompt) {
+      return {
+        allowWorkspaceHooks: hooksGate.status === "allow",
+        allowWorkspaceMcp: mcpGate.status === "allow",
+        untrustedCapabilitiesSkipped: hooksGate.status === "denied" || mcpGate.status === "denied",
+      };
+    }
+
+    const combinedRequest: WorkspaceCapabilityTrustRequest = {
+      workspaceRoot: hooksNeedsPrompt
+        ? hooksGate.request.workspaceRoot
+        : canonicalizeWorkspaceRoot(workspaceRoot),
+      contentHash: hooksNeedsPrompt ? hooksGate.request.contentHash : "",
+      hashChanged: hooksNeedsPrompt ? hooksGate.request.hashChanged : false,
+      hooks: hooksNeedsPrompt ? hooksGate.request.hooks : [],
+      ...(mcpNeedsPrompt ? { mcp: mcpGate.mcp } : {}),
+    };
+
+    const decision = await this.requestWorkspaceCapabilityTrust(sessionId, combinedRequest);
+
+    let allowWorkspaceHooks = hooksGate.status === "allow";
+    let allowWorkspaceMcp = mcpGate.status === "allow";
+    let untrustedCapabilitiesSkipped = hooksGate.status === "denied" || mcpGate.status === "denied";
+
+    if (hooksNeedsPrompt) {
+      if (decision === "deny") {
+        await applyWorkspaceCapabilityTrustDecision({
+          spiritDataDir: this.spiritDataDir,
+          kind: "hooks",
+          workspaceRoot: hooksGate.request.workspaceRoot,
+          contentHash: hooksGate.request.contentHash,
+          decision: "deny",
+        });
+        allowWorkspaceHooks = false;
+        untrustedCapabilitiesSkipped = true;
+      } else {
+        const freshHooks = loadHooksConfig({
+          spiritDataDir: this.spiritDataDir,
+          workspaceRoot,
+        });
+        const currentHash = computeWorkspaceHooksContentHash(freshHooks);
+        if (currentHash && currentHash === hooksGate.request.contentHash) {
+          await applyWorkspaceCapabilityTrustDecision({
+            spiritDataDir: this.spiritDataDir,
+            kind: "hooks",
+            workspaceRoot: hooksGate.request.workspaceRoot,
+            contentHash: currentHash,
+            decision,
+          });
+          allowWorkspaceHooks = true;
+        } else {
+          this.callbacks.log?.(
+            `session ${sessionId}: skipping workspace hooks: content hash changed while awaiting trust decision.`,
+          );
+          allowWorkspaceHooks = false;
+          untrustedCapabilitiesSkipped = true;
+        }
+      }
+    }
+
+    if (mcpNeedsPrompt) {
+      if (decision === "deny") {
+        await applyWorkspaceMcpTrustDecision({
+          spiritDataDir: this.spiritDataDir,
+          workspaceRoot,
+          contentHash: mcpGate.mcp.contentHash,
+          decision: "deny",
+        });
+        allowWorkspaceMcp = false;
+        untrustedCapabilitiesSkipped = true;
+      } else {
+        const freshRawText = readWorkspaceMcpRawText(workspaceRoot);
+        if (
+          freshRawText !== undefined &&
+          computeWorkspaceMcpContentHash(freshRawText) === mcpGate.mcp.contentHash
+        ) {
+          await applyWorkspaceMcpTrustDecision({
+            spiritDataDir: this.spiritDataDir,
+            workspaceRoot,
+            contentHash: mcpGate.mcp.contentHash,
+            decision,
+          });
+          await this.mcpRegistry.refreshWorkspaceConfig(workspaceRoot);
+          allowWorkspaceMcp = true;
+        } else {
+          this.callbacks.log?.(
+            `session ${sessionId}: skipping workspace MCP servers: content hash changed while awaiting trust decision.`,
+          );
+          allowWorkspaceMcp = false;
+          untrustedCapabilitiesSkipped = true;
+        }
+      }
+    }
+
+    return {
+      allowWorkspaceHooks,
+      allowWorkspaceMcp,
+      untrustedCapabilitiesSkipped,
+    };
+  }
+
+  /** Routes subagent trust prompts to the attached parent/root session so clients can answer them. */
+  private resolveTrustPromptSessionId(sessionId: string): string {
+    const visited = new Set<string>();
+    let current = sessionId;
+    while (!visited.has(current)) {
+      visited.add(current);
+      if ((this.attachments.get(current)?.size ?? 0) > 0) {
+        return current;
+      }
+      const parentId = this.sessions.get(current)?.info.subagentOrigin?.parentSessionId;
+      if (!parentId || !this.sessions.has(parentId)) {
+        break;
+      }
+      current = parentId;
+    }
+    return current;
+  }
+
   private requestWorkspaceCapabilityTrust(
     sessionId: string,
     request: WorkspaceCapabilityTrustRequestPayload,
   ): Promise<WorkspaceCapabilityTrustDecision> {
     if (this.noClientsRemaining) return Promise.resolve("deny");
+    const targetSessionId = this.resolveTrustPromptSessionId(sessionId);
     return new Promise((resolve) => {
       const requestId = randomUUID();
       const timer = setTimeout(() => {
@@ -2457,8 +2642,8 @@ export class SessionManager {
         resolve("deny");
       }, TRUST_REQUEST_TIMEOUT_MS);
       timer.unref();
-      this.pendingTrustRequests.set(requestId, { sessionId, resolve, timer });
-      this.callbacks.broadcastTrustRequest(sessionId, requestId, request);
+      this.pendingTrustRequests.set(requestId, { sessionId: targetSessionId, resolve, timer });
+      this.callbacks.broadcastTrustRequest(targetSessionId, requestId, request);
     });
   }
 

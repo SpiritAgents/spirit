@@ -841,6 +841,7 @@ fn manual_tool_command_pending_and_queued_trust_do_not_trigger_has_pending_activ
                 content_hash: "hash".to_string(),
                 hash_changed: false,
                 hooks: Vec::new(),
+                mcp: None,
             },
         });
     assert!(

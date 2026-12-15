@@ -1,3 +1,4 @@
+import { homedir } from "node:os";
 import path from "node:path";
 
 import {
@@ -31,6 +32,7 @@ import {
 } from "@spiritagent/agent-core";
 import { HostToolExecutorProxy } from "@spiritagent/agent-core/host-bridge";
 import type { ApprovalLevel } from "@spiritagent/api/approval-level";
+import type { WorkspaceCapabilityTrustRequest } from "@spiritagent/api/workspace-trust";
 import type { HostDreamScope, HostDreamSourceSessionRef } from "@spiritagent/automations/dreams";
 import type { ModelRef } from "@spiritagent/config";
 import {
@@ -124,6 +126,10 @@ export interface ServerRuntimeOptions {
   webFetchEnabled?: boolean;
   /** Restrict host file reads and writes strictly to `workspaceRoot` (+ own session logs) even under bypass-approval. */
   restrictFilesystemToWorkspace?: boolean;
+  /** When `false` (e.g. no-workspace / home directory), skip workspace-scoped rules, skills, hooks, and MCP. */
+  includeWorkspaceScope?: boolean;
+  /** Explicit per-session gate for workspace-scoped hooks (`false` skips without prompting). */
+  allowWorkspaceHooks?: boolean;
   agentMode?: AgentMode;
   activePlanPath?: string;
   sessionKind?: ServerSessionKind;
@@ -138,16 +144,12 @@ export interface ServerRuntimeOptions {
   initialLastInputTokens?: number;
   onEvent: (event: RuntimeEvent<JsonValue>, presentationSequence?: number) => void;
   /**
-   * Workspace capability trust prompt (hooks). The session manager routes this
-   * to connected clients; when no client can answer, the caller's fallback
-   * applies (Phase 2: deny).
+   * Workspace capability trust prompt (hooks and/or workspace MCP). The session manager routes
+   * this to connected clients; when no client can answer, the caller's fallback applies (deny).
    */
-  requestWorkspaceCapabilityTrust?: (request: {
-    workspaceRoot: string;
-    contentHash: string;
-    hashChanged: boolean;
-    hooks: Array<{ event: string; command: string; resolvedPath: string }>;
-  }) => Promise<"allowOnce" | "deny" | "alwaysTrust">;
+  requestWorkspaceCapabilityTrust?: (
+    request: WorkspaceCapabilityTrustRequest,
+  ) => Promise<"allowOnce" | "deny" | "alwaysTrust">;
   /** Tool-written file changes — broadcast to clients for rewind bookkeeping. */
   onFileChange?: (change: unknown) => void;
   log?: (message: string) => void;
@@ -528,12 +530,21 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
     });
   const extensionHostBridge = options.extensionHostBridge ?? new ExtensionHostBridge(log);
 
+  const isNoWorkspaceRoot =
+    path.resolve(workspaceRoot).replace(/\\/g, "/").replace(/\/+$/g, "").toLowerCase() ===
+    path.resolve(homedir()).replace(/\\/g, "/").replace(/\/+$/g, "").toLowerCase();
+  const includeWorkspaceScope =
+    options.includeWorkspaceScope !== undefined
+      ? options.includeWorkspaceScope
+      : !isNoWorkspaceRoot;
+  const allowWorkspaceHooks = includeWorkspaceScope === false ? false : options.allowWorkspaceHooks;
+
   // 1. Tool executor: noop peer (no stdio peer in the daemon) + per-session MCP.
   const ownsMcpService = isDreamCollector || !options.mcpService;
   const mcpService = isDreamCollector
-    ? createHostMcpService(workspaceRoot, spiritDataDir, true)
+    ? createHostMcpService(workspaceRoot, spiritDataDir, includeWorkspaceScope)
     : (options.mcpService ??
-      createHostMcpService(workspaceRoot, spiritDataDir, true, {
+      createHostMcpService(workspaceRoot, spiritDataDir, includeWorkspaceScope, {
         extraConfigs: createExtensionMcpExtraConfigs({
           manager: extensionRuntime.manager,
           stateStore: extensionRuntime.stateStore,
@@ -622,6 +633,7 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
         workspaceRoot,
         spiritDataDir,
         isDreamCollector,
+        includeWorkspaceScope,
         ...(options.agentMode ? { agentMode: options.agentMode } : {}),
         ...(options.activePlanPath !== undefined ? { activePlanPath: options.activePlanPath } : {}),
         mcpService,
@@ -654,6 +666,7 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
     const hookRunner = createRuntimeHookRunner({
       spiritDataDir,
       workspaceRoot,
+      ...(allowWorkspaceHooks !== undefined ? { allowWorkspaceHooks } : {}),
       log,
       ...(options.requestWorkspaceCapabilityTrust
         ? { requestWorkspaceCapabilityTrust: options.requestWorkspaceCapabilityTrust }

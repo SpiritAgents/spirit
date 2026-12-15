@@ -97,10 +97,6 @@ import {
   type HostExtensionCommandContext,
 } from "@spiritagent/sessions/host/host-extension-commands";
 import {
-  readWorkspaceMcpRawText,
-  syncWorkspaceMcpTrustAfterHostEdit,
-} from "@spiritagent/sessions/host/mcp-trust-prompt";
-import {
   notifyDesktopServerRefreshExtensions,
   onSharedDesktopServerClientConnected,
   sharedDesktopServerClient,
@@ -110,8 +106,10 @@ import type { ServerRpcClient } from "@spiritagent/sessions/host/server-connecto
 import {
   disposeAllMcpServices,
   listDesktopMcpServersFromDisk,
+  readWorkspaceMcpRawText,
   refreshMcpServices,
   sharedMcpServiceForWorkspace as sharedMcpServiceForWorkspaceFromSessions,
+  syncWorkspaceMcpTrustAfterHostEdit,
 } from "@spiritagent/sessions/host/service-mcp";
 import { deferRuntimeRefreshWhileBusy } from "@spiritagent/sessions/host/session-bundle";
 import type { SessionBundle } from "@spiritagent/sessions/host/session-bundle";
@@ -434,12 +432,7 @@ export class ExtensionsMcpController {
   }
 
   async addMcpServer(request: AddMcpServerRequest): Promise<DesktopSnapshot> {
-    const snapshot = await addMcpServerCommand(this.extensionCommandContext(), request);
-    if ((request.scope ?? "workspace") === "workspace") {
-      await this.ctx.conversation.evaluateWorkspaceMcpTrust();
-      return this.ctx.runtime.buildSnapshot();
-    }
-    return snapshot;
+    return addMcpServerCommand(this.extensionCommandContext(), request);
   }
 
   async deleteMcpServer(request: DeleteMcpServerRequest): Promise<DesktopSnapshot> {
@@ -458,8 +451,6 @@ export class ExtensionsMcpController {
       });
       if (preserved) {
         await refreshMcpServices(this.mcpServiceByWorkspaceRoot.values());
-      } else {
-        await this.ctx.conversation.evaluateWorkspaceMcpTrust();
       }
       return this.ctx.runtime.buildSnapshot();
     }

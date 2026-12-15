@@ -54,7 +54,6 @@ export class BootstrapController {
       loadDesktopPlanSnapshot,
       evaluateWorkspaceTasksTrust: (reason) => {
         void this.ctx.automationsTasks.evaluateWorkspaceTasksTrust(reason);
-        void this.ctx.conversation.evaluateWorkspaceMcpTrust();
       },
       clearCodeCompletionState: (workspaceRoot) =>
         this.ctx.providers.clearCodeCompletionState(workspaceRoot),

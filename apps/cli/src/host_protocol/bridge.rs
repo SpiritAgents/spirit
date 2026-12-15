@@ -16,11 +16,33 @@ pub struct WorkspaceCapabilityTrustHookEntry {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct WorkspaceCapabilityTrustRequest {
-    pub workspace_root: String,
+pub struct WorkspaceCapabilityTrustMcpEntry {
+    pub name: String,
+    pub transport: String,
+    pub detail: String,
+    pub source_path: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceCapabilityTrustMcpSection {
     pub content_hash: String,
     pub hash_changed: bool,
+    pub items: Vec<WorkspaceCapabilityTrustMcpEntry>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceCapabilityTrustRequest {
+    pub workspace_root: String,
+    #[serde(default)]
+    pub content_hash: String,
+    #[serde(default)]
+    pub hash_changed: bool,
+    #[serde(default)]
     pub hooks: Vec<WorkspaceCapabilityTrustHookEntry>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mcp: Option<WorkspaceCapabilityTrustMcpSection>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -92,6 +92,11 @@ export interface CreateHookRunnerOptions extends HookRunnerContext {
    */
   requestWorkspaceCapabilityTrust?: RequestWorkspaceCapabilityTrust;
   /**
+   * Explicit per-session override for workspace-scoped hooks. When `false`, workspace hooks are
+   * skipped without prompting (e.g. no-workspace sessions or after the user denied workspace trust).
+   */
+  allowWorkspaceHooks?: boolean;
+  /**
    * Extra hook definitions from enabled extensions. Not listed in settings and
    * not gated by workspace capability trust.
    */
@@ -192,7 +197,12 @@ export function createHookRunner(options: CreateHookRunnerOptions): HookRunner {
     }
 
     const hasWorkspace = definitions.some((definition) => definition.scope === "workspace");
-    const workspaceAllowed = hasWorkspace ? await ensureWorkspaceHooksAllowed(loaded) : false;
+    const workspaceAllowed =
+      options.allowWorkspaceHooks === false
+        ? false
+        : hasWorkspace
+          ? await ensureWorkspaceHooksAllowed(loaded)
+          : false;
     const runnable = filterDefinitionsByWorkspaceTrust(definitions, workspaceAllowed);
     if (runnable.length === 0) {
       return emptyHookRunResult();
