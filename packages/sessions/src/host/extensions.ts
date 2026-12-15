@@ -7,6 +7,7 @@ import {
   installSourceForSourceId,
   localizeExtensionText,
   summarizeDeclaredExtensionContributionPoints,
+  type HostExtensionDesktopTabIcon,
   type HostExtensionDesktopViewDefinition,
   type HostExtensionDesktopTabDefinition,
   type HostExtensionManager,
@@ -15,14 +16,19 @@ import {
   type HostMarketplaceCatalogItem,
   type MarketplaceCatalogItem,
 } from "@spiritagent/extensions";
+import { assertResolvedViewFilePathReal } from "@spiritagent/extensions/ui-protocol";
 
 import { extensionAutomationTriggerKind } from "@spiritagent/automations/trigger-provider";
 
 import type {
   DesktopExtensionCssLayer,
+  DesktopExtensionCustomContribution,
+  DesktopExtensionCustomContributionItem,
+  DesktopExtensionDesktopTabRuntimeIcon,
   DesktopExtensionDesktopView,
   DesktopExtensionDesktopTab,
   DesktopExtensionListItem,
+  DesktopExtensionRegisteredContributionPoint,
   DesktopMarketplaceCatalogEntry,
 } from "@spiritagent/api/types";
 
@@ -78,6 +84,198 @@ function mapDesktopAutomationTriggers(
   }));
 }
 
+interface ResolvedContributionPointOwner {
+  ownerExtensionId: string;
+  ownerExtensionDisplayName: string;
+  point: DesktopExtensionRegisteredContributionPoint;
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function iconMimeType(iconPath: string): string | undefined {
+  const lower = iconPath.toLowerCase();
+  if (lower.endsWith(".svg")) return "image/svg+xml";
+  if (lower.endsWith(".png")) return "image/png";
+  if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
+  if (lower.endsWith(".webp")) return "image/webp";
+  return undefined;
+}
+
+function parseOptionalContributionIcon(value: unknown): HostExtensionDesktopTabIcon | undefined {
+  if (!isPlainRecord(value) || typeof value.type !== "string") {
+    return undefined;
+  }
+  if (value.type === "spirit" && typeof value.name === "string" && value.name) {
+    return { type: "spirit", name: value.name };
+  }
+  if (value.type === "file" && typeof value.path === "string" && value.path) {
+    return {
+      type: "file",
+      path: value.path,
+      ...(value.monochrome === true ? { monochrome: true } : {}),
+    };
+  }
+  return undefined;
+}
+
+async function inlineContributionIcon(
+  icon: HostExtensionDesktopTabIcon | undefined,
+  directoryPath: string | undefined,
+): Promise<DesktopExtensionDesktopTabRuntimeIcon | undefined> {
+  if (!icon) {
+    return undefined;
+  }
+  if (icon.type === "spirit") {
+    return { type: "spirit", name: icon.name };
+  }
+  if (!directoryPath) {
+    return undefined;
+  }
+  const mime = iconMimeType(icon.path);
+  if (!mime) {
+    return undefined;
+  }
+  const candidate = path.join(directoryPath, ...icon.path.split("/"));
+  try {
+    const safePath = await assertResolvedViewFilePathReal(candidate, directoryPath);
+    const bytes = await readFile(safePath);
+    return {
+      type: "image",
+      dataUrl: `data:${mime};base64,${bytes.toString("base64")}`,
+      ...(icon.monochrome === true ? { monochrome: true } : {}),
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+async function projectRegisteredContributionPoints(
+  manifest: HostExtensionManifest,
+  directoryPath: string | undefined,
+): Promise<DesktopExtensionRegisteredContributionPoint[] | undefined> {
+  const declared = manifest.contributionPoints;
+  if (!declared?.length) {
+    return undefined;
+  }
+  return Promise.all(
+    declared.map(async (point) => {
+      const icon = await inlineContributionIcon(point.icon, directoryPath);
+      return {
+        id: point.id,
+        mode: point.mode,
+        displayName: point.displayName,
+        ...(point.description ? { description: point.description } : {}),
+        ...(icon ? { icon } : {}),
+      };
+    }),
+  );
+}
+
+function buildContributionPointOwnerIndex(
+  owners: readonly {
+    id: string;
+    displayName: string;
+    enabled: boolean;
+    points: readonly DesktopExtensionRegisteredContributionPoint[] | undefined;
+  }[],
+): Map<string, ResolvedContributionPointOwner> {
+  const sorted = [...owners].sort((left, right) => {
+    if (left.enabled !== right.enabled) {
+      return left.enabled ? -1 : 1;
+    }
+    return left.id.localeCompare(right.id, "en");
+  });
+  const index = new Map<string, ResolvedContributionPointOwner>();
+  for (const owner of sorted) {
+    for (const point of owner.points ?? []) {
+      if (!index.has(point.id)) {
+        index.set(point.id, {
+          ownerExtensionId: owner.id,
+          ownerExtensionDisplayName: owner.displayName,
+          point,
+        });
+      }
+    }
+  }
+  return index;
+}
+
+async function projectCustomContributionItem(
+  entry: Record<string, unknown>,
+  directoryPath: string | undefined,
+): Promise<DesktopExtensionCustomContributionItem> {
+  const rawDisplayName = Object.hasOwn(entry, "displayName") ? entry.displayName : undefined;
+  const rawDescription = Object.hasOwn(entry, "description") ? entry.description : undefined;
+  const rawIcon = Object.hasOwn(entry, "icon") ? entry.icon : undefined;
+  const displayName =
+    typeof rawDisplayName === "string" && rawDisplayName.trim() ? rawDisplayName.trim() : undefined;
+  const description =
+    typeof rawDescription === "string" && rawDescription.trim() ? rawDescription.trim() : undefined;
+  const icon = await inlineContributionIcon(parseOptionalContributionIcon(rawIcon), directoryPath);
+  return {
+    ...(displayName ? { displayName } : {}),
+    ...(description ? { description } : {}),
+    ...(icon ? { icon } : {}),
+  };
+}
+
+async function projectCustomContributions(
+  manifest: HostExtensionManifest,
+  directoryPath: string | undefined,
+  ownerIndex: ReadonlyMap<string, ResolvedContributionPointOwner>,
+): Promise<DesktopExtensionCustomContribution[] | undefined> {
+  const custom = manifest.contributes?.custom;
+  if (!custom) {
+    return undefined;
+  }
+  const validEntries = Object.entries(custom).filter(([pointId, rawValue]) => {
+    if (Array.isArray(rawValue) && rawValue.length === 0) {
+      return false;
+    }
+    const owner = ownerIndex.get(pointId);
+    if (owner && (owner.point.mode === "list") !== Array.isArray(rawValue)) {
+      return false;
+    }
+    return true;
+  });
+  if (validEntries.length === 0) {
+    return undefined;
+  }
+  return Promise.all(
+    validEntries.map(async ([pointId, rawValue]) => {
+      const owner = ownerIndex.get(pointId);
+      const mode = owner ? owner.point.mode : Array.isArray(rawValue) ? "list" : "declarative";
+      let items: DesktopExtensionCustomContributionItem[] | undefined;
+      if (Array.isArray(rawValue)) {
+        items = await Promise.all(
+          rawValue.map((entry) => projectCustomContributionItem(entry, directoryPath)),
+        );
+      } else if (!owner && isPlainRecord(rawValue)) {
+        const projected = await projectCustomContributionItem(rawValue, directoryPath);
+        if (projected.displayName || projected.description || projected.icon) {
+          items = [projected];
+        }
+      }
+      return {
+        pointId,
+        mode,
+        ...(owner
+          ? {
+              ownerExtensionId: owner.ownerExtensionId,
+              ownerExtensionDisplayName: owner.ownerExtensionDisplayName,
+              pointDisplayName: owner.point.displayName,
+              ...(owner.point.description ? { pointDescription: owner.point.description } : {}),
+              ...(owner.point.icon ? { pointIcon: owner.point.icon } : {}),
+            }
+          : {}),
+        ...(items ? { items } : {}),
+      };
+    }),
+  );
+}
+
 export async function buildDesktopExtensionListItems(
   manager: Pick<HostExtensionManager, "getAuthorizationConfigurations" | "getSettingsValues">,
   extensions: readonly HostInstalledExtension[],
@@ -85,12 +283,42 @@ export async function buildDesktopExtensionListItems(
     metadataOnly?: boolean;
     /** Reuse cached live authorization/settings state on pure locale switches without re-querying keyring or daemon RPCs. */
     previousItems?: readonly DesktopExtensionListItem[];
+    /** Full installed extension set used to resolve declaring owners when projecting a subset. */
+    ownerLookupExtensions?: readonly HostInstalledExtension[];
   },
 ): Promise<DesktopExtensionListItem[]> {
   const metadataOnly = options?.metadataOnly === true;
   const previousById = options?.previousItems
     ? new Map(options.previousItems.map((entry) => [entry.id, entry] as const))
     : undefined;
+  const ownerPool = options?.ownerLookupExtensions ?? extensions;
+  const registeredPointsById = new Map<
+    string,
+    DesktopExtensionRegisteredContributionPoint[] | undefined
+  >();
+  const allToPrecompute = new Map<string, HostInstalledExtension>();
+  for (const ext of ownerPool) {
+    allToPrecompute.set(ext.id, ext);
+  }
+  for (const ext of extensions) {
+    allToPrecompute.set(ext.id, ext);
+  }
+  await Promise.all(
+    [...allToPrecompute.values()].map(async (ext) => {
+      registeredPointsById.set(
+        ext.id,
+        await projectRegisteredContributionPoints(ext.manifest, ext.directoryPath),
+      );
+    }),
+  );
+  const ownerIndex = buildContributionPointOwnerIndex(
+    ownerPool.map((ext) => ({
+      id: ext.id,
+      displayName: ext.manifest.displayName,
+      enabled: ext.enabled,
+      points: registeredPointsById.get(ext.id),
+    })),
+  );
   return Promise.all(
     extensions.map(async (item) => {
       const catalogInstalled = isMarketplaceCatalogInstalled(item);
@@ -125,7 +353,11 @@ export async function buildDesktopExtensionListItems(
           : cachedAuthorizations !== undefined
             ? cachedAuthorizations
             : await manager.getAuthorizationConfigurations(item.id);
-      const instructionContributions = await summarizeDeclaredExtensionContributionPoints(item);
+      const [instructionContributions, customContributions] = await Promise.all([
+        summarizeDeclaredExtensionContributionPoints(item),
+        projectCustomContributions(item.manifest, item.directoryPath, ownerIndex),
+      ]);
+      const registeredContributionPoints = registeredPointsById.get(item.id);
       return {
         id: item.id,
         displayName: item.manifest.displayName,
@@ -207,6 +439,8 @@ export async function buildDesktopExtensionListItems(
             }
           : {}),
         ...(instructionContributions ? { instructionContributions } : {}),
+        ...(registeredContributionPoints?.length ? { registeredContributionPoints } : {}),
+        ...(customContributions?.length ? { customContributions } : {}),
         ...(item.manifest.settingsSchema?.length
           ? {
               settingsSchema: item.manifest.settingsSchema.map((setting) => ({
@@ -271,26 +505,55 @@ export async function buildDesktopMarketplaceCatalogEntries(
   } = {},
 ): Promise<DesktopMarketplaceCatalogEntry[]> {
   const installedById = new Map(installedExtensions.map((extension) => [extension.id, extension]));
-  return Promise.all(
+  const preparedItems = await Promise.all(
     items.map(async (item) => {
       const { entry, source } = item;
+      const id = `${source.id}/${entry.name}`;
       const manifest = await buildHostExtensionManifestFromDump(
         buildExtensionDumpFromEntry(entry, source.id),
         item.contentDir,
         options,
       );
-
-      const summary = await summarizeDeclaredExtensionContributionPoints({
-        id: `${source.id}/${entry.name}`,
-        sourceId: source.id,
-        relativePath: `${source.id}/${entry.name}`,
+      const registeredContributionPoints = await projectRegisteredContributionPoints(
         manifest,
-        directoryPath: item.contentDir ?? "",
-        manifestPath: "",
-        installedAtUnixMs: 0,
-        enabled: true,
-        installSource: installSourceForSourceId(source.id),
-      });
+        item.contentDir,
+      );
+      return { item, id, manifest, registeredContributionPoints };
+    }),
+  );
+  const ownerIndex = buildContributionPointOwnerIndex([
+    ...installedExtensions.map((ext) => ({
+      id: ext.id,
+      displayName: ext.displayName,
+      enabled: ext.enabled,
+      points: ext.registeredContributionPoints,
+    })),
+    ...preparedItems
+      .filter((prepared) => !installedById.has(prepared.id))
+      .map((prepared) => ({
+        id: prepared.id,
+        displayName: prepared.manifest.displayName,
+        enabled: false,
+        points: prepared.registeredContributionPoints,
+      })),
+  ]);
+  return Promise.all(
+    preparedItems.map(async ({ item, id, manifest, registeredContributionPoints }) => {
+      const { entry, source } = item;
+      const [summary, customContributions] = await Promise.all([
+        summarizeDeclaredExtensionContributionPoints({
+          id,
+          sourceId: source.id,
+          relativePath: id,
+          manifest,
+          directoryPath: item.contentDir ?? "",
+          manifestPath: "",
+          installedAtUnixMs: 0,
+          enabled: true,
+          installSource: installSourceForSourceId(source.id),
+        }),
+        projectCustomContributions(manifest, item.contentDir, ownerIndex),
+      ]);
       const instructionContributions = summary
         ? {
             ...(summary.mcp?.length ? { mcp: summary.mcp } : {}),
@@ -312,7 +575,7 @@ export async function buildDesktopMarketplaceCatalogEntries(
       }
 
       return {
-        id: `${source.id}/${entry.name}`,
+        id,
         sourceId: source.id,
         sourceName: source.name,
         name: entry.name,
@@ -415,6 +678,8 @@ export async function buildDesktopMarketplaceCatalogEntries(
             }
           : {}),
         ...(instructionContributions ? { instructionContributions } : {}),
+        ...(registeredContributionPoints?.length ? { registeredContributionPoints } : {}),
+        ...(customContributions?.length ? { customContributions } : {}),
         installed: item.installed,
         ...(item.enabled !== undefined ? { enabled: item.enabled } : {}),
         ...(item.installedVersion ? { installedVersion: item.installedVersion } : {}),

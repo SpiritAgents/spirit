@@ -4,7 +4,16 @@
 
 import { useTranslation } from "react-i18next";
 
-import { Monitor, Plug, ScrollText, ShieldCheck, Sparkles, Wand2, Webhook } from "lucide-react";
+import {
+  Monitor,
+  Plug,
+  Puzzle,
+  ScrollText,
+  ShieldCheck,
+  Sparkles,
+  Wand2,
+  Webhook,
+} from "lucide-react";
 import type { ElementType, ReactNode } from "react";
 
 import { DESKTOP_LIST_ITEM_PRIMARY_CLASS } from "@/lib/desktop-typography";
@@ -41,6 +50,8 @@ type ContributionItem = Pick<
   | "authorizations"
   | "automationTriggers"
   | "requestedCapabilities"
+  | "registeredContributionPoints"
+  | "customContributions"
 > & {
   providers?: readonly DeclaredProviderSummary[];
 };
@@ -271,6 +282,165 @@ export function MarketplaceContributionGroups({
       label: t("marketplace.contributionGroupDesktop"),
       items: desktopItems,
     });
+  }
+
+  if (item.registeredContributionPoints?.length) {
+    groups.push({
+      key: "contribution-points",
+      label: t("marketplace.contributionGroupContributionPoints"),
+      items: item.registeredContributionPoints.map((point) => ({
+        key: `contribution-point:${point.id}`,
+        icon: Puzzle,
+        ...(point.icon
+          ? {
+              iconNode: (
+                <ExtensionTabIcon
+                  extensionId={item.id}
+                  icon={point.icon}
+                  className="size-4 text-foreground"
+                />
+              ),
+            }
+          : {}),
+        title: point.displayName,
+        ...(point.description ? { overview: point.description } : {}),
+      })),
+    });
+  }
+
+  if (item.customContributions?.length) {
+    const declarativeGroupsByOwner = new Map<
+      string,
+      { label: string; items: ContributionEntry[] }
+    >();
+    const trailingGroups: ContributionGroup[] = [];
+
+    for (const contribution of item.customContributions) {
+      if (contribution.ownerExtensionId) {
+        if (contribution.mode === "declarative") {
+          let ownerGroup = declarativeGroupsByOwner.get(contribution.ownerExtensionId);
+          if (!ownerGroup) {
+            ownerGroup = {
+              label: contribution.ownerExtensionDisplayName ?? contribution.ownerExtensionId,
+              items: [],
+            };
+            declarativeGroupsByOwner.set(contribution.ownerExtensionId, ownerGroup);
+          }
+          ownerGroup.items.push({
+            key: `custom-declarative:${contribution.pointId}`,
+            icon: Puzzle,
+            ...(contribution.pointIcon
+              ? {
+                  iconNode: (
+                    <ExtensionTabIcon
+                      extensionId={contribution.ownerExtensionId}
+                      icon={contribution.pointIcon}
+                      className="size-4 text-foreground"
+                    />
+                  ),
+                }
+              : {}),
+            title: contribution.pointDisplayName ?? contribution.pointId,
+            ...(contribution.pointDescription ? { overview: contribution.pointDescription } : {}),
+          });
+        } else {
+          const entries = contribution.items ?? [];
+          if (entries.length > 0) {
+            trailingGroups.push({
+              key: `custom-list:${contribution.pointId}`,
+              label: contribution.pointDisplayName ?? contribution.pointId,
+              items: entries.map((entry, index) => {
+                const resolvedIcon = entry.icon ?? contribution.pointIcon;
+                const iconExtensionId = entry.icon ? item.id : contribution.ownerExtensionId!;
+                return {
+                  key: `custom-list:${contribution.pointId}:${index}`,
+                  icon: Puzzle,
+                  ...(resolvedIcon
+                    ? {
+                        iconNode: (
+                          <ExtensionTabIcon
+                            extensionId={iconExtensionId}
+                            icon={resolvedIcon}
+                            className="size-4 text-foreground"
+                          />
+                        ),
+                      }
+                    : {}),
+                  title: entry.displayName ?? contribution.pointDisplayName ?? contribution.pointId,
+                  ...(entry.description ? { overview: entry.description } : {}),
+                };
+              }),
+            });
+          }
+        }
+      } else {
+        const entries = contribution.items ?? [];
+        const namedEntries = entries.filter((entry) => Boolean(entry.displayName));
+        if (contribution.mode === "list" && namedEntries.length > 0) {
+          trailingGroups.push({
+            key: `custom-unowned:${contribution.pointId}`,
+            label: contribution.pointId,
+            items: namedEntries.map((entry, index) => ({
+              key: `custom-unowned:${contribution.pointId}:${index}`,
+              icon: Puzzle,
+              ...(entry.icon
+                ? {
+                    iconNode: (
+                      <ExtensionTabIcon
+                        extensionId={item.id}
+                        icon={entry.icon}
+                        className="size-4 text-foreground"
+                      />
+                    ),
+                  }
+                : {}),
+              title: entry.displayName!,
+              ...(entry.description ? { overview: entry.description } : {}),
+            })),
+          });
+        } else if (contribution.mode === "declarative" && entries[0]?.displayName) {
+          const entry = entries[0];
+          trailingGroups.push({
+            key: `custom-unowned:${contribution.pointId}`,
+            label: contribution.pointId,
+            items: [
+              {
+                key: `custom-unowned:${contribution.pointId}:0`,
+                icon: Puzzle,
+                ...(entry.icon
+                  ? {
+                      iconNode: (
+                        <ExtensionTabIcon
+                          extensionId={item.id}
+                          icon={entry.icon}
+                          className="size-4 text-foreground"
+                        />
+                      ),
+                    }
+                  : {}),
+                title: entry.displayName!,
+                ...(entry.description ? { overview: entry.description } : {}),
+              },
+            ],
+          });
+        } else if (contribution.mode !== "list" || entries.length > 0) {
+          trailingGroups.push({
+            key: `custom-unowned:${contribution.pointId}`,
+            label: contribution.pointId,
+            items: [declaredEntry(`custom:${contribution.pointId}`, Puzzle)],
+          });
+        }
+      }
+    }
+
+    for (const [ownerExtensionId, ownerGroup] of declarativeGroupsByOwner) {
+      groups.push({
+        key: `custom-declarative-owner:${ownerExtensionId}`,
+        label: ownerGroup.label,
+        items: ownerGroup.items,
+      });
+    }
+    groups.push(...trailingGroups);
   }
 
   if (groups.length === 0) {
