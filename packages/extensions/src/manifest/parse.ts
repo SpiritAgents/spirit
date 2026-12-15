@@ -5,12 +5,15 @@ import path from "node:path";
 import { parseHooksConfigFile, parseMcpConfigFile, type JsonObject } from "@spiritagent/agent-core";
 import {
   assertDeclaredInstructionContributionFiles as assertToolkitDeclaredInstructionContributionFiles,
+  assertNoSelfConsumption,
   EXTENSION_DUMP_FILE_NAME,
   isContributionPointId,
+  normalizeManifestConsumes,
   parseContributionPointDefinitions,
   parseExtensionDumpText,
   parseHookContributionPresentations,
   parseLocalizableText,
+  parseManifestExports,
   parseMcpContributionPresentations,
   parseRuleContributionPresentation,
   parseSkillContributionPresentations,
@@ -258,6 +261,9 @@ async function parseExtensionManifestFields(
     text,
   );
   const secretSlots = optionalSecretSlotsField(dump.manifest.secretSlots, "manifest.secretSlots");
+  const exportsDecl = parseManifestExports(dump.manifest.exports, "manifest.exports");
+  const consumesDecl = normalizeManifestConsumes(dump.manifest.consumes, "manifest.consumes");
+  assertNoSelfConsumption(exportsDecl, consumesDecl, "manifest");
   const supportedHosts = parseSupportedHosts(
     dump.manifest.supportedHosts,
     "manifest.supportedHosts",
@@ -376,6 +382,8 @@ async function parseExtensionManifestFields(
     ...(contributes ? { contributes } : {}),
     ...(settingsSchema.length > 0 ? { settingsSchema } : {}),
     ...(secretSlots.length > 0 ? { secretSlots } : {}),
+    ...(exportsDecl ? { exports: exportsDecl } : {}),
+    ...(consumesDecl ? { consumes: consumesDecl } : {}),
   };
 }
 

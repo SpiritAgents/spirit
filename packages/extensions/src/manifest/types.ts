@@ -376,6 +376,15 @@ export interface HostExtensionSettingDefinition {
   options?: HostExtensionSettingOption[];
 }
 
+export interface HostExtensionExportDeclaration {
+  version: string;
+}
+
+export interface HostExtensionConsumeDeclaration {
+  range: string;
+  optional: boolean;
+}
+
 export interface HostExtensionAuthor {
   name: string;
   email?: string;
@@ -414,6 +423,8 @@ export interface HostExtensionManifest {
   contributes?: HostExtensionContributionSet;
   settingsSchema?: HostExtensionSettingDefinition[];
   secretSlots?: string[];
+  exports?: Record<string, HostExtensionExportDeclaration>;
+  consumes?: Record<string, HostExtensionConsumeDeclaration>;
 }
 
 export interface HostMarketplaceCatalogItem extends HostInstalledExtension {
