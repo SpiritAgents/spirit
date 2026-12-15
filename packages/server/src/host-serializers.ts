@@ -2,6 +2,8 @@ import type { JsonObject, JsonValue } from "@spiritagent/agent-core";
 import {
   localizeExtensionText,
   summarizeDeclaredExtensionContributionPoints,
+  type HostExtensionContributionPointDefinition,
+  type HostExtensionCustomContributionValue,
   type HostInstalledExtension,
   type MarketplaceCatalogItem,
   type MarketplaceSourceRecord,
@@ -23,6 +25,7 @@ interface ExtensionManifestLike {
   supportedHosts: Array<"cli" | "desktop">;
   activationEvents?: string[];
   requestedCapabilities?: string[];
+  contributionPoints?: HostExtensionContributionPointDefinition[];
   contributes?: {
     ui?: { css?: Array<{ path: string; media?: string }> };
     cli?: {
@@ -34,6 +37,7 @@ interface ExtensionManifestLike {
         suffix?: string;
       }>;
     };
+    custom?: Record<string, HostExtensionCustomContributionValue>;
   };
   settingsSchema?: Array<{
     key: string;
@@ -85,6 +89,7 @@ function serializeExtensionContributes(
           },
         }
       : {}),
+    ...(item.custom ? (item.custom as Record<string, JsonValue>) : {}),
   };
   return Object.keys(contributes).length > 0 ? { contributes } : {};
 }
@@ -121,6 +126,17 @@ export function serializeHostExtension(item: {
       : {}),
     ...(item.manifest.requestedCapabilities?.length
       ? { requestedCapabilities: [...item.manifest.requestedCapabilities] }
+      : {}),
+    ...(item.manifest.contributionPoints?.length
+      ? {
+          contributionPoints: item.manifest.contributionPoints.map((point) => ({
+            id: point.id,
+            mode: point.mode,
+            displayName: point.displayName,
+            ...(point.description ? { description: point.description } : {}),
+            ...(point.icon ? { icon: { ...point.icon } } : {}),
+          })),
+        }
       : {}),
     ...serializeExtensionContributes(item.manifest.contributes),
     ...(item.manifest.settingsSchema?.length
@@ -212,6 +228,19 @@ export function serializeMarketplaceCatalogItem(
       : {}),
     ...(entry.manifest.requestedCapabilities?.length
       ? { requestedCapabilities: [...entry.manifest.requestedCapabilities] }
+      : {}),
+    ...(entry.manifest.contributionPoints?.length
+      ? {
+          contributionPoints: entry.manifest.contributionPoints.map((point) => ({
+            id: point.id,
+            mode: point.mode,
+            displayName: localizeExtensionText(entry, point.displayName, locale),
+            ...(point.description
+              ? { description: localizeExtensionText(entry, point.description, locale) }
+              : {}),
+            ...(point.icon ? { icon: { ...point.icon } } : {}),
+          })),
+        }
       : {}),
     ...(entry.manifest.contributes ? { contributes: entry.manifest.contributes } : {}),
     ...(entry.manifest.settingsSchema?.length

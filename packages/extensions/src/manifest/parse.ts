@@ -6,6 +6,8 @@ import { parseHooksConfigFile, parseMcpConfigFile, type JsonObject } from "@spir
 import {
   assertDeclaredInstructionContributionFiles as assertToolkitDeclaredInstructionContributionFiles,
   EXTENSION_DUMP_FILE_NAME,
+  isContributionPointId,
+  parseContributionPointDefinitions,
   parseExtensionDumpText,
   parseHookContributionPresentations,
   parseLocalizableText,
@@ -50,7 +52,9 @@ import {
   type HostExtensionConnectForm,
   type HostExtensionConnectFormField,
   type HostExtensionConnectFormSelectOption,
+  type HostExtensionContributionPointDefinition,
   type HostExtensionContributionSet,
+  type HostExtensionCustomContributionValue,
   type HostExtensionDesktopContributionSet,
   type HostExtensionDesktopCssDefinition,
   type HostExtensionDesktopLinkHandlerDefinition,
@@ -234,6 +238,14 @@ async function parseExtensionManifestFields(
     dump.manifest.requestedCapabilities,
     "manifest.requestedCapabilities",
   );
+  const contributionPoints: HostExtensionContributionPointDefinition[] =
+    dump.manifest.contributionPoints === undefined
+      ? []
+      : parseContributionPointDefinitions(
+          dump.manifest.contributionPoints,
+          "manifest.contributionPoints",
+          text,
+        );
   const contributes = await optionalContributionSetField(
     dump.manifest.contributes,
     options,
@@ -360,6 +372,7 @@ async function parseExtensionManifestFields(
     supportedHosts,
     ...(activationEvents.length > 0 ? { activationEvents } : {}),
     ...(requestedCapabilities.length > 0 ? { requestedCapabilities } : {}),
+    ...(contributionPoints.length > 0 ? { contributionPoints } : {}),
     ...(contributes ? { contributes } : {}),
     ...(settingsSchema.length > 0 ? { settingsSchema } : {}),
     ...(secretSlots.length > 0 ? { secretSlots } : {}),
@@ -464,6 +477,7 @@ async function optionalContributionSetField(
     value.rules === undefined
       ? undefined
       : parseRuleContributionPresentation(value.rules, `${fieldPrefix}.rules`, text);
+  const custom = optionalCustomContributionsField(value, fieldPrefix, text);
   if (
     authorizations.length === 0 &&
     automationTriggers.length === 0 &&
@@ -473,7 +487,8 @@ async function optionalContributionSetField(
     mcp.length === 0 &&
     hooks.length === 0 &&
     skills.length === 0 &&
-    !rules
+    !rules &&
+    !custom
   ) {
     return undefined;
   }
@@ -488,7 +503,166 @@ async function optionalContributionSetField(
     ...(hooks.length > 0 ? { hooks } : {}),
     ...(skills.length > 0 ? { skills } : {}),
     ...(rules ? { rules } : {}),
+    ...(custom ? { custom } : {}),
   };
+}
+
+function optionalCustomContributionsField(
+  contributesRecord: Record<string, unknown>,
+  fieldPrefix: string,
+  text: ExtensionLocalizedField,
+): Record<string, HostExtensionCustomContributionValue> | undefined {
+  const custom: Record<string, HostExtensionCustomContributionValue> = {};
+  for (const [key, entryValue] of Object.entries(contributesRecord)) {
+    if (!key.includes(".")) {
+      continue;
+    }
+    if (!isContributionPointId(key)) {
+      throw new Error(
+        `Extension field ${fieldPrefix}["${key}"] has an invalid contribution point id: ${key}`,
+      );
+    }
+    if (entryValue === undefined) {
+      continue;
+    }
+    custom[key] = parseCustomContributionValue(entryValue, `${fieldPrefix}["${key}"]`, text);
+  }
+  return Object.keys(custom).length > 0 ? custom : undefined;
+}
+
+function parseCustomContributionValue(
+  value: unknown,
+  fieldName: string,
+  text: ExtensionLocalizedField,
+): HostExtensionCustomContributionValue {
+  if (value === true) {
+    return true;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item, index) => {
+      const itemField = `${fieldName}[${index}]`;
+      if (!isRecord(item)) {
+        throw new Error(`Extension field ${itemField} must be an object.`);
+      }
+      return parseCustomContributionEntryRecord(item, itemField, text);
+    });
+  }
+  if (isRecord(value)) {
+    return parseCustomContributionEntryRecord(value, fieldName, text);
+  }
+  throw new Error(`Extension field ${fieldName} must be true, an object, or an array of objects.`);
+}
+
+const FORBIDDEN_CUSTOM_OBJECT_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+function defineSafeDataProperty(
+  target: Record<string, unknown>,
+  key: string,
+  value: unknown,
+): void {
+  Object.defineProperty(target, key, {
+    value,
+    enumerable: true,
+    writable: true,
+    configurable: true,
+  });
+}
+
+function parseCustomContributionEntryRecord(
+  record: Record<string, unknown>,
+  fieldName: string,
+  text: ExtensionLocalizedField,
+): Record<string, unknown> {
+  const result: Record<string, unknown> = {};
+  for (const [key, entryValue] of Object.entries(record)) {
+    if (FORBIDDEN_CUSTOM_OBJECT_KEYS.has(key)) {
+      throw new Error(`Extension field ${fieldName} must not contain forbidden property "${key}".`);
+    }
+    if (entryValue === undefined) {
+      continue;
+    }
+    if (key === "displayName") {
+      defineSafeDataProperty(result, key, text(entryValue, `${fieldName}.displayName`));
+    } else if (key === "description") {
+      defineSafeDataProperty(result, key, text(entryValue, `${fieldName}.description`));
+    } else if (key === "icon") {
+      defineSafeDataProperty(result, key, parseDesktopTabIcon(entryValue, `${fieldName}.icon`));
+    } else {
+      defineSafeDataProperty(
+        result,
+        key,
+        localizeCustomContributionPayload(entryValue, `${fieldName}.${key}`, text),
+      );
+    }
+  }
+  return result;
+}
+
+function localizeCustomContributionPayload(
+  value: unknown,
+  fieldName: string,
+  text: ExtensionLocalizedField,
+): unknown {
+  if (Array.isArray(value)) {
+    return value.map((item, index) =>
+      localizeCustomContributionPayload(item, `${fieldName}[${index}]`, text),
+    );
+  }
+  if (isRecord(value)) {
+    const keys = Object.keys(value);
+    if (keys.length === 1 && keys[0] === "message" && typeof value.message === "string") {
+      return text(value, fieldName);
+    }
+    const localized: Record<string, unknown> = {};
+    for (const [key, entryValue] of Object.entries(value)) {
+      if (FORBIDDEN_CUSTOM_OBJECT_KEYS.has(key)) {
+        throw new Error(
+          `Extension field ${fieldName} must not contain forbidden property "${key}".`,
+        );
+      }
+      if (entryValue === undefined) {
+        continue;
+      }
+      defineSafeDataProperty(
+        localized,
+        key,
+        localizeCustomContributionPayload(entryValue, `${fieldName}.${key}`, text),
+      );
+    }
+    return localized;
+  }
+  return value;
+}
+
+/** Collect every `{ type: "file", path }` icon declared in `contributionPoints` or custom `contributes`. */
+export function collectManifestContributionPointFileIcons(
+  manifest: Pick<HostExtensionManifest, "contributionPoints" | "contributes">,
+): Array<{ type: "file"; path: string; monochrome?: boolean }> {
+  const icons: Array<{ type: "file"; path: string; monochrome?: boolean }> = [];
+  const pushIcon = (icon: unknown): void => {
+    if (isRecord(icon) && icon.type === "file" && typeof icon.path === "string" && icon.path) {
+      icons.push({
+        type: "file",
+        path: icon.path,
+        ...(icon.monochrome === true ? { monochrome: true } : {}),
+      });
+    }
+  };
+  for (const point of manifest.contributionPoints ?? []) {
+    pushIcon(point.icon);
+  }
+  for (const value of Object.values(manifest.contributes?.custom ?? {})) {
+    if (Array.isArray(value)) {
+      for (const entry of value) {
+        if (isRecord(entry) && Object.hasOwn(entry, "icon")) {
+          pushIcon(entry.icon);
+        }
+      }
+    } else if (isRecord(value) && Object.hasOwn(value, "icon")) {
+      pushIcon(value.icon);
+    }
+  }
+  return icons;
 }
 
 function optionalAutomationTriggersField(

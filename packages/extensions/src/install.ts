@@ -66,7 +66,7 @@ export function invalidateExtensionManifestCache(extensionsDir?: string): void {
 async function readPathMtimeSignature(filePath: string): Promise<string> {
   try {
     const info = await stat(filePath);
-    return `${info.mtimeMs}:${info.size}`;
+    return `${info.mtimeMs}:${info.size}:${info.mode}`;
   } catch {
     return "-1";
   }
@@ -90,10 +90,27 @@ async function buildExtensionListCacheKey(
     .map((entry) => entry.name)
     .sort((left, right) => left.localeCompare(right, "en"));
   const sourceSigs = await Promise.all(
-    sourceDirs.map(
-      async (name) =>
-        `${name}=${await readPathMtimeSignature(path.join(paths.extensionsDir, name))}`,
-    ),
+    sourceDirs.map(async (name) => {
+      const sourceDir = path.join(paths.extensionsDir, name);
+      const sourceSig = await readPathMtimeSignature(sourceDir);
+      let childEntries: Dirent[];
+      try {
+        childEntries = await readdir(sourceDir, { withFileTypes: true });
+      } catch {
+        return `${name}=${sourceSig}:unreadable`;
+      }
+      const extNames = childEntries
+        .filter((entry) => entry.isDirectory() && !entry.name.startsWith("."))
+        .map((entry) => entry.name)
+        .sort((left, right) => left.localeCompare(right, "en"));
+      const dumpSigs = await Promise.all(
+        extNames.map(async (extName) => {
+          const dumpPath = path.join(sourceDir, extName, SPIRIT_DIR_NAME, EXTENSION_DUMP_FILE_NAME);
+          return `${extName}:${await readPathMtimeSignature(dumpPath)}`;
+        }),
+      );
+      return `${name}=${sourceSig}[${dumpSigs.join(";")}]`;
+    }),
   );
   const normalizedLocale = locale ?? "";
   return {

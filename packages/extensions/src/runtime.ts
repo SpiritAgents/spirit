@@ -9,6 +9,10 @@ import type {
 } from "@spiritagent/automations/trigger-provider";
 import { product } from "@spiritagent/product";
 
+import {
+  createScopedContributionPointsRegistry,
+  type HostExtensionContributionPointStore,
+} from "./contribution-points.js";
 import { assertHostExtensionJsonValue } from "./extension-tab-values.js";
 import {
   listInstalledExtensions,
@@ -27,6 +31,7 @@ import {
   type HostActivatedExtension,
   type HostExtensionActivationContext,
   type HostExtensionActivationEventName,
+  type HostExtensionContributionPointsRegistry,
   type HostExtensionEvent,
   type HostExtensionManifest,
   type HostExtensionMcpServer,
@@ -71,11 +76,13 @@ export async function runInstalledExtension<THostApi>(
   context: ExtensionManagementContext,
   activatedExtensions: Map<string, ActivatedExtensionCacheEntry>,
   stateStore: ExtensionStateStore,
+  contributionPoints: HostExtensionContributionPointStore,
   request: RunExtensionRequest<THostApi>,
 ): Promise<void> {
   const target = await requireEnabledExtension(context, request.id);
-  await ensureActivatedExtension(target, activatedExtensions, stateStore, {
+  await ensureActivatedExtension(context, target, activatedExtensions, stateStore, {
     host: request.host,
+    contributionPoints,
     locale: context.locale,
     ...(request.logger ? { logger: request.logger } : {}),
     log: (message) => {
@@ -88,6 +95,7 @@ export async function createExtensionMcpServer<THostApi>(
   context: ExtensionManagementContext,
   activatedExtensions: Map<string, ActivatedExtensionCacheEntry>,
   stateStore: ExtensionStateStore,
+  contributionPoints: HostExtensionContributionPointStore,
   request: CreateExtensionMcpServerRequest<THostApi>,
 ): Promise<HostExtensionMcpServer> {
   const target = await requireEnabledExtension(context, request.extensionId);
@@ -97,8 +105,9 @@ export async function createExtensionMcpServer<THostApi>(
   if (!declared) {
     throw new Error(`The extension does not host the MCP server: ${request.server}`);
   }
-  const entry = await ensureActivatedExtension(target, activatedExtensions, stateStore, {
+  const entry = await ensureActivatedExtension(context, target, activatedExtensions, stateStore, {
     host: request.host,
+    contributionPoints,
     locale: context.locale,
     ...(request.logger ? { logger: request.logger } : {}),
     log: (message) => request.logger?.log(`[extension:${target.id}] ${message}`),
@@ -124,6 +133,7 @@ export async function activateExtensionProvider<THostApi>(
   context: ExtensionManagementContext,
   activatedExtensions: Map<string, ActivatedExtensionCacheEntry>,
   stateStore: ExtensionStateStore,
+  contributionPoints: HostExtensionContributionPointStore,
   request: ActivateExtensionProviderRequest<THostApi>,
 ): Promise<ActivatedExtensionProvider> {
   const target = await requireEnabledExtension(context, request.extensionId);
@@ -133,8 +143,9 @@ export async function activateExtensionProvider<THostApi>(
   if (!declared) {
     throw new Error(`The extension does not contribute provider: ${request.providerId}`);
   }
-  const entry = await ensureActivatedExtension(target, activatedExtensions, stateStore, {
+  const entry = await ensureActivatedExtension(context, target, activatedExtensions, stateStore, {
     host: request.host ?? {},
+    contributionPoints,
     locale: context.locale,
     ...(request.logger ? { logger: request.logger } : {}),
     log: (message) => request.logger?.log(`[extension:${target.id}] ${message}`),
@@ -154,6 +165,7 @@ export async function openExtensionLink<THostApi>(
   context: ExtensionManagementContext,
   activatedExtensions: Map<string, ActivatedExtensionCacheEntry>,
   stateStore: ExtensionStateStore,
+  contributionPoints: HostExtensionContributionPointStore,
   request: InvokeExtensionActionRequest<THostApi> & { url: string; sourceTabId?: string },
 ): Promise<boolean> {
   const target = await requireInstalledExtension(context, request.extensionId);
@@ -164,8 +176,9 @@ export async function openExtensionLink<THostApi>(
   if (!contribution || !matchLinkHandlerOrigin(contribution.origins, new URL(request.url))) {
     return false;
   }
-  const entry = await ensureActivatedExtension(target, activatedExtensions, stateStore, {
+  const entry = await ensureActivatedExtension(context, target, activatedExtensions, stateStore, {
     host: request.host,
+    contributionPoints,
     locale: context.locale,
     log: (message) => request.logger?.log(message),
   });
@@ -179,6 +192,10 @@ export async function openExtensionLink<THostApi>(
       return resolveRuntimeLocale(context.locale);
     },
     host: bindHostForExtension(request.host, target),
+    contributionPoints: createScopedContributionPointsRegistry(
+      contributionPoints,
+      entry.lifecycle.signal,
+    ),
     actionId: request.actionId,
     url: request.url,
     ...(request.sourceTabId ? { sourceTabId: request.sourceTabId } : {}),
@@ -192,6 +209,7 @@ async function requireAutomationTriggerProvider<THostApi>(
   context: ExtensionManagementContext,
   activatedExtensions: Map<string, ActivatedExtensionCacheEntry>,
   stateStore: ExtensionStateStore,
+  contributionPoints: HostExtensionContributionPointStore,
   request: InvokeExtensionAutomationTriggerRequest<THostApi>,
 ) {
   const target = await requireEnabledExtension(context, request.extensionId);
@@ -203,8 +221,9 @@ async function requireAutomationTriggerProvider<THostApi>(
       `The extension does not declare the Automation trigger: ${request.contributionId}`,
     );
   }
-  const entry = await ensureActivatedExtension(target, activatedExtensions, stateStore, {
+  const entry = await ensureActivatedExtension(context, target, activatedExtensions, stateStore, {
     host: request.host,
+    contributionPoints,
     locale: context.locale,
     ...(request.logger ? { logger: request.logger } : {}),
     log: (message) => {
@@ -240,6 +259,7 @@ export async function validateExtensionAutomationTrigger<THostApi>(
   context: ExtensionManagementContext,
   activatedExtensions: Map<string, ActivatedExtensionCacheEntry>,
   stateStore: ExtensionStateStore,
+  contributionPoints: HostExtensionContributionPointStore,
   request: ValidateExtensionAutomationTriggerRequest<THostApi>,
 ): Promise<AutomationTriggerValidation> {
   assertHostExtensionJsonValue(request.config, "Automation trigger config");
@@ -250,6 +270,7 @@ export async function validateExtensionAutomationTrigger<THostApi>(
     context,
     activatedExtensions,
     stateStore,
+    contributionPoints,
     request,
   );
   const validation = await provider.validate({
@@ -270,6 +291,7 @@ export async function invokeExtensionAutomationTriggerMenu<THostApi>(
   context: ExtensionManagementContext,
   activatedExtensions: Map<string, ActivatedExtensionCacheEntry>,
   stateStore: ExtensionStateStore,
+  contributionPoints: HostExtensionContributionPointStore,
   request: InvokeExtensionAutomationTriggerMenuRequest<THostApi>,
 ): Promise<AutomationTriggerMenuPage> {
   if (!Number.isInteger(request.page) || request.page < 1) {
@@ -282,6 +304,7 @@ export async function invokeExtensionAutomationTriggerMenu<THostApi>(
     context,
     activatedExtensions,
     stateStore,
+    contributionPoints,
     request,
   );
   if (!provider.menu) {
@@ -304,6 +327,7 @@ export async function invokeExtensionAutomationTriggerPoll<THostApi>(
   context: ExtensionManagementContext,
   activatedExtensions: Map<string, ActivatedExtensionCacheEntry>,
   stateStore: ExtensionStateStore,
+  contributionPoints: HostExtensionContributionPointStore,
   request: InvokeExtensionAutomationTriggerPollRequest<THostApi>,
 ): Promise<AutomationTriggerPollOutput> {
   for (const trigger of request.triggers) {
@@ -319,6 +343,7 @@ export async function invokeExtensionAutomationTriggerPoll<THostApi>(
     context,
     activatedExtensions,
     stateStore,
+    contributionPoints,
     request,
   );
   const output = await provider.poll({
@@ -336,6 +361,7 @@ export async function invokeExtensionAction<THostApi>(
   context: ExtensionManagementContext,
   activatedExtensions: Map<string, ActivatedExtensionCacheEntry>,
   stateStore: ExtensionStateStore,
+  contributionPoints: HostExtensionContributionPointStore,
   request: InvokeExtensionActionRequest<THostApi>,
 ): Promise<unknown> {
   const target = await requireEnabledExtension(context, request.extensionId);
@@ -343,8 +369,9 @@ export async function invokeExtensionAction<THostApi>(
   if (!target.manifest.contributes?.authorizations?.some((entry) => entry.action === actionId)) {
     throw new Error(`The extension does not declare the action: ${actionId}`);
   }
-  const entry = await ensureActivatedExtension(target, activatedExtensions, stateStore, {
+  const entry = await ensureActivatedExtension(context, target, activatedExtensions, stateStore, {
     host: request.host,
+    contributionPoints,
     locale: context.locale,
     ...(request.logger ? { logger: request.logger } : {}),
     log: (message) => {
@@ -363,6 +390,10 @@ export async function invokeExtensionAction<THostApi>(
       return resolveRuntimeLocale(context.locale);
     },
     host: bindHostForExtension(request.host, target),
+    contributionPoints: createScopedContributionPointsRegistry(
+      contributionPoints,
+      entry.lifecycle.signal,
+    ),
     actionId,
     ...(request.params === undefined ? {} : { params: request.params }),
     log: (message) => {
@@ -377,6 +408,7 @@ export async function invokeExtensionPageRequest<THostApi>(
   context: ExtensionManagementContext,
   activatedExtensions: Map<string, ActivatedExtensionCacheEntry>,
   stateStore: ExtensionStateStore,
+  contributionPoints: HostExtensionContributionPointStore,
   request: InvokeExtensionTabRequest<THostApi>,
   kind: "tab" | "view",
 ): Promise<unknown> {
@@ -387,8 +419,9 @@ export async function invokeExtensionPageRequest<THostApi>(
   if (!contribution) {
     throw new Error(`The extension does not declare the ${kind}: ${request.contributionId}`);
   }
-  const entry = await ensureActivatedExtension(target, activatedExtensions, stateStore, {
+  const entry = await ensureActivatedExtension(context, target, activatedExtensions, stateStore, {
     host: request.host,
+    contributionPoints,
     locale: context.locale,
     ...(request.logger ? { logger: request.logger } : {}),
     log: (message) => {
@@ -414,6 +447,10 @@ export async function invokeExtensionPageRequest<THostApi>(
       return resolveRuntimeLocale(context.locale);
     },
     host: bindHostForExtension(request.host, target),
+    contributionPoints: createScopedContributionPointsRegistry(
+      contributionPoints,
+      entry.lifecycle.signal,
+    ),
     contributionId: request.contributionId,
     instanceId: request.instanceId,
     method: request.method,
@@ -429,9 +466,11 @@ export async function dispatchExtensionEvent<THostApi>(
   context: ExtensionManagementContext,
   activatedExtensions: Map<string, ActivatedExtensionCacheEntry>,
   stateStore: ExtensionStateStore,
+  contributionPoints: HostExtensionContributionPointStore,
   request: DispatchExtensionEventRequest<THostApi>,
 ): Promise<void> {
   const installed = await listInstalledExtensions(context);
+  contributionPoints.sync(installed);
   const targetIds = request.targetExtensionIds
     ? new Set(request.targetExtensionIds.map((id) => id.trim()).filter(Boolean))
     : undefined;
@@ -455,15 +494,22 @@ export async function dispatchExtensionEvent<THostApi>(
     }
 
     try {
-      const activated = await ensureActivatedExtension(extension, activatedExtensions, stateStore, {
-        host: request.host,
-        locale: context.locale,
-        ...(request.logger ? { logger: request.logger } : {}),
-        log: (message) => {
-          request.logger?.log(`[extension:${extension.id}] ${message}`);
+      const activated = await ensureActivatedExtension(
+        context,
+        extension,
+        activatedExtensions,
+        stateStore,
+        {
+          host: request.host,
+          contributionPoints,
+          locale: context.locale,
+          ...(request.logger ? { logger: request.logger } : {}),
+          log: (message) => {
+            request.logger?.log(`[extension:${extension.id}] ${message}`);
+          },
+          activationEvent: request.event,
         },
-        activationEvent: request.event,
-      });
+      );
       await activated.onEvent?.(request.event);
     } catch (error) {
       request.logger?.error(`[extension:${extension.id}] event failed`, error);
@@ -475,11 +521,13 @@ export async function dispatchExtensionWebViewEvent<THostApi>(
   context: ExtensionManagementContext,
   activatedExtensions: Map<string, ActivatedExtensionCacheEntry>,
   stateStore: ExtensionStateStore,
+  contributionPoints: HostExtensionContributionPointStore,
   request: DispatchExtensionWebViewEventRequest<THostApi>,
 ): Promise<void> {
   const target = await requireEnabledExtension(context, request.event.extensionId);
-  const entry = await ensureActivatedExtension(target, activatedExtensions, stateStore, {
+  const entry = await ensureActivatedExtension(context, target, activatedExtensions, stateStore, {
     host: request.host,
+    contributionPoints,
     locale: context.locale,
     ...(request.logger ? { logger: request.logger } : {}),
     log: (message) => {
@@ -493,9 +541,11 @@ export async function collectExtensionSystemPromptContributions<THostApi>(
   context: ExtensionManagementContext,
   activatedExtensions: Map<string, ActivatedExtensionCacheEntry>,
   stateStore: ExtensionStateStore,
+  contributionPoints: HostExtensionContributionPointStore,
   request: CollectExtensionSystemPromptContributionsRequest<THostApi>,
 ): Promise<HostExtensionSystemPromptContribution[]> {
   const installed = await listInstalledExtensions(context);
+  contributionPoints.sync(installed);
   const contributions: HostExtensionSystemPromptContribution[] = [];
 
   for (const extension of installed) {
@@ -507,14 +557,21 @@ export async function collectExtensionSystemPromptContributions<THostApi>(
     }
 
     try {
-      const activated = await ensureActivatedExtension(extension, activatedExtensions, stateStore, {
-        host: request.host,
-        locale: context.locale,
-        ...(request.logger ? { logger: request.logger } : {}),
-        log: (message) => {
-          request.logger?.log(`[extension:${extension.id}] ${message}`);
+      const activated = await ensureActivatedExtension(
+        context,
+        extension,
+        activatedExtensions,
+        stateStore,
+        {
+          host: request.host,
+          contributionPoints,
+          locale: context.locale,
+          ...(request.logger ? { logger: request.logger } : {}),
+          log: (message) => {
+            request.logger?.log(`[extension:${extension.id}] ${message}`);
+          },
         },
-      });
+      );
       const content = await resolveActivatedExtensionSystemPrompt(activated.activatedExtension);
       if (!content) {
         continue;
@@ -618,17 +675,22 @@ function bindHostForExtension<THostApi>(host: THostApi, target: HostInstalledExt
 }
 
 async function ensureActivatedExtension<THostApi>(
+  context: ExtensionManagementContext,
   target: HostInstalledExtension,
   activatedExtensions: Map<string, ActivatedExtensionCacheEntry>,
   stateStore: ExtensionStateStore,
   options: {
     host: THostApi;
+    contributionPoints: HostExtensionContributionPointStore;
     locale?: ExtensionManagementContext["locale"];
     logger?: Pick<Console, "error" | "log">;
     log: (message: string) => void;
     activationEvent?: HostExtensionEvent;
   },
 ): Promise<ActivatedExtensionCacheEntry> {
+  if (!options.contributionPoints.initialized) {
+    options.contributionPoints.sync(await listInstalledExtensions(context));
+  }
   const cached = activatedExtensions.get(target.id);
   if (cached && cached.installedAtUnixMs === target.installedAtUnixMs) {
     await cached.activation;
@@ -658,6 +720,10 @@ async function ensureActivatedExtension<THostApi>(
   entry.activation = (async () => {
     const activated = await activateExtension(target, mainFilePath, {
       host: bindHostForExtension(options.host, target),
+      contributionPoints: createScopedContributionPointsRegistry(
+        options.contributionPoints,
+        entry.lifecycle.signal,
+      ),
       locale: options.locale,
       ...(options.logger ? { logger: options.logger } : {}),
       log: options.log,
@@ -721,6 +787,7 @@ async function activateExtension<THostApi>(
   mainFilePath: string,
   options: {
     host: THostApi;
+    contributionPoints: HostExtensionContributionPointsRegistry;
     locale?: ExtensionManagementContext["locale"];
     signal: AbortSignal;
     logger?: Pick<Console, "error" | "log">;
@@ -753,6 +820,7 @@ async function activateExtension<THostApi>(
         return resolveRuntimeLocale(options.locale);
       },
       host: options.host,
+      contributionPoints: options.contributionPoints,
       signal: options.signal,
       log: options.log,
       settings: options.settings,

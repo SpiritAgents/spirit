@@ -5,6 +5,7 @@ import {
   addMarketplaceSource,
   ALL_MARKETPLACE_SOURCE_ID,
   collectAutomationTriggerContributions,
+  collectManifestContributionPointFileIcons,
   extensionExposesModelContext,
   installBuiltInExtension,
   installMarketplaceExtensionByName,
@@ -43,6 +44,18 @@ import {
 import type { HostHandlerContext, HostRpcHandlerMap } from "./types.js";
 
 const EXTENSION_UI_ASSET_KINDS = ["view", "tab", "icon"] as const;
+
+async function refreshHostExtensions(ctx: HostHandlerContext): Promise<void> {
+  const runtime = ctx.getExtensionRuntime();
+  if (ctx.sessions?.refreshExtensions) {
+    await ctx.sessions.refreshExtensions();
+    if (ctx.sessions.extensionRuntime !== runtime) {
+      await runtime.manager.refreshContributionPoints();
+    }
+    return;
+  }
+  await runtime.manager.refreshContributionPoints();
+}
 
 async function resolveAutomationTriggerTarget(
   params: Record<string, unknown>,
@@ -127,7 +140,7 @@ export const extensionHandlers: HostRpcHandlerMap = {
   },
 
   "host.refreshExtensions": async (_params, ctx) => {
-    await ctx.sessions?.refreshExtensions?.();
+    await refreshHostExtensions(ctx);
     return {};
   },
 
@@ -143,7 +156,7 @@ export const extensionHandlers: HostRpcHandlerMap = {
       spiritDataDir: ctx.spiritDataDir,
       extensionId: id,
     });
-    await ctx.sessions?.refreshExtensions?.();
+    await refreshHostExtensions(ctx);
     return serializeListedHostExtension(item);
   },
 
@@ -179,7 +192,7 @@ export const extensionHandlers: HostRpcHandlerMap = {
       name,
       marketplace ? { marketplace } : undefined,
     );
-    await ctx.sessions?.refreshExtensions?.();
+    await refreshHostExtensions(ctx);
     return { status: "installed", extension: await serializeListedHostExtension(item) };
   },
 
@@ -192,7 +205,7 @@ export const extensionHandlers: HostRpcHandlerMap = {
     if (!updated) {
       return { status: "up-to-date", id };
     }
-    await ctx.sessions?.refreshExtensions?.();
+    await refreshHostExtensions(ctx);
     return { status: "updated", extension: await serializeListedHostExtension(updated) };
   },
 
@@ -367,6 +380,7 @@ export const extensionHandlers: HostRpcHandlerMap = {
         ...(item.manifest.contributes?.ui?.tabs ?? []).map((tab) => tab.icon),
         ...(item.manifest.contributes?.automationTriggers ?? []).map((trigger) => trigger.icon),
         ...(item.manifest.contributes?.providers ?? []).map((provider) => provider.icon),
+        ...collectManifestContributionPointFileIcons(item.manifest),
       ];
       if (icons.some((icon) => icon.type === "file" && icon.path === iconPath)) {
         relativePath = iconPath;

@@ -149,6 +149,47 @@ export interface HostExtensionAutomationTriggerDefinition extends AutomationTrig
   icon: HostExtensionDesktopTabIcon;
 }
 
+export type HostExtensionContributionPointMode = "list" | "declarative";
+
+export interface HostExtensionContributionPointDefinition {
+  id: string;
+  mode: HostExtensionContributionPointMode;
+  displayName: string;
+  description?: string;
+  icon?: HostExtensionDesktopTabIcon;
+}
+
+export type HostExtensionCustomContributionValue =
+  | true
+  | Record<string, unknown>
+  | Array<Record<string, unknown>>;
+
+export interface HostExtensionContributionPointRegistryDefinition {
+  readonly id: string;
+  readonly mode: HostExtensionContributionPointMode;
+  readonly displayName: string;
+  readonly description?: string;
+  readonly icon?: HostExtensionDesktopTabIcon;
+  readonly ownerExtensionId: string;
+  readonly ownerExtensionName: string;
+}
+
+export interface HostExtensionContributionPointEntry<T = unknown> {
+  readonly extensionId: string;
+  readonly extensionName: string;
+  readonly value: T;
+}
+
+export interface HostExtensionContributionPointsRegistry {
+  list<T = unknown>(pointId: string): readonly HostExtensionContributionPointEntry<T>[];
+  onDidChange<T = unknown>(
+    pointId: string,
+    listener: (entries: readonly HostExtensionContributionPointEntry<T>[]) => void,
+  ): () => void;
+  getDefinition(pointId: string): HostExtensionContributionPointRegistryDefinition | undefined;
+  listDefinitions(): readonly HostExtensionContributionPointRegistryDefinition[];
+}
+
 export interface HostExtensionContributionSet {
   automationTriggers?: HostExtensionAutomationTriggerDefinition[];
   authorizations?: HostExtensionAuthorizationDefinition[];
@@ -168,6 +209,8 @@ export interface HostExtensionContributionSet {
   skills?: Array<{ name: string; displayName: string; summary: string }>;
   /** Declared rules contribution; files live at the package-root AGENTS.md. */
   rules?: { displayName: string; summary: string };
+  /** Custom dot-namespaced contributions keyed by contribution point ID (`<ns>.<point>`). */
+  custom?: Record<string, HostExtensionCustomContributionValue>;
 }
 
 export interface HostExtensionDesktopCssDefinition {
@@ -367,6 +410,7 @@ export interface HostExtensionManifest {
   supportedHosts: ExtensionHostKind[];
   activationEvents?: HostExtensionActivationEventName[];
   requestedCapabilities?: HostExtensionRequestedCapability[];
+  contributionPoints?: HostExtensionContributionPointDefinition[];
   contributes?: HostExtensionContributionSet;
   settingsSchema?: HostExtensionSettingDefinition[];
   secretSlots?: string[];
@@ -485,6 +529,7 @@ export interface HostExtensionActivationContext<THostApi> {
   product: HostExtensionProductInfo;
   readonly locale: string;
   host: THostApi;
+  contributionPoints: HostExtensionContributionPointsRegistry;
   log(message: string): void;
   settings: HostExtensionSettingsAccessor;
   secrets: HostExtensionSecretsAccessor;
@@ -514,6 +559,7 @@ export interface HostExtensionTabRequestContext<THostApi> {
   product: HostExtensionProductInfo;
   readonly locale: string;
   host: THostApi;
+  contributionPoints: HostExtensionContributionPointsRegistry;
   contributionId: string;
   instanceId: string;
   method: string;
@@ -563,6 +609,7 @@ export interface HostExtensionActionExecutionContext<THostApi> {
   product: HostExtensionProductInfo;
   readonly locale: string;
   host: THostApi;
+  contributionPoints: HostExtensionContributionPointsRegistry;
   actionId: string;
   params?: unknown;
   log(message: string): void;
@@ -756,6 +803,8 @@ export interface DispatchExtensionEventRequest<THostApi> {
 }
 
 export interface HostExtensionManager {
+  readonly contributionPoints: HostExtensionContributionPointsRegistry;
+  refreshContributionPoints(): Promise<void>;
   getPaths(): ExtensionPaths;
   list(options?: { locale?: string }): Promise<readonly HostInstalledExtension[]>;
   get(id: string, options?: { locale?: string }): Promise<HostInstalledExtension | undefined>;
