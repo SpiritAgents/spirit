@@ -794,24 +794,6 @@ export function buildMcpCatalogSystemMessage(
     );
   }
 
-  if (catalog.truncated) {
-    lines.push(
-      `<catalog truncated="true" totalTools="${catalog.totalToolCount}">`,
-      "Some tools were omitted from this catalog. Call describe(namespace) or describe(path) inside execute to inspect omitted tools.",
-      "</catalog>",
-      "",
-    );
-  }
-
-  if (catalog.resourcesTruncated) {
-    lines.push(
-      `<catalog resourcesTruncated="true" totalResources="${catalog.totalResourceCount}">`,
-      "Some resources were omitted from this catalog.",
-      "</catalog>",
-      "",
-    );
-  }
-
   const usedCatalogPaths = new Set<string>();
   const reservedRootKeys =
     catalog.reservedRootKeys !== undefined

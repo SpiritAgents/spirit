@@ -676,11 +676,6 @@ export class McpService {
       );
     }
 
-    const snapshot = this.catalogSnapshot(filter);
-    if (snapshot.resourcesTruncated) {
-      return;
-    }
-
     if (!indexed) {
       throw new McpConfigError(`Unknown MCP resource: ${server}/${uri}`);
     }

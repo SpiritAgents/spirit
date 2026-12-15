@@ -179,8 +179,6 @@ export interface ToolAgentMcpToolCatalogSnapshot {
   builtInServers?: ToolAgentBuiltInToolCatalogServerEntry[];
   builtInToolCount?: number;
   reservedRootKeys?: readonly string[];
-  truncated: boolean;
   totalToolCount: number;
-  resourcesTruncated: boolean;
   totalResourceCount: number;
 }
