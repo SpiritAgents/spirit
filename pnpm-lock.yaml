@@ -2549,6 +2549,9 @@ importers:
       '@spiritagent/agent-core':
         specifier: workspace:*
         version: link:../agent-core
+      '@spiritagent/icons':
+        specifier: workspace:*
+        version: link:../icons
       '@spiritagent/product':
         specifier: workspace:*
         version: link:../product

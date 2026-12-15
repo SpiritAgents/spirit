@@ -9,7 +9,11 @@
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 
-import { checkDeclaredContributions, type CheckFinding } from "./check-package.js";
+import {
+  checkDeclaredContributionPointIcons,
+  checkDeclaredContributions,
+  type CheckFinding,
+} from "./check-package.js";
 import { assertMarketplaceIconSvgContent } from "./icon.js";
 import {
   MARKETPLACE_INDEX_FILE_NAME,
@@ -65,12 +69,20 @@ async function checkEntryContent(
       },
     ];
   }
-  return checkDeclaredContributions(
+  const findings = await checkDeclaredContributions(
     contentDir,
     entry.manifest.contributes,
     `extensions[${entry.name}].manifest.contributes`,
     entry.manifest.secretSlots ?? [],
   );
+  findings.push(
+    ...(await checkDeclaredContributionPointIcons(
+      contentDir,
+      entry.manifest,
+      `extensions[${entry.name}].manifest`,
+    )),
+  );
+  return findings;
 }
 
 export async function checkMarketplaceRegistry(root: string): Promise<CheckFinding[]> {

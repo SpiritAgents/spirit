@@ -7,7 +7,7 @@
  * the declaration and runs the full declared-vs-content check.
  */
 
-import { readdir, readFile } from "node:fs/promises";
+import { readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 
 import {
@@ -27,7 +27,9 @@ import {
   EXTENSION_DUMP_FILE_NAME,
   MARKETPLACE_SPIRIT_DIR_NAME,
   assertMarketplaceExtensionName,
+  collectContributionPointFileIconPaths,
   parseExtensionDumpText,
+  type MarketplaceExtensionManifest,
 } from "./schema.js";
 import { isMarketplaceVersionString } from "./semver.js";
 import { SKILL_FILE_NAME } from "./skill-format.js";
@@ -126,6 +128,55 @@ async function checkIconFile(dir: string, relativePath: string): Promise<CheckFi
   return capture(relativePath, () => assertMarketplaceIconSvgContent(raw, relativePath));
 }
 
+async function checkContributionPointIconFile(
+  dir: string,
+  relativePath: string,
+  fieldPath: string,
+): Promise<CheckFinding | undefined> {
+  const targetPath = path.join(dir, ...relativePath.split("/"));
+  let fileStat;
+  try {
+    fileStat = await stat(targetPath);
+  } catch {
+    return {
+      path: fieldPath,
+      message: `The icon file referenced by ${fieldPath} does not exist: ${relativePath}`,
+    };
+  }
+  if (!fileStat.isFile()) {
+    return {
+      path: fieldPath,
+      message: `The icon file referenced by ${fieldPath} is not a regular file: ${relativePath}`,
+    };
+  }
+  if (relativePath.toLowerCase().endsWith(".svg")) {
+    const raw = await readFile(targetPath, "utf8");
+    return capture(fieldPath, () => assertMarketplaceIconSvgContent(raw, fieldPath));
+  }
+  if (fileStat.size === 0) {
+    return {
+      path: fieldPath,
+      message: `The icon file referenced by ${fieldPath} must not be empty: ${relativePath}`,
+    };
+  }
+  return undefined;
+}
+
+export async function checkDeclaredContributionPointIcons(
+  dir: string,
+  manifest: Pick<MarketplaceExtensionManifest, "contributionPoints" | "contributes">,
+  fieldPrefix = "manifest",
+): Promise<CheckFinding[]> {
+  const findings: CheckFinding[] = [];
+  for (const ref of collectContributionPointFileIconPaths(manifest, fieldPrefix)) {
+    const finding = await checkContributionPointIconFile(dir, ref.path, ref.field);
+    if (finding) {
+      findings.push(finding);
+    }
+  }
+  return findings;
+}
+
 /**
  * Declared-vs-content check with fs readers rooted at `dir`. Shared by the
  * package command (dump mode) and the marketplace command (per local entry);
@@ -196,6 +247,7 @@ async function checkInstalledExtension(dir: string, dumpRaw: string): Promise<Ch
       findings.push(iconFinding);
     }
   }
+  findings.push(...(await checkDeclaredContributionPointIcons(dir, dump.manifest, "manifest")));
   return findings;
 }
 

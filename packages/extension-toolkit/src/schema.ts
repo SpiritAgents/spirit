@@ -7,8 +7,9 @@
  * declarations); extension packages on npm stay pure npm.
  */
 
-import { assertMarketplaceIconPath } from "./icon.js";
+import { isSpiritIconName } from "@spiritagent/icons/names";
 import { product } from "@spiritagent/product";
+import { assertMarketplaceIconPath } from "./icon.js";
 import { assertRegistryRelativePath } from "./paths.js";
 import { isMarketplaceVersionString, parseMarketplaceVersion } from "./semver.js";
 import {
@@ -27,6 +28,27 @@ export const MARKETPLACE_SPIRIT_DIR_NAME = product.workspaceDataFolderName;
 export const EXTENSION_DUMP_FILE_NAME = "extension.json";
 
 export const MARKETPLACE_EXTENSION_NAME_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u;
+export const MARKETPLACE_CONTRIBUTION_POINT_ID_PATTERN =
+  /^[a-z0-9]+(?:-[a-z0-9]+)*(?:\.[a-z0-9]+(?:-[a-z0-9]+)*)+$/u;
+export const MARKETPLACE_CONTRIBUTION_POINT_MODES = ["list", "declarative"] as const;
+export type MarketplaceContributionPointMode =
+  (typeof MARKETPLACE_CONTRIBUTION_POINT_MODES)[number];
+
+export type MarketplaceContributionPointIcon =
+  | { type: "spirit"; name: string }
+  | { type: "file"; path: string; monochrome?: boolean };
+
+export interface MarketplaceContributionPointDefinition {
+  id: string;
+  mode: MarketplaceContributionPointMode;
+  displayName: LocalizableText;
+  description?: LocalizableText;
+  icon?: MarketplaceContributionPointIcon;
+}
+
+export function isContributionPointId(key: string): boolean {
+  return MARKETPLACE_CONTRIBUTION_POINT_ID_PATTERN.test(key);
+}
 
 export const EXTENSION_HOST_KINDS = ["cli", "desktop"] as const;
 export type ExtensionHostKind = (typeof EXTENSION_HOST_KINDS)[number];
@@ -83,6 +105,7 @@ export interface MarketplaceExtensionManifest {
   supportedHosts: MarketplaceHostKind[];
   activationEvents?: string[];
   requestedCapabilities?: string[];
+  contributionPoints?: MarketplaceContributionPointDefinition[];
   contributes?: MarketplaceManifestContributes;
   settingsSchema?: unknown[];
   secretSlots?: string[];
@@ -312,14 +335,40 @@ function parseManifest(value: unknown, fieldName: string): MarketplaceExtensionM
     value.requestedCapabilities,
     `${fieldName}.requestedCapabilities`,
   );
+  const contributionPoints =
+    value.contributionPoints === undefined
+      ? undefined
+      : parseContributionPointDefinitions(
+          value.contributionPoints,
+          `${fieldName}.contributionPoints`,
+        );
 
   let contributes: MarketplaceManifestContributes | undefined;
   if (value.contributes !== undefined) {
     if (!isRecord(value.contributes)) {
       throw new Error(`${fieldName}.contributes must be an object.`);
     }
+    const customContributes: Record<string, unknown> = {};
+    for (const [key, entryValue] of Object.entries(value.contributes)) {
+      if (!key.includes(".")) {
+        continue;
+      }
+      if (!isContributionPointId(key)) {
+        throw new Error(
+          `${fieldName}.contributes["${key}"] has an invalid dot-namespaced contribution point id: ${key}`,
+        );
+      }
+      if (entryValue === undefined) {
+        continue;
+      }
+      customContributes[key] = parseCustomContributionValue(
+        entryValue,
+        `${fieldName}.contributes["${key}"]`,
+      );
+    }
     contributes = {
       ...value.contributes,
+      ...customContributes,
       ...(value.contributes.mcp === undefined
         ? {}
         : {
@@ -372,6 +421,7 @@ function parseManifest(value: unknown, fieldName: string): MarketplaceExtensionM
     supportedHosts,
     ...(activationEvents ? { activationEvents } : {}),
     ...(requestedCapabilities ? { requestedCapabilities } : {}),
+    ...(contributionPoints && contributionPoints.length > 0 ? { contributionPoints } : {}),
     ...(contributes ? { contributes } : {}),
     ...(value.settingsSchema ? { settingsSchema: value.settingsSchema as unknown[] } : {}),
     ...(value.secretSlots ? { secretSlots: value.secretSlots as string[] } : {}),
@@ -527,6 +577,210 @@ export function parseSkillContributionPresentations<TText = LocalizableText>(
       summary: parseText(entry.summary, `${field}.summary`),
     };
   });
+}
+
+export function parseContributionPointIcon(
+  value: unknown,
+  fieldName: string,
+): MarketplaceContributionPointIcon {
+  if (!isRecord(value) || typeof value.type !== "string") {
+    throw new Error(`${fieldName} must be an icon descriptor.`);
+  }
+  if (value.type === "spirit") {
+    const name = requiredString(value.name, `${fieldName}.name`);
+    if (!isSpiritIconName(name)) {
+      throw new Error(`${fieldName}.name is not a known Spirit Icon name: ${name}`);
+    }
+    return { type: "spirit", name };
+  }
+  if (value.type === "file") {
+    if (value.monochrome !== undefined && typeof value.monochrome !== "boolean") {
+      throw new Error(`${fieldName}.monochrome must be a boolean.`);
+    }
+    const iconPath = assertRegistryRelativePath(value.path, `${fieldName}.path`);
+    if (!/\.(?:svg|png|jpe?g|webp)$/iu.test(iconPath)) {
+      throw new Error(
+        `${fieldName}.path must reference an SVG, PNG, JPEG, or WebP icon: ${iconPath}`,
+      );
+    }
+    return {
+      type: "file",
+      path: iconPath,
+      ...(value.monochrome === true ? { monochrome: true } : {}),
+    };
+  }
+  throw new Error(`${fieldName}.type must be "spirit" or "file".`);
+}
+
+export function parseContributionPointDefinitions<TText = LocalizableText>(
+  value: unknown,
+  fieldName: string,
+  parseText: SchemaTextParser<TText> = parseLocalizableText as SchemaTextParser<TText>,
+): Array<{
+  id: string;
+  mode: MarketplaceContributionPointMode;
+  displayName: TText;
+  description?: TText;
+  icon?: MarketplaceContributionPointIcon;
+}> {
+  if (!Array.isArray(value)) {
+    throw new Error(`${fieldName} must be an array.`);
+  }
+  const seenIds = new Set<string>();
+  return value.map((entry, index) => {
+    const field = `${fieldName}[${index}]`;
+    if (!isRecord(entry)) {
+      throw new Error(`${field} must be an object.`);
+    }
+    const id = requiredString(entry.id, `${field}.id`);
+    if (!isContributionPointId(id)) {
+      throw new Error(
+        `${field}.id must be a dot-namespaced lowercase identifier (e.g. "namespace.point"): ${id}`,
+      );
+    }
+    if (seenIds.has(id)) {
+      throw new Error(`${field}.id duplicates an earlier contribution point: ${id}`);
+    }
+    seenIds.add(id);
+
+    const mode = requiredString(entry.mode, `${field}.mode`);
+    if (mode !== "list" && mode !== "declarative") {
+      throw new Error(`${field}.mode must be "list" or "declarative".`);
+    }
+    const displayName = parseText(entry.displayName, `${field}.displayName`);
+    const description =
+      entry.description === undefined
+        ? undefined
+        : parseText(entry.description, `${field}.description`);
+    const icon =
+      entry.icon === undefined
+        ? undefined
+        : parseContributionPointIcon(entry.icon, `${field}.icon`);
+    return {
+      id,
+      mode,
+      displayName,
+      ...(description !== undefined ? { description } : {}),
+      ...(icon ? { icon } : {}),
+    };
+  });
+}
+
+const FORBIDDEN_CUSTOM_OBJECT_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+function assertNoForbiddenObjectKeys(value: unknown, fieldName: string): void {
+  if (Array.isArray(value)) {
+    for (const [index, entry] of value.entries()) {
+      assertNoForbiddenObjectKeys(entry, `${fieldName}[${index}]`);
+    }
+    return;
+  }
+  if (!isRecord(value)) {
+    return;
+  }
+  for (const key of Object.keys(value)) {
+    if (FORBIDDEN_CUSTOM_OBJECT_KEYS.has(key)) {
+      throw new Error(`${fieldName} must not contain forbidden property "${key}".`);
+    }
+    assertNoForbiddenObjectKeys(value[key], `${fieldName}.${key}`);
+  }
+}
+
+function parseCustomContributionRecord(
+  entry: Record<string, unknown>,
+  fieldName: string,
+): Record<string, unknown> {
+  assertNoForbiddenObjectKeys(entry, fieldName);
+  const result: Record<string, unknown> = {};
+  for (const [key, entryValue] of Object.entries(entry)) {
+    if (entryValue === undefined) {
+      continue;
+    }
+    let normalized = entryValue;
+    if (key === "displayName") {
+      normalized = parseLocalizableText(entryValue, `${fieldName}.displayName`);
+    } else if (key === "description") {
+      normalized = parseLocalizableText(entryValue, `${fieldName}.description`);
+    } else if (key === "icon") {
+      normalized = parseContributionPointIcon(entryValue, `${fieldName}.icon`);
+    }
+    Object.defineProperty(result, key, {
+      value: normalized,
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
+  }
+  return result;
+}
+
+function parseCustomContributionValue(
+  value: unknown,
+  fieldName: string,
+): true | Record<string, unknown> | Array<Record<string, unknown>> {
+  if (value === true) {
+    return true;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item, index) => {
+      const itemField = `${fieldName}[${index}]`;
+      if (!isRecord(item)) {
+        throw new Error(`${itemField} must be a plain object.`);
+      }
+      return parseCustomContributionRecord(item, itemField);
+    });
+  }
+  if (isRecord(value)) {
+    return parseCustomContributionRecord(value, fieldName);
+  }
+  throw new Error(`${fieldName} must be true, a plain object, or an array of plain objects.`);
+}
+
+export interface ContributionPointFileIconReference {
+  field: string;
+  path: string;
+}
+
+function pushFileIconRef(
+  target: ContributionPointFileIconReference[],
+  icon: unknown,
+  field: string,
+): void {
+  if (isRecord(icon) && icon.type === "file" && typeof icon.path === "string" && icon.path.trim()) {
+    target.push({ field, path: icon.path.trim() });
+  }
+}
+
+/** Collect every `{ type: "file", path }` icon referenced by `contributionPoints` or custom `contributes`. */
+export function collectContributionPointFileIconPaths(
+  manifest: Pick<MarketplaceExtensionManifest, "contributionPoints" | "contributes">,
+  fieldPrefix = "manifest",
+): ContributionPointFileIconReference[] {
+  const refs: ContributionPointFileIconReference[] = [];
+  for (const [index, point] of (manifest.contributionPoints ?? []).entries()) {
+    pushFileIconRef(refs, point.icon, `${fieldPrefix}.contributionPoints[${index}].icon`);
+  }
+  if (manifest.contributes) {
+    for (const [key, value] of Object.entries(manifest.contributes)) {
+      if (!isContributionPointId(key)) {
+        continue;
+      }
+      if (Array.isArray(value)) {
+        for (const [index, entry] of value.entries()) {
+          if (isRecord(entry) && Object.hasOwn(entry, "icon")) {
+            pushFileIconRef(
+              refs,
+              entry.icon,
+              `${fieldPrefix}.contributes["${key}"][${index}].icon`,
+            );
+          }
+        }
+      } else if (isRecord(value) && Object.hasOwn(value, "icon")) {
+        pushFileIconRef(refs, value.icon, `${fieldPrefix}.contributes["${key}"].icon`);
+      }
+    }
+  }
+  return refs;
 }
 
 export function parseRuleContributionPresentation<TText = LocalizableText>(
