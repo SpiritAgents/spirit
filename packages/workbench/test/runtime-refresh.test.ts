@@ -309,8 +309,8 @@ test("invalid non-empty daemon timelines remain errors and detach the failed run
     assert.equal(log.mock.calls.length, 1);
     assert.ok((log.mock.calls[0]?.[1] as any)?.error instanceof ChatSessionSchemaError);
     assert.equal(bundle.runtime, undefined);
-    // Only the host-level provider notification listener remains attached until service shutdown.
-    assert.equal(daemon.listeners.size, 1);
+    // Only the host-level provider and workspace notification listeners remain attached until service shutdown.
+    assert.equal(daemon.listeners.size, 2);
     assert.equal(daemon.calls.filter((call) => call.method === "session.detach").length, 1);
     await service.shutdown();
     assert.equal(daemon.listeners.size, 0);

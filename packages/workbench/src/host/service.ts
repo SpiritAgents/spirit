@@ -142,6 +142,7 @@ export class DesktopHostService {
     await this.controllers.runtime.shutdown();
     this.controllers.extensionUiTabs.shutdown();
     await this.controllers.extensionsMcp.shutdown();
+    this.controllers.gitWorkspace.shutdown();
     this.controllers.providers.shutdown();
     await closeSharedDesktopServerClient();
   }

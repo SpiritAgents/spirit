@@ -223,6 +223,15 @@ export const SESSION_FILE_CHANGED = "session.fileChanged";
 /** Notification: LLM-generated display title for the first user turn. */
 export const SESSION_TITLE_UPDATED = "session.titleUpdated";
 
+/** RPC: list authoritative existing workspaces (recent + stored sessions, existing on disk). */
+export const WORKSPACES_LIST = "workspaces.list";
+/** RPC: remember a workspace root in config.recentWorkspaces and return the updated catalog. */
+export const WORKSPACES_REMEMBER = "workspaces.remember";
+/** RPC: forget a workspace root from config.recentWorkspaces and return the updated catalog. */
+export const WORKSPACES_FORGET = "workspaces.forget";
+/** Notification: the authoritative Daemon workspace catalog changed. */
+export const WORKSPACES_CHANGED = "workspaces.changed";
+
 export type ClientKind = "cli" | "desktop" | "web" | "acp";
 
 export interface ServerInitializeResult {

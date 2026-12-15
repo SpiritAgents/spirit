@@ -6,6 +6,7 @@ import type {
   CommitChangesRequest,
   DesktopGitSnapshot,
   DesktopSnapshot,
+  DesktopWorkspaceListItem,
   ForgetWorkspaceRequest,
   GitCommitMessageSnapshot,
   GitHistorySnapshot,
@@ -62,6 +63,11 @@ import {
   writeWorkspaceTextFileCommand,
   type HostWorkspaceGitCommandContext,
 } from "@spiritagent/sessions/host/host-workspace-git-commands";
+import {
+  onSharedDesktopServerClientConnected,
+  sharedDesktopServerClient,
+} from "@spiritagent/sessions/host/remote-runtime";
+import type { ServerRpcClient } from "@spiritagent/sessions/host/server-connector";
 import { sameWorkspaceRoot } from "@spiritagent/sessions/host/service-utils";
 import type { SessionBundle } from "@spiritagent/sessions/host/session-bundle";
 import {
@@ -94,6 +100,33 @@ import {
 
 import type { WorkbenchServiceContext } from "./service-context.js";
 
+const WORKSPACES_CHANGED_NOTIFICATION = "workspaces.changed";
+
+function parseWorkspaceListPayload(payload: unknown): DesktopWorkspaceListItem[] {
+  const raw =
+    typeof payload === "object" && payload !== null && "workspaces" in payload
+      ? (payload as { workspaces?: unknown }).workspaces
+      : payload;
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  const items: DesktopWorkspaceListItem[] = [];
+  for (const entry of raw) {
+    if (
+      typeof entry === "object" &&
+      entry !== null &&
+      typeof (entry as { path?: unknown }).path === "string" &&
+      typeof (entry as { label?: unknown }).label === "string"
+    ) {
+      items.push({
+        path: (entry as { path: string }).path,
+        label: (entry as { label: string }).label,
+      });
+    }
+  }
+  return items;
+}
+
 export class GitWorkspaceController {
   private gitRefreshInFlight: Promise<void> | null = null;
   private gitRefreshQueued = false;
@@ -107,8 +140,75 @@ export class GitWorkspaceController {
         snapshot: DesktopGitSnapshot;
       }
     | undefined;
+  private subscribedClient: ServerRpcClient | undefined;
+  private unsubscribeClientNotifications: (() => void) | undefined;
+  private readonly stopClientConnectedListener: () => void;
+  private disposed = false;
 
-  constructor(private readonly ctx: WorkbenchServiceContext) {}
+  constructor(private readonly ctx: WorkbenchServiceContext) {
+    this.stopClientConnectedListener = onSharedDesktopServerClientConnected((client) => {
+      this.attachDaemonNotificationClient(client);
+    });
+  }
+
+  shutdown(): void {
+    this.disposed = true;
+    this.stopClientConnectedListener();
+    this.unsubscribeClientNotifications?.();
+    this.unsubscribeClientNotifications = undefined;
+    this.subscribedClient = undefined;
+  }
+
+  private attachDaemonNotificationClient(client: ServerRpcClient): void {
+    if (this.disposed || this.subscribedClient === client) {
+      return;
+    }
+    this.unsubscribeClientNotifications?.();
+    this.subscribedClient = client;
+    this.unsubscribeClientNotifications = client.onNotification((notification) => {
+      if (notification.method === WORKSPACES_CHANGED_NOTIFICATION) {
+        this.applyWorkspacesChangedNotification(notification.params);
+      }
+    });
+  }
+
+  private applyWorkspacesChangedNotification(params: unknown): void {
+    if (this.disposed) {
+      return;
+    }
+    const state = this.ctx.state();
+    if (!state) {
+      return;
+    }
+    const workspaces = parseWorkspaceListPayload(params);
+    state.availableWorkspaces = workspaces;
+    state.config = {
+      ...state.config,
+      recentWorkspaces: workspaces.map((entry) => entry.path),
+    };
+    this.ctx.runtime.emitLiveSnapshotUpdate();
+  }
+
+  async listAvailableWorkspaces(): Promise<DesktopWorkspaceListItem[]> {
+    const client = await sharedDesktopServerClient(spiritDataDir());
+    this.attachDaemonNotificationClient(client);
+    const response = await client.call("workspaces.list", {});
+    return parseWorkspaceListPayload(response);
+  }
+
+  async rememberWorkspaceInDaemon(workspaceRoot: string): Promise<DesktopWorkspaceListItem[]> {
+    const client = await sharedDesktopServerClient(spiritDataDir());
+    this.attachDaemonNotificationClient(client);
+    const response = await client.call("workspaces.remember", { workspaceRoot });
+    return parseWorkspaceListPayload(response);
+  }
+
+  async forgetWorkspaceInDaemon(workspaceRoot: string): Promise<DesktopWorkspaceListItem[]> {
+    const client = await sharedDesktopServerClient(spiritDataDir());
+    this.attachDaemonNotificationClient(client);
+    const response = await client.call("workspaces.forget", { workspaceRoot });
+    return parseWorkspaceListPayload(response);
+  }
 
   workspaceGitCommandContext(): HostWorkspaceGitCommandContext {
     return {
@@ -133,6 +233,8 @@ export class GitWorkspaceController {
       buildSnapshot: () => this.ctx.runtime.buildSnapshot(),
       clearCodeCompletionStateForWorkspace: (workspaceRoot) =>
         this.ctx.providers.clearCodeCompletionState(workspaceRoot),
+      rememberWorkspaceInDaemon: (workspaceRoot) => this.rememberWorkspaceInDaemon(workspaceRoot),
+      forgetWorkspaceInDaemon: (workspaceRoot) => this.forgetWorkspaceInDaemon(workspaceRoot),
       allowedHostFileRoots: () => this.collectAllowedHostFileRoots(),
     };
   }
@@ -142,6 +244,11 @@ export class GitWorkspaceController {
     const roots = new Set<string>();
     if (state?.workspaceRoot?.trim()) {
       roots.add(state.workspaceRoot.trim());
+    }
+    for (const entry of state?.availableWorkspaces ?? []) {
+      if (entry.path?.trim()) {
+        roots.add(entry.path.trim());
+      }
     }
     for (const root of state?.config.recentWorkspaces ?? []) {
       if (root?.trim()) {

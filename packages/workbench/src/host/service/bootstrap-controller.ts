@@ -58,6 +58,9 @@ export class BootstrapController {
       },
       clearCodeCompletionState: (workspaceRoot) =>
         this.ctx.providers.clearCodeCompletionState(workspaceRoot),
+      listAvailableWorkspaces: () => this.ctx.gitWorkspace.listAvailableWorkspaces(),
+      rememberWorkspaceInDaemon: (workspaceRoot) =>
+        this.ctx.gitWorkspace.rememberWorkspaceInDaemon(workspaceRoot),
     };
   }
 

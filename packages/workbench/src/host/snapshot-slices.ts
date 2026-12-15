@@ -14,10 +14,7 @@ import {
   type HostMetadataSummary,
 } from "@spiritagent/sessions/host/storage";
 import { parseTranslucencyPreference } from "@spiritagent/api/lib/translucency";
-import {
-  buildAvailableWorkspaces,
-  buildWebHostSnapshot,
-} from "@spiritagent/sessions/host/service-utils";
+import { buildWebHostSnapshot } from "@spiritagent/sessions/host/service-utils";
 
 function isSettingsInstructionScope<T extends { source: { scope: string } }>(
   entry: T,
@@ -59,7 +56,6 @@ function buildSnapshotProviders(config: DesktopConfigFile): DesktopSnapshot["con
 
 interface CachedConfigProjection {
   sourceProviders: DesktopConfigFile["providers"];
-  sourceRecentWorkspaces: DesktopConfigFile["recentWorkspaces"];
   sourceWebHost: DesktopConfigFile["webHost"];
   sourceDreamsEnabled: boolean;
   sourceDreamsDebugMode: boolean;
@@ -87,7 +83,6 @@ interface CachedConfigProjection {
     boolean,
     { providerRevision: number | undefined; slice: DesktopSnapshot["config"] }
   >;
-  availableWorkspacesByRoot: Map<string, DesktopSnapshot["availableWorkspaces"]>;
 }
 
 const EMPTY_PANE_SESSIONS: Record<string, PaneSessionSlice> = Object.freeze({});
@@ -134,7 +129,6 @@ function isCachedConfigProjectionValid(
 ): boolean {
   return (
     cached.sourceProviders === config.providers &&
-    cached.sourceRecentWorkspaces === config.recentWorkspaces &&
     cached.sourceWebHost === config.webHost &&
     cached.sourceDreamsEnabled === (config.dreams.enabled === true) &&
     cached.sourceDreamsDebugMode === (config.dreams.debugMode === true) &&
@@ -155,12 +149,10 @@ function isCachedConfigProjectionValid(
 
 export function projectConfigSlices(
   config: DesktopConfigFile,
-  workspaceRoot: string,
   activeApiKeyConfigured: boolean,
   providerRevision?: number,
 ): {
   workspaceBinding: DesktopSnapshot["workspaceBinding"];
-  availableWorkspaces: DesktopSnapshot["availableWorkspaces"];
   configSlice: DesktopSnapshot["config"];
   remoteControl: DesktopSnapshot["remoteControl"];
   dreamsSettings: DesktopSnapshot["dreams"]["settings"];
@@ -176,7 +168,6 @@ export function projectConfigSlices(
     const agents = normalizeAgentsConfig(config.agents);
     cached = {
       sourceProviders: config.providers,
-      sourceRecentWorkspaces: config.recentWorkspaces,
       sourceWebHost: config.webHost,
       sourceDreamsEnabled: config.dreams.enabled === true,
       sourceDreamsDebugMode: config.dreams.debugMode === true,
@@ -212,7 +203,6 @@ export function projectConfigSlices(
         webFetchEnabled: agents.webFetch.enabled,
       },
       configSliceByApiKey: new Map(),
-      availableWorkspacesByRoot: new Map(),
     };
     configProjectionCache.set(config, cached);
   }
@@ -242,16 +232,6 @@ export function projectConfigSlices(
   }
   const configSlice = cachedConfigSlice.slice;
 
-  let availableWorkspaces = cached.availableWorkspacesByRoot.get(workspaceRoot);
-  if (!availableWorkspaces) {
-    availableWorkspaces = buildAvailableWorkspaces(
-      workspaceRoot,
-      config.recentWorkspaces,
-      cached.workspaceBinding,
-    );
-    cached.availableWorkspacesByRoot.set(workspaceRoot, availableWorkspaces);
-  }
-
   // `buildWebHostSnapshot` also reflects live runtime status and device online state outside
   // `config.webHost`, so recompute and preserve reference identity only when unchanged.
   const nextRemoteControl = buildWebHostSnapshot(config.webHost);
@@ -261,7 +241,6 @@ export function projectConfigSlices(
 
   return {
     workspaceBinding: cached.workspaceBinding,
-    availableWorkspaces,
     configSlice,
     remoteControl: cached.remoteControl,
     dreamsSettings: cached.dreamsSettings,

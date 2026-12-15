@@ -31,6 +31,7 @@ function createSnapshotInput(): BuildDesktopSnapshotInput {
   return {
     sessionListRevision: 1,
     workspaceRoot: "/tmp/ws",
+    availableWorkspaces: [{ path: "/tmp/ws", label: "ws" }],
     config: {
       schemaVersion: 1,
       providers: [

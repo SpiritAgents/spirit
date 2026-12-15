@@ -953,6 +953,7 @@ export class RuntimeController {
       sessionListRevision: this.sessionListRevision,
       ...(mcpAppSandboxUrl ? { mcpAppSandboxUrl } : {}),
       workspaceRoot: state.workspaceRoot,
+      availableWorkspaces: state.availableWorkspaces,
       config: state.config,
       git: this.ctx.gitWorkspace.buildClientGitSnapshot(),
       ...(workspaceContentInvalidation ? { workspaceContentInvalidation } : {}),

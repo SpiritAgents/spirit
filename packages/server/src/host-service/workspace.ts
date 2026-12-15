@@ -23,6 +23,7 @@ import {
   resolvePrimaryRepoRoot,
 } from "@spiritagent/workspace";
 
+import { WORKSPACES_FORGET, WORKSPACES_LIST, WORKSPACES_REMEMBER } from "../protocol/methods.js";
 import { parseSaveHookEntryRequest } from "../daemon/rpc-validators.js";
 import {
   optionalArray,
@@ -63,6 +64,19 @@ function normalizeReadFileCheckPath(value: string, workspaceRoot: string | undef
 }
 
 export const workspaceHandlers: HostRpcHandlerMap = {
+  // --------------------------------------------------- workspace catalog
+  [WORKSPACES_LIST]: async (_params, ctx) => ({
+    workspaces: await ctx.sessions.workspaceCatalog.list(),
+  }),
+
+  [WORKSPACES_REMEMBER]: async (params, ctx) => ({
+    workspaces: await ctx.sessions.workspaceCatalog.remember(requireWorkspaceRoot(params)),
+  }),
+
+  [WORKSPACES_FORGET]: async (params, ctx) => ({
+    workspaces: await ctx.sessions.workspaceCatalog.forget(requireWorkspaceRoot(params)),
+  }),
+
   // ------------------------------------------------ workspace file references
   "host.listWorkspaceFileReferenceSuggestions": async (params) => {
     const workspaceRoot = requireWorkspaceRoot(params);

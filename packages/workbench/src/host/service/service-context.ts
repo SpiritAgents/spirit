@@ -22,6 +22,7 @@ import type {
   DesktopPendingExtensionHostRequest,
   DesktopPendingExtensionUi,
   DesktopSnapshot,
+  DesktopWorkspaceListItem,
   ModelRef,
   PaneSessionSlice,
   PlanSnapshot,
@@ -76,6 +77,7 @@ import type { SessionRewindResult } from "@spiritagent/api/stored-sessions";
 export interface HostState {
   workspaceRoot: string;
   workspaceBinding: DesktopWorkspaceBinding;
+  availableWorkspaces: DesktopWorkspaceListItem[];
   config: DesktopConfigFile;
   git: DesktopGitSnapshot;
   metadata: HostMetadataSummary;
@@ -355,6 +357,9 @@ export interface WorkbenchServiceContext {
       options?: { deferHeavyWork?: boolean },
     ): Promise<void>;
     adoptNoWorkspaceBindingForActiveBundle(options?: { deferHeavyWork?: boolean }): Promise<void>;
+    listAvailableWorkspaces(): Promise<DesktopWorkspaceListItem[]>;
+    rememberWorkspaceInDaemon(workspaceRoot: string): Promise<DesktopWorkspaceListItem[]>;
+    forgetWorkspaceInDaemon(workspaceRoot: string): Promise<DesktopWorkspaceListItem[]>;
   };
 
   // Automations, dreams & tasks operations

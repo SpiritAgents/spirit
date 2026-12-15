@@ -24,6 +24,7 @@ import {
   SESSION_TITLE_UPDATED,
   SESSION_TURN_FINISHED,
   SESSION_USER_TURN_SUBMITTED,
+  WORKSPACES_CHANGED,
   WORKSPACE_TRUST_REQUESTED,
 } from "./protocol/index.js";
 import { DaemonProviderRuntime } from "./provider-runtime.js";
@@ -175,6 +176,9 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
     },
     broadcastTitleUpdated: (sessionId, title) => {
       registry.broadcastToSession(sessionId, SESSION_TITLE_UPDATED, { sessionId, title });
+    },
+    broadcastWorkspacesChanged: (workspaces) => {
+      registry.broadcastAll(WORKSPACES_CHANGED, { workspaces });
     },
     extensionRuntime,
     providerRuntime,

@@ -72,6 +72,7 @@ import { DaemonProviderRuntime } from "./provider-runtime.js";
 import { generateWorktreeNamesWithProvider } from "./provider-rpc.js";
 import { buildServerSnapshot } from "./snapshot-projector.js";
 import { SessionTitleService } from "./session-title-service.js";
+import { WorkspaceCatalogService, type WorkspaceCatalogEntry } from "./workspace-catalog.js";
 import {
   SessionTurnScheduler,
   type QueuedUserTurn,
@@ -234,6 +235,8 @@ export interface SessionManagerCallbacks {
   broadcastDesktopTimelineUpdated?: (sessionId: string, revision: number) => void;
   /** LLM session title for the first user turn. */
   broadcastTitleUpdated?: (sessionId: string, title: string) => void;
+  /** Broadcast when the authoritative Daemon workspace catalog changes. */
+  broadcastWorkspacesChanged?: (workspaces: WorkspaceCatalogEntry[]) => void;
   /** Shared persistent Daemon extension runtime; if omitted, SessionManager creates and owns one. */
   extensionRuntime?: DaemonExtensionRuntime;
   /** Shared persistent Daemon provider runtime; if omitted, SessionManager creates and owns one. */
@@ -364,6 +367,8 @@ export class SessionManager {
   private taskOwner: Promise<BackgroundTaskOwner> | undefined;
   /** Shared per-workspace MCP services (also serve host.mcp* management RPCs). */
   readonly mcpRegistry: WorkspaceMcpServiceCache;
+  /** Single authoritative source of existing workspaces (recent + stored sessions). */
+  readonly workspaceCatalog: WorkspaceCatalogService;
   private readonly creatingBySessionId = new Map<string, Promise<ServerSessionInfo>>();
   private readonly agentTurnWaiters = new Map<
     string,
@@ -422,6 +427,14 @@ export class SessionManager {
       }),
       this.extensionMcpHub,
     );
+    this.workspaceCatalog = new WorkspaceCatalogService({
+      spiritDataDir,
+      store: this.store,
+      ...(callbacks.broadcastWorkspacesChanged
+        ? { onChanged: callbacks.broadcastWorkspacesChanged }
+        : {}),
+      ...(callbacks.log ? { log: callbacks.log } : {}),
+    });
   }
 
   /** Extension-hosted MCP servers running directly in Daemon's single HostExtensionManager. */
@@ -1495,6 +1508,7 @@ export class SessionManager {
       updatedAtUnixMs: Date.now(),
       gitBranch: gitBranch ?? null,
     });
+    void this.workspaceCatalog.notifyIfChanged().catch(() => {});
     if (turn.rewind) {
       this.store.saveRewindCheckpoint(sessionId, {
         point: this.store.captureRewindPoint(sessionId),

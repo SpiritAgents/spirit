@@ -272,6 +272,11 @@ export function createWorkbenchControllers(core: WorkbenchHostCore): WorkbenchCo
         controllers.gitWorkspace.adoptWorkspaceRootForActiveBundle(workspaceRoot, options),
       adoptNoWorkspaceBindingForActiveBundle: (options) =>
         controllers.gitWorkspace.adoptNoWorkspaceBindingForActiveBundle(options),
+      listAvailableWorkspaces: () => controllers.gitWorkspace.listAvailableWorkspaces(),
+      rememberWorkspaceInDaemon: (workspaceRoot) =>
+        controllers.gitWorkspace.rememberWorkspaceInDaemon(workspaceRoot),
+      forgetWorkspaceInDaemon: (workspaceRoot) =>
+        controllers.gitWorkspace.forgetWorkspaceInDaemon(workspaceRoot),
     },
 
     automationsTasks: {
