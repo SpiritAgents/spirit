@@ -54,6 +54,7 @@ import type { LspDiagnosticsToolRequest } from "../lsp/types.js";
 import type { LspHostBindings, LspHostServiceInstance } from "./lsp-host-bindings.js";
 import { McpAccessGrants } from "../mcp/access.js";
 import type { ActiveMcpProviderContext } from "../mcp/provider.js";
+import type { ActiveMcpSessionContext } from "../mcp/session.js";
 import { McpService, type McpCallToolOptions, type McpToolRequest } from "../mcp/service.js";
 import { parseLazyToolGatewayArguments } from "../tool-gateway/parse.js";
 import type { McpUiOpener } from "../mcp/spirit-ui.js";
@@ -136,6 +137,8 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
   private mcpCatalogRevision = -1;
   private mcpUiOpener: McpUiOpener | undefined;
   private activeProvider: ActiveMcpProviderContext | undefined;
+  private activeSession: ActiveMcpSessionContext | undefined;
+  private localeResolver: (() => string) | undefined;
 
   constructor(
     protected readonly peer: JsonRpcPeer,
@@ -155,6 +158,16 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
   setActiveProvider(provider: ActiveMcpProviderContext | undefined): void {
     this.activeProvider = provider;
     this.refreshMergedToolDefinitions();
+  }
+
+  /** Sets the active caller session context forwarded via `_meta["spirit/session"]` to authorized extension MCP servers. */
+  setActiveSession(session: ActiveMcpSessionContext | undefined): void {
+    this.activeSession = session;
+  }
+
+  /** Sets a reactive locale resolver passed to `spirit/access/resolve`. */
+  setLocaleResolver(resolver: (() => string) | undefined): void {
+    this.localeResolver = resolver;
   }
 
   /** Explicitly toggles `web_fetch` tool exposure. */
@@ -880,25 +893,36 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
     }
     const approvals: AuthorizationDecision[] = [];
 
-    if (access.scope) {
-      const key = access.argument ? args[access.argument] : undefined;
-      if (access.argument && (typeof key !== "string" || !key)) {
-        return { kind: "denied", reason: `${access.argument} must be a non-empty string` };
+    if (access.grant) {
+      let alreadyGranted = false;
+      if (access.grant.kind === "resource") {
+        const key = args[access.grant.argument];
+        if (typeof key !== "string" || !key) {
+          return {
+            kind: "denied",
+            reason: `${access.grant.argument} must be a non-empty string`,
+          };
+        }
+        alreadyGranted = this.mcpAccessGrants.has(target.server, access.grant.scope, key);
       }
-      const granted =
-        typeof key === "string" && this.mcpAccessGrants.has(target.server, access.scope, key);
-      if (!granted && this.approvalLevel !== "bypass-approval") {
-        const subject = await this.mcp.resolveAccessSubject(target.server, target.tool, args);
-        const titles = this.mcp.lookupToolDisplayTitles(target.server, target.tool);
-        approvals.push({
-          kind: "need-approval",
-          approval: {
-            kind: "mcp_access",
-            server: target.server,
-            subject,
-            ...(titles?.serverTitle ? { serverTitle: titles.serverTitle } : {}),
-          },
+      if (!alreadyGranted && this.approvalLevel !== "bypass-approval") {
+        const resolved = await this.mcp.resolveAccess(target.server, target.tool, args, {
+          locale: this.resolveLocale(),
+          ...(this.activeSession ? { activeSession: this.activeSession } : {}),
         });
+        if (!resolved.skip) {
+          const titles = this.mcp.lookupToolDisplayTitles(target.server, target.tool);
+          approvals.push({
+            kind: "need-approval",
+            approval: {
+              kind: "mcp_access",
+              server: target.server,
+              title: resolved.title,
+              ...(resolved.body ? { body: resolved.body } : {}),
+              ...(titles?.serverTitle ? { serverTitle: titles.serverTitle } : {}),
+            },
+          });
+        }
       }
     }
 
@@ -936,10 +960,16 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
     return approvals[0] ?? { kind: "allowed" };
   }
 
+  private resolveLocale(): string {
+    const resolved = this.localeResolver?.()?.trim();
+    return resolved || "en-US";
+  }
+
   private mcpCallToolOptions(): McpCallToolOptions {
     return {
       ...(this.mcpUiOpener ? { uiOpener: this.mcpUiOpener } : {}),
       ...(this.activeProvider ? { activeProvider: this.activeProvider } : {}),
+      ...(this.activeSession ? { activeSession: this.activeSession } : {}),
       enforceProviderScope: true,
     };
   }

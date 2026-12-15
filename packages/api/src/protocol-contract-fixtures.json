@@ -942,6 +942,20 @@
           }
         ]
       }
+    ],
+    "mcpAccessApprovalRequests": [
+      {
+        "kind": "mcp_access",
+        "server": "browser",
+        "title": "Allow Spirit to use https://example.invalid?",
+        "serverTitle": "Browser"
+      },
+      {
+        "kind": "mcp_access",
+        "server": "spirit",
+        "title": "Allow Spirit to move this session to /workspace/sample-project?",
+        "body": "/workspace/sample-project"
+      }
     ]
   },
   "cliPublic": {

@@ -569,7 +569,11 @@ export function buildApprovalPreviewDemoEntries(): ApprovalPreviewDemoEntry[] {
     },
     {
       toolName: "tool_call",
-      approval: { kind: "mcp_access", server: "browser", subject: "https://example.com" },
+      approval: {
+        kind: "mcp_access",
+        server: "browser",
+        title: `Allow ${product.name} to use https://example.com?`,
+      },
     },
   ];
 }

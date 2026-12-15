@@ -1153,4 +1153,62 @@ export function activate(ctx) {
     bridge.detachClient("desktop-1", channelB);
     await assert.rejects(() => msgBoxPromise, HostCapabilityUnavailableError);
   });
+
+  it("exposes Daemon domain host APIs (workspaces, sessions) without any attached UI client", async () => {
+    const bridge = new ExtensionHostBridge();
+    const proxy = bridge.createHostProxy("built-in/spirit");
+    assert.ok(proxy.workspaces);
+    assert.ok(proxy.sessions);
+
+    // Before domainHost is registered, calls reject with HOST_CAPABILITY_UNAVAILABLE.
+    await assert.rejects(() => proxy.workspaces!.list(), /workspaces/);
+    await assert.rejects(() => proxy.sessions!.get("s1"), /sessions/);
+
+    // Register Daemon domain host — works with zero UI clients attached.
+    let listener: ((entries: Array<{ path: string; label: string }>) => void) | undefined;
+    bridge.setDomainHost({
+      workspaces: {
+        list: async () => [{ path: "/ws/a", label: "a" }],
+        onChange: (cb) => {
+          listener = cb;
+          return () => {
+            listener = undefined;
+          };
+        },
+      },
+      sessions: {
+        get: async (sessionId) => ({
+          sessionId,
+          sessionKind: "default",
+          workspaceRoot: "/ws/a",
+          workspaceBinding: "workspace",
+          workLocation: "local",
+        }),
+        moveWorkspace: async (sessionId, target) => ({
+          unchanged: false,
+          previousWorkspaceRoot: "/ws/a",
+          previousWorkspaceBinding: "workspace",
+          session: {
+            sessionId,
+            sessionKind: "default",
+            workspaceRoot: target.kind === "workspace" ? target.workspaceRoot : "/home/user",
+            workspaceBinding: target.kind,
+            workLocation: "local",
+          },
+        }),
+      },
+    });
+
+    assert.deepEqual(await proxy.workspaces!.list(), [{ path: "/ws/a", label: "a" }]);
+    const observed: Array<Array<{ path: string; label: string }>> = [];
+    const unsub = proxy.workspaces!.onChange((entries) => observed.push(entries));
+    listener?.([{ path: "/ws/b", label: "b" }]);
+    assert.deepEqual(observed, [[{ path: "/ws/b", label: "b" }]]);
+    unsub();
+
+    const info = await proxy.sessions!.get("sess-1");
+    assert.equal(info?.workspaceRoot, "/ws/a");
+    const moved = await proxy.sessions!.moveWorkspace("sess-1", { kind: "none" });
+    assert.equal(moved.session.workspaceBinding, "none");
+  });
 });

@@ -48,6 +48,8 @@ export interface HostExtensionContributedHook extends ResolvedHookDefinition {
 export interface HostExtensionMcpServerOwnership {
   extensionId: string;
   viewIds: string[];
+  /** True only for in-process `extension`-transport MCP servers whose owning extension declared `"sessions"`. */
+  sessionContext?: boolean;
 }
 
 export interface HostExtensionInstructionContributions {
@@ -240,9 +242,13 @@ async function collectExtensionMcpContribution(
         extension,
         options.loadSecret,
       );
+      const sessionContext =
+        server.transport.type === "extension" &&
+        extension.manifest.requestedCapabilities?.includes("sessions") === true;
       ownership[name] = {
         extensionId: extension.id,
         viewIds: (extension.manifest.contributes?.ui?.views ?? []).map((view) => view.id),
+        ...(sessionContext ? { sessionContext: true } : {}),
       };
     } catch (error) {
       log?.(

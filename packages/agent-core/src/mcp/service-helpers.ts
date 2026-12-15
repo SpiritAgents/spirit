@@ -46,10 +46,10 @@ export function applyAccessBeforeCall(
   args: Record<string, unknown>,
   context: McpAccessCallContext,
 ): Record<string, unknown> {
-  if (access.scope && access.argument) {
-    const key = args[access.argument];
+  if (access.grant?.kind === "resource") {
+    const key = args[access.grant.argument];
     if (typeof key === "string" && key) {
-      context.grants.add(serverName, access.scope, key);
+      context.grants.add(serverName, access.grant.scope, key);
     }
   }
   if (!context.resolvedPaths) {

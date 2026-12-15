@@ -10,6 +10,8 @@ import type {
 } from "@spiritagent/api/types";
 import type {
   DesktopExtensionHostAdapter,
+  DesktopExtensionHostSessions,
+  DesktopExtensionHostWorkspaces,
   DesktopExtensionMessageBoxRequest,
   DesktopExtensionViewSession,
 } from "@spiritagent/sessions/host/extension-host-adapter";
@@ -54,6 +56,11 @@ export class HostCapabilityUnavailableError extends DomainError {
     this.name = "HostCapabilityUnavailableError";
     this.capability = capability;
   }
+}
+
+export interface DaemonExtensionDomainHost {
+  workspaces?: DesktopExtensionHostWorkspaces;
+  sessions?: DesktopExtensionHostSessions;
 }
 
 export interface ExtensionHostClientChannel {
@@ -145,15 +152,65 @@ export class ExtensionHostBridge {
   private readonly debuggerSessions = new Map<string, RemoteDebuggerEntry>();
   private attachSequence = 0;
   private readonly callTimeoutMs: number;
+  private domainHost: DaemonExtensionDomainHost = {};
 
   constructor(
     private readonly log: (message: string) => void = () => {},
-    options?: { callTimeoutMs?: number },
+    options?: { callTimeoutMs?: number; domainHost?: DaemonExtensionDomainHost },
   ) {
     this.callTimeoutMs =
       options?.callTimeoutMs !== undefined && options.callTimeoutMs > 0
         ? options.callTimeoutMs
         : DEFAULT_EXTENSION_HOST_CALL_TIMEOUT_MS;
+    if (options?.domainHost) {
+      this.domainHost = { ...options.domainHost };
+    }
+  }
+
+  /**
+   * Registers Daemon-owned domain host APIs (`workspaces`, `sessions`) that run in-process
+   * across Desktop, Web, CLI, and ACP without routing over UI reverse-RPC.
+   */
+  setDomainHost(domainHost: DaemonExtensionDomainHost): void {
+    this.domainHost = {
+      ...this.domainHost,
+      ...domainHost,
+    };
+  }
+
+  private createDaemonWorkspacesProxy(): DesktopExtensionHostWorkspaces {
+    const requireWorkspaces = (): DesktopExtensionHostWorkspaces => {
+      if (!this.domainHost.workspaces) {
+        throw new DomainError(
+          "HOST_CAPABILITY_UNAVAILABLE",
+          'Daemon domain host does not provide the "workspaces" capability.',
+          { capability: "workspaces" },
+        );
+      }
+      return this.domainHost.workspaces;
+    };
+    return {
+      list: async () => requireWorkspaces().list(),
+      onChange: (listener) => requireWorkspaces().onChange(listener),
+    };
+  }
+
+  private createDaemonSessionsProxy(): DesktopExtensionHostSessions {
+    const requireSessions = (): DesktopExtensionHostSessions => {
+      if (!this.domainHost.sessions) {
+        throw new DomainError(
+          "HOST_CAPABILITY_UNAVAILABLE",
+          'Daemon domain host does not provide the "sessions" capability.',
+          { capability: "sessions" },
+        );
+      }
+      return this.domainHost.sessions;
+    };
+    return {
+      get: async (sessionId) => requireSessions().get(sessionId),
+      moveWorkspace: async (sessionId, target) =>
+        requireSessions().moveWorkspace(sessionId, target),
+    };
   }
 
   attachClient(
@@ -669,6 +726,9 @@ export class ExtensionHostBridge {
           call<void>("webViews", "webViews.removeCss", { viewId, cssKey }),
       },
 
+      workspaces: this.createDaemonWorkspacesProxy(),
+      sessions: this.createDaemonSessionsProxy(),
+
       forExtension: (nextExtensionId: string, nextWindowId?: string) =>
         this.createHostProxy(nextExtensionId, preferredClientId, nextWindowId ?? windowId),
     };
@@ -734,6 +794,8 @@ export class ExtensionHostBridge {
         insertCss: async () => unboundError("WebView"),
         removeCss: async () => unboundError("WebView"),
       },
+      workspaces: this.createDaemonWorkspacesProxy(),
+      sessions: this.createDaemonSessionsProxy(),
       forExtension: (extensionId, nextWindowId) =>
         this.createHostProxy(extensionId, preferredClientId, nextWindowId ?? windowId),
     };

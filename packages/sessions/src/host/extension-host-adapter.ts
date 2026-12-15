@@ -47,6 +47,53 @@ export interface DesktopExtensionHostTabs {
   emit(instanceId: string, event: string, params?: unknown): void;
 }
 
+export interface DesktopExtensionWorkspaceEntry {
+  path: string;
+  label: string;
+}
+
+export interface DesktopExtensionHostWorkspaces {
+  list(): Promise<DesktopExtensionWorkspaceEntry[]>;
+  onChange(listener: (workspaces: DesktopExtensionWorkspaceEntry[]) => void): () => void;
+}
+
+export type DesktopExtensionSessionKind =
+  | "default"
+  | "subagent"
+  | "dream-collector"
+  | "automation"
+  | "side-chat";
+
+export type DesktopExtensionWorkspaceTarget =
+  | { kind: "workspace"; workspaceRoot: string }
+  | { kind: "none" };
+
+export interface DesktopExtensionSessionInfo {
+  sessionId: string;
+  sessionKind: DesktopExtensionSessionKind;
+  workspaceRoot: string;
+  workspaceBinding: "workspace" | "none";
+  workLocation: "local" | "worktree";
+  worktreePath?: string;
+  worktreeBranch?: string;
+}
+
+export interface DesktopExtensionMoveSessionWorkspaceResult {
+  unchanged: boolean;
+  previousWorkspaceRoot: string;
+  previousWorkspaceBinding: "workspace" | "none";
+  session: DesktopExtensionSessionInfo;
+  untrustedCapabilitiesSkipped?: boolean;
+}
+
+export interface DesktopExtensionHostSessions {
+  get(sessionId: string): Promise<DesktopExtensionSessionInfo | undefined>;
+  moveWorkspace(
+    sessionId: string,
+    target: DesktopExtensionWorkspaceTarget,
+  ): Promise<DesktopExtensionMoveSessionWorkspaceResult>;
+}
+
 export interface DesktopExtensionHostAdapter {
   /** Set on extension-bound adapters; the extension manager preserves per-request window binding. */
   readonly boundExtensionId?: string;
@@ -56,6 +103,10 @@ export interface DesktopExtensionHostAdapter {
   automationTriggers: DesktopExtensionHostAutomationTriggers;
   tabs: DesktopExtensionHostTabs;
   webViews: DesktopExtensionWebViews;
+  /** Daemon-side workspace catalog API; always present on Daemon host proxies. */
+  workspaces?: DesktopExtensionHostWorkspaces;
+  /** Daemon-side session control API; always present on Daemon host proxies. */
+  sessions?: DesktopExtensionHostSessions;
   forExtension(extensionId: string, windowId?: string): DesktopExtensionHostAdapter;
 }
 

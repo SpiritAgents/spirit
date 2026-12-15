@@ -1,5 +1,5 @@
 /**
- * `spirit/access`: an MCP extension for resources a person approves once per session.
+ * `spirit/access`: an MCP extension for extension-controlled tool approvals and session grants.
  *
  * A tool declares `_meta["spirit/access"]`:
  * - `{ scope, argument }`: the call operates on an existing resource keyed by that string
@@ -8,12 +8,15 @@
  *   session.
  * - `{ scope, creates: true }`: the call creates a resource and is approved per call. Keys the
  *   result reports in `_meta["spirit/access"].granted` are granted to the session.
+ * - `{ perCall: true }`: every call requires approval (unless bypass-approval or
+ *   `spirit/access/resolve` returns `{ skip: true }`).
  * - `paths: [{ argument, access: "read" }]`: string or string-array arguments that are local
  *   file paths. Spirit authorizes them like `read_file` and forwards canonical absolute paths.
  *
- * Before asking, Spirit sends `spirit/access/resolve` with `{ name, arguments }`; the server
- * answers `{ subject }`, the short text shown in the approval ("Allow Spirit to use {subject}?"),
- * or an error when the resource does not exist.
+ * Before asking, Spirit sends `spirit/access/resolve` with `{ name, arguments, locale }` (and
+ * optional `_meta["spirit/session"]` when authorized); the server answers either `{ skip: true }`
+ * to allow without prompting, `{ title, body? }` with localized approval copy, or an error when
+ * the request is invalid, which fails the call without asking.
  */
 import { isRecord } from "../json-guards.js";
 
@@ -25,14 +28,18 @@ export interface McpToolAccessPath {
   access: "read";
 }
 
+export type McpToolAccessGrant =
+  | { kind: "resource"; scope: string; argument: string }
+  | { kind: "create"; scope: string }
+  | { kind: "per-call" };
+
 export interface McpToolAccess {
-  scope?: string;
-  /** Argument holding the key of an existing resource. */
-  argument?: string;
-  /** The call creates a resource; approved per call. */
-  creates?: boolean;
+  /** Approval granularity; omitted when only `paths` authorization is declared. */
+  grant?: McpToolAccessGrant;
   paths: McpToolAccessPath[];
 }
+
+export type McpAccessResolveResult = { skip: true } | { skip: false; title: string; body?: string };
 
 function nonEmptyString(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
@@ -47,6 +54,7 @@ export function parseMcpToolAccessMeta(meta: unknown): McpToolAccess | undefined
   const scope = nonEmptyString(raw.scope);
   const argument = nonEmptyString(raw.argument);
   const creates = raw.creates === true;
+  const perCall = raw.perCall === true;
   const paths: McpToolAccessPath[] = Array.isArray(raw.paths)
     ? raw.paths.flatMap((entry) => {
         if (!isRecord(entry)) return [];
@@ -56,14 +64,27 @@ export function parseMcpToolAccessMeta(meta: unknown): McpToolAccess | undefined
           : [];
       })
     : [];
-  const scoped = scope !== undefined && (argument !== undefined) !== creates;
-  if (!scoped && paths.length === 0) {
+
+  let grant: McpToolAccessGrant | undefined;
+  if (perCall) {
+    // `perCall` cannot be combined with resource-grant fields.
+    if (scope !== undefined || argument !== undefined || creates) {
+      return undefined;
+    }
+    grant = { kind: "per-call" };
+  } else if (scope !== undefined || argument !== undefined || creates) {
+    // A scoped declaration needs `scope` plus exactly one of `argument` or `creates`.
+    if (scope === undefined || (argument !== undefined) === creates) {
+      return undefined;
+    }
+    grant = creates ? { kind: "create", scope } : { kind: "resource", scope, argument: argument! };
+  }
+
+  if (!grant && paths.length === 0) {
     return undefined;
   }
   return {
-    ...(scoped ? { scope } : {}),
-    ...(scoped && argument ? { argument } : {}),
-    ...(scoped && creates ? { creates: true } : {}),
+    ...(grant ? { grant } : {}),
     paths,
   };
 }

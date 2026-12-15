@@ -83,7 +83,7 @@ function approvalViewTitle(
     case "create_automation":
       return automationStructuredTitle(request, t);
     case "mcp_access":
-      return t("approval.title.useResource", { subject: request.subject });
+      return request.title;
     case "lazy_tool_call":
       // MCP titles read "{Server} {Tool}" from the advertised titles, else the ids in UI casing
       // (well-known overrides keep `ai` → `AI`); non-MCP lazy tool calls use the generic title.
@@ -137,8 +137,7 @@ function approvalViewBody(request: ToolApprovalRequest, t: ApprovalPromptTransla
       // approval level in its own note line, so the body carries the overview verbatim.
       return request.overview;
     case "mcp_access":
-      // The question is the whole approval; the card has no body.
-      return "";
+      return request.body ?? "";
     case "lazy_tool_call": {
       // MCP cards render the arguments as a Shiki JSON block; the body is that same pretty JSON
       // for the timeline detail lines and notifications (empty when there are no arguments).

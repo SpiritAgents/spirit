@@ -15,13 +15,18 @@ import { RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/app-bridge";
 import { z } from "zod";
 
 import { DEFAULT_MCP_CLIENT_INFO } from "./config.js";
-import { SPIRIT_ACCESS_KEY, SPIRIT_ACCESS_RESOLVE_METHOD } from "./access.js";
+import {
+  SPIRIT_ACCESS_KEY,
+  SPIRIT_ACCESS_RESOLVE_METHOD,
+  type McpAccessResolveResult,
+} from "./access.js";
 import { McpConnectionError } from "./errors.js";
 import {
   McpExtensionServerUnavailableError,
   type McpExtensionTransportProvider,
 } from "./extension-transport.js";
 import { SPIRIT_PROVIDER_KEY } from "./provider.js";
+import { SPIRIT_SESSION_KEY } from "./session.js";
 import {
   parseSpiritUiOpenParams,
   resolveSpiritUiOpen,
@@ -40,7 +45,14 @@ import type {
 export const MCP_APPS_EXTENSION_ID = "io.modelcontextprotocol/ui";
 export const MCP_APPS_RESOURCE_MIME_TYPE = RESOURCE_MIME_TYPE;
 
-const SPIRIT_ACCESS_RESOLVE_RESULT = z.object({ subject: z.string().trim().min(1) });
+const SPIRIT_ACCESS_RESOLVE_RESULT = z.union([
+  z.object({ skip: z.literal(true) }),
+  z.object({
+    skip: z.literal(false).optional(),
+    title: z.string().trim().min(1),
+    body: z.string().optional(),
+  }),
+]);
 
 export type McpListToolsResult = Awaited<ReturnType<Client["listTools"]>>;
 export type McpListResourcesResult = Awaited<ReturnType<Client["listResources"]>>;
@@ -68,6 +80,7 @@ export function createMcpSdkClient(
       [SPIRIT_UI_EXPERIMENTAL_KEY]: {},
       [SPIRIT_ACCESS_KEY]: {},
       [SPIRIT_PROVIDER_KEY]: {},
+      [SPIRIT_SESSION_KEY]: {},
     },
     ...(options?.mcpAppsUi
       ? {
@@ -300,14 +313,35 @@ export class SdkMcpConnection {
     );
   }
 
-  /** `spirit/access/resolve`: the approval subject of a tool call. */
-  async resolveAccessSubject(name: string, args: Record<string, unknown>): Promise<string> {
+  /** `spirit/access/resolve`: resolves whether to skip approval or prompt with localized copy. */
+  async resolveAccess(
+    name: string,
+    args: Record<string, unknown>,
+    options?: { locale?: string; meta?: Record<string, unknown> },
+  ): Promise<McpAccessResolveResult> {
+    const locale = options?.locale?.trim() || "en-US";
     const result = await this.clientStore.request(
-      { method: SPIRIT_ACCESS_RESOLVE_METHOD, params: { name, arguments: args } },
+      {
+        method: SPIRIT_ACCESS_RESOLVE_METHOD,
+        params: {
+          name,
+          arguments: args,
+          locale,
+          ...(options?.meta ? { _meta: options.meta } : {}),
+        },
+      },
       SPIRIT_ACCESS_RESOLVE_RESULT,
       this.requestOptions(),
     );
-    return result.subject.trim();
+    if (result.skip === true) {
+      return { skip: true };
+    }
+    const body = result.body?.trim();
+    return {
+      skip: false,
+      title: result.title.trim(),
+      ...(body ? { body } : {}),
+    };
   }
 
   async callTool(

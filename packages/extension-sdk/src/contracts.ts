@@ -273,12 +273,73 @@ export interface SpiritDesktopAutomationTriggerHost {
   ): Promise<void>;
 }
 
+export interface SpiritExtensionProductInfo {
+  readonly name: string;
+}
+
+/** An existing workspace directory known to Spirit (excluding the home / no-workspace root). */
+export interface SpiritWorkspaceEntry {
+  /** Canonical absolute directory path of an existing workspace root. */
+  path: string;
+  /** Display label for the workspace (directory basename). */
+  label: string;
+}
+
+export interface SpiritHostWorkspaces {
+  /** Lists existing workspaces known to Spirit. Requires the `"workspaces"` capability. */
+  list(): Promise<SpiritWorkspaceEntry[]>;
+  /** Subscribes to changes in the workspace list; returns an unsubscribe callback. Requires the `"workspaces"` capability. */
+  onChange(listener: (workspaces: SpiritWorkspaceEntry[]) => void): () => void;
+}
+
+export type SpiritSessionKind =
+  | "default"
+  | "subagent"
+  | "dream-collector"
+  | "automation"
+  | "side-chat";
+
+export type SpiritWorkspaceTarget = { kind: "workspace"; workspaceRoot: string } | { kind: "none" };
+
+export interface SpiritSessionInfo {
+  sessionId: string;
+  sessionKind: SpiritSessionKind;
+  /** Effective workspace root (user home directory when `workspaceBinding === "none"`). */
+  workspaceRoot: string;
+  workspaceBinding: "workspace" | "none";
+  workLocation: "local" | "worktree";
+  worktreePath?: string;
+  worktreeBranch?: string;
+}
+
+export interface SpiritMoveSessionWorkspaceResult {
+  /** True when the session was already in the requested target workspace and no change occurred. */
+  unchanged: boolean;
+  previousWorkspaceRoot: string;
+  previousWorkspaceBinding: "workspace" | "none";
+  session: SpiritSessionInfo;
+  /** True when the target workspace had untrusted hooks or workspace MCPs that the user denied. */
+  untrustedCapabilitiesSkipped?: boolean;
+}
+
+export interface SpiritHostSessions {
+  /** Returns live session metadata by ID, or `undefined` when not found. Requires the `"sessions"` capability. */
+  get(sessionId: string): Promise<SpiritSessionInfo | undefined>;
+  /** Moves a live session to another existing workspace or to no-workspace. Requires the `"sessions"` capability. */
+  moveWorkspace(
+    sessionId: string,
+    target: SpiritWorkspaceTarget,
+  ): Promise<SpiritMoveSessionWorkspaceResult>;
+}
+
 export interface SpiritDesktopActionHost {
   ui: SpiritDesktopViewHost;
   tabs: SpiritDesktopTabsHost;
   webViews: SpiritDesktopWebViewsHost;
   openExternal(url: string): Promise<void>;
   automationTriggers: SpiritDesktopAutomationTriggerHost;
+  workspaces: SpiritHostWorkspaces;
+  sessions: SpiritHostSessions;
 }
 
 export interface SpiritExtensionContext {
@@ -290,6 +351,10 @@ export interface SpiritExtensionContext {
     manifestPath: string;
     main: string;
   };
+  /** Host product branding info (for example `product.name === "Spirit"`). */
+  product: SpiritExtensionProductInfo;
+  /** Current resolved BCP 47 UI locale (for example `"en-US"`, `"zh-Hans-CN"`). */
+  readonly locale: string;
   host: SpiritDesktopActionHost;
   /** Aborted when this activated extension is disabled, removed, or replaced. */
   signal: AbortSignal;
@@ -356,14 +421,24 @@ export interface SpiritExtensionMcpServer {
   close(): Promise<void>;
 }
 
+export interface SpiritExtensionMcpServerContext {
+  host: SpiritDesktopActionHost;
+  /** Host product branding info (for example `product.name === "Spirit"`). */
+  product: SpiritExtensionProductInfo;
+  /** Current resolved BCP 47 UI locale (always reflects the latest host locale). */
+  readonly locale: string;
+  /** Aborted when this activated extension is disabled, removed, or replaced. */
+  signal: AbortSignal;
+}
+
 /**
  * Exported from `activate` as `mcpServers[name]` for each `contributes.mcp` entry whose
  * transport is `extension`. Called once per MCP client connection. `host` is not bound to a
  * window, so Desktop tab APIs default to the focused window.
  */
-export type SpiritExtensionMcpServerFactory = (context: {
-  host: SpiritDesktopActionHost;
-}) => SpiritExtensionMcpServer;
+export type SpiritExtensionMcpServerFactory = (
+  context: SpiritExtensionMcpServerContext,
+) => SpiritExtensionMcpServer;
 
 export interface SpiritDesktopWindowBridge {
   page: SpiritDesktopPageApi;

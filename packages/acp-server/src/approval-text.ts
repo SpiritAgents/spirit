@@ -1,7 +1,6 @@
 import type { JsonValue, ToolApprovalPrompt, ToolApprovalRequest } from "@spiritagent/agent-core";
 import { formatTitleFromId } from "@spiritagent/api/display-title";
 import { WELL_KNOWN_CASING_OVERRIDES } from "@spiritagent/api/well-known-casing";
-import { product } from "@spiritagent/product";
 
 function mcpDisplayName(id: string, title?: string): string {
   return (
@@ -72,7 +71,7 @@ function approvalRequestText(request: ToolApprovalRequest): string {
         `Overview length: ${request.overviewChars} characters`
       );
     case "mcp_access":
-      return `Allow ${product.name} to use ${request.subject}?`;
+      return request.body ? `${request.title}\n${request.body}` : request.title;
     case "lazy_tool_call": {
       const argsText =
         request.arguments === undefined ? "(none)" : JSON.stringify(request.arguments, null, 2);

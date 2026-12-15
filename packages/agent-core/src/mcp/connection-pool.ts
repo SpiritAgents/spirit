@@ -14,6 +14,7 @@ export const DEFAULT_MCP_POOL_IDLE_TIMEOUT_MS = 10 * 60_000;
 
 interface PooledMcpConnection {
   digest: string;
+  isExtensionTransport: boolean;
   connection: SdkMcpConnection;
   connectPromise?: Promise<SdkMcpConnection> | undefined;
   activeCalls: number;
@@ -183,7 +184,7 @@ export class McpConnectionPool {
       const targetOpener = options?.uiOpener;
       let acquiredOpener = false;
 
-      if (ownership) {
+      if (ownership && ownership.viewIds.length > 0) {
         while (
           entry.activeUiOpenerCount > 0 &&
           entry.activeUiOpener !== targetOpener &&
@@ -209,7 +210,7 @@ export class McpConnectionPool {
           ...(targetOpener ? { opener: targetOpener } : {}),
         });
       } else {
-        entry.connection.setSpiritUi({});
+        entry.connection.setSpiritUi(ownership ? { ownership } : {});
       }
 
       try {
@@ -345,6 +346,7 @@ export class McpConnectionPool {
       const ownership = this.hooks.getExtensionOwnership(server.name);
       const entry: PooledMcpConnection = {
         digest,
+        isExtensionTransport: server.transport.type === "extension",
         connection: new SdkMcpConnection(undefined, {
           mcpAppsUi: this.hooks.enableMcpApps,
           ...(this.hooks.extensionTransports
@@ -435,6 +437,15 @@ export class McpConnectionPool {
   }
 
   private scheduleIdleEviction(serverName: string, entry: PooledMcpConnection): void {
+    const capabilities = entry.connection.serverCapabilities;
+    if (
+      entry.isExtensionTransport &&
+      (capabilities?.tools?.listChanged === true || capabilities?.resources?.listChanged === true)
+    ) {
+      // In-process extension servers advertising dynamic list_changed stay connected until
+      // McpService.dispose() so notifications are never dropped by idle eviction.
+      return;
+    }
     const idleMs = this.hooks.idleTimeoutMs ?? DEFAULT_MCP_POOL_IDLE_TIMEOUT_MS;
     if (idleMs <= 0) {
       return;

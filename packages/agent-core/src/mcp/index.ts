@@ -11,6 +11,7 @@ export * from "./provider.js";
 export * from "./rust-wire.js";
 export * from "./runtime-env.js";
 export * from "./service.js";
+export * from "./session.js";
 export * from "./spirit-ui.js";
 export * from "./status-store.js";
 export * from "./types.js";

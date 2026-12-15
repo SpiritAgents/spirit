@@ -189,5 +189,41 @@ describe("buildApprovalPromptView", () => {
       title: "approval.title.createAutomationDaily(title=Daily Lint,time=09:30)",
       body: "Run lint checks every morning",
     });
+
+    const mcpAccessTitleOnly = buildApprovalPromptView(
+      {
+        kind: "tool",
+        request: {
+          kind: "mcp_access",
+          server: "browser",
+          title: "Allow Spirit to use https://example.com?",
+          serverTitle: "Browser",
+        },
+      },
+      "tool_call",
+      mockT,
+    );
+    expect(mcpAccessTitleOnly).toEqual({
+      title: "Allow Spirit to use https://example.com?",
+      body: "",
+    });
+
+    const mcpAccessWithBody = buildApprovalPromptView(
+      {
+        kind: "tool",
+        request: {
+          kind: "mcp_access",
+          server: "spirit",
+          title: "Allow Spirit to move this session?",
+          body: "/workspace/sample-project",
+        },
+      },
+      "tool_call",
+      mockT,
+    );
+    expect(mcpAccessWithBody).toEqual({
+      title: "Allow Spirit to move this session?",
+      body: "/workspace/sample-project",
+    });
   });
 });

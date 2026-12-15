@@ -27,6 +27,7 @@ import {
 import {
   grantedAccessKeysFromResult,
   type McpAccessCallContext,
+  type McpAccessResolveResult,
   type McpToolAccess,
 } from "./access.js";
 import {
@@ -69,6 +70,7 @@ import {
   retainUnoverlaidExtensionOwnership,
   type McpToolRequest,
 } from "./service-helpers.js";
+import { buildSpiritSessionCallMeta, type ActiveMcpSessionContext } from "./session.js";
 import {
   SPIRIT_UI_CALL_TOOL_TIMEOUT_MS,
   type ExtensionMcpServerOwnership,
@@ -123,6 +125,8 @@ export interface McpCallToolOptions {
   activeProvider?: ActiveMcpProviderContext;
   /** Rejects calls whose `spirit/provider` scope does not match `activeProvider`. */
   enforceProviderScope?: boolean;
+  /** Caller session context forwarded via `_meta["spirit/session"]` to authorized extension MCP servers. */
+  activeSession?: ActiveMcpSessionContext;
 }
 
 export interface McpServiceOptions {
@@ -171,6 +175,7 @@ export class McpService {
   private initialDiscoverySettled = false;
   private toolingInvalidationVersion = 0;
   private pendingInvalidationRefresh = false;
+  private pendingInvalidationForce = false;
   private extensionServerOwnershipStore: Record<string, ExtensionMcpServerOwnership> = {};
   private disposed = false;
   private readonly stopWatchingExtensionTransports: (() => void) | undefined;
@@ -316,15 +321,29 @@ export class McpService {
     return findToolIndexEntry(this.toolIndexStore, serverName, toolName)?.access;
   }
 
-  /** Asks the server for the approval subject of an access-scoped call. */
-  async resolveAccessSubject(
+  /** Asks the server whether an access-scoped call should skip approval or prompt with localized copy. */
+  async resolveAccess(
     serverName: string,
     toolName: string,
     args: Record<string, unknown>,
-  ): Promise<string> {
+    options?: {
+      locale?: string;
+      activeSession?: ActiveMcpSessionContext;
+    },
+  ): Promise<McpAccessResolveResult> {
     const server = await this.requireConnectableServer(serverName);
+    const ownership = this.extensionServerOwnershipStore[server.name];
+    if (server.transport.type !== "extension" || ownership?.extensionId === undefined) {
+      throw new McpConfigError(
+        `MCP server ${server.name} is not an owned extension server and cannot resolve spirit/access`,
+      );
+    }
+    const sessionMeta = buildSpiritSessionCallMeta(server, ownership, options?.activeSession);
     return this.pool.withConnection(server, (connection) =>
-      connection.resolveAccessSubject(toolName, args),
+      connection.resolveAccess(toolName, args, {
+        ...(options?.locale ? { locale: options.locale } : {}),
+        ...(sessionMeta ? { meta: sessionMeta } : {}),
+      }),
     );
   }
 
@@ -922,24 +941,29 @@ export class McpService {
         if (access && options?.access) {
           args = applyAccessBeforeCall(server.name, access, args ?? {}, options.access);
         }
+        const ownership = this.extensionServerOwnershipStore[server.name];
         const providerMeta = buildSpiritProviderCallMeta(
           effectiveScope,
           options?.activeProvider,
           ownerExtensionId,
         );
+        const sessionMeta = buildSpiritSessionCallMeta(server, ownership, options?.activeSession);
+        const callMeta =
+          providerMeta || sessionMeta ? { ...providerMeta, ...sessionMeta } : undefined;
+        const needsExtendedTimeout = Boolean(options?.uiOpener || sessionMeta);
         const result = await connection.callTool(
           request.toolName,
           args,
-          options?.uiOpener || providerMeta
+          needsExtendedTimeout || callMeta
             ? {
-                ...(options?.uiOpener ? { timeoutMs: SPIRIT_UI_CALL_TOOL_TIMEOUT_MS } : {}),
-                ...(providerMeta ? { meta: providerMeta } : {}),
+                ...(needsExtendedTimeout ? { timeoutMs: SPIRIT_UI_CALL_TOOL_TIMEOUT_MS } : {}),
+                ...(callMeta ? { meta: callMeta } : {}),
               }
             : undefined,
         );
-        if (access?.creates && access.scope && options?.access) {
+        if (access?.grant?.kind === "create" && options?.access) {
           for (const key of grantedAccessKeysFromResult(result)) {
-            options.access.grants.add(server.name, access.scope, key);
+            options.access.grants.add(server.name, access.grant.scope, key);
           }
         }
         this.statusStore.clearServerError(server.name);
@@ -1273,6 +1297,7 @@ export class McpService {
     this.disposed = true;
     this.stopWatchingExtensionTransports?.();
     this.pendingInvalidationRefresh = false;
+    this.pendingInvalidationForce = false;
     await this.pool.dispose();
   }
 
@@ -1310,16 +1335,37 @@ export class McpService {
     return scope === "user" || (scope === undefined && globalExtraServers.has(serverName));
   }
 
+  private isSharedGlobalCacheableServer(
+    server: ResolvedMcpServerConfig,
+    serverScopes: Record<string, McpConfigScope>,
+    globalExtraServers: ReadonlySet<string>,
+  ): boolean {
+    if (server.transport.type === "extension") {
+      // In-process extension servers have <1ms discovery and may publish dynamic tool schemas via
+      // notifications/tools/list_changed; keeping them outside the shared cache ensures every
+      // McpService owns its live connection and receives list_changed updates.
+      return false;
+    }
+    return this.isSharedGlobalServer(server.name, serverScopes, globalExtraServers);
+  }
+
   private invalidateToolingCacheForServer(serverName: string): void {
     this.toolingInvalidationVersion += 1;
     this.toolingCacheInitialized = false;
-    if (
-      this.isSharedGlobalServer(
-        serverName,
-        this.loadedConfigStore.serverScopes,
-        this.loadedConfigStore.globalExtraServers,
-      )
-    ) {
+    const resolved = this.loadedConfigStore.resolved[serverName];
+    const isSharedCacheable =
+      resolved !== undefined
+        ? this.isSharedGlobalCacheableServer(
+            resolved,
+            this.loadedConfigStore.serverScopes,
+            this.loadedConfigStore.globalExtraServers,
+          )
+        : this.isSharedGlobalServer(
+            serverName,
+            this.loadedConfigStore.serverScopes,
+            this.loadedConfigStore.globalExtraServers,
+          );
+    if (isSharedCacheable) {
       invalidateSharedUserMcpToolingCache();
     }
     if (this.disposed) {
@@ -1327,9 +1373,10 @@ export class McpService {
     }
     if (this.toolingRefreshPromise) {
       this.pendingInvalidationRefresh = true;
+      this.pendingInvalidationForce = this.pendingInvalidationForce || isSharedCacheable;
       return;
     }
-    this.launchBackgroundRefresh(true);
+    this.launchBackgroundRefresh(isSharedCacheable);
   }
 
   private async refreshToolingCaches(force = false): Promise<void> {
@@ -1345,8 +1392,8 @@ export class McpService {
         continue;
       }
       if (
-        this.isSharedGlobalServer(
-          server.name,
+        this.isSharedGlobalCacheableServer(
+          server,
           this.loadedConfigStore.serverScopes,
           this.loadedConfigStore.globalExtraServers,
         )
@@ -1587,6 +1634,7 @@ export class McpService {
 
     this.toolingCacheInitialized = false;
     this.pendingInvalidationRefresh = false;
+    this.pendingInvalidationForce = false;
     // Only prime from disk on cold start before any resolved config exists; on subsequent
     // refreshes keep the previous resolved snapshot (including extension MCP servers) intact
     // until `refreshToolingCaches()` atomically swaps in the new discovery results.
@@ -1599,8 +1647,10 @@ export class McpService {
         this.toolingRefreshPromise = undefined;
       }
       if (!this.disposed && this.pendingInvalidationRefresh) {
+        const nextForce = this.pendingInvalidationForce;
         this.pendingInvalidationRefresh = false;
-        this.launchBackgroundRefresh(true);
+        this.pendingInvalidationForce = false;
+        this.launchBackgroundRefresh(nextForce);
       }
     });
     void settledPromise.catch((error) => {
@@ -1675,8 +1725,9 @@ export class McpService {
     const mode = this.serviceOptions.enableMcpApps === true ? "mcp-apps" : "headless";
     const entries = Object.entries(resolved)
       .filter(
-        ([name, server]) =>
-          server.enabled && this.isSharedGlobalServer(name, serverScopes, globalExtraServers),
+        ([, server]) =>
+          server.enabled &&
+          this.isSharedGlobalCacheableServer(server, serverScopes, globalExtraServers),
       )
       .sort(([left], [right]) => left.localeCompare(right))
       .map(([name, server]) => {
@@ -1693,14 +1744,7 @@ export class McpService {
                   ? { cwd: server.transport.cwd }
                   : {}),
               }
-            : server.transport.type === "extension"
-              ? {
-                  ...server.transport,
-                  available: Boolean(
-                    this.serviceOptions.extensionTransports?.isAvailable(server.transport),
-                  ),
-                }
-              : server.transport;
+            : server.transport;
         return {
           name,
           displayName: server.displayName,

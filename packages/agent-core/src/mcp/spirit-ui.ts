@@ -7,6 +7,8 @@ export const SPIRIT_UI_CALL_TOOL_TIMEOUT_MS = 24 * 60 * 60 * 1000;
 export interface ExtensionMcpServerOwnership {
   extensionId: string;
   viewIds: readonly string[];
+  /** True only when the owning extension declared the `"sessions"` capability and hosts this server in-process. */
+  sessionContext?: boolean;
 }
 
 export interface McpUiOpenRequest {

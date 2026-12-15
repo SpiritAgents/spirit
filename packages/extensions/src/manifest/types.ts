@@ -58,6 +58,8 @@ export const SUPPORTED_HOST_EXTENSION_REQUESTED_CAPABILITIES = [
   "hooks",
   "skills",
   "rules",
+  "workspaces",
+  "sessions",
 ] as const;
 
 export const SUPPORTED_HOST_EXTENSION_SETTING_TYPES = [
@@ -446,6 +448,10 @@ export interface RunExtensionRequest<THostApi> {
   logger?: Pick<Console, "error" | "log">;
 }
 
+export interface HostExtensionProductInfo {
+  readonly name: string;
+}
+
 export interface HostExtensionRuntimeInfo {
   id: string;
   name: string;
@@ -476,6 +482,8 @@ export interface HostExtensionSecretsAccessor {
 export interface HostExtensionActivationContext<THostApi> {
   signal: AbortSignal;
   extension: HostExtensionRuntimeInfo;
+  product: HostExtensionProductInfo;
+  readonly locale: string;
   host: THostApi;
   log(message: string): void;
   settings: HostExtensionSettingsAccessor;
@@ -503,6 +511,8 @@ export interface HostExtensionPageContext {
 export interface HostExtensionTabRequestContext<THostApi> {
   signal: AbortSignal;
   extension: HostExtensionRuntimeInfo;
+  product: HostExtensionProductInfo;
+  readonly locale: string;
   host: THostApi;
   contributionId: string;
   instanceId: string;
@@ -550,6 +560,8 @@ export interface DispatchExtensionWebViewEventRequest<THostApi> {
 export interface HostExtensionActionExecutionContext<THostApi> {
   signal: AbortSignal;
   extension: HostExtensionRuntimeInfo;
+  product: HostExtensionProductInfo;
+  readonly locale: string;
   host: THostApi;
   actionId: string;
   params?: unknown;
@@ -659,9 +671,12 @@ export interface HostExtensionMcpServer {
   close(): Promise<void>;
 }
 
-/** Called once per MCP client connection with an unbound host API and optional provider instances accessor. */
+/** Called once per MCP client connection with an unbound host API, product info, live locale, lifecycle signal, and optional provider instances accessor. */
 export type HostExtensionMcpServerFactory = (context: {
   host: unknown;
+  product: HostExtensionProductInfo;
+  readonly locale: string;
+  signal: AbortSignal;
   providerInstances?: HostExtensionProviderInstancesAccessor;
 }) => HostExtensionMcpServer;
 
