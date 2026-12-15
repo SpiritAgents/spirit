@@ -36,5 +36,8 @@
     "pickerToggle": "要素選択 / 矩形選択",
     "resizeDevtoolsWidth": "DevTools 幅のリサイズ",
     "dismissError": "エラーを閉じる"
+  },
+  "approval": {
+    "useResource": "{{product.name}} に {{subject}} の使用を許可しますか？"
   }
 }

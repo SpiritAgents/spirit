@@ -36,5 +36,8 @@
     "pickerToggle": "Sélection / rectangle",
     "resizeDevtoolsWidth": "Redimensionner la largeur des DevTools",
     "dismissError": "Ignorer l'erreur"
+  },
+  "approval": {
+    "useResource": "Autoriser {{product.name}} à utiliser {{subject}} ?"
   }
 }

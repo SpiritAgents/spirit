@@ -36,5 +36,8 @@
     "pickerToggle": "Seleccionar / marquesina",
     "resizeDevtoolsWidth": "Cambiar ancho de DevTools",
     "dismissError": "Cerrar error"
+  },
+  "approval": {
+    "useResource": "¿Permitir a {{product.name}} usar {{subject}}?"
   }
 }

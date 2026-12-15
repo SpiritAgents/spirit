@@ -282,17 +282,18 @@ Un serveur MCP qui ne doit être exposé que lorsqu'un fournisseur précis est a
 - **Déclaration par outil :** définissez `_meta["spirit/provider"] = { "provider": "<providerId>" }` sur un outil individuel dans `tools/list` pour restreindre cet outil indépendamment.
 - **Liaison d'appartenance et instance active :** pour les serveurs MCP fournis par une extension, {{product.name|mdx}} associe le `provider` déclaré à l'extension propriétaire (`(extensionId, providerId)`), filtre `<mcp_catalog>`, le Code Mode et l'exécution par session, et joint `_meta["spirit/provider"] = { "instanceId": "<activeInstanceId>" }` à `tools/call` afin que les fournisseurs multi-instances utilisent l'instance active. Les serveurs ne déclarant pas `spirit/provider` restent disponibles pour tous les fournisseurs.
 
-### Approbations par ressource (`spirit/access`)
+### Approbations contrôlées par l'extension (`spirit/access`)
 
-Tout outil MCP peut déclarer `_meta["spirit/access"]` afin que la personne approuve une ressource une fois par session plutôt qu'à chaque appel :
+Tout outil MCP peut déclarer `_meta["spirit/access"]` pour contrôler la granularité des approbations et fournir des messages d'approbation localisés :
 
 | Déclaration                                            | Effet                                                                                                                                                                          |
 | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `{ "scope": "tab", "argument": "tabId" }`              | L'appel utilise la ressource désignée par cet argument chaîne. Le premier appel sur une clé demande l'approbation ; ensuite, tous les outils du serveur ayant le même scope et la même clé s'exécutent sans demander |
 | `{ "scope": "tab", "creates": true }`                  | Chaque appel demande l'approbation. Les clés que le résultat liste dans `_meta["spirit/access"].granted` sont approuvées pour la session                                       |
+| `{ "perCall": true }`                                | Chaque appel demande l'approbation (sauf si le contournement d'approbation est actif ou si `spirit/access/resolve` renvoie `{ "skip": true }`)      |
 | `"paths": [{ "argument": "paths", "access": "read" }]` | Les arguments de chemin de type chaîne ou tableau de chaînes sont autorisés comme pour `read_file` et transmis sous forme de chemins absolus canoniques                         |
 
-Avant de demander, {{product.name|mdx}} envoie la requête `spirit/access/resolve` avec `{ name, arguments }`. Répondez `{ subject }`, le court texte affiché dans l'approbation (« Autoriser {{product.name|mdx}} à utiliser `{subject}` ? »), ou une erreur si la ressource n'existe pas, ce qui fait échouer l'appel sans demander. Les approbations restent en mémoire pour la session racine et sont partagées avec ses sous-agents. Un appel qui nécessiterait plusieurs approbations à la fois (une nouvelle ressource et un fichier hors du workspace) est refusé.
+Avant de demander, {{product.name|mdx}} envoie la requête `spirit/access/resolve` avec `{ name, arguments, locale }` (et `_meta["spirit/session"]` pour les serveurs de transport `extension` déclarant la capacité `sessions`). Répondez `{ title, body? }` avec le texte d'approbation localisé, `{ skip: true }` pour autoriser l'appel sans demander, ou une erreur si la requête est invalide, ce qui fait échouer l'appel sans demander. Les approbations restent en mémoire pour la session racine et sont partagées avec ses sous-agents. Un appel qui nécessiterait plusieurs approbations à la fois (une nouvelle ressource et un fichier hors du workspace) est refusé.
 
 ### Débogueur de vues web Desktop
 

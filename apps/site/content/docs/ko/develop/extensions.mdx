@@ -281,17 +281,18 @@ export const mcpServers = {
 - **도구 수준 선언:** `tools/list`의 개별 도구에 `_meta["spirit/provider"] = { "provider": "<providerId>" }`를 지정하여 도구 단위로 노출 범위를 제어할 수 있습니다.
 - **소유권 바인딩 및 활성 인스턴스 컨텍스트:** 확장이 제공한 MCP 서버의 경우 {{product.name|mdx}}가 선언된 `provider`를 소유 확장(`(extensionId, providerId)`)에 바인딩하고 세션별로 `<mcp_catalog>`, Code Mode 및 실행을 필터링하며 `tools/call`에 `_meta["spirit/provider"] = { "instanceId": "<activeInstanceId>" }`를 첨부해 다중 인스턴스 프로바이더가 활성 인스턴스의 자격 증명과 엔드포인트를 사용하도록 합니다. `spirit/provider`를 선언하지 않은 서버는 계속 모든 프로바이더에서 사용할 수 있습니다.
 
-### 리소스별 승인(`spirit/access`)
+### 확장이 제어하는 승인(`spirit/access`)
 
-모든 MCP 도구는 `_meta["spirit/access"]`를 선언하여, 사용자가 호출할 때마다가 아니라 세션당 한 번만 리소스를 승인하도록 할 수 있습니다.
+모든 MCP 도구는 `_meta["spirit/access"]`를 선언하여 승인 단위를 제어하고 현지화된 승인 문구를 제공할 수 있습니다.
 
 | 선언                                                   | 효과                                                                                                                                                |
 | ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `{ "scope": "tab", "argument": "tabId" }`              | 호출은 해당 문자열 인수가 가리키는 리소스를 사용합니다. 키에 대한 첫 호출에서 확인을 요청하고, 이후에는 같은 scope와 키를 가진 해당 서버의 모든 도구가 묻지 않고 실행됩니다. |
 | `{ "scope": "tab", "creates": true }`                  | 호출할 때마다 확인을 요청합니다. 결과가 `_meta["spirit/access"].granted`에 나열한 키는 해당 세션 동안 승인됩니다.                                   |
+| `{ "perCall": true }`                                | 호출할 때마다 확인을 요청합니다(승인 우회가 활성화되었거나 `spirit/access/resolve`가 `{ "skip": true }`를 반환한 경우 제외).                              |
 | `"paths": [{ "argument": "paths", "access": "read" }]` | 문자열 또는 문자열 배열 형식의 경로 인수는 `read_file`과 같은 방식으로 승인되며, 정규화된 절대 경로로 전달됩니다.                                   |
 
-확인을 요청하기 전에 {{product.name|mdx}}는 `{ name, arguments }`와 함께 `spirit/access/resolve` 요청을 보냅니다. 승인 창에 표시할 짧은 텍스트인 `{ subject }`("{{product.name|mdx}} 앱의 `{subject}` 사용을 허용하시겠습니까?")를 반환하거나, 리소스가 없으면 오류를 반환하세요. 오류를 반환하면 묻지 않고 호출이 실패합니다. 승인은 루트 세션의 메모리에 유지되며 하위 에이전트와 공유됩니다. 한 번에 여러 승인이 필요한 호출(새 리소스와 워크스페이스 외부 파일)은 거부됩니다.
+확인을 요청하기 전에 {{product.name|mdx}}는 `{ name, arguments, locale }`와 함께 `spirit/access/resolve` 요청을 보냅니다(`sessions` 기능을 선언한 `extension` 전송 서버에는 `_meta["spirit/session"]`도 함께 전달됩니다). 현지화된 승인 문구인 `{ title, body? }`, 확인 없이 허용하는 `{ skip: true }`, 또는 요청이 유효하지 않으면 오류를 반환하세요. 오류를 반환하면 묻지 않고 호출이 실패합니다. 승인은 루트 세션의 메모리에 유지되며 하위 에이전트와 공유됩니다. 한 번에 여러 승인이 필요한 호출(새 리소스와 워크스페이스 외부 파일)은 거부됩니다.
 
 ### Desktop 웹 뷰 디버거
 

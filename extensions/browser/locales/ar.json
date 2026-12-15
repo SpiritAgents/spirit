@@ -36,5 +36,8 @@
     "pickerToggle": "اختيار / تحديد بإطار",
     "resizeDevtoolsWidth": "تغيير عرض DevTools",
     "dismissError": "إغلاق الخطأ"
+  },
+  "approval": {
+    "useResource": "هل تسمح لـ {{product.name}} باستخدام {{subject}}؟"
   }
 }

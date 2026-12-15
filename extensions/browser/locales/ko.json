@@ -36,5 +36,8 @@
     "pickerToggle": "선택 / 영역 선택",
     "resizeDevtoolsWidth": "DevTools 너비 조정",
     "dismissError": "오류 닫기"
+  },
+  "approval": {
+    "useResource": "{{product.name}} 앱의 {{subject}} 사용을 허용하시겠습니까?"
   }
 }

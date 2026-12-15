@@ -4,9 +4,10 @@ import { InMemoryTransport } from "@modelcontextprotocol/server";
 import type { SpiritDesktopActionHost } from "@spiritagent/extension-sdk";
 import { test } from "vitest";
 
+import { formatBrowserUseResourceApproval } from "../locales.js";
 import { createBrowserMcpServer } from "./browser-mcp-server.js";
 
-function fakeHost(): SpiritDesktopActionHost {
+function fakeHost(tabUrl = "https://example.com/inbox?token=1"): SpiritDesktopActionHost {
   return {
     tabs: {
       list: async () => [
@@ -18,7 +19,7 @@ function fakeHost(): SpiritDesktopActionHost {
           instanceId: "tab-1",
           channelId: "channel-1",
           scope: { kind: "window-shared" },
-          initialParams: { url: "https://example.com/inbox?token=1" },
+          initialParams: { url: tabUrl },
           tabTitle: "Inbox",
           windowId: "main",
           active: true,
@@ -33,9 +34,12 @@ function fakeHost(): SpiritDesktopActionHost {
 }
 
 /** Sends JSON-RPC requests to the server over an in-memory pair. */
-async function connect() {
+async function connect(productName = "Spirit", tabUrl?: string) {
   const [client, serverSide] = InMemoryTransport.createLinkedPair();
-  const server = createBrowserMcpServer(fakeHost());
+  const server = createBrowserMcpServer({
+    host: fakeHost(tabUrl),
+    product: { name: productName },
+  });
   await server.connect(serverSide);
   const pending = new Map<number, (message: Record<string, unknown>) => void>();
   client.onmessage = (message) => {
@@ -87,19 +91,34 @@ test("declares spirit/access on every tab tool and resolves approval subjects", 
       }
     }
 
-    const openSubject = await request("spirit/access/resolve", {
+    const openPrompt = await request("spirit/access/resolve", {
       name: "tabs.open",
       arguments: { url: "localhost.test:8080/app" },
+      locale: "en-US",
     });
-    assert.deepEqual(openSubject.result, { subject: "https://localhost.test:8080" });
-    const tabSubject = await request("spirit/access/resolve", {
+    assert.deepEqual(openPrompt.result, {
+      title: "Allow Spirit to use https://localhost.test:8080?",
+    });
+    const tabPrompt = await request("spirit/access/resolve", {
       name: "snapshot",
       arguments: { tabId: "tab-1" },
+      locale: "en-US",
     });
-    assert.deepEqual(tabSubject.result, { subject: "https://example.com" });
+    assert.deepEqual(tabPrompt.result, {
+      title: "Allow Spirit to use https://example.com?",
+    });
+    const localizedPrompt = await request("spirit/access/resolve", {
+      name: "snapshot",
+      arguments: { tabId: "tab-1" },
+      locale: "zh-Hans-CN",
+    });
+    assert.deepEqual(localizedPrompt.result, {
+      title: "是否允许 Spirit 使用 https://example.com？",
+    });
     const missing = await request("spirit/access/resolve", {
       name: "snapshot",
       arguments: { tabId: "missing" },
+      locale: "en-US",
     });
     assert.match(String((missing.error as { message?: string })?.message), /Unknown browser tab/);
 
@@ -115,6 +134,56 @@ test("declares spirit/access on every tab tool and resolves approval subjects", 
       canGoForward: false,
       active: true,
     });
+  } finally {
+    await close();
+  }
+});
+
+test("interpolates custom product name in localized approval prompts", async () => {
+  const { request, close } = await connect("Acme Agent");
+  try {
+    const prompt = await request("spirit/access/resolve", {
+      name: "snapshot",
+      arguments: { tabId: "tab-1" },
+      locale: "ja",
+    });
+    assert.deepEqual(prompt.result, {
+      title: "Acme Agent に https://example.com の使用を許可しますか？",
+    });
+  } finally {
+    await close();
+  }
+});
+
+test("preserves $-patterns and ignores Object.prototype locale keys in approval prompts", async () => {
+  const dollarProduct = "Spirit $$ $& $` $'";
+  const dollarUrl = "file:///a$$b/$&/c$`d/$'e";
+  const { request, close } = await connect(dollarProduct, dollarUrl);
+  try {
+    const prompt = await request("spirit/access/resolve", {
+      name: "snapshot",
+      arguments: { tabId: "tab-1" },
+      locale: "en-US",
+    });
+    assert.deepEqual(prompt.result, {
+      title: `Allow ${dollarProduct} to use ${dollarUrl}?`,
+    });
+
+    for (const protoLocale of ["constructor", "toString", "valueOf", "hasOwnProperty-xx"]) {
+      const fallback = await request("spirit/access/resolve", {
+        name: "snapshot",
+        arguments: { tabId: "tab-1" },
+        locale: protoLocale,
+      });
+      assert.deepEqual(fallback.result, {
+        title: `Allow ${dollarProduct} to use ${dollarUrl}?`,
+      });
+    }
+
+    assert.equal(
+      formatBrowserUseResourceApproval("constructor", dollarProduct, dollarUrl),
+      `Allow ${dollarProduct} to use ${dollarUrl}?`,
+    );
   } finally {
     await close();
   }

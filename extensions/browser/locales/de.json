@@ -36,5 +36,8 @@
     "pickerToggle": "Auswählen / Markieren",
     "resizeDevtoolsWidth": "DevTools-Breite anpassen",
     "dismissError": "Fehler schließen"
+  },
+  "approval": {
+    "useResource": "Darf {{product.name}} {{subject}} verwenden?"
   }
 }

@@ -727,8 +727,7 @@
       "editFile": "Datei bearbeiten",
       "deleteFile": "Datei löschen",
       "applyPatch": "Patch anwenden",
-      "lazyToolCall": "tool_call",
-      "useResource": "Darf {{product.name}} {{subject}} verwenden?"
+      "lazyToolCall": "tool_call"
     },
     "field": {
       "path": "Pfad: {{path}}",
@@ -1088,8 +1087,7 @@
         "readFile": "Darf {{product.name}} {{path}} lesen?",
         "listDirectory": "Darf {{product.name}} den Inhalt von {{path}} auflisten?",
         "mcpTool": "Darf {{product.name}} {{tool}} aus {{server}} aufrufen?",
-        "tool": "Darf {{product.name}} {{tool}} aufrufen?",
-        "useResource": "Darf {{product.name}} {{subject}} verwenden?"
+        "tool": "Darf {{product.name}} {{tool}} aufrufen?"
       }
     },
     "askQuestions": {

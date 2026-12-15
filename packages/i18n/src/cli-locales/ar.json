@@ -97,7 +97,6 @@
   "tui.tool.approval.field.server": "الخادم: %{server}",
   "tui.tool.approval.field.no_arguments": "(لا يوجد)",
   "tui.tool.approval.web_fetch_warning": "سيدخل محتوى الصفحة في المحادثة؛ تأكّد من موثوقية المصدر — قد تحاول الصفحات الضارّة تنفيذ حقن موجّهات.",
-  "tui.tool.approval.use_resource": "هل تسمح لـ %{product_name} باستخدام %{subject}؟",
   "tui.tool.approval.hook_fallback": "طلب الخطاف الموافقة على %{tool}.",
   "tui.tool.approval.level.default": "الموافقة الافتراضية",
   "tui.tool.approval.level.bypass": "تجاوز الموافقة",
