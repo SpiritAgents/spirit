@@ -342,6 +342,39 @@ export interface SpiritDesktopActionHost {
   sessions: SpiritHostSessions;
 }
 
+export type SpiritContributionPointMode = "list" | "declarative";
+
+export type SpiritContributionPointIcon =
+  | { type: "spirit"; name: string }
+  | { type: "file"; path: string; monochrome?: boolean }
+  | { type: "image"; dataUrl: string; monochrome?: boolean };
+
+export interface SpiritContributionPointDefinition {
+  readonly id: string;
+  readonly mode: SpiritContributionPointMode;
+  readonly displayName: string;
+  readonly description?: string;
+  readonly icon?: SpiritContributionPointIcon;
+  readonly ownerExtensionId: string;
+  readonly ownerExtensionName: string;
+}
+
+export interface SpiritContributionPointEntry<T = unknown> {
+  readonly extensionId: string;
+  readonly extensionName: string;
+  readonly value: T;
+}
+
+export interface SpiritContributionPointsRegistry {
+  list<T = unknown>(pointId: string): readonly SpiritContributionPointEntry<T>[];
+  onDidChange<T = unknown>(
+    pointId: string,
+    listener: (entries: readonly SpiritContributionPointEntry<T>[]) => void,
+  ): () => void;
+  getDefinition(pointId: string): SpiritContributionPointDefinition | undefined;
+  listDefinitions(): readonly SpiritContributionPointDefinition[];
+}
+
 export interface SpiritExtensionContext {
   extension: {
     id: string;
@@ -356,6 +389,8 @@ export interface SpiritExtensionContext {
   /** Current resolved BCP 47 UI locale (for example `"en-US"`, `"zh-Hans-CN"`). */
   readonly locale: string;
   host: SpiritDesktopActionHost;
+  /** Live registry of self-registered extension contribution points and enabled contributors. */
+  contributionPoints: SpiritContributionPointsRegistry;
   /** Aborted when this activated extension is disabled, removed, or replaced. */
   signal: AbortSignal;
   log(message: string): void;

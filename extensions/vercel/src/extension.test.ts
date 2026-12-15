@@ -63,6 +63,12 @@ function fixture() {
     },
     product: { name: "Spirit" },
     locale: "en-US",
+    contributionPoints: {
+      list: () => [],
+      onDidChange: () => () => {},
+      getDefinition: () => undefined,
+      listDefinitions: () => [],
+    },
     signal: controller.signal,
     log(message) {
       logs.push(message);
