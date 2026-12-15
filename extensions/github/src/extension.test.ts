@@ -40,6 +40,7 @@ function fixture() {
       getDefinition: () => undefined,
       listDefinitions: () => [],
     },
+    apis: {} as SpiritExtensionContext["apis"],
     signal: controller.signal,
     log() {},
     host: {

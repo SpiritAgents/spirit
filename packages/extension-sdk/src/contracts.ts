@@ -375,6 +375,28 @@ export interface SpiritContributionPointsRegistry {
   listDefinitions(): readonly SpiritContributionPointDefinition[];
 }
 
+/** Accessor for versioned runtime APIs declared under `manifest.consumes`. */
+export interface SpiritExtensionApis {
+  /**
+   * Synchronously returns the resolved exported API declared in `manifest.consumes`,
+   * or `undefined` when an optional dependency is absent.
+   * Throws if `apiId` is not declared in `manifest.consumes`.
+   */
+  get<T = unknown>(apiId: string): T | undefined;
+  /**
+   * Resolves a declared `manifest.consumes` API on demand, activating a compatible
+   * enabled provider if needed (for example, an optional provider enabled later).
+   * Throws if `apiId` is not declared in `manifest.consumes`.
+   */
+  resolve<T = unknown>(apiId: string): Promise<T | undefined>;
+  /**
+   * Returns the resolved provider's exported semver version for a declared
+   * `manifest.consumes` API, or `undefined` when an optional dependency is absent.
+   * Throws if `apiId` is not declared in `manifest.consumes`.
+   */
+  getVersion(apiId: string): string | undefined;
+}
+
 export interface SpiritExtensionContext {
   extension: {
     id: string;
@@ -391,6 +413,8 @@ export interface SpiritExtensionContext {
   host: SpiritDesktopActionHost;
   /** Live registry of self-registered extension contribution points and enabled contributors. */
   contributionPoints: SpiritContributionPointsRegistry;
+  /** Versioned APIs exposed by other extensions and declared under `manifest.consumes`. */
+  apis: SpiritExtensionApis;
   /** Aborted when this activated extension is disabled, removed, or replaced. */
   signal: AbortSignal;
   log(message: string): void;
