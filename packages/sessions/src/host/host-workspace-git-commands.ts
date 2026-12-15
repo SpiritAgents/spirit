@@ -20,6 +20,7 @@ import type {
   DesktopDreamOverviewItem,
   DesktopGitSnapshot,
   DesktopSnapshot,
+  DesktopWorkspaceListItem,
   GitHistorySnapshot,
   GitCommitMessageSnapshot,
   GitWorkingTreeSnapshot,
@@ -69,18 +70,13 @@ import {
   trashWorkspaceEntry as trashWorkspaceEntryOnDisk,
   type WorkspaceEntryKind,
 } from "@spiritagent/workspace/workspace-file-operations";
-import {
-  mergeRecentWorkspaceRoots,
-  removeRecentWorkspaceRoot,
-  saveConfig,
-  spiritDataDir,
-  type DesktopConfigFile,
-} from "./storage.js";
+import { spiritDataDir, type DesktopConfigFile } from "./storage.js";
 import type { EphemeralSessionRecord } from "./sessions.js";
 import { listDaemonSessions } from "./daemon-sessions.js";
 
 interface HostWorkspaceGitState {
   workspaceRoot: string;
+  availableWorkspaces: DesktopWorkspaceListItem[];
   config: DesktopConfigFile;
   git: DesktopGitSnapshot;
   ephemeralSessions: EphemeralSessionRecord[];
@@ -111,6 +107,8 @@ export interface HostWorkspaceGitCommandContext {
   hasState(): boolean;
   buildSnapshot(): DesktopSnapshot;
   clearCodeCompletionStateForWorkspace(workspaceRoot: string): void;
+  rememberWorkspaceInDaemon(workspaceRoot: string): Promise<DesktopWorkspaceListItem[]>;
+  forgetWorkspaceInDaemon(workspaceRoot: string): Promise<DesktopWorkspaceListItem[]>;
   allowedHostFileRoots?: () => readonly string[];
 }
 
@@ -128,11 +126,8 @@ export async function rememberWorkspaceRootCommand(
     }
 
     const state = ctx.requireState();
-    state.config = {
-      ...state.config,
-      recentWorkspaces: mergeRecentWorkspaceRoots(state.config.recentWorkspaces, workspaceRoot),
-    };
-    await saveConfig(state.config);
+    const workspaces = await ctx.rememberWorkspaceInDaemon(workspaceRoot);
+    state.availableWorkspaces = workspaces;
     return ctx.buildSnapshot();
   });
 }
@@ -152,11 +147,8 @@ export async function forgetWorkspaceRootCommand(
 
     const state = ctx.requireState();
     ctx.clearCodeCompletionStateForWorkspace(workspaceRoot);
-    state.config = {
-      ...state.config,
-      recentWorkspaces: removeRecentWorkspaceRoot(state.config.recentWorkspaces, workspaceRoot),
-    };
-    await saveConfig(state.config);
+    const workspaces = await ctx.forgetWorkspaceInDaemon(workspaceRoot);
+    state.availableWorkspaces = workspaces;
     return ctx.buildSnapshot();
   });
 }
@@ -505,6 +497,11 @@ function hostTextFileAccessOptionsForContext(ctx: HostWorkspaceGitCommandContext
   const allowedRoots = new Set<string>();
   if (state.workspaceRoot?.trim()) {
     allowedRoots.add(state.workspaceRoot.trim());
+  }
+  for (const entry of state.availableWorkspaces) {
+    if (entry.path?.trim()) {
+      allowedRoots.add(entry.path.trim());
+    }
   }
   for (const root of state.config.recentWorkspaces ?? []) {
     if (root?.trim()) {

@@ -31,6 +31,13 @@ pub(crate) enum PendingApprovalKind {
     Manual,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct PendingWorkspaceChange {
+    pub(crate) workspace_root: String,
+    pub(crate) workspace_binding: String,
+    pub(crate) git_branch: Option<String>,
+}
+
 pub(crate) struct RuntimeSyncState {
     pub(crate) session: SessionModel,
     pub(crate) pending_aux_state: Option<PendingAssistantAux>,
@@ -45,6 +52,8 @@ pub(crate) struct RuntimeSyncState {
     pub(crate) desktop_timeline_resync_pending: bool,
     /// Latest `session.titleUpdated` title for this session; TUI takes and applies it.
     pub(crate) pending_session_title: Option<String>,
+    /// Latest `session.workspaceChanged` notification for this session; TUI takes and applies it.
+    pub(crate) pending_workspace_change: Option<PendingWorkspaceChange>,
     pub(crate) events: VecDeque<RuntimeEvent>,
     task_output: HashMap<String, TaskOutput>,
     tool_output_stream: HashMap<String, TaskOutput>,
@@ -69,6 +78,7 @@ impl RuntimeSyncState {
             subagent_message_cache: HashMap::new(),
             desktop_timeline_resync_pending: false,
             pending_session_title: None,
+            pending_workspace_change: None,
             events: VecDeque::new(),
             task_output: HashMap::new(),
             tool_output_stream: HashMap::new(),

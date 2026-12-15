@@ -1,0 +1,24 @@
+{
+  "metadata": {
+    "displayName": "Spirit",
+    "description": "Управление рабочими пространствами, сессиями и функциями Spirit.",
+    "keywords": {
+      "spirit": "spirit",
+      "workspace": "рабочее пространство",
+      "session": "сессия"
+    }
+  },
+  "mcp": {
+    "spirit": {
+      "displayName": "Spirit"
+    }
+  },
+  "approval": {
+    "moveWorkspace": {
+      "title": "Разрешить {{product.name}} переместить эту сессию в {{workspace}}?"
+    },
+    "moveWorkspaceNone": {
+      "title": "Разрешить {{product.name}} переместить эту сессию в «Без рабочего пространства»?"
+    }
+  }
+}

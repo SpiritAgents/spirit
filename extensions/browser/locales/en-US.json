@@ -36,5 +36,8 @@
     "pickerToggle": "Pick / Marquee",
     "resizeDevtoolsWidth": "Resize DevTools width",
     "dismissError": "Dismiss Error"
+  },
+  "approval": {
+    "useResource": "Allow {{product.name}} to use {{subject}}?"
   }
 }

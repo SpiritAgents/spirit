@@ -23,6 +23,7 @@ import {
   type HostExtensionManager,
   type HostInstalledExtension,
 } from "@spiritagent/extensions";
+import type { WorkspaceCapabilityTrustRequest } from "@spiritagent/api/workspace-trust";
 import { createHookRunner } from "@spiritagent/hooks";
 import {
   loadHostInstructionMetadata,
@@ -40,6 +41,7 @@ export interface RuntimeInstructionAssemblyOptions {
   workspaceRoot: string;
   spiritDataDir: string;
   isDreamCollector: boolean;
+  includeWorkspaceScope?: boolean;
   agentMode?: AgentMode;
   activePlanPath?: string;
   mcpService: McpService;
@@ -187,7 +189,11 @@ export async function createRuntimeInstructionState(
     const [installed, metadata] = await Promise.all([
       refreshExtensionPromptSnapshot(),
       loadHostInstructionMetadata(
-        { workspaceRoot, spiritDataDir },
+        {
+          workspaceRoot,
+          spiritDataDir,
+          ...(options.includeWorkspaceScope === false ? { includeWorkspaceScope: false } : {}),
+        },
         {
           agentMode: options.agentMode ?? "agent",
           activePlanPath: options.activePlanPath ?? "",
@@ -210,7 +216,11 @@ export async function createRuntimeInstructionState(
     }
     toolExecutor.setAgentModeToolExposure(mode);
     const refreshed = await loadHostInstructionMetadata(
-      { workspaceRoot, spiritDataDir },
+      {
+        workspaceRoot,
+        spiritDataDir,
+        ...(options.includeWorkspaceScope === false ? { includeWorkspaceScope: false } : {}),
+      },
       {
         agentMode: mode,
         activePlanPath: currentPlanMetadata?.path ?? "",
@@ -224,7 +234,11 @@ export async function createRuntimeInstructionState(
       return;
     }
     const refreshed = await loadHostInstructionMetadata(
-      { workspaceRoot, spiritDataDir },
+      {
+        workspaceRoot,
+        spiritDataDir,
+        ...(options.includeWorkspaceScope === false ? { includeWorkspaceScope: false } : {}),
+      },
       {
         agentMode: mode,
         activePlanPath: currentPlanMetadata?.path ?? "",
@@ -316,13 +330,11 @@ export function resolveRuntimeAttribution(
 export function createRuntimeHookRunner(input: {
   spiritDataDir: string;
   workspaceRoot: string;
+  allowWorkspaceHooks?: boolean;
   log: (message: string) => void;
-  requestWorkspaceCapabilityTrust?: (request: {
-    workspaceRoot: string;
-    contentHash: string;
-    hashChanged: boolean;
-    hooks: Array<{ event: string; command: string; resolvedPath: string }>;
-  }) => Promise<"allowOnce" | "deny" | "alwaysTrust">;
+  requestWorkspaceCapabilityTrust?: (
+    request: WorkspaceCapabilityTrustRequest,
+  ) => Promise<"allowOnce" | "deny" | "alwaysTrust">;
   extensionManager?: HostExtensionManager;
   extensionStateStore?: ExtensionStateStore;
   providerRuntime: DaemonProviderRuntime;
@@ -330,6 +342,7 @@ export function createRuntimeHookRunner(input: {
   const {
     spiritDataDir,
     workspaceRoot,
+    allowWorkspaceHooks,
     log,
     requestWorkspaceCapabilityTrust,
     extensionManager,
@@ -340,6 +353,7 @@ export function createRuntimeHookRunner(input: {
   return createHookRunner({
     spiritDataDir,
     workspaceRoot,
+    ...(allowWorkspaceHooks !== undefined ? { allowWorkspaceHooks } : {}),
     logger: (message) => log(`[hooks] ${message}`),
     requestWorkspaceCapabilityTrust: async (request) => {
       if (requestWorkspaceCapabilityTrust) {

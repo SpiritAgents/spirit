@@ -2,7 +2,11 @@ import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 
 import { fromJsonSchema, McpServer } from "@modelcontextprotocol/server";
-import type { SpiritDesktopActionHost } from "@spiritagent/extension-sdk";
+import {
+  SPIRIT_ACCESS_KEY,
+  SPIRIT_ACCESS_RESOLVE_METHOD,
+  type SpiritExtensionMcpServerContext,
+} from "@spiritagent/extension-sdk";
 
 import {
   accessSubjectForOpen,
@@ -12,10 +16,11 @@ import {
 } from "../automation/browser-automation.js";
 import type { KeyModifier } from "../automation/keys.js";
 import type { PageController } from "../automation/page-controller.js";
+import { formatBrowserUseResourceApproval } from "../locales.js";
 
 export const BROWSER_MCP_SERVER_NAME = "browser";
-const ACCESS_KEY = "spirit/access";
-const ACCESS_RESOLVE_METHOD = "spirit/access/resolve";
+const ACCESS_KEY = SPIRIT_ACCESS_KEY;
+const ACCESS_RESOLVE_METHOD = SPIRIT_ACCESS_RESOLVE_METHOD;
 const TAB_ACCESS = { [ACCESS_KEY]: { scope: "tab", argument: "tabId" } };
 const DEFAULT_SNAPSHOT_CHARS = 40_000;
 const MAX_SNAPSHOT_CHARS = 200_000;
@@ -143,10 +148,13 @@ interface ToolSpec {
 
 /**
  * The Browser Use MCP server. Every tool that names a tab declares `spirit/access`, so Spirit asks
- * "Allow Spirit to use {origin}?" the first time a session touches that tab and never again for
- * it; tabs.open asks per call for the address it opens.
+ * the localized "Allow {product} to use {origin}?" prompt the first time a session touches that
+ * tab and never again for it; tabs.open asks per call for the address it opens.
  */
-export function createBrowserMcpServer(host: SpiritDesktopActionHost): McpServer {
+export function createBrowserMcpServer(
+  context: Pick<SpiritExtensionMcpServerContext, "host" | "product">,
+): McpServer {
+  const { host, product } = context;
   const browser = new BrowserAutomation(host);
   const server = new McpServer(
     { name: "spirit-browser", title: "Browser", version: "1.0.0" },
@@ -710,15 +718,22 @@ export function createBrowserMcpServer(host: SpiritDesktopActionHost): McpServer
     if (request.method !== ACCESS_RESOLVE_METHOD) {
       throw new Error(`Unsupported request: ${request.method}`);
     }
-    const params = (request.params ?? {}) as { name?: unknown; arguments?: Args };
+    const params = (request.params ?? {}) as {
+      name?: unknown;
+      arguments?: Args;
+      locale?: unknown;
+    };
     const args = params.arguments ?? {};
+    const locale = typeof params.locale === "string" ? params.locale : undefined;
     if (params.name === "tabs.open") {
-      return { subject: accessSubjectForOpen(args.url) };
+      const subject = accessSubjectForOpen(args.url);
+      return { title: formatBrowserUseResourceApproval(locale, product.name, subject) };
     }
     if (typeof params.name !== "string" || !tools[params.name]?.tab) {
       throw new Error(`Tool ${String(params.name)} does not name a tab.`);
     }
-    return { subject: await browser.tabAccessSubject(string(args, "tabId")) };
+    const subject = await browser.tabAccessSubject(string(args, "tabId"));
+    return { title: formatBrowserUseResourceApproval(locale, product.name, subject) };
   };
 
   const close = server.close.bind(server);

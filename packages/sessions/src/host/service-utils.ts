@@ -14,12 +14,10 @@ import type {
   PendingQuestionsSnapshot,
 } from "@spiritagent/api/types";
 import type { DesktopToolRequest } from "@spiritagent/api/commands";
-import { resolveWorkspaceGroupingRoot } from "@spiritagent/workspace";
 import {
   type DesktopConfigFile,
   type DesktopWebHostConfigFile,
   type DesktopWorkspaceBinding,
-  mergeRecentWorkspaceRoots,
   resolveDesktopHomeDirectory,
 } from "./storage.js";
 import { isDesktopWebHostDeviceOnline } from "./web-host-state.js";
@@ -76,39 +74,6 @@ export function deriveWorkspaceLabel(workspaceRoot: string): string {
   const normalized = workspaceRoot.replace(/\\/g, "/").replace(/\/+$/g, "");
   const lastSlash = normalized.lastIndexOf("/");
   return lastSlash >= 0 ? normalized.slice(lastSlash + 1) || normalized : normalized;
-}
-
-export function buildAvailableWorkspaces(
-  currentWorkspaceRoot: string,
-  recentWorkspaces?: string[],
-  workspaceBinding: DesktopWorkspaceBinding = "project",
-) {
-  const homeKey = normalizeWorkspaceRootKey(resolveDesktopHomeDirectory());
-  const merged =
-    workspaceBinding === "none"
-      ? (recentWorkspaces ?? [])
-      : mergeRecentWorkspaceRoots(
-          recentWorkspaces,
-          resolveWorkspaceGroupingRoot(currentWorkspaceRoot),
-        );
-  const seen = new Set<string>();
-  const items: Array<{ path: string; label: string }> = [];
-  for (const workspaceRoot of merged) {
-    const groupingRoot = resolveWorkspaceGroupingRoot(workspaceRoot);
-    const key = normalizeWorkspaceRootKey(groupingRoot);
-    if (key === homeKey) {
-      continue;
-    }
-    if (seen.has(key)) {
-      continue;
-    }
-    seen.add(key);
-    items.push({
-      path: groupingRoot,
-      label: deriveWorkspaceLabel(groupingRoot),
-    });
-  }
-  return items;
 }
 
 export function cloneDesktopConfig(config: DesktopConfigFile): DesktopConfigFile {

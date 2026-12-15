@@ -8,6 +8,8 @@ import {
   type HostExtensionManager,
 } from "@spiritagent/extensions";
 
+import { resolveDaemonUiLocale } from "./daemon-locale.js";
+
 export interface DaemonExtensionRuntimeOptions {
   spiritDataDir: string;
   stateStore?: ExtensionStateStore;
@@ -43,6 +45,7 @@ export class DaemonExtensionRuntime {
     this.manager = createHostExtensionManager({
       spiritDataDir: this.spiritDataDir,
       stateStore: this.stateStore,
+      locale: () => resolveDaemonUiLocale(this.spiritDataDir),
     });
   }
 

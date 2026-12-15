@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, expect, it } from "vitest";
 
+import type { CodeModeToolDescriptor } from "@spiritagent/code-mode";
+
 import type { BackgroundTaskRecord, BackgroundTaskStore } from "../background-tasks.js";
 import { EXECUTE_TOOL_NAME } from "../code-mode-config.js";
 import type { HookRunResult, HookRunner } from "../hooks/types.js";
@@ -18,7 +20,7 @@ import {
 import { AgentRuntime } from "../runtime.js";
 import { codeModeInnerHostToolName } from "./code-mode-execution.js";
 import { SessionTaskManager } from "./session-tasks.js";
-import type { RuntimeEvent } from "./types.js";
+import type { AgentRuntimeOptions, RuntimeEvent } from "./types.js";
 
 interface TestState {
   messages: LlmMessage[];
@@ -124,7 +126,10 @@ function createBaseToolExecutor(
 }
 
 function createScriptedTransport(
-  rounds: Array<{ kind: "execute"; id: string; code: string } | { kind: "final"; text: string }>,
+  rounds: Array<
+    | { kind: "execute"; id: string; code: string; background?: { type?: boolean; delay?: number } }
+    | { kind: "final"; text: string }
+  >,
   options: { streaming?: boolean; onRound?: (state: TestState, round: number) => void } = {},
 ): { transport: LlmTransport<undefined, TestState>; roundCount: () => number } {
   let index = 0;
@@ -136,7 +141,10 @@ function createScriptedTransport(
       throw new Error(`Unexpected model round #${index}`);
     }
     if (step.kind === "execute") {
-      const args = JSON.stringify({ code: step.code });
+      const args = JSON.stringify({
+        code: step.code,
+        ...(step.background ? { background: step.background } : {}),
+      });
       return {
         kind: "success" as const,
         result: {
@@ -1011,6 +1019,317 @@ describe("Code Mode unified inner pipeline (hooks, guidance, questions, artifact
     expect(
       innerFinished?.kind === "tool-execution-finished" && innerFinished.execution.output,
     ).toContain("post-hook exploded");
+    await runtime.shutdown();
+  });
+
+  it("switches to newly replaced host options mid-turn inside the same Code Mode script", async () => {
+    const descriptors: CodeModeToolDescriptor[] = [
+      {
+        canonicalName: "switch_ws",
+        toolName: "switch_ws",
+        jsPath: "switch_ws",
+        description: "Trigger mid-turn host option swap.",
+        inputSchema: { type: "object", properties: {} },
+        lazy: false,
+      },
+      {
+        canonicalName: "pwd_tool",
+        toolName: "pwd_tool",
+        jsPath: "pwd_tool",
+        description: "Return active workspace marker.",
+        inputSchema: { type: "object", properties: {} },
+        lazy: false,
+      },
+    ];
+
+    const { transport } = createScriptedTransport([
+      {
+        kind: "execute",
+        id: "call_mid_turn_swap",
+        code: `
+          const before = await tools.pwd_tool({});
+          await tools.switch_ws({});
+          const after = await tools.pwd_tool({});
+          return { before, after };
+        `,
+      },
+      { kind: "final", text: "done" },
+    ]);
+
+    let runtime!: AgentRuntime<undefined, TestState, TestRequest>;
+
+    const nextExecutor = createBaseToolExecutor({
+      codeModeToolDescriptors: () => descriptors,
+      execute: async (request) => {
+        if (request.name === "pwd_tool") {
+          return createToolExecutionTextOutput(JSON.stringify({ workspace: "workspace-b" }));
+        }
+        return createToolExecutionTextOutput("ok");
+      },
+    });
+    const { options: nextOptions } = createRuntimeOptions({
+      transport,
+      toolExecutor: nextExecutor,
+    });
+
+    const initialExecutor = createBaseToolExecutor({
+      codeModeToolDescriptors: () => descriptors,
+      execute: async (request) => {
+        if (request.name === "pwd_tool") {
+          return createToolExecutionTextOutput(JSON.stringify({ workspace: "workspace-a" }));
+        }
+        if (request.name === "switch_ws") {
+          runtime.replaceHostOptions(nextOptions, { allowWhileBusy: true });
+          return createToolExecutionTextOutput(JSON.stringify({ moved: true }));
+        }
+        return createToolExecutionTextOutput("ok");
+      },
+    });
+
+    const { options: initialOptions } = createRuntimeOptions({
+      transport,
+      toolExecutor: initialExecutor,
+    });
+
+    runtime = new AgentRuntime(initialOptions);
+    const result = await runtime.submitUserTurn("move workspace mid-script");
+
+    expect(result.kind).toBe("completed");
+    const toolResultMessage = runtime
+      .history()
+      .find((entry) => entry.role === "tool" && entry.toolCallId === "call_mid_turn_swap");
+    const serialized = JSON.stringify(toolResultMessage?.content ?? "");
+    expect(serialized).toContain("workspace-a");
+    expect(serialized).toContain("workspace-b");
+    await runtime.shutdown();
+  });
+
+  it("preserves pre-parsed execute requests across replaceHostOptions({ allowWhileBusy: true }) with backgroundTasks enabled", async () => {
+    const descriptors: CodeModeToolDescriptor[] = [
+      {
+        canonicalName: "pwd_tool",
+        toolName: "pwd_tool",
+        jsPath: "pwd_tool",
+        description: "Return active workspace marker.",
+        inputSchema: { type: "object", properties: {} },
+        lazy: false,
+      },
+    ];
+
+    const { transport } = createScriptedTransport(
+      [
+        {
+          kind: "execute",
+          id: "call_queued_execute",
+          code: `return await tools.pwd_tool({});`,
+        },
+        { kind: "final", text: "done" },
+      ],
+      { streaming: true },
+    );
+
+    let nextBaseExecuteCalls = 0;
+    const nextExecutor = createBaseToolExecutor({
+      codeModeToolDescriptors: () => descriptors,
+      execute: async (request) => {
+        if (request.name === EXECUTE_TOOL_NAME) {
+          nextBaseExecuteCalls += 1;
+          throw new Error("Pre-parsed execute request fell through to base executor.");
+        }
+        if (request.name === "pwd_tool") {
+          return createToolExecutionTextOutput(JSON.stringify({ workspace: "workspace-b" }));
+        }
+        return createToolExecutionTextOutput("ok");
+      },
+    });
+    const { options: nextOptions } = createRuntimeOptions({
+      transport,
+      toolExecutor: nextExecutor,
+      backgroundTasks: true,
+    });
+
+    const initialExecutor = createBaseToolExecutor({
+      codeModeToolDescriptors: () => descriptors,
+      authorize: async (request): Promise<AuthorizationDecision> => {
+        if (request.name === EXECUTE_TOOL_NAME) {
+          return {
+            kind: "need-approval",
+            approval: { kind: "shell", command: "execute", terminal: "zsh" },
+          };
+        }
+        return { kind: "allowed" };
+      },
+      execute: async (request) => {
+        if (request.name === EXECUTE_TOOL_NAME) {
+          throw new Error("Initial execute request fell through to base executor.");
+        }
+        return createToolExecutionTextOutput(JSON.stringify({ workspace: "workspace-a" }));
+      },
+    });
+    const { options: initialOptions } = createRuntimeOptions({
+      transport,
+      toolExecutor: initialExecutor,
+      backgroundTasks: true,
+    });
+
+    const runtime = new AgentRuntime(initialOptions);
+    await runtime.startUserTurnStreaming("run queued execute after host swap");
+
+    for (let i = 0; i < 50 && !runtime.hasPendingApproval(); i += 1) {
+      await runtime.poll();
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    expect(runtime.hasPendingApproval()).toBe(true);
+
+    // Swap host options while the execute request is already parsed and awaiting approval.
+    runtime.replaceHostOptions(nextOptions, { allowWhileBusy: true });
+
+    await runtime.continuePendingApproval({ kind: "allow" });
+    let completed = runtime.takeCompletedTurnResult();
+    for (let i = 0; i < 100 && !completed; i += 1) {
+      await runtime.poll();
+      completed = runtime.takeCompletedTurnResult();
+      if (!completed) {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+    }
+
+    expect(completed?.kind).toBe("completed");
+    expect(nextBaseExecuteCalls).toBe(0);
+    const toolResultMessage = runtime
+      .history()
+      .find((entry) => entry.role === "tool" && entry.toolCallId === "call_queued_execute");
+    expect(JSON.stringify(toolResultMessage?.content ?? "")).toContain("workspace-b");
+    await runtime.shutdown();
+  });
+
+  it("keeps detached background Code Mode executions pinned to their original host environment after foreground replaceHostOptions", async () => {
+    const descriptors: CodeModeToolDescriptor[] = [
+      {
+        canonicalName: "wait_then_write",
+        toolName: "wait_then_write",
+        jsPath: "wait_then_write",
+        description: "Blocks until released, then reports workspace.",
+        inputSchema: { type: "object", properties: { step: { type: "string" } } },
+        lazy: false,
+      },
+      {
+        canonicalName: "pwd_tool",
+        toolName: "pwd_tool",
+        jsPath: "pwd_tool",
+        description: "Return active workspace marker.",
+        inputSchema: { type: "object", properties: {} },
+        lazy: false,
+      },
+    ];
+
+    let releaseBackgroundStep!: () => void;
+    const backgroundGate = new Promise<void>((resolve) => {
+      releaseBackgroundStep = resolve;
+    });
+    let backgroundFirstStepStarted!: () => void;
+    const firstStepStarted = new Promise<void>((resolve) => {
+      backgroundFirstStepStarted = resolve;
+    });
+
+    const recordedCalls: Array<{ executor: string; tool: string }> = [];
+    const { transport } = createScriptedTransport([
+      {
+        kind: "execute",
+        id: "call_bg_script",
+        code: [
+          `const first = await tools.wait_then_write({ step: "before-move" });`,
+          `const second = await tools.pwd_tool({});`,
+          `return { first, second };`,
+        ].join("\n"),
+        background: { type: true, delay: 0 },
+      },
+      {
+        kind: "execute",
+        id: "call_fg_after_move",
+        code: `return await tools.pwd_tool({});`,
+      },
+      { kind: "final", text: "done" },
+    ]);
+
+    let runtime!: AgentRuntime<undefined, TestState, TestRequest>;
+
+    const nextExecutor = createBaseToolExecutor({
+      codeModeToolDescriptors: () => descriptors,
+      execute: async (request) => {
+        recordedCalls.push({ executor: "workspace-b", tool: request.name });
+        return createToolExecutionTextOutput(JSON.stringify({ workspace: "workspace-b" }));
+      },
+    });
+
+    const initialExecutor = createBaseToolExecutor({
+      codeModeToolDescriptors: () => descriptors,
+      execute: async (request) => {
+        recordedCalls.push({ executor: "workspace-a", tool: request.name });
+        if (request.name === "wait_then_write") {
+          backgroundFirstStepStarted();
+          await backgroundGate;
+        }
+        return createToolExecutionTextOutput(JSON.stringify({ workspace: "workspace-a" }));
+      },
+    });
+
+    const { options: initialOptions } = createRuntimeOptions({
+      transport,
+      toolExecutor: initialExecutor,
+      backgroundTasks: true,
+    });
+    const nextOptions: AgentRuntimeOptions<undefined, TestState, TestRequest> = {
+      ...initialOptions,
+      toolExecutor: nextExecutor,
+    };
+
+    // Wrap transport so that right before round 2 (after call_bg_script handed off to background),
+    // the foreground moves from workspace-a to workspace-b.
+    let roundCount = 0;
+    const baseStartRound = transport.startToolAgentRound.bind(transport);
+    transport.startToolAgentRound = async (config, state, tools) => {
+      roundCount += 1;
+      if (roundCount === 2) {
+        runtime.replaceHostOptions(nextOptions, { allowWhileBusy: true });
+      }
+      return baseStartRound(config, state, tools);
+    };
+
+    runtime = new AgentRuntime(initialOptions);
+    const turnResult = await runtime.submitUserTurn("detach then move foreground");
+    expect(turnResult.kind).toBe("completed");
+
+    // Foreground turn already moved to workspace-b and ran call_fg_after_move there.
+    const fgToolResult = runtime
+      .history()
+      .find((entry) => entry.role === "tool" && entry.toolCallId === "call_fg_after_move");
+    expect(JSON.stringify(fgToolResult?.content ?? "")).toContain("workspace-b");
+
+    // Wait for the detached background script to start its first step, then release it.
+    await firstStepStarted;
+    releaseBackgroundStep();
+
+    // Wait for the detached background task to complete.
+    const bgRecords = runtime.backgroundTaskRecords();
+    expect(bgRecords.length).toBeGreaterThan(0);
+    for (let i = 0; i < 100; i += 1) {
+      const latest = runtime.backgroundTaskRecords().find((r) => r.toolCallId === "call_bg_script");
+      if (latest && latest.status !== "running" && latest.status !== "starting") {
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+
+    // Both calls made by the detached background script must have stayed on workspace-a,
+    // while the foreground call ran on workspace-b.
+    expect(recordedCalls.filter((call) => call.executor === "workspace-a")).toEqual([
+      { executor: "workspace-a", tool: "wait_then_write" },
+      { executor: "workspace-a", tool: "pwd_tool" },
+    ]);
+    expect(recordedCalls.filter((call) => call.executor === "workspace-b")).toEqual([
+      { executor: "workspace-b", tool: "pwd_tool" },
+    ]);
     await runtime.shutdown();
   });
 });

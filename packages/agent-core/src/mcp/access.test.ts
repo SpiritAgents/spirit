@@ -3,19 +3,31 @@ import { test } from "vitest";
 
 import { grantedAccessKeysFromResult, parseMcpToolAccessMeta } from "./access.js";
 
-test("parses spirit/access declarations and ignores malformed ones", () => {
+test("parses spirit/access v2 declarations and ignores malformed ones", () => {
   assert.deepEqual(
     parseMcpToolAccessMeta({ "spirit/access": { scope: "tab", argument: "tabId" } }),
-    { scope: "tab", argument: "tabId", paths: [] },
+    { grant: { kind: "resource", scope: "tab", argument: "tabId" }, paths: [] },
   );
   assert.deepEqual(parseMcpToolAccessMeta({ "spirit/access": { scope: "tab", creates: true } }), {
-    scope: "tab",
-    creates: true,
+    grant: { kind: "create", scope: "tab" },
     paths: [],
   });
-  // A scope needs exactly one of argument / creates.
+  assert.deepEqual(parseMcpToolAccessMeta({ "spirit/access": { perCall: true } }), {
+    grant: { kind: "per-call" },
+    paths: [],
+  });
+  // A scope needs exactly one of argument / creates, and perCall cannot mix with scope.
   assert.equal(
     parseMcpToolAccessMeta({ "spirit/access": { scope: "tab", argument: "x", creates: true } }),
+    undefined,
+  );
+  assert.equal(parseMcpToolAccessMeta({ "spirit/access": { scope: "tab" } }), undefined);
+  assert.equal(
+    parseMcpToolAccessMeta({ "spirit/access": { perCall: true, scope: "tab", argument: "x" } }),
+    undefined,
+  );
+  assert.equal(
+    parseMcpToolAccessMeta({ "spirit/access": { perCall: true, creates: true } }),
     undefined,
   );
   assert.deepEqual(

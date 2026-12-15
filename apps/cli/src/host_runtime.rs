@@ -459,15 +459,13 @@ fn approval_request_text(request: &BridgeToolApprovalRequest) -> (Option<String>
             .join("\n");
             (None, body)
         }
-        BridgeToolApprovalRequest::McpAccess { subject, .. } => (
-            None,
-            t!(
-                "tui.tool.approval.use_resource",
-                product_name = crate::product::NAME,
-                subject = subject
-            )
-            .into_owned(),
-        ),
+        BridgeToolApprovalRequest::McpAccess { title, body, .. } => {
+            let text = match body.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                Some(detail) => format!("{title}\n{detail}"),
+                None => title.clone(),
+            };
+            (None, text)
+        }
         BridgeToolApprovalRequest::LazyToolCall {
             provider,
             server,

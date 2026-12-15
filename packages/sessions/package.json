@@ -144,10 +144,6 @@
       "types": "./dist/host/live-snapshot-sync.d.ts",
       "default": "./dist/host/live-snapshot-sync.js"
     },
-    "./host/mcp-trust-prompt": {
-      "types": "./dist/host/mcp-trust-prompt.d.ts",
-      "default": "./dist/host/mcp-trust-prompt.js"
-    },
     "./host/message-ordering": {
       "types": "./dist/host/message-ordering.d.ts",
       "default": "./dist/host/message-ordering.js"

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { homedir } from "node:os";
 import path from "node:path";
 
 import {
@@ -28,6 +29,11 @@ import {
 } from "@spiritagent/agent-core";
 import type { BridgeRuntimeSnapshot } from "@spiritagent/agent-core/host-bridge";
 import { deriveSessionTitleFallbackSeed } from "@spiritagent/sessions";
+import type {
+  DesktopExtensionMoveSessionWorkspaceResult,
+  DesktopExtensionSessionInfo,
+  DesktopExtensionWorkspaceTarget,
+} from "@spiritagent/sessions/host/extension-host-adapter";
 import { projectConversationMessagesFromSession } from "@spiritagent/sessions/host/timeline-projection";
 import type { EffortToken } from "@spiritagent/provider";
 import { listResolvedSubagentModelSelectors } from "@spiritagent/provider-host";
@@ -42,8 +48,27 @@ import {
 import { readCurrentGitBranch } from "@spiritagent/workspace/git-workspace";
 import { extractActivePlanPathFromLlmHistory } from "@spiritagent/instructions";
 import type { ApprovalLevel } from "@spiritagent/api/approval-level";
+import type {
+  WorkspaceCapabilityTrustDecision,
+  WorkspaceCapabilityTrustRequest,
+} from "@spiritagent/api/workspace-trust";
 import type { HostDreamScope, HostDreamSourceSessionRef } from "@spiritagent/automations/dreams";
 import { isEmptyModelRef, modelRefKey, modelRefsEqual, type ModelRef } from "@spiritagent/config";
+import {
+  applyWorkspaceCapabilityTrustDecision,
+  canonicalizeWorkspaceRoot,
+} from "@spiritagent/config/workspace-trust";
+import {
+  computeWorkspaceHooksContentHash,
+  evaluateWorkspaceHooksTrustGate,
+  loadHooksConfig,
+} from "@spiritagent/hooks";
+import {
+  applyWorkspaceMcpTrustDecision,
+  computeWorkspaceMcpContentHash,
+  evaluateWorkspaceMcpTrustGate,
+  readWorkspaceMcpRawText,
+} from "@spiritagent/mcp/trust";
 import {
   createBackgroundTaskOwner,
   createSessionId,
@@ -72,6 +97,12 @@ import { DaemonProviderRuntime } from "./provider-runtime.js";
 import { generateWorktreeNamesWithProvider } from "./provider-rpc.js";
 import { buildServerSnapshot } from "./snapshot-projector.js";
 import { SessionTitleService } from "./session-title-service.js";
+import type { SessionWorkspaceChangedParams } from "./protocol/methods.js";
+import {
+  normalizeWorkspaceCatalogKey,
+  WorkspaceCatalogService,
+  type WorkspaceCatalogEntry,
+} from "./workspace-catalog.js";
 import {
   SessionTurnScheduler,
   type QueuedUserTurn,
@@ -134,18 +165,38 @@ export interface ServerSessionInfo {
   webFetchEnabled?: boolean;
 }
 
-export interface WorkspaceCapabilityTrustRequestPayload {
-  workspaceRoot: string;
-  contentHash: string;
-  hashChanged: boolean;
-  hooks: Array<{ event: string; command: string; resolvedPath: string }>;
+export type WorkspaceCapabilityTrustRequestPayload = WorkspaceCapabilityTrustRequest;
+
+export type { WorkspaceCapabilityTrustDecision };
+
+export interface SessionWorkspaceTrustOutcome {
+  /**
+   * Explicit workspace hooks gate: `true` when trusted, `false` when explicitly denied,
+   * hash-mismatched, or in no-workspace (`"none"`), and `undefined` when absent so future
+   * hooks added to the workspace can still be evaluated.
+   */
+  allowWorkspaceHooks: boolean | undefined;
+  /**
+   * Whether workspace `.spirit/mcp.json` should remain included for this session (`true` when
+   * trusted or absent; `false` when explicitly denied, hash-mismatched, or no-workspace).
+   */
+  allowWorkspaceMcp: boolean;
+  /** True only when workspace MCP servers exist and are allowed (so discovery must be awaited). */
+  workspaceMcpActive: boolean;
+  untrustedCapabilitiesSkipped: boolean;
 }
 
-export type WorkspaceCapabilityTrustDecision = "allowOnce" | "deny" | "alwaysTrust";
+interface WorkspaceCapabilityTrustReply {
+  decision: WorkspaceCapabilityTrustDecision;
+  synthetic?: boolean;
+}
 
 interface PendingTrustRequest {
+  /** Session the prompt was routed to (parent/root session for subagents). */
   sessionId: string;
-  resolve: (decision: WorkspaceCapabilityTrustDecision) => void;
+  /** Session that originated the trust check (may differ from `sessionId` for subagents). */
+  requesterSessionId: string;
+  resolve: (reply: WorkspaceCapabilityTrustReply) => void;
   timer: NodeJS.Timeout;
 }
 
@@ -167,8 +218,16 @@ interface ServerSession {
   /** Skills activated out-of-turn (slash); consumed by the next turn. */
   pendingActiveSkills: ToolAgentActiveSkill[];
   createParams: CreateSessionParams;
+  /** Effective workspace scope / trust gates preserved across `replaceConfig()`. */
+  includeWorkspaceScope: boolean;
+  allowWorkspaceHooks: boolean | undefined;
+  includeWorkspaceMcp: boolean;
+  /** Monotonic counter bumped on active-turn / session abort to cancel in-flight workspace moves. */
+  abortGeneration: number;
   /** Serializes rewind bookkeeping of tool-written file changes. */
   fileChanges: Promise<unknown>;
+  /** Serializes concurrent moveSessionWorkspace calls on this session without deadlocking turn ticks. */
+  workspaceMoves: Promise<unknown>;
   /** Fingerprint of childSessions summaries; used to push archives when membership/status changes. */
   childSessionsFingerprint?: string;
 }
@@ -212,12 +271,16 @@ export interface SessionManagerCallbacks {
   ) => void;
   /** Broadcast a fresh session projection (throttled by the caller). */
   broadcastSnapshot: (sessionId: string, snapshot: BridgeRuntimeSnapshot) => void;
-  /** Route a workspace capability trust prompt to clients; first reply wins. */
+  /**
+   * Route a workspace capability trust prompt to clients; first reply wins.
+   * Returning `false` signals that zero recipients received the prompt so the
+   * session manager can fail fast with a synthetic denial instead of waiting for timeout.
+   */
   broadcastTrustRequest: (
     sessionId: string,
     requestId: string,
     request: WorkspaceCapabilityTrustRequestPayload,
-  ) => void;
+  ) => boolean | void;
   /** Independent of RuntimeEvent — keeps tools/call in flight. */
   broadcastExtensionUiRequested?: (
     sessionId: string,
@@ -234,6 +297,10 @@ export interface SessionManagerCallbacks {
   broadcastDesktopTimelineUpdated?: (sessionId: string, revision: number) => void;
   /** LLM session title for the first user turn. */
   broadcastTitleUpdated?: (sessionId: string, title: string) => void;
+  /** Broadcast when a non-subagent session changes workspace. */
+  broadcastSessionWorkspaceChanged?: (params: SessionWorkspaceChangedParams) => void;
+  /** Broadcast when the authoritative Daemon workspace catalog changes. */
+  broadcastWorkspacesChanged?: (workspaces: WorkspaceCatalogEntry[]) => void;
   /** Shared persistent Daemon extension runtime; if omitted, SessionManager creates and owns one. */
   extensionRuntime?: DaemonExtensionRuntime;
   /** Shared persistent Daemon provider runtime; if omitted, SessionManager creates and owns one. */
@@ -329,8 +396,29 @@ function readTimelineTurnsUpdate(update: {
 }
 
 const TRUST_REQUEST_TIMEOUT_MS = 120_000;
+const MCP_TRUST_REFRESH_TIMEOUT_MS = 15_000;
 const ABANDONED_DRAFT_AGE_MS = 24 * 60 * 60 * 1000;
 const PUMP_INTERVAL_MS = 25;
+
+async function waitForBoundedToolingCache(
+  mcpService: { ensureToolingCache(): Promise<void> },
+  timeoutMs = MCP_TRUST_REFRESH_TIMEOUT_MS,
+): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      mcpService.ensureToolingCache().catch(() => {}),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, timeoutMs);
+        timer.unref?.();
+      }),
+    ]);
+  } finally {
+    if (timer) {
+      clearTimeout(timer);
+    }
+  }
+}
 
 /**
  * Owns live sessions. Each session has its own AgentRuntime and a 25ms pump
@@ -364,6 +452,8 @@ export class SessionManager {
   private taskOwner: Promise<BackgroundTaskOwner> | undefined;
   /** Shared per-workspace MCP services (also serve host.mcp* management RPCs). */
   readonly mcpRegistry: WorkspaceMcpServiceCache;
+  /** Single authoritative source of existing workspaces (recent + stored sessions). */
+  readonly workspaceCatalog: WorkspaceCatalogService;
   private readonly creatingBySessionId = new Map<string, Promise<ServerSessionInfo>>();
   private readonly agentTurnWaiters = new Map<
     string,
@@ -422,6 +512,24 @@ export class SessionManager {
       }),
       this.extensionMcpHub,
     );
+    this.workspaceCatalog = new WorkspaceCatalogService({
+      spiritDataDir,
+      store: this.store,
+      ...(callbacks.broadcastWorkspacesChanged
+        ? { onChanged: callbacks.broadcastWorkspacesChanged }
+        : {}),
+      ...(callbacks.log ? { log: callbacks.log } : {}),
+    });
+    this.extensionHostBridge.setDomainHost({
+      workspaces: {
+        list: () => this.workspaceCatalog.list(),
+        onChange: (listener) => this.workspaceCatalog.onChange(listener),
+      },
+      sessions: {
+        get: async (sessionId) => this.getSessionInfo(sessionId),
+        moveWorkspace: (sessionId, target) => this.moveSessionWorkspace(sessionId, target),
+      },
+    });
   }
 
   /** Extension-hosted MCP servers running directly in Daemon's single HostExtensionManager. */
@@ -553,6 +661,10 @@ export class SessionManager {
     if (params.sessionKind !== "dream-collector") {
       await this.ensureExtensionsReady();
     }
+    const isNoWorkspace = this.workspaceCatalog.isNoWorkspaceRoot(params.workspaceRoot);
+    const includeWorkspaceScope = !isNoWorkspace;
+    const allowWorkspaceHooks: boolean | undefined = isNoWorkspace ? false : undefined;
+    const includeWorkspaceMcp = !isNoWorkspace;
     const runtimeResult = await createServerRuntime({
       workspaceRoot: params.workspaceRoot,
       spiritDataDir: this.spiritDataDir,
@@ -578,11 +690,14 @@ export class SessionManager {
         : {
             mcpService: this.mcpRegistry.forWorkspace(params.workspaceRoot, {
               enableMcpApps: supportsMcpAppsForHostKind(params.hostKind),
+              includeWorkspace: includeWorkspaceMcp,
             }),
             extensionRuntime: this.extensionRuntime,
             providerRuntime: this.providerRuntime,
             extensionHostBridge: this.extensionHostBridge,
           }),
+      includeWorkspaceScope,
+      ...(allowWorkspaceHooks !== undefined ? { allowWorkspaceHooks } : {}),
       hostKind: params.hostKind,
       approvalLevel: params.approvalLevel ?? "default",
       ...(params.webFetchEnabled !== undefined ? { webFetchEnabled: params.webFetchEnabled } : {}),
@@ -597,8 +712,8 @@ export class SessionManager {
       basicInfoHost: resolveBasicInfoHost(params),
       onEvent: (event, sequence) => this.handleRuntimeEvent(sessionId, event, sequence),
       onFileChange: (change) => this.recordFileChange(sessionId, change),
-      requestWorkspaceCapabilityTrust: (request) =>
-        this.requestWorkspaceCapabilityTrust(sessionId, request),
+      requestWorkspaceCapabilityTrust: async (request) =>
+        (await this.requestWorkspaceCapabilityTrust(sessionId, request)).decision,
       ...(this.callbacks.log ? { log: this.callbacks.log } : {}),
     });
     if (params.agentMode && runtimeResult.agentModeSnapshot() !== params.agentMode) {
@@ -648,7 +763,12 @@ export class SessionManager {
         ...(runtimeResult.worktreePath ? { worktreePath: runtimeResult.worktreePath } : {}),
         ...(runtimeResult.worktreeBranch ? { worktreeBranch: runtimeResult.worktreeBranch } : {}),
       },
+      includeWorkspaceScope,
+      allowWorkspaceHooks,
+      includeWorkspaceMcp,
+      abortGeneration: 0,
       fileChanges: Promise.resolve(),
+      workspaceMoves: Promise.resolve(),
     };
     session.pump.unref();
     this.sessions.set(sessionId, session);
@@ -1061,37 +1181,327 @@ export class SessionManager {
     return session.info;
   }
 
-  private reconfigureSessionWorkspace(
+  private projectExtensionSessionInfo(session: ServerSession): DesktopExtensionSessionInfo {
+    const isNoWorkspace = this.workspaceCatalog.isNoWorkspaceRoot(session.info.workspaceRoot);
+    return {
+      sessionId: session.info.sessionId,
+      sessionKind: session.info.sessionKind,
+      workspaceRoot: session.info.workspaceRoot,
+      workspaceBinding: isNoWorkspace ? "none" : "workspace",
+      workLocation: session.info.workLocation === "worktree" ? "worktree" : "local",
+      ...(session.info.worktreePath ? { worktreePath: session.info.worktreePath } : {}),
+      ...(session.info.worktreeBranch ? { worktreeBranch: session.info.worktreeBranch } : {}),
+    };
+  }
+
+  getSessionInfo(sessionId: string): DesktopExtensionSessionInfo | undefined {
+    const trimmed = sessionId.trim();
+    if (!trimmed) {
+      return undefined;
+    }
+    const session = this.sessions.get(trimmed);
+    if (!session || session.closing) {
+      return undefined;
+    }
+    return this.projectExtensionSessionInfo(session);
+  }
+
+  /**
+   * Moves a live session (including mid-turn / inside Code Mode or a subagent session) to another
+   * existing workspace root or to no-workspace (`homedir()`).
+   */
+  async moveSessionWorkspace(
+    sessionId: string,
+    target: DesktopExtensionWorkspaceTarget,
+  ): Promise<DesktopExtensionMoveSessionWorkspaceResult> {
+    const session = this.requireSession(sessionId);
+    const run = session.workspaceMoves.then(
+      () => this.moveSessionWorkspaceExclusive(session, target),
+      () => this.moveSessionWorkspaceExclusive(session, target),
+    );
+    session.workspaceMoves = run.then(
+      () => {},
+      () => {},
+    );
+    return run;
+  }
+
+  private async moveSessionWorkspaceExclusive(
+    session: ServerSession,
+    target: DesktopExtensionWorkspaceTarget,
+  ): Promise<DesktopExtensionMoveSessionWorkspaceResult> {
+    if (session.closing) {
+      throw new DomainError("session_not_found", `Session is closing: ${session.info.sessionId}`);
+    }
+    const sessionId = session.info.sessionId;
+    const abortGenAtStart = session.abortGeneration;
+    const previousWorkspaceRoot = session.info.workspaceRoot;
+    const previousWorkspaceBinding: "workspace" | "none" = this.workspaceCatalog.isNoWorkspaceRoot(
+      previousWorkspaceRoot,
+    )
+      ? "none"
+      : "workspace";
+
+    let targetRoot: string;
+    let isNoWorkspace: boolean;
+    if (target.kind === "none") {
+      targetRoot = path.resolve(homedir());
+      isNoWorkspace = true;
+    } else {
+      const requested = target.workspaceRoot?.trim();
+      if (!requested) {
+        throw new DomainError("invalid_workspace", "Target workspace path is required.");
+      }
+      const requestedKey = normalizeWorkspaceCatalogKey(requested);
+      const existing = await this.workspaceCatalog.list();
+      if (session.closing) {
+        throw new DomainError(
+          "session_not_found",
+          `Session closed during workspace move: ${sessionId}`,
+        );
+      }
+      if (session.abortGeneration !== abortGenAtStart) {
+        throw new DomainError("aborted", `Workspace move aborted: ${sessionId}`);
+      }
+      const matched = existing.find(
+        (entry) => normalizeWorkspaceCatalogKey(entry.path) === requestedKey,
+      );
+      if (!matched) {
+        throw new DomainError(
+          "invalid_workspace",
+          `Workspace does not exist in known workspaces: ${requested}`,
+          { workspaceRoot: requested },
+        );
+      }
+      targetRoot = matched.path;
+      isNoWorkspace = false;
+    }
+
+    const sameRoot =
+      normalizeWorkspaceCatalogKey(previousWorkspaceRoot) ===
+      normalizeWorkspaceCatalogKey(targetRoot);
+    if (sameRoot && session.info.workLocation !== "worktree") {
+      return {
+        unchanged: true,
+        previousWorkspaceRoot,
+        previousWorkspaceBinding,
+        session: this.projectExtensionSessionInfo(session),
+      };
+    }
+
+    let allowWorkspaceHooks: boolean | undefined = isNoWorkspace ? false : undefined;
+    let includeWorkspaceMcp = !isNoWorkspace;
+    let workspaceMcpActive = false;
+    let untrustedCapabilitiesSkipped = false;
+
+    if (!isNoWorkspace) {
+      const trust = await this.ensureSessionWorkspaceTrust(sessionId, targetRoot);
+      allowWorkspaceHooks = trust.allowWorkspaceHooks;
+      includeWorkspaceMcp = trust.allowWorkspaceMcp;
+      workspaceMcpActive = trust.workspaceMcpActive;
+      untrustedCapabilitiesSkipped = trust.untrustedCapabilitiesSkipped;
+    }
+
+    if (session.closing) {
+      throw new DomainError(
+        "session_not_found",
+        `Session closed during workspace move: ${sessionId}`,
+      );
+    }
+    if (session.abortGeneration !== abortGenAtStart) {
+      throw new DomainError("aborted", `Workspace move aborted: ${sessionId}`);
+    }
+
+    const fresh = await this.reconfigureSessionWorkspace(session, targetRoot, {
+      allowWhileBusy: true,
+      preserveActivePlanPath: false,
+      includeWorkspaceScope: !isNoWorkspace,
+      ...(allowWorkspaceHooks !== undefined ? { allowWorkspaceHooks } : {}),
+      includeWorkspaceMcp,
+      workLocation: "local",
+      beforeReplace: () => {
+        if (session.closing) {
+          throw new DomainError(
+            "session_not_found",
+            `Session closed during workspace move: ${sessionId}`,
+          );
+        }
+        if (session.abortGeneration !== abortGenAtStart) {
+          throw new DomainError("aborted", `Workspace move aborted: ${sessionId}`);
+        }
+      },
+    });
+
+    // Swap live session metadata synchronously right after runtime.replaceHostOptions landed,
+    // before any further await so pump/snapshot/dispose never observe stale bindings.
+    session.runtimeResult = fresh;
+    session.info.workspaceRoot = targetRoot;
+    session.info.workLocation = "local";
+    delete session.info.worktreePath;
+    delete session.info.worktreeBranch;
+    session.createParams.workspaceRoot = targetRoot;
+    session.createParams.workLocation = "local";
+    delete session.createParams.worktreePath;
+    delete session.createParams.worktreeBranch;
+    fresh.workLocation = "local";
+    delete fresh.worktreePath;
+    delete fresh.worktreeBranch;
+
+    if (session.closing) {
+      throw new DomainError(
+        "session_not_found",
+        `Session closed during workspace move: ${sessionId}`,
+      );
+    }
+
+    if (workspaceMcpActive) {
+      await waitForBoundedToolingCache(fresh.mcpService);
+      if (session.closing) {
+        throw new DomainError(
+          "session_not_found",
+          `Session closed during workspace move: ${sessionId}`,
+        );
+      }
+      await fresh.toolExecutor.refreshCaches();
+      if (session.closing) {
+        throw new DomainError(
+          "session_not_found",
+          `Session closed during workspace move: ${sessionId}`,
+        );
+      }
+    }
+
+    const gitBranch = isNoWorkspace
+      ? undefined
+      : await readCurrentGitBranch(targetRoot).catch(() => undefined);
+    if (session.closing) {
+      throw new DomainError(
+        "session_not_found",
+        `Session closed during workspace move: ${sessionId}`,
+      );
+    }
+    const updatedAtUnixMs = Date.now();
+    await fresh.persist();
+    if (session.closing) {
+      throw new DomainError(
+        "session_not_found",
+        `Session closed during workspace move: ${sessionId}`,
+      );
+    }
+    this.store.updateSession(sessionId, {
+      workspaceRoot: targetRoot,
+      workLocation: "local",
+      worktreePath: null,
+      worktreeBranch: null,
+      activePlanPath: null,
+      gitBranch: gitBranch ?? null,
+      updatedAtUnixMs,
+    });
+
+    this.callbacks.broadcastSnapshot(sessionId, this.snapshotForSession(session));
+    if (session.info.sessionKind !== "subagent") {
+      this.callbacks.broadcastSessionWorkspaceChanged?.({
+        sessionId,
+        sessionKind: session.info.sessionKind,
+        previousWorkspaceRoot,
+        workspaceRoot: targetRoot,
+        workspaceBinding: isNoWorkspace ? "none" : "project",
+        workLocation: "local",
+        ...(gitBranch ? { gitBranch } : {}),
+        updatedAtUnixMs,
+      });
+    }
+    void this.workspaceCatalog.notifyIfChanged().catch(() => {});
+
+    return {
+      unchanged: false,
+      previousWorkspaceRoot,
+      previousWorkspaceBinding,
+      session: this.projectExtensionSessionInfo(session),
+      ...(untrustedCapabilitiesSkipped ? { untrustedCapabilitiesSkipped: true } : {}),
+    };
+  }
+
+  private async reconfigureSessionWorkspace(
     session: ServerSession,
     workspaceRoot: string,
+    options: {
+      allowWhileBusy?: boolean;
+      preserveActivePlanPath?: boolean;
+      includeWorkspaceScope?: boolean;
+      allowWorkspaceHooks?: boolean;
+      includeWorkspaceMcp?: boolean;
+      workLocation?: import("@spiritagent/api/work-location").WorkLocationKind;
+      beforeReplace?: () => void;
+    } = {},
   ): Promise<ServerRuntimeResult> {
     const current = session.runtimeResult;
-    return current.reconfigure({
-      workspaceRoot,
-      spiritDataDir: this.spiritDataDir,
-      sessionId: current.sessionId,
-      agentMode: current.agentModeSnapshot(),
-      ...(session.createParams.modelRef ? { modelRef: session.createParams.modelRef } : {}),
-      ...(session.createParams.effort !== undefined ? { effort: session.createParams.effort } : {}),
-      mcpService: this.mcpRegistry.forWorkspace(workspaceRoot, {
-        enableMcpApps: supportsMcpAppsForHostKind(session.createParams.hostKind),
-      }),
-      hostKind: session.createParams.hostKind,
-      approvalLevel: session.info.approvalLevel,
-      ...(session.createParams.hostUiPromptSection
-        ? { hostUiPromptSection: session.createParams.hostUiPromptSection }
-        : {}),
-      ...(session.createParams.hostToolDescriptionHints
-        ? { hostToolDescriptionHints: session.createParams.hostToolDescriptionHints }
-        : {}),
-      basicInfoHost: resolveBasicInfoHost(session.createParams),
-      onEvent: (event, sequence) =>
-        this.handleRuntimeEvent(session.info.sessionId, event, sequence),
-      onFileChange: (change) => this.recordFileChange(session.info.sessionId, change),
-      requestWorkspaceCapabilityTrust: (request) =>
-        this.requestWorkspaceCapabilityTrust(session.info.sessionId, request),
-      ...(this.callbacks.log ? { log: this.callbacks.log } : {}),
+    const isNoWorkspace = this.workspaceCatalog.isNoWorkspaceRoot(workspaceRoot);
+    const includeWorkspaceScope = options.includeWorkspaceScope ?? !isNoWorkspace;
+    const allowWorkspaceHooks =
+      includeWorkspaceScope === false ? false : options.allowWorkspaceHooks;
+    const includeWorkspaceMcp =
+      includeWorkspaceScope === false
+        ? false
+        : (options.includeWorkspaceMcp ?? includeWorkspaceScope);
+    const lastInputTokens = current.lastInputTokens();
+    const mcpService = this.mcpRegistry.forWorkspace(workspaceRoot, {
+      enableMcpApps: supportsMcpAppsForHostKind(session.createParams.hostKind),
+      includeWorkspace: includeWorkspaceMcp,
     });
+    const fresh = await current.reconfigure(
+      {
+        workspaceRoot,
+        spiritDataDir: this.spiritDataDir,
+        sessionId: current.sessionId,
+        ...(session.info.title ? { title: session.info.title } : {}),
+        agentMode: current.agentModeSnapshot(),
+        ...(session.createParams.modelRef ? { modelRef: session.createParams.modelRef } : {}),
+        ...(session.createParams.effort !== undefined
+          ? { effort: session.createParams.effort }
+          : {}),
+        mcpService,
+        extensionRuntime: this.extensionRuntime,
+        providerRuntime: this.providerRuntime,
+        extensionHostBridge: this.extensionHostBridge,
+        hostKind: session.createParams.hostKind,
+        approvalLevel: session.info.approvalLevel,
+        ...(current.transportConfig.webFetchEnabled !== undefined
+          ? { webFetchEnabled: current.transportConfig.webFetchEnabled }
+          : {}),
+        includeWorkspaceScope,
+        ...(allowWorkspaceHooks !== undefined ? { allowWorkspaceHooks } : {}),
+        ...(options.workLocation ? { workLocation: options.workLocation } : {}),
+        ...(session.createParams.hostUiPromptSection
+          ? { hostUiPromptSection: session.createParams.hostUiPromptSection }
+          : {}),
+        ...(session.createParams.hostToolDescriptionHints
+          ? { hostToolDescriptionHints: session.createParams.hostToolDescriptionHints }
+          : {}),
+        ...(lastInputTokens !== undefined ? { initialLastInputTokens: lastInputTokens } : {}),
+        basicInfoHost: resolveBasicInfoHost(session.createParams),
+        onEvent: (event, sequence) =>
+          this.handleRuntimeEvent(session.info.sessionId, event, sequence),
+        onFileChange: (change) => this.recordFileChange(session.info.sessionId, change),
+        requestWorkspaceCapabilityTrust: async (request) =>
+          (await this.requestWorkspaceCapabilityTrust(session.info.sessionId, request)).decision,
+        ...(this.callbacks.log ? { log: this.callbacks.log } : {}),
+      },
+      {
+        ...(options.allowWhileBusy ? { allowWhileBusy: true } : {}),
+        ...(options.preserveActivePlanPath !== undefined
+          ? { preserveActivePlanPath: options.preserveActivePlanPath }
+          : {}),
+        ...(options.beforeReplace ? { beforeReplace: options.beforeReplace } : {}),
+      },
+    );
+    session.includeWorkspaceScope = includeWorkspaceScope;
+    session.allowWorkspaceHooks = allowWorkspaceHooks;
+    session.includeWorkspaceMcp = includeWorkspaceMcp;
+    fresh.setLoopEnabled(current.runtime.loopEnabled());
+    this.attachDesktopMcpUiOpener(session.info.sessionId, fresh, session.createParams.hostKind);
+    this.attachMcpAccessGrants(session.info.sessionId, fresh);
+    return fresh;
   }
 
   async resumeSession(
@@ -1148,6 +1558,9 @@ export class SessionManager {
       this.attachments.delete(sessionId);
     } else if (clients && clients.size > 0) {
       return { closed: false };
+    }
+    if (wasAttached) {
+      this.cancelPendingTrustRequests((pending) => pending.sessionId === sessionId);
     }
     if (options.closeIfUnattached === true) {
       const live = this.sessions.get(sessionId);
@@ -1495,6 +1908,7 @@ export class SessionManager {
       updatedAtUnixMs: Date.now(),
       gitBranch: gitBranch ?? null,
     });
+    void this.workspaceCatalog.notifyIfChanged().catch(() => {});
     if (turn.rewind) {
       this.store.saveRewindCheckpoint(sessionId, {
         point: this.store.captureRewindPoint(sessionId),
@@ -1607,13 +2021,15 @@ export class SessionManager {
     const targetClientTurnId = options.clientTurnId?.trim() || undefined;
     return session.turns.abort({
       ...(targetClientTurnId ? { clientTurnId: targetClientTurnId } : {}),
-      ...(!options.preserveAgentWriter
-        ? {
-            onActiveAborted: () => {
-              delete session.agentWriter;
-            },
-          }
-        : {}),
+      onActiveAborted: () => {
+        session.abortGeneration += 1;
+        this.cancelPendingTrustRequests(
+          (pending) => pending.sessionId === sessionId || pending.requesterSessionId === sessionId,
+        );
+        if (!options.preserveAgentWriter) {
+          delete session.agentWriter;
+        }
+      },
     });
   }
 
@@ -2265,12 +2681,17 @@ export class SessionManager {
         ...(session.createParams.modelRef ? { modelRef: session.createParams.modelRef } : {}),
         mcpService: this.mcpRegistry.forWorkspace(session.createParams.workspaceRoot, {
           enableMcpApps: supportsMcpAppsForHostKind(session.createParams.hostKind),
+          includeWorkspace: session.includeWorkspaceMcp,
         }),
         extensionRuntime: this.extensionRuntime,
         providerRuntime: this.providerRuntime,
         extensionHostBridge: this.extensionHostBridge,
         hostKind: session.createParams.hostKind,
         approvalLevel: session.info.approvalLevel,
+        includeWorkspaceScope: session.includeWorkspaceScope,
+        ...(session.allowWorkspaceHooks !== undefined
+          ? { allowWorkspaceHooks: session.allowWorkspaceHooks }
+          : {}),
         ...(session.createParams.hostUiPromptSection
           ? { hostUiPromptSection: session.createParams.hostUiPromptSection }
           : {}),
@@ -2281,8 +2702,8 @@ export class SessionManager {
         basicInfoHost: resolveBasicInfoHost(session.createParams),
         onEvent: (event, sequence) => this.handleRuntimeEvent(sessionId, event, sequence),
         onFileChange: (change) => this.recordFileChange(sessionId, change),
-        requestWorkspaceCapabilityTrust: (request) =>
-          this.requestWorkspaceCapabilityTrust(sessionId, request),
+        requestWorkspaceCapabilityTrust: async (request) =>
+          (await this.requestWorkspaceCapabilityTrust(sessionId, request)).decision,
         ...(this.callbacks.log ? { log: this.callbacks.log } : {}),
       });
       fresh.setLoopEnabled(old.runtime.loopEnabled());
@@ -2309,7 +2730,22 @@ export class SessionManager {
   }
 
   async runSessionStart(sessionId: string, source: "startup" | "resume" | "open"): Promise<void> {
-    await this.requireSession(sessionId).runtimeResult.runSessionStart(source);
+    const session = this.requireSession(sessionId);
+    const trust = await this.ensureSessionWorkspaceTrust(sessionId, session.info.workspaceRoot);
+    if (session.closing) {
+      return;
+    }
+    if (trust.workspaceMcpActive) {
+      await waitForBoundedToolingCache(session.runtimeResult.mcpService);
+      if (session.closing) {
+        return;
+      }
+      await session.runtimeResult.toolExecutor.refreshCaches();
+      if (session.closing) {
+        return;
+      }
+    }
+    await session.runtimeResult.runSessionStart(source);
   }
 
   async runSessionEnd(sessionId: string, reason: "abort" | "close" | "switch"): Promise<void> {
@@ -2431,20 +2867,218 @@ export class SessionManager {
     this.callbacks.broadcastSnapshot(sessionId, this.snapshotForSession(session));
   }
 
+  /**
+   * Evaluates both Workspace Hooks and Workspace MCP trust for `workspaceRoot`, issuing at most
+   * one combined `workspace.trustRequested` prompt to connected clients (routed to the parent
+   * session when called for a subagent), re-verifying file hashes after user reply, and
+   * refreshing workspace MCP configs when trusted.
+   */
+  async ensureSessionWorkspaceTrust(
+    sessionId: string,
+    workspaceRoot: string,
+  ): Promise<SessionWorkspaceTrustOutcome> {
+    if (this.workspaceCatalog.isNoWorkspaceRoot(workspaceRoot)) {
+      return {
+        allowWorkspaceHooks: false,
+        allowWorkspaceMcp: false,
+        workspaceMcpActive: false,
+        untrustedCapabilitiesSkipped: false,
+      };
+    }
+
+    const loadedHooks = loadHooksConfig({
+      spiritDataDir: this.spiritDataDir,
+      workspaceRoot,
+    });
+    const [hooksGate, mcpGate] = await Promise.all([
+      evaluateWorkspaceHooksTrustGate({
+        spiritDataDir: this.spiritDataDir,
+        workspaceRoot,
+        loaded: loadedHooks,
+      }),
+      evaluateWorkspaceMcpTrustGate({
+        spiritDataDir: this.spiritDataDir,
+        workspaceRoot,
+      }),
+    ]);
+
+    const hooksNeedsPrompt = hooksGate.status === "needsPrompt";
+    const mcpNeedsPrompt = mcpGate.status === "needsPrompt";
+
+    let allowWorkspaceHooks: boolean | undefined =
+      hooksGate.status === "allow" ? true : hooksGate.status === "denied" ? false : undefined;
+    let allowWorkspaceMcp = mcpGate.status !== "denied";
+    let workspaceMcpActive = mcpGate.status === "allow";
+    let untrustedCapabilitiesSkipped = hooksGate.status === "denied" || mcpGate.status === "denied";
+
+    if (!hooksNeedsPrompt && !mcpNeedsPrompt) {
+      return {
+        allowWorkspaceHooks,
+        allowWorkspaceMcp,
+        workspaceMcpActive,
+        untrustedCapabilitiesSkipped,
+      };
+    }
+
+    const combinedRequest: WorkspaceCapabilityTrustRequest = {
+      workspaceRoot: hooksNeedsPrompt
+        ? hooksGate.request.workspaceRoot
+        : canonicalizeWorkspaceRoot(workspaceRoot),
+      contentHash: hooksNeedsPrompt ? hooksGate.request.contentHash : "",
+      hashChanged: hooksNeedsPrompt ? hooksGate.request.hashChanged : false,
+      hooks: hooksNeedsPrompt ? hooksGate.request.hooks : [],
+      ...(mcpNeedsPrompt ? { mcp: mcpGate.mcp } : {}),
+    };
+
+    const { decision, synthetic } = await this.requestWorkspaceCapabilityTrust(
+      sessionId,
+      combinedRequest,
+    );
+
+    if (hooksNeedsPrompt) {
+      if (decision === "deny") {
+        if (!synthetic) {
+          await applyWorkspaceCapabilityTrustDecision({
+            spiritDataDir: this.spiritDataDir,
+            kind: "hooks",
+            workspaceRoot: hooksGate.request.workspaceRoot,
+            contentHash: hooksGate.request.contentHash,
+            decision: "deny",
+          });
+        }
+        allowWorkspaceHooks = false;
+        untrustedCapabilitiesSkipped = true;
+      } else {
+        const freshHooks = loadHooksConfig({
+          spiritDataDir: this.spiritDataDir,
+          workspaceRoot,
+        });
+        const currentHash = computeWorkspaceHooksContentHash(freshHooks);
+        if (currentHash && currentHash === hooksGate.request.contentHash) {
+          await applyWorkspaceCapabilityTrustDecision({
+            spiritDataDir: this.spiritDataDir,
+            kind: "hooks",
+            workspaceRoot: hooksGate.request.workspaceRoot,
+            contentHash: currentHash,
+            decision,
+          });
+          allowWorkspaceHooks = true;
+        } else {
+          this.callbacks.log?.(
+            `session ${sessionId}: skipping workspace hooks: content hash changed while awaiting trust decision.`,
+          );
+          allowWorkspaceHooks = false;
+          untrustedCapabilitiesSkipped = true;
+        }
+      }
+    }
+
+    if (mcpNeedsPrompt) {
+      if (decision === "deny") {
+        if (!synthetic) {
+          await applyWorkspaceMcpTrustDecision({
+            spiritDataDir: this.spiritDataDir,
+            workspaceRoot,
+            contentHash: mcpGate.mcp.contentHash,
+            decision: "deny",
+          });
+        }
+        allowWorkspaceMcp = false;
+        workspaceMcpActive = false;
+        untrustedCapabilitiesSkipped = true;
+      } else {
+        const freshRawText = readWorkspaceMcpRawText(workspaceRoot);
+        if (
+          freshRawText !== undefined &&
+          computeWorkspaceMcpContentHash(freshRawText) === mcpGate.mcp.contentHash
+        ) {
+          await applyWorkspaceMcpTrustDecision({
+            spiritDataDir: this.spiritDataDir,
+            workspaceRoot,
+            contentHash: mcpGate.mcp.contentHash,
+            decision,
+          });
+          await this.mcpRegistry.refreshWorkspaceConfig(workspaceRoot);
+          allowWorkspaceMcp = true;
+          workspaceMcpActive = true;
+        } else {
+          this.callbacks.log?.(
+            `session ${sessionId}: skipping workspace MCP servers: content hash changed while awaiting trust decision.`,
+          );
+          allowWorkspaceMcp = false;
+          workspaceMcpActive = false;
+          untrustedCapabilitiesSkipped = true;
+        }
+      }
+    }
+
+    return {
+      allowWorkspaceHooks,
+      allowWorkspaceMcp,
+      workspaceMcpActive,
+      untrustedCapabilitiesSkipped,
+    };
+  }
+
+  /** Routes subagent trust prompts to the attached parent/root session so clients can answer them. */
+  private resolveTrustPromptSessionId(sessionId: string): string {
+    const visited = new Set<string>();
+    let current = sessionId;
+    while (!visited.has(current)) {
+      visited.add(current);
+      if ((this.attachments.get(current)?.size ?? 0) > 0) {
+        return current;
+      }
+      const parentId = this.sessions.get(current)?.info.subagentOrigin?.parentSessionId;
+      if (!parentId || !this.sessions.has(parentId)) {
+        break;
+      }
+      current = parentId;
+    }
+    return current;
+  }
+
+  private cancelPendingTrustRequests(predicate: (pending: PendingTrustRequest) => boolean): void {
+    for (const [requestId, pending] of this.pendingTrustRequests) {
+      if (!predicate(pending)) {
+        continue;
+      }
+      this.pendingTrustRequests.delete(requestId);
+      clearTimeout(pending.timer);
+      pending.resolve({ decision: "deny", synthetic: true });
+    }
+  }
+
   private requestWorkspaceCapabilityTrust(
     sessionId: string,
     request: WorkspaceCapabilityTrustRequestPayload,
-  ): Promise<WorkspaceCapabilityTrustDecision> {
-    if (this.noClientsRemaining) return Promise.resolve("deny");
+  ): Promise<WorkspaceCapabilityTrustReply> {
+    if (this.noClientsRemaining) {
+      return Promise.resolve({ decision: "deny", synthetic: true });
+    }
+    const targetSessionId = this.resolveTrustPromptSessionId(sessionId);
     return new Promise((resolve) => {
       const requestId = randomUUID();
       const timer = setTimeout(() => {
         this.pendingTrustRequests.delete(requestId);
-        resolve("deny");
+        resolve({ decision: "deny", synthetic: true });
       }, TRUST_REQUEST_TIMEOUT_MS);
       timer.unref();
-      this.pendingTrustRequests.set(requestId, { sessionId, resolve, timer });
-      this.callbacks.broadcastTrustRequest(sessionId, requestId, request);
+      this.pendingTrustRequests.set(requestId, {
+        sessionId: targetSessionId,
+        requesterSessionId: sessionId,
+        resolve,
+        timer,
+      });
+      const delivered = this.callbacks.broadcastTrustRequest(targetSessionId, requestId, request);
+      if (delivered === false) {
+        const stillPending = this.pendingTrustRequests.get(requestId);
+        if (stillPending) {
+          this.pendingTrustRequests.delete(requestId);
+          clearTimeout(stillPending.timer);
+          stillPending.resolve({ decision: "deny", synthetic: true });
+        }
+      }
     });
   }
 
@@ -2459,7 +3093,7 @@ export class SessionManager {
     }
     this.pendingTrustRequests.delete(requestId);
     clearTimeout(pending.timer);
-    pending.resolve(decision);
+    pending.resolve({ decision });
   }
 
   pendingTrustSessionId(requestId: string): string | undefined {
@@ -2475,11 +3109,7 @@ export class SessionManager {
     for (const session of this.sessions.values()) {
       this.denyUnattendedInputs(session);
     }
-    for (const [requestId, pending] of this.pendingTrustRequests) {
-      this.pendingTrustRequests.delete(requestId);
-      clearTimeout(pending.timer);
-      pending.resolve("deny");
-    }
+    this.cancelPendingTrustRequests(() => true);
     for (const [requestId, pending] of this.pendingExtensionUi) {
       this.pendingExtensionUi.delete(requestId);
       pending.resolve({ kind: "unavailable", reason: "host-has-no-ui" });
@@ -2597,12 +3227,9 @@ export class SessionManager {
     this.titleService.cancel(sessionId);
     this.attachments.delete(sessionId);
     this.mcpAccessGrantsBySession.delete(sessionId);
-    for (const [requestId, pending] of this.pendingTrustRequests) {
-      if (pending.sessionId !== sessionId) continue;
-      this.pendingTrustRequests.delete(requestId);
-      clearTimeout(pending.timer);
-      pending.resolve("deny");
-    }
+    this.cancelPendingTrustRequests(
+      (pending) => pending.sessionId === sessionId || pending.requesterSessionId === sessionId,
+    );
     this.settleExtensionUiForSession(sessionId, { kind: "unavailable", reason: "host-has-no-ui" });
     clearInterval(session.pump);
     session.turns.dispose();
@@ -2629,11 +3256,7 @@ export class SessionManager {
     }
     this.sessionLifecycleListeners.clear();
     this.attachments.clear();
-    for (const [requestId, pending] of this.pendingTrustRequests) {
-      this.pendingTrustRequests.delete(requestId);
-      clearTimeout(pending.timer);
-      pending.resolve("deny");
-    }
+    this.cancelPendingTrustRequests(() => true);
     for (const [requestId, pending] of this.pendingExtensionUi) {
       this.pendingExtensionUi.delete(requestId);
       pending.resolve({ kind: "unavailable", reason: "host-has-no-ui" });

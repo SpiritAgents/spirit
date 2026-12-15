@@ -6,7 +6,7 @@ import {
   type CodeModeHostAdapterRuntime,
   type CodeModeRuntimeHost,
 } from "./runtime/code-mode-execution.js";
-import { createSessionTaskExecutor } from "./runtime/session-task-executor.js";
+import { createSessionTaskExecutor, type ManagedCall } from "./runtime/session-task-executor.js";
 import type { SessionTaskContext, SessionTaskResult } from "./runtime/session-tasks.js";
 import { formatUserMessageContentForLlm } from "./runtime/user-turn-timestamp.js";
 import type { NestedAgentsNotification } from "./nested-agents.js";
@@ -202,6 +202,8 @@ export class AgentRuntime<Config, State, ToolRequest> {
   // Notification writes must settle before the host releases its session lease.
   private readonly taskNotificationPreparations = new Set<Promise<State>>();
   private foregroundGeneration = 0;
+  private foregroundAbortController = new AbortController();
+  private readonly managedSessionTaskCalls = new WeakMap<object, ManagedCall>();
   private shuttingDown = false;
 
   constructor(
@@ -225,9 +227,15 @@ export class AgentRuntime<Config, State, ToolRequest> {
     this.restoreLastUserInput();
   }
 
-  /** Rebind the idle foreground while active tasks retain their original executors and models. */
-  replaceHostOptions(options: AgentRuntimeOptions<Config, State, ToolRequest>): void {
-    if (this.isBusy() || this.hasPendingApproval() || this.hasPendingQuestions()) {
+  /** Rebind foreground host options while active background tasks retain their original environment. */
+  replaceHostOptions(
+    options: AgentRuntimeOptions<Config, State, ToolRequest>,
+    replaceOptions?: { allowWhileBusy?: boolean },
+  ): void {
+    if (
+      replaceOptions?.allowWhileBusy !== true &&
+      (this.isBusy() || this.hasPendingApproval() || this.hasPendingQuestions())
+    ) {
       throw new Error("Host options can only change after the foreground turn has stopped.");
     }
     const backgroundTasks = this.options.backgroundTasks;
@@ -238,6 +246,7 @@ export class AgentRuntime<Config, State, ToolRequest> {
       ...options,
       ...(backgroundTasks ? { backgroundTasks } : {}),
     });
+    this.options.toolExecutor.setLoopToolExposure?.(this.loopEnabledStore);
     if (previousNestedAgentsState && this.options.nestedAgentsTracker) {
       this.options.nestedAgentsTracker.restoreState(previousNestedAgentsState);
     }
@@ -246,38 +255,53 @@ export class AgentRuntime<Config, State, ToolRequest> {
   private configureOptions(
     options: AgentRuntimeOptions<Config, State, ToolRequest>,
   ): AgentRuntimeOptions<Config, State, ToolRequest> {
-    return options.backgroundTasks
-      ? {
-          ...options,
-          toolExecutor: createSessionTaskExecutor(options.toolExecutor, {
-            ...options.backgroundTasks,
-            executeCodeMode: (request, toolCallId, context) =>
-              this.executeManagedCodeMode(request, toolCallId, context),
+    if (!options.backgroundTasks) {
+      return options;
+    }
+    let configured!: AgentRuntimeOptions<Config, State, ToolRequest>;
+    configured = {
+      ...options,
+      toolExecutor: createSessionTaskExecutor(options.toolExecutor, {
+        ...options.backgroundTasks,
+        calls: this.managedSessionTaskCalls,
+        foregroundAbort: {
+          signal: () => this.foregroundAbortController.signal,
+          abort: (reason) => {
+            this.foregroundAbortController.abort(reason);
+            this.foregroundAbortController = new AbortController();
+          },
+        },
+        executeCodeMode: (request, toolCallId, context) =>
+          this.executeManagedCodeMode(request, toolCallId, context, {
+            options: configured,
+            baseToolExecutor: options.toolExecutor,
+            baseLlmTransport: options.llmTransport,
           }),
-          llmTransport: new Proxy(options.llmTransport, {
-            get: (target, key) => {
-              if (key === "startToolAgentRound") {
-                return async (config: Config, state: State, tools: readonly ToolDefinition[]) =>
-                  target.startToolAgentRound(
-                    config,
-                    await this.prepareTaskNotificationState(state),
-                    tools,
-                  );
-              }
-              if (key === "startToolAgentRoundStreaming" && target.startToolAgentRoundStreaming) {
-                return async (config: Config, state: State, tools: readonly ToolDefinition[]) =>
-                  target.startToolAgentRoundStreaming!(
-                    config,
-                    await this.prepareTaskNotificationState(state),
-                    tools,
-                  );
-              }
-              const value: unknown = Reflect.get(target, key);
-              return typeof value === "function" ? value.bind(target) : value;
-            },
-          }),
-        }
-      : options;
+      }),
+      llmTransport: new Proxy(options.llmTransport, {
+        get: (target, key) => {
+          if (key === "startToolAgentRound") {
+            return async (config: Config, state: State, tools: readonly ToolDefinition[]) =>
+              target.startToolAgentRound(
+                config,
+                await this.prepareTaskNotificationState(state),
+                tools,
+              );
+          }
+          if (key === "startToolAgentRoundStreaming" && target.startToolAgentRoundStreaming) {
+            return async (config: Config, state: State, tools: readonly ToolDefinition[]) =>
+              target.startToolAgentRoundStreaming!(
+                config,
+                await this.prepareTaskNotificationState(state),
+                tools,
+              );
+          }
+          const value: unknown = Reflect.get(target, key);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      }),
+    };
+    return configured;
   }
 
   private restoreLastUserInput(): void {
@@ -2344,31 +2368,121 @@ export class AgentRuntime<Config, State, ToolRequest> {
     request: ExecuteToolRequest,
     toolCallId: string,
     context?: SessionTaskContext,
+    launchSnapshot?: {
+      readonly options: AgentRuntimeOptions<Config, State, ToolRequest>;
+      readonly baseToolExecutor: AgentRuntimeOptions<Config, State, ToolRequest>["toolExecutor"];
+      readonly baseLlmTransport: AgentRuntimeOptions<Config, State, ToolRequest>["llmTransport"];
+    },
   ): Promise<SessionTaskResult> {
-    return runCodeModeExecuteTool(this.createCodeModeRuntimeHost(), request, toolCallId, context);
+    let pinned:
+      | {
+          readonly options: AgentRuntimeOptions<Config, State, ToolRequest>;
+          readonly baseToolExecutor: AgentRuntimeOptions<
+            Config,
+            State,
+            ToolRequest
+          >["toolExecutor"];
+          readonly baseLlmTransport: AgentRuntimeOptions<
+            Config,
+            State,
+            ToolRequest
+          >["llmTransport"];
+        }
+      | undefined;
+    let unsubscribeHandoff: (() => void) | undefined;
+    if (context?.isBackground?.()) {
+      pinned = launchSnapshot ?? {
+        options: this.options,
+        baseToolExecutor: this.baseToolExecutor,
+        baseLlmTransport: this.baseLlmTransport,
+      };
+    } else if (context?.onBackgroundHandoff) {
+      unsubscribeHandoff = context.onBackgroundHandoff(() => {
+        pinned ??= {
+          options: this.options,
+          baseToolExecutor: this.baseToolExecutor,
+          baseLlmTransport: this.baseLlmTransport,
+        };
+      });
+    }
+    try {
+      return await runCodeModeExecuteTool(
+        this.createCodeModeRuntimeHost(() => pinned),
+        request,
+        toolCallId,
+        context,
+      );
+    } finally {
+      unsubscribeHandoff?.();
+    }
   }
 
-  private createCodeModeRuntimeHost(): CodeModeRuntimeHost<ToolRequest> {
-    return createCodeModeRuntimeHostInternal(this.createCodeModeHostAdapterContext());
+  private createCodeModeRuntimeHost(
+    getPinnedEnvironment?: () =>
+      | {
+          readonly options: AgentRuntimeOptions<Config, State, ToolRequest>;
+          readonly baseToolExecutor: AgentRuntimeOptions<
+            Config,
+            State,
+            ToolRequest
+          >["toolExecutor"];
+          readonly baseLlmTransport: AgentRuntimeOptions<
+            Config,
+            State,
+            ToolRequest
+          >["llmTransport"];
+        }
+      | undefined,
+  ): CodeModeRuntimeHost<ToolRequest> {
+    return createCodeModeRuntimeHostInternal(
+      this.createCodeModeHostAdapterContext(getPinnedEnvironment),
+    );
   }
 
-  private createCodeModeHostAdapterContext(): CodeModeHostAdapterRuntime<
-    Config,
-    State,
-    ToolRequest
-  > {
-    return AgentRuntime.buildCodeModeHostAdapterContext(this);
+  private createCodeModeHostAdapterContext(
+    getPinnedEnvironment?: () =>
+      | {
+          readonly options: AgentRuntimeOptions<Config, State, ToolRequest>;
+          readonly baseToolExecutor: AgentRuntimeOptions<
+            Config,
+            State,
+            ToolRequest
+          >["toolExecutor"];
+          readonly baseLlmTransport: AgentRuntimeOptions<
+            Config,
+            State,
+            ToolRequest
+          >["llmTransport"];
+        }
+      | undefined,
+  ): CodeModeHostAdapterRuntime<Config, State, ToolRequest> {
+    return AgentRuntime.buildCodeModeHostAdapterContext(this, getPinnedEnvironment);
   }
 
   private static buildCodeModeHostAdapterContext<Config, State, ToolRequest>(
     runtime: AgentRuntime<Config, State, ToolRequest>,
+    getPinnedEnvironment?: () =>
+      | {
+          readonly options: AgentRuntimeOptions<Config, State, ToolRequest>;
+          readonly baseToolExecutor: AgentRuntimeOptions<
+            Config,
+            State,
+            ToolRequest
+          >["toolExecutor"];
+          readonly baseLlmTransport: AgentRuntimeOptions<
+            Config,
+            State,
+            ToolRequest
+          >["llmTransport"];
+        }
+      | undefined,
   ): CodeModeHostAdapterRuntime<Config, State, ToolRequest> {
     return {
       get options() {
-        return runtime.options;
+        return getPinnedEnvironment?.()?.options ?? runtime.options;
       },
       get baseToolExecutor() {
-        return runtime.baseToolExecutor;
+        return getPinnedEnvironment?.()?.baseToolExecutor ?? runtime.baseToolExecutor;
       },
       approvals: runtime.approvals,
       codeMode: runtime.codeMode,
@@ -2384,7 +2498,12 @@ export class AgentRuntime<Config, State, ToolRequest> {
         runtime.recordNestedAgentsNotifications(outerToolCallId, notifications),
       pumpApprovalQueues: () => runtime.pumpApprovalQueues(),
       executeManagedSubagent: (request, parentToolCallId, context) =>
-        runtime.executeManagedSubagent(request, parentToolCallId, context),
+        runtime.executeManagedSubagent(
+          request,
+          parentToolCallId,
+          context,
+          getPinnedEnvironment?.(),
+        ),
     };
   }
 
@@ -2406,22 +2525,31 @@ export class AgentRuntime<Config, State, ToolRequest> {
     return contexts;
   }
 
-  private createSubagentRunnerContext(): SubagentRunnerRuntime<Config, State, ToolRequest> {
-    return AgentRuntime.buildSubagentRunnerContext(this);
+  private createSubagentRunnerContext(pinned?: {
+    readonly options: AgentRuntimeOptions<Config, State, ToolRequest>;
+    readonly baseToolExecutor: AgentRuntimeOptions<Config, State, ToolRequest>["toolExecutor"];
+    readonly baseLlmTransport: AgentRuntimeOptions<Config, State, ToolRequest>["llmTransport"];
+  }): SubagentRunnerRuntime<Config, State, ToolRequest> {
+    return AgentRuntime.buildSubagentRunnerContext(this, pinned);
   }
 
   private static buildSubagentRunnerContext<Config, State, ToolRequest>(
     runtime: AgentRuntime<Config, State, ToolRequest>,
+    pinned?: {
+      readonly options: AgentRuntimeOptions<Config, State, ToolRequest>;
+      readonly baseToolExecutor: AgentRuntimeOptions<Config, State, ToolRequest>["toolExecutor"];
+      readonly baseLlmTransport: AgentRuntimeOptions<Config, State, ToolRequest>["llmTransport"];
+    },
   ): SubagentRunnerRuntime<Config, State, ToolRequest> {
     return {
       get options() {
-        return runtime.options;
+        return pinned?.options ?? runtime.options;
       },
       get baseToolExecutor() {
-        return runtime.baseToolExecutor;
+        return pinned?.baseToolExecutor ?? runtime.baseToolExecutor;
       },
       get baseLlmTransport() {
-        return runtime.baseLlmTransport;
+        return pinned?.baseLlmTransport ?? runtime.baseLlmTransport;
       },
       get runtimeDepthStore() {
         return runtime.runtimeDepthStore;
@@ -2468,9 +2596,14 @@ export class AgentRuntime<Config, State, ToolRequest> {
     request: SubagentRequest,
     parentToolCallId: string,
     context: SessionTaskContext,
+    pinned?: {
+      readonly options: AgentRuntimeOptions<Config, State, ToolRequest>;
+      readonly baseToolExecutor: AgentRuntimeOptions<Config, State, ToolRequest>["toolExecutor"];
+      readonly baseLlmTransport: AgentRuntimeOptions<Config, State, ToolRequest>["llmTransport"];
+    },
   ): Promise<SessionTaskResult> {
     return executeManagedSubagentInternal(
-      this.createSubagentRunnerContext(),
+      this.createSubagentRunnerContext(pinned),
       request,
       parentToolCallId,
       context,

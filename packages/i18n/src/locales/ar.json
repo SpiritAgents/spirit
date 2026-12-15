@@ -746,8 +746,7 @@
       "editFile": "تعديل ملف",
       "deleteFile": "حذف ملف",
       "applyPatch": "تطبيق رقعة",
-      "lazyToolCall": "tool_call",
-      "useResource": "هل تسمح لـ {{product.name}} باستخدام {{subject}}؟"
+      "lazyToolCall": "tool_call"
     },
     "field": {
       "path": "المسار: {{path}}",
@@ -1107,8 +1106,7 @@
         "readFile": "هل تسمح لـ {{product.name}} بقراءة {{path}}؟",
         "listDirectory": "هل تسمح لـ {{product.name}} بسرد {{path}}؟",
         "mcpTool": "هل تسمح لـ {{product.name}} باستدعاء {{tool}} من {{server}}؟",
-        "tool": "هل تسمح لـ {{product.name}} باستدعاء {{tool}}؟",
-        "useResource": "هل تسمح لـ {{product.name}} باستخدام {{subject}}؟"
+        "tool": "هل تسمح لـ {{product.name}} باستدعاء {{tool}}؟"
       }
     },
     "askQuestions": {

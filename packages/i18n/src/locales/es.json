@@ -727,8 +727,7 @@
       "editFile": "Editar archivo",
       "deleteFile": "Eliminar archivo",
       "applyPatch": "Aplicar parche",
-      "lazyToolCall": "tool_call",
-      "useResource": "¿Permitir a {{product.name}} usar {{subject}}?"
+      "lazyToolCall": "tool_call"
     },
     "field": {
       "path": "Ruta: {{path}}",
@@ -1088,8 +1087,7 @@
         "readFile": "¿Permitir a {{product.name}} leer {{path}}?",
         "listDirectory": "¿Permitir a {{product.name}} listar {{path}}?",
         "mcpTool": "¿Permitir a {{product.name}} llamar a {{tool}} de {{server}}?",
-        "tool": "¿Permitir a {{product.name}} llamar a {{tool}}?",
-        "useResource": "¿Permitir a {{product.name}} usar {{subject}}?"
+        "tool": "¿Permitir a {{product.name}} llamar a {{tool}}?"
       }
     },
     "askQuestions": {

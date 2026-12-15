@@ -737,8 +737,7 @@
       "editFile": "Изменение файла",
       "deleteFile": "Удаление файла",
       "applyPatch": "Применение патча",
-      "lazyToolCall": "tool_call",
-      "useResource": "Разрешить {{product.name}} использовать {{subject}}?"
+      "lazyToolCall": "tool_call"
     },
     "field": {
       "path": "Путь: {{path}}",
@@ -1098,8 +1097,7 @@
         "readFile": "Разрешить {{product.name}} прочитать {{path}}?",
         "listDirectory": "Разрешить {{product.name}} показать содержимое {{path}}?",
         "mcpTool": "Разрешить {{product.name}} вызвать {{tool}} из {{server}}?",
-        "tool": "Разрешить {{product.name}} вызвать {{tool}}?",
-        "useResource": "Разрешить {{product.name}} использовать {{subject}}?"
+        "tool": "Разрешить {{product.name}} вызвать {{tool}}?"
       }
     },
     "askQuestions": {

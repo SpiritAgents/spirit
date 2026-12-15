@@ -132,7 +132,10 @@ export async function discoverConnectedServerTooling(
         };
     const annotations = parseMcpToolApprovalAnnotations(tool.annotations);
     const ui = parseMcpToolUiMeta(tool as { _meta?: Record<string, unknown> });
-    const access = parseMcpToolAccessMeta((tool as Record<string, unknown>)["_meta"]);
+    const access =
+      server.transport.type === "extension" && ownerExtensionId !== undefined
+        ? parseMcpToolAccessMeta((tool as Record<string, unknown>)["_meta"])
+        : undefined;
     const providerScope =
       parseMcpToolProviderScope((tool as Record<string, unknown>)["_meta"], ownerExtensionId) ??
       serverProviderScope;

@@ -1,0 +1,24 @@
+{
+  "metadata": {
+    "displayName": "Spirit",
+    "description": "تحكّم في مساحات العمل والجلسات وميزات Spirit.",
+    "keywords": {
+      "spirit": "spirit",
+      "workspace": "مساحة العمل",
+      "session": "جلسة"
+    }
+  },
+  "mcp": {
+    "spirit": {
+      "displayName": "Spirit"
+    }
+  },
+  "approval": {
+    "moveWorkspace": {
+      "title": "هل تسمح لـ {{product.name}} بنقل هذه الجلسة إلى {{workspace}}؟"
+    },
+    "moveWorkspaceNone": {
+      "title": "هل تسمح لـ {{product.name}} بنقل هذه الجلسة إلى بلا مساحة عمل؟"
+    }
+  }
+}

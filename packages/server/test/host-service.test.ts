@@ -464,3 +464,81 @@ test("marketplace source RPCs add, list, catalog, detail, install, update, remov
     }
   });
 });
+
+test("host.mcp rejects removed applyWorkspaceMcpTrust action", async () => {
+  await withTempDir(async (dir) => {
+    const workspaceRoot = join(dir, "workspace");
+    await mkdir(workspaceRoot, { recursive: true });
+    const service = new HostService(dir, {
+      mcpRegistry: {
+        forWorkspace: () => ({}),
+        refreshAllConfigs: async () => {},
+      },
+    } as unknown as SessionManager);
+
+    await assert.rejects(
+      () =>
+        service.handle("host.mcp", {
+          workspaceRoot,
+          action: "applyWorkspaceMcpTrust",
+          params: { contentHash: "abc", decision: "deny" },
+        }),
+      /unknown mcp action: applyWorkspaceMcpTrust/u,
+    );
+  });
+});
+
+test("host.loadCliMetadata excludes workspace rules, skills, and hooks when workspaceBinding is none", async () => {
+  await withTempDir(async (dir) => {
+    const spiritDataDir = join(dir, "data");
+    const fakeHomeWorkspace = join(dir, "home-as-workspace");
+    await mkdir(join(spiritDataDir, "skills", "user-skill"), { recursive: true });
+    await mkdir(join(fakeHomeWorkspace, ".spirit", "skills", "ws-skill"), { recursive: true });
+    await writeFile(join(fakeHomeWorkspace, "AGENTS.md"), "# Home Workspace Rule\n", "utf8");
+    await writeFile(
+      join(fakeHomeWorkspace, ".spirit", "skills", "ws-skill", "SKILL.md"),
+      "---\nname: ws-skill\ndescription: Workspace skill\n---\nWorkspace body.\n",
+      "utf8",
+    );
+    await writeFile(
+      join(spiritDataDir, "skills", "user-skill", "SKILL.md"),
+      "---\nname: user-skill\ndescription: User skill\n---\nUser body.\n",
+      "utf8",
+    );
+    await writeFile(
+      join(fakeHomeWorkspace, ".spirit", "hooks.json"),
+      JSON.stringify({
+        version: 1,
+        hooks: { sessionStart: [{ command: "./noop.sh" }] },
+      }),
+      "utf8",
+    );
+
+    const service = makeService(spiritDataDir);
+
+    const noneMetadata = (await service.handle("host.loadCliMetadata", {
+      workspaceRoot: fakeHomeWorkspace,
+      workspaceBinding: "none",
+    })) as {
+      ruleEntries: Array<{ source: { scope: string } }>;
+      skillEntries: Array<{ source: { scope: string; name: string } }>;
+      hooksSummary: { sessionStart: number };
+    };
+    assert.ok(noneMetadata.ruleEntries.every((entry) => entry.source.scope !== "workspace"));
+    assert.ok(noneMetadata.skillEntries.every((entry) => entry.source.scope !== "workspace"));
+    assert.ok(noneMetadata.skillEntries.some((entry) => entry.source.name === "user-skill"));
+    assert.equal(noneMetadata.hooksSummary.sessionStart, 0);
+
+    const projectMetadata = (await service.handle("host.loadCliMetadata", {
+      workspaceRoot: fakeHomeWorkspace,
+      workspaceBinding: "project",
+    })) as {
+      ruleEntries: Array<{ source: { scope: string } }>;
+      skillEntries: Array<{ source: { scope: string; name: string } }>;
+      hooksSummary: { sessionStart: number };
+    };
+    assert.ok(projectMetadata.ruleEntries.some((entry) => entry.source.scope === "workspace"));
+    assert.ok(projectMetadata.skillEntries.some((entry) => entry.source.name === "ws-skill"));
+    assert.equal(projectMetadata.hooksSummary.sessionStart, 1);
+  });
+});

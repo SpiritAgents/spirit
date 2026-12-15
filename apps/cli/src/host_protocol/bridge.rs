@@ -16,11 +16,33 @@ pub struct WorkspaceCapabilityTrustHookEntry {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct WorkspaceCapabilityTrustRequest {
-    pub workspace_root: String,
+pub struct WorkspaceCapabilityTrustMcpEntry {
+    pub name: String,
+    pub transport: String,
+    pub detail: String,
+    pub source_path: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceCapabilityTrustMcpSection {
     pub content_hash: String,
     pub hash_changed: bool,
+    pub items: Vec<WorkspaceCapabilityTrustMcpEntry>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceCapabilityTrustRequest {
+    pub workspace_root: String,
+    #[serde(default)]
+    pub content_hash: String,
+    #[serde(default)]
+    pub hash_changed: bool,
+    #[serde(default)]
     pub hooks: Vec<WorkspaceCapabilityTrustHookEntry>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mcp: Option<WorkspaceCapabilityTrustMcpSection>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -270,11 +292,13 @@ pub(crate) enum BridgeToolApprovalRequest {
         #[serde(rename = "overviewChars")]
         overview_chars: u64,
     },
-    /// First use of a `spirit/access` resource, such as a browser tab.
+    /// Approval for a `spirit/access` MCP tool call with server-provided localized copy.
     #[serde(rename = "mcp_access")]
     McpAccess {
         server: String,
-        subject: String,
+        title: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        body: Option<String>,
         #[serde(
             rename = "serverTitle",
             default,
@@ -535,4 +559,51 @@ pub(crate) enum BridgeRuntimeEvent {
     },
     #[serde(other)]
     Unknown,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::BridgeToolApprovalRequest;
+    use serde_json::Value;
+
+    #[test]
+    fn mcp_access_approval_fixtures_deserialize() {
+        let raw = include_str!("../../../../packages/api/src/protocol-contract-fixtures.json");
+        let root: Value = serde_json::from_str(raw).expect("parse protocol-contract-fixtures.json");
+        let items: Vec<BridgeToolApprovalRequest> =
+            serde_json::from_value(root["interaction"]["mcpAccessApprovalRequests"].clone())
+                .expect("deserialize mcpAccessApprovalRequests");
+        assert_eq!(items.len(), 2);
+        match &items[0] {
+            BridgeToolApprovalRequest::McpAccess {
+                server,
+                title,
+                body,
+                server_title,
+            } => {
+                assert_eq!(server, "browser");
+                assert_eq!(title, "Allow Spirit to use https://example.invalid?");
+                assert_eq!(body.as_deref(), None);
+                assert_eq!(server_title.as_deref(), Some("Browser"));
+            }
+            other => panic!("expected McpAccess, got {other:?}"),
+        }
+        match &items[1] {
+            BridgeToolApprovalRequest::McpAccess {
+                server,
+                title,
+                body,
+                server_title,
+            } => {
+                assert_eq!(server, "spirit");
+                assert_eq!(
+                    title,
+                    "Allow Spirit to move this session to /workspace/sample-project?"
+                );
+                assert_eq!(body.as_deref(), Some("/workspace/sample-project"));
+                assert_eq!(server_title.as_deref(), None);
+            }
+            other => panic!("expected McpAccess, got {other:?}"),
+        }
+    }
 }

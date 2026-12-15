@@ -37,6 +37,7 @@ export interface BuildDesktopSnapshotInput {
   sessionListRevision: number;
   mcpAppSandboxUrl?: string;
   workspaceRoot: string;
+  availableWorkspaces: DesktopSnapshot["availableWorkspaces"];
   config: DesktopConfigFile;
   git: DesktopGitSnapshot;
   workspaceContentInvalidation?: WorkspaceContentInvalidation;
@@ -72,19 +73,13 @@ export interface BuildDesktopSnapshotInput {
 export function buildDesktopSnapshot(input: BuildDesktopSnapshotInput): DesktopSnapshot {
   const {
     workspaceBinding,
-    availableWorkspaces,
     configSlice,
     remoteControl,
     dreamsSettings,
     codeCompletion,
     attribution,
     webToolExposure,
-  } = projectConfigSlices(
-    input.config,
-    input.workspaceRoot,
-    input.activeApiKeyConfigured,
-    input.providerRevision,
-  );
+  } = projectConfigSlices(input.config, input.activeApiKeyConfigured, input.providerRevision);
 
   const { rules, skills, rulesList, skillsList } = projectMetadataSlices(
     input.metadata,
@@ -99,7 +94,7 @@ export function buildDesktopSnapshot(input: BuildDesktopSnapshotInput): DesktopS
     workspaceRoot: input.workspaceRoot,
     userHomeDirectory: resolveDesktopHomeDirectory(),
     workspaceBinding,
-    availableWorkspaces,
+    availableWorkspaces: memoizeShallowArray(input.availableWorkspaces),
     git: memoizeShallowObject(input.git),
     ...(input.workspaceContentInvalidation
       ? { workspaceContentInvalidation: memoizeShallowObject(input.workspaceContentInvalidation) }

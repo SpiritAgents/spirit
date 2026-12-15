@@ -6,7 +6,6 @@ import {
   applyLlmClientVersionFromApp,
   loadConfig,
   loadHostMetadata,
-  mergeRecentWorkspaceRoots,
   normalizeWorkspaceBinding,
   resolveDesktopHomeDirectory,
   saveConfig,
@@ -27,6 +26,7 @@ import type {
   DesktopExtensionListItem,
   DesktopMarketplaceCatalogEntry,
   DesktopMarketplaceSource,
+  DesktopWorkspaceListItem,
 } from "@spiritagent/api/types";
 import type { EphemeralSessionRecord } from "@spiritagent/sessions/host/sessions";
 import { ensureBuiltInSkills, ensurePersonalMarketplace } from "@spiritagent/extensions";
@@ -41,6 +41,7 @@ import type { ExtensionWarmupTrigger } from "@spiritagent/sessions/host/extensio
 export interface InitializationState {
   workspaceRoot: string;
   workspaceBinding: DesktopWorkspaceBinding;
+  availableWorkspaces: DesktopWorkspaceListItem[];
   config: DesktopConfigFile;
   git: DesktopGitSnapshot;
   metadata: HostMetadataSummary;
@@ -76,6 +77,8 @@ export interface HostInitializationContext {
   /** Fires once per full (re)initialization, after the workspace root lands in state. */
   evaluateWorkspaceTasksTrust(reason: string): void;
   clearCodeCompletionState?(workspaceRoot: string): void;
+  listAvailableWorkspaces(): Promise<DesktopWorkspaceListItem[]>;
+  rememberWorkspaceInDaemon(workspaceRoot: string): Promise<DesktopWorkspaceListItem[]>;
 }
 
 export async function ensureInitializedCommand(
@@ -152,29 +155,22 @@ export async function ensureInitializedCommand(
   const primaryRepoRoot = preserveRecent
     ? undefined
     : await readPrimaryRepoRoot(workspaceRoot).catch(() => undefined);
+  const availableWorkspacesPromise = preserveRecent
+    ? ctx.listAvailableWorkspaces()
+    : ctx.rememberWorkspaceInDaemon(primaryRepoRoot ?? workspaceRoot);
+
+  const bindingChanged =
+    normalizeWorkspaceBinding(loadedConfig.workspaceBinding) !== workspaceBinding;
+  const lastProjectChanged = loadedConfig.lastProjectWorkspaceRoot !== lastProjectWorkspaceRoot;
+  const availableWorkspaces = await availableWorkspacesPromise;
   const config = {
     ...loadedConfig,
     workspaceBinding,
     ...(lastProjectWorkspaceRoot ? { lastProjectWorkspaceRoot } : {}),
-    recentWorkspaces: preserveRecent
-      ? (loadedConfig.recentWorkspaces ?? [])
-      : mergeRecentWorkspaceRoots(loadedConfig.recentWorkspaces, primaryRepoRoot ?? workspaceRoot),
   } satisfies DesktopConfigFile;
 
-  const recentWorkspacesChanged =
-    !loadedConfig.recentWorkspaces ||
-    config.recentWorkspaces.length !== loadedConfig.recentWorkspaces.length ||
-    config.recentWorkspaces.some(
-      (entry, index) => entry !== loadedConfig.recentWorkspaces?.[index],
-    );
-  const bindingChanged =
-    normalizeWorkspaceBinding(loadedConfig.workspaceBinding) !== workspaceBinding;
-  const lastProjectChanged =
-    loadedConfig.lastProjectWorkspaceRoot !== config.lastProjectWorkspaceRoot;
   const saveConfigPromise =
-    recentWorkspacesChanged || bindingChanged || lastProjectChanged
-      ? saveConfig(config)
-      : Promise.resolve();
+    bindingChanged || lastProjectChanged ? saveConfig(config) : Promise.resolve();
 
   if (sameWorkspaceAndBinding) {
     const [git] = await Promise.all([gitPromise, saveConfigPromise]);
@@ -183,6 +179,7 @@ export async function ensureInitializedCommand(
       return;
     }
     currentState.config = config;
+    currentState.availableWorkspaces = availableWorkspaces;
     currentState.git = applyGitRevision(git, currentState.git.revision ?? 0);
     currentState.workspaceBinding = workspaceBinding;
     currentState.plan = await ctx.loadDesktopPlanSnapshot(
@@ -235,6 +232,7 @@ export async function ensureInitializedCommand(
   const nextState: InitializationState = {
     workspaceRoot,
     workspaceBinding,
+    availableWorkspaces,
     config,
     git: applyGitRevision(
       {

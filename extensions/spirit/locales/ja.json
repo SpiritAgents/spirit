@@ -1,0 +1,24 @@
+{
+  "metadata": {
+    "displayName": "Spirit",
+    "description": "Spirit のワークスペース、セッション、アプリ機能を操作します。",
+    "keywords": {
+      "spirit": "spirit",
+      "workspace": "ワークスペース",
+      "session": "セッション"
+    }
+  },
+  "mcp": {
+    "spirit": {
+      "displayName": "Spirit"
+    }
+  },
+  "approval": {
+    "moveWorkspace": {
+      "title": "{{product.name}} にこのセッションを {{workspace}} へ移動することを許可しますか？"
+    },
+    "moveWorkspaceNone": {
+      "title": "{{product.name}} にこのセッションをワークスペースなしへ移動することを許可しますか？"
+    }
+  }
+}

@@ -281,17 +281,18 @@ export const mcpServers = {
 - **工具级声明**：在 `tools/list` 的单个工具上声明 `_meta["spirit/provider"] = { "provider": "<providerId>" }`，以工具粒度控制可见性。
 - **归属绑定与活跃实例上下文**：对于扩展贡献的 MCP 服务器，{{product.name|mdx}} 会将声明的 `provider` 锚定到该服务器的归属扩展（`(extensionId, providerId)`），按会话过滤 `<mcp_catalog>`、Code Mode 与调用执行，并在 `tools/call` 时附加 `_meta["spirit/provider"] = { "instanceId": "<activeInstanceId>" }`，让多实例提供商准确使用当前活跃实例的凭据与端点。未声明 `spirit/provider` 的 MCP 服务器默认仍对所有提供商可见。
 
-### 按资源审批（`spirit/access`）
+### 扩展控制的审批（`spirit/access`）
 
-任何 MCP 工具都可以声明 `_meta["spirit/access"]`，让用户对一个资源每会话只批准一次，而不是每次调用都批准：
+任何 MCP 工具都可以声明 `_meta["spirit/access"]`，以控制审批粒度并提供本地化的审批文案：
 
 | 声明                                                   | 效果                                                                                                                     |
 | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
 | `{ "scope": "tab", "argument": "tabId" }`              | 调用作用于该字符串参数指定的资源。同一个键首次调用时询问；之后该服务器所有同 scope、同键的工具都不再询问                 |
 | `{ "scope": "tab", "creates": true }`                  | 每次调用都询问。结果在 `_meta["spirit/access"].granted` 中列出的键在本会话内获准                                          |
+| `{ "perCall": true }`                                | 每次调用都询问（除非启用跳过审批或 `spirit/access/resolve` 返回 `{ "skip": true }`）                                                                    |
 | `"paths": [{ "argument": "paths", "access": "read" }]` | 字符串或字符串数组形式的路径参数按 `read_file` 规则授权，并以规范化的绝对路径转发                                          |
 
-询问前，{{product.name|mdx}} 会发送请求 `spirit/access/resolve`（`{ name, arguments }`）。服务器返回 `{ subject }`，即审批中显示的简短文本（“是否允许 {{product.name|mdx}} 使用 `{subject}`？”）；资源不存在时返回错误，调用直接失败而不询问。批准记录保存在根会话的内存中，并与其子智能体共享。一次调用若同时需要多项审批（新资源加工作区外文件）会被拒绝。
+询问前，{{product.name|mdx}} 会发送请求 `spirit/access/resolve`（`{ name, arguments, locale }`；对于声明了 `sessions` 能力的 `extension` 传输服务器还会附带 `_meta["spirit/session"]`）。服务器返回本地化的审批文案 `{ title, body? }`，或返回 `{ skip: true }` 直接放行而不询问（例如无需变更的空操作），或返回错误使调用直接失败而不询问。批准记录保存在根会话的内存中，并与其子智能体共享。一次调用若同时需要多项审批（新资源加工作区外文件）会被拒绝。
 
 ### Desktop Web 视图调试器
 

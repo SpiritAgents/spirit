@@ -193,7 +193,7 @@ export async function saveConfig(config: DesktopConfigFile): Promise<void> {
   await createConfigStore({ dataDir: spiritDataDir() }).write(
     { ...config },
     {
-      preserveSections: ["webHost", "providers"],
+      preserveSections: ["webHost", "providers", "recentWorkspaces"],
     },
   );
 }
@@ -450,31 +450,4 @@ function normalizeRecentWorkspaceRoots(value: unknown): string[] {
   }
 
   return normalized;
-}
-
-export function mergeRecentWorkspaceRoots(
-  existing: string[] | undefined,
-  workspaceRoot: string,
-): string[] {
-  const resolvedWorkspaceRoot = path.resolve(workspaceRoot);
-  const targetKey = normalizeWorkspaceKey(resolvedWorkspaceRoot);
-  if (targetKey === normalizeWorkspaceKey(resolveDesktopHomeDirectory())) {
-    return normalizeRecentWorkspaceRoots(existing);
-  }
-  return [
-    resolvedWorkspaceRoot,
-    ...normalizeRecentWorkspaceRoots(existing).filter(
-      (entry) => normalizeWorkspaceKey(entry) !== targetKey,
-    ),
-  ].slice(0, MAX_RECENT_WORKSPACES);
-}
-
-export function removeRecentWorkspaceRoot(
-  existing: string[] | undefined,
-  workspaceRoot: string,
-): string[] {
-  const targetKey = normalizeWorkspaceKey(path.resolve(workspaceRoot));
-  return normalizeRecentWorkspaceRoots(existing).filter(
-    (entry) => normalizeWorkspaceKey(entry) !== targetKey,
-  );
 }

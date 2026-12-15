@@ -9,6 +9,12 @@
   },
   "extensions": [
     {
+      "name": "spirit",
+      "source": "./extensions/spirit",
+      "icon": "./extensions/spirit/icon.svg",
+      "defaultInstalled": true
+    },
+    {
       "name": "browser",
       "source": "./extensions/browser",
       "icon": "./extensions/browser/icon.svg",

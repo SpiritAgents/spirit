@@ -128,9 +128,7 @@ function requestBody(
         { path: request.path },
       );
     case "mcp_access":
-      return i18n.t("notification.approval.body.useResource", {
-        subject: request.subject,
-      });
+      return request.title;
     case "lazy_tool_call": {
       if (request.provider === "mcp") {
         // Spec display names (`serverInfo.title`, tool `title`) ride on the approval request.

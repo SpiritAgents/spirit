@@ -89,7 +89,7 @@ import {
   forkSessionIntoSideChatCommand,
   type SideChatSessionHostContext,
 } from "@spiritagent/sessions/host/side-chat-session-host";
-import { mergeRecentWorkspaceRoots, saveConfig } from "@spiritagent/sessions/host/storage";
+import { saveConfig } from "@spiritagent/sessions/host/storage";
 
 import {
   buildPaneSessionsSnapshot as buildPaneSessionsSnapshotHelper,
@@ -182,11 +182,13 @@ export class SessionsController {
       adoptProjectWorkspaceForForeground: async (workspaceRoot, options) => {
         await this.ctx.gitWorkspace.adoptWorkspaceRootForActiveBundle(workspaceRoot, options);
         const state = this.ctx.requireState();
+        const availableWorkspaces =
+          await this.ctx.gitWorkspace.rememberWorkspaceInDaemon(workspaceRoot);
         state.workspaceBinding = "project";
+        state.availableWorkspaces = availableWorkspaces;
         state.config = {
           ...state.config,
           workspaceBinding: "project",
-          recentWorkspaces: mergeRecentWorkspaceRoots(state.config.recentWorkspaces, workspaceRoot),
           lastProjectWorkspaceRoot: workspaceRoot,
         };
         await saveConfig(state.config);

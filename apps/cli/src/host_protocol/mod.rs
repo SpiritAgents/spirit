@@ -14,6 +14,7 @@ pub use bridge::{
     PendingWorkspaceCapabilityTrustRequest, SessionAbortOutcome, SessionAbortRequest,
     SessionAbortResponse, SessionTurnFinishedNotification, SessionTurnStopReason,
     WorkspaceCapabilityTrustDecision, WorkspaceCapabilityTrustHookEntry,
+    WorkspaceCapabilityTrustMcpEntry, WorkspaceCapabilityTrustMcpSection,
     WorkspaceCapabilityTrustRequest,
 };
 pub use cli_public::*;

@@ -724,3 +724,259 @@ fn bottom_form_validation_errors_display_inline_and_clear_on_edit() {
     drop(shell);
     let _ = server.join().unwrap();
 }
+
+#[test]
+fn no_workspace_binding_skips_file_references_localizes_notice_and_resyncs_on_new_session() {
+    rust_i18n::set_locale("en-US");
+    let (mut shell, server) = spawn_mock_rpc_shell(|method, _| match method {
+        "host.loadCliMetadata" => json!({
+            "ruleEntries": [],
+            "skillEntries": [],
+            "extensionSkillEntries": [],
+            "planMetadata": {
+                "agentMode": "agent",
+                "path": "",
+                "exists": false
+            }
+        }),
+        "session.create" => json!({
+            "sessionId": "sess-fresh",
+            "workspaceRoot": "/workspace",
+            "attachmentCount": 0
+        }),
+        "session.attach" => json!({
+            "snapshot": {
+                "pendingUserTurn": null,
+                "pendingImagePaths": [],
+                "pendingMcpResources": [],
+                "pendingAuxState": null,
+                "hasPendingApproval": false,
+                "hasPendingManualApproval": false,
+                "hasPendingQuestions": false,
+                "currentPendingApproval": null,
+                "childSessions": [],
+                "currentPendingQuestions": null,
+                "isBusy": false,
+                "loopEnabled": false,
+                "approvalLevel": "default",
+                "backgroundToolStatus": null
+            }
+        }),
+        "session.detach" => json!({ "ok": true }),
+        "session.discardDraft" => json!({ "discarded": true }),
+        "session.mcp" => json!({ "revision": 0, "servers": [] }),
+        "host.primeWorkspaceFileReferenceIndex" => json!({ "ok": true }),
+        other => panic!("unexpected RPC method: {other}"),
+    });
+
+    // Simulate daemon moving the session to "none" workspace via pending workspace change.
+    shell.workspace_binding = crate::ports::WorkspaceBinding::None;
+    shell.input.value = "@src/main".to_string();
+    shell.input.cursor = shell.input.value.chars().count();
+    shell.refresh_suggestions();
+    assert!(shell.slash.suggestions.is_empty());
+    assert!(!shell.file_reference_index_loading);
+
+    // `/new` must resync workspace_binding back to Project (launch workspace).
+    shell.start_new_session_for_slash();
+    assert_eq!(
+        shell.workspace_binding,
+        crate::ports::WorkspaceBinding::Project
+    );
+
+    drop(shell);
+    let calls = server.join().unwrap();
+    assert!(
+        !calls
+            .iter()
+            .any(|(method, _)| method == "host.listWorkspaceFileReferenceSuggestions"),
+        "expected no file-reference RPC when workspace_binding is None: {calls:?}"
+    );
+    assert!(
+        calls
+            .iter()
+            .any(|(method, params)| method == "session.create"
+                && params["workspaceRoot"] == "/workspace"),
+        "expected /new to create session in launch workspace: {calls:?}"
+    );
+}
+
+#[test]
+fn pending_no_workspace_change_skips_prime_localizes_notice_and_open_stored_resyncs_binding() {
+    rust_i18n::set_locale("en-US");
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let server = thread::spawn(move || -> Vec<(String, Value)> {
+        let (mut socket, _) = listener.accept().unwrap();
+        accept_ws_handshake(&mut socket).unwrap();
+
+        let notif = json!({
+            "jsonrpc": "2.0",
+            "method": "session.workspaceChanged",
+            "params": {
+                "sessionId": "sess-cmd-test",
+                "sessionKind": "default",
+                "previousWorkspaceRoot": "/workspace",
+                "workspaceRoot": "/tmp/fake-home",
+                "workspaceBinding": "none",
+                "workLocation": "local",
+                "updatedAtUnixMs": 1
+            }
+        })
+        .to_string();
+        write_server_frame(&mut socket, SERVER_OPCODE_TEXT, notif.as_bytes(), true).unwrap();
+
+        let mut recorded = Vec::new();
+        loop {
+            let frame = match read_client_frame(&mut socket) {
+                Ok(frame) => frame,
+                Err(_) => break,
+            };
+            if frame.opcode == SERVER_OPCODE_CLOSE {
+                break;
+            }
+            let req: Value = serde_json::from_slice(&frame.payload).unwrap();
+            let id = req["id"].as_u64().unwrap();
+            let method = req["method"].as_str().unwrap_or("").to_string();
+            let params = req["params"].clone();
+            recorded.push((method.clone(), params));
+
+            let result = match method.as_str() {
+                "session.poll" => json!({
+                    "snapshot": {
+                        "pendingUserTurn": null,
+                        "pendingImagePaths": [],
+                        "pendingMcpResources": [],
+                        "pendingAuxState": null,
+                        "hasPendingApproval": false,
+                        "hasPendingManualApproval": false,
+                        "hasPendingQuestions": false,
+                        "currentPendingApproval": null,
+                        "childSessions": [],
+                        "currentPendingQuestions": null,
+                        "isBusy": false,
+                        "loopEnabled": false,
+                        "approvalLevel": "default",
+                        "backgroundToolStatus": null
+                    }
+                }),
+                "host.loadCliMetadata" => json!({
+                    "ruleEntries": [],
+                    "skillEntries": [],
+                    "extensionSkillEntries": [],
+                    "planMetadata": {
+                        "agentMode": "agent",
+                        "path": "",
+                        "exists": false
+                    }
+                }),
+                "session.loadStored" => json!({
+                    "sessionId": "sess-proj",
+                    "kind": "default",
+                    "displayName": "Project Thread",
+                    "workspaceRoot": "/workspace-proj",
+                    "modifiedAtUnixMs": 1_700_000_000_000u64,
+                    "transcriptPath": "/data/sessions/sess-proj/transcript.jsonl",
+                    "sessionTitleSource": "seed",
+                    "loopEnabled": false,
+                    "llmHistory": [],
+                    "subagentSessions": [],
+                    "desktopMessageTimeline": [],
+                    "desktopMessageTimelineRevision": 0,
+                    "subagentDesktopTimelines": {},
+                    "rewindableMessageIds": []
+                }),
+                "session.create" => json!({
+                    "sessionId": "sess-proj",
+                    "workspaceRoot": "/workspace-proj",
+                    "attachmentCount": 0
+                }),
+                "session.attach" => json!({
+                    "snapshot": {
+                        "pendingUserTurn": null,
+                        "pendingImagePaths": [],
+                        "pendingMcpResources": [],
+                        "pendingAuxState": null,
+                        "hasPendingApproval": false,
+                        "hasPendingManualApproval": false,
+                        "hasPendingQuestions": false,
+                        "currentPendingApproval": null,
+                        "childSessions": [],
+                        "currentPendingQuestions": null,
+                        "isBusy": false,
+                        "loopEnabled": false,
+                        "approvalLevel": "default",
+                        "backgroundToolStatus": null
+                    }
+                }),
+                "session.detach" => json!({ "ok": true }),
+                "session.discardDraft" => json!({ "discarded": true }),
+                "session.exportArchive" => json!({
+                    "messages": [],
+                    "llmHistory": [],
+                    "desktopMessages": []
+                }),
+                "session.mcp" => json!({ "revision": 0, "servers": [] }),
+                "host.primeWorkspaceFileReferenceIndex" => json!({ "ok": true }),
+                "session.listTodos" => json!({ "todos": [] }),
+                other => panic!("unexpected RPC: {other}"),
+            };
+            let resp = json!({ "jsonrpc": "2.0", "id": id, "result": result }).to_string();
+            write_server_frame(&mut socket, SERVER_OPCODE_TEXT, resp.as_bytes(), true).unwrap();
+        }
+        recorded
+    });
+
+    let client = DaemonClient::connect("127.0.0.1", port, "token").unwrap();
+    let mut shell = TuiShell::test_over_client(client, "sess-cmd-test");
+
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    while std::time::Instant::now() < deadline {
+        shell.runtime.poll();
+        if shell.apply_pending_workspace_change() {
+            break;
+        }
+        thread::sleep(std::time::Duration::from_millis(10));
+    }
+
+    assert_eq!(
+        shell.workspace_binding,
+        crate::ports::WorkspaceBinding::None
+    );
+    assert_eq!(
+        shell.messages.last().map(|m| m.content.as_str()),
+        Some("Moved workspace to No Workspace.")
+    );
+
+    // Opening a stored project session must resync workspace_binding back to Project.
+    shell.load_stored_session("sess-proj");
+    assert_eq!(
+        shell.workspace_binding,
+        crate::ports::WorkspaceBinding::Project
+    );
+
+    drop(shell);
+    let calls = server.join().unwrap();
+    let metadata_calls: Vec<&Value> = calls
+        .iter()
+        .filter(|(method, _)| method == "host.loadCliMetadata")
+        .map(|(_, params)| params)
+        .collect();
+    assert!(
+        metadata_calls
+            .iter()
+            .any(|params| params["workspaceBinding"] == "none"),
+        "expected host.loadCliMetadata with workspaceBinding=none: {metadata_calls:?}"
+    );
+    let prime_calls: Vec<&Value> = calls
+        .iter()
+        .filter(|(method, _)| method == "host.primeWorkspaceFileReferenceIndex")
+        .map(|(_, params)| params)
+        .collect();
+    assert!(
+        !prime_calls
+            .iter()
+            .any(|params| params["workspaceRoot"] == "/tmp/fake-home"),
+        "must not prime file reference index for no-workspace root: {prime_calls:?}"
+    );
+}

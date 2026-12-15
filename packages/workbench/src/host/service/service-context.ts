@@ -22,6 +22,7 @@ import type {
   DesktopPendingExtensionHostRequest,
   DesktopPendingExtensionUi,
   DesktopSnapshot,
+  DesktopWorkspaceListItem,
   ModelRef,
   PaneSessionSlice,
   PlanSnapshot,
@@ -76,6 +77,7 @@ import type { SessionRewindResult } from "@spiritagent/api/stored-sessions";
 export interface HostState {
   workspaceRoot: string;
   workspaceBinding: DesktopWorkspaceBinding;
+  availableWorkspaces: DesktopWorkspaceListItem[];
   config: DesktopConfigFile;
   git: DesktopGitSnapshot;
   metadata: HostMetadataSummary;
@@ -256,11 +258,6 @@ export interface WorkbenchServiceContext {
       payload: NonNullable<WorkspaceCapabilityTrustRequest["tasks"]>,
       workspaceRoot: string,
     ): void;
-    evaluateWorkspaceMcpTrust(): Promise<void>;
-    applyMcpCapabilityTrustDecision(
-      waiter: { workspaceRoot: string; contentHash: string },
-      decision: WorkspaceCapabilityTrustDecision,
-    ): Promise<void>;
   };
 
   // Providers, config & code completion operations
@@ -355,6 +352,9 @@ export interface WorkbenchServiceContext {
       options?: { deferHeavyWork?: boolean },
     ): Promise<void>;
     adoptNoWorkspaceBindingForActiveBundle(options?: { deferHeavyWork?: boolean }): Promise<void>;
+    listAvailableWorkspaces(): Promise<DesktopWorkspaceListItem[]>;
+    rememberWorkspaceInDaemon(workspaceRoot: string): Promise<DesktopWorkspaceListItem[]>;
+    forgetWorkspaceInDaemon(workspaceRoot: string): Promise<DesktopWorkspaceListItem[]>;
   };
 
   // Automations, dreams & tasks operations
@@ -386,15 +386,6 @@ export interface WorkbenchServiceContext {
     evaluateWorkspaceTasksTrust(reason: string): Promise<void>;
     applyTasksCapabilityTrustDecision(
       waiter: { workspaceRoot: string; contentHash: string },
-      decision: WorkspaceCapabilityTrustDecision,
-    ): Promise<void>;
-  };
-
-  // Remote control operations
-  remoteControl: {
-    notifyDaemonWorkspaceMcpTrust(
-      workspaceRoot: string,
-      contentHash: string,
       decision: WorkspaceCapabilityTrustDecision,
     ): Promise<void>;
   };

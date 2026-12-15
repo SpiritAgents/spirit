@@ -15,6 +15,10 @@ import {
   readMcpConfigFiles,
 } from "@spiritagent/mcp/config-files";
 import { createHostMcpService } from "@spiritagent/mcp/mcp-config-source";
+export {
+  readWorkspaceMcpRawText,
+  syncWorkspaceMcpTrustAfterHostEdit,
+} from "@spiritagent/mcp/trust";
 
 import i18n from "@spiritagent/i18n/host";
 import type {

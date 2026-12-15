@@ -13,6 +13,7 @@ import { loadConfig, setSpiritDataDirOverride } from "@spiritagent/sessions/host
 
 import { ConversationController } from "./conversation-controller.js";
 import { ExtensionsMcpController } from "./extensions-mcp-controller.js";
+import { GitWorkspaceController } from "./git-workspace-controller.js";
 import { RemoteControlController } from "./remote-control-controller.js";
 import type { HostState, WorkbenchServiceContext } from "./service-context.js";
 
@@ -117,9 +118,6 @@ describe("ConversationController typed runtime delegation & capability trust que
       automationsTasks: {
         applyTasksCapabilityTrustDecision: async () => {},
       },
-      remoteControl: {
-        notifyDaemonWorkspaceMcpTrust: async () => {},
-      },
       extensions: {
         mcpServiceMap: () => new Map(),
       },
@@ -214,5 +212,554 @@ describe("RemoteControlController", () => {
     assert.equal(state.config.webHost.enabled, true);
     assert.equal(state.config.webHost.port, 4999);
     assert.equal(emitSpy.mock.calls.length, 1);
+  });
+});
+
+describe("GitWorkspaceController daemon workspace sync", () => {
+  it("syncs foreground workspace state, resets toolExecutor, notifies extension startup, and ignores subagents", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "spirit-wb-git-sync-"));
+    tempDirs.push(dir);
+    setSpiritDataDirOverride(dir);
+    const targetDir = path.join(dir, "target-ws");
+    await mkdir(targetDir, { recursive: true });
+
+    const config = await loadConfig();
+    const state = {
+      workspaceRoot: dir,
+      workspaceBinding: "project" as const,
+      availableWorkspaces: [{ path: dir, label: path.basename(dir) }],
+      config,
+      git: {
+        revision: 1,
+        isRepository: false,
+        hasChanges: false,
+        branches: [],
+        aheadCount: 0,
+        behindCount: 0,
+        needsPush: false,
+        workLocation: "local" as const,
+      },
+    } as unknown as HostState;
+
+    const activeBundle = {
+      id: "sess-1",
+      workspaceRoot: dir,
+      workspaceBinding: "project" as const,
+      workLocation: "worktree" as const,
+      worktreePath: path.join(dir, "wt"),
+      worktreeBranch: "feat/x",
+      toolExecutor: { marker: "stale-executor" },
+      toolExecutorWorkspaceRoot: dir,
+      scopedGit: { revision: 9 },
+    } as unknown as SessionBundle;
+
+    const emitLiveSpy = vi.fn();
+    const notifyListSpy = vi.fn();
+    const syncPlanSpy = vi.fn(async () => {});
+    const refreshLspSpy = vi.fn(async () => {});
+    const syncTasksSpy = vi.fn();
+    const evalTasksSpy = vi.fn(async () => {});
+    const setToolExecutorSpy = vi.fn();
+    const notifyWorkspaceStartupSpy = vi.fn();
+    const runSerializedSpy = vi.fn(async <T>(work: () => Promise<T>) => work());
+
+    const ctx = {
+      state: () => state,
+      requireState: () => state,
+      runSerialized: runSerializedSpy,
+      setToolExecutor: setToolExecutorSpy,
+      sessionRegistry: {
+        get: (id: string) => (id === "sess-1" ? activeBundle : undefined),
+        getActive: () => activeBundle,
+      },
+      sessions: {
+        visiblePaneSessionIds: () => ["sess-1"],
+        clearPaneSessionSliceCache: () => {},
+        ensureVisiblePaneScopedGit: async () => {},
+      },
+      runtime: {
+        emitLiveSnapshotUpdate: emitLiveSpy,
+        notifySessionListUpdated: notifyListSpy,
+        syncPlanStateForBundle: syncPlanSpy,
+        refreshLspSnapshot: refreshLspSpy,
+      },
+      extensions: {
+        notifyWorkspaceStartup: notifyWorkspaceStartupSpy,
+      },
+      automationsTasks: {
+        syncTasksWatcher: syncTasksSpy,
+        evaluateWorkspaceTasksTrust: evalTasksSpy,
+      },
+    } as unknown as WorkbenchServiceContext;
+
+    const controller = new GitWorkspaceController(ctx);
+    try {
+      // Subagent notification must be ignored completely.
+      (
+        controller as unknown as {
+          handleSessionWorkspaceChangedNotification(params: unknown): void;
+        }
+      ).handleSessionWorkspaceChangedNotification({
+        sessionId: "sess-sub",
+        sessionKind: "subagent",
+        previousWorkspaceRoot: dir,
+        workspaceRoot: targetDir,
+        workspaceBinding: "project",
+        workLocation: "local",
+        updatedAtUnixMs: Date.now(),
+      });
+      assert.equal(state.workspaceRoot, dir);
+      assert.equal(notifyListSpy.mock.calls.length, 0);
+
+      // Foreground session move syncs state, resets toolExecutor/worktree/scopedGit, and notifies sidebar & extensions.
+      await (
+        controller as unknown as {
+          syncSessionWorkspaceFromDaemon(params: unknown): Promise<void>;
+        }
+      ).syncSessionWorkspaceFromDaemon({
+        sessionId: "sess-1",
+        sessionKind: "default",
+        previousWorkspaceRoot: dir,
+        workspaceRoot: targetDir,
+        workspaceBinding: "project",
+        workLocation: "local",
+        updatedAtUnixMs: Date.now(),
+      });
+      assert.equal(runSerializedSpy.mock.calls.length, 1);
+      assert.equal(state.workspaceRoot, path.resolve(targetDir));
+      assert.equal(activeBundle.workspaceRoot, path.resolve(targetDir));
+      assert.equal(activeBundle.workLocation, "local");
+      assert.equal(activeBundle.worktreePath, undefined);
+      assert.equal(activeBundle.toolExecutor, undefined);
+      assert.equal(activeBundle.toolExecutorWorkspaceRoot, undefined);
+      assert.equal(activeBundle.scopedGit, undefined);
+      assert.deepEqual(setToolExecutorSpy.mock.calls, [[undefined]]);
+      assert.deepEqual(notifyWorkspaceStartupSpy.mock.calls, [[path.resolve(targetDir)]]);
+      assert.equal(syncPlanSpy.mock.calls.length, 1);
+      assert.equal(syncTasksSpy.mock.calls.length, 1);
+      assert.equal(emitLiveSpy.mock.calls.length, 1);
+      assert.equal(notifyListSpy.mock.calls.length, 1);
+    } finally {
+      controller.shutdown();
+    }
+  });
+
+  it("serializes concurrent workspace-change notifications and drops stale work", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "spirit-wb-git-race-"));
+    tempDirs.push(dir);
+    setSpiritDataDirOverride(dir);
+    const wsA = path.join(dir, "ws-a");
+    const wsB = path.join(dir, "ws-b");
+    await Promise.all([mkdir(wsA, { recursive: true }), mkdir(wsB, { recursive: true })]);
+
+    const config = await loadConfig();
+    const state = {
+      workspaceRoot: dir,
+      workspaceBinding: "project" as const,
+      availableWorkspaces: [],
+      config,
+      git: {
+        revision: 1,
+        isRepository: false,
+        hasChanges: false,
+        branches: [],
+        aheadCount: 0,
+        behindCount: 0,
+        needsPush: false,
+        workLocation: "local" as const,
+      },
+    } as unknown as HostState;
+
+    const activeBundle = {
+      id: "sess-1",
+      workspaceRoot: dir,
+      workspaceBinding: "project" as const,
+      workLocation: "local" as const,
+    } as unknown as SessionBundle;
+
+    let queue = Promise.resolve();
+    const runSerialized = <T>(work: () => Promise<T>): Promise<T> => {
+      const next = queue.then(work, work);
+      queue = next.then(
+        () => undefined,
+        () => undefined,
+      );
+      return next;
+    };
+
+    let releaseFirstSyncPlan!: () => void;
+    let firstSyncPlanEntered!: () => void;
+    const firstEnteredPromise = new Promise<void>((resolve) => {
+      firstSyncPlanEntered = resolve;
+    });
+    let syncPlanCalls = 0;
+    const syncPlanSpy = vi.fn(async () => {
+      syncPlanCalls += 1;
+      if (syncPlanCalls === 1) {
+        firstSyncPlanEntered();
+        await new Promise<void>((resolve) => {
+          releaseFirstSyncPlan = resolve;
+        });
+      }
+    });
+
+    const emitLiveSpy = vi.fn();
+    const notifyListSpy = vi.fn();
+    const notifyWorkspaceStartupSpy = vi.fn();
+    const ctx = {
+      state: () => state,
+      requireState: () => state,
+      runSerialized,
+      setToolExecutor: vi.fn(),
+      sessionRegistry: {
+        get: (id: string) => (id === "sess-1" ? activeBundle : undefined),
+        getActive: () => activeBundle,
+      },
+      sessions: {
+        visiblePaneSessionIds: () => ["sess-1"],
+        clearPaneSessionSliceCache: () => {},
+        ensureVisiblePaneScopedGit: async () => {},
+      },
+      runtime: {
+        emitLiveSnapshotUpdate: emitLiveSpy,
+        notifySessionListUpdated: notifyListSpy,
+        syncPlanStateForBundle: syncPlanSpy,
+        refreshLspSnapshot: async () => {},
+      },
+      extensions: {
+        notifyWorkspaceStartup: notifyWorkspaceStartupSpy,
+      },
+      automationsTasks: {
+        syncTasksWatcher: () => {},
+        evaluateWorkspaceTasksTrust: async () => {},
+      },
+    } as unknown as WorkbenchServiceContext;
+
+    const controller = new GitWorkspaceController(ctx);
+    try {
+      const handle = (
+        controller as unknown as {
+          handleSessionWorkspaceChangedNotification(params: unknown): void;
+        }
+      ).handleSessionWorkspaceChangedNotification.bind(controller);
+
+      handle({
+        sessionId: "sess-1",
+        sessionKind: "default",
+        previousWorkspaceRoot: dir,
+        workspaceRoot: wsA,
+        workspaceBinding: "project",
+        workLocation: "local",
+        updatedAtUnixMs: 1,
+      });
+      await firstEnteredPromise;
+
+      // Second notification arrives while the first is awaiting syncPlanStateForBundle.
+      handle({
+        sessionId: "sess-1",
+        sessionKind: "default",
+        previousWorkspaceRoot: wsA,
+        workspaceRoot: wsB,
+        workspaceBinding: "project",
+        workLocation: "local",
+        updatedAtUnixMs: 2,
+      });
+
+      releaseFirstSyncPlan();
+      await queue;
+
+      assert.equal(state.workspaceRoot, path.resolve(wsB));
+      assert.equal(activeBundle.workspaceRoot, path.resolve(wsB));
+      // Stale notification #1 must not emit a snapshot or trigger workspace startup for wsA.
+      assert.deepEqual(notifyWorkspaceStartupSpy.mock.calls, [[path.resolve(wsB)]]);
+      assert.equal(emitLiveSpy.mock.calls.length, 1);
+      assert.equal(notifyListSpy.mock.calls.length, 1);
+    } finally {
+      controller.shutdown();
+    }
+  });
+
+  it("aborts foreground mutation after await when active session switches mid-sync", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "spirit-wb-git-active-"));
+    tempDirs.push(dir);
+    setSpiritDataDirOverride(dir);
+    const wsTarget = path.join(dir, "ws-target");
+    await mkdir(wsTarget, { recursive: true });
+
+    const config = await loadConfig();
+    const initialGit = {
+      revision: 42,
+      isRepository: false,
+      hasChanges: false,
+      branches: ["other-session-branch"],
+      aheadCount: 0,
+      behindCount: 0,
+      needsPush: false,
+      workLocation: "local" as const,
+    };
+    const state = {
+      workspaceRoot: dir,
+      workspaceBinding: "project" as const,
+      availableWorkspaces: [],
+      config,
+      git: initialGit,
+    } as unknown as HostState;
+
+    const bundle1 = {
+      id: "sess-1",
+      workspaceRoot: dir,
+      workspaceBinding: "project" as const,
+      workLocation: "local" as const,
+    } as unknown as SessionBundle;
+    const bundle2 = {
+      id: "sess-2",
+      workspaceRoot: dir,
+      workspaceBinding: "project" as const,
+      workLocation: "local" as const,
+    } as unknown as SessionBundle;
+
+    let currentActive: SessionBundle = bundle1;
+    const emitLiveSpy = vi.fn();
+    const notifyListSpy = vi.fn();
+    const notifyWorkspaceStartupSpy = vi.fn();
+    const syncPlanSpy = vi.fn(async () => {
+      // Simulate active session switching away before the awaited work finishes.
+      currentActive = bundle2;
+    });
+
+    const ctx = {
+      state: () => state,
+      requireState: () => state,
+      runSerialized: async <T>(work: () => Promise<T>) => work(),
+      setToolExecutor: vi.fn(),
+      sessionRegistry: {
+        get: (id: string) => (id === "sess-1" ? bundle1 : id === "sess-2" ? bundle2 : undefined),
+        getActive: () => currentActive,
+      },
+      sessions: {
+        visiblePaneSessionIds: () => ["sess-1"],
+        clearPaneSessionSliceCache: () => {},
+        ensureVisiblePaneScopedGit: async () => {},
+      },
+      runtime: {
+        emitLiveSnapshotUpdate: emitLiveSpy,
+        notifySessionListUpdated: notifyListSpy,
+        syncPlanStateForBundle: syncPlanSpy,
+        refreshLspSnapshot: async () => {},
+      },
+      extensions: {
+        notifyWorkspaceStartup: notifyWorkspaceStartupSpy,
+      },
+      automationsTasks: {
+        syncTasksWatcher: () => {},
+        evaluateWorkspaceTasksTrust: async () => {},
+      },
+    } as unknown as WorkbenchServiceContext;
+
+    const controller = new GitWorkspaceController(ctx);
+    try {
+      await (
+        controller as unknown as {
+          syncSessionWorkspaceFromDaemon(params: unknown): Promise<void>;
+        }
+      ).syncSessionWorkspaceFromDaemon({
+        sessionId: "sess-1",
+        sessionKind: "default",
+        previousWorkspaceRoot: dir,
+        workspaceRoot: wsTarget,
+        workspaceBinding: "project",
+        workLocation: "local",
+        updatedAtUnixMs: Date.now(),
+      });
+
+      assert.equal(state.git, initialGit);
+      assert.equal(notifyWorkspaceStartupSpy.mock.calls.length, 0);
+      assert.equal(emitLiveSpy.mock.calls.length, 0);
+      assert.equal(notifyListSpy.mock.calls.length, 1);
+    } finally {
+      controller.shutdown();
+    }
+  });
+
+  it("leaves scopedGit undefined when a visible split-pane moves onto the foreground workspace and populates it when different", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "spirit-wb-git-pane-"));
+    tempDirs.push(dir);
+    setSpiritDataDirOverride(dir);
+    const otherWs = path.join(dir, "other-ws");
+    await mkdir(otherWs, { recursive: true });
+
+    const config = await loadConfig();
+    const state = {
+      workspaceRoot: dir,
+      workspaceBinding: "project" as const,
+      availableWorkspaces: [],
+      config,
+      git: {
+        revision: 1,
+        isRepository: false,
+        hasChanges: false,
+        branches: [],
+        aheadCount: 0,
+        behindCount: 0,
+        needsPush: false,
+        workLocation: "local" as const,
+      },
+    } as unknown as HostState;
+
+    const foregroundBundle = {
+      id: "sess-fg",
+      workspaceRoot: dir,
+      workspaceBinding: "project" as const,
+      workLocation: "local" as const,
+    } as unknown as SessionBundle;
+    const splitBundle = {
+      id: "sess-split",
+      workspaceRoot: otherWs,
+      workspaceBinding: "project" as const,
+      workLocation: "local" as const,
+      toolExecutor: { marker: "stale-split-exec" },
+      toolExecutorWorkspaceRoot: otherWs,
+      scopedGit: { revision: 3 },
+    } as unknown as SessionBundle;
+    const hiddenBundle = {
+      id: "sess-hidden",
+      workspaceRoot: otherWs,
+      workspaceBinding: "project" as const,
+      workLocation: "local" as const,
+      toolExecutor: { marker: "stale-hidden-exec" },
+      toolExecutorWorkspaceRoot: otherWs,
+      scopedGit: { revision: 5 },
+    } as unknown as SessionBundle;
+
+    const clearCacheSpy = vi.fn();
+    const emitLiveSpy = vi.fn();
+    const notifyListSpy = vi.fn();
+    const ctx = {
+      state: () => state,
+      requireState: () => state,
+      runSerialized: async <T>(work: () => Promise<T>) => work(),
+      setToolExecutor: vi.fn(),
+      sessionRegistry: {
+        get: (id: string) =>
+          id === "sess-fg"
+            ? foregroundBundle
+            : id === "sess-split"
+              ? splitBundle
+              : id === "sess-hidden"
+                ? hiddenBundle
+                : undefined,
+        getActive: () => foregroundBundle,
+      },
+      sessions: {
+        visiblePaneSessionIds: () => ["sess-fg", "sess-split"],
+        clearPaneSessionSliceCache: clearCacheSpy,
+        ensureVisiblePaneScopedGit: async () => {},
+      },
+      runtime: {
+        emitLiveSnapshotUpdate: emitLiveSpy,
+        notifySessionListUpdated: notifyListSpy,
+        syncPlanStateForBundle: async () => {},
+        refreshLspSnapshot: async () => {},
+      },
+      extensions: {
+        notifyWorkspaceStartup: vi.fn(),
+      },
+      automationsTasks: {
+        syncTasksWatcher: () => {},
+        evaluateWorkspaceTasksTrust: async () => {},
+      },
+    } as unknown as WorkbenchServiceContext;
+
+    const controller = new GitWorkspaceController(ctx);
+    try {
+      const sync = (
+        controller as unknown as {
+          syncSessionWorkspaceFromDaemon(params: unknown): Promise<void>;
+        }
+      ).syncSessionWorkspaceFromDaemon.bind(controller);
+
+      // Visible split pane moves onto the foreground workspace -> scopedGit must stay undefined.
+      await sync({
+        sessionId: "sess-split",
+        sessionKind: "default",
+        previousWorkspaceRoot: otherWs,
+        workspaceRoot: dir,
+        workspaceBinding: "project",
+        workLocation: "local",
+        updatedAtUnixMs: 1,
+      });
+      assert.equal(splitBundle.workspaceRoot, path.resolve(dir));
+      assert.equal(splitBundle.toolExecutor, undefined);
+      assert.equal(splitBundle.toolExecutorWorkspaceRoot, undefined);
+      assert.equal(splitBundle.scopedGit, undefined);
+      assert.equal(clearCacheSpy.mock.calls.length, 1);
+
+      // Visible split pane moves to a workspace differing from foreground -> scopedGit is populated.
+      await sync({
+        sessionId: "sess-split",
+        sessionKind: "default",
+        previousWorkspaceRoot: dir,
+        workspaceRoot: otherWs,
+        workspaceBinding: "project",
+        workLocation: "local",
+        updatedAtUnixMs: 2,
+      });
+      assert.equal(splitBundle.workspaceRoot, path.resolve(otherWs));
+      assert.equal((splitBundle as SessionBundle).scopedGit?.workLocation, "local");
+
+      // Non-visible background bundle clears stale toolExecutor and scopedGit on move.
+      await sync({
+        sessionId: "sess-hidden",
+        sessionKind: "default",
+        previousWorkspaceRoot: otherWs,
+        workspaceRoot: dir,
+        workspaceBinding: "project",
+        workLocation: "local",
+        updatedAtUnixMs: 3,
+      });
+      assert.equal(hiddenBundle.toolExecutor, undefined);
+      assert.equal(hiddenBundle.toolExecutorWorkspaceRoot, undefined);
+      assert.equal(hiddenBundle.scopedGit, undefined);
+    } finally {
+      controller.shutdown();
+    }
+  });
+
+  it("does not overwrite config.recentWorkspaces on workspaces.changed notification", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "spirit-wb-ws-changed-"));
+    tempDirs.push(dir);
+    setSpiritDataDirOverride(dir);
+    const config = await loadConfig();
+    config.recentWorkspaces = ["/volumes/unmounted-ws"];
+    const state = {
+      workspaceRoot: dir,
+      workspaceBinding: "project" as const,
+      availableWorkspaces: [],
+      config,
+    } as unknown as HostState;
+
+    const emitLiveSpy = vi.fn();
+    const ctx = {
+      state: () => state,
+      runtime: {
+        emitLiveSnapshotUpdate: emitLiveSpy,
+      },
+    } as unknown as WorkbenchServiceContext;
+
+    const controller = new GitWorkspaceController(ctx);
+    try {
+      (
+        controller as unknown as {
+          applyWorkspacesChangedNotification(params: unknown): void;
+        }
+      ).applyWorkspacesChangedNotification({
+        workspaces: [{ path: dir, label: "mounted" }],
+      });
+      assert.deepEqual(state.availableWorkspaces, [{ path: dir, label: "mounted" }]);
+      assert.deepEqual(state.config.recentWorkspaces, ["/volumes/unmounted-ws"]);
+      assert.equal(emitLiveSpy.mock.calls.length, 1);
+    } finally {
+      controller.shutdown();
+    }
   });
 });

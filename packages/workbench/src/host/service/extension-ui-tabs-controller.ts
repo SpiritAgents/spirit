@@ -33,7 +33,6 @@ import {
 } from "@spiritagent/sessions/host/extension-host-adapter";
 import type { DesktopExtensionWebViewOwner } from "@spiritagent/sessions/host/extension-web-view-contracts";
 import type { RemoteDesktopRuntime } from "@spiritagent/sessions/host/remote-runtime";
-import { buildAvailableWorkspaces } from "@spiritagent/sessions/host/service-utils";
 import { spiritDataDir } from "@spiritagent/sessions/host/storage";
 import { WorkspaceToolTabsStore } from "@spiritagent/sessions/host/workspace-tool-tabs-store";
 
@@ -455,13 +454,7 @@ export class ExtensionUiTabsController {
     const sessions = await this.ctx.sessions.listSessions();
     const sessionKeys = new Set(sessions.map((session) => session.sessionId));
     sessionKeys.add(this.ctx.activeBundle().id);
-    const workspaceRoots = new Set(
-      buildAvailableWorkspaces(
-        state.workspaceRoot,
-        state.config.recentWorkspaces,
-        state.workspaceBinding,
-      ).map((workspace) => workspace.path),
-    );
+    const workspaceRoots = new Set(state.availableWorkspaces.map((workspace) => workspace.path));
     await this.workspaceToolTabs.markRestoreReady({
       workspaceRoots,
       sessionKeys,

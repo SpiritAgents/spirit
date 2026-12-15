@@ -11,10 +11,15 @@ const CONFIG_METHODS = [
 export const configHandlers: HostRpcHandlerMap = Object.fromEntries(
   CONFIG_METHODS.map((method) => [
     method,
-    (params, ctx) =>
-      executeHostModelCommand(method, params, ctx.spiritDataDir, {
+    async (params, ctx) => {
+      const result = await executeHostModelCommand(method, params, ctx.spiritDataDir, {
         ...(ctx.sessions?.providerRuntime ? { providerRuntime: ctx.sessions.providerRuntime } : {}),
         onProvidersChanged: (change) => ctx.notifyProvidersChanged(change),
-      }),
+      });
+      if (method === "host.replaceConfig" || method === "host.updateConfig") {
+        void ctx.sessions?.workspaceCatalog?.notifyIfChanged().catch(() => {});
+      }
+      return result;
+    },
   ]),
 );

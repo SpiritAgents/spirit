@@ -30,10 +30,7 @@ import type {
   SubmitUserTurnRequest,
 } from "@spiritagent/api/types";
 import type { WorkLocationKind } from "@spiritagent/api/work-location";
-import type {
-  WorkspaceCapabilityTrustDecision,
-  WorkspaceCapabilityTrustRequest,
-} from "@spiritagent/api/workspace-trust";
+import type { WorkspaceCapabilityTrustRequest } from "@spiritagent/api/workspace-trust";
 import { modelRefKey } from "@spiritagent/config";
 import i18n from "@spiritagent/i18n/host";
 import { overlayExtensionRulesAndSkills } from "@spiritagent/instructions/contributions";
@@ -43,13 +40,6 @@ import { buildDesktopUiMarkdownPromptSection } from "@spiritagent/sessions/host/
 import { withOptionalPaneSessionActivation } from "@spiritagent/sessions/host/host-pane-session-scope";
 import { hydrateSessionReferenceWiresInUserText } from "@spiritagent/sessions/host/hydrate-session-reference-wires";
 import {
-  WorkspaceMcpTrustPromptQueue,
-  applyWorkspaceMcpTrustDecision,
-  computeWorkspaceMcpContentHash,
-  evaluateWorkspaceMcpTrustGate,
-  readWorkspaceMcpRawText,
-} from "@spiritagent/sessions/host/mcp-trust-prompt";
-import {
   canEnqueueUserTurn,
   enqueueUserTurnCommand,
   removeQueuedUserTurnCommand,
@@ -58,7 +48,6 @@ import {
 import { resolveModelProfile } from "@spiritagent/sessions/host/model-config-access";
 import type { RemoteDesktopRuntime } from "@spiritagent/sessions/host/remote-runtime";
 import { buildDesktopRuntimeBasicInfo } from "@spiritagent/sessions/host/runtime";
-import { refreshMcpServices } from "@spiritagent/sessions/host/service-mcp";
 import { markSessionStarted, type SessionBundle } from "@spiritagent/sessions/host/session-bundle";
 import {
   abortConversationCommand,
@@ -74,12 +63,7 @@ import {
   type SubmitUserTurnAfterInitializedOptions,
 } from "@spiritagent/sessions/host/session-turn-orchestrator";
 import { buildActiveSkillPayload } from "@spiritagent/sessions/host/skills";
-import {
-  loadConfig,
-  loadHostMetadata,
-  saveConfig,
-  spiritDataDir,
-} from "@spiritagent/sessions/host/storage";
+import { loadConfig, loadHostMetadata, saveConfig } from "@spiritagent/sessions/host/storage";
 import { WorkspaceTasksTrustPromptQueue } from "@spiritagent/sessions/host/tasks-trust-prompt";
 import {
   startWorktreeBootstrapTurnCommand,
@@ -111,7 +95,6 @@ export class ConversationController {
   /** True once the current pending trust prompt has had a macrotask to reach the renderer. */
   private capabilityTrustPromptShown = false;
   private readonly tasksTrustPromptQueue: WorkspaceTasksTrustPromptQueue;
-  private readonly mcpTrustPromptQueue: WorkspaceMcpTrustPromptQueue;
 
   constructor(private readonly ctx: WorkbenchServiceContext) {
     const tailAccessors = this.workspaceCapabilityTrustQueue.tailAccessors();
@@ -125,16 +108,6 @@ export class ConversationController {
       emit: () => this.ctx.runtime.emitCapabilityTrustSnapshotUpdate(),
       apply: (waiter, decision) =>
         this.ctx.automationsTasks.applyTasksCapabilityTrustDecision(waiter, decision),
-    });
-    this.mcpTrustPromptQueue = new WorkspaceMcpTrustPromptQueue({
-      getPending: () => this.pendingWorkspaceCapabilityTrustState,
-      setPending: (request) => {
-        this.setCapabilityTrustPending(request);
-      },
-      isPromptShown: () => this.capabilityTrustPromptShown,
-      ...tailAccessors,
-      emit: () => this.ctx.runtime.emitCapabilityTrustSnapshotUpdate(),
-      apply: (waiter, decision) => this.applyMcpCapabilityTrustDecision(waiter, decision),
     });
   }
 
@@ -799,7 +772,6 @@ export class ConversationController {
     this.ctx.runtime.emitLiveSnapshotUpdate();
 
     await this.tasksTrustPromptQueue.handleReply(request.decision, pending);
-    await this.mcpTrustPromptQueue.handleReply(request.decision, pending);
     if (remote) {
       try {
         await remote.runtime.replyWorkspaceCapabilityTrust(remote.requestId, request.decision);
@@ -808,46 +780,6 @@ export class ConversationController {
       }
     }
     return this.ctx.runtime.buildSnapshot();
-  }
-
-  async evaluateWorkspaceMcpTrust(): Promise<void> {
-    const state = this.ctx.state();
-    const workspaceRoot = state?.workspaceRoot;
-    if (!workspaceRoot || state.workspaceBinding === "none") {
-      return;
-    }
-    const gate = await evaluateWorkspaceMcpTrustGate({
-      spiritDataDir: spiritDataDir(),
-      workspaceRoot,
-    });
-    if (gate.status === "needsPrompt") {
-      this.mcpTrustPromptQueue.request(gate.mcp, workspaceRoot);
-    }
-  }
-
-  async applyMcpCapabilityTrustDecision(
-    waiter: { workspaceRoot: string; contentHash: string },
-    decision: WorkspaceCapabilityTrustDecision,
-  ): Promise<void> {
-    const rawText = readWorkspaceMcpRawText(waiter.workspaceRoot);
-    if (rawText === undefined || computeWorkspaceMcpContentHash(rawText) !== waiter.contentHash) {
-      return;
-    }
-    await applyWorkspaceMcpTrustDecision({
-      spiritDataDir: spiritDataDir(),
-      workspaceRoot: waiter.workspaceRoot,
-      contentHash: waiter.contentHash,
-      decision,
-    });
-    await this.ctx.remoteControl.notifyDaemonWorkspaceMcpTrust(
-      waiter.workspaceRoot,
-      waiter.contentHash,
-      decision,
-    );
-    if (decision !== "deny") {
-      await refreshMcpServices(this.ctx.extensions.mcpServiceMap().values());
-      this.ctx.runtime.emitLiveSnapshotUpdate();
-    }
   }
 
   private async resolveExplicitLocalFileAttachments(

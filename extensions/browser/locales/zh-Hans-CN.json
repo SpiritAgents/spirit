@@ -36,5 +36,8 @@
     "pickerToggle": "选择 / 框选",
     "resizeDevtoolsWidth": "调整 DevTools 宽度",
     "dismissError": "关闭错误"
+  },
+  "approval": {
+    "useResource": "是否允许 {{product.name}} 使用 {{subject}}？"
   }
 }

@@ -1,0 +1,10 @@
+{
+  "servers": {
+    "spirit": {
+      "displayName": "Spirit",
+      "transport": {
+        "type": "extension"
+      }
+    }
+  }
+}

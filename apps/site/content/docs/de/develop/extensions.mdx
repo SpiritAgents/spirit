@@ -282,17 +282,18 @@ Ein MCP-Server, der nur bei aktivem Anbieter sichtbar sein soll, kann die MCP-Er
 - **Werkzeugbezogene Deklaration:** `_meta["spirit/provider"] = { "provider": "<providerId>" }` an einem einzelnen Werkzeug in `tools/list` beschränkt dieses Werkzeug unabhängig.
 - **Eigentümerbindung und aktive Instanz:** Bei von Erweiterungen beigesteuerten MCP-Servern bindet {{product.name|mdx}} das deklarierte `provider` an die Eigentümer-Erweiterung (`(extensionId, providerId)`), filtert `<mcp_catalog>`, Code Mode und Aufrufe pro Sitzung und hängt bei `tools/call` `_meta["spirit/provider"] = { "instanceId": "<activeInstanceId>" }` an, damit Multi-Instanz-Anbieter stets die aktive Instanz verwenden. Server ohne `spirit/provider` bleiben für alle Anbieter verfügbar.
 
-### Genehmigungen pro Ressource (`spirit/access`)
+### Erweiterungsgesteuerte Genehmigungen (`spirit/access`)
 
-Jedes MCP-Tool kann `_meta["spirit/access"]` deklarieren, sodass eine Ressource einmal pro Sitzung genehmigt wird statt bei jedem Aufruf:
+Jedes MCP-Tool kann `_meta["spirit/access"]` deklarieren, um die Genehmigungsgranularität zu steuern und lokalisierte Genehmigungstexte bereitzustellen:
 
 | Deklaration                                            | Wirkung                                                                                                                                                                  |
 | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `{ "scope": "tab", "argument": "tabId" }`              | Der Aufruf verwendet die Ressource, die dieses String-Argument benennt. Der erste Aufruf für einen Schlüssel fragt nach; danach laufen alle Tools des Servers mit demselben Scope und Schlüssel ohne Nachfrage |
 | `{ "scope": "tab", "creates": true }`                  | Jeder Aufruf fragt nach. Schlüssel, die das Ergebnis in `_meta["spirit/access"].granted` auflistet, sind für die Sitzung genehmigt                                       |
+| `{ "perCall": true }`                                | Jeder Aufruf fragt nach (sofern Bypass-Genehmigung nicht aktiv ist oder `spirit/access/resolve` `{ "skip": true }` zurückgibt)                             |
 | `"paths": [{ "argument": "paths", "access": "read" }]` | Pfadargumente als String oder String-Array werden wie bei `read_file` autorisiert und als kanonische absolute Pfade weitergegeben                                        |
 
-Vor der Nachfrage sendet {{product.name|mdx}} die Anfrage `spirit/access/resolve` mit `{ name, arguments }`. Antworten Sie mit `{ subject }`, dem kurzen Text in der Genehmigung („Darf {{product.name|mdx}} `{subject}` verwenden?“), oder mit einem Fehler, wenn die Ressource nicht existiert; dann schlägt der Aufruf ohne Nachfrage fehl. Genehmigungen bleiben für die Stammsitzung im Speicher und werden mit ihren Subagents geteilt. Ein Aufruf, der mehrere Genehmigungen gleichzeitig bräuchte (eine neue Ressource und eine Datei außerhalb des Workspace), wird abgelehnt.
+Vor der Nachfrage sendet {{product.name|mdx}} die Anfrage `spirit/access/resolve` mit `{ name, arguments, locale }` (sowie `_meta["spirit/session"]` für `extension`-Server mit der Fähigkeit `sessions`). Antworten Sie mit `{ title, body? }` für den lokalisierten Genehmigungstext, `{ skip: true }`, um den Aufruf ohne Nachfrage zuzulassen, oder mit einem Fehler bei ungültigen Anfragen; dann schlägt der Aufruf ohne Nachfrage fehl. Genehmigungen bleiben für die Stammsitzung im Speicher und werden mit ihren Subagents geteilt. Ein Aufruf, der mehrere Genehmigungen gleichzeitig bräuchte (eine neue Ressource und eine Datei außerhalb des Workspace), wird abgelehnt.
 
 ### Desktop-Web-View-Debugger
 

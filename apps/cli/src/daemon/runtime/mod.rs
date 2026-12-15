@@ -27,7 +27,7 @@ use crate::{
     logging,
     model_registry::AppConfig,
     plan::{self, PlanMetadata, bootstrap_plan_metadata},
-    ports::{OpenSessionOutcome, StoredSessionDocument, ThreadSessionListItem},
+    ports::{OpenSessionOutcome, StoredSessionDocument, ThreadSessionListItem, WorkspaceBinding},
     runtime_sync::RuntimeSyncState,
     thread_timeline::TimelinePushState,
 };
@@ -57,8 +57,11 @@ pub(crate) struct DaemonRuntime {
     pub(crate) config: AppConfig,
     pub(crate) workspace_root: PathBuf,
     /// Workspace the attached session runs in. Differs from `workspace_root`
-    /// after opening a session that was stored for another workspace.
+    /// after opening a session that was stored for another workspace or moving
+    /// a session via daemon tools.
     session_workspace_root: PathBuf,
+    /// Workspace binding for the attached session (`project` or `none`).
+    session_workspace_binding: WorkspaceBinding,
     remote_control_confirmation: Option<Value>,
     pub(crate) sync: RuntimeSyncState,
     /// Messages the daemon holds a rewind checkpoint for.
@@ -168,11 +171,13 @@ impl DaemonRuntime {
     fn connect(config: AppConfig, workspace_root: PathBuf) -> Result<Self> {
         let client = Self::connect_daemon_client(&workspace_root)?;
 
+        let session_workspace_binding = workspace_binding_for_root(&workspace_root);
         Ok(Self {
             client,
             session_id: None,
             config,
             session_workspace_root: workspace_root.clone(),
+            session_workspace_binding,
             workspace_root,
             remote_control_confirmation: None,
             sync: RuntimeSyncState::new(),
@@ -241,18 +246,35 @@ impl DaemonRuntime {
                 self.daemon_failed = true;
                 return Err(err);
             }
-            let workspace_root = self.session_workspace_root.to_string_lossy().to_string();
+            let prior_workspace_root = self.session_workspace_root.clone();
+            let prior_workspace_binding = self.session_workspace_binding;
+            let workspace_root = prior_workspace_root.to_string_lossy().to_string();
             let mut reattached_same_session = true;
-            let reattach = self.switch_session(json!({
+            let created = match self.switch_session(json!({
                 "sessionId": previous_id,
                 "workspaceRoot": workspace_root,
-            }));
-            if let Err(err) = reattach {
-                if super::domain_error_code(&err) == Some("session_not_found") {
-                    reattached_same_session = false;
-                    if let Err(fresh_err) =
-                        self.switch_session(json!({ "workspaceRoot": workspace_root }))
-                    {
+            })) {
+                Ok(created) => created,
+                Err(err) => {
+                    if super::domain_error_code(&err) == Some("session_not_found") {
+                        reattached_same_session = false;
+                        match self.switch_session(json!({ "workspaceRoot": workspace_root })) {
+                            Ok(created) => created,
+                            Err(fresh_err) => {
+                                if let Some((timeline, rev, drives, has_turn, seq)) = saved_timeline
+                                {
+                                    self.timeline = timeline;
+                                    self.timeline_revision = rev;
+                                    self.drives_turns = drives;
+                                    self.session_has_turn = has_turn;
+                                    self.presentation_sequence = seq;
+                                }
+                                self.session_id = Some(previous_id);
+                                self.daemon_failed = true;
+                                return Err(fresh_err);
+                            }
+                        }
+                    } else {
                         if let Some((timeline, rev, drives, has_turn, seq)) = saved_timeline {
                             self.timeline = timeline;
                             self.timeline_revision = rev;
@@ -262,20 +284,27 @@ impl DaemonRuntime {
                         }
                         self.session_id = Some(previous_id);
                         self.daemon_failed = true;
-                        return Err(fresh_err);
+                        return Err(err);
                     }
-                } else {
-                    if let Some((timeline, rev, drives, has_turn, seq)) = saved_timeline {
-                        self.timeline = timeline;
-                        self.timeline_revision = rev;
-                        self.drives_turns = drives;
-                        self.session_has_turn = has_turn;
-                        self.presentation_sequence = seq;
-                    }
-                    self.session_id = Some(previous_id);
-                    self.daemon_failed = true;
-                    return Err(err);
                 }
+            };
+            let workspace_drifted =
+                !same_workspace_path(&prior_workspace_root, &self.session_workspace_root)
+                    || prior_workspace_binding != self.session_workspace_binding;
+            if workspace_drifted {
+                let git_branch = created
+                    .get("gitBranch")
+                    .or_else(|| created.get("worktreeBranch"))
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                    .map(str::to_string);
+                self.sync.pending_workspace_change =
+                    Some(crate::runtime_sync::PendingWorkspaceChange {
+                        workspace_root: self.session_workspace_root.to_string_lossy().into_owned(),
+                        workspace_binding: self.session_workspace_binding.as_str().to_string(),
+                        git_branch,
+                    });
             }
             if reattached_same_session
                 && let Some((
@@ -514,6 +543,17 @@ impl DaemonRuntime {
             .and_then(Value::as_str)
             .map(PathBuf::from)
             .unwrap_or_else(|| self.workspace_root.clone());
+        self.session_workspace_binding = created
+            .get("workspaceBinding")
+            .and_then(Value::as_str)
+            .map(|binding| {
+                if binding == "none" {
+                    WorkspaceBinding::None
+                } else {
+                    WorkspaceBinding::Project
+                }
+            })
+            .unwrap_or_else(|| workspace_binding_for_root(&self.session_workspace_root));
         self.rewindable_message_ids.clear();
         self.recovered_presentation_sequence = 0;
         self.exported_presentation_sequence = 0;
@@ -533,6 +573,7 @@ impl DaemonRuntime {
         self.sync.events.clear();
         self.sync.clear_task_output();
         self.sync.pending_session_title = None;
+        self.sync.pending_workspace_change = None;
         self.sync.subagent_message_cache.clear();
         self.sync.apply_snapshot(snapshot);
         Ok(created)
@@ -604,6 +645,11 @@ impl DaemonRuntime {
         &self.session_workspace_root
     }
 
+    /// Workspace binding (`project` or `none`) of the attached session.
+    pub fn session_workspace_binding(&self) -> WorkspaceBinding {
+        self.session_workspace_binding
+    }
+
     /// Starts a fresh daemon session. The previous one stays in the session
     /// store, so it can be reopened later.
     pub fn start_new_session(&mut self) -> Result<()> {
@@ -644,6 +690,33 @@ impl DaemonRuntime {
     }
 }
 
+fn canonical_or_raw(path: &Path) -> PathBuf {
+    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+fn same_workspace_path(left: &Path, right: &Path) -> bool {
+    let left = canonical_or_raw(left);
+    let right = canonical_or_raw(right);
+    if cfg!(windows) {
+        left.to_string_lossy()
+            .eq_ignore_ascii_case(&right.to_string_lossy())
+    } else {
+        left == right
+    }
+}
+
+pub(crate) fn workspace_binding_for_root(workspace_root: &Path) -> WorkspaceBinding {
+    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
+        .map(PathBuf::from)
+        .or_else(std::env::home_dir);
+    if let Some(home) = home
+        && same_workspace_path(workspace_root, &home)
+    {
+        return WorkspaceBinding::None;
+    }
+    WorkspaceBinding::Project
+}
+
 #[cfg(test)]
 impl DaemonRuntime {
     pub(crate) fn test_over_client(client: DaemonClient, session_id: &str) -> Self {
@@ -653,6 +726,7 @@ impl DaemonRuntime {
             session_id: Some(session_id.to_string()),
             config: AppConfig::default(),
             session_workspace_root: workspace.clone(),
+            session_workspace_binding: WorkspaceBinding::Project,
             workspace_root: workspace,
             remote_control_confirmation: None,
             sync: RuntimeSyncState::new(),

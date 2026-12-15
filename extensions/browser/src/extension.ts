@@ -1,9 +1,9 @@
 import type {
-  SpiritDesktopActionHost,
   SpiritDesktopOpenLinkContext,
   SpiritDesktopPageRequestContext,
   SpiritDesktopTabsHost,
   SpiritExtensionContext,
+  SpiritExtensionMcpServerContext,
 } from "@spiritagent/extension-sdk";
 import { normalizeBrowserUrl } from "./browser-url.js";
 import { createLocalListenersScanner, type LocalListenersScanner } from "./local-listeners.js";
@@ -49,8 +49,8 @@ export function createBrowserExtension(
 
   return {
     mcpServers: {
-      [BROWSER_MCP_SERVER_NAME]: ({ host }: { host: SpiritDesktopActionHost }) =>
-        createBrowserMcpServer(host),
+      [BROWSER_MCP_SERVER_NAME]: ({ host, product }: SpiritExtensionMcpServerContext) =>
+        createBrowserMcpServer({ host, product }),
     },
     async onOpenLink(input: SpiritDesktopOpenLinkContext): Promise<boolean> {
       return openUrlInBrowserTab(

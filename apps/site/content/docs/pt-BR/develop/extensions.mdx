@@ -282,17 +282,18 @@ Um servidor MCP que só deve ser exposto quando um provedor específico estiver 
 - **Declaração por ferramenta:** defina `_meta["spirit/provider"] = { "provider": "<providerId>" }` em uma ferramenta individual em `tools/list` para restringi-la separadamente.
 - **Vínculo de propriedade e instância ativa:** em servidores MCP contribuídos por extensões, o {{product.name|mdx}} vincula o `provider` declarado à extensão proprietária (`(extensionId, providerId)`), filtra `<mcp_catalog>`, Code Mode e execução por sessão, e anexa `_meta["spirit/provider"] = { "instanceId": "<activeInstanceId>" }` em `tools/call` para que provedores com várias instâncias usem a instância ativa. Servidores sem `spirit/provider` continuam disponíveis para todos os provedores.
 
-### Aprovações por recurso (`spirit/access`)
+### Aprovações controladas pela extensão (`spirit/access`)
 
-Qualquer ferramenta MCP pode declarar `_meta["spirit/access"]` para que a pessoa aprove um recurso uma vez por sessão em vez de a cada chamada:
+Qualquer ferramenta MCP pode declarar `_meta["spirit/access"]` para controlar a granularidade das aprovações e fornecer avisos de aprovação localizados:
 
 | Declaração                                             | Efeito                                                                                                                                                                       |
 | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `{ "scope": "tab", "argument": "tabId" }`              | A chamada usa o recurso indicado por esse argumento de string. A primeira chamada com uma chave pergunta; depois disso, todas as ferramentas do servidor com o mesmo scope e a mesma chave rodam sem perguntar |
 | `{ "scope": "tab", "creates": true }`                  | Cada chamada pergunta. As chaves que o resultado lista em `_meta["spirit/access"].granted` ficam aprovadas para a sessão                                                     |
+| `{ "perCall": true }`                                | Cada chamada pergunta (exceto quando o modo sem aprovação estiver ativo ou `spirit/access/resolve` retornar `{ "skip": true }`)                         |
 | `"paths": [{ "argument": "paths", "access": "read" }]` | Argumentos de caminho do tipo string ou array de strings são autorizados como no `read_file` e repassados como caminhos absolutos canônicos                                  |
 
-Antes de perguntar, o {{product.name|mdx}} envia a requisição `spirit/access/resolve` com `{ name, arguments }`. Responda `{ subject }`, o texto curto exibido na aprovação ("Permitir ao {{product.name|mdx}} usar `{subject}`?"), ou um erro quando o recurso não existe, o que faz a chamada falhar sem perguntar. As aprovações ficam em memória para a sessão raiz e são compartilhadas com seus subagentes. Uma chamada que precisaria de várias aprovações ao mesmo tempo (um recurso novo e um arquivo fora do workspace) é recusada.
+Antes de perguntar, o {{product.name|mdx}} envia a requisição `spirit/access/resolve` com `{ name, arguments, locale }` (e `_meta["spirit/session"]` para servidores com transporte `extension` cuja extensão declara a capacidade `sessions`). Responda `{ title, body? }` com o texto localizado da aprovação, `{ skip: true }` para permitir a chamada sem perguntar, ou um erro quando a requisição for inválida, o que faz a chamada falhar sem perguntar. As aprovações ficam em memória para a sessão raiz e são compartilhadas com seus subagentes. Uma chamada que precisaria de várias aprovações ao mesmo tempo (um recurso novo e um arquivo fora do workspace) é recusada.
 
 ### Depurador de web views do Desktop
 

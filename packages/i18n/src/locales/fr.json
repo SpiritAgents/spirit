@@ -727,8 +727,7 @@
       "editFile": "Modification de fichier",
       "deleteFile": "Suppression de fichier",
       "applyPatch": "Application du patch",
-      "lazyToolCall": "tool_call",
-      "useResource": "Autoriser {{product.name}} à utiliser {{subject}} ?"
+      "lazyToolCall": "tool_call"
     },
     "field": {
       "path": "Chemin : {{path}}",
@@ -1088,8 +1087,7 @@
         "readFile": "Autoriser {{product.name}} à lire {{path}} ?",
         "listDirectory": "Autoriser {{product.name}} à afficher le contenu de {{path}} ?",
         "mcpTool": "Autoriser {{product.name}} à appeler {{tool}} depuis {{server}} ?",
-        "tool": "Autoriser {{product.name}} à appeler {{tool}} ?",
-        "useResource": "Autoriser {{product.name}} à utiliser {{subject}} ?"
+        "tool": "Autoriser {{product.name}} à appeler {{tool}} ?"
       }
     },
     "askQuestions": {

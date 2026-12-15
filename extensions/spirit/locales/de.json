@@ -1,0 +1,24 @@
+{
+  "metadata": {
+    "displayName": "Spirit",
+    "description": "Steuert Spirit-Workspaces, Sitzungen und App-Funktionen.",
+    "keywords": {
+      "spirit": "spirit",
+      "workspace": "workspace",
+      "session": "sitzung"
+    }
+  },
+  "mcp": {
+    "spirit": {
+      "displayName": "Spirit"
+    }
+  },
+  "approval": {
+    "moveWorkspace": {
+      "title": "Darf {{product.name}} diese Sitzung nach {{workspace}} verschieben?"
+    },
+    "moveWorkspaceNone": {
+      "title": "Darf {{product.name}} diese Sitzung in „Kein Workspace“ verschieben?"
+    }
+  }
+}

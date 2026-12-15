@@ -841,6 +841,7 @@ fn manual_tool_command_pending_and_queued_trust_do_not_trigger_has_pending_activ
                 content_hash: "hash".to_string(),
                 hash_changed: false,
                 hooks: Vec::new(),
+                mcp: None,
             },
         });
     assert!(
@@ -1759,5 +1760,226 @@ fn poll_background_reconnect_is_non_blocking_and_recovers_when_ready() {
     assert_eq!(runtime.reconnect_backoff, INITIAL_RECONNECT_BACKOFF);
 
     runtime.client.close();
+    server2.join().unwrap();
+}
+
+#[test]
+fn session_workspace_changed_updates_runtime_paths_and_queues_tui_change() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let server = thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        accept_ws_handshake(&mut socket).unwrap();
+        let notif = json!({
+            "jsonrpc": "2.0",
+            "method": "session.workspaceChanged",
+            "params": {
+                "sessionId": "sess-ws-move",
+                "sessionKind": "default",
+                "previousWorkspaceRoot": "/workspace",
+                "workspaceRoot": "/workspace-next",
+                "workspaceBinding": "project",
+                "workLocation": "local",
+                "gitBranch": "main",
+                "updatedAtUnixMs": 1234567890
+            }
+        })
+        .to_string();
+        write_server_frame(&mut socket, SERVER_OPCODE_TEXT, notif.as_bytes(), true).unwrap();
+        let _ = read_client_frame(&mut socket);
+    });
+
+    let client = DaemonClient::connect("127.0.0.1", port, "token").unwrap();
+    let mut runtime = test_runtime_over_client(client, "sess-ws-move");
+
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let mut received = None;
+    while Instant::now() < deadline {
+        let _ = runtime.poll();
+        if let Some(change) = runtime.take_pending_workspace_change() {
+            received = Some(change);
+            break;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+
+    let change = received.expect("expected pending workspace change from daemon notification");
+    assert_eq!(change.workspace_root, "/workspace-next");
+    assert_eq!(change.workspace_binding, "project");
+    assert_eq!(change.git_branch.as_deref(), Some("main"));
+    assert_eq!(
+        runtime.session_workspace_root(),
+        Path::new("/workspace-next")
+    );
+    // Launch workspace root stays unchanged so `/new` still starts in launch cwd.
+    assert_eq!(runtime.workspace_root, PathBuf::from("/workspace"));
+
+    runtime.client.close();
+    server.join().unwrap();
+}
+
+#[test]
+fn host_rpcs_use_session_workspace_root_and_new_session_uses_launch_workspace_root() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let server = thread::spawn(move || -> Vec<(String, Value)> {
+        let (mut socket, _) = listener.accept().unwrap();
+        accept_ws_handshake(&mut socket).unwrap();
+
+        let notif = json!({
+            "jsonrpc": "2.0",
+            "method": "session.workspaceChanged",
+            "params": {
+                "sessionId": "sess-1",
+                "sessionKind": "default",
+                "previousWorkspaceRoot": "/workspace",
+                "workspaceRoot": "/moved-none-home",
+                "workspaceBinding": "none",
+                "workLocation": "local",
+                "updatedAtUnixMs": 1
+            }
+        })
+        .to_string();
+        write_server_frame(&mut socket, SERVER_OPCODE_TEXT, notif.as_bytes(), true).unwrap();
+
+        let mut recorded = Vec::new();
+        loop {
+            let frame = read_client_frame(&mut socket).unwrap();
+            if frame.opcode == SERVER_OPCODE_CLOSE {
+                break;
+            }
+            let req: Value = serde_json::from_slice(&frame.payload).unwrap();
+            let id = req["id"].as_u64().unwrap();
+            let method = req["method"].as_str().unwrap_or("").to_string();
+            let params = req["params"].clone();
+            recorded.push((method.clone(), params));
+
+            let result = match method.as_str() {
+                "host.loadCliMetadata" => json!({
+                    "ruleEntries": [],
+                    "skillEntries": [],
+                    "extensionSkillEntries": [],
+                    "planMetadata": {
+                        "agentMode": "agent",
+                        "path": "",
+                        "exists": false
+                    }
+                }),
+                "session.create" => json!({
+                    "sessionId": "sess-2",
+                    "workspaceRoot": "/workspace",
+                    "attachmentCount": 0
+                }),
+                "session.attach" => json!({ "snapshot": minimal_snapshot_json() }),
+                "session.detach" => json!({ "ok": true }),
+                "session.discardDraft" => json!({ "discarded": true }),
+                other => panic!("unexpected RPC: {other}"),
+            };
+            let resp = json!({ "jsonrpc": "2.0", "id": id, "result": result }).to_string();
+            write_server_frame(&mut socket, SERVER_OPCODE_TEXT, resp.as_bytes(), true).unwrap();
+        }
+        recorded
+    });
+
+    let client = DaemonClient::connect("127.0.0.1", port, "token").unwrap();
+    let mut runtime = test_runtime_over_client(client, "sess-1");
+
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < deadline {
+        let _ = runtime.poll();
+        if runtime.take_pending_workspace_change().is_some() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(
+        runtime.session_workspace_root(),
+        Path::new("/moved-none-home")
+    );
+    assert_eq!(
+        runtime.session_workspace_binding(),
+        crate::ports::WorkspaceBinding::None
+    );
+
+    let _ = runtime.load_cli_host_metadata("agent").unwrap();
+    runtime.start_new_session().unwrap();
+    assert_eq!(runtime.session_workspace_root(), Path::new("/workspace"));
+    assert_eq!(
+        runtime.session_workspace_binding(),
+        crate::ports::WorkspaceBinding::Project
+    );
+
+    runtime.client.close();
+    let calls = server.join().unwrap();
+    let metadata_call = calls
+        .iter()
+        .find(|(method, _)| method == "host.loadCliMetadata")
+        .expect("expected host.loadCliMetadata call");
+    assert_eq!(metadata_call.1["workspaceRoot"], "/moved-none-home");
+    assert_eq!(metadata_call.1["workspaceBinding"], "none");
+
+    let create_call = calls
+        .iter()
+        .find(|(method, _)| method == "session.create")
+        .expect("expected session.create call for /new");
+    assert_eq!(create_call.1["workspaceRoot"], "/workspace");
+}
+
+#[test]
+fn reconnect_emits_pending_workspace_change_when_session_drifted_while_disconnected() {
+    let listener1 = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port1 = listener1.local_addr().unwrap().port();
+    let server1 = thread::spawn(move || {
+        let (mut socket, _) = listener1.accept().unwrap();
+        accept_ws_handshake(&mut socket).unwrap();
+        let _ = read_client_frame(&mut socket);
+    });
+
+    let listener2 = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port2 = listener2.local_addr().unwrap().port();
+    let server2 = thread::spawn(move || {
+        let (mut socket, _) = listener2.accept().unwrap();
+        accept_ws_handshake(&mut socket).unwrap();
+        loop {
+            let frame = read_client_frame(&mut socket).unwrap();
+            if frame.opcode == SERVER_OPCODE_CLOSE {
+                break;
+            }
+            let req: Value = serde_json::from_slice(&frame.payload).unwrap();
+            let id = req["id"].as_u64().unwrap();
+            let result = match req["method"].as_str().unwrap_or("") {
+                "server.setLlmClientVersion" => json!({ "ok": true }),
+                "session.create" => json!({
+                    "sessionId": "sess-drift",
+                    "workspaceRoot": "/workspace-moved-offline",
+                    "attachmentCount": 1
+                }),
+                "session.attach" => json!({ "snapshot": minimal_snapshot_json() }),
+                other => panic!("unexpected RPC on reconnect: {other}"),
+            };
+            let resp = json!({ "jsonrpc": "2.0", "id": id, "result": result }).to_string();
+            write_server_frame(&mut socket, SERVER_OPCODE_TEXT, resp.as_bytes(), true).unwrap();
+        }
+    });
+
+    let client1 = DaemonClient::connect("127.0.0.1", port1, "token").unwrap();
+    let mut runtime = test_runtime_over_client(client1, "sess-drift");
+    runtime.daemon_failed = true;
+
+    let client2 = DaemonClient::connect("127.0.0.1", port2, "token").unwrap();
+    runtime.reconnect_with_client(client2).unwrap();
+
+    assert_eq!(
+        runtime.session_workspace_root(),
+        Path::new("/workspace-moved-offline")
+    );
+    let change = runtime
+        .take_pending_workspace_change()
+        .expect("expected PendingWorkspaceChange when workspace drifted while disconnected");
+    assert_eq!(change.workspace_root, "/workspace-moved-offline");
+    assert_eq!(change.workspace_binding, "project");
+
+    runtime.client.close();
+    server1.join().unwrap();
     server2.join().unwrap();
 }

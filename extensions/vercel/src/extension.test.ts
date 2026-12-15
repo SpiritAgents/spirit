@@ -61,6 +61,8 @@ function fixture() {
       manifestPath: "/extension/.spirit/extension.json",
       main: "index.mjs",
     },
+    product: { name: "Spirit" },
+    locale: "en-US",
     signal: controller.signal,
     log(message) {
       logs.push(message);
@@ -85,6 +87,8 @@ function fixture() {
         assert.fail("tests inject openExternal");
       },
       webViews: {} as never,
+      workspaces: {} as never,
+      sessions: {} as never,
       tabs: {
         async list() {
           return [];

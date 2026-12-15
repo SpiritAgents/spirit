@@ -11,9 +11,6 @@ import type {
   ToolAgentMcpToolCatalogSnapshot,
 } from "./types.js";
 
-export const MCP_CATALOG_TOOL_LIMIT = 128;
-export const MCP_CATALOG_RESOURCE_LIMIT = 128;
-
 export function aggregateListedResourcesForServer(
   serverName: string,
   resources: Array<{
@@ -101,14 +98,6 @@ export function buildMcpToolCatalogSnapshot(
     groupedResources.set(entry.server, current);
   }
 
-  const totalToolCount = modelVisibleTools.length;
-  const truncated = totalToolCount > MCP_CATALOG_TOOL_LIMIT;
-  let remainingTools = MCP_CATALOG_TOOL_LIMIT;
-
-  const totalResourceCount = modelVisibleResources.length;
-  const resourcesTruncated = totalResourceCount > MCP_CATALOG_RESOURCE_LIMIT;
-  let remainingResources = MCP_CATALOG_RESOURCE_LIMIT;
-
   const servers = Object.values(resolvedServers)
     .filter(
       (server) =>
@@ -122,24 +111,18 @@ export function buildMcpToolCatalogSnapshot(
     .map((server) => {
       const status = statusStore.get(server.name);
       const toolsForServer = groupedTools.get(server.name) ?? [];
-      const visibleTools = remainingTools > 0 ? toolsForServer.slice(0, remainingTools) : [];
-      remainingTools -= visibleTools.length;
-
       const resourcesForServer = groupedResources.get(server.name) ?? [];
-      const visibleResources =
-        remainingResources > 0 ? resourcesForServer.slice(0, remainingResources) : [];
-      remainingResources -= visibleResources.length;
 
       return {
         name: server.name,
         displayName: server.displayName,
         state: status?.state ?? "idle",
         ...(status?.lastError === undefined ? {} : { lastError: status.lastError }),
-        tools: visibleTools.map((tool) => ({
+        tools: toolsForServer.map((tool) => ({
           name: tool.toolName,
           description: tool.description,
         })),
-        resources: visibleResources.map((resource) => ({
+        resources: resourcesForServer.map((resource) => ({
           uri: resource.uri,
           name: resource.name,
           ...(resource.description === undefined ? {} : { description: resource.description }),
@@ -154,11 +137,12 @@ export function buildMcpToolCatalogSnapshot(
         server.tools.length > 0 || server.resources.length > 0 || server.state === "error",
     );
 
+  const totalToolCount = servers.reduce((sum, server) => sum + server.tools.length, 0);
+  const totalResourceCount = servers.reduce((sum, server) => sum + server.resources.length, 0);
+
   return {
     servers,
-    truncated,
     totalToolCount,
-    resourcesTruncated,
     totalResourceCount,
   };
 }

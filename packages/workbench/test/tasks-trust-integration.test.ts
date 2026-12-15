@@ -204,6 +204,10 @@ test("startup initialization evaluates tasks trust for the restored workspace", 
       evaluateWorkspaceTasksTrust: (reason: string) => {
         evaluations.push(reason);
       },
+      listAvailableWorkspaces: async () => [],
+      rememberWorkspaceInDaemon: async (root: string) => [
+        { path: root, label: path.basename(root) },
+      ],
     };
     await ensureInitializedCommand(ctx as any, workspaceRoot);
     assert.deepEqual(evaluations, ["startup"]);

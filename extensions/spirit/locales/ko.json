@@ -1,0 +1,24 @@
+{
+  "metadata": {
+    "displayName": "Spirit",
+    "description": "Spirit 작업 공간, 세션 및 앱 기능을 제어합니다.",
+    "keywords": {
+      "spirit": "spirit",
+      "workspace": "작업 공간",
+      "session": "세션"
+    }
+  },
+  "mcp": {
+    "spirit": {
+      "displayName": "Spirit"
+    }
+  },
+  "approval": {
+    "moveWorkspace": {
+      "title": "{{product.name}}에서 이 세션을 {{workspace}}(으)로 이동하도록 허용하시겠습니까?"
+    },
+    "moveWorkspaceNone": {
+      "title": "{{product.name}}에서 이 세션을 작업 공간 없음으로 이동하도록 허용하시겠습니까?"
+    }
+  }
+}

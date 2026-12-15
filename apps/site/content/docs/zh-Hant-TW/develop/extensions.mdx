@@ -281,17 +281,18 @@ export const mcpServers = {
 - **工具層級宣告**：於 `tools/list` 的個別工具宣告 `_meta["spirit/provider"] = { "provider": "<providerId>" }`，以工具粒度控制可見性。
 - **歸屬綁定與作用中執行個體內容**：針對擴充功能貢獻的 MCP 伺服器，{{product.name|mdx}} 會將宣告的 `provider` 錨定至其所屬擴充功能（`(extensionId, providerId)`），依工作階段過濾 `<mcp_catalog>`、Code Mode 與呼叫執行，並於 `tools/call` 附加 `_meta["spirit/provider"] = { "instanceId": "<activeInstanceId>" }`，使多執行個體供應商能準確使用目前作用中執行個體的憑證與端點。未宣告 `spirit/provider` 的 MCP 伺服器預設仍對所有供應商可見。
 
-### 依資源核准（`spirit/access`）
+### 擴充功能控制的核准（`spirit/access`）
 
-任何 MCP 工具都可以宣告 `_meta["spirit/access"]`，讓使用者對一個資源每個工作階段只核准一次，而不是每次呼叫都核准：
+任何 MCP 工具都可以宣告 `_meta["spirit/access"]`，以控制核准粒度並提供在地化的核准文案：
 
 | 宣告                                                   | 效果                                                                                                         |
 | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
 | `{ "scope": "tab", "argument": "tabId" }`              | 呼叫作用於該字串參數指定的資源。同一個鍵首次呼叫時詢問；之後該伺服器所有相同 scope、相同鍵的工具都不再詢問 |
 | `{ "scope": "tab", "creates": true }`                  | 每次呼叫都詢問。結果在 `_meta["spirit/access"].granted` 中列出的鍵在本工作階段內獲准                        |
+| `{ "perCall": true }`                                | 每次呼叫都詢問（除非啟用略過核准或 `spirit/access/resolve` 回傳 `{ "skip": true }`）                                                                    |
 | `"paths": [{ "argument": "paths", "access": "read" }]` | 字串或字串陣列形式的路徑參數依 `read_file` 規則授權，並以正規化的絕對路徑轉送                                |
 
-詢問前，{{product.name|mdx}} 會傳送請求 `spirit/access/resolve`（`{ name, arguments }`）。伺服器回傳 `{ subject }`，即核准中顯示的簡短文字（「是否允許 {{product.name|mdx}} 使用 `{subject}`？」）；資源不存在時回傳錯誤，呼叫直接失敗而不詢問。核准記錄保存在根工作階段的記憶體中，並與其子智慧體共用。一次呼叫若同時需要多項核准（新資源加工作區外檔案）會被拒絕。
+詢問前，{{product.name|mdx}} 會傳送請求 `spirit/access/resolve`（`{ name, arguments, locale }`；對於宣告了 `sessions` 能力的 `extension` 傳輸伺服器還會附帶 `_meta["spirit/session"]`）。伺服器回傳在地化的核准文案 `{ title, body? }`，或回傳 `{ skip: true }` 直接放行而不詢問（例如無需變更的空操作），或回傳錯誤使呼叫直接失敗而不詢問。核准記錄保存在根工作階段的記憶體中，並與其子智慧體共用。一次呼叫若同時需要多項核准（新資源加工作區外檔案）會被拒絕。
 
 ### Desktop Web 檢視偵錯工具
 

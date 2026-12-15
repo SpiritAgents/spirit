@@ -157,7 +157,11 @@ export async function executeStoredSessionCommand(
       if (live) {
         await sessions.closeSession(sessionId);
       }
-      return { deleted: await store.deleteSession(sessionId) };
+      const deleted = await store.deleteSession(sessionId);
+      if (deleted) {
+        void sessions.workspaceCatalog.notifyIfChanged().catch(() => {});
+      }
+      return { deleted };
     }
     case "session.discardDraft":
       return sessions.discardDraft(requiredString(params, "sessionId"));
@@ -203,6 +207,7 @@ export async function executeStoredSessionCommand(
         store.replaceTimeline(sessionId, timeline ?? []);
         store.updateSession(sessionId, { initialized: true });
       });
+      void sessions.workspaceCatalog.notifyIfChanged().catch(() => {});
       return listItem(spiritDataDir, store.requireSession(sessionId));
     }
     case "session.fork": {

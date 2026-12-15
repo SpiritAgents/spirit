@@ -36,5 +36,8 @@
     "pickerToggle": "Выбрать / рамка",
     "resizeDevtoolsWidth": "Изменить ширину DevTools",
     "dismissError": "Скрыть ошибку"
+  },
+  "approval": {
+    "useResource": "Разрешить {{product.name}} использовать {{subject}}?"
   }
 }

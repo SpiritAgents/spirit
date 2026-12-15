@@ -39,9 +39,7 @@ test("buildToolAgentMessages orders static sections before session-toggleable an
           resources: [],
         },
       ],
-      truncated: false,
       totalToolCount: 1,
-      resourcesTruncated: false,
       totalResourceCount: 0,
     },
   });

@@ -108,6 +108,7 @@ export {
   type HostExtensionMcpServerTarget,
   type HostExtensionOpenLinkContext,
   type HostExtensionPageContext,
+  type HostExtensionProductInfo,
   type HostExtensionProviderContribution,
   type HostExtensionProviderInstancesAccessor,
   type HostExtensionProviderInstanceSummary,

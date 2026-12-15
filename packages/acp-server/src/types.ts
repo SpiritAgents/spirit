@@ -15,7 +15,8 @@ export interface AcpServerConfig {
  */
 export interface AcpSessionState {
   readonly sessionId: string;
-  readonly workspaceRoot: string;
+  workspaceRoot: string;
+  workspaceBinding: "project" | "none";
   currentMode: AgentMode;
   /** Skill catalog entries discovered at session open/load */
   enabledSkillCatalog: ToolAgentEnabledSkillCatalogEntry[];

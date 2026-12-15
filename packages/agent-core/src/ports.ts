@@ -703,13 +703,15 @@ export type ToolApprovalRequest =
     }
   | {
       /**
-       * First use of a `spirit/access` resource: approving lets the session (and its subagents)
-       * use the resource without further approval.
+       * Approval for a `spirit/access` MCP tool call (per-resource grant, creation grant,
+       * or per-call approval) with server-provided localized copy.
        */
       kind: "mcp_access";
       server: string;
-      /** Short server-provided description of the resource, such as a page origin. */
-      subject: string;
+      /** Localized primary approval headline returned by `spirit/access/resolve`. */
+      title: string;
+      /** Optional localized secondary detail body returned by `spirit/access/resolve`. */
+      body?: string;
       /** The server's advertised `serverInfo.title`, when known. */
       serverTitle?: string;
     }

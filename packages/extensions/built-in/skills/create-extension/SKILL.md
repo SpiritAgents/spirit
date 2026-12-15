@@ -29,9 +29,9 @@ Declare only what the extension uses; every declared file must exist and parse.
 
 A bundled MCP server may send `spirit/ui/open` during `tools/call` for a view that same extension owns. CLI / headless hosts return `{ kind: "unavailable", reason: "host-has-no-ui" }`.
 
-An `mcp.json` server with `"transport": { "type": "extension" }` runs inside the extension: export its factory from `mcpServers` (an MCP SDK `McpServer` works as is). Its tools may declare `_meta["spirit/access"]` so a resource is approved once per session; see the reference.
+An `mcp.json` server with `"transport": { "type": "extension" }` runs inside the extension: export its factory from `mcpServers` (an MCP SDK `McpServer` works as is). Its tools may declare `_meta["spirit/access"]` for per-resource session grants, creation grants, or per-call localized approvals; see the reference.
 
-Declaration-only capabilities (`settings`, `secret-storage`) tune runtime behavior; see the reference.
+Declaration-only capabilities (`settings`, `secret-storage`, `workspaces`, `sessions`) tune runtime behavior and Daemon domain host APIs; see the reference.
 
 For bundled resource formats, the sibling skills create-skill, create-hook, and create-rule carry the authoring conventions — write the files into the extension's own layout (`skills/<name>/SKILL.md`, extension-root `hooks.json` and `AGENTS.md`), not the managed workspace or user roots.
 

@@ -2,7 +2,11 @@
 
 import fs from "node:fs";
 
-import type { ChatArchive, SubagentSessionSummary } from "@spiritagent/agent-core";
+import type {
+  ChatArchive,
+  SubagentSessionSummary,
+  ToolApprovalRequest,
+} from "@spiritagent/agent-core";
 import { EFFORT_TOKENS, type EffortToken } from "@spiritagent/provider";
 import { describe, expect, it } from "vitest";
 
@@ -1017,6 +1021,20 @@ const canonicalFixtures = {
         ],
       },
     ] satisfies DesktopToolRequest[],
+    mcpAccessApprovalRequests: [
+      {
+        kind: "mcp_access",
+        server: "browser",
+        title: "Allow Spirit to use https://example.invalid?",
+        serverTitle: "Browser",
+      },
+      {
+        kind: "mcp_access",
+        server: "spirit",
+        title: "Allow Spirit to move this session to /workspace/sample-project?",
+        body: "/workspace/sample-project",
+      },
+    ] satisfies ToolApprovalRequest[],
   },
   cliPublic: {
     extensionAuthor: {

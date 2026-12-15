@@ -282,17 +282,18 @@ An MCP server that should only be exposed when a specific provider is active can
 - **Tool-level declaration:** set `_meta["spirit/provider"] = { "provider": "<providerId>" }` on an individual tool in `tools/list` to scope that tool independently.
 - **Ownership binding and active instance context:** for extension-contributed MCP servers, {{product.name|mdx}} binds the declared `provider` to the server's owning extension (`(extensionId, providerId)`), filters `<mcp_catalog>`, Code Mode, and execution per session, and attaches `_meta["spirit/provider"] = { "instanceId": "<activeInstanceId>" }` to `tools/call` so multi-instance providers target the active instance's credentials and endpoint. Servers that do not declare `spirit/provider` remain available to all providers.
 
-### Per-resource approvals (`spirit/access`)
+### Extension-controlled approvals (`spirit/access`)
 
-Any MCP tool can declare `_meta["spirit/access"]` so the person approves a resource once per session instead of every call:
+Any MCP tool can declare `_meta["spirit/access"]` to control approval granularity and provide localized approval prompts:
 
 | Declaration                              | Effect                                                                                                                                  |
 | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | `{ "scope": "tab", "argument": "tabId" }` | The call uses the resource named by that string argument. The first call on a key asks; after that, every tool of the server with the same scope and key runs without asking |
 | `{ "scope": "tab", "creates": true }`    | Each call asks. Keys the result lists in `_meta["spirit/access"].granted` are approved for the session                                   |
+| `{ "perCall": true }`                    | Each call asks (unless bypass-approval is enabled or `spirit/access/resolve` returns `{ "skip": true }`)                                 |
 | `"paths": [{ "argument": "paths", "access": "read" }]` | String or string-array path arguments are authorized like `read_file` and forwarded as canonical absolute paths              |
 
-Before asking, {{product.name|mdx}} sends the request `spirit/access/resolve` with `{ name, arguments }`. Answer `{ subject }`, the short text in the approval ("Allow {{product.name|mdx}} to use `{subject}`?"), or an error when the resource does not exist, which fails the call without asking. Approvals stay in memory for the root session and are shared with its subagents. A call that would need several approvals at once (a new resource and an outside file) is refused.
+Before asking, {{product.name|mdx}} sends the request `spirit/access/resolve` with `{ name, arguments, locale }` (and `_meta["spirit/session"]` for `extension`-transport servers whose extension declares the `sessions` capability). Answer `{ title, body? }` with the localized approval prompt, `{ skip: true }` to allow the call without prompting (for example a no-op), or an error when the request is invalid, which fails the call without asking. Approvals stay in memory for the root session and are shared with its subagents. A call that would need several approvals at once (a new resource and an outside file) is refused.
 
 ### Desktop web view debugger
 

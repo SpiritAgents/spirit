@@ -2160,6 +2160,7 @@ fn rtl_workspace_trust_and_expanded_todos_preserve_trailing_markers_under_narrow
         content_hash: "abc123".to_string(),
         hash_changed: false,
         hooks: Vec::new(),
+        mcp: None,
     };
     let form = crate::shell::workspace_trust::new_form("trust-1", &trust_req);
     let mut terminal = Terminal::new(TestBackend::new(24, 14)).expect("test terminal");

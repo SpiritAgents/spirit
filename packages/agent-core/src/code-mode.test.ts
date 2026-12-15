@@ -241,8 +241,6 @@ describe("Pure Code Mode surface and runtime integration", () => {
       totalToolCount: 1,
       builtInToolCount: 1,
       totalResourceCount: 0,
-      truncated: false,
-      resourcesTruncated: false,
     };
 
     const cmCatalog = buildMcpCatalogSystemMessage(catalog) ?? "";
@@ -575,8 +573,6 @@ describe("Pure Code Mode surface and runtime integration", () => {
       ],
       totalToolCount: 4,
       totalResourceCount: 0,
-      truncated: false,
-      resourcesTruncated: false,
     });
     assert.match(catalog ?? "", /path="tracker\.list_issues"/);
     assert.match(catalog ?? "", /path="tracker\.list_issues_2"/);
@@ -610,8 +606,6 @@ describe("Pure Code Mode surface and runtime integration", () => {
       ],
       totalToolCount: 1,
       totalResourceCount: 0,
-      truncated: false,
-      resourcesTruncated: false,
     });
     assert.match(nestedCatalog ?? "", /path="browser\.tabs\.open"/);
 
@@ -650,8 +644,6 @@ describe("Pure Code Mode surface and runtime integration", () => {
       ],
       totalToolCount: 1,
       totalResourceCount: 0,
-      truncated: false,
-      resourcesTruncated: false,
     });
     assert.match(builtinCollidingCatalog ?? "", /path="shell_2\.run"/);
   });

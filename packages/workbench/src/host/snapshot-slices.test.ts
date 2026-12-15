@@ -140,25 +140,24 @@ describe("memoizeShallowObject & projectConfigSlices", () => {
     setSpiritDataDirOverride(dir);
 
     const config = await loadConfig();
-    const first = projectConfigSlices(config, "/tmp/ws", true);
-    const second = projectConfigSlices(config, "/tmp/ws", true);
+    const first = projectConfigSlices(config, true);
+    const second = projectConfigSlices(config, true);
 
     assert.equal(first.configSlice, second.configSlice);
-    assert.equal(first.availableWorkspaces, second.availableWorkspaces);
     assert.equal(first.remoteControl, second.remoteControl);
     assert.equal(first.dreamsSettings, second.dreamsSettings);
 
     config.agentMode = "plan";
-    const afterModeChange = projectConfigSlices(config, "/tmp/ws", true);
+    const afterModeChange = projectConfigSlices(config, true);
     assert.notEqual(afterModeChange.configSlice, first.configSlice);
     assert.equal(afterModeChange.configSlice.agentMode, "plan");
 
-    const rev1 = projectConfigSlices(config, "/tmp/ws", true, 1);
-    const rev1Again = projectConfigSlices(config, "/tmp/ws", true, 1);
+    const rev1 = projectConfigSlices(config, true, 1);
+    const rev1Again = projectConfigSlices(config, true, 1);
     assert.equal(rev1.configSlice, rev1Again.configSlice);
     assert.equal(rev1.configSlice.providerRevision, 1);
 
-    const rev2 = projectConfigSlices(config, "/tmp/ws", true, 2);
+    const rev2 = projectConfigSlices(config, true, 2);
     assert.notEqual(rev2.configSlice, rev1.configSlice);
     assert.equal(rev2.configSlice.providerRevision, 2);
   });
