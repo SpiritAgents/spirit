@@ -101,6 +101,56 @@ import {
 import type { WorkbenchServiceContext } from "./service-context.js";
 
 const WORKSPACES_CHANGED_NOTIFICATION = "workspaces.changed";
+const SESSION_WORKSPACE_CHANGED_NOTIFICATION = "session.workspaceChanged";
+
+interface SessionWorkspaceChangedPayload {
+  sessionId: string;
+  sessionKind: string;
+  previousWorkspaceRoot: string;
+  workspaceRoot: string;
+  workspaceBinding: "project" | "none";
+  workLocation: WorkLocationKind;
+  gitBranch?: string;
+  updatedAtUnixMs: number;
+}
+
+function parseSessionWorkspaceChangedPayload(
+  payload: unknown,
+): SessionWorkspaceChangedPayload | undefined {
+  if (typeof payload !== "object" || payload === null) {
+    return undefined;
+  }
+  const record = payload as Record<string, unknown>;
+  const sessionId = typeof record["sessionId"] === "string" ? record["sessionId"].trim() : "";
+  const sessionKind = typeof record["sessionKind"] === "string" ? record["sessionKind"].trim() : "";
+  const workspaceRoot =
+    typeof record["workspaceRoot"] === "string" ? record["workspaceRoot"].trim() : "";
+  const previousWorkspaceRoot =
+    typeof record["previousWorkspaceRoot"] === "string"
+      ? record["previousWorkspaceRoot"].trim()
+      : "";
+  const workspaceBinding = record["workspaceBinding"] === "none" ? "none" : "project";
+  const workLocation = record["workLocation"] === "worktree" ? "worktree" : "local";
+  const updatedAtUnixMs =
+    typeof record["updatedAtUnixMs"] === "number" ? record["updatedAtUnixMs"] : Date.now();
+  const gitBranch =
+    typeof record["gitBranch"] === "string" && record["gitBranch"].trim()
+      ? record["gitBranch"].trim()
+      : undefined;
+  if (!sessionId || !workspaceRoot) {
+    return undefined;
+  }
+  return {
+    sessionId,
+    sessionKind,
+    previousWorkspaceRoot,
+    workspaceRoot,
+    workspaceBinding,
+    workLocation,
+    ...(gitBranch ? { gitBranch } : {}),
+    updatedAtUnixMs,
+  };
+}
 
 function parseWorkspaceListPayload(payload: unknown): DesktopWorkspaceListItem[] {
   const raw =
@@ -143,6 +193,7 @@ export class GitWorkspaceController {
   private subscribedClient: ServerRpcClient | undefined;
   private unsubscribeClientNotifications: (() => void) | undefined;
   private readonly stopClientConnectedListener: () => void;
+  private readonly sessionWorkspaceChangeSeq = new Map<string, number>();
   private disposed = false;
 
   constructor(private readonly ctx: WorkbenchServiceContext) {
@@ -153,6 +204,7 @@ export class GitWorkspaceController {
 
   shutdown(): void {
     this.disposed = true;
+    this.sessionWorkspaceChangeSeq.clear();
     this.stopClientConnectedListener();
     this.unsubscribeClientNotifications?.();
     this.unsubscribeClientNotifications = undefined;
@@ -168,8 +220,177 @@ export class GitWorkspaceController {
     this.unsubscribeClientNotifications = client.onNotification((notification) => {
       if (notification.method === WORKSPACES_CHANGED_NOTIFICATION) {
         this.applyWorkspacesChangedNotification(notification.params);
+      } else if (notification.method === SESSION_WORKSPACE_CHANGED_NOTIFICATION) {
+        this.handleSessionWorkspaceChangedNotification(notification.params);
       }
     });
+  }
+
+  private isSessionWorkspaceSyncFresh(sessionId: string, seq: number): boolean {
+    return !this.disposed && this.sessionWorkspaceChangeSeq.get(sessionId) === seq;
+  }
+
+  private nextSessionWorkspaceChangeSeq(sessionId: string): number {
+    const seq = (this.sessionWorkspaceChangeSeq.get(sessionId) ?? 0) + 1;
+    this.sessionWorkspaceChangeSeq.set(sessionId, seq);
+    return seq;
+  }
+
+  private handleSessionWorkspaceChangedNotification(params: unknown): void {
+    if (this.disposed) {
+      return;
+    }
+    const parsed = parseSessionWorkspaceChangedPayload(params);
+    if (!parsed || parsed.sessionKind === "subagent") {
+      return;
+    }
+    const seq = this.nextSessionWorkspaceChangeSeq(parsed.sessionId);
+    void this.syncSessionWorkspaceFromDaemon(parsed, seq).catch((error: unknown) => {
+      console.warn("[desktop-host] session.workspaceChanged sync failed", error);
+    });
+  }
+
+  private async syncSessionWorkspaceFromDaemon(
+    change: SessionWorkspaceChangedPayload,
+    expectedSeq?: number,
+  ): Promise<void> {
+    const seq = expectedSeq ?? this.nextSessionWorkspaceChangeSeq(change.sessionId);
+    if (!this.isSessionWorkspaceSyncFresh(change.sessionId, seq)) {
+      return;
+    }
+    await this.ctx.runSerialized(async () => {
+      if (!this.isSessionWorkspaceSyncFresh(change.sessionId, seq)) {
+        return;
+      }
+      const state = this.ctx.state();
+      if (!state) {
+        return;
+      }
+      const resolvedRoot = path.resolve(change.workspaceRoot);
+      const bundle = this.ctx.sessionRegistry.get(change.sessionId);
+
+      if (bundle) {
+        bundle.workspaceRoot = resolvedRoot;
+        bundle.workspaceBinding = change.workspaceBinding;
+        bundle.workLocation = "local";
+        bundle.worktreePath = undefined;
+        bundle.worktreeBranch = undefined;
+        bundle.pendingGitBranch = undefined;
+        bundle.toolExecutor = undefined;
+        bundle.toolExecutorWorkspaceRoot = undefined;
+        bundle.scopedGit = undefined;
+
+        const isForeground = this.ctx.sessionRegistry.getActive() === bundle;
+        if (isForeground) {
+          const switchingWorkspace =
+            !sameWorkspaceRoot(state.workspaceRoot, resolvedRoot) ||
+            normalizeWorkspaceBinding(state.workspaceBinding) !== change.workspaceBinding;
+          if (this.ctx.sessions.visiblePaneSessionIds().length > 1) {
+            await prefetchScopedGitBeforeGlobalWorkspaceChange(
+              this.ctx.sessions.paneWorkspaceContext(),
+              resolvedRoot,
+              change.workspaceBinding,
+            );
+            if (!this.isSessionWorkspaceSyncFresh(change.sessionId, seq)) {
+              return;
+            }
+            if (this.ctx.sessionRegistry.getActive() !== bundle) {
+              this.ctx.runtime.notifySessionListUpdated();
+              return;
+            }
+            this.ctx.sessions.clearPaneSessionSliceCache();
+          }
+          const currentState = this.ctx.state();
+          if (!currentState) {
+            return;
+          }
+          this.ctx.setToolExecutor(undefined);
+          currentState.workspaceRoot = resolvedRoot;
+          currentState.workspaceBinding = change.workspaceBinding;
+          bundle.scopedGit = undefined;
+          currentState.config = {
+            ...currentState.config,
+            workspaceBinding: change.workspaceBinding,
+            ...(change.workspaceBinding === "project"
+              ? { lastProjectWorkspaceRoot: resolvedRoot }
+              : {}),
+          };
+          this.ctx.automationsTasks.syncTasksWatcher();
+
+          const [rawGit] = await Promise.all([
+            readWorkspaceGitSnapshot(resolvedRoot),
+            this.ctx.runtime.syncPlanStateForBundle(bundle),
+            this.ctx.runtime.refreshLspSnapshot().catch(() => {}),
+          ]);
+          if (!this.isSessionWorkspaceSyncFresh(change.sessionId, seq)) {
+            return;
+          }
+          if (this.ctx.sessionRegistry.getActive() !== bundle) {
+            this.ctx.runtime.notifySessionListUpdated();
+            return;
+          }
+          const stateAfterAwait = this.ctx.state();
+          if (!stateAfterAwait) {
+            return;
+          }
+          const git = applyGitRevision(rawGit, 0, { reset: true });
+          git.workLocation = "local";
+          stateAfterAwait.git = git;
+          if (switchingWorkspace) {
+            this.noteWorkspaceContentInvalidation([], "git-working-tree");
+            this.ctx.extensions.notifyWorkspaceStartup(resolvedRoot);
+          }
+          await this.ctx.sessions.ensureVisiblePaneScopedGit();
+          if (!this.isSessionWorkspaceSyncFresh(change.sessionId, seq)) {
+            return;
+          }
+          if (this.ctx.sessionRegistry.getActive() !== bundle) {
+            this.ctx.runtime.notifySessionListUpdated();
+            return;
+          }
+          void this.ctx.automationsTasks.evaluateWorkspaceTasksTrust("adopt");
+          this.ctx.runtime.emitLiveSnapshotUpdate();
+        } else if (this.ctx.sessions.visiblePaneSessionIds().includes(change.sessionId)) {
+          const matchesForeground =
+            sameWorkspaceRoot(resolvedRoot, state.workspaceRoot) &&
+            change.workspaceBinding === normalizeWorkspaceBinding(state.workspaceBinding);
+          if (!matchesForeground) {
+            const rawGit = await readWorkspaceGitSnapshot(resolvedRoot);
+            if (!this.isSessionWorkspaceSyncFresh(change.sessionId, seq)) {
+              return;
+            }
+            if (this.ctx.sessionRegistry.getActive() === bundle) {
+              this.ctx.runtime.notifySessionListUpdated();
+              return;
+            }
+            const currentState = this.ctx.state();
+            if (!currentState) {
+              return;
+            }
+            const stillVisible = this.ctx.sessions
+              .visiblePaneSessionIds()
+              .includes(change.sessionId);
+            const nowMatchesForeground =
+              sameWorkspaceRoot(resolvedRoot, currentState.workspaceRoot) &&
+              change.workspaceBinding === normalizeWorkspaceBinding(currentState.workspaceBinding);
+            if (stillVisible && !nowMatchesForeground) {
+              const git = applyGitRevision(rawGit, 0, { reset: true });
+              git.workLocation = "local";
+              bundle.scopedGit = git;
+            }
+          }
+          this.ctx.sessions.clearPaneSessionSliceCache();
+          this.ctx.runtime.emitLiveSnapshotUpdate();
+        }
+      }
+
+      if (!this.isSessionWorkspaceSyncFresh(change.sessionId, seq)) {
+        return;
+      }
+      // Always bump sidebar session list revision so the moved thread immediately re-groups
+      // and moves to the latest position in the target workspace (or No Workspace section).
+      this.ctx.runtime.notifySessionListUpdated();
+    }, "git.syncSessionWorkspaceFromDaemon");
   }
 
   private applyWorkspacesChangedNotification(params: unknown): void {
@@ -182,10 +403,6 @@ export class GitWorkspaceController {
     }
     const workspaces = parseWorkspaceListPayload(params);
     state.availableWorkspaces = workspaces;
-    state.config = {
-      ...state.config,
-      recentWorkspaces: workspaces.map((entry) => entry.path),
-    };
     this.ctx.runtime.emitLiveSnapshotUpdate();
   }
 

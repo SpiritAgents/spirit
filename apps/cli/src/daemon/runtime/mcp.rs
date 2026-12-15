@@ -202,7 +202,7 @@ impl DaemonRuntime {
         let value = self.mcp_call("readMcpConfig", Value::Null)?;
         Ok(crate::mcp::LoadedMcpConfig {
             user_path: crate::mcp::user_mcp_config_path(),
-            workspace_path: crate::mcp::workspace_mcp_config_path(&self.workspace_root),
+            workspace_path: crate::mcp::workspace_mcp_config_path(&self.session_workspace_root),
             config: crate::mcp::parse_shared_config(value["merged"].clone())?,
         })
     }

@@ -972,3 +972,239 @@ export function activate() {
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("reconfigure(preserveActivePlanPath: false) and setActivePlanPath('') do not resurrect prior workspace plans from LLM history", async () => {
+  const root = mkdtempSync(join(tmpdir(), "rp-"));
+  const spiritDataDir = join(root, "d");
+  const wsA = join(root, "ws-a");
+  const wsB = join(root, "ws-b");
+  mkdirSync(spiritDataDir, { recursive: true });
+  mkdirSync(wsA, { recursive: true });
+  mkdirSync(wsB, { recursive: true });
+
+  const oldPlanPath = join(wsA, ".spirit", "plans", "old-plan.md");
+  const extensionRuntime = new DaemonExtensionRuntime({ spiritDataDir });
+  const providerRuntime = new DaemonProviderRuntime({ spiritDataDir, extensionRuntime });
+  let bound = await createServerRuntime({
+    workspaceRoot: wsA,
+    spiritDataDir,
+    sessionId: randomUUID(),
+    hostKind: "desktop",
+    approvalLevel: "default",
+    extensionRuntime,
+    providerRuntime,
+    onEvent: () => {},
+  });
+
+  try {
+    // Seed LLM history with a prior create_plan tool output from Workspace A.
+    bound.runtime.replaceFromArchive({
+      messages: [],
+      assistantAux: [],
+      llmHistory: [
+        { role: "user", content: [{ type: "text", text: "Create a plan" }] },
+        {
+          role: "assistant",
+          content: [],
+          toolCalls: [{ id: "tc-plan-1", name: "create_plan", argumentsJson: "{}" }],
+        },
+        {
+          role: "tool",
+          toolCallId: "tc-plan-1",
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({ action: "create_plan", path: oldPlanPath }),
+            },
+          ],
+        },
+      ],
+    });
+    assert.equal(bound.activePlanPathSnapshot(), oldPlanPath);
+
+    // Move to wsB with preserveActivePlanPath: false -> old plan must NOT be resurrected.
+    bound = await bound.reconfigure(
+      {
+        workspaceRoot: wsB,
+        spiritDataDir,
+        sessionId: bound.sessionId,
+        hostKind: "desktop",
+        approvalLevel: "default",
+        extensionRuntime,
+        providerRuntime,
+        onEvent: () => {},
+      },
+      { allowWhileBusy: true, preserveActivePlanPath: false },
+    );
+    assert.equal(bound.activePlanPathSnapshot(), undefined);
+
+    // Subsequent reconfigure that preserves activePlanPath (e.g. model switch) still must NOT resurrect oldPlanPath.
+    bound = await bound.reconfigure({
+      workspaceRoot: wsB,
+      spiritDataDir,
+      sessionId: bound.sessionId,
+      hostKind: "desktop",
+      approvalLevel: "default",
+      extensionRuntime,
+      providerRuntime,
+      onEvent: () => {},
+    });
+    assert.equal(bound.activePlanPathSnapshot(), undefined);
+
+    // Clearing explicitly via setActivePlanPath("") after a new plan also prevents resurrection.
+    const newPlanPath = join(wsB, ".spirit", "plans", "new-plan.md");
+    bound.setActivePlanPath(newPlanPath);
+    assert.equal(bound.activePlanPathSnapshot(), newPlanPath);
+    bound.setActivePlanPath("");
+    assert.equal(bound.activePlanPathSnapshot(), undefined);
+
+    // Shrinking history resets watermark so rewound history plans are still discoverable.
+    bound.runtime.replaceFromArchive({
+      messages: [],
+      assistantAux: [],
+      llmHistory: [
+        {
+          role: "tool",
+          toolCallId: "tc-plan-rewound",
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({ action: "create_plan", path: newPlanPath }),
+            },
+          ],
+        },
+      ],
+    });
+    assert.equal(bound.activePlanPathSnapshot(), newPlanPath);
+  } finally {
+    await bound.dispose();
+    await providerRuntime.dispose();
+    await extensionRuntime.dispose();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("reconfigure preserves modelRef and disposes fresh resources when replaceHostOptions fails, and disposes previous owned resources on swap", async () => {
+  const root = mkdtempSync(join(tmpdir(), "rc-"));
+  const spiritDataDir = join(root, "d");
+  const wsA = join(root, "ws-a");
+  const wsB = join(root, "ws-b");
+  mkdirSync(spiritDataDir, { recursive: true });
+  mkdirSync(wsA, { recursive: true });
+  mkdirSync(wsB, { recursive: true });
+
+  const extensionRuntime = new DaemonExtensionRuntime({ spiritDataDir });
+  const providerRuntime = new DaemonProviderRuntime({ spiritDataDir, extensionRuntime });
+  const initialModelRef = { providerId: "prov-a", name: "model-a" };
+  let bound = await createServerRuntime({
+    workspaceRoot: wsA,
+    spiritDataDir,
+    sessionId: randomUUID(),
+    hostKind: "desktop",
+    approvalLevel: "default",
+    modelRef: initialModelRef,
+    extensionRuntime,
+    providerRuntime,
+    onEvent: () => {},
+  });
+
+  try {
+    // 1. Failing replaceHostOptions must not overwrite persisted modelRef and must dispose fresh owned MCP.
+    const originalReplace = bound.runtime.replaceHostOptions.bind(bound.runtime);
+    bound.runtime.replaceHostOptions = () => {
+      throw new Error("synthetic busy failure");
+    };
+    await assert.rejects(
+      () =>
+        bound.reconfigure({
+          workspaceRoot: wsB,
+          spiritDataDir,
+          sessionId: bound.sessionId,
+          hostKind: "desktop",
+          approvalLevel: "default",
+          modelRef: { providerId: "prov-b", name: "model-b" },
+          extensionRuntime,
+          providerRuntime,
+          onEvent: () => {},
+        }),
+      /synthetic busy failure/u,
+    );
+    await bound.persist();
+    assert.deepEqual(
+      openSessionStore(spiritDataDir).getSession(bound.sessionId)?.modelRef,
+      initialModelRef,
+    );
+
+    // 2. Successful swap updates modelRef and disposes the previous owned MCP service.
+    bound.runtime.replaceHostOptions = originalReplace;
+    let previousMcpDisposed = 0;
+    const prevMcp = bound.mcpService;
+    const origPrevDispose = prevMcp.dispose.bind(prevMcp);
+    prevMcp.dispose = async () => {
+      previousMcpDisposed += 1;
+      await origPrevDispose();
+    };
+
+    const nextModelRef = { providerId: "prov-b", name: "model-b" };
+    bound = await bound.reconfigure({
+      workspaceRoot: wsB,
+      spiritDataDir,
+      sessionId: bound.sessionId,
+      hostKind: "desktop",
+      approvalLevel: "default",
+      modelRef: nextModelRef,
+      extensionRuntime,
+      providerRuntime,
+      onEvent: () => {},
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(previousMcpDisposed, 1);
+
+    await bound.persist();
+    assert.deepEqual(
+      openSessionStore(spiritDataDir).getSession(bound.sessionId)?.modelRef,
+      nextModelRef,
+    );
+
+    // 3. Throwing from beforeReplace skips replaceHostOptions and keeps the previous runtime intact.
+    let replaceCalled = 0;
+    const savedReplace = bound.runtime.replaceHostOptions.bind(bound.runtime);
+    bound.runtime.replaceHostOptions = (...args) => {
+      replaceCalled += 1;
+      return savedReplace(...args);
+    };
+    await assert.rejects(
+      () =>
+        bound.reconfigure(
+          {
+            workspaceRoot: wsA,
+            spiritDataDir,
+            sessionId: bound.sessionId,
+            hostKind: "desktop",
+            approvalLevel: "default",
+            modelRef: initialModelRef,
+            extensionRuntime,
+            providerRuntime,
+            onEvent: () => {},
+          },
+          {
+            beforeReplace: () => {
+              throw new Error("aborted before install");
+            },
+          },
+        ),
+      /aborted before install/u,
+    );
+    assert.equal(replaceCalled, 0);
+    await bound.persist();
+    assert.deepEqual(
+      openSessionStore(spiritDataDir).getSession(bound.sessionId)?.modelRef,
+      nextModelRef,
+    );
+  } finally {
+    await bound.dispose();
+    await providerRuntime.dispose();
+    await extensionRuntime.dispose();
+    rmSync(root, { recursive: true, force: true });
+  }
+});

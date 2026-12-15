@@ -469,6 +469,8 @@
   "tui.session.loaded": "Sesión cargada: %{name}",
   "tui.session.loaded_live": "Sesión en vivo conectada: %{name}",
   "tui.session.loaded_other_workspace": "Esta sesión se ejecuta en el espacio de trabajo donde se creó: %{path}",
+  "tui.session.moved_workspace": "Espacio de trabajo movido a %{path}.",
+  "tui.session.no_workspace": "Sin Espacio de Trabajo",
   "tui.session.load_failed": "Error al cargar la sesión: %{err}",
   "tui.session.not_found": "Sesión no encontrada: %{reference}",
   "tui.session.load_ambiguous": "%{reference} coincide con más de una sesión. Use un prefijo de ID más largo:\n%{matches}",

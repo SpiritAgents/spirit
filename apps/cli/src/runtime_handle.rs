@@ -21,7 +21,7 @@ use crate::{
     ports::{
         AssistantAuxArchiveEntry, ChatArchive, McpStatusSnapshot, OpenSessionOutcome,
         StoredSessionDocument, SubagentSessionArchiveEntry, SubagentSessionSummary,
-        ThreadSessionListItem,
+        ThreadSessionListItem, WorkspaceBinding,
     },
     rewind::{ConversationMessageSnapshot, RewindRestoreOutcome, TurnRewindTarget},
     session::SessionModel,
@@ -562,6 +562,10 @@ impl RuntimeHandle {
         self.backend.session_workspace_root()
     }
 
+    pub fn session_workspace_binding(&self) -> WorkspaceBinding {
+        self.backend.session_workspace_binding()
+    }
+
     pub fn fetch_live_chat_archive(&mut self) -> Result<ChatArchive> {
         self.backend.fetch_live_chat_archive()
     }
@@ -576,6 +580,12 @@ impl RuntimeHandle {
 
     pub fn take_pending_session_title(&mut self) -> Option<String> {
         self.backend.take_pending_session_title()
+    }
+
+    pub(crate) fn take_pending_workspace_change(
+        &mut self,
+    ) -> Option<crate::runtime_sync::PendingWorkspaceChange> {
+        self.backend.take_pending_workspace_change()
     }
 
     pub fn fetch_live_desktop_timeline(

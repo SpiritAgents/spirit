@@ -17,7 +17,7 @@ import {
   type TaskScope,
 } from "./session-tasks.js";
 
-interface ManagedCall {
+export interface ManagedCall {
   name: string;
   argumentsJson: string;
   metadata: ToolRequestExecutionMetadata;
@@ -26,6 +26,13 @@ interface ManagedCall {
 export interface SessionTaskExecutorOptions {
   manager: SessionTaskManager;
   scope: TaskScope;
+  /** Shared managed-call map lifted to AgentRuntime so mid-turn host swaps preserve parsed requests. */
+  calls?: WeakMap<object, ManagedCall>;
+  /** Shared foreground abort handle lifted to AgentRuntime so mid-turn host swaps keep abort working. */
+  foregroundAbort?: {
+    signal(): AbortSignal;
+    abort(reason: unknown): void;
+  };
   executeCodeMode(
     request: ExecuteToolRequest,
     toolCallId: string,
@@ -109,8 +116,18 @@ export function createSessionTaskExecutor<ToolRequest>(
   base: ToolExecutor<ToolRequest>,
   options: SessionTaskExecutorOptions,
 ): ToolExecutor<ToolRequest> {
-  const calls = new WeakMap<object, ManagedCall>();
-  let foreground = new AbortController();
+  const calls = options.calls ?? new WeakMap<object, ManagedCall>();
+  let localForeground = new AbortController();
+  const foregroundSignal = (): AbortSignal =>
+    options.foregroundAbort ? options.foregroundAbort.signal() : localForeground.signal;
+  const abortForeground = (reason: unknown): void => {
+    if (options.foregroundAbort) {
+      options.foregroundAbort.abort(reason);
+      return;
+    }
+    localForeground.abort(reason);
+    localForeground = new AbortController();
+  };
   const getCall = (request: ToolRequest): ManagedCall | undefined =>
     typeof request === "object" && request !== null ? calls.get(request) : undefined;
   const rememberCall = (request: ToolRequest, call: ManagedCall): void => {
@@ -141,14 +158,13 @@ export function createSessionTaskExecutor<ToolRequest>(
       return isManaged(getCall(request)) || (base.canExecuteConcurrently?.(request) ?? false);
     },
     abortRunningShell() {
-      foreground.abort(new Error("Foreground turn stopped."));
-      foreground = new AbortController();
+      abortForeground(new Error("Foreground turn stopped."));
     },
     async execute(request) {
       const call = getCall(request);
       if (!call || !isManaged(call)) {
         return base.execute(
-          base.attachRequestMetadata?.(request, { signal: foreground.signal }) ?? request,
+          base.attachRequestMetadata?.(request, { signal: foregroundSignal() }) ?? request,
         );
       }
 
@@ -186,7 +202,7 @@ export function createSessionTaskExecutor<ToolRequest>(
           }
           return result;
         },
-        foreground.signal,
+        foregroundSignal(),
       );
       const result = await options.manager.initialResult(taskId, options.scope, background);
       detached = result.kind === "background";

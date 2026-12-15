@@ -469,6 +469,8 @@
   "tui.session.loaded": "Session loaded: %{name}",
   "tui.session.loaded_live": "Joined live session: %{name}",
   "tui.session.loaded_other_workspace": "This session runs in the workspace it was created in: %{path}",
+  "tui.session.moved_workspace": "Moved workspace to %{path}.",
+  "tui.session.no_workspace": "No Workspace",
   "tui.session.load_failed": "Failed to load session: %{err}",
   "tui.session.not_found": "Session not found: %{reference}",
   "tui.session.load_ambiguous": "%{reference} matches more than one session. Use a longer ID prefix:\n%{matches}",

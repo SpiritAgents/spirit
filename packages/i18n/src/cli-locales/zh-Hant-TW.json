@@ -469,6 +469,8 @@
   "tui.session.loaded": "工作階段已載入：%{name}",
   "tui.session.loaded_live": "已加入執行中的工作階段：%{name}",
   "tui.session.loaded_other_workspace": "此工作階段會在其建立時的工作區中執行：%{path}",
+  "tui.session.moved_workspace": "已將工作區切換至 %{path}。",
+  "tui.session.no_workspace": "無工作區",
   "tui.session.load_failed": "載入工作階段失敗：%{err}",
   "tui.session.not_found": "找不到工作階段：%{reference}",
   "tui.session.load_ambiguous": "%{reference} 符合多個工作階段。請使用更長的 ID 前綴：\n%{matches}",

@@ -153,6 +153,7 @@ impl TuiShell {
         let runtime = RuntimeHandle::from_test_runtime(
             crate::daemon::runtime::DaemonRuntime::test_over_client(client, session_id),
         );
+        let workspace_binding = runtime.session_workspace_binding();
         Self {
             input: InputState::new(),
             messages: Vec::new(),
@@ -191,7 +192,7 @@ impl TuiShell {
             extension_entries: Vec::new(),
             cli_ui_hooks: Vec::new(),
             ui_runtime_state: UiRuntimeState::placeholder(),
-            workspace_binding: WorkspaceBinding::Project,
+            workspace_binding,
             file_reference_index_loading: false,
             session_notices: Vec::new(),
             inline_mode: false,
@@ -248,6 +249,7 @@ impl TuiShell {
         });
         let cli_ui_hooks = compile_cli_ui_hooks(&extension_entries);
         let initial_mcp_status = runtime.mcp_status_snapshot();
+        let workspace_binding = runtime.session_workspace_binding();
 
         let mut shell = Self {
             input: InputState::new(),
@@ -292,7 +294,7 @@ impl TuiShell {
             } else {
                 UiRuntimeState::from_terminal_query()
             },
-            workspace_binding: WorkspaceBinding::Project,
+            workspace_binding,
             file_reference_index_loading: false,
             session_notices: Vec::new(),
             inline_mode,
@@ -302,7 +304,9 @@ impl TuiShell {
             context_usage: None,
         };
 
-        if let Err(err) = shell.runtime.prime_workspace_file_reference_index() {
+        if shell.workspace_binding != WorkspaceBinding::None
+            && let Err(err) = shell.runtime.prime_workspace_file_reference_index()
+        {
             logging::log_event(&format!(
                 "[file-reference] failed to warm up index: {err:#}"
             ));
@@ -408,6 +412,12 @@ impl TuiShell {
         }
 
         if self.current_file_reference_query().is_some() {
+            if self.workspace_binding == WorkspaceBinding::None {
+                self.file_reference_index_loading = false;
+                self.slash.suggestions.clear();
+                self.slash.selected_suggestion = 0;
+                return;
+            }
             match self
                 .runtime
                 .list_workspace_file_reference_suggestions(&self.input.value, self.input.cursor)
@@ -598,12 +608,39 @@ impl TuiShell {
             self.apply_runtime_events();
         }
         self.push_pending_timeline();
+        let previous_root = self.runtime.session_workspace_root().to_path_buf();
+        let previous_binding = self.workspace_binding;
         if let Err(err) = self.runtime.start_new_session() {
             self.push_agent_message(t!("tui.session.new_failed", err = err).into_owned());
             return;
         }
+        self.resync_workspace_after_session_switch(&previous_root, previous_binding);
         self.reset_conversation_ui_for_new_session();
         self.apply_runtime_events();
+    }
+
+    fn resync_workspace_after_session_switch(
+        &mut self,
+        previous_root: &Path,
+        previous_binding: WorkspaceBinding,
+    ) {
+        self.workspace_binding = self.runtime.session_workspace_binding();
+        let current_root = self.runtime.session_workspace_root();
+        if current_root != previous_root || self.workspace_binding != previous_binding {
+            if let Ok(metadata) = self.runtime.load_cli_host_metadata(self.agent_mode()) {
+                self.rule_entries = metadata.rule_entries;
+                self.skill_entries = metadata.skill_entries;
+                self.extension_skill_entries = metadata
+                    .extension_skill_entries
+                    .into_iter()
+                    .map(skill_entry_from_extension_slash)
+                    .collect();
+                self.plan_metadata = metadata.plan_metadata;
+            }
+            if self.workspace_binding != WorkspaceBinding::None {
+                let _ = self.runtime.prime_workspace_file_reference_index();
+            }
+        }
     }
 
     fn reset_conversation_ui_for_new_session(&mut self) {
@@ -880,6 +917,8 @@ impl TuiShell {
                 return;
             }
         };
+        let previous_root = self.runtime.session_workspace_root().to_path_buf();
+        let previous_binding = self.workspace_binding;
         let outcome = match self
             .runtime
             .open_stored_session(&document.session, &document.rewindable_message_ids)
@@ -890,6 +929,7 @@ impl TuiShell {
                 return;
             }
         };
+        self.resync_workspace_after_session_switch(&previous_root, previous_binding);
         if let Err(err) = self.populate_ui_from_live_archive() {
             self.push_session_notice(t!("tui.session.load_failed", err = err).into_owned());
             return;
@@ -930,6 +970,9 @@ impl TuiShell {
     fn apply_runtime_events(&mut self) -> bool {
         let mut changed = runtime_events::apply_runtime_events(self);
         if self.apply_pending_generated_session_title() {
+            changed = true;
+        }
+        if self.apply_pending_workspace_change() {
             changed = true;
         }
         if changed {
@@ -983,6 +1026,39 @@ impl TuiShell {
             return true;
         }
         false
+    }
+
+    fn apply_pending_workspace_change(&mut self) -> bool {
+        let Some(change) = self.runtime.take_pending_workspace_change() else {
+            return false;
+        };
+        self.workspace_binding = if change.workspace_binding == "none" {
+            WorkspaceBinding::None
+        } else {
+            WorkspaceBinding::Project
+        };
+        if let Ok(metadata) = self.runtime.load_cli_host_metadata(self.agent_mode()) {
+            self.rule_entries = metadata.rule_entries;
+            self.skill_entries = metadata.skill_entries;
+            self.extension_skill_entries = metadata
+                .extension_skill_entries
+                .into_iter()
+                .map(skill_entry_from_extension_slash)
+                .collect();
+            self.plan_metadata = metadata.plan_metadata;
+        }
+        if self.workspace_binding != WorkspaceBinding::None {
+            let _ = self.runtime.prime_workspace_file_reference_index();
+        }
+        let display = if self.workspace_binding == WorkspaceBinding::None {
+            t!("tui.session.no_workspace").into_owned()
+        } else if let Some(branch) = change.git_branch.as_deref() {
+            format!("{} ({branch})", change.workspace_root)
+        } else {
+            change.workspace_root
+        };
+        self.push_session_notice(t!("tui.session.moved_workspace", path = display).into_owned());
+        true
     }
 
     fn push_session_notice(&mut self, content: String) {

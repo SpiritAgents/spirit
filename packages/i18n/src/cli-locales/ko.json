@@ -469,6 +469,8 @@
   "tui.session.loaded": "세션 불러옴: %{name}",
   "tui.session.loaded_live": "라이브 세션에 연결됨: %{name}",
   "tui.session.loaded_other_workspace": "이 세션은 생성된 작업공간에서 실행됩니다: %{path}",
+  "tui.session.moved_workspace": "작업공간을 %{path}(으)로 이동했습니다.",
+  "tui.session.no_workspace": "작업 공간 없음",
   "tui.session.load_failed": "세션 불러오기 실패: %{err}",
   "tui.session.not_found": "세션을 찾을 수 없음: %{reference}",
   "tui.session.load_ambiguous": "%{reference}이(가) 여러 세션과 일치합니다. 더 긴 ID 접두사를 사용하세요:\n%{matches}",

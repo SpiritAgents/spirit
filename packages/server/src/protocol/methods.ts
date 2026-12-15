@@ -222,6 +222,19 @@ export const SESSION_EXTENSION_UI_REQUESTED = "session.extensionUiRequested";
 export const SESSION_FILE_CHANGED = "session.fileChanged";
 /** Notification: LLM-generated display title for the first user turn. */
 export const SESSION_TITLE_UPDATED = "session.titleUpdated";
+/** Notification: a non-subagent session moved to another workspace (or no-workspace). */
+export const SESSION_WORKSPACE_CHANGED = "session.workspaceChanged";
+
+export interface SessionWorkspaceChangedParams {
+  sessionId: string;
+  sessionKind: StoredSessionKind;
+  previousWorkspaceRoot: string;
+  workspaceRoot: string;
+  workspaceBinding: "project" | "none";
+  workLocation: "local";
+  gitBranch?: string;
+  updatedAtUnixMs: number;
+}
 
 /** RPC: list authoritative existing workspaces (recent + stored sessions, existing on disk). */
 export const WORKSPACES_LIST = "workspaces.list";

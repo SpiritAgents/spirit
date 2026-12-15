@@ -76,6 +76,12 @@ impl DaemonRuntime {
         self.sync.pending_session_title.take()
     }
 
+    pub(crate) fn take_pending_workspace_change(
+        &mut self,
+    ) -> Option<crate::runtime_sync::PendingWorkspaceChange> {
+        self.sync.pending_workspace_change.take()
+    }
+
     /// Pull the daemon-stored timeline after another client pushed one.
     pub fn fetch_live_desktop_timeline(
         &mut self,

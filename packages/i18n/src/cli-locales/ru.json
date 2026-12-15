@@ -469,6 +469,8 @@
   "tui.session.loaded": "Сессия загружена: %{name}",
   "tui.session.loaded_live": "Подключена активная сессия: %{name}",
   "tui.session.loaded_other_workspace": "Эта сессия работает в рабочей области, в которой была создана: %{path}",
+  "tui.session.moved_workspace": "Рабочая область перемещена в %{path}.",
+  "tui.session.no_workspace": "Нет рабочего пространства",
   "tui.session.load_failed": "Не удалось загрузить сессию: %{err}",
   "tui.session.not_found": "Сессия не найдена: %{reference}",
   "tui.session.load_ambiguous": "%{reference} соответствует нескольким сессиям. Укажите более длинный префикс ID:\n%{matches}",

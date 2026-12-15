@@ -469,6 +469,8 @@
   "tui.session.loaded": "セッションを読み込みました: %{name}",
   "tui.session.loaded_live": "ライブセッションに参加しました: %{name}",
   "tui.session.loaded_other_workspace": "このセッションは作成時のワークスペースで動作します: %{path}",
+  "tui.session.moved_workspace": "ワークスペースを %{path} に移動しました。",
+  "tui.session.no_workspace": "ワークスペースなし",
   "tui.session.load_failed": "セッションの読み込みに失敗しました: %{err}",
   "tui.session.not_found": "セッションが見つかりません: %{reference}",
   "tui.session.load_ambiguous": "%{reference} は複数のセッションに一致します。より長い ID プレフィックスを指定してください:\n%{matches}",

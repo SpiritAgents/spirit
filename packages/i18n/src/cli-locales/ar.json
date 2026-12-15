@@ -469,6 +469,8 @@
   "tui.session.loaded": "تم تحميل الجلسة: %{name}",
   "tui.session.loaded_live": "تم الانضمام إلى الجلسة الحيّة: %{name}",
   "tui.session.loaded_other_workspace": "تعمل هذه الجلسة في مساحة العمل التي أُنشئت فيها: %{path}",
+  "tui.session.moved_workspace": "تم نقل مساحة العمل إلى %{path}.",
+  "tui.session.no_workspace": "بلا مساحة عمل",
   "tui.session.load_failed": "فشل تحميل الجلسة: %{err}",
   "tui.session.not_found": "الجلسة غير موجودة: %{reference}",
   "tui.session.load_ambiguous": "يطابق %{reference} أكثر من جلسة واحدة. استخدم بادئة معرّف أطول:\n%{matches}",

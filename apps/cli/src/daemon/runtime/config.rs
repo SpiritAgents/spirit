@@ -199,6 +199,7 @@ impl DaemonRuntime {
             json!({
                 "agentMode": agent_mode,
                 "activePlanPath": self.active_plan_path.as_ref().map(|path| path.display().to_string()),
+                "workspaceBinding": self.session_workspace_binding.as_str(),
             }),
         )?;
         let metadata: CliHostMetadataSnapshot = serde_json::from_value(value)?;

@@ -469,6 +469,8 @@
   "tui.session.loaded": "会话已加载: %{name}",
   "tui.session.loaded_live": "已加入运行中的会话: %{name}",
   "tui.session.loaded_other_workspace": "该会话在其创建时的工作区中运行: %{path}",
+  "tui.session.moved_workspace": "已将工作区切换至 %{path}。",
+  "tui.session.no_workspace": "不使用工作区",
   "tui.session.load_failed": "加载会话失败: %{err}",
   "tui.session.not_found": "未找到会话: %{reference}",
   "tui.session.load_ambiguous": "%{reference} 匹配到多个会话。请使用更长的 ID 前缀:\n%{matches}",

@@ -24,6 +24,7 @@ import {
   SESSION_TITLE_UPDATED,
   SESSION_TURN_FINISHED,
   SESSION_USER_TURN_SUBMITTED,
+  SESSION_WORKSPACE_CHANGED,
   WORKSPACES_CHANGED,
   WORKSPACE_TRUST_REQUESTED,
 } from "./protocol/index.js";
@@ -152,13 +153,12 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
     broadcastSnapshot: (sessionId, snapshot) => {
       registry.broadcastToSession(sessionId, SESSION_SNAPSHOT, { sessionId, snapshot });
     },
-    broadcastTrustRequest: (sessionId, requestId, request) => {
+    broadcastTrustRequest: (sessionId, requestId, request) =>
       registry.broadcastToSession(sessionId, WORKSPACE_TRUST_REQUESTED, {
         sessionId,
         requestId,
         request,
-      });
-    },
+      }) > 0,
     broadcastExtensionUiRequested: (sessionId, request) => {
       registry.broadcastToSession(sessionId, SESSION_EXTENSION_UI_REQUESTED, {
         sessionId,
@@ -176,6 +176,12 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
     },
     broadcastTitleUpdated: (sessionId, title) => {
       registry.broadcastToSession(sessionId, SESSION_TITLE_UPDATED, { sessionId, title });
+    },
+    broadcastSessionWorkspaceChanged: (params) => {
+      if (params.sessionKind === "subagent") {
+        return;
+      }
+      registry.broadcastAll(SESSION_WORKSPACE_CHANGED, params);
     },
     broadcastWorkspacesChanged: (workspaces) => {
       registry.broadcastAll(WORKSPACES_CHANGED, { workspaces });

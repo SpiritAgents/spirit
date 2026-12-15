@@ -469,6 +469,8 @@
   "tui.session.loaded": "Sitzung geladen: %{name}",
   "tui.session.loaded_live": "Live-Sitzung verbunden: %{name}",
   "tui.session.loaded_other_workspace": "Diese Sitzung läuft in dem Arbeitsbereich, in dem sie erstellt wurde: %{path}",
+  "tui.session.moved_workspace": "Arbeitsbereich verschoben nach %{path}.",
+  "tui.session.no_workspace": "Kein Workspace",
   "tui.session.load_failed": "Laden der Sitzung fehlgeschlagen: %{err}",
   "tui.session.not_found": "Sitzung nicht gefunden: %{reference}",
   "tui.session.load_ambiguous": "%{reference} passt zu mehreren Sitzungen. Verwenden Sie ein längeres ID-Präfix:\n%{matches}",

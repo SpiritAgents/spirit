@@ -171,7 +171,8 @@ describe("daemon extracted helpers", () => {
       /not attached/,
     );
 
-    registry.broadcastToSession("sess-1", "runtime.event", { ok: true });
+    assert.equal(registry.broadcastToSession("sess-unattached", "runtime.event", { ok: true }), 0);
+    assert.equal(registry.broadcastToSession("sess-1", "runtime.event", { ok: true }), 1);
     assert.equal(first.encodedCount, 1);
     assert.equal(second.encodedCount, 0);
 

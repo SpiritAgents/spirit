@@ -109,15 +109,16 @@ export class DaemonConnectionRegistry {
     }
   }
 
-  broadcastToSession(sessionId: string, method: string, params: unknown): void {
+  broadcastToSession(sessionId: string, method: string, params: unknown): number {
     const subscribers = this.sessionSubscribers.get(sessionId);
     if (!subscribers || subscribers.size === 0) {
-      return;
+      return 0;
     }
     const frame = encodeTextFrame(JSON.stringify(notification(method, params)));
     for (const conn of subscribers) {
       conn.sendEncodedFrame(frame);
     }
+    return subscribers.size;
   }
 
   closeAll(code: number, reason: string): void {

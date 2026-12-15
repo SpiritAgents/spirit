@@ -13,6 +13,7 @@ import {
   SESSION_LIST,
   SESSION_SUBMIT_USER_TURN,
   SESSION_TURN_FINISHED,
+  SESSION_WORKSPACE_CHANGED,
   type JsonRpcNotification,
   type SessionInfo,
 } from "@spiritagent/server";
@@ -2224,6 +2225,211 @@ describe("ACP SessionManager concurrency and reconnect edge cases", () => {
     await fakeDaemon.ensureConnected();
     await manager.cancel(sessionId);
     assert.deepEqual(abortPayloads, [{ sessionId, clientTurnId: turnId }]);
+
+    await manager.shutdown();
+  });
+
+  it("updates workspaceRoot and refreshes enabledSkillCatalog on session.workspaceChanged and reattachSessions drift", async () => {
+    const notifications = new Set<(notification: JsonRpcNotification) => void>();
+    const disconnectListeners = new Set<(error: Error) => void>();
+    const connectedListeners = new Set<(client: ServerRpcClient) => Promise<void>>();
+    const emit = (method: string, params: Record<string, unknown>) => {
+      for (const listener of notifications) {
+        listener({ jsonrpc: "2.0", method, params });
+      }
+    };
+
+    const resolveSkillCalls: Array<Record<string, unknown>> = [];
+    const metadataCalls: Array<Record<string, unknown>> = [];
+    let currentDaemonWorkspace = "/tmp/ws-initial";
+    let connected = true;
+
+    const rpcCall = async (method: string, params?: Record<string, unknown>) => {
+      switch (method) {
+        case SESSION_CREATE:
+          return {
+            sessionId: "sess-ws",
+            workspaceRoot: currentDaemonWorkspace,
+            hostKind: "acp",
+            createdAt: new Date().toISOString(),
+            isBusy: false,
+            approvalLevel: "default",
+            agentMode: "agent",
+            model: "fixture-model",
+            sessionKind: "default",
+            attachmentCount: 0,
+          };
+        case SESSION_ATTACH:
+          return {
+            session: {
+              sessionId: "sess-ws",
+              workspaceRoot: currentDaemonWorkspace,
+              hostKind: "acp",
+              createdAt: new Date().toISOString(),
+              isBusy: false,
+              approvalLevel: "default",
+              agentMode: "agent",
+              model: "fixture-model",
+              sessionKind: "default",
+              attachmentCount: 1,
+            },
+            snapshot: {},
+          };
+        case "host.loadCliMetadata": {
+          metadataCalls.push({ ...params });
+          const ws = String(params?.["workspaceRoot"] ?? "");
+          return {
+            skillEntries: [
+              {
+                enabled: true,
+                source: {
+                  id: `skill:${path.basename(ws)}`,
+                  name: `skill-${path.basename(ws)}`,
+                  description: `Skill for ${ws}`,
+                  path: path.join(ws, "SKILL.md"),
+                },
+              },
+            ],
+            extensionSkillEntries: [],
+          };
+        }
+        case "host.resolveActiveSkill": {
+          resolveSkillCalls.push({ ...params });
+          return {
+            id: "skill:user",
+            name: "skill-user",
+            path: "/tmp/user/SKILL.md",
+            body: "User skill body",
+          };
+        }
+        case "session.runSessionStart":
+          return { ok: true };
+        case "session.setMode":
+          return { ok: true };
+        case SESSION_DETACH:
+          return { closed: true };
+        default:
+          return {};
+      }
+    };
+
+    const fakeDaemon = {
+      onNotification(listener: (n: JsonRpcNotification) => void) {
+        notifications.add(listener);
+        return () => notifications.delete(listener);
+      },
+      onDisconnect(listener: (error: Error) => void) {
+        disconnectListeners.add(listener);
+        return () => disconnectListeners.delete(listener);
+      },
+      onConnected(listener: (client: ServerRpcClient) => Promise<void>) {
+        connectedListeners.add(listener);
+        return () => connectedListeners.delete(listener);
+      },
+      close() {},
+      async ensureConnected() {
+        const client = { isConnected: () => true, call: rpcCall } as unknown as ServerRpcClient;
+        if (!connected) {
+          connected = true;
+          for (const listener of connectedListeners) {
+            await listener(client);
+          }
+        }
+        return client;
+      },
+      async call(method: string, params?: Record<string, unknown>) {
+        const client = await fakeDaemon.ensureConnected();
+        return client.call(method, params);
+      },
+    } as unknown as AcpDaemonConnection;
+
+    const manager = new SessionManager(
+      { spiritDataDir: "/tmp/data", workspaceRoot: "/tmp/ws-initial" },
+      fakeDaemon,
+    );
+    const created = await manager.createSession("/tmp/ws-initial", () => {});
+    assert.equal(created.workspaceRoot, "/tmp/ws-initial");
+    assert.deepEqual(
+      created.enabledSkillCatalog.map((s) => s.name),
+      ["skill-ws-initial"],
+    );
+
+    // 1. Live session.workspaceChanged updates workspaceRoot and refreshes enabledSkillCatalog.
+    currentDaemonWorkspace = "/tmp/ws-live-move";
+    emit(SESSION_WORKSPACE_CHANGED, {
+      sessionId: created.sessionId,
+      sessionKind: "default",
+      previousWorkspaceRoot: "/tmp/ws-initial",
+      workspaceRoot: "/tmp/ws-live-move",
+      workspaceBinding: "project",
+      workLocation: "local",
+      updatedAtUnixMs: Date.now(),
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    assert.equal(manager.getSession(created.sessionId)?.workspaceRoot, "/tmp/ws-live-move");
+    assert.deepEqual(
+      manager.getSession(created.sessionId)?.enabledSkillCatalog.map((s) => s.name),
+      ["skill-ws-live-move"],
+    );
+
+    // 2. Disconnect, daemon moves session offline, reconnect reattaches and syncs workspaceRoot + skills.
+    connected = false;
+    for (const listener of disconnectListeners) {
+      listener(new Error("socket dropped"));
+    }
+    currentDaemonWorkspace = "/tmp/ws-offline-drift";
+    await fakeDaemon.ensureConnected();
+
+    assert.equal(manager.getSession(created.sessionId)?.workspaceRoot, "/tmp/ws-offline-drift");
+    assert.deepEqual(
+      manager.getSession(created.sessionId)?.enabledSkillCatalog.map((s) => s.name),
+      ["skill-ws-offline-drift"],
+    );
+
+    // setSessionMode uses the updated workspaceRoot rather than the stale initial root.
+    await manager.setSessionMode(created.sessionId, "plan");
+    assert.equal(metadataCalls.at(-1)?.["workspaceRoot"], "/tmp/ws-offline-drift");
+    assert.equal(metadataCalls.at(-1)?.["workspaceBinding"], "project");
+
+    // 3. Moving to workspaceBinding "none" retains the binding across setSessionMode, resolveActiveSkill, and reconnect.
+    const { homedir } = await import("node:os");
+    const homeRoot = path.resolve(homedir());
+    currentDaemonWorkspace = homeRoot;
+    emit(SESSION_WORKSPACE_CHANGED, {
+      sessionId: created.sessionId,
+      sessionKind: "default",
+      previousWorkspaceRoot: "/tmp/ws-offline-drift",
+      workspaceRoot: homeRoot,
+      workspaceBinding: "none",
+      workLocation: "local",
+      updatedAtUnixMs: Date.now(),
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(manager.getSession(created.sessionId)?.workspaceBinding, "none");
+    assert.equal(metadataCalls.at(-1)?.["workspaceBinding"], "none");
+
+    await manager.setSessionMode(created.sessionId, "agent");
+    assert.equal(metadataCalls.at(-1)?.["workspaceRoot"], homeRoot);
+    assert.equal(metadataCalls.at(-1)?.["workspaceBinding"], "none");
+
+    await manager.resolveActiveSkill(created.sessionId, {
+      id: "skill:user",
+      name: "skill-user",
+      description: "User skill",
+      path: "/tmp/user/SKILL.md",
+      scope: "user",
+    });
+    assert.equal(resolveSkillCalls.at(-1)?.["workspaceRoot"], homeRoot);
+    assert.equal(resolveSkillCalls.at(-1)?.["workspaceBinding"], "none");
+
+    // Disconnect and reconnect while daemon remains at homeRoot (no-workspace) -> keeps "none" binding.
+    connected = false;
+    for (const listener of disconnectListeners) {
+      listener(new Error("socket dropped again"));
+    }
+    await fakeDaemon.ensureConnected();
+    assert.equal(manager.getSession(created.sessionId)?.workspaceBinding, "none");
 
     await manager.shutdown();
   });

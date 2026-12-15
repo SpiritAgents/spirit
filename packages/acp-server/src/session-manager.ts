@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { homedir } from "node:os";
 import path from "node:path";
 
 import type {
@@ -29,6 +30,7 @@ import {
   SESSION_SNAPSHOT,
   SESSION_SUBMIT_USER_TURN,
   SESSION_TURN_FINISHED,
+  SESSION_WORKSPACE_CHANGED,
   WORKSPACE_TRUST_REQUESTED,
   type JsonRpcNotification,
   type SessionAttachResult,
@@ -76,6 +78,19 @@ interface DaemonSnapshotLike {
   backgroundTaskNotifications?: BackgroundTaskNotification[];
 }
 
+function normalizeComparablePath(targetPath: string): string {
+  const resolved = path.resolve(targetPath);
+  return process.platform === "win32" || process.platform === "darwin"
+    ? resolved.toLowerCase()
+    : resolved;
+}
+
+function inferWorkspaceBinding(workspaceRoot: string): "project" | "none" {
+  return normalizeComparablePath(workspaceRoot) === normalizeComparablePath(homedir())
+    ? "none"
+    : "project";
+}
+
 function isAttachedBusy(attached: SessionAttachResult): boolean {
   const snapshot = attached.snapshot as DaemonSnapshotLike | undefined;
   return Boolean(
@@ -94,6 +109,7 @@ interface TrackedSession extends AcpSessionState {
   pendingAbort?: Promise<void> | undefined;
   pendingSubmit?: Promise<unknown> | undefined;
   needsReattach: boolean;
+  workspaceChangeSeq: number;
   waiter?:
     | {
         generation: number;
@@ -184,9 +200,11 @@ export class SessionManager {
         .catch(() => {});
       throw error;
     }
+    const workspaceBinding = inferWorkspaceBinding(attached.session.workspaceRoot);
     const tracked: TrackedSession = {
       sessionId: attached.session.sessionId,
       workspaceRoot: attached.session.workspaceRoot,
+      workspaceBinding,
       currentMode: attached.session.agentMode,
       enabledSkillCatalog: [],
       onEvent,
@@ -194,6 +212,7 @@ export class SessionManager {
       generation: 0,
       closing: false,
       needsReattach: false,
+      workspaceChangeSeq: 0,
       seenApprovalRequestIds: new Set(),
       seenQuestionRequestIds: new Set(),
       seenTrustRequestIds: new Set(),
@@ -205,6 +224,8 @@ export class SessionManager {
     tracked.enabledSkillCatalog = await this.loadSkillCatalog(
       attached.session.workspaceRoot,
       attached.session.agentMode,
+      undefined,
+      tracked.workspaceBinding,
     );
     if (this.shuttingDown) {
       throw new Error("ACP host is shutting down.");
@@ -277,9 +298,11 @@ export class SessionManager {
         .catch(() => {});
       throw error;
     }
+    const workspaceBinding = inferWorkspaceBinding(attached.session.workspaceRoot);
     const tracked: TrackedSession = {
       sessionId: attached.session.sessionId,
       workspaceRoot: attached.session.workspaceRoot,
+      workspaceBinding,
       currentMode: attached.session.agentMode,
       enabledSkillCatalog: [],
       onEvent,
@@ -287,6 +310,7 @@ export class SessionManager {
       generation: 0,
       closing: false,
       needsReattach: false,
+      workspaceChangeSeq: 0,
       seenApprovalRequestIds: new Set(),
       seenQuestionRequestIds: new Set(),
       seenTrustRequestIds: new Set(),
@@ -298,6 +322,8 @@ export class SessionManager {
     tracked.enabledSkillCatalog = await this.loadSkillCatalog(
       attached.session.workspaceRoot,
       attached.session.agentMode,
+      undefined,
+      tracked.workspaceBinding,
     );
     if (this.shuttingDown) {
       throw new Error("ACP host is shutting down.");
@@ -353,17 +379,17 @@ export class SessionManager {
     workspaceRoot: string,
     agentMode: AgentMode,
     client?: ServerRpcClient,
+    workspaceBinding?: "project" | "none",
   ): Promise<ToolAgentEnabledSkillCatalogEntry[]> {
     try {
+      const params = {
+        workspaceRoot,
+        agentMode,
+        ...(workspaceBinding ? { workspaceBinding } : {}),
+      };
       const metadata = client
-        ? await client.call<DaemonCliMetadataSkillResponse>("host.loadCliMetadata", {
-            workspaceRoot,
-            agentMode,
-          })
-        : await this.daemon.call<DaemonCliMetadataSkillResponse>("host.loadCliMetadata", {
-            workspaceRoot,
-            agentMode,
-          });
+        ? await client.call<DaemonCliMetadataSkillResponse>("host.loadCliMetadata", params)
+        : await this.daemon.call<DaemonCliMetadataSkillResponse>("host.loadCliMetadata", params);
       return extractEnabledSkillCatalog(metadata);
     } catch (error) {
       console.error("[acp-server] Failed to load skill catalog from daemon:", error);
@@ -378,6 +404,7 @@ export class SessionManager {
     const session = this.requireSession(sessionId);
     return this.daemon.call<ToolAgentActiveSkill>("host.resolveActiveSkill", {
       workspaceRoot: session.workspaceRoot,
+      workspaceBinding: session.workspaceBinding,
       skill: {
         id: entry.id,
         name: entry.name,
@@ -559,7 +586,21 @@ export class SessionManager {
     const mode = normalizeModeId(modeId);
     await this.daemon.call(SESSION_SET_MODE, { sessionId, mode });
     session.currentMode = mode;
-    session.enabledSkillCatalog = await this.loadSkillCatalog(session.workspaceRoot, mode);
+    const seq = (session.workspaceChangeSeq += 1);
+    const catalog = await this.loadSkillCatalog(
+      session.workspaceRoot,
+      mode,
+      undefined,
+      session.workspaceBinding,
+    );
+    if (
+      !this.shuttingDown &&
+      !session.closing &&
+      this.sessions.get(sessionId) === session &&
+      session.workspaceChangeSeq === seq
+    ) {
+      session.enabledSkillCatalog = catalog;
+    }
     return mode;
   }
 
@@ -761,6 +802,34 @@ export class SessionManager {
         return;
       }
 
+      case SESSION_WORKSPACE_CHANGED: {
+        const workspaceRoot =
+          typeof params["workspaceRoot"] === "string" ? params["workspaceRoot"].trim() : "";
+        if (!workspaceRoot) {
+          return;
+        }
+        const workspaceBinding = params["workspaceBinding"] === "none" ? "none" : "project";
+        const seq = (session.workspaceChangeSeq += 1);
+        session.workspaceRoot = workspaceRoot;
+        session.workspaceBinding = workspaceBinding;
+        void this.loadSkillCatalog(
+          workspaceRoot,
+          session.currentMode,
+          undefined,
+          workspaceBinding,
+        ).then((catalog) => {
+          if (
+            !this.shuttingDown &&
+            !session.closing &&
+            this.sessions.get(sessionId) === session &&
+            session.workspaceChangeSeq === seq
+          ) {
+            session.enabledSkillCatalog = catalog;
+          }
+        });
+        return;
+      }
+
       case SESSION_TURN_FINISHED: {
         const stopReasonRaw = params["stopReason"];
         if (
@@ -855,17 +924,36 @@ export class SessionManager {
           });
         }
         const previousMode = session.currentMode;
+        const previousWorkspaceRoot = session.workspaceRoot;
+        const previousWorkspaceBinding = session.workspaceBinding;
+        const nextWorkspaceBinding = inferWorkspaceBinding(attached.session.workspaceRoot);
         session.needsReattach = false;
         session.currentMode = attached.session.agentMode;
+        session.workspaceRoot = attached.session.workspaceRoot;
+        session.workspaceBinding = nextWorkspaceBinding;
         if (!isAttachedBusy(attached)) {
           session.ownedTurnId = undefined;
         }
-        if (attached.session.agentMode !== previousMode && !session.closing) {
-          session.enabledSkillCatalog = await this.loadSkillCatalog(
+        const workspaceChanged =
+          normalizeComparablePath(attached.session.workspaceRoot) !==
+            normalizeComparablePath(previousWorkspaceRoot) ||
+          nextWorkspaceBinding !== previousWorkspaceBinding;
+        if ((attached.session.agentMode !== previousMode || workspaceChanged) && !session.closing) {
+          const seq = (session.workspaceChangeSeq += 1);
+          const catalog = await this.loadSkillCatalog(
             session.workspaceRoot,
             attached.session.agentMode,
             client,
+            session.workspaceBinding,
           );
+          if (
+            !this.shuttingDown &&
+            !session.closing &&
+            this.sessions.get(sessionId) === session &&
+            session.workspaceChangeSeq === seq
+          ) {
+            session.enabledSkillCatalog = catalog;
+          }
         }
         if (!session.closing) {
           this.inspectSnapshotInteractions(

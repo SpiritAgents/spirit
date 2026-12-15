@@ -63,6 +63,7 @@ import {
 import { persistToolOutputArchive } from "@spiritagent/tools";
 import { createSubagentWorkspaceBootstrap } from "@spiritagent/workspace";
 
+import { resolveDaemonUiLocale } from "./daemon-locale.js";
 import { ExtensionHostBridge } from "./extension-host-bridge.js";
 import { DaemonExtensionRuntime } from "./extension-runtime.js";
 import { normalizeHostUiPromptSection } from "./host-ui-prompt.js";
@@ -235,7 +236,14 @@ export interface ServerRuntimeResult extends ServerRuntimeBindings {
   tasks: SessionTaskManager;
   persist(options?: { initialized?: boolean }): Promise<void>;
   restoreTaskNotifications(): Promise<void>;
-  reconfigure(options: ServerRuntimeOptions): Promise<ServerRuntimeResult>;
+  reconfigure(
+    options: ServerRuntimeOptions,
+    reconfigureOptions?: {
+      allowWhileBusy?: boolean;
+      preserveActivePlanPath?: boolean;
+      beforeReplace?: () => void;
+    },
+  ): Promise<ServerRuntimeResult>;
   dispose(): Promise<void>;
 }
 
@@ -376,6 +384,19 @@ export async function createServerRuntime(
     });
     executors.add(prepared.toolExecutor);
     ownedDisposables.add(prepared.disposeOwnedResources);
+    let activeDisposeOwnedResources = prepared.disposeOwnedResources;
+    let planClearHistoryIndex = 0;
+    const planHistoryState: PlanHistoryWatermarkState = {
+      getClearHistoryIndex: (historyLength) => {
+        if (historyLength < planClearHistoryIndex) {
+          planClearHistoryIndex = 0;
+        }
+        return planClearHistoryIndex;
+      },
+      markClearedAt: (historyLength) => {
+        planClearHistoryIndex = historyLength;
+      },
+    };
     const configurePreparedRuntime = (environment: PreparedServerRuntime): void => {
       environment.runtimeOptions.backgroundTasks = {
         manager: tasks,
@@ -397,24 +418,28 @@ export async function createServerRuntime(
       nextOptions?: ServerRuntimeOptions,
     ): ServerRuntimeResult => {
       activeNestedAgentsTracker = environment.runtimeOptions.nestedAgentsTracker;
-      const bindings = environment.bind(runtime);
+      const bindings = environment.bind(runtime, planHistoryState);
       executors.add(bindings.toolExecutor);
       const workspaceRoot =
         nextOptions?.workspaceRoot ?? previous?.workspaceRoot ?? options.workspaceRoot;
       const workLocation =
         nextOptions?.workLocation ?? previous?.workLocation ?? initialWorkLocation;
       const worktreePath =
-        nextOptions?.worktreePath !== undefined
-          ? nextOptions.worktreePath
-          : previous
-            ? previous.worktreePath
-            : initialWorktreePath;
+        nextOptions?.workLocation === "local" && nextOptions?.worktreePath === undefined
+          ? undefined
+          : nextOptions?.worktreePath !== undefined
+            ? nextOptions.worktreePath
+            : previous
+              ? previous.worktreePath
+              : initialWorktreePath;
       const worktreeBranch =
-        nextOptions?.worktreeBranch !== undefined
-          ? nextOptions.worktreeBranch
-          : previous
-            ? previous.worktreeBranch
-            : initialWorktreeBranch;
+        nextOptions?.workLocation === "local" && nextOptions?.worktreeBranch === undefined
+          ? undefined
+          : nextOptions?.worktreeBranch !== undefined
+            ? nextOptions.worktreeBranch
+            : previous
+              ? previous.worktreeBranch
+              : initialWorktreeBranch;
       const currentTitle =
         nextOptions?.title !== undefined
           ? nextOptions.title
@@ -438,20 +463,65 @@ export async function createServerRuntime(
         presentation,
         persist,
         restoreTaskNotifications: () => runtime.restoreBackgroundTaskNotifications(),
-        reconfigure: async (next) => {
-          const activePlanPath = result.activePlanPathSnapshot();
-          modelRef = next.modelRef;
+        reconfigure: async (next, reconfigureOptions) => {
+          const previous = result;
+          const previousDisposeOwnedResources = activeDisposeOwnedResources;
+          const preservePlan = reconfigureOptions?.preserveActivePlanPath !== false;
+          const activePlanPath = preservePlan ? previous.activePlanPathSnapshot() : "";
           const fresh = await prepareServerRuntime({
             ...next,
             onEvent,
             sessionKind,
-            ...(activePlanPath ? { activePlanPath } : {}),
+            ...(activePlanPath ? { activePlanPath } : { activePlanPath: "" }),
           });
-          configurePreparedRuntime(fresh);
+          try {
+            reconfigureOptions?.beforeReplace?.();
+            configurePreparedRuntime(fresh);
+            runtime.replaceHostOptions(
+              fresh.runtimeOptions,
+              reconfigureOptions?.allowWhileBusy ? { allowWhileBusy: true } : undefined,
+            );
+          } catch (error) {
+            const cleanup = await Promise.allSettled([
+              fresh.toolExecutor.disposeLsp(),
+              fresh.disposeOwnedResources(),
+            ]);
+            const cleanupErrors = cleanup.flatMap((entry) =>
+              entry.status === "rejected" ? [entry.reason] : [],
+            );
+            if (cleanupErrors.length > 0) {
+              throw new AggregateError(
+                [error, ...cleanupErrors],
+                "Runtime reconfigure and cleanup failed.",
+              );
+            }
+            throw error;
+          }
+          modelRef = next.modelRef;
+          if (!preservePlan) {
+            planClearHistoryIndex = runtime.history().length;
+          }
           executors.add(fresh.toolExecutor);
           ownedDisposables.add(fresh.disposeOwnedResources);
-          runtime.replaceHostOptions(fresh.runtimeOptions);
-          return bind(fresh, result, next);
+          activeDisposeOwnedResources = fresh.disposeOwnedResources;
+          const nextBound = bind(fresh, previous, next);
+          if (previous.toolExecutor !== fresh.toolExecutor) {
+            executors.delete(previous.toolExecutor);
+            void previous.toolExecutor.disposeLsp().catch((error: unknown) => {
+              options.log?.(
+                `[runtime-factory] failed disposing previous workspace LSP: ${error instanceof Error ? error.message : String(error)}`,
+              );
+            });
+          }
+          if (previousDisposeOwnedResources !== fresh.disposeOwnedResources) {
+            ownedDisposables.delete(previousDisposeOwnedResources);
+            void previousDisposeOwnedResources().catch((error: unknown) => {
+              options.log?.(
+                `[runtime-factory] failed disposing previous owned runtime resources: ${error instanceof Error ? error.message : String(error)}`,
+              );
+            });
+          }
+          return nextBound;
         },
         dispose: async () => {
           if (closed) return;
@@ -497,12 +567,20 @@ export async function createServerRuntime(
   }
 }
 
+interface PlanHistoryWatermarkState {
+  getClearHistoryIndex(historyLength: number): number;
+  markClearedAt(historyLength: number): void;
+}
+
 interface PreparedServerRuntime {
   toolExecutor: HostToolExecutorProxy;
   runtimeOptions: AgentRuntimeOptions<ServerRuntimeTransportConfig, ToolAgentState, JsonValue>;
   disposeOwnedResources: () => Promise<void>;
   providerId?: string;
-  bind(runtime: ServerHostRuntime): ServerRuntimeBindings;
+  bind(
+    runtime: ServerHostRuntime,
+    planHistoryState: PlanHistoryWatermarkState,
+  ): ServerRuntimeBindings;
 }
 
 async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<PreparedServerRuntime> {
@@ -570,6 +648,11 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
   };
 
   const toolExecutor = new HostToolExecutorProxy(createNoopPeer(), mcpService);
+  toolExecutor.setActiveSession({
+    sessionId,
+    sessionKind: options.sessionKind ?? "default",
+  });
+  toolExecutor.setLocaleResolver(() => resolveDaemonUiLocale(spiritDataDir));
   try {
     // Seed built-in extensions before inspecting provider contributions or starting extension MCP.
     if (!isDreamCollector) {
@@ -789,7 +872,7 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
       runtimeOptions,
       disposeOwnedResources,
       ...(hostPromptProviderId ? { providerId: hostPromptProviderId } : {}),
-      bind: (runtime) => ({
+      bind: (runtime, planHistoryState) => ({
         runtime,
         toolExecutor,
         mcpService,
@@ -804,10 +887,23 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
         setApprovalLevel: wiredExecutor.setApprovalLevel,
         approvalLevelSnapshot: wiredExecutor.getApprovalLevel,
         agentModeSnapshot: () => instructions.getPlanMetadata()?.agentMode ?? "agent",
-        activePlanPathSnapshot: () =>
-          instructions.getPlanMetadata()?.path.trim() ||
-          extractActivePlanPathFromLlmHistory(runtime.history()),
-        setActivePlanPath: instructions.setActivePlanPath,
+        activePlanPathSnapshot: () => {
+          const explicit = instructions.getPlanMetadata()?.path.trim();
+          if (explicit) {
+            return explicit;
+          }
+          const history = runtime.history();
+          const watermark = planHistoryState.getClearHistoryIndex(history.length);
+          return extractActivePlanPathFromLlmHistory(
+            watermark > 0 ? history.slice(watermark) : history,
+          );
+        },
+        setActivePlanPath: (activePlanPath?: string) => {
+          instructions.setActivePlanPath(activePlanPath);
+          if (!activePlanPath?.trim()) {
+            planHistoryState.markClearedAt(runtime.history().length);
+          }
+        },
         setLoopEnabled: (enabled) => {
           loopEnabled = enabled;
           runtime.setLoopEnabled(enabled);
@@ -866,11 +962,13 @@ async function prepareServerRuntime(options: ServerRuntimeOptions): Promise<Prep
       }),
     };
   } catch (error) {
-    try {
-      await toolExecutor.disposeLsp();
-    } catch (cleanupError) {
+    const cleanup = await Promise.allSettled([toolExecutor.disposeLsp(), disposeOwnedResources()]);
+    const cleanupErrors = cleanup.flatMap((entry) =>
+      entry.status === "rejected" ? [entry.reason] : [],
+    );
+    if (cleanupErrors.length > 0) {
       throw new AggregateError(
-        [error, cleanupError],
+        [error, ...cleanupErrors],
         "Workspace runtime initialization and cleanup failed.",
       );
     }

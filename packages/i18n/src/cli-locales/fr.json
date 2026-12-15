@@ -469,6 +469,8 @@
   "tui.session.loaded": "Session chargée : %{name}",
   "tui.session.loaded_live": "Session en direct rejointe : %{name}",
   "tui.session.loaded_other_workspace": "Cette session s'exécute dans l'espace de travail où elle a été créée : %{path}",
+  "tui.session.moved_workspace": "Espace de travail déplacé vers %{path}.",
+  "tui.session.no_workspace": "Aucun espace de travail",
   "tui.session.load_failed": "Échec du chargement de la session : %{err}",
   "tui.session.not_found": "Session introuvable : %{reference}",
   "tui.session.load_ambiguous": "%{reference} correspond à plusieurs sessions. Utilisez un préfixe d'ID plus long :\n%{matches}",

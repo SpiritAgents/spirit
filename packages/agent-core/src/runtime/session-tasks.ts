@@ -21,6 +21,13 @@ export interface SessionTaskContext {
   writeOutput(text: string): Promise<void>;
   /** Pause or resume the background-handoff timer (e.g. while waiting on user approval). */
   setHandoffTimerPaused?(paused: boolean): void;
+  /** Returns true once this task has handed off from the foreground turn to the background. */
+  isBackground?(): boolean;
+  /**
+   * Subscribes to the foreground-to-background handoff transition. If the task is already detached,
+   * invokes `listener` immediately. Returns an unsubscribe callback.
+   */
+  onBackgroundHandoff?(listener: () => void): () => void;
   update(
     metadata: Partial<
       Pick<
@@ -69,6 +76,7 @@ interface TaskEntry {
   releaseForeground?(): void;
   handoffPauseCount: number;
   handoffPauseListeners: Set<(paused: boolean) => void>;
+  backgroundHandoffListeners: Set<() => void>;
 }
 
 export type SessionTaskInitialResult =
@@ -323,6 +331,7 @@ export class SessionTaskManager {
       settled: false,
       handoffPauseCount: 0,
       handoffPauseListeners: new Set(),
+      backgroundHandoffListeners: new Set(),
     };
     if (entry.stopping) entry.controller.abort(new Error("The task host is stopping owned work."));
     const stopForeground = (): void => {
@@ -351,6 +360,17 @@ export class SessionTaskManager {
             listener(nowPaused);
           }
         }
+      },
+      isBackground: () => entry.record.background,
+      onBackgroundHandoff: (listener: () => void) => {
+        if (entry.record.background) {
+          listener();
+          return () => {};
+        }
+        entry.backgroundHandoffListeners.add(listener);
+        return () => {
+          entry.backgroundHandoffListeners.delete(listener);
+        };
       },
       writeOutput: (text) =>
         this.mutate(entry, async () => {
@@ -460,6 +480,10 @@ export class SessionTaskManager {
           await this.options.store.save(next);
           entry.record = next;
           handoffRecord = structuredClone(next);
+          for (const listener of entry.backgroundHandoffListeners) {
+            listener();
+          }
+          entry.backgroundHandoffListeners.clear();
           this.options.onChanged?.(structuredClone(next));
           entry.resolveBackgroundHandoff();
         }

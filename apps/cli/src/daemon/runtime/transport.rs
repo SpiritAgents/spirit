@@ -1,6 +1,7 @@
 use anyhow::{Result, anyhow};
 use rust_i18n::t;
 use serde_json::{Value, json};
+use std::path::PathBuf;
 use std::time::Duration;
 
 use crate::{
@@ -10,6 +11,7 @@ use crate::{
     },
     host_runtime::RuntimeEvent,
     logging,
+    ports::WorkspaceBinding,
     view::ThreadMessage,
 };
 
@@ -64,7 +66,7 @@ impl DaemonRuntime {
                 {
                     obj.insert(
                         "workspaceRoot".to_string(),
-                        Value::String(self.workspace_root.to_string_lossy().into_owned()),
+                        Value::String(self.session_workspace_root.to_string_lossy().into_owned()),
                     );
                 }
             }
@@ -279,6 +281,40 @@ impl DaemonRuntime {
                     .map(str::to_string);
                 if let Some(title) = title {
                     self.sync.pending_session_title = Some(title);
+                }
+            }
+            "session.workspaceChanged" if for_this_session => {
+                let workspace_root = params
+                    .get("workspaceRoot")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                    .map(str::to_string);
+                if let Some(workspace_root) = workspace_root {
+                    let next_path = PathBuf::from(&workspace_root);
+                    let workspace_binding = params
+                        .get("workspaceBinding")
+                        .and_then(Value::as_str)
+                        .unwrap_or("project")
+                        .to_string();
+                    self.session_workspace_root = next_path;
+                    self.session_workspace_binding = if workspace_binding == "none" {
+                        WorkspaceBinding::None
+                    } else {
+                        WorkspaceBinding::Project
+                    };
+                    let git_branch = params
+                        .get("gitBranch")
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|value| !value.is_empty())
+                        .map(str::to_string);
+                    self.sync.pending_workspace_change =
+                        Some(crate::runtime_sync::PendingWorkspaceChange {
+                            workspace_root,
+                            workspace_binding,
+                            git_branch,
+                        });
                 }
             }
             "session.userTurnSubmitted" if for_this_session => {

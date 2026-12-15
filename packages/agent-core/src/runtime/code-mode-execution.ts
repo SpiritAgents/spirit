@@ -80,10 +80,12 @@ export interface CodeModeRuntimeHost<ToolRequest> {
     outerToolCallId: string,
     notifications: readonly NestedAgentsNotification[],
   ): void;
-  backgroundTasks?: {
-    manager: SessionTaskManager;
-    scope: TaskScope;
-  };
+  backgroundTasks?:
+    | {
+        manager: SessionTaskManager;
+        scope: TaskScope;
+      }
+    | undefined;
   requestInteractiveApproval(input: {
     toolCallId: string;
     toolName: string;
@@ -106,8 +108,12 @@ export interface CodeModeRuntimeHost<ToolRequest> {
     toolCallId: string,
     context: SessionTaskContext,
   ): Promise<SessionTaskResult>;
-  executeGenerateImage?(request: ImageGenerationRequest): Promise<ToolExecutionOutput>;
-  executeGenerateVideo?(request: VideoGenerationRequest): Promise<ToolExecutionOutput>;
+  executeGenerateImage?:
+    | ((request: ImageGenerationRequest) => Promise<ToolExecutionOutput>)
+    | undefined;
+  executeGenerateVideo?:
+    | ((request: VideoGenerationRequest) => Promise<ToolExecutionOutput>)
+    | undefined;
   markFinishTaskCalled(outerToolCallId: string, execution: RuntimeToolExecution<ToolRequest>): void;
   formatAskQuestionsToolOutput(result: AskQuestionsResult): string;
   onTaskStateUpdateError?(status: "blocked" | "running", error: unknown): void;
@@ -137,11 +143,14 @@ export interface CodeModeHostAdapterRuntime<Config, State, ToolRequest> {
 export function createCodeModeRuntimeHost<Config, State, ToolRequest>(
   runtime: CodeModeHostAdapterRuntime<Config, State, ToolRequest>,
 ): CodeModeRuntimeHost<ToolRequest> {
-  const { options } = runtime;
   return {
-    toolExecutor: runtime.baseToolExecutor,
+    get toolExecutor() {
+      return runtime.baseToolExecutor;
+    },
     emitEvent: (event) => runtime.emitEvent(event),
-    runtimeOptions: options,
+    get runtimeOptions() {
+      return runtime.options;
+    },
     recordContextMessage: (role, content) => runtime.recordContextMessage(role, content),
     enqueueUserGuidance: (userMessage) => {
       const trimmed = userMessage.trim();
@@ -155,14 +164,10 @@ export function createCodeModeRuntimeHost<Config, State, ToolRequest>(
     },
     recordNestedAgentsNotifications: (outerToolCallId, notifications) =>
       runtime.recordNestedAgentsNotifications(outerToolCallId, notifications),
-    ...(options.backgroundTasks
-      ? {
-          backgroundTasks: {
-            manager: options.backgroundTasks.manager,
-            scope: options.backgroundTasks.scope,
-          },
-        }
-      : {}),
+    get backgroundTasks() {
+      const bt = runtime.options.backgroundTasks;
+      return bt ? { manager: bt.manager, scope: bt.scope } : undefined;
+    },
     requestInteractiveApproval: (input) =>
       new Promise<RuntimeApprovalDecision>((resolveDecision) => {
         if (input.signal?.aborted) {
@@ -236,18 +241,14 @@ export function createCodeModeRuntimeHost<Config, State, ToolRequest>(
       }),
     executeSubagent: (request, toolCallId, context) =>
       runtime.executeManagedSubagent(request, toolCallId, context),
-    ...(options.generateImage
-      ? {
-          executeGenerateImage: (request: ImageGenerationRequest) =>
-            options.generateImage!(request),
-        }
-      : {}),
-    ...(options.generateVideo
-      ? {
-          executeGenerateVideo: (request: VideoGenerationRequest) =>
-            options.generateVideo!(request),
-        }
-      : {}),
+    get executeGenerateImage() {
+      const fn = runtime.options.generateImage;
+      return fn ? (request: ImageGenerationRequest) => fn(request) : undefined;
+    },
+    get executeGenerateVideo() {
+      const fn = runtime.options.generateVideo;
+      return fn ? (request: VideoGenerationRequest) => fn(request) : undefined;
+    },
     markFinishTaskCalled: (outerToolCallId, execution) => {
       runtime.codeMode.recordFinishTask(outerToolCallId, execution, runtime.shuttingDown);
     },
@@ -531,7 +532,9 @@ async function runInnerTool<ToolRequest>(
 ): Promise<InnerToolOutcome<ToolRequest>> {
   const callStartedAt = Date.now();
   const hookRuntime: ToolHookRuntime<ToolRequest> = {
-    options: host.runtimeOptions,
+    get options() {
+      return host.runtimeOptions;
+    },
     recordContextMessage: (role, content) => host.recordContextMessage(role, content),
   };
   const hookCall = { id: innerToolCallId, name: toolName, argumentsJson };
