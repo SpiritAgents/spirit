@@ -51,7 +51,6 @@ export interface MessagesPresetOptions {
     request: ProviderTurnRequest,
   ) => Record<string, Record<string, unknown>> | undefined;
   buildExtraTools?: (request: ProviderTurnRequest) => ToolSet | undefined;
-  isProviderBuiltinToolName?: (toolName: string) => boolean;
   providerBuiltinToolLabel?: (toolName: string) => string;
   nonRetryableCodes?: ReadonlySet<string>;
 }
@@ -399,9 +398,6 @@ export function createMessagesPreset(
         ...(Object.keys(providerOptions).length > 0 ? { providerOptions } : {}),
         ...(Object.keys(headers).length > 0 ? { headers } : {}),
         ...(options.nonRetryableCodes ? { nonRetryableCodes: options.nonRetryableCodes } : {}),
-        isProviderBuiltinToolName:
-          options.isProviderBuiltinToolName ??
-          ((name) => name === "web_search" || name.startsWith("web_search_")),
         ...(options.providerBuiltinToolLabel
           ? { providerBuiltinToolLabel: options.providerBuiltinToolLabel }
           : {}),

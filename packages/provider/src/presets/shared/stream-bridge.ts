@@ -176,7 +176,6 @@ export interface StreamAiSdkTurnOptions {
   headers?: Record<string, string>;
   nonRetryableCodes?: ReadonlySet<string>;
   defaultErrorMessage?: string;
-  isProviderBuiltinToolName?: (toolName: string) => boolean;
   providerBuiltinToolLabel?: (toolName: string) => string;
   extractProviderState?: (input: ExtractProviderStateInput) => JsonObject | undefined;
 }
@@ -200,7 +199,6 @@ interface StreamPartContext {
   signal: AbortSignal;
   nonRetryableCodes?: ReadonlySet<string>;
   defaultErrorMessage?: string;
-  isProviderBuiltinToolName?: (toolName: string) => boolean;
   providerBuiltinToolLabel?: (toolName: string) => string;
 }
 
@@ -267,8 +265,7 @@ function handleToolInputStart(
   if (!id || !toolName) {
     return {};
   }
-  const isBuiltin =
-    !ctx.hostToolNames.has(toolName) && (ctx.isProviderBuiltinToolName?.(toolName) ?? false);
+  const isBuiltin = !ctx.hostToolNames.has(toolName) && part.providerExecuted === true;
   if (isBuiltin) {
     const label = ctx.providerBuiltinToolLabel?.(toolName);
     return {
@@ -346,10 +343,9 @@ function handleToolCallPart(
     return {};
   }
   const args = toJsonObject(part.input ?? part.args);
-  const isBuiltin =
-    !ctx.hostToolNames.has(toolName) &&
-    (part.providerExecuted === true || (ctx.isProviderBuiltinToolName?.(toolName) ?? false));
+  const isBuiltin = !ctx.hostToolNames.has(toolName) && part.providerExecuted === true;
   if (isBuiltin) {
+    state.toolPreviewBuffers.delete(toolCallId);
     const label = ctx.providerBuiltinToolLabel?.(toolName);
     state.providerToolParts.set(toolCallId, {
       type: "provider-tool",
@@ -386,6 +382,22 @@ function handleToolCallPart(
   return {};
 }
 
+function isProviderToolOutcomePart(
+  part: Record<string, unknown>,
+  toolCallId: string,
+  toolName: string,
+  state: StreamTurnState,
+  ctx: StreamPartContext,
+): boolean {
+  if (!toolCallId || !toolName || ctx.hostToolNames.has(toolName)) {
+    return false;
+  }
+  if (state.seenToolCallIds.has(toolCallId)) {
+    return false;
+  }
+  return part.providerExecuted === true || state.providerToolParts.has(toolCallId);
+}
+
 function handleToolResultPart(
   part: Record<string, unknown>,
   state: StreamTurnState,
@@ -393,7 +405,7 @@ function handleToolResultPart(
 ): StreamPartOutcome {
   const toolCallId = String(part.toolCallId ?? "");
   const toolName = String(part.toolName ?? "");
-  if (!toolCallId || !toolName || ctx.hostToolNames.has(toolName)) {
+  if (!isProviderToolOutcomePart(part, toolCallId, toolName, state, ctx)) {
     return {};
   }
   const label = ctx.providerBuiltinToolLabel?.(toolName);
@@ -431,17 +443,19 @@ function handleToolErrorPart(
 ): StreamPartOutcome {
   const toolCallId = String(part.toolCallId ?? "");
   const toolName = String(part.toolName ?? "");
-  if (!toolCallId || !toolName || ctx.hostToolNames.has(toolName)) {
+  if (!isProviderToolOutcomePart(part, toolCallId, toolName, state, ctx)) {
     return {};
   }
   const label = ctx.providerBuiltinToolLabel?.(toolName);
   const errOutput = toJsonValue(part.error ?? "Provider tool failed");
+  const prev = state.providerToolParts.get(toolCallId);
   state.providerToolParts.set(toolCallId, {
     type: "provider-tool",
     id: toolCallId,
     name: toolName,
     ...(label ? { label } : {}),
     status: "error",
+    ...(prev?.input !== undefined ? { input: prev.input } : {}),
     output: errOutput,
   });
   return {
@@ -451,6 +465,7 @@ function handleToolErrorPart(
       name: toolName,
       ...(label ? { label } : {}),
       phase: "error",
+      ...(prev?.input !== undefined ? { input: prev.input } : {}),
       output: errOutput,
     },
   };
@@ -602,9 +617,6 @@ export async function* streamAiSdkTurn(
     signal: request.signal,
     ...(options.nonRetryableCodes ? { nonRetryableCodes: options.nonRetryableCodes } : {}),
     ...(options.defaultErrorMessage ? { defaultErrorMessage: options.defaultErrorMessage } : {}),
-    ...(options.isProviderBuiltinToolName
-      ? { isProviderBuiltinToolName: options.isProviderBuiltinToolName }
-      : {}),
     ...(options.providerBuiltinToolLabel
       ? { providerBuiltinToolLabel: options.providerBuiltinToolLabel }
       : {}),

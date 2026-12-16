@@ -378,7 +378,6 @@ function createChatGptInstance(ctx: ProviderInstanceContext): ProviderInstance {
         web_search: toolClient.tools.webSearch(),
       };
     },
-    isProviderBuiltinToolName: (name) => name === "web_search" || name === "code_interpreter",
     providerBuiltinToolLabel: (name) =>
       name === "web_search"
         ? "Web Search"

@@ -120,8 +120,6 @@ function createXaiInstance(ctx: ProviderInstanceContext): ProviderInstance {
         web_search: toolClient.tools.webSearch(),
       };
     },
-    isProviderBuiltinToolName: (name) =>
-      name === "web_search" || name === "x_search" || name === "code_execution",
     providerBuiltinToolLabel: (name) =>
       name === "web_search"
         ? "Web Search"

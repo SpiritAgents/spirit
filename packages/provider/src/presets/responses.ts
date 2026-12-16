@@ -52,7 +52,6 @@ export interface ResponsesPresetOptions {
     request: ProviderTurnRequest,
   ) => Record<string, Record<string, unknown>> | undefined;
   buildExtraTools?: (request: ProviderTurnRequest) => ToolSet | undefined;
-  isProviderBuiltinToolName?: (toolName: string) => boolean;
   providerBuiltinToolLabel?: (toolName: string) => string;
   nonRetryableCodes?: ReadonlySet<string>;
 }
@@ -322,9 +321,6 @@ export function createResponsesPreset(
         ...(Object.keys(providerOptions).length > 0 ? { providerOptions } : {}),
         ...(Object.keys(headers).length > 0 ? { headers } : {}),
         ...(options.nonRetryableCodes ? { nonRetryableCodes: options.nonRetryableCodes } : {}),
-        isProviderBuiltinToolName:
-          options.isProviderBuiltinToolName ??
-          ((name) => name === "web_search" || name === "code_interpreter"),
         ...(options.providerBuiltinToolLabel
           ? { providerBuiltinToolLabel: options.providerBuiltinToolLabel }
           : {}),

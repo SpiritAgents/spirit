@@ -140,7 +140,6 @@ function createMetaInstance(ctx: ProviderInstanceContext): ProviderInstance {
         web_search: openaiToolClient.tools.webSearch(),
       };
     },
-    isProviderBuiltinToolName: (name) => name === "web_search",
     providerBuiltinToolLabel: (name) => (name === "web_search" ? "Web Search" : name),
   });
 
