@@ -5,10 +5,10 @@ import { Download } from "lucide-react";
 
 import { Button } from "@spiritagent/ui/button";
 import { useI18n } from "@/i18n/provider";
-import { SPIRIT_LATEST_RELEASE_URL } from "@/lib/github-links";
 import {
   resolveSpiritDownloadTarget,
   resolveSpiritDownloadUrlForTarget,
+  type SpiritDownloadTarget,
 } from "@/lib/spirit-download-platform";
 import { cn } from "@spiritagent/ui/cn";
 
@@ -26,31 +26,30 @@ type SpiritDownloadButtonProps = Omit<ComponentProps<typeof Button>, "asChild" |
 
 function useSpiritPlatformDownloadState() {
   const { messages } = useI18n();
-  const [label, setLabel] = useState(messages.common.download);
-  const [href, setHref] = useState(SPIRIT_LATEST_RELEASE_URL);
+  const [target, setTarget] = useState<SpiritDownloadTarget | null>(null);
 
   useEffect(() => {
     let cancelled = false;
 
-    void (async () => {
-      const target = await resolveSpiritDownloadTarget();
-
-      if (cancelled) {
-        return;
-      }
-
-      setHref(resolveSpiritDownloadUrlForTarget(target));
-      setLabel(
-        target ? messages.common.downloadForPlatform(target.platform) : messages.common.download,
-      );
-    })();
+    void resolveSpiritDownloadTarget()
+      .then((resolved) => {
+        if (!cancelled) {
+          setTarget(resolved);
+        }
+      })
+      .catch(() => {
+        // Keep fallback release URL and generic download label.
+      });
 
     return () => {
       cancelled = true;
     };
-  }, [messages]);
+  }, []);
 
-  return { label, href };
+  return {
+    href: resolveSpiritDownloadUrlForTarget(target),
+    label: target ? messages.common.downloadForPlatform(target.platform) : messages.common.download,
+  };
 }
 
 function SpiritPlatformDownloadButton({

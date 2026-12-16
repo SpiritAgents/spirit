@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal, type ITheme } from "@xterm/xterm";
@@ -58,8 +58,6 @@ function readClipboardSync(): string | null {
 export function WorkspaceTerminalTab({ workspaceRoot }: WorkspaceTerminalTabProps) {
   const { messages } = useI18n();
   const containerRef = useRef<HTMLDivElement>(null);
-  const termRef = useRef<Terminal | null>(null);
-  const activePtyIdRef = useRef<string | null>(null);
   const [retryNonce, setRetryNonce] = useState(0);
   const bridge = typeof window !== "undefined" ? window.spiritDesktop : undefined;
   const canEmbed = Boolean(bridge?.ptyCreate && bridge?.ptySubscribe);
@@ -71,9 +69,14 @@ export function WorkspaceTerminalTab({ workspaceRoot }: WorkspaceTerminalTabProp
   }>({ key: terminalSessionKey, message: null });
   const embedError = embedErrorResult.key === terminalSessionKey ? embedErrorResult.message : null;
 
+  const formatExitMessage = useEffectEvent((exitCode: number) =>
+    messages.desktop.shell.exited(exitCode),
+  );
+  const runMockCommand = useEffectEvent((command: string, workspace: string) =>
+    mockCommandOutput(command, workspace, messages.desktop.shell),
+  );
+
   useEffect(() => {
-    activePtyIdRef.current = null;
-    termRef.current = null;
     if (!trimmed) {
       return;
     }
@@ -93,7 +96,6 @@ export function WorkspaceTerminalTab({ workspaceRoot }: WorkspaceTerminalTabProp
       theme: terminalTheme(),
       scrollback: 8000,
     });
-    termRef.current = terminal;
     const fitAddon = new FitAddon();
     terminal.loadAddon(fitAddon);
     terminal.open(element);
@@ -115,8 +117,9 @@ export function WorkspaceTerminalTab({ workspaceRoot }: WorkspaceTerminalTabProp
 
     let resizeObserver: ResizeObserver | undefined;
     let unsubscribePty: (() => void) | undefined;
+    let dataDisposable: { dispose(): void } | undefined;
     let terminalDisposed = false;
-    let ptyId: string | undefined;
+    let ptyId: string | null = null;
     let alive = true;
 
     const onContextMenu = (event: MouseEvent): void => {
@@ -152,9 +155,6 @@ export function WorkspaceTerminalTab({ workspaceRoot }: WorkspaceTerminalTabProp
       }
       terminalDisposed = true;
       terminal.dispose();
-      if (termRef.current === terminal) {
-        termRef.current = null;
-      }
     };
 
     const teardown = (): void => {
@@ -163,45 +163,54 @@ export function WorkspaceTerminalTab({ workspaceRoot }: WorkspaceTerminalTabProp
       themeObserver.disconnect();
       unsubscribePty?.();
       unsubscribePty = undefined;
+      dataDisposable?.dispose();
+      dataDisposable = undefined;
       resizeObserver?.disconnect();
       resizeObserver = undefined;
-      if (ptyId && bridge?.ptyKill) {
-        void bridge.ptyKill(ptyId);
-        ptyId = undefined;
+      if (ptyId !== null && bridge?.ptyKill) {
+        void Promise.resolve(bridge.ptyKill(ptyId)).catch(() => {});
+        ptyId = null;
       }
       disposeTerminal();
-      activePtyIdRef.current = null;
     };
 
     if (canEmbed && bridge?.ptyCreate && bridge.ptySubscribe) {
       unsubscribePty = bridge.ptySubscribe({
         onData: (payload) => {
-          if (payload.id === activePtyIdRef.current) {
+          if (alive && ptyId !== null && payload.id === ptyId) {
             terminal.write(payload.data);
           }
         },
         onExit: (payload) => {
-          if (payload.id === activePtyIdRef.current) {
-            terminal.write(
-              `\r\n\x1b[90m${messages.desktop.shell.exited(payload.exitCode)}\x1b[0m\r\n`,
-            );
-            activePtyIdRef.current = null;
+          if (alive && ptyId !== null && payload.id === ptyId) {
+            terminal.write(`\r\n\x1b[90m${formatExitMessage(payload.exitCode)}\x1b[0m\r\n`);
+            ptyId = null;
           }
         },
       });
 
       void (async () => {
-        const created = await bridge.ptyCreate({
-          cwd: trimmed,
-          cols: terminal.cols,
-          rows: terminal.rows,
-        });
+        let created: Awaited<ReturnType<typeof bridge.ptyCreate>>;
+        try {
+          created = await bridge.ptyCreate({
+            cwd: trimmed,
+            cols: terminal.cols,
+            rows: terminal.rows,
+          });
+        } catch (error) {
+          if (!alive) {
+            return;
+          }
+          const message = error instanceof Error ? error.message : String(error);
+          setEmbedErrorResult({ key: terminalSessionKey, message });
+          teardown();
+          return;
+        }
 
         if (!alive) {
           if (created.ok && bridge.ptyKill) {
-            void bridge.ptyKill(created.id);
+            void Promise.resolve(bridge.ptyKill(created.id)).catch(() => {});
           }
-          teardown();
           return;
         }
 
@@ -211,12 +220,11 @@ export function WorkspaceTerminalTab({ workspaceRoot }: WorkspaceTerminalTabProp
           return;
         }
 
-        // A later effect run may recreate the terminal under the same session key (locale or
-        // bridge change); drop the stale failure overlay when recreation succeeds.
+        // A later effect run may recreate the terminal under the same session key (bridge
+        // change); drop the stale failure overlay when recreation succeeds.
         setEmbedErrorResult({ key: terminalSessionKey, message: null });
         ptyId = created.id;
-        activePtyIdRef.current = created.id;
-        terminal.onData((data) => {
+        dataDisposable = terminal.onData((data) => {
           bridge.ptyWrite?.(created.id, data);
         });
 
@@ -239,11 +247,11 @@ export function WorkspaceTerminalTab({ workspaceRoot }: WorkspaceTerminalTabProp
 
       terminal.write(prompt);
 
-      const disposable = terminal.onData((data) => {
+      dataDisposable = terminal.onData((data) => {
         if (data === "\r") {
           const command = buffer;
           buffer = "";
-          const output = mockCommandOutput(command, trimmed, messages.desktop.shell);
+          const output = runMockCommand(command, trimmed);
           if (output[0] === "__CLEAR__") {
             terminal.clear();
             terminal.write(prompt);
@@ -288,19 +296,13 @@ export function WorkspaceTerminalTab({ workspaceRoot }: WorkspaceTerminalTabProp
           terminal.focus();
         }
       });
-
-      return () => {
-        alive = false;
-        disposable.dispose();
-        teardown();
-      };
     }
 
     return () => {
       alive = false;
       teardown();
     };
-  }, [bridge, canEmbed, messages.desktop.shell, terminalSessionKey, trimmed]);
+  }, [bridge, canEmbed, terminalSessionKey, trimmed]);
 
   const openExternal = (): void => {
     if (!bridge?.openSystemTerminal || !trimmed) {

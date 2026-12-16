@@ -76,12 +76,16 @@ function DocsMobileMega() {
     }
   });
   useEffect(() => {
-    if (isDrawer || !open) {
-      return;
-    }
-    const frame = requestAnimationFrame(() => closeOnDesktop());
-    return () => cancelAnimationFrame(frame);
-  }, [isDrawer, open]);
+    const media = window.matchMedia(DOCS_SIDEBAR_DRAWER_COLLAPSE_QUERY);
+    const onChange = () => {
+      if (media.matches) {
+        closeOnDesktop();
+      }
+    };
+    onChange();
+    media.addEventListener("change", onChange);
+    return () => media.removeEventListener("change", onChange);
+  }, []);
 
   useEffect(() => {
     const close = () => setOpen(false);

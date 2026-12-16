@@ -127,15 +127,22 @@ export function SiteNav({ docsChrome }: { docsChrome?: boolean } = {}) {
     return () => observer.disconnect();
   }, []);
 
+  const openNavMenu = (next: SiteNavMenuKey) => {
+    if (openMenu === null) {
+      window.dispatchEvent(new Event(SITE_NAV_MENU_OPEN_EVENT));
+    }
+    setOpenMenu(next);
+  };
+
   // Keep the last-open panel fully visible for the duration of the collapse, then
   // hide it. Reopening mid-collapse cancels the pending hide, so nothing flickers.
   useEffect(() => {
-    if (openMenu !== null) {
+    if (openMenu !== null || visibleMenu === null) {
       return;
     }
     const timer = window.setTimeout(() => setVisibleMenu(null), SITE_MEGA_PANEL_DURATION_MS);
     return () => window.clearTimeout(timer);
-  }, [openMenu]);
+  }, [openMenu, visibleMenu]);
   if (openMenu !== null && visibleMenu !== openMenu) {
     setVisibleMenu(openMenu);
   }
@@ -150,12 +157,6 @@ export function SiteNav({ docsChrome }: { docsChrome?: boolean } = {}) {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [openMenu]);
-
-  useEffect(() => {
-    if (openMenu !== null) {
-      window.dispatchEvent(new Event(SITE_NAV_MENU_OPEN_EVENT));
-    }
   }, [openMenu]);
 
   useEffect(() => {
@@ -231,14 +232,18 @@ export function SiteNav({ docsChrome }: { docsChrome?: boolean } = {}) {
                         onPointerEnter={(event) => {
                           if (event.pointerType !== "mouse") return;
                           setHoveredMenu(menu.key);
-                          setOpenMenu(menu.key);
+                          openNavMenu(menu.key);
                         }}
                         onPointerLeave={(event) => {
                           if (event.pointerType === "mouse") setHoveredMenu(null);
                         }}
-                        onClick={() =>
-                          setOpenMenu((current) => (current === menu.key ? null : menu.key))
-                        }
+                        onClick={() => {
+                          if (openMenu === menu.key) {
+                            setOpenMenu(null);
+                          } else {
+                            openNavMenu(menu.key);
+                          }
+                        }}
                         className={cn(
                           `cursor-pointer rounded-sm text-[13px] ${FONT_WEIGHT_NORMAL} leading-none text-foreground`,
                           "transition-colors duration-150",

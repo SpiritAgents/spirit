@@ -1,5 +1,4 @@
-import { useEffect, useRef } from "react";
-
+import { useState } from "react";
 import type { BrowserPickerTarget } from "@/lib/design-mode-demo-state";
 import {
   PICKER_OVERLAY_BACKGROUND,
@@ -22,47 +21,39 @@ export function BrowserElementPickerOverlay({
   selectedTarget,
   visible,
 }: BrowserElementPickerOverlayProps) {
-  const overlayRef = useRef<HTMLDivElement>(null);
+  const [lastRect, setLastRect] = useState<DOMRect | undefined>(undefined);
   const activeTarget = selectedTarget ?? hoverTarget;
-
-  useEffect(() => {
-    const overlay = overlayRef.current;
-    if (!overlay || !visible || !activeTarget) {
-      if (overlay) {
-        overlay.style.opacity = "0";
-      }
-      return;
-    }
-
-    const rect = targetRects[activeTarget];
-    if (!rect) {
-      overlay.style.opacity = "0";
-      return;
-    }
-
-    overlay.style.left = `${rect.left}px`;
-    overlay.style.top = `${rect.top}px`;
-    overlay.style.width = `${rect.width}px`;
-    overlay.style.height = `${rect.height}px`;
-    overlay.style.opacity = "1";
-    overlay.style.boxShadow = PICKER_OVERLAY_RING;
-    overlay.style.background = PICKER_OVERLAY_BACKGROUND;
-    overlay.style.borderRadius = PICKER_OVERLAY_BORDER_RADIUS;
-  }, [activeTarget, targetRects, visible]);
+  const rect = visible && activeTarget ? targetRects[activeTarget] : undefined;
 
   if (!visible) {
+    if (lastRect !== undefined) {
+      setLastRect(undefined);
+    }
     return null;
   }
 
+  if (rect && rect !== lastRect) {
+    setLastRect(rect);
+  }
+
+  const frameRect = rect ?? lastRect;
+
   return (
     <div
-      ref={overlayRef}
       aria-hidden
       className={cn(
-        "pointer-events-none absolute z-20 opacity-0",
+        "pointer-events-none absolute z-20",
         selectedTarget ? "transition-none" : "transition-[left,top,width,height,opacity]",
       )}
       style={{
+        left: frameRect ? `${frameRect.left}px` : undefined,
+        top: frameRect ? `${frameRect.top}px` : undefined,
+        width: frameRect ? `${frameRect.width}px` : undefined,
+        height: frameRect ? `${frameRect.height}px` : undefined,
+        opacity: rect ? 1 : 0,
+        boxShadow: PICKER_OVERLAY_RING,
+        background: PICKER_OVERLAY_BACKGROUND,
+        borderRadius: PICKER_OVERLAY_BORDER_RADIUS,
         transitionDuration: selectedTarget ? undefined : `${PICKER_OVERLAY_TRANSITION_MS}ms`,
       }}
     />

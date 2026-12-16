@@ -18,6 +18,7 @@ type LandingEditorCodePaneProps = {
 
 const LINE_CLASS = "[&_.line]:inline";
 const FADE_CLASS = "transition-opacity duration-280 ease-out";
+const RESET_FADE_OUT_CLASS = "animate-out fade-out duration-280 ease-out fill-mode-forwards";
 const FULL_COMPLETION_TEXT = buildCompletionDemoSolidText(COMPLETION_DEMO_STEPS.length);
 const RESET_TAIL_TEXT = FULL_COMPLETION_TEXT.slice(COMPLETION_DEMO_BASE.length);
 
@@ -66,58 +67,22 @@ export function LandingEditorCodePane({
 }: LandingEditorCodePaneProps) {
   const [beforeHtml, setBeforeHtml] = useState("");
   const [resetTailHtml, setResetTailHtml] = useState("");
-  const resetTailTextRef = useRef("");
   const [afterHtml, setAfterHtml] = useState("");
   const [cursorResult, setCursorResult] = useState<{
     key: string;
     position: CursorPosition | null;
   }>({ key: "", position: null });
-  const [completionsHidden, setCompletionsHidden] = useState(false);
   const contentRef = useRef<HTMLSpanElement>(null);
   const [displaySplitAt, setDisplaySplitAt] = useState(solidText.length);
-  const beforeTextRef = useRef("");
-  const afterTextRef = useRef("");
   const [baseHtmlCache, setBaseHtmlCache] = useState("");
 
   const isBaseState = solidText === COMPLETION_DEMO_BASE && !ghostText && !resetFading;
-  const [previousResetFading, setPreviousResetFading] = useState(resetFading);
-  if (previousResetFading !== resetFading) {
-    setPreviousResetFading(resetFading);
-    setCompletionsHidden(false);
-  }
   if (ghostText && displaySplitAt !== solidText.length) {
     setDisplaySplitAt(solidText.length);
   }
-  if (isBaseState) {
-    if (displaySplitAt !== solidText.length) {
-      setDisplaySplitAt(solidText.length);
-    }
-    if (resetTailHtml) {
-      setResetTailHtml("");
-    }
+  if (isBaseState && displaySplitAt !== solidText.length) {
+    setDisplaySplitAt(solidText.length);
   }
-
-  // Back at the base state, the tail highlight is discarded; the "already highlighted" ref must
-  // be invalidated too, or the next loop never re-highlights and the fade-out shows nothing.
-  useEffect(() => {
-    if (isBaseState) {
-      resetTailTextRef.current = "";
-    }
-  }, [isBaseState]);
-
-  useEffect(() => {
-    if (!resetFading) {
-      return;
-    }
-
-    const frame = requestAnimationFrame(() => {
-      setCompletionsHidden(true);
-    });
-
-    return () => {
-      cancelAnimationFrame(frame);
-    };
-  }, [resetFading]);
 
   const splitAt = ghostText ? solidText.length : displaySplitAt;
 
@@ -135,7 +100,6 @@ export function LandingEditorCodePane({
   const showSplitLayout = Boolean(afterText && displayedAfterHtml && !resetFading);
 
   const afterOpacity = resetFading ? 0 : ghostText ? 0.65 : 1;
-  const resetTailOpacity = resetFading ? (completionsHidden ? 0 : 1) : 1;
 
   const cursorCharOffset = resetFading
     ? COMPLETION_DEMO_BASE.length
@@ -146,16 +110,17 @@ export function LandingEditorCodePane({
         : beforeText.length;
 
   useEffect(() => {
-    if (!active || ghostText || resetFading || solidText !== FULL_COMPLETION_TEXT) {
-      return;
-    }
-
-    if (resetTailTextRef.current === RESET_TAIL_TEXT) {
+    if (
+      !active ||
+      resetTailHtml ||
+      ghostText ||
+      resetFading ||
+      solidText !== FULL_COMPLETION_TEXT
+    ) {
       return;
     }
 
     let cancelled = false;
-    resetTailTextRef.current = RESET_TAIL_TEXT;
 
     void highlightLandingTypeScript(RESET_TAIL_TEXT).then((html) => {
       if (!cancelled) {
@@ -166,14 +131,13 @@ export function LandingEditorCodePane({
     return () => {
       cancelled = true;
     };
-  }, [active, ghostText, resetFading, solidText]);
+  }, [active, ghostText, resetFading, resetTailHtml, solidText]);
 
   const [previousActive, setPreviousActive] = useState(active);
   if (previousActive !== active) {
     setPreviousActive(active);
     if (!active) {
       setBeforeHtml("");
-      setResetTailHtml("");
       setAfterHtml("");
       setDisplaySplitAt(solidText.length);
     }
@@ -181,49 +145,43 @@ export function LandingEditorCodePane({
 
   useEffect(() => {
     if (!active) {
-      beforeTextRef.current = "";
-      resetTailTextRef.current = "";
-      afterTextRef.current = "";
       return;
     }
 
     let cancelled = false;
-    const jobs: Promise<void>[] = [];
 
-    if (beforeHighlightText !== beforeTextRef.current) {
-      beforeTextRef.current = beforeHighlightText;
-      jobs.push(
-        highlightLandingTypeScript(beforeHighlightText).then((html) => {
-          if (!cancelled) {
-            const stripped = stripShikiWrapper(html);
-            setBeforeHtml(stripped);
-            if (beforeHighlightText === COMPLETION_DEMO_BASE) {
-              setBaseHtmlCache(stripped);
-            }
-          }
-        }),
-      );
-    }
-
-    if (!resetFading && afterText !== afterTextRef.current) {
-      afterTextRef.current = afterText;
-      if (afterText) {
-        jobs.push(
-          highlightLandingTypeScript(afterText).then((html) => {
-            if (!cancelled) {
-              setAfterHtml(stripShikiWrapper(html));
-            }
-          }),
-        );
+    void highlightLandingTypeScript(beforeHighlightText).then((html) => {
+      if (!cancelled) {
+        const stripped = stripShikiWrapper(html);
+        setBeforeHtml(stripped);
+        if (beforeHighlightText === COMPLETION_DEMO_BASE) {
+          setBaseHtmlCache(stripped);
+        }
       }
-    }
-
-    void Promise.all(jobs);
+    });
 
     return () => {
       cancelled = true;
     };
-  }, [active, beforeHighlightText, afterText, resetFading]);
+  }, [active, beforeHighlightText]);
+
+  useEffect(() => {
+    if (!active || resetFading || !afterText) {
+      return;
+    }
+
+    let cancelled = false;
+
+    void highlightLandingTypeScript(afterText).then((html) => {
+      if (!cancelled) {
+        setAfterHtml(stripShikiWrapper(html));
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [active, afterText, resetFading]);
 
   const displayedBeforeHtml = resetFading && baseHtmlCache ? baseHtmlCache : beforeHtml;
   const cursorLayoutKey = JSON.stringify([
@@ -269,8 +227,7 @@ export function LandingEditorCodePane({
                 {showResetTail ? (
                   <span
                     data-code-part="reset-tail"
-                    className={cn(LINE_CLASS, FADE_CLASS)}
-                    style={{ opacity: resetTailOpacity }}
+                    className={cn(LINE_CLASS, RESET_FADE_OUT_CLASS)}
                     dangerouslySetInnerHTML={{ __html: resetTailHtml }}
                   />
                 ) : null}
@@ -297,14 +254,13 @@ export function LandingEditorCodePane({
               data-code-cursor
               className={cn(
                 "pointer-events-none absolute w-px bg-foreground/80",
-                FADE_CLASS,
+                resetFading ? RESET_FADE_OUT_CLASS : FADE_CLASS,
                 ghostText && !resetFading && "animate-pulse",
               )}
               style={{
                 top: cursorPos.top + 2,
                 left: cursorPos.left,
                 height: cursorPos.height,
-                opacity: resetFading && completionsHidden ? 0 : 1,
               }}
               aria-hidden
             />

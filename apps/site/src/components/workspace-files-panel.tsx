@@ -1,6 +1,6 @@
 import { ChevronRight } from "@spiritagent/icons/chevron-right";
 import { ChevronDown } from "@spiritagent/icons/chevron-down";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { FONT_WEIGHT_NORMAL } from "@/lib/typography";
 
 import { Folder, ListTodo } from "lucide-react";
@@ -59,14 +59,23 @@ export function WorkspaceFilesPanel({
   const [rootOpen, setRootOpen] = useState(true);
   const [cache, setCache] = useState<Record<string, DirCacheEntry>>({});
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const sourceGenerationRef = useRef(0);
 
   const loadDir = useCallback(
-    async (relativePath: string) => {
-      setCache((current) => ({ ...current, [relativePath]: { status: "loading" } }));
+    async (relativePath: string, expectedGeneration: number, markLoading: boolean) => {
+      if (markLoading) {
+        setCache((current) => ({ ...current, [relativePath]: { status: "loading" } }));
+      }
       try {
         const { entries } = await listExplorerChildren(relativePath);
+        if (sourceGenerationRef.current !== expectedGeneration) {
+          return;
+        }
         setCache((current) => ({ ...current, [relativePath]: { status: "ready", entries } }));
       } catch (error) {
+        if (sourceGenerationRef.current !== expectedGeneration) {
+          return;
+        }
         setCache((current) => ({
           ...current,
           [relativePath]: { status: "error", message: describeError(error) },
@@ -78,12 +87,15 @@ export function WorkspaceFilesPanel({
 
   // The loader identity tracks the data source (and locale); stale directory listings must
   // not survive it.
-  const [previousLoadSource, setPreviousLoadSource] = useState({ workspaceRoot, loadDir });
+  const [previousLoadSource, setPreviousLoadSource] = useState({
+    workspaceRoot,
+    listExplorerChildren,
+  });
   if (
     previousLoadSource.workspaceRoot !== workspaceRoot ||
-    previousLoadSource.loadDir !== loadDir
+    previousLoadSource.listExplorerChildren !== listExplorerChildren
   ) {
-    setPreviousLoadSource({ workspaceRoot, loadDir });
+    setPreviousLoadSource({ workspaceRoot, listExplorerChildren });
     setCache({});
     if (previousLoadSource.workspaceRoot !== workspaceRoot) {
       setExpanded({});
@@ -91,10 +103,39 @@ export function WorkspaceFilesPanel({
     }
   }
   useEffect(() => {
-    if (workspaceRoot.trim()) {
-      queueMicrotask(() => void loadDir(""));
+    const generation = sourceGenerationRef.current + 1;
+    sourceGenerationRef.current = generation;
+
+    if (!workspaceRoot.trim()) {
+      return () => {
+        sourceGenerationRef.current += 1;
+      };
     }
-  }, [workspaceRoot, loadDir]);
+
+    let cancelled = false;
+    void (async () => {
+      try {
+        const { entries } = await listExplorerChildren("");
+        if (cancelled || sourceGenerationRef.current !== generation) {
+          return;
+        }
+        setCache((current) => ({ ...current, "": { status: "ready", entries } }));
+      } catch (error) {
+        if (cancelled || sourceGenerationRef.current !== generation) {
+          return;
+        }
+        setCache((current) => ({
+          ...current,
+          "": { status: "error", message: describeError(error) },
+        }));
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      sourceGenerationRef.current += 1;
+    };
+  }, [workspaceRoot, listExplorerChildren]);
 
   const onToggleDir = useCallback(
     (dirRel: string) => {
@@ -103,7 +144,7 @@ export function WorkspaceFilesPanel({
       if (nextOpen) {
         const current = cache[dirRel];
         if (current === undefined || current.status === "error") {
-          void loadDir(dirRel);
+          void loadDir(dirRel, sourceGenerationRef.current, true);
         }
       }
     },
@@ -258,7 +299,7 @@ export function WorkspaceFilesPanel({
           className="spirit-scroll min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden pe-0.5"
           role="tree"
           aria-label={messages.desktop.files.fileListAria}
-          aria-busy={cache[""]?.status === "loading" ? true : undefined}
+          aria-busy={cache[""] === undefined || cache[""]?.status === "loading" ? true : undefined}
         >
           {renderDirBody("", 0)}
         </div>

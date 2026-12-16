@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { LandingEditorShell } from "@/components/landing-editor-shell";
 import { useLandingSectionInView } from "@/hooks/use-landing-section-in-view";
@@ -27,7 +27,6 @@ export function LandingCodeCompletionDemo({ className }: LandingCodeCompletionDe
   const [acceptedCount, setAcceptedCount] = useState(0);
   const [ghostVisible, setGhostVisible] = useState(false);
   const [resetFading, setResetFading] = useState(false);
-  const timersRef = useRef<number[]>([]);
 
   const effectiveAcceptedCount = prefersReducedMotion
     ? COMPLETION_DEMO_STEPS.length
@@ -43,9 +42,10 @@ export function LandingCodeCompletionDemo({ className }: LandingCodeCompletionDe
     () => getCompletionDemoGhostText(effectiveAcceptedCount, effectiveGhostVisible),
     [effectiveAcceptedCount, effectiveGhostVisible],
   );
-  const [previousInView, setPreviousInView] = useState(inView);
-  if (previousInView !== inView) {
-    setPreviousInView(inView);
+  const playbackKey = `${inView}:${prefersReducedMotion}`;
+  const [previousPlaybackKey, setPreviousPlaybackKey] = useState(playbackKey);
+  if (previousPlaybackKey !== playbackKey) {
+    setPreviousPlaybackKey(playbackKey);
     setAcceptedCount(0);
     setGhostVisible(false);
     setResetFading(false);
@@ -58,22 +58,24 @@ export function LandingCodeCompletionDemo({ className }: LandingCodeCompletionDe
   }, [inView]);
 
   useEffect(() => {
-    timersRef.current.forEach((id) => window.clearTimeout(id));
-    timersRef.current = [];
-
     if (!inView || prefersReducedMotion) {
       return;
     }
 
+    let timers: number[] = [];
+
+    const clearTimers = () => {
+      timers.forEach((id) => window.clearTimeout(id));
+      timers = [];
+    };
+
     const schedule = (fn: () => void, delayMs: number) => {
       const id = window.setTimeout(fn, delayMs);
-      timersRef.current.push(id);
+      timers.push(id);
     };
 
     const runLoop = () => {
-      setAcceptedCount(0);
-      setGhostVisible(false);
-      setResetFading(false);
+      clearTimers();
 
       let delay = COMPLETION_DEMO_INITIAL_DELAY_MS;
 
@@ -110,10 +112,7 @@ export function LandingCodeCompletionDemo({ className }: LandingCodeCompletionDe
 
     runLoop();
 
-    return () => {
-      timersRef.current.forEach((id) => window.clearTimeout(id));
-      timersRef.current = [];
-    };
+    return clearTimers;
   }, [inView, prefersReducedMotion]);
 
   return (

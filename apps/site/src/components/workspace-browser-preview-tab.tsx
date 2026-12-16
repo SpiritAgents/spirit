@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 
 import { ArrowLeft, ArrowRight, PenTool, RefreshCw } from "lucide-react";
 
@@ -30,7 +30,6 @@ export function WorkspaceBrowserPreviewTab({
   const { messages } = useI18n();
   const toolsCopy = messages.desktop.tools;
   const pageSlotRef = useRef<HTMLDivElement>(null);
-  const userPausedDemoRef = useRef(false);
   const [targetRects, setTargetRects] = useState<BrowserTargetRects>({});
 
   const handleTargetRectsChange = useCallback((rects: BrowserTargetRects) => {
@@ -47,22 +46,8 @@ export function WorkspaceBrowserPreviewTab({
   } = designModeState;
   const cursorTarget = hoverTarget;
 
-  useEffect(() => {
-    if (showCursor) {
-      userPausedDemoRef.current = false;
-    }
-  }, [showCursor]);
-
-  const ensureDemoPausedForUser = useCallback(() => {
-    if (userPausedDemoRef.current) {
-      return;
-    }
-    userPausedDemoRef.current = true;
-    onDesignModeUserInteract?.();
-  }, [onDesignModeUserInteract]);
-
   const handlePickerToggle = useCallback(() => {
-    ensureDemoPausedForUser();
+    onDesignModeUserInteract?.();
     if (pickerActive) {
       onDesignModeStateChange?.({
         pickerActive: false,
@@ -78,17 +63,17 @@ export function WorkspaceBrowserPreviewTab({
       selectedTarget: null,
       showCursor: false,
     });
-  }, [ensureDemoPausedForUser, onDesignModeStateChange, pickerActive]);
+  }, [onDesignModeStateChange, onDesignModeUserInteract, pickerActive]);
 
   const handlePagePointerDown = useCallback(
     (event: React.PointerEvent<HTMLDivElement>) => {
       if (!event.isTrusted || !pickerActive) {
         return;
       }
-      ensureDemoPausedForUser();
+      onDesignModeUserInteract?.();
       onDesignModeStateChange?.({ showCursor: false });
     },
-    [ensureDemoPausedForUser, onDesignModeStateChange, pickerActive],
+    [onDesignModeStateChange, onDesignModeUserInteract, pickerActive],
   );
 
   const handlePagePointerMove = useCallback(
@@ -101,7 +86,7 @@ export function WorkspaceBrowserPreviewTab({
         return;
       }
 
-      ensureDemoPausedForUser();
+      onDesignModeUserInteract?.();
       const nextTarget = hitTestBrowserPickerTargetFromPoint(
         event.clientX,
         event.clientY,
@@ -116,7 +101,7 @@ export function WorkspaceBrowserPreviewTab({
         selectedTarget: null,
       });
     },
-    [ensureDemoPausedForUser, hoverTarget, onDesignModeStateChange, pickerActive],
+    [hoverTarget, onDesignModeStateChange, onDesignModeUserInteract, pickerActive],
   );
 
   const handlePagePointerLeave = useCallback(() => {

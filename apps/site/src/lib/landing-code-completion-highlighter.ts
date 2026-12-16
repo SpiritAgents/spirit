@@ -30,16 +30,31 @@ async function getHighlighter(): Promise<HighlighterCore> {
   return highlighterPromise;
 }
 
-export async function highlightLandingTypeScript(code: string): Promise<string> {
-  const highlighter = await getHighlighter();
-  // Dual-theme output emits --shiki-light/--shiki-dark variables, switched by html.dark in index.css
-  return highlighter.codeToHtml(code, {
-    lang: "typescript",
-    themes: {
-      light: "github-light",
-      dark: "github-dark",
-    },
+const highlightHtmlCache = new Map<string, Promise<string>>();
+
+export function highlightLandingTypeScript(code: string): Promise<string> {
+  const cached = highlightHtmlCache.get(code);
+  if (cached) {
+    return cached;
+  }
+
+  const pending = (async () => {
+    const highlighter = await getHighlighter();
+    // Dual-theme output emits --shiki-light/--shiki-dark variables, switched by html.dark in index.css
+    return highlighter.codeToHtml(code, {
+      lang: "typescript",
+      themes: {
+        light: "github-light",
+        dark: "github-dark",
+      },
+    });
+  })().catch((error) => {
+    highlightHtmlCache.delete(code);
+    throw error;
   });
+
+  highlightHtmlCache.set(code, pending);
+  return pending;
 }
 
 export function preloadLandingCodeHighlighter(): void {
