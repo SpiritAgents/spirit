@@ -144,7 +144,6 @@ function createMiniMaxInstance(ctx: ProviderInstanceContext): ProviderInstance {
         });
         return client.chat(modelName);
       },
-      isProviderBuiltinToolName: (name) => name === "web_search" || name.startsWith("web_search_"),
       providerBuiltinToolLabel: (name) =>
         name === "web_search" || name.startsWith("web_search_") ? "Web Search" : name,
     });

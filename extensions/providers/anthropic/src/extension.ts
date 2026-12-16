@@ -164,7 +164,6 @@ function createAnthropicInstance(ctx: ProviderInstanceContext): ProviderInstance
         web_search: toolClient.tools.webSearch_20250305(),
       };
     },
-    isProviderBuiltinToolName: (name) => name === "web_search" || name.startsWith("web_search_"),
     providerBuiltinToolLabel: (name) =>
       name === "web_search" || name.startsWith("web_search_") ? "Web Search" : name,
   });

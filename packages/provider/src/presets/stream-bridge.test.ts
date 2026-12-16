@@ -267,4 +267,280 @@ describe("@spiritagent/provider/presets/stream-bridge", () => {
       mediaType: "application/octet-stream",
     });
   });
+
+  it("does not emit provider-tool events for unavailable non-host tool calls and preserves real provider tool errors", async () => {
+    const ctx = createTestContext();
+    const requestBase = {
+      purpose: "agent" as const,
+      model: { name: "mock-1", profile: undefined },
+      knobs: {},
+      system: [],
+      messages: [{ role: "user" as const, content: [{ type: "text" as const, text: "search" }] }],
+      tools: [
+        {
+          name: "execute",
+          description: "Execute code",
+          inputSchema: { type: "object", properties: { code: { type: "string" } } },
+        },
+      ],
+      signal: new AbortController().signal,
+    };
+
+    // 1. Model calls an unavailable top-level tool (e.g. `grep` in code mode):
+    // AI SDK emits an invalid tool-call followed by a non-providerExecuted tool-error.
+    // The bridge must forward the call to `toolCalls` for host schema-error handling
+    // without fabricating a `provider-tool` event or assistant content part.
+    const unknownToolModel = createMockModel(() => {}, [
+      { type: "tool-input-start", id: "call-grep", toolName: "grep" },
+      { type: "tool-input-delta", id: "call-grep", delta: '{"pattern":"foo"}' },
+      { type: "tool-input-end", id: "call-grep" },
+      {
+        type: "tool-call",
+        toolCallId: "call-grep",
+        toolName: "grep",
+        input: '{"pattern":"foo"}',
+      },
+      {
+        type: "finish",
+        finishReason: { unified: "tool-calls", raw: "tool_use" },
+        usage: {
+          inputTokens: { total: 10, noCache: 10, cacheRead: 0, cacheWrite: 0 },
+          outputTokens: { total: 5, text: 5, reasoning: 0 },
+        },
+      },
+    ]);
+
+    const unknownEvents: ProviderStreamEvent[] = [];
+    for await (const ev of streamAiSdkTurn({
+      ctx,
+      model: unknownToolModel,
+      request: requestBase,
+      providerBuiltinToolLabel: () => "Builtin Search",
+    })) {
+      unknownEvents.push(ev);
+    }
+
+    expect(unknownEvents.filter((ev) => ev.type === "provider-tool")).toEqual([]);
+    const unknownFinish = unknownEvents.find(
+      (ev): ev is Extract<ProviderStreamEvent, { type: "finish" }> => ev.type === "finish",
+    );
+    expect(
+      unknownFinish?.result.assistant.content.some((part) => part.type === "provider-tool"),
+    ).toBe(false);
+    expect(unknownFinish?.result.assistant.toolCalls).toEqual([
+      {
+        id: "call-grep",
+        name: "grep",
+        arguments: { pattern: "foo" },
+        rawArguments: '{"pattern":"foo"}',
+      },
+    ]);
+
+    // 2. Model emits non-provider-executed calls to an active `extraTools` search tool with
+    // (a) invalid schema arguments and (b) valid schema arguments: neither may fabricate a
+    // `provider-tool` start/error event or be dropped from `assistant.toolCalls`.
+    const activeSearchExtraTools = buildAiSdkTools([
+      {
+        name: "web_search",
+        description: "Provider search",
+        inputSchema: {
+          type: "object",
+          properties: { query: { type: "string" } },
+          required: ["query"],
+        },
+      },
+    ])!;
+
+    const activeSearchClientCallsModel = createMockModel(() => {}, [
+      { type: "tool-input-start", id: "call-ws-bad", toolName: "web_search" },
+      { type: "tool-input-delta", id: "call-ws-bad", delta: '{"q":"docs"}' },
+      { type: "tool-input-end", id: "call-ws-bad" },
+      {
+        type: "tool-call",
+        toolCallId: "call-ws-bad",
+        toolName: "web_search",
+        input: '{"q":"docs"}',
+      },
+      { type: "tool-input-start", id: "call-ws-ok", toolName: "web_search" },
+      { type: "tool-input-delta", id: "call-ws-ok", delta: '{"query":"docs"}' },
+      { type: "tool-input-end", id: "call-ws-ok" },
+      {
+        type: "tool-call",
+        toolCallId: "call-ws-ok",
+        toolName: "web_search",
+        input: '{"query":"docs"}',
+      },
+      {
+        type: "finish",
+        finishReason: { unified: "tool-calls", raw: "tool_use" },
+        usage: {
+          inputTokens: { total: 10, noCache: 10, cacheRead: 0, cacheWrite: 0 },
+          outputTokens: { total: 5, text: 5, reasoning: 0 },
+        },
+      },
+    ]);
+
+    const activeSearchClientEvents: ProviderStreamEvent[] = [];
+    for await (const ev of streamAiSdkTurn({
+      ctx,
+      model: activeSearchClientCallsModel,
+      request: requestBase,
+      extraTools: activeSearchExtraTools,
+      providerBuiltinToolLabel: (name) => (name === "web_search" ? "Builtin Search" : name),
+    })) {
+      activeSearchClientEvents.push(ev);
+    }
+
+    expect(activeSearchClientEvents.filter((ev) => ev.type === "provider-tool")).toEqual([]);
+    const activeSearchClientFinish = activeSearchClientEvents.find(
+      (ev): ev is Extract<ProviderStreamEvent, { type: "finish" }> => ev.type === "finish",
+    );
+    expect(activeSearchClientFinish?.result.assistant.toolCalls).toEqual([
+      {
+        id: "call-ws-bad",
+        name: "web_search",
+        arguments: { q: "docs" },
+        rawArguments: '{"q":"docs"}',
+      },
+      {
+        id: "call-ws-ok",
+        name: "web_search",
+        arguments: { query: "docs" },
+        rawArguments: '{"query":"docs"}',
+      },
+    ]);
+
+    // 3. Real provider-executed tool whose `tool-input-start` omits `providerExecuted`
+    // (as in some Responses adapters) still transitions cleanly on `tool-call(providerExecuted: true)`
+    // + `tool-result` and clears its transient preview buffer.
+    const deferredFlagProviderModel = createMockModel(() => {}, [
+      { type: "tool-input-start", id: "call-ws-done", toolName: "web_search" },
+      { type: "tool-input-delta", id: "call-ws-done", delta: '{"query":"guide"}' },
+      { type: "tool-input-end", id: "call-ws-done" },
+      {
+        type: "tool-call",
+        toolCallId: "call-ws-done",
+        toolName: "web_search",
+        input: '{"query":"guide"}',
+        providerExecuted: true,
+      },
+      {
+        type: "tool-result",
+        toolCallId: "call-ws-done",
+        toolName: "web_search",
+        result: { hits: 1 },
+      },
+      {
+        type: "finish",
+        finishReason: { unified: "stop", raw: "end_turn" },
+        usage: {
+          inputTokens: { total: 10, noCache: 10, cacheRead: 0, cacheWrite: 0 },
+          outputTokens: { total: 5, text: 5, reasoning: 0 },
+        },
+      },
+    ]);
+
+    const deferredFlagEvents: ProviderStreamEvent[] = [];
+    for await (const ev of streamAiSdkTurn({
+      ctx,
+      model: deferredFlagProviderModel,
+      request: requestBase,
+      extraTools: activeSearchExtraTools,
+      providerBuiltinToolLabel: (name) => (name === "web_search" ? "Builtin Search" : name),
+    })) {
+      deferredFlagEvents.push(ev);
+    }
+
+    const doneEvent = deferredFlagEvents.find(
+      (ev): ev is Extract<ProviderStreamEvent, { type: "provider-tool" }> =>
+        ev.type === "provider-tool" && ev.phase === "done",
+    );
+    expect(doneEvent).toEqual({
+      type: "provider-tool",
+      id: "call-ws-done",
+      name: "web_search",
+      label: "Builtin Search",
+      phase: "done",
+      input: { query: "guide" },
+      output: { hits: 1 },
+      expandable: true,
+    });
+    const deferredFlagFinish = deferredFlagEvents.find(
+      (ev): ev is Extract<ProviderStreamEvent, { type: "finish" }> => ev.type === "finish",
+    );
+    expect(deferredFlagFinish?.result.assistant.toolCalls).toBeUndefined();
+
+    // 4. Real provider-executed tool error emits `provider-tool` (phase: "error") and preserves input.
+    const providerErrorModel = createMockModel(() => {}, [
+      {
+        type: "tool-input-start",
+        id: "call-ws-err",
+        toolName: "web_search",
+        providerExecuted: true,
+      },
+      {
+        type: "tool-call",
+        toolCallId: "call-ws-err",
+        toolName: "web_search",
+        input: '{"query":"status"}',
+        providerExecuted: true,
+        dynamic: true,
+      },
+      {
+        type: "tool-result",
+        toolCallId: "call-ws-err",
+        toolName: "web_search",
+        result: { message: "Upstream search failed" },
+        isError: true,
+        dynamic: true,
+      },
+      {
+        type: "finish",
+        finishReason: { unified: "stop", raw: "end_turn" },
+        usage: {
+          inputTokens: { total: 10, noCache: 10, cacheRead: 0, cacheWrite: 0 },
+          outputTokens: { total: 5, text: 5, reasoning: 0 },
+        },
+      },
+    ]);
+
+    const providerErrEvents: ProviderStreamEvent[] = [];
+    for await (const ev of streamAiSdkTurn({
+      ctx,
+      model: providerErrorModel,
+      request: requestBase,
+      providerBuiltinToolLabel: (name) => (name === "web_search" ? "Builtin Search" : name),
+    })) {
+      providerErrEvents.push(ev);
+    }
+
+    const errEvent = providerErrEvents.find(
+      (ev): ev is Extract<ProviderStreamEvent, { type: "provider-tool" }> =>
+        ev.type === "provider-tool" && ev.phase === "error",
+    );
+    expect(errEvent).toEqual({
+      type: "provider-tool",
+      id: "call-ws-err",
+      name: "web_search",
+      label: "Builtin Search",
+      phase: "error",
+      input: { query: "status" },
+      output: { message: "Upstream search failed" },
+    });
+    const providerErrFinish = providerErrEvents.find(
+      (ev): ev is Extract<ProviderStreamEvent, { type: "finish" }> => ev.type === "finish",
+    );
+    expect(providerErrFinish?.result.assistant.toolCalls).toBeUndefined();
+    expect(providerErrFinish?.result.assistant.content).toEqual([
+      {
+        type: "provider-tool",
+        id: "call-ws-err",
+        name: "web_search",
+        label: "Builtin Search",
+        status: "error",
+        input: { query: "status" },
+        output: { message: "Upstream search failed" },
+      },
+    ]);
+  });
 });

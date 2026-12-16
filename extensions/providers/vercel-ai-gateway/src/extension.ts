@@ -356,8 +356,6 @@ function createVercelGatewayInstance(ctx: ProviderInstanceContext): ProviderInst
         web_search: toolClient.tools.perplexitySearch(),
       };
     },
-    isProviderBuiltinToolName: (name) =>
-      name === "web_search" || name === "perplexity_search" || name === "gateway.perplexity_search",
     providerBuiltinToolLabel: () => "Perplexity Search",
   });
 
