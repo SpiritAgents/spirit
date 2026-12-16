@@ -226,6 +226,7 @@ export type Messages = {
     nav: {
       features: string;
       agent: string;
+      connectors: string;
       resources: string;
       docs: string;
       changelog: string;
@@ -269,6 +270,11 @@ export type Messages = {
           { severity: "P0" | "P1"; summary: string; scope: string },
         ];
       };
+    };
+    connectors: {
+      sectionAria: string;
+      featureHeading: [string, string];
+      featureBody: string;
     };
     ctaSectionAria: string;
     ctaTitle: string;

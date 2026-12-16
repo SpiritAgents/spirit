@@ -10,6 +10,10 @@ Connectez plus de 40 fournisseurs ou réutilisez vos abonnements existants. Chan
 
 La réutilisation d’abonnement s’étend. [Voir les fournisseurs](/fr/docs/providers)
 
+## Intégrez vos outils dans votre flux de travail.
+
+Connectez les services qu’utilise votre équipe via des extensions pour réunir contexte et actions dans Spirit. L’agent peut consulter des fiches, mettre à jour du contenu et suivre l’avancement.
+
 ## Tab Tab Tab.
 
 Prédit votre prochaine idée avant que vous ne la tapiez.
@@ -31,6 +35,7 @@ Espace réservé pour l'instant.
 ### Fonctionnalités
 
 - [Agent](/fr#agent)
+- [Connecteurs](/fr#connectors)
 
 ### Ressources
 

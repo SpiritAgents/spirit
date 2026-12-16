@@ -203,6 +203,7 @@
     "nav": {
       "features": "機能",
       "agent": "エージェント",
+      "connectors": "コネクター",
       "resources": "リソース",
       "docs": "ドキュメント",
       "changelog": "変更履歴",
@@ -272,6 +273,11 @@
           }
         ]
       }
+    },
+    "connectors": {
+      "sectionAria": "コネクター拡張機能",
+      "featureHeading": ["あなたのツールを", "いつものワークフローへ。"],
+      "featureBody": "拡張機能でチームが普段使うサービスを接続し、コンテキストと操作を{{product.name}}に取り込みます。エージェントは記録の確認、内容の更新、状況の追跡まで行えます。"
     },
     "ctaSectionAria": "{{product.name}}をダウンロード",
     "ctaTitle": "{{product.name}}を試す。",

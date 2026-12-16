@@ -10,6 +10,10 @@ Verbinde über 40 Anbieter oder nutze bestehende Abonnements weiter. Wechsle fre
 
 Abo-Unterstützung wächst laufend. [Unterstützte Anbieter](/de/docs/providers)
 
+## Bring deine Tools in deinen Workflow.
+
+Verbinde die Dienste, auf die dein Team setzt, per Erweiterung und bringe Kontext und Aktionen in Spirit. Der Agent kann Einträge lesen, Inhalte aktualisieren und den Status verfolgen.
+
 ## Tab Tab Tab.
 
 Sagt deine nächste Idee voraus, bevor du sie tippst.
@@ -31,6 +35,7 @@ Platzhalter vorerst.
 ### Funktionen
 
 - [Agent](/de#agent)
+- [Konnektoren](/de#connectors)
 
 ### Ressourcen
 

@@ -10,6 +10,10 @@ Connect 40+ providers or reuse your existing subscriptions. Switch freely, or ru
 
 Subscription reuse is expanding. [See supported providers](/en-US/docs/providers)
 
+## Bring your tools into your workflow.
+
+Connect the services your team relies on through extensions, bringing context and actions into Spirit. The agent can read records, update content, and follow status.
+
 ## Tab Tab Tab.
 
 Predicts your next idea before you type it.
@@ -31,6 +35,7 @@ Placeholder for now.
 ### Features
 
 - [Agent](/en-US#agent)
+- [Connectors](/en-US#connectors)
 
 ### Resources
 

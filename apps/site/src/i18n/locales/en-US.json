@@ -16,6 +16,7 @@
     "nav": {
       "features": "Features",
       "agent": "Agent",
+      "connectors": "Connectors",
       "resources": "Resources",
       "docs": "Docs",
       "changelog": "Changelog",
@@ -85,6 +86,11 @@
           }
         ]
       }
+    },
+    "connectors": {
+      "sectionAria": "Connector extensions",
+      "featureHeading": ["Bring your tools", "into your workflow."],
+      "featureBody": "Connect the services your team relies on through extensions, bringing context and actions into {{product.name}}. The agent can read records, update content, and follow status."
     },
     "ctaSectionAria": "Download {{product.name}}",
     "ctaTitle": "Try {{product.name}}.",

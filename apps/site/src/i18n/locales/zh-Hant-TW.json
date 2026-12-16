@@ -200,6 +200,7 @@
     "nav": {
       "features": "功能",
       "agent": "智慧體",
+      "connectors": "連接器",
       "resources": "資源",
       "docs": "文件",
       "changelog": "更新日誌",
@@ -269,6 +270,11 @@
           }
         ]
       }
+    },
+    "connectors": {
+      "sectionAria": "連接器擴充功能",
+      "featureHeading": ["將你的工具", "接入你的工作流。"],
+      "featureBody": "透過擴充功能連接團隊日常依賴的服務，將上下文與操作帶入{{product.name}}。智慧體可以查閱記錄、更新內容並跟進狀態。"
     },
     "ctaSectionAria": "下載{{product.name}}",
     "ctaTitle": "試用{{product.name}}。",

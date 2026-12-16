@@ -10,6 +10,10 @@ Conecta más de 40 proveedores o reutiliza tus suscripciones actuales. Cambia li
 
 El soporte de suscripciones sigue creciendo. [Ver proveedores](/es/docs/providers)
 
+## Lleva tus herramientas a tu flujo de trabajo.
+
+Conecta mediante extensiones los servicios que usa tu equipo y trae su contexto y acciones a Spirit. El agente puede consultar registros, actualizar contenido y seguir el estado.
+
 ## Tab Tab Tab.
 
 Predice tu próxima idea antes de que la escribas.
@@ -31,6 +35,7 @@ Marcador de posición por ahora.
 ### Características
 
 - [Agente](/es#agent)
+- [Conectores](/es#connectors)
 
 ### Recursos
 

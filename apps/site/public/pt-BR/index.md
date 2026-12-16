@@ -10,6 +10,10 @@ Conecte mais de 40 provedores ou reutilize suas assinaturas existentes. Alterne 
 
 O suporte a assinaturas segue em expansão. [Ver provedores](/pt-BR/docs/providers)
 
+## Traga suas ferramentas para o seu fluxo de trabalho.
+
+Conecte por extensões os serviços que sua equipe usa, trazendo contexto e ações para o Spirit. O agente pode consultar registros, atualizar conteúdo e acompanhar o status.
+
 ## Tab Tab Tab.
 
 Prevê sua próxima ideia antes de você digitar.
@@ -31,6 +35,7 @@ Placeholder por enquanto.
 ### Recursos
 
 - [Agente](/pt-BR#agent)
+- [Conectores](/pt-BR#connectors)
 
 ### Recursos
 

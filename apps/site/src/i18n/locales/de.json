@@ -203,6 +203,7 @@
     "nav": {
       "features": "Funktionen",
       "agent": "Agent",
+      "connectors": "Konnektoren",
       "resources": "Ressourcen",
       "docs": "Dokumentation",
       "changelog": "Changelog",
@@ -272,6 +273,11 @@
           }
         ]
       }
+    },
+    "connectors": {
+      "sectionAria": "Konnektor-Erweiterungen",
+      "featureHeading": ["Bring deine Tools", "in deinen Workflow."],
+      "featureBody": "Verbinde die Dienste, auf die dein Team setzt, per Erweiterung und bringe Kontext und Aktionen in {{product.name}}. Der Agent kann Einträge lesen, Inhalte aktualisieren und den Status verfolgen."
     },
     "ctaSectionAria": "{{product.name}} herunterladen",
     "ctaTitle": "Probier {{product.name}} aus.",

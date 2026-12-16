@@ -203,6 +203,7 @@
     "nav": {
       "features": "Recursos",
       "agent": "Agente",
+      "connectors": "Conectores",
       "resources": "Recursos",
       "docs": "Docs",
       "changelog": "Changelog",
@@ -272,6 +273,11 @@
           }
         ]
       }
+    },
+    "connectors": {
+      "sectionAria": "Extensões de conectores",
+      "featureHeading": ["Traga suas ferramentas", "para o seu fluxo de trabalho."],
+      "featureBody": "Conecte por extensões os serviços que sua equipe usa, trazendo contexto e ações para o {{product.name}}. O agente pode consultar registros, atualizar conteúdo e acompanhar o status."
     },
     "ctaSectionAria": "Baixar {{product.name}}",
     "ctaTitle": "Experimente o {{product.name}}.",
