@@ -56,7 +56,7 @@ function SubagentRow({
         STAGE_ROW_TRANSITION_CLASS,
       )}
     >
-      <span className="min-w-0 flex-1 truncate">
+      <span className="min-w-0 flex-1 truncate text-foreground-subtle">
         <span
           className={cn(
             FONT_WEIGHT_NORMAL,
@@ -65,7 +65,7 @@ function SubagentRow({
         >
           {t("tool.subagent", { defaultValue: "Subagent" })}
         </span>{" "}
-        <span className="text-foreground-subtle">{role}</span>
+        {role}
       </span>
       <span className="ms-auto inline-flex shrink-0 items-center gap-1.5 text-xs">
         <span dir="ltr" className={`${FONT_WEIGHT_NORMAL} text-muted-foreground`}>
