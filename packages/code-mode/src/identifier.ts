@@ -68,7 +68,7 @@ export function normalizeJsIdentifier(raw: string): string {
 /**
  * Splits a namespaced tool name on dots into nested path segments (`tabs.open` → `tabs`, `open`),
  * so `tools.browser.tabs.open` mirrors the tool's own naming. Names with an empty segment, or
- * top-level tools, stay a single segment.
+ * un-namespaced tools, stay a single segment.
  */
 function rawToolSegments(namespace: string | undefined, toolName: string): string[] {
   if (!namespace?.trim()) {

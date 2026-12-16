@@ -49,7 +49,7 @@ const APPLY_PATCH_OPERATION_SCHEMA: JsonObject = {
   additionalProperties: false,
 };
 
-/** Sandbox tool definition for `tools.apply_patch`. */
+/** Code Mode tool definition for `tools.apply_patch`. */
 export function buildApplyPatchToolDefinition(): ToolDefinition {
   return createToolDefinition(
     APPLY_PATCH_HOST_TOOL_NAME,

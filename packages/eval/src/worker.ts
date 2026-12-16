@@ -408,7 +408,7 @@ async function main(): Promise<void> {
   const toolFinishes = timeline.filter((e) => e.kind === "tool-finish");
   const executeFinishes = toolFinishes.filter((e) => !e.isInnerCall && e.toolName === "execute");
   const innerToolFinishes = toolFinishes.filter((e) => e.isInnerCall);
-  const nonExecuteTopLevelFinishes = toolFinishes.filter(
+  const nonExecuteDirectFinishes = toolFinishes.filter(
     (e) => !e.isInnerCall && e.toolName !== "execute",
   );
   const failedToolCalls = toolFinishes.filter((e) => e.failed);
@@ -422,7 +422,7 @@ async function main(): Promise<void> {
   const discoveryCalls = executeFinishes.filter((e) => e.usedDescribe === true).length;
   const concurrentCodeCalls = executeFinishes.filter((e) => e.usedPromiseAll === true).length;
   const toolCallsCount =
-    innerToolFinishes.length + nonExecuteTopLevelFinishes.length ||
+    innerToolFinishes.length + nonExecuteDirectFinishes.length ||
     (toolFinishes.length === 0 ? toolExecutionCount : 0);
 
   const git: EvalGitMetadata | undefined =

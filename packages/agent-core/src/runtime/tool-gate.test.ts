@@ -100,14 +100,14 @@ describe("gateToolCall", () => {
       }),
     });
 
-    const topLevel = await gateToolCall({
+    const directCall = await gateToolCall({
       toolExecutor: executor,
       hookRuntime: { options: { toolExecutor: executor } },
       call: sampleCall,
       allowQuestions: false,
     });
-    assert.equal(topLevel.kind, "denied");
-    assert.equal(topLevel.reasonKind, "unsupported-questions");
+    assert.equal(directCall.kind, "denied");
+    assert.equal(directCall.reasonKind, "unsupported-questions");
 
     const codeModeInner = await gateToolCall({
       toolExecutor: executor,

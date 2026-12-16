@@ -286,7 +286,7 @@ describe("@spiritagent/provider/presets/stream-bridge", () => {
       signal: new AbortController().signal,
     };
 
-    // 1. Model calls an unavailable top-level tool (e.g. `grep` in code mode):
+    // 1. Model calls an unavailable direct tool (e.g. `grep` in Code Mode):
     // AI SDK emits an invalid tool-call followed by a non-providerExecuted tool-error.
     // The bridge must forward the call to `toolCalls` for host schema-error handling
     // without fabricating a `provider-tool` event or assistant content part.

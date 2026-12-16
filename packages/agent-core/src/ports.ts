@@ -774,7 +774,7 @@ export interface ToolExecutor<
   toolDefinitionsJson(): readonly ToolDefinition[];
   /** Live descriptors for all tools callable inside `execute` (non-lazy + lazy). */
   codeModeToolDescriptors?(): readonly import("@spiritagent/code-mode").CodeModeToolDescriptor[];
-  /** Parse an inner tool call made inside `execute`, including tools hidden from top-level `tools[]`. */
+  /** Parse a Code Mode tool call made inside `execute`, including tools not exposed as direct tools in `tools[]`. */
   requestFromCodeModeInnerCall?(canonicalName: string, argumentsJson: string): Promise<ToolRequest>;
   /** When Loop is off, omit finish_task from toolDefinitionsJson(). */
   setLoopToolExposure?(loopEnabled: boolean): void;

@@ -75,7 +75,7 @@ export interface GateToolCallInput<ToolRequest> {
   earlyPreGate?: PreToolUseGateResult<ToolRequest>;
   /** Attach toolCallId/toolName metadata immediately after parsing (default: true). */
   attachMetadata?: boolean;
-  /** Whether `need-questions` is permitted (true inside Code Mode `execute`, false for top-level calls). */
+  /** Whether `need-questions` is permitted (true for Code Mode tool calls inside `execute`, false for direct tool calls). */
   allowQuestions?: boolean;
   /** Called once the request passes parse + PreToolUse allow, right before authorization. */
   onAuthorizedParse?: (request: ToolRequest) => void;

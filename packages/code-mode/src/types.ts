@@ -18,7 +18,7 @@ export interface CodeModeToolAnnotations {
 export interface CodeModeToolDescriptor {
   /** Stable host-side tool name (e.g. "read_file", "mcp:github/list_issues", "built-in:desktop/create_automation"). */
   canonicalName: string;
-  /** Optional namespace under `tools` (e.g. "github", "desktop"). Undefined for top-level built-ins. */
+  /** Optional namespace under `tools` (e.g. "github", "desktop"). Undefined for un-namespaced built-ins. */
   namespace?: string;
   /** Raw tool name within its namespace (e.g. "list-issues" or "read_file"). */
   toolName: string;

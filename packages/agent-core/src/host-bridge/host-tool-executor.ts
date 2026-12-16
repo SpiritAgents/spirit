@@ -361,10 +361,10 @@ export class HostToolExecutorProxy implements ToolExecutor<JsonValue> {
         ? ` (call \`describe("${codeModeDescriptor.jsPath}")\` inside \`execute\` first to inspect its signature)`
         : "";
       throw new Error(
-        `Tool "${name}" is not a top-level tool. Call it inside \`execute\` as \`await tools.${codeModeDescriptor.jsPath}({ ... })\`${describeHint}. Available top-level tools: ${availableNames.join(", ")}`,
+        `Tool "${name}" is not a direct tool. Call it inside \`execute\` as \`await tools.${codeModeDescriptor.jsPath}({ ... })\`${describeHint}. Available direct tools: ${availableNames.join(", ")}`,
       );
     }
-    throwUnknownToolError(name, availableNames);
+    throwUnknownToolError(name, availableNames, { availableLabel: "direct tools" });
   }
 
   async requestFromCodeModeInnerCall(

@@ -66,7 +66,7 @@ test("desktop dreams context is injected into the main agent system message", as
     assert.match(systemMessage as string, /<dreams>/);
     assert.match(systemMessage as string, /Dream catalog/);
     assert.match(systemMessage as string, /Route dream summaries into the main agent/);
-    // Main sessions have no dream_* tools in their sandbox, so the catalog must not point at them.
+    // Main sessions have no dream_* Code Mode tools, so the catalog must not point at them.
     assert.doesNotMatch(systemMessage as string, /dream_list|dream_read/);
     assert.doesNotMatch(
       systemMessage as string,

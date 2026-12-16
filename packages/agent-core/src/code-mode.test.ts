@@ -365,7 +365,7 @@ describe("Pure Code Mode surface and runtime integration", () => {
     });
 
     let sawInnerApproval = false;
-    const turnPromise = runtime.submitUserTurn("Run code mode script");
+    const turnPromise = runtime.submitUserTurn("Run Code Mode script");
     const pollInterval = setInterval(() => {
       const pending = runtime.currentPendingApproval();
       if (pending) {
@@ -403,7 +403,7 @@ describe("Pure Code Mode surface and runtime integration", () => {
     }
   });
 
-  test("reports delay host UI for an inner delay call like a top-level one", async () => {
+  test("reports delay host UI for a Code Mode delay call like a direct tool call", async () => {
     const peer = makeStubPeer();
     const proxy = new HostToolExecutorProxy(peer);
     proxy.setLocalHostService(makeStubLocalService());
@@ -856,11 +856,11 @@ describe("Pure Code Mode surface and runtime integration", () => {
     assert.match(result.toolExecutions[0]?.output ?? "", /aborted/i);
   });
 
-  test("rejects direct top-level calls to sandbox-only tools with actionable execute guidance", async () => {
+  test("rejects direct calls to Code Mode tools with actionable execute guidance", async () => {
     const localHostService: LocalHostToolService = {
       ...makeStubLocalService(),
       requestFromFunctionCall: async (name) => {
-        throw new Error(`localHostService must not be reached for top-level ${name}`);
+        throw new Error(`localHostService must not be reached for direct tool call ${name}`);
       },
     };
 
@@ -877,20 +877,20 @@ describe("Pure Code Mode surface and runtime integration", () => {
     await proxy.refreshCaches();
 
     // Even when arguments have mismatched types (e.g. "-C": "1" or "offset": "860"),
-    // top-level calls are rejected with Code Mode guidance instead of schema-field errors.
+    // direct tool calls are rejected with Code Mode guidance instead of schema-field errors.
     await assert.rejects(
       () => proxy.requestFromFunctionCall("grep", JSON.stringify({ pattern: "x", "-C": "1" })),
-      /Tool "grep" is not a top-level tool\. Call it inside `execute` as `await tools\.grep\(\{ \.\.\. \}\)`.*Available top-level tools: execute/u,
+      /Tool "grep" is not a direct tool\. Call it inside `execute` as `await tools\.grep\(\{ \.\.\. \}\)`.*Available direct tools: execute/u,
     );
     await assert.rejects(
       () =>
         proxy.requestFromFunctionCall("read_file", JSON.stringify({ path: "a.ts", offset: "860" })),
-      /Tool "read_file" is not a top-level tool\. Call it inside `execute` as `await tools\.read_file\(\{ \.\.\. \}\)`/u,
+      /Tool "read_file" is not a direct tool\. Call it inside `execute` as `await tools\.read_file\(\{ \.\.\. \}\)`/u,
     );
-    // Even valid arguments cannot bypass pure Code Mode at top level.
+    // Even valid arguments cannot invoke a Code Mode tool as a direct tool.
     await assert.rejects(
       () => proxy.requestFromFunctionCall("read_file", JSON.stringify({ path: "a.ts", offset: 1 })),
-      /Tool "read_file" is not a top-level tool/u,
+      /Tool "read_file" is not a direct tool/u,
     );
     // Lazy tools also include a describe(...) hint.
     await assert.rejects(
@@ -900,7 +900,7 @@ describe("Pure Code Mode surface and runtime integration", () => {
     // Truly unknown tools still receive standard unknown-tool error.
     await assert.rejects(
       () => proxy.requestFromFunctionCall("totally_unknown", JSON.stringify({})),
-      /Unknown tool: totally_unknown\. Available tools: execute/u,
+      /Unknown tool: totally_unknown\. Available direct tools: execute/u,
     );
   });
 
@@ -1221,7 +1221,7 @@ describe("Pure Code Mode surface and runtime integration", () => {
     });
   });
 
-  test("apply_patch is exposed in the sandbox only when options.applyPatch is enabled and executes inner calls", async () => {
+  test("apply_patch is exposed as a Code Mode tool only when options.applyPatch is enabled", async () => {
     const executedRequests: JsonValue[] = [];
     const localService: LocalHostToolService = {
       ...makeStubLocalService(),
@@ -1352,7 +1352,7 @@ describe("Pure Code Mode surface and runtime integration", () => {
     assert.deepEqual(innerReq, { name: "dream_list" });
   });
 
-  test("default reserved root keys match the built-in sandbox tool names", () => {
+  test("default reserved root keys match the built-in Code Mode tool names", () => {
     const builtInNames = new Set([
       ...toolNames(
         buildBuiltinHostToolDefinitions({

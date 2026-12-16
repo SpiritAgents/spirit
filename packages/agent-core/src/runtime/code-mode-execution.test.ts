@@ -598,7 +598,7 @@ describe("Code Mode unified inner pipeline (hooks, guidance, questions, artifact
     await runtime.shutdown();
   });
 
-  it("delivers user guidance from an inner approval to the conversation like top-level deferred guidance", async () => {
+  it("delivers user guidance from a Code Mode approval to the conversation like direct tool deferred guidance", async () => {
     const round2Messages: LlmMessage[] = [];
     const { transport } = createScriptedTransport(
       [

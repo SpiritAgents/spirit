@@ -167,7 +167,7 @@ test("server runtime executes Code Mode scripts with lazy describe(), file reads
   assert.equal(turn.kind, "completed");
   assert.equal(turn.assistantText, "Code Mode finished.");
 
-  // Pure code-mode exposes ONLY `execute` at the top level.
+  // Pure Code Mode exposes ONLY `execute` as a direct tool.
   const firstTools = (capturedBodies[0]?.tools ?? []) as Array<{ function?: { name?: string } }>;
   assert.deepEqual(
     firstTools.map((tool) => tool.function?.name),

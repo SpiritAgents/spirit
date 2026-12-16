@@ -68,7 +68,7 @@ export function isPlanAgentMode(agentMode: AgentMode): boolean {
  * the merge point and the surrounding tool contract.
  */
 export interface HostToolDescriptionHint {
-  /** Function tool name the hint targets (e.g. "create_plan"). */
+  /** Code Mode tool name the hint targets (e.g. "create_plan"). */
   toolName: string;
   /** When set, the hint extends this parameter's description instead of the tool's. */
   parameterName?: string;

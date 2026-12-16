@@ -12,9 +12,14 @@ export function toolNamesFromDefinitions(definitions: readonly ToolDefinition[])
   return [...names].sort((left, right) => left.localeCompare(right));
 }
 
+export interface UnknownToolErrorOptions {
+  availableLabel?: string;
+}
+
 export function unknownToolErrorMessage(
   requestedName: string,
   availableNames: readonly string[],
+  options?: UnknownToolErrorOptions,
 ): string {
   const trimmed = requestedName.trim();
   const unique = [
@@ -25,12 +30,14 @@ export function unknownToolErrorMessage(
     return `${UNKNOWN_TOOL_PREFIX} ${trimmed}`;
   }
 
-  return `${UNKNOWN_TOOL_PREFIX} ${trimmed}. Available tools: ${unique.join(", ")}`;
+  const availableLabel = options?.availableLabel?.trim() || "tools";
+  return `${UNKNOWN_TOOL_PREFIX} ${trimmed}. Available ${availableLabel}: ${unique.join(", ")}`;
 }
 
 export function throwUnknownToolError(
   requestedName: string,
   availableNames: readonly string[],
+  options?: UnknownToolErrorOptions,
 ): never {
-  throw new Error(unknownToolErrorMessage(requestedName, availableNames));
+  throw new Error(unknownToolErrorMessage(requestedName, availableNames, options));
 }

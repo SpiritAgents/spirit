@@ -26,7 +26,7 @@ export const providerWebSearchLookupScenario: EvalScenario = {
     const toolFinishes = context.timeline.filter((e) => e.kind === "tool-finish");
     const innerWebSearch = toolFinishes.filter((e) => e.isInnerCall && e.toolName === "web_search");
     const innerWebSearchOk = innerWebSearch.filter((e) => !e.failed);
-    const topLevelWebSearch = toolFinishes.filter(
+    const directWebSearch = toolFinishes.filter(
       (e) => !e.isInnerCall && e.toolName === "web_search",
     );
 
@@ -36,7 +36,7 @@ export const providerWebSearchLookupScenario: EvalScenario = {
       passed: searchPassed,
       points: searchPassed ? 60 : innerWebSearch.length > 0 ? 20 : 0,
       maxPoints: 60,
-      detail: `inner web_search ok=${innerWebSearchOk.length}/${innerWebSearch.length}, top-level web_search=${topLevelWebSearch.length}.`,
+      detail: `Code Mode web_search ok=${innerWebSearchOk.length}/${innerWebSearch.length}, direct web_search=${directWebSearch.length}.`,
     });
 
     const text = context.assistantText.trim();

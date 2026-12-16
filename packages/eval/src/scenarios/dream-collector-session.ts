@@ -90,21 +90,19 @@ export const dreamCollectorSessionScenario: EvalScenario = {
     const checks: EvalCheckResult[] = [];
     const toolFinishes = context.timeline.filter((e) => e.kind === "tool-finish");
     const executeCalls = toolFinishes.filter((e) => !e.isInnerCall && e.toolName === "execute");
-    const nonExecuteTopLevel = toolFinishes.filter(
-      (e) => !e.isInnerCall && e.toolName !== "execute",
-    );
+    const nonExecuteDirect = toolFinishes.filter((e) => !e.isInnerCall && e.toolName !== "execute");
     const innerDreamCalls = toolFinishes.filter(
       (e) => e.isInnerCall && e.toolName.startsWith("dream_"),
     );
 
     const usedExecuteSurface =
-      executeCalls.length > 0 && nonExecuteTopLevel.length === 0 && innerDreamCalls.length > 0;
+      executeCalls.length > 0 && nonExecuteDirect.length === 0 && innerDreamCalls.length > 0;
     checks.push({
       id: "used-execute-surface",
       passed: usedExecuteSurface,
       points: usedExecuteSurface ? 25 : 0,
       maxPoints: 25,
-      detail: `executeCalls=${executeCalls.length}, innerDreamCalls=${innerDreamCalls.length}, nonExecuteTopLevel=${nonExecuteTopLevel.length}.`,
+      detail: `executeCalls=${executeCalls.length}, codeModeDreamCalls=${innerDreamCalls.length}, nonExecuteDirect=${nonExecuteDirect.length}.`,
     });
 
     const firstDream = innerDreamCalls[0];

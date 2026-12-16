@@ -265,6 +265,7 @@ export {
   throwUnknownToolError,
   toolNamesFromDefinitions,
   unknownToolErrorMessage,
+  type UnknownToolErrorOptions,
 } from "./unknown-tool-error.js";
 export { finishTaskNoticeFromSummary } from "./finish-task-preview.js";
 export { previewRequestFromStreamingArguments } from "./tool-streaming-preview-gate.js";
