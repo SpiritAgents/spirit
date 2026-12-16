@@ -34,10 +34,10 @@ export function Hero() {
     >
       <div className="relative z-10 flex justify-center pt-28 sm:pt-36 lg:pt-48">
         <div className={`${SITE_FRAME_CLASS} @container flex flex-col gap-10 sm:gap-14 lg:gap-18`}>
-          <div className="w-full space-y-5 text-start">
+          <div className="w-full space-y-6 text-start sm:space-y-7">
             <h1
               id="site-hero-title"
-              className={`text-[2.75rem] leading-[1.01] ${FONT_WEIGHT_MEDIUM} tracking-[-0.045em] text-foreground sm:text-[3.5rem]`}
+              className={`text-[2.5rem] leading-[1.01] ${FONT_WEIGHT_MEDIUM} tracking-[-0.045em] text-foreground sm:text-[3.25rem]`}
             >
               {messages.hero.headline.split("\n").map((line, index) => (
                 <Fragment key={index}>
@@ -89,13 +89,14 @@ export function Hero() {
               </div>
             </div>
           </div>
+          {/* Bleed by the inner padding so the visible window aligns with the site frame. */}
           <div
-            className={`relative overflow-hidden rounded-[4px] bg-background ${HERO_DESKTOP_WINDOW_FRAME_CLASS}`}
+            className={`relative -mx-4 overflow-hidden rounded-[4px] bg-background sm:-mx-6 ${HERO_DESKTOP_WINDOW_FRAME_CLASS}`}
           >
             <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden>
               <SiteGradientBackground className="absolute inset-0 block h-full w-full" />
             </div>
-            <div className="relative z-10 flex h-full min-h-0 flex-col p-5 sm:p-6">
+            <div className="relative z-10 flex h-full min-h-0 flex-col px-4 py-5 sm:p-6">
               {heroShowsDesignModeWindow ? (
                 <LandingVisibleDesktopWindow
                   demoVariant="designMode"
