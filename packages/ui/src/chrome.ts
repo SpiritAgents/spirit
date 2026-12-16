@@ -234,7 +234,7 @@ export const DESKTOP_COMPOSER_SURFACE_TRANSLUCENCY_TINT = "bg-content-translucen
 /** Composer dock family edge at rest (input surface, stacked TODO / approval cards, floating pills) */
 export const DESKTOP_COMPOSER_EDGE = "border border-composer-edge";
 
-/** Interactive edge step for family members with hover (input surface also adds focus-within) */
+/** Interactive edge step for clickable composer-family pills (Changes, scroll-to-bottom, etc.); the input box keeps the resting edge since the text caret conveys focus */
 export const DESKTOP_COMPOSER_EDGE_HOVER = "hover:border-composer-edge-hover";
 
 /** Translucent tint under translucency; keeps the glassmorphism look when off */
@@ -263,7 +263,7 @@ export function desktopFloatingComposerSurfaceBackdropClass(useTranslucency: boo
     : DESKTOP_COMPOSER_SURFACE_BACKDROP;
 }
 
-/** Composer pill (Changes, etc.): border / hover / shadow aligned with the input; background switches with translucency */
+/** Composer pill (Changes, etc.): resting edge and shadow aligned with the input, with hover border emphasis; background switches with translucency */
 export function desktopComposerChipSurfaceClass(useTranslucency: boolean): string {
   return [
     DESKTOP_COMPOSER_EDGE,

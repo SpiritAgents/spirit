@@ -115,7 +115,7 @@
   /* Outline wash: Input / Outline button hover, item-card and history-row hover */
   --outline-fill: color-mix(in oklab, var(--muted) 30%, transparent);
   /* Composer dock family edge (input surface, stacked TODO / approval cards, floating pills):
-     rest border + the interactive hover/focus step */
+     rest border + hover/focus emphasis for clickable pills and collapsed trigger */
   --composer-edge: color-mix(in oklab, var(--ring) 30%, transparent);
   --composer-edge-hover: color-mix(in oklab, var(--ring) 40%, transparent);
   /* Non-All-translucency Composer frosted fill base */

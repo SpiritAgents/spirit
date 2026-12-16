@@ -46,7 +46,6 @@ import {
 } from "../chrome.js";
 import {
   DESKTOP_COMPOSER_EDGE,
-  DESKTOP_COMPOSER_EDGE_HOVER,
   desktopComposerSurfaceBackdropClass,
   desktopFloatingComposerSurfaceBackdropClass,
 } from "../chrome.js";
@@ -562,8 +561,6 @@ export function ComposerSurface({
         "relative w-full overflow-hidden focus-within:ring-0",
         isSingleLinePill ? "rounded-[20px]" : "rounded-2xl",
         DESKTOP_COMPOSER_EDGE,
-        DESKTOP_COMPOSER_EDGE_HOVER,
-        "focus-within:border-composer-edge-hover",
         DESKTOP_ELEVATION_SHADOW_SM,
         fileDragOver && "border-ring/40 dark:border-white/12",
         surfaceBackdropClass,
