@@ -618,7 +618,7 @@
     "typeMessage": "输入消息…",
     "emptyMessage": "空消息",
     "doodle": {
-      "letsBuild": "一起造点什么。",
+      "letsBuild": "开始构建。",
       "doSomethingIn": "在{{workspace}}做点什么？"
     },
     "selectModel": "选择模型",
