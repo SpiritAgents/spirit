@@ -4,9 +4,11 @@
 
 ---
 
-## Planifiez avec contexte. Exécutez avec des outils. Livrez dans votre espace de travail.
+## Chaque modèle. Vos abonnements. Un seul harness.
 
-Spirit planifie avant d'agir : générez des maquettes, rédigez des plans structurés, et exécutez sur votre dépôt sans quitter le shell desktop.
+Connectez plus de 40 fournisseurs ou réutilisez vos abonnements existants. Changez librement ou orchestrez GPT, Claude et Gemini en parallèle dans un même fil.
+
+La réutilisation d’abonnement s’étend. [Voir les fournisseurs](/fr/docs/providers)
 
 ## Vos modèles. Vos clés. Votre contrôle.
 

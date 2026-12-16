@@ -49,9 +49,46 @@
     "featureHeading": ["你的模型。", "你的密钥。", "你的控制权。"],
     "featureBody": "{{product.name}}不会把你锁进托管栈。你可以接入任意提供商的密钥，只配置一次，再在同一套智能体工作流里复用。",
     "agent": {
-      "sectionAria": "{{product.name}}生产力",
-      "featureHeading": ["结合上下文规划。", "调用工具执行。", "在工作区里交付。"],
-      "featureBody": "{{product.name}}先规划再行动：生成示意图、写出结构化计划，并在桌面壳层内直接对你的仓库执行，无需切换上下文。"
+      "sectionAria": "多模型编排",
+      "featureHeading": ["任意模型，", "复用订阅，", "同一个 Harness。"],
+      "featureBody": "接入 40+ 提供商或直接复用你已有的订阅。随心切换，或在同一条会话中并发编排 GPT、Claude 与 Gemini 协同工作。",
+      "subscriptionNote": "支持复用订阅的提供商仍在扩展。",
+      "subscriptionNoteLink": "查看提供商文档",
+      "reviewDemo": {
+        "userPrompt": "在发布 1.0 前做一次对抗性审查。",
+        "triaging": "复核发现",
+        "triageHeadline": "复核 4 项发现",
+        "triageDetail": "确认 3 项、过滤 1 项",
+        "verdictIntro": "三个模型交叉确认了 3 项问题：",
+        "reviewers": {
+          "gpt": {
+            "role": "运行时与边界条件"
+          },
+          "claude": {
+            "role": "安全与宿主边界"
+          },
+          "gemini": {
+            "role": "跨包变更与 UI 一致性"
+          }
+        },
+        "verdictItems": [
+          {
+            "severity": "P0",
+            "summary": "流式中止与会话写锁存在竞态",
+            "scope": "agent-core"
+          },
+          {
+            "severity": "P1",
+            "summary": "OAuth 刷新跳过 Origin 校验",
+            "scope": "provider-host"
+          },
+          {
+            "severity": "P1",
+            "summary": "RTL 收起态顶栏裁切尾部切换按钮",
+            "scope": "web"
+          }
+        ]
+      }
     },
     "ctaSectionAria": "下载{{product.name}}",
     "ctaTitle": "试试{{product.name}}。",

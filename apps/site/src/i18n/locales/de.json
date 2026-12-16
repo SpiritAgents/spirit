@@ -236,13 +236,46 @@
     "featureHeading": ["Deine Modelle.", "Deine Schlüssel.", "Deine Kontrolle."],
     "featureBody": "{{product.name}} sperrt dich nicht in einen gehosteten Stack ein. Bring einen Schlüssel von einem beliebigen Anbieter mit, füge ihn einmal hinzu und verwende denselben Agent-Workflow überall.",
     "agent": {
-      "sectionAria": "{{product.name}} Produktivität",
-      "featureHeading": [
-        "Plane mit Kontext.",
-        "Führe mit Tools aus.",
-        "Liefere in deinem Workspace."
-      ],
-      "featureBody": "{{product.name}} plant, bevor es handelt: Generiere Mockups, schreibe strukturierte Pläne und arbeite direkt gegen dein Repo – ohne die Desktop-Shell zu verlassen."
+      "sectionAria": "Multi-Modell-Orchestrierung",
+      "featureHeading": ["Jedes Modell.", "Deine Abos.", "Ein Harness."],
+      "featureBody": "Verbinde über 40 Anbieter oder nutze bestehende Abonnements weiter. Wechsle frei oder orchestriere GPT, Claude und Gemini parallel in einem Thread.",
+      "subscriptionNote": "Abo-Unterstützung wächst laufend.",
+      "subscriptionNoteLink": "Unterstützte Anbieter",
+      "reviewDemo": {
+        "userPrompt": "Führe vor dem 1.0-Release ein adversarielles Review aus.",
+        "triaging": "Prüfen",
+        "triageHeadline": "4 Befunde geprüft",
+        "triageDetail": "3 bestätigt, 1 verworfen",
+        "verdictIntro": "3 Befunde über 3 Modelle bestätigt:",
+        "reviewers": {
+          "gpt": {
+            "role": "Laufzeit & Grenzfälle"
+          },
+          "claude": {
+            "role": "Sicherheit & Grenzen"
+          },
+          "gemini": {
+            "role": "Diff & UI-Parität"
+          }
+        },
+        "verdictItems": [
+          {
+            "severity": "P0",
+            "summary": "Stream-Abbruch kollidiert mit Session-Schreibsperre",
+            "scope": "agent-core"
+          },
+          {
+            "severity": "P1",
+            "summary": "OAuth-Refresh überspringt Origin-Prüfung",
+            "scope": "provider-host"
+          },
+          {
+            "severity": "P1",
+            "summary": "Eingeklappte RTL-Leiste schneidet Schalter ab",
+            "scope": "web"
+          }
+        ]
+      }
     },
     "ctaSectionAria": "{{product.name}} herunterladen",
     "ctaTitle": "Probier {{product.name}} aus.",

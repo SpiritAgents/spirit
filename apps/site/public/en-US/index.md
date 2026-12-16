@@ -4,9 +4,11 @@
 
 ---
 
-## Plan with context. Execute with tools. Ship in your workspace.
+## Any model. Your subscriptions. One harness.
 
-Spirit plans before it acts: generate mockups, write structured plans, and execute against your repo without leaving the desktop shell.
+Connect 40+ providers or reuse your existing subscriptions. Switch freely, or run GPT, Claude, and Gemini in parallel inside one thread.
+
+Subscription reuse is expanding. [See supported providers](/en-US/docs/providers)
 
 ## Your models. Your keys. Your control.
 

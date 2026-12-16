@@ -233,13 +233,46 @@
     "featureHeading": ["당신의 모델.", "당신의 키.", "당신의 통제."],
     "featureBody": "{{product.name}}은 호스팅 스택에 당신을 가두지 않습니다. 어떤 제공업체의 키든 가져와서 한 번 추가하면 모든 곳에서 동일한 에이전트 워크플로우를 사용할 수 있습니다.",
     "agent": {
-      "sectionAria": "{{product.name}} 생산성",
-      "featureHeading": [
-        "컨텍스트로 계획하세요.",
-        "도구로 실행하세요.",
-        "작업 공간에서 배포하세요."
-      ],
-      "featureBody": "{{product.name}}은 행동하기 전에 계획합니다: 목업을 생성하고, 구조화된 계획을 작성하고, 데스크톱 셸을 벗어나지 않고 저장소에 대해 실행합니다."
+      "sectionAria": "멀티 모델 오케스트레이션",
+      "featureHeading": ["어떤 모델이든,", "기존 구독 그대로,", "하나의 하네스로."],
+      "featureBody": "40개 이상의 제공업체를 연결하거나 기존 구독을 그대로 재사용하세요. 자유롭게 전환하거나 한 스레드에서 GPT, Claude, Gemini를 병렬로 오케스트레이션할 수 있습니다.",
+      "subscriptionNote": "구독 재사용 지원은 계속 확대 중입니다.",
+      "subscriptionNoteLink": "지원 제공업체 보기",
+      "reviewDemo": {
+        "userPrompt": "1.0 릴리스 전에 적대적 코드 리뷰를 실행해 줘.",
+        "triaging": "검증",
+        "triageHeadline": "4건 검증",
+        "triageDetail": "3건 확정, 1건 제외",
+        "verdictIntro": "3개 모델 교차 검증으로 3건의 문제를 확정했습니다:",
+        "reviewers": {
+          "gpt": {
+            "role": "런타임 및 경계 조건"
+          },
+          "claude": {
+            "role": "보안 및 호스트 경계"
+          },
+          "gemini": {
+            "role": "변경 사항 및 UI 일관성"
+          }
+        },
+        "verdictItems": [
+          {
+            "severity": "P0",
+            "summary": "스트림 중단과 세션 쓰기 잠금 간 경쟁 상태",
+            "scope": "agent-core"
+          },
+          {
+            "severity": "P1",
+            "summary": "OAuth 갱신 시 Origin 검증 누락",
+            "scope": "provider-host"
+          },
+          {
+            "severity": "P1",
+            "summary": "RTL 접힘 상태 상단 바의 끝 토글 잘림",
+            "scope": "web"
+          }
+        ]
+      }
     },
     "ctaSectionAria": "{{product.name}} 다운로드",
     "ctaTitle": "{{product.name}}을 사용해 보세요.",

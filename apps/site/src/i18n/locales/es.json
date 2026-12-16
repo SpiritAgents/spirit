@@ -236,13 +236,46 @@
     "featureHeading": ["Tus modelos.", "Tus claves.", "Tu control."],
     "featureBody": "{{product.name}} no te encierra en una stack alojada. Trae una clave de cualquier proveedor, agrégala una vez, y usa el mismo flujo de trabajo del agente en todos ellos.",
     "agent": {
-      "sectionAria": "Productividad de {{product.name}}",
-      "featureHeading": [
-        "Planifica con contexto.",
-        "Ejecuta con herramientas.",
-        "Publica en tu espacio de trabajo."
-      ],
-      "featureBody": "{{product.name}} planifica antes de actuar: genera prototipos, escribe planes estructurados y ejecuta contra tu repositorio sin salir de la shell de escritorio."
+      "sectionAria": "Orquestación multimodelo",
+      "featureHeading": ["Cualquier modelo.", "Tus suscripciones.", "Un solo entorno."],
+      "featureBody": "Conecta más de 40 proveedores o reutiliza tus suscripciones actuales. Cambia libremente o coordina GPT, Claude y Gemini en paralelo dentro de un mismo hilo.",
+      "subscriptionNote": "El soporte de suscripciones sigue creciendo.",
+      "subscriptionNoteLink": "Ver proveedores",
+      "reviewDemo": {
+        "userPrompt": "Ejecuta una revisión adversarial antes de lanzar 1.0.",
+        "triaging": "Verificando",
+        "triageHeadline": "4 hallazgos verificados",
+        "triageDetail": "3 confirmados, 1 descartado",
+        "verdictIntro": "3 hallazgos confirmados entre 3 modelos:",
+        "reviewers": {
+          "gpt": {
+            "role": "Ejecución y casos límite"
+          },
+          "claude": {
+            "role": "Seguridad y límites"
+          },
+          "gemini": {
+            "role": "Cambios y paridad UI"
+          }
+        },
+        "verdictItems": [
+          {
+            "severity": "P0",
+            "summary": "La cancelación del flujo compite con el bloqueo de sesión",
+            "scope": "agent-core"
+          },
+          {
+            "severity": "P1",
+            "summary": "La renovación OAuth omite validar el origen",
+            "scope": "provider-host"
+          },
+          {
+            "severity": "P1",
+            "summary": "La barra RTL colapsada recorta el botón final",
+            "scope": "web"
+          }
+        ]
+      }
     },
     "ctaSectionAria": "Descargar {{product.name}}",
     "ctaTitle": "Prueba {{product.name}}.",

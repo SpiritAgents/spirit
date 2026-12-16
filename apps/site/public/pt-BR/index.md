@@ -4,9 +4,11 @@
 
 ---
 
-## Planeje com contexto. Execute com ferramentas. Entregue no seu workspace.
+## Qualquer modelo. Suas assinaturas. Um único harness.
 
-O Spirit planeja antes de agir: gere mockups, escreva planos estruturados e execute contra seu repositório sem sair do shell desktop.
+Conecte mais de 40 provedores ou reutilize suas assinaturas existentes. Alterne livremente ou orquestre GPT, Claude e Gemini em paralelo dentro da mesma conversa.
+
+O suporte a assinaturas segue em expansão. [Ver provedores](/pt-BR/docs/providers)
 
 ## Seus modelos. Suas chaves. Seu controle.
 

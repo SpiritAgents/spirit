@@ -248,6 +248,31 @@ export type Messages = {
       sectionAria: string;
       featureHeading: [string, string, string];
       featureBody: string;
+      subscriptionNote: string;
+      subscriptionNoteLink: string;
+      reviewDemo: {
+        userPrompt: string;
+        triaging: string;
+        triageHeadline: string;
+        triageDetail: string;
+        verdictIntro: string;
+        reviewers: {
+          gpt: {
+            role: string;
+          };
+          claude: {
+            role: string;
+          };
+          gemini: {
+            role: string;
+          };
+        };
+        verdictItems: [
+          { severity: "P0" | "P1"; summary: string; scope: string },
+          { severity: "P0" | "P1"; summary: string; scope: string },
+          { severity: "P0" | "P1"; summary: string; scope: string },
+        ];
+      };
     };
     ctaSectionAria: string;
     ctaTitle: string;

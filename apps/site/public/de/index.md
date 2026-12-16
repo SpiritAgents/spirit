@@ -4,9 +4,11 @@
 
 ---
 
-## Plane mit Kontext. Führe mit Tools aus. Liefere in deinem Workspace.
+## Jedes Modell. Deine Abos. Ein Harness.
 
-Spirit plant, bevor es handelt: Generiere Mockups, schreibe strukturierte Pläne und arbeite direkt gegen dein Repo – ohne die Desktop-Shell zu verlassen.
+Verbinde über 40 Anbieter oder nutze bestehende Abonnements weiter. Wechsle frei oder orchestriere GPT, Claude und Gemini parallel in einem Thread.
+
+Abo-Unterstützung wächst laufend. [Unterstützte Anbieter](/de/docs/providers)
 
 ## Deine Modelle. Deine Schlüssel. Deine Kontrolle.
 

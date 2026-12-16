@@ -4,9 +4,11 @@
 
 ---
 
-## Planifica con contexto. Ejecuta con herramientas. Publica en tu espacio de trabajo.
+## Cualquier modelo. Tus suscripciones. Un solo entorno.
 
-Spirit planifica antes de actuar: genera prototipos, escribe planes estructurados y ejecuta contra tu repositorio sin salir de la shell de escritorio.
+Conecta más de 40 proveedores o reutiliza tus suscripciones actuales. Cambia libremente o coordina GPT, Claude y Gemini en paralelo dentro de un mismo hilo.
+
+El soporte de suscripciones sigue creciendo. [Ver proveedores](/es/docs/providers)
 
 ## Tus modelos. Tus claves. Tu control.
 

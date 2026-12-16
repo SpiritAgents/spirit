@@ -233,9 +233,46 @@
     "featureHeading": ["你的模型。", "你的金鑰。", "你的掌控。"],
     "featureBody": "{{product.name}}不會將你鎖定在託管堆疊中。從任何供應商取得金鑰，一次新增，並在所有供應商中使用相同的智慧體工作流程。",
     "agent": {
-      "sectionAria": "{{product.name}}生產力",
-      "featureHeading": ["帶著上下文規劃。", "使用工具執行。", "在你的工作區中交付。"],
-      "featureBody": "{{product.name}}在行動前先規劃：生成 mockups、撰寫結構化計劃，並在你的儲存庫中執行，無需離開桌面外殼。"
+      "sectionAria": "多模型編排",
+      "featureHeading": ["任意模型，", "沿用訂閱，", "同一個 Harness。"],
+      "featureBody": "連接 40+ 提供者或直接沿用你既有的訂閱。自由切換，或在同一條對話中並發編排 GPT、Claude 與 Gemini 協同作業。",
+      "subscriptionNote": "支援沿用訂閱的提供者仍在擴展。",
+      "subscriptionNoteLink": "檢視提供者文件",
+      "reviewDemo": {
+        "userPrompt": "在發佈 1.0 前進行一次對抗性審查。",
+        "triaging": "複核發現",
+        "triageHeadline": "複核 4 項發現",
+        "triageDetail": "確認 3 項、排除 1 項",
+        "verdictIntro": "三個模型交叉確認了 3 項問題：",
+        "reviewers": {
+          "gpt": {
+            "role": "執行期與邊界條件"
+          },
+          "claude": {
+            "role": "安全與宿主邊界"
+          },
+          "gemini": {
+            "role": "跨套件變更與 UI 一致性"
+          }
+        },
+        "verdictItems": [
+          {
+            "severity": "P0",
+            "summary": "串流中止與工作階段寫鎖存在競態",
+            "scope": "agent-core"
+          },
+          {
+            "severity": "P1",
+            "summary": "OAuth 更新略過 Origin 驗證",
+            "scope": "provider-host"
+          },
+          {
+            "severity": "P1",
+            "summary": "RTL 收合頂欄裁切尾端切換按鈕",
+            "scope": "web"
+          }
+        ]
+      }
     },
     "ctaSectionAria": "下載{{product.name}}",
     "ctaTitle": "試用{{product.name}}。",

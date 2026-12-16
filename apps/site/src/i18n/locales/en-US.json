@@ -49,9 +49,46 @@
     "featureHeading": ["Your models.", "Your keys.", "Your control."],
     "featureBody": "{{product.name}} does not lock you into a hosted stack. Bring a key from any provider, add it once, and use the same agent workflow across all of them.",
     "agent": {
-      "sectionAria": "{{product.name}} productivity",
-      "featureHeading": ["Plan with context.", "Execute with tools.", "Ship in your workspace."],
-      "featureBody": "{{product.name}} plans before it acts: generate mockups, write structured plans, and execute against your repo without leaving the desktop shell."
+      "sectionAria": "Multi-model orchestration",
+      "featureHeading": ["Any model.", "Your subscriptions.", "One harness."],
+      "featureBody": "Connect 40+ providers or reuse your existing subscriptions. Switch freely, or run GPT, Claude, and Gemini in parallel inside one thread.",
+      "subscriptionNote": "Subscription reuse is expanding.",
+      "subscriptionNoteLink": "See supported providers",
+      "reviewDemo": {
+        "userPrompt": "Run an adversarial review before we cut 1.0.",
+        "triaging": "Triaging findings",
+        "triageHeadline": "Triaged 4 findings",
+        "triageDetail": "3 confirmed, 1 dropped",
+        "verdictIntro": "3 findings confirmed across 3 models:",
+        "reviewers": {
+          "gpt": {
+            "role": "Runtime & edge cases"
+          },
+          "claude": {
+            "role": "Security & boundaries"
+          },
+          "gemini": {
+            "role": "Diff & UI parity"
+          }
+        },
+        "verdictItems": [
+          {
+            "severity": "P0",
+            "summary": "Stream abort races session write lock",
+            "scope": "agent-core"
+          },
+          {
+            "severity": "P1",
+            "summary": "OAuth refresh skips origin validation",
+            "scope": "provider-host"
+          },
+          {
+            "severity": "P1",
+            "summary": "Collapsed RTL chrome clips trailing toggle",
+            "scope": "web"
+          }
+        ]
+      }
     },
     "ctaSectionAria": "Download {{product.name}}",
     "ctaTitle": "Try {{product.name}}.",

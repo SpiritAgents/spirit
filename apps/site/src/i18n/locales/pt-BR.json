@@ -236,13 +236,46 @@
     "featureHeading": ["Seus modelos.", "Suas chaves.", "Seu controle."],
     "featureBody": "O {{product.name}} não te prende a uma stack hospedada. Traga uma chave de qualquer provedor, adicione uma vez e use o mesmo fluxo de agente em todos eles.",
     "agent": {
-      "sectionAria": "Produtividade do {{product.name}}",
-      "featureHeading": [
-        "Planeje com contexto.",
-        "Execute com ferramentas.",
-        "Entregue no seu workspace."
-      ],
-      "featureBody": "O {{product.name}} planeja antes de agir: gere mockups, escreva planos estruturados e execute contra seu repositório sem sair do shell desktop."
+      "sectionAria": "Orquestração multimodelo",
+      "featureHeading": ["Qualquer modelo.", "Suas assinaturas.", "Um único harness."],
+      "featureBody": "Conecte mais de 40 provedores ou reutilize suas assinaturas existentes. Alterne livremente ou orquestre GPT, Claude e Gemini em paralelo dentro da mesma conversa.",
+      "subscriptionNote": "O suporte a assinaturas segue em expansão.",
+      "subscriptionNoteLink": "Ver provedores",
+      "reviewDemo": {
+        "userPrompt": "Execute uma revisão adversarial antes do lançamento 1.0.",
+        "triaging": "Verificando",
+        "triageHeadline": "4 achados verificados",
+        "triageDetail": "3 confirmados, 1 descartado",
+        "verdictIntro": "3 achados confirmados entre 3 modelos:",
+        "reviewers": {
+          "gpt": {
+            "role": "Runtime e casos de borda"
+          },
+          "claude": {
+            "role": "Segurança e fronteiras"
+          },
+          "gemini": {
+            "role": "Diff e paridade de UI"
+          }
+        },
+        "verdictItems": [
+          {
+            "severity": "P0",
+            "summary": "Cancelamento de stream disputa bloqueio de escrita da sessão",
+            "scope": "agent-core"
+          },
+          {
+            "severity": "P1",
+            "summary": "Renovação OAuth ignora validação de origem",
+            "scope": "provider-host"
+          },
+          {
+            "severity": "P1",
+            "summary": "Barra RTL recolhida corta o botão final",
+            "scope": "web"
+          }
+        ]
+      }
     },
     "ctaSectionAria": "Baixar {{product.name}}",
     "ctaTitle": "Experimente o {{product.name}}.",

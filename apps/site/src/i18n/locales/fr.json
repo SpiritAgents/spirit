@@ -236,13 +236,46 @@
     "featureHeading": ["Vos modèles.", "Vos clés.", "Votre contrôle."],
     "featureBody": "{{product.name}} ne vous enferme pas dans une stack hébergée. Apportez une clé de n'importe quel fournisseur, ajoutez-la une fois, et utilisez le même workflow d'agent sur tous.",
     "agent": {
-      "sectionAria": "Productivité de {{product.name}}",
-      "featureHeading": [
-        "Planifiez avec contexte.",
-        "Exécutez avec des outils.",
-        "Livrez dans votre espace de travail."
-      ],
-      "featureBody": "{{product.name}} planifie avant d'agir : générez des maquettes, rédigez des plans structurés, et exécutez sur votre dépôt sans quitter le shell desktop."
+      "sectionAria": "Orchestration multi-modèles",
+      "featureHeading": ["Chaque modèle.", "Vos abonnements.", "Un seul harness."],
+      "featureBody": "Connectez plus de 40 fournisseurs ou réutilisez vos abonnements existants. Changez librement ou orchestrez GPT, Claude et Gemini en parallèle dans un même fil.",
+      "subscriptionNote": "La réutilisation d’abonnement s’étend.",
+      "subscriptionNoteLink": "Voir les fournisseurs",
+      "reviewDemo": {
+        "userPrompt": "Lance une revue adversariale avant la sortie 1.0.",
+        "triaging": "Triage",
+        "triageHeadline": "4 constats triés",
+        "triageDetail": "3 confirmés, 1 écarté",
+        "verdictIntro": "3 constats confirmés par 3 modèles :",
+        "reviewers": {
+          "gpt": {
+            "role": "Exécution & cas limites"
+          },
+          "claude": {
+            "role": "Sécurité & frontières"
+          },
+          "gemini": {
+            "role": "Diff & parité UI"
+          }
+        },
+        "verdictItems": [
+          {
+            "severity": "P0",
+            "summary": "Course entre annulation du flux et verrou de session",
+            "scope": "agent-core"
+          },
+          {
+            "severity": "P1",
+            "summary": "Le rafraîchissement OAuth ignore la validation d'origine",
+            "scope": "provider-host"
+          },
+          {
+            "severity": "P1",
+            "summary": "La barre RTL repliée rogne le bouton final",
+            "scope": "web"
+          }
+        ]
+      }
     },
     "ctaSectionAria": "Télécharger {{product.name}}",
     "ctaTitle": "Essayez {{product.name}}.",

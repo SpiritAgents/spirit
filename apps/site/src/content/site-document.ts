@@ -42,6 +42,8 @@ export function renderSiteMarkdown(locale: AppLocale): string {
     "",
     messages.landing.agent.featureBody,
     "",
+    `${messages.landing.agent.subscriptionNote}${/[。！？]$/.test(messages.landing.agent.subscriptionNote) ? "" : " "}[${messages.landing.agent.subscriptionNoteLink}](${localePath(locale, "/docs/providers")})`,
+    "",
     headingLinesToMarkdown(messages.landing.featureHeading, 2),
     "",
     messages.landing.featureBody,
