@@ -1,6 +1,16 @@
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type Ref,
+} from "react";
 
-import * as monaco from "monaco-editor";
+import "monaco-editor/esm/vs/editor/editor.main.js";
+import * as monaco from "monaco-editor/esm/vs/editor/editor.api";
 import "monaco-editor/min/vs/editor/editor.main.css";
 import "@/styles/monaco-editor-overrides.css";
 
@@ -17,6 +27,8 @@ import {
   writeEditClipboardText,
 } from "@/lib/edit-command-targets";
 import { readMonacoSelectionText } from "@/hooks/use-monaco-selection-action-menu";
+
+const MAX_PENDING_ECHO_TEXTS = 64;
 
 // monaco.d.ts ITextModel omits canUndo/canRedo even though the runtime text model implements them.
 type MonacoUndoModel = {
@@ -45,6 +57,7 @@ export type WorkspaceMonacoSearchMatchRange = {
 };
 
 export type WorkspaceMonacoEditorProps = {
+  ref?: Ref<WorkspaceMonacoEditorHandle>;
   relativePath: string;
   initialText: string;
   baselineText?: string;
@@ -59,47 +72,36 @@ export type WorkspaceMonacoEditorProps = {
   searchMatchRanges?: readonly WorkspaceMonacoSearchMatchRange[];
 };
 
-export const WorkspaceMonacoEditor = forwardRef<
-  WorkspaceMonacoEditorHandle,
-  WorkspaceMonacoEditorProps
->(function WorkspaceMonacoEditor(
-  {
-    relativePath,
-    initialText,
-    baselineText,
-    onSave,
-    onDirtyChange,
-    onTextChange,
-    readOnly = false,
-    codeCompletionEnabled = true,
-    onEditorReady,
-    revealLocation = null,
-    onRevealConsumed,
-    searchMatchRanges = [],
-  },
+export function WorkspaceMonacoEditor({
   ref,
-) {
+  relativePath,
+  initialText,
+  baselineText,
+  onSave,
+  onDirtyChange,
+  onTextChange,
+  readOnly = false,
+  codeCompletionEnabled = true,
+  onEditorReady,
+  revealLocation = null,
+  onRevealConsumed,
+  searchMatchRanges = [],
+}: WorkspaceMonacoEditorProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
   const [activeEditor, setActiveEditor] = useState<monaco.editor.IStandaloneCodeEditor | null>(
     null,
   );
   const baselineRef = useRef(baselineText ?? initialText);
-  const onSaveRef = useRef(onSave);
-  const onDirtyChangeRef = useRef(onDirtyChange);
-  const onTextChangeRef = useRef(onTextChange);
-  const onEditorReadyRef = useRef(onEditorReady);
-  const onRevealConsumedRef = useRef(onRevealConsumed);
-  const revealLocationRef = useRef(revealLocation);
-  const searchMatchRangesRef = useRef(searchMatchRanges);
-  const searchDecorationsRef = useRef<monaco.editor.IEditorDecorationsCollection | null>(null);
-  onSaveRef.current = onSave;
-  onDirtyChangeRef.current = onDirtyChange;
-  onTextChangeRef.current = onTextChange;
-  onEditorReadyRef.current = onEditorReady;
-  onRevealConsumedRef.current = onRevealConsumed;
-  revealLocationRef.current = revealLocation;
-  searchMatchRangesRef.current = searchMatchRanges;
+  const lastExternalInitialTextRef = useRef(initialText);
+  const pendingEchoTextsRef = useRef<string[]>([]);
+  const isSyncingExternalValueRef = useRef(false);
+
+  useLayoutEffect(() => {
+    if (baselineText !== undefined) {
+      baselineRef.current = baselineText;
+    }
+  }, [baselineText]);
 
   useMonacoCodeCompletion({
     editor: activeEditor,
@@ -109,42 +111,6 @@ export const WorkspaceMonacoEditor = forwardRef<
     baselineText: baselineText ?? initialText,
   });
 
-  useEffect(() => {
-    if (baselineText !== undefined) {
-      baselineRef.current = baselineText;
-    }
-  }, [baselineText]);
-
-  const applyRevealLocation = useCallback((editor: monaco.editor.IStandaloneCodeEditor) => {
-    const reveal = revealLocationRef.current;
-    if (!reveal || reveal.line < 1) {
-      return;
-    }
-    const column = Math.max(1, reveal.column ?? 1);
-    const position = { lineNumber: reveal.line, column };
-    editor.setPosition(position);
-    editor.revealLineInCenter(reveal.line);
-    editor.focus();
-    onRevealConsumedRef.current?.();
-  }, []);
-
-  const applySearchDecorations = useCallback((editor: monaco.editor.IStandaloneCodeEditor) => {
-    const ranges = searchMatchRangesRef.current;
-    searchDecorationsRef.current?.clear();
-    if (ranges.length === 0) {
-      searchDecorationsRef.current = null;
-      return;
-    }
-    searchDecorationsRef.current = editor.createDecorationsCollection(
-      ranges.map((range) => ({
-        range: new monaco.Range(range.line, range.startColumn, range.line, range.endColumn),
-        options: {
-          className: "spirit-monaco-search-match",
-        },
-      })),
-    );
-  }, []);
-
   const runSave = useCallback(async () => {
     const editor = editorRef.current;
     if (!editor) {
@@ -152,14 +118,18 @@ export const WorkspaceMonacoEditor = forwardRef<
     }
     const value = editor.getValue();
     try {
-      await onSaveRef.current(value);
+      await onSave(value);
       baselineRef.current = value;
-      onTextChangeRef.current?.(value);
-      onDirtyChangeRef.current?.(false);
+      pendingEchoTextsRef.current.push(value);
+      if (pendingEchoTextsRef.current.length > MAX_PENDING_ECHO_TEXTS) {
+        pendingEchoTextsRef.current.shift();
+      }
+      onTextChange?.(value);
+      onDirtyChange?.(editor.getValue() !== value);
     } catch {
       /* Error is surfaced by the upper layer; do not update the baseline */
     }
-  }, []);
+  }, [onDirtyChange, onSave, onTextChange]);
 
   useImperativeHandle(
     ref,
@@ -170,31 +140,116 @@ export const WorkspaceMonacoEditor = forwardRef<
     [runSave],
   );
 
-  useEffect(() => {
-    const editor = editorRef.current;
-    if (!editor) {
-      return;
+  const readLatestEditorProps = useEffectEvent(() => ({
+    initialText,
+    baselineText,
+    readOnly,
+  }));
+
+  const handleEditorReady = useEffectEvent((editor: monaco.editor.IStandaloneCodeEditor | null) => {
+    onEditorReady?.(editor);
+  });
+
+  const handleRevealConsumed = useEffectEvent(() => {
+    onRevealConsumed?.();
+  });
+
+  const handleDirtyChange = useEffectEvent((dirty: boolean) => {
+    onDirtyChange?.(dirty);
+  });
+
+  const handleModelContentChange = useEffectEvent((value: string) => {
+    if (onTextChange) {
+      pendingEchoTextsRef.current.push(value);
+      if (pendingEchoTextsRef.current.length > MAX_PENDING_ECHO_TEXTS) {
+        pendingEchoTextsRef.current.shift();
+      }
+      onTextChange(value);
     }
-    applySearchDecorations(editor);
-  }, [applySearchDecorations, searchMatchRanges]);
+    onDirtyChange?.(value !== baselineRef.current);
+  });
+
+  const triggerSave = useEffectEvent(() => {
+    void runSave();
+  });
 
   useEffect(() => {
-    const editor = editorRef.current;
-    if (!editor || !revealLocation) {
+    if (
+      !activeEditor ||
+      activeEditor !== editorRef.current ||
+      activeEditor.getModel() === null ||
+      searchMatchRanges.length === 0
+    ) {
       return;
     }
-    applyRevealLocation(editor);
-  }, [applyRevealLocation, revealLocation]);
+    const decorations = activeEditor.createDecorationsCollection(
+      searchMatchRanges.map((range) => ({
+        range: new monaco.Range(range.line, range.startColumn, range.line, range.endColumn),
+        options: {
+          className: "spirit-monaco-search-match",
+        },
+      })),
+    );
+    return () => {
+      if (activeEditor.getModel() !== null) {
+        decorations.clear();
+      }
+    };
+  }, [activeEditor, searchMatchRanges]);
 
   useEffect(() => {
-    const editor = editorRef.current;
-    if (!editor || editor.getValue() === initialText) {
+    if (
+      !activeEditor ||
+      activeEditor !== editorRef.current ||
+      activeEditor.getModel() === null ||
+      !revealLocation ||
+      revealLocation.line < 1
+    ) {
       return;
     }
-    baselineRef.current = baselineText ?? initialText;
-    editor.setValue(initialText);
-    onDirtyChangeRef.current?.(false);
-  }, [baselineText, initialText]);
+    const column = Math.max(1, revealLocation.column ?? 1);
+    activeEditor.setPosition({ lineNumber: revealLocation.line, column });
+    activeEditor.revealLineInCenter(revealLocation.line);
+    activeEditor.focus();
+    handleRevealConsumed();
+  }, [activeEditor, revealLocation]);
+
+  useEffect(() => {
+    if (!activeEditor || activeEditor !== editorRef.current || activeEditor.getModel() === null) {
+      return;
+    }
+    activeEditor.updateOptions({ readOnly });
+  }, [activeEditor, readOnly]);
+
+  useEffect(() => {
+    if (!activeEditor || activeEditor !== editorRef.current || activeEditor.getModel() === null) {
+      return;
+    }
+    const echoIndex = pendingEchoTextsRef.current.indexOf(initialText);
+    if (echoIndex !== -1) {
+      pendingEchoTextsRef.current.splice(0, echoIndex + 1);
+      lastExternalInitialTextRef.current = initialText;
+      return;
+    }
+    if (initialText === lastExternalInitialTextRef.current) {
+      return;
+    }
+    lastExternalInitialTextRef.current = initialText;
+    pendingEchoTextsRef.current = [];
+    const { baselineText: latestBaselineText } = readLatestEditorProps();
+    const nextBaseline = latestBaselineText ?? initialText;
+    baselineRef.current = nextBaseline;
+    if (activeEditor.getValue() !== initialText) {
+      isSyncingExternalValueRef.current = true;
+      try {
+        activeEditor.setValue(initialText);
+      } finally {
+        isSyncingExternalValueRef.current = false;
+      }
+    }
+    handleDirtyChange(initialText !== nextBaseline);
+    notifyEditCommandTargetsChanged();
+  }, [activeEditor, initialText]);
 
   useEffect(() => {
     ensureMonacoWorkers();
@@ -202,8 +257,6 @@ export const WorkspaceMonacoEditor = forwardRef<
     if (!root) {
       return;
     }
-
-    const mountInitialText = initialText;
 
     let disposed = false;
     let obs: MutationObserver | null = null;
@@ -226,11 +279,18 @@ export const WorkspaceMonacoEditor = forwardRef<
       } else {
         applySpiritMonacoEditorTheme();
       }
-      baselineRef.current = mountInitialText;
+      const {
+        initialText: latestInitialText,
+        baselineText: latestBaselineText,
+        readOnly: latestReadOnly,
+      } = readLatestEditorProps();
+      baselineRef.current = latestBaselineText ?? latestInitialText;
+      lastExternalInitialTextRef.current = latestInitialText;
+      pendingEchoTextsRef.current = [];
       editor = monaco.editor.create(containerRef.current, {
-        value: mountInitialText,
+        value: latestInitialText,
         language: monacoLanguageId(relativePath),
-        readOnly,
+        readOnly: latestReadOnly,
         minimap: { enabled: false },
         fontSize: 12,
         scrollBeyondLastLine: false,
@@ -245,16 +305,14 @@ export const WorkspaceMonacoEditor = forwardRef<
       });
       editorRef.current = editor;
       setActiveEditor(editor);
-      onEditorReadyRef.current?.(editor);
-      if (revealLocationRef.current) {
-        applyRevealLocation(editor);
-      }
-      applySearchDecorations(editor);
+      handleEditorReady(editor);
 
       dirtyDisposable = editor.onDidChangeModelContent(() => {
+        if (isSyncingExternalValueRef.current) {
+          return;
+        }
         const value = editor!.getValue();
-        onTextChangeRef.current?.(value);
-        onDirtyChangeRef.current?.(value !== baselineRef.current);
+        handleModelContentChange(value);
         notifyEditCommandTargetsChanged();
       });
       editCommandDisposables.push(
@@ -317,11 +375,11 @@ export const WorkspaceMonacoEditor = forwardRef<
         },
       });
 
-      if (!readOnly) {
-        editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
-          void runSave();
-        });
-      }
+      editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
+        if (!editor!.getOption(monaco.editor.EditorOption.readOnly)) {
+          triggerSave();
+        }
+      });
 
       obs = new MutationObserver(() => {
         if (isMonacoShikiReady()) {
@@ -341,14 +399,12 @@ export const WorkspaceMonacoEditor = forwardRef<
         disposable.dispose();
       }
       unregisterEditCommand?.();
-      searchDecorationsRef.current?.clear();
-      searchDecorationsRef.current = null;
-      onEditorReadyRef.current?.(null);
+      handleEditorReady(null);
       editor?.dispose();
       editorRef.current = null;
       setActiveEditor(null);
     };
-  }, [applyRevealLocation, applySearchDecorations, relativePath, readOnly, runSave]);
+  }, [relativePath]);
 
   return <div ref={containerRef} className="h-full min-h-0 w-full min-w-0" />;
-});
+}

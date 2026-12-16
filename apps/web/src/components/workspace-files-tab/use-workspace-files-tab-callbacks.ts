@@ -1,9 +1,22 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import type { WorkspaceEditorViewMode } from "@/lib/workspace-editor-navigation";
 import { normalizeWorkspaceEntryRel } from "@/lib/workspace-entry-path-sync";
 import { pathBasename } from "./helpers";
 import type { MarkdownViewMode, SelectedEntry } from "./types";
+
+function getSelectedEntryIdentity(selectedEntry: SelectedEntry): string {
+  if (!selectedEntry) {
+    return "";
+  }
+  if (selectedEntry.kind === "plan") {
+    return "plan";
+  }
+  if (selectedEntry.kind === "external") {
+    return `external\u0000${selectedEntry.absolutePath}`;
+  }
+  return `workspace\u0000${selectedEntry.relativePath}`;
+}
 
 export type UseWorkspaceFilesTabCallbacksOptions = {
   selectedEntry: SelectedEntry;
@@ -34,69 +47,75 @@ export function useWorkspaceFilesTabCallbacks({
   onFilesPlanChange,
   onFilesViewModeChange,
 }: UseWorkspaceFilesTabCallbacksOptions) {
-  const [monacoDirty, setMonacoDirty] = useState(false);
-  const prevSelectedEntryRef = useRef(selectedEntry);
+  const entryIdentity = getSelectedEntryIdentity(selectedEntry);
+  const [monacoDirtyState, setMonacoDirtyState] = useState<{
+    entryIdentity: string;
+    dirty: boolean;
+  }>({ entryIdentity: "", dirty: false });
+  const prevEntryIdentityRef = useRef<string | null>(null);
+  const lastReportedViewModeRef = useRef<WorkspaceEditorViewMode | null>(null);
 
-  const onTitleChangeRef = useRef(onTitleChange);
-  const onDirtyChangeRef = useRef(onDirtyChange);
-  const onFilesWorkspacePathChangeRef = useRef(onFilesWorkspacePathChange);
-  const onFilesPlanChangeRef = useRef(onFilesPlanChange);
-  const onFilesViewModeChangeRef = useRef(onFilesViewModeChange);
-  useLayoutEffect(() => {
-    onTitleChangeRef.current = onTitleChange;
-    onDirtyChangeRef.current = onDirtyChange;
-    onFilesWorkspacePathChangeRef.current = onFilesWorkspacePathChange;
-    onFilesPlanChangeRef.current = onFilesPlanChange;
-    onFilesViewModeChangeRef.current = onFilesViewModeChange;
+  const syncParentMetadata = useEffectEvent(
+    (entryChanged: boolean, previousWasNonNull: boolean, currentPlanLabel: string) => {
+      if (entryChanged) {
+        onDirtyChange?.(false);
+      }
+      if (!selectedEntry) {
+        if (previousWasNonNull) {
+          onTitleChange?.(undefined);
+          onFilesWorkspacePathChange?.(undefined);
+          onFilesPlanChange?.(false);
+        }
+        return;
+      }
+      if (selectedEntry.kind === "plan") {
+        onTitleChange?.(currentPlanLabel);
+        onFilesWorkspacePathChange?.(undefined);
+        onFilesPlanChange?.(true);
+      } else if (selectedEntry.kind === "external") {
+        onTitleChange?.(pathBasename(selectedEntry.absolutePath));
+        onFilesWorkspacePathChange?.(undefined);
+        onFilesPlanChange?.(false);
+      } else {
+        onTitleChange?.(pathBasename(selectedEntry.relativePath));
+        onFilesWorkspacePathChange?.(normalizeWorkspaceEntryRel(selectedEntry.relativePath));
+        onFilesPlanChange?.(false);
+      }
+    },
+  );
+
+  const syncFilesViewMode = useEffectEvent((viewMode: WorkspaceEditorViewMode) => {
+    onFilesViewModeChange?.(viewMode);
   });
 
   useEffect(() => {
-    const prev = prevSelectedEntryRef.current;
-    prevSelectedEntryRef.current = selectedEntry;
-    if (prev !== selectedEntry) {
-      onDirtyChangeRef.current?.(false);
-      setMonacoDirty(false);
-    }
-    if (!selectedEntry) {
-      if (prev !== null) {
-        onTitleChangeRef.current?.(undefined);
-        onFilesWorkspacePathChangeRef.current?.(undefined);
-        onFilesPlanChangeRef.current?.(false);
-      }
-    } else if (selectedEntry.kind === "plan") {
-      onTitleChangeRef.current?.(planLabel);
-      onFilesWorkspacePathChangeRef.current?.(undefined);
-      onFilesPlanChangeRef.current?.(true);
-    } else if (selectedEntry.kind === "external") {
-      onTitleChangeRef.current?.(pathBasename(selectedEntry.absolutePath));
-      onFilesWorkspacePathChangeRef.current?.(undefined);
-      onFilesPlanChangeRef.current?.(false);
-    } else {
-      onTitleChangeRef.current?.(pathBasename(selectedEntry.relativePath));
-      onFilesWorkspacePathChangeRef.current?.(
-        normalizeWorkspaceEntryRel(selectedEntry.relativePath),
-      );
-      onFilesPlanChangeRef.current?.(false);
-    }
-  }, [planLabel, selectedEntry]);
+    const previousIdentity = prevEntryIdentityRef.current;
+    const entryChanged = previousIdentity !== null && previousIdentity !== entryIdentity;
+    const previousWasNonNull = previousIdentity !== null && previousIdentity !== "";
+    syncParentMetadata(entryChanged, previousWasNonNull, planLabel);
+    return () => {
+      prevEntryIdentityRef.current = entryIdentity;
+    };
+  }, [entryIdentity, planLabel]);
 
   useEffect(() => {
-    if (!isPreviewVisible || docReadOnly) {
+    if (entryIdentity === "" || lastReportedViewModeRef.current === markdownViewMode) {
       return;
     }
-    const dirty = draftText !== savedText;
-    onDirtyChangeRef.current?.(dirty);
-  }, [draftText, docReadOnly, isPreviewVisible, savedText]);
+    lastReportedViewModeRef.current = markdownViewMode;
+    syncFilesViewMode(markdownViewMode);
+  }, [entryIdentity, markdownViewMode]);
 
-  useEffect(() => {
-    onFilesViewModeChangeRef.current?.(markdownViewMode);
-  }, [markdownViewMode]);
+  const onMonacoDirtyChange = useCallback(
+    (dirty: boolean) => {
+      setMonacoDirtyState({ entryIdentity, dirty });
+      onDirtyChange?.(dirty);
+    },
+    [entryIdentity, onDirtyChange],
+  );
 
-  const onMonacoDirtyChange = useCallback((dirty: boolean) => {
-    setMonacoDirty(dirty);
-    onDirtyChangeRef.current?.(dirty);
-  }, []);
-
+  const monacoDirty =
+    monacoDirtyState.entryIdentity === entryIdentity ? monacoDirtyState.dirty : false;
   const editorDirty = isPreviewVisible && !docReadOnly ? draftText !== savedText : monacoDirty;
 
   return {

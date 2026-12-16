@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import "@xterm/xterm/css/xterm.css";
@@ -36,19 +36,14 @@ export function WorkspaceTaskTerminalTab({
 }: WorkspaceTaskTerminalTabProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [terminal, setTerminal] = useState<Terminal | null>(null);
-  const onTitleChangeRef = useRef(onTitleChange);
-  const suspendResizeRef = useRef(suspendTerminalResize);
   const { t } = useTranslation();
-  const tRef = useRef(t);
-  useEffect(() => {
-    onTitleChangeRef.current = onTitleChange;
+  const handleTitleChange = useEffectEvent((title: string | undefined) => {
+    onTitleChange?.(title);
   });
-  useEffect(() => {
-    suspendResizeRef.current = suspendTerminalResize;
-  });
-  useEffect(() => {
-    tRef.current = t;
-  });
+  const formatExitedMessage = useEffectEvent((exitCode: number) =>
+    t("workspace.terminalExited", { exitCode }),
+  );
+  const isResizeSuspended = useEffectEvent(() => suspendTerminalResize);
 
   const canEmbed = Boolean(getElectronShellBridge());
 
@@ -61,9 +56,9 @@ export function WorkspaceTaskTerminalTab({
     const session = createWorkspaceTaskTerminalSession({
       container: el,
       bridge: shell,
-      onTitleChange: (title) => onTitleChangeRef.current?.(title),
-      exitedMessage: (exitCode) => tRef.current("workspace.terminalExited", { exitCode }),
-      isResizeSuspended: () => suspendResizeRef.current,
+      onTitleChange: handleTitleChange,
+      exitedMessage: formatExitedMessage,
+      isResizeSuspended,
     });
     setTerminal(session.terminal);
     registerTaskTerminal(tabId, { session, taskKey, running: false });

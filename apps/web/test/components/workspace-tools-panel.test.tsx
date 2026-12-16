@@ -10,8 +10,8 @@ if (typeof globalThis.ResizeObserver === "undefined") {
 
 import "./setup";
 
-import { render, screen } from "@testing-library/react";
-import { describe, expect, test, vi } from "vitest";
+import { act, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 vi.mock("@/components/workspace-files-tab", () => ({
   WorkspaceFilesTab: () => <div data-testid="files-tab-body" />,
@@ -33,7 +33,10 @@ import { TooltipProvider } from "@spiritagent/ui/tooltip";
 
 import { WorkspaceToolsDock } from "@/components/workspace-tools-panel";
 import { ThreadSidebarChromeProvider } from "@/contexts/thread-sidebar-chrome-context";
-import { WorkspaceToolsChromeProvider } from "@/contexts/workspace-tools-chrome-context";
+import {
+  useWorkspaceToolsChromeActions,
+  WorkspaceToolsChromeProvider,
+} from "@/contexts/workspace-tools-chrome-context";
 import type { WorkspaceToolTab } from "@/lib/workspace-tool-tabs";
 import { UiTestProviders } from "./ui-test-providers";
 
@@ -108,5 +111,104 @@ describe("WorkspaceToolsDock accessibility", () => {
       expect(panel.closest("[aria-live]")).toBeNull();
     }
     expect(container.querySelector("#workspace-tools-panel [aria-live]")).toBeNull();
+  });
+});
+
+describe("WorkspaceToolsDock focus request nonce", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  afterEach(() => {
+    localStorage.clear();
+  });
+
+  test("focuses panel on toggle, isolates focus requests per provider, and does not steal focus when exiting full screen", async () => {
+    const tabs: WorkspaceToolTab[] = [{ id: "files-1", kind: "built-in", builtInKind: "files" }];
+
+    let actionsA: ReturnType<typeof useWorkspaceToolsChromeActions> | null = null;
+    let actionsB: ReturnType<typeof useWorkspaceToolsChromeActions> | null = null;
+
+    function CaptureActions({
+      onCapture,
+    }: {
+      onCapture: (actions: ReturnType<typeof useWorkspaceToolsChromeActions>) => void;
+    }) {
+      onCapture(useWorkspaceToolsChromeActions());
+      return null;
+    }
+
+    const renderDock = (
+      onCapture: (actions: ReturnType<typeof useWorkspaceToolsChromeActions>) => void,
+    ) => (
+      <UiTestProviders>
+        <TooltipProvider>
+          <ThreadSidebarChromeProvider>
+            <WorkspaceToolsChromeProvider>
+              <CaptureActions onCapture={onCapture} />
+              <WorkspaceToolsDock
+                workspaceRoot="/workspace"
+                sessionKey="session-1"
+                plan={{ path: "", exists: false }}
+                tabs={tabs}
+                activeTabId="files-1"
+                onTabsChange={() => {}}
+                onActiveTabIdChange={() => {}}
+                widthRatio={0.4}
+                onWidthRatioChange={() => {}}
+                listExplorerChildren={noopListExplorerChildren}
+                readWorkspaceTextFile={noopReadTextFile}
+                writeWorkspaceTextFile={noopWriteTextFile}
+                readHostTextFile={noopReadTextFile}
+                writeHostTextFile={noopWriteTextFile}
+                readGitWorkingTree={noopReadGitWorkingTree}
+                readGitHistory={noopReadGitHistory}
+                readGitCommitMessage={noopReadGitCommitMessage}
+                submitGitChip={noopSubmitGitChip}
+              />
+            </WorkspaceToolsChromeProvider>
+          </ThreadSidebarChromeProvider>
+        </TooltipProvider>
+      </UiTestProviders>
+    );
+
+    const first = render(renderDock((actions) => (actionsA = actions)));
+    const second = render(renderDock((actions) => (actionsB = actions)));
+    await screen.findAllByTestId("files-tab-body");
+
+    const panelA = first.container.querySelector<HTMLElement>("#workspace-tools-panel")!;
+    const panelB = second.container.querySelector<HTMLElement>("#workspace-tools-panel")!;
+
+    const externalButton = document.createElement("button");
+    document.body.appendChild(externalButton);
+    externalButton.focus();
+    expect(document.activeElement).toBe(externalButton);
+
+    // Toggling provider A focuses panel A without leaking a focus request into provider B.
+    act(() => {
+      actionsA!.toggle();
+    });
+    expect(document.activeElement).toBe(panelA);
+
+    externalButton.focus();
+    act(() => {
+      actionsB!.openTools();
+    });
+    expect(document.activeElement).toBe(externalButton);
+    expect(document.activeElement).not.toBe(panelB);
+
+    // Entering full screen focuses panel A, but exiting back to docked must not steal focus back.
+    act(() => {
+      actionsA!.enterFullScreen();
+    });
+    expect(document.activeElement).toBe(panelA);
+
+    externalButton.focus();
+    act(() => {
+      actionsA!.toggleFullScreen();
+    });
+    expect(document.activeElement).toBe(externalButton);
+
+    externalButton.remove();
   });
 });

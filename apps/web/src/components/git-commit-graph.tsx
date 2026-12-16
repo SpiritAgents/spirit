@@ -4,7 +4,6 @@ import { LoaderCircle } from "@spiritagent/icons/loader-circle";
 import {
   memo,
   useCallback,
-  useEffect,
   useMemo,
   useRef,
   useState,
@@ -607,8 +606,6 @@ export function GitCommitGraph({
     [rows],
   );
   const scrollAreaRef = useRef<ComponentRef<typeof ScrollArea>>(null);
-  const loadMoreSentinelRef = useRef<HTMLDivElement>(null);
-  const loadMoreInFlightRef = useRef(false);
   const [commitContextMenuTarget, setCommitContextMenuTarget] = useState<GitCommitRecord | null>(
     null,
   );
@@ -630,37 +627,35 @@ export function GitCommitGraph({
     [commitByOid],
   );
 
-  useEffect(() => {
-    if (!hasMore || !onLoadMore || loadingMore) {
-      return;
-    }
-    const root = scrollAreaRef.current?.querySelector("[data-radix-scroll-area-viewport]");
-    const sentinel = loadMoreSentinelRef.current;
-    if (!root || !sentinel) {
-      return;
-    }
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (!entries.some((entry) => entry.isIntersecting)) {
-          return;
-        }
-        if (loadMoreInFlightRef.current || loadingMore) {
-          return;
-        }
-        loadMoreInFlightRef.current = true;
-        onLoadMore();
-      },
-      { root, rootMargin: "160px 0px" },
-    );
-    observer.observe(sentinel);
-    return () => observer.disconnect();
-  }, [hasMore, loadingMore, onLoadMore, rows.length]);
-
-  useEffect(() => {
-    if (!loadingMore) {
-      loadMoreInFlightRef.current = false;
-    }
-  }, [loadingMore]);
+  const loadMoreSentinelRef = useCallback(
+    (sentinel: HTMLDivElement | null) => {
+      if (!sentinel || !hasMore || loadingMore || !onLoadMore || rows.length === 0) {
+        return;
+      }
+      const root = sentinel.closest("[data-radix-scroll-area-viewport]");
+      if (!root) {
+        return;
+      }
+      let triggered = false;
+      const observer = new IntersectionObserver(
+        (entries) => {
+          if (!entries.some((entry) => entry.isIntersecting)) {
+            triggered = false;
+            return;
+          }
+          if (triggered) {
+            return;
+          }
+          triggered = true;
+          onLoadMore();
+        },
+        { root, rootMargin: "160px 0px" },
+      );
+      observer.observe(sentinel);
+      return () => observer.disconnect();
+    },
+    [hasMore, loadingMore, onLoadMore, rows.length],
+  );
 
   // oxlint-disable-next-line react/incompatible-library -- TanStack Virtual returns functions that React Compiler cannot safely memoize.
   const virtualizer = useVirtualizer({

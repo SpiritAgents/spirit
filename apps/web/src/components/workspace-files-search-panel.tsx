@@ -1,6 +1,15 @@
 import { ChevronRight } from "@spiritagent/icons/chevron-right";
 import { ChevronDown } from "@spiritagent/icons/chevron-down";
-import { useCallback, useEffect, useMemo, useRef, useState, memo, type ComponentRef } from "react";
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+  memo,
+  type ComponentRef,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { CaseSensitive, Regex, WholeWord } from "lucide-react";
@@ -114,7 +123,7 @@ export function WorkspaceFilesSearchPanel({
 }: WorkspaceFilesSearchPanelProps) {
   const { t } = useTranslation();
   const [query, setQuery] = useState("");
-  const [debouncedQuery, setDebouncedQuery] = useState("");
+  const [completedQuery, setCompletedQuery] = useState("");
   const [caseSensitive, setCaseSensitive] = useState(false);
   const [wholeWord, setWholeWord] = useState(false);
   const [isRegexp, setIsRegexp] = useState(false);
@@ -124,75 +133,91 @@ export function WorkspaceFilesSearchPanel({
   const [searchError, setSearchError] = useState("");
   const [expandedPaths, setExpandedPaths] = useState<ReadonlySet<string>>(() => new Set());
   const scrollAreaRef = useRef<ComponentRef<typeof ScrollArea>>(null);
-  useEffect(() => {
-    const handle = window.setTimeout(() => {
-      setDebouncedQuery(query.trim());
-    }, SEARCH_DEBOUNCE_MS);
-    return () => window.clearTimeout(handle);
-  }, [query]);
+
+  const trimmedQuery = query.trim();
+
+  const notifySearchSessionChange = useEffectEvent(
+    (
+      session: {
+        query: string;
+        matchesByPath: Map<string, WorkspaceContentSearchMatch[]>;
+      } | null,
+    ) => {
+      onSearchSessionChange?.(session);
+    },
+  );
+
+  const handleQueryChange = useCallback(
+    (nextQuery: string) => {
+      setQuery(nextQuery);
+      if (!nextQuery.trim()) {
+        setMatches([]);
+        setResultsTruncated(false);
+        setSearchError("");
+        setSearching(false);
+        setCompletedQuery("");
+        setExpandedPaths(new Set());
+        onSearchSessionChange?.(null);
+      }
+    },
+    [onSearchSessionChange],
+  );
 
   useEffect(() => {
-    if (!debouncedQuery) {
-      setMatches([]);
-      setResultsTruncated(false);
-      setSearchError("");
-      setSearching(false);
-      onSearchSessionChange?.(null);
+    if (!trimmedQuery) {
       return;
     }
 
     let cancelled = false;
-    setSearching(true);
-    setSearchError("");
+    const handle = window.setTimeout(() => {
+      setSearching(true);
+      setSearchError("");
 
-    void searchWorkspaceContent({
-      query: debouncedQuery,
-      caseSensitive,
-      wholeWord,
-      isRegexp,
-    })
-      .then((result) => {
-        if (cancelled) {
-          return;
-        }
-        setMatches(result.matches);
-        setResultsTruncated(result.truncated === true);
-        const matchesByPath = new Map<string, WorkspaceContentSearchMatch[]>();
-        const nextExpanded = new Set<string>();
-        for (const group of groupWorkspaceSearchMatches(result.matches)) {
-          const normalizedPath = normalizeWorkspaceEntryRel(group.relativePath);
-          matchesByPath.set(normalizedPath, group.matches);
-          nextExpanded.add(normalizedPath);
-        }
-        onSearchSessionChange?.({ query: debouncedQuery, matchesByPath });
-        setExpandedPaths(nextExpanded);
+      void searchWorkspaceContent({
+        query: trimmedQuery,
+        caseSensitive,
+        wholeWord,
+        isRegexp,
       })
-      .catch((error: unknown) => {
-        if (cancelled) {
-          return;
-        }
-        setMatches([]);
-        setResultsTruncated(false);
-        onSearchSessionChange?.(null);
-        setSearchError(error instanceof Error ? error.message : String(error));
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setSearching(false);
-        }
-      });
+        .then((result) => {
+          if (cancelled) {
+            return;
+          }
+          setMatches(result.matches);
+          setResultsTruncated(result.truncated === true);
+          setCompletedQuery(trimmedQuery);
+          const matchesByPath = new Map<string, WorkspaceContentSearchMatch[]>();
+          const nextExpanded = new Set<string>();
+          for (const group of groupWorkspaceSearchMatches(result.matches)) {
+            const normalizedPath = normalizeWorkspaceEntryRel(group.relativePath);
+            matchesByPath.set(normalizedPath, group.matches);
+            nextExpanded.add(normalizedPath);
+          }
+          notifySearchSessionChange({ query: trimmedQuery, matchesByPath });
+          setExpandedPaths(nextExpanded);
+        })
+        .catch((error: unknown) => {
+          if (cancelled) {
+            return;
+          }
+          setMatches([]);
+          setResultsTruncated(false);
+          setCompletedQuery("");
+          notifySearchSessionChange(null);
+          setSearchError(error instanceof Error ? error.message : String(error));
+        })
+        .finally(() => {
+          if (!cancelled) {
+            setSearching(false);
+          }
+        });
+    }, SEARCH_DEBOUNCE_MS);
 
     return () => {
       cancelled = true;
+      window.clearTimeout(handle);
     };
-  }, [
-    caseSensitive,
-    debouncedQuery,
-    isRegexp,
-    onSearchSessionChange,
-    searchWorkspaceContent,
-    wholeWord,
-  ]);
+  }, [caseSensitive, isRegexp, searchWorkspaceContent, trimmedQuery, wholeWord]);
 
   const groups = useMemo(() => groupWorkspaceSearchMatches(matches), [matches]);
 
@@ -263,7 +288,7 @@ export function WorkspaceFilesSearchPanel({
         <div className={cn("relative", DESKTOP_OVERLAY_LIST_FILTER_INPUT_SHELL)}>
           <Input
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => handleQueryChange(event.target.value)}
             placeholder={t("workspace.fileSearchPlaceholder")}
             className={cn(DESKTOP_FORM_INPUT_INNER, "ps-2 pe-[5.5rem]")}
             aria-label={t("workspace.fileSearch")}
@@ -345,7 +370,11 @@ export function WorkspaceFilesSearchPanel({
             })}
           </p>
         ) : null}
-        {!searching && !searchError && debouncedQuery && groups.length === 0 ? (
+        {!searching &&
+        !searchError &&
+        trimmedQuery &&
+        completedQuery === trimmedQuery &&
+        groups.length === 0 ? (
           <p role="status" className="shrink-0 px-3 py-2 text-xs text-muted-foreground">
             {t("workspace.fileSearchNoResults")}
           </p>

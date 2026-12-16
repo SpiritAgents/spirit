@@ -74,18 +74,27 @@ export function WorkspaceGitTab({
   className,
 }: WorkspaceGitTabProps) {
   const { t } = useTranslation();
-  const [workingTree, setWorkingTree] = useState<GitWorkingTreeSnapshot | null>(null);
-  const [history, setHistory] = useState<GitHistorySnapshot | null>(null);
-  const [loadingTree, setLoadingTree] = useState(false);
-  const [loadingHistory, setLoadingHistory] = useState(false);
-  const [loadingMoreHistory, setLoadingMoreHistory] = useState(false);
-  const [treeError, setTreeError] = useState("");
-  const [historyError, setHistoryError] = useState("");
+  const [workingTreeState, setWorkingTreeState] = useState<{
+    resolvedKey: number;
+    snapshot: GitWorkingTreeSnapshot | null;
+    error: string;
+  }>({
+    resolvedKey: 0,
+    snapshot: null,
+    error: "",
+  });
+  const [historyState, setHistoryState] = useState<{
+    resolvedKey: number;
+    snapshot: GitHistorySnapshot | null;
+    error: string;
+  }>({
+    resolvedKey: 0,
+    snapshot: null,
+    error: "",
+  });
+  const [loadingMoreForKey, setLoadingMoreForKey] = useState<number | null>(null);
   const [loadingCommitMessage, setLoadingCommitMessage] = useState(false);
   const [commitMessageError, setCommitMessageError] = useState("");
-  const prevTabActiveRef = useRef(false);
-  const prevBranchRef = useRef<string | undefined>(undefined);
-  const prevHasChangesRef = useRef<boolean | undefined>(undefined);
 
   const [mergeButtonFlashMerged, setMergeButtonFlashMerged] = useState(false);
   const mergeFlashTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -99,15 +108,12 @@ export function WorkspaceGitTab({
     latestChangesPaneHeightPxRef.current = changesPaneHeightPx;
   }, [changesPaneHeightPx]);
   const [splitContainerHeightPx, setSplitContainerHeightPx] = useState(0);
-  // The working-tree and history effects each track activation on their own ref, so
-  // neither consumes the other's activation edge.
-  const workingTreeTabActiveRef = useRef(false);
-  const lastWorkingTreeRevisionRef = useRef<number | undefined>(undefined);
+  const workingTreeRequestIdRef = useRef(0);
+  const historyRequestIdRef = useRef(0);
   const [isResizingSplit, setIsResizingSplit] = useState(false);
   const splitDragRef = useRef<{ startY: number; startHeight: number } | null>(null);
   const hasInitializedSplitFromStorageRef = useRef(false);
   const historyLoadMoreInFlightRef = useRef(false);
-  const hasLoadedWorkingTreeRef = useRef(false);
 
   const clampChangesPaneHeight = useCallback((height: number): number => {
     const container = splitContainerRef.current;
@@ -307,40 +313,76 @@ export function WorkspaceGitTab({
       : t("workspace.git.pushDisabledNoRemote")
     : undefined;
 
-  const loadWorkingTree = useCallback(async () => {
-    const showLoadingIndicator = !hasLoadedWorkingTreeRef.current;
-    if (showLoadingIndicator) {
-      setLoadingTree(true);
-    }
-    setTreeError("");
-    try {
-      const next = await readGitWorkingTree();
-      setWorkingTree(next);
-      hasLoadedWorkingTreeRef.current = true;
-    } catch (loadError) {
-      setTreeError(describeError(loadError));
-      setWorkingTree(null);
-      hasLoadedWorkingTreeRef.current = false;
-    } finally {
-      if (showLoadingIndicator) {
-        setLoadingTree(false);
-      }
-    }
-  }, [readGitWorkingTree]);
+  const gitRevision = gitSnapshot?.revision;
+  const [workingTreeTrigger, setWorkingTreeTrigger] = useState(() => ({
+    key: isActive ? 1 : 0,
+    isActive,
+    readGitWorkingTree,
+    revision: gitRevision,
+  }));
 
-  const loadHistory = useCallback(async () => {
-    setLoadingHistory(true);
-    setHistoryError("");
-    try {
-      const next = await readGitHistory();
-      setHistory(next);
-    } catch (loadError) {
-      setHistoryError(describeError(loadError));
-      setHistory(null);
-    } finally {
-      setLoadingHistory(false);
-    }
-  }, [readGitHistory]);
+  if (
+    workingTreeTrigger.isActive !== isActive ||
+    workingTreeTrigger.readGitWorkingTree !== readGitWorkingTree ||
+    workingTreeTrigger.revision !== gitRevision
+  ) {
+    setWorkingTreeTrigger({
+      key: isActive ? workingTreeTrigger.key + 1 : workingTreeTrigger.key,
+      isActive,
+      readGitWorkingTree,
+      revision: gitRevision,
+    });
+  }
+
+  const gitBranch = gitSnapshot?.branch;
+  const gitHasChanges = gitSnapshot?.hasChanges;
+  const [historyTrigger, setHistoryTrigger] = useState(() => ({
+    revision: isActive ? 1 : 0,
+    isActive,
+    readGitHistory,
+    branch: gitBranch,
+    hasChanges: gitHasChanges,
+  }));
+
+  if (
+    historyTrigger.isActive !== isActive ||
+    historyTrigger.readGitHistory !== readGitHistory ||
+    historyTrigger.branch !== gitBranch ||
+    historyTrigger.hasChanges !== gitHasChanges
+  ) {
+    const becameActive = !historyTrigger.isActive && isActive;
+    const readerChanged = isActive && historyTrigger.readGitHistory !== readGitHistory;
+    const branchChanged =
+      isActive && historyTrigger.branch !== undefined && historyTrigger.branch !== gitBranch;
+    const clearedChanges =
+      isActive && historyTrigger.hasChanges === true && gitHasChanges === false;
+    setHistoryTrigger({
+      revision:
+        becameActive || readerChanged || branchChanged || clearedChanges
+          ? historyTrigger.revision + 1
+          : historyTrigger.revision,
+      isActive,
+      readGitHistory,
+      branch: gitBranch,
+      hasChanges: gitHasChanges,
+    });
+  }
+
+  const workingTree = workingTreeState.snapshot;
+  const loadingTree =
+    isActive &&
+    workingTreeTrigger.key > 0 &&
+    workingTreeState.resolvedKey !== workingTreeTrigger.key &&
+    workingTreeState.snapshot === null;
+  const treeError =
+    workingTreeState.resolvedKey === workingTreeTrigger.key ? workingTreeState.error : "";
+
+  const history = historyState.snapshot;
+  const loadingHistory =
+    isActive && historyTrigger.revision > 0 && historyState.resolvedKey !== historyTrigger.revision;
+  const loadingMoreHistory = isActive && loadingMoreForKey === historyTrigger.revision;
+  const historyError =
+    historyState.resolvedKey === historyTrigger.revision ? historyState.error : "";
 
   const loadMoreHistory = useCallback(async () => {
     if (historyLoadMoreInFlightRef.current || loadingMoreHistory || loadingHistory) {
@@ -349,58 +391,103 @@ export function WorkspaceGitTab({
     if (!history?.hasMore || history.logCommits.length === 0) {
       return;
     }
+    const fetchKey = historyTrigger.revision;
+    const requestId = ++historyRequestIdRef.current;
     historyLoadMoreInFlightRef.current = true;
-    setLoadingMoreHistory(true);
-    setHistoryError("");
+    setLoadingMoreForKey(fetchKey);
+    setHistoryState((prev) =>
+      prev.resolvedKey === fetchKey && prev.error !== "" ? { ...prev, error: "" } : prev,
+    );
     try {
       const next = await readGitHistory({
         skip: history.logCommits.length,
         existingLogCommits: history.logCommits,
       });
-      setHistory(next);
+      if (historyRequestIdRef.current !== requestId) {
+        return;
+      }
+      setHistoryState({ resolvedKey: fetchKey, snapshot: next, error: "" });
     } catch (loadError) {
-      setHistoryError(describeError(loadError));
+      if (historyRequestIdRef.current !== requestId) {
+        return;
+      }
+      setHistoryState((prev) => ({
+        ...prev,
+        resolvedKey: fetchKey,
+        error: describeError(loadError),
+      }));
     } finally {
+      if (historyRequestIdRef.current === requestId) {
+        historyLoadMoreInFlightRef.current = false;
+        setLoadingMoreForKey((current) => (current === fetchKey ? null : current));
+      }
+    }
+  }, [history, historyTrigger.revision, loadingHistory, loadingMoreHistory, readGitHistory]);
+
+  useEffect(() => {
+    const fetchKey = workingTreeTrigger.key;
+    if (!isActive || fetchKey === 0) {
+      workingTreeRequestIdRef.current += 1;
+      return;
+    }
+    const requestId = ++workingTreeRequestIdRef.current;
+    let cancelled = false;
+    void readGitWorkingTree()
+      .then((next) => {
+        if (cancelled || workingTreeRequestIdRef.current !== requestId) {
+          return;
+        }
+        setWorkingTreeState({ resolvedKey: fetchKey, snapshot: next, error: "" });
+      })
+      .catch((loadError: unknown) => {
+        if (cancelled || workingTreeRequestIdRef.current !== requestId) {
+          return;
+        }
+        setWorkingTreeState({
+          resolvedKey: fetchKey,
+          snapshot: null,
+          error: describeError(loadError),
+        });
+      });
+    return () => {
+      cancelled = true;
+      workingTreeRequestIdRef.current += 1;
+    };
+  }, [isActive, readGitWorkingTree, workingTreeTrigger.key]);
+
+  useEffect(() => {
+    const fetchKey = historyTrigger.revision;
+    if (!isActive || fetchKey === 0) {
+      historyRequestIdRef.current += 1;
       historyLoadMoreInFlightRef.current = false;
-      setLoadingMoreHistory(false);
-    }
-  }, [history, loadingHistory, loadingMoreHistory, readGitHistory]);
-
-  useEffect(() => {
-    if (!isActive) {
-      workingTreeTabActiveRef.current = false;
       return;
     }
-    const revision = gitSnapshot?.revision;
-    if (workingTreeTabActiveRef.current && lastWorkingTreeRevisionRef.current === revision) {
-      return;
-    }
-    workingTreeTabActiveRef.current = true;
-    lastWorkingTreeRevisionRef.current = revision;
-    queueMicrotask(() => void loadWorkingTree());
-  }, [isActive, loadWorkingTree, gitSnapshot?.revision]);
-
-  useEffect(() => {
-    if (!isActive) {
-      prevTabActiveRef.current = false;
-      return;
-    }
-
-    const becameActive = !prevTabActiveRef.current;
-    prevTabActiveRef.current = true;
-
-    const branch = gitSnapshot?.branch;
-    const branchChanged = prevBranchRef.current !== undefined && prevBranchRef.current !== branch;
-    prevBranchRef.current = branch;
-
-    const hadChanges = prevHasChangesRef.current;
-    const clearedChanges = hadChanges === true && gitSnapshot?.hasChanges === false;
-    prevHasChangesRef.current = gitSnapshot?.hasChanges;
-
-    if (becameActive || branchChanged || clearedChanges) {
-      void loadHistory();
-    }
-  }, [isActive, loadHistory, gitSnapshot?.branch, gitSnapshot?.hasChanges]);
+    const requestId = ++historyRequestIdRef.current;
+    historyLoadMoreInFlightRef.current = false;
+    let cancelled = false;
+    void readGitHistory()
+      .then((next) => {
+        if (cancelled || historyRequestIdRef.current !== requestId) {
+          return;
+        }
+        setHistoryState({ resolvedKey: fetchKey, snapshot: next, error: "" });
+      })
+      .catch((loadError: unknown) => {
+        if (cancelled || historyRequestIdRef.current !== requestId) {
+          return;
+        }
+        setHistoryState({
+          resolvedKey: fetchKey,
+          snapshot: null,
+          error: describeError(loadError),
+        });
+      });
+    return () => {
+      cancelled = true;
+      historyRequestIdRef.current += 1;
+      historyLoadMoreInFlightRef.current = false;
+    };
+  }, [historyTrigger.revision, isActive, readGitHistory]);
 
   useEffect(() => {
     return () => {

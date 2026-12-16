@@ -1,7 +1,6 @@
 import { resizeCursor, useDragResizeCursor } from "@spiritagent/ui/resize-cursor";
 import {
   useCallback,
-  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -28,7 +27,6 @@ export function useFileTreeResize() {
   const [fileTreeWidthPx, setFileTreeWidthPx] = useState(() => readWorkspaceFilesTreeWidthPx());
   const [isResizingFileTree, setIsResizingFileTree] = useState(false);
   const [splitContainerWidthPx, setSplitContainerWidthPx] = useState(0);
-  const [splitContainerElement, setSplitContainerElement] = useState<HTMLDivElement | null>(null);
   const fileTreeDragCursor = useDragResizeCursor();
 
   useLayoutEffect(() => {
@@ -37,7 +35,24 @@ export function useFileTreeResize() {
 
   const handleSplitContainerRef = useCallback((node: HTMLDivElement | null) => {
     splitContainerRef.current = node;
-    setSplitContainerElement(node);
+    if (!node) {
+      return;
+    }
+    const syncContainerWidth = () => {
+      setSplitContainerWidthPx(node.clientWidth);
+    };
+    syncContainerWidth();
+    if (typeof ResizeObserver === "undefined") {
+      return () => {
+        splitContainerRef.current = null;
+      };
+    }
+    const observer = new ResizeObserver(syncContainerWidth);
+    observer.observe(node);
+    return () => {
+      observer.disconnect();
+      splitContainerRef.current = null;
+    };
   }, []);
 
   const maxFileTreeWidthPx = useMemo(
@@ -53,20 +68,6 @@ export function useFileTreeResize() {
       Math.min(maxFileTreeWidthPx, Math.max(WORKSPACE_FILES_TREE_MIN_WIDTH_PX, value)),
     [maxFileTreeWidthPx],
   );
-
-  useEffect(() => {
-    const container = splitContainerElement;
-    if (!container) {
-      return;
-    }
-    const syncContainerWidth = () => {
-      setSplitContainerWidthPx(container.clientWidth);
-    };
-    syncContainerWidth();
-    const observer = new ResizeObserver(syncContainerWidth);
-    observer.observe(container);
-    return () => observer.disconnect();
-  }, [splitContainerElement]);
 
   if (fileTreeWidthPx > maxFileTreeWidthPx) {
     setFileTreeWidthPx(clampFileTreeWidth(fileTreeWidthPx));

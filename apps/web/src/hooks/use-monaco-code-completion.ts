@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef } from "react";
+import { useEffect, useEffectEvent } from "react";
 
 import {
   codeCompletionOperationToInlineItemAtCursor,
@@ -8,7 +8,7 @@ import {
   codeCompletionOperationToDeleteDiffPreviewAtCursor,
   type InlineDeleteDiffPreviewSpec,
 } from "@spiritagent/code-completion/delete-diff-preview";
-import * as monaco from "monaco-editor";
+import * as monaco from "monaco-editor/esm/vs/editor/editor.api";
 
 import { useHostApi } from "@/hooks/useHostApi";
 import {
@@ -23,6 +23,24 @@ const COMPLETION_DEBOUNCE_MS = 600;
 const JOURNAL_DEBOUNCE_MS = 500;
 const CURSOR_AFTER_CONTENT_GRACE_MS = 50;
 const DELETE_PREVIEW_CONTEXT_KEY = "spirit.codeCompletion.deletePreviewActive";
+const DELETE_PREVIEW_ACCEPT_ACTION_ID = "spirit.codeCompletion.acceptDeletePreview";
+
+const deletePreviewContextKeys = new WeakMap<
+  monaco.editor.IStandaloneCodeEditor,
+  monaco.editor.IContextKey<boolean>
+>();
+
+function getOrCreateDeletePreviewContextKey(
+  editor: monaco.editor.IStandaloneCodeEditor,
+): monaco.editor.IContextKey<boolean> {
+  const existing = deletePreviewContextKeys.get(editor);
+  if (existing) {
+    return existing;
+  }
+  const created = editor.createContextKey<boolean>(DELETE_PREVIEW_CONTEXT_KEY, false);
+  deletePreviewContextKeys.set(editor, created);
+  return created;
+}
 
 type PendingFetch = {
   position: monaco.Position;
@@ -89,26 +107,12 @@ export function useMonacoCodeCompletion(options: {
   const { editor, relativePath, enabled, readOnly, baselineText } = options;
   const { api } = useHostApi();
   const readFileState = useEffectEvent(() => ({ relativePath, baselineText }));
-  const cacheRef = useRef<CompletionCache | null>(null);
-  const deletePreviewRef = useRef<DeletePreviewState | null>(null);
-  const deletePreviewActiveRef = useRef<monaco.editor.IContextKey<boolean> | null>(null);
-  const acceptDeletePreviewRef = useRef<(() => void) | null>(null);
-  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const fetchTokenRef = useRef(0);
-  const fetchInFlightRef = useRef(false);
-  const pendingFetchRef = useRef<PendingFetch | null>(null);
-  const scheduledTargetRef = useRef<{ line: number; column: number } | null>(null);
-  const lastContentChangeAtRef = useRef(0);
 
-  // The context key and Tab command are created once per editor instance: the context key belongs to
-  // that editor's contextKeyService; caching across instances would write state to a destroyed editor,
-  // silently breaking Tab accept after a rebuild. addCommand cannot be unregistered, so it can only be
-  // destroyed together with the editor.
   useEffect(() => {
-    if (!editor) {
-      deletePreviewActiveRef.current = null;
+    if (!editor || !api || readOnly || !enabled) {
       return;
     }
+
     // The editor arrives via React state, which lags its real lifecycle: the owning effect in
     // WorkspaceMonacoEditor disposes the instance synchronously while the state update that would
     // clear this prop only lands in a later render, so this effect can mount against an editor
@@ -117,45 +121,36 @@ export function useMonacoCodeCompletion(options: {
     if (editor.getModel() === null) {
       return;
     }
-    deletePreviewActiveRef.current = editor.createContextKey<boolean>(
-      DELETE_PREVIEW_CONTEXT_KEY,
-      false,
-    );
-    editor.addCommand(
-      monaco.KeyCode.Tab,
-      () => {
-        acceptDeletePreviewRef.current?.();
-      },
-      DELETE_PREVIEW_CONTEXT_KEY,
-    );
-    return () => {
-      deletePreviewActiveRef.current = null;
-    };
-  }, [editor]);
-
-  useEffect(() => {
-    if (!editor || !api || readOnly || !enabled) {
-      return;
-    }
 
     const languageId = monacoLanguageId(relativePath);
-    const deletePreviewActiveKey = deletePreviewActiveRef.current;
-    if (!deletePreviewActiveKey) {
-      return;
-    }
+    const deletePreviewActiveKey = getOrCreateDeletePreviewContextKey(editor);
+    deletePreviewActiveKey.set(false);
+
+    let disposed = false;
+    let cache: CompletionCache | null = null;
+    let deletePreview: DeletePreviewState | null = null;
+    let debounceTimer: ReturnType<typeof setTimeout> | undefined;
+    let fetchToken = 0;
+    let fetchInFlight = false;
+    let pendingFetch: PendingFetch | null = null;
+    let scheduledTarget: { line: number; column: number } | null = null;
+    let lastContentChangeAt = 0;
 
     const clearInlineGhostCache = () => {
-      cacheRef.current = null;
+      cache = null;
     };
 
     const clearDeletePreview = () => {
-      const state = deletePreviewRef.current;
+      const state = deletePreview;
+      deletePreview = null;
+      if (editor.getModel() === null) {
+        return;
+      }
       if (state) {
         state.decorations.clear();
         if (state.widget) {
           editor.removeContentWidget(state.widget);
         }
-        deletePreviewRef.current = null;
       }
       deletePreviewActiveKey.set(false);
     };
@@ -166,6 +161,9 @@ export function useMonacoCodeCompletion(options: {
     };
 
     const showDeletePreview = (spec: InlineDeleteDiffPreviewSpec) => {
+      if (disposed || editor.getModel() === null) {
+        return;
+      }
       clearAllPreviews();
       const decorations = editor.createDecorationsCollection([deletePreviewDecoration(spec)]);
       let widget: DeleteDiffPreviewWidget | null = null;
@@ -173,27 +171,36 @@ export function useMonacoCodeCompletion(options: {
         widget = new DeleteDiffPreviewWidget(editor, spec);
         editor.addContentWidget(widget);
       }
-      deletePreviewRef.current = { spec, decorations, widget };
+      deletePreview = { spec, decorations, widget };
       deletePreviewActiveKey.set(true);
     };
 
     const acceptDeletePreview = () => {
-      const state = deletePreviewRef.current;
-      if (!state) {
+      const state = deletePreview;
+      if (!state || disposed || editor.getModel() === null) {
         return;
       }
       applyDeletePreviewEdit(editor, state.spec);
       clearDeletePreview();
     };
-    acceptDeletePreviewRef.current = acceptDeletePreview;
+
+    const acceptActionDisposable = editor.addAction({
+      id: DELETE_PREVIEW_ACCEPT_ACTION_ID,
+      label: "Accept Code Completion Delete Preview",
+      precondition: DELETE_PREVIEW_CONTEXT_KEY,
+      keybindings: [monaco.KeyCode.Tab],
+      run: () => {
+        acceptDeletePreview();
+      },
+    });
 
     const executeFetch = async (
       requestPosition: monaco.Position,
       model: monaco.editor.ITextModel,
     ) => {
-      const fetchToken = ++fetchTokenRef.current;
+      const currentToken = ++fetchToken;
       await api.abortCodeCompletion();
-      if (fetchToken !== fetchTokenRef.current) {
+      if (disposed || currentToken !== fetchToken || editor.getModel() === null) {
         return;
       }
 
@@ -206,7 +213,7 @@ export function useMonacoCodeCompletion(options: {
           cursorColumn: requestPosition.column,
         });
 
-        if (fetchToken !== fetchTokenRef.current) {
+        if (disposed || currentToken !== fetchToken || editor.getModel() !== model) {
           return;
         }
 
@@ -245,58 +252,64 @@ export function useMonacoCodeCompletion(options: {
           return;
         }
 
-        cacheRef.current = {
+        cache = {
           line: requestPosition.lineNumber,
           column: requestPosition.column,
           items: [item],
         };
         editor.trigger(null, "editor.action.inlineSuggest.trigger", {});
       } catch (error) {
-        if (!isMonacoCanceled(error)) {
+        if (!disposed && !isMonacoCanceled(error)) {
           console.warn("[code-completion] fetch failed:", error);
         }
       }
     };
 
     const drainFetchQueue = async () => {
-      if (fetchInFlightRef.current) {
+      if (disposed || fetchInFlight) {
         return;
       }
-      const pending = pendingFetchRef.current;
+      const pending = pendingFetch;
       if (!pending) {
         return;
       }
-      pendingFetchRef.current = null;
-      fetchInFlightRef.current = true;
+      pendingFetch = null;
+      fetchInFlight = true;
       try {
         await executeFetch(pending.position, pending.model);
       } finally {
-        fetchInFlightRef.current = false;
-        if (pendingFetchRef.current) {
+        fetchInFlight = false;
+        if (!disposed && pendingFetch) {
           void drainFetchQueue();
         }
       }
     };
 
     const scheduleFetch = (position: monaco.Position, model: monaco.editor.ITextModel) => {
+      if (disposed) {
+        return;
+      }
       const target = { line: position.lineNumber, column: position.column };
       const alreadyScheduled =
-        scheduledTargetRef.current?.line === target.line &&
-        scheduledTargetRef.current?.column === target.column &&
-        (debounceTimerRef.current !== undefined || fetchInFlightRef.current);
+        scheduledTarget?.line === target.line &&
+        scheduledTarget?.column === target.column &&
+        (debounceTimer !== undefined || fetchInFlight);
       if (alreadyScheduled) {
         return;
       }
 
-      scheduledTargetRef.current = target;
-      if (debounceTimerRef.current !== undefined) {
-        clearTimeout(debounceTimerRef.current);
+      scheduledTarget = target;
+      if (debounceTimer !== undefined) {
+        clearTimeout(debounceTimer);
       }
-      debounceTimerRef.current = setTimeout(() => {
-        debounceTimerRef.current = undefined;
-        pendingFetchRef.current = { position, model };
-        if (fetchInFlightRef.current) {
-          fetchTokenRef.current += 1;
+      debounceTimer = setTimeout(() => {
+        debounceTimer = undefined;
+        if (disposed) {
+          return;
+        }
+        pendingFetch = { position, model };
+        if (fetchInFlight) {
+          fetchToken += 1;
           void api.abortCodeCompletion();
         }
         void drainFetchQueue();
@@ -305,10 +318,9 @@ export function useMonacoCodeCompletion(options: {
 
     const provider = monaco.languages.registerInlineCompletionsProvider(languageId, {
       provideInlineCompletions: (model, position) => {
-        if (model !== editor.getModel()) {
+        if (disposed || model !== editor.getModel()) {
           return { items: [] };
         }
-        const cache = cacheRef.current;
         if (cache && cache.line === position.lineNumber && cache.column === position.column) {
           return { items: cache.items, enableForwardStability: true };
         }
@@ -324,14 +336,14 @@ export function useMonacoCodeCompletion(options: {
       if (!position || !model) {
         return;
       }
-      lastContentChangeAtRef.current = Date.now();
+      lastContentChangeAt = Date.now();
       clearAllPreviews();
-      scheduledTargetRef.current = null;
+      scheduledTarget = null;
       scheduleFetch(position, model);
     });
 
     const cursorDisposable = editor.onDidChangeCursorPosition((event) => {
-      if (Date.now() - lastContentChangeAtRef.current < CURSOR_AFTER_CONTENT_GRACE_MS) {
+      if (Date.now() - lastContentChangeAt < CURSOR_AFTER_CONTENT_GRACE_MS) {
         return;
       }
       const model = editor.getModel();
@@ -339,23 +351,23 @@ export function useMonacoCodeCompletion(options: {
         return;
       }
       clearAllPreviews();
-      scheduledTargetRef.current = null;
+      scheduledTarget = null;
       scheduleFetch(event.position, model);
     });
 
     return () => {
-      acceptDeletePreviewRef.current = null;
+      disposed = true;
+      acceptActionDisposable.dispose();
       contentDisposable.dispose();
       cursorDisposable.dispose();
-      if (debounceTimerRef.current !== undefined) {
-        clearTimeout(debounceTimerRef.current);
-        debounceTimerRef.current = undefined;
+      if (debounceTimer !== undefined) {
+        clearTimeout(debounceTimer);
+        debounceTimer = undefined;
       }
       provider.dispose();
-      fetchTokenRef.current += 1;
-      pendingFetchRef.current = null;
-      fetchInFlightRef.current = false;
-      scheduledTargetRef.current = null;
+      fetchToken += 1;
+      pendingFetch = null;
+      scheduledTarget = null;
       clearAllPreviews();
       void api.abortCodeCompletion();
     };
