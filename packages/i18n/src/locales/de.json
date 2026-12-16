@@ -625,6 +625,16 @@
     "searchModels": "Modelle suchen",
     "modelPickerReasoningEffort": "Denkaufwand",
     "modelPickerEffort": "Aufwand",
+    "modelPickerEffortValues": {
+      "default": "Standard",
+      "none": "Keine",
+      "minimal": "Minimal",
+      "low": "Niedrig",
+      "medium": "Mittel",
+      "high": "Hoch",
+      "xhigh": "Sehr hoch",
+      "max": "Maximal"
+    },
     "modelPickerReasoningModeStandard": "Standard",
     "modelPickerReasoningModePro": "Pro",
     "modelPickerThinking": "Denken",

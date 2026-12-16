@@ -625,6 +625,16 @@
     "searchModels": "Buscar modelos",
     "modelPickerReasoningEffort": "Esfuerzo de razonamiento",
     "modelPickerEffort": "Esfuerzo",
+    "modelPickerEffortValues": {
+      "default": "Predeterminado",
+      "none": "Ninguno",
+      "minimal": "Mínimo",
+      "low": "Bajo",
+      "medium": "Medio",
+      "high": "Alto",
+      "xhigh": "Muy alto",
+      "max": "Máximo"
+    },
     "modelPickerReasoningModeStandard": "Estándar",
     "modelPickerReasoningModePro": "Pro",
     "modelPickerThinking": "Pensando",

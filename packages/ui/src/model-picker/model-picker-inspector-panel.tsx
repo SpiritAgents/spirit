@@ -154,7 +154,7 @@ export function ModelPickerInspectorPanel({
     !showThinkingSwitch;
 
   const showEffort = !profileUnknown && showsEffortControl(model, catalogEntry);
-  const effortOptions = declaredEffortOptions(model, catalogEntry);
+  const effortOptions = declaredEffortOptions(model, catalogEntry, labels.effortValue);
   const effortInvalid = !profileUnknown && isEffortOutOfRange(model, catalogEntry);
   const displayedEffort = selectedModelEffort(model);
 
@@ -440,7 +440,7 @@ export function ModelPickerInspectorPanel({
             >
               <SelectValue>
                 {effortOptions.find((option) => option.value === displayedEffort)?.label ??
-                  modelEffortOptionLabel(displayedEffort)}
+                  modelEffortOptionLabel(displayedEffort, labels.effortValue)}
               </SelectValue>
             </SelectTrigger>
             <SelectContent className={INSPECTOR_SELECT_CONTENT_CLASS}>
@@ -451,7 +451,9 @@ export function ModelPickerInspectorPanel({
                   </SelectItem>
                 ))
               ) : (
-                <SelectItem value="default">{modelEffortOptionLabel("default")}</SelectItem>
+                <SelectItem value="default">
+                  {modelEffortOptionLabel("default", labels.effortValue)}
+                </SelectItem>
               )}
             </SelectContent>
           </Select>

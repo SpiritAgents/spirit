@@ -625,6 +625,16 @@
     "searchModels": "搜尋模型",
     "modelPickerReasoningEffort": "推理強度",
     "modelPickerEffort": "強度",
+    "modelPickerEffortValues": {
+      "default": "預設",
+      "none": "無",
+      "minimal": "極低",
+      "low": "低",
+      "medium": "中",
+      "high": "高",
+      "xhigh": "超高",
+      "max": "最高"
+    },
     "modelPickerReasoningModeStandard": "標準",
     "modelPickerReasoningModePro": "Pro",
     "modelPickerThinking": "思考",

@@ -644,6 +644,16 @@
     "searchModels": "ابحث في النماذج",
     "modelPickerReasoningEffort": "جهد الاستدلال",
     "modelPickerEffort": "الجهد",
+    "modelPickerEffortValues": {
+      "default": "افتراضي",
+      "none": "بلا",
+      "minimal": "أدنى",
+      "low": "منخفض",
+      "medium": "متوسط",
+      "high": "مرتفع",
+      "xhigh": "مرتفع جدًا",
+      "max": "أقصى"
+    },
     "modelPickerReasoningModeStandard": "قياسي",
     "modelPickerReasoningModePro": "احترافي",
     "modelPickerThinking": "التفكير",

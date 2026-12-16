@@ -1,7 +1,8 @@
 import { createContext, useContext } from "react";
 
 import type { LabelTranslator } from "../composer/labels.js";
-import type { ModelServiceTier } from "./types.js";
+import { modelEffortOptionLabel } from "./model-picker-controls.js";
+import type { EffortToken, ModelServiceTier } from "./types.js";
 
 /** All user-visible copy of the model picker family; hosts localize via their i18n. */
 export type ModelPickerLabels = {
@@ -13,6 +14,8 @@ export type ModelPickerLabels = {
   notThinking?: string;
   thinkingRequiredForEffort: string;
   effort: string;
+  /** Label of a reasoning effort token (dropdown options and trigger suffix). */
+  effortValue?: (effort: EffortToken) => string;
   mode: string;
   /** Label of a profile-declared mode value (dropdown options and trigger suffix). */
   modeValue: (mode: string) => string;
@@ -121,6 +124,10 @@ export function buildModelPickerLabels(t: LabelTranslator): ModelPickerLabels {
     notThinking: t("app.modelPickerNotThinking", { defaultValue: "No Thinking" }),
     thinkingRequiredForEffort: t("app.modelPickerThinkingRequiredForEffort"),
     effort: t("app.modelPickerEffort"),
+    effortValue: (effort) =>
+      t(`app.modelPickerEffortValues.${effort}`, {
+        defaultValue: modelEffortOptionLabel(effort),
+      }),
     mode: t("app.modelPickerMode", { defaultValue: "Mode" }),
     modeValue: (mode) => {
       if (mode === "default") {

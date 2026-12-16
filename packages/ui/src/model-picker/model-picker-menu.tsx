@@ -614,7 +614,7 @@ function ModelPickerTriggerLabel({
     }
   }
 
-  const effortLabel = modelEffortTriggerLabel(model, effort, catalogEntry);
+  const effortLabel = modelEffortTriggerLabel(model, effort, catalogEntry, labels.effortValue);
   if (effortLabel !== undefined) {
     secondaryLabels.push(effortLabel);
   }

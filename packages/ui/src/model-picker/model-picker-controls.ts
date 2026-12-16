@@ -103,7 +103,13 @@ const EFFORT_OPTION_LABELS: Record<EffortToken, string> = {
   max: "Max",
 };
 
-export function modelEffortOptionLabel(value: string): string {
+export function modelEffortOptionLabel(
+  value: string,
+  formatLabel?: (effort: EffortToken) => string,
+): string {
+  if (formatLabel && value in EFFORT_OPTION_LABELS) {
+    return formatLabel(value as EffortToken);
+  }
   return EFFORT_OPTION_LABELS[value as EffortToken] ?? value;
 }
 
@@ -121,6 +127,7 @@ export function selectedModelEffort(model: DeclaredControlModel): ModelEffortSel
 export function declaredEffortOptions(
   model: DeclaredControlModel,
   catalogEntry?: NeutralCatalogProfile,
+  formatLabel?: (effort: EffortToken) => string,
 ): ModelEffortOption[] {
   const profile = resolveNeutralModelProfile(model, catalogEntry);
   if (!profile) {
@@ -139,8 +146,8 @@ export function declaredEffortOptions(
     }
   }
   return [
-    { value: "default", label: EFFORT_OPTION_LABELS.default },
-    ...unique.map((value) => ({ value, label: modelEffortOptionLabel(value) })),
+    { value: "default", label: modelEffortOptionLabel("default", formatLabel) },
+    ...unique.map((value) => ({ value, label: modelEffortOptionLabel(value, formatLabel) })),
   ];
 }
 
@@ -178,12 +185,13 @@ export function modelEffortTriggerLabel(
   model: DeclaredControlModel,
   selection?: ModelEffortSelection,
   catalogEntry?: NeutralCatalogProfile,
+  formatLabel?: (effort: EffortToken) => string,
 ): string | undefined {
   if (!showsEffortControl(model, catalogEntry)) {
     return undefined;
   }
   const selected = selection ?? selectedModelEffort(model);
-  return modelEffortOptionLabel(selected);
+  return modelEffortOptionLabel(selected, formatLabel);
 }
 
 /** Thinking toggle shows only when the neutral profile declares `{ switchable: true }`; `{ always: true }` stays hidden. */

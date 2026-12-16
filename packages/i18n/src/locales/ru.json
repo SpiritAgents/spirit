@@ -635,6 +635,16 @@
     "searchModels": "Поиск моделей",
     "modelPickerReasoningEffort": "Уровень рассуждения",
     "modelPickerEffort": "Уровень",
+    "modelPickerEffortValues": {
+      "default": "По умолчанию",
+      "none": "Нет",
+      "minimal": "Минимальный",
+      "low": "Низкий",
+      "medium": "Средний",
+      "high": "Высокий",
+      "xhigh": "Очень высокий",
+      "max": "Максимум"
+    },
     "modelPickerReasoningModeStandard": "Стандарт",
     "modelPickerReasoningModePro": "Pro",
     "modelPickerThinking": "Думать",
