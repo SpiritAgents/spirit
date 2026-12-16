@@ -4,6 +4,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type KeyboardEvent,
   type PointerEvent,
   type ReactNode,
@@ -23,6 +24,13 @@ import {
   computeThreadSidebarMaxWidthPx,
   threadSidebarShellWidth,
 } from "./chrome-tokens.js";
+
+const noopSubscribe = () => () => {};
+const getServerViewportMaxWidthPx = () => THREAD_SIDEBAR_MAX_WIDTH_PX;
+const subscribeViewportResize = (onStoreChange: () => void) => {
+  window.addEventListener("resize", onStoreChange);
+  return () => window.removeEventListener("resize", onStoreChange);
+};
 
 export type ThreadSidebarShellProps = {
   open: boolean;
@@ -66,20 +74,13 @@ export function ThreadSidebarShell({
   useLayoutEffect(() => {
     latestWidthPxRef.current = widthPx;
   }, [widthPx]);
-  const [viewportMaxWidthPx, setViewportMaxWidthPx] = useState(THREAD_SIDEBAR_MAX_WIDTH_PX);
+  const hasMaxWidthProp = maxWidthPxProp !== undefined;
+  const viewportMaxWidthPx = useSyncExternalStore(
+    hasMaxWidthProp ? noopSubscribe : subscribeViewportResize,
+    hasMaxWidthProp ? getServerViewportMaxWidthPx : computeThreadSidebarMaxWidthPx,
+    getServerViewportMaxWidthPx,
+  );
   const maxWidthPx = maxWidthPxProp ?? viewportMaxWidthPx;
-
-  useEffect(() => {
-    if (maxWidthPxProp !== undefined) {
-      return;
-    }
-    const onWindowResize = () => {
-      setViewportMaxWidthPx(computeThreadSidebarMaxWidthPx());
-    };
-    onWindowResize();
-    window.addEventListener("resize", onWindowResize);
-    return () => window.removeEventListener("resize", onWindowResize);
-  }, [maxWidthPxProp]);
 
   if (!open && isResizing) {
     setIsResizing(false);

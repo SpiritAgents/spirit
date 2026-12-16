@@ -1,10 +1,12 @@
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import type { DiffDisplayLine } from "./diff-display-lines.js";
 import { renderHighlightedCodeLines } from "./spirit-message-code-highlight.js";
 import { cn } from "../cn.js";
 
 import type { DiffLineHighlightTokens } from "./diff-line-highlight.js";
+
+const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
 const VIRTUALIZE_LINE_THRESHOLD = 100;
 const DEFAULT_DIFF_LINE_HEIGHT_PX = 18;
@@ -118,9 +120,11 @@ function VirtualizedUnifiedDiffCodeView({
   const rootRef = useRef<HTMLDivElement>(null);
   const [rowHeightPx, setRowHeightPx] = useState(DEFAULT_DIFF_LINE_HEIGHT_PX);
   const rowHeightRef = useRef(DEFAULT_DIFF_LINE_HEIGHT_PX);
+  const linesLengthRef = useRef(lines.length);
+  const updateVisibleRangeRef = useRef<(() => void) | null>(null);
   const [visibleRange, setVisibleRange] = useState(() => computeInitialVisibleRange(lines.length));
 
-  useEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     const rootEl = rootRef.current;
     if (!rootEl) {
       return undefined;
@@ -160,7 +164,10 @@ function VirtualizedUnifiedDiffCodeView({
       const firstVisible = Math.floor(relativeScrollTop / rowHeight);
       const visibleCount = Math.ceil(viewportHeight / rowHeight);
       const nextStart = Math.max(0, firstVisible - VIRTUAL_OVERSCAN_LINES);
-      const nextEnd = Math.min(lines.length, firstVisible + visibleCount + VIRTUAL_OVERSCAN_LINES);
+      const nextEnd = Math.min(
+        linesLengthRef.current,
+        firstVisible + visibleCount + VIRTUAL_OVERSCAN_LINES,
+      );
 
       setVisibleRange((prev) =>
         prev.start === nextStart && prev.end === nextEnd
@@ -168,6 +175,8 @@ function VirtualizedUnifiedDiffCodeView({
           : { start: nextStart, end: nextEnd },
       );
     };
+
+    updateVisibleRangeRef.current = updateVisibleRange;
 
     const scheduleUpdate = (): void => {
       if (rafId !== null) {
@@ -186,12 +195,21 @@ function VirtualizedUnifiedDiffCodeView({
     }
 
     return () => {
+      updateVisibleRangeRef.current = null;
       if (rafId !== null) {
         cancelAnimationFrame(rafId);
       }
       scrollContainer?.removeEventListener("scroll", scheduleUpdate);
       resizeObserver?.disconnect();
     };
+  }, []);
+
+  useIsomorphicLayoutEffect(() => {
+    if (linesLengthRef.current === lines.length) {
+      return;
+    }
+    linesLengthRef.current = lines.length;
+    updateVisibleRangeRef.current?.();
   }, [lines.length]);
 
   const start = Math.min(visibleRange.start, Math.max(0, lines.length - 1));

@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect } from "react";
 
 import { observeNativeTranslucentBackdrop } from "@spiritagent/ui/translucent-text-blend";
 import { getElectronShellBridge } from "@/adapters/electron";
@@ -17,34 +17,66 @@ export type UseDesktopShellEffectsOptions = {
   extensionCss: DesktopExtensionCssLayer[] | undefined;
 };
 
+type SerializedExtensionCssLayer = [
+  extensionId: string,
+  sourcePath: string,
+  media: string,
+  cssText: string,
+];
+
+function serializeExtensionCssLayers(
+  layers: readonly DesktopExtensionCssLayer[] | undefined,
+): string {
+  if (!layers || layers.length === 0) {
+    return "";
+  }
+  return JSON.stringify(
+    layers.map((layer): SerializedExtensionCssLayer => [
+      layer.extensionId,
+      layer.sourcePath,
+      layer.media ?? "",
+      layer.cssText,
+    ]),
+  );
+}
+
 export function useDesktopShellEffects({
   isElectronShell,
   darwinElectronChrome,
   useTranslucency,
   extensionCss,
 }: UseDesktopShellEffectsOptions) {
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (typeof document === "undefined") {
       return;
     }
-    if (isElectronShell) {
-      document.documentElement.classList.add("spirit-desktop-native");
-    } else {
+    document.documentElement.classList.toggle("spirit-desktop-native", isElectronShell);
+    return () => {
       document.documentElement.classList.remove("spirit-desktop-native");
-    }
+    };
   }, [isElectronShell]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (typeof document === "undefined") {
       return;
     }
+    const rootClassList = document.documentElement.classList;
     if (darwinElectronChrome) {
-      document.documentElement.classList.add("spirit-desktop-darwin");
+      rootClassList.add("spirit-desktop-darwin");
     } else {
-      document.documentElement.classList.remove("spirit-desktop-darwin");
-      document.documentElement.classList.remove("spirit-desktop-darwin-fullscreen");
-      document.documentElement.classList.remove("spirit-desktop-darwin-conversation-split");
+      rootClassList.remove(
+        "spirit-desktop-darwin",
+        "spirit-desktop-darwin-fullscreen",
+        "spirit-desktop-darwin-conversation-split",
+      );
     }
+    return () => {
+      rootClassList.remove(
+        "spirit-desktop-darwin",
+        "spirit-desktop-darwin-fullscreen",
+        "spirit-desktop-darwin-conversation-split",
+      );
+    };
   }, [darwinElectronChrome]);
 
   useEffect(() => {
@@ -55,30 +87,53 @@ export function useDesktopShellEffects({
     if (!shell) {
       return;
     }
+    let cancelled = false;
+    let receivedLiveEvent = false;
     const applyFullscreenChrome = (fullScreen: boolean) => {
       document.documentElement.classList.toggle("spirit-desktop-darwin-fullscreen", fullScreen);
     };
-    void shell.getWindowFullScreen().then(applyFullscreenChrome);
-    return shell.subscribeWindowFullScreen(applyFullscreenChrome);
+    const unsubscribe = shell.subscribeWindowFullScreen((fullScreen) => {
+      if (cancelled) {
+        return;
+      }
+      receivedLiveEvent = true;
+      applyFullscreenChrome(fullScreen);
+    });
+    void shell
+      .getWindowFullScreen()
+      .then((fullScreen) => {
+        if (cancelled || receivedLiveEvent) {
+          return;
+        }
+        applyFullscreenChrome(fullScreen);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
   }, [darwinElectronChrome]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (typeof document === "undefined") {
       return;
     }
-    if (useTranslucency) {
-      document.documentElement.classList.add("spirit-desktop-translucency");
-    } else {
+    document.documentElement.classList.toggle("spirit-desktop-translucency", useTranslucency);
+    return () => {
       document.documentElement.classList.remove("spirit-desktop-translucency");
+    };
+  }, [useTranslucency]);
+
+  useEffect(() => {
+    if (typeof document === "undefined" || !isElectronShell) {
+      return;
     }
-    if (isElectronShell) {
-      // Window sync on appearance change is handled by applyAppearanceToDocument (to avoid double IPC);
-      // here we only refresh the window material with the current stored appearance when the translucency toggle changes
-      const appearance = getStoredAppearance();
-      syncDesktopWindowFrame(resolveDark(appearance), desktopNativeThemeForAppearance(appearance), {
-        translucency: useTranslucency,
-      });
-    }
+    // Window sync on appearance change is handled by applyAppearanceToDocument (to avoid double IPC);
+    // here we only refresh the window material with the current stored appearance when the translucency toggle changes
+    const appearance = getStoredAppearance();
+    syncDesktopWindowFrame(resolveDark(appearance), desktopNativeThemeForAppearance(appearance), {
+      translucency: useTranslucency,
+    });
   }, [useTranslucency, isElectronShell]);
 
   useEffect(() => {
@@ -88,37 +143,32 @@ export function useDesktopShellEffects({
     return observeNativeTranslucentBackdrop(document);
   }, [isElectronShell, useTranslucency]);
 
+  const extensionCssSignature = serializeExtensionCssLayers(extensionCss);
+
   useEffect(() => {
-    if (typeof document === "undefined") {
+    if (typeof document === "undefined" || !extensionCssSignature) {
       return;
     }
 
-    const styleNodes = Array.from(
-      document.head.querySelectorAll<HTMLStyleElement>('style[data-spirit-extension-css="true"]'),
-    );
-    for (const node of styleNodes) {
-      node.remove();
-    }
-
-    const layers = extensionCss ?? [];
-    for (const layer of layers) {
+    const layers = JSON.parse(extensionCssSignature) as SerializedExtensionCssLayer[];
+    const createdNodes: HTMLStyleElement[] = [];
+    for (const [extensionId, sourcePath, media, cssText] of layers) {
       const style = document.createElement("style");
       style.dataset.spiritExtensionCss = "true";
-      style.dataset.extensionId = layer.extensionId;
-      style.dataset.sourcePath = layer.sourcePath;
-      if (layer.media) {
-        style.media = layer.media;
+      style.dataset.extensionId = extensionId;
+      style.dataset.sourcePath = sourcePath;
+      if (media) {
+        style.media = media;
       }
-      style.textContent = layer.cssText;
+      style.textContent = cssText;
       document.head.append(style);
+      createdNodes.push(style);
     }
 
     return () => {
-      for (const node of document.head.querySelectorAll<HTMLStyleElement>(
-        'style[data-spirit-extension-css="true"]',
-      )) {
+      for (const node of createdNodes) {
         node.remove();
       }
     };
-  }, [extensionCss]);
+  }, [extensionCssSignature]);
 }

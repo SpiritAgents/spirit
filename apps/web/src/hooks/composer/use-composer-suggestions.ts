@@ -230,11 +230,13 @@ export function useComposerSuggestions({
   ]);
   const fileReferenceSuggestionQuery = fileReferenceSuggestions?.query;
 
+  const isAtMenuOpen = Boolean(activeFileReferenceQuery);
+
   useEffect(() => {
-    if (activeFileReferenceQuery) {
+    if (isAtMenuOpen) {
       validateRecentFilePoolEntries();
     }
-  }, [activeFileReferenceQuery, validateRecentFilePoolEntries]);
+  }, [isAtMenuOpen, validateRecentFilePoolEntries]);
 
   const atReferenceSessionCandidates = useMemo(
     () =>

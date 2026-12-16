@@ -62,11 +62,17 @@ const resolvedByLabel = new Map<string, ResolvedTask>();
 let pendingInstanceLimitPrompt: TaskInstanceLimitPrompt | undefined;
 const instanceLimitPromptListeners = new Set<() => void>();
 
-export function initTaskRunService(nextDeps: TaskRunServiceDeps): void {
+export function initTaskRunService(nextDeps: TaskRunServiceDeps): () => void {
   deps = nextDeps;
-  setTaskTerminalSessionDisposedHandler((tabId) => {
+  const disposeHandler = setTaskTerminalSessionDisposedHandler((tabId) => {
     coordinator?.onTerminalClosed(tabId);
   });
+  return () => {
+    if (deps === nextDeps) {
+      deps = undefined;
+    }
+    disposeHandler();
+  };
 }
 
 /** Test-only escape hatch. */

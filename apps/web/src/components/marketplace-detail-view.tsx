@@ -1,5 +1,5 @@
 // Extension detail page backed by the marketplace catalog entry (registry data + install state).
-import { useEffect } from "react";
+import { useEffect, useEffectEvent } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ArrowLeft, Sparkles } from "lucide-react";
@@ -64,17 +64,21 @@ export function MarketplaceDetailView({
       .filter((id): id is string => Boolean(id)),
   );
 
+  const handleKeyDown = useEffectEvent((event: KeyboardEvent) => {
+    if (!shouldTriggerEscapeShortcut(event)) {
+      return;
+    }
+    event.preventDefault();
+    onBack();
+  });
+
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (!shouldTriggerEscapeShortcut(event)) {
-        return;
-      }
-      event.preventDefault();
-      onBack();
+      handleKeyDown(event);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onBack]);
+  }, []);
 
   return (
     <>

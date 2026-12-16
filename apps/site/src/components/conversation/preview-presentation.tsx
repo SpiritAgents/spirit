@@ -1,5 +1,5 @@
 import { ChevronRight } from "@spiritagent/icons/chevron-right";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { FONT_WEIGHT_NORMAL } from "@/lib/typography";
 
 import { PreviewImageGenerationToolCard } from "@/components/preview-image-generation-tool-card";
@@ -50,14 +50,13 @@ function AssistantThinkingCollapsible({ message }: { message: ConversationMessag
   const reasoningLive = assistantReasoningLive(message);
   const autoExpanded = Boolean(thinking) && reasoningLive;
   const [manualOpen, setManualOpen] = useState(false);
-  const prevAutoExpandedRef = useRef(autoExpanded);
-
-  useEffect(() => {
-    if (prevAutoExpandedRef.current && !autoExpanded) {
+  const [previousAutoExpanded, setPreviousAutoExpanded] = useState(autoExpanded);
+  if (previousAutoExpanded !== autoExpanded) {
+    setPreviousAutoExpanded(autoExpanded);
+    if (previousAutoExpanded && !autoExpanded) {
       setManualOpen(false);
     }
-    prevAutoExpandedRef.current = autoExpanded;
-  }, [autoExpanded]);
+  }
 
   if (!thinking) {
     return null;

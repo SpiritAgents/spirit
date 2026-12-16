@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type RefObject } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
 import { truncateOuterHtml } from "@spiritagent/ui/composer";
 import type {
   SpiritDesktopTabPageApi,
@@ -35,6 +35,7 @@ export function useElementPicker({
 }: UseElementPickerOptions) {
   const [isPickerActive, setIsPickerActive] = useState(false);
   const [lastNavigationToken, setLastNavigationToken] = useState(navigationToken);
+  const activePickerWebViewRef = useRef<SpiritDesktopWebViewPageApi | null>(null);
 
   if (navigationToken !== lastNavigationToken) {
     setLastNavigationToken(navigationToken);
@@ -53,6 +54,21 @@ export function useElementPicker({
     setIsPickerActive((active) => !active);
   }, []);
 
+  const attachPickedElement = useEffectEvent(
+    (result: PickerMarqueeResult, screenshotDataUrl: string) =>
+      page.addAttachment({
+        kind: "browserElement",
+        tagName: result.tagName.toLowerCase(),
+        outerHtml: truncateOuterHtml(result.outerHTML),
+        screenshotDataUrl,
+        pageUrl,
+      }),
+  );
+
+  const onExitPicker = useEffectEvent(() => {
+    exitPicker();
+  });
+
   useEffect(() => {
     const wv = webViewRef.current;
     if (!isPickerActive || showNewTab || !webViewReady || !wv || !visible) {
@@ -63,11 +79,17 @@ export function useElementPicker({
     let cancelled = false;
     let frameId = 0;
     let syncInFlight = false;
+    activePickerWebViewRef.current = wv;
 
     void (async () => {
       try {
         await wv.executeScript(buildPickerInjectScript());
         if (cancelled) {
+          if (activePickerWebViewRef.current !== wv) {
+            void wv.executeScript(PICKER_CLEANUP_SCRIPT).catch((error: unknown) => {
+              warnBrowserError("picker cleanup cancelled script", error);
+            });
+          }
           return;
         }
         const key = await wv.insertCss(PICKER_INJECT_CSS);
@@ -87,7 +109,7 @@ export function useElementPicker({
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
-        exitPicker();
+        onExitPicker();
       }
     };
     window.addEventListener("keydown", handleKeyDown, true);
@@ -104,10 +126,13 @@ export function useElementPicker({
       void (async () => {
         try {
           const done = await wv.executeScript("window.__spiritPickerDone || false");
-          if (done) {
+          if (done && !cancelled) {
             const result = (await wv.executeScript(
               "window.__spiritPickerResult",
             )) as PickerMarqueeResult | null;
+            if (cancelled) {
+              return;
+            }
             await wv.executeScript(PICKER_CLEANUP_SCRIPT);
             if (result && result.tagName && result.outerHTML && !cancelled) {
               try {
@@ -118,18 +143,14 @@ export function useElementPicker({
                   height: Math.max(result.height, 1),
                 });
                 if (!cancelled) {
-                  await page.addAttachment({
-                    kind: "browserElement",
-                    tagName: result.tagName.toLowerCase(),
-                    outerHtml: truncateOuterHtml(result.outerHTML),
-                    screenshotDataUrl,
-                    pageUrl,
-                  });
+                  await attachPickedElement(result, screenshotDataUrl);
                 }
               } catch (error) {
                 warnBrowserError("picker capture or attach", error);
               }
-              exitPicker();
+              if (!cancelled) {
+                onExitPicker();
+              }
             }
           }
         } catch (error) {
@@ -144,6 +165,9 @@ export function useElementPicker({
 
     return () => {
       cancelled = true;
+      if (activePickerWebViewRef.current === wv) {
+        activePickerWebViewRef.current = null;
+      }
       cancelAnimationFrame(frameId);
       window.removeEventListener("keydown", handleKeyDown, true);
       void wv.executeScript(PICKER_CLEANUP_SCRIPT).catch((error: unknown) => {
@@ -155,7 +179,7 @@ export function useElementPicker({
         });
       }
     };
-  }, [exitPicker, isPickerActive, page, pageUrl, showNewTab, visible, webViewReady, webViewRef]);
+  }, [isPickerActive, showNewTab, visible, webViewReady, webViewRef]);
 
   return { isPickerActive, togglePicker, exitPicker };
 }

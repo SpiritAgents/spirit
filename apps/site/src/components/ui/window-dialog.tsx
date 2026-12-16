@@ -38,12 +38,16 @@ function WindowDialog({
   children: React.ReactNode;
 }) {
   const [present, setPresent] = React.useState(open);
-  const [state, setState] = React.useState<"open" | "closed">(open ? "open" : "closed");
+  const state: "open" | "closed" = open ? "open" : "closed";
   const titleId = React.useId();
   const descriptionId = React.useId();
 
+  if (open && !present) {
+    setPresent(true);
+  }
+
   React.useEffect(() => {
-    if (open) {
+    if (open || !present) {
       return;
     }
 
@@ -52,17 +56,7 @@ function WindowDialog({
     }, RADIX_OVERLAY_CLOSE_MS);
 
     return () => window.clearTimeout(timeoutId);
-  }, [open]);
-  if (open) {
-    if (!present) {
-      setPresent(true);
-    }
-    if (state !== "open") {
-      setState("open");
-    }
-  } else if (state !== "closed") {
-    setState("closed");
-  }
+  }, [open, present]);
 
   const value = React.useMemo(
     () => ({

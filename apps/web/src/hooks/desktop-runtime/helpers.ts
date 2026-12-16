@@ -73,6 +73,7 @@ export type ApplySnapshotOptions = {
   fromPaneWorkspaceSwitch?: boolean;
   fromLocaleCommit?: boolean;
   committedUiLocale?: string;
+  skipSessionListRefresh?: boolean;
 };
 
 export type PendingSessionNavigation = {

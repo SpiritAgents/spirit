@@ -16,7 +16,7 @@ export interface UseSplitPaneRegistriesOptions {
   layoutRef: MutableRefObject<SplitLayoutNode | null>;
   focusedPaneId: string | null;
   focusedPaneIdRef: MutableRefObject<string | null>;
-  snapshotRef: MutableRefObject<DesktopSnapshot | null>;
+  snapshot: DesktopSnapshot | null;
 }
 
 export function useSplitPaneRegistries({
@@ -24,7 +24,7 @@ export function useSplitPaneRegistries({
   layoutRef,
   focusedPaneId,
   focusedPaneIdRef,
-  snapshotRef,
+  snapshot,
 }: UseSplitPaneRegistriesOptions) {
   // Each pane unconditionally registers its own composer capability; readers pick by focusedPaneId.
   // No shared single slot, so sibling panes' effect execution order cannot overwrite each other.
@@ -136,23 +136,22 @@ export function useSplitPaneRegistries({
     [flushPendingQuoteScroll, layoutRef],
   );
 
+  const focusedLeaf = focusedPaneId && layout ? findLeafByPaneId(layout, focusedPaneId) : undefined;
+  const hasFocusedLeaf = focusedLeaf !== undefined;
+  const isFocusedSideChatSession = focusedLeaf
+    ? isSideChatSession(snapshot, focusedLeaf.sessionId)
+    : false;
+
   // Record the Side Chat pane the user most recently navigated to (including side chats restored from layout).
   useEffect(() => {
-    if (!focusedPaneId || !layout) {
+    if (!focusedPaneId || !hasFocusedLeaf) {
       return;
     }
-    const leaf = findLeafByPaneId(layout, focusedPaneId);
-    if (!leaf) {
-      return;
-    }
-    if (
-      sideChatPaneIdsRef.current.has(focusedPaneId) ||
-      isSideChatSession(snapshotRef.current, leaf.sessionId)
-    ) {
+    if (sideChatPaneIdsRef.current.has(focusedPaneId) || isFocusedSideChatSession) {
       sideChatPaneIdsRef.current.add(focusedPaneId);
       lastNavigatedSideChatPaneIdRef.current = focusedPaneId;
     }
-  }, [focusedPaneId, layout, snapshotRef]);
+  }, [focusedPaneId, hasFocusedLeaf, isFocusedSideChatSession]);
 
   const isSideChatPane = useCallback((paneId: string) => {
     return sideChatPaneIdsRef.current.has(paneId);

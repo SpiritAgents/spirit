@@ -1,7 +1,7 @@
 import { ChevronRight } from "@spiritagent/icons/chevron-right";
 import { useAsyncBlockScrollAnchor } from "@spiritagent/ui/rendering";
 import { Maximize2, Minimize2, PictureInPicture2 } from "lucide-react";
-import { useCallback, useEffect, useId, useLayoutEffect, useRef } from "react";
+import { useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
 import { useMcpAppPane } from "@/contexts/mcp-app-contexts";
@@ -46,20 +46,25 @@ export function McpAppToolCard({ tool }: { tool: ToolBlockSnapshot }) {
       : DEFAULT_MCP_APP_INLINE_HEIGHT_PX);
   const totalInlineHeightPx = measuredContentHeightPx + MCP_APP_HEADER_HEIGHT_PX;
 
+  const paneRegisterApp = pane?.registerApp;
+  const paneSetSlotElement = pane?.setSlotElement;
+  const getInitialHeightPx = useEffectEvent(() =>
+    cachedHeightPx !== undefined
+      ? Math.max(150, cachedHeightPx - MCP_APP_HEADER_HEIGHT_PX)
+      : undefined,
+  );
+
   useEffect(() => {
-    if (!pane || !mcpApp) {
+    if (!paneRegisterApp || !mcpApp) {
       return;
     }
-    pane.registerApp({
+    paneRegisterApp({
       appKey,
       tool,
       mcpApp,
-      initialHeightPx:
-        cachedHeightPx !== undefined
-          ? Math.max(150, cachedHeightPx - MCP_APP_HEADER_HEIGHT_PX)
-          : undefined,
+      initialHeightPx: getInitialHeightPx(),
     });
-  }, [appKey, cachedHeightPx, mcpApp, pane, tool]);
+  }, [appKey, mcpApp, paneRegisterApp, tool]);
 
   useLayoutEffect(() => {
     if (displayMode === "inline" && inlineExpanded && heightBlockKey && scrollAnchor) {
@@ -70,7 +75,7 @@ export function McpAppToolCard({ tool }: { tool: ToolBlockSnapshot }) {
   const handleSlotRef = useCallback(
     (node: HTMLDivElement | null) => {
       slotRef.current = node;
-      pane?.setSlotElement(
+      paneSetSlotElement?.(
         appKey,
         node,
         node && scrollAnchor
@@ -80,7 +85,7 @@ export function McpAppToolCard({ tool }: { tool: ToolBlockSnapshot }) {
           : null,
       );
     },
-    [appKey, pane, scrollAnchor],
+    [appKey, paneSetSlotElement, scrollAnchor],
   );
 
   if (!mcpApp) {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { HostApi } from "@/host-api";
 import { runTaskByKey } from "@/lib/task-run-service";
 import type {
@@ -31,45 +31,89 @@ export function useAutomationRuntime({
   setBusyAction,
   setRuntimeError,
 }: UseAutomationRuntimeOptions) {
-  const [taskMenuItems, setTaskMenuItems] = useState<DesktopTaskMenuItem[]>([]);
+  const [taskMenuState, setTaskMenuState] = useState<{
+    api: HostApi;
+    workspaceRoot: string;
+    items: DesktopTaskMenuItem[];
+  } | null>(null);
+  const inFlightFolderOpenConsumeRef = useRef<{
+    api: HostApi;
+    workspaceRoot: string;
+    promise: Promise<string[]>;
+  } | null>(null);
+
+  const taskMenuItems =
+    api &&
+    workspaceRoot !== undefined &&
+    taskMenuState?.api === api &&
+    taskMenuState.workspaceRoot === workspaceRoot
+      ? taskMenuState.items
+      : [];
 
   useEffect(() => {
     if (!api || workspaceRoot === undefined) {
       return;
     }
     let cancelled = false;
+
+    const runConsumedFolderOpenTriggers = (promise: Promise<string[]>) => {
+      void promise.then((keys) => {
+        if (cancelled) {
+          return;
+        }
+        for (const key of keys) {
+          void runTaskByKey(key, { trigger: "folderOpen" });
+        }
+      });
+    };
+
     // Armed only at workspace activation or a trust allow, so this consumes an empty list
     // on watcher-driven updates and never re-triggers on tasks.json edits.
-    const consumeFolderOpenTriggers = async () => {
-      let keys: string[] = [];
-      try {
-        keys = await api.consumeFolderOpenTaskTriggers();
-      } catch {
-        return;
-      }
-      if (cancelled) {
-        return;
-      }
-      for (const key of keys) {
-        void runTaskByKey(key, { trigger: "folderOpen" });
-      }
-    };
+    const startConsumeFolderOpenTriggers = (): Promise<string[]> =>
+      api.consumeFolderOpenTaskTriggers().catch(() => []);
+
+    // Deduplicate the destructive one-shot initial consume across React StrictMode
+    // mount -> unmount -> remount for the same (api, workspaceRoot) pair.
+    const existingConsume = inFlightFolderOpenConsumeRef.current;
+    const initialConsumePromise =
+      existingConsume &&
+      existingConsume.api === api &&
+      existingConsume.workspaceRoot === workspaceRoot
+        ? existingConsume.promise
+        : (() => {
+            const entry = {
+              api,
+              workspaceRoot,
+              promise: startConsumeFolderOpenTriggers(),
+            };
+            inFlightFolderOpenConsumeRef.current = entry;
+            void entry.promise.finally(() => {
+              if (inFlightFolderOpenConsumeRef.current === entry) {
+                inFlightFolderOpenConsumeRef.current = null;
+              }
+            });
+            return entry.promise;
+          })();
+
     api
       .listTaskMenuItems()
       .then((items) => {
         if (!cancelled) {
-          setTaskMenuItems(items);
+          setTaskMenuState({ api, workspaceRoot, items });
         }
       })
       .catch(() => {
         if (!cancelled) {
-          setTaskMenuItems([]);
+          setTaskMenuState({ api, workspaceRoot, items: [] });
         }
       });
-    void consumeFolderOpenTriggers();
+    runConsumedFolderOpenTriggers(initialConsumePromise);
     const unsubscribe = api.subscribeTasksUpdates((items) => {
-      setTaskMenuItems(items);
-      void consumeFolderOpenTriggers();
+      if (cancelled) {
+        return;
+      }
+      setTaskMenuState({ api, workspaceRoot, items });
+      runConsumedFolderOpenTriggers(startConsumeFolderOpenTriggers());
     });
     return () => {
       cancelled = true;

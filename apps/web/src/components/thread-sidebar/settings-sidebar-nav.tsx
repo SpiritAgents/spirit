@@ -15,7 +15,6 @@ import {
   Sparkles,
   type LucideIcon,
 } from "lucide-react";
-import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button, buttonVariants } from "@spiritagent/ui/button";
@@ -177,12 +176,6 @@ export function SettingsSidebarNav({
   onExtensionSettingsChange,
 }: SettingsSidebarNavProps) {
   const { t } = useTranslation();
-
-  useEffect(() => {
-    if (settingsTab === "developer" && !isViteDev) {
-      onSettingsTabChange?.("models");
-    }
-  }, [settingsTab, onSettingsTabChange]);
 
   const activeTabStopId = extensionSettingsId
     ? `extension:${extensionSettingsId}`

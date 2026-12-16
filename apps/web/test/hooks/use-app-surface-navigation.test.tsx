@@ -1,5 +1,6 @@
 /** @vitest-environment jsdom */
 
+import { StrictMode, type ReactNode } from "react";
 import { act, renderHook } from "@testing-library/react";
 import type { TFunction } from "i18next";
 import { describe, expect, test, vi } from "vitest";
@@ -789,5 +790,178 @@ describe("useAppSurfaceNavigation history", () => {
       await Promise.resolve();
     });
     expect(result.current.composerFocusRequestId).toBe(3);
+  });
+
+  test("prunes deleted sessions and automations synchronously without a stale intermediate commit", async () => {
+    const openSession = vi.fn(async () => true);
+    let snapshot = makeSnapshot("session-a", { automations: [{ id: "auto-1" }] });
+    let runtime = makeRuntime({
+      openSession,
+      sessions: [
+        { sessionId: "session-a" } as SessionListItem,
+        { sessionId: "session-b" } as SessionListItem,
+      ],
+    });
+    const observedCanGoBackAfterSessionDelete: boolean[] = [];
+    const observedCanGoForwardAfterAutomationDelete: boolean[] = [];
+    let recordingSessionDelete = false;
+    let recordingAutomationDelete = false;
+
+    const { result, rerender } = renderHook(
+      ({ snap, rt }: { snap: DesktopSnapshot; rt: DesktopRuntime }) => {
+        const nav = useAppSurfaceNavigation({
+          runtime: rt,
+          snapshot: snap,
+          activeSessionId: snap.activeSession?.sessionId ?? null,
+          sessionMessages: snap.conversation.messages,
+          subagentViewActive: false,
+          compactionDemoActive: false,
+          longConversationListDemoActive: false,
+          approvalPreviewDemoActive: false,
+          toolCardPreviewDemoActive: false,
+          newThreadBusy: false,
+          t,
+        });
+        if (recordingSessionDelete) {
+          observedCanGoBackAfterSessionDelete.push(nav.canGoBack);
+        }
+        if (recordingAutomationDelete) {
+          observedCanGoForwardAfterAutomationDelete.push(nav.canGoForward);
+        }
+        return nav;
+      },
+      { initialProps: { snap: snapshot, rt: runtime } },
+    );
+
+    act(() => {
+      result.current.beginSessionNavigation("session-b");
+    });
+    snapshot = makeSnapshot("session-b", { automations: [{ id: "auto-1" }] });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    rerender({ snap: snapshot, rt: runtime });
+    expect(result.current.canGoBack).toBe(true);
+
+    // Delete session-a: render-phase reconciliation updates history before commit,
+    // so the final committed render never leaves a stale canGoBack: true pass.
+    recordingSessionDelete = true;
+    runtime = makeRuntime({
+      openSession,
+      sessions: [{ sessionId: "session-b" } as SessionListItem],
+    });
+    rerender({ snap: snapshot, rt: runtime });
+    recordingSessionDelete = false;
+    expect(result.current.canGoBack).toBe(false);
+    expect(observedCanGoBackAfterSessionDelete.at(-1)).toBe(false);
+
+    // Navigate to automations -> automation-detail("auto-1"), then go back so "auto-1" is in forward history.
+    act(() => {
+      result.current.handleOpenAutomations();
+      result.current.handleOpenAutomationDetail("auto-1");
+      result.current.goBack();
+    });
+    expect(result.current.activeSurface).toBe("automations");
+    expect(result.current.canGoForward).toBe(true);
+
+    // Streaming snapshots with identical automation IDs preserve forward history.
+    snapshot = makeSnapshot("session-b", { automations: [{ id: "auto-1" }] });
+    rerender({ snap: snapshot, rt: runtime });
+    expect(result.current.canGoForward).toBe(true);
+
+    // Removing "auto-1" from automationsList prunes forward history immediately.
+    recordingAutomationDelete = true;
+    snapshot = makeSnapshot("session-b", { automations: [] });
+    rerender({ snap: snapshot, rt: runtime });
+    recordingAutomationDelete = false;
+    expect(result.current.canGoForward).toBe(false);
+    expect(observedCanGoForwardAfterAutomationDelete.at(-1)).toBe(false);
+  });
+
+  test("promotes draft session in place and pushes external switches cleanly under StrictMode", () => {
+    const strictWrapper = ({ children }: { children: ReactNode }) => (
+      <StrictMode>{children}</StrictMode>
+    );
+    const resetSession = vi.fn(async () => true);
+    const runtime = makeRuntime({
+      resetSession,
+      sessions: [{ sessionId: "session-existing" } as SessionListItem],
+    });
+
+    const { result, rerender } = renderHook(
+      ({ snap }: { snap: DesktopSnapshot }) =>
+        useAppSurfaceNavigation({
+          runtime,
+          snapshot: snap,
+          activeSessionId: snap.activeSession?.sessionId ?? null,
+          sessionMessages: snap.conversation.messages,
+          subagentViewActive: false,
+          compactionDemoActive: false,
+          longConversationListDemoActive: false,
+          approvalPreviewDemoActive: false,
+          toolCardPreviewDemoActive: false,
+          newThreadBusy: false,
+          t,
+        }),
+      {
+        initialProps: { snap: makeSnapshot("draft-1", { hasMessages: false }) },
+        wrapper: strictWrapper,
+      },
+    );
+
+    expect(result.current.canGoBack).toBe(false);
+
+    // Same draft materializing replaces the null entry in place (no phantom back entry).
+    rerender({ snap: makeSnapshot("draft-1", { hasMessages: true }) });
+    expect(result.current.canGoBack).toBe(false);
+    expect(result.current.canGoForward).toBe(false);
+
+    // Switching to a fresh empty draft pushes conv(null), and switching away to a different session pushes again.
+    rerender({ snap: makeSnapshot("draft-2", { hasMessages: false }) });
+    expect(result.current.canGoBack).toBe(true);
+    rerender({ snap: makeSnapshot("session-existing", { hasMessages: true }) });
+    expect(result.current.canGoBack).toBe(true);
+
+    // Going back once reaches draft-2 (conv(null)) and triggers resetSession.
+    act(() => {
+      expect(result.current.goBack()).toBe(true);
+    });
+    expect(resetSession).toHaveBeenCalledTimes(1);
+    expect(result.current.canGoBack).toBe(true);
+    expect(result.current.canGoForward).toBe(true);
+  });
+
+  test("normalizes developer settingsTab to models when import.meta.env.DEV is false", () => {
+    const originalDev = import.meta.env.DEV;
+    import.meta.env.DEV = false;
+    try {
+      const runtime = makeRuntime({ sessions: [{ sessionId: "session-a" } as SessionListItem] });
+      const snapshot = makeSnapshot("session-a");
+
+      const { result } = renderHook(() =>
+        useAppSurfaceNavigation({
+          runtime,
+          snapshot,
+          activeSessionId: snapshot.activeSession?.sessionId ?? null,
+          sessionMessages: snapshot.conversation.messages,
+          subagentViewActive: false,
+          compactionDemoActive: false,
+          longConversationListDemoActive: false,
+          approvalPreviewDemoActive: false,
+          toolCardPreviewDemoActive: false,
+          newThreadBusy: false,
+          t,
+        }),
+      );
+
+      act(() => {
+        result.current.handleOpenSettings();
+        result.current.handleSettingsTabChange("developer");
+      });
+
+      expect(result.current.settingsTab).toBe("models");
+    } finally {
+      import.meta.env.DEV = originalDev;
+    }
   });
 });

@@ -1,11 +1,12 @@
 import { LoaderCircle } from "@spiritagent/icons/loader-circle";
-import { useEffect, useRef, type ComponentRef } from "react";
+import { useRef, type ComponentRef } from "react";
 import { useTranslation } from "react-i18next";
 
 import { PrConversationTimeline } from "./workspace-pr-conversation-timeline.js";
 import { Button } from "@spiritagent/ui/button";
 import { ScrollArea } from "@spiritagent/ui/scroll-area";
 import { cn } from "@spiritagent/ui/cn";
+import { useInfiniteScrollSentinel } from "../hooks/use-infinite-scroll.js";
 import type { GitHubPullRequestConversationItem } from "../types.js";
 
 export type WorkspacePrConversationViewProps = {
@@ -28,42 +29,14 @@ export function WorkspacePrConversationView({
   const { t } = useTranslation();
   const scrollAreaRef = useRef<ComponentRef<typeof ScrollArea>>(null);
   const loadMoreSentinelRef = useRef<HTMLDivElement>(null);
-  const loadMoreInFlightRef = useRef(false);
 
-  useEffect(() => {
-    if (!hasMore || !onLoadMore || loadingMore || items.length === 0) {
-      return;
-    }
-
-    const root = scrollAreaRef.current?.querySelector("[data-radix-scroll-area-viewport]");
-    const sentinel = loadMoreSentinelRef.current;
-    if (!root || !sentinel) {
-      return;
-    }
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (!entries.some((entry) => entry.isIntersecting)) {
-          return;
-        }
-        if (loadMoreInFlightRef.current || loadingMore) {
-          return;
-        }
-        loadMoreInFlightRef.current = true;
-        onLoadMore();
-      },
-      { root, rootMargin: "160px 0px" },
-    );
-
-    observer.observe(sentinel);
-    return () => observer.disconnect();
-  }, [hasMore, items.length, loadingMore, onLoadMore]);
-
-  useEffect(() => {
-    if (!loadingMore) {
-      loadMoreInFlightRef.current = false;
-    }
-  }, [loadingMore]);
+  useInfiniteScrollSentinel({
+    enabled: Boolean(hasMore && onLoadMore && !loadingMore),
+    itemCount: items.length,
+    scrollAreaRef,
+    sentinelRef: loadMoreSentinelRef,
+    onLoadMore,
+  });
 
   const showLoadMoreFooter = hasMore || loadingMore;
 

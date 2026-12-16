@@ -7,13 +7,15 @@ export function useElapsedDuration(
   active: boolean,
   completedAt?: string,
 ): number {
-  const [elapsedMs, setElapsedMs] = useState(() => computeDurationMs(startedAt, completedAt));
+  const [elapsedMs, setElapsedMs] = useState(() =>
+    computeDurationMs(startedAt, active ? undefined : completedAt),
+  );
   const [previousStartedAt, setPreviousStartedAt] = useState(startedAt);
   const [previousActive, setPreviousActive] = useState(active);
   if (previousStartedAt !== startedAt || previousActive !== active) {
     setPreviousStartedAt(startedAt);
     setPreviousActive(active);
-    setElapsedMs(computeDurationMs(startedAt, completedAt));
+    setElapsedMs(computeDurationMs(startedAt, active ? undefined : completedAt));
   }
 
   useEffect(() => {
@@ -25,7 +27,6 @@ export function useElapsedDuration(
       setElapsedMs(computeDurationMs(startedAt));
     };
 
-    tick();
     const intervalId = window.setInterval(tick, 1000);
     return () => {
       window.clearInterval(intervalId);

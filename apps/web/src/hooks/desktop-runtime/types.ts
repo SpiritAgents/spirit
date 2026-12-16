@@ -156,9 +156,9 @@ export interface DesktopRuntimeCore {
   setBusyAction: Dispatch<SetStateAction<BusyAction>>;
   setPaneWorkspaceBusySessionId: Dispatch<SetStateAction<string | null>>;
   setPaneSendBusySessionId: Dispatch<SetStateAction<string | null>>;
-  setRuntimeError: Dispatch<SetStateAction<string>>;
+  setRuntimeError: (message: string) => void;
   setWebHostAuthRequired: Dispatch<SetStateAction<boolean>>;
-  setQuestionError: Dispatch<SetStateAction<string>>;
+  setQuestionError: (message: string) => void;
   setSettings: Dispatch<SetStateAction<SettingsFormState>>;
   advanceSessionNavigationGeneration: () => number;
   applySnapshot: (next: DesktopSnapshot, options?: ApplySnapshotOptions) => void;

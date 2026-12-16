@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ComponentRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentRef } from "react";
 
 import { UnifiedDiffCodeView } from "@spiritagent/ui/rendering/unified-diff-code-view";
 import { ScrollArea } from "@spiritagent/ui/scroll-area";
@@ -62,12 +62,9 @@ export function DiffCodeScrollView({
     followTail,
   );
   const highlightedLines = useDiffLineHighlight(displayLines, languageId);
-  const previousHighlightedLinesRef = useRef<typeof highlightedLines | null>(null);
 
-  useEffect(() => {
-    const highlightChanged = previousHighlightedLinesRef.current !== highlightedLines;
-    previousHighlightedLinesRef.current = highlightedLines;
-    if (!followTail || !highlightChanged) {
+  useLayoutEffect(() => {
+    if (!followTail || highlightedLines.length === 0) {
       return;
     }
     const viewport = scrollAreaViewport(scrollAreaRef.current);

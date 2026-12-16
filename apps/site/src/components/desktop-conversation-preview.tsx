@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { FONT_WEIGHT_NORMAL } from "@/lib/typography";
 
 import { ComposerSurface, segmentsToPlainText, type RichSegment } from "@spiritagent/ui/composer";
@@ -262,22 +270,13 @@ export function DesktopConversationPreview({
   const agentDemoCopy = conversationCopy.agentDemo;
   const designDemoCopy = conversationCopy.designDemo;
   const scrollAreaRef = useRef<HTMLDivElement | null>(null);
-  const rootRef = useRef<HTMLDivElement | null>(null);
   const nextMessageIdRef = useRef(1);
   const demoTimersRef = useRef<number[]>([]);
   const manualResponseTimerRef = useRef<number | null>(null);
   const resumeTimeoutRef = useRef<number | null>(null);
   const demoActiveRef = useRef(false);
   const interruptedRef = useRef(false);
-  const startDemoCycleRef = useRef<(() => void) | null>(null);
-  const demoResetGenerationRef = useRef(0);
-  const onPlanRevealRef = useRef(onPlanReveal);
-  const onPlanContentUpdateRef = useRef(onPlanContentUpdate);
-  const onPlanResetRef = useRef(onPlanReset);
-  const onWorkspaceToolsOpenRef = useRef(onWorkspaceToolsOpen);
-  const onWorkspaceToolsCloseRef = useRef(onWorkspaceToolsClose);
-  const onDesignModeStateChangeRef = useRef(onDesignModeStateChange);
-  const onDesignModeResetRef = useRef(onDesignModeReset);
+  const resumeDemoCycleRef = useRef<(() => void) | null>(null);
   const [composerSegments, setComposerSegments] = useState<RichSegment[]>([]);
   const composer = segmentsToPlainText(composerSegments);
   const setComposer = useCallback(
@@ -295,28 +294,59 @@ export function DesktopConversationPreview({
       },
     [models, activeModel],
   );
-  const [messages, setMessages] = useState<ConversationMessageSnapshot[]>(() =>
-    demoStaticSnapshot === "defaultEnd" ? buildDefaultEndSnapshot(conversationCopy) : [],
-  );
+  const [messages, setMessages] = useState<ConversationMessageSnapshot[]>([]);
+  const [hasManualOverride, setHasManualOverride] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
-    onPlanRevealRef.current = onPlanReveal;
-    onPlanContentUpdateRef.current = onPlanContentUpdate;
-    onPlanResetRef.current = onPlanReset;
-    onWorkspaceToolsOpenRef.current = onWorkspaceToolsOpen;
-    onWorkspaceToolsCloseRef.current = onWorkspaceToolsClose;
-    onDesignModeStateChangeRef.current = onDesignModeStateChange;
-    onDesignModeResetRef.current = onDesignModeReset;
+  const isStaticDefaultEnd = demoStaticSnapshot === "defaultEnd";
+  const isStaticReducedMotion = !isStaticDefaultEnd && demoPlaybackActive && prefersReducedMotion;
+  const staticSnapshotMessages = useMemo(() => {
+    if (isStaticDefaultEnd) {
+      return buildDefaultEndSnapshot(conversationCopy);
+    }
+    if (isStaticReducedMotion) {
+      if (demoVariant === "agentPlan") {
+        return buildAgentPlanEndSnapshot(agentDemoCopy);
+      }
+      if (demoVariant === "designMode") {
+        return buildDesignModeEndSnapshot(designDemoCopy);
+      }
+      return buildDefaultEndSnapshot(conversationCopy);
+    }
+    return null;
   }, [
-    onDesignModeReset,
-    onDesignModeStateChange,
-    onPlanContentUpdate,
-    onPlanReveal,
-    onPlanReset,
-    onWorkspaceToolsClose,
-    onWorkspaceToolsOpen,
+    agentDemoCopy,
+    conversationCopy,
+    demoVariant,
+    designDemoCopy,
+    isStaticDefaultEnd,
+    isStaticReducedMotion,
   ]);
+
+  const modeKey = `${demoStaticSnapshot ?? ""}|${demoPlaybackActive ? "1" : "0"}|${prefersReducedMotion ? "1" : "0"}|${demoVariant}`;
+  const [previousModeKey, setPreviousModeKey] = useState(modeKey);
+  if (previousModeKey !== modeKey) {
+    setPreviousModeKey(modeKey);
+    setHasManualOverride(false);
+    setMessages([]);
+    setComposerSegments([]);
+    setBrowserElementAttachments([]);
+    setBusy(false);
+  }
+
+  const displayedMessages = hasManualOverride
+    ? messages
+    : (staticSnapshotMessages ?? (demoPlaybackActive ? messages : []));
+
+  const emitPlanReveal = useEffectEvent(() => onPlanReveal?.());
+  const emitPlanContentUpdate = useEffectEvent((content: string) => onPlanContentUpdate?.(content));
+  const emitPlanReset = useEffectEvent(() => onPlanReset?.());
+  const emitWorkspaceToolsOpen = useEffectEvent(() => onWorkspaceToolsOpen?.());
+  const emitWorkspaceToolsClose = useEffectEvent(() => onWorkspaceToolsClose?.());
+  const emitDesignModeStateChange = useEffectEvent((patch: Partial<DesignModeDemoState>) =>
+    onDesignModeStateChange?.(patch),
+  );
+  const emitDesignModeReset = useEffectEvent(() => onDesignModeReset?.());
 
   const allocateMessageId = useCallback(() => {
     const nextId = nextMessageIdRef.current;
@@ -392,21 +422,6 @@ export function DesktopConversationPreview({
   const pruneInterruptedMessages = (current: ConversationMessageSnapshot[]) =>
     current.filter((message) => !message.pending);
 
-  const resetConversation = useCallback(() => {
-    nextMessageIdRef.current = 1;
-    setComposer("");
-    setBrowserElementAttachments([]);
-    setMessages([]);
-    setBusy(false);
-    if (demoVariant === "agentPlan") {
-      onPlanResetRef.current?.();
-      onWorkspaceToolsCloseRef.current?.();
-    }
-    if (demoVariant === "designMode") {
-      onDesignModeResetRef.current?.();
-    }
-  }, [demoVariant, setBrowserElementAttachments, setComposer]);
-
   const clearResumeTimer = useCallback(() => {
     if (resumeTimeoutRef.current !== null) {
       window.clearTimeout(resumeTimeoutRef.current);
@@ -414,26 +429,44 @@ export function DesktopConversationPreview({
     }
   }, []);
 
-  const stopDemo = useCallback(
-    (resetUi: boolean) => {
-      const wasDemoActive = demoActiveRef.current;
-      interruptedRef.current = true;
-      clearDemoTimers();
-      clearResumeTimer();
-      demoActiveRef.current = false;
-      if (wasDemoActive) {
-        setBusy(false);
-      }
-      if (resetUi) {
-        resetConversation();
-      }
-    },
-    [clearDemoTimers, clearResumeTimer, resetConversation],
-  );
+  const stopDemo = useCallback(() => {
+    const wasDemoActive = demoActiveRef.current;
+    interruptedRef.current = true;
+    clearDemoTimers();
+    clearResumeTimer();
+    demoActiveRef.current = false;
+    if (wasDemoActive) {
+      setBusy(false);
+    }
+  }, [clearDemoTimers, clearResumeTimer]);
+
+  const pauseAndScheduleResume = useCallback(() => {
+    if (
+      (demoVariant !== "agentPlan" && demoVariant !== "designMode") ||
+      !demoPlaybackActive ||
+      prefersReducedMotion
+    ) {
+      return;
+    }
+    stopDemo();
+    clearResumeTimer();
+    resumeTimeoutRef.current = window.setTimeout(
+      () => {
+        resumeTimeoutRef.current = null;
+        resumeDemoCycleRef.current?.();
+      },
+      demoVariant === "designMode"
+        ? DESIGN_MODE_DEMO_RESUME_AFTER_IDLE_MS
+        : AGENT_PLAN_DEMO_RESUME_AFTER_IDLE_MS,
+    );
+  }, [clearResumeTimer, demoPlaybackActive, demoVariant, prefersReducedMotion, stopDemo]);
 
   const takeConversationControl = () => {
-    stopDemo(false);
-    setMessages(pruneInterruptedMessages);
+    stopDemo();
+    setHasManualOverride(true);
+    setMessages((current) =>
+      pruneInterruptedMessages(hasManualOverride ? current : (staticSnapshotMessages ?? current)),
+    );
   };
 
   const handleComposerChange = (segments: RichSegment[]) => {
@@ -502,117 +535,64 @@ export function DesktopConversationPreview({
     if (!(viewport instanceof HTMLDivElement)) {
       return;
     }
-    if (messages.length === 0) {
+    if (displayedMessages.length === 0) {
       viewport.scrollTop = 0;
       return;
     }
     viewport.scrollTop = viewport.scrollHeight;
-  }, [messages]);
+  }, [displayedMessages]);
 
-  useEffect(() => {
-    if (
-      (demoVariant !== "agentPlan" && demoVariant !== "designMode") ||
-      !demoPlaybackActive ||
-      prefersReducedMotion
-    ) {
-      return;
-    }
-    const node = rootRef.current;
-    if (!node) {
-      return;
-    }
-
-    const handlePointerDown = (event: PointerEvent) => {
-      if (!event.isTrusted) {
-        return;
-      }
-      stopDemo(false);
-      clearResumeTimer();
-      resumeTimeoutRef.current = window.setTimeout(
-        () => {
-          interruptedRef.current = false;
-          resetConversation();
-          startDemoCycleRef.current?.();
-        },
-        demoVariant === "designMode"
-          ? DESIGN_MODE_DEMO_RESUME_AFTER_IDLE_MS
-          : AGENT_PLAN_DEMO_RESUME_AFTER_IDLE_MS,
-      );
-    };
-
-    node.addEventListener("pointerdown", handlePointerDown, true);
-    return () => {
-      node.removeEventListener("pointerdown", handlePointerDown, true);
-      clearResumeTimer();
-    };
-  }, [
-    clearResumeTimer,
-    demoVariant,
-    demoPlaybackActive,
-    prefersReducedMotion,
-    resetConversation,
-    resumeTimeoutRef,
-    rootRef,
-    stopDemo,
-  ]);
-
-  useEffect(() => {
-    if (!designModeUserInteractRef || demoVariant !== "designMode") {
-      return;
-    }
-
-    designModeUserInteractRef.current = () => {
-      if (!demoPlaybackActive || prefersReducedMotion) {
-        return;
-      }
-      stopDemo(false);
-      clearResumeTimer();
-      resumeTimeoutRef.current = window.setTimeout(() => {
-        interruptedRef.current = false;
-        resetConversation();
-        startDemoCycleRef.current?.();
-      }, DESIGN_MODE_DEMO_RESUME_AFTER_IDLE_MS);
-    };
-
-    return () => {
-      designModeUserInteractRef.current = null;
-    };
-  }, [
-    clearResumeTimer,
-    demoPlaybackActive,
-    demoVariant,
+  useImperativeHandle<(() => void) | null, (() => void) | null>(
     designModeUserInteractRef,
-    prefersReducedMotion,
-    resetConversation,
-    resumeTimeoutRef,
-    stopDemo,
-  ]);
+    () =>
+      demoVariant === "designMode"
+        ? () => {
+            if (interruptedRef.current) {
+              return;
+            }
+            pauseAndScheduleResume();
+          }
+        : null,
+    [demoVariant, pauseAndScheduleResume],
+  );
 
   useEffect(() => {
-    const resetGeneration = demoResetGenerationRef.current + 1;
-    demoResetGenerationRef.current = resetGeneration;
-    const resetIfCurrent = () => {
-      if (demoResetGenerationRef.current === resetGeneration) {
-        resetConversation();
+    let cancelled = false;
+    const cleanup = () => {
+      cancelled = true;
+      interruptedRef.current = true;
+      demoActiveRef.current = false;
+      clearDemoTimers();
+      clearManualResponseTimer();
+      clearResumeTimer();
+      resumeDemoCycleRef.current = null;
+    };
+
+    const resetDemoState = () => {
+      nextMessageIdRef.current = 1;
+      setHasManualOverride(false);
+      setComposer("");
+      setBrowserElementAttachments([]);
+      setMessages([]);
+      setBusy(false);
+      if (demoVariant === "agentPlan") {
+        emitPlanReset();
+        emitWorkspaceToolsClose();
+      }
+      if (demoVariant === "designMode") {
+        emitDesignModeReset();
       }
     };
+
     if (demoStaticSnapshot === "defaultEnd") {
       interruptedRef.current = true;
       demoActiveRef.current = false;
       clearDemoTimers();
       clearManualResponseTimer();
       clearResumeTimer();
-      startDemoCycleRef.current = null;
+      resumeDemoCycleRef.current = null;
       nextMessageIdRef.current = 5;
-      queueMicrotask(() => {
-        if (demoResetGenerationRef.current === resetGeneration) {
-          setComposer("");
-          setBrowserElementAttachments([]);
-          setBusy(false);
-          setMessages(buildDefaultEndSnapshot(conversationCopy));
-        }
-      });
-      return;
+      return cleanup;
     }
 
     if (!demoPlaybackActive) {
@@ -621,9 +601,16 @@ export function DesktopConversationPreview({
       clearDemoTimers();
       clearManualResponseTimer();
       clearResumeTimer();
-      queueMicrotask(resetIfCurrent);
-      startDemoCycleRef.current = null;
-      return;
+      resumeDemoCycleRef.current = null;
+      nextMessageIdRef.current = 1;
+      if (demoVariant === "agentPlan") {
+        emitPlanReset();
+        emitWorkspaceToolsClose();
+      }
+      if (demoVariant === "designMode") {
+        emitDesignModeReset();
+      }
+      return cleanup;
     }
 
     if (prefersReducedMotion) {
@@ -632,48 +619,33 @@ export function DesktopConversationPreview({
       clearDemoTimers();
       clearManualResponseTimer();
       clearResumeTimer();
-      startDemoCycleRef.current = null;
-      const staticMessages =
-        demoVariant === "agentPlan"
-          ? buildAgentPlanEndSnapshot(agentDemoCopy)
-          : demoVariant === "designMode"
-            ? buildDesignModeEndSnapshot(designDemoCopy)
-            : buildDefaultEndSnapshot(conversationCopy);
-      nextMessageIdRef.current = staticMessages.length + 1;
-      queueMicrotask(() => {
-        if (demoResetGenerationRef.current !== resetGeneration) {
-          return;
-        }
-        setComposer("");
-        setBrowserElementAttachments([]);
-        setBusy(false);
-        setMessages(staticMessages);
-        if (demoVariant === "agentPlan") {
-          onPlanContentUpdateRef.current?.(agentDemoCopy.planMarkdown);
-          onPlanRevealRef.current?.();
-          onWorkspaceToolsOpenRef.current?.();
-        } else if (demoVariant === "designMode") {
-          onDesignModeStateChangeRef.current?.({
-            pickerActive: false,
-            hoverTarget: null,
-            selectedTarget: null,
-            showCursor: false,
-            headlineVariant: "improved",
-          });
-        }
-      });
-      return;
+      resumeDemoCycleRef.current = null;
+      nextMessageIdRef.current = (demoVariant === "agentPlan" ? 5 : 4) + 1;
+      if (demoVariant === "agentPlan") {
+        emitPlanContentUpdate(agentDemoCopy.planMarkdown);
+        emitPlanReveal();
+        emitWorkspaceToolsOpen();
+      } else if (demoVariant === "designMode") {
+        emitDesignModeStateChange({
+          pickerActive: false,
+          hoverTarget: null,
+          selectedTarget: null,
+          showCursor: false,
+          headlineVariant: "improved",
+        });
+      }
+      return cleanup;
     }
 
     interruptedRef.current = false;
 
     const beginDefaultDemo = () => {
-      if (interruptedRef.current) {
+      if (cancelled || interruptedRef.current) {
         return;
       }
 
       demoActiveRef.current = true;
-      resetConversation();
+      resetDemoState();
 
       for (let index = 0; index < conversationCopy.demoUserPrompt.length; index += 1) {
         scheduleDemo(
@@ -822,12 +794,12 @@ export function DesktopConversationPreview({
     };
 
     const beginAgentPlanDemo = () => {
-      if (interruptedRef.current) {
+      if (cancelled || interruptedRef.current) {
         return;
       }
 
       demoActiveRef.current = true;
-      resetConversation();
+      resetDemoState();
 
       const userPrompt = agentDemoCopy.demoUserPrompt;
       const planMarkdown = agentDemoCopy.planMarkdown;
@@ -962,20 +934,20 @@ export function DesktopConversationPreview({
       }, createPlanSuccessAt);
 
       scheduleDemo(() => {
-        if (interruptedRef.current) {
+        if (cancelled || interruptedRef.current) {
           return;
         }
-        onWorkspaceToolsOpenRef.current?.();
-        onPlanRevealRef.current?.();
+        emitWorkspaceToolsOpen();
+        emitPlanReveal();
       }, planRevealAt);
 
       for (let index = 0; index < planMarkdown.length; index += 1) {
         scheduleDemo(
           () => {
-            if (interruptedRef.current) {
+            if (cancelled || interruptedRef.current) {
               return;
             }
-            onPlanContentUpdateRef.current?.(planMarkdown.slice(0, index + 1));
+            emitPlanContentUpdate(planMarkdown.slice(0, index + 1));
           },
           planRevealAt + AGENT_PLAN_STREAM_CHAR_MS * (index + 1),
         );
@@ -1049,12 +1021,12 @@ export function DesktopConversationPreview({
     };
 
     const beginDesignModeDemo = () => {
-      if (interruptedRef.current) {
+      if (cancelled || interruptedRef.current) {
         return;
       }
 
       demoActiveRef.current = true;
-      resetConversation();
+      resetDemoState();
 
       const designElementAttachment: BrowserElementAttachment = {
         id: "design-element-headline",
@@ -1068,19 +1040,19 @@ export function DesktopConversationPreview({
       let cursorAt = DESIGN_MODE_TOOLS_OPEN_MS;
 
       scheduleDemo(() => {
-        if (interruptedRef.current) {
+        if (cancelled || interruptedRef.current) {
           return;
         }
-        onWorkspaceToolsOpenRef.current?.();
-        onDesignModeStateChangeRef.current?.({ showCursor: true });
+        emitWorkspaceToolsOpen();
+        emitDesignModeStateChange({ showCursor: true });
       }, cursorAt);
 
       cursorAt += DESIGN_MODE_PICKER_ACTIVATE_MS;
       scheduleDemo(() => {
-        if (interruptedRef.current) {
+        if (cancelled || interruptedRef.current) {
           return;
         }
-        onDesignModeStateChangeRef.current?.({
+        emitDesignModeStateChange({
           pickerActive: true,
           hoverTarget: "headline",
           cursorTransitionMs: DESIGN_MODE_CURSOR_RETURN_TRANSITION_MS,
@@ -1089,10 +1061,10 @@ export function DesktopConversationPreview({
 
       cursorAt += DESIGN_MODE_HOVER_SWEEP_STEP_MS;
       scheduleDemo(() => {
-        if (interruptedRef.current) {
+        if (cancelled || interruptedRef.current) {
           return;
         }
-        onDesignModeStateChangeRef.current?.({
+        emitDesignModeStateChange({
           hoverTarget: "tagline",
           cursorTransitionMs: DESIGN_MODE_CURSOR_SWEEP_TRANSITION_MS,
         });
@@ -1100,10 +1072,10 @@ export function DesktopConversationPreview({
 
       cursorAt += DESIGN_MODE_HOVER_SWEEP_STEP_MS;
       scheduleDemo(() => {
-        if (interruptedRef.current) {
+        if (cancelled || interruptedRef.current) {
           return;
         }
-        onDesignModeStateChangeRef.current?.({
+        emitDesignModeStateChange({
           hoverTarget: "cta",
           cursorTransitionMs: DESIGN_MODE_CURSOR_SWEEP_TRANSITION_MS,
         });
@@ -1111,10 +1083,10 @@ export function DesktopConversationPreview({
 
       cursorAt += DESIGN_MODE_HOVER_STEP_MS;
       scheduleDemo(() => {
-        if (interruptedRef.current) {
+        if (cancelled || interruptedRef.current) {
           return;
         }
-        onDesignModeStateChangeRef.current?.({
+        emitDesignModeStateChange({
           hoverTarget: "headline",
           cursorTransitionMs: DESIGN_MODE_CURSOR_RETURN_TRANSITION_MS,
         });
@@ -1122,10 +1094,10 @@ export function DesktopConversationPreview({
 
       cursorAt += DESIGN_MODE_SELECT_MS;
       scheduleDemo(() => {
-        if (interruptedRef.current) {
+        if (cancelled || interruptedRef.current) {
           return;
         }
-        onDesignModeStateChangeRef.current?.({
+        emitDesignModeStateChange({
           hoverTarget: null,
           selectedTarget: "headline",
           showCursor: false,
@@ -1153,11 +1125,11 @@ export function DesktopConversationPreview({
       const assistantMessageId = allocateMessageId();
 
       scheduleDemo(() => {
-        if (interruptedRef.current) {
+        if (cancelled || interruptedRef.current) {
           return;
         }
         setBusy(true);
-        onDesignModeStateChangeRef.current?.({ pickerActive: false, selectedTarget: null });
+        emitDesignModeStateChange({ pickerActive: false, selectedTarget: null });
         setMessages((current) => [
           ...current,
           {
@@ -1241,10 +1213,10 @@ export function DesktopConversationPreview({
       }, editToolSuccessAt);
 
       scheduleDemo(() => {
-        if (interruptedRef.current) {
+        if (cancelled || interruptedRef.current) {
           return;
         }
-        onDesignModeStateChangeRef.current?.({ headlineVariant: "improved" });
+        emitDesignModeStateChange({ headlineVariant: "improved" });
       }, headlineUpdateAt);
 
       scheduleDemo(() => {
@@ -1318,7 +1290,7 @@ export function DesktopConversationPreview({
           ? beginDesignModeDemo
           : beginDefaultDemo;
 
-    startDemoCycleRef.current = () => {
+    const startDemoCycle = () => {
       clearDemoTimers();
       const startDelay =
         demoVariant === "agentPlan"
@@ -1329,16 +1301,18 @@ export function DesktopConversationPreview({
       scheduleDemo(beginDemo, startDelay);
     };
 
-    startDemoCycleRef.current();
-
-    return () => {
-      interruptedRef.current = true;
-      demoActiveRef.current = false;
-      clearDemoTimers();
-      clearManualResponseTimer();
-      clearResumeTimer();
-      startDemoCycleRef.current = null;
+    resumeDemoCycleRef.current = () => {
+      if (cancelled) {
+        return;
+      }
+      interruptedRef.current = false;
+      resetDemoState();
+      startDemoCycle();
     };
+
+    startDemoCycle();
+
+    return cleanup;
   }, [
     agentDemoCopy,
     allocateMessageId,
@@ -1350,20 +1324,23 @@ export function DesktopConversationPreview({
     demoStaticSnapshot,
     demoVariant,
     designDemoCopy,
-    nextMessageIdRef,
     prefersReducedMotion,
-    resetConversation,
     scheduleDemo,
     scheduleThinkingStream,
     setComposer,
   ]);
 
-  const isEmptySession = messages.length === 0;
+  const isEmptySession = displayedMessages.length === 0;
 
   return (
     <div
-      ref={rootRef}
       data-spirit-surface="conversation-stage"
+      onPointerDownCapture={(event) => {
+        if (!event.nativeEvent.isTrusted) {
+          return;
+        }
+        pauseAndScheduleResume();
+      }}
       className={cn(
         "relative flex min-h-0 min-w-0 flex-1 flex-col",
         nestedPreview ? "text-xs" : "text-sm",
@@ -1394,15 +1371,15 @@ export function DesktopConversationPreview({
               )}
             >
               <div data-spirit-surface="conversation-list" className="space-y-3">
-                {messages.map((message, index) => (
+                {displayedMessages.map((message, index) => (
                   <PreviewMessageCard
                     key={conversationMessageDomId(message, index)}
                     listIndex={index}
                     message={message}
-                    conversationMessages={messages}
+                    conversationMessages={displayedMessages}
                     thinkingPolicy={demoVariant === "agentPlan" ? "firstTurnOnly" : "always"}
                     compactAfterPrevious={shouldCompactAfterPreviousMessage(
-                      messages[index - 1],
+                      displayedMessages[index - 1],
                       message,
                     )}
                   />

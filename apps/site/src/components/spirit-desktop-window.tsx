@@ -539,50 +539,50 @@ export function SpiritDesktopWindow({
   const designModeUserInteractRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
-    if (typeof window === "undefined") {
-      return;
-    }
-    const handleResize = () => {
-      const width = window.innerWidth;
-      if (width < 640) {
+    const narrowMedia = window.matchMedia("(max-width: 639px)");
+    const compactMedia = window.matchMedia("(max-width: 1119px)");
+
+    const handleNarrowChange = () => {
+      if (narrowMedia.matches) {
         setThreadSidebarOpen(false);
         setWorkspaceToolsOpen(false);
-        return;
       }
-      if (width < 1120) {
+    };
+    const handleCompactChange = () => {
+      if (compactMedia.matches) {
         setWorkspaceToolsOpen(false);
       }
     };
-    handleResize();
-    window.addEventListener("resize", handleResize);
-    return () => window.removeEventListener("resize", handleResize);
+
+    handleNarrowChange();
+    handleCompactChange();
+
+    narrowMedia.addEventListener("change", handleNarrowChange);
+    compactMedia.addEventListener("change", handleCompactChange);
+    return () => {
+      narrowMedia.removeEventListener("change", handleNarrowChange);
+      compactMedia.removeEventListener("change", handleCompactChange);
+    };
   }, []);
 
-  useEffect(() => {
-    if (demoVariant !== "designMode" || !windowRootElement) {
-      return;
-    }
-
-    const contentRow = windowRootElement.querySelector(
-      '[data-spirit-surface="conversation-tools-row"]',
-    );
-    if (!(contentRow instanceof HTMLElement)) {
-      return;
-    }
-
-    const syncDesignModeToolsWidth = () => {
-      const rowWidth = contentRow.clientWidth;
-      if (rowWidth < 1) {
+  const conversationToolsRowRef = useCallback(
+    (contentRow: HTMLDivElement | null) => {
+      if (demoVariant !== "designMode" || !contentRow) {
         return;
       }
-      setWorkspaceToolsWidthPx(computeDesignModeWorkspaceToolsWidthPx(rowWidth));
-    };
 
-    syncDesignModeToolsWidth();
-    const observer = new ResizeObserver(syncDesignModeToolsWidth);
-    observer.observe(contentRow);
-    return () => observer.disconnect();
-  }, [demoVariant, windowRootElement]);
+      const observer = new ResizeObserver(() => {
+        const rowWidth = contentRow.clientWidth;
+        if (rowWidth < 1) {
+          return;
+        }
+        setWorkspaceToolsWidthPx(computeDesignModeWorkspaceToolsWidthPx(rowWidth));
+      });
+      observer.observe(contentRow);
+      return () => observer.disconnect();
+    },
+    [demoVariant],
+  );
 
   const previewKey = useMemo(() => normalizeWorkspacePath(workspaceRoot), [workspaceRoot]);
   const currentPreview = useMemo(
@@ -671,6 +671,7 @@ export function SpiritDesktopWindow({
           <SpiritDesktopWindowBody
             windowRootElement={windowRootElement}
             setWindowRootElement={setWindowRootElement}
+            conversationToolsRowRef={conversationToolsRowRef}
             className={className}
             viewportClassName={viewportClassName}
             useTranslucency={useTranslucency}
@@ -725,6 +726,7 @@ export function SpiritDesktopWindow({
 type SpiritDesktopWindowBodyProps = {
   windowRootElement: HTMLDivElement | null;
   setWindowRootElement: (element: HTMLDivElement | null) => void;
+  conversationToolsRowRef: (element: HTMLDivElement | null) => (() => void) | undefined;
   className?: string;
   viewportClassName?: string;
   useTranslucency: boolean;
@@ -774,6 +776,7 @@ type SpiritDesktopWindowBodyProps = {
 function SpiritDesktopWindowBody({
   windowRootElement,
   setWindowRootElement,
+  conversationToolsRowRef,
   className,
   viewportClassName,
   useTranslucency,
@@ -912,6 +915,7 @@ function SpiritDesktopWindowBody({
             </ThreadSidebarShell>
 
             <div
+              ref={conversationToolsRowRef}
               data-spirit-surface="conversation-tools-row"
               className={cn(
                 "flex min-h-0 min-w-0 flex-1 flex-row overflow-hidden",

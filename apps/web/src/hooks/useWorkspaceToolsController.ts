@@ -2,6 +2,7 @@ import { toast } from "sonner";
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -29,6 +30,7 @@ import {
   isWorkspaceToolTabVisibleInContext,
   focusFirstTabOfKind,
   type WorkspaceMcpAppToolTab,
+  type WorkspaceToolTab,
 } from "@/lib/workspace-tool-tabs";
 import {
   buildOpenEditorFileInNewTabNavigation,
@@ -42,6 +44,39 @@ import {
 import { resolveWorkspaceGitTab } from "@/lib/workspace-git-navigation";
 import { openWorkspaceUrlWithFallback } from "@/lib/workspace-url-navigation";
 import type { DesktopSnapshot } from "@spiritagent/api/types";
+
+type ObservedPlanState =
+  | { initialized: false }
+  | {
+      initialized: true;
+      sessionId: string | null;
+      exists: boolean;
+      modifiedAtUnixMs: number | undefined;
+    };
+
+function resolveWorkspacePlanReveal(
+  tabs: WorkspaceToolTab[],
+  activeTabId: string,
+): {
+  nextTabs?: WorkspaceToolTab[];
+  nextActiveTabId?: string;
+  targetFilesTabId: string;
+} {
+  const activeTab = findWorkspaceToolTab(tabs, activeTabId);
+  if (isWorkspaceToolTabKind(activeTab, "files")) {
+    return { targetFilesTabId: activeTabId };
+  }
+  const firstFilesId = focusFirstTabOfKind(tabs, "files");
+  if (firstFilesId) {
+    return { nextActiveTabId: firstFilesId, targetFilesTabId: firstFilesId };
+  }
+  const added = addWorkspaceToolTab(tabs, "files");
+  return {
+    nextTabs: added.tabs,
+    nextActiveTabId: added.activeId,
+    targetFilesTabId: added.activeId,
+  };
+}
 
 export type UseWorkspaceToolsControllerOptions = {
   runtime: DesktopRuntime;
@@ -85,6 +120,7 @@ export function useWorkspaceToolsController({
   const workspaceToolsHostReadyRef = useRef(false);
   const workspaceToolsHostSignatureRef = useRef("");
   const workspaceToolsHostRevisionRef = useRef(-1);
+  const persistInFlightRef = useRef<Promise<void> | null>(null);
   const browserTabEnabled = runtime.hostKind === "electron";
   const runtimeApiReady = runtime.apiReady;
   const runtimeHostKind = runtime.hostKind;
@@ -345,27 +381,17 @@ export function useWorkspaceToolsController({
 
   const openWorkspacePlan = useCallback(() => {
     setWorkspaceToolsOpen(true);
-
-    const tabs = workspaceToolTabsRef.current;
-    const activeTabId = activeWorkspaceToolTabIdRef.current;
-    const activeTab = findWorkspaceToolTab(tabs, activeTabId);
-    let targetFilesTabId: string;
-    if (isWorkspaceToolTabKind(activeTab, "files")) {
-      targetFilesTabId = activeTabId;
-    } else {
-      const firstFilesId = focusFirstTabOfKind(tabs, "files");
-      if (firstFilesId) {
-        targetFilesTabId = firstFilesId;
-        setActiveWorkspaceToolTabId(firstFilesId);
-      } else {
-        const added = addWorkspaceToolTab(tabs, "files");
-        setWorkspaceToolTabs(added.tabs);
-        setActiveWorkspaceToolTabId(added.activeId);
-        targetFilesTabId = added.activeId;
-      }
+    const resolution = resolveWorkspacePlanReveal(
+      workspaceToolTabsRef.current,
+      activeWorkspaceToolTabIdRef.current,
+    );
+    if (resolution.nextTabs) {
+      setWorkspaceToolTabs(resolution.nextTabs);
     }
-
-    setWorkspaceFilesPlanRevealTargetId(targetFilesTabId);
+    if (resolution.nextActiveTabId) {
+      setActiveWorkspaceToolTabId(resolution.nextActiveTabId);
+    }
+    setWorkspaceFilesPlanRevealTargetId(resolution.targetFilesTabId);
     setWorkspaceFilesPlanRevealNonce((value) => value + 1);
   }, [setWorkspaceToolsOpen]);
 
@@ -469,6 +495,7 @@ export function useWorkspaceToolsController({
 
   useEffect(() => {
     if (
+      !runtimeApiReady ||
       !runtimeHostKind ||
       !snapshotReady ||
       webHostAuthRequired ||
@@ -490,17 +517,50 @@ export function useWorkspaceToolsController({
     if (signature === workspaceToolsHostSignatureRef.current) {
       return;
     }
-    workspaceToolsHostSignatureRef.current = signature;
-    void persistWorkspaceToolTabs({
-      expectedRevision: workspaceToolsHostRevisionRef.current,
-      tabs: persistableTabs,
-      activeTabId: persistableActiveId,
-    }).catch((error: unknown) => {
-      workspaceToolsHostSignatureRef.current = "";
-      console.error("[workspace-tabs] failed to persist Desktop tabs", error);
+    let cancelled = false;
+    const runPersist = async () => {
+      if (
+        cancelled ||
+        !workspaceToolsHostReadyRef.current ||
+        signature === workspaceToolsHostSignatureRef.current
+      ) {
+        return;
+      }
+      workspaceToolsHostSignatureRef.current = signature;
+      try {
+        const nextSnapshot = await persistWorkspaceToolTabs({
+          expectedRevision: workspaceToolsHostRevisionRef.current,
+          tabs: persistableTabs,
+          activeTabId: persistableActiveId,
+        });
+        if (
+          workspaceToolsHostReadyRef.current &&
+          nextSnapshot &&
+          typeof nextSnapshot.revision === "number" &&
+          nextSnapshot.revision > workspaceToolsHostRevisionRef.current
+        ) {
+          workspaceToolsHostRevisionRef.current = nextSnapshot.revision;
+        }
+      } catch (error: unknown) {
+        if (!cancelled && workspaceToolsHostSignatureRef.current === signature) {
+          workspaceToolsHostSignatureRef.current = "";
+        }
+        console.error("[workspace-tabs] failed to persist Desktop tabs", error);
+      }
+    };
+    const previous = persistInFlightRef.current;
+    const current = (previous ? previous.then(runPersist) : runPersist()).finally(() => {
+      if (persistInFlightRef.current === current) {
+        persistInFlightRef.current = null;
+      }
     });
+    persistInFlightRef.current = current;
+    return () => {
+      cancelled = true;
+    };
   }, [
     activeWorkspaceToolTabId,
+    runtimeApiReady,
     runtimeHostKind,
     snapshotReady,
     webHostAuthRequired,
@@ -535,45 +595,59 @@ export function useWorkspaceToolsController({
     return shell.subscribeOpenUrl((url) => openWorkspaceUrl(url));
   }, [openWorkspaceUrl]);
 
-  const previousPlanModifiedAtRef = useRef<number | undefined>(undefined);
-  const previousPlanExistsRef = useRef<boolean | undefined>(undefined);
-  const previousActiveSessionIdRef = useRef<string | null>(null);
+  const [observedPlan, setObservedPlan] = useState<ObservedPlanState>({ initialized: false });
+  const [planAutoOpenRequestNonce, setPlanAutoOpenRequestNonce] = useState(0);
   const plan = snapshot?.plan;
   const planSessionId = snapshot?.activeSession?.sessionId ?? null;
 
-  useEffect(() => {
-    if (!plan) {
-      return;
-    }
-
-    const sessionChanged =
-      previousActiveSessionIdRef.current !== null &&
-      previousActiveSessionIdRef.current !== planSessionId;
-
-    const previousExists = previousPlanExistsRef.current;
-    const previousModifiedAt = previousPlanModifiedAtRef.current;
-
-    previousActiveSessionIdRef.current = planSessionId;
-    previousPlanExistsRef.current = plan.exists;
-    previousPlanModifiedAtRef.current = plan.modifiedAtUnixMs;
-
-    if (sessionChanged) {
-      return;
-    }
-
-    const created = previousExists === false && plan.exists;
+  if (
+    plan &&
+    (!observedPlan.initialized ||
+      observedPlan.sessionId !== planSessionId ||
+      observedPlan.exists !== plan.exists ||
+      observedPlan.modifiedAtUnixMs !== plan.modifiedAtUnixMs)
+  ) {
+    const sessionChanged = observedPlan.initialized && observedPlan.sessionId !== planSessionId;
+    const created =
+      observedPlan.initialized && !sessionChanged && !observedPlan.exists && plan.exists;
     const modified =
+      observedPlan.initialized &&
+      !sessionChanged &&
       plan.exists &&
       plan.modifiedAtUnixMs !== undefined &&
-      previousModifiedAt !== undefined &&
-      plan.modifiedAtUnixMs !== previousModifiedAt;
+      observedPlan.modifiedAtUnixMs !== undefined &&
+      plan.modifiedAtUnixMs !== observedPlan.modifiedAtUnixMs;
 
-    if (!created && !modified) {
-      return;
+    setObservedPlan({
+      initialized: true,
+      sessionId: planSessionId,
+      exists: plan.exists,
+      modifiedAtUnixMs: plan.modifiedAtUnixMs,
+    });
+
+    if (created || modified) {
+      const resolution = resolveWorkspacePlanReveal(workspaceToolTabs, activeWorkspaceToolTabId);
+      if (resolution.nextTabs) {
+        setWorkspaceToolTabs(resolution.nextTabs);
+      }
+      if (resolution.nextActiveTabId) {
+        setActiveWorkspaceToolTabId(resolution.nextActiveTabId);
+      }
+      setWorkspaceFilesPlanRevealTargetId(resolution.targetFilesTabId);
+      setWorkspaceFilesPlanRevealNonce((value) => value + 1);
+      setPlanAutoOpenRequestNonce((value) => value + 1);
     }
+  }
 
-    openWorkspacePlan();
-  }, [openWorkspacePlan, plan, planSessionId]);
+  const openWorkspaceToolsChrome = useEffectEvent(() => {
+    setWorkspaceToolsOpen(true);
+  });
+
+  useEffect(() => {
+    if (planAutoOpenRequestNonce > 0) {
+      openWorkspaceToolsChrome();
+    }
+  }, [planAutoOpenRequestNonce]);
 
   const visibleWorkspaceToolTabs = useMemo(
     () =>

@@ -109,6 +109,7 @@ export function useComposerSegmentSync(
   const pendingCaretRef = useRef<SegmentCaret | null>(null);
   const lastSyncedToParentSegmentsRef = useRef<RichSegment[] | null>([...controlledSegments]);
   const skipExternalSegmentsSyncRef = useRef(false);
+  const onSegmentsChangeRef = useRef(onSegmentsChange);
   const onElementAttachmentsChangeRef = useRef(onElementAttachmentsChange);
   const onLoopEnabledChangeRef = useRef(onLoopEnabledChange);
   const onAgentModeChangeRef = useRef(onAgentModeChange);
@@ -121,41 +122,35 @@ export function useComposerSegmentSync(
   const agentModeChipDismissedRef = useRef(agentModeChipDismissed);
   const onAgentModeChipDismissChangeRef = useRef(onAgentModeChipDismissChange);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     agentModeChipDismissedRef.current = agentModeChipDismissed;
   }, [agentModeChipDismissed]);
 
-  useEffect(() => {
-    onAgentModeChipDismissChangeRef.current = onAgentModeChipDismissChange;
-  }, [onAgentModeChipDismissChange]);
-
-  useEffect(() => {
+  useLayoutEffect(() => {
     loopEnabledRef.current = loopEnabled;
   }, [loopEnabled]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     agentModeRef.current = agentMode;
   }, [agentMode]);
 
-  useEffect(() => {
-    onLoopEnabledChangeRef.current = onLoopEnabledChange;
-  }, [onLoopEnabledChange]);
-
-  useEffect(() => {
-    onAgentModeChangeRef.current = onAgentModeChange;
-  }, [onAgentModeChange]);
-
-  useEffect(() => {
-    onSegmentsCommitRef.current = onSegmentsCommit;
-  }, [onSegmentsCommit]);
-
-  useEffect(() => {
-    onSelectionChangeRef.current = onSelectionChange;
-  }, [onSelectionChange]);
-
-  useEffect(() => {
+  useLayoutEffect(() => {
+    onSegmentsChangeRef.current = onSegmentsChange;
     onElementAttachmentsChangeRef.current = onElementAttachmentsChange;
-  });
+    onAgentModeChipDismissChangeRef.current = onAgentModeChipDismissChange;
+    onLoopEnabledChangeRef.current = onLoopEnabledChange;
+    onAgentModeChangeRef.current = onAgentModeChange;
+    onSegmentsCommitRef.current = onSegmentsCommit;
+    onSelectionChangeRef.current = onSelectionChange;
+  }, [
+    onAgentModeChange,
+    onAgentModeChipDismissChange,
+    onElementAttachmentsChange,
+    onLoopEnabledChange,
+    onSegmentsChange,
+    onSegmentsCommit,
+    onSelectionChange,
+  ]);
 
   const syncLoopEnabledFromSegments = useCallback((next: RichSegment[]) => {
     const hasLoop = hasLoopSegment(next);
@@ -210,22 +205,25 @@ export function useComposerSegmentSync(
       pushOptions?: { preserveFocusAndScroll?: boolean },
     ) => {
       skipEditorSyncRef.current = true;
-      // Host-driven syncs (mount hydrate, controlled-segment updates) must not steal focus or
-      // DOM selection: unfocused editors skip DOM selection updates entirely so Chromium never
-      // moves activeElement or the OS IME composition anchor into a background editor.
-      const tag = pushOptions?.preserveFocusAndScroll
-        ? composerHostSyncTagsForEditor(editor)
-        : undefined;
-      richSegmentsToEditorState(next, editor, tag ? { tag } : undefined);
-      if (caret) {
-        segmentCaretToLexicalSelection(
-          editor,
-          next,
-          normalizeCaretForComposer(next, caret),
-          tag ? { tag } : undefined,
-        );
+      try {
+        // Host-driven syncs (mount hydrate, controlled-segment updates) must not steal focus or
+        // DOM selection: unfocused editors skip DOM selection updates entirely so Chromium never
+        // moves activeElement or the OS IME composition anchor into a background editor.
+        const tag = pushOptions?.preserveFocusAndScroll
+          ? composerHostSyncTagsForEditor(editor)
+          : undefined;
+        richSegmentsToEditorState(next, editor, tag ? { tag } : undefined);
+        if (caret) {
+          segmentCaretToLexicalSelection(
+            editor,
+            next,
+            normalizeCaretForComposer(next, caret),
+            tag ? { tag } : undefined,
+          );
+        }
+      } finally {
+        skipEditorSyncRef.current = false;
       }
-      skipEditorSyncRef.current = false;
     },
     [editor, skipEditorSyncRef],
   );
@@ -243,15 +241,12 @@ export function useComposerSegmentSync(
     report(caretToPlainTextOffset(segmentsRef.current, caret));
   }, [editor]);
 
-  const notifyParents = useCallback(
-    (next: RichSegment[]) => {
-      lastSyncedToParentSegmentsRef.current = next;
-      skipExternalSegmentsSyncRef.current = true;
-      onSegmentsChange(next);
-      onElementAttachmentsChange(segmentsToAttachments(next));
-    },
-    [onElementAttachmentsChange, onSegmentsChange],
-  );
+  const notifyParents = useCallback((next: RichSegment[]) => {
+    lastSyncedToParentSegmentsRef.current = next;
+    skipExternalSegmentsSyncRef.current = true;
+    onSegmentsChangeRef.current(next);
+    onElementAttachmentsChangeRef.current(segmentsToAttachments(next));
+  }, []);
 
   const commitSegments = useCallback<ComposerCommitSegments>(
     (next, caret, commitOptions) => {
@@ -324,6 +319,11 @@ export function useComposerSegmentSync(
     [commitSegments],
   );
 
+  const applySegmentsRef = useRef(applySegments);
+  useLayoutEffect(() => {
+    applySegmentsRef.current = applySegments;
+  }, [applySegments]);
+
   useEffect(() => {
     if (skipExternalSegmentsSyncRef.current) {
       const expected = lastSyncedToParentSegmentsRef.current;
@@ -343,13 +343,13 @@ export function useComposerSegmentSync(
     let cancelled = false;
     queueMicrotask(() => {
       if (!cancelled) {
-        applySegments(merged, caretAtEnd(merged), false, true);
+        applySegmentsRef.current(merged, caretAtEnd(merged), false, true);
       }
     });
     return () => {
       cancelled = true;
     };
-  }, [applySegments, controlledSegments]);
+  }, [controlledSegments]);
 
   const handleEditorChange = useCallback(
     (changedEditor: LexicalEditor) => {

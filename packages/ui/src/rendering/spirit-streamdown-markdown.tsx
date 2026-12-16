@@ -82,18 +82,6 @@ function createStreamingLatch(initialStreaming: boolean) {
   };
 }
 
-function createCommittedContentTracker(initialContent: string) {
-  let committed = initialContent;
-  return {
-    matches(next: string): boolean {
-      return committed === next;
-    },
-    commit(next: string) {
-      committed = next;
-    },
-  };
-}
-
 const StreamdownBlockComponentContext = createContext<ComponentType<BlockProps>>(Block);
 
 function DirectionAwareStreamdownBlock(props: BlockProps) {
@@ -145,26 +133,28 @@ export function SpiritStreamdownMarkdown({
   // changes. If `content` also changed on the same render that `streaming` flipped `true -> false`,
   // defer flipping link streaming context to the same transition so link previews fetch the final
   // URL rather than the previous commit's partial URL.
-  const [committedContentTracker] = useState(() => createCommittedContentTracker(content));
-  const [settledFinalContent, setSettledFinalContent] = useState<string | null>(null);
-  const deferLinkStreamingEnd =
-    streamdownMode === "streaming" &&
-    !streaming &&
-    !committedContentTracker.matches(content) &&
-    settledFinalContent !== content;
-
-  useLayoutEffect(() => {
-    committedContentTracker.commit(content);
-  }, [committedContentTracker, content]);
+  const [prevContent, setPrevContent] = useState(content);
+  const [pendingFinalContent, setPendingFinalContent] = useState<string | null>(null);
+  if (prevContent !== content) {
+    setPrevContent(content);
+    if (streamdownMode === "streaming" && !streaming) {
+      setPendingFinalContent(content);
+    } else if (pendingFinalContent !== null) {
+      setPendingFinalContent(null);
+    }
+  } else if ((streaming || streamdownMode !== "streaming") && pendingFinalContent !== null) {
+    setPendingFinalContent(null);
+  }
+  const deferLinkStreamingEnd = pendingFinalContent !== null && pendingFinalContent === content;
 
   useEffect(() => {
-    if (!deferLinkStreamingEnd) {
+    if (pendingFinalContent === null) {
       return;
     }
     startTransition(() => {
-      setSettledFinalContent(content);
+      setPendingFinalContent((current) => (current === pendingFinalContent ? null : current));
     });
-  }, [content, deferLinkStreamingEnd]);
+  }, [pendingFinalContent]);
 
   const linkStreaming = streaming || deferLinkStreamingEnd;
 

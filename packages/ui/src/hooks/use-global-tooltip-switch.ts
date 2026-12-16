@@ -40,6 +40,7 @@ export type UseGlobalTooltipSwitchOptions = {
   defaultCloseDelayMs?: number;
   defaultAnchorLingerMs?: number;
   interactionStore?: TooltipInteractionStore;
+  onRegistrationOpenChange?: (registrationId: string, open: boolean) => void;
 };
 
 export type TooltipAnchorMeasurable = {
@@ -184,9 +185,14 @@ export function useGlobalTooltipSwitch({
   defaultCloseDelayMs = DEFAULT_ANCHORED_ITEM_SWITCH_CLOSE_DELAY_MS,
   defaultAnchorLingerMs = DEFAULT_ANCHORED_ITEM_SWITCH_ANCHOR_LINGER_MS,
   interactionStore: interactionStoreProp,
+  onRegistrationOpenChange,
 }: UseGlobalTooltipSwitchOptions = {}): UseGlobalTooltipSwitchResult {
   const [fallbackStore] = useState(createTooltipInteractionStore);
   const interactionStore = interactionStoreProp ?? fallbackStore;
+  const onRegistrationOpenChangeRef = useRef(onRegistrationOpenChange);
+  useLayoutEffect(() => {
+    onRegistrationOpenChangeRef.current = onRegistrationOpenChange;
+  }, [onRegistrationOpenChange]);
   const [activeSlot, setActiveSlot] = useState<TooltipSwitchSlotKey | null>(null);
   const [activeItem, setActiveItem] = useState<unknown | null>(null);
   const [lingerAnchorSlot, setLingerAnchorSlot] = useState<TooltipSwitchSlotKey | null>(null);
@@ -283,6 +289,7 @@ export function useGlobalTooltipSwitch({
     setLingerActiveItem(closingItem);
     setOpenKind("closed");
     interactionStore.setAnchorSlot(closingSlot);
+    onRegistrationOpenChangeRef.current?.(closingSlot.registrationId, false);
 
     const anchorLingerMs =
       timingRef.current.get(closingSlot.registrationId)?.anchorLingerMs ?? defaultAnchorLingerMs;
@@ -357,6 +364,12 @@ export function useGlobalTooltipSwitch({
       setOpenKind(kind);
       interactionStore.setAnchorSlot(slot);
       interactionStore.setActiveHighlightSlot(slot);
+      if (previousSlot !== null && previousSlot.registrationId !== slot.registrationId) {
+        onRegistrationOpenChangeRef.current?.(previousSlot.registrationId, false);
+      }
+      if (previousSlot === null || previousSlot.registrationId !== slot.registrationId) {
+        onRegistrationOpenChangeRef.current?.(slot.registrationId, true);
+      }
     },
     [clearLinger, interactionStore],
   );

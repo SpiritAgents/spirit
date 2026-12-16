@@ -150,16 +150,12 @@ export function ProviderConnectDialog({
 
   useEffect(() => {
     if (!open) {
-      dialogRunRef.current += 1;
+      return;
     }
-  }, [open]);
-
-  useEffect(
-    () => () => {
+    return () => {
       dialogRunRef.current += 1;
-    },
-    [],
-  );
+    };
+  }, [open]);
 
   const hasCatalogModels = contribution.models.catalog;
   const hasManualModels = contribution.models.manual;

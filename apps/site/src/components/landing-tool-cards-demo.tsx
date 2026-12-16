@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { LandingToolCardsConversation } from "@/components/landing-tool-cards-conversation";
 import { useI18n } from "@/i18n/provider";
@@ -28,9 +28,6 @@ export function LandingToolCardsDemo({ className }: LandingToolCardsDemoProps) {
   const prefersReducedMotion = usePrefersReducedMotion();
   const [snapshot, setSnapshot] = useState<ToolCardsDemoSnapshot>(createInitialToolCardsSnapshot);
   const [enteringItemId, setEnteringItemId] = useState<string | null>(null);
-  const timersRef = useRef<number[]>([]);
-  const streamIntervalRef = useRef<number | null>(null);
-  const animatedIdsRef = useRef(new Set<string>());
   const [previousInView, setPreviousInView] = useState(inView);
   if (previousInView !== inView) {
     setPreviousInView(inView);
@@ -52,25 +49,33 @@ export function LandingToolCardsDemo({ className }: LandingToolCardsDemoProps) {
   );
 
   useEffect(() => {
+    if (!inView || prefersReducedMotion) {
+      return;
+    }
+
+    let timers: number[] = [];
+    let streamInterval: number | null = null;
+    const animatedIds = new Set<string>();
+
     const clearTimers = () => {
-      timersRef.current.forEach((id) => window.clearTimeout(id));
-      timersRef.current = [];
-      if (streamIntervalRef.current !== null) {
-        window.clearInterval(streamIntervalRef.current);
-        streamIntervalRef.current = null;
+      timers.forEach((id) => window.clearTimeout(id));
+      timers = [];
+      if (streamInterval !== null) {
+        window.clearInterval(streamInterval);
+        streamInterval = null;
       }
     };
 
     const schedule = (fn: () => void, delayMs: number) => {
       const id = window.setTimeout(fn, delayMs);
-      timersRef.current.push(id);
+      timers.push(id);
     };
 
     const markEntering = (id: string) => {
-      if (animatedIdsRef.current.has(id)) {
+      if (animatedIds.has(id)) {
         return;
       }
-      animatedIdsRef.current.add(id);
+      animatedIds.add(id);
       setEnteringItemId(id);
       schedule(() => {
         setEnteringItemId((current) => (current === id ? null : current));
@@ -78,9 +83,10 @@ export function LandingToolCardsDemo({ className }: LandingToolCardsDemoProps) {
     };
 
     const runLoop = () => {
+      clearTimers();
       setSnapshot({ ...createInitialToolCardsSnapshot(), showUser: true });
       setEnteringItemId(null);
-      animatedIdsRef.current.clear();
+      animatedIds.clear();
 
       let delay = TOOL_CARDS_DEMO_TOOL_GAP_MS;
 
@@ -144,7 +150,11 @@ export function LandingToolCardsDemo({ className }: LandingToolCardsDemoProps) {
         let charIndex = 0;
         const fullText = copy.assistantMessage;
 
-        streamIntervalRef.current = window.setInterval(() => {
+        if (streamInterval !== null) {
+          window.clearInterval(streamInterval);
+          streamInterval = null;
+        }
+        const intervalId = window.setInterval(() => {
           charIndex += 1;
           const nextText = fullText.slice(0, charIndex);
           const done = charIndex >= fullText.length;
@@ -155,34 +165,23 @@ export function LandingToolCardsDemo({ className }: LandingToolCardsDemoProps) {
             assistantPending: !done,
           }));
 
-          if (done && streamIntervalRef.current !== null) {
-            window.clearInterval(streamIntervalRef.current);
-            streamIntervalRef.current = null;
+          if (done) {
+            window.clearInterval(intervalId);
+            if (streamInterval === intervalId) {
+              streamInterval = null;
+            }
           }
         }, TOOL_CARDS_DEMO_STREAM_CHAR_MS);
+        streamInterval = intervalId;
       }, delay);
 
       const streamDuration = copy.assistantMessage.length * TOOL_CARDS_DEMO_STREAM_CHAR_MS;
       delay += streamDuration + TOOL_CARDS_DEMO_FINAL_HOLD_MS;
 
-      schedule(() => {
-        runLoop();
-      }, delay);
+      schedule(runLoop, delay);
     };
 
-    const startLoop = () => {
-      clearTimers();
-      runLoop();
-    };
-
-    clearTimers();
-
-    if (!inView || prefersReducedMotion) {
-      animatedIdsRef.current.clear();
-      return clearTimers;
-    }
-
-    startLoop();
+    runLoop();
 
     return clearTimers;
   }, [inView, copy.assistantMessage, prefersReducedMotion]);

@@ -19,14 +19,7 @@ export function BrowserNewTabPage({
   const [endpoints, setEndpoints] = useState<LocalListeningEndpoint[]>([]);
   const [scanning, setScanning] = useState(true);
   const [scanError, setScanError] = useState<string | null>(null);
-  const mountedRef = useRef(true);
-
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
+  const scanRequestIdRef = useRef(0);
 
   const addEndpoint = useCallback((item: LocalListeningEndpoint) => {
     setEndpoints((prev) => {
@@ -38,11 +31,11 @@ export function BrowserNewTabPage({
   }, []);
 
   useEffect(() => {
-    let cancelled = false;
+    const requestId = ++scanRequestIdRef.current;
     void page
       .request("listLocalListeners")
       .then((items) => {
-        if (cancelled || !Array.isArray(items)) {
+        if (scanRequestIdRef.current !== requestId || !Array.isArray(items)) {
           return;
         }
         setScanError(null);
@@ -59,12 +52,12 @@ export function BrowserNewTabPage({
       })
       .catch((error: unknown) => {
         const message = warnBrowserError("list local listeners", error);
-        if (!cancelled) {
+        if (scanRequestIdRef.current === requestId) {
           setScanError(message);
         }
       })
       .finally(() => {
-        if (!cancelled) {
+        if (scanRequestIdRef.current === requestId) {
           setScanning(false);
         }
       });
@@ -78,12 +71,13 @@ export function BrowserNewTabPage({
     });
 
     return () => {
-      cancelled = true;
+      scanRequestIdRef.current += 1;
       unsubscribe();
     };
   }, [addEndpoint, page]);
 
   const handleRefresh = useCallback(() => {
+    const requestId = ++scanRequestIdRef.current;
     setEndpoints([]);
     setScanError(null);
     setScanning(true);
@@ -91,12 +85,12 @@ export function BrowserNewTabPage({
       .request("scanLocalListeners")
       .catch((error: unknown) => {
         const message = warnBrowserError("scan local listeners", error);
-        if (mountedRef.current) {
+        if (scanRequestIdRef.current === requestId) {
           setScanError(message);
         }
       })
       .finally(() => {
-        if (mountedRef.current) {
+        if (scanRequestIdRef.current === requestId) {
           setScanning(false);
         }
       });

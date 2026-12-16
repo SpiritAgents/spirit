@@ -34,9 +34,13 @@ type HighlightState = {
   value: TokensResult;
 };
 
-function themeKey(theme: ShikiThemeEntry): string {
-  return typeof theme === "string" ? theme : (theme.name ?? "custom");
-}
+type CommittedHighlightRequest = {
+  codePlugin: CodeHighlighterPlugin;
+  language: BundledLanguage;
+  themeLight: ShikiThemeEntry;
+  themeDark: ShikiThemeEntry;
+  code: string;
+};
 
 function resolveHighlightLanguage(
   codePlugin: CodeHighlighterPlugin,
@@ -83,15 +87,22 @@ export function SpiritMessageCodeBlock({
   const plainResult = useMemo(() => plainHighlightResult(normalizedCode), [normalizedCode]);
   const [result, setResult] = useState<HighlightState | null>(null);
   const lastHighlightAtRef = useRef<number | null>(null);
-  const lastCommittedKeyRef = useRef<string | null>(null);
+  const lastCommittedRef = useRef<CommittedHighlightRequest | null>(null);
 
   useEffect(() => {
     if (!resolvedLanguage) {
       return;
     }
 
-    const requestKey = `${resolvedLanguage}\u0000${themeKey(themeLight)}\u0000${themeKey(themeDark)}\u0000${normalizedCode}`;
-    if (lastCommittedKeyRef.current === requestKey) {
+    const lastCommitted = lastCommittedRef.current;
+    if (
+      lastCommitted &&
+      lastCommitted.codePlugin === codePlugin &&
+      lastCommitted.language === resolvedLanguage &&
+      lastCommitted.themeLight === themeLight &&
+      lastCommitted.themeDark === themeDark &&
+      lastCommitted.code === normalizedCode
+    ) {
       return;
     }
 
@@ -102,7 +113,13 @@ export function SpiritMessageCodeBlock({
       if (cancelled) {
         return;
       }
-      lastCommittedKeyRef.current = requestKey;
+      lastCommittedRef.current = {
+        codePlugin,
+        language: resolvedLanguage,
+        themeLight,
+        themeDark,
+        code: normalizedCode,
+      };
       setResult({
         input: normalizedCode,
         language: resolvedLanguage,

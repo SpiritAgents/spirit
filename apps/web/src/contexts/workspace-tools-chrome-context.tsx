@@ -47,23 +47,13 @@ const WorkspaceToolsChromeFullScreenContext = createContext(false);
 const WorkspaceToolsChromeFlightContext = createContext<WorkspaceToolsWidthFlight | null>(null);
 const WorkspaceToolsChromeActionsContext = createContext<WorkspaceToolsChromeActions | null>(null);
 const WorkspaceToolsNewThreadChromeContext = createContext(false);
+const WorkspaceToolsChromeFocusRequestNonceContext = createContext(0);
 
 export type WorkspaceToolsChromeProviderProps = {
   children: ReactNode;
 };
 
 let workspaceToolsShellWidthTransitionClearTimer = 0;
-let focusWorkspaceToolsPanelOnOpen = false;
-
-function requestFocusWorkspaceToolsPanelOnOpen(): void {
-  focusWorkspaceToolsPanelOnOpen = true;
-}
-
-export function consumeFocusWorkspaceToolsPanelOnOpen(): boolean {
-  const requested = focusWorkspaceToolsPanelOnOpen;
-  focusWorkspaceToolsPanelOnOpen = false;
-  return requested;
-}
 
 function getWorkspaceToolsShell(): HTMLElement | null {
   return document.getElementById("workspace-tools-panel-shell");
@@ -152,10 +142,14 @@ export function WorkspaceToolsChromeProvider({ children }: WorkspaceToolsChromeP
   const [open, setOpenState] = useState(() => readWorkspaceToolsFullScreen());
   const [flight, setFlight] = useState<WorkspaceToolsWidthFlight | null>(null);
   const [newThreadChromeCount, setNewThreadChromeCount] = useState(0);
+  const [focusRequestNonce, setFocusRequestNonce] = useState(0);
   const openRef = useRef(open);
   const fullScreenRef = useRef(fullScreen);
   /** Restore snapshot of `open` taken when entering full screen; consumed by any exit path. */
   const restoreOpenRef = useRef(readWorkspaceToolsFullScreenRestoreOpen());
+  const requestFocusOnOpen = useCallback(() => {
+    setFocusRequestNonce((nonce) => nonce + 1);
+  }, []);
   const updateOpen = useCallback((next: boolean) => {
     openRef.current = next;
     setOpenState(next);
@@ -220,12 +214,12 @@ export function WorkspaceToolsChromeProvider({ children }: WorkspaceToolsChromeP
         return;
       }
       if (focusOnOpen) {
-        requestFocusWorkspaceToolsPanelOnOpen();
+        requestFocusOnOpen();
       }
       startEnterFullScreenFlight();
       updateOpen(true);
     },
-    [startEnterFullScreenFlight, updateOpen],
+    [requestFocusOnOpen, startEnterFullScreenFlight, updateOpen],
   );
 
   const enterFullScreen = useCallback(() => {
@@ -242,11 +236,17 @@ export function WorkspaceToolsChromeProvider({ children }: WorkspaceToolsChromeP
     restoreOpenRef.current = wasOpen;
     writeWorkspaceToolsFullScreen(true);
     writeWorkspaceToolsFullScreenRestoreOpen(wasOpen);
-    requestFocusWorkspaceToolsPanelOnOpen();
+    requestFocusOnOpen();
     startEnterFullScreenFlight();
     updateFullScreen(true);
     updateOpen(true);
-  }, [openCompactFullScreen, startEnterFullScreenFlight, updateFullScreen, updateOpen]);
+  }, [
+    openCompactFullScreen,
+    requestFocusOnOpen,
+    startEnterFullScreenFlight,
+    updateFullScreen,
+    updateOpen,
+  ]);
 
   const setOpen = useCallback(
     (updater: boolean | ((current: boolean) => boolean)) => {
@@ -290,11 +290,11 @@ export function WorkspaceToolsChromeProvider({ children }: WorkspaceToolsChromeP
     }
     const next = !openRef.current;
     if (next) {
-      requestFocusWorkspaceToolsPanelOnOpen();
+      requestFocusOnOpen();
     }
     applyWorkspaceToolsShellWidthImmediate(next, settleFlight);
     updateOpen(next);
-  }, [exitFullScreen, openCompactFullScreen, settleFlight, updateOpen]);
+  }, [exitFullScreen, openCompactFullScreen, requestFocusOnOpen, settleFlight, updateOpen]);
 
   const openTools = useCallback(() => {
     if (fullScreenRef.current || openRef.current) {
@@ -381,7 +381,9 @@ export function WorkspaceToolsChromeProvider({ children }: WorkspaceToolsChromeP
         <WorkspaceToolsChromeFullScreenContext.Provider value={effectiveFullScreen}>
           <WorkspaceToolsChromeFlightContext.Provider value={flight}>
             <WorkspaceToolsNewThreadChromeContext.Provider value={newThreadChromeCount > 0}>
-              {children}
+              <WorkspaceToolsChromeFocusRequestNonceContext.Provider value={focusRequestNonce}>
+                {children}
+              </WorkspaceToolsChromeFocusRequestNonceContext.Provider>
             </WorkspaceToolsNewThreadChromeContext.Provider>
           </WorkspaceToolsChromeFlightContext.Provider>
         </WorkspaceToolsChromeFullScreenContext.Provider>
@@ -404,6 +406,10 @@ export function useWorkspaceToolsChromeWidthFlight(): WorkspaceToolsWidthFlight 
 
 export function useWorkspaceToolsNewThreadChrome(): boolean {
   return useContext(WorkspaceToolsNewThreadChromeContext);
+}
+
+export function useWorkspaceToolsChromeFocusRequestNonce(): number {
+  return useContext(WorkspaceToolsChromeFocusRequestNonceContext);
 }
 
 export function useWorkspaceToolsChromeActions(): WorkspaceToolsChromeActions {

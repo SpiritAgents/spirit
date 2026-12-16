@@ -14,9 +14,16 @@ const registrations = new Map<string, TaskTerminalRegistration>();
 
 let sessionDisposedHandler: ((tabId: string) => void) | undefined;
 
-/** One-time wiring for the task run coordinator, called by the run service init. */
-export function setTaskTerminalSessionDisposedHandler(handler: (tabId: string) => void): void {
+/** Registers the task run coordinator's terminal-disposed handler and returns a matching unregister cleanup. */
+export function setTaskTerminalSessionDisposedHandler(
+  handler: (tabId: string) => void,
+): () => void {
   sessionDisposedHandler = handler;
+  return () => {
+    if (sessionDisposedHandler === handler) {
+      sessionDisposedHandler = undefined;
+    }
+  };
 }
 
 export function registerTaskTerminal(tabId: string, entry: TaskTerminalRegistration): void {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useState } from "react";
 
 import { computeWorkspaceFileReferenceSuggestions } from "@spiritagent/api/workspace-file-reference-query";
 
@@ -29,19 +29,24 @@ export function useWorkspaceFileIndex({
   const ready = workspaceKey !== null && index?.key === workspaceKey;
   const files = ready && index ? index.files : EMPTY_FILES;
 
+  const primeIndex = useEffectEvent(() => primeWorkspaceFileReferenceIndex());
+  const getIndex = useEffectEvent(() => getWorkspaceFileReferenceIndex());
+
   useEffect(() => {
     if (!workspaceKey) {
       return;
     }
 
     let cancelled = false;
+    let sleepTimer: number | undefined;
+    let resolveSleep: (() => void) | undefined;
 
     const poll = async () => {
       let pollsSincePrime = 0;
 
       const requestPrime = () => {
         pollsSincePrime = 0;
-        void primeWorkspaceFileReferenceIndex().catch(() => undefined);
+        void primeIndex().catch(() => undefined);
       };
 
       requestPrime();
@@ -51,7 +56,7 @@ export function useWorkspaceFileIndex({
           return;
         }
         try {
-          const snapshot = await getWorkspaceFileReferenceIndex();
+          const snapshot = await getIndex();
           if (cancelled) {
             return;
           }
@@ -69,7 +74,12 @@ export function useWorkspaceFileIndex({
         }
 
         await new Promise<void>((resolve) => {
-          window.setTimeout(resolve, INDEX_POLL_INTERVAL_MS);
+          resolveSleep = resolve;
+          sleepTimer = window.setTimeout(() => {
+            sleepTimer = undefined;
+            resolveSleep = undefined;
+            resolve();
+          }, INDEX_POLL_INTERVAL_MS);
         });
       }
     };
@@ -78,8 +88,14 @@ export function useWorkspaceFileIndex({
 
     return () => {
       cancelled = true;
+      if (sleepTimer !== undefined) {
+        window.clearTimeout(sleepTimer);
+        sleepTimer = undefined;
+      }
+      resolveSleep?.();
+      resolveSleep = undefined;
     };
-  }, [getWorkspaceFileReferenceIndex, primeWorkspaceFileReferenceIndex, workspaceKey]);
+  }, [workspaceKey]);
 
   const search = useCallback(
     (query: string): string[] => {

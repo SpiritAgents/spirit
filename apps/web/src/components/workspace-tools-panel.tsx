@@ -8,9 +8,9 @@ import {
   lazy,
   memo,
   useCallback,
-  useMemo,
   useEffect,
-  useLayoutEffect,
+  useEffectEvent,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -84,8 +84,8 @@ import {
   unregisterWorkspaceNewToolTabShortcut,
 } from "@/lib/workspace-new-tool-tab-shortcut-bridge";
 import {
-  consumeFocusWorkspaceToolsPanelOnOpen,
   useWorkspaceToolsChromeActions,
+  useWorkspaceToolsChromeFocusRequestNonce,
   useWorkspaceToolsChromeFullScreen,
   useWorkspaceToolsChromeOpen,
   useWorkspaceToolsChromeWidthFlight,
@@ -97,6 +97,7 @@ import { setWorkspacePanelRegionActive } from "@/lib/desktop-keyboard-shortcut-e
 import { isDarwinElectronShell } from "@/lib/desktop-shell";
 import { useIsRtl } from "@/lib/direction";
 
+import { useViewportWidth } from "@/hooks/useCompactViewport";
 import { useDarwinWindowFullscreen } from "@/hooks/useDarwinWindowFullscreen";
 import { useWorkspaceToolsShellHorizontalDivider } from "@spiritagent/ui/rendering/use-workspace-tools-shell-horizontal-divider";
 import { WORKSPACE_TOOL_TABS_SHELL_DIVIDER_ATTR } from "@spiritagent/ui/rendering/workspace-tools-panel-edge";
@@ -272,6 +273,8 @@ type WorkspaceToolsDockContentProps = Omit<
   isResizing: boolean;
 };
 
+type WorkspaceToolsDockShellContentProps = Omit<WorkspaceToolsDockContentProps, "isResizing">;
+
 type WorkspaceToolsDockShellProps = Pick<
   WorkspaceToolsDockProps,
   | "widthRatio"
@@ -281,7 +284,7 @@ type WorkspaceToolsDockShellProps = Pick<
   | "className"
   | "useTranslucency"
 > & {
-  contentProps: WorkspaceToolsDockContentProps;
+  contentProps: WorkspaceToolsDockShellContentProps;
 };
 
 function WorkspaceToolsDockInner(props: WorkspaceToolsDockProps) {
@@ -294,7 +297,6 @@ function WorkspaceToolsDockInner(props: WorkspaceToolsDockProps) {
     useTranslucency,
     ...contentProps
   } = props;
-  const [isResizing, setIsResizing] = useState(false);
 
   return (
     <WorkspaceToolsDockShell
@@ -304,9 +306,7 @@ function WorkspaceToolsDockInner(props: WorkspaceToolsDockProps) {
       onWidthRatioChange={onWidthRatioChange}
       className={className}
       useTranslucency={useTranslucency}
-      isResizing={isResizing}
-      onResizingChange={setIsResizing}
-      contentProps={{ ...contentProps, isResizing, useTranslucency }}
+      contentProps={{ ...contentProps, useTranslucency }}
     />
   );
 }
@@ -318,23 +318,24 @@ function WorkspaceToolsDockShell({
   onWidthRatioChange,
   className,
   useTranslucency = false,
-  isResizing: _isResizing,
-  onResizingChange,
   contentProps,
-}: WorkspaceToolsDockShellProps & {
-  isResizing: boolean;
-  onResizingChange: (resizing: boolean) => void;
-}) {
+}: WorkspaceToolsDockShellProps) {
   const { t } = useTranslation();
   const isRtl = useIsRtl();
   const open = useWorkspaceToolsChromeOpen();
   const fullScreen = useWorkspaceToolsChromeFullScreen();
   const widthFlight = useWorkspaceToolsChromeWidthFlight();
+  const focusRequestNonce = useWorkspaceToolsChromeFocusRequestNonce();
   const {
     open: threadSidebarOpen,
     effectiveWidthPx: threadSidebarWidthPx,
     compactViewport,
   } = useThreadSidebarChrome();
+  const [isResizing, setIsResizing] = useState(false);
+  if (!open && isResizing) {
+    setIsResizing(false);
+  }
+  const effectiveIsResizing = open && isResizing;
   // Fill mode: split/aside track the shell's (possibly animating) width instead of fixed px, so
   // full-screen flights and the settled 100% state never show a full shell with underfilled content.
   const fillMode = fullScreen || widthFlight !== null;
@@ -344,40 +345,43 @@ function WorkspaceToolsDockShell({
   const shellRef = useRef<HTMLDivElement>(null);
   const asideRef = useRef<HTMLElement>(null);
   const latestWidthPxRef = useRef(0);
+  const handledFocusRequestNonceRef = useRef(focusRequestNonce);
 
-  useEffect(() => {
-    if ((!open && !fullScreen) || !consumeFocusWorkspaceToolsPanelOnOpen()) {
+  const focusPanelIfOpen = useEffectEvent(() => {
+    if (!open && !fullScreen) {
       return;
     }
     asideRef.current?.focus({ preventScroll: true });
     setWorkspacePanelRegionActive(true);
-  }, [open, fullScreen]);
-  const [viewportMaxWidthPx, setViewportMaxWidthPx] = useState(() =>
-    computeWorkspaceToolsMaxWidthPx(undefined, sidebarOccupiedWidthPx),
-  );
-  const maxWidthPx = Math.max(minWidthPx, maxWidthPxProp ?? viewportMaxWidthPx);
-  const widthPx = Math.min(
-    maxWidthPx,
-    Math.max(minWidthPx, Math.round(window.innerWidth * widthRatio)),
-  );
+  });
 
   useEffect(() => {
-    if (maxWidthPxProp !== undefined) {
+    if (focusRequestNonce === handledFocusRequestNonceRef.current) {
       return;
     }
-    const onWindowResize = () => {
-      setViewportMaxWidthPx(computeWorkspaceToolsMaxWidthPx(undefined, sidebarOccupiedWidthPx));
-    };
-    onWindowResize();
-    window.addEventListener("resize", onWindowResize);
-    return () => window.removeEventListener("resize", onWindowResize);
-  }, [maxWidthPxProp, sidebarOccupiedWidthPx]);
+    handledFocusRequestNonceRef.current = focusRequestNonce;
+    focusPanelIfOpen();
+  }, [focusRequestNonce]);
+
+  const viewportWidthPx = useViewportWidth();
+  const maxWidthPx = Math.max(
+    minWidthPx,
+    maxWidthPxProp ?? computeWorkspaceToolsMaxWidthPx(viewportWidthPx, sidebarOccupiedWidthPx),
+  );
+  const widthPx = Math.min(
+    maxWidthPx,
+    Math.max(minWidthPx, Math.round(viewportWidthPx * widthRatio)),
+  );
 
   useEffect(() => {
-    if (!open) {
-      onResizingChange(false);
+    if (!effectiveIsResizing) {
+      return;
     }
-  }, [open, onResizingChange]);
+    return () => {
+      dragRef.current = null;
+      dragCursor.end();
+    };
+  }, [dragCursor, effectiveIsResizing]);
 
   const clampWidth = useCallback(
     (value: number) =>
@@ -409,7 +413,7 @@ function WorkspaceToolsDockShell({
         return;
       }
       event.preventDefault();
-      onResizingChange(true);
+      setIsResizing(true);
       const currentWidthPx = asideRef.current.getBoundingClientRect().width;
       dragRef.current = { startX: event.clientX, startWidth: currentWidthPx };
       latestWidthPxRef.current = currentWidthPx;
@@ -419,7 +423,7 @@ function WorkspaceToolsDockShell({
       );
       event.currentTarget.setPointerCapture(event.pointerId);
     },
-    [applyDragWidthPx, dragCursor, fillMode, isRtl, maxWidthPx, minWidthPx, onResizingChange],
+    [applyDragWidthPx, dragCursor, fillMode, isRtl, maxWidthPx, minWidthPx],
   );
 
   const onResizePointerMove = useCallback(
@@ -440,7 +444,7 @@ function WorkspaceToolsDockShell({
   const endResize = useCallback(
     (event: React.PointerEvent<HTMLDivElement>) => {
       dragCursor.end();
-      onResizingChange(false);
+      setIsResizing(false);
       if (dragRef.current) {
         const nextRatio = latestWidthPxRef.current / window.innerWidth;
         onWidthRatioChange(nextRatio);
@@ -453,7 +457,7 @@ function WorkspaceToolsDockShell({
         // Already released or no capture
       }
     },
-    [dragCursor, onResizingChange, onWidthRatioChange],
+    [dragCursor, onWidthRatioChange],
   );
 
   const commitWidthPx = useCallback(
@@ -605,7 +609,7 @@ function WorkspaceToolsDockShell({
           style={{ width: fillMode ? undefined : dockedWidth }}
           aria-label={t("workspace.workspaceTools")}
         >
-          <WorkspaceToolsDockContent {...contentProps} />
+          <WorkspaceToolsDockContent {...contentProps} isResizing={effectiveIsResizing} />
         </aside>
       </div>
     </div>
@@ -677,17 +681,12 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
     toggleFullScreen,
   } = useWorkspaceToolsChromeActions();
   const mcpAppTabBridge = useMcpAppWorkspaceTabBridge();
-  const workspaceToolsOpen = useWorkspaceToolsChromeOpen();
   const workspaceToolsFullScreen = useWorkspaceToolsChromeFullScreen();
   const hasNewThreadChrome = useWorkspaceToolsNewThreadChrome();
   const { open: threadSidebarOpen, compactViewport } = useThreadSidebarChrome();
   const darwinElectron = isDarwinElectronShell();
   const darwinWindowFullscreen = useDarwinWindowFullscreen(darwinElectron);
   const pinSidebarToggleOnDarwin = darwinElectron && !darwinWindowFullscreen;
-  const workspaceToolsOpenRef = useRef(workspaceToolsOpen);
-  useLayoutEffect(() => {
-    workspaceToolsOpenRef.current = workspaceToolsOpen;
-  }, [workspaceToolsOpen]);
 
   /** Mount the terminal only after the user first switches to the Terminal tab (so the default tab does not trigger node-pty); keep it mounted after switching away. */
   const [mountedTerminalTabIds, setMountedTerminalTabIds] = useState<ReadonlySet<string>>(
@@ -734,19 +733,19 @@ const WorkspaceToolsDockContent = memo(function WorkspaceToolsDockContent({
     [visibleTabs.length, activeTabId],
   );
 
+  const handleNewToolTabShortcut = useEffectEvent(() => {
+    openTools();
+    setAddToolTabMenuOpen(true);
+  });
+
   useEffect(() => {
     registerWorkspaceNewToolTabShortcut({
-      open() {
-        if (!workspaceToolsOpenRef.current) {
-          openTools();
-        }
-        setAddToolTabMenuOpen(true);
-      },
+      open: handleNewToolTabShortcut,
     });
     return () => {
       unregisterWorkspaceNewToolTabShortcut();
     };
-  }, [openTools]);
+  }, []);
 
   const activeTab = useMemo(() => tabs.find((tab) => tab.id === activeTabId), [activeTabId, tabs]);
 

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@spiritagent/ui/button";
@@ -36,8 +36,29 @@ export function ExtensionMessageBoxHost({
   const handledExternalRef = useRef(new Set<string>());
   const [submittingId, setSubmittingId] = useState<string | null>(null);
 
+  const hasReply = Boolean(onReply);
+  const replyExternal = useEffectEvent((request: ReplyExtensionHostRequest) => {
+    if (!onReply) {
+      return;
+    }
+    void onReply(request).catch(() => undefined);
+  });
+
   useEffect(() => {
-    if (!pendingRequests?.length || !onReply) {
+    const activeExternalIds = new Set<string>();
+    if (pendingRequests) {
+      for (const entry of pendingRequests) {
+        if (entry.kind === "openExternal" && entry.url) {
+          activeExternalIds.add(entry.requestId);
+        }
+      }
+    }
+    for (const handledId of handledExternalRef.current) {
+      if (!activeExternalIds.has(handledId)) {
+        handledExternalRef.current.delete(handledId);
+      }
+    }
+    if (!pendingRequests?.length || !hasReply) {
       return;
     }
     for (const entry of pendingRequests) {
@@ -50,16 +71,16 @@ export function ExtensionMessageBoxHost({
       handledExternalRef.current.add(entry.requestId);
       if (typeof window !== "undefined" && isSafeBrowserExternalUrl(entry.url)) {
         window.open(entry.url, "_blank", "noopener,noreferrer");
-        void onReply({ requestId: entry.requestId, ok: true }).catch(() => undefined);
+        replyExternal({ requestId: entry.requestId, ok: true });
       } else {
-        void onReply({
+        replyExternal({
           requestId: entry.requestId,
           ok: false,
           error: "Blocked invalid external URL.",
-        }).catch(() => undefined);
+        });
       }
     }
-  }, [pendingRequests, onReply]);
+  }, [pendingRequests, hasReply]);
 
   const activeMessageBox = pendingRequests?.find(
     (entry) => entry.kind === "showMessageBox" && entry.messageBox !== undefined,

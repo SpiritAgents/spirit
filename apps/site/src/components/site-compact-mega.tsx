@@ -1,6 +1,14 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
@@ -137,11 +145,11 @@ export function SiteCompactMega({
   }, [panelKeys]);
 
   useEffect(() => {
-    if (open) {
-      window.dispatchEvent(new Event(DOCS_MOBILE_MEGA_OPEN_EVENT));
-    } else {
+    if (!open) return;
+    window.dispatchEvent(new Event(DOCS_MOBILE_MEGA_OPEN_EVENT));
+    return () => {
       window.dispatchEvent(new Event(DOCS_MOBILE_MEGA_CLOSE_EVENT));
-    }
+    };
   }, [open]);
 
   useEffect(() => {
@@ -187,9 +195,9 @@ export function SiteCompactMega({
     }
 
     const fromPanel = previousActivePanelRef.current;
-    previousActivePanelRef.current = activePanel;
 
     const frameId = window.requestAnimationFrame(() => {
+      previousActivePanelRef.current = activePanel;
       const activeEl = panelRefs.current[activePanel];
       if (!activeEl) return;
 
@@ -210,49 +218,54 @@ export function SiteCompactMega({
     return () => window.cancelAnimationFrame(frameId);
   }, [open, activePanel]);
 
+  const handleOpenKeyDown = useEffectEvent((event: KeyboardEvent) => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      onClose();
+      return;
+    }
+
+    if (event.key !== "Tab") return;
+
+    const activePanelEl = panelRefs.current[activePanel];
+    const panelFocusables = getFocusableElements(activePanelEl);
+    const toggleButton = document.querySelector<HTMLElement>(
+      'button[aria-controls="site-compact-mega"]',
+    );
+    const toggleVisible =
+      toggleButton !== null &&
+      toggleButton.getClientRects().length > 0 &&
+      !toggleButton.hasAttribute("disabled");
+    const trapElements = toggleVisible ? [toggleButton, ...panelFocusables] : panelFocusables;
+    const nextTarget = getNextTrappedFocusTarget(
+      trapElements,
+      document.activeElement instanceof HTMLElement ? document.activeElement : null,
+      event.shiftKey,
+    );
+    if (nextTarget) {
+      event.preventDefault();
+      nextTarget.focus();
+    }
+  });
+
   useEffect(() => {
     if (!open) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        onClose();
-        return;
-      }
+    window.addEventListener("keydown", handleOpenKeyDown);
+    return () => window.removeEventListener("keydown", handleOpenKeyDown);
+  }, [open]);
 
-      if (event.key !== "Tab") return;
-
-      const activePanelEl = panelRefs.current[activePanel];
-      const panelFocusables = getFocusableElements(activePanelEl);
-      const toggleButton = document.querySelector<HTMLElement>(
-        'button[aria-controls="site-compact-mega"]',
-      );
-      const toggleVisible =
-        toggleButton !== null &&
-        toggleButton.getClientRects().length > 0 &&
-        !toggleButton.hasAttribute("disabled");
-      const trapElements = toggleVisible ? [toggleButton, ...panelFocusables] : panelFocusables;
-      const nextTarget = getNextTrappedFocusTarget(
-        trapElements,
-        document.activeElement instanceof HTMLElement ? document.activeElement : null,
-        event.shiftKey,
-      );
-      if (nextTarget) {
-        event.preventDefault();
-        nextTarget.focus();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, activePanel, onClose]);
+  const handleCollapseChange = useEffectEvent((matches: boolean) => {
+    if (matches && open) {
+      onClose();
+    }
+  });
 
   useEffect(() => {
     const media = window.matchMedia(collapseQuery);
-    const onChange = () => {
-      if (media.matches) onClose();
-    };
+    const onChange = () => handleCollapseChange(media.matches);
     media.addEventListener("change", onChange);
     return () => media.removeEventListener("change", onChange);
-  }, [onClose, collapseQuery]);
+  }, [collapseQuery]);
 
   return (
     <>

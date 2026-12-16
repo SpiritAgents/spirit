@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useState } from "react";
 
 import { useWorkspaceGroupReorder } from "@/hooks/use-workspace-group-reorder";
 import {
@@ -211,38 +211,29 @@ export function useSidebarSessionsModel({
     writeSidebarPinnedSectionExpanded(open);
   }, []);
 
+  const resolveVisibleSessions = useEffectEvent(() =>
+    listVisibleSidebarSessions({
+      pinnedSessions,
+      workspaceGroups,
+      unboundSessions,
+      pinnedSectionExpanded,
+      workspaceSectionExpanded,
+      noWorkspaceSectionExpanded,
+      collapsedWorkspaceIds,
+      visibleCountByWorkspaceGroupId,
+      pinnedVisibleCount,
+      unboundVisibleCount,
+    }),
+  );
+
   useEffect(() => {
     registerThreadSidebarDigitShortcut({
-      resolveVisibleSessions() {
-        return listVisibleSidebarSessions({
-          pinnedSessions,
-          workspaceGroups,
-          unboundSessions,
-          pinnedSectionExpanded,
-          workspaceSectionExpanded,
-          noWorkspaceSectionExpanded,
-          collapsedWorkspaceIds,
-          visibleCountByWorkspaceGroupId,
-          pinnedVisibleCount,
-          unboundVisibleCount,
-        });
-      },
+      resolveVisibleSessions: () => resolveVisibleSessions(),
     });
     return () => {
       unregisterThreadSidebarDigitShortcut();
     };
-  }, [
-    collapsedWorkspaceIds,
-    noWorkspaceSectionExpanded,
-    pinnedSectionExpanded,
-    pinnedSessions,
-    pinnedVisibleCount,
-    unboundSessions,
-    unboundVisibleCount,
-    visibleCountByWorkspaceGroupId,
-    workspaceGroups,
-    workspaceSectionExpanded,
-  ]);
+  }, []);
 
   return {
     pinnedSessions,

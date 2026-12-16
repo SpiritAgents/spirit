@@ -362,7 +362,7 @@ export function ShellToolXtermOutput({
   }, [scheduleFit]);
 
   useEffect(() => {
-    const term = termRef.current;
+    const term = termInstance;
     const fitAddon = fitRef.current;
     const host = hostRef.current;
     if (!term || !fitAddon || !host) {
@@ -370,7 +370,7 @@ export function ShellToolXtermOutput({
     }
 
     const maybeScrollToBottom = (): void => {
-      if (followTailRef.current && stickToBottomRef.current) {
+      if (followTail && stickToBottomRef.current) {
         term.scrollToBottom();
       }
     };
@@ -434,7 +434,7 @@ export function ShellToolXtermOutput({
     }
 
     writtenRawTextRef.current = text;
-  }, [scheduleFit, text]);
+  }, [followTail, scheduleFit, termInstance, text]);
 
   const quoteMenuEnabled = Boolean(quoteActions?.onMessageQuoteAddToThread);
   const {

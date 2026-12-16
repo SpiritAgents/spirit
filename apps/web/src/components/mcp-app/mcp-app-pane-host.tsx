@@ -4,6 +4,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useEffectEvent,
   useId,
   useLayoutEffect,
   useMemo,
@@ -341,12 +342,17 @@ export function McpAppGlobalHostProvider({
     };
   }, []);
 
+  const entryKeysSignature = entries.map((entry) => entry.entryKey).join("\u0000");
+  const fullscreenKeysSignature = entries
+    .filter((entry) => entry.displayMode === "fullscreen")
+    .map((entry) => entry.entryKey)
+    .join("\u0000");
+
   // Remove detached portal containers and close tabs ONLY for entries that were previously
   // committed in `entries` and subsequently evicted (never for brand-new entries whose
   // `registerApp` ran in a child effect during the same commit before `setEntries` flushed).
-  // Also register fullscreen tab close handlers only once an entry actually commits in fullscreen mode.
   useEffect(() => {
-    const activeKeys = new Set(entries.map((entry) => entry.entryKey));
+    const activeKeys = new Set(entryKeysSignature ? entryKeysSignature.split("\u0000") : []);
     for (const prevKey of prevEntryKeysRef.current) {
       if (!activeKeys.has(prevKey)) {
         const instanceKey = tabInstanceKeyFor(prevKey);
@@ -359,29 +365,37 @@ export function McpAppGlobalHostProvider({
         lastInlineSizeRef.current.delete(prevKey);
       }
     }
-    for (const entry of entries) {
-      if (entry.displayMode !== "fullscreen") {
-        continue;
-      }
-      const instanceKey = tabInstanceKeyFor(entry.entryKey);
-      if (workspaceTabBridge && !openedTabInstanceKeysRef.current.has(instanceKey)) {
-        openedTabInstanceKeysRef.current.add(instanceKey);
-        const entryKey = entry.entryKey;
-        workspaceTabBridge.registerTabCloseHandler(instanceKey, () => {
-          openedTabInstanceKeysRef.current.delete(instanceKey);
-          clearMcpAppWindowEntry(entryKey);
-          setEntries((prev) =>
-            prev.map((item) =>
-              item.entryKey === entryKey && item.displayMode === "fullscreen"
-                ? { ...item, displayMode: "inline", lastTouchedAt: Date.now() }
-                : item,
-            ),
-          );
-        });
-      }
-    }
     prevEntryKeysRef.current = activeKeys;
-  }, [entries, tabInstanceKeyFor, workspaceTabBridge]);
+  }, [entryKeysSignature, tabInstanceKeyFor]);
+
+  // Register fullscreen tab close handlers per workspaceTabBridge lifecycle once entries
+  // commit in fullscreen mode, and unregister them on cleanup.
+  useEffect(() => {
+    if (!workspaceTabBridge || !fullscreenKeysSignature) {
+      return;
+    }
+    const fullscreenKeys = fullscreenKeysSignature.split("\u0000");
+    const unregisters = fullscreenKeys.map((entryKey) => {
+      const instanceKey = tabInstanceKeyFor(entryKey);
+      openedTabInstanceKeysRef.current.add(instanceKey);
+      return workspaceTabBridge.registerTabCloseHandler(instanceKey, () => {
+        openedTabInstanceKeysRef.current.delete(instanceKey);
+        clearMcpAppWindowEntry(entryKey);
+        setEntries((prev) =>
+          prev.map((item) =>
+            item.entryKey === entryKey && item.displayMode === "fullscreen"
+              ? { ...item, displayMode: "inline", lastTouchedAt: Date.now() }
+              : item,
+          ),
+        );
+      });
+    });
+    return () => {
+      for (const unregister of unregisters) {
+        unregister();
+      }
+    };
+  }, [fullscreenKeysSignature, tabInstanceKeyFor, workspaceTabBridge]);
 
   const pickActivePaneBridge = useCallback((): PaneComposerBridge | null => {
     const bridges = Array.from(paneBridgesRef.current.values());
@@ -410,10 +424,9 @@ export function McpAppGlobalHostProvider({
     [openDraftConflict],
   );
 
-  // Flush deferred composer prefill once the conversation surface becomes visible again.
-  useEffect(() => {
-    if (!conversationSurfaceVisible || !pendingComposerPrefillRef.current) {
-      return;
+  const schedulePendingComposerPrefillFlush = useCallback(() => {
+    if (!conversationSurfaceVisibleRef.current || !pendingComposerPrefillRef.current) {
+      return undefined;
     }
     let cancelled = false;
     queueMicrotask(() => {
@@ -424,47 +437,39 @@ export function McpAppGlobalHostProvider({
       ) {
         return;
       }
-      const bridge = pickActivePaneBridge();
-      if (!bridge) {
+      const activeBridge = pickActivePaneBridge();
+      if (!activeBridge) {
         return;
       }
       const pending = pendingComposerPrefillRef.current;
       pendingComposerPrefillRef.current = null;
-      applyComposerPrefillWithBridge(bridge, pending.text, pending.appTitle);
+      applyComposerPrefillWithBridge(activeBridge, pending.text, pending.appTitle);
     });
     return () => {
       cancelled = true;
     };
-  }, [applyComposerPrefillWithBridge, conversationSurfaceVisible, pickActivePaneBridge]);
+  }, [applyComposerPrefillWithBridge, pickActivePaneBridge]);
+
+  const flushDeferredComposerPrefill = useEffectEvent(() => schedulePendingComposerPrefillFlush());
+
+  // Flush deferred composer prefill once the conversation surface becomes visible again.
+  useEffect(() => {
+    if (!conversationSurfaceVisible) {
+      return;
+    }
+    return flushDeferredComposerPrefill();
+  }, [conversationSurfaceVisible]);
 
   const registerPaneBridge = useCallback(
     (bridge: PaneComposerBridge) => {
       paneBridgesRef.current.set(bridge.paneId, bridge);
-      let active = true;
-      if (conversationSurfaceVisibleRef.current && pendingComposerPrefillRef.current) {
-        queueMicrotask(() => {
-          if (
-            !active ||
-            !conversationSurfaceVisibleRef.current ||
-            !pendingComposerPrefillRef.current
-          ) {
-            return;
-          }
-          const activeBridge = pickActivePaneBridge();
-          if (!activeBridge) {
-            return;
-          }
-          const pending = pendingComposerPrefillRef.current;
-          pendingComposerPrefillRef.current = null;
-          applyComposerPrefillWithBridge(activeBridge, pending.text, pending.appTitle);
-        });
-      }
+      const cancelFlush = schedulePendingComposerPrefillFlush();
       return () => {
-        active = false;
+        cancelFlush?.();
         paneBridgesRef.current.delete(bridge.paneId);
       };
     },
-    [applyComposerPrefillWithBridge, pickActivePaneBridge],
+    [schedulePendingComposerPrefillFlush],
   );
 
   const registerApp = useCallback(
@@ -1173,7 +1178,14 @@ function McpAppPaneBridge({
   children,
 }: Omit<McpAppPaneProviderProps, "sandboxUrl" | "runtime" | "pipBottomOffsetPx">) {
   const paneId = useId();
-  const globalHost = useContext(McpAppGlobalHostContext)!;
+  const {
+    registerApp: globalRegisterApp,
+    setSlotElement: globalSetSlotElement,
+    setDisplayMode: globalSetDisplayMode,
+    setInlineExpanded: globalSetInlineExpanded,
+    getEntry: globalGetEntry,
+    registerPaneBridge: globalRegisterPaneBridge,
+  } = useContext(McpAppGlobalHostContext)!;
 
   const callbacksRef = useRef({
     getCurrentComposerText,
@@ -1199,7 +1211,7 @@ function McpAppPaneBridge({
   ]);
 
   useLayoutEffect(() => {
-    return globalHost.registerPaneBridge({
+    return globalRegisterPaneBridge({
       paneId,
       sessionKey,
       getCurrentComposerText: () => callbacksRef.current.getCurrentComposerText(),
@@ -1208,7 +1220,7 @@ function McpAppPaneBridge({
       onFocusComposer: () => callbacksRef.current.onFocusComposer(),
       onOpenExternalUrl: (url) => callbacksRef.current.onOpenExternalUrl(url),
     });
-  }, [globalHost, paneId, sessionKey]);
+  }, [globalRegisterPaneBridge, paneId, sessionKey]);
 
   const registerApp = useCallback(
     (input: {
@@ -1217,7 +1229,7 @@ function McpAppPaneBridge({
       mcpApp: ToolExecutionMcpAppUi;
       initialHeightPx?: number;
     }) => {
-      globalHost.registerApp({
+      globalRegisterApp({
         sessionKey,
         ...(sessionId !== undefined ? { sessionId } : {}),
         appKey: input.appKey,
@@ -1226,33 +1238,33 @@ function McpAppPaneBridge({
         ...(input.initialHeightPx !== undefined ? { initialHeightPx: input.initialHeightPx } : {}),
       });
     },
-    [globalHost, sessionKey, sessionId],
+    [globalRegisterApp, sessionKey, sessionId],
   );
 
   const setSlotElement = useCallback(
     (appKey: string, element: HTMLDivElement | null, onBeforeResize?: (() => void) | null) => {
-      globalHost.setSlotElement(sessionKey, appKey, element, onBeforeResize);
+      globalSetSlotElement(sessionKey, appKey, element, onBeforeResize);
     },
-    [globalHost, sessionKey],
+    [globalSetSlotElement, sessionKey],
   );
 
   const setDisplayMode = useCallback(
     (appKey: string, mode: McpUiDisplayMode) => {
-      globalHost.setDisplayMode(sessionKey, appKey, mode);
+      globalSetDisplayMode(sessionKey, appKey, mode);
     },
-    [globalHost, sessionKey],
+    [globalSetDisplayMode, sessionKey],
   );
 
   const setInlineExpanded = useCallback(
     (appKey: string, expanded: boolean) => {
-      globalHost.setInlineExpanded(sessionKey, appKey, expanded);
+      globalSetInlineExpanded(sessionKey, appKey, expanded);
     },
-    [globalHost, sessionKey],
+    [globalSetInlineExpanded, sessionKey],
   );
 
   const getEntry = useCallback(
-    (appKey: string) => globalHost.getEntry(sessionKey, appKey),
-    [globalHost, sessionKey],
+    (appKey: string) => globalGetEntry(sessionKey, appKey),
+    [globalGetEntry, sessionKey],
   );
 
   const contextValue = useMemo<McpAppPaneContextValue>(

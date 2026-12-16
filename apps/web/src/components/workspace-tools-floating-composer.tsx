@@ -382,12 +382,8 @@ export function WorkspaceToolsFloatingComposer({
       (newApproval || newQuestions) &&
       (morphPhaseRef.current === "collapsed" || morphPhaseRef.current === "collapsing")
     ) {
-      const id = window.setTimeout(() => {
-        expandComposer();
-      }, 0);
-      return () => window.clearTimeout(id);
+      expandComposer();
     }
-    return undefined;
   }, [effectiveVisible, expandComposer, incomingApprovalId, incomingQuestionsId]);
 
   const activeFileReferenceQuery = binding?.composerDock.activeFileReferenceQuery;

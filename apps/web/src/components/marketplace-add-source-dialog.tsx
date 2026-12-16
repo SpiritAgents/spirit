@@ -1,5 +1,5 @@
 import { LoaderCircle } from "@spiritagent/icons/loader-circle";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@spiritagent/ui/button";
@@ -44,14 +44,6 @@ export function MarketplaceAddSourceDialog({
   const [gitRef, setGitRef] = useState("");
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const mountedRef = useRef(true);
-
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
 
   const isBusy = busy || submitting;
   const gitLike = isGitMarketplaceLocator(source);
@@ -84,17 +76,11 @@ export function MarketplaceAddSourceDialog({
     void (async () => {
       try {
         await onSubmit({ locator, ...(gitRef.trim() ? { ref: gitRef.trim() } : {}) });
-        if (mountedRef.current) {
-          resetAndClose();
-        }
+        resetAndClose();
       } catch (submitError) {
-        if (mountedRef.current) {
-          setError(submitError instanceof Error ? submitError.message : String(submitError));
-        }
+        setError(submitError instanceof Error ? submitError.message : String(submitError));
       } finally {
-        if (mountedRef.current) {
-          setSubmitting(false);
-        }
+        setSubmitting(false);
       }
     })();
   };

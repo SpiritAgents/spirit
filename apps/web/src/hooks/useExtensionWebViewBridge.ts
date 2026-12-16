@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from "react";
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  type RefObject,
+} from "react";
 
 import {
   SPIRIT_EXTENSION_WEB_VIEW_EVENT,
@@ -92,6 +99,7 @@ export function useExtensionWebViewBridge({
   active,
   attempt,
   iframeRef,
+  iframeElement,
   onWebView,
   subscribeEvents,
 }: {
@@ -99,19 +107,19 @@ export function useExtensionWebViewBridge({
   active: boolean;
   attempt: number;
   iframeRef: RefObject<HTMLIFrameElement | null>;
+  iframeElement?: HTMLIFrameElement | null;
   onWebView?: (request: DesktopExtensionWebViewRequest) => Promise<unknown>;
   subscribeEvents?: (callback: (event: DesktopExtensionWebViewEvent) => void) => () => void;
 }) {
   const regionsRef = useRef(new Map<string, LocalRegion>());
-  const generationRef = useRef(0);
-  const apiRef = useRef(onWebView);
-  useLayoutEffect(() => {
-    apiRef.current = onWebView;
-  }, [onWebView]);
+  const generationRef = useRef<{ attempt: number; lifecycleKey: string }>({
+    attempt: -1,
+    lifecycleKey: "",
+  });
 
   const layoutSurface = useCallback(
     (surface: LocalSurface) => {
-      const iframe = iframeRef.current;
+      const iframe = iframeElement ?? iframeRef.current;
       if (!iframe) {
         return;
       }
@@ -156,7 +164,7 @@ export function useExtensionWebViewBridge({
         pointerEvents: surface.interactive ? "" : "none",
       });
     },
-    [active, iframeRef],
+    [active, iframeElement, iframeRef],
   );
 
   const syncLayout = useCallback(() => {
@@ -167,14 +175,10 @@ export function useExtensionWebViewBridge({
       }
     }
   }, [layoutSurface]);
-  const syncLayoutRef = useRef(syncLayout);
-  useLayoutEffect(() => {
-    syncLayoutRef.current = syncLayout;
-  }, [syncLayout]);
 
   const handleRequest = useCallback(
     async (operation: string, payload: Record<string, unknown>) => {
-      const api = apiRef.current;
+      const api = onWebView;
       if (!api) {
         throw new Error("Native WebView is unavailable in this host.");
       }
@@ -378,69 +382,87 @@ export function useExtensionWebViewBridge({
       }
       throw new Error(`Unknown native WebView operation: ${operation}`);
     },
-    [iframeRef, layoutSurface, tab],
+    [iframeRef, layoutSurface, onWebView, tab],
   );
 
+  const onScheduledLayout = useEffectEvent(() => {
+    syncLayout();
+  });
+
   useEffect(() => {
-    generationRef.current = Math.max(generationRef.current, attempt);
-    const iframe = iframeRef.current;
+    const observedIframe = iframeElement ?? iframeRef.current;
+    if (!observedIframe) {
+      return;
+    }
     let frame = 0;
     const schedule = () => {
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => syncLayoutRef.current());
+      frame = requestAnimationFrame(() => onScheduledLayout());
     };
     const resizeObserver =
-      iframe && typeof ResizeObserver !== "undefined" ? new ResizeObserver(schedule) : undefined;
-    if (iframe) {
-      resizeObserver?.observe(iframe);
-      window.addEventListener("resize", schedule);
-    }
+      typeof ResizeObserver !== "undefined" ? new ResizeObserver(schedule) : undefined;
+    resizeObserver?.observe(observedIframe);
+    window.addEventListener("resize", schedule);
     return () => {
       cancelAnimationFrame(frame);
       resizeObserver?.disconnect();
       window.removeEventListener("resize", schedule);
-      generationRef.current += 1;
+    };
+  }, [iframeElement, iframeRef]);
+
+  const destroyWebView = useEffectEvent((viewId: string) => {
+    void onWebView?.({ operation: "destroy", viewId }).catch(() => undefined);
+  });
+
+  const lifecycleKey = `${tab.extensionId}\u0000${tab.contributionId}\u0000${tab.instanceId}\u0000${tab.channelId}\u0000${attempt}`;
+
+  useEffect(() => {
+    generationRef.current = { attempt, lifecycleKey };
+    return () => {
+      generationRef.current = { attempt: -1, lifecycleKey: "" };
       for (const [viewId, region] of regionsRef.current) {
         region.devtools?.element.remove();
         region.devtools = undefined;
         region.element.remove();
-        void apiRef.current?.({ operation: "destroy", viewId }).catch(() => undefined);
+        destroyWebView(viewId);
       }
       regionsRef.current.clear();
     };
-  }, [attempt, iframeRef]);
+  }, [attempt, lifecycleKey]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     syncLayout();
   }, [syncLayout]);
+
+  const onWebViewEvent = useEffectEvent((event: DesktopExtensionWebViewEvent) => {
+    if (
+      event.extensionId !== tab.extensionId ||
+      event.contributionId !== tab.contributionId ||
+      event.instanceId !== tab.instanceId ||
+      event.channelId !== tab.channelId
+    ) {
+      return;
+    }
+    if (event.kind === "automation") {
+      const region = regionsRef.current.get(event.viewId);
+      if (region) {
+        region.automated = event.automated;
+        syncLayout();
+      }
+      return;
+    }
+    iframeRef.current?.contentWindow?.postMessage(
+      { type: SPIRIT_EXTENSION_WEB_VIEW_EVENT, ...event },
+      "*",
+    );
+  });
 
   useEffect(() => {
     if (!subscribeEvents) {
       return;
     }
-    return subscribeEvents((event) => {
-      if (
-        event.extensionId !== tab.extensionId ||
-        event.contributionId !== tab.contributionId ||
-        event.instanceId !== tab.instanceId ||
-        event.channelId !== tab.channelId
-      ) {
-        return;
-      }
-      if (event.kind === "automation") {
-        const region = regionsRef.current.get(event.viewId);
-        if (region) {
-          region.automated = event.automated;
-          syncLayoutRef.current();
-        }
-        return;
-      }
-      iframeRef.current?.contentWindow?.postMessage(
-        { type: SPIRIT_EXTENSION_WEB_VIEW_EVENT, ...event },
-        "*",
-      );
-    });
-  }, [iframeRef, subscribeEvents, tab]);
+    return subscribeEvents((event) => onWebViewEvent(event));
+  }, [subscribeEvents]);
 
   return useCallback(
     (data: Record<string, unknown>): boolean => {

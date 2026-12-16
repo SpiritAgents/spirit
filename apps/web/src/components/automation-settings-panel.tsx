@@ -1,10 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ApprovalLevelMenu } from "@/components/approval-level-menu";
 import {
   AutomationTriggerMenu,
-  defaultDesktopTimeTrigger,
   type AutomationTriggerRuntime,
 } from "@/components/automation-trigger-menu";
 import {
@@ -62,10 +61,51 @@ const automationSettingsCardClassName = cn(
 const EMPTY_PICKER_MODELS: readonly ModelPickerModelProfile[] = [];
 const EMPTY_PICKER_PROVIDERS: readonly ProviderEntryMeta[] = [];
 
-export function AutomationSettingsPanel({
-  automationId,
+export function AutomationSettingsPanel(props: AutomationSettingsPanelProps) {
+  const { t } = useTranslation();
+  const [savedRevisions, setSavedRevisions] = useState<Record<string, number>>({});
+  const { automationId, definition, snapshot } = props;
+  const matchedDefinition = definition && definition.id === automationId ? definition : undefined;
+  const userHomeDirectory = snapshot?.userHomeDirectory;
+
+  if (!matchedDefinition || !snapshot || !userHomeDirectory) {
+    return (
+      <div className={automationSettingsCardClassName}>
+        <p className="py-8 text-sm text-muted-foreground">{t("common.loading")}</p>
+      </div>
+    );
+  }
+
+  const syncRevision = savedRevisions[automationId] ?? 0;
+
+  return (
+    <AutomationSettingsForm
+      key={`${automationId}:${syncRevision}`}
+      {...props}
+      definition={matchedDefinition}
+      snapshot={snapshot}
+      userHomeDirectory={userHomeDirectory}
+      onSaved={() => {
+        setSavedRevisions((prev) => ({
+          ...prev,
+          [automationId]: (prev[automationId] ?? 0) + 1,
+        }));
+      }}
+    />
+  );
+}
+
+type AutomationSettingsFormProps = Omit<AutomationSettingsPanelProps, "definition" | "snapshot"> & {
+  definition: DesktopAutomationDefinition;
+  snapshot: DesktopSnapshot;
+  userHomeDirectory: string;
+  onSaved(): void;
+};
+
+function AutomationSettingsForm({
   definition,
   snapshot,
+  userHomeDirectory,
   pickerModels = EMPTY_PICKER_MODELS,
   pickerModelsLoaded = true,
   pickerProviders = EMPTY_PICKER_PROVIDERS,
@@ -73,70 +113,29 @@ export function AutomationSettingsPanel({
   disabled,
 
   onSave,
+  onSaved,
   onAddWorkspace,
   triggerRuntime,
-}: AutomationSettingsPanelProps) {
+}: AutomationSettingsFormProps) {
   const { t } = useTranslation();
-  const initializedSyncKeyRef = useRef<string | null>(null);
-  const currentAutomationIdRef = useRef(automationId);
-  const mountedRef = useRef(true);
-  const [title, setTitle] = useState("");
-  const [overview, setOverview] = useState("");
-  const [trigger, setTrigger] = useState<DesktopAutomationTrigger>(defaultDesktopTimeTrigger());
-  const [workspaceRoot, setWorkspaceRoot] = useState("");
-  const [workspaceBinding, setWorkspaceBinding] = useState<DesktopWorkspaceBinding>("project");
-  const [modelRef, setModelRef] = useState<ModelRef>(emptyModelRef());
-  const [effort, setEffort] = useState<ModelEffortSelection | undefined>();
-  const [approvalLevel, setApprovalLevel] = useState<ApprovalLevel>("default");
+  const [title, setTitle] = useState(definition.title);
+  const [overview, setOverview] = useState(definition.overview);
+  const [trigger, setTrigger] = useState<DesktopAutomationTrigger>(definition.trigger);
+  const [workspaceRoot, setWorkspaceRoot] = useState(definition.workspaceRoot);
+  const [workspaceBinding, setWorkspaceBinding] = useState<DesktopWorkspaceBinding>(() =>
+    resolveWorkspaceBindingForStoredRoot(definition.workspaceRoot, userHomeDirectory),
+  );
+  const [modelRef, setModelRef] = useState<ModelRef>(() => definition.modelRef ?? emptyModelRef());
+  const [effort, setEffort] = useState<ModelEffortSelection | undefined>(definition.effort);
+  const [approvalLevel, setApprovalLevel] = useState<ApprovalLevel>(definition.approvalLevel);
   const [saving, setSaving] = useState(false);
-  const [saveErrorState, setSaveErrorState] = useState<{
-    automationId: string;
-    message: string;
-  } | null>(null);
-  const [syncRevision, setSyncRevision] = useState(0);
-  const saveError = saveErrorState?.automationId === automationId ? saveErrorState.message : null;
-
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    currentAutomationIdRef.current = automationId;
-  }, [automationId]);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const selectedModel = pickerModels.find((model) => modelRefsEqual(model.ref, modelRef));
 
-  useEffect(() => {
-    const syncKey = `${automationId}:${syncRevision}`;
-    if (!definition || !snapshot?.userHomeDirectory || initializedSyncKeyRef.current === syncKey) {
-      return;
-    }
-
-    initializedSyncKeyRef.current = syncKey;
-    setTitle(definition.title);
-    setOverview(definition.overview);
-    setTrigger(definition.trigger);
-    const homeDirectory = snapshot?.userHomeDirectory ?? "";
-    setWorkspaceBinding(
-      resolveWorkspaceBindingForStoredRoot(definition.workspaceRoot, homeDirectory),
-    );
-    setWorkspaceRoot(definition.workspaceRoot);
-    setModelRef(definition.modelRef ?? emptyModelRef());
-    setEffort(definition.effort);
-    setApprovalLevel(definition.approvalLevel);
-  }, [automationId, definition, snapshot?.userHomeDirectory, syncRevision]);
-
-  const resolvedWorkspaceRoot =
-    workspaceBinding === "none" ? (snapshot?.userHomeDirectory ?? workspaceRoot) : workspaceRoot;
+  const resolvedWorkspaceRoot = workspaceBinding === "none" ? userHomeDirectory : workspaceRoot;
 
   const patch = useMemo((): DesktopUpdateAutomationRequest | null => {
-    if (!definition) {
-      return null;
-    }
-
     const next: DesktopUpdateAutomationRequest = {};
     const trimmedTitle = title.trim();
     const trimmedOverview = overview.trim();
@@ -193,37 +192,17 @@ export function AutomationSettingsPanel({
     if (!patch || saving) {
       return;
     }
-    const savingAutomationId = automationId;
     setSaving(true);
-    setSaveErrorState(null);
+    setSaveError(null);
     try {
       await onSave(patch);
-      if (!mountedRef.current || currentAutomationIdRef.current !== savingAutomationId) {
-        return;
-      }
-      setSyncRevision((prev) => prev + 1);
+      onSaved();
     } catch (error) {
-      if (!mountedRef.current || currentAutomationIdRef.current !== savingAutomationId) {
-        return;
-      }
-      setSaveErrorState({
-        automationId: savingAutomationId,
-        message: error instanceof Error ? error.message : String(error),
-      });
+      setSaveError(error instanceof Error ? error.message : String(error));
     } finally {
-      if (mountedRef.current) {
-        setSaving(false);
-      }
+      setSaving(false);
     }
   };
-
-  if (!definition) {
-    return (
-      <div className={automationSettingsCardClassName}>
-        <p className="py-8 text-sm text-muted-foreground">{t("common.loading")}</p>
-      </div>
-    );
-  }
 
   return (
     <div className={automationSettingsCardClassName}>
@@ -233,7 +212,7 @@ export function AutomationSettingsPanel({
           onChange={(event) => {
             setTitle(event.target.value);
             if (saveError) {
-              setSaveErrorState(null);
+              setSaveError(null);
             }
           }}
           placeholder={t("automations.dialogTitlePlaceholder")}
@@ -248,7 +227,7 @@ export function AutomationSettingsPanel({
           onChange={(event) => {
             setOverview(event.target.value);
             if (saveError) {
-              setSaveErrorState(null);
+              setSaveError(null);
             }
           }}
           placeholder={t("automations.dialogOverviewPlaceholder")}
@@ -268,62 +247,54 @@ export function AutomationSettingsPanel({
             <AutomationTriggerMenu
               trigger={trigger}
               disabled={controlsDisabled}
-
               onTriggerChange={setTrigger}
               runtime={triggerRuntime}
             />
-            {snapshot ? (
-              <>
-                <WorkspaceSelectorMenu
-                  currentWorkspaceRoot={resolvedWorkspaceRoot}
-                  workspaceBinding={workspaceBinding}
-                  availableWorkspaces={snapshot.availableWorkspaces}
-                  disabled={controlsDisabled}
-                  onSelectWorkspace={(path) => {
-                    setWorkspaceBinding("project");
-                    setWorkspaceRoot(path);
-                  }}
-                  onSelectNoWorkspace={() => {
-                    if (!snapshot.userHomeDirectory) {
-                      return;
-                    }
-                    setWorkspaceBinding("none");
-                    setWorkspaceRoot(snapshot.userHomeDirectory);
-                  }}
-                  onAddWorkspace={onAddWorkspace}
-                />
-                <ModelPickerMenu
-                  models={pickerModels}
-                  modelsLoaded={pickerModelsLoaded}
-                  providers={pickerProviders}
-                  providerCatalog={pickerProviderCatalog}
-                  activeModelRef={modelRef}
-                  activeEffort={effort}
-                  disabled={controlsDisabled}
-                  onModelSelect={(ref) => {
-                    if (modelRefsEqual(ref, modelRef)) {
-                      return;
-                    }
-                    setModelRef(ref);
-                    if (modelRefsEqual(ref, definition.modelRef)) {
-                      setEffort(definition.effort);
-                      return;
-                    }
-                    const profile = pickerModels.find((model) => modelRefsEqual(model.ref, ref));
-                    setEffort(profile ? configuredModelEffort(profile) : undefined);
-                  }}
-                  onModelEffortSelect={(ref, nextEffort) => {
-                    setModelRef(ref);
-                    setEffort(nextEffort);
-                  }}
-                />
-                <ApprovalLevelMenu
-                  approvalLevel={approvalLevel}
-                  disabled={controlsDisabled}
-                  onApprovalLevelChange={setApprovalLevel}
-                />
-              </>
-            ) : null}
+            <WorkspaceSelectorMenu
+              currentWorkspaceRoot={resolvedWorkspaceRoot}
+              workspaceBinding={workspaceBinding}
+              availableWorkspaces={snapshot.availableWorkspaces}
+              disabled={controlsDisabled}
+              onSelectWorkspace={(path) => {
+                setWorkspaceBinding("project");
+                setWorkspaceRoot(path);
+              }}
+              onSelectNoWorkspace={() => {
+                setWorkspaceBinding("none");
+                setWorkspaceRoot(userHomeDirectory);
+              }}
+              onAddWorkspace={onAddWorkspace}
+            />
+            <ModelPickerMenu
+              models={pickerModels}
+              modelsLoaded={pickerModelsLoaded}
+              providers={pickerProviders}
+              providerCatalog={pickerProviderCatalog}
+              activeModelRef={modelRef}
+              activeEffort={effort}
+              disabled={controlsDisabled}
+              onModelSelect={(ref) => {
+                if (modelRefsEqual(ref, modelRef)) {
+                  return;
+                }
+                setModelRef(ref);
+                if (modelRefsEqual(ref, definition.modelRef)) {
+                  setEffort(definition.effort);
+                  return;
+                }
+                const profile = pickerModels.find((model) => modelRefsEqual(model.ref, ref));
+                setEffort(profile ? configuredModelEffort(profile) : undefined);
+              }}
+              onModelEffortSelect={(ref, nextEffort) => {
+                setModelRef(ref);
+                setEffort(nextEffort);
+              }}
+            />
+            <ApprovalLevelMenu
+              approvalLevel={approvalLevel}
+              disabled={controlsDisabled}
+              onApprovalLevelChange={setApprovalLevel}
+            />
           </div>
           <Button
             type="button"

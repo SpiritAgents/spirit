@@ -4,7 +4,7 @@ import {
 } from "@/lib/extension-composer-attachment";
 import { openExtensionDetails } from "@/lib/extension-navigation";
 import { extensionTabDisplayName } from "@/lib/extension-tab-contributions";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { getLocaleDirection, registerLocaleFrameSync } from "@/lib/i18n";
 
@@ -89,6 +89,7 @@ export function ExtensionTabHost({
   const requestUiGrant = onRequestUiGrant ?? contextUiGrant;
   const [attempt, setAttempt] = useState(0);
   const iframeRef = useRef<HTMLIFrameElement>(null);
+  const [iframeElement, setIframeElement] = useState<HTMLIFrameElement | null>(null);
   const tabInstanceKey = `${tab.instanceId}\u0000${attempt}`;
   const [grantedUrlState, setGrantedUrlState] = useState<{ key: string; url: string } | null>(null);
   const [statusResult, setStatusResult] = useState<{
@@ -103,7 +104,6 @@ export function ExtensionTabHost({
     [tabInstanceKey],
   );
   const previousAttemptRef = useRef(attempt);
-  const closedAttemptRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (status !== "loading") {
@@ -112,6 +112,20 @@ export function ExtensionTabHost({
     const timeout = window.setTimeout(() => setStatus("error"), 10_000);
     return () => window.clearTimeout(timeout);
   }, [setStatus, status]);
+
+  const tabScopeKind = tab.scope.kind;
+  const tabScopeWorkspaceRoot =
+    tab.scope.kind === "workspace" ? tab.scope.workspaceRoot : undefined;
+  const tabScopeSessionKey = tab.scope.kind === "session" ? tab.scope.sessionKey : undefined;
+  const tabScope = useMemo(() => {
+    if (tabScopeKind === "workspace") {
+      return { kind: "workspace" as const, workspaceRoot: tabScopeWorkspaceRoot ?? "" };
+    }
+    if (tabScopeKind === "session") {
+      return { kind: "session" as const, sessionKey: tabScopeSessionKey ?? "" };
+    }
+    return { kind: "window-shared" as const };
+  }, [tabScopeKind, tabScopeWorkspaceRoot, tabScopeSessionKey]);
 
   const buildContextPayload = useCallback(
     (localeOverride?: string) => {
@@ -125,7 +139,7 @@ export function ExtensionTabHost({
         channelId: tab.channelId,
         initialParams: tab.initialParams ?? null,
         navigationRevision: tab.navigationRevision ?? 0,
-        scope: tab.scope,
+        scope: tabScope,
         workspaceRoot: workspaceRoot ?? "",
         workspace: {
           isRepository: gitSnapshot?.isRepository === true,
@@ -143,7 +157,13 @@ export function ExtensionTabHost({
       active,
       useTranslucency,
       sessionKey,
-      tab,
+      tab.extensionId,
+      tab.contributionId,
+      tab.instanceId,
+      tab.channelId,
+      tab.initialParams,
+      tab.navigationRevision,
+      tabScope,
       workspaceRoot,
       gitSnapshot?.isRepository,
       gitSnapshot?.branch,
@@ -164,15 +184,12 @@ export function ExtensionTabHost({
     [buildContextPayload],
   );
 
-  const sendContextRef = useRef(sendContext);
-  useLayoutEffect(() => {
-    sendContextRef.current = sendContext;
-  }, [sendContext]);
+  const onLocaleSync = useEffectEvent((nextLocale: string) => {
+    frameSyncedSignatureRef.current = sendContext(nextLocale);
+  });
 
   useEffect(() => {
-    return registerLocaleFrameSync((nextLocale) => {
-      frameSyncedSignatureRef.current = sendContextRef.current(nextLocale);
-    });
+    return registerLocaleFrameSync((nextLocale) => onLocaleSync(nextLocale));
   }, []);
 
   const handleWebViewMessage = useExtensionWebViewBridge({
@@ -180,126 +197,119 @@ export function ExtensionTabHost({
     active,
     attempt,
     iframeRef,
+    iframeElement,
     onWebView,
     subscribeEvents: subscribeWebViewEvents,
   });
 
-  useEffect(() => {
-    const onMessage = (event: MessageEvent) => {
-      const iframe = iframeRef.current;
-      if (!iframe || event.source !== iframe.contentWindow) {
-        return;
-      }
-      if (
-        event.data?.extensionId !== tab.extensionId ||
-        event.data?.contributionId !== tab.contributionId ||
-        event.data?.instanceId !== tab.instanceId ||
-        event.data?.channelId !== tab.channelId
-      ) {
-        return;
-      }
-      if (handleWebViewMessage(event.data)) {
-        return;
-      }
-      if (event.data.type === SPIRIT_EXTENSION_TAB_READY_REQUEST) {
-        sendContext();
-        return;
-      }
-      if (event.data.type === EXTENSION_PAGE_ERROR) {
-        setStatus("error");
-        return;
-      }
-      if (event.data.type === SPIRIT_EXTENSION_TAB_READY) {
-        setStatus("ready");
-        return;
-      }
-      if (event.data.type === SPIRIT_EXTENSION_TAB_REQUEST) {
-        const requestId = String(event.data.requestId ?? "");
-        if (!requestId) return;
-        if (event.data.method === "host.composer.attach") {
-          try {
-            if (!active || !allowComposerAttachments || !onAttachment)
-              throw new Error("This page cannot add Composer attachments.");
-            onAttachment(parseExtensionComposerAttachment(event.data.params, tab.id));
-            iframe.contentWindow?.postMessage(
-              { type: SPIRIT_EXTENSION_TAB_RESULT, ...tab, requestId, ok: true },
-              "*",
-            );
-          } catch (error) {
-            iframe.contentWindow?.postMessage(
-              {
-                type: SPIRIT_EXTENSION_TAB_RESULT,
-                ...tab,
-                requestId,
-                ok: false,
-                error: String(error),
-              },
-              "*",
-            );
-          }
-          return;
-        }
-        if (event.data.method === "host.openExtensionDetails") {
-          openExtensionDetails(tab.extensionId);
+  const onWindowMessage = useEffectEvent((event: MessageEvent) => {
+    const iframe = iframeRef.current;
+    if (!iframe || event.source !== iframe.contentWindow) {
+      return;
+    }
+    if (
+      event.data?.extensionId !== tab.extensionId ||
+      event.data?.contributionId !== tab.contributionId ||
+      event.data?.instanceId !== tab.instanceId ||
+      event.data?.channelId !== tab.channelId
+    ) {
+      return;
+    }
+    if (handleWebViewMessage(event.data)) {
+      return;
+    }
+    if (event.data.type === SPIRIT_EXTENSION_TAB_READY_REQUEST) {
+      sendContext();
+      return;
+    }
+    if (event.data.type === EXTENSION_PAGE_ERROR) {
+      setStatus("error");
+      return;
+    }
+    if (event.data.type === SPIRIT_EXTENSION_TAB_READY) {
+      setStatus("ready");
+      return;
+    }
+    if (event.data.type === SPIRIT_EXTENSION_TAB_REQUEST) {
+      const requestId = String(event.data.requestId ?? "");
+      if (!requestId) return;
+      if (event.data.method === "host.composer.attach") {
+        try {
+          if (!active || !allowComposerAttachments || !onAttachment)
+            throw new Error("This page cannot add Composer attachments.");
+          onAttachment(parseExtensionComposerAttachment(event.data.params, tab.id));
           iframe.contentWindow?.postMessage(
             { type: SPIRIT_EXTENSION_TAB_RESULT, ...tab, requestId, ok: true },
             "*",
           );
-          return;
+        } catch (error) {
+          iframe.contentWindow?.postMessage(
+            {
+              type: SPIRIT_EXTENSION_TAB_RESULT,
+              ...tab,
+              requestId,
+              ok: false,
+              error: String(error),
+            },
+            "*",
+          );
         }
-        // Workbench resolves remaining Host methods before extension backend dispatch.
-        if (!onRequest) return;
-        void onRequest({
-          extensionId: tab.extensionId,
-          contributionId: tab.contributionId,
-          instanceId: tab.instanceId,
-          method: String(event.data.method ?? ""),
-          params: event.data.params,
-        }).then(
-          (result) => {
-            iframe.contentWindow?.postMessage(
-              { type: SPIRIT_EXTENSION_TAB_RESULT, ...tab, requestId, ok: true, result },
-              "*",
-            );
-          },
-          (error: unknown) => {
-            iframe.contentWindow?.postMessage(
-              {
-                type: SPIRIT_EXTENSION_TAB_RESULT,
-                ...tab,
-                requestId,
-                ok: false,
-                error: error instanceof Error ? error.message : String(error),
-              },
-              "*",
-            );
-          },
+        return;
+      }
+      if (event.data.method === "host.openExtensionDetails") {
+        openExtensionDetails(tab.extensionId);
+        iframe.contentWindow?.postMessage(
+          { type: SPIRIT_EXTENSION_TAB_RESULT, ...tab, requestId, ok: true },
+          "*",
         );
         return;
       }
-      if (event.data.type === SPIRIT_EXTENSION_TAB_CHROME) {
-        void onChrome?.({
-          extensionId: tab.extensionId,
-          instanceId: tab.instanceId,
-          patch: event.data.patch as DesktopExtensionTabChromePatch,
-        }).catch((error: unknown) => {
-          console.error("[extensions] failed to update tab chrome", error);
-        });
-      }
-    };
+      // Workbench resolves remaining Host methods before extension backend dispatch.
+      if (!onRequest) return;
+      void onRequest({
+        extensionId: tab.extensionId,
+        contributionId: tab.contributionId,
+        instanceId: tab.instanceId,
+        method: String(event.data.method ?? ""),
+        params: event.data.params,
+      }).then(
+        (result) => {
+          iframe.contentWindow?.postMessage(
+            { type: SPIRIT_EXTENSION_TAB_RESULT, ...tab, requestId, ok: true, result },
+            "*",
+          );
+        },
+        (error: unknown) => {
+          iframe.contentWindow?.postMessage(
+            {
+              type: SPIRIT_EXTENSION_TAB_RESULT,
+              ...tab,
+              requestId,
+              ok: false,
+              error: error instanceof Error ? error.message : String(error),
+            },
+            "*",
+          );
+        },
+      );
+      return;
+    }
+    if (event.data.type === SPIRIT_EXTENSION_TAB_CHROME) {
+      void onChrome?.({
+        extensionId: tab.extensionId,
+        instanceId: tab.instanceId,
+        patch: event.data.patch as DesktopExtensionTabChromePatch,
+      }).catch((error: unknown) => {
+        console.error("[extensions] failed to update tab chrome", error);
+      });
+    }
+  });
+
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => onWindowMessage(event);
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [
-    handleWebViewMessage,
-    onRequest,
-    onChrome,
-    sendContext,
-    setStatus,
-    tab,
-    active,
-    allowComposerAttachments,
-    onAttachment,
-  ]);
+  }, []);
 
   useEffect(() => {
     // A cached page can request context before the host listener attaches.
@@ -314,33 +324,39 @@ export function ExtensionTabHost({
     iframeRef.current?.contentWindow?.postMessage(payload, "*");
   }, [attempt, buildContextPayload]);
 
+  const onThemeMutation = useEffectEvent(() => {
+    sendContext();
+  });
+
   useEffect(() => {
-    const observer = new MutationObserver(() => sendContext());
+    const observer = new MutationObserver(() => onThemeMutation());
     observer.observe(document.documentElement, {
       attributes: true,
       attributeFilter: ["class", "style"],
     });
     return () => observer.disconnect();
-  }, [sendContext]);
+  }, []);
+
+  const onTabEvent = useEffectEvent((event: DesktopExtensionTabEvent) => {
+    const iframe = iframeRef.current;
+    if (
+      !iframe ||
+      event.extensionId !== tab.extensionId ||
+      event.contributionId !== tab.contributionId ||
+      event.instanceId !== tab.instanceId ||
+      event.channelId !== tab.channelId
+    ) {
+      return;
+    }
+    iframe.contentWindow?.postMessage({ type: SPIRIT_EXTENSION_TAB_EVENT, ...event }, "*");
+  });
 
   useEffect(() => {
     if (!subscribeEvents) {
       return;
     }
-    return subscribeEvents((event) => {
-      const iframe = iframeRef.current;
-      if (
-        !iframe ||
-        event.extensionId !== tab.extensionId ||
-        event.contributionId !== tab.contributionId ||
-        event.instanceId !== tab.instanceId ||
-        event.channelId !== tab.channelId
-      ) {
-        return;
-      }
-      iframe.contentWindow?.postMessage({ type: SPIRIT_EXTENSION_TAB_EVENT, ...event }, "*");
-    });
-  }, [subscribeEvents, tab]);
+    return subscribeEvents((event) => onTabEvent(event));
+  }, [subscribeEvents]);
 
   const tabGrantKey = `${tab.extensionId}\u0000${tab.contributionId}\u0000${tab.instanceId}\u0000${tab.channelId}\u0000${attempt}`;
   useEffect(() => {
@@ -387,28 +403,33 @@ export function ExtensionTabHost({
       : undefined
     : extensionTabPageUrl(tab);
 
-  // Value-based deps: the daemon echoes the tab snapshot back with fresh object identities on
-  // every sync; depending on `tab` would post a spurious close into the live iframe.
-  useEffect(() => {
-    if (!frameSrc) {
-      return;
-    }
-    const iframe = iframeRef.current;
-    const identity = {
-      extensionId: tab.extensionId,
-      contributionId: tab.contributionId,
-      instanceId: tab.instanceId,
-      channelId: tab.channelId,
-    };
-    const closedKey = `${tab.instanceId} ${attempt}`;
-    return () => {
-      if (closedAttemptRef.current === closedKey) {
+  // Value-based deps on the React 19 callback ref: the daemon echoes tab snapshots back with
+  // fresh object identities on every sync, so depending on `tab` would post a spurious close.
+  // Ref cleanup runs synchronously before React detaches the iframe from the DOM, keeping
+  // `node.contentWindow` live for the close message across retries, unmounts, and StrictMode.
+  const handleIframeRef = useCallback(
+    (node: HTMLIFrameElement | null) => {
+      iframeRef.current = node;
+      setIframeElement(node);
+      if (!node) {
         return;
       }
-      closedAttemptRef.current = closedKey;
-      iframe?.contentWindow?.postMessage({ type: SPIRIT_EXTENSION_TAB_CLOSED, ...identity }, "*");
-    };
-  }, [attempt, frameSrc, tab.extensionId, tab.contributionId, tab.instanceId, tab.channelId]);
+      const identity = {
+        extensionId: tab.extensionId,
+        contributionId: tab.contributionId,
+        instanceId: tab.instanceId,
+        channelId: tab.channelId,
+      };
+      return () => {
+        if (iframeRef.current === node) {
+          iframeRef.current = null;
+        }
+        setIframeElement((current) => (current === node ? null : current));
+        node.contentWindow?.postMessage({ type: SPIRIT_EXTENSION_TAB_CLOSED, ...identity }, "*");
+      };
+    },
+    [tab.extensionId, tab.contributionId, tab.instanceId, tab.channelId],
+  );
 
   return (
     <div
@@ -452,7 +473,7 @@ export function ExtensionTabHost({
       ) : null}
       {frameSrc ? (
         <iframe
-          ref={iframeRef}
+          ref={handleIframeRef}
           key={attempt}
           title={tab.tabTitle ?? extensionTabDisplayName(contribution)}
           sandbox="allow-scripts"

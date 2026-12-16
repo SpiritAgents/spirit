@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 
 import { readSidebarScrollEdgeFades, type SidebarScrollEdgeFades } from "./sidebar-styles.js";
+
+const NO_SCROLL_EDGE_FADES: SidebarScrollEdgeFades = { top: false, bottom: false };
 
 export function useSidebarScrollFade(suppressScrollFade: boolean, layoutKey: string) {
   const scrollFadeRegionRef = useRef<HTMLDivElement>(null);
@@ -10,12 +12,12 @@ export function useSidebarScrollFade(suppressScrollFade: boolean, layoutKey: str
   } | null>(null);
 
   const scrollEdgeFades = suppressScrollFade
-    ? { top: false, bottom: false }
+    ? NO_SCROLL_EDGE_FADES
     : scrollFadeResult?.key === layoutKey
       ? scrollFadeResult.fades
-      : { top: false, bottom: false };
+      : NO_SCROLL_EDGE_FADES;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (suppressScrollFade) {
       return;
     }
@@ -30,10 +32,12 @@ export function useSidebarScrollFade(suppressScrollFade: boolean, layoutKey: str
     }
 
     const syncScrollEdgeFades = () => {
-      setScrollFadeResult({
-        key: layoutKey,
-        fades: readSidebarScrollEdgeFades(viewport),
-      });
+      const next = readSidebarScrollEdgeFades(viewport);
+      setScrollFadeResult((prev) =>
+        prev?.key === layoutKey && prev.fades.top === next.top && prev.fades.bottom === next.bottom
+          ? prev
+          : { key: layoutKey, fades: next },
+      );
     };
 
     syncScrollEdgeFades();

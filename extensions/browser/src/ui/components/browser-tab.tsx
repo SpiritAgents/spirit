@@ -41,7 +41,7 @@ export function BrowserTab({
     instanceId: context.instanceId,
     hasPage: !navigation.showNewTab,
     browserUrl: navigation.browserUrl,
-    latestBrowserUrlRef: navigation.latestBrowserUrlRef,
+    navigationToken: navigation.navigationToken,
     pageRegionRef,
     webViewRef,
     page,

@@ -644,3 +644,42 @@ test("start rejection after tab disposal does not write, reject, or reopen silen
   assert.equal(state.toolsOpen, false);
   assert.equal(state.activeTabId, "");
 });
+
+test("initTaskRunService returns a dispose cleanup that clears deps and terminal handler only while matching", async () => {
+  resetTaskRunService();
+  clearTaskTerminalRegistry();
+
+  const task = makeResolvedTask();
+  const first = createDeps([task]);
+  const disposeFirst = initTaskRunService(first.deps);
+
+  // Disposing the active registration clears deps so runTaskByKey becomes a no-op.
+  disposeFirst();
+  await runTaskByKey(task.key);
+  assert.equal(first.state.tabs.length, 0);
+
+  // Re-registering and then superseding with a second registration: disposing the older
+  // registration must not clear the newer deps or its terminal-disposed handler.
+  const second = createDeps([task]);
+  const disposeSecond = initTaskRunService(second.deps);
+  const third = createDeps([task]);
+  const disposeThird = initTaskRunService(third.deps);
+
+  disposeSecond();
+
+  const run = runTaskByKey(task.key);
+  await flush();
+  const tab = onlyTaskTab(third.state);
+  assert.equal(second.state.tabs.length, 0);
+
+  // Closing the tab while third is active must still notify the coordinator via the handler.
+  userCloseTab(third.state, tab.id);
+  const session = third.state.sessionsByTabId.get(tab.id);
+  session.settleExit(0);
+  await run;
+
+  // After disposing third, a new runTaskByKey becomes a no-op again.
+  disposeThird();
+  await runTaskByKey(task.key);
+  assert.equal(third.state.tabs.length, 0);
+});

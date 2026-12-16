@@ -1,6 +1,14 @@
 import { LoaderCircle } from "@spiritagent/icons/loader-circle";
 import { openExtensionDetails } from "@/lib/extension-navigation";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { getLocaleDirection, registerLocaleFrameSync } from "@/lib/i18n";
 
@@ -33,10 +41,13 @@ import {
   resolveOpenExtensionView,
   subscribeOpenExtensionView,
   updateOpenExtensionView,
+  type ExtensionViewOpenRequest,
 } from "@/lib/extension-view-runtime";
 import { collectHostDocumentChrome, collectHostThemeCssText } from "@/lib/extension-view-tokens";
 import { RADIX_OVERLAY_CLOSE_MS } from "@spiritagent/ui/overlay-motion";
 import type { DesktopExtensionListItem, DesktopPendingExtensionUi } from "@spiritagent/api/types";
+
+let mountedExtensionViewHostCount = 0;
 
 export function ExtensionViewHost({
   extensionsList,
@@ -62,8 +73,28 @@ export function ExtensionViewHost({
   const { t, i18n } = useTranslation();
   const contextUiGrant = useExtensionUiGrant();
   const requestUiGrant = onRequestUiGrant ?? contextUiGrant;
-  const [openRequest, setOpenRequest] = useState(getOpenExtensionView);
-  const [dialogOpen, setDialogOpen] = useState(Boolean(openRequest));
+  const liveOpenRequest = useSyncExternalStore(
+    subscribeOpenExtensionView,
+    getOpenExtensionView,
+    () => null,
+  );
+  const dialogOpen = Boolean(liveOpenRequest);
+  const [closingRequest, setClosingRequest] = useState<ExtensionViewOpenRequest | null>(null);
+  const [previousLiveRequest, setPreviousLiveRequest] = useState<ExtensionViewOpenRequest | null>(
+    liveOpenRequest,
+  );
+  if (previousLiveRequest !== liveOpenRequest) {
+    setPreviousLiveRequest(liveOpenRequest);
+    if (liveOpenRequest) {
+      if (closingRequest !== null) {
+        setClosingRequest(null);
+      }
+    } else if (previousLiveRequest) {
+      setClosingRequest(previousLiveRequest);
+    }
+  }
+  const openRequest = liveOpenRequest ?? closingRequest;
+
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [attempt, setAttempt] = useState(0);
   const [frameHeight, setFrameHeight] = useState<number>();
@@ -71,21 +102,24 @@ export function ExtensionViewHost({
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const previousSessionKey = useRef(sessionKey ?? null);
   const hostOpenedRequestId = useRef<string | null>(null);
-  const exitHoldTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   useEffect(() => {
-    const unsubscribe = subscribeOpenExtensionView(() => {
-      const next = getOpenExtensionView();
-      clearTimeout(exitHoldTimer.current);
-      setDialogOpen(Boolean(next));
-      if (next) setOpenRequest(next);
-      else exitHoldTimer.current = setTimeout(() => setOpenRequest(null), RADIX_OVERLAY_CLOSE_MS);
-    });
-    return () => {
-      unsubscribe();
-      clearTimeout(exitHoldTimer.current);
-    };
-  }, []);
+    if (liveOpenRequest || !closingRequest) {
+      return;
+    }
+    const timer = setTimeout(() => setClosingRequest(null), RADIX_OVERLAY_CLOSE_MS);
+    return () => clearTimeout(timer);
+  }, [liveOpenRequest, closingRequest]);
+
+  const notifyHostResult = useEffectEvent((requestId: string, result: unknown) => {
+    onHostResult?.(requestId, result);
+  });
+
+  const lookupDesktopView = useEffectEvent((extensionId: string, viewId: string) => {
+    return extensionsList
+      ?.find((item) => item.id === extensionId)
+      ?.desktopViews?.find((entry) => entry.id === viewId);
+  });
 
   useEffect(() => {
     if (!hostRequest) {
@@ -100,10 +134,11 @@ export function ExtensionViewHost({
         updateOpenExtensionView(existing.requestId, hostRequest.params);
       return;
     }
+    if (hostOpenedRequestId.current === hostRequest.requestId) {
+      return;
+    }
     hostOpenedRequestId.current = hostRequest.requestId;
-    const view = extensionsList
-      ?.find((item) => item.id === hostRequest.extensionId)
-      ?.desktopViews?.find((entry) => entry.id === hostRequest.viewId);
+    const view = lookupDesktopView(hostRequest.extensionId, hostRequest.viewId);
     void openExtensionView({
       ...view,
       ...hostRequest,
@@ -112,10 +147,10 @@ export function ExtensionViewHost({
       height: hostRequest.height ?? view?.height,
       chrome: hostRequest.chrome ?? view?.chrome,
     }).then(
-      (result) => onHostResult?.(hostRequest.requestId, result),
-      () => onHostResult?.(hostRequest.requestId, { dismissed: true }),
+      (result) => notifyHostResult(hostRequest.requestId, result),
+      () => notifyHostResult(hostRequest.requestId, { dismissed: true }),
     );
-  }, [hostRequest, extensionsList, onHostResult]);
+  }, [hostRequest]);
 
   useEffect(() => {
     const open = getOpenExtensionView();
@@ -131,7 +166,23 @@ export function ExtensionViewHost({
     previousSessionKey.current = sessionKey ?? null;
     if (previous && previous !== sessionKey) closeAllOpenExtensionViews();
   }, [sessionKey]);
-  useEffect(() => () => closeAllOpenExtensionViews(), []);
+  useEffect(() => {
+    mountedExtensionViewHostCount += 1;
+    return () => {
+      mountedExtensionViewHostCount -= 1;
+      const openAtUnmount = getOpenExtensionView();
+      if (!openAtUnmount) {
+        return;
+      }
+      // Defer global view teardown by one microtask so React StrictMode's synchronous
+      // simulated unmount+remount cycle restores the host count before closing the view.
+      queueMicrotask(() => {
+        if (mountedExtensionViewHostCount === 0 && getOpenExtensionView() === openAtUnmount) {
+          dismissOpenExtensionView(openAtUnmount.requestId);
+        }
+      });
+    };
+  }, []);
 
   const openExtensionId = openRequest?.extensionId;
   const openViewId = openRequest?.viewId;
@@ -178,17 +229,15 @@ export function ExtensionViewHost({
     [buildContextPayload],
   );
 
-  const sendContextRef = useRef(sendContext);
-  useLayoutEffect(() => {
-    sendContextRef.current = sendContext;
-  }, [sendContext]);
+  const hasIdentity = Boolean(identity);
+  const onLocaleSync = useEffectEvent((nextLocale: string) => {
+    frameSyncedSignatureRef.current = sendContext(nextLocale);
+  });
 
   useEffect(() => {
-    if (!identity) return;
-    return registerLocaleFrameSync((nextLocale) => {
-      frameSyncedSignatureRef.current = sendContextRef.current(nextLocale);
-    });
-  }, [identity]);
+    if (!hasIdentity) return;
+    return registerLocaleFrameSync((nextLocale) => onLocaleSync(nextLocale));
+  }, [hasIdentity]);
 
   const [previousIdentity, setPreviousIdentity] = useState(identity);
   if (previousIdentity !== identity) {
@@ -204,6 +253,7 @@ export function ExtensionViewHost({
     const timer = setTimeout(() => setStatus("error"), 10_000);
     return () => clearTimeout(timer);
   }, [identity, status]);
+
   useEffect(() => {
     const payload = buildContextPayload();
     if (!payload) return;
@@ -212,85 +262,94 @@ export function ExtensionViewHost({
     if (syncedSignature !== JSON.stringify(payload)) {
       iframeRef.current?.contentWindow?.postMessage(payload, "*");
     }
-    const observer = new MutationObserver(() => {
-      sendContext();
-    });
+  }, [buildContextPayload]);
+
+  const onThemeMutation = useEffectEvent(() => {
+    sendContext();
+  });
+
+  useEffect(() => {
+    if (!hasIdentity) return;
+    const observer = new MutationObserver(() => onThemeMutation());
     observer.observe(document.documentElement, {
       attributes: true,
       attributeFilter: ["class", "style"],
     });
     return () => observer.disconnect();
-  }, [buildContextPayload, sendContext]);
+  }, [hasIdentity]);
 
-  useEffect(() => {
+  const onWindowMessage = useEffectEvent((event: MessageEvent) => {
     if (!identity) return;
-    const onMessage = (event: MessageEvent) => {
-      const frame = iframeRef.current?.contentWindow;
-      if (!frame || event.source !== frame || !matchesExtensionPageIdentity(event.data, identity))
-        return;
-      const data = event.data;
-      switch (data.type) {
-        case EXTENSION_PAGE_READY_REQUEST:
-          sendContext();
-          break;
-        case EXTENSION_PAGE_READY:
-          setStatus("ready");
-          break;
-        case EXTENSION_PAGE_ERROR:
-          setStatus("error");
-          break;
-        case EXTENSION_PAGE_SIZE:
-          if (typeof data.height === "number" && Number.isFinite(data.height) && data.height > 0)
-            setFrameHeight(Math.min(Math.ceil(data.height), window.innerHeight));
-          break;
-        case EXTENSION_PAGE_CLOSE:
-          resolveOpenExtensionView(identity.instanceId, data.result);
-          break;
-        case EXTENSION_PAGE_REQUEST: {
-          const requestId = String(data.requestId ?? "");
-          if (!requestId) break;
-          if (data.method === "host.openExtensionDetails") {
-            openExtensionDetails(identity.extensionId);
-            frame?.postMessage(
-              { type: EXTENSION_PAGE_RESULT, ...identity, requestId, ok: true },
-              "*",
-            );
-            break;
-          }
-          const operation = onRequest
-            ? onRequest({
-                extensionId: identity.extensionId,
-                viewId: identity.contributionId,
-                requestId: identity.instanceId,
-                method: String(data.method ?? ""),
-                params: data.params,
-              })
-            : Promise.reject(new Error("Extension page requests are unavailable."));
-          void operation.then(
-            (result) =>
-              frame?.postMessage(
-                { type: EXTENSION_PAGE_RESULT, ...identity, requestId, ok: true, result },
-                "*",
-              ),
-            (error: unknown) =>
-              frame?.postMessage(
-                {
-                  type: EXTENSION_PAGE_RESULT,
-                  ...identity,
-                  requestId,
-                  ok: false,
-                  error: String(error),
-                },
-                "*",
-              ),
+    const frame = iframeRef.current?.contentWindow;
+    if (!frame || event.source !== frame || !matchesExtensionPageIdentity(event.data, identity))
+      return;
+    const data = event.data;
+    switch (data.type) {
+      case EXTENSION_PAGE_READY_REQUEST:
+        sendContext();
+        break;
+      case EXTENSION_PAGE_READY:
+        setStatus("ready");
+        break;
+      case EXTENSION_PAGE_ERROR:
+        setStatus("error");
+        break;
+      case EXTENSION_PAGE_SIZE:
+        if (typeof data.height === "number" && Number.isFinite(data.height) && data.height > 0)
+          setFrameHeight(Math.min(Math.ceil(data.height), window.innerHeight));
+        break;
+      case EXTENSION_PAGE_CLOSE:
+        resolveOpenExtensionView(identity.instanceId, data.result);
+        break;
+      case EXTENSION_PAGE_REQUEST: {
+        const requestId = String(data.requestId ?? "");
+        if (!requestId) break;
+        if (data.method === "host.openExtensionDetails") {
+          openExtensionDetails(identity.extensionId);
+          frame?.postMessage(
+            { type: EXTENSION_PAGE_RESULT, ...identity, requestId, ok: true },
+            "*",
           );
           break;
         }
+        const operation = onRequest
+          ? onRequest({
+              extensionId: identity.extensionId,
+              viewId: identity.contributionId,
+              requestId: identity.instanceId,
+              method: String(data.method ?? ""),
+              params: data.params,
+            })
+          : Promise.reject(new Error("Extension page requests are unavailable."));
+        void operation.then(
+          (result) =>
+            frame?.postMessage(
+              { type: EXTENSION_PAGE_RESULT, ...identity, requestId, ok: true, result },
+              "*",
+            ),
+          (error: unknown) =>
+            frame?.postMessage(
+              {
+                type: EXTENSION_PAGE_RESULT,
+                ...identity,
+                requestId,
+                ok: false,
+                error: String(error),
+              },
+              "*",
+            ),
+        );
+        break;
       }
-    };
+    }
+  });
+
+  useEffect(() => {
+    if (!hasIdentity) return;
+    const onMessage = (event: MessageEvent) => onWindowMessage(event);
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [identity, onRequest, sendContext]);
+  }, [hasIdentity]);
 
   const identityKey = identity
     ? `${identity.extensionId}\u0000${identity.contributionId}\u0000${identity.instanceId}\u0000${identity.channelId}\u0000${attempt}`
@@ -325,15 +384,25 @@ export function ExtensionViewHost({
       : extensionPageUrl("view", identity)
     : undefined;
 
-  useEffect(() => {
-    if (!identity || !frameSrc) {
-      return;
-    }
-    const frame = iframeRef.current?.contentWindow;
-    return () => {
-      frame?.postMessage({ type: EXTENSION_PAGE_CLOSED, ...identity }, "*");
-    };
-  }, [frameSrc, identity]);
+  // React 19 callback ref cleanup runs synchronously before DOM removal so `node.contentWindow`
+  // stays live across retries (which remount the keyed iframe even when `frameSrc` is unchanged),
+  // identity changes, and dialog unmount.
+  const handleIframeRef = useCallback(
+    (node: HTMLIFrameElement | null) => {
+      iframeRef.current = node;
+      if (!node || !identity) {
+        return;
+      }
+      const closedIdentity = identity;
+      return () => {
+        if (iframeRef.current === node) {
+          iframeRef.current = null;
+        }
+        node.contentWindow?.postMessage({ type: EXTENSION_PAGE_CLOSED, ...closedIdentity }, "*");
+      };
+    },
+    [identity],
+  );
 
   const chrome = openRequest?.chrome ?? "default";
   const liveViewTitle = openRequest
@@ -415,7 +484,7 @@ export function ExtensionViewHost({
             {frameSrc ? (
               <iframe
                 key={`${identity.instanceId}:${attempt}`}
-                ref={iframeRef}
+                ref={handleIframeRef}
                 title={resolvedTitle}
                 sandbox="allow-scripts"
                 src={frameSrc}

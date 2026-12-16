@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { resolvePullRequestChipStatus, type PullRequestChipStatus } from "@spiritagent/ui/composer";
 
 import type { WorkspacePrListViewHandle } from "../components/workspace-pr-list-view.js";
@@ -82,19 +82,21 @@ export function usePullRequestSelection({
   onTitleChange,
   onPrStatusChange,
 }: UsePullRequestSelectionOptions) {
+  const branch = resolveGitBranch(gitSnapshot);
   const [viewMode, setViewMode] = useState<"list" | "detail">("list");
+  const [prevBranch, setPrevBranch] = useState(branch);
+
+  if (branch !== prevBranch) {
+    setPrevBranch(branch);
+    if (prTabEnabled && authStatus.connected && viewMode !== "list") {
+      setViewMode("list");
+    }
+  }
 
   const pinnedPullRequestRequestRef = useRef<GetGitHubPullRequestDetailRequest | null>(null);
-  const prevBranchRef = useRef<string | undefined>(undefined);
+  const lastLayoutBranchRef = useRef(branch);
+  const lastEffectBranchRef = useRef(branch);
   const prListViewRef = useRef<WorkspacePrListViewHandle | null>(null);
-  const refreshGitHubPanelRef = useRef<() => Promise<void>>(async () => {});
-  const onTitleChangeRef = useRef(onTitleChange);
-  const onPrStatusChangeRef = useRef(onPrStatusChange);
-
-  useLayoutEffect(() => {
-    onTitleChangeRef.current = onTitleChange;
-    onPrStatusChangeRef.current = onPrStatusChange;
-  });
 
   const resolveActiveRequest = useCallback(
     () =>
@@ -110,103 +112,111 @@ export function usePullRequestSelection({
     prListViewRef.current?.invalidateCacheAndRefreshInBackground();
   }, []);
 
-  const refreshGitHubPanel = useCallback(async () => {
-    if (!prTabEnabled) {
-      setAuthStatus({ connected: false });
-      setAuthCheckPending(false);
-      setBranchResult(null);
-      clearBundle();
-      return;
-    }
+  const syncLoadingBranch = useEffectEvent((loading: boolean) => {
+    setLoadingBranch(loading);
+  });
 
-    let status: GitHubAuthStatus;
-    try {
-      status = await getGitHubAuthStatus();
-      setAuthStatus(status);
-      setAuthCheckPending(false);
-    } catch (loadError) {
-      setAuthCheckPending(false);
-      setError(describeError(loadError));
-      return;
-    }
-
-    if (!status.connected) {
-      setBranchResult(null);
-      clearBundle();
-      return;
-    }
-
-    const pinnedRequest = pinnedPullRequestRequestRef.current;
-    if (pinnedRequest) {
-      setError(null);
-      await loadPullRequestBundle(pinnedRequest, {
-        background: isSamePullRequestRequest(
-          getActiveDetail(),
-          getBranchResult()?.repository,
-          pinnedRequest,
-        ),
-      });
-      return;
-    }
-
-    if (viewMode === "list") {
-      setError(null);
-      await fetchRepositoryInfo();
-      prListViewRef.current?.refreshInBackground();
-      clearBundle();
-      return;
-    }
-
-    const background = getActiveDetail() != null;
-    if (!background) {
-      setLoadingBranch(true);
-    }
-    setError(null);
-    try {
-      const result = await getGitHubPullRequestForCurrentBranch();
-      setBranchResult(result);
-      if (result.pullRequest && result.repository) {
-        await loadPullRequestData(result, { background });
-      } else {
-        clearBundle();
-      }
-    } catch (loadError) {
-      if (!background) {
+  const refreshGitHubPanel = useEffectEvent(
+    async (isCancelled: () => boolean, setRunLoadingBranch: (loading: boolean) => void) => {
+      if (!prTabEnabled) {
+        setAuthStatus({ connected: false });
+        setAuthCheckPending(false);
         setBranchResult(null);
         clearBundle();
+        return;
       }
-      setError(describeError(loadError));
-      try {
-        setAuthStatus(await getGitHubAuthStatus());
-      } catch (authError) {
-        setError(describeError(authError));
-      }
-    } finally {
-      if (!background) {
-        setLoadingBranch(false);
-      }
-    }
-  }, [
-    clearBundle,
-    fetchRepositoryInfo,
-    getActiveDetail,
-    getBranchResult,
-    getGitHubAuthStatus,
-    getGitHubPullRequestForCurrentBranch,
-    loadPullRequestBundle,
-    loadPullRequestData,
-    prTabEnabled,
-    setAuthCheckPending,
-    setAuthStatus,
-    setBranchResult,
-    setError,
-    setLoadingBranch,
-    viewMode,
-  ]);
 
-  useLayoutEffect(() => {
-    refreshGitHubPanelRef.current = refreshGitHubPanel;
-  }, [refreshGitHubPanel]);
+      let status: GitHubAuthStatus;
+      try {
+        status = await getGitHubAuthStatus();
+        if (isCancelled()) {
+          return;
+        }
+        setAuthStatus(status);
+        setAuthCheckPending(false);
+      } catch (loadError) {
+        if (isCancelled()) {
+          return;
+        }
+        setAuthCheckPending(false);
+        setError(describeError(loadError));
+        return;
+      }
+
+      if (!status.connected) {
+        setBranchResult(null);
+        clearBundle();
+        return;
+      }
+
+      const pinnedRequest = pinnedPullRequestRequestRef.current;
+      if (pinnedRequest) {
+        setError(null);
+        await loadPullRequestBundle(pinnedRequest, {
+          background: isSamePullRequestRequest(
+            getActiveDetail(),
+            getBranchResult()?.repository,
+            pinnedRequest,
+          ),
+        });
+        return;
+      }
+
+      if (viewMode === "list") {
+        setError(null);
+        await fetchRepositoryInfo();
+        if (isCancelled()) {
+          return;
+        }
+        prListViewRef.current?.refreshInBackground();
+        clearBundle();
+        return;
+      }
+
+      const background = getActiveDetail() != null;
+      if (!background) {
+        setRunLoadingBranch(true);
+      }
+      setError(null);
+      try {
+        const result = await getGitHubPullRequestForCurrentBranch();
+        if (isCancelled()) {
+          return;
+        }
+        setBranchResult(result);
+        if (result.pullRequest && result.repository) {
+          await loadPullRequestData(result, { background });
+        } else {
+          clearBundle();
+        }
+      } catch (loadError) {
+        if (isCancelled()) {
+          return;
+        }
+        if (!background) {
+          setBranchResult(null);
+          clearBundle();
+        }
+        setError(describeError(loadError));
+        try {
+          const nextStatus = await getGitHubAuthStatus();
+          if (isCancelled()) {
+            return;
+          }
+          setAuthStatus(nextStatus);
+        } catch (authError) {
+          if (isCancelled()) {
+            return;
+          }
+          setError(describeError(authError));
+        }
+      } finally {
+        if (!background && !isCancelled()) {
+          setRunLoadingBranch(false);
+        }
+      }
+    },
+  );
 
   const handleSelectPullRequest = useCallback(
     async (item: GitHubPullRequestListItem) => {
@@ -233,6 +243,21 @@ export function usePullRequestSelection({
     clearBundle();
     prListViewRef.current?.invalidateCacheAndRefreshInBackground();
   }, [clearBundle]);
+
+  const clearPinnedPullRequestOnBranchChange = useEffectEvent(() => {
+    if (!prTabEnabled || !authStatus.connected) {
+      return;
+    }
+    pinnedPullRequestRequestRef.current = null;
+  });
+
+  useLayoutEffect(() => {
+    if (lastLayoutBranchRef.current === branch) {
+      return;
+    }
+    lastLayoutBranchRef.current = branch;
+    clearPinnedPullRequestOnBranchChange();
+  }, [branch]);
 
   useLayoutEffect(() => {
     if (!prRevealEnabled || !prRevealRequest || prRevealNonce <= 0) {
@@ -272,53 +297,79 @@ export function usePullRequestSelection({
       return;
     }
 
-    const tick = () => {
-      void refreshGitHubPanelRef.current();
+    let cancelled = false;
+    let timerId: number | undefined;
+    let loadingBranchActive = false;
+
+    const setRunLoadingBranch = (loading: boolean) => {
+      if (cancelled) {
+        return;
+      }
+      loadingBranchActive = loading;
+      syncLoadingBranch(loading);
     };
 
-    tick();
+    const scheduleNext = () => {
+      if (cancelled) {
+        return;
+      }
+      timerId = window.setTimeout(() => {
+        void runLoop();
+      }, GITHUB_PR_REFRESH_INTERVAL_MS);
+    };
 
-    const intervalId = window.setInterval(tick, GITHUB_PR_REFRESH_INTERVAL_MS);
+    const runLoop = async () => {
+      try {
+        await refreshGitHubPanel(() => cancelled, setRunLoadingBranch);
+      } finally {
+        scheduleNext();
+      }
+    };
+
+    void runLoop();
+
     return () => {
-      window.clearInterval(intervalId);
+      cancelled = true;
+      if (loadingBranchActive) {
+        loadingBranchActive = false;
+        syncLoadingBranch(false);
+      }
+      if (timerId !== undefined) {
+        window.clearTimeout(timerId);
+      }
     };
   }, [isActive, prTabEnabled]);
 
-  useEffect(() => {
-    if (!isActive || !prTabEnabled || !authStatus.connected) {
-      prevBranchRef.current = undefined;
+  const handleBranchChanged = useEffectEvent(() => {
+    if (!prTabEnabled || !authStatus.connected || !isActive) {
       return;
     }
-
-    const branch = resolveGitBranch(gitSnapshot);
-    if (prevBranchRef.current === undefined) {
-      prevBranchRef.current = branch;
-      return;
-    }
-
-    if (prevBranchRef.current === branch) {
-      return;
-    }
-
-    prevBranchRef.current = branch;
-    pinnedPullRequestRequestRef.current = null;
-    queueMicrotask(() => setViewMode("list"));
     void refreshRepositoryInfo();
-  }, [authStatus.connected, gitSnapshot, isActive, prTabEnabled, refreshRepositoryInfo]);
+  });
 
   useEffect(() => {
-    if (viewMode === "detail" && detail) {
-      onTitleChangeRef.current?.(`PR #${detail.number}`);
-      onPrStatusChangeRef.current?.(resolvePullRequestChipStatus(detail));
-    } else if (viewMode === "detail") {
-      // Keep the placeholder title while the detail is loading, so the tab is not left with only an icon
-      onTitleChangeRef.current?.(fallbackTabTitle);
-      onPrStatusChangeRef.current?.(undefined);
-    } else {
-      onTitleChangeRef.current?.(undefined);
-      onPrStatusChangeRef.current?.(undefined);
+    if (lastEffectBranchRef.current === branch) {
+      return;
     }
-  }, [detail, fallbackTabTitle, viewMode]);
+    lastEffectBranchRef.current = branch;
+    handleBranchChanged();
+  }, [branch]);
+
+  const nextTitle =
+    viewMode === "detail" ? (detail ? `PR #${detail.number}` : fallbackTabTitle) : undefined;
+  const nextStatus =
+    viewMode === "detail" && detail ? resolvePullRequestChipStatus(detail) : undefined;
+
+  const syncTabChrome = useEffectEvent(
+    (title: string | undefined, status: PullRequestChipStatus | undefined) => {
+      onTitleChange?.(title);
+      onPrStatusChange?.(status);
+    },
+  );
+
+  useEffect(() => {
+    syncTabChrome(nextTitle, nextStatus);
+  }, [nextStatus, nextTitle]);
 
   return {
     viewMode,

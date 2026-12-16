@@ -21,6 +21,13 @@ export function useStickyHeaderPinned(
   enabled: boolean,
 ): boolean {
   const [pinned, setPinned] = useState(false);
+  const [previousEnabled, setPreviousEnabled] = useState(enabled);
+  if (previousEnabled !== enabled) {
+    setPreviousEnabled(enabled);
+    if (!enabled) {
+      setPinned(false);
+    }
+  }
 
   useEffect(() => {
     if (!enabled) {

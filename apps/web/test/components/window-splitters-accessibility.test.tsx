@@ -49,8 +49,6 @@ const mockSplitState = {
   clearPaneDrag: vi.fn(),
   completePaneDrop: vi.fn(),
   completeSidebarSessionDrop: vi.fn(),
-  beginSplitLayoutResize: vi.fn(),
-  endSplitLayoutResize: vi.fn(),
   updateRatio: vi.fn(),
   updateRatios: vi.fn(),
   persistLayoutBinding: vi.fn(),
@@ -293,8 +291,6 @@ describe("Window splitter accessibility", () => {
     mockSplitState.updateRatio.mockClear();
     mockSplitState.updateRatios.mockClear();
     mockSplitState.persistLayoutBinding.mockClear();
-    mockSplitState.beginSplitLayoutResize.mockClear();
-    mockSplitState.endSplitLayoutResize.mockClear();
     mockSplitState.setSplitResizeHighlight.mockClear();
 
     // 2x2 grid so both SplitDivider and SplitJunctionHandle render

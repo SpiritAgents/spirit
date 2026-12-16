@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useState, type RefObject } from "react";
 import type {
   SpiritDesktopTabPageApi,
   SpiritDesktopTabPageContext,
@@ -61,11 +61,6 @@ export function useBrowserNavigation({ context, page, webViewRef }: UseBrowserNa
       setLastVisitedUrl(nextUrl);
     }
   }
-
-  const latestBrowserUrlRef = useRef(browserUrl);
-  useLayoutEffect(() => {
-    latestBrowserUrlRef.current = browserUrl;
-  });
 
   const showNewTab = !browserUrl;
   const navigationError =
@@ -191,7 +186,6 @@ export function useBrowserNavigation({ context, page, webViewRef }: UseBrowserNa
     showNewTab,
     navigationToken,
     navigationError,
-    latestBrowserUrlRef,
     navigateTo,
     applyWebViewState,
     submitAddress,

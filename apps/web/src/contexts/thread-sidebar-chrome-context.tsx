@@ -2,7 +2,7 @@ import {
   createContext,
   useCallback,
   useContext,
-  useEffect,
+  useImperativeHandle,
   useLayoutEffect,
   useMemo,
   useState,
@@ -114,11 +114,7 @@ export function ThreadSidebarChromeProvider({
     setOpen(false);
   }, []);
 
-  useEffect(() => {
-    if (apiRef) {
-      apiRef.current = { openSidebar, toggle };
-    }
-  }, [apiRef, openSidebar, toggle]);
+  useImperativeHandle(apiRef, () => ({ openSidebar, toggle }), [openSidebar, toggle]);
 
   useLayoutEffect(() => {
     const root = document.documentElement;

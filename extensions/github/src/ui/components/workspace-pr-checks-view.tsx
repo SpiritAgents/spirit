@@ -1,7 +1,7 @@
 import { X } from "@spiritagent/icons/x";
 import { Check } from "@spiritagent/icons/check";
 import { LoaderCircle } from "@spiritagent/icons/loader-circle";
-import { useEffect, useRef, type ComponentRef } from "react";
+import { useRef, type ComponentRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Circle } from "lucide-react";
 
@@ -11,6 +11,7 @@ import { Spinner } from "@spiritagent/ui/spinner";
 import { formatCiDuration } from "@spiritagent/ui/rendering/format-ci-duration";
 import { useElapsedDuration } from "@spiritagent/ui/rendering/use-elapsed-duration";
 import { cn } from "@spiritagent/ui/cn";
+import { useInfiniteScrollSentinel } from "../hooks/use-infinite-scroll.js";
 import { PR_LIST_ROW_RULES_CLASS } from "../lib/pr-list-row-rules.js";
 import type { GitHubPullRequestCheck, GitHubPullRequestCheckState } from "../types.js";
 
@@ -107,39 +108,14 @@ export function WorkspacePrChecksView({
   const { t } = useTranslation();
   const scrollAreaRef = useRef<ComponentRef<typeof ScrollArea>>(null);
   const loadMoreSentinelRef = useRef<HTMLDivElement>(null);
-  const loadMoreInFlightRef = useRef(false);
 
-  useEffect(() => {
-    if (!hasMore || !onLoadMore || loadingMore || checks.length === 0) {
-      return;
-    }
-    const root = scrollAreaRef.current?.querySelector("[data-radix-scroll-area-viewport]");
-    const sentinel = loadMoreSentinelRef.current;
-    if (!root || !sentinel) {
-      return;
-    }
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (!entries.some((entry) => entry.isIntersecting)) {
-          return;
-        }
-        if (loadMoreInFlightRef.current || loadingMore) {
-          return;
-        }
-        loadMoreInFlightRef.current = true;
-        onLoadMore();
-      },
-      { root, rootMargin: "160px 0px" },
-    );
-    observer.observe(sentinel);
-    return () => observer.disconnect();
-  }, [checks.length, hasMore, loadingMore, onLoadMore]);
-
-  useEffect(() => {
-    if (!loadingMore) {
-      loadMoreInFlightRef.current = false;
-    }
-  }, [loadingMore]);
+  useInfiniteScrollSentinel({
+    enabled: Boolean(hasMore && onLoadMore && !loadingMore),
+    itemCount: checks.length,
+    scrollAreaRef,
+    sentinelRef: loadMoreSentinelRef,
+    onLoadMore,
+  });
 
   if (loading && checks.length === 0) {
     return (

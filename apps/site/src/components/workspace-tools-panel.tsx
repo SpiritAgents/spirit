@@ -1,7 +1,15 @@
 import type { SpiritIconComponent } from "@spiritagent/icons";
 import { Globe } from "@spiritagent/icons/globe";
 import { resizeCursor, useDragResizeCursor } from "@spiritagent/ui/resize-cursor";
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { Direction } from "radix-ui";
 import { FONT_WEIGHT_NORMAL } from "@/lib/typography";
 
@@ -82,6 +90,19 @@ const DESIGN_TAB_META: Record<
   browser: { labelKey: "browserTab", icon: Globe },
 };
 
+function subscribeWindowResize(onStoreChange: () => void): () => void {
+  window.addEventListener("resize", onStoreChange);
+  return () => window.removeEventListener("resize", onStoreChange);
+}
+
+function noopSubscribe(): () => void {
+  return () => {};
+}
+
+function getServerWorkspaceToolsMaxWidthPx(): number {
+  return computeWorkspaceToolsMaxWidthPx(WORKSPACE_TOOLS_DEFAULT_VIEWPORT_WIDTH_PX);
+}
+
 export function WorkspaceToolsDock({
   panelId,
   workspaceRoot,
@@ -132,8 +153,11 @@ export function WorkspaceToolsDock({
   useLayoutEffect(() => {
     latestWidthPxRef.current = widthPx;
   }, [widthPx]);
-  const [viewportMaxWidthPx, setViewportMaxWidthPx] = useState(() =>
-    computeWorkspaceToolsMaxWidthPx(WORKSPACE_TOOLS_DEFAULT_VIEWPORT_WIDTH_PX),
+  const shouldTrackViewportWidth = maxWidthPxProp === undefined;
+  const viewportMaxWidthPx = useSyncExternalStore(
+    shouldTrackViewportWidth ? subscribeWindowResize : noopSubscribe,
+    computeWorkspaceToolsMaxWidthPx,
+    getServerWorkspaceToolsMaxWidthPx,
   );
   const maxWidthPx = maxWidthPxProp ?? viewportMaxWidthPx;
   const dockWidthPx = open ? widthPx + 4 : 0;
@@ -142,18 +166,6 @@ export function WorkspaceToolsDock({
     () => designTabsState.tabs.find((tab) => tab.id === activeDesignTabId),
     [activeDesignTabId, designTabsState.tabs],
   );
-
-  useEffect(() => {
-    if (maxWidthPxProp !== undefined) {
-      return;
-    }
-    const onWindowResize = () => {
-      setViewportMaxWidthPx(computeWorkspaceToolsMaxWidthPx());
-    };
-    onWindowResize();
-    window.addEventListener("resize", onWindowResize);
-    return () => window.removeEventListener("resize", onWindowResize);
-  }, [maxWidthPxProp]);
 
   if (!open && isResizing) {
     setIsResizing(false);

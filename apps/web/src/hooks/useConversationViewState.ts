@@ -372,17 +372,24 @@ export function useConversationViewState({
     conversationAbortShortcutEligibleRef.current = conversationAbortShortcutEligible;
   }, [conversationAbortShortcutEligible]);
 
-  useEffect(() => {
-    if (!conversationAbortShortcutTargetRef) {
-      return;
-    }
-    if (countVisiblePaneSessions(snapshot) > 1) {
+  const hasMultipleVisiblePanes = countVisiblePaneSessions(snapshot) > 1;
+  useLayoutEffect(() => {
+    if (!conversationAbortShortcutTargetRef || hasMultipleVisiblePanes) {
       return;
     }
     conversationAbortShortcutTargetRef.current = {
       eligible: conversationAbortShortcutEligible,
     };
-  }, [conversationAbortShortcutEligible, conversationAbortShortcutTargetRef, snapshot]);
+    return () => {
+      if (!conversationAbortShortcutTargetRef.current.sessionId) {
+        conversationAbortShortcutTargetRef.current = { eligible: false };
+      }
+    };
+  }, [
+    conversationAbortShortcutEligible,
+    conversationAbortShortcutTargetRef,
+    hasMultipleVisiblePanes,
+  ]);
 
   const startImplementingDisabled =
     !snapshot?.runtimeReady ||
@@ -394,29 +401,32 @@ export function useConversationViewState({
       ? snapshot?.conversation.isBusy === true && !conversationInterruptible
       : runtime.busyAction === "send" && !conversationInterruptible);
 
+  const closeSubagentViewer = subagentViewer.close;
+  const subagentViewerToolCallId = subagentViewer.toolCallId;
   const previousSessionIdRef = useRef(sessionId);
 
-  useEffect(() => {
-    if (previousSessionIdRef.current !== sessionId) {
-      previousSessionIdRef.current = sessionId;
-      if (subagentViewer.active) {
-        void subagentViewer.close();
-      }
-    }
-  }, [sessionId, subagentViewer]);
+  const hasSnapshotSubagentViewer = Boolean(snapshot?.subagentViewer);
+  const missingSubagentViewer =
+    subagentViewActive &&
+    !hasSnapshotSubagentViewer &&
+    !(
+      subagentViewerToolCallId &&
+      isSubagentToolCallPending(
+        snapshot?.conversation.messages ?? EMPTY_MESSAGES,
+        subagentViewerToolCallId,
+      )
+    );
 
   useEffect(() => {
-    if (subagentViewer.active && !snapshot?.subagentViewer) {
-      const toolCallId = subagentViewer.toolCallId;
-      const stillStarting = toolCallId
-        ? isSubagentToolCallPending(snapshot?.conversation.messages ?? [], toolCallId)
-        : false;
-      if (stillStarting) {
-        return;
-      }
-      void subagentViewer.close();
+    const sessionChanged = previousSessionIdRef.current !== sessionId;
+    previousSessionIdRef.current = sessionId;
+    if (!subagentViewActive) {
+      return;
     }
-  }, [snapshot?.conversation.messages, snapshot?.subagentViewer, subagentViewer]);
+    if (sessionChanged || missingSubagentViewer) {
+      void closeSubagentViewer();
+    }
+  }, [closeSubagentViewer, missingSubagentViewer, sessionId, subagentViewActive]);
 
   const handleOpenSubagentViewer = useCallback(
     (toolCallId: string) => {

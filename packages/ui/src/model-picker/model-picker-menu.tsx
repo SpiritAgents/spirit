@@ -1,6 +1,15 @@
 import { ChevronDown } from "@spiritagent/icons/chevron-down";
 import { AlertTriangle } from "lucide-react";
-import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { flushSync } from "react-dom";
 
 import {
@@ -313,12 +322,17 @@ export function ModelPickerMenu({
     [dismissOpenListTooltip, onModelSelect, setModelMenuOpen],
   );
 
+  const setModelMenuOpenRef = useRef(setModelMenuOpen);
+  useLayoutEffect(() => {
+    setModelMenuOpenRef.current = setModelMenuOpen;
+  }, [setModelMenuOpen]);
+
   useEffect(() => {
     if (!shortcutTarget) {
       return;
     }
     const id = shortcutTarget.register({
-      open: () => setModelMenuOpen(true),
+      open: () => setModelMenuOpenRef.current(true),
       getRoot: () => rootRef.current,
     });
     registrationIdRef.current = id;
@@ -326,7 +340,7 @@ export function ModelPickerMenu({
       shortcutTarget.unregister(id);
       registrationIdRef.current = null;
     };
-  }, [setModelMenuOpen, shortcutTarget]);
+  }, [shortcutTarget]);
 
   const handleTriggerFocus = useCallback(() => {
     const id = registrationIdRef.current;

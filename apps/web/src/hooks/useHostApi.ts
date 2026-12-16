@@ -1,6 +1,25 @@
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 
 import { createHostApi, type HostApi } from "@/host-api";
+
+export interface HostApiState {
+  api: HostApi | null;
+  ready: boolean;
+  error: string;
+  kind: HostApi["kind"] | null;
+}
+
+const INITIAL_STATE: HostApiState = {
+  api: null,
+  ready: false,
+  error: "",
+  kind: null,
+};
+
+let currentState: HostApiState = INITIAL_STATE;
+let loadPromise: Promise<void> | null = null;
+let storeEpoch = 0;
+const listeners = new Set<() => void>();
 
 function describeError(error: unknown): string {
   if (error instanceof Error) {
@@ -10,43 +29,89 @@ function describeError(error: unknown): string {
   return String(error);
 }
 
-export function useHostApi() {
-  const [api, setApi] = useState<HostApi | null>(null);
-  const [error, setError] = useState("");
-  const [ready, setReady] = useState(false);
+function emitChange(): void {
+  for (const listener of listeners) {
+    listener();
+  }
+}
 
-  useEffect(() => {
-    let cancelled = false;
+function ensureHostApiLoaded(): void {
+  if (loadPromise) {
+    return;
+  }
 
-    createHostApi()
-      .then((nextApi) => {
-        if (cancelled) {
-          return;
-        }
-
-        setApi(nextApi);
-        setReady(true);
-        setError("");
-      })
-      .catch((err) => {
-        if (cancelled) {
-          return;
-        }
-
-        setApi(null);
-        setReady(false);
-        setError(describeError(err));
-      });
-
-    return () => {
-      cancelled = true;
+  const epoch = storeEpoch;
+  let promise: Promise<HostApi>;
+  try {
+    promise = createHostApi();
+  } catch (err) {
+    currentState = {
+      api: null,
+      ready: false,
+      error: describeError(err),
+      kind: null,
     };
-  }, []);
+    loadPromise = Promise.resolve();
+    queueMicrotask(() => {
+      if (epoch !== storeEpoch) {
+        return;
+      }
+      emitChange();
+    });
+    return;
+  }
 
-  return {
-    api,
-    ready,
-    error,
-    kind: api?.kind ?? null,
+  loadPromise = promise
+    .then((nextApi) => {
+      if (epoch !== storeEpoch) {
+        return;
+      }
+      currentState = {
+        api: nextApi,
+        ready: true,
+        error: "",
+        kind: nextApi.kind,
+      };
+      emitChange();
+    })
+    .catch((err) => {
+      if (epoch !== storeEpoch) {
+        return;
+      }
+      currentState = {
+        api: null,
+        ready: false,
+        error: describeError(err),
+        kind: null,
+      };
+      emitChange();
+    });
+}
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  ensureHostApiLoaded();
+  return () => {
+    listeners.delete(listener);
   };
+}
+
+function getSnapshot(): HostApiState {
+  return currentState;
+}
+
+function getServerSnapshot(): HostApiState {
+  return INITIAL_STATE;
+}
+
+/** Test-only reset for isolating singleton HostApi state between tests. */
+export function resetHostApiStoreForTests(): void {
+  storeEpoch += 1;
+  currentState = INITIAL_STATE;
+  loadPromise = null;
+  listeners.clear();
+}
+
+export function useHostApi(): HostApiState {
+  return useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
 }

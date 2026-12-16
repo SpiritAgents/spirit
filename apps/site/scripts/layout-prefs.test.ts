@@ -12,8 +12,12 @@ test("WorkspaceToolsDock initializes viewport max width deterministically for SS
   assert.match(layoutPrefs, /export const WORKSPACE_TOOLS_DEFAULT_VIEWPORT_WIDTH_PX = 1200;/);
   assert.match(
     panelSource,
-    /useState\(\(\) =>\s*computeWorkspaceToolsMaxWidthPx\(WORKSPACE_TOOLS_DEFAULT_VIEWPORT_WIDTH_PX\)/,
+    /computeWorkspaceToolsMaxWidthPx\(WORKSPACE_TOOLS_DEFAULT_VIEWPORT_WIDTH_PX\)/,
+  );
+  assert.match(
+    panelSource,
+    /useSyncExternalStore\([\s\S]*?computeWorkspaceToolsMaxWidthPx,\s*getServerWorkspaceToolsMaxWidthPx,?\s*\)/,
   );
   assert.doesNotMatch(panelSource, /useState\(computeWorkspaceToolsMaxWidthPx\)/);
-  assert.match(panelSource, /onWindowResize\(\);\s*window\.addEventListener\("resize"/);
+  assert.match(panelSource, /window\.addEventListener\("resize"/);
 });

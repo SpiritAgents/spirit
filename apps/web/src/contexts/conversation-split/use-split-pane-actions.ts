@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useState,
   type Dispatch,
   type MutableRefObject,
@@ -52,7 +53,6 @@ export interface UseSplitPaneActionsOptions {
   snapshotRef: MutableRefObject<DesktopSnapshot | null>;
   visibleSessionIdsSyncedRef: MutableRefObject<string>;
   layoutNavigationLockRef: MutableRefObject<boolean>;
-  splitRatioResizeActiveRef: MutableRefObject<boolean>;
   paneComposerInsertRegistryRef: MutableRefObject<Map<string, FocusedPaneComposerInsertHandlers>>;
   pendingPaneMessageQuotesRef: MutableRefObject<Map<string, MessageQuoteAttachment>>;
   sideChatPaneIdsRef: MutableRefObject<Set<string>>;
@@ -61,7 +61,7 @@ export interface UseSplitPaneActionsOptions {
   clearSidebarSessionDrag: () => void;
   setLayout: Dispatch<SetStateAction<SplitLayoutNode | null>>;
   setFocusedPaneId: Dispatch<SetStateAction<string | null>>;
-  setLayoutNavigationPending: Dispatch<SetStateAction<boolean>>;
+  setLayoutNavigationPending: (pending: boolean) => void;
   syncVisibleSessionIds: (nextLayout: SplitLayoutNode | null) => Promise<void>;
   onEnsureConversationSurface?: () => void;
   registerBeginSideChat?: (handler: (() => void) | null) => void;
@@ -77,7 +77,6 @@ export function useSplitPaneActions({
   snapshotRef,
   visibleSessionIdsSyncedRef,
   layoutNavigationLockRef,
-  splitRatioResizeActiveRef,
   paneComposerInsertRegistryRef,
   pendingPaneMessageQuotesRef,
   sideChatPaneIdsRef,
@@ -268,44 +267,52 @@ export function useSplitPaneActions({
     ],
   );
 
+  const onBeginSideChatShortcut = useEffectEvent(() => {
+    const currentLayout = layoutRef.current;
+    if (!currentLayout) {
+      return;
+    }
+    const focused = focusedPaneIdRef.current;
+    const paneId =
+      focused && findLeafByPaneId(currentLayout, focused)
+        ? focused
+        : findWorkspaceToolsAnchorPaneId(currentLayout);
+    void beginSideChat(paneId);
+  });
+
   useEffect(() => {
     if (!registerBeginSideChat) {
       return;
     }
     registerBeginSideChat(() => {
-      const currentLayout = layoutRef.current;
-      if (!currentLayout) {
-        return;
-      }
-      const focused = focusedPaneIdRef.current;
-      const paneId =
-        focused && findLeafByPaneId(currentLayout, focused)
-          ? focused
-          : findWorkspaceToolsAnchorPaneId(currentLayout);
-      void beginSideChat(paneId);
+      onBeginSideChatShortcut();
     });
     return () => {
       registerBeginSideChat(null);
     };
-  }, [beginSideChat, focusedPaneIdRef, layoutRef, registerBeginSideChat]);
+  }, [registerBeginSideChat]);
+
+  const onSplitFocusedPaneShortcut = useEffectEvent((direction: SplitDirection) => {
+    const currentLayout = layoutRef.current;
+    if (!currentLayout) {
+      return;
+    }
+    const focused = focusedPaneIdRef.current;
+    const paneId =
+      focused && findLeafByPaneId(currentLayout, focused)
+        ? focused
+        : findWorkspaceToolsAnchorPaneId(currentLayout);
+    void splitPane(paneId, direction);
+  });
 
   useEffect(() => {
     registerSplitPaneShortcut({
       splitFocusedPane(direction) {
-        const currentLayout = layoutRef.current;
-        if (!currentLayout) {
-          return;
-        }
-        const focused = focusedPaneIdRef.current;
-        const paneId =
-          focused && findLeafByPaneId(currentLayout, focused)
-            ? focused
-            : findWorkspaceToolsAnchorPaneId(currentLayout);
-        void splitPane(paneId, direction);
+        onSplitFocusedPaneShortcut(direction);
       },
     });
     return () => unregisterSplitPaneShortcut();
-  }, [focusedPaneIdRef, layoutRef, splitPane]);
+  }, []);
 
   const closePaneById = useCallback(
     async (paneId: string, sessionId: string) => {
@@ -372,14 +379,6 @@ export function useSplitPaneActions({
     [focusPane, focusedPaneId, layout, setLayout, snapshotRef, syncVisibleSessionIds],
   );
 
-  const endSplitLayoutResize = useCallback(() => {
-    splitRatioResizeActiveRef.current = false;
-  }, [splitRatioResizeActiveRef]);
-
-  const beginSplitLayoutResize = useCallback(() => {
-    splitRatioResizeActiveRef.current = true;
-  }, [splitRatioResizeActiveRef]);
-
   const persistLayoutBinding = useCallback(() => {
     const current = layoutRef.current;
     if (current && countPanes(current) > 1) {
@@ -389,19 +388,18 @@ export function useSplitPaneActions({
 
   const updateRatio = useCallback(
     (splitId: string, ratio: number, options?: { persist?: boolean }) => {
-      const shouldPersist = options?.persist !== false;
-      setLayout((current) => {
-        if (!current) {
-          return current;
-        }
-        const next = updateSplitRatio(current, splitId, ratio);
-        if (shouldPersist && countPanes(next) > 1) {
-          persistBinding(next, snapshotRef);
-        }
-        return next;
-      });
+      const current = layoutRef.current;
+      if (!current) {
+        return;
+      }
+      const next = updateSplitRatio(current, splitId, ratio);
+      layoutRef.current = next;
+      setLayout(next);
+      if (options?.persist !== false && countPanes(next) > 1) {
+        persistBinding(next, snapshotRef);
+      }
     },
-    [setLayout, snapshotRef],
+    [layoutRef, setLayout, snapshotRef],
   );
 
   const updateRatios = useCallback(
@@ -409,19 +407,18 @@ export function useSplitPaneActions({
       if (updates.length === 0) {
         return;
       }
-      const shouldPersist = options?.persist !== false;
-      setLayout((current) => {
-        if (!current) {
-          return current;
-        }
-        const next = updateSplitRatios(current, updates);
-        if (shouldPersist && countPanes(next) > 1) {
-          persistBinding(next, snapshotRef);
-        }
-        return next;
-      });
+      const current = layoutRef.current;
+      if (!current) {
+        return;
+      }
+      const next = updateSplitRatios(current, updates);
+      layoutRef.current = next;
+      setLayout(next);
+      if (options?.persist !== false && countPanes(next) > 1) {
+        persistBinding(next, snapshotRef);
+      }
     },
-    [setLayout, snapshotRef],
+    [layoutRef, setLayout, snapshotRef],
   );
 
   const setSplitResizeHighlight = useCallback((splitIds: Iterable<string> | null) => {
@@ -608,8 +605,6 @@ export function useSplitPaneActions({
     updateRatio,
     updateRatios,
     persistLayoutBinding,
-    beginSplitLayoutResize,
-    endSplitLayoutResize,
     highlightedSplitIds,
     setSplitResizeHighlight,
     openStoredSessionInSplitPane,

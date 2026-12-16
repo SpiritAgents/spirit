@@ -8,17 +8,17 @@ export function useCollapsibleChildMount(
   delayMs = COLLAPSIBLE_CLOSE_UNMOUNT_DELAY_MS,
 ): boolean {
   const [mounted, setMounted] = useState(open);
+  if (open && !mounted) {
+    setMounted(true);
+  }
 
   useEffect(() => {
-    if (open) {
+    if (open || !mounted) {
       return;
     }
     const timer = window.setTimeout(() => setMounted(false), delayMs);
     return () => window.clearTimeout(timer);
-  }, [open, delayMs]);
-  if (open && !mounted) {
-    setMounted(true);
-  }
+  }, [open, mounted, delayMs]);
 
   return mounted;
 }

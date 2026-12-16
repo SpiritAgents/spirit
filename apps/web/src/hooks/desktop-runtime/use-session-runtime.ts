@@ -56,7 +56,6 @@ export function useSessionRuntime({
     snapshotRef,
     settingsRef,
     busyActionRef,
-    agentModeChipDismissedRef,
     webViewingSessionId,
     webViewingSessionIdRef,
     sessionNavigationGenerationRef,
@@ -292,11 +291,9 @@ export function useSessionRuntime({
     try {
       // Host switches to agent before the turn; exit chip mode locally so applySnapshot
       // turn-in-flight / chip-preserve guards do not keep plan across the busy window.
-      agentModeChipDismissedRef.current = true;
       setAgentModeChipDismissed(true);
       const prevSettings = settingsRef.current;
       const agentSettings = { ...prevSettings, agentMode: "agent" as DesktopAgentMode };
-      settingsRef.current = agentSettings;
       setSettings(agentSettings);
       setBusyAction("send");
       const next = await api.submitStartImplementing();
@@ -312,7 +309,6 @@ export function useSessionRuntime({
       setBusyAction("");
     }
   }, [
-    agentModeChipDismissedRef,
     api,
     applySnapshot,
     refreshSessions,

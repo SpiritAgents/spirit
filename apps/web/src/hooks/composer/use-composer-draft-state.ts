@@ -18,6 +18,7 @@ import {
   segmentsToPlainText,
   syncSegmentsFromExternalValue,
   type BrowserElementAttachment,
+  type ComposerLocalFileAttachmentView,
   type RichSegment,
 } from "@spiritagent/ui/composer";
 import { useComposerDraftSegments } from "@/hooks/composer-draft-store";
@@ -32,6 +33,31 @@ import type { DesktopSnapshot } from "@spiritagent/api/types";
 
 /** Draft persistence debounce interval, matching the non-pane path (useDesktopRuntime). */
 const PANE_COMPOSER_DRAFT_PERSIST_DEBOUNCE_MS = 400;
+
+interface PaneDraftState {
+  draftKey: string;
+  segments: RichSegment[];
+  localFileAttachments: ComposerLocalFileAttachmentView[];
+}
+
+function loadPaneComposerDraftState(
+  draftKey: string,
+  sessionId: string,
+): Omit<PaneDraftState, "draftKey"> {
+  if (!draftKey) {
+    return {
+      segments: emptySegments(),
+      localFileAttachments: [],
+    };
+  }
+  const stored = resolvePaneComposerDraft(draftKey, sessionId);
+  return {
+    segments: stored?.segments ?? emptySegments(),
+    localFileAttachments: (stored?.localFilePaths ?? []).map((filePath) =>
+      composerAttachmentViewFromPath(filePath),
+    ),
+  };
+}
 
 export interface UseComposerDraftStateOptions {
   runtime: DesktopRuntime;
@@ -48,40 +74,34 @@ export function useComposerDraftState({
   paneSessionId,
   subscribeComposerDraft,
 }: UseComposerDraftStateOptions) {
-  const isPaneIsolated = Boolean(paneSessionId?.trim());
-  const [paneComposerSegments, setPaneComposerSegments] = useState<RichSegment[]>(() =>
-    emptySegments(),
-  );
-  const [paneLocalFileAttachments, setPaneLocalFileAttachments] = useState(
-    runtime.composerLocalFileAttachments,
-  );
+  const trimmedPaneSessionId = paneSessionId?.trim() ?? "";
+  const isPaneIsolated = Boolean(trimmedPaneSessionId);
+  const sessionId = snapshot?.activeSession?.sessionId ?? "";
+  const effectiveSessionId = sessionId || trimmedPaneSessionId;
+  const paneComposerDraftKey = isPaneIsolated
+    ? buildPaneComposerDraftKey(trimmedPaneSessionId)
+    : sessionId;
+  const activeIsolatedDraftKey = isPaneIsolated ? paneComposerDraftKey : "";
+
+  const [paneDraftState, setPaneDraftState] = useState<PaneDraftState>(() => ({
+    draftKey: activeIsolatedDraftKey,
+    ...loadPaneComposerDraftState(activeIsolatedDraftKey, effectiveSessionId),
+  }));
+  let effectivePaneDraftState = paneDraftState;
+  if (paneDraftState.draftKey !== activeIsolatedDraftKey) {
+    effectivePaneDraftState = {
+      draftKey: activeIsolatedDraftKey,
+      ...loadPaneComposerDraftState(activeIsolatedDraftKey, effectiveSessionId),
+    };
+    setPaneDraftState(effectivePaneDraftState);
+  }
+
+  const paneComposerSegments = effectivePaneDraftState.segments;
+  const paneLocalFileAttachments = effectivePaneDraftState.localFileAttachments;
   const [paneQuestionDrafts, setPaneQuestionDrafts] = useState<Record<string, QuestionDraft>>({});
   const [composerBrowserElementAttachments, setComposerBrowserElementAttachments] = useState<
     BrowserElementAttachment[]
   >([]);
-
-  const sessionId = snapshot?.activeSession?.sessionId ?? "";
-  const paneComposerDraftKey =
-    isPaneIsolated && paneSessionId?.trim() ? buildPaneComposerDraftKey(paneSessionId) : sessionId;
-  const paneComposerDraftKeyRef = useRef<string | null>(null);
-
-  useEffect(() => {
-    if (!isPaneIsolated || !paneComposerDraftKey) {
-      return;
-    }
-    const stored = resolvePaneComposerDraft(paneComposerDraftKey, sessionId);
-    const keyChanged = paneComposerDraftKeyRef.current !== paneComposerDraftKey;
-    paneComposerDraftKeyRef.current = paneComposerDraftKey;
-    // Under the same pane draft key, sessionId may arrive late as empty (async pane snapshot sync);
-    // do not reset then, to avoid clearing content inserted after mount (e.g. an Add to Side Chat quote Chip)
-    if (!keyChanged && !stored) {
-      return;
-    }
-    setPaneComposerSegments(stored?.segments ?? emptySegments());
-    setPaneLocalFileAttachments(
-      (stored?.localFilePaths ?? []).map((filePath) => composerAttachmentViewFromPath(filePath)),
-    );
-  }, [sessionId, isPaneIsolated, paneComposerDraftKey]);
 
   if (!isPaneIsolated || !pendingQuestions) {
     if (Object.keys(paneQuestionDrafts).length > 0) {
@@ -117,17 +137,112 @@ export function useComposerDraftState({
       : runtime.composerSegments;
 
   const paneComposerSegmentsRef = useRef(paneComposerSegments);
+  const paneLocalFileAttachmentsRef = useRef(paneLocalFileAttachments);
   useLayoutEffect(() => {
     paneComposerSegmentsRef.current = paneComposerSegments;
-  }, [paneComposerSegments]);
+    paneLocalFileAttachmentsRef.current = paneLocalFileAttachments;
+  }, [paneComposerSegments, paneLocalFileAttachments]);
+
+  const panePendingDraftPersistRef = useRef<{
+    key: string;
+    timerId: number;
+    flush: () => void;
+  } | null>(null);
+
+  const flushPendingPaneDraftPersist = useCallback(() => {
+    const pending = panePendingDraftPersistRef.current;
+    if (!pending) {
+      return;
+    }
+    window.clearTimeout(pending.timerId);
+    panePendingDraftPersistRef.current = null;
+    pending.flush();
+  }, []);
+
+  const cancelPendingPaneDraftPersist = useCallback(() => {
+    const pending = panePendingDraftPersistRef.current;
+    if (!pending) {
+      return;
+    }
+    window.clearTimeout(pending.timerId);
+    panePendingDraftPersistRef.current = null;
+  }, []);
+
+  const schedulePaneDraftPersist = useCallback(
+    (
+      draftKey: string,
+      segments: RichSegment[],
+      attachments: readonly ComposerLocalFileAttachmentView[],
+    ) => {
+      if (!draftKey) {
+        return;
+      }
+      const existing = panePendingDraftPersistRef.current;
+      if (existing) {
+        window.clearTimeout(existing.timerId);
+        if (existing.key !== draftKey) {
+          panePendingDraftPersistRef.current = null;
+          existing.flush();
+        }
+      }
+      const localFilePaths = attachments.map((item) => item.path);
+      const flush = () => {
+        writeComposerDraft(draftKey, {
+          localFilePaths,
+          segments,
+        });
+      };
+      const timerId = window.setTimeout(() => {
+        if (panePendingDraftPersistRef.current?.timerId === timerId) {
+          panePendingDraftPersistRef.current = null;
+        }
+        flush();
+      }, PANE_COMPOSER_DRAFT_PERSIST_DEBOUNCE_MS);
+      panePendingDraftPersistRef.current = { key: draftKey, timerId, flush };
+    },
+    [],
+  );
 
   const setPaneComposerSegmentsSync = useCallback<Dispatch<SetStateAction<RichSegment[]>>>(
     (action) => {
-      const next = typeof action === "function" ? action(paneComposerSegmentsRef.current) : action;
+      const prev = paneComposerSegmentsRef.current;
+      const next = typeof action === "function" ? action(prev) : action;
+      if (next === prev) {
+        return;
+      }
       paneComposerSegmentsRef.current = next;
-      setPaneComposerSegments(next);
+      setPaneDraftState((current) =>
+        current.segments === next ? current : { ...current, segments: next },
+      );
+      if (activeIsolatedDraftKey) {
+        schedulePaneDraftPersist(activeIsolatedDraftKey, next, paneLocalFileAttachmentsRef.current);
+      }
     },
-    [],
+    [activeIsolatedDraftKey, schedulePaneDraftPersist],
+  );
+
+  const setPaneLocalFileAttachmentsSync = useCallback<
+    Dispatch<SetStateAction<ComposerLocalFileAttachmentView[]>>
+  >(
+    (action) => {
+      const prev = paneLocalFileAttachmentsRef.current;
+      const next = typeof action === "function" ? action(prev) : action;
+      if (next === prev) {
+        return;
+      }
+      paneLocalFileAttachmentsRef.current = next;
+      setPaneDraftState((current) =>
+        current.localFileAttachments === next
+          ? current
+          : { ...current, localFileAttachments: next },
+      );
+      const pathsChanged =
+        next.length !== prev.length || next.some((item, index) => item.path !== prev[index]?.path);
+      if (pathsChanged && activeIsolatedDraftKey) {
+        schedulePaneDraftPersist(activeIsolatedDraftKey, paneComposerSegmentsRef.current, next);
+      }
+    },
+    [activeIsolatedDraftKey, schedulePaneDraftPersist],
   );
 
   const getLiveComposerSegments = useCallback(
@@ -158,7 +273,7 @@ export function useComposerDraftState({
     ? paneLocalFileAttachments
     : runtime.composerLocalFileAttachments;
   const setComposerLocalFileAttachments = isPaneIsolated
-    ? setPaneLocalFileAttachments
+    ? setPaneLocalFileAttachmentsSync
     : runtime.setComposerLocalFileAttachments;
 
   const resetComposerAfterSend = useCallback(() => {
@@ -166,16 +281,23 @@ export function useComposerDraftState({
     if (!isPaneIsolated || !paneComposerDraftKey) {
       return;
     }
+    cancelPendingPaneDraftPersist();
     const agentMode = runtime.settings.agentMode;
     const loopEnabled = snapshot?.conversation.loopEnabled === true;
     const segments = buildPostSendComposerSegments(agentMode, loopEnabled);
-    setPaneComposerSegments(segments);
-    setPaneLocalFileAttachments([]);
+    paneComposerSegmentsRef.current = segments;
+    paneLocalFileAttachmentsRef.current = [];
+    setPaneDraftState((current) => ({
+      ...current,
+      segments,
+      localFileAttachments: [],
+    }));
     writeComposerDraft(paneComposerDraftKey, {
       localFilePaths: [],
       segments,
     });
   }, [
+    cancelPendingPaneDraftPersist,
     isPaneIsolated,
     paneComposerDraftKey,
     runtime.settings.agentMode,
@@ -188,59 +310,14 @@ export function useComposerDraftState({
     runtime.readLocalImagePreviewDataUrl,
   );
 
-  const panePendingDraftPersistRef = useRef<(() => void) | null>(null);
-  const paneDraftFlushSnapshotRef = useRef<{
-    key: string;
-    localFilePaths: string[];
-    segments: RichSegment[];
-  } | null>(null);
-
   useEffect(() => {
-    if (!isPaneIsolated || !paneComposerDraftKey) {
-      paneDraftFlushSnapshotRef.current = null;
+    if (!activeIsolatedDraftKey) {
       return;
     }
-    paneDraftFlushSnapshotRef.current = {
-      key: paneComposerDraftKey,
-      localFilePaths: composerLocalFileAttachments.map((item) => item.path),
-      segments: composerSegments,
-    };
-  }, [composerLocalFileAttachments, composerSegments, isPaneIsolated, paneComposerDraftKey]);
-
-  useEffect(() => {
-    if (!isPaneIsolated || !paneComposerDraftKey) {
-      panePendingDraftPersistRef.current = null;
-      return;
-    }
-    const persist = () => {
-      panePendingDraftPersistRef.current = null;
-      writeComposerDraft(paneComposerDraftKey, {
-        localFilePaths: composerLocalFileAttachments.map((item) => item.path),
-        segments: composerSegments,
-      });
-    };
-    panePendingDraftPersistRef.current = persist;
-    const timeout = window.setTimeout(persist, PANE_COMPOSER_DRAFT_PERSIST_DEBOUNCE_MS);
-    return () => window.clearTimeout(timeout);
-  }, [composerLocalFileAttachments, composerSegments, isPaneIsolated, paneComposerDraftKey]);
-
-  useEffect(() => {
-    const flushKey = paneComposerDraftKey;
     return () => {
-      if (!flushKey) {
-        return;
-      }
-      panePendingDraftPersistRef.current?.();
-      const flushSnapshot = paneDraftFlushSnapshotRef.current;
-      if (!flushSnapshot || flushSnapshot.key !== flushKey) {
-        return;
-      }
-      writeComposerDraft(flushKey, {
-        localFilePaths: flushSnapshot.localFilePaths,
-        segments: flushSnapshot.segments,
-      });
+      flushPendingPaneDraftPersist();
     };
-  }, [paneComposerDraftKey]);
+  }, [activeIsolatedDraftKey, flushPendingPaneDraftPersist]);
 
   const composerHasPayload = useMemo(
     () =>

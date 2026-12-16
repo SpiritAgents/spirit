@@ -1,12 +1,11 @@
 import { ChevronDown } from "@spiritagent/icons/chevron-down";
 import { ChevronRight } from "@spiritagent/icons/chevron-right";
-import { Fragment, useEffect, type DragEvent } from "react";
+import { Fragment, type DragEvent } from "react";
 
 import type { WorkspaceExplorerContextTarget } from "@/components/workspace-file-context-menu";
 import { WorkspaceFileIcon } from "@spiritagent/ui/rendering/workspace-file-icon";
 import {
   collapseWorkspaceExplorerDirChain,
-  collectWorkspaceExplorerDirCollapsePrefetchRels,
   isWorkspaceExplorerCollapsedDirOpen,
   joinExplorerRel,
 } from "@/lib/workspace-explorer-dir-collapse";
@@ -79,28 +78,7 @@ export function ExplorerDirBody({
   onDirectoryClick,
   onFocusRoot,
 }: ExplorerDirBodyProps) {
-  const { cache, getExplorerDirEntries, loadDir } = tree;
-
-  useEffect(() => {
-    const dirState = cache[rel];
-    if (!dirState || dirState.status !== "ready") {
-      return;
-    }
-    for (const entry of dirState.entries) {
-      if (entry.kind !== "dir") {
-        continue;
-      }
-      const childRel = joinExplorerRel(rel, entry.name);
-      for (const prefetchRel of collectWorkspaceExplorerDirCollapsePrefetchRels(
-        childRel,
-        getExplorerDirEntries,
-      )) {
-        if (cache[prefetchRel] === undefined) {
-          queueMicrotask(() => void loadDir(prefetchRel));
-        }
-      }
-    }
-  }, [cache, getExplorerDirEntries, loadDir, rel]);
+  const { cache, getExplorerDirEntries } = tree;
 
   const state = cache[rel];
   if (!state || state.status === "loading") {

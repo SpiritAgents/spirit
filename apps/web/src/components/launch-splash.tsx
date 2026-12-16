@@ -11,9 +11,6 @@ const LAUNCH_LOGO_WIDTH_PX = 72;
 
 const EXIT_MS = 520;
 
-/** Delay after loading ends before playing the exit animation (milliseconds); 0 means exit immediately */
-const EXIT_DELAY_BEFORE_MS = 0;
-
 type Phase = "running" | "leaving" | "gone";
 
 type LaunchSplashProps = {
@@ -43,21 +40,9 @@ export function LaunchSplash({
   if (active && phase !== "running") {
     setPhase("running");
   }
-
-  useEffect(() => {
-    if (active) {
-      return;
-    }
-    const id = window.setTimeout(() => {
-      setPhase((current) => {
-        if (current === "running" || current === "leaving") {
-          return "leaving";
-        }
-        return current;
-      });
-    }, EXIT_DELAY_BEFORE_MS);
-    return () => window.clearTimeout(id);
-  }, [active]);
+  if (!active && phase === "running") {
+    setPhase("leaving");
+  }
 
   useEffect(() => {
     if (phase !== "leaving") {

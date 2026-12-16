@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from "react";
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  type RefObject,
+} from "react";
 
 import { openExtensionView } from "@/lib/extension-view-runtime";
 import type { ProviderConnectRequest, ProviderConnectResponse } from "@spiritagent/api/types";
@@ -55,7 +62,6 @@ export function useProviderSetupView({
   onProviderConnect,
   completeAfterConnect,
 }: UseProviderSetupViewParams): UseProviderSetupViewResult {
-  const setupViewStartedRef = useRef(false);
   const setupViewSignalRef = useRef<{ cancelled: boolean } | null>(null);
 
   const displayNameRef = useRef(displayName);
@@ -136,42 +142,33 @@ export function useProviderSetupView({
     ],
   );
 
-  // Auto-launch setupView when contribution declares one (StrictMode-safe cleanup resets guard)
+  const launchSetupView = useEffectEvent((signal: { cancelled: boolean }) => {
+    void runSetupView(signal);
+  });
+
+  // Auto-launch setupView when contribution declares one
   useEffect(() => {
-    if (
-      !open ||
-      !setupView ||
-      initialPhaseProp === "models" ||
-      phase !== "setup-view" ||
-      setupViewStartedRef.current
-    ) {
+    if (!open || !setupView || initialPhaseProp === "models" || phase !== "setup-view") {
       return;
     }
-    setupViewStartedRef.current = true;
     const signal = { cancelled: false };
-    void runSetupView(signal);
+    launchSetupView(signal);
     return () => {
       signal.cancelled = true;
-      setupViewStartedRef.current = false;
     };
-  }, [initialPhaseProp, open, phase, runSetupView, setupView]);
+  }, [initialPhaseProp, open, phase, setupView]);
 
-  // Cancel any in-flight setupView when dialog closes
+  // Cancel any in-flight setupView when dialog closes or unmounts
   useEffect(() => {
-    if (!open && setupViewSignalRef.current) {
-      setupViewSignalRef.current.cancelled = true;
+    if (!open) {
+      return;
     }
-  }, [open]);
-
-  // Cancel any in-flight setupView when dialog unmounts
-  useEffect(
-    () => () => {
+    return () => {
       if (setupViewSignalRef.current) {
         setupViewSignalRef.current.cancelled = true;
       }
-    },
-    [],
-  );
+    };
+  }, [open]);
 
   const retrySetupView = useCallback(() => {
     setErrorState(null);

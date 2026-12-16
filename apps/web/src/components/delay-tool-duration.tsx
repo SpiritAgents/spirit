@@ -1,8 +1,8 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AnimatedCount } from "@spiritagent/ui/rendering/animated-count";
 import { usePrefersReducedMotion } from "@/hooks/use-prefers-reduced-motion";
-import { delayDisplaySeconds, durationSegments } from "@/lib/delay-tool-display";
+import { delayArguments, delayDisplaySeconds, durationSegments } from "@/lib/delay-tool-display";
 import type { ToolBlockSnapshot } from "@spiritagent/api/types";
 
 export function DelayToolDuration({ tool }: { tool: ToolBlockSnapshot }) {
@@ -12,11 +12,34 @@ export function DelayToolDuration({ tool }: { tool: ToolBlockSnapshot }) {
   const displayed = useRef(seconds);
   const finished = tool.phase === "succeeded" || tool.phase === "failed";
   const wasFinished = useRef(finished);
+  const elapsedMs = tool.delay?.elapsedMs;
   const deadline = tool.delay?.deadlineUnixMs;
-  const readCurrentSeconds = useEffectEvent(() => delayDisplaySeconds(tool));
+  const activeStartedAt =
+    !finished && elapsedMs === undefined && deadline !== undefined
+      ? tool.delay?.startedAtUnixMs
+      : undefined;
+  const activeArgSeconds =
+    !finished && elapsedMs === undefined && deadline === undefined
+      ? delayArguments(tool).seconds
+      : undefined;
   useEffect(() => {
     let frame: number | undefined;
     let timer: ReturnType<typeof setInterval> | undefined;
+    const readCurrentSeconds = (): number | undefined => {
+      if (elapsedMs !== undefined) {
+        return Math.max(0, Math.round(elapsedMs / 1000));
+      }
+      if (finished) {
+        return undefined;
+      }
+      if (deadline !== undefined) {
+        return Math.max(
+          activeStartedAt !== undefined && deadline > activeStartedAt ? 1 : 0,
+          Math.ceil((deadline - Date.now()) / 1000),
+        );
+      }
+      return activeArgSeconds;
+    };
     const effectInitial = readCurrentSeconds();
     const update = (value: number | undefined) => {
       displayed.current = value;
@@ -27,7 +50,8 @@ export function DelayToolDuration({ tool }: { tool: ToolBlockSnapshot }) {
       !wasFinished.current &&
       !reduced &&
       displayed.current !== undefined &&
-      effectInitial !== undefined;
+      effectInitial !== undefined &&
+      displayed.current !== effectInitial;
     wasFinished.current = finished;
     if (animate) {
       const from = displayed.current!;
@@ -43,11 +67,11 @@ export function DelayToolDuration({ tool }: { tool: ToolBlockSnapshot }) {
       update(effectInitial);
     }
     const refresh = () => {
-      if (!finished && deadline !== undefined) {
+      if (!finished && elapsedMs === undefined && deadline !== undefined) {
         update(readCurrentSeconds());
       }
     };
-    if (!finished && deadline !== undefined) {
+    if (!finished && elapsedMs === undefined && deadline !== undefined) {
       timer = setInterval(refresh, 1000);
       document.addEventListener("visibilitychange", refresh);
     }
@@ -57,7 +81,7 @@ export function DelayToolDuration({ tool }: { tool: ToolBlockSnapshot }) {
       document.removeEventListener("visibilitychange", refresh);
     };
     // The live clock is recalculated by the timer, not by parent rerenders.
-  }, [finished, deadline, reduced]);
+  }, [finished, deadline, activeStartedAt, elapsedMs, activeArgSeconds, reduced]);
 
   const parts =
     seconds === undefined ? [] : durationSegments(seconds, i18n.resolvedLanguage ?? i18n.language);

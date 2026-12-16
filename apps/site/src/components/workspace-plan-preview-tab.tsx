@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { FONT_WEIGHT_NORMAL } from "@/lib/typography";
 
 import { MarkdownMessage } from "@/components/markdown-message";
@@ -40,12 +40,6 @@ export function WorkspacePlanPreviewTab({
     }
   }
   const selectedPlan = selectedEntryKey ? selectedEntryKey === "plan" : selectedPlanState;
-
-  useEffect(() => {
-    if (autoRevealPlanNonce > 0) {
-      onSelectPlan?.();
-    }
-  }, [autoRevealPlanNonce, onSelectPlan]);
 
   const showPlanPreview = hideFileTree ? true : selectedPlan && plan.exists;
   const planFileName = plan.path.split(/[/\\]/u).pop() ?? "plan";

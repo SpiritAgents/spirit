@@ -365,13 +365,6 @@ export function WorkspacePrChangesView({
   const dir = Direction.useDirection();
   const treeResizeGrowDirection = dir === "rtl" ? "left" : "right";
   const splitContainerRef = useRef<HTMLDivElement>(null);
-  // The view mounts while files load, when the split container is not rendered yet; the
-  // callback ref + state lets the width observer attach when it appears.
-  const [splitContainer, setSplitContainer] = useState<HTMLDivElement | null>(null);
-  const setSplitContainerRef = useCallback((node: HTMLDivElement | null) => {
-    splitContainerRef.current = node;
-    setSplitContainer(node);
-  }, []);
   const cardsScrollRef = useRef<ComponentRef<typeof ScrollArea>>(null);
   const cardsListRef = useRef<HTMLDivElement>(null);
   const treeDragRef = useRef<{ startX: number; startWidth: number } | null>(null);
@@ -380,6 +373,25 @@ export function WorkspacePrChangesView({
   const [isResizingTree, setIsResizingTree] = useState(false);
   const [containerWidthPx, setContainerWidthPx] = useState(0);
   const [expandedFilenames, setExpandedFilenames] = useState<Set<string>>(() => new Set());
+
+  const setSplitContainerRef = useCallback((node: HTMLDivElement | null) => {
+    splitContainerRef.current = node;
+    if (!node) {
+      return;
+    }
+    const syncContainerWidth = () => {
+      setContainerWidthPx(node.clientWidth);
+    };
+    syncContainerWidth();
+    const observer = new ResizeObserver(syncContainerWidth);
+    observer.observe(node);
+    return () => {
+      observer.disconnect();
+      if (splitContainerRef.current === node) {
+        splitContainerRef.current = null;
+      }
+    };
+  }, []);
 
   const treeNodes = useMemo(() => buildPrChangedFilesTree(files), [files]);
 
@@ -412,19 +424,6 @@ export function WorkspacePrChangesView({
     (value: number) => Math.min(maxTreeWidthPx, Math.max(PR_CHANGES_TREE_MIN_WIDTH_PX, value)),
     [maxTreeWidthPx],
   );
-
-  useEffect(() => {
-    if (!splitContainer) {
-      return;
-    }
-    const syncContainerWidth = () => {
-      setContainerWidthPx(splitContainer.clientWidth);
-    };
-    syncContainerWidth();
-    const observer = new ResizeObserver(syncContainerWidth);
-    observer.observe(splitContainer);
-    return () => observer.disconnect();
-  }, [splitContainer]);
 
   if (treeWidthPx > maxTreeWidthPx) {
     setTreeWidthPx(clampTreeWidth(treeWidthPx));

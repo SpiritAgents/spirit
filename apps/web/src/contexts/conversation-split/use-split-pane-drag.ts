@@ -75,18 +75,18 @@ export function useSplitPaneDrag({ layoutRef, snapshotRef, setLayout }: UseSplit
 
   const repositionPaneById = useCallback(
     (sourcePaneId: string, targetPaneId: string, zone: PaneRepositionZone) => {
-      setLayout((current) => {
-        if (!current) {
-          return current;
-        }
-        const next = repositionPane(current, sourcePaneId, targetPaneId, zone) ?? current;
-        if (countPanes(next) > 1) {
-          persistBinding(next, snapshotRef);
-        }
-        return next;
-      });
+      const current = layoutRef.current;
+      if (!current) {
+        return;
+      }
+      const next = repositionPane(current, sourcePaneId, targetPaneId, zone) ?? current;
+      layoutRef.current = next;
+      setLayout(next);
+      if (countPanes(next) > 1) {
+        persistBinding(next, snapshotRef);
+      }
     },
-    [setLayout, snapshotRef],
+    [layoutRef, setLayout, snapshotRef],
   );
 
   const startPaneDrag = useCallback(
@@ -122,22 +122,22 @@ export function useSplitPaneDrag({ layoutRef, snapshotRef, setLayout }: UseSplit
       }
 
       if (zone === "swap") {
-        setLayout((current) => {
-          if (!current) {
-            return current;
-          }
-          const next = swapAdjacentPanes(current, sourcePaneId, targetPaneId);
-          if (countPanes(next) > 1) {
-            persistBinding(next, snapshotRef);
-          }
-          return next;
-        });
+        const current = layoutRef.current;
+        if (!current) {
+          return;
+        }
+        const next = swapAdjacentPanes(current, sourcePaneId, targetPaneId);
+        layoutRef.current = next;
+        setLayout(next);
+        if (countPanes(next) > 1) {
+          persistBinding(next, snapshotRef);
+        }
         return;
       }
 
       repositionPaneById(sourcePaneId, targetPaneId, zone);
     },
-    [repositionPaneById, setLayout, setPaneDropTarget, snapshotRef],
+    [layoutRef, repositionPaneById, setLayout, setPaneDropTarget, snapshotRef],
   );
 
   const startSidebarSessionDrag = useCallback((payload: SidebarSessionDragPayload) => {

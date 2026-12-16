@@ -118,15 +118,16 @@ export function ComposerEditCommandPlugin() {
       unregisterTarget = registerEditCommandTarget(adapter);
     };
 
-    const currentRoot = editor.getRootElement();
-    if (currentRoot) {
-      attach(currentRoot);
-    }
-
     const unregisterRoot = editor.registerRootListener((root) => {
       if (root) {
         attach(root);
+      } else {
+        unregisterTarget?.();
+        unregisterTarget = undefined;
       }
+    });
+    const unregisterEditable = editor.registerEditableListener(() => {
+      notifyEditCommandTargetsChanged();
     });
     const unregisterCanUndo = editor.registerCommand(
       CAN_UNDO_COMMAND,
@@ -157,6 +158,7 @@ export function ComposerEditCommandPlugin() {
 
     return () => {
       unregisterRoot();
+      unregisterEditable();
       unregisterCanUndo();
       unregisterCanRedo();
       unregisterSelection();
