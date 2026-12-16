@@ -357,4 +357,167 @@ describe("vercel-ai-gateway provider extension", () => {
     assert.equal(openaiFlexOpts?.openai?.serviceTier, undefined);
     assert.deepEqual(openaiFlexOpts?.gateway, { serviceTier: "flex" });
   });
+
+  it("does not label unavailable host tool calls or unrelated provider tools as Perplexity Search", async () => {
+    let turnIndex = 0;
+    const { baseUrl } = await startServer(async (req, res) => {
+      for await (const chunk of req) {
+        void chunk;
+      }
+      if (req.url === "/v3/ai/language-model" && req.method === "POST") {
+        turnIndex += 1;
+        res.writeHead(200, { "content-type": "text/event-stream" });
+        const events =
+          turnIndex === 1
+            ? [
+                { type: "tool-input-start", id: "tc_grep", toolName: "grep" },
+                { type: "tool-input-delta", id: "tc_grep", delta: '{"pattern":"abc"}' },
+                { type: "tool-input-end", id: "tc_grep" },
+                {
+                  type: "tool-call",
+                  toolCallId: "tc_grep",
+                  toolName: "grep",
+                  input: '{"pattern":"abc"}',
+                },
+                {
+                  type: "finish",
+                  finishReason: { unified: "tool-calls", raw: "tool_use" },
+                  usage: { inputTokens: { total: 10 }, outputTokens: { total: 5 } },
+                },
+              ]
+            : [
+                {
+                  type: "tool-call",
+                  toolCallId: "tc_other",
+                  toolName: "gateway.other_tool",
+                  input: '{"q":"test"}',
+                  providerExecuted: true,
+                  dynamic: true,
+                },
+                {
+                  type: "tool-result",
+                  toolCallId: "tc_other",
+                  toolName: "gateway.other_tool",
+                  result: { ok: true },
+                  dynamic: true,
+                },
+                {
+                  type: "tool-call",
+                  toolCallId: "tc_pplx",
+                  toolName: "web_search",
+                  input: '{"query":"news"}',
+                  providerExecuted: true,
+                },
+                {
+                  type: "tool-result",
+                  toolCallId: "tc_pplx",
+                  toolName: "web_search",
+                  result: { results: [] },
+                },
+                {
+                  type: "tool-call",
+                  toolCallId: "tc_pplx_alias",
+                  toolName: "perplexity_search",
+                  input: '{"query":"alias"}',
+                  providerExecuted: true,
+                  dynamic: true,
+                },
+                {
+                  type: "tool-result",
+                  toolCallId: "tc_pplx_alias",
+                  toolName: "perplexity_search",
+                  result: { results: [] },
+                  dynamic: true,
+                },
+                {
+                  type: "tool-call",
+                  toolCallId: "tc_pplx_gateway",
+                  toolName: "gateway.perplexity_search",
+                  input: '{"query":"gateway"}',
+                  providerExecuted: true,
+                  dynamic: true,
+                },
+                {
+                  type: "tool-result",
+                  toolCallId: "tc_pplx_gateway",
+                  toolName: "gateway.perplexity_search",
+                  result: { results: [] },
+                  dynamic: true,
+                },
+                {
+                  type: "finish",
+                  finishReason: { unified: "stop", raw: "end_turn" },
+                  usage: { inputTokens: { total: 10 }, outputTokens: { total: 5 } },
+                },
+              ];
+        for (const ev of events) {
+          res.write(`data: ${JSON.stringify(ev)}\n\n`);
+        }
+        res.end();
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+
+    const instance = await activate().providers[VERCEL_AI_GATEWAY_PROVIDER_ID].createInstance(
+      createTestContext({ baseUrl, perplexitySearchEnabled: true }),
+    );
+
+    const request = {
+      purpose: "agent" as const,
+      model: { name: "anthropic/claude-opus-4.7", profile: undefined },
+      knobs: {},
+      system: [],
+      messages: [{ role: "user" as const, content: [{ type: "text" as const, text: "find" }] }],
+      tools: [
+        {
+          name: "execute",
+          description: "Run code",
+          inputSchema: { type: "object", properties: { code: { type: "string" } } },
+        },
+      ],
+      signal: new AbortController().signal,
+    };
+
+    // Turn 1: unavailable `grep` tool call must not fabricate a Perplexity Search provider-tool event.
+    const turn1Events: ProviderStreamEvent[] = [];
+    for await (const ev of instance.chat!.streamTurn(request)) {
+      turn1Events.push(ev);
+    }
+    assert.deepEqual(
+      turn1Events.filter((ev) => ev.type === "provider-tool"),
+      [],
+    );
+    const turn1Finish = turn1Events.find(
+      (ev): ev is Extract<ProviderStreamEvent, { type: "finish" }> => ev.type === "finish",
+    );
+    assert.equal(
+      turn1Finish?.result.assistant.content.some((part) => part.type === "provider-tool"),
+      false,
+    );
+    assert.deepEqual(turn1Finish?.result.assistant.toolCalls, [
+      {
+        id: "tc_grep",
+        name: "grep",
+        arguments: { pattern: "abc" },
+        rawArguments: '{"pattern":"abc"}',
+      },
+    ]);
+
+    // Turn 2: real provider-executed tools get "Perplexity Search" only for Perplexity Search names.
+    const turn2Events: ProviderStreamEvent[] = [];
+    for await (const ev of instance.chat!.streamTurn(request)) {
+      turn2Events.push(ev);
+    }
+    const doneLabelFor = (id: string) =>
+      turn2Events.find(
+        (ev): ev is Extract<ProviderStreamEvent, { type: "provider-tool" }> =>
+          ev.type === "provider-tool" && ev.id === id && ev.phase === "done",
+      )?.label;
+    assert.equal(doneLabelFor("tc_other"), "gateway.other_tool");
+    assert.equal(doneLabelFor("tc_pplx"), "Perplexity Search");
+    assert.equal(doneLabelFor("tc_pplx_alias"), "Perplexity Search");
+    assert.equal(doneLabelFor("tc_pplx_gateway"), "Perplexity Search");
+  });
 });
