@@ -215,10 +215,7 @@
       "openMenu": "メニューを開く",
       "closeMenu": "メニューを閉じる"
     },
-    "headline": "あらゆるモデルをひとつのハーネスで使う\nオープンソースの AI エージェント。",
-    "previewModeAria": "ヒーロープレビューモード",
-    "previewModeAgent": "エージェント",
-    "previewModeDesign": "デザインモード"
+    "headline": "あらゆるモデルをひとつのハーネスで使う\nオープンソースの AI エージェント。"
   },
   "download": {
     "metaTitle": "{{product.name}}のダウンロード",

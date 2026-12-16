@@ -215,10 +215,7 @@
       "openMenu": "Abrir menu",
       "closeMenu": "Fechar menu"
     },
-    "headline": "O agente de IA open source\npara qualquer modelo, em um único harness.",
-    "previewModeAria": "Modo de pré-visualização principal",
-    "previewModeAgent": "Agente",
-    "previewModeDesign": "Modo Design"
+    "headline": "O agente de IA open source\npara qualquer modelo, em um único harness."
   },
   "download": {
     "metaTitle": "Baixar {{product.name}}",

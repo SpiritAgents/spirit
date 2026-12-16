@@ -28,10 +28,7 @@
       "openMenu": "打开菜单",
       "closeMenu": "关闭菜单"
     },
-    "headline": "开源 AI 智能体\n在一个 Harness 中使用任意模型。",
-    "previewModeAria": "首屏预览模式",
-    "previewModeAgent": "智能体",
-    "previewModeDesign": "设计模式"
+    "headline": "开源 AI 智能体\n在一个 Harness 中使用任意模型。"
   },
   "download": {
     "metaTitle": "下载{{product.name}}",

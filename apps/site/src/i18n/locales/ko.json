@@ -212,10 +212,7 @@
       "openMenu": "메뉴 열기",
       "closeMenu": "메뉴 닫기"
     },
-    "headline": "하나의 하네스에서 모든 모델을 쓰는\n오픈 소스 AI 에이전트.",
-    "previewModeAria": "히어로 미리보기 모드",
-    "previewModeAgent": "에이전트",
-    "previewModeDesign": "디자인 모드"
+    "headline": "하나의 하네스에서 모든 모델을 쓰는\n오픈 소스 AI 에이전트."
   },
   "download": {
     "metaTitle": "{{product.name}} 다운로드",

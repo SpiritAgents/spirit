@@ -28,10 +28,7 @@
       "openMenu": "Open Menu",
       "closeMenu": "Close Menu"
     },
-    "headline": "The open source AI agent\nfor any model, in one harness.",
-    "previewModeAria": "Hero Preview Mode",
-    "previewModeAgent": "Agent",
-    "previewModeDesign": "Design Mode"
+    "headline": "The open source AI agent\nfor any model, in one harness."
   },
   "download": {
     "metaTitle": "Download {{product.name}}",

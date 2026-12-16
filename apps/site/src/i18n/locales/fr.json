@@ -215,10 +215,7 @@
       "openMenu": "Ouvrir le menu",
       "closeMenu": "Fermer le menu"
     },
-    "headline": "L'agent IA open source\npour tout modèle, dans un seul environnement.",
-    "previewModeAria": "Mode d'aperçu principal",
-    "previewModeAgent": "Agent",
-    "previewModeDesign": "Mode Design"
+    "headline": "L'agent IA open source\npour tout modèle, dans un seul environnement."
   },
   "download": {
     "metaTitle": "Télécharger {{product.name}}",

@@ -37,6 +37,25 @@ test("Hero separates multi-line headline segments with whitespace and <br />", (
   );
 });
 
+test("Hero renders SpiritDesktopWindow on a static new thread with tools closed and no mode switcher", () => {
+  assert.ok(
+    heroSource.includes('initialSessionKey="new"'),
+    "expected Hero desktop window to start on a new thread",
+  );
+  assert.ok(
+    heroSource.includes("initialWorkspaceToolsOpen={false}"),
+    "expected Hero desktop window to close the right workspace tools panel by default",
+  );
+  assert.ok(
+    heroSource.includes("demoPlaybackActive={false}"),
+    "expected Hero desktop window to disable auto-playback animation",
+  );
+  assert.ok(
+    !heroSource.includes("previewModeAria"),
+    "expected Hero to omit the removed Agent/Design mode switcher",
+  );
+});
+
 test("all locale hero headlines split cleanly into non-empty lines", () => {
   const localesDir = new URL("../src/i18n/locales/", import.meta.url);
   const localeFiles = readdirSync(localesDir).filter((file) => file.endsWith(".json"));

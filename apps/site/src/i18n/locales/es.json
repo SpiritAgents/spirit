@@ -215,10 +215,7 @@
       "openMenu": "Abrir menú",
       "closeMenu": "Cerrar menú"
     },
-    "headline": "El agente de IA de código abierto\npara cualquier modelo, en un solo entorno.",
-    "previewModeAria": "Modo de vista previa principal",
-    "previewModeAgent": "Agente",
-    "previewModeDesign": "Modo Diseño"
+    "headline": "El agente de IA de código abierto\npara cualquier modelo, en un solo entorno."
   },
   "download": {
     "metaTitle": "Descargar {{product.name}}",

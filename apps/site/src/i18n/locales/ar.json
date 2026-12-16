@@ -28,10 +28,7 @@
       "openMenu": "فتح القائمة",
       "closeMenu": "إغلاق القائمة"
     },
-    "headline": "وكيل ذكاء اصطناعي مفتوح المصدر\nلأي نموذج، في بيئة تشغيل واحدة.",
-    "previewModeAria": "وضع المعاينة الرئيسية",
-    "previewModeAgent": "الوكيل",
-    "previewModeDesign": "وضع التصميم"
+    "headline": "وكيل ذكاء اصطناعي مفتوح المصدر\nلأي نموذج، في بيئة تشغيل واحدة."
   },
   "download": {
     "metaTitle": "تنزيل {{product.name}}",

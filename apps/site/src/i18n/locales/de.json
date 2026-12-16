@@ -215,10 +215,7 @@
       "openMenu": "Menü öffnen",
       "closeMenu": "Menü schließen"
     },
-    "headline": "Der Open-Source-KI-Agent\nfür jedes Modell, in einem Harness.",
-    "previewModeAria": "Hero-Vorschaumodus",
-    "previewModeAgent": "Agent",
-    "previewModeDesign": "Design-Modus"
+    "headline": "Der Open-Source-KI-Agent\nfür jedes Modell, in einem Harness."
   },
   "download": {
     "metaTitle": "{{product.name}} herunterladen",

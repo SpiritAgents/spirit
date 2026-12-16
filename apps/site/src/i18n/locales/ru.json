@@ -212,10 +212,7 @@
       "openMenu": "Открыть меню",
       "closeMenu": "Закрыть меню"
     },
-    "headline": "Open-source ИИ-агент\nдля любой модели в единой среде.",
-    "previewModeAria": "Режим предпросмотра",
-    "previewModeAgent": "Агент",
-    "previewModeDesign": "Режим дизайна"
+    "headline": "Open-source ИИ-агент\nдля любой модели в единой среде."
   },
   "download": {
     "metaTitle": "Скачать {{product.name}}",

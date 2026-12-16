@@ -239,9 +239,6 @@ export type Messages = {
       closeMenu: string;
     };
     headline: string;
-    previewModeAria: string;
-    previewModeAgent: string;
-    previewModeDesign: string;
   };
   landing: {
     sectionAria: string;
