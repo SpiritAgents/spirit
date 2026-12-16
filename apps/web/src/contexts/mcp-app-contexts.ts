@@ -80,7 +80,7 @@ export interface OpenMcpAppWorkspaceTabInput {
 export interface McpAppWorkspaceTabBridgeValue {
   openTab: (input: OpenMcpAppWorkspaceTabInput) => void;
   closeTab: (instanceKey: string) => void;
-  registerTabCloseHandler: (instanceKey: string, onClosedByUser: () => void) => void;
+  registerTabCloseHandler: (instanceKey: string, onClosedByUser: () => void) => () => void;
   setTabHostElement: (instanceKey: string, element: HTMLDivElement | null) => void;
   getTabHostElement: (instanceKey: string) => HTMLDivElement | null;
   subscribeHostChange: (listener: () => void) => () => void;

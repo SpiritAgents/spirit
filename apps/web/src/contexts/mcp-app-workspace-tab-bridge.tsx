@@ -55,6 +55,11 @@ export function McpAppWorkspaceTabBridgeProvider({
 
   const registerTabCloseHandler = useCallback((instanceKey: string, onClosedByUser: () => void) => {
     closedByUserCallbacksRef.current.set(instanceKey, onClosedByUser);
+    return () => {
+      if (closedByUserCallbacksRef.current.get(instanceKey) === onClosedByUser) {
+        closedByUserCallbacksRef.current.delete(instanceKey);
+      }
+    };
   }, []);
 
   const closeTab = useCallback(

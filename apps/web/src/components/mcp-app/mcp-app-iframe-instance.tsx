@@ -14,10 +14,12 @@ import { AlertCircle, Maximize2 } from "lucide-react";
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { useTranslation } from "react-i18next";
@@ -49,6 +51,7 @@ import {
   resizePipRect,
   type McpAppPipRect,
   type McpAppPipResizeEdge,
+  type McpAppPipViewport,
 } from "@/lib/mcp-apps/pip-geometry";
 import { cn } from "@spiritagent/ui/cn";
 import type { ToolBlockSnapshot } from "@spiritagent/api/types";
@@ -102,6 +105,36 @@ export interface McpAppInstanceProps {
 }
 
 const RECENT_USER_GESTURE_MS = 5000;
+
+const SERVER_PIP_VIEWPORT: McpAppPipViewport = { width: 1280, height: 800, topInset: 0 };
+let cachedPipViewport: McpAppPipViewport = readCurrentPipViewport();
+
+function getPipViewportSnapshot(): McpAppPipViewport {
+  const next = readCurrentPipViewport();
+  if (
+    next.width === cachedPipViewport.width &&
+    next.height === cachedPipViewport.height &&
+    next.topInset === cachedPipViewport.topInset
+  ) {
+    return cachedPipViewport;
+  }
+  cachedPipViewport = next;
+  return cachedPipViewport;
+}
+
+function subscribePipViewport(listener: () => void): () => void {
+  if (typeof window === "undefined") {
+    return () => {};
+  }
+  window.addEventListener("resize", listener);
+  return () => {
+    window.removeEventListener("resize", listener);
+  };
+}
+
+function subscribeNoop(): () => void {
+  return () => {};
+}
 
 export function McpAppIframeInstance({
   entryKey,
@@ -171,41 +204,6 @@ export function McpAppIframeInstance({
     : loadState?.runKey === runKey
       ? loadState.errorMessage
       : null;
-
-  const latestRef = useRef({
-    displayMode,
-    resolvedDark,
-    locale: i18n.language || "en-US",
-    hostKind: runtime.hostKind,
-    runtime,
-    mcpApp,
-    tool,
-    sessionId,
-    onDisplayModeChange,
-    onInlineHeightChange,
-    onRequestComposerPrefill,
-    onRequestOpenLink,
-    onRequestToolCallApproval,
-    appTitle,
-  });
-  useLayoutEffect(() => {
-    latestRef.current = {
-      displayMode,
-      resolvedDark,
-      locale: i18n.language || "en-US",
-      hostKind: runtime.hostKind,
-      runtime,
-      mcpApp,
-      tool,
-      sessionId,
-      onDisplayModeChange,
-      onInlineHeightChange,
-      onRequestComposerPrefill,
-      onRequestOpenLink,
-      onRequestToolCallApproval,
-      appTitle,
-    };
-  });
 
   const markUserGesture = useCallback(() => {
     lastGestureAtRef.current = Date.now();
@@ -278,6 +276,151 @@ export function McpAppIframeInstance({
     [],
   );
 
+  const getCurrentHostContext = useEffectEvent(() =>
+    buildHostContextFor({
+      mode: displayMode,
+      dark: resolvedDark,
+      locale: i18n.language || "en-US",
+      hostKind: runtime.hostKind,
+    }),
+  );
+
+  const onBridgeInitialized = useEffectEvent((bridge: AppBridge) => {
+    initializedRef.current = true;
+    setLoadState({ runKey, status: "ready", errorMessage: null });
+    bridge.setHostContext(getCurrentHostContext());
+    pushLatestToolData(bridge, tool, mcpApp);
+  });
+
+  const onBridgeSizeChange = useEffectEvent((params: { height?: number }) => {
+    if (displayMode !== "inline") {
+      return;
+    }
+    if (typeof params.height === "number" && Number.isFinite(params.height) && params.height > 0) {
+      onInlineHeightChange(entryKey, clampMcpAppInlineHeight(params.height));
+    }
+  });
+
+  const invokeMcpAppToolCall = useEffectEvent(
+    (params: { name: string; arguments?: Record<string, unknown> }, approved?: boolean) =>
+      runtime.mcpAppCallTool({
+        server: mcpApp.server,
+        tool: params.name,
+        ...(params.arguments ? { arguments: params.arguments } : {}),
+        ...(sessionId ? { sessionId } : {}),
+        ...(approved ? { approved: true } : {}),
+      }),
+  );
+
+  const requestMcpAppToolApproval = useEffectEvent(
+    (
+      response: { server: string; tool: string; serverTitle?: string; toolTitle?: string },
+      args?: Record<string, unknown>,
+    ) =>
+      onRequestToolCallApproval({
+        appTitle,
+        server: response.server,
+        tool: response.tool,
+        // App tool calls are scoped to the originating server, so its configured display name
+        // still applies when the host reports no advertised title.
+        serverLabel: formatMcpAppServerLabel({
+          server: response.server,
+          displayName: mcpApp.displayName,
+          serverTitle: response.serverTitle ?? mcpApp.serverTitle,
+        }),
+        toolLabel: mcpDisplayName(response.tool, response.toolTitle),
+        ...(args ? { arguments: args } : {}),
+      }),
+  );
+
+  const readMcpAppResource = useEffectEvent((uri: string) =>
+    runtime.mcpAppReadResource({
+      server: mcpApp.server,
+      uri,
+      ...(sessionId ? { sessionId } : {}),
+    }),
+  );
+
+  const readInitialMcpAppResource = useEffectEvent(() =>
+    runtime.mcpAppReadResource({
+      server: mcpApp.server,
+      uri: mcpApp.resourceUri,
+      ...(sessionId ? { sessionId } : {}),
+    }),
+  );
+
+  const updateMcpAppModelContext = useEffectEvent(
+    async (params: Parameters<NonNullable<AppBridge["onupdatemodelcontext"]>>[0]) => {
+      const extracted = extractMcpAppModelContext(params);
+      const structuredRecord =
+        extracted.structuredContent &&
+        typeof extracted.structuredContent === "object" &&
+        !Array.isArray(extracted.structuredContent)
+          ? (extracted.structuredContent as Record<string, unknown>)
+          : undefined;
+      await runtime.mcpAppUpdateModelContext({
+        appId: appKey,
+        server: mcpApp.server,
+        toolName: mcpApp.toolName,
+        ...(extracted.text ? { text: extracted.text } : {}),
+        ...(structuredRecord ? { structuredContent: structuredRecord } : {}),
+        ...(sessionId ? { sessionId } : {}),
+      });
+      return {};
+    },
+  );
+
+  const handleBridgeMessage = useEffectEvent(
+    async (params: Parameters<NonNullable<AppBridge["onmessage"]>>[0]) => {
+      const text = extractMcpAppMessageText(params.content);
+      if (!text) {
+        return { isError: true };
+      }
+      onRequestComposerPrefill(text, appTitle);
+      return {};
+    },
+  );
+
+  const handleBridgeOpenLink = useEffectEvent(
+    async (params: Parameters<NonNullable<AppBridge["onopenlink"]>>[0]) => {
+      try {
+        await onRequestOpenLink(params.url, {
+          csp: cspRef.current,
+          extensionId: mcpApp.extensionId,
+          appTitle,
+        });
+        return {};
+      } catch {
+        return { isError: true };
+      }
+    },
+  );
+
+  const handleBridgeRequestDisplayMode = useEffectEvent(
+    async (params: Parameters<NonNullable<AppBridge["onrequestdisplaymode"]>>[0]) => {
+      const requested = params.mode;
+      const current = displayMode;
+      if (requested !== "inline" && requested !== "pip" && requested !== "fullscreen") {
+        return { mode: current };
+      }
+      if (requested !== "inline" && current === "inline") {
+        const hasRecentWrapperGesture =
+          Date.now() - lastGestureAtRef.current <= RECENT_USER_GESTURE_MS;
+        // Pointer/keyboard events inside a cross-origin iframe never bubble to the
+        // parent wrapper; Chromium propagates transient user activation up to the
+        // host window and focuses the outer <iframe> element when the user interacts inside it.
+        const hasIframeUserActivation =
+          Boolean(navigator.userActivation?.isActive) &&
+          document.activeElement === iframeRef.current;
+        if (!hasRecentWrapperGesture && !hasIframeUserActivation) {
+          return { mode: current };
+        }
+      }
+      onDisplayModeChange(entryKey, requested);
+      return { mode: requested };
+    },
+  );
+
   // Main AppBridge + double-iframe sandbox handshake. Keyed ONLY on sandboxUrl & reloadNonce
   // so mode switches (inline <-> pip <-> fullscreen) and theme changes never reload the iframe.
   useEffect(() => {
@@ -300,7 +443,6 @@ export function McpAppIframeInstance({
     }
     connectedWindowRef.current = contentWindow;
 
-    const initial = latestRef.current;
     const bridge = new AppBridge(
       null,
       { name: "Spirit", version: "1.0.0" },
@@ -319,12 +461,7 @@ export function McpAppIframeInstance({
         },
       },
       {
-        hostContext: buildHostContextFor({
-          mode: initial.displayMode,
-          dark: initial.resolvedDark,
-          locale: initial.locale,
-          hostKind: initial.hostKind,
-        }),
+        hostContext: getCurrentHostContext(),
       },
     );
     bridgeRef.current = bridge;
@@ -343,77 +480,32 @@ export function McpAppIframeInstance({
       if (cancelled) {
         return;
       }
-      initializedRef.current = true;
-      setLoadState({ runKey, status: "ready", errorMessage: null });
-      const current = latestRef.current;
-      bridge.setHostContext(
-        buildHostContextFor({
-          mode: current.displayMode,
-          dark: current.resolvedDark,
-          locale: current.locale,
-          hostKind: current.hostKind,
-        }),
-      );
-      pushLatestToolData(bridge, current.tool, current.mcpApp);
+      onBridgeInitialized(bridge);
     });
 
     bridge.addEventListener("sizechange", (params) => {
       if (cancelled) {
         return;
       }
-      if (latestRef.current.displayMode !== "inline") {
-        return;
-      }
-      if (
-        typeof params.height === "number" &&
-        Number.isFinite(params.height) &&
-        params.height > 0
-      ) {
-        latestRef.current.onInlineHeightChange(entryKey, clampMcpAppInlineHeight(params.height));
-      }
+      onBridgeSizeChange(params);
     });
 
     bridge.oncalltool = async (params) => {
       if (cancelled) {
         throw new Error("MCP App unmounted before tool call started");
       }
-      const current = latestRef.current;
-      const response = await current.runtime.mcpAppCallTool({
-        server: current.mcpApp.server,
-        tool: params.name,
-        ...(params.arguments ? { arguments: params.arguments } : {}),
-        ...(current.sessionId ? { sessionId: current.sessionId } : {}),
-      });
+      const response = await invokeMcpAppToolCall(params);
       if (cancelled) {
         throw new Error("MCP App unmounted before tool call completed");
       }
       if (response.status === "ok") {
         return response.result as CallToolResult;
       }
-      await current.onRequestToolCallApproval({
-        appTitle: current.appTitle,
-        server: response.server,
-        tool: response.tool,
-        // App tool calls are scoped to the originating server, so its configured display name
-        // still applies when the host reports no advertised title.
-        serverLabel: formatMcpAppServerLabel({
-          server: response.server,
-          displayName: current.mcpApp.displayName,
-          serverTitle: response.serverTitle ?? current.mcpApp.serverTitle,
-        }),
-        toolLabel: mcpDisplayName(response.tool, response.toolTitle),
-        ...(params.arguments ? { arguments: params.arguments } : {}),
-      });
+      await requestMcpAppToolApproval(response, params.arguments);
       if (cancelled) {
         throw new Error("MCP App unmounted before approved tool call executed");
       }
-      const approvedResponse = await latestRef.current.runtime.mcpAppCallTool({
-        server: latestRef.current.mcpApp.server,
-        tool: params.name,
-        ...(params.arguments ? { arguments: params.arguments } : {}),
-        ...(latestRef.current.sessionId ? { sessionId: latestRef.current.sessionId } : {}),
-        approved: true,
-      });
+      const approvedResponse = await invokeMcpAppToolCall(params, true);
       if (approvedResponse.status !== "ok") {
         throw new Error(`MCP App tool call not approved: ${response.server}/${response.tool}`);
       }
@@ -421,12 +513,7 @@ export function McpAppIframeInstance({
     };
 
     bridge.onreadresource = async (params) => {
-      const current = latestRef.current;
-      const resource = await current.runtime.mcpAppReadResource({
-        server: current.mcpApp.server,
-        uri: params.uri,
-        ...(current.sessionId ? { sessionId: current.sessionId } : {}),
-      });
+      const resource = await readMcpAppResource(params.uri);
       return {
         contents: [
           {
@@ -438,70 +525,13 @@ export function McpAppIframeInstance({
       };
     };
 
-    bridge.onupdatemodelcontext = async (params) => {
-      const current = latestRef.current;
-      const extracted = extractMcpAppModelContext(params);
-      const structuredRecord =
-        extracted.structuredContent &&
-        typeof extracted.structuredContent === "object" &&
-        !Array.isArray(extracted.structuredContent)
-          ? (extracted.structuredContent as Record<string, unknown>)
-          : undefined;
-      await current.runtime.mcpAppUpdateModelContext({
-        appId: appKey,
-        server: current.mcpApp.server,
-        toolName: current.mcpApp.toolName,
-        ...(extracted.text ? { text: extracted.text } : {}),
-        ...(structuredRecord ? { structuredContent: structuredRecord } : {}),
-        ...(current.sessionId ? { sessionId: current.sessionId } : {}),
-      });
-      return {};
-    };
+    bridge.onupdatemodelcontext = (params) => updateMcpAppModelContext(params);
 
-    bridge.onmessage = async (params) => {
-      const text = extractMcpAppMessageText(params.content);
-      if (!text) {
-        return { isError: true };
-      }
-      latestRef.current.onRequestComposerPrefill(text, latestRef.current.appTitle);
-      return {};
-    };
+    bridge.onmessage = (params) => handleBridgeMessage(params);
 
-    bridge.onopenlink = async (params) => {
-      try {
-        await latestRef.current.onRequestOpenLink(params.url, {
-          csp: cspRef.current,
-          extensionId: latestRef.current.mcpApp.extensionId,
-          appTitle: latestRef.current.appTitle,
-        });
-        return {};
-      } catch {
-        return { isError: true };
-      }
-    };
+    bridge.onopenlink = (params) => handleBridgeOpenLink(params);
 
-    bridge.onrequestdisplaymode = async (params) => {
-      const requested = params.mode;
-      const current = latestRef.current.displayMode;
-      if (requested !== "inline" && requested !== "pip" && requested !== "fullscreen") {
-        return { mode: current };
-      }
-      if (requested !== "inline" && current === "inline") {
-        const hasRecentWrapperGesture =
-          Date.now() - lastGestureAtRef.current <= RECENT_USER_GESTURE_MS;
-        // Pointer/keyboard events inside a cross-origin iframe never bubble to the
-        // parent wrapper; Chromium propagates transient user activation up to the
-        // host window and focuses the outer <iframe> element when the user interacts inside it.
-        const hasIframeUserActivation =
-          Boolean(navigator.userActivation?.isActive) &&
-          document.activeElement === iframeRef.current;
-        if (!hasRecentWrapperGesture && !hasIframeUserActivation) {
-          return { mode: current };
-        }
-      }
-      latestRef.current.onDisplayModeChange(entryKey, requested);
-      return { mode: requested };
-    };
+    bridge.onrequestdisplaymode = (params) => handleBridgeRequestDisplayMode(params);
 
     const transport = new PostMessageTransport(contentWindow, contentWindow);
     let connected = false;
@@ -517,12 +547,7 @@ export function McpAppIframeInstance({
 
         // Read resource metadata first so `iframe.allow` is applied before navigating
         // to the cross-origin sandbox proxy (Permissions-Policy is computed at navigation time).
-        const current = latestRef.current;
-        const resource = await current.runtime.mcpAppReadResource({
-          server: current.mcpApp.server,
-          uri: current.mcpApp.resourceUri,
-          ...(current.sessionId ? { sessionId: current.sessionId } : {}),
-        });
+        const resource = await readInitialMcpAppResource();
         if (cancelled) {
           return;
         }
@@ -578,40 +603,26 @@ export function McpAppIframeInstance({
       void bridge.close().catch(() => {});
       iframe.src = "about:blank";
     };
-  }, [appKey, buildHostContextFor, entryKey, pushLatestToolData, runKey, sandboxUrl]);
+  }, [runKey, sandboxUrl]);
 
   const frameSyncedSignatureRef = useRef<string | null>(null);
-  const hostContextInputsRef = useRef({
-    buildHostContextFor,
-    displayMode,
-    resolvedDark,
-    hostKind: runtime.hostKind,
-  });
-  useLayoutEffect(() => {
-    hostContextInputsRef.current = {
-      buildHostContextFor,
-      displayMode,
-      resolvedDark,
+  const onLocaleSync = useEffectEvent((nextLocale: string) => {
+    const bridge = bridgeRef.current;
+    if (!bridge || !initializedRef.current) {
+      return;
+    }
+    const context = buildHostContextFor({
+      mode: displayMode,
+      dark: resolvedDark,
+      locale: nextLocale,
       hostKind: runtime.hostKind,
-    };
-  }, [buildHostContextFor, displayMode, resolvedDark, runtime.hostKind]);
+    });
+    frameSyncedSignatureRef.current = JSON.stringify(context);
+    bridge.setHostContext(context);
+  });
 
   useEffect(() => {
-    return registerLocaleFrameSync((nextLocale) => {
-      const bridge = bridgeRef.current;
-      if (!bridge || !initializedRef.current) {
-        return;
-      }
-      const {
-        buildHostContextFor: build,
-        displayMode: mode,
-        resolvedDark: dark,
-        hostKind,
-      } = hostContextInputsRef.current;
-      const context = build({ mode, dark, locale: nextLocale, hostKind });
-      frameSyncedSignatureRef.current = JSON.stringify(context);
-      bridge.setHostContext(context);
-    });
+    return registerLocaleFrameSync((nextLocale) => onLocaleSync(nextLocale));
   }, []);
 
   // Push live theme / locale / displayMode updates without remounting the iframe.
@@ -645,7 +656,11 @@ export function McpAppIframeInstance({
   }, [mcpApp, pushLatestToolData, tool]);
 
   const dragCursor = useDragResizeCursor();
-  const [viewport, setViewport] = useState(readCurrentPipViewport);
+  const viewport = useSyncExternalStore(
+    displayMode === "pip" ? subscribePipViewport : subscribeNoop,
+    getPipViewportSnapshot,
+    () => SERVER_PIP_VIEWPORT,
+  );
   const [livePipRect, setLivePipRect] = useState<McpAppPipRect | null>(null);
   const [isPointerInteracting, setIsPointerInteracting] = useState(false);
   const [prevDisplayMode, setPrevDisplayMode] = useState(displayMode);
@@ -680,17 +695,9 @@ export function McpAppIframeInstance({
 
   useEffect(() => {
     if (displayMode !== "pip") {
-      dragCursor.end();
-      pipDragRef.current = null;
-      pipResizeRef.current = null;
       return;
     }
-    const handleResize = () => {
-      setViewport(readCurrentPipViewport());
-    };
-    window.addEventListener("resize", handleResize);
     return () => {
-      window.removeEventListener("resize", handleResize);
       dragCursor.end();
       pipDragRef.current = null;
       pipResizeRef.current = null;
@@ -801,7 +808,6 @@ export function McpAppIframeInstance({
       markUserGesture();
       onPipFocus(entryKey);
       const currentViewport = readCurrentPipViewport();
-      setViewport(currentViewport);
       dragCursor.start(pipResizeEdgeCursor(activePipRect, edge, currentViewport));
       pipResizeRef.current = {
         pointerId: event.pointerId,
