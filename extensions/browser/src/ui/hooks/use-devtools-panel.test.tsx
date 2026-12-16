@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 
-import type { PointerEvent } from "react";
-import { act, renderHook } from "@testing-library/react";
+import { StrictMode, type PointerEvent, type ReactNode } from "react";
+import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { SpiritDesktopWebViewPageApi } from "@spiritagent/extension-sdk";
 import {
@@ -10,17 +10,24 @@ import {
   useDevtoolsPanel,
 } from "./use-devtools-panel.js";
 
+let resizeObserverInstances = 0;
+
 class MockResizeObserver {
+  constructor() {
+    resizeObserverInstances += 1;
+  }
   observe() {}
   unobserve() {}
   disconnect() {}
 }
 
 beforeEach(() => {
+  resizeObserverInstances = 0;
   vi.stubGlobal("ResizeObserver", MockResizeObserver);
 });
 
 afterEach(() => {
+  cleanup();
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -242,4 +249,240 @@ test("useDevtoolsPanel reverses horizontal drag delta and resize grow direction 
     } as unknown as PointerEvent<HTMLDivElement>);
   });
   expect(rtl.result.current.devtoolsWidthPx).toBe(360);
+});
+
+test("useDevtoolsPanel does not close newly opened DevTools when a stale openDevTools resolves", async () => {
+  const resolvers: Array<() => void> = [];
+  const webView = createWebViewMock();
+  webView.openDevTools = vi.fn(
+    () =>
+      new Promise<void>((resolve) => {
+        resolvers.push(resolve);
+      }),
+  );
+
+  const page = { request: vi.fn(async () => undefined) };
+  const webViewRef = { current: webView };
+  const pageSlotRef = { current: document.createElement("div") };
+  const devtoolsRegionRef = { current: document.createElement("div") };
+
+  const strictWrapper = ({ children }: { children: ReactNode }) => (
+    <StrictMode>{children}</StrictMode>
+  );
+  const { result } = renderHook(
+    () =>
+      useDevtoolsPanel({
+        showNewTab: false,
+        visible: true,
+        webViewReady: true,
+        page,
+        webViewRef,
+        pageSlotRef,
+        devtoolsRegionRef,
+      }),
+    { wrapper: strictWrapper },
+  );
+
+  // Rapidly toggle ON -> OFF -> ON while the first openDevTools promise is still in flight.
+  await act(async () => {
+    result.current.toggleDevtools();
+    await Promise.resolve();
+  });
+  expect(webView.openDevTools).toHaveBeenCalledTimes(1);
+
+  await act(async () => {
+    result.current.toggleDevtools();
+    await Promise.resolve();
+  });
+  expect(webView.closeDevTools).toHaveBeenCalledTimes(1);
+
+  await act(async () => {
+    result.current.toggleDevtools();
+    await Promise.resolve();
+  });
+  expect(webView.openDevTools).toHaveBeenCalledTimes(2);
+  expect(result.current.devtoolsOpen).toBe(true);
+
+  // Resolving the stale first open must NOT close the newly opened second DevTools session.
+  await act(async () => {
+    resolvers[0]?.();
+    await Promise.resolve();
+  });
+  expect(webView.closeDevTools).toHaveBeenCalledTimes(1);
+  expect(result.current.devtoolsOpen).toBe(true);
+
+  // Toggling OFF while the second open is still pending still closes once it resolves late.
+  await act(async () => {
+    result.current.toggleDevtools();
+    await Promise.resolve();
+  });
+  expect(webView.closeDevTools).toHaveBeenCalledTimes(2);
+
+  await act(async () => {
+    resolvers[1]?.();
+    await Promise.resolve();
+  });
+  expect(webView.closeDevTools).toHaveBeenCalledTimes(3);
+  expect(result.current.devtoolsOpen).toBe(false);
+});
+
+test("useDevtoolsPanel keeps ResizeObserver stable during drag and only resets interactivity when dragging", async () => {
+  const webView = createWebViewMock();
+  const page = { request: vi.fn(async () => undefined) };
+  const slot = document.createElement("div");
+  vi.spyOn(slot, "getBoundingClientRect").mockReturnValue({
+    width: 1000,
+    height: 600,
+    top: 0,
+    left: 0,
+    right: 1000,
+    bottom: 600,
+    x: 0,
+    y: 0,
+    toJSON: () => ({}),
+  });
+  const webViewRef = { current: webView };
+  const pageSlotRef = { current: slot };
+  const devtoolsRegionRef = { current: document.createElement("div") };
+
+  const { result, unmount } = renderHook(() =>
+    useDevtoolsPanel({
+      initialDevtoolsWidth: 320,
+      showNewTab: false,
+      visible: true,
+      webViewReady: true,
+      page,
+      webViewRef,
+      pageSlotRef,
+      devtoolsRegionRef,
+    }),
+  );
+
+  // Initial mount with devtools closed should not spuriously reset interactivity.
+  expect(webView.setInteractive).not.toHaveBeenCalled();
+
+  await act(async () => {
+    result.current.toggleDevtools();
+    await Promise.resolve();
+  });
+  expect(resizeObserverInstances).toBe(1);
+
+  const handle = document.createElement("div");
+  handle.setPointerCapture = vi.fn();
+  handle.releasePointerCapture = vi.fn();
+  handle.hasPointerCapture = vi.fn(() => true);
+
+  act(() => {
+    result.current.onResizePointerDown({
+      clientX: 680,
+      pointerId: 1,
+      preventDefault: vi.fn(),
+      currentTarget: handle,
+    } as unknown as PointerEvent<HTMLDivElement>);
+  });
+  expect(webView.setInteractive).toHaveBeenCalledWith(false);
+
+  act(() => {
+    result.current.onResizePointerMove({
+      clientX: 640,
+      pointerId: 1,
+      currentTarget: handle,
+    } as unknown as PointerEvent<HTMLDivElement>);
+  });
+  act(() => {
+    result.current.onResizePointerMove({
+      clientX: 600,
+      pointerId: 1,
+      currentTarget: handle,
+    } as unknown as PointerEvent<HTMLDivElement>);
+  });
+
+  // Dragging width must not tear down and recreate ResizeObserver.
+  expect(resizeObserverInstances).toBe(1);
+  expect(result.current.devtoolsWidthPx).toBe(400);
+
+  // Unmounting mid-drag restores WebView interactivity.
+  unmount();
+  expect(webView.setInteractive).toHaveBeenLastCalledWith(true);
+});
+
+test("useDevtoolsPanel cleans up global resize cursor style when DevTools closes mid-drag before webViewReady", async () => {
+  const webView = createWebViewMock();
+  const page = { request: vi.fn(async () => undefined) };
+  const slot = document.createElement("div");
+  vi.spyOn(slot, "getBoundingClientRect").mockReturnValue({
+    width: 1000,
+    height: 600,
+    top: 0,
+    left: 0,
+    right: 1000,
+    bottom: 600,
+    x: 0,
+    y: 0,
+    toJSON: () => ({}),
+  });
+  const webViewRef = { current: webView };
+  const pageSlotRef = { current: slot };
+  const devtoolsRegionRef = { current: document.createElement("div") };
+
+  const countCursorStyles = () =>
+    Array.from(document.head.querySelectorAll("style")).filter((el) =>
+      el.textContent?.includes("cursor:"),
+    ).length;
+
+  const { result } = renderHook(() =>
+    useDevtoolsPanel({
+      initialDevtoolsWidth: 320,
+      showNewTab: false,
+      visible: true,
+      webViewReady: false,
+      page,
+      webViewRef,
+      pageSlotRef,
+      devtoolsRegionRef,
+    }),
+  );
+
+  // Open DevTools while webViewReady is still false.
+  act(() => {
+    result.current.toggleDevtools();
+  });
+  expect(result.current.devtoolsOpen).toBe(true);
+  expect(webView.openDevTools).not.toHaveBeenCalled();
+
+  const handle = document.createElement("div");
+  handle.setPointerCapture = vi.fn();
+  handle.releasePointerCapture = vi.fn();
+  handle.hasPointerCapture = vi.fn(() => true);
+
+  // Begin resize drag; global cursor <style> is appended to document.head.
+  expect(countCursorStyles()).toBe(0);
+  act(() => {
+    result.current.onResizePointerDown({
+      clientX: 680,
+      pointerId: 1,
+      preventDefault: vi.fn(),
+      currentTarget: handle,
+    } as unknown as PointerEvent<HTMLDivElement>);
+  });
+  expect(countCursorStyles()).toBe(1);
+  expect(webView.setInteractive).toHaveBeenCalledWith(false);
+
+  // Close DevTools mid-drag while webViewReady is still false.
+  act(() => {
+    result.current.toggleDevtools();
+  });
+  expect(result.current.devtoolsOpen).toBe(false);
+  expect(countCursorStyles()).toBe(0);
+  expect(webView.setInteractive).toHaveBeenLastCalledWith(true);
+
+  // Subsequent pointer moves must be ignored since drag state was cleared.
+  act(() => {
+    result.current.onResizePointerMove({
+      clientX: 600,
+      pointerId: 1,
+      currentTarget: handle,
+    } as unknown as PointerEvent<HTMLDivElement>);
+  });
+  expect(result.current.devtoolsWidthPx).toBe(320);
 });

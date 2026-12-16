@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
 import type {
   SpiritDesktopTabPageApi,
   SpiritDesktopWebViewPageApi,
@@ -11,7 +11,7 @@ export interface UseWebViewLifecycleOptions {
   instanceId: string;
   hasPage: boolean;
   browserUrl: string | undefined;
-  latestBrowserUrlRef: RefObject<string | undefined>;
+  navigationToken?: number;
   pageRegionRef: RefObject<HTMLDivElement | null>;
   webViewRef: RefObject<SpiritDesktopWebViewPageApi | null>;
   page: Pick<SpiritDesktopTabPageApi, "request">;
@@ -24,7 +24,7 @@ export function useWebViewLifecycle({
   instanceId,
   hasPage,
   browserUrl,
-  latestBrowserUrlRef,
+  navigationToken,
   pageRegionRef,
   webViewRef,
   page,
@@ -34,13 +34,21 @@ export function useWebViewLifecycle({
 }: UseWebViewLifecycleOptions) {
   const [webViewReady, setWebViewReady] = useState(false);
 
+  const readLatestBrowserUrl = useEffectEvent(() => browserUrl);
+  const emitState = useEffectEvent((state: SpiritDesktopWebViewState) => {
+    onState(state);
+  });
+  const emitError = useEffectEvent((operation: string, error: unknown) => {
+    onError(operation, error);
+  });
+
   // Create and manage the native WebView whenever leaving the New Tab page.
   useEffect(() => {
     if (!hasPage) {
       return;
     }
     const region = pageRegionRef.current;
-    const initialUrl = latestBrowserUrlRef.current;
+    const initialUrl = readLatestBrowserUrl();
     if (!region || !initialUrl) {
       return;
     }
@@ -53,7 +61,7 @@ export function useWebViewLifecycle({
       if (disposed) {
         return;
       }
-      onState(state);
+      emitState(state);
     };
 
     void webViews
@@ -76,11 +84,15 @@ export function useWebViewLifecycle({
         unsubscribers.push(
           created.onNewWindow((targetUrl) => {
             void page.request("openUrlInNewTab", { url: targetUrl }).catch((error: unknown) => {
-              onError("openUrlInNewTab", error);
+              if (disposed) {
+                warnBrowserError("openUrlInNewTab", error);
+                return;
+              }
+              emitError("openUrlInNewTab", error);
             });
           }),
         );
-        const latestUrl = latestBrowserUrlRef.current;
+        const latestUrl = readLatestBrowserUrl();
         if (latestUrl && latestUrl !== initialUrl) {
           try {
             const navigated = await created.navigate(latestUrl);
@@ -90,7 +102,7 @@ export function useWebViewLifecycle({
               warnBrowserError("navigate", error);
               return;
             }
-            onError("navigate", error);
+            emitError("navigate", error);
           }
         } else {
           try {
@@ -101,7 +113,7 @@ export function useWebViewLifecycle({
               warnBrowserError("getState", error);
               return;
             }
-            onError("getState", error);
+            emitError("getState", error);
           }
         }
       })
@@ -110,7 +122,7 @@ export function useWebViewLifecycle({
           warnBrowserError("create native WebView", error);
           return;
         }
-        onError("create native WebView", error);
+        emitError("create native WebView", error);
       });
 
     return () => {
@@ -128,34 +140,35 @@ export function useWebViewLifecycle({
         });
       }
     };
-  }, [
-    hasPage,
-    instanceId,
-    latestBrowserUrlRef,
-    onError,
-    onState,
-    page,
-    pageRegionRef,
-    webViewRef,
-    webViews,
-  ]);
+  }, [hasPage, instanceId, page, pageRegionRef, webViewRef, webViews]);
 
-  // Navigate existing native WebView when browserUrl updates in place.
-  const navigatedUrlRef = useRef<string | undefined>(browserUrl);
+  // Navigate existing native WebView when browserUrl or navigationToken updates in place.
+  const navigatedRef = useRef<{ url: string | undefined; token: number | undefined }>({
+    url: browserUrl,
+    token: navigationToken,
+  });
   useEffect(() => {
-    const prev = navigatedUrlRef.current;
-    navigatedUrlRef.current = browserUrl;
-    if (!browserUrl || browserUrl === prev) {
+    const prev = navigatedRef.current;
+    navigatedRef.current = { url: browserUrl, token: navigationToken };
+    if (!browserUrl || (browserUrl === prev.url && navigationToken === prev.token)) {
       return;
     }
     const wv = webViewRef.current;
     if (!wv) {
       return;
     }
+    let cancelled = false;
     void wv.navigate(browserUrl).catch((error: unknown) => {
-      onError("navigate", error);
+      if (cancelled) {
+        warnBrowserError("navigate", error);
+        return;
+      }
+      emitError("navigate", error);
     });
-  }, [browserUrl, onError, webViewRef]);
+    return () => {
+      cancelled = true;
+    };
+  }, [browserUrl, navigationToken, webViewRef]);
 
   return { webViewReady };
 }

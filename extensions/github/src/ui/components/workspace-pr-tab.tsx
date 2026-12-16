@@ -310,6 +310,7 @@ export function WorkspacePrTab({
               )}
             >
               <WorkspacePrListView
+                key={`${workspace.branchResult.repository.owner}/${workspace.branchResult.repository.repo}`}
                 ref={prListViewRef}
                 repository={workspace.branchResult.repository}
                 listGitHubPullRequests={listGitHubPullRequests}

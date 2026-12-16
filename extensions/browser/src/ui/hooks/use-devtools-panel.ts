@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useRef, useState, type PointerEvent, type RefObject } from "react";
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  type PointerEvent,
+  type RefObject,
+} from "react";
 import { resizeCursor, useDragResizeCursor } from "@spiritagent/ui/resize-cursor";
 import type {
   SpiritDesktopTabPageApi,
@@ -59,6 +67,7 @@ export function useDevtoolsPanel({
   const devtoolsDragCursor = useDragResizeCursor();
   const devtoolsDragRef = useRef<{ startX: number; startWidth: number } | null>(null);
   const saveTimerRef = useRef<number | undefined>(undefined);
+  const activeDevtoolsWebViewRef = useRef<SpiritDesktopWebViewPageApi | null>(null);
 
   const persistDevtoolsWidth = useCallback(
     (widthPx: number) => {
@@ -89,6 +98,21 @@ export function useDevtoolsPanel({
     return wv.onDevToolsToggle(toggleDevtools);
   }, [toggleDevtools, webViewReady, webViewRef]);
 
+  const resetDevtoolsDrag = useEffectEvent(() => {
+    if (!devtoolsDragRef.current) {
+      return;
+    }
+    devtoolsDragCursor.end();
+    devtoolsDragRef.current = null;
+    webViewRef.current?.setInteractive(true);
+  });
+
+  useEffect(() => {
+    if (!devtoolsOpen) {
+      resetDevtoolsDrag();
+    }
+  }, [devtoolsOpen]);
+
   // Manage embedded DevTools lifecycle.
   useEffect(() => {
     const wv = webViewRef.current;
@@ -98,9 +122,10 @@ export function useDevtoolsPanel({
     }
 
     let cancelled = false;
+    activeDevtoolsWebViewRef.current = wv;
     void wv.openDevTools(devtoolsEl).then(
       () => {
-        if (cancelled) {
+        if (cancelled && activeDevtoolsWebViewRef.current !== wv) {
           void wv.closeDevTools().catch((error: unknown) => {
             warnBrowserError("close cancelled DevTools", error);
           });
@@ -116,11 +141,28 @@ export function useDevtoolsPanel({
 
     return () => {
       cancelled = true;
+      if (activeDevtoolsWebViewRef.current === wv) {
+        activeDevtoolsWebViewRef.current = null;
+      }
+      resetDevtoolsDrag();
       void wv.closeDevTools().catch((error: unknown) => {
         warnBrowserError("close DevTools", error);
       });
     };
   }, [devtoolsOpen, devtoolsRegionRef, webViewReady, webViewRef]);
+
+  const clampWidthToSlot = useEffectEvent((slot: HTMLDivElement) => {
+    const totalWidth = Math.round(slot.getBoundingClientRect().width);
+    setPageSlotWidthPx(totalWidth);
+    if (totalWidth < 1) {
+      return;
+    }
+    const clamped = clampDevtoolsWidthPx(totalWidth, devtoolsWidthPx);
+    if (clamped !== devtoolsWidthPx) {
+      setDevtoolsWidthPx(clamped);
+      persistDevtoolsWidth(clamped);
+    }
+  });
 
   // Clamp DevTools width when container resizes.
   useEffect(() => {
@@ -129,25 +171,13 @@ export function useDevtoolsPanel({
       return;
     }
 
-    const clampWidth = () => {
-      const totalWidth = Math.round(slot.getBoundingClientRect().width);
-      setPageSlotWidthPx(totalWidth);
-      if (totalWidth < 1) {
-        return;
-      }
-      const clamped = clampDevtoolsWidthPx(totalWidth, devtoolsWidthPx);
-      if (clamped !== devtoolsWidthPx) {
-        setDevtoolsWidthPx(clamped);
-        persistDevtoolsWidth(clamped);
-      }
-    };
-
-    const observer = new ResizeObserver(clampWidth);
+    const handleResize = () => clampWidthToSlot(slot);
+    const observer = new ResizeObserver(handleResize);
     observer.observe(slot);
-    clampWidth();
+    handleResize();
 
     return () => observer.disconnect();
-  }, [devtoolsOpen, devtoolsWidthPx, pageSlotRef, persistDevtoolsWidth]);
+  }, [devtoolsOpen, pageSlotRef]);
 
   // F12 shortcut when focus is inside the iframe chrome (address bar, buttons, etc.).
   useEffect(() => {
@@ -220,23 +250,17 @@ export function useDevtoolsPanel({
 
   const onResizePointerEnd = useCallback(
     (event: PointerEvent<HTMLDivElement>) => {
-      devtoolsDragCursor.end();
-      devtoolsDragRef.current = null;
-      webViewRef.current?.setInteractive(true);
+      if (devtoolsDragRef.current) {
+        devtoolsDragCursor.end();
+        devtoolsDragRef.current = null;
+        webViewRef.current?.setInteractive(true);
+      }
       if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
         event.currentTarget.releasePointerCapture(event.pointerId);
       }
     },
     [devtoolsDragCursor, webViewRef],
   );
-
-  useEffect(() => {
-    if (!devtoolsOpen) {
-      devtoolsDragCursor.end();
-      devtoolsDragRef.current = null;
-      webViewRef.current?.setInteractive(true);
-    }
-  }, [devtoolsDragCursor, devtoolsOpen, webViewRef]);
 
   return {
     devtoolsOpen,

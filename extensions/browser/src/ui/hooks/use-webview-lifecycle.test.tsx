@@ -76,24 +76,20 @@ test("useWebViewLifecycle reports creation, navigation, new-window, and destroy 
   const onError = vi.fn();
   const pageRegionRef = { current: document.createElement("div") };
   const webViewRef = { current: null as SpiritDesktopWebViewPageApi | null };
-  const latestBrowserUrlRef = { current: "http://127.0.0.1:3000/" as string | undefined };
 
   const { result, rerender, unmount } = renderHook(
-    ({ browserUrl }) => {
-      latestBrowserUrlRef.current = browserUrl;
-      return useWebViewLifecycle({
+    ({ browserUrl }) =>
+      useWebViewLifecycle({
         instanceId: "inst-1",
         hasPage: Boolean(browserUrl),
         browserUrl,
-        latestBrowserUrlRef,
         pageRegionRef,
         webViewRef,
         page,
         webViews,
         onState,
         onError,
-      });
-    },
+      }),
     { initialProps: { browserUrl: "http://127.0.0.1:3000/" as string | undefined } },
   );
 
@@ -147,14 +143,12 @@ test("useWebViewLifecycle destroys late-created WebView after disposal and logs 
   const onError = vi.fn();
   const pageRegionRef = { current: document.createElement("div") };
   const webViewRef = { current: null as SpiritDesktopWebViewPageApi | null };
-  const latestBrowserUrlRef = { current: "http://127.0.0.1:3000/" as string | undefined };
 
   const { unmount } = renderHook(() =>
     useWebViewLifecycle({
       instanceId: "inst-1",
       hasPage: true,
       browserUrl: "http://127.0.0.1:3000/",
-      latestBrowserUrlRef,
       pageRegionRef,
       webViewRef,
       page,
@@ -194,14 +188,12 @@ test("useWebViewLifecycle reports post-create getState failure under getState in
   const onError = vi.fn();
   const pageRegionRef = { current: document.createElement("div") };
   const webViewRef = { current: null as SpiritDesktopWebViewPageApi | null };
-  const latestBrowserUrlRef = { current: "http://127.0.0.1:3000/" as string | undefined };
 
   const { result } = renderHook(() =>
     useWebViewLifecycle({
       instanceId: "inst-1",
       hasPage: true,
       browserUrl: "http://127.0.0.1:3000/",
-      latestBrowserUrlRef,
       pageRegionRef,
       webViewRef,
       page,
@@ -219,4 +211,93 @@ test("useWebViewLifecycle reports post-create getState failure under getState in
   expect(result.current.webViewReady).toBe(true);
   expect(onError).toHaveBeenCalledWith("getState", expect.any(Error));
   expect(onError).not.toHaveBeenCalledWith("create native WebView", expect.anything());
+});
+
+test("useWebViewLifecycle keeps WebView across callback changes, ignores stale navigate rejections, and navigates on navigationToken changes", async () => {
+  const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  const { webView } = createWebViewHarness();
+  const navigateRejectors: Array<(error: Error) => void> = [];
+  webView.navigate = vi.fn(
+    () =>
+      new Promise<SpiritDesktopWebViewState>((_resolve, reject) => {
+        navigateRejectors.push(reject);
+      }),
+  );
+
+  const webViews: SpiritDesktopWebViewsPageApi = {
+    create: vi.fn(async () => webView),
+  };
+  const page = { request: vi.fn(async () => undefined) };
+  const onStateA = vi.fn();
+  const onStateB = vi.fn();
+  const onErrorA = vi.fn();
+  const onErrorB = vi.fn();
+  const pageRegionRef = { current: document.createElement("div") };
+  const webViewRef = { current: null as SpiritDesktopWebViewPageApi | null };
+
+  const { rerender } = renderHook(
+    ({ browserUrl, navigationToken, onState, onError }) =>
+      useWebViewLifecycle({
+        instanceId: "inst-1",
+        hasPage: true,
+        browserUrl,
+        navigationToken,
+        pageRegionRef,
+        webViewRef,
+        page,
+        webViews,
+        onState,
+        onError,
+      }),
+    {
+      initialProps: {
+        browserUrl: "http://127.0.0.1:3000/",
+        navigationToken: 0,
+        onState: onStateA,
+        onError: onErrorA,
+      },
+    },
+  );
+
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(webViews.create).toHaveBeenCalledTimes(1);
+
+  // Changing callback identities must not destroy/recreate the WebView.
+  rerender({
+    browserUrl: "http://127.0.0.1:3000/",
+    navigationToken: 0,
+    onState: onStateB,
+    onError: onErrorB,
+  });
+  expect(webViews.create).toHaveBeenCalledTimes(1);
+  expect(webView.destroy).not.toHaveBeenCalled();
+
+  // Re-submitting the same URL with a new navigationToken still triggers navigate.
+  rerender({
+    browserUrl: "http://127.0.0.1:3000/",
+    navigationToken: 1,
+    onState: onStateB,
+    onError: onErrorB,
+  });
+  expect(webView.navigate).toHaveBeenCalledTimes(1);
+
+  // Supersede with a second navigation before the first rejects.
+  rerender({
+    browserUrl: "http://127.0.0.1:4000/",
+    navigationToken: 2,
+    onState: onStateB,
+    onError: onErrorB,
+  });
+  expect(webView.navigate).toHaveBeenCalledTimes(2);
+
+  await act(async () => {
+    navigateRejectors[0]?.(new Error("Stale navigation aborted"));
+    await Promise.resolve();
+  });
+  expect(onErrorA).not.toHaveBeenCalled();
+  expect(onErrorB).not.toHaveBeenCalled();
+  expect(warnSpy).toHaveBeenCalledWith("[browser] navigate failed:", expect.any(Error));
 });
