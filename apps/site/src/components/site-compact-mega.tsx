@@ -32,7 +32,7 @@ type CompactPanelKey = "root" | SiteNavMenuKey;
 const COMPACT_PANEL_KEYS: CompactPanelKey[] = ["root", ...SITE_NAV_MENU_KEYS];
 const ROOT_PANEL_KEYS: CompactPanelKey[] = ["root"];
 
-const MEGA_ITEM_CLASS = cn(
+export const COMPACT_MEGA_ITEM_CLASS = cn(
   `block w-fit cursor-pointer rounded-sm text-[28px] ${FONT_WEIGHT_NORMAL} leading-[1.2] tracking-[-0.01em] text-foreground`,
   "transition-colors duration-150 hover:text-foreground/60",
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
@@ -371,7 +371,7 @@ function CompactRootPanel({
                   type="button"
                   data-compact-mega-trigger={menu.key}
                   onClick={() => onOpenMenu(menu.key)}
-                  className={MEGA_ITEM_CLASS}
+                  className={COMPACT_MEGA_ITEM_CLASS}
                 >
                   {menu.trigger}
                 </button>
@@ -414,7 +414,7 @@ function CompactNestedPanel({
         {menu.links.map((link) => (
           <li key={link.href}>
             {isInternalNextRouteHref(link.href, link.external) ? (
-              <Link href={link.href} onClick={onNavigate} className={MEGA_ITEM_CLASS}>
+              <Link href={link.href} onClick={onNavigate} className={COMPACT_MEGA_ITEM_CLASS}>
                 {protectBrandTokens(link.label)}
               </Link>
             ) : (
@@ -422,7 +422,7 @@ function CompactNestedPanel({
                 href={link.href}
                 onClick={onNavigate}
                 {...(link.external ? { target: "_blank", rel: "noopener noreferrer" } : {})}
-                className={MEGA_ITEM_CLASS}
+                className={COMPACT_MEGA_ITEM_CLASS}
               >
                 {protectBrandTokens(link.label)}
               </a>

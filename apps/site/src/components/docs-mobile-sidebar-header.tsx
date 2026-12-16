@@ -9,7 +9,7 @@ import { createPortal } from "react-dom";
 import { useTreeContext } from "fumadocs-ui/contexts/tree";
 import { useSidebar } from "fumadocs-ui/components/sidebar/base";
 
-import { SiteCompactMega } from "@/components/site-compact-mega";
+import { COMPACT_MEGA_ITEM_CLASS, SiteCompactMega } from "@/components/site-compact-mega";
 import { useI18n } from "@/i18n/provider";
 import { isSameDocsPath } from "@/lib/docs-nav-active";
 import { observeUntilElement } from "@/lib/docs-toc-helpers";
@@ -135,22 +135,13 @@ function DocsMobileMegaLink({
   pathname: string | null;
   onNavigate: () => void;
 }) {
-  const active = !item.external && isSameDocsPath(pathname, item.url);
-  const linkClassName = cn(
-    `block w-fit rounded-md px-2.5 py-0.5 text-[28px] ${FONT_WEIGHT_NORMAL} leading-[1.2] tracking-[-0.01em] text-foreground`,
-    "transition-colors duration-150 hover:text-foreground/60",
-    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50",
-    "data-[active=true]:bg-foreground/5",
-  );
-
   if (isInternalNextRouteHref(item.url, item.external)) {
     return (
       <Link
         href={item.url}
         onClick={onNavigate}
-        data-active={active}
-        aria-current={active ? "page" : undefined}
-        className={linkClassName}
+        aria-current={isSameDocsPath(pathname, item.url) ? "page" : undefined}
+        className={COMPACT_MEGA_ITEM_CLASS}
       >
         {item.name}
       </Link>
@@ -162,8 +153,7 @@ function DocsMobileMegaLink({
       href={item.url}
       onClick={onNavigate}
       {...(item.external ? { target: "_blank", rel: "noopener noreferrer" } : {})}
-      data-active={false}
-      className={linkClassName}
+      className={COMPACT_MEGA_ITEM_CLASS}
     >
       {item.name}
     </a>
