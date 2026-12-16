@@ -284,7 +284,6 @@ export function buildSpiritCoreHostPrompt(model: string, providerId?: string): s
   return [
     `You are ${product.name}.`,
     `The user's model is ${modelLabel} from ${providerLabel}.`,
-    "Keep a neutral, matter-of-fact tone unless the user's enabled rules explicitly ask for a different style.",
     "",
     "When composing replies, follow conventional typography and editorial norms for each language you use (spacing, punctuation, and mixed-script text such as Latin alongside CJK or other scripts).",
     "",
