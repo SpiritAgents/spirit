@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useEffect } from "react";
+import { useCallback, useLayoutEffect, useMemo } from "react";
 import type { TFunction } from "i18next";
 
 import type {
@@ -150,10 +150,9 @@ export function useConversationPaneController({
     t,
     language,
     useIsolatedPane,
-    conversationAbortShortcutTargetRef,
   });
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const ref = conversationAbortShortcutTargetRef;
     if (!ref || !isFocused || splitPaneCount <= 1) {
       return;

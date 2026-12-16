@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useSyncExternalStore } from "react";
 import { useDesktopNotifyRefresh } from "@/hooks/useDesktopNotifyRefresh";
 import { registerLocaleSwitchParticipant } from "@/lib/i18n";
 import { applyConversationDelta } from "@/lib/live-update";
-import type { DesktopSnapshot } from "@spiritagent/api/types";
+import type { DesktopLiveUpdate, DesktopSnapshot, SessionListItem } from "@spiritagent/api/types";
 import {
   describeError,
   isRemoteWebHostClient,
@@ -16,15 +16,18 @@ import { fetchProviderState, type ProviderFetchResult } from "./use-provider-run
 
 export interface UseLiveUpdatesOptions {
   core: DesktopRuntimeCore;
+  hasBusySession: boolean;
   commitLocaleProviderState: (result: ProviderFetchResult) => void;
 }
 
-export function useLiveUpdates({ core, commitLocaleProviderState }: UseLiveUpdatesOptions) {
+export function useLiveUpdates({
+  core,
+  hasBusySession,
+  commitLocaleProviderState,
+}: UseLiveUpdatesOptions) {
   const {
     api,
-    snapshot,
     snapshotRef,
-    settingsRef,
     busyActionRef,
     webViewingSessionIdRef,
     localeSwitchInFlightRef,
@@ -72,23 +75,52 @@ export function useLiveUpdates({ core, commitLocaleProviderState }: UseLiveUpdat
     () => false,
   );
 
+  const getFallbackPollRequest = useEffectEvent((apiKind: string) =>
+    webPollRequestForSnapshot(apiKind, snapshotRef.current, webViewingSessionIdRef.current),
+  );
+  const onFallbackSnapshot = useEffectEvent((next: DesktopSnapshot) => {
+    applySnapshot(next);
+  });
+  const onFallbackSessionList = useEffectEvent((sessionItems: SessionListItem[]) => {
+    applySessionList(sessionItems);
+  });
+  const onLiveUpdateError = useEffectEvent((apiKind: string, error: unknown) => {
+    if (isRemoteWebHostClient(apiKind) && isWebHostAuthError(error)) {
+      setWebHostAuthRequired(true);
+      setRuntimeError("");
+      return;
+    }
+    setRuntimeError(describeError(error));
+  });
+
   /**
-   * Remote Web clients only: fallback poll loop while busy when the `/api/events` stream is
-   * disconnected/unhealthy. While the event stream is healthy, live updates arrive directly as
-   * deltas without redundant polling.
+   * Remote Web clients only: fallback poll loop while any session is busy when the `/api/events`
+   * stream is disconnected/unhealthy. While the event stream is healthy, live updates arrive
+   * directly as deltas without redundant polling.
    * Under Electron, streaming updates all go through host-throttled pushes (subscribeDreamUpdates), with no poll loop.
    */
   useEffect(() => {
-    if (
-      !api ||
-      !isRemoteWebHostClient(api.kind) ||
-      snapshot?.conversation.isBusy !== true ||
-      webEventStreamHealthy
-    ) {
+    if (!api || !isRemoteWebHostClient(api.kind) || !hasBusySession || webEventStreamHealthy) {
       return;
     }
 
     let cancelled = false;
+    let sleepTimerId: ReturnType<typeof setTimeout> | undefined;
+    let resolveSleep: (() => void) | undefined;
+
+    const sleep = (ms: number) =>
+      new Promise<void>((resolve) => {
+        if (cancelled) {
+          resolve();
+          return;
+        }
+        resolveSleep = resolve;
+        sleepTimerId = setTimeout(() => {
+          sleepTimerId = undefined;
+          resolveSleep = undefined;
+          resolve();
+        }, ms);
+      });
 
     void (async () => {
       try {
@@ -96,73 +128,116 @@ export function useLiveUpdates({ core, commitLocaleProviderState }: UseLiveUpdat
           if (cancelled) {
             break;
           }
-          const pollRequest = webPollRequestForSnapshot(
-            api.kind,
-            snapshotRef.current,
-            webViewingSessionIdRef.current,
-          );
+          const pollRequest = getFallbackPollRequest(api.kind);
           const next = await api.poll(pollRequest);
           if (cancelled) {
             break;
           }
-          applySnapshot(next);
           if (next.conversation.isBusy !== true) {
-            const sessionItems = await api.listSessions();
+            // Complete listSessions() before applying the idle snapshot so React does not
+            // tear down this effect mid-flight before session list updates commit.
+            let sessionItems: SessionListItem[];
+            try {
+              sessionItems = await api.listSessions();
+            } catch (error) {
+              if (!cancelled) {
+                onFallbackSnapshot(next);
+              }
+              throw error;
+            }
             if (cancelled) {
               break;
             }
-            applySessionList(sessionItems);
+            onFallbackSnapshot(next);
+            onFallbackSessionList(sessionItems);
             const stillBusy = sessionItems.some((session) => session.isBusy === true);
             if (!stillBusy) {
               break;
             }
+          } else {
+            onFallbackSnapshot(next);
           }
-          await new Promise((resolve) => setTimeout(resolve, WEB_BUSY_POLL_INTERVAL_MS));
+          await sleep(WEB_BUSY_POLL_INTERVAL_MS);
         }
       } catch (error) {
         if (!cancelled) {
-          if (isRemoteWebHostClient(api.kind) && isWebHostAuthError(error)) {
-            setWebHostAuthRequired(true);
-            setRuntimeError("");
-          } else {
-            setRuntimeError(describeError(error));
-          }
+          onLiveUpdateError(api.kind, error);
         }
       }
     })();
 
     return () => {
       cancelled = true;
+      if (sleepTimerId !== undefined) {
+        clearTimeout(sleepTimerId);
+        sleepTimerId = undefined;
+      }
+      resolveSleep?.();
+      resolveSleep = undefined;
     };
-  }, [
-    api,
-    applySessionList,
-    applySnapshot,
-    setRuntimeError,
-    setWebHostAuthRequired,
-    snapshot?.conversation.isBusy,
-    snapshotRef,
-    webEventStreamHealthy,
-    webViewingSessionIdRef,
-  ]);
+  }, [api, hasBusySession, webEventStreamHealthy]);
+
+  const onDreamFullSnapshot = useEffectEvent((full: DesktopSnapshot) => {
+    applySnapshot(full);
+  });
+  const onDreamUpdate = useEffectEvent(
+    (apiKind: string, update: DesktopLiveUpdate, triggerResync: () => void) => {
+      let next: DesktopSnapshot | undefined;
+      if (update.kind === "conversation-delta") {
+        next = applyConversationDelta(snapshotRef.current ?? undefined, update);
+        if (!next) {
+          triggerResync();
+          return;
+        }
+      } else {
+        next = update.snapshot;
+      }
+      const previous = snapshotRef.current;
+      const prevSessionId = previous?.activeSession?.sessionId;
+      const nextSessionId = next.activeSession?.sessionId;
+      const blockForegroundSwap =
+        apiKind === "electron" &&
+        Boolean(prevSessionId) &&
+        Boolean(nextSessionId) &&
+        prevSessionId !== nextSessionId &&
+        busyActionRef.current !== "session" &&
+        busyActionRef.current !== "session-mutation";
+      if (blockForegroundSwap && previous?.activeSession) {
+        applySnapshot({
+          ...next,
+          activeSession: previous.activeSession,
+          conversation: previous.conversation,
+        });
+      } else {
+        applySnapshot(next);
+      }
+      const needRefreshSessions = previous ? shouldRefreshDreamSessions(previous, next) : false;
+      if (needRefreshSessions) {
+        void refreshSessions();
+      }
+    },
+  );
 
   useEffect(() => {
     if (!api) {
       return;
     }
 
+    let cancelled = false;
     // A delta that cannot be applied (stale base revision after renderer-side skips, fresh
     // bootstrap still in flight, …) must trigger exactly one full-snapshot resync.
     let resyncInFlight = false;
     const resyncFromFullSnapshot = () => {
-      if (resyncInFlight) {
+      if (cancelled || resyncInFlight) {
         return;
       }
       resyncInFlight = true;
       void api
         .poll()
         .then((full) => {
-          applySnapshot(full);
+          if (!cancelled) {
+            onDreamFullSnapshot(full);
+          }
         })
         .catch(() => {
           // The next delta failure retries the resync.
@@ -172,83 +247,79 @@ export function useLiveUpdates({ core, commitLocaleProviderState }: UseLiveUpdat
         });
     };
 
-    return api.subscribeDreamUpdates(
+    const unsubscribe = api.subscribeDreamUpdates(
       (update) => {
-        let next: DesktopSnapshot | undefined;
-        if (update.kind === "conversation-delta") {
-          next = applyConversationDelta(snapshotRef.current ?? undefined, update);
-          if (!next) {
-            resyncFromFullSnapshot();
-            return;
-          }
-        } else {
-          next = update.snapshot;
-        }
-        const previous = snapshotRef.current;
-        const prevSessionId = previous?.activeSession?.sessionId;
-        const nextSessionId = next.activeSession?.sessionId;
-        const blockForegroundSwap =
-          api.kind === "electron" &&
-          Boolean(prevSessionId) &&
-          Boolean(nextSessionId) &&
-          prevSessionId !== nextSessionId &&
-          busyActionRef.current !== "session" &&
-          busyActionRef.current !== "session-mutation";
-        if (blockForegroundSwap && previous?.activeSession) {
-          applySnapshot({
-            ...next,
-            activeSession: previous.activeSession,
-            conversation: previous.conversation,
-          });
-        } else {
-          applySnapshot(next);
-        }
-        const needRefreshSessions = previous ? shouldRefreshDreamSessions(previous, next) : false;
-        if (needRefreshSessions) {
-          void refreshSessions();
-        }
-      },
-      (error) => {
-        if (isRemoteWebHostClient(api.kind) && isWebHostAuthError(error)) {
-          setWebHostAuthRequired(true);
-          setRuntimeError("");
+        if (cancelled) {
           return;
         }
-        setRuntimeError(describeError(error));
+        onDreamUpdate(api.kind, update, resyncFromFullSnapshot);
+      },
+      (error) => {
+        if (cancelled) {
+          return;
+        }
+        onLiveUpdateError(api.kind, error);
       },
     );
-  }, [
-    api,
-    applySnapshot,
-    busyActionRef,
-    refreshSessions,
-    setRuntimeError,
-    setWebHostAuthRequired,
-    snapshotRef,
-  ]);
+
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [api]);
+
+  const onAutomationsUpdate = useEffectEvent((next: DesktopSnapshot) => {
+    applySnapshot(next);
+    void refreshSessions();
+  });
 
   useEffect(() => {
     if (!api) {
       return;
     }
     return api.subscribeAutomationsUpdates((next) => {
-      applySnapshot(next);
-      void refreshSessions();
+      onAutomationsUpdate(next);
     });
-  }, [api, applySnapshot, refreshSessions]);
+  }, [api]);
+
+  const beginLocaleSwitchInFlight = useEffectEvent(() => {
+    localeSwitchInFlightRef.current += 1;
+  });
+  const endLocaleSwitchInFlight = useEffectEvent(() => {
+    localeSwitchInFlightRef.current = Math.max(0, localeSwitchInFlightRef.current - 1);
+  });
+  const commitLocaleSwitch = useEffectEvent(
+    (
+      nextSnapshot: DesktopSnapshot | null,
+      preference: string,
+      providerResult: ProviderFetchResult,
+    ) => {
+      if (nextSnapshot) {
+        applySnapshot(nextSnapshot, {
+          fromLocaleCommit: true,
+          committedUiLocale: preference,
+        });
+      } else {
+        pendingUiLocaleRef.current = preference;
+        setSettings((current) => ({ ...current, uiLocale: preference }));
+      }
+      commitLocaleProviderState(providerResult);
+    },
+  );
 
   useEffect(() => {
     if (!api) {
       return;
     }
-    return registerLocaleSwitchParticipant({
+    let active = true;
+    const unregister = registerLocaleSwitchParticipant({
       async prepare(locale, preference) {
-        localeSwitchInFlightRef.current += 1;
+        beginLocaleSwitchInFlight();
         let released = false;
         const release = () => {
           if (released) return;
           released = true;
-          localeSwitchInFlightRef.current = Math.max(0, localeSwitchInFlightRef.current - 1);
+          endLocaleSwitchInFlight();
         };
         try {
           const [nextSnapshot, providerResult] = await Promise.all([
@@ -258,20 +329,10 @@ export function useLiveUpdates({ core, commitLocaleProviderState }: UseLiveUpdat
           return {
             commit() {
               release();
-              if (nextSnapshot) {
-                applySnapshot(nextSnapshot, {
-                  fromLocaleCommit: true,
-                  committedUiLocale: preference,
-                });
-              } else {
-                pendingUiLocaleRef.current = preference;
-                setSettings((current) => {
-                  const updated = { ...current, uiLocale: preference };
-                  settingsRef.current = updated;
-                  return updated;
-                });
+              if (!active) {
+                return;
               }
-              commitLocaleProviderState(providerResult);
+              commitLocaleSwitch(nextSnapshot, preference, providerResult);
             },
             cancel() {
               release();
@@ -283,15 +344,11 @@ export function useLiveUpdates({ core, commitLocaleProviderState }: UseLiveUpdat
         }
       },
     });
-  }, [
-    api,
-    applySnapshot,
-    commitLocaleProviderState,
-    localeSwitchInFlightRef,
-    pendingUiLocaleRef,
-    setSettings,
-    settingsRef,
-  ]);
+    return () => {
+      active = false;
+      unregister();
+    };
+  }, [api]);
 
   const refreshFromHostPoll = useCallback(async () => {
     if (!api) {

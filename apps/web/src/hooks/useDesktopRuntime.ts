@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import type { SetStateAction } from "react";
 import {
   DEFAULT_TRANSLUCENCY,
@@ -19,11 +19,13 @@ import type { SettingsFormState } from "@/components/settings/types";
 import { createComposerDraftStore, type ComposerDraftStore } from "@/hooks/composer-draft-store";
 import { settingsFormStateEqual } from "@/hooks/desktop-runtime-settings";
 import { useHostApi } from "@/hooks/useHostApi";
+import type { HostApi } from "@/host-api";
 import {
   buildPaneComposerDraftKey,
   readComposerDraft,
   writeComposerDraft,
 } from "@/lib/composer-draft-store";
+import { showDesktopErrorToast } from "@/lib/desktop-error-toast";
 import i18n, { getStoredLanguagePreference } from "@/lib/i18n";
 import { resolvePaneCanSend } from "@/lib/pane-conversation-controls";
 import { resolvePaneDesktopSnapshot } from "@/lib/pane-desktop-snapshot";
@@ -109,7 +111,7 @@ export function useDesktopRuntime(): DesktopRuntime {
   const { api, error: hostError, kind, ready: hostReady } = useHostApi();
   const [snapshot, setSnapshot] = useState<DesktopSnapshot | null>(null);
   const [webViewingSessionId, setWebViewingSessionId] = useState("");
-  const [runtimeError, setRuntimeError] = useState("");
+  const [runtimeError, setRuntimeErrorState] = useState("");
   const [webHostAuthRequired, setWebHostAuthRequired] = useState(false);
   const [composerDraftStore] = useState<ComposerDraftStore>(() => createComposerDraftStore());
   const setComposerSegments = useCallback(
@@ -123,8 +125,8 @@ export function useDesktopRuntime(): DesktopRuntime {
     [composerDraftStore],
   );
   const [approvalGuidance, setApprovalGuidance] = useState("");
-  const [questionError, setQuestionError] = useState("");
-  const [settings, setSettings] = useState<SettingsFormState>({
+  const [questionError, setQuestionErrorState] = useState("");
+  const [settings, setSettingsState] = useState<SettingsFormState>({
     activeModel: emptyModelRef(),
     imageGenerationModel: undefined,
     videoGenerationModel: undefined,
@@ -149,9 +151,11 @@ export function useDesktopRuntime(): DesktopRuntime {
   const localeSwitchInFlightRef = useRef(0);
   const pendingUiLocaleRef = useRef<string | null>(null);
   const [busyAction, setBusyActionState] = useState<BusyAction>("");
-  const [paneWorkspaceBusySessionId, setPaneWorkspaceBusySessionId] = useState<string | null>(null);
+  const [paneWorkspaceBusySessionId, setPaneWorkspaceBusySessionIdState] = useState<string | null>(
+    null,
+  );
   const [paneSendBusySessionId, setPaneSendBusySessionId] = useState<string | null>(null);
-  const [sessions, setSessions] = useState<SessionListItem[]>([]);
+  const [sessions, setSessionsState] = useState<SessionListItem[]>([]);
   const [sessionsLoadError, setSessionsLoadError] = useState(false);
   const sessionsRef = useRef<SessionListItem[]>(sessions);
   const [unseenCompletedSessionIds, setUnseenCompletedSessionIds] = useState<ReadonlySet<string>>(
@@ -159,11 +163,11 @@ export function useDesktopRuntime(): DesktopRuntime {
   );
   const sessionsBusySnapshotRef = useRef<Map<string, boolean>>(new Map());
   const sessionListRevisionRef = useRef<number | undefined>(undefined);
-  const [questionDrafts, setQuestionDrafts] = useState<Record<string, QuestionDraft>>({});
-  const [composerLocalFileAttachments, setComposerLocalFileAttachments] = useState<
+  const [questionDrafts, setQuestionDraftsState] = useState<Record<string, QuestionDraft>>({});
+  const [composerLocalFileAttachments, setComposerLocalFileAttachmentsState] = useState<
     ComposerLocalFileAttachmentView[]
   >([]);
-  const [agentModeChipDismissed, setAgentModeChipDismissed] = useState(false);
+  const [agentModeChipDismissed, setAgentModeChipDismissedState] = useState(false);
   const agentModeChipDismissedRef = useRef(false);
   const sessionNavigationGenerationRef = useRef(0);
   const busyActionRef = useRef<BusyAction>("");
@@ -173,6 +177,10 @@ export function useDesktopRuntime(): DesktopRuntime {
   const snapshotRef = useRef<DesktopSnapshot | null>(null);
   const webViewingSessionIdRef = useRef("");
   const mountedRef = useRef(true);
+  const activeApiRef = useRef<HostApi | null>(api);
+  const autoBootstrapRef = useRef<{ api: HostApi; promise: Promise<boolean> } | null>(null);
+  const scheduleDraftPersistRef = useRef<(() => void) | null>(null);
+  const draftDirtySessionKeyRef = useRef<string | null>(null);
   const refreshSessionsSeqRef = useRef(0);
   const settingsSaveSeqRef = useRef(0);
   const settingsSaveChainRef = useRef<Promise<void>>(Promise.resolve());
@@ -190,11 +198,98 @@ export function useDesktopRuntime(): DesktopRuntime {
     };
   }, []);
 
+  const setRuntimeError = useCallback((message: string) => {
+    setRuntimeErrorState(message);
+    if (message.trim()) {
+      showDesktopErrorToast(message, "desktop-runtime-error");
+    }
+  }, []);
+
+  const setQuestionError = useCallback((message: string) => {
+    setQuestionErrorState(message);
+    if (message.trim()) {
+      showDesktopErrorToast(message, "question-error");
+    }
+  }, []);
+
   const setBusyAction = useCallback((next: SetStateAction<BusyAction>) => {
     const resolved = typeof next === "function" ? next(busyActionRef.current) : next;
     busyActionRef.current = resolved;
     setBusyActionState(resolved);
   }, []);
+
+  const setPaneWorkspaceBusySessionId = useCallback((next: SetStateAction<string | null>) => {
+    const resolved =
+      typeof next === "function" ? next(paneWorkspaceBusySessionIdRef.current) : next;
+    paneWorkspaceBusySessionIdRef.current = resolved;
+    setPaneWorkspaceBusySessionIdState(resolved);
+  }, []);
+
+  const setAgentModeChipDismissedInternal = useCallback((next: SetStateAction<boolean>) => {
+    const resolved = typeof next === "function" ? next(agentModeChipDismissedRef.current) : next;
+    agentModeChipDismissedRef.current = resolved;
+    setAgentModeChipDismissedState(resolved);
+  }, []);
+
+  const sessionUiKey = useCallback(
+    (sessionKey: string | undefined) => sessionKey?.trim() || "",
+    [],
+  );
+
+  const markCurrentSessionDraftDirty = useCallback(() => {
+    const activeSession = snapshotRef.current?.activeSession;
+    if (!activeSession || activeSession.readOnly) {
+      return;
+    }
+    const key = sessionUiKey(activeSession.sessionId);
+    if (!key) {
+      return;
+    }
+    draftDirtySessionKeyRef.current = key;
+    scheduleDraftPersistRef.current?.();
+  }, [sessionUiKey]);
+
+  const setAgentModeChipDismissed = useCallback(
+    (next: SetStateAction<boolean>) => {
+      setAgentModeChipDismissedInternal(next);
+      markCurrentSessionDraftDirty();
+    },
+    [markCurrentSessionDraftDirty, setAgentModeChipDismissedInternal],
+  );
+
+  const setSettings = useCallback((next: SetStateAction<SettingsFormState>) => {
+    const resolved = typeof next === "function" ? next(settingsRef.current) : next;
+    if (resolved === settingsRef.current) {
+      return;
+    }
+    settingsRef.current = resolved;
+    setSettingsState(resolved);
+  }, []);
+
+  const updateSessions = useCallback((next: SetStateAction<SessionListItem[]>) => {
+    const resolved = typeof next === "function" ? next(sessionsRef.current) : next;
+    if (resolved === sessionsRef.current) {
+      return;
+    }
+    sessionsRef.current = resolved;
+    setSessionsState(resolved);
+  }, []);
+
+  const setQuestionDrafts = useCallback(
+    (next: SetStateAction<Record<string, QuestionDraft>>) => {
+      setQuestionDraftsState(next);
+      markCurrentSessionDraftDirty();
+    },
+    [markCurrentSessionDraftDirty],
+  );
+
+  const setComposerLocalFileAttachments = useCallback(
+    (next: SetStateAction<ComposerLocalFileAttachmentView[]>) => {
+      setComposerLocalFileAttachmentsState(next);
+      markCurrentSessionDraftDirty();
+    },
+    [markCurrentSessionDraftDirty],
+  );
 
   const advanceSessionNavigationGeneration = useCallback(() => {
     const next = sessionNavigationGenerationRef.current + 1;
@@ -215,11 +310,6 @@ export function useDesktopRuntime(): DesktopRuntime {
     [],
   );
 
-  const sessionUiKey = useCallback(
-    (sessionKey: string | undefined) => sessionKey?.trim() || "",
-    [],
-  );
-
   const resetComposerAfterSend = useCallback(
     (agentMode: DesktopAgentMode, options?: { loopEnabled?: boolean }) => {
       const loopEnabled =
@@ -228,8 +318,9 @@ export function useDesktopRuntime(): DesktopRuntime {
       const key = sessionUiKey(snapshotRef.current?.activeSession?.sessionId);
 
       setComposerSegments(segments);
-      setComposerLocalFileAttachments([]);
-      setAgentModeChipDismissed(false);
+      draftDirtySessionKeyRef.current = null;
+      setComposerLocalFileAttachmentsState([]);
+      setAgentModeChipDismissedInternal(false);
 
       if (!key) {
         return;
@@ -247,7 +338,7 @@ export function useDesktopRuntime(): DesktopRuntime {
         composerSegments: segments,
       });
     },
-    [sessionUiKey, setComposerSegments],
+    [sessionUiKey, setAgentModeChipDismissedInternal, setComposerSegments],
   );
 
   const stashSessionUi = useCallback(
@@ -272,6 +363,9 @@ export function useDesktopRuntime(): DesktopRuntime {
         localFilePaths: state.localFilePaths,
         composerSegments: state.composerSegments,
       });
+      if (draftDirtySessionKeyRef.current === key) {
+        draftDirtySessionKeyRef.current = null;
+      }
     },
     [
       agentModeChipDismissed,
@@ -288,29 +382,32 @@ export function useDesktopRuntime(): DesktopRuntime {
       const key = sessionUiKey(snapshotLike?.activeSession?.sessionId);
       if (snapshotLike?.activeSession?.readOnly || !key) {
         setComposerSegments(emptySegments());
-        setQuestionDrafts({});
-        setComposerLocalFileAttachments([]);
-        setAgentModeChipDismissed(false);
-        setQuestionError("");
+        draftDirtySessionKeyRef.current = null;
+        setQuestionDraftsState({});
+        setComposerLocalFileAttachmentsState([]);
+        setAgentModeChipDismissedInternal(false);
+        setQuestionErrorState("");
         return;
       }
       const cached = sessionUiCacheRef.current.get(key);
       if (cached) {
         setComposerSegments(cached.composerSegments);
-        setQuestionDrafts(cached.questionDrafts);
-        setComposerLocalFileAttachments(attachmentsFromPaths(cached.localFilePaths));
-        setAgentModeChipDismissed(cached.agentModeChipDismissed ?? false);
-        setQuestionError("");
+        draftDirtySessionKeyRef.current = null;
+        setQuestionDraftsState(cached.questionDrafts);
+        setComposerLocalFileAttachmentsState(attachmentsFromPaths(cached.localFilePaths));
+        setAgentModeChipDismissedInternal(cached.agentModeChipDismissed ?? false);
+        setQuestionErrorState("");
         return;
       }
       const stored = readComposerDraft(key);
       setComposerSegments(stored?.segments ?? emptySegments());
-      setQuestionDrafts({});
-      setComposerLocalFileAttachments(attachmentsFromPaths(stored?.localFilePaths ?? []));
-      setAgentModeChipDismissed(false);
-      setQuestionError("");
+      draftDirtySessionKeyRef.current = null;
+      setQuestionDraftsState({});
+      setComposerLocalFileAttachmentsState(attachmentsFromPaths(stored?.localFilePaths ?? []));
+      setAgentModeChipDismissedInternal(false);
+      setQuestionErrorState("");
     },
-    [sessionUiKey, setComposerSegments],
+    [sessionUiKey, setAgentModeChipDismissedInternal, setComposerSegments],
   );
 
   const applyComposerSeed = useCallback(
@@ -322,8 +419,9 @@ export function useDesktopRuntime(): DesktopRuntime {
         composerSegments: seedSegments,
       };
       setComposerSegments(seedSegments);
-      setComposerLocalFileAttachments([]);
-      setAgentModeChipDismissed(false);
+      draftDirtySessionKeyRef.current = null;
+      setComposerLocalFileAttachmentsState([]);
+      setAgentModeChipDismissedInternal(false);
       if (!key || targetSnapshot.activeSession?.readOnly) {
         return;
       }
@@ -344,7 +442,7 @@ export function useDesktopRuntime(): DesktopRuntime {
         });
       }
     },
-    [sessionUiKey, setComposerSegments],
+    [sessionUiKey, setAgentModeChipDismissedInternal, setComposerSegments],
   );
 
   const setComposerFromPlain = useCallback(
@@ -354,35 +452,42 @@ export function useDesktopRuntime(): DesktopRuntime {
     [setComposerSegments],
   );
 
-  useEffect(() => {
-    agentModeChipDismissedRef.current = agentModeChipDismissed;
-  }, [agentModeChipDismissed]);
+  const isDraftPersistBlocked =
+    busyAction === "bootstrap" ||
+    busyAction === "session" ||
+    busyAction === "session-mutation" ||
+    busyAction === "fork" ||
+    busyAction === "reset" ||
+    snapshot?.activeSession?.readOnly === true;
+  const activeDraftSessionKey = isDraftPersistBlocked
+    ? ""
+    : sessionUiKey(snapshot?.activeSession?.sessionId);
 
-  useEffect(() => {
-    settingsRef.current = settings;
-  }, [settings]);
-
-  useEffect(() => {
-    paneWorkspaceBusySessionIdRef.current = paneWorkspaceBusySessionId;
-  }, [paneWorkspaceBusySessionId]);
-
-  useEffect(() => {
-    sessionsRef.current = sessions;
-  }, [sessions]);
-
-  useEffect(() => {
-    if (
-      busyAction === "bootstrap" ||
-      busyAction === "session" ||
-      busyAction === "session-mutation" ||
-      busyAction === "fork" ||
-      busyAction === "reset" ||
-      snapshot?.activeSession?.readOnly
-    ) {
-      return;
+  const persistCurrentSessionDraft = useEffectEvent((key: string) => {
+    const currentSegments = composerDraftStore.getSegments();
+    const localFilePaths = pathsFromComposerAttachments(composerLocalFileAttachments);
+    sessionUiCacheRef.current.set(key, {
+      composerSegments: currentSegments,
+      questionDrafts,
+      localFilePaths,
+      agentModeChipDismissed,
+    });
+    persistSessionUiDraft(key, {
+      localFilePaths,
+      composerSegments: currentSegments,
+    });
+    if (draftDirtySessionKeyRef.current === key) {
+      draftDirtySessionKeyRef.current = null;
     }
-    const key = sessionUiKey(snapshot?.activeSession?.sessionId);
-    if (!key) {
+  });
+
+  useEffect(() => {
+    return composerDraftStore.subscribe(markCurrentSessionDraftDirty);
+  }, [composerDraftStore, markCurrentSessionDraftDirty]);
+
+  useEffect(() => {
+    if (!activeDraftSessionKey) {
+      scheduleDraftPersistRef.current = null;
       return;
     }
 
@@ -393,40 +498,88 @@ export function useDesktopRuntime(): DesktopRuntime {
       }
       timeout = window.setTimeout(() => {
         timeout = undefined;
-        const currentSegments = composerDraftStore.getSegments();
-        const localFilePaths = pathsFromComposerAttachments(composerLocalFileAttachments);
-        sessionUiCacheRef.current.set(key, {
-          composerSegments: currentSegments,
-          questionDrafts,
-          localFilePaths,
-          agentModeChipDismissed,
-        });
-        persistSessionUiDraft(key, {
-          localFilePaths,
-          composerSegments: currentSegments,
-        });
+        persistCurrentSessionDraft(activeDraftSessionKey);
       }, COMPOSER_DRAFT_PERSIST_DEBOUNCE_MS);
     };
 
-    schedulePersist();
-    const unsubscribeDraft = composerDraftStore.subscribe(schedulePersist);
+    scheduleDraftPersistRef.current = schedulePersist;
+    if (draftDirtySessionKeyRef.current === activeDraftSessionKey) {
+      schedulePersist();
+    }
 
     return () => {
-      unsubscribeDraft();
+      if (scheduleDraftPersistRef.current === schedulePersist) {
+        scheduleDraftPersistRef.current = null;
+      }
       if (timeout !== undefined) {
         window.clearTimeout(timeout);
       }
     };
-  }, [
-    agentModeChipDismissed,
-    busyAction,
-    composerDraftStore,
-    composerLocalFileAttachments,
-    questionDrafts,
-    sessionUiKey,
-    snapshot?.activeSession?.readOnly,
-    snapshot?.activeSession?.sessionId,
-  ]);
+  }, [activeDraftSessionKey]);
+
+  const acknowledgeSessionAttention = useCallback((sessionId: string) => {
+    setUnseenCompletedSessionIds((current) => {
+      if (!current.has(sessionId)) {
+        return current;
+      }
+      const next = new Set(current);
+      next.delete(sessionId);
+      return next;
+    });
+  }, []);
+
+  const applySessionList = useCallback(
+    (list: SessionListItem[]) => {
+      const prev = sessionsBusySnapshotRef.current;
+      const nextBusy = new Map<string, boolean>();
+      const newlyCompleted: string[] = [];
+
+      for (const session of list) {
+        const wasBusy = prev.get(session.sessionId) === true;
+        const nowBusy = session.isBusy === true;
+        nextBusy.set(session.sessionId, nowBusy);
+        if (wasBusy && !nowBusy && !session.isActive && !session.isBlocked) {
+          newlyCompleted.push(session.sessionId);
+        }
+      }
+      sessionsBusySnapshotRef.current = nextBusy;
+
+      if (newlyCompleted.length > 0) {
+        setUnseenCompletedSessionIds((current) => {
+          const next = new Set(current);
+          for (const sessionId of newlyCompleted) {
+            next.add(sessionId);
+          }
+          return next;
+        });
+      }
+
+      setSessionsLoadError(false);
+      updateSessions(list);
+    },
+    [updateSessions],
+  );
+
+  const refreshSessions = useCallback(async () => {
+    if (!api || !mountedRef.current) {
+      return;
+    }
+    const seq = ++refreshSessionsSeqRef.current;
+    try {
+      const list = await api.listSessions();
+      if (!mountedRef.current || seq !== refreshSessionsSeqRef.current) {
+        return;
+      }
+      applySessionList(list);
+    } catch {
+      if (!mountedRef.current || seq !== refreshSessionsSeqRef.current) {
+        return;
+      }
+      sessionsBusySnapshotRef.current = new Map();
+      setSessionsLoadError(true);
+      updateSessions([]);
+    }
+  }, [api, applySessionList, updateSessions]);
 
   const applySnapshot = useCallback(
     (next: DesktopSnapshot, options?: ApplySnapshotOptions) => {
@@ -472,8 +625,7 @@ export function useDesktopRuntime(): DesktopRuntime {
 
       let effectiveNext = next;
       if (isRemoteWebHostClient(api?.kind)) {
-        const viewingSessionId =
-          webViewingSessionIdRef.current.trim() || webViewingSessionId.trim();
+        const viewingSessionId = webViewingSessionIdRef.current.trim();
         const incomingSessionId = next.activeSession?.sessionId?.trim() ?? "";
         if (viewingSessionId && incomingSessionId && viewingSessionId !== incomingSessionId) {
           const projected = resolvePaneDesktopSnapshot(next, viewingSessionId);
@@ -496,11 +648,16 @@ export function useDesktopRuntime(): DesktopRuntime {
       // compare against the accepted foreground session and revision immediately.
       snapshotRef.current = effectiveNext;
       setSnapshot(effectiveNext);
-      setSessions((current) => {
+      updateSessions((current) => {
         const patched = patchActiveSessionSnapshotInList(current, effectiveNext);
         return patched ?? current;
       });
-      setRuntimeError(effectiveNext.runtimeError ?? "");
+      const nextRuntimeError = effectiveNext.runtimeError ?? "";
+      const prevSnapshotRuntimeError = previous?.runtimeError ?? "";
+      setRuntimeErrorState(nextRuntimeError);
+      if (nextRuntimeError.trim() && nextRuntimeError !== prevSnapshotRuntimeError) {
+        showDesktopErrorToast(nextRuntimeError, "desktop-runtime-error");
+      }
       setSettings((current) => {
         const isFieldInFlight = (field: keyof SettingsFormState): boolean =>
           (settingsInFlightCountsRef.current.get(field) ?? 0) > 0;
@@ -602,102 +759,20 @@ export function useDesktopRuntime(): DesktopRuntime {
         };
         return settingsFormStateEqual(current, nextSettings) ? current : nextSettings;
       });
+      const nextSessionListRevision = effectiveNext.sessionListRevision;
+      const shouldRefreshForRevision =
+        !options?.skipSessionListRefresh &&
+        nextSessionListRevision !== undefined &&
+        sessionListRevisionRef.current !== nextSessionListRevision;
+      if (nextSessionListRevision !== undefined) {
+        sessionListRevisionRef.current = nextSessionListRevision;
+      }
+      if (shouldRefreshForRevision) {
+        void refreshSessions();
+      }
     },
-    [api?.kind, webViewingSessionId],
+    [api?.kind, refreshSessions, setSettings, updateSessions],
   );
-
-  const acknowledgeSessionAttention = useCallback((sessionId: string) => {
-    setUnseenCompletedSessionIds((current) => {
-      if (!current.has(sessionId)) {
-        return current;
-      }
-      const next = new Set(current);
-      next.delete(sessionId);
-      return next;
-    });
-  }, []);
-
-  const applySessionList = useCallback((list: SessionListItem[]) => {
-    const prev = sessionsBusySnapshotRef.current;
-    const nextBusy = new Map<string, boolean>();
-    const newlyCompleted: string[] = [];
-
-    for (const session of list) {
-      const wasBusy = prev.get(session.sessionId) === true;
-      const nowBusy = session.isBusy === true;
-      nextBusy.set(session.sessionId, nowBusy);
-      if (wasBusy && !nowBusy && !session.isActive && !session.isBlocked) {
-        newlyCompleted.push(session.sessionId);
-      }
-    }
-    sessionsBusySnapshotRef.current = nextBusy;
-
-    if (newlyCompleted.length > 0) {
-      setUnseenCompletedSessionIds((current) => {
-        const next = new Set(current);
-        for (const sessionId of newlyCompleted) {
-          next.add(sessionId);
-        }
-        return next;
-      });
-    }
-
-    setSessionsLoadError(false);
-    setSessions(list);
-  }, []);
-
-  const refreshSessions = useCallback(async () => {
-    if (!api || !mountedRef.current) {
-      return;
-    }
-    const seq = ++refreshSessionsSeqRef.current;
-    try {
-      const list = await api.listSessions();
-      if (!mountedRef.current || seq !== refreshSessionsSeqRef.current) {
-        return;
-      }
-      applySessionList(list);
-    } catch {
-      if (!mountedRef.current || seq !== refreshSessionsSeqRef.current) {
-        return;
-      }
-      sessionsBusySnapshotRef.current = new Map();
-      setSessionsLoadError(true);
-      setSessions([]);
-    }
-  }, [api, applySessionList]);
-
-  useEffect(() => {
-    if (!api || !hostReady) {
-      return;
-    }
-    let cancelled = false;
-    queueMicrotask(() => {
-      if (!cancelled) {
-        void refreshSessions();
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [api, hostReady, refreshSessions]);
-
-  useEffect(() => {
-    const revision = snapshot?.sessionListRevision;
-    if (revision === undefined || sessionListRevisionRef.current === revision) {
-      return;
-    }
-    let cancelled = false;
-    queueMicrotask(() => {
-      if (!cancelled) {
-        sessionListRevisionRef.current = revision;
-        void refreshSessions();
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [refreshSessions, snapshot?.sessionListRevision]);
 
   const pendingQuestions = snapshot?.conversation.pendingQuestions ?? null;
   const pendingQuestionsKey = pendingQuestions
@@ -710,13 +785,13 @@ export function useDesktopRuntime(): DesktopRuntime {
   if (prevPendingQuestionsKey !== pendingQuestionsKey) {
     setPrevPendingQuestionsKey(pendingQuestionsKey);
     if (questionError) {
-      setQuestionError("");
+      setQuestionErrorState("");
     }
   }
 
   if (!pendingQuestions) {
     if (Object.keys(questionDrafts).length > 0) {
-      setQuestionDrafts({});
+      setQuestionDraftsState({});
     }
   } else {
     const next: Record<string, QuestionDraft> = {};
@@ -728,19 +803,19 @@ export function useDesktopRuntime(): DesktopRuntime {
       keys.length !== Object.keys(questionDrafts).length ||
       keys.some((key) => questionDrafts[key] !== next[key]);
     if (changed) {
-      setQuestionDrafts(next);
+      setQuestionDraftsState(next);
     }
   }
 
   const updateQuestionDraft = useCallback(
     (questionId: string, updater: (draft: QuestionDraft) => QuestionDraft) => {
-      setQuestionError("");
+      setQuestionErrorState("");
       setQuestionDrafts((current) => ({
         ...current,
         [questionId]: updater(current[questionId] ?? emptyQuestionDraft()),
       }));
     },
-    [],
+    [setQuestionDrafts],
   );
 
   const trackInFlightSettingsFields = useCallback(
@@ -787,11 +862,10 @@ export function useDesktopRuntime(): DesktopRuntime {
         }
         return next;
       };
-      settingsRef.current = restore(settingsRef.current);
       setSettings(restore);
       return true;
     },
-    [],
+    [setSettings],
   );
 
   const enqueueSerializedSettingsSave = useCallback(
@@ -856,7 +930,7 @@ export function useDesktopRuntime(): DesktopRuntime {
       );
       return runSave;
     },
-    [api, applySnapshot, rollbackSettingsFields],
+    [api, applySnapshot, rollbackSettingsFields, setRuntimeError],
   );
 
   const setActiveModel = useCallback(
@@ -870,7 +944,6 @@ export function useDesktopRuntime(): DesktopRuntime {
         ...prev,
         activeModel: modelRef,
       };
-      settingsRef.current = next;
       setSettings(next);
 
       if (!api) {
@@ -887,7 +960,7 @@ export function useDesktopRuntime(): DesktopRuntime {
         releaseInFlight,
       );
     },
-    [api, enqueueSerializedSettingsSave, snapshot, trackInFlightSettingsFields],
+    [api, enqueueSerializedSettingsSave, setSettings, snapshot, trackInFlightSettingsFields],
   );
 
   const saveSettingsPatch = useCallback(
@@ -899,7 +972,6 @@ export function useDesktopRuntime(): DesktopRuntime {
         ...patch,
         activeModel: nextActiveModel,
       };
-      settingsRef.current = s;
       setSettings(s);
 
       if (!api) {
@@ -912,7 +984,7 @@ export function useDesktopRuntime(): DesktopRuntime {
       const releaseInFlight = trackInFlightSettingsFields(trackedFields, saveSeq);
       return enqueueSerializedSettingsSave(patch, trackedFields, saveSeq, releaseInFlight);
     },
-    [api, enqueueSerializedSettingsSave, trackInFlightSettingsFields],
+    [api, enqueueSerializedSettingsSave, setSettings, trackInFlightSettingsFields],
   );
 
   const core: DesktopRuntimeCore = useMemo(
@@ -960,6 +1032,10 @@ export function useDesktopRuntime(): DesktopRuntime {
       resetComposerAfterSend,
       restoreSessionUi,
       setBusyAction,
+      setPaneWorkspaceBusySessionId,
+      setQuestionError,
+      setRuntimeError,
+      setSettings,
       snapshot,
       stashSessionUi,
       syncWebViewingSessionId,
@@ -974,65 +1050,119 @@ export function useDesktopRuntime(): DesktopRuntime {
     setBusyAction,
     setRuntimeError,
   });
-  const { refreshProviders } = providers;
+  const { markProviderSnapshotSynced, refreshProviders } = providers;
 
-  const bootstrap = useCallback(
-    async (request?: BootstrapRequest) => {
+  const runBootstrap = useCallback(
+    async (request?: BootstrapRequest): Promise<boolean> => {
       if (!api) {
-        return;
+        return false;
       }
+      const host = api;
+      const isStale = () => !mountedRef.current || activeApiRef.current !== host;
 
       setBusyAction("bootstrap");
       try {
         const locale = request?.locale ?? i18n.resolvedLanguage ?? i18n.language;
-        const next = await api.bootstrap({ ...request, locale });
-        if (isRemoteWebHostClient(api.kind)) {
+        const next = await host.bootstrap({ ...request, locale });
+        if (isStale()) {
+          return false;
+        }
+        if (isRemoteWebHostClient(host.kind)) {
           syncWebViewingSessionId(next.activeSession?.sessionId);
         }
-        await refreshProviders(locale);
-        applySnapshot(next);
+        await refreshProviders(locale, isStale);
+        if (isStale()) {
+          return false;
+        }
+        markProviderSnapshotSynced(host, next);
+        applySnapshot(next, { skipSessionListRefresh: true });
         restoreSessionUi(snapshotRef.current ?? next);
         setRuntimeError("");
         setWebHostAuthRequired(false);
         void refreshSessions();
+        return true;
       } catch (error) {
-        if (isRemoteWebHostClient(api.kind) && isWebHostAuthError(error)) {
+        if (isStale()) {
+          return false;
+        }
+        if (isRemoteWebHostClient(host.kind) && isWebHostAuthError(error)) {
           setWebHostAuthRequired(true);
           setRuntimeError("");
         } else {
           setWebHostAuthRequired(false);
           setRuntimeError(describeError(error));
         }
+        return false;
       } finally {
-        setBusyAction("");
+        if (!isStale()) {
+          setBusyAction("");
+        }
       }
     },
     [
       api,
       applySnapshot,
+      markProviderSnapshotSynced,
       refreshProviders,
       refreshSessions,
       restoreSessionUi,
       setBusyAction,
+      setRuntimeError,
       syncWebViewingSessionId,
     ],
   );
 
-  useEffect(() => {
-    if (!api || snapshot) {
+  const bootstrap = useCallback(
+    async (request?: BootstrapRequest): Promise<void> => {
+      await runBootstrap(request);
+    },
+    [runBootstrap],
+  );
+
+  const startAutoBootstrap = useEffectEvent(() => runBootstrap());
+  const flushPendingSettingsPatch = useEffectEvent(async () => {
+    const pending = pendingSettingsPatchRef.current;
+    if (Object.keys(pending).length === 0) {
       return;
     }
+    pendingSettingsPatchRef.current = {};
+    await saveSettingsPatch(pending);
+  });
 
-    void (async () => {
-      await bootstrap();
-      const pending = pendingSettingsPatchRef.current;
-      if (Object.keys(pending).length === 0) {
+  useEffect(() => {
+    activeApiRef.current = api;
+    if (!api) {
+      return () => {
+        if (activeApiRef.current === api) {
+          activeApiRef.current = null;
+        }
+      };
+    }
+
+    let cancelled = false;
+    let bootstrapPromise: Promise<boolean>;
+    if (autoBootstrapRef.current?.api === api) {
+      bootstrapPromise = autoBootstrapRef.current.promise;
+    } else {
+      sessionListRevisionRef.current = undefined;
+      bootstrapPromise = startAutoBootstrap();
+      autoBootstrapRef.current = { api, promise: bootstrapPromise };
+    }
+
+    void bootstrapPromise.then((ok) => {
+      if (cancelled || !ok) {
         return;
       }
-      pendingSettingsPatchRef.current = {};
-      await saveSettingsPatch(pending);
-    })();
-  }, [api, bootstrap, saveSettingsPatch, snapshot]);
+      void flushPendingSettingsPatch();
+    });
+
+    return () => {
+      cancelled = true;
+      if (activeApiRef.current === api) {
+        activeApiRef.current = null;
+      }
+    };
+  }, [api]);
 
   const git = useGitRuntime({
     api,
@@ -1080,8 +1210,16 @@ export function useDesktopRuntime(): DesktopRuntime {
     setAgentModeChipDismissed,
   });
 
+  const hasBusySession = useMemo(
+    () =>
+      snapshot?.conversation.isBusy === true ||
+      sessions.some((sessionItem) => sessionItem.isBusy === true),
+    [sessions, snapshot?.conversation.isBusy],
+  );
+
   useLiveUpdates({
     core,
+    hasBusySession,
     commitLocaleProviderState: providers.commitLocaleProviderState,
   });
 

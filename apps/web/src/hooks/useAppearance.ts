@@ -3,7 +3,7 @@ import {
   createElement,
   useCallback,
   useContext,
-  useEffect,
+  useLayoutEffect,
   useMemo,
   useState,
   type ReactNode,
@@ -38,45 +38,44 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
   );
   const [systemDark, setSystemDark] = useState(() => systemPrefersDark());
 
-  const syncSystemDarkFromMain = useCallback((dark: boolean) => {
-    setSystemDark(dark);
+  const setAppearance = useCallback((next: AppearancePreference) => {
+    setStoredAppearance(next);
+    setAppearanceState(next);
+    if (next === "system") {
+      setSystemDark(systemPrefersDark());
+    }
   }, []);
 
-  const applySystemAppearance = useCallback(() => {
-    applyAppearanceToDocument("system", {
-      onSystemDarkResolved: syncSystemDarkFromMain,
-    });
-  }, [syncSystemDarkFromMain]);
+  useLayoutEffect(() => {
+    let cancelled = false;
+    const onSystemDarkResolved =
+      appearance === "system"
+        ? (dark: boolean) => {
+            if (!cancelled) {
+              setSystemDark(dark);
+            }
+          }
+        : undefined;
 
-  const setAppearance = useCallback(
-    (next: AppearancePreference) => {
-      setStoredAppearance(next);
-      setAppearanceState(next);
-      if (next === "system") {
-        setSystemDark(systemPrefersDark());
-      }
-      applyAppearanceToDocument(next, {
-        onSystemDarkResolved: next === "system" ? syncSystemDarkFromMain : undefined,
-      });
-    },
-    [syncSystemDarkFromMain],
-  );
+    applyAppearanceToDocument(appearance, { onSystemDarkResolved });
 
-  useEffect(() => {
     if (appearance !== "system") {
-      return;
+      return () => {
+        cancelled = true;
+      };
     }
+
     const mq = window.matchMedia("(prefers-color-scheme: dark)");
     const onSystemChange = () => {
       setSystemDark(mq.matches);
-      applySystemAppearance();
+      applyAppearanceToDocument("system", { onSystemDarkResolved });
     };
-    applySystemAppearance();
     mq.addEventListener("change", onSystemChange);
     return () => {
+      cancelled = true;
       mq.removeEventListener("change", onSystemChange);
     };
-  }, [applySystemAppearance, appearance]);
+  }, [appearance]);
 
   const resolvedDark = appearance === "dark" ? true : appearance === "light" ? false : systemDark;
 

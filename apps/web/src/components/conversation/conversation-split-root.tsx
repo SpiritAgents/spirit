@@ -78,7 +78,6 @@ function SplitDivider({
   ratio,
   boundsRef,
   highlighted,
-  onResizeBegin,
   onRatioPreview,
   onRatioCommit,
 }: {
@@ -87,7 +86,6 @@ function SplitDivider({
   ratio: number;
   boundsRef: RefObject<HTMLDivElement | null>;
   highlighted: boolean;
-  onResizeBegin: () => void;
   onRatioPreview: (ratio: number) => void;
   onRatioCommit: () => void;
 }) {
@@ -131,10 +129,9 @@ function SplitDivider({
       };
       setIsResizing(true);
       dragCursor.start(resizeCursor(clampSplitRatio(startRatio), MIN_RATIO, MAX_RATIO, grow));
-      onResizeBegin();
       event.currentTarget.setPointerCapture(event.pointerId);
     },
-    [direction, dragCursor, grow, isRtl, onResizeBegin],
+    [direction, dragCursor, grow, isRtl],
   );
 
   const onPointerMove = useCallback(
@@ -181,14 +178,13 @@ function SplitDivider({
   const applyDiscreteRatio = useCallback(
     (nextRatio: number) => {
       const clamped = clampSplitRatio(nextRatio);
-      onResizeBegin();
       onRatioPreview(clamped);
       onRatioCommit();
       requestAnimationFrame(() => {
         syncAllConversationSplitShellDividers();
       });
     },
-    [onRatioCommit, onRatioPreview, onResizeBegin],
+    [onRatioCommit, onRatioPreview],
   );
 
   const onKeyDown = useCallback(
@@ -531,7 +527,6 @@ function SplitLayoutSplitRenderer({
     const ratio = pendingRatioRef.current;
     split.updateRatio(node.splitId, ratio, { persist: false });
     split.persistLayoutBinding();
-    split.endSplitLayoutResize();
   }, [node.splitId, split]);
 
   useLayoutEffect(() => {
@@ -617,7 +612,6 @@ function SplitLayoutSplitRenderer({
         ratio={node.ratio}
         boundsRef={splitContainerRef}
         highlighted={split.highlightedSplitIds.has(node.splitId)}
-        onResizeBegin={() => split.beginSplitLayoutResize()}
         onRatioPreview={applyFlexRatio}
         onRatioCommit={commitFlexRatio}
       />

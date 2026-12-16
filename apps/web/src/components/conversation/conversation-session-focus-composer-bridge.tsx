@@ -1,4 +1,4 @@
-import { useCallback, useEffect, type MutableRefObject } from "react";
+import { useCallback, useImperativeHandle, type MutableRefObject } from "react";
 
 import { useConversationSplit } from "@/contexts/conversation-split-context";
 import { useConversationSessionFocusComposer } from "@/hooks/useConversationSessionFocusComposer";
@@ -27,19 +27,18 @@ export function ConversationSessionFocusComposerBridge({
     return getFocusedPaneComposerControls()?.focusComposer() ?? false;
   }, [getFocusedPaneComposerControls]);
 
-  useEffect(() => {
-    if (!composerAutomationApiRef) {
-      return;
-    }
-    composerAutomationApiRef.current = {
+  useImperativeHandle(
+    composerAutomationApiRef,
+    () => ({
       focusComposer: () => getFocusedPaneComposerControls()?.focusComposer() ?? false,
       setComposerText: (text) => getFocusedPaneComposerControls()?.setComposerText(text),
       setSlashSelectedIndex: (index) =>
         getFocusedPaneComposerControls()?.setSlashSelectedIndex(index),
       prefillSkillChip: (skillName) =>
         getFocusedPaneComposerControls()?.prefillSkillChip(skillName),
-    };
-  }, [composerAutomationApiRef, getFocusedPaneComposerControls]);
+    }),
+    [getFocusedPaneComposerControls],
+  );
 
   useConversationSessionFocusComposer({
     sessionId,

@@ -1,4 +1,13 @@
-import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+} from "react";
 import { useTranslation } from "react-i18next";
 
 import { ComposerLabelsProvider, WorkspaceFileIconProvider } from "@spiritagent/ui/composer";
@@ -18,8 +27,6 @@ import { EditCommandStateProvider } from "@/contexts/edit-command-state-context"
 import { ExtensionUiGrantProvider } from "@/contexts/extension-ui-grant-context";
 import { ThreadSidebarChromeProvider } from "@/contexts/thread-sidebar-chrome-context";
 import { useWorkspaceToolsChromeActions } from "@/contexts/workspace-tools-chrome-context";
-import { useDesktopQuestionErrorToast } from "@/hooks/use-desktop-question-error-toast";
-import { useDesktopRuntimeErrorToast } from "@/hooks/use-desktop-runtime-error-toast";
 import { useSettledSidebarActiveSessionId } from "@/hooks/use-settled-sidebar-active-session-id";
 import { useAppearanceSetter } from "@/hooks/useAppearance";
 import { useAppSurfaceNavigation } from "@/hooks/useAppSurfaceNavigation";
@@ -72,8 +79,6 @@ export default function App() {
   const { fontSmoothing, setFontSmoothing } = useFontSmoothing();
   const uiLayoutScale = useUiLayoutScale();
   const runtime = useDesktopRuntime();
-  useDesktopRuntimeErrorToast(runtime.runtimeError);
-  useDesktopQuestionErrorToast(runtime.questionError);
   const snapshot = runtime.snapshot;
 
   /** Decoupled from the Host API `kind`: the shell may be Electron while still going through the Web Host via a Vite proxy (the sidebar would show Localhost Web Host). translucency and `spirit-desktop-native` should still apply to the Electron window. */
@@ -198,27 +203,52 @@ export default function App() {
     shellUnderlayHiddenRef,
   });
 
+  const getTaskRunServiceDeps = useEffectEvent(() => ({
+    resolveTaskForRun: runtime.resolveTaskForRun,
+    resolveTaskByLabel: runtime.resolveTaskByLabel,
+    getTabs: workspaceTools.getWorkspaceToolTabs,
+    setTabs: workspaceTools.setWorkspaceToolTabs,
+    getActiveTabId: workspaceTools.getActiveWorkspaceToolTabId,
+    setActiveTabId: workspaceTools.setActiveWorkspaceToolTabId,
+    setToolsOpen: workspaceTools.setWorkspaceToolsOpen,
+    workspaceRoot: snapshot?.workspaceRoot ?? "",
+  }));
+
   useEffect(() => {
-    initTaskRunService({
-      resolveTaskForRun: runtime.resolveTaskForRun,
-      resolveTaskByLabel: runtime.resolveTaskByLabel,
-      getTabs: workspaceTools.getWorkspaceToolTabs,
-      setTabs: workspaceTools.setWorkspaceToolTabs,
-      getActiveTabId: workspaceTools.getActiveWorkspaceToolTabId,
-      setActiveTabId: workspaceTools.setActiveWorkspaceToolTabId,
-      setToolsOpen: workspaceTools.setWorkspaceToolsOpen,
-      getWorkspaceRoot: () => snapshot?.workspaceRoot ?? "",
+    let active = true;
+    const dispose = initTaskRunService({
+      resolveTaskForRun: (key) =>
+        active
+          ? getTaskRunServiceDeps().resolveTaskForRun(key)
+          : Promise.resolve({ status: "unsupported" }),
+      resolveTaskByLabel: (label) =>
+        active
+          ? getTaskRunServiceDeps().resolveTaskByLabel(label)
+          : Promise.resolve({ status: "unsupported" }),
+      getTabs: () => (active ? getTaskRunServiceDeps().getTabs() : []),
+      setTabs: (tabs) => {
+        if (active) {
+          getTaskRunServiceDeps().setTabs(tabs);
+        }
+      },
+      getActiveTabId: () => (active ? getTaskRunServiceDeps().getActiveTabId() : ""),
+      setActiveTabId: (tabId) => {
+        if (active) {
+          getTaskRunServiceDeps().setActiveTabId(tabId);
+        }
+      },
+      setToolsOpen: (open) => {
+        if (active) {
+          getTaskRunServiceDeps().setToolsOpen(open);
+        }
+      },
+      getWorkspaceRoot: () => (active ? getTaskRunServiceDeps().workspaceRoot : ""),
     });
-  }, [
-    runtime.resolveTaskForRun,
-    runtime.resolveTaskByLabel,
-    workspaceTools.getWorkspaceToolTabs,
-    workspaceTools.setWorkspaceToolTabs,
-    workspaceTools.getActiveWorkspaceToolTabId,
-    workspaceTools.setActiveWorkspaceToolTabId,
-    workspaceTools.setWorkspaceToolsOpen,
-    snapshot?.workspaceRoot,
-  ]);
+    return () => {
+      active = false;
+      dispose();
+    };
+  }, []);
 
   const handleBeginSideChat = useCallback(() => {
     beginSideChatRef.current?.();

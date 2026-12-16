@@ -1,22 +1,16 @@
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 
 import {
   prefersReducedMotion as readPrefersReducedMotion,
   subscribePrefersReducedMotion,
 } from "@/lib/reduce-motion";
 
+const getServerSnapshot = (): boolean => false;
+
 export function usePrefersReducedMotion(): boolean {
-  const [prefersReducedMotion, setPrefersReducedMotion] = useState(() =>
-    readPrefersReducedMotion(),
+  return useSyncExternalStore(
+    subscribePrefersReducedMotion,
+    readPrefersReducedMotion,
+    getServerSnapshot,
   );
-
-  useEffect(() => {
-    const sync = (): void => {
-      setPrefersReducedMotion(readPrefersReducedMotion());
-    };
-    sync();
-    return subscribePrefersReducedMotion(sync);
-  }, []);
-
-  return prefersReducedMotion;
 }

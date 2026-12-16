@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useRef,
   useState,
@@ -78,41 +79,42 @@ export function useMessageRewind({
     setRewindDraft(null);
   }, [rewindDraft, runtime.busyAction]);
 
-  useEffect(() => {
-    if (rewindDraft && subagentViewer.active) {
-      void subagentViewer.close();
+  const { active: subagentViewerActive, close: closeSubagentViewer } = subagentViewer;
+  const hasRewindDraft = rewindDraft !== null;
+
+  const handleRewindEscapeKeyDown = useEffectEvent((event: KeyboardEvent) => {
+    if (
+      event.key !== "Escape" ||
+      event.defaultPrevented ||
+      event.isComposing ||
+      event.keyCode === 229 ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey
+    ) {
+      return;
     }
-  }, [rewindDraft, subagentViewer]);
+    if (document.querySelector(OPEN_NESTED_OVERLAY_SELECTOR) !== null) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    cancelMessageRewind();
+  });
 
   useEffect(() => {
-    if (!rewindDraft) {
+    if (!hasRewindDraft) {
       return;
     }
     const handleWindowKeyDown = (event: KeyboardEvent) => {
-      if (
-        event.key !== "Escape" ||
-        event.defaultPrevented ||
-        event.isComposing ||
-        event.keyCode === 229 ||
-        event.altKey ||
-        event.ctrlKey ||
-        event.metaKey ||
-        event.shiftKey
-      ) {
-        return;
-      }
-      if (document.querySelector(OPEN_NESTED_OVERLAY_SELECTOR) !== null) {
-        return;
-      }
-      event.preventDefault();
-      event.stopPropagation();
-      cancelMessageRewind();
+      handleRewindEscapeKeyDown(event);
     };
     window.addEventListener("keydown", handleWindowKeyDown, true);
     return () => {
       window.removeEventListener("keydown", handleWindowKeyDown, true);
     };
-  }, [cancelMessageRewind, rewindDraft]);
+  }, [hasRewindDraft]);
 
   useLayoutEffect(() => {
     if (rewindDraft !== null) {
@@ -170,6 +172,9 @@ export function useMessageRewind({
       if (!canStartMessageRewind({ messageRewindComposerEnabled, message })) {
         return;
       }
+      if (subagentViewerActive) {
+        void closeSubagentViewer();
+      }
       const rewindContent = isAttachmentOnlyDisplayText(
         message.content,
         message.localFileAttachments,
@@ -187,7 +192,7 @@ export function useMessageRewind({
         localFileAttachments: snapshotsToComposerAttachmentViews(message.localFileAttachments),
       });
     },
-    [messageRewindComposerEnabled],
+    [closeSubagentViewer, messageRewindComposerEnabled, subagentViewerActive],
   );
 
   const submitMessageRewind = useCallback(() => {

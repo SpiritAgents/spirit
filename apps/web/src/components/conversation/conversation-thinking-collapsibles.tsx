@@ -1,5 +1,5 @@
 import { ChevronRight } from "@spiritagent/icons/chevron-right";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 
 import { useTranslation } from "react-i18next";
 
@@ -68,6 +68,22 @@ export function CompactionLabelWithShimmer({ active }: { active: boolean }) {
   );
 }
 
+function useAutoExpandedCollapsibleState(
+  autoExpanded: boolean,
+): [boolean, (open: boolean) => void] {
+  const [manualOpen, setManualOpen] = useState(false);
+  const [prevAutoExpanded, setPrevAutoExpanded] = useState(autoExpanded);
+
+  if (prevAutoExpanded !== autoExpanded) {
+    setPrevAutoExpanded(autoExpanded);
+    if (prevAutoExpanded && !autoExpanded && manualOpen) {
+      setManualOpen(false);
+    }
+  }
+
+  return [manualOpen, setManualOpen];
+}
+
 export function AssistantThinkingCollapsible({
   message,
   reasoningLive,
@@ -94,15 +110,7 @@ export function AssistantThinkingCollapsible({
   const showThinkingBody = Boolean(thinking && !isGenericPendingThinkingStatusText(thinking));
   const thinkingActive = reasoningLive && !collapseDuringToolPreview;
   const autoExpanded = thinkingActive && showThinkingBody;
-  const [manualOpen, setManualOpen] = useState(false);
-  const prevAutoExpandedRef = useRef(autoExpanded);
-
-  useEffect(() => {
-    if (prevAutoExpandedRef.current && !autoExpanded) {
-      setManualOpen(false);
-    }
-    prevAutoExpandedRef.current = autoExpanded;
-  }, [autoExpanded]);
+  const [manualOpen, setManualOpen] = useAutoExpandedCollapsibleState(autoExpanded);
 
   const expanded = showThinkingBody && (autoExpanded || manualOpen);
   const interactive = showThinkingBody && !autoExpanded;
@@ -190,15 +198,7 @@ export function AssistantCompactionCollapsible({
   );
   const compactionActive = compactionLive;
   const autoExpanded = compactionActive && showCompactionBody;
-  const [manualOpen, setManualOpen] = useState(false);
-  const prevAutoExpandedRef = useRef(autoExpanded);
-
-  useEffect(() => {
-    if (prevAutoExpandedRef.current && !autoExpanded) {
-      setManualOpen(false);
-    }
-    prevAutoExpandedRef.current = autoExpanded;
-  }, [autoExpanded]);
+  const [manualOpen, setManualOpen] = useAutoExpandedCollapsibleState(autoExpanded);
 
   const expanded = showCompactionBody && (autoExpanded || manualOpen);
   const interactive = showCompactionBody && !autoExpanded;

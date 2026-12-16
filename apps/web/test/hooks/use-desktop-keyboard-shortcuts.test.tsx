@@ -11,6 +11,8 @@ import { WorkspaceToolsChromeProvider } from "@/contexts/workspace-tools-chrome-
 import type { AppSurface } from "@/hooks/useAppSurfaceNavigation";
 import type { DesktopRuntime } from "@/hooks/useDesktopRuntime";
 import { useDesktopKeyboardShortcuts } from "@/hooks/useDesktopKeyboardShortcuts";
+import type { WorkspaceToolTab } from "@/lib/workspace-tool-tabs";
+
 import {
   registerThreadSidebarDigitShortcut,
   unregisterThreadSidebarDigitShortcut,
@@ -32,6 +34,7 @@ function createHarnessProps(overrides: Partial<Parameters<typeof Harness>[0]> = 
     onZoomOut: vi.fn(),
     onResetScale: vi.fn(),
     onFocusWorkspaceToolTab: vi.fn(() => true),
+    workspaceToolTabs: [] as readonly WorkspaceToolTab[],
     ...overrides,
   };
 }
@@ -51,6 +54,7 @@ function Harness({
   onZoomOut,
   onResetScale,
   onFocusWorkspaceToolTab,
+  workspaceToolTabs,
 }: {
   disabled: boolean;
   onToggleSidebar: () => void;
@@ -66,6 +70,7 @@ function Harness({
   onZoomOut: () => void;
   onResetScale: () => void;
   onFocusWorkspaceToolTab: (tabId: string) => boolean;
+  workspaceToolTabs: readonly WorkspaceToolTab[];
 }) {
   const activeSurfaceRef = useRef<AppSurface>("conversation");
   const abortEligibleRef = useRef(false);
@@ -93,7 +98,7 @@ function Harness({
       zoomOut: onZoomOut,
       resetScale: onResetScale,
     },
-    workspaceToolTabs: [],
+    workspaceToolTabs,
     focusWorkspaceToolTab: onFocusWorkspaceToolTab,
   });
 
@@ -202,5 +207,142 @@ describe("useDesktopKeyboardShortcuts", () => {
     expect(props.onOpenSettings).toHaveBeenCalledTimes(2);
     expect(props.onSelectSession).toHaveBeenCalledWith("session-1");
     expect(props.onZoomIn).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps window listeners and Electron IPC subscriptions stable across re-renders with new callback/object references while calling latest handlers", () => {
+    const callbacks: {
+      newSession: (() => void) | null;
+      openSettings: (() => void) | null;
+      zoom: ((action: "in" | "out" | "reset") => void) | null;
+    } = {
+      newSession: null,
+      openSettings: null,
+      zoom: null,
+    };
+    const subscribeNewSession = vi.fn((cb: () => void) => {
+      callbacks.newSession = cb;
+      return () => {
+        callbacks.newSession = null;
+      };
+    });
+    const subscribeOpenSettings = vi.fn((cb: () => void) => {
+      callbacks.openSettings = cb;
+      return () => {
+        callbacks.openSettings = null;
+      };
+    });
+    const subscribeUiLayoutZoom = vi.fn((cb: (action: "in" | "out" | "reset") => void) => {
+      callbacks.zoom = cb;
+      return () => {
+        callbacks.zoom = null;
+      };
+    });
+    Object.defineProperty(window, "spiritDesktop", {
+      configurable: true,
+      writable: true,
+      value: {
+        platform: "linux",
+        subscribeNewSession,
+        subscribeOpenSettings,
+        subscribeUiLayoutZoom,
+      },
+    });
+
+    const addListenerSpy = vi.spyOn(window, "addEventListener");
+    const firstProps = createHarnessProps({ disabled: false });
+    const { rerender } = render(
+      <WorkspaceToolsChromeProvider>
+        <Harness {...firstProps} />
+      </WorkspaceToolsChromeProvider>,
+    );
+
+    const initialAddCount = addListenerSpy.mock.calls.filter(
+      ([type]) => type === "keydown" || type === "pointerdown",
+    ).length;
+    expect(subscribeNewSession).toHaveBeenCalledTimes(1);
+    expect(subscribeOpenSettings).toHaveBeenCalledTimes(1);
+    expect(subscribeUiLayoutZoom).toHaveBeenCalledTimes(1);
+
+    // Re-render with brand-new callbacks, runtime object, and uiLayoutScaleApi object.
+    const nextProps = createHarnessProps({ disabled: false });
+    rerender(
+      <WorkspaceToolsChromeProvider>
+        <Harness {...nextProps} />
+      </WorkspaceToolsChromeProvider>,
+    );
+
+    const afterRerenderAddCount = addListenerSpy.mock.calls.filter(
+      ([type]) => type === "keydown" || type === "pointerdown",
+    ).length;
+    expect(afterRerenderAddCount).toBe(initialAddCount);
+    expect(subscribeNewSession).toHaveBeenCalledTimes(1);
+    expect(subscribeOpenSettings).toHaveBeenCalledTimes(1);
+    expect(subscribeUiLayoutZoom).toHaveBeenCalledTimes(1);
+
+    // Shortcuts and IPC events invoke the latest callbacks, not stale ones.
+    fireEvent.keyDown(document.body, { key: "n", ctrlKey: true });
+    fireEvent.keyDown(document.body, { key: "[", code: "BracketLeft", ctrlKey: true });
+    fireEvent.keyDown(document.body, { key: "=", ctrlKey: true });
+    callbacks.newSession?.();
+    callbacks.openSettings?.();
+    callbacks.zoom?.("out");
+
+    expect(firstProps.onNewThread).not.toHaveBeenCalled();
+    expect(firstProps.onGoBack).not.toHaveBeenCalled();
+    expect(firstProps.onZoomIn).not.toHaveBeenCalled();
+    expect(firstProps.onZoomOut).not.toHaveBeenCalled();
+
+    expect(nextProps.onNewThread).toHaveBeenCalledTimes(2);
+    expect(nextProps.onOpenSettings).toHaveBeenCalledTimes(1);
+    expect(nextProps.onGoBack).toHaveBeenCalledTimes(1);
+    expect(nextProps.onZoomIn).toHaveBeenCalledTimes(1);
+    expect(nextProps.onZoomOut).toHaveBeenCalledTimes(1);
+
+    addListenerSpy.mockRestore();
+  });
+
+  it("resets workspace panel region state on cleanup when disabled toggles", () => {
+    const panel = document.createElement("div");
+    panel.setAttribute("data-spirit-surface", "workspace-panel");
+    document.body.appendChild(panel);
+
+    const onFocusWorkspaceToolTab = vi.fn(() => true);
+    const props = createHarnessProps({
+      disabled: false,
+      onFocusWorkspaceToolTab,
+      workspaceToolTabs: [{ id: "tab-1", kind: "built-in", builtInKind: "terminal" }],
+    });
+    const { rerender, unmount } = render(
+      <WorkspaceToolsChromeProvider>
+        <Harness {...props} />
+      </WorkspaceToolsChromeProvider>,
+    );
+
+    // Open workspace tools via Mod+Alt+B, then activate workspace panel region via pointerdown.
+    fireEvent.keyDown(window, { code: "KeyB", ctrlKey: true, altKey: true });
+    fireEvent.pointerDown(panel);
+    fireEvent.keyDown(window, { key: "1", code: "Digit1", ctrlKey: true });
+    expect(onFocusWorkspaceToolTab).toHaveBeenCalledWith("tab-1");
+    onFocusWorkspaceToolTab.mockClear();
+
+    // Toggle disabled -> cleanup must reset workspace panel region state.
+    rerender(
+      <WorkspaceToolsChromeProvider>
+        <Harness {...props} disabled />
+      </WorkspaceToolsChromeProvider>,
+    );
+    rerender(
+      <WorkspaceToolsChromeProvider>
+        <Harness {...props} disabled={false} />
+      </WorkspaceToolsChromeProvider>,
+    );
+
+    // Mod+1 should now route to sidebar session, not stale workspace panel tab region.
+    fireEvent.keyDown(window, { key: "1", code: "Digit1", ctrlKey: true });
+    expect(props.onSelectSession).toHaveBeenCalledWith("session-1");
+    expect(onFocusWorkspaceToolTab).not.toHaveBeenCalled();
+
+    unmount();
+    panel.remove();
   });
 });

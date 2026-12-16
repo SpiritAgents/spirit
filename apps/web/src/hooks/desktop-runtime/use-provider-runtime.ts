@@ -42,6 +42,32 @@ export async function fetchProviderState(
   return { catalogResult, instancesResult };
 }
 
+function computeExtensionSignature(snapshot: DesktopSnapshot): string {
+  return (snapshot.extensionsList ?? [])
+    .map((ext) => `${ext.id}:${ext.enabled ? 1 : 0}:${ext.version}`)
+    .join("|");
+}
+
+function computeProviderRefreshKey(snapshot: DesktopSnapshot): string {
+  const extensionSignature = computeExtensionSignature(snapshot);
+  if (snapshot.config.providerRevision !== undefined) {
+    return `rev:${snapshot.config.providerRevision}:${extensionSignature}`;
+  }
+  const providers = (snapshot.config.providers ?? [])
+    .map(
+      (entry) =>
+        `${entry.id}:${entry.label ?? ""}:${entry.enabled === false ? 0 : 1}:${JSON.stringify(entry.config ?? {})}`,
+    )
+    .join("|");
+  const models = (snapshot.config.models ?? [])
+    .map(
+      (model) =>
+        `${model.providerId}/${model.name}:${model.effort ?? ""}:${model.reasoningMode ?? ""}:${model.thinkingEnabled ?? ""}:${model.serviceTier ?? ""}`,
+    )
+    .join("|");
+  return `cfg:${extensionSignature}:${providers}#${models}`;
+}
+
 export interface UseProviderRuntimeOptions {
   api: HostApi | null;
   snapshot: DesktopSnapshot | null;
@@ -62,6 +88,7 @@ export function useProviderRuntime({
   const [providerInstancesLoaded, setProviderInstancesLoaded] = useState(false);
   const providerFetchSeqRef = useRef(0);
   const providerSyncSeqRef = useRef(0);
+  const lastSyncedRefreshKeyRef = useRef<{ api: HostApi; key: string } | null>(null);
 
   const commitProviderState = useCallback((result: ProviderFetchResult) => {
     if (result.catalogResult?.items) {
@@ -82,35 +109,56 @@ export function useProviderRuntime({
     [commitProviderState],
   );
 
-  const refreshProviders = useCallback(
-    async (localeOverride?: string, isCancelled?: () => boolean) => {
+  const markProviderSnapshotSynced = useCallback(
+    (host: HostApi, syncedSnapshot: DesktopSnapshot) => {
+      lastSyncedRefreshKeyRef.current = {
+        api: host,
+        key: computeProviderRefreshKey(syncedSnapshot),
+      };
+    },
+    [],
+  );
+
+  const refreshProvidersInternal = useCallback(
+    async (localeOverride?: string, isCancelled?: () => boolean): Promise<boolean> => {
       if (!api) {
-        return;
+        return false;
       }
       const fetchSeq = ++providerFetchSeqRef.current;
       const locale = localeOverride ?? i18n.resolvedLanguage ?? i18n.language;
       const result = await fetchProviderState(api, locale);
       if (isCancelled?.() || fetchSeq !== providerFetchSeqRef.current) {
-        return;
+        return false;
       }
       commitProviderState(result);
+      return true;
     },
     [api, commitProviderState],
+  );
+
+  const refreshProviders = useCallback(
+    async (localeOverride?: string, isCancelled?: () => boolean): Promise<void> => {
+      await refreshProvidersInternal(localeOverride, isCancelled);
+    },
+    [refreshProvidersInternal],
   );
 
   const syncAfterProviderMutation = useCallback(
     async (host: HostApi) => {
       const syncSeq = ++providerSyncSeqRef.current;
-      await refreshProviders();
+      const committed = await refreshProvidersInternal();
       if (syncSeq !== providerSyncSeqRef.current) {
         return;
       }
       const nextSnap = await host.poll().catch(() => null);
       if (nextSnap && syncSeq === providerSyncSeqRef.current) {
+        if (committed) {
+          markProviderSnapshotSynced(host, nextSnap);
+        }
         applySnapshot(nextSnap);
       }
     },
-    [applySnapshot, refreshProviders],
+    [applySnapshot, markProviderSnapshotSynced, refreshProvidersInternal],
   );
 
   const runProviderMutation = useCallback(
@@ -146,40 +194,29 @@ export function useProviderRuntime({
     [api, refreshProviders, setBusyAction, setRuntimeError, syncAfterProviderMutation],
   );
 
-  const extensionSignature = useMemo(
-    () =>
-      (snapshot?.extensionsList ?? [])
-        .map((ext) => `${ext.id}:${ext.enabled ? 1 : 0}:${ext.version}`)
-        .join("|"),
-    [snapshot?.extensionsList],
+  const providerRefreshKey = useMemo(
+    () => (snapshot ? computeProviderRefreshKey(snapshot) : null),
+    [snapshot],
   );
-  const providerConfigSignature = useMemo(() => {
-    const providers = (snapshot?.config.providers ?? [])
-      .map(
-        (entry) =>
-          `${entry.id}:${entry.label ?? ""}:${entry.enabled === false ? 0 : 1}:${JSON.stringify(entry.config ?? {})}`,
-      )
-      .join("|");
-    const models = (snapshot?.config.models ?? [])
-      .map(
-        (model) =>
-          `${model.providerId}/${model.name}:${model.effort ?? ""}:${model.reasoningMode ?? ""}:${model.thinkingEnabled ?? ""}:${model.serviceTier ?? ""}`,
-      )
-      .join("|");
-    return `${providers}#${models}`;
-  }, [snapshot?.config.models, snapshot?.config.providers]);
-  const providerRefreshKey = `${snapshot ? "1" : "0"}:${snapshot?.config.providerRevision ?? 0}:${extensionSignature}:${providerConfigSignature}`;
 
   useEffect(() => {
-    if (!api || !providerRefreshKey) {
+    if (!api || providerRefreshKey === null) {
+      return;
+    }
+    const lastSynced = lastSyncedRefreshKeyRef.current;
+    if (lastSynced && lastSynced.api === api && lastSynced.key === providerRefreshKey) {
       return;
     }
     let cancelled = false;
-    void refreshProviders(undefined, () => cancelled);
+    void refreshProvidersInternal(undefined, () => cancelled).then((committed) => {
+      if (committed && !cancelled) {
+        lastSyncedRefreshKeyRef.current = { api, key: providerRefreshKey };
+      }
+    });
     return () => {
       cancelled = true;
     };
-  }, [api, providerRefreshKey, refreshProviders]);
+  }, [api, providerRefreshKey, refreshProvidersInternal]);
 
   const providerConnect = useCallback(
     (request: ProviderConnectRequest) =>
@@ -308,6 +345,7 @@ export function useProviderRuntime({
     pickerProviders,
     pickerProviderCatalog,
     refreshProviders,
+    markProviderSnapshotSynced,
     commitLocaleProviderState,
     providerConnect,
     providerDisconnect,

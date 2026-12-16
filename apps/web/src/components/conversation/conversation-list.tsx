@@ -51,7 +51,16 @@ import type {
 } from "@spiritagent/api/types";
 import type { MoveBackgroundShortcutTarget } from "@/lib/move-background-shortcut";
 import type { PointerEvent, ReactNode, RefObject } from "react";
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   AsyncBlockScrollAnchorProvider,
@@ -471,12 +480,13 @@ export function ConversationList({
     setHoveredAssistantTurnStart((current) => (current === turnStart ? null : current));
   }, []);
 
-  useEffect(() => {
-    if (!conversationIsBusy) {
-      return;
+  const [prevConversationIsBusy, setPrevConversationIsBusy] = useState(conversationIsBusy);
+  if (prevConversationIsBusy !== conversationIsBusy) {
+    setPrevConversationIsBusy(conversationIsBusy);
+    if (conversationIsBusy && hoveredAssistantTurnStart !== null) {
+      setHoveredAssistantTurnStart(null);
     }
-    setHoveredAssistantTurnStart(null);
-  }, [conversationIsBusy]);
+  }
 
   // During streaming deltas MessageCard short-circuits via memo, so the passed callbacks must be
   // stable references; the runtime object is a new reference on every render, so destructure its
@@ -710,20 +720,6 @@ export function ConversationList({
   scrollMarginRef.current = scrollMargin;
   const virtualizerRef = useRef(virtualizer);
   virtualizerRef.current = virtualizer;
-  const quoteScrollRequestRef = useRef(quoteScrollRequest);
-  quoteScrollRequestRef.current = quoteScrollRequest;
-  const quoteScrollCallbacksRef = useRef({
-    cancelSendTop,
-    releaseTailFollow,
-    onProcessGroupManualOpenChange,
-    onQuoteScrollHandled,
-  });
-  quoteScrollCallbacksRef.current = {
-    cancelSendTop,
-    releaseTailFollow,
-    onProcessGroupManualOpenChange,
-    onQuoteScrollHandled,
-  };
 
   useLayoutEffect(() => {
     if (!registerSendTopAnchorResolver) {
@@ -840,49 +836,50 @@ export function ConversationList({
     return () => observer.disconnect();
   }, [scrollElement, sessionId, conversationListScopeKey, conversationListRemountEpoch]);
 
-  const quoteScrollNonce = quoteScrollRequest?.nonce ?? null;
-  useEffect(() => {
-    if (quoteScrollNonce === null) {
-      return;
+  const notifyQuoteScrollHandled = useEffectEvent(() => {
+    onQuoteScrollHandled?.();
+  });
+
+  const runQuoteScroll = useEffectEvent(() => {
+    if (!quoteScrollRequest) {
+      return undefined;
     }
-    const request = quoteScrollRequestRef.current;
-    if (!request) {
-      return;
-    }
-    const {
-      cancelSendTop: cancelSendTopCurrent,
-      releaseTailFollow: releaseTailFollowCurrent,
-      onProcessGroupManualOpenChange: onProcessGroupManualOpenChangeCurrent,
-      onQuoteScrollHandled: onQuoteScrollHandledCurrent,
-    } = quoteScrollCallbacksRef.current;
     const found = findRenderIndexForMessageId(
-      messagesRef.current,
-      conversationRenderItemsRef.current,
-      request.messageId,
+      messages,
+      conversationRenderItems,
+      quoteScrollRequest.messageId,
     );
     if (!found) {
-      onQuoteScrollHandledCurrent?.();
-      return;
+      onQuoteScrollHandled?.();
+      return undefined;
     }
     if (found.processGroupId) {
-      onProcessGroupManualOpenChangeCurrent(found.processGroupId, true);
+      onProcessGroupManualOpenChange(found.processGroupId, true);
     }
     suppressTailPinRef.current = true;
-    cancelSendTopCurrent?.();
-    releaseTailFollowCurrent?.();
-    virtualizerRef.current.scrollToIndex(found.renderIndex, {
+    cancelSendTop?.();
+    releaseTailFollow?.();
+    virtualizer.scrollToIndex(found.renderIndex, {
       align: "start",
-      behavior: request.behavior,
+      behavior: quoteScrollRequest.behavior,
     });
-    const delayMs = request.behavior === "smooth" ? 450 : 50;
+    const delayMs = quoteScrollRequest.behavior === "smooth" ? 450 : 50;
     const timer = window.setTimeout(() => {
       suppressTailPinRef.current = false;
-      onQuoteScrollHandledCurrent?.();
+      notifyQuoteScrollHandled();
     }, delayMs);
     return () => {
       window.clearTimeout(timer);
       suppressTailPinRef.current = false;
     };
+  });
+
+  const quoteScrollNonce = quoteScrollRequest?.nonce ?? null;
+  useEffect(() => {
+    if (quoteScrollNonce === null) {
+      return;
+    }
+    return runQuoteScroll();
   }, [quoteScrollNonce]);
 
   const renderRow = (renderIndex: number): ReactNode => {

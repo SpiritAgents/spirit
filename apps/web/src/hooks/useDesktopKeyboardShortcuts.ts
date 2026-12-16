@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, type MutableRefObject } from "react";
+import { useEffect, useEffectEvent, type MutableRefObject } from "react";
 
 import type { ThreadSidebarChromeApi } from "@/contexts/thread-sidebar-chrome-context";
 import {
@@ -101,51 +101,18 @@ export function useDesktopKeyboardShortcuts({
   const { toggle: toggleWorkspaceTools, toggleFullScreen: toggleWorkspaceToolsFullScreen } =
     useWorkspaceToolsChromeActions();
   const workspaceToolsOpen = useWorkspaceToolsChromeOpen();
-  const workspaceToolsOpenRef = useRef(workspaceToolsOpen);
-  const workspaceToolTabsRef = useRef(workspaceToolTabs);
-  useLayoutEffect(() => {
-    workspaceToolsOpenRef.current = workspaceToolsOpen;
-    workspaceToolTabsRef.current = workspaceToolTabs;
-  }, [workspaceToolTabs, workspaceToolsOpen]);
-  useEffect(() => {
-    if (disabled) {
-      return;
-    }
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented) {
-        return;
-      }
-      if (!isModShortcutPressed(event) || event.key !== "/") {
-        return;
-      }
-      const picker = resolveModelPickerToOpen();
-      if (!picker) {
-        return;
-      }
-      event.preventDefault();
-      picker.open();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [disabled]);
 
-  // Cmd+B must run in capture: Lexical's $handleKeyDown preventDefaults exact
-  // Mod+B (bold) on the editor root before any window bubble listener can toggle.
-  // Other host shortcuts stay on bubble so inner surfaces can veto via preventDefault.
-  useEffect(() => {
-    if (disabled) {
+  // Capture-phase shortcuts:
+  // - Cmd/Ctrl+B must run in capture because Lexical's $handleKeyDown preventDefaults exact
+  //   Mod+B (bold) on the editor root before any window bubble listener can toggle.
+  // - Cmd/Ctrl+Opt+B and Cmd/Ctrl+Shift+M pair with Cmd/Ctrl+B on capture.
+  // - Cmd/Ctrl+= / - / 0 (UI layout zoom) run on capture on non-native-menu platforms.
+  const onCaptureKeyDown = useEffectEvent((event: KeyboardEvent) => {
+    if (event.defaultPrevented) {
       return;
     }
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented) {
-        return;
-      }
-      if (event.altKey) {
-        return;
-      }
-      if (!isModShortcutPressed(event) || event.key.toLowerCase() !== "b") {
-        return;
-      }
+
+    if (!event.altKey && isModShortcutPressed(event) && event.key.toLowerCase() === "b") {
       const backgroundTarget = moveBackgroundShortcutTargetRef?.current;
       if (backgroundTarget?.eligible && backgroundTarget.toolCallId) {
         event.preventDefault();
@@ -156,359 +123,34 @@ export function useDesktopKeyboardShortcuts({
       event.preventDefault();
       event.stopPropagation();
       threadSidebarChromeApiRef.current?.toggle();
-    };
-    window.addEventListener("keydown", onKeyDown, { capture: true });
-    return () => window.removeEventListener("keydown", onKeyDown, { capture: true });
-  }, [disabled, moveBackgroundShortcutTargetRef, runtime, threadSidebarChromeApiRef]);
-
-  // Cmd+Opt+B is not stolen by Lexical (isBold requires an exact modifier match).
-  // Capture here is pairing with Cmd+B, not a necessity for the same bug.
-  useEffect(() => {
-    if (disabled) {
       return;
     }
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented) {
-        return;
-      }
-      if (!isModAltShortcutPressed(event)) {
-        return;
-      }
-      if (event.code !== "KeyB") {
-        return;
-      }
+
+    if (isModAltShortcutPressed(event) && event.code === "KeyB") {
       if (activeSurfaceRef.current !== "conversation") {
         return;
       }
       event.preventDefault();
       event.stopPropagation();
       toggleWorkspaceTools();
-    };
-    window.addEventListener("keydown", onKeyDown, { capture: true });
-    return () => window.removeEventListener("keydown", onKeyDown, { capture: true });
-  }, [activeSurfaceRef, disabled, toggleWorkspaceTools]);
-
-  // Cmd/Ctrl+Shift+M — enter/exit workspace tools full screen. Registered in the renderer
-  // (not the Electron View menu) and limited to the conversation surface; Esc never exits.
-  // Capture phase pairs with the Cmd+Opt+B handler above.
-  useEffect(() => {
-    if (disabled) {
       return;
     }
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented) {
-        return;
-      }
-      if (!isModShortcutPressed(event) || !event.shiftKey || event.altKey) {
-        return;
-      }
-      if (event.code !== "KeyM") {
-        return;
-      }
+
+    // Cmd/Ctrl+Shift+M — enter/exit workspace tools full screen. Registered in the renderer
+    // (not the Electron View menu) and limited to the conversation surface; Esc never exits.
+    if (isModShortcutPressed(event) && event.shiftKey && !event.altKey && event.code === "KeyM") {
       if (activeSurfaceRef.current !== "conversation") {
         return;
       }
       event.preventDefault();
       event.stopPropagation();
       toggleWorkspaceToolsFullScreen();
-    };
-    window.addEventListener("keydown", onKeyDown, { capture: true });
-    return () => window.removeEventListener("keydown", onKeyDown, { capture: true });
-  }, [activeSurfaceRef, disabled, toggleWorkspaceToolsFullScreen]);
+      return;
+    }
 
-  useEffect(() => {
-    if (disabled) {
-      return;
-    }
-    const onKeyDown = (event: KeyboardEvent) => {
-      const action = resolveModTNewToolTabShortcutAction(
-        {
-          defaultPrevented: event.defaultPrevented,
-          key: event.key,
-          shiftKey: event.shiftKey,
-          altKey: event.altKey,
-          modPressed: isModShortcutPressed(event),
-        },
-        { activeSurface: activeSurfaceRef.current },
-      );
-      if (!action) {
-        return;
-      }
-      if (!triggerWorkspaceNewToolTabShortcut()) {
-        return;
-      }
-      event.preventDefault();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [activeSurfaceRef, disabled]);
-
-  useEffect(() => {
-    if (disabled) {
-      return;
-    }
-    const onKeyDown = (event: KeyboardEvent) => {
-      const action = resolveModBackslashSplitShortcutAction(
-        {
-          defaultPrevented: event.defaultPrevented,
-          shiftKey: event.shiftKey,
-          altKey: event.altKey,
-          code: event.code,
-          target: event.target,
-          modPressed: isModShortcutPressed(event),
-        },
-        { activeSurface: activeSurfaceRef.current },
-      );
-      if (!action) {
-        return;
-      }
-      const direction = action === "split-down" ? "vertical" : "horizontal";
-      if (!triggerSplitPaneShortcut(direction)) {
-        return;
-      }
-      event.preventDefault();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [activeSurfaceRef, disabled]);
-
-  // Physical Ctrl+C — abort the in-flight turn; composer may still have draft text.
-  useEffect(() => {
-    if (disabled) {
-      return;
-    }
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (
-        !shouldTriggerConversationAbortShortcut(event, {
-          activeSurface: activeSurfaceRef.current,
-          conversationAbortShortcutEligible:
-            conversationAbortShortcutTargetRef?.current.eligible ??
-            conversationAbortShortcutEligibleRef.current,
-        })
-      ) {
-        return;
-      }
-      event.preventDefault();
-      const sessionId = conversationAbortShortcutTargetRef?.current.sessionId?.trim();
-      void runtime.abortConversation(sessionId ? { sessionId } : undefined);
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [
-    activeSurfaceRef,
-    conversationAbortShortcutEligibleRef,
-    conversationAbortShortcutTargetRef,
-    disabled,
-    runtime,
-  ]);
-
-  // Cmd/Ctrl+N — global new session (macOS menu owns the accelerator; Linux menu uses registerAccelerator: false so renderer guards apply).
-  useEffect(() => {
-    if (disabled || isNativeMenuShortcutOwnerPlatform(desktopShellPlatform())) {
-      return;
-    }
-    const onKeyDown = (event: KeyboardEvent) => {
-      const action = resolveModNNewSessionShortcutAction({
-        defaultPrevented: event.defaultPrevented,
-        key: event.key,
-        shiftKey: event.shiftKey,
-        altKey: event.altKey,
-        modPressed: isModShortcutPressed(event),
-        target: event.target,
-      });
-      if (!action) {
-        return;
-      }
-      event.preventDefault();
-      handleNewThread();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [disabled, handleNewThread]);
-
-  useEffect(() => {
-    if (disabled) {
-      return;
-    }
-    const shell = getElectronShellBridge();
-    if (!shell) {
-      return;
-    }
-    return shell.subscribeNewSession(handleNewThread);
-  }, [disabled, handleNewThread]);
-
-  // Cmd/Ctrl+, — open settings (macOS menu owns the accelerator; Linux menu uses registerAccelerator: false so renderer guards apply).
-  useEffect(() => {
-    if (disabled || isNativeMenuShortcutOwnerPlatform(desktopShellPlatform())) {
-      return;
-    }
-    const onKeyDown = (event: KeyboardEvent) => {
-      const action = resolveModCommaSettingsShortcutAction(
-        {
-          defaultPrevented: event.defaultPrevented,
-          key: event.key,
-          shiftKey: event.shiftKey,
-          altKey: event.altKey,
-          modPressed: isModShortcutPressed(event),
-          target: event.target,
-        },
-        { activeSurface: activeSurfaceRef.current },
-      );
-      if (!action) {
-        return;
-      }
-      event.preventDefault();
-      handleOpenSettings();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [activeSurfaceRef, disabled, handleOpenSettings]);
-
-  useEffect(() => {
-    if (disabled) {
-      return;
-    }
-    const shell = getElectronShellBridge();
-    if (!shell) {
-      return;
-    }
-    return shell.subscribeOpenSettings(handleOpenSettings);
-  }, [disabled, handleOpenSettings]);
-
-  useEffect(() => {
-    if (disabled) {
-      return;
-    }
-    const onKeyDown = (event: KeyboardEvent) => {
-      const action = resolveModBracketHistoryShortcutAction({
-        defaultPrevented: event.defaultPrevented,
-        isComposing: event.isComposing || event.keyCode === 229,
-        shiftKey: event.shiftKey,
-        altKey: event.altKey,
-        code: event.code,
-        target: event.target,
-        modPressed: isModShortcutPressed(event),
-      });
-      if (!action) {
-        return;
-      }
-      event.preventDefault();
-      if (action === "back") {
-        handleGoBack();
-        return;
-      }
-      handleGoForward();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [disabled, handleGoBack, handleGoForward]);
-
-  useEffect(() => {
-    if (disabled) {
-      return;
-    }
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (
-        !shouldTriggerSettingsEscapeShortcut(event, {
-          activeSurface: activeSurfaceRef.current,
-        })
-      ) {
-        return;
-      }
-      event.preventDefault();
-      handleCloseSettings();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [activeSurfaceRef, disabled, handleCloseSettings]);
-
-  useEffect(() => {
-    if (disabled) {
-      return;
-    }
-    const onKeyDown = (event: KeyboardEvent) => {
-      const action = resolveModPShortcutAction({
-        defaultPrevented: event.defaultPrevented,
-        key: event.key,
-        shiftKey: event.shiftKey,
-        modPressed: isModShortcutPressed(event),
-      });
-      if (!action) {
-        return;
-      }
-      event.preventDefault();
-      if (action === "action-picker") {
-        setActionPickerOpen(true);
-        return;
-      }
-      setFilePickerOpen(true);
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [disabled, setActionPickerOpen, setFilePickerOpen]);
-
-  // Cmd/Ctrl+1..9 — sessions by sidebar visual order, or workspace tabs when
-  // the last pointer/focus is inside the open right panel. Fires even in
-  // editable targets. Embedded Browser webview keys stay in the guest.
-  useEffect(() => {
-    if (disabled) {
-      return;
-    }
-    const onPointerDown = (event: PointerEvent) => {
-      const target = event.target;
-      setWorkspacePanelRegionActive(
-        target instanceof Element &&
-          Boolean(target.closest('[data-spirit-surface="workspace-panel"]')),
-      );
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      const eventLike = {
-        defaultPrevented: event.defaultPrevented,
-        shiftKey: event.shiftKey,
-        altKey: event.altKey,
-        code: event.code,
-        modPressed: isModShortcutPressed(event),
-        target: event.target,
-      };
-      const action = resolveModDigitShortcutAction(eventLike, {
-        workspaceToolsOpen: workspaceToolsOpenRef.current,
-      });
-      if (!action) {
-        return;
-      }
-      const index = parseModDigitIndex(eventLike);
-      if (index == null) {
-        return;
-      }
-      if (action === "tab") {
-        const tab = workspaceToolTabsRef.current[index - 1];
-        if (!tab || !focusWorkspaceToolTab(tab.id)) {
-          return;
-        }
-        event.preventDefault();
-        return;
-      }
-      const session = resolveVisibleSidebarSessionsForDigitShortcut()[index - 1];
-      if (!session) {
-        return;
-      }
-      handleSelectSession(session.sessionId);
-      event.preventDefault();
-    };
-    window.addEventListener("pointerdown", onPointerDown, true);
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      window.removeEventListener("pointerdown", onPointerDown, true);
-      window.removeEventListener("keydown", onKeyDown);
-    };
-  }, [disabled, focusWorkspaceToolTab, handleSelectSession]);
-
-  // Cmd/Ctrl+= / - / 0 — UI layout zoom (macOS menu owns the accelerators; Linux menu uses registerAccelerator: false so renderer guards apply).
-  useEffect(() => {
-    if (disabled || isNativeMenuShortcutOwnerPlatform(desktopShellPlatform())) {
-      return;
-    }
-    const onKeyDown = (event: KeyboardEvent) => {
+    // Cmd/Ctrl+= / - / 0 — UI layout zoom (macOS menu owns the accelerators; Linux menu uses
+    // registerAccelerator: false so renderer guards apply).
+    if (!isNativeMenuShortcutOwnerPlatform(desktopShellPlatform())) {
       const target = event.target;
       if (
         target instanceof Node &&
@@ -522,16 +164,237 @@ export function useDesktopKeyboardShortcuts({
         altKey: event.altKey,
         key: event.key,
       });
-      if (!action) {
+      if (action) {
+        event.preventDefault();
+        event.stopPropagation();
+        applyUiLayoutZoomAction(action, uiLayoutScaleApi);
+      }
+    }
+  });
+
+  // Bubble-phase shortcuts so inner surfaces can veto via preventDefault.
+  const onBubbleKeyDown = useEffectEvent((event: KeyboardEvent) => {
+    const modPressed = isModShortcutPressed(event);
+
+    // Cmd/Ctrl+/ — open model picker.
+    if (!event.defaultPrevented && modPressed && event.key === "/") {
+      const picker = resolveModelPickerToOpen();
+      if (picker) {
+        event.preventDefault();
+        picker.open();
+        return;
+      }
+    }
+
+    // Cmd/Ctrl+T — open a new workspace tool tab.
+    const newToolTabAction = resolveModTNewToolTabShortcutAction(
+      {
+        defaultPrevented: event.defaultPrevented,
+        key: event.key,
+        shiftKey: event.shiftKey,
+        altKey: event.altKey,
+        modPressed,
+      },
+      { activeSurface: activeSurfaceRef.current },
+    );
+    if (newToolTabAction) {
+      if (triggerWorkspaceNewToolTabShortcut()) {
+        event.preventDefault();
+      }
+      return;
+    }
+
+    // Cmd/Ctrl+\ — split conversation pane.
+    const splitAction = resolveModBackslashSplitShortcutAction(
+      {
+        defaultPrevented: event.defaultPrevented,
+        shiftKey: event.shiftKey,
+        altKey: event.altKey,
+        code: event.code,
+        target: event.target,
+        modPressed,
+      },
+      { activeSurface: activeSurfaceRef.current },
+    );
+    if (splitAction) {
+      const direction = splitAction === "split-down" ? "vertical" : "horizontal";
+      if (triggerSplitPaneShortcut(direction)) {
+        event.preventDefault();
+      }
+      return;
+    }
+
+    // Physical Ctrl+C — abort the in-flight turn; composer may still have draft text.
+    if (
+      shouldTriggerConversationAbortShortcut(event, {
+        activeSurface: activeSurfaceRef.current,
+        conversationAbortShortcutEligible:
+          conversationAbortShortcutTargetRef?.current.eligible ??
+          conversationAbortShortcutEligibleRef.current,
+      })
+    ) {
+      event.preventDefault();
+      const sessionId = conversationAbortShortcutTargetRef?.current.sessionId?.trim();
+      void runtime.abortConversation(sessionId ? { sessionId } : undefined);
+      return;
+    }
+
+    const rendererOwnsMenuShortcuts = !isNativeMenuShortcutOwnerPlatform(desktopShellPlatform());
+
+    // Cmd/Ctrl+N — global new session (macOS menu owns the accelerator; Linux menu uses
+    // registerAccelerator: false so renderer guards apply).
+    if (rendererOwnsMenuShortcuts) {
+      const newSessionAction = resolveModNNewSessionShortcutAction({
+        defaultPrevented: event.defaultPrevented,
+        key: event.key,
+        shiftKey: event.shiftKey,
+        altKey: event.altKey,
+        modPressed,
+        target: event.target,
+      });
+      if (newSessionAction) {
+        event.preventDefault();
+        handleNewThread();
+        return;
+      }
+
+      // Cmd/Ctrl+, — open settings.
+      const settingsAction = resolveModCommaSettingsShortcutAction(
+        {
+          defaultPrevented: event.defaultPrevented,
+          key: event.key,
+          shiftKey: event.shiftKey,
+          altKey: event.altKey,
+          modPressed,
+          target: event.target,
+        },
+        { activeSurface: activeSurfaceRef.current },
+      );
+      if (settingsAction) {
+        event.preventDefault();
+        handleOpenSettings();
+        return;
+      }
+    }
+
+    // Cmd/Ctrl+[ and Cmd/Ctrl+] — navigation history back / forward.
+    const historyAction = resolveModBracketHistoryShortcutAction({
+      defaultPrevented: event.defaultPrevented,
+      isComposing: event.isComposing || event.keyCode === 229,
+      shiftKey: event.shiftKey,
+      altKey: event.altKey,
+      code: event.code,
+      target: event.target,
+      modPressed,
+    });
+    if (historyAction) {
+      event.preventDefault();
+      if (historyAction === "back") {
+        handleGoBack();
+        return;
+      }
+      handleGoForward();
+      return;
+    }
+
+    // Escape — close settings and return to the previous non-settings surface.
+    if (
+      shouldTriggerSettingsEscapeShortcut(event, {
+        activeSurface: activeSurfaceRef.current,
+      })
+    ) {
+      event.preventDefault();
+      handleCloseSettings();
+      return;
+    }
+
+    // Cmd/Ctrl+P and Cmd/Ctrl+Shift+P — file picker / action picker.
+    const pickerAction = resolveModPShortcutAction({
+      defaultPrevented: event.defaultPrevented,
+      key: event.key,
+      shiftKey: event.shiftKey,
+      modPressed,
+    });
+    if (pickerAction) {
+      event.preventDefault();
+      if (pickerAction === "action-picker") {
+        setActionPickerOpen(true);
+        return;
+      }
+      setFilePickerOpen(true);
+      return;
+    }
+
+    // Cmd/Ctrl+1..9 — sessions by sidebar visual order, or workspace tabs when
+    // the last pointer/focus is inside the open right panel. Fires even in
+    // editable targets. Embedded Browser webview keys stay in the guest.
+    const digitEventLike = {
+      defaultPrevented: event.defaultPrevented,
+      shiftKey: event.shiftKey,
+      altKey: event.altKey,
+      code: event.code,
+      modPressed,
+      target: event.target,
+    };
+    const digitAction = resolveModDigitShortcutAction(digitEventLike, {
+      workspaceToolsOpen,
+    });
+    if (!digitAction) {
+      return;
+    }
+    const index = parseModDigitIndex(digitEventLike);
+    if (index == null) {
+      return;
+    }
+    if (digitAction === "tab") {
+      const tab = workspaceToolTabs[index - 1];
+      if (!tab || !focusWorkspaceToolTab(tab.id)) {
         return;
       }
       event.preventDefault();
-      event.stopPropagation();
-      applyUiLayoutZoomAction(action, uiLayoutScaleApi);
+      return;
+    }
+    const session = resolveVisibleSidebarSessionsForDigitShortcut()[index - 1];
+    if (!session) {
+      return;
+    }
+    handleSelectSession(session.sessionId);
+    event.preventDefault();
+  });
+
+  const onElectronNewSession = useEffectEvent(() => {
+    handleNewThread();
+  });
+
+  const onElectronOpenSettings = useEffectEvent(() => {
+    handleOpenSettings();
+  });
+
+  const onElectronUiLayoutZoom = useEffectEvent((action: "in" | "out" | "reset") => {
+    applyUiLayoutZoomAction(action, uiLayoutScaleApi);
+  });
+
+  useEffect(() => {
+    if (disabled) {
+      return;
+    }
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target;
+      setWorkspacePanelRegionActive(
+        target instanceof Element &&
+          Boolean(target.closest('[data-spirit-surface="workspace-panel"]')),
+      );
     };
-    window.addEventListener("keydown", onKeyDown, { capture: true });
-    return () => window.removeEventListener("keydown", onKeyDown, { capture: true });
-  }, [disabled, uiLayoutScaleApi]);
+    window.addEventListener("keydown", onCaptureKeyDown, { capture: true });
+    window.addEventListener("pointerdown", onPointerDown, true);
+    window.addEventListener("keydown", onBubbleKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onCaptureKeyDown, { capture: true });
+      window.removeEventListener("pointerdown", onPointerDown, true);
+      window.removeEventListener("keydown", onBubbleKeyDown);
+      setWorkspacePanelRegionActive(false);
+    };
+  }, [disabled]);
 
   useEffect(() => {
     if (disabled) {
@@ -541,8 +404,13 @@ export function useDesktopKeyboardShortcuts({
     if (!shell) {
       return;
     }
-    return shell.subscribeUiLayoutZoom((action) => {
-      applyUiLayoutZoomAction(action, uiLayoutScaleApi);
-    });
-  }, [disabled, uiLayoutScaleApi]);
+    const unsubscribeNewSession = shell.subscribeNewSession(onElectronNewSession);
+    const unsubscribeOpenSettings = shell.subscribeOpenSettings(onElectronOpenSettings);
+    const unsubscribeUiLayoutZoom = shell.subscribeUiLayoutZoom(onElectronUiLayoutZoom);
+    return () => {
+      unsubscribeNewSession();
+      unsubscribeOpenSettings();
+      unsubscribeUiLayoutZoom();
+    };
+  }, [disabled]);
 }

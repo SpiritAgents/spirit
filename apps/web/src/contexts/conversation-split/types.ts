@@ -50,8 +50,6 @@ export type ConversationSplitContextValue = {
   ) => void;
   /** Write the current layout into the session split binding (call on drag end to avoid persisting on pointermove). */
   persistLayoutBinding: () => void;
-  beginSplitLayoutResize: () => void;
-  endSplitLayoutResize: () => void;
   highlightedSplitIds: ReadonlySet<string>;
   setSplitResizeHighlight: (splitIds: Iterable<string> | null) => void;
   startPaneDrag: (paneId: string) => void;

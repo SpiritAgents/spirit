@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 
 export function useTruncatedElement<T extends HTMLElement>(dependency: unknown) {
-  const ref = useRef<T>(null);
+  const nodeRef = useRef<T | null>(null);
   const [isTruncated, setIsTruncated] = useState(false);
   const previousDependencyRef = useRef<{ value: unknown } | null>(null);
   const updateTruncation = useCallback(() => {
-    const element = ref.current;
+    const element = nodeRef.current;
     if (!element) {
       return;
     }
@@ -20,19 +20,26 @@ export function useTruncatedElement<T extends HTMLElement>(dependency: unknown) 
     }
   }, [dependency, updateTruncation]);
 
-  useEffect(() => {
-    const element = ref.current;
-    if (!element) {
-      return;
-    }
-    const observer = new ResizeObserver(() => {
+  const ref = useCallback(
+    (element: T | null) => {
+      nodeRef.current = element;
+      if (!element) {
+        return;
+      }
       updateTruncation();
-    });
-    observer.observe(element);
-    return () => {
-      observer.disconnect();
-    };
-  }, [updateTruncation]);
+      const observer = new ResizeObserver(() => {
+        updateTruncation();
+      });
+      observer.observe(element);
+      return () => {
+        observer.disconnect();
+        if (nodeRef.current === element) {
+          nodeRef.current = null;
+        }
+      };
+    },
+    [updateTruncation],
+  );
 
   return { ref, isTruncated };
 }

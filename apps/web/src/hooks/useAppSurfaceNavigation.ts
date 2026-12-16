@@ -56,6 +56,296 @@ type PendingHistorySession = {
   sessionId: string | null;
 };
 
+type ConversationSyncSignature = {
+  hasSnapshot: boolean;
+  activeSurface: AppSurface;
+  currentConversationSessionId: string | null;
+  runtimeBusyAction: DesktopRuntime["busyAction"];
+  hasSessionNavTarget: boolean;
+};
+
+type NavHistorySyncState = {
+  history: AppNavigationHistoryState;
+  /**
+   * Active empty draft's session ID on the last settled conversation frame.
+   * Stored alongside `history` so New Thread promotion checks the previous frame's
+   * draft ID in a single pure transition without cross-effect ordering coupling.
+   */
+  emptyDraftSessionId: string | null;
+  seenSessionIds: ReadonlySet<string>;
+  seenAutomationIds: ReadonlySet<string>;
+  pendingHistorySession: PendingHistorySession | null;
+  lastSyncSignature: ConversationSyncSignature;
+};
+
+type ReconcileNavSyncInputs = {
+  hasSnapshot: boolean;
+  sessions: DesktopRuntime["sessions"];
+  sessionsLoadError: boolean;
+  automationsList: DesktopSnapshot["automationsList"] | undefined;
+  activeSurface: AppSurface;
+  settingsTab: SettingsSidebarTab;
+  extensionSettingsId: string | null;
+  selectedMarketplaceExtensionId: string | null;
+  selectedAutomationId: string | null;
+  currentConversationSessionId: string | null;
+  effectiveActiveSessionId: string | null;
+  isEmptySession: boolean;
+  newThreadBusy: boolean;
+  runtimeBusyAction: DesktopRuntime["busyAction"];
+  hasSessionNavTarget: boolean;
+};
+
+const EMPTY_ID_SET: ReadonlySet<string> = new Set();
+
+const INITIAL_SYNC_SIGNATURE: ConversationSyncSignature = {
+  hasSnapshot: false,
+  activeSurface: "conversation",
+  currentConversationSessionId: null,
+  runtimeBusyAction: "",
+  hasSessionNavTarget: false,
+};
+
+function createInitialNavHistorySyncState(): NavHistorySyncState {
+  return {
+    history: createEmptyNavigationHistory(),
+    emptyDraftSessionId: null,
+    seenSessionIds: EMPTY_ID_SET,
+    seenAutomationIds: EMPTY_ID_SET,
+    pendingHistorySession: null,
+    lastSyncSignature: INITIAL_SYNC_SIGNATURE,
+  };
+}
+
+function normalizeSettingsTab(tab: SettingsSidebarTab): SettingsSidebarTab {
+  if (tab === "developer" && !import.meta.env.DEV) {
+    return "models";
+  }
+  return tab;
+}
+
+function areSyncSignaturesEqual(
+  a: ConversationSyncSignature,
+  b: ConversationSyncSignature,
+): boolean {
+  return (
+    a.hasSnapshot === b.hasSnapshot &&
+    a.activeSurface === b.activeSurface &&
+    a.currentConversationSessionId === b.currentConversationSessionId &&
+    a.runtimeBusyAction === b.runtimeBusyAction &&
+    a.hasSessionNavTarget === b.hasSessionNavTarget
+  );
+}
+
+function diffSeenIds<T>(
+  prevSeen: ReadonlySet<string>,
+  items: readonly T[],
+  getId: (item: T) => string,
+): { changed: boolean; nextSeen: ReadonlySet<string>; deletedIds: ReadonlySet<string> | null } {
+  if (prevSeen.size === 0 && items.length === 0) {
+    return { changed: false, nextSeen: prevSeen, deletedIds: null };
+  }
+  const nextSeen = new Set<string>();
+  for (const item of items) {
+    nextSeen.add(getId(item));
+  }
+  let deletedIds: Set<string> | null = null;
+  for (const previousId of prevSeen) {
+    if (!nextSeen.has(previousId)) {
+      deletedIds ??= new Set();
+      deletedIds.add(previousId);
+    }
+  }
+  if (deletedIds !== null) {
+    return { changed: true, nextSeen, deletedIds };
+  }
+  if (nextSeen.size === prevSeen.size) {
+    return { changed: false, nextSeen: prevSeen, deletedIds: null };
+  }
+  return { changed: true, nextSeen, deletedIds: null };
+}
+
+function buildSurfaceHistoryEntry(inputs: ReconcileNavSyncInputs): AppNavigationHistoryEntry {
+  if (inputs.activeSurface === "settings") {
+    return {
+      surface: "settings",
+      settingsTab: inputs.settingsTab,
+      extensionSettingsId: inputs.extensionSettingsId,
+    };
+  }
+  if (inputs.activeSurface === "marketplace") {
+    return {
+      surface: "marketplace",
+      extensionId: inputs.selectedMarketplaceExtensionId,
+    };
+  }
+  if (inputs.activeSurface === "automations") {
+    return { surface: "automations" };
+  }
+  if (inputs.activeSurface === "automation-detail" && inputs.selectedAutomationId) {
+    return {
+      surface: "automation-detail",
+      automationId: inputs.selectedAutomationId,
+    };
+  }
+  return {
+    surface: "conversation",
+    sessionId: inputs.currentConversationSessionId,
+  };
+}
+
+function pruneAndReseedHistory(
+  baseState: AppNavigationHistoryState,
+  hasSnapshot: boolean,
+  inputs: ReconcileNavSyncInputs,
+  shouldKeep: (entry: AppNavigationHistoryEntry) => boolean,
+): AppNavigationHistoryState {
+  const pruned = pruneNavigationHistory(baseState, shouldKeep);
+  if (pruned.entries.length === 0 && hasSnapshot) {
+    return pushNavigationHistory(pruned, buildSurfaceHistoryEntry(inputs));
+  }
+  return pruned;
+}
+
+function reconcileNavHistorySyncState(
+  prev: NavHistorySyncState,
+  inputs: ReconcileNavSyncInputs,
+): NavHistorySyncState {
+  let nextHistory = prev.history;
+  let nextSeenSessionIds = prev.seenSessionIds;
+  let nextSeenAutomationIds = prev.seenAutomationIds;
+  let nextPendingHistorySession = prev.pendingHistorySession;
+
+  if (!inputs.sessionsLoadError) {
+    const sessionDiff = diffSeenIds(
+      prev.seenSessionIds,
+      inputs.sessions,
+      (session) => session.sessionId,
+    );
+    if (sessionDiff.changed) {
+      nextSeenSessionIds = sessionDiff.nextSeen;
+      if (sessionDiff.deletedIds !== null) {
+        const deletedIds = sessionDiff.deletedIds;
+        nextHistory = pruneAndReseedHistory(
+          nextHistory,
+          inputs.hasSnapshot,
+          inputs,
+          (entry) =>
+            entry.surface !== "conversation" ||
+            entry.sessionId === null ||
+            !deletedIds.has(entry.sessionId),
+        );
+      }
+    }
+  }
+
+  if (inputs.hasSnapshot) {
+    const automationDiff = diffSeenIds(
+      prev.seenAutomationIds,
+      inputs.automationsList ?? [],
+      (automation) => automation.id,
+    );
+    if (automationDiff.changed) {
+      nextSeenAutomationIds = automationDiff.nextSeen;
+      if (automationDiff.deletedIds !== null) {
+        const deletedIds = automationDiff.deletedIds;
+        nextHistory = pruneAndReseedHistory(
+          nextHistory,
+          inputs.hasSnapshot,
+          inputs,
+          (entry) => entry.surface !== "automation-detail" || !deletedIds.has(entry.automationId),
+        );
+      }
+    }
+  }
+
+  const currentSignature: ConversationSyncSignature = {
+    hasSnapshot: inputs.hasSnapshot,
+    activeSurface: inputs.activeSurface,
+    currentConversationSessionId: inputs.currentConversationSessionId,
+    runtimeBusyAction: inputs.runtimeBusyAction,
+    hasSessionNavTarget: inputs.hasSessionNavTarget,
+  };
+  const syncSignatureChanged = !areSyncSignaturesEqual(prev.lastSyncSignature, currentSignature);
+
+  // Seed initial history once the first snapshot arrives, promote New Thread in-place
+  // when its first message materializes into a persisted session, and record external
+  // conversation switches (e.g. split pane focus or session chip links).
+  if (
+    syncSignatureChanged &&
+    inputs.hasSnapshot &&
+    inputs.runtimeBusyAction !== "session" &&
+    inputs.runtimeBusyAction !== "reset" &&
+    !inputs.hasSessionNavTarget
+  ) {
+    if (nextPendingHistorySession !== null) {
+      if (
+        inputs.activeSurface === "conversation" &&
+        inputs.currentConversationSessionId === nextPendingHistorySession.sessionId
+      ) {
+        nextPendingHistorySession = null;
+      }
+    } else {
+      const currentEntry = getCurrentNavigationHistoryEntry(nextHistory);
+      if (currentEntry === null) {
+        nextHistory = pushNavigationHistory(nextHistory, buildSurfaceHistoryEntry(inputs));
+      } else if (
+        inputs.activeSurface === "conversation" &&
+        currentEntry.surface === "conversation" &&
+        currentEntry.sessionId !== inputs.currentConversationSessionId
+      ) {
+        if (
+          currentEntry.sessionId === null &&
+          inputs.currentConversationSessionId !== null &&
+          prev.emptyDraftSessionId !== null &&
+          inputs.currentConversationSessionId === prev.emptyDraftSessionId
+        ) {
+          nextHistory = replaceCurrentNavigationHistoryEntry(nextHistory, {
+            surface: "conversation",
+            sessionId: inputs.currentConversationSessionId,
+          });
+        } else {
+          nextHistory = pushNavigationHistory(nextHistory, {
+            surface: "conversation",
+            sessionId: inputs.currentConversationSessionId,
+          });
+        }
+      }
+    }
+  }
+
+  const nextEmptyDraftSessionId =
+    inputs.activeSurface === "conversation" &&
+    inputs.isEmptySession &&
+    !inputs.newThreadBusy &&
+    inputs.runtimeBusyAction !== "session" &&
+    inputs.runtimeBusyAction !== "reset" &&
+    !inputs.hasSessionNavTarget &&
+    inputs.effectiveActiveSessionId !== null
+      ? inputs.effectiveActiveSessionId
+      : null;
+
+  if (
+    nextHistory === prev.history &&
+    nextEmptyDraftSessionId === prev.emptyDraftSessionId &&
+    nextSeenSessionIds === prev.seenSessionIds &&
+    nextSeenAutomationIds === prev.seenAutomationIds &&
+    nextPendingHistorySession === prev.pendingHistorySession &&
+    !syncSignatureChanged
+  ) {
+    return prev;
+  }
+
+  return {
+    history: nextHistory,
+    emptyDraftSessionId: nextEmptyDraftSessionId,
+    seenSessionIds: nextSeenSessionIds,
+    seenAutomationIds: nextSeenAutomationIds,
+    pendingHistorySession: nextPendingHistorySession,
+    lastSyncSignature: syncSignatureChanged ? currentSignature : prev.lastSyncSignature,
+  };
+}
+
 export type UseAppSurfaceNavigationOptions = {
   runtime: DesktopRuntime;
   snapshot: DesktopSnapshot | null;
@@ -130,31 +420,40 @@ export function useAppSurfaceNavigation({
   }, [extensionSettingsId]);
   const threadSidebarChromeApiRef = useRef<ThreadSidebarChromeApi | null>(null);
 
-  const [historyState, setHistoryState] = useState<AppNavigationHistoryState>(
-    createEmptyNavigationHistory,
-  );
+  const [navSync, setNavSync] = useState<NavHistorySyncState>(createInitialNavHistorySyncState);
+  const historyState = navSync.history;
   const historyStateRef = useRef(historyState);
   const historyTraversalIdRef = useRef(0);
-  const pendingHistorySessionRef = useRef<PendingHistorySession | null>(null);
+  const pendingHistorySessionRef = useRef<PendingHistorySession | null>(
+    navSync.pendingHistorySession,
+  );
 
   const commitHistoryState = useCallback((next: AppNavigationHistoryState) => {
     if (next === historyStateRef.current) {
       return;
     }
     historyStateRef.current = next;
-    setHistoryState(next);
+    setNavSync((prev) => (prev.history === next ? prev : { ...prev, history: next }));
+  }, []);
+
+  const setPendingHistorySession = useCallback((next: PendingHistorySession | null) => {
+    pendingHistorySessionRef.current = next;
+    setNavSync((prev) =>
+      prev.pendingHistorySession === next ? prev : { ...prev, pendingHistorySession: next },
+    );
   }, []);
 
   const recordHistoryEntry = useCallback(
     (entry: AppNavigationHistoryEntry) => {
       historyTraversalIdRef.current += 1;
-      pendingHistorySessionRef.current = null;
+      setPendingHistorySession(null);
       commitHistoryState(pushNavigationHistory(historyStateRef.current, entry));
     },
-    [commitHistoryState],
+    [commitHistoryState, setPendingHistorySession],
   );
 
   const sessionNavPending = resolveSessionNavPending({ navTarget: sessionNavTarget, snapshot });
+  const effectiveSessionNavTarget = sessionNavPending ? sessionNavTarget : null;
 
   // The intent is fulfilled once the snapshot shows the target session; clear it
   // so a later foreground change (new thread, delete-and-open-next) is not mistaken
@@ -262,144 +561,31 @@ export function useAppSurfaceNavigation({
     [buildCurrentSurfaceHistoryEntry, commitHistoryState],
   );
 
-  const seenSessionIdsRef = useRef<Set<string>>(new Set());
-  useEffect(() => {
-    if (runtime.sessionsLoadError) {
-      return;
-    }
-    const currentIds = new Set(runtime.sessions.map((session) => session.sessionId));
-    const deletedIds = new Set<string>();
-    for (const previousId of seenSessionIdsRef.current) {
-      if (!currentIds.has(previousId)) {
-        deletedIds.add(previousId);
-      }
-    }
-    seenSessionIdsRef.current = currentIds;
-    if (deletedIds.size === 0) {
-      return;
-    }
-    commitPrunedHistory(
-      historyStateRef.current,
-      (entry) =>
-        entry.surface !== "conversation" ||
-        entry.sessionId === null ||
-        !deletedIds.has(entry.sessionId),
-    );
-  }, [commitPrunedHistory, runtime.sessions, runtime.sessionsLoadError]);
-
-  const seenAutomationIdsRef = useRef<Set<string>>(new Set());
-  useEffect(() => {
-    if (!snapshot) {
-      return;
-    }
-    const currentIds = new Set((snapshot.automationsList ?? []).map((automation) => automation.id));
-    const deletedIds = new Set<string>();
-    for (const previousId of seenAutomationIdsRef.current) {
-      if (!currentIds.has(previousId)) {
-        deletedIds.add(previousId);
-      }
-    }
-    seenAutomationIdsRef.current = currentIds;
-    if (deletedIds.size === 0) {
-      return;
-    }
-    commitPrunedHistory(
-      historyStateRef.current,
-      (entry) => entry.surface !== "automation-detail" || !deletedIds.has(entry.automationId),
-    );
-  }, [commitPrunedHistory, snapshot]);
-
-  // Tracks the active empty draft's session ID so New Thread is promoted in place
-  // only when that same draft materializes, while external switches push a new entry.
-  const emptyDraftSessionIdRef = useRef<string | null>(null);
-
-  // Seed initial history once the first snapshot arrives, promote New Thread in-place
-  // when its first message materializes into a persisted session, and record external
-  // conversation switches (e.g. split pane focus or session chip links).
-  useEffect(() => {
-    if (!snapshot) {
-      return;
-    }
-    if (runtimeBusyAction === "session" || runtimeBusyAction === "reset") {
-      return;
-    }
-    if (sessionNavTargetRef.current !== null) {
-      return;
-    }
-    const pendingHistory = pendingHistorySessionRef.current;
-    if (pendingHistory !== null) {
-      if (
-        activeSurface === "conversation" &&
-        currentConversationSessionId === pendingHistory.sessionId
-      ) {
-        pendingHistorySessionRef.current = null;
-      }
-      return;
-    }
-    const currentEntry = getCurrentNavigationHistoryEntry(historyStateRef.current);
-    if (currentEntry === null) {
-      commitHistoryState(
-        pushNavigationHistory(historyStateRef.current, buildCurrentSurfaceHistoryEntry()),
-      );
-      return;
-    }
-    if (activeSurface !== "conversation" || currentEntry.surface !== "conversation") {
-      return;
-    }
-    if (currentEntry.sessionId === currentConversationSessionId) {
-      return;
-    }
-    if (
-      currentEntry.sessionId === null &&
-      currentConversationSessionId !== null &&
-      emptyDraftSessionIdRef.current !== null &&
-      currentConversationSessionId === emptyDraftSessionIdRef.current
-    ) {
-      commitHistoryState(
-        replaceCurrentNavigationHistoryEntry(historyStateRef.current, {
-          surface: "conversation",
-          sessionId: currentConversationSessionId,
-        }),
-      );
-      return;
-    }
-    commitHistoryState(
-      pushNavigationHistory(historyStateRef.current, {
-        surface: "conversation",
-        sessionId: currentConversationSessionId,
-      }),
-    );
-  }, [
+  const reconciledNavSync = reconcileNavHistorySyncState(navSync, {
+    hasSnapshot: snapshot !== null,
+    sessions: runtime.sessions,
+    sessionsLoadError: runtime.sessionsLoadError,
+    automationsList: snapshot?.automationsList,
     activeSurface,
-    buildCurrentSurfaceHistoryEntry,
-    commitHistoryState,
+    settingsTab,
+    extensionSettingsId,
+    selectedMarketplaceExtensionId,
+    selectedAutomationId,
     currentConversationSessionId,
-    runtimeBusyAction,
-    snapshot,
-  ]);
-
-  useEffect(() => {
-    if (
-      activeSurface === "conversation" &&
-      isEmptySession &&
-      !newThreadBusy &&
-      runtimeBusyAction !== "session" &&
-      runtimeBusyAction !== "reset" &&
-      sessionNavTarget === null &&
-      effectiveActiveSessionId !== null
-    ) {
-      emptyDraftSessionIdRef.current = effectiveActiveSessionId;
-      return;
-    }
-    emptyDraftSessionIdRef.current = null;
-  }, [
-    activeSurface,
     effectiveActiveSessionId,
     isEmptySession,
     newThreadBusy,
     runtimeBusyAction,
-    sessionNavTarget,
-  ]);
+    hasSessionNavTarget: effectiveSessionNavTarget !== null,
+  });
+  if (reconciledNavSync !== navSync) {
+    setNavSync(reconciledNavSync);
+  }
+
+  useLayoutEffect(() => {
+    historyStateRef.current = navSync.history;
+    pendingHistorySessionRef.current = navSync.pendingHistorySession;
+  }, [navSync.history, navSync.pendingHistorySession]);
 
   const handleNewThread = useCallback(() => {
     if (runtimeBusyAction === "reset") {
@@ -408,12 +594,12 @@ export function useAppSurfaceNavigation({
     requestComposerFocus();
     updateSessionNavTarget(null);
     const traversalId = ++historyTraversalIdRef.current;
-    pendingHistorySessionRef.current = { traversalId, sessionId: null };
+    setPendingHistorySession({ traversalId, sessionId: null });
     setLastNonSettingsSurface("conversation");
     setActiveSurface("conversation");
     void runtimeResetSession().then((resetOk) => {
       if (pendingHistorySessionRef.current?.traversalId === traversalId) {
-        pendingHistorySessionRef.current = null;
+        setPendingHistorySession(null);
       }
       if (historyTraversalIdRef.current !== traversalId) {
         return;
@@ -434,6 +620,7 @@ export function useAppSurfaceNavigation({
     requestComposerFocus,
     runtimeBusyAction,
     runtimeResetSession,
+    setPendingHistorySession,
     updateSessionNavTarget,
   ]);
 
@@ -447,7 +634,7 @@ export function useAppSurfaceNavigation({
       requestComposerFocus();
       updateSessionNavTarget(null);
       const traversalId = ++historyTraversalIdRef.current;
-      pendingHistorySessionRef.current = { traversalId, sessionId: null };
+      setPendingHistorySession({ traversalId, sessionId: null });
       setLastNonSettingsSurface("conversation");
       setActiveSurface("conversation");
 
@@ -469,7 +656,7 @@ export function useAppSurfaceNavigation({
         resetOk = await runtimeResetSession();
       } finally {
         if (pendingHistorySessionRef.current?.traversalId === traversalId) {
-          pendingHistorySessionRef.current = null;
+          setPendingHistorySession(null);
         }
         if (historyTraversalIdRef.current === traversalId) {
           if (resetOk) {
@@ -488,6 +675,7 @@ export function useAppSurfaceNavigation({
       requestComposerFocus,
       runtimeResetSession,
       runtimeSwitchWorkspaceRoot,
+      setPendingHistorySession,
       snapshotWorkspaceBinding,
       snapshotWorkspaceRoot,
       updateSessionNavTarget,
@@ -530,10 +718,10 @@ export function useAppSurfaceNavigation({
         }
         if (hasInFlightTransition) {
           const traversalId = options.traversalId ?? historyTraversalIdRef.current;
-          pendingHistorySessionRef.current = { traversalId, sessionId };
+          setPendingHistorySession({ traversalId, sessionId });
           void runtimeOpenSession(sessionId).finally(() => {
             if (pendingHistorySessionRef.current?.traversalId === traversalId) {
-              pendingHistorySessionRef.current = null;
+              setPendingHistorySession(null);
             }
           });
           return;
@@ -542,7 +730,7 @@ export function useAppSurfaceNavigation({
           options.traversalId !== undefined &&
           pendingHistorySessionRef.current?.traversalId === options.traversalId
         ) {
-          pendingHistorySessionRef.current = null;
+          setPendingHistorySession(null);
         }
         return;
       }
@@ -562,7 +750,7 @@ export function useAppSurfaceNavigation({
           intent.traversalId !== undefined &&
           pendingHistorySessionRef.current?.traversalId === intent.traversalId
         ) {
-          pendingHistorySessionRef.current = null;
+          setPendingHistorySession(null);
         }
         if (!opened) {
           updateSessionNavTarget(null);
@@ -615,6 +803,7 @@ export function useAppSurfaceNavigation({
       recordHistoryEntry,
       runtimeBusyAction,
       runtimeOpenSession,
+      setPendingHistorySession,
       snapshotActiveSessionId,
       updateSessionNavTarget,
     ],
@@ -645,7 +834,7 @@ export function useAppSurfaceNavigation({
   const handleGenerateAutomation = useCallback(async () => {
     updateSessionNavTarget(null);
     const traversalId = ++historyTraversalIdRef.current;
-    pendingHistorySessionRef.current = { traversalId, sessionId: null };
+    setPendingHistorySession({ traversalId, sessionId: null });
     setLastNonSettingsSurface("conversation");
     setActiveSurface("conversation");
     const seed = t("automations.generateComposerSeed");
@@ -654,7 +843,7 @@ export function useAppSurfaceNavigation({
       resetOk = await runtimeResetSession({ composerSeed: seed });
     } finally {
       if (pendingHistorySessionRef.current?.traversalId === traversalId) {
-        pendingHistorySessionRef.current = null;
+        setPendingHistorySession(null);
       }
       if (historyTraversalIdRef.current === traversalId) {
         if (resetOk) {
@@ -679,6 +868,7 @@ export function useAppSurfaceNavigation({
     composerAutomationApiRef,
     recordHistoryEntry,
     runtimeResetSession,
+    setPendingHistorySession,
     t,
     updateSessionNavTarget,
   ]);
@@ -789,11 +979,12 @@ export function useAppSurfaceNavigation({
 
   const handleSettingsTabChange = useCallback(
     (tab: SettingsSidebarTab) => {
+      const normalizedTab = normalizeSettingsTab(tab);
       setExtensionSettingsId(null);
-      setSettingsTab(tab);
+      setSettingsTab(normalizedTab);
       recordHistoryEntry({
         surface: "settings",
-        settingsTab: tab,
+        settingsTab: normalizedTab,
         extensionSettingsId: null,
       });
     },
@@ -837,7 +1028,7 @@ export function useAppSurfaceNavigation({
           if (target.sessionId === null) {
             requestComposerFocus();
             updateSessionNavTarget(null);
-            pendingHistorySessionRef.current = { traversalId, sessionId: null };
+            setPendingHistorySession({ traversalId, sessionId: null });
             onBeforeNewThreadNavigation?.();
             setLastNonSettingsSurface("conversation");
             setActiveSurface("conversation");
@@ -849,15 +1040,15 @@ export function useAppSurfaceNavigation({
             ) {
               void runtimeResetSession().finally(() => {
                 if (pendingHistorySessionRef.current?.traversalId === traversalId) {
-                  pendingHistorySessionRef.current = null;
+                  setPendingHistorySession(null);
                 }
               });
             } else {
-              pendingHistorySessionRef.current = null;
+              setPendingHistorySession(null);
             }
             return;
           }
-          pendingHistorySessionRef.current = { traversalId, sessionId: target.sessionId };
+          setPendingHistorySession({ traversalId, sessionId: target.sessionId });
           navigateToSession(target.sessionId, {
             recordHistory: false,
             traversalId,
@@ -868,34 +1059,34 @@ export function useAppSurfaceNavigation({
         }
         case "automations":
           updateSessionNavTarget(null);
-          pendingHistorySessionRef.current = null;
+          setPendingHistorySession(null);
           setSelectedAutomationId(null);
           setLastNonSettingsSurface("automations");
           setActiveSurface("automations");
           return;
         case "automation-detail":
           updateSessionNavTarget(null);
-          pendingHistorySessionRef.current = null;
+          setPendingHistorySession(null);
           setSelectedAutomationId(target.automationId);
           setLastNonSettingsSurface("automations");
           setActiveSurface("automation-detail");
           return;
         case "marketplace":
           updateSessionNavTarget(null);
-          pendingHistorySessionRef.current = null;
+          setPendingHistorySession(null);
           setSelectedMarketplaceExtensionId(target.extensionId);
           setLastNonSettingsSurface("marketplace");
           setActiveSurface("marketplace");
           return;
         case "settings": {
           updateSessionNavTarget(null);
-          pendingHistorySessionRef.current = null;
+          setPendingHistorySession(null);
           const validExtensionId =
             target.extensionSettingsId !== null &&
             extensionSettingsItemsRef.current.some((item) => item.id === target.extensionSettingsId)
               ? target.extensionSettingsId
               : null;
-          setSettingsTab(target.settingsTab);
+          setSettingsTab(normalizeSettingsTab(target.settingsTab));
           setExtensionSettingsId(validExtensionId);
           setActiveSurface("settings");
           return;
@@ -908,6 +1099,7 @@ export function useAppSurfaceNavigation({
       requestComposerFocus,
       runtimeBusyAction,
       runtimeResetSession,
+      setPendingHistorySession,
       updateSessionNavTarget,
     ],
   );

@@ -262,7 +262,6 @@ export function useConversationStreamScrollTail({
 
   useEffect(() => {
     if (!enabled) {
-      setStickToBottom(true);
       return;
     }
     const root = scrollAreaRef.current;
