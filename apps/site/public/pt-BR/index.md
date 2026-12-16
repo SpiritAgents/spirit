@@ -10,10 +10,6 @@ Conecte mais de 40 provedores ou reutilize suas assinaturas existentes. Alterne 
 
 O suporte a assinaturas segue em expansão. [Ver provedores](/pt-BR/docs/providers)
 
-## Seus modelos. Suas chaves. Seu controle.
-
-O Spirit não te prende a uma stack hospedada. Traga uma chave de qualquer provedor, adicione uma vez e use o mesmo fluxo de agente em todos eles.
-
 ## Tab Tab Tab.
 
 Prevê sua próxima ideia antes de você digitar.
@@ -35,7 +31,6 @@ Placeholder por enquanto.
 ### Recursos
 
 - [Agente](/pt-BR#agent)
-- [BYOK](/pt-BR#features)
 
 ### Recursos
 

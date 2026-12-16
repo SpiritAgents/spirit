@@ -202,7 +202,6 @@
     "primaryNavAria": "Principal",
     "nav": {
       "features": "Recursos",
-      "byok": "BYOK",
       "agent": "Agente",
       "resources": "Recursos",
       "docs": "Docs",
@@ -232,9 +231,6 @@
     "cliFooter": "Agente  |  Aprovação Padrão  |  Loop Desligado          gpt-5"
   },
   "landing": {
-    "sectionAria": "Conteúdo do {{product.name}}",
-    "featureHeading": ["Seus modelos.", "Suas chaves.", "Seu controle."],
-    "featureBody": "O {{product.name}} não te prende a uma stack hospedada. Traga uma chave de qualquer provedor, adicione uma vez e use o mesmo fluxo de agente em todos eles.",
     "agent": {
       "sectionAria": "Orquestração multimodelo",
       "featureHeading": ["Qualquer modelo.", "Suas assinaturas.", "Um único harness."],

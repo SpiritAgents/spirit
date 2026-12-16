@@ -199,7 +199,6 @@
     "primaryNavAria": "Основная",
     "nav": {
       "features": "Возможности",
-      "byok": "BYOK",
       "agent": "Агент",
       "resources": "Ресурсы",
       "docs": "Документация",
@@ -229,9 +228,6 @@
     "cliFooter": "Agent  |  Default Approval  |  Loop Off          gpt-5"
   },
   "landing": {
-    "sectionAria": "Содержимое {{product.name}}",
-    "featureHeading": ["Ваши модели.", "Ваши ключи.", "Ваш контроль."],
-    "featureBody": "{{product.name}} не привязывает вас к облачному стеку. Принесите ключ от любого провайдера, добавьте его один раз и используйте один и тот же агентский процесс для всех.",
     "agent": {
       "sectionAria": "Оркестрация нескольких моделей",
       "featureHeading": ["Любая модель.", "Ваши подписки.", "Единая среда."],

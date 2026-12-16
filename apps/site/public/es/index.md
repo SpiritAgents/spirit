@@ -10,10 +10,6 @@ Conecta más de 40 proveedores o reutiliza tus suscripciones actuales. Cambia li
 
 El soporte de suscripciones sigue creciendo. [Ver proveedores](/es/docs/providers)
 
-## Tus modelos. Tus claves. Tu control.
-
-Spirit no te encierra en una stack alojada. Trae una clave de cualquier proveedor, agrégala una vez, y usa el mismo flujo de trabajo del agente en todos ellos.
-
 ## Tab Tab Tab.
 
 Predice tu próxima idea antes de que la escribas.
@@ -35,7 +31,6 @@ Marcador de posición por ahora.
 ### Características
 
 - [Agente](/es#agent)
-- [BYOK](/es#features)
 
 ### Recursos
 

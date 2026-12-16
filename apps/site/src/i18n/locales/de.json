@@ -202,7 +202,6 @@
     "primaryNavAria": "Primär",
     "nav": {
       "features": "Funktionen",
-      "byok": "BYOK",
       "agent": "Agent",
       "resources": "Ressourcen",
       "docs": "Dokumentation",
@@ -232,9 +231,6 @@
     "cliFooter": "Agent  |  Standardfreigabe  |  Schleife aus          gpt-5"
   },
   "landing": {
-    "sectionAria": "{{product.name}} Inhalt",
-    "featureHeading": ["Deine Modelle.", "Deine Schlüssel.", "Deine Kontrolle."],
-    "featureBody": "{{product.name}} sperrt dich nicht in einen gehosteten Stack ein. Bring einen Schlüssel von einem beliebigen Anbieter mit, füge ihn einmal hinzu und verwende denselben Agent-Workflow überall.",
     "agent": {
       "sectionAria": "Multi-Modell-Orchestrierung",
       "featureHeading": ["Jedes Modell.", "Deine Abos.", "Ein Harness."],

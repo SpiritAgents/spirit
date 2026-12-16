@@ -81,7 +81,3 @@ export const LANDING_FEATURE_DEMO_BOX_INNER_CLASS =
 
 /** Box above, copy below — three feature previews in one row. */
 export const LANDING_TRIO_GRID_CLASS = "grid gap-10 sm:gap-12 lg:grid-cols-3 lg:gap-8";
-
-/** Window left, text right; preview column still gets the wider track. */
-export const LANDING_FEATURE_GRID_REVERSED_CLASS =
-  "grid gap-12 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)] lg:items-center";

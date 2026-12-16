@@ -202,7 +202,6 @@
     "primaryNavAria": "Principal",
     "nav": {
       "features": "Características",
-      "byok": "BYOK",
       "agent": "Agente",
       "resources": "Recursos",
       "docs": "Docs",
@@ -232,9 +231,6 @@
     "cliFooter": "Agent  |  Aprobación predeterminada  |  Loop Off          gpt-5"
   },
   "landing": {
-    "sectionAria": "Contenido de {{product.name}}",
-    "featureHeading": ["Tus modelos.", "Tus claves.", "Tu control."],
-    "featureBody": "{{product.name}} no te encierra en una stack alojada. Trae una clave de cualquier proveedor, agrégala una vez, y usa el mismo flujo de trabajo del agente en todos ellos.",
     "agent": {
       "sectionAria": "Orquestación multimodelo",
       "featureHeading": ["Cualquier modelo.", "Tus suscripciones.", "Un solo entorno."],

@@ -10,10 +10,6 @@ Connectez plus de 40 fournisseurs ou réutilisez vos abonnements existants. Chan
 
 La réutilisation d’abonnement s’étend. [Voir les fournisseurs](/fr/docs/providers)
 
-## Vos modèles. Vos clés. Votre contrôle.
-
-Spirit ne vous enferme pas dans une stack hébergée. Apportez une clé de n'importe quel fournisseur, ajoutez-la une fois, et utilisez le même workflow d'agent sur tous.
-
 ## Tab Tab Tab.
 
 Prédit votre prochaine idée avant que vous ne la tapiez.
@@ -35,7 +31,6 @@ Espace réservé pour l'instant.
 ### Fonctionnalités
 
 - [Agent](/fr#agent)
-- [BYOK](/fr#features)
 
 ### Ressources
 

@@ -10,10 +10,6 @@ Connect 40+ providers or reuse your existing subscriptions. Switch freely, or ru
 
 Subscription reuse is expanding. [See supported providers](/en-US/docs/providers)
 
-## Your models. Your keys. Your control.
-
-Spirit does not lock you into a hosted stack. Bring a key from any provider, add it once, and use the same agent workflow across all of them.
-
 ## Tab Tab Tab.
 
 Predicts your next idea before you type it.
@@ -35,7 +31,6 @@ Placeholder for now.
 ### Features
 
 - [Agent](/en-US#agent)
-- [BYOK](/en-US#features)
 
 ### Resources
 

@@ -15,7 +15,6 @@
     "primaryNavAria": "主导航",
     "nav": {
       "features": "特性",
-      "byok": "BYOK",
       "agent": "智能体",
       "resources": "资源",
       "docs": "文档",
@@ -45,9 +44,6 @@
     "cliFooter": "智能体  |  默认审批  |  Loop 关          gpt-5"
   },
   "landing": {
-    "sectionAria": "{{product.name}}内容",
-    "featureHeading": ["你的模型。", "你的密钥。", "你的控制权。"],
-    "featureBody": "{{product.name}}不会把你锁进托管栈。你可以接入任意提供商的密钥，只配置一次，再在同一套智能体工作流里复用。",
     "agent": {
       "sectionAria": "多模型编排",
       "featureHeading": ["任意模型，", "复用订阅，", "同一个 Harness。"],

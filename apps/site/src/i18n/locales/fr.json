@@ -202,7 +202,6 @@
     "primaryNavAria": "Principale",
     "nav": {
       "features": "Fonctionnalités",
-      "byok": "BYOK",
       "agent": "Agent",
       "resources": "Ressources",
       "docs": "Docs",
@@ -232,9 +231,6 @@
     "cliFooter": "Agent  |  Approbation par défaut  |  Boucle désactivée          gpt-5"
   },
   "landing": {
-    "sectionAria": "Contenu de {{product.name}}",
-    "featureHeading": ["Vos modèles.", "Vos clés.", "Votre contrôle."],
-    "featureBody": "{{product.name}} ne vous enferme pas dans une stack hébergée. Apportez une clé de n'importe quel fournisseur, ajoutez-la une fois, et utilisez le même workflow d'agent sur tous.",
     "agent": {
       "sectionAria": "Orchestration multi-modèles",
       "featureHeading": ["Chaque modèle.", "Vos abonnements.", "Un seul harness."],

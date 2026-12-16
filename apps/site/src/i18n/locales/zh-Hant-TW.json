@@ -199,7 +199,6 @@
     "primaryNavAria": "主要",
     "nav": {
       "features": "功能",
-      "byok": "BYOK",
       "agent": "智慧體",
       "resources": "資源",
       "docs": "文件",
@@ -229,9 +228,6 @@
     "cliFooter": "智慧體  |  預設核准  |  迴圈關閉          gpt-5"
   },
   "landing": {
-    "sectionAria": "{{product.name}}內容",
-    "featureHeading": ["你的模型。", "你的金鑰。", "你的掌控。"],
-    "featureBody": "{{product.name}}不會將你鎖定在託管堆疊中。從任何供應商取得金鑰，一次新增，並在所有供應商中使用相同的智慧體工作流程。",
     "agent": {
       "sectionAria": "多模型編排",
       "featureHeading": ["任意模型，", "沿用訂閱，", "同一個 Harness。"],

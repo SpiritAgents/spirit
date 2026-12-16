@@ -27,10 +27,7 @@ export function getSiteNavMenus(
       key: "features",
       trigger: nav.features,
       explore: nav.exploreFeatures,
-      links: [
-        { href: localizedPath("#agent"), label: nav.agent },
-        { href: localizedPath("#features"), label: nav.byok },
-      ],
+      links: [{ href: localizedPath("#agent"), label: nav.agent }],
     },
     {
       key: "resources",

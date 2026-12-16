@@ -15,7 +15,6 @@
     "primaryNavAria": "Primary",
     "nav": {
       "features": "Features",
-      "byok": "BYOK",
       "agent": "Agent",
       "resources": "Resources",
       "docs": "Docs",
@@ -45,9 +44,6 @@
     "cliFooter": "Agent  |  Default Approval  |  Loop Off          gpt-5"
   },
   "landing": {
-    "sectionAria": "{{product.name}} content",
-    "featureHeading": ["Your models.", "Your keys.", "Your control."],
-    "featureBody": "{{product.name}} does not lock you into a hosted stack. Bring a key from any provider, add it once, and use the same agent workflow across all of them.",
     "agent": {
       "sectionAria": "Multi-model orchestration",
       "featureHeading": ["Any model.", "Your subscriptions.", "One harness."],

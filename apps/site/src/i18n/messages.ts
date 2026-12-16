@@ -225,7 +225,6 @@ export type Messages = {
     primaryNavAria: string;
     nav: {
       features: string;
-      byok: string;
       agent: string;
       resources: string;
       docs: string;
@@ -241,9 +240,6 @@ export type Messages = {
     headline: string;
   };
   landing: {
-    sectionAria: string;
-    featureHeading: [string, string, string];
-    featureBody: string;
     agent: {
       sectionAria: string;
       featureHeading: [string, string, string];

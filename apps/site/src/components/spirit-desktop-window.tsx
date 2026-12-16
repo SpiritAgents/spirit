@@ -76,8 +76,6 @@ type DemoVariant = "default" | "agentPlan" | "designMode";
 type InitialSessionKey = "new" | "hero" | "landing" | "agent" | "design";
 
 export type SpiritDesktopWindowProps = {
-  initialSurface?: SurfaceMode;
-  initialSettingsTab?: SettingsSidebarTab;
   demoVariant?: DemoVariant;
   initialPlanMode?: boolean;
   initialWorkspaceToolsOpen?: boolean;
@@ -485,8 +483,6 @@ function PreviewSurfacePlaceholder({
 }
 
 export function SpiritDesktopWindow({
-  initialSurface = "conversation",
-  initialSettingsTab = "basic",
   demoVariant = "default",
   initialPlanMode = false,
   initialWorkspaceToolsOpen,
@@ -533,11 +529,10 @@ export function SpiritDesktopWindow({
       initialSessionKey ?? (demoVariant === "agentPlan" ? "agent" : "hero"),
     ),
   );
-  const [activeSurface, setActiveSurface] = useState<SurfaceMode>(initialSurface);
-  const [lastNonSettingsSurface, setLastNonSettingsSurface] = useState<NonSettingsSurface>(
-    initialSurface === "marketplace" ? "marketplace" : "conversation",
-  );
-  const [settingsTab, setSettingsTab] = useState<SettingsSidebarTab>(initialSettingsTab);
+  const [activeSurface, setActiveSurface] = useState<SurfaceMode>("conversation");
+  const [lastNonSettingsSurface, setLastNonSettingsSurface] =
+    useState<NonSettingsSurface>("conversation");
+  const [settingsTab, setSettingsTab] = useState<SettingsSidebarTab>("basic");
   const [threadSidebarOpen, setThreadSidebarOpen] = useState(() => {
     if (demoVariant === "agentPlan" || demoVariant === "designMode") {
       return false;
@@ -556,7 +551,7 @@ export function SpiritDesktopWindow({
       return true;
     }
     // Deterministic SSR/client snapshot; viewport adjustments run after mount.
-    return initialSurface === "conversation";
+    return true;
   });
   const [workspaceToolsWidthPx, setWorkspaceToolsWidthPx] = useState(() =>
     readWorkspaceToolsWidthPx(),

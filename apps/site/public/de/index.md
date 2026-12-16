@@ -10,10 +10,6 @@ Verbinde über 40 Anbieter oder nutze bestehende Abonnements weiter. Wechsle fre
 
 Abo-Unterstützung wächst laufend. [Unterstützte Anbieter](/de/docs/providers)
 
-## Deine Modelle. Deine Schlüssel. Deine Kontrolle.
-
-Spirit sperrt dich nicht in einen gehosteten Stack ein. Bring einen Schlüssel von einem beliebigen Anbieter mit, füge ihn einmal hinzu und verwende denselben Agent-Workflow überall.
-
 ## Tab Tab Tab.
 
 Sagt deine nächste Idee voraus, bevor du sie tippst.
@@ -35,7 +31,6 @@ Platzhalter vorerst.
 ### Funktionen
 
 - [Agent](/de#agent)
-- [BYOK](/de#features)
 
 ### Ressourcen
 

@@ -61,10 +61,7 @@ export function SiteFooter() {
     {
       id: "features",
       titleKey: "features",
-      items: [
-        { label: nav.agent, href: localizedPath("#agent") },
-        { label: nav.byok, href: localizedPath("#features") },
-      ],
+      items: [{ label: nav.agent, href: localizedPath("#agent") }],
     },
     {
       id: "resources",

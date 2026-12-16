@@ -202,7 +202,6 @@
     "primaryNavAria": "メイン",
     "nav": {
       "features": "機能",
-      "byok": "BYOK",
       "agent": "エージェント",
       "resources": "リソース",
       "docs": "ドキュメント",
@@ -232,9 +231,6 @@
     "cliFooter": "エージェント | デフォルト承認 | ループオフ          gpt-5"
   },
   "landing": {
-    "sectionAria": "{{product.name}}コンテンツ",
-    "featureHeading": ["あなたのモデル。", "あなたのキー。", "あなたのコントロール。"],
-    "featureBody": "{{product.name}}はホスト型スタックに縛り付けません。任意のプロバイダのキーを一度追加すれば、すべてのプロバイダで同じエージェントワークフローを使用できます。",
     "agent": {
       "sectionAria": "マルチモデルオーケストレーション",
       "featureHeading": ["あらゆるモデル、", "既存のサブスク、", "ひとつのハーネス。"],
