@@ -79,6 +79,7 @@ type TooltipGlobalContextValue = ReturnType<typeof useGlobalTooltipSwitch> & {
     registrationId: string,
     onOpenChange: ((open: boolean) => void) | undefined,
   ) => void;
+  unregisterOpenChange: (registrationId: string) => void;
 };
 
 type TooltipStableActionsValue = Pick<
@@ -105,6 +106,7 @@ type TooltipStableRegistrationValue = Pick<
     registrationId: string,
     onOpenChange: ((open: boolean) => void) | undefined,
   ) => void;
+  unregisterOpenChange: (registrationId: string) => void;
 };
 
 type TooltipRegistrationContextValue<TItem = TooltipSwitchItem> = {
@@ -433,9 +435,14 @@ export function TooltipProvider({
 }) {
   const inheritedToLocalPoint = useUiPortalLocalPoint();
   const [interactionStore] = useState(createTooltipInteractionStore);
+  const onOpenChangeByRegistrationRef = useRef(new Map<string, (open: boolean) => void>());
+  const handleRegistrationOpenChange = useCallback((registrationId: string, open: boolean) => {
+    onOpenChangeByRegistrationRef.current.get(registrationId)?.(open);
+  }, []);
   const globalSwitch = useGlobalTooltipSwitch({
     defaultOpenDelayMs: delayDuration,
     interactionStore,
+    onRegistrationOpenChange: handleRegistrationOpenChange,
   });
   const contentRegistryRef = useRef(new Map<string, TooltipContentRegistration>());
   const lingerContentRegistryRef = useRef(new Map<string, TooltipContentRegistration>());
@@ -443,10 +450,6 @@ export function TooltipProvider({
   useLayoutEffect(() => {
     contentActiveItemRef.current = globalSwitch.contentActiveItem;
   }, [globalSwitch.contentActiveItem]);
-  const onOpenChangeByRegistrationRef = useRef(
-    new Map<string, ((open: boolean) => void) | undefined>(),
-  );
-  const prevOpenByRegistrationRef = useRef(new Map<string, boolean>());
 
   const registerContent = useCallback(
     (registrationId: string, content: TooltipContentRegistration) => {
@@ -482,30 +485,20 @@ export function TooltipProvider({
 
   const registerOpenChange = useCallback(
     (registrationId: string, onOpenChange: ((open: boolean) => void) | undefined) => {
-      onOpenChangeByRegistrationRef.current.set(registrationId, onOpenChange);
+      if (onOpenChange) {
+        onOpenChangeByRegistrationRef.current.set(registrationId, onOpenChange);
+      } else {
+        onOpenChangeByRegistrationRef.current.delete(registrationId);
+      }
     },
     [],
   );
 
-  const effectiveOpen = globalSwitch.open || globalSwitch.contentActiveItem !== null;
+  const unregisterOpenChange = useCallback((registrationId: string) => {
+    onOpenChangeByRegistrationRef.current.delete(registrationId);
+  }, []);
 
-  useEffect(() => {
-    const globallyOpen = globalSwitch.open;
-    for (const [registrationId, onOpenChange] of onOpenChangeByRegistrationRef.current) {
-      if (!onOpenChange) {
-        continue;
-      }
-      const wasNotifiedOpen = prevOpenByRegistrationRef.current.get(registrationId) ?? false;
-      const isActiveRegistration = registrationId === globalSwitch.activeRegistrationId;
-      if (globallyOpen && isActiveRegistration && !wasNotifiedOpen) {
-        prevOpenByRegistrationRef.current.set(registrationId, true);
-        onOpenChange(true);
-      } else if ((!globallyOpen || !isActiveRegistration) && wasNotifiedOpen) {
-        prevOpenByRegistrationRef.current.set(registrationId, false);
-        onOpenChange(false);
-      }
-    }
-  }, [globalSwitch.activeRegistrationId, globalSwitch.open]);
+  const effectiveOpen = globalSwitch.open || globalSwitch.contentActiveItem !== null;
 
   const globalContextValue = useMemo(
     (): TooltipGlobalContextValue => ({
@@ -514,8 +507,16 @@ export function TooltipProvider({
       unregisterContent,
       getContentRegistration,
       registerOpenChange,
+      unregisterOpenChange,
     }),
-    [globalSwitch, getContentRegistration, registerContent, registerOpenChange, unregisterContent],
+    [
+      globalSwitch,
+      getContentRegistration,
+      registerContent,
+      registerOpenChange,
+      unregisterContent,
+      unregisterOpenChange,
+    ],
   );
 
   const globalSwitchRef = useRef(globalSwitch);
@@ -539,13 +540,14 @@ export function TooltipProvider({
       registerContent,
       unregisterContent,
       registerOpenChange,
+      unregisterOpenChange,
       registerTriggerZone: (...args) => globalSwitchRef.current.registerTriggerZone(...args),
       unregisterTriggerZone: (...args) => globalSwitchRef.current.unregisterTriggerZone(...args),
       setRegistrationTiming: (...args) => globalSwitchRef.current.setRegistrationTiming(...args),
       onTriggerZonePointerLeave: (...args) =>
         globalSwitchRef.current.onTriggerZonePointerLeave(...args),
     }),
-    [registerContent, registerOpenChange, unregisterContent],
+    [registerContent, registerOpenChange, unregisterContent, unregisterOpenChange],
   );
 
   const tree = (
@@ -622,13 +624,13 @@ function TooltipRoot<TItem = TooltipSwitchItem>({
   );
 
   useLayoutEffect(() => {
+    stableRegistration.registerOpenChange(registrationId, onOpenChange);
     stableRegistration.setRegistrationTiming(registrationId, {
       closeDelayMs,
       anchorLingerMs,
       disableHoverableContent,
       disabled: openProp === false,
     });
-    stableRegistration.registerOpenChange(registrationId, onOpenChange);
   }, [
     anchorLingerMs,
     closeDelayMs,
@@ -639,11 +641,10 @@ function TooltipRoot<TItem = TooltipSwitchItem>({
     stableRegistration,
   ]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     return () => {
       stableRegistration.unregisterTriggerZone(registrationId);
-      stableRegistration.unregisterContent(registrationId);
-      stableRegistration.registerOpenChange(registrationId, undefined);
+      stableRegistration.unregisterOpenChange(registrationId);
     };
   }, [registrationId, stableRegistration]);
 
@@ -982,15 +983,10 @@ function TooltipContent({
   const { registrationId } = useTooltipRegistrationContext();
   const childrenRef = useRef(children);
   const resolveClassNameRef = useRef(resolveClassName);
+
   useLayoutEffect(() => {
     childrenRef.current = children;
     resolveClassNameRef.current = resolveClassName;
-  }, [children, resolveClassName]);
-  useLayoutEffect(() => {
-    store.bumpContentHostRevision(registrationId);
-  });
-
-  useEffect(() => {
     const render = (activeItem: unknown) => {
       const currentChildren = childrenRef.current;
       if (typeof currentChildren === "function") {
@@ -1011,22 +1007,14 @@ function TooltipContent({
       ...(onAnimationEnd === undefined ? {} : { onAnimationEnd }),
       render,
     });
+    store.bumpContentHostRevision(registrationId);
+  });
 
+  useLayoutEffect(() => {
     return () => {
       stableRegistration.unregisterContent(registrationId);
     };
-  }, [
-    align,
-    appearance,
-    className,
-    collisionPadding,
-    onAnimationEnd,
-    onEscapeKeyDown,
-    registrationId,
-    side,
-    sideOffset,
-    stableRegistration,
-  ]);
+  }, [registrationId, stableRegistration]);
 
   return null;
 }

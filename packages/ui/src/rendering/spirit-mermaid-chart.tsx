@@ -283,6 +283,10 @@ export function SpiritMermaidChart({
 }) {
   const { t } = useTranslation();
   const scrollAnchor = useAsyncBlockScrollAnchor();
+  const scrollAnchorRef = useRef(scrollAnchor);
+  useLayoutEffect(() => {
+    scrollAnchorRef.current = scrollAnchor;
+  }, [scrollAnchor]);
   const chartId = useId().replace(/:/g, "");
   const renderSeqRef = useRef(0);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -290,8 +294,9 @@ export function SpiritMermaidChart({
   const heightBlockKey = `mermaid:${resolvedDark ? "d" : "l"}:${hashChart(chart)}:${chart.length}`;
   const [retryKey, setRetryKey] = useState(0);
   const cachedSvg = retryKey === 0 ? getCachedMermaidSvg(cacheKey) : undefined;
+  const hasCachedSvg = cachedSvg !== undefined;
   const [intersected, setIntersected] = useState(false);
-  const shouldRender = eager || fullscreen || intersected || cachedSvg !== undefined;
+  const shouldRender = eager || fullscreen || intersected || hasCachedSvg;
   const [rendered, setRendered] = useState<{
     cacheKey: string;
     retryKey: number;
@@ -336,13 +341,16 @@ export function SpiritMermaidChart({
   }, [shouldRender]);
 
   useEffect(() => {
-    if (!shouldRender || cachedSvg !== undefined) {
+    if (!shouldRender || hasCachedSvg) {
       return;
     }
     let cancelled = false;
     void (async () => {
       try {
         const plugin = await loadSpiritMermaidPlugin(resolvedDark);
+        if (cancelled) {
+          return;
+        }
         const mermaid = plugin.getMermaid(mermaidConfig);
         // Unique per invocation: mermaid.render reuses its temp DOM by id, so overlapping
         // renders of one chart (e.g. a config change mid-flight) must not share an id.
@@ -351,12 +359,12 @@ export function SpiritMermaidChart({
         const { svg: renderedSvg } = await mermaid.render(id, chart);
         if (!cancelled) {
           setCachedMermaidSvg(cacheKey, renderedSvg);
-          scrollAnchor?.notifyAsyncBlockWillResize(containerRef.current);
+          scrollAnchorRef.current?.notifyAsyncBlockWillResize(containerRef.current);
           setRendered({ cacheKey, retryKey, svg: renderedSvg, error: null });
         }
       } catch (renderError) {
         if (!cancelled) {
-          scrollAnchor?.notifyAsyncBlockWillResize(containerRef.current);
+          scrollAnchorRef.current?.notifyAsyncBlockWillResize(containerRef.current);
           setRendered({
             cacheKey,
             retryKey,
@@ -370,17 +378,7 @@ export function SpiritMermaidChart({
     return () => {
       cancelled = true;
     };
-  }, [
-    cacheKey,
-    cachedSvg,
-    chart,
-    chartId,
-    mermaidConfig,
-    resolvedDark,
-    retryKey,
-    scrollAnchor,
-    shouldRender,
-  ]);
+  }, [cacheKey, chart, chartId, hasCachedSvg, mermaidConfig, resolvedDark, retryKey, shouldRender]);
 
   useLayoutEffect(() => {
     if (fullscreen || !svg || !scrollAnchor) {

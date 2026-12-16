@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 
 import { attachKeyboardSelectionMenuSync } from "./contained-text-selection.js";
 import { readPlainSelectionText } from "./pr-diff-selection.js";
@@ -44,6 +44,10 @@ export function useTextSelectionActionMenu({
   const [anchor, setAnchor] = useState<SelectionAnchorRect | null>(null);
   const [selectionText, setSelectionText] = useState("");
   const selectionRef = useRef<Selection | null>(null);
+  const callbacksRef = useRef({ isSelectionAllowed, readSelectionText });
+  useLayoutEffect(() => {
+    callbacksRef.current = { isSelectionAllowed, readSelectionText };
+  }, [isSelectionAllowed, readSelectionText]);
 
   const dismiss = useCallback(() => {
     setOpen(false);
@@ -60,7 +64,7 @@ export function useTextSelectionActionMenu({
       return;
     }
 
-    const text = readSelectionText(selection);
+    const text = callbacksRef.current.readSelectionText(selection);
     if (!text) {
       dismiss();
       return;
@@ -71,7 +75,8 @@ export function useTextSelectionActionMenu({
       return;
     }
 
-    if (isSelectionAllowed && !isSelectionAllowed(selection, root)) {
+    const { isSelectionAllowed: checkAllowed } = callbacksRef.current;
+    if (checkAllowed && !checkAllowed(selection, root)) {
       dismiss();
       return;
     }
@@ -86,7 +91,7 @@ export function useTextSelectionActionMenu({
     setSelectionText(text);
     setAnchor(nextAnchor);
     setOpen(true);
-  }, [dismiss, enabled, isSelectionAllowed, readSelectionText, rootRef]);
+  }, [dismiss, enabled, rootRef]);
 
   const [previousEnabled, setPreviousEnabled] = useState(enabled);
   if (previousEnabled !== enabled) {
@@ -125,7 +130,7 @@ export function useTextSelectionActionMenu({
       if (!root) {
         return;
       }
-      const text = readSelectionText(selection);
+      const text = callbacksRef.current.readSelectionText(selection);
       if (!text || !root.contains(selection.anchorNode) || !root.contains(selection.focusNode)) {
         dismiss();
       }
@@ -143,17 +148,22 @@ export function useTextSelectionActionMenu({
       document.removeEventListener("touchend", onTouchEnd);
       document.removeEventListener("selectionchange", onSelectionChange);
     };
-  }, [dismiss, enabled, readSelectionText, rootRef, syncFromSelection]);
+  }, [dismiss, enabled, rootRef, syncFromSelection]);
 
   useEffect(() => {
     if (!enabled || !open) {
       return;
     }
+    let raf = 0;
     const onResize = () => {
-      syncFromSelection();
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(syncFromSelection);
     };
     window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener("resize", onResize);
+    };
   }, [enabled, open, syncFromSelection]);
 
   return {

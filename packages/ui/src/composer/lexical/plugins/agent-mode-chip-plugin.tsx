@@ -1,23 +1,14 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
 
 import type { DesktopAgentMode } from "../../agent-mode.js";
-import {
-  hasAgentModeSegment,
-  insertAgentModeSegment,
-  isAgentModeChipKind,
-  type AgentModeChipKind,
-} from "../../composer-agent-mode-segments.js";
+import { shouldPinAgentModeChip } from "../../composer-agent-mode-policy.js";
+import { hasAgentModeSegment, isAgentModeChipKind } from "../../composer-agent-mode-segments.js";
+import { segmentsEqual, type RichSegment } from "../../composer-segment-model.js";
 import { editorStateToRichSegments } from "../bridge/editor-to-rich-segments.js";
 import { richSegmentsToEditorState } from "../bridge/rich-segments-to-editor.js";
 import { normalizeComposerSegmentsPolicy } from "../composer-lexical-policy.js";
 import { composerHostSyncTagsForEditor } from "../host-sync.js";
-import {
-  mergeAdjacentTextSegments,
-  segmentsEqual,
-  type RichSegment,
-} from "../../composer-segment-model.js";
-import { shouldPinAgentModeChip } from "../../composer-agent-mode-policy.js";
 
 type AgentModeChipPluginProps = {
   agentMode: DesktopAgentMode;
@@ -40,97 +31,114 @@ export function AgentModeChipPlugin({
 }: AgentModeChipPluginProps) {
   const [editor] = useLexicalComposerContext();
   const prevAgentModeRef = useRef(agentMode);
-  const dismissedRef = useRef(agentModeChipDismissed);
+  const callbacksRef = useRef({
+    onSegmentsNormalized,
+    onAgentModeChipDismissChange,
+    onAgentModeChange,
+  });
 
-  useEffect(() => {
-    dismissedRef.current = agentModeChipDismissed;
-  }, [agentModeChipDismissed]);
+  useLayoutEffect(() => {
+    callbacksRef.current = {
+      onSegmentsNormalized,
+      onAgentModeChipDismissChange,
+      onAgentModeChange,
+    };
+  }, [onAgentModeChange, onAgentModeChipDismissChange, onSegmentsNormalized]);
 
   useEffect(() => {
     const prev = prevAgentModeRef.current;
     prevAgentModeRef.current = agentMode;
 
     if (!isAgentModeChipKind(agentMode)) {
-      if (isAgentModeChipKind(prev) && hasAgentModeSegment(editorStateToRichSegments(editor))) {
-        const raw = editorStateToRichSegments(editor);
-        const next = normalizeComposerSegmentsPolicy(raw, {
+      if (!isAgentModeChipKind(prev) || !hasAgentModeSegment(editorStateToRichSegments(editor))) {
+        return;
+      }
+      let cancelled = false;
+      let applied = false;
+      // Defer the editor write out of the effect window: with chip decorators the update
+      // makes @lexical/react flushSync synchronously, which React dev-mode flags in effects.
+      queueMicrotask(() => {
+        if (cancelled) {
+          return;
+        }
+        applied = true;
+        const currentRaw = editorStateToRichSegments(editor);
+        if (!hasAgentModeSegment(currentRaw)) {
+          return;
+        }
+        const next = normalizeComposerSegmentsPolicy(currentRaw, {
           agentMode,
           agentModeChipDismissed: true,
         });
-        queueMicrotask(() => {
-          skipEditorSyncRef.current = true;
+        skipEditorSyncRef.current = true;
+        try {
           richSegmentsToEditorState(next, editor, { tag: composerHostSyncTagsForEditor(editor) });
+        } finally {
           skipEditorSyncRef.current = false;
-          onSegmentsNormalized(next);
-          onAgentModeChange?.("agent");
-        });
-      }
-      return;
+        }
+        callbacksRef.current.onSegmentsNormalized(next);
+        callbacksRef.current.onAgentModeChange?.("agent");
+      });
+      return () => {
+        cancelled = true;
+        if (!applied) {
+          prevAgentModeRef.current = prev;
+        }
+      };
     }
 
-    if (prev === agentMode || dismissedRef.current) {
-      return;
-    }
-
-    const raw = editorStateToRichSegments(editor);
-    const { segments: inserted } = insertAgentModeSegment(
-      mergeAdjacentTextSegments(raw),
-      agentMode as AgentModeChipKind,
-    );
-    const next = normalizeComposerSegmentsPolicy(inserted, {
-      agentMode,
-      agentModeChipDismissed: dismissedRef.current,
-    });
-    if (segmentsEqual(next, raw)) {
-      return;
-    }
-    // Defer the editor write out of the effect window: with chip decorators the update
-    // makes @lexical/react flushSync synchronously, which React dev-mode flags in effects.
-    queueMicrotask(() => {
-      skipEditorSyncRef.current = true;
-      richSegmentsToEditorState(next, editor, { tag: composerHostSyncTagsForEditor(editor) });
-      skipEditorSyncRef.current = false;
-      dismissedRef.current = false;
-      onAgentModeChipDismissChange?.(false);
-      onSegmentsNormalized(next);
-    });
-  }, [
-    agentMode,
-    editor,
-    onAgentModeChange,
-    onAgentModeChipDismissChange,
-    onSegmentsNormalized,
-    skipEditorSyncRef,
-  ]);
-
-  useEffect(() => {
     if (!shouldPinAgentModeChip({ hostMode: agentMode, dismissed: agentModeChipDismissed })) {
       return;
     }
+
     const raw = editorStateToRichSegments(editor);
-    const next = normalizeComposerSegmentsPolicy(raw, {
+    const initialNext = normalizeComposerSegmentsPolicy(raw, {
       agentMode,
       agentModeChipDismissed,
     });
-    if (segmentsEqual(next, raw)) {
+    if (segmentsEqual(initialNext, raw)) {
       return;
     }
+
+    const isModeTransition = prev !== agentMode;
+    let cancelled = false;
+    let applied = false;
+    // Defer the editor write out of the effect window: with chip decorators the update
+    // makes @lexical/react flushSync synchronously, which React dev-mode flags in effects.
     queueMicrotask(() => {
+      if (cancelled) {
+        return;
+      }
+      applied = true;
+      const currentRaw = editorStateToRichSegments(editor);
+      const next = normalizeComposerSegmentsPolicy(currentRaw, {
+        agentMode,
+        agentModeChipDismissed,
+      });
+      if (segmentsEqual(next, currentRaw)) {
+        return;
+      }
       skipEditorSyncRef.current = true;
-      richSegmentsToEditorState(next, editor, { tag: composerHostSyncTagsForEditor(editor) });
-      skipEditorSyncRef.current = false;
-      if (!segmentsEqual(next, segmentsRef.current)) {
-        onSegmentsNormalized(next);
+      try {
+        richSegmentsToEditorState(next, editor, { tag: composerHostSyncTagsForEditor(editor) });
+      } finally {
+        skipEditorSyncRef.current = false;
+      }
+      if (isModeTransition) {
+        callbacksRef.current.onAgentModeChipDismissChange?.(false);
+        callbacksRef.current.onSegmentsNormalized(next);
+      } else if (!segmentsEqual(next, segmentsRef.current)) {
+        callbacksRef.current.onSegmentsNormalized(next);
       }
     });
-  }, [
-    agentMode,
-    agentModeChipDismissed,
-    editor,
-    onSegmentsNormalized,
-    segmentsRef,
-    skipEditorSyncRef,
-  ]);
+
+    return () => {
+      cancelled = true;
+      if (!applied) {
+        prevAgentModeRef.current = prev;
+      }
+    };
+  }, [agentMode, agentModeChipDismissed, editor, segmentsRef, skipEditorSyncRef]);
 
   return null;
 }

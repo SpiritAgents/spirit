@@ -1,4 +1,10 @@
-import { useEffect, useState, type CSSProperties, type ComponentPropsWithoutRef } from "react";
+import {
+  useEffect,
+  useMemo,
+  useState,
+  type CSSProperties,
+  type ComponentPropsWithoutRef,
+} from "react";
 import { useTranslation } from "react-i18next";
 
 import type { ReadLocalImagePreview } from "./media-types.js";
@@ -45,15 +51,40 @@ export function MarkdownImageSource({
   localImageAllowedRootDir,
   ...props
 }: ComponentPropsWithoutRef<"source"> & MarkdownImagePreviewProps) {
-  const [resolved, setResolved] = useState<{ input?: string; value: string } | null>(null);
+  const classifiedCandidates = useMemo(
+    () =>
+      parseMarkdownImageSrcSet(srcSet ?? "").map(({ src, descriptor }) => ({
+        src,
+        descriptor,
+        kind: classifyMarkdownImageSrc(src),
+      })),
+    [srcSet],
+  );
+  const needsAsyncResolve = classifiedCandidates.some(
+    ({ kind }) => kind === "managed" || kind === "local",
+  );
+  const syncSrcSet = useMemo(() => {
+    if (needsAsyncResolve) {
+      return undefined;
+    }
+    const remoteCandidates = classifiedCandidates
+      .filter(({ kind }) => kind === "remote")
+      .map(({ src, descriptor }) => `${src}${descriptor ? ` ${descriptor}` : ""}`);
+    return remoteCandidates.length > 0 ? remoteCandidates.join(", ") : undefined;
+  }, [classifiedCandidates, needsAsyncResolve]);
+
+  const requestKey = `${srcSet ?? ""}\u0000${localImageBaseDir ?? ""}\u0000${localImageAllowedRootDir ?? ""}`;
+  const [resolved, setResolved] = useState<{ key: string; value: string } | null>(null);
 
   useEffect(() => {
+    if (!needsAsyncResolve) {
+      return;
+    }
     let cancelled = false;
     void Promise.all(
-      parseMarkdownImageSrcSet(srcSet ?? "").map(async ({ src, descriptor }) => {
+      classifiedCandidates.map(async ({ src, descriptor, kind }) => {
         let resolvedSrc: string | null = null;
         try {
-          const kind = classifyMarkdownImageSrc(src);
           if (kind === "remote") {
             resolvedSrc = src;
           } else if (kind === "managed" && isManagedGeneratedImageRef(src)) {
@@ -76,7 +107,7 @@ export function MarkdownImageSource({
     ).then((candidates) => {
       if (!cancelled) {
         setResolved({
-          input: srcSet,
+          key: requestKey,
           value: candidates.filter((candidate) => candidate !== null).join(", "),
         });
       }
@@ -85,20 +116,23 @@ export function MarkdownImageSource({
       cancelled = true;
     };
   }, [
-    srcSet,
-    readManagedImagePreviewDataUrl,
-    readLocalImagePreviewDataUrl,
-    localImageBaseDir,
+    classifiedCandidates,
     localImageAllowedRootDir,
+    localImageBaseDir,
+    needsAsyncResolve,
+    readLocalImagePreviewDataUrl,
+    readManagedImagePreviewDataUrl,
+    requestKey,
   ]);
 
   // Picture sources override img.src; unresolved local candidates must not reach the browser.
-  return (
-    <source
-      {...props}
-      srcSet={resolved?.input === srcSet ? resolved?.value || undefined : undefined}
-    />
-  );
+  const effectiveSrcSet = needsAsyncResolve
+    ? resolved?.key === requestKey
+      ? resolved.value || undefined
+      : undefined
+    : syncSrcSet;
+
+  return <source {...props} srcSet={effectiveSrcSet} />;
 }
 
 export function MarkdownImage({
