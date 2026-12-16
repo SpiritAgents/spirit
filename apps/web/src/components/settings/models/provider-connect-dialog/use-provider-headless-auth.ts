@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
 
 import { isLocalLoopbackHost } from "@/lib/provider-model-profiles";
 import type {
@@ -87,35 +87,26 @@ export function useProviderHeadlessAuth({
   const authSessionIdRef = useRef<string | null>(null);
   const authAttemptRef = useRef(0);
   const openedAuthUrlsRef = useRef(new Set<string>());
-  const autoAuthLaunchedRef = useRef(false);
 
-  const getInitialAuthConfigRef = useRef(getInitialAuthConfig);
-  useLayoutEffect(() => {
-    getInitialAuthConfigRef.current = getInitialAuthConfig;
-  }, [getInitialAuthConfig]);
-
-  const cancelRunningAuth = useCallback(() => {
+  const abortAuthAttempt = useCallback(() => {
     authAttemptRef.current += 1;
     onInvalidateDialogRun();
     const sessionId = authSessionIdRef.current;
     authSessionIdRef.current = null;
-    setAuthRunning(false);
-    setCheckingModels(false);
     if (sessionId) {
       void onProviderAuthCancel({ sessionId }).catch(() => undefined);
     }
-  }, [onInvalidateDialogRun, onProviderAuthCancel, setCheckingModels]);
+    return authAttemptRef.current;
+  }, [onInvalidateDialogRun, onProviderAuthCancel]);
 
-  const startHeadlessAuth = useCallback(
-    async (baseConfig: Record<string, unknown>) => {
-      cancelRunningAuth();
-      const attempt = authAttemptRef.current;
-      openedAuthUrlsRef.current.clear();
-      setPhase("auth");
-      setErrorState(null);
-      setAuthStep(null);
-      setAuthRunning(true);
+  const cancelRunningAuth = useCallback(() => {
+    abortAuthAttempt();
+    setAuthRunning(false);
+    setCheckingModels(false);
+  }, [abortAuthAttempt, setCheckingModels]);
 
+  const runAuthAttempt = useCallback(
+    async (attempt: number, baseConfig: Record<string, unknown>) => {
       const loopbackAvailable = isLocalLoopbackHost();
 
       try {
@@ -136,6 +127,8 @@ export function useProviderHeadlessAuth({
         }
 
         authSessionIdRef.current = current.sessionId;
+        setAuthRunning(true);
+        setErrorState(null);
         const resolvedInstanceId = current.instanceId;
         let mergedConfig: Record<string, unknown> = {
           ...baseConfig,
@@ -227,7 +220,6 @@ export function useProviderHeadlessAuth({
       }
     },
     [
-      cancelRunningAuth,
       completeAfterConnect,
       connectedInSessionRef,
       existingInstanceId,
@@ -242,48 +234,60 @@ export function useProviderHeadlessAuth({
       providerId,
       setCheckingModels,
       setErrorState,
-      setPhase,
     ],
   );
 
+  const startHeadlessAuth = useCallback(
+    async (baseConfig: Record<string, unknown>) => {
+      cancelRunningAuth();
+      const attempt = authAttemptRef.current;
+      openedAuthUrlsRef.current.clear();
+      setPhase("auth");
+      setErrorState(null);
+      setAuthStep(null);
+      setAuthRunning(true);
+      await runAuthAttempt(attempt, baseConfig);
+    },
+    [cancelRunningAuth, runAuthAttempt, setErrorState, setPhase],
+  );
+
+  const launchAutoAuth = useEffectEvent(() => {
+    const attempt = abortAuthAttempt();
+    openedAuthUrlsRef.current.clear();
+    void runAuthAttempt(attempt, getInitialAuthConfig());
+    return attempt;
+  });
+
+  const cancelAutoAuthAttempt = useEffectEvent((attempt: number) => {
+    if (authAttemptRef.current === attempt) {
+      abortAuthAttempt();
+    }
+  });
+
+  const cancelAuthOnCloseOrUnmount = useEffectEvent(() => {
+    cancelRunningAuth();
+  });
+
   // Auto-launch headless authorization immediately when no required pre-fields exist
   useEffect(() => {
-    if (!open || !autoStartAuth || phase !== "auth" || autoAuthLaunchedRef.current) {
+    if (!open || !autoStartAuth || phase !== "auth") {
       return;
     }
-    autoAuthLaunchedRef.current = true;
-    void startHeadlessAuth(getInitialAuthConfigRef.current());
+    const attempt = launchAutoAuth();
     return () => {
-      autoAuthLaunchedRef.current = false;
+      cancelAutoAuthAttempt(attempt);
     };
-  }, [autoStartAuth, open, phase, startHeadlessAuth]);
+  }, [autoStartAuth, open, phase]);
 
-  // Cancel any in-flight auth session when dialog closes
+  // Cancel any in-flight auth session when dialog closes or unmounts
   useEffect(() => {
     if (!open) {
-      authAttemptRef.current += 1;
-      onInvalidateDialogRun();
-      const sessionId = authSessionIdRef.current;
-      authSessionIdRef.current = null;
-      if (sessionId) {
-        void onProviderAuthCancel({ sessionId }).catch(() => undefined);
-      }
+      return;
     }
-  }, [onInvalidateDialogRun, onProviderAuthCancel, open]);
-
-  // Cancel any in-flight auth session when dialog unmounts
-  useEffect(
-    () => () => {
-      authAttemptRef.current += 1;
-      onInvalidateDialogRun();
-      const sessionId = authSessionIdRef.current;
-      authSessionIdRef.current = null;
-      if (sessionId) {
-        void onProviderAuthCancel({ sessionId }).catch(() => undefined);
-      }
-    },
-    [onInvalidateDialogRun, onProviderAuthCancel],
-  );
+    return () => {
+      cancelAuthOnCloseOrUnmount();
+    };
+  }, [open]);
 
   return {
     authStep,

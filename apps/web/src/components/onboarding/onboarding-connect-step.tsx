@@ -1,5 +1,5 @@
 import { Search } from "@spiritagent/icons/search";
-import { useEffect, useRef, useState } from "react";
+import { useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ProviderConnectDialog } from "@/components/settings/models/provider-connect-dialog";
@@ -83,6 +83,10 @@ export function OnboardingConnectControls({
   const providerListRef = useRef<HTMLDivElement>(null);
   const [hasMoreBelow, setHasMoreBelow] = useState(() => pinnedBottomFade ?? false);
   const [scrollRoot, setScrollRoot] = useState<HTMLDivElement | null>(null);
+  const lastReportedBottomFadeRef = useRef<boolean | null>(null);
+  const notifyBottomFadeChange = useEffectEvent((next: boolean) => {
+    onBottomFadeChange?.(next);
+  });
 
   const filteredProviders = filterProviderRows(
     providerRowsFromCatalog(providerCatalog, i18n.resolvedLanguage ?? i18n.language),
@@ -99,7 +103,7 @@ export function OnboardingConnectControls({
     setConnectDialogOpen(true);
   };
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (freezeBottomFade) {
       return;
     }
@@ -112,7 +116,10 @@ export function OnboardingConnectControls({
         filteredProviders.length > 0 &&
         viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight > 1;
       setHasMoreBelow(next);
-      onBottomFadeChange?.(next);
+      if (lastReportedBottomFadeRef.current !== next) {
+        lastReportedBottomFadeRef.current = next;
+        notifyBottomFadeChange(next);
+      }
     };
     update();
     viewport.addEventListener("scroll", update, { passive: true });
@@ -125,7 +132,7 @@ export function OnboardingConnectControls({
       viewport.removeEventListener("scroll", update);
       observer.disconnect();
     };
-  }, [filteredProviders.length, freezeBottomFade, onBottomFadeChange, scrollRoot]);
+  }, [filteredProviders.length, freezeBottomFade, scrollRoot]);
 
   return (
     <div className="flex min-h-0 w-full flex-1 flex-col items-center">

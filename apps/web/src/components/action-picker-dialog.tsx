@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ActionPickerRow } from "@/components/action-picker-row";
@@ -31,7 +31,6 @@ import {
   subscribeLanguagePreference,
 } from "@/lib/i18n";
 import { DESKTOP_COMMAND_PALETTE_ITEM_CLASS } from "@/lib/desktop-chrome";
-import { RADIX_OVERLAY_CLOSE_MS } from "@spiritagent/ui/overlay-motion";
 import { cn } from "@spiritagent/ui/cn";
 
 type ActionPickerDialogProps = {
@@ -49,6 +48,10 @@ function actionPaletteItemValue(item: ActionPaletteItem): string {
   return item.id;
 }
 
+function subscribeLocalePreference(onStoreChange: () => void): () => void {
+  return subscribeLanguagePreference(() => onStoreChange());
+}
+
 export function ActionPickerDialog({
   open,
   onOpenChange,
@@ -64,29 +67,20 @@ export function ActionPickerDialog({
   const [query, setQuery] = useState("");
   const [view, setView] = useState<ActionPaletteView>("root");
   const [commandValue, setCommandValue] = useState("");
-  const [localePreference, setLocalePreference] = useState(getStoredLanguagePreference);
+  const localePreference = useSyncExternalStore(
+    subscribeLocalePreference,
+    getStoredLanguagePreference,
+  );
   const commandListWheelHoverRef = useCommandListWheelHover();
   const [previousOpen, setPreviousOpen] = useState(open);
   if (previousOpen !== open) {
     setPreviousOpen(open);
     if (open) {
-      setLocalePreference(getStoredLanguagePreference());
-    }
-  }
-
-  useEffect(() => subscribeLanguagePreference(setLocalePreference), []);
-
-  useEffect(() => {
-    if (open) {
-      return;
-    }
-    const timeoutId = window.setTimeout(() => {
       setQuery("");
       setView("root");
       setCommandValue("");
-    }, RADIX_OVERLAY_CLOSE_MS);
-    return () => window.clearTimeout(timeoutId);
-  }, [open]);
+    }
+  }
 
   const items = useMemo(
     () =>
@@ -103,7 +97,7 @@ export function ActionPickerDialog({
 
   // cmdk keeps a stale value after view switches (old item id no longer in list),
   // and skips its internal select-first path while value is truthy. Re-bind to first item.
-  if (open) {
+  if (open && previousOpen === open) {
     const visibleIds = new Set(items.map((item) => actionPaletteItemValue(item)));
     const first = items[0];
     const nextCommandValue = visibleIds.has(commandValue)

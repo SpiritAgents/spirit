@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@spiritagent/ui/button";
@@ -26,27 +26,19 @@ import { RovingFocusGroup, RovingFocusItem } from "@spiritagent/ui/roving-focus-
 
 /** Bridges the coordinator's synchronous instance-limit prompt into React state. */
 export function TaskInstanceLimitDialog() {
+  const activePrompt = useSyncExternalStore(
+    subscribeTaskInstanceLimitPrompt,
+    getTaskInstanceLimitPrompt,
+  );
   // Visibility and payload are decoupled so the content (label, instance list)
   // survives the close animation instead of blanking the moment the prompt
   // resolves — the same pattern as the sidebar delete dialog.
-  const [prompt, setPrompt] = useState<TaskInstanceLimitPrompt | undefined>(() =>
-    getTaskInstanceLimitPrompt(),
-  );
-  const [open, setOpen] = useState(() => prompt !== undefined);
-
-  useEffect(
-    () =>
-      subscribeTaskInstanceLimitPrompt(() => {
-        const next = getTaskInstanceLimitPrompt();
-        if (next) {
-          setPrompt(next);
-          setOpen(true);
-        } else {
-          setOpen(false);
-        }
-      }),
-    [],
-  );
+  const [lastPrompt, setLastPrompt] = useState<TaskInstanceLimitPrompt | undefined>(activePrompt);
+  if (activePrompt !== undefined && activePrompt !== lastPrompt) {
+    setLastPrompt(activePrompt);
+  }
+  const prompt = activePrompt ?? lastPrompt;
+  const open = activePrompt !== undefined;
 
   const choose = (choice: TaskInstanceLimitChoice): void => {
     resolveTaskInstanceLimitPrompt(choice);

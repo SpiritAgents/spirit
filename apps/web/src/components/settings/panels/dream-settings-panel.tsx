@@ -54,14 +54,13 @@ export function DreamSettingsPanel({
     key: string;
     items: DesktopDreamOverviewItem[];
   } | null>(null);
-  const [dreamsLoading, setDreamsLoading] = useState(false);
+  const dreamsLoading = dreamResult?.key !== dreamsRequestKey;
   const dreamItems = dreamResult?.key === dreamsRequestKey ? dreamResult.items : [];
 
   useEffect(() => {
     let cancelled = false;
 
     const loadDreams = async () => {
-      setDreamsLoading(true);
       try {
         const items = await onListDreamsOverview();
         if (!cancelled) {
@@ -70,10 +69,6 @@ export function DreamSettingsPanel({
       } catch {
         if (!cancelled) {
           setDreamResult({ key: dreamsRequestKey, items: [] });
-        }
-      } finally {
-        if (!cancelled) {
-          setDreamsLoading(false);
         }
       }
     };

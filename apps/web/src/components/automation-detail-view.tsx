@@ -112,50 +112,112 @@ export function AutomationDetailView({
 }: AutomationDetailViewProps) {
   const { t } = useTranslation();
   const [activeTab, setActiveTab] = useState<AutomationDetailTab>("history");
-  const [detail, setDetail] = useState<DesktopAutomationDetail | undefined>();
-  const [loading, setLoading] = useState(true);
-  const showInitialLoadingRef = useRef(true);
-  const initialLoadingAutomationIdRef = useRef(automationId);
+  const [detailState, setDetailState] = useState<{
+    automationId: string;
+    detail: DesktopAutomationDetail | undefined;
+  }>();
+  const [loadingState, setLoadingState] = useState<{
+    automationId: string;
+    loading: boolean;
+  }>({ automationId, loading: true });
+  const requestIdRef = useRef(0);
+  const loadedAutomationIdRef = useRef<string | null>(null);
+  const activeAutomationIdRef = useRef(automationId);
+  const latestRefreshRef = useRef<{
+    automationId: string;
+    requestId: number;
+    promise: Promise<void>;
+  } | null>(null);
+
+  useLayoutEffect(() => {
+    activeAutomationIdRef.current = automationId;
+  }, [automationId]);
   const [previousAutomationId, setPreviousAutomationId] = useState(automationId);
   if (previousAutomationId !== automationId) {
     setPreviousAutomationId(automationId);
     setActiveTab("history");
   }
-  useLayoutEffect(() => {
-    if (initialLoadingAutomationIdRef.current !== automationId) {
-      initialLoadingAutomationIdRef.current = automationId;
-      showInitialLoadingRef.current = true;
-    }
-  }, [automationId]);
+
+  const listFallback = snapshot?.automationsList.find((item) => item.id === automationId);
+  const listEntryVersionKey = listFallback
+    ? `${listFallback.updatedAtUnixMs}:${listFallback.lastRunAtUnixMs ?? ""}:${listFallback.enabled}:${listFallback.title}:${listFallback.scheduleLabel}:${listFallback.triggerError ?? ""}`
+    : "";
 
   const refresh = useCallback(
-    async (options?: { silent?: boolean }) => {
+    async (options?: { silent?: boolean; rethrow?: boolean }) => {
+      const requestId = ++requestIdRef.current;
+      const targetAutomationId = automationId;
       const silent = options?.silent === true;
+      const rethrow = options?.rethrow === true;
       if (!silent) {
-        setLoading(true);
+        setLoadingState({ automationId: targetAutomationId, loading: true });
       }
-      try {
-        const next = await getAutomation(automationId);
-        setDetail(next);
-      } finally {
-        if (!silent) {
-          setLoading(false);
+      const run = (async () => {
+        try {
+          const next = await getAutomation(targetAutomationId);
+          if (requestId === requestIdRef.current) {
+            loadedAutomationIdRef.current = targetAutomationId;
+            setDetailState({ automationId: targetAutomationId, detail: next });
+            return;
+          }
+        } catch (error) {
+          if (requestId === requestIdRef.current) {
+            throw error;
+          }
+        } finally {
+          if (requestId === requestIdRef.current) {
+            setLoadingState((current) =>
+              current.automationId === targetAutomationId && !current.loading
+                ? current
+                : { automationId: targetAutomationId, loading: false },
+            );
+          }
         }
+
+        let awaitedRequestId = requestId;
+        while (activeAutomationIdRef.current === targetAutomationId) {
+          const latest = latestRefreshRef.current;
+          if (
+            !latest ||
+            latest.automationId !== targetAutomationId ||
+            latest.requestId <= awaitedRequestId
+          ) {
+            break;
+          }
+          awaitedRequestId = latest.requestId;
+          await latest.promise;
+        }
+      })();
+
+      latestRefreshRef.current = {
+        automationId: targetAutomationId,
+        requestId,
+        promise: run,
+      };
+
+      if (!rethrow) {
+        await run.catch(() => {
+          // Keep current detail state on transient fetch errors; loading still settles in finally.
+        });
+        return;
       }
+      await run;
     },
     [automationId, getAutomation],
   );
 
   useEffect(() => {
-    const hasListDefinition =
-      snapshot?.automationsList.some((item) => item.id === automationId) === true;
-    void refresh({ silent: !showInitialLoadingRef.current && hasListDefinition }).finally(() => {
-      showInitialLoadingRef.current = false;
-    });
-  }, [automationId, refresh, snapshot?.automationsList]);
+    const hasListDefinition = listEntryVersionKey.length > 0;
+    const silent = loadedAutomationIdRef.current === automationId && hasListDefinition;
+    void refresh({ silent });
+    return () => {
+      requestIdRef.current += 1;
+    };
+  }, [automationId, listEntryVersionKey, refresh]);
 
+  const detail = detailState?.automationId === automationId ? detailState.detail : undefined;
+  const loading = loadingState.automationId === automationId ? loadingState.loading : true;
   const definition = detail?.definition;
-  const listFallback = snapshot?.automationsList.find((item) => item.id === automationId);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -195,6 +257,7 @@ export function AutomationDetailView({
             ) : null}
             {activeTab === "settings" ? (
               <AutomationSettingsPanel
+                key={automationId}
                 automationId={automationId}
                 definition={definition}
                 snapshot={snapshot}
@@ -208,7 +271,7 @@ export function AutomationDetailView({
                 triggerRuntime={triggerRuntime}
                 onSave={async (patch) => {
                   await updateAutomation(automationId, patch);
-                  await refresh({ silent: true });
+                  await refresh({ silent: true, rethrow: true });
                 }}
               />
             ) : null}

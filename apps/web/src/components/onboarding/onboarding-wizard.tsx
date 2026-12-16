@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useId,
   useLayoutEffect,
   useRef,
@@ -152,13 +153,6 @@ export function OnboardingWizard({
   const [doneBusy, setDoneBusy] = useState(false);
   const [doneError, setDoneError] = useState<string | null>(null);
   const doneBusyRef = useRef(false);
-  const mountedRef = useRef(true);
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
   /**
    * Most recent navigation direction. Must be independent state rather than derived from
    * leavingStep: a derived value would fall back once the exiting node is cleared, renaming the
@@ -234,22 +228,16 @@ export function OnboardingWizard({
     setDoneError(null);
     try {
       const result = await onDone();
-      if (mountedRef.current && result === false) {
+      if (result === false) {
         setDoneError(t("onboarding.saveFailed"));
       }
     } catch (error) {
-      if (mountedRef.current) {
-        setDoneError(
-          error instanceof Error && error.message.trim()
-            ? error.message
-            : t("onboarding.saveFailed"),
-        );
-      }
+      setDoneError(
+        error instanceof Error && error.message.trim() ? error.message : t("onboarding.saveFailed"),
+      );
     } finally {
       doneBusyRef.current = false;
-      if (mountedRef.current) {
-        setDoneBusy(false);
-      }
+      setDoneBusy(false);
     }
   }, [onDone, t]);
 
@@ -263,63 +251,54 @@ export function OnboardingWizard({
     heading?.focus({ preventScroll: true });
   }, [active, phase, step]);
 
-  const swipeTrackerRef = useRef<ReturnType<typeof createOnboardingTrackpadSwipeTracker> | null>(
-    null,
-  );
+  const handleEnterAdvance = useEffectEvent((event: KeyboardEvent) => {
+    if (!shouldTriggerOnboardingEnterAdvance(event)) {
+      return;
+    }
+    event.preventDefault();
+    if (step < 4) {
+      goToStep((step + 1) as OnboardingStep);
+    } else {
+      void handleDone();
+    }
+  });
 
   useEffect(() => {
     if (!active || phase !== "running") {
       return;
     }
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (!shouldTriggerOnboardingEnterAdvance(event)) {
-        return;
-      }
-      event.preventDefault();
-      if (step < 4) {
-        goToStep((step + 1) as OnboardingStep);
-      } else {
-        void handleDone();
-      }
+      handleEnterAdvance(event);
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [active, goToStep, handleDone, phase, step]);
-
-  useEffect(() => {
-    if (!active || phase !== "running" || !isMacDesktopPlatform()) {
-      swipeTrackerRef.current?.reset();
-      return;
-    }
-    return () => {
-      swipeTrackerRef.current?.reset();
-    };
   }, [active, phase]);
 
+  const handleTrackpadSwipe = useEffectEvent((swipeDirection: StepDirection) => {
+    if (swipeDirection === "forward" && step < 4) {
+      goToStep((step + 1) as OnboardingStep);
+    } else if (swipeDirection === "backward" && step > 1) {
+      goToStep((step - 1) as OnboardingStep);
+    }
+  });
+
   useEffect(() => {
     if (!active || phase !== "running" || !isMacDesktopPlatform()) {
       return;
     }
-    if (!swipeTrackerRef.current) {
-      swipeTrackerRef.current = createOnboardingTrackpadSwipeTracker();
-    }
-    const tracker = swipeTrackerRef.current;
+    const tracker = createOnboardingTrackpadSwipeTracker();
     const handleWheel = (event: WheelEvent) => {
       const swipeDirection = tracker.handleWheel(event);
-      if (!swipeDirection) {
-        return;
-      }
-      if (swipeDirection === "forward" && step < 4) {
-        goToStep((step + 1) as OnboardingStep);
-      } else if (swipeDirection === "backward" && step > 1) {
-        goToStep((step - 1) as OnboardingStep);
+      if (swipeDirection) {
+        handleTrackpadSwipe(swipeDirection);
       }
     };
     window.addEventListener("wheel", handleWheel, { passive: true });
     return () => {
       window.removeEventListener("wheel", handleWheel);
+      tracker.reset();
     };
-  }, [active, goToStep, phase, step]);
+  }, [active, phase]);
 
   if (phase === "gone") {
     return null;

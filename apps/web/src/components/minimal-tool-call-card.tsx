@@ -702,24 +702,31 @@ export function ExecuteToolExpandedBody({
   const outputPath = task?.outputPath;
   const taskRunning = task !== undefined && task.endedAtUnixMs === undefined;
   const [savedOutput, setSavedOutput] = useState<{ path: string; text: string }>();
-  const [outputError, setOutputError] = useState<string>();
+  const [outputError, setOutputError] = useState<{ path: string; message: string }>();
 
   useEffect(() => {
     if (!open || !outputPath || !readHostTextFile) return;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let consecutiveErrors = 0;
     const read = async () => {
+      let delayMs = 1_000;
       try {
         const result = await readHostTextFile(outputPath);
         if (cancelled) return;
+        consecutiveErrors = 0;
         setSavedOutput({ path: outputPath, text: result.text });
         setOutputError(undefined);
       } catch (error) {
         if (cancelled) return;
-        setOutputError(error instanceof Error ? error.message : String(error));
-        return;
+        consecutiveErrors += 1;
+        setOutputError({
+          path: outputPath,
+          message: error instanceof Error ? error.message : String(error),
+        });
+        delayMs = Math.min(10_000, 1_000 * 2 ** Math.min(consecutiveErrors, 4));
       }
-      if (!cancelled && taskRunning) timer = setTimeout(read, 1_000);
+      if (!cancelled && taskRunning) timer = setTimeout(read, delayMs);
     };
     void read();
     return () => {
@@ -743,7 +750,7 @@ export function ExecuteToolExpandedBody({
   }, [tool.outputExcerpt, task, tool.backgroundTaskOutput, savedOutput]);
 
   const displayedOutputError =
-    outputError ??
+    (outputError && outputError.path === outputPath ? outputError.message : undefined) ??
     (savedOutput?.path === outputPath ? undefined : tool.taskNotification?.outputError);
 
   return (

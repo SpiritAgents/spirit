@@ -228,12 +228,14 @@ export function DesktopLayoutChromeBar({
     });
   }, []);
 
+  const hasNewThreadChrome = Boolean(onNewThread) && showThreadSidebarToggle;
+
   useEffect(() => {
-    if (!onNewThread || !showThreadSidebarToggle) {
+    if (!hasNewThreadChrome) {
       return;
     }
     return registerNewThreadChrome();
-  }, [onNewThread, registerNewThreadChrome, showThreadSidebarToggle]);
+  }, [hasNewThreadChrome, registerNewThreadChrome]);
 
   const sidebarToggleSlot = (
     <>

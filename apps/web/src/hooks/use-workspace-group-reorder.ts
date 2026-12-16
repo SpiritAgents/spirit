@@ -183,10 +183,6 @@ export function useWorkspaceGroupReorder({
   }, [detachWindowDragListeners]);
 
   useEffect(() => {
-    orderRef.current = order;
-  }, [order]);
-
-  useEffect(() => {
     const root = document.documentElement;
 
     if (draggingGroupId !== null) {
@@ -215,6 +211,8 @@ export function useWorkspaceGroupReorder({
   }, [draggingGroupId, pressingGroupId]);
 
   useLayoutEffect(() => {
+    orderRef.current = order;
+
     const pending = pendingFlipRef.current;
 
     if (!pending) {

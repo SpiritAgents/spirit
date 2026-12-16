@@ -301,7 +301,7 @@ function AutomationTriggerMenuPage({
   const { t } = useTranslation();
   const [query, setQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
-  const [sessionId] = useState(() => crypto.randomUUID());
+  const sessionIdRef = useRef("");
   const generationRef = useRef(0);
   const nextPageRef = useRef(1);
   const sentinelRef = useRef<HTMLDivElement>(null);
@@ -363,15 +363,14 @@ function AutomationTriggerMenuPage({
     }));
   }, []);
 
-  const resolveMenuPage = useEffectEvent(
-    (request: { kind: string; path: string[]; query: string }, page: number) =>
-      runtime.resolveMenu({
-        kind: request.kind,
-        sessionId,
-        path: request.path,
-        query: request.query,
-        page,
-      }),
+  const resolveMenuPage = useEffectEvent((page: number) =>
+    runtime.resolveMenu({
+      kind: contribution.kind,
+      sessionId: sessionIdRef.current,
+      path,
+      query: debouncedQuery,
+      page,
+    }),
   );
 
   const loadNextPage = useEffectEvent(() => {
@@ -384,7 +383,7 @@ function AutomationTriggerMenuPage({
       loadingMore: true,
       error: false,
     }));
-    void resolveMenuPage({ kind: contribution.kind, path, query: debouncedQuery }, page).then(
+    void resolveMenuPage(page).then(
       (result) => applyResolvedPage(generation, requestKey, page, true, result),
       () => applyFailedPage(generation, requestKey, true),
     );
@@ -405,7 +404,7 @@ function AutomationTriggerMenuPage({
     void runtime
       .resolveMenu({
         kind: contribution.kind,
-        sessionId,
+        sessionId: sessionIdRef.current,
         path,
         query: debouncedQuery,
         page: 1,
@@ -416,33 +415,33 @@ function AutomationTriggerMenuPage({
       );
   };
 
-  useEffect(() => {
-    const parsedPath = JSON.parse(pathKey) as string[];
-    const generation = ++generationRef.current;
-    nextPageRef.current = 1;
-    void resolveMenuPage(
-      { kind: contribution.kind, path: parsedPath, query: debouncedQuery },
-      1,
-    ).then(
-      (result) => applyResolvedPage(generation, queryKey, 1, false, result),
-      () => applyFailedPage(generation, queryKey, false),
-    );
-  }, [applyFailedPage, applyResolvedPage, contribution.kind, debouncedQuery, pathKey, queryKey]);
-
-  const cancelMenuOnUnmount = useEffectEvent(() => {
-    void runtime.cancelMenu({ sessionId });
+  const cancelMenuSession = useEffectEvent((sessionId: string) => {
+    void runtime.cancelMenu({ sessionId }).catch(() => undefined);
   });
 
   useEffect(() => {
+    const sessionId = crypto.randomUUID();
+    sessionIdRef.current = sessionId;
     return () => {
-      generationRef.current += 1;
-      cancelMenuOnUnmount();
+      cancelMenuSession(sessionId);
     };
   }, []);
 
   useEffect(() => {
+    const generation = ++generationRef.current;
+    nextPageRef.current = 1;
+    void resolveMenuPage(1).then(
+      (result) => applyResolvedPage(generation, queryKey, 1, false, result),
+      () => applyFailedPage(generation, queryKey, false),
+    );
+    return () => {
+      generationRef.current += 1;
+    };
+  }, [applyFailedPage, applyResolvedPage, queryKey]);
+
+  useEffect(() => {
     const sentinel = sentinelRef.current;
-    if (!sentinel || !pageInfo.hasMore || loadingMore) return;
+    if (!sentinel || !pageInfo.hasMore || loadingMore || error) return;
     const observer = new IntersectionObserver((entries) => {
       if (entries.some((entry) => entry.isIntersecting)) {
         loadNextPage();
@@ -450,7 +449,7 @@ function AutomationTriggerMenuPage({
     });
     observer.observe(sentinel);
     return () => observer.disconnect();
-  }, [pageInfo.hasMore, loadingMore]);
+  }, [pageInfo.hasMore, loadingMore, error]);
 
   const searchPlaceholder = pageInfo.searchPlaceholder;
 
@@ -501,7 +500,7 @@ function AutomationTriggerMenuPage({
               />
             ))
           )}
-          {pageInfo.hasMore ? (
+          {pageInfo.hasMore && !error ? (
             <div ref={sentinelRef} className="px-2 py-2 text-xs text-muted-foreground">
               {loadingMore ? t("common.loading") : null}
             </div>

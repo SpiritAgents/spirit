@@ -11,48 +11,63 @@ import { SPIRIT_SHIKI_PLUS_THEMES } from "@spiritagent/ui/rendering/spirit-shiki
 import { cn } from "@spiritagent/ui/cn";
 
 const SHIKI_HIGHLIGHT_THEMES = [...SPIRIT_SHIKI_PLUS_THEMES] as ["light-plus", "dark-plus"];
+const MAX_HIGHLIGHT_CACHE_ENTRIES = 500;
+const highlightedTokensCache = new Map<string, TokensResult>();
+
+function setCachedHighlight(key: string, result: TokensResult): void {
+  highlightedTokensCache.delete(key);
+  highlightedTokensCache.set(key, result);
+  if (highlightedTokensCache.size > MAX_HIGHLIGHT_CACHE_ENTRIES) {
+    const oldest = highlightedTokensCache.keys().next().value;
+    if (oldest !== undefined) {
+      highlightedTokensCache.delete(oldest);
+    }
+  }
+}
 
 function useShikiToolCodeHighlight(code: string, language: BundledLanguage): TokensResult {
   const normalizedCode = useMemo(() => trimTrailingNewlines(code), [code]);
   const plainResult = useMemo(() => plainHighlightResult(normalizedCode), [normalizedCode]);
   const requestKey = `${language}\u0000${normalizedCode}`;
-  const [highlighted, setHighlighted] = useState<{ key: string; result: TokensResult }>({
-    key: requestKey,
-    result: plainResult,
-  });
+  const cachedResult = highlightedTokensCache.get(requestKey);
+  const [highlighted, setHighlighted] = useState<{ key: string; result: TokensResult } | null>(
+    null,
+  );
   const supportsLanguage = spiritShikiCodePlugin.supportsLanguage(language);
 
   useEffect(() => {
-    if (!supportsLanguage) {
+    if (!supportsLanguage || cachedResult) {
       return;
     }
 
     let cancelled = false;
 
+    const commit = (result: TokensResult) => {
+      setCachedHighlight(requestKey, result);
+      if (!cancelled) {
+        setHighlighted({ key: requestKey, result });
+      }
+    };
+
     const syncResult = spiritShikiCodePlugin.highlight(
       { code: normalizedCode, language, themes: SHIKI_HIGHLIGHT_THEMES },
       (highlightedResult) => {
-        if (cancelled) {
-          return;
-        }
-        setHighlighted({ key: requestKey, result: highlightedResult as TokensResult });
+        commit(highlightedResult as TokensResult);
       },
     );
     if (syncResult) {
-      queueMicrotask(() => {
-        if (cancelled) {
-          return;
-        }
-        setHighlighted({ key: requestKey, result: syncResult as TokensResult });
-      });
+      commit(syncResult as TokensResult);
     }
 
     return () => {
       cancelled = true;
     };
-  }, [normalizedCode, requestKey, supportsLanguage, language]);
+  }, [cachedResult, normalizedCode, requestKey, supportsLanguage, language]);
 
-  return highlighted.key === requestKey ? highlighted.result : plainResult;
+  if (cachedResult) {
+    return cachedResult;
+  }
+  return highlighted?.key === requestKey ? highlighted.result : plainResult;
 }
 
 export function ShellToolCommandHighlight({ command }: { command: string }) {

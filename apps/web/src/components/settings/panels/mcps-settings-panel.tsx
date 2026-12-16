@@ -1,5 +1,5 @@
 import { LoaderCircle } from "@spiritagent/icons/loader-circle";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { product } from "@spiritagent/product";
 import { formatTitleFromId } from "@spiritagent/api/display-title";
@@ -84,6 +84,117 @@ function mcpCountsSummary(runtime?: McpServerRuntimeInfo): string | null {
   );
 }
 
+function McpServerRow({
+  item,
+  runtimeKey,
+  mcpsBusy,
+  onInspectMcpServer,
+  onRequestDelete,
+}: {
+  item: NonNullable<SettingsViewProps["snapshot"]>["mcpServers"][number];
+  runtimeKey: string;
+  mcpsBusy: boolean;
+  onInspectMcpServer: SettingsViewProps["onInspectMcpServer"];
+  onRequestDelete: (target: DeleteMcpServerRequest) => void;
+}) {
+  const { t } = useTranslation();
+  const [runtimeInfo, setRuntimeInfo] = useState<McpServerRuntimeInfo | null>(null);
+  const inspectServer = useEffectEvent(onInspectMcpServer);
+
+  useEffect(() => {
+    if (!item.enabled) {
+      return;
+    }
+    let cancelled = false;
+
+    void (async () => {
+      try {
+        const inspection = await inspectServer(item.name);
+        if (cancelled) {
+          return;
+        }
+        setRuntimeInfo({
+          state: "connected",
+          ...(inspection.serverTitle?.trim() ? { serverTitle: inspection.serverTitle.trim() } : {}),
+          counts: {
+            tools: inspection.toolsCount,
+            resources: inspection.resourcesCount,
+            prompts: inspection.promptsCount,
+          },
+        });
+      } catch (error) {
+        if (cancelled) {
+          return;
+        }
+        const errorMessage =
+          error instanceof Error && error.message.trim() ? error.message.trim() : undefined;
+        setRuntimeInfo({
+          state: "failed",
+          ...(errorMessage ? { errorMessage } : {}),
+        });
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      setRuntimeInfo(null);
+    };
+  }, [item.enabled, item.name]);
+
+  const runtime: McpServerRuntimeInfo | undefined = item.enabled
+    ? (runtimeInfo ?? { state: "connecting" })
+    : undefined;
+  const countsSummary = mcpCountsSummary(runtime);
+  const failureMessage =
+    runtime?.state === "failed"
+      ? runtime.errorMessage?.trim() || t("settings.mcpConnectionFailed")
+      : null;
+
+  return (
+    <div className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+      <div
+        className={cn(
+          "min-w-0 flex-1 space-y-1.5",
+          (!item.enabled || runtime?.state === "failed") && "opacity-50",
+        )}
+      >
+        <SettingsListItemHeading
+          title={
+            runtime?.serverTitle ??
+            formatTitleFromId(item.name, {
+              casingOverrides: WELL_KNOWN_CASING_OVERRIDES,
+            })
+          }
+          path={item.scope === "user" ? "mcp.json" : `${product.workspaceDataFolderName}/mcp.json`}
+          leading={
+            runtime?.state === "connecting" ? (
+              <Spinner
+                className="size-3.5 shrink-0 text-muted-foreground"
+                aria-label={t("settings.mcpConnecting")}
+              />
+            ) : undefined
+          }
+        />
+        {countsSummary ? <p className="text-xs text-muted-foreground">{countsSummary}</p> : null}
+        {failureMessage ? <p className="text-xs text-muted-foreground">{failureMessage}</p> : null}
+      </div>
+      <RovingFocusItem asChild tabStopId={runtimeKey} focusable={!mcpsBusy}>
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          className="shrink-0 self-start sm:self-center"
+          disabled={mcpsBusy}
+          aria-label={`${t("common.delete")} ${item.name}`}
+          onClick={() => onRequestDelete({ name: item.name, scope: item.scope })}
+        >
+          {t("common.delete")}
+        </Button>
+      </RovingFocusItem>
+    </div>
+  );
+}
+
 export function McpsSettingsPanel({
   snapshot,
   mcpsBusy,
@@ -105,105 +216,8 @@ export function McpsSettingsPanel({
   const [newName, setNewName] = useState("");
   const [newEndpoint, setNewEndpoint] = useState("");
   const [newMetadata, setNewMetadata] = useState("");
-  const [runtimeInfo, setRuntimeInfo] = useState<Record<string, McpServerRuntimeInfo>>({});
-  const runtimeInfoRef = useRef(runtimeInfo);
-  useLayoutEffect(() => {
-    runtimeInfoRef.current = runtimeInfo;
-  }, [runtimeInfo]);
 
   const items = snapshot?.mcpServers ?? [];
-  const itemsSig = useMemo(
-    () => items.map((item) => `${item.scope}:${item.name}:${item.enabled}`).join("|"),
-    [items],
-  );
-  const [inspectionItems, setInspectionItems] = useState(items);
-  const [inspectionSignature, setInspectionSignature] = useState(itemsSig);
-  if (inspectionSignature !== itemsSig) {
-    setInspectionSignature(itemsSig);
-    setInspectionItems(items);
-  }
-  const nextRuntimeInfo: Record<string, McpServerRuntimeInfo> = {};
-  for (const item of inspectionItems) {
-    if (!item.enabled) {
-      continue;
-    }
-    const key = `${item.scope}:${item.name}`;
-    const existing = runtimeInfo[key];
-    nextRuntimeInfo[key] = existing ?? { state: "connecting" };
-  }
-  const runtimeInfoKeys = Object.keys(runtimeInfo);
-  const nextRuntimeInfoKeys = Object.keys(nextRuntimeInfo);
-  if (
-    runtimeInfoKeys.length !== nextRuntimeInfoKeys.length ||
-    nextRuntimeInfoKeys.some((key) => runtimeInfo[key] !== nextRuntimeInfo[key])
-  ) {
-    setRuntimeInfo(nextRuntimeInfo);
-  }
-  useEffect(() => {
-    let cancelled = false;
-
-    const keysToInspect: string[] = [];
-    for (const item of inspectionItems) {
-      if (!item.enabled) {
-        continue;
-      }
-      const key = `${item.scope}:${item.name}`;
-      const existing = runtimeInfoRef.current[key];
-      if (existing?.state !== "connected" && existing?.state !== "failed") {
-        keysToInspect.push(key);
-      }
-    }
-
-    void Promise.all(
-      inspectionItems.map(async (item) => {
-        if (!item.enabled) {
-          return;
-        }
-        const key = `${item.scope}:${item.name}`;
-        if (!keysToInspect.includes(key)) {
-          return;
-        }
-
-        try {
-          const inspection = await onInspectMcpServer(item.name);
-          if (cancelled) {
-            return;
-          }
-          setRuntimeInfo((current) => ({
-            ...current,
-            [key]: {
-              state: "connected",
-              ...(inspection.serverTitle?.trim()
-                ? { serverTitle: inspection.serverTitle.trim() }
-                : {}),
-              counts: {
-                tools: inspection.toolsCount,
-                resources: inspection.resourcesCount,
-                prompts: inspection.promptsCount,
-              },
-            },
-          }));
-        } catch (error) {
-          if (cancelled) {
-            return;
-          }
-          const errorMessage =
-            error instanceof Error && error.message.trim() ? error.message.trim() : undefined;
-          setRuntimeInfo((current) => ({
-            ...current,
-            [key]: {
-              state: "failed",
-              ...(errorMessage ? { errorMessage } : {}),
-            },
-          }));
-        }
-      }),
-    );
-
-    return () => {
-      cancelled = true;
-    };
-  }, [inspectionItems, onInspectMcpServer]);
 
   const resetForm = () => {
     setCreateScope(workspaceBindingDisabled ? "user" : "workspace");
@@ -249,65 +263,15 @@ export function McpsSettingsPanel({
         >
           {items.map((item) => {
             const runtimeKey = `${item.scope}:${item.name}`;
-            const runtime = runtimeInfo[runtimeKey];
-            const countsSummary = mcpCountsSummary(runtime);
-            const failureMessage =
-              runtime?.state === "failed"
-                ? runtime.errorMessage?.trim() || t("settings.mcpConnectionFailed")
-                : null;
             return (
-              <div
+              <McpServerRow
                 key={runtimeKey}
-                className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-start sm:justify-between sm:gap-4"
-              >
-                <div
-                  className={cn(
-                    "min-w-0 flex-1 space-y-1.5",
-                    (!item.enabled || runtime?.state === "failed") && "opacity-50",
-                  )}
-                >
-                  <SettingsListItemHeading
-                    title={
-                      runtime?.serverTitle ??
-                      formatTitleFromId(item.name, {
-                        casingOverrides: WELL_KNOWN_CASING_OVERRIDES,
-                      })
-                    }
-                    path={
-                      item.scope === "user"
-                        ? "mcp.json"
-                        : `${product.workspaceDataFolderName}/mcp.json`
-                    }
-                    leading={
-                      runtime?.state === "connecting" ? (
-                        <Spinner
-                          className="size-3.5 shrink-0 text-muted-foreground"
-                          aria-label={t("settings.mcpConnecting")}
-                        />
-                      ) : undefined
-                    }
-                  />
-                  {countsSummary ? (
-                    <p className="text-xs text-muted-foreground">{countsSummary}</p>
-                  ) : null}
-                  {failureMessage ? (
-                    <p className="text-xs text-muted-foreground">{failureMessage}</p>
-                  ) : null}
-                </div>
-                <RovingFocusItem asChild tabStopId={runtimeKey} focusable={!mcpsBusy}>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    className="shrink-0 self-start sm:self-center"
-                    disabled={mcpsBusy}
-                    aria-label={`${t("common.delete")} ${item.name}`}
-                    onClick={() => setDeleteTarget({ name: item.name, scope: item.scope })}
-                  >
-                    {t("common.delete")}
-                  </Button>
-                </RovingFocusItem>
-              </div>
+                item={item}
+                runtimeKey={runtimeKey}
+                mcpsBusy={mcpsBusy}
+                onInspectMcpServer={onInspectMcpServer}
+                onRequestDelete={setDeleteTarget}
+              />
             );
           })}
         </RovingFocusGroup>

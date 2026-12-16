@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { SettingsRow } from "@/components/settings/settings-row";
@@ -37,14 +37,6 @@ export function ExtensionConfigurationPanel({
   const [settingDrafts, setSettingDrafts] = useState<Record<string, string>>({});
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [savingFieldKey, setSavingFieldKey] = useState<string | null>(null);
-  const mountedRef = useRef(true);
-
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
 
   const settingDraftKey = (extensionId: string, key: string) => `${extensionId}::setting::${key}`;
 
@@ -102,21 +94,17 @@ export function ExtensionConfigurationPanel({
         id: item.id,
         values: { [key]: value },
       });
-      if (mountedRef.current && options?.clearDraftRaw !== undefined) {
+      if (options?.clearDraftRaw !== undefined) {
         clearSettingDraft(fieldKey, options.clearDraftRaw);
       }
     } catch (error) {
-      if (mountedRef.current) {
-        const message =
-          error instanceof Error && error.message.trim().length > 0
-            ? error.message.trim()
-            : t("settings.extensionSettingSaveFailed");
-        setFieldError(fieldKey, message);
-      }
+      const message =
+        error instanceof Error && error.message.trim().length > 0
+          ? error.message.trim()
+          : t("settings.extensionSettingSaveFailed");
+      setFieldError(fieldKey, message);
     } finally {
-      if (mountedRef.current) {
-        setSavingFieldKey((current) => (current === fieldKey ? null : current));
-      }
+      setSavingFieldKey((current) => (current === fieldKey ? null : current));
     }
   };
 

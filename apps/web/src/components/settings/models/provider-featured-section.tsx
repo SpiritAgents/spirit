@@ -1,6 +1,5 @@
 import {
   useCallback,
-  useEffect,
   useRef,
   useState,
   type ComponentProps,
@@ -71,13 +70,17 @@ export function ProviderFeaturedSection({
   const hasFeatured = rows.length > 0;
   const docked = useStickyHeaderPinned(sentinelRef, getScrollViewport, hasFeatured);
 
-  useEffect(() => {
-    onScrollRootChange?.(scrollRoot);
-  }, [onScrollRootChange, scrollRoot]);
+  const handleScrollRootRef = useCallback(
+    (node: ComponentRef<typeof ScrollArea> | null) => {
+      setScrollRoot(node);
+      onScrollRootChange?.(node);
+    },
+    [onScrollRootChange],
+  );
 
   return (
     <ScrollArea
-      ref={setScrollRoot}
+      ref={handleScrollRootRef}
       data-spirit-surface="provider-featured-scroll"
       type={type}
       overscroll="contain"

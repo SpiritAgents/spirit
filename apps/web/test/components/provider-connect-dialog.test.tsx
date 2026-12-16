@@ -892,3 +892,391 @@ test("reconnect dialog pre-fills managed fields, allows clearing optional fields
     setActiveModel: true,
   });
 });
+
+test("parent callback identity changes during active headless auth do not abort or restart auth", async () => {
+  let resolvePoll!: (value: unknown) => void;
+  const onProviderAuthBegin = vi.fn().mockResolvedValue({
+    sessionId: "auth-stable-1",
+    instanceId: "oauth-inst",
+    status: "pending",
+    step: {
+      type: "open-url",
+      url: "https://auth.example/authorize?state=stable",
+      requiresLoopback: false,
+    },
+  });
+  const onProviderAuthPoll = vi.fn().mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        resolvePoll = resolve;
+      }),
+  );
+  const initialCancel = vi.fn().mockResolvedValue({ ok: true as const });
+  const initialOpenExternal = vi.fn().mockResolvedValue(undefined);
+  const initialConnect = vi.fn().mockResolvedValue({ instance: { id: "oauth-inst" } });
+  const initialRefresh = vi.fn().mockResolvedValue({ models: [], refreshedAtUnixMs: 1000 });
+  const initialOpenChange = vi.fn();
+  const initialConnected = vi.fn();
+
+  const contribution = makeContribution({
+    providerId: "oauth-provider",
+    displayName: "OAuth Cloud",
+    connectForm: { fields: [] },
+    authorization: "oauth",
+  });
+
+  const baseProps: ProviderConnectDialogProps = {
+    contribution,
+    open: true,
+    onOpenChange: initialOpenChange,
+    onProviderConnect: initialConnect,
+    onProviderModelsRefresh: initialRefresh,
+    onProviderManualModelsAdd: vi.fn().mockResolvedValue({ added: [] }),
+    onProviderAuthBegin,
+    onProviderAuthPoll,
+    onProviderAuthCancel: initialCancel,
+    onOpenExternalUrl: initialOpenExternal,
+    onConnected: initialConnected,
+  };
+
+  const { rerender } = render(<ProviderConnectDialog {...baseProps} />);
+
+  await waitFor(() => expect(onProviderAuthBegin).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(onProviderAuthPoll).toHaveBeenCalledTimes(1));
+  expect(initialOpenExternal).toHaveBeenCalledTimes(1);
+
+  const nextCancel = vi.fn().mockResolvedValue({ ok: true as const });
+  const nextOpenExternal = vi.fn().mockResolvedValue(undefined);
+  const nextOpenChange = vi.fn();
+  const nextConnected = vi.fn();
+  const nextRefresh = vi.fn().mockResolvedValue({ models: [], refreshedAtUnixMs: 2000 });
+
+  rerender(
+    <ProviderConnectDialog
+      {...baseProps}
+      onOpenChange={nextOpenChange}
+      onProviderModelsRefresh={nextRefresh}
+      onProviderAuthCancel={nextCancel}
+      onOpenExternalUrl={nextOpenExternal}
+      onConnected={nextConnected}
+    />,
+  );
+
+  expect(onProviderAuthBegin).toHaveBeenCalledTimes(1);
+  expect(initialCancel).not.toHaveBeenCalled();
+  expect(nextCancel).not.toHaveBeenCalled();
+  expect(nextOpenExternal).not.toHaveBeenCalled();
+
+  resolvePoll({
+    sessionId: "auth-stable-1",
+    instanceId: "oauth-inst",
+    status: "completed",
+    step: { type: "completed" },
+  });
+
+  await waitFor(() => expect(initialConnect).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(initialOpenChange).toHaveBeenCalledWith(false));
+  expect(initialCancel).not.toHaveBeenCalled();
+  expect(nextCancel).not.toHaveBeenCalled();
+});
+
+test("failed headless auth does not auto-retry on callback identity changes, and close or unmount cancels active auth cleanly", async () => {
+  const contribution = makeContribution({
+    providerId: "oauth-provider",
+    displayName: "OAuth Cloud",
+    connectForm: { fields: [] },
+    authorization: "oauth",
+  });
+
+  const failedBegin = vi.fn().mockResolvedValue({
+    sessionId: "auth-failed-1",
+    instanceId: "oauth-inst",
+    status: "failed",
+    step: { type: "failed", message: "Authorization failed." },
+  });
+  const failedProps: ProviderConnectDialogProps = {
+    contribution,
+    open: true,
+    onOpenChange: vi.fn(),
+    onProviderConnect: vi.fn(),
+    onProviderModelsRefresh: vi.fn(),
+    onProviderManualModelsAdd: vi.fn(),
+    onProviderAuthBegin: failedBegin,
+    onProviderAuthPoll: vi.fn(),
+    onProviderAuthCancel: vi.fn().mockResolvedValue({ ok: true as const }),
+    onOpenExternalUrl: vi.fn().mockResolvedValue(undefined),
+    onConnected: vi.fn(),
+  };
+
+  const failedView = render(<ProviderConnectDialog {...failedProps} />);
+  await waitFor(() => expect(screen.getByText("Authorization failed.")).toBeTruthy());
+
+  failedView.rerender(
+    <ProviderConnectDialog
+      {...failedProps}
+      onOpenChange={vi.fn()}
+      onProviderAuthCancel={vi.fn().mockResolvedValue({ ok: true as const })}
+      onConnected={vi.fn()}
+    />,
+  );
+  expect(failedBegin).toHaveBeenCalledTimes(1);
+  failedView.unmount();
+
+  // Controlled close (open: true -> false) cancels the active session with the latest callback
+  const closeBegin = vi.fn().mockResolvedValue({
+    sessionId: "auth-close-1",
+    instanceId: "oauth-inst",
+    status: "pending",
+    step: {
+      type: "open-url",
+      url: "https://auth.example/authorize?state=close",
+      requiresLoopback: false,
+    },
+  });
+  const closePoll = vi.fn().mockReturnValue(new Promise(() => {}));
+  const initialCloseCancel = vi.fn().mockResolvedValue({ ok: true as const });
+  const latestCloseCancel = vi.fn().mockResolvedValue({ ok: true as const });
+  const closeProps: ProviderConnectDialogProps = {
+    contribution,
+    open: true,
+    onOpenChange: vi.fn(),
+    onProviderConnect: vi.fn(),
+    onProviderModelsRefresh: vi.fn(),
+    onProviderManualModelsAdd: vi.fn(),
+    onProviderAuthBegin: closeBegin,
+    onProviderAuthPoll: closePoll,
+    onProviderAuthCancel: initialCloseCancel,
+    onOpenExternalUrl: vi.fn().mockResolvedValue(undefined),
+    onConnected: vi.fn(),
+  };
+
+  const closeView = render(<ProviderConnectDialog {...closeProps} />);
+  await waitFor(() => expect(closePoll).toHaveBeenCalledTimes(1));
+
+  closeView.rerender(
+    <ProviderConnectDialog {...closeProps} onProviderAuthCancel={latestCloseCancel} />,
+  );
+  expect(initialCloseCancel).not.toHaveBeenCalled();
+  expect(latestCloseCancel).not.toHaveBeenCalled();
+
+  closeView.rerender(
+    <ProviderConnectDialog {...closeProps} open={false} onProviderAuthCancel={latestCloseCancel} />,
+  );
+  expect(latestCloseCancel).toHaveBeenCalledTimes(1);
+  expect(latestCloseCancel).toHaveBeenCalledWith({ sessionId: "auth-close-1" });
+  closeView.unmount();
+
+  // Unmount during active auth cancels the session once with the latest callback
+  const unmountBegin = vi.fn().mockResolvedValue({
+    sessionId: "auth-unmount-1",
+    instanceId: "oauth-inst",
+    status: "pending",
+    step: {
+      type: "open-url",
+      url: "https://auth.example/authorize?state=unmount",
+      requiresLoopback: false,
+    },
+  });
+  const unmountPoll = vi.fn().mockReturnValue(new Promise(() => {}));
+  const initialUnmountCancel = vi.fn().mockResolvedValue({ ok: true as const });
+  const latestUnmountCancel = vi.fn().mockResolvedValue({ ok: true as const });
+  const unmountProps: ProviderConnectDialogProps = {
+    contribution,
+    open: true,
+    onOpenChange: vi.fn(),
+    onProviderConnect: vi.fn(),
+    onProviderModelsRefresh: vi.fn(),
+    onProviderManualModelsAdd: vi.fn(),
+    onProviderAuthBegin: unmountBegin,
+    onProviderAuthPoll: unmountPoll,
+    onProviderAuthCancel: initialUnmountCancel,
+    onOpenExternalUrl: vi.fn().mockResolvedValue(undefined),
+    onConnected: vi.fn(),
+  };
+
+  const unmountView = render(<ProviderConnectDialog {...unmountProps} />);
+  await waitFor(() => expect(unmountPoll).toHaveBeenCalledTimes(1));
+
+  unmountView.rerender(
+    <ProviderConnectDialog {...unmountProps} onProviderAuthCancel={latestUnmountCancel} />,
+  );
+  expect(initialUnmountCancel).not.toHaveBeenCalled();
+  expect(latestUnmountCancel).not.toHaveBeenCalled();
+
+  unmountView.unmount();
+  expect(latestUnmountCancel).toHaveBeenCalledTimes(1);
+  expect(latestUnmountCancel).toHaveBeenCalledWith({ sessionId: "auth-unmount-1" });
+
+  // Form-started auth (autoStartAuth=false) is not aborted by callback churn and cancels on unmount
+  const formAuthContribution = makeContribution({
+    providerId: "oauth-prefield",
+    displayName: "OAuth Prefield",
+    authorization: "oauth",
+    connectForm: {
+      fields: [
+        {
+          key: "tenant",
+          kind: "string",
+          target: "config",
+          label: "Tenant",
+          required: true,
+        },
+      ],
+    },
+  });
+  const formBegin = vi.fn().mockResolvedValue({
+    sessionId: "auth-form-1",
+    instanceId: "oauth-prefield-inst",
+    status: "pending",
+    step: {
+      type: "open-url",
+      url: "https://auth.example/authorize?state=form",
+      requiresLoopback: false,
+    },
+  });
+  const formPoll = vi.fn().mockReturnValue(new Promise(() => {}));
+  const initialFormCancel = vi.fn().mockResolvedValue({ ok: true as const });
+  const latestFormCancel = vi.fn().mockResolvedValue({ ok: true as const });
+  const formProps: ProviderConnectDialogProps = {
+    contribution: formAuthContribution,
+    open: true,
+    onOpenChange: vi.fn(),
+    onProviderConnect: vi.fn(),
+    onProviderModelsRefresh: vi.fn(),
+    onProviderManualModelsAdd: vi.fn(),
+    onProviderAuthBegin: formBegin,
+    onProviderAuthPoll: formPoll,
+    onProviderAuthCancel: initialFormCancel,
+    onOpenExternalUrl: vi.fn().mockResolvedValue(undefined),
+    onConnected: vi.fn(),
+  };
+
+  const formView = render(<ProviderConnectDialog {...formProps} />);
+  fireEvent.change(screen.getByLabelText("Tenant"), { target: { value: "acme" } });
+  fireEvent.click(screen.getByRole("button", { name: "Next" }));
+  await waitFor(() => expect(formPoll).toHaveBeenCalledTimes(1));
+
+  formView.rerender(
+    <ProviderConnectDialog {...formProps} onProviderAuthCancel={latestFormCancel} />,
+  );
+  expect(initialFormCancel).not.toHaveBeenCalled();
+  expect(latestFormCancel).not.toHaveBeenCalled();
+
+  formView.unmount();
+  expect(latestFormCancel).toHaveBeenCalledTimes(1);
+  expect(latestFormCancel).toHaveBeenCalledWith({ sessionId: "auth-form-1" });
+});
+
+test("setupView ignores existingConfig and callback identity churn while active or failed, and cancels on close or unmount", async () => {
+  let resolveView!: (value: unknown) => void;
+  openExtensionViewMock.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        resolveView = resolve;
+      }),
+  );
+
+  const contribution = makeContribution({
+    extensionId: "partner/setup-ext",
+    providerId: "setup-provider",
+    displayName: "Setup Provider",
+    setupView: "connect-wizard",
+    connectForm: { fields: [] },
+  });
+
+  const initialConnect = vi.fn().mockResolvedValue({ instance: { id: "setup-provider" } });
+  const initialOpenChange = vi.fn();
+  const baseProps: ProviderConnectDialogProps = {
+    contribution,
+    existingConfig: { region: "us-east-1" },
+    open: true,
+    onOpenChange: initialOpenChange,
+    onProviderConnect: initialConnect,
+    onProviderModelsRefresh: vi.fn().mockResolvedValue({ models: [], refreshedAtUnixMs: 1000 }),
+    onProviderManualModelsAdd: vi.fn().mockResolvedValue({ added: [] }),
+    onProviderAuthBegin: vi.fn(),
+    onProviderAuthPoll: vi.fn(),
+    onProviderAuthCancel: vi.fn().mockResolvedValue({ ok: true as const }),
+    onOpenExternalUrl: vi.fn().mockResolvedValue(undefined),
+    onConnected: vi.fn(),
+  };
+
+  const { rerender, unmount } = render(<ProviderConnectDialog {...baseProps} />);
+  await waitFor(() => expect(openExtensionViewMock).toHaveBeenCalledTimes(1));
+
+  // New object identity for existingConfig and new parent callbacks must not re-open setupView or cancel it
+  rerender(
+    <ProviderConnectDialog
+      {...baseProps}
+      existingConfig={{ region: "us-east-1" }}
+      onOpenChange={vi.fn()}
+      onProviderConnect={vi.fn().mockResolvedValue({ instance: { id: "setup-provider" } })}
+      onConnected={vi.fn()}
+    />,
+  );
+  expect(openExtensionViewMock).toHaveBeenCalledTimes(1);
+
+  resolveView({
+    label: "Workspace Account",
+    config: { region: "us-east-1" },
+    credentials: { token: "tok-1" },
+  });
+
+  await waitFor(() => expect(initialConnect).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(initialOpenChange).toHaveBeenCalledWith(false));
+  unmount();
+
+  // Failed setupView does not auto-reopen when existingConfig or callbacks change
+  openExtensionViewMock.mockResolvedValueOnce({
+    config: { region: "eu-west-1" },
+    credentials: { token: "tok-2" },
+  });
+  const failingConnect = vi.fn().mockRejectedValue(new Error("Setup rejected"));
+  const failedProps: ProviderConnectDialogProps = {
+    ...baseProps,
+    existingConfig: { region: "eu-west-1" },
+    onProviderConnect: failingConnect,
+  };
+  const failedView = render(<ProviderConnectDialog {...failedProps} />);
+  await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Setup rejected"));
+
+  failedView.rerender(
+    <ProviderConnectDialog
+      {...failedProps}
+      existingConfig={{ region: "eu-west-1" }}
+      onOpenChange={vi.fn()}
+      onConnected={vi.fn()}
+    />,
+  );
+  expect(openExtensionViewMock).toHaveBeenCalledTimes(2);
+  failedView.unmount();
+
+  // Closing the dialog while setupView is in-flight cancels the pending flow
+  let resolveCancelledView!: (value: unknown) => void;
+  openExtensionViewMock.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        resolveCancelledView = resolve;
+      }),
+  );
+  const cancelledConnect = vi.fn().mockResolvedValue({ instance: { id: "setup-provider" } });
+  const cancelledOpenChange = vi.fn();
+  const cancelledProps: ProviderConnectDialogProps = {
+    ...baseProps,
+    onProviderConnect: cancelledConnect,
+    onOpenChange: cancelledOpenChange,
+  };
+  const cancelView = render(<ProviderConnectDialog {...cancelledProps} />);
+  await waitFor(() => expect(openExtensionViewMock).toHaveBeenCalledTimes(3));
+
+  cancelView.rerender(<ProviderConnectDialog {...cancelledProps} open={false} />);
+  resolveCancelledView({
+    config: { region: "ap-south-1" },
+    credentials: { token: "tok-3" },
+  });
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(cancelledConnect).not.toHaveBeenCalled();
+  expect(cancelledOpenChange).not.toHaveBeenCalled();
+  cancelView.unmount();
+});
