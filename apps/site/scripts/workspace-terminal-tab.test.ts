@@ -25,20 +25,20 @@ const SHELL_COPY = {
 };
 
 test("promptForWorkspace renders a concise prompt from the workspace basename", () => {
-  assert.equal(promptForWorkspace("D:\\spiritagent.app"), "~/spiritagent.app $ ");
-  assert.equal(promptForWorkspace("D:\\spiritagent.app\\SPIRIT\\desktop"), "~/desktop $ ");
+  assert.equal(promptForWorkspace("D:\\Spirit"), "~/Spirit $ ");
+  assert.equal(promptForWorkspace("D:\\Spirit\\desktop"), "~/desktop $ ");
   assert.equal(promptForWorkspace("/Users/dev/my-repo/"), "~/my-repo $ ");
   assert.equal(promptForWorkspace("D:\\"), "D:\\ $ ");
   assert.equal(promptForWorkspace("/"), "/ $ ");
 });
 
 test("mockCommandOutput interpolates workspaceRoot for dir, ls, and npm run build", () => {
-  const customRoot = "D:\\spiritagent.app\\SPIRIT\\desktop";
+  const customRoot = "D:\\Spirit\\desktop";
   assert.equal(mockCommandOutput("dir", customRoot, SHELL_COPY)[0], `Directory: ${customRoot}`);
   assert.equal(mockCommandOutput("ls", customRoot, SHELL_COPY)[0], `Directory: ${customRoot}`);
   assert.equal(
     mockCommandOutput("npm run build", customRoot, SHELL_COPY)[0],
-    `> spiritagent.app@0.0.0 build ${customRoot}`,
+    `> spirit@0.0.0 build ${customRoot}`,
   );
 });
 

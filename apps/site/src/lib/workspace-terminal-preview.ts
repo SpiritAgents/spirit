@@ -78,7 +78,7 @@ export function mockCommandOutput(
 
   if (normalized === "npm run build" || normalized === "npm build") {
     return [
-      `> spiritagent.app@0.0.0 build ${workspaceRoot}`,
+      `> spirit@0.0.0 build ${workspaceRoot}`,
       "> vite build",
       "",
       "vite v8 building for production...",

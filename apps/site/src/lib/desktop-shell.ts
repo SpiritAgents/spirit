@@ -64,3 +64,8 @@ export function modAltLetterShortcutKbdKeys(key: string): readonly string[] {
   const letter = key.toUpperCase();
   return isMacDesktopPlatform() ? ["⌥", "⌘", letter] : ["Ctrl", "Alt", letter];
 }
+
+/** Cmd/Ctrl + bracket shortcut keys for history navigation tooltip Kbd chips. */
+export function modBracketShortcutKbdKeys(bracket: "[" | "]"): readonly string[] {
+  return isMacDesktopPlatform() ? ["⌘", bracket] : ["Ctrl", bracket];
+}

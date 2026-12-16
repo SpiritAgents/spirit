@@ -7,11 +7,25 @@ import {
   useRef,
   useState,
 } from "react";
-import { FONT_WEIGHT_NORMAL } from "@/lib/typography";
-
-import { ComposerSurface, segmentsToPlainText, type RichSegment } from "@spiritagent/ui/composer";
-import type { ModelCatalogHint, ModelPickerModelProfile } from "@spiritagent/ui/model-picker";
+import {
+  ComposerSurface,
+  Doodle,
+  segmentsToPlainText,
+  type ComposerRichInputHandle,
+  type RichSegment,
+} from "@spiritagent/ui/composer";
+import {
+  deriveWorkspaceLabel,
+  sameWorkspacePath,
+} from "@spiritagent/ui/chrome/workspace-display-label";
+import type {
+  ModelCatalogHint,
+  ModelEffortSelection,
+  ModelPickerModelProfile,
+  ModelRef,
+} from "@spiritagent/ui/model-picker";
 import { UiPreviewProviders } from "@/components/ui-preview-providers";
+import { useTranslation } from "@/lib/desktop-preview-i18n";
 import {
   buildRunningTool,
   buildSucceededTool,
@@ -77,7 +91,7 @@ import {
 } from "@/contexts/desktop-preview-density-context";
 import { usePrefersReducedMotion } from "@/lib/use-media-query";
 import { cn } from "@spiritagent/ui/cn";
-import type { ConversationMessageSnapshot } from "@/types/spirit-desktop";
+import type { ConversationMessageSnapshot, DesktopWorkspaceBinding } from "@/types/spirit-desktop";
 
 type AvailableWorkspace = {
   label: string;
@@ -88,6 +102,7 @@ export type DemoStaticSnapshot = "defaultEnd";
 
 type DesktopConversationPreviewProps = {
   workspaceRoot: string;
+  workspaceBinding?: DesktopWorkspaceBinding;
   availableWorkspaces: AvailableWorkspace[];
   models: ModelPickerModelProfile[];
   catalogHints?: ModelCatalogHint[];
@@ -99,8 +114,10 @@ type DesktopConversationPreviewProps = {
   demoStaticSnapshot?: DemoStaticSnapshot;
   baseToneClassName?: string;
   onSelectWorkspace(workspaceRoot: string): void;
+  onSelectNoWorkspace?(): void;
   onAddWorkspace(): void;
   onModelSelect(name: string): void;
+  onModelEffortSelect?(ref: ModelRef, effort: ModelEffortSelection): void;
   onPlanModeChange(planMode: boolean): void;
   onPlanReveal?: () => void;
   onPlanContentUpdate?: (content: string) => void;
@@ -240,6 +257,7 @@ const MANUAL_ASSISTANT_RESPONSE_DELAY_MS = 220;
 
 export function DesktopConversationPreview({
   workspaceRoot,
+  workspaceBinding = "project",
   availableWorkspaces,
   models,
   catalogHints,
@@ -250,8 +268,10 @@ export function DesktopConversationPreview({
   demoStaticSnapshot,
   baseToneClassName,
   onSelectWorkspace,
+  onSelectNoWorkspace,
   onAddWorkspace,
   onModelSelect,
+  onModelEffortSelect,
   onPlanModeChange,
   onPlanReveal,
   onPlanContentUpdate,
@@ -263,6 +283,7 @@ export function DesktopConversationPreview({
   designModeUserInteractRef,
 }: DesktopConversationPreviewProps) {
   const { messages: i18nMessages } = useI18n();
+  const { t } = useTranslation();
   const prefersReducedMotion = usePrefersReducedMotion();
   const previewDensity = useDesktopPreviewDensity();
   const nestedPreview = isNestedDesktopPreview(previewDensity);
@@ -270,6 +291,7 @@ export function DesktopConversationPreview({
   const agentDemoCopy = conversationCopy.agentDemo;
   const designDemoCopy = conversationCopy.designDemo;
   const scrollAreaRef = useRef<HTMLDivElement | null>(null);
+  const composerRichInputRef = useRef<ComposerRichInputHandle | null>(null);
   const nextMessageIdRef = useRef(1);
   const demoTimersRef = useRef<number[]>([]);
   const manualResponseTimerRef = useRef<number | null>(null);
@@ -1319,7 +1341,41 @@ export function DesktopConversationPreview({
     setComposer,
   ]);
 
+  const handleInsertContextTrigger = useCallback(
+    (token: "@" | "/") => {
+      stopDemo();
+      const richInput = composerRichInputRef.current;
+      if (richInput) {
+        richInput.insertPlainTextAtCaret(token);
+      } else {
+        setComposerSegments((current) => [...current, { kind: "text", value: token }]);
+      }
+      queueMicrotask(() => {
+        composerRichInputRef.current?.focus();
+      });
+    },
+    [stopDemo],
+  );
+
   const isEmptySession = displayedMessages.length === 0;
+  const activeWorkspaceLabel = useMemo(() => {
+    if (workspaceBinding === "none") {
+      return null;
+    }
+    const matched = availableWorkspaces.find((workspace) =>
+      sameWorkspacePath(workspace.path, workspaceRoot),
+    );
+    const label = matched?.label.trim() || deriveWorkspaceLabel(workspaceRoot).trim();
+    return label || null;
+  }, [availableWorkspaces, workspaceBinding, workspaceRoot]);
+  const doodleText = activeWorkspaceLabel
+    ? t("app.doodle.doSomethingIn", { workspace: activeWorkspaceLabel })
+    : t("app.doodle.letsBuild");
+  const composerPlaceholder = planMode
+    ? t("composer.placeholderWithPlanChip")
+    : isEmptySession
+      ? t("composer.placeholderEmptySession")
+      : t("composer.placeholderContinueSession");
 
   return (
     <div
@@ -1402,26 +1458,22 @@ export function DesktopConversationPreview({
           )}
         >
           {isEmptySession ? (
-            <div data-spirit-surface="conversation-empty">
-              <p
-                className={cn(
-                  `text-center ${FONT_WEIGHT_NORMAL} tracking-tight text-foreground`,
-                  nestedPreview ? "mb-1 text-lg leading-snug" : "mb-6 text-2xl sm:text-3xl",
-                )}
-              >
-                {conversationCopy.emptyTitle}
-              </p>
-            </div>
+            <Doodle className={nestedPreview ? "mb-1 [&_p]:text-lg [&_p]:leading-snug" : undefined}>
+              {doodleText}
+            </Doodle>
           ) : null}
 
           {isEmptySession ? (
             <EmptyStateWorkspaceSelector
               currentWorkspaceRoot={workspaceRoot}
-              workspaceBinding="project"
+              workspaceBinding={workspaceBinding}
               availableWorkspaces={availableWorkspaces}
               disabled={busy}
               onSelectWorkspace={handleSelectWorkspace}
-              onSelectNoWorkspace={() => undefined}
+              onSelectNoWorkspace={() => {
+                stopDemo();
+                onSelectNoWorkspace?.();
+              }}
               onAddWorkspace={handleAddWorkspaceClick}
             />
           ) : null}
@@ -1429,11 +1481,12 @@ export function DesktopConversationPreview({
           <div className="grid gap-1.5">
             <UiPreviewProviders>
               <ComposerSurface
+                richInputRef={composerRichInputRef}
                 segments={composerSegments}
                 localFileAttachments={[]}
                 onSegmentsChange={handleComposerChange}
                 onSubmit={handleManualSubmit}
-                placeholder={conversationCopy.composerPlaceholder}
+                placeholder={composerPlaceholder}
                 models={models}
                 catalogHints={catalogHints}
                 activeModel={activeModelRef}
@@ -1443,8 +1496,12 @@ export function DesktopConversationPreview({
                   (composer.trim().length > 0 || browserElementAttachments.length > 0) && !busy
                 }
                 busy={busy}
+                showAddContextButton
+                canPickLocalFile={false}
+                onInsertMentionTrigger={() => handleInsertContextTrigger("@")}
+                onInsertCommandTrigger={() => handleInsertContextTrigger("/")}
                 onModelSelect={(ref) => handleModelSelect(ref.name)}
-                onModelEffortSelect={() => {}}
+                onModelEffortSelect={(ref, effort) => onModelEffortSelect?.(ref, effort)}
                 onAgentModeChange={(mode) => handlePlanModeSelect(mode === "plan")}
                 browserElementAttachments={browserElementAttachments}
                 onElementAttachmentsChange={setBrowserElementAttachments}

@@ -5,17 +5,28 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type Dispatch,
   type ReactNode,
   type SetStateAction,
 } from "react";
 
+import {
+  DarwinPinnedTopChrome,
+  HistoryNavigationButtons,
+} from "@spiritagent/ui/chrome/history-navigation-buttons";
+import { ThreadSidebarToggleButton } from "@spiritagent/ui/chrome/thread-sidebar-toggle-button";
 import { Blocks, Settings } from "lucide-react";
 
 import { DesktopMacTrafficLights } from "@/components/desktop-mac-traffic-lights";
 import { DesktopConversationPreview } from "@/components/desktop-conversation-preview";
 import { DesktopModelsPreview } from "@/components/desktop-models-preview";
 import { DesktopLayoutChromeBar } from "@/components/layout/desktop-layout-chrome-bar";
+import {
+  HistoryBackShortcutKbd,
+  HistoryForwardShortcutKbd,
+  ThreadSidebarShortcutKbd,
+} from "@/components/layout/desktop-shortcut-kbds";
 import { ThreadSidebar, type SettingsSidebarTab } from "@/components/thread-sidebar";
 import { ThreadSidebarShell } from "@/components/thread-sidebar-shell";
 import { WorkspaceToolsDock } from "@/components/workspace-tools-panel";
@@ -24,6 +35,7 @@ import { ScrollArea } from "@spiritagent/ui/scroll-area";
 import { TooltipProvider } from "@spiritagent/ui/tooltip";
 import type { Messages } from "@/i18n/messages";
 import { useI18n } from "@/i18n/provider";
+import { useTranslation } from "@/lib/desktop-preview-i18n";
 import {
   NESTED_THREAD_SIDEBAR_MAX_WIDTH_PX,
   NESTED_THREAD_SIDEBAR_MIN_WIDTH_PX,
@@ -44,8 +56,14 @@ import {
   useThreadSidebarChrome,
 } from "@/contexts/thread-sidebar-chrome-context";
 import { DesktopPreviewDensityProvider } from "@/contexts/desktop-preview-density-context";
-import type { ModelCatalogHint, ModelPickerModelProfile } from "@spiritagent/ui/model-picker";
 import type {
+  ModelCatalogHint,
+  ModelEffortSelection,
+  ModelPickerModelProfile,
+  ModelRef,
+} from "@spiritagent/ui/model-picker";
+import type {
+  DesktopWorkspaceBinding,
   PlanSnapshot,
   SessionListItem,
   WorkspaceExplorerEntry,
@@ -55,7 +73,7 @@ import type {
 type SurfaceMode = "conversation" | "settings" | "marketplace";
 type NonSettingsSurface = "conversation" | "marketplace";
 type DemoVariant = "default" | "agentPlan" | "designMode";
-type InitialSessionKey = "hero" | "landing" | "agent" | "design";
+type InitialSessionKey = "new" | "hero" | "landing" | "agent" | "design";
 
 export type SpiritDesktopWindowProps = {
   initialSurface?: SurfaceMode;
@@ -85,26 +103,44 @@ type WorkspacePreviewState = {
   texts: Record<string, string>;
 };
 
-const SITE_WORKSPACE_ROOT = "D:\\spiritagent.app";
-const DESKTOP_WORKSPACE_ROOT = "D:\\spiritagent.app\\SPIRIT\\desktop";
+const SITE_WORKSPACE_ROOT = "D:\\Spirit";
+const DESKTOP_WORKSPACE_ROOT = "D:\\Spirit\\desktop";
 
-const MOCK_MODELS: ModelPickerModelProfile[] = [
+const INITIAL_MOCK_MODELS: ModelPickerModelProfile[] = [
   {
-    name: "GPT 5.5",
+    name: "GPT-6.3 Astra",
     providerId: "openai",
-    ref: { providerId: "openai", name: "GPT 5.5" },
+    ref: { providerId: "openai", name: "GPT-6.3 Astra" },
+    effort: "high",
+    profile: {
+      effort: {
+        values: ["low", "medium", "high", "xhigh"],
+        default: "high",
+      },
+      contextLength: 272_000,
+      outputLimit: 128_000,
+    },
   },
   {
     name: "DeepSeek V4 Pro",
     providerId: "deepseek",
     ref: { providerId: "deepseek", name: "DeepSeek V4 Pro" },
+    effort: "medium",
+    profile: {
+      effort: {
+        values: ["low", "medium", "high"],
+        default: "medium",
+      },
+      contextLength: 256_000,
+      outputLimit: 64_000,
+    },
   },
 ];
 
 const MOCK_MODEL_CATALOG_HINTS: ModelCatalogHint[] = [
   {
     providerId: "openai",
-    modelIds: ["GPT 5.5"],
+    modelIds: ["GPT-6.3 Astra"],
     fetchedAtUnixMs: 1_775_500_000_000,
   },
   {
@@ -115,7 +151,7 @@ const MOCK_MODEL_CATALOG_HINTS: ModelCatalogHint[] = [
 ];
 
 const INITIAL_WORKSPACES: AvailableWorkspace[] = [
-  { label: "spiritagent.app", path: SITE_WORKSPACE_ROOT },
+  { label: "Spirit", path: SITE_WORKSPACE_ROOT },
   { label: "desktop", path: DESKTOP_WORKSPACE_ROOT },
 ];
 
@@ -150,7 +186,7 @@ function createSitePreview(copy: Messages["desktop"]["previews"]): WorkspacePrev
     },
     texts: {
       "package.json": `{
-  "name": "spiritagent.app",
+  "name": "spirit",
   "private": true,
   "type": "module",
   "scripts": {
@@ -165,7 +201,7 @@ export default defineConfig({
   plugins: [react()],
 })
 `,
-      "README.md": `# spiritagent.app
+      "README.md": `# Spirit
 
 ${copy.siteReadmeDescription}
 `,
@@ -323,7 +359,7 @@ function resolveInitialSessionPath(
   sessions: SessionListItem[],
   sessionKey: InitialSessionKey | undefined,
 ): string | null {
-  if (!sessions.length) {
+  if (sessionKey === "new" || !sessions.length) {
     return null;
   }
   if (sessionKey === "agent") {
@@ -487,6 +523,7 @@ export function SpiritDesktopWindow({
     }),
   );
   const [workspaceRoot, setWorkspaceRoot] = useState(SITE_WORKSPACE_ROOT);
+  const [workspaceBinding, setWorkspaceBinding] = useState<DesktopWorkspaceBinding>("project");
   const [sessions, setSessions] = useState<SessionListItem[]>(() =>
     sortSessionsNewestFirst(initialSessions),
   );
@@ -524,7 +561,17 @@ export function SpiritDesktopWindow({
   const [workspaceToolsWidthPx, setWorkspaceToolsWidthPx] = useState(() =>
     readWorkspaceToolsWidthPx(),
   );
-  const [activeModel, setActiveModel] = useState(MOCK_MODELS[0]?.name ?? "");
+  const [models, setModels] = useState<ModelPickerModelProfile[]>(INITIAL_MOCK_MODELS);
+  const [activeModel, setActiveModel] = useState(INITIAL_MOCK_MODELS[0]?.name ?? "");
+  const handleModelEffortSelect = useCallback((ref: ModelRef, effort: ModelEffortSelection) => {
+    setModels((current) =>
+      current.map((model) =>
+        model.ref.providerId === ref.providerId && model.ref.name === ref.name
+          ? { ...model, effort }
+          : model,
+      ),
+    );
+  }, []);
   const [planMode, setPlanMode] = useState(initialPlanMode);
   const [planSnapshot, setPlanSnapshot] = useState<PlanSnapshot>(() => ({
     path: agentDemoCopy.planPath,
@@ -606,12 +653,19 @@ export function SpiritDesktopWindow({
   };
 
   const handleSelectWorkspace = (nextWorkspaceRoot: string) => {
+    setWorkspaceBinding("project");
     if (sameWorkspacePath(nextWorkspaceRoot, workspaceRoot)) {
       return;
     }
     const nextSessionPath = ensureSessionForWorkspace(nextWorkspaceRoot);
     setWorkspaceRoot(nextWorkspaceRoot);
     setActiveSessionPath(nextSessionPath);
+    setActiveSurface("conversation");
+    setLastNonSettingsSurface("conversation");
+  };
+
+  const handleSelectNoWorkspace = () => {
+    setWorkspaceBinding("none");
     setActiveSurface("conversation");
     setLastNonSettingsSurface("conversation");
   };
@@ -632,6 +686,7 @@ export function SpiritDesktopWindow({
       [normalizeWorkspacePath(nextRoot)]: preview,
     }));
     setSessions((current) => sortSessionsNewestFirst([nextSession, ...current]));
+    setWorkspaceBinding("project");
     setWorkspaceRoot(nextRoot);
     setActiveSessionPath(nextSession.path);
     setActiveSurface("conversation");
@@ -683,6 +738,7 @@ export function SpiritDesktopWindow({
             setActiveSurface={setActiveSurface}
             setLastNonSettingsSurface={setLastNonSettingsSurface}
             workspaceRoot={workspaceRoot}
+            workspaceBinding={workspaceBinding}
             sessions={sessions}
             activeSessionPath={activeSessionPath}
             setActiveSessionPath={setActiveSessionPath}
@@ -694,11 +750,14 @@ export function SpiritDesktopWindow({
             setWorkspaceToolsWidthPx={setWorkspaceToolsWidthPx}
             handleNewThread={handleNewThread}
             handleSelectWorkspace={handleSelectWorkspace}
+            handleSelectNoWorkspace={handleSelectNoWorkspace}
             handleAddWorkspace={handleAddWorkspace}
             activeSessionTitle={activeSessionTitle}
             availableWorkspaces={availableWorkspaces}
+            models={models}
             activeModel={activeModel}
             setActiveModel={setActiveModel}
+            onModelEffortSelect={handleModelEffortSelect}
             planMode={planMode}
             setPlanMode={setPlanMode}
             demoVariant={demoVariant}
@@ -738,6 +797,7 @@ type SpiritDesktopWindowBodyProps = {
   setActiveSurface: (surface: SurfaceMode) => void;
   setLastNonSettingsSurface: (surface: NonSettingsSurface) => void;
   workspaceRoot: string;
+  workspaceBinding: DesktopWorkspaceBinding;
   sessions: SessionListItem[];
   activeSessionPath: string | null;
   setActiveSessionPath: (path: string) => void;
@@ -749,11 +809,14 @@ type SpiritDesktopWindowBodyProps = {
   setWorkspaceToolsWidthPx: Dispatch<SetStateAction<number>>;
   handleNewThread: () => void;
   handleSelectWorkspace: (path: string) => void;
+  handleSelectNoWorkspace: () => void;
   handleAddWorkspace: () => void;
   activeSessionTitle: string | null;
   availableWorkspaces: AvailableWorkspace[];
+  models: ModelPickerModelProfile[];
   activeModel: string;
   setActiveModel: (model: string) => void;
+  onModelEffortSelect: (ref: ModelRef, effort: ModelEffortSelection) => void;
   planMode: boolean;
   setPlanMode: (plan: boolean) => void;
   demoVariant: DemoVariant;
@@ -788,6 +851,7 @@ function SpiritDesktopWindowBody({
   setActiveSurface,
   setLastNonSettingsSurface,
   workspaceRoot,
+  workspaceBinding,
   sessions,
   activeSessionPath,
   setActiveSessionPath,
@@ -799,11 +863,14 @@ function SpiritDesktopWindowBody({
   setWorkspaceToolsWidthPx,
   handleNewThread,
   handleSelectWorkspace,
+  handleSelectNoWorkspace,
   handleAddWorkspace,
   activeSessionTitle,
   availableWorkspaces,
+  models,
   activeModel,
   setActiveModel,
+  onModelEffortSelect,
   planMode,
   setPlanMode,
   demoVariant,
@@ -822,20 +889,26 @@ function SpiritDesktopWindowBody({
   currentBranch,
   messages,
 }: SpiritDesktopWindowBodyProps) {
+  const { t } = useTranslation();
   const {
     open: threadSidebarOpen,
     widthPx: threadSidebarWidthPx,
+    toggle: toggleThreadSidebar,
     openSidebar,
   } = useThreadSidebarChrome();
+  const [threadSidebarResizing, setThreadSidebarResizing] = useState(false);
   const threadSidebarPanelId = useId();
   const workspaceToolsPanelId = useId();
+  const sidebarToggleLabel = threadSidebarOpen ? t("app.hideSidebar") : t("app.showSidebar");
 
   return (
     <div
       ref={setWindowRootElement}
       data-spirit-preview-shell="darwin"
       data-spirit-content-translucency={useTranslucency ? "true" : "false"}
+      data-thread-sidebar-resizing={threadSidebarResizing ? "true" : undefined}
       {...(nestedPreview ? { "data-nested-preview": true } : {})}
+      style={{ "--spirit-thread-sidebar-width": `${threadSidebarWidthPx}px` } as CSSProperties}
       className={cn(
         "relative isolate overflow-hidden rounded-[10px] border border-border shadow-[0_24px_64px_-16px_rgba(0,0,0,0.18)] ring-0 dark:border-white/12 dark:shadow-[0_34px_96px_rgba(0,0,0,0.54)] dark:ring-1 dark:ring-black/35",
         heroBaseTone ? "h-full w-full" : "w-[min(94vw,70rem)]",
@@ -875,8 +948,43 @@ function SpiritDesktopWindowBody({
             data-spirit-surface="main-frame"
             className="flex min-h-0 min-w-0 flex-1 overflow-hidden"
           >
+            <DarwinPinnedTopChrome
+              threadSidebarOpen={threadSidebarOpen}
+              sidebarToggle={
+                <ThreadSidebarToggleButton
+                  open={threadSidebarOpen}
+                  onToggle={toggleThreadSidebar}
+                  panelId={threadSidebarPanelId}
+                  ariaLabel={sidebarToggleLabel}
+                  tooltipContent={
+                    <>
+                      {sidebarToggleLabel} <ThreadSidebarShortcutKbd />
+                    </>
+                  }
+                />
+              }
+              navControls={
+                <HistoryNavigationButtons
+                  canGoBack={false}
+                  canGoForward={false}
+                  backAriaLabel={t("app.goBack")}
+                  forwardAriaLabel={t("app.goForward")}
+                  backTooltipContent={
+                    <>
+                      {t("app.goBack")} <HistoryBackShortcutKbd />
+                    </>
+                  }
+                  forwardTooltipContent={
+                    <>
+                      {t("app.goForward")} <HistoryForwardShortcutKbd />
+                    </>
+                  }
+                />
+              }
+            />
             <ThreadSidebarShell
               useTranslucency={useTranslucency}
+              onResizingChange={setThreadSidebarResizing}
               minWidthPx={nestedPreview ? NESTED_THREAD_SIDEBAR_MIN_WIDTH_PX : undefined}
               maxWidthPx={nestedPreview ? NESTED_THREAD_SIDEBAR_MAX_WIDTH_PX : undefined}
             >
@@ -938,10 +1046,12 @@ function SpiritDesktopWindowBody({
                 {activeSurface === "conversation" ? (
                   <DesktopConversationPreview
                     workspaceRoot={workspaceRoot}
+                    workspaceBinding={workspaceBinding}
                     availableWorkspaces={availableWorkspaces}
                     onSelectWorkspace={handleSelectWorkspace}
+                    onSelectNoWorkspace={handleSelectNoWorkspace}
                     onAddWorkspace={handleAddWorkspace}
-                    models={MOCK_MODELS}
+                    models={models}
                     catalogHints={MOCK_MODEL_CATALOG_HINTS}
                     activeModel={activeModel}
                     planMode={planMode}
@@ -950,6 +1060,7 @@ function SpiritDesktopWindowBody({
                     demoStaticSnapshot={demoStaticSnapshot}
                     baseToneClassName={contentBaseToneClassName}
                     onModelSelect={setActiveModel}
+                    onModelEffortSelect={onModelEffortSelect}
                     onPlanModeChange={setPlanMode}
                     {...(demoVariant === "agentPlan"
                       ? {

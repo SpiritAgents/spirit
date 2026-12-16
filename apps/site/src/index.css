@@ -3,6 +3,7 @@
 @import "fumadocs-ui/css/shadcn.css";
 @import "fumadocs-ui/css/preset.css";
 @import "@spiritagent/ui/theme.css";
+@import "@spiritagent/ui/chrome/darwin-top-chrome.css";
 @source "../../../packages/ui/src";
 
 @property --chrome-mask-top-alpha {
@@ -433,21 +434,13 @@ html.dark,
   text-decoration: var(--shiki-dark-text-decoration);
 }
 
-/* Landing preview: macOS hiddenInset top-bar safe area (aligned with Desktop `spirit-desktop-darwin`) */
-[data-spirit-preview-shell="darwin"] {
-  --spirit-macos-titlebar-chrome-top: 1rem;
-  --spirit-macos-titlebar-control-pad: calc((1.75rem - 0.875rem) / 2);
-  --spirit-macos-titlebar-inset: calc(
-    var(--spirit-macos-titlebar-chrome-top) - var(--spirit-macos-titlebar-control-pad) + 1.75rem
-  );
-  --spirit-macos-traffic-lights-inset-start: 4.875rem;
-}
-
 /* Void dark body text: applies inside the Agent Window in dark mode only; light mode keeps :root #2b2b2b */
 .dark [data-spirit-preview-shell="darwin"] {
   --foreground: #e4e4e4;
 }
 
+/* Landing preview: sidebar shifts down to clear the macOS hiddenInset top-bar safe area
+   (shared geometry tokens and pinned sidebar/history-nav rules come from `@spiritagent/ui/chrome/darwin-top-chrome.css`). */
 [data-spirit-preview-shell="darwin"] [data-slot="thread-sidebar-panel"] {
   position: relative;
   padding-top: var(--spirit-macos-titlebar-inset);
@@ -463,19 +456,18 @@ html.dark,
   height: var(--spirit-macos-titlebar-inset);
 }
 
-[data-spirit-preview-shell="darwin"] [data-spirit-surface="layout-chrome"] {
-  box-sizing: border-box;
-  height: var(--spirit-macos-titlebar-inset);
-  padding-top: calc(
-    var(--spirit-macos-titlebar-chrome-top) - var(--spirit-macos-titlebar-control-pad)
-  );
-  align-items: flex-start;
-  transition: padding-inline-start 300ms cubic-bezier(0.22, 1, 0.36, 1);
+/* macOS RTL preview: keep the trailing edge clear of the physical top-left traffic lights. */
+html[dir="rtl"] [data-spirit-preview-shell="darwin"] [data-spirit-surface="workspace-tool-tabs"] {
+  margin-left: var(--spirit-macos-traffic-lights-inset-left);
 }
 
-[data-spirit-preview-shell="darwin"]
-  [data-spirit-surface="layout-chrome"][data-thread-sidebar-open="false"] {
-  padding-inline-start: var(--spirit-macos-traffic-lights-inset-start);
+html[dir="rtl"]
+  [data-spirit-preview-shell="darwin"]
+  [data-spirit-surface="conversation-tools-row"]:not(
+    :has([data-spirit-surface="workspace-tool-tabs"])
+  )
+  [data-spirit-surface="layout-chrome"] {
+  margin-left: var(--spirit-macos-traffic-lights-inset-left);
 }
 
 @layer utilities {

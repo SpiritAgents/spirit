@@ -8,6 +8,7 @@ import { writeThreadSidebarWidthPx } from "@/lib/layout-prefs";
 export type ThreadSidebarShellProps = {
   minWidthPx?: number;
   maxWidthPx?: number;
+  onResizingChange?: (resizing: boolean) => void;
   useTranslucency?: boolean;
   useContentTranslucency?: boolean;
   children: ReactNode;
@@ -17,6 +18,7 @@ export type ThreadSidebarShellProps = {
 export function ThreadSidebarShell({
   minWidthPx,
   maxWidthPx,
+  onResizingChange,
   useTranslucency = false,
   useContentTranslucency = false,
   children,
@@ -31,6 +33,7 @@ export function ThreadSidebarShell({
       widthPx={widthPx}
       onWidthChange={setWidthPx}
       onWidthCommit={writeThreadSidebarWidthPx}
+      onResizingChange={onResizingChange}
       resizeAriaLabel={t("threadSidebar.resizeWidth")}
       minWidthPx={minWidthPx}
       maxWidthPx={maxWidthPx}

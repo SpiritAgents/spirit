@@ -39,7 +39,6 @@ const MESSAGE_PATHS: Record<string, string> = {
   "app.selectWorkspace": "desktop.conversation.workspaceSelectorAria",
   "app.searchWorkspace": "desktop.conversation.workspaceSearchPlaceholder",
   "app.addWorkspace": "desktop.conversation.addWorkspace",
-  "app.noWorkspace": "desktop.files.noWorkspace",
   "app.noMatches": "desktop.conversation.noMatches",
   "app.selectModel": "desktop.conversation.selectModelAria",
   "app.filterModels": "desktop.conversation.modelFilterPlaceholder",
@@ -66,8 +65,6 @@ const MESSAGE_PATHS: Record<string, string> = {
   "settings.capabilityVideoLabel": "desktop.models.heading",
   "settings.capabilityImageGenerationLabel": "desktop.models.heading",
   "settings.capabilityVideoGenerationLabel": "desktop.models.heading",
-  "app.modelPickerReasoningEffort": "desktop.models.heading",
-  "app.modelPickerEffort": "desktop.models.heading",
   "workspace.files": "desktop.tools.filesTab",
   "workspace.terminal": "desktop.tools.terminalTab",
   "workspace.gitTab": "desktop.tools.gitTab",
@@ -162,10 +159,6 @@ export function resolveDesktopTranslation(
   messages: Messages | Record<string, unknown>,
   params?: TranslationParams,
 ): string {
-  if (params?.defaultValue) {
-    return formatTranslation(params.defaultValue, params);
-  }
-
   const messagePath = MESSAGE_PATHS[key];
   const fromMessages = messagePath ? getByPath(messages, messagePath) : undefined;
   const desktopPath = DESKTOP_FALLBACK_KEYS[key] ?? key;
@@ -178,7 +171,8 @@ export function resolveDesktopTranslation(
     getByPath(desktopPack, desktopPath) ??
     (pluralSuffix ? getByPath(desktopEn, `${desktopPath}${pluralSuffix}`) : undefined) ??
     getByPath(desktopEn, desktopPath);
-  const template = fromMessages ?? fromDesktop ?? key.split(".").pop() ?? key;
+  const template =
+    fromMessages ?? fromDesktop ?? params?.defaultValue ?? key.split(".").pop() ?? key;
   return formatTranslation(template, params);
 }
 

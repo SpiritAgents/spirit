@@ -3,7 +3,6 @@ import { cn } from "@spiritagent/ui/cn";
 
 import {
   NewThreadShortcutKbd,
-  ThreadSidebarShortcutKbd,
   WorkspaceToolsShortcutKbd,
 } from "@/components/layout/desktop-shortcut-kbds";
 import { SessionChromeBreadcrumb } from "@/components/session-chrome-breadcrumb";
@@ -39,9 +38,8 @@ export function DesktopLayoutChromeBar({
   newThreadBusy?: boolean;
 }) {
   const { t } = useTranslation();
-  const { open: threadSidebarOpen, toggle: onToggleThreadSidebar } = useThreadSidebarChrome();
+  const { open: threadSidebarOpen } = useThreadSidebarChrome();
   const trimmedSessionTitle = sessionTitle?.trim() ?? "";
-  const sidebarToggleLabel = threadSidebarOpen ? t("app.hideSidebar") : t("app.showSidebar");
   const workspaceToggleLabel = workspaceToolsOpen ? t("app.collapseTools") : t("app.expandTools");
 
   return (
@@ -49,13 +47,8 @@ export function DesktopLayoutChromeBar({
       toolbarAriaLabel={t("app.sidebarAndTools")}
       threadSidebarOpen={threadSidebarOpen}
       threadSidebarPanelId={threadSidebarPanelId}
-      onToggleThreadSidebar={onToggleThreadSidebar}
-      sidebarToggleAriaLabel={sidebarToggleLabel}
-      sidebarToggleTooltipContent={
-        <>
-          {sidebarToggleLabel} <ThreadSidebarShortcutKbd />
-        </>
-      }
+      sidebarToggleSlot={null}
+      leadingInset
       onNewThread={onNewThread}
       newThreadBusy={newThreadBusy}
       newThreadAriaLabel={t("threadSidebar.newThread")}

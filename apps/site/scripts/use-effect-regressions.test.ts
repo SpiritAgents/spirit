@@ -124,6 +124,9 @@ function createTestVitePlugin(): Plugin {
           export function segmentsToPlainText(segments) {
             return (segments ?? []).map((seg) => (seg.kind === "text" ? seg.value : "")).join("");
           }
+          export function Doodle({ children, ...props }) {
+            return createElement("div", { "data-spirit-surface": "doodle", ...props }, createElement("p", null, children));
+          }
           export function ComposerSurface({ segments, onSegmentsChange, onSubmit, canSend }) {
             const value = segmentsToPlainText(segments);
             return createElement(

@@ -58,7 +58,7 @@ const PREVIEW_PROVIDER_CARDS: PreviewProviderCard[] = [
   {
     id: "openai",
     displayLabel: "OpenAI",
-    models: ["GPT 5.5"],
+    models: ["GPT-6.3 Astra"],
   },
   {
     id: "deepseek",

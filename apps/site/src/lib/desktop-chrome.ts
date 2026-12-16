@@ -1,4 +1,5 @@
 export {
+  DESKTOP_OVERLAY_LIST_ACTION_ITEM,
   DESKTOP_OVERLAY_LIST_ITEM,
   DESKTOP_OVERLAY_LIST_ITEM_PRIMARY,
   instantHoverMotionClass,
@@ -16,9 +17,6 @@ export {
   computeThreadSidebarMaxWidthPx,
   threadSidebarShellWidth,
 } from "@spiritagent/ui/chrome/chrome-tokens";
-
-/** Single-line action at the bottom of a long list (add workspace, etc.). */
-export const DESKTOP_OVERLAY_LIST_ACTION_ITEM = "px-2 py-1.5 text-xs text-popover-foreground";
 
 /** In-browser nested hero preview: narrower session rail for compact typography. */
 export const NESTED_THREAD_SIDEBAR_MIN_WIDTH_PX = 152;
