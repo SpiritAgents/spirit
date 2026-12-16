@@ -1194,6 +1194,18 @@ test("SiteCompactMega dispatches close event on open unmount, skips initial clos
       env.clock.flushAnimationFrames();
     });
 
+    const reveal = container.querySelector("#site-compact-mega");
+    assert.ok(reveal);
+    assert.ok(
+      reveal.classList.contains("overflow-clip"),
+      "autofocus must not scroll the height wrapper",
+    );
+    assert.equal(
+      env.document.activeElement,
+      reveal.querySelector('[data-compact-mega-trigger="features"]'),
+      "opening still focuses the first item",
+    );
+
     // Click the second trigger ("resources") so it is NOT focusables[0] ("features") —
     // that way returning to root proves the drilldown trigger branch ran rather than falling back to focusables[0].
     const resourcesTrigger = container.querySelector<HTMLButtonElement>(

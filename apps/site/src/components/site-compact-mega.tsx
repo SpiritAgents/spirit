@@ -274,7 +274,9 @@ export function SiteCompactMega({
         role={open ? "dialog" : undefined}
         aria-modal={open ? true : undefined}
         aria-label={open ? exploreLabel : undefined}
-        className="overflow-hidden"
+        // Only the inner panel may scroll. Focusing its first item would scroll
+        // an overflow-hidden wrapper while its height is still near zero.
+        className="overflow-clip"
         style={{
           height: open ? panelHeights[activePanel] : 0,
           maxHeight: "calc(100dvh - var(--site-nav-height))",
