@@ -1,6 +1,4 @@
-# 一個開源 AI 智慧體 旨在倍增您的生產力。
-
-根植於您的工作區，配備真實工具，隨時準備與您一起規劃、執行和交付。
+# 開源 AI 智能體 在一個 Harness 中使用任意模型。
 
 [下載](https://github.com/SpiritAgents/spirit/releases/latest)
 

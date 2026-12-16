@@ -51,9 +51,6 @@ export function Hero() {
                 </Fragment>
               ))}
             </h1>
-            <p className="text-pretty text-[1.05rem] leading-snug text-foreground/74 sm:max-w-[50%] sm:text-[1.2rem]">
-              {messages.hero.tagline}
-            </p>
             <div className="flex flex-wrap items-center justify-between gap-4">
               <SpiritDownloadButton
                 downloadVariant="platform"

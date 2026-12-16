@@ -1,6 +1,4 @@
-# Ein Open-Source-KI-Agent, der Ihre Produktivität vervielfacht.
-
-Verwurzelt in Ihrem Arbeitsbereich, ausgestattet mit echten Werkzeugen und bereit, gemeinsam mit Ihnen zu planen, auszuführen und auszuliefern.
+# Der Open-Source-KI-Agent für jedes Modell, in einem Harness.
 
 [Herunterladen](https://github.com/SpiritAgents/spirit/releases/latest)
 

@@ -238,7 +238,6 @@ export type Messages = {
       openMenu: string;
       closeMenu: string;
     };
-    tagline: string;
     headline: string;
     previewModeAria: string;
     previewModeAgent: string;

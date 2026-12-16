@@ -1065,17 +1065,6 @@ export function DesktopConversationPreview({
           return;
         }
         emitDesignModeStateChange({
-          hoverTarget: "tagline",
-          cursorTransitionMs: DESIGN_MODE_CURSOR_SWEEP_TRANSITION_MS,
-        });
-      }, cursorAt);
-
-      cursorAt += DESIGN_MODE_HOVER_SWEEP_STEP_MS;
-      scheduleDemo(() => {
-        if (cancelled || interruptedRef.current) {
-          return;
-        }
-        emitDesignModeStateChange({
           hoverTarget: "cta",
           cursorTransitionMs: DESIGN_MODE_CURSOR_SWEEP_TRANSITION_MS,
         });

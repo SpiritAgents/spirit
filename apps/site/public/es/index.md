@@ -1,6 +1,4 @@
-# Un agente de IA de código abierto creado para multiplicar tu productividad.
-
-Enraizado en tu espacio de trabajo, equipado con herramientas reales y listo para planificar, ejecutar y entregar contigo.
+# El agente de IA de código abierto para cualquier modelo, en un solo entorno.
 
 [Descargar](https://github.com/SpiritAgents/spirit/releases/latest)
 

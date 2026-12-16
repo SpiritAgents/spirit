@@ -25,7 +25,6 @@ export function BrowserHeroPagePreview({
   const { messages } = useI18n();
   const rootRef = useRef<HTMLDivElement>(null);
   const headlineRef = useRef<HTMLParagraphElement>(null);
-  const taglineRef = useRef<HTMLParagraphElement>(null);
   const ctaRef = useRef<HTMLDivElement>(null);
 
   const originalLines = messages.hero.headline.split("\n");
@@ -55,7 +54,6 @@ export function BrowserHeroPagePreview({
 
     onTargetRectsChange({
       headline: toLocal(headlineRef.current),
-      tagline: toLocal(taglineRef.current),
       cta: toLocal(ctaRef.current),
     });
   }, [containerRef, onTargetRectsChange]);
@@ -146,14 +144,6 @@ export function BrowserHeroPagePreview({
             </span>
           </p>
         </div>
-
-        <p
-          ref={taglineRef}
-          data-design-target="tagline"
-          className="mt-3 max-w-[92%] text-[0.72rem] leading-snug text-muted-foreground sm:text-[0.8rem]"
-        >
-          {messages.hero.tagline}
-        </p>
 
         <div ref={ctaRef} data-design-target="cta" className="mt-4">
           <span

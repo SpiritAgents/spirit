@@ -1,4 +1,4 @@
-export type BrowserPickerTarget = "headline" | "tagline" | "cta";
+export type BrowserPickerTarget = "headline" | "cta";
 
 export type DesignModeDemoState = {
   pickerActive: boolean;
@@ -37,7 +37,7 @@ export function hitTestBrowserPickerTargetFromPoint(
       continue;
     }
     const target = marked.getAttribute(BROWSER_PICKER_TARGET_ATTR);
-    if (target === "headline" || target === "tagline" || target === "cta") {
+    if (target === "headline" || target === "cta") {
       return target;
     }
   }

@@ -1,6 +1,4 @@
-# Um agente de IA open source feito para multiplicar sua produtividade.
-
-Enraizado no seu espaço de trabalho, equipado com ferramentas reais e pronto para planejar, executar e entregar junto com você.
+# O agente de IA open source para qualquer modelo, em um único harness.
 
 [Baixar](https://github.com/SpiritAgents/spirit/releases/latest)
 

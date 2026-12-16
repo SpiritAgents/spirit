@@ -212,8 +212,7 @@
       "openMenu": "메뉴 열기",
       "closeMenu": "메뉴 닫기"
     },
-    "tagline": "작업 공간에 기반하며 실제 도구를 갖추고, 여러분과 함께 계획·실행·출시할 준비가 되어 있습니다.",
-    "headline": "생산성을 배가하도록 설계된\n오픈 소스 AI 에이전트.",
+    "headline": "하나의 하네스에서 모든 모델을 쓰는\n오픈 소스 AI 에이전트.",
     "previewModeAria": "히어로 미리보기 모드",
     "previewModeAgent": "에이전트",
     "previewModeDesign": "디자인 모드"

@@ -1,6 +1,4 @@
-# An open-source AI agent built to multiply your productivity.
-
-Grounded in your workspace, equipped with real tools, and ready to plan, execute, and ship alongside you.
+# The open source AI agent for any model, in one harness.
 
 [Download](https://github.com/SpiritAgents/spirit/releases/latest)
 

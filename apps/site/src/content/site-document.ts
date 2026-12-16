@@ -34,8 +34,6 @@ export function renderSiteMarkdown(locale: AppLocale): string {
   const lines = [
     headingLinesToMarkdown(messages.hero.headline.split("\n"), 1),
     "",
-    messages.hero.tagline,
-    "",
     `[${messages.common.download}](${SPIRIT_GITHUB_REPO_URL}/releases/latest)`,
     "",
     "---",
