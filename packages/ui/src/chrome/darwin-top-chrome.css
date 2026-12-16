@@ -1,0 +1,170 @@
+/* Shared macOS windowed top-chrome geometry and pinned sidebar/history-nav transitions.
+ * Consumed by both Electron Darwin (`html.spirit-desktop-darwin`) and Site's Darwin preview
+ * (`[data-spirit-preview-shell="darwin"]`).
+ */
+
+html.spirit-desktop-darwin,
+[data-spirit-preview-shell="darwin"] {
+  --spirit-chrome-controls-padding: 0.625rem;
+  /* Native traffic-light origin y (14px cluster at 16px). Chrome uses size-7 hit targets with
+     size-3.5 icons; pad the row so the 14px glyph top matches the lights, not the 28px box. */
+  --spirit-macos-titlebar-chrome-top: 1rem;
+  --spirit-macos-titlebar-control-pad: calc((1.75rem - 0.875rem) / 2);
+  --spirit-macos-titlebar-chrome-pad-top: calc(
+    var(--spirit-macos-titlebar-chrome-top) - var(--spirit-macos-titlebar-control-pad)
+  );
+  --spirit-macos-titlebar-inset: calc(var(--spirit-macos-titlebar-chrome-pad-top) + 1.75rem);
+  --spirit-layout-chrome-height: var(--spirit-macos-titlebar-inset);
+  /* Width occupied by the hiddenInset traffic lights (about 16px margin + three buttons + spacing) */
+  --spirit-macos-traffic-lights-inset-left: 4.875rem;
+  /* Sidebar toggle: right edge of the traffic lights + small gap */
+  --spirit-macos-sidebar-toggle-inset-left: calc(
+    var(--spirit-macos-traffic-lights-inset-left) + 0.125rem
+  );
+  /* Paired Back/Forward controls: two size-7 buttons (1.75rem each) + gap-0.5 (0.125rem) */
+  --spirit-nav-controls-width: 3.625rem;
+  --spirit-macos-nav-controls-sidebar-right-pad: 0.5rem;
+  --spirit-macos-nav-controls-collapsed-left: calc(
+    var(--spirit-macos-sidebar-toggle-inset-left) + 2rem
+  );
+  /* macOS RTL windowed: traffic lights remain physical top-left while sidebar sits at physical right. */
+  --spirit-macos-rtl-sidebar-toggle-inset-right: var(--spirit-chrome-controls-padding);
+  --spirit-macos-rtl-nav-controls-collapsed-right: calc(
+    var(--spirit-macos-rtl-sidebar-toggle-inset-right) + 2rem
+  );
+  --spirit-darwin-pinned-position: fixed;
+  --spirit-darwin-pinned-z-index: 50;
+}
+
+[data-spirit-preview-shell="darwin"] {
+  --spirit-darwin-pinned-position: absolute;
+  --spirit-darwin-pinned-z-index: 30;
+}
+
+/* macOS windowed: the toggle button is pinned to the right of the traffic lights and mounted
+   in DarwinPinnedTopChrome before the sidebar so Tab order starts here and drag bands clear it. */
+html.spirit-desktop-darwin:not(.spirit-desktop-darwin-fullscreen)
+  [data-darwin-pinned-sidebar-toggle],
+[data-spirit-preview-shell="darwin"] [data-darwin-pinned-sidebar-toggle] {
+  position: var(--spirit-darwin-pinned-position);
+  top: 0;
+  left: var(--spirit-macos-sidebar-toggle-inset-left);
+  z-index: var(--spirit-darwin-pinned-z-index);
+  display: flex;
+  box-sizing: border-box;
+  height: var(--spirit-macos-titlebar-inset);
+  padding-top: var(--spirit-macos-titlebar-chrome-pad-top);
+  align-items: flex-start;
+  -webkit-app-region: no-drag;
+}
+
+html[dir="rtl"].spirit-desktop-darwin:not(.spirit-desktop-darwin-fullscreen)
+  [data-darwin-pinned-sidebar-toggle],
+html[dir="rtl"] [data-spirit-preview-shell="darwin"] [data-darwin-pinned-sidebar-toggle] {
+  left: auto;
+  right: var(--spirit-macos-rtl-sidebar-toggle-inset-right);
+}
+
+/* macOS windowed: Back/Forward pair glides along the same top chrome band between the expanded
+   sidebar's trailing edge and immediately beside the sidebar toggle button on collapse/expand. */
+html.spirit-desktop-darwin:not(.spirit-desktop-darwin-fullscreen) [data-darwin-pinned-nav-controls],
+[data-spirit-preview-shell="darwin"] [data-darwin-pinned-nav-controls] {
+  position: var(--spirit-darwin-pinned-position);
+  top: 0;
+  left: max(
+    var(--spirit-macos-nav-controls-collapsed-left),
+    calc(
+      var(--spirit-thread-sidebar-width, 200px) - var(--spirit-nav-controls-width) -
+        var(--spirit-macos-nav-controls-sidebar-right-pad)
+    )
+  );
+  z-index: var(--spirit-darwin-pinned-z-index);
+  display: flex;
+  box-sizing: border-box;
+  height: var(--spirit-macos-titlebar-inset);
+  padding-top: var(--spirit-macos-titlebar-chrome-pad-top);
+  align-items: flex-start;
+  -webkit-app-region: no-drag;
+  transition: left 300ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html.spirit-desktop-darwin:not(.spirit-desktop-darwin-fullscreen)
+  [data-darwin-pinned-nav-controls][data-thread-sidebar-open="false"],
+[data-spirit-preview-shell="darwin"]
+  [data-darwin-pinned-nav-controls][data-thread-sidebar-open="false"] {
+  left: var(--spirit-macos-nav-controls-collapsed-left);
+}
+
+html[dir="rtl"].spirit-desktop-darwin:not(.spirit-desktop-darwin-fullscreen)
+  [data-darwin-pinned-nav-controls],
+html[dir="rtl"] [data-spirit-preview-shell="darwin"] [data-darwin-pinned-nav-controls] {
+  left: auto;
+  right: max(
+    var(--spirit-macos-rtl-nav-controls-collapsed-right),
+    calc(
+      var(--spirit-thread-sidebar-width, 200px) - var(--spirit-nav-controls-width) -
+        var(--spirit-macos-nav-controls-sidebar-right-pad)
+    )
+  );
+  transition: right 300ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html[dir="rtl"].spirit-desktop-darwin:not(.spirit-desktop-darwin-fullscreen)
+  [data-darwin-pinned-nav-controls][data-thread-sidebar-open="false"],
+html[dir="rtl"]
+  [data-spirit-preview-shell="darwin"]
+  [data-darwin-pinned-nav-controls][data-thread-sidebar-open="false"] {
+  left: auto;
+  right: var(--spirit-macos-rtl-nav-controls-collapsed-right);
+}
+
+/* Track sidebar drag-resize instantaneously without lagging behind the pointer. */
+[data-thread-sidebar-resizing="true"] [data-darwin-pinned-nav-controls] {
+  transition: none;
+}
+
+html.spirit-desktop-darwin [data-spirit-surface="layout-chrome"],
+[data-spirit-preview-shell="darwin"] [data-spirit-surface="layout-chrome"] {
+  box-sizing: border-box;
+  height: var(--spirit-layout-chrome-height);
+  padding-top: var(--spirit-macos-titlebar-chrome-pad-top);
+  align-items: flex-start;
+  transition:
+    margin-inline-start 300ms cubic-bezier(0.22, 1, 0.36, 1),
+    padding-inline-start 300ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* With the sidebar collapsed on macOS windowed, the main-area top bar shifts inward via
+   margin-inline-start so it clears the pinned traffic lights, sidebar toggle, and back/forward buttons. */
+html.spirit-desktop-darwin:not(.spirit-desktop-darwin-fullscreen)
+  [data-spirit-surface="layout-chrome"][data-thread-sidebar-open="false"][data-macos-leading-inset="true"],
+[data-spirit-preview-shell="darwin"]
+  [data-spirit-surface="layout-chrome"][data-thread-sidebar-open="false"][data-macos-leading-inset="true"] {
+  margin-inline-start: calc(var(--spirit-macos-traffic-lights-inset-left) + 6rem);
+  padding-inline-start: 0;
+}
+
+html[dir="rtl"].spirit-desktop-darwin:not(.spirit-desktop-darwin-fullscreen)
+  [data-spirit-surface="layout-chrome"][data-thread-sidebar-open="false"][data-macos-leading-inset="true"],
+html[dir="rtl"]
+  [data-spirit-preview-shell="darwin"]
+  [data-spirit-surface="layout-chrome"][data-thread-sidebar-open="false"][data-macos-leading-inset="true"] {
+  margin-inline-start: calc(var(--spirit-macos-rtl-sidebar-toggle-inset-right) + 5.75rem);
+  padding-inline-start: 0;
+}
+
+/* With the sidebar open, match the title-row start padding to the traffic-light top inset. */
+html.spirit-desktop-darwin:not(.spirit-desktop-darwin-fullscreen)
+  [data-spirit-surface="layout-chrome"][data-thread-sidebar-open="true"][data-macos-leading-inset="true"],
+[data-spirit-preview-shell="darwin"]
+  [data-spirit-surface="layout-chrome"][data-thread-sidebar-open="true"][data-macos-leading-inset="true"] {
+  padding-inline-start: var(--spirit-macos-titlebar-chrome-top);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-darwin-pinned-nav-controls],
+  html.spirit-desktop-darwin [data-spirit-surface="layout-chrome"],
+  [data-spirit-preview-shell="darwin"] [data-spirit-surface="layout-chrome"] {
+    transition: none;
+  }
+}

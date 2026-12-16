@@ -12,6 +12,7 @@
     "dist",
     "src/theme.css",
     "src/native-interactions.css",
+    "src/chrome/*.css",
     "src/rendering/*.css",
     "LICENSE",
     "README.md"
@@ -34,6 +35,7 @@
       "types": "./dist/chrome/*.d.ts",
       "default": "./dist/chrome/*.js"
     },
+    "./chrome/darwin-top-chrome.css": "./src/chrome/darwin-top-chrome.css",
     "./workspace-grouping": {
       "types": "./dist/workspace-grouping.d.ts",
       "default": "./dist/workspace-grouping.js"
@@ -205,6 +207,10 @@
     "./hooks/use-collapsible-child-mount": {
       "types": "./dist/hooks/use-collapsible-child-mount.d.ts",
       "default": "./dist/hooks/use-collapsible-child-mount.js"
+    },
+    "./hooks/use-truncated-element": {
+      "types": "./dist/hooks/use-truncated-element.d.ts",
+      "default": "./dist/hooks/use-truncated-element.js"
     },
     "./collapsible-animation": {
       "types": "./dist/collapsible-animation.d.ts",

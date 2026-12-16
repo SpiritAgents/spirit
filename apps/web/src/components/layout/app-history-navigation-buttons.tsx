@@ -1,5 +1,7 @@
-import { ChevronLeft } from "@spiritagent/icons/chevron-left";
-import { ChevronRight } from "@spiritagent/icons/chevron-right";
+import {
+  DarwinPinnedTopChrome as SharedDarwinPinnedTopChrome,
+  HistoryNavigationButtons as SharedHistoryNavigationButtons,
+} from "@spiritagent/ui/chrome/history-navigation-buttons";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -10,71 +12,32 @@ import { ThreadSidebarToggleButton } from "@/components/layout/thread-sidebar-to
 import { useAppNavigationHistory } from "@/contexts/app-navigation-history-context";
 import { useThreadSidebarChrome } from "@/contexts/thread-sidebar-chrome-context";
 import { useDarwinWindowFullscreen } from "@/hooks/useDarwinWindowFullscreen";
-import { DESKTOP_CHROME_TOGGLE_ICON_BTN } from "@/lib/desktop-chrome";
 import { isDarwinElectronShell } from "@/lib/desktop-shell";
-import { Button } from "@spiritagent/ui/button";
-import { cn } from "@spiritagent/ui/cn";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@spiritagent/ui/tooltip";
 
 export function AppHistoryNavigationButtons({ className }: { className?: string }) {
   const { t } = useTranslation();
   const { canGoBack, canGoForward, goBack, goForward } = useAppNavigationHistory();
 
   return (
-    <div
-      data-spirit-surface="history-nav-controls"
-      data-no-pane-drag
-      className={cn(
-        "electron-no-drag inline-flex shrink-0 cursor-default items-center gap-0.5",
-        className,
-      )}
-    >
-      <Tooltip delayDuration={300} disableHoverableContent>
-        <TooltipTrigger asChild>
-          <span className="electron-no-drag inline-flex">
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              className={DESKTOP_CHROME_TOGGLE_ICON_BTN}
-              disabled={!canGoBack}
-              onClick={() => {
-                goBack();
-              }}
-              aria-label={t("app.goBack")}
-            >
-              <ChevronLeft className="size-3.5 rtl:scale-x-[-1]" aria-hidden strokeWidth={1.75} />
-            </Button>
-          </span>
-        </TooltipTrigger>
-        <TooltipContent side="top" align="center" sideOffset={4}>
+    <SharedHistoryNavigationButtons
+      canGoBack={canGoBack}
+      canGoForward={canGoForward}
+      onGoBack={goBack}
+      onGoForward={goForward}
+      backAriaLabel={t("app.goBack")}
+      forwardAriaLabel={t("app.goForward")}
+      backTooltipContent={
+        <>
           {t("app.goBack")} <HistoryBackShortcutKbd />
-        </TooltipContent>
-      </Tooltip>
-
-      <Tooltip delayDuration={300} disableHoverableContent>
-        <TooltipTrigger asChild>
-          <span className="electron-no-drag inline-flex">
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              className={DESKTOP_CHROME_TOGGLE_ICON_BTN}
-              disabled={!canGoForward}
-              onClick={() => {
-                goForward();
-              }}
-              aria-label={t("app.goForward")}
-            >
-              <ChevronRight className="size-3.5 rtl:scale-x-[-1]" aria-hidden strokeWidth={1.75} />
-            </Button>
-          </span>
-        </TooltipTrigger>
-        <TooltipContent side="top" align="center" sideOffset={4}>
+        </>
+      }
+      forwardTooltipContent={
+        <>
           {t("app.goForward")} <HistoryForwardShortcutKbd />
-        </TooltipContent>
-      </Tooltip>
-    </div>
+        </>
+      }
+      className={className}
+    />
   );
 }
 
@@ -94,16 +57,10 @@ export function DarwinPinnedTopChrome() {
   }
 
   return (
-    <>
-      <div data-darwin-pinned-sidebar-toggle>
-        <ThreadSidebarToggleButton />
-      </div>
-      <div
-        data-darwin-pinned-nav-controls
-        data-thread-sidebar-open={threadSidebarOpen ? "true" : "false"}
-      >
-        <AppHistoryNavigationButtons />
-      </div>
-    </>
+    <SharedDarwinPinnedTopChrome
+      threadSidebarOpen={threadSidebarOpen}
+      sidebarToggle={<ThreadSidebarToggleButton />}
+      navControls={<AppHistoryNavigationButtons />}
+    />
   );
 }

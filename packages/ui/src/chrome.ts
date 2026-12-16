@@ -167,6 +167,8 @@ export const DESKTOP_SELECT_TRIGGER = cn(
 export const DESKTOP_OVERLAY_LIST_ITEM_PRIMARY =
   "truncate text-xs font-normal text-popover-foreground";
 
+export const DESKTOP_OVERLAY_LIST_ACTION_ITEM = "px-2 py-1.5 text-xs text-popover-foreground";
+
 export const DESKTOP_OVERLAY_LIST_ITEM_SECONDARY = "truncate text-[11px] text-muted-foreground";
 
 export const DESKTOP_OVERLAY_LIST_SUB_TRIGGER = "items-center gap-1.5 px-2.5 py-1.5 pe-2 text-xs";

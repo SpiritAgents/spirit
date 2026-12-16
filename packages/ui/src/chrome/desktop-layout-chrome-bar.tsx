@@ -1,6 +1,4 @@
 import { Plus } from "@spiritagent/icons/plus";
-import { SidebarLeft } from "@spiritagent/icons/sidebar-left";
-import { SidebarLeftCollapsed } from "@spiritagent/icons/sidebar-left-collapsed";
 import { SidebarRight } from "@spiritagent/icons/sidebar-right";
 import { SidebarRightCollapsed } from "@spiritagent/icons/sidebar-right-collapsed";
 import type { DragEvent, ReactNode } from "react";
@@ -12,6 +10,7 @@ import {
   DESKTOP_CHROME_TOGGLE_ICON_BTN,
   DESKTOP_SHELL_LAYOUT_TRANSITION,
 } from "./chrome-tokens.js";
+import { ThreadSidebarToggleButton } from "./thread-sidebar-toggle-button.js";
 
 export type DesktopLayoutChromeBarProps = {
   toolbarAriaLabel: string;
@@ -95,35 +94,14 @@ export function DesktopLayoutChromeBar({
 
   const defaultSidebarToggle =
     showThreadSidebarToggle && onToggleThreadSidebar ? (
-      <Tooltip delayDuration={300} disableHoverableContent>
-        <TooltipTrigger asChild>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className={cn(DESKTOP_CHROME_TOGGLE_ICON_BTN, "me-1")}
-            onClick={onToggleThreadSidebar}
-            aria-label={sidebarToggleAriaLabel}
-            aria-expanded={threadSidebarOpen}
-            {...(threadSidebarOpen ? { "aria-controls": threadSidebarPanelId } : {})}
-          >
-            {threadSidebarOpen ? (
-              <SidebarLeft className="size-3.5 rtl:scale-x-[-1]" aria-hidden strokeWidth={1.75} />
-            ) : (
-              <SidebarLeftCollapsed
-                className="size-3.5 rtl:scale-x-[-1]"
-                aria-hidden
-                strokeWidth={1.75}
-              />
-            )}
-          </Button>
-        </TooltipTrigger>
-        {sidebarToggleTooltipContent ? (
-          <TooltipContent side="top" sideOffset={4}>
-            {sidebarToggleTooltipContent}
-          </TooltipContent>
-        ) : null}
-      </Tooltip>
+      <ThreadSidebarToggleButton
+        open={threadSidebarOpen}
+        onToggle={onToggleThreadSidebar}
+        panelId={threadSidebarPanelId}
+        ariaLabel={sidebarToggleAriaLabel}
+        tooltipContent={sidebarToggleTooltipContent}
+        className="me-1"
+      />
     ) : null;
 
   return (

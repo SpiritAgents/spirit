@@ -2,6 +2,7 @@
 @import "tw-animate-css";
 @import "@spiritagent/ui/theme.css";
 @import "@spiritagent/ui/native-interactions.css";
+@import "@spiritagent/ui/chrome/darwin-top-chrome.css";
 @source "../../../packages/ui/src";
 @source "../node_modules/streamdown/dist/*.js";
 @source "../node_modules/@streamdown/code/dist/*.js";
@@ -172,35 +173,8 @@ html:lang(ar) {
 }
 
 /* The Windows custom-drawn title bar sits outside the scale root (inside desktop-chrome-root); the native titleBarOverlay is unaffected */
-/* macOS hiddenInset: transparent drag band along the top edge; section backgrounds extend to the window top, content uses padding to avoid the traffic lights */
-html.spirit-desktop-darwin {
-  /* Native traffic-light origin y (14px cluster at 16px). Chrome uses size-7 hit targets with
-     size-3.5 icons; pad the row so the 14px glyph top matches the lights, not the 28px box. */
-  --spirit-macos-titlebar-chrome-top: 1rem;
-  --spirit-macos-titlebar-control-pad: calc((1.75rem - 0.875rem) / 2);
-  --spirit-macos-titlebar-chrome-pad-top: calc(
-    var(--spirit-macos-titlebar-chrome-top) - var(--spirit-macos-titlebar-control-pad)
-  );
-  --spirit-macos-titlebar-inset: calc(var(--spirit-macos-titlebar-chrome-pad-top) + 1.75rem);
-  --spirit-layout-chrome-height: var(--spirit-macos-titlebar-inset);
-  /* Width occupied by the hiddenInset traffic lights (about 16px margin + three buttons + spacing) */
-  --spirit-macos-traffic-lights-inset-left: 4.875rem;
-  /* Sidebar toggle: right edge of the traffic lights + small gap (used for fixed pinning; does not change the drag region geometry) */
-  --spirit-macos-sidebar-toggle-inset-left: calc(
-    var(--spirit-macos-traffic-lights-inset-left) + 0.125rem
-  );
-  /* Paired Back/Forward controls: two size-7 buttons (1.75rem each) + gap-0.5 (0.125rem) */
-  --spirit-nav-controls-width: 3.625rem;
-  --spirit-macos-nav-controls-sidebar-right-pad: 0.5rem;
-  --spirit-macos-nav-controls-collapsed-left: calc(
-    var(--spirit-macos-sidebar-toggle-inset-left) + 2rem
-  );
-  /* macOS RTL windowed: traffic lights remain physical top-left while sidebar sits at physical right. */
-  --spirit-macos-rtl-sidebar-toggle-inset-right: var(--spirit-chrome-controls-padding);
-  --spirit-macos-rtl-nav-controls-collapsed-right: calc(
-    var(--spirit-macos-rtl-sidebar-toggle-inset-right) + 2rem
-  );
-}
+/* macOS hiddenInset: transparent drag band along the top edge; shared geometry tokens and pinned
+   sidebar/history-nav transitions come from `@spiritagent/ui/chrome/darwin-top-chrome.css`. */
 
 /* Only the sidebar shifts down to avoid the top-left traffic lights; the main-area chrome shares the title bar's height and row */
 html.spirit-desktop-darwin #thread-sidebar-panel {
@@ -234,77 +208,6 @@ html[dir="rtl"].spirit-desktop-darwin:not(.spirit-desktop-darwin-fullscreen)
    cannot contribute a stale drag rect while collapsed. */
 html.spirit-desktop-darwin [inert] #thread-sidebar-panel::before {
   content: none;
-}
-
-/* macOS windowed: the toggle button is fixed-pinned to the right of the traffic lights and mounted
-   in DarwinPinnedTopChrome before the sidebar so Tab order starts here and drag bands clear it. */
-html.spirit-desktop-darwin:not(.spirit-desktop-darwin-fullscreen)
-  [data-darwin-pinned-sidebar-toggle] {
-  position: fixed;
-  top: 0;
-  left: var(--spirit-macos-sidebar-toggle-inset-left);
-  z-index: 50;
-  display: flex;
-  box-sizing: border-box;
-  height: var(--spirit-macos-titlebar-inset);
-  padding-top: var(--spirit-macos-titlebar-chrome-pad-top);
-  align-items: flex-start;
-  -webkit-app-region: no-drag;
-}
-
-html[dir="rtl"].spirit-desktop-darwin:not(.spirit-desktop-darwin-fullscreen)
-  [data-darwin-pinned-sidebar-toggle] {
-  left: auto;
-  right: var(--spirit-macos-rtl-sidebar-toggle-inset-right);
-}
-
-/*
- * macOS windowed: Back/Forward pair glides along the same top chrome band between the expanded
- * sidebar's trailing edge and immediately beside the sidebar toggle button on collapse/expand.
- */
-html.spirit-desktop-darwin:not(.spirit-desktop-darwin-fullscreen)
-  [data-darwin-pinned-nav-controls] {
-  position: fixed;
-  top: 0;
-  left: max(
-    var(--spirit-macos-nav-controls-collapsed-left),
-    calc(
-      var(--spirit-thread-sidebar-width, 200px) - var(--spirit-nav-controls-width) -
-        var(--spirit-macos-nav-controls-sidebar-right-pad)
-    )
-  );
-  z-index: 50;
-  display: flex;
-  box-sizing: border-box;
-  height: var(--spirit-macos-titlebar-inset);
-  padding-top: var(--spirit-macos-titlebar-chrome-pad-top);
-  align-items: flex-start;
-  -webkit-app-region: no-drag;
-  transition: left 300ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-html.spirit-desktop-darwin:not(.spirit-desktop-darwin-fullscreen)
-  [data-darwin-pinned-nav-controls][data-thread-sidebar-open="false"] {
-  left: var(--spirit-macos-nav-controls-collapsed-left);
-}
-
-html[dir="rtl"].spirit-desktop-darwin:not(.spirit-desktop-darwin-fullscreen)
-  [data-darwin-pinned-nav-controls] {
-  left: auto;
-  right: max(
-    var(--spirit-macos-rtl-nav-controls-collapsed-right),
-    calc(
-      var(--spirit-thread-sidebar-width, 200px) - var(--spirit-nav-controls-width) -
-        var(--spirit-macos-nav-controls-sidebar-right-pad)
-    )
-  );
-  transition: right 300ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-html[dir="rtl"].spirit-desktop-darwin:not(.spirit-desktop-darwin-fullscreen)
-  [data-darwin-pinned-nav-controls][data-thread-sidebar-open="false"] {
-  left: auto;
-  right: var(--spirit-macos-rtl-nav-controls-collapsed-right);
 }
 
 /*
@@ -688,31 +591,19 @@ html.spirit-reduce-motion {
 /* Top bar blank area is draggable; only buttons/links are no-drag (same as the Windows custom-drawn title bar) */
 html.spirit-desktop-darwin [data-spirit-surface="layout-chrome"] {
   -webkit-app-region: drag;
-  transition:
-    margin-inline-start 300ms cubic-bezier(0.22, 1, 0.36, 1),
-    padding-inline-start 300ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /*
- * Conversation chrome and the tools tab row share hiddenInset top padding so size-7
- * controls line up across the split. Chrome stays at --spirit-macos-titlebar-inset
- * (pad + control, flush with conversation). The tab row sits on a divider, so it
- * repeats that pad below the controls to match the window-edge gap above.
+ * The tools tab row shares hiddenInset top padding with conversation chrome so size-7
+ * controls line up across the split; it sits on a divider, so it repeats that pad below
+ * the controls to match the window-edge gap above.
  */
-html.spirit-desktop-darwin [data-spirit-surface="layout-chrome"],
 html.spirit-desktop-darwin [data-spirit-surface="workspace-tool-tabs"] {
   box-sizing: border-box;
-  padding-top: var(--spirit-macos-titlebar-chrome-pad-top);
-  align-items: flex-start;
-}
-
-html.spirit-desktop-darwin [data-spirit-surface="layout-chrome"] {
-  height: var(--spirit-layout-chrome-height);
-}
-
-html.spirit-desktop-darwin [data-spirit-surface="workspace-tool-tabs"] {
   height: calc(var(--spirit-macos-titlebar-inset) + var(--spirit-macos-titlebar-chrome-pad-top));
+  padding-top: var(--spirit-macos-titlebar-chrome-pad-top);
   padding-bottom: var(--spirit-macos-titlebar-chrome-pad-top);
+  align-items: flex-start;
   -webkit-app-region: drag;
 }
 
@@ -752,31 +643,10 @@ html.spirit-desktop-darwin.spirit-desktop-darwin-conversation-split
   -webkit-app-region: no-drag;
 }
 
-/* With the sidebar collapsed on macOS windowed, the main-area top bar starts at the window's start
-   edge and shifts inward via margin-inline-start (not padding) so its -webkit-app-region: drag
-   border box never covers the fixed-pinned traffic lights, sidebar toggle, or back/forward buttons. */
-html.spirit-desktop-darwin:not(.spirit-desktop-darwin-fullscreen)
-  [data-spirit-surface="layout-chrome"][data-thread-sidebar-open="false"][data-macos-leading-inset="true"] {
-  margin-inline-start: calc(var(--spirit-macos-traffic-lights-inset-left) + 6rem);
-  padding-inline-start: 0;
-}
-
-html[dir="rtl"].spirit-desktop-darwin:not(.spirit-desktop-darwin-fullscreen)
-  [data-spirit-surface="layout-chrome"][data-thread-sidebar-open="false"][data-macos-leading-inset="true"] {
-  margin-inline-start: calc(var(--spirit-macos-rtl-sidebar-toggle-inset-right) + 5.75rem);
-  padding-inline-start: 0;
-}
-
 /* Fullscreen hides the traffic lights, but collapsed chrome still needs content padding. */
 html.spirit-desktop-darwin.spirit-desktop-darwin-fullscreen
   [data-spirit-surface="layout-chrome"][data-thread-sidebar-open="false"] {
   padding-inline-start: var(--spirit-chrome-controls-padding);
-}
-
-/* With the sidebar open, match the title-row start padding to the traffic-light top inset */
-html.spirit-desktop-darwin:not(.spirit-desktop-darwin-fullscreen)
-  [data-spirit-surface="layout-chrome"][data-thread-sidebar-open="true"][data-macos-leading-inset="true"] {
-  padding-inline-start: var(--spirit-macos-titlebar-chrome-top);
 }
 
 /* Split non-anchor pane: does not avoid the traffic lights, but keeps the same title-row start padding as the anchor with the sidebar open */
