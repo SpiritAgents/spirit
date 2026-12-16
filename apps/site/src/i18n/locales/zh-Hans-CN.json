@@ -52,11 +52,13 @@
       "subscriptionNote": "支持复用订阅的提供商仍在扩展。",
       "subscriptionNoteLink": "查看提供商文档",
       "reviewDemo": {
-        "userPrompt": "在发布 1.0 前做一次对抗性审查。",
+        "userPrompt": "在发布 1.0 前做一次对抗性审查，并修复发现的问题。",
         "triaging": "复核发现",
         "triageHeadline": "复核 4 项发现",
         "triageDetail": "确认 3 项、过滤 1 项",
+        "fixRole": "修复 3 项已确认的问题",
         "verdictIntro": "三个模型交叉确认了 3 项问题：",
+        "resolution": "以上 3 项问题均已修复。",
         "reviewers": {
           "gpt": {
             "role": "运行时与边界条件"

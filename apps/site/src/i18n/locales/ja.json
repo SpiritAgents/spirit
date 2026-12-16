@@ -239,11 +239,13 @@
       "subscriptionNote": "サブスクリプション連携は順次拡大中。",
       "subscriptionNoteLink": "対応プロバイダーを見る",
       "reviewDemo": {
-        "userPrompt": "1.0 リリース前に敵対的レビューを実行して。",
+        "userPrompt": "1.0 リリース前に敵対的レビューを実行して、見つかった問題を修正して。",
         "triaging": "指摘を検証",
         "triageHeadline": "4 件の指摘を検証",
         "triageDetail": "3 件確定・1 件除外",
+        "fixRole": "確認済みの 3 件を修正",
         "verdictIntro": "3 モデル横断で 3 件の問題を確定しました：",
+        "resolution": "3 件の問題をすべて修正しました。",
         "reviewers": {
           "gpt": {
             "role": "ランタイムと境界条件"

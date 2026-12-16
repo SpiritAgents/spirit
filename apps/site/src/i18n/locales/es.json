@@ -239,11 +239,13 @@
       "subscriptionNote": "El soporte de suscripciones sigue creciendo.",
       "subscriptionNoteLink": "Ver proveedores",
       "reviewDemo": {
-        "userPrompt": "Ejecuta una revisión adversarial antes de lanzar 1.0.",
+        "userPrompt": "Haz una revisión adversarial y corrige los problemas antes de lanzar la versión 1.0.",
         "triaging": "Verificando",
         "triageHeadline": "4 hallazgos verificados",
         "triageDetail": "3 confirmados, 1 descartado",
+        "fixRole": "Corregir los 3 problemas confirmados",
         "verdictIntro": "3 hallazgos confirmados entre 3 modelos:",
+        "resolution": "Se corrigieron los 3 problemas.",
         "reviewers": {
           "gpt": {
             "role": "Ejecución y casos límite"

@@ -52,11 +52,13 @@
       "subscriptionNote": "Subscription reuse is expanding.",
       "subscriptionNoteLink": "See supported providers",
       "reviewDemo": {
-        "userPrompt": "Run an adversarial review before we cut 1.0.",
+        "userPrompt": "Run an adversarial review and fix any issues before we ship 1.0.",
         "triaging": "Triaging findings",
         "triageHeadline": "Triaged 4 findings",
         "triageDetail": "3 confirmed, 1 dropped",
+        "fixRole": "Fix 3 confirmed issues",
         "verdictIntro": "3 findings confirmed across 3 models:",
+        "resolution": "All 3 issues are fixed.",
         "reviewers": {
           "gpt": {
             "role": "Runtime & edge cases"

@@ -239,11 +239,13 @@
       "subscriptionNote": "O suporte a assinaturas segue em expansão.",
       "subscriptionNoteLink": "Ver provedores",
       "reviewDemo": {
-        "userPrompt": "Execute uma revisão adversarial antes do lançamento 1.0.",
+        "userPrompt": "Faça uma revisão adversarial e corrija os problemas antes de lançar a versão 1.0.",
         "triaging": "Verificando",
         "triageHeadline": "4 achados verificados",
         "triageDetail": "3 confirmados, 1 descartado",
+        "fixRole": "Corrigir os 3 problemas confirmados",
         "verdictIntro": "3 achados confirmados entre 3 modelos:",
+        "resolution": "Os 3 problemas foram corrigidos.",
         "reviewers": {
           "gpt": {
             "role": "Runtime e casos de borda"

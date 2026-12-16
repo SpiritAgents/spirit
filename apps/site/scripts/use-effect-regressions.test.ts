@@ -580,6 +580,7 @@ let TooltipProvider: React.ComponentType<{ children: ReactNode }>;
 let DesktopConversationPreview: React.ComponentType<Record<string, unknown>>;
 let DesktopModelsPreview: React.ComponentType<Record<string, unknown>>;
 let LandingEditorCodePane: React.ComponentType<Record<string, unknown>>;
+let LandingMultiModelReviewDemo: React.ComponentType;
 let LandingToolCardsDemo: React.ComponentType<Record<string, unknown>>;
 let SiteCompactMega: React.ComponentType<Record<string, unknown>>;
 let WorkspaceFilesPanel: React.ComponentType<Record<string, unknown>>;
@@ -596,7 +597,7 @@ test.before(async () => {
     root: siteRoot,
     configFile: false,
     logLevel: "error",
-    server: { middlewareMode: true },
+    server: { middlewareMode: true, ws: false },
     appType: "custom",
     resolve: {
       alias: {
@@ -616,6 +617,7 @@ test.before(async () => {
     modelsMod,
     editorPaneMod,
     completionScriptMod,
+    reviewDemoMod,
     toolCardsMod,
     compactMegaMod,
     layoutMod,
@@ -629,6 +631,7 @@ test.before(async () => {
     viteServer.ssrLoadModule("/src/components/desktop-models-preview.tsx"),
     viteServer.ssrLoadModule("/src/components/landing-editor-code-pane.tsx"),
     viteServer.ssrLoadModule("/src/lib/landing-code-completion-demo-script.ts"),
+    viteServer.ssrLoadModule("/src/components/landing-multi-model-review-demo.tsx"),
     viteServer.ssrLoadModule("/src/components/landing-tool-cards-demo.tsx"),
     viteServer.ssrLoadModule("/src/components/site-compact-mega.tsx"),
     viteServer.ssrLoadModule("/src/lib/site-layout.ts"),
@@ -647,6 +650,7 @@ test.before(async () => {
     completionScriptMod.COMPLETION_DEMO_STEPS.length,
   );
   RESET_TAIL_TEXT = FULL_COMPLETION_TEXT.slice(COMPLETION_DEMO_BASE.length);
+  LandingMultiModelReviewDemo = reviewDemoMod.LandingMultiModelReviewDemo;
   LandingToolCardsDemo = toolCardsMod.LandingToolCardsDemo;
   SiteCompactMega = compactMegaMod.SiteCompactMega;
   DOCS_MOBILE_MEGA_OPEN_EVENT = layoutMod.DOCS_MOBILE_MEGA_OPEN_EVENT;
@@ -1054,6 +1058,52 @@ test("LandingEditorCodePane survives StrictMode double-mount and out-of-order as
     mounted.unmount();
   } finally {
     delete hooksGlobal.__siteTestHighlight;
+    env.cleanup();
+  }
+});
+
+test("LandingMultiModelReviewDemo runs repairs after triage and reports findings before resolution", () => {
+  const env = installDomEnv({ reducedMotion: false });
+  try {
+    const container = env.document.createElement("div");
+    env.document.body.appendChild(container);
+    const mounted = mountWithLocale(container, createElement(LandingMultiModelReviewDemo), {
+      strict: true,
+    });
+    const visibleText = () => {
+      const snapshot = container.cloneNode(true) as HTMLElement;
+      snapshot.querySelectorAll('[aria-hidden="true"], .invisible').forEach((node) => node.remove());
+      return snapshot.textContent;
+    };
+    const advanceTo = (ms: number) => act(() => env.clock.advanceBy(ms - env.clock.now));
+
+    act(() => env.triggerAllInView(true));
+    advanceTo(1000);
+    assert.equal(container.querySelectorAll(".spirit-thinking-shimmer-text").length, 3);
+    assert.doesNotMatch(visibleText(), /Claude Opus|P0/);
+    advanceTo(2800);
+    assert.match(visibleText(), /Triaging findings/);
+    assert.doesNotMatch(visibleText(), /Claude Opus|P0/);
+    advanceTo(3300);
+    assert.match(visibleText(), /Triaged 4 findings.*3 confirmed, 1 dropped/);
+    assert.doesNotMatch(visibleText(), /Claude Opus|P0/);
+    advanceTo(3800);
+    assert.match(visibleText(), /Fix 3 confirmed issues.*Claude Opus 5\.5.*High/);
+    assert.doesNotMatch(visibleText(), /P0|P1/);
+    advanceTo(5000);
+    assert.equal(container.querySelector(".spirit-thinking-shimmer-text"), null);
+    assert.match(visibleText(), /P0.*P1.*P1/);
+    assert.doesNotMatch(visibleText(), /All 3 issues are fixed/);
+    advanceTo(5600);
+    assert.match(visibleText(), /All 3 issues are fixed/);
+    advanceTo(11_000);
+    assert.doesNotMatch(visibleText(), /Claude Opus|P0|All 3 issues are fixed/);
+
+    act(() => env.setReducedMotion(true));
+    assert.match(visibleText(), /Claude Opus.*P0.*P1.*P1.*All 3 issues are fixed/);
+    assert.equal(env.clock.activeTimeouts().length, 0);
+    mounted.unmount();
+  } finally {
     env.cleanup();
   }
 });

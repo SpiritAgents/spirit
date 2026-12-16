@@ -239,11 +239,13 @@
       "subscriptionNote": "Abo-Unterstützung wächst laufend.",
       "subscriptionNoteLink": "Unterstützte Anbieter",
       "reviewDemo": {
-        "userPrompt": "Führe vor dem 1.0-Release ein adversarielles Review aus.",
+        "userPrompt": "Führe vor dem 1.0-Release ein adversarielles Review durch und behebe die Probleme.",
         "triaging": "Prüfen",
         "triageHeadline": "4 Befunde geprüft",
         "triageDetail": "3 bestätigt, 1 verworfen",
+        "fixRole": "3 bestätigte Probleme beheben",
         "verdictIntro": "3 Befunde über 3 Modelle bestätigt:",
+        "resolution": "Alle 3 Probleme sind behoben.",
         "reviewers": {
           "gpt": {
             "role": "Laufzeit & Grenzfälle"

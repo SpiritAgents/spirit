@@ -53,7 +53,7 @@ export function LandingAgentScaffold() {
             </div>
           </div>
 
-          <LandingFeatureDemoBox>
+          <LandingFeatureDemoBox className="grid h-auto" innerClassName="h-auto">
             <LandingMultiModelReviewDemo />
           </LandingFeatureDemoBox>
         </div>

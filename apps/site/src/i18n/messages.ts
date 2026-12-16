@@ -252,7 +252,9 @@ export type Messages = {
         triaging: string;
         triageHeadline: string;
         triageDetail: string;
+        fixRole: string;
         verdictIntro: string;
+        resolution: string;
         reviewers: {
           gpt: {
             role: string;

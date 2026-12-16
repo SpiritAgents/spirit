@@ -236,11 +236,13 @@
       "subscriptionNote": "支援沿用訂閱的提供者仍在擴展。",
       "subscriptionNoteLink": "檢視提供者文件",
       "reviewDemo": {
-        "userPrompt": "在發佈 1.0 前進行一次對抗性審查。",
+        "userPrompt": "在發佈 1.0 前進行一次對抗性審查，並修正發現的問題。",
         "triaging": "複核發現",
         "triageHeadline": "複核 4 項發現",
         "triageDetail": "確認 3 項、排除 1 項",
+        "fixRole": "修正 3 項已確認的問題",
         "verdictIntro": "三個模型交叉確認了 3 項問題：",
+        "resolution": "以上 3 項問題均已修正。",
         "reviewers": {
           "gpt": {
             "role": "執行期與邊界條件"

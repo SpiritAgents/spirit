@@ -239,11 +239,13 @@
       "subscriptionNote": "La réutilisation d’abonnement s’étend.",
       "subscriptionNoteLink": "Voir les fournisseurs",
       "reviewDemo": {
-        "userPrompt": "Lance une revue adversariale avant la sortie 1.0.",
+        "userPrompt": "Lance une revue adversariale et corrige les problèmes avant la sortie de la 1.0.",
         "triaging": "Triage",
         "triageHeadline": "4 constats triés",
         "triageDetail": "3 confirmés, 1 écarté",
+        "fixRole": "Corriger les 3 problèmes confirmés",
         "verdictIntro": "3 constats confirmés par 3 modèles :",
+        "resolution": "Les 3 problèmes ont été corrigés.",
         "reviewers": {
           "gpt": {
             "role": "Exécution & cas limites"
