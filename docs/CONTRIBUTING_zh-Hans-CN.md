@@ -33,7 +33,7 @@
 
 ## 架构与范围
 
-Spirit 有清晰的分层模型。在改动多个包之前，请先阅读 [`.github/instructions/agent-core-host-boundary.instructions.md`](../.github/instructions/agent-core-host-boundary.instructions.md)：
+Spirit 有清晰的分层模型。在改动多个包之前，请先阅读 [`spec/host-boundaries.md`](../spec/host-boundaries.md)：
 
 | 层级          | 路径                                                                                          | 职责                                  |
 | ------------- | --------------------------------------------------------------------------------------------- | ------------------------------------- |
@@ -144,7 +144,7 @@ pnpm run eval                        # 如果改了模型可见的 agent-core �
 
 - 运行 `pnpm run eval` 并查看结果
 - 默认将 LLM 可见文案保持为英文
-- 遵循 [`.github/instructions/llm-visible-copy.instructions.md`](../.github/instructions/llm-visible-copy.instructions.md)
+- 遵循 [`spec/model-visible-copy.md`](../spec/model-visible-copy.md)
 
 小的措辞修正、拼写修正，或非模型可见的重构，通常不需要跑完整 eval。
 

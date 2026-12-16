@@ -33,7 +33,7 @@ Spirit에 관심을 가져 주셔서 감사합니다! 이 프로젝트는 오픈
 
 ## 아키텍처와 범위
 
-Spirit에는 명확한 계층 모델이 있습니다. 여러 패키지를 건드리기 전에 [`.github/instructions/agent-core-host-boundary.instructions.md`](../.github/instructions/agent-core-host-boundary.instructions.md)를 읽으세요:
+Spirit에는 명확한 계층 모델이 있습니다. 여러 패키지를 건드리기 전에 [`spec/host-boundaries.md`](../spec/host-boundaries.md)를 읽으세요:
 
 | 계층             | 경로                                                                                          | 역할                                              |
 | ---------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------- |
@@ -144,7 +144,7 @@ pnpm run eval                        # 모델에 보이는 agent-core 동작을 
 
 - `pnpm run eval`를 실행하고 결과를 검토합니다
 - LLM에 보이는 문구는 기본적으로 영어로 유지합니다
-- [`.github/instructions/llm-visible-copy.instructions.md`](../.github/instructions/llm-visible-copy.instructions.md)를 따릅니다
+- [`spec/model-visible-copy.md`](../spec/model-visible-copy.md)를 따릅니다
 
 작은 문장 수정, 철자 수정, 모델에 보이지 않는 리팩터는 보통 전체 eval 실행이 필요 없습니다.
 

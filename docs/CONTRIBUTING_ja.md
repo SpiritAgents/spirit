@@ -33,7 +33,7 @@ Spirit に関心をお寄せいただきありがとうございます！本プ�
 
 ## アーキテクチャと範囲
 
-Spirit には明確なレイヤーモデルがあります。複数パッケージに手を入れる前に、[`.github/instructions/agent-core-host-boundary.instructions.md`](../.github/instructions/agent-core-host-boundary.instructions.md) を読んでください：
+Spirit には明確なレイヤーモデルがあります。複数パッケージに手を入れる前に、[`spec/host-boundaries.md`](../spec/host-boundaries.md) を読んでください：
 
 | レイヤー            | パス                                                                                          | 役割                                                     |
 | ------------------- | --------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
@@ -144,7 +144,7 @@ pnpm run eval                        # モデル可視の agent-core の挙動�
 
 - `pnpm run eval` を実行し、結果を確認する
 - LLM 可視の文言は、デフォルトで英語のままにする
-- [`.github/instructions/llm-visible-copy.instructions.md`](../.github/instructions/llm-visible-copy.instructions.md) に従う
+- [`spec/model-visible-copy.md`](../spec/model-visible-copy.md) に従う
 
 文言の小さな修正、スペル修正、モデルから見えないリファクタには、通常、完全な eval の実行は不要です。
 

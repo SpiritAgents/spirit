@@ -33,7 +33,7 @@ Den Code können Agenten schreiben, aber Produkturteil und das resultierende Erl
 
 ## Architektur und Umfang
 
-Spirit hat ein klares Schichtenmodell. Lesen Sie vor Änderungen an mehreren Paketen [`.github/instructions/agent-core-host-boundary.instructions.md`](../.github/instructions/agent-core-host-boundary.instructions.md):
+Spirit hat ein klares Schichtenmodell. Lesen Sie vor Änderungen an mehreren Paketen [`spec/host-boundaries.md`](../spec/host-boundaries.md):
 
 | Schicht               | Pfad                                                                                          | Rolle                                                       |
 | --------------------- | --------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
@@ -144,7 +144,7 @@ pnpm run eval                        # wenn Sie modellsichtbares agent-core-Verh
 
 - Führen Sie `pnpm run eval` aus und prüfen Sie die Ergebnisse
 - Belassen Sie LLM-sichtbaren Text standardmäßig auf Englisch
-- Folgen Sie [`.github/instructions/llm-visible-copy.instructions.md`](../.github/instructions/llm-visible-copy.instructions.md)
+- Folgen Sie [`spec/model-visible-copy.md`](../spec/model-visible-copy.md)
 
 Kleine Formulierungs- oder Rechtschreibkorrekturen und Refactors, die für das Modell nicht sichtbar sind, brauchen in der Regel keinen vollständigen Eval-Lauf.
 

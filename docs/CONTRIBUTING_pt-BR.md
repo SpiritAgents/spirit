@@ -33,7 +33,7 @@ Os agentes podem escrever o código, mas o julgamento de produto e a experiênci
 
 ## Arquitetura e escopo
 
-O Spirit tem um modelo de camadas claro. Antes de mexer em vários pacotes, leia [`.github/instructions/agent-core-host-boundary.instructions.md`](../.github/instructions/agent-core-host-boundary.instructions.md):
+O Spirit tem um modelo de camadas claro. Antes de mexer em vários pacotes, leia [`spec/host-boundaries.md`](../spec/host-boundaries.md):
 
 | Camada                       | Caminho                                                                                       | Papel                                                               |
 | ---------------------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
@@ -144,7 +144,7 @@ Mudanças em prompts de sistema, definições de ferramentas ou injeção de con
 
 - Execute `pnpm run eval` e revise os resultados
 - Mantenha o texto visível ao LLM em inglês por padrão
-- Siga [`.github/instructions/llm-visible-copy.instructions.md`](../.github/instructions/llm-visible-copy.instructions.md)
+- Siga [`spec/model-visible-copy.md`](../spec/model-visible-copy.md)
 
 Pequenas correções de redação ou de ortografia, ou refactors que não são visíveis ao modelo, em geral não precisam de uma execução completa de eval.
 

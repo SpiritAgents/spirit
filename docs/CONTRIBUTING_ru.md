@@ -33,7 +33,7 @@
 
 ## Архитектура и область
 
-У Spirit ясная слоистая модель. Прежде чем затрагивать несколько пакетов, прочитайте [`.github/instructions/agent-core-host-boundary.instructions.md`](../.github/instructions/agent-core-host-boundary.instructions.md):
+У Spirit ясная слоистая модель. Прежде чем затрагивать несколько пакетов, прочитайте [`spec/host-boundaries.md`](../spec/host-boundaries.md):
 
 | Слой               | Путь                                                                                          | Роль                                                                         |
 | ------------------ | --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
@@ -144,7 +144,7 @@ pnpm run eval                        # если вы меняли видимое
 
 - Запустите `pnpm run eval` и просмотрите результаты
 - По умолчанию оставляйте текст, видимый LLM, на английском
-- Следуйте [`.github/instructions/llm-visible-copy.instructions.md`](../.github/instructions/llm-visible-copy.instructions.md)
+- Следуйте [`spec/model-visible-copy.md`](../spec/model-visible-copy.md)
 
 Небольшие правки формулировок, орфографии или рефакторинги, не видимые модели, обычно не требуют полного прогона eval.
 

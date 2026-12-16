@@ -33,7 +33,7 @@ Les agents peuvent écrire le code, mais le jugement produit et l’expérience 
 
 ## Architecture et périmètre
 
-Spirit a un modèle de couches clair. Avant de toucher à plusieurs packages, lisez [`.github/instructions/agent-core-host-boundary.instructions.md`](../.github/instructions/agent-core-host-boundary.instructions.md) :
+Spirit a un modèle de couches clair. Avant de toucher à plusieurs packages, lisez [`spec/host-boundaries.md`](../spec/host-boundaries.md) :
 
 | Couche                  | Chemin                                                                                        | Rôle                                                                 |
 | ----------------------- | --------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
@@ -144,7 +144,7 @@ Les changements de prompts système, de définitions d’outils ou d’injection
 
 - Exécutez `pnpm run eval` et examinez les résultats
 - Gardez par défaut le texte visible par le LLM en anglais
-- Suivez [`.github/instructions/llm-visible-copy.instructions.md`](../.github/instructions/llm-visible-copy.instructions.md)
+- Suivez [`spec/model-visible-copy.md`](../spec/model-visible-copy.md)
 
 Les petites corrections de formulation, d’orthographe, ou les refactors non visibles par le modèle n’ont en général pas besoin d’une éval complète.
 

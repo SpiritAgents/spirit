@@ -33,7 +33,7 @@ Agents can write the code, but product judgment and the resulting experience rem
 
 ## Architecture and scope
 
-Spirit has a clear layering model. Before touching multiple packages, read [`.github/instructions/agent-core-host-boundary.instructions.md`](.github/instructions/agent-core-host-boundary.instructions.md):
+Spirit has a clear layering model. Before touching multiple packages, read [`spec/host-boundaries.md`](spec/host-boundaries.md):
 
 | Layer               | Path                                                                                          | Role                                                           |
 | ------------------- | --------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
@@ -147,7 +147,7 @@ Changes to system prompts, tool definitions, or context injection can affect age
 
 - Run `pnpm run eval` (and `pnpm run eval:diff` against baseline) and review the results
 - Keep LLM-visible copy in English by default
-- Follow [`.github/instructions/llm-visible-copy.instructions.md`](.github/instructions/llm-visible-copy.instructions.md)
+- Follow [`spec/model-visible-copy.md`](spec/model-visible-copy.md)
 
 Small wording fixes, spelling, or non-model-visible refactors usually do not need a full eval run.
 

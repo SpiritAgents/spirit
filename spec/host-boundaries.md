@@ -1,7 +1,3 @@
----
-applyTo: "**/*"
----
-
 # Spirit Capability And Host Boundaries
 
 ## Purpose
@@ -218,17 +214,3 @@ are localized by the Daemon for the requesting client locale. CLI YAML is
 generated at build time into an ignored target directory; do not create a
 second hand-maintained locale tree. Model-visible prompts and tool output are
 not localized.
-
-## Change Rules
-
-1. Put new behavior in its named domain package, not in an app or an unrelated
-   convenience barrel.
-2. Keep model-visible semantics in `agent-core`; changing substantial prompt
-   or tool behavior requires the eval process in `AGENTS.md`.
-3. Share cross-platform behavior through TypeScript domain services and typed
-   daemon RPC. Keep only genuinely platform-specific behavior in adapters.
-4. Preserve existing configuration, session store, credential, RPC, and HTTP
-   formats unless a change explicitly targets them.
-5. Add focused contract tests for the owning domain and client adapter. Run
-   boundary checks, relevant builds/tests, and `cargo test -p spirit` when the
-   CLI contract changes.
