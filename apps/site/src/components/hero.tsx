@@ -11,7 +11,7 @@ import {
   SITE_FRAME_CLASS,
 } from "@/lib/site-layout";
 import { SpiritDesktopWindow } from "./spirit-desktop-window";
-import { FONT_WEIGHT_MEDIUM } from "@/lib/typography";
+import { FONT_WEIGHT_MEDIUM, HERO_HEADING_RHYTHM } from "@/lib/typography";
 
 export function Hero() {
   const { messages } = useI18n();
@@ -27,7 +27,7 @@ export function Hero() {
           <div className="w-full space-y-6 text-start sm:space-y-7">
             <h1
               id="site-hero-title"
-              className={`text-[2.5rem] leading-[1.01] ${FONT_WEIGHT_MEDIUM} tracking-[-0.045em] text-foreground sm:text-[3.25rem]`}
+              className={`text-[2.5rem] ${HERO_HEADING_RHYTHM} ${FONT_WEIGHT_MEDIUM} text-foreground sm:text-[3.25rem]`}
             >
               {messages.hero.headline.split("\n").map((line, index) => (
                 <Fragment key={index}>

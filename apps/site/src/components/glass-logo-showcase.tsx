@@ -3,7 +3,7 @@ import { SpiritDownloadButton } from "@/components/spirit-download-button";
 import { SpiritGlassLogo } from "@/components/spirit-glass-logo";
 import { protectBrandTokens } from "@/components/no-translate";
 import { useI18n } from "@/i18n/provider";
-import { FONT_WEIGHT_MEDIUM } from "@/lib/typography";
+import { DISPLAY_HEADING_RHYTHM, FONT_WEIGHT_MEDIUM } from "@/lib/typography";
 
 export function GlassLogoShowcase() {
   const { messages } = useI18n();
@@ -25,7 +25,7 @@ export function GlassLogoShowcase() {
 
       <div className="relative z-10 mt-5 flex flex-col items-center gap-5 sm:mt-6 sm:gap-6">
         <h2
-          className={`text-[clamp(2rem,5vw,4rem)] ${FONT_WEIGHT_MEDIUM} leading-none tracking-[-0.05em] text-foreground`}
+          className={`text-[clamp(2rem,5vw,4rem)] ${FONT_WEIGHT_MEDIUM} ${DISPLAY_HEADING_RHYTHM} text-foreground`}
         >
           {protectBrandTokens(messages.landing.ctaTitle)}
         </h2>

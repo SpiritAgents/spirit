@@ -8,7 +8,7 @@ import {
   LANDING_TRIO_DEMO_BOX_FRAME_CLASS,
   LANDING_TRIO_GRID_CLASS,
 } from "@/lib/site-layout";
-import { FONT_WEIGHT_MEDIUM } from "@/lib/typography";
+import { FONT_WEIGHT_MEDIUM, SUBDISPLAY_HEADING_RHYTHM } from "@/lib/typography";
 
 export function LandingTrioScaffold() {
   const { messages } = useI18n();
@@ -70,7 +70,7 @@ export function LandingTrioScaffold() {
               )}
               <div className="space-y-2">
                 <h2
-                  className={`text-[1.35rem] leading-[1.06] ${FONT_WEIGHT_MEDIUM} tracking-[-0.04em] text-foreground sm:text-[1.5rem]`}
+                  className={`text-[1.35rem] ${SUBDISPLAY_HEADING_RHYTHM} ${FONT_WEIGHT_MEDIUM} text-foreground sm:text-[1.5rem]`}
                 >
                   {item.id === "completion" ? <NoTranslate>{item.title}</NoTranslate> : item.title}
                 </h2>

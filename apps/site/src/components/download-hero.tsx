@@ -1,6 +1,6 @@
 import { SiteGradientBackground } from "@/components/site-gradient-background";
 import { useI18n } from "@/i18n/provider";
-import { FONT_WEIGHT_MEDIUM } from "@/lib/typography";
+import { DISPLAY_HEADING_RHYTHM, FONT_WEIGHT_MEDIUM } from "@/lib/typography";
 
 export function DownloadHero() {
   const { messages } = useI18n();
@@ -15,7 +15,7 @@ export function DownloadHero() {
       </div>
 
       <h1
-        className={`relative z-10 text-center text-[clamp(1.5rem,3.5vw,2.5rem)] ${FONT_WEIGHT_MEDIUM} leading-none tracking-[-0.05em] text-foreground`}
+        className={`relative z-10 text-center text-[clamp(1.5rem,3.5vw,2.5rem)] ${FONT_WEIGHT_MEDIUM} ${DISPLAY_HEADING_RHYTHM} text-foreground`}
       >
         {messages.download.title}
       </h1>

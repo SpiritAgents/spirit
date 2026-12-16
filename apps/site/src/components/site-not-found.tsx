@@ -7,7 +7,7 @@ import { SiteFooter } from "@/components/site-footer";
 import { SiteNav } from "@/components/site-nav";
 import { useI18n } from "@/i18n/provider";
 import { SITE_FRAME_CLASS } from "@/lib/site-layout";
-import { FONT_WEIGHT_MEDIUM } from "@/lib/typography";
+import { FONT_WEIGHT_MEDIUM, SUBDISPLAY_HEADING_RHYTHM } from "@/lib/typography";
 
 export function SiteNotFound() {
   const { messages, localizedPath } = useI18n();
@@ -21,7 +21,7 @@ export function SiteNotFound() {
           <p className="font-mono text-sm tracking-wide text-site-muted">404</p>
           <div className="space-y-3">
             <h1
-              className={`text-[2.25rem] leading-[1.06] ${FONT_WEIGHT_MEDIUM} tracking-[-0.04em] text-foreground sm:text-[3rem]`}
+              className={`text-[2.25rem] ${SUBDISPLAY_HEADING_RHYTHM} ${FONT_WEIGHT_MEDIUM} text-foreground sm:text-[3rem]`}
             >
               {copy.title}
             </h1>
