@@ -1,12 +1,3 @@
-/**
- * Zero-dependency TypeScript/TSX/ESM module specifier extractor.
- *
- * Extracts static `import`, static `export ... from`, and dynamic `import(...)`
- * specifiers with accurate `typeOnly` classification (including inline
- * `import { type A, type B } from "..."` and `export { type A } from "..."`),
- * while ignoring comments, string literals, template literals, and regexes.
- */
-
 const REGEX_PREV_PUNCT = new Set([
   "(",
   "[",
@@ -132,10 +123,6 @@ function readRegexLiteral(source, start) {
   return start + 1;
 }
 
-/**
- * Tokenize JS/TS/TSX source into a lightweight token stream sufficient for
- * module import/export parsing and dynamic import detection.
- */
 function tokenize(source) {
   const tokens = [];
   const templateBraceStack = [];
@@ -164,7 +151,6 @@ function tokenize(source) {
       continue;
     }
 
-    // Line comment or hashbang
     if ((ch === "/" && source[i + 1] === "/") || (i === 0 && ch === "#" && source[i + 1] === "!")) {
       i += 2;
       while (i < source.length && source[i] !== "\n" && source[i] !== "\r") {
@@ -173,7 +159,6 @@ function tokenize(source) {
       continue;
     }
 
-    // Block comment
     if (ch === "/" && source[i + 1] === "*") {
       i += 2;
       while (i < source.length && !(source[i] === "*" && source[i + 1] === "/")) {
@@ -186,7 +171,6 @@ function tokenize(source) {
       continue;
     }
 
-    // String literal
     if (ch === '"' || ch === "'") {
       const { value, end } = readStringLiteral(source, i);
       if (value !== null) {
@@ -283,7 +267,6 @@ function tokenize(source) {
       continue;
     }
 
-    // Identifiers / keywords
     if (isIdentStart(code)) {
       const start = i;
       i += 1;
@@ -294,7 +277,6 @@ function tokenize(source) {
       continue;
     }
 
-    // Numbers
     if (code >= 48 && code <= 57) {
       const start = i;
       i += 1;
@@ -305,7 +287,6 @@ function tokenize(source) {
       continue;
     }
 
-    // Multi-char punctuation we care about
     if (ch === "=" && source[i + 1] === ">") {
       push({ type: "punct", value: "=>" });
       i += 2;
@@ -347,15 +328,7 @@ function parseNamedSpecifiers(tokens, openBraceIndex) {
       continue;
     }
 
-    // Specifier forms:
-    //   foo
-    //   foo as bar
-    //   "foo" as bar
-    //   type foo
-    //   type foo as bar
-    //   type as bar        (value named "type"!)
-    //   type , / type }    (value named "type"!)
-    //   type type as bar   (type-only specifier named "type"!)
+    // In `type as name`, "type" is a value. In `type type as name`, it is also a modifier.
     let isTypeSpecifier = false;
     if (tok.type === "ident" && tok.value === "type") {
       const next = tokens[i + 1];
@@ -589,8 +562,7 @@ export function extractModuleSpecifiers(source) {
       tokens[i + 2]?.type === "string" &&
       (tokens[i + 3]?.type === "punct" && (tokens[i + 3].value === ")" || tokens[i + 3].value === ","))
     ) {
-      // Distinguish TypeScript type query `import("./foo").Bar` from runtime dynamic import:
-      // if immediately followed by `).` (after closing paren), it is a TS `import("...").Type` expression.
+      // A property access here denotes a TypeScript import type query.
       let closeIdx = i + 3;
       if (tokens[closeIdx].value === ",") {
         let depth = 1;

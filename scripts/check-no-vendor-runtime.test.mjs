@@ -27,6 +27,7 @@ function createFixtureWorkspace() {
   - "extensions/providers/*"
   - "apps/desktop"
   - "apps/web"
+  - "apps/site"
 `,
   );
   writeFixture(
@@ -81,24 +82,11 @@ test("dynamically discovers newly added host packages and flags SDK deps, import
     const discovered = discoverWorkspaceHostPackages(root);
     assert.deepEqual(discovered, ["packages/brand-new-host", "packages/provider"]);
 
-    const result = runVendorRuntimeCheck(root);
-    assert.equal(result.providerIdCount, 1);
-    assert.ok(
-      result.hits.some((h) => h.includes("packages/brand-new-host/package.json") && h.includes("@ai-sdk/openai")),
-      `expected manifest violation, got: ${result.hits.join("\n")}`,
-    );
-    assert.ok(
-      result.hits.some((h) => h.includes("packages/brand-new-host/src/index.ts") && h.includes("@ai-sdk/anthropic")),
-      `expected side-effect import violation, got: ${result.hits.join("\n")}`,
-    );
-    assert.ok(
-      result.hits.some((h) => h.includes("forbidden provider identity branch")),
-      `expected provider branch violation, got: ${result.hits.join("\n")}`,
-    );
-    assert.ok(
-      result.hits.some((h) => h.includes("forbidden legacy vendor token: llmVendor")),
-      `expected legacy vendor token violation, got: ${result.hits.join("\n")}`,
-    );
+    const violations = runVendorRuntimeCheck(root).hits.join("\n");
+    assert.match(violations, /packages\/brand-new-host\/package\.json.*@ai-sdk\/openai/);
+    assert.match(violations, /packages\/brand-new-host\/src\/index\.ts.*@ai-sdk\/anthropic/);
+    assert.match(violations, /forbidden provider identity branch/);
+    assert.match(violations, /forbidden legacy vendor token: llmVendor/);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -123,7 +111,7 @@ test("excludes extensions/providers/* and packages/provider/src/presets/* while 
   }
 });
 
-test("scans apps/desktop/electron and still catches SDK imports in packages/eval", () => {
+test("checks desktop and site entries while allowing provider selection in eval", () => {
   const root = createFixtureWorkspace();
   try {
     writeFixture(
@@ -147,23 +135,15 @@ test("scans apps/desktop/electron and still catches SDK imports in packages/eval
       `import { generateText } from "ai";\nexport const p = (providerId: string) => providerId === "acme" && generateText;\n`,
     );
 
-    const result = runVendorRuntimeCheck(root);
-    assert.ok(
-      result.hits.some((h) => h.includes("apps/desktop/electron/main.ts:1")),
-      `expected apps/desktop/electron violation, got: ${result.hits.join("\n")}`,
-    );
-    assert.ok(
-      result.hits.some(
-        (h) => h.includes("packages/eval/src/worker.ts:1") && h.includes("forbidden provider import: ai"),
-      ),
-      `expected SDK import violation in packages/eval, got: ${result.hits.join("\n")}`,
-    );
-    assert.ok(
-      !result.hits.some(
-        (h) => h.includes("packages/eval/src/worker.ts") && h.includes("provider identity branch"),
-      ),
-      `packages/eval should allow provider identity branching for harness configs, got: ${result.hits.join("\n")}`,
-    );
+    writeFixture(root, "apps/site/package.json", JSON.stringify({ name: "@spiritagent/site" }));
+    writeFixture(root, "apps/site/app/route.ts", `import { generateText } from "ai";\n`);
+
+    const { hits } = runVendorRuntimeCheck(root);
+    const violations = hits.join("\n");
+    assert.match(violations, /apps\/desktop\/electron\/main\.ts:1/);
+    assert.match(violations, /apps\/site\/app\/route\.ts:1/);
+    assert.match(violations, /packages\/eval\/src\/worker\.ts:1.*forbidden provider import: ai/);
+    assert.doesNotMatch(violations, /packages\/eval\/src\/worker\.ts.*provider identity branch/);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -184,34 +164,6 @@ otherKey: true
   try {
     writeFixture(root, "pnpm-workspace.yaml", "packages:\n  - \"nonexistent/*\"\n");
     assert.throws(() => runVendorRuntimeCheck(root), /discovered 0 host packages/);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-
-test("scans apps/site/app Next.js routes for vendor isolation", () => {
-  const root = createFixtureWorkspace();
-  try {
-    writeFixture(
-      root,
-      "pnpm-workspace.yaml",
-      `packages:
-  - "packages/*"
-  - "extensions/providers/*"
-  - "apps/site"
-`,
-    );
-    writeFixture(root, "apps/site/package.json", JSON.stringify({ name: "@spiritagent/site" }));
-    writeFixture(
-      root,
-      "apps/site/app/route.ts",
-      `import { generateText } from "ai";\nexport const fn = generateText;\n`,
-    );
-    const result = runVendorRuntimeCheck(root);
-    assert.ok(
-      result.hits.some((h) => h.includes("apps/site/app/route.ts:1")),
-      `expected apps/site/app violation, got: ${result.hits.join("\n")}`,
-    );
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

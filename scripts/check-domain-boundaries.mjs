@@ -37,12 +37,7 @@ const RESOLVABLE_SOURCE_EXTENSIONS = [
 const CYCLE_SCAN_SUBDIRS = ["src", "electron", "app"];
 const CYCLE_SKIP_DIRS = new Set(["node_modules", "dist", "dist-electron", ".next", ".source", "target"]);
 
-/**
- * Temporary baseline of pre-existing intra-package static value-import cycles (tracked in A05).
- * Any cycle not contained within one of these baseline groups fails the check immediately.
- * Removing or shrinking a baseline cycle continues to pass so independent cleanup PRs can merge
- * in any order; remove entries here as their corresponding cycles are eliminated.
- */
+// Existing import cycles may shrink but must not grow. Retire groups as their cycles disappear.
 export const KNOWN_INTRA_PACKAGE_CYCLES = [
   [
     "packages/config/src/provider-config.ts",
@@ -384,7 +379,6 @@ export function runDomainBoundaryChecks(rootDir = defaultRoot) {
 
   for (const name of packages.keys()) visit(name, [name]);
 
-  // Auto-discover all Node domain packages (everything outside explicit browser-only UI packages).
   const nodeDomainPackages = new Set(
     [...packages.keys()].filter((pkgName) => !BROWSER_ONLY_PACKAGES.has(pkgName)),
   );
@@ -511,7 +505,7 @@ export function runDomainBoundaryChecks(rootDir = defaultRoot) {
             domain === "extension-sdk" ||
             oauthUiReachableFiles.has(file))
         ) {
-          // Note: @spiritagent/provider/presets/* may use node:crypto; root contract stays Node-free.
+          // Provider presets need node:crypto. The root contract stays browser-safe.
           const isProviderPreset = relative.startsWith("packages/provider/src/presets/");
           if (!isProviderPreset && nodeBuiltins.has(builtin)) {
             const label =
