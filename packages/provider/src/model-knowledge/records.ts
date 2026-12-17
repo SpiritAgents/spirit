@@ -25,7 +25,6 @@ const xaiGrok = loadModelKnowledgeSource(rawXaiGrok, "xai-grok.json");
 const xiaomi = loadModelKnowledgeSource(rawXiaomi, "xiaomi.json");
 const zaiGlm = loadModelKnowledgeSource(rawZaiGlm, "zai-glm.json");
 
-/** A bundled model-knowledge data file with its compiled records. */
 export interface ModelKnowledgeSource extends CompiledModelKnowledgeSource {
   /** Data file name, also used as the load-error context. */
   readonly source: string;

@@ -36,7 +36,7 @@ test("buildDeletePreviewText maps cross-line delete", () => {
   assert.equal(buildDeletePreviewText(documentText, operation), "\nbaz");
 });
 
-test("codeCompletionOperationToDeleteDiffPreviewAtCursor rejects cursor outside span", () => {
+test("a delete preview is anchored to the cursor only inside the deleted span", () => {
   const documentText = "## 最-后";
   const operation: CodeCompletionOperation = {
     kind: "delete",
@@ -53,17 +53,7 @@ test("codeCompletionOperationToDeleteDiffPreviewAtCursor rejects cursor outside 
     }),
     undefined,
   );
-});
 
-test("codeCompletionOperationToDeleteDiffPreviewAtCursor returns spec at cursor", () => {
-  const documentText = "## 最-后";
-  const operation: CodeCompletionOperation = {
-    kind: "delete",
-    startLine: 1,
-    startColumn: 5,
-    endLine: 1,
-    endColumn: 6,
-  };
   const spec = codeCompletionOperationToDeleteDiffPreviewAtCursor(operation, {
     documentText,
     cursorLine: 1,

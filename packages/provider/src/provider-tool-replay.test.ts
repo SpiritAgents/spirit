@@ -97,7 +97,6 @@ describe("provider-tool-replay helpers", () => {
     expect(formatted).toBeDefined();
     expect(formatted?.startsWith("<provider_tool_history>\n")).toBe(true);
     expect(formatted?.endsWith("\n</provider_tool_history>")).toBe(true);
-    // Exact source count is recovered even after compactProviderToolValue array truncation.
     expect(formatted).toContain(
       '- web_search [done]: search "query one"; "query two" (28 sources)',
     );
@@ -108,7 +107,6 @@ describe("provider-tool-replay helpers", () => {
       '- builtin_lookup [done]: input: {"topic":"routing"}; output: {"hits":3}',
     );
     expect(formatted).toContain("- web_search [error]: error: upstream timeout");
-    // Only one real closing tag at the very end.
     expect(formatted?.match(/<\/provider_tool_history>/g)?.length).toBe(1);
   });
 
@@ -178,7 +176,6 @@ describe("provider-tool-replay helpers", () => {
     expect(inner).toContain("c< /provider_tool_history >d");
     expect(inner).toContain("e< /provider_tool_history >f");
     expect(inner).toContain('g< provider_tool_history attr=\\"x\\">h');
-    // Already-neutralized sequences remain idempotent without accumulating extra spaces.
     expect(inner).toContain(
       'pattern: "< /provider_tool_history> < provider_tool_history> < /provider_tool_history>"',
     );
@@ -227,20 +224,17 @@ describe("provider-tool-replay helpers", () => {
   });
 
   it("compacts arrays idempotently with accurate omitted counts and strips opaque blobs on uncompacted replay inputs", () => {
-    // All-empty or blob-only arrays still compact to undefined.
     expect(compactProviderToolValue([{}, {}])).toBeUndefined();
     expect(
       compactProviderToolValue([{ encrypted_content: "secret" }, { signature: "sig" }]),
     ).toBeUndefined();
 
-    // >20-item array is idempotent when compacted repeatedly.
     const twentyFive = Array.from({ length: 25 }, (_, index) => `item-${index}`);
     const once = compactProviderToolValue(twentyFive);
     const twice = compactProviderToolValue(once);
     expect(once).toEqual([...twentyFive.slice(0, 20), "... (+5 more)"]);
     expect(twice).toEqual(once);
 
-    // Truncated array containing items that compact to undefined preserves total count and idempotency.
     const mixedTruncated = [
       {},
       { encrypted_content: "blob" },
@@ -251,7 +245,6 @@ describe("provider-tool-replay helpers", () => {
     expect(mixedOnce[mixedOnce.length - 1]).toBe("... (+7 more)");
     expect(compactProviderToolValue(mixedOnce)).toEqual(mixedOnce);
 
-    // Uncompacted replay inputs strip OMITTED_PAYLOAD_KEYS before formatting JSON snippets.
     const parts: ProviderToolPart[] = [
       {
         type: "provider-tool",

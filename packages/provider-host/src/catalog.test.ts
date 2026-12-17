@@ -97,7 +97,6 @@ test("listProviderContributions lists localized metadata and inlines SVG icons w
       first.iconDataUrl,
       `data:image/svg+xml;base64,${Buffer.from(svgText, "utf8").toString("base64")}`,
     );
-    // Crucial invariant: zero extension JS was imported or executed.
     assert.equal((globalThis as Record<string, unknown>)[markerKey], false);
   } finally {
     delete (globalThis as Record<string, unknown>)[markerKey];

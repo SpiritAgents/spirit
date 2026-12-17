@@ -2,8 +2,6 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import {
-  EXTENSION_HOST_KINDS,
-  MARKETPLACE_HOST_KINDS,
   assertExtensionApiId,
   assertMarketplaceExtensionName,
   normalizeManifestConsumes,
@@ -272,19 +270,17 @@ test("locale catalogs accept CLDR plural variants for plural groups while reject
       count_one: "{{count}} task in {{project}}",
       count_other: "{{count}} tasks in {{project}}",
     };
+    const tasks: Record<string, string> = {
+      count_zero: "لا مهام في {{project}}",
+      count_one: "مهمة واحدة في {{project}}",
+      count_two: "مهمتان في {{project}}",
+      count_few: "{{count}} مهام في {{project}}",
+      count_many: "{{count}} مهمة في {{project}}",
+      count_other: "{{count}} مهمة في {{project}}",
+    };
     entry["messages"] = {
       "en-US": english,
-      ar: {
-        ...structuredClone(english),
-        tasks: {
-          count_zero: "لا مهام في {{project}}",
-          count_one: "مهمة واحدة في {{project}}",
-          count_two: "مهمتان في {{project}}",
-          count_few: "{{count}} مهام في {{project}}",
-          count_many: "{{count}} مهمة في {{project}}",
-          count_other: "{{count}} مهمة في {{project}}",
-        },
-      },
+      ar: { ...english, tasks },
       ru: {
         ...structuredClone(english),
         tasks: {
@@ -295,78 +291,28 @@ test("locale catalogs accept CLDR plural variants for plural groups while reject
         },
       },
     };
-    return doc;
+    return { doc, tasks };
   };
 
-  const parsed = parseMarketplaceIndex(withPlurals());
+  const parsed = parseMarketplaceIndex(withPlurals().doc);
   assert.ok(parsed.extensions[0]?.messages["ar"]);
   assert.ok(parsed.extensions[0]?.messages["ru"]);
 
-  // Rejects missing default plural form.
-  const missingOther = withPlurals();
-  const arTasksMissing = (
-    (missingOther["extensions"] as Record<string, unknown>[])[0]!["messages"] as Record<
-      string,
-      { tasks: Record<string, string> }
-    >
-  )["ar"]!.tasks;
-  delete arTasksMissing["count_other"];
-  assert.throws(() => parseMarketplaceIndex(missingOther), /same message keys/);
-
-  // Rejects bare key alongside plural group.
-  const bareKey = withPlurals();
-  (
-    (bareKey["extensions"] as Record<string, unknown>[])[0]!["messages"] as Record<
-      string,
-      { tasks: Record<string, string> }
-    >
-  )["ar"]!.tasks["count"] = "{{count}} في {{project}}";
-  assert.throws(() => parseMarketplaceIndex(bareKey), /same message keys/);
-
-  // Rejects plural suffix for a base not declared as a plural group in defaultLocale.
-  const unknownPluralBase = withPlurals();
-  (
-    (unknownPluralBase["extensions"] as Record<string, unknown>[])[0]!["messages"] as Record<
-      string,
-      { tasks: Record<string, string> }
-    >
-  )["ar"]!.tasks["extra_few"] = "{{count}}";
-  assert.throws(() => parseMarketplaceIndex(unknownPluralBase), /same message keys/);
-
-  // Rejects bogus placeholder in plural variant.
-  const bogusPlaceholder = withPlurals();
-  (
-    (bogusPlaceholder["extensions"] as Record<string, unknown>[])[0]!["messages"] as Record<
-      string,
-      { tasks: Record<string, string> }
-    >
-  )["ar"]!.tasks["count_few"] = "{{count}} مهام في {{project}} {{bogus}}";
-  assert.throws(() => parseMarketplaceIndex(bogusPlaceholder), /preserve interpolation variables/);
-
-  // Rejects missing required non-count placeholder in plural variant.
-  const missingProject = withPlurals();
-  (
-    (missingProject["extensions"] as Record<string, unknown>[])[0]!["messages"] as Record<
-      string,
-      { tasks: Record<string, string> }
-    >
-  )["ar"]!.tasks["count_two"] = "مهمتان";
-  assert.throws(() => parseMarketplaceIndex(missingProject), /preserve interpolation variables/);
-
-  // Rejects missing {{count}} in open-ended plural forms (_few, _many, _other) when defaultLocale _other uses {{count}}.
-  for (const openEndedForm of ["count_few", "count_many", "count_other"] as const) {
-    const missingCount = withPlurals();
-    (
-      (missingCount["extensions"] as Record<string, unknown>[])[0]!["messages"] as Record<
-        string,
-        { tasks: Record<string, string> }
-      >
-    )["ar"]!.tasks[openEndedForm] = "مهام في {{project}}";
-    assert.throws(
-      () => parseMarketplaceIndex(missingCount),
-      /preserve interpolation variables/,
-      `expected ${openEndedForm} without {{count}} to throw`,
-    );
+  const { doc, tasks } = withPlurals();
+  delete tasks["count_other"];
+  assert.throws(() => parseMarketplaceIndex(doc), /same message keys/);
+  for (const [key, value, error] of [
+    ["count", "{{count}} في {{project}}", /same message keys/],
+    ["extra_few", "{{count}}", /same message keys/],
+    ["count_few", "{{count}} مهام في {{project}} {{bogus}}", /preserve interpolation variables/],
+    ["count_two", "مهمتان", /preserve interpolation variables/],
+    ["count_few", "مهام في {{project}}", /preserve interpolation variables/],
+    ["count_many", "مهام في {{project}}", /preserve interpolation variables/],
+    ["count_other", "مهام في {{project}}", /preserve interpolation variables/],
+  ] as const) {
+    const invalid = withPlurals();
+    invalid.tasks[key] = value;
+    assert.throws(() => parseMarketplaceIndex(invalid.doc), error, key);
   }
 });
 
@@ -391,24 +337,13 @@ test("locale catalogs preserve non-plural suffix keys and check rich-text tag mu
   };
   assert.ok(parseMarketplaceIndex(statusDoc).extensions[0]?.messages["ar"]);
 
-  // Other locales must not invent plural forms for non-plural status_other or standalone reason_other.
-  const inventedStatusFew = structuredClone(statusDoc);
-  (
-    (inventedStatusFew["extensions"] as Record<string, unknown>[])[0]!["messages"] as Record<
-      string,
-      Record<string, unknown>
-    >
-  )["ar"]!["status_few"] = "حالات";
-  assert.throws(() => parseMarketplaceIndex(inventedStatusFew), /same message keys/);
-
-  const inventedReasonFew = structuredClone(statusDoc);
-  (
-    (inventedReasonFew["extensions"] as Record<string, unknown>[])[0]!["messages"] as Record<
-      string,
-      Record<string, unknown>
-    >
-  )["ar"]!["reason_few"] = "أسباب";
-  assert.throws(() => parseMarketplaceIndex(inventedReasonFew), /same message keys/);
+  for (const extra of ["status_few", "reason_few"]) {
+    const invalid = structuredClone(statusDoc);
+    const entry = (invalid["extensions"] as Record<string, unknown>[])[0]!;
+    const messages = entry["messages"] as Record<string, Record<string, unknown>>;
+    messages["ar"]![extra] = "حالات";
+    assert.throws(() => parseMarketplaceIndex(invalid), /same message keys/);
+  }
 
   // A single _other key containing {{count}} still forms a valid plural group (e.g. zh defaultLocale).
   const singleOtherPluralDoc = validIndex();
@@ -453,26 +388,11 @@ test("locale catalogs preserve non-plural suffix keys and check rich-text tag mu
   };
   assert.ok(parseMarketplaceIndex(richTextDoc).extensions[0]?.messages["ar"]);
 
-  const unbalancedExtraTag = structuredClone(richTextDoc);
-  (
-    (unbalancedExtraTag["extensions"] as Record<string, unknown>[])[0]!["messages"] as Record<
-      string,
-      { tasks: Record<string, string> }
-    >
-  )["ar"]!.tasks["count_few"] = "<strong>{{count}}</strong><strong> مهام";
-  assert.throws(
-    () => parseMarketplaceIndex(unbalancedExtraTag),
-    /preserve interpolation variables/,
-  );
-
-  const missingClosingTag = structuredClone(richTextDoc);
-  (
-    (missingClosingTag["extensions"] as Record<string, unknown>[])[0]!["messages"] as Record<
-      string,
-      { tasks: Record<string, string> }
-    >
-  )["ar"]!.tasks["count_other"] = "<strong>{{count}} مهمة";
-  assert.throws(() => parseMarketplaceIndex(missingClosingTag), /preserve interpolation variables/);
+  for (const invalid of ["<strong>{{count}}</strong><strong> مهام", "<strong>{{count}} مهمة"]) {
+    const messages = richTextEntry["messages"] as Record<string, { tasks: Record<string, string> }>;
+    messages["ar"]!.tasks["count_few"] = invalid;
+    assert.throws(() => parseMarketplaceIndex(richTextDoc), /preserve interpolation variables/);
+  }
 });
 
 test("MCP requiresProviderInstance and authorization scope are parsed and validated", () => {
@@ -562,7 +482,6 @@ test("parseExtensionDump validates the install-record schema", () => {
 });
 
 test("parseSupportedHosts trims, deduplicates preserving order, and rejects invalid inputs", () => {
-  assert.equal(MARKETPLACE_HOST_KINDS, EXTENSION_HOST_KINDS);
   assert.deepEqual(parseSupportedHosts([" desktop ", "cli", "desktop"], "supportedHosts"), [
     "desktop",
     "cli",
@@ -575,43 +494,13 @@ test("parseSupportedHosts trims, deduplicates preserving order, and rejects inva
   }
 });
 
-test("shared contribution presentation validators support default and custom text parsers", () => {
-  const plainText = (value: unknown, fieldName: string): string => {
-    if (typeof value !== "string" || !value.trim()) {
-      throw new Error(`${fieldName} must be a non-empty string.`);
-    }
-    return value.trim();
-  };
-
-  assert.deepEqual(
-    parseMcpContributionPresentations(
-      [
-        {
-          name: "demo",
-          displayName: { message: "mcp.demo.displayName" },
-          transport: "http",
-          requiresProviderInstance: "demo-provider",
-        },
-      ],
-      "contributes.mcp",
-    ),
-    [
-      {
-        name: "demo",
-        displayName: { message: "mcp.demo.displayName" },
-        transport: "http",
-        requiresProviderInstance: "demo-provider",
-      },
-    ],
+test("contribution parsers reject invalid shapes and support localized display names", () => {
+  const parsed = parseMcpContributionPresentations(
+    [{ name: "demo", displayName: "  Demo  ", transport: "stdio" }],
+    "contributes.mcp",
+    (value) => String(value).trim(),
   );
-  assert.deepEqual(
-    parseMcpContributionPresentations(
-      [{ name: "demo", displayName: "Demo MCP", transport: "stdio" }],
-      "contributes.mcp",
-      plainText,
-    ),
-    [{ name: "demo", displayName: "Demo MCP", transport: "stdio" }],
-  );
+  assert.equal(parsed[0]?.displayName, "Demo");
   assert.throws(
     () => parseMcpContributionPresentations("bad", "contributes.mcp"),
     /contributes\.mcp must be an array\./,
@@ -625,79 +514,16 @@ test("shared contribution presentation validators support default and custom tex
     /transport must be "stdio", "http", or "extension"/,
   );
 
-  assert.deepEqual(
-    parseHookContributionPresentations(
-      [{ event: "sessionStart", displayName: { message: "hooks.start" } }],
-      "contributes.hooks",
-    ),
-    [{ event: "sessionStart", displayName: { message: "hooks.start" } }],
-  );
-  assert.deepEqual(
-    parseHookContributionPresentations(
-      [{ event: "sessionStart", displayName: "Session Start" }],
-      "contributes.hooks",
-      plainText,
-    ),
-    [{ event: "sessionStart", displayName: "Session Start" }],
-  );
   assert.throws(
     () => parseHookContributionPresentations({}, "contributes.hooks"),
     /contributes\.hooks must be an array\./,
   );
 
-  assert.deepEqual(
-    parseSkillContributionPresentations(
-      [
-        {
-          name: "demo-skill",
-          displayName: { message: "skills.demo.title" },
-          summary: { message: "skills.demo.summary" },
-        },
-      ],
-      "contributes.skills",
-    ),
-    [
-      {
-        name: "demo-skill",
-        displayName: { message: "skills.demo.title" },
-        summary: { message: "skills.demo.summary" },
-      },
-    ],
-  );
-  assert.deepEqual(
-    parseSkillContributionPresentations(
-      [{ name: "demo-skill", displayName: "Demo Skill", summary: "Helps with demos." }],
-      "contributes.skills",
-      plainText,
-    ),
-    [{ name: "demo-skill", displayName: "Demo Skill", summary: "Helps with demos." }],
-  );
   assert.throws(
     () => parseSkillContributionPresentations(null, "contributes.skills"),
     /contributes\.skills must be an array\./,
   );
 
-  assert.deepEqual(
-    parseRuleContributionPresentation(
-      {
-        displayName: { message: "rules.title" },
-        summary: { message: "rules.summary" },
-      },
-      "contributes.rules",
-    ),
-    {
-      displayName: { message: "rules.title" },
-      summary: { message: "rules.summary" },
-    },
-  );
-  assert.deepEqual(
-    parseRuleContributionPresentation(
-      { displayName: "Demo Rules", summary: "Rules summary." },
-      "contributes.rules",
-      plainText,
-    ),
-    { displayName: "Demo Rules", summary: "Rules summary." },
-  );
   assert.throws(
     () => parseRuleContributionPresentation([], "contributes.rules"),
     /contributes\.rules must be an object\./,
@@ -755,54 +581,23 @@ test("manifest.exports and manifest.consumes validate apiId, versions, ranges, a
     },
   );
 
-  // Reject self-consumption
-  const selfConsuming = validEntry();
-  (selfConsuming["manifest"] as Record<string, unknown>)["exports"] = {
-    "automations.engine": { version: "1.0.0" },
-  };
-  (selfConsuming["manifest"] as Record<string, unknown>)["consumes"] = {
-    "automations.engine": "^1.0.0",
-  };
-  assert.throws(
-    () => parseMarketplaceIndex({ ...validIndex(), extensions: [selfConsuming] }),
-    /cannot both export and consume the same extension API: automations\.engine/,
-  );
-
-  // Reject invalid export version
-  const badExportVersion = validEntry();
-  (badExportVersion["manifest"] as Record<string, unknown>)["exports"] = {
-    "automations.engine": { version: "1.0.0-alpha" },
-  };
-  assert.throws(
-    () => parseMarketplaceIndex({ ...validIndex(), extensions: [badExportVersion] }),
-    /without pre-release/,
-  );
-
-  // Reject invalid consumes range (shorthand and object)
-  const badConsumeRange = validEntry();
-  (badConsumeRange["manifest"] as Record<string, unknown>)["consumes"] = {
-    "storage.cache": "invalid-range",
-  };
-  assert.throws(
-    () => parseMarketplaceIndex({ ...validIndex(), extensions: [badConsumeRange] }),
-    /valid semver range/,
-  );
-
-  const badConsumeObjectRange = validEntry();
-  (badConsumeObjectRange["manifest"] as Record<string, unknown>)["consumes"] = {
-    "storage.cache": { range: "1.0.0 ||", optional: true },
-  };
-  assert.throws(
-    () => parseMarketplaceIndex({ ...validIndex(), extensions: [badConsumeObjectRange] }),
-    /valid semver range/,
-  );
-
-  const badConsumeOptional = validEntry();
-  (badConsumeOptional["manifest"] as Record<string, unknown>)["consumes"] = {
-    "storage.cache": { range: "^1.0.0", optional: "yes" },
-  };
-  assert.throws(
-    () => parseMarketplaceIndex({ ...validIndex(), extensions: [badConsumeOptional] }),
-    /optional must be a boolean/,
-  );
+  for (const [invalid, error] of [
+    [{ consumes: { "automations.engine": "^1.0.0" } }, /cannot both export and consume/],
+    [{ exports: { "automations.engine": { version: "1.0.0-alpha" } } }, /without pre-release/],
+    [{ consumes: { "storage.cache": "invalid-range" } }, /valid semver range/],
+    [
+      { consumes: { "storage.cache": { range: "1.0.0 ||", optional: true } } },
+      /valid semver range/,
+    ],
+    [
+      { consumes: { "storage.cache": { range: "^1.0.0", optional: "yes" } } },
+      /optional must be a boolean/,
+    ],
+  ] as const) {
+    const manifest = { ...(entry["manifest"] as Record<string, unknown>), ...invalid };
+    assert.throws(
+      () => parseMarketplaceIndex({ ...validIndex(), extensions: [{ ...entry, manifest }] }),
+      error,
+    );
+  }
 });

@@ -26,7 +26,6 @@ export interface ResponsesPresetOptions {
   ) => typeof globalThis.fetch;
   /** Enables incremental `previous_response_id` continuation strictly within the same instance and model. */
   storedState?: boolean;
-  /** Optional reasoning summary level (`auto` | `concise` | `detailed`). */
   reasoningSummary?: "auto" | "concise" | "detailed";
   /**
    * Skips injecting default `openai.*` providerOptions (for non-OpenAI Responses adapters like
@@ -92,10 +91,7 @@ function isBareOpenAiReasoningModelId(modelName: string): boolean {
   return major >= 5 && !suffix.includes("chat");
 }
 
-/**
- * Finds the latest `responseId` produced strictly by the SAME `(instanceId, model)` pair so
- * incremental `previous_response_id` continuation can never leak across endpoints or accounts.
- */
+/** Scope continuation to the same instance and model to prevent cross-account state reuse. */
 export function findScopedPreviousResponseAnchor(
   messages: readonly ProviderMessage[],
   instanceId: string,
@@ -180,7 +176,6 @@ function mergeProviderOptions(
   return merged;
 }
 
-/** Creates opt-in Responses `chat` and `jsonSchema` capabilities over the provider contract. */
 export function createResponsesPreset(
   ctx: ProviderInstanceContext,
   options: ResponsesPresetOptions = {},

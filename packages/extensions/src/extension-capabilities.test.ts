@@ -189,13 +189,11 @@ test("gates host.workspaces and host.sessions by requestedCapabilities and injec
     assert.deepEqual(firstSnap.workspaces, [{ path: "/ws/alpha", label: "alpha" }]);
     assert.equal((firstSnap.session as { sessionId: string }).sessionId, "s1");
 
-    // Live locale getter reflects updates without reactivating.
     currentLocale = "ja";
     const secondSnap = await authServer.inspect();
     assert.equal(secondSnap.activateLocale, "ja");
     assert.equal(secondSnap.mcpLocale, "ja");
 
-    // Undeclared capabilities fail cleanly on call.
     const unauthServer = (await manager.createMcpServer({
       extensionId: unauthorized.id,
       server: "unauthorized-cap",
@@ -210,7 +208,6 @@ test("gates host.workspaces and host.sessions by requestedCapabilities and injec
     );
     await assert.rejects(() => unauthServer.getSession(), /must declare the "sessions" capability/);
 
-    // Ownership sessionContext flag is set ONLY for extension-transport servers declaring "sessions".
     const stdioWithSessions = await installTestExtension(manager, {
       name: "stdio-sessions",
       requestedCapabilities: ["mcp", "sessions"],

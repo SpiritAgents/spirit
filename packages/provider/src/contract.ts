@@ -17,7 +17,6 @@ import type {
 /** Request purpose hint guiding latency/reasoning defaults inside an extension. */
 export type ProviderTurnPurpose = "agent" | "utility" | "code-completion";
 
-/** Neutral chat turn request handed to `ProviderChatCapability.streamTurn`. */
 export interface ProviderTurnRequest {
   purpose: ProviderTurnPurpose;
   model: {
@@ -43,7 +42,6 @@ export interface ProviderTurnResult {
   finishReason: ProviderFinishReason;
 }
 
-/** Serializable stream events emitted by `ProviderChatCapability.streamTurn`. */
 export type ProviderStreamEvent =
   | { type: "text-delta"; delta: string }
   | { type: "reasoning-delta"; delta: string }
@@ -59,12 +57,10 @@ export type ProviderStreamEvent =
   | { type: "finish"; result: ProviderTurnResult }
   | { type: "error"; error: ProviderError };
 
-/** Streaming chat capability facet. */
 export interface ProviderChatCapability {
   streamTurn(request: ProviderTurnRequest): AsyncIterable<ProviderStreamEvent>;
 }
 
-/** Structured JSON-Schema output request. */
 export interface ProviderJsonSchemaRequest {
   purpose: ProviderTurnPurpose;
   model: {
@@ -90,7 +86,6 @@ export interface ProviderJsonSchemaCapability {
   generate(request: ProviderJsonSchemaRequest): Promise<ProviderJsonSchemaResult>;
 }
 
-/** Image generation capability facet. */
 export interface ProviderImageGenerationRequest {
   model: string;
   prompt: string;
@@ -115,7 +110,6 @@ export interface ProviderImageGenerationCapability {
   generate(request: ProviderImageGenerationRequest): Promise<ProviderImageGenerationResult>;
 }
 
-/** Video generation capability facet. */
 export interface ProviderVideoGenerationRequest {
   model: string;
   prompt: string;
@@ -154,7 +148,6 @@ export interface ProviderAssetsAccessor {
   save(data: Uint8Array, mimeType: string, filename?: string): Promise<ProviderAssetRef>;
 }
 
-/** Structured logger injected into provider instances. */
 export interface ProviderLogger {
   debug(message: string, data?: JsonObject): void;
   info(message: string, data?: JsonObject): void;
@@ -162,7 +155,6 @@ export interface ProviderLogger {
   error(message: string, data?: JsonObject): void;
 }
 
-/** Host-injected context passed to `ProviderImplementation.createInstance`. */
 export interface ProviderInstanceContext {
   instanceId: string;
   config: JsonObject;
@@ -188,7 +180,6 @@ export interface ProviderAuthorizationContext {
   signal: AbortSignal;
 }
 
-/** Active provider instance implementing any subset of the optional capability facets. */
 export interface ProviderInstance {
   chat?: ProviderChatCapability;
   jsonSchema?: ProviderJsonSchemaCapability;

@@ -159,7 +159,6 @@ test("catalog lifecycle: A,B -> B,C exposes C for direct execution, drops A, pre
       const refresh = () => registry.refreshCatalog(cfg, "cat-life", { force: true });
       const models = async () => (await registry.inspectInstances(cfg))[0]?.models ?? [];
 
-      // Identical refresh does not notify or touch config.json.
       await refresh();
       assert.equal(changed.length, 1);
       assert.equal(await readFile(cfgPath, "utf8"), cfgBefore);
@@ -255,7 +254,6 @@ test("hybrid provider preserves manual models across valid empty catalog, resolv
       assert.equal(m2?.profile?.contextLength, 32_000);
       assert.equal(m2?.preferences, undefined);
 
-      // Valid empty catalog drops catalog-only while keeping manual models and overlap fallback.
       state.byBucket["one"] = [];
       await registry.refreshCatalog(cfg, id1, { force: true });
       const i1Empty = await inspect(id1);
@@ -267,7 +265,6 @@ test("hybrid provider preserves manual models across valid empty catalog, resolv
       assert.equal(i1Empty.models[0]?.profile?.contextLength, 16_000);
       assert.equal(i1Empty.models[0]?.preferences?.effort, "high");
 
-      // Restoring catalog and removing manual overlap keeps activeModel; removing manual-only clears it.
       state.byBucket["one"] = [lm("shared-model", { contextLength: 128_000 })];
       await registry.refreshCatalog(cfg, id1, { force: true });
       const rmManual = (modelName: string) =>
@@ -323,7 +320,6 @@ test("cold-cache refresh failures propagate ProviderContractError and disconnect
       const cfg = conn1.config;
       const chat = (signal?: AbortSignal) => firstChat(registry, cfg, "cold-err", "any", signal);
 
-      // Cold-cache 401 auth error propagates across chat, jsonSchema, image, and video execution.
       const isAuth = (e: unknown) =>
         e instanceof ProviderContractError &&
         e.kind === "auth" &&
@@ -345,7 +341,6 @@ test("cold-cache refresh failures propagate ProviderContractError and disconnect
         await assert.rejects(run, isAuth);
       }
 
-      // Malformed payload, offline error, and caller abort propagate as ProviderContractError.
       const ac = new AbortController();
       ac.abort(new Error("caller cancelled"));
       const cases: Array<[typeof state.mode, (e: unknown) => boolean, AbortSignal?]> = [

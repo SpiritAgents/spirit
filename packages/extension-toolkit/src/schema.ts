@@ -1,11 +1,4 @@
-/**
- * marketplace.json schema (schemaVersion 1) — the single source of truth for
- * the registry format. Consumed by the host at install/runtime and by
- * registry CI (template repositories) so the two never drift.
- *
- * Spirit metadata lives only here (the registry endorses capability
- * declarations); extension packages on npm stay pure npm.
- */
+// The registry declares Spirit capabilities independently of the npm package manifest.
 
 import { isSpiritIconName } from "@spiritagent/icons/names";
 import { product } from "@spiritagent/product";
@@ -261,11 +254,6 @@ function parseNpmPersonString(value: string, fieldName: string): MarketplaceOwne
   };
 }
 
-/**
- * Shared person parsing for the registry-level owner and the entry/dump
- * author: an object with a name plus optional email/url, or the npm string
- * form "Name <email> (https://url)".
- */
 function parseOwner(value: unknown, fieldName: string): MarketplaceOwner {
   if (typeof value === "string") {
     return parseNpmPersonString(value, fieldName);
@@ -435,7 +423,6 @@ export type MarketplaceResolvedSource =
   | { kind: "local"; path: string }
   | { kind: "npm"; packageName: string; version: string };
 
-/** Validate and normalize the dual-form `source` field of an entry. */
 export function resolveMarketplaceExtensionSource(
   source: unknown,
   fieldName: string,
@@ -939,7 +926,6 @@ export function parseRuleContributionPresentation<TText = LocalizableText>(
   };
 }
 
-/** Shared identity + display + declaration fields (marketplace entry and install dump). */
 interface MarketplaceExtensionCoreFields extends ExtensionLocalization {
   name: string;
   version: string;
@@ -1190,7 +1176,6 @@ export function parseMarketplaceIndex(value: unknown): MarketplaceIndex {
   };
 }
 
-/** Parse marketplace.json from raw text (JSON.parse + validation). */
 export function parseMarketplaceIndexText(raw: string): MarketplaceIndex {
   let parsed: unknown;
   try {
@@ -1212,7 +1197,6 @@ export interface MarketplaceExtensionDump {
   schemaVersion: number;
   name: string;
   version: string;
-  /** Owning marketplace source id. */
   sourceId: string;
   defaultLocale: string;
   messages: Record<string, ExtensionMessageCatalog>;

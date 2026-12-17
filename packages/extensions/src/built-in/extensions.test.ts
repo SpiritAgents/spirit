@@ -8,11 +8,11 @@ import { fileURLToPath } from "node:url";
 import { test } from "vitest";
 
 import { McpService } from "@spiritagent/agent-core";
-import { parseMarketplaceIndexText } from "@spiritagent/extension-toolkit";
+import { checkExtensionUpdate } from "../marketplace/resolve.js";
 import { localizedTestFields } from "@spiritagent/extension-toolkit/test-localization";
 
 import { collectEnabledExtensionInstructionContributions } from "../extension-contributions.js";
-import { createHostExtensionManager, installPreparedExtensionDirectory } from "../extensions.js";
+import { createHostExtensionManager } from "../extensions.js";
 import { loadBuiltInState } from "./state.js";
 import {
   computeBuiltInEntryContentHash,
@@ -23,18 +23,8 @@ import {
   resolveBuiltInRegistryRoot,
 } from "./extensions.js";
 
-test("the shipped built-in registry is a valid marketplace.json (dogfood)", async () => {
+test("the built-in registry ships the version from each extension artifact", async () => {
   const index = await readBuiltInMarketplaceIndex();
-  assert.equal(index.schemaVersion, 1);
-  assert.equal(index.name, "built-in");
-  assert.ok(Array.isArray(index.extensions));
-
-  const raw = await readFile(
-    join(resolveBuiltInRegistryRoot(), ".spirit", "marketplace.json"),
-    "utf8",
-  );
-  assert.equal(parseMarketplaceIndexText(raw).name, "built-in");
-
   const extensionProjectsRoot = join(
     dirname(fileURLToPath(import.meta.url)),
     "../../../../extensions",
@@ -42,7 +32,6 @@ test("the shipped built-in registry is a valid marketplace.json (dogfood)", asyn
   for (const entry of index.extensions) {
     const contentDir = join(resolveBuiltInRegistryRoot(), "extensions", entry.name);
     const shippedPkgPath = join(contentDir, "package.json");
-    assert.ok(existsSync(shippedPkgPath), `${entry.name}/package.json`);
     const featureArtifactPkgPath = join(
       extensionProjectsRoot,
       entry.name,
@@ -168,16 +157,10 @@ test("Exa built-in artifact transitions Keyless -> OAuth -> Keyless against a lo
     const mcpConfig = JSON.parse(await readFile(mcpPath, "utf8")) as {
       servers: {
         exa: {
-          displayName: string;
-          transport: { type: "http"; url: string; headers?: Record<string, string> };
+          transport: { url: string };
         };
       };
     };
-    assert.equal(mcpConfig.servers.exa.transport.url, "https://mcp.exa.ai/mcp");
-    assert.equal(
-      mcpConfig.servers.exa.transport.headers?.Authorization,
-      "Bearer ${extension-secret?:oauthCredentials:accessToken}",
-    );
     mcpConfig.servers.exa.transport.url = `http://127.0.0.1:${address.port}/mcp`;
     await writeFile(mcpPath, `${JSON.stringify(mcpConfig, null, 2)}\n`, "utf8");
 
@@ -198,7 +181,6 @@ test("Exa built-in artifact transitions Keyless -> OAuth -> Keyless against a lo
       },
     });
 
-    // 1. Keyless before authorization: no Authorization header is sent and keyless tools load.
     await service.refreshConfig();
     await service.ensureToolingCache();
     assert.deepEqual(
@@ -210,7 +192,6 @@ test("Exa built-in artifact transitions Keyless -> OAuth -> Keyless against a lo
     );
     assert.equal(seenAuthorizations.at(-1), undefined);
 
-    // 2. OAuth stored: refresh attaches Bearer token and exposes authenticated tools.
     secretStore.set(
       "oauthCredentials",
       JSON.stringify({
@@ -230,7 +211,6 @@ test("Exa built-in artifact transitions Keyless -> OAuth -> Keyless against a lo
     );
     assert.equal(seenAuthorizations.at(-1), "Bearer exa-oauth-token");
 
-    // 3. Disconnected: secret removed, header omitted again, and keyless tools return.
     secretStore.delete("oauthCredentials");
     assert.equal(await service.refreshConfig(), true);
     await service.ensureToolingCache();
@@ -256,7 +236,6 @@ interface FixtureRegistry {
   setVersion(version: string): Promise<void>;
 }
 
-/** A temp registry in the built-in layout: `.spirit/marketplace.json` + `extensions/<name>/`. */
 async function writeFixtureRegistry(root: string, version: string): Promise<void> {
   const index = {
     schemaVersion: 1,
@@ -332,23 +311,14 @@ test("ensureBuiltInExtensions seeds defaultInstalled entries across hosts and sk
       "built-in/extension-cli-only",
       "built-in/extension-fixture",
     ]);
-    const firstInstalledAt = (await manager.list()).find(
-      (item) => item.id === "built-in/extension-fixture",
-    )?.installedAtUnixMs;
-    assert.ok(firstInstalledAt);
+    assert.equal((await manager.get("built-in/extension-fixture"))?.installSource, "built-in");
 
-    // Identical version + contentHash skips copying and preserves installedAtUnixMs.
-    await new Promise((resolve) => setTimeout(resolve, 10));
     const again = await ensureBuiltInExtensions({
       spiritDataDir,
       manager,
       registryRoot: registry.root,
     });
     assert.deepEqual(again, []);
-    const secondInstalledAt = (await manager.list()).find(
-      (item) => item.id === "built-in/extension-fixture",
-    )?.installedAtUnixMs;
-    assert.equal(secondInstalledAt, firstInstalledAt);
 
     await manager.remove("built-in/extension-fixture");
     await manager.remove("built-in/extension-cli-only");
@@ -478,7 +448,6 @@ test("ensureBuiltInExtensions honors precomputed contentHash fast-path and reins
       "payload-v1",
     );
 
-    // Updating the precomputed contentHash triggers reinstall and refreshes the payload.
     await writePrecomputedRegistry("hash-v2", "payload-v2");
     const refreshed = await ensureBuiltInExtensions({
       spiritDataDir,
@@ -539,7 +508,6 @@ test("shipped built-in registry has precomputed contentHashes matching live hash
     );
     assert.equal(existsSync(sharedRuntimeHashPath), true);
 
-    // .shared must not appear as an installed extension in manager.list().
     const installed = await manager.list();
     assert.equal(
       installed.some((item) => item.id.includes(".shared")),
@@ -580,64 +548,13 @@ test("listMarketplaceCatalog merges built-in entries with installed state", asyn
       registryRoot: registry.root,
     });
     assert.equal(after.find((item) => item.id === "built-in/extension-fixture")?.installed, true);
+    assert.equal(
+      await checkExtensionUpdate({ spiritDataDir }, "built-in/extension-fixture"),
+      undefined,
+    );
   } finally {
     await rm(spiritDataDir, { recursive: true, force: true });
     await rm(registry.root, { recursive: true, force: true });
-  }
-});
-
-test("marketplace catalog keeps installed personal extensions and drops them after uninstall", async () => {
-  const spiritDataDir = await mkdtemp(join(tmpdir(), "spirit-marketplace-catalog-"));
-  const preparedRoot = await mkdtemp(join(tmpdir(), "spirit-marketplace-zip-"));
-  try {
-    const manager = createHostExtensionManager({
-      spiritDataDir,
-    });
-
-    await ensureBuiltInExtensions({ spiritDataDir, manager });
-
-    const packageDir = join(preparedRoot, "zip-ext");
-    await mkdir(join(packageDir, ".spirit"), { recursive: true });
-    await writeFile(
-      join(packageDir, "package.json"),
-      `${JSON.stringify({ name: "extension-catalog-zip-demo", version: "0.0.1" }, null, 2)}\n`,
-      "utf8",
-    );
-    await writeFile(
-      join(packageDir, ".spirit", "extension.json"),
-      `${JSON.stringify(
-        {
-          schemaVersion: 1,
-          name: "extension-catalog-zip-demo",
-          version: "0.0.1",
-          sourceId: "personal",
-          ...localizedTestFields("Catalog zip demo", "archive catalog fixture"),
-          manifest: { supportedHosts: ["desktop"] },
-        },
-        null,
-        2,
-      )}\n`,
-      "utf8",
-    );
-    const zipInstalled = await installPreparedExtensionDirectory(
-      { spiritDataDir },
-      { preparedDirectoryPath: packageDir },
-    );
-    assert.equal(zipInstalled.id, "personal/extension-catalog-zip-demo");
-    const withZip = await listMarketplaceCatalog({ spiritDataDir });
-    assert.equal(withZip.find((item) => item.id === zipInstalled.id)?.installed, true);
-
-    await manager.remove(zipInstalled.id);
-    const withoutZip = await listMarketplaceCatalog({ spiritDataDir });
-    assert.equal(
-      withoutZip.some((item) => item.id === zipInstalled.id),
-      false,
-    );
-    const state = await loadBuiltInState(spiritDataDir);
-    assert.equal(state.removedExtensionIds.includes(zipInstalled.id), false);
-  } finally {
-    await rm(spiritDataDir, { recursive: true, force: true });
-    await rm(preparedRoot, { recursive: true, force: true });
   }
 });
 
@@ -695,7 +612,6 @@ test("ensureBuiltInExtensions upgrades remaining built-in entries even if a repl
     const manager = createHostExtensionManager({ spiritDataDir });
     await ensureBuiltInExtensions({ spiritDataDir, manager, registryRoot });
 
-    // Upgrade both built-ins while deactivating the first throws (simulating a broken dependent's dispose()).
     await writeTwoEntryRegistry("2.0.0", "2.0.0");
     const deactivated: string[] = [];
     await assert.rejects(

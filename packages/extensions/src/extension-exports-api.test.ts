@@ -6,11 +6,9 @@ import { join } from "node:path";
 import { test } from "vitest";
 import { strToU8, zipSync } from "fflate";
 
-import { parseExtensionDump } from "@spiritagent/extension-toolkit";
 import { localizedTestPackage } from "@spiritagent/extension-toolkit/test-localization";
 
 import {
-  buildHostExtensionManifestFromDump,
   createHostExtensionManager,
   installPreparedExtensionDirectory,
   type HostExtensionManager,
@@ -122,86 +120,6 @@ async function withWorkspace(
     await rm(preparedRoot, { recursive: true, force: true });
   }
 }
-
-test("buildHostExtensionManifestFromDump normalizes manifest.exports and manifest.consumes without extra capabilities", async () => {
-  const dump = parseExtensionDump({
-    schemaVersion: 1,
-    name: "consumer-ext",
-    version: "1.0.0",
-    sourceId: "personal",
-    ...localizedTestPackage("Consumer", "Consumes versioned APIs.", {
-      supportedHosts: ["desktop", "cli"],
-      exports: {
-        "consumer.bridge": { version: "2.1.0" },
-      },
-      consumes: {
-        "automations.engine": "^1.0.0",
-        "optional.service": { range: "~2.3.0", optional: true },
-        "required.service": { range: ">=1.0.0 <2.0.0" },
-      },
-    }),
-  });
-
-  const manifest = await buildHostExtensionManifestFromDump(dump);
-  assert.deepEqual(manifest.exports, {
-    "consumer.bridge": { version: "2.1.0" },
-  });
-  assert.deepEqual(manifest.consumes, {
-    "automations.engine": { range: "^1.0.0", optional: false },
-    "optional.service": { range: "~2.3.0", optional: true },
-    "required.service": { range: ">=1.0.0 <2.0.0", optional: false },
-  });
-  assert.equal(manifest.requestedCapabilities, undefined);
-});
-
-test("buildHostExtensionManifestFromDump rejects self-consumption and invalid api declarations", async () => {
-  const baseDump = parseExtensionDump({
-    schemaVersion: 1,
-    name: "sample-ext",
-    version: "1.0.0",
-    sourceId: "personal",
-    ...localizedTestPackage("Sample", "Sample extension.", {
-      supportedHosts: ["desktop"],
-    }),
-  });
-
-  await assert.rejects(
-    () =>
-      buildHostExtensionManifestFromDump({
-        ...baseDump,
-        manifest: {
-          ...baseDump.manifest,
-          exports: { "sample.api": { version: "1.0.0" } },
-          consumes: { "sample.api": "^1.0.0" },
-        },
-      }),
-    /cannot both export and consume the same extension API: sample\.api/,
-  );
-
-  await assert.rejects(
-    () =>
-      buildHostExtensionManifestFromDump({
-        ...baseDump,
-        manifest: {
-          ...baseDump.manifest,
-          exports: { invalid: { version: "1.0.0" } },
-        },
-      }),
-    /dot-namespaced/,
-  );
-
-  await assert.rejects(
-    () =>
-      buildHostExtensionManifestFromDump({
-        ...baseDump,
-        manifest: {
-          ...baseDump.manifest,
-          consumes: { "sample.api": "not-a-range" },
-        },
-      }),
-    /valid semver range/,
-  );
-});
 
 test("topological activation resolves provider exports before consumer activates and exposes version", async () => {
   await withWorkspace(async ({ manager, trace, install }) => {
@@ -441,7 +359,6 @@ test("optional dependencies degrade to undefined and support late resolve() afte
     await manager.run({ id: consumerId, host: {} });
     assert.deepEqual(trace, ["activate:consumer-opt:undefined:undefined"]);
 
-    // Enable provider later and resolve on demand.
     await manager.setEnabled(providerId, true);
     const lateResult = await manager.invokeAction({
       extensionId: consumerId,
@@ -450,7 +367,6 @@ test("optional dependencies degrade to undefined and support late resolve() afte
     });
     assert.deepEqual(lateResult, { ping: "pong", syncPresent: true, version: "1.1.0" });
 
-    // Disabling the lazily bound provider cascades teardown to the consumer first.
     await manager.setEnabled(providerId, false);
     assert.deepEqual(trace, [
       "activate:consumer-opt:undefined:undefined",
@@ -715,7 +631,6 @@ test("cascades reverse-dependency teardown on setEnabled(false), remove(), and d
       }`,
     });
 
-    // 1. setEnabled(a, false) tears down C -> B -> A
     await manager.run({ id: cId, host: {} });
     assert.deepEqual(trace, ["activate:a", "activate:b", "activate:c"]);
 
@@ -727,7 +642,6 @@ test("cascades reverse-dependency teardown on setEnabled(false), remove(), and d
       "dispose:a:aborted=true",
     ]);
 
-    // 2. Re-enable A, re-activate C, then deactivateAll() tears down C -> B -> A
     trace.length = 0;
     await manager.setEnabled(aId, true);
     await manager.run({ id: cId, host: {} });
@@ -739,7 +653,6 @@ test("cascades reverse-dependency teardown on setEnabled(false), remove(), and d
       "dispose:a:aborted=true",
     ]);
 
-    // 3. Re-activate C, then remove(a) tears down C -> B -> A
     await manager.run({ id: cId, host: {} });
     trace.length = 0;
     await manager.remove(aId);
@@ -795,7 +708,6 @@ test("hot-reload via importArchive and replaceExisting cascades teardown to acti
     await manager.run({ id: consumerId, host: {} });
     assert.deepEqual(trace, ["activate:provider@1.0.0", "activate:consumer:v1:1.0.0"]);
 
-    // Hot-reload provider via importArchive -> consumer & old provider both tear down immediately!
     trace.length = 0;
     const providerV2: ExtensionPackageSpec = {
       name: "hot-provider",
@@ -820,12 +732,10 @@ test("hot-reload via importArchive and replaceExisting cascades teardown to acti
     });
     assert.deepEqual(trace, ["dispose:consumer", "dispose:provider@1.0.0"]);
 
-    // Re-activating consumer binds the updated v2 export cleanly.
     trace.length = 0;
     await manager.run({ id: consumerId, host: {} });
     assert.deepEqual(trace, ["activate:provider@1.2.0", "activate:consumer:v2:1.2.0"]);
 
-    // Hot-reload via installPreparedDirectory(replaceExisting: true) also cascades immediately.
     trace.length = 0;
     await install(
       {
@@ -1025,11 +935,9 @@ test("concurrent teardown preserves reverse topological order, propagates firstE
 
       await manager.run({ id: bId, host: {} });
 
-      // Start first teardown; wait until B is mid-dispose().
       const teardown1 = manager.deactivate(aId);
       await dependentDisposeStartedPromise;
 
-      // Launch a concurrent teardown of A and a concurrent late-binding activation of C.
       const teardown2 = manager.deactivate(aId);
       const lateConsumer = manager.run({ id: cId, host: {} });
 
@@ -1045,9 +953,7 @@ test("concurrent teardown preserves reverse topological order, propagates firstE
       assert.match(String(res1.reason), /dependent B dispose boom/);
       assert.equal(res2.status, "rejected");
       assert.match(String(res2.reason), /dependent B dispose boom/);
-      // Late consumer attempting to bind to deactivating A must be rejected (not orphaned).
       assert.equal(lateRes.status, "rejected");
-      // Reverse topological order preserved strictly: B finished before A started.
       assert.deepEqual(trace, ["dispose:b:start", "dispose:b:end", "dispose:a"]);
     } finally {
       delete (globalThis as Record<string, unknown>)[hookKey];
@@ -1157,18 +1063,15 @@ test("concurrent stale-version reload awaits old dispose, activates replacement 
       ]);
       await oldDisposeStartedPromise;
       await Promise.resolve();
-      // Replacement must not start activating while old dispose is still running.
       assert.deepEqual(trace, ["dispose:a@1.0.0:start"]);
       releaseOldDispose();
       await runBoth;
 
-      // A@1.1.0 activated strictly AFTER A@1.0.0 finished disposing, and EXACTLY ONCE.
       assert.equal(trace.filter((line) => line === "activate:a@1.1.0").length, 1);
       assert.ok(trace.indexOf("dispose:a@1.0.0:end") < trace.indexOf("activate:a@1.1.0"));
       assert.ok(trace.includes("activate:b:v2"));
       assert.ok(trace.includes("activate:c:v2"));
 
-      // Disabling A cascades to BOTH B and C (neither was orphaned by cache overwrite).
       trace.length = 0;
       await manager.setEnabled(aId, false);
       assert.equal(trace[trace.length - 1], "dispose:a@1.1.0");

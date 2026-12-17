@@ -134,7 +134,7 @@ export interface HostExtensionInstructionContributionSummary {
   rules?: HostExtensionRuleContributionSummary;
 }
 
-/** Per-extension contribution-point summary for the extension surface (告知权). Disabled packages still summarize. */
+/** Show contribution summaries even when the extension is disabled. */
 export function summarizeDeclaredExtensionContributionPoints(
   extension: HostInstalledExtension,
 ): HostExtensionInstructionContributionSummary | undefined {

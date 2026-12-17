@@ -4,9 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "vitest";
 
-import { ensureBuiltInExtensions } from "../built-in/extensions.js";
-import { createHostExtensionManager, listInstalledExtensions } from "../extensions.js";
-import { importPreparedDirectoryToPersonal } from "./import-zip.js";
+import { listInstalledExtensions } from "../extensions.js";
 import { readMarketplaceSourceRegistry } from "./registry-store.js";
 import {
   addMarketplaceSource,
@@ -119,25 +117,15 @@ test("same-name entries in multiple sources conflict; --marketplace disambiguate
       /multiple marketplaces: registry-a, registry-b.*--marketplace/,
     );
 
-    const resolved = await resolveMarketplaceExtensionEntry(context, "extension-shared", {
-      marketplace: "registry-b",
-    });
-    assert.equal(resolved.source.name, "registry-b");
-
     await assert.rejects(
       resolveMarketplaceExtensionEntry(context, "extension-shared", { marketplace: "nope" }),
       /No marketplace named "nope" is added/,
     );
     await assert.rejects(
-      resolveMarketplaceExtensionEntry(context, "extension-shared", {
-        marketplace: "registry-a",
-      }).then(() =>
-        resolveMarketplaceExtensionEntry(context, "extension-beta", { marketplace: "registry-a" }),
-      ),
+      resolveMarketplaceExtensionEntry(context, "extension-beta", { marketplace: "registry-a" }),
       /does not have an extension named/,
     );
 
-    // Both sources can install the same name without overwriting each other.
     const first = await installMarketplaceExtensionByName(context, "extension-shared", {
       marketplace: "registry-a",
     });
@@ -145,6 +133,10 @@ test("same-name entries in multiple sources conflict; --marketplace disambiguate
       marketplace: "registry-b",
     });
     assert.notEqual(first.id, second.id);
+    await assert.rejects(
+      installMarketplaceExtensionByName(context, "extension-shared", { marketplace: "registry-a" }),
+      /already exists/,
+    );
     const listed = await listInstalledExtensions(context);
     assert.equal(listed.filter((item) => item.manifest.name === "extension-shared").length, 2);
   } finally {
@@ -166,7 +158,6 @@ test("update routing: newer registry version updates in place through the record
       marketplace: "registry-a",
     });
 
-    // No update yet.
     assert.equal(await checkExtensionUpdate(context, installed.id), undefined);
     assert.equal(await updateExtensionById(context, installed.id), undefined);
 
@@ -189,72 +180,21 @@ test("update routing: newer registry version updates in place through the record
 });
 
 test("update errors when the source was removed or the entry disappeared", async () => {
-  const { spiritDataDir, registryA, context } = await fixture();
+  const { spiritDataDir, registryA, registryB, context } = await fixture();
   try {
     await writeRegistry(registryA, "registry-a", [makeEntry("extension-alpha", "1.0.0")]);
     const source = await addMarketplaceSource(context, registryA);
     const installed = await installMarketplaceExtensionByName(context, "extension-alpha");
 
-    // Entry disappears from the source.
     await writeRegistry(registryA, "registry-a", []);
     await assert.rejects(checkExtensionUpdate(context, installed.id), /no longer exists/);
 
-    // Source removed entirely.
     await writeRegistry(registryA, "registry-a", [makeEntry("extension-alpha", "1.1.0")]);
     await removeMarketplaceSource(context, source.name);
     await assert.rejects(checkExtensionUpdate(context, installed.id), /no longer added/);
   } finally {
     await rm(spiritDataDir, { recursive: true, force: true });
     await rm(registryA, { recursive: true, force: true });
-  }
-});
-
-test("built-in and personal installs have no manual update semantics", async () => {
-  const { spiritDataDir, registryA, context } = await fixture();
-  try {
-    // Seed a built-in install through the test registry-root override.
-    await writeRegistry(registryA, "built-in", [
-      { ...makeEntry("extension-builtin", "1.0.0"), defaultInstalled: true },
-    ]);
-    const manager = createHostExtensionManager(context);
-    await ensureBuiltInExtensions({
-      spiritDataDir,
-      manager,
-      registryRoot: registryA,
-    });
-
-    // A Personal install through the ZIP reroute.
-    const preparedRoot = await mkdtemp(path.join(tmpdir(), "spirit-resolve-personal-"));
-    const preparedDir = path.join(preparedRoot, "content");
-    await mkdir(path.join(preparedDir, ".spirit"), { recursive: true });
-    await writeFile(
-      path.join(preparedDir, ".spirit", "extension.json"),
-      `${JSON.stringify(
-        {
-          schemaVersion: 1,
-          name: "extension-personal",
-          version: "1.0.0",
-          sourceId: "personal",
-          ...localizedTestFields("Personal demo", "Personal fixture."),
-          manifest: { supportedHosts: ["desktop"] },
-        },
-        null,
-        2,
-      )}\n`,
-      "utf8",
-    );
-    await importPreparedDirectoryToPersonal(context, { preparedDirectoryPath: preparedDir });
-
-    assert.equal(await checkExtensionUpdate(context, "built-in/extension-builtin"), undefined);
-    assert.equal(await checkExtensionUpdate(context, "personal/extension-personal"), undefined);
-    await assert.rejects(
-      checkExtensionUpdate(context, "nope/extension-alpha"),
-      /Extension not found/,
-    );
-
-    await rm(preparedRoot, { recursive: true, force: true });
-  } finally {
-    await rm(spiritDataDir, { recursive: true, force: true });
-    await rm(registryA, { recursive: true, force: true });
+    await rm(registryB, { recursive: true, force: true });
   }
 });

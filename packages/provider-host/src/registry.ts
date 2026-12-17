@@ -1014,7 +1014,6 @@ export class ProviderHostRegistry {
     return { profile: effective.profile, knobs };
   }
 
-  /** Boundary-protected streaming chat turn with fail-fast knob validation and state isolation. */
   async *streamChatTurn(
     config: ExtensionSpiritConfigCore,
     request: RegistryStreamChatTurnRequest,
@@ -1069,7 +1068,6 @@ export class ProviderHostRegistry {
     }
   }
 
-  /** Boundary-protected structured JSON-Schema generation. */
   async generateJsonSchema(
     config: ExtensionSpiritConfigCore,
     request: RegistryGenerateJsonSchemaRequest,
@@ -1128,7 +1126,6 @@ export class ProviderHostRegistry {
     }
   }
 
-  /** Boundary-protected image generation. */
   async generateImage(
     config: ExtensionSpiritConfigCore,
     request: RegistryGenerateImageRequest,
@@ -1155,7 +1152,6 @@ export class ProviderHostRegistry {
     }
   }
 
-  /** Boundary-protected video generation. */
   async generateVideo(
     config: ExtensionSpiritConfigCore,
     request: RegistryGenerateVideoRequest,
@@ -1686,7 +1682,6 @@ export class ProviderHostRegistry {
     await this.retireCachedInstance(instanceId, options);
   }
 
-  /** Disposes all live and retired provider instances cached in this registry. */
   async dispose(): Promise<void> {
     const ids = [...this.liveInstances.keys()];
     const retired = [...this.retiredInstances];

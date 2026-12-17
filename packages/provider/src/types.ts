@@ -1,10 +1,7 @@
-/** Serializable JSON primitive value. */
 export type JsonPrimitive = string | number | boolean | null;
 
-/** Serializable JSON value. */
 export type JsonValue = JsonPrimitive | JsonObject | JsonValue[];
 
-/** Serializable JSON object. */
 export type JsonObject = { [key: string]: JsonValue };
 
 /** Producer tag binding opaque provider state to a specific instance and model. */
@@ -27,19 +24,16 @@ export interface ProviderAssetRef {
   byteLength?: number;
 }
 
-/** Neutral text content part. */
 export interface ProviderTextPart {
   type: "text";
   text: string;
 }
 
-/** Neutral reasoning text part (replaces legacy untagged `reasoning_content` keys). */
 export interface ProviderReasoningPart {
   type: "reasoning";
   text: string;
 }
 
-/** Neutral image attachment part referencing a host-managed asset or remote URL. */
 export interface ProviderImagePart {
   type: "image";
   asset?: ProviderAssetRef;
@@ -48,7 +42,6 @@ export interface ProviderImagePart {
   alt?: string;
 }
 
-/** Neutral audio attachment part referencing a host-managed asset or remote URL. */
 export interface ProviderAudioPart {
   type: "audio";
   asset?: ProviderAssetRef;
@@ -56,7 +49,6 @@ export interface ProviderAudioPart {
   mimeType?: string;
 }
 
-/** Neutral video attachment part referencing a host-managed asset or remote URL. */
 export interface ProviderVideoPart {
   type: "video";
   asset?: ProviderAssetRef;
@@ -64,7 +56,6 @@ export interface ProviderVideoPart {
   mimeType?: string;
 }
 
-/** Neutral generic file attachment part (e.g. PDF) referencing a host-managed asset or URL. */
 export interface ProviderFilePart {
   type: "file";
   asset?: ProviderAssetRef;
@@ -85,7 +76,6 @@ export interface ProviderToolPart {
   expandable?: boolean;
 }
 
-/** Neutral assistant tool invocation. */
 export interface ProviderToolCall {
   id: string;
   name: string;
@@ -93,7 +83,6 @@ export interface ProviderToolCall {
   rawArguments?: string;
 }
 
-/** Neutral tool-call content part inside an assistant message. */
 export interface ProviderToolCallPart {
   type: "tool-call";
   toolCallId: string;
@@ -102,7 +91,6 @@ export interface ProviderToolCallPart {
   rawArguments?: string;
 }
 
-/** Neutral tool-result content part inside a tool message. */
 export interface ProviderToolResultPart {
   type: "tool-result";
   toolCallId: string;
@@ -159,7 +147,6 @@ export interface ProviderToolMessage {
   content: ProviderToolResultPart[];
 }
 
-/** Neutral, serializable conversation history message passed across the provider boundary. */
 export type ProviderMessage =
   | ProviderSystemMessage
   | ProviderUserMessage
@@ -173,7 +160,6 @@ export interface ProviderToolDefinition {
   inputSchema: JsonObject;
 }
 
-/** Token usage summary reported during streaming and at turn completion. */
 export interface ProviderUsage {
   inputTokens: number;
   outputTokens: number;
@@ -194,7 +180,6 @@ export interface ProviderBuiltinToolEvent {
   expandable?: boolean;
 }
 
-/** Structured diagnostic metadata attached to provider errors. */
 export interface ProviderErrorDetail {
   code?: string;
   status?: number;
@@ -203,7 +188,6 @@ export interface ProviderErrorDetail {
   providerId?: string;
 }
 
-/** Host-understood provider error categories. */
 export type ProviderErrorKind =
   | "context-overflow"
   | "rate-limit"

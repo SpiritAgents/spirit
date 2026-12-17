@@ -100,7 +100,6 @@ export interface CreateArkVideoCapabilityOptions {
   pollOptions?: ArkVideoPollOptions;
 }
 
-/** Creates a shared Ark asynchronous video generation capability (task create -> poll -> download -> save asset). */
 export function createArkVideoCapability(
   ctx: ProviderInstanceContext,
   options: CreateArkVideoCapabilityOptions,

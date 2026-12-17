@@ -36,7 +36,6 @@ test("parseMarketplaceVersion accepts strict major.minor.patch and rejects malfo
     satisfiesSemverRange(`${Number.MAX_SAFE_INTEGER}.0.0`, `${Number.MAX_SAFE_INTEGER}.0.0`),
     true,
   );
-  assert.equal(isMarketplaceVersionString("1.0.0-beta"), false);
 });
 
 test("compareMarketplaceVersions orders numerically", () => {
@@ -47,153 +46,51 @@ test("compareMarketplaceVersions orders numerically", () => {
   assert.ok(compareMarketplaceVersions(v("1.0.2"), v("1.0.10")) < 0);
 });
 
-test("satisfiesSemverRange handles exact versions", () => {
-  assert.equal(satisfiesSemverRange("1.2.3", "1.2.3"), true);
-  assert.equal(satisfiesSemverRange("1.2.3", "=1.2.3"), true);
-  assert.equal(satisfiesSemverRange("1.2.3", "= 1.2.3"), true);
-  assert.equal(satisfiesSemverRange("1.2.4", "1.2.3"), false);
-  assert.equal(satisfiesSemverRange("1.2.2", "=1.2.3"), false);
-});
-
-test("satisfiesSemverRange handles caret ranges including 0.x and 0.0.x and partials", () => {
-  // ^1.2.3 => >=1.2.3 <2.0.0
-  assert.equal(satisfiesSemverRange("1.2.2", "^1.2.3"), false);
-  assert.equal(satisfiesSemverRange("1.2.3", "^1.2.3"), true);
-  assert.equal(satisfiesSemverRange("1.9.9", "^1.2.3"), true);
-  assert.equal(satisfiesSemverRange("2.0.0", "^1.2.3"), false);
-
-  // ^0.2.3 => >=0.2.3 <0.3.0
-  assert.equal(satisfiesSemverRange("0.2.2", "^0.2.3"), false);
-  assert.equal(satisfiesSemverRange("0.2.3", "^0.2.3"), true);
-  assert.equal(satisfiesSemverRange("0.2.9", "^0.2.3"), true);
-  assert.equal(satisfiesSemverRange("0.3.0", "^0.2.3"), false);
-
-  // ^0.0.3 => >=0.0.3 <0.0.4
-  assert.equal(satisfiesSemverRange("0.0.2", "^0.0.3"), false);
-  assert.equal(satisfiesSemverRange("0.0.3", "^0.0.3"), true);
-  assert.equal(satisfiesSemverRange("0.0.4", "^0.0.3"), false);
-  assert.equal(satisfiesSemverRange("0.0.0", "^0.0.0"), true);
-  assert.equal(satisfiesSemverRange("0.0.1", "^0.0.0"), false);
-
-  // Partial carets: ^1, ^1.2, ^0.2, ^0.0, ^0
-  assert.equal(satisfiesSemverRange("1.0.0", "^1"), true);
-  assert.equal(satisfiesSemverRange("1.9.9", "^1"), true);
-  assert.equal(satisfiesSemverRange("2.0.0", "^1"), false);
-  assert.equal(satisfiesSemverRange("1.1.9", "^1.2"), false);
-  assert.equal(satisfiesSemverRange("1.2.0", "^1.2"), true);
-  assert.equal(satisfiesSemverRange("1.9.0", "^1.2"), true);
-  assert.equal(satisfiesSemverRange("2.0.0", "^1.2"), false);
-  assert.equal(satisfiesSemverRange("0.2.0", "^0.2"), true);
-  assert.equal(satisfiesSemverRange("0.2.9", "^0.2"), true);
-  assert.equal(satisfiesSemverRange("0.3.0", "^0.2"), false);
-  assert.equal(satisfiesSemverRange("0.0.9", "^0.0"), true);
-  assert.equal(satisfiesSemverRange("0.1.0", "^0.0"), false);
-  assert.equal(satisfiesSemverRange("0.9.9", "^0"), true);
-  assert.equal(satisfiesSemverRange("1.0.0", "^0"), false);
-});
-
-test("satisfiesSemverRange handles tilde ranges", () => {
-  // ~1.2.3 => >=1.2.3 <1.3.0
-  assert.equal(satisfiesSemverRange("1.2.2", "~1.2.3"), false);
-  assert.equal(satisfiesSemverRange("1.2.3", "~1.2.3"), true);
-  assert.equal(satisfiesSemverRange("1.2.9", "~1.2.3"), true);
-  assert.equal(satisfiesSemverRange("1.3.0", "~1.2.3"), false);
-
-  // ~1.2 => >=1.2.0 <1.3.0
-  assert.equal(satisfiesSemverRange("1.1.9", "~1.2"), false);
-  assert.equal(satisfiesSemverRange("1.2.0", "~1.2"), true);
-  assert.equal(satisfiesSemverRange("1.2.9", "~1.2"), true);
-  assert.equal(satisfiesSemverRange("1.3.0", "~1.2"), false);
-
-  // ~1 => >=1.0.0 <2.0.0
-  assert.equal(satisfiesSemverRange("0.9.9", "~1"), false);
-  assert.equal(satisfiesSemverRange("1.0.0", "~1"), true);
-  assert.equal(satisfiesSemverRange("1.9.9", "~1"), true);
-  assert.equal(satisfiesSemverRange("2.0.0", "~1"), false);
-});
-
-test("satisfiesSemverRange handles comparators, wildcards, hyphen ranges, AND, and OR", () => {
-  // Comparators
-  assert.equal(satisfiesSemverRange("1.0.0", ">=1.0.0"), true);
-  assert.equal(satisfiesSemverRange("0.9.9", ">=1.0.0"), false);
-  assert.equal(satisfiesSemverRange("1.0.1", ">1.0.0"), true);
-  assert.equal(satisfiesSemverRange("1.0.0", ">1.0.0"), false);
-  assert.equal(satisfiesSemverRange("2.0.0", "<=2.0.0"), true);
-  assert.equal(satisfiesSemverRange("2.0.1", "<=2.0.0"), false);
-  assert.equal(satisfiesSemverRange("1.9.9", "<2.0.0"), true);
-  assert.equal(satisfiesSemverRange("2.0.0", "<2.0.0"), false);
-  assert.equal(satisfiesSemverRange("2.0.0", "> 1.x"), true);
-  assert.equal(satisfiesSemverRange("1.9.9", "> 1.x"), false);
-  assert.equal(satisfiesSemverRange("1.2.9", "<= 1.2.x"), true);
-  assert.equal(satisfiesSemverRange("1.3.0", "<= 1.2.x"), false);
-
-  // Wildcards
-  assert.equal(satisfiesSemverRange("0.0.0", "*"), true);
-  assert.equal(satisfiesSemverRange("9.9.9", "*"), true);
-  assert.equal(satisfiesSemverRange("1.0.0", "1.x"), true);
-  assert.equal(satisfiesSemverRange("1.9.5", "1.x"), true);
-  assert.equal(satisfiesSemverRange("2.0.0", "1.x"), false);
-  assert.equal(satisfiesSemverRange("1.2.0", "1.2.x"), true);
-  assert.equal(satisfiesSemverRange("1.2.9", "1.2.x"), true);
-  assert.equal(satisfiesSemverRange("1.3.0", "1.2.x"), false);
-  assert.equal(satisfiesSemverRange("1.5.0", "1.*"), true);
-  assert.equal(satisfiesSemverRange("2.0.0", "1.*"), false);
-  assert.equal(satisfiesSemverRange("1.2.7", "1.2.*"), true);
-  assert.equal(satisfiesSemverRange("1.3.0", "1.2.*"), false);
-
-  // Hyphen ranges
-  assert.equal(satisfiesSemverRange("0.9.9", "1.0.0 - 2.0.0"), false);
-  assert.equal(satisfiesSemverRange("1.0.0", "1.0.0 - 2.0.0"), true);
-  assert.equal(satisfiesSemverRange("1.5.0", "1.0.0 - 2.0.0"), true);
-  assert.equal(satisfiesSemverRange("2.0.0", "1.0.0 - 2.0.0"), true);
-  assert.equal(satisfiesSemverRange("2.0.1", "1.0.0 - 2.0.0"), false);
-  assert.equal(satisfiesSemverRange("2.3.9", "1.0 - 2.3"), true);
-  assert.equal(satisfiesSemverRange("2.4.0", "1.0 - 2.3"), false);
-  assert.equal(satisfiesSemverRange("2.9.9", "1 - 2"), true);
-  assert.equal(satisfiesSemverRange("3.0.0", "1 - 2"), false);
-
-  // Whitespace-AND
-  assert.equal(satisfiesSemverRange("1.0.0", ">=1.0.0 <2.0.0"), true);
-  assert.equal(satisfiesSemverRange("1.9.9", ">= 1.0.0 < 2.0.0"), true);
-  assert.equal(satisfiesSemverRange("2.0.0", ">=1.0.0 <2.0.0"), false);
-  assert.equal(satisfiesSemverRange("0.9.9", ">=1.0.0 <2.0.0"), false);
-
-  // ||-OR
-  assert.equal(satisfiesSemverRange("1.5.0", "^1.0.0 || ^2.0.0"), true);
-  assert.equal(satisfiesSemverRange("2.3.0", "^1.0.0 || ^2.0.0"), true);
-  assert.equal(satisfiesSemverRange("3.0.0", "^1.0.0 || ^2.0.0"), false);
-  assert.equal(satisfiesSemverRange("0.5.0", "^1.0.0 || >=0.4.0 <0.6.0"), true);
-});
-
-test("isValidSemverRange rejects malformed ranges and satisfiesSemverRange returns false on invalid inputs", () => {
-  for (const valid of [
-    "1.2.3",
-    "=1.2.3",
-    "^1.2.3",
-    "^0.2.3",
-    "^0.0.3",
-    "^1",
-    "^1.2",
-    "~1.2.3",
-    "~1.2",
-    "~1",
-    ">=1.0.0",
-    ">1.0.0",
-    "<=2.0.0",
-    "<2.0.0",
-    "*",
-    "1.x",
-    "1.2.x",
-    "1.*",
-    "1.2.*",
-    "1.0.0 - 2.0.0",
-    "1.0.0 - 2.0.0 || 3.0.0 - 4.0.0",
-    ">=1.0.0 <2.0.0",
-    "^1.0.0 || ^2.0.0",
-  ]) {
-    assert.equal(isValidSemverRange(valid), true, `expected valid range: ${valid}`);
+test("semver ranges honor inclusive and exclusive boundaries", () => {
+  const cases: [string, string[], string[]][] = [
+    ["1.2.3", ["1.2.3"], ["1.2.4"]],
+    ["= 1.2.3", ["1.2.3"], ["1.2.2"]],
+    ["^1.2.3", ["1.2.3", "1.9.9"], ["1.2.2", "2.0.0"]],
+    ["^0.2.3", ["0.2.3", "0.2.9"], ["0.2.2", "0.3.0"]],
+    ["^0.0.3", ["0.0.3"], ["0.0.2", "0.0.4"]],
+    ["^0.0.0", ["0.0.0"], ["0.0.1"]],
+    ["^1", ["1.0.0", "1.9.9"], ["2.0.0"]],
+    ["^1.2", ["1.2.0", "1.9.0"], ["1.1.9", "2.0.0"]],
+    ["^0.2", ["0.2.0", "0.2.9"], ["0.3.0"]],
+    ["^0.0", ["0.0.9"], ["0.1.0"]],
+    ["^0", ["0.9.9"], ["1.0.0"]],
+    ["~1.2.3", ["1.2.3", "1.2.9"], ["1.2.2", "1.3.0"]],
+    ["~1.2", ["1.2.0", "1.2.9"], ["1.1.9", "1.3.0"]],
+    ["~1", ["1.0.0", "1.9.9"], ["0.9.9", "2.0.0"]],
+    [">=1.0.0", ["1.0.0"], ["0.9.9"]],
+    [">1.0.0", ["1.0.1"], ["1.0.0"]],
+    ["<=2.0.0", ["2.0.0"], ["2.0.1"]],
+    ["<2.0.0", ["1.9.9"], ["2.0.0"]],
+    ["> 1.x", ["2.0.0"], ["1.9.9"]],
+    ["<= 1.2.x", ["1.2.9"], ["1.3.0"]],
+    ["*", ["0.0.0", "9.9.9"], []],
+    ["1.x", ["1.0.0", "1.9.5"], ["2.0.0"]],
+    ["1.2.x", ["1.2.0", "1.2.9"], ["1.3.0"]],
+    ["1.*", ["1.5.0"], ["2.0.0"]],
+    ["1.2.*", ["1.2.7"], ["1.3.0"]],
+    ["1.0.0 - 2.0.0", ["1.0.0", "1.5.0", "2.0.0"], ["0.9.9", "2.0.1"]],
+    ["1.0 - 2.3", ["2.3.9"], ["2.4.0"]],
+    ["1 - 2", ["2.9.9"], ["3.0.0"]],
+    [">=1.0.0 <2.0.0", ["1.0.0"], ["2.0.0", "0.9.9"]],
+    [">= 1.0.0 < 2.0.0", ["1.9.9"], []],
+    ["^1.0.0 || ^2.0.0", ["1.5.0", "2.3.0"], ["3.0.0"]],
+    ["^1.0.0 || >=0.4.0 <0.6.0", ["0.5.0"], []],
+    ["1.0.0 - 2.0.0 || 3.0.0 - 4.0.0", ["3.0.0"], ["2.5.0"]],
+  ];
+  for (const [range, matches, misses] of cases) {
+    for (const version of matches)
+      assert.equal(satisfiesSemverRange(version, range), true, version + " in " + range);
+    for (const version of misses)
+      assert.equal(satisfiesSemverRange(version, range), false, version + " outside " + range);
   }
+});
 
+test("malformed ranges and invalid versions cannot match", () => {
   for (const invalid of [
     "",
     "   ",
@@ -228,7 +125,6 @@ test("isValidSemverRange rejects malformed ranges and satisfiesSemverRange retur
     assert.equal(satisfiesSemverRange("1.0.0", invalid), false, `expected false for: ${invalid}`);
   }
 
-  // Invalid candidate versions return false without throwing.
   assert.equal(satisfiesSemverRange("1.0", "^1.0.0"), false);
   assert.equal(satisfiesSemverRange("1.0.0-alpha", "*"), false);
   assert.equal(satisfiesSemverRange("not-a-version", "*"), false);

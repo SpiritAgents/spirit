@@ -2,14 +2,12 @@ import type { ProviderInstanceContext } from "./contract.js";
 import { classifyHttpStatus, ProviderContractError } from "./error.js";
 import type { JsonObject } from "./types.js";
 
-/** Narrows an arbitrary value to a non-null, non-array object record. */
 export function asRecord(value: unknown): Record<string, unknown> | undefined {
   return typeof value === "object" && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : undefined;
 }
 
-/** Returns a trimmed non-empty string, or `undefined` when not a string or blank. */
 export function readNonEmptyString(value: unknown): string | undefined {
   if (typeof value !== "string") {
     return undefined;
@@ -18,7 +16,6 @@ export function readNonEmptyString(value: unknown): string | undefined {
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
-/** Returns a finite number, or `undefined`. */
 export function readFiniteNumber(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
@@ -30,12 +27,10 @@ export function readPositiveInteger(value: unknown): number | undefined {
     : undefined;
 }
 
-/** Returns a non-negative finite number (`>= 0`), or `undefined`. */
 export function readNonNegativeNumber(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
 }
 
-/** Returns a boolean value, or `undefined`. */
 export function readBoolean(value: unknown): boolean | undefined {
   return typeof value === "boolean" ? value : undefined;
 }
@@ -67,7 +62,6 @@ export function readStringArray(
   return result.length > 0 ? result : undefined;
 }
 
-/** Strips trailing slashes from a base URL string. */
 export function stripTrailingSlashes(url: string): string {
   return url.replace(/\/+$/u, "");
 }
@@ -108,7 +102,6 @@ export interface FetchProviderJsonOptions {
   headers?: HeadersInit;
   body?: BodyInit;
   signal: AbortSignal;
-  /** Human-readable label used in error messages (e.g. `"Catalog request"`). */
   label?: string;
 }
 
@@ -259,7 +252,6 @@ export interface PollBackoffOptions {
   backoffFactor?: number;
   /** Total polling deadline in milliseconds (defaults to `900000` / 15 minutes). */
   timeoutMs?: number;
-  /** Optional abort signal cancelling pending sleeps and polling loops. */
   signal?: AbortSignal;
   /** Error message used for the retryable `"network"` error when polling times out. */
   timeoutMessage?: string;
@@ -386,11 +378,9 @@ export interface MultipartFileFormDataInput {
   fields?: Readonly<Record<string, string>>;
   /** Form field name for the uploaded file part (defaults to `"file"`). */
   fileFieldName?: string;
-  /** Filename emitted in the file part's `Content-Disposition` header. */
   filename: string;
   /** MIME type emitted in the file part's `Content-Type` header (falls back to `"application/octet-stream"`). */
   mimeType: string;
-  /** Raw binary payload of the uploaded file. */
   bytes: Uint8Array;
 }
 

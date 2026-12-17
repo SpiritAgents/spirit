@@ -30,7 +30,6 @@ export interface MarketplaceInstallContext extends ExtensionManagementContext {
   fetchImpl?: MarketplaceIndexFetch;
 }
 
-/** Build the install-dump object for a registry entry (identity + display + declaration + source id). */
 export function buildExtensionDumpFromEntry(
   entry: MarketplaceExtensionEntry,
   sourceId: string,
@@ -226,7 +225,6 @@ function verifySriEntry(buffer: Buffer, entry: string): boolean {
   }
 }
 
-/** Read a registry-root-relative asset (icon) from a local/git path root or an HTTP index root. */
 async function readRegistryAsset(
   context: MarketplaceInstallContext,
   registryRoot: MarketplaceRegistryRoot,

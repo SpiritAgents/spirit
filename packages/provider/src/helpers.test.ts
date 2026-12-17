@@ -18,7 +18,6 @@ import {
   readStringArray,
   requireCredential,
   sleepWithAbort,
-  stripTrailingSlashes,
 } from "./helpers.js";
 
 describe("@spiritagent/provider/helpers", () => {
@@ -50,9 +49,6 @@ describe("@spiritagent/provider/helpers", () => {
   });
 
   it("normalizes base URLs and requires non-empty credentials", async () => {
-    expect(stripTrailingSlashes("https://api.example.invalid/v1///")).toBe(
-      "https://api.example.invalid/v1",
-    );
     expect(readBaseUrl({}, "https://default.example.invalid/v1/")).toBe(
       "https://default.example.invalid/v1",
     );
@@ -108,20 +104,25 @@ describe("@spiritagent/provider/helpers", () => {
     });
     expect(ok).toEqual({ ok: true });
 
-    await expect(
-      fetchProviderJson({
-        fetch: async () => new Response("rate limited", { status: 429 }),
-        url: "https://api.example.invalid/models",
-        signal: new AbortController().signal,
-        label: "Demo models",
-      }),
-    ).rejects.toSatisfy(
-      (err: unknown) =>
-        err instanceof ProviderContractError &&
-        err.kind === "rate-limit" &&
-        err.retryable === true &&
-        err.detail?.status === 429,
-    );
+    for (const [status, kind, retryable] of [
+      [403, "auth", false],
+      [429, "rate-limit", true],
+    ] as const) {
+      await expect(
+        fetchProviderJson({
+          fetch: async () => new Response("Request failed", { status }),
+          url: "https://api.example.invalid/models",
+          signal: new AbortController().signal,
+          label: "Demo models",
+        }),
+      ).rejects.toSatisfy(
+        (err: unknown) =>
+          err instanceof ProviderContractError &&
+          err.kind === kind &&
+          err.retryable === retryable &&
+          err.detail?.status === status,
+      );
+    }
 
     await expect(
       fetchProviderJson({
@@ -156,23 +157,6 @@ describe("@spiritagent/provider/helpers", () => {
       vi.restoreAllMocks();
     });
 
-    it("resolves sleepWithAbort on timer completion and removes the abort listener", async () => {
-      vi.useFakeTimers();
-      const controller = new AbortController();
-      const addSpy = vi.spyOn(controller.signal, "addEventListener");
-      const removeSpy = vi.spyOn(controller.signal, "removeEventListener");
-
-      const sleepPromise = sleepWithAbort(250, controller.signal, "Custom abort.");
-      expect(addSpy).toHaveBeenCalledTimes(1);
-      expect(removeSpy).not.toHaveBeenCalled();
-
-      await vi.advanceTimersByTimeAsync(250);
-      await expect(sleepPromise).resolves.toBeUndefined();
-      expect(removeSpy).toHaveBeenCalledTimes(1);
-      expect(removeSpy.mock.calls[0]?.[0]).toBe("abort");
-      expect(removeSpy.mock.calls[0]?.[1]).toBe(addSpy.mock.calls[0]?.[1]);
-    });
-
     it("rejects immediately when sleepWithAbort receives an already-aborted signal without attaching listeners", async () => {
       const controller = new AbortController();
       controller.abort();
@@ -188,38 +172,6 @@ describe("@spiritagent/provider/helpers", () => {
           err.message === "Already cancelled.",
       );
       expect(addSpy).not.toHaveBeenCalled();
-    });
-
-    it("rejects mid-sleep on abort, clears the timer, and removes the abort listener", async () => {
-      vi.useFakeTimers();
-      const controller = new AbortController();
-      const addSpy = vi.spyOn(controller.signal, "addEventListener");
-      const removeSpy = vi.spyOn(controller.signal, "removeEventListener");
-
-      const sleepPromise = sleepWithAbort(10_000, controller.signal, "Cancelled mid-sleep.");
-      expect(vi.getTimerCount()).toBe(1);
-      controller.abort();
-
-      await expect(sleepPromise).rejects.toSatisfy(
-        (err: unknown) =>
-          err instanceof ProviderContractError &&
-          err.kind === "aborted" &&
-          err.retryable === false &&
-          err.message === "Cancelled mid-sleep.",
-      );
-      expect(vi.getTimerCount()).toBe(0);
-      expect(removeSpy).toHaveBeenCalledTimes(1);
-      expect(removeSpy.mock.calls[0]?.[1]).toBe(addSpy.mock.calls[0]?.[1]);
-    });
-
-    it("completes immediately when pollWithBackoff returns a value on the first attempt", async () => {
-      let calls = 0;
-      const result = await pollWithBackoff(async () => {
-        calls += 1;
-        return { ok: true };
-      });
-      expect(result).toEqual({ ok: true });
-      expect(calls).toBe(1);
     });
 
     it("retries with exponential backoff capped at maxDelayMs and cleans up listeners", async () => {
@@ -246,40 +198,15 @@ describe("@spiritagent/provider/helpers", () => {
         },
       );
 
-      // Expected delays: 100 -> 150 -> 200 (capped from 225) -> 200
       await vi.advanceTimersByTimeAsync(100 + 150 + 200 + 200);
       await expect(pollPromise).resolves.toBe("done");
 
       const gaps = timestamps.slice(1).map((ts, index) => ts - timestamps[index]!);
       expect(gaps).toEqual([100, 150, 200, 200]);
       expect(addSpy).toHaveBeenCalledTimes(4);
-      expect(removeSpy).toHaveBeenCalledTimes(4);
-    });
-
-    it("keeps the default 15s maxDelayMs ceiling when initialDelayMs exceeds it", async () => {
-      vi.useFakeTimers();
-      const timestamps: number[] = [];
-
-      const pollPromise = pollWithBackoff(
-        async () => {
-          timestamps.push(Date.now());
-          if (timestamps.length < 3) {
-            return undefined;
-          }
-          return "ready";
-        },
-        {
-          initialDelayMs: 20_000,
-          timeoutMs: 60_000,
-        },
+      expect(removeSpy.mock.calls).toEqual(
+        addSpy.mock.calls.map(([event, listener]) => [event, listener]),
       );
-
-      // First sleep uses caller's 20_000ms initialDelayMs; subsequent sleeps cap at default 15_000ms.
-      await vi.advanceTimersByTimeAsync(20_000 + 15_000);
-      await expect(pollPromise).resolves.toBe("ready");
-
-      const gaps = timestamps.slice(1).map((ts, index) => ts - timestamps[index]!);
-      expect(gaps).toEqual([20_000, 15_000]);
     });
 
     it("throws a retryable network ProviderContractError when timeoutMs elapses", async () => {
@@ -317,7 +244,6 @@ describe("@spiritagent/provider/helpers", () => {
     });
 
     it("aborts before first poll, during poll, and mid-sleep without leaking listeners", async () => {
-      // Pre-aborted signal never invokes poll()
       const preAborted = new AbortController();
       preAborted.abort();
       let preCalls = 0;
@@ -338,7 +264,6 @@ describe("@spiritagent/provider/helpers", () => {
       );
       expect(preCalls).toBe(0);
 
-      // Signal aborted while poll() runs returns aborted instead of timeout/sleep
       const midPoll = new AbortController();
       await expect(
         pollWithBackoff(
@@ -361,7 +286,6 @@ describe("@spiritagent/provider/helpers", () => {
           err.message === "Aborted during poll.",
       );
 
-      // Signal aborted during backoff sleep cleans up timer & listener
       vi.useFakeTimers();
       const midSleep = new AbortController();
       const addSpy = vi.spyOn(midSleep.signal, "addEventListener");

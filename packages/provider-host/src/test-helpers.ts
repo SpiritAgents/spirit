@@ -19,7 +19,6 @@ export interface PreparedTestExtensionOptions {
   files?: Record<string, string>;
 }
 
-/** Writes a prepared extension directory installable via `HostExtensionManager.installPreparedDirectory`. */
 export async function writePreparedProviderExtension(
   dir: string,
   options: PreparedTestExtensionOptions,

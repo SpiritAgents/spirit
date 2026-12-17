@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 
-/** Anthropic ephemeral prompt cache control marker. */
 export const ANTHROPIC_EPHEMERAL_CACHE_CONTROL = { type: "ephemeral" } as const;
 
 /** Maximum length recommended for OpenAI/Responses `prompt_cache_key` routing identifiers. */
@@ -29,7 +28,6 @@ export function normalizePromptCacheKey(value: string | undefined): string | und
   return `${PROMPT_CACHE_KEY_PREFIX}${digest}`;
 }
 
-/** Returns true when an AI SDK message carries non-empty cacheable content. */
 export function hasNonEmptyCacheableMessageContent(message: {
   role: string;
   content: unknown;
@@ -87,11 +85,8 @@ export function findLeadingSystemCacheIndex(
 }
 
 /**
- * Groups consecutive `user`/`tool` messages into turns (matching Anthropic wire merging of
- * adjacent user/tool-result blocks) and returns the last cacheable message index of up to the last
- * `maxBreakpoints` turns. Skipping `assistant` messages avoids invalid cache markers on thinking /
- * redacted-thinking blocks while ensuring each multi-turn / tool-loop round hits the previous
- * round's tail checkpoint and writes a new checkpoint at the current tail.
+ * Anthropic merges adjacent user and tool-result blocks into a single turn.
+ * Skip assistant messages because thinking blocks cannot carry cache markers.
  */
 export function findRecentCacheableTurnTailIndices(
   messages: readonly { role: string; content: unknown }[],

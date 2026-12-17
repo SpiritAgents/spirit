@@ -26,7 +26,6 @@ export type ProviderContributionResolution =
       readonly contribution?: HostExtensionProviderContribution;
     };
 
-/** Finds one declared provider contribution by ID on an installed extension manifest. */
 export function findProviderContribution(
   extension: HostInstalledExtension | undefined,
   providerId: string,
@@ -36,10 +35,6 @@ export function findProviderContribution(
   );
 }
 
-/**
- * Resolves a provider contribution from an already-loaded extension record, reporting
- * `extension-missing`, `extension-disabled`, or `contribution-missing` with canonical details.
- */
 export function resolveProviderContributionFromExtension(
   extension: HostInstalledExtension | undefined,
   extensionId: string,

@@ -94,7 +94,6 @@ test("pack rejects a package that fails check", async () => {
   const dir = await fixture({
     "package.json": '{"name": "demo-ext", "version": "1.2.0"}\n',
     ".spirit/extension.json": VALID_DUMP,
-    // Declared skills contribution but no skills directory.
   });
   await assert.rejects(packExtension(dir, await outDir()), /check failed/);
 });

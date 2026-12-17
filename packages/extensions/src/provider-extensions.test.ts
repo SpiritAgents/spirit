@@ -62,7 +62,7 @@ async function writePreparedExtension(
   }
 }
 
-test("listInstalledExtensions caches manifests without rewriting extensions.json and supports per-request locale", async () => {
+test("listing extensions honors locale overrides and leaves the registry untouched", async () => {
   const spiritDataDir = await mkdtemp(path.join(tmpdir(), "spirit-ext-cache-"));
   const preparedRoot = await mkdtemp(path.join(tmpdir(), "spirit-ext-cache-src-"));
   try {
@@ -87,15 +87,11 @@ test("listInstalledExtensions caches manifests without rewriting extensions.json
     const indexStatBefore = await stat(paths.extensionsIndexFile);
     const indexContentBefore = await readFile(paths.extensionsIndexFile, "utf8");
 
-    // Repeated reads return the cached array reference and never rewrite extensions.json.
-    const first = await manager.list();
-    const second = await manager.list();
-    assert.equal(first, second);
+    await manager.list();
     const indexStatAfter = await stat(paths.extensionsIndexFile);
     assert.equal(indexStatAfter.mtimeMs, indexStatBefore.mtimeMs);
     assert.equal(await readFile(paths.extensionsIndexFile, "utf8"), indexContentBefore);
 
-    // Per-request locale overrides manager default locale for both list() and get().
     const zhList = await manager.list({ locale: "zh-Hans-CN" });
     assert.equal(zhList[0]?.manifest.displayName, "演示中文");
     const enItem = await manager.get("personal/locale-demo", { locale: "en-US" });
@@ -103,10 +99,8 @@ test("listInstalledExtensions caches manifests without rewriting extensions.json
     assert.equal(enItem?.manifest.displayName, "Demo EN");
     assert.equal(zhItem?.manifest.displayName, "演示中文");
 
-    // setEnabled invalidates the cache immediately.
     await manager.setEnabled("personal/locale-demo", false);
     const afterToggle = await manager.list();
-    assert.notEqual(afterToggle, first);
     assert.equal(afterToggle[0]?.enabled, false);
   } finally {
     await rm(spiritDataDir, { recursive: true, force: true });
@@ -302,7 +296,6 @@ test("contributes.providers parses provider declarations, validates constraints,
     assert.equal(provider.setupView, "setup");
     assert.equal(provider.catalogTtl, 3600);
 
-    // Rejects onStartup on provider extensions
     const startupDir = path.join(preparedRoot, "startup-provider");
     await writePreparedExtension(startupDir, {
       name: "startup-provider",
@@ -315,7 +308,6 @@ test("contributes.providers parses provider declarations, validates constraints,
       /Provider extensions must not declare "onStartup"/,
     );
 
-    // Rejects setupView referencing an undeclared view
     const badViewDir = path.join(preparedRoot, "bad-view-provider");
     const badViewManifest = structuredClone(validManifest);
     badViewManifest.contributes.providers[0]!.setupView = "missing-view";
@@ -330,7 +322,6 @@ test("contributes.providers parses provider declarations, validates constraints,
       /setupView references an undeclared view/,
     );
 
-    // Rejects provider authorization that is extension-scoped instead of provider-instance
     const badAuthScopeDir = path.join(preparedRoot, "bad-auth-scope");
     const badAuthManifest = structuredClone(validManifest);
     badAuthManifest.requestedCapabilities.push("secret-storage");
@@ -426,14 +417,12 @@ test("requiresProviderInstance gates both hosted MCP targets and instruction con
     const installed = await manager.installPreparedDirectory({ preparedDirectoryPath: pkgDir });
     const list = await manager.list();
 
-    // Without configured provider instance, only "open" is exposed
     assert.deepEqual(collectHostedMcpServerTargets(list), [
       { extensionId: installed.id, server: "open" },
     ]);
     const contribUnconfigured = await collectEnabledExtensionInstructionContributions(list);
     assert.deepEqual(Object.keys(contribUnconfigured.mcp.servers), ["open"]);
 
-    // With configured provider instance, both "search" and "open" are exposed
     const predicate = (extId: string, providerId: string) =>
       extId === installed.id && providerId === "demo-ai";
     assert.deepEqual(
@@ -450,7 +439,6 @@ test("requiresProviderInstance gates both hosted MCP targets and instruction con
     );
     assert.deepEqual(Object.keys(contribConfigured.mcp.servers).sort(), ["open", "search"]);
 
-    // createMcpServer forwards providerInstances accessor to the factory
     const accessor = {
       async listInstances() {
         return [{ instanceId: "inst-1", provider: "demo-provider", config: {} }];

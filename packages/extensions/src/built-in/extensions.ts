@@ -32,13 +32,6 @@ import {
 import { resolveExtensionPaths } from "../storage.js";
 import { loadBuiltInState } from "./state.js";
 
-/**
- * The built-in registry root shipped inside the extensions package:
- * `dist/resources/built-in/<workspaceDataFolderName>/marketplace.json`
- * + `dist/resources/built-in/extensions/<name>/`.
- * Same format as any remote registry; only the artifact backend differs
- * (local copy of prebuilt content).
- */
 export function resolveBuiltInRegistryRoot(): string {
   const here = path.dirname(fileURLToPath(import.meta.url));
   return path.join(here, "../../dist/resources/built-in");
@@ -82,7 +75,6 @@ function builtInRegistryRoot(registryRoot?: string): MarketplaceRegistryRoot {
   return { kind: "path", path: registryRoot ?? resolveBuiltInRegistryRoot() };
 }
 
-/** Registry-root-relative content directory of a built-in entry (local source). */
 function builtInEntryContentDir(entry: MarketplaceExtensionEntry, registryRoot?: string): string {
   const relative = typeof entry.source === "string" ? entry.source : `extensions/${entry.name}`;
   return path.join(registryRoot ?? resolveBuiltInRegistryRoot(), ...relative.split("/"));
@@ -110,18 +102,9 @@ export interface InstallBuiltInExtensionRequest {
 }
 
 /**
- * Serialization for built-in ensures, at two scopes:
- * - In-process (promise queue): Desktop pump ticks and IPC commands that
- *   bypass runSerialized both ensure, and interleaved recopy renames fail
- *   with ENOENT/ENOTEMPTY (observed: three overlapping ensures in one Desktop
- *   main process). The queue also lets each ensure re-list installed state,
- *   so two racing ensures over a not-yet-installed entry take fresh-install
- *   then skip/recopy, rather than the second one failing on "already exists".
- * - Cross-process (mkdir lock): all hosts share `<dataDir>/extensions/` and
- *   both seed at startup. mkdir is atomic across processes; the pid file lets
- *   a waiter break the lock when the holder crashed mid-ensure. On timeout the
- *   ensure proceeds anyway: the recopy is idempotent and a wedged lock must
- *   not block host startup.
+ * Queue installs in-process and take a mkdir lock across hosts so concurrent startup
+ * checks see the latest install state. A stale lock can be reclaimed by PID.
+ * Proceed on timeout because copying is idempotent and startup must still finish.
  */
 let ensureBuiltInQueue: Promise<unknown> = Promise.resolve();
 
@@ -334,11 +317,7 @@ export async function computeBuiltInEntryContentHash(
   return hash.digest("hex");
 }
 
-/**
- * Use the build-time precomputed `entry.contentHash` when present to avoid reading
- * and hashing all built-in extension files from disk on startup; fall back to live
- * directory hashing for registries without precomputed hashes.
- */
+/** Prefer the build-time hash to avoid reading every extension file on startup. */
 async function resolveBuiltInEntryContentHash(
   entry: MarketplaceExtensionEntry,
   registryRoot?: string,
@@ -369,11 +348,8 @@ async function collectRelativeFilePaths(rootDir: string, prefix = ""): Promise<s
 }
 
 /**
- * Install every `defaultInstalled` entry of the built-in registry, and
- * refresh already-installed built-ins only when version or contentHash
- * changed so unchanged ESM modules keep their `installedAtUnixMs` and avoid
- * unnecessary dispose/re-import cycles. Removal tombstones are honored for
- * seeding.
+ * Respect explicit removals when seeding defaults. Unchanged entries retain their
+ * installation timestamps so their active ESM modules can stay loaded.
  */
 async function ensureBuiltInExtensionsInner(
   request: EnsureBuiltInExtensionsRequest,

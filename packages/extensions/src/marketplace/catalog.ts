@@ -19,7 +19,6 @@ import {
   type MarketplaceSourceRecord,
 } from "./types.js";
 
-/** A catalog row: registry entry merged with the install state for this host. */
 export interface MarketplaceCatalogItem {
   source: MarketplaceSourceRecord;
   entry: MarketplaceExtensionEntry;
@@ -51,7 +50,6 @@ function resolveIconUrl(
   return resolveRegistryRelativeUrl(registryRoot.url, icon);
 }
 
-/** Locally readable content dir for an entry: registry content dir for local sources on path roots. */
 function resolveEntryContentDir(
   registryRoot: MarketplaceRegistryRoot,
   entry: MarketplaceExtensionEntry,

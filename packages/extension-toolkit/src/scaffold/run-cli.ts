@@ -1,8 +1,3 @@
-/**
- * The create-extension CLI logic as a callable entry: both the standalone
- * create-extension bin and `extension-toolkit init` call this entry directly.
- */
-
 import path from "node:path";
 import { parseArgs } from "node:util";
 

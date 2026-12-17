@@ -1,8 +1,4 @@
-/**
- * Strict semver for marketplace entries: `major.minor.patch` only.
- * Pre-release and build metadata are rejected for now (registry CI rule);
- * comparison and update ordering hang off this single parser.
- */
+// Marketplace versions must be major.minor.patch without pre-release or build metadata.
 
 export interface MarketplaceVersion {
   major: number;
@@ -63,7 +59,6 @@ export function compareMarketplaceVersions(a: MarketplaceVersion, b: Marketplace
   return a.patch - b.patch;
 }
 
-/** True when `candidate` is strictly newer than `installed` (both strict version strings). */
 export function isMarketplaceVersionNewer(candidate: string, installed: string): boolean {
   return (
     compareMarketplaceVersions(

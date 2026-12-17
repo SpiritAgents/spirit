@@ -1,10 +1,4 @@
-/**
- * `extension-toolkit marketplace check <dir>`: validate a marketplace registry
- * for registry CI. The full marketplace.json schema validation runs first;
- * then every entry's icon and — for local-path sources — the declared
- * contribution files are checked against the registry content. npm-sourced
- * entries skip content checks (offline by principle).
- */
+// Keep registry checks offline. Only local entries have contribution files available to validate.
 
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";

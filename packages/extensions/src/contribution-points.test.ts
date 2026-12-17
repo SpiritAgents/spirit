@@ -159,7 +159,6 @@ test("host parses, localizes, and re-localizes custom contribution points in iso
     { type: "file", path: "assets/daily.svg", monochrome: true },
   ]);
 
-  // Switch locale and verify re-localization.
   activeLocale = "zh-Hans-CN";
   await manager.refreshContributionPoints();
   const zhEntries = manager.contributionPoints.list<{
@@ -263,7 +262,6 @@ test("registry handles deterministic point collisions, shape mismatches, and liv
     warnings.some((line) => line.includes('Duplicate contribution point "shared.triggers"')),
   );
 
-  // Install contributor -> fires onDidChange
   await manager.installPreparedDirectory({ preparedDirectoryPath: contribDir });
   assert.equal(snapshots.length, 1);
   assert.deepEqual(
@@ -278,12 +276,10 @@ test("registry handles deterministic point collisions, shape mismatches, and liv
     },
   ]);
 
-  // Disable contributor -> fires onDidChange with empty list
   await manager.setEnabled("test/contrib-one", false);
   assert.equal(snapshots.length, 2);
   assert.deepEqual(snapshots[1], []);
 
-  // Re-enable contributor -> fires onDidChange with entries again
   await manager.setEnabled("test/contrib-one", true);
   assert.equal(snapshots.length, 3);
   assert.equal(snapshots[2]?.length, 2);
@@ -312,7 +308,6 @@ test("registry handles deterministic point collisions, shape mismatches, and liv
     ["t1", "t2", "t3"],
   );
 
-  // Remove contributor -> fires onDidChange
   await manager.remove("test/contrib-one");
   assert.equal(snapshots.length, 5);
   assert.deepEqual(
@@ -392,13 +387,11 @@ test("runtime SpiritExtensionContext.contributionPoints exposes live registry an
   assert.equal(initialPayload.def.ownerExtensionId, "test/host-ext");
   assert.deepEqual(initialPayload.initial, []);
 
-  // Installing peer fires the activated extension's onDidChange callback.
   await manager.installPreparedDirectory({ preparedDirectoryPath: peerExtDir });
   assert.equal(recorded.length, 2);
   assert.equal(recorded[1]?.event, "change");
   assert.equal((recorded[1]?.payload as unknown[] | undefined)?.length, 1);
 
-  // Disabling host-ext aborts its lifecycle signal and unsubscribes its listener.
   await manager.setEnabled("test/host-ext", false);
   await manager.remove("test/peer-ext");
   assert.equal(recorded.length, 2);
@@ -561,7 +554,6 @@ test("replacing or externally updating an activated extension aborts its lifecyc
     },
   });
 
-  // Replace host-ext in-place via installPreparedDirectory: v1 listener must be aborted before further events.
   await manager.installPreparedDirectory({
     preparedDirectoryPath: hostExtV1,
     replaceExisting: true,
@@ -607,7 +599,6 @@ test("onDidChange keeps duplicate registrations independent and skips listeners 
     calls.push("second");
   });
 
-  // Unsubscribing the first duplicate registration leaves the second registration active.
   unsub1();
 
   store.sync([

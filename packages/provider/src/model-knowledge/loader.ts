@@ -418,7 +418,6 @@ function parseServiceTiers(value: unknown, context: string): ModelKnowledgeServi
   return result;
 }
 
-/** Validates and normalizes a raw `declare` object into a typed `ModelKnowledgeDeclaration`. */
 export function validateModelKnowledgeDeclaration(
   value: unknown,
   context = "model-knowledge declare",

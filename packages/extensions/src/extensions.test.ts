@@ -20,7 +20,6 @@ type ToggleDemoFixture = {
   extensionId: string;
 };
 
-/** Write an install-dir-layout extension: pure npm package.json + `.spirit/extension.json`. */
 async function writeExtensionDumpPackage(
   packageDir: string,
   options: {

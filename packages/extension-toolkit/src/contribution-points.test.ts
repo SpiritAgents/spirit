@@ -90,27 +90,7 @@ test("isContributionPointId accepts valid dot-namespaced ids and rejects single-
 });
 
 test("parseExtensionDump validates contributionPoints definitions (list & declarative, spirit & file icons)", () => {
-  const dump = parseExtensionDump(
-    baseDump({
-      contributionPoints: [
-        {
-          id: "workflow.triggers",
-          mode: "list",
-          displayName: { message: "points.triggersTitle" },
-          description: { message: "points.triggersDesc" },
-          icon: { type: "spirit", name: "globe" },
-        },
-        {
-          id: "workflow.status-badge",
-          mode: "declarative",
-          displayName: { message: "points.badgeTitle" },
-          icon: { type: "file", path: "assets/badge.svg", monochrome: true },
-        },
-      ],
-    }),
-  );
-
-  assert.deepEqual(dump.manifest.contributionPoints, [
+  const contributionPoints = [
     {
       id: "workflow.triggers",
       mode: "list",
@@ -124,135 +104,30 @@ test("parseExtensionDump validates contributionPoints definitions (list & declar
       displayName: { message: "points.badgeTitle" },
       icon: { type: "file", path: "assets/badge.svg", monochrome: true },
     },
-  ]);
+  ];
+  const dump = parseExtensionDump(baseDump({ contributionPoints }));
+  assert.deepEqual(dump.manifest.contributionPoints, contributionPoints);
 });
 
-test("parseExtensionDump rejects invalid contributionPoints definitions", () => {
-  // Single-word id (must be dot-namespaced)
-  assert.throws(
-    () =>
-      parseExtensionDump(
-        baseDump({
-          contributionPoints: [
-            {
-              id: "triggers",
-              mode: "list",
-              displayName: { message: "points.triggersTitle" },
-            },
-          ],
-        }),
-      ),
-    /dot-namespaced/,
-  );
-
-  // Duplicate ids within manifest
-  assert.throws(
-    () =>
-      parseExtensionDump(
-        baseDump({
-          contributionPoints: [
-            {
-              id: "workflow.triggers",
-              mode: "list",
-              displayName: { message: "points.triggersTitle" },
-            },
-            {
-              id: "workflow.triggers",
-              mode: "declarative",
-              displayName: { message: "points.badgeTitle" },
-            },
-          ],
-        }),
-      ),
-    /duplicates/,
-  );
-
-  // Invalid mode
-  assert.throws(
-    () =>
-      parseExtensionDump(
-        baseDump({
-          contributionPoints: [
-            {
-              id: "workflow.triggers",
-              mode: "singleton",
-              displayName: { message: "points.triggersTitle" },
-            },
-          ],
-        }),
-      ),
-    /"list" or "declarative"/,
-  );
-
-  // Unknown Spirit icon name
-  assert.throws(
-    () =>
-      parseExtensionDump(
-        baseDump({
-          contributionPoints: [
-            {
-              id: "workflow.triggers",
-              mode: "list",
-              displayName: { message: "points.triggersTitle" },
-              icon: { type: "spirit", name: "nonexistent-icon" },
-            },
-          ],
-        }),
-      ),
-    /Spirit Icon/,
-  );
-
-  // Invalid file icon extension and path traversal
-  assert.throws(
-    () =>
-      parseExtensionDump(
-        baseDump({
-          contributionPoints: [
-            {
-              id: "workflow.triggers",
-              mode: "list",
-              displayName: { message: "points.triggersTitle" },
-              icon: { type: "file", path: "assets/icon.gif" },
-            },
-          ],
-        }),
-      ),
-    /SVG, PNG, JPEG, or WebP/,
-  );
-
-  assert.throws(
-    () =>
-      parseExtensionDump(
-        baseDump({
-          contributionPoints: [
-            {
-              id: "workflow.triggers",
-              mode: "list",
-              displayName: { message: "points.triggersTitle" },
-              icon: { type: "file", path: "../escape.svg" },
-            },
-          ],
-        }),
-      ),
-    /must not contain "\.\." segments/,
-  );
-
-  // Unknown message reference
-  assert.throws(
-    () =>
-      parseExtensionDump(
-        baseDump({
-          contributionPoints: [
-            {
-              id: "workflow.triggers",
-              mode: "list",
-              displayName: { message: "points.missingKey" },
-            },
-          ],
-        }),
-      ),
-    /unknown message "points\.missingKey"/,
-  );
+test("parseExtensionDump rejects invalid contribution points and their icon paths", () => {
+  const point = {
+    id: "workflow.triggers",
+    mode: "list",
+    displayName: { message: "points.triggersTitle" },
+  };
+  for (const [overrides, error] of [
+    [{ id: "triggers" }, /dot-namespaced/],
+    [{ mode: "singleton" }, /"list" or "declarative"/],
+    [{ icon: { type: "spirit", name: "nonexistent-icon" } }, /Spirit Icon/],
+    [{ icon: { type: "file", path: "assets/icon.gif" } }, /SVG, PNG, JPEG, or WebP/],
+    [{ icon: { type: "file", path: "../escape.svg" } }, /must not contain "\.\." segments/],
+    [{ displayName: { message: "points.missingKey" } }, /unknown message/],
+  ] as const) {
+    const dump = baseDump({ contributionPoints: [{ ...point, ...overrides }] });
+    assert.throws(() => parseExtensionDump(dump), error);
+  }
+  const duplicate = baseDump({ contributionPoints: [point, { ...point, mode: "declarative" }] });
+  assert.throws(() => parseExtensionDump(duplicate), /duplicates/);
 });
 
 test("parseExtensionDump preserves custom dot-namespaced contributes and validates shapes and messages", () => {
@@ -290,7 +165,6 @@ test("parseExtensionDump preserves custom dot-namespaced contributes and validat
     },
   ]);
 
-  // Rejects null, false, primitive, array with non-objects, invalid dot key, and missing message ref
   for (const invalidValue of [null, false, "yes", 42, ["not-an-object"]]) {
     assert.throws(
       () =>
@@ -333,7 +207,6 @@ test("parseExtensionDump preserves custom dot-namespaced contributes and validat
     /unknown message "points\.nonExistent"/,
   );
 
-  // Rejects prototype-polluting keys (__proto__, constructor, prototype) at top-level and nested levels
   const protoPayload = JSON.parse(
     '{"__proto__": {"icon": {"type": "file", "path": "package.json"}}}',
   );
@@ -394,7 +267,6 @@ test("checkExtensionPackage and checkMarketplaceRegistry verify contribution poi
     2,
   );
 
-  // Valid files pass
   const validDir = await fixture({
     ".spirit/extension.json": dumpContent,
     "assets/point.svg": validSvg,
@@ -402,7 +274,6 @@ test("checkExtensionPackage and checkMarketplaceRegistry verify contribution poi
   });
   assert.deepEqual(await checkExtensionPackage(validDir), []);
 
-  // Missing file icons fail
   const missingDir = await fixture({
     ".spirit/extension.json": dumpContent,
   });
@@ -411,7 +282,6 @@ test("checkExtensionPackage and checkMarketplaceRegistry verify contribution poi
   assert.match(missingFindings[0]!.message, /does not exist/);
   assert.match(missingFindings[1]!.message, /does not exist/);
 
-  // Script tag in SVG fails and empty PNG fails
   const badFilesDir = await fixture({
     ".spirit/extension.json": dumpContent,
     "assets/point.svg": maliciousSvg,
@@ -422,7 +292,6 @@ test("checkExtensionPackage and checkMarketplaceRegistry verify contribution poi
   assert.match(badFindings[0]!.message, /<script>/);
   assert.match(badFindings[1]!.message, /must not be empty/);
 
-  // Marketplace registry check catches missing icon in local entry
   const registryRoot = await fixture({
     ".spirit/marketplace.json": JSON.stringify(
       {

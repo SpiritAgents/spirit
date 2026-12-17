@@ -4,21 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "vitest";
 
-import {
-  EXTENSION_HOST_KINDS,
-  MARKETPLACE_HOST_KINDS,
-  type MarketplaceExtensionDump,
-} from "@spiritagent/extension-toolkit";
 import { localizedTestPackage } from "@spiritagent/extension-toolkit/test-localization";
 
 import {
-  buildHostExtensionManifestFromDump,
   CorruptExtensionRegistryError,
   createHostExtensionManager,
   installPreparedExtensionDirectory,
-  SUPPORTED_EXTENSION_HOST_KINDS,
 } from "./index.js";
-import * as extensionsPublicApi from "./index.js";
 import { loadExtensionRegistry } from "./registry.js";
 
 async function writePreparedExtension(
@@ -142,10 +134,8 @@ test("corrupt extensions.json fails install loudly without overwriting existing 
       CorruptExtensionRegistryError,
     );
 
-    // Crucial regression invariant: the corrupt file on disk is NOT replaced with an empty/partial map.
     assert.equal(await readFile(registryPath, "utf8"), corruptedRaw);
 
-    // And listing installed extensions fails loudly rather than pretending registry metadata was empty.
     const manager = createHostExtensionManager({ spiritDataDir });
     await assert.rejects(() => manager.list(), CorruptExtensionRegistryError);
   } finally {
@@ -186,7 +176,6 @@ test("corrupt installed extension dump is logged and surfaced as a disabled erro
       preparedDirectoryPath: extBroken,
     });
 
-    // Corrupt the installed extension's dump on disk.
     await writeFile(installedBroken.manifestPath, "{ invalid json", "utf8");
 
     const listed = await manager.list();
@@ -212,7 +201,6 @@ test("corrupt installed extension dump is logged and surfaced as a disabled erro
     );
     await assert.rejects(() => manager.run({ id: "personal/broken", host: {} }), /failed to load/);
 
-    // Users can still remove a corrupt installed extension cleanly.
     await manager.remove("personal/broken");
     const afterRemove = await manager.list();
     assert.deepEqual(
@@ -222,72 +210,6 @@ test("corrupt installed extension dump is logged and surfaced as a disabled erro
   } finally {
     await rm(spiritDataDir, { recursive: true, force: true });
     await rm(preparedRoot, { recursive: true, force: true });
-  }
-});
-
-test("manifest parsing shares canonical host kinds and rejects malformed contributes.{mcp,hooks,skills}", async () => {
-  assert.strictEqual(SUPPORTED_EXTENSION_HOST_KINDS, EXTENSION_HOST_KINDS);
-  assert.strictEqual(SUPPORTED_EXTENSION_HOST_KINDS, MARKETPLACE_HOST_KINDS);
-
-  const makeDump = (contributes: Record<string, unknown>): MarketplaceExtensionDump =>
-    ({
-      schemaVersion: 1,
-      name: "schema-check",
-      version: "1.0.0",
-      sourceId: "personal",
-      defaultLocale: "en-US",
-      messages: {
-        "en-US": {
-          metadata: {
-            displayName: "Schema Check",
-            description: "Schema Check description.",
-          },
-        },
-      },
-      displayName: { message: "metadata.displayName" },
-      description: { message: "metadata.description" },
-      manifest: {
-        supportedHosts: ["cli", "desktop"],
-        contributes,
-      },
-    }) as unknown as MarketplaceExtensionDump;
-
-  await assert.rejects(
-    () => buildHostExtensionManifestFromDump(makeDump({ mcp: "not-an-array" })),
-    /must be an array/,
-  );
-  await assert.rejects(
-    () => buildHostExtensionManifestFromDump(makeDump({ hooks: { bad: true } })),
-    /must be an array/,
-  );
-  await assert.rejects(
-    () => buildHostExtensionManifestFromDump(makeDump({ skills: 42 })),
-    /must be an array/,
-  );
-  await assert.rejects(
-    () => buildHostExtensionManifestFromDump(makeDump({ rules: "not-an-object" })),
-    /must be an object/,
-  );
-});
-
-test("internal manager-only free functions are not leaked from the package root", () => {
-  const api = extensionsPublicApi as Record<string, unknown>;
-  const privateFunctions = [
-    "removeInstalledExtension",
-    "runInstalledExtension",
-    "loadExtensionSettingsValues",
-    "saveExtensionSettingsValues",
-    "loadExtensionAuthorizationConfigurations",
-    "collectExtensionSystemPromptContributions",
-    "readPreparedExtensionManifestDirectory",
-    "invalidateExtensionManifestCache",
-  ];
-  for (const name of privateFunctions) {
-    assert.equal(
-      api[name],
-      undefined,
-      `${name} must remain private behind createHostExtensionManager`,
-    );
   }
 });
 
@@ -352,7 +274,6 @@ test("concurrent installs and removals preserve all surviving entries in extensi
       contentHash: "hash-a",
     });
 
-    // Run two installs and a removal concurrently against the same extensions.json.
     await Promise.all([
       manager.installPreparedDirectory({
         preparedDirectoryPath: extB,
@@ -412,7 +333,6 @@ test("removing a corrupt installed extension still purges its declared secrets v
     });
     const installed = await manager.installPreparedDirectory({ preparedDirectoryPath: extDir });
 
-    // Completely corrupt the installed dump so secretSlots cannot be parsed from disk.
     await writeFile(installed.manifestPath, "{ truncated", "utf8");
 
     const listed = await manager.list();

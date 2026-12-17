@@ -180,7 +180,6 @@ function convertAssistantMessage(
     }
   }
 
-  // Also ensure any toolCalls declared on the top-level assistant message are emitted once.
   const emittedToolCallIds = new Set(
     parts.filter((p) => p.type === "tool-call").map((p) => p.toolCallId),
   );

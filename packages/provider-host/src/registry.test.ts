@@ -107,13 +107,33 @@ test("inspectInstances tolerates missing, disabled, and mismatched extensions wi
     };
 
     const inspected = await registry.inspectInstances(config);
-    assert.equal(inspected.length, 3);
-    assert.equal(inspected[0]?.status, "unavailable");
-    assert.equal(inspected[0]?.unavailableReason, "extension-missing");
-    assert.equal(inspected[1]?.status, "unavailable");
-    assert.equal(inspected[1]?.unavailableReason, "extension-disabled");
-    assert.equal(inspected[2]?.status, "unavailable");
-    assert.equal(inspected[2]?.unavailableReason, "instance-disabled");
+    assert.deepEqual(
+      inspected.map((entry) => entry.unavailableReason),
+      ["extension-missing", "extension-disabled", "instance-disabled"],
+    );
+    assert.equal(inspected[1]?.contribution?.providerId, "demo");
+    for (const { id, unavailableReason } of inspected) {
+      await assert.rejects(
+        registry.getInstance(config, id),
+        (error) =>
+          error instanceof ProviderInstanceUnavailableError &&
+          error.instanceId === id &&
+          error.reason === unavailableReason,
+      );
+    }
+    await manager.setEnabled("built-in/demo-ext", true);
+    const mismatch = {
+      ...config,
+      providers: [
+        { id: "mismatch", extensionId: "built-in/demo-ext", provider: "other", config: {} },
+      ],
+    };
+    await assert.rejects(
+      registry.getInstance(mismatch, "mismatch"),
+      (error) =>
+        error instanceof ProviderInstanceUnavailableError &&
+        error.reason === "contribution-missing",
+    );
     assert.equal((globalThis as Record<string, unknown>)[markerKey], false);
   } finally {
     delete (globalThis as Record<string, unknown>)[markerKey];
@@ -137,7 +157,6 @@ test("getInstance enforces capability parity, scoped credentials, knob fail-fast
     };
     (globalThis as Record<string, unknown>)[stateKey] = tracker;
 
-    // 1. Working provider extension
     const goodDir = path.join(srcDir, "good-provider");
     await writePreparedProviderExtension(goodDir, {
       name: "good-provider",
@@ -227,7 +246,6 @@ export function activate() {
       },
     });
 
-    // 2. Unused provider extension (must NEVER be activated by refreshAllConfiguredCatalogs)
     const unusedDir = path.join(srcDir, "unused-provider");
     await writePreparedProviderExtension(unusedDir, {
       name: "unused-provider",
@@ -256,7 +274,6 @@ export function activate() {
       },
     });
 
-    // 3. Capability-mismatch provider extension (declares chat+jsonSchema, omits jsonSchema)
     const badCapDir = path.join(srcDir, "mismatch-provider");
     await writePreparedProviderExtension(badCapDir, {
       name: "mismatch-provider",
@@ -345,14 +362,12 @@ export function activate() {
     const initialConfigText = `${JSON.stringify(config, null, 2)}\n`;
     await writeFile(configFile, initialConfigText, "utf8");
 
-    // Capability mismatch throws ProviderInstanceUnavailableError("capability-mismatch")
     await assert.rejects(
       () => registry.getInstance(config, "mismatch"),
       (err: unknown) =>
         err instanceof ProviderInstanceUnavailableError && err.reason === "capability-mismatch",
     );
 
-    // Concurrent catalog refresh deduplicates into a single provider.catalog.list() call
     const [r1, r2] = await Promise.all([
       registry.refreshCatalog(config, "good"),
       registry.refreshCatalog(config, "good"),
@@ -360,22 +375,17 @@ export function activate() {
     assert.equal(tracker.catalogCalls, 1);
     assert.equal(r1?.models[0]?.name, "model-alpha");
     assert.equal(r2?.models[0]?.name, "model-alpha");
-    // Scoped credentials rejected undeclared slot
     assert.match(tracker.undeclaredSlotError, /not declared/);
-    // config.json was NEVER modified by catalog refresh
     assert.equal(await readFile(configFile, "utf8"), initialConfigText);
 
-    // Offline fallback returns stale archive when TTL expires and refresh fails
     currentNow += 2 * 3_600_000;
     tracker.catalogShouldFail = true;
     const staleFallback = await registry.refreshCatalog(config, "good");
     assert.equal(staleFallback?.models[0]?.name, "model-alpha");
 
-    // refreshAllConfiguredCatalogs NEVER activates unconfigured extensions
     await registry.refreshAllConfiguredCatalogs(config);
     assert.equal(tracker.unusedActivated, false);
 
-    // streamChatTurn isolates providerState by producer.instanceId and sends resolved knobs
     const events: ProviderStreamEvent[] = [];
     for await (const event of registry.streamChatTurn(config, {
       instanceId: "good",
@@ -413,7 +423,6 @@ export function activate() {
     assert.ok(received[0]?.providerState);
     assert.equal(received[1]?.providerState, undefined);
 
-    // Fail-fast knob validation without mutating config when stored effort violates profile
     const invalidKnobConfig: ExtensionSpiritConfigCore = {
       ...config,
       providers: [
@@ -434,7 +443,6 @@ export function activate() {
       });
       await stream[Symbol.asyncIterator]().next();
     }, ModelKnobValidationError);
-    // Stored config entry remains untouched
     assert.equal(invalidKnobConfig.providers[0]?.modelPreferences?.["model-alpha"]?.effort, "max");
 
     await registry.dispose();
@@ -521,7 +529,6 @@ test("isProviderInstanceConfigured gates requiresProviderInstance and createExte
       ],
     };
 
-    // inst-a missing required apiKey -> false; inst-b has 0 required slots -> true
     assert.equal(
       await registry.isProviderInstanceConfigured(config, "built-in/ext-a", "prov-a"),
       false,
@@ -531,7 +538,6 @@ test("isProviderInstanceConfigured gates requiresProviderInstance and createExte
       true,
     );
 
-    // Populate inst-a apiKey -> now configured
     store.setPassword(
       PROVIDER_KEYRING_SERVICE,
       providerUnifiedSlotAccount("inst-a", "apiKey"),
@@ -542,7 +548,6 @@ test("isProviderInstanceConfigured gates requiresProviderInstance and createExte
       true,
     );
 
-    // Extension provider accessor only exposes instances belonging to its own extensionId
     const accessorA = registry.createExtensionProviderAccessor("built-in/ext-a", () => config);
     const listedA = await accessorA.listInstances();
     assert.deepEqual(
@@ -650,14 +655,12 @@ export function activate() {
       ],
     };
 
-    // Initial activation fails and records activationFailure
     await assert.rejects(() => registry.getInstance(config, "flaky-1"), /missing valid key/);
     const failedInspect = await registry.inspectInstances(config);
     assert.equal(failedInspect[0]?.status, "unavailable");
     assert.equal(failedInspect[0]?.unavailableReason, "activation-failed");
     assert.equal(failedInspect[0]?.credentialsConfigured, true);
 
-    // Fixing keyring secret + disposeInstance immediately clears stale activationFailure
     store.setPassword(
       PROVIDER_KEYRING_SERVICE,
       providerUnifiedSlotAccount("flaky-1", "apiKey"),
@@ -668,8 +671,6 @@ export function activate() {
     assert.equal(recoveredInspect[0]?.status, "ready");
     assert.equal(recoveredInspect[0]?.credentialsConfigured, true);
 
-    // Concurrent refreshCatalog callers with throwOnError: false vs true share one fetch
-    // and each receives its own error/fallback policy.
     (globalThis as Record<string, unknown>)["spiritFlakyCatalogFetches"] = 0;
     const silentPromise = registry.refreshCatalog(config, "flaky-1", {
       force: true,
@@ -1068,13 +1069,11 @@ export function activate() {
       }
     };
 
-    // 1. Seed catalog archive under token-v1
     const initialArchive = await registry.refreshCatalog(config, "turn-inst");
     assert.ok(initialArchive);
     assert.equal(initialArchive.fetchedAtUnixMs, 1_000_000);
     assert.equal(initialArchive.ttlMs, 3_600_000);
 
-    // 2. In-place token rotation during a turn re-stamps the archive preserving metadata
     currentNow = 1_500_000;
     tracker.mode = "rotate";
     tracker.nextToken = "token-v2";
@@ -1096,12 +1095,10 @@ export function activate() {
     const afterRotateInspect = await registry.inspectInstances(config);
     assert.equal(afterRotateInspect[0]?.models[0]?.profileSource, "catalog");
 
-    // Next turn still resolves knobs from the re-stamped archive
     tracker.mode = "noop";
     await runTurn();
     assert.deepEqual(tracker.receivedKnobs, [{ effort: "high" }, { effort: "high" }]);
 
-    // 3. Terminal wipe (returning undefined) invalidates the archive (catalog models no longer exposed)
     tracker.mode = "wipe";
     await runTurn();
     const afterWipeInspect = await registry.inspectInstances(config);
@@ -1116,7 +1113,6 @@ export function activate() {
     const afterRecreateInspect = await registry.inspectInstances(config);
     assert.equal(afterRecreateInspect[0]?.models.length, 0);
 
-    // 4. Refresh under token-v3, then externally replace the slot (reconnect path) -> invalidates
     await registry.refreshCatalog(config, "turn-inst", { force: true });
     assert.equal((await registry.inspectInstances(config))[0]?.models[0]?.profileSource, "catalog");
 
@@ -1408,7 +1404,6 @@ export function activate() {
     assert.equal(inspectedWhileRetired[0]?.models[0]?.profileSource, "described");
     assert.deepEqual(inspectedWhileRetired[0]?.models[0]?.profile?.capabilities, ["languageModel"]);
 
-    // Next turn on v2 uses a fresh instance without disturbing v1.
     const textsV2: string[] = [];
     for await (const ev of registry.streamChatTurn(configV2, {
       instanceId: "inst-1",
@@ -1551,11 +1546,9 @@ export function activate() {
     })();
 
     await streamEntered;
-    // Soft-retire first (e.g. reconnect while busy)
     await registry.disposeInstance("inst-retire", { abortInFlight: false });
     assert.equal(state.disposeCount, 0);
 
-    // Explicit disposeInstance (disconnect/disable) MUST abort the retired handle AND await async dispose once
     let explicitResolved = false;
     const explicitDispose = registry.disposeInstance("inst-retire").then(() => {
       explicitResolved = true;
@@ -1566,7 +1559,6 @@ export function activate() {
     await new Promise((resolve) => setTimeout(resolve, 15));
     assert.equal(explicitResolved, false);
 
-    // Concurrent registry.dispose() must share the same teardown promise and NOT double-dispose
     let registryDisposeResolved = false;
     const regDispose = registry.dispose().then(() => {
       registryDisposeResolved = true;

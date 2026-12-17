@@ -8,7 +8,6 @@ export type { CodeCompletionOperation } from "./types.js";
 
 const MAX_INLINE_INSERT_CHARS = 500;
 
-/** Normalize and cap inline ghost insert text (may span multiple lines). */
 function sanitizeInlineInsertText(text: string): string {
   const normalized = text.replace(/\r\n/g, "\n");
   return normalized.length > MAX_INLINE_INSERT_CHARS

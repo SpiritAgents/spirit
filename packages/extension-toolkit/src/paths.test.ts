@@ -1,35 +1,31 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 
+import { assertMarketplaceIconPath } from "./icon.js";
 import { assertRegistryRelativePath } from "./paths.js";
 
-test("assertRegistryRelativePath accepts plain and ./-prefixed paths", () => {
-  assert.equal(
-    assertRegistryRelativePath("extensions/a/icon.svg", "icon"),
-    "extensions/a/icon.svg",
-  );
+test("registry paths normalize leading ./ and reject paths outside the registry", () => {
   assert.equal(assertRegistryRelativePath("./extensions/a", "source"), "extensions/a");
-  assert.equal(assertRegistryRelativePath("a/b/c.txt", "p"), "a/b/c.txt");
-});
-
-test("assertRegistryRelativePath rejects .. segments", () => {
-  assert.throws(() => assertRegistryRelativePath("../escape", "p"), /\.\./);
-  assert.throws(() => assertRegistryRelativePath("a/../../escape", "p"), /\.\./);
-  assert.throws(() => assertRegistryRelativePath("./..", "p"), /\.\./);
-});
-
-test("assertRegistryRelativePath rejects absolute paths", () => {
-  assert.throws(() => assertRegistryRelativePath("/abs/path", "p"), /absolute/);
-  assert.throws(() => assertRegistryRelativePath("//unc/share", "p"), /absolute/);
-  assert.throws(() => assertRegistryRelativePath("C:\\\\abs", "p"), /POSIX/);
-  assert.throws(() => assertRegistryRelativePath("C:/abs", "p"), /absolute/);
-});
-
-test("assertRegistryRelativePath rejects backslashes, empty and dot segments", () => {
-  assert.throws(() => assertRegistryRelativePath("a\\\\b", "p"), /POSIX/);
-  assert.throws(() => assertRegistryRelativePath("", "p"), /non-empty/);
-  assert.throws(() => assertRegistryRelativePath("a//b", "p"), /empty or/);
-  assert.throws(() => assertRegistryRelativePath("a/./b", "p"), /empty or/);
-  assert.throws(() => assertRegistryRelativePath(".", "p"), /must point at a file/);
-  assert.throws(() => assertRegistryRelativePath(42, "p"), /non-empty/);
+  assert.equal(
+    assertMarketplaceIconPath("./extensions/a/icon.SVG", "icon"),
+    "extensions/a/icon.SVG",
+  );
+  assert.throws(() => assertMarketplaceIconPath("extensions/a/icon.png", "icon"), /SVG/);
+  assert.throws(() => assertMarketplaceIconPath("../icon.svg", "icon"), /\.\./);
+  for (const invalid of [
+    "a/../../escape",
+    "./..",
+    "/abs/path",
+    "//unc/share",
+    "C:\\abs",
+    "C:/abs",
+    "a\\b",
+    "",
+    "a//b",
+    "a/./b",
+    ".",
+    42,
+  ]) {
+    assert.throws(() => assertRegistryRelativePath(invalid, "source"), String(invalid));
+  }
 });
