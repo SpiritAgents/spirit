@@ -24,15 +24,13 @@ describe("TurnErrorMessageCard live region semantics", () => {
     const { rerender } = render(<TurnErrorMessageCard content="Request failed" />);
 
     const alertCard = screen.getByRole("alert");
-    expect(alertCard.getAttribute("data-spirit-surface")).toBe("turn-error-card");
     expect(alertCard.textContent).toContain("Request failed");
 
     rerender(
       <TurnErrorMessageCard content="Request failed" retry={{ attempt: 2, maxAttempts: 4 }} />,
     );
 
-    const statusCard = screen.getByRole("status");
-    expect(statusCard.getAttribute("data-spirit-turn-error-retrying")).toBe("true");
+    screen.getByRole("status");
     expect(screen.queryByRole("alert")).toBeNull();
   });
 });

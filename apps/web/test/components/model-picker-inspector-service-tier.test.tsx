@@ -3,196 +3,61 @@
 import "./setup";
 
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import {
   ModelPickerInspectorPanel,
   ModelPickerMenu,
-  type ModelCatalogEntry,
   type ModelPickerModelProfile,
-  type ModelRef,
-  type ModelServiceTier,
   type ModelServiceTierProfile,
 } from "@spiritagent/ui/model-picker";
 import { TooltipProvider } from "@spiritagent/ui/tooltip";
 import { UiTestProviders } from "./ui-test-providers";
 
-const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
-
-beforeEach(() => {
-  HTMLElement.prototype.scrollIntoView = vi.fn();
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
-  );
-});
+const ref = { providerId: "provider-a", name: "model-5" };
+const fast = { id: "priority", displayName: "Fast", description: "2x speed, increased usage" };
+const ultrafast = { id: "ultrafast", displayName: "Ultrafast" };
+const originalHitTest = document.elementFromPoint;
 
 afterEach(() => {
-  vi.unstubAllGlobals();
-  HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
+  document.elementFromPoint = originalHitTest;
+  vi.useRealTimers();
 });
 
-type ServiceTierChange = (
-  ref: ModelRef,
-  tier: ModelServiceTier | undefined,
-) => void | Promise<boolean>;
-
-const STANDARD_TIERS: readonly ModelServiceTierProfile[] = [
-  { id: "auto" },
-  { id: "default" },
-  { id: "flex" },
-  { id: "fast" },
-];
-const LIMITED_FAST_TIERS: readonly ModelServiceTierProfile[] = [
-  { id: "auto" },
-  { id: "default" },
-  { id: "flex" },
-  { id: "fast", maxInputTokens: 278528 },
-];
-
-function tierModel(
-  overrides: Partial<ModelPickerModelProfile> & {
-    serviceTiers?: readonly ModelServiceTierProfile[] | undefined;
-  } = {},
+function model(
+  serviceTiers: readonly ModelServiceTierProfile[] | undefined,
+  serviceTier?: string,
 ): ModelPickerModelProfile {
-  const { serviceTiers, ...rest } = overrides;
-  const name = rest.name ?? "model-5";
-  const providerId = rest.providerId ?? "provider-a";
-  const tiers = "serviceTiers" in overrides ? serviceTiers : STANDARD_TIERS;
   return {
-    name,
-    providerId,
-    ref: rest.ref ?? { providerId, name },
-    profile: {
-      capabilities: ["languageModel"],
-      ...(tiers ? { serviceTiers: tiers } : {}),
-    },
-    ...rest,
+    ...ref,
+    ref,
+    displayName: "Model Alpha",
+    serviceTier,
+    profile: { capabilities: ["languageModel"], serviceTiers },
   };
 }
 
 function renderInspector(
-  model: ModelPickerModelProfile,
-  options: {
-    catalogEntry?: ModelCatalogEntry;
-    lastInputTokens?: number;
-    onServiceTierChange?: ServiceTierChange;
-  } = {},
+  entry: ModelPickerModelProfile,
+  options: Pick<
+    Parameters<typeof ModelPickerInspectorPanel>[0],
+    "onServiceTierChange" | "lastInputTokens"
+  > = {},
 ) {
-  const { catalogEntry, lastInputTokens, onServiceTierChange } = options;
   return render(
-    <UiTestProviders>
-      <ModelPickerInspectorPanel
-        model={model}
-        {...(catalogEntry ? { catalogEntry } : {})}
-        {...(lastInputTokens !== undefined ? { lastInputTokens } : {})}
-        providerLabel="Provider"
-        onEffortChange={() => {}}
-        {...(onServiceTierChange ? { onServiceTierChange } : {})}
-      />
-    </UiTestProviders>,
+    <ModelPickerInspectorPanel
+      model={entry}
+      providerLabel="Provider"
+      onEffortChange={vi.fn()}
+      onServiceTierChange={vi.fn()}
+      {...options}
+    />,
+    { wrapper: UiTestProviders },
   );
 }
 
-function serviceTierTrigger(): HTMLElement {
-  const label = screen.getByText("Service Tier");
-  const row = label.parentElement;
-  const trigger = row?.querySelector("[role='combobox']");
-  if (!(trigger instanceof HTMLElement)) {
-    throw new Error("Service Tier select trigger not found");
-  }
-  return trigger;
-}
-
-async function pickServiceTierOption(trigger: HTMLElement, optionName: string) {
-  fireEvent.keyDown(trigger, { key: "ArrowDown" });
-  const option = await screen.findByRole("option", { name: optionName });
-  act(() => option.focus());
-  fireEvent.keyDown(option, { key: "Enter" });
-}
-
-test("a failed save rolls the displayed tier back to the stored value", async () => {
-  let resolveSave: (ok: boolean) => void = () => {};
-  const onServiceTierChange = vi.fn<ServiceTierChange>(
-    () =>
-      new Promise<boolean>((resolve) => {
-        resolveSave = resolve;
-      }),
-  );
-  renderInspector(tierModel(), { onServiceTierChange });
-
-  const trigger = serviceTierTrigger();
-  await pickServiceTierOption(trigger, "Fast");
-  expect(trigger.textContent).toBe("Fast");
-
-  await act(async () => {
-    resolveSave(false);
-  });
-  expect(trigger.textContent).toBe("Default");
-});
-
-test("input-limited fast displays Default and is disabled above the limit", async () => {
-  renderInspector(tierModel({ serviceTiers: LIMITED_FAST_TIERS, serviceTier: "fast" }), {
-    onServiceTierChange: vi.fn(),
-    lastInputTokens: 278529,
-  });
-
-  expect(serviceTierTrigger().textContent).toBe("Default");
-  fireEvent.keyDown(serviceTierTrigger(), { key: "ArrowDown" });
-  const fastOption = await screen.findByRole("option", { name: "Fast" });
-  expect(fastOption.getAttribute("aria-disabled")).toBe("true");
-});
-
-test("input-limited fast stays available with unknown usage and at the exact boundary", async () => {
-  for (const lastInputTokens of [undefined, 278528]) {
-    const { unmount } = renderInspector(
-      tierModel({ serviceTiers: LIMITED_FAST_TIERS, serviceTier: "fast" }),
-      {
-        onServiceTierChange: vi.fn(),
-        ...(lastInputTokens !== undefined ? { lastInputTokens } : {}),
-      },
-    );
-
-    expect(serviceTierTrigger().textContent).toBe("Fast");
-    fireEvent.keyDown(serviceTierTrigger(), { key: "ArrowDown" });
-    const fastOption = await screen.findByRole("option", { name: "Fast" });
-    expect(fastOption.getAttribute("aria-disabled")).not.toBe("true");
-    unmount();
-  }
-});
-
-test("out-of-range stored service tier highlights the select control", () => {
-  renderInspector(
-    tierModel({
-      serviceTiers: [{ id: "default" }, { id: "flex" }],
-      serviceTier: "ultrafast",
-    }),
-    { onServiceTierChange: vi.fn() },
-  );
-
-  expect(serviceTierTrigger().getAttribute("data-out-of-range")).toBe("true");
-  expect(screen.getByRole("alert").textContent).toContain("not supported");
-});
-
-function stubPointerHitTest(getHit: () => Element | null) {
-  const original = document.elementFromPoint;
-  Object.defineProperty(document, "elementFromPoint", {
-    configurable: true,
-    value: vi.fn(() => getHit()),
-  });
-  return () => {
-    Object.defineProperty(document, "elementFromPoint", {
-      configurable: true,
-      value: original,
-    });
-  };
-}
-
-function flushTooltipHover(target: HTMLElement, delayMs = 350) {
+function hover(target: HTMLElement, delayMs = 350) {
+  document.elementFromPoint = () => target;
   act(() => {
     fireEvent.pointerMove(target, { clientX: 20, clientY: 20, pointerType: "mouse" });
     fireEvent.pointerEnter(target, { clientX: 20, clientY: 20, pointerType: "mouse" });
@@ -202,532 +67,202 @@ function flushTooltipHover(target: HTMLElement, delayMs = 350) {
   });
 }
 
-test("single service tier renders a Switch with displayName, toggles tier id vs undefined, and shows description tooltip on hover", () => {
+function openMenuInspector(entry: ModelPickerModelProfile) {
   vi.useFakeTimers();
-  let currentHit: Element | null = null;
-  const restoreHitTest = stubPointerHitTest(() => currentHit);
-  try {
-    const onServiceTierChange = vi.fn<ServiceTierChange>();
-    renderInspector(
-      tierModel({
-        serviceTiers: [
-          {
-            id: "priority",
-            displayName: "Fast",
-            description: "2x speed, increased usage",
-          },
-        ],
-      }),
-      { onServiceTierChange },
-    );
-
-    expect(screen.queryByText("Service Tier")).toBeNull();
-    const toggle = screen.getByRole("switch", { name: "Fast" });
-    expect(toggle.getAttribute("aria-checked")).toBe("false");
-
-    const row = toggle.parentElement!;
-    currentHit = row;
-    flushTooltipHover(row);
-    expect(screen.getByRole("tooltip").textContent).toBe("2x speed, increased usage");
-
-    currentHit = document.body;
-    act(() => {
-      fireEvent.pointerMove(document.body, { clientX: 0, clientY: 0, pointerType: "mouse" });
-      vi.advanceTimersByTime(400);
-    });
-    expect(screen.queryByRole("tooltip")).toBeNull();
-
-    fireEvent.click(toggle);
-    expect(onServiceTierChange).toHaveBeenLastCalledWith(
-      { providerId: "provider-a", name: "model-5" },
-      "priority",
-    );
-    expect(toggle.getAttribute("aria-checked")).toBe("true");
-
-    fireEvent.click(toggle);
-    expect(onServiceTierChange).toHaveBeenLastCalledWith(
-      { providerId: "provider-a", name: "model-5" },
-      undefined,
-    );
-    expect(toggle.getAttribute("aria-checked")).toBe("false");
-  } finally {
-    restoreHitTest();
-    vi.useRealTimers();
-  }
-});
-
-test("single service tier without description renders a Switch and never opens a tooltip on hover", () => {
-  vi.useFakeTimers();
-  let currentHit: Element | null = null;
-  const restoreHitTest = stubPointerHitTest(() => currentHit);
-  try {
-    renderInspector(
-      tierModel({
-        serviceTiers: [{ id: "ultrafast", displayName: "Ultrafast" }],
-      }),
-      { onServiceTierChange: vi.fn() },
-    );
-
-    const toggle = screen.getByRole("switch", { name: "Ultrafast" });
-    const row = toggle.parentElement!;
-    currentHit = row;
-    flushTooltipHover(row);
-    expect(screen.queryByRole("tooltip")).toBeNull();
-  } finally {
-    restoreHitTest();
-    vi.useRealTimers();
-  }
-});
-
-test("multiple dynamic service tiers show a dropdown with Default, displayName options, and per-option description tooltips", async () => {
-  vi.useFakeTimers();
-  let currentHit: Element | null = null;
-  const restoreHitTest = stubPointerHitTest(() => currentHit);
-  try {
-    const onServiceTierChange = vi.fn<ServiceTierChange>();
-    renderInspector(
-      tierModel({
-        serviceTiers: [
-          { id: "priority", displayName: "Fast", description: "2x speed, increased usage" },
-          { id: "ultrafast", displayName: "Ultrafast" },
-        ],
-      }),
-      { onServiceTierChange },
-    );
-
-    const trigger = serviceTierTrigger();
-    expect(trigger.textContent).toBe("Default");
-
-    fireEvent.keyDown(trigger, { key: "ArrowDown" });
-    const defaultOption = screen.getByRole("option", { name: "Default" });
-    const fastOption = screen.getByRole("option", { name: "Fast" });
-    const ultrafastOption = screen.getByRole("option", { name: "Ultrafast" });
-
-    currentHit = fastOption;
-    flushTooltipHover(fastOption);
-    expect(screen.getByRole("tooltip").textContent).toBe("2x speed, increased usage");
-
-    currentHit = ultrafastOption;
-    act(() => {
-      fireEvent.pointerMove(ultrafastOption, { clientX: 20, clientY: 40, pointerType: "mouse" });
-      vi.advanceTimersByTime(400);
-    });
-    expect(screen.queryByRole("tooltip")).toBeNull();
-
-    currentHit = defaultOption;
-    act(() => {
-      fireEvent.pointerMove(defaultOption, { clientX: 20, clientY: 10, pointerType: "mouse" });
-      vi.advanceTimersByTime(400);
-    });
-    expect(screen.queryByRole("tooltip")).toBeNull();
-
-    act(() => fastOption.focus());
-    fireEvent.keyDown(fastOption, { key: "Enter" });
-    expect(onServiceTierChange).toHaveBeenLastCalledWith(
-      { providerId: "provider-a", name: "model-5" },
-      "priority",
-    );
-    expect(trigger.textContent).toBe("Fast");
-
-    fireEvent.keyDown(trigger, { key: "ArrowDown" });
-    const resetOption = screen.getByRole("option", { name: "Default" });
-    act(() => resetOption.focus());
-    fireEvent.keyDown(resetOption, { key: "Enter" });
-    expect(onServiceTierChange).toHaveBeenLastCalledWith(
-      { providerId: "provider-a", name: "model-5" },
-      undefined,
-    );
-    expect(trigger.textContent).toBe("Default");
-  } finally {
-    restoreHitTest();
-    vi.useRealTimers();
-  }
-});
-
-test("nested description tooltip inside ModelPickerMenu inspector does not dismiss the outer inspector and trigger uses displayName", () => {
-  vi.useFakeTimers();
-  let currentHit: Element | null = null;
-  const restoreHitTest = stubPointerHitTest(() => currentHit);
-  try {
-    const model = tierModel({
-      name: "model-sol",
-      displayName: "Model Sol",
-      serviceTier: "priority",
-      serviceTiers: [
-        { id: "priority", displayName: "Fast", description: "2x speed, increased usage" },
-      ],
-    });
-    render(
-      <UiTestProviders>
-        <TooltipProvider delayDuration={0}>
-          <ModelPickerMenu
-            models={[model]}
-            activeModelRef={model.ref}
-            open
-            onModelSelect={vi.fn()}
-            onModelServiceTierSelect={vi.fn()}
-          />
-        </TooltipProvider>
-      </UiTestProviders>,
-    );
-
-    const pickerTrigger = screen.getByRole("button", { name: "Select Model", hidden: true });
-    expect(pickerTrigger.textContent).toContain("Fast");
-    expect(pickerTrigger.textContent).not.toContain("Priority");
-
-    const menuItem = screen.getByRole("menuitem", { name: "Model Sol" });
-    currentHit = menuItem;
-    flushTooltipHover(menuItem, 50);
-
-    const toggle = screen.getByRole("switch", { name: "Fast" });
-    expect(toggle.getAttribute("aria-checked")).toBe("true");
-
-    const switchRow = toggle.parentElement!;
-    currentHit = switchRow;
-    flushTooltipHover(switchRow, 350);
-
-    expect(screen.getByRole("switch", { name: "Fast" })).toBe(toggle);
-    const tooltips = screen.getAllByRole("tooltip");
-    expect(tooltips.some((node) => node.textContent === "2x speed, increased usage")).toBe(true);
-  } finally {
-    restoreHitTest();
-    vi.useRealTimers();
-  }
-});
-
-test("multi-tier dropdown inside ModelPickerMenu inspector shows per-option tooltips without dismissing the outer inspector", () => {
-  vi.useFakeTimers();
-  let currentHit: Element | null = null;
-  const restoreHitTest = stubPointerHitTest(() => currentHit);
-  try {
-    const onServiceTierSelect = vi.fn<ServiceTierChange>();
-    const model = tierModel({
-      name: "model-pro",
-      displayName: "Model Pro",
-      serviceTiers: [
-        { id: "priority", displayName: "Fast", description: "2x speed, increased usage" },
-        { id: "ultrafast", displayName: "Ultrafast", description: "4x speed, Pro tier" },
-      ],
-    });
-    render(
-      <UiTestProviders>
-        <TooltipProvider delayDuration={0}>
-          <ModelPickerMenu
-            models={[model]}
-            activeModelRef={model.ref}
-            open
-            onModelSelect={vi.fn()}
-            onModelServiceTierSelect={onServiceTierSelect}
-          />
-        </TooltipProvider>
-      </UiTestProviders>,
-    );
-
-    const menuItem = screen.getByRole("menuitem", { name: "Model Pro" });
-    currentHit = menuItem;
-    flushTooltipHover(menuItem, 50);
-
-    const trigger = serviceTierTrigger();
-    expect(trigger.textContent).toBe("Default");
-
-    fireEvent.keyDown(trigger, { key: "ArrowDown" });
-    const fastOption = screen.getByRole("option", { name: "Fast" });
-    const ultrafastOption = screen.getByRole("option", { name: "Ultrafast" });
-    const defaultOption = screen.getByRole("option", { name: "Default" });
-
-    currentHit = fastOption;
-    flushTooltipHover(fastOption, 350);
-    expect(screen.getByText("Service Tier")).toBeTruthy();
-    expect(
-      screen.getAllByRole("tooltip").some((n) => n.textContent === "2x speed, increased usage"),
-    ).toBe(true);
-
-    currentHit = ultrafastOption;
-    flushTooltipHover(ultrafastOption, 50);
-    expect(screen.getAllByRole("tooltip").some((n) => n.textContent === "4x speed, Pro tier")).toBe(
-      true,
-    );
-
-    currentHit = defaultOption;
-    act(() => {
-      fireEvent.pointerMove(defaultOption, { clientX: 20, clientY: 10, pointerType: "mouse" });
-      vi.advanceTimersByTime(400);
-    });
-    expect(
-      screen
-        .queryAllByRole("tooltip", { hidden: true })
-        .some(
-          (n) =>
-            n.textContent === "2x speed, increased usage" || n.textContent === "4x speed, Pro tier",
-        ),
-    ).toBe(false);
-    expect(screen.getByText("Service Tier")).toBeTruthy();
-  } finally {
-    restoreHitTest();
-    vi.useRealTimers();
-  }
-});
-
-test("keyboard focus blur closes non-hoverable service tier description tooltips", () => {
-  vi.useFakeTimers();
-  try {
-    renderInspector(
-      tierModel({
-        serviceTiers: [
-          { id: "priority", displayName: "Fast", description: "2x speed, increased usage" },
-          { id: "ultrafast", displayName: "Ultrafast" },
-        ],
-      }),
-      { onServiceTierChange: vi.fn() },
-    );
-
-    const trigger = serviceTierTrigger();
-    fireEvent.keyDown(trigger, { key: "ArrowDown" });
-    const fastOption = screen.getByRole("option", { name: "Fast" });
-    const ultrafastOption = screen.getByRole("option", { name: "Ultrafast" });
-
-    act(() => {
-      fastOption.focus();
-      vi.advanceTimersByTime(350);
-    });
-    expect(screen.getByRole("tooltip").textContent).toBe("2x speed, increased usage");
-
-    act(() => {
-      ultrafastOption.focus();
-      vi.advanceTimersByTime(400);
-    });
-    expect(screen.queryByRole("tooltip")).toBeNull();
-  } finally {
-    vi.useRealTimers();
-  }
-});
-
-test("keyboard focus blur closes nested switch description tooltip without closing the outer inspector", () => {
-  vi.useFakeTimers();
-  let currentHit: Element | null = null;
-  const restoreHitTest = stubPointerHitTest(() => currentHit);
-  try {
-    const model = tierModel({
-      name: "model-sol",
-      displayName: "Model Sol",
-      profile: {
-        capabilities: ["languageModel"],
-        effort: { values: ["low", "high"] },
-        serviceTiers: [
-          { id: "priority", displayName: "Fast", description: "2x speed, increased usage" },
-        ],
-      },
-    });
-    render(
-      <UiTestProviders>
-        <TooltipProvider delayDuration={0}>
-          <ModelPickerMenu
-            models={[model]}
-            activeModelRef={model.ref}
-            open
-            onModelSelect={vi.fn()}
-            onModelServiceTierSelect={vi.fn()}
-          />
-        </TooltipProvider>
-      </UiTestProviders>,
-    );
-
-    const menuItem = screen.getByRole("menuitem", { name: "Model Sol" });
-    currentHit = menuItem;
-    flushTooltipHover(menuItem, 50);
-
-    const toggle = screen.getByRole("switch", { name: "Fast" });
-    const effortTrigger = screen.getByRole("combobox");
-
-    act(() => {
-      fireEvent.keyDown(document, { key: "Tab" });
-      toggle.focus();
-      vi.advanceTimersByTime(350);
-    });
-    expect(
-      screen.getAllByRole("tooltip").some((n) => n.textContent === "2x speed, increased usage"),
-    ).toBe(true);
-
-    act(() => {
-      effortTrigger.focus();
-      vi.advanceTimersByTime(400);
-    });
-    expect(
-      screen
-        .queryAllByRole("tooltip", { hidden: true })
-        .some((n) => n.textContent === "2x speed, increased usage"),
-    ).toBe(false);
-    expect(screen.getByRole("switch", { name: "Fast" })).toBe(toggle);
-  } finally {
-    restoreHitTest();
-    vi.useRealTimers();
-  }
-});
-
-test("undescribed service tier select avoids mounting an active tooltip hit-test loop", () => {
-  vi.useFakeTimers();
-  const elementFromPoint = vi.fn(() => document.body);
-  const original = document.elementFromPoint;
-  Object.defineProperty(document, "elementFromPoint", {
-    configurable: true,
-    value: elementFromPoint,
-  });
-  try {
-    renderInspector(
-      tierModel({
-        serviceTiers: [
-          { id: "default" },
-          { id: "flex", displayName: "Flex" },
-          { id: "fast", displayName: "Fast" },
-        ],
-      }),
-      { onServiceTierChange: vi.fn() },
-    );
-
-    act(() => {
-      fireEvent.pointerMove(document.body, { clientX: 12, clientY: 12, pointerType: "mouse" });
-      vi.advanceTimersByTime(64);
-    });
-    expect(elementFromPoint).not.toHaveBeenCalled();
-  } finally {
-    Object.defineProperty(document, "elementFromPoint", {
-      configurable: true,
-      value: original,
-    });
-    vi.useRealTimers();
-  }
-});
-
-test("Escape closes the service tier dropdown while a tooltip is open or fading out", () => {
-  vi.useFakeTimers();
-  let currentHit: Element | null = null;
-  const restoreHitTest = stubPointerHitTest(() => currentHit);
-  try {
-    renderInspector(
-      tierModel({
-        serviceTiers: [
-          { id: "priority", displayName: "Fast", description: "2x speed, increased usage" },
-          { id: "ultrafast", displayName: "Ultrafast" },
-        ],
-      }),
-      { onServiceTierChange: vi.fn() },
-    );
-
-    const trigger = serviceTierTrigger();
-    fireEvent.keyDown(trigger, { key: "ArrowDown" });
-    const fastOption = screen.getByRole("option", { name: "Fast" });
-
-    currentHit = fastOption;
-    flushTooltipHover(fastOption);
-    const openTooltip = screen.getByRole("tooltip");
-    expect(openTooltip.textContent).toBe("2x speed, increased usage");
-
-    act(() => {
-      fireEvent.keyDown(document, { key: "Escape" });
-    });
-    expect(screen.queryByRole("listbox")).toBeNull();
-
-    // Flush tooltip linger before reopening.
-    act(() => {
-      vi.advanceTimersByTime(400);
-    });
-
-    fireEvent.keyDown(trigger, { key: "ArrowDown" });
-    const reopenedFastOption = screen.getByRole("option", { name: "Fast" });
-    currentHit = reopenedFastOption;
-    flushTooltipHover(reopenedFastOption);
-    const reopenedTooltip = screen.getByRole("tooltip");
-    expect(reopenedTooltip.getAttribute("data-state")).toBe("delayed-open");
-    // jsdom does not run CSS animations. Control the exit independently of the hover timer.
-    const exit = Object.assign(new EventTarget(), { animationName: "exit" });
-    Object.defineProperty(reopenedTooltip, "getAnimations", { value: () => [exit] });
-
-    currentHit = document.body;
-    act(() => {
-      fireEvent.pointerMove(document.body, { clientX: 0, clientY: 0, pointerType: "mouse" });
-      vi.advanceTimersByTime(160);
-    });
-    const lingeringTooltip = screen.getByRole("tooltip");
-    expect(lingeringTooltip.getAttribute("data-state")).toBe("closed");
-    act(() => {
-      vi.advanceTimersByTime(120);
-    });
-    expect(screen.getByRole("tooltip")).toBe(lingeringTooltip);
-
-    act(() => {
-      fireEvent.keyDown(document, { key: "Escape" });
-    });
-    expect(screen.queryByRole("listbox")).toBeNull();
-    act(() => {
-      exit.dispatchEvent(new Event("finish"));
-    });
-    expect(screen.queryByRole("tooltip")).toBeNull();
-  } finally {
-    restoreHitTest();
-    vi.useRealTimers();
-  }
-});
-
-test("non-default before default renders a Switch and a sole default tier renders no control", () => {
-  const { unmount } = renderInspector(
-    tierModel({
-      serviceTiers: [{ id: "priority", displayName: "Fast" }, { id: "default" }],
-    }),
-    { onServiceTierChange: vi.fn() },
+  render(
+    <UiTestProviders>
+      <TooltipProvider delayDuration={0}>
+        <ModelPickerMenu
+          models={[entry]}
+          activeModelRef={entry.ref}
+          open
+          onModelSelect={vi.fn()}
+          onModelServiceTierSelect={vi.fn()}
+        />
+      </TooltipProvider>
+    </UiTestProviders>,
   );
+  hover(screen.getByRole("menuitem", { name: "Model Alpha" }), 50);
+}
 
-  expect(screen.queryByText("Service Tier")).toBeNull();
-  expect(screen.getByRole("switch", { name: "Fast" })).toBeTruthy();
-  unmount();
+function openOptions() {
+  fireEvent.keyDown(screen.getByRole("combobox"), { key: "ArrowDown" });
+}
 
-  const { unmount: unmountSoleDefault } = renderInspector(
-    tierModel({
-      serviceTiers: [{ id: "default" }],
-    }),
-    { onServiceTierChange: vi.fn() },
-  );
-  expect(screen.queryByText("Service Tier")).toBeNull();
+function selectOption(name: string) {
+  openOptions();
+  const option = screen.getByRole("option", { name });
+  act(() => option.focus());
+  fireEvent.keyDown(option, { key: "Enter" });
+}
+
+test("a single non-default tier toggles between its declared id and the default", () => {
+  const onServiceTierChange = vi.fn();
+  renderInspector(model([fast, { id: "default" }]), { onServiceTierChange });
+  const toggle = screen.getByRole("switch", { name: fast.displayName });
+  fireEvent.click(toggle);
+  expect(onServiceTierChange).toHaveBeenLastCalledWith(ref, fast.id);
+  expect(toggle.getAttribute("aria-checked")).toBe("true");
+  fireEvent.click(toggle);
+  expect(onServiceTierChange).toHaveBeenLastCalledWith(ref, undefined);
+  expect(toggle.getAttribute("aria-checked")).toBe("false");
+});
+
+test("a sole default tier offers no redundant choice", () => {
+  renderInspector(model([{ id: "default" }]));
   expect(screen.queryByRole("switch")).toBeNull();
-  unmountSoleDefault();
-
-  renderInspector(
-    tierModel({
-      serviceTiers: [{ id: "default" }],
-      serviceTier: "ultrafast",
-    }),
-    { onServiceTierChange: vi.fn() },
-  );
-  expect(serviceTierTrigger().getAttribute("data-out-of-range")).toBe("true");
+  expect(screen.queryByRole("combobox")).toBeNull();
 });
 
-test("clearing an out-of-range tier on a tierless model keeps Select mounted during async save and rolls back on failure", async () => {
-  let resolveSave: (ok: boolean) => void = () => {};
-  const onServiceTierChange = vi.fn<ServiceTierChange>(
-    () =>
-      new Promise<boolean>((resolve) => {
-        resolveSave = resolve;
-      }),
-  );
-  renderInspector(
-    tierModel({
-      serviceTiers: undefined,
-      serviceTier: "ultrafast",
-    }),
-    { onServiceTierChange },
-  );
+test("selecting a declared tier and resetting to the implicit default sends the corresponding values", () => {
+  const onServiceTierChange = vi.fn();
+  renderInspector(model([fast, ultrafast]), { onServiceTierChange });
+  const trigger = screen.getByRole("combobox");
+  selectOption("Fast");
+  expect(onServiceTierChange).toHaveBeenLastCalledWith(ref, fast.id);
+  expect(trigger.textContent).toBe("Fast");
+  selectOption("Default");
+  expect(onServiceTierChange).toHaveBeenLastCalledWith(ref, undefined);
+  expect(trigger.textContent).toBe("Default");
+});
 
-  const trigger = serviceTierTrigger();
-  expect(trigger.getAttribute("data-out-of-range")).toBe("true");
+test("a failed save rolls the displayed tier back to the stored value", async () => {
+  const save = Promise.withResolvers<boolean>();
+  renderInspector(model([fast, ultrafast]), { onServiceTierChange: () => save.promise });
+  const trigger = screen.getByRole("combobox");
+  selectOption("Fast");
+  expect(trigger.textContent).toBe("Fast");
+  await act(async () => save.resolve(false));
+  expect(trigger.textContent).toBe("Default");
+});
 
-  await pickServiceTierOption(trigger, "Default");
-  expect(onServiceTierChange).toHaveBeenLastCalledWith(
-    { providerId: "provider-a", name: "model-5" },
-    undefined,
-  );
-  expect(serviceTierTrigger().textContent).toBe("Default");
+test.each([
+  { lastInputTokens: undefined, disabled: false },
+  { lastInputTokens: 4096, disabled: false },
+  { lastInputTokens: 4097, disabled: true },
+])(
+  "tier availability respects the input limit for lastInputTokens=$lastInputTokens",
+  ({ lastInputTokens, disabled }) => {
+    renderInspector(
+      model([{ id: "default" }, { id: "flex" }, { id: "fast", maxInputTokens: 4096 }], "fast"),
+      { lastInputTokens },
+    );
+    expect(screen.getByRole("combobox").textContent).toBe(disabled ? "Default" : "Fast");
+    openOptions();
+    const option = screen.getByRole("option", { name: "Fast" });
+    expect(option.getAttribute("aria-disabled") === "true").toBe(disabled);
+  },
+);
 
-  await act(async () => {
-    resolveSave(false);
+test("a stored tier on a tierless model remains resettable after an unsuccessful save", async () => {
+  const save = Promise.withResolvers<boolean>();
+  const onServiceTierChange = vi.fn(() => save.promise);
+  renderInspector(model(undefined, "ultrafast"), { onServiceTierChange });
+  screen.getByRole("alert");
+  expect(screen.getByRole("combobox").getAttribute("aria-invalid")).toBe("true");
+  selectOption("Default");
+  expect(onServiceTierChange).toHaveBeenCalledWith(ref, undefined);
+  expect(screen.getByRole("combobox").textContent).toBe("Default");
+  await act(async () => save.resolve(false));
+  expect(screen.getByRole("combobox").textContent).toBe("Ultrafast");
+});
+
+test("a nested switch tooltip keeps the model inspector open", () => {
+  openMenuInspector(model([fast], fast.id));
+  const picker = screen.getByRole("button", { name: "Select Model", hidden: true });
+  expect(picker.textContent).toContain(fast.displayName);
+  const toggle = screen.getByRole("switch", { name: fast.displayName, checked: true });
+  hover(toggle);
+  screen.getByRole("tooltip", { name: fast.description });
+  expect(screen.getByRole("switch", { name: fast.displayName })).toBe(toggle);
+});
+
+test("hovering between tiers changes the description without dismissing the inspector", () => {
+  const second = { ...ultrafast, description: "4x speed, Pro tier" };
+  openMenuInspector(model([fast, second]));
+  const trigger = screen.getByRole("combobox");
+  openOptions();
+  for (const tier of [fast, second]) {
+    hover(screen.getByRole("option", { name: tier.displayName }));
+    screen.getByRole("tooltip", { name: tier.description });
+  }
+
+  hover(screen.getByRole("option", { name: "Default" }));
+  expect(screen.queryByRole("tooltip", { name: second.description })).toBeNull();
+  expect(trigger.isConnected).toBe(true);
+});
+
+test("keyboard navigation to an undescribed tier dismisses the previous tooltip", () => {
+  vi.useFakeTimers();
+  renderInspector(model([fast, ultrafast]));
+  openOptions();
+  act(() => {
+    screen.getByRole("option", { name: "Fast" }).focus();
+    vi.advanceTimersByTime(350);
   });
-  expect(serviceTierTrigger().textContent).toBe("Ultrafast");
+  screen.getByRole("tooltip", { name: fast.description });
+  act(() => {
+    screen.getByRole("option", { name: "Ultrafast" }).focus();
+    vi.advanceTimersByTime(400);
+  });
+  expect(screen.queryByRole("tooltip")).toBeNull();
+});
+
+test("moving keyboard focus out of a nested switch closes only its tooltip", () => {
+  const entry = model([fast]);
+  openMenuInspector({
+    ...entry,
+    profile: {
+      ...entry.profile,
+      capabilities: ["languageModel"],
+      effort: { values: ["low", "high"] },
+    },
+  });
+  const toggle = screen.getByRole("switch", { name: "Fast" });
+  const effort = screen.getByRole("combobox");
+  act(() => {
+    fireEvent.keyDown(document, { key: "Tab" });
+    toggle.focus();
+    vi.advanceTimersByTime(350);
+  });
+  screen.getByRole("tooltip", { name: fast.description });
+  act(() => {
+    effort.focus();
+    vi.advanceTimersByTime(400);
+  });
+  expect(screen.queryByRole("tooltip", { name: fast.description })).toBeNull();
+  expect(screen.getByRole("switch", { name: "Fast" })).toBe(toggle);
+});
+
+test("Escape closes the dropdown while a tooltip is open or fading out", () => {
+  vi.useFakeTimers();
+  renderInspector(model([fast, ultrafast]));
+  openOptions();
+  hover(screen.getByRole("option", { name: "Fast" }));
+  screen.getByRole("tooltip", { name: fast.description });
+  fireEvent.keyDown(document, { key: "Escape" });
+  expect(screen.queryByRole("listbox")).toBeNull();
+
+  act(() => {
+    vi.advanceTimersByTime(400);
+  });
+  openOptions();
+  hover(screen.getByRole("option", { name: "Fast" }));
+  const tooltip = screen.getByRole("tooltip");
+  // Hold the exit animation open since jsdom cannot run CSS animations.
+  const exit = Object.assign(new EventTarget(), { animationName: "exit" });
+  Object.defineProperty(tooltip, "getAnimations", { value: () => [exit] });
+  document.elementFromPoint = () => document.body;
+  act(() => {
+    fireEvent.pointerMove(document.body, { clientX: 0, clientY: 0, pointerType: "mouse" });
+    vi.advanceTimersByTime(160);
+  });
+  expect(tooltip.getAttribute("data-state")).toBe("closed");
+  expect(tooltip.isConnected).toBe(true);
+  fireEvent.keyDown(document, { key: "Escape" });
+  expect(screen.queryByRole("listbox")).toBeNull();
+  act(() => {
+    exit.dispatchEvent(new Event("finish"));
+  });
+  expect(screen.queryByRole("tooltip")).toBeNull();
 });

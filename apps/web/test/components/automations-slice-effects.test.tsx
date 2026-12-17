@@ -4,7 +4,7 @@ import "./setup";
 
 import type { ReactNode } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { CreateAutomationDialog } from "@/components/create-automation-dialog";
 import { LaunchSplash } from "@/components/launch-splash";
@@ -19,33 +19,9 @@ import type {
 import type { ModelPickerModelProfile } from "@spiritagent/ui/model-picker";
 import { UiTestProviders } from "./ui-test-providers";
 
-const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
-
-beforeEach(() => {
-  HTMLElement.prototype.scrollIntoView = vi.fn();
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
-  );
-  vi.stubGlobal(
-    "IntersectionObserver",
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
-  );
-});
-
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
-  vi.unstubAllGlobals();
-  HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
 });
 
 function TestWrapper({ children }: { children: ReactNode }) {

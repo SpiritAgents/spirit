@@ -12,16 +12,6 @@ import type { HostApi } from "@/host-api";
 import { changeLanguage } from "@/lib/i18n";
 import type { DesktopLiveUpdate, DesktopSnapshot, SessionListItem } from "@spiritagent/api/types";
 
-function createDeferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
-
 function makeSnapshot(overrides?: {
   sessionId?: string;
   revision?: number;
@@ -72,7 +62,7 @@ describe("useLiveUpdates", () => {
 
     const busySnap = makeSnapshot({ sessionId: "session-1", revision: 1, isBusy: true });
     const idleSnap = makeSnapshot({ sessionId: "session-1", revision: 2, isBusy: false });
-    const listDeferred = createDeferred<SessionListItem[]>();
+    const listDeferred = Promise.withResolvers<SessionListItem[]>();
     const otherBusySessions = [
       { sessionId: "session-1", isBusy: false, isActive: true },
       { sessionId: "session-2", isBusy: true, isActive: false },
@@ -187,8 +177,8 @@ describe("useLiveUpdates", () => {
   it("ignores stale resyncFromFullSnapshot poll responses after unmount or api swap", async () => {
     const baseSnapshot = makeSnapshot({ sessionId: "session-1", revision: 1 });
     const staleFull = makeSnapshot({ sessionId: "session-1", revision: 99 });
-    const pollDeferred1 = createDeferred<DesktopSnapshot>();
-    const pollDeferred2 = createDeferred<DesktopSnapshot>();
+    const pollDeferred1 = Promise.withResolvers<DesktopSnapshot>();
+    const pollDeferred2 = Promise.withResolvers<DesktopSnapshot>();
 
     let dreamListener1: ((update: DesktopLiveUpdate) => void) | undefined;
     let dreamListener2: ((update: DesktopLiveUpdate) => void) | undefined;
@@ -302,7 +292,7 @@ describe("useLiveUpdates", () => {
   });
 
   it("releases localeSwitchInFlightRef and skips stale locale commit after unmount", async () => {
-    const syncLocaleDeferred = createDeferred<DesktopSnapshot>();
+    const syncLocaleDeferred = Promise.withResolvers<DesktopSnapshot>();
     const api = {
       kind: "electron",
       poll: vi.fn(async () => makeSnapshot()),

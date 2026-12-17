@@ -3,7 +3,7 @@
 import "./setup";
 
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { MarketplaceView } from "@/components/marketplace-view";
 import { ModelsSettingsPanel } from "@/components/settings/models/models-settings-panel";
@@ -18,46 +18,9 @@ import type {
 import { TooltipProvider } from "@spiritagent/ui/tooltip";
 import { UiTestProviders } from "./ui-test-providers";
 
-const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
-
-function createDeferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
-
-beforeEach(() => {
-  HTMLElement.prototype.scrollIntoView = vi.fn();
-  if (typeof globalThis.ResizeObserver === "undefined") {
-    globalThis.ResizeObserver = class ResizeObserver {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    };
-  }
-  if (typeof globalThis.IntersectionObserver === "undefined") {
-    globalThis.IntersectionObserver = class IntersectionObserver {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-      takeRecords() {
-        return [];
-      }
-      root = null;
-      rootMargin = "";
-      thresholds = [];
-    } as unknown as typeof IntersectionObserver;
-  }
-});
-
 afterEach(() => {
   vi.useRealTimers();
   cleanup();
-  HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
 });
 
 function makeSettings(): SettingsFormState {
@@ -274,7 +237,7 @@ describe("MarketplaceView state safety", () => {
   }
 
   test("tracks toggle-enabled busy state and falls back to all tab on source removal", async () => {
-    const toggleDeferred = createDeferred<void>();
+    const toggleDeferred = Promise.withResolvers<void>();
     const onSetExtensionEnabled = vi.fn(() => toggleDeferred.promise);
     const onRemoveMarketplaceSource = vi.fn(async () => {});
 

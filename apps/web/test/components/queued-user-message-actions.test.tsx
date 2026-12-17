@@ -9,14 +9,6 @@ import { QueuedUserMessageActions } from "@/components/queued-user-message-actio
 import { MessageCard } from "@/components/conversation/message-card";
 import type { ConversationMessageSnapshot } from "@spiritagent/api/types";
 
-class ObserverStub {
-  observe() {}
-  unobserve() {}
-  disconnect() {}
-}
-vi.stubGlobal("ResizeObserver", ObserverStub);
-vi.stubGlobal("IntersectionObserver", ObserverStub);
-
 test("renders a keyboard-focusable menu trigger and opens actions via keyboard", async () => {
   const onMoveUp = vi.fn();
   const onSendNow = vi.fn();

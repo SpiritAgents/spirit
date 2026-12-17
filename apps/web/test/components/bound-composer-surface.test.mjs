@@ -78,14 +78,10 @@ describe("buildBoundComposerSurfaceProps", () => {
       activeSessionReadOnly: false,
       useTranslucency: true,
       richInputRef: { current: null },
-      layoutMode: "adaptive-pill",
-      surfaceAppearance: "floating-frosted",
     });
 
     assert.equal(props.lastInputTokens, 420);
     assert.equal(props.canPickLocalFile, true);
-    assert.equal(props.layoutMode, "adaptive-pill");
-    assert.equal(props.surfaceAppearance, "floating-frosted");
 
     props.onAbort();
     props.onModelSelect(modelB);

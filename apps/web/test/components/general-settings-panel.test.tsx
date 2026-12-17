@@ -1,17 +1,9 @@
 /** @vitest-environment jsdom */
 
-if (typeof globalThis.ResizeObserver === "undefined") {
-  globalThis.ResizeObserver = class {
-    observe() {}
-    unobserve() {}
-    disconnect() {}
-  };
-}
-
 import "./setup";
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, expect, test, vi } from "vitest";
 
 import { GeneralSettingsPanel } from "@/components/settings/panels/general-settings-panel";
 import type { SettingsViewProps } from "@/components/settings/types";
@@ -46,49 +38,35 @@ function setMockDesktopPlatform(platform: "darwin" | "win32" | "linux" | undefin
 }
 
 afterEach(() => {
-  cleanup();
   setMockDesktopPlatform(undefined);
 });
 
-describe("GeneralSettingsPanel platform gating", () => {
-  test("hides Electron-only system notifications and tray switches on Web Host", () => {
-    setMockDesktopPlatform(undefined);
-    render(<GeneralSettingsPanel settings={BASE_SETTINGS} onSavePatch={vi.fn()} />);
+test("Web Host hides desktop-only settings", () => {
+  render(<GeneralSettingsPanel settings={BASE_SETTINGS} onSavePatch={vi.fn()} />);
+  expect(screen.queryByRole("switch")).toBeNull();
+});
 
-    expect(document.getElementById("settings-locale")).not.toBeNull();
-    expect(document.getElementById("settings-system-notifications")).toBeNull();
-    expect(document.getElementById("settings-tray-icon")).toBeNull();
-  });
+test("Linux exposes notifications without a tray switch", () => {
+  setMockDesktopPlatform("linux");
+  const onSavePatch = vi.fn();
+  render(<GeneralSettingsPanel settings={BASE_SETTINGS} onSavePatch={onSavePatch} />);
+  const onlySwitch = screen.getByRole("switch");
+  expect(onlySwitch).toBe(
+    screen.getByRole("switch", { name: i18n.t("settings.systemNotifications") }),
+  );
+  fireEvent.click(onlySwitch);
+  expect(onSavePatch).toHaveBeenCalledWith({ systemNotifications: false });
+});
 
-  test("hides the unsupported tray switch on Linux Desktop while keeping system notifications", () => {
-    setMockDesktopPlatform("linux");
-    render(<GeneralSettingsPanel settings={BASE_SETTINGS} onSavePatch={vi.fn()} />);
-
-    expect(document.getElementById("settings-locale")).not.toBeNull();
-    expect(document.getElementById("settings-system-notifications")).not.toBeNull();
-    expect(document.getElementById("settings-tray-icon")).toBeNull();
-  });
-
-  test("shows macOS menu-bar icon switch and saves trayIcon updates on darwin Desktop", () => {
-    setMockDesktopPlatform("darwin");
+test.each(["darwin", "win32"] as const)(
+  "%s exposes a platform-specific tray toggle",
+  (platform) => {
+    setMockDesktopPlatform(platform);
     const onSavePatch = vi.fn();
     render(<GeneralSettingsPanel settings={BASE_SETTINGS} onSavePatch={onSavePatch} />);
-
-    expect(document.getElementById("settings-system-notifications")).not.toBeNull();
-    const traySwitch = document.getElementById("settings-tray-icon");
-    expect(traySwitch).not.toBeNull();
-    expect(screen.getByText(i18n.t("settings.trayIcon.darwin"))).toBeTruthy();
-
-    fireEvent.click(traySwitch!);
+    screen.getByRole("switch", { name: i18n.t("settings.systemNotifications") });
+    const tray = screen.getByRole("switch", { name: i18n.t(`settings.trayIcon.${platform}`) });
+    fireEvent.click(tray);
     expect(onSavePatch).toHaveBeenCalledWith({ trayIcon: false });
-  });
-
-  test("shows Windows system tray icon switch on win32 Desktop", () => {
-    setMockDesktopPlatform("win32");
-    render(<GeneralSettingsPanel settings={BASE_SETTINGS} onSavePatch={vi.fn()} />);
-
-    expect(document.getElementById("settings-system-notifications")).not.toBeNull();
-    expect(document.getElementById("settings-tray-icon")).not.toBeNull();
-    expect(screen.getByText(i18n.t("settings.trayIcon.win32"))).toBeTruthy();
-  });
-});
+  },
+);

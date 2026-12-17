@@ -20,16 +20,6 @@ import {
 import type { HostApi } from "@/host-api";
 import type { WorkspaceReadTextFileResult } from "@spiritagent/api/types";
 
-function createDeferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
-
 function makeDocHarness() {
   const latest: { current: ReturnType<typeof useWorkspaceFileDocument> | null } = { current: null };
   function Harness(props: UseWorkspaceFileDocumentOptions) {
@@ -191,8 +181,8 @@ describe("useWorkspaceFileDocument effect regressions", () => {
   });
 
   test("background invalidation reload does not overwrite a newly selected file or in-flight user typing", async () => {
-    const reloadAForSwitch = createDeferred<WorkspaceReadTextFileResult>();
-    const reloadAForTyping = createDeferred<WorkspaceReadTextFileResult>();
+    const reloadAForSwitch = Promise.withResolvers<WorkspaceReadTextFileResult>();
+    const reloadAForTyping = Promise.withResolvers<WorkspaceReadTextFileResult>();
 
     let readCall = 0;
     const readWorkspaceTextFile = vi.fn((rel: string): Promise<WorkspaceReadTextFileResult> => {

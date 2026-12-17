@@ -13,19 +13,9 @@ import {
 } from "@spiritagent/ui/composer";
 import { useLocalFileAttachmentPreviews } from "@/hooks/useLocalFileAttachmentPreviews";
 
-function createDeferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
-
 describe("useLocalFileAttachmentPreviews", () => {
   test("does not storm-refetch when caller passes an inline setAttachments wrapper across re-renders", async () => {
-    const deferred = createDeferred<string | null>();
+    const deferred = Promise.withResolvers<string | null>();
     const reader = vi.fn(() => deferred.promise);
     let latestAttachments: ComposerLocalFileAttachmentView[] = [];
 
@@ -65,8 +55,8 @@ describe("useLocalFileAttachmentPreviews", () => {
   });
 
   test("handles concurrent multi-image loads without re-fetching still-pending images when the first completes", async () => {
-    const deferredA = createDeferred<string | null>();
-    const deferredB = createDeferred<string | null>();
+    const deferredA = Promise.withResolvers<string | null>();
+    const deferredB = Promise.withResolvers<string | null>();
     const reader = vi.fn((filePath: string) => {
       if (filePath.endsWith("multi-a.png")) {
         return deferredA.promise;
@@ -108,8 +98,8 @@ describe("useLocalFileAttachmentPreviews", () => {
   });
 
   test("does not re-fetch paths that resolved to null across sibling updates and re-renders", async () => {
-    const deferredFail = createDeferred<string | null>();
-    const deferredOk = createDeferred<string | null>();
+    const deferredFail = Promise.withResolvers<string | null>();
+    const deferredOk = Promise.withResolvers<string | null>();
     const reader = vi.fn((filePath: string) => {
       if (filePath.endsWith("null-fail.png")) {
         return deferredFail.promise;
@@ -166,10 +156,10 @@ describe("useLocalFileAttachmentPreviews", () => {
   });
 
   test("retries preview load when an attachment is removed during an in-flight null or rejected fetch and then re-attached", async () => {
-    const nullDeferred = createDeferred<string | null>();
-    const rejectDeferred = createDeferred<string | null>();
-    const retryNullDeferred = createDeferred<string | null>();
-    const retryRejectDeferred = createDeferred<string | null>();
+    const nullDeferred = Promise.withResolvers<string | null>();
+    const rejectDeferred = Promise.withResolvers<string | null>();
+    const retryNullDeferred = Promise.withResolvers<string | null>();
+    const retryRejectDeferred = Promise.withResolvers<string | null>();
 
     let nullCalls = 0;
     let rejectCalls = 0;
@@ -232,7 +222,7 @@ describe("useLocalFileAttachmentPreviews", () => {
   });
 
   test("does not call setAttachments when an in-flight preview resolves after unmount", async () => {
-    const deferred = createDeferred<string | null>();
+    const deferred = Promise.withResolvers<string | null>();
     const reader = vi.fn(() => deferred.promise);
     const setAttachments = vi.fn();
 

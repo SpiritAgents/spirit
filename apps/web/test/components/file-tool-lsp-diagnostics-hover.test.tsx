@@ -2,7 +2,7 @@
 
 import "./setup";
 
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 
 import type { LspWriteDiagnosticsUi } from "@spiritagent/agent-core";
@@ -11,14 +11,6 @@ import {
   FileToolLspDiagnosticsHoverTrigger,
 } from "@/components/file-tool-lsp-diagnostics-hover";
 import { TooltipProvider } from "@spiritagent/ui/tooltip";
-
-class ObserverStub {
-  observe() {}
-  unobserve() {}
-  disconnect() {}
-}
-vi.stubGlobal("ResizeObserver", ObserverStub);
-vi.stubGlobal("IntersectionObserver", ObserverStub);
 
 const originalElementFromPoint = document.elementFromPoint;
 
@@ -75,10 +67,8 @@ test("keeps diagnostics panel open when pointer moves onto scrollable list and i
   expect(onPointerEnter).toHaveBeenCalledTimes(1);
 
   const tooltip = await waitFor(() => screen.getByRole("tooltip"), { timeout: 1500 });
-  expect(tooltip.style.pointerEvents).not.toBe("none");
 
-  const list = tooltip.querySelector("ul");
-  expect(list).not.toBeNull();
+  const list = within(tooltip).getByRole("list");
   hitElement = list;
   fireEvent.pointerLeave(trigger, { relatedTarget: list });
   fireEvent.pointerMove(document, { clientX: 240, clientY: 40 });
@@ -90,9 +80,7 @@ test("keeps diagnostics panel open when pointer moves onto scrollable list and i
 
   expect(screen.getByRole("tooltip").textContent).toContain("L12:5");
 
-  if (list) {
-    fireEvent.wheel(list, { deltaY: 120 });
-  }
+  fireEvent.wheel(list, { deltaY: 120 });
   expect(onOuterWheel).not.toHaveBeenCalled();
 });
 

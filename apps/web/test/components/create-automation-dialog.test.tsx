@@ -3,52 +3,14 @@
 import "./setup";
 
 import type { ReactNode } from "react";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, test, vi } from "vitest";
 
 import { CreateAutomationDialog } from "@/components/create-automation-dialog";
 import { TooltipProvider } from "@spiritagent/ui/tooltip";
 import type { DesktopCreateAutomationRequest, DesktopSnapshot } from "@spiritagent/api/types";
 import type { ModelPickerModelProfile } from "@spiritagent/ui/model-picker";
 import { UiTestProviders } from "./ui-test-providers";
-
-const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
-
-function createDeferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
-
-beforeEach(() => {
-  HTMLElement.prototype.scrollIntoView = vi.fn();
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
-  );
-  vi.stubGlobal(
-    "IntersectionObserver",
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
-  );
-});
-
-afterEach(() => {
-  cleanup();
-  vi.unstubAllGlobals();
-  HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
-});
 
 const validModelRef = { providerId: "studio", name: "model-alpha" };
 const staleModelRef = { providerId: "studio", name: "removed-model" };
@@ -152,8 +114,8 @@ describe("CreateAutomationDialog", () => {
   });
 
   test("awaits onSubmit before closing, preserves draft on error, and closes on success", async () => {
-    const firstSubmit = createDeferred<void>();
-    const secondSubmit = createDeferred<void>();
+    const firstSubmit = Promise.withResolvers<void>();
+    const secondSubmit = Promise.withResolvers<void>();
     const onSubmit = vi
       .fn<(request: DesktopCreateAutomationRequest) => Promise<void>>()
       .mockImplementationOnce(() => firstSubmit.promise)

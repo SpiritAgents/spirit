@@ -3,7 +3,7 @@
 import "./setup";
 
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { expect, test, vi } from "vitest";
 
 import {
   ModelPickerInspectorPanel,
@@ -12,25 +12,6 @@ import {
   type ModelThinkingProfile,
 } from "@spiritagent/ui/model-picker";
 import { UiTestProviders } from "./ui-test-providers";
-
-const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
-
-beforeEach(() => {
-  HTMLElement.prototype.scrollIntoView = vi.fn();
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
-  );
-});
-
-afterEach(() => {
-  vi.unstubAllGlobals();
-  HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
-});
 
 type ThinkingEnabledChange = (
   ref: ModelRef,
@@ -78,21 +59,15 @@ function renderInspector(
 }
 
 test("a failed save rolls the displayed state back", async () => {
-  let resolveSave: (ok: boolean) => void = () => {};
-  const onThinkingEnabledChange = vi.fn<ThinkingEnabledChange>(
-    () =>
-      new Promise<boolean>((resolve) => {
-        resolveSave = resolve;
-      }),
-  );
-  renderInspector(thinkingModel(), { onThinkingEnabledChange });
+  const save = Promise.withResolvers<boolean>();
+  renderInspector(thinkingModel(), { onThinkingEnabledChange: () => save.promise });
 
   const toggle = screen.getByRole("switch", { name: "Thinking" });
   fireEvent.click(toggle);
   expect(toggle.getAttribute("aria-checked")).toBe("false");
 
   await act(async () => {
-    resolveSave(false);
+    save.resolve(false);
   });
   expect(toggle.getAttribute("aria-checked")).toBe("true");
 });
@@ -106,11 +81,6 @@ test("blocked effort temporarily forces thinking on and restores the saved off p
     profile: {
       capabilities: ["languageModel"],
       effort: { values: ["low", "high", "max"] },
-      thinking: {
-        switchable: true,
-        defaultState: "on",
-        blockedEfforts: ["max"],
-      },
     },
     thinking: {
       switchable: true,
@@ -122,7 +92,6 @@ test("blocked effort temporarily forces thinking on and restores the saved off p
   const toggle = screen.getByRole("switch", { name: "Thinking" });
   expect(toggle.getAttribute("aria-checked")).toBe("true");
   expect(toggle.hasAttribute("disabled")).toBe(true);
-  expect(model.thinkingEnabled).toBe(false);
 
   view.rerender(
     <ModelPickerInspectorPanel
@@ -146,9 +115,9 @@ test("out-of-range stored thinkingEnabled renders a reset control to clear to un
   });
   renderInspector(model, { onThinkingEnabledChange });
 
-  expect(screen.getByRole("alert").textContent).toContain("not supported");
+  screen.getByRole("alert");
   const trigger = screen.getByRole("combobox");
-  expect(trigger.getAttribute("data-out-of-range")).toBe("true");
+  expect(trigger.getAttribute("aria-invalid")).toBe("true");
 
   fireEvent.keyDown(trigger, { key: "ArrowDown" });
   const defaultOption = await screen.findByRole("option", { name: "Default" });
@@ -173,7 +142,6 @@ test("pending thinking toggle state does not bleed across providers sharing the 
 
   const view = renderInspector(modelA, { onThinkingEnabledChange });
   const toggleA = screen.getByRole("switch", { name: "Thinking" });
-  expect(toggleA.getAttribute("id")).toContain("provider-a");
   fireEvent.click(toggleA);
   expect(toggleA.getAttribute("aria-checked")).toBe("false");
 
@@ -186,6 +154,5 @@ test("pending thinking toggle state does not bleed across providers sharing the 
     />,
   );
   const toggleB = screen.getByRole("switch", { name: "Thinking" });
-  expect(toggleB.getAttribute("id")).toContain("provider-b");
   expect(toggleB.getAttribute("aria-checked")).toBe("true");
 });

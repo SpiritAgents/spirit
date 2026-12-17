@@ -60,19 +60,10 @@ beforeEach(() => {
       value: () => ({ length: 0, item: () => null }) as unknown as DOMRectList,
     },
   });
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
-  );
 });
 
 afterEach(() => {
   vi.restoreAllMocks();
-  vi.unstubAllGlobals();
 });
 
 test("mounting a skill chip preserves focus outside the editor", async () => {

@@ -20,14 +20,6 @@ function makeDelayTool(overrides: Partial<ToolBlockSnapshot> = {}): ToolBlockSna
 beforeEach(() => {
   vi.useFakeTimers();
   vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
-  );
-  vi.stubGlobal(
     "matchMedia",
     vi.fn(() => ({
       matches: true,

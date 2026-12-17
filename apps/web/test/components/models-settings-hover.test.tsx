@@ -2,8 +2,8 @@
 
 import "./setup";
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { expect, test, vi } from "vitest";
 
 import { ModelsSettingsPanel } from "@/components/settings/models/models-settings-panel";
 import type { SettingsFormState } from "@/components/settings/types";
@@ -14,26 +14,6 @@ import type {
   ProviderInspectedInstanceDto,
 } from "@spiritagent/api/types";
 import { UiTestProviders } from "./ui-test-providers";
-
-const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
-
-beforeEach(() => {
-  HTMLElement.prototype.scrollIntoView = vi.fn();
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
-  );
-});
-
-afterEach(() => {
-  cleanup();
-  vi.unstubAllGlobals();
-  HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
-});
 
 test("reconnecting a 0-model provider pre-fills existingConfig and manual providers can add models to the existing instance", async () => {
   const manualContribution: ProviderContributionSummaryDto = {

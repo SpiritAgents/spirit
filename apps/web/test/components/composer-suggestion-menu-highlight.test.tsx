@@ -14,14 +14,6 @@ import type { SkillSlashSuggestion } from "@spiritagent/ui/composer";
 
 beforeEach(async () => {
   await i18n.changeLanguage("en-US");
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
-  );
 });
 
 const SLASH_ITEMS: SkillSlashSuggestion[] = [

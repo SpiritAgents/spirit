@@ -18,14 +18,6 @@ vi.mock("@/hooks/useAppearance", () => ({
 
 beforeEach(async () => {
   await i18n.changeLanguage("en-US");
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
-  );
 });
 
 function toolMessage(

@@ -117,8 +117,7 @@ export const ConversationPaneHost = memo(function ConversationPaneHost({
   const registerPaneComposerInsert = split.registerPaneComposerInsert;
   const registerPaneComposerControls = split.registerPaneComposerControls;
 
-  // Register this Pane's composer capabilities by paneId unconditionally; readers pick by focusedPaneId,
-  // non-focused Panes never write, so sibling effect execution order no longer affects the result
+  // Register by pane ID so focus routing is independent of sibling effect order.
   useEffect(() => {
     registerPaneComposerInsert(paneId, pane.composerInsertHandlers);
     return () => {
@@ -133,8 +132,7 @@ export const ConversationPaneHost = memo(function ConversationPaneHost({
     };
   }, [paneId, pane.composerControls, registerPaneComposerControls]);
 
-  // Publish live composer state for the currently focused pane so the fullscreen workspace tools
-  // floating composer stays bound to the exact same single source of truth.
+  // The full-screen composer shares the focused pane’s draft.
   useLayoutEffect(() => {
     if (!focusedPaneComposerStore || !isFocused) {
       return;

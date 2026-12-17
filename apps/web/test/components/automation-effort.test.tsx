@@ -4,7 +4,7 @@ import "./setup";
 
 import type { ReactNode } from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { expect, test, vi } from "vitest";
 
 import { AutomationSettingsPanel } from "@/components/automation-settings-panel";
 import { CreateAutomationDialog } from "@/components/create-automation-dialog";
@@ -17,33 +17,6 @@ import type {
 } from "@spiritagent/api/types";
 import type { ModelPickerModelProfile } from "@spiritagent/ui/model-picker";
 import { UiTestProviders } from "./ui-test-providers";
-
-const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
-
-beforeEach(() => {
-  HTMLElement.prototype.scrollIntoView = vi.fn();
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
-  );
-  vi.stubGlobal(
-    "IntersectionObserver",
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
-  );
-});
-
-afterEach(() => {
-  vi.unstubAllGlobals();
-  HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
-});
 
 const modelRef = { providerId: "studio", name: "model-alpha" };
 

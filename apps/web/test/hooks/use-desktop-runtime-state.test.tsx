@@ -40,16 +40,6 @@ vi.mock("@/hooks/desktop-runtime/helpers", async () => {
 
 import { useDesktopRuntime, type DesktopRuntime } from "@/hooks/useDesktopRuntime";
 
-function createDeferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
-
 function makeSnapshot(overrides?: {
   sessionId?: string;
   workspaceRoot?: string;
@@ -287,8 +277,8 @@ describe("useDesktopRuntime and useSessionRuntime state integrity", () => {
 
   test("ignores stale out-of-order refreshSessions responses and rejections", async () => {
     const { api } = createMockHostApi("electron", makeSnapshot());
-    const first = createDeferred<SessionListItem[]>();
-    const second = createDeferred<SessionListItem[]>();
+    const first = Promise.withResolvers<SessionListItem[]>();
+    const second = Promise.withResolvers<SessionListItem[]>();
     api.listSessions.mockResolvedValueOnce([]);
     mockHostApi = api;
     mockHostReady = true;
@@ -324,8 +314,8 @@ describe("useDesktopRuntime and useSessionRuntime state integrity", () => {
     });
     expect(harness.runtime.sessions.map((s) => s.sessionId)).toEqual(["session-new"]);
 
-    const slowFail = createDeferred<SessionListItem[]>();
-    const fastOk = createDeferred<SessionListItem[]>();
+    const slowFail = Promise.withResolvers<SessionListItem[]>();
+    const fastOk = Promise.withResolvers<SessionListItem[]>();
     api.listSessions.mockReturnValueOnce(slowFail.promise);
     api.listSessions.mockReturnValueOnce(fastOk.promise);
 
@@ -355,8 +345,8 @@ describe("useDesktopRuntime and useSessionRuntime state integrity", () => {
   test("serializes overlapping saveSettingsPatch calls, preserves in-flight fields including uiLocale, and rolls back to host-confirmed values", async () => {
     const initial = makeSnapshot({ dreamEnabled: false, lspEnabled: true, revision: 1 });
     const { api, emitDreamSnapshot } = createMockHostApi("electron", initial);
-    const firstSave = createDeferred<DesktopSnapshot>();
-    const secondSave = createDeferred<DesktopSnapshot>();
+    const firstSave = Promise.withResolvers<DesktopSnapshot>();
+    const secondSave = Promise.withResolvers<DesktopSnapshot>();
     mockHostApi = api;
     mockHostReady = true;
 
@@ -411,8 +401,8 @@ describe("useDesktopRuntime and useSessionRuntime state integrity", () => {
     expect(harness.runtime.settings.lspEnabled).toBe(false);
 
     // Two disjoint concurrent failing saves must roll back BOTH fields cleanly.
-    const disjointFail1 = createDeferred<DesktopSnapshot>();
-    const disjointFail2 = createDeferred<DesktopSnapshot>();
+    const disjointFail1 = Promise.withResolvers<DesktopSnapshot>();
+    const disjointFail2 = Promise.withResolvers<DesktopSnapshot>();
     api.updateConfig.mockReturnValueOnce(disjointFail1.promise);
     api.updateConfig.mockReturnValueOnce(disjointFail2.promise);
 
@@ -433,8 +423,8 @@ describe("useDesktopRuntime and useSessionRuntime state integrity", () => {
     expect(harness.runtime.settings.lspEnabled).toBe(false);
 
     // Rapid same-field double-toggle failures must roll back to the host-confirmed value (true), not S1's unconfirmed false.
-    const toggleFail1 = createDeferred<DesktopSnapshot>();
-    const toggleFail2 = createDeferred<DesktopSnapshot>();
+    const toggleFail1 = Promise.withResolvers<DesktopSnapshot>();
+    const toggleFail2 = Promise.withResolvers<DesktopSnapshot>();
     api.updateConfig.mockReturnValueOnce(toggleFail1.promise);
     api.updateConfig.mockReturnValueOnce(toggleFail2.promise);
 
@@ -493,7 +483,7 @@ describe("useDesktopRuntime and useSessionRuntime state integrity", () => {
 
   test("drops stale setVisiblePaneSessions response when navigation advances during await", async () => {
     const { api } = createMockHostApi("electron", makeSnapshot({ sessionId: "session-1" }));
-    const paneDeferred = createDeferred<DesktopSnapshot>();
+    const paneDeferred = Promise.withResolvers<DesktopSnapshot>();
     mockHostApi = api;
     mockHostReady = true;
 
@@ -558,8 +548,8 @@ describe("useDesktopRuntime and useSessionRuntime state integrity", () => {
       revision: 1,
     });
     const { api } = createMockHostApi("electron", initial);
-    const firstModelSave = createDeferred<DesktopSnapshot>();
-    const secondModelSave = createDeferred<DesktopSnapshot>();
+    const firstModelSave = Promise.withResolvers<DesktopSnapshot>();
+    const secondModelSave = Promise.withResolvers<DesktopSnapshot>();
     mockHostApi = api;
     mockHostReady = true;
 
@@ -603,7 +593,7 @@ describe("useDesktopRuntime and useSessionRuntime state integrity", () => {
     expect(harness.runtime.settings.activeModel.name).toBe("model-a");
 
     // Stale rewindAndSubmitMessage must not overwrite a session opened while rewind was in flight.
-    const rewindDeferred = createDeferred<DesktopSnapshot>();
+    const rewindDeferred = Promise.withResolvers<DesktopSnapshot>();
     api.rewindAndSubmitMessage.mockReturnValueOnce(rewindDeferred.promise);
     api.openSession.mockResolvedValueOnce(makeSnapshot({ sessionId: "session-2", revision: 4 }));
 
@@ -651,7 +641,7 @@ describe("useDesktopRuntime and useSessionRuntime state integrity", () => {
       "electron",
       makeSnapshot({ sessionId: "session-1", revision: 1 }),
     );
-    const openDeferred = createDeferred<DesktopSnapshot>();
+    const openDeferred = Promise.withResolvers<DesktopSnapshot>();
     mockHostApi = api;
     mockHostReady = true;
 
@@ -758,7 +748,7 @@ describe("useDesktopRuntime and useSessionRuntime state integrity", () => {
     expect(api.listSessions.mock.calls.length).toBeGreaterThan(listCallsBefore);
 
     // While forkSession is in flight, un-tagged dream pushes must be suppressed.
-    const forkDeferred = createDeferred<DesktopSnapshot>();
+    const forkDeferred = Promise.withResolvers<DesktopSnapshot>();
     api.forkSession.mockReturnValueOnce(forkDeferred.promise);
 
     let forkPromise!: Promise<boolean>;
@@ -811,7 +801,7 @@ describe("useDesktopRuntime and useSessionRuntime state integrity", () => {
     });
 
     const { api, emitDreamSnapshot } = createMockHostApi("electron", bootstrapSnapshot);
-    const catalogDeferred = createDeferred<{ items: [] }>();
+    const catalogDeferred = Promise.withResolvers<{ items: [] }>();
     api.providerListCatalog = vi.fn(
       () => catalogDeferred.promise,
     ) as unknown as HostApi["providerListCatalog"];
@@ -888,7 +878,7 @@ describe("useDesktopRuntime and useSessionRuntime state integrity", () => {
     });
 
     const { api, emitDreamSnapshot } = createMockHostApi("web", webBootstrapSnapshot);
-    const catalogDeferred = createDeferred<{ items: [] }>();
+    const catalogDeferred = Promise.withResolvers<{ items: [] }>();
     api.providerListCatalog = vi.fn(
       () => catalogDeferred.promise,
     ) as unknown as HostApi["providerListCatalog"];

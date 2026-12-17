@@ -622,26 +622,6 @@ export function ConversationList({
     [conversationRenderItems, messages],
   );
 
-  // Do not override shouldAdjustScrollPositionOnItemSizeChange, and do not use anchorTo:'end':
-  // virtual-core 3.17.x's default policy already has "first-measure compensation / skip backward
-  // re-measurement" built in; overriding it (isScrolling always false) in the last experiment was
-  // exactly the root cause of the jump-on-scroll-up; anchorTo:'end''s wasAtEnd path bypasses
-  // shouldAdjust and rewrites scrollTop directly (logs in the stash experiment), so it is dropped too.
-  //
-  // directDomUpdates: container height and row offsets are written to the DOM synchronously in
-  // onChange (inside the RO callback). When an inline collapsing card animation changes row height
-  // frame by frame, React's async re-render leaves totalSize/translateY one frame behind; during
-  // that window pinning to the bottom is a no-op (scrollHeight unchanged), so the group row's
-  // bottom edge dips then bounces back (measured 10px jump + ±1px per frame) — i.e. "while a
-  // card pinned at the bottom expands, nested cards and the cards below shake vertically".
-  // Direct writes make row-height changes, container growth, and the pin in onChange land in the
-  // same frame.
-  //
-  // The pin in onChange must be gated on totalSize changes: onChange also fires for pure
-  // scrolling, and stick happens to re-engage when the user scrolls down into the 48px threshold;
-  // without the gate, the next scroll notification would immediately slam the viewport to the
-  // bottom (measured forced pulls from 14~17px above the bottom) — i.e. "scrolling down but not
-  // yet at the bottom suddenly jumps to the bottom".
   const lastPinnedTotalSizeRef = useRef(-1);
   const suppressTailPinRef = useRef(false);
   const syncSendTopLayoutRef = useRef(syncSendTopLayout);
@@ -657,8 +637,10 @@ export function ConversationList({
     estimateSize,
     overscan: 8,
     scrollMargin,
+    // Update row positions and container height before pinning in the same animation frame.
     directDomUpdates: true,
     onChange: (instance) => {
+      // Scroll-only notifications near the bottom must not pull the reader to the end.
       const totalSize = instance.getTotalSize();
       if (totalSize === lastPinnedTotalSizeRef.current) {
         return;
@@ -672,10 +654,8 @@ export function ConversationList({
     },
   });
 
-  // Preserve TanStack Virtual's default scroll-adjustment policy for normal rows, while enabling
-  // same-frame scroll-anchor compensation for rows undergoing an async embedded-block height change
-  // (Mermaid diagram resolution, MCP App size-changed) above the viewport top edge—even when
-  // scrollDirection is "backward".
+  // Async blocks above the viewport need compensation even during backward scrolling.
+  // Keep the default adjustment policy for ordinary rows.
   virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (item, _delta, instance) => {
     const now = performance.now();
     const pending = pendingAsyncResizeByKeyRef.current.get(item.key);
@@ -1048,13 +1028,7 @@ export function ConversationList({
   const virtualItems = virtualizer.getVirtualItems();
   const virtualTotalSize = virtualizer.getTotalSize();
 
-  // Tail-following must synchronously re-pin on every commit where totalSize changes: card height
-  // animations cause multiple layout feedback rounds per frame (row-height change → re-measure →
-  // re-rendered totalSize), and the browser RO has a loop limit beyond which notifications are
-  // deferred to the next frame; relying only on the stream tail's content RO to pin would let some
-  // frames paint with unpinned drift (measured 4~17px oscillation — i.e. "while a bottom-pinned
-  // card expands, cards shake vertically"). The layout effect runs in the same JS task as this
-  // reflow and is unaffected by the RO loop limit; it is a no-op when not tail-following.
+  // ResizeObserver may defer notifications for animated rows. Pin before this commit paints.
   useLayoutEffect(() => {
     syncSendTopLayoutRef.current?.();
     pinScrollToTail();
@@ -1063,10 +1037,7 @@ export function ConversationList({
   return (
     <div
       data-spirit-surface="conversation-list-shell"
-      // overflow-x must be clip, not hidden: hidden computes overflow-y as auto, and during
-      // streaming virtual rows measure before totalSize commits, briefly overflowing the sizing
-      // container, so the shell would flash a native scrollbar and squeeze the layout narrower;
-      // clip does not create a scroll container, and x-axis clipping behavior is unchanged.
+      // overflow-x-hidden would create a vertical scroll container while rows are measured.
       className={cn(
         "mx-auto w-full overflow-x-clip pt-6 sm:pt-7",
         CONVERSATION_GUTTER_X,
@@ -1083,8 +1054,7 @@ export function ConversationList({
             ) : null}
             <div
               key={`${sessionId || "__no-session__"}:${conversationListScopeKey}:e${conversationListRemountEpoch}`}
-              // directDomUpdates: container height and row transforms are written directly by the
-              // virtualizer; JSX must not set height / translateY again (see the useVirtualizer comment above).
+              // The virtualizer owns container height and row transforms.
               ref={(el) => {
                 sizingRef.current = el;
                 virtualizer.containerRef(el);
@@ -1097,11 +1067,7 @@ export function ConversationList({
                   key={virtualItem.key}
                   ref={(el) => {
                     virtualizer.measureElement(el);
-                    // For rows mounted mid-scroll, virtual-core skips synchronous measurement
-                    // (when isScrolling and no scrollState it only registers RO); measurement and
-                    // scrollTop compensation are deferred until after paint.
-                    // When not scrolling, measureElement already resizeItem'ed synchronously; do not
-                    // call it again.
+                    // During scrolling, measureElement defers measurement until after paint.
                     if (el && virtualizer.isScrolling) {
                       virtualizer.resizeItem(virtualItem.index, el.offsetHeight);
                     }
@@ -1114,9 +1080,7 @@ export function ConversationList({
                       conversationRenderItems,
                       messages,
                     ),
-                    // translateY (written directly by the virtualizer) makes the row wrapper its own
-                    // stacking context, so the in-card z-40 cannot escape to compete with the z-30
-                    // rewind overlay; rewind rows must be promoted in z at the wrapper level.
+                    // A transformed row creates a stacking context. Raise the row above the rewind overlay.
                     ...(rewindDraft &&
                     (() => {
                       const item = conversationRenderItems[virtualItem.index];

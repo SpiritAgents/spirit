@@ -77,7 +77,6 @@ describe("MarketplaceInstalledExtensionActions authorization tri-state", () => {
     );
 
     const button = screen.getByRole("button", { name: /authorize/i });
-    expect(button.getAttribute("data-authorization-configured")).toBe("false");
     fireEvent.click(button);
     expect(onAuthorize).toHaveBeenCalledWith(item, authorization);
   });

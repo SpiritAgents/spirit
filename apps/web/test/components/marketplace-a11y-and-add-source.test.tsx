@@ -2,8 +2,8 @@
 
 import "./setup";
 
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, test, vi } from "vitest";
 
 import { MarketplaceAddSourceDialog } from "@/components/marketplace-add-source-dialog";
 import { MarketplaceView } from "@/components/marketplace-view";
@@ -13,47 +13,6 @@ import type {
 } from "@spiritagent/api/types";
 import { TooltipProvider } from "@spiritagent/ui/tooltip";
 import { UiTestProviders } from "./ui-test-providers";
-
-const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
-
-function createDeferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
-
-beforeEach(() => {
-  HTMLElement.prototype.scrollIntoView = vi.fn();
-  if (typeof globalThis.ResizeObserver === "undefined") {
-    globalThis.ResizeObserver = class ResizeObserver {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    };
-  }
-  if (typeof globalThis.IntersectionObserver === "undefined") {
-    globalThis.IntersectionObserver = class IntersectionObserver {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-      takeRecords() {
-        return [];
-      }
-      root = null;
-      rootMargin = "";
-      thresholds = [];
-    } as unknown as typeof IntersectionObserver;
-  }
-});
-
-afterEach(() => {
-  cleanup();
-  HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
-});
 
 function makeUncategorizedEntry(
   id: string,
@@ -142,7 +101,7 @@ describe("MarketplaceView keyboard navigation", () => {
 
 describe("MarketplaceAddSourceDialog busy guard and error alert", () => {
   test("ignores duplicate Enter submits and blocks dismissal while busy, and announces errors with role=alert", async () => {
-    const deferred = createDeferred<void>();
+    const deferred = Promise.withResolvers<void>();
     const onSubmit = vi
       .fn<(request: { locator: string; ref?: string }) => Promise<void>>()
       .mockImplementationOnce(() => deferred.promise);

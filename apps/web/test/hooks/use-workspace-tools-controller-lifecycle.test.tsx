@@ -17,22 +17,6 @@ import type {
   DesktopWorkspaceToolsSnapshot,
 } from "@spiritagent/api/types";
 
-type Deferred<T> = {
-  promise: Promise<T>;
-  resolve(value: T): void;
-  reject(error: unknown): void;
-};
-
-function createDeferred<T>(): Deferred<T> {
-  let resolve!: (value: T) => void;
-  let reject!: (error: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
-
 type ProbeResult = {
   controller: ReturnType<typeof useWorkspaceToolsController>;
   toolsOpen: boolean;
@@ -78,8 +62,8 @@ describe("useWorkspaceToolsController lifecycle", () => {
       { id: "terminal-1", kind: "built-in", builtInKind: "terminal" },
     ];
 
-    const firstPersist = createDeferred<DesktopWorkspaceToolsSnapshot>();
-    const secondPersist = createDeferred<DesktopWorkspaceToolsSnapshot>();
+    const firstPersist = Promise.withResolvers<DesktopWorkspaceToolsSnapshot>();
+    const secondPersist = Promise.withResolvers<DesktopWorkspaceToolsSnapshot>();
     const syncWorkspaceToolTabs = vi
       .fn<DesktopRuntime["syncWorkspaceToolTabs"]>()
       .mockReturnValueOnce(firstPersist.promise)
@@ -174,8 +158,8 @@ describe("useWorkspaceToolsController lifecycle", () => {
       { id: "terminal-1", kind: "built-in", builtInKind: "terminal" },
     ];
 
-    const firstPersist = createDeferred<DesktopWorkspaceToolsSnapshot>();
-    const secondPersist = createDeferred<DesktopWorkspaceToolsSnapshot>();
+    const firstPersist = Promise.withResolvers<DesktopWorkspaceToolsSnapshot>();
+    const secondPersist = Promise.withResolvers<DesktopWorkspaceToolsSnapshot>();
     const syncWorkspaceToolTabs = vi
       .fn<DesktopRuntime["syncWorkspaceToolTabs"]>()
       .mockReturnValueOnce(firstPersist.promise)

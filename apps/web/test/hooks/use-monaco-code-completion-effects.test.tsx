@@ -5,16 +5,6 @@ import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type * as Monaco from "monaco-editor/esm/vs/editor/editor.api";
 
-function createDeferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
-
 const { mockApiRef, mockRegisterInlineProvider } = vi.hoisted(() => ({
   mockApiRef: {
     current: {
@@ -171,9 +161,9 @@ afterEach(() => {
 
 describe("useMonacoCodeCompletion effect regressions", () => {
   test("isolates fetch queue per effect lifecycle so stale relativePath never drains next lifecycle's pending fetch", async () => {
-    const reqA = createDeferred<{ operations: [] }>();
-    const reqB1 = createDeferred<{ operations: [] }>();
-    const reqB2 = createDeferred<{ operations: [] }>();
+    const reqA = Promise.withResolvers<{ operations: [] }>();
+    const reqB1 = Promise.withResolvers<{ operations: [] }>();
+    const reqB2 = Promise.withResolvers<{ operations: [] }>();
 
     const requestedPaths: string[] = [];
     mockApiRef.current.requestCodeCompletion = vi.fn((req: { relativePath: string }) => {

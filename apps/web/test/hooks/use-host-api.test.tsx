@@ -17,16 +17,6 @@ vi.mock("@/host-api", () => ({
 
 import { resetHostApiStoreForTests, useHostApi, type HostApiState } from "@/hooks/useHostApi";
 
-function createDeferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
-
 describe("useHostApi singleton store", () => {
   beforeEach(() => {
     resetHostApiStoreForTests();
@@ -38,7 +28,7 @@ describe("useHostApi singleton store", () => {
   });
 
   it("shares a single HostApi instance across consumers and initializes late consumers synchronously", async () => {
-    const deferred = createDeferred<HostApi>();
+    const deferred = Promise.withResolvers<HostApi>();
     const fakeApi = { kind: "web" } as unknown as HostApi;
     createHostApiMock.mockReturnValueOnce(deferred.promise);
 
@@ -89,8 +79,8 @@ describe("useHostApi singleton store", () => {
   });
 
   it("ignores stale resolutions, rejections, and sync-throw microtasks from before resetHostApiStoreForTests", async () => {
-    const staleResolveDeferred = createDeferred<HostApi>();
-    const freshResolveDeferred = createDeferred<HostApi>();
+    const staleResolveDeferred = Promise.withResolvers<HostApi>();
+    const freshResolveDeferred = Promise.withResolvers<HostApi>();
     const staleApi = { kind: "electron" } as unknown as HostApi;
     const freshApi = { kind: "web" } as unknown as HostApi;
 
@@ -131,8 +121,8 @@ describe("useHostApi singleton store", () => {
     second.unmount();
     resetHostApiStoreForTests();
 
-    const staleRejectDeferred = createDeferred<HostApi>();
-    const freshAfterRejectDeferred = createDeferred<HostApi>();
+    const staleRejectDeferred = Promise.withResolvers<HostApi>();
+    const freshAfterRejectDeferred = Promise.withResolvers<HostApi>();
     createHostApiMock.mockReturnValueOnce(staleRejectDeferred.promise);
 
     function Consumer3() {
@@ -172,7 +162,7 @@ describe("useHostApi singleton store", () => {
     fifth.unmount();
     resetHostApiStoreForTests();
 
-    const freshAfterSyncThrowDeferred = createDeferred<HostApi>();
+    const freshAfterSyncThrowDeferred = Promise.withResolvers<HostApi>();
     createHostApiMock.mockReturnValueOnce(freshAfterSyncThrowDeferred.promise);
     let state6: HostApiState | undefined;
     let renderCount6 = 0;

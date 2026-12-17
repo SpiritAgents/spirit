@@ -11,8 +11,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-test("renders reverse-RPC showMessageBox dialog and replies with the selected button index", () => {
-  const onReply = vi.fn(async () => undefined);
+test("the dialog exposes the request and prevents dismissal while submitting the selected index", () => {
+  const onReply = vi.fn(() => new Promise<void>(() => {}));
   render(
     <ExtensionMessageBoxHost
       pendingRequests={[
@@ -24,98 +24,57 @@ test("renders reverse-RPC showMessageBox dialog and replies with the selected bu
             title: "Confirm Action",
             message: "Proceed with demo operation?",
             detail: "This runs on the daemon.",
-            buttons: ["Continue", "Cancel"],
-            defaultId: 0,
-            cancelId: 1,
+            buttons: ["Cancel", "Continue"],
+            defaultId: 1,
+            cancelId: 0,
           },
         },
       ]}
       onReply={onReply}
     />,
   );
-
-  expect(screen.getByText("Confirm Action")).toBeTruthy();
-  expect(screen.getByText("Proceed with demo operation?")).toBeTruthy();
-  expect(screen.getByText("This runs on the daemon.")).toBeTruthy();
-
+  const dialog = screen.getByRole("dialog", {
+    name: "Confirm Action",
+    description: "Proceed with demo operation?",
+  });
+  expect(dialog.textContent).toContain("This runs on the daemon.");
+  screen.getByRole("button", { name: "Close" });
   fireEvent.click(screen.getByRole("button", { name: "Continue" }));
   expect(onReply).toHaveBeenCalledWith({
     requestId: "mb-1",
     ok: true,
-    result: { response: 0 },
+    result: { response: 1 },
   });
+  expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
+  fireEvent.keyDown(dialog, { key: "Escape" });
+  expect(onReply).toHaveBeenCalledTimes(1);
 });
 
-test("executes reverse-RPC openExternal via window.open and replies once", () => {
-  const openSpy = vi.spyOn(window, "open").mockImplementation(() => null);
+test("opens only browser URLs and replies once per external request across renders", () => {
+  const open = vi.spyOn(window, "open").mockImplementation(() => null);
   const onReply = vi.fn(async () => undefined);
-
+  const request = {
+    requestId: "ext-1",
+    kind: "openExternal" as const,
+    extensionId: "personal/demo",
+    url: "https://example.com/auth",
+  };
   const { rerender } = render(
-    <ExtensionMessageBoxHost
-      pendingRequests={[
-        {
-          requestId: "ext-1",
-          kind: "openExternal",
-          extensionId: "personal/demo",
-          url: "https://example.com/auth",
-        },
-      ]}
-      onReply={onReply}
-    />,
+    <ExtensionMessageBoxHost pendingRequests={[request]} onReply={onReply} />,
   );
-
-  expect(openSpy).toHaveBeenCalledTimes(1);
-  expect(openSpy).toHaveBeenCalledWith("https://example.com/auth", "_blank", "noopener,noreferrer");
-  expect(onReply).toHaveBeenCalledWith({ requestId: "ext-1", ok: true });
+  expect(open).toHaveBeenCalledWith(request.url, "_blank", "noopener,noreferrer");
+  expect(onReply).toHaveBeenCalledWith({ requestId: request.requestId, ok: true });
 
   rerender(
     <ExtensionMessageBoxHost
       pendingRequests={[
-        {
-          requestId: "ext-1",
-          kind: "openExternal",
-          extensionId: "personal/demo",
-          url: "https://example.com/auth",
-        },
+        { ...request },
+        { ...request, requestId: "ext-2", url: "file:///workspace/sample" },
       ]}
       onReply={onReply}
     />,
   );
-  expect(openSpy).toHaveBeenCalledTimes(1);
-});
-
-test("links dialog aria-describedby to DialogDescription and guards dismissal while submitting", () => {
-  const onReply = vi.fn(() => new Promise<void>(() => {}));
-  render(
-    <ExtensionMessageBoxHost
-      pendingRequests={[
-        {
-          requestId: "mb-2",
-          kind: "showMessageBox",
-          extensionId: "personal/demo",
-          messageBox: {
-            title: "Delete Resource",
-            message: "This action cannot be undone.",
-            buttons: ["Delete", "Cancel"],
-            defaultId: 0,
-            cancelId: 1,
-          },
-        },
-      ]}
-      onReply={onReply}
-    />,
-  );
-
-  const dialog = screen.getByRole("dialog");
-  const describedBy = dialog.getAttribute("aria-describedby");
-  expect(describedBy).toBeTruthy();
-  expect(document.getElementById(describedBy!)?.textContent).toBe("This action cannot be undone.");
-  expect(document.querySelector("[data-slot='dialog-close']")).toBeTruthy();
-
-  fireEvent.click(screen.getByRole("button", { name: "Delete" }));
-  expect(onReply).toHaveBeenCalledTimes(1);
-  expect(document.querySelector("[data-slot='dialog-close']")).toBeNull();
-
-  fireEvent.keyDown(dialog, { key: "Escape" });
-  expect(onReply).toHaveBeenCalledTimes(1);
+  expect(open).toHaveBeenCalledTimes(1);
+  expect(onReply).toHaveBeenCalledTimes(2);
+  expect(onReply).toHaveBeenCalledWith(expect.objectContaining({ requestId: "ext-2", ok: false }));
 });

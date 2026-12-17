@@ -1,17 +1,9 @@
 /** @vitest-environment jsdom */
 
-if (typeof globalThis.ResizeObserver === "undefined") {
-  globalThis.ResizeObserver = class {
-    observe() {}
-    unobserve() {}
-    disconnect() {}
-  };
-}
-
 import "./setup";
 
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { StrictMode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 vi.mock("@/components/workspace-files-tab", () => ({
@@ -42,7 +34,8 @@ import {
 import type { ModelPickerModelProfile } from "@spiritagent/ui/model-picker";
 
 import { ComposerDock } from "@/components/conversation/composer-dock";
-import type { ComposerDockSectionProps } from "@/components/conversation/conversation-view";
+import { useComposerDockFixture } from "./composer-dock-fixture";
+import { WorkspaceToolsFloatingComposer } from "@/components/workspace-tools-floating-composer";
 import { TooltipProvider } from "@spiritagent/ui/tooltip";
 import { WorkspaceToolsDock } from "@/components/workspace-tools-panel";
 import {
@@ -134,23 +127,145 @@ const filesTab: WorkspaceToolTab = {
   builtInKind: "files",
 };
 
+type ComposerRequests = {
+  pendingApproval?: PendingToolApprovalSnapshot;
+  pendingQuestions?: PendingQuestionsSnapshot;
+  submitApproval?: DesktopRuntime["submitApproval"];
+  submitQuestions?: DesktopRuntime["submitQuestions"];
+  onPaneKeyDown?: FocusedPaneComposerBinding["onPaneKeyDown"];
+};
+
+function useBinding({
+  pendingApproval,
+  pendingQuestions,
+  submitApproval = async () => {},
+  submitQuestions = async () => {},
+  onPaneKeyDown,
+}: ComposerRequests): FocusedPaneComposerBinding {
+  const [guidance, setGuidance] = useState("");
+  const [drafts, setDrafts] = useState<Record<string, QuestionDraft>>({});
+  const runtime = {
+    hostKind: "electron",
+    pickerModels: [modelAlpha],
+    pickerProviders: [{ id: "test-provider", name: "Test Provider" }],
+    pickerProviderCatalog: [],
+    settings: { activeModel: modelAlpha.ref },
+    busyAction: null,
+    approvalGuidance: guidance,
+    setApprovalGuidance: setGuidance,
+    submitApproval,
+    questionDrafts: drafts,
+    updateQuestionDraft(questionId: string, updater: (draft: QuestionDraft) => QuestionDraft) {
+      setDrafts((prev) => ({
+        ...prev,
+        [questionId]: updater(prev[questionId] ?? { selectedOptionIds: [], customText: "" }),
+      }));
+    },
+    submitQuestions,
+    skipQuestions: async () => {},
+    setActiveModel: () => {},
+    setModelEffort: async () => true,
+    setModelMode: async () => true,
+    setModelThinkingEnabled: async () => true,
+    setModelServiceTier: async () => true,
+    abortConversation: async () => {},
+  } as unknown as DesktopRuntime;
+  const snapshot = {
+    workspaceRoot: "/workspace",
+    activeSession: { sessionId: "session-1", readOnly: false },
+    config: { activeModel: modelAlpha.ref },
+    git: { isRepository: true, hasChanges: true, workingTreeLineDelta: { added: 5, removed: 1 } },
+    conversation: {
+      messages: [{ id: 1, role: "user", content: "Hello" }],
+      isBusy: true,
+      pendingToolApproval: pendingApproval,
+      pendingQuestions,
+      todos: { items: [{ title: "Run tests", status: "in_progress" }] },
+    },
+  } as unknown as DesktopSnapshot;
+  const composerDock = useComposerDockFixture({
+    composerBusy: true,
+    conversationInterruptible: true,
+    showPendingApprovalInComposer: Boolean(pendingApproval),
+    pendingApproval,
+    showPendingQuestionsInComposer: Boolean(pendingQuestions),
+    pendingQuestions,
+  });
+
+  return {
+    paneId: "pane-1",
+    sessionId: "session-1",
+    snapshot,
+    baseSnapshot: snapshot,
+    runtime,
+    workspaceTools: {} as WorkspaceToolsController,
+    activeSessionReadOnly: false,
+    composerDock,
+    onPaneKeyDown,
+  };
+}
+
+function SyncedDocks({
+  useTranslucency = false,
+  ...props
+}: ComposerRequests & { useTranslucency?: boolean }) {
+  const [tabs, setTabs] = useState<WorkspaceToolTab[]>([filesTab]);
+  const [activeTabId, setActiveTabId] = useState(filesTab.id);
+  const binding = useBinding(props);
+
+  return (
+    <TooltipProvider>
+      <UiTestProviders>
+        <ThreadSidebarChromeProvider>
+          <WorkspaceToolsChromeProvider>
+            <FocusedPaneComposerProvider>
+              <ChromeControls initialFullScreen />
+              <StaticBindingPublisher binding={binding} />
+              <div data-testid="conversation-dock-host">
+                <ComposerDock
+                  {...binding.composerDock}
+                  isEmptySession={false}
+                  snapshot={binding.snapshot}
+                  runtime={binding.runtime}
+                  activeSessionReadOnly={false}
+                  continueBusy={false}
+                  useTranslucency={useTranslucency}
+                />
+              </div>
+              <WorkspaceToolsDock
+                useTranslucency={useTranslucency}
+                workspaceRoot="/workspace"
+                sessionKey="session-1"
+                listExplorerChildren={noopListExplorerChildren}
+                readWorkspaceTextFile={noopReadTextFile}
+                writeWorkspaceTextFile={noopWriteTextFile}
+                readHostTextFile={noopReadTextFile}
+                writeHostTextFile={noopWriteTextFile}
+                tabs={tabs}
+                activeTabId={activeTabId}
+                onTabsChange={setTabs}
+                onActiveTabIdChange={setActiveTabId}
+                widthRatio={0.4}
+                onWidthRatioChange={() => {}}
+                readGitWorkingTree={noopReadGitWorkingTree}
+                readGitHistory={noopReadGitHistory}
+                readGitCommitMessage={noopReadGitCommitMessage}
+                submitGitChip={noopSubmitGitChip}
+              />
+            </FocusedPaneComposerProvider>
+          </WorkspaceToolsChromeProvider>
+        </ThreadSidebarChromeProvider>
+      </UiTestProviders>
+    </TooltipProvider>
+  );
+}
+
 describe("WorkspaceToolsFloatingComposer", () => {
   const originalGetBoundingClientRect = Range.prototype.getBoundingClientRect;
 
   beforeEach(() => {
     window.localStorage.clear();
-    Range.prototype.getBoundingClientRect = () =>
-      ({
-        top: 0,
-        right: 0,
-        bottom: 0,
-        left: 0,
-        width: 0,
-        height: 0,
-        x: 0,
-        y: 0,
-        toJSON: () => ({}),
-      }) as DOMRect;
+    Range.prototype.getBoundingClientRect = () => new DOMRect();
   });
 
   afterEach(() => {
@@ -271,7 +386,7 @@ describe("WorkspaceToolsFloatingComposer", () => {
     }
   });
 
-  test("renders a single frosted PendingApprovalCard above the floating Composer without duplicating hidden ComposerDock or double-triggering", () => {
+  test("transfers approval controls between docks and forwards each action once", () => {
     const submitApproval = vi.fn<DesktopRuntime["submitApproval"]>(async () => {});
     const pendingApproval: PendingToolApprovalSnapshot = {
       requestId: "req-approve-1",
@@ -281,229 +396,15 @@ describe("WorkspaceToolsFloatingComposer", () => {
       rememberTarget: { kind: "command", value: "pnpm test" },
     } as unknown as PendingToolApprovalSnapshot;
 
-    function ApprovalSyncHarness() {
-      const [tabs, setTabs] = useState<WorkspaceToolTab[]>([filesTab]);
-      const [activeTabId, setActiveTabId] = useState(filesTab.id);
-      const [guidance, setGuidance] = useState("");
-      const richInputRef = useRef<ComposerRichInputHandle | null>(null);
-
-      const runtime = {
-        hostKind: "electron",
-        pickerModels: [modelAlpha],
-        pickerProviders: [{ id: "test-provider", name: "Test Provider" }],
-        pickerProviderCatalog: [],
-        settings: { activeModel: modelAlpha.ref },
-        busyAction: null,
-        approvalGuidance: guidance,
-        setApprovalGuidance: setGuidance,
-        submitApproval,
-        questionDrafts: {},
-        updateQuestionDraft: () => {},
-        submitQuestions: async () => {},
-        skipQuestions: async () => {},
-        setActiveModel: () => {},
-        setModelEffort: async () => true,
-        setModelMode: async () => true,
-        setModelThinkingEnabled: async () => true,
-        setModelServiceTier: async () => true,
-        abortConversation: async () => {},
-      } as unknown as DesktopRuntime;
-
-      const snapshot = {
-        workspaceRoot: "/workspace",
-        activeSession: { sessionId: "session-1", readOnly: false },
-        config: { activeModel: modelAlpha.ref },
-        git: {
-          isRepository: true,
-          hasChanges: true,
-          workingTreeLineDelta: { added: 5, removed: 1 },
-        },
-        conversation: {
-          messages: [{ id: 1, role: "user", text: "Hello" }],
-          isBusy: true,
-          pendingToolApproval: pendingApproval,
-          todos: {
-            items: [{ title: "Run tests", status: "in_progress" as const }],
-          },
-        },
-      } as unknown as DesktopSnapshot;
-
-      const composerDock = {
-        composerDockRef: () => {},
-        doodleText: "",
-        showWorkspaceBindingControls: false,
-        composerSegments: emptySegments(),
-        onComposerSegmentsChange: () => {},
-        composerLocalFileAttachments: [],
-        onComposerLocalFileAttachmentsChange: () => {},
-        commitBusy: false,
-        rewindWarnings: [],
-        showPendingApprovalInComposer: true,
-        pendingApproval,
-        showPendingQuestionsInComposer: false,
-        pendingQuestions: null,
-        fileReferenceSelectedIndex: -1,
-        onFileReferenceSelectedIndexChange: () => {},
-        fileReferenceMenuView: "root",
-        atReferenceMenuItems: [],
-        onApplyFileReferenceSuggestion: () => {},
-        onApplySessionReferenceSuggestion: () => {},
-        onOpenAtReferenceSessions: () => {},
-        onBackAtReferenceMenu: () => {},
-        onDismissFileReferenceSuggestions: () => {},
-        activeFileReferenceQuery: undefined,
-        slashQuery: undefined,
-        slashSuggestions: [],
-        slashSelectedIndex: -1,
-        onSlashSelectedIndexChange: () => {},
-        onApplySlashSuggestionItem: () => {},
-        onDismissSlashSuggestions: () => {},
-        composerCursorCodeUnits: 0,
-        composerPlaceholder: "Ask anything",
-        composerCanSend: false,
-        composerHasPayload: false,
-        composerBusy: true,
-        conversationInterruptible: true,
-        composerBrowserElementAttachments: [],
-        onComposerBrowserElementAttachmentsChange: () => {},
-        onSubmitComposerMessage: () => {},
-        composerRichInputRef: richInputRef,
-        onMessageQuoteAddToThread: () => {},
-        onComposerKeyDown: () => {},
-        onComposerCursorCodeUnitsChange: () => {},
-        onInsertMentionTrigger: () => {},
-        onPickLocalFileFromPalette: () => {},
-        onInsertCommandTriggerFromPalette: () => {},
-        onRemoveLocalFileAttachment: () => {},
-        onComposerPaste: () => {},
-        onComposerDragOver: () => {},
-        onComposerDrop: () => {},
-        onOpenGitTab: () => {},
-      } as unknown as ComposerDockSectionProps;
-
-      const handlePaneKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
-        if (event.defaultPrevented || event.key !== "Enter") {
-          return;
-        }
-        if (
-          event.target instanceof HTMLElement &&
-          event.target.closest('button, a, input, textarea, select, [contenteditable="true"]')
-        ) {
-          return;
-        }
-        event.preventDefault();
-        void submitApproval({ kind: "allow" }, undefined, pendingApproval.requestId);
-      };
-
-      const noopSegmentsChange = () => {};
-
-      const binding: FocusedPaneComposerBinding = {
-        paneId: "pane-1",
-        sessionId: "session-1",
-        snapshot,
-        baseSnapshot: snapshot,
-        runtime,
-        workspaceTools: {} as WorkspaceToolsController,
-        activeSessionReadOnly: false,
-        composerDock,
-        onPaneKeyDown: handlePaneKeyDown,
-      };
-
-      return (
-        <TooltipProvider>
-          <UiTestProviders>
-            <ThreadSidebarChromeProvider>
-              <WorkspaceToolsChromeProvider>
-                <FocusedPaneComposerProvider>
-                  <ChromeControls initialFullScreen />
-                  <StaticBindingPublisher binding={binding} />
-                  <div data-testid="conversation-dock-host">
-                    <ComposerDock
-                      isEmptySession={false}
-                      doodleText=""
-                      showWorkspaceBindingControls={false}
-                      composerSegments={emptySegments()}
-                      onComposerSegmentsChange={noopSegmentsChange}
-                      composerLocalFileAttachments={[]}
-                      onComposerLocalFileAttachmentsChange={() => {}}
-                      snapshot={snapshot}
-                      runtime={runtime}
-                      commitBusy={false}
-                      activeSessionReadOnly={false}
-                      rewindWarnings={[]}
-                      showPendingApprovalInComposer
-                      pendingApproval={pendingApproval}
-                      showPendingQuestionsInComposer={false}
-                      pendingQuestions={undefined}
-                      fileReferenceSelectedIndex={-1}
-                      onFileReferenceSelectedIndexChange={() => {}}
-                      fileReferenceMenuView="root"
-                      atReferenceMenuItems={[]}
-                      onApplyFileReferenceSuggestion={() => {}}
-                      onApplySessionReferenceSuggestion={() => {}}
-                      onOpenAtReferenceSessions={() => {}}
-                      onBackAtReferenceMenu={() => {}}
-                      onDismissFileReferenceSuggestions={() => {}}
-                      activeFileReferenceQuery={undefined}
-                      slashQuery={undefined}
-                      slashSuggestions={[]}
-                      slashSelectedIndex={-1}
-                      onSlashSelectedIndexChange={() => {}}
-                      onApplySlashSuggestionItem={() => {}}
-                      onDismissSlashSuggestions={() => {}}
-                      composerCursorCodeUnits={0}
-                      composerPlaceholder="Ask anything"
-                      composerCanSend={false}
-                      composerHasPayload={false}
-                      composerBusy
-                      conversationInterruptible
-                      continueBusy={false}
-                      composerBrowserElementAttachments={[]}
-                      onComposerBrowserElementAttachmentsChange={() => {}}
-                      onSubmitComposerMessage={() => {}}
-                      composerRichInputRef={richInputRef}
-                      onComposerKeyDown={() => {}}
-                      onComposerCursorCodeUnitsChange={() => {}}
-                      onInsertMentionTrigger={() => {}}
-                      onPickLocalFileFromPalette={() => {}}
-                      onInsertCommandTriggerFromPalette={() => {}}
-                      onRemoveLocalFileAttachment={() => {}}
-                      onComposerPaste={() => {}}
-                      onComposerDragOver={() => {}}
-                      onComposerDrop={() => {}}
-                      useTranslucency
-                      onOpenGitTab={() => {}}
-                    />
-                  </div>
-                  <WorkspaceToolsDock
-                    useTranslucency
-                    workspaceRoot="/workspace"
-                    sessionKey="session-1"
-                    listExplorerChildren={noopListExplorerChildren}
-                    readWorkspaceTextFile={noopReadTextFile}
-                    writeWorkspaceTextFile={noopWriteTextFile}
-                    readHostTextFile={noopReadTextFile}
-                    writeHostTextFile={noopWriteTextFile}
-                    tabs={tabs}
-                    activeTabId={activeTabId}
-                    onTabsChange={setTabs}
-                    onActiveTabIdChange={setActiveTabId}
-                    widthRatio={0.4}
-                    onWidthRatioChange={() => {}}
-                    readGitWorkingTree={noopReadGitWorkingTree}
-                    readGitHistory={noopReadGitHistory}
-                    readGitCommitMessage={noopReadGitCommitMessage}
-                    submitGitChip={noopSubmitGitChip}
-                  />
-                </FocusedPaneComposerProvider>
-              </WorkspaceToolsChromeProvider>
-            </ThreadSidebarChromeProvider>
-          </UiTestProviders>
-        </TooltipProvider>
-      );
-    }
-
-    const { container } = render(<ApprovalSyncHarness />);
+    const onPaneKeyDown = vi.fn();
+    const { container } = render(
+      <SyncedDocks
+        useTranslucency
+        pendingApproval={pendingApproval}
+        submitApproval={submitApproval}
+        onPaneKeyDown={onPaneKeyDown}
+      />,
+    );
 
     const approvalCards = container.querySelectorAll(
       '[data-spirit-surface="pending-approval-card"]',
@@ -522,9 +423,11 @@ describe("WorkspaceToolsFloatingComposer", () => {
     expect(submitApproval).toHaveBeenCalledTimes(1);
     expect(submitApproval).toHaveBeenLastCalledWith({ kind: "allow" }, undefined, "req-approve-1");
 
-    // Pressing Enter on non-interactive area of floating card triggers pane-level Allow once.
     fireEvent.keyDown(approvalCards[0]!, { key: "Enter" });
-    expect(submitApproval).toHaveBeenCalledTimes(2);
+    expect(onPaneKeyDown).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ key: "Enter" }),
+    );
+    expect(submitApproval).toHaveBeenCalledOnce();
 
     fireEvent.click(screen.getByTestId("toggle-fullscreen"));
     const afterExitCards = container.querySelectorAll(
@@ -534,10 +437,10 @@ describe("WorkspaceToolsFloatingComposer", () => {
     expect(screen.getByTestId("conversation-dock-host").contains(afterExitCards[0]!)).toBe(true);
   });
 
-  test("renders frosted PendingQuestionsCard above floating Composer and preserves step and draft across fullscreen toggle", () => {
+  test("keeps the question step and draft when toggling fullscreen", () => {
     const submitQuestions = vi.fn(async () => {});
-    const skipQuestions = vi.fn(async () => {});
     const pendingQuestions: PendingQuestionsSnapshot = {
+      toolName: "ask_questions",
       toolCallId: "ask-questions-tool-1",
       request: {
         questions: [
@@ -558,219 +461,11 @@ describe("WorkspaceToolsFloatingComposer", () => {
           },
         ],
       },
-    } as unknown as PendingQuestionsSnapshot;
+    };
 
-    function QuestionsSyncHarness() {
-      const [tabs, setTabs] = useState<WorkspaceToolTab[]>([filesTab]);
-      const [activeTabId, setActiveTabId] = useState(filesTab.id);
-      const [drafts, setDrafts] = useState<Record<string, QuestionDraft>>({});
-      const richInputRef = useRef<ComposerRichInputHandle | null>(null);
-
-      const updateDraft = (
-        questionId: string,
-        updater: (draft: QuestionDraft) => QuestionDraft,
-      ) => {
-        setDrafts((prev) => ({
-          ...prev,
-          [questionId]: updater(prev[questionId] ?? { selectedOptionIds: [], customText: "" }),
-        }));
-      };
-
-      const runtime = {
-        hostKind: "electron",
-        pickerModels: [modelAlpha],
-        pickerProviders: [{ id: "test-provider", name: "Test Provider" }],
-        pickerProviderCatalog: [],
-        settings: { activeModel: modelAlpha.ref },
-        busyAction: null,
-        approvalGuidance: "",
-        setApprovalGuidance: () => {},
-        submitApproval: async () => {},
-        questionDrafts: drafts,
-        updateQuestionDraft: updateDraft,
-        submitQuestions,
-        skipQuestions,
-        setActiveModel: () => {},
-        setModelEffort: async () => true,
-        setModelMode: async () => true,
-        setModelThinkingEnabled: async () => true,
-        setModelServiceTier: async () => true,
-        abortConversation: async () => {},
-      } as unknown as DesktopRuntime;
-
-      const snapshot = {
-        workspaceRoot: "/workspace",
-        activeSession: { sessionId: "session-1", readOnly: false },
-        config: { activeModel: modelAlpha.ref },
-        git: { isRepository: true, hasChanges: false },
-        conversation: {
-          messages: [{ id: 1, role: "user", text: "Hello" }],
-          isBusy: true,
-          pendingQuestions,
-        },
-      } as unknown as DesktopSnapshot;
-
-      const composerDock = {
-        composerDockRef: () => {},
-        doodleText: "",
-        showWorkspaceBindingControls: false,
-        composerSegments: emptySegments(),
-        onComposerSegmentsChange: () => {},
-        composerLocalFileAttachments: [],
-        onComposerLocalFileAttachmentsChange: () => {},
-        commitBusy: false,
-        rewindWarnings: [],
-        showPendingApprovalInComposer: false,
-        pendingApproval: null,
-        showPendingQuestionsInComposer: true,
-        pendingQuestions,
-        fileReferenceSelectedIndex: -1,
-        onFileReferenceSelectedIndexChange: () => {},
-        fileReferenceMenuView: "root",
-        atReferenceMenuItems: [],
-        onApplyFileReferenceSuggestion: () => {},
-        onApplySessionReferenceSuggestion: () => {},
-        onOpenAtReferenceSessions: () => {},
-        onBackAtReferenceMenu: () => {},
-        onDismissFileReferenceSuggestions: () => {},
-        activeFileReferenceQuery: undefined,
-        slashQuery: undefined,
-        slashSuggestions: [],
-        slashSelectedIndex: -1,
-        onSlashSelectedIndexChange: () => {},
-        onApplySlashSuggestionItem: () => {},
-        onDismissSlashSuggestions: () => {},
-        composerCursorCodeUnits: 0,
-        composerPlaceholder: "Ask anything",
-        composerCanSend: false,
-        composerHasPayload: false,
-        composerBusy: true,
-        conversationInterruptible: true,
-        composerBrowserElementAttachments: [],
-        onComposerBrowserElementAttachmentsChange: () => {},
-        onSubmitComposerMessage: () => {},
-        composerRichInputRef: richInputRef,
-        onMessageQuoteAddToThread: () => {},
-        onComposerKeyDown: () => {},
-        onComposerCursorCodeUnitsChange: () => {},
-        onInsertMentionTrigger: () => {},
-        onPickLocalFileFromPalette: () => {},
-        onInsertCommandTriggerFromPalette: () => {},
-        onRemoveLocalFileAttachment: () => {},
-        onComposerPaste: () => {},
-        onComposerDragOver: () => {},
-        onComposerDrop: () => {},
-        onOpenGitTab: () => {},
-      } as unknown as ComposerDockSectionProps;
-
-      const noopSegmentsChange = () => {};
-
-      const binding: FocusedPaneComposerBinding = {
-        paneId: "pane-1",
-        sessionId: "session-1",
-        snapshot,
-        baseSnapshot: snapshot,
-        runtime,
-        workspaceTools: {} as WorkspaceToolsController,
-        activeSessionReadOnly: false,
-        composerDock,
-      };
-
-      return (
-        <TooltipProvider>
-          <UiTestProviders>
-            <ThreadSidebarChromeProvider>
-              <WorkspaceToolsChromeProvider>
-                <FocusedPaneComposerProvider>
-                  <ChromeControls initialFullScreen />
-                  <StaticBindingPublisher binding={binding} />
-                  <div data-testid="conversation-dock-host">
-                    <ComposerDock
-                      isEmptySession={false}
-                      doodleText=""
-                      showWorkspaceBindingControls={false}
-                      composerSegments={emptySegments()}
-                      onComposerSegmentsChange={noopSegmentsChange}
-                      composerLocalFileAttachments={[]}
-                      onComposerLocalFileAttachmentsChange={() => {}}
-                      snapshot={snapshot}
-                      runtime={runtime}
-                      commitBusy={false}
-                      activeSessionReadOnly={false}
-                      rewindWarnings={[]}
-                      showPendingApprovalInComposer={false}
-                      pendingApproval={undefined}
-                      showPendingQuestionsInComposer
-                      pendingQuestions={pendingQuestions}
-                      fileReferenceSelectedIndex={-1}
-                      onFileReferenceSelectedIndexChange={() => {}}
-                      fileReferenceMenuView="root"
-                      atReferenceMenuItems={[]}
-                      onApplyFileReferenceSuggestion={() => {}}
-                      onApplySessionReferenceSuggestion={() => {}}
-                      onOpenAtReferenceSessions={() => {}}
-                      onBackAtReferenceMenu={() => {}}
-                      onDismissFileReferenceSuggestions={() => {}}
-                      activeFileReferenceQuery={undefined}
-                      slashQuery={undefined}
-                      slashSuggestions={[]}
-                      slashSelectedIndex={-1}
-                      onSlashSelectedIndexChange={() => {}}
-                      onApplySlashSuggestionItem={() => {}}
-                      onDismissSlashSuggestions={() => {}}
-                      composerCursorCodeUnits={0}
-                      composerPlaceholder="Ask anything"
-                      composerCanSend={false}
-                      composerHasPayload={false}
-                      composerBusy
-                      conversationInterruptible
-                      continueBusy={false}
-                      composerBrowserElementAttachments={[]}
-                      onComposerBrowserElementAttachmentsChange={() => {}}
-                      onSubmitComposerMessage={() => {}}
-                      composerRichInputRef={richInputRef}
-                      onComposerKeyDown={() => {}}
-                      onComposerCursorCodeUnitsChange={() => {}}
-                      onInsertMentionTrigger={() => {}}
-                      onPickLocalFileFromPalette={() => {}}
-                      onInsertCommandTriggerFromPalette={() => {}}
-                      onRemoveLocalFileAttachment={() => {}}
-                      onComposerPaste={() => {}}
-                      onComposerDragOver={() => {}}
-                      onComposerDrop={() => {}}
-                      useTranslucency={false}
-                      onOpenGitTab={() => {}}
-                    />
-                  </div>
-                  <WorkspaceToolsDock
-                    useTranslucency={false}
-                    workspaceRoot="/workspace"
-                    sessionKey="session-1"
-                    listExplorerChildren={noopListExplorerChildren}
-                    readWorkspaceTextFile={noopReadTextFile}
-                    writeWorkspaceTextFile={noopWriteTextFile}
-                    readHostTextFile={noopReadTextFile}
-                    writeHostTextFile={noopWriteTextFile}
-                    tabs={tabs}
-                    activeTabId={activeTabId}
-                    onTabsChange={setTabs}
-                    onActiveTabIdChange={setActiveTabId}
-                    widthRatio={0.4}
-                    onWidthRatioChange={() => {}}
-                    readGitWorkingTree={noopReadGitWorkingTree}
-                    readGitHistory={noopReadGitHistory}
-                    readGitCommitMessage={noopReadGitCommitMessage}
-                    submitGitChip={noopSubmitGitChip}
-                  />
-                </FocusedPaneComposerProvider>
-              </WorkspaceToolsChromeProvider>
-            </ThreadSidebarChromeProvider>
-          </UiTestProviders>
-        </TooltipProvider>
-      );
-    }
-
-    const { container } = render(<QuestionsSyncHarness />);
+    const { container } = render(
+      <SyncedDocks pendingQuestions={pendingQuestions} submitQuestions={submitQuestions} />,
+    );
 
     const cards = container.querySelectorAll('[data-spirit-surface="pending-questions-card"]');
     expect(cards).toHaveLength(1);
@@ -798,6 +493,153 @@ describe("WorkspaceToolsFloatingComposer", () => {
     fireEvent.click(screen.getByTestId("toggle-fullscreen"));
     const doneButton = screen.getByRole("button", { name: /done/i });
     fireEvent.click(doneButton);
-    expect(submitQuestions).toHaveBeenCalledTimes(1);
+    expect(submitQuestions).toHaveBeenCalledExactlyOnceWith(undefined, pendingQuestions);
+  });
+});
+
+function makeApproval(requestId: string): PendingToolApprovalSnapshot {
+  return {
+    requestId,
+    toolName: "run_shell_command",
+    prompt: `Approve ${requestId}`,
+    shellCommand: "pnpm test",
+    rememberTarget: { kind: "command", value: "pnpm test" },
+  } as unknown as PendingToolApprovalSnapshot;
+}
+
+function makeQuestions(toolCallId: string): PendingQuestionsSnapshot {
+  return {
+    toolName: "ask_questions",
+    toolCallId,
+    request: {
+      questions: [
+        {
+          id: "q-1",
+          title: `Question ${toolCallId}`,
+          allowMultiple: false,
+          options: [{ id: "opt-1", label: "Continue" }],
+        },
+      ],
+    },
+  };
+}
+
+function FloatingComposerHarness(props: ComposerRequests) {
+  const binding = useBinding(props);
+  return (
+    <TooltipProvider>
+      <UiTestProviders>
+        <FocusedPaneComposerProvider>
+          <div data-testid="outside-click-target" />
+          <WorkspaceToolsFloatingComposer
+            visible
+            useTranslucency={false}
+            bindingOverride={binding}
+          />
+        </FocusedPaneComposerProvider>
+      </UiTestProviders>
+    </TooltipProvider>
+  );
+}
+
+describe("Automatic composer expansion", () => {
+  const originalGetBoundingClientRect = Range.prototype.getBoundingClientRect;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    Range.prototype.getBoundingClientRect = () => new DOMRect();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    Range.prototype.getBoundingClientRect = originalGetBoundingClientRect;
+  });
+
+  test("auto-expands immediately on new approval under StrictMode and is not swallowed by a same-tick reschedule", () => {
+    const { container, getByTestId, rerender } = render(
+      <StrictMode>
+        <FloatingComposerHarness />
+      </StrictMode>,
+    );
+
+    const floatingHost = container.querySelector(
+      '[data-spirit-surface="workspace-tools-floating-composer"]',
+    ) as HTMLElement;
+    expect(floatingHost.getAttribute("data-morph-phase")).toBe("expanded");
+
+    fireEvent.pointerDown(getByTestId("outside-click-target"));
+    act(() => {
+      vi.advanceTimersByTime(400);
+    });
+    expect(floatingHost.getAttribute("data-morph-phase")).toBe("collapsed");
+
+    // Deliver a new approval, then immediately re-render with another dependency change before any timer fires.
+    const approval = makeApproval("req-approve-1");
+    rerender(
+      <StrictMode>
+        <FloatingComposerHarness pendingApproval={approval} />
+      </StrictMode>,
+    );
+    rerender(
+      <StrictMode>
+        <FloatingComposerHarness
+          pendingApproval={approval}
+          pendingQuestions={makeQuestions("q-follow-up")}
+        />
+      </StrictMode>,
+    );
+
+    expect(["expanding", "expanded"]).toContain(floatingHost.getAttribute("data-morph-phase"));
+  });
+
+  test("auto-expands on brand-new pendingQuestions while keeping manual collapse for the same id", () => {
+    const { container, getByTestId, rerender } = render(
+      <StrictMode>
+        <FloatingComposerHarness />
+      </StrictMode>,
+    );
+
+    const floatingHost = container.querySelector(
+      '[data-spirit-surface="workspace-tools-floating-composer"]',
+    ) as HTMLElement;
+
+    fireEvent.pointerDown(getByTestId("outside-click-target"));
+    act(() => {
+      vi.advanceTimersByTime(400);
+    });
+    expect(floatingHost.getAttribute("data-morph-phase")).toBe("collapsed");
+
+    const q1 = makeQuestions("questions-1");
+    rerender(
+      <StrictMode>
+        <FloatingComposerHarness pendingQuestions={q1} />
+      </StrictMode>,
+    );
+    expect(["expanding", "expanded"]).toContain(floatingHost.getAttribute("data-morph-phase"));
+
+    act(() => {
+      vi.advanceTimersByTime(400);
+    });
+    expect(floatingHost.getAttribute("data-morph-phase")).toBe("expanded");
+
+    fireEvent.pointerDown(getByTestId("outside-click-target"));
+    act(() => {
+      vi.advanceTimersByTime(400);
+    });
+    expect(floatingHost.getAttribute("data-morph-phase")).toBe("collapsed");
+
+    rerender(
+      <StrictMode>
+        <FloatingComposerHarness pendingQuestions={q1} />
+      </StrictMode>,
+    );
+    expect(floatingHost.getAttribute("data-morph-phase")).toBe("collapsed");
+
+    rerender(
+      <StrictMode>
+        <FloatingComposerHarness pendingQuestions={makeQuestions("questions-2")} />
+      </StrictMode>,
+    );
+    expect(["expanding", "expanded"]).toContain(floatingHost.getAttribute("data-morph-phase"));
   });
 });

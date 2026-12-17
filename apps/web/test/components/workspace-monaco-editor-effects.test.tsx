@@ -3,16 +3,6 @@
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-function createDeferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
-
 type FakeEditor = {
   value: string;
   disposed: boolean;
@@ -44,7 +34,7 @@ type FakeEditor = {
 const { createdEditors, shikiDeferredRef, mockCreateEditor, mockEnsureMonacoShikiReady } =
   vi.hoisted(() => {
     const createdEditors: FakeEditor[] = [];
-    const shikiDeferredRef: { current: ReturnType<typeof createDeferred<void>> | null } = {
+    const shikiDeferredRef: { current: PromiseWithResolvers<void> | null } = {
       current: null,
     };
     const mockCreateEditor = vi.fn((container: HTMLElement, options: { value?: string }) => {
@@ -170,7 +160,7 @@ afterEach(() => {
 
 describe("WorkspaceMonacoEditor effect regressions", () => {
   test("reads latest initialText and baselineText after async ensureMonacoShikiReady resolves", async () => {
-    shikiDeferredRef.current = createDeferred<void>();
+    shikiDeferredRef.current = Promise.withResolvers<void>();
     const onDirtyChange = vi.fn();
 
     const { rerender } = render(
@@ -371,7 +361,7 @@ describe("WorkspaceMonacoEditor effect regressions", () => {
 
     // Defer creation of the replacement editor so we can inspect the exact commit
     // where relativePath changes alongside revealLocation, searchMatchRanges, and initialText.
-    shikiDeferredRef.current = createDeferred<void>();
+    shikiDeferredRef.current = Promise.withResolvers<void>();
 
     rerender(
       <WorkspaceMonacoEditor

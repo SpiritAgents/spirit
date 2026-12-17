@@ -1,4 +1,3 @@
-/** @vitest-environment jsdom — shared UI providers wrapper for component tests. */
 import type { ReactNode } from "react";
 
 import {

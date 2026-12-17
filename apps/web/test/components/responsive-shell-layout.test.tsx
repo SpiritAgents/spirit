@@ -122,7 +122,6 @@ function renderTools() {
             writeWorkspaceTextFile={async () => {}}
             readHostTextFile={async () => ({ text: "" })}
             writeHostTextFile={async () => {}}
-            plan={{ path: "", exists: false }}
             tabs={[{ id: "files-1", kind: "built-in", builtInKind: "files" }]}
             activeTabId="files-1"
             onTabsChange={() => {}}
@@ -160,20 +159,6 @@ describe("responsive shell layout", () => {
   beforeEach(() => {
     window.localStorage.clear();
     setViewportWidth(1200);
-    Object.defineProperty(window, "matchMedia", {
-      configurable: true,
-      writable: true,
-      value: vi.fn().mockImplementation((query: string) => ({
-        matches: false,
-        media: query,
-        onchange: null,
-        addEventListener: vi.fn(),
-        removeEventListener: vi.fn(),
-        addListener: vi.fn(),
-        removeListener: vi.fn(),
-        dispatchEvent: vi.fn(),
-      })),
-    });
   });
 
   afterEach(() => {

@@ -78,15 +78,7 @@ function buildStreamContentSig(
   return `${messages.length}:${last?.id ?? ""}:${last?.content.length ?? 0}:${last?.pending === true ? 1 : 0}:${auxSig}`;
 }
 
-/**
- * While streaming, keep scrolling to the conversation bottom if the user is still near the tail; stop following once the user scrolls up.
- *
- * Returns pinScrollToTail so the virtual list can re-pin synchronously in each commit's layout effect:
- * card height animations trigger multiple layout feedback rounds per frame (row height change → re-measure
- * → re-render totalSize); the browser ResizeObserver has a loop limit and defers over-limit notifications
- * to the next frame, so pinning via the content RO alone lets some frames hit the screen with unpinned
- * offsets (measured 4–17px oscillation, the "card shaking during bottom-anchored expansion").
- */
+/** Follow streaming output while the user stays near the end of the conversation. */
 export function useConversationStreamScrollTail({
   scrollAreaRef,
   messages,
@@ -266,34 +258,7 @@ export function useConversationStreamScrollTail({
       return;
     }
 
-    // stick semantics = "the user deliberately left the bottom"; it can only be released by user input,
-    // not inferred from scroll events: during streaming, content is frequently added/removed
-    // (collapse/final render/clamp), so the scrollTop and distance-from-bottom read when a scroll event
-    // arrives are stale signals — twice measured as misjudged user scroll-ups (the distance-delta version
-    // and the scrollTop-decrease version); after wrongly turning off follow, the content RO no longer
-    // re-pins, the "jump up after streaming ends".
-    // Current rules (release is always anchored to user input):
-    // - wheel up → release, but only when the viewport can actually scroll; a short
-    //   transcript with scrollHeight === clientHeight never leaves the bottom;
-    // - pointer down outside the viewport (Radix scrollbar drag) → release;
-    // - middle-button down inside the viewport (Windows auto-scroll, subsequent scrolling has no wheel events) → release;
-    // - scrollTop decreasing during pointerdown / touchstart inside the viewport (touch drag, text
-    //   selection drag) → release. Touch must be tracked via touch events separately: when Chromium
-    //   classifies a touch drag as scrolling, it fires pointercancel and stops pointer events, with all
-    //   scroll events landing after them, while touchmove/touchend persist during scrolling. On an
-    //   upward swipe, scrollTop decreases before the finger lifts, so inertial scrolling after touchend
-    //   needs no further check; scrollTop decreases outside a gesture (content collapse/clamp) do not
-    //   release, preserving the original design intent.
-    // scroll events only restore stick when "scrolling toward the bottom and near the bottom", never
-    // release. Restore must carry the direction condition: an upward swipe starting from the bottom is
-    // gradual, and the first scroll event often still arrives within the 48px threshold (measured dist=1);
-    // without the direction condition, stick just turned off by wheel would be wrongly re-enabled
-    // immediately, and a later sidebar open/close triggering the content RO would pin to the bottom
-    // ("swiping up a little, then toggling the sidebar jumps to the bottom").
-    // Direction is only used to enable, not to disable: the worst misjudgment is missing one enable,
-    // which the user's continued downward scroll will fix.
-    // A second restore path lives in the ResizeObserver effect below: layout changes (viewport
-    // resize, content collapse) re-arm stick only when they put the viewport exactly at the bottom.
+    // Layout changes can reduce scrollTop while streaming. Only detach in response to user input.
     const UNSTICK_DRAG_THRESHOLD_PX = 4;
     let pointerHeld = false;
     let touchActive = false;
@@ -336,6 +301,7 @@ export function useConversationStreamScrollTail({
       pointerHeld = false;
       pointerDragTracking = false;
     };
+    // Chromium cancels pointer events when a drag becomes a scroll, but touch events continue.
     const onTouchStart = (event: TouchEvent) => {
       const startY = event.touches[0]?.clientY;
       touchActive = false;
@@ -388,6 +354,7 @@ export function useConversationStreamScrollTail({
     };
     const onScroll = () => {
       const top = viewport.scrollTop;
+      // An upward gesture can start within the bottom threshold. Reattach only on the way back.
       const movedTowardBottom = top > lastScrollTop;
       const movedTowardTop = top < lastScrollTop;
       const recentKeyboardNav =
@@ -417,7 +384,7 @@ export function useConversationStreamScrollTail({
     viewport.addEventListener("pointermove", onPointerMove, { passive: true });
     viewport.addEventListener("touchstart", onTouchStart, { passive: true });
     viewport.addEventListener("touchmove", onTouchMove, { passive: true });
-    // pointerup / touchend may happen outside the viewport / window (release after dragging), so they must be attached to window
+    // A drag can end outside the viewport.
     window.addEventListener("pointerup", onPointerEnd, { passive: true });
     window.addEventListener("pointercancel", onPointerEnd, { passive: true });
     window.addEventListener("touchend", onTouchEnd, { passive: true });

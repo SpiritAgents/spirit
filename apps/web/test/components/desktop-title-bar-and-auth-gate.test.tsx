@@ -3,7 +3,7 @@
 import "./setup";
 
 import { fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { applyWebHostPairingToken } from "@/adapters/web";
 import { DesktopTitleBar } from "@/components/desktop-title-bar";
@@ -21,34 +21,8 @@ function setDesktopBridge(bridge: Record<string, unknown> | undefined) {
   });
 }
 
-beforeEach(() => {
-  Object.defineProperty(window, "matchMedia", {
-    configurable: true,
-    writable: true,
-    value: vi.fn().mockImplementation((query: string) => ({
-      matches: false,
-      media: query,
-      onchange: null,
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      dispatchEvent: vi.fn(),
-    })),
-  });
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
-  );
-});
-
 afterEach(() => {
   setDesktopBridge(undefined);
-  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 

@@ -13,12 +13,6 @@ import {
 import { TooltipProvider } from "@spiritagent/ui/tooltip";
 import type { DesktopExtensionAutomationTrigger } from "@spiritagent/api/types";
 
-class ResizeObserverStub {
-  observe() {}
-  unobserve() {}
-  disconnect() {}
-}
-
 let activeIntersectionCallbacks: Array<() => void> = [];
 let observerConstructCount = 0;
 
@@ -65,7 +59,6 @@ const contribution: DesktopExtensionAutomationTrigger = {
 beforeEach(() => {
   activeIntersectionCallbacks = [];
   observerConstructCount = 0;
-  vi.stubGlobal("ResizeObserver", ResizeObserverStub);
   vi.stubGlobal("IntersectionObserver", ControlledIntersectionObserver);
 });
 

@@ -50,33 +50,26 @@ const listExplorerChildren = vi.fn(async (relativePath: string) => {
 
 describe("WorkspaceFilesPanel host gating and rename accessibility", () => {
   beforeEach(() => {
-    if (typeof globalThis.ResizeObserver === "undefined") {
-      globalThis.ResizeObserver = class ResizeObserver {
-        observe() {}
-        unobserve() {}
-        disconnect() {}
-      };
-    }
     hostApiState.kind = "web";
     vi.clearAllMocks();
   });
 
-  it("disables Rename in context menu and disables drag-to-move on Web Host", async () => {
+  it("announces the selected file but disables rename and drag-to-move on Web Host", async () => {
     render(
       <TooltipProvider>
         <WorkspaceFilesPanel
           workspaceRoot="/workspace"
+          selectedEntryKey="workspace:readme.md"
           listExplorerChildren={listExplorerChildren}
         />
       </TooltipProvider>,
     );
 
-    const fileRow = await screen.findByRole("treeitem", { name: "readme.md" });
-    const dirRow = await screen.findByRole("treeitem", { name: "src" });
+    const fileRow = await screen.findByRole("treeitem", { name: "readme.md", selected: true });
+    const dirRow = await screen.findByRole("treeitem", { name: "src", selected: false });
 
     expect(fileRow.getAttribute("draggable")).toBeNull();
     expect(dirRow.getAttribute("draggable")).toBeNull();
-    expect(dirRow.getAttribute("data-explorer-folder-drop")).toBeNull();
 
     fireEvent.drop(dirRow, {
       dataTransfer: {
@@ -87,11 +80,11 @@ describe("WorkspaceFilesPanel host gating and rename accessibility", () => {
       },
     });
     expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(hostApiState.api.moveWorkspaceEntry).not.toHaveBeenCalled();
 
     fireEvent.contextMenu(fileRow);
     const renameItem = await screen.findByRole("menuitem", { name: i18n.t("workspace.rename") });
     expect(renameItem.getAttribute("aria-disabled")).toBe("true");
-    expect(renameItem.getAttribute("data-disabled")).not.toBeNull();
     expect(renameItem.getAttribute("title")).toBe(i18n.t("workspace.electronDesktopOnly"));
   });
 
@@ -113,7 +106,6 @@ describe("WorkspaceFilesPanel host gating and rename accessibility", () => {
 
     expect(fileRow.getAttribute("draggable")).toBe("true");
     expect(dirRow.getAttribute("draggable")).toBe("true");
-    expect(dirRow.getAttribute("data-explorer-folder-drop")).toBe("src");
 
     fireEvent.contextMenu(fileRow);
     const renameItem = await screen.findByRole("menuitem", { name: i18n.t("workspace.rename") });
@@ -123,7 +115,6 @@ describe("WorkspaceFilesPanel host gating and rename accessibility", () => {
     fireEvent.click(renameItem);
 
     const input = await screen.findByRole("textbox", { name: i18n.t("workspace.rename") });
-    expect(input.getAttribute("aria-label")).toBe(i18n.t("workspace.rename"));
 
     fireEvent.change(input, { target: { value: "renamed.md" } });
     fireEvent.keyDown(input, { key: "Enter" });

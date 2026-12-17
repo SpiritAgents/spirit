@@ -10,16 +10,6 @@ import {
 } from "@/components/workspace-files-panel/use-explorer-tree-state";
 import type { WorkspaceExplorerEntry, WorkspaceExplorerListResult } from "@spiritagent/api/types";
 
-function createDeferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
-
 function makeHarness() {
   const latest: { current: ReturnType<typeof useExplorerTreeState> | null } = { current: null };
   function Harness(props: UseExplorerTreeStateParams) {
@@ -35,10 +25,10 @@ afterEach(() => {
 
 describe("useExplorerTreeState effect regressions", () => {
   test("deduplicates initial root load and single-child dir collapse prefetch in StrictMode and drops stale responses after workspace switch", async () => {
-    const wsARoot = createDeferred<WorkspaceExplorerListResult>();
-    const wsAA = createDeferred<WorkspaceExplorerListResult>();
-    const wsAAB = createDeferred<WorkspaceExplorerListResult>();
-    const wsBRoot = createDeferred<WorkspaceExplorerListResult>();
+    const wsARoot = Promise.withResolvers<WorkspaceExplorerListResult>();
+    const wsAA = Promise.withResolvers<WorkspaceExplorerListResult>();
+    const wsAAB = Promise.withResolvers<WorkspaceExplorerListResult>();
+    const wsBRoot = Promise.withResolvers<WorkspaceExplorerListResult>();
 
     let currentRoot = "/ws-a";
     const listExplorerChildren = vi.fn((rel: string): Promise<WorkspaceExplorerListResult> => {
@@ -118,8 +108,8 @@ describe("useExplorerTreeState effect regressions", () => {
   });
 
   test("discards late root listing from previous workspace on rapid workspaceRoot switch", async () => {
-    const wsARoot = createDeferred<WorkspaceExplorerListResult>();
-    const wsBRoot = createDeferred<WorkspaceExplorerListResult>();
+    const wsARoot = Promise.withResolvers<WorkspaceExplorerListResult>();
+    const wsBRoot = Promise.withResolvers<WorkspaceExplorerListResult>();
 
     let activeWorkspace = "/ws-a";
     const listExplorerChildren = vi.fn((rel: string) => {
@@ -168,9 +158,9 @@ describe("useExplorerTreeState effect regressions", () => {
   });
 
   test("cancels stale gitRevision refresh across workspace switch and revision updates without StrictMode short-circuit", async () => {
-    const wsAGitRefresh = createDeferred<WorkspaceExplorerListResult>();
-    const wsBRoot = createDeferred<WorkspaceExplorerListResult>();
-    const wsAGitRefreshV3 = createDeferred<WorkspaceExplorerListResult>();
+    const wsAGitRefresh = Promise.withResolvers<WorkspaceExplorerListResult>();
+    const wsBRoot = Promise.withResolvers<WorkspaceExplorerListResult>();
+    const wsAGitRefreshV3 = Promise.withResolvers<WorkspaceExplorerListResult>();
 
     let phase: "init-a" | "git-a-2" | "git-a-3" | "init-b" = "init-a";
     const listExplorerChildren = vi.fn((): Promise<WorkspaceExplorerListResult> => {
@@ -249,7 +239,7 @@ describe("useExplorerTreeState effect regressions", () => {
     });
 
     // Now start another git refresh and switch workspace while it is in flight.
-    const wsAGitRefreshV4 = createDeferred<WorkspaceExplorerListResult>();
+    const wsAGitRefreshV4 = Promise.withResolvers<WorkspaceExplorerListResult>();
     listExplorerChildren.mockImplementationOnce(() => wsAGitRefreshV4.promise);
     rerender(
       <StrictMode>

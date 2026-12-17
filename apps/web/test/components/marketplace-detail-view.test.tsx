@@ -33,14 +33,6 @@ function createCatalogEntry(
 
 beforeEach(() => {
   vi.useFakeTimers();
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
-  );
 });
 
 const originalElementFromPoint = document.elementFromPoint;
@@ -48,7 +40,6 @@ const originalElementFromPoint = document.elementFromPoint;
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
-  vi.unstubAllGlobals();
   document.elementFromPoint = originalElementFromPoint;
 });
 

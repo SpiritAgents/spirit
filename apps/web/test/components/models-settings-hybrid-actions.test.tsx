@@ -2,8 +2,8 @@
 
 import "./setup";
 
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { expect, test, vi } from "vitest";
 
 import { ModelsSettingsPanel } from "@/components/settings/models/models-settings-panel";
 import type { SettingsFormState } from "@/components/settings/types";
@@ -14,17 +14,6 @@ import type {
   ProviderInspectedInstanceDto,
 } from "@spiritagent/api/types";
 import { UiTestProviders } from "./ui-test-providers";
-
-const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
-
-beforeEach(() => {
-  HTMLElement.prototype.scrollIntoView = vi.fn();
-});
-
-afterEach(() => {
-  cleanup();
-  HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
-});
 
 test("provider cards expose refresh, manual add/remove, catalog loading/empty states, and unavailable role banner", () => {
   const hybridContribution: ProviderContributionSummaryDto = {

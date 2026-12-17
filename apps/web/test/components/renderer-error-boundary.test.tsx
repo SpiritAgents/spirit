@@ -51,13 +51,6 @@ error.stack = `TypeError: Render failed
 function renderDevelopmentError() {
   vi.stubEnv("PROD", false);
   vi.spyOn(console, "error").mockImplementation(() => {});
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      observe() {}
-      disconnect() {}
-    },
-  );
 
   function Pane(): never {
     throw error;

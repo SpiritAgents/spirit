@@ -50,16 +50,6 @@ vi.mock("@/lib/desktop-error-toast", () => ({
 
 import { useDesktopRuntime, type DesktopRuntime } from "@/hooks/useDesktopRuntime";
 
-function createDeferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
-
 function makeSnapshot(overrides?: {
   sessionId?: string;
   workspaceRoot?: string;
@@ -197,7 +187,7 @@ describe("useDesktopRuntime effect regressions", () => {
       revision: 1,
     });
     const { api, emitDreamSnapshot } = createMockHostApi("electron", initial);
-    const switchDeferred = createDeferred<DesktopSnapshot>();
+    const switchDeferred = Promise.withResolvers<DesktopSnapshot>();
     api.switchPaneWorkspace.mockReturnValueOnce(switchDeferred.promise);
     mockHostApi = api;
     mockHostReady = true;
@@ -254,7 +244,7 @@ describe("useDesktopRuntime effect regressions", () => {
 
   test("deduplicates bootstrap per api under StrictMode and flushes pending settings patch once", async () => {
     const initial = makeSnapshot({ revision: 1 });
-    const bootstrapDeferred = createDeferred<DesktopSnapshot>();
+    const bootstrapDeferred = Promise.withResolvers<DesktopSnapshot>();
     const { api } = createMockHostApi("electron", initial);
     api.bootstrap.mockReturnValueOnce(bootstrapDeferred.promise);
 
@@ -300,7 +290,7 @@ describe("useDesktopRuntime effect regressions", () => {
 
   test("deduplicates bootstrap in remote Web Host mode when syncWebViewingSessionId triggers a mid-bootstrap re-render", async () => {
     const webSnap = makeSnapshot({ sessionId: "session-web", revision: 1 });
-    const catalogDeferred = createDeferred<{ items: [] }>();
+    const catalogDeferred = Promise.withResolvers<{ items: [] }>();
     const { api } = createMockHostApi("web", webSnap);
     api.providerListCatalog.mockReturnValueOnce(catalogDeferred.promise);
     mockHostApi = api;
@@ -355,7 +345,7 @@ describe("useDesktopRuntime effect regressions", () => {
 
     unmount();
 
-    const slowDeferred = createDeferred<DesktopSnapshot>();
+    const slowDeferred = Promise.withResolvers<DesktopSnapshot>();
     const cancelledApi = createMockHostApi("electron").api;
     cancelledApi.bootstrap.mockReturnValueOnce(slowDeferred.promise);
 
@@ -506,9 +496,9 @@ describe("useDesktopRuntime effect regressions", () => {
     try {
       const initial = makeSnapshot({ sessionId: "session-1", revision: 1 });
       const { api } = createMockHostApi("electron", initial);
-      const renameBeforeDeferred = createDeferred<DesktopSnapshot>();
-      const renameDuringDeferred = createDeferred<DesktopSnapshot>();
-      const forkDeferred = createDeferred<DesktopSnapshot>();
+      const renameBeforeDeferred = Promise.withResolvers<DesktopSnapshot>();
+      const renameDuringDeferred = Promise.withResolvers<DesktopSnapshot>();
+      const forkDeferred = Promise.withResolvers<DesktopSnapshot>();
       api.renameSession
         .mockReturnValueOnce(renameBeforeDeferred.promise)
         .mockReturnValueOnce(renameDuringDeferred.promise);

@@ -30,14 +30,6 @@ vi.mock("@/components/shell-tool-command-highlight", () => ({
 
 beforeEach(async () => {
   await i18n.changeLanguage("en-US");
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
-  );
 });
 
 const CODE = 'await tools.read_file({ path: "a.ts" });';
@@ -143,7 +135,10 @@ test("a group the user opened stays open after an inner approval resolves", () =
 const noopMedia = async () => null;
 const noopSave = async () => false;
 
-function renderGroupWithRealChildren(children: readonly ToolBlockSnapshot[]) {
+function renderGroupWithRealChildren(
+  children: readonly ToolBlockSnapshot[],
+  onOpenSubagentViewer?: (toolCallId: string) => void,
+) {
   return render(
     <TooltipProvider>
       <ExecuteChildToolsProvider value={new Map([["exec-1", children]])}>
@@ -153,6 +148,7 @@ function renderGroupWithRealChildren(children: readonly ToolBlockSnapshot[]) {
           readLocalVideoPreviewUrl={noopMedia}
           readManagedVideoPreviewUrl={noopMedia}
           saveLocalImageAs={noopSave}
+          onOpenSubagentViewer={onOpenSubagentViewer}
         />
       </ExecuteChildToolsProvider>
     </TooltipProvider>,
@@ -169,6 +165,27 @@ test("inner todo_write never renders a card or counts in execute group stats", (
   fireEvent.click(screen.getByRole("button", { expanded: false }));
   expect(screen.getByText("Read")).toBeTruthy();
   expect(screen.queryByText("todo_write card")).toBeNull();
+});
+
+test("expanding subagent output and opening its viewer are separate actions", () => {
+  const subagent = {
+    ...child(1, "subagent", "succeeded"),
+    headlineDetail: "Audit renderer",
+    outputExcerpt: "Found two issues",
+  };
+  const openViewer = vi.fn();
+  renderGroupWithRealChildren([subagent], openViewer);
+  fireEvent.click(screen.getByRole("button", { expanded: false }));
+
+  fireEvent.click(screen.getByRole("button", { name: /\S/, expanded: false }));
+  screen.getByRole("button", { name: i18n.t("tool.collapseDetails"), expanded: true });
+  screen.getByText(subagent.outputExcerpt);
+  expect(openViewer).not.toHaveBeenCalled();
+
+  fireEvent.click(
+    screen.getByRole("button", { name: (name) => name.includes(subagent.headlineDetail) }),
+  );
+  expect(openViewer).toHaveBeenCalledExactlyOnceWith(subagent.toolCallId);
 });
 
 test("inner provider-tool cards render label, expand Input/Output, and honor suppressExpand", () => {

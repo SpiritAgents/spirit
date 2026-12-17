@@ -25,16 +25,6 @@ import type {
   ProviderContributionSummaryDto,
 } from "@spiritagent/api/types";
 
-function deferred<T = void>() {
-  let resolve!: (value: T | PromiseLike<T>) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
-
 function makeProviderContribution(locale: "en-US" | "zh-Hans-CN"): ProviderContributionSummaryDto {
   const zh = locale === "zh-Hans-CN";
   return {
@@ -87,7 +77,7 @@ beforeEach(async () => {
 });
 
 test("changeLanguage waits for host preparation and commits app + extension state in a single React render", async () => {
-  const gate = deferred<void>();
+  const gate = Promise.withResolvers<void>();
   const renderedPairs: Array<{ appTitle: string; extName: string }> = [];
 
   function Surface() {
@@ -169,8 +159,8 @@ test("a failed locale load leaves the host, renderer, and saved preference uncha
 });
 
 test("rapid consecutive locale switches cancel stale prepares and commit only the latest locale", async () => {
-  const firstGate = deferred<void>();
-  const secondGate = deferred<void>();
+  const firstGate = Promise.withResolvers<void>();
+  const secondGate = Promise.withResolvers<void>();
   const cancelledLocales: string[] = [];
   const committedLocales: string[] = [];
 
