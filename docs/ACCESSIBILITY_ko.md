@@ -28,7 +28,7 @@ React UI의 일부에는 네이티브 컨트롤, ARIA 역할, 접근 가능한 �
 
 - 키보드 조작, 눈에 보이는 포커스, 의미 있는 이름·역할·상태를 유지합니다. 적합한 경우 기존 공유 컨트롤과 로빙 포커스 기본 요소를 재사용합니다.
 - 확립된 컨트롤 패턴이 명시적으로 연결하지 않는 한 포커스 이동과 활성화를 구분합니다. 기존에 포인터 중심이던 작업에도 키보드 접근 경로를 유지합니다.
-- 변경된 동작에 대한 회귀 테스트를 추가하거나 업데이트합니다. 기존 예시로는 [로빙 포커스 테스트](../apps/web/test/components/roving-focus-group.test.tsx), [복합 목록 테스트](../apps/web/test/components/keyboard-lists.test.tsx), [사이드바 키보드 테스트](../apps/web/test/components/session-sidebar-keyboard.test.tsx), [워크스페이스 키보드 테스트](../apps/web/test/components/workspace-keyboard.test.tsx)가 있습니다.
+- 기존 테스트가 중요한 접근성 동작을 다루지 않는 경우 해당 동작에 대한 회귀 테스트를 추가하거나 업데이트합니다. 기존 예시로는 [로빙 포커스 테스트](../apps/web/test/components/roving-focus-group.test.tsx), [복합 목록 테스트](../apps/web/test/components/model-picker-keyboard-accessibility.test.tsx), [사이드바 키보드 테스트](../apps/web/test/components/thread-sidebar-keyboard.test.tsx), [워크스페이스 키보드 테스트](../apps/web/test/components/window-splitters-accessibility.test.tsx)가 있습니다.
 - 관련 검사를 실행하고 검증 범위를 보고합니다. Workbench 변경에는 다음 패키지 명령을 사용할 수 있습니다.
 
 ```bash

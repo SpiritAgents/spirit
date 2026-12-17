@@ -28,7 +28,7 @@ React UI 的部分元件使用原生控制項、ARIA 角色、無障礙名稱、
 
 - 保留鍵盤操作、可見焦點以及有意義的名稱、角色與狀態。在適用時重用現有共享控制項與漫遊焦點基礎元件。
 - 除非既定控制項模式明確要求連動，否則應將焦點移動與啟動操作分開。過去偏向指標使用的操作也應保留鍵盤存取路徑。
-- 為行為變更新增或更新針對性的回歸測試。現有範例包括[漫遊焦點測試](../apps/web/test/components/roving-focus-group.test.tsx)、[複合清單測試](../apps/web/test/components/keyboard-lists.test.tsx)、[側欄鍵盤測試](../apps/web/test/components/session-sidebar-keyboard.test.tsx)和[工作區鍵盤測試](../apps/web/test/components/workspace-keyboard.test.tsx)。
+- 現有測試未涵蓋關鍵無障礙行為時，新增或更新針對性的回歸測試。現有範例包括[漫遊焦點測試](../apps/web/test/components/roving-focus-group.test.tsx)、[複合清單測試](../apps/web/test/components/model-picker-keyboard-accessibility.test.tsx)、[側欄鍵盤測試](../apps/web/test/components/thread-sidebar-keyboard.test.tsx)和[工作區鍵盤測試](../apps/web/test/components/window-splitters-accessibility.test.tsx)。
 - 執行相關檢查，並說明驗證涵蓋範圍。Workbench 變更可使用以下套件命令：
 
 ```bash

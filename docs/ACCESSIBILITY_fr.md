@@ -28,7 +28,7 @@ Les contributeurs humains et les agents de codage qui modifient une interface in
 
 - Préserver l’utilisation au clavier, la visibilité du focus et des noms, rôles et états explicites. Réutiliser les contrôles partagés et les primitives de focus itinérant existants lorsqu’ils conviennent.
 - Séparer le déplacement du focus de l’activation, sauf si le modèle de contrôle établi les associe explicitement. Préserver également un parcours clavier pour les actions auparavant orientées pointeur.
-- Ajouter ou mettre à jour des tests de régression ciblés pour le comportement modifié. Des exemples existants comprennent les [tests du focus itinérant](../apps/web/test/components/roving-focus-group.test.tsx), les [tests de listes composites](../apps/web/test/components/keyboard-lists.test.tsx), les [tests clavier de la barre latérale](../apps/web/test/components/session-sidebar-keyboard.test.tsx) et les [tests clavier de l’espace de travail](../apps/web/test/components/workspace-keyboard.test.tsx).
+- Ajouter ou mettre à jour un test de régression ciblé si les tests existants ne couvrent pas un comportement important pour l’accessibilité. Des exemples existants comprennent les [tests du focus itinérant](../apps/web/test/components/roving-focus-group.test.tsx), les [tests de listes composites](../apps/web/test/components/model-picker-keyboard-accessibility.test.tsx), les [tests clavier de la barre latérale](../apps/web/test/components/thread-sidebar-keyboard.test.tsx) et les [tests clavier de l’espace de travail](../apps/web/test/components/window-splitters-accessibility.test.tsx).
 - Exécuter les vérifications pertinentes et indiquer le périmètre de vérification. Les commandes de package disponibles pour les changements du Workbench sont :
 
 ```bash

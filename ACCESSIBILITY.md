@@ -28,7 +28,7 @@ Human contributors and coding agents changing interactive UI should:
 
 - Preserve keyboard operation, visible focus, and meaningful names, roles, and states. Reuse the existing shared controls and roving-focus primitives where they fit.
 - Keep focus movement separate from activation unless the established control pattern explicitly links them. Keep actions that were once pointer-oriented available in the keyboard path too.
-- Add or update focused regression tests for changed behavior. Existing examples include [roving-focus tests](apps/web/test/components/roving-focus-group.test.tsx), [composite-list tests](apps/web/test/components/keyboard-lists.test.tsx), [sidebar keyboard tests](apps/web/test/components/session-sidebar-keyboard.test.tsx), and [workspace keyboard tests](apps/web/test/components/workspace-keyboard.test.tsx).
+- Add or update a focused regression test when existing tests miss an important accessibility behavior. Existing examples include [roving-focus tests](apps/web/test/components/roving-focus-group.test.tsx), [composite-list tests](apps/web/test/components/model-picker-keyboard-accessibility.test.tsx), [sidebar keyboard tests](apps/web/test/components/thread-sidebar-keyboard.test.tsx), and [workspace keyboard tests](apps/web/test/components/window-splitters-accessibility.test.tsx).
 - Run relevant checks and report the verification scope. For Workbench changes, the available package commands are:
 
 ```bash
